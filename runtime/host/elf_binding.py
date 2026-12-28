@@ -26,7 +26,7 @@ PART = native_build.Part("elf", (
     "moy_os_table.h", "moy_os_rows.h", "moy_os_table.c",
     "moy_elf.h", "moy_elf_check.c", "moyhost_elf.c", "moy_ota.h", "moy_sha256.h",
     "moy_sh.h", "moy_sh_board.h", "moy_sh_prog.h", "moy_log.h", "moy_proc.h", "moy_proc_exit.h", "moy_evq.h",
-    "moy_super.h", "moy_vmq.h", "moy_app.h", "moy_app_rows.h", "moy_app_run.h"),
+    "moy_super.h", "moy_behind.h", "moy_vmq.h", "moy_app.h", "moy_app_rows.h", "moy_app_run.h"),
     (_ELF, _HERE, os.path.join(_NATIVE, "moy_sh"), os.path.join(_NATIVE, "moy_kernel"),
      os.path.join(_NATIVE, "moy_input"), os.path.join(_NATIVE, "moy_net"),
      os.path.join(_NATIVE, "moy_app"), os.path.join(_NATIVE, "moy_spine"),

@@ -163,7 +163,8 @@ def notes_take():
     if not _lib().moy_notes_take(ctypes.byref(n)):
         return None
     return (n.id, n.pid, n.app.decode("utf-8", "replace"),
-            n.summary.decode("utf-8", "replace"), n.body.decode("utf-8", "replace"))
+            n.summary.decode("utf-8", "replace"), n.body.decode("utf-8", "replace"),
+            n.more.decode("utf-8", "replace"))
 
 
 def notes_run():

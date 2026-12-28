@@ -230,6 +230,36 @@ def test_a_message_name_is_any_name_that_fits(sched):
     assert p.code == S.EXIT_CRASHED
 
 
+def test_a_service_that_stands_still_keeps_its_timers_and_each_kind_of_event(sched):
+    """A flood of 40 radio notices while the service runs nothing costs it
+    neither its `after`, its alarm nor its `every`'s next tick (moy_evq.h,
+    TIMERS), nor the one event of another kind heard before them, by name
+    ("http") or by its first argument (the packet sent) (BACKPRESSURE)."""
+    since = L.next()
+    c = _cart("""
+moybyte.on("lora", function(who, ev, n) print(ev == 1 and "heard" or "sent") end)
+moybyte.on("http", function() print("http") end)
+moybyte.after(1, function() print("after") end)
+moybyte.at(os.time(), function() print("rang") end)
+local n = 0
+moybyte.every(1, function() n = n + 1 if n == 1 then print("tick") end end)
+""")
+    c["permissions"] = ["alarms"]
+    pid = sched.start(c)
+    sched.send(pid, "http", ())
+    sched.send(pid, "lora", (2, 0))
+    time.sleep(0.02)
+    for i in range(40):
+        moy_evq.timers_run()
+        sched.send(pid, "lora", (1, i))
+    assert sched.mail_of(pid) == moy_evq.SENDER + 3
+    for _ in range(12):
+        sched.mail()
+    texts = _texts(since, pid)
+    assert [texts.count(t) for t in ("after", "rang", "tick", "http", "sent")] == [1] * 5, texts
+    assert texts.count("heard") == moy_evq.SENDER - 2
+
+
 def test_the_systems_flood_drops_its_own_oldest_and_a_run_serves_a_batch(sched):
     since = L.next()
     pid = sched.start(_cart('moybyte.on("ping", function(who, k, i) print(i) end)'))

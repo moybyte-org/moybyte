@@ -268,7 +268,11 @@ _Static_assert(MOY_LCD_BAND_BYTES <= 32768,
 
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
+// The framebuffers, each on a 64-byte line of the block it lies in: the GDMA
+// copies a layer there only where both ends lie alike (moy_gfx_dma.h).
+#define MOY_LCD_FB_LINE 64u
 static uint8_t *s_fbs[MOY_LCD_MAX_FBS];
+static uint8_t *s_fb_blocks[MOY_LCD_MAX_FBS];
 static int s_nfbs;
 static bool s_bus_up;
 static uint8_t s_madctl;
@@ -389,7 +393,8 @@ static bool moy_lcd_trans_done(esp_lcd_panel_io_handle_t io,
 
 static void moy_lcd_free_all(void) {
     for (int i = 0; i < MOY_LCD_MAX_FBS; i++) {
-        if (s_fbs[i]) { moy_kfree(s_fbs[i]); s_fbs[i] = NULL; }
+        moy_kfree(s_fb_blocks[i]);
+        s_fbs[i] = s_fb_blocks[i] = NULL;
     }
     s_nfbs = 0;
     // The band state points into buffers that no longer exist.
@@ -444,12 +449,14 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // Framebuffers in PSRAM, bounce buffers in internal DMA-capable SRAM.
     // Allocated BEFORE the bus so a memory failure leaves nothing half-built.
     for (int i = 0; i < nfbs; i++) {
-        s_fbs[i] = moy_kalloc(MOY_LCD_FB_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
-        if (s_fbs[i] == NULL) {
+        s_fb_blocks[i] = moy_kalloc(MOY_LCD_FB_BYTES + MOY_LCD_FB_LINE, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
+        if (s_fb_blocks[i] == NULL) {
             moy_lcd_free_all();
             *what = "no PSRAM framebuffer";
             return ESP_ERR_NO_MEM;
         }
+        s_fbs[i] = (uint8_t *)(((uintptr_t)s_fb_blocks[i] + MOY_LCD_FB_LINE - 1u)
+                               & ~(uintptr_t)(MOY_LCD_FB_LINE - 1u));
         memset(s_fbs[i], 0, MOY_LCD_FB_BYTES);
     }
     s_nfbs = nfbs;
@@ -799,8 +806,9 @@ static void moy_lcd_dc_pad(bool card) {
 static int moy_lcd_decide_window(bool folded) {
     const moy_fold_rot_t geom = { MOY_LCD_W, MOY_LCD_H, MOY_FOLD_STRAIGHT, 0, 0, 0 };
     int r[4];
-    s_win_game = moy_fold_window(&s_glass, folded, &geom, 1, r);
-    if (s_win_game) {
+    const bool part = moy_fold_window(&s_glass, folded, &geom, 1, r);
+    s_win_game = part && folded;        // else the rows over THE FOOT, or the whole frame
+    if (part) {
         s_fold_win_frames++;
         s_win_x = r[0];
         s_win_y = r[1];
@@ -1368,6 +1376,24 @@ static mp_obj_t moy_lcd_disarm_fold(mp_obj_t back_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_lcd_disarm_fold_obj, moy_lcd_disarm_fold);
 
+// foot(px, y, changed): THE FOOT (moy_fold.h) of the frame shown next; foot()
+// lets go of the last one's pixels, no feed reading them once it returns.
+static mp_obj_t moy_lcd_foot(size_t n_args, const mp_obj_t *a) {
+    if (n_args == 0) {
+        moy_fold_footless();
+        return mp_const_none;
+    }
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(a[0], &b, MP_BUFFER_READ);
+    int y = mp_obj_get_int(a[1]);
+    if (y <= 0 || y >= MOY_LCD_H || b.len < (size_t)(MOY_LCD_H - y) * MOY_LCD_ROW_BYTES) {
+        mp_raise_ValueError(MP_ERROR_TEXT("foot"));
+    }
+    moy_fold_foot(b.buf, y, mp_obj_is_true(a[2]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_lcd_foot_obj, 0, 3, moy_lcd_foot);
+
 // fold_stats() -> (frames_folded, armed, inflight, windowed) -- moy_axs's
 // four: `windowed` climbing 1:1 with `frames_folded` = play frames shipping
 // the game rect alone (THE GAME WINDOW; the first of a geometry stays full to
@@ -1539,6 +1565,7 @@ static const mp_rom_map_elem_t moy_lcd_module_globals_table[] = {
     // The GAME FOLD (moy_fold.h), moy_axs's verb set on this panel.
     { MP_ROM_QSTR(MP_QSTR_arm_fold),   MP_ROM_PTR(&moy_lcd_arm_fold_obj) },
     { MP_ROM_QSTR(MP_QSTR_fold_fence), MP_ROM_PTR(&moy_lcd_fold_fence_obj) },
+    { MP_ROM_QSTR(MP_QSTR_foot), MP_ROM_PTR(&moy_lcd_foot_obj) },
     { MP_ROM_QSTR(MP_QSTR_disarm_fold), MP_ROM_PTR(&moy_lcd_disarm_fold_obj) },
     { MP_ROM_QSTR(MP_QSTR_fold_stats), MP_ROM_PTR(&moy_lcd_fold_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_fold_test),  MP_ROM_PTR(&moy_lcd_fold_test_obj) },

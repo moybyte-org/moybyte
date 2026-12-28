@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "moy_behind.h"
 #include "moy_devch.h"
 #include "moy_loop.h"
 #include "moy_log.h"
@@ -85,6 +86,7 @@ static struct {
     moy_loop_role_fn role;      // the ROLE door's dispatcher, or NULL
     uint32_t registered;
     bool vm;
+    bool game;                      // the console's frame was a game's
     bool inited;
     // the pump
     uint32_t frame_ms, slot, debt, slack, expected, last, tick_ms;
@@ -516,6 +518,10 @@ void moy_loop_set_tick(uint32_t tick_ms) {
     L.tick_ms = tick_ms;
 }
 
+void moy_loop_set_game(bool on) {
+    L.game = on;
+}
+
 void moy_loop_set_capture(bool on) {
     L.capture = on;
 }
@@ -851,6 +857,7 @@ int moy_loop_step(void) {
         return MOY_LOOP_STOPPED;
     }
     memset(L.up_frame, 0, sizeof(L.up_frame));
+    moy_behind_begin();
     uint32_t dt;
     uint32_t now = pump_begin(now_ms(), &dt);
     L.measuring = L.capture && L.heavy != NULL;
@@ -1020,6 +1027,7 @@ int moy_loop_step(void) {
     if (ops->feed != NULL) {
         ops->feed();
     }
+    moy_behind_frame(front >= 0 || (L.vm && L.game), sleep > 0u);
     // A run in front with no time left still gives Python's callbacks their
     // turn (moy_front_wait.h).
     if ((sleep || front >= 0) && ops->sleep_ms != NULL) {

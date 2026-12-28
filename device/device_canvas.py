@@ -681,7 +681,7 @@ class DeviceCanvas:
         # full-throttle PSRAM->PSRAM blit, and against a panel DMA reading
         # PSRAM it starved the SPI FIFO into horizontal garbage bands
         # (hardware, 2026-07-03). The board says so where it builds its system
-        # canvas (the T-Deck's moy_runtime); the spine's game canvases take
+        # canvas (the T-Deck's and the CoreS3's moy_runtime); the spine's game canvases take
         # the system canvas's, and a layer restores synchronously.
         self._lrs = bytearray(self._gfx.LR_SIZE)
         self._gfx.layer_init(self._lrs, layer_copy_async)

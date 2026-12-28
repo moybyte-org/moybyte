@@ -274,6 +274,9 @@ int moy_loop_jobs(void);
 void moy_loop_set_fps(int fps_cap);
 // The running cart's logic tick (ms), 0 while nothing is paced (#217).
 void moy_loop_set_tick(uint32_t tick_ms);
+// Whether the console's frame is a game's, playing: services stand behind it
+// (moy_behind.h), as they do behind a run in front.
+void moy_loop_set_game(bool on);
 // PERF DIAG: the stage meters and the PERF line follow it.
 void moy_loop_set_capture(bool on);
 bool moy_loop_capture(void);

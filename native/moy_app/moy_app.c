@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "moy_app.h"
+#include "moy_codec.h"
 #include "moy_crypto.h"
 #include "moy_net.h"
 #include "moy_route.h"
@@ -57,6 +58,39 @@
 #pragma weak moy_dev_perm_bit
 #define DEV_PASS (-1000)            // moy_dev.h's MOY_DEV_PASS
 
+// What a service has with no VM: the clock's state (native/moy_net/moy_net.h),
+// whether a VM runs (native/moy_kernel/moy_vmq.h), and the store's files (an
+// app's keys and its prefs file, native/moy_store): weak, for a build of the
+// layer alone, where the console's Python answers.
+#pragma weak moy_clock_state
+#include "moy_fs.h"
+#include "moy_vmq.h"
+#pragma weak moy_vmq_vm_up
+#if __has_include("moy_files.h")
+#include "moy_files.h"
+#else
+size_t moy_files_key(const uint8_t *path, size_t n, char *out, size_t cap);
+#endif
+#pragma weak moy_files_key
+#pragma weak moy_buf_free
+#pragma weak moy_fs_read_file
+#pragma weak moy_fs_exists
+#pragma weak moy_fs_mkdir
+#if __has_include("moy_save.h")
+#include "moy_save.h"
+#else
+int moy_save_file_rest(const char *path, const char *data, size_t n, uint32_t rest);
+#endif
+#pragma weak moy_save_file_rest
+#if __has_include("moy_vol.h")
+#include "moy_vol.h"
+#else
+int moy_vol_gate_enter(const char *path);
+void moy_vol_gate_leave(int entered);
+#endif
+#pragma weak moy_vol_gate_enter
+#pragma weak moy_vol_gate_leave
+
 // What a row answers for an event queue's code (moy_evq_codes.h).
 static int32_t evq_answer(int rc) {
     switch (rc) {
@@ -93,6 +127,7 @@ struct moy_app {
     const moy_uf_ops_t *uf;     // the user-files layer the store rows reach, or NULL
     uint8_t readable, writable;
     uint32_t prefs_owed;        // prefs written off the VM's task, not yet saved
+    moy_app_no_vm_t left;       // what the console left for a time with no VM
     uint32_t sessions;          // files sessions open
     uint32_t copy_gen;
     char root[MOY_APP_ROOT_MAX + 1];
@@ -910,16 +945,93 @@ static int prefs_read(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
     return MOY_APP_OK;
 }
 
+// Whether a VM runs to ask: always in a build of the layer alone.
+static bool vm_up(void) {
+    return moy_vmq_vm_up == NULL || moy_vmq_vm_up();
+}
+
+// "<the carts root's folder>/<dir>/<app>/<name>" in `out`, the app's id as a
+// written file's name (moy_files.h's key): the length of its folder, or 0
+// where it does not fit or no store is bound.
+#define BESIDE_MAX 256u
+
+static size_t beside(const moy_appabi_t *a, const char *dir, const char *app, size_t app_n,
+                     const char *name, size_t name_n, char out[BESIDE_MAX]) {
+    const char *cut = strrchr(a->root, '/');
+    size_t at = cut != NULL ? (size_t)(cut - a->root) + 1u : 0u, dn = strlen(dir);
+    if (a->uf == NULL || moy_files_key == NULL || at + dn + 1u >= BESIDE_MAX) {
+        return 0;
+    }
+    memcpy(out, a->root, at);
+    memcpy(out + at, dir, dn);
+    at += dn;
+    out[at++] = '/';
+    size_t k = moy_files_key((const uint8_t *)app, app_n, out + at, BESIDE_MAX - at);
+    if (k == 0u || at + k + 1u + name_n >= BESIDE_MAX) {
+        return 0;
+    }
+    at += k;
+    out[at] = '/';
+    memcpy(out + at + 1u, name, name_n);
+    out[at + 1u + name_n] = '\0';
+    return at;
+}
+
+// A namespace's file handed to the saver (moy_save.h) as runtime/carts/
+// moy_docs.py's save_prefs_file writes it, where no VM runs to: a power cut
+// before the next start then loses no more than the last PREFS_REST_MS. The
+// first change is written at once and a burst's rest together, as a write
+// costs the game in front some frames.
+#define PREFS_DIR "apps"
+#define PREFS_NAME "%prefs"
+#define PREFS_REST_MS 10000u
+
+static void prefs_file(moy_appabi_t *a, const moy_grant_t *g, moy_settings_t *rows) {
+    char path[BESIDE_MAX];
+    size_t n = moy_settings_file(rows, NULL, 0), dir;
+    if (vm_up() || !a->left.prefs || n == 0u || moy_save_file_rest == NULL || moy_vol_gate_enter == NULL
+        || (dir = beside(a, PREFS_DIR, g->ns, g->ns_len, PREFS_NAME, sizeof PREFS_NAME - 1u,
+                         path)) == 0u) {
+        return;
+    }
+    char *text = a->mem->alloc(n);
+    if (text == NULL) {
+        return;
+    }
+    moy_settings_file(rows, text, n);
+    path[dir] = '\0';
+    int gate = moy_vol_gate_enter(path);
+    if (gate >= 0) {
+        if (!moy_fs_exists(path)) {
+            char *up = strrchr(path, '/');
+            *up = '\0';
+            moy_fs_mkdir(path);
+            *up = '/';
+            moy_fs_mkdir(path);
+        }
+        moy_vol_gate_leave(gate);
+        path[dir] = '/';
+        moy_save_file_rest(path, text, n, PREFS_REST_MS);
+    }
+    a->mem->release(text, n);
+}
+
 // A prefs write persisted: the store saved now on the VM's task; from any
 // other task left in the store and owed, saved by the VM's next frame
-// (moy_app_files_end_all) or, with no VM, by the next start's load, which
-// flushes the stores first. The caller holds the settings lock.
-static void prefs_save(moy_appabi_t *a, moy_settings_t *rows) {
+// (moy_app_files_end_all) or, with no VM, written by the saver and again by
+// the next start's load, which flushes the stores first. The caller holds
+// the settings lock.
+static void prefs_save(moy_appabi_t *a, const moy_grant_t *g, moy_settings_t *rows) {
     if (on_vm()) {
         moy_settings_flush(rows);
     } else {
         __atomic_add_fetch(&a->prefs_owed, 1u, __ATOMIC_RELAXED);
+        prefs_file(a, g, rows);
     }
+}
+
+void moy_app_no_vm(moy_appabi_t *a, const moy_app_no_vm_t *left) {
+    a->left = *left;
 }
 
 // A size query that finds the row is not a call: the read after it is.
@@ -951,14 +1063,14 @@ int moy_app_prefs_set(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
     size_t had_n;
     if (rows != NULL && moy_settings_get(rows, key, n, &had, &had_n) && had_n == json_n
         && memcmp(had, json, json_n) == 0) {
-        prefs_save(a, rows);            // the text it holds: no change, written only if owed
+        prefs_save(a, row, rows);            // the text it holds: no change, written only if owed
         moy_settings_unlock();
         return MOY_APP_OK;
     }
     // the set validates the value: one scan of it, not two
     rc = rows == NULL ? MOY_SETTINGS_NOMEM : moy_settings_set(rows, key, n, json, json_n);
     if (rc == MOY_SETTINGS_OK) {
-        prefs_save(a, rows);
+        prefs_save(a, row, rows);
     }
     moy_settings_unlock();
     if (rc != MOY_SETTINGS_OK) {
@@ -981,7 +1093,7 @@ int moy_app_prefs_clear(moy_appabi_t *a, uint32_t g, const char *key, size_t n) 
     moy_settings_t *rows = pref_rows(a, row, 0);
     int had = rows != NULL && moy_settings_delete(rows, key, n);
     if (had) {
-        prefs_save(a, rows);
+        prefs_save(a, row, rows);
     }
     moy_settings_unlock();
     return had ? MOY_APP_OK : MOY_APP_ABSENT;
@@ -2275,20 +2387,125 @@ DOOR(moybyte_service_running) {
 // door's Python half's, which holds the zone (runtime/system/wallclock.py):
 // NEEDS_VM where the call runs where it was made, so the tier hops it, and
 // handed to the door on the VM's task, which answers ABSENT while NTP has
-// not answered.
+// not answered. With no VM the zone the console left answers (moy_app_no_vm).
 DOOR(moybyte_clock) {
     if (grant_row(a, g) == NULL) {
         return -MOY_APP_STALE;
     }
     a->counts[row]++;
+    int64_t t = moy_net_time();
     if (!v[0].i) {
-        return (int32_t)moy_net_time();
+        return (int32_t)t;
+    }
+    const moy_app_no_vm_t *z = &a->left;
+    if (!vm_up() && moy_clock_state != NULL && t < z->until) {
+        if (moy_clock_state(NULL) != MOY_CLOCK_SYNCED) {
+            return -MOY_APP_ABSENT;
+        }
+        int32_t east = z->std;
+        for (uint32_t i = 0; i < z->summers; i++) {
+            if (t >= z->summer[i][0] && t < z->summer[i][1]) {
+                east = z->dst;
+            }
+        }
+        return (int32_t)(t + east);
     }
     if (f->here || s_door == NULL) {
         return -MOY_APP_NEEDS_VM;
     }
     return s_door(g, f->trow, f->p, f->n, ans, cap);
 }
+
+// moybyte.name: the door's Python half's (ssh_service.name), and with no VM
+// what the console left.
+DOOR(moybyte_name) {
+    if (grant_row(a, g) == NULL) {
+        return -MOY_APP_STALE;
+    }
+    a->counts[row]++;
+    if (!vm_up() && a->left.name[0] != 0) {
+        return ans_put(ans, cap, a->left.name, strlen(a->left.name));
+    }
+    if (f->here || s_door == NULL) {
+        return -MOY_APP_NEEDS_VM;
+    }
+    return s_door(g, f->trow, f->p, f->n, ans, cap);
+}
+
+// moybyte.key_public and key_shared: the app's key pair as runtime/system/
+// app_keys.py keeps it (the secret's 32 bytes in "system/keys/<app>/<name>"),
+// read and worked out on the caller's own task; ABSENT for no pair or a peer
+// of small order. Where the caller's task cannot reach the store it is the
+// door's Python half's, as moybyte.clock's local time is.
+#define KEY_N 32u
+#define KEY_NAME_MAX 32u
+
+static bool key_name_ok(const fld_t *x) {
+    for (size_t i = 0; i < x->n; i++) {
+        uint8_t c = x->p[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return false;
+        }
+    }
+    return x->n > 0u && x->n <= KEY_NAME_MAX;
+}
+
+DOOR(moybyte_key_public) {
+    const moy_grant_t *gr = grant_row(a, g);
+    if (gr == NULL) {
+        return -MOY_APP_STALE;
+    }
+    a->counts[row]++;
+    uint8_t peer[KEY_N], out[KEY_N];
+    size_t pn = 0;
+    if (!key_name_ok(&v[0])) {
+        return -MOY_APP_BAD;
+    }
+    if (row == MOY_ROW_MOYBYTE_KEY_SHARED) {
+        pn = KEY_N;
+        for (size_t i = 0; i < pn; i++) {
+            int hi = v[1].n == 2u * KEY_N ? moy_hex_value(v[1].p[2u * i]) : -1;
+            int lo = hi < 0 ? -1 : moy_hex_value(v[1].p[2u * i + 1u]);
+            if (lo < 0) {
+                return -MOY_APP_BAD;
+            }
+            peer[i] = (uint8_t)(hi << 4 | lo);
+        }
+    }
+    char path[BESIDE_MAX];
+    int gate = -1;
+    if (gr->owner != 0u && moy_vol_gate_enter != NULL
+        && beside(a, "system/keys", gr->id, gr->id_len, (const char *)v[0].p, v[0].n, path)) {
+        gate = moy_vol_gate_enter(path);
+    }
+    if (gate < 0) {
+        if (f->here || s_door == NULL) {
+            return -MOY_APP_NEEDS_VM;
+        }
+        return s_door(g, f->trow, f->p, f->n, ans, cap);
+    }
+    moy_buf_t b = {NULL, 0};
+    int rc = moy_fs_read_file(path, KEY_N + 1u, &b);
+    moy_vol_gate_leave(gate);
+    int32_t r = MOY_CRYPTO_EPOINT;
+    if (rc == 0 && b.n == KEY_N) {
+        r = moy_crypto_x25519(b.p, KEY_N, peer, pn, out, sizeof out);
+    }
+    if (rc == 0) {
+        memset(b.p, 0, b.n);
+    }
+    moy_buf_free(&b);
+    if (r != (int32_t)KEY_N) {
+        return r == MOY_CRYPTO_EPOINT ? -MOY_APP_ABSENT : ans_crypto(r);
+    }
+    char hex[2u * KEY_N];
+    for (size_t i = 0; i < KEY_N; i++) {
+        hex[2u * i] = "0123456789abcdef"[out[i] >> 4];
+        hex[2u * i + 1u] = "0123456789abcdef"[out[i] & 15u];
+    }
+    return ans_put(ans, cap, hex, sizeof hex);
+}
+#define door_moybyte_key_shared door_moybyte_key_public
 
 int moy_app_grant_devs(moy_appabi_t *a, uint32_t h, uint32_t mask) {
     moy_grant_t *g = grant_row(a, h);

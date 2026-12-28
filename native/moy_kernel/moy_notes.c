@@ -63,12 +63,13 @@ static void put_text(char *dst, size_t cap, const char *src, size_t n) {
 }
 
 static int32_t queue(uint32_t pid, const char *app, const char *summary, size_t sn,
-                     const char *body, size_t bn) {
+                     const char *body, size_t bn, const char *more, size_t mn) {
     moy_notes_note_t n;
     n.pid = pid;
     snprintf(n.app, sizeof n.app, "%s", app != NULL ? app : "");
     put_text(n.summary, sizeof n.summary, summary, sn);
     put_text(n.body, sizeof n.body, body, bn);
+    put_text(n.more, sizeof n.more, more, mn);
     if (MOY_SYNC_TABLE(s_t) == NULL) {
         return -MOY_EVQ_FULL;
     }
@@ -86,17 +87,25 @@ static int32_t queue(uint32_t pid, const char *app, const char *summary, size_t 
 
 int32_t moy_notes_post(uint32_t pid, const char *summary, size_t sn, const char *body,
                        size_t bn) {
+    return moy_notes_post_more(pid, summary, sn, body, bn, NULL, 0u);
+}
+
+int32_t moy_notes_post_more(uint32_t pid, const char *summary, size_t sn, const char *body,
+                            size_t bn, const char *more, size_t mn) {
     if (!moy_evq_has(pid)) {
         return -MOY_EVQ_STALE;
     }
     if (!(moy_evq_flags(pid) & MOY_EVQ_NOTIFY)) {
         return -MOY_EVQ_DENIED;
     }
-    return queue(pid, moy_evq_app(pid), summary, sn, body, bn);
+    if (mn > MOY_NOTES_MORE) {
+        return -MOY_EVQ_RANGE;
+    }
+    return queue(pid, moy_evq_app(pid), summary, sn, body, bn, more, mn);
 }
 
 int32_t moy_notes_system(const char *summary, size_t sn, const char *body, size_t bn) {
-    return queue(MOY_NOTES_SYSTEM, NULL, summary, sn, body, bn);
+    return queue(MOY_NOTES_SYSTEM, NULL, summary, sn, body, bn, NULL, 0u);
 }
 
 uint32_t moy_notes_waiting(void) {

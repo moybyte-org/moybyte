@@ -60,6 +60,18 @@ class moy_app_policy_t(_c.Structure):
     ]
 
 
+class moy_app_no_vm_t(_c.Structure):
+    _fields_ = [
+        ("name", _c.c_char * 64),
+        ("prefs", _c.c_uint8),
+        ("summers", _c.c_uint8),
+        ("std", _c.c_int32),
+        ("dst", _c.c_int32),
+        ("until", _c.c_int64),
+        ("summer", (_c.c_int64 * 2) * 16),
+    ]
+
+
 
 
 def _check(rc):

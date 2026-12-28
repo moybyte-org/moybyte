@@ -4,7 +4,8 @@
     "host": "moy_app_binding",
     "binding": true,
     "headers": ["moy_app.h"],
-    "structs": ["moy_app_run_t", "moy_app_surface_t", "moy_grant_t", "moy_app_policy_t"],
+    "structs": ["moy_app_run_t", "moy_app_surface_t", "moy_grant_t", "moy_app_policy_t",
+                "moy_app_no_vm_t"],
     "roles": {"theme": "moy_app_theme_", "clipboard": "moy_app_clip_"}
   }
 }

@@ -647,8 +647,7 @@ def at(t, fn):
 
 # The messages a process whose callbacks are not the VM's gets from the system
 # for its alarms and timers, each carrying the id: an alarm's AT
-# (MOY_EVQ_AT), a timer's (`every`, `after`) TIMER (MOY_EVQ_TIMER), two names
-# of the MOY_EVQ_LISTEN a process listens on. A Python process's go off with
+# (MOY_EVQ_AT), a timer's (`every`, `after`) TIMER (MOY_EVQ_TIMER). A Python process's go off with
 # no message (moy_evq_fired).
 AT, TIMER = "moybyte.at", "moybyte.timer"
 TIMERS_MAX = 16             # the kernel's timers and alarms one process holds (MOY_EVQ_TIMERS)

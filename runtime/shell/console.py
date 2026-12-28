@@ -1429,6 +1429,7 @@ class Workstation:
         self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
+        self.foot = None            # the keyboard's face, where the panel takes it apart (_keys_apart)
         self._keys_in = False       # the keyboard was over the front game, and its rows may be in the picture
         self._ptr_in = None         # the buffer of a game's picture the pointer is stamped in
         self._chip_under = _pointers.Under()    # the same of the FPS chip over such a picture
@@ -3633,6 +3634,21 @@ class Workstation:
             self._keys_in = True
         under.forget(sc)
 
+    def _keys_apart(self, sc):
+        """The on-screen keyboard over the front game's own picture goes to
+        the glass from its own pixels (`Osk.strip`), where the panel takes
+        them and nothing else is drawn over the game this frame."""
+        foot = getattr(self.comp, "run_foot", None)
+        p = self.pointer
+        if (foot is None or self.run.cart_frame is not None or self.show_fps or self.perf_hud
+                or p is not None and p.visible or self.deferred and self.toast_owed()):
+            return False
+        self.foot = face = self.osk.strip(sc)
+        if face is None:
+            return False
+        foot(face._buf, self.osk.rect[1], self.osk.moved)
+        return True
+
     def _flush_batches(self):
         # Draw any sprites still pending in a canvas's auto-batch (Fold 1, #63) before
         # the frame is composited / flushed to the panel, so nothing queued by the last
@@ -4211,9 +4227,11 @@ class Workstation:
         # another run, so the draw loop reads `self.run` again.
         run = self.run
         player = run.player
-        if (self.wm.top_is_player() and player.cart_error is None and not self.pause.open
-                and not self.play_sheet.open
-                and not procs.front_minimised()):
+        plays = (self.wm.top_is_player() and player.cart_error is None and not self.pause.open
+                 and not self.play_sheet.open
+                 and not procs.front_minimised())
+        procs.tell_game(plays and not player.is_app())
+        if plays:
             if not player.frame_plan(dt) and not waits:
                 player.tick(dt, render=False)
                 return
@@ -4491,6 +4509,7 @@ class Workstation:
         # The pointer is stamped on that picture, and taken off its copy.
         _own = False
         _at = None
+        self.foot = None
         if self._probe_ground:
             _own = (_sc is run.canvas and self.wm.top_is_player() and player.on_ground()
                     and not self.play_sheet.open and not procs.front_minimised()
@@ -4519,6 +4538,8 @@ class Workstation:
                 elif layer is self.perf_layer and (_cf is None or _cf.rides):
                     self._chip_on(_sc, _at)
                     _chip = True
+                elif layer is self.osk_layer and self._keys_apart(_sc):
+                    continue
                 elif layer is not self.cursor_layer:
                     self._over_run(player, _at, layer is self.osk_layer)
                     _own = False

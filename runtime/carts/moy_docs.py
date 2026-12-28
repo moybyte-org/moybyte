@@ -353,6 +353,17 @@ def load_prefs(root=CARTS_DIR):
     return out
 
 
+def saves_wait():
+    """Every file handed to the saver is written, a service's prefs from
+    a time with no VM (moy_app.h) among them."""
+    _save_wait(None)
+
+
+def prefs_whole():
+    """Whether every app's prefs file was read (_UNREAD)."""
+    return not any(p.endswith("/" + PREFS_NAME) for p in _UNREAD)
+
+
 def save_prefs_file(ns, text, root=CARTS_DIR):
     """Persist namespace `ns`'s prefs file's own text, atomically (a str, or
     a buffer as `Settings.file_view` gives it), its folder made; an empty

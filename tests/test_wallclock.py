@@ -332,3 +332,18 @@ def test_the_page_s_console_keeps_the_browser_s_time(tmp_path, monkeypatch):
     ws.toggles.set_time_zone(BELGRADE)              # chosen in Settings
     ws.page.heard(ws, {"tz": -480})
     assert wc.zone() == BELGRADE and bar.clock_text() == "08:37"
+
+
+@pytest.mark.parametrize("place,tz", wc.ZONES)
+def test_the_zone_left_for_a_time_with_no_vm_agrees_with_offset(place, tz):
+    """`summers()`, what C reads a service's local time by with no VM
+    (moy_app.h), against `offset` an hour at a time around each change and a
+    day at a time elsewhere."""
+    wc.set_zone(tz)
+    std, dst, until, ends = wc.summers()
+    now = wc.now()
+    assert until > now + 10 * 365 * 86400 and len(ends) <= 2 * wc.SUMMERS
+    around = [t + h * 3600 for t in ends for h in range(-2, 3) if now <= t + h * 3600 < until]
+    for t in list(range(now, until, 86400)) + around:
+        summer = any(ends[i] <= t < ends[i + 1] for i in range(0, len(ends), 2))
+        assert (dst if summer else std) == wc.offset(t), (place, t)

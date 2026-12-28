@@ -699,7 +699,7 @@ static int wake_end(thr_t *t) {
     moy_os_proc_t *p = t->p;
     moy_os_lock();
     p->polling = 1;
-    int64_t now = moy_now_us();
+    int64_t now = moy_os_now(p);
     int64_t cost = p->woke_us != 0 ? now - p->woke_us : 0;
     bool struck = p->struck != 0;
     p->struck = 0;
@@ -745,7 +745,7 @@ int moy_os_poll(struct pollfd *fds, nfds_t n, int timeout) {
         if (evq) {
             moy_os_lock();
             t->p->wakes += r >= 0;
-            t->p->woke_us = moy_now_us();
+            t->p->woke_us = moy_os_now(t->p);
             t->p->polling = 0;
             moy_os_unlock();
         }

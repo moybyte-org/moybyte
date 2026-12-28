@@ -301,6 +301,9 @@ static void *thr_main(void *arg)
     if (service && t == &p->thr[0]) {
         moy_evq_mine(pid);
     }
+    if (service && !p->game) {
+        moy_behind_join();
+    }
 #ifndef MOY_ON_BOARD
     if (setjmp(t->home) != 0) {
         thr_done(t);
@@ -676,11 +679,12 @@ typedef struct {
 // it has run (moy_vmq_hop): its wait is moved out of the wake that made it.
 // False when the queue is full, fn not run.
 static bool vm_hop(moy_os_proc_t *p, void (*fn)(void *), void *arg) {
-    uint32_t waited = 0;
+    int64_t t0 = moy_os_now(p);
     moy_os_lock();
     p->hopping++;
     moy_os_unlock();
-    int rc = moy_vmq_hop(p->pid, fn, arg, &waited);
+    int rc = moy_vmq_hop(p->pid, fn, arg, NULL);
+    int64_t waited = moy_os_now(p) - t0;
     moy_os_lock();
     p->hopping--;
     if (p->woke_us != 0) {
@@ -700,9 +704,9 @@ static void here_role(moy_os_proc_t *p, role_call_t *c) {
     moy_os_lock();
     p->here++;
     moy_os_unlock();
-    int64_t t0 = moy_now_us();
+    int64_t t0 = moy_os_now(p);
     c->r = moy_app_role_here(c->run->a, c->run->g, c->row, c->arg, c->n, c->out, c->cap);
-    int64_t took = moy_now_us() - t0;
+    int64_t took = moy_os_now(p) - t0;
     moy_os_lock();
     p->here--;
     if (p->woke_us != 0) {
@@ -1595,7 +1599,7 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
         moy_os_lock();
         p->here++;
         moy_os_unlock();
-        int64_t t0 = moy_now_us();
+        int64_t t0 = moy_os_now(p);
 #ifdef MOY_ON_BOARD
         // Below every frame: the card's driver polls, and at the frame's
         // priority its turns are whole ticks of the core the frame is on.
@@ -1607,7 +1611,7 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
 #ifdef MOY_ON_BOARD
         vTaskPrioritySet(NULL, prio);
 #endif
-        int64_t took = moy_now_us() - t0;
+        int64_t took = moy_os_now(p) - t0;
         moy_os_lock();
         p->here--;
         if (p->woke_us != 0) {

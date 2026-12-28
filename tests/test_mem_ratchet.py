@@ -415,6 +415,7 @@ MAKERS = {
     "moy_input/moy_input_task.c": {
         "gpio_install_isr_service": (1, BOOT), "gpio_isr_handler_add": (2, BOOT)},
     "moy_kernel/modmoy_guard.c": {"esp_timer_create": (1, BOOT)},   # moy_kernel_reserve
+    "moy_kernel/moy_behind.c": {"esp_timer_create": (1, BOOT)},     # moy_kernel_reserve
     "moy_kernel/moy_boot_play.c": {
         "esp_timer_create": (1, "esp_timer_delete"),
         "ppa_register_client": (1, "ppa_unregister_client")},

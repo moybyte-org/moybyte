@@ -49,6 +49,7 @@ one notification whoever posted it.
 
 from ticks import _ticks_ms, _ticks_diff, _ticks_add
 import moy_evq as _E
+import json
 
 LOW, NORMAL, CRITICAL = 0, 1, 2
 BANNER_MS = 5000                # a NORMAL banner's time up
@@ -132,15 +133,7 @@ class Notifications:
         title, cart, may = self._who(pid)
         if not may:
             return None
-        acts = _pairs(actions)
-        try:
-            urgency = int(urgency)
-        except (TypeError, ValueError):
-            urgency = NORMAL
-        urgency = LOW if urgency < LOW else CRITICAL if urgency > CRITICAL else urgency
-        n = self.find(replaces_id) if replaces_id else None
-        if n is not None and (n.pid != pid or n.then is not None):
-            n = None
+        n, icon, acts, urgency = self._how(pid, icon, actions, urgency, replaces_id)
         summary, body = _text(summary, SUMMARY_MAX), _text(body, BODY_MAX)
         nid = _E.notes_system(summary, body) if pid <= SHELL else \
             _E.notes_post(pid, summary, body)
@@ -150,6 +143,19 @@ class Notifications:
         self.drain()
         self._posting.pop(nid, None)
         return got[6].id if got[6] is not None else None
+
+    def _how(self, pid, icon=None, actions=(), urgency=NORMAL, replaces_id=0):
+        """A post's (the notification it replaces or None, icon, action
+        pairs, urgency)."""
+        try:
+            urgency = int(urgency)
+        except (TypeError, ValueError):
+            urgency = NORMAL
+        n = self.find(replaces_id) if replaces_id else None
+        if n is not None and (n.pid != pid or n.then is not None):
+            n = None
+        return (n, icon, _pairs(actions),
+                LOW if urgency < LOW else CRITICAL if urgency > CRITICAL else urgency)
 
     def request(self, pid, summary, then):
         """Process `pid` asked for what `then()` does: a notification under
@@ -172,14 +178,18 @@ class Notifications:
             return
         got = _E.notes_take()
         while got is not None:
-            nid, pid, app, summary, body = got
+            nid, pid, app, summary, body, more = got
             title, cart, _may = self._who(pid)
             if title is None:           # its process ended since: its app's cart
                 cart = self.titled(app) if self.titled is not None else None
                 title = (cart.get("title") if cart is not None else None) or app or "App"
             p = self._posting.get(nid)
-            if p is None:
-                self._put(None, pid, title, cart, summary, body, None, (), NORMAL, nid)
+            if p is None:               # `more`: a Lua service's, posted with no VM
+                try:
+                    n, icon, acts, urgency = self._how(pid, *(json.loads(more) if more else ()))
+                except (TypeError, ValueError):
+                    n, icon, acts, urgency = self._how(pid)
+                self._put(n, pid, title, cart, summary, body, icon, acts, urgency, nid).id = nid
             else:                       # a Python post: its own texts, icon and actions
                 p[6] = self._put(p[0], pid, title, cart, p[1], p[2], p[3], p[4], p[5], nid)
             got = _E.notes_take()

@@ -225,12 +225,12 @@ static mp_obj_t ev_notes_take(void) {
     if (!moy_notes_take(&n)) {
         return mp_const_none;
     }
-    mp_obj_t t[5] = {
+    mp_obj_t t[6] = {
         mp_obj_new_int_from_uint(n.id), mp_obj_new_int_from_uint(n.pid),
         mp_obj_new_str(n.app, strlen(n.app)), mp_obj_new_str(n.summary, strlen(n.summary)),
-        mp_obj_new_str(n.body, strlen(n.body)),
+        mp_obj_new_str(n.body, strlen(n.body)), mp_obj_new_str(n.more, strlen(n.more)),
     };
-    return mp_obj_new_tuple(5, t);
+    return mp_obj_new_tuple(6, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ev_notes_take_obj, ev_notes_take);
 

@@ -406,6 +406,7 @@ static const qstr banded_fold[][2] = {
     { MP_QSTR_snap_stats, MP_QSTR_snap_stats },
     { MP_QSTR_frame_fold, MP_QSTR_arm_fold_frame },
     { MP_QSTR_sd_bracket, MP_QSTR_sd_guard },
+    { MP_QSTR_run_foot, MP_QSTR_foot },
 };
 
 static void banded_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {

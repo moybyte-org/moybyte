@@ -1737,6 +1737,66 @@ static void sc_fold_marks_over_a_whole_frame(void) {
 }
 
 static uint16_t f_panel[FOLD_LW * FOLD_LH];
+
+// THE FOOT: one flush of `f_ref` with `foot` under it from row `y` (NULL: none)
+// onto a panel that keeps its pixels, which then shows both. The rows shipped.
+static int foot_flush(moy_fold_glass_t *glass, const uint16_t *foot, int y, bool changed) {
+    const moy_fold_rot_t geom = { FOLD_W, FOLD_H, MOY_FOLD_STRAIGHT, 0, 0, 0 };
+    int win[4] = {0, 0, FOLD_W, FOLD_H};
+    if (foot != NULL) {
+        moy_fold_foot(foot, y, changed);
+    }
+    bool part = moy_fold_window(glass, moy_fold_consume(), &geom, 1, win);
+    CHECK(win[0] == 0 && win[1] == 0 && win[2] == FOLD_W && part == (win[3] < FOLD_H));
+    for (int at = 0; at < win[3]; at += 32) {
+        int rows = at + 32 <= win[3] ? 32 : win[3] - at;
+        memcpy(f_slot, f_ref + (size_t)at * FOLD_W, (size_t)rows * FOLD_W * 2u);
+        moy_fold_over((uint8_t *)f_slot, FOLD_W, at, rows);
+        memcpy(f_panel + (size_t)at * FOLD_W, f_slot, (size_t)rows * FOLD_W * 2u);
+    }
+    if (!moy_fold.ringed) {
+        int cut = foot != NULL ? y : FOLD_H;
+        CHECK(memcmp(f_panel, f_ref, (size_t)cut * FOLD_W * 2u) == 0);
+        CHECK(foot == NULL || memcmp(f_panel + (size_t)cut * FOLD_W, foot,
+                                     (size_t)(FOLD_H - cut) * FOLD_W * 2u) == 0);
+    }
+    for (int i = 0; i < FOLD_W * FOLD_H; i++) {
+        f_ref[i] = (uint16_t)(f_ref[i] * 31u + 7u);         // the game's next frame
+    }
+    return win[3];
+}
+
+static void sc_fold_foot_stands_under_a_whole_frame(void) {
+    moy_fold_glass_t glass = { 0 };
+    static uint16_t foot[2][FOLD_W * FOLD_H];
+    for (int i = 0; i < FOLD_W * FOLD_H; i++) {
+        f_ref[i] = (uint16_t)(i * 7);
+        foot[0][i] = (uint16_t)(i ^ 0x5a5a);
+        foot[1][i] = (uint16_t)(i + 99);
+    }
+    CHECK(foot_flush(&glass, NULL, 0, false) == FOLD_H);
+    CHECK(foot_flush(&glass, foot[0], 146, false) == FOLD_H);   // the glass lacks it
+    CHECK(foot_flush(&glass, foot[0], 146, false) == 146);
+    foot[0][11] ^= 1u;                                          // a key repainted
+    CHECK(foot_flush(&glass, foot[0], 146, true) == FOLD_H);
+    CHECK(foot_flush(&glass, foot[0], 146, false) == 146);
+    CHECK(foot_flush(&glass, foot[0], 128, false) == FOLD_H);   // another row
+    CHECK(foot_flush(&glass, foot[1], 128, false) == FOLD_H);   // other pixels
+    CHECK(foot_flush(&glass, foot[1], 128, false) == 128);
+    stick_at(70, 170, 10, 0);                                   // the stick over it, and gone
+    CHECK(foot_flush(&glass, foot[1], 128, false) == FOLD_H);
+    s_stick_on = false;
+    CHECK(foot_flush(&glass, foot[1], 128, false) == FOLD_H);
+    CHECK(foot_flush(&glass, foot[1], 128, false) == 128);
+    // a frame shown between two that were armed for it: the change is not lost
+    moy_fold_foot(foot[1], 128, true);
+    CHECK(foot_flush(&glass, foot[1], 128, false) == FOLD_H);
+    CHECK(foot_flush(&glass, NULL, 0, false) == FOLD_H);
+    CHECK(foot_flush(&glass, foot[1], 128, false) == FOLD_H);
+    moy_fold_footless();
+    CHECK(moy_fold.foot == NULL);
+    moy_fold_end();
+}
 static int s_shipped;                   // the pixels the last stick_flush sent
 
 // One play frame onto a panel that keeps its pixels: the window's bands
@@ -2987,6 +3047,7 @@ static const scenario_t SCENARIOS[] = {
       sc_fold_rot_bands_match_the_composite },
     { "fold_stick_in_every_gather", sc_fold_stick_in_every_gather },
     { "fold_marks_over_a_whole_frame", sc_fold_marks_over_a_whole_frame },
+    { "fold_foot_stands_under_a_whole_frame", sc_fold_foot_stands_under_a_whole_frame },
     { "fold_stick_leaves_no_trail", sc_fold_stick_leaves_no_trail },
     { "fold_game_bands_match_the_composite",
       sc_fold_game_bands_match_the_composite },

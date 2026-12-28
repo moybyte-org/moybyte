@@ -55,6 +55,9 @@ class _AngryStore:
     """A cart store whose every settings verb fails. Nothing here may raise out
     of the console: a card pulled mid-session is not a crash."""
 
+    def saves_wait(self):
+        """The saver holds nothing."""
+
     def load_system(self, root):
         raise OSError("card gone")
 

@@ -22,7 +22,8 @@
 // struck only by its tier's aborts: each of its wakes draws a frame the
 // console asked for, a frame of the console's pace and not a background
 // callback, and its time on the clock is the time its task was given, which
-// a loaded console takes from it. A charge within the slice and not
+// a loaded console takes from it. So is a service on a task of its own that
+// stands behind a game (moy_behind.h): it takes no time from a frame. A charge within the slice and not
 // aborted is not a call a tier makes: it changes nothing. The rows are
 // keyed by pid, the oldest forgotten when MOY_SUPER_ROWS are taken; a new
 // start is a new pid, so its rungs start afresh. Any task may call.

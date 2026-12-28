@@ -15,7 +15,7 @@
 // MOYCORE_SVC_PRIO, pinned to core 0 on the P4s and to core 1 on the S3s,
 // whose stack is in PSRAM there: the task makes the state, runs the chunk and
 // `moy_start`, then runs the kernel's timers itself (moy_evq_timers_run,
-// which posts its own that are due) and blocks in the one kernel wait
+// which marks its own that are due) and blocks in the one kernel wait
 // (moy_evq_wait) until the next deadline that run answers, a message, an
 // answer or a stop, and runs what is due, so a callback never runs on the
 // VM's task and a timer is not quantised to the console's frame. The host

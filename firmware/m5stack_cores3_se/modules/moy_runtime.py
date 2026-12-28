@@ -57,7 +57,8 @@ def run_desktop(fps_cap=60):
     from battery import PmicBattery
 
     comp = moy_glass.BandedCompositor(moy_lcd, nfbs=2)
-    canvas = SystemCanvas(comp)
+    # The layer copy by the GDMA: moy_lcd's panel DMA reads internal SRAM alone.
+    canvas = SystemCanvas(comp, layer_copy_async=True)
     _census("panel")
     # The clock chip holds the time across power-off; NTP answers go back to it.
     if not moy_cores3.clock_restore():

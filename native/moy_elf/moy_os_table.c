@@ -411,7 +411,7 @@ int32_t moy_os_moy_name(void *name, size_t name_cap) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, (int32_t)(name_cap < 0x7fffffffu ? name_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(170u, MOY_OS_HOP, a, 1, name, name_cap);   // moybyte.name
+    return moy_os_call(170u, MOY_OS_HERE, a, 1, name, name_cap);   // moybyte.name
 }
 
 int32_t moy_os_moy_clock(int32_t local) {
@@ -471,7 +471,7 @@ int32_t moy_os_moy_key_public(const char *name, void *key, size_t key_cap) {
         { name, 0u, 0, MOY_OS_ARG_STR },
         { NULL, 0u, (int32_t)(key_cap < 0x7fffffffu ? key_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(172u, MOY_OS_HOP, a, 2, key, key_cap);   // moybyte.key_public
+    return moy_os_call(172u, MOY_OS_HERE, a, 2, key, key_cap);   // moybyte.key_public
 }
 
 int32_t moy_os_moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap) {
@@ -480,7 +480,7 @@ int32_t moy_os_moy_key_shared(const char *name, const char *peer, void *shared, 
         { peer, 0u, 0, MOY_OS_ARG_STR },
         { NULL, 0u, (int32_t)(shared_cap < 0x7fffffffu ? shared_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(173u, MOY_OS_HOP, a, 3, shared, shared_cap);   // moybyte.key_shared
+    return moy_os_call(173u, MOY_OS_HERE, a, 3, shared, shared_cap);   // moybyte.key_shared
 }
 
 // A slot whose row is gone: no published module calls it.

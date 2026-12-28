@@ -1,8 +1,8 @@
 // moy_notes: the queue in front of the console's notifications and the
 // achievements process (docs/os_2026-11/processes.md sections 7 and 8), so a
 // program's moybyte.notify, award and progress answer on its own task, with
-// or without the VM (native/moy_app/moy_app.c's rows; a Lua service keeps
-// its console calls, which are the VM's).
+// or without the VM (native/moy_app/moy_app.c's rows; a Lua service's
+// console calls are the VM's while one runs).
 //
 // NOTIFICATIONS. A post queues the notification for the console, which
 // takes each (moy_notes_take) into its list and puts its banner up
@@ -43,6 +43,7 @@
 
 #define MOY_NOTES_SUMMARY 47u       // a summary's bytes (moy_chrome.c's line, its NUL apart)
 #define MOY_NOTES_BODY 200u
+#define MOY_NOTES_MORE 95u
 #define MOY_NOTES_WAITING 8u        // notifications waiting for the console
 #define MOY_NOTES_BADGES 32u        // badges coalesced at once
 #define MOY_NOTES_ID 32u            // a badge's id, its NUL apart
@@ -56,6 +57,8 @@ typedef struct {
     char app[48];                   // the poster's app id as it posted (MOY_EVQ_APP)
     char summary[MOY_NOTES_SUMMARY + 1u];
     char body[MOY_NOTES_BODY + 1u];
+    char more[MOY_NOTES_MORE + 1u]; // moybyte.notify's icon, actions, urgency and
+                                    // replaces_id as a JSON array, "" for none
 } moy_notes_note_t;
 
 // The next notification id.
@@ -64,6 +67,10 @@ uint32_t moy_notes_id(void);
 // (DENIED, STALE). A newline in either text reads as a space.
 int32_t moy_notes_post(uint32_t pid, const char *summary, size_t sn, const char *body,
                        size_t bn);
+// The same with `more` (a Lua service's while no VM runs), RANGE for one that
+// is too long.
+int32_t moy_notes_post_more(uint32_t pid, const char *summary, size_t sn, const char *body,
+                            size_t bn, const char *more, size_t mn);
 // The system's notification queued, as the shell: its id, or -MOY_EVQ_FULL.
 int32_t moy_notes_system(const char *summary, size_t sn, const char *body, size_t bn);
 // How many wait, and the oldest taken into `out`: whether there was one.

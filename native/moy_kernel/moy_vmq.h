@@ -27,7 +27,9 @@
 // serves, which answers MOY_APP_NEEDS_VM with no VM -- says so from inside
 // its fn (moy_vmq_defer) and is run again once the VM is back, its poster
 // waiting until then; a call waits for its answer the same way, since only
-// the VM's console answers one. Nothing is refused for the VM being down.
+// the VM's console answers one; the calls C has the answer of are not posted
+// then (moy_app_lua.h's moy_app_lua_call_here). Nothing is refused for the VM
+// being down.
 //
 // MOY_VMQ_SLOTS calls and hops wait at once, every process's together; a
 // process's end drops what it left. Any task may post; serve, next and answer

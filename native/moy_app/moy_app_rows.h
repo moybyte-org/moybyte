@@ -52,7 +52,8 @@ enum {
     MOY_ROW_MOYBYTE_ED25519_PUBLIC, MOY_ROW_MOYBYTE_ED25519_SIGN,
     MOY_ROW_MOYBYTE_ED25519_VERIFY, MOY_ROW_MOYBYTE_STATUS_SHOW, MOY_ROW_MOYBYTE_STATUS_STATE,
     MOY_ROW_MOYBYTE_STATUS_REMOVE, MOY_ROW_MOYBYTE_AES_CTR, MOY_ROW_MOYBYTE_AES_CCM_SEAL,
-    MOY_ROW_MOYBYTE_AES_CCM_OPEN, MOY_ROW_MOYBYTE_CLOCK, MOY_ROW_UITREE_STATE,
+    MOY_ROW_MOYBYTE_AES_CCM_OPEN, MOY_ROW_MOYBYTE_NAME, MOY_ROW_MOYBYTE_KEY_PUBLIC,
+    MOY_ROW_MOYBYTE_KEY_SHARED, MOY_ROW_MOYBYTE_CLOCK, MOY_ROW_UITREE_STATE,
     MOY_ROW_UITREE_MODEL, MOY_ROW_UITREE_FIELD_ENUM, MOY_ROW_UITREE_ROW_OF,
     MOY_ROW_UITREE_LABELS, MOY_ROW_UITREE_ACTION, MOY_ROW_UITREE_ACTION_ROW,
     MOY_ROW_UITREE_BUILD, MOY_ROW_UITREE_NODE, MOY_ROW_UITREE_PROP, MOY_ROW_UITREE_NODE_ACTION,
@@ -86,9 +87,10 @@ enum {
     "moybyte.dev_write", "moybyte.dev_xfer", "moybyte.dev_set", "moybyte.dev_get", \
     "moybyte.ed25519_public", "moybyte.ed25519_sign", "moybyte.ed25519_verify", \
     "moybyte.status_show", "moybyte.status_state", "moybyte.status_remove", \
-    "moybyte.aes_ctr", "moybyte.aes_ccm_seal", "moybyte.aes_ccm_open", "moybyte.clock", \
-    "uitree.state", "uitree.model", "uitree.field_enum", "uitree.row_of", "uitree.labels", \
-    "uitree.action", "uitree.action_row", "uitree.build", "uitree.node", "uitree.prop", \
+    "moybyte.aes_ctr", "moybyte.aes_ccm_seal", "moybyte.aes_ccm_open", "moybyte.name", \
+    "moybyte.key_public", "moybyte.key_shared", "moybyte.clock", "uitree.state", \
+    "uitree.model", "uitree.field_enum", "uitree.row_of", "uitree.labels", "uitree.action", \
+    "uitree.action_row", "uitree.build", "uitree.node", "uitree.prop", \
     "uitree.node_action", "uitree.build_end", "uitree.open", "uitree.focus", \
     "uitree.frame", "uitree.next", "uitree.set_int", "uitree.set_text", \
     "uitree.set_absent", "uitree.set_model", "uitree.get_int", "uitree.get_text", \
@@ -333,10 +335,10 @@ enum {
     { "moybyte.aes_ctr", MOY_ROLE_MOYBYTE, MOY_ROW_MOYBYTE_AES_CTR }, \
     { "moybyte.aes_ccm_seal", MOY_ROLE_MOYBYTE, MOY_ROW_MOYBYTE_AES_CCM_SEAL }, \
     { "moybyte.aes_ccm_open", MOY_ROLE_MOYBYTE, MOY_ROW_MOYBYTE_AES_CCM_OPEN }, \
-    { "moybyte.name", MOY_ROLE_MOYBYTE, -1 }, \
+    { "moybyte.name", MOY_ROLE_MOYBYTE, MOY_ROW_MOYBYTE_NAME }, \
     { "moybyte.key_make", MOY_ROLE_MOYBYTE, -1 }, \
-    { "moybyte.key_public", MOY_ROLE_MOYBYTE, -1 }, \
-    { "moybyte.key_shared", MOY_ROLE_MOYBYTE, -1 }, \
+    { "moybyte.key_public", MOY_ROLE_MOYBYTE, MOY_ROW_MOYBYTE_KEY_PUBLIC }, \
+    { "moybyte.key_shared", MOY_ROLE_MOYBYTE, MOY_ROW_MOYBYTE_KEY_SHARED }, \
     { "moybyte.clock", MOY_ROLE_MOYBYTE, MOY_ROW_MOYBYTE_CLOCK }, \
     { "moybyte.lobby", MOY_ROLE_MOYBYTE, -1 }, \
     { "moybyte.menuitem", MOY_ROLE_MOYBYTE, -1 }, \
@@ -465,6 +467,9 @@ enum {
     X(MOY_ROW_MOYBYTE_AES_CTR, moybyte_aes_ctr, "**") \
     X(MOY_ROW_MOYBYTE_AES_CCM_SEAL, moybyte_aes_ccm_seal, "**i") \
     X(MOY_ROW_MOYBYTE_AES_CCM_OPEN, moybyte_aes_ccm_open, "**i") \
+    X(MOY_ROW_MOYBYTE_NAME, moybyte_name, "i") \
+    X(MOY_ROW_MOYBYTE_KEY_PUBLIC, moybyte_key_public, "*i") \
+    X(MOY_ROW_MOYBYTE_KEY_SHARED, moybyte_key_shared, "**i") \
     X(MOY_ROW_MOYBYTE_CLOCK, moybyte_clock, "i") \
 
 // The most fields a C row takes.

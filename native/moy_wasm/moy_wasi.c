@@ -7,6 +7,7 @@
 
 #include "moy_platform.h"
 
+#include "moy_behind.h"
 #include "moy_kmem.h"
 
 #include <errno.h>
@@ -390,7 +391,7 @@ moy_wasi_t *moy_wasi_service(uint32_t pid, const char *id) {
     w->pid = pid > 1u ? pid : 0u;
     w->fd[MOY_EVQ_FD].kind = K_EVQ;
     w->fd[MOY_EVQ_FD].sh = -1;
-    w->started_us = moy_now_us();
+    w->started_us = moy_behind_now_us();
     if (w->pid != 0u) {
         svcs_lock(true);
         w->svc_next = s_svcs;
@@ -486,11 +487,11 @@ static uint32_t go(wasm_exec_env_t env, body_fn fn, call_t *c) {
     if (w->hop == NULL) {
         run_body(c);
     } else {
-        int64_t t0 = moy_now_us();
+        int64_t t0 = moy_behind_now_us();
         if (w->hop(run_body, c) != 0) {
             c->r = W_IO;                // no task to touch the session on
         }
-        w->hopped_us += moy_now_us() - t0;
+        w->hopped_us += moy_behind_now_us() - t0;
     }
     if (w->prog.exited) {
         wasm_runtime_set_exception(c->inst, EXIT_MSG);
@@ -836,11 +837,11 @@ static int32_t w_os_present(wasm_exec_env_t e, const void *px, uint32_t n) {
     if (w == NULL || w->pid == 0) {
         return -(int32_t)W_BADF;
     }
-    int64_t t0 = moy_now_us();
+    int64_t t0 = moy_behind_now_us();
     w->calling = 1;
     int r = moy_screen_slot_present(w->pid, px, n);
     w->calling = 0;
-    w->hopped_us += moy_now_us() - t0;
+    w->hopped_us += moy_behind_now_us() - t0;
     return r < 0 ? -(int32_t)wasi_errno(-r) : 0;
 }
 
@@ -907,11 +908,11 @@ static int32_t os_console(wasm_exec_env_t e, const char *name, const char *args,
     if (rc != MOY_VMQ_OK) {
         return -(int32_t)(rc == MOY_VMQ_FULL ? W_AGAIN : W_NOMEM);
     }
-    int64_t t0 = moy_now_us();
+    int64_t t0 = moy_behind_now_us();
     w->calling++;
-    int32_t v = call_wait(w, ticket, t0);
+    int32_t v = call_wait(w, ticket, moy_now_us());
     w->calling--;
-    w->hopped_us += moy_now_us() - t0;     // the console's time, not its wake's
+    w->hopped_us += moy_behind_now_us() - t0;     // the console's time, not its wake's
     return v;
 }
 
@@ -1082,11 +1083,11 @@ static int32_t os_role(wasm_exec_env_t e, uint32_t row, int how, const os_arg_t 
     }
     role_call_t c = { &w->run, row, buf, k, out, out != NULL ? cap : 0u, -MOY_APP_NEEDS_VM };
     if (how == OS_HERE) {
-        int64_t t0 = moy_now_us();         // the console's time (the store's), not its wake's
+        int64_t t0 = moy_behind_now_us();         // the console's time (the store's), not its wake's
         w->calling++;
         c.r = moy_app_role_here(c.run->a, c.run->g, c.row, c.arg, c.n, c.out, c.cap);
         w->calling--;
-        w->hopped_us += moy_now_us() - t0;
+        w->hopped_us += moy_behind_now_us() - t0;
     }
     if (how == OS_HERE && c.r != -MOY_APP_NEEDS_VM) {
         // answered on the module's own thread
@@ -1101,11 +1102,11 @@ static int32_t os_role(wasm_exec_env_t e, uint32_t row, int how, const os_arg_t 
             }
         }
     } else if (w->hop != NULL) {
-        int64_t t0 = moy_now_us();
+        int64_t t0 = moy_behind_now_us();
         if (w->hop(role_body, &c) != 0) {
             c.r = -MOY_APP_NEEDS_VM;
         }
-        w->hopped_us += moy_now_us() - t0;
+        w->hopped_us += moy_behind_now_us() - t0;
 #ifdef MOY_WASI_WEB
     } else if (how != OS_HOP) {
         // the page's one thread is the VM's: the row runs in place
@@ -2010,7 +2011,7 @@ static uint32_t evq_rest(wasm_exec_env_t e, moy_wasi_t *w, int64_t us, bool *wok
 // queue's STEP (moy_evq.h, IN TURN). W_OK with *held where it waited so,
 // W_INTR where the run ended meanwhile.
 static uint32_t wake_end(wasm_exec_env_t e, moy_wasi_t *w, bool *held) {
-    int64_t now = moy_now_us();
+    int64_t now = moy_behind_now_us();
     if (w->woke_us != 0) {
         int64_t cost = now - w->woke_us - w->hopped_us;
         uint32_t us = (uint32_t)(cost > 0 ? cost : 0);
@@ -2062,7 +2063,7 @@ static uint32_t w_poll_oneoff(wasm_exec_env_t e, void *in_at, void *out_at, uint
         c = (call_t){ .a = { in, out, n, nout } };
         r = go(e, b_poll, &c);
     }
-    w->woke_us = moy_now_us();
+    w->woke_us = moy_behind_now_us();
     w->hopped_us = 0;
     w->struck = 0;
     w->wakes++;
@@ -2347,7 +2348,7 @@ void moy_wasi_kill(moy_wasi_t *w, int code) {
 }
 
 const char *moy_wasi_watch(moy_wasi_t *w) {
-    int64_t now = moy_now_us();
+    int64_t now = moy_behind_now_us();
     if (w->prog.exited || w->hup) {
         return NULL;                    // ending
     }

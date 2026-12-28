@@ -1678,8 +1678,10 @@ shell's VM; on the S3s they are stopped before a VM stop (a game that needs
 the whole board) and started again after it. Lua and WASI services run on
 every console board and the host, ELF services on both chips, on core 1 on
 the S3s, and they run on through a VM stop: their timers go off and their
-messages to other services arrive, while a call that needs the console
-(a notification, a role the shell serves) waits until the game ends. The browser's VM has no asyncio. The per-board table is
+messages to other services arrive, and `notify`, `award`, `clock`, `name`,
+`key_public`, `key_shared` and their prefs answer, while a call that needs
+the console (`key_make`, `status_panel`, a role the shell serves) waits until
+the game ends. The browser's VM has no asyncio. The per-board table is
 `docs/os_2026-11.md` §5.
 
 ## 8. Messages
@@ -1766,10 +1768,9 @@ id, and hears each time it goes off as the system's message
 `moy_cancel(id)`) ends a timer or an alarm of the program's own, answering 1,
 or 0 where it has none of that id. A compiled program's and a Lua service's
 go off, and are set and cancelled, with no console, so a service's run on
-through an S3's VM stop. A program outside the VM listens on those two
-names for itself while it holds one, two of the eight names a process may
-listen on (`moy_evq.h`, `MOY_EVQ_LISTEN`); a tick its queue cannot take is
-dropped. A program holds 16 timers and alarms at once
+through an S3's VM stop. One that went off stays due until the program
+takes it, however long it stands still (`moy_evq.h`, TIMERS); ticks it
+missed meanwhile are one. A program holds 16 timers and alarms at once
 (`moybyte.TIMERS_MAX`): one more answers FULL (`-2` to a wasm app, `ERANGE`
 to a WASI or C program, as a short buffer reads; an OSError in Python, an
 error in Lua). Each is its process's, and the process's end cancels what it

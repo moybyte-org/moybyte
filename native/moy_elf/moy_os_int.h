@@ -8,6 +8,7 @@
 
 #include "moy_kmem.h"
 #include "moy_mem.h"
+#include "moy_behind.h"
 #include "moy_tasks.h"
 
 #include <errno.h>
@@ -271,6 +272,12 @@ struct moy_os_proc {
     struct retired *retired;    // memory let go while another thread may hold it
 #endif
 };
+
+// The clock `p`'s wakes are charged on: a game's is the wall's, a service's
+// stands while a game's frame runs (moy_behind.h).
+static inline int64_t moy_os_now(const moy_os_proc_t *p) {
+    return p->game ? moy_now_us() : moy_behind_now_us();
+}
 
 #ifdef MOY_OS_UMODE
 // What a U-mode thread's rows hand back that the module reads: at the top of

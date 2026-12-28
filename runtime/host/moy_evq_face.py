@@ -59,6 +59,7 @@ class moy_notes_note_t(_c.Structure):
         ("app", _c.c_char * 48),
         ("summary", _c.c_char * 48),
         ("body", _c.c_char * 201),
+        ("more", _c.c_char * 96),
     ]
 
 

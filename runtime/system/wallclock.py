@@ -17,6 +17,7 @@ known, and the time of day in the console's time zone.
                     M10.5.0/3"); False, and UTC kept, for one that does not
                     parse
   zone()            the TZ string in force
+  summers()         the zone in force as offsets and Unix times, for C
   fixed(minutes)    the TZ string of a zone that many minutes east of UTC
                     all year: what a host that knows only its machine's
                     offset now sets (the browser's page, which says it
@@ -317,6 +318,29 @@ def offset(t):
     start, end = yr[2], yr[3]
     summer = start <= t < end if start < end else not end <= t < start
     return z[3] if summer else std
+
+
+SUMMERS = 16                # moy_app.h's MOY_APP_SUMMERS
+
+
+def summers():
+    """The zone in force as the kernel keeps it through a time with no VM
+    (moy_app.h's moy_app_no_vm): (its standard offset, its summer's, the Unix
+    time it is known until, (a summer's start, its end, ...)), from this year
+    on, or from the first year a clock may read before one is known."""
+    z = _zone[1]
+    std = z[1]
+    y = max(_civil(_now() // 86400)[0], _FLOOR_YEAR)
+    out = []
+    if z[2] is not None:
+        (srule, sat), (erule, eat) = z[4], z[5]
+        for k in range(y - 1, y + SUMMERS - 1):
+            start = _rule_day(k, srule) * 86400 + sat - std
+            end = _rule_day(k, erule) * 86400 + eat - z[3]
+            if end <= start:
+                end = _rule_day(k + 1, erule) * 86400 + eat - z[3]
+            out += (start, end)
+    return std, z[3], _days(y + SUMMERS - 2, 1, 1) * 86400, tuple(out)
 
 
 # -- the clock's state ----------------------------------------------------------------

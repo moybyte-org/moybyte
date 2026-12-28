@@ -100,6 +100,8 @@ def test_the_scenarios_cover_the_fold_as_a_whole():
                  "fold_frame_patches_come_from_the_canvas",
                  "fold_frame_shown_again_from_the_scratch",
                  "fold_frame_through_the_engine",
+                 # THE FOOT: the on-screen keyboard from pixels of its own.
+                 "fold_foot_stands_under_a_whole_frame",
                  # A HELD FRAME, read where its game drew it.
                  "fold_held_bands_read_the_frame",
                  "fold_held_let_go_waits_for_the_feed",

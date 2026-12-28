@@ -50,6 +50,7 @@ typedef struct {
     uint8_t queued;
     uint8_t writing;
     uint8_t failed;         // the saver's last write of `path` failed
+    uint32_t rest, done;    // ms: moy_save_file_rest's, and when the last write ended
 } file_t;
 static file_t *s_file;      // the file's slot, kept with s_slots
 
@@ -259,6 +260,7 @@ static int write_now(const char *path, const int32_t *cells) {
 #if SAVE_TASK
 
 static TaskHandle_t s_task;
+static uint32_t s_waits;                // moy_save_waits under way
 
 // Whether the saver writes `path`, as its task resolves it (the volume table:
 // the VM's own mounts are not in it): a card, POSIX, and whole files (`file`)
@@ -327,11 +329,18 @@ static bool idle_end(void) {
     return idle;
 }
 
+// The ms the queued file's text rests on (moy_save_file_rest), 0 where it is
+// to be written or there is none. Under s_mu.
+static uint32_t file_rests(void) {
+    uint32_t since = (uint32_t)moy_now_ms() - s_file->done;
+    return s_file->queued && s_waits == 0 && since < s_file->rest ? s_file->rest - since : 0;
+}
+
 // The queued file's text swapped into `cur`: its length, or 0 with none.
 static size_t take_file(uint32_t *at) {
     size_t n = 0;
     moy_mutex_lock(&s_mu);
-    if (s_file->queued && !s_file->writing) {
+    if (s_file->queued && !s_file->writing && file_rests() == 0) {
         char *p = s_file->cur;
         size_t cap = s_file->cur_cap;
         s_file->cur = s_file->next;
@@ -339,7 +348,7 @@ static size_t take_file(uint32_t *at) {
         s_file->next = p;
         s_file->next_cap = cap;
         n = s_file->next_n;
-        *at = s_file->at;
+        *at = s_file->rest != 0 ? (uint32_t)moy_now_us() : s_file->at;
         s_file->queued = 0;
         s_file->writing = 1;
     }
@@ -355,6 +364,7 @@ static void write_file(void) {
         moy_mutex_lock(&s_mu);
         stat_save(at, rc, 0);
         s_file->failed = rc != 0;
+        s_file->done = (uint32_t)moy_now_ms();
         s_file->writing = 0;
         if (!s_file->queued && !s_file->failed) {
             s_file->path[0] = 0;
@@ -367,12 +377,13 @@ static void saver(void *arg) {
     (void)arg;
     moy_store_saver(1);
     for (;;) {
-        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SAVE_IDLE_MS)) == 0) {
-            if (idle_end()) {
-                moy_task_delete(MOY_TASK_SAVE, NULL);
-                return;
-            }
-            continue;
+        moy_mutex_lock(&s_mu);
+        uint32_t rest = file_rests();
+        moy_mutex_unlock(&s_mu);
+        uint32_t ms = rest != 0 && rest < SAVE_IDLE_MS ? rest : SAVE_IDLE_MS;
+        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms) + 1) == 0 && idle_end()) {
+            moy_task_delete(MOY_TASK_SAVE, NULL);
+            return;
         }
         uint32_t at;
         slot_t *s;
@@ -452,7 +463,7 @@ static int queue(const char *path, const int32_t *cells) {
 
 
 // 0: queued; else the caller writes it. Under s_mu, the task started.
-static int queue_file(const char *path, const char *data, size_t n) {
+static int queue_file(const char *path, const char *data, size_t n, uint32_t rest) {
     if (s_file->path[0] != 0 && strcmp(s_file->path, path) != 0) {
         return MOY_EBUSY;               // the slot holds another file
     }
@@ -473,17 +484,18 @@ static int queue_file(const char *path, const char *data, size_t n) {
     s_file->next_n = n;
     strcpy(s_file->path, path);
     s_file->queued = 1;
+    s_file->rest = rest;
     s_file->failed = 0;
     s_file->at = (uint32_t)moy_now_us();
     return 0;
 }
 
-static int queue_text(const char *path, const char *data, size_t n) {
+static int queue_text(const char *path, const char *data, size_t n, uint32_t rest) {
     if (n == 0 || !saveable(path, 1)) {
         return MOY_ENODEV;
     }
     moy_mutex_lock(&s_mu);
-    int rc = start() ? queue_file(path, data, n) : MOY_EBUSY;
+    int rc = start() ? queue_file(path, data, n, rest) : MOY_EBUSY;
     moy_mutex_unlock(&s_mu);
     if (rc == 0) {
         xTaskNotifyGive(s_task);
@@ -539,7 +551,8 @@ static int queue(const char *path, const int32_t *cells) {
     return MOY_ENODEV;
 }
 
-static int queue_text(const char *path, const char *data, size_t n) {
+static int queue_text(const char *path, const char *data, size_t n, uint32_t rest) {
+    (void)rest;
     (void)path;
     (void)data;
     (void)n;
@@ -556,10 +569,14 @@ int moy_save_pmem(const char *path, const int32_t *cells) {
 }
 
 int moy_save_file(const char *path, const char *data, size_t n) {
+    return moy_save_file_rest(path, data, n, 0);
+}
+
+int moy_save_file_rest(const char *path, const char *data, size_t n, uint32_t rest) {
     if (strlen(path) >= MOY_SAVE_PATH) {
         return MOY_EINVAL;
     }
-    if (queue_text(path, data, n) == 0) {
+    if (queue_text(path, data, n, rest) == 0) {
         return 0;
     }
     uint32_t at = (uint32_t)moy_now_us();
@@ -641,9 +658,18 @@ int moy_save_busy(const char *path) {
 void moy_save_wait(const char *path) {
     #if SAVE_TASK
     moy_store_vm_stands(1);
+    moy_mutex_lock(&s_mu);
+    s_waits++;
+    if (s_task != NULL) {
+        xTaskNotifyGive(s_task);        // a text that rests is written now
+    }
+    moy_mutex_unlock(&s_mu);
     while (moy_save_busy(path)) {
         vTaskDelay(1);
     }
+    moy_mutex_lock(&s_mu);
+    s_waits--;
+    moy_mutex_unlock(&s_mu);
     moy_store_vm_stands(0);
     #else
     (void)path;

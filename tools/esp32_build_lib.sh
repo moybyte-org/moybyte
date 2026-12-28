@@ -1317,6 +1317,8 @@ EOF
   local dev_json=false
   if [ "${OTA_DEV}" = True ]; then dev_json=true; fi
   mkdir -p "${DIST_DIR}"
+  # The images there are the last build's: gone before the JSON names this one.
+  rm -f "${DIST_DIR}"/moybyte_*.bin
   cat > "${DIST_DIR}/ota_build.json" <<EOF
 {"channel": "${OTA_CHANNEL}", "version": ${OTA_VERSION}, "label": "${OTA_LABEL}", "board": "${board_id}", "commit": "${commit}", "dev": ${dev_json}, "bench": ${bench_json}}
 EOF

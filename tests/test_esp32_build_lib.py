@@ -1772,12 +1772,16 @@ def _stamp(tmp_path, ota, board="tdeck", **env):
     mods = tmp_path / "modules"
     dist = tmp_path / "dist"
     mods.mkdir(exist_ok=True)
+    old = dist / "moybyte_x_app.bin"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"the last build's")
     r = sh("moybyte_ota_identity %s '%s'" % (board, ota),
            MODULES_DIR=str(mods), DIST_DIR=str(dist), **env)
     assert r.returncode == 0, r.stderr
     ns = {}
     exec(compile((mods / "_ota_build.py").read_text(encoding="utf-8"),
                  "_ota_build.py", "exec"), ns)
+    assert not old.exists(), "the JSON names an image of another build"
     return r, ns, json.loads((dist / "ota_build.json").read_text(encoding="utf-8"))
 
 

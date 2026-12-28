@@ -66,6 +66,9 @@ _ROWS = ("damage.all", "damage.again",
          "moybyte.status_show", "moybyte.status_state", "moybyte.status_remove",
          # the crypto rows appended after them
          "moybyte.aes_ctr", "moybyte.aes_ccm_seal", "moybyte.aes_ccm_open",
+         # the console's name and the app's keys, read in C, counted by
+         # nothing here
+         "moybyte.name", "moybyte.key_public", "moybyte.key_shared",
          # the wall clock (moy_net_time), counted by nothing here
          "moybyte.clock",
          # the UI engine's rows: a compiled app's, served by native/moy_uitree

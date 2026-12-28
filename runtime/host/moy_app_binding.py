@@ -44,8 +44,8 @@ _PCHAR = c.c_char_p
 from face_errors import ABSENT, BAD, IO, NOSTORE, OK
 import moy_app_face as _face
 from moy_app_face import (
-    moy_app_policy_t as _Policy, moy_app_run_t as _Run, moy_app_surface_t as _Surf,
-    moy_grant_t as _Grant)
+    moy_app_no_vm_t as _NoVm, moy_app_policy_t as _Policy, moy_app_run_t as _Run,
+    moy_app_surface_t as _Surf, moy_grant_t as _Grant)
 from moy_store_face import moy_buf_t as _Buf
 KINDS_N, TOKENS_N = 5, 38
 UF_NAME_MAX = 255        # moy_ufiles.h's MOY_UF_NAME_MAX
@@ -53,6 +53,7 @@ NONE_UF, BAD_UF = -1, -2
 DOC_MAX = 255
 TOKEN_ABSENT = -(1 << 31)
 CLIP_MAX = 4096
+CONSOLE_MAX, SUMMERS = 63, 16
 SLOTS = 32
 ID_MAX = 63
 
@@ -132,6 +133,7 @@ _SIGS = (
     ("moy_app_wasm_live", [_P], None),
     ("moy_app_wasm_forget", [_P], None),
     ("moy_app_run_make", [_P, _U32, _U32, _P], None),
+    ("moy_app_no_vm", [_P, _P], None),
     ("moy_app_stop_hold", [_P, _P], None),
     ("moy_app_stop_end", [_P, _P, ctypes.c_size_t], None),
     ("moy_app_wasm_natives", [_PU32], _P),
@@ -480,6 +482,18 @@ def binding(sanitize=False):
                 return
             r = _Run.from_buffer_copy(bytes(run))
             lib.moy_app_stop_hold(self._p, c.byref(r))
+
+        def no_vm(self, name, prefs, zone):
+            """What the console leaves as it stops the VM (moy_app_no_vm),
+            `zone` wallclock.summers()."""
+            name, (std, dst, until, ends) = _str(name), zone
+            if len(ends) % 2 or len(ends) > 2 * SUMMERS:
+                raise ValueError("summers")
+            left = _NoVm(name if len(name) <= CONSOLE_MAX else b"", bool(prefs), len(ends) // 2,
+                         std, dst, until)
+            for i, t in enumerate(ends):
+                left.summer[i // 2][i % 2] = t
+            lib.moy_app_no_vm(self._p, c.byref(left))
 
         def stop_end(self, keep=()):
             keep = [int(k) for k in keep]

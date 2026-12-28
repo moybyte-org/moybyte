@@ -442,12 +442,12 @@ def test_the_sd_guard_is_a_nesting_depth_not_a_flag():
     assert "s_sd_guard++" in c and "s_sd_guard--" in c
 
 
-def test_the_async_layer_copy_is_the_canvas_s_and_only_the_tdeck_takes_it():
+def test_the_async_layer_copy_is_the_canvas_s_and_only_moy_lcd_s_boards_take_it():
     """#54 St.2: the GDMA layer copy is safe only where the panel DMA reads
     internal SRAM alone -- against a panel DMA reading PSRAM, the
     PSRAM->PSRAM GDMA copy starves the SPI FIFO into horizontal garbage
     bands. So it is a canvas's construction argument, off by default, which
-    the T-Deck (moy_lcd's SRAM-bounce flush) passes to its system canvas and
+    the boards of moy_lcd's SRAM-bounce flush pass to their system canvas and
     the spine's game canvases take from the system canvas; no module global
     stands in for it, so no construction order can lose it. The copy's
     refusal path is executed in tests/test_gfx_binding.py."""
@@ -463,7 +463,7 @@ def test_the_async_layer_copy_is_the_canvas_s_and_only_the_tdeck_takes_it():
     for board in sorted((_REPO / "firmware").glob("*/modules/moy_runtime.py")):
         if "layer_copy_async=True" in board.read_text(encoding="utf-8"):
             taking.append(board.parent.parent.name)
-    assert taking == ["lilygo_t_deck_plus_mainline"]
+    assert taking == ["lilygo_t_deck_plus_mainline", "m5stack_cores3_se"]
 
     runtime = (_REPO / "firmware" / "lilygo_t_deck_plus_mainline" / "modules"
                / "moy_runtime.py").read_text(encoding="utf-8")
