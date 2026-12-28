@@ -201,6 +201,12 @@ class FullscreenStackWM:
         the bar-visibility rule, the perf sampler, and the FPS overlay gate all key on."""
         return self.stack.top() == "desktop"
 
+    def front_kind(self):
+        """The kind of the surface in front: the back-stack's top in full
+        screen, on the desk the topmost window that is not minimised, or
+        None for the bare desk."""
+        return self.stack.top()
+
     def shows_from(self, pid):
         """Whether what shows was opened from run `pid`, or is it: in full
         screen everything until the home, on the desk what stands on the

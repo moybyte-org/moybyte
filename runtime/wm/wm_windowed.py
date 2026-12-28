@@ -193,6 +193,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # where full screen; whether it was minimised). Its rebuild at the
         # same scales stands there again, and hidden at any (`_make_window`).
         self._places = {}
+        self._stood = None            # ...and in which order, bottom -> top, and which had the focus
         self._prewarm_failed = set()  # window kinds whose prewarm draw has been reported
         # Two orders of the same slots: `_kinds` is the back-stack's above the
         # desk (the order the windows opened in, which the chips keep), and
@@ -519,6 +520,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             for key, win in self.windows.items():
                 self._places[key] = (win.scales, win.x, win.y, win.w, win.h, win.saved,
                                      win.lent, win.minimized)
+            self._stood = (self.z_order, self.focus_key)
         self._drop_wins()
         self._kinds = []
         self.z_order = []
@@ -929,6 +931,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if keys != self._kinds:
             alive = set(keys)
             old = self.focus_key
+            stood, self._stood = self._stood, None      # a relayout dropped them all
+            if stood is not None:
+                old = stood[1]
             for g in list(self.windows):
                 if g not in alive:
                     self._drop_win(self.windows.pop(g))
@@ -948,7 +953,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     order.append(g)
             self.z_order = order
             pushed = keys[-1] if keys and keys[-1] not in self.windows else None
-            lead = front if front in alive else pushed
+            if stood is not None and pushed in stood[0]:
+                pushed = None
+            lead = front if front in alive else pushed if pushed is not None else old
             refused = None
             for depth, g in enumerate(keys):
                 if g not in self.windows:
@@ -971,6 +978,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 if pushed in refused:
                     pushed = None
             order = list(order)
+            if stood is not None:
+                order = []
+                for g in stood[0]:
+                    if g in self.windows:
+                        order.append(g)
             for g in keys:
                 if g not in order:
                     order.append(g)
@@ -989,7 +1001,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 new = front
             elif pushed is not None:
                 new = pushed
-            elif old in alive:
+            elif old in alive or stood is not None and old is None:
                 new = old
             else:
                 new = order[-1] if order else None
@@ -1653,6 +1665,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         p = self.ws.procs.by_key.get(key)
         return self.windows[key].lent, (p.player if p is not None else
                                         self.ws.run.player if key == "desktop" else None)
+
+    def front_kind(self):
+        if self.mode != "desktop":
+            return FullscreenStackWM.front_kind(self)
+        for key in reversed(self.z_order):
+            win = self.windows.get(key)
+            if win is not None and not win.minimized:
+                return win.kind
+        return None
 
     def shows_from(self, pid):
         if self.mode != "desktop":

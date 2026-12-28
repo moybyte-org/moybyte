@@ -83,11 +83,10 @@ class WornLook:
         a, ws = self.asked, self.look.ws
         if a is None:
             return False
-        win = getattr(ws.wm, "windows", {}).get("desktop")
-        self.over = (ws.wm.top_is_player() and ws.run.player.pid == a[0] and not (win and win.minimized)
+        front = ws.wm.front_kind()
+        self.over = (front == "desktop" and ws.run.player.pid == a[0]
                      or self.over and ws.wm.shows_from(a[0]))
-        return self.over and not ws.wm.top_is("appearance") and not (
-            ws.wm.top_is("menu") and ws.text.editing_theme)
+        return self.over and front != "appearance" and not (front == "menu" and ws.text.editing_theme)
 
     def tick(self):
         """Once a frame, before anything is drawn."""

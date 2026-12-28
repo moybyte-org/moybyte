@@ -190,3 +190,16 @@ def test_a_minimised_app_leaves_the_desk_its_own_look(tmp_path):
         ws.frames()
         assert ws.look.theme_name == theme
         assert ws.wm.windows["desktop"].minimized is hidden     # through the relayout of other letters
+
+
+def test_on_a_desk_the_window_in_front_says_whose_look_stands(tmp_path):
+    ws = _console(tmp_path, (1280, 800), windowed=True, font_scale=1)
+    ws.lua("set_theme('looks/a.json', 'light')")
+    ws.spine.open_app(ws.app("files"))
+    ws.frames()
+    assert ws.look.theme_name == "blocks"
+    for front, theme in (("desktop", "figlook"), ("files", "blocks"), ("desktop", "figlook"), (None, "figlook")):
+        ws.wm.move_focus(front)
+        ws.frames()
+        assert ws.look.theme_name == theme, front
+        assert ws.wm.focus_key == front and ws.wm.z_order[-1] == ("files" if front == "files" else "desktop")
