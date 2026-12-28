@@ -24,7 +24,7 @@
 //   bind(run, input, audio, tick) its input table, audio session, Tick
 //   open(run)                    the row's check that its runtime is open
 //   frame(run, ticks, dt, render, x, y, touch) -> QUIT | VIEW
-//   end(run[, why]), info([run]), current(), runs(), mute(run, on), stack()
+//   end(run[, why]), info([run]), current(), runs(), mute(run, on), pmem_off(run), stack()
 //   guest(pid, rate, fn, *args)  fn(*args) as a tick of Python run `pid` (rate
 //                                -1: its start), named in the crash record and
 //                                under the runaway watch, which raises Stuck
@@ -707,6 +707,16 @@ static mp_obj_t mod_cart_start(mp_obj_t bit) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_cart_start_obj, mod_cart_start);
 
+// pmem_off(run) -- a run whose cart was deleted saves its pmem nowhere.
+static mp_obj_t mod_pmem_off(mp_obj_t run_obj) {
+    int rc = moy_play_pmem_off(run_arg(run_obj));
+    if (rc != MOY_PLAY_OK) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_pmem_off_obj, mod_pmem_off);
+
 // mute(run, on) -- a run held aside reads no input.
 static mp_obj_t mod_mute(mp_obj_t run_obj, mp_obj_t on) {
     int rc = moy_play_mute(run_arg(run_obj), mp_obj_is_true(on));
@@ -965,6 +975,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_current), MP_ROM_PTR(&mod_current_obj) },
     { MP_ROM_QSTR(MP_QSTR_runs), MP_ROM_PTR(&mod_runs_obj) },
     { MP_ROM_QSTR(MP_QSTR_mute), MP_ROM_PTR(&mod_mute_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pmem_off), MP_ROM_PTR(&mod_pmem_off_obj) },
     { MP_ROM_QSTR(MP_QSTR_cart_start), MP_ROM_PTR(&mod_cart_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_proc_row), MP_ROM_PTR(&mod_proc_obj) },
     { MP_ROM_QSTR(MP_QSTR_lockstep), MP_ROM_PTR(&mod_lockstep_obj) },

@@ -1107,6 +1107,15 @@ int moy_play_frame(uint32_t run, uint8_t ticks, float dt, bool render, uint32_t 
     return MOY_PLAY_OK;
 }
 
+int moy_play_pmem_off(uint32_t run) {
+    run_t *r = live(run);
+    if (r == NULL) {
+        return MOY_PLAY_STALE;
+    }
+    r->prog_pmem[0] = 0;
+    return MOY_PLAY_OK;
+}
+
 int moy_play_mute(uint32_t run, bool on) {
     run_t *r = live(run);
     if (r == NULL) {

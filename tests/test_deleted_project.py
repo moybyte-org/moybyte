@@ -2,10 +2,13 @@
 the cart that comes to stand in its folder, whichever tab, run or file door
 holds it (`CartManager.writable`). Deleted by the person, its Editor closes; by
 a sync, it stays and says that it can't save; and one the card only failed to
-read for a moment is saved as soon as it reads again."""
+read for a moment is saved as soon as it reads again. A deleted game that plays
+on keeps its save to itself."""
 
 import hashlib
+import json
 import shutil
+import struct
 from pathlib import Path
 
 import pytest
@@ -196,3 +199,80 @@ def test_a_projects_own_file_open_in_text_or_paint(tmp_path, name):
     ws.home.go_home()
     U._frames(ws, 2)
     assert _bytes(path) == was
+
+
+# -- a deleted game that plays on -------------------------------------------------
+
+PLAYS = "function _init() n = 0 end\nfunction _update() n = n + 1 pmem(3, 7000 + n) end\nfunction _draw() cls(1) end\n"
+
+
+def _game(path, title, src):
+    p = Path(path)
+    p.mkdir()
+    (p / "manifest.json").write_text(json.dumps({
+        "title": title, "id": p.name[:-4], "runtime": "lua", "main": "main.lua", "moybyte": {"type": "game"}}))
+    (p / "main.lua").write_text(src)
+
+
+def _saved(path):
+    cells = bytearray(1024)
+    moy_carts.load_pmem(str(path), cells)
+    return struct.unpack("<256i", cells)[3]
+
+
+@pytest.mark.parametrize("ends", ["left", "played on", "closed behind"])
+@pytest.mark.parametrize("by", ["browser", "person"])
+def test_a_deleted_game_that_plays_on_saves_into_no_other(tmp_path, by, ends):
+    """A Lua or compiled run saves its pmem itself, by its folder's path."""
+    from runtime import host_app
+    carts = tmp_path / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    path = carts / "local.table.moy"
+    _game(path, "Table", PLAYS)
+    ws = host_app.build_workstation(str(carts))
+    no_unlock_banner(ws)
+    ws.home.launch_named("Table")
+    U._frames(ws, 30)
+    run = ws.run.player
+    assert run.lua.pmem_saves and run.lua.pmem_cells()[3] > 7000
+    if ends == "closed behind":
+        assert ws.procs.minimise()
+    cart = U._cart(ws)
+    if by == "person":
+        ws.carts.delete(cart)
+    else:
+        shutil.rmtree(path)
+        ws.carts.synced([path.name])
+    assert not path.exists()
+    _game(path, "Table Two", "function _update() end\nfunction _draw() end\n")
+    ws.carts.synced([path.name])
+    was = _bytes(path)
+    if ends == "played on":
+        U._frames(ws, 330)                      # past the ten seconds a run saves after
+    assert run.lua.pmem_cells()[3] > 7000, "the old game plays on with its own"
+    if ends == "closed behind":
+        ws.procs.switch(ws.procs.list[0])
+        U._frames(ws, 2)
+    ws.home.go_home()
+    U._frames(ws, 3)
+    assert run.lua is None or run.lua.pmem_cells() is None, "it has ended"
+    assert _bytes(path) == was and _saved(path) == 0
+
+
+def test_a_game_that_is_only_unread_for_a_moment_keeps_its_save(tmp_path, monkeypatch):
+    from runtime import host_app
+    carts = tmp_path / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    path = carts / "local.table.moy"
+    _game(path, "Table", PLAYS)
+    ws = host_app.build_workstation(str(carts))
+    no_unlock_banner(ws)
+    ws.home.launch_named("Table")
+    U._frames(ws, 30)
+    entry = moy_carts.entry
+    monkeypatch.setattr(moy_carts, "entry", lambda p: None if p == str(path) else entry(p))
+    ws.carts.rescan([str(path)])
+    monkeypatch.setattr(moy_carts, "entry", entry)
+    ws.home.go_home()
+    U._frames(ws, 3)
+    assert _saved(path) > 7000

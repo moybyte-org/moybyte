@@ -27,8 +27,10 @@
 // a sector of them, one step a call. Whatever hands a cart's files on or
 // takes its folder away goes through the two verbs below: the export
 // (moy_pack) and the sync wire's read settle first; a removal (the shelf's,
-// moy_cat_rmtree) and the sync wire's write of pmem.bin forget, so a cart
-// installed again in that folder starts from its file, or from none.
+// moy_cat_rmtree, the sync wire's) and the sync wire's write of pmem.bin
+// forget, so a cart installed again in that folder starts from its file, or
+// from none. A save whose folder is gone is refused (MOY_ENOENT) as the file's
+// would be: a game that still runs keeps nothing for a cart to come.
 
 #ifndef MOY_PMEM_H
 #define MOY_PMEM_H

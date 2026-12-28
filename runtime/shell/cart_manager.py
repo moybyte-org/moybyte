@@ -243,12 +243,15 @@ class CartManager:
     def _open(self):
         """The carts something holds open: the Editor's, each run's, and the
         project whose file the text app or Paint has."""
+        ed = self.ws.built("editor_app")
+        projects = [ed.project if ed is not None else None] + [r.project for r in self._runs()]
+        return [c for c in [self.ws.returns_to()] + [p.cart for p in projects if p is not None] if c]
+
+    def _runs(self):
         ws = self.ws
-        ed, procs = ws.built("editor_app"), getattr(ws, "procs", None)
-        projects = [ed.project if ed is not None else None]
-        for r in [getattr(ws, "run", None)] + ([p.run for p in procs.by_key.values()] if procs is not None else []):
-            projects.append(r.project if r is not None else None)
-        return [c for c in [ws.returns_to()] + [p.cart for p in projects if p is not None] if c]
+        procs = getattr(ws, "procs", None)
+        return [r for r in [getattr(ws, "run", None)]
+                + ([p.run for p in procs.by_key.values()] if procs is not None else []) if r is not None]
 
     def _settle(self, here):
         """The roster changed: an open cart whose handle was released takes
@@ -273,6 +276,11 @@ class CartManager:
                 open_guard.lost(folder)
         if shut:
             ws = self.ws
+            for r in self._runs():
+                if r.project is not None and (r.project.cart or {}).get("gone"):
+                    off = getattr(r.player.lua, "pmem_off", None)
+                    if off is not None:
+                        off()           # a run in C saves by its folder's path
             ws.mark_dirty()
             if here:
                 ws.defer(self._shut_editor, toast=False)

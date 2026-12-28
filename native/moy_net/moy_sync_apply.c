@@ -614,6 +614,9 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         if (o->root == MOY_SYNC_APPS) {
             moy_files_settle(o->tree);
         }
+        if (o->root == MOY_SYNC_CARTS && moy_pmem_forget != NULL) {
+            moy_pmem_forget(full);      // its logged pmem goes with its folder
+        }
         rmtree(o, strlen(full), 0);
         *shelf = o->root == MOY_SYNC_CARTS;
         return 0;

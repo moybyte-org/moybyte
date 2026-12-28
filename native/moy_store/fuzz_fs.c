@@ -814,6 +814,14 @@ static void pm_verify(void) {
         moy_plog_stats_t st;
         moy_plog_stats(&st, 0);
         CHECK(st.alive == 0);
+        if (scase == 20 && last_cut < 0) {      // its cart deleted while it plays on
+            CHECK(moy_pmem_write(PM_FILE, want) == 0);
+            moy_cat_rmtree("/carts/a.moy");
+            CHECK(moy_pmem_write(PM_FILE, want) == MOY_ENOENT);
+            moy_plog_stats(&st, 0);
+            CHECK(st.alive == 0);
+            CHECK(moy_fs_mkdir("/carts/a.moy") == 0 && moy_pmem_read(PM_FILE, got) == 0);
+        }
     }
 }
 

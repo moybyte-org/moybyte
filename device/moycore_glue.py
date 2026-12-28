@@ -858,6 +858,11 @@ class MoycoreRun:
             return
         _moycore.pmem_flush()
 
+    def pmem_off(self):
+        """Its cart was deleted: the run saves nowhere from here on."""
+        if _moycore is not None and _moycore.use(self._h) and _moycore.active():
+            _moycore.pmem_to(None)
+
     def pmem_image(self, cells):
         """The run's 256 pmem cells into `cells` (a Pmem's buffer, 1024
         bytes), or False once it has closed: the view the Project's `pmem`
