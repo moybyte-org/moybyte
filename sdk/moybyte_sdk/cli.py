@@ -65,6 +65,7 @@ if ROOT not in sys.path:
 from runtime.moy_store_base import (GONE, VENDOR_FIELDS, VENDOR_KEY, gone_text, is_cart_id,  # noqa: E402
                                     slug, world_text, WORLD_NAMES)
 from runtime import app_perms, scheduler  # noqa: E402
+from runtime.moy_carts import PAUSE  # noqa: E402
 
 from tools import elf_cart  # noqa: E402
 
@@ -570,6 +571,24 @@ def _strs(v):
     return isinstance(v, list) and all(isinstance(x, str) for x in v)
 
 
+_QUIT = re.compile(rb"^(?!\s*(?:#|--|//)).*(?:\b(?:moy_)?quit\s*\(|\bsys\s*\.\s*exit\s*\()", re.M)
+
+
+def calls_quit(cart):
+    """Whether a file of the cart ends its run: a source's call, or a built
+    module's import."""
+    for base, _dirs, names in os.walk(cart):
+        for n in names:
+            src = n.endswith((".py", ".lua", ".c", ".cc", ".cpp", ".rs", ".zig"))
+            if not src and not n.endswith((".wasm", ".elf")):
+                continue
+            with open(os.path.join(base, n), "rb") as f:
+                data = f.read()
+            if _QUIT.search(data) if src else b"quit" in data:
+                return True
+    return False
+
+
 def check_manifest(man, cart, errors, warnings):
     ven_raw = man.get(VENDOR_KEY)
     for k in VENDOR_FIELDS:
@@ -584,6 +603,13 @@ def check_manifest(man, cart, errors, warnings):
     for k in ven:
         if k not in VENDOR_FIELDS:
             errors.append('"%s.%s" is no Moybyte field: it reads as absent' % (VENDOR_KEY, k))
+    if "pause" in ven:
+        if ven["pause"] not in PAUSE:
+            warnings.append('"%s.pause" is one of %s: any other counts as none'
+                            % (VENDOR_KEY, ", ".join('"%s"' % p for p in PAUSE)))
+        elif ven["pause"] == "own" and not calls_quit(cart):
+            warnings.append('"%s.pause" is "own" and the cart never calls quit(): a person with '
+                            'only a finger could not leave it' % VENDOR_KEY)
     if not is_cart_id(man.get("id")):
         warnings.append('no "id" of the form <author>.<name>: the cart is keyed by its '
                         'folder name')

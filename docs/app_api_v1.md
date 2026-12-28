@@ -214,6 +214,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
 | `world` | the 2D event world's settings, an object: a game that requires the extension `moybyte.world` | `docs/moy_cart_api.md`, The event world |
+| `pause` | where a game played by touch wants the console's pause button when it lies over the picture: `top_right`, `top_left`, `bottom_left`, `bottom_right`, or `own`, for a game with a way out of its own (`quit()`); with none it lies a little under the top right corner | `docs/moy_cart_api.md`, `"input"` |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
@@ -262,7 +263,7 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
-with its `secret`, `moybyte.socket`, and `open_app` on an installed game (29). A console
+with its `secret`, `moybyte.socket`, `open_app` on an installed game, and the manifest's `pause` (29). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level

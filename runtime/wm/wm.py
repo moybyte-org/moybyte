@@ -882,6 +882,10 @@ class FullscreenStackWM:
         cropped = min(sc.w // view[2], sc.h // view[3])
         return view if full < 2 and cropped > full else None
 
+    def game_in_window(self):
+        """Whether the front game shows in a desk window: never on this WM."""
+        return False
+
     def game_is_fullscreen(self):
         """True when the game viewport IS the screen -- i.e. composite_game
         letterboxes it over the whole system canvas. Always so on this WM; the

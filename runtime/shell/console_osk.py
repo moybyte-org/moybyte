@@ -6,6 +6,8 @@
 #   Osk.handle_keys     a gamepad's buttons on its keys
 #   Osk.handle_pointer  a finger on its keys
 #   Osk.tapped          a tap while Hide holds it hidden: it shows again
+#   Osk.over_game       whether it stands over a game a finger can play: there it waits to be raised
+#   Osk.raised          ...raised over it: the pause card's Keyboard row
 #   Osk.draw            the overlay layer's draw (ws.osk_layer): over every surface
 #   Osk._face_for       its keys' pixels, painted only when what they show changed
 #   Osk._repaint_key    a pressed key's cell painted again, alone
@@ -24,6 +26,12 @@ mode) and the input in use is touch or a pad, until a physical keyboard is
 used in the session (a USB or Bluetooth one: `keys_used`), its Hide key or
 Select hides it (a tap or A shows it again while the field still types),
 or the typing ends.
+
+OVER A GAME A FINGER PLAYS (`over_game`: text mode, and its `input` hint
+names touch) it comes up by itself only where the game's picture stands whole
+above it. Where it would cover the picture (a 320x240 glass) it waits to be
+raised, for every tap there is the game's: the pause card's Keyboard row
+raises it. Hide holds for the rest of the run, whatever is tapped.
 
 THE FIELD STAYS IN VIEW. Docked at the glass's foot, it takes its height
 off every surface under the bars (`layout_base.dock_keys`, then the shell's
@@ -224,9 +232,47 @@ class Osk:
         (`typing`)."""
         if not typing or self.hidden or self.keys_seen:
             return False
-        if _ui_draw.input_kind() not in ("touch", "pad"):
+        if _ui_draw.input_kind() not in ("touch", "pad") or not self.available():
             return False
-        return self.available()
+        if not self.over_game():
+            return True
+        run = self.ws.run
+        return self._clear(run) if run.keys_up is None else run.keys_up
+
+    def over_game(self):
+        """Whether what types is a game a finger can play: in text mode, its
+        `input` hint naming touch, no field of its own open."""
+        ws = self.ws
+        run = ws.run
+        if not run.textmode or run.player.is_app() or run.player.focus_editor is not None:
+            return False
+        cart = run.project.cart
+        hint = cart.get("input") if cart else None
+        return bool(hint) and "touch" in hint and self._typed()[0][2] is None
+
+    def _clear(self, run):
+        """Whether the picture of the game `run` stands whole above the
+        keyboard: full screen `FullscreenStackWM.viewport` puts it there, in
+        a desk window it is where the window is."""
+        cv = self.ws.sys_canvas
+        view = run.view
+        room = cv.h - self._own_height(cv.h)
+        h = view[1] if view else run.canvas.h
+        wm = self.ws.wm
+        if wm.game_in_window():
+            _x, y, scale = wm.viewport()
+            return y + h * scale <= room
+        return room >= h
+
+    def can_raise(self):
+        """Whether the pause card offers it: over a game a finger plays, not
+        up when the card opened."""
+        return not self.keys_seen and self.over_game() and self.available() and not self.wanted(True)
+
+    def raised(self):
+        """Raised over the game, for the rest of the run or until Hide."""
+        self.ws.run.keys_up = True
+        self.ws.mark_dirty()
 
     def offered(self):
         """Whether the page brings the phone's own keyboard for a finger's
@@ -377,8 +423,9 @@ class Osk:
     def height(self, w, h):
         """The keyboard's height on a `w` x `h` glass: in its system form
         what the phone's keyboard covers."""
-        if self.sys:
-            return min(self.sys_h, h)
+        return min(self.sys_h, h) if self.sys else self._own_height(h)
+
+    def _own_height(self, h):
         pad, gap, caret, strip, row = self._parts(h)
         return 2 * pad + 4 * row + 3 * gap + (caret + gap if caret else 0) + strip
 
@@ -551,8 +598,12 @@ class Osk:
             self.focus = self._nearest(old[6], old[0] + old[2] // 2)
 
     def hide(self):
-        """Hide pressed: hidden while this field types."""
-        self.hidden = True
+        """Hide pressed: hidden while this field types, or for the rest of the
+        run over a game a finger plays."""
+        if self.over_game():
+            self.ws.run.keys_up = False
+        else:
+            self.hidden = True
         if self.shown:
             self._hide()
 

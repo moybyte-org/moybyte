@@ -1823,6 +1823,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         return (self.mode == "desktop" and win is not None and not win.minimized
                 and win.saved is not None and self._is_game(win))
 
+    def game_in_window(self):
+        """Whether the front game shows in a desk window short of full
+        screen, which stands where it is put."""
+        win = self.windows.get("desktop") if self.mode == "desktop" else None
+        return win is not None and win.saved is None
+
     def game_pauses(self):
         """Whether the console's key opens the pause card on the desk: over
         a game full screen, or docked in the Editor's Run slot, holding the

@@ -459,33 +459,98 @@ def test_letter_blitz_trace_completes_early_when_letter_drawn(tmp_path):
     assert ws.ns["mode"] == "play"         # ...and we're back in the gallery
 
 
-def test_letter_blitz_exit_button_quits_to_launcher(tmp_path):
-    """Letter Blitz is a TEXT-mode typing game (it calls textmode(True)), BACKSPACE is
-    a typed delete there. Besides the console's own pause menu the cart has its own exit: a
-    tap-anytime X button in the top-right corner that calls quit(). Tapping it pops back to
-    the launcher."""
-    from runtime import host_app
+def _pad(ws, *names):
+    """A gamepad's buttons pressed together for a frame, then let go."""
+    src = ws.input.source("pad")
+    for down in (True, False):
+        for n in names:
+            src.set_button(n, down)
+        _run(ws, 1)
 
+
+def _field(ws, *tanks):
+    """The tanks (letter, x, y), standing still."""
+    out = []
+    for letter, x, y in tanks:
+        t = ws.ns["Tank"](letter)
+        t.x, t.y, t.speed, t.turn_wait = x, y, 0.0, 99.0
+        out.append(t)
+    ws.ns["tanks"][:] = out
+    return out
+
+
+def test_letter_blitz_a_pad_chooses_a_tank_and_shoots_it(tmp_path):
+    """The arrows choose the nearest tank that way, and nothing else moves
+    the choice while the tanks drive; a popped tank's goes to the nearest.
+    A finger or a key puts the ring away."""
+    from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Letter Blitz")
-    assert ws.screen == "desktop"
-    ws.input_policy.sync()                  # the frame's look at the mode
-    assert ws.input.text_mode is True              # the typing game asked for text input
-
     ns = ws.ns
-    ex, ey, ew, eh = ns["EXIT_X"], ns["EXIT_Y"], ns["EXIT_W"], ns["EXIT_H"]  # top right
-    _tap(ws, ex + ew // 2, ey + eh // 2)           # tap its center
-    assert ws.screen == "launcher"                 # quit() popped the game home
+    a, b, c, d = _field(ws, ("A", 60.0, 180.0), ("B", 150.0, 150.0), ("C", 240.0, 140.0),
+                        ("D", 150.0, 70.0))
+    ns["clear_maze"]()               # no brick to turn at
+    ns["wanted"] = "C"
+    _run(ws, 2)
+    assert ns["chosen"] is None and not ns["on_pad"], "no ring before a pad is used"
+    _pad(ws, "a")
+    assert ns["chosen"] is b and ns["aiming"] is None, "A chooses first"
+    for name, want in (("up", d), ("up", d), ("down", b), ("left", a), ("right", b), ("right", c)):
+        _pad(ws, name)
+        assert ns["chosen"] is want, (name, ns["chosen"].letter)
+    c.x, c.y = 20.0, 60.0
+    _run(ws, 5)
+    assert ns["chosen"] is c, "a tank that drives keeps the ring"
+    found = ns["found"]
+    _pad(ws, "a")
+    _run_until_pop(ws, 1)
+    assert ns["found"] == found + 1 and ns["chosen"] in ns["tanks"]
+    _pad(ws, "right")
+    ws.input.last_key = ord("z")
+    _run(ws, 1)
+    ws.input.last_key = 0
+    for _ in range(40):
+        _run(ws, 1)
+        if not ns["on_pad"]:
+            break
+        ws.input.last_key = ord("z")
+    ws.input.last_key = 0
+    assert ns["chosen"] is None and not ns["on_pad"], "a key plays now"
 
 
-def test_letter_blitz_exit_button_sits_above_the_maze(tmp_path):
-    """The exit X lives in the strip above the HUD (row < HUD_Y) and above the maze (which
-    starts at GRID_Y0), so it never overlaps a letter-tank -- a tap there is unambiguous and
-    the console's own 18px top bar (which auto-hides while a cart plays) is gone."""
+def test_letter_blitz_the_letter_draws_itself_for_a_pad(tmp_path):
+    """A pad cannot draw: the crayon covers every dot of the letter, inside
+    the round's time, and it ends in the same cheer."""
     from runtime import host_app
-
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Letter Blitz")
-    ey, eh = ws.ns["EXIT_Y"], ws.ns["EXIT_H"]
-    assert ey + eh <= ws.ns["HUD_Y"]               # entirely above the cart's HUD band
-    assert ey + eh <= ws.ns["TOP"]                 # ...and above the maze (no tank overlap)
+    ns = ws.ns
+    for letter in ns["ALPHABET"]:
+        ns["on_pad"] = True
+        ns["start_trace"](letter)
+        for _ in range(int(ns["TRACE_TIME"] * 30)):
+            _run(ws, 1)
+            if ns["trace"].cheered:
+                break
+        dots = sum(row.count("#") for row in ns["GLYPHS"][letter])
+        assert len(ns["trace"].covered) == dots, letter
+        assert ns["trace"].time > 0
+        _run(ws, 45)
+        assert ns["mode"] == "play"
+
+
+def test_letter_blitz_a_pad_signs_the_record_board(tmp_path):
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _open_cart(ws, "Letter Blitz")
+    ns = ws.ns
+    ns["streak"] = 5
+    ns["initials"] = ""
+    ns["start_record"]()
+    _pad(ws, "right")               # B
+    _pad(ws, "a")
+    _pad(ws, "down")                # I
+    _pad(ws, "a")
+    for name in ("down", "down", "right", "right", "right", "right", "right", "a"):
+        _pad(ws, name)              # to OK
+    assert ns["mode"] == "play" and ns["initials"] == "BI" and ns["best_streak"] == 5

@@ -22,9 +22,9 @@ static const uint8_t DIRS[4][2] = {
     { MOY_TPAD_UP, BTN_UP }, { MOY_TPAD_DOWN, BTN_DOWN },
 };
 
-// The outlines on top (moy_ring.h's parts): the stick's, and A's, B's and pause's.
+// The outlines on top (moy_ring.h's parts): the stick's, and A's and B's.
 #define STICK ((1 << MOY_RING_RING) | (1 << MOY_RING_KNOB))
-#define MARKS ((1 << MOY_RING_A) | (1 << MOY_RING_B) | (1 << MOY_RING_PAUSE))
+#define MARKS ((1 << MOY_RING_A) | (1 << MOY_RING_B))
 #define FACES_BASE ((1u << MOY_TPAD_F_PILL) - 1u)
 #define NOT_OWED 255u
 #define RINGS 3                         // the buffers a compositor keeps, at most
@@ -58,6 +58,12 @@ _Static_assert(MOY_TPAD_FACES <= 32, "a bit a face");
 #define SY(g) P.h.sy[(g) - 1]
 
 // -- where it stands --------------------------------------------------------------
+
+// Whether the front can take it: a full pad, or what lies over the game (pause
+// alone among it).
+static bool fronted(void) {
+    return P.g[MOY_TPAD_G_FITS] && (P.g[MOY_TPAD_G_FULL] || P.g[MOY_TPAD_G_OVER]);
+}
 
 // Whether pill `i` stands, and its x, y and width in the geometry.
 static bool pill_on(int i) {
@@ -327,13 +333,14 @@ void moy_tpad_lay(int parts, int lit, int x, int y, int kx, int ky) {
 
 bool moy_tpad_ring(moy_ring_t *o) {
     const int16_t *g = P.g;
-    if (!g[MOY_TPAD_G_TOP] || !g[MOY_TPAD_G_FITS] || !g[MOY_TPAD_G_FULL]) {
+    if (!g[MOY_TPAD_G_TOP] || !fronted()) {
         return false;
     }
     int16_t at[4] = {0, 0, 0, 0};
     int parts = P.laid, hot = P.lit;
     if (P.armed) {
-        parts = g[MOY_TPAD_G_OVER] ? MARKS : 0;
+        parts = !g[MOY_TPAD_G_OVER] ? 0 : (g[MOY_TPAD_G_FULL] ? MARKS : 0)
+                | (g[MOY_TPAD_G_PS] ? 1 << MOY_RING_PAUSE : 0);
         hot = (lit(MOY_TPAD_A) ? 1 << MOY_RING_A : 0) | (lit(MOY_TPAD_B) ? 1 << MOY_RING_B : 0);
         if (lit(MOY_TPAD_STICK)) {
             parts |= STICK;
@@ -355,7 +362,9 @@ bool moy_tpad_ring(moy_ring_t *o) {
         .ax = (int16_t)(g[MOY_TPAD_G_AX] + r), .ay = (int16_t)(g[MOY_TPAD_G_AY] + r),
         .bx = (int16_t)(g[MOY_TPAD_G_BX] + r), .by = (int16_t)(g[MOY_TPAD_G_BY] + r),
         .br = (int16_t)(r - 1),
-        .px = (int16_t)(g[MOY_TPAD_G_PX] + ps - pw - pw / 4),   // at its square's right
+        // at its square's side by the glass's edge
+        .px = (int16_t)(g[MOY_TPAD_G_PX] + (g[MOY_TPAD_G_PX] > g[MOY_TPAD_G_GX] + g[MOY_TPAD_G_GW] / 2
+                                            ? ps - pw - pw / 4 : pw / 4)),
         .py = (int16_t)(g[MOY_TPAD_G_PY] + (ps - ph) / 2),
         .pw = (int16_t)pw, .ph = (int16_t)ph,
         .game = {g[MOY_TPAD_G_GX], g[MOY_TPAD_G_GY], g[MOY_TPAD_G_GW], g[MOY_TPAD_G_GH]},
@@ -414,7 +423,7 @@ int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, 
 // -- as one block ---------------------------------------------------------------------
 
 size_t moy_tpad_pack(uint8_t *out, size_t cap) {
-    uint32_t wanted = P.g[MOY_TPAD_G_FITS] && P.g[MOY_TPAD_G_FULL] ? faces_wanted() : 0;
+    uint32_t wanted = fronted() ? faces_wanted() : 0;
     if ((P.faced & wanted) != wanted) {
         return 0;
     }
@@ -450,7 +459,7 @@ int moy_tpad_load(const uint8_t *b, size_t n, int gw, int gh) {
         return -1;
     }
     memcpy(P.g, b, sizeof(P.g));
-    bool ok = P.g[MOY_TPAD_G_FITS] == 1 && P.g[MOY_TPAD_G_FULL] == 1;
+    bool ok = P.g[MOY_TPAD_G_FITS] == 1 && (P.g[MOY_TPAD_G_FULL] == 1 || P.g[MOY_TPAD_G_OVER] == 1);
     uint32_t wanted = faces_wanted();
     for (int f = 0; ok && f < MOY_TPAD_FACES; f++) {
         int x, y, w, h;
@@ -496,8 +505,7 @@ int moy_tpad_hand(int arm, uint8_t *kept, size_t n) {
         memcpy(kept, &P.h, sizeof(P.h));
     }
     hold_clear();
-    P.armed = arm && P.g[MOY_TPAD_G_FITS] && P.g[MOY_TPAD_G_FULL]
-              && (P.faced & faces_wanted()) == faces_wanted();
+    P.armed = arm && fronted() && (P.faced & faces_wanted()) == faces_wanted();
     if (P.armed) {
         memcpy(&P.h, kept, sizeof(P.h));
         for (int i = 0; i < RINGS; i++) {

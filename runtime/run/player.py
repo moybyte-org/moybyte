@@ -1641,6 +1641,7 @@ class Player(PlayerDiag):
         self._end_grant()
         self._close_tree()             # a run over a tree app's: its page goes with it
         self._release_editors()        # a RE-RUN is an exit too: flush, then drop
+        self.run.keys_up = None
         self.run.view = None      # the `view(w, h)` verb is per-run (cart_quit
                                        # pattern): a cart re-declares it each start
         self._flag_put = self._xor_play_flag   # a Python run's flags; a Lua run's below

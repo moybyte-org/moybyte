@@ -121,12 +121,14 @@ void moy_view_pad(moy_view_t *v, bool on, bool top) {
     if (!on || b == NULL) {
         return;
     }
-    // Its block, then pause's picture, a square of the geometry's side.
+    // Its block, then beside a game pause's picture, a square of the geometry's side.
     int16_t g[MOY_TPAD_GEO];
     memcpy(g, b, sizeof g);             // moy_view_pads' caller checked the length
     int s = g[MOY_TPAD_G_PS], px = g[MOY_TPAD_G_PX], py = g[MOY_TPAD_G_PY];
-    size_t pic = s > 0 && s <= v->gh ? (size_t)s * (size_t)s * 2u : 0;
-    if (pic == 0 || pic >= v->pad_n[top] || px < 0 || py < 0 || px + s > v->gw || py + s > v->gh
+    bool over = g[MOY_TPAD_G_OVER];     // outlines alone: no picture of it
+    size_t pic = !over && s > 0 && s <= v->gh ? (size_t)s * (size_t)s * 2u : 0;
+    if ((!over && (pic == 0 || pic >= v->pad_n[top] || px < 0 || py < 0 || px + s > v->gw
+                   || py + s > v->gh))
         || moy_tpad_load(b, v->pad_n[top] - pic, v->gw, v->gh) != 0) {
         v->pads[top] = NULL;            // none to show, and none to ask for again
         return;
@@ -136,7 +138,7 @@ void moy_view_pad(moy_view_t *v, bool on, bool top) {
     if (!v->pad_on) {
         v->pads[top] = NULL;
     }
-    if (!v->pad_on || g[MOY_TPAD_G_OVER]) {
+    if (!v->pad_on || over) {
         return;                         // outlines alone, or none
     }
     for (int y = 0; y < s; y++) {
