@@ -65,7 +65,10 @@ typedef struct {
 // run's: moy_banded_over puts it on a copy and the ground stays clean. The
 // pointer alone is stamped on the ground, since the console keeps what lies
 // under it (runtime/toolkit/pointers.py's Under) and puts it back: `skip_y`
-// and `skip_h` are its rows.
+// and `skip_h` are its rows. The on-screen keyboard, up over a game for
+// minutes, is drawn on the picture itself while the run paints over all of it
+// every frame (moy_banded_covers): a run that stops to under the keyboard has
+// the keyboard's rows in its picture until it next covers.
 //
 // A cart that draws BEFORE it covers would show that drawing where the panel
 // has not read the ground yet. The copies of its first MOY_BANDED_BARE frames
@@ -108,6 +111,9 @@ void moy_banded_cover(moy_banded_t *b);
 // The console is about to draw over the run's frame. `sure`: the run's next
 // frame starts with a cover (its declared background), so nothing is kept.
 void moy_banded_over(moy_banded_t *b, bool sure);
+// Whether this frame covered and the ones before it did, MOY_BANDED_BARE of
+// them on end.
+bool moy_banded_covers(const moy_banded_t *b);
 // The frame is not in `back` (a compiled cart's, shown from its memory), or
 // is the shell's: no picture is kept of it, and no copy is on its way.
 void moy_banded_shell(moy_banded_t *b);

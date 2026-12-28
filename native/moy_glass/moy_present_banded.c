@@ -93,6 +93,10 @@ void moy_banded_over(moy_banded_t *b, bool sure) {
     b->over = true;
 }
 
+bool moy_banded_covers(const moy_banded_t *b) {
+    return b->turn == MOY_BANDED_COVERED && b->bare == 0;
+}
+
 void moy_banded_shell(moy_banded_t *b) {
     land(b);
     b->ground = -1;
