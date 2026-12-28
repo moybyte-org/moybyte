@@ -700,7 +700,7 @@ why = "STAGE 6. The WLAN service the Settings WIFI panel and the OTA check ride.
 
 
 [[modules.device.group]]
-files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_card.py"]
+files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_card.py", "moy_ota_trial.py"]
 why = """
 STAGE 6. The OTA updater (#53). Board-agnostic: the staging directory is a
 constructor argument (internal VFS here, the P4 arrangement) and the identity

@@ -397,7 +397,15 @@ int main(int argc, char **argv) {
             }
             line[ln] = 0;
             ln = 0;
-            if (strcmp(line, "web") == 0 && web_fd < 0) {
+            if (strncmp(line, "near ", 5) == 0) {
+                printf("NEAR %d\n", moy_ssh_near(ntohl(inet_addr(line + 5))));
+                fflush(stdout);
+            } else if (strcmp(line, "who") == 0) {
+                char fp[MOY_SSH_WHO];
+                int in = moy_ssh_who(fp, sizeof fp);
+                printf("WHO %d %s\n", in, fp);
+                fflush(stdout);
+            } else if (strcmp(line, "web") == 0 && web_fd < 0) {
                 moy_tty_hold(MOY_TTY_WEB, 1);
                 int r = moy_tty_open(MOY_TTY_WEB, "sleep 30", 0, 80, 24, NULL, &web_fd, &web_pid);
                 printf("WEB %d\n", r);

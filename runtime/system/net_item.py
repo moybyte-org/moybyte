@@ -15,10 +15,19 @@ stands, so a quiet frame allocates nothing (tests/test_frame_alloc.py). A
 moved stamp shows, lights, dims or removes the item and describes its panel
 again (`Item.changed`), which moves the items' gen the bar and an open menu
 read.
+
+THE REMOTE MARK: while a computer is signed in over SSH, and LINGER_MS after,
+`devices.REMOTE` is up, and a screen with no bar (a game full screen, a
+full-screen window) shows the item's icon in its corner (`wm.overlay_sig`,
+`Notices._draw_remote`), so nobody wonders why the console moves by itself.
+A sign-in is also where the key it used is noted (`ssh_computers.note_use`).
 """
 
 import status_items as _status
+import ssh_computers as _pcs
 import ssh_service as _ssh
+from devices import REMOTE as _REMOTE
+from ticks import _ticks_ms, _ticks_add, _ticks_diff
 
 TITLE = "Remote access"
 ICON = "terminal"
@@ -27,8 +36,9 @@ CONNECTED, WAITING = "Connected", "Waiting"
 WEB_ROW, SSH_ROW, SERVICES = "web", "ssh", "services"
 
 LIT_STATE, WAITING_STATE = _status.ON, _status.PAUSED
-WEB, WEB_PAGE, SSH, SSH_SESSION = 1, 2, 4, 8
-_WIFI = 16                      # the Wi-Fi glyph's state, by which an address moves
+WEB, WEB_PAGE, SSH, SSH_SESSION, SSH_SIGNED = 1, 2, 4, 8, 16
+LINGER_MS = 5000                # a tool's sessions are a second each: one mark for a row of them
+_WIFI = 32                      # the Wi-Fi glyph's state, by which an address moves
 
 
 class NetItem:
@@ -38,6 +48,7 @@ class NetItem:
         self.ws = None
         self.item = None
         self.seen = 0
+        self.until = 0          # the remote mark's end
 
     def attach(self, ws):
         """Console `ws`'s services read from its next frame (None: none)."""
@@ -46,6 +57,7 @@ class NetItem:
         self.ws = ws
         self.item = None
         self.seen = 0
+        _REMOTE[0] = 0
 
     def stamp(self):
         """What the item shows as one small int: allocates nothing."""
@@ -55,7 +67,9 @@ class NetItem:
         if wh is not None and getattr(wh, "serving", False):
             st = WEB | (WEB_PAGE if getattr(wh, "browsing", False) else 0)
         if _ssh.serving():
-            st |= SSH | (SSH_SESSION if _ssh.in_session() else 0)
+            st |= SSH
+            if _ssh.in_session():
+                st |= SSH_SESSION | (SSH_SIGNED if _ssh.signed_in() else 0)
         return st | (ws.wifi_state() * _WIFI if st else 0)
 
     def frame(self):
@@ -63,8 +77,20 @@ class NetItem:
             return
         st = self.stamp()
         if st != self.seen:
-            self.seen = st
+            was, self.seen = self.seen, st
             self._show(st)
+            if st & SSH_SIGNED and not was & SSH_SIGNED:
+                _pcs.note_use(self.ws)
+                self._mark(1)
+            elif was & SSH_SIGNED and not st & SSH_SIGNED:
+                self.until = _ticks_add(_ticks_ms(), LINGER_MS)
+        if _REMOTE[0] and not st & SSH_SIGNED and _ticks_diff(self.until, _ticks_ms()) <= 0:
+            self._mark(0)
+
+    def _mark(self, on):
+        if _REMOTE[0] != on:
+            _REMOTE[0] = on
+            self.ws.mark_dirty()
 
     def _show(self, st):
         it = self.item

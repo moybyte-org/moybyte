@@ -71,15 +71,18 @@ def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
         log("boot", "OTA updater unavailable: %s" % exc)
     if ws.updater is not None:
         try:
-            if ws.updater.installer():
-                import moy_ota_card
-                ws.updater.images = moy_ota_card.CardImages(ws.updater)
-        except Exception as exc:  # noqa: BLE001
-            log("boot", "the card's OS images unavailable: %s" % exc)
-        try:
             ws.updater.set_wifi(ws.wifi, go_online=lambda: autoconnect_wifi(ws.wifi))
         except Exception as exc:  # noqa: BLE001
             log("boot", "OTA wifi wiring failed: %s" % exc)
+        # An image a computer sent, on trial until it is kept: the card's
+        # images are put in order before anything else asks for them.
+        try:
+            if ws.updater.installer():
+                import moy_ota_trial
+                ws.updater.images = ws.updater.trial = moy_ota_trial.Trial(ws.updater)
+                ws.updater.trial.settle()
+        except Exception as exc:  # noqa: BLE001
+            log("boot", "update trial unavailable: %s" % exc)
     # The network Get Carts fetches indexes and carts through (#124), over the
     # kernel's client; the app takes its own radio lease.
     ws.cart_net = CartNet(ws.wifi, autoconnect_wifi)

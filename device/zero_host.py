@@ -1184,8 +1184,13 @@ class ImprovBoard:
         return name
 
     def scan(self):
+        try:
+            got = moy_net.wifi_scan()
+        except OSError as e:            # Improv has no word for it: an empty list
+            print("WIFI: no scan:", e)
+            return []
         return [(ssid.decode() if isinstance(ssid, bytes) else ssid, rssi, auth != 0)
-                for ssid, rssi, auth in moy_net.wifi_scan()]
+                for ssid, rssi, auth in got]
 
     def join(self, ssid, password, wait_ms=15000):
         moy_net.wifi_on()

@@ -584,6 +584,11 @@ class _NetServer:
     def in_session(self):
         return True
 
+    signed_in = in_session
+
+    def who(self):
+        return ""
+
 
 def net(loop, info):
     """The play frame again with the browser console and SSH serving, each

@@ -1422,6 +1422,7 @@ class Workstation:
         self.note_layer = L("note", "system", draw=lambda dt: self.notices._draw_note(),
                              ptr=self.notices._note_pointer)
         self.rec_layer = L("rec", "system", draw=lambda dt: self.notices._draw_rec())
+        self.remote_layer = L("remote", "system", draw=lambda dt: self.notices._draw_remote())
         self.sysmenu_layer = _SysMenuLayer(self)
         self.pause_layer = _PauseLayer(self)
         self.confirm_layer = _ConfirmLayer(self)
@@ -3892,7 +3893,8 @@ class Workstation:
         # of the flow stalled at "downloading" forever because the gate closed).
         if kind == "update" and self.update_ui._upd_phase in (
                 "install", "done", "checking", "downloading",
-                "c6_checking", "c6_downloading", "c6_flashing", "c6_done"):
+                "c6_checking", "c6_downloading", "c6_flashing", "c6_done") or (
+                kind == "update" and self.update_ui.moved()):
             return True
         # The unlock banner redraws while it is up: a plain int read (#209
         # landing B) the unlock wrote at its event, so this gate never calls

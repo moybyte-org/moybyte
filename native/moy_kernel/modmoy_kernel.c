@@ -108,6 +108,7 @@
 #include "moy_game_back.h"
 #include "moy_kernel.h"
 #include "moy_kmem.h"
+#include "moy_trial.h"
 
 // ---- moy_kernel ---------------------------------------------------------------
 
@@ -146,6 +147,66 @@ static mp_obj_t mod_app(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_app_obj, mod_app);
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_ok_obj, mod_boot_ok);
+
+#if MOY_TRIAL
+// -- an image on trial (moy_trial.h) --------------------------------------------
+
+// trial() -> (phase, why, starts, seconds since this start, seconds a start
+// has, what its restarts cost, of how much, whether it cannot go back).
+static mp_obj_t mod_trial(void) {
+    moy_trial_info_t t;
+    moy_trial_info(&t);
+    mp_obj_t v[8] = {
+        MP_OBJ_NEW_SMALL_INT(t.phase), MP_OBJ_NEW_SMALL_INT(t.why),
+        MP_OBJ_NEW_SMALL_INT(t.starts), mp_obj_new_int_from_uint(t.s),
+        MP_OBJ_NEW_SMALL_INT(MOY_TRIAL_S), MP_OBJ_NEW_SMALL_INT(t.given),
+        MP_OBJ_NEW_SMALL_INT(MOY_TRIAL_BUDGET), mp_obj_new_bool(t.held),
+    };
+    return mp_obj_new_tuple(8, v);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_trial_obj, mod_trial);
+
+static mp_obj_t trial_answer(int rc) {
+    if (rc != 0) {
+        mp_raise_OSError(-rc);
+    }
+    return mp_const_none;
+}
+
+static const uint8_t *trial_hash(mp_obj_t o) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(o, &b, MP_BUFFER_READ);
+    if (b.len != 32) {
+        mp_raise_ValueError(MP_ERROR_TEXT("a hash is 32 bytes"));
+    }
+    return b.buf;
+}
+
+// trial_arm(new_elf, old_sha, old_size): the image to try, and the running
+// one's copy on the card; trial_arm() takes it back.
+static mp_obj_t mod_trial_arm(size_t n, const mp_obj_t *a) {
+    if (n == 0) {
+        return trial_answer(moy_trial_disarm());
+    }
+    if (n != 3) {
+        mp_raise_TypeError(NULL);
+    }
+    return trial_answer(moy_trial_arm(trial_hash(a[0]), trial_hash(a[1]),
+        (uint32_t)mp_obj_get_int_truncated(a[2])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_trial_arm_obj, 0, 3, mod_trial_arm);
+
+static mp_obj_t mod_trial_keep(void) {
+    return trial_answer(moy_trial_keep());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_trial_keep_obj, mod_trial_keep);
+
+// trial_end(why): the previous image back now; raises where it cannot go back.
+static mp_obj_t mod_trial_end(mp_obj_t why) {
+    return trial_answer(moy_trial_end(mp_obj_get_int(why)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_trial_end_obj, mod_trial_end);
+#endif
 
 // splash() -> the splash's palette as bytes (moy_scr.h's words, native
 // order), the one first light drew with; None on a board with no panel.
@@ -811,6 +872,12 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },
     { MP_ROM_QSTR(MP_QSTR_boot_ok), MP_ROM_PTR(&mod_boot_ok_obj) },
+    #if MOY_TRIAL
+    { MP_ROM_QSTR(MP_QSTR_trial), MP_ROM_PTR(&mod_trial_obj) },
+    { MP_ROM_QSTR(MP_QSTR_trial_arm), MP_ROM_PTR(&mod_trial_arm_obj) },
+    { MP_ROM_QSTR(MP_QSTR_trial_keep), MP_ROM_PTR(&mod_trial_keep_obj) },
+    { MP_ROM_QSTR(MP_QSTR_trial_end), MP_ROM_PTR(&mod_trial_end_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_kstop), MP_ROM_PTR(&mod_kstop_obj) },
     { MP_ROM_QSTR(MP_QSTR_lit), MP_ROM_PTR(&mod_lit_obj) },
     { MP_ROM_QSTR(MP_QSTR_light), MP_ROM_PTR(&mod_light_obj) },

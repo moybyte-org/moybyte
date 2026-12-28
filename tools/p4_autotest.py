@@ -35,6 +35,7 @@ The board is left rebooted onto the desk afterwards, ready for a human.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import sys
@@ -366,6 +367,15 @@ def reset_in(lines):
     return "the board reset" + (": " + why if why else "")
 
 
+def value_of(text):
+    """The value a board's repr stands for. A console over the network answers
+    too, so its text is data: nothing in it runs on this PC."""
+    text = text.strip()
+    if text.startswith("bytearray(") and text.endswith(")"):
+        return bytearray(ast.literal_eval(text[10:-1]))
+    return ast.literal_eval(text)
+
+
 def heads(line, token):
     """Whether `token` heads `line` as a reply's first word: the line starts
     with it, and a token that ends in a letter or digit ends there too ("PY"
@@ -405,6 +415,12 @@ class P4Board:
         self.reset_seen = None    # the reset the last `cmd` saw instead of a reply
         if ser is not None:
             self.ser = ser
+            self._init_reader(chunk or decl["chunk"])
+            return
+        if port and port.startswith("net:"):
+            # a paired console over the network, for the verb board.py allowed
+            import board_net
+            self.ser = board_net.Line(port[len("net:"):])
             self._init_reader(chunk or decl["chunk"])
             return
         if self.expect_board:
@@ -809,7 +825,7 @@ class P4Board:
 
     def pyval(self, expr, timeout=30.0, strict=False):
         """Evaluate a short expression on the device; returns the repr'd value
-        (parsed back with eval), or None if the device raised / never answered.
+        (`value_of`), or None if the device raised / never answered.
 
         `strict=True` raises DeviceError carrying the device's own text instead
         -- use it wherever None is not a legal answer, which is every caller
@@ -824,7 +840,7 @@ class P4Board:
         if "PY ERR" in line:
             return self._fail(line.strip(), strict)
         try:
-            return eval(line.split("PY ", 1)[1])   # noqa: S307 (our own repr)
+            return value_of(line.split("PY ", 1)[1])
         except Exception as exc:  # noqa: BLE001
             return self._fail("unparseable reply %r (%s)"
                               % (line[:120], exc), strict)

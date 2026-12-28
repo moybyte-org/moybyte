@@ -40,8 +40,8 @@
 #define NET_RETRY_MS 30000          // a network that could not be reached, tried again
 #define NET_TRIES 3                  // ... this many times before a working slot boots back
 #define NVS_NS "moy_inst"
-#define NVS_GIVEN "given"
-#define NVS_RESTORED "restored"     // the tag of the previous image last written back
+#define NVS_GIVEN MOY_INSTALLER_GIVEN
+#define NVS_RESTORED MOY_INSTALLER_RESTORED     // the tag of the previous image last written back
 
 void inst_log(const char *fmt, ...) {
     char line[160];

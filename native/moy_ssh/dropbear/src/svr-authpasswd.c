@@ -120,6 +120,9 @@ void svr_auth_password(int valid_user) {
 					"Password auth succeeded for '%s' from %s",
 					ses.authstate.pw_name,
 					svr_ses.addrstring);
+#if DROPBEAR_MOY
+			moy_ssh_signed_in(NULL);
+#endif
 			send_msg_userauth_success();
 		}
 	} else {

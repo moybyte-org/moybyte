@@ -1,0 +1,14 @@
+> sh log -f
+SH 1.500 info kernel/0 kernel up
+SH 1.500 warning moybyte.doom/9 a slow frame
+SH 1.500 warning moybyte.doom/9 and its second line
+> %log a line that comes later
+> %novm
+> sh ^C
+SH 1.500 info kernel/0 a line that comes later
+SH 
+SH end 130
+> sh echo free
+SH free
+SH end 0
+[exit 0]

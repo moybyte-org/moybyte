@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   CardImages.tidy    after an update that went back, `cur` is the image that runs
+#   CardImages.pick    the running image's signed copy on the card
 """The OS images an installer's console keeps on its card (native/moy_installer),
 each a `.bin` and its signed `.json` in `update/`:
 
@@ -24,12 +25,27 @@ import moy_net
 APP_DESC_AT = 32                # after the image's header and its first segment's
 APP_DESC_MAGIC = b"\x32\x54\xcd\xab"
 ELF_AT = APP_DESC_AT + 144      # esp_app_desc_t's app_elf_sha256
-PIECE = 8192
-STEMS = ("old", "cur")
+PIECE = 32768
+
+
+def _hex(b):
+    from binascii import hexlify
+
+    return hexlify(bytes(b)).decode()
+
+
+def _run(gen):
+    """A generator run to its answer, nothing else going on."""
+    try:
+        while True:
+            next(gen)
+    except StopIteration as e:
+        return e.value
 
 
 class CardImages:
     dir = "/sd/update"          # moy_ota.CARD_BIN's: the installer's own, on the card
+    stems = ("cur", "old")      # where the running image's copy may be
 
     def __init__(self, updater, files=None):
         if files is None:
@@ -54,6 +70,11 @@ class CardImages:
             self._os.remove(self._path(name))
         except OSError:
             pass
+
+    def _move(self, a, b):
+        """`a` renamed `b`, whose own file goes first (FAT renames onto none)."""
+        self._gone(b)
+        self._os.rename(self._path(a), self._path(b))
 
     def elf(self):
         """The running image's ELF hash."""
@@ -83,39 +104,68 @@ class CardImages:
         return head[-32:]
 
     def _hash(self, stem):
-        """(sha256 in hex, size) of `stem`.bin, read whole."""
+        """A generator over `stem`.bin's pieces, answering (sha256, size), or
+        None where it does not read."""
         import hashlib
-        from binascii import hexlify
 
         h, n, buf = hashlib.sha256(), 0, bytearray(PIECE)
-        f = self._open(self._path(stem + ".bin"), "rb")
-        try:
-            while True:
-                got = f.readinto(buf)
-                if not got:
-                    return hexlify(h.digest()).decode(), n
-                h.update(memoryview(buf)[:got])
-                n += got
-        finally:
-            f.close()
 
-    def _names(self, manifest, sha, size):
-        """Whether `manifest`.json is signed, this board's, and names those bytes."""
+        def piece(at):
+            f = self._open(self._path(stem + ".bin"), "rb")
+            try:
+                f.seek(at)
+                return f.readinto(buf)
+            finally:
+                f.close()
+
+        while True:
+            try:
+                got = self._u._with_sd(lambda: piece(n))
+            except OSError:
+                return None
+            if not got:
+                return h.digest(), n
+            h.update(memoryview(buf)[:got])
+            n += got
+            yield True
+
+    def _manifest(self, name):
+        """(the manifest `name` as a dict, None), or (None, why it is refused):
+        signed, and this board's, as the installer asks."""
         import json
 
         try:
-            f = self._open(self._path(manifest + ".json"), "rb")
+            f = self._open(self._path(name), "rb")
         except OSError:
-            return False
+            return None, "there is no update/%s on the card" % name
         try:
-            text = f.read().decode()
-            m = json.loads(text)
-        except ValueError:
-            return False
+            raw = f.read()
         finally:
             f.close()
-        return (moy_net.ota_judge(text, self._u.board(), True, self._u.keys()) is None
-                and m.get("sha256") == sha and m.get("size") == size)
+        try:
+            text = raw.decode()
+            why = moy_net.ota_judge(text, self._u.board(), True, self._u.keys())
+            m = None if why else json.loads(text)
+        except ValueError:
+            why = "its manifest does not read"
+        return (None, why) if why else (m, None)
+
+    def pick(self):
+        """A generator answering (image, manifest, sha256, size): the stems
+        that hold the running image whole and its signed manifest; None where
+        the card has no such copy."""
+        me = self.elf()
+        for image in self.stems:
+            if self._u._with_sd(lambda: self._elf_of(image)) != me:
+                continue
+            got = yield from self._hash(image)
+            if got is None:
+                continue
+            for manifest in self.stems:
+                m, _why = self._u._with_sd(lambda: self._manifest(manifest + ".json"))
+                if m and m.get("sha256") == _hex(got[0]) and m.get("size") == got[1]:
+                    return (image, manifest) + got
+        return None
 
     def tidy(self):
         """The running image's copy named `cur`, where the card has one."""
@@ -125,22 +175,18 @@ class CardImages:
             print("Moybyte update: the card's images are not in order: %s" % exc)
 
     def _tidy(self):
-        me = self.elf()
-        if self._elf_of("cur") == me and self._has("cur.json"):
+        if self._elf_of("cur") == self.elf() and self._has("cur.json"):
             return
-        for image in STEMS:
-            if self._elf_of(image) == me:
-                sha, size = self._hash(image)
-                for manifest in STEMS:
-                    if self._names(manifest, sha, size):
-                        self._make_cur(image, manifest)
-                        return
+        got = _run(self.pick())
+        if got is not None:
+            self._make_cur(got[0], got[1])
 
     def _make_cur(self, image, manifest):
         if manifest != "cur":
             self._gone("cur.json")
         if image != "cur":
             self._gone("cur.bin")
-        for stem, ext in ((manifest, ".json"), (image, ".bin")):
-            if stem != "cur":
-                self._os.rename(self._path(stem + ext), self._path("cur" + ext))
+        if manifest != "cur":
+            self._move(manifest + ".json", "cur.json")
+        if image != "cur":
+            self._move(image + ".bin", "cur.bin")

@@ -52,6 +52,7 @@
 #endif
 
 #include "moy_kernel.h"
+#include "moy_log.h"
 #pragma weak moy_kernel_watch_off
 #pragma weak moy_kernel_watch_on
 void moy_play_watch_hold(bool on);      // moy_play.h
@@ -64,18 +65,31 @@ void moy_c6_reserve(void);              // moy_c6.h
 // stopped when the last lets go. Its state is written by the event task's
 // handlers and read by anyone, a word at a time under the latch.
 static portMUX_TYPE s_latch = portMUX_INITIALIZER_UNLOCKED;
-static moy_wifi_state_t s_st;
+static struct {                         // moy_wifi_state_t's, whose ssid is s_join.asked
+    uint8_t driver, on, connected, reason;
+    uint8_t named;                      // a network was asked for since the station's start
+    uint32_t ip;
+} s_st;
 static esp_netif_t *s_netif;
 static moy_wifi_join_t s_join;          // what is asked for, and the network it is on
 static esp_timer_handle_t s_retry;      // the next attempt after a loss
 static volatile uint8_t s_backoff;      // retries past the eager time (moy_wifi_pause)
+static moy_wifi_near_t s_near;          // which access point the next attempt goes to (moy_net.h)
 static volatile uint32_t s_since;       // moy_net_ms() at the ask, or at the loss of an address
+// What the log is owed (moy_net.h's moy_wifi_lost_line): written by retry, on
+// the timer task, whose stack has the room the event task's has not.
+enum { LOST_NONE, LOST_NEW, LOST_SAID };
+static volatile uint8_t s_lost;
+static volatile uint8_t s_lost_why;     // the loss's own reason; each retry's follows in s_st
+static volatile int8_t s_rssi;          // the signal at the loss, 0 for none
+static volatile uint32_t s_said;        // the last line's ms past s_since
 static volatile uint8_t s_stall;        // the timer ends the association: an attempt's deadline, or a network to leave
 static volatile uint8_t s_keep;         // an address came: keep the network
 static volatile uint8_t s_scan;         // SCAN_IDLE, _ASKING, _RUNNING or _DONE
 static uint32_t s_scan_ms;              // since when it is asked for, or runs
 static uint32_t s_ask_ms;               // the last ask of the driver
 static volatile uint8_t s_scan_again;   // scans the driver ended unfinished, asked again
+static volatile uint8_t s_scan_cut;     // the last one asked ended unfinished too
 static volatile uint8_t s_txp = MOY_WIFI_TXP_FULL;  // the max TX power the next attempt asks for
 static uint8_t s_txp_set = MOY_WIFI_TXP_FULL;      // the power the started driver holds, 0 unknown
 static uint8_t s_txp_lowered;           // a power below full was asked for this boot
@@ -88,7 +102,8 @@ static volatile uint8_t s_txp_search;   // a lower power is searched for (moy_wi
 // driver ends unfinished (SCAN_DONE's status: a connect of its own took the
 // radio, as a P4's C6 slave rejoining its stored network does at its start,
 // ending the first scan at once with no records) is asked again, up to
-// SCAN_AGAIN times.
+// SCAN_AGAIN times; the last one's cut is kept (s_scan_cut), so its empty
+// records are not read as no networks.
 enum { SCAN_IDLE, SCAN_ASKING, SCAN_RUNNING, SCAN_DONE };
 #define SCAN_ASK_MS 250u
 #define SCAN_AGAIN 3u
@@ -137,6 +152,68 @@ static void thread_lock(void) {
     #endif
 }
 
+// The next attempt's way to its network into `c` (moy_net.h, WHICH ACCESS POINT).
+static void near(wifi_sta_config_t *c) {
+    int match = 0;
+    #if defined(MOY_NET_LINK) && MOY_NET_LINK
+    moy_link_stats_t l;
+    moy_link_stats(&l);
+    match = l.up;
+    #endif
+    portENTER_CRITICAL(&s_latch);
+    int sweep = moy_wifi_near_sweeps(&s_near, match);
+    c->scan_method = sweep ? WIFI_ALL_CHANNEL_SCAN : WIFI_FAST_SCAN;
+    c->sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    c->bssid_set = !sweep;
+    c->channel = sweep ? 0 : s_near.ch;
+    memset(c->bssid, 0, sizeof c->bssid);
+    if (!sweep) {
+        memcpy(c->bssid, s_near.ap, sizeof c->bssid);
+    }
+    portEXIT_CRITICAL(&s_latch);
+}
+
+// A retry's way, over the configuration the ask gave the driver, set only
+// where it differs: a P4's C6 given one while it joins leaves that join for it.
+static void near_again(void) {
+    wifi_config_t c;
+    if (esp_wifi_get_config(WIFI_IF_STA, &c) == ESP_OK) {
+        wifi_sta_config_t was = c.sta;
+        near(&c.sta);
+        if (c.sta.scan_method != was.scan_method || c.sta.channel != was.channel
+            || memcmp(c.sta.bssid, was.bssid, sizeof was.bssid) != 0) {
+            esp_wifi_set_config(WIFI_IF_STA, &c);
+        }
+        memset(&was, 0, sizeof was);
+    }
+    memset(&c, 0, sizeof c);            // it holds the password
+}
+
+static void say_line(uint32_t since, int why) {
+    char b[80];
+    int n = moy_wifi_lost_line(b, sizeof(b), since, why, s_rssi);
+    moy_log_write(MOY_LOG_WARNING, MOY_LOG_KERNEL, b, (size_t)n);
+}
+
+static void say(void) {
+    uint32_t since = moy_net_ms() - s_since;
+    if (s_lost == LOST_NEW) {
+        s_lost = LOST_SAID;
+        say_line(0, s_lost_why);
+    }
+    if (s_st.connected) {
+        if (s_lost != LOST_NONE) {
+            s_lost = LOST_NONE;
+            moy_log_say(MOY_LOG_WARNING, MOY_LOG_KERNEL, "Wi-Fi back after %u s",
+                        (unsigned)(since / 1000u));
+        }
+    } else if (s_join.want && moy_wifi_say_due(since, s_said)) {
+        s_said = since;
+        s_lost = LOST_SAID;
+        say_line(since, s_st.reason);
+    }
+}
+
 // On ESP-IDF's timer task. moy_wifi_reserve runs it once at boot, nothing
 // wanted yet, for that task's semaphores: the driver's, and lwIP's, which the
 // http pool's reaper would make at its first idle connection's close
@@ -145,16 +222,19 @@ static void retry(void *arg) {
     (void)arg;
     thread_lock();
     (void)sys_thread_sem_get();
+    say();
     if (s_st.connected) {
         return;
     }
     if (s_stall) {
         s_stall = 0;
+        moy_wifi_near_stalled(&s_near);
         esp_wifi_disconnect();
         if (s_join.want) {
             schedule_retry();
         }
     } else if (s_join.want) {
+        near_again();
         connect_now();
     }
 }
@@ -327,6 +407,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
                 s_scan_again++;
                 s_scan = SCAN_ASKING;
             } else {
+                s_scan_cut = d != NULL && d->status != 0;
                 s_scan = SCAN_DONE;
             }
         }
@@ -334,6 +415,9 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         const wifi_event_sta_connected_t *c = data;
         portENTER_CRITICAL(&s_latch);
         int right = moy_wifi_join_on(&s_join, c->ssid, c->ssid_len);
+        if (right) {
+            moy_wifi_near_joined(&s_near, c->bssid, c->channel, moy_net_ms());
+        }
         portEXIT_CRITICAL(&s_latch);
         if (!right && s_retry != NULL) {
             s_stall = 1;
@@ -344,8 +428,18 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         const wifi_event_sta_disconnected_t *d = data;
         portENTER_CRITICAL(&s_latch);
         moy_wifi_join_lost(&s_join);
+        if (d != NULL && d->ssid_len == strlen(s_join.asked)
+            && memcmp(d->ssid, s_join.asked, d->ssid_len) == 0) {
+            moy_wifi_near_lost(&s_near, s_st.connected, d->reason, d->bssid);
+        }
         if (s_st.connected) {
             s_since = moy_net_ms();
+            if (s_join.want) {
+                s_rssi = d != NULL && d->rssi > -127 && d->rssi < 0 ? d->rssi : 0;
+                s_lost_why = d ? d->reason : 0;
+                s_said = 0;
+                s_lost = LOST_NEW;
+            }
         }
         s_st.connected = 0;
         s_st.ip = 0;
@@ -384,6 +478,10 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         if (s_stall && s_retry != NULL) {
             s_stall = 0;
             esp_timer_stop(s_retry);
+        }
+        if (s_lost != LOST_NONE && s_retry != NULL) {
+            esp_timer_stop(s_retry);
+            esp_timer_start_once(s_retry, 0);       // the return's line
         }
         ntp_start();
         radio(true, 0);
@@ -633,7 +731,7 @@ void moy_wifi_off(void) {
     s_st.on = 0;
     s_st.connected = 0;
     s_st.ip = 0;
-    s_st.ssid[0] = '\0';
+    s_st.named = 0;
     portEXIT_CRITICAL(&s_latch);
     radio(false, 0);
     driver_end();
@@ -674,6 +772,11 @@ int moy_wifi_connect(const char *ssid, const char *password) {
     s_join.want = 0;
     s_backoff = 0;
     s_since = moy_net_ms();
+    s_lost = LOST_NONE;
+    s_rssi = 0;
+    s_said = 0;
+    moy_wifi_near_ask(&s_near, strcmp(s_join.asked, ssid) == 0, s_since);
+    near(&c.sta);
     if (s_retry != NULL) {
         esp_timer_stop(s_retry);
     }
@@ -695,10 +798,9 @@ int moy_wifi_connect(const char *ssid, const char *password) {
     s_given = c.sta;
     #endif
     portENTER_CRITICAL(&s_latch);
-    memcpy(s_st.ssid, ssid, n);
-    s_st.ssid[n] = '\0';
+    s_st.named = 1;
     s_st.reason = 0;                    // a refusal from here on is this attempt's
-    moy_wifi_join_ask(&s_join, s_st.ssid, busy);
+    moy_wifi_join_ask(&s_join, ssid, busy);
     portEXIT_CRITICAL(&s_latch);
     // A connect asked while the radio is still starting (through the C6 on a
     // P4, right after the lease brought it up) is refused; the backoff asks
@@ -1058,7 +1160,11 @@ void moy_wifi_state(moy_wifi_state_t *out) {
         driver_end();
     }
     portENTER_CRITICAL(&s_latch);
-    *out = s_st;
+    *out = (moy_wifi_state_t){.driver = s_st.driver, .on = s_st.on, .connected = s_st.connected,
+                              .reason = s_st.reason, .ip = s_st.ip};
+    if (s_st.named) {
+        memcpy(out->ssid, s_join.asked, sizeof out->ssid);
+    }
     portEXIT_CRITICAL(&s_latch);
 }
 
@@ -1068,19 +1174,20 @@ void moy_wifi_state(moy_wifi_state_t *out) {
 int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
     if (!s_st.on) {
         s_scan = SCAN_IDLE;
-        return -1;
+        return MOY_WIFI_SCAN_OFF;
     }
     uint32_t ms = (uint32_t)(moy_now_us() / 1000);
     if (s_scan == SCAN_IDLE) {
         s_scan = SCAN_ASKING;
         s_scan_again = 0;
+        s_scan_cut = 0;
         s_scan_ms = ms;
         s_ask_ms = ms - SCAN_ASK_MS;
     }
     if (s_scan == SCAN_ASKING) {
         if (ms - s_scan_ms >= MOY_WIFI_SCAN_MS) {
             s_scan = SCAN_IDLE;
-            return -1;
+            return MOY_WIFI_SCAN_BUSY;
         }
         if (ms - s_ask_ms >= SCAN_ASK_MS) {
             s_ask_ms = ms;
@@ -1098,17 +1205,18 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
             return MOY_WIFI_SCANNING;
         }
         esp_wifi_scan_stop();
+        s_scan_cut = 1;
     }
     s_scan = SCAN_IDLE;
     uint16_t n = (uint16_t)max;
     wifi_ap_record_t *recs = moy_kalloc(sizeof(*recs) * (size_t)max, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     if (recs == NULL) {
         esp_wifi_clear_ap_list();
-        return -1;
+        return MOY_WIFI_SCAN_LOST;
     }
     if (esp_wifi_scan_get_ap_records(&n, recs) != ESP_OK) {
         moy_kfree(recs);
-        return -1;
+        return MOY_WIFI_SCAN_LOST;
     }
     for (int i = 0; i < n; i++) {
         memcpy(out[i].ssid, recs[i].ssid, sizeof(out[i].ssid));
@@ -1117,7 +1225,7 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
         out[i].auth = (uint8_t)recs[i].authmode;
     }
     moy_kfree(recs);
-    return n;
+    return moy_wifi_scan_count(n, s_scan_cut);
 }
 
 // Waited for up to twice MOY_WIFI_SCAN_MS (the ask, then the scan), past the

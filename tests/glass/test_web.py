@@ -1786,7 +1786,10 @@ for _ in range(%d):
     t0 = time.ticks_ms()
     got = None
     while got is None and time.ticks_diff(time.ticks_ms(), t0) < 12000:
-        got = moy_net.wifi_scan(False)
+        try:
+            got = moy_net.wifi_scan(False)
+        except OSError:
+            break
         time.sleep_ms(100)
     for s, rssi, _auth in got or ():
         s = s.decode() if isinstance(s, bytes) else s

@@ -349,9 +349,58 @@ it; the Guition P4's slots grew for it (its board.toml's `[image]`), and so
 did the Zero's (2026-11-07), whose faces are this and the web terminal: its
 station and name are up while it serves its webhost, so it holds no lease,
 and its password is the one its setup form sets.
+A connection from an address no private network holds is closed before the
+key exchange (`moy_ssh.h`, FROM WHERE): a network that a router or a VPN joins
+to the console's signs in as before, a router's port forward from the internet
+does not, unless `system/ssh` says `from_outside = yes`.
 The serial terminal needs no sign-in, being the owner's cable. Out, the
 shell's `ssh USER@HOST` opens a session on another machine, on a board with
 PSRAM (`native/moy_ssh/README.md`, The client).
+
+**A computer let in by its key** is on Settings' Computers page
+(`settings_ui.py`, over `ssh_computers.py`): each key of
+`system/authorized_keys` by its name, its fingerprint and the day it was last
+used, each with Remove. A computer asks by a line in `authorized_keys.new`
+and a person at the console adds it. The page's **Password sign-in** is
+`password_auth`: a console paired by `tools/board.py BOARD pair` has it off, so
+it takes its computers' keys alone. The page's **Developer access**, off on
+every console until a person turns it on there and carried by no sync, lets
+such a computer, never a password's session, run `dev`
+(`runtime/shell/remote_dev.py`): the serial dev channel's words over the
+session, for `tools/board.py BOARD --net VERB` with a console that hangs on a
+wall. It adds a face, not a right: a signed-in session already runs Python in
+the console's VM. While a computer is signed in, however it signed in, the
+bar's status item is lit, and a screen with no bar wears its icon in the
+corner (`net_item.py`, THE REMOTE MARK).
+
+What the PC may do and when is the PC's rule, not the console's
+(`tools/board_net.py`; owner, 2026-12-26): a verb crosses only if it is named
+there, none while somebody has just used the console, and one that changes
+something needs its owner's yes by day. The console's own part is its
+greeting, which says how long nobody has touched it, whether music, a sounding
+cart or a match goes on without a touch, and what its clock reads.
+
+**An OS version tried from afar** (`device/moy_ota_trial.py`,
+`tools/board_update.py`; owner, 2026-12-26). `tools/board.py BOARD --net
+update try IMAGE MANIFEST` sends a signed pair, as a release's or signed by
+its owner; nothing on the way signs or takes an unsigned one. The console
+installs it through its installer and runs it on trial: ten minutes from its
+start, counted in C with no VM (`native/moy_kernel/moy_trial.h`), then the
+version before it is put back from the card, unless `update keep` came.
+`keep` on the PC runs its checks itself and prints each (the version, its
+starts, the desk, the shelf, the log, a picture, three quiet minutes); one is
+left out only by `--skip NAME`. `update status` says the starts and the
+minutes used. A power cut starts the ten minutes again, nine times at most
+(the installer's count, in NVS). `update back` puts the old version back at
+once. A card that no longer reads, or that lost the old version, keeps the
+running one, unconfirmed: Settings and `status` say so, `keep` still keeps it,
+and `update back --was IMAGE MANIFEST` sends the old one again. Settings' Updates and the update screen say a trial
+runs; no other screen does. `try` refuses, and changes nothing, where the card
+has no signed copy of the version that runs, where the partition table
+differs, or where the manifest brings an installer or radio firmware the
+console does not have. A version on trial makes no store format step
+(`moy_seed.sweep_store`): one that owes one goes back at once, and is
+installed by cable.
 
 **The web terminal** is the Terminal of the browser console, in both web
 modes, one face and one look (`docs/os_2026-11/web_terminal_spike.md`, the

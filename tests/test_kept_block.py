@@ -101,13 +101,13 @@ int main(void) {
     static moy_ui_inst_t I;
     moy_ui_inst_init(&I);
     refuse = 1;
-    printf("own %d", frame(&I, 0, 16));
-    printf(" refused %d", frame(&I, 0, 17));
+    printf("own %d", frame(&I, 0, MOY_UI_API_KEEP));
+    printf(" refused %d", frame(&I, 0, MOY_UI_API_KEEP + 1));
     refuse = 0;
-    printf(" given %d", frame(&I, 0, 17));
+    printf(" given %d", frame(&I, 0, MOY_UI_API_KEEP + 1));
     printf(" full %d", frame(&I, 0, 64));
     printf(" over %d", frame(&I, 0, 70));
-    printf(" fits %d\n", frame(&I, 0, 16));
+    printf(" fits %d\n", frame(&I, 0, MOY_UI_API_KEEP));
     for (int round = 0; round < 3; round++) {           // all of them at once: none loses
         for (int k = 0; k < MOY_UI_API_KEPTS; k++) {
             if (frame(&I, k, 40)) {

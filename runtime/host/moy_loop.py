@@ -79,6 +79,7 @@ _SIGS = (
     ("moy_loop_frame_at", [], _U32),
     ("moy_loop_last", [ctypes.POINTER(_U32), ctypes.POINTER(_U32)], None),
     ("moy_loop_idle", [], ctypes.POINTER(_Idle)),
+    ("moy_loop_touched", [], _I),
     ("moy_idle_set", [ctypes.POINTER(_Idle), _I, _U32], None),
     ("moy_idle_get", [ctypes.POINTER(_Idle), _I], _U32),
     ("moy_idle_secs", [ctypes.POINTER(_Idle)], _U32),
@@ -96,6 +97,7 @@ _SIGS = (
     ("moy_devch_tap", [_I32, _I32], None),
     ("moy_devch_swipe", [_I32, _I32, _I32, _I32, _I32], None),
     ("moy_devch_drag", [_I32, _I32, _I32, _I32], None),
+    ("moy_devch_gesture", [], _B),
     ("moy_devch_line", [ctypes.c_char_p, ctypes.POINTER(_B)], _B),
     ("moy_devch_set_budget", [_U32], None),
     ("moy_devch_set_armed", [_B], None),
@@ -103,6 +105,7 @@ _SIGS = (
     ("moy_loop_host_init", [_I, _B, _U32], None),
     ("moy_loop_host_clock", [_U32], None),
     ("moy_loop_host_input", [_B, _B], None),
+    ("moy_loop_host_signed", [_B], None),
     ("moy_loop_host_advance", [_U32], None),
     ("moy_loop_host_cost", [_I, _U32], None),
     ("moy_loop_host_feed", [ctypes.c_char_p, ctypes.c_size_t], None),
@@ -424,6 +427,10 @@ def idle_state():
     return _lib().moy_loop_idle().contents.state
 
 
+def touched():
+    return _lib().moy_loop_touched()
+
+
 def idle_secs():
     return _lib().moy_idle_secs(_lib().moy_loop_idle())
 
@@ -499,6 +506,10 @@ def swipe(x0, y0, x1, y1, n=20):
 
 def drag(cx, cy, n=120, step=6):
     _lib().moy_devch_drag(int(cx), int(cy), int(n), int(step))
+
+
+def gesturing():
+    return bool(_lib().moy_devch_gesture())
 
 
 def devch(line):

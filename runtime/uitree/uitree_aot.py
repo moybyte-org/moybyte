@@ -159,8 +159,10 @@ def unpack(packed):
     """A packed blob (`pack`) whole again: one buffer of the length its
     header names, filled as it inflates, a `moy_mem.buf` the load gives back
     (`_load`): the Handbook's page is 54 KB, which the gc heap had no run for,
-    so its open waited for a collection and grew the heap. A bare blob, the
-    length its header names already, is itself."""
+    so its open waited for a collection and grew the heap. A page under
+    `moy_mem.GC_BIG` inflates on the gc heap: a dialog's then opens over a
+    program that holds the rest of PSRAM. A bare blob, the length its header
+    names already, is itself."""
     n = _u32(packed, 20)
     if len(packed) == n:
         return packed
@@ -174,7 +176,7 @@ def unpack(packed):
         import io
         src = io.BytesIO(packed)
         src.seek(32)
-        out = _mem.buf(n)
+        out = bytearray(n) if n < _mem.GC_BIG else _mem.buf(n)
         out[:32] = packed[:32]
         mv = memoryview(out)
         got, z = 32, deflate.DeflateIO(src, deflate.RAW, WBITS)

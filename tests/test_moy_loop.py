@@ -122,6 +122,20 @@ def test_a_dev_line_is_one_more_console_upcall_on_the_frame_it_lands(loop):
     assert L.upcalls()[0] == (4, 0, 0, 0, 0, 0)
 
 
+def test_a_person_s_input_is_told_from_the_dev_channel_s(loop):
+    assert L.touched() == -1
+    L.trace_feed(b"state\n")            # a line over the cable is nobody's hand
+    frame(1000)
+    L.tap(10, 10)
+    for i in range(6):                  # nor is the tap it plays, in the input like a finger's
+        frame(1050 + 50 * i, active=i < 3)
+    assert L.touched() == -1
+    frame(2000, active=True)
+    assert L.touched() == 0
+    frame(5000)
+    assert L.touched() == 3000
+
+
 def test_an_upcall_with_no_vm_is_refused_and_counted(loop):
     frame(1000)
     t0 = L.upcalls()[1]
@@ -338,6 +352,21 @@ def test_the_station_rests_only_while_the_ladder_has_the_panel_dark():
     radio = [(t, tok) for t, _s, log in walk(1000, 5500, active_at=(5500,))
              for tok in log.split() if tok.startswith("radio=")]
     assert radio == [(4000, "radio=rest"), (5500, "radio=awake")]
+    L.unregister()
+
+
+def test_the_station_stays_awake_for_a_computer_signed_in_over_ssh():
+    ladder(blank=1)
+    L._lib().moy_loop_host_signed(True)
+
+    def radio(a, b):
+        return [(t, tok) for t, _s, log in walk(a, b) for tok in log.split()
+                if tok.startswith("radio=")]
+    assert radio(1000, 3000) == [] and L.idle()[0] == 3
+    L._lib().moy_loop_host_signed(False)
+    assert radio(3250, 3500) == [(3250, "radio=rest")]
+    L._lib().moy_loop_host_signed(True)
+    assert radio(3750, 4000) == [(3750, "radio=awake")]
     L.unregister()
 
 

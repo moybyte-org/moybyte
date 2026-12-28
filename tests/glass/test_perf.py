@@ -105,17 +105,19 @@ def test_perf_start_probe(board):
     internal SRAM free and largest block are the desk's as it booted, so
     what any part of the image keeps internal at idle, the compiled
     engine's statics included, is held to the board's history here. The
-    drift's are read last, the speaker up (perf_pass.Stage.session_sram)."""
+    drift's are read last, the speaker up (perf_pass.Stage.session_sram) and
+    every page's drawing context made (session_pages)."""
     st = perf.stage(board)
     taken = perf.Taken(st)
     st.begin()
     try:
         perf.probe(st, taken, perf.past_band)
-        speaker_up = st.session_sram()
+        began = st.session_sram()
+        began.update(st.session_pages())
     finally:
         st.end()
     perf.RUN.start = {k: dict(v) for k, v in st.metrics.items()}
-    perf.RUN.start.update(speaker_up)
+    perf.RUN.start.update(began)
     keep_sites("start", st)
     worse = perf.gate(st, taken)
     assert not st.errors.get("sram"), st.errors["sram"]

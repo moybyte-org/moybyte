@@ -283,7 +283,9 @@ which channel holds it (`moy_match_channel_note`, `players.EspNowLink`).
 A pinned console answers a free one on its cart that arrives
 with its beacon at once (2026-12-01): its own tick can fall outside the
 probe's one tick or be lost. A pinned console never moves, and a live match never tunes
-(`moy_link_channel`, the io's `channel`). A console in a beam's receive
+(`moy_link_channel`, the io's `channel`). A station that loses its AP while the link
+is up goes back to that one, never to another of the same name, whose channel
+may differ (`moy_wifi_near_t`, `native/moy_net/moy_net.h`). A console in a beam's receive
 state (§7) has a person watching it, so while it listens it walks the list
 a channel every `MOY_MATCH_BEAM_PROBE_MS`, home each
 `MOY_MATCH_BEAM_PROBE_HOME`-th dwell, and an offer is said again every

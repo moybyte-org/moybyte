@@ -33,6 +33,7 @@ from test_ota_signing import TEST_KEYS, _test_sig, ota_sign, sign_with_test_key 
 import moy_ota_health  # noqa: E402  (the health half: its thresholds and marker)
 import moy_ota_c6  # noqa: E402
 from ui_said import said  # noqa: E402
+from update_screen import press  # noqa: E402
 from runtime import net_binding as nb  # noqa: E402
 
 
@@ -1534,7 +1535,7 @@ def _screen_over(tmp_path, board, srv, blob):
     uu._pump_update(0.0)                 # the one-frame CHECKING gate
     uu._pump_update(0.0)                 # the check
     assert uu._upd_phase == "confirm_online"
-    uu._update_pointer(160, 120, True)   # a tap: download
+    press(uu, "go")                     # Download
     return uu
 
 
@@ -1617,8 +1618,7 @@ def test_the_update_screen_streams_into_the_slot_and_installs_by_activating(
     assert uu._upd_phase == "confirm", uu._upd_msg
     assert uu._upd_bin[0] == board.mod.SLOT_STAGED
     assert nb._slot() == (blob, ""), "the second consent was skipped"
-    uu._draw_update(0.0)
-    uu._update_pointer(160, 120, True)   # a tap: install
+    press(uu, "go")                     # Install
     assert uu._upd_phase == "done", uu._upd_msg
     assert nb._slot()[1] == "ota_1"
     assert (board.dir / moy_ota_health.PENDING_NAME).exists(), \

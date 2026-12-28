@@ -317,7 +317,9 @@ renders the owner chose from):
    a Python item with no section) has no menu, and a tap on it opens its
    app, on a handheld its card's one Open row.
    The console has one item of its own (owner, 2026-12-18): SSH's and the
-   browser console's (`runtime/system/net_item.py`), the terminal glyph,
+   browser console's (`runtime/system/net_item.py`, whose icon stands in the
+   corner of a screen with no bar while a computer is signed in over SSH),
+   the terminal glyph,
    in the bar while either serves and lit while someone is connected, its
    rows each service's address and state with a Turn off, and Services.
 7. **The control center** (`popover.ControlCenter`, the `control`

@@ -281,7 +281,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   (`device/zero_host.py`); WiFi is their only I/O.
 - **The station's power save is the idle ladder's alone (2026-11-24, #256)**:
   `moy_wifi_on` starts every board's station with none, and the kernel's loop
-  rests it (modem sleep) only while the ladder has the panel dark
+  rests it (modem sleep) only while the ladder has the panel dark and no
+  computer is signed in over SSH
   (`moy_wifi_rest`, `native/moy_net/moy_net.h`). No feature sets it: modem
   sleep holds a frame for the station until the next beacon, and each
   latency path that flipped it for itself (a match, the live socket) was a

@@ -110,7 +110,22 @@ every kind is compiled out (`native/moy_ssh/port/localoptions.h`). Signing in
 is being the owner: the shell and every command, the whole files tree over
 SFTP, and `/etc`, which is `system/`. One session is served at a time, and a
 new connection that signs in ends it (owner, 2026-11-25); one that does not
-sign in ends nothing. What it does not stop: a connection that never signs in
+sign in ends nothing. A connection from a public address, which is what a
+router's port forward lets through, is closed before the key exchange
+(`moy_ssh.h`, FROM WHERE), unless `from_outside = yes` in `system/ssh`. A key
+on Settings' Computers page is a computer that signs in with no password: a
+person at the console adds and removes it there, but whoever has the password
+can write `authorized_keys` too, so the page shows who is let in and does not
+stop an owner. Developer access (`system.md` §3) opens the dev channel to
+those keys and gives them nothing `python` in the shell did not. A guest on the
+home network is as near as its owner: what holds them out is the key, or a
+password they may guess at five times a connection, connection after
+connection, so pairing a computer by the cable (`tools/board.py BOARD
+pair`) turns the password off over SSH (`password_auth = no`; any word but `yes`
+does), and Settings' Computers page shows it. The computer trusts the console
+as little: it knows it by the host key pinned at the pairing, by cable, and
+reads its answers as data (`tools/board_net.py`, `tools/p4_autotest.py`'s
+`value_of`). What it does not stop: a connection that never signs in
 holds the one place beside the session served for `AUTH_TIMEOUT`, 30 s
 (`native/moy_ssh/port/localoptions.h`; Dropbear's own is 300), so a second
 sign-in waits behind it; and a weak password falls to guessing against a

@@ -439,6 +439,8 @@ int moy_table_read(uint32_t at, void *p, size_t n);
 #define MOY_INSTALLER_HOSTED(speaks) (((speaks) >> 8) & 0xff)
 #define MOY_INSTALLER_NVS "moy_inst"
 #define MOY_INSTALLER_WANT "want"
+#define MOY_INSTALLER_GIVEN "given"         // the installer's: what the image's more boots cost
+#define MOY_INSTALLER_RESTORED "restored"   // the installer's: the previous image it wrote back last
 // The installer's note beside its count of the boots an image that never
 // confirmed itself was given (u8): 1, the card has the image it would write
 // back; 0, it has none. The recovery floor reads it (moy_recovery.h, GOING
