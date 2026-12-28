@@ -256,3 +256,23 @@ def test_a_game_opened_while_the_page_asks_brings_the_question_back(store):
     _press(ws, "all_of_it")
     _until(ws, "list")
     assert _s(ws, "said") == "Restored." and NEWS in _kept(ws, rel)
+
+
+def test_the_prefs_of_a_replaced_app_are_gone_at_the_next_start_too(store):
+    """Another console's cart under the same id reads none of them: not from
+    the copy the atomic save keeps beside the file (moy_fs) either."""
+    import moy_docs
+    ws = store
+    root = ws.carts_root
+    rows = ws.app_prefs.rows("me.game")
+    rows.load(json.dumps({"token": "of the first"}))
+    moy_docs.save_prefs_file("me.game", rows.file_view(), root)
+    assert "of the first" in str(dict(moy_docs.load_prefs(root)))
+    (Path(root) / "me.game.moy" / "main.py").write_text("changed")
+    _open_named(ws, "z.zip")
+    _until(ws, "found")
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored."
+    assert ws.app_prefs.rows("me.game").get("token", None) is None
+    assert "me.game" not in dict(moy_docs.load_prefs(root))
