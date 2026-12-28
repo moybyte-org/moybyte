@@ -37,6 +37,8 @@ FULL = "There was no room left for the backup."
 FAILED = "The backup was not written (%s)."
 OPEN = "Close %s first. A restore needs everything closed."
 OPENED = "The restore stopped: %s was opened."
+AWAY = "The restore stopped while something else was on the screen."
+AWAY_MS = 2000                  # so long with no turn, and it was
 NO_ROOM = "There was no room left. What was put back stays, the rest is as it was."
 STOPPED = "The restore stopped (%s). What was put back stays, the rest is as it was."
 WITH_IT = "A game goes back with its saves and high scores as they were then."
@@ -55,6 +57,7 @@ REFUSED = {"damaged": "This backup is damaged. Nothing was changed.",
            "big": "This backup has too many files for this console. A computer can unpack it.",
            "clash": "This backup has a file where this console has a folder of that name. Nothing was changed."}
 SWAPPED = "The backup changed while it was read, so the restore stopped. What was put back stays, the rest is as it was."
+MEANWHILE = "Something it replaces was saved meanwhile, so the restore stopped. Going on keeps that too."
 AGAIN = "You allowed one of its games meanwhile, so the restore stopped. Start it again."
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
            "September", "October", "November", "December")
@@ -273,6 +276,9 @@ def _put(only):
         page.stop()
         fill(OPEN % held)
         return
+    if page.was_opened():                   # a game since the look: its save is no part of it
+        _open(page.name, s.title, {"only": only})
+        return
     page.put(only)
     s.title, s.view, s.copying, s.did, s.pct = "Restoring", "busy", True, "Restored", 0
 
@@ -423,6 +429,7 @@ class BackupsPage:
         self.in_use = in_use                # what runs or is held open, by name, or None
         self.was_opened = was_opened        # ...or was, since a restore began (open_guard.was_opened)
         self._writes = 0                    # what the job writes: BACKUP, RESTORE, or it only looks
+        self._turn = 0                      # when its last turn ended, ms
         self.job = self._steps = None
         self.name = None                    # the archive whose restore the page shows
         self._half = None                   # the stopped one it goes on with, once looked at
@@ -474,6 +481,7 @@ class BackupsPage:
         self.job = backup_job.Restore(root, name, self._op(lambda: backup_job.free_name(root, before)),
                                       self._let_go)
         self._steps = self.job.look()
+        self.was_opened(True)
 
     def _let_go(self, folder, ids, gone):
         import pkg
@@ -491,7 +499,7 @@ class BackupsPage:
     def put(self, only):
         self._steps = self.job.write(only)
         self._writes = RESTORE
-        self.was_opened(True)
+        self._turn = _ticks_ms()
 
     def start(self, files):
         if not files:
@@ -545,9 +553,9 @@ class BackupsPage:
         writing = self._writes
         if writing == RESTORE:
             held = self.in_use() or self.was_opened()
-            if held is not None:
+            if held is not None or _ticks_diff(t0, self._turn) > AWAY_MS:
                 self.stop()
-                self._say(lambda: fill(OPENED % held))
+                self._say(lambda: fill(AWAY if held is None else OPENED % held))
                 return
             self._shelve(self.job)
             import pkg
@@ -574,7 +582,7 @@ class BackupsPage:
             from moy_fs import store_full
             putting, reading = writing == RESTORE, not writing and self.name is not None
             self.stop()
-            said = (((AGAIN if exc.args[1] == backup_job.SAID else SWAPPED) if putting else REFUSED[exc.args[1]]) if isinstance(exc, backup_job.Refused)
+            said = (({backup_job.SAID: AGAIN, backup_job.SAVED: MEANWHILE}.get(exc.args[1], SWAPPED) if putting else REFUSED[exc.args[1]]) if isinstance(exc, backup_job.Refused)
                     else CHANGED if isinstance(exc, backup_job.Changed)
                     else (NO_ROOM if putting else FULL) if store_full(exc)
                     else (STOPPED if putting else UNREAD if reading else FAILED) % (exc,))
@@ -616,4 +624,5 @@ class BackupsPage:
     def draw(self, cv, th, rect, desk, dt):
         if self._steps is not None:
             self._pump()
+            self._turn = _ticks_ms()
         self.page.paint(dt, cv, th, rect, desk)

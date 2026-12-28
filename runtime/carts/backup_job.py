@@ -282,6 +282,7 @@ class Refused(OSError):
 
 DAMAGED, STRANGE, NEWER, BIG, CLASH = "damaged", "strange", "newer", "big", "clash"
 SAID = "said"                   # an app of it got a yes while it was put back
+SAVED = "saved"                 # what it replaces is not what its before archive holds
 ENDS_MS = 5000                  # how long a service has to end
 # The older store formats whose archives go back as they are. An archive holds
 # no system/settings, all that the step 1 -> 2 (moy_seed.FORMAT_STEPS) changes.
@@ -301,6 +302,7 @@ class Unit:
         self.items = []         # (path, size, crc, where in the archive, its number there)
         self.state = NEW
         self.old = 0            # the bytes of what it replaces
+        self.was = None         # what it replaces, as the before archive took it (`_now`)
         self.title = ""         # a cart's own, from its manifest
         self.id = None          # what its manifest calls it
         self.copy = False       # another's built-in, edited: a copy beside ours
@@ -708,26 +710,14 @@ class Restore:
         mark = {"name": self.path.rsplit("/", 1)[-1], "only": only, "of": len(todo), "done": 0}
         if was is not None and was["name"] == mark["name"] and was["only"] == only and was["of"] > len(todo):
             mark["of"], mark["done"] = was["of"], was["of"] - len(todo)     # one gone on with
+        _write(_mark_path(self.root), json.dumps(mark))     # left from here on, it is said (`stopped`)
         if old:
-            b = self._job = Backup(self.root, self.before)
-            if _exists(self.base + "/" + _mb.RECORD):
-                b._add(_mb.RECORD, os.stat(self.base + "/" + _mb.RECORD)[6])
-            for u in old:
-                yield
-                if u.cart:
-                    yield from b._into(u.rel, 0)
-                else:
-                    b._add(u.rel, os.stat(self.base + "/" + u.rel)[6])
-            if b.too_many():
-                raise Refused(22, BIG)          # what it replaces could not go back
-            _write(_mark_path(self.root), json.dumps(mark))     # left from here on, it is said (`stopped`)
             try:
-                yield from b.write()
+                yield from self._keep(old)
             except OSError:
                 if was is None:                 # it ended by itself, and says why
                     _remove(_mark_path(self.root))
                 raise
-            self.kept = b.path
         self._job = None
         buf = bytearray(PIECE)
         if was is not None and self.ours:
@@ -783,6 +773,9 @@ class Restore:
             if u.cart:
                 self._listed(folder, None)      # a cut leaves no row that speaks of other bytes
                 yield
+            there = yield from self._now(u)
+            if there is not None and there != u.was:
+                raise Refused(22, SAVED)        # not in the before archive: saved since
             # From here to its place there is no yield: a yes given since the
             # consent went was to the cart that was here.
             if folder in clear and not clear[folder]():
@@ -805,6 +798,46 @@ class Restore:
             u.state = SAME
             mark["done"] += 1
         _remove(_mark_path(self.root))
+
+    def _keep(self, old):
+        """The before archive: the units `old`, which will be replaced."""
+        b = self._job = Backup(self.root, self.before)
+        if _exists(self.base + "/" + _mb.RECORD):
+            b._add(_mb.RECORD, os.stat(self.base + "/" + _mb.RECORD)[6])
+        for u in old:
+            yield
+            u.was = yield from self._now(u)
+            if u.cart:
+                yield from b._into(u.rel, 0)
+            else:
+                b._add(u.rel, os.stat(self.base + "/" + u.rel)[6])
+        if b.too_many():
+            raise Refused(22, BIG)          # what it replaces could not go back
+        yield from b.write()
+        self.kept = b.path
+
+    def _now(self, u):
+        """`yield from` it: what the store has in `u`'s place, as a hash of
+        each file's name, size, time and, of a small one (a save is), its
+        bytes; None for nothing."""
+        path = self.base + "/" + u.rel
+        _store.pmem_settle(path)            # a save just played may be in the flash's log yet
+        if _gone(path):
+            return None
+        there = Backup(self.root, self.before)
+        if u.cart:
+            yield from there._into(u.rel, 0)
+        else:
+            there._add(u.rel, os.stat(path)[6])
+        h = hashlib.sha256()
+        for rel, _size in there.items:
+            yield
+            st = os.stat(self.base + "/" + rel)
+            h.update(repr((rel, st[6], st[8])).encode())
+            if st[6] <= PIECE:
+                with open(self.base + "/" + rel, "rb") as f:
+                    h.update(f.read())
+        return h.digest()
 
     def _let_go(self, u, at):
         """`yield from` it: what this console keeps for the cart `u`, unpacked
