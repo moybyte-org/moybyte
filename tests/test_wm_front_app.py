@@ -34,19 +34,20 @@ def _app(root, title, *permissions):
 class Desk:
     """A P4's desk with app Front on it, which may open others, and Plain, which may not."""
 
-    def __init__(self, tmp_path, size, front="Front"):
+    def __init__(self, tmp_path, size, front="Front", windowed=True):
         from runtime import app_perms, host_app
         root = tmp_path / "carts"
         host_app.moy_carts.ensure_dirs(str(root))
         _app(root, "Front", "launch", "installed", "appearance")
         _app(root, "Plain", "installed")
         self.ws = ws = no_unlock_banner(host_app.build_workstation(
-            str(root), sys_size=size[:2], font_scale=1, windowed=True, panel_diagonal_in=size[2]))
+            str(root), sys_size=size[:2], font_scale=1, windowed=windowed, panel_diagonal_in=size[2]))
         self.drv = host_app.ConsoleDriver(ws)
         for c in ws.carts.all:
             if c["title"] in ("Front", "Plain"):
                 ws.consent.record(app_perms.app_id(c), ["launch", "installed", "appearance"])
-        ws.home.open_desk()
+        if windowed:
+            ws.home.open_desk()
         quiesce(ws)
         open_cart(ws, front)
         self.frames(6)
@@ -95,6 +96,24 @@ def test_every_app_and_a_game_take_the_whole_glass_and_give_it_back(tmp_path, si
         d.close()
         assert ws.run.player.pid == d.pid and d.shows() == ("desktop", d.size, True), name
     assert not ws.system.get("win_full", {}).get("files")      # the desk's own is as it was
+
+
+def test_console_is_settings_and_its_close_shows_the_app_again(tmp_path):
+    d = Desk(tmp_path, SIZES[0])
+    d.full()
+    d.lua("assert(open_app('console'))")
+    assert d.shows() == ("settings", d.size, True)
+    d.close()
+    assert d.ws.run.player.pid == d.pid and d.shows() == ("desktop", d.size, True)
+
+
+def test_on_a_handheld_settings_goes_back_to_the_app(tmp_path):
+    d = Desk(tmp_path, (320, 240, 2.8), windowed=False)
+    d.lua("assert(open_app('console'))")
+    assert d.ws.wm.top_is("settings")
+    d.ws.exit_settings()
+    d.frames()
+    assert d.ws.wm.top_is_player() and d.ws.run.player.pid == d.pid and not d.ws.cart_error
 
 
 def test_an_app_opened_from_there_knows_its_room_from_its_first_page(tmp_path):
