@@ -947,15 +947,23 @@ class DeviceCanvas:
         self._gfx.copy_block(self._buf, self.w, lay._buf, self.w, 0, 0, 0, 0, self.w, self.h)
         lay.release()
 
-    def run_over(self, sure, stays=False):
+    def run_over(self, sure, keys=False):
         """The console draws over the run's frame from here; `sure`: the
-        run's next one starts with a cover. `stays`: what it draws hides its
-        rows for as long as it is up, so a run that covers every frame needs
-        no picture without it."""
+        run's next one starts with a cover. `keys`: it is the on-screen
+        keyboard, which needs no copy over a run that covers every frame."""
         if self._batch_arr[0] > 4:
             self.flush_batch()
         self.run_drawn()
-        self._target(self._comp.run_over(sure or stays and self._comp.run_covers))
+        self._target(self._comp.run_over(sure or keys and self._comp.run_keys()))
+
+    def run_unkey(self, y):
+        """The keyboard's rows, from `y` down, out of the run's picture where
+        they are in it: painted as the pixel over their left end, which is a
+        still page's ground more often than not."""
+        if self._comp.run_unkey():
+            i = 2 * (y - 1) * self._stride
+            self._gfx.fill_rect(self._buf, self._stride, 0, y, self.w, self.h - y,
+                                self._buf[i] | self._buf[i + 1] << 8)
 
     @property
     def _t_layer_us(self):

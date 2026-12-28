@@ -1429,6 +1429,7 @@ class Workstation:
         self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
+        self._keys_y = 0            # where the keyboard over a game began, until it is off its picture
         self._ptr_in = None         # the buffer of a game's picture the pointer is stamped in
         self._chip_under = _pointers.Under()    # the same of the FPS chip over such a picture
         self._chip_in = None
@@ -3556,6 +3557,9 @@ class Workstation:
         was, chip = self._ptr_in, self._chip_in
         if was is None and chip is None:
             sc.run_frame()
+            if self._keys_y and not self.osk.shown:
+                sc.run_unkey(self._keys_y)
+                self._keys_y = 0
             return
         self._ptr_in = self._chip_in = None
         under, below = self._ptr_under, self._chip_under
@@ -3604,15 +3608,17 @@ class Workstation:
                 and run.player.on_ground() and sc.run_adds()):
             self._run_ground(sc)
             self._chip_off(sc)
+            if self._keys_y:
+                sc.run_unkey(self._keys_y)
             run.picture = sc.run_keep()
 
-    def _over_run(self, player, at, stays=False):
+    def _over_run(self, player, at, keys=False):
         """The console is about to draw over the front game's own frame: from
         here this canvas is a copy of it, unless the game's next frame paints
-        it all again, as one under the on-screen keyboard (`stays`) is taken
-        to where its last ones did. A compiled game's frame is written there first, and the
-        pointer comes off the picture where the game did not leave it (`at`,
-        the buffer its frame began in)."""
+        it all again, as it is taken to under the on-screen keyboard (`keys`)
+        where its last ones did. A compiled game's frame is written there
+        first, and the pointer comes off the picture where the game did not
+        leave it (`at`, the buffer its frame began in)."""
         cf = self.run.cart_frame
         if cf is not None:
             cf.settle()
@@ -3622,7 +3628,9 @@ class Workstation:
             under.put_back(sc)
             if self._chip_in is None:
                 self._chip_under.put_back(sc)
-        sc.run_over(cf is None and player.covers_next(), stays)
+        sc.run_over(cf is None and player.covers_next(), keys)
+        if keys:
+            self._keys_y = self.osk.rect[1]
         under.forget(sc)
 
     def _flush_batches(self):

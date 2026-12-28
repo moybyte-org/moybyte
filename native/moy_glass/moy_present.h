@@ -67,8 +67,9 @@ typedef struct {
 // under it (runtime/toolkit/pointers.py's Under) and puts it back: `skip_y`
 // and `skip_h` are its rows. The on-screen keyboard, up over a game for
 // minutes, is drawn on the picture itself while the run paints over all of it
-// every frame (moy_banded_covers): a run that stops to under the keyboard has
-// the keyboard's rows in its picture until it next covers.
+// every frame (moy_banded_keys). A run that stops to under the keyboard has
+// the keyboard's rows in its picture (`keys`) until it next covers, and the
+// console paints them over once the keyboard is gone.
 //
 // A cart that draws BEFORE it covers would show that drawing where the panel
 // has not read the ground yet. The copies of its first MOY_BANDED_BARE frames
@@ -90,6 +91,7 @@ typedef struct {
     uint8_t turn;               // MOY_BANDED_*: whose frame this is, and whether it covered
     bool ahead;                 // `back` has, or is taking, a copy of the ground
     bool over;                  // the console draws on a copy of this frame
+    bool keys;                  // the run's picture has the keyboard's rows in it
     uint8_t bare;               // presents that still copy ahead
     int16_t skip_y, skip_h;     // the ground's rows the pointer is stamped in
     uint32_t copies;            // copies ahead and for an overlay, since init
@@ -111,9 +113,12 @@ void moy_banded_cover(moy_banded_t *b);
 // The console is about to draw over the run's frame. `sure`: the run's next
 // frame starts with a cover (its declared background), so nothing is kept.
 void moy_banded_over(moy_banded_t *b, bool sure);
-// Whether this frame covered and the ones before it did, MOY_BANDED_BARE of
-// them on end.
-bool moy_banded_covers(const moy_banded_t *b);
+// The on-screen keyboard is about to be drawn: whether it goes on the picture
+// itself, this frame and the last MOY_BANDED_BARE having covered.
+bool moy_banded_keys(moy_banded_t *b);
+// The keyboard is gone and the run's frame begun: whether its rows are in the
+// picture, for the caller to paint over.
+bool moy_banded_unkey(moy_banded_t *b);
 // The frame is not in `back` (a compiled cart's, shown from its memory), or
 // is the shell's: no picture is kept of it, and no copy is on its way.
 void moy_banded_shell(moy_banded_t *b);
