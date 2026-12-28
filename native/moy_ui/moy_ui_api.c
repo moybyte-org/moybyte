@@ -3011,6 +3011,15 @@ void mua_band(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int stack
 
 static int ring_reach(const moy_ui_ctx_t *c);
 
+// `b` less what the page scrolled off: what a group's end draws again stays in its view.
+static moy_ui_box_t view_cut(const moy_ui_ctx_t *c, moy_ui_box_t b) {
+    int y0 = b.y > c->page.y ? b.y : c->page.y, y1 = b.y + b.h;
+    y1 = y1 < c->page.y + c->page.h ? y1 : c->page.y + c->page.h;
+    b.y = (int16_t)y0;
+    b.h = (int16_t)(y1 > y0 ? y1 - y0 : 0);
+    return b;
+}
+
 // The open group ends: its card's foot under its last row, and the gap the
 // next group's caption keeps.
 void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
@@ -3037,6 +3046,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
             }
             moy_ui_box_t in = {(int16_t)(fb.x - reach), (int16_t)(bottom - r), (int16_t)(fb.w + 2 * reach),
                                (int16_t)(r + reach)};
+            in = view_cut(c, in);
             EACH_ROW(c, k, s, in, 1, in) {
                 moy_ui_button(s, fb, c->foot.kind, c->foot.flags, c->foot.interact, &c->foot.bt,
                               MOY_UI_PHASE_ALL | MOY_UI_PHASE_AGAIN);
@@ -3052,6 +3062,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
         y1 = y1 < cut.y + cut.h ? y1 : cut.y + cut.h;
         if (y1 > y0) {
             moy_ui_box_t in = {(int16_t)(rb.x - reach), (int16_t)y0, (int16_t)(rb.w + 2 * reach), (int16_t)(y1 - y0)};
+            in = view_cut(c, in);
             clip_t k;
             EACH_ROW(c, k, s, in, 1, in) {
                 moy_ui_button_ring(s, rb, c->ring.kind, c->ring.flags, c->ring.interact, &c->ring.bt);
