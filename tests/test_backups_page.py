@@ -363,14 +363,14 @@ def test_the_look_times_the_store_and_leaves_nothing(ws):
 
 
 def test_a_backup_from_elsewhere_says_so_and_its_games_ask_again(played):
-    import backup_job
+    import backup_out
     ws = played
     ws.consent.made("me.game", "me.other", "me.later")
     _open_first(ws)
     _until(ws, "found")
     assert _s(ws, "l3").startswith("Games you did not get from Get Carts")     # its own
     ws.settings_layer.back()
-    backup_job._made[:] = []
+    backup_out._made[:] = []
     _open_first(ws)
     _until(ws, "found")
     assert _s(ws, "l3").startswith("This console did not make this backup")
@@ -393,6 +393,7 @@ def test_a_backup_from_elsewhere_says_so_and_its_games_ask_again(played):
 
 def test_a_backup_from_elsewhere_with_nothing_readable_says_so(played):
     import backup_job
+    import backup_out
     ws = played
     root = Path(ws.carts_root)
     for p in root.glob("me.*/manifest.json"):
@@ -401,7 +402,7 @@ def test_a_backup_from_elsewhere_with_nothing_readable_says_so(played):
     for steps in (b.scan(), b.write()):
         for _ in steps:
             pass
-    backup_job._made[:] = []
+    backup_out._made[:] = []
     _open_named(ws, "z.zip")
     _until(ws, "found")
     assert _s(ws, "l0") == "Nothing in it can go back." and "cannot be read" in _s(ws, "l3")
@@ -413,6 +414,7 @@ def test_what_the_console_keeps_for_an_app_goes_before_another_s_takes_its_place
     after, not written over by those it held."""
     import app_secrets
     import backup_job
+    import backup_out
     import moy_docs
     import pkg
     ws = played
@@ -439,7 +441,7 @@ def test_what_the_console_keeps_for_an_app_goes_before_another_s_takes_its_place
     real = app_secrets.forget
     app_secrets.forget = lambda aid: gone.append(aid) or real(aid)
     stop, pkg._stop_service = pkg._stop_service, ending
-    backup_job._made[:] = []
+    backup_out._made[:] = []
     try:
         _open_named(ws, "z.zip")
         _until(ws, "found")
@@ -456,11 +458,12 @@ def test_what_the_console_keeps_for_an_app_goes_before_another_s_takes_its_place
 
 def _elsewhere(ws):
     import backup_job
+    import backup_out
     b = backup_job.Backup(ws.carts_root, "z.zip")
     for steps in (b.scan(), b.write()):
         for _ in steps:
             pass
-    backup_job._made[:] = []
+    backup_out._made[:] = []
 
 
 def test_a_start_that_writes_no_settings_restores_nothing(played):

@@ -1,21 +1,14 @@
 # Map (grep -n a name to jump there):
-#   Backup       a backup a person asks for, a piece a step
 #   Restore      one put back: looked at whole, then swapped in a cart at a time
 #   Unit         one thing a restore replaces whole: a cart, a file, a save
+#   Incoming     one a browser sends, a piece at a time, into Backups/
 #   backups      the archives in Backups/, as the page lists them
-#   Changed      a file that changed while it was copied
 #   Refused      an archive or a moment no restore goes on with
-"""A backup of the store made while the console runs on (Settings' Backups
-page, runtime/system/backups_ui.py): moy_backup.archive's archive, byte for
-byte, written a piece a resume, so no frame waits for more than one of them.
-
-`Backup.scan` finds what there is to copy and how much, which the page says
-before anything is written; `Backup.write` copies it. A file is read twice, for
-its crc and then for its bytes, and one that changed in between ends the
-backup: its page asks again. Memory is a PIECE and the list of paths.
-
-A backup is put back by `Restore`: it adds and replaces, never deletes, and is
-undone by restoring the archive it writes first (`before`).
+"""The archives in Backups/ and one put back (Settings' Backups page,
+runtime/system/backups_ui.py). `Restore` adds and replaces, never deletes, and
+is undone by restoring the archive it writes first (`before`). Making one is
+backup_out.Backup. One a browser holds comes in through `Incoming`, a file
+from anybody until `Restore` has read it.
 MicroPython-safe.
 """
 
@@ -27,6 +20,8 @@ from binascii import crc32, hexlify
 
 import moy_backup as _mb
 import moy_seed
+from backup_out import (DIGEST, EACH, OURS, PIECE, RESERVE, WRITING, Backup, _local, _piece_ms, _row,
+                        _seconds, free_name, let_part_go, made, sweep)
 from cart_index import STAGE_DIR, load_record, rmtree_steps, save_record
 from moy_docs import PREFS_NAME
 from moy_fs import _exists, _mkdir, _read, _remove, _write
@@ -34,246 +29,6 @@ from moy_fs import _native as _store
 from moy_store_base import (CART_EXT, CARTS_DIR, FILES_DIR, _gone, _is_dir, _names, _sibling_path,
                             cart_path, id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
 from ticks import _ticks_ms, _ticks_diff
-
-PIECE = 8192
-PROBE = 16                      # the pieces that time the store
-EACH = 128                      # an entry's two headers beside its name, for the room
-RESERVE = 256 * 1024            # what a backup leaves the store
-
-
-class Changed(OSError):
-    """A file was written while the backup copied it."""
-
-
-class Backup(_mb.Look):
-    """One archive of the store at `root`, named `name`, with the person's
-    files or (`files` False) the games alone. `scan()` and `write()` are
-    generators, each resume one store op."""
-
-    def __init__(self, root=CARTS_DIR, name=_mb.NAME, files=True):
-        super().__init__(root, files)
-        self.dest = _mb.backups_dir(root) + "/" + name
-        self.done = 0           # the bytes read, each twice
-        self.path = None        # the archive, once it is whole
-        self.rate = 0           # what a PIECE of it takes here, ms (`time`)
-        self._out = self._in = None
-
-    def need(self):
-        """The room the archive takes, and what it leaves."""
-        return self.total + sum(EACH + 2 * len(r) for r, _n in self.items) + RESERVE
-
-    def time(self):
-        """How fast the store is, for `seconds`."""
-        _mkdir(_sibling_path(self.root, FILES_DIR))
-        _mkdir(_mb.backups_dir(self.root))
-        self.rate = yield from _piece_ms(self.dest + ".part")
-
-    def seconds(self, files=True):
-        """About how long `write` takes, without the person's files too; 0
-        where `time` found nothing out."""
-        rows = [i for i in self.items if files or not i[0].startswith(FILES_DIR + "/")]
-        return _seconds(rows, self.rate)
-
-    def games(self):
-        """How many carts it holds."""
-        carts = self.root.rstrip("/").rsplit("/", 1)[-1] + "/"
-        return len(set(r[len(carts):].split("/", 1)[0] for r, _n in self.items
-                       if r.startswith(carts)))
-
-    def without_files(self):
-        """The same backup with the games alone."""
-        self.files = False
-        self.items = [i for i in self.items if not i[0].startswith(FILES_DIR + "/")]
-        self.total -= self.own
-        self.own = 0
-
-    def percent(self):
-        return min(100, self.done * 50 // self.total) if self.total else 100
-
-    def write(self):
-        """The archive, written beside its place and named once it is whole."""
-        _mkdir(_sibling_path(self.root, FILES_DIR))
-        _mkdir(_mb.backups_dir(self.root))
-        buf = bytearray(PIECE)
-        mv = memoryview(buf)
-        rows = []
-        at = [0]
-        self._out = open(self.dest + ".part", "wb")
-        whole = hashlib.sha256()
-
-        def put(b):
-            self._out.write(b)
-            whole.update(b)
-            at[0] += len(b)
-
-        def entry(rel, crc, size):
-            name = (_mb.TOP + "/" + rel).encode()
-            rows.append(_row(name, crc, size, at[0]))
-            put(_local(name, crc, size))
-
-        text = _mb.manifest(self.root).encode()
-        entry(_mb.MANIFEST, crc32(text), len(text))
-        put(text)
-        for rel, _size in self.items:
-            yield
-            try:
-                f = self._in = open(self.base + "/" + rel, "rb")
-                n = f.readinto(buf)
-            except OSError as exc:
-                self._shut()
-                self._lost(rel, exc)
-                continue
-            if n < PIECE:                           # whole in one piece
-                entry(rel, crc32(mv[:n]), n)
-                put(mv[:n])
-                self.done += 2 * n
-                self._shut()
-                continue
-            crc = size = 0
-            try:
-                while n:
-                    crc = crc32(mv[:n], crc)
-                    size += n
-                    self.done += n
-                    yield
-                    n = f.readinto(buf)
-            except OSError as exc:
-                self._shut()
-                self._lost(rel, exc)
-                continue
-            f.seek(0)
-            entry(rel, crc, size)
-            again = left = 0
-            left = size
-            while left:
-                # up to the archive's next PIECE, so every write after the first is
-                # whole sectors of the card
-                n = f.readinto(mv[:min(PIECE - at[0] % PIECE, left)])
-                if not n:
-                    break
-                again = crc32(mv[:n], again)
-                put(mv[:n])
-                left -= n
-                self.done += n
-                yield
-            self._shut()
-            if left or again != crc:
-                raise Changed(16, rel)
-        cen = at[0]
-        count = len(rows)
-        while rows:
-            yield
-            put(b"".join(rows[:32]))
-            del rows[:32]
-        put(struct.pack("<IHHHHIIH", 0x06054b50, 0, 0, count, count, at[0] - cen, cen, 0))
-        out, self._out = self._out, None
-        out.close()
-        yield
-        vouch(whole.digest())
-        yield
-        self.path = _mb.land(self.dest + ".part", self.dest, self.unread)
-
-    def _shut(self):
-        f, self._in = self._in, None
-        if f is not None:
-            f.close()
-
-    def drop(self):
-        """A backup that ended early leaves nothing. A store op."""
-        self._shut()
-        out, self._out = self._out, None
-        if out is not None:
-            try:
-                out.close()
-            except OSError:
-                pass
-        if self.path is None and _exists(self.dest + ".part"):
-            _remove(self.dest + ".part")
-
-
-def _local(name, crc, size):
-    """An entry's header, as both packers write it (moy_pack.c's)."""
-    return struct.pack("<IHHHHHIIIHH", 0x04034b50, 20, 0, 0, 0, 0x21, crc, size, size, len(name), 0) + name
-
-
-def _row(name, crc, size, at):
-    """Its row in the archive's own list."""
-    return struct.pack("<IHHHHHHIIIHHHHHII", 0x02014b50, 20, 20, 0, 0, 0, 0x21, crc,
-                       size, size, len(name), 0, 0, 0, 0, 0, at) + name
-
-
-# THE ARCHIVES THIS CONSOLE MADE, by the first DIGEST bytes of each one's sha256,
-# the last MADE of them (1 KB), in the board's own NVS: never on the card, where a file from anybody could bring its own list. Only
-# those go back as they were; any other is a file from anybody (Restore._foreign).
-MADE = 64
-DIGEST = 16
-_made = []                      # the list where there is no NVS (the host), gone with the process
-
-
-def _made_nvs():
-    try:
-        from esp32 import NVS
-    except ImportError:
-        return None
-    return NVS("moy_backup")
-
-
-def made():
-    """The digests of the archives this console made, the newest last."""
-    nvs = _made_nvs()
-    if nvs is None:
-        return list(_made)
-    b = bytearray(DIGEST * MADE)
-    try:
-        n = nvs.get_blob("made", b)
-    except OSError:
-        return []
-    return [bytes(b[i:i + DIGEST]) for i in range(0, n - n % DIGEST, DIGEST)]
-
-
-def vouch(digest):
-    """This console made the archive of `digest`. One that cannot be noted is
-    a file from anybody."""
-    rows = (made() + [digest[:DIGEST]])[-MADE:]
-    nvs = _made_nvs()
-    if nvs is None:
-        _made[:] = rows
-        return
-    try:
-        nvs.set_blob("made", b"".join(rows))
-        nvs.commit()
-    except OSError as exc:
-        print("backup: not noted as this console's:", exc)
-
-
-def _piece_ms(path):
-    """`yield from` it: what a PIECE takes to back up here (read for its crc,
-    read again and written), ms: PROBE of them at `path`, which is removed; 0
-    where the store takes them not."""
-    buf = bytearray(PIECE)
-    f = None
-    ms = []
-    try:
-        for mode, step in (("wb", "write"), ("rb", "readinto")):
-            t0 = _ticks_ms()
-            f = open(path, mode)
-            for _ in range(PROBE):
-                getattr(f, step)(buf)
-                yield
-            f.close()
-            ms.append(_ticks_diff(_ticks_ms(), t0))
-        return max(1, (ms[0] + 2 * ms[1]) // PROBE)
-    except OSError:
-        return 0
-    finally:
-        if f is not None:
-            f.close()
-        _remove(path)
-
-
-def _seconds(rows, rate):
-    """`rows` (path, size, ...) at `rate` ms a PIECE, a file never under one."""
-    return sum(r[1] // PIECE + 1 for r in rows) * rate // 1000
 
 
 class Refused(OSError):
@@ -960,15 +715,6 @@ class Restore:
                 pass
 
 
-def free_name(root, name):
-    """`name`, or with a number where Backups/ has an archive of it."""
-    have, k, out = _names(_mb.backups_dir(root)), 1, name
-    while out + ".zip" in have or out + "-partial.zip" in have:
-        k += 1
-        out = "%s-%d" % (name, k)
-    return out + ".zip"
-
-
 def forget(root):
     """The restore that stopped is left as it is."""
     _remove(_mark_path(root))
@@ -997,18 +743,86 @@ def lacks(path):
     return [line[2:] for line in text.split("\n") if line.startswith("  ")]
 
 
+ELSEWHERE = "moybyte-computer"                  # one that came with a name of its own
+
+
+class Incoming:
+    """An archive of `size` bytes that a browser sends, called `name` there,
+    into Backups/: beside its place until all of it is here (`land`), so one
+    that stops leaves nothing (`drop`, or after a power cut `sweep`) and no
+    archive there is ever written over. Nothing in it is looked at but that it
+    begins as one: `Restore` judges it. Each call is one store op."""
+
+    def __init__(self, root, name, size):
+        self.root = root
+        self.size = size
+        self.at = 0             # the bytes that are here
+        self._last = 0          # ...before the last piece
+        stem = name[:-4] if name.endswith(".zip") else ""
+        stem = stem.split(" ", 1)[0].split("(", 1)[0]       # a browser's second one: " (1)"
+        self.stem = stem if stem.startswith(OURS) and len(stem) <= 48 \
+            and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in stem) else ELSEWHERE
+        _mkdir(_sibling_path(root, FILES_DIR))
+        _mkdir(_mb.backups_dir(root))
+        self.part = _mb.backups_dir(root) + "/" + self._free() + ".part"
+        WRITING.append(self.part)
+        self._f = None
+        try:
+            self._f = open(self.part, "wb")
+        except OSError:
+            self.drop()
+            raise
+
+    def _free(self):
+        part = self.stem.endswith("-partial")
+        name = free_name(self.root, self.stem[:-8] if part else self.stem)
+        return name[:-4] + "-partial.zip" if part else name
+
+    def put(self, at, b):
+        """The bytes `b` for `at`; whether that is where it stands. The last
+        piece again, its answer lost on the way, is no news."""
+        if at == self._last and at + len(b) == self.at:
+            return True
+        if at != self.at or not len(b) or at + len(b) > self.size:
+            return False
+        if at == 0:
+            name = (_mb.TOP + "/" + _mb.MANIFEST).encode()
+            if bytes(b[:4]) != b"PK\x03\x04" or bytes(b[30:30 + len(name)]) != name:
+                raise Refused(22, STRANGE)
+        self._f.write(b)
+        self._last, self.at = at, at + len(b)
+        return True
+
+    def land(self):
+        """All of it is here: it takes its place. The name it has."""
+        f, self._f = self._f, None
+        f.close()
+        name = self._free()             # another may have come by that name since
+        os.rename(self.part, _mb.backups_dir(self.root) + "/" + name)
+        WRITING.remove(self.part)
+        self.part = None
+        return name
+
+    def drop(self):
+        f, self._f = self._f, None
+        try:
+            if f is not None:
+                f.close()
+        except OSError:
+            pass
+        part, self.part = self.part, None
+        if part is not None:
+            let_part_go(part)
+
+
 def backups(root=CARTS_DIR):
     """The archives in Backups/, the newest name first: [(file name, size,
     what it lacks, its file time)]. [] with no folder; OSError where it will
-    not list. What a power cut left of one being written goes: nothing else
-    ever shows it, and it may be as big as the store. So no backup runs now."""
+    not list. What a power cut left of one being written goes (`sweep`)."""
     folder = _mb.backups_dir(root)
     if not _exists(folder):
         return []
-    had = _mb._sizes(folder)
-    for n, is_dir, _size in had:
-        if not is_dir and n.endswith(".zip.part") and n.startswith(("moybyte-", "before-restore-")):
-            _remove(folder + "/" + n)
+    had = sweep(root)
     return [(n, size, lacks(folder + "/" + n) if n.endswith("-partial.zip") else [],
              os.stat(folder + "/" + n)[8])
             for n, is_dir, size in reversed(had) if not is_dir and n.endswith(".zip")]

@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from runtime import backup_job, moy_backup, moy_docs, moy_seed
+from runtime import backup_job, backup_out, moy_backup, moy_docs, moy_seed
 
 
 @pytest.fixture
 def root(tmp_path):
-    backup_job._made[:] = []
+    backup_out._made[:] = []
     base = tmp_path / "moybyte"
     cart = base / "carts" / "me.game.moy"
     (cart / "images").mkdir(parents=True)
@@ -105,7 +105,7 @@ def test_a_file_that_changes_under_the_backup_ends_it(root):
     for _ in b.scan():
         pass
     big = Path(root) / "me.game.moy" / "images" / "big.bin"
-    with pytest.raises(backup_job.Changed):
+    with pytest.raises(backup_out.Changed):
         for _ in b.write():
             if b.done > 6 * backup_job.PIECE and big.stat().st_size:
                 with open(big, "r+b") as f:
@@ -219,6 +219,7 @@ def test_what_a_cut_left_of_a_backup_goes_at_the_next_list(root):
     for _ in b.write():
         if b.done:
             break                           # the power went
+    backup_out.WRITING[:] = []
     folder = Path(moy_backup.backups_dir(root))
     (folder / "mine.zip.part").write_text("the person's own, half copied here")
     assert (folder / "moybyte-1.zip.part").exists()
@@ -413,7 +414,7 @@ def test_a_cut_anywhere_leaves_each_game_old_or_new_and_the_rest_can_follow(root
     end = _tree(root)
     cut, made = 0, backup_job.made()
     while True:
-        backup_job._made[:] = made
+        backup_out._made[:] = made
         shutil.rmtree(base)
         shutil.copytree(keep, base)
         r = _looked(root, name)
@@ -598,7 +599,7 @@ def test_only_the_archives_this_console_made_are_its_own(root):
     assert forgot == [("me.game.moy", ["me.game"], ["me.game"])]
     path.write_bytes(d.replace(b"x = 1", b"x = 1"))
     assert _looked(root, name).ours
-    backup_job._made[:] = []                        # the same card in another console
+    backup_out._made[:] = []                        # the same card in another console
     assert not _looked(root, name).ours
 
 
