@@ -464,7 +464,10 @@ def test_the_async_layer_copy_is_the_canvas_s_and_only_the_bounced_panels_take_i
     for board in sorted((_REPO / "firmware").glob("*/modules/moy_runtime.py")):
         if "layer_copy_async=True" in board.read_text(encoding="utf-8"):
             taking.append(board.parent.parent.name)
-    assert taking == ["guition_jc3248w535", "lilygo_t_deck_plus_mainline", "m5stack_cores3_se"]
+    bounced = [b.name for b in sorted((_REPO / "firmware").iterdir())
+               if (b / "modules" / "moy_runtime.py").is_file()
+               and "moy_flush" in {Path(m).name for m in board_config.native_modules(b)}]
+    assert taking == bounced and "lilygo_t_deck_plus_mainline" in taking
     # The P4s take it for their games' canvases, never for the system canvas.
     p4 = (DEVICE / "p4_canvas.py").read_text(encoding="utf-8")
     assert "SystemCanvas.__init__(self, comp, font_scale=font_scale)" in p4
