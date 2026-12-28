@@ -40,7 +40,9 @@
 // TAKING BACK: a PENDING row that no sign-in is asking about is sent to
 // /auth/revoke, with the same patience, and its row goes once the server has
 // answered. That answer is 200 whatever it did (RFC 7009), so it proves nothing.
-// A row whose server no longer answers stays, and makes room for a new sign-in
+// One that waits is asked about again as soon as its server is looked at, and
+// where a new sign-in of its app takes its row before that its token is asked
+// about from RAM, a few times. A row whose server no longer answers stays, and makes room for a new sign-in
 // once it was asked and did not answer: moy_token_left then says which server
 // may still know this console.
 
@@ -89,6 +91,8 @@ int moy_token_begin(const char *app, const char *name);
 int moy_token_signin(int *why);
 // The name of the user the server says it is, from ASK on: 1, or 0 for none yet.
 int moy_token_user(char out[MOY_TOKEN_USER]);
+// A no while the code is still being exchanged counts at once (FAILED), and
+// what the answer brings goes back.
 // The person's answer on the glass, while it is ASK: 0, or -errno, with the
 // sign-in FAILED and taken back. moy_token_yes answers 1 where a typed token
 // of that name stayed in the flash (moy_vault_grant_yes).
@@ -107,7 +111,8 @@ int moy_token_forget(const char *app, const char *name);
 // 2 stands>\t<app>\t<name>\t<address>", or "" for none and for the one asked
 // about now. Good until the next text.
 const char *moy_token_line(int i);
-// The address of a server that was given up before it answered, once: 1, else 0.
+// The address of a server that was given up, or has not answered yet, about a
+// token no row holds, once: 1, else 0.
 int moy_token_left(char *out, size_t cap);
 // A text for the glass, "" for none, good until the next call.
 enum { MOY_TOKEN_THOME = 0,             // the address looked at, once it is HOME

@@ -38,6 +38,7 @@ OUT_SAYS = ("The app can't use the home at %s from now on, and the console asks 
             "look in the user's profile in your home, under Security, and delete what is left.")
 FORGET_SAYS = ("Your home at %s hasn't answered since. The console asks it again by itself. If you forget it, the sign-in "
                "stays good there until you delete it in the user's profile in your home, under Security.")
+REFUSED = "That did not work: the console's memory would not keep it. Nothing has changed. Try again."
 
 s = ui.state(grants=ui.model(key="id", id="", app="", aid="", perm="", line="", note="",
                           on=False, asked=""),
@@ -99,12 +100,10 @@ def cancel():
 
 def answer():
     import signin
-    out = s.asking == "out"
-    cancel()
-    if out:
-        signin.sign_out(_SAID["ws"], *_SAID["row"])
+    if signin.sign_out(_SAID["ws"], *_SAID["row"]) if s.asking == "out" else signin.forget(*_SAID["row"]):
+        cancel()
     else:
-        signin.forget(*_SAID["row"])
+        s.says = REFUSED                # the question stays, to be answered again
     read_homes()
 
 

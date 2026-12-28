@@ -14,7 +14,7 @@ from test_app_secrets import ws  # noqa: F401 -- a fixture
 from test_moy_webhost import _store, free_port, wh
 from test_signin import lib  # noqa: F401 -- a fixture
 from test_signin_token import APP, KNOWN, NAME, SAYS, T, srv  # noqa: F401 -- fixtures
-from test_signin_vault import ACTIVE, NONE, PENDING
+from test_signin_vault import ACTIVE, NONE, PENDING, _bad
 from test_signin_web import _get
 
 
@@ -240,6 +240,59 @@ def test_a_start_that_finds_one_gives_it_back(P, T, srv, monkeypatch):  # noqa: 
     T.go()
     signin._tick()
     assert T.at(0)[0] == NONE and signin._timer[0] is None and signin._radio[0] is None
+
+
+def test_leaving_while_the_code_is_exchanged_takes_it_back(P, T, srv):  # noqa: F811
+    P.open()
+    P.go()
+    P.phone()
+    P.back()
+    P.p.poll()
+    assert P.p.step == "asking"
+    P.press("leave")
+    T.go()
+    signin._tick()
+    assert T.at(0)[0] == NONE and srv.asked[-1][0] == "/auth/revoke" and signin.rows() == []
+    assert signin._timer[0] is None and signin._radio[0] is None
+
+
+def test_no_code_is_shown_while_a_session_is_still_there(P, T, srv, monkeypatch):  # noqa: F811
+    """A stop asked by a session's own command lets that session end first."""
+    class Server:
+        here = True
+
+        def parked(self):
+            return not self.here
+    server = Server()
+    monkeypatch.setattr(ssh_service, "_N", server)
+    started = []
+    monkeypatch.setattr(ssh_service, "boot", lambda ws: started.append(1))
+    P.open()
+    P.press("leave")
+    assert not started, "nothing was shut yet, so nothing is let back in"
+    P.open()
+    P.go()
+    assert P.p.step == "look" and shut() and P.p.url() == "" and " 200 " in P.get("/sync").split("\r\n")[0]
+    server.here = False
+    P.go()
+    assert P.p.step == "phone"
+    del started[:]                      # the console's own start, on its first frame
+    P.press("leave")
+    assert started == [1] and not shut()
+
+
+def test_a_sign_out_the_flash_refuses_is_said(P, T, srv, monkeypatch):  # noqa: F811
+    T.signed_in()
+    s, press = _list(P)
+    press("ask", s.homes[0])
+    _bad(1)
+    try:
+        press("answer")
+    finally:
+        _bad(0)
+    assert T.at(0)[0] == ACTIVE and s.asking == "out" and "did not work" in s.says
+    press("answer")
+    assert T.at(0)[0] == PENDING and s.asking == "no"
 
 
 def test_the_radio_stays_while_the_page_is_up(P, T, srv):  # noqa: F811

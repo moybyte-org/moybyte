@@ -40,6 +40,7 @@ static struct {
     char user[MOY_TOKEN_USER];
     char *access;                       // the sign-in's, until the yes
     uint64_t access_end;
+    uint8_t no;                         // the person left while the code was being exchanged
     char *orphan;                       // a refresh token no row holds
     char orphan_home[MOY_VAULT_ADDRESS];
     uint8_t orphan_tries;
@@ -360,7 +361,12 @@ static void ended(int state, int why) {
 }
 
 // A refresh token no row holds: the server is asked to forget it, a few times.
+// One before it that its server never answered about is named instead.
+static void left(const char *home);
 static void orphan(const char *home, const char *token) {
+    if (S.orphan != NULL) {
+        left(S.orphan_home);
+    }
     if (keep(&S.orphan, token) == 0) {
         snprintf(S.orphan_home, sizeof S.orphan_home, "%s", home);
         S.orphan_tries = 0;
@@ -373,6 +379,9 @@ static void left(const char *home) {
 }
 
 int moy_token_left(char *out, size_t cap) {
+    if (S.left[0] == '\0' && S.orphan != NULL && S.orphan_tries > 0) {
+        left(S.orphan_home);            // asked, and it has not answered
+    }
     if (S.left[0] == '\0') {
         return 0;
     }
@@ -410,6 +419,7 @@ int moy_token_begin(const char *app, const char *name) {
         rc = post(A_CODE, -1, c.home, "/auth/token", form, n);
     }
     moy_seal_wipe(&c, sizeof c);
+    S.no = 0;
     ended(rc == 0 ? MOY_TOKEN_CODE : MOY_TOKEN_FAILED, rc == 0 ? MOY_TOKEN_WNONE : MOY_TOKEN_WNETWORK);
     return rc;
 }
@@ -425,7 +435,11 @@ static void coded(said_t *a) {
         return;
     }
     moy_vault_grant_t g;
-    int st, rc = moy_vault_grant(S.app, S.name, S.home, S.client, a->refresh);
+    int st, rc;
+    if (row_of(S.app, S.name, &g, &st) >= 0 && st == MOY_VAULT_PENDING) {
+        orphan(g.address, g.refresh);   // its row is the new one's now
+    }
+    rc = moy_vault_grant(S.app, S.name, S.home, S.client, a->refresh);
     for (int i = 0; rc == -MOY_VAULT_ENOSPC && i < MOY_VAULT_GRANTS; i++) {
         // room from a row whose server was asked and did not answer
         if (moy_vault_grant_at(i, &g) == MOY_VAULT_PENDING && S.g[i].tries > 0
@@ -436,11 +450,13 @@ static void coded(said_t *a) {
         }
     }
     int i = rc == 0 ? row_of(S.app, S.name, &g, &st) : -1;
-    if (i < 0 || keep(&S.access, a->access) != 0) {
+    if (i < 0 || S.no || keep(&S.access, a->access) != 0) {
         if (i < 0) {
             orphan(S.home, a->refresh);     // else its row is taken back
+        } else {
+            row_clear(i);
         }
-        ended(MOY_TOKEN_FAILED, MOY_TOKEN_WKEEP);
+        ended(MOY_TOKEN_FAILED, S.no ? MOY_TOKEN_WNO : MOY_TOKEN_WKEEP);
     } else {
         row_clear(i);
         S.mine = i;
@@ -541,10 +557,11 @@ static void who(void) {
 }
 
 int moy_token_signin(int *why) {
+    int no = S.signin == MOY_TOKEN_CODE && S.no;
     if (why != NULL) {
-        *why = S.why;
+        *why = no ? MOY_TOKEN_WNO : S.why;
     }
-    return S.signin;
+    return no ? MOY_TOKEN_FAILED : S.signin;
 }
 
 static void good_for(int i, const moy_vault_grant_t *g, const char *access, uint64_t end) {
@@ -578,7 +595,8 @@ int moy_token_yes(void) {
 
 void moy_token_no(void) {
     if (S.signin == MOY_TOKEN_CODE && S.ask == A_CODE) {
-        return;                         // what its answer brings is taken back
+        S.no = 1;                       // what its answer brings is taken back
+        return;
     }
     if (S.signin == MOY_TOKEN_ASK || S.signin == MOY_TOKEN_WHO) {
         ended(MOY_TOKEN_FAILED, MOY_TOKEN_WNO);
@@ -709,6 +727,12 @@ static void answered(void) {
         looked();
         moy_fetch_close(S.h);
         S.ask = A_NONE;
+        for (i = 0; S.looked == MOY_LOOK_HOME && i < MOY_VAULT_GRANTS; i++) {
+            if (moy_vault_grant_at(i, &g) == MOY_VAULT_PENDING && strcmp(g.address, S.look) == 0) {
+                S.g[i].next = 0;        // it is there: what waits for it goes back now
+            }
+        }
+        moy_seal_wipe(&g, sizeof g);
         return;
     }
     read_answer(&a);

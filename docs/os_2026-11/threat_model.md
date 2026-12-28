@@ -220,6 +220,17 @@ stop who holds the board and a cable (NVS is not encrypted) nor a Python app
 (§2). Any other key an app keeps is in its prefs or files, in the clear on the
 card.
 
+A sign-in with a home on a phone (`runtime/system/signin.py`,
+`native/moy_net/moy_signin.h`, `moy_token.h`) puts its token in the same vault,
+in a row only the console reads: one phone claims the page, and the token
+counts only after a yes on the console's own glass or keys. No SSH session is
+let in while the page asks, and no code is shown before the last one has
+ended. What it does not stop: whatever already runs in the shell's Python, a
+program left running from a terminal or a Python cart (§2), can call that yes
+itself; and the home itself lets any of its users control every device, and an
+app make a long-lived token of its own there, which signing out here does not
+end.
+
 Every random byte the console makes (the sign-in's, the SSH server's, the TLS
 client's, a WASI program's `random_get`, LoRaWAN's and these rows') comes
 from `moy_seal_random` (`native/moy_net/moy_seal.c`), an HMAC-DRBG over

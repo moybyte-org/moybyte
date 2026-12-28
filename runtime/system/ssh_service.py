@@ -36,6 +36,7 @@ PARK_MS. A start before then cancels the wake and keeps both.
   start(ws)                serve now: also when a browser's claim set the
                            password behind the VM (moy_webhost's `on_password`)
   shut(ws, on)             no session while `on`, whatever the switch says
+  gone()                   whether the last one has ended
   set_password(ws, pw)     store the password's record (None: remove it), sign
                            every browser out (its key kept), and serve or
                            stop to match; False for one under MIN_PASSWORD
@@ -352,12 +353,18 @@ def stop(ws):
 
 def shut(ws, on):
     """Nobody in while the console asks its person something a session could
-    answer (signin.py): the sessions end and none starts until it is over."""
+    answer (signin.py): the sessions end and none starts until it is over.
+    One that ran a command of its own may take a moment to go: `gone`."""
     _state["shut"] = on
     if on:
         stop(ws)
     else:
         boot(ws)
+
+
+def gone():
+    """Whether no session is left."""
+    return _N is None or bool(_N.parked())
 
 
 def boot(ws):

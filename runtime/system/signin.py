@@ -21,7 +21,9 @@ neither is let in: the web server signs every browser out and has the
 sign-in's phone alone (moy_webhost.c), the SSH server is shut, and both serve
 again afterwards.
 What is on the console's own USB port stays: whoever holds the cable holds
-the console.
+the console. Neither does it keep out what runs in this Python already: a
+program somebody left running from a terminal, a cart with full access
+(docs/os_2026-11/threat_model.md).
 
 Until it is over the glass stays lit (`IdleLadder.stay`), as if touched; every
 step but the last has its own time.
@@ -190,7 +192,7 @@ class SignIn:
         self.ws = ws
         self.step = ""
         self.app = self.title = self.name = self.typed = self.address = self.why = self.note = self.user = ""
-        self.pushed = self.good = False
+        self.pushed = self.good = self.shut = False
         self._beat = None
         self.ui = SignInUI(ws.app_context("signin", SignInUI.NEEDS), self, names)
 
@@ -246,8 +248,13 @@ class SignIn:
         ws.mark_dirty()
 
     def _shut(self, on):
+        """The SSH server shut, or let back in where this page shut it: True
+        once nobody is in."""
         import ssh_service
-        ssh_service.shut(self.ws, on)
+        if on != self.shut:
+            self.shut = on
+            ssh_service.shut(self.ws, on)
+        return ssh_service.gone()
 
     def _on_beat(self):
         lad = getattr(self.ws, "idle_ladder", None)
@@ -276,12 +283,13 @@ class SignIn:
         self._shut(False)
 
     def _show(self):
+        if not self._shut(True):
+            return                      # a session on its way out: asked again
         here, port = self._here()
         if not here:
             return self._over("This console has no address in your network yet. Connect its Wi-Fi first.")
         if _N.signin_phone(here):
             return self._over("The address can't be used for a sign-in.")
-        self._shut(True)
         if _net().web_signin(port):
             return self._over("The console can't answer your phone now. Try again.")
         self.step = "phone"

@@ -354,6 +354,58 @@ def test_a_removed_app_s_sign_in_is_taken_back_and_waits_for_its_server(T, srv):
     assert T.c.moy_token_tick() == 0
 
 
+def _revoked(srv):
+    return [f["token"] for p, f in srv.asked if p == "/auth/revoke"]
+
+
+@pytest.mark.parametrize("looked", [True, False])
+def test_a_new_sign_in_loses_none_that_waits(T, srv, looked):
+    """Signed out while the home was away, and in again: the token that
+    waited goes back, as soon as the home is looked at, or from RAM where its
+    row is needed first."""
+    T.signed_in()
+    srv.say = [(None, b"")] * 2
+    assert T.c.moy_token_out(APP.encode(), NAME.encode()) == 0
+    T.go()
+    _later(6000)
+    T.go()
+    assert not srv.say and T.at(0)[0] == PENDING
+    srv.asked.clear()
+    if looked:
+        srv.pages[KNOWN] = (200, dict(SAYS))
+        assert T.look(srv.url)[0] == HOME
+        T.go()
+        assert _revoked(srv) == ["refresh/+&=1"] and T.at(0)[0] == NONE
+    srv.more = {"refresh_token": "second"}
+    T.signed_in()
+    T.go()
+    assert _revoked(srv) == ["refresh/+&=1"] and T.at(0)[0] == ACTIVE and T.at(0)[-1] == "second" and T.left() == ""
+
+
+def test_one_that_waits_and_is_not_answered_is_named(T, srv):
+    T.signed_in()
+    assert T.c.moy_token_out(APP.encode(), NAME.encode()) == 0
+    srv.more = {"refresh_token": "second"}
+    T.phone()
+    srv.say = [srv.good("/auth/token", {"grant_type": "authorization_code"}), (None, b"")]
+    assert T.begin() == 0
+    T.go()
+    assert T.signin() == (ASK, 0) and T.c.moy_token_yes() == 0
+    assert not srv.say and T.left() == srv.url and T.at(0)[-1] == "second"
+
+
+def test_left_while_the_code_is_exchanged(T, srv):
+    T.phone()
+    assert T.begin() == 0 and T.signin()[0] == CODE
+    T.c.moy_token_no()
+    assert T.signin() == (FAILED, NO) and T.c.moy_token_yes() < 0
+    T.go()
+    assert T.signin() == (FAILED, NO) and T.c.moy_token_yes() < 0
+    assert _revoked(srv) == ["refresh/+&=1"] and T.at(0)[0] == NONE and not srv.lines, "nobody asked who it was"
+    T.signed_in()
+    assert T.at(0)[0] == ACTIVE
+
+
 def test_signing_out_takes_it_back(T, srv):
     T.signed_in()
     assert T.c.moy_token_out(APP.encode(), NAME.encode()) == 0
