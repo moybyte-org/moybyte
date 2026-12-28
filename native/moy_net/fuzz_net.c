@@ -539,6 +539,10 @@ void moy_seal_random(void *p, size_t n) {
     }
 }
 
+void moy_seal_wipe(void *p, size_t n) {
+    memset(p, 0, n);
+}
+
 void moy_seal_sha256(const void *p, size_t n, uint8_t out[32]) {
     moy_net_sha256(p, n, out);
 }
@@ -551,9 +555,9 @@ static void signin_walk(long rounds) {
         CHECK(moy_signin_start("http://ha.local:8123", "10.0.0.7", (int)(rnd() & 1u)) == 0 && moy_signin_url(url));
         char *path = strstr(url, "/s/"), said[33] = "", key[33] = "";
         for (int step = 0; step < 6; step++) {
-            int back = (int)(rnd() % 3u), whole = rnd() % 4u != 0, why;
+            int back = (int)(rnd() % 4u), whole = rnd() % 4u != 0, why;
             size_t n = (size_t)snprintf(req, sizeof req, "GET %s%s%s HTTP/1.1\r\nHost: 10.0.0.7\r\nCookie: a=b; moy_s=%s\r\n\r\n",
-                                        path, back ? "/back?code=abc123&state=" : "", back ? said : "", key);
+                                        path, back > 1 ? "/back?code=abc123&state=" : back ? "/go" : "", back > 1 ? said : "", key);
             n = whole ? n : mutate(req, n, sizeof req);
             char *head = malloc(n);             // its end is the sanitizer's to watch
             memcpy(head, req, n);
@@ -570,7 +574,7 @@ static void signin_walk(long rounds) {
             }
             moy_signin_code_t got;
             if (moy_signin_take(&got)) {
-                CHECK(was == MOY_SIGNIN_CLAIMED && back && key[0] != '\0');
+                CHECK(was == MOY_SIGNIN_CLAIMED && back > 1 && key[0] != '\0');
                 CHECK(!moy_signin_take(&got));
             }
         }

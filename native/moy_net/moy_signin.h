@@ -3,9 +3,10 @@
 // it). The console never sees a password. This half is the phone's way through:
 // it holds no token and opens no connection.
 //
-//   SHOWN    the glass shows moy_signin_url as a QR code
-//   CLAIMED  the first phone to ask for that address has it: a cookie of its own
-//            says which, and it is sent on to the server's sign-in page
+//   SHOWN    the glass shows moy_signin_url as a QR code. Its page names the
+//            server and claims nothing: a phone may load a link by itself
+//   CLAIMED  the first phone to go on from that page (/go) has it: a cookie of
+//            its own says which, and it is sent on to the server's sign-in page
 //   BACK     the server sent that phone back with a code; moy_signin_take gives
 //            it to the console once, and it is wiped
 //   ENDED    for good, with why: a new sign-in is a new address
@@ -56,7 +57,8 @@ typedef struct {
 #ifndef MOY_NO_SIGNIN
 // A sign-in to `home` ("http://host:port", no path) for a phone that reaches
 // the console at `here` ("192.168.1.7" or with ":port", as its Host header
-// says it); `s256`, whether the server takes PKCE. One under way ends first.
+// says it); `s256`, whether the server takes PKCE: without it the caller tells
+// the person so. One under way ends first (the glass's "New code").
 // 0, or -EINVAL (22).
 int moy_signin_start(const char *home, const char *here, int s256);
 // Its address, for the QR code: 1, or 0 unless it is SHOWN.

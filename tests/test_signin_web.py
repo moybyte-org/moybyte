@@ -33,7 +33,9 @@ def test_a_server_that_was_off_listens_for_the_phone_alone_and_stops_with_it(lib
         for target in ("/", "/sync", "/carts.json", "/loader.html", "/auth"):
             got = _get(port, target, here)
             assert " 404 " in got.split("\r\n")[0] and "Access-Control" not in got, target
-        assert " 302 " in _get(port, path, here).split("\r\n")[0]
+        nb.web_start(0, "/nowhere", None, None, None, ())      # configure-only: it stays the phone's
+        assert " 404 " in _get(port, "/sync", here).split("\r\n")[0]
+        assert " 302 " in _get(port, path + "/go", here).split("\r\n")[0]
         lib.moy_signin_stop()
         nb.web_poll()
         assert not nb.web_state()[0]
@@ -54,9 +56,29 @@ def test_a_server_that_was_on_is_lent_and_comes_back(tmp_path, lib):  # noqa: F8
         for target in ("/", "/sync", "/live", "/term", "/p000000000000/"):
             assert " 404 " in _get(h.port, target, here).split("\r\n")[0], target
         assert " 404 " in _get(h.port, path, "console.example").split("\r\n")[0]
-        assert " 302 " in _get(h.port, path, here).split("\r\n")[0]
+        assert " 302 " in _get(h.port, path + "/go", here).split("\r\n")[0]
         nb._skew_clock(S.BACK_MS)
         assert " 200 " in _get(h.port, "/sync", here).split("\r\n")[0]
         assert " 404 " in _get(h.port, path, here).split("\r\n")[0]
     finally:
         h.stop()
+
+
+def test_a_server_just_switched_off_is_the_phone_s_past_its_goodbye(tmp_path, lib):  # noqa: F811
+    h = wh.WebHost(str(_store(tmp_path)), port=free_port())
+    h.start(ip="127.0.0.1")
+    here = "127.0.0.1:%d" % h.port
+    try:
+        nb.web_stop("off")
+        assert " 503 " in _get(h.port, "/sync", here).split("\r\n")[0]
+        path = "/s/" + S.start(lib, here=here).split("/s/")[1]
+        assert lib.moy_web_signin(h.port) == 0
+        nb._skew_clock(6000)
+        nb.web_poll()
+        assert " 302 " in _get(h.port, path + "/go", here).split("\r\n")[0]
+        lib.moy_signin_stop()
+        nb.web_poll()
+        with pytest.raises(OSError):
+            socket.create_connection(("127.0.0.1", h.port), timeout=5)
+    finally:
+        nb.web_stop()

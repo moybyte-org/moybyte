@@ -55,7 +55,8 @@ def test_nothing_of_it_is_used_before_the_yes(V):
     assert V.grant("t.one", "home", url[:-4], CLIENT, REFRESH) == 0
     assert V.at(0) == (PENDING, "t.one", "home", "http://192.168.1.5:8123", CLIENT, REFRESH)
     assert V.access("t.one", "home", ACCESS, 1000) == -13 and V.line("t.one", "home", url) == ""
-    assert V.grant("t.one", "home", url[:-4], CLIENT, REFRESH) == -17
+    assert V.grant("t.one", "home", url[:-4], CLIENT, "second-try") == 0, "a pending one is replaced"
+    assert V.at(0)[0] == PENDING and V.at(0)[-1] == "second-try" and V.at(1)[0] == NONE
     assert V.grant_yes("t.one", "home") == 0 and V.line("t.one", "home", url) == ""
     assert V.access("t.one", "home", ACCESS, 1000) == 0
     assert V.line("t.one", "home", url) == "Authorization: Bearer %s\r\n" % ACCESS
@@ -123,6 +124,44 @@ def test_a_removed_app_s_grant_waits_to_be_taken_back(V):
     assert V.at(0)[0] == PENDING and V.line("t.one", "home", "http://192.168.1.5:8123/") == ""
     assert V.access("t.one", "home", ACCESS, 1000) == -13
     assert V.grant_drop("t.one", "home") == 0 and V.at(0)[0] == NONE and V.grant_drop("t.one", "home") == -2
+
+
+def _bad(writes):
+    ctypes.c_uint32.in_dll(nb._lib(), "moy_vault_host_bad").value = writes
+
+
+URL = "http://192.168.1.5:8123"
+
+
+@pytest.mark.parametrize("bad, rc, left", [(0b0, 2, PENDING), (0b1, -5, PENDING), (0b10, -5, NONE), (0b110, -5, PENDING)])
+def test_a_removed_app_leaves_nothing_a_cart_of_its_id_could_use(V, bad, rc, left):
+    """The flash refuses the typed one's end, the pending, or that and the grant's end."""
+    _signed_in(V)
+    assert V.set("t.one", "other", URL, "Authorization: Bearer typed") == 0
+    _bad(bad)
+    assert V.forget("t.one") == rc and V.at(0)[0] == left
+    _bad(0)
+    assert V.line("t.one", "other", URL) == "" == V.line("t.one", "home", URL)
+    assert V.access("t.one", "home", ACCESS, 1000) == (-13 if left else -2)
+
+
+def test_a_typed_token_does_not_come_back_after_a_sign_out(V):
+    assert V.set("t.one", "home", URL, "Authorization: Bearer typed") == 0
+    assert V.grant("t.one", "home", URL, CLIENT, REFRESH) == 0
+    _bad(0b10)
+    assert V.grant_yes("t.one", "home") == 1, "said: the flash still has it"
+    assert V.line("t.one", "home", URL) == ""
+    _bad(0b1)
+    assert V.grant_drop("t.one", "home") == -5 and V.at(0)[0] == ACTIVE and V.line("t.one", "home", URL) == ""
+    assert V.grant_drop("t.one", "home") == 0 and V.at(0)[0] == NONE and V.line("t.one", "home", URL) == ""
+
+
+def test_a_sign_in_given_up_leaves_the_typed_token(V):
+    assert V.set("t.one", "home", URL, "Authorization: Bearer typed") == 0
+    assert V.grant("t.one", "home", URL, CLIENT, REFRESH) == 0
+    assert V.set("t.one", "home", URL, "Authorization: Bearer typed2") == 0, "a pending one is in nobody's way"
+    assert V.grant_drop("t.one", "home") == 0
+    assert "typed2" in V.line("t.one", "home", URL)
 
 
 def test_what_is_no_grant_and_no_more_than_two(V):

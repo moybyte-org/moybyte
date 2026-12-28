@@ -62,25 +62,34 @@
 // App `app`'s secret `name` for `address` ("http://host:port", the port its
 // scheme's where none is named, no path) made or replaced: 0, or -errno
 // (EINVAL for a name, an address or a line it refuses, ENOSPC with
-// MOY_VAULT_MAX kept or too little of NVS left, EACCES for a grant's name). An
-// empty line forgets it.
+// MOY_VAULT_MAX kept or too little of NVS left, EACCES for an active grant's
+// name). An empty line forgets it.
 int moy_vault_set(const char *app, const char *name, const char *address, const char *line);
 // 1 where the app keeps a secret of that name, else 0.
 int moy_vault_has(const char *app, const char *name);
-// Every secret of `app` forgotten, its grants pending: how many, or -errno.
+// Every secret of `app` forgotten, its grants pending: how many, or the first
+// -errno, all of them tried. A grant the flash will not keep as pending goes.
 int moy_vault_forget(const char *app);
 // The line of `app`'s secret `name`, ended by CRLF and a NUL, where `url` goes
 // to its address: its bytes, or 0 for none such. `out` holds
 // MOY_VAULT_LINE_MAX + 3. For moy_fetch alone.
 size_t moy_vault_line(const char *app, const char *name, const char *url, char *out);
-// The grants, the console's calls alone. A new one, PENDING: 0, or -errno
-// (EEXIST where the app has one of that name, ENOSPC with MOY_VAULT_GRANTS kept).
+// The grants, the console's calls alone, on the VM's task: they read the rows
+// they change without the lock. A new one, PENDING: 0, or -errno (EEXIST where
+// the app has an active one of that name, ENOSPC with MOY_VAULT_GRANTS kept).
+// It takes the place of a pending one of that name, which its caller has tried
+// to take back at the server once before: a server that is gone for good keeps
+// no row here. Another app's in the way is dropped the same, and the person is
+// told what the server still holds.
 int moy_vault_grant(const char *app, const char *name, const char *address, const char *client,
                     const char *refresh);
-// The person said yes: ACTIVE, and the app's secret of that name forgotten.
+// The person said yes: ACTIVE, and the app's secret of that name forgotten: 0,
+// 1 where the flash kept that secret (never sent while the grant is there, and
+// tried again before the grant goes and at the next boot), or -errno.
 int moy_vault_grant_yes(const char *app, const char *name);
 // The refresh token the server gave in place of the last, kept before it is used.
 int moy_vault_grant_turn(const char *app, const char *name, const char *refresh);
+// Gone: 0, or -errno, ACTIVE as it was where a secret it shadowed would come back.
 int moy_vault_grant_drop(const char *app, const char *name);
 enum { MOY_VAULT_NONE = 0, MOY_VAULT_PENDING, MOY_VAULT_ACTIVE };
 typedef struct {

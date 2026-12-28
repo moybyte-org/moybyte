@@ -563,7 +563,9 @@ static int start(const moy_web_cfg_t *cfg) {
         W->port = bound;            // a configure-only start keeps the socket's port
     }
     W->closing = 0;
-    W->lent = 0;
+    if (cfg->port != 0) {
+        W->lent = 0;                // a configure-only start serves nobody
+    }
     W->err = 0;
     if (W->lfd < 0 && cfg->port != 0) {
         int fd = moy_http_listen(cfg->port);
@@ -600,6 +602,9 @@ int moy_web_signin(uint16_t port) {
     int served = W->lfd >= 0 && !W->closing && !W->lent;
     int rc = served ? 0 : bufs() ? bind_at(port) : MOY_ENOMEM;
     W->lent = rc == 0 && !served;
+    if (W->lent) {
+        W->closing = 0;             // a goodbye under way would stop it
+    }
     task_spawn();
     unhold();
     return rc;

@@ -67,7 +67,7 @@ def ask(c, target, host=HERE, cookie=None, method="GET", more=""):
 
 
 def claim(c, url):
-    st, head, _ = ask(c, urlsplit(url).path)
+    st, head, _ = ask(c, urlsplit(url).path + "/go")
     assert st == 302
     return head["Set-Cookie"].split(";")[0].split("=")[1], head["Location"]
 
@@ -76,8 +76,12 @@ def test_a_phone_is_sent_to_the_server_and_back_with_a_code_taken_once(lib):
     url = start(lib)
     path = urlsplit(url).path
     assert url.startswith("http://192.168.1.7/s/") and len(path) == 35 and state(lib) == (SHOWN, 0)
+    for _ in range(3):                          # a phone that loads the link by itself claims nothing
+        st, head, body = ask(lib, path)
+        assert st == 200 and "Set-Cookie" not in head and HOME in body and 'href="%s/go"' % path in body
+    assert state(lib) == (SHOWN, 0)
     cookie, to = claim(lib, url)
-    head = ask(lib, path, cookie=cookie)[1]
+    head = ask(lib, path + "/go", cookie=cookie)[1]
     assert "Path=%s;" % path in head["Set-Cookie"] and "HttpOnly" in head["Set-Cookie"] and "SameSite=Lax" in head["Set-Cookie"]
     q = {k: v[0] for k, v in parse_qs(urlsplit(to).query).items()}
     assert to.startswith(HOME + "/auth/authorize?") and state(lib) == (CLAIMED, 0) and address(lib) == ""
@@ -112,7 +116,7 @@ def test_whoever_is_not_the_first_phone_changes_nothing(lib):
     back = path + "/back?code=x&state="
     wrong = cookie[:-1] + ("0" if cookie[-1] != "0" else "1")
     for target, kw, st in (
-            (path, {}, 403), (path, {"cookie": wrong}, 403), (path, {"cookie": ""}, 403),
+            (path, {}, 403), (path, {"cookie": wrong}, 403), (path + "/go", {"cookie": ""}, 403), (path + "/go", {}, 403),
             (back + said, {}, 403), (back + said, {"cookie": wrong}, 403),
             (back + wrong, {"cookie": cookie}, 403), (back, {"cookie": cookie}, 403),
             (path + "/back?error=access_denied", {"cookie": cookie}, 403),
@@ -131,12 +135,13 @@ def test_only_its_address_answers_and_only_a_get_claims_it(lib):
     for target, kw, st in (
             ("/", {}, 404), ("/index.html", {}, 404), ("/sync", {}, 404), ("/auth", {"method": "POST"}, 405),
             ("/s/", {}, 404), ("/s/" + "0" * 32, {}, 404), (path + "/", {}, 404), (path + "?a", {}, 404), (path[:-1], {}, 404),
-            (path + "/other", {}, 404), (path, {"method": "HEAD"}, 405), (path, {"method": "POST"}, 405),
+            (path + "/other", {}, 404), (path + "/go?a", {}, 404), (path + "/go", {"method": "HEAD"}, 405),
+            (path, {"method": "HEAD"}, 405), (path, {"method": "POST"}, 405),
             (path, {"host": "evil.example"}, 404), (path, {"host": HERE + ":80"}, 404), (path, {"host": ""}, 404),
             (path, {"more": "Host: %s\r\n" % HERE}, 404)):
         assert ask(lib, target, **kw)[0] == st, (target, kw)
         assert state(lib) == (SHOWN, 0)
-    assert ask(lib, path)[0] == 302
+    assert ask(lib, path + "/go")[0] == 302
 
 
 def test_cancelled_at_the_server(lib):
@@ -179,5 +184,6 @@ def test_what_is_no_address_is_refused(lib):
 
 def test_the_longest_address_fits_its_answer(lib):
     url = start(lib, "https://%s:65535" % ("h" * 127), "a" * 63)
-    st, head, _ = ask(lib, urlsplit(url).path, host="a" * 63)
+    assert ask(lib, urlsplit(url).path, host="a" * 63)[2].endswith("Continue</a>")
+    st, head, _ = ask(lib, urlsplit(url).path + "/go", host="a" * 63)
     assert st == 302 and "code_challenge=" in head["Location"] and len(head["Location"].split("code_challenge=")[1]) == 43

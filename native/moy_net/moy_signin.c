@@ -68,7 +68,7 @@ static void secret(char out[MOY_SIGNIN_SECRET]) {
     moy_seal_random(r, sizeof r);
     moy_hex_encode(r, sizeof r, out);
     out[32] = '\0';
-    memset(r, 0, sizeof r);
+    moy_seal_wipe(r, sizeof r);
 }
 
 static int plain(char c, const char *more) {
@@ -114,7 +114,7 @@ int moy_signin_start(const char *home, const char *here, int s256) {
     }
     go(MOY_SIGNIN_SHOWN, MOY_SIGNIN_WNONE);
     unlock();
-    memset(r, 0, sizeof r);
+    moy_seal_wipe(r, sizeof r);
     return 0;
 }
 
@@ -288,6 +288,17 @@ static size_t onward(out_t *o) {
     return o->n;
 }
 
+// What the QR code opens. It claims nothing: a phone loads a link it was shown
+// before its person has tapped it, and keeps no cookie then.
+static size_t welcome(out_t *o) {
+    char says[640];
+    snprintf(says, sizeof says,
+             "This signs your console in to<br><b>%s</b>"
+             "<p>Sign in there with a user made for this screen, not with your own."
+             "<p><a href=\"/s/%s/go\">Continue</a>", S.c.home, S.path);
+    return page(o, "200 OK", says);
+}
+
 #define SAY_NONE "There is nothing here."
 #define SAY_OTHER "Another phone has this sign-in. Ask the console for a new code."
 #define SAY_WRONG "That did not work. Ask the console for a new code."
@@ -314,13 +325,21 @@ static size_t answered(out_t *o, const char *head, size_t n) {
         return page(o, "404 Not Found", SAY_NONE);
     }
     int ours = st != MOY_SIGNIN_SHOWN && is_ours(head, r.head_end);
-    if (pn == 35u && q == NULL) {
+    int onto = pn == 38u && memcmp(t + 35, "/go", 3) == 0;
+    if ((pn == 35u || onto) && q == NULL) {
+        if (st != MOY_SIGNIN_SHOWN && !ours) {
+            return page(o, "403 Forbidden", SAY_OTHER);
+        }
+        if (st == MOY_SIGNIN_BACK) {
+            return page(o, "200 OK", SAY_BACK);
+        }
+        if (!onto) {
+            return welcome(o);
+        }
         if (st == MOY_SIGNIN_SHOWN) {
             go(MOY_SIGNIN_CLAIMED, MOY_SIGNIN_WNONE);
-            return onward(o);
         }
-        return !ours ? page(o, "403 Forbidden", SAY_OTHER)
-               : st == MOY_SIGNIN_BACK ? page(o, "200 OK", SAY_BACK) : onward(o);
+        return onward(o);
     }
     if (pn != 40u || memcmp(t + 35, "/back", 5) != 0) {
         return page(o, "404 Not Found", SAY_NONE);
