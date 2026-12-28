@@ -383,7 +383,8 @@ def _round(page, twin, k):
     _until(page, "/update", lambda d: d.get("state") not in ("checking", "queued"))
     # a backup kept by the page
     job = _ask(page, "/backup", {"action": "look"})["job"]
-    assert _until(page, "/backup", lambda d: d["state"] != "looking")["state"] == "ready"
+    d = _until(page, "/backup", lambda d: d["state"] != "looking")
+    assert d["state"] == "ready", d
     assert _ask(page, "/backup", {"action": "write", "job": job, "files": True})["state"] == "copying"
     got = b""
     while True:
@@ -442,6 +443,46 @@ def test_a_session_leaves_the_heap_as_the_start_left_it(tmp_path):
     rows = _session(tmp_path, ROUNDS)
     print("\n" + _table(rows))
     assert _verdict(rows) is None, _table(rows)
+
+
+def _games(twin, files):
+    for i in range(files):
+        d = twin.store / "carts" / ("me.game%02d.moy" % (i // 5))
+        d.mkdir(parents=True, exist_ok=True)
+        (d / ("part%d.lua" % (i % 5))).write_bytes(os.urandom(300))
+
+
+def test_a_store_of_many_files_is_kept_whole_or_said_to_be_too_many(tmp_path):
+    """The names of a store's files are the one thing a backup keeps in the
+    heap by their number. What the page is told comes from its first look,
+    never from an archive that stops halfway, and the board serves on."""
+    twin = Twin(tmp_path)
+    try:
+        page = seal_client.Browser(twin.send)
+        page.pair_password(PASSWORD)
+        page.sign_in()
+        _games(twin, 120)
+        job = _ask(page, "/backup", {"action": "look"})["job"]
+        d = _until(page, "/backup", lambda d: d["state"] != "looking")
+        assert (d["state"], d["games"]) == ("ready", 24), twin.log()[-2000:]
+        _ask(page, "/backup", {"action": "write", "job": job, "files": True})
+        got = b""
+        while page.json("GET", "/backup?job=%d" % job)[1].get("size") != len(got):
+            st, b = page.call("GET", "/backup?job=%d&at=%d" % (job, len(got)))
+            assert st == 200, twin.log()[-2000:]
+            got += b
+        with zipfile.ZipFile(io.BytesIO(got)) as z:
+            assert z.testzip() is None
+            assert sum("/me.game" in n for n in z.namelist()) == 120
+        _ask(page, "/backup", {"action": "stop", "job": job})
+
+        _games(twin, 600)
+        _ask(page, "/backup", {"action": "look"})
+        d = _until(page, "/backup", lambda d: d["state"] != "looking")
+        assert (d["state"], d["error"]) == ("error", "memory")
+        assert page.json("GET", "/wifi")[0] == 200
+    finally:
+        twin.end()
 
 
 def test_what_the_start_keeps_leaves_the_room_the_twin_plays_in(tmp_path):

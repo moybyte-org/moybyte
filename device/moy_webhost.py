@@ -506,8 +506,7 @@ class WebHost:
             except Exception as exc:     # noqa: BLE001 -- never fail the request
                 if isinstance(exc, MemoryError):
                     import cart_index
-                    print("WEB ERR MemoryError: %s %s at %s" % (req[0], req[1],
-                                                                cart_index.where(exc)))
+                    print("WEB ERR MemoryError:", req[0], req[1], "at", cart_index.where(exc))
                 else:
                     print("WEB ERR %s: %s" % (type(exc).__name__, exc))
                 resp = http_response(500, '{"error":"server"}')

@@ -228,7 +228,9 @@ class Look:
         tops = []
         yield from member_steps(self.root, tops)
         low = set()
-        for rel in tops:
+        tops.reverse()
+        while tops:                 # each goes once it is walked: a small heap holds no list twice
+            rel = tops.pop()
             yield
             if rel == MANIFEST or (not self.files and rel.startswith(FILES_DIR)):
                 continue

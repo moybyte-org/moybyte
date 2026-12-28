@@ -192,6 +192,7 @@ class PageBackup:
     def fail(self, why):
         self.drop()
         self.state, self.error = "error", why
+        self._heard = _ticks_ms()       # its page reads it from here on
 
     def gave_way(self):
         """A person at the console wants the one job there is."""

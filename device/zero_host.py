@@ -1261,6 +1261,7 @@ class Backup:
     backup is over, and in no session without one (THE HEAP'S SHAPE, rule 3)."""
 
     MODULES = ("page_backup", "backup_out", "moy_backup")
+    ANSWER = 2048
     ROOMY = 256 * 1024              # a heap with PSRAM behind it
     IDLE = '{"state":"idle","job":0,"restore":false}'
 
@@ -1285,10 +1286,21 @@ class Backup:
 
     def step(self):
         it = self.it
+        was = it.state
         did = it.step()
+        if was == "looking" and it.busy() and not self._room():
+            it.fail("memory")       # said now, not halfway through the file, and the board serves on
         if not it.busy() and (it.error is None or it.quiet(5000)):
             self.drop()             # over, or the page read why it failed
         return did
+
+    def _room(self):
+        """Whether the names of the store's files leave what a piece and its
+        answer take."""
+        try:
+            return bytearray(self.ANSWER) is not None
+        except MemoryError:
+            return False
 
     def drop(self):
         it, self.it = self.it, None

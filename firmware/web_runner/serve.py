@@ -732,7 +732,8 @@ else:
             body = self.rfile.read(n) if n else b""
             with backup[1]:
                 st, out, ctype = backup[0].reply(self.command, self.path, body, moy_webhost.query_param)
-            self._send(st, out if isinstance(out, bytes) else out.encode(), ctype)
+                out = out.encode() if isinstance(out, str) else bytes(out)
+            self._send(st, out, ctype)
 
         def _closing(self):
             """True (and the 503 already sent) once the goodbye window opens.

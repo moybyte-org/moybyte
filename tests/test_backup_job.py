@@ -987,3 +987,19 @@ def test_no_archive_brings_an_app_that_keeps_its_consent_other_bytes(tmp_path):
                 assert i not in consent or not c.startswith("evil") and now == (
                     was[i].get("%prefs"), was[f[:-4]].get("save")), (seed, only, f, i, rows)
     assert runs > 60
+
+
+def test_the_packed_list_gives_back_every_path_and_size():
+    """What two paths share stands once: also where they part inside a letter
+    of two bytes, and past the 255 bytes one count holds."""
+    long = "files/" + "d" * 200 + "/" + "e" * 100
+    want = [("carts/a.moy/main.lua", 1), ("carts/a.moy/main.lua2", 0), ("carts/\u00e9.moy/x", 5),
+            ("carts/\u00e8.moy/x", 6), (long + "1", 7), (long + "2", 4000 << 20), ("z", 9)]
+    items = backup_out.Items()
+    for i in want:
+        items.append(i)
+    assert list(items) == want and len(items) == len(want)
+    for n, p in enumerate(list(items.places())):
+        assert p[3] == backup_out.GONE
+        backup_out.Items.note(p[4], n, 10 * n, 100 * n)
+    assert [p[1:4] for p in items.places()] == [(10 * n, n, 100 * n) for n in range(len(want))]

@@ -31,7 +31,6 @@ from ticks import _ticks_ms, _ticks_diff
 
 PIECE = 8192
 GONE = 0xffffffff
-ROWS = 16                       # entries of the archive's own list a write
 PROBE = 16                      # the pieces that time the store
 EACH = 128                      # an entry's two headers beside its name, for the room
 RESERVE = 256 * 1024            # what a backup leaves the store
@@ -42,6 +41,60 @@ class Changed(OSError):
     """A file was written while the backup copied it."""
 
 
+class Items:
+    """A backup's files in order, `(path, size)` each: packed, a path as what
+    differs from the one before it, because a board with no PSRAM has no room
+    for a list of them. Once a file is in the archive, its crc, its size there
+    and its place stand with it (`note`); its place is GONE until then."""
+
+    HEAD = "<BHIII"
+    LONG = 15
+    CHUNK = 256
+
+    def __init__(self):
+        self._n = 0
+        self._last = b""
+        self._chunks = []       # each [bytes, how many are used]
+
+    def __len__(self):
+        return self._n
+
+    def append(self, item):
+        rel, size = item[0].encode(), item[1]
+        last, k = self._last, 0
+        most = min(len(rel), len(last), 255)
+        while k < most and rel[k] == last[k]:
+            k += 1
+        need = self.LONG + len(rel) - k
+        if not self._chunks or self._chunks[-1][1] + need > len(self._chunks[-1][0]):
+            self._chunks.append([bytearray(max(self.CHUNK, need)), 0])
+        c = self._chunks[-1]
+        struct.pack_into(self.HEAD, c[0], c[1], k, len(rel) - k, size, 0, GONE)
+        c[0][c[1] + self.LONG:c[1] + need] = rel[k:]
+        c[1] += need
+        self._last = rel
+        self._n += 1
+
+    def places(self):
+        """(path as bytes, size, crc, place, `note`'s key) of each."""
+        rel = b""
+        for c in self._chunks:
+            at = 0
+            while at < c[1]:
+                k, n, size, crc, where = struct.unpack_from(self.HEAD, c[0], at)
+                rel = rel[:k] + bytes(c[0][at + self.LONG:at + self.LONG + n])
+                yield rel, size, crc, where, (c[0], at + 3)
+                at += self.LONG + n
+
+    @staticmethod
+    def note(key, crc, size, where):
+        struct.pack_into("<III", key[0], key[1], size, crc, where)
+
+    def __iter__(self):
+        for p in self.places():
+            yield p[0].decode(), p[1]
+
+
 class Backup(_mb.Look):
     """One archive of the store at `root`, named `name`, with the person's
     files or (`files` False) the games alone. `scan()` and `write()` are
@@ -50,8 +103,11 @@ class Backup(_mb.Look):
 
     def __init__(self, root=CARTS_DIR, name=_mb.NAME, files=True, out=None, piece=PIECE):
         super().__init__(root, files)
+        self.items = Items()
         self.out = out
         self.piece = piece
+        # before the files' names: a small heap has a piece in a row here, not after
+        self._buf = bytearray(piece) if out is not None else None
         self.whole = False      # all of it is written
         self.noted = True       # it counts as this console's own (`vouch`)
         self.dest = _mb.backups_dir(root) + "/" + name
@@ -90,7 +146,10 @@ class Backup(_mb.Look):
     def without_files(self):
         """The same backup with the games alone."""
         self.files = False
-        self.items = [i for i in self.items if not i[0].startswith(FILES_DIR + "/")]
+        had, self.items = self.items, Items()
+        for i in had:
+            if not i[0].startswith(FILES_DIR + "/"):
+                self.items.append(i)
         self.total -= self.own
         self.own = 0
 
@@ -108,11 +167,8 @@ class Backup(_mb.Look):
             self._out = open(self.dest + ".part", "wb")
         else:
             self._out = self.out
-        buf = bytearray(PIECE)
+        buf = self._buf or bytearray(PIECE)
         mv = memoryview(buf)
-        # crc, size and place of each entry: the manifest's, then each item's,
-        # its place GONE where the archive has none
-        rows = bytearray(12 * (len(self.items) + 1))
         at = [0]
         whole = hashlib.sha256()
 
@@ -121,17 +177,16 @@ class Backup(_mb.Look):
             whole.update(b)
             at[0] += len(b)
 
-        def entry(i, rel, crc, size):
-            struct.pack_into("<III", rows, 12 * i, crc, size, at[0])
+        def entry(key, rel, crc, size):
+            Items.note(key, crc, size, at[0])
             put(_local((_mb.TOP + "/" + rel).encode(), crc, size))
 
         text = _mb.manifest(self.root).encode()
-        entry(0, _mb.MANIFEST, crc32(text), len(text))
+        head = (crc32(text), len(text), 0)
+        put(_local((_mb.TOP + "/" + _mb.MANIFEST).encode(), head[0], head[1]))
         put(text)
-        i = 0
-        for rel, _size in self.items:
-            i += 1
-            struct.pack_into("<I", rows, 12 * i + 8, GONE)
+        for rel, _size, _crc, _where, i in self.items.places():
+            rel = rel.decode()
             yield
             try:
                 f = self._in = open(self.base + "/" + rel, "rb")
@@ -177,18 +232,19 @@ class Backup(_mb.Look):
             if left or again != crc:
                 raise Changed(16, rel)
         cen = at[0]
-        count = 0
-        few = []
-        for i in range(len(self.items) + 1):
-            crc, size, where = struct.unpack_from("<III", rows, 12 * i)
+        count = 1
+        top = _mb.TOP.encode() + b"/"
+        few = [_row(top + _mb.MANIFEST.encode(), *head)]
+        for rel, size, crc, where, _key in self.items.places():
             if where != GONE:
-                rel = self.items[i - 1][0] if i else _mb.MANIFEST
-                few.append(_row((_mb.TOP + "/" + rel).encode(), crc, size, where))
+                few.append(_row(top + rel, crc, size, where))
                 count += 1
-            if len(few) == ROWS or i == len(self.items) and few:
+            if len(few) * 128 >= min(PIECE, 2048):
                 yield
                 put(b"".join(few))
                 del few[:]
+        yield
+        put(b"".join(few))
         put(struct.pack("<IHHHHIIH", 0x06054b50, 0, 0, count, count, at[0] - cen, cen, 0))
         out, self._out = self._out, None
         out.close()
@@ -249,7 +305,8 @@ class Stream:
     def take(self, at):
         """The bytes from `at` on, a piece of them at most; what is before it
         arrived and goes. None where it holds no such place. Asked again, it
-        answers the same."""
+        answers the same. A view of them, good until the next `write` or
+        `take`: a small heap has no room for a copy more."""
         k = at - self.at
         if not 0 <= k <= self.n:
             return None
@@ -257,7 +314,7 @@ class Stream:
         if k:
             mv[:self.n - k] = mv[k:self.n]
             self.at, self.n = at, self.n - k
-        return bytes(mv[:min(self.n, self.piece)])
+        return mv[:min(self.n, self.piece)]
 
 
 # The archives being written now, by path: what `backups` leaves alone.
