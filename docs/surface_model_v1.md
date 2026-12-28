@@ -526,7 +526,11 @@ folded into is gone (§16).
   simulator; full analysis in `docs/history/ui_damage_model_v1.md` §4.
 - **Per-widget / fine-grained damage.** The `ui_damage_model_v1` §0 review
   killed the perf case; the maintainability case is served at surface
-  granularity by this spec.
+  granularity by this spec. What a kept canvas draws of its own page (§14.7:
+  the pressed stops, the cells whose state moved) is no exception to it: one
+  box a frame, worked out from the frame before at that frame's begin, no
+  record a widget and nothing the compositor is told, and any doubt draws the
+  page whole.
 - **Inferred static-content caching.** Fold-2 auto map cache: built, measured,
   reverted (`perf_native_gap_v1.md`) — inferring "static" under a free-form
   draw API cost more than it saved.
