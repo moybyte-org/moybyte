@@ -848,6 +848,8 @@ int moy_ui_bar_part(const moy_ui_sink_t *s, int part, moy_ui_box_t b, int on);
 // app's colour of the look's `tiles` (step 26b), or with MOY_THEME_NONE the
 // tile's own fill.
 int moy_ui_bar_tile(const moy_ui_sink_t *s, moy_ui_box_t b, int32_t fill);
+// The tile at `b`, its picture on it, under a held press: a tint of the ink over both.
+void moy_ui_tile_pressed(const moy_ui_sink_t *s, moy_ui_box_t b);
 // What a modal dims under it (docs/history/look_2026-10.md, D-01): box `b` washed in
 // the look's `scrim` colour at its alpha (black at 70% where it is silent).
 int moy_ui_scrim(const moy_ui_sink_t *s, moy_ui_box_t b);

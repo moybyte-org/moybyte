@@ -2345,6 +2345,7 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
                     int32_t is = t[2] * 24 / 44;
                     int32_t it[4] = {t[0] + (t[2] - is) / 2, t[1] + (t[3] - is) / 2, is, is};
                     cells_pic(e, cd, m, r, it, V, 16 | on, 0, is);
+                    moy_ui_api_cells_press(c, s, g, t, V);
                 } else {
                     cells_pic(e, cd, m, r, pt, V, 16 | on, cr ? cr + gg : 0, side);
                 }

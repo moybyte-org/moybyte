@@ -1621,6 +1621,9 @@ void moy_ui_api_cells_grid(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_
 // `t` under `clip`, filled with `fill` (an override's colour, MOY_UI_O_NONE the tile's own).
 void moy_ui_api_cells_plate(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t t[4],
                             const int32_t clip[4], int32_t fill);
+// The press on it, over its picture: nothing where no pointer holds the tile at `t` or its title.
+void moy_ui_api_cells_press(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t g[MOY_UI_CELLS_G],
+                            const int32_t t[4], const int32_t clip[4]);
 void moy_ui_api_cells_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t g[MOY_UI_CELLS_G],
                            const int32_t t[4], const int32_t clip[4], int focus, moy_ui_span_t title,
                            int32_t ink);

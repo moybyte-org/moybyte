@@ -2003,6 +2003,24 @@ void moy_ui_api_cells_plate(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32
     mua_clip_out(&k);
 }
 
+void moy_ui_api_cells_press(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t g[MOY_UI_CELLS_G],
+                            const int32_t t[4], const int32_t clip[4]) {
+    moy_ui_box_t b = {(int16_t)t[0], (int16_t)t[1], (int16_t)t[2], (int16_t)t[3]};
+    // its cell, the title under the tile in it
+    moy_ui_box_t q = {(int16_t)(t[0] - (g[MOY_UI_CELLS_PX] - t[2]) / 2), (int16_t)(t[1] - 4 * c->fs),
+                      (int16_t)g[MOY_UI_CELLS_PX], (int16_t)g[MOY_UI_CELLS_PY]};
+    if (c->press == 0 || !(c->in[MOY_UI_IN_PTR] & MOY_UI_P_HELD) || !mua_inside(q, c->press_x, c->press_y)
+        || !mua_inside(q, c->in[MOY_UI_IN_X], c->in[MOY_UI_IN_Y])) {
+        return;
+    }
+    clip_t k;
+    q = (moy_ui_box_t){(int16_t)clip[0], (int16_t)clip[1], (int16_t)clip[2], (int16_t)clip[3]};
+    if (mua_clip_in(&k, s, q)) {
+        moy_ui_tile_pressed(s, b);
+    }
+    mua_clip_out(&k);
+}
+
 void moy_ui_api_cells_foot(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t g[MOY_UI_CELLS_G],
                            const int32_t b[4], const int32_t clip[4], int fade, moy_ui_span_t title,
                            moy_ui_span_t sub) {

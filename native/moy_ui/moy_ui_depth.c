@@ -1295,13 +1295,23 @@ int moy_ui_scrim_io(const moy_ui_sink_t *s, moy_ui_box_t b, const void *src, voi
     return MOY_UI_OK;
 }
 
+// tile_r on the desk's 44-pixel tile, in proportion on another.
+static int tile_round(moy_ui_box_t b) {
+    int r = moy_ui_fdiv(s_depth.tile_r * b.h + 22, 44);
+    return r < b.h / 2 ? r : b.h / 2;
+}
+
+void moy_ui_tile_pressed(const moy_ui_sink_t *s, moy_ui_box_t b) {
+    dd_t d;
+    open_dd(s, &d, 1);
+    tint(&d, b.x, b.y, b.w, b.h, tile_round(b), tok(&d, MOY_UI_T_INK), 72, NULL);
+}
+
 int moy_ui_bar_tile(const moy_ui_sink_t *s, moy_ui_box_t b, int32_t fill) {
     dd_t d;
     open_dd(s, &d, 1);
     const moy_ui_depth_t *dp = &s_depth;
-    // tile_r on the desk's 44-pixel tile, in proportion on another
-    int r = moy_ui_fdiv(dp->tile_r * b.h + 22, 44);
-    r = r < b.h / 2 ? r : b.h / 2;
+    int r = tile_round(b);
     int ring = dp->tile_line_w > 0 && is_set(dp->tile_line_c);
     moy_shape_shadow_t sh;
     if (!ring && shadow_of(dp, r, 1, MOY_UI_UNDER_FULL, &sh)) {
