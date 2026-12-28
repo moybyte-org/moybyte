@@ -477,6 +477,21 @@ def make_wifi(store=None, root=None):
     return DeviceWifi(store, root)
 
 
+def keep_saved(wifi):
+    """The network joined last, handed to a kernel that keeps none (a new or
+    reset board under an old store): what C joins alone -- a Lua app's
+    request, the recovery floor -- finds only that one."""
+    try:
+        import moy_net
+        if moy_net.wifi_kept():
+            return
+        nets = wifi._store.load_wifi(wifi._root)
+        if nets:
+            moy_net.wifi_keep(nets[0]["ssid"], nets[0].get("password") or "")
+    except Exception as exc:  # noqa: BLE001 -- no kernel driver, no store: nothing to hand over
+        _diag_note("wifi", "no network handed over: %s" % (exc,))
+
+
 def autoconnect_wifi(wifi):
     """The link asked for from saved credentials (#38), never waited for: the
     station is started toward the most-recently-joined network (moy_carts

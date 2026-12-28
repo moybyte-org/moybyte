@@ -1022,8 +1022,11 @@ void moy_wifi_disconnect(void);
 void moy_wifi_state(moy_wifi_state_t *out);
 // The network that last gave an address, kept by the driver across boots (no
 // VM or store needed): connect to it (ESP_ERR_NOT_FOUND when none is kept), or
-// forget it when it is `ssid`.
+// forget it when it is `ssid`. A console that finds none kept hands over the
+// one its store joined last (device_wifi.keep_saved), at the boot.
 int moy_wifi_connect_kept(void);
+int moy_wifi_kept(void);
+void moy_wifi_keep(const char *ssid, const char *password);
 void moy_wifi_forget_kept(const char *ssid);
 // The provisioning access point beside the station (open; its address in
 // `*ip`; an empty `ssid` ends it and keeps the station), its MAC, and the mDNS name the board answers to (an empty name

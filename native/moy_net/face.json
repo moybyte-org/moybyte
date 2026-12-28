@@ -150,6 +150,8 @@
       {"py": "wifi_connect(ssid, password)", "hand": true, "absent": ["host"]},
       {"py": "wifi_disconnect()", "c": "moy_wifi_disconnect", "when": "WIFI", "absent": ["host"]},
       {"py": "wifi_forget(ssid)", "c": "moy_wifi_forget_kept", "when": "WIFI", "absent": ["host"]},
+      {"py": "wifi_kept()", "c": "moy_wifi_kept", "when": "WIFI", "absent": ["host"]},
+      {"py": "wifi_keep(ssid, password)", "c": "moy_wifi_keep", "when": "WIFI", "absent": ["host"]},
       {"py": "wifi_ap(ssid)", "hand": true, "absent": ["host"]},
       {"py": "wifi_ap_mac()", "hand": true, "absent": ["host"]},
       {"py": "wifi_mdns(host)", "hand": true, "absent": ["host"]},

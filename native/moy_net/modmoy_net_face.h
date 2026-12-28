@@ -287,6 +287,19 @@ static mp_obj_t face_moy_net_wifi_forget(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_wifi_forget_obj, face_moy_net_wifi_forget);
 
+static mp_obj_t face_moy_net_wifi_kept(void) {
+    return mp_obj_new_int(moy_wifi_kept());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_wifi_kept_obj, face_moy_net_wifi_kept);
+
+static mp_obj_t face_moy_net_wifi_keep(mp_obj_t a0, mp_obj_t a1) {
+    const char *ssid = mp_obj_str_get_str(a0);
+    const char *password = mp_obj_str_get_str(a1);
+    moy_wifi_keep(ssid, password);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_net_wifi_keep_obj, face_moy_net_wifi_keep);
+
 static mp_obj_t face_moy_net_wifi_link(void) {
     return mp_obj_new_int(moy_wifi_link());
 }
@@ -296,6 +309,8 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_wifi_link_obj, face_moy_net_wifi_l
     { MP_ROM_QSTR(MP_QSTR_wifi_off), MP_ROM_PTR(&face_moy_net_wifi_off_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wifi_disconnect), MP_ROM_PTR(&face_moy_net_wifi_disconnect_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wifi_forget), MP_ROM_PTR(&face_moy_net_wifi_forget_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_wifi_kept), MP_ROM_PTR(&face_moy_net_wifi_kept_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_wifi_keep), MP_ROM_PTR(&face_moy_net_wifi_keep_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wifi_link), MP_ROM_PTR(&face_moy_net_wifi_link_obj) },
 #else
 #define MOY_FACE_MOY_NET_ROWS_WIFI

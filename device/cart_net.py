@@ -42,6 +42,9 @@ class _Response:
             moy_net.http_close(h)
 
 
+JOINING = 2         # moy_net.h's MOY_WIFI_JOINING, as DeviceWifi.link answers
+
+
 class CartNet:
     """`ws.cart_net` on a board: Get Carts' transport (runtime/carts/cart_index.py),
     the shape the host's urllib one has (runtime/host/host_app.py).
@@ -82,8 +85,11 @@ class CartNet:
         return self.autoconnect(self.wifi)
 
     def dial(self):
+        link = getattr(self.wifi, "link", None)
         if self.wifi is None or self.autoconnect is None or self._up():
             return
+        if link is not None and link() == JOINING:
+            return                      # the kernel dialled at the hold: a second ask starts it over
         try:
             self._dial()
         except Exception:  # noqa: BLE001 -- the request reports what failed
