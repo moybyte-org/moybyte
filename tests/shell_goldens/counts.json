@@ -275,6 +275,11 @@
     "unlock_banner": [79, 26],
     "web_console": [297, 8]
   },
+  "guition_p4_800x1280_upright_pages": {
+    "upright_myart": [3, 6],
+    "upright_paint": [2, 0],
+    "upright_paint_shape": [2, 0]
+  },
   "guition_tapfloor_dark": {
     "about": [9, 6],
     "app_appearance": [2, 0],
@@ -1095,6 +1100,11 @@
     "settings_permissions": [22, 21],
     "unlock_banner": [78, 24],
     "web_console": [297, 8]
+  },
+  "p4_600x1024_upright_pages": {
+    "upright_myart": [3, 6],
+    "upright_paint": [2, 0],
+    "upright_paint_shape": [2, 0]
   },
   "tdeck_320x240_fs1_blocks": {
     "about": [12, 5],

@@ -258,6 +258,19 @@ def test_the_desk_window_opens_at_its_designed_size(tmp_path):
     assert wm_windowed.DESK_SIZES["artwork"] == (900, 536)
 
 
+def test_a_page_taller_than_wide_shows_three_larger_drawings_across(tmp_path):
+    ws = _ws(tmp_path, sys_size=(800, 1280), font_scale=1, windowed=True, panel_diagonal_in=10.1)
+    _draw(ws, "one")
+    ws.home.open_desk()
+    app = _open(ws)
+    assert app.shown["card_w"] == 152
+    ws.wm.toggle_max(ws.wm.windows["myart"])
+    _frames(ws)
+    _idle(ws)
+    assert app.shown["card_w"] == 216
+    assert _pic(app, "one", 216, 152) is not None
+
+
 def test_a_settled_page_paints_nothing(tmp_path):
     from ws_helpers import quiesce
     ws = _ws(tmp_path)

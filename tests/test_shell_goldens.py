@@ -116,6 +116,10 @@ keeps the matrix a clean product instead of a pile of special cases.
                            One axis (the glass) from the as-shipped P4 row.
   guition_p4_800x1280_upright, p4_600x1024_upright  the two desk glasses held
                            upright (board.toml [panel] orientations).
+  guition_p4_800x1280_upright_pages, p4_600x1024_upright_pages  the pages laid
+                           out by a glass taller than wide, full screen: Paint,
+                           its Shape and My Art; words on the wide one's
+                           buttons, icons alone on the other's.
   p4_1024x600_render2_moy_day  the Moy Day row with `render.scale: 2`
                            (docs/history/look_2026-10.md step 9): the desk drawn on a
                            512x300 surface at the desk's metrics halved and
@@ -606,6 +610,12 @@ CONFIGS = {
     "p4_600x1024_upright": dict(
         sys_size=(600, 1024), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0),
+    "guition_p4_800x1280_upright_pages": dict(
+        sys_size=(800, 1280), font_scale=1, windowed=True, variant="light",
+        diagonal_in=10.1, plan="upright"),
+    "p4_600x1024_upright_pages": dict(
+        sys_size=(600, 1024), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="upright"),
     # The touch pad beside a game (runtime/shell/touch_pad.py) on a console
     # played by touch: the P4's full-screen play, its stick held, a desk
     # game window and Junior's row; the Guition's bands at its tap floor
@@ -940,6 +950,8 @@ def _surface_plan(ws, cfg):
         return _junior_small_plan(ws)
     if cfg.get("plan") == "touchpad":
         return _touchpad_plan(ws, cfg)
+    if cfg.get("plan") == "upright":
+        return _upright_plan(ws)
     if cfg.get("plan") == "setup":
         return _setup_plan(ws, cfg)
     if cfg.get("plan") == "kids":
@@ -1816,6 +1828,37 @@ PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_
 PAD_DESK = ("pad_desk", "pad_desk_sysmenu", "pad_desk_paint", "pad_desk_files", "pad_desk_notes",
             "pad_desk_music")
 PAD_INPUTS = (("gamepad", "pad"), ("touch", "touch"))
+
+
+UPRIGHT_SURFACES = ("upright_paint", "upright_paint_shape", "upright_myart")
+
+
+def _upright_plan(ws):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+
+    def frames(n=4):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def full(kind):
+        def enter():
+            ws.home.open_desk()
+            ws.spine.open_app(ws.app(kind))
+            frames(2)
+            ws.wm.toggle_max(ws.wm.windows[kind])
+            frames()
+        return enter
+
+    def shape():
+        from runtime.paint_app import SHAPE
+        ws.app("artwork")._pick_tool(SHAPE)
+        frames()
+
+    return [("upright_paint", full("artwork")), ("upright_paint_shape", shape),
+            ("upright_myart", full("myart"))]
 
 
 def _pad_plan(ws, cfg):
@@ -3458,6 +3501,8 @@ def surface_names(config_name):
         return list(JUNIOR_OVER_SURFACES)
     if cfg.get("plan") == "junior_small":
         return list(JUNIOR_SMALL_SURFACES)
+    if cfg.get("plan") == "upright":
+        return list(UPRIGHT_SURFACES)
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
     if cfg.get("plan") == "setup":
