@@ -156,6 +156,11 @@ class InputRouter:
             if i.held("select") and ws.game_takes_start():
                 ws.system_key()         # Select, then Start: the pause menu
                 return
+            if _ui_draw.input_kind() == "tdeck" and (
+                    i.pressed("up") or i.pressed("down") or i.pressed("left")
+                    or i.pressed("right") or i.pressed("a") or i.pressed("b")):
+                self._start_chord = True    # with a letter in the one frame: a chord too
+                return
             self._start_down = _ticks_ms() or 1
             return
         if self._start_chord:

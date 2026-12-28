@@ -48,8 +48,9 @@ def picked_keyboard(ble):
     return bool(status[0]) and status[3] is not None
 
 
-def start_keyboards(ws, keyboard, ble_keyboard, _census):
-    """The second keyboard attached, and the console's keyboard started."""
+def start_keyboards(ws, keyboard, ble_keyboard, _census, face=None):
+    """The second keyboard attached, and the console's keyboard started.
+    `face` is the board's Faces bus (moy_input.gamepad())."""
     if ble_keyboard is not None:
         # A second keyboard beside the physical one (#26). Both write into the
         # same InputState, so the console never asks which one a key came
@@ -72,8 +73,8 @@ def start_keyboards(ws, keyboard, ble_keyboard, _census):
         _census("keyboard")
     start_usb_input(ws, _census)
     ble = keyboard if hasattr(keyboard, "apply_mouse") else ble_keyboard
-    if ws.usb_input is not None or ble is not None:
-        ws.pad_watch = PadWatch(ws, ws.usb_input, ble)
+    if ws.usb_input is not None or ble is not None or face is not None:
+        ws.pad_watch = PadWatch(ws, ws.usb_input, ble, face)
 
 
 class PadWatch:
@@ -86,16 +87,22 @@ class PadWatch:
     the play sheet's SAME SCREEN counts it); one that goes is let go
     (input_left), the "ble" source back to the kind the board gave it. A
     frame with no change reads two ints, and while Settings' USB gamepad is
-    on, its port (`UsbGamepad.watch`, the status line) three more."""
+    on, its port (`UsbGamepad.watch`, the status line) three more. On the
+    Faces bus (`face`, the CoreS3's) a Keyboard3 in the Gamepad3's place is
+    the console's own keyboard, of the T-Deck's kind: its source "kbd" joins
+    and the board's "pad" leaves, and back once it is gone."""
 
     SOURCES = ((1, "usbpad"), (2, "usbpad2"), (4, "blepad"), (8, "blepad2"), (16, "ble"))
 
-    def __init__(self, ws, usb=None, ble=None):
+    KEYS = 32                   # the mask's bit of a Keyboard3
+
+    def __init__(self, ws, usb=None, ble=None, face=None):
         self.ws = ws
         self.usb_pads = usb.pads if usb is not None else None
         self.ble_pads = getattr(ble, "pads", None)
         self.ble_kind = (getattr(ws, "input_kinds", None) or {}).get("ble")
         self.gamepad = getattr(ws, "usb_gamepad", None)
+        self.face = face
         self.was = 0
 
     def __call__(self):
@@ -105,6 +112,8 @@ class PadWatch:
         m = self.usb_pads() if self.usb_pads is not None else 0
         if self.ble_pads is not None:
             m |= self.ble_pads() << 2
+        if self.face is not None and self.face.keyboard:
+            m |= self.KEYS
         if m != self.was:
             self.changed(self.was, m)
             self.was = m
@@ -116,6 +125,13 @@ class PadWatch:
                 ws.input_joined(name, "pad")
             elif was & bit and not now & bit:
                 ws.input_left(name, self.ble_kind if name == "ble" else None)
+        if (now ^ was) & self.KEYS:
+            if now & self.KEYS:
+                ws.input_left("pad")
+                ws.input_joined("kbd", "tdeck")
+            else:
+                ws.input_left("kbd")
+                ws.input_joined("pad", "pad")
 
 
 def start_usb_input(ws, _census):

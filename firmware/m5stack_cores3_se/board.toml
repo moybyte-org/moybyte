@@ -319,7 +319,7 @@ baud = 115200
 
 # The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
 # pins: the AXP2101 (0x34), the AW9523 (0x58), the FT6336U (0x38),
-# the Faces Gamepad3 (0x08, through the Faces Bottom3's M-Bus), the AW88298
+# the Faces Gamepad3 or Keyboard3 (0x08, through the Faces Bottom3's M-Bus), the AW88298
 # (0x36), the ES7210 (0x40) and the BM8563 (0x51).
 [profile.bus]
 port = 0
@@ -382,7 +382,7 @@ name = "i2c0"
 check = "own"
 class = "os"
 pins = {sda = 12, scl = 11, sys_int = 21, pad_int = 10}
-why = "the internal bus: the AXP2101, the AW9523, the FT6336U, the AW88298, the ES7210, the BM8563, and the Faces Gamepad3 over the M-Bus (its IRQ on G10); the AW9523's INTN on G21"
+why = "the internal bus: the AXP2101, the AW9523, the FT6336U, the AW88298, the ES7210, the BM8563, and the Faces Gamepad3 or Keyboard3 over the M-Bus (its IRQ on G10); the AW9523's INTN on G21"
 
 [[hardware.resource]]
 name = "speaker"

@@ -46,7 +46,7 @@ def test_the_pads_byte_maps_onto_the_tables_buttons():
 
 def test_a_pass_holds_what_the_pad_holds_and_lets_go():
     table = mi.InputTable()
-    pad = mi.Pad3Driver(table, _Pad3([0xFF & ~0x10 & ~0x08, 0xFF]))
+    pad = mi.FaceDriver(table, _Pad3([0xFF & ~0x10 & ~0x08, 0xFF]))
     pad.probe()
     pad.pass_()
     table.begin_frame()
@@ -58,7 +58,7 @@ def test_a_pass_holds_what_the_pad_holds_and_lets_go():
 
 def test_a_face_that_is_not_a_gamepad3_holds_nothing():
     table = mi.InputTable()
-    pad = mi.Pad3Driver(table, _Pad3([0x00], model=0x01))     # a Calculator3
+    pad = mi.FaceDriver(table, _Pad3([0x00], model=0x01))     # a Calculator3
     pad.probe()
     pad.pass_()
     table.begin_frame()
@@ -126,7 +126,7 @@ def test_select_is_the_shift_for_x_y_and_the_tabs():
 
 def _passes(table, *states):
     """The pad through `states`, one pass and one frame each: the held names."""
-    pad = mi.Pad3Driver(table, _Pad3(list(states)))
+    pad = mi.FaceDriver(table, _Pad3(list(states)))
     pad.probe()
     seen = []
     for _ in states:
