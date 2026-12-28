@@ -191,7 +191,7 @@ except ImportError:  # pragma: no cover
     _io = None
 
 from ticks import _ticks_ms, _ticks_diff
-from moy_store_base import (_sibling_path, _is_dir, COVER_MAX_BYTES,
+from moy_store_base import (_gone, _sibling_path, _is_dir, COVER_MAX_BYTES,
                             builtin_ns, cart_path, api_above, api_text,
                             needs_why)  # noqa: F401 -- Get Carts' line, beside newer_why
 from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
@@ -1300,10 +1300,10 @@ def recover_steps(root):
         yield
         p = base + "/" + n
         if n.endswith(".old"):
-            if not _exists(cart_path(root, n[:-4])):
+            if _gone(cart_path(root, n[:-4])):
                 os.rename(p, cart_path(root, n[:-4]))
                 _log("put back %s" % n[:-4])
-            else:
+            elif _exists(cart_path(root, n[:-4])):
                 yield from discard_steps(p, base + "/" + n[:-4] + ".gone")
         elif _is_dir(p):
             yield from rmtree_steps(p)
@@ -1373,12 +1373,18 @@ def remove(root, folder, keep=None):
         pass
 
 
-def rmtree_steps(path):
+TREE_DEPTH = 16                 # moy_cat.c's: a damaged card can hold a folder that
+TREE_FOLDERS = 1024             # has itself below it, and a walk of one ends here
+
+
+def rmtree_steps(path, _depth=0, _left=None):
     """The tree at `path` deleted, files before their folder, one entry a
     resume (each a store op); nothing where there is none. An entry that
     cannot be removed, and a folder that cannot be listed (a damaged
     directory: a name that is not text raises UnicodeError, a ValueError),
-    are left and the walk goes on; the folder that holds one stays."""
+    are left and the walk goes on; the folder that holds one stays. So does
+    what lies past TREE_DEPTH or TREE_FOLDERS."""
+    left = [TREE_FOLDERS] if _left is None else _left
     try:
         names = os.listdir(path)
     except (OSError, ValueError):
@@ -1388,7 +1394,9 @@ def rmtree_steps(path):
         p = path + "/" + n
         try:
             if _is_dir(p):
-                yield from rmtree_steps(p)
+                if _depth < TREE_DEPTH and left[0] > 0:
+                    left[0] -= 1
+                    yield from rmtree_steps(p, _depth + 1, left)
             else:
                 os.remove(p)
         except (OSError, ValueError):

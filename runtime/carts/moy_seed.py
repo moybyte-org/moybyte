@@ -24,8 +24,8 @@ import json
 
 from moy_fs import (_exists, _forget_bak, _mkdir, _read, _read_bytes, _read_recover,
                     _remove, _write, _write_atomic, _write_bytes)
-from moy_store_base import (CARTS_DIR, _has, _listing, _rmtree, _sibling_path, cart_path,
-                            cart_folder, store_path, BUILTIN_NS, CART_EXT, VENDOR_KEY,
+from moy_store_base import (CARTS_DIR, _gone, _has, _listing, _names, _rmtree, _sibling_path,
+                            cart_path, cart_folder, store_path, BUILTIN_NS, CART_EXT, VENDOR_KEY,
                             unseeded)
 from moy_fs import _native as _store
 
@@ -96,7 +96,7 @@ def _folder_files(path, rel, out, depth=0):
     """Each file under the folder at `path` as `rel/<its path>`, sorted."""
     if depth > 6:
         return out
-    names = _listing(path) or {}
+    names = _names(path)
     for n in sorted(names):
         if n in _PACK_SKIP:
             continue
@@ -136,10 +136,10 @@ def seed_folders(src, root=CARTS_DIR, record=True):
     every cart only on its first visit; one that is a cache of the built-ins
     (the host's, as a board's) takes every cart every time. An unseeded
     cart (`"moybyte": {"seed": false}`) is none `src` serves."""
-    have = _listing(root) or {}
+    have = _names(root)
     first = not any(have[n] and n.endswith(CART_EXT) for n in have)
     wrote, removed, served = [], [], []
-    names = _listing(src) or {}
+    names = _names(src)
     for name in sorted(names):
         if not (names[name] and name.endswith(CART_EXT)):
             continue
@@ -183,11 +183,11 @@ def adopt_bundle(src, dest, top=None, skip=None):
                     _write_bytes(dest + "/" + t, _read_bytes(src + "/" + t, 1 << 30))
                     wrote.append(t)
         return {"first": first, "wrote": wrote, "removed": []}
-    have = _listing(dest) or {}
+    have = _names(dest)
     first = not any(have[n] and not (skip and skip(n)) for n in have)
     wrote = []
     if first:
-        names = _listing(src) or {}
+        names = _names(src)
         _mkdir(dest)
         for n in sorted(names):
             if names[n] and not (skip and skip(n)):
@@ -411,7 +411,9 @@ RETIRED_GEN = 10
 # stamped as it lands, and BEFORE THE FIRST, the export of a kid's work: the
 # backup archive (runtime/carts/moy_backup.py) in the user files. An export
 # that cannot be written runs no step: the store stays in its format, readable
-# by nothing that changed, and the next boot tries again. A store AHEAD of this
+# by nothing that changed, and the next boot tries again. What a damaged card
+# will not read holds no step back: the archive leaves it out and says so, or
+# every start would write one again and never step. A store AHEAD of this
 # firmware (a newer image's, then a downgrade) is not touched (CLAUDE.md, "A
 # store format change goes through ONE door").
 #
@@ -440,7 +442,7 @@ def app_namespaces(root=CARTS_DIR):
     except ImportError:
         id_for = None
     out = set(SHELL_PREFS_NS)
-    for name, is_dir in (_listing(root) or {}).items():
+    for name, is_dir in _names(root).items():
         if not is_dir or not name.endswith(CART_EXT):
             continue
         try:
@@ -585,6 +587,8 @@ def step_store(root, ver, export=_export, wrote=None):
     export). Returns the stamp it leaves; `wrote`, a list, gets each path the
     export, the steps and the stamps wrote, in order."""
     fmt, gen = ver
+    if fmt < STORE_FORMAT:
+        _names(root)         # carts that will not list: no step, and no archive a start
     if export is not None and fmt < STORE_FORMAT:
         got = export(root, fmt)
         if wrote is not None and got:
@@ -948,8 +952,8 @@ def bring_addon(src, root, want=None):
 def keep_record(root, folders):
     """The shelf's record (installed.json, native/moy_store/moy_shelf.h) held
     to the cart folders: an entry whose folder is not among `folders` (the
-    boot's scan, so this lists nothing) is dropped and the record written
-    again. Returns the entries dropped. A record that names only folders
+    boot's scan, so this lists nothing) and not in the store is dropped and
+    the record written again. Returns the entries dropped. A record that names only folders
     there is read and left; while `install/` holds a stage, the record is
     left to cart_index.recover_steps, whose old copy may come back."""
     text = _store.shelf_record(root)
@@ -963,8 +967,13 @@ def keep_record(root, folders):
     if type(carts) is not dict:
         return 0
     have = set(f.lower() for f in folders)
-    gone = [f for f in carts if f.lower() not in have]
-    if not gone or _listing(_sibling_path(root, "install")):
+    # The scan passes over a cart it cannot read, and finds none in a folder
+    # that will not list: only a lookup that finds no folder drops an entry.
+    gone = [f for f in carts if f.lower() not in have and _gone(cart_path(root, f))]
+    try:
+        if not gone or _names(_sibling_path(root, "install")):
+            return 0
+    except OSError:
         return 0
     for f in gone:
         del carts[f]

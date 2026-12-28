@@ -249,13 +249,18 @@ static int put_folder(const char *d, const char *sub, const char *ext, span_t ob
     return rc;
 }
 
-int moy_seed_version(const char *d, int64_t *ver) {
+// moy_seed_version's answer, or -rc where the manifest is there and would not
+// be read.
+static int read_version(const char *d, int64_t *ver) {
     size_t pn;
     char *p = path3(d, "manifest.json", NULL, &pn);
     int whole = 0;
     moy_buf_t b;
     *ver = 0;
-    if (p != NULL && moy_fs_read(p, NULL, &b) == 0) {
+    int rc = p != NULL ? moy_fs_read(p, NULL, &b) : MOY_ENOMEM;
+    if (rc != 0) {
+        whole = moy_vol_absent(rc) ? 0 : -rc;
+    } else {
         const char *s = moy_json_ws(b.p, b.p + b.n);
         const char *e = moy_json_value(s, b.p + b.n, 1u);
         if (e != NULL && moy_json_ws(e, b.p + b.n) == b.p + b.n && *s == '{') {
@@ -277,6 +282,10 @@ int moy_seed_version(const char *d, int64_t *ver) {
     }
     moy_store_free(p, pn);
     return whole;
+}
+
+int moy_seed_version(const char *d, int64_t *ver) {
+    return read_version(d, ver) > 0;
 }
 
 // `v` in decimal: the store's own, since an image's printf may lack %lld.
@@ -659,12 +668,14 @@ static void prune(const char *d) {
 }
 
 int moy_seed_room(const char *d, int64_t ver) {
-    if (!moy_fs_exists(d)) {
-        return 1;
+    moy_vol_stat_t st;
+    int rc = moy_fs_stat(d, &st);
+    if (rc != 0) {
+        return moy_vol_absent(rc);
     }
     int64_t had;
-    int whole = moy_seed_version(d, &had);
-    if (whole && ver <= had) {
+    int whole = read_version(d, &had);
+    if (whole < 0 || (whole && ver <= had)) {
         return 0;
     }
     if (whole) {

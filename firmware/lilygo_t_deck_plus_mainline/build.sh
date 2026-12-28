@@ -107,6 +107,12 @@ moybyte_patch_fatfs_names
 # A FAT rename the power cuts is finished at the next mount: every board that
 # carries FAT takes it (tools/patch_fatfs_move.py).
 moybyte_patch_fatfs_move
+# A damaged FAT folder ends with an error: every board that carries FAT takes
+# it (tools/patch_fatfs_loop.py).
+moybyte_patch_fatfs_loop
+# A folder that will not read to its end raises: every board takes it
+# (tools/patch_listing_error.py).
+moybyte_patch_listing_error
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache

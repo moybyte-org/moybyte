@@ -331,6 +331,7 @@ struct moy_files {
     bset_t shipped;                     // the cart folder's own, walked once
     bset_t names;                       // shipped and written, built on demand
     uint8_t walked, listed, made;
+    uint8_t unread;                     // what is written would not list: nothing is written over it
     uint8_t writing;                    // the writes between their begin and their end: no file is held
     moy_vol_file_t *held;               // the file the last read opened
     uint32_t held_size;                 // its size, read once at its open
@@ -505,7 +506,9 @@ static void recover(moy_files_t *f) {
     bset_t names = { 0 }, dirs = { 0 };
     char a[FULL];
     moy_files_settle(f->dir);
-    if (list_dir(f->dir, &names, &dirs) != 0) {
+    int rc = list_dir(f->dir, &names, &dirs);
+    if (rc != 0) {
+        f->unread = !moy_vol_absent(rc);
         bset_free(&names);
         bset_free(&dirs);
         return;
@@ -526,7 +529,8 @@ static void recover(moy_files_t *f) {
     }
     bset_free(&names);
     bset_free(&dirs);
-    if (list_dir(f->dir, &names, &dirs) == 0) {
+    f->unread = list_dir(f->dir, &names, &dirs) != 0;
+    if (!f->unread) {
         uint8_t p[MOY_FILES_PATH];
         for (uint32_t i = 0; i < names.n; i++) {
             int pn = moy_files_path_of((const char *)names.v[i] + 2, blen(names.v[i]), p,
@@ -719,6 +723,9 @@ static int32_t ready(moy_files_t *f, const uint8_t *path, size_t n, char *part, 
     size_t kn = moy_files_key(path, n, k, sizeof(k));
     if (kn == 0 || join(part, cap, f->dir, k, kn, PART) != 0) {
         return MOY_FILES_FAILED;
+    }
+    if (f->unread) {
+        return MOY_FILES_FAILED;        // the path may be one the cart wrote and never heard of
     }
     forget(f);
     int rc = ensure(f);

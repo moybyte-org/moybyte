@@ -114,7 +114,8 @@
 // list. That shows only once some of a value is out, so the null may follow a
 // value cut short under the same name, and JSON.parse keeps the last. The page
 // then has nothing to write back, and writes nothing over that name
-// (moy_sync_watch.py's `theirs`).
+// (moy_sync_watch.py's `theirs`). A root that is there and will not list
+// answers 503, never an empty store.
 //
 // THE MEDIA ROUTE carries what the pull cannot: a song's bytes, for the
 // Music a board-served page plays in the browser. `GET /media` answers the
@@ -1072,6 +1073,7 @@ static void jstr(out_t *o, const char *s, size_t n) {
 typedef struct {
     moy_sb_t b;             // each name NUL-terminated, then its is_dir byte
     size_t count;
+    int rc;                 // why it would not list, 0 where it did
 } names_t;
 
 static int collect(void *ctx, const char *name, size_t len, int is_dir,
@@ -1105,7 +1107,8 @@ static int list_sorted(const char *path, names_t *l, const char ***index) {
         if (rc == 0) {
             rc = moy_vol_list(&v, rest, collect, l);
         }
-        if (rc == 0 && !l->b.failed) {
+        l->rc = rc ? rc : l->b.failed ? MOY_ENOMEM : 0;
+        if (l->rc == 0) {
             break;
         }
         moy_sb_free(&l->b);
@@ -1122,6 +1125,7 @@ static int list_sorted(const char *path, names_t *l, const char ***index) {
     if (ix == NULL) {
         moy_sb_free(&l->b);
         l->count = 0;
+        l->rc = MOY_ENOMEM;
         return 0;
     }
     size_t k = 0;
@@ -1446,19 +1450,29 @@ static int defers_all(void) {
     return 0;
 }
 
-static void pack(out_t *o, const char *root, const char *kinds, int bytes) {
+// A store root's listing for `pack`: 1, an absent root's empty with `*ix` NULL,
+// or 0 with l->rc where it is there and will not list, which no page may take
+// for an empty store.
+static int root_lists(const char *root, names_t *l, const char ***ix) {
+    return list_sorted(root, l, ix) || moy_vol_absent(l->rc);
+}
+
+// The root `root` as the pull's document, `l` and `ix` its listing: an absent
+// one's, empty, with `ix` NULL (root_lists).
+static void pack(out_t *o, const char *root, const char *kinds, int bytes, names_t *l,
+                 const char **ix) {
     body(o, "{", 1);
     int first = 1;
     walk_t *w = moy_store_alloc(sizeof(walk_t));
     if (w != NULL) {
         w->bytes = bytes;
         w->max = kinds != NULL ? FILE_MAX : 0;
+    } else {
+        o->err = 1;                     // cut off, not an empty store
     }
-    names_t l;
-    const char **ix;
     size_t rn = strlen(root);
-    if (w != NULL && rn < sizeof(w->path) && list_sorted(root, &l, &ix)) {
-        for (size_t i = 0; i < l.count && !o->err; i++) {
+    if (w != NULL && rn < sizeof(w->path)) {
+        for (size_t i = 0; i < l->count && !o->err; i++) {
             const char *top = ix[i];
             size_t len = strlen(top);
             if (!is_dir_of(top) || (kinds != NULL && !in_list(kinds, top, len))
@@ -1471,8 +1485,8 @@ static void pack(out_t *o, const char *root, const char *kinds, int bytes) {
             memcpy(w->rel, top, len + 1u);
             walk(o, w, rn + 1u + len, len, 0, &first);
         }
-        list_free(&l, ix);
     }
+    list_free(l, ix);
     if (w != NULL) {
         moy_store_free(w, sizeof(walk_t));
     }
@@ -1937,9 +1951,15 @@ static int sync_post(out_t *o, const char *b, size_t n) {
 }
 
 static void pull(out_t *o, const char *root, const char *kinds, int bytes) {
+    names_t l;
+    const char **ix;
     store_gate();
+    if (!root_lists(root, &l, &ix)) {
+        json(o, 503, "{\"error\": \"the store would not list\"}");
+        return;
+    }
     chunked_head(o);
-    pack(o, root, kinds, bytes);
+    pack(o, root, kinds, bytes, &l, ix);
     chunked_end(o);
 }
 
@@ -3506,11 +3526,18 @@ int moy_web_pack(const char *root, const char *kinds, int bytes, char **out,
     out_t o = {.fd = -1};
     hold();
     o.err = !bufs();
+    names_t l;
+    const char **ix;
+    int rc = 0;
     if (!o.err) {
-        pack(&o, root, kinds, bytes);
+        if (root_lists(root, &l, &ix)) {
+            pack(&o, root, kinds, bytes, &l, ix);
+        } else {
+            rc = l.rc;
+        }
     }
     unhold();
     *out = o.buf;
     *out_n = o.n;
-    return o.err ? MOY_ENOMEM : 0;
+    return o.err ? MOY_ENOMEM : rc;
 }

@@ -16,7 +16,7 @@ directory of garbage."""
 import struct
 import subprocess
 
-from unix_mp import require_unix_mp
+from unix_mp import require_unix_mp, runtime_tree
 
 SECTORS = 65536
 SMALL = 16384                           # the refusing card: a Python driver, its medium on the heap
@@ -432,3 +432,146 @@ def test_python_s_rename_over_a_file_has_the_old_or_the_new_at_every_cut(tmp_pat
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.splitlines() == [
         "folder 17 ['dir', 'x', 'x.new']", "on True", "refused '' True"], done.stdout
+
+
+# A damaged card: a folder's chain led back to its first cluster and to the
+# last one's own, and one that has itself below it twice. The volume is FAT16.
+# 766 files and the two dot entries fill six clusters: a free entry would end
+# the listing before the damage.
+LOOPS = """
+import os, struct, vfs, moy_store, sys
+sys.path.insert(0, @TREE@)
+class Card:
+    def __init__(self, image): self.disk = bytearray(image); self.reads = 0
+    def read(self, b, buf, n): self.reads += n; buf[:] = memoryview(self.disk)[b * 512:(b + n) * 512]
+    def write(self, b, buf, n): memoryview(self.disk)[b * 512:(b + n) * 512] = buf
+def up(): vfs.mount(moy_store.card(@SECTORS@, d), "/sd")
+def ends(f):
+    d.reads = 0
+    try: r = f()
+    except OSError as e: r = "error %d" % e.errno
+    return r, d.reads < 4000
+def entry(name, frm=0):
+    return d.disk.find(name, frm)
+def first(name): return struct.unpack_from("<H", d.disk, entry(name) + 26)[0]
+def nxt(c): return struct.unpack_from("<H", d.disk, fat + 2 * c)[0]
+def link(c, to):
+    for t in range(2): struct.pack_into("<H", d.disk, fat + t * size + 2 * c, to)
+moy_store.card_ram(@SECTORS@)
+d = Card(moy_store.card_ram())
+up()
+os.mkdir("/sd/ROUND"); os.mkdir("/sd/TREE"); os.mkdir("/sd/TREE/SUBONE"); os.mkdir("/sd/TREE/SUBTWO")
+for i in range(766): open("/sd/ROUND/F%d.TXT" % i, "wb").close()
+with open("/sd/GOOD.TXT", "wb") as f: f.write(b"good")
+vfs.umount("/sd")
+fat = struct.unpack_from("<H", d.disk, 14)[0] * 512
+size = struct.unpack_from("<H", d.disk, 22)[0] * 512
+chain = [first(b"ROUND      ")]
+while nxt(chain[-1]) < 0xfff0: chain.append(nxt(chain[-1]))
+print("long", len(chain) > 4)
+whole = nxt(chain[-1])
+for back in (chain[0], chain[-1], chain[2]):
+    link(chain[-1], back)
+    up()
+    print(ends(lambda: len(os.listdir("/sd/ROUND"))), ends(lambda: open("/sd/ROUND/NONE.TXT")),
+          ends(lambda: open("/sd/ROUND/F3.TXT").read()), open("/sd/GOOD.TXT").read())
+    vfs.umount("/sd")
+link(chain[-1], whole)
+up()
+print(len(os.listdir("/sd/ROUND")))
+vfs.umount("/sd")
+to = first(b"TREE       ")
+for name in (b"SUBONE     ", b"SUBTWO     "): struct.pack_into("<H", d.disk, entry(name) + 26, to)
+keep = bytes(d.disk)      # both walks start from the same damage
+import cart_index
+for walk in (lambda: moy_store.rmtree("/sd/TREE"), lambda: sum(1 for _ in cart_index.rmtree_steps("/sd/TREE")) < 9000):
+    d.disk[:] = keep
+    d.reads = 0
+    up()
+    print(walk() is not False, d.reads < 200000, open("/sd/GOOD.TXT").read())
+    vfs.umount("/sd")
+"""
+
+
+def test_a_damaged_folder_ends_with_an_error_and_never_goes_round(tmp_path):
+    """A folder whose cluster chain comes round answers EIO to a listing and to
+    a lookup of a name it has not (tools/patch_fatfs_loop.py), a file before the
+    damage still opens, and so does the rest of the card. A removal of a folder
+    that has itself below it ends (moy_cat.c's and cart_index's TREE_FOLDERS)."""
+    exe = require_unix_mp("moy_store", why="a damaged FAT volume")
+    tree = runtime_tree()
+    script = tmp_path / "loops.py"
+    script.write_text(LOOPS.replace("@SECTORS@", str(SECTORS)).replace("@TREE@", repr(str(tree))),
+                      encoding="utf-8")
+    done = subprocess.run([exe, "-X", "heapsize=160M", str(script)], capture_output=True,
+                          text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    ended = "('error 5', True) ('error 5', True) ('', True) good"
+    assert done.stdout.splitlines() == [
+        "long True", ended, ended, ended, "766",
+        "True True good", "True True good"], done.stdout
+
+
+UNREAD = """
+import os, vfs, moy_store
+class Card:
+    def __init__(self, image): self.disk = bytearray(image); self.bad = ()
+    def read(self, b, buf, n):
+        if any(b <= s < b + n for s in self.bad): return -5
+        buf[:] = memoryview(self.disk)[b * 512:(b + n) * 512]
+    def write(self, b, buf, n): memoryview(self.disk)[b * 512:(b + n) * 512] = buf
+class Flash:
+    def __init__(self): self.d = bytearray(256 * 4096); self.bad = False
+    def readblocks(self, n, buf, off=0):
+        if self.bad: return -5
+        buf[:] = memoryview(self.d)[n * 4096 + off:n * 4096 + off + len(buf)]
+    def writeblocks(self, n, buf, off=0): memoryview(self.d)[n * 4096 + off:n * 4096 + off + len(buf)] = buf
+    def ioctl(self, op, arg): return {4: 256, 5: 4096, 6: 0}.get(op, 0)
+def fill(at):
+    os.mkdir(at)
+    for i in range(300): open("%s/F%d.TXT" % (at, i), "wb").close()
+def read(it, spoil):
+    names = [next(it)[0]]
+    spoil()
+    try:
+        for e in it:
+            names.append(e[0])
+            if len(names) > 1000: return "never ends"
+    except OSError as e: return e.errno, len(names) < 300, list(it)
+    return "ends", len(names)
+moy_store.card_ram(@SECTORS@)
+d = Card(moy_store.card_ram())
+vfs.mount(moy_store.card(@SECTORS@, d), "/sd")
+fill("/sd/MANY")
+at = d.disk.find(b"F200    TXT") // 512
+def spoil(): d.bad = (at,)
+vfs.umount("/sd")
+vfs.mount(moy_store.card(@SECTORS@, d), "/sd")       # what the last mount held is read again
+print(read(os.ilistdir("/sd/MANY"), spoil))
+try: print(len(os.listdir("/sd/MANY")))
+except OSError as e: print(e.errno)
+d.bad = ()
+print(len(os.listdir("/sd/MANY")))
+f = Flash()
+vfs.VfsLfs2.mkfs(f)
+vfs.mount(vfs.VfsLfs2(f), "/fl")
+fill("/fl/MANY")
+def spoil(): f.bad = True
+print(read(os.ilistdir("/fl/MANY"), spoil))
+f.bad = False
+print(len(os.listdir("/fl/MANY")))
+"""
+
+
+def test_a_listing_that_would_not_read_on_raises(tmp_path):
+    """`os.listdir` of a folder with a part that will not read raises EIO on
+    FAT and on littlefs (tools/patch_listing_error.py), and its iterator is at
+    its end then."""
+    exe = require_unix_mp("moy_store", why="a FAT and a littlefs volume")
+    script = tmp_path / "unread.py"
+    script.write_text(UNREAD.replace("@SECTORS@", str(SECTORS)), encoding="utf-8")
+    done = subprocess.run([exe, "-X", "heapsize=160M", str(script)], capture_output=True,
+                          text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.splitlines() == ["(5, True, [])", "5", "300", "(5, True, [])", "300"], \
+        done.stdout

@@ -72,6 +72,12 @@
 #define MOY_ENOSPC 28
 #define MOY_EROFS 30
 
+// Whether `rc` says there is nothing at a path, and not that the medium would
+// not read: what deletes or replaces by a folder's or a file's absence asks.
+static inline int moy_vol_absent(int rc) {
+    return rc == MOY_ENOENT || rc == MOY_ENODEV;
+}
+
 enum {
     MOY_VOL_KIND_POSIX = 1,
     MOY_VOL_KIND_FAT = 2,       // fs is a FATFS *
