@@ -124,6 +124,17 @@ def test_the_version_an_index_listed_is_signed_in_and_a_changed_one_is_not(A, T)
     assert A.again() == P_OTHER
     assert A.ask("state", NAME) == 0 and A.ask("get", A.srv.url + "/api/") == "refused"
     assert "can't check it" in str(A.ws.notice_up)
+    assert signin.lost(ID)
+
+
+def test_the_listed_scripts_back_on_the_shelf_end_the_mark(A, T):  # noqa: F811
+    signin.vouch(ID, A.files())
+    _signed_in(T)
+    was = (A.dir / "part.lua").read_text()
+    A.edit()
+    assert A.open() == P_OTHER and signin.lost(ID)
+    (A.dir / "part.lua").write_text(was)
+    assert A.again() == P_CHECKED and not signin.lost(ID)
 
 
 @pytest.mark.parametrize("how", ("one more", "in its place", "main", "left out"))
