@@ -40,6 +40,7 @@ _SIGS = {
     "moy_fold_band": ([_V, _I, _I, _I], None),
     "moy_fold_bezel": ([ctypes.c_uint16], None),
     "moy_fold_keep": ([_V, _I, _B], _B),
+    "moy_fold_last_into": ([_V, _I, _V, _I, ctypes.POINTER(_I), _B], None),
     "h_harness_init": ([ctypes.c_char_p], None),
     "h_set_watchdog": ([ctypes.c_int64], None),
     "h_dma_installs": ([], _I),
@@ -168,6 +169,16 @@ class KeptFoldCompositor(FoldCompositor):
         if self.fold.moy_fold_disarm():
             self.disarms += 1
             self.fold.moy_fold_composite(_addr(self._buf), self._w, self._h)
+
+    def copy_last_into(self, buf, stride, x, y, w, h, lx=0, ly=0, marks=False):
+        """modmoy_glass_banded.c's, over the buffer the last frame drew into."""
+        last = self.fbs[1]
+        for r in range(h):
+            a, b = 2 * ((y + r) * self._w + x), 2 * ((ly + r) * stride + lx)
+            buf[b:b + 2 * w] = last[a:a + 2 * w]
+        self.fold.moy_fold_last_into(_addr(buf), stride, _addr(last), self._w,
+                                     (_I * 6)(lx, ly, x, y, w, h), marks)
+        return True
 
     def flush(self):
         was, n = bytes(self.glass), self.folded

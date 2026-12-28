@@ -546,7 +546,9 @@ static mp_obj_t banded_copy_last(size_t n_args, const mp_obj_t *a) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(banded_copy_last_obj, 5, 5, banded_copy_last);
 
 // shift_last / copy_last_into (above): a row copy on the CPU, the feeder
-// reading the last frame's buffer alongside.
+// reading the last frame's buffer alongside. copy_last_into adds what the last
+// flush showed from outside that buffer (moy_fold_last_into), and with a tenth
+// argument that is true the touch pad's outlines: the glass as a shot takes it.
 static mp_obj_t banded_shift_last(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     glass_banded_obj_t *c = MP_OBJ_TO_PTR(a[0]);
@@ -568,10 +570,18 @@ static mp_obj_t banded_copy_last_into(size_t n_args, const mp_obj_t *a) {
         return mp_const_false;
     }
     int b[6];
-    glass_copy_into(mp_const_none, c->fbs[l], c->w, c->h, n_args - 1, a + 1, b);
+    if (glass_copy_into(mp_const_none, c->fbs[l], c->w, c->h, n_args > 9 ? 8 : n_args - 1, a + 1, b)) {
+        #if MOY_GLASS_BANDED
+        mp_buffer_info_t d, s;
+        mp_get_buffer_raise(a[1], &d, MP_BUFFER_WRITE);
+        mp_get_buffer_raise(c->fbs[l], &s, MP_BUFFER_READ);
+        moy_fold_last_into(d.buf, (int)mp_obj_get_int(a[2]), s.buf, (int)c->w, b,
+                           n_args > 9 && mp_obj_is_true(a[9]));
+        #endif
+    }
     return mp_const_true;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(banded_copy_last_into_obj, 7, 9,
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(banded_copy_last_into_obj, 7, 10,
                                            banded_copy_last_into);
 
 // last_buffer() -> the buffer the last presented frame drew into, where it

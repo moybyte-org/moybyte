@@ -868,6 +868,13 @@ class BandedComp:
         self._fbs = [bytearray(2 * w * h), shown]
         self._back = 0
 
+    def copy_last_into(self, buf, stride, x, y, w, h, lx, ly, marks):
+        """The glass as the panel shows it (modmoy_glass_banded.c)."""
+        assert marks, "a shot has the touch pad's outlines"
+        for r in range(h):
+            a, b = 2 * ((y + r) * self._w + x), 2 * ((ly + r) * stride + lx)
+            buf[b:b + 2 * w] = self._fbs[self._back - 1][a:a + 2 * w]
+
 
 @pytest.mark.parametrize("raw", [False, True])
 def test_shot_of_the_screen_is_the_last_shown_buffer(clock, device_modules,

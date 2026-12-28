@@ -1022,7 +1022,10 @@ def cmd_tail(b, a):
 # "screen" is the buffer the panel last took: the ping-pong/triple buffers on
 # every board (`comp._fbs`, the one before `_back`, or `_front` where the
 # compositor keeps it). On the Guition P4 that buffer is the portrait scan
-# buffer, and the host turns it back by the compositor's angle. "game" is the
+# buffer, and the host turns it back by the compositor's angle. An S3's glass
+# also shows what no buffer holds (a folded game, a keyboard sent from its own
+# pixels, the pad's outlines): its compositor's `copy_last_into` puts the
+# picture together, in the copy that leaves alone. "game" is the
 # game canvas the cart draws into, cropped to its view. `rect` (x, y, w, h of
 # the landscape picture) takes that part of it alone.
 SHOT_HELPERS = """
@@ -1032,7 +1035,22 @@ def _shot_open(comp, src, z, band, rect=None):
     angle = 0
     ox = 0
     oy = 0
-    if src == 'game':
+    lay = None
+    whole = src != 'game' and not (hasattr(comp, '_pend3') or hasattr(comp, '_front')
+                                   or getattr(comp, '_pw', None))
+    if whole:
+        x, y, w, h = rect or (0, 0, comp._w, comp._h)
+        try:
+            pic = bytearray(w * h * 2)
+        except MemoryError:
+            import moy_mem
+            lay = ws.glass_canvas.new_cache(w, h, moy_mem.SNAPSHOT)
+            if not lay.live:
+                raise
+            pic = memoryview(lay._buf)[:w * h * 2]
+        comp.copy_last_into(pic, w, x, y, w, h, 0, 0, True)
+        rect = None
+    elif src == 'game':
         c = ws.run.canvas
         buf = c._buf
         stride = getattr(c, '_stride', None) or c.w
@@ -1048,11 +1066,6 @@ def _shot_open(comp, src, z, band, rect=None):
             q = len(getattr(comp, '_pend3', None) or ())
             i = (comp._back - 1 - q) % k if k > 1 else 0
         buf = fbs[i]
-        foot = getattr(ws, 'foot', None)
-        if foot is not None:            # the keyboard, sent from its own pixels
-            at = ws.osk.rect[1] * comp._w * 2
-            buf = bytearray(buf)
-            buf[at:] = memoryview(foot._buf)[:len(buf) - at]
         pw = getattr(comp, '_pw', None)
         w = pw or comp._w
         h = getattr(comp, '_ph', None) or comp._h
@@ -1067,9 +1080,11 @@ def _shot_open(comp, src, z, band, rect=None):
             ox, oy, w, h = w - y - rh, x, rh, rw
         else:
             ox, oy, w, h = ox + x, oy + y, rw, rh
-    mv = memoryview(buf)
+    mv = None if whole else memoryview(buf)
     n = w * h * 2
-    if stride == w and ox == 0 and oy == 0:
+    if whole:
+        pass
+    elif stride == w and ox == 0 and oy == 0:
         try:
             pic = bytes(mv[:n])
         except MemoryError:
@@ -1081,7 +1096,7 @@ def _shot_open(comp, src, z, band, rect=None):
             a = ((oy + r) * stride + ox) * 2
             pic[r * row:(r + 1) * row] = mv[a:a + row]
     st = {'pic': pic, 'pos': 0, 'n': n, 'band': band, 'out': None,
-          'z': None, 'sent': 0}
+          'z': None, 'sent': 0, 'lay': lay}
     if z:
         import io
         import deflate
@@ -1110,9 +1125,12 @@ def _shot_next():
         out = o.read()
         st['sent'] += len(out)
     done = e >= st['n']
+    out = binascii.b2a_base64(out)
     if done:
         ws._g['_shot'] = None
-    return (done, binascii.b2a_base64(out))
+        if st['lay'] is not None:
+            st['lay'].release()
+    return (done, out)
 """
 
 SHOT_BAND = 32768

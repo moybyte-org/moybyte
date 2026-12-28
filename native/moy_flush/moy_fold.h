@@ -193,6 +193,7 @@ typedef struct {
     int foot_y;
     bool ringed;                // THE STICK over it, as it was held at the arm
     moy_ring_t ring;
+    bool shown;                 // the last flush was folded, and `src` still holds it
     uint32_t frames;            // flushes folded since boot (the liveness meter)
     // THE SNAPSHOT. `copying` is the DMA in flight: `src` is being written and
     // the live canvas read, and both readers above wait on it.
@@ -319,6 +320,17 @@ void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows);
 // shown half painted for a frame at the most.
 void moy_fold_foot(const uint16_t *px, int y, bool changed);
 void moy_fold_footless(void);
+
+// VM side. THE LAST FRAME AS THE GLASS SHOWS IT: what the last flush took from
+// outside its buffer `fb` (rows of `fb_w` pixels) goes into a picture that
+// already holds the block `b` of it -- the folded game with the glass around
+// it, or THE FOOT -- and, where `marks`, the touch pad's outlines. `b` is the
+// block as glass_copy_into clipped it (dst x, y, src x, y, w, h), `dst` rows of
+// `stride` pixels. `fb` itself is only read. A frame that held everything adds
+// nothing.
+#define MOY_FOLD_MAX_ROW_PX 480
+void moy_fold_last_into(uint16_t *dst, int stride, const uint16_t *fb, int fb_w,
+                        const int b[6], bool marks);
 
 // VM side. THE BEZEL: the colour every pixel outside the game takes (`wire`,
 // in the panel's byte order) -- the theme's desktop the WM names (wm.bezel),

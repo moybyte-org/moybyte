@@ -184,6 +184,8 @@ bool moy_fold_arm_snap(const uint8_t *live, size_t live_len, size_t live_off,
                        int ox, int oy, int scale, int fb_w, int fb_h,
                        bool *async_out) {
     *async_out = false;
+    const bool shown = moy_fold.shown;
+    moy_fold.shown = false;             // refused, the caller may have let the last snapshot go
     if (live == NULL || scratch == NULL || sx < 0 || sstride < sx + vw
             || !moy_fold_geometry_ok(vw, vh, ox, oy, scale, fb_w, fb_h)) {
         return false;
@@ -195,6 +197,7 @@ bool moy_fold_arm_snap(const uint8_t *live, size_t live_len, size_t live_off,
     // The caller fenced; this is the belt for a caller that did not, and it is
     // one compare when they did.
     moy_fold_snap_fence();
+    moy_fold.shown = shown;
     if (scratch == live) {              // LENT: read where it lies
         moy_fold_latch(live + live_off, vw, vh, sx, sstride, ox, oy, scale,
                        MOY_FOLD_WIRE, NULL);
@@ -357,6 +360,7 @@ bool moy_fold_consume(void) {
     // this pair of stores race-free against a band that reads `inflight`.
     moy_fold.inflight = moy_fold.armed;
     moy_fold.armed = false;
+    moy_fold.shown = moy_fold.inflight;
     if (moy_fold.inflight) {
         moy_fold.frames++;
     }
@@ -414,6 +418,7 @@ void moy_fold_fence(void) {
 
 void moy_fold_snap_release(void) {
     moy_fold_snap_fence();
+    moy_fold.shown = false;              // the snapshot goes
     // The landing's interrupt clears `copying` before the driver is idle
     // again, so an uninstall straight after the fence may be refused once.
     for (int i = 0; i < 50 && s_snap != NULL; i++) {
@@ -437,6 +442,7 @@ void moy_fold_reset(void) {
     moy_fold_snap_fence();               // the buffers are about to be freed
     moy_fold.armed = false;
     moy_fold.inflight = false;
+    moy_fold.shown = false;
     moy_fold.src = NULL;
     moy_fold.around = NULL;
     moy_fold.foot = s_foot = NULL;
@@ -619,7 +625,7 @@ void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h) {
     moy_fold_stick(dst, 0, fb_w, 0, fb_h);
 }
 
-void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
+static void moy_fold_rows(uint8_t *slot, int dst_w, int y, int rows) {
     const moy_fold_t *f = &moy_fold;
     const int sc = f->scale;
     const int rw = f->vw * sc, rh = f->vh * sc;
@@ -669,6 +675,10 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
         last_gy = gy;
         last_row = dst;
     }
+}
+
+void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
+    moy_fold_rows(slot, dst_w, y, rows);
     moy_fold_stick((uint16_t *)slot, 0, dst_w, y, rows);
 }
 
@@ -907,7 +917,7 @@ static bool moy_fold_foot_latch(moy_fold_glass_t *glass, bool folded) {
     return same;
 }
 
-void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows) {
+static void moy_fold_lay_foot(uint8_t *slot, int dst_w, int y, int rows) {
     const moy_fold_t *f = &moy_fold;
     if (f->foot != NULL && y + rows > f->foot_y) {
         int r = y > f->foot_y ? y : f->foot_y;
@@ -915,7 +925,34 @@ void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows) {
                f->foot + (size_t)(r - f->foot_y) * (size_t)dst_w,
                (size_t)(y + rows - r) * (size_t)dst_w * 2u);
     }
+}
+
+void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows) {
+    moy_fold_lay_foot(slot, dst_w, y, rows);
     moy_fold_stick((uint16_t *)slot, 0, dst_w, y, rows);
+}
+
+void moy_fold_last_into(uint16_t *dst, int stride, const uint16_t *fb, int fb_w,
+                        const int b[6], bool marks) {
+    const moy_fold_t *f = &moy_fold;
+    uint16_t row[MOY_FOLD_MAX_ROW_PX];
+    if (fb_w > MOY_FOLD_MAX_ROW_PX || !(f->shown || f->foot != NULL || (marks && f->ringed))) {
+        return;
+    }
+    moy_fold_snap_fence();
+    for (int r = 0; r < b[5]; r++) {
+        const int y = b[3] + r;
+        if (f->shown) {
+            moy_fold_rows((uint8_t *)row, fb_w, y, 1);
+        } else {
+            memcpy(row, fb + (size_t)y * (size_t)fb_w, (size_t)fb_w * 2u);
+            moy_fold_lay_foot((uint8_t *)row, fb_w, y, 1);
+        }
+        if (marks) {
+            moy_fold_stick(row, 0, fb_w, y, 1);
+        }
+        memcpy(dst + (size_t)(b[1] + r) * (size_t)stride + b[0], row + b[2], (size_t)b[4] * 2u);
+    }
 }
 
 bool moy_fold_window(moy_fold_glass_t *glass, bool folded,

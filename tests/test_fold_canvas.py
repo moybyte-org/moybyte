@@ -306,8 +306,9 @@ def _draw():
 
 def _typing(tmp_path, monkeypatch, kind, tag, keeps):
     """Each frame's glass of a game on an upright 320x480 glass, the keyboard
-    shown over it, a key pressed and let go, a notice over it and the
-    keyboard hidden; and the compositor."""
+    shown over it, a key pressed and let go, a notice and the system menu over
+    it and the keyboard hidden. A shot of each (`copy_last_into`) is that
+    glass."""
     from runtime import host_app, ui_draw
     from ws_helpers import no_unlock_banner, select_on_home
     monkeypatch.setattr(ui_draw, "input_kind", lambda *a: kind)
@@ -339,6 +340,10 @@ def _typing(tmp_path, monkeypatch, kind, tag, keeps):
             ws.mark_dirty()
             ws.frame(1 / 30)
             glass.append(bytes(comp.glass))
+            pic, was = bytearray(len(comp.glass)), [bytes(b) for b in comp.fbs]
+            comp.copy_last_into(pic, 320, 0, 0, 320, 480, 0, 0, True)
+            assert pic == comp.glass, "a shot lacks what stands outside the buffer"
+            assert was == comp.fbs, "a shot writes no live buffer"
         assert ws.run.player.cart_error is None, ws.run.player.cart_error
         windows.append((comp.windows, len(draws)))
     frames(4)
@@ -353,6 +358,9 @@ def _typing(tmp_path, monkeypatch, kind, tag, keeps):
     frames(6)
     ws.notices.notice("SAVED")
     frames(3)
+    ws.toggle_sysmenu()                     # ...and the system menu
+    frames(3)
+    ws.toggle_sysmenu()
     osk._hide()
     frames(4)
     return ws, glass, windows
