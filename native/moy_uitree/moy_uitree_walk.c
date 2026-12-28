@@ -3138,8 +3138,9 @@ static void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const i
     }
     for (int i = 0; i < nk && i < nz; i++) {
         int32_t short_ = need[i] - spans[i];
-        for (int j = 0; j < nz && short_ > 0; j++) {
-            int32_t give = j != i ? spans[j] - floor[j] : 0;
+        for (int n = 0; n < 2 * nz && short_ > 0; n++) {   // the cells that need nothing first
+            int j = n % nz;
+            int32_t give = j != i && (n >= nz || !need[j]) ? spans[j] - floor[j] : 0;
             give = give < short_ ? give : short_;
             if (give > 0) {
                 spans[j] -= give;
