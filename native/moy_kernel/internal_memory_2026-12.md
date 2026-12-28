@@ -46,7 +46,9 @@ Bluetooth's start is one function, `moy_ble_start`
 (`native/moy_input/moy_ble.h`), so its check covers every way in. A cart's
 `ble` device never starts the radio: with Bluetooth down it is absent.
 A refused Bluetooth waits and starts by itself once there is room, so a paired
-pad comes back when the game that was in the way ends.
+pad comes back when the game that was in the way ends. So does a refused Wi-Fi
+while something holds the radio (`moy_wifi_frame`), and it then joins the
+network it knows.
 
 A Lua game that begins while Bluetooth waits leaves its start's room
 (`device/moycore_glue.py`, `_ble_room`), as one that may start Wi-Fi leaves

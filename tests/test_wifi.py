@@ -693,6 +693,43 @@ def test_the_device_radio_powers_down_with_the_last_holder(tmp_path):
         sys.modules.pop("network", None)
 
 
+def test_a_station_that_started_by_itself_is_seen(tmp_path):
+    """A hold refused for memory leaves this service without its view of the
+    station; once the kernel's frame has started it (moy_net.h,
+    moy_wifi_frame), the link's state shows here with nothing asked."""
+    dev = _device_wifi_over(_FakeNetwork(), tmp_path)
+    room, link, asks = [False], [0], []
+
+    class _Wlan:
+        def isconnected(self):
+            return True
+
+        def ifconfig(self):
+            return ("10.0.0.5",)
+
+        def config(self, _k):
+            return "Home"
+
+    def ensure():
+        asks.append(1)
+        dev.start_error = None if room[0] else OSError(257)
+        dev.wlan = _Wlan() if room[0] else None
+        return dev.wlan
+
+    dev._ensure_wlan = ensure
+    cell = type(dev).status.__globals__["_LINK"]
+    was, cell[0] = cell[0], lambda: link[0]
+    try:
+        assert dev.status() == (False, None, None) and not asks, "nobody asked for it"
+        assert dev.radio_on() is False
+        assert dev.status() == (False, None, None) and len(asks) == 1
+        room[0], link[0] = True, 3
+        assert dev.status() == (True, "Home", "10.0.0.5")
+    finally:
+        cell[0] = was
+        sys.modules.pop("network", None)
+
+
 def test_a_device_radio_that_will_not_stop_is_a_diag_line_not_a_crash(tmp_path):
     net = _FakeNetwork()
     dev = _device_wifi_over(net, tmp_path)

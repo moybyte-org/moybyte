@@ -71,6 +71,9 @@ void moy_match_kernel_poll(uint32_t now);
 void moy_tty_tail(void);
 #endif
 #pragma weak moy_tty_tail
+// A radio start that waits for room (native/moy_net/moy_net.h).
+void moy_wifi_frame(void);
+#pragma weak moy_wifi_frame
 // The console's lines (moy_conline.h): a board's alone.
 void moy_conline_tick(void);
 #pragma weak moy_conline_tick
@@ -315,6 +318,9 @@ static void b_tail(uint32_t now, bool drew) {
     // match's protocol makes no crossing.
     if (moy_match_kernel_poll != NULL) {
         moy_match_kernel_poll(now);
+    }
+    if (moy_wifi_frame != NULL) {
+        moy_wifi_frame();
     }
     // A stream face's hop (native/moy_tty: SSH's and the web terminal's):
     // what its shell does in the store or across the door into Python runs

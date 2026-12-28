@@ -333,7 +333,8 @@ int moy_sram_fit(uint8_t row, uint32_t free_);
 // where it does not the person told, as the system, once until a start passes
 // (`told`, the owner's): "Can't start <what>: not enough memory", under it the
 // game that has the memory, which quit makes the room, or with none `help`. `waits`: the
-// owner starts by itself once there is room (Bluetooth's). moy_sram_words is
+// owner starts by itself once there is room (the radios'), and beside a game the
+// line is "<what> starts after this game". moy_sram_words is
 // the notice's text (pure), `game` NULL or "" for none.
 bool moy_sram_start(uint8_t row, uint32_t free_, const char *what, const char *help, bool waits,
                     bool *told);

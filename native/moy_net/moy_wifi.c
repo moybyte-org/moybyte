@@ -591,6 +591,14 @@ int moy_wifi_reserve(void) {
 // the internal heap, and a start that would take it under the board's floor
 // is refused (ESP_ERR_NO_MEM, as a failed start answers) and the person told.
 // Through a companion radio that memory is the companion's.
+//
+// A refused start waits while somebody holds the station: moy_wifi_frame asks
+// again each second, as a refused Bluetooth's does (moy_ble_task.c), so what a
+// person switched on beside a game is up once the game is gone.
+static bool s_waits;                    // refused for memory, held still
+static uint32_t s_asked_ms;             // the last time it was asked
+#define START_AGAIN_MS 1000u
+
 #pragma weak moy_sram_start
 #pragma weak moy_sram_free
 bool moy_sram_start(uint8_t row, uint32_t free_, const char *what, const char *help, bool waits,
@@ -601,10 +609,13 @@ static bool sram_refused(void) {
     #if SOC_WIFI_SUPPORTED
     // Bluetooth off keeps its memory until the restart (moy_ble.h).
     static bool told;
-    return moy_sram_start != NULL && moy_sram_free != NULL
-           && !moy_sram_start(1u /* MOY_SRAM_RADIO */, moy_sram_free(), "Wi-Fi",
-                              "Close an app, or turn Bluetooth off and restart, then try again.",
-                              false, &told);
+    s_waits = moy_sram_start != NULL && moy_sram_free != NULL
+              && !moy_sram_start(1u /* MOY_SRAM_RADIO */, moy_sram_free(), "Wi-Fi",
+                                 "Close an app, and it starts by itself. If it doesn't, "
+                                 "turn Bluetooth off and restart.",
+                                 true, &told);
+    s_asked_ms = moy_net_ms();
+    return s_waits;
     #else
     return false;
     #endif
@@ -1034,6 +1045,24 @@ void moy_wifi_book(uint32_t mask) {
     if ((mask & dial) && !(was & dial) && s_st.on && !s_join.want && !s_st.connected) {
         moy_wifi_connect_kept();
     }
+}
+
+int moy_wifi_waits(void) {
+    return s_waits && s_book != 0u;
+}
+
+void moy_wifi_frame(void) {
+    if (!s_waits || moy_net_ms() - s_asked_ms < START_AGAIN_MS) {
+        return;
+    }
+    moy_lease_lock();                   // the book's, whose changes start the station too
+    if (s_book == 0u || s_st.on) {
+        s_waits = false;
+    } else if (moy_wifi_on() == ESP_OK
+               && (s_book & ~moy_lease_wifi_bit("link", 4)) != 0u) {
+        moy_wifi_connect_kept();        // the holders' own dials met no radio
+    }
+    moy_lease_unlock();
 }
 
 int moy_wifi_shell_hold(int on) {

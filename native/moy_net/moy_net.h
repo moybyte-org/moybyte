@@ -1113,6 +1113,13 @@ static inline int moy_wifi_lost_line(char *out, size_t cap, uint32_t since, int 
 // own. A connect is asked once and kept (the driver re-associates on a loss)
 // until a disconnect or the radio goes down; its result is the state, polled.
 void moy_wifi_book(uint32_t mask);
+// A start THE SRAM BUDGET refused (moy_play.h) waits while the book has a
+// holder: the kernel's frame (moy_wifi_frame) asks again each second and,
+// once there is room, starts the station and dials the kept network.
+// moy_wifi_waits says one is waiting, so a join's own time does not run out
+// meanwhile (moy_wc_poll).
+int moy_wifi_waits(void);
+void moy_wifi_frame(void);
 // The station's lasting blocks, made at the boot with the radio off (moy_wifi.c).
 int moy_wifi_reserve(void);
 int moy_wifi_on(void);

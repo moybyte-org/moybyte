@@ -205,7 +205,11 @@ def test_bluetooths_row_holds_what_its_start_takes_in_the_notes_words(board):
         assert mp.sram(name)[1 + mp.SRAM_BLE] >= TAKES["ble"], name
     help_ = "Close an app, or turn off Wi-Fi, and it starts by itself."
     s, b = mp.sram_words("Bluetooth", "Star Catcher", help_, True)
-    assert s == "Can't start Bluetooth: not enough memory"
+    assert s == "Bluetooth starts after this game"
+    assert mp.sram_words("Bluetooth", "", help_, True)[0] == \
+        "Can't start Bluetooth: not enough memory"
+    assert mp.sram_words("the music", "Star Catcher", "", False)[0] == \
+        "Can't start the music: not enough memory"
     assert b == ("There's no room for it beside Star Catcher. "
                  "Quit that, and it starts by itself.")
     assert mp.sram_words("Wi-Fi", "Star Catcher", "", False)[1].endswith("Quit that, then try again.")

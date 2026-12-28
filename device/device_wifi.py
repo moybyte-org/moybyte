@@ -427,7 +427,12 @@ class DeviceWifi:
         icon) said NOT CONNECTED over a working connection. A detail that
         can't be read now degrades to the remembered ssid / a null ip."""
         if self.wlan is None:
-            return (False, None, None)
+            # A start refused for memory comes up by itself once there is room
+            # (moy_net.h, moy_wifi_frame): this view is made then.
+            k = _LINK[0]
+            if self.start_error is None or k is None or not k() \
+                    or self._ensure_wlan() is None:
+                return (False, None, None)
         try:
             live = bool(self.wlan.isconnected())
         except Exception as exc:  # noqa: BLE001
