@@ -4313,7 +4313,8 @@ class Workstation:
             if not self._idle_warned:
                 self._idle_warned = True
                 print("Moybyte idle work failed:", _err_text(exc))
-        if not self._needs_redraw(dt):
+        need = self._needs_redraw(dt)
+        if not need and not self.wm.picture_due():
             # Nothing to paint. Spend the frame bringing a window's buffer up
             # to the glass (the WM's `refill_step`, a copy), and warming the
             # next cover (#155) -- that after two quiet frames, so the gap
@@ -4387,7 +4388,7 @@ class Workstation:
                         self._idle_warned = True
                         print("Moybyte idle work failed:", _err_text(exc))
             return
-        if self._quiet_frames:
+        if need and self._quiet_frames:     # (a wallpaper's picture ends no quiet)
             self._quiet_frames = 0
         # What only a drawn frame reads, brought up to date before it draws:
         # the bar's screens indicator (`Screens.tick`) and the T-Deck's back
@@ -4637,6 +4638,7 @@ class Workstation:
         # Images immediately (never queued). This final flush is the last-line guard so
         # a queued run can never survive to the next frame's cls().
         self._flush_batches()
+        self.wm.lay_picture()       # the moving wallpaper's part, the last write
         if self._half is not None:
             self._present_half()
         if sl.phase == 1:

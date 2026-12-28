@@ -200,6 +200,7 @@ _DRAW_SIGS = (
     ("moy_ui_depth_use", [c.c_char_p, c.c_size_t, _I], None),
     ("moy_ui_depth", [], c.c_void_p),
     ("moy_ui_frame_geom", [_I, _I, _I, _I, _I, c.POINTER(_I)], None),
+    ("moy_ui_frame_rows", [_I, _I, _I, _I, c.POINTER(_I)], _I),
     ("moy_ui_frame_under", [c.POINTER(_Sink), _Box, _I, _I, _I], _I),
     ("moy_ui_frame_under_fill", [c.POINTER(_Sink), _Box, _I, _I, _I, c.c_void_p, c.c_size_t,
                                  _Box, _Box], _I),

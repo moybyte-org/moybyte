@@ -146,6 +146,7 @@ typedef struct {
     mp_obj_t gfx;
     mp_obj_t fbs;               // list of the scan buffers' memoryviews
     mp_obj_t stamp;             // the deferred stamp's argument tuple, or None
+    mp_obj_t strokes;           // the wallpaper's, ppa.strokes' arguments, or None
     mp_obj_t refreshes;         // the panel's refresh count, or None
     mp_int_t w, h;
     bool shift_fly;             // a shift_last's copy is queued

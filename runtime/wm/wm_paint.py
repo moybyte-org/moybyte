@@ -136,6 +136,7 @@ class WindowPaint:
             self.ws.perf.note_cost("desk.backdrop")
             cache.blit_strip(self.root_canvas, 0, 0)
             self._backdrop_valid = True
+            self.surface.captured()
             self._desk_tile = self.ws.bar_layer.tile_on()
         except Exception:  # noqa: BLE001 -- a recording root with no pixels
             self._backdrop_valid = False   # to snapshot forfeits the cache;
@@ -219,9 +220,16 @@ class WindowPaint:
         rc = self.root_canvas
         n = self.retained_n()
         hist = self._gesture_hist
-        if (not hasattr(rc, "blit_strip_rect") or self.union_disabled or not hist):
+        surf = self.surface
+        owes = False
+        if (self._drag is not None or self._resize is not None) \
+                and self.ws.wallpaper.living is not None:
+            surf.cache_now()        # the moving wallpaper, as it stands for the gesture
+            owes = surf.owes()
+        if (not hasattr(rc, "blit_strip_rect") or self.union_disabled or not hist or owes):
             ext = self._gesture_extent()
             rc.blit_strip(self._backdrop, 0, 0)
+            surf.restored(True)
             self._restored = None
             if ext is not None:
                 self._gesture_hist = (hist + [ext])[-n:] if hist else [ext] * n
@@ -230,6 +238,7 @@ class WindowPaint:
             # other windows re-stamp over it identically.
             return self._union_bbox(self._gesture_hist)
         ext = self._gesture_extent(self._ext_now)
+        surf.restored(ext is None)
         if ext is None:
             rc.blit_strip(self._backdrop, 0, 0)
             self._restored = None

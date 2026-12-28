@@ -84,6 +84,7 @@ import moy_mem as _mem
 
 from wm import FullscreenStackWM, _COVERS
 from widgets import _err_text
+from desk_surface import DeskSurface
 from wm_desk import _BackdropLayer
 from wm_parts import (_LayoutCtx, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
                       _PlayerWindowLayer, _PopoverUnderLayer, _PopoverOverLayer,
@@ -368,6 +369,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # dropped on relayout (the size can change with the font scale).
         self._backdrop_layer = _BackdropLayer(self)
         self._backdrop = None
+        self.surface = DeskSurface(self)    # a moving wallpaper, laid where the desk shows
         self._backdrop_valid = False
         self._paint_epoch = 0             # moy_mem.epoch() as the desk last painted
         # The caches the WM holds from the ledger's drops (`hold_caches`):
@@ -2467,6 +2469,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return True
         return self.mode == "desktop" and (self._content_gesture
                                            or self._content_flinging())
+
+    def picture_due(self):
+        """Whether the desk owes its moving wallpaper's next picture
+        (runtime/wm/desk_surface.py)."""
+        return self.surface.due()
+
+    def lay_picture(self):
+        """...and lays it, everything else drawn."""
+        self.surface.frame()
 
     def keeps_animating(self, dt, pages=True, docked=True):
         """Console hook (the #44 redraw gate): keep frames flowing while a RUNNING

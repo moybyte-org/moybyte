@@ -1243,6 +1243,48 @@ frame owner, like the saver, not an invalidation mechanism; pinned by
 `tests/test_screens.py` (each buffer after a slide, one to three of them,
 byte-equal to a cut's).
 
+### 14.8 A picture whose colours move: the desk's strokes (2026-12-28)
+
+A moving wallpaper is one still picture of 256 colours and a table that
+moves (`runtime/system/living.py`, #482). It declares no animation: to every
+rule above the desk under the windows is as still as a plain one, its cache
+stands, windows skip and freeze over it, and no app's frame draws, stamps or
+waits for it. Each move of the table is a PICTURE with a number, and
+`runtime/wm/desk_surface.py` lays it.
+
+**Each buffer remembers its picture.** A frame that goes out in a buffer
+behind the picture that stands lays that picture first, as the frame's last
+write, only where the desk shows it: the desk's rect less the windows, cut
+into blocks once per window shape. A desk with nothing else to draw paints a
+frame for a picture whose time has come (`WM.picture_due`), and an app that
+draws every frame carries it into each buffer once.
+
+**It is never waited for.** A picture is begun only where the strokes of the
+last have landed; where they have not, the one that stands stays. On the
+Waveshare P4 the strokes go to the PPA's blend engine, which reads 8-bit
+pixels through a table of its own, beside the scaler the windows use and
+counted apart from it (`moy_ppa.strokes`, `table_sync`): the DSI compositor
+kicks them at its flush behind the frame's own copies
+(`_strokes_pending`), and the frame shows once they have landed, as one with
+a stamp does.
+
+**What lies over the picture is a plane.** The icon column with its labels,
+and the windows' shadows with their outlines' partly covered pixels, are laid
+in the same pass, each an ARGB plane read out of the shell's own drawing: the
+same draws over black and over white, whose difference is what shows through
+(`moy_table.h`, `mg_plane_take`). The shell has no second way to draw either.
+A plane is made again when what it shows moved.
+
+**It stands still** while a window is dragged or resized, a page scrolls or
+coasts, or anything but windows is on the desk, and under a full screen. A
+drag's restores read the desk's cache (§14.4), so the cache takes the picture
+that stands before the first of them, and a buffer behind it takes the cache
+whole.
+
+A canvas says how it takes a moving picture (`PICTURES_MOVE`): behind its
+frame on an engine, at once on the CPU (the host's), or not at all, where the
+picture stands still.
+
 ## 15. Amendment: the Surface's home is the kernel (2026-10-07)
 
 `docs/history/native_kernel_2026-09.md` §8 asked for this before its sprint 3, and

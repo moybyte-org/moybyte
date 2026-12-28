@@ -2633,6 +2633,12 @@ class BarLayer:
             self._clock_drawn = text
             self.strip_moved(cv, x, y, w, h)
 
+    def clock_hm(self):
+        """The local (hour, minute) `clock_text` shows, or None while the
+        clock does not hold real time."""
+        self.clock_text()
+        return self._clock_hm if self._clock_hm[0] >= 0 else None
+
     def clock_text(self):
         """The local HH:MM (`wallclock`: the console's time zone), or
         UNSYNCED while the clock does not hold real time -- a board before

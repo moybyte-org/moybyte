@@ -289,6 +289,7 @@ def _system_canvas_class():
         # Getting this wrong is not theoretical -- an omitted RETAINED_FRAMES=1
         # on the P4's layers ghosted every card in a picker drag, on glass.
         RETAINED_FRAMES = 1
+        PICTURES_MOVE = 1
 
         def __init__(self, comp, font_scale=1):
             self._rgb888_cache = None     # (wire table, _Rgb888Lut) -- see to_rgb888

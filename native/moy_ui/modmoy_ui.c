@@ -16,6 +16,7 @@
 #include "py/objtuple.h"
 #include "py/gc.h"
 
+#include "moy_shape.h"
 #include "moy_ui.h"
 #include "moy_canvas.h"
 #include "moy_theme.h"
@@ -2110,6 +2111,21 @@ static mp_obj_t ui_frame_geom(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_frame_geom_obj, 5, 5, ui_frame_geom);
 
+// frame_rows(w, h, title_h, active) -> (a, b, ...): the opaque columns of a
+// frame's first and last rows (moy_ui_frame_rows)
+static mp_obj_t ui_frame_rows(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    int v[4 * MOY_SHAPE_RMAX];
+    mp_obj_t t[4 * MOY_SHAPE_RMAX];
+    int n = 4 * moy_ui_frame_rows(mp_obj_get_int(a[0]), mp_obj_get_int(a[1]),
+                                  mp_obj_get_int(a[2]), mp_obj_is_true(a[3]), v);
+    for (int i = 0; i < n; i++) {
+        t[i] = MP_OBJ_NEW_SMALL_INT(v[i]);
+    }
+    return ret_tuple(n, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_frame_rows_obj, 4, 4, ui_frame_rows);
+
 // frame_under(cv, look, rect, title_h, active, mode)
 static mp_obj_t ui_frame_under(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
@@ -3013,6 +3029,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_use_shape), MP_ROM_PTR(&ui_use_shape_obj) },
     { MP_ROM_QSTR(MP_QSTR_use_depth), MP_ROM_PTR(&ui_use_depth_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_geom), MP_ROM_PTR(&ui_frame_geom_obj) },
+    { MP_ROM_QSTR(MP_QSTR_frame_rows), MP_ROM_PTR(&ui_frame_rows_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_under), MP_ROM_PTR(&ui_frame_under_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_under_fill), MP_ROM_PTR(&ui_frame_under_fill_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_under_onto), MP_ROM_PTR(&ui_frame_under_onto_obj) },

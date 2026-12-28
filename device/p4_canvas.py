@@ -674,6 +674,49 @@ class P4SystemCanvas(SystemCanvas):
         self._comp._stamp_pending = st
         return True
 
+    @property
+    def PICTURES_MOVE(self):
+        """2, on the blend engine, where the compositor kicks strokes behind
+        its frame; a turned glass's lays none yet, and its picture stands."""
+        return 2 if (hasattr(self._ppa, "strokes")
+                     and hasattr(self._comp, "_strokes_pending")) else 0
+
+    def strokes(self, pix, words, rows, n, over, edge):
+        """`SystemCanvas.strokes` on the blend engine (moy_ppa.strokes),
+        landed when it returns."""
+        ppa = self._ppa
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        if hasattr(ppa, "strokes") and ppa.table(words):
+            went = ppa.strokes(self._buf, self.w, self.h, pix, words, rows, n, over, edge)
+            if ppa.table_sync() and went:
+                return True
+        return SystemCanvas.strokes(self, pix, words, rows, n, over, edge)
+
+    def strokes_later(self, pix, words, rows, n, over, edge, fresh):
+        """...and on their way with the frame: the compositor kicks them at
+        its flush, behind the frame's own copies, and the frame shows once
+        they have landed. Nothing may draw where they go after this.
+        `fresh`: the colours moved since the last."""
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        if fresh and not self._ppa.table(words):
+            return False
+        self._comp._strokes_pending = (self._buf, self.w, self.h, pix, words, rows, n, over,
+                                       edge)
+        return True
+
+    def strokes_fence(self, gone):
+        """No stroke reads a picture or a plane any more; `gone`: none will
+        for a while, and the engine's client is given back."""
+        if hasattr(self._ppa, "table_sync"):
+            self._ppa.table_end() if gone else self._ppa.table_sync()
+
+    def strokes_idle(self):
+        """Whether the last strokes have landed: the colours can move and
+        nobody waits."""
+        return self._ppa.table_done()
+
     def stamp_fence(self):
         """The stamps kicked have landed, and their frames are shown: the
         layers they were read from are their owners' to draw on."""

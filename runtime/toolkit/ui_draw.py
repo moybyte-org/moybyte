@@ -6,7 +6,7 @@
 #   -- the style                      metrics, state_colors (C)
 #   -- the theme's shape              use_shape, paint (C)
 #   -- window frames                  frame, frame_band (C)
-#   -- depth                          use_depth, depth, frame_geom, frame_under, frame_under_fill, frame_under_onto, cast (C)
+#   -- depth                          use_depth, depth, frame_geom, frame_rows, frame_under, frame_under_fill, frame_under_onto, cast (C)
 #   -- glyphs                         glyph, glyph_id (C); s, the string table (C)
 #   -- widgets                        button, chip
 #   -- button kinds                   use_buttons, button_unreadable, begin_frame, primary_warnings
@@ -1511,6 +1511,13 @@ def frame_geom(w, h, title_h, active=True, mode=UNDER_FULL):
     depth: the foot is the rows under its content its bottom corners take,
     the pads how far its shadow at `mode`'s size reaches."""
     return _C.frame_geom(w, h, title_h, active, mode)
+
+
+def frame_rows(w, h, title_h, active):
+    """What a frame's corners leave to the pixels under it: (a, b, ...), the
+    columns [a, b) its body paints opaque in each of its first `radius` rows,
+    then in its last ones (`frame_geom` names the radius)."""
+    return _C.frame_rows(w, h, title_h, active)
 
 
 def frame_under(cv, th, rect, title_h, active, mode=UNDER_FULL):

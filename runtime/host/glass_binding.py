@@ -643,6 +643,7 @@ class DsiCompositor:
         self._dsi = dsi
         self._ppa = ppa
         self._stamp_pending = None
+        self._strokes_pending = None
         self._shift_fly = False
         dsi.backlight(False)        # dark until the first composed frame
         dsi.init()
@@ -668,10 +669,16 @@ class DsiCompositor:
         def ppa_sync(_ctx):
             if ppa is not None:
                 ppa.sync()
+                ts = getattr(ppa, "table_sync", None)
+                if ts is not None:
+                    ts()
 
         def ppa_done(_ctx):
-            done = getattr(ppa, "done", None) if ppa is not None else None
-            return True if done is None else bool(done())
+            for verb in ("done", "table_done"):
+                done = getattr(ppa, verb, None) if ppa is not None else None
+                if done is not None and not done():
+                    return False
+            return True
 
         def refreshes(_ctx):
             return dsi.refreshes()
@@ -753,6 +760,18 @@ class DsiCompositor:
                         self._gfx.blit565(*(tuple(st[:8]) + (-1,)))
                     except Exception:  # noqa: BLE001 -- worst case: one stale frame
                         pass
+        st = self._strokes_pending
+        if st is not None:
+            self._strokes_pending = None
+            if self._ppa is not None and self._ppa.strokes(*st):
+                kicked = True
+            else:
+                print("Moybyte P4 strokes refused -> CPU")
+                ts = getattr(self._ppa, "table_sync", None)
+                if ts is not None:
+                    ts()
+                if self._gfx is not None:
+                    self._gfx.strokes(*st)
         _dsi_lib().moy_dsi_present(ctypes.byref(self._d), kicked)
 
     def present_pending(self):

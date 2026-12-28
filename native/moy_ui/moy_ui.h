@@ -463,6 +463,11 @@ enum { MOY_UI_CAST_WINDOW = 0, MOY_UI_CAST_CARD = 1, MOY_UI_CAST_KEY = 2 };
 // zero unless the depth draws the frame (`frames`).
 #define MOY_UI_GEOM 6
 void moy_ui_frame_geom(int w, int h, int th, int active, int mode, int out[MOY_UI_GEOM]);
+// What a frame's corners leave to the pixels under it: the columns [a, b) its
+// body paints opaque in each of its first `r` rows and then its last `r`,
+// `r` its radius (moy_ui_frame_geom), which it answers. `out` holds 4 ints a
+// row of the radius, 4 * MOY_SHAPE_RMAX at the most.
+int moy_ui_frame_rows(int w, int h, int th, int active, int *out);
 // The frame's own pixels under the depth (moy_ui_frame draws it): the strip,
 // the sides and the foot inside the rounded outline, the ring, the rule; with
 // `matte`, the columns as wide as the foot inside each side as well.

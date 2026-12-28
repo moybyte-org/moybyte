@@ -437,6 +437,11 @@ def install(m, lib, tokens):
         lib.moy_ui_frame_geom(int(w), int(h), int(title_h), 1 if active else 0, int(mode), out)
         return tuple(out)
 
+    def frame_rows(w, h, title_h, active):
+        out = (_I * 256)()
+        r = lib.moy_ui_frame_rows(int(w), int(h), int(title_h), 1 if active else 0, out)
+        return tuple(out[:4 * r])
+
     def frame_under(cv, look, rect, title_h, active, mode):
         _check(lib.moy_ui_frame_under(c.byref(sink(cv, look)), box_of(rect), int(title_h),
                                       1 if active else 0, int(mode)))
@@ -536,7 +541,7 @@ def install(m, lib, tokens):
 
     for f in (row, cell, label, bar_rect, scrollbar, fill_uncovered, fade,
               button, button_x, chip, tab_rects, tab, status, hints, game_btn, game_icon_btn,
-              mini_btn, toolbar, paint, frame, frame_band, frame_geom, bar_part,
+              mini_btn, toolbar, paint, frame, frame_band, frame_geom, frame_rows, bar_part,
               scrim, scrim_alpha, tile, rec, key_banner, modal, modal_band, modal_drop, month_h, swipe, perf,
               frame_under, frame_under_fill, frame_under_onto, cast, dialog, text_field, panel,
               focus, current,
