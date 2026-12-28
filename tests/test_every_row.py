@@ -61,7 +61,7 @@ WASI_ERRNO = {2: {"DENIED", "STALE"}, 68: {"FULL"}, 48: {"NOMEM"}, 44: {"ABSENT"
               28: {"BAD"}}
 # Rows whose value differs by design from call to call: compared by length.
 # Ids a run hands out (a notification's, a timer's, a key's) are among them.
-VARIES = {"moybyte.random", "moybyte.aes_gcm_seal", "moybyte.clock", "clipboard.seq", "theme.gen",
+VARIES = {"moybyte.random", "moybyte.aes_gcm_seal", "moybyte.clock", "moybyte.idle", "clipboard.seq", "theme.gen",
           "moybyte.notify", "moybyte.on", "moybyte.every", "moybyte.after", "moybyte.at",
           "moybyte.key_make", "moybyte.key_public", "moybyte.status_show"}
 # ...and an ELF module's, whose call answers -1 with errno (the errors' "os").

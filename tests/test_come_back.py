@@ -9,7 +9,9 @@ from runtime import devices
 from runtime import notifications as N
 from test_front import _as, _behind, _frames, _on_screen, _ws, _fresh  # noqa: F401
 
-KEEPS = ("Star Catcher", "Letter Blitz", "Harpoon Pop")
+# every game a console is seeded with, and an app of files
+KEEPS = ("Star Catcher", "Letter Blitz", "Harpoon Pop", "Brick Siege", "Coin Quest", "Moy's Jump", "Pin Light",
+         "Sakura Lua", "Tap Only Red", "Notes")
 
 
 def test_idle_is_the_ladder_s_own_clock_and_music_is_company(monkeypatch):

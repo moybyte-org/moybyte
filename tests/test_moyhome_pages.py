@@ -624,6 +624,26 @@ def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why):
     assert hand.ws.run.player is game
 
 
+def test_home_comes_back_over_paint_whose_window_stays(tmp_path):
+    """On a panel's desk Paint has a window of its own, and Home is not told that it is under it."""
+    import try_moyhome
+    from runtime import host_app
+    a = Hand.__new__(Hand)
+    a.ws, a.home = try_moyhome.console("800x1280", font_scale=1, save_dir=str(tmp_path), desk=True)
+    a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
+    try:
+        a.frames(20)
+        ws.spine.open_app(ws.app("artwork"), None)
+        a.frames(10)
+        assert ws.wm.input_holder() == "artwork"
+        _left(a, 601)
+        _until(a, lambda: ws.wm.input_holder() == "desktop")
+        assert "artwork" in ws.wm.windows
+    finally:
+        ws.spine.exit()
+        a.home.close()
+
+
 def test_the_first_touch_on_the_night_clock_only_wakes(hand):
     hand.tap(*GEAR)
     hand.tap(*NIGHT)
