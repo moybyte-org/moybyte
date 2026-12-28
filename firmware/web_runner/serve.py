@@ -62,6 +62,15 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # on, every request is dropped
                                             # unanswered: the page reached it
                                             # over that one.
+    python serve.py ... --carts D --backup FREE
+                                            # ...and a console's /backup on
+                                            # top: the board's own backend
+                                            # (console_webhost.ConsoleBackup)
+                                            # over D's store, which has room
+                                            # for FREE bytes. What it would
+                                            # ask about on its screen it
+                                            # prints: `ASKS <archive>`. FREE 0
+                                            # is a Zero's, with no screen.
     python serve.py ... --carts D --one-link  # ...over a board's LINK: one
                                             # connection at a time, each send
                                             # held to the board's budget
@@ -194,6 +203,13 @@ if "--wifi" in args:
     del args[i:i + 2]
     if "--carts" not in sys.argv:
         raise SystemExit("--wifi needs --carts (it is part of the board twin)")
+backup_free = None
+if "--backup" in args:
+    i = args.index("--backup")
+    backup_free = int(args[i + 1])
+    del args[i:i + 2]
+    if "--carts" not in sys.argv:
+        raise SystemExit("--backup needs --carts (it is part of the board twin)")
 no_system = "--no-system" in args
 if no_system:
     args.remove("--no-system")
@@ -647,6 +663,38 @@ else:
 
     wifi = twin_wifi(wifi_file, carts_dir) if wifi_file else None
 
+    def twin_backup(free, carts):
+        """`--backup`: the board's own /backup backend over the twin's store,
+        stepped in the background as a board's poll steps it."""
+        from runtime import net_binding
+        sys.modules.setdefault("moy_net", net_binding)
+        import console_webhost
+        import page_backup
+
+        class Store:
+            op = staticmethod(lambda fn: fn())
+            free = staticmethod(lambda: (free, 4096, 0))
+
+        class Twin(console_webhost.ConsoleBackup):
+            _inst = staticmethod(Store)
+            _asking = staticmethod(lambda: False)
+            _not_now = staticmethod(lambda: (None, None))
+            _show = staticmethod(lambda name: print("ASKS", name, flush=True))
+
+        backend = Twin(None, carts) if free else page_backup.PageBackup(carts)
+        lock = threading.Lock()
+
+        def pump():
+            while True:
+                with lock:
+                    if backend.busy():
+                        backend.step()
+                time.sleep(0.005)
+        threading.Thread(target=pump, daemon=True).start()
+        return backend, lock
+
+    backup = twin_backup(backup_free, carts_dir) if backup_free is not None else None
+
     def wifi_away():
         """True while the twin's radio is off the network the page reached
         it over: a request then reaches nothing."""
@@ -678,6 +726,13 @@ else:
             mv = memoryview(body)
             for at in range(0, len(mv), _LINK_CHUNK):
                 self.wfile.write(mv[at:at + _LINK_CHUNK])
+
+        def _backup(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(n) if n else b""
+            with backup[1]:
+                st, out, ctype = backup[0].reply(self.command, self.path, body, moy_webhost.query_param)
+            self._send(st, out if isinstance(out, bytes) else out.encode(), ctype)
 
         def _closing(self):
             """True (and the 503 already sent) once the goodbye window opens.
@@ -779,12 +834,18 @@ else:
                 with wifi[1]:
                     self._send(200, wifi[0].answer().encode())
                 return
+            if path == "/backup" and backup is not None:
+                self._backup()
+                return
             super().do_GET()          # the boot assets: never gated
 
         def do_POST(self):
             if self._closing() or self._away():
                 return
             path = self.path.split("?", 1)[0]
+            if path == "/backup" and backup is not None:
+                self._backup()
+                return
             if path == "/update":
                 if update is None:
                     self._send(404, b'{"error":"not found"}')
@@ -980,6 +1041,8 @@ with bind() as srv:
         note += " + /official from %s" % official_dir
     if wifi_file:
         note += " + /wifi over %s" % wifi_file
+    if backup_free is not None:
+        note += " + /backup"
     if one_link:
         note += " over one link at a time"
     if loader_twin:

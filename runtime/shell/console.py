@@ -977,6 +977,10 @@ class Workstation:
         # offline_link.ConsoleOffline; device/console_webhost.OwnCopy). None
         # everywhere else.
         self.console_offline = None
+        # `backup_link`, on a page a console that answers /backup serves: its
+        # Settings' Backups page, which keeps that console's backup on the
+        # browser's computer (firmware/web_runner/backup_link.BackupLink).
+        self.backup_link = None
         # The index this console's own release publishes beside its firmware
         # (the browser console add-on's, runtime/carts/web_addon.py), set by a
         # board (device/wire_links.py); Get Carts and `pkg` read it last.

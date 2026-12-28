@@ -250,9 +250,10 @@ def rows_read(sl, page):
     got["name_shown"] = kept["name_shown"]
     lvl = ws.battery_level()
     got["has_battery"] = lvl is not None
-    # the console's own store: a browser's carts leave it through its page
-    got["has_backups"] = not kids and getattr(ws, "cart_keep", None) is None \
-        and getattr(ws, "cart_home", None) is None
+    # the console's own store, or that of the one serving this page; a browser's
+    # own carts leave it through its page
+    got["has_backups"] = not kids and (ws.backup_link is not None or getattr(ws, "cart_keep", None) is None
+                                       and getattr(ws, "cart_home", None) is None)
     got["battery"] = lvl or 0
     a, t = ws.ach.count(), ws.ach.total()
     if kept.get("ach", -1) != a or kept.get("ach_total", -1) != t:

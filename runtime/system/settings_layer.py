@@ -286,6 +286,8 @@ class SettingsLayer(Layer):
         if key == "permits":
             from perms_ui import PermsPage
             return PermsPage(self._pctx, sub, dmg)
+        if key == "backups" and ws.backup_link is not None:
+            return ws.backup_link.hosted(sub, dmg)
         if key == "backups":
             from backups_ui import BackupsPage as P
             from open_guard import in_use, was_opened

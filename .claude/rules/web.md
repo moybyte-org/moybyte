@@ -590,6 +590,18 @@ nor those docs will warn you about:
   `<name>.local`, never as a loss. A cart is never handed this station
   (`CARTS`). `serve.py --wifi` is the twin, and
   `tests/test_web_zero_wifi_e2e.py` drives it.
+- **A page a board serves keeps that board's backup, and sends one back**
+  (#480): Settings' Backups page there is `backup_link.py`'s, over the sealed
+  `/backup` (`device/page_backup.py`, on every board that serves; a console's
+  is `console_webhost.ConsoleBackup`). The archive is made as the page takes
+  it, a piece a request, and is `moy_backup.archive`'s byte for byte. One sent
+  back lands whole in `Backups/` or not at all, and then the CONSOLE opens its
+  own restore page and asks: the browser never confirms anything, so a board
+  with no screen takes none back. What bites: on a Zero the backup's modules
+  are loaded for a backup and dropped after it (`zero_host.Backup`), since the
+  C3's heap has no room to keep them; the document's `size` once `done`, never
+  an empty piece, says that the archive is whole. `serve.py --backup FREE` is
+  the twin, and `tests/test_web_backup_e2e.py` drives it.
 - **The console's HTTP server is the kernel's** (`native/moy_net/moy_webhost.c`
   over `moy_http.c` and `moy_net_port.c`): one-shot serving, the bundle, the
   pulls and the sync apply in C, and a soft reset leaves it serving. On a
