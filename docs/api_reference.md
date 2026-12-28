@@ -350,7 +350,7 @@ What no compiled program has a row for:
 | `moybyte.pick(mime, mode="r")` | the console's file picker over the user's files of that type; the one picked reaches `moy_open`. `False` where there is none | all | `front` from the background | 1 | `moybyte.pick("image/*")` |
 | `moybyte.item_read(item, data)` | an item handed to a compiled program, read by its handle: its length | wasm, WASI, native | — | 1 | `n = moybyte_item_read(h, buf, sizeof buf);` |
 | `moybyte.item_write(item, data)` | the same item written, where it was handed `"rw"` | wasm, WASI, native | — | 1 | `moybyte_item_write(h, text, n);` |
-| `open_app(id)` | opens another app by its registered id, or an installed app or game by its folder (`moybyte.installed()`'s ids): `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
+| `open_app(id)` | opens another app by its registered id, or an installed app or game by its folder (`moybyte.installed()`'s ids), or `"console"`, the console's Settings: `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
 | `moybyte.service_start()` | starts the app's own service: its pid where it runs, else 0 and it starts at the next tick; `moybyte.ABSENT` (-8) where the app has none | all | — | 1 | `moybyte.service_start()` |
 | `moybyte.service_stop()` | stops it at the next tick: 1, or 0 where it does not run | all | — | 1 | `moybyte.service_stop()` |
 | `moybyte.service_running()` | its pid, else 0 | all | — | 1 | `moybyte.service_running()` |
@@ -384,7 +384,7 @@ What no compiled program has a row for:
 | `clipboard.kind()` | `"text"`, or none | all | `clipboard` | 1 | `clipboard.kind()` |
 | `clipboard.seq()` | a number that moves at every put | all | `clipboard` | 1 | `clipboard.seq()` |
 | `set_theme(name)` | the console's theme | Python, Lua, wasm `theme_set` | `appearance` | 1 | `set_theme("midnight")` |
-| `set_theme("looks/mine.json", variant)` | the app's own look: a theme.json in its folder, worn while the app shows and never kept; `""` takes it off. No such file, or one the loader refuses, changes nothing | Python, Lua, wasm `theme_set` | `appearance` | 29 | `set_theme("looks/mine.json", "dark")` |
+| `set_theme("looks/mine.json", variant)` | the app's own look: a theme.json in its folder, worn while the app shows and over what it opens, and never kept; `""` takes it off. A file named as a built-in theme wears the console's own. No such file, or one the loader refuses, changes nothing | Python, Lua, wasm `theme_set` | `appearance` | 29 | `set_theme("looks/mine.json", "dark")` |
 | `themes()` | the names of the themes this console has, a compiled app's each ending in a zero byte | Python, Lua, wasm `theme_names` | `appearance` | 24 | `themes()` |
 | `theme.token(role)` | a theme colour by its number | Lua, wasm | — | 1 | `theme.token(3)` |
 | `theme.gen()` | a number that moves when the theme does | Lua, wasm | — | 1 | `theme.gen()` |

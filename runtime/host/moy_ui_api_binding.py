@@ -537,8 +537,9 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         buf = c.create_string_buffer(pkg_bytes)
         notes = c.c_uint8()
         rc = lib.moy_theme_probe(b, len(b), buf, c.byref(notes))
-        if rc != OK:
-            return (rc, notes.value, None, None, None, None, None, None, None, None, None)
+        if rc != OK:                    # (the name is the package's first field)
+            name = buf.value.decode() if rc == 5 else None    # MOY_THEME_TAKEN
+            return (rc, notes.value, name, None, None, None, None, None, None, None, None)
         try:
             name = lib.moy_theme_probe_name().decode()
             fonts = tuple((r, lib.moy_theme_probe_font(i).decode())

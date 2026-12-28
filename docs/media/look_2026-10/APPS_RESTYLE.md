@@ -135,6 +135,13 @@ F S A I, Space held to move, C colours, B brush, Z zoom, M more, the
 arrows move the cursor, Enter or `a` draws; the T-Deck's strip shows Draw,
 Colours and More after the tool.
 
+**A desk page taller than wide** (an upright glass, full screen): the tools in
+one row of eight buttons, their names in them from 720 px wide and their icons
+alone under that; the drawing across the page; the 64 colours under it, eight
+a row, a side as large as the height and the sizes' column beside them leave
+(64 px on 800×1280); the sizes 52×62 buttons, each a dot of its width over its
+number.
+
 ## My Art
 
 There is no My Art app today: `system_carts/moybyte.my_art.moy` is the
@@ -146,7 +153,7 @@ shows (its cart's title, Appearance's Pictures tab).
 
 | function | part |
 |---|---|
-| the drawings | a `ui.cards` list (`runtime/apps/myart_app.py`), each its drawing at 4:3, its name; New drawing first |
+| the drawings | a `ui.cards` list (`runtime/apps/myart_app.py`), each its drawing at 4:3, its name; New drawing first; on a desk page taller than wide, from 720 px wide, 216×152, three across |
 | which one is the wallpaper | the `wallpaper` badge, and the caption's "Wallpaper: Garden" |
 | open | Enter, a tap; on the desk the foot's Open (primary) |
 | use as wallpaper, put in a game | the card's menu (W, G); the desk's foot |

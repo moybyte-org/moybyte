@@ -57,6 +57,8 @@ s = ui.state(
     picked=False,               # a drawing is focused, not New drawing
     game_ok=False,              # ...and it is the size a game takes
     status="",                  # the desk foot's words
+    card_w=88,                  # a card: a handheld's, a desk's, an upright desk page's
+    card_h=66,
     menu=False,                 # the focused drawing's menu
     menu_title="",
     renaming=False,             # Rename's dialog
@@ -97,6 +99,9 @@ def fill(lay):
     """The page's states from the layer's fields: the cards, the caption,
     the focused drawing's verbs and foot, the menu, the dialog, the toast."""
     n = len(lay.drawings)
+    big = lay.upright
+    _set(lay, "card_w", 216 if big else 152 if lay.desk else 88)
+    _set(lay, "card_h", 152 if big else 114 if lay.desk else 66)
     _set(lay, "none", not n)
     _set(lay, "art", _rows(lay) if n else [])
     _set(lay, "count", "%d drawing%s" % (n, "" if n == 1 else "s"))
@@ -204,7 +209,7 @@ def _grid():
     with ui.row("caption", pad=16, shown="!none"):
         ui.label("{count}", tone="dim", face="caption")
         ui.label("{wall}", tone="dim", face="caption", align="end", shown="wall")
-    with ui.cards("art", cur="cur", changed="moved", pick=True, w="{@desk?152:88}", h="{@desk?114:66}",
+    with ui.cards("art", cur="cur", changed="moved", pick=True, w="{card_w}", h="{card_h}",
                   pad="{@desk?11:12}", shown="!none"):
         ui.card("open", label="{.label}", icon="{.icon}", tone="{.tone}", badge="{.badge}",
                 image=".pic", acts=".new")
@@ -293,6 +298,7 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
         self._damage = _Owed(self._damage, self)
         self.shown = {}               # each state as last written (`_set`)
         self.fill_owed = True
+        self.upright = False          # a desk's page taller than wide, three cards across
         self.drawings = []            # names, newest first
         self.sizes = {}               # name -> (w, h), read from its head
         self.wallpaper = None         # the drawing the wallpaper was copied from
@@ -546,6 +552,11 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
             else:
                 self._damage.again()
         self.engine.band = not self.desk      # a desk's window shows no hints band, as it never did
+        page = self._surf.canvas()
+        upright = self.desk and page.h > page.w >= 720
+        if upright != self.upright:
+            self.upright = upright
+            self.fill_owed = True
         if self.fill_owed:
             self.fill_owed = False
             self.engine.run(fill, self, action="fill")

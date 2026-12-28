@@ -619,6 +619,12 @@ class Appearance:
         loader's refusal or NO_FILE, the theme as it was."""
         if kind not in _CHANGES:
             raise ValueError(kind)
+        if self.worn.off():                    # an app's look is no theme to change
+            rc = self.change(kind, value)
+            if self._cust is not None and self._cust.dirty:
+                self._apply_custom(self._cust)
+            self.worn.tick()                   # over it again, before a frame shows it
+            return rc
         if kind == "wallpaper" and value not in (None, self.PICTURE, self.THEIRS):
             cart = self.wp_cart_by_id(value)
             if cart is not None and self.wallpaper_waits(cart):
@@ -929,13 +935,13 @@ class Appearance:
         the latest change -- one install from bytes however many came since
         the last frame -- and write `custom` once the changes have settled
         AUTOSAVE_S. A frame with nothing changed costs an attribute read or two."""
-        if self.worn.asked is not None or self.worn.on is not None:
-            self.worn.tick()
-        c = self._cust
+        worn, c = self.worn, self._cust
+        if c is not None and c.dirty:
+            self._apply_custom(c)
+        if worn.asked is not None or worn.on is not None:
+            worn.tick()
         if c is None:
             return
-        if c.dirty:
-            self._apply_custom(c)
         if self._unsaved:
             self._idle += dt
             if self._idle >= self.AUTOSAVE_S:
@@ -1675,6 +1681,11 @@ class Appearance:
             ws.relayout()
         self._bars_moved = False
         self._apply_wallpaper()
+
+    def chosen(self):
+        """(theme, variant) the person chose: what the console draws by, but
+        for an app's look it wears (`worn`)."""
+        return self.worn.own if self.worn.on is not None else (self.theme_name, self.theme_variant)
 
     def install_theme(self, src):
         """Install theme package `src` (a theme.json's bytes) as the one

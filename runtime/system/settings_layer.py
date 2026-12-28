@@ -1501,10 +1501,9 @@ class SettingsLayer(Layer):
         return v[:1].upper() + v[1:]
 
     def _theme_title(self):
-        look = self.ws.look
-        name = str(look.theme_name or "")
+        name, variant = self.ws.look.chosen()
         title = _capital(name.replace("_", " ").replace("-", " "))
-        return title + (" Day" if look.theme_variant == "light" else " Night")
+        return title + (" Day" if variant == "light" else " Night")
 
     def ui_host(self):
         """The page's AppHost, whose step the console's back takes first;
