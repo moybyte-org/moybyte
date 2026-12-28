@@ -86,8 +86,8 @@
 #define MOY_INPUT_BLE                       (1)
 #define MICROPY_PY_BLUETOOTH                (0)
 // Input's drivers (native/moy_input/moy_input_task.c), passed on the input
-// task once a frame: the Faces Gamepad3 or Keyboard3, gated by its IRQ (the i2c0 row's pad_int),
-// and the FT6336U (board.toml's [profile.touch]).
+// task once a frame: the Faces Gamepad3 or Keyboard3, gated by its IRQ (the
+// i2c0 row's pad_int), and the FT6336U (board.toml's [profile.touch]).
 #define MOY_INPUT_TASK                      (1)
 #define MOY_INPUT_PAD3                      (1)
 

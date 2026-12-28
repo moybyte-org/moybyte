@@ -8,8 +8,9 @@
 //   MOY_INPUT_KBD_TDECK            the T-Deck's C3 keyboard on the kernel's bus
 //   trackball {up, down, left, right, click}
 //                                  the trackball's pulse pins and its click
-//   MOY_INPUT_PAD3                 the Faces Gamepad3 or Keyboard3 on the
-//                                  kernel's bus, its IRQ the i2c0 row's pad_int
+//   MOY_INPUT_PAD3                 an M5Stack face on the kernel's bus: a
+//                                  Gamepad3 or a Keyboard3, its IRQ the i2c0
+//                                  row's pad_int
 //   [profile.touch]                the touch controller on the kernel's bus
 //                                  (an i2c0 row compiles it): its kind
 //                                  (MOY_TOUCH_GT911, _GSL3680, _AXS or
