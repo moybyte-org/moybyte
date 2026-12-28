@@ -3427,7 +3427,7 @@ static int bounds(const uit_t *e, int g)
 }
 
 // A split's cell with a picture (`image=`): over the whole of it, under what it holds.
-static void cell_picture(uit_t *e, int g, int model, int row, const int32_t cell[4])
+static UIT_OWN_FRAME void cell_picture(uit_t *e, int g, int model, int row, const int32_t cell[4])
 {
     uint32_t a, n;
     pic_held(e, g, model, row, &a, &n);
@@ -3603,11 +3603,11 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         e->in_cell = 1;
         large_t big;
         const moy_ui_sink_t *gs = large_on(e, c, s, g, &big);
-        moy_ui_sink_t night;
-        if (NODE(g)->lit == 3) {
-            night = *gs;
-            night.night = 1;
-            gs = &night;
+        if (NODE(g)->lit == 3) {        // (one sink holds both: a split's frame is under all it holds)
+            if (gs == s)
+                big.s = *s;
+            big.s.night = 1;
+            gs = &big.s;
         }
         if (across && (N->lit & SP_ALIGN) == 1) {
             int used = col_h(e, c, gs, g, model, row);
@@ -8884,7 +8884,7 @@ int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next)
 }
 
 // The page's swipes: the sides its actions answer now, and the one just made.
-static void page_swipes(uit_t *e, moy_ui_ctx_t *c)
+static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c)
 {
     int swipes = 0, swiped = moy_ui_api_swiped(c);
     for (int a = 0; a < e->nacts; a++)
@@ -8908,8 +8908,9 @@ static uint32_t words_sum(const uit_buf_t *b)
     return h;
 }
 
-static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
-                 int flags, int fs, int input)
+// (one with uit_frame: every page's draw stands on what the two take of the stack)
+static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
+                                                       int x, int y, int w, int h, int flags, int fs, int input)
 {
     e->deep = 0;
     if (!e->nnodes)
@@ -9178,9 +9179,9 @@ ids:;
         // the page closed short of its scroll (rows hidden under it): it draws again, clamped,
         // in this frame, its input taken by the first pass
         redone = 1;
-        if (relaid) {                   // a cell moved: all of the page draws, not what `clipped` left
+        if (relaid) {                   // a cell moved: all of the page draws, not the part `frame_cut` left
             memset(c->host.spot, 0, sizeof c->host.spot);
-            memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], L->clip, sizeof L->clip);
+            memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], e->clip_was, sizeof e->clip_was);
         }
         uit_buf_free(&hb);
         e->scratch.n = 0;
@@ -9267,7 +9268,7 @@ ids:;
 
 // A frame's answer, or N10 where its page drew widgets that keep state and got none
 // (moy_ui_api_overfull): one of them would take a press and answer nothing.
-static int kept_all(uit_t *e, const moy_ui_ctx_t *c, int r)
+static UIT_OWN_FRAME int kept_all(uit_t *e, const moy_ui_ctx_t *c, int r)
 {
     int n = r < 0 ? 0 : moy_ui_api_overfull(c);
     if (n == MOY_UI_KEPT_NONE)
@@ -9278,24 +9279,6 @@ static int kept_all(uit_t *e, const moy_ui_ctx_t *c, int r)
                                                 "taken by %d of %d"), MOY_UI_API_KEPTS, MOY_UI_API_KEEP);
     return !n ? r : uit_check_fail(e, "N10", UIT_MSG("%d parts that keep state (tables, scrolls, splits, fields): a page holds %d",
                                                     "%d of %d"), n, MOY_UI_API_KEPT);
-}
-
-// The frame, its canvas's pixels round `r` (x, y, w, h) left as they are.
-static int clipped(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t r[4], int x, int y,
-                   int w, int h, int flags, int fs, int input)
-{
-    int32_t *st = ((moy_canvas_row_t *)s->dst)->st, was[4];
-    memcpy(was, &st[MOY_ST_CX0], sizeof was);
-    int x0 = r[0] - (int)st[MOY_ST_CAM_X], y0 = r[1] - (int)st[MOY_ST_CAM_Y];
-    if (e->less)
-        memcpy(e->less->clip, was, sizeof was);
-    st[MOY_ST_CX0] = x0 > was[0] ? x0 : was[0];
-    st[MOY_ST_CY0] = y0 > was[1] ? y0 : was[1];
-    st[MOY_ST_CX1] = x0 + r[2] < was[2] ? x0 + r[2] : was[2];
-    st[MOY_ST_CY1] = y0 + r[3] < was[3] ? y0 + r[3] : was[3];
-    int got = frame(e, c, s, x, y, w, h, flags, fs, input);
-    memcpy(&st[MOY_ST_CX0], was, sizeof was);
-    return kept_all(e, c, got);
 }
 
 // Whether the hints band names what it did in the frame drawn last.
@@ -9376,39 +9359,62 @@ static int part_of(uit_t *e, moy_ui_ctx_t *c, int x, int y, int w, int h, int fl
     return 1;
 }
 
-int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
-              int flags, int fs, int input)
+// The canvas's clip cut to `r` (x, y, w, h), what it was kept in `e`.
+static void clip_to(uit_t *e, const moy_ui_sink_t *s, const int32_t r[4])
+{
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st, *was = e->clip_was;
+    memcpy(was, &st[MOY_ST_CX0], sizeof e->clip_was);
+    int x0 = r[0] - (int)st[MOY_ST_CAM_X], y0 = r[1] - (int)st[MOY_ST_CAM_Y];
+    st[MOY_ST_CX0] = x0 > was[0] ? x0 : was[0];
+    st[MOY_ST_CY0] = y0 > was[1] ? y0 : was[1];
+    st[MOY_ST_CX1] = x0 + r[2] < was[2] ? x0 + r[2] : was[2];
+    st[MOY_ST_CY1] = y0 + r[3] < was[3] ? y0 + r[3] : was[3];
+}
+
+// What a frame draws of its page: all of it, the part the clip is cut to, or none, the page under way.
+enum { CUT_WHOLE, CUT_PART, CUT_NONE };
+static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
+                                   int flags, int fs, int input)
 {
     moy_ui_box_t b;
+    int32_t r[4];
     int pan = moy_ui_api_pan(c, NULL);
     if (pan && e->nnodes) {             // the page is under way: its picture is the host's
         if (pan == MOY_UI_PAN_LANDED)
             page_swipes(e, c);
         moy_ui_api_host_rest(c);
-        return (e->nevs - e->evat) | 1 << 16;
+        return CUT_NONE;
     }
-    if (e->spotted && c->host.kept && moy_ui_api_calm(c)
-        && shows_same_page(e, x, y, w, h, flags, fs, input)) {
-        // its pictures alone moved: what lies round them stands
-        const int32_t r[4] = {e->spot[0], e->spot[1], e->spot[2] - e->spot[0], e->spot[3] - e->spot[1]};
+    int spot = e->spotted && c->host.kept && moy_ui_api_calm(c) && shows_same_page(e, x, y, w, h, flags, fs, input);
+    if (spot)                           // its pictures alone moved: what lies round them stands
+        r[0] = e->spot[0], r[1] = e->spot[1], r[2] = e->spot[2] - e->spot[0], r[3] = e->spot[3] - e->spot[1];
+    if (spot || part_of(e, c, x, y, w, h, flags, fs, input, r)) {
         moy_ui_api_host_spot(c, r);
-        moy_ui_api_shift_break(c);          // all that lies in it, not the rows its regions would
-        return clipped(e, c, s, r, x, y, w, h, flags, fs, input);
-    }
-    int32_t part[4];
-    if (part_of(e, c, x, y, w, h, flags, fs, input, part)) {
-        moy_ui_api_host_spot(c, part);
-        moy_ui_api_shift_break(c);
-        return clipped(e, c, s, part, x, y, w, h, flags, fs, input);
+        moy_ui_api_shift_break(c);      // all that lies in it, not the rows its regions would
+        clip_to(e, s, r);
+        return CUT_PART;
     }
     if (e->spotted)
-        moy_ui_api_shift_break(c);          // where they lie, its regions' rows would not reach
+        moy_ui_api_shift_break(c);      // where they lie, its regions' rows would not reach
     if (!moy_ui_api_scrolled(c, &b) || !shows_same(e, x, y, w, h, flags, fs, input))
-        return kept_all(e, c, frame(e, c, s, x, y, w, h, flags, fs, input));
+        return CUT_WHOLE;
     // a scroll of a page that shows what it did: what lies round the region it moves stands
-    const int32_t r[4] = {b.x, b.y, b.w, b.h};
+    r[0] = b.x, r[1] = b.y, r[2] = b.w, r[3] = b.h;
     moy_ui_api_host_within(c);
-    return clipped(e, c, s, r, x, y, w, h, flags, fs, input);
+    clip_to(e, s, r);
+    return CUT_PART;
+}
+
+int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
+              int flags, int fs, int input)
+{
+    int cut = frame_cut(e, c, s, x, y, w, h, flags, fs, input);
+    if (cut == CUT_NONE)
+        return (e->nevs - e->evat) | 1 << 16;
+    int r = frame(e, c, s, x, y, w, h, flags, fs, input);
+    if (cut == CUT_PART)
+        memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], e->clip_was, sizeof e->clip_was);
+    return kept_all(e, c, r);
 }
 
 // -- a row lent to a site ---------------------------------------------------------

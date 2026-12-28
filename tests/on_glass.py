@@ -1147,8 +1147,10 @@ def _line_since(board, n0, needle, timeout):
     by `board.wait_line`: that one reads only the lines still to come, and a
     serial read appends every line it holds at once, so the second of two
     lines that came in one read (`KSTOP i/n before` and `after`, a run's echo
-    and its stop) is already behind the next wait."""
+    and its stop) is already behind the next wait. A wait that ends with none
+    prints the reset it waited through, and the crash record that followed."""
     import time
+    from p4_autotest import reset_in
     end = time.time() + timeout
     i = n0
     while True:
@@ -1157,6 +1159,10 @@ def _line_since(board, n0, needle, timeout):
             if needle in board.lines[i - 1]:
                 return board.lines[i - 1], i
         if time.time() >= end:
+            seen = board.lines[n0:]
+            if reset_in(seen):
+                print("no %r: %s" % (needle, reset_in(seen)),
+                      *[ln for ln in seen if ln.startswith("KERNEL crash")], sep="\n")
             return None, n0
         board.drain(0.05)
 

@@ -369,7 +369,6 @@ typedef struct uit_less {
     uint32_t gen;               // the build and the edits it drew
     uint32_t band_sum;          // the hints it had to name, and the stop pressed, whose own they are
     uint32_t band_press;
-    int32_t clip[4];            // the canvas's clip round a frame that draws less (`clipped`)
     int16_t part[4];            // the box it drew: x0, y0, x1, y1
     uint8_t next;               // the next frame draws: PART_WHOLE all, PART_AGAIN `part` once more
 } uit_less_t;
@@ -541,6 +540,7 @@ struct uit {
     // the frame drawn last, for uit_still: the versions it read and its focus
     uint32_t still_ver;
     uit_id_t still_focus;
+    int32_t clip_was[4];                // the canvas's clip while a frame draws a part of its page alone (uit_frame)
     int16_t spot[4];            // the pictures alone moved since (moy_uitree_pics.c): x0, y0, x1, y1
     uint8_t spotted;
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)

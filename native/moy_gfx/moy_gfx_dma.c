@@ -13,6 +13,7 @@
 #include "esp_cache.h"
 #include "esp_memory_utils.h"
 #include "esp_private/gdma.h"
+#include "soc/gdma_channel.h"
 #include "hal/dma_types.h"
 
 #include "moy_kmem.h"
@@ -38,6 +39,25 @@ static size_t s_fill_n;
 static uint16_t s_fill_color;
 
 static void vacate(void);
+
+// THE NUMBER A MEMORY-TO-MEMORY PAIR GOES BY is a peripheral's, on an S3, and
+// that peripheral's own channel is then refused; the SPI driver does not look
+// at the refusal, and its bus moves nothing. The IDF calls free every number no
+// channel has yet, which at the boot is SPI2's, the speaker's and AES's. So the
+// ones given out here and to the IDF's async memcpy (native/moy_flush/moy_fold.c)
+// are those of peripherals whose DMA no board of ours uses
+// (micropython.cmake links with --wrap).
+#define UNUSED_IDS ((1u << SOC_GDMA_TRIG_PERIPH_UHCI0) | (1u << SOC_GDMA_TRIG_PERIPH_ADC0) \
+                    | (1u << SOC_GDMA_TRIG_PERIPH_RMT0))
+
+esp_err_t __real_gdma_get_free_m2m_trig_id_mask(gdma_channel_handle_t chan, uint32_t *mask);
+esp_err_t __wrap_gdma_get_free_m2m_trig_id_mask(gdma_channel_handle_t chan, uint32_t *mask) {
+    esp_err_t err = __real_gdma_get_free_m2m_trig_id_mask(chan, mask);
+    if (err == ESP_OK) {
+        *mask &= UNUSED_IDS;
+    }
+    return err;
+}
 
 static bool pair(void) {
     if (s_rx != NULL) {
@@ -111,6 +131,12 @@ static bool room(size_t n) {
     s_out = d + n;
     s_cap = n;
     return true;
+}
+
+void moy_gfx_dma_reserve(size_t npix) {
+    if (pair()) {
+        (void)room((npix * 2u + PIECE - 1u) / PIECE);
+    }
 }
 
 static size_t chain(dma_descriptor_align4_t *d, const uint8_t *at, size_t n, bool in) {
@@ -243,6 +269,10 @@ static struct { uint16_t *at; size_t n; uint16_t color; } s_due;
 void moy_gfx_dma_defer(bool on) {
     moy_gfx_dma_land();
     s_defer = on;
+}
+
+void moy_gfx_dma_reserve(size_t npix) {
+    (void)npix;
 }
 
 static void land_fill(void) {

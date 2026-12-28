@@ -344,7 +344,8 @@ int main(int argc, char **argv) {
     } else if (strcmp(mode, "text") == 0) {     // the module's own code
         in.base = (uint32_t)vec_go & ~15u;
         go((int)a, &in, &out);
-    } else if (strcmp(mode, "index") == 0) {    // base inside, index LANE outside
+    } else if (strcmp(mode, "index") == 0) {    // base inside, the index at the first byte past it: further
+        b = MAP / 4u;                           // on may lie more of this process's own memory
         in.base = (uint32_t)map();
         for (int i = 0; i < 8; i++) {
             uint16_t lane = (uint16_t)b;

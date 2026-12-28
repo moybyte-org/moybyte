@@ -22,7 +22,7 @@ void moy_banded_init(moy_banded_t *b, const moy_banded_ops_t *ops, int nfbs,
     b->front = -1;
     b->ground = -1;
     b->turn = MOY_BANDED_SHELL;
-    b->ahead = b->over = false;
+    b->ahead = b->over = b->keys = false;
     b->bare = 0;
     b->skip_y = b->skip_h = 0;
     b->copies = 0;
@@ -70,6 +70,7 @@ void moy_banded_cover(moy_banded_t *b) {
         return;
     }
     b->turn = MOY_BANDED_COVERED;
+    b->keys = false;
     if (b->ahead) {
         if (b->ops->differ(b->ops->ctx, b->back, b->ground, (int)(b->presents & 3u),
                            b->skip_y, b->skip_h)) {
@@ -93,11 +94,23 @@ void moy_banded_over(moy_banded_t *b, bool sure) {
     b->over = true;
 }
 
+bool moy_banded_keys(moy_banded_t *b) {
+    bool on = b->turn == MOY_BANDED_COVERED && b->bare == 0;
+    b->keys = b->keys || on;
+    return on;
+}
+
+bool moy_banded_unkey(moy_banded_t *b) {
+    bool was = b->keys;
+    b->keys = false;
+    return was;
+}
+
 void moy_banded_shell(moy_banded_t *b) {
     land(b);
     b->ground = -1;
     b->turn = MOY_BANDED_SHELL;
-    b->over = false;
+    b->over = b->keys = false;
 }
 
 bool moy_banded_spare(const moy_banded_t *b) {

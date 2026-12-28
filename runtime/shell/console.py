@@ -1430,6 +1430,7 @@ class Workstation:
         self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
+        self._keys_in = False       # the keyboard was over the front game, and its rows may be in the picture
         self._ptr_in = None         # the buffer of a game's picture the pointer is stamped in
         self._chip_under = _pointers.Under()    # the same of the FPS chip over such a picture
         self._chip_in = None
@@ -3557,6 +3558,9 @@ class Workstation:
         was, chip = self._ptr_in, self._chip_in
         if was is None and chip is None:
             sc.run_frame()
+            if self._keys_in and not self.osk.shown:
+                self._keys_in = False
+                sc.run_unkey(self.osk.highest)
             return
         self._ptr_in = self._chip_in = None
         under, below = self._ptr_under, self._chip_under
@@ -3605,14 +3609,17 @@ class Workstation:
                 and run.player.on_ground() and sc.run_adds()):
             self._run_ground(sc)
             self._chip_off(sc)
+            if self._keys_in:
+                sc.run_unkey(self.osk.highest)
             run.picture = sc.run_keep()
 
-    def _over_run(self, player, at):
+    def _over_run(self, player, at, keys=False):
         """The console is about to draw over the front game's own frame: from
         here this canvas is a copy of it, unless the game's next frame paints
-        it all again. A compiled game's frame is written there first, and the
-        pointer comes off the picture where the game did not leave it (`at`,
-        the buffer its frame began in)."""
+        it all again, as it is taken to under the on-screen keyboard (`keys`)
+        where its last ones did. A compiled game's frame is written there
+        first, and the pointer comes off the picture where the game did not
+        leave it (`at`, the buffer its frame began in)."""
         cf = self.run.cart_frame
         if cf is not None:
             cf.settle()
@@ -3622,7 +3629,9 @@ class Workstation:
             under.put_back(sc)
             if self._chip_in is None:
                 self._chip_under.put_back(sc)
-        sc.run_over(cf is None and player.covers_next())
+        sc.run_over(cf is None and player.covers_next(), keys)
+        if keys:
+            self._keys_in = True
         under.forget(sc)
 
     def _flush_batches(self):
@@ -3696,7 +3705,11 @@ class Workstation:
                     if self._probe_ground:
                         self.sys_canvas.run_shell()     # it is in no buffer
                     return None
-                cf.settle(self.run.canvas)
+                # A game's own picture keeps no chip: this frame goes without
+                # it, and the next ones are written before it (`_over_run`).
+                cf.rides = False
+                gc = self.run.canvas
+                cf.settle(None if self._probe_ground and gc is self.sys_canvas else gc)
             cf.nrects = 0
         return self.wm.composite_game()
 
@@ -4502,11 +4515,14 @@ class Workstation:
                 _ui_draw.marks(True)
             _chip = False
             if _own and layer.id != "desktop":
-                if layer is self.perf_layer and run.cart_frame is None:
+                _cf = run.cart_frame if layer is self.perf_layer else None
+                if _cf is not None and _cf.rides and _cf.take() is not None:
+                    pass        # shown from the cart's memory, the chip a patch over it
+                elif layer is self.perf_layer and (_cf is None or _cf.rides):
                     self._chip_on(_sc, _at)
                     _chip = True
                 elif layer is not self.cursor_layer:
-                    self._over_run(player, _at)
+                    self._over_run(player, _at, layer is self.osk_layer)
                     _own = False
                 elif _sc._buf is not _at:
                     self._ptr_under.forget(_sc)     # the game painted it whole

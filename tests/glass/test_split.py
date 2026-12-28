@@ -151,6 +151,7 @@ def _page_on(b):
     it."""
     from board_page import BoardPage
     from glass import test_web as web
+    b.split_page = None                 # _served skips where there is no network
     b.split_page = page = BoardPage(web._served(b), "zbench")
     token = web._token(b)
     page.signed(lambda br: br.pair_token(token))
@@ -164,6 +165,8 @@ def _page_up(b):
 
 def _page_off(b):
     page = b.split_page
+    if page is None:
+        return
     if page.c is not None:
         page.drop()
         kid = page.browser.keys[page.browser.board][0]

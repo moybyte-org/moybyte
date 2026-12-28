@@ -208,12 +208,19 @@ moybyte_patch_p4_usb_hcd_buffer_flash() {
 # all it holds when the console stops the host for the USB drive and makes it
 # again at the next start, and a start under a running cart's heap put two dozen
 # small blocks in the middle of what is free once the cart goes. Its files
-# take and give them through native/moy_usb/moy_usb_keep.h, which says how.
+# take and give them through native/moy_usb/moy_usb_keep.h, which says how. The
+# header the patch adds is written again where a tree has an earlier one.
 moybyte_patch_p4_usb_keep() {
   local f="${IDF_DIR}/components/usb/usb_host.c"
   if [ -f "${f}" ] && ! grep -q "Moybyte: the host library's blocks kept across a stop" "${f}"; then
     echo "== applying P4 USB host blocks-kept patch"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_blocks_kept.patch"
+  fi
+  local h="${IDF_DIR}/components/usb/private_include/moy_usb_keep_lib.h" new
+  if [ -f "${h}" ]; then
+    new="$(sed -n '/^+++ .*moy_usb_keep_lib.h$/,/^--- /{/^+++ /d;s/^+//p}' \
+      "${REPO_ROOT}/patches/p4_usb_host_blocks_kept.patch")"
+    [ "${new}" = "$(cat "${h}")" ] || printf '%s\n' "${new}" > "${h}"
   fi
 }
 

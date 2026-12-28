@@ -502,6 +502,19 @@ def test_two_lines_in_one_read_are_both_found_in_order():
     assert on_glass._said_since(b, 0, "MPY: soft reboot", 0)
 
 
+def test_a_wait_the_board_reset_in_says_so(capsys):
+    class Board:
+        lines = ["Guru Meditation Error: Core  0 panic'ed (Cache error).", "Rebooting...",
+                 "KERNEL crash kind=fault game=wasm_hello"]
+        drain = staticmethod(lambda s: None)
+
+    assert not on_glass._said_since(Board, 0, "STOP 1/1 ended", 0)
+    said = capsys.readouterr().out
+    assert "STOP 1/1 ended" in said and "Cache error" in said and "game=wasm_hello" in said
+    assert not on_glass._said_since(Board, 3, "STOP 1/1 ended", 0)
+    assert capsys.readouterr().out == ""
+
+
 def test_a_restart_by_the_console_hears_a_start_that_came_in_one_read(monkeypatch):
     """The Waveshare P4 restarts and runs its desk within one read of the
     lines, and the restart's line begins with `KERNEL test`."""

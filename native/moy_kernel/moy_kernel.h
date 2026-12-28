@@ -46,7 +46,8 @@
 // of a stop: the app's close(); the cooperative stops (threads joined,
 // moycore's close() -- which ends a wasm session and frees the Lua state, the
 // Lua services on their tasks kept (moycore_svc_vm_stop) -- the flush feeder drained and
-// the fold disarmed, async copies waited: moy_glass_vm_stop); the port's
+// the fold disarmed, async copies waited, the compositor a run covers on
+// forgotten: moy_glass_vm_stop); the port's
 // deinit list, with the pin sweep replaced by one that removes only the pins
 // a Python handler holds, so the kernel's GPIO ISRs survive; gc_sweep_all,
 // whose finalisers close files, sockets, I2S and SD and return the glass rows

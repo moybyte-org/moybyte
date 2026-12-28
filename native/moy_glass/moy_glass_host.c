@@ -244,6 +244,14 @@ int moy_glass_host_banded_bare(void) {
     return host_banded.bare;
 }
 
+int moy_glass_host_banded_keys(void) {
+    return moy_banded_keys(&host_banded);
+}
+
+int moy_glass_host_banded_unkey(void) {
+    return moy_banded_unkey(&host_banded);
+}
+
 int moy_glass_host_banded_copies(void) {
     return (int)host_banded.copies;
 }

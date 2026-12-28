@@ -688,7 +688,8 @@ def elf_vectors(board, board_dir):
       stores nothing: the console's PSRAM, the kernel's internal RAM and text,
       a peripheral, the first byte past a mapping and the last ones before it,
       and, for a store, the module's own code; an indexed one also with its
-      base inside and its index outside;
+      base inside and its index at the first byte past the mapping (one far
+      past it can be the module's own data, and is then rightly let through);
     - each one at a mapping's last bytes, aligned or not, touches those alone,
       and on a window not loaded yet does what it does on a loaded one (the
       whole state, the base after it and memory), but for those
@@ -750,7 +751,7 @@ def elf_vectors(board, board_dir):
                 if full or k == i % 2:
                     runs.append((name, line, line + n, "W" in kind))
         if "X" in kind:
-            runs.append((name, "an index outside", "index %s 0x7fff" % n, "W" in kind))
+            runs.append((name, "an index outside", "index %s" % n, "W" in kind))
     f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
     t0 = time.monotonic()
     wrong = []

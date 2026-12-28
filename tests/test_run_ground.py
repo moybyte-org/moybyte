@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from runtime import glass_binding, moy_wasm
+from runtime import glass_binding, moy_wasm, ui_draw
 from runtime.editors import blocks as B
 from tools import wat
 from ws_helpers import no_unlock_banner, select_on_home
@@ -39,6 +39,8 @@ class Banded:
                 ("moy_glass_host_banded_last", [], ctypes.c_int),
                 ("moy_glass_host_banded_spare", [], ctypes.c_int),
                 ("moy_glass_host_banded_bare", [], ctypes.c_int),
+                ("moy_glass_host_banded_keys", [], ctypes.c_int),
+                ("moy_glass_host_banded_unkey", [], ctypes.c_int),
                 ("moy_glass_host_banded_copies", [], ctypes.c_int),
                 ("moy_glass_host_log", [], ctypes.c_char_p)):
             fn = getattr(lib, name)
@@ -84,6 +86,12 @@ class Banded:
     @property
     def run_bare(self):
         return bool(self.lib.moy_glass_host_banded_bare())
+
+    def run_keys(self):
+        return bool(self.lib.moy_glass_host_banded_keys())
+
+    def run_unkey(self):
+        return bool(self.lib.moy_glass_host_banded_unkey())
 
     def run_cover(self):
         return self._run(1)
@@ -468,6 +476,108 @@ def test_the_fps_chip_over_a_game_leaves_no_trace_and_costs_no_copy(play, lang, 
     x0, y0, x1, y1 = _where(frames(4)[3], want[33])
     ws.show_fps = ws.perf_hud = False
     _same(frames(10)[2:], want[36:])
+
+
+def test_the_fps_chip_over_a_compiled_games_frame_leaves_it_in_the_carts_memory(play):
+    """The frame goes to the glass from the cart's memory, the chip a patch
+    over it; one the system canvas refuses is written whole and leaves the
+    game's own picture without the chip."""
+    from test_frame_handoff import FakeCartFrame, _spy
+    ws, comp, frames = play("py", PY["ground"], "two")
+    ws.show_fps = True
+    frames(12)
+    cf = ws.run.cart_frame = FakeCartFrame()
+    calls = _spy(ws)
+    n = comp.copies
+    for _ in range(3):
+        cf.owed = True
+        cf.log.clear()
+        frames(1)
+        assert calls[-1][0] == "present" and calls[-1][-1] == 1
+        assert "settle" not in cf.log and cf.log[-1] == "presented"
+    assert comp.copies == n
+    # no frame in its memory: the chip is stamped as on any game's picture
+    cf.log.clear()
+    frames(2)
+    assert calls[-1] == ("composite",) and "presented" not in cf.log
+    # refused
+    _spy(ws, took=False)
+    ws.wm._pf_for = None
+    cf.owed = True
+    cf.log.clear()
+    frames(1)
+    assert ("settle", False) in cf.log and cf.rides is False
+    cf.owed = True
+    cf.log.clear()
+    frames(1)
+    assert cf.log[0] == "settle"
+    ws.run.cart_frame = None
+
+
+@pytest.mark.parametrize("lang,name", [("py", "cls"), ("lua", "cls"), ("py", "layerall"),
+                                       ("wasm", "cls"), ("py", "once"), ("py", "late")])
+def test_the_on_screen_keyboard_over_a_game_costs_no_copy_where_it_paints_it_all(play, lang, name):
+    """And leaves no trace over one that adds to its picture."""
+    src = _source(lang, name)
+    want = play(lang, src, "own")[2](40)
+    ws, comp, frames = play(lang, src, "two")
+    _same(frames(4), want)
+    ws.osk.sync = lambda typing: None   # the test shows and hides it
+    ws.osk._show(0)
+    assert "osk" in [y.id for y in ws.wm.draw_stack()]
+    n = None
+    for i in range(4, 30):
+        x0, y0, x1, y1 = _where(frames(1)[0], want[i])
+        assert y0 >= ws.osk.rect[1], (i, y0)
+        if i == 14:
+            n = comp.copies
+    if name not in ("once", "late"):
+        assert comp.copies == n
+    ws.osk._hide()
+    _same(frames(8)[1:], want[31:])
+
+
+def _keyed(play, src, n):
+    """The console with the keyboard over `src`'s game, `n` frames in."""
+    ws, comp, frames = play("py", src, "two")
+    frames(4)
+    ws.osk.sync = lambda typing: None   # the test shows and hides it
+    ws.osk._show(0)
+    frames(n - 4)
+    return ws, comp, frames
+
+
+@pytest.mark.parametrize("kind", ("touch", "pad"))
+def test_the_keyboard_is_off_a_game_that_stopped_painting_once_it_is_hidden(play, monkeypatch, kind):
+    """A last page drawn once, under it: the page's ground takes its rows. A
+    pad's key has a ring round it, past the keyboard's top."""
+    monkeypatch.setattr(ui_draw, "input_kind", lambda *a: kind)
+    page = ("n = 0\ndef _draw():\n    global n\n    n += 1\n    if n < 20:\n        cls(n % 3 + 1)\n"
+            "    elif n == 20:\n        cls(2)\n        print('over', 40, 40, 7)\n")
+    want = play("py", page, "own")[2](40)
+    ws, comp, frames = _keyed(play, page, 30)
+    assert (ws.osk.highest < ws.osk.rect[1]) == (kind == "pad")
+    ws.osk._hide()
+    _same(frames(8), want[30:])
+
+
+@pytest.mark.parametrize("name", ("cls", "stops"))
+def test_the_pause_card_does_not_stand_on_the_keyboard(play, name):
+    def paused(ws, frames):
+        ws.sys_canvas.sync_back()
+        ws.pause.show()
+        return frames(6)
+
+    ws, comp, frames = play("py", PY[name], "two")
+    frames(30)
+    want = paused(ws, frames)
+    ws, comp, frames = _keyed(play, PY[name], 30)
+    ws.osk._hide()
+    got = paused(ws, frames)
+    if name == "stops":                 # the rows it lost are its page's ground
+        top = 2 * W * ws.osk.rect[1]
+        got, want = [g[:top] for g in got], [w[:top] for w in want]
+    _same(got[1:], want[1:])
 
 
 @pytest.mark.parametrize("name", list(LUA))

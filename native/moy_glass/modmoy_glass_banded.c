@@ -119,8 +119,13 @@ static bool banded_differ(void *ctx, int a, int b, int phase, int skip_y, int sk
 
 // The compositor a run's frame was last begun on: a cover that comes from the
 // run's own C (a Lua or a compiled cart's cls) names only the pixels it draws
-// into.
+// into. It is the VM's object, and a compiled run goes on covering with the VM
+// down (native/moy_play/moy_play_stop.c).
 static glass_banded_obj_t *s_run;
+
+void glass_banded_vm_stop(void) {
+    s_run = NULL;
+}
 
 uint16_t *moy_glass_k_cover(const uint16_t *px) {
     glass_banded_obj_t *c = s_run;
@@ -242,7 +247,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(banded_back_obj, banded_back);
 // buffer drawn into from there: run_frame(y, h) begins it, the pointer stamped
 // in those rows of the last picture (0, 0: nowhere), `run_ahead` then whether
 // the buffer is a copy of that picture; `run_bare`, whether the run's last
-// frames added to theirs; run_cover() is asked
+// frames added to theirs; run_keys() is asked before the on-screen keyboard is
+// drawn and run_unkey() once it is gone (moy_present.h); run_cover() is asked
 // before something paints over all of it, run_over(sure) before the console
 // draws over it, run_shell() for a frame that is not a run's. run_spare():
 // whether the buffer drawn into holds nothing anybody will read.
@@ -264,6 +270,16 @@ static mp_obj_t banded_run_over(mp_obj_t self_in, mp_obj_t sure) {
     return banded_back(self_in);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(banded_run_over_obj, banded_run_over);
+
+static mp_obj_t banded_run_keys(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_banded_keys(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(banded_run_keys_obj, banded_run_keys);
+
+static mp_obj_t banded_run_unkey(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_banded_unkey(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(banded_run_unkey_obj, banded_run_unkey);
 
 static mp_obj_t banded_run_shell(mp_obj_t self_in) {
     moy_banded_shell(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b);
@@ -587,6 +603,8 @@ static const mp_rom_map_elem_t banded_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_run_cover), MP_ROM_PTR(&banded_run_cover_obj) },
     { MP_ROM_QSTR(MP_QSTR_run_over), MP_ROM_PTR(&banded_run_over_obj) },
     { MP_ROM_QSTR(MP_QSTR_run_shell), MP_ROM_PTR(&banded_run_shell_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_keys), MP_ROM_PTR(&banded_run_keys_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_unkey), MP_ROM_PTR(&banded_run_unkey_obj) },
     { MP_ROM_QSTR(MP_QSTR_run_spare), MP_ROM_PTR(&banded_run_spare_obj) },
     { MP_ROM_QSTR(MP_QSTR_last_buffer), MP_ROM_PTR(&banded_last_buffer_obj) },
 };

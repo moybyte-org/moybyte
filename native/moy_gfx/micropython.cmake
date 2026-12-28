@@ -57,4 +57,10 @@ target_include_directories(usermod_moy_gfx INTERFACE
 # memory, so it is set here, once, for the whole module.
 target_compile_definitions(usermod_moy_gfx INTERFACE MOY_PIXEL_RGB565=1)
 
+# moy_gfx_dma.c has the numbers a memory-to-memory pair may go by.
+if(IDF_TARGET STREQUAL "esp32s3")
+    target_link_options(usermod_moy_gfx INTERFACE
+        "-Wl,--wrap=gdma_get_free_m2m_trig_id_mask")
+endif()
+
 target_link_libraries(usermod INTERFACE usermod_moy_gfx)

@@ -673,7 +673,9 @@ class BarLayer:
         # that bar's coordinates).
         self.focus = None
         self.focus_where = None
-        self._page_at = [None, None, None]      # the bar the page draws: where, its rect, its cells
+        self._page_at = [None, None, None, 0]
+        # ^ the bar the page draws: where, its rect, its cells, and the battery's
+        # state, read here since its canvas draws deep in the stack
         self._plate_at = [None, 0, 0, 0, None]  # the system plate's box: the cells, the bar's x, y, h
         self.focus_item = None
         self._items_lgen = -1         # the status items' count the packing holds
@@ -1751,7 +1753,7 @@ class BarLayer:
         ws = self.ws
         L = ws.layout
         at = self._page_at
-        at[0], at[1], at[2] = where, bar, cells
+        at[0], at[1], at[2], at[3] = where, bar, cells, self._battery_state()
         paint = self._page_painter
         if paint is None:
             paint = self._page_painter = self._page_paint
@@ -1767,13 +1769,13 @@ class BarLayer:
         if not _paged(edge, cells):
             _bar_engine.draw_shaped(cv, ws.theme_colors, bar, edge, cells, L.cs, L.fs, cw or L.clock_w,
                                     sys_w, n_items, ws.wifi_state(), self.clock_text(),
-                                    self._battery_state() != 0, self._title(where), self.show_x(where),
+                                    at[3] != 0, self._title(where), self.show_x(where),
                                     clip, self._wins())
             return
         f = self.focus_item
         focus = self._page_stop(where, f) if f is not None and self.focus_where == where else None
         _bar_engine.draw(cv, ws.theme_colors, bar, names, L.cs, L.fs, cw or L.clock_w, sys_w,
-                         n_items, ws.wifi_state(), self.clock_text(), self._battery_state() != 0,
+                         n_items, ws.wifi_state(), self.clock_text(), at[3] != 0,
                          clip, self._wins(), focus,
                          _SL_SCREENS[0] if "screens" in names else ())
 
@@ -2002,7 +2004,7 @@ class BarLayer:
                     my0, my1 = max(top, iy - (3 * fs) // 2), min(top + h, iy + side + (3 * fs) // 2)
                     _ui_draw.current(cv, self.ws.theme_colors, (mx0, my0, mx1 - mx0, my1 - my0),
                                      r=5 * fs, fs=fs, keep=True)
-                self._battery_glyph(cv, gx, gy, iw, self._battery_state())
+                self._battery_glyph(cv, gx, gy, iw, at[3])
         finally:
             if ox or oy:
                 cv.camera(0, 0)
@@ -2202,22 +2204,22 @@ class BarLayer:
         body, its nub) scaled to `iw`."""
         th = self.ws.theme_colors
         ink = th["danger"] if st == 1 else th["chrome_ink"]
-
-        def p(v):
-            return (v * iw + 7) // 15
-        t, bw, bh = max(1, p(1)), p(13), p(8)
+        p = []                  # (a list, no call: this draws deep in the stack)
+        for v in range(16):
+            p.append((v * iw + 7) // 15)
+        t, bw, bh = max(1, p[1]), p[13], p[8]
         cv.rect(x, y, bw, t, ink)
         cv.rect(x, y + bh - t, bw, t, ink)
         cv.rect(x, y, t, bh, ink)
         cv.rect(x + bw - t, y, t, bh, ink)
-        cv.rect(x + bw, y + p(3), p(15) - bw, p(5) - p(3), ink)
+        cv.rect(x + bw, y + p[3], p[15] - bw, p[5] - p[3], ink)
         if st == 1:
-            cv.rect(x + p(2), y + p(2), p(4) - p(2), p(6) - p(2), ink)
+            cv.rect(x + p[2], y + p[2], p[4] - p[2], p[6] - p[2], ink)
             return
-        cv.rect(x + p(2), y + p(2), p(11) - p(2), p(6) - p(2), th["accent"])
+        cv.rect(x + p[2], y + p[2], p[11] - p[2], p[6] - p[2], th["accent"])
         cut = th.get("bar", 0)
         for dx, dy in _BOLT:
-            cv.rect(x + p(7 + dx), y + p(4 + dy), p(8 + dx) - p(7 + dx), p(5 + dy) - p(4 + dy), cut)
+            cv.rect(x + p[7 + dx], y + p[4 + dy], p[8 + dx] - p[7 + dx], p[5 + dy] - p[4 + dy], cut)
 
     def _status_x(self, r, n, game=False):
         """(x of the first icon, icon side, stride) of the `n` icons of

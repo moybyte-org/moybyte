@@ -1061,6 +1061,9 @@ class CartFrame:
     # The bytes a frame of the game's own size asked the front for
     # (desktop_spine._front_binder): None until the run's first bind.
     wide = None
+    # Whether the system canvas takes the run's frames (Workstation.
+    # _composite_game): False from the first one it refused.
+    rides = True
 
     def __init__(self, w, h):
         self.w = w
@@ -1231,6 +1234,7 @@ def _cart_frame(w, h):
     f.nrects = 0
     f.kept_off = 0
     f.fmt = 0
+    f.rides = True
     return f
 
 
