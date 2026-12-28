@@ -262,7 +262,7 @@ def _update_check():
             'label': ws.updater.version_label(), 'version': moy_ota.FIRMWARE_VERSION,
             'channel': ws.toggles.ota_channel(), 'keys': len(moy_net.ota_keys())}
 """
-FULL = "bool(ws.wm._focus_win().full())"         # no window of a fullscreen board's: None
+FULL = "bool(ws.wm.windows[ws.wm.focus_key].full())"         # no window of a fullscreen board's: None
 RADIO = "__import__('moy_c6').shim_version()"
 
 
