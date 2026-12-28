@@ -15,7 +15,8 @@
 // the picture it brought (0 where none), are the ones of a build with no
 // thread that draws the same frames; the picture shown must stand while the
 // next is drawn. GEN_MATCH=1 has the update run them itself, as in a match, and
-// GEN_HALF=1 the same, each second frame drawn as the thread does.
+// GEN_EVERY=N the same, one frame of an update drawn and that N after the last
+// at the soonest: with 1 the thread's own, which is never late here.
 // GEN_QUIET=1 prints none of them, GEN_RAM=N the first N words of the 68000's
 // RAM at the end, GEN_PPM=FILE writes the last picture, and GEN_PCM=FILE the
 // sound, as the console was given it.
@@ -359,11 +360,11 @@ static uint64_t picture(void) {
 // An update with no thread that draws the frames the emulator's own would:
 // a line's sprites leave a word for the next, so a picture is of the frames
 // that were drawn before it too.
-static void half_update(int n) {
+static void every_update(int n, unsigned every) {
     static unsigned since;
     read_pads();
     for (int one = 0; n-- > 0;) {       // and one an update, which takes no more
-        int shown = ++since >= 2 && !one;
+        int shown = ++since >= every && !one;
         since = shown ? 0 : since;
         one |= shown;
         play(shown);
@@ -415,12 +416,12 @@ int main(int argc, char **argv) {
         g_even = g_ahead;
     }
 #endif
-    int half = getenv("GEN_HALF") != NULL;
+    unsigned every = getenv("GEN_EVERY") != NULL ? (unsigned)atoi(getenv("GEN_EVERY")) : 0;
     for (g_update = 0; g_ready && g_update < updates; g_update++) {
         uint32_t had = g_newest;
         g_picture = NULL;
-        if (half) {
-            half_update(moy_rg_frames(dt, g_rate));
+        if (every) {
+            every_update(moy_rg_frames(dt, g_rate), every);
         } else {
             update(dt);
         }
@@ -438,7 +439,7 @@ int main(int argc, char **argv) {
             newest();
         }
 #endif
-        if ((!g_ahead && !half) || g_newest != had) {
+        if ((!g_ahead && !every) || g_newest != had) {
             draw();
         }
         if (!quiet) {
