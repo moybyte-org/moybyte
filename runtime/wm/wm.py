@@ -205,7 +205,7 @@ class FullscreenStackWM:
         """Whether what shows was opened from run `pid`, or is it: in full
         screen everything until the home, on the desk what stands on the
         glass that run's app covered."""
-        return not self.top_is("launcher")
+        return not self.ws.home.shown()
 
     # -- the two modes (docs/theme_and_shell_2026-11.md §8.1) ----------------------
 

@@ -1169,11 +1169,23 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "    \"buttons\": {\"primary\": {\"shape\": \"circle\"}, \"tonal\": {\"shape\": \"circle\"}},\012"
     "    \"light\": {\012"
     "      \"disabled\": \"#9a968d\",\012"
+    "      \"junior\": {\012"
+    "        \"when\": [\"#fde9b6\", \"#b87a08\", \"#22211f\"], \"move\": [\"#cfe7ff\", \"#1f6fd6\", \"#22211f\"],\012"
+    "        \"sound\": [\"#fad0e3\", \"#c43576\", \"#22211f\"], \"look\": [\"#e2daff\", \"#5c42d6\", \"#22211f\"],\012"
+    "        \"world\": [\"#c4eedd\", \"#137a56\", \"#22211f\"], \"time\": [\"#fbd6bd\", \"#c45318\", \"#22211f\"],\012"
+    "        \"play\": [\"#18804c\", \"#11633a\", \"#ffffff\"], \"plate\": [\"#e0d8c8\", \"#c86040\", \"#22211f\"]\012"
+    "      },\012"
     "      \"win\": {\"body\": \"#efe8dc\"}, \"shadow\": [\"soft\", \"#8b7a5c\", 0.2, 8, 3], \"card\": {\"cast\": true},\012"
     "      \"buttons\": {\"primary\": {\"fill\": \"#c86040\", \"ink\": \"#fff6ea\", \"border\": [0, \"#fff6ea\"]}, \"normal\": {\"fill\": \"#fffbf0\", \"ink\": \"#22211f\", \"border\": [0, \"#22211f\"]}, \"tonal\": {\"fill\": \"#c86040\", \"ink\": \"#fff6ea\", \"border\": [0, \"#fff6ea\"]}}\012"
     "    },\012"
     "    \"dark\": {\012"
     "      \"disabled\": \"#646463\",\012"
+    "      \"junior\": {\012"
+    "        \"when\": [\"#332a1c\", \"#f2c15a\", \"#cdbfa9\"], \"move\": [\"#192b47\", \"#6eb8ff\", \"#cdbfa9\"],\012"
+    "        \"sound\": [\"#3a1f34\", \"#f085b8\", \"#cdbfa9\"], \"look\": [\"#2a224a\", \"#b6a8f7\", \"#cdbfa9\"],\012"
+    "        \"world\": [\"#15302c\", \"#58d6a8\", \"#cdbfa9\"], \"time\": [\"#38231c\", \"#f29663\", \"#cdbfa9\"],\012"
+    "        \"play\": [\"#2aa86e\", \"#58d6a8\", \"#0b1a14\"], \"plate\": [\"#343840\", \"#a05038\", \"#cdbfa9\"]\012"
+    "      },\012"
     "      \"win\": {\"body\": \"#101418\"}, \"shadow\": null, \"picture_dim\": 0.2,\012"
     "      \"buttons\": {\"primary\": {\"fill\": \"#a05038\", \"ink\": \"#efe0ca\", \"border\": [0, \"#efe0ca\"]}, \"normal\": {\"fill\": \"#1c2028\", \"ink\": \"#cdbfa9\", \"border\": [0, \"#cdbfa9\"]}, \"tonal\": {\"fill\": \"#a05038\", \"ink\": \"#efe0ca\", \"border\": [0, \"#efe0ca\"]}}\012"
     "    }\012"
@@ -1231,10 +1243,22 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "    \"buttons\": {\"primary\": {\"shape\": \"round\", \"r\": 1}, \"normal\": {\"shape\": \"round\", \"r\": 1}, \"tonal\": {\"shape\": \"round\", \"r\": 1}, \"danger\": {\"shape\": \"round\", \"r\": 1}},\012"
     "    \"light\": {\012"
     "      \"disabled\": \"#938f88\",\012"
+    "      \"junior\": {\012"
+    "        \"when\": [\"#fde9b6\", \"#b87a08\", \"#181818\"], \"move\": [\"#cfe7ff\", \"#1f6fd6\", \"#181818\"],\012"
+    "        \"sound\": [\"#fad0e3\", \"#c43576\", \"#181818\"], \"look\": [\"#e2daff\", \"#5c42d6\", \"#181818\"],\012"
+    "        \"world\": [\"#c4eedd\", \"#137a56\", \"#181818\"], \"time\": [\"#fbd6bd\", \"#c45318\", \"#181818\"],\012"
+    "        \"play\": [\"#18804c\", \"#11633a\", \"#ffffff\"], \"plate\": [\"#d9d3c7\", \"#d0402c\", \"#181818\"]\012"
+    "      },\012"
     "      \"buttons\": {\"primary\": {\"fill\": \"#d0402c\", \"ink\": \"#f7f3ea\", \"border\": [0, \"#f7f3ea\"]}, \"normal\": {\"fill\": \"#f4f0e4\", \"ink\": \"#181818\", \"border\": [1, \"#181818\"]}, \"tonal\": {\"fill\": \"#f4f0e4\", \"ink\": \"#181818\", \"border\": [3, \"#d0402c\"]}}\012"
     "    },\012"
     "    \"dark\": {\012"
     "      \"disabled\": \"#60594f\",\012"
+    "      \"junior\": {\012"
+    "        \"when\": [\"#332a1c\", \"#f2c15a\", \"#c3b498\"], \"move\": [\"#192b47\", \"#6eb8ff\", \"#c3b498\"],\012"
+    "        \"sound\": [\"#3a1f34\", \"#f085b8\", \"#c3b498\"], \"look\": [\"#2a224a\", \"#b6a8f7\", \"#c3b498\"],\012"
+    "        \"world\": [\"#15302c\", \"#58d6a8\", \"#c3b498\"], \"time\": [\"#38231c\", \"#f29663\", \"#c3b498\"],\012"
+    "        \"play\": [\"#2aa86e\", \"#58d6a8\", \"#0b1a14\"], \"plate\": [\"#282420\", \"#8f3527\", \"#c3b498\"]\012"
+    "      },\012"
     "      \"picture_dim\": 0.4,\012"
     "      \"buttons\": {\"primary\": {\"fill\": \"#8f3527\", \"ink\": \"#d8c9ac\", \"border\": [0, \"#d8c9ac\"]}, \"normal\": {\"fill\": \"#101010\", \"ink\": \"#c3b498\", \"border\": [1, \"#5c5446\"]}, \"tonal\": {\"fill\": \"#101010\", \"ink\": \"#c3b498\", \"border\": [3, \"#8f3527\"]}}\012"
     "    }\012"
@@ -1250,7 +1274,7 @@ const int moy_theme_n_parts = MOY_THEME_PARTS;
 const int moy_theme_n_states = MOY_THEME_STATES;
 const int moy_theme_n_font_roles = MOY_THEME_FONT_ROLES;
 const int moy_theme_n_homes = MOY_THEME_HOMES;
-const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 5297, 6082, 3322, 3313};
+const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 5297, 6082, 4132, 4123};
 
 // themes/tiny5.fnt
 static const uint8_t font_0[682] = {
