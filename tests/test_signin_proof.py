@@ -261,7 +261,8 @@ def test_a_withdrawn_older_version_put_back_on_the_card_is_signed_out(A, T, tmp_
     signin.vouch(ID, v[0])
     signin.vouch(ID, v[1])
     for has, want in ((v[0], P_CHECKED), (v[1], P_OTHER)):     # the record names what is on the shelf
-        inst.op = lambda fn: {"house.moy": {"index": "u", "id": ID, "version": 2, "files":
+        inst.op = lambda fn: {"bad.moy": {"index": "u", "id": ID, "version": 2, "files": {"main.lua": "zz"}},
+                              "house.moy": {"index": "u", "id": ID, "version": 2, "files":
                                             {n: h for n, h in has.items()}}}  # noqa: B023
         assert pkg.revocations(inst, {"u": {ID: [1]}}) == []
         _put(A, tmp_path / "v0")
