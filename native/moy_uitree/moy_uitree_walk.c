@@ -1750,6 +1750,15 @@ static int col_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int m
     return h;
 }
 
+// Whether foot `k` stands under a shown group of size="large": it is large with it.
+static int foot_large(uit_t *e, int k)
+{
+    KIDS(NODE(k)->parent, g)
+    if (NODE(g)->kind == UIT_GROUP && (NODE(g)->nbtn & GR_LARGE) && uit_shown(e, g, -1, -1))
+        return 1;
+    return 0;
+}
+
 // What a group of size="large" draws through, or a dialog of a look with large ones: the frame's sink with `large` set, or `s` itself.
 // large_off undoes it, `was` what the context answered.
 typedef struct {
@@ -1763,6 +1772,7 @@ static const moy_ui_sink_t *large_on(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     l->was = -1;
     int want = NODE(k)->kind == UIT_GROUP    ? NODE(k)->nbtn & GR_LARGE
                : NODE(k)->kind == UIT_DIALOG ? moy_ui_depth()->large_dialogs
+               : NODE(k)->kind == UIT_FOOT   ? foot_large(e, k)
                                              : 0;
     if (!want || s->large)
         return s;
@@ -4058,14 +4068,29 @@ static int foot_line(uit_t *e, int k)
     return line * e->fs + ((e->flags & UIT_F_DESK) ? 8 : 4 * e->fs);
 }
 
-// How tall the foot's buttons stand: under the board's tap floor a finger's.
+// How tall the foot's buttons stand: under the board's tap floor a finger's, a large one's
+// (`foot_large`) from standing.
 static int foot_btn_h(uit_t *e, int k)
 {
     int h = (e->flags & UIT_F_DESK) ? 30 : 20 * e->fs;
+    if (foot_large(e, k))
+        return MOY_UI_LARGE_CTL * ((e->flags & UIT_F_DESK) ? 2 : e->fs);
     KIDS(k, g)
     if (e->tap && h < MOY_UI_TAP_CTL && NODE(g)->kind == UIT_BUTTON && placed_shown(e, g, -1, -1))
         return MOY_UI_TAP_CTL;
     return h;
+}
+
+// Over and under its buttons.
+static int foot_pad(uit_t *e, int k)
+{
+    return (e->flags & UIT_F_DESK) ? 7 : foot_large(e, k) ? 6 * e->fs : e->fs;
+}
+
+// Beside each of them, and at the glass's edge: clear of the focused one's ring.
+static int foot_gap(uit_t *e, int k)
+{
+    return moy_ui_mark_reach(MOY_UI_ITEM_CELL) * e->fs + (foot_large(e, k) ? 12 : 4) * e->fs;
 }
 
 // The page's shown foot (`_foot_of`): at its root, or in the shown case of a switch there.
@@ -4208,7 +4233,8 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
 {
     int desk = (e->flags & UIT_F_DESK) != 0, fs = e->fs;
     int32_t x = e->foot_r[0], y = e->foot_r[1], w = e->foot_r[2], h = e->foot_r[3];
-    int fh = foot_btn_h(e, k), pad = desk ? 7 : fs, m = desk ? 16 : 4 * fs;
+    int fh = foot_btn_h(e, k), pad = foot_pad(e, k), m = desk ? 16 : 4 * fs;
+    int gap = foot_gap(e, k), edge = m > gap ? m : gap;
     int by = y + h - fh - pad;
     if (NODE(k)->lit == 2) {            // a band: its rows edge to edge on the alternate surface
         int32_t r[4] = {x, y, w, h};
@@ -4239,10 +4265,13 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
     if (!NODE(k)->lit) {
         // the end look: its buttons at their natural widths at its end, its labels before them;
         // on the desk under a rule where it holds buttons
-        int gap = desk ? 8 : 4 * fs;
-        int32_t bw[16], bx = x + w - m;
+        int32_t bw[16], bx = x + w - edge;
+        large_t big;
+        s = large_on(e, c, s, k, &big);
         for (int i = 0; i < nb; i++) {
             bw[i] = button_w(e, c, s, btn[i], model, row);
+            if (s->large && bw[i] < 72 * (desk ? 1 : fs))
+                bw[i] = 72 * (desk ? 1 : fs);   // a finger's from standing, "No" too
             bx -= bw[i] + (i ? gap : 0);
         }
         if (nb && desk)
@@ -4258,6 +4287,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
             draw(e, c, s, btn[i], model, row);
             bx += bw[i] + gap;
         }
+        large_off(e, c, &big);
         return;
     }
     int lab = foot_label(e, k);
@@ -4267,15 +4297,18 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
     }
     if (!nb)
         return;
-    int32_t r[4] = {x + m, by, w - 2 * m, fh}, cells[16][4];
+    int32_t r[4] = {x + edge, by, w - 2 * edge, fh}, cells[16][4];
     if (nb == 1)
         memcpy(cells[0], r, sizeof r);
     else
-        moy_ui_split(r, nb, desk ? 8 : 4 * fs, 1, cells, 16);
+        moy_ui_split(r, nb, gap, 1, cells, 16);
+    large_t big;
+    s = large_on(e, c, s, k, &big);
     for (int i = 0; i < nb; i++) {
         moy_ui_api_at(c, cells[i][0], cells[i][1], cells[i][2], cells[i][3]);
         draw(e, c, s, btn[i], model, row);
     }
+    large_off(e, c, &big);
 }
 
 // -- a row of the page's flow ---------------------------------------------------------------
@@ -9177,9 +9210,9 @@ band:
             e->scratch.n = mark;
             uit_buf_free(&lines);
         }
-        int32_t fh = foot_stacked(e, e->foot), desk = (flags & UIT_F_DESK) != 0;
-        int32_t dh = fh ? fh + (NODE(e->foot)->lit == 2 ? 0 : desk ? 14 : 2 * fs)
-                        : foot_btn_h(e, e->foot) + (desk ? 14 : 2 * fs) + foot_line(e, e->foot);
+        int32_t fh = foot_stacked(e, e->foot);
+        int32_t dh = fh ? fh + (NODE(e->foot)->lit == 2 ? 0 : 2 * foot_pad(e, e->foot))
+                        : foot_btn_h(e, e->foot) + 2 * foot_pad(e, e->foot) + foot_line(e, e->foot);
         if (moy_ui_api_dock(c, dh, got)) {
             memcpy(e->foot_r, got, sizeof got);
             e->rect[3] = got[1] - e->rect[1] > 0 ? got[1] - e->rect[1] : 0;
