@@ -23,6 +23,9 @@ again afterwards.
 What is on the console's own USB port stays: whoever holds the cable holds
 the console.
 
+Until it is over the glass stays lit (`IdleLadder.stay`), as if touched; every
+step but the last has its own time.
+
 The kernel's work goes on without the page: an access token is made again
 while an app wants it, a sign-in nobody said yes to is taken back
 (`moy_token_tick`), from a timer of the shell's that is gone while there is
@@ -247,6 +250,9 @@ class SignIn:
         ssh_service.shut(self.ws, on)
 
     def _on_beat(self):
+        lad = getattr(self.ws, "idle_ladder", None)
+        if lad is not None and self.step != "over":
+            lad.stay()                  # the person types on their phone
         if "signin" not in self.ws.wm.stack.kinds():
             self.leave()                # Home, a window closed: nobody said yes
         elif self.poll():
@@ -333,7 +339,7 @@ class SignIn:
         if rc < 0:
             return self._over(_WHY[W_KEEP])
         left = _N.signin_text(TEXT_LEFT)
-        self._over("%s now moves your home as %s.%s%s" % (
+        self._over("%s can now control your home, as %s.%s%s" % (
             self.title, self.user,
             " The token you had typed before is still in the console's memory: delete it in your user's profile." if rc else "",
             " %s no longer answers and may still know an old sign-in of this console: delete it there." % left if left else ""),
