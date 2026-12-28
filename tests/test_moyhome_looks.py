@@ -273,10 +273,9 @@ def test_the_setup_is_a_finger_high_at_text_size_1(small):
     small.frames(30)
     small.at(.5, 284)
     assert _title() == "Moy Home"
-    connect = small.keys(.1)[-1]
-    _all_a_finger([connect], 1)
-    boxes = small.keys(1 - 34 / small.w)[:2]            # the address's box and the token's, a row each
-    assert boxes[1][0] - boxes[0][0] >= FINGER
+    print(small.keys(.1), small.keys(1 - 34 / small.w))
+    connect, *others = small.keys(.1)[-3:]              # and the phone, and another token
+    _all_a_finger([connect, *others], 3)
     small.at(.1, connect[0] + 20)
     assert until(small, lambda: _title() == "Your home", 20.0), (
         _title(), small.value("setup_now()"))

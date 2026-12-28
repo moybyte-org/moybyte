@@ -230,7 +230,9 @@ ended. What it does not stop: whatever already runs in the shell's Python, a
 program left running from a terminal or a Python cart (§2), can call that yes
 itself; and the home itself lets any of its users control every device, and an
 app make a long-lived token of its own there, which signing out here does not
-end.
+end. The console takes no administrator's account; a token somebody types is an
+app's own business, and Moy Home asks the home whose it is, refuses an
+administrator's, and says so once of one it was given before it asked.
 
 Whose sign-in it is hangs on the scripts a process loads
 (`native/moy_net/moy_proof.h`): the loaders hash the bytes they run, and the

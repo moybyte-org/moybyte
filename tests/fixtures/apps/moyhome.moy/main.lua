@@ -26,7 +26,8 @@ ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      lost = "No connection to your home. Trying again.",
                      wifi = "This console has no Wi-Fi. Trying again.",
-                     refused = "Your home no longer takes this screen's token." })
+                     refused = "Your home no longer takes this screen's token.",
+                     out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." })
 ui.labels("LIGHT", { day = "Day", night = "Night", hour = "By hour" })
 local STATE = {
     time = "", date = "", date_short = "", none = "",
@@ -40,7 +41,7 @@ local STATE = {
     moving = true, painted = false, -- whether it moves, and whether the look has one
     looks = ui.model { key = "id", id = "", name = "", says = "", pic = ui.IMAGE }, worn = "",
     light = ui.enum("day", "night", "hour", { init = "hour" }),
-    link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", { init = "setup" }),
+    link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", "out", { init = "setup" }),
     roam = false,                   -- on one of the three places, nothing over it
     -- asking
     question = "", asked = "", answer = "", waiting = "", said = ui.enum("ask", "wait", "told", { init = "ask" }),
@@ -52,6 +53,7 @@ local STATE = {
     comes = true,                   -- whether it comes back by itself
     -- the setup
     address = "http://", token = "", trouble = "", fresh = false,
+    offer = ui.enum("sign", "signed", "typed", "typing", { init = "sign" }),   -- what Setup has a key for
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
     talkers = ui.model { key = "id", id = "", name = "", on = false }, talker = "-",
@@ -1580,6 +1582,12 @@ local function keep_things()
     prefs.set("things", out)
 end
 
+-- How this screen is let in: by a sign-in the console keeps (moybyte.sign_in), or by a token that
+-- was typed in. A sign-in stands as moybyte.signed_in says, and the console renews it only while it
+-- is asked how.
+local OUT, WORKS, RENEWED, ENDED = 0, 1, 2, 3
+local signed = false                    -- the source stands on a sign-in
+local function let_in() return moybyte.signed_in("home") or OUT end      -- (nil where the person forbade it)
 local function connect()
     local talker, all = prefs.get("talker"), { table.unpack(have.lamps) }
     for _, room in ipairs(have.rooms) do
@@ -1589,6 +1597,7 @@ local function connect()
     for _, id in ipairs(have.players) do all[#all + 1] = id end
     for _, id in ipairs(have.warns) do all[#all + 1] = id end
     if src then src:close() end
+    signed = let_in() ~= OUT
     src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,
                           talker = type(talker) == "string" and talker or nil })
 end
@@ -1596,7 +1605,7 @@ end
 function home_now() return { rooms = have.rooms, lights = lights, word = s.word, sky = have.sky, shown = s } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
-    return ("%s, %s; %s, %s ms"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0)
+    return ("%s, %s; %s, %s ms; %s"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0, s.offer)
 end
 
 -- What was chosen the last time, by its id, `n` its place.
@@ -1626,11 +1635,76 @@ local function ask_news()
     end)
 end
 
+local waits, was_let                    -- a sign-in the person was sent to; how it stood
+local shut_out, tried, renews           -- since when the home refused one; tried again since; the console makes it new
+local typed_new = false                 -- a token nobody asked about yet
+local admin = "ask"                     -- whether a token typed long ago is an administrator's: "ask", "asked", "tell"
+local ADMIN = "That's an admin account. This screen needs a normal one. In Home Assistant, open Settings, then "
+    .. "People, and add a person for this screen who can log in, with Administrator turned off."
+local function offered()
+    local is = let_in()
+    s.offer = (is == WORKS or is == RENEWED) and "signed" or moybyte.secret_has("home") == 1 and "typed" or "sign"
+end
+-- The console makes a sign-in new that the home's line refused. The home counts what it refused and
+-- shuts an address out, so one that isn't new is tried a second time after five minutes.
+local function let_in_again()
+    local is = let_in()
+    if waits then
+        if is == WORKS and was_let ~= WORKS then
+            waits = nil
+            offered()
+            find_home()
+        elseif is ~= WORKS then
+            was_let = is
+        end
+    end
+    if not signed or not src then return end
+    if is ~= WORKS then renews, tried = true, false end
+    if src.link == "ok" then
+        shut_out, tried = nil, false
+    elseif src.link == "refused" then
+        shut_out = shut_out or moybyte.clock()
+    end
+    if is == WORKS and src.link ~= "ok"
+        and (renews or shut_out and moybyte.clock() - shut_out >= (tried and 300 or 5)) then
+        shut_out, tried = nil, not renews
+        connect()
+    end
+    if is == WORKS then renews = false end
+    return (is == OUT or is == ENDED) and "out" or src.link == "refused" and "lost" or nil
+end
+-- Told once: the token was typed when nobody asked whose it is.
+local function admin_said()
+    if admin == "ask" and s.link == "ok" and s.offer == "typed" then
+        admin = "asked"
+        if prefs.get("admin_told") then return end
+        src:who(function(user) if user and is_admin(user) then admin = "tell" end end)
+    elseif admin == "tell" and s.roam then
+        admin = "asked"
+        prefs.set("admin_told", true)
+        open("admin")
+    end
+end
+
 local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning" }
+-- As the console asks at a sign-in: whoever isn't plainly said to be none is one.
+function is_admin(user) return user.is_admin ~= false or user.is_owner == true end
 local function looked(list, why)
+    if list and typed_new then          -- it works; whose is it?
+        typed_new = false
+        return src:who(function(user)
+            if not (user and is_admin(user)) then return looked(list) end
+            moybyte.secret_set("home", s.address, "")
+            src:close()
+            src, s.link, s.trouble = nil, "setup", ADMIN
+        end)
+    end
     if not list then
         s.link = "setup"
-        s.trouble = why == "refused" and "Your home did not take this token."
+        s.trouble = why == "refused" and (signed and "Home Assistant didn't take this sign-in. Sign in again."
+                                          or "Your home did not take this token.")
+            or why == "DENIED" and (signed and "You signed in at another address. Sign in again for this one."
+                                    or "This token was typed for another address. Type it again.")
             or why == "ABSENT" and "This console has no Wi-Fi. Choose your network in the console's Settings, then come back and connect."
             or "No answer from " .. s.address
         return
@@ -1670,22 +1744,61 @@ local function looked(list, why)
     ui.push("found")
 end
 
-ui.action("connect", "Connect", function()
-    local address = s.address:gsub("%s", ""):gsub("/+$", "")
-    s.address, s.trouble = address, ""
-    if s.token ~= "" then
-        local ok, why = pcall(moybyte.secret_set, "home", address, "Authorization: Bearer " .. s.token)
-        s.token = ""
-        if not ok or not why then
-            s.trouble = "That address or token can't be used: " .. tostring(why)
-            return
-        end
-    end
-    if prefs.get("things") == nil then prefs.set("address", address) end     -- there again if this place is left to choose a network
+local function tidy()
+    s.address, s.trouble = s.address:gsub("%s", ""):gsub("/+$", ""), ""
+    if prefs.get("things") == nil then prefs.set("address", s.address) end   -- there again if this place is left to choose a network
+end
+function find_home()
     connect()
     s.link = "start"
     src:look(looked)
+end
+ui.action("connect", "Connect", function()
+    waits = nil
+    tidy()
+    if s.offer == "typing" then
+        if s.token == "" then
+            s.trouble = "Type the token first."
+            return
+        end
+        local kept, why = moybyte.secret_set("home", s.address, "Authorization: Bearer " .. s.token)
+        s.token = ""
+        if not kept then
+            s.trouble = why == "BAD" and "That address or token can't be used."
+                or why == "DENIED" and "This screen has a sign-in. End it first in the console's Settings, under App permissions."
+                or "This console can't keep the token."
+            return
+        end
+        typed_new = true
+    end
+    find_home()
 end, { icon = "check", when = "address", off = "grey" })
+-- The console's own page takes the glass, and `let_in_again` sees what became of it.
+local function sign_in()
+    tidy()
+    was_let = let_in()
+    local up, why = moybyte.sign_in("home", s.address)
+    waits = up == 1
+    if waits then
+        typed_new = false
+    elseif why == "DENIED" then
+        s.trouble = "Moy Home may not ask you to sign in. Allow it in the console's Settings, under App permissions."
+    elseif why == "BAD" then
+        s.trouble = "Type the address you use for Home Assistant in a browser, such as http://192.168.1.5:8123."
+    else
+        s.trouble = "The console can't sign you in right now. Try again in a moment."
+    end
+end
+ui.action("sign_in", "Sign in to Home Assistant", sign_in, { icon = "home", when = "address", off = "grey" })
+ui.action("sign_again", "Sign in again", sign_in, { when = "address", off = "grey" })
+ui.action("sign_instead", "Sign in with your phone instead", sign_in, { when = "address", off = "grey" })
+local function type_one() s.offer, s.trouble = "typing", "" end
+ui.action("type_token", "Type a token instead", type_one)
+ui.action("type_another", "Type another token", type_one)
+ui.action("no_token", "Sign in with your phone instead", function()
+    s.token, s.trouble = "", ""
+    offered()
+end)
 local function found(id)
     for _, it in ipairs(FOUND) do if it.id == id then return it end end
 end
@@ -1755,21 +1868,30 @@ ui.page("setup", function()
     end)
     ui.group("Your Home Assistant", { look = "card", size = "large", pad = GAP }, function()
         ui.field("address", { label = "Address", max = 96, hint = "http://192.168.1.5:8123" })
-        ui.field("token", { label = "Token", max = 400, secret = true, hint = "Long-lived access token" })
+        ui.field("token", { label = "Token", max = 400, secret = true, hint = "Long-lived access token", shown = "offer=typing" })
     end)
     ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
         ui.label("With this token the app can reach everything in Home Assistant, locks and garage doors too.",
-                 { wrap = "word", lines = 3, icon = "warn" })
-        ui.label("{trouble}", { wrap = "word", lines = 3, tone = "danger", shown = "trouble" })
-        ui.button("connect", { kind = "primary" })
+                 { wrap = "word", lines = 3, icon = "warn", shown = "offer=typing" })
+        ui.label("{trouble}", { wrap = "word", lines = 6, tone = "danger", shown = "trouble" })
+        ui.button("sign_in", { kind = "primary", shown = "offer=sign" })
+        ui.button("connect", { kind = "primary", shown = "offer!=sign" })
+        ui.button("sign_again", { shown = "offer=signed" })
+        ui.button("sign_instead", { shown = "offer=typed" })
+        ui.button("type_token", { shown = "offer=sign" })
+        ui.button("type_another", { shown = "offer=typed" })
+        ui.button("no_token", { shown = "offer=typing" })
         ui.label("Looking for your things\u{2026}", { shown = "link=start" })
         ui.label("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
                  { wrap = "word", lines = 3, icon = "timer", shown = "no_zone" })
+        ui.label("Make an account for this screen alone: in Home Assistant, open Settings, then People, and leave "
+                 .. "Administrator off.", { wrap = "word", lines = 4, tone = "dim" })
+        ui.label("Then sign in with your phone: this screen shows a code to scan. Your password stays on the phone.",
+                 { wrap = "word", lines = 4, tone = "dim", shown = "offer!=typing" })
+        ui.label("Sign in with that account in a browser, open its profile, then Security, and create a long-lived "
+                 .. "access token. It stays on this console and is never shown again.",
+                 { wrap = "word", lines = 5, tone = "dim", shown = "offer=typing" })
         for _, line in ipairs({
-            "Make an account for this screen alone: in Home Assistant, open Settings, then People, and leave "
-            .. "Administrator off.",
-            "Sign in with that account, open its profile, then Security, and create a long-lived access token.",
-            "The token stays on this console and is never shown again.",
             "Moy Home shows temperatures, the weather, lights and speakers. It only changes the lights and speakers "
             .. "you pick.",
             "It can warn of water, smoke and gas if you have sensors for them. That never replaces a real alarm.",
@@ -1807,12 +1929,29 @@ ui.page("found", function()
 end, { title = "Your home", shown = "page_shown" })
 
 -- What is set, behind the bar's gear.
-ui.action("again_open", "Setup", function()
+local function setup_again()
     s.trouble, open_page = "", nil
+    offered()
     ui.pop()
     ui.push("setup")
+end
+ui.action("again_open", "Setup", function()
+    setup_again()
     if news then looked(news) end
 end, { icon = "settings" })
+ui.page("admin", function()
+    ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
+        ui.label("This screen uses an admin account", { face = "title", wrap = "word", lines = 3 })
+        ui.label("Whoever has this console could change everything in your Home Assistant.", { wrap = "word", lines = 4 })
+        ui.label("A normal account is safer. In Home Assistant, open Settings, then People, and add a person for this "
+                 .. "screen who can log in, with Administrator turned off. Then sign in here as that person.",
+                 { wrap = "word", lines = 8 })
+        ui.button("admin_setup", { kind = "primary" })
+        ui.button("admin_keep")
+    end)
+end, { title = "Your account", shown = "page_shown" })
+ui.action("admin_setup", "Open Setup", setup_again)
+ui.action("admin_keep", "Leave it as it is", function() shut() end)
 ui.action("more", "Settings", function()
     open("more")
     ask_news()
@@ -1955,6 +2094,7 @@ ui.page("warning", function()
 end, { title = "Warning", shown = "page_shown" })
 
 local TICK = 250
+local let_is                    -- the word for the link a sign-in has and the source can't know
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     if sized then fit_again() end
@@ -1966,6 +2106,8 @@ ui.hook("beat", function()
     if ring then ringing() end
     beats = beats + 1
     if beats % (away and 5 or 20) == 0 then left_alone() end
+    if beats % (away and 3 or 8) == 0 then let_is = let_in_again() end
+    admin_said()
     if away then
         unseen = unseen + 1
         local line = src and src.line
@@ -1986,8 +2128,9 @@ ui.hook("beat", function()
         early = 0
         ui.cancel("soon")
         if src.r then ui.after(SOON, "soon") end
-        if s.link ~= "setup" and s.link ~= src.link then
-            s.link = src.link
+        local is = let_is or src.link
+        if s.link ~= "setup" and s.link ~= is then
+            s.link = is
             if s.link ~= "ok" and s.link ~= "start" then forget() end
         end
     end
@@ -2005,7 +2148,7 @@ ui.hook("beat", function()
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date
     end
-    local stands = (s.warned ~= "" or s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused") and "yes" or "no"
+    local stands = (s.warned ~= "" or s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused" or s.link == "out") and "yes" or "no"
     if s.over ~= stands then s.over = stands end
     if s.said == "wait" then
         local gone = moybyte.clock() - waited
@@ -2081,13 +2224,15 @@ ui.hook("opened", function()
     local address, things = prefs.get("address"), prefs.get("things")
     if type(address) == "string" then s.address = address end
     s.fresh = type(address) ~= "string"
-    if type(things) == "table" and moybyte.secret_has("home") == 1 then
+    offered()
+    if type(things) == "table" and (s.offer ~= "sign" or let_in() == ENDED) then
         for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
         begin(things)
         connect()
         s.link = "start"
         go("home")
     else
+        if type(things) == "table" then s.trouble = "This screen isn't signed in to Home Assistant." end
         ui.push("setup")
     end
 end)

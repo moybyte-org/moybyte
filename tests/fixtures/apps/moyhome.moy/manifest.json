@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 5,
+  "version": 6,
   "title": "Moy Home",
   "id": "moyhome",
   "runtime": "lua",
@@ -23,10 +23,11 @@
   "description": "The clock, the weather, your rooms and your music on one page, big enough to read from across the kitchen. Needs Home Assistant running in your home. Not an official Home Assistant app.",
   "moybyte": {
     "type": "app",
-    "api": 29,
+    "api": 30,
     "permissions": [
       "http",
       "prefs",
+      "signin",
       "launch",
       "installed",
       "front",
