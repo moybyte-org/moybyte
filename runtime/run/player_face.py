@@ -477,6 +477,11 @@ class AppFace:
         drawn."""
         return self.rests and self.still()
 
+    def lands(self):
+        """Whether the engine's begin waits for the last frame's copy itself, before it writes the
+        canvas the copy reads (`WindowPaint._page_onto`)."""
+        return self.rests
+
     def rest(self, drew):
         """After a tick of an app whose page says what it owes (`rests`): what that is. One that drew
         as a Python app's frame does (`begin`); one that drew nothing asks for a frame where what it
