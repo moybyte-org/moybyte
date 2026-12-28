@@ -937,7 +937,7 @@ other verb is the handle's:
 | `ed.wraps()` | whether the mode soft-wraps (`md`, `text`) or pans sideways (`code`, `json`) |
 | `ed.save()` / `ed.save(soft=True)` | write now; the soft one refuses a document its mode cannot parse and badges it |
 | `ed.badge()` / `ed.dirty()` | why the last save was refused (`""`: fine); edits no save has taken |
-| `ed.can_run()` / `ed.run()` | run a `.py`/`.lua` document on the console's script screen, saved first; your cart opens again on it after, `open_editor()` handing it back |
+| `ed.can_run()` / `ed.run()` | run a `.py`/`.lua` document on the console's script screen, saved first and, in any app but Notes, asked about before it runs ("Run <name>?", once until the file changes); your cart opens again on it after, `open_editor()` handing it back |
 | `ed.text()` / `ed.set_text(s)` / `ed.caret()` / `ed.scroll(rows, cols)` | the whole text, the caret's `(row, col)`, a pan without moving the caret |
 | `ed.name()` / `ed.mode()` / `ed.close()` | the document's name, its mode (`md`, `code`, `json`, `text`), save and let it go |
 | `ed.follow()` | what the caret's line holds in a note: a `- [ ]` box it ticked, `("check", row)`; else the `[[link]]` at the caret or the line's first, `("link", name)`; `None` |

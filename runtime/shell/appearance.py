@@ -103,12 +103,14 @@ from theme_custom import (Custom, CUSTOM, DROP, MANIFEST, PETME128,
 from moy_store_base import cart_path
 import moy_store
 from binascii import crc32 as _crc32
+import app_perms as _perms
 import ui_draw as _ui_draw
 import fontset as _fontset
 import shell_layout as _shell_layout
 import layout_base as _layout_base
 import iconsets as _iconsets
 import pointers as _pointers
+from wallpaper import picture_sizes
 from worn_look import WornLook
 _ui_is_light = _ui_draw.is_light
 
@@ -256,6 +258,7 @@ class Appearance:
     # change()'s refusal when a file the change needs cannot be read (Paint's
     # picture before a save, a font no package carries).
     NO_FILE = -1
+    ASKED = -2              # the person is asked first; a yes makes the change
 
     # -- system font scale (#39) ---------------------------------------------
     #
@@ -324,6 +327,7 @@ class Appearance:
         # shown, `_pic_last` the last one shown, and `picture_gen` moves when
         # a picture other than that one is shown.
         self.wallpaper_id = None
+        self._wall_said = None      # the wallpaper cart last said to wait for its yes
         self.picture_gen = 0
         self._pic_key = None
         self._pic_last = None
@@ -415,6 +419,24 @@ class Appearance:
                 return c
         return None
 
+    def wallpaper_waits(self, cart):
+        """Whether wallpaper `cart` may not run: a launch would ask before it
+        (it arrived as files, `app_perms.asks_first`) and nobody said yes yet,
+        or its version was revoked. Its pick asks (`change`); until then the
+        desk shows what it does with no wallpaper. A picture cart runs
+        nothing and waits for nobody."""
+        consent = getattr(self.ws, "consent", None)
+        if consent is None or picture_sizes(cart.get("pictures")) is not None:
+            return False
+        rec = consent.get(_perms.app_id(cart))
+        return _perms.asks_first(cart, rec) or bool(rec is not None and rec.get("revoked"))
+
+    def why_off(self, cart):
+        """Why wallpaper `cart` waits, as the notice says it."""
+        name = str(cart.get("title") or "It")[:18]
+        asks = _perms.asks_first(cart, self.ws.consent.get(_perms.app_id(cart)))
+        return ("%s asks first. Pick it in Appearance." if asks else "%s was withdrawn by its store.") % name
+
     # -- the wallpaper CHOICE (the coordinator) ------------------------------
 
     def select_wallpaper(self, wp_id, persist=True):
@@ -448,13 +470,15 @@ class Appearance:
 
     def theme_wallpaper(self):
         """The wallpaper the active theme gives: the cart its `wallpapers`
-        names where it is installed, else its picture, else None: its
-        backdrop, or its fill. A SAFE start runs no wallpaper cart."""
+        names where it is installed and may run (`wallpaper_waits`), else its
+        picture, else None: its backdrop, or its fill. A SAFE start runs no
+        wallpaper cart."""
         cart, img = wall_keys(self._theme_bytes())[:2]
         safe = getattr(getattr(self.ws, "prefs", None), "safe", False)
-        if cart is not None and cart != self.PICTURE and not safe \
-                and self.wp_cart_by_id(cart) is not None:
-            return cart
+        if cart is not None and cart != self.PICTURE and not safe:
+            c = self.wp_cart_by_id(cart)
+            if c is not None and not self.wallpaper_waits(c):
+                return cart
         if img is not None:
             return self.PICTURE
         return None
@@ -526,6 +550,12 @@ class Appearance:
         if getattr(self.ws, "wallpaper", None) is None:
             return
         wp = self.theme_wallpaper()
+        cart, _img = wall_keys(self._theme_bytes())[:2]
+        cart = self.wp_cart_by_id(cart) if cart is not None and cart != wp else None
+        if cart is not None and cart.get("path") != self._wall_said and self.wallpaper_waits(cart):
+            self._wall_said = cart.get("path")      # once a start, over the fill
+            self._show_wallpaper(wp)
+            self.ws.wallpaper.off(self.why_off(cart))
         key = (self.theme_name, self._pic_epoch) if wp == self.PICTURE else None
         force, self._wall_force = self._wall_force, False
         if not force and wp == self.wallpaper_id and key == self._pic_key:
@@ -583,10 +613,18 @@ class Appearance:
         `custom` it changes it in place, re-derived from its source, never
         from its last result. The look moves at the next frame (`tick`),
         once however many changes came, and the package is written once the
-        changes settle (AUTOSAVE_S) or at an exit (`commit`). 0, else the
+        changes settle (AUTOSAVE_S) or at an exit (`commit`). A wallpaper that
+        waits for a yes (`wallpaper_waits`) is asked about here: ASKED, and the
+        yes makes the change. 0, else the
         loader's refusal or NO_FILE, the theme as it was."""
         if kind not in _CHANGES:
             raise ValueError(kind)
+        if kind == "wallpaper" and value not in (None, self.PICTURE, self.THEIRS):
+            cart = self.wp_cart_by_id(value)
+            if cart is not None and self.wallpaper_waits(cart):
+                if not self.ws.notices.ask_first(cart, self.change, kind, value):
+                    self.ws.notices.notice("Wallpaper off", self.why_off(cart), "warn")    # revoked
+                return self.ASKED
         c = self._cust
         if c is None:
             c = self._load_custom() if self.theme_name == CUSTOM \

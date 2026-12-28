@@ -296,8 +296,8 @@ class Wallpaper:
         self.subject = None
         self._bars_key = None         # what `bars` last computed from
         self._bars = ()
-        # The title of a wallpaper the crash guard refused at this compile; the
-        # first fill paint turns it into a notice.
+        # What the notice says of a wallpaper that is off (`_compile`,
+        # `off`); the first fill paint shows it.
         self._refused = None
         # The Appearance monitor's PREVIEW runner: the same cart compiled a
         # second time over an OFFSCREEN host canvas, so the little screen can
@@ -561,6 +561,10 @@ class Wallpaper:
         finally:
             self._stock_unbracket(b)
 
+    def off(self, why):
+        """The wallpaper chosen does not run: `why`, said once over the fill."""
+        self._refused = why
+
     def _compile(self, cart):
         """Compile a wallpaper cart into its own namespace + grab its _update/_draw,
         running its _init. Guarded: any failure leaves the backdrop on the solid
@@ -571,6 +575,9 @@ class Wallpaper:
         if pics is not None:        # a picture cart: nothing of it runs
             self._wp_cart = cart
             self._wp_pics = pics
+            return
+        if ws.look.wallpaper_waits(cart):       # whoever showed it: nothing of it runs
+            self.off(ws.look.why_off(cart))
             return
         guard = getattr(ws, "wallpaper_guard", None)
         auto = getattr(ws, "autorun", None)
@@ -586,7 +593,7 @@ class Wallpaper:
         if guard is not None:
             ws.prefs.write_now()    # the strike on the medium before the cart's code runs
         if not armed:
-            self._refused = cart.get("title") or "Wallpaper"
+            self._refused = "%s couldn't start" % (cart.get("title") or "Wallpaper")
             if auto is not None:
                 auto.backdrop(None)
             return
@@ -1054,14 +1061,13 @@ class Wallpaper:
                     guard.release()     # its strike stands
             finally:
                 _cart_text(was)
-        # A struck-out wallpaper says so once, as a notice: the machine turned
+        # A wallpaper that is off says so once, as a notice: the machine turned
         # it off, so the machine says it (console_notices.notice).
         if self._refused is not None:
-            title = self._refused
-            self._refused = None
+            why, self._refused = self._refused, None
             note = getattr(getattr(ws, "notices", None), "notice", None)
             if note is not None:
-                note("Wallpaper off", "%s couldn't start" % title, "warn")
+                note("Wallpaper off", why, "warn")
         # The desk's fill: the theme's backdrop over its `desktop` (NONE, a
         # picture or cart that draws nothing, a struck-out wallpaper), on the
         # SYSTEM canvas -- the surface the desktop actually shows (#39; the

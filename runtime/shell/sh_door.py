@@ -592,6 +592,9 @@ class ShellDoor:
         tier = app_perms.tier_of(cart)
         if tier in ("wasm", "elf"):
             return self.run_compiled(cart, name, argv, bg, job)
+        if tier not in ("python", "lua"):
+            self.err(name, "needs a runtime this console lacks")
+            return NOT_RUN
         got = _sched.prepared(self.ws, cart)
         if got is None:
             self.err(name, "no source")
@@ -677,9 +680,10 @@ class ShellDoor:
         return consent.get(aid)
 
     def _mark(self, run):
-        """What a question about command `run` is about, as text: its id and permissions, how
-        often the console let go of consents (a restore puts other bytes in
-        place then), and each file at its folder's top, the main one's bytes."""
+        """What a question about command `run` is about, as text: its id and
+        permissions, how often the console let go of consents (a restore puts
+        other bytes in place then), and each file at its folder's top, the
+        main one's bytes."""
         import hashlib
         import os
         import app_perms

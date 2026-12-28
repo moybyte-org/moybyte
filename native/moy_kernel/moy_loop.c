@@ -85,15 +85,20 @@ static struct {
     moy_loop_up_fn up;
     moy_loop_role_fn role;      // the ROLE door's dispatcher, or NULL
     uint32_t registered;
+    // The flags, side by side: internal SRAM on every board (a Zero's
+    // static_dram_max), and each apart from its kind takes a word.
     bool vm;
     bool game;                      // the console's frame was a game's
     bool inited;
-    // the pump
-    uint32_t frame_ms, slot, debt, slack, expected, last, tick_ms;
-    bool slept;
-    // the frame
+    bool slept;                     // the pump's
     bool lit, capture, health_armed, measuring;
     bool rest;                  // the station rests: the panel dark, no computer signed in
+    bool first_done;
+    bool touched, played;       // a touched_at, a played_at yet
+    bool again[MOY_LOOP_JOBS];  // jobs[i] asked for while it ran: a false answer keeps it
+    // the pump
+    uint32_t frame_ms, slot, debt, slack, expected, last, tick_ms;
+    // the frame
     int light_top;              // the full rung's light, 1..255 (Brightness)
     uint32_t frames, drawn, started_at;
     uint32_t front_drawn;           // frames a kernel run in front drew
@@ -101,19 +106,16 @@ static struct {
     uint32_t services, once;
     uint32_t last_elapsed, last_sleep;
     int end;                    // an upcall asked the loop to end (MOY_LOOP_*)
-    bool first_done;
     uint32_t health_loops;
     // counts
     uint32_t up_frame[MOY_UPC_CLASSES], up_last[MOY_UPC_CLASSES], up_total[MOY_UPC_CLASSES];
     uint32_t svc_total[MOY_SVC_BITS];
     moy_idle_t idle;
     uint32_t touched_at, played_at;     // a person's last input, a gesture's last sample (ms)
-    bool touched, played;
     heavy_t *heavy;
     struct {
         moy_loop_job_fn fn;
         void *arg;
-        bool again;             // asked for while it ran: a false answer keeps it
     } jobs[MOY_LOOP_JOBS];
     int njobs;
 } L = {.vm = true, .frame_ms = 16, .slot = 16, .light_top = MOY_IDLE_LIGHT_FULL};
@@ -167,7 +169,9 @@ static int job_at(moy_loop_job_fn fn, void *arg) {
 }
 
 static void job_cut(int i) {
-    memmove(&L.jobs[i], &L.jobs[i + 1], (size_t)(L.njobs - i - 1) * sizeof L.jobs[0]);
+    size_t after = (size_t)(L.njobs - i - 1);
+    memmove(&L.jobs[i], &L.jobs[i + 1], after * sizeof L.jobs[0]);
+    memmove(&L.again[i], &L.again[i + 1], after * sizeof L.again[0]);
     L.njobs--;
 }
 
@@ -176,13 +180,13 @@ bool moy_loop_job(moy_loop_job_fn fn, void *arg) {
     MOY_SYNC_LOCK(&s_jobs_lock);
     int i = job_at(fn, arg);
     if (i >= 0) {
-        L.jobs[i].again = true;
+        L.again[i] = true;
     } else if (L.njobs == MOY_LOOP_JOBS) {
         ok = false;
     } else {
         L.jobs[L.njobs].fn = fn;
         L.jobs[L.njobs].arg = arg;
-        L.jobs[L.njobs].again = false;
+        L.again[L.njobs] = false;
         L.njobs++;
     }
     MOY_SYNC_UNLOCK(&s_jobs_lock);
@@ -214,7 +218,7 @@ int moy_loop_jobs(void) {
         MOY_SYNC_LOCK(&s_jobs_lock);
         int at = job_at(fns[i], args[i]);
         if (at >= 0) {
-            L.jobs[at].again = false;
+            L.again[at] = false;
         }
         MOY_SYNC_UNLOCK(&s_jobs_lock);
         if (at < 0 || fns[i](args[i])) {
@@ -222,7 +226,7 @@ int moy_loop_jobs(void) {
         }
         MOY_SYNC_LOCK(&s_jobs_lock);
         at = job_at(fns[i], args[i]);
-        if (at >= 0 && !L.jobs[at].again) {
+        if (at >= 0 && !L.again[at]) {
             job_cut(at);
         }
         MOY_SYNC_UNLOCK(&s_jobs_lock);

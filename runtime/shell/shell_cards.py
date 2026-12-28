@@ -1161,20 +1161,21 @@ class DeleteConfirm:
         self._arm(verb)
         return True
 
-    def ask_lines(self, title, lines, then):
+    def ask_lines(self, title, lines, then, verb="open"):
         """Ask the install prompt's question: `title` over the prompt's
-        `lines` (`app_perms.rows`), No and Open; `then()` on Open."""
-        return self.ask_close(title, "", then, "open", lines=list(lines))
+        `lines` (`app_perms.rows`), No and Open (`verb` "use": Use);
+        `then()` on it."""
+        return self.ask_close(title, "", then, verb, lines=list(lines))
 
     def tell(self, title, rows):
         """Say `title` over `rows` ((line, tone) rows, tone plain, dim or
         danger), and OK."""
         return self.ask_close(title, "", None, "tell", lines=tuple(rows))
 
-    def offer(self, title, rows, then):
-        """Say `title` over `rows` (as `tell`'s), with No and Open;
-        `then()` on Open."""
-        return self.ask_close(title, "", then, "open", lines=tuple(rows), told=True)
+    def offer(self, title, rows, then, verb="open"):
+        """Say `title` over `rows` (as `tell`'s), with No and Open (or
+        `verb`'s word); `then()` on it."""
+        return self.ask_close(title, "", then, verb, lines=tuple(rows), told=True)
 
     def ask_switch(self, title, rows, then, save=None):
         """Ask before the console moves to another Wi-Fi network: `title`

@@ -3005,7 +3005,9 @@ subset every cart gets, a TEXT CONSOLE as its surface (`print` to scrollback,
 `input` on the prompt's line editor). Default grants are `files`, `prefs` and the
 console; `carts` and the network go through the capability gate (#120). The
 terminal (#115) inherits all of it: its `run` is this, its REPL is the script
-surface with a live prompt, its scrollback is the console.
+surface with a live prompt, its scrollback is the console. A script the person
+neither typed in Notes nor said yes to is asked about first, "Run <name>?",
+once for its bytes, whoever runs it (`app_perms.script_own`).
 
 **Run belongs to the editor, not to Notes (2026-10-30).** A script open
 in the console's editor handle runs from it: `ed.can_run()` on a `.py`/`.lua`,
