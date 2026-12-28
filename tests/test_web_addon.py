@@ -861,7 +861,7 @@ def _offer(tmp_path, monkeypatch, make=Inst, staged=0, served=True):
     ws.addon = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
     ui = ws.update_ui
     ui._online_manifest = {"version": 2, "url": BASE + "firmware.bin", "size": 9,
-                           "cart": web_pack.CART_NAME % pages[1][1]}
+                           "addon": web_pack.CART_NAME % pages[1][1]}
     ui._upd_phase = "confirm_online"
     return ws, pages, root
 
@@ -880,7 +880,7 @@ def _download(ws):
 def test_an_update_installs_the_add_on_its_image_names_before_the_reboot(
         tmp_path, monkeypatch, board):
     """The update screen's download installs the add-on of the page the new
-    image names (the manifest's `cart`) from the release's index, beside the
+    image names (the manifest's `addon`) from the release's index, beside the
     one this image serves, before the image itself downloads: the board's
     first boot on the new image serves its page."""
     ws, pages, root = _offer(tmp_path, monkeypatch)
@@ -893,6 +893,43 @@ def test_an_update_installs_the_add_on_its_image_names_before_the_reboot(
     _names(pages[1][1], monkeypatch)            # the reboot: the new image names its page
     nb.page_at(root)
     assert nb.page_state() == web_addon.STATE_READY and nb.page_why() is None
+
+
+def _reader_of(tag):
+    """web_addon as the release `tag` shipped it."""
+    import subprocess
+    import types
+    got = subprocess.run(["git", "show", tag + ":runtime/carts/web_addon.py"], cwd=str(ROOT),
+                         capture_output=True, text=True)
+    if got.returncode:
+        pytest.skip("this checkout has no " + tag)
+    mod = types.ModuleType("web_addon_" + tag)
+    exec(compile(got.stdout, tag + "/web_addon.py", "exec"), mod.__dict__)
+    return mod
+
+
+def test_a_manifest_names_the_add_on_where_v0_26_does_not_look(tmp_path, monkeypatch, board):
+    """v0.26 restarts in its first verified https read of a start, which on
+    an update is the add-on its manifest's `cart` names: what is published
+    names it as `addon`, so that version goes straight to the image. The
+    console of today reads both, a manifest published before it too."""
+    import gen_ota_manifest
+    pages, routes, root = _shelved(tmp_path, monkeypatch, 0, b"old")
+    want = pages[1][1]
+    image = tmp_path / "app.bin"
+    image.write_bytes(b"image")
+    new = gen_ota_manifest.build_manifest(str(image), BASE + "firmware.bin", 30, board="tdeck",
+                                          addon={"cart": web_pack.CART_NAME % want})
+    before = dict(new, cart=new["addon"])
+    del before["addon"]
+    v026 = _reader_of("v0.26")
+    for reader, manifest, brings in ((v026, before, True), (v026, new, False),
+                                     (web_addon, before, True), (web_addon, new, True)):
+        step = reader.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json")
+        assert bool(step.fetch(manifest, 0, BASE + "carts-tdeck.json")) is brings
+        assert reader.page_named(manifest) == (want if brings else None)
+        assert step.error is None
+        step.stop()
 
 
 def test_a_rolled_back_image_keeps_its_own_add_on(tmp_path, monkeypatch, board):
@@ -984,7 +1021,7 @@ def test_an_update_s_add_on_comes_from_the_channel_that_offers_it(
         routes[moy_ota.default_manifest_url(ch)] = json.dumps({
             "board": "tdeck", "channel": ch, "version": 1 << 30, "size": 9,
             "url": base + "firmware.bin",
-            "cart": web_pack.CART_NAME % pages[ch][1][1]}).encode()
+            "addon": web_pack.CART_NAME % pages[ch][1][1]}).encode()
     monkeypatch.setattr(moy_ota.moy_net, "ota_check",
                         lambda url, _board, _signed: (0, routes[url].decode()), raising=False)
 

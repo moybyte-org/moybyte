@@ -21,7 +21,7 @@ with the image (tools/store_image.py).
 
 A FIRMWARE UPDATE BRINGS ITS ADD-ON (owner, 2026-12-12). The update
 screen (runtime/system/update_ui.py) reads the page the new image names
-from its manifest (`cart`, `page_named`) and, before the image downloads,
+from its manifest (`addon`, `page_named`) and, before the image downloads,
 installs that page's add-on from the same release's index beside the one
 this image serves (`fetch`): the room for both checked first, a failure
 the update's own. The old add-on stays until the new image confirms itself;
@@ -162,10 +162,12 @@ def _now():
 
 def page_named(manifest):
     """The 64 hex of the page an update manifest's image names, from the
-    add-on cart it names beside the image (`cart`, tools/web_pack.py's
-    CART_NAME), or None. Unsigned, as the name is: the add-on it picks is
-    still the signed index's, and the new image serves only its own."""
-    name = (manifest or {}).get("cart") or ""
+    add-on cart it names beside the image (`addon`, tools/web_pack.py's
+    CART_NAME; `cart` in a manifest of 2026-12-28 or before), or None.
+    Unsigned, as the name is: the add-on it picks is still the signed
+    index's, and the new image serves only its own."""
+    m = manifest or {}
+    name = m.get("addon") or m.get("cart") or ""
     head, tail = "moybyte_web-", ".moy.zip"
     if not (name.startswith(head) and name.endswith(tail)):
         return None

@@ -473,11 +473,12 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
                               version, channel, stamp.get("label"), board,
                               layout=stamp.get("layout"))
     # The browser console add-on, beside the payload, named by the digest
-    # the image carries: where a console installs it from.
+    # the image carries: where a console installs it from. Never as `cart`
+    # (gen_ota_manifest.build_manifest).
     addon = web_pack.publish_addon(page, workdir, board, manifest["version"],
                                    ota_sign.read_key(), earlier or b"", modules=modules,
                                    keep=keep)
-    manifest["cart"] = addon["cart"]
+    manifest["addon"] = addon["cart"]
     print("%-6s staged %s, %d official carts and %s"
           % (board, addon["cart"], addon["official"], addon["index"]))
     stage_c6(manifest, folder, tag, workdir)
@@ -675,7 +676,7 @@ def notes(store, channel, boards, workdir, site, manifests=None):
                      % (board, "%s-%s" % (board, OTA_IMAGES.get(board) or NO_OTA[board]),
                         manifest_name(board), m.get("label", "?"),
                         m.get("version", "?"),
-                        ", its browser console `%s`" % m["cart"] if m.get("cart") else ""))
+                        ", its browser console `%s`" % m["addon"] if m.get("addon") else ""))
     return body
 
 

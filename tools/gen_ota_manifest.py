@@ -103,7 +103,9 @@ def build_manifest(bin_path, url, version, channel="stable", label=None,
     the signature, and the device refuses a manifest naming a board it is not.
     `addon` is web_pack.publish_addon's names of the browser console add-on
     the image names, beside `url`: unsigned, because a console holds a page
-    to the digest its own image carries. `layout` is the partition table the
+    to the digest its own image carries, and as `addon`, because v0.26 and
+    the betas up to 2026-12-25 fetch what a `cart` names and restart in its
+    first https read (fixed in 5cfffaa7b). `layout` is the partition table the
     image needs (tools/ota_layout.py, the build's stamp): a board running
     another one is told the image installs by cable. Unsigned too: it can
     only refuse an install, and a manifest without it compares nothing."""
@@ -119,7 +121,7 @@ def build_manifest(bin_path, url, version, channel="stable", label=None,
         "sha256": hashlib.sha256(data).hexdigest(),
     }
     if addon:
-        manifest["cart"] = addon["cart"]
+        manifest["addon"] = addon["cart"]
     if layout:
         manifest["layout"] = layout
     return manifest
