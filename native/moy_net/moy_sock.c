@@ -259,7 +259,12 @@ static void connect_(sock_t *s) {
     const char *path = "/";
     uint32_t since = 0;
     while ((rc = moy_net_await(&since)) == 0 && !s->closing) {
+        #ifdef SOCK_TASK
         moy_net_sleep_ms(100);          // the station the console asked for
+        #else
+        rc = -MOY_NET_ENET;             // the program itself would stand waiting
+        break;
+        #endif
     }
     if (rc >= 0 && !s->closing) {
         moy_url_parse(s->url, &tls, host, sizeof host, &port, &path);
