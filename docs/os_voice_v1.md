@@ -355,7 +355,7 @@ The audit's strings (2026-07-23) and what each is under the laws, in the
 | Save failure | `SAVE FAILED` (+ variants) | `Can't save` (retry is automatic — the debounce autosave fires again, so no false `Try again` promise) |
 | Sprite share / send | `GET FAILED` / `PUT FAILED` / `FILE FAILED` | `Can't get` / `Can't put` / `Can't send` |
 | WiFi bad password | `COULD NOT CONNECT` | `That password didn't work.` when a password was typed (the page asks for it again); `Couldn't connect. Pick it to try again.` for open/saved networks (an open network's failure isn't a password's fault) |
-| OTA failure | `UPDATE FAILED` | `Update didn't finish.` / `Nothing changed.` + `B = Back` (back *is* the retry path — the Update row re-arms the check; no separate retry action exists to promise) |
+| OTA failure | `UPDATE FAILED` | `Update didn't finish` / `Nothing changed: your console is just as it was.` + the buttons `Try again` (checks once more) and `Back`; an image that went back says `The new update didn't start`, that the old one is back, and the same two buttons |
 | Block editor mixed casing | `MOVED` vs `can't move there` | one register: the whole status set ENGRAVED (`Can't move there`, `Copy a block first`, `Tap a + spot`, `Block deleted`, …); `CODE LOCKED -- can't blockify` → `Code locked` |
 | Undo split | `NOTHING TO UNDO` vs `nothing to undo` | `Nothing to undo` everywhere |
 | Delete confirm | `DELETE? TAP AGAIN` | kept where a button arms (Storybook's Tear out, Paint's New, Get Carts' Remove) — the two-tap *is* our "are you sure"; deleting a cart, from every route, asks in a dialog instead: "Delete <title>?", "This can't be undone.", Cancel and Delete (owner, 2026-10-20) |
