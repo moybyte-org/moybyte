@@ -3048,25 +3048,25 @@ static int32_t row_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
 }
 
 // `row_w` of a split's cell, measured once for as long as frames move a page that shows the same: a
-// list's every row is measured, drawn or not.
+// list's every row is measured, drawn or not. A page that never moved keeps none.
 static int32_t wide_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                       int value)
 {
     if (e->as_was && !e->wide && (e->wide = UIT_MALLOC(sizeof *e->wide)))
         e->wide->n = 0;
-    if (!e->as_was || !e->wide)
-        return row_w(e, c, s, k, model, row, value);
     uit_wide_t *W = e->wide;
+    if (!W)
+        return row_w(e, c, s, k, model, row, value);
     int i = 0;
     while (i < W->n && (W->at[i].k != k || W->at[i].model != model || W->at[i].row != row || W->at[i].value != value))
         i++;
-    if (i < W->n)
+    if (i < W->n && e->as_was)
         return W->at[i].w;
     int32_t w = row_w(e, c, s, k, model, row, value);
     if (i < UIT_WIDES) {
         W->at[i].k = (int16_t)k, W->at[i].model = (int16_t)model, W->at[i].value = (int16_t)value;
         W->at[i].row = row, W->at[i].w = w;
-        W->n++;
+        W->n += i == W->n;
     }
     return w;
 }

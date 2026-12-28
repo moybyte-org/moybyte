@@ -557,7 +557,7 @@ struct uit {
     uint8_t spotted : 1;
     uint8_t as_was : 1;         // this frame moves the last one's page, which shows what it did (`uit_frame`)
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
-    uit_wide_t *wide;           // what `as_was` frames in a row have measured: made at a page's first
+    uit_wide_t *wide;           // the widths measured from the last frame on that was not `as_was`; made at a page's first that was
     struct uit_less *less;      // what a frame that draws less than its page needs: a kept canvas's (moy_ui_api_host_kept)
 };
 
