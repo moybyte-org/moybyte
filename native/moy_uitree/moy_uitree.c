@@ -3033,7 +3033,7 @@ int uit_want_focus(uit_t *e, const char *key)
     // a key no node has yet (a menu's row by its words, a node the next build places) is the
     // frame's to judge, after that build (`uit_focus_missed`); a row's ROWKEY/KEY is data
     e->want_chk = key && !strchr(key, '/') && !uit_has_key(e, key);
-    e->want_miss = 0;
+    e->want_miss = e->want_tried = 0;
     UIT_FREE(e->want);
     e->want = NULL;
     if (key) {

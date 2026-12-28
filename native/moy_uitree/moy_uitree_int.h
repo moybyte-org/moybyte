@@ -521,6 +521,8 @@ struct uit {
     uint8_t running;            // what the front runs now (UIT_RUN_*, `uit_run`): the run rules' ask
     uint8_t want_chk;           // an app's ui.focus no node had as it asked: the next frame judges it
     uint8_t want_miss;          // ...and found nothing shown to focus (N08, `uit_focus_missed`)
+    uint8_t want_tried;         // a frame looked for `want` and drew no such stop: it owes none for it, and one
+                                // that is drawn for another reason looks again
     int16_t (*rects)[4];
     int16_t (*cuts)[4];         // what the view shows of each canvas's rect, then of each of `mcells`, w -1
                                 // the whole: CUTS of them, made as one is drawn in a view

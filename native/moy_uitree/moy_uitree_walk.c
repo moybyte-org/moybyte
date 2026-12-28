@@ -6129,6 +6129,7 @@ static void focus_after(uit_t *e, moy_ui_ctx_t *c, int moved, const char *ahead,
         e->want_chk = 0;
         e->want_miss = !uit_has_key(e, e->want) && !drew_named(e, e->want);
     }
+    e->want_tried = e->want != NULL;
     if (ahead[0] && !id_find(e->ids, e->nids, ahead))
         uit_want_focus(e, ahead);
     char f[UIT_ID_MAX + 1];
@@ -8775,7 +8776,7 @@ static int focus_owed(const uit_t *e)
 static int shows_same_page(uit_t *e, int x, int y, int w, int h, int flags, int fs, int input)
 {
     uit_docs_sync(e);
-    if (!e->still_ok || !e->nnodes || focus_owed(e) || e->want || e->evat < e->nevs)
+    if (!e->still_ok || !e->nnodes || focus_owed(e) || (e->want && !e->want_tried) || e->evat < e->nevs)
         return 0;
     if ((flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
         || x != e->cx || y != e->cy || w != e->cw || h != e->ch)
@@ -8800,7 +8801,7 @@ int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int f
 
 int uit_due(uit_t *e)
 {
-    return !e->still_ok || focus_owed(e) || e->want || e->evat < e->nevs || still_sum(e) != e->still_ver
+    return !e->still_ok || focus_owed(e) || (e->want && !e->want_tried) || e->evat < e->nevs || still_sum(e) != e->still_ver
            || e->spotted || uit_pics_owed(e);
 }
 
@@ -9318,7 +9319,7 @@ static int part_of(uit_t *e, moy_ui_ctx_t *c, int x, int y, int w, int h, int fl
     uit_docs_sync(e);
     if (e->dmoved)
         uit_derive_settle(e);
-    if (focus_owed(e) || e->want || e->evat < e->nevs || e->trace_at < e->trace.n
+    if (focus_owed(e) || (e->want && !e->want_tried) || e->evat < e->nevs || e->trace_at < e->trace.n
         || (flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
         || x != e->cx || y != e->cy || w != e->cw || h != e->ch
         || L->gen != (uint32_t)e->gen * 65537u + e->edits

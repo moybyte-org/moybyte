@@ -2569,7 +2569,10 @@ def push(build, row=None):
         a.page_rows = {}
     a.page_rows[len(a.pages)] = (row, _caller())
     a.arg_due = "push"
-    a.openers = getattr(a, "openers", []) + [getattr(a, "fired_id", None)]
+    opener = getattr(a, "fired_id", None)
+    if a.want_focus is not None and a.focus_at is None:     # a page popped just now: its opener's, on the page under both
+        opener, a.want_focus = a.want_focus, None
+    a.openers = getattr(a, "openers", []) + [opener]
     a.shown_due = True
     _trace("page", "push", "page %d, opened from %r" % (len(a.pages), a.openers[-1]))
     a.root = None

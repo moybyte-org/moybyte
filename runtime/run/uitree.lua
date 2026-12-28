@@ -2029,6 +2029,7 @@ function T.pop()
     trace("page", "back", "page " .. (#stack - 1) .. (under.refocus_name and ", focus back to " .. q(under.refocus_name) or ""))
     stack[#stack] = nil
     under.fresh = 1
+    R.focused = under.refocus or ""                   -- where focus goes: a page pushed now comes back to it
     local arg = under.def.arg                         -- the page under shows the row it was pushed with,
     if arg and under.arg ~= nil and model_of(DECL[arg].model).index[under.arg] then   -- while it stands
       setv(arg, under.arg, "back", at)

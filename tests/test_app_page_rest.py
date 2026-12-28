@@ -535,3 +535,112 @@ def test_a_change_is_all_the_desk_copies(tmp_path, card_stops):
     assert sent and max(sent) < page / 20, sent
     for _ in opened:
         pass
+
+
+CLOSE_AND_OPEN = {"lua": """ui.app("Keys", { icon = "calc" })
+local s = ui.state { n = 0, more = false }
+ui.action("count", "Count", function() s.n = s.n + 1 end)
+ui.action("gear", "Gear", function() ui.push("gear") end)
+ui.action("clock", "Clock", function() ui.pop() ui.push("clock") end)
+ui.action("wake", "Wake", function() ui.pop() end)
+ui.action("far", "Far", function() ui.focus("late") end)
+ui.action("late", "Late", function() s.more = false end, { when = "more", off = "hide" })
+ui.page("keys", function()
+  ui.button("count")
+  ui.button("gear")
+  ui.button("far")
+  ui.button("late")
+  ui.label("{n}")
+end, { title = "Keys" })
+ui.page("gear", function() ui.button("clock") end, { title = "Gear" })
+ui.page("clock", function() ui.button("wake") end, { title = "Clock" })
+""", "python": """s = ui.state(n=0, more=False)
+ui.app("Keys", icon="calc")
+
+
+def count():
+    s.n += 1
+
+
+def gear():
+    ui.push(gear_page)
+
+
+def clock():
+    ui.pop()
+    ui.push(clock_page)
+
+
+def wake():
+    ui.pop()
+
+
+def far():
+    ui.focus("late")
+
+
+def late():
+    s.more = False
+
+
+ui.action("count", "Count", count)
+ui.action("gear", "Gear", gear)
+ui.action("clock", "Clock", clock)
+ui.action("wake", "Wake", wake)
+ui.action("far", "Far", far)
+ui.action("late", "Late", late, when="more", off="hide")
+
+
+def build():
+    with ui.page("Keys"):
+        ui.button("count")
+        ui.button("gear")
+        ui.button("far")
+        ui.button("late")
+        ui.label("{n}")
+
+
+def gear_page():
+    with ui.page("Gear"):
+        ui.button("clock")
+
+
+def clock_page():
+    with ui.page("Clock"):
+        ui.button("wake")
+"""}
+
+
+@pytest.fixture(params=["python", "lua"])
+def closing(request, tmp_path):
+    yield from _open(tmp_path, request.param, False, text=CLOSE_AND_OPEN[request.param])
+
+
+def _press(ws, drv, *names):
+    for name in names:
+        drv.press(name)
+        _painted(ws, drv, 4)
+
+
+def test_a_page_closed_and_another_opened_in_one_step_comes_back_to_rest(closing):
+    """The page under both has no such key as the one that opened the second: it comes back to the
+    key that opened the first, and rests."""
+    ws, drv = closing
+    named = lambda: ws.bar_layer.page_named("tool")     # noqa: E731
+    _press(ws, drv, "down", "a")
+    assert named() == "Gear"
+    _press(ws, drv, "a")
+    assert named() == "Clock"
+    _press(ws, drv, "a")
+    assert named() == "Keys"
+    _painted(ws, drv, 10)
+    assert _painted(ws, drv, 60) == 0
+    _press(ws, drv, "a")
+    assert named() == "Gear"            # focus is on the key that opened it
+
+
+def test_a_page_whose_app_asked_for_a_hidden_key_rests(closing):
+    ws, drv = closing
+    _press(ws, drv, "down", "down", "a")
+    _painted(ws, drv, 10)
+    assert ws.run.player.cart_error is None and _painted(ws, drv, 60) == 0
