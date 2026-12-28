@@ -58,9 +58,13 @@
         "type": "choice",
         "choices": [
           "water",
+          "pink",
+          "gold",
+          "green",
+          "purple",
           "lava"
         ],
-        "card": "IN THE RIVER RUNS {value}"
+        "card": "THE RIVER IS {value}"
       }
     ]
   }

@@ -96,7 +96,7 @@ _SIGS = (
                      _I, _I, _I, _I], _I),
     ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _I, _I, _I, _I], _I),
     ("mg_drawing_moved", [_P, _Z, _P, _Z, _I, _I, _P], _I),
-    ("mg_table", [_P, _P, _Z, _P, _I, _P, _I], _I),
+    ("mg_table", [_P, _P, _Z, _P, _I, _P, _I, _P, _I], _I),
     ("mg_spin", [_P, _P, _I, ctypes.c_float], _I),
     ("mg_strokes_ok", [_P, _I, _I, _I, _P, _P, _P], _I),
     ("mg_stroke", [_P, _I, _P, _P, _P, _P, _P], None),
@@ -315,15 +315,17 @@ def _plane(p):
     return _Plane(ctypes.addressof(arr), *(int(v) for v in p[1:5])), arr
 
 
-def table(words, lights, mix, moves):
+def table(words, lights, mix, tints, moves):
     """A moving picture's 256 colours (native/moy_gfx/moy_table.h)."""
     out, n = _bytes_at(words)
     a, an = _bytes_at(lights)
     b, bn = _bytes_at(mix)
+    t, tn = _bytes_at(tints) if len(tints) else (None, 0)
     c, cn = _bytes_at(moves)
     return n >= 1024 and _lib().mg_table(ctypes.cast(out, _P), ctypes.cast(a, _P), an,
-                                         ctypes.cast(b, _P), bn // 4, ctypes.cast(c, _P),
-                                         cn // 8) == 0
+                                         ctypes.cast(b, _P), bn // 4,
+                                         None if t is None else ctypes.cast(t, _P), tn // 12,
+                                         ctypes.cast(c, _P), cn // 8) == 0
 
 
 def spin(moves, spins, dt):

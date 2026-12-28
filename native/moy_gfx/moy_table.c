@@ -16,7 +16,7 @@ static inline int widen6(int v) {
 }
 
 int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t *mix,
-             int n_mix, const int16_t *moves, int n_moves) {
+             int n_mix, const int16_t *tints, int n_tints, const int16_t *moves, int n_moves) {
     uint8_t base[MOY_TABLE_LIGHT], tab[MOY_TABLE_LIGHT];
     int n = (int)(len / MOY_TABLE_LIGHT);
     for (int k = 0; k < n_mix; k++) {
@@ -30,6 +30,12 @@ int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t
             return -1;
         }
     }
+    for (int k = 0; k < n_tints; k++) {
+        const int16_t *t = tints + k * MOY_TABLE_TINT;
+        if (t[0] < 0 || t[1] < 1 || t[0] + t[1] > 256 || t[5] < 0 || t[5] > 256) {
+            return -1;
+        }
+    }
     for (int i = 0; i < MOY_TABLE_LIGHT; i++) {
         int v = 128;
         for (int k = 0; k < n_mix; k++) {
@@ -37,6 +43,19 @@ int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t
         }
         v >>= 8;
         base[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+    for (int k = 0; k < n_tints; k++) {
+        const int16_t *t = tints + k * MOY_TABLE_TINT;
+        for (int i = t[0]; i < t[0] + t[1] && t[5] > 0; i++) {
+            uint8_t *p = base + i * 3;
+            int y = (p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8;
+            for (int j = 0; j < 3; j++) {
+                // black to the colour to white, as the entry was dark or light
+                int c = t[2 + j] & 255;
+                int v = y < 128 ? c * y / 128 : c + (255 - c) * (y - 128) / 127;
+                p[j] = (uint8_t)((p[j] * (256 - t[5]) + v * t[5] + 128) >> 8);
+            }
+        }
     }
     memcpy(tab, base, sizeof(tab));
     for (int k = 0; k < n_moves; k++) {

@@ -50,6 +50,30 @@
    ]
   }
  },
+ "tints": {
+  "river": {
+   "ranges": [
+    [
+     124,
+     40
+    ],
+    [
+     180,
+     40
+    ],
+    [
+     232,
+     12
+    ]
+   ],
+   "colors": {
+    "pink": "#ff5fa8",
+    "gold": "#ffb020",
+    "green": "#35d060",
+    "purple": "#9a5cff"
+   }
+  }
+ },
  "moves": {
   "falls": {
    "at": 124,

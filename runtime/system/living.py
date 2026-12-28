@@ -19,6 +19,10 @@ The file says how, and the cart's settings (`config`) how much:
            (the console's own hour) and "day" (a day every DAY_S seconds).
   other    {setting: {"value": v, "lights": [...]}}: while the setting is
            `v`, the light in the list's place for each of `day`'s, faded to.
+  tints    {setting: {"ranges": [[at, count], ...], "colors": {name:
+           "#rrggbb"}}}: while the setting is one of the names, or a
+           "#rrggbb" of its own, the colours in the ranges take that one,
+           each as light or dark as it was, faded to.
   moves    {name: {"at", "count", "rate"[, "blend", "sway", "by"]}}: `count`
            colours (127 at the most) from `at` that turn `rate` places a second, `by` the
            setting that says how fast in hundredths. `sway` turns them back
@@ -44,6 +48,17 @@ def _b64(text):
     return b.a2b_base64(text)
 
 
+def _rgb(v):
+    """(r, g, b) of a "#rrggbb", or None."""
+    if type(v) is not str or len(v) != 7 or v[0] != "#":
+        return None
+    try:
+        c = int(v[1:], 16)
+    except ValueError:
+        return None
+    return (c >> 16 & 255, c >> 8 & 255, c & 255)
+
+
 def read_living(text):
     """`living.json`'s text as the dict Living takes, or a ValueError that
     says what is wrong with it."""
@@ -67,6 +82,17 @@ def read_living(text):
             raise ValueError("no such light")
     if any(k >= len(o[1]) for _h, k in day for o in other.values()):
         raise ValueError("a light has no other")
+    tints = {}
+    for key, t in d.get("tints", {}).items():
+        ranges = [(int(at), int(count)) for at, count in t["ranges"]]
+        if any(at < 0 or count < 1 or at + count > 256 for at, count in ranges):
+            raise ValueError("tint %s" % key)
+        colors = {}
+        for name, c in t["colors"].items():
+            colors[name] = _rgb(c)
+            if colors[name] is None:
+                raise ValueError("tint %s: %s" % (key, name))
+        tints[key] = (ranges, colors)
     moves = []
     for name in sorted(d["moves"]):
         m = d["moves"][name]
@@ -75,7 +101,7 @@ def read_living(text):
             raise ValueError("move %s" % name)
         moves.append((name, at, count, float(m["rate"]), bool(m.get("blend", True)),
                       m.get("sway"), m.get("by")))
-    return {"lights": bytes(lights), "day": day, "moves": moves, "other": other,
+    return {"lights": bytes(lights), "day": day, "moves": moves, "other": other, "tints": tints,
             "hours": {k: float(v) for k, v in d.get("hours", {}).items()}}
 
 
@@ -104,6 +130,55 @@ class Living:
             if m[6] is not None:
                 self._by[m[6]] = 100
         self._dt = 0.0
+        ti = []
+        self._tinted = {}           # each tint's colour now and its share: r, g, b, 0..1
+        for key in data["tints"]:
+            to = self._tint_of(key)
+            self._tinted[key] = [0, 0, 0, 0.0] if to is None else [to[0], to[1], to[2], 1.0]
+            for at, count in data["tints"][key][0]:
+                ti += (at, count, 0, 0, 0, 0)
+        self._tints = array("h", ti)
+        self._put_tints()
+
+    def _tint_of(self, key):
+        v = self.cfg.get(key)
+        colors = self.data["tints"][key][1]
+        return colors[v] if type(v) is str and v in colors else _rgb(v)
+
+    def _put_tints(self):
+        i = 0
+        for key in self.data["tints"]:
+            now = self._tinted[key]
+            for _r in self.data["tints"][key][0]:
+                for k in range(3):
+                    self._tints[i + 2 + k] = int(now[k] + 0.5)
+                self._tints[i + 5] = int(256 * now[3] + 0.5)
+                i += 6
+
+    def _fade_tints(self, dt):
+        """Each tint on its way to what its setting says."""
+        moved = False
+        for key in self._tinted:
+            to = self._tint_of(key)
+            now = self._tinted[key]
+            if to is None:
+                if now[3] > 0:
+                    now[3] = max(0.0, now[3] - dt / FADE_S)
+                    moved = True
+                continue
+            if now[3] < 1:
+                if now[3] == 0:
+                    now[0], now[1], now[2] = to
+                now[3] = min(1.0, now[3] + dt / FADE_S)
+                moved = True
+            for k in range(3):
+                d = to[k] - now[k]
+                if d:
+                    step = 255 * dt / FADE_S
+                    now[k] = to[k] if abs(d) <= step else now[k] + (step if d > 0 else -step)
+                    moved = True
+        if moved:
+            self._put_tints()
 
     def _is_other(self, key):
         return self.cfg.get(key) == self.data["other"][key][0]
@@ -132,6 +207,8 @@ class Living:
             if f != to:
                 self._fade[key] = min(1.0, f + dt / FADE_S) if to else max(0.0, f - dt / FADE_S)
                 self._mixed = None
+        if self._tinted:
+            self._fade_tints(dt)
         for key in self._by:
             v = self._number(key, 100)
             if v != self._by[key]:
@@ -151,7 +228,8 @@ class Living:
         dt, self._dt = self._dt, 0.0
         if not gfx.spin(self._moves, self._spins, dt):
             raise ValueError("living moves")
-        if not gfx.table(self.words, self.data["lights"], self._mix, self._moves):
+        if not gfx.table(self.words, self.data["lights"], self._mix, self._tints,
+                         self._moves):
             raise ValueError("living table")
         return self.words
 

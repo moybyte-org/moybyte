@@ -360,11 +360,52 @@ def test_a_setting_changed_in_the_editor_shows_at_the_next_picture(desk):
     assert list(lv.words[124:204]) == still
 
 
+def test_a_setting_that_names_a_colour_dyes_its_ranges(desk):
+    """...each colour of them as light or dark as it was, a name's or one written "#rrggbb",
+    faded there and back; the rest of the picture keeps its own."""
+    ws, drv = desk
+    cart = ws.look.wp_cart_by_id("moybyte.emerald_gorge")
+    p = ws.run.project
+    p.cart, p.config = cart, dict(cart["cfg"], light="noon", speed=0)
+    lv = ws.wallpaper.living
+    _later(ws, drv, 1000, 8)
+    own = list(lv.words)
+
+    def rgb(c):
+        return c >> 16 & 255, c >> 8 & 255, c & 255
+
+    def light(c):
+        r, g, b = rgb(c)
+        return 77 * r + 150 * g + 29 * b
+    p.config["river"] = "pink"
+    _later(ws, drv, 200)
+    part = lv.words[190]
+    _later(ws, drv, 1000, 3)
+    pink = list(lv.words)
+    assert part not in (own[190], pink[190])            # on its way
+    # (the beams, the fireflies and the lanterns move by themselves)
+    still = [i for i in range(256) if not (220 <= i < 232 or i >= 244)]
+    dyed = [i for i in still if pink[i] != own[i]]
+    assert dyed and all(124 <= i < 164 or 180 <= i < 220 or 232 <= i < 244 for i in dyed)
+    assert all(rgb(pink[i])[0] >= rgb(pink[i])[1] for i in dyed)
+    dark, bright = min(range(180, 204), key=lambda i: light(own[i])), \
+        max(range(180, 204), key=lambda i: light(own[i]))
+    assert light(pink[dark]) < light(pink[bright])
+    p.config["river"] = "#00ff00"
+    _later(ws, drv, 1000, 3)
+    assert all(rgb(lv.words[i])[1] >= rgb(lv.words[i])[0] for i in dyed)
+    p.config["river"] = "water"
+    _later(ws, drv, 1000, 3)
+    assert [lv.words[i] for i in still] == [own[i] for i in still]
+
+
 def test_the_file_says_what_is_wrong_with_it():
     with open(os.path.join(GORGE, "living.json")) as f:
         good = json.load(f)
     living.read_living(json.dumps(good))
     for change in ({"day": [[0, 3], [20, 1]]}, {"day": [[0, 3], [24, 9]]},
-                   {"lights": ["AAAA"]}, {"moves": {"m": {"at": 250, "count": 9, "rate": 1}}}):
+                   {"lights": ["AAAA"]}, {"moves": {"m": {"at": 250, "count": 9, "rate": 1}}},
+                   {"tints": {"t": {"ranges": [[250, 9]], "colors": {}}}},
+                   {"tints": {"t": {"ranges": [[0, 9]], "colors": {"red": "f00"}}}}):
         with pytest.raises(ValueError):
             living.read_living(json.dumps(dict(good, **change)))

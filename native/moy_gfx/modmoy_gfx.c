@@ -163,21 +163,23 @@ static mp_obj_t moy_gfx_backdrop(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_backdrop_obj, 13, 13, moy_gfx_backdrop);
 
-// table(words, lights, mix, moves) -> whether it was made: a moving picture's
+// table(words, lights, mix, tints, moves) -> whether it was made: a moving picture's
 // 256 colours as 0xFFRRGGBB words (moy_table.h).
 static mp_obj_t moy_gfx_table(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
-    mp_buffer_info_t out, lights, mix, moves;
+    mp_buffer_info_t out, lights, mix, tints, moves;
     mp_get_buffer_raise(a[0], &out, MP_BUFFER_WRITE);
     mp_get_buffer_raise(a[1], &lights, MP_BUFFER_READ);
     mp_get_buffer_raise(a[2], &mix, MP_BUFFER_READ);
-    mp_get_buffer_raise(a[3], &moves, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[3], &tints, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[4], &moves, MP_BUFFER_READ);
     return mp_obj_new_bool(out.len >= 1024
                            && mg_table(out.buf, lights.buf, lights.len, mix.buf,
-                                       (int)(mix.len / 4), moves.buf,
+                                       (int)(mix.len / 4), tints.buf,
+                                       (int)(tints.len / (2 * MOY_TABLE_TINT)), moves.buf,
                                        (int)(moves.len / (2 * MOY_TABLE_MOVE))) == 0);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_table_obj, 4, 4, moy_gfx_table);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_table_obj, 5, 5, moy_gfx_table);
 
 // spin(moves, spins, dt) -> whether they turned: table()'s `moves`, dt seconds
 // on (moy_table.h).

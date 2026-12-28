@@ -1247,7 +1247,8 @@ host runs instead).
 - **A picture whose colours move** (#482). A picture cart with a `living.json`
   beside its manifest names 256 colours of its own, by the hour, and which of
   them turn and how fast; the file's fields are `runtime/system/living.py`'s,
-  and the cart's settings say how much. No code of the cart runs and nothing
+  and the cart's settings say how much, or in which colour a part of it is
+  dyed. No code of the cart runs and nothing
   of the desk is drawn for it: the console lays the picture through the new
   colours where the desk shows (docs/surface_model_v1.md §14.8), about 15
   times a second on the desk alone and 6 beside a window at rest; beside a
