@@ -90,7 +90,9 @@ def run_desktop(fps_cap=60):
     gfx = comp.gfx()
     print("Moybyte Guition display up (%dx%d, gfx=%s)"
           % (comp.size()[0], comp.size()[1], "native" if gfx else "NONE"))
-    sys_canvas = SystemCanvas(comp, font_scale=FONT_SCALE)
+    # The layer copy by GDMA, as on the T-Deck: this panel's DMA reads internal
+    # SRAM alone too.
+    sys_canvas = SystemCanvas(comp, font_scale=FONT_SCALE, layer_copy_async=True)
     _census("panel")
     inp, keyboard = make_input()
 
