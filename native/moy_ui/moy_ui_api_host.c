@@ -511,6 +511,56 @@ int moy_ui_api_calm(const moy_ui_ctx_t *c) {
     return quiet(c) && !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
 }
 
+int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]) {
+    const int32_t *in = c->in;
+    int p = in[MOY_UI_IN_PTR], live = p & MOY_UI_P_LIVE;
+    if (!c->host.kept || c->host.drew_over || c->owed || !c->alike || c->modal || c->pop.prev.w > 0 || c->pop.gone
+        || c->step_x || c->step_y || c->tab_step || moy_ui_api_moving(c)
+        || in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
+        || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (p & MOY_UI_P_MIDDLE)) {
+        return -1;
+    }
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        const moy_ui_keep_t *k = mua_kept(c, i);
+        if (k->id != 0 && k->scroll != k->drawn) {
+            return -1;
+        }
+    }
+    int shown = moy_ui_marks_shown(), any = 0;
+    int tips = c->cls && live && !(p & MOY_UI_P_HELD) && moy_ui_input() != MOY_UI_INPUT_TOUCH;
+    int m = mua_mark_room(c), cast = 8 * c->fs;     // a mark's reach, or a lifted card's shadow
+    m = m > cast ? m : cast;
+    rc_t u = {0, 0, 0, 0};
+    for (int i = 0; i < c->n_prev; i++) {
+        const moy_ui_stop_t *q = &c->prev[i];
+        if (q->flags & STOP_PAGE) {
+            continue;
+        }
+        int st = q->st & (shown ? MARKS : MARKS & ~MOY_UI_ST_FOCUS);
+        if (!st && q->id != c->press && q->id != c->act && !(shown && q->id == c->focus)
+            && !(live && mua_inside(q->b, in[MOY_UI_IN_X], in[MOY_UI_IN_Y]))) {
+            continue;
+        }
+        if (tips) {
+            return -1;                  // a resting mouse's tooltip lies past its stop
+        }
+        rc_t b = {q->b.x - m, q->b.y - m, q->b.x + q->b.w + m, q->b.y + q->b.h + m};
+        if (!any++) {
+            u = b;
+        } else {
+            u.x0 = b.x0 < u.x0 ? b.x0 : u.x0;
+            u.y0 = b.y0 < u.y0 ? b.y0 : u.y0;
+            u.x1 = b.x1 > u.x1 ? b.x1 : u.x1;
+            u.y1 = b.y1 > u.y1 ? b.y1 : u.y1;
+        }
+    }
+    r[0] = u.x0;
+    r[1] = u.y0;
+    r[2] = u.x1 - u.x0;
+    r[3] = u.y1 - u.y0;
+    return any != 0;
+}
+
 int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box) {
     if (!c->host.kept || !c->fl.on || c->sh.dlg || c->sh.plan == MOY_UI_SHIFT_NONE || !(c->sh.dy || c->sh.in_dy) || !quiet(c)) {
         return 0;

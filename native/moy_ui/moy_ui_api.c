@@ -1674,6 +1674,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int settled = 1;
     int owed_last = c->owe;
     int over_last = c->fl.dirty;
+    c->host.drew_over = (uint8_t)(over_last != 0);
     int moved = 0;
     int dt = in[MOY_UI_IN_DT];
     c->clock += dt > 0 ? dt : 0;
@@ -4140,12 +4141,12 @@ void moy_ui_api_page(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t titl
     }
 }
 
-int moy_ui_api_page_again(moy_ui_ctx_t *c) {
+int moy_ui_api_page_again(moy_ui_ctx_t *c, int laid) {
     moy_ui_keep_t *k = mua_page_keep(c);
     if (c->n_nest != 0 || k == NULL || c->page_stop == NO_PAGE) {
         return 0;
     }
-    int again = 0;
+    int again = laid;
     if (c->scroll > 0) {
         // where the next frame's page opens its scroll (open_page): the rows it holds now,
         // less what shows of them (the page less what its docks took this pass, k->foot)

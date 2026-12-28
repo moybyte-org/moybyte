@@ -1,6 +1,7 @@
 """One rule says when an app's page stands (`uit_still`, `uit_due`), whatever the app is written
 in: at rest it draws nothing, a finger held where it moves nothing leaves the page as it is, and
 a change is drawn. What the glass holds is each time the page drawn whole."""
+import hashlib
 import json
 import os
 import shutil
@@ -333,3 +334,154 @@ end, { title = "Keys" })
     assert moved > 60 and len(seen) > 60, (moved, len(seen))
     for _ in opened:
         pass
+
+
+# Cards side by side: a counter each, one whose words widen its neighbour out, one that hides a
+# row of its own, a slider, a popover, and a heading that reads one of them.
+PY_CARDS = '''s = ui.state(a=0, b=0, wide='Short', more=False, lamp=40, head=0, pop=False)
+ui.app("Keys", icon="calc")
+
+
+def bump(n):
+    def go(): setattr(s, n, getattr(s, n) + 1)
+    return go
+
+
+def turn(n):
+    def go(): setattr(s, n, not getattr(s, n))
+    return go
+
+
+def widen(n):
+    def go(): s.wide = "Short" if s.wide != "Short" else "A label far too long for its half of the page"
+    return go
+
+
+for n, w, fn in (("a", "A", bump), ("b", "B", bump), ("head", "Head", bump),
+                 ("wide", "Wide", widen), ("more", "More", turn), ("pop", "Pop", turn)):
+    ui.action("do_" + n, w, fn(n))
+
+
+def build():
+    with ui.page("Keys"):
+        with ui.split("col", sizes=(40, "1*", "1*"), gap=8):
+            with ui.group(""):
+                ui.label("Heading {head}")
+            with ui.split("row", sizes=("1*", "1*"), gap=8):
+                with ui.group("", look="card"):
+                    ui.label("Count {a}")
+                    ui.button("do_a")
+                with ui.group("", look="card"):
+                    ui.label("Other {b}")
+                    ui.button("do_b")
+                    ui.button("do_head")
+            with ui.split("row", sizes=("1*", "1*"), gap=8):
+                with ui.group("", look="card"):
+                    ui.link("do_wide", label="{wide}")
+                    ui.slider("Lamp", "lamp", 0, 100)
+                with ui.group("", look="card"):
+                    ui.label("Lamp {lamp}")
+                    ui.button("do_more")
+                    ui.label("Another line", shown="more")
+                    ui.button("do_pop")
+        with ui.popover("p", shown="pop", anchor="do_pop"):
+            ui.label("A word over it all")
+'''
+LUA_CARDS = '''ui.app("Keys", { icon = "calc" })
+local s = ui.state { a = 0, b = 0, wide = "Short", more = false, lamp = 40, head = 0, pop = false }
+ui.action("do_a", "A", function() s.a = s.a + 1 end)
+ui.action("do_b", "B", function() s.b = s.b + 1 end)
+ui.action("do_wide", "Wide", function() s.wide = s.wide ~= "Short" and "Short" or "A label far too long for its half of the page" end)
+ui.action("do_more", "More", function() s.more = not s.more end)
+ui.action("do_head", "Head", function() s.head = s.head + 1 end)
+ui.action("do_pop", "Pop", function() s.pop = true end)
+ui.page("keys", function()
+  ui.split({ dir = "col", sizes = { 40, "1*", "1*" }, gap = 8 }, function()
+    ui.group("", function() ui.label("Heading {head}") end)
+    ui.split({ dir = "row", sizes = { "1*", "1*" }, gap = 8 }, function()
+      ui.group("", { look = "card" }, function() ui.label("Count {a}") ui.button("do_a") end)
+      ui.group("", { look = "card" }, function()
+        ui.label("Other {b}") ui.button("do_b") ui.button("do_head")
+      end)
+    end)
+    ui.split({ dir = "row", sizes = { "1*", "1*" }, gap = 8 }, function()
+      ui.group("", { look = "card" }, function()
+        ui.link("do_wide", { label = "{wide}" })
+        ui.slider("lamp", { lo = 0, hi = 100 })
+      end)
+      ui.group("", { look = "card" }, function()
+        ui.label("Lamp {lamp}") ui.button("do_more")
+        ui.label("Another line", { shown = "more" })
+        ui.button("do_pop")
+      end)
+    end)
+  end)
+  ui.popover("p", { shown = "pop", anchor = "do_pop" }, function() ui.label("A word over it all") end)
+end, { title = "Keys" })
+'''
+
+
+CARD_KEYS = ("do_a", "do_b", "do_head", "do_wide", "lamp", "do_more", "do_pop")
+
+
+@pytest.fixture(scope="module")
+def card_stops(tmp_path_factory):
+    """Where the cards' keys lie, by the toolkit's context of the Python page: the Lua one's lie there too."""
+    import ui_draw
+    opened = _open(tmp_path_factory.mktemp("cards"), "python", False, text=PY_CARDS)
+    ws, drv = next(opened)
+    ws.wm.toggle_max(ws.wm.windows["desktop"])
+    _painted(ws, drv, 40)
+    ctx = ws.run.player.ui[0]
+    x, y, _, _ = ws.wm.windows["desktop"].content_rect()
+    at = {k: ui_draw._C.api_hit_box(ctx, k) for k in CARD_KEYS}
+    assert all(at.values()), at
+    yield {k: (x + b[0] + b[2] // 2, y + b[1] + b[3] // 2) for k, b in at.items()}
+    for _ in opened:
+        pass
+
+
+def _cards_played(tmp_path, front, stops, whole):
+    """Each key tapped in turn: every frame's picture, and the part of the page it drew (1 all)."""
+    opened = _open(tmp_path / ("whole" if whole else "parts"), front, False,
+                   text=PY_CARDS if front == "python" else LUA_CARDS)
+    ws, drv = next(opened)
+    face = ws.run.player.face
+    ws.wm.toggle_max(ws.wm.windows["desktop"])
+    _painted(ws, drv, 40)
+    page = ws.run.player.run.canvas.w * ws.run.player.run.canvas.h
+    if whole:
+        face.holds = lambda cv: False
+    out = []
+    for key in ("do_a", "do_a", "do_b", "do_b", "do_head", "do_wide", "do_wide", "lamp", "lamp",
+                "do_pop", "do_a", "do_a", "do_more"):
+        for k in range(9):
+            if k == 0:
+                drv.touch(*stops[key])
+            elif k == 3:
+                drv.touch_up()
+            elif k == 4:
+                ws.pointer.touched = False
+            b, part = list(face.change), 0
+            if _painted(ws, drv, 1):
+                b = list(face.change)
+                part = (b[2] - b[0]) * (b[3] - b[1]) / page if b[8] and b[6] == 32767 else 1
+            out.append((key, k, hashlib.sha1(ws.sys_canvas._buf).digest(), part))
+    for _ in opened:
+        pass
+    return out
+
+
+@pytest.mark.parametrize("front", ["python", "lua"])
+def test_a_key_draws_its_card_alone(front, tmp_path, card_stops):
+    """A press, and what it changes, is drawn where it shows, and each frame is the page drawn
+    whole: a cell that grows, one that shows a row more, a popover."""
+    parts = _cards_played(tmp_path, front, card_stops, False)
+    held = _cards_played(tmp_path, front, card_stops, True)
+    drew = {}
+    for (key, k, a, part), (_, _, b, _) in zip(parts, held):
+        assert a == b, (key, k, part)
+        drew.setdefault(key, []).append(part)
+    assert len({a for _, _, a, _ in parts}) > 15
+    count = drew["do_a"][9:18]          # the second tap: what it changed, in its card alone
+    assert 0 < max(count[4:]) < 0.25, count

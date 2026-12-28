@@ -402,6 +402,8 @@ static void buf_fit(uit_buf_t *b)
 void uit_close(uit_t *e)
 {
     e->still_ok = 0;
+    if (e->less)
+        e->less->next = PART_WHOLE;
     e->cells_node = 0;
     e->car_node = 0;
     e->cel_node = 0;
@@ -503,6 +505,9 @@ void uit_free(uit_t *e)
     UIT_FREE(e->slots); UIT_FREE(e->acts); UIT_FREE(e->tmpls); UIT_FREE(e->ops);
     UIT_FREE(e->conds); UIT_FREE(e->terms); UIT_FREE(e->nodes); UIT_FREE(e->props);
     UIT_FREE(e->btns); UIT_FREE(e->ids); UIT_FREE(e->prev); UIT_FREE(e->evs);
+    if (e->less)
+        UIT_FREE(e->less->vers);
+    UIT_FREE(e->less);
     UIT_FREE(e->drew); UIT_FREE(e->orders); UIT_FREE(e->want); UIT_FREE(e->drafts);
     UIT_FREE(e->items); UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->cuts); UIT_FREE(e->arr);
     UIT_FREE(e->car); UIT_FREE(e->cel); UIT_FREE(e->anc); UIT_FREE(e->mcells); UIT_FREE(e->err);
@@ -2674,6 +2679,85 @@ static void gen_of_build(uit_t *e)
     for (int i = 0; i < e->nslots; i++)
         if (!marked(rest, i) && (marked(mine, i) || (marked(focus, i) && !marked(seen, i))))
             e->slots[i].in_gen = 0;
+}
+
+// Whether node `k` draws outside the cell it stands in, or away from where it stands.
+static int strays(const uit_node_t *N)
+{
+    switch (N->kind) {
+    case UIT_POPOVER: case UIT_DIALOG: case UIT_TOAST: case UIT_FOOT: case UIT_PANES: case UIT_PANE:
+    case UIT_PANEL: case UIT_SLOT: case UIT_LENT: case UIT_HINTS: case UIT_ITEMS: case UIT_TEXT_EDITOR:
+        return 1;
+    case UIT_TOOLS:
+        return (N->lit & TL_LEND) != 0;
+    default:
+        return 0;
+    }
+}
+
+// Whether node `p`, no list over it, shows nothing: hidden itself, or a case its switch does not
+// name (a state that moved to hide it is read by `p`, or by its switch).
+static int hides(uit_t *e, int p)
+{
+    if (e->nodes[p].kind == UIT_CASE && e->nodes[p].parent != UIT_NONE &&
+        e->nodes[e->nodes[p].parent].kind == UIT_SWITCH && uit_case_of(e, e->nodes[p].parent) != p)
+        return 1;
+    return !uit_shown(e, p, -1, -1);
+}
+
+int uit_moved_box(uit_t *e, int32_t r[4])
+{
+    uint8_t moved[UIT_GEN_BYTES] = {0};
+    int any = 0;
+    const uit_less_t *L = e->less;
+    if (!L || e->nslots > UIT_GEN_SLOTS || L->cvers < e->nslots)
+        return -1;
+    for (int i = 0; i < e->nslots; i++)
+        if (L->vers[i] != e->slots[i].ver)
+            mark(moved, i), any = 1;
+    if (!any)
+        return 0;
+    any = 0;
+    for (int k = 0; k < e->nnodes; k++) {
+        const uit_node_t *N = &e->nodes[k];
+        uint8_t own[UIT_GEN_BYTES] = {0};
+        mark_node(e, k, own, 1, 0);
+        if (N->act >= 0) {
+            mark_cond(e, e->acts[N->act].when, own);
+            if (e->acts[N->act].row >= 0)
+                mark(own, e->acts[N->act].row);
+        }
+        int hit = 0;
+        for (int i = 0; i < UIT_GEN_BYTES && !hit; i++)
+            hit = own[i] & moved[i];
+        if (!hit)
+            continue;
+        // the innermost cell that holds it; what a list draws is shown by its rows, not asked here
+        const uit_laid_t *in = NULL;
+        int list = 0, stray = 0;
+        for (int p = k; p != (int)UIT_NONE; p = e->nodes[p].parent) {
+            stray |= strays(&e->nodes[p]);
+            for (int i = 0; i < L->nlaid && !in; i++)
+                if (L->laid[i].k == p)
+                    in = &L->laid[i];
+            list |= p != k && UIT_IS_LIST(e->nodes[p].kind);
+        }
+        int off = 0;
+        for (int p = e->nodes[k].parent; !list && !off && p != (int)UIT_NONE; p = e->nodes[p].parent)
+            off = hides(e, p);
+        if (off)
+            continue;                   // (what hid it draws where it stood)
+        if (stray || !in)
+            return -1;
+        const int16_t *b = in->r;
+        if (!any++) {
+            r[0] = b[0], r[1] = b[1], r[2] = b[0] + b[2], r[3] = b[1] + b[3];
+        } else {
+            r[0] = b[0] < r[0] ? b[0] : r[0], r[1] = b[1] < r[1] ? b[1] : r[1];
+            r[2] = b[0] + b[2] > r[2] ? b[0] + b[2] : r[2], r[3] = b[1] + b[3] > r[3] ? b[1] + b[3] : r[3];
+        }
+    }
+    return any != 0;
 }
 
 // An array a build grew by doublings held at what it holds: a page keeps its tree as long as it

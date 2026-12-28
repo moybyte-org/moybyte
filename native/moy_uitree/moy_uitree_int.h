@@ -354,6 +354,26 @@ typedef struct {
     int cap;
 } uit_vrows_t;
 
+// Where a split or a grid that lays the page out put the cell of node `k` this frame.
+typedef struct {
+    int16_t k, r[4];
+} uit_laid_t;
+#define UIT_LAID 64
+
+// What a frame that draws less than its page needs of the one drawn last (`uit_moved_box`).
+typedef struct uit_less {
+    uint16_t *vers;             // each state's version as it began
+    int16_t cvers, nlaid;
+    uit_laid_t laid[UIT_LAID];  // the cells it laid out, and their sum
+    uint32_t laid_sum;
+    uint32_t gen;               // the build and the edits it drew
+    uint32_t band_sum;          // the hints it had to name, and the stop pressed, whose own they are
+    uint32_t band_press;
+    int32_t clip[4];            // the canvas's clip round a frame that draws less (`clipped`)
+    int16_t part[4];            // the box it drew: x0, y0, x1, y1
+    uint8_t next;               // the next frame draws: PART_WHOLE all, PART_AGAIN `part` once more
+} uit_less_t;
+
 struct uit {
     int lasting;                // uit_new's: the store's blocks are MOY_LIFE_BOARD's
     char *err;                  // the last failure's words: UIT_ERR bytes, made at the first
@@ -524,7 +544,10 @@ struct uit {
     int16_t spot[4];            // the pictures alone moved since (moy_uitree_pics.c): x0, y0, x1, y1
     uint8_t spotted;
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
+    struct uit_less *less;      // what a frame that draws less than its page needs: a kept canvas's (moy_ui_api_host_kept)
 };
+
+enum { PART_WHOLE, PART_NONE, PART_AGAIN };
 
 // The engine values a page's gens count: @focus, @input or @touch.
 enum { GV_FOCUS = 1, GV_INPUT = 2 };
@@ -540,6 +563,9 @@ enum { GV_FOCUS = 1, GV_INPUT = 2 };
 // rows read; -1 past UIT_GEN_SLOTS.
 int32_t uit_cell_gen(uit_t *e, int k);
 int uit_plated(const uit_t *e, int g);
+// The cells that hold every node reading a state moved since the frame drawn last began, joined
+// into `r` (x0, y0, x1, y1): 1, 0 where none moved, -1 where one is read outside every cell.
+int uit_moved_box(uit_t *e, int32_t r[4]);
 // What template `t` reads, as a key: the versions of the states it reads summed; `*engine` set
 // where it reads an engine value (@focus, @input, a system bool, current=), which no key holds.
 uint32_t uit_tmpl_key(const uit_t *e, int t, int *engine);

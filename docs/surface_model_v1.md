@@ -1143,16 +1143,21 @@ content is alone on the glass (`ui_draw.paint_frame`: no overlay, splash,
 cursor or owed pill over it, `content_alone`).
 
 **A canvas only its page draws.** A run's canvas on the windowed desk is one
-buffer the page alone draws and the composite reads, so it holds outside R
-what the last frame drew, and nothing there has to be drawn again. Its front
-says so (`moy_ui_api_host_kept`: `moy_ui_run_holds` for a Lua or a compiled
-app, `AppFace.may_stand` for a Python one), and the UI tree, which knows
-whether its page still shows what the last frame drew, answers with less than
-a frame: nothing where the input moved nothing (`uit_still`), and R alone
-where a scroll is all that moved (`uit_frame`, clipped to
-`moy_ui_api_scrolled`'s box). On a canvas whose buffers take turns, or a
-page the stack draws around, the rule above stands: what lies outside R is
-drawn on every frame.
+buffer the page alone draws and the composite reads, so it holds outside R what
+the last frame drew, and nothing there has to be drawn again. Its front says so
+(`moy_ui_api_host_kept`: `moy_ui_run_holds` for a Lua or a compiled app,
+`AppFace.may_stand` for a Python one), and the UI tree, which knows whether its
+page still shows what the last frame drew, answers with less than a frame:
+nothing where the input moved nothing (`uit_still`), and R alone where a scroll
+is all that moved (`uit_frame`, clipped to `moy_ui_api_scrolled`'s box). A
+press, a drag on a control and a state that moved draw one box too (`part_of`):
+the stops the input marks (`moy_ui_api_marked`) and the split or grid cells
+whose nodes read a state moved since the last frame began (`uit_moved_box`). A
+state read outside every cell, a key, a popover, hints that changed or a box of
+most of the page draw it whole, and a cell the change resized has the frame's
+pass run again, whole (`moy_ui_api_page_again`). On a canvas whose buffers take
+turns, or a page the stack draws around, the rule above stands: what lies
+outside R is drawn on every frame.
 
 **The verbs engine's floor.** What licenses a shift frame of a verbs page is
 known at the engine's begin: the input it applied (a drag, a coast's or a

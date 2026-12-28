@@ -110,6 +110,7 @@ typedef struct {
     int32_t over[MOY_UI_HOST_RING][4];
     uint8_t whole[MOY_UI_HOST_RING], over_on[MOY_UI_HOST_RING];
     uint8_t ri, rn, shifting, again, stand, kept;
+    uint8_t drew_over;                  // the last pass drew something over its page
     int16_t spot[4];                    // all the frame begun last draws (moy_ui_api_host_spot), w 0 none
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
@@ -1829,8 +1830,9 @@ void moy_ui_api_page_done(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 // pass drew, and the frame ready for the page's pass to run again from moy_ui_api_page: its
 // stops back to the page's, the input the first pass took gone (no stop takes it twice), the
 // shift floor off (the second pass draws the page whole, and the frame is told the host as a
-// whole one). 0, and nothing changed, otherwise.
-int moy_ui_api_page_again(moy_ui_ctx_t *c);
+// whole one). `laid`: the caller's layout moved, which asks for the second pass by itself. 0, and
+// nothing changed, otherwise.
+int moy_ui_api_page_again(moy_ui_ctx_t *c, int laid);
 // A tool (§1): an icon button in ui.at's rect (else a row of the page),
 // flat but for its marks: the current mark where o->current, the focus mark
 // by its size, at half strength where o->disabled. `label` is its word,
@@ -2317,6 +2319,12 @@ void moy_ui_api_host_whole(moy_ui_ctx_t *c);
 // down on no stop, as it did in the frame before (the first frame of a drag draws the mark its
 // press left off).
 int moy_ui_api_calm(const moy_ui_ctx_t *c);
+// Where the input of the frame begun last can show on a canvas that kept its page
+// (moy_ui_api_host_kept): `r` (x, y, w, h) holds every stop it presses, taps, drags on, hovers or
+// moves focus to or from, with their marks' reach, and it answers 1; 0 where it touches none; -1
+// where what it does isn't a stop's alone (a key, a scroll, a dialog, a popover, a tooltip, an
+// owed frame).
+int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]);
 // Whether a scroll is all the frame begun last took, on a canvas that kept its page
 // (moy_ui_api_host_kept), and a shift frame's: `box` then holds every pixel it changes of a page
 // that shows what it did (R, which its rows, its thumb and its fades lie in).

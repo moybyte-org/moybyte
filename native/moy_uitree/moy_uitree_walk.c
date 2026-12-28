@@ -3437,6 +3437,24 @@ static void cell_picture(uit_t *e, int g, int model, int row, const int32_t cell
     e->pic_fn(e->pic_ud, g, e->scratch.p + a, n, r);
 }
 
+// Node `k`'s cell on the page, for a frame that draws it alone (`uit_moved_box`); `more` counts
+// what else its split draws by.
+static void laid_at(uit_t *e, int k, int row, const int32_t cell[4], uint32_t more)
+{
+    uit_less_t *L = e->less;
+    if (!L)
+        return;
+    for (int i = 0; i < 4; i++)
+        L->laid_sum = (L->laid_sum ^ (uint32_t)(cell[i] + (k << 16))) * 16777619u;
+    L->laid_sum += more;
+    if (row >= 0 || L->nlaid >= UIT_LAID)
+        return;                         // the cell around it holds it
+    uit_laid_t *at = &L->laid[L->nlaid++];
+    at->k = (int16_t)k;
+    for (int i = 0; i < 4; i++)
+        at->r[i] = (int16_t)cell[i];
+}
+
 static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                      int row)
 {
@@ -3510,6 +3528,8 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         int32_t cell[4] = {across ? r[0] + at : r[0], across ? r[1] : y, across ? sz : r[2],
                            across ? r[3] : sz};
         at += sz + gap;
+        laid_at(e, g, over > 0 ? 0 : row, cell,         // (a column that scrolls holds its cells)
+                (uint32_t)(ruled | (uint16_t)e->rule_lo << 1 | (uint32_t)(uint16_t)e->rule_hi << 16) * 31u);
         if (over > 0)
             moy_ui_api_space(c, sz + gap);
         if (NODE(g)->kind == UIT_CANVAS && (NODE(g)->lit & CV_KEYS)) {
@@ -3649,6 +3669,7 @@ static UIT_OWN_FRAME void draw_grid(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         int32_t cell[4] = {across[c0][0], across[c0][1], across[c1][0] + across[c1][2] - across[c0][0],
                            across[c0][3]};
         put_rect(e, g, cell);
+        laid_at(e, g, row, cell, 0);
         moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
         draw(e, c, s, g, model, row);
     }
@@ -8878,6 +8899,15 @@ static void page_swipes(uit_t *e, moy_ui_ctx_t *c)
     moy_ui_api_pan_pages(c, by[0], by[1], by[2]);
 }
 
+// The words of `b`, as a sum.
+static uint32_t words_sum(const uit_buf_t *b)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < b->n; i++)
+        h = (h ^ (uint8_t)b->p[i]) * 16777619u;
+    return h;
+}
+
 static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
                  int flags, int fs, int input)
 {
@@ -8885,6 +8915,20 @@ static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y
     if (!e->nnodes)
         return 0;
     uit_docs_sync(e);
+    if (c->host.kept && !e->less && (e->less = UIT_MALLOC(sizeof *e->less)))
+        memset(e->less, 0, sizeof *e->less);
+    uit_less_t *L = e->less;
+    uint32_t laid_was = L ? L->laid_sum : 0;
+    if (L) {
+        if (L->cvers < e->nslots) {
+            uint16_t *v = UIT_REALLOC(L->vers, (size_t)e->nslots * sizeof *v);
+            if (v)
+                L->vers = v, L->cvers = (int16_t)e->nslots;
+        }
+        for (int i = 0; i < e->nslots && i < L->cvers; i++)
+            L->vers[i] = e->slots[i].ver;
+        L->gen = (uint32_t)e->gen * 65537u + e->edits;
+    }
     e->flags = flags & ~(UIT_F_UP | UIT_F_DOWN);
     e->fs = fs;
     e->input = input;
@@ -8964,6 +9008,8 @@ static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y
     int moved = 0;
     char ahead[UIT_ID_MAX + 1];
 again:;
+    if (L)
+        L->laid_sum = 2166136261u, L->nlaid = 0;
     int ground = e->placed && e->ground[2] > 0;
     if (ground)
         moy_ui_api_at(c, e->ground[0], e->ground[1], e->ground[2], e->ground[3]);
@@ -9127,10 +9173,15 @@ ids:;
     else if (rects_ready(e))            // a flowing page's rects: where its canvases drew
         walk(e, c, s, 0, -1, -1);
     moy_ui_api_page_done(c, s);         // the next frame's plan reads what this one drew
-    if (!redone && moy_ui_api_page_again(c)) {
+    int parted = c->host.spot[2] > 0, relaid = !redone && parted && L && L->laid_sum != laid_was;
+    if (!redone && moy_ui_api_page_again(c, relaid)) {
         // the page closed short of its scroll (rows hidden under it): it draws again, clamped,
         // in this frame, its input taken by the first pass
         redone = 1;
+        if (relaid) {                   // a cell moved: all of the page draws, not what `clipped` left
+            memset(c->host.spot, 0, sizeof c->host.spot);
+            memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], L->clip, sizeof L->clip);
+        }
         uit_buf_free(&hb);
         e->scratch.n = 0;
         e->nanc = 0;
@@ -9155,12 +9206,14 @@ ids:;
         if (t >= 0)
             moy_ui_item_paint(s, t, it->px - 8 * fs, it->py - 8 * fs, fs);
     }
+    if (L)
+        L->band_sum = words_sum(&hb), L->band_press = c->press;
     // after: what holds focus, and whether the band named another node's verbs
     int had = e->has_focused, was_editing = e->editing, was_passing = e->passing;
     uit_id_t was = e->focused;
     focus_after(e, c, moved, ahead, had_last ? &last : NULL);
     edit_sync(e, c);
-    int owe = 0;
+    int owe = !redone && relaid, unseen = 0;
     if (e->arr && e->arr->owe)
         owe = 1, e->arr->owe = 0;       // a divider's let-go wrote held sizes
     int32_t fb[4];
@@ -9187,7 +9240,9 @@ ids:;
             placed_hints(e, &hb2, pages ? pages : 1);
         else
             hints(e, &hb2, pages ? pages : 1);
-        owe |= hb2.n != hb.n || (hb.n && memcmp(hb.p, hb2.p, hb.n));
+        int other = hb2.n != hb.n || (hb.n && memcmp(hb.p, hb2.p, hb.n));
+        unseen = other && !owe && !e->band[3] && hb.n;  // hints to name, and no band shows them
+        owe |= other;
         uit_buf_free(&hb2);
     }
     uit_buf_free(&hb);
@@ -9197,6 +9252,8 @@ ids:;
     uint32_t sum = still_sum(e);
     e->still_ok = !owe && sum == e->still_ver && !c->owed;
     e->still_ver = sum;
+    if (L)
+        L->next = e->still_ok ? PART_NONE : parted && c->host.spot[2] > 0 && (!owe || unseen) && !c->owed ? PART_AGAIN : PART_WHOLE;
     e->still_marks = moy_ui_marks_shown() != 0;
     e->still_focus = e->focused;
     e->still_had = (uint8_t)e->has_focused;
@@ -9230,6 +9287,8 @@ static int clipped(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int3
     int32_t *st = ((moy_canvas_row_t *)s->dst)->st, was[4];
     memcpy(was, &st[MOY_ST_CX0], sizeof was);
     int x0 = r[0] - (int)st[MOY_ST_CAM_X], y0 = r[1] - (int)st[MOY_ST_CAM_Y];
+    if (e->less)
+        memcpy(e->less->clip, was, sizeof was);
     st[MOY_ST_CX0] = x0 > was[0] ? x0 : was[0];
     st[MOY_ST_CY0] = y0 > was[1] ? y0 : was[1];
     st[MOY_ST_CX1] = x0 + r[2] < was[2] ? x0 + r[2] : was[2];
@@ -9237,6 +9296,84 @@ static int clipped(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int3
     int got = frame(e, c, s, x, y, w, h, flags, fs, input);
     memcpy(&st[MOY_ST_CX0], was, sizeof was);
     return kept_all(e, c, got);
+}
+
+// Whether the hints band names what it did in the frame drawn last.
+static int band_same(uit_t *e, int pages)
+{
+    uit_buf_t b = {0};
+    uint32_t mark = e->scratch.n;
+    if (e->placed)
+        placed_hints(e, &b, pages ? pages : 1);
+    else
+        hints(e, &b, pages ? pages : 1);
+    int same = words_sum(&b) == e->less->band_sum;
+    uit_buf_free(&b);
+    e->scratch.n = mark;
+    return same;
+}
+
+static void join(int32_t u[4], int *any, const int32_t b[4])
+{
+    for (int i = 0; i < 4; i++)
+        u[i] = !*any || (i < 2 ? b[i] < u[i] : b[i] > u[i]) ? b[i] : u[i];
+    *any = 1;
+}
+
+// Whether a box holds all this frame changes of a page the last one drew: the stops its input
+// marks, the cells whose states moved, the pictures that did. Into `r` (x, y, w, h).
+static int part_of(uit_t *e, moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input,
+                   int32_t r[4])
+{
+    uit_less_t *L = e->less;
+    if (!c->host.kept || !e->nnodes || !L || L->next == PART_WHOLE)
+        return 0;
+    uit_docs_sync(e);
+    if (e->dmoved)
+        uit_derive_settle(e);
+    if (focus_owed(e) || e->want || e->evat < e->nevs || e->trace_at < e->trace.n
+        || (flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
+        || x != e->cx || y != e->cy || w != e->cw || h != e->ch
+        || L->gen != (uint32_t)e->gen * 65537u + e->edits
+        || e->still_marks != (moy_ui_marks_shown() != 0)
+        || e->canvas_now || e->editing || (e->items && e->items->drag))
+        return 0;
+    int32_t u[4], b[4];
+    int any = 0, m = moy_ui_api_marked(c, b);
+    if (m < 0 || (c->moved && (e->gen_vals & GV_FOCUS)))
+        return 0;
+    if (m) {
+        b[2] += b[0], b[3] += b[1];
+        join(u, &any, b);
+    }
+    m = uit_moved_box(e, b);
+    if (m < 0 || (e->band[3] > 0 && (c->moved || c->act || c->press != L->band_press || !band_same(e, (flags >> 8) & 0xff))))
+        return 0;                       // (the hints band names what focus, a press and the states allow)
+    if (!m && !e->spotted && L->next == PART_NONE && c->fl.on && c->sh.plan != MOY_UI_SHIFT_NONE)
+        return 0;                       // a rows frame draws the rows its marks move, and no more
+    if (m)
+        join(u, &any, b);
+    if (L->next == PART_AGAIN || e->spotted) {
+        const int16_t *q = L->next == PART_AGAIN ? L->part : e->spot;
+        for (int j = 0; j < 2; j++, q = e->spot) {
+            if (j && !e->spotted)
+                break;
+            for (int i = 0; i < 4; i++)
+                b[i] = q[i];
+            join(u, &any, b);
+        }
+    }
+    if (!any)
+        return 0;
+    const int32_t in[4] = {x, y, x + w, y + h};
+    for (int i = 0; i < 4; i++)
+        u[i] = i < 2 ? (u[i] > in[i] ? u[i] : in[i]) : (u[i] < in[i] ? u[i] : in[i]);
+    r[0] = u[0], r[1] = u[1], r[2] = u[2] - u[0], r[3] = u[3] - u[1];
+    if (r[2] <= 0 || r[3] <= 0 || (int64_t)r[2] * r[3] * 4 > (int64_t)w * h * 3)
+        return 0;                       // most of the page: it draws whole
+    for (int i = 0; i < 4; i++)
+        L->part[i] = (int16_t)u[i];
+    return 1;
 }
 
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
@@ -9257,6 +9394,12 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
         moy_ui_api_host_spot(c, r);
         moy_ui_api_shift_break(c);          // all that lies in it, not the rows its regions would
         return clipped(e, c, s, r, x, y, w, h, flags, fs, input);
+    }
+    int32_t part[4];
+    if (part_of(e, c, x, y, w, h, flags, fs, input, part)) {
+        moy_ui_api_host_spot(c, part);
+        moy_ui_api_shift_break(c);
+        return clipped(e, c, s, part, x, y, w, h, flags, fs, input);
     }
     if (e->spotted)
         moy_ui_api_shift_break(c);          // where they lie, its regions' rows would not reach
