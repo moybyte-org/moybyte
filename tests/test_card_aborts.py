@@ -520,6 +520,13 @@ class Card:
         if any(b <= s < b + n for s in self.bad): return -5
         buf[:] = memoryview(self.disk)[b * 512:(b + n) * 512]
     def write(self, b, buf, n): memoryview(self.disk)[b * 512:(b + n) * 512] = buf
+class Flash:
+    def __init__(self): self.d = bytearray(256 * 4096); self.bad = False
+    def readblocks(self, n, buf, off=0):
+        if self.bad: return -5
+        buf[:] = memoryview(self.d)[n * 4096 + off:n * 4096 + off + len(buf)]
+    def writeblocks(self, n, buf, off=0): memoryview(self.d)[n * 4096 + off:n * 4096 + off + len(buf)] = buf
+    def ioctl(self, op, arg): return {4: 256, 5: 4096, 6: 0}.get(op, 0)
 def fill(at):
     os.mkdir(at)
     for i in range(300): open("%s/F%d.TXT" % (at, i), "wb").close()
@@ -545,16 +552,26 @@ try: print(len(os.listdir("/sd/MANY")))
 except OSError as e: print(e.errno)
 d.bad = ()
 print(len(os.listdir("/sd/MANY")))
+f = Flash()
+vfs.VfsLfs2.mkfs(f)
+vfs.mount(vfs.VfsLfs2(f), "/fl")
+fill("/fl/MANY")
+def spoil(): f.bad = True
+print(read(os.ilistdir("/fl/MANY"), spoil))
+f.bad = False
+print(len(os.listdir("/fl/MANY")))
 """
 
 
 def test_a_listing_that_would_not_read_on_raises(tmp_path):
-    """`os.listdir` of a folder with a part that will not read raises EIO
-    (tools/patch_listing_error.py), and its iterator is at its end then."""
-    exe = require_unix_mp("moy_store", why="a FAT volume")
+    """`os.listdir` of a folder with a part that will not read raises EIO on
+    FAT and on littlefs (tools/patch_listing_error.py), and its iterator is at
+    its end then."""
+    exe = require_unix_mp("moy_store", why="a FAT and a littlefs volume")
     script = tmp_path / "unread.py"
     script.write_text(UNREAD.replace("@SECTORS@", str(SECTORS)), encoding="utf-8")
     done = subprocess.run([exe, "-X", "heapsize=160M", str(script)], capture_output=True,
                           text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout.splitlines() == ["(5, True, [])", "5", "300"], done.stdout
+    assert done.stdout.splitlines() == ["(5, True, [])", "5", "300", "(5, True, [])", "300"], \
+        done.stdout

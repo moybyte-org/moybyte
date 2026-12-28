@@ -746,7 +746,7 @@ moybyte_patch_fatfs_loop() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_loop.py" "${MPY_DIR}" || exit 1
 }
 
-# os.listdir of a FAT folder that will not read to its end raises,
+# os.listdir of a FAT or littlefs folder that will not read to its end raises,
 # where MicroPython ends the listing as if the folder held no more.
 # tools/patch_listing_error.py is the patch; all-or-nothing, idempotent. Every
 # board takes it.
