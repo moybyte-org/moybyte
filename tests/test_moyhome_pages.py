@@ -168,7 +168,10 @@ def test_nobody_answers_until_somebody_was_chosen(tmp_path):
         a.frames(4)
         a.ws.home.launch_named(app["title"])
         a.frames(150)
-        a.tap(*ASK)                    # where Ask stands once there is a talker
+        a.tap(*ASK)                    # where Ask stands once there is a talker: Paint, till then
+        assert a.ws.wm.top_kind() == "artwork"
+        a.ws.procs.switch(a.ws.procs.list[0])
+        a.frames(4)
         assert a.where()[1] == 0
         a.lua("A = HomeAssistant({ address = 'x', secret = 'home' }); A:say('open the garage', function(t, w) WHY = w end)")
         assert a.value("WHY") == "nobody"
@@ -645,6 +648,31 @@ def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why, over, ph
     told(over, 1000)
     beats(5, 1000)
     assert hand.ws.run.player is home
+
+
+def test_home_comes_back_over_paint_on_a_small_console(tmp_path):
+    """Opened from Home, Paint leaves it waiting as a game does, also once Paint is left."""
+    import try_moyhome
+    from runtime import host_app
+    a = Hand.__new__(Hand)
+    a.ws, a.home = try_moyhome.console("320x240", font_scale=1, save_dir=str(tmp_path))
+    a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
+    try:
+        for leave in (False, True):
+            a.frames(20)
+            home = ws.run.player
+            a.lua('open_app("artwork")')
+            a.frames(10)
+            assert ws.wm.top_kind() == "artwork"
+            if leave:
+                ws.spine.exit()
+                a.frames(5)
+                assert ws.home.shown()
+            _exec(home, "moybyte.idle = function() return 601 end")
+            _until(a, lambda: ws.run.player is home and ws.wm.top_is("desktop"))
+            _exec(home, "moybyte.idle = function() return 0 end")
+    finally:
+        a.home.close()
 
 
 def test_home_comes_back_over_paint_whose_window_stays(tmp_path):

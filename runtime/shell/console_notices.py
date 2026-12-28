@@ -722,14 +722,17 @@ class Notices:
 
     def open_beside(self, c):
         """Cart `c` opened with the run in front put aside, not replaced."""
+        if not self.ws.procs.front_runs(c):
+            self.put_aside()
+        self.ws.open(c)
+
+    def put_aside(self):
+        """A handheld's run in front joins the running set, where it can."""
         ws = self.ws
-        procs = ws.procs
-        if procs.handheld():
+        if ws.procs.handheld():
             if ws.wm.top_is(ws.TASKS):
                 ws.close_tasks()
-            if not procs.front_runs(c):
-                procs.minimise()
-        ws.open(c)
+            ws.procs.minimise()
 
     def open_status_app(self, item):
         """Status item `item`, which has no menu, was tapped: its process's
