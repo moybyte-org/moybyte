@@ -134,7 +134,7 @@
       {"py": "load(path, lean=False, into=None)", "hand": true},
       {"py": "skip(name, history)", "hand": true},
       {"py": "pack(a0, a1, a2, a3)", "hand": true},
-      {"py": "pack_paths(base, rels, folder, dest, history)", "hand": true},
+      {"py": "pack_paths(base, rels, folder, dest, history, unread=None)", "hand": true},
       {"py": "unpack(archive, dest, history=False)", "hand": true},
       {"py": "adopt(stage, target)", "hand": true},
       {"py": "journal_base(cart, files, sounds, mark, ts)", "hand": true},
