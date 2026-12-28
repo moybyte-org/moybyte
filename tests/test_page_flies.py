@@ -85,7 +85,9 @@ class Desk:
                 setattr(sc, verb, self._after(getattr(sc, verb)))
         elif late is not None:
             ws.run.player.face.holds = lambda cv: False
-        while "desktop" not in ws.wm.windows:
+        for _ in range(60):
+            if "desktop" in ws.wm.windows:
+                break
             self.passes(1)
         win = ws.wm.windows["desktop"]
         if bool(win.full()) != full:
