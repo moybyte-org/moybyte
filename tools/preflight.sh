@@ -11,6 +11,7 @@
 #   tools/preflight.sh --quick  # only the few tests a merge breaks most, before a board is
 #                               # flashed (tools/preflight_quick_suites.txt); it stamps nothing
 #   tools/preflight.sh --native # the host suite and the board images on this machine's OS
+#   tools/preflight.sh --help   # these lines, and nothing run (-h)
 #
 # The host suite -- the desktop MicroPython it drives, the main suite and the
 # serial tests -- runs in CI's OS: an ubuntu 26.04 container with Python 3.11
@@ -91,8 +92,10 @@ FIRMWARE=0
 NOFIRMWARE=0
 NATIVE=0
 QUICK=0
+usage() { sed -n '2,/--help/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 for arg in "$@"; do
   case "${arg}" in
+    -h|--help) usage; exit 0 ;;
     --web) WEB=1 ;;
     --no-web) NOWEB=1 ;;
     --full) FULL=1 ;;
@@ -100,6 +103,7 @@ for arg in "$@"; do
     --no-firmware) NOFIRMWARE=1 ;;
     --native) NATIVE=1 ;;
     --quick) QUICK=1 ;;
+    *) { echo "preflight: no flag ${arg}; nothing was run"; echo; usage; } >&2; exit 2 ;;
   esac
 done
 # A green run stamps the commit it checked (tools/preflight_stamp.py), which
