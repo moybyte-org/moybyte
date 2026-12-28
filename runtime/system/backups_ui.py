@@ -154,8 +154,9 @@ def fill(said=""):
     rows.sort(key=lambda r: r[0], reverse=True)
     s.kept = [r for _o, r in rows]
     half = page.stopped()
-    s.half = "" if half is None else "The restore of %s stopped after %d of %d." % (
-        name_words(half["name"], t[0] if t is not None else 0)[1], half["done"], half["of"])
+    s.half = "" if half is None else "The restore of %s stopped %s." % (
+        name_words(half["name"], t[0] if t is not None else 0)[1],
+        "after %d of %d" % (half["done"], half["of"]) if half["done"] else "before it put anything back")
     s.view, s.said = "list", said
 
 

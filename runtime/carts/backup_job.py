@@ -720,7 +720,13 @@ class Restore:
                     b._add(u.rel, os.stat(self.base + "/" + u.rel)[6])
             if b.too_many():
                 raise Refused(22, BIG)          # what it replaces could not go back
-            yield from b.write()
+            _write(_mark_path(self.root), json.dumps(mark))     # left from here on, it is said (`stopped`)
+            try:
+                yield from b.write()
+            except OSError:
+                if was is None:                 # it ended by itself, and says why
+                    _remove(_mark_path(self.root))
+                raise
             self.kept = b.path
         self._job = None
         buf = bytearray(PIECE)

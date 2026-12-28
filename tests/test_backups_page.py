@@ -573,3 +573,45 @@ def test_a_no_lets_the_restore_go_on(tmp_path, monkeypatch):
     _frames(ws, 300)
     assert ws.consent.get("me.game") is None and "theirs" in main.read_text()
     assert _s(ws, "said") == "Restored."
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_one_left_while_it_kept_the_old_says_so_and_can_go_on(played, monkeypatch, on):
+    """Settings closed before anything was put back: the restore was dropped
+    without a word."""
+    import backups_ui
+    ws = played
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 0)
+    _open_first(ws)
+    _until(ws, "found")
+    _press(ws, "all_of_it")
+    for _ in range(500):
+        job = _page(ws).job
+        if job._job is not None and job._job._out is not None:
+            break
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    ws.settings_layer.close()
+    ws.open_settings()
+    ws.settings_layer.open_page("backups")
+    ws.frame(1 / 30)
+    assert _s(ws, "half").endswith(" stopped before it put anything back.") and _main(ws, "me.game.moy") == "x = 2"
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 10 ** 6)
+    _press(ws, "go_on" if on else "leave_it")
+    _until(ws, "list")
+    assert _s(ws, "half") == "" and _main(ws, "me.game.moy") == ("x = 1" if on else "x = 2")
+
+
+def test_one_that_ends_by_itself_while_it_keeps_the_old_offers_no_going_on(played, monkeypatch):
+    import backup_job
+    ws = played
+
+    def full(self):
+        raise OSError(28)
+        yield
+    _open_first(ws)
+    _until(ws, "found")
+    monkeypatch.setattr(backup_job.Backup, "write", full)
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _s(ws, "half") == "" and _s(ws, "said")
