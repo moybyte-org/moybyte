@@ -181,6 +181,7 @@ def test_nothing_but_a_player_s_and_a_lamp_s_verbs_is_ever_sent(app, call):
 
 def test_a_player_s_verbs_move_it(app):
     home, room = app.home, "media_player.kitchen"
+    app.lua("A:watch({ '%s' })" % room)         # on the glass: told of by the line, once that is up
     app.lua("A:act('%s', 'volume', 45); A:act('%s', 'pick', 'Kitchen Jazz')" % (room, room))
     app.tick(until="H['%s'] and H['%s'].title == 'Kitchen Jazz' and H['%s'].volume == 45" % (room, room, room))
     assert home.states[room]["attributes"]["volume_level"] == 0.45
