@@ -27,6 +27,7 @@
 // once each has returned.
 // Usage: ssh_main PORT SYSTEM_DIR
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
