@@ -191,6 +191,20 @@ def test_more_files_than_a_backup_holds_is_known_before_any_is_written(root, mon
         assert len(zipfile.ZipFile(b.path).namelist()) <= most
 
 
+def test_what_a_cut_left_of_a_backup_goes_at_the_next_list(root):
+    b = backup_job.Backup(root, "moybyte-1.zip")
+    for _ in b.scan():
+        pass
+    for _ in b.write():
+        if b.done:
+            break                           # the power went
+    folder = Path(moy_backup.backups_dir(root))
+    (folder / "mine.zip.part").write_text("the person's own, half copied here")
+    assert (folder / "moybyte-1.zip.part").exists()
+    assert [r[0] for r in backup_job.backups(root)] == ["old.zip"]
+    assert sorted(os.listdir(folder)) == ["mine.zip.part", "old.zip"]
+
+
 def test_a_store_with_no_backups_lists_none(tmp_path):
     (tmp_path / "carts").mkdir()
     assert backup_job.backups(str(tmp_path / "carts")) == []

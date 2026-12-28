@@ -433,10 +433,15 @@ def lacks(path):
 def backups(root=CARTS_DIR):
     """The archives in Backups/, the newest name first: [(file name, size,
     what it lacks, its file time)]. [] with no folder; OSError where it will
-    not list."""
+    not list. What a power cut left of one being written goes: nothing else
+    ever shows it, and it may be as big as the store. So no backup runs now."""
     folder = _mb.backups_dir(root)
     if not _exists(folder):
         return []
+    had = _sizes(folder)
+    for n, is_dir, _size in had:
+        if not is_dir and n.endswith(".zip.part") and n.startswith(("moybyte-", "before-restore-")):
+            _remove(folder + "/" + n)
     return [(n, size, lacks(folder + "/" + n) if n.endswith("-partial.zip") else [],
              os.stat(folder + "/" + n)[8])
-            for n, is_dir, size in reversed(_sizes(folder)) if not is_dir and n.endswith(".zip")]
+            for n, is_dir, size in reversed(had) if not is_dir and n.endswith(".zip")]
