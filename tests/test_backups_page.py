@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from ws_helpers import build_ws
+from ws_helpers import build_desktop_ws, build_ws
 
 from runtime import moy_backup
 
@@ -615,3 +615,46 @@ def test_one_that_ends_by_itself_while_it_keeps_the_old_offers_no_going_on(playe
     _press(ws, "all_of_it")
     _until(ws, "list")
     assert _s(ws, "half") == "" and _s(ws, "said")
+
+
+def test_a_game_played_over_the_desk_s_page_stops_the_restore(tmp_path, monkeypatch):
+    """The desk's Settings window draws nothing under a full-screen game, so
+    its page sees none running once it draws again, and what was played would
+    go with no copy kept. Going on is the person's, and keeps the save as it
+    is by then."""
+    import backups_ui
+    import moy_backup
+    ws = build_desktop_ws(tmp_path)
+    game = Path(ws.carts_root) / "me.game.moy"
+    game.mkdir()
+    (game / "manifest.json").write_text('{"id": "me.game", "title": "Mine", "main": "main.py", "runtime": "python"}')
+    (game / "main.py").write_text("def _draw():\n    cls(1)\n")
+    ws.carts.rescan()
+    ws.open_settings()
+    ws.settings_layer.open_page("backups")
+    ws.frame(1 / 30)
+    _elsewhere(ws)
+    (game / "main.py").write_text("def _draw():\n    cls(2)\n")
+    ws.carts.rescan()
+    _open_named(ws, "z.zip")
+    _until(ws, "found")
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 0)
+    _press(ws, "all_of_it")
+    _frames(ws, 3)
+    page = _page(ws)
+    ws.open(next(c for c in ws.carts.all if c.get("id") == "me.game"))
+    _frames(ws, 5)
+    assert page.busy(), "it saw the game, and nothing is tried here"
+    (game / "pmem.bin").write_bytes(b"\x07" * 64)       # the evening's progress
+    ws.spine.exit_to_caller()
+    _frames(ws, 1)
+    assert not page.busy() and _s(ws, "said") == "The restore stopped: Mine was opened."
+    assert _s(ws, "half").endswith(" stopped early. Nothing was changed.")
+    assert "cls(2)" in (game / "main.py").read_text()
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 10 ** 6)
+    _press(ws, "go_on")
+    _until(ws, "list")
+    assert "cls(1)" in (game / "main.py").read_text()
+    kept = sorted(Path(moy_backup.backups_dir(ws.carts_root)).glob("before-restore-*.zip"))[-1]
+    with zipfile.ZipFile(kept) as z:
+        assert z.read("moybyte/carts/me.game.moy/pmem.bin") == b"\x07" * 64

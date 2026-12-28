@@ -96,6 +96,12 @@ class Asked(Exception):
 _KEPT = {}
 
 
+def _named(c, show):
+    """The name of a question about cart `c`'s entry that shows `show`
+    (moy_sh.h's `about`)."""
+    return "".join("%02x" % b for b in hashlib.sha256(json.dumps([c, show]).encode()).digest())
+
+
 def _drop(job):
     """An install that will not land, stopped and its build deleted."""
     job.cancel()
@@ -576,9 +582,9 @@ KEEP_BYTES = 4096               # a cached index's bytes written in one step
 class Pkg:
     """The verbs over `inst` (the install role's server, bound, with `carts()`
     the scanned shelf), writing to `out(text)` and `err(line)`. `ask(question,
-    about)` is a yes or no from the user, `about` saying which question it is
-    (None: nobody to ask, a no), and
-    `password(question)` the line they type, either ASKED where the
+    about, show)` is a yes or no from the user, the text `show` shown with the
+    question and `about` its name (None: nobody to ask, a no), and
+    `password(question, about, show)` the line they type, either ASKED where the
     terminal asks it as its prompt (the verb raises Asked, and its line runs
     again with the answer, the build that asked kept for it where `session`
     names the session); `stopped()` is True once Ctrl-C came. The transport is the install role's
@@ -830,9 +836,8 @@ class Pkg:
             ref = e["licence"]
             yield from self._online()
             text = _ci.as_text((yield from self._wait(_ci.licence_fetch(self._net(), c, ref))))
-            self.out("%s needs %s, under this licence:\n\n%s\n" % (
-                c["name"], e["path"], text.rstrip("\n")))
-            ok = yes or (self.ask is not None and self.ask("Agree?", json.dumps([c, e])))
+            ok = self._yes("Agree?", c, "%s needs %s, under this licence:\n\n%s\n" % (
+                c["name"], e["path"], text.rstrip("\n")), yes)
             if ok is ASKED:
                 raise Asked()
             if not ok:
@@ -847,16 +852,7 @@ class Pkg:
             _drop(kept[1])
             kept = None
         if kept is not None:
-            _key, job, consented = kept
-            for e in p["external"]:    # the licences' answers, given before the download
-                ok = yes or (self.ask is not None and self.ask("Agree?", json.dumps([c, e])))
-                if ok is ASKED:
-                    _KEPT[self.session] = kept
-                    raise Asked()
-                if not ok:
-                    _drop(job)
-                    self.err("%s: %s" % (c["id"], _ci.NO_LICENCE))
-                    return 1
+            _key, job, consented = kept         # its licences accepted, or it was not begun
         else:
             job, consented = yield from self._start(c, p, yes)
             if job is None:
@@ -867,10 +863,10 @@ class Pkg:
                 yield
                 if job.asking is not None:
                     self.release()
-                    if kept is None:
-                        self.out("".join(ln + "\n" for ln in job.asking))
-                    why = self._gate(job.asking)
-                    ok = why is None and (yes or (self.ask is not None and self.ask("Install?", key)))
+                    show = "".join(ln + "\n" for ln in job.asking)
+                    locked = gated(self.inst, job.asking)
+                    why = self._gate(c, show) if locked else None
+                    ok = why is None and self._yes("Install?", c, show, yes, locked)
                     if why is ASKED or ok is ASKED:
                         if self.session is not None:
                             _KEPT[self.session] = (key, job, consented)
@@ -927,16 +923,27 @@ class Pkg:
                                             size_text(p["download_bytes"])))
         return job, consented
 
-    def _gate(self, lines):
-        """None when the prompt `lines` may be answered; else why not: the
-        console's password, asked for an unreviewed Python cart (`gated`),
-        not typed right, or nobody here to type it; ASKED where the terminal
-        asks for it."""
-        if not gated(self.inst, lines):
-            return None
+    def _yes(self, question, c, show, yes, shown=False):
+        """Whether the user says yes to `question` about cart `c`, or ASKED.
+        `show` is what it is about, shown with it: a run that holds its answer
+        shows it no more, so the answer is named for the text (`_named`), and
+        what changed meanwhile is shown and asked. `shown`: the password's
+        question showed it."""
+        if yes or self.ask is None:
+            if not shown:
+                self.out(show)
+            return yes
+        return self.ask(question, _named(c, show), "" if shown else show)
+
+    def _gate(self, c, show):
+        """None when the prompt `show` of cart `c`, an unreviewed Python one
+        (`gated`), may be answered; else why not: the console's password not
+        typed right, or nobody here to type it; ASKED where the terminal asks
+        for it."""
         if self.password is None:
+            self.out(show)
             return NO_PASSWORD
-        typed = self.password("The console's password:")
+        typed = self.password("The console's password:", "password " + _named(c, show), show)
         if typed is ASKED:
             return ASKED
         return None if typed and self.inst.unlock(typed) else WRONG_PASSWORD

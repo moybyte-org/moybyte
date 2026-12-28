@@ -531,29 +531,38 @@ def r_settings(d, a):
 # -- pkg --------------------------------------------------------------------------------
 
 
-def _asked(d, prompt, secret=False, about=None):
-    """The answer to `prompt` (`about`: which question it is, else the prompt says) where the session asks questions (moy_sh.h's
+def _asked(d, prompt, secret=False, about=None, show=""):
+    """The answer to `prompt` where the session asks questions (moy_sh.h's
     moy_sh_ask, as `_first_run` asks): the line typed to it in an earlier run
     of this line, or pkg.ASKED once it is asked (the run ends, and the line
-    runs again with it; a `secret` one is typed unseen). None where the
-    session asks nothing (a stream with no terminal), whose stdin answers."""
+    runs again with it; a `secret` one is typed unseen). `about` names the
+    question, else its prompt does, and the text `show` comes with it where no
+    answer is held. None where the session asks nothing (a stream with no
+    terminal), whose stdin answers."""
     import pkg
     ask = getattr(d.io, "ask", None)
+    line = None
+    try:
+        if ask is not None:
+            line = d.io.answer(about or prompt)
+    except OSError:
+        ask = None
+    if line is not None:
+        return line
+    if show:
+        d.out(show)
     if ask is None:
         return None
     try:
-        line = d.io.answer(about or prompt)
-        if line is not None:
-            return line
         ask(prompt, secret, about)
     except OSError:
         return None
     return pkg.ASKED
 
 
-def _yes(d, question, about=None):
+def _yes(d, question, about=None, show=""):
     """Whether the user says yes to `question`, or pkg.ASKED (`_asked`)."""
-    line = _asked(d, question + " [y/N] ", about=about)
+    line = _asked(d, question + " [y/N] ", about=about, show=show)
     if line is None:
         d.out(question + " [y/N] ")
         line = _door.In(d.io).readline()
@@ -564,10 +573,10 @@ def _yes(d, question, about=None):
     return line.strip().lower() in ("y", "yes")
 
 
-def _typed(d, question):
+def _typed(d, question, about=None, show=""):
     """A line the user types after `question`, unseen where the session
     asks it (`_asked`): the line, None at its end, or pkg.ASKED."""
-    line = _asked(d, question + " ", secret=True)
+    line = _asked(d, question + " ", secret=True, about=about, show=show)
     if line is None:
         d.out(question + " ")
         line = _door.In(d.io).readline()
@@ -593,8 +602,8 @@ def r_pkg(d, a):
     yes = "-y" in a
     a = [w for w in a if w != "-y"]
     p = pkg.Pkg(ShellInstall(d.ws), d.out, lambda line: d.err("pkg", line),
-                ask=lambda q, about: _yes(d, q, about), stopped=lambda: stopped(d),
-                password=lambda q: _typed(d, q), session=getattr(d, "job", None))
+                ask=lambda *a: _yes(d, *a), stopped=lambda: stopped(d),
+                password=lambda *a: _typed(d, *a), session=getattr(d, "job", None))
     verb, rest = (a[0], a[1:]) if a else ("", [])
     try:
         if verb == "update" and not rest:
