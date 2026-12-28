@@ -28,6 +28,8 @@ it reaches the C; in the page the worker carries both lists.
                             the console has not taken it, or NOT_KEPT
   held_here(folder)         whether this side holds the cart folder open
   in_use(ws)                what a store put back would change under someone
+  opened(name)              a run, the Editor or a document opens
+  was_opened(afresh)        the last of them since `afresh` was asked
   tick(ws)                  this side's holds brought to what is open now
   page_holds(ws)            the page's holds, as the worker's POST /open body
   board_said(text)          the page's copy of the board's holds (its answer)
@@ -66,6 +68,7 @@ NOT_KEPT = "not saved on the console"
 _owed = [None]
 _docs = {}                      # who -> the document it has open, its path
 _lost = set()                   # of those, whose cart was deleted under them
+_opened = [None]                # what was opened last (`was_opened`)
 
 
 def path_of(cart):
@@ -164,6 +167,7 @@ def hold(who, kind, name):
         if p is not None:
             _docs[who] = p
             _held["cart"] = False       # `tick` brings the holds up to date
+            opened(p.rsplit("/", 1)[-1])
     return None
 
 
@@ -204,6 +208,7 @@ def refuse(ws, cart):
     edit; the door that asked stays where it is."""
     why = held_elsewhere(ws, cart)
     if why is None:
+        opened((cart or {}).get("title") or "the Editor")
         return False
     notices = getattr(ws, "notices", None)
     if notices is not None:
@@ -243,6 +248,19 @@ def in_use(ws):
     for p in _theirs():
         return p.rsplit("/", 1)[-1]
     return None
+
+
+def opened(name):
+    _opened[0] = name
+
+
+def was_opened(afresh=False):
+    """The name opened last, closed again or not, since this was asked
+    `afresh`; None for nothing: a restore's page draws no frame under a game,
+    so it never sees one that came and went."""
+    if afresh:
+        _opened[0] = None
+    return _opened[0]
 
 
 def tick(ws):

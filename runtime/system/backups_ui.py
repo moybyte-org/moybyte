@@ -418,9 +418,10 @@ class BackupsPage:
 
     NEEDS = ("install", "damage")
 
-    def __init__(self, ctx, host, in_use):
+    def __init__(self, ctx, host, in_use, was_opened):
         self._ctx = ctx
         self.in_use = in_use                # what runs or is held open, by name, or None
+        self.was_opened = was_opened        # ...or was, since a restore began (open_guard.was_opened)
         self._writes = 0                    # what the job writes: BACKUP, RESTORE, or it only looks
         self.job = self._steps = None
         self.name = None                    # the archive whose restore the page shows
@@ -490,6 +491,7 @@ class BackupsPage:
     def put(self, only):
         self._steps = self.job.write(only)
         self._writes = RESTORE
+        self.was_opened(True)
 
     def start(self, files):
         if not files:
@@ -542,7 +544,7 @@ class BackupsPage:
         t0 = _ticks_ms()
         writing = self._writes
         if writing == RESTORE:
-            held = self.in_use()
+            held = self.in_use() or self.was_opened()
             if held is not None:
                 self.stop()
                 self._say(lambda: fill(OPENED % held))
