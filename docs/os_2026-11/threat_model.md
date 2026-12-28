@@ -117,8 +117,14 @@ on Settings' Computers page is a computer that signs in with no password: a
 person at the console adds and removes it there, but whoever has the password
 can write `authorized_keys` too, so the page shows who is let in and does not
 stop an owner. Developer access (`system.md` §3) opens the dev channel to
-those keys and gives them nothing `python` in the shell did not. What it does
-not stop: a connection that never signs in
+those keys and gives them nothing `python` in the shell did not. A guest on the
+home network is as near as its owner: what holds them out is the key, or a
+password they may guess at five times a connection, connection after
+connection, so a console for guests' eyes takes keys alone (`password_auth =
+no`; any word but `yes` turns passwords off). The computer trusts the console
+as little: it knows it by the host key pinned at the pairing, by cable, and
+reads its answers as data (`tools/board_net.py`, `tools/p4_autotest.py`'s
+`value_of`). What it does not stop: a connection that never signs in
 holds the one place beside the session served for `AUTH_TIMEOUT`, 30 s
 (`native/moy_ssh/port/localoptions.h`; Dropbear's own is 300), so a second
 sign-in waits behind it; and a weak password falls to guessing against a

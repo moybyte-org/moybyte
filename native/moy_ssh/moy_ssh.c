@@ -298,7 +298,7 @@ static void conf_here(void *arg) {
     if (sys_read("ssh", &b) == 0) {
         char v[8];
         if (conf_get(b.p, b.n, "password_auth", v, sizeof v)) {
-            c->password_auth = strcmp(v, "no") != 0;
+            c->password_auth = strcmp(v, "yes") == 0;   // `No`, `off`: no too
         }
         c->from_outside = conf_get(b.p, b.n, "from_outside", v, sizeof v)
             && strcmp(v, "yes") == 0;

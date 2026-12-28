@@ -407,11 +407,12 @@ def test_with_no_card_the_session_and_ssh_copy_id_use_the_internal_store(built, 
         end(h)
 
 
-def test_password_auth_no_refuses_the_password_and_keeps_the_key(harness):
+@pytest.mark.parametrize("said", ["no", "No", "off"])
+def test_password_auth_no_refuses_the_password_and_keeps_the_key(harness, said):
     keys = harness["system"] / "authorized_keys"
     keys.write_text((harness["key"].parent / "id_ed25519.pub").read_text())
     conf = harness["system"] / "ssh"
-    conf.write_text("# sshd_config-like\npassword_auth = no\n")
+    conf.write_text("# sshd_config-like\npassword_auth = %s\n" % said)
     try:
         r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo in")
         assert r.returncode == 255
