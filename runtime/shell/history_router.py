@@ -599,6 +599,13 @@ class HistoryRouter:
             s = self._stand
         return None if s is None or s[0] != h or s[1] != files else s[2]
 
+    def rehandled(self, was, h):
+        """The open cart's handle `was` is `h` now (`CartManager._settle`): the
+        step taken back in RAM is written there."""
+        s = self._stand
+        if s is not None and s[0] == was:
+            self._stand = (h,) + tuple(s[1:])
+
     def settle(self, wait=True):
         """The files a walk took in RAM (`take_step`) written as it left them:
         before any save, Play or leaving, and at the tab's quiet moment. Without
@@ -647,7 +654,7 @@ class HistoryRouter:
         """The files brought back may hold code the blocks made before the event
         world was, or after: the manifest follows it (moy_carts.follow_blocks)."""
         if (cart.get("blocks") is None or cart.get("graduated")
-                or self.ws.run.project.read_only):
+                or self.ws.run.project.read_only or not self.ws.carts.writable(cart)):
             return
         try:
             self.store.call(lambda: moy_carts.follow_blocks(cart, cart.get("src") or ""))

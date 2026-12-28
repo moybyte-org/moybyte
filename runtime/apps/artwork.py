@@ -344,6 +344,9 @@ class ArtworkService:
         if self._read_only:
             self.last_error = self._why or "Only to look at"
             return False
+        if open_guard.deleted(PAINT):
+            self.last_error = "Its game was deleted"
+            return False
         w = int(width)
         h = int(height)
         if w <= 0 or h <= 0 or w > self.MAX_W or h > self.MAX_H:

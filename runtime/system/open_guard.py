@@ -19,6 +19,9 @@ it reaches the C; in the page the worker carries both lists.
   hold(who, kind, name)     `who` has that document open: None, or why it may
                             only be read (the other side has it)
   drop(who)                 ...and has let it go
+  carts()                   the cart folders whose own files are open here
+  lost(folder)              that cart was deleted: what its files' holders have
+                            is `deleted(who)` until they open another
   wrote()                   a save was made: in the page, the console owes
                             its answer for it
   saved_word()              what to call that save: "saved", "saving" while
@@ -61,6 +64,7 @@ NOT_KEPT = "not saved on the console"
 # the next save). `web_boot` settles it.
 _owed = [None]
 _docs = {}                      # who -> the document it has open, its path
+_lost = set()                   # of those, whose cart was deleted under them
 
 
 def path_of(cart):
@@ -162,7 +166,24 @@ def hold(who, kind, name):
     return None
 
 
+def carts():
+    out = set(p[len(CARTS):].split("/", 1)[0] for w, p in _docs.items()
+              if p.startswith(CARTS) and w not in _lost)
+    return out
+
+
+def lost(folder):
+    for who, p in _docs.items():
+        if _overlaps(CARTS + folder, p):
+            _lost.add(who)
+
+
+def deleted(who):
+    return who in _lost
+
+
 def drop(who):
+    _lost.discard(who)
     if _docs.pop(who, None) is not None:
         _held["cart"] = False
 

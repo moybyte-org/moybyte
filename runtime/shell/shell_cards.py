@@ -19,6 +19,7 @@ import layout_base as _lb
 import shell_layout as _shell_layout
 import app_perms as _perms
 import moy_carts as _carts
+import open_guard
 import settings_model as _set
 
 
@@ -1198,6 +1199,10 @@ class DeleteConfirm:
         ws = self.ws
         target = cart if cart is not None else ws.cart
         if target is None or not target.get("path"):
+            return False
+        why = open_guard.held_elsewhere(ws, target)
+        if why is not None:
+            ws.notices.notice(why, "Close it there first to delete it here.", "warn")
             return False
         name = str(target.get("title") or "").strip()
         self._drop_choice()

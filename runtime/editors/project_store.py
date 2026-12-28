@@ -64,6 +64,7 @@ import ui_draw as _ui_draw
 # without a reflash -- which is the only way to read one that now lands under
 # the floor.
 COMMIT_LOG_MS = 500
+GONE = "It was deleted"          # why nothing is saved into a cart no longer there
 # The wait before main.py is tried again where the heap or the store had no room.
 CODE_AGAIN_MS = 5000
 # What the store's saver has not answered, of every project, oldest first. It is
@@ -112,6 +113,8 @@ class _PmemSaver:
 
     def _save(self, fn, cells):
         ws, cart = self.ws, self.cart
+        if not ws.carts.writable(cart):
+            return
         t0 = _ticks_ms()
         try:
             ws.with_sd(lambda: fn(cart, cells))
@@ -203,12 +206,20 @@ class _Step:
                 self.p.ws.bar_layer.invalidate()
         return False
 
+    def _may(self):
+        """Before a write: raises where the cart may have none, its handle the
+        one it has now (a card's hiccup gives it another)."""
+        self.p.must_write()
+        if self.h:
+            self.h = self.cart["h"]
+
     def base(self, files, hist=None, sounds=()):
         """Before `files` and the recordings `sounds` are written: what each
         holds, once per cart opened (the journal follows every write since).
         Answers the step the document stands at in `hist`, the tab's History,
         to give `append` (`History.undone`)."""
         p = self.p
+        self._may()
         self._hand()
         p.saver_wait()
         if hist is not None and p.ws.editor_app.junior:
@@ -242,6 +253,7 @@ class _Step:
         the store refuses is said ("Can't save `what`"), and `again` called,
         which owes it to its editor (`ProjectStore.owe`)."""
         p = self.p
+        self._may()
         if hist is not None and p.ws.editor_app.junior:
             hist.clear()        # Junior's edits are none of its own
             hist = None
@@ -918,8 +930,15 @@ class ProjectStore:
         self.ws.history.retry()
         self.ws.mark_dirty()
 
+    def must_write(self):
+        """Raises where the open cart may not be written (`CartManager.writable`)."""
+        if self.cart is not None and not self.ws.carts.writable(self.cart):
+            raise OSError(2 if self.cart.get("gone") else 5)
+
     def why(self, rc):
         """What the store's errno `rc` says to a kid."""
+        if self.cart is not None and self.cart.get("gone"):
+            return GONE
         if moy_carts.store_full(OSError(rc)):
             return _ui_draw.s("notice.store_full")
         return "The store refused it (error %d)" % rc
@@ -994,8 +1013,10 @@ class ProjectStore:
     def follow_world(self):
         """The manifest's world as large as the scenes saved ask of it."""
         if self.world_owed:
-            self.world_owed = False
             cart, store = self.cart, self.ws.carts_store
+            if not self.ws.carts.writable(cart):
+                return
+            self.world_owed = False
             self.saver_wait(manifest=True)
             self.ws.with_sd(lambda: store.follow_blocks(cart, cart.get("src") or ""))
 
@@ -1025,6 +1046,7 @@ class ProjectStore:
             out["owed"] = 1
             rows.insert(0, ("blocks.json", tree_text(out), False))
         self.saver_wait(manifest=True)
+        self.must_write()
         ws.with_sd(lambda: store.follow_blocks(cart, src))
         yield
         if not ws.history.settle(wait=False):
@@ -1101,7 +1123,8 @@ class ProjectStore:
     def _make_again(self, cart, prog):
         """Whether main.py was made again from the blocks `prog`."""
         ws = self.ws
-        if self.read_only or not cart.get("path") or not ws.can_manage or ws.carts_store is None:
+        if (self.read_only or not cart.get("path") or not ws.can_manage or ws.carts_store is None
+                or not ws.carts.writable(cart)):
             return False
         try:
             return ws.with_sd(lambda: ws.carts_store.save_blocks(cart, prog))[0] == ws.carts_store.SAVE_OK
@@ -1292,7 +1315,7 @@ class ProjectStore:
                 ws.spine.forgive_wallpaper(self.cart)
             return True
         except Exception as exc:  # noqa: BLE001
-            txt = _err_text(exc)
+            txt = GONE if self.cart.get("gone") else _err_text(exc)
             self.save_failed = True
             ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
