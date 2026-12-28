@@ -485,3 +485,24 @@ def test_a_key_draws_its_card_alone(front, tmp_path, card_stops):
     assert len({a for _, _, a, _ in parts}) > 15
     count = drew["do_a"][9:18]          # the second tap: what it changed, in its card alone
     assert 0 < max(count[4:]) < 0.25, count
+
+
+def test_a_change_is_all_the_desk_copies(tmp_path, card_stops):
+    """The desk copies onto the glass what a page changed, the first quiet frame after a full paint
+    too, and what a scroll moved."""
+    opened = _open(tmp_path, "lua", False, text=LUA_CARDS)
+    ws, drv = next(opened)
+    ws.wm.toggle_max(ws.wm.windows["desktop"])
+    _painted(ws, drv, 40)
+    root, sent = ws.wm.root_canvas, []
+    blit = root.blit_strip_rect
+    root.blit_strip_rect = lambda cv, *a: (sent.append(a[4] * a[5]), blit(cv, *a))
+    page = ws.run.player.run.canvas.w * ws.run.player.run.canvas.h
+    ws.wm.chrome_quiet = False                      # what a full paint that moved something leaves
+    drv.touch(*card_stops["do_a"])
+    _painted(ws, drv, 1)
+    sent.clear()
+    _painted(ws, drv, 3)
+    assert sent and max(sent) < page / 20, sent
+    for _ in opened:
+        pass

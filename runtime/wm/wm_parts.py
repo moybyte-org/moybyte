@@ -328,6 +328,10 @@ class _PlayerWindowLayer(Layer):
             # composite, and a popover is painted after it: it therefore
             # lands now, not at the present.
             up = wm._scrim_up()
+            # Nothing but the windows here draws: the chrome holds, whatever
+            # the last full paint said of its own frame (`_shown_ok`).
+            wm.chrome_quiet = not up
+            wm._under_hit = False
             wm._draw_player_window(win, True, wm.focus_key == "desktop", dt,
                                    full=False, defer=not (up or wm._pop_game_next))
             if up and wm._wash_all:

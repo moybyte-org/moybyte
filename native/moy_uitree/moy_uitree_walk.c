@@ -9407,6 +9407,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
         return kept_all(e, c, frame(e, c, s, x, y, w, h, flags, fs, input));
     // a scroll of a page that shows what it did: what lies round the region it moves stands
     const int32_t r[4] = {b.x, b.y, b.w, b.h};
+    moy_ui_api_host_within(c);
     return clipped(e, c, s, r, x, y, w, h, flags, fs, input);
 }
 

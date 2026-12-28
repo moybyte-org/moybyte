@@ -111,6 +111,7 @@ typedef struct {
     uint8_t whole[MOY_UI_HOST_RING], over_on[MOY_UI_HOST_RING];
     uint8_t ri, rn, shifting, again, stand, kept;
     uint8_t drew_over;                  // the last pass drew something over its page
+    uint8_t within;                     // the frame begun last draws in its region alone (moy_ui_api_host_within)
     int16_t spot[4];                    // all the frame begun last draws (moy_ui_api_host_spot), w 0 none
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
@@ -2240,7 +2241,7 @@ int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]);
 // the floor alone, or the page holding R where that page drew under the
 // gen it drew under the last frame, still and with no picture of no gen
 // (what it draws outside R draws as it did; a dialog's rows frame's: the
-// surface; a frame that stands: any canvas's whole). 1, or 0 where the pass
+// surface; a frame that stands or draws within its region, a kept canvas's: any canvas's whole). 1, or 0 where the pass
 // drew whole.
 int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]);
 // A host's lag history (docs/history/scroll_and_text_2026-10.md §3.4): `slots`
@@ -2343,6 +2344,8 @@ void moy_ui_api_host_kept(moy_ui_ctx_t *c);
 // On such a canvas the frame begun last draws inside `r` (x, y, w, h) alone: what it changed
 // (moy_ui_api_change_box).
 void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]);
+// On such a canvas the frame begun last draws in the region it scrolls alone (moy_ui_api_scrolled).
+void moy_ui_api_host_within(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);
