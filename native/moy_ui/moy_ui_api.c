@@ -6523,8 +6523,13 @@ int mua_nest_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind) {
         }
     } else if (((kind == 3 && !c->pop.hide) || kind == 2) && mua_page_keep(c) != NULL) {
         // a popover's or a dialog's body cut to its room: a fade toward the
-        // card at each edge its rows run on past
-        mua_edge_fades(c, s, c->page, mua_page_keep(c)->rows, c->scroll, MOY_UI_FADE_CARD, 1,
+        // card at each edge its rows run on past, inside the card's own edge
+        int in = moy_ui_modal_band(c->fs, c->cls)
+                 - (c->cls ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_PAD)
+                           : mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD)) * c->fs;
+        in = in < c->fs ? c->fs - in : 0;
+        moy_ui_box_t v = {(int16_t)(c->page.x + in), c->page.y, (int16_t)(c->page.w - 2 * in), c->page.h};
+        mua_edge_fades(c, s, v, mua_page_keep(c)->rows, c->scroll, MOY_UI_FADE_CARD, 1,
                        FADE_H * c->fs);
     }
     mua_page_close(c, s);
