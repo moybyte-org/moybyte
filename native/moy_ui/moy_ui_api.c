@@ -2296,6 +2296,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     } else {
         c->mid_page = 0;
     }
+    // A page coasting after a finger's lift is hovered by nothing: its rows
+    // slide by under where the finger was, and move with no mark among them.
+    for (int i = 0; live && !held && i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id && (mua_kept(c, i)->sc.flags & MOY_UI_SCROLL_FLING)) {
+            live = 0;
+            p &= ~MOY_UI_P_LIVE;
+            c->in[MOY_UI_IN_PTR] &= ~MOY_UI_P_LIVE;
+        }
+    }
     // A hover that moved, came or went owes a frame only where what it marks
     // changed (hover_key): a stop's hover mark, a list's row, a greyed
     // control's tooltip are all a hover draws, so a hover along one row, or

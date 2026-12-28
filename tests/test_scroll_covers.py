@@ -2,6 +2,7 @@
 and a cover that arrives on the way is drawn where the move takes it: every frame is held to the page
 drawn whole, and all but a few of them move (`moy_ui_api_shift_over`, `moy_ui_api_card_piece`)."""
 import ctypes
+import hashlib
 import os
 import sys
 
@@ -11,6 +12,9 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
 
 from runtime.ui_draw import _C  # noqa: E402
 from test_app_page_rest import _open  # noqa: E402
+from ws_helpers import hold_ticks  # noqa: E402
+
+_NOW = [100000]
 
 PY = '''s = ui.state(art=ui.model("name", name="", pic=ui.IMAGE))
 ui.app("Covers", icon="calc")
@@ -47,6 +51,12 @@ def build():
 '''
 
 
+def _frames(drv, n=1):
+    for _ in range(n):
+        _NOW[0] += 33
+        drv.frame(0.033)
+
+
 class Lender:
     """The console's covers, one each time it is asked."""
     gen = 1
@@ -56,21 +66,27 @@ class Lender:
         return type("Cover", (), dict(w=20, h=20, pix=bytes((k * 31 + i // 80) & 255 for i in range(800))))()
 
 
-@pytest.fixture(params=["own", "cart"])
-def covers(tmp_path, request, monkeypatch):
+def _covers(tmp_path, monkeypatch, which):
     from runtime import uitree_pics
     was = uitree_pics.PicEngine.__init__
     monkeypatch.setattr(uitree_pics.PicEngine, "__init__",
                         lambda self, app, x, files, covers=None: was(self, app, x, files, Lender()))
-    opened = _open(tmp_path, "python", True, text=PY.replace("WHICH", request.param + '("c%d" % k)'))
+    _NOW[0] = 100000
+    hold_ticks(monkeypatch, _NOW, us=True)      # a check's frame draws the moment it checks
+    tmp_path.mkdir(exist_ok=True)
+    opened = _open(tmp_path, "python", True, text=PY.replace("WHICH", which + '("c%d" % k)'))
     ws, drv = next(opened)
     ws.wm.full_key()
     ws.pointer.visible = False
-    for _ in range(80):
-        drv.frame(1 / 30)
+    _frames(drv, 80)
     yield ws, drv, ws.run.player.tree.engine
     for _ in opened:
         pass
+
+
+@pytest.fixture(params=["own", "cart"])
+def covers(tmp_path, request, monkeypatch):
+    yield from _covers(tmp_path, monkeypatch, request.param)
 
 
 class Gate:
@@ -109,7 +125,7 @@ def _swipe(ws, drv, engine, gate, frames, each, change=None):
         if change:
             change(k)
         (drv.touch_drag if k else drv.touch)(x + w // 2, at)
-        drv.frame(1 / 30)
+        _frames(drv)
         if k > 3 and k != frames and k % 3:    # (the frame after a check follows one drawn whole)
             drew[gate.came > came].append(_share(engine, w * h))
         gate.left = 0
@@ -131,8 +147,7 @@ def test_the_focused_card_moves_with_the_rest(covers):
     engine.pics.budget = 1 << 23                # room for all of them
     drv.press("down")
     _swipe(ws, drv, engine, gate, 30, 1)        # the covers it passes come
-    for _ in range(60):
-        drv.frame(1 / 30)
+    _frames(drv, 60)
     drew = _swipe(ws, drv, engine, gate, 30, 0)
     assert not drew[True] and max(drew[False]) < 0.2, drew
 
@@ -150,3 +165,34 @@ def test_a_cover_that_arrives_is_drawn_where_the_scroll_takes_it(covers):
     drew = _swipe(ws, drv, engine, gate, 30, 2, change)
     came = sorted(drew[True])                   # (one the app put anew draws the page whole)
     assert len(came) > 1 and came[len(came) // 2] < 0.4, drew
+
+
+def _coasts(tmp_path, monkeypatch, whole):
+    """Three swipes let go: each frame's picture on the way, and how much of the page it drew."""
+    pictures, drew = [], []
+    for ws, drv, engine in _covers(tmp_path, monkeypatch, "own"):
+        engine.pics.budget = 1 << 23
+        _swipe(ws, drv, engine, Gate(engine), 40, 1)
+        _frames(drv, 60)
+        x, y, w, h = ws.wm.windows["desktop"].content_rect()
+        if whole:
+            ws.run.player.face.holds = lambda cv: False
+        for n in range(3):
+            for k in range(6 + 6):
+                if k < 6:
+                    (drv.touch_drag if k else drv.touch)(x + w // 2, y + h * 4 // 5 - 12 * k)
+                elif k == 6:
+                    drv.touch_up()
+                _frames(drv)
+                pictures.append(hashlib.sha1(drv.rgb888()).digest())
+                if k > 6 and _C.api_moving(engine._ui.ctx):
+                    drew.append(_share(engine, w * h))
+            _frames(drv, 60)
+    return pictures, drew
+
+
+def test_a_page_coasting_after_the_finger_moves_too(tmp_path, monkeypatch):
+    """The finger gone, the page coasts, and no card is hovered where the finger was."""
+    pictures, drew = _coasts(tmp_path / "a", monkeypatch, False)
+    assert len(drew) > 5 and max(drew) < 0.2, drew
+    assert pictures == _coasts(tmp_path / "b", monkeypatch, True)[0]
