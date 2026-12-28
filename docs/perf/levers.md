@@ -146,11 +146,14 @@ miss; a method cache keyed by (type, name) is what would remove it.
   more than a millisecond. ESP-Hosted 2.12 also fails every SDIO send at 128,
   so the radio needs 2.13 first, and the Guition P4's 1600-byte rows are not
   whole 128-byte lines, so its rotated compositor would need rework.
-- **A 512 KB L2 cache on a P4** (a trial on the Guition P4, 2026-12-25, branch
-  `l2cache`; the figures are on #467): emulators and PICO-8 carts gain, and the
-  console does not take it. It takes the
-  128-byte line, ESP-IDF's internal pool off, ESP-Hosted's task stacks in
-  PSRAM and system code run from flash. What it leaves internal DMA memory is
+- **A 512 KB L2 cache on a P4** (trials on the Guition P4, 2026-12-25, figures
+  on #467, and on the Waveshare P4, 2026-12-28, figures on #77): emulators,
+  PICO-8 carts and the console's own games gain, and the console does not take
+  it. It takes the 128-byte line (with 64-byte lines the chip does not start),
+  ESP-Hosted's frame pool in whole lines (`tools/patch_hosted_rx_psram.py`),
+  or the radio is refused, ESP-IDF's internal pool off, ESP-Hosted's task
+  stacks in PSRAM and system code run from flash. More stacks and Bluetooth's
+  host in PSRAM did not close the gap. What it leaves internal DMA memory is
   under every board's floor (THE SRAM BUDGET, `native/moy_play/moy_play.h`)
   once a game has sound: the rotated desk loses its bounce bands and the
   microphone does not start. The image is linked for 512 KB and a
