@@ -13,7 +13,6 @@
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -21,6 +20,7 @@
 #include "moy_kmem.h"
 #include "moy_nvs.h"
 #include "moy_ota.h"
+#include "moy_platform.h"
 #include "moy_sha256.h"
 #include "moy_tasks.h"
 #include "moy_vol.h"
@@ -110,7 +110,7 @@ int moy_trial_end(int why) {
 static void trial_task(void *arg) {
     (void)arg;
     while (atomic_load(&s_phase) == MOY_TRIAL_ON && !atomic_load(&s_held)
-           && !moy_trial_due((uint32_t)(esp_timer_get_time() / 1000000))) {
+           && !moy_trial_due((uint32_t)(moy_now_ms() / 1000))) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
     if (!atomic_load(&s_held)) {
@@ -161,7 +161,7 @@ void moy_trial_info(moy_trial_info_t *out) {
         .phase = moy_trial_on() ? MOY_TRIAL_ON : atomic_load(&s_phase),
         .why = s_rec.why,
         .starts = s_rec.starts,
-        .s = (uint32_t)(esp_timer_get_time() / 1000000),
+        .s = (uint32_t)(moy_now_ms() / 1000),
         .given = s_given,
         .held = atomic_load(&s_held),
     };
