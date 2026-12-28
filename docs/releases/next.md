@@ -33,6 +33,7 @@ lead: Children make games with picture blocks on every console, the touch contro
   try on: any console with a card: copy a wallpaper onto it, then pick it
 
 - **One broken game no longer takes the whole console with it.** A game or app whose manifest says nonsense, such as a list where its kind belongs, could stop the home screen from showing, or a Zero from starting its services. Now only that game suffers.
+- **A changed crontab waits for you.** For makers: a line added to `system/crontab` runs only once you type `cron reload` in the Terminal. Until now it ran after the next start, whoever had written it to the card. If you use a crontab already, type `cron reload` once after this update.
 - **A Zero starts an app's service only after your yes.** An app that works in the background on a Zero, such as Moy Mesh, now starts by itself only if you said yes to it: when you installed it, when you opened it on the Zero's page, or by turning it on in Settings, Services. If your Moy Mesh is off after this update, turn it on there once and it stays on.
   try on: a Zero with Moy Mesh: it still starts by itself, or its row in Services says why not
 

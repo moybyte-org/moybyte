@@ -218,8 +218,9 @@ lights the screen from the idle ladder as it goes off. The board's sleep
 today is the ladder's BLANK rung, the system menu's Sleep, through which the
 board keeps running; the SLEEP rung's RTC timer is #130's. The crontab is
 `system/crontab`, cron's five fields and a command, local in the console's
-zone and read strictly at the first frame and by `cron reload`; `at TIME
-COMMAND` keeps its jobs in RAM. Both are `runtime/system/cron.py`, whose
+zone and read strictly at the first frame and by `cron reload`, which is the
+person's yes to it: a start runs no line of one that changed since (its hash
+in the console's own flash, `cron.told`); `at TIME COMMAND` keeps its jobs in RAM. Both are `runtime/system/cron.py`, whose
 alarms are the shell's and light nothing, and a job runs its line in a
 shell session of its own with no face (`native/moy_sh/moy_sh_job.h`) as a
 process named `cron` or `at`, its output in the OS log under its pid, one

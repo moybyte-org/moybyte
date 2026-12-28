@@ -317,6 +317,8 @@ def r_cron(d, a):
     if tab.ws is None:
         tab.bind(d.ws)
     if not a or a == ["list"]:
+        if tab.waits:
+            d.out(C.WAITS + "\n")
         for spec, _cmd, line in tab.lines:
             t = tab.next_of(spec)
             d.out("%s  %s\n" % (C.when(t) if t is not None else "-", line))

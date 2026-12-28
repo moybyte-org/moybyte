@@ -20,8 +20,10 @@ lines that match that minute (in the zone in force then) run, and the next
 is armed. The armed minute that passed during an S3's VM stop runs its
 lines once the console is back (the resume record carries it, `held` and
 `carry`); a minute the console was not running for any other reason (a
-power-off) is not run afterwards. A crontab edited by hand is read at the
-next start or by `cron reload`, as `settings reload` reads the settings.
+power-off) is not run afterwards. `cron reload` reads a crontab edited by hand, as `settings reload` reads the
+settings, and is the person's yes to it: the console keeps the hash of the
+one it read last in its own flash (`TOLD`), and a start runs no line of any
+other, whoever wrote it to the card, until it is told again.
 
 AT JOBS (`at TIME COMMAND`): an alarm each, kept until it runs or `at -r`
 removes it, in RAM: a restart forgets them, but a VM stop carries them in
@@ -56,7 +58,10 @@ NAME = "crontab"                # in the system folder
 NOT_RUN = _L.NOT_RUN             # the process table's (moy_proc_exit.h)
 POLL_MS = 20                    # how often a parked job is looked at
 WATCH_MS = 60000                # how often an unsynced clock is looked at
+WAITS = "crontab: new or changed since it was read. `cron reload` runs its lines"
 YEARS = 5                       # how far ahead a line's next minute is looked for
+
+TOLD = "told"                   # in NVS `moy_cron`: the crontab the person said yes to
 
 # Each field's range: minute, hour, day of the month, month, day of the week.
 FIELDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
@@ -64,6 +69,41 @@ SHORT = {"@hourly": "0 * * * *", "@daily": "0 0 * * *", "@midnight": "0 0 * * *"
          "@weekly": "0 0 * * 0", "@monthly": "0 0 1 * *", "@yearly": "0 0 1 1 *",
          "@annually": "0 0 1 1 *"}
 UNITS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 604800}
+
+
+def _nvs():
+    """The console's own flash, or None on the host, which keeps no yes and
+    runs its crontab."""
+    try:
+        from esp32 import NVS
+    except ImportError:
+        return None
+    return NVS("moy_cron")
+
+
+def _digest(text):
+    import hashlib
+    return hashlib.sha256(text.encode()).digest()[:16]
+
+
+def told(text):
+    """Whether the person had this very crontab read (`tell`)."""
+    nvs = _nvs()
+    if nvs is None:
+        return True
+    b = bytearray(16)
+    try:
+        return nvs.get_blob(TOLD, b) == 16 and bytes(b) == _digest(text)
+    except OSError:
+        return False
+
+
+def tell(text):
+    """`text` is the crontab the person had read."""
+    nvs = _nvs()
+    if nvs is not None and not told(text):
+        nvs.set_blob(TOLD, _digest(text))
+        nvs.commit()
 
 
 def _log(level, pid, text):
@@ -309,6 +349,7 @@ class Cron:
         self.ws = None
         self.lines = []             # [(spec, command, line)]
         self.passed = []            # [(number, line)] the reader passed over
+        self.waits = False          # a start found another than the person had read
         self.wid = None             # the crontab's alarm
         self.due_at = None          # its Unix seconds
         self.watch = None           # the unsynced clock's wake
@@ -346,11 +387,18 @@ class Cron:
         sd = getattr(self.ws, "with_sd", None)
         return sd(read) if sd is not None else read()
 
-    def reload(self):
+    def reload(self, by_hand=True):
         """Read the crontab again and arm its next minute: (lines, passed
-        over)."""
+        over). A start's (`by_hand` False) arms the one the person had read
+        alone (`waits`)."""
         text = self._read() if self.ws is not None else None
         self.lines, self.passed = parse(text or "")
+        self.waits = False
+        if self.lines and by_hand:
+            tell(text)
+        elif self.lines and not told(text):
+            self.lines, self.waits = [], True
+            _log("WARNING", SHELL, WAITS)
         for n, line in self.passed:
             _log("WARNING", SHELL, "crontab:%d: passed over: %s" % (n, line))
         self.arm()
@@ -545,7 +593,7 @@ def boot(ws):
     """The crontab read at the console's first frame."""
     try:
         CRON.bind(ws)
-        CRON.reload()
+        CRON.reload(by_hand=False)
         CRON.resume()
     except Exception as exc:  # noqa: BLE001 -- the desk comes up regardless
         print("Moybyte cron: %s" % (exc,))

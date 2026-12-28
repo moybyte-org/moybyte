@@ -5,6 +5,7 @@ run a line in a faceless session (native/moy_sh/moy_sh_job.h) with their
 output in the OS log -- all on a fake wall clock."""
 
 import calendar
+import sys
 import time
 
 import pytest
@@ -413,3 +414,95 @@ def test_the_resume_record_keeps_the_at_jobs_that_fit(monkeypatch):
     assert len(text.encode()) <= console_home.RESUME_MAX
     assert rec["cron"]["due"] == 60 and 0 < len(rec["cron"]["at"]) < 20
     assert rec["cron"]["at"][0] == [1000, "echo " + "x" * 60]
+
+
+class _NVS:
+    kept = {}
+
+    def __init__(self, space):
+        self.space = space
+
+    def get_blob(self, key, buf):
+        got = self.kept.get((self.space, key))
+        if got is None:
+            raise OSError(-0x1102)
+        buf[:len(got)] = got
+        return len(got)
+
+    def set_blob(self, key, b):
+        self.kept[self.space, key] = bytes(b)
+
+    def commit(self):
+        pass
+
+
+def test_a_start_runs_no_crontab_the_person_had_not_read(monkeypatch, tmp_path):
+    """Whoever writes the card could add a line that runs at the next start:
+    only the one `cron reload` read runs, byte for byte."""
+    from types import SimpleNamespace
+    from runtime import sh_roles
+    _Clock(monkeypatch, _at(2026, 11, 8, 9, 0))
+    monkeypatch.setitem(sys.modules, "esp32", SimpleNamespace(NVS=_NVS))
+    monkeypatch.setattr(_NVS, "kept", {})
+    ws, said = _WS(tmp_path), []
+    door = SimpleNamespace(ws=ws, out=said.append, err=lambda *a: said.append(a))
+    tab = C.Cron()
+    monkeypatch.setattr(C, "CRON", tab)
+    f = ws.system / "crontab"
+
+    def start(text):
+        f.write_text(text)
+        C.boot(ws)
+        return len(tab.lines), tab.waits, tab.wid is not None
+    one = "0 10 * * * echo one\n"
+    assert start("# nothing yet\n") == (0, False, False)
+    assert start(one) == (0, True, False)
+    assert sh_roles.r_cron(door, []) == 0 and said == [C.WAITS + "\n"]
+    assert sh_roles.r_cron(door, ["reload"]) == 0 and len(tab.lines) == 1 and not tab.waits
+    assert start(one) == (1, False, True)
+    assert start(one + "0 11 * * * python evil.py\n") == (0, True, False)
+    assert start(one) == (1, False, True), "the one that was read runs on"
+
+
+VM = r'''
+import sys
+sys.path.insert(0, @RUNTIME@)
+kept = {}
+class NVS:
+    def __init__(self, space): self.space = space
+    def get_blob(self, key, buf):
+        got = kept.get((self.space, key))
+        if got is None: raise OSError(-0x1102)
+        buf[:len(got)] = got
+        return len(got)
+    def set_blob(self, key, b): kept[self.space, key] = bytes(b)
+    def commit(self): pass
+class E: pass
+E.NVS = NVS
+sys.modules["esp32"] = E
+import cron
+text = ["0 10 * * * echo one\n"]
+class Tab(cron.Cron):
+    def _read(self): return text[0]
+    def arm(self): pass
+t = Tab()
+t.ws = E
+def go(by_hand):
+    t.reload(by_hand)
+    print(len(t.lines), t.waits)
+go(False)
+go(True)
+go(False)
+text[0] += "# \u0161\n0 11 * * * echo two\n"
+go(False)
+'''
+
+
+def test_the_person_s_yes_to_a_crontab_on_the_boards_vm():
+    import subprocess
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp("moy_store", why="a crontab's hash and the NVS blob on the VM a board runs")
+    out = subprocess.run([exe, "-c", VM.replace("@RUNTIME@", repr(runtime_tree()))],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.splitlines() == ["0 True", "1 False", "1 False", "0 True"], out.stdout
