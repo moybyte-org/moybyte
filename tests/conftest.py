@@ -300,6 +300,17 @@ def _theme_reset():
 
 
 @pytest.fixture(autouse=True)
+def _documents_closed():
+    """The documents open are one list per process
+    (runtime/system/open_guard.py), as they are one per console: one a test
+    left open is closed with it, or the next test's console finds it in use."""
+    yield
+    guard = sys.modules.get("open_guard")
+    if guard is not None:
+        guard._docs.clear()
+
+
+@pytest.fixture(autouse=True)
 def _ledger_caches_back():
     """The PSRAM ledger is one per process (native/moy_kernel/moy_mem.c), as
     it is one per board: its chaos lever goes back off after each test, and

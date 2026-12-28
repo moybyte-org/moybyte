@@ -1795,42 +1795,46 @@ static mp_obj_t input_trackball(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(input_trackball_obj, input_trackball);
 
-// gamepad() -> the board's Faces Gamepad3, or None where it has none: the
-//   kernel's driver (moy_pad3.c) on the input task, holding the kernel table's
-//   "pad" source. Its attributes read the driver: available, raw (the last
-//   byte), reads, errors, gate.
+// gamepad() -> the board's Faces bus, or None where it has none: the kernel's
+//   driver (moy_face.c) on the input task, a Gamepad3 holding the kernel
+//   table's "pad" source and a Keyboard3 its "kbd" source. Its attributes read
+//   the driver: available (a Gamepad3 answers), keyboard (a Keyboard3 does),
+//   raw (the Gamepad3's last byte), keys (the Keyboard3's keys down, as the
+//   T-Deck's five matrix bytes), reads, errors, gate.
 typedef struct {
     mp_obj_base_t base;
-    moy_pad3_t *p;
-} input_pad3_obj_t;
+    moy_face_t *f;
+} input_face_obj_t;
 
-static void pad3_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+static void face_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     if (dest[0] != MP_OBJ_NULL) {
         return;
     }
-    moy_pad3_t *p = ((input_pad3_obj_t *)MP_OBJ_TO_PTR(self_in))->p;
+    moy_face_t *f = ((input_face_obj_t *)MP_OBJ_TO_PTR(self_in))->f;
     switch (attr) {
-        case MP_QSTR_available: dest[0] = mp_obj_new_bool(p->available); break;
-        case MP_QSTR_raw: dest[0] = MP_OBJ_NEW_SMALL_INT(p->raw); break;
-        case MP_QSTR_reads: dest[0] = mp_obj_new_int_from_uint(p->reads); break;
-        case MP_QSTR_errors: dest[0] = mp_obj_new_int_from_uint(p->errors); break;
-        case MP_QSTR_gate: dest[0] = mp_obj_new_bool(p->gate); break;
+        case MP_QSTR_available: dest[0] = mp_obj_new_bool(f->model == MOY_PAD3_MODEL); break;
+        case MP_QSTR_keyboard: dest[0] = mp_obj_new_bool(f->model == MOY_KB3_MODEL); break;
+        case MP_QSTR_raw: dest[0] = MP_OBJ_NEW_SMALL_INT(f->raw); break;
+        case MP_QSTR_keys: dest[0] = mp_obj_new_bytes(f->kb.out, sizeof(f->kb.out)); break;
+        case MP_QSTR_reads: dest[0] = mp_obj_new_int_from_uint(f->reads); break;
+        case MP_QSTR_errors: dest[0] = mp_obj_new_int_from_uint(f->errors); break;
+        case MP_QSTR_gate: dest[0] = mp_obj_new_bool(f->gate && !f->kb.ungated); break;
         default: break;
     }
 }
 
 static MP_DEFINE_CONST_OBJ_TYPE(
-    input_pad3_type, MP_QSTR_Gamepad, MP_TYPE_FLAG_NONE,
-    attr, pad3_attr
+    input_face_type, MP_QSTR_Gamepad, MP_TYPE_FLAG_NONE,
+    attr, face_attr
     );
 
 static mp_obj_t input_gamepad(void) {
-    moy_pad3_t *p;
-    if (!moy_input_board_pad3(&p)) {
+    moy_face_t *f;
+    if (!moy_input_board_face(&f)) {
         return mp_const_none;
     }
-    input_pad3_obj_t *o = mp_obj_malloc(input_pad3_obj_t, &input_pad3_type);
-    o->p = p;
+    input_face_obj_t *o = mp_obj_malloc(input_face_obj_t, &input_face_type);
+    o->f = f;
     return MP_OBJ_FROM_PTR(o);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(input_gamepad_obj, input_gamepad);

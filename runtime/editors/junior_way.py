@@ -26,7 +26,7 @@ CHORDS = (R.WHEN, R.MOVE, R.WORLD, R.SOUND)
 
 # The notice of the way back (`Way`): how long, and while Moy has a hint.
 TELL_MS, STAY_MS = 3000, 600000
-_KEY = {"keys": ("Esc", "key_back"), "tdeck": ("Mic", "key_pause"), "pad": ("Start", "key_pause")}
+_KEY = {"keys": ("Esc", "key_back"), "tdeck": (None, "key_pause"), "pad": ("Start", "key_pause")}
 _KINDS = ("key_back", "key_pause", "key_moy")
 
 
@@ -129,13 +129,16 @@ class Way:
     def _notice(self, ms, kind=None):
         """The key the input in use goes back with, as a cap beside what it
         does, or beside Moy (`kind`); touch has the pad's button."""
-        key = _KEY.get(_ui.input_kind())
-        if key is not None:
-            self.ws.notices.notice(key[0], "", kind or key[1], ms)
+        kind_ = _ui.input_kind()
+        if kind_ in _KEY:
+            self.ws.notices.notice(self._key(), "", kind or _KEY[kind_][1], ms)
 
     def _key(self):
         """The key the notice names now, of the input in use; None of touch."""
-        return _KEY.get(_ui.input_kind(), (None,))[0]
+        kind = _ui.input_kind()
+        if kind == "tdeck":
+            return _ui.start_key()
+        return _KEY.get(kind, (None,))[0]
 
     def tell(self):
         """Play began: the key back named for a while, by an input with keys."""

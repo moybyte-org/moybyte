@@ -11,9 +11,10 @@ from moy_store_base import VENDOR_FIELDS
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 # The Python readers take a field off `ven`/`vendor(man)`; the C catalogue
-# takes it with vfield() over the "moybyte" object.
+# takes it with vfield() over the "moybyte" object, or vkind() where the field
+# has to be of one kind.
 _PY_READ = re.compile(r'\bven(?:dor\([a-z_]*\))?\.get\("([a-z_]+)"')
-_C_READ = re.compile(r'\bvfield\(\w+, \w+, "([a-z_]+)"')
+_C_READ = re.compile(r'\bv(?:field|kind)\(\w+, \w+, "([a-z_]+)"')
 
 
 def _read_fields():

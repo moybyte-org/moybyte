@@ -1,4 +1,5 @@
-// moy_pad3: the Faces Gamepad3's driver; moy_drivers.h has the contract.
+// moy_pad3: the Faces Gamepad3's keys; moy_drivers.h has the contract, moy_face.c
+// the probe.
 
 #include "moy_drivers.h"
 
@@ -61,56 +62,23 @@ uint32_t moy_pad3_held(uint8_t raw, bool game, uint8_t *chorded) {
     return moy_pad3_buttons((uint8_t)~(down & ~*chorded)) | chord;
 }
 
-void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src) {
-    p->available = false;
-    p->addr = MOY_PAD3_ADDR;
-    p->gate = false;
-    p->int_low = false;
-    p->last_read_ms = 0;
-    p->raw = 0xFF;
-    p->chorded = 0;
-    p->reprobe = 0;
-    p->table = table;
-    p->src = src;
-    p->reads = 0;
-    p->errors = 0;
-}
-
-void moy_pad3_probe(moy_pad3_t *p, const moy_i2c_t *bus) {
-    uint8_t reg = MOY_PAD3_MODEL_REG, model = 0;
-    p->available = bus->write_read(bus->ctx, p->addr, &reg, 1, &model, 1) == 0
-                   && model == MOY_PAD3_MODEL;
-    p->last_read_ms = bus->ms(bus->ctx);
-}
-
-void moy_pad3_pass(moy_pad3_t *p, const moy_i2c_t *bus) {
-    if (!p->available) {
-        if (++p->reprobe >= MOY_TOUCH_REPROBE) {     // a face plugged in later
-            p->reprobe = 0;
-            moy_pad3_probe(p, bus);
-        }
-        return;
-    }
-    if (p->gate && !p->int_low) {
+void moy_pad3_pass(moy_face_t *f, const moy_i2c_t *bus) {
+    if (f->gate && !f->int_low) {
         return;                         // nothing new: the face would answer stale bytes
     }
-    p->last_read_ms = bus->ms(bus->ctx);
+    f->last_read_ms = bus->ms(bus->ctx);
     uint8_t reg = MOY_PAD3_KEY_REG, raw;
-    p->reads++;
-    if (bus->write_read(bus->ctx, p->addr, &reg, 1, &raw, 1) != 0) {
-        p->errors++;
+    f->reads++;
+    if (bus->write_read(bus->ctx, f->addr, &reg, 1, &raw, 1) != 0) {
+        f->errors++;
         return;
     }
     if (raw == 0x00) {
         return;                         // the firmware's stale buffer, not eight buttons
     }
-    if (raw != p->raw) {
-        p->raw = raw;
-        moy_input_t *t = (moy_input_t *)p->table;
-        moy_input_set_mask(t, p->src, moy_pad3_held(raw, moy_input_cart_keys(t), &p->chorded));
+    if (raw != f->raw) {
+        f->raw = raw;
+        moy_input_set_mask(f->table, f->src,
+                           moy_pad3_held(raw, moy_input_cart_keys(f->table), &f->chorded));
     }
-}
-
-size_t moy_pad3_sizeof(void) {
-    return sizeof(moy_pad3_t);
 }

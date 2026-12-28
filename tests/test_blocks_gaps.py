@@ -135,7 +135,7 @@ def test_a_value_cards_cancel_is_the_hint_bands_on_every_input(tmp_path, kind):
     ui._blk_a()
     _frames(ws)
     assert ui.s.valuing and ui.page().derived("carded")
-    keys = "Mic backspace" if kind == "tdeck" else "back"
+    keys = "cancel" if kind == "tdeck" else "back"
     assert [(h["keys"], h["words"]) for h in ui.hints()] == [(keys, "Cancel")]
     drv = host_app.ConsoleDriver(ws)
     if kind == "touch":

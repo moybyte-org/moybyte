@@ -27,6 +27,7 @@ PORTED = (
     "uitree_focus",
     "update_ui",
     "settings_rows",
+    "backups_ui",
     "log_ui",
     "web_console_ui",
     "signin_ui",

@@ -8,7 +8,7 @@
 #   Bus                          a machine.I2C-shaped fake as the drivers' C bus
 #   KbdDriver                    the T-Deck keyboard's C driver over a Bus
 #   TouchDriver                  a touch controller's C driver over a Bus
-#   Pad3Driver                   the Faces Gamepad3's C driver over a Bus
+#   FaceDriver                   the Faces Gamepad3's and Keyboard3's C driver over a Bus
 #   HeldPoint                    the no-news contract on its own
 #   map_point                    a raw point onto the glass
 #   HidMachine                   the BLE keyboard central's machine over a fake stack
@@ -59,7 +59,7 @@ from moy_input_face import (
     moy_hid_peer_t as _Peer,
     moy_input_ptr_t as _moy_input_ptr_t,
     moy_i2c_t as _Ops, moy_input_isr_t as _Isr, moy_input_ring_info_t as _Ring,
-    moy_kbd_t as _Kbd, moy_touch_held_t as _Held, moy_touch_map_t as _Map,
+    moy_kbd_t as _Kbd, moy_face_t as _Face, moy_touch_held_t as _Held, moy_touch_map_t as _Map,
     moy_touch_pt_t as _Pt, moy_touchdev_t as _Touch, moy_input_contact_t as _Contact,
     moy_touch_palm_t as _Palm)
 
@@ -214,7 +214,7 @@ _LIB = [None]
 # This module's share of the host's one library (runtime/host/host_native.py).
 PART = native_build.Part("input", ("moy_input.h", "moy_event.h", "moy_htab.h", "moy_touch.h", "moy_drivers.h",
                                    "moy_hid.h", "moy_hidrep.h", "moy_touch.c", "moy_kbd.c", "moy_touchdev.c",
-                                   "moy_pad3.c", "moy_hid.c", "moy_hidrep.c", "moy_tpad.h", "moy_tpad.c"),
+                                   "moy_face.c", "moy_pad3.c", "moy_kb3.c", "moy_hid.c", "moy_hidrep.c", "moy_tpad.h", "moy_tpad.c"),
                          (_INPUT, _SPINE), shim=_SHIM)
 
 
@@ -1028,10 +1028,11 @@ _DRV_SIGS = (
                          ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
     ("moy_pad3_buttons", [_U8], _U32),
     ("moy_pad3_held", [_U8, _B, ctypes.POINTER(_U8)], _U32),
-    ("moy_pad3_init", [_P, _P, _U32], None),
-    ("moy_pad3_probe", [_P, _POPS], None),
-    ("moy_pad3_pass", [_P, _POPS], None),
-    ("moy_pad3_sizeof", [], ctypes.c_size_t),
+    ("moy_face_init", [ctypes.POINTER(_Face), _P, _U32, _U32], None),
+    ("moy_face_probe", [ctypes.POINTER(_Face), _POPS], None),
+    ("moy_face_pass", [ctypes.POINTER(_Face), _POPS], None),
+    ("moy_face_sizeof", [], ctypes.c_size_t),
+    ("moy_kb3_frame", [ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
     ("moy_touchdev_init", [_PTOUCH, _U8, _U8, ctypes.POINTER(_Map), _B, ctypes.c_float, _I32],
      None),
     ("moy_touchdev_probe", [_PTOUCH, _POPS], None),
@@ -1083,10 +1084,9 @@ def raw_keys():
     """The matrix table, (byte, bit, key, sym) in the order the decoder tests
     them: sym is the byte the key types with Sym held, 0 for the plain key's."""
     out = []
-    a, b, c, s = _U8(), _U8(), _U8(), _U8()
-    while _lib().moy_kbd_raw_key(len(out), ctypes.byref(a), ctypes.byref(b), ctypes.byref(c),
-                                 ctypes.byref(s)):
-        out.append((a.value, b.value, c.value, s.value))
+    got = [_U8() for _ in range(4)]
+    while _lib().moy_kbd_raw_key(len(out), *(ctypes.byref(g) for g in got)):
+        out.append(tuple(g.value for g in got))
     return tuple(out)
 
 
@@ -1159,26 +1159,41 @@ def pad3_buttons(raw):
 
 def pad3_held(raw, game=False):
     """The held names of the Gamepad3's byte with Select as the shift, from
-    nothing consumed (Pad3Driver keeps that across passes)."""
+    nothing consumed (FaceDriver keeps that across passes)."""
     bits = _lib().moy_pad3_held(raw, bool(game), ctypes.byref(_U8(0)))
     return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
 
 
-class Pad3Driver:
-    """The Faces Gamepad3's driver (moy_pad3.c) over `i2c`, writing `table`'s
-    "pad" source: probe() it, pass_() is one input-task pass (ungated)."""
+KB3_NONE, KB3_KEYS, KB3_BAD = 0, 1, 2
+
+
+def kb3_frame(data):
+    """Ten bytes read from a Keyboard3 -> (KB3_NONE, KB3_KEYS or KB3_BAD, the
+    T-Deck's five matrix bytes: a frame's alone, else as they stood, 0xA5)."""
+    d = (_U8 * 5)(*[0xA5] * 5)
+    r = _lib().moy_kb3_frame((_U8 * 10)(*data), d)
+    return r, bytes(d)
+
+
+class FaceDriver(_Fields):
+    """The Faces bus's driver (moy_face.c) over `i2c`, a Gamepad3 writing
+    `table`'s "pad" source and a Keyboard3 its "kbd" source: probe() it,
+    pass_() is one input-task pass, ungated until `gate` is set."""
 
     def __init__(self, table, i2c):
-        self._s = ctypes.create_string_buffer(_lib().moy_pad3_sizeof())
+        assert _lib().moy_face_sizeof() == ctypes.sizeof(_Face)
+        self.__dict__["_s"] = _Face()
+        self._s._names = {f[0] for f in _Face._fields_}
         self.bus = Bus(i2c)
-        self.source = table.source("pad")
-        _lib().moy_pad3_init(self._s, table._t, self.source.h)
+        self.pad = table.source("pad")
+        self.kbd = table.source("kbd")
+        _lib().moy_face_init(ctypes.byref(self._s), table._t, self.pad.h, self.kbd.h)
 
     def probe(self):
-        _lib().moy_pad3_probe(self._s, ctypes.byref(self.bus.ops))
+        _lib().moy_face_probe(ctypes.byref(self._s), ctypes.byref(self.bus.ops))
 
     def pass_(self):
-        _lib().moy_pad3_pass(self._s, ctypes.byref(self.bus.ops))
+        _lib().moy_face_pass(ctypes.byref(self._s), ctypes.byref(self.bus.ops))
 
 
 class TouchDriver(_Fields):
