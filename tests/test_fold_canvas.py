@@ -289,3 +289,88 @@ def test_a_lent_canvas_shows_every_frame_whole():
     twin.cls(4)
     assert bytes(gc._buf) == bytes(twin._buf)
     dc._owner_done("fold_lent")
+
+
+# -- the on-screen keyboard in the glass a fold keeps (wm.py's `_pad`) -----------------------
+
+GAME = """
+n = 0
+def _update(dt):
+    global n
+    n += 1
+def _draw():
+    cls(n % 5 + 1)
+    rect(n * 3 % 300, n * 5 % 220, 16, 16, 12)
+"""
+
+
+def _typing(tmp_path, monkeypatch, kind, tag, keeps):
+    """Each frame's glass of a game on an upright 320x480 glass, the keyboard
+    shown over it, a key pressed and let go, a notice over it and the
+    keyboard hidden; and the compositor."""
+    from runtime import host_app, ui_draw
+    from ws_helpers import no_unlock_banner, select_on_home
+    monkeypatch.setattr(ui_draw, "input_kind", lambda *a: kind)
+    carts = str(tmp_path / tag / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    host_app.moy_carts.create("Trail", carts, src=GAME, type="game")
+    with monkeypatch.context() as m:
+        m.setattr(host_canvas, "HostCompositor", fold_host.KeptFoldCompositor)
+        ws = host_app.build_workstation(carts, sys_size=(320, 480))
+    no_unlock_banner(ws)
+    sc, comp, osk = ws.sys_canvas, ws.sys_canvas._comp, ws.osk
+    sc.RETAINED_FRAMES = 2
+    ws.comp = comp
+    if not keeps:
+        comp.keep_fold = lambda changed: -1
+    ws.pointer.visible = False
+    assert select_on_home(ws, "Trail") is not None
+    ws.open()
+    osk.sync = lambda typing: None          # the test shows and hides it
+    draws = []
+    draw = osk.draw
+    osk.draw = ws.osk_layer.draw = lambda dt: (draws.append(1), draw(dt))
+    glass = []
+    windows = []
+
+    def frames(n):
+        for _ in range(n):
+            ws.sys_canvas.sync_back()
+            ws.mark_dirty()
+            ws.frame(1 / 30)
+            glass.append(bytes(comp.glass))
+        assert ws.run.player.cart_error is None, ws.run.player.cart_error
+        windows.append((comp.windows, len(draws)))
+    frames(4)
+    osk._show(0)
+    frames(8)
+    osk.down, osk.over = 5, True            # a finger on a key
+    osk.focus = 12                          # ...and a pad's step
+    osk._keys()
+    frames(6)
+    osk.down, osk.over = -1, False
+    osk._keys()
+    frames(6)
+    ws.notices.notice("SAVED")
+    frames(3)
+    osk._hide()
+    frames(4)
+    return ws, glass, windows
+
+
+@pytest.mark.parametrize("kind", ("touch", "pad"))
+def test_the_keyboard_beside_a_folded_game_stands_in_the_glass_the_fold_keeps(
+        tmp_path, monkeypatch, kind):
+    """The panel gets the game's rect alone while no key changes, and shows
+    what a frame that draws the keyboard over the composite shows."""
+    _ws, want, _w = _typing(tmp_path, monkeypatch, kind, "drawn", False)
+    ws, got, windows = _typing(tmp_path, monkeypatch, kind, "kept", True)
+    assert ws.wm.play_h == ws.sys_canvas.h and len(set(got)) > 20
+    top = 2 * 320 * ws.osk.rect[1]          # a pad's ring is cut there
+    rows = 2 * 320 * (3 if kind == "pad" else 0)
+    bad = [(i, {k // 640 for k in range(len(g)) if g[k] != w[k]}) for i, (g, w) in enumerate(zip(got, want))
+           if g[:top - rows] != w[:top - rows] or g[top:] != w[top:]]
+    assert not bad, (top // 640, bad)
+    (w0, d0), (w1, d1), (w2, d2), (w3, d3) = windows[:4]
+    assert d1 - d0 <= 2 and d3 == d1, "the keyboard's layer drew nothing"
+    assert w1 - w0 >= 4 and w2 - w1 == 4 and w3 - w2 == 4, windows
