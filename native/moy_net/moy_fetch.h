@@ -63,7 +63,9 @@ int moy_fetch_open(uint32_t owner, const char *url, uint32_t cap, uint32_t *h);
 // A GET whose body streams through a window of `window` bytes (at most
 // MOY_FETCH_CAP_MAX) however long it is: STREAM once its head is in, DONE once
 // its body has all come, taken as it comes with moy_fetch_take. The worker
-// fills the window and waits while it is full. As moy_fetch_open's errors.
+// fills the window and waits while it is full; a server that sends nothing for
+// MOY_HTTPC_IO_MS with room in it, and has not ended, has it FAILED with
+// ETIMEDOUT. As moy_fetch_open's errors.
 int moy_fetch_stream(uint32_t owner, const char *url, uint32_t window, uint32_t *h);
 // The same stream from byte `start` of the body on (moy_httpc_open_from): a
 // server that honours it answers 206 and sends the rest, one that does not
