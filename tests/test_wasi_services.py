@@ -10,6 +10,7 @@ tests/test_native_services.py; the fixture is
 tests/fixtures/wasm/wasi_svc.moy, which tests/test_wasi_commands.py runs as a
 command."""
 
+import ctypes
 import json
 import os
 import re
@@ -342,6 +343,14 @@ def test_a_wasi_service_s_app_rows_answer_under_its_permissions(svc, perms):
     assert s.stop(pid)
 
 
+def _c_time():
+    """C's `time(NULL)`, the service's clock: on Linux it turns a second over
+    up to a scheduler tick after `time.time()`."""
+    fn = ctypes.CDLL(None).time
+    fn.restype = ctypes.c_long
+    return fn(None)
+
+
 @pytest.mark.parametrize("synced", [True, False])
 def test_a_wasi_service_reads_the_wall_clock_and_its_local_time(svc, synced, running_clock):
     """moybyte.os `clock`: the wall clock in Unix seconds, answered on the
@@ -356,10 +365,10 @@ def test_a_wasi_service_reads_the_wall_clock_and_its_local_time(svc, synced, run
         since = L.next()
         pid = S.start_cart(ws, cart, s)
         assert pid is not None
-        t0 = wc.now()
+        t0 = _c_time()
         assert _polled(s, lambda: moy_evq.send(peer, "wasi.svc", "wake", '["clock"]')[0] == 1)
         assert _polled(s, lambda: any(t.startswith("clock ") for t in _texts(since, pid)))
-        t1 = wc.now()
+        t1 = _c_time()
         got = [t for t in _texts(since, pid) if t.startswith("clock ")][0].split()
         unix = int(got[1])
         assert t0 <= unix <= t1, (t0, got, t1)
