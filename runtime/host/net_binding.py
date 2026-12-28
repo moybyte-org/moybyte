@@ -64,7 +64,7 @@ _SOURCES = ("moy_net.h", "moy_rxref.h", "moy_http.c", "moy_net_port.c","moy_sync
             "moy_webhost.c", "moy_live.h", "moy_ws.h", "moy_seal.h", "moy_webauth.h", "moy_webauth.c", "moy_seal_web.c",
             "moy_ota.h", "moy_ota.c", "moy_sha256.h", "moy_sha256.c", "moy_webconsole.c", "moy_gpio.c", "moy_dns.c", "moy_json.h", "moy_json.c", "moy_vol.h",
             "moy_vol.c", "moy_fs.h", "moy_fs.c", "moy_arena.h",
-            "moy_journal.h", "moy_journal.c", "moy_removed.h", "moy_removed.c", "moy_core.h",
+            "moy_journal.h", "moy_journal.c", "moy_removed.h", "moy_removed.c", "moy_gone.h", "moy_gone.c", "moy_shelf.h", "moy_core.h",
             "moy_store_host.c",
             "moy_web_blob.h", "moy_page.h", "moy_page.c")
 _LIB = [None]
@@ -105,7 +105,7 @@ _SIGS = (
     ("moy_seal_spake_keys", [ctypes.c_void_p, _P, _Z, _P, _Z, _P, _Z, _P, ctypes.c_char_p,
                              ctypes.c_char_p, ctypes.c_char_p], _I),
     ("moy_web_events", [], ctypes.c_uint32),
-    ("moy_web_shelf", [ctypes.c_void_p, _Z], _Z),
+    ("moy_web_shelf", [ctypes.c_void_p], _Z),
     ("moy_web_opens", [ctypes.c_void_p, _Z], _Z),
     ("moy_web_take", [ctypes.POINTER(ctypes.c_void_p), _PZ,
                       ctypes.POINTER(ctypes.c_void_p), _PZ,
@@ -517,16 +517,13 @@ def pw_check(password, record):
 
 
 _SHELF_BYTES = 256
-_SHELF_ALL = (1 << (8 * ctypes.sizeof(ctypes.c_size_t))) - 1
 
 
 def web_shelf():
     """The cart folders the batches since the last call changed on the shelf
-    (a tuple of names), or None for every folder; cleared."""
+    (moy_net.h's `shelf` list, a tuple); cleared."""
     buf = ctypes.create_string_buffer(_SHELF_BYTES)
-    n = _lib().moy_web_shelf(buf, _SHELF_BYTES)
-    if n == _SHELF_ALL:
-        return None
+    n = _lib().moy_web_shelf(buf)
     return tuple(x.decode("utf-8") for x in buf.raw[:n].split(b"\0") if x)
 
 

@@ -34,6 +34,7 @@ class moy_sync_batch_t(_c.Structure):
         ("root", _c.c_int),
         ("ops", _c.c_void_p),
         ("ops_end", _c.c_void_p),
+        ("at", _c.c_char * 32),
     ]
 
 
@@ -49,6 +50,7 @@ class moy_sync_store_t(_c.Structure):
         ("apps", _c.c_char_p),
         ("spend", _c.c_int),
         ("held", _c.CFUNCTYPE(_c.c_int, _c.c_int, _c.c_char_p, _c.c_size_t)),
+        ("at", _c.c_char_p),
     ]
 
 
@@ -64,6 +66,7 @@ class moy_sync_result_t(_c.Structure):
         ("applied", _c.c_uint32),
         ("refused", _c.c_uint32),
         ("shelf", _c.c_int),
+        ("at", _c.c_uint32),
         ("nerr", _c.c_uint32),
         ("err", moy_sync_result_t_err * 8),
     ]
@@ -124,6 +127,8 @@ class moy_sync_env_t(_c.Structure):
         ("root_end", _c.c_void_p),
         ("ops", _c.c_void_p),
         ("ops_end", _c.c_void_p),
+        ("at", _c.c_char_p),
+        ("at_end", _c.c_char_p),
     ]
 
 

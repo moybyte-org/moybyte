@@ -1110,13 +1110,10 @@ static mp_obj_t mod_web_keys(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_web_keys_obj, mod_web_keys);
 
 // web_shelf() -> the cart folders the batches since the last call changed on
-// the shelf (a tuple of names), or None for every folder; cleared.
+// the shelf, as moy_sync_store_t's `shelf` lists them (a tuple); cleared.
 static mp_obj_t mod_web_shelf(void) {
     char names[MOY_WEB_SHELF_BYTES];
-    size_t n = moy_web_shelf(names, sizeof(names));
-    if (n == MOY_WEB_SHELF_ALL) {
-        return mp_const_none;
-    }
+    size_t n = moy_web_shelf(names);
     mp_obj_t t = mp_obj_new_list(0, NULL);
     for (size_t i = 0; i < n; i += strlen(names + i) + 1u) {
         mp_obj_list_append(t, mp_obj_new_str(names + i, strlen(names + i)));

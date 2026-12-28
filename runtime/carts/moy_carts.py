@@ -96,7 +96,7 @@ from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
                     _pmem_save, _save_wait, _pmem_tidy, ENOSPC, store_full)
-from moy_store_base import _write_sibling
+from moy_store_base import _cart_gone, _write_sibling
 
 
 def load_cover(path):
@@ -1479,6 +1479,7 @@ def _copy_bytes(src, dst, chunk=4096):
 
 
 def delete(cart):
+    _cart_gone(cart["path"])
     _rmtree(cart["path"])
 
 

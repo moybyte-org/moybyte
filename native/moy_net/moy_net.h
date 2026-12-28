@@ -208,13 +208,14 @@ size_t moy_http_head(char *out, size_t cap, int status, const char *ctype,
 
 // -- the sync batch's envelope -----------------------------------------------
 
-// The three fields a batch carries, each a span of the body's JSON (NULL when
+// The fields a batch carries, each a span of the body's JSON (NULL when
 // the object has no such member; the LAST member by a name wins, as json.loads
 // keeps it).
 typedef struct {
     const char *v, *v_end;
     const char *root, *root_end;
     const char *ops, *ops_end;
+    const char *at, *at_end;
 } moy_sync_env_t;
 
 enum {
@@ -248,9 +249,13 @@ enum {
     MOY_SYNC_APPS = 3,
 };
 
+// `at` is how far the page has read the console's list of deleted carts
+// (moy_gone.h's THE DELETED), `<id>.<n>`: "" where it says nothing.
+#define MOY_SYNC_READ_TO 32
 typedef struct {
     int root;                       // MOY_SYNC_CARTS, _FILES, _SYSTEM or _APPS
     const char *ops, *ops_end;      // the ops array
+    char at[MOY_SYNC_READ_TO];
 } moy_sync_batch_t;
 
 // A POST /sync body read whole: OK, or BAD for anything moy_sync_decode
@@ -269,15 +274,17 @@ int moy_sync_song(const char *name, size_t n);
 
 #define MOY_SYNC_PART_MAX (16 * 1024)
 #define MOY_SYNC_ERRS 8
-#define MOY_SYNC_SHELF_FULL 2
 
 // The store a receiver applies into. `kinds` is the files root's allowlist
 // (moy_files.FILE_KINDS), each name NUL-terminated and an empty one last; NULL
 // when the receiver has no files layer, which refuses every files op.
 // `shelf`, when not NULL, is where the apply notes each cart folder whose
 // change reached the shelf: the names NUL-terminated, an empty one last, each
-// once, added to what it already holds (`shelf[0]` is 0 for none). `apps` is
-// the apps root, NULL when the receiver has none, which refuses every apps
+// once, added to what it already holds (moy_sync_shelf_note; `shelf[0]` is 0
+// for none). One the batch deleted is there with a '/' after its name, and as
+// it is besides where the batch made another in its place. "/" says that more
+// changed than fits, the deleted ones kept before the others, and "//" that
+// not even those do. `apps` is the apps root, NULL when the receiver has none, which refuses every apps
 // op. An apps op names `<id>/<key>`, one file of one app's folder, as bytes
 // ("b"), never text; its dc names `<id>`, the folder whole; a name holding
 // '~' (a write's staging, moy_files.h) is refused. A files op may move an
@@ -296,14 +303,23 @@ typedef struct {
     // An op whose path the other side holds open (the webhost's THE TWO
     // WRITERS): nonzero refuses it "open on the board". NULL: none is.
     int (*held)(int root, const char *rel, size_t n);
+    // The batch's `at`, NULL for none: a carts or an apps op for a cart deleted
+    // after it, or an `at` this store's list knows nothing of, is refused
+    // MOY_SYNC_GONE and the page reads the store again.
+    const char *at;
 } moy_sync_store_t;
+
+#define MOY_SYNC_GONE "deleted since"
+
+// `name` (n bytes, a deleted one's '/' among them) added to a `shelf` list.
+void moy_sync_shelf_note(char *list, size_t cap, const char *name, size_t n);
 
 typedef struct {
     uint32_t applied;
     uint32_t refused;
-    int shelf;                      // a cart was born or died, or a shelf file changed;
-                                    // MOY_SYNC_SHELF_FULL too when a folder did not
-                                    // fit the store's `shelf`
+    int shelf;                      // a cart was born or died, or a shelf file changed
+    uint32_t at;                    // the page's number from here on, where only its
+                                    // own deletions moved it; 0: as it was
     uint32_t nerr;                  // the refusals held below, the first MOY_SYNC_ERRS
     struct {
         uint32_t index;
@@ -441,11 +457,9 @@ int moy_web_task(int on);
 void moy_web_state(moy_web_state_t *out);
 uint32_t moy_web_events(void);      // the pending events, cleared
 // The cart folders the batches since the last call changed on the shelf, as
-// moy_sync_store_t's `shelf` list, copied into `out` and cleared: its length,
-// or MOY_WEB_SHELF_ALL when they did not all fit (the shelf reads every one).
+// moy_sync_store_t's `shelf` list, moved into `out`: its length.
 #define MOY_WEB_SHELF_BYTES 256u
-#define MOY_WEB_SHELF_ALL ((size_t)-1)
-size_t moy_web_shelf(char *out, size_t cap);
+size_t moy_web_shelf(char out[MOY_WEB_SHELF_BYTES]);
 
 // The sign-in's state, kept in `system` (moy_webauth.h): the sign-in set up
 // over that folder (it need not serve), the board's id and a fresh QR token

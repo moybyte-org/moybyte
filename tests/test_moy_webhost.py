@@ -119,8 +119,13 @@ def _json(resp):
 
 
 def _pull(root, path="/carts.json"):
-    """The pull the page makes, through the whole router."""
-    return _json(wh.WebHost(str(root)).handle_http("GET", path, b""))
+    """The pull the page makes, through the whole router; the carts' names
+    the deleted first (tests/test_deleted_since.py's)."""
+    got = _json(wh.WebHost(str(root)).handle_http("GET", path, b""))
+    if path == "/carts.json" and got:
+        assert next(iter(got)) == "%deleted"
+        del got["%deleted"]
+    return got
 
 
 def test_the_bundle_is_the_shape_the_page_already_consumes(tmp_path):

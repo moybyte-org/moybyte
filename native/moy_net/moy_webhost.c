@@ -117,6 +117,9 @@
 // (moy_sync_watch.py's `theirs`). A root that is there and will not list
 // answers 503, never an empty store.
 //
+// The carts' pull says "%deleted" first: the console's list of deleted carts
+// (moy_gone.h), whose number the page's batches carry as "at".
+//
 // THE MEDIA ROUTE carries what the pull cannot: a song's bytes, for the
 // Music a board-served page plays in the browser. `GET /media` answers the
 // files root's music folder as {"<name>": size} for its MP3s; `GET
@@ -176,6 +179,7 @@
 #include "moy_sb.h"
 #include "moy_codec.h"
 #include "moy_fs.h"
+#include "moy_gone.h"
 #include "moy_json.h"
 #include "moy_net.h"
 #pragma weak moy_gpio_pins
@@ -316,7 +320,6 @@ typedef struct {
     char kinds[96];
     char defer[96];
     char shelf[MOY_WEB_SHELF_BYTES];   // the changed cart folders (moy_web_shelf)
-    uint8_t shelf_all;                 // ... and some that did not fit
     moy_http_req_t preq;            // the parked request, its spans in req
     size_t pbn;                     // its body's length, opened
     moy_wa_seal_t pseal;            // its answer's seal
@@ -716,27 +719,19 @@ uint32_t moy_web_events(void) {
     return e;
 }
 
-size_t moy_web_shelf(char *out, size_t cap) {
+size_t moy_web_shelf(char out[MOY_WEB_SHELF_BYTES]) {
     size_t n = 0;
     if (W != NULL) {
         moy_mutex_lock(&W->mu);
-    }
-    if (W != NULL && !W->shelf_all) {
         while (W->shelf[n] != '\0') {
             n += strlen(W->shelf + n) + 1u;
         }
-    }
-    int all = W != NULL && (W->shelf_all || n + 1u > cap);
-    if (!all && cap > 0) {
-        memcpy(out, W != NULL ? W->shelf : "", n);
-        out[n] = '\0';
-    }
-    if (W != NULL) {
+        memcpy(out, W->shelf, n);
         W->shelf[0] = '\0';
-        W->shelf_all = 0;
         moy_mutex_unlock(&W->mu);
     }
-    return all ? MOY_WEB_SHELF_ALL : n;
+    out[n] = '\0';
+    return n;
 }
 
 const char *moy_web_stamp_text(void) {
@@ -1450,6 +1445,8 @@ static int defers_all(void) {
     return 0;
 }
 
+static int deleted(out_t *o);
+
 // A store root's listing for `pack`: 1, an absent root's empty with `*ix` NULL,
 // or 0 with l->rc where it is there and will not list, which no page may take
 // for an empty store.
@@ -1462,7 +1459,7 @@ static int root_lists(const char *root, names_t *l, const char ***ix) {
 static void pack(out_t *o, const char *root, const char *kinds, int bytes, names_t *l,
                  const char **ix) {
     body(o, "{", 1);
-    int first = 1;
+    int first = root != W->carts || !deleted(o);
     walk_t *w = moy_store_alloc(sizeof(walk_t));
     if (w != NULL) {
         w->bytes = bytes;
@@ -1688,31 +1685,12 @@ static void store_gate(void) {
 }
 
 // A batch's changed cart folders, `got` (moy_sync_store_t's list), added to
-// what the VM has not read yet (moy_web_shelf); `full`: some did not fit.
-static void shelf_add(const char *got, int full) {
+// what the VM has not read yet (moy_web_shelf).
+static void shelf_add(const char *got) {
     moy_mutex_lock(&W->mu);
-    size_t n = 0;
-    while (W->shelf[n] != '\0') {
-        n += strlen(W->shelf + n) + 1u;
+    for (const char *k = got; *k; k += strlen(k) + 1u) {
+        moy_sync_shelf_note(W->shelf, sizeof(W->shelf), k, strlen(k));
     }
-    for (const char *k = got; *k && !W->shelf_all; k += strlen(k) + 1u) {
-        size_t kn = strlen(k) + 1u;
-        int have = 0;
-        for (const char *h = W->shelf; *h && !have; h += strlen(h) + 1u) {
-            have = strcmp(h, k) == 0;
-        }
-        if (have) {
-            continue;
-        }
-        if (n + kn + 1u > sizeof(W->shelf)) {
-            W->shelf_all = 1;
-            break;
-        }
-        memcpy(W->shelf + n, k, kn);
-        n += kn;
-        W->shelf[n] = '\0';
-    }
-    W->shelf_all |= (uint8_t)(full != 0);
     moy_mutex_unlock(&W->mu);
 }
 
@@ -1913,6 +1891,7 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         .shelf_cap = sizeof(shelf),
         .apps = W->has_apps ? W->apps : NULL,
         .spend = 1,                 // the request's own buffer, opened in place
+        .at = batch.at[0] ? batch.at : NULL,
         #if MOY_WEB_SIDES
         .held = board_held,
         #endif
@@ -1929,14 +1908,14 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         moy_live_store_mine(0);
     }
     if (r.shelf && batch.root == MOY_SYNC_CARTS) {
-        shelf_add(shelf, (r.shelf & MOY_SYNC_SHELF_FULL) != 0);
+        shelf_add(shelf);
         __atomic_fetch_or(&W->events, MOY_WEB_EV_SHELF, __ATOMIC_RELEASE);
     }
     if (r.refused) {
         printf("SYNC %u applied, %u refused: %s\n", (unsigned)r.applied,
                (unsigned)r.refused, r.err[0].why);
     }
-    char doc[64 + MOY_SYNC_ERRS * 56];
+    char doc[80 + MOY_SYNC_ERRS * 56];
     int k = snprintf(doc, sizeof(doc), "{\"ok\": %u, \"err\": [",
                      (unsigned)r.applied);
     for (uint32_t i = 0; i < r.nerr && (size_t)k < sizeof(doc); i++) {
@@ -1944,10 +1923,28 @@ static int sync_post(out_t *o, const char *b, size_t n) {
                       i ? ", " : "", (unsigned)r.err[i].index, r.err[i].why);
     }
     if ((size_t)k < sizeof(doc)) {
-        snprintf(doc + k, sizeof(doc) - (size_t)k, "]}");
+        k += snprintf(doc + k, sizeof(doc) - (size_t)k, r.at ? "], \"at\": %u}" : "]}", (unsigned)r.at);
     }
     json(o, 200, doc);
     return 1;
+}
+
+// The carts' pull starts with the list of the deleted, read before the first
+// of the carts (made where this store has none that reads).
+static int deleted(out_t *o) {
+    moy_gone_t g;
+    uint8_t id[8];
+    int rc = moy_gone_read(W->carts, &g);
+    if (rc != 0) {
+        moy_seal_random(id, sizeof id);
+        rc = moy_gone_new(W->carts, id) == 0 ? moy_gone_read(W->carts, &g) : rc;
+    }
+    if (rc == 0) {
+        body(o, "\"%deleted\": ", 12);
+        body(o, g.b.p, g.b.n);
+        moy_buf_free(&g.b);
+    }
+    return rc == 0;
 }
 
 static void pull(out_t *o, const char *root, const char *kinds, int bytes) {

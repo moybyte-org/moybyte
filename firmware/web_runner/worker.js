@@ -1055,6 +1055,17 @@ function writeStore(root, files) {
 // under `pre` alone. A null is a file the board holds and did not send whole
 // (moy_webhost.c, THE PULLS): an older copy here goes, and the VM is told its
 // name, so no batch writes over it (StoreWatcher's `theirs`).
+// The board's list of the carts it deleted last (native/moy_store/moy_gone.h),
+// taken out of the carts' pull: the VM's `store_deleted` reads it before the
+// pull is written, so a game deleted there leaves this page's copy before
+// another of its name comes in.
+let boardDeleted = "", storeDeleted = null;
+function takeDeleted(doc) {
+    const d = doc["%deleted"];
+    delete doc["%deleted"];
+    return d ? JSON.stringify(d) : "";
+}
+
 function writePull(r, doc, pre = "") {
     const files = {}, held = [];
     for (const rel in doc) {
@@ -1120,6 +1131,7 @@ function keptAnswer(state) {
 async function seedRoot(root, data, site) {
     data = data || {};
     if (!site) {                             // board mode: the console owns it
+        if (root.id === "carts") boardDeleted = takeDeleted(data);
         writePull(root, data);
         return "board";
     }
@@ -2225,7 +2237,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "import_p8_json, p8_target_json, import_archive_json, export_cart, drop_kind, drop_file_json, "
         + "edit_cart, open_cart, state_json, pcm_addr, "
         + "term_enable, term_poll_json, term_feed, term_state, "
-        + "live_pump, live_feed, live_state, live_hints, official_hint, store_pulled");
+        + "live_pump, live_feed, live_state, live_hints, official_hint, store_pulled, store_deleted");
     step = mp.globals.get("step_frame_json");
     pcmAt = mp.globals.get("pcm_addr")();
     applyEvents = mp.globals.get("apply_events_json");
@@ -2269,11 +2281,15 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         termFeed = mp.globals.get("term_feed");
         termState = mp.globals.get("term_state");
     }
+    if (mode === "board") {
+        storePulled = mp.globals.get("store_pulled");
+        storeDeleted = mp.globals.get("store_deleted");
+        storeDeleted(boardDeleted);
+    }
     if (live) {
         liveTerm = live.term;
         liveHints = live.hints;
         officialHint = mp.globals.get("official_hint");
-        storePulled = mp.globals.get("store_pulled");
         liveHintsSay = mp.globals.get("live_hints");
         livePump = mp.globals.get("live_pump");
         liveFeed = mp.globals.get("live_feed");
@@ -2469,6 +2485,7 @@ async function storePull() {
     }
     const docs = got.map((r) => r.status === 200 ? sealedJson(r) : null);
     if (!docs[0]) return;
+    storeDeleted(takeDeleted(docs[0]));
     roots.forEach((r, i) => {
         if (!docs[i]) return;
         if (i === 0) {
@@ -3980,13 +3997,15 @@ function busySaid() {
 // nothing replays: the person is told, once per batch, that the change is in
 // this tab alone. A full store refuses "OSError: [Errno 28]"
 // (moy_sync_apply.c), a write into what the console holds open "open on the
-// board"; any other reason is said as it came.
+// board", one into a cart deleted there since this page read the store
+// "deleted since" (this page then reads it again); any other reason is said as it came.
 function refusedSaid(text) {
     let err;
     try { err = ((JSON.parse(text || "{}").err) || []).map((e) => String(e && e[1])); } catch (e) { return; }
     const full = err.filter((e) => /\[Errno 28\]/.test(e)).length;
     const held = err.filter((e) => e === "open on the board").length;
-    const rest = err.filter((e) => !/\[Errno 28\]/.test(e) && e !== "open on the board");
+    const gone = err.includes("deleted since");
+    const rest = err.filter((e) => !/\[Errno 28\]/.test(e) && e !== "open on the board" && e !== "deleted since");
     const files = (n) => n + (n === 1 ? " file was" : " files were");
     const say = (log, s) => {
         console.log("[moy] sync: " + log);
@@ -3995,6 +4014,12 @@ function refusedSaid(text) {
     if (held) say(held + " write(s) refused, open on the console",
         "That cart is open on the console: what you changed here was not saved "
         + "on it. Close it there and edit it again.");
+    if (gone) {
+        storeHintAt = performance.now();     // the store as it is now, over this page's copy
+        say("write(s) refused, their cart was deleted on the console",
+            "What you changed here was not saved: the console deleted that game in the "
+            + "meantime. If it is still open in the Editor, copy what you need from there.");
+    }
     if (rest.length) say(rest.length + " write(s) refused, first " + rest[0],
         "The console could not save what you changed: " + files(rest.length)
         + " not saved on it (" + rest[0] + "). Save again.");
@@ -4320,6 +4345,8 @@ self.onmessage = async (ev) => {
             if (got[0].wait >= 0) { say(signInWaitSays(got[0].wait)); return; }
             const docs = got.map((r) => r.status === 200 ? sealedJson(r) : null);
             if (!docs[0]) { say("the console did not send its carts"); return; }
+            const went = takeDeleted(docs[0]);
+            if (storeDeleted) storeDeleted(went);
             roots.forEach((r, i) => { if (docs[i]) writePull(r, docs[i]); });
             reload();
             self.postMessage({ t: "assets", json: assets() });
