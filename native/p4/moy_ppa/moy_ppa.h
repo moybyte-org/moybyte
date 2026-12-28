@@ -44,5 +44,8 @@ int moy_ppa_k_place(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_
 void moy_ppa_k_copied(void);
 void moy_ppa_k_sync(void);
 void moy_ppa_k_snap_wait(void);
+// The layer restore's copy (native/moy_gfx's lr_start and lr_wait).
+bool moy_ppa_k_layer(uint16_t *dst, const uint16_t *src, size_t npix);
+bool moy_ppa_k_layer_land(void);
 
 #endif // MOY_PPA_H

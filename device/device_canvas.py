@@ -677,7 +677,9 @@ class DeviceCanvas:
         # this state, which a Lua run's native draw_layer shares (moycore's
         # layer_restore). Armed by blit_window_from when the copy is ONE
         # contiguous run (cam_x 0, the layer exactly screen-wide -- sakura's
-        # shape), kicked by sync_back, taken by the next blit_window_from.
+        # shape), kicked by sync_back, taken by the next blit_window_from. A
+        # game's own canvas is one buffer that the glass shows again while the
+        # game is held, so the Player syncs it, on the frames the game draws.
         #
         # `layer_copy_async` lets the copy ride the GDMA engine (#54 St.2 /
         # #63 / #66; layer= 7ms -> 0.04ms on Sakura), which only a board whose
@@ -685,8 +687,10 @@ class DeviceCanvas:
         # full-throttle PSRAM->PSRAM blit, and against a panel DMA reading
         # PSRAM it starved the SPI FIFO into horizontal garbage bands
         # (hardware, 2026-07-03). The board says so where it builds its system
-        # canvas (the T-Deck's and the CoreS3's moy_runtime); the spine's game canvases take
-        # the system canvas's, and a layer restores synchronously.
+        # canvas (the T-Deck's and the CoreS3's moy_runtime); the spine's game
+        # canvases take the system canvas's, and a layer restores synchronously.
+        # A P4's system canvas takes no such copy itself, its games' canvases do
+        # (P4SystemCanvas).
         self._lrs = bytearray(self._gfx.LR_SIZE)
         self._gfx.layer_init(self._lrs, layer_copy_async)
         self._lrs_layer = None     # the layer the prediction names: pinned while it does

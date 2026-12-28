@@ -2536,6 +2536,9 @@ class Player(PlayerDiag):
         rb = self._restore_bg
         cv = self.run.canvas
         cover = render and rb is not None and not held
+        if render and not held and cv is not None and cv is not ws.sys_canvas:
+            cv.sync_back()              # its layer's copy starts, for the draw below;
+                                        # a held game's canvas keeps its picture
         if getattr(cv, "lent", None) is not None:       # the fold reads it (blit_game)
             ws.sys_canvas.turn(cv, cover)
         if render and cv is not None:
