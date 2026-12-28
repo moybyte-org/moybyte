@@ -32,6 +32,9 @@ class _In:
     def pressed(self, name):
         return name in self.names
 
+    def any_pressed(self):
+        return bool(self.names)
+
 
 def _frames(ws, n=2):
     for _ in range(n):
