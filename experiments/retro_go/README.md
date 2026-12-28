@@ -132,8 +132,10 @@ runs, far past its file, so every module states it in the manifest (`heap`,
 what each takes, but two S3 builds' own (`heaps`): the GBA's, with no JIT and
 1 MB of a cartridge held, and the Super Nintendo's, which pages a large one.
 The console holds a start to it before anything loads, drops
-its picture caches to make the room, and where there is none says so with what
-the game needs and what is free. A change to what a core allocates changes
+its picture caches to make the room, no more of them than the figure asks, so
+the figure holds what the start takes beside the module too: its threads, the
+copy of a save. Where there is no room it says so with what the game needs and
+what is free. A change to what a core allocates changes
 that figure: `build.py --room NAME` makes a module that writes its start's
 blocks in the console's log, and `tools/board.py BOARD psram` counts what the
 run holds. Behind the figure stands `port/moy_rg_room.c`, on every chip: a
