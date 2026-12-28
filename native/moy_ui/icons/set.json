@@ -10,6 +10,7 @@
    "battery": "#46b843",
    "bell": "#f5c542",
    "brush": "#e2582e",
+   "bulb": "#f5c542",
    "calc": "#c9d3e6",
    "cloud": "#d5e6f7",
    "copy": "#ffffff",
@@ -95,84 +96,84 @@
  "masks": {
   "coast-16": {
    "bpp": 2,
-   "bytes": 5116,
+   "bytes": 5157,
    "layer": "ink",
    "set": "coast",
    "size": 16
   },
   "coast-20": {
    "bpp": 4,
-   "bytes": 13478,
+   "bytes": 13582,
    "layer": "ink",
    "set": "coast",
    "size": 20
   },
   "coast-24": {
    "bpp": 4,
-   "bytes": 19056,
+   "bytes": 19204,
    "layer": "ink",
    "set": "coast",
    "size": 24
   },
   "default-16": {
    "bpp": 2,
-   "bytes": 6298,
+   "bytes": 6341,
    "layer": "ink",
    "set": "default",
    "size": 16
   },
   "default-20": {
    "bpp": 4,
-   "bytes": 16308,
+   "bytes": 16418,
    "layer": "ink",
    "set": "default",
    "size": 20
   },
   "default-24": {
    "bpp": 4,
-   "bytes": 22495,
+   "bytes": 22643,
    "layer": "ink",
    "set": "default",
    "size": 24
   },
   "luna-16": {
    "bpp": 2,
-   "bytes": 5262,
+   "bytes": 5303,
    "layer": "ink",
    "set": "luna",
    "size": 16
   },
   "luna-20": {
    "bpp": 4,
-   "bytes": 13729,
+   "bytes": 13833,
    "layer": "ink",
    "set": "luna",
    "size": 20
   },
   "luna-24": {
    "bpp": 4,
-   "bytes": 19084,
+   "bytes": 19232,
    "layer": "ink",
    "set": "luna",
    "size": 24
   },
   "luna.fill-16": {
    "bpp": 2,
-   "bytes": 2622,
+   "bytes": 2650,
    "layer": "fill",
    "set": "luna",
    "size": 16
   },
   "luna.fill-20": {
    "bpp": 4,
-   "bytes": 6339,
+   "bytes": 6407,
    "layer": "fill",
    "set": "luna",
    "size": 20
   },
   "luna.fill-24": {
    "bpp": 4,
-   "bytes": 8621,
+   "bytes": 8713,
    "layer": "fill",
    "set": "luna",
    "size": 24
@@ -458,7 +459,8 @@
   "timer",
   "bell",
   "drop",
-  "moyhome"
+  "moyhome",
+  "bulb"
  ],
  "tiers": {
   "desktop": [

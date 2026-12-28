@@ -118,7 +118,7 @@ FILLS = {
              "sun": "#f5c542", "mic": "#c9d3e6", "handbook": "#e2582e", "terminal": "#c9d3e6",
              "cloud": "#d5e6f7", "sun_cloud": "#d5e6f7", "rain": "#d5e6f7", "snow": "#d5e6f7",
              "storm": "#b8c0cc", "fog": "#d5e6f7", "timer": "#ffffff", "bell": "#f5c542",
-             "drop": "#9fd0ff"},
+             "drop": "#9fd0ff", "bulb": "#f5c542"},
 }
 
 
