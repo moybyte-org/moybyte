@@ -293,16 +293,16 @@ static size_t onward(out_t *o) {
 static size_t welcome(out_t *o) {
     char says[640];
     snprintf(says, sizeof says,
-             "This signs your console in to<br><b>%s</b>"
-             "<p>Sign in there with a user made for this screen, not with your own."
+             "This connects your console to Home Assistant at<br><b>%s</b>"
+             "<p>Sign in with the account made for the console. Admin accounts don't work."
              "<p><a href=\"/s/%s/go\">Continue</a>", S.c.home, S.path);
     return page(o, "200 OK", says);
 }
 
 #define SAY_NONE "There is nothing here."
-#define SAY_OTHER "Another phone has this sign-in. Ask the console for a new code."
-#define SAY_WRONG "That did not work. Ask the console for a new code."
-#define SAY_BACK "Now look at the console."
+#define SAY_OTHER "Another phone is using this code. Show a new one on the console."
+#define SAY_WRONG "That didn't work. Show a new code on the console."
+#define SAY_BACK "Almost done. Now look at the console."
 #define SAY_DENIED "Not signed in. You can close this page."
 
 static size_t answered(out_t *o, const char *head, size_t n) {

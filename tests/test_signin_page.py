@@ -77,7 +77,7 @@ def P(ws, T, srv, tmp_path):  # noqa: F811
 def test_a_person_signs_an_app_in(P, T, srv):  # noqa: F811
     assert P.open() and P.ws.screen == "signin" and P.p.step == "look"
     P.go()
-    assert P.p.step == "phone" and P.p.address == srv.url and P.p.note.startswith("Not encrypted")
+    assert P.p.step == "phone" and P.p.address == srv.url and "isn't encrypted" in P.p.note
     P.phone()
     P.go()
     assert P.p.claimed() and P.p.url() == ""
@@ -85,7 +85,7 @@ def test_a_person_signs_an_app_in(P, T, srv):  # noqa: F811
     P.go()
     assert P.p.step == "yes" and P.p.user == "Kitchen screen" and T.at(0)[0] == PENDING
     P.press("yes")
-    assert P.p.step == "over" and P.p.good and "Kitchen screen" in P.p.why and T.at(0)[0] == ACTIVE
+    assert P.p.step == "over" and P.p.good and "Kitchen screen" in P.p.why[1] and T.at(0)[0] == ACTIVE
     P.press("leave")
     assert P.ws.screen != "signin" and T.at(0)[0] == ACTIVE
 
@@ -140,12 +140,12 @@ def test_what_nobody_says_yes_to_is_given_back(P, T, srv, how):  # noqa: F811
     assert not shut()
 
 
-@pytest.mark.parametrize("page,says", [(None, "no Home Assistant"), (301, "another address")])
+@pytest.mark.parametrize("page,says", [(None, "isn't Home Assistant"), (301, "has moved")])
 def test_an_address_that_is_none_shows_no_code(P, srv, page, says):  # noqa: F811
     srv.pages[KNOWN] = (page or 200, {"name": "Something"})
     P.open()
     P.go()
-    assert P.p.step == "over" and not P.p.good and says in P.p.why and P.p.url() == "" and not shut()
+    assert P.p.step == "over" and not P.p.good and says in P.p.why[0] and P.p.url() == "" and not shut()
     srv.pages[KNOWN] = GOOD
     P.press("again")
     P.go()
@@ -170,7 +170,7 @@ def test_an_administrator_is_told_why(P, T, srv):  # noqa: F811
     P.phone()
     P.back()
     P.go()
-    assert P.p.step == "over" and "administrator" in P.p.why and T.at(0)[0] != ACTIVE
+    assert P.p.step == "over" and "admin account" in P.p.why[0] and T.at(0)[0] != ACTIVE
 
 
 def _list(P):
@@ -290,9 +290,11 @@ def test_a_sign_out_the_flash_refuses_is_said(P, T, srv, monkeypatch):  # noqa: 
         press("answer")
     finally:
         _bad(0)
-    assert T.at(0)[0] == ACTIVE and s.asking == "out" and "did not work" in s.says
+    assert T.at(0)[0] == ACTIVE and s.asking == "out" and "didn't work" in s.says
     press("answer")
-    assert T.at(0)[0] == PENDING and s.asking == "no"
+    assert T.at(0)[0] == PENDING and s.asking == "told" and "access tokens" in s.says
+    press("cancel")
+    assert s.asking == "no"
 
 
 def test_the_radio_stays_while_the_page_is_up(P, T, srv):  # noqa: F811

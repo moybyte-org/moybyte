@@ -33,17 +33,16 @@ TITLE = "App permissions"
 EMPTY = "No app on this console asks for more than a game does."
 NATIVE = "native"             # the native-module switch's permission in a row, by consent
 SIGNED = "signed"             # ...and by Moybyte's signature
-OUT_SAYS = ("The app can't use the home at %s from now on, and the console asks it to end the sign-in. "
-            "Your home never says whether it did, and an app can have made a token of its own there: "
-            "look in the user's profile in your home, under Security, and delete what is left.")
-FORGET_SAYS = ("Your home at %s hasn't answered since. The console asks it again by itself. If you forget it, the sign-in "
-               "stays good there until you delete it in the user's profile in your home, under Security.")
-REFUSED = "That did not work: the console's memory would not keep it. Nothing has changed. Try again."
+OUT_SAYS = "It can't use Home Assistant after that, until you sign in again."
+OUT_DONE = ("To be sure, open this account's profile in Home Assistant and delete any access tokens you don't know.")
+FORGET_SAYS = ("Home Assistant at %s hasn't answered, so it may still know this console. The console keeps asking. "
+               "If you stop it, delete the sign-in yourself: in this account's profile there, under Security.")
+REFUSED = "That didn't work: this console's memory didn't take it. Nothing has changed. Try again."
 
 s = ui.state(grants=ui.model(key="id", id="", app="", aid="", perm="", line="", note="",
                           on=False, asked=""),
              homes=ui.model(key="id", id="", app="", aid="", name="", address="", stands=False),
-             asking=ui.enum("no", "out", "forget", init="no"), title="", says="")
+             asking=ui.enum("no", "out", "forget", "told", init="no"), title="", says="")
 
 _SAID = {}                    # the sign-ins the page shows, as the kernel names them
 
@@ -88,8 +87,8 @@ def read_homes():
 
 def ask(row):
     _SAID["row"] = (row.aid, row.name)
-    s.title, says = ("Sign %s out?" % row.app, OUT_SAYS) if row.stands else ("Forget it?", FORGET_SAYS)
-    s.says = says % row.address
+    s.title, says = ("Sign %s out?" % row.app, OUT_SAYS) if row.stands else ("Stop asking?", FORGET_SAYS % row.address)
+    s.says = says
     s.asking = "out" if row.stands else "forget"
 
 
@@ -100,10 +99,13 @@ def cancel():
 
 def answer():
     import signin
-    if signin.sign_out(_SAID["ws"], *_SAID["row"]) if s.asking == "out" else signin.forget(*_SAID["row"]):
-        cancel()
-    else:
+    out = s.asking == "out"
+    if not (signin.sign_out(_SAID["ws"], *_SAID["row"]) if out else signin.forget(*_SAID["row"])):
         s.says = REFUSED                # the question stays, to be answered again
+    elif out:
+        s.asking, s.title, s.says = "told", "Signed out", OUT_DONE
+    else:
+        cancel()
     read_homes()
 
 
@@ -130,13 +132,15 @@ ui.action("answer", "Sign out", answer)
 def build():
     with ui.page(""):
         ui.empty(TITLE, icon="check", lines=[EMPTY], shown="!grants && !homes")
-        with ui.rows("homes", group="Signed in to a home"):
-            ui.link("ask", "{.stands?Signed in:Waits for your home}", label="{.app}")
+        with ui.rows("homes", group="Home Assistant"):
+            ui.link("ask", "{.stands?Signed in:Signing out}", label="{.app}")
         with ui.rows("grants", group="{.app}"):
             ui.toggle("{.line}", ".on", on="turn", hint="{.on?Turn off:Turn on}")
             ui.label("{.note}", tone="dim", face="caption", wrap="word", lines=2, shown=".note")
-        with ui.dialog("{title}", ["cancel", "answer"], labels=["Cancel", "{asking=out?Sign out:Forget}"], kind="danger",
-                       shown="asking!=no"):
+        with ui.dialog("{title}", ["cancel", "answer"], labels=["Cancel", "{asking=out?Sign out:Stop}"], kind="danger",
+                       shown="asking=out || asking=forget"):
+            ui.label("{says}", wrap="word")
+        with ui.dialog("{title}", ["cancel"], labels=["Done"], shown="asking=told"):
             ui.label("{says}", wrap="word")
 
 

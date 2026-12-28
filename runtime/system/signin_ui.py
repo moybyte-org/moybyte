@@ -25,7 +25,8 @@ LARGE_FROM = 700                # pixels of the shorter side: a ten-inch panel's
 
 s = ui.state(
     step=ui.enum("look", "phone", "claimed", "asking", "yes", "over", init="look"),
-    app="", address="", user="", why="", note="",
+    app="", address="", user="", note="",
+    title="", why="", more="",
     good=False,
     pushed=False,
 )
@@ -36,7 +37,8 @@ def signin_poll(signin):
     step = signin.step or "over"
     s.step = "claimed" if signin.claimed() else step
     s.app, s.address, s.user = signin.title, signin.address, signin.user
-    s.why, s.note = signin.why, signin.note
+    s.title, s.why, s.more = signin.why
+    s.note = signin.note
     s.good, s.pushed = signin.good, signin.pushed
 
 
@@ -73,40 +75,38 @@ def draw_qr(cv, x, y, w, h):
 
 
 def _waits(head, say):
-    ui.label("One moment", wrap="word", **head)
-    ui.label("Looking at {address}", tone="dim", wrap="word", shown="step=look", **say)
-    ui.label("Asking your home who signed in", tone="dim", wrap="word", shown="step=asking", **say)
+    ui.label("Looking for Home Assistant", wrap="word", shown="step=look", **head)
+    ui.label("Checking the account", wrap="word", shown="step=asking", **head)
+    ui.label("{address}", tone="dim", wrap="char", **say)
 
 
 def _scan(head, say):
-    ui.label("Scan this with your phone", wrap="word", **head)
-    ui.label("Sign in there with a user made for this screen alone, no administrator. The phone has to be in "
-             "the same Wi-Fi.", wrap="word", **say)
-    ui.label("{address}", tone="value", wrap="char", **say)
+    ui.label("Connect to Home Assistant", wrap="word", **head)
+    ui.label("Scan this with your phone, then sign in to Home Assistant.", wrap="word", **say)
+    ui.label("Use an account made just for this screen. Admin accounts don't work here.", wrap="word", **say)
     ui.label("{note}", tone="danger", wrap="word", shown="note", **say)
+    ui.label("{address}", tone="dim", wrap="char", **say)
+    ui.label("Your phone must be on the same Wi-Fi.", tone="dim", wrap="word", **say)
 
 
 def _claimed(head, say):
-    ui.label("Now on your phone", wrap="word", **head)
-    ui.label("Sign in there, then look here again.", wrap="word", **say)
-    ui.label("If it wasn't your phone that took the code, show a new one.", tone="dim", wrap="word", **say)
+    ui.label("Continue on your phone", wrap="word", **head)
+    ui.label("Sign in to Home Assistant there, then come back to this screen.", wrap="word", **say)
+    ui.label("Wasn't that your phone? Show a new code.", tone="dim", wrap="word", **say)
 
 
 def _ask(head, say):
-    ui.label("Let {app} use your home?", wrap="word", **head)
-    ui.label("As {user}, at {address}", tone="value", wrap="word", **say)
-    ui.label("Nobody has checked this app: it came from a computer, not from Get Carts.", tone="danger", wrap="word",
+    ui.label("Let {app} control your home?", wrap="word", **head)
+    ui.label("It can control everything in Home Assistant, including locks and garage doors.", wrap="word", **say)
+    ui.label("Home Assistant account: {user}", tone="dim", wrap="word", **say)
+    ui.label("This app didn't come from Get Carts. Nobody has checked it.", tone="danger", wrap="word",
              shown="pushed", **say)
-    ui.label("It can then control everything in your home, locks and garage doors too, though that user is no "
-             "administrator.", wrap="word", **say)
-    ui.label("The app can ask your home for a lasting token of its own. Signing out here does not end that one: "
-             "delete it in the user's profile in your home.", tone="dim", wrap="word", **say)
 
 
 def _over(head, say):
-    ui.label("Signed in", wrap="word", shown="good", **head)
-    ui.label("Not signed in", wrap="word", shown="!good", **head)
+    ui.label("{title}", wrap="word", **head)
     ui.label("{why}", wrap="word", **say)
+    ui.label("{more}", wrap="word", tone="{good?dim:text}", shown="more", **say)
 
 
 def _steps(gap, head, say, **p):
@@ -143,7 +143,7 @@ def signin_page():
 def large_page():
     """On a big glass, read across a room."""
     with ui.page(""):
-        _steps(14, {"face": "display", "scale": 4}, {"face": "display", "scale": 3}, size="large")
+        _steps(14, {"face": "display", "scale": 4}, {"face": "caption", "scale": 3}, size="large")
 
 
 class _Damage:

@@ -68,25 +68,44 @@ OFF, SHOWN, CLAIMED, BACK, ENDED = range(5)
 E_TIME, E_DENIED = 1, 2
 TEXT_HOME, TEXT_URL, TEXT_USER, TEXT_LEFT = range(4)
 
+# What the last page says: its title, what happened, what to do.
 _ADDRESS = {
-    SILENT: "Nothing answers at %s. Check the address, and that your home and this console are in the same network.",
-    CERT: "The certificate of %s does not check out. One a home made itself can't be used here, and the console "
-          "won't go on without it by itself.",
-    TLS: "This console can't check an https address, and won't go on without it by itself: %s.",
-    MOVED: "%s sends on to another address. Type that one.",
-    OTHER: "%s answers, but it is no Home Assistant.",
-    NEW: "The Home Assistant at %s isn't set up yet. Do that in a browser first.",
+    SILENT: ("Can't reach Home Assistant", "Nothing answers at %s.",
+             "Check the address, and that Home Assistant is running in the same network."),
+    CERT: ("This connection isn't trusted",
+           "The certificate at %s didn't check out. One you made yourself doesn't work here.",
+           "Use one from a public issuer, or go back and type the http address if an unencrypted connection is fine "
+           "for you."),
+    TLS: ("No https on this console", "It can't check the certificate at %s.",
+          "Go back and type the http address if an unencrypted connection is fine for you."),
+    MOVED: ("That address has moved", "%s sends you on to another one.",
+            "Open it in a browser, then go back and type the address you end up at."),
+    OTHER: ("That isn't Home Assistant", "Something else answers at %s.",
+            "Go back and type the address you use for Home Assistant in a browser."),
+    NEW: ("Home Assistant isn't set up yet", "It runs at %s, but nobody has set it up.",
+          "Finish that in a browser, then try again."),
 }
 _WHY = {
-    W_NETWORK: "Your home stopped answering. Try again.",
-    W_CODE: "Your home did not take the sign-in. Try again.",
-    W_ANSWER: "Your home answered with something else than a sign-in.",
-    W_KEEP: "The console could not keep the sign-in, so it gave it back.",
-    W_NO: "Nobody is signed in: what your home gave was given back.",
-    W_ADMIN: "That user is an administrator, so the console gave the sign-in back. Make a user for this screen "
-             "alone in your home, no administrator, and sign in as that one.",
+    W_NETWORK: ("Home Assistant stopped answering", "This screen isn't connected.",
+                "Check that it is still running, then try again."),
+    W_CODE: ("That didn't work", "Home Assistant didn't accept the sign-in.", "Try again."),
+    W_ANSWER: ("That didn't work", "Home Assistant answered with something this console doesn't know.",
+               "Update both, then try again."),
+    W_KEEP: ("Couldn't save the sign-in", "This console's memory didn't take it, so this screen isn't connected.",
+             "Try again."),
+    W_NO: ("Not connected", "This app can't use Home Assistant.", ""),
+    W_ADMIN: ("That's an admin account",
+              "This screen needs a normal one. In Home Assistant, open Settings, then People, and add a person for "
+              "this screen who can log in, with Administrator turned off.", "Then try again."),
 }
-_ENDED = {E_TIME: "Nobody signed in within the time. Try again.", E_DENIED: "Your home ended the sign-in. Try again."}
+_ENDED = {
+    E_TIME: ("That took too long", "A code only works for a few minutes.", "Try again for a new one."),
+    E_DENIED: ("Not connected", "The sign-in was stopped in Home Assistant.", "Try again."),
+}
+_NO_WIFI = "No Wi-Fi", "This console isn't in a network yet.", "Connect it in Settings, then try again."
+_NO_START = "That didn't work", "This console can't answer your phone right now.", "Try again."
+
+NOTHING = "", "", ""
 
 _timer = [None]
 _shown = [None, ()]                     # the console, the sign-ins at the last beat
@@ -191,7 +210,8 @@ class SignIn:
         from signin_ui import SignInUI
         self.ws = ws
         self.step = ""
-        self.app = self.title = self.name = self.typed = self.address = self.why = self.note = self.user = ""
+        self.app = self.title = self.name = self.typed = self.address = self.note = self.user = ""
+        self.why = NOTHING
         self.pushed = self.good = self.shut = False
         self._beat = None
         self.ui = SignInUI(ws.app_context("signin", SignInUI.NEEDS), self, names)
@@ -218,7 +238,7 @@ class SignIn:
         return True
 
     def _start(self):
-        self.step, self.why, self.note, self.user, self.good = "look", "", "", "", False
+        self.step, self.why, self.note, self.user, self.good = "look", NOTHING, "", "", False
         self.address = self.typed
 
     def again(self):
@@ -277,7 +297,7 @@ class SignIn:
             ip = status()[4]
         return ("%s:%d" % (ip, port) if port != 80 else ip) if ip else "", port
 
-    def _over(self, why="", good=False):
+    def _over(self, why, good=False):
         self.step, self.why, self.good = "over", why, good
         _N.signin_stop()
         self._shut(False)
@@ -287,16 +307,15 @@ class SignIn:
             return                      # a session on its way out: asked again
         here, port = self._here()
         if not here:
-            return self._over("This console has no address in your network yet. Connect its Wi-Fi first.")
+            return self._over(_NO_WIFI)
         if _N.signin_phone(here):
-            return self._over("The address can't be used for a sign-in.")
+            return self._over(_NO_START)
         if _net().web_signin(port):
-            return self._over("The console can't answer your phone now. Try again.")
+            return self._over(_NO_START)
         self.step = "phone"
-        self.note = ("Not encrypted: whoever is in your Wi-Fi can read along." if self.address[:6] != "https:" else
-                     "" if _N.signin_s256() else
-                     "Your home is older than 2026.10, so it can't tell this console from another program that got "
-                     "hold of the sign-in.")
+        self.note = ("This connection isn't encrypted. Others on your Wi-Fi could read it."
+                     if self.address[:6] != "https:" else "" if _N.signin_s256() else
+                     "This Home Assistant is older than 2026.10. Updating it makes signing in safer.")
 
     def poll(self):
         """A step on, PAGE_MS after the last: True when what it says changed."""
@@ -310,7 +329,8 @@ class SignIn:
                 self.address = _N.signin_text(TEXT_HOME)
                 self._show()
             elif st != BUSY:
-                self._over(_ADDRESS.get(st, "%s") % self.typed)
+                head, why, more = _ADDRESS.get(st, _ADDRESS[OTHER])
+                self._over((head, why % self.typed, more))
         elif self.step == "phone":
             st, why = _N.signin_state()
             if st == BACK:
@@ -324,7 +344,7 @@ class SignIn:
         elif self.step in ("asking", "yes"):
             st, why = _N.signin_token()
             if st == T_ASK and self.step == "asking":
-                self.user = _N.signin_text(TEXT_USER) or "a user without a name"
+                self.user = _N.signin_text(TEXT_USER) or "an account without a name"
                 self.step = "yes"
             elif st == T_FAILED:
                 self._over(_WHY.get(why, _WHY[W_NETWORK]))
@@ -347,8 +367,12 @@ class SignIn:
         if rc < 0:
             return self._over(_WHY[W_KEEP])
         left = _N.signin_text(TEXT_LEFT)
-        self._over("%s can now control your home, as %s.%s%s" % (
-            self.title, self.user,
-            " The token you had typed before is still in the console's memory: delete it in your user's profile." if rc else "",
-            " %s no longer answers and may still know an old sign-in of this console: delete it there." % left if left else ""),
-            True)
+        more = []
+        if rc:
+            more.append("The access token you typed in before is still on this console. Delete it in your profile in "
+                        "Home Assistant.")
+        if left:
+            more.append("An old sign-in of this console may be left at %s. Delete it there, in this account's "
+                        "profile under Security." % left)
+        self._over(("Connected", "%s now works with Home Assistant, as %s." % (self.title, self.user),
+                    " ".join(more)), True)
