@@ -653,9 +653,10 @@ its blocks read (`moy_carts.follow_blocks`).
 console's pause button beside it, but where it fills the glass (a 320x240 cart on the
 CoreS3 and the T-Deck, played by finger) the button lies on the picture as a thin
 outline, some 7 mm across. `"moybyte": {"pause": "top_left"}` says in which corner:
-`"top_right"` (the default), `"top_left"`, `"bottom_left"` or `"bottom_right"`. Where
-A, B and the stick lie on the picture too, the bottom corners are theirs and pause
-takes the default. It takes only a press that begins and ends on it. With `"own"` the
+`"top_right"`, `"top_left"`, `"bottom_left"` or `"bottom_right"`. In a corner you name
+it stands against the glass's edge, and a press counts as pause some 6 mm from there;
+with none named it lies a little under the top right corner, clear of a score. Where A, B
+and the stick lie on the picture too, the bottom corners are theirs and count as none. It takes only a press that begins and ends on it. With `"own"` the
 console lays no button on the picture and the game shows a way out itself, a place to
 tap that calls `quit()`: a person who has only a finger cannot leave it otherwise, and
 `moy app check` warns of a cart that says `"own"` and never calls it. No verb opens

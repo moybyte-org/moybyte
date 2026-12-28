@@ -478,19 +478,18 @@ def junior_of(cart_dir):
 
 
 # Where a game wants the touch pad's pause over its picture (`moybyte.pause`,
-# touch_pad.py's ON TOP OF A GAME THAT FILLS THE GLASS), the default first; "own": it has a way
-# out of its own.
+# touch_pad.py's ON TOP OF A GAME THAT FILLS THE GLASS); "own": it has a way out of its own.
 PAUSE = ("top_right", "top_left", "bottom_left", "bottom_right", "own")
 
 
 def pause_of(cart_dir):
-    """The manifest's `moybyte.pause`, the default where it names none of PAUSE."""
+    """The manifest's `moybyte.pause`, "" where it names none of PAUSE."""
     try:
         man = json.loads(_read_recover(cart_dir + "/manifest.json"))
     except (OSError, ValueError):
-        return PAUSE[0]
+        return ""
     got = vendor(man).get("pause")
-    return got if got in PAUSE else PAUSE[0]
+    return got if got in PAUSE else ""
 
 
 JUNIOR_FPS = 60                 # what the blocks behind Junior's tiles count in

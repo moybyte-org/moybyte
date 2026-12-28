@@ -633,11 +633,27 @@ def test_a_game_says_which_corner_pause_lies_in(tmp_path, field, left, low):
         lf = left and not (low and whole)
         x, y, d = tp.pause[:3]
         assert (x == 0, x + d == 320) == (lf, not lf), (field, hint)
-        assert (y < 60, y + d > 180) == (not lo, lo)
-        assert _marked(ws, tp.pause) and tp.full is whole
-        half = (x, y, x + d // 2, y + d) if lf else (x + d // 2, y, x + d, y + d)
-        assert _off(ws, _glass(ws), _flushed(ws), half), "at the glass's edge"
-        assert T.tpad_at(x + d // 2, y + d // 2) == T.G_PAUSE
+        named = field != "middle" and not (low and whole)
+        assert (0 <= y <= 240 - d, y < 0, y + d > 240) == (not named, named and not lo, lo)
+        assert _marked(ws, [x, max(0, y), d, min(240, y + d) - max(0, y)]) and tp.full is whole
+        marks = _off(ws, _glass(ws), _flushed(ws),
+                     (x, 0 if y < 60 else 180, x + d, 60 if y < 60 else 240))
+        sign = [q for q in marks if (q[0] < d // 2 if lf else q[0] >= 320 - d // 2)]
+        assert sign, "at the glass's side"
+        if named:
+            row = min(q[1] for q in sign) if not lo else 239 - max(q[1] for q in sign)
+            assert row in (T.CORNER, T.CORNER + 1), "...and against its top or foot"  # (its line is dark)
+        assert T.tpad_at(x + d // 2, min(239, max(0, y + d // 2))) == T.G_PAUSE
+
+
+def test_letter_blitz_has_no_tank_under_its_pause(tmp_path):
+    """Its corner's press ends above the maze, and its sign above FIND's box."""
+    ws, _drv = _whole(tmp_path, title="Letter Blitz", hint=("keyboard", "touch"))
+    ns = ws.ns
+    assert ws.tpad.shows() and ws.tpad.pause[1] < 0
+    assert not [(x, y) for y in range(ns["TOP"], 240) for x in range(320)
+                if T.tpad_at(x, y) == T.G_PAUSE]
+    assert not _off(ws, _glass(ws), _flushed(ws), (0, ns["HUD_Y"], 320, 240))
 
 
 def test_a_game_with_its_own_way_out_has_no_pause_over_it(tmp_path):

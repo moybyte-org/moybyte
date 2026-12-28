@@ -605,8 +605,8 @@ def check_manifest(man, cart, errors, warnings):
             errors.append('"%s.%s" is no Moybyte field: it reads as absent' % (VENDOR_KEY, k))
     if "pause" in ven:
         if ven["pause"] not in PAUSE:
-            warnings.append('"%s.pause" is one of %s: any other is "%s"'
-                            % (VENDOR_KEY, ", ".join('"%s"' % p for p in PAUSE), PAUSE[0]))
+            warnings.append('"%s.pause" is one of %s: any other counts as none'
+                            % (VENDOR_KEY, ", ".join('"%s"' % p for p in PAUSE)))
         elif ven["pause"] == "own" and not calls_quit(cart):
             warnings.append('"%s.pause" is "own" and the cart never calls quit(): a person with '
                             'only a finger could not leave it' % VENDOR_KEY)

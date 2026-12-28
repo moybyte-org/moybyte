@@ -214,7 +214,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
 | `world` | the 2D event world's settings, an object: a game that requires the extension `moybyte.world` | `docs/moy_cart_api.md`, The event world |
-| `pause` | where a game played by touch wants the console's pause button when it lies over the picture: `top_right` (the default), `top_left`, `bottom_left`, `bottom_right`, or `own`, for a game with a way out of its own (`quit()`) | `docs/moy_cart_api.md`, `"input"` |
+| `pause` | where a game played by touch wants the console's pause button when it lies over the picture: `top_right`, `top_left`, `bottom_left`, `bottom_right`, or `own`, for a game with a way out of its own (`quit()`); with none it lies a little under the top right corner | `docs/moy_cart_api.md`, `"input"` |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |

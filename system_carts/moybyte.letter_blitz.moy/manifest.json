@@ -17,7 +17,7 @@
     "type": "game",
     "system": true,
     "order": 240,
-    "pause": "top_left",
+    "pause": "top_right",
     "permissions": [
       "graphics",
       "input",

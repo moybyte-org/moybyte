@@ -612,7 +612,7 @@ def test_check_warns_of_a_pause_of_its_own_with_no_way_out(tmp_path):
     put("top_left")
     assert says() == []
     put("middle")
-    assert len(says()) == 1 and "top_right" in says()[0]
+    assert len(says()) == 1 and "counts as none" in says()[0]
     put("own", "\n-- quit() goes home\n")
     assert len(says()) == 1 and "never calls quit()" in says()[0]
     put("own", "\nfunction leave() quit() end\n")
