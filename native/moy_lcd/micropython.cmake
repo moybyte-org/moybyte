@@ -12,6 +12,7 @@ add_library(usermod_moy_lcd INTERFACE)
 
 target_sources(usermod_moy_lcd INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_lcd.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_card_power.c
 )
 
 target_include_directories(usermod_moy_lcd INTERFACE ${CMAKE_CURRENT_LIST_DIR})

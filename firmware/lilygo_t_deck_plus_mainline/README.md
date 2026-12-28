@@ -842,7 +842,9 @@ Every one of these was learned by hanging or bricking a board.
   is first given the bus's unstick, then a restart whose panel bring-up cuts
   the rail with every line of the bus low before it raises it
   (`native/moy_lcd`'s THE CARD'S POWER, `native/moy_sd`'s THE STUCK CARD). The
-  boot that took the cut asks for no other.
+  boot that took the cut asks for no other. The installer takes the cut at every
+  start of its own: the OS that restarted into it may be one that leaves its
+  card stuck, as v0.26 does.
 - **The panel's 80 MHz goes through the GPIO matrix, unclamped.** None of
   MOSI(41)/SCK(40)/MISO(38) are the S3's IOMUX-native FSPI pins, so every
   signal routes through the matrix; a write-only bus has no read timing for its

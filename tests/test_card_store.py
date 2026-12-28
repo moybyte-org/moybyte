@@ -557,10 +557,11 @@ def test_the_t_decks_card_is_asked_once_the_panels_rail_has_settled():
     pins = {"%s.%s" % (r, p): g for r, p, g in board_config.profile_pins(str(TDECK))}
     assert pins.get("power.poweron") == 10 and pins.get("spi2.sd_cs") == 39
     native = ROOT_DIR / "native"
-    lcd = (native / "moy_lcd" / "modmoy_lcd.c").read_text(encoding="utf-8")
-    bringup = _c_body(lcd, "static esp_err_t moy_lcd_bringup(")
-    raised = bringup.index('moy_board_pin("power", "poweron")')
-    assert bringup.index("s_rail_us = moy_now_us()") > raised
+    lcd = (native / "moy_lcd" / "moy_card_power.c").read_text(encoding="utf-8")
+    raise_ = _c_body(lcd, "void moy_lcd_rail_up(bool cut)")
+    assert raise_.index("moy_lcd_park_pin(rail, 1);") < raise_.index("s_rail_us = moy_now_us()")
+    module = (native / "moy_lcd" / "modmoy_lcd.c").read_text(encoding="utf-8")
+    assert "moy_lcd_rail_up(false);" in _c_body(module, "static esp_err_t moy_lcd_bringup(")
     assert "#define MOY_LCD_RAIL_SETTLE_US 400000" in lcd
     settled = _c_body(lcd, "void moy_lcd_rail_settled(void)")
     assert "s_rail_us + MOY_LCD_RAIL_SETTLE_US - moy_now_us()" in settled
@@ -571,6 +572,25 @@ def test_the_t_decks_card_is_asked_once_the_panels_rail_has_settled():
     recovery = _c_body(floor, "void moy_kernel_recovery(int why)")
     assert recovery.index("moy_lcd_rail_settled();") < recovery.index("k_card(k);")
     assert "vTaskDelay(pdMS_TO_TICKS(400))" not in floor
+
+
+def test_the_installer_starts_with_the_cards_power_cut():
+    """The OS that restarts into the installer keeps the card's power, and
+    v0.26's leaves the card stuck in its init: only a cut of its power brings
+    it back, so the installer cuts it before its bus exists, and tells the
+    card to speak SPI before the panel's first pixel."""
+    native = ROOT_DIR / "native"
+    app = native / "moy_installer" / "app" / "main"
+    screen = (app / "screen_lcd.c").read_text(encoding="utf-8")
+    up = _c_body(screen, "static int bus_up(const char **what)")
+    assert up.index("moy_lcd_rail_up(true);") < up.index("spi_bus_initialize(")
+    panel = _c_body(screen, "int panel_up(uint16_t **fb, const char **what)")
+    assert panel.index("moy_sd_spi_mode(") < panel.index("esp_lcd_panel_init(")
+    assert "moy_lcd/moy_card_power.c" in (app / "CMakeLists.txt").read_text(encoding="utf-8")
+    power = (native / "moy_lcd" / "moy_card_power.c").read_text(encoding="utf-8")
+    cut = _c_body(power, "void moy_lcd_rail_up(bool cut)")
+    assert (cut.index("moy_lcd_park_pin(rail, 0);") < cut.index("vTaskDelay(")
+            < cut.index("moy_lcd_park_pin(rail, 1);"))
 
 
 def test_the_p4s_name_the_ldo_that_powers_their_slot():
