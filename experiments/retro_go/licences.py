@@ -101,6 +101,7 @@ PROJECTS = {
     "port/gen_lines.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
     "port/gen_psg.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
     "port/ahead.h": ("Moybyte", "GPL-2.0-or-later", "its header"),
+    "port/cores.h": ("Moybyte", "GPL-2.0-or-later", "its header"),
     "port/bell.h": ("Moybyte", "GPL-2.0-or-later", "its header"),
     "port/longer.h": ("Moybyte", "GPL-2.0-or-later", "its header"),
     "port/gen_pages.": ("Moybyte", "AGPL-3.0-or-later", "its header"),

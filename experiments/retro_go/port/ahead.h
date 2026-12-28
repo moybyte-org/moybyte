@@ -30,6 +30,7 @@
 #include <stdlib.h>
 
 #include "bell.h"
+#include "cores.h"
 #include "moy_wait.h"
 
 enum { AHEAD_LATE = 3, AHEAD_LEAD = 1, AHEAD_OWED = 6 };
@@ -74,6 +75,7 @@ static void ahead_frames(void) {
 
 static void *ahead_thread(void *arg) {
     (void)arg;
+    cores_take();
     ahead_frames();
     __atomic_store_n(&g_over, 2, __ATOMIC_SEQ_CST);
     return NULL;
@@ -94,6 +96,7 @@ static void ahead_start(void) {
     bell_init(&g_begun);
     if (pthread_create(&t, NULL, ahead_thread, NULL) != 0) return;
     pthread_detach(t);
+    cores_hold();
     g_ahead = 1;
     atexit(ahead_settle);
 }

@@ -205,6 +205,7 @@ sanitizer.
 | `port/faust/drawer.h`, `port/faust/entry.h`, `port/faust/faust.h` | the thread that draws from the core's log of what the picture needs, woken every 64 lines and at a frame's end; the core's calls |
 | `port/ahead.h` | the emulator and the console's frames on a thread each, where the two take more than a frame: an update says how many frames are due and shows the newest picture. On an S3 (the Super Nintendo's and the GBA's) the thread is the emulator's, and the Super Nintendo's update waits for the picture being made; on a P4 (the PlayStation's), whose first thread has a core before a game's others, it is the console's frames' |
 | `port/longer.h` | the sound of a game behind its clock made longer by a repeat of its own last wave, so it is heard slower and not with gaps; a game that keeps up is given to the sample |
+| `port/cores.h` | an emulator's thread on an S3's core 1 for its whole run, before it computes in float (its header says why) |
 | `port/bell.h` | one thread's sleep and another's wake, on the SDK's mutexes |
 | `port/faust/mednafen/`, `port/faust/rt.c` | what the core takes from Mednafen (its types, states, surfaces) and from a C++ runtime, as little of each as it needs |
 | `port/snes_chip.h` | the chips in Super Nintendo cartridges, by a ROM's header: the DSP-1, DSP-2, S-DD1 and Cx4 play; a Super FX or SA-1 game, whose chip is a computer of its own, is refused by the library and by the module, which leaves it out, as is a chip the core does not have |
@@ -301,7 +302,7 @@ takes the batch that ended, and the last frame it finished to show, and
 lets the next one run while `draw()` scales that frame. A core draws into
 two surfaces in turn and once a batch, so the frame stands until the batch
 after the next; its palette is copied where the batch ends. On an S3 the two
-run on a core each (`port/step_pthread.c`, THE TWO CORES). The SDK has no condition variables, so each wait
+run on a core each (`port/cores.h`). The SDK has no condition variables, so each wait
 is a mutex held empty, which the kernel's binary semaphore lets any thread
 give (as `sdk/src/moycart.c`'s par lanes do).
 In wasm `draw()` shows the update's last frame.
