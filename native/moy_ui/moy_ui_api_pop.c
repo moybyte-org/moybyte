@@ -21,7 +21,8 @@ static int pop_body(moy_ui_ctx_t *c, const moy_ui_keep_t *kb, int body, int cap,
 
 // A popover's `wash` "view": the view its anchor lies in (a scroll's, else
 // the page), inside what a wash covers, but for the anchor grown by its
-// ring's reach, which stays as drawn: the four strips around it.
+// ring's reach, which stays as drawn: the four strips around it. An anchor of
+// no height is a line between rows: nothing of it stays.
 static void wash_view(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t a) {
     moy_ui_box_t v = c->pop.view, wb = moy_ui_api_wash_box(c);
     int x0 = v.x > wb.x ? v.x : wb.x, y0 = v.y > wb.y ? v.y : wb.y;
@@ -36,7 +37,7 @@ static void wash_view(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_
     if (x1 <= x0 || y1 <= y0) {
         return;
     }
-    if (hx1 <= hx0 || hy1 <= hy0) {
+    if (hx1 <= hx0 || hy1 <= hy0 || a.w <= 0 || a.h <= 0) {
         moy_ui_scrim(s, (moy_ui_box_t){(int16_t)x0, (int16_t)y0, (int16_t)(x1 - x0),
                                        (int16_t)(y1 - y0)});
         return;
