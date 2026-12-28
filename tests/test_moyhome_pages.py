@@ -663,7 +663,9 @@ def test_home_comes_back_over_paint_whose_window_stays(tmp_path):
         a.home.close()
 
 
-def test_the_first_touch_on_the_night_clock_only_wakes(hand):
+@pytest.mark.parametrize("frames", [1, 10])         # the shortest touch there is, and a finger's tap
+@pytest.mark.parametrize("at", [PAINT, (640, 4)])   # on a key of the place under it, and where the bar was
+def test_the_first_touch_on_the_night_clock_only_wakes(hand, at, frames):
     hand.tap(*GEAR)
     hand.tap(*NIGHT)
     assert hand.where()[1] == 1
@@ -671,8 +673,8 @@ def test_the_first_touch_on_the_night_clock_only_wakes(hand):
         hand.frames()
         time.sleep(0.03)
     on = {k: v["state"] for k, v in hand.home.states.items()}
-    hand.drv.touch(*PAINT)
-    for _ in range(10):                         # as long as a finger's tap is
+    hand.drv.touch(*at)
+    for _ in range(frames):
         hand.frames()
         time.sleep(0.01)
     hand.drv.touch_up()

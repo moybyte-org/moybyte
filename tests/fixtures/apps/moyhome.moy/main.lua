@@ -1784,20 +1784,19 @@ end, { title = "Moy Home", shown = "page_shown" })
 ui.action("wake", "Wake", function() shut() end, { icon = "sun" })
 -- A touch anywhere on the night clock wakes it and does nothing else: it is over once the finger
 -- is up, and so no key under it hears of it.
-local waking = nil                      -- nil where the clock isn't shown, else whether a finger is down
-local LOOKS_AT = 40
+local waking = nil                      -- nil where the clock isn't shown, else whether a finger has touched it
 ui.hook("night_look", function()
     if waking == nil or open_page ~= "night" or over == 0 then
         waking = nil
         return
     end
-    local _, _, _, held = touch()
+    local _, _, tapped, held = touch()
+    waking = waking or tapped or held or false
     if waking and not held then
         waking = nil
         return shut()
     end
-    waking = held and true or false
-    ui.after(LOOKS_AT, "night_look")
+    ui.after(0, "night_look")           -- every tick: the shortest touch is one
 end)
 ui.action("night", "Night", function()
     ui.pop()
