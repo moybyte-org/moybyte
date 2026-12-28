@@ -263,7 +263,7 @@ import backup_job as J
 root = @BASE@ + '/carts'
 gone = []
 def run(name, before):
-    r = J.Restore(root, name, before, lambda *a: gone.append(a))
+    r = J.Restore(root, name, before, lambda *a: gone.append(a) or (lambda: True))
     for steps in (r.look(), r.write()):
         for got in steps:
             if got is not None:
@@ -321,7 +321,7 @@ def _tree(root):
 
 
 def _looked(root, name, before="before-restore-1.zip"):
-    r = backup_job.Restore(root, name, before, lambda *a: None)
+    r = backup_job.Restore(root, name, before, lambda *a: lambda: True)
     _drive(r.look())
     return r
 
@@ -579,7 +579,7 @@ def test_an_archive_that_lies_about_itself_is_refused(root, how):
 def _put(root, name, only=None, forgot=None):
     forgot = [] if forgot is None else forgot
     r = backup_job.Restore(root, name, backup_job.free_name(root, "before-restore-1"),
-                           lambda *a: forgot.append(a))
+                           lambda *a: forgot.append(a) or (lambda: True))
     _drive(r.look())
     _drive(r.write(only))
     r.drop()
@@ -629,6 +629,7 @@ def test_another_s_cart_lets_go_of_what_is_kept_before_it_is_in_place(root):
 
     def forget(*a):
         seen.append(a + ((Path(root) / "me.game.moy" / "main.py").read_text(),))
+        return lambda: True
     _zip(root, "x.zip", [("carts/me.game.moy/main.py", "x = 7"),
                          ("carts/me.game.moy/manifest.json", '{"id": "me.trusted", "title": "T"}')])
     r = backup_job.Restore(root, "x.zip", "b.zip", forget)
@@ -871,3 +872,118 @@ def test_nothing_from_another_is_an_installed_cart_here(root):
                      "manifest.json": hashlib.sha256(MAN[1].encode()).hexdigest()}}
     _put(root, _zip(root, "x.zip", GOOD + [("installed.json", json.dumps({"carts": {"me.game.moy": row}}))]))
     assert cart_index.load_record(root) == {}
+
+
+@pytest.mark.parametrize("rows, had", [(GOOD, "x = 1"), (GOOD + [("apps/me.game/save", "z"), ("apps/me.game/two", "z")], "x = 7")])
+def test_a_yes_given_since_the_consent_went_stops_it_before_the_next_change(root, rows, had):
+    """The check stands in the resume that makes the change, for a cart and
+    for each file of an app's data."""
+    main, yes = Path(root) / "me.game.moy" / "main.py", []
+    if had == "x = 7":
+        _put(root, _zip(root, "w.zip", GOOD))
+    _zip(root, "x.zip", rows)
+    r = backup_job.Restore(root, "x.zip", backup_job.free_name(root, "b"), lambda *a: lambda: not yes)
+    _drive(r.look())
+    was = _tree(root)
+    with pytest.raises(backup_job.Refused) as e:
+        for got in r.write():
+            if got is not None:
+                got()
+                yes.append(1)
+    r.drop()
+    assert e.value.args[1] == "said" and main.read_text() == had
+    assert {k: v for k, v in _tree(root).items() if k in was} == was
+
+
+def test_it_waits_for_the_app_s_service_to_end_and_not_for_ever(root, monkeypatch):
+    left = [3]
+
+    def forget(*_a):
+        left[0] -= 1
+        return None if left[0] > 0 else lambda: True
+    r = backup_job.Restore(root, _zip(root, "x.zip", GOOD), "b.zip", forget)
+    _drive(r.look())
+    _drive(r.write())
+    r.drop()
+    assert left == [0] and r.landed == ["me.game.moy"]
+    (Path(root) / "me.game.moy" / "main.py").write_text("x = 1")
+    monkeypatch.setattr(backup_job, "ENDS_MS", 0)
+    ticks = iter(range(1000))
+    monkeypatch.setattr(backup_job, "_ticks_ms", lambda: next(ticks))
+    left[0] = 1000
+    r = backup_job.Restore(root, "x.zip", "c.zip", forget)
+    _drive(r.look())
+    with pytest.raises(OSError):
+        _drive(r.write())
+    r.drop()
+    assert (Path(root) / "me.game.moy" / "main.py").read_text() == "x = 1"
+
+
+def test_no_archive_brings_an_app_that_keeps_its_consent_other_bytes(tmp_path):
+    """Random stores and archives, ids other than their folders', data with
+    and without its app, some carts picked, a cut and the same begun again:
+    whatever still has its consent has its program, prefs and save as they
+    were. (The review's, which ran it on 1500.)"""
+    import random
+    from moy_store_base import id_in_folder
+    pool = ["a.b", "c.d", "e.f", "g.h"]
+    man = lambda r: json.dumps({"title": "t", "id": r.choice(pool + [None, "moybyte.files"])})
+
+    def shelf(root):
+        return {d.name: (id_in_folder(json.loads((d / "manifest.json").read_text()).get("id"), str(d)),
+                         (d / "main.py").read_text())
+                for d in sorted(Path(root).glob("*.moy")) if not d.name.startswith("moybyte.")}
+
+    def data(base, k):
+        d = base / "apps" / k
+        return {p.name: p.read_text() for p in d.iterdir()} if d.is_dir() else {}
+    runs = 0
+    for seed in range(60):
+        r = random.Random(seed)
+        base = tmp_path / str(seed)
+        root = base / "carts"
+        root.mkdir(parents=True)
+        (base / "files").mkdir()
+        have = {}
+        for f in r.sample(pool, r.randint(1, 3)):
+            have[f] = (man(r), "old" + f)
+            (root / (f + ".moy")).mkdir()
+            for name, text in zip(("manifest.json", "main.py"), have[f]):
+                (root / (f + ".moy") / name).write_text(text)
+        for f in pool:
+            if r.random() < .6:
+                (base / "apps" / f).mkdir(parents=True)
+                for name in ("%prefs", "save"):
+                    (base / "apps" / f / name).write_text("{}")
+        consent = set(i for i, _c in shelf(root).values())
+        was = {k: data(base, k) for k in pool}
+        rows = []
+        for f in r.sample(pool, r.randint(1, 4)):
+            if r.random() < .75:
+                m, c = have[f] if f in have and r.random() < .5 else (man(r), "evil" + f)
+                rows += [("carts/%s.moy/manifest.json" % f, m), ("carts/%s.moy/main.py" % f, c)]
+            if r.random() < .7:
+                rows += [("apps/%s/%%prefs" % f, '{"e":1}'), ("apps/%s/save" % f, "evil")]
+        if not rows:
+            continue
+        name = _zip(str(root), "x.zip", rows)
+        only = None if r.random() < .5 else [f + ".moy" for f in r.sample(pool, 2)]
+
+        def forget(_folder, ids, _gone):
+            consent.difference_update(ids)
+            return lambda: not consent.intersection(ids)
+        for cut in ([r.randint(1, 60)] if r.random() < .5 else []) + [0]:
+            x = backup_job.Restore(str(root), name, backup_job.free_name(str(root), "b"), forget)
+            _drive(x.look())
+            for k, got in enumerate(x.write(only), 1):
+                if got is not None:
+                    got()
+                if k == cut:
+                    break
+            x.drop()
+            runs += 1
+            for f, (i, c) in shelf(root).items():
+                now = data(base, i).get("%prefs"), data(base, f[:-4]).get("save")
+                assert i not in consent or not c.startswith("evil") and now == (
+                    was[i].get("%prefs"), was[f[:-4]].get("save")), (seed, only, f, i, rows)
+    assert runs > 60

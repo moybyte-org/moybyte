@@ -55,6 +55,7 @@ REFUSED = {"damaged": "This backup is damaged. Nothing was changed.",
            "big": "This backup has too many files for this console. A computer can unpack it.",
            "clash": "This backup has a file where this console has a folder of that name. Nothing was changed."}
 SWAPPED = "The backup changed while it was read, so the restore stopped. What was put back stays, the rest is as it was."
+AGAIN = "You allowed one of its games meanwhile, so the restore stopped. Start it again."
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
            "September", "October", "November", "December")
 BACKUP, RESTORE = 1, 2
@@ -474,7 +475,7 @@ class BackupsPage:
 
     def _let_go(self, folder, ids, gone):
         import pkg
-        pkg.let_go(self._ctx.install, folder, ids, gone)
+        return pkg.let_go(self._ctx.install, folder, ids, gone)
 
     def safe(self):
         """A SAFE start writes no settings, so it can take back no yes."""
@@ -546,6 +547,9 @@ class BackupsPage:
                 self._say(lambda: fill(OPENED % held))
                 return
             self._shelve(self.job)
+            import pkg
+            if pkg.question_open():
+                return
         try:
             while True:
                 got = self._op(lambda: next(self._steps, self))
@@ -567,7 +571,7 @@ class BackupsPage:
             from moy_fs import store_full
             putting, reading = writing == RESTORE, not writing and self.name is not None
             self.stop()
-            said = ((SWAPPED if putting else REFUSED[exc.args[1]]) if isinstance(exc, backup_job.Refused)
+            said = (((AGAIN if exc.args[1] == backup_job.SAID else SWAPPED) if putting else REFUSED[exc.args[1]]) if isinstance(exc, backup_job.Refused)
                     else CHANGED if isinstance(exc, backup_job.Changed)
                     else (NO_ROOM if putting else FULL) if store_full(exc)
                     else (STOPPED if putting else UNREAD if reading else FAILED) % (exc,))

@@ -310,7 +310,7 @@ def test_a_picked_game_s_high_score_goes_back_with_it(played):
             pass
     score.write_bytes(b"new")
     saved.write_bytes(b"new")
-    r = backup_job.Restore(ws.carts_root, "s.zip", "before-restore-9.zip", lambda *a: None)
+    r = backup_job.Restore(ws.carts_root, "s.zip", "before-restore-9.zip", lambda *a: lambda: True)
     for steps in (r.look(), r.write(["me.score.moy"])):
         for got in steps:
             if got is not None:
@@ -432,9 +432,13 @@ def test_what_the_console_keeps_for_an_app_goes_before_another_s_takes_its_place
     d.joinpath("main.py").write_text("mine")
     ws.consent.made("me.game")
     gone, stopped = [], []
+
+    def ending(cart):                   # its moy_stop runs on, and may write prefs
+        stopped.append((cart["id"], ws.consent.get("me.game") is not None and not gone))
+        return len(stopped) > 2
     real = app_secrets.forget
     app_secrets.forget = lambda aid: gone.append(aid) or real(aid)
-    stop, pkg._stop_service = pkg._stop_service, lambda cart: stopped.append(cart["id"])
+    stop, pkg._stop_service = pkg._stop_service, ending
     backup_job._made[:] = []
     try:
         _open_named(ws, "z.zip")
@@ -444,7 +448,7 @@ def test_what_the_console_keeps_for_an_app_goes_before_another_s_takes_its_place
     finally:
         app_secrets.forget, pkg._stop_service = real, stop
     assert _s(ws, "said") == "Restored." and _main(ws, "me.game.moy") == "x = 1"
-    assert "me.game" in gone and "me.game" in stopped and ws.consent.get("me.game") is None
+    assert "me.game" in gone and stopped == [("me.game", True)] * 3 and ws.consent.get("me.game") is None
     rows = ws.app_prefs.rows("me.game")
     assert rows.get("from", None) == "elsewhere" and rows.get("mine", None) is None
 
@@ -496,3 +500,72 @@ def test_what_would_not_be_forgotten_puts_nothing_in_place(played, monkeypatch, 
     _press(ws, "all_of_it")
     _until(ws, "list")
     assert _main(ws, "me.game.moy") == "mine" and _s(ws, "said") != "Restored."
+
+
+def _in_the_gap(tmp_path, monkeypatch):
+    """The big desk with a restore of another's me.game half way: its consent
+    is forgotten and the person's own program still in place."""
+    import backups_ui
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    d = Path(ws.carts_root) / "me.game.moy"
+    d.mkdir(exist_ok=True)
+    (d / "manifest.json").write_text(json.dumps({
+        "id": "me.game", "title": "me.game", "main": "main.py",
+        "moybyte": {"type": "game", "permissions": ["http"]}}))
+    (d / "main.py").write_text("def _draw():\n    cls(2)  # theirs\n")
+    ws.carts.rescan()
+    ws.open_settings()
+    ws.settings_layer.open_page("backups")
+    ws.frame(1 / 30)
+    _elsewhere(ws)
+    (d / "main.py").write_text("def _draw():\n    cls(1)  # mine\n")
+    ws.carts.rescan()
+    ws.consent.record("me.game", ["http"])
+    ws.prefs.write_now()
+    _open_named(ws, "z.zip")
+    _until(ws, "found")
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 0)      # each step a frame
+    _press(ws, "all_of_it")
+    for _ in range(3000):
+        if ws.consent.get("me.game") is None:
+            break
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert "mine" in (d / "main.py").read_text()
+    ws.open(ws.install.find("me.game.moy") if hasattr(ws, "install")
+            else _page(ws)._ctx.install.find("me.game.moy"))
+    assert ws.confirm.open
+    return ws, d / "main.py"
+
+
+def _frames(ws, n):
+    for _ in range(n):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+
+
+@pytest.mark.first_run
+@pytest.mark.parametrize("wait", [0, 50])
+def test_a_game_allowed_while_it_is_put_back_keeps_its_own_program(tmp_path, monkeypatch, wait):
+    """The question on the screen is about the program that is there: nothing
+    lands under it, and its yes ends the restore."""
+    ws, main = _in_the_gap(tmp_path, monkeypatch)
+    _frames(ws, wait)
+    assert "mine" in main.read_text()
+    ws.confirm.answer()
+    _frames(ws, 50)
+    ws.spine.exit_to_caller()
+    _frames(ws, 300)
+    assert ws.consent.get("me.game") is not None and "mine" in main.read_text()
+    assert _s(ws, "view") == "list" and _s(ws, "said") != "Restored."
+
+
+@pytest.mark.first_run
+def test_a_no_lets_the_restore_go_on(tmp_path, monkeypatch):
+    ws, main = _in_the_gap(tmp_path, monkeypatch)
+    _frames(ws, 20)
+    ws.confirm.cancel()
+    _frames(ws, 300)
+    assert ws.consent.get("me.game") is None and "theirs" in main.read_text()
+    assert _s(ws, "said") == "Restored."

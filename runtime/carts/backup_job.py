@@ -281,6 +281,8 @@ class Refused(OSError):
 
 
 DAMAGED, STRANGE, NEWER, BIG, CLASH = "damaged", "strange", "newer", "big", "clash"
+SAID = "said"                   # an app of it got a yes while it was put back
+ENDS_MS = 5000                  # how long a service has to end
 # The older store formats whose archives go back as they are. An archive holds
 # no system/settings, all that the step 1 -> 2 (moy_seed.FORMAT_STEPS) changes.
 OLDER = (1,)
@@ -347,7 +349,8 @@ class Restore:
         self.asks = False       # whether a cart of it asks for permission again
         # forget(folder, ids, gone): the consent of the app ids `ids` let go,
         # and the keys, secrets and prefs of the apps `gone`; it raises where
-        # any of it stays
+        # any of it stays, answers None while the app's service still ends, and
+        # then a function that says whether none of the ids has a consent again
         self._forget = forget
         self._sums = None       # each entry's hash, DIGEST bytes each, once read
         self._rows = []         # every entry, as the archive has them
@@ -730,7 +733,7 @@ class Restore:
                         self._listed(folder, self.record[folder])
         stage = _sibling_path(self.root, STAGE_DIR)
         _mkdir(stage)
-        asked = set()                       # the carts whose own was let go
+        clear = {}                          # {cart: whether nobody said yes to it since}
         for u in todo:
             _write(_mark_path(self.root), json.dumps(mark))
             yield
@@ -758,25 +761,27 @@ class Restore:
                     self.left += 1
                     self._at = None
                     continue
-                yield from self._let_go(u, at)
+                clear[u.rel.rsplit("/", 1)[-1]] = yield from self._let_go(u, at)
                 yield
             target = self.base + "/" + u.rel
             folder = u.rel.rsplit("/", 1)[-1] if u.cart else u.rel.split("/")[1] + CART_EXT
-            if u.cart:
-                asked.add(folder)
-            elif not self.ours and u.rel.startswith(_mb.APPS_DIR + "/") and folder not in asked:
+            if not u.cart and not self.ours and u.rel.startswith(_mb.APPS_DIR + "/") and folder not in clear:
                 # the app is here already, as the archive has it, or was left out
                 it = [c for c in self.units if c.cart and c.state == SAME and c.rel.endswith("/" + folder)]
                 if not it:
                     _remove(at)
                     self._at = None
                     continue
-                yield from self._let_go(it[0], self.base + "/" + it[0].rel)
+                clear[folder] = yield from self._let_go(it[0], self.base + "/" + it[0].rel)
                 yield
-                asked.add(folder)
             if u.cart:
                 self._listed(folder, None)      # a cut leaves no row that speaks of other bytes
                 yield
+            # From here to its place there is no yield: a yes given since the
+            # consent went was to the cart that was here.
+            if folder in clear and not clear[folder]():
+                raise Refused(22, SAID)
+            if u.cart:
                 _store.pmem_settle(target)      # a save of it kept aside goes with the old one
                 _store.adopt(at, target)
                 self.landed.append(folder)
@@ -803,7 +808,7 @@ class Restore:
         falls back to when a folder of its id's name comes. It is handed to the caller to run between
         two store ops: the consent store takes its own, and an op inside an op
         gives up the T-Deck's bus for both. Nothing is swapped in where nobody
-        ran it."""
+        ran it. Its answer is `forget`'s."""
         folder = u.rel.rsplit("/", 1)[-1]
         man = _store.entry(at)          # the shelf's own reader: the id it will go by
         cid = man.get("id") if man else None
@@ -815,9 +820,16 @@ class Restore:
         # FAT opens a folder by any case of its name
         ids, gone = [sorted(set(x + [i.lower() for i in x])) for x in (ids, gone)]
         done = []
-        yield lambda: done.append(self._forget(folder, ids, gone))
-        if not done:
-            raise RuntimeError("the consent was not given up")
+        t0 = _ticks_ms()
+        while True:
+            yield lambda: done.append(self._forget(folder, ids, gone))
+            if not done:
+                raise RuntimeError("the consent was not given up")
+            got = done.pop()
+            if got is not None:
+                return got
+            if _ticks_diff(_ticks_ms(), t0) > ENDS_MS:
+                raise OSError(16, "its service does not stop")
 
     def _asked_for(self, u):
         """Whether the consent cart `u` has here was given to these very

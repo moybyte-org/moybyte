@@ -344,16 +344,26 @@ def let_go(inst, folder, ids, gone):
     (backup_job.Restore): its service is stopped, the consent under each of
     the cart ids `ids` forgotten, and where the bytes are from elsewhere what
     is kept for the apps `gone` with it. OSError where any of it would still
-    be there at the next start: the restore then puts nothing in place."""
+    be there at the next start: the restore then puts nothing in place. None
+    while the service still ends, whose `moy_stop` may write prefs, and
+    nothing forgotten yet; then whether none of `ids` has a consent, to ask
+    just before the bytes change."""
     cart = inst.find(folder)
-    if cart is not None:
-        _stop_service(cart)
+    if cart is not None and not _stop_service(cart):
+        return None
     aids = set(ids) | set(_perms.app_id({"id": i}) for i in ids)
     for _ in inst.consent().forget_steps(*aids):
         pass
     kept = [i for i in gone if not _forget_kept(inst, _perms.app_id({"id": i}))]
     if kept or not _console().prefs.kept():
         raise OSError(5, "the console could not forget what it keeps for " + folder[:-4])
+    consent = inst.consent()
+    return lambda: not any(consent.get(aid) for aid in aids)
+
+
+def question_open():
+    """A question waits on the screen: its yes is for what is here now."""
+    return _console().confirm.open
 
 
 def safe_start():
@@ -394,11 +404,14 @@ def _forget_stars(cart):
 def _stop_service(cart):
     """App `cart`'s own service, where one runs, told to stop (asked: no
     restart follows): left running, a removed app's service would hold its
-    device and answer with the keys its removal deletes."""
+    device and answer with the keys its removal deletes. Whether it has
+    ended: a Lua one's `moy_stop` runs on."""
     import scheduler
-    p = scheduler.SCHED.find(scheduler.service_name(cart))
-    if p is not None:
+    name = scheduler.service_name(cart)
+    p = scheduler.SCHED.find(name)
+    if p is not None and p.state != scheduler.STOPPING:
         scheduler.SCHED.stop(p.pid)
+    return scheduler.SCHED.find(name) is None
 
 
 def removed(inst, *folders):
