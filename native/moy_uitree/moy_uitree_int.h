@@ -533,8 +533,9 @@ enum { GV_FOCUS = 1, GV_INPUT = 2 };
 #define UIT_IS_LIST(kind) ((kind) == UIT_ROWS || (kind) == UIT_TABLE || (kind) == UIT_CARDS)
 // The two-way controls that take when= and off=: greyed (or hidden) while the condition fails.
 #define UIT_IS_TWO_WAY_OFF(kind) ((kind) == UIT_FIELD || (kind) == UIT_TOGGLE || (kind) == UIT_SLIDER)
-// The states a page's gen can count (more: it carries none).
-#define UIT_GEN_SLOTS 128
+// The states a page's gen can count, every page's of the app together (more: it carries none, and
+// a scroll or a changed word draws the page whole).
+#define UIT_GEN_SLOTS 512
 // A region's gen (a cards list's, a scroll region's, a split group's) (`_cell_gens`): the builds and edits, and the versions of what its
 // rows read; -1 past UIT_GEN_SLOTS.
 int32_t uit_cell_gen(uit_t *e, int k);

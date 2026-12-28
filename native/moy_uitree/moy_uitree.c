@@ -2467,7 +2467,22 @@ static int names_engine_value(const char *src)
     return (strstr(src, "@focus") ? GV_FOCUS : 0) | (strstr(src, "@input") || strstr(src, "@touch") ? GV_INPUT : 0);
 }
 
-// The states a template, a condition, a node reads (`_reads`): marked in m[slot].
+// A set of states, a bit each. One past what a page's gen can count is in none (the page
+// carries no gen then).
+enum { UIT_GEN_BYTES = UIT_GEN_SLOTS / 8 };
+
+static void mark(uint8_t *m, int slot)
+{
+    if (slot < UIT_GEN_SLOTS)
+        m[slot >> 3] |= (uint8_t)(1u << (slot & 7));
+}
+
+static int marked(const uint8_t *m, int slot)
+{
+    return m[slot >> 3] >> (slot & 7) & 1;
+}
+
+// The states a template, a condition, a node reads (`_reads`): marked in m.
 static void mark_tmpl(const uit_t *e, int t, uint8_t *m);
 
 static void mark_cond(const uit_t *e, int c, uint8_t *m)
@@ -2478,7 +2493,7 @@ static void mark_cond(const uit_t *e, int c, uint8_t *m)
     for (int i = 0; i < C->n; i++) {
         const uit_term_t *T = &e->terms[C->first + i];
         if ((T->rk == RK_SLOT || T->rk == RK_ROWOF) && T->ref >= 0)
-            m[T->ref] = 1;
+            mark(m, T->ref);
     }
 }
 
@@ -2494,7 +2509,7 @@ static void mark_tmpl(const uit_t *e, int t, uint8_t *m)
             mark_tmpl(e, (int16_t)o->c, m);
             mark_tmpl(e, (int16_t)o->d, m);
         } else if ((o->rk == RK_SLOT || o->rk == RK_ROWOF) && o->ref >= 0) {
-            m[o->ref] = 1;
+            mark(m, o->ref);
         }
     }
 }
@@ -2523,10 +2538,10 @@ uint32_t uit_tmpl_key(const uit_t *e, int t, int *engine)
         const uit_op_t *o = &e->ops[T->code + i];
         if (o->op == OP_CHOICE) {
             *engine |= cond_engine(e, o->ref);
-            uint8_t m[UIT_GEN_SLOTS] = {0};
+            uint8_t m[UIT_GEN_BYTES] = {0};
             mark_cond(e, o->ref, m);
             for (int j = 0; j < e->nslots && j < UIT_GEN_SLOTS; j++)
-                if (m[j])
+                if (marked(m, j))
                     g += (uint32_t)e->slots[j].ver * (uint32_t)(2 * j + 1);
             g += uit_tmpl_key(e, (int16_t)o->c, engine) + uit_tmpl_key(e, (int16_t)o->d, engine);
         } else if ((o->rk == RK_SLOT || o->rk == RK_ROWOF) && o->ref >= 0) {
@@ -2551,14 +2566,14 @@ static void mark_node(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
         else if (P->kind == PK_COND)
             mark_cond(e, P->idx, m);
         else if (P->kind == PK_LIT && (!strcmp(name, "current") || !strcmp(name, "reads")) && P->idx >= 0)
-            m[P->idx] = 1;
+            mark(m, P->idx);
     }
     if (hint_only)
         return;
     if (N->slot >= 0 && !((N->kind == UIT_TOGGLE || N->kind == UIT_SLIDER) && (N->lit & NL_FIELD)))
-        m[N->slot] = 1;         // its bound state, its model, its switch's
+        mark(m, N->slot);         // its bound state, its model, its switch's
     if (cur && UIT_IS_LIST(N->kind) && N->cur >= 0)
-        m[N->cur] = 1;
+        mark(m, N->cur);
 }
 
 static void mark_tree(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
@@ -2616,13 +2631,13 @@ static void mark_cells(const uit_t *e, int k, uint8_t *m)
 
 int32_t uit_cell_gen(uit_t *e, int k)
 {
-    uint8_t m[UIT_GEN_SLOTS] = {0};
+    uint8_t m[UIT_GEN_BYTES] = {0};
     uint32_t g = (uint32_t)e->gen + e->edits + e->gv;
     if (e->nslots > UIT_GEN_SLOTS)
         return -1;
     mark_tree(e, k, m, 0, 0);
     for (int i = 0; i < e->nslots; i++)
-        if (m[i])
+        if (marked(m, i))
             g += e->slots[i].ver;
     return (int32_t)(g & 0x7fffffff);
 }
@@ -2646,8 +2661,8 @@ static void gen_of_build(uit_t *e)
         e->slots[i].in_gen = 1;
     if (!e->gen_safe || !e->nnodes)
         return;
-    uint8_t rest[UIT_GEN_SLOTS] = {0}, mine[UIT_GEN_SLOTS] = {0}, seen[UIT_GEN_SLOTS] = {0},
-            focus[UIT_GEN_SLOTS] = {0};
+    uint8_t rest[UIT_GEN_BYTES] = {0}, mine[UIT_GEN_BYTES] = {0}, seen[UIT_GEN_BYTES] = {0},
+            focus[UIT_GEN_BYTES] = {0};
     mark_rest(e, 0, rest);
     for (int a = 0; a < e->nacts; a++) {
         mark_tmpl(e, e->acts[a].hint, rest);
@@ -2657,7 +2672,7 @@ static void gen_of_build(uit_t *e)
     mark_tree(e, 0, seen, 0, 0);
     mark_tree(e, 0, focus, 1, 0);
     for (int i = 0; i < e->nslots; i++)
-        if (!rest[i] && (mine[i] || (focus[i] && !seen[i])))
+        if (!marked(rest, i) && (marked(mine, i) || (marked(focus, i) && !marked(seen, i))))
             e->slots[i].in_gen = 0;
 }
 
