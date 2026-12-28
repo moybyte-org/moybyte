@@ -49,11 +49,10 @@ orientations = ["landscape", "portrait"]
 
 [canvas]
 # What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
-# A layer's in-place shift (LAYER_SHIFT_COST, measured in #58): the CPU's
-# copy through PSRAM, about what its rows cost to draw. The 2D-DMA
-# (moy_ppa.shift_in) mostly refuses it here: the previous frame's rotate
-# holds the engine when a frame's shift comes.
-layer_shift_cost = 900
+# A layer's in-place shift (LAYER_SHIFT_COST) on the upright screen: the
+# 2D-DMA's, as on the Waveshare. On one turned onto the glass
+# device/p4_desktop.py's TURNED_SHIFT_COST holds.
+layer_shift_cost = 500
 # No slide_ms (SLIDE_MS): a screen switch cuts here, where the slide's
 # frames, rotated onto the portrait glass, came too few to read as one
 # (2026-12-06).
