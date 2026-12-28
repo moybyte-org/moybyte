@@ -36,6 +36,13 @@ def test_build_manifest_computes_size_and_sha256(tmp_path):
     assert m["filename"] == "fw.bin"
 
 
+def test_the_add_on_is_never_named_as_a_cart(tmp_path):
+    b = tmp_path / "fw.bin"
+    b.write_bytes(b"x")
+    m = gom.build_manifest(str(b), "http://host/fw.bin", 7, addon={"cart": "c.zip"})
+    assert m["addon"] == "c.zip" and "cart" not in m
+
+
 def test_read_firmware_version_matches_moy_ota():
     # The manifest version defaults to the firmware's FIRMWARE_VERSION so they can't drift.
     v = gom.read_firmware_version()

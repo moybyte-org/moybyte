@@ -159,15 +159,15 @@ def test_a_release_its_manifests_its_images_and_its_carts_agree(tmp_path, channe
     for board, m in got.items():
         image = (out / m["filename"]).read_bytes()
         assert hashlib.sha256(image).hexdigest() == m["sha256"]
-        digest = m["cart"][len("moybyte_web-"):-len(".moy.zip")]
-        assert m["cart"] == web_pack.CART_NAME % digest
+        digest = m["addon"][len("moybyte_web-"):-len(".moy.zip")]
+        assert m["addon"] == web_pack.CART_NAME % digest
         assert bytes.fromhex(digest) in image or digest.encode() in image
-        assert "page" not in m
+        assert "page" not in m and "cart" not in m
         on_disk = json.loads((out / publish.manifest_name(board)).read_text())
-        assert on_disk["cart"] == m["cart"]
+        assert on_disk["addon"] == m["addon"]
         index_url = publish.asset_url(tag, web_pack.INDEX_NAME % board)
         url, fits = _addon(out, board, index_url, digest)
-        assert url == publish.asset_url(tag, m["cart"])
+        assert url == publish.asset_url(tag, m["addon"])
         assert url.rsplit("/", 1)[0] == m["url"].rsplit("/", 1)[0]
         assert fits == [digest]
 
@@ -235,7 +235,7 @@ def test_every_add_on_published_stays_in_the_index(tmp_path, monkeypatch):
     old, new = digests[0], digests[1]
     assert old != new == digests[2]
     m = json.loads((release / publish.manifest_name("tdeck")).read_text())
-    assert m["cart"] == web_pack.CART_NAME % new
+    assert m["addon"] == web_pack.CART_NAME % new
     for digest in (old, new):
         url, fits = _addon(release, "tdeck", "https://x/carts-tdeck.json", digest)
         assert url == "https://x/" + web_pack.CART_NAME % digest
@@ -625,7 +625,7 @@ def test_the_mirror_puts_the_add_on_beside_the_payload(tmp_path):
                          "--base-url", "http://h:8000"]) == 0
     chan = root / "unstable"
     man = json.loads((chan / "latest.json").read_text())
-    assert man["cart"] == web_pack.CART_NAME % digests[1]
+    assert man["addon"] == web_pack.CART_NAME % digests[1]
     assert not [n for n in os.listdir(str(chan)) if n.endswith(".pack")]
     for digest in digests:                  # the earlier add-on stays served and listed
         url, fits = _addon(chan, "tdeck", "http://h:8000/unstable/carts-tdeck.json",
@@ -640,7 +640,7 @@ def test_a_card_mirror_serves_the_add_on_from_the_build_folder(tmp_path):
     man = json.loads((app.parent / "latest.json").read_text())
     assert man["url"] == "http://h:8000/" + app.name
     url, _fits = _addon(app.parent, "tdeck", "http://h:8000/carts-tdeck.json", digest)
-    assert url == "http://h:8000/" + man["cart"]
+    assert url == "http://h:8000/" + man["addon"]
 
 
 def test_the_mirror_refuses_an_image_without_its_page(tmp_path):
