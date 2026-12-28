@@ -104,6 +104,24 @@ def test_an_update_there_is_no_room_for_says_so_and_what_to_do(tmp_path):
     assert app._shown(jet) == "update"
 
 
+def test_no_room_a_restart_makes_says_to_restart(tmp_path):
+    """A Python cart that ran holds its code until the restart: where that is
+    the room a cart lacks, the page says so and names no cart to remove, and
+    a row stopped by something else keeps its own words."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    jet = {r["cart"]["name"]: r for r in app.rows}["Jet Pot"]
+    app.free = (1000, 4096, 1 << 20)
+    assert app._state_line(jet)[0].endswith(" free. Restart the console, then get it.")
+    jet["state"] = "update"
+    assert app._state_line(jet)[0].endswith(" free. Restart the console, then update.")
+    app.free = (1000, 4096, 4096)
+    assert app._state_line(jet)[0].endswith(" free. Remove another cart first.")
+    jet["fit"], app.free = "Needs more memory.", (1000, 4096, 1 << 20)
+    assert app._state_line(jet)[0] == "Needs more memory."
+
+
 def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
     """#271: an entry whose `moybyte.api` is above this console's level is
     on the shelf, says so and cannot be got; one that names none needs the

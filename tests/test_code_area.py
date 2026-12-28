@@ -207,6 +207,38 @@ print("WROTE", os.stat("/kv/big")[6] == n * 4096, [e[3] for e in moy_code.entrie
     assert got["WROTE"] == "True []"
 
 
+def test_what_a_restart_gives_is_the_code_that_only_ran(tmp_path):
+    """size(): a Python extent that ran holds its place until the reset, so a
+    restart gives the store what is above it, up to the lowest one that runs
+    now (a service starts again); code nothing ran gives nothing more."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code, code_area, os, vfs
+print("NONE", moy_code.size(), code_area.restart_gives(100, 4096))
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+def gives():
+    st = os.statvfs("/kv")
+    now, after = moy_code.size()
+    return now == st[2], after * 4096, code_area.restart_gives(st[2], st[0]) == (after - now) * 4096
+runs = moy_code.put(moy_code.PYTHON, "runs", 1, bytes(9 * 4096))
+ran = moy_code.put(moy_code.PYTHON, "ran", 1, bytes(29 * 4096))
+now, after = moy_code.size()
+print("CACHE", after - now)
+full = after * 4096
+moy_code.pin(ran, True)
+moy_code.pin(ran, False)
+print("RAN", gives() == (True, full, True), moy_code.size()[0] * 4096 == ran)
+moy_code.pin(runs, True)
+print("RUNS", gives() == (True, runs, True))
+moy_code.pin(ran, True)
+print("BOTH", gives() == (True, ran, True))
+print("CARD", code_area.restart_gives(os.statvfs("/kv")[2] + 1, 4096))
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got == {"NONE": "None 0", "CACHE": "0", "RAN": "True True", "RUNS": "True",
+                   "BOTH": "True", "CARD": "0"}
+
+
 def test_growth_stops_where_the_free_figure_does(tmp_path):
     """An extent in use below a cache: LittleFS gets every block up to it and
     none past it, the cache above it among them, as the figure said."""

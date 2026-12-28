@@ -69,6 +69,8 @@ it, past the blocks LittleFS owns:
   since the reset, bounds it, and any other extent, a cache the write drops,
   does not. So playing a game takes nothing from the figure an install is
   held to.
+  `moy_code.size()` says that size and the one after a restart, which
+  Get Carts names where a restart makes the room a cart lacks.
 - **The mapping is the store's own.** The partition is already mapped for
   LittleFS's reads, so the area costs no MMU pages and its bytes are
   addressable at once; the SPI flash driver invalidates what a program or an

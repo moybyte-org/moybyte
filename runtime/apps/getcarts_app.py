@@ -695,7 +695,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.away_why = None          # the last shelf's failure exact (the away page's Details)
         self.starved = False          # an index failed for want of memory
         self.no_addon = False         # an index lists browser consoles, none for this image
-        self.free = None              # (bytes, block) of the store
+        self.free = None              # (bytes, block, what a restart adds) of the store
         self.cur = None               # the CART page's row (the desk's pane)
         self.job = None
         self.lic = None               # [external]: the licence page's file
@@ -1980,10 +1980,17 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return "too_big"
         return st
 
-    def _no_room(self, row):
+    def _no_room(self, row, more=0):
         if self.free is None:
             return False
-        return _ci.need_bytes(row["plan"], self.free[1]) > self.free[0]
+        return _ci.need_bytes(row["plan"], self.free[1]) > self.free[0] + more
+
+    def _room_hint(self, row, why, verb, else_=""):
+        """What makes the room, where `why`, the row's blocker, is the lack of it."""
+        if not self._no_room(row) or why != _ci.room_why(
+                _ci.need_bytes(row["plan"], self.free[1]), self.free[0]):
+            return ""
+        return else_ if self._no_room(row, sum(self.free[2:])) else " Restart the console, then %s." % verb
 
     def _caption(self):
         n = len(self.rows)
@@ -2029,7 +2036,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                 # The old copy stays until the new one stands (cart_index.py's
                 # Install), so the room is another cart's to give: this
                 # one taken off first would take its saves along.
-                return (why + (" Remove another cart first." if self._no_room(row) else ""),
+                return (why + self._room_hint(row, why, "update", " Remove another cart first."),
                         "warn", "")
             if row.get("had"):
                 return ("Update ready: %s%s%s" % (row["had"], arrow, c["version"]),
@@ -2043,7 +2050,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("Its store took this cart back. It won't run: remove it.", "warn", "")
         why = self.blocker(row) if st == "get" else None
         if why:
-            return (why, "warn", "")
+            return (why + self._room_hint(row, why, "get it"), "warn", "")
         return None
 
     def _info(self, row, desk):
