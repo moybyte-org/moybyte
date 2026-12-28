@@ -780,3 +780,32 @@ def test_a_job_asked_for_again_while_it_runs_outlives_its_false_answer():
     assert L.jobs() == before               # not re-asked: its false drops it
     assert len(runs) == 2
     drop(job, None)
+
+
+def test_a_job_keeps_that_it_was_asked_for_again_when_an_earlier_one_goes():
+    """An ask that lands while the job runs is the job's, not its row's: a job
+    in a row before it dropped in between moves the rows down."""
+    import ctypes
+    lib = L._lib()
+    fn_t = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p)
+    ask, drop = lib.moy_loop_job, lib.moy_loop_job_drop
+    ask.argtypes = drop.argtypes = [fn_t, ctypes.c_void_p]
+    ask.restype = ctypes.c_bool
+    runs = []
+    first = fn_t(lambda _: True)
+    after = fn_t(lambda _: True)
+
+    def body(_):
+        runs.append(1)
+        if len(runs) == 1:
+            ask(job, None)
+            drop(first, None)
+        return False
+
+    job = fn_t(body)
+    before = L.jobs()
+    for fn in (first, job, after):
+        assert ask(fn, None)
+    assert L.jobs() == before + 2           # `first` gone, the re-asked job kept
+    assert L.jobs() == before + 1 and len(runs) == 2
+    drop(after, None)
