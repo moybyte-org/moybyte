@@ -1457,9 +1457,15 @@ static mp_obj_t mod_pack(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pack_obj, 4, 4, mod_pack);
 
-// pack_paths(base, rels, folder, dest, history) -> files written
+static void pack_unread(void *ctx, const char *rel) {
+    mp_obj_list_append(MP_OBJ_FROM_PTR(ctx), mp_obj_new_str(rel, strlen(rel)));
+}
+
+// pack_paths(base, rels, folder, dest, history[, unread]) -> files written;
+// `unread`, a list, gets the paths of what would not read, else the error is
+// raised
 static mp_obj_t mod_pack_paths(size_t n_args, const mp_obj_t *args) {
-    (void)n_args;
+    int lax = n_args > 5 && args[5] != mp_const_none;
     const char *base = path_arg(args[0]), *dest = path_arg(args[3]);
     const char *folder = mp_obj_str_get_str(args[2]);
     size_t n;
@@ -1472,7 +1478,8 @@ static mp_obj_t mod_pack_paths(size_t n_args, const mp_obj_t *args) {
     int history = mp_obj_is_true(args[4]);
     int rc = 0;
     GUARD_BEGIN
-    rc = moy_pack_paths(base, rels, n, folder, dest, history);
+    rc = moy_pack_paths(base, rels, n, folder, dest, history, lax ? pack_unread : NULL,
+                        lax ? MP_OBJ_TO_PTR(args[5]) : NULL);
     GUARD_END
     m_del(const char *, rels, n ? n : 1u);
     if (rc < 0) {
@@ -1480,7 +1487,7 @@ static mp_obj_t mod_pack_paths(size_t n_args, const mp_obj_t *args) {
     }
     return MP_OBJ_NEW_SMALL_INT(rc);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pack_paths_obj, 5, 5, mod_pack_paths);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pack_paths_obj, 5, 6, mod_pack_paths);
 
 // unpack(archive, dest, history=False) -> (files, top folder)
 static mp_obj_t mod_unpack(size_t n_args, const mp_obj_t *args) {

@@ -15,20 +15,9 @@ MicroPython-safe (json + os only).
 
 import json
 
-from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs
+from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs, missing
 from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_strict, _remove, _write,
                     _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
-
-
-ENOENT = (2, 44)         # 44 where Python's own `open` raises the browser's number
-
-
-def missing(exc):
-    """True for the one read error that says nothing was ever saved. Any
-    other (a card's error, no memory for the open) says nothing of the file,
-    and a caller that takes it for an empty one saves its change over all of
-    it: whoever reads a store to write it back lets such an error out."""
-    return bool(exc.args) and exc.args[0] in ENOENT
 
 
 def _load_store_json(path, pick, strict=False):
@@ -232,7 +221,8 @@ def settings_text(settings):
 # Their rows start empty, so boot goes on, and a save is no longer the whole
 # file: `_whole` reads the file again and lays the saved rows over its own, or
 # lets the read's error out as the save's, which leaves the rows to be saved
-# later. A file stays here until a load has it.
+# later. A file stays here until a load has it, and the apps' folders, by their
+# own path, until they list.
 _UNREAD = set()
 
 
@@ -253,7 +243,7 @@ def _load_rows(path):
 
 def _whole(path, text):
     """What a save of `text` writes at `path`."""
-    if path not in _UNREAD:
+    if path not in _UNREAD and path.rsplit("/", 2)[0] not in _UNREAD:
         return text
     try:
         kept = _read_strict(path)
@@ -334,12 +324,19 @@ def prefs_path(ns, root=CARTS_DIR):
 def load_prefs(root=CARTS_DIR):
     """[(namespace, file text)] of every app folder that keeps a prefs file;
     one that will not read is passed over (a corrupt file must never crash
-    boot)."""
+    boot), as all of them are where the folders will not list."""
     import cart_files
-    from moy_store_base import _listing
+    from moy_store_base import _names
     base = cart_files.written_root(root)
     out = []
-    for name, is_dir in sorted((_listing(base) or {}).items()):
+    try:
+        folders = sorted(_names(base).items())
+        _UNREAD.discard(base)
+    except OSError as exc:
+        _UNREAD.add(base)
+        print("Moybyte: %s would not list: %s" % (base, exc))
+        return out
+    for name, is_dir in folders:
         ns = cart_files.path_of(name) if is_dir else None
         if ns is None:
             continue

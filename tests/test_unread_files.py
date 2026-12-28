@@ -5,7 +5,8 @@ settings with their consent records, an app's prefs and keys, the record of
 installed carts and of removed ones. One read of each fails here (EACCES, as
 a card's error or no memory for the open would), a change is asked meanwhile,
 and the file still holds everything after. "No such file" alone starts one
-anew. The paired browsers' file is tests/test_web_signin.py's, the Wi-Fi
+anew. A FOLDER THAT WILL NOT LIST IS NO EMPTY FOLDER either: what deletes,
+replaces or copies by what a listing lacks stops there. The paired browsers' file is tests/test_web_signin.py's, the Wi-Fi
 networks' tests/test_wifi.py's and tests/test_page_wifi.py's, the store's
 readers' tests/test_moy_store.py's.
 """
@@ -35,6 +36,18 @@ def unread(path):
         for p in both:
             if p.exists():
                 p.chmod(0o600)
+
+
+@contextlib.contextmanager
+def unlisted(folder):
+    """The folder there, and neither listed nor looked into for the block, as
+    a damaged one on a card is."""
+    folder = Path(folder)
+    folder.chmod(0)
+    try:
+        yield
+    finally:
+        folder.chmod(0o700)
 
 
 @pytest.fixture
@@ -137,6 +150,257 @@ def test_the_shelf_s_records_are_never_begun_anew_over_ones_that_will_not_read(r
         assert moy_seed.unremoved([{"title": "Sakura Lua"}], root) == []
     assert moy_seed.load_removed(root) == before
     assert moy_carts.addon_removed(root) is False
+
+
+def test_the_apps_prefs_are_kept_where_their_folders_would_not_list(root):
+    rows = moy_docs.settings_text({"best": 9, "name": "Moy"})
+    moy_docs.save_prefs_file("app", rows, root)
+    apps = Path(moy_docs.prefs_path("app", root)).parents[1]
+    with unlisted(apps):
+        assert moy_docs.load_prefs(root) == []
+        with pytest.raises(OSError):
+            moy_docs.save_prefs_file("app", moy_docs.settings_text({"name": "New"}), root)
+    moy_docs.save_prefs_file("app", moy_docs.settings_text({"name": "New"}), root)
+    (_ns, text), = moy_docs.load_prefs(root)
+    assert moy_docs.parse_settings(text) == {"best": 9, "name": "New"}
+
+
+def _user_cart(root, name="me.game.moy"):
+    cart = Path(root) / name
+    (cart / "images").mkdir(parents=True)
+    (cart / "manifest.json").write_text('{"id": "me.game", "title": "Game", "type": "game", "runtime": "lua", "main": "main.lua"}')
+    (cart / "main.lua").write_text("x = 1")
+    (cart / "images" / "a.txt").write_text("art")
+    return cart
+
+
+def _whole_store(root):
+    """A store with something in each place, in format 1: its base folder."""
+    from runtime import moy_seed
+    _user_cart(root)
+    old = Path(root) / "moybyte.old.moy"
+    old.mkdir()
+    (old / "manifest.json").write_text('{"title": "Old", "type": "game", "version": 1}')
+    (old / "main.py").write_text("x = 1")
+    (old / "pmem.bin").write_bytes(b"save")
+    base = Path(root).parent
+    (base / "files" / "docs").mkdir(parents=True, exist_ok=True)
+    (base / "files" / "docs" / "a.txt").write_text("note")
+    (base / "apps" / "x").mkdir(parents=True, exist_ok=True)
+    (base / "apps" / "x" / "save").write_text("9")
+    moy_docs.save_system({"theme": "blocks", "me.game_best": 9}, root)
+    moy_seed._save_store_version(root, 1, moy_seed.RETIRED_GEN)
+    return base
+
+
+PLACES = ["carts/me.game.moy", "carts/me.game.moy/images", "carts/me.game.moy/main.lua",
+          "carts/moybyte.old.moy", "files/docs", "apps", "apps/x", "apps/x/save"]
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_backup_says_what_would_not_read_and_replaces_no_whole_one(root, where, capsys):
+    from runtime import moy_backup
+    from runtime.moy_fs import _native as store
+    base = _whole_store(root)
+    dest = str(base / "b.zip")
+    path, n = moy_backup.archive(root, dest)
+    assert path == dest and n >= 8 and capsys.readouterr().out == ""
+    before = Path(dest).read_bytes()
+    with unlisted(base / where):
+        path, short = moy_backup.archive(root, dest)
+        if where.startswith("carts/me.game.moy"):
+            with pytest.raises(OSError):        # a cart handed on is whole or not at all
+                store.pack(root + "/me.game.moy", "me.game.moy", str(base / "c.zip"), False)
+    assert path == str(base / "b-partial.zip") and 0 < short < n
+    assert "moybyte/" + where in capsys.readouterr().out
+    assert Path(dest).read_bytes() == before
+    assert not [p for p in base.iterdir() if p.suffix == ".part"]
+    if where.startswith("carts/me.game.moy"):
+        assert store.pack(root + "/me.game.moy", "me.game.moy", str(base / "c.zip"), False) == 3
+
+
+def _start(root, seed):
+    """What a console's start does with its store (boot_carts._attempt): the
+    shelf's names, and the files the start wrote or took away."""
+    from runtime import cart_index, moy_catalogue
+    base = Path(root).parent
+
+    def files():
+        out = {}
+        for d, _dirs, names in os.walk(base):
+            for n in names:
+                p = os.path.join(d, n)
+                with contextlib.suppress(OSError):
+                    out[os.path.relpath(p, base)] = (os.stat(p).st_mtime_ns, os.path.getsize(p))
+        return out
+
+    had = files()
+    moy_carts.ensure_dirs(root)
+    moy_carts.sweep_store(root, seed)
+    shelf = moy_catalogue.seed(seed, root, moy_catalogue.catalogue(root))
+    moy_carts.load_system(root)
+    moy_carts.load_prefs(root)
+    cart_index.recover(root)
+    now = files()
+    return sorted(os.path.basename(e["path"]) for e in shelf), \
+        sorted(f for f in set(had) | set(now) if had.get(f) != now.get(f))
+
+
+SEED = [{"title": "Star", "type": "game", "src": "def _draw(): pass", "cfg": {}, "version": 1}]
+
+
+@pytest.mark.parametrize("where", PLACES + ["install", "install/a.moy.gone", "carts/moybyte.star.moy"])
+def test_a_console_whose_folder_stays_damaged_starts_the_same_each_time(root, where, capsys):
+    """The first start steps the store's format with an export that says what
+    it lacks; the next ones find nothing to do. The rest of the shelf and the
+    settings are there each time, and nothing the damaged folder holds goes."""
+    from runtime import moy_seed
+    base = _whole_store(root)
+    gone = base / "install" / "a.moy.gone"
+    gone.mkdir(parents=True)
+    (gone / "main.lua").write_text("x")
+    with unlisted(gone):
+        _start(root, SEED)                  # a console that has started before
+    moy_seed._save_store_version(root, 1, moy_seed.RETIRED_GEN)
+    hurt = base / where
+    inside = sorted(p.name for p in hurt.iterdir()) if hurt.is_dir() else None
+    with unlisted(hurt):
+        shelf, _wrote = _start(root, SEED)
+        assert moy_seed.load_store_version(root)[0] == moy_seed.STORE_FORMAT
+        assert "moybyte.star.moy" in shelf or where == "carts/moybyte.star.moy"
+        assert "me.game.moy" in shelf or where in ("carts/me.game.moy", "carts/me.game.moy/main.lua")
+        assert moy_docs.load_system(root)["theme"] == "blocks"
+        capsys.readouterr()
+        for _ in range(3):
+            again, wrote = _start(root, SEED)
+            assert again == shelf and wrote == [], "a start with nothing to do wrote"
+        said = capsys.readouterr().out.splitlines()
+        assert len(said) <= 3, "one line a start: %r" % (said,)
+    if inside is not None and hurt not in (gone, gone.parent):
+        assert sorted(p.name for p in hurt.iterdir()) == inside
+
+
+def test_a_carts_folder_that_will_not_list_is_neither_stepped_nor_archived(root):
+    from runtime import moy_seed
+    base = _whole_store(root)
+    (base / "installed.json").write_text('{"version": 1, "carts": {"me.game.moy": {"id": "me.game"}}}')
+    had = (base / "installed.json").read_text()
+    with unlisted(root):
+        for _ in range(2):
+            assert moy_seed.sweep_store(root) == 0
+            assert moy_seed.load_store_version(root)[0] == 1
+    assert not list(base.rglob("*.zip")) and (base / "installed.json").read_text() == had
+    moy_seed.sweep_store(root)
+    assert moy_seed.load_store_version(root)[0] == moy_seed.STORE_FORMAT
+
+
+def test_a_folder_that_is_not_there_is_an_empty_one(tmp_path, capsys):
+    """A fresh store has none of its folders: nothing raises, nothing is said."""
+    from runtime import cart_index, moy_backup, moy_seed
+    root = str(tmp_path / "new" / "carts")
+    (tmp_path / "new").mkdir()
+    assert moy_seed.keep_record(root, {}) == 0 and cart_index.recover(root) == 0
+    assert moy_docs.load_prefs(root) == [] and moy_carts.trash_list(root) == []
+    moy_carts.empty_trash(root)
+    assert moy_backup.members(root) == ["backup.json", "store.ver", "apps", "installed.json"]
+    assert moy_backup.archive(root, str(tmp_path / "e.zip"))[0] == str(tmp_path / "e.zip")
+    shelf, _wrote = _start(root, SEED)
+    assert shelf == ["moybyte.star.moy"]
+    assert capsys.readouterr().out == ""
+    assert _start(root, SEED) == (shelf, [])
+
+
+def test_an_old_copy_comes_back_only_where_its_cart_is_gone(root):
+    """`install/`'s `.old` is put back for a cart that is not there, and never
+    for one a lookup could not reach."""
+    from runtime import cart_index
+    cart = _user_cart(root)
+    old = Path(cart_index.stage_root(root)) / "me.game.moy.old"
+    old.mkdir(parents=True)
+    (old / "main.lua").write_text("x = 0")
+    with unlisted(root):
+        cart_index.recover(root)
+    assert (old / "main.lua").exists() and (cart / "main.lua").read_text() == "x = 1"
+    cart_index.recover(root)
+    assert not old.exists() and (cart / "main.lua").read_text() == "x = 1"
+
+
+def test_a_scan_that_missed_a_cart_drops_no_record_of_it(root):
+    from runtime import cart_index, moy_seed
+    _user_cart(root)
+    rec = {"me.game.moy": {"id": "me.game"}, "me.away.moy": {"id": "me.away"}}
+    cart_index.save_record(root, rec)
+    with unlisted(root):                    # a card's root that will not read: the scan finds none
+        assert moy_seed.keep_record(root, {}) == 0
+    install = Path(cart_index.stage_root(root))
+    install.mkdir(exist_ok=True)
+    with unlisted(install):
+        assert moy_seed.keep_record(root, {}) == 0
+    assert cart_index.load_record(root) == rec
+    assert moy_seed.keep_record(root, {}) == 1, "the folder that is gone"
+    assert cart_index.load_record(root) == {"me.game.moy": rec["me.game.moy"]}
+
+
+def test_a_seed_leaves_a_cart_it_could_not_read(root):
+    """A manifest that would not read is no seed the power cut: the saves
+    beside it stay. One that is not there is."""
+    from runtime.moy_fs import _native as store
+    cart = Path(root) / "moybyte.old.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text('{"title": "Old", "type": "game", "version": 1}')
+    (cart / "pmem.bin").write_bytes(b"save")
+    with unread(cart / "manifest.json"):
+        assert not store.seed_room(str(cart), 9)
+    with unlisted(cart):
+        assert not store.seed_room(str(cart), 9)
+    with unlisted(root):
+        assert not store.seed_room(str(cart), 9)
+    assert (cart / "pmem.bin").read_bytes() == b"save"
+    assert store.seed_room(str(cart), 9) and (cart / "pmem.bin").read_bytes() == b"save"
+    (cart / "manifest.json").unlink()
+    assert store.seed_room(str(cart), 9) and not cart.exists()
+
+
+def test_a_cart_writes_over_no_file_it_could_not_list(tmp_path):
+    """moy_files.h: a cart whose written files would not list is told of none
+    of them, so what it writes "anew" would go over its own save."""
+    moy_play = pytest.importorskip("runtime.moy_play")
+    cart = tmp_path / "carts" / "game.moy"
+    cart.mkdir(parents=True)
+    c = moy_play.Files(str(cart))
+    assert c.write(b"save", b"level 9") == 0
+    c.close()
+    written = tmp_path / "apps" / "game"
+    with unlisted(written):
+        c = moy_play.Files(str(cart))
+    assert c.write(b"save", b"level 1") != 0
+    c.close()
+    assert (written / "save").read_bytes() == b"level 9"
+    c = moy_play.Files(str(cart))
+    assert c.write(b"save", b"level 10") == 0
+    c.close()
+    assert (written / "save").read_bytes() == b"level 10"
+
+
+def test_the_trash_drops_nothing_while_a_folder_of_it_will_not_list(root):
+    """Which items are the oldest is not known: `prune_trash` says so, and a
+    delete lands with nothing dropped for it."""
+    for i in range(4):
+        moy_carts.save_file("drawings", "d%d" % i, "x", root)
+        moy_carts.delete_file("drawings", "d%d" % i, root)
+    moy_carts.save_file("docs", "a", "x", root)
+    moy_carts.delete_file("docs", "a", root)
+    had = moy_carts.trash_list(root)
+    assert len(had) == 5
+    trash = Path(root).parent / "files" / ".Trash"
+    with unlisted(trash / "docs"):
+        with pytest.raises(OSError):
+            moy_carts.prune_trash(root, keep=2)
+        with pytest.raises(OSError):
+            moy_carts.empty_trash(root)
+    assert moy_carts.trash_list(root) == had
+    moy_carts.prune_trash(root, keep=2)
+    assert moy_carts.trash_list(root) == had[:2]
 
 
 def test_the_browser_s_error_numbers_become_the_store_s():

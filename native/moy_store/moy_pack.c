@@ -48,7 +48,22 @@ typedef struct {
     int history;
     int rc;
     uint8_t *buf;               // CHUNK bytes: every file passes through it
+    moy_pack_unread_fn unread;  // told of what would not read, or NULL: an error
+    void *ctx;
 } zw_t;
+
+// What `rel` would not read with, `rc`, as the archive takes it: nothing there
+// is nothing to pack, and no memory is no word on the medium.
+static int skipped(zw_t *z, const char *rel, int rc) {
+    if (moy_vol_absent(rc)) {
+        return 0;
+    }
+    if (z->unread == NULL || rc == MOY_ENOMEM) {
+        return rc;
+    }
+    z->unread(z->ctx, rel);
+    return 0;
+}
 
 static void le16(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v;
@@ -151,8 +166,9 @@ static int stream_file(const char *path, uint8_t *buf, uint32_t cap, uint32_t *c
 // its bytes -- so a file of any size costs the archive one CHUNK.
 static int add_file(zw_t *z, const char *path, const char *rel) {
     uint32_t crc = 0, size = 0;
-    if (stream_file(path, z->buf, (uint32_t)-1, &crc, NULL, &size) != 0) {
-        return 0;                       // an unreadable file: left out
+    int crc_rc = stream_file(path, z->buf, (uint32_t)-1, &crc, NULL, &size);
+    if (crc_rc != 0) {
+        return skipped(z, rel, crc_rc);
     }
     if (z->len == z->cap) {
         size_t cap = z->cap ? z->cap * 2u : 16u;
@@ -201,8 +217,10 @@ static int walk(zw_t *z, const char *path, const char *rel, int depth) {
     moy_vol_t v;
     const char *rest;
     ls_t l = { &z->a, NULL, NULL, 0, 0 };
-    if (moy_vol_at(path, &v, &rest) != 0 || moy_vol_list(&v, rest, ls_add, &l) != 0) {
-        return 0;
+    int lrc = moy_vol_at(path, &v, &rest);
+    lrc = lrc ? lrc : moy_vol_list(&v, rest, ls_add, &l);
+    if (lrc != 0) {
+        return skipped(z, rel, lrc);
     }
     sort(&l);
     for (size_t i = 0; i < l.len; i++) {
@@ -224,7 +242,7 @@ static int walk(zw_t *z, const char *path, const char *rel, int depth) {
 
 int moy_pack(const char *cart, const char *folder, const char *dest, int history) {
     const char *all[1] = { "" };
-    return moy_pack_paths(cart, all, 1, folder, dest, history);
+    return moy_pack_paths(cart, all, 1, folder, dest, history, NULL, NULL);
 }
 
 // One member of `moy_pack_paths`: the folder or file `rel` under `base`.
@@ -237,8 +255,9 @@ static int add_member(zw_t *z, const char *base, const char *rel, const char *fo
         return MOY_ENOMEM;
     }
     moy_vol_stat_t st;
-    if (moy_fs_stat(p, &st) != 0) {
-        return 0;                       // an absent member: left out
+    int src = moy_fs_stat(p, &st);
+    if (src != 0) {
+        return skipped(z, r, src);
     }
     return st.is_dir ? walk(z, p, r, 0) : add_file(z, p, r);
 }
@@ -248,13 +267,15 @@ int moy_pmem_settle(const char *path);
 #pragma weak moy_pmem_settle
 
 int moy_pack_paths(const char *base, const char *const *rels, size_t n, const char *folder,
-                   const char *dest, int history) {
+                   const char *dest, int history, moy_pack_unread_fn unread, void *ctx) {
     if (moy_pmem_settle != NULL) {
         moy_pmem_settle(base);      // the files carry the cart's newest pmem
     }
     zw_t z;
     memset(&z, 0, sizeof z);
     z.history = history;
+    z.unread = unread;
+    z.ctx = ctx;
     moy_vol_t v;
     const char *rest;
     int rc = moy_vol_at(dest, &v, &rest);

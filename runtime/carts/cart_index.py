@@ -191,7 +191,7 @@ except ImportError:  # pragma: no cover
     _io = None
 
 from ticks import _ticks_ms, _ticks_diff
-from moy_store_base import (_sibling_path, _is_dir, COVER_MAX_BYTES,
+from moy_store_base import (_gone, _sibling_path, _is_dir, COVER_MAX_BYTES,
                             builtin_ns, cart_path, api_above, api_text,
                             needs_why)  # noqa: F401 -- Get Carts' line, beside newer_why
 from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
@@ -1300,10 +1300,10 @@ def recover_steps(root):
         yield
         p = base + "/" + n
         if n.endswith(".old"):
-            if not _exists(cart_path(root, n[:-4])):
+            if _gone(cart_path(root, n[:-4])):
                 os.rename(p, cart_path(root, n[:-4]))
                 _log("put back %s" % n[:-4])
-            else:
+            elif _exists(cart_path(root, n[:-4])):
                 yield from discard_steps(p, base + "/" + n[:-4] + ".gone")
         elif _is_dir(p):
             yield from rmtree_steps(p)

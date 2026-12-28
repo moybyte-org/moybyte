@@ -56,6 +56,7 @@ _JTEXT = c.CFUNCTYPE(None, c.c_void_p, c.c_char_p, c.c_void_p, c.c_size_t)
 
 _CATFN = c.CFUNCTYPE(c.c_int, c.c_void_p, c.POINTER(_Entry))
 _LOADFN = c.CFUNCTYPE(c.c_int, c.c_void_p, c.POINTER(_Cart))
+_UNREAD = c.CFUNCTYPE(None, c.c_void_p, c.c_char_p)
 _NOTE = c.CFUNCTYPE(None, c.c_void_p, c.c_char_p, c.c_char_p, c.c_char_p)
 
 _SIGS = (
@@ -130,7 +131,7 @@ _SIGS = (
 )
 # The archive's rows: the part the inflater builds (moy_ufiles_binding.part).
 _PACK_SIGS = (
-    ("moy_pack_paths", [_P, c.POINTER(_P), _S, _P, _P, c.c_int], c.c_int),
+    ("moy_pack_paths", [_P, c.POINTER(_P), _S, _P, _P, c.c_int, _UNREAD, c.c_void_p], c.c_int),
     ("moy_unpack_all", [_P, _P, _P, _S, c.c_int], c.c_int),
     ("moy_adopt", [_P, _P], c.c_int),
     ("moy_seed_inflate", [_P, _S, _PB], c.c_int),
@@ -592,11 +593,15 @@ def binding():
         b = name.encode("utf-8", "surrogateescape")
         return bool(_lib().moy_store_skip(b, len(b), 1 if history else 0))
 
-    def pack_paths(base, rels, folder, dest, history):
+    def pack_paths(base, rels, folder, dest, history, unread=None):
         rels = [r.encode("utf-8", "surrogateescape") for r in rels]
         arr = (_P * max(1, len(rels)))(*rels)
         rc = _pack_lib().moy_pack_paths(_path(base), arr, len(rels), folder.encode(),
-                                        _path(dest), 1 if history else 0)
+                                        _path(dest), 1 if history else 0,
+                                        _UNREAD() if unread is None else _UNREAD(
+                                            lambda _ctx, rel: unread.append(
+                                                rel.decode("utf-8", "surrogateescape"))),
+                                        None)
         if rc < 0:
             _raise(-rc)
         return rc

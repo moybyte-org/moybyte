@@ -694,12 +694,11 @@ static int kind_item(int kind, const char *n, size_t nl, int dir, size_t *keep) 
 
 // The kind's items in `dir` with their mtimes from its listing,
 // sorted newest first, each entry's kind `kind`.
-static int kind_entries(const char *dir, int kind, entries_t *out) {
+static int kind_entries(const char *dir, int kind, entries_t *out, int *missing) {
     entries_t raw;
-    int missing;
     memset(out, 0, sizeof *out);
-    int rc = list_dir(dir, &raw, &missing);
-    if (rc != 0 || missing) {
+    int rc = list_dir(dir, &raw, missing);
+    if (rc != 0 || *missing) {
         return rc;
     }
     for (size_t i = 0; i < raw.n && rc == 0; i++) {
@@ -861,7 +860,8 @@ int moy_uf_list(const char *root, const char *kind, moy_buf_t *out,
         if (d == NULL) {
             return MOY_ENOMEM;
         }
-        rc = kind_entries(d, k, &es);
+        int missing;
+        rc = kind_entries(d, k, &es, &missing);
         str_free(d);
     }
     if (rc == 0) {
@@ -1598,7 +1598,10 @@ static int order_apply(const char *root, entries_t *es) {
     return 0;
 }
 
-static int trash_entries(const char *root, entries_t *out) {
+// The trash's items, newest first. `unread`: the errno value of a folder
+// there that would not list, whose items are not among them, else 0.
+static int trash_entries(const char *root, entries_t *out, int *unread) {
+    *unread = 0;
     memset(out, 0, sizeof *out);
     for (int k = 0; k < MOY_UF_KINDS; k++) {
         char *d = trash_dir(root, k);
@@ -1607,8 +1610,11 @@ static int trash_entries(const char *root, entries_t *out) {
             entries_free(out);
             return MOY_ENOMEM;
         }
-        int rc = kind_entries(d, k, &es);
+        int missing, rc = kind_entries(d, k, &es, &missing);
         str_free(d);
+        if (missing && !moy_vol_absent(missing)) {
+            *unread = missing;
+        }
         for (size_t i = 0; i < es.n && rc == 0; i++) {
             rc = entries_add(out, es.e[i].name, strlen(es.e[i].name), es.e[i].mtime, k);
         }
@@ -1652,9 +1658,14 @@ static int order_note(const char *root, int k, const char *name) {
     }
     int rc = moy_vol_at(path, &v, &rest);
     entries_t es = { 0 };
+    int unread = 0;
     int whole = rc == 0 && moy_vol_stat(&v, rest, &st) == 0 && st.size > ORDER_MAX;
     if (whole) {
-        rc = trash_entries(root, &es);
+        rc = trash_entries(root, &es, &unread);
+        if (rc == 0 && unread) {        // its items' lines stay: the note goes after them
+            entries_free(&es);
+            whole = 0;
+        }
     }
     rc = rc ? rc : moy_vol_open(&v, rest, whole ? MOY_VOL_WRITE : MOY_VOL_APPEND, &f);
     if (rc == 0) {
@@ -1675,7 +1686,7 @@ int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count) {
     out->n = 0;
     *count = 0;
     entries_t es;
-    int rc = trash_entries(root, &es);
+    int unread, rc = trash_entries(root, &es, &unread);
     if (rc == 0) {
         rc = pack(&es, 1, out, count);
         entries_free(&es);
@@ -1703,6 +1714,9 @@ static int prune_but(const char *root, uint32_t keep, int kk, const char *name) 
         if (rc != 0) {
             return rc;
         }
+        if (missing && !moy_vol_absent(missing)) {
+            return missing;             // which items are the oldest is not known
+        }
         total += raw.n;
         entries_free(&raw);
     }
@@ -1713,9 +1727,10 @@ static int prune_but(const char *root, uint32_t keep, int kk, const char *name) 
         return 0;
     }
     entries_t es;
-    int rc = trash_entries(root, &es);
-    if (rc != 0) {
-        return rc;
+    int unread, rc = trash_entries(root, &es, &unread);
+    if (rc != 0 || unread) {
+        entries_free(&es);
+        return rc ? rc : unread;
     }
     for (size_t i = keep; i < es.n; i++) {
         if (name == NULL || es.e[i].kind != kk || strcmp(es.e[i].name, name) != 0) {

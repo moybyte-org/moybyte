@@ -585,30 +585,62 @@ _S_IFDIR = 0x4000
 _S_IFREG = 0x8000
 
 
+def _scan(path):
+    try:
+        it = os.ilistdir(path) if path else os.ilistdir()
+    except AttributeError:                 # CPython: scandir says the same
+        with os.scandir(path or ".") as it:
+            return {e.name: e.is_dir() for e in it}
+    names = {}
+    for e in it:
+        kind = e[1]
+        if kind == _S_IFDIR or kind == _S_IFREG:
+            names[e[0]] = kind == _S_IFDIR
+        else:                              # a listing that does not say (DT_UNKNOWN)
+            names[e[0]] = _is_dir(path + "/" + e[0] if path else e[0])
+    return names
+
+
 def _listing(path):
     """The folder at `path` as {name: is_dir}, or None when it will not list.
     "" is the working directory."""
     try:
-        it = os.ilistdir(path) if path else os.ilistdir()
-    except AttributeError:                 # CPython: scandir says the same
-        try:
-            with os.scandir(path or ".") as it:
-                return {e.name: e.is_dir() for e in it}
-        except OSError:
-            return None
+        return _scan(path)
     except OSError:
         return None
-    names = {}
+
+
+ENOENT = (2, 44)         # 44 where Python's own `open` raises the browser's number
+
+
+def missing(exc):
+    """True for the one read error that says nothing was ever saved. Any
+    other (a card's error, no memory for the open) says nothing of the file,
+    and a caller that takes it for an empty one saves its change over all of
+    it: whoever reads a store to write it back lets such an error out."""
+    return bool(exc.args) and exc.args[0] in ENOENT
+
+
+def _names(path):
+    """`_listing`, for whoever deletes, replaces or copies by what a folder
+    does NOT hold: {} where there is no folder, and the OSError of one that
+    will not list, which is no empty folder (a damaged card)."""
     try:
-        for e in it:
-            kind = e[1]
-            if kind == _S_IFDIR or kind == _S_IFREG:
-                names[e[0]] = kind == _S_IFDIR
-            else:                          # a listing that does not say (DT_UNKNOWN)
-                names[e[0]] = _is_dir(path + "/" + e[0] if path else e[0])
-    except OSError:
-        return None
-    return names
+        return _scan(path)
+    except OSError as exc:
+        if missing(exc):
+            return {}
+        raise
+
+
+def _gone(path):
+    """Whether a lookup finds nothing at `path`; one that fails finds no
+    such thing."""
+    try:
+        os.stat(path)
+    except OSError as exc:
+        return missing(exc)
+    return False
 
 
 def _plain(name):

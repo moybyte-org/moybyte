@@ -39,7 +39,8 @@ int moy_seed_version(const char *d, int64_t *ver);
 // keeps (the kid's pmem.bin and config.json, their backups, and the manifest,
 // which the seed replaces last, so a cut re-seed still reads as the older
 // version), and one whose manifest does not read (a seed a power cut stopped:
-// nothing in it is the kid's) is removed. The one version rule every seed
+// nothing in it is the kid's) is removed. One the medium would not read (a
+// damaged card, no memory) is left as it is. The one version rule every seed
 // goes through: moy_seed_write's, and seed_folders' on every tier.
 int moy_seed_room(const char *d, int64_t ver);
 

@@ -23,16 +23,21 @@
 #include "moy_fs.h"
 
 // The cart folder at `cart` written to `dest` as an archive whose entries sit
-// under `folder`: the number of files, or a negative errno value.
+// under `folder`: the number of files, or a negative errno value, that of a
+// file or a folder there that would not read among them.
 int moy_pack(const char *cart, const char *folder, const char *dest, int history);
 
 // The members `rels` (each a folder or a file, a path relative to `base`; ""
 // is `base` itself) written to `dest` as one archive whose entries sit under
 // `folder`, each member's own path kept: the number of files, or a negative
-// errno value. An absent member is left out. The store's backup archive
-// (runtime/carts/moy_backup.py) is this over the store's layout.
+// errno value. An absent member is left out. A file or a folder that is there
+// and would not read (a damaged card) ends the archive with its error, or with
+// `unread` given is named to it, by its path in the archive, and left out. The
+// store's backup archive (runtime/carts/moy_backup.py) is this over the store's
+// layout.
+typedef void (*moy_pack_unread_fn)(void *ctx, const char *rel);
 int moy_pack_paths(const char *base, const char *const *rels, size_t n, const char *folder,
-                   const char *dest, int history);
+                   const char *dest, int history, moy_pack_unread_fn unread, void *ctx);
 
 // The archive at `archive` unpacked into the folder `dest` (made): the number
 // of files, or a negative errno value (EINVAL: no archive). `top` gets the
