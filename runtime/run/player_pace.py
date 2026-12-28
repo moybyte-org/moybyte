@@ -21,6 +21,7 @@ import moybyte as _moybyte
 import scheduler as _scheduler
 import moy_play as _moy_play
 import app_perms as _perms
+from devices import REMOTE as _REMOTE
 from audio_session import native as _audio_native
 from ticks import _ticks_ms, _ticks_diff, _ticks_add
 # The kernel's frame loop (native/moy_kernel), on a tier whose frames are the
@@ -356,12 +357,16 @@ class Pace:
         WM has no rect for it yet (`play_viewport`: a game full screen on the
         desk before the glass around it is still, a window, a cart's view),
         `_front_want` stays up and the console's next frames ask again
-        (`front_again`); a bind the kernel then refuses asks no more until
+        (`front_again`), as they do while a computer is signed in over SSH,
+        whose mark is the console's to draw; a bind the kernel then refuses asks no more until
         the next start or resume."""
         pl = self.pl
         pl._front_want = False
         if (pl.play is None or pl._tool or pl.cart_error is not None
                 or not (pl.verdict and (pl.verdict[1] or pl.verdict[2] == "native"))):
+            return False
+        if _REMOTE[0]:
+            pl._front_want = True       # the console's frame draws the remote mark
             return False
         ws = pl.ws
         bind = getattr(ws, "front_bind", None)

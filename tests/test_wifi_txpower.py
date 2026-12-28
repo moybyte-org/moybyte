@@ -51,6 +51,37 @@ def _walk(lib, start, reasons):
     return seen
 
 
+def test_the_log_says_a_loss_its_signal_and_an_absence_ever_more_rarely(lib):
+    def line(since, why, rssi):
+        b = ctypes.create_string_buffer(80)
+        n = lib.moy_net_host_lost_line(b, 80, since, why, rssi)
+        assert n == len(b.value)
+        return b.value.decode()
+    assert line(0, BEACON, -71) == "Wi-Fi lost, reason 200, last signal -71 dBm"
+    assert line(300000, NO_AP, -71) == "Wi-Fi away for 5 min, reason 201, last signal -71 dBm"
+    assert line(0, NO_AP, 0) == "Wi-Fi lost, reason 201"
+    assert len(line(0xFFFFFFFF, 255, -126)) < 80
+
+    said, at = 0, []
+    for t in range(0, 6 * 3600000, 8000):               # a retry every 8 s, six hours
+        if lib.moy_net_host_say_due(t, said):
+            said = t
+            at.append(round(t / 60000))
+    # Each a retry late at most: 5 min, doubled to an hour, then hourly.
+    want = [5, 10, 20, 40, 80, 140, 200, 260, 320]
+    assert len(at) == len(want) and all(0 <= g - w <= 2 for g, w in zip(at, want)), at
+
+
+def test_a_scan_that_did_not_run_is_no_empty_street(lib):
+    """moy_net.wifi_scan's answers: a count, none among them, only from a scan
+    that ran to its end; the radio down, or busy with its joins, is an errno."""
+    count, errno_ = lib.moy_net_host_scan_count, lib.moy_net_host_scan_errno
+    assert count(0, 0) == 0 and count(4, 0) == 4 and count(4, 1) == 4
+    assert [errno_(n) for n in (0, 4)] == [0, 0]
+    assert errno_(count(0, 1)) == 16                    # EBUSY: each one was cut short
+    assert errno_(-1) == 100 and errno_(-4) == 5        # ENETDOWN, EIO
+
+
 def test_full_power_is_the_first_try_with_nothing_remembered(lib):
     t = _table(lib)
     assert _recall(lib, t, "home") == 0

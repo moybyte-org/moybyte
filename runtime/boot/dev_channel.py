@@ -75,6 +75,8 @@ only tools/push_cart.py builds one -- and `moy-rescan` says so in a
 `moy-note` line the tool shows to the person pushing.
 """
 
+import io
+
 from ticks import _ticks_diff, _ticks_ms
 # each subsystem's words
 import devch_input
@@ -1404,6 +1406,17 @@ def boot_play_parts(t):
     out["fps"] = out["fps"] / 10
     return out
 
+class _Reply(io.IOBase):
+    """The prints of one line, kept: `DevChannel.answer`'s."""
+
+    def __init__(self):
+        self.parts = []
+
+    def write(self, b):
+        self.parts.append(b.encode() if isinstance(b, str) else bytes(b))
+        return len(b)
+
+
 class DevChannel:
     """Line commands over USB-CDC stdin, read one byte at a time.
 
@@ -1501,6 +1514,7 @@ class DevChannel:
     def __init__(self, ws, pointer, extra=None, env=None):
         self.pointer = pointer
         self._ws = ws
+        ws.devch = self         # remote_dev.py reaches it from an SSH session
         self.quit = False       # `quit` asked for the REPL; the loop ends
         self.raw = 0            # bytes taken by `recv`, around the line reader
         self.rx = 0             # bytes `recv` and `moy-put` read off the stream
@@ -1552,6 +1566,32 @@ class DevChannel:
             _loop.devch_budget(MOY_PUT_BYTES_PER_FRAME if self._put is not None
                                else SERIAL_BYTES_PER_FRAME)
         return self.quit
+
+    def answer(self, ws, line):
+        """`line` run with what the channel prints for it handed back, as
+        bytes, in place of the console's line (runtime/shell/remote_dev.py)."""
+        import sys
+        reply = _Reply()
+        print_ = print
+
+        def say(*args, **kw):
+            kw.setdefault("file", reply)
+            print_(*args, **kw)
+        mods = (sys.modules[__name__], devch_input, devch_audio, devch_links)
+        env = self.env
+        self.env = dict(env)
+        self.env["print"] = say
+        for m in mods:
+            m.print = say
+        try:
+            self.run(ws, line)
+        except Exception as exc:  # noqa: BLE001 -- as `word`'s
+            say("REMOTE ERR %s: %s" % (type(exc).__name__, exc))
+        finally:
+            self.env = env
+            for m in mods:
+                del m.print
+        return b"".join(reply.parts)
 
     @property
     def armed(self):

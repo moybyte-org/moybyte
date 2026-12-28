@@ -18,7 +18,7 @@ board, storage, battery, App permissions, Achievements, Licences and the System 
 desk, its harmless rows and Grown-up desk alone (`settings_rows.rows_page`). Brightness is the
 panel light's (the idle ladder's top, `IdleLadder.brightness`); Name stores
 a value nothing applies yet. The Wi-Fi panel, the Bluetooth picker, the
-time zones, the paired browsers, the last crash record, the USB drive, the Console password
+time zones, the paired browsers, the Computers SSH lets in, the last crash record, the USB drive, the Console password
 (runtime/system/password_ui.py), Services (runtime/system/services_ui.py), App permissions
 (runtime/system/perms_ui.py), Achievements (runtime/system/achievements_ui.py),
 Licences (runtime/system/about_ui.py), the System log
@@ -49,6 +49,7 @@ pointer this layer is routed.
 from widgets import rect_in as _rect_in
 import layout_base as _lb
 from crash_guard import clear_core_dump, core_dump, crash_available, crash_lines, last_crash
+import ssh_computers as _pcs
 import ssh_service as _ssh
 from layers import Layer
 from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_level, version_words, board_name
@@ -84,7 +85,7 @@ _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
                 "permissions": "App permissions", "password": "Console password",
-                "services": "Services", "setup": "Set up"}
+                "services": "Services", "computers": "Computers", "setup": "Set up"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -245,7 +246,7 @@ class SettingsLayer(Layer):
         # Access's rows: the password set or not, the services on, read at
         # each opening of Settings and each close of their pages; `pw_gen`
         # moves at every save and removal of the password
-        self._pw_word = self._svc_word = ""
+        self._pw_word = self._svc_word = self._pc_word = ""
         self.pw_gen = 0
         # About's pages (docs/history/look_2026-10.md step 32): Achievements, and
         # Licences with a licence's text a page under it
@@ -692,12 +693,14 @@ class SettingsLayer(Layer):
         while it runs. A service with no polled scan answers at once."""
         ws = self.ws
         w = self._wifi.station()
+        known = []
         try:
+            known = list(w.known())
             poll = getattr(w, "scan_poll", None)
             nets = poll() if poll is not None else w.scan()
             if nets is None:
                 return
-            self.wifi_known = known = list(w.known())
+            self.wifi_known = known
             heard = [n[0] for n in nets]
             # A saved network the scan did not hear is listed last, its signal
             # None: one far off is missed by some scans, and it can be joined
@@ -709,8 +712,9 @@ class SettingsLayer(Layer):
             elif self.wifi_msg == WIFI_LOOKING:
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
-            self.wifi_nets = []
-            self.wifi_msg = "Can't scan: " + str(exc)
+            self.wifi_known = known         # joined and forgotten without a scan
+            self.wifi_nets = [(k, None, False) for k in known]
+            self.wifi_msg = "Can't scan: " + str(exc.args[-1] if exc.args else exc)
         self.wifi_scanning = False
         if self.wifi_sel >= len(self.wifi_nets):
             self.wifi_sel = max(0, len(self.wifi_nets) - 1)
@@ -966,11 +970,13 @@ class SettingsLayer(Layer):
 
     def _read_access(self):
         """The Console password and Services rows' words."""
-        import ssh_service
         import console_services
-        self._pw_word = "Set" if ssh_service.is_set(self.ws) else "Not set"
+        self._pw_word = "Set" if _ssh.is_set(self.ws) else "Not set"
         n = console_services.count_on(self.ws)
         self._svc_word = "%d on" % n if n else "None on"
+        if _ssh.available():
+            asked, n = len(_pcs.waiting(self.ws)), len(_pcs.keys(self.ws))
+            self._pc_word = "%d asking" % asked if asked else str(n) if n else "None"
 
     def _pw_done(self, what):
         self.pw_gen += 1
@@ -996,6 +1002,12 @@ class SettingsLayer(Layer):
 
     def _access_close(self):
         self._read_access()
+
+    def _pc_open(self, _pid=None):
+        self.pages.open("computers")
+
+    def _pc_page(self):
+        self._hosted("computers")
 
     def _paired_open(self, _pid=None):
         self.pages.open("paired")
@@ -1159,6 +1171,8 @@ class SettingsLayer(Layer):
             # console serves asks that console's, `InstallServer.locked`)
             rows = rows + (("password", "CONSOLE PASSWORD", "page"),)
         rows = rows + (("services", "SERVICES", "page"),)
+        if own_pw and _ssh.available():
+            rows = rows + (("computers", "COMPUTERS", "page"),)     # who SSH lets in by a key
         if web:
             # The BROWSER CONSOLE (#197, #256): serve the console's page from
             # this board in the background, so a browser on the same network
@@ -1699,6 +1713,7 @@ _PAGES = {
     "tz": ("tz", _L._tz_open, None, _L._tz_page, "tz", None),
     "paired": ("paired", _L._paired_open, _L._paired_close, _L._paired_page,
                "paired", None),
+    "computers": ("computers", _L._pc_open, _L._access_close, _L._pc_page, "computers", None),
     "usb": ("usb", _L._usb_open, None, _L._usb_draw, "usb_drive", _L._usb_on),
     "achievements": ("about", _L._ach_open, None, _L._ach_draw, "achievements",
                      lambda sl: sl.achievements.back()),

@@ -14,6 +14,7 @@ FLASH = re.compile(r"\besp_(?:partition_(?:read|write|erase)\w*|flash_\w+|ota_(?
 USES_FLASH = {
     "native/moy_store/moy_kvfs.c": "reads through a map; a write hops off a PSRAM stack (moy_kvfs_raw)",
     "native/moy_kernel/moy_loop_board.c": "the loop's task: a new image confirmed",
+    "native/moy_kernel/moy_trial_board.c": "a trial's end: its own task's internal stack, or the VM's",
     "native/moy_net/moy_net_port.c": "an update: the VM's task, or the recovery floor's",
 }
 

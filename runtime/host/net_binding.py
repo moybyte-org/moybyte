@@ -126,6 +126,10 @@ _SIGS = (
     ("moy_net_host_use_stored", [_Z, _Z], _I),
     ("moy_net_host_remember", [_I, _P, _Z, _P, _Z], _I),
     ("moy_net_host_txp_start", [ctypes.c_uint], ctypes.c_uint),
+    ("moy_net_host_say_due", [ctypes.c_uint32, ctypes.c_uint32], _I),
+    ("moy_net_host_lost_line", [ctypes.c_char_p, _Z, ctypes.c_uint32, _I, _I], _I),
+    ("moy_net_host_scan_count", [_I, _I], _I),
+    ("moy_net_host_scan_errno", [_I], _I),
     ("moy_net_host_txp_next", [_I, ctypes.c_uint, _I, _I], ctypes.c_uint),
     ("moy_net_host_txp_table_size", [], _Z),
     ("moy_net_host_txp_recall", [ctypes.c_void_p, _P], ctypes.c_uint),
@@ -143,6 +147,7 @@ _SIGS = (
     ("moy_ota_canonical_installer", [_P, _Z, ctypes.c_void_p, _Z], _Z),
     ("moy_ota_judge", [_P, _Z, _P, _I, ctypes.c_void_p, _I,
                        ctypes.c_void_p, _Z], _I),
+    ("moy_ota_layout", [ctypes.c_void_p], _I),
     ("moy_ota_judge_c6", [_P, _Z, _I, ctypes.c_void_p, _I, ctypes.c_void_p, _Z],
      _I),
     ("moy_ota_judge_installer", [_P, _Z, _I, ctypes.c_void_p, _I, ctypes.c_void_p, _Z],
@@ -725,6 +730,12 @@ def ota_judge(text, board, require_sig, keys=None):
     if rc is None:
         return "no usable key"
     return None if rc == 0 else why.value.decode("utf-8")
+
+
+def ota_layout():
+    """The table's id (`moy_table_host`), None with none written."""
+    out = ctypes.create_string_buffer(65)
+    return out.value.decode() if _lib().moy_ota_layout(out) == 0 else None
 
 
 def ota_judge_c6(text, require_sig, keys=None):

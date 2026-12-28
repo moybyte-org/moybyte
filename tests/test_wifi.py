@@ -918,6 +918,40 @@ def test_the_polled_scan_answers_none_until_the_radio_ends_it(tmp_path):
     assert dev.scan_poll() == [("Home", 100, True)]
 
 
+def test_a_scan_that_did_not_run_says_why_in_the_panel(tmp_path):
+    """The radio off, or busy with its joins, is no empty street: the service
+    raises, a cart's scan() stays a list, and Settings says it and keeps the
+    saved networks to join."""
+    from runtime import moy_carts
+    from ws_helpers import build_ws
+
+    class _Off(_Station):
+        errno = 100
+
+        def scan_poll(self):
+            raise OSError(self.errno)
+
+        scan = scan_poll
+
+    st = _Off()
+    dev, carts = _device_wifi(tmp_path, st)
+    moy_carts.remember_wifi("Home", "pw", carts)
+    with pytest.raises(OSError) as e:
+        dev.scan_poll()
+    assert e.value.args == (100, "the radio is off")
+    assert dev.scan() == []
+
+    ws = build_ws(tmp_path / "ws")
+    ws.wifi = dev
+    ws.open_settings()
+    sl = ws.settings_layer
+    for st.errno, words in ((100, "the radio is off"),
+                            (16, "the radio is busy joining a network"), (5, "error 5")):
+        sl._wifi_rescan()
+        assert not sl.wifi_scanning and sl.wifi_msg == "Can't scan: " + words
+        assert sl.wifi_nets == [("Home", None, False)]
+
+
 def test_autoconnect_asks_for_the_last_joined_network_and_returns(tmp_path, monkeypatch):
     from runtime import moy_carts
     clock = _Clock()

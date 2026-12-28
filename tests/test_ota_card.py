@@ -259,7 +259,6 @@ class World:
         return True
 
     def os(self):
-        import moy_ota_card
         if self.slot.bad == EARLY:
             raise Reset
         self._kernel()
@@ -273,7 +272,7 @@ class World:
         self.kernel.moy_boot_proven(ctypes.byref(self.rtc))
         u = types.SimpleNamespace(_with_sd=lambda fn: fn(), board=lambda: "guition_p4",
                                   keys=lambda: TEST_KEYS)
-        images = moy_ota_card.CardImages(u, files=Files(self))
+        images = self.images(u, files=Files(self))
         images._elf = self.slot.elf
         if self.pending == self.slot.name and self.knows(self.slot):
             images.tidy()                       # boot_check's "rolled_back"
@@ -328,12 +327,33 @@ class World:
         return self.card.get("cur.bin"), self.card.get("cur.json")
 
 
+@pytest.fixture(params=["images", "trial"])
+def wired(request, monkeypatch):
+    """The object a board wires: its card images alone, or `trial`, the
+    moy_ota_trial.Trial that is them too, with none on."""
+    for name in ("moy_ota_card", "moy_ota_trial"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+
+    def images(u, files):
+        import moy_ota_card
+        import moy_ota_trial
+        if request.param == "images":
+            return moy_ota_card.CardImages(u, files=files)
+        return moy_ota_trial.Trial(u, kernel=types.SimpleNamespace(trial=lambda: (0,) * 8), files=files)
+    yield images
+    for name in ("moy_ota_card", "moy_ota_trial"):
+        sys.modules.pop(name, None)
+
+
 @pytest.fixture(params=["installer", "field-installer"])
-def world(lib, monkeypatch, request):  # noqa: F811
+def world(lib, monkeypatch, request, wired):  # noqa: F811
     monkeypatch.setitem(sys.modules, "moy_net", nb)
-    monkeypatch.delitem(sys.modules, "moy_ota_card", raising=False)
-    yield lambda **kw: World(lib, field=request.param != "installer", **kw)
-    sys.modules.pop("moy_ota_card", None)
+
+    def make(**kw):
+        w = World(lib, field=request.param != "installer", **kw)
+        w.images = wired
+        return w
+    return make
 
 
 RUNS = [(BAD, OLD), (GOOD, GOOD), (WORSE, GOOD), (BAD, GOOD), (NEXT, NEXT), (WORSE, NEXT)]

@@ -37,6 +37,7 @@ Re-baselining is a deliberate act, same switch as the shell goldens:
         tests/test_settings_layer_pixels.py -p no:xdist
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -168,8 +169,15 @@ class _SshServer(object):
     def in_session(self):
         return False
 
+    signed_in = in_session
+
     def stats(self):
         return (0, 0, 0, 0, 0, 0, 0, self.on)
+
+
+# two public keys of nobody's: the type's blob over 32 bytes of one value
+_PUBLIC = [base64.b64encode(b"\0\0\0\x0bssh-ed25519\0\0\0 " + bytes([v]) * 32).decode()
+           for v in (1, 2)]
 
 
 def _access(ws, sl, page, out):
@@ -178,6 +186,7 @@ def _access(ws, sl, page, out):
     server) and an app's service (Moy Mesh on the stand-in radio), with no
     password and then with one."""
     import password_ui as pw
+    import ssh_computers
     import ssh_service
     import uitree as ui
     from runtime.host import lora_sim
@@ -220,7 +229,22 @@ def _access(ws, sl, page, out):
         sl.open_page("services")
         out["services"] = page(sl._sub)
         sl.close_page()
+        sl.open_page("computers")
+        out["computers_none"] = page(sl._sub)
+        sl.close_page()
+        for n, name in enumerate(("nora@workshop", "old laptop")):
+            ssh_computers.ask(ws, "ssh-ed25519 %s %s" % (_PUBLIC[n], name))
+        ssh_computers.admit(ws, ssh_computers.waiting(ws)[1][0])
+        ssh_computers.set_dev(ws, True)
+        sl.open_page("computers")
+        out["computers"] = page(sl._sub)
+        sl.close_page()
     finally:
+        ssh_computers.set_dev(ws, False)
+        for name in (ssh_computers.KEYS, ssh_computers.NEW_KEYS):
+            path = ssh_service._path(ws, name)
+            if os.path.exists(path):
+                os.remove(path)
         ssh_service.set_password(ws, None)
         ssh_service._N = real
         lora_sim.remove()

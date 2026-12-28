@@ -159,6 +159,21 @@ def test_a_scan_is_asked_and_polled_never_waited(tmp_path, clock):
     assert radio.scans == 1 and not w.busy()
 
 
+def test_a_scan_the_radio_did_not_run_leaves_the_last_ones_networks(tmp_path, clock):
+    w, radio, _ = _board(tmp_path, clock)
+    w.request({"action": "scan"})
+    _run(w, clock, 600)
+
+    def busy(wait=True):
+        raise OSError(16)
+    radio.wifi_scan = busy
+    w.request({"action": "scan"})
+    _run(w, clock, 600)
+    doc = json.loads(w.answer())
+    assert not doc["scanning"] and doc["scan_id"] == 2 and not w.busy()
+    assert [n[0] for n in doc["nets"]] == [HOME, RPT]
+
+
 def test_a_scan_keeps_the_strongest_and_the_saved_and_gives_them_back(tmp_path, clock):
     """What a scan leaves in the board's heap is bounded, and goes when the
     panel's asks stop (zero_host, THE HEAP'S SHAPE)."""

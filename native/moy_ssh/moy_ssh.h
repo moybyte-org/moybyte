@@ -25,9 +25,16 @@
 //   password          the record, one line; none, an empty file or a record
 //                     of another form: no SSH
 //   ssh               `key = value` lines, sshd_config-like: `password_auth =
-//                     no` turns passwords off (keys still sign in)
+//                     no` turns passwords off (keys still sign in),
+//                     `from_outside = yes` serves a public address too
 //   authorized_keys   OpenSSH's format, a key a line (ssh-copy-id writes it)
 //   ssh_host_key      the host key, made at the first setup
+//
+// FROM WHERE. A connection from an address no private network holds
+// (moy_ssh_near: 10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16, the
+// loopback) is closed before the key exchange. A network a router or a VPN joins to the
+// console's is private too, so it signs in as before; what stays out is the
+// internet through a port forward, which keeps the caller's public address.
 //
 // TASKS. The server's task and the face's (native/moy_tty) never touch the
 // store or Python: what must runs on the console's task, HOPPED there
@@ -82,6 +89,12 @@ void moy_ssh_stats(moy_ssh_stats_t *out);
 // 1 while a connection is served, from its accept to its end (a takeover's
 // sign-in beside it included): the console's question, read from any task.
 int moy_ssh_in_session(void);
+// 1 while the session served has signed in, the fingerprint (`SHA256:...`) of
+// the key it signed in with in `fp`, "" for the password. Any task's.
+#define MOY_SSH_WHO 56
+int moy_ssh_who(char *fp, size_t cap);
+int moy_ssh_signed(void);
+int moy_ssh_near(uint32_t ip);
 // The store's system folder setup was given.
 const char *moy_ssh_system(void);
 

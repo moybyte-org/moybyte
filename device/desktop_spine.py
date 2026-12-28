@@ -354,7 +354,8 @@ def make_service(ws, loop):
                     print("WEB ERR %s: %s" % (type(exc).__name__, exc))
         if bits & SVC_HEALTHY:
             upd = getattr(ws, "updater", None)
-            if upd is not None:
+            trial = getattr(upd, "trial", None)
+            if upd is not None and not (trial and trial.live):   # one on trial confirms nothing
                 try:
                     upd.confirmed_by_kernel()
                     if addon is not None:

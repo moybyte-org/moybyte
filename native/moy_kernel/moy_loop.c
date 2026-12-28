@@ -93,7 +93,7 @@ static struct {
     bool slept;
     // the frame
     bool lit, capture, health_armed, measuring;
-    bool dark;                  // the ladder's panel dark: the station rests
+    bool rest;                  // the station rests: the panel dark, no computer signed in
     int light_top;              // the full rung's light, 1..255 (Brightness)
     uint32_t frames, drawn, started_at;
     uint32_t front_drawn;           // frames a kernel run in front drew
@@ -107,6 +107,8 @@ static struct {
     uint32_t up_frame[MOY_UPC_CLASSES], up_last[MOY_UPC_CLASSES], up_total[MOY_UPC_CLASSES];
     uint32_t svc_total[MOY_SVC_BITS];
     moy_idle_t idle;
+    uint32_t touched_at, played_at;     // a person's last input, a gesture's last sample (ms)
+    bool touched, played;
     heavy_t *heavy;
     struct {
         moy_loop_job_fn fn;
@@ -434,6 +436,7 @@ void moy_loop_init(const moy_loop_ops_t *ops, int fps_cap) {
     L.started_at = L.last;
     L.health_loops = 0;
     L.health_armed = false;
+    L.touched = L.played = false;
     L.capture = false;
     L.lit = false;
     L.light_top = MOY_IDLE_LIGHT_FULL;
@@ -573,6 +576,27 @@ int moy_loop_light_top(int top) {
 
 moy_idle_t *moy_loop_idle(void) {
     return &L.idle;
+}
+
+int32_t moy_loop_touched(void) {
+    if (!L.touched) {
+        return -1;
+    }
+    uint32_t ms = now_ms() - L.touched_at;
+    return ms > INT32_MAX ? INT32_MAX : (int32_t)ms;
+}
+
+// A gesture's samples are in the input table like a finger's, its last one a
+// frame after it ended.
+#define PLAYED_MS 250u
+static void note_hand(uint32_t now, bool active) {
+    if (moy_devch_gesture()) {
+        L.played = true;
+        L.played_at = now;
+    } else if (active && !(L.played && now - L.played_at < PLAYED_MS)) {
+        L.touched = true;
+        L.touched_at = now;
+    }
 }
 
 void moy_loop_count(int cls) {
@@ -793,10 +817,14 @@ void moy_match_kernel_perf(void *v, uint32_t now);
 #endif
 #pragma weak moy_match_kernel_perf
 // The station's power save is the idle ladder's alone (native/moy_net/
-// moy_net.h): modem sleep while the panel is dark, none awake. Weak, so an
-// image without the kernel's WiFi driver rests nothing.
+// moy_net.h): modem sleep while the panel is dark, none awake, and none while
+// a computer is signed in over SSH, whose every round trip a sleeping station
+// holds for a beacon. Weak, so an image without the kernel's WiFi driver
+// rests nothing, and one without SSH has nobody signed in.
 void moy_wifi_rest(bool rest);
 #pragma weak moy_wifi_rest
+int moy_ssh_signed(void);
+#pragma weak moy_ssh_signed
 
 static void account(uint32_t elapsed) {
     if (L.heavy == NULL) {
@@ -867,6 +895,7 @@ int moy_loop_step(void) {
     bool click = false, active = false;
     if (ops->inputs != NULL) {
         ops->inputs(now, &click, &active);
+        note_hand(now, active);
         mark(MOY_ST_INPUTS);
     }
     bool quit = false;
@@ -898,11 +927,12 @@ int moy_loop_step(void) {
         moy_loop_say("Moybyte power save: %s (idle %us)", moy_idle_name(L.idle.state),
                      (unsigned)moy_idle_get(&L.idle, L.idle.state));
     }
-    bool dark = L.idle.state >= MOY_IDLE_BLANK;
-    if (dark != L.dark && moy_wifi_rest != NULL) {
-        moy_wifi_rest(dark);
+    bool rest = L.idle.state >= MOY_IDLE_BLANK
+                && !(moy_ssh_signed != NULL && moy_ssh_signed());
+    if (rest != L.rest && moy_wifi_rest != NULL) {
+        moy_wifi_rest(rest);
     }
-    L.dark = dark;
+    L.rest = rest;
     mark(MOY_ST_IDLE);
     if (ops->pointer != NULL) {
         ops->pointer(now, click, io.swallow);

@@ -666,6 +666,28 @@ def test_a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board):
     a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board, glass.BOARD_DIR.name)
 
 
+# What a console decides on a store nobody set anything in: this board's spine,
+# no settings and no system folder.
+FRESH_STORE = """
+def _fresh():
+    import ssh_service as S, ssh_computers as C
+    new = type("Fresh", (), {})()
+    new.spine, new.system, new.carts_root = ws.spine, {}, "/moy/no_store_here/carts"
+    return {"ssh": S.switched_on(new), "password": S.is_set(new), "serves": S.start(new),
+            "dev": C.dev_on(new), "computers": len(C.keys(new)) + len(C.waiting(new))}
+"""
+
+
+@needs("console")
+def test_nobody_reaches_a_fresh_console_over_the_network(board):
+    """SSH and Developer access are a person's to turn on (#477): with
+    nothing set the console serves no SSH, has no password and no computer it
+    knows, and runs no `dev`."""
+    board.pyexec(FRESH_STORE, strict=True)
+    assert board.pyval("ws._g['_fresh']()", strict=True) == {
+        "ssh": False, "password": False, "serves": False, "dev": False, "computers": 0}
+
+
 @needs("console")
 def test_a_stale_handle_is_refused_loudly(board):
     stale_handle_is_refused_loudly(board)

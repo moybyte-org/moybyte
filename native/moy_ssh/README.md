@@ -92,8 +92,12 @@ reports. `firmware/esp32c3_zero/README.md` says how that board fits the rest.
 At every connection's start the server reads the store's system folder
 (`moy_ssh.h`'s SIGN-IN): `password`, the record (`$moy2$ITER$SALT$W0$L`,
 `native/moy_net/moy_seal.h`'s THE PASSWORD, checked by `moy_seal_pw_check`; no
-record, no SSH), `ssh`'s `password_auth`, and
-`authorized_keys` (ed25519 keys). Any user name is the console's one
+record, no SSH), `ssh`'s `password_auth` and `from_outside`, and
+`authorized_keys` (ed25519 keys; an option before one, `from=` or `command=`,
+is not built and holds nobody back). A public address is refused unless
+`from_outside` is `yes` (`moy_ssh.h`, FROM WHERE). The Dropbear patch tells
+`moy_ssh.c` each sign-in, by the key's fingerprint or by the password
+(`moy_ssh_signed_in`), which `moy_ssh.who()` answers while the session lasts. Any user name is the console's one
 account. In the shell `/etc` is that folder, and `/etc/dropbear`, `/.ssh`
 and the home's `.ssh` (a session's home is the user's files folder,
 `docs/os_2026-11/system.md` §4) name it too: an older ssh-copy-id installs

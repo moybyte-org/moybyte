@@ -238,8 +238,11 @@ class PageWifi:
     def _scan_poll(self):
         try:
             got = self.radio.wifi_scan(False)
-        except OSError:
-            got = []
+        except OSError as e:            # no scan: what the last one heard stands
+            print("WIFI: no scan:", e)
+            self.scan_id += 1
+            self._scan_at = None
+            return True
         if got is None:
             if ticks_diff(ticks_ms(), self._scan_at) < SCAN_MS:
                 return False

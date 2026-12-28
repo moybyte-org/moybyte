@@ -53,12 +53,15 @@ PARK_MS. A start before then cancels the wake and keeps both.
   status()                 (serving, sessions, signed in, refused) or None
   fingerprint(ws)          the host key's SHA256 fingerprint as OpenSSH prints it,
                            or None before the server first made its key
+  signed_in()              whether the connection served has signed in (allocates nothing)
   passwd(door, args)       the shell's `passwd` (runtime/shell/sh_roles.py's
                            role command, the Zero's door): its exit code.
                            It asks for the password twice, unseen
                            (moy_sh.h's secret question), or reads it from
                            stdin where the session asks nothing; never from
                            its line, which a terminal shows and keeps
+
+The computers let in by a key are a console's (ssh_computers.py).
 
 The password is kept as moy_seal.h's record (THE PASSWORD: `$moy2$ITER$SALT$
 W0$L`, PBKDF2 then SPAKE2+'s w0 and L = w1*G), made by moy_net.pw_hash, the
@@ -524,6 +527,10 @@ def in_session():
     return _N is not None and _state["serving"] and _N.in_session()
 
 
+def signed_in():
+    return _N is not None and _state["serving"] and _N.signed_in()
+
+
 def announced():
     """The name the console answers to on the network now, or None."""
     return _state["name"]
@@ -540,11 +547,23 @@ HOST_KEY = "ssh_host_key"
 _ED25519 = b"ssh-ed25519"
 
 
+def _digest(blob):
+    import hashlib
+    import binascii
+    d = binascii.b2a_base64(hashlib.sha256(blob).digest()).strip().rstrip(b"=")
+    return "SHA256:" + d.decode()
+
+
 def fingerprint(ws):
     """`SHA256:<base64>` of the host key's public half, as `ssh` prints it on
     a first connection, so a person can check they reached this console. The
     key file is Dropbear's (native/moy_ssh): the type's name, then 64 bytes,
     the private half and the public."""
+    blob = _host_blob(ws)
+    return _digest(blob) if blob is not None else None
+
+
+def _host_blob(ws):
     try:
         with open(_path(ws, HOST_KEY), "rb") as f:
             raw = f.read(128)
@@ -555,8 +574,4 @@ def fingerprint(ws):
             or raw[4:4 + n] != _ED25519 or raw[4 + n:8 + n] != (64).to_bytes(4, "big")):
         return None
     pub = raw[8 + n + 32:8 + n + 64]
-    blob = n.to_bytes(4, "big") + _ED25519 + (32).to_bytes(4, "big") + pub
-    import hashlib
-    import binascii
-    d = binascii.b2a_base64(hashlib.sha256(blob).digest()).strip().rstrip(b"=")
-    return "SHA256:" + d.decode()
+    return n.to_bytes(4, "big") + _ED25519 + (32).to_bytes(4, "big") + pub

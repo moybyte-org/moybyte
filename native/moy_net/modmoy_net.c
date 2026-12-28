@@ -785,9 +785,11 @@ static mp_obj_t mod_wifi_status(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_wifi_status_obj, mod_wifi_status);
 
-// wifi_scan(wait=True): [(ssid bytes, rssi, auth)], [] while the radio is
-// down. wifi_scan(False) never waits: None while the scan it started (or the
-// one running) has not ended, then its list.
+// wifi_scan(wait=True): [(ssid bytes, rssi, auth)], [] for a scan that ended
+// and heard nobody; OSError for one that did not run to its end
+// (moy_wifi_scan_errno: ENETDOWN with the radio down, EBUSY while its joins
+// hold it). wifi_scan(False) never waits: None while the scan it started (or
+// the one running) has not ended, then its list.
 static mp_obj_t mod_wifi_scan(size_t n_args, const mp_obj_t *args) {
     bool wait = n_args == 0 || mp_obj_is_true(args[0]);
     moy_wifi_ap_t *aps = m_new(moy_wifi_ap_t, MOY_WIFI_SCAN_MAX);
@@ -796,6 +798,10 @@ static mp_obj_t mod_wifi_scan(size_t n_args, const mp_obj_t *args) {
     if (n == MOY_WIFI_SCANNING) {
         m_del(moy_wifi_ap_t, aps, MOY_WIFI_SCAN_MAX);
         return mp_const_none;
+    }
+    if (n < 0) {
+        m_del(moy_wifi_ap_t, aps, MOY_WIFI_SCAN_MAX);
+        wcheck(moy_wifi_scan_errno(n));
     }
     mp_obj_t out = mp_obj_new_list(0, NULL);
     for (int i = 0; i < n; i++) {
@@ -1292,6 +1298,14 @@ static mp_obj_t mod_ota_judge(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_judge_obj, 3, 4, mod_ota_judge);
 
+// ota_layout() -> the running partition table's id, as a manifest's `layout`
+// names one; None where the board cannot read its table.
+static mp_obj_t mod_ota_layout(void) {
+    char out[MOY_OTA_LAYOUT_HEX + 1];
+    return moy_ota_layout(out) == 0 ? ota_text(out) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_ota_layout_obj, mod_ota_layout);
+
 // ota_judge_c6(text, require_sig, keys=None) -> None, or why it is refused.
 static mp_obj_t mod_ota_judge_c6(size_t n_args, const mp_obj_t *args) {
     size_t n;
@@ -1547,6 +1561,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_ota_verify_digest), MP_ROM_PTR(&mod_ota_verify_digest_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_signed_tail), MP_ROM_PTR(&mod_ota_signed_tail_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_judge), MP_ROM_PTR(&mod_ota_judge_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_layout), MP_ROM_PTR(&mod_ota_layout_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical), MP_ROM_PTR(&mod_ota_canonical_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_c6), MP_ROM_PTR(&mod_ota_canonical_c6_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_installer), MP_ROM_PTR(&mod_ota_canonical_installer_obj)},

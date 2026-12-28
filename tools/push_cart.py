@@ -4,6 +4,7 @@
 #   StoreFull        the board's store has no room for the cart
 #   check_room       refuse a cart the store cannot hold
 #   Link             what a session knows about the board's recv
+#   NetLink          a Link over the network (`--net`)
 #   RateRefused      the board did not answer at the payload rate
 #   push_file_raw    one file over the raw receive
 #   compiled_module  a compiled cart's module for the board's chip
@@ -599,6 +600,48 @@ class Link:
         self.rate = rate if (rate and console and rate != console) else None
 
 
+class NetLink(Link):
+    """A console over the network (tools/board_net.py): its session is lines,
+    with no raw stream for `recv`, and TCP under it loses nothing, so a file
+    goes as `py` lines of a window each."""
+
+    def __init__(self):
+        Link.__init__(self, 12 * 1024)
+
+
+NET_HELPERS = """
+import binascii
+def _add(p, at, s):
+    def go():
+        with open(p, 'r+b' if at else 'wb') as f:
+            f.seek(at)
+            f.write(binascii.a2b_base64(s))
+        return 1
+    return _gated(go)
+"""
+
+
+def _upload_net(b, raw, dst, link, name, verbose, sent=None):
+    """`_upload`'s for a NetLink: each piece written at its own offset, so
+    one asked for twice changes nothing. `sent` is a list of one number, the
+    bytes there already, moved on with each piece: a caller whose connection
+    ended goes on from it over the next."""
+    sent = [0] if sent is None else sent
+    import base64
+    tmp = dst + ".new"
+    for at in range(sent[0], max(len(raw), 1), link.window):
+        piece = base64.b64encode(raw[at:at + link.window]).decode()
+        if b.pyval("ws._g['_add'](%r, %d, %r)" % (tmp, at, piece), timeout=90) != 1:
+            why = str(getattr(b, "last_error", None))
+            if "28" in why:
+                raise StoreFull("%s did not fit: the board's store is full" % name)
+            raise RuntimeError("%s: the console did not take the piece at %d: %s" % (name, at, why))
+        sent[0] = at + link.window
+        if verbose:
+            print("     %d/%d" % (min(at + link.window, len(raw)), len(raw)))
+    return b.pyval("ws._g['_sha'](%r, %d)" % (tmp, len(raw)), timeout=30.0 + len(raw) / READ_BACK_BPS)
+
+
 def raw_link(b, ser, log=None):
     """The session's Link -- or a one-line exit naming the firmware.
 
@@ -608,6 +651,8 @@ def raw_link(b, ser, log=None):
     interpret. There is no second transport to fall back to (see the header),
     so a no ends the run here, before a single byte of cart has been sent."""
     log = log or (lambda s: None)
+    if getattr(b.ser, "is_net", False):
+        return NetLink()
     declared = int(ser.get("window") or RAW_WINDOW_FALLBACK)
     b._write_line("recv")
     seen = len(b.lines)
@@ -718,6 +763,8 @@ def push_file_raw(b, src, dst, link, verbose=False):
 
 def _upload(b, raw, dst, link, fast, name, verbose):
     """`recv` one file, at `fast` baud when given; the board's sha12."""
+    if isinstance(link, NetLink):
+        return _upload_net(b, raw, dst, link, name, verbose)
     window, console = link.window, link.console
     seen = len(b.lines)
     # NO RESEND anywhere on this path (`cmd`'s retry exists for a lost REPLY):
@@ -1195,7 +1242,7 @@ def _push(a, cart, names, local, work):
               % (cart, dest, len(names), "" if len(names) == 1 else "s",
                  a.board, link.window,
                  ", %d baud" % link.rate if link.rate else ""))
-        if not install(b, HELPERS):
+        if not install(b, HELPERS + (NET_HELPERS if isinstance(link, NetLink) else "")):
             sys.exit("could not install the upload helpers")
         if (any(not m[2] and m[0] in names for m in modules)
                 and not asks_full_access(cart)):
