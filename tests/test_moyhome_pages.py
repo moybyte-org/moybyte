@@ -568,3 +568,73 @@ def test_upright_every_divider_moves(tmp_path):
     assert tree()[6][1][0] > 150
     _drag(hand, 400, 600, 400, 640)                 # and the rooms' upper edge
     assert tree()[6][1][0] > 150 and tree()[1][2] != 23
+
+
+# -- left alone ---------------------------------------------------------------
+
+def _left(hand, secs):
+    """Nobody has touched the console for `secs`."""
+    hand.lua("moybyte.idle = function() return %d end" % secs)
+
+
+def _in_a_game(hand):
+    home = hand.ws.run.player
+    hand.ws.notices.open_beside(next(c for c in hand.ws.carts.all if c["title"] == "Star Catcher"))
+    hand.drv.frame(1 / 30)
+    assert hand.ws.cart["title"] == "Star Catcher"
+    return home
+
+
+def _exec(home, src):
+    assert home.lua.exec(src, "ask") is None
+
+
+def test_home_comes_back_over_a_game_which_waits(hand):
+    hand.tap(*HOUSE)
+    _left(hand, 599)
+    home = _in_a_game(hand)
+    game = hand.ws.run.player
+    t = time.time()
+    while time.time() - t < 6:
+        hand.drv.frame(1 / 30)
+        time.sleep(0.01)
+    assert hand.ws.run.player is game, "not before its time"
+    _exec(home, "moybyte.idle = function() return 600 end")
+    _until(hand, lambda: hand.ws.run.player is home)
+    assert game in [p.player for p in hand.ws.procs.list] and game.pace.paused
+    hand.ws.notices._bring(game.pid)
+    hand.drv.frame(1 / 30)
+    assert hand.ws.run.player is game and game.cart_error is None
+
+
+@pytest.mark.parametrize("why", ["s.comes = false", "s.timing = true"])
+def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why):
+    hand.lua("local s = home_now().shown; local c = moybyte.clock; local done; moybyte.clock = function(z) "
+             "if not done then done = true; %s end return z and c(z) or -900 end" % why)         # (a timer's end is 0)
+    hand.frames(20)
+    _left(hand, 900)
+    _in_a_game(hand)
+    game, t = hand.ws.run.player, time.time()
+    while time.time() - t < 7:
+        hand.drv.frame(1 / 30)
+        time.sleep(0.01)
+    assert hand.ws.run.player is game
+
+
+def test_the_first_touch_on_the_night_clock_only_wakes(hand):
+    hand.tap(*GEAR)
+    hand.tap(*NIGHT)
+    assert hand.where()[1] == 1
+    for _ in range(25):                         # the finger that opened it is up
+        hand.frames()
+        time.sleep(0.03)
+    on = {k: v["state"] for k, v in hand.home.states.items()}
+    hand.drv.touch(*PAINT)
+    for _ in range(10):                         # as long as a finger's tap is
+        hand.frames()
+        time.sleep(0.01)
+    hand.drv.touch_up()
+    _until(hand, lambda: hand.where()[1] == 0)
+    hand.frames(20)
+    assert hand.where()[:2] == ("home", 0) and hand.ws.cart["title"] == "Moy Home"
+    assert on == {k: v["state"] for k, v in hand.home.states.items()}

@@ -29,7 +29,7 @@ moybyte.clock = function(z)
   return c(z)
 end
 """)
-    _until(a, lambda: _word(a, 2) == "63%")
+    _until(a, lambda: [_word(a, i) for i in (1, 2, 3)] == ["Off", "63%", "40%"])
     yield a
     a.ws.spine.exit()
     a.home.close()

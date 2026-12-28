@@ -65,7 +65,7 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
     dst = sim._stage_named_cart(CART, save)
     ws.carts.rescan()
     app = app_perms.app_id(next(c for c in ws.carts.all if c["path"] == dst))
-    ws.consent.record(app, ["http", "prefs", "launch", "installed", "appearance"])
+    ws.consent.record(app, ["http", "prefs", "launch", "installed", "front", "appearance"])
     if not setup:
         assert moy_http.vault_set(app, "home", home.url, "Authorization: Bearer " + home.token) >= 0
         rows = ws.app_prefs.rows(app)

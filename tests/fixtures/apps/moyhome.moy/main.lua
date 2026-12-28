@@ -20,6 +20,7 @@ local have = { rooms = {}, lamps = {}, players = {} }
 local names, off = {}, {}           -- a thing's name by its id; the things not to show
 local src
 IDLE = 60000                        -- without a touch, back to Home
+AWAY = 600                          -- the seconds without one after which Home comes back over another app
 
 ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
@@ -47,6 +48,7 @@ local STATE = {
     first_step = true, last_step = true,
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
+    comes = true,                   -- whether it comes back by itself
     -- the setup
     address = "http://", token = "", trouble = "",
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
@@ -1463,6 +1465,7 @@ ui.action("light_to", "Light", function(light)
     s.light = light
     lit()
 end, { takes = "arg" })
+ui.hook("comes_is", function() prefs.set("stays", not s.comes) end)
 ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
 ui.action("dressed", "Done", function() shut() end, { icon = "check" })
 ui.page("looks", function()
@@ -1724,12 +1727,13 @@ end, { icon = "settings" })
 ui.action("more", "Settings", function() open("more") end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
 ui.page("more", function()
-    ui.split({ dir = "col", sizes = { 4 * math.max(BAR, ROW) + 2 * PAD, BAR, "1*" }, gap = GAP, pad = GAP }, function()
+    ui.split({ dir = "col", sizes = { 5 * math.max(BAR, ROW) + 2 * PAD, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             if set_theme then ui.link("dress", { label = "Look", icon = "brush" }) end
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings" })
+            ui.toggle("comes", { label = "Come back after 10 minutes", icon = "home", on = "comes_is" })
         end)
         keys(1, function() ui.button("more_close") end)
         ui.label("")
@@ -1739,9 +1743,28 @@ end, { title = "Moy Home", shown = "page_shown" })
 -- -- night ----------------------------------------------------------------------
 
 ui.action("wake", "Wake", function() shut() end, { icon = "sun" })
+-- A touch anywhere on the night clock wakes it and does nothing else: it is over once the finger
+-- is up, and so no key under it hears of it.
+local waking = nil                      -- nil where the clock isn't shown, else whether a finger is down
+local LOOKS_AT = 40
+ui.hook("night_look", function()
+    if waking == nil or open_page ~= "night" or over == 0 then
+        waking = nil
+        return
+    end
+    local _, _, _, held = touch()
+    if waking and not held then
+        waking = nil
+        return shut()
+    end
+    waking = held and true or false
+    ui.after(LOOKS_AT, "night_look")
+end)
 ui.action("night", "Night", function()
     ui.pop()
     open("night")
+    waking = false
+    ui.after(500, "night_look")         -- the finger that opened it is up by then
 end, { icon = "sleep" })
 ui.page("night", function()
     ui.split({ dir = "col", sizes = { "1*" }, gap = 1, pad = 0 }, function()
@@ -1776,16 +1799,38 @@ ui.hook("soon", function()
     if src.r then ui.after(SOON, "soon") end
 end)
 
+-- Another app or a game is in front: the home is asked nothing, and after AWAY seconds that
+-- nobody touched the console Home comes back over it, which waits as it is. Not over music, which
+-- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
+-- picked up again, which moybyte.front says.
+local away, beats, unseen = false, 0, 0       -- `unseen`: the beats it has been away
+local function left_alone()
+    local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
+    if s.comes and not s.timing and not cooks and moybyte.idle() >= AWAY then moybyte.front() end
+end
+function _minimise() away, unseen = true, 0 end
+function _restore() away = false end
+
 local TICK = 250
 ui.hook("beat", function()
-    ui.after(TICK, "beat")
+    ui.after(away and 1000 or TICK, "beat")
     if sized then fit_again() end
     if tree and over == 1 then cut_moved() end
     wear()                              -- by the hour
     if looking then
         if over == 1 then show_looks() else looking = false end
     end
-    if src then
+    beats = beats + 1
+    if beats % (away and 5 or 20) == 0 then left_alone() end
+    if away then
+        unseen = unseen + 1
+        if unseen == 60 then forget() end           -- what was so then isn't what is now
+    elseif unseen > 0 then
+        unseen = 0
+        watch(here)
+        if src then src:again() end
+    end
+    if src and not away then
         src:tick(math.max(0, TICK - early))
         early = 0
         ui.cancel("soon")
@@ -1819,6 +1864,7 @@ ui.hook("beat", function()
         local left = ends - moybyte.clock()
         if left <= 0 then
             s.timing = false
+            if away then moybyte.front() end        -- it is heard of wherever the person is
             open("rung")
         else
             s.timer = ("%d:%02d"):format(left // 60, left % 60)
@@ -1875,6 +1921,7 @@ ui.hook("opened", function()
     if light == "day" or light == "night" then s.light = light end
     if type(worn) == "string" then s.worn = worn end
     s.moving = prefs.get("still") ~= true
+    s.comes = prefs.get("stays") ~= true
     wear()
     restyled = false
     show_shelf()

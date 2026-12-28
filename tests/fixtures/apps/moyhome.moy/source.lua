@@ -5,6 +5,7 @@
 --   src:look(done)         every thing it can show and who answers a sentence
 --                          ("talker"), a list of items without
 --                          their values: done(items), or done(nil, why)
+--   src:again()            what is watched, asked for anew
 --   src:watch(ids)         the things on the glass now; no other is asked for
 --   src:tick(ms)           its work, a step at a time
 --   src:act(id, verb, v)   a player's: play, next, prev, volume (0 to 100), pick
@@ -132,6 +133,11 @@ function Src:watch(ids)
         if KINDS[id:match("^[^.]+")] == "lamp" then self.lamps = self.lamps + 1 end
     end
     self.ids, self.due = ids, due
+end
+
+-- Everything watched is asked for anew.
+function Src:again()
+    for id in pairs(self.due) do self.due[id] = 0 end
 end
 
 function Src:job(j) self.jobs[#self.jobs + 1] = j end
@@ -297,9 +303,7 @@ function Src:answer()
         if status == 401 then self.link, self.jobs = "refused", {} end
         return
     end
-    if self.tries > 0 then                  -- everything is asked for anew
-        for id in pairs(self.due) do self.due[id] = 0 end
-    end
+    if self.tries > 0 then self:again() end
     self.tries, self.link = 0, "ok"
     if j.list and status == 200 then
         for _ = 1, 8 do
