@@ -176,18 +176,24 @@ static bool pinned(uint32_t at) {
     return false;
 }
 
+// Whether something runs from `at` now: a restart does not end its use for
+// good, as what runs by itself starts again.
+static bool runs(uint32_t at) {
+    for (int i = 0; i < MOY_CODE_PINS; i++) {
+        if (s_runs[i].at == sect(at) && s_runs[i].uses > 0u) {
+            return true;
+        }
+    }
+    return pinned(at);
+}
+
 static bool held(uint32_t at) {
     for (int i = 0; i < MOY_CODE_HELD; i++) {
         if (s_held[i] == sect(at)) {
             return true;
         }
     }
-    for (int i = 0; i < MOY_CODE_PINS; i++) {
-        if (s_runs[i].at == sect(at) && s_runs[i].uses > 0u) {
-            return true;
-        }
-    }
-    return false;
+    return runs(at);
 }
 
 // A use of `at` for a run: false when as many extents are in use already.
@@ -340,10 +346,11 @@ int moy_code_each(int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx) {
 
 typedef struct {
     uint32_t want;                          // bytes
-    uint32_t top;                           // the run below the next held extent starts here
+    uint32_t top;                           // the run below the next extent starts here
     uint32_t best;                          // the highest run that fits: its end, 0 none
-    uint32_t held;                          // bytes held below `cap`, for the size
-    uint32_t bottom;                        // the lowest held extent's offset
+    uint32_t stop;                          // where LittleFS's growth ends: the lowest extent in use, or `cap`
+    uint32_t after;                         // ...and after a restart: the lowest that runs now
+    uint32_t bottom;                        // the lowest extent's offset
     uint32_t cap;                           // the floor's start (cap_of)
 } fit_t;
 
@@ -356,8 +363,11 @@ static int fit_step(void *ctx, const moy_code_ext_t *x) {
         f->bottom = x->at;
     }
     f->top = x->at + x->head->sectors * MOY_CODE_SECTOR;
-    if (x->at < f->cap) {
-        f->held += (f->top < f->cap ? f->top : f->cap) - x->at;
+    if (x->held && x->at < f->stop) {
+        f->stop = x->at;
+    }
+    if (x->held && x->at < f->after && runs(x->at)) {
+        f->after = x->at;
     }
     return 0;
 }
@@ -365,9 +375,9 @@ static int fit_step(void *ctx, const moy_code_ext_t *x) {
 static void fit(const area_t *a, fit_t *f) {
     f->top = a->lo;
     f->best = 0;
-    f->held = 0;
     f->bottom = 0;
     f->cap = cap_of(a);
+    f->stop = f->after = f->cap;
     walk(a, fit_step, f);
     if (a->hi - f->top >= f->want) {
         f->best = a->hi;
@@ -1394,6 +1404,12 @@ const void *moy_code_exec(const void *code, size_t n) {
 
 // -- LittleFS's side ------------------------------------------------------------
 
+// The volume's blocks were its growth to end at `end`.
+static uint32_t size_to(lfs2_t *l, uint32_t end) {
+    uint32_t may = end / MOY_CODE_SECTOR;
+    return may > l->block_count ? may : l->block_count;
+}
+
 uint32_t moy_code_size_blocks(lfs2_t *l) {
     area_t a;
     if (!area_of(&a) || a.raw.lfs != l) {
@@ -1401,9 +1417,10 @@ uint32_t moy_code_size_blocks(lfs2_t *l) {
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
-    // what LittleFS has or may still take: up to the floor, but held extents
-    uint32_t may = (f.cap - f.held) / MOY_CODE_SECTOR;
-    return may > l->block_count ? may : l->block_count;
+    // what LittleFS has or may still take: up to the floor, or to the lowest
+    // extent in use, where its growth stops (moy_code_room); one not in use
+    // is a cache it drops
+    return size_to(l, f.stop);
 }
 
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
@@ -1916,6 +1933,25 @@ static mp_obj_t mod_give(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_give_obj, mod_give);
 
+// size() -> (blocks, blocks after a restart), or None with no area: the
+// store's size as statvfs reports it, and what it would report were the
+// extents that only ran since the reset let go, as a restart lets them.
+static mp_obj_t mod_size(void) {
+    area_t a;
+    mp_obj_t t[2];
+    moy_store_lock();
+    bool ok = area_of(&a);
+    if (ok) {
+        fit_t f = { .want = 0xffffffffu };
+        fit(&a, &f);
+        t[0] = MP_OBJ_NEW_SMALL_INT(size_to(a.raw.lfs, f.stop));
+        t[1] = MP_OBJ_NEW_SMALL_INT(size_to(a.raw.lfs, f.after));
+    }
+    moy_store_unlock();
+    return ok ? mp_obj_new_tuple(2, t) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_size_obj, mod_size);
+
 static int list_one(void *ctx, const moy_code_ext_t *x) {
     mp_obj_t t[7] = {
         mp_obj_new_int_from_uint(x->at),
@@ -2383,6 +2419,7 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_give), MP_ROM_PTR(&mod_give_obj)},
     {MP_ROM_QSTR(MP_QSTR_given), MP_ROM_PTR(&mod_given_obj)},
     {MP_ROM_QSTR(MP_QSTR_entries), MP_ROM_PTR(&mod_entries_obj)},
+    {MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&mod_size_obj)},
     {MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&mod_stats_obj)},
     {MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&mod_put_obj)},
     {MP_ROM_QSTR(MP_QSTR_image), MP_ROM_PTR(&mod_image_obj)},

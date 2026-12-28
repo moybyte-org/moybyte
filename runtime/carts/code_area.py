@@ -404,6 +404,17 @@ def install_module(cart):
         return None
 
 
+def restart_gives(blocks, block):
+    """The bytes a restart adds to the free figure of the store whose
+    statvfs says `blocks` of `block` bytes: the extents of the Python carts
+    that ran since the last one, which hold their place until then. 0 for a
+    store with no area in it, a card's."""
+    size = _code.size() if _code is not None else None
+    if size is None or size[0] != blocks:
+        return 0
+    return (size[1] - size[0]) * block
+
+
 def _evict():
     """The oldest extent not held (none that ran since the reset: its bytes
     stay until then, moy_code.h), dropped: True when one was."""
