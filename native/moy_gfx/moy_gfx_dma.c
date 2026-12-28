@@ -113,6 +113,12 @@ static bool room(size_t n) {
     return true;
 }
 
+void moy_gfx_dma_reserve(size_t npix) {
+    if (pair()) {
+        (void)room((npix * 2u + PIECE - 1u) / PIECE);
+    }
+}
+
 static size_t chain(dma_descriptor_align4_t *d, const uint8_t *at, size_t n, bool in) {
     size_t k = 0;
     while (n > 0) {
@@ -243,6 +249,10 @@ static struct { uint16_t *at; size_t n; uint16_t color; } s_due;
 void moy_gfx_dma_defer(bool on) {
     moy_gfx_dma_land();
     s_defer = on;
+}
+
+void moy_gfx_dma_reserve(size_t npix) {
+    (void)npix;
 }
 
 static void land_fill(void) {

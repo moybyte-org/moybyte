@@ -1141,6 +1141,10 @@ int moy_wifi_reserve(void);
 void moy_ble_reserve(void);
 #pragma weak moy_ble_reserve
 
+// The S3s' DMA pair for fills and copies of a canvas (native/moy_gfx/moy_gfx_dma.h).
+void moy_gfx_dma_reserve(size_t npix);
+#pragma weak moy_gfx_dma_reserve
+
 #pragma weak moy_guard_ready
 
 static void moy_kernel_reserve(void) {
@@ -1183,6 +1187,9 @@ static void moy_kernel_reserve(void) {
         moy_ble_reserve();
     }
     #ifdef MOY_KERNEL_PANEL
+    if (moy_gfx_dma_reserve != NULL) {
+        moy_gfx_dma_reserve((size_t)MOY_KERNEL_PANEL_W * MOY_KERNEL_PANEL_H);
+    }
     moy_k_scr_reserve();
     #endif
 }

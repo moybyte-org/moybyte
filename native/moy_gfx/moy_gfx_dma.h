@@ -1,6 +1,8 @@
 // moy_gfx_dma: the S3's copies and fills of a canvas by its GDMA engine.
 //
-// One TX/RX pair for both, made at the first use and kept: an S3 has five
+// One TX/RX pair for both, made with its descriptors at the boot, among what
+// lasts (moy_gfx_dma_reserve), and kept: made in a game they split the free
+// internal SRAM for good. An S3 has five
 // pairs and the panel, the card, the speaker and the microphone want theirs,
 // so a second pair for the fills would be the one a recording cannot get.
 //
@@ -27,6 +29,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// The boot's: the pair, and room for a canvas of `npix` pixels, the glass's.
+void moy_gfx_dma_reserve(size_t npix);
 // `npix` pixels of `dst` on their way to `color`; false: not taken.
 bool moy_gfx_dma_fill(uint16_t *dst, size_t npix, uint16_t color);
 // `npix` pixels of `src` on their way to `dst`, both on one 64-byte phase.
