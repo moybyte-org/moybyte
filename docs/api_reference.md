@@ -350,7 +350,7 @@ What no compiled program has a row for:
 | `moybyte.pick(mime, mode="r")` | the console's file picker over the user's files of that type; the one picked reaches `moy_open`. `False` where there is none | all | `front` from the background | 1 | `moybyte.pick("image/*")` |
 | `moybyte.item_read(item, data)` | an item handed to a compiled program, read by its handle: its length | wasm, WASI, native | — | 1 | `n = moybyte_item_read(h, buf, sizeof buf);` |
 | `moybyte.item_write(item, data)` | the same item written, where it was handed `"rw"` | wasm, WASI, native | — | 1 | `moybyte_item_write(h, text, n);` |
-| `open_app(id)` | opens another app by its registered id, or an installed app or game by its folder (`moybyte.installed()`'s ids): `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
+| `open_app(id)` | opens another app by its registered id, or an installed app or game by its folder (`moybyte.installed()`'s ids), or `"console"`, the console's Settings: `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
 | `moybyte.service_start()` | starts the app's own service: its pid where it runs, else 0 and it starts at the next tick; `moybyte.ABSENT` (-8) where the app has none | all | — | 1 | `moybyte.service_start()` |
 | `moybyte.service_stop()` | stops it at the next tick: 1, or 0 where it does not run | all | — | 1 | `moybyte.service_stop()` |
 | `moybyte.service_running()` | its pid, else 0 | all | — | 1 | `moybyte.service_running()` |

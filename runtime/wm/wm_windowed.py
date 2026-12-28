@@ -517,7 +517,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             # what the first kept)
             self._places = {}
             for key, win in self.windows.items():
-                self._places[key] = (win.scales, win.x, win.y, win.w, win.h, win.saved)
+                self._places[key] = (win.scales, win.x, win.y, win.w, win.h, win.saved,
+                                     win.lent)
         self._drop_wins()
         self._kinds = []
         self.z_order = []
@@ -956,6 +957,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                         refused = [g] if refused is None else refused + [g]
                     else:
                         self.windows[g] = win
+                        if g not in order:
+                            order.append(g)         # what the next one opens over
                         if g == "desktop" and self.ws.run.app_window_canvas:
                             self.ws.surface_write()     # its rect, not one it would open at
             if refused is not None:
@@ -1101,6 +1104,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             win.proc = proc
             if place[5] is not None:
                 win.saved = place[5]
+                win.lent = place[6]
                 self._set_full(win)
             self._build_content(win)
             if warm:
@@ -1116,6 +1120,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         win.proc = proc
         if self._opens_full(kind) if place is None else place[5] is not None:
             win.saved = (x, y, w, h)
+            win.lent = self._lends(key) if place is None else place[6]
             self._set_full(win)
         self._build_content(win)
         if warm:
@@ -1567,6 +1572,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             win.row = 0
             win.x, win.y = x, y
             self.resize_window(win, w, h)
+        win.lent = None                  # the person's own pick from here on
         self._remember_full(win)
         self.ws.mark_dirty()
 
@@ -1623,9 +1629,35 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             got[win.kind] = win.full()
             self.ws.system.set("win_full", got)
 
+    def _lends(self, kind):
+        """The app whose full screen window `kind`, opening now, takes over,
+        its pid, or None: what covers the glass is an app that opens others
+        (it holds `launch`, as Moy Home does), or a window such an app's
+        screen was handed to. What is opened from there opens full screen
+        too, whatever it is, and its close shows the app again as it was.
+        An Editor's playtest stays the window its Editor gives it."""
+        if kind == "desktop" and self.play_intent == "dev":
+            return None
+        lent, pl = self._cover()
+        return pl.pid if pl is not None and "launch" in (pl.granted or ()) else lent
+
+    def _cover(self):
+        """(the app that lent its glass to the full-screen window that
+        covers it, that window's own run), either None."""
+        i = self.full_cover()
+        if i < 0:
+            return None, None
+        key = self.z_order[i]
+        p = self.ws.procs.by_key.get(key)
+        return self.windows[key].lent, (p.player if p is not None else
+                                        self.ws.run.player if key == "desktop" else None)
+
     def _opens_full(self, kind):
-        """Whether a window of `kind` opens full screen: as it was last left
-        on this board, and the Editor so the first time, on a desk (E-04)."""
+        """Whether a window of `kind` opens full screen: over an app that
+        lends it the glass (`_lends`), else as it was last left on this
+        board, and the Editor so the first time, on a desk (E-04)."""
+        if self._lends(kind) is not None:
+            return True
         if kind == "desktop":
             # Play is full screen on the desk (owner, 2026-10-31): a desk
             # play opens so, with no buttons; an Editor's playtest and a
@@ -2136,6 +2168,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if (self.mode != "desktop" or kind not in self.windows
                 or self._slots() != self._kinds):
             return False
+        win = self.windows[kind]
+        if win.saved is None:
+            win.lent = self._lends(kind)
+            if win.lent is not None:
+                self._whole_glass(win)
         self.bring_to_front(kind)
         self.ws.mark_dirty()
         return True
@@ -2264,14 +2301,19 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.close_window_kind(kind)
         return True
 
-    def _full_in(self, win, was):
-        """`win` full screen, in the screens' place of window record
-        `was` (`Screens.hand`); its full screen is not remembered
-        (`_remember_full`): the hand-off put it there."""
+    def _whole_glass(self, win):
+        """`win` full screen, which is not remembered (`_remember_full`)."""
         if win.saved is None:
             win.saved = (win.x, win.y, win.w, win.h)
             self._set_full(win)
             self._build_content(win)
+
+    def _full_in(self, win, was):
+        """`win` full screen, in the screens' place of window record
+        `was` (`Screens.hand`); its full screen is not remembered
+        (`_remember_full`): the hand-off put it there."""
+        self._whole_glass(win)
+        win.lent = was.lent
         self.ws.screens.hand(was, win)
         self.ws.mark_dirty()
 

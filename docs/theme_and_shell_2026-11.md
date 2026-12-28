@@ -1586,6 +1586,13 @@ playtest running in a window is ended first, as closing its window ends it
 (owner, 2026-10-13: the simplest to build): the cart slot is one and console
 mode's games need it. Steam's Big Picture on a PC is the shape, from memory.
 
+**An app that opens others hands its screen on** (2026-12-28). Over an app
+that holds `launch` and stands full screen, as Moy Home does on a wall,
+whatever opens opens full screen, an app, a game or one of the console's own
+pages, and what that one opens too; closing it shows the app again as it was
+(`WindowedWM._lends`). The board remembers none of it, so the desk's own
+windows open as they were left.
+
 **Games on the desk** (owner, 2026-10-31). Play is full screen, as Steam's
 Big Picture is: a game run from the desk opens as a window full screen with
 no row and no buttons, and the console's key opens its pause card. On every
