@@ -156,7 +156,7 @@ def fill(said=""):
     half = page.stopped()
     s.half = "" if half is None else "The restore of %s stopped %s." % (
         name_words(half["name"], t[0] if t is not None else 0)[1],
-        "after %d of %d" % (half["done"], half["of"]) if half["done"] else "before it put anything back")
+        "after %d of %d" % (half["done"], half["of"]) if half["done"] else "early. Nothing was changed")
     s.view, s.said = "list", said
 
 

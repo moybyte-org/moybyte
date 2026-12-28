@@ -595,7 +595,7 @@ def test_one_left_while_it_kept_the_old_says_so_and_can_go_on(played, monkeypatc
     ws.open_settings()
     ws.settings_layer.open_page("backups")
     ws.frame(1 / 30)
-    assert _s(ws, "half").endswith(" stopped before it put anything back.") and _main(ws, "me.game.moy") == "x = 2"
+    assert _s(ws, "half").endswith(" stopped early. Nothing was changed.") and _main(ws, "me.game.moy") == "x = 2"
     monkeypatch.setattr(backups_ui, "SLICE_MS", 10 ** 6)
     _press(ws, "go_on" if on else "leave_it")
     _until(ws, "list")
