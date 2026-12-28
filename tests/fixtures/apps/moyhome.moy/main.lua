@@ -343,7 +343,7 @@ local function airy(w, h)
     EDGE, GAP, PAD = much and own.edge or GAP, much and own.gap or GAP, much and own.pad or PAD
     KEYS = much and own.keys or 0
     NAV = BAR + (much and 10 or 0)
-    STEP = two and 2 or 1
+    STEP, UPRIGHT = two and 2 or 1, h > w
     EDGE, GAP, PAD, OPEN, KEYS, LEAN = EDGE * STEP, GAP * STEP, PAD * STEP, OPEN * STEP, KEYS * STEP, 8 * STEP
 end
 

@@ -151,14 +151,15 @@ end
 
 -- The rooms that stand as cards in w x h: with keys for their lights only as many as have the
 -- room for one, without that room those with a temperature; House's list has them all.
+local function lit_height() return KEY + ROW + 20 * STEP + 2 * PAD end
 function rooms_shown(w, h, have)
     local n = math.min(#have.rooms, FIGURES)
-    if #have.lamps == 0 or h < KEY + ROW + 20 * STEP + 2 * PAD then
+    if #have.lamps == 0 or h < lit_height() then
         local warm = 0
         for i = 1, n do warm = warm + (have.rooms[i].temp and 1 or 0) end
         return warm > 0 and warm or n
     end
-    local cols, rows = (w + GAP) // (92 * STEP + GAP), (h + GAP) // (KEY + ROW + 20 * STEP + 2 * PAD + GAP)
+    local cols, rows = (w + GAP) // (92 * STEP + GAP), (h + GAP) // (lit_height() + GAP)
     return math.max(1, math.min(n, cols * math.max(1, rows)))
 end
 
@@ -172,7 +173,9 @@ function rooms_grid(w, h, n)            -- `n` rooms in w x h: columns, rows, a 
     return cols, rows, cw, ch, cw < 100 and 0 or ch < 110 and PAD // 2 or PAD
 end
 PARTS.temps = {
-    name = "Rooms", icon = "home", cards = true, least = { 140, 74 },
+    name = "Rooms", icon = "home", cards = true,
+    -- a panel standing upright has room for the lights' keys in every arrangement, one made before them too
+    least = function(have) return { 140, #have.lamps > 0 and UPRIGHT and STEP > 1 and lit_height() or 74 } end,
     fits = function(have) return #have.rooms > 0 end,
     needs = function(have)
         local out = {}

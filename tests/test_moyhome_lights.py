@@ -150,3 +150,30 @@ def test_upright_a_room_s_key_and_its_page_are_under_a_finger(tmp_path):
     finally:
         ws.spine.exit()
         home.close()
+
+
+def test_an_arrangement_from_before_the_lights_has_room_for_their_keys(tmp_path):
+    import try_moyhome
+    from runtime import app_perms, host_app
+    from ws_helpers import no_unlock_banner
+    ws, home = try_moyhome.console("800x1280", theme="window:light", font_scale=1, save_dir=str(tmp_path), desk=True)
+    a = Hand.__new__(Hand)
+    a.ws, a.home, a.drv = no_unlock_banner(ws), home, host_app.ConsoleDriver(ws)
+    try:
+        a.frames(3)
+        ws.app_prefs.rows(app_perms.app_id(ws.cart)).set(
+            "tree_up", ["col", [40, 5, 45, 10], "clock", "temps", "music", ["row", [1, 1], "ask", "app:artwork"]])
+        ws.spine.exit_to_caller()
+        a.frames(4)
+        ws.home.launch_named("Moy Home")
+        a.frames(20)
+        a.lua("local shown = rooms_shown; function rooms_shown(w, h, have) HIGH = h; return shown(w, h, have) end")
+        ws.wm.toggle_max(ws.wm.windows["desktop"])
+        _until(a, lambda: a.value("home_now().shown.l2") == "63%" and a.value("STEP") == "2"
+               and a.value("HIGH and HIGH >= KEY + ROW + 20 * STEP + 2 * PAD") == "true")
+        beat = time.time() + 0.6
+        _until(a, lambda: time.time() > beat)
+        assert a.value("HIGH >= KEY + ROW + 20 * STEP + 2 * PAD") == "true", a.value("HIGH")
+    finally:
+        ws.spine.exit()
+        home.close()
