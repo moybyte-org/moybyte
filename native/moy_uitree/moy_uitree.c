@@ -508,6 +508,7 @@ void uit_free(uit_t *e)
     if (e->less)
         UIT_FREE(e->less->vers);
     UIT_FREE(e->less);
+    UIT_FREE(e->wide);
     UIT_FREE(e->drew); UIT_FREE(e->orders); UIT_FREE(e->want); UIT_FREE(e->drafts);
     UIT_FREE(e->items); UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->cuts); UIT_FREE(e->arr);
     UIT_FREE(e->car); UIT_FREE(e->cel); UIT_FREE(e->anc); UIT_FREE(e->mcells); UIT_FREE(e->err);

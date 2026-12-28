@@ -360,6 +360,16 @@ typedef struct {
 } uit_laid_t;
 #define UIT_LAID 64
 
+// The widths (`w`) the widest link rows under nodes `k` need, on `row` of `model` (`wide_w`).
+#define UIT_WIDES 8
+typedef struct {
+    int n;
+    struct {
+        int16_t k, model, value;
+        int32_t row, w;
+    } at[UIT_WIDES];
+} uit_wide_t;
+
 // What a frame that draws less than its page needs of the one drawn last (`uit_moved_box`).
 typedef struct uit_less {
     uint16_t *vers;             // each state's version as it began
@@ -544,8 +554,10 @@ struct uit {
     uit_id_t still_focus;
     int32_t clip_was[4];                // the canvas's clip while a frame draws a part of its page alone (uit_frame)
     int16_t spot[4];            // the pictures alone moved since (moy_uitree_pics.c): x0, y0, x1, y1
-    uint8_t spotted;
+    uint8_t spotted : 1;
+    uint8_t as_was : 1;         // this frame moves the last one's page, which shows what it did (`uit_frame`)
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
+    uit_wide_t *wide;           // the widths measured from the last frame on that was not `as_was`; made at a page's first that was
     struct uit_less *less;      // what a frame that draws less than its page needs: a kept canvas's (moy_ui_api_host_kept)
 };
 
@@ -614,8 +626,9 @@ void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ..
 void uit_pics_free(uit_t *e);
 void uit_pics_frame(uit_t *e);
 // The frame drew: a picture it drew no place of shows at none (`whole`: it drew the page whole, or
-// moved some of it), or where the frame before had it.
-void uit_pics_framed(uit_t *e, int whole);
+// moved some of it), or where the frame before had it. `in`: the region whose pixels it moved,
+// NULL none: a picture it drew a piece of there shows in all of it.
+void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_repr_of(uit_buf_t *b, const char *s, size_t n, int unseen);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);

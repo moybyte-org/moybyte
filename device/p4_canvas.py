@@ -609,14 +609,15 @@ class P4SystemCanvas(SystemCanvas):
     # the bus), so the accelerator only wins on UPSCALE composites (small source
     # read) -- exactly blit_game above / blit_cover below.
 
-    def blit_strip_async(self, layer, x, y):
-        """The #58 drag stamp-defer hook (probed by wm_paint._draw_app_window):
-        kick `layer`'s 1:1 stamp at (x, y) on the PPA NON-BLOCKING and defer the
+    def blit_strip_async(self, layer, x, y, rx=None, ry=0, rw=0, rh=0):
+        """The #58 stamp-defer hook (probed by the windowed WM: a dragged
+        window's content, a run's page that moved): kick `layer`'s 1:1 stamp at
+        (x, y), or its part in the glass's rect rx, ry, rw, rh, NON-BLOCKING on
+        the 2D-DMA (the PPA where that refuses it) and defer the
         scan-out switch (the same composite-pending/present_pending machinery as
-        the quiet-game-frame composite). A 1:1 PPA copy is a wall-time WASH vs
-        the CPU (PSRAM-bound both ways) -- but async it runs on the DMA engine
-        while the loop does input/logic, hiding the drag frame's dominant cost
-        (the ~24ms window-content stamp, measured 2026-07-10). Returns False (no
+        the quiet-game-frame composite): the copy runs while the loop does its
+        input and logic. The layer keeps its pixels until the copy has landed
+        (`stamp_fence`). Returns False (no
         PPA / nothing on the glass / hardware refusal / on the rotated
         compositor, a stamp past its `full_px`) so the caller falls back to
         the sync CPU stamp. MUST be the frame's LAST framebuffer write (the caller draws
@@ -627,7 +628,7 @@ class P4SystemCanvas(SystemCanvas):
         y = int(y)
         comp = self._comp
         rotated = getattr(comp, "rotated", False)
-        if ppa is None or (rotated and not getattr(comp, "_async", False)):
+        if ppa is None or (rotated and (rx is not None or not getattr(comp, "_async", False))):
             return False              # no queue to ride: the sync CPU stamp
         # A window hanging off the glass stamps the block of it that is on
         # it (the Waveshare's kick takes a source block; the rotated engine
@@ -636,6 +637,13 @@ class P4SystemCanvas(SystemCanvas):
         y0 = y if y > 0 else 0
         x1 = min(x + layer.w, self.w)
         y1 = min(y + layer.h, self.h)
+        if rx is not None:
+            x0 = max(x0, rx)
+            y0 = max(y0, ry)
+            x1 = min(x1, rx + rw)
+            y1 = min(y1, ry + rh)
+            if (x1 - x0) * (y1 - y0) < (self.FBCPY_MIN_PX or 0):
+                return False          # the CPU's copy is done sooner than a kick
         if x0 >= x1 or y0 >= y1:
             return False
         whole = (x0 == x and y0 == y
@@ -662,6 +670,11 @@ class P4SystemCanvas(SystemCanvas):
             st += (x0 - x, y0 - y, x1 - x0, y1 - y0)
         self._comp._stamp_pending = st
         return True
+
+    def stamp_fence(self):
+        """The stamps kicked have landed, and their frames are shown: the
+        layers they were read from are their owners' to draw on."""
+        self._comp.sync()
 
     # blit_cover is SystemCanvas's shared body -- CPU kernel by design: the
     # cover-crop overflows the picture, which the PPA can't do (no clip), and

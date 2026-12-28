@@ -176,6 +176,8 @@ extern const mp_obj_type_t glass_rot_type;   // modmoy_glass_rot.c
 
 // modmoy_glass.c: shift_last and copy_last_into, every compositor's
 void glass_shift_fence(mp_obj_t ppa, bool *fly);
+bool glass_fbcpy(mp_obj_t ppa, mp_obj_t dst, mp_int_t dw, mp_int_t dh, mp_obj_t src,
+                 mp_int_t sw, mp_int_t sh, const int *b, bool nb);
 bool glass_shift(mp_obj_t ppa, mp_obj_t dst, mp_obj_t src, mp_int_t W, mp_int_t H,
                  const mp_obj_t *a, bool *fly, int *b);
 bool glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,

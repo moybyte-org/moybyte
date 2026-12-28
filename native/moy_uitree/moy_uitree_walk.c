@@ -1873,13 +1873,14 @@ static int pic_held(uit_t *e, int k, int model, int row, uint32_t *a, uint32_t *
 // whether the card is focused (its tile lifted, larger than the others').
 static void pic_draw(uit_t *e, moy_ui_ctx_t *c, int k, uint32_t a, uint32_t n, const int32_t out[5])
 {
+    moy_ui_api_cards_pieced(c);
     if (!n || out[2] <= 0)
         return;
     int32_t room = e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0;
-    int32_t r[12] = {out[0], out[1], out[2], out[3], e->rect[0], e->rect[1], e->rect[2], room,
+    const int32_t in[4] = {e->rect[0], e->rect[1], e->rect[2], room};
+    int32_t r[12] = {out[0], out[1], out[2], out[3], in[0], in[1], in[2], in[3],
                      (out[4] & MOY_UI_ST_FOCUS) != 0, 0, 0, 0};
-    moy_ui_api_card_clip(c, r + 4);
-    if (r[6] > 0 && r[7] > 0)
+    for (int i = 0; (i = moy_ui_api_card_piece(c, i, r + 4)) > 0; memcpy(r + 4, in, sizeof in))
         e->pic_fn(e->pic_ud, k, e->scratch.p + a, n, r);
 }
 
@@ -1906,8 +1907,9 @@ static void draw_card(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     if ((out[4] & MOY_UI_ST_FOCUS) && out[2] > 0 && twin_on(e, k, model, row)) {
         // the menu button over its picture, as clipped
         int32_t q[4] = {e->rect[0], e->rect[1], e->rect[2], e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0};
-        moy_ui_api_card_clip(c, q);
-        moy_ui_api_tile_twin(c, s, out, q);
+        const int32_t in[4] = {q[0], q[1], q[2], q[3]};
+        for (int i = 0; (i = moy_ui_api_card_piece(c, i, q)) > 0; memcpy(q, in, sizeof in))
+            moy_ui_api_tile_twin(c, s, out, q);
     }
     if ((out[4] & 2) && N->act >= 0 && uit_act_can(e, N->act, model, row))
         fire(e, N->act, k, model, row, NULL);
@@ -3047,6 +3049,30 @@ static int32_t row_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     return w;
 }
 
+// `row_w` of a split's cell, measured once for as long as frames move a page that shows the same: a
+// list's every row is measured, drawn or not. A page that never moved keeps none.
+static int32_t wide_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
+                      int value)
+{
+    if (e->as_was && !e->wide && (e->wide = UIT_MALLOC(sizeof *e->wide)))
+        e->wide->n = 0;
+    uit_wide_t *W = e->wide;
+    if (!W)
+        return row_w(e, c, s, k, model, row, value);
+    int i = 0;
+    while (i < W->n && (W->at[i].k != k || W->at[i].model != model || W->at[i].row != row || W->at[i].value != value))
+        i++;
+    if (i < W->n && e->as_was)
+        return W->at[i].w;
+    int32_t w = row_w(e, c, s, k, model, row, value);
+    if (i < UIT_WIDES) {
+        W->at[i].k = (int16_t)k, W->at[i].model = (int16_t)model, W->at[i].value = (int16_t)value;
+        W->at[i].row = row, W->at[i].w = w;
+        W->n += i == W->n;
+    }
+    return w;
+}
+
 static int32_t row_need(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                         int32_t h, int least);
 static int32_t button_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row);
@@ -3086,7 +3112,7 @@ static void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const i
     int any = 0;
     for (int i = 0; i < nk && i < nz; i++)
         if (NODE(kids[i])->kind == UIT_GROUP)
-            any |= (need[i] = row_w(e, c, s, kids[i], model, row, 1)) > 0;
+            any |= (need[i] = wide_w(e, c, s, kids[i], model, row, 1)) > 0;
         else if (NODE(kids[i])->kind == UIT_ROW)
             any |= (need[i] = row_need(e, c, s, kids[i], model, row, h, 0)) > 0;
         else if (NODE(kids[i])->kind == UIT_SEG)
@@ -3096,7 +3122,7 @@ static void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const i
     for (int j = 0; j < nz; j++) {
         int32_t least = j >= nk ? need[j]
                         : NODE(kids[j])->kind == UIT_ROW ? row_need(e, c, s, kids[j], model, row, h, 1)
-                        : NODE(kids[j])->kind == UIT_GROUP ? row_w(e, c, s, kids[j], model, row, 0)
+                        : NODE(kids[j])->kind == UIT_GROUP ? wide_w(e, c, s, kids[j], model, row, 0)
                         : need[j];
         floor[j] = spans[j] / 2 > least ? spans[j] / 2 : least;
     }
@@ -8920,6 +8946,8 @@ static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c
     e->deep = 0;
     if (!e->nnodes)
         return 0;
+    if (!e->as_was && e->wide)
+        e->wide->n = 0;
     uit_docs_sync(e);
     if (c->host.kept && !e->less && (e->less = UIT_MALLOC(sizeof *e->less)))
         memset(e->less, 0, sizeof *e->less);
@@ -9254,7 +9282,8 @@ ids:;
     uit_buf_free(&hb);
     // (a page lays out by what its frame before measured: one that shows a change is drawn once more)
     uit_pics_framed(e, !c->host.spot[2] && (!c->fl.on || !c->fl.stage || c->sh.plan == MOY_UI_SHIFT_NONE
-                                            || c->sh.dy || c->sh.in_dy));
+                                            || c->sh.dy || c->sh.in_dy),
+                    c->fl.on && c->fl.stage && c->sh.plan != MOY_UI_SHIFT_NONE ? &c->sh.r : NULL);
     uint32_t sum = still_sum(e);
     e->still_ok = !owe && sum == e->still_ver && !c->owed;
     e->still_ver = sum;
@@ -9399,9 +9428,10 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
         clip_to(e, s, r);
         return CUT_PART;
     }
-    if (e->spotted)
+    if (e->spotted && !moy_ui_api_shift_over(c, e->spot))
         moy_ui_api_shift_break(c);      // where they lie, its regions' rows would not reach
-    if (!moy_ui_api_scrolled(c, &b) || !shows_same(e, x, y, w, h, flags, fs, input))
+    e->as_was = moy_ui_api_shifts(c) && shows_same(e, x, y, w, h, flags, fs, input);
+    if (!e->as_was || !moy_ui_api_scrolled(c, &b))
         return CUT_WHOLE;
     // a scroll of a page that shows what it did: what lies round the region it moves stands
     r[0] = b.x, r[1] = b.y, r[2] = b.w, r[3] = b.h;
@@ -9417,6 +9447,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     if (cut == CUT_NONE)
         return (e->nevs - e->evat) | 1 << 16;
     int r = frame(e, c, s, x, y, w, h, flags, fs, input);
+    e->as_was = 0;
     if (cut == CUT_PART)
         memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], e->clip_was, sizeof e->clip_was);
     return kept_all(e, c, r);

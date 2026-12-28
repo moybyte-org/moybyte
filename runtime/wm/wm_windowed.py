@@ -369,7 +369,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._backdrop_layer = _BackdropLayer(self)
         self._backdrop = None
         self._backdrop_valid = False
-        self._paint_epoch = 0             # moy_mem.epoch() as the desk last painted live
+        self._paint_epoch = 0             # moy_mem.epoch() as the desk last painted
         # The caches the WM holds from the ledger's drops (`hold_caches`):
         # the backdrop through a drag or a resize, the overlays' snapshots
         # while a popover or the scrim rides.
@@ -377,7 +377,6 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._desk_tile = 0               # the system button's state the cache holds
         self._tile_shown = 0              # ...and the one the buffers last took
         self.backdrop_disabled = False   # A/B measurement knob (P4 remote `cache`)
-        self._backdrop_short = -1         # the window count a capture lacked the memory at
         self._backdrop_unsupported = False  # the root canvas can't snapshot pixels
                                             # (the web CommandCanvas, #113): stop
                                             # re-trying the capture every drag frame

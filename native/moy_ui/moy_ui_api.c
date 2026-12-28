@@ -1604,6 +1604,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->kf.k = 0;                        // (a host's begin says what its canvas keeps)
     c->kf.n = c->kf.i = c->kf.copy = c->kf.took = c->kf.ci = 0;
     c->kf.held = MOY_UI_KF_HELD;
+    c->pieced = (uint8_t)((c->pieced & 1) << 1);
     c->fl.top = c->fl.mute = 0;
     c->fl.on = c->fl.stage = c->fl.n = c->fl.unlike = c->fl.dirty = c->fl.susp = 0;
     c->fl.lost = c->at_last = c->fl.cast = c->fl.early = 0;
@@ -2294,6 +2295,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         c->mid_y = (int16_t)y;
     } else {
         c->mid_page = 0;
+    }
+    // A page coasting after a finger's lift is hovered by nothing: its rows
+    // slide by under where the finger was, and move with no mark among them.
+    for (int i = 0; live && !held && i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id && (mua_kept(c, i)->sc.flags & MOY_UI_SCROLL_FLING)) {
+            live = 0;
+            p &= ~MOY_UI_P_LIVE;
+            c->in[MOY_UI_IN_PTR] &= ~MOY_UI_P_LIVE;
+        }
     }
     // A hover that moved, came or went owes a frame only where what it marks
     // changed (hover_key): a stop's hover mark, a list's row, a greyed
@@ -3641,8 +3651,9 @@ int mua_mark_room(const moy_ui_ctx_t *c) {
 // The floor R's opening builds, from the last frame's stops (`p0`, `n` of
 // them) and this frame's input: the band the move uncovered, the fades at
 // either end and the outer page's foot (`of`, its bottom), the rows of
-// every stop whose marks change and the row after each, a mark R's edge
-// cuts while it moves, and the rows between two strips a picture reaches.
+// every stop whose marks change and the row after each, a row's mark R's
+// edge cuts while it moves, and the rows between two strips a picture
+// reaches, but a card's whose pictures draw in pieces (moy_ui_api_card_piece).
 static void floor_build(moy_ui_ctx_t *c, int p0, int n, int of) {
     moy_ui_box_t r = c->sh.r;
     int top = r.y, foot = r.y + r.h, dy = c->sh.dy;
@@ -3686,8 +3697,10 @@ static void floor_build(moy_ui_ctx_t *c, int p0, int n, int of) {
         int now = c->focus != 0 && v[j].id == c->focus && !c->elsewhere
                           && !(v[j].flags & STOP_PAGE)
                       ? MOY_UI_ST_FOCUS : 0;
-        // a mark R's edge cuts is drawn to the edge: it moves with no shift
-        int cut = dy && (now || (v[j].st & MARKS))
+        // a row's mark R's edge cuts is drawn to the edge: it moves with no
+        // shift; a grid's card draws its own whole and the edge clips it, so
+        // it moves, but for the strips at R's edges
+        int cut = dy && !(v[j].flags & STOP_GRID) && (now || (v[j].st & MARKS))
                   && (v[j].b.y - reach < top || v[j].b.y + v[j].b.h + reach > foot
                       || v[j].b.y + dy - reach < top || v[j].b.y + v[j].b.h + dy + reach > foot);
         if ((v[j].st & MARKS) == now && !cut) {
@@ -3707,8 +3720,10 @@ static void floor_build(moy_ui_ctx_t *c, int p0, int n, int of) {
     for (int pass = 0; pass < 4; pass++) {
         int grew = 0;
         for (int j = 0; j < n; j++) {
-            if (!(v[j].flags & STOP_PIC) || v[j].id == c->sh.in_id) {
-                continue;               // (the carried table's parts each lie in their row)
+            if (!(v[j].flags & STOP_PIC) || v[j].id == c->sh.in_id
+                || ((c->pieced & 2) && (v[j].flags & STOP_GRID))) {
+                continue;               // (the carried table's parts each lie in their row, and a
+                                        // card's picture may be drawn in pieces)
             }
             moy_ui_box_t b = v[j].b;
             b.y = (int16_t)(b.y + dy);

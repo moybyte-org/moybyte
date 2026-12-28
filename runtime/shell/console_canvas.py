@@ -130,6 +130,8 @@ class CanvasBinding:
         web-view Tee) is never clobbered."""
         ws = self.ws
         run = ws.run
+        if ws.wm is not None and ws.wm.flies:
+            ws.wm.land()                   # its pixels go with the run
         run.app_full_canvas = False
         run.app_window_canvas = False
         run.barless = False

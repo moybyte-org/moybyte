@@ -14,6 +14,7 @@ resolves a board's module PLUS every shared body it delegates to, so a grep
 keeps asking its question after a body moves into a spine.
 """
 
+import ast
 import re
 from pathlib import Path
 
@@ -1205,17 +1206,27 @@ def test_moycore_hardware_learned_constraints_pinned():
 
 
 def test_each_p4_board_says_what_its_layers_in_place_shift_costs():
-    """A layer's in-place shift costs what the board's engine for it costs
-    (the Waveshare's 2D-DMA, the Guition's CPU behind its rotate), so each
-    P4 board's board.toml states its `[canvas] layer_shift_cost` and its
-    runtime hands it to the shared P4 body, which gives it to the system
-    canvas its layers come from; measured in #58."""
+    """A layer's in-place shift costs what the engine that makes it costs:
+    the 2D-DMA's, which each P4 board's board.toml states (`[canvas]
+    layer_shift_cost`), or, on a screen turned onto its glass, whose rotate
+    holds that engine, the CPU's, the same on every board. The board's runtime
+    hands its own to the shared P4 body, which gives the screen's to the
+    system canvas its layers come from; measured in #58."""
     body = (_REPO / "device" / "p4_desktop.py").read_text()
-    assert "sys_canvas.shift_costs(None, layer_shift_cost)" in body
+    assert ("sys_canvas.shift_costs(None, shift_cost(layer_shift_cost, moy_kernel.screen_rot()))"
+            in body)
+    tree = ast.parse(body)
+    names = {}
+    exec(compile(ast.Module([n for n in tree.body if getattr(n, "name", "") == "shift_cost"
+                             or isinstance(n, ast.Assign) and n.targets[0].id == "TURNED_SHIFT_COST"],
+                            []), "p4_desktop", "exec"), names)
     for board in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c",
                   "elecrow_crowpanel_p4_10_1"):
         cost = board_config.board_values(_REPO / "firmware" / board)["LAYER_SHIFT_COST"]
-        assert cost and cost > 0, board
+        assert 0 < cost <= 500, "%s states a cost that is not the 2D-DMA's" % board
+        assert names["shift_cost"](cost, 0) == cost
+        for rot in (90, 270):
+            assert names["shift_cost"](cost, rot) == names["TURNED_SHIFT_COST"] > cost
         src = (_REPO / "firmware" / board / "modules" / "moy_runtime.py").read_text()
         assert "layer_shift_cost=LAYER_SHIFT_COST" in src, board
 

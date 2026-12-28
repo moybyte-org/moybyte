@@ -92,11 +92,15 @@ class WindowPaint:
         """The full-screen off-screen cache buffer, a ledger cache
         (moy_mem.BACKDROP, held through a drag or a resize: `hold_caches`),
         made lazily and again once dropped or when the root canvas's size
-        changed under it: None where the ledger has no headroom for it."""
+        changed under it: None where the ledger has no headroom for it, which
+        is asked first, so a desk that paints live asks each time and is
+        refused, and counted, never."""
         sc = self.root_canvas
         cache = self._backdrop
         if cache is None or not cache.live or cache.w != sc.w or cache.h != sc.h:
             self.drop_backdrop()
+            if not _mem.cache_fits(2 * sc.w * sc.h):
+                return None
             cache = sc.new_cache(sc.w, sc.h, _mem.BACKDROP)
             self._backdrop = cache if cache.live else None
             self._backdrop_valid = False
@@ -119,23 +123,19 @@ class WindowPaint:
         # every GC collect then scans a bigger heap, collect cost climbed
         # 13ms -> 380ms over one browsing session -- the owner's "the more the
         # kinetic scroll activates the slower it gets".
-        if (self._backdrop_unsupported or self.backdrop_disabled
-                or self._backdrop_short == len(self.windows)):
+        if self._backdrop_unsupported or self.backdrop_disabled:
             return
         try:
             cache = self._ensure_backdrop()
             if cache is None or _mem.epoch() != self._paint_epoch:
-                # No headroom for it, or a cache went while the desk painted:
-                # the desk renders live until a window opens or closes, which
-                # moves what is free, and the capture is tried once more then
-                # -- never every frame, since each refusal is counted.
+                # No headroom for it, or a cache went while the desk painted
+                # (what it drew from may be gone): the desk's next frame
+                # renders live and asks again.
                 self._backdrop_valid = False
-                self._backdrop_short = len(self.windows)
                 return
             self.ws.perf.note_cost("desk.backdrop")
             cache.blit_strip(self.root_canvas, 0, 0)
             self._backdrop_valid = True
-            self._backdrop_short = -1
             self._desk_tile = self.ws.bar_layer.tile_on()
         except Exception:  # noqa: BLE001 -- a recording root with no pixels
             self._backdrop_valid = False   # to snapshot forfeits the cache;
@@ -1741,20 +1741,17 @@ class WindowPaint:
             if held or speaks:
                 self._shown_note(win, f, ok, held)
         # Stamp-defer (#58 drag; extended to CONTENT gestures 2026-07-26): on a
-        # device with an async 1:1 blitter (P4SystemCanvas.blit_strip_async ->
-        # PPA DMA) draw the chrome FIRST -- strip/borders/shadow/title are all
+        # device with an async 1:1 blitter (P4SystemCanvas.blit_strip_async)
+        # draw the chrome FIRST -- strip/borders/shadow/title are all
         # DISJOINT from the content rect -- and register the content stamp so the
         # compositor kicks it as the frame's LAST framebuffer write. The deferred
-        # present then overlaps the ~25ms DMA with the next loop's input poll,
+        # present then overlaps the copy with the next loop's input poll,
         # the same machinery as the quiet-game-frame composite.
         #
-        # Why content scrolls qualify now: the stamp is a 1:1 copy, so it is a
-        # wall-time WASH against the CPU (PSRAM-bound both ways, measured 91MB/s
-        # either engine) -- ALL of its value is the overlap, and the overlap is
-        # only sound when nothing draws over the region afterwards. The #155
-        # chrome freeze made that true on a quiet gesture frame: the strip,
-        # border and taskbar chips no longer repaint at all, so the deferred DMA
-        # really is the last write. Same accepted trade as the drag path -- the
+        # Why content scrolls qualify: the overlap is only sound when nothing
+        # draws over the region afterwards. The #155 chrome freeze made that
+        # true on a quiet gesture frame: the strip, border and taskbar chips no
+        # longer repaint at all, so the deferred DMA really is the last write. Same accepted trade as the drag path -- the
         # resize grip sits inside the content rect and hides for the duration.
         #
         # Host/web canvases have no hook, so their path is byte-identical.
@@ -1897,6 +1894,7 @@ class WindowPaint:
         own = self._own
         ok = self._shown_ok(win)
         cx, cy, _cw, _ch = win.content_rect()
+        fly = ok and not p.face.pan[0]      # a slide this frame begins paints over what is copied here
         cw, chh = self.app_window_content()     # what of the canvas the window shows
         root = self.root_canvas
         if (scale != 1 or ox != cx or oy != cy or cw > gc.w or chh > gc.h
@@ -1912,7 +1910,7 @@ class WindowPaint:
                 or ch[6] < cw or ch[7] < chh):
             own[4] = 0
             self._shown_note(win, f, ok, False)
-            root.blit_strip_rect(gc, cx, cy, cx, cy, cw, chh)
+            self._page_onto(gc, cx, cy, cx, cy, cw, chh, fly)
             self._win_touched = True
             return True
         own[0] = ch[0]
@@ -1927,7 +1925,7 @@ class WindowPaint:
         sc[3] = ch[3]
         if not ok or not self._shown_chain(win, f, sc):
             self._shown_note(win, f, ok, False)
-            root.blit_strip_rect(gc, cx, cy, cx, cy, cw, chh)
+            self._page_onto(gc, cx, cy, cx, cy, cw, chh, fly)
             self._win_touched = True
             return True
         x0 = sc[0] if sc[0] > 0 else 0
@@ -1935,11 +1933,32 @@ class WindowPaint:
         x1 = sc[2] if sc[2] < cw else cw
         y1 = sc[3] if sc[3] < chh else chh
         if x1 > x0 and y1 > y0:
-            self.root_canvas.blit_strip_rect(gc, cx, cy, cx + x0, cy + y0, x1 - x0, y1 - y0)
+            self._page_onto(gc, cx, cy, cx + x0, cy + y0, x1 - x0, y1 - y0, fly)
             self._win_touched = True
         self._shown_part(win, own[0], own[1], own[2], own[3])
         self._shown_note(win, f, ok, False)
         return True
+
+    def _page_onto(self, gc, cx, cy, x, y, w, h, alone):
+        """Rect x, y, w, h of the glass out of the run's canvas `gc`, which lies
+        at (cx, cy): where nothing draws over the window this frame (`alone`:
+        `_shown_ok`, and no slide of its pages), kicked after the frame's last write and landing while the
+        next one is made (`blit_strip_async`): the run waits for it before its
+        next frame's first pixel, one the engine paints (`face.rests`) in
+        moy_ui_run.c's begin, any other at its tick (`land`). Else copied
+        here."""
+        root = self.root_canvas
+        kick = getattr(root, "blit_strip_async", None) if alone else None
+        if kick is not None and kick(gc, cx, cy, x, y, w, h):
+            self.flies = True
+        else:
+            root.blit_strip_rect(gc, cx, cy, x, y, w, h)
+
+    def land(self):
+        """A run's canvas is about to change, or to go: the copy out of it has
+        landed (`flies`)."""
+        self.flies = False
+        self.root_canvas.stamp_fence()
 
     def _blit_game(self, sc, gc, ox, oy, scale, defer=False, src=None):
         """Integer-scale the 320x240 game canvas into the desktop at (ox, oy) --

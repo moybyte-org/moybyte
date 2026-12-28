@@ -48,6 +48,18 @@ import wire_links
 # SIZE).
 FONT_SCALE = 1
 
+# What a layer's in-place shift costs on a screen turned onto its glass (per
+# mille of a row's raster, DeviceCanvas.LAYER_SHIFT_COST; measured in #58):
+# the frame before is still being turned when a shift comes, and that holds
+# the 2D-DMA, so the CPU makes the move.
+TURNED_SHIFT_COST = 900
+
+
+def shift_cost(cost, rot):
+    """`cost`, the board's own (board.toml's [canvas] layer_shift_cost: the
+    2D-DMA's), on a screen turned by `rot` degrees; None unmeasured."""
+    return cost if cost is None or not rot else max(cost, TURNED_SHIFT_COST)
+
 
 def p4_card():
     """The TF card as the store's own volume (native/moy_store's card over
@@ -87,7 +99,8 @@ def run_desktop(name, link_id, set_backlight, touch_cls,
     (CARTS_ROOT, on the board's internal flash, when not), at FONT_SCALE,
     its panel dark after the spine's POWER_SAVE_MS of no input. Ctrl-C over the
     board's REPL interrupts the loop. `layer_shift_cost`: what this board's
-    in-place shift of a layer costs (DeviceCanvas.LAYER_SHIFT_COST);
+    in-place shift of a layer costs on a screen not turned onto its glass
+    (`shift_cost`);
     `battery`: the board's gauge (device/battery.py), None where it has
     none; `slide_ms`: the slide between two screens on this glass
     (DeviceCanvas.SLIDE_MS, its two frames layers of the glass's size in
@@ -103,7 +116,7 @@ def run_desktop(name, link_id, set_backlight, touch_cls,
     print("%s display up (%dx%d, gfx=%s)"
           % (name, comp.size()[0], comp.size()[1], "native" if gfx else "NONE"))
     sys_canvas = P4SystemCanvas(comp, font_scale=FONT_SCALE)
-    sys_canvas.shift_costs(None, layer_shift_cost)
+    sys_canvas.shift_costs(None, shift_cost(layer_shift_cost, moy_kernel.screen_rot()))
     sys_canvas.SLIDE_MS = slide_ms
     # Never on a turned screen: each frame is copied again to turn it, and a
     # slide keeps under the 25 frames a second it takes to follow a finger.

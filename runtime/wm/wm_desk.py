@@ -246,7 +246,6 @@ class _BackdropLayer(Layer):
             if wm._gesture_hist and not gesture:
                 wm._gesture_hist = []         # gesture over: drop the damage trail
             wm._rest = None                   # a live desk lays every buffer whole
-            wm._paint_epoch = _mem.epoch()
             self._draw_desktop(dt)
             if not moves:
                 # (a desk that moves renders live again next frame: its
@@ -407,6 +406,7 @@ class _BackdropLayer(Layer):
         the whole root into the cache. This buffer is the first to hold the
         new cache."""
         wm = self.wm
+        wm._paint_epoch = _mem.epoch()
         rc = wm.root_canvas
         cache = wm._backdrop
         cut = hasattr(cache, "blit_strip_rect")
@@ -493,6 +493,7 @@ class _BackdropLayer(Layer):
         return self._cat_sig
 
     def _draw_desktop(self, dt):
+        self.wm._paint_epoch = _mem.epoch()   # what the capture after it asks
         self.ws.wallpaper.draw(dt, quiet=self.quiet())
         self._draw_desk_icons()
         self.ws.bar_layer.draw_status_strip("desk")

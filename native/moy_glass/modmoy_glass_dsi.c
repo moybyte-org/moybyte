@@ -193,8 +193,9 @@ static mp_obj_t dsi_gfx(mp_obj_t self_in) {
 static MP_DEFINE_CONST_FUN_OBJ_1(dsi_gfx_obj, dsi_gfx);
 
 // flush: show the queued frames whose composites have landed, kick the
-// deferred window stamp as the frame's first op (a refused kick draws it on
-// the CPU instead -- worst case one stale frame), then the engine's present.
+// deferred window stamp as the frame's first op -- the 2D-DMA's block copy,
+// else the PPA's (a refused kick draws it on the CPU instead -- worst case one
+// stale frame) -- then the engine's present.
 static mp_obj_t dsi_flush(mp_obj_t self_in) {
     glass_dsi_obj_t *c = MP_OBJ_TO_PTR(self_in);
     bool kicked = false;
@@ -224,7 +225,15 @@ static mp_obj_t dsi_flush(mp_obj_t self_in) {
                 }
                 na = 13;
             }
-            mp_call_function_n_kw(mp_load_attr(c->ppa, MP_QSTR_blit_async), na, 0, a);
+            int b[6] = { (int)mp_obj_get_int(a[3]), (int)mp_obj_get_int(a[4]), 0, 0,
+                         (int)mp_obj_get_int(a[6]), (int)mp_obj_get_int(a[7]) };
+            for (size_t i = 2; na == 13 && i < 6; i++) {
+                b[i] = (int)mp_obj_get_int(a[7 + i]);
+            }
+            if (!glass_fbcpy(c->ppa, a[0], mp_obj_get_int(a[1]), mp_obj_get_int(a[2]), a[5],
+                             mp_obj_get_int(a[6]), mp_obj_get_int(a[7]), b, true)) {
+                mp_call_function_n_kw(mp_load_attr(c->ppa, MP_QSTR_blit_async), na, 0, a);
+            }
             nlr_pop();
             kicked = true;
         } else {

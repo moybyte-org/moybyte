@@ -339,8 +339,9 @@ static void place(ent_t *E, const int32_t *r)
     else
         at[0] = (int16_t)(x0 < at[0] ? x0 : at[0]), at[1] = (int16_t)(y0 < at[1] ? y0 : at[1]),
         at[2] = (int16_t)(x1 > at[2] ? x1 : at[2]), at[3] = (int16_t)(y1 > at[3] ? y1 : at[3]);
+    if (!E->nat || E->from[0] != r[0] || E->from[1] != r[1])        // (one place, drawn in pieces, is one)
+        E->nat += E->nat < 255;
     E->from[0] = (int16_t)r[0], E->from[1] = (int16_t)r[1];
-    E->nat += E->nat < 255;
     E->whole = r[2] == E->w && r[3] == E->h;
 }
 
@@ -710,7 +711,7 @@ int uit_pics_step(uit_t *e)
         if (s.form == UIT_PIC_LENT && s.p && s.w > 0 && s.h > 0) {
             E->form = F_LENT, E->pw = (int16_t)s.w, E->ph = (int16_t)s.h, E->tick = ++P->tick;
             p->gen++;
-            uit_pics_moved(e);
+            moved_at(e, E, NULL);
             return 1;
         }
         if (s.form == UIT_PIC_WAIT) {
@@ -839,11 +840,21 @@ void uit_pics_frame(uit_t *e)
         pics_begin(e->pics);
 }
 
-void uit_pics_framed(uit_t *e, int whole)
+void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in)
 {
     pics_t *P = e->pic_fn == pics_fn ? e->pics : NULL;
     for (int i = 0; P && whole && i < P->nents; i++) {
         ent_t *E = &P->ents[i];
+        int16_t *at = E->at;
+        if (E->fresh && in && at[0] < in->x + in->w && at[2] > in->x && at[1] < in->y + in->h && at[3] > in->y) {
+            // drawn where the move left it to draw: it shows in all of the region
+            int y0 = E->from[1] > in->y ? E->from[1] : in->y, y1 = E->from[1] + E->h, foot = in->y + in->h;
+            y1 = y1 < foot ? y1 : foot;
+            if (E->nat != 1 || !E->whole)
+                E->nat = 0;
+            else
+                at[1] = (int16_t)(y0 < at[1] ? y0 : at[1]), at[3] = (int16_t)(y1 > at[3] ? y1 : at[3]);
+        }
         if (E->fresh)
             continue;
         E->nat = 0;

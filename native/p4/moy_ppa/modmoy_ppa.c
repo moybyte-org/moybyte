@@ -1827,6 +1827,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(moy_ppa_wait_obj, moy_ppa_wait);
 // non-blocking composite). The PPA DMA runs on its own; the caller's task
 // parks until it lands (fence_park).
 static mp_obj_t moy_ppa_sync(void) {
+    fb_wait_inner();
     ppa_wait(0);
     return mp_const_none;
 }
@@ -2157,12 +2158,13 @@ static mp_obj_t moy_ppa_stats(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_stats_obj, moy_ppa_stats);
 
-// done() -> bool: True when every submitted transaction has completed -- the
+// done() -> bool: True when every submitted transaction and the block copy in
+// flight have completed -- the
 // NON-BLOCKING probe of sync()'s fence (the triple-framebuffer present checks
 // this per loop and shows the pending frame only once its DMA landed, instead
 // of spinning; a caller that must wait still uses sync()).
 static mp_obj_t moy_ppa_done(void) {
-    return mp_obj_new_bool(ppa_inflight() == 0);
+    return mp_obj_new_bool(ppa_inflight() == 0 && !s_fb_busy);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_done_obj, moy_ppa_done);
 

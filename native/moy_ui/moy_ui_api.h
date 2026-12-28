@@ -620,8 +620,9 @@ typedef struct {
     // A stop drawn in one of its tables' parts moves with its row, so R's
     // stops are matched with the last frame's past them (fl.ci, fl.pi: the
     // next of each to match). sh.over: what the console drew over R after
-    // the passes whose pixels R keeps (the FPS chip), which the floor draws
-    // again; w 0: nothing.
+    // the passes whose pixels R keeps (the FPS chip), or what changed in R
+    // since (moy_ui_api_shift_over), which the floor draws again; w 0:
+    // nothing.
     moy_ui_box_t over;
     uint32_t in_id;
     moy_ui_box_t in;
@@ -870,6 +871,7 @@ typedef struct {
     // The card drawn last, its picture finished (corners, ring, a lifted
     // rim) by the next card or the grid's end, once the app drew into it.
     uint8_t fin_on, fin_flags;
+    uint8_t pieced;                 // whether this frame's cards draw their pictures in pieces, and (2) the last one's did
     uint16_t fin_ground;
     moy_ui_box_t fin_pic, fin_content;
     int16_t fin_slot, fin_glyph;
@@ -2333,6 +2335,9 @@ int moy_ui_api_calm(const moy_ui_ctx_t *c);
 // where what it does isn't a stop's alone (a key, a scroll, a dialog, a popover, a tooltip, an
 // owed frame).
 int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]);
+// Whether the frame begun last is a shift frame, its scroll's pixels moved: the look and the
+// picture under it are the last frame's.
+int moy_ui_api_shifts(const moy_ui_ctx_t *c);
 // Whether a scroll is all the frame begun last took, on a canvas that kept its page
 // (moy_ui_api_host_kept), and a shift frame's: `box` then holds every pixel it changes of a page
 // that shows what it did (R, which its rows, its thumb and its fades lie in).
@@ -2356,6 +2361,9 @@ void moy_ui_api_host_within(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);
+// What changed in `b` (x0, y0, x1, y1, where the last frame drew it) since that frame joins the rows
+// the shift frame planned draws, moved as the rest: 1, or 0 where it lies past the region it moves.
+int moy_ui_api_shift_over(moy_ui_ctx_t *c, const int16_t b[4]);
 // A front end draws its own pixels into x, y, w, h this pass, through no part (a canvas
 // in a split's cell): where a shift frame planned before the layout moved finds it inside
 // R, which R's opening would ground over it, the frame draws whole from here, R grounded
@@ -2370,6 +2378,12 @@ void moy_ui_api_own_draw(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t x, int
 // of the floor its row lies in (the floor is whole rows there), else to
 // nothing.
 int moy_ui_api_card_clip(const moy_ui_ctx_t *c, int32_t r[4]);
+// The same, one rect at a time, for a caller that draws the picture of the grid's card drawn last
+// again for each: piece `i` of it (0 first) cut into `r`, and the next one's number, 0 where there
+// is none. Said of a frame's cards (`moy_ui_api_cards_pieced`), it spares the next one the rows
+// between a picture's rects.
+int moy_ui_api_card_piece(const moy_ui_ctx_t *c, int i, int32_t r[4]);
+void moy_ui_api_cards_pieced(moy_ui_ctx_t *c);
 // ui.view(): where the next stacked row of the open page, or of the scroll
 // region open innermost, lies and what shows of it, for a list that lays
 // out only the rows in view: out the row cursor (content coordinates), the

@@ -70,6 +70,12 @@ void hl_kernel(int which, void *fn)
     if (which >= 0 && which < HK_N) K[which] = fn;
 }
 
+/* The boards' wait for a frame flying out of a run's canvas (moy_ui_run.c),
+ * a test's here. */
+static void (*s_page_land)(void);
+void hl_page_land(void (*fn)(void)) { s_page_land = fn; }
+void moy_glass_page_land(void) { if (s_page_land) s_page_land(); }
+
 #define AUD(i, T, ...) (K[i] ? ((T)K[i])(__VA_ARGS__) : MOY_AUD_STALE)
 int moy_aud_sfx(uint32_t s, int n, int chan, int offset, int length)
 { return AUD(HK_SFX, int (*)(uint32_t, int, int, int, int), s, n, chan, offset, length); }
