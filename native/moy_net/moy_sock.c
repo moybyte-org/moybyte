@@ -202,9 +202,6 @@ static void end(sock_t *s, int why, int number) {
     s->conn = NULL;
     if (s->signin) {                    // a server's words before it may hold the secret
         memset(s->rx, 0, sizeof s->rx);
-        if (s->in.m != NULL) {
-            memset(s->in.m->data, 0, s->in.room);
-        }
     }
     lock();
     out_drop(s);
@@ -347,6 +344,7 @@ static void greeted(sock_t *s) {
     if (is == MOY_SOCK_SIGNED) {
         memset(s->rx, 0, s->rx_at);
         s->in.cap = s->cap;
+        s->in.wipe = 0;
         lock();
         s->signin = 0;
         unlock();
@@ -611,7 +609,7 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     s->state = MOY_SOCK_OPENING;
     s->in.cap = named ? MOY_SOCK_HOME_CAP : cap;
     s->cap = cap;
-    s->signin = (uint8_t)named;
+    s->signin = s->in.wipe = (uint8_t)named;
     s->first_n = first_n;
     snprintf(s->url, un + 3u, "http%s", url + 2);
     s_sock[i] = s;
