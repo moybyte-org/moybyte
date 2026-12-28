@@ -143,12 +143,12 @@ def shared(root, app, name, peer):
 
 
 def forget(root, app):
-    """Every key of app `app` deleted, and its folder."""
+    """Every key of app `app` deleted, and its folder: whether none is left."""
     at = _app_folder(root, app)
     try:
         names = os.listdir(at)
-    except OSError:
-        return
+    except OSError as exc:
+        return missing(exc)
     for n in names:
         try:
             os.remove(at + "/" + n)

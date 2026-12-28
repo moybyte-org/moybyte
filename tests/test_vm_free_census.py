@@ -122,7 +122,7 @@ def test_each_clause_keeps_the_vm_by_name(tmp_path):
             == ("lua", False, "permission " + perm), perm
     assert verdict("d.moy", permissions=["graphics", "input", "audio", "multiplayer"]) \
         == ("lua", True, "free")
-    assert verdict("e.moy", permissions="graphics") == ("lua", False, "permission")
+    assert verdict("e.moy", permissions="graphics") == ("lua", True, "free"), "no list names none"
     d = _cart(tmp_path, "f.moy", dict(base))
     assert moy_play.census(d, lua=False) == ("lua", False, "absent")
 

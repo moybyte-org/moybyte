@@ -66,7 +66,7 @@ s = ui.state(
     ota_channel=ui.enum(*CHANNELS, init="stable"),
     name="", name_shown="", name_hint="", can_type=True,
     about=ui.model(key="label", label="", value=""),
-    battery=0, has_battery=False,
+    battery=0, has_battery=False, has_backups=False,
     kids=False,                 # the kids desk: its harmless rows alone
     has_updates=False,
     **dict([("has_" + k, False) for k in CAPS + GATED]
@@ -248,6 +248,8 @@ def rows_read(sl, page):
     got["name_shown"] = kept["name_shown"]
     lvl = ws.battery_level()
     got["has_battery"] = lvl is not None
+    # the console's own store: a browser's carts leave it through its page
+    got["has_backups"] = getattr(ws, "cart_keep", None) is None and getattr(ws, "cart_home", None) is None
     got["battery"] = lvl or 0
     a, t = ws.ach.count(), ws.ach.total()
     if kept.get("ach", -1) != a or kept.get("ach_total", -1) != t:
@@ -381,7 +383,7 @@ for _key, _label, _does in (
         ("computers", "Computers", _page("computers")),
         ("update_online", "UPDATE ONLINE", _act("update_online")),
         ("update_c6", "UPGRADE C6 RADIO", _act("update_c6")), ("crash", "LAST CRASH", _page("crash")),
-        ("permissions", "App permissions", _page("permissions")),
+        ("permissions", "App permissions", _page("permissions")), ("backups", "Backups", _page("backups")),
         ("fast", "Fast console on iPhone", fast_again),
         ("achievements", "Achievements", ach_open), ("licences", "Licences", _page("licences")),
         ("log", "System log", _page("log"))):
@@ -529,6 +531,7 @@ def rows_page():
         with ui.group("About"):
             with ui.rows("about"):
                 ui.info("{.label}", "{.value}")
+            ui.link("backups", shown="has_backups && !kids")
             ui.info("Battery", "{battery}%", shown="has_battery")
             ui.link("fast", "{fast_word}", shown="has_fast && !kids")
             ui.link("permissions", shown="!kids")

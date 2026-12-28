@@ -330,6 +330,64 @@ def _forget_prefs(inst, aid):
     inst.op(lambda: moy_docs.save_prefs_file(aid, "", inst.root()))
 
 
+def _forget_kept(inst, aid):
+    """What the console keeps for app `aid` beside its consent: its keys, its
+    secrets and its prefs. Whether all of it went."""
+    gone = inst.op(lambda: _keys.forget(inst.root(), aid))
+    gone = _secrets.forget(aid) >= 0 and gone
+    _forget_prefs(inst, aid)
+    return gone
+
+
+def let_go(inst, folder, ids, gone):
+    """A restore is about to put other bytes in place of the cart in `folder`
+    (backup_job.Restore): its service is stopped, the consent under each of
+    the cart ids `ids` forgotten, and where the bytes are from elsewhere what
+    is kept for the apps `gone` with it. OSError where any of it would still
+    be there at the next start: the restore then puts nothing in place. None
+    while the service still ends, whose `moy_stop` may write prefs, and
+    nothing forgotten yet; then whether none of `ids` has a consent, to ask
+    just before the bytes change."""
+    cart = inst.find(folder)
+    if cart is not None and not _stop_service(cart):
+        return None
+    aids = set(ids) | set(_perms.app_id({"id": i}) for i in ids)
+    for _ in inst.consent().forget_steps(*aids):
+        pass
+    kept = [i for i in gone if not _forget_kept(inst, _perms.app_id({"id": i}))]
+    if kept or not _console().prefs.kept():
+        raise OSError(5, "the console could not forget what it keeps for " + folder[:-4])
+    consent = inst.consent()
+    return lambda: not any(consent.get(aid) for aid in aids)
+
+
+def question_open():
+    """A question waits on the screen, or its answer to be run at the frame's
+    end: its yes is for what is here now."""
+    ws = _console()
+    return ws.confirm.open or bool(ws.deferred)
+
+
+def safe_start():
+    return _console().prefs.safe
+
+
+def prefs_landed(inst, folders):
+    """The prefs files a restore put into apps/`folders` read into the
+    console's prefs, which would write their own over them."""
+    import cart_files
+    import moy_docs
+    prefs = getattr(_console(), "app_prefs", None)
+    if prefs is None or not folders:
+        return
+    for ns, text in inst.op(lambda: list(moy_docs.load_prefs(inst.root()))):
+        if cart_files.key(ns.encode()) in folders:
+            try:
+                prefs.rows(ns).load_file(text)
+            except ValueError as exc:
+                print("Moybyte prefs of %s not read: %s" % (ns, exc))
+
+
 def _forget_stars(cart):
     """Removed app `cart`'s Editor Junior stars, kept in the console's
     settings by its path, gone with it: a cart made later at that path
@@ -348,11 +406,14 @@ def _forget_stars(cart):
 def _stop_service(cart):
     """App `cart`'s own service, where one runs, told to stop (asked: no
     restart follows): left running, a removed app's service would hold its
-    device and answer with the keys its removal deletes."""
+    device and answer with the keys its removal deletes. Whether it has
+    ended: a Lua one's `moy_stop` runs on."""
     import scheduler
-    p = scheduler.SCHED.find(scheduler.service_name(cart))
-    if p is not None:
+    name = scheduler.service_name(cart)
+    p = scheduler.SCHED.find(name)
+    if p is not None and p.state != scheduler.STOPPING:
         scheduler.SCHED.stop(p.pid)
+    return scheduler.SCHED.find(name) is None
 
 
 def removed(inst, *folders):
@@ -385,9 +446,7 @@ def removed(inst, *folders):
     for folder, aid in zip(folders, had):
         if aid is not None:
             yield
-            inst.op(lambda: _keys.forget(inst.root(), aid))
-            _secrets.forget(aid)
-            _forget_prefs(inst, aid)
+            _forget_kept(inst, aid)
         yield
         inst.rescan(folder)
 
@@ -516,8 +575,9 @@ KEEP_BYTES = 4096               # a cached index's bytes written in one step
 
 class Pkg:
     """The verbs over `inst` (the install role's server, bound, with `carts()`
-    the scanned shelf), writing to `out(text)` and `err(line)`. `ask(question)`
-    is a yes or no from the user (None: nobody to ask, a no) and
+    the scanned shelf), writing to `out(text)` and `err(line)`. `ask(question,
+    about)` is a yes or no from the user, `about` saying which question it is
+    (None: nobody to ask, a no), and
     `password(question)` the line they type, either ASKED where the
     terminal asks it as its prompt (the verb raises Asked, and its line runs
     again with the answer, the build that asked kept for it where `session`
@@ -772,7 +832,7 @@ class Pkg:
             text = _ci.as_text((yield from self._wait(_ci.licence_fetch(self._net(), c, ref))))
             self.out("%s needs %s, under this licence:\n\n%s\n" % (
                 c["name"], e["path"], text.rstrip("\n")))
-            ok = yes or (self.ask is not None and self.ask("Agree?"))
+            ok = yes or (self.ask is not None and self.ask("Agree?", json.dumps([c, e])))
             if ok is ASKED:
                 raise Asked()
             if not ok:
@@ -788,8 +848,8 @@ class Pkg:
             kept = None
         if kept is not None:
             _key, job, consented = kept
-            for _e in p["external"]:    # the licences' answers, given before the download
-                ok = yes or (self.ask is not None and self.ask("Agree?"))
+            for e in p["external"]:    # the licences' answers, given before the download
+                ok = yes or (self.ask is not None and self.ask("Agree?", json.dumps([c, e])))
                 if ok is ASKED:
                     _KEPT[self.session] = kept
                     raise Asked()
@@ -810,7 +870,7 @@ class Pkg:
                     if kept is None:
                         self.out("".join(ln + "\n" for ln in job.asking))
                     why = self._gate(job.asking)
-                    ok = why is None and (yes or (self.ask is not None and self.ask("Install?")))
+                    ok = why is None and (yes or (self.ask is not None and self.ask("Install?", key)))
                     if why is ASKED or ok is ASKED:
                         if self.session is not None:
                             _KEPT[self.session] = (key, job, consented)

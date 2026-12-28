@@ -143,7 +143,8 @@ static void drop_answers(moy_sh_t *s) {
             *p = 0;
         }
         sfree(s, s->answers[i]);
-        s->answers[i] = NULL;
+        sfree(s, s->abouts[i]);
+        s->answers[i] = s->abouts[i] = NULL;
     }
     s->nanswers = s->next_answer = 0;
     if (had && s->host.unask != NULL) {
@@ -492,24 +493,32 @@ void moy_sh_cancel(moy_sh_t *s) {
     s->pending_n = 0;
     drop_answers(s);
     sfree(s, s->ask_line);
-    s->ask_line = NULL;
+    sfree(s, s->ask_about);
+    s->ask_line = s->ask_about = NULL;
     s->ask_flags = 0;
 }
 
-int moy_sh_ask(moy_sh_t *s, const char *prompt, int flags) {
+int moy_sh_ask(moy_sh_t *s, const char *prompt, int flags, const char *about) {
     if (s->pending_n == 0 || s->cmd_start >= s->pending_n || s->no_questions
             || s->nanswers >= MOY_SH_ANSWERS) {
         return -1;
     }
     size_t n = s->pending_n - s->cmd_start;
+    about = about != NULL ? about : prompt;
     char *line = s->host.alloc(s->host.ctx, n + 1);
-    if (line == NULL) {
+    char *which = s->host.alloc(s->host.ctx, strlen(about) + 1);
+    if (line == NULL || which == NULL) {
+        sfree(s, line);
+        sfree(s, which);
         return -1;
     }
     memcpy(line, s->pending + s->cmd_start, n);
     line[n] = 0;
+    strcpy(which, about);
     sfree(s, s->ask_line);
+    sfree(s, s->ask_about);
     s->ask_line = line;
+    s->ask_about = which;
     snprintf(s->ask_prompt, sizeof s->ask_prompt, "%s", prompt);
     s->ask_flags = flags;
     s->asked = 1;
@@ -517,8 +526,14 @@ int moy_sh_ask(moy_sh_t *s, const char *prompt, int flags) {
     return 0;
 }
 
-const char *moy_sh_answer(moy_sh_t *s) {
-    return s->next_answer < s->nanswers ? s->answers[s->next_answer++] : NULL;
+const char *moy_sh_answer(moy_sh_t *s, const char *about) {
+    while (s->next_answer < s->nanswers) {
+        int i = s->next_answer++;
+        if (strcmp(s->abouts[i], about) == 0) {
+            return s->answers[i];
+        }
+    }
+    return NULL;
 }
 
 int moy_sh_asking(const moy_sh_t *s) {
@@ -591,7 +606,9 @@ int moy_sh_run(moy_sh_t *s, const char *text, size_t n) {
         }
         memcpy(a, text, k);
         a[k] = 0;
+        s->abouts[s->nanswers] = s->ask_about;
         s->answers[s->nanswers++] = a;
+        s->ask_about = NULL;
         again = s->ask_line;
         s->ask_line = NULL;
         s->ask_flags = 0;

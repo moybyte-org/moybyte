@@ -51,7 +51,7 @@ import pytest
 import glass
 from glass import check, needs, peer_needs
 from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_ID, MESH_SVC, Z,
-                            _bench_over, _browse, _dm, _folder_of, _needs_password,
+                            _bench_over, _browse, _dm, _folder_of, _needs_password, _service_switch,
                             _svc_look, _tagged, _until, card_up, mirror, sign_in, zero)
 from on_glass import ROOT
 from push_cart import MARK
@@ -104,6 +104,7 @@ def _mesh_on_zero(zero, prefs):
               "    if v is None:\n        m.pop(k, None)\n    else:\n        m[k] = v\n"
               "D.save_prefs_file(%r, D.settings_text(m), %r)"
               % (CARTS, MESH_ID, CARTS, CARTS, MESH_ID, json.dumps(prefs), MESH_ID, CARTS))
+        _service_switch(r, MESH_ID, True)
     _until("the Zero's service holds the radio", lambda: _svc_look(zero)[3], 60, every=5)
 
 

@@ -122,23 +122,25 @@ static mp_obj_t sh_read(mp_obj_t fd_in, mp_obj_t n_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(sh_read_obj, sh_read);
 
-// ask(prompt, secret=False): a question of the running session's (moy_sh.h's
-// moy_sh_ask), its answer hidden as it is typed where `secret`; answer(): the
-// next answer the line holds for its questions, or None.
+// ask(prompt, secret=False, about=None): a question of the running session's
+// (moy_sh.h's moy_sh_ask), its answer hidden as it is typed where `secret`;
+// answer(about): the next answer the line holds that was typed to the question
+// `about` (one asked without it: its prompt), or None.
 static mp_obj_t sh_ask(size_t n_args, const mp_obj_t *args) {
     int flags = n_args > 1 && mp_obj_is_true(args[1]) ? MOY_SH_ASK_SECRET : 0;
-    if (moy_sh_ask(running(), mp_obj_str_get_str(args[0]), flags) != 0) {
+    const char *about = n_args > 2 && args[2] != mp_const_none ? mp_obj_str_get_str(args[2]) : NULL;
+    if (moy_sh_ask(running(), mp_obj_str_get_str(args[0]), flags, about) != 0) {
         mp_raise_OSError(EIO);
     }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(sh_ask_obj, 1, 2, sh_ask);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(sh_ask_obj, 1, 3, sh_ask);
 
-static mp_obj_t sh_answer(void) {
-    const char *a = moy_sh_answer(running());
+static mp_obj_t sh_answer(mp_obj_t about) {
+    const char *a = moy_sh_answer(running(), mp_obj_str_get_str(about));
     return a != NULL ? mp_obj_new_str(a, strlen(a)) : mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(sh_answer_obj, sh_answer);
+static MP_DEFINE_CONST_FUN_OBJ_1(sh_answer_obj, sh_answer);
 
 static mp_obj_t sh_arena(void) {
     moy_sh_t *s = moy_sh_running();

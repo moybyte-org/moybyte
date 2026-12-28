@@ -75,6 +75,7 @@ _SIGS = (
     ("moy_pmem_get", [c.POINTER(c.c_int32), c.c_int64], c.c_int32),
     ("moy_pmem_set", [c.POINTER(c.c_int32), c.c_int64, c.c_int64], c.c_int),
     ("moy_pmem_tidy", [], c.c_int),
+    ("moy_pmem_settle", [_P], c.c_int),
     ("moy_fs_publish_bak", [_P, _P, _S], c.c_int),
     ("moy_fs_publish_mark", [_P, _P, _S], c.c_int),
     ("moy_fs_write", [_P, _P, _S], c.c_int),
@@ -511,6 +512,9 @@ def binding():
 
     def save_failed(path):
         return bool(_lib().moy_save_failed(_path(path)))
+
+    def pmem_settle(path):
+        _lib().moy_pmem_settle(_path(path))
 
     def pmem_tidy():
         """One step of the pmem log's quiet work (native/moy_store/moy_plog.h):

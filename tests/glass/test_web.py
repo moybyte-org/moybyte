@@ -435,6 +435,15 @@ def _bench_over(z, r, dst):
         r.write(RECORD, json.dumps(rec).encode())
 
 
+def _service_switch(r, app_id, on):
+    """App `app_id`'s service switched on in the board's settings, the yes a
+    bench copy never got (device/zero_svc.py, `wants`), or its switch taken
+    out (`on` None). No consent record, so a page still asks its question."""
+    r.run("import moy_docs as D\ns = D.load_system(%r) or {}\nc = s.setdefault('service_run', {})\n"
+          "if %r is None:\n    c.pop(%r, None)\nelse:\n    c[%r] = %r\nD.save_system(s, %r)"
+          % (CARTS, on, app_id, app_id, on, CARTS))
+
+
 # The store's paths as a suite found them, on the board from the suite's
 # start to its give-back: a suite that was killed leaves it, and the next one
 # tells from it what is that suite's (`_take_leftovers`).
@@ -1413,6 +1422,7 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
                 m["moybyte"]["permissions"].append("autostart")
                 data = json.dumps(m).encode()
             r.write(dst + "/" + f, data)
+        _service_switch(r, MESH_ID, True)
     # the board reset (the REPL's end): the pushed cart's service up at its
     # start, its radio opened once its node key is made
     for _ in range(12):
@@ -2180,6 +2190,26 @@ EDITS = (
     ("edit %s/big.txt", (b"EDIT\r", b"\x13", b"\x18"), lambda old: b"EDIT\n" + old),
     ("vi %s/big.txt", (b"gg", b"OTOP\x1b", b":wq\r"), lambda old: b"TOP\n" + old),
 )
+
+
+@needs("headless")
+def test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays(zero, ssh):
+    """`wifi join` of another network asks as the session's prompt; two on
+    one line are two questions, and after a no to each the board is on the
+    network it was on, the session up."""
+    t = ssh.term()
+    try:
+        assert t.expect(rb"\$ $", timeout=30), "no prompt over SSH: %r" % t.since(0)[-300:]
+        at = t.mark()
+        t.send(b"wifi join no-such-net-1; wifi join no-such-net-2\r")
+        for n in (b"1", b"2"):
+            assert t.expect(rb"Leave .* for no-such-net-" + n + rb"\? \[y/N\] $", at, 30), t.since(at)[-300:]
+            at = t.mark()
+            t.send(b"n\r")
+        assert t.expect(rb"\$ $", at, 30), t.since(at)[-300:]
+        _still_up(zero, t)
+    finally:
+        t.close()
 
 
 @needs("headless")
@@ -3188,7 +3218,7 @@ SSH_ROW = ("import moy_docs as D\ns = D.load_system(%r)\nv = %r\nif v is None:\n
 def _mesh_benched(zero):
     """Moy Mesh's service brought up for a check that needs it, on a board
     where it does not run: where the store holds no Moy Mesh, the fixture
-    written there (`_bench_over`) asking for `autostart`, with its scripts'
+    written there (`_bench_over`) and switched on, with its scripts'
     signed chunks where this machine holds the Lua signing key
     (tools/lua_sign.py), since the C3's Python heap cannot read their text
     and its service runs there from the code area or not at all
@@ -3212,6 +3242,7 @@ def _mesh_benched(zero):
             r.mkdirs(MESH_DST)
             for f, data in sorted(files.items()):
                 r.write(MESH_DST + "/" + f, data)
+            _service_switch(r, MESH_ID, True)
         ssh = r.eval("__import__('moy_docs').load_system(%r).get('ssh')" % CARTS)
         r.run(SSH_ROW % (CARTS, False, CARTS))
     return ours, ssh
@@ -3228,6 +3259,7 @@ def _mesh_unbenched(zero, found):
     with zero.repl(clean=False) as r:
         if ours:
             r.remove(MESH_DST)
+            _service_switch(r, MESH_ID, None)
             r.run("import zero_host\nzero_host.drop_gone_code(%r)" % CARTS)
             if not zero.kept.get(MESH_DST):
                 zero.benched.discard(MESH_DST)
@@ -3870,8 +3902,9 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, ssh, tmp_p
     call's round trip is the page's echo's (the same socket and task). This
     is the page's own service, on a board that runs none for the app: the
     copy Get Carts installed is the release's, which asks no `autostart`
-    (the window test's bench copy adds it), and a copy that asks it loses
-    it here and the board starts again without it."""
+    (the window test's bench copy adds it and switches the service on), and
+    a copy that asks it, or a switch, loses it here and the board starts
+    again without it."""
     if not _lora(zero):
         pytest.skip("%s has no LoRa radio (no `lora` row)" % zero.name)
     _needs_password(zero)
@@ -3880,11 +3913,15 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, ssh, tmp_p
         if MESH not in r.eval("__import__('os').listdir(%r)" % CARTS):
             pytest.skip("Moy Mesh is not on %s (the Get Carts test installs it)" % zero.name)
         m = json.loads(r.read(manifest))
+        on = r.eval("(__import__('moy_docs').load_system(%r) or {}).get('service_run', {}).get(%r)"
+                    % (CARTS, MESH_ID))
     perms = m["moybyte"]["permissions"]
-    if "autostart" in perms:
-        perms.remove("autostart")
+    if "autostart" in perms or on is not None:
         with zero.repl() as r:
-            r.write(manifest, json.dumps(m).encode())
+            if "autostart" in perms:
+                perms.remove("autostart")
+                r.write(manifest, json.dumps(m).encode())
+            _service_switch(r, MESH_ID, None)
     _forget_consent(zero, ssh, MESH_ID)
     with zero.quiet() as r:
         before = _radio(r)

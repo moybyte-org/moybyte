@@ -731,6 +731,7 @@ SYSTEM_KEYS = {
     "wallpaper_guard": _HERE,
     "autorun_guard": _HERE,
     "service_restart": _HERE,
+    "scripts": _HERE,        # the scripts its person let run (app_perms.SCRIPTS)
     "win_full": _HERE,
     "tz": _HERE,
     "ota_channel": _GUARD,

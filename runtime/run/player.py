@@ -530,7 +530,8 @@ class Player(PlayerDiag):
             return None
         try:
             ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
-                              clip=clip, host=self.ws, frame=self.face)
+                              clip=clip, host=self.ws, frame=self.face,
+                              typed=self._typed_script(kind, name))
         except TooLarge as big:
             open_guard.drop(who)
             title, line = big.words()
@@ -539,6 +540,24 @@ class Player(PlayerDiag):
         ed.held_as = who
         self.editors.append(ed)
         return ed
+
+    def _typed_script(self, kind, name):
+        """What keeps a script typed in this run's editor as the person's
+        (EditorHandle's `typed`), where the run is the console's own Notes;
+        any other app may fill its editor itself. `opened(blob)` answers the
+        hook, or None for a script that is not the person's already."""
+        import app_perms
+        import system_api
+        ws = self.ws
+        cart = self.run.project.cart
+        if not system_api.is_text_app(cart):
+            return None
+
+        def opened(blob):
+            if blob and not app_perms.script_own(ws, kind, name, blob):
+                return None
+            return lambda text: app_perms.script_known(ws, kind, name, text)
+        return opened
 
     def _theme_colors(self):
         # The flat kernel token dict every shell surface reads per draw.

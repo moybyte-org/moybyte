@@ -27,6 +27,7 @@ it reaches the C; in the page the worker carries both lists.
   saved_word()              what to call that save: "saved", "saving" while
                             the console has not taken it, or NOT_KEPT
   held_here(folder)         whether this side holds the cart folder open
+  in_use(ws)                what a store put back would change under someone
   tick(ws)                  this side's holds brought to what is open now
   page_holds(ws)            the page's holds, as the worker's POST /open body
   board_said(text)          the page's copy of the board's holds (its answer)
@@ -226,6 +227,22 @@ def _open_cart(ws):
     except Exception:  # noqa: BLE001 -- a surface mid-teardown holds nothing
         return None
     return run.project.cart
+
+
+def in_use(ws):
+    """The name of a game or an app that runs, or of what an editor here or
+    in a browser holds open; None with none of them."""
+    for row in ws.procs.rows():
+        if row[2] != "service":
+            return row[1]
+    cart = _open_cart(ws)
+    if cart is not None:
+        return cart.get("title") or "the Editor"
+    for p in _docs.values():
+        return p.rsplit("/", 1)[-1]
+    for p in _theirs():
+        return p.rsplit("/", 1)[-1]
+    return None
 
 
 def tick(ws):

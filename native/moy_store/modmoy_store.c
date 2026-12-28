@@ -2260,6 +2260,18 @@ static mp_obj_t mod_pmem_tidy(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_pmem_tidy_obj, mod_pmem_tidy);
 
+// pmem_settle(path): the newest saves under `path` put in their files, which
+// a copy of them then holds.
+static mp_obj_t mod_pmem_settle(mp_obj_t path) {
+    const char *p = path_arg(path);
+    GUARD_BEGIN
+    table_sync(0);
+    moy_pmem_settle(p);
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_pmem_settle_obj, mod_pmem_settle);
+
 static mp_obj_t mod_pmem_log(size_t n_args, const mp_obj_t *args) {
     moy_plog_stats_t st;
     moy_store_lock();
@@ -2542,6 +2554,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_busy), MP_ROM_PTR(&mod_save_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pmem_settle), MP_ROM_PTR(&mod_pmem_settle_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_log), MP_ROM_PTR(&mod_pmem_log_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_stats), MP_ROM_PTR(&mod_save_stats_obj) },
     #if defined(MOY_STORE_TASK)

@@ -592,6 +592,9 @@ class ShellDoor:
         tier = app_perms.tier_of(cart)
         if tier in ("wasm", "elf"):
             return self.run_compiled(cart, name, argv, bg, job)
+        if tier not in ("python", "lua"):
+            self.err(name, "needs a runtime this console lacks")
+            return NOT_RUN
         got = _sched.prepared(self.ws, cart)
         if got is None:
             self.err(name, "no source")
@@ -650,15 +653,18 @@ class ShellDoor:
         asks questions (`io.ask`, moy_sh.h's moy_sh_ask) asks it as the
         shell's prompt and ends the run, ASKED coming back: the line typed
         next is the answer, and the line runs again with it (`io.answer`),
-        so no run waits on the terminal for it."""
+        so no run waits on the terminal for it. A yes is for what was asked
+        about: where the command is another by then (`_mark`), it is asked
+        again, or refused where the run waited."""
         import app_perms
         if rec is not app_perms.UNASKED or bg or self.io is None:
             return rec
+        mark = self._mark(run)
         if getattr(self.io, "ask", None) is not None:
-            line = self.io.answer()
+            line = self.io.answer(mark)
             if line is None:
                 self.out("".join(ln + "\n" for ln in app_perms.prompt(run)))
-                self.io.ask("Open it? [y/N] ")
+                self.io.ask("Open it? [y/N] ", False, mark)
                 return ASKED
         else:
             self.out("".join(ln + "\n" for ln in app_perms.prompt(run)))
@@ -666,12 +672,39 @@ class ShellDoor:
             line = In(self.io).readline()
             if not line.strip():
                 self.out("\n")
-        if line.strip().lower() not in ("y", "yes"):
+        if line.strip().lower() not in ("y", "yes") or self._mark(run) != mark:
             return rec
         consent = self.ws.consent
         aid = app_perms.app_id(run)
         consent.record(aid, app_perms.perms_of(run))
         return consent.get(aid)
+
+    def _mark(self, run):
+        """What a question about command `run` is about, as text: its id and
+        permissions, how often the console let go of consents (a restore puts
+        other bytes in place then), and each file at its folder's top, the
+        main one's bytes."""
+        import hashlib
+        import os
+        import app_perms
+        path, main = run.get("path") or "", run.get("main") or ""
+
+        def look():
+            h = hashlib.sha256()
+            for name in sorted(os.listdir(path)):
+                st = os.stat(path + "/" + name)
+                h.update(repr((name, st[6], st[8])).encode())
+            with open(path + "/" + main, "rb") as f:
+                while True:
+                    b = f.read(4096)
+                    if not b:
+                        return h.digest()
+                    h.update(b)
+        try:
+            got = self.ws.store.call(look)
+        except (OSError, AttributeError):       # no folder of its own, or none by now
+            got = None
+        return repr((app_perms.app_id(run), tuple(app_perms.perms_of(run)), self.ws.consent.lets_go, got))
 
     def run_compiled(self, cart, name, argv, bg, job=None):
         """Compiled command `cart` run as `argv`: a WASI module's `_start`

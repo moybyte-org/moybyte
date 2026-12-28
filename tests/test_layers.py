@@ -51,7 +51,7 @@ LAYERS = (
 # module reached: (why it may be reached from below, the modules that may)
 CROSSINGS = {
     "ticks": ("the clock shim: it imports only `time`",
-              ("cart_index", "cart_unpack", "face_ctypes", "moy_input", "moy_usb")),
+              ("backup_job", "cart_index", "cart_unpack", "face_ctypes", "moy_input", "moy_usb")),
     "moy_index": ("the C index's host binding raises the Python twin's errors and keeps its limits",
                   ("native_parts",)),
     "elf_run": ("the simulator runs a native cart's ELF as a board does",
@@ -81,6 +81,8 @@ CROSSINGS = {
                    ("intents",)),
     "editor_handle": ("the cart-facing text editor is a leaf over the Files role and the cart's canvas",
                       ("player",)),
+    "pkg": ("a restore lets go of what the console keeps for an app as its removal does",
+            ("backups_ui",)),
     "app_perms": ("the permission table every tier checks a cart against, and the tier a "
                   "cart runs on, which the Player and the wallpaper route alike",
                   ("elf_run", "player", "player_pace", "achievements", "console_services", "perms_ui",

@@ -176,10 +176,10 @@ class Asks(IO):
         super().__init__()
         self.asked, self.answers = [], []
 
-    def ask(self, prompt, secret=False):
+    def ask(self, prompt, secret=False, about=None):
         self.asked.append(prompt)
 
-    def answer(self):
+    def answer(self, about):
         return self.answers.pop(0) if self.answers else None
 
 

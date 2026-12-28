@@ -3184,11 +3184,11 @@ static int sshcmd(int argc, char **argv) {
     if (*end != 0 || pn < 1 || pn > 65535) {
         return moy_sh_fail("ssh: %s: not a port", pbuf);
     }
-    const char *pw = moy_sh_answer(s);
+    char q[128];
+    snprintf(q, sizeof q, "%s@%s's password: ", user, host);
+    const char *pw = moy_sh_answer(s, q);
     if (pw == NULL) {
-        char q[MOY_SH_ASK_MAX];
-        snprintf(q, sizeof q, "%s@%s's password: ", user, host);
-        return moy_sh_ask(s, q, MOY_SH_ASK_SECRET) == 0 ? 0
+        return moy_sh_ask(s, q, MOY_SH_ASK_SECRET, NULL) == 0 ? 0
                : moy_sh_fail("ssh: no password can be asked here");
     }
     uint32_t ip;

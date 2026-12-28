@@ -155,9 +155,9 @@ static int32_t passwd(const char *arg, size_t n) {
 // with its answer, it says the answer on the harness's stdout.
 static int32_t pkg_ask(void) {
     moy_sh_t *s = moy_sh_running();
-    const char *a = s != NULL ? moy_sh_answer(s) : NULL;
+    const char *a = s != NULL ? moy_sh_answer(s, "Password: ") : NULL;
     if (a == NULL) {
-        return s != NULL && moy_sh_ask(s, "Password: ", MOY_SH_ASK_SECRET) == 0 ? 0 : 1;
+        return s != NULL && moy_sh_ask(s, "Password: ", MOY_SH_ASK_SECRET, NULL) == 0 ? 0 : 1;
     }
     printf("ANSWER %s\n", a);
     fflush(stdout);

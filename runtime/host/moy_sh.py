@@ -123,8 +123,8 @@ _SIGS = (
     ("moy_sh_running", [], _P),
     ("moy_sh_fd_write", [_P, _I, _P, _SZ], ctypes.c_long),
     ("moy_sh_fd_read", [_P, _I, _P, _SZ], ctypes.c_long),
-    ("moy_sh_ask", [_P, _S, _I], _I),
-    ("moy_sh_answer", [_P], _S),
+    ("moy_sh_ask", [_P, _S, _I, _S], _I),
+    ("moy_sh_answer", [_P, _S], _S),
     ("moy_sh_arena_in_use", [_P], _SZ),
     ("moy_sh_board_line", [_S], ctypes.c_bool),
     ("moy_sh_interrupted", [_P], _I),
@@ -232,18 +232,19 @@ def read(fd, n):
     return buf.raw[:r]
 
 
-def ask(prompt, secret=False):
+def ask(prompt, secret=False, about=None):
     """A question of the session that called the door (moy_sh.h's
     moy_sh_ask): the next line typed is its answer, hidden as it is typed
-    where `secret`."""
-    if _lib().moy_sh_ask(_running(), str(prompt).encode(), 1 if secret else 0) != 0:
+    where `secret`. `about` says which question it is, else its prompt does."""
+    if _lib().moy_sh_ask(_running(), str(prompt).encode(), 1 if secret else 0,
+                         about.encode() if about is not None else None) != 0:
         raise OSError(5, "i/o error")
 
 
-def answer():
-    """The next answer the line that asked holds for its questions, in the
-    order they were typed, or None."""
-    a = _lib().moy_sh_answer(_running())
+def answer(about):
+    """The next answer the line that asked holds that was typed to the
+    question `about`, or None."""
+    a = _lib().moy_sh_answer(_running(), about.encode())
     return a.decode("utf-8", "replace") if a is not None else None
 
 
