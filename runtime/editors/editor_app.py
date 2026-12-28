@@ -1484,7 +1484,13 @@ class EditorApp:
         With `finish` the cart's files are whole when it returns: main.py what
         the blocks make, the saver idle (ProjectStore.finish_code). A save the
         kid goes on editing after (an idle commit, Junior's) leaves both to the
-        frames that follow."""
+        frames that follow. Of a deleted cart nothing is written."""
+        p = self.project
+        if self.theme is None and p is not None and (p.cart or {}).get("gone"):
+            self.ws.history.settle()
+            del self._pending[:]
+            p.unsaved.clear()
+            return
         self.flush_pending(finish)
         if self.theme is not None:
             self.theme.commit()

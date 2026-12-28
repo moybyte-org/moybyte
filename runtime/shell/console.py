@@ -1896,11 +1896,18 @@ class Workstation:
         _cp = getattr(self.wm, "close_player", None)
         if _cp is not None and self.wm.desk_open():
             _cp()
+        if cart.get("gone"):            # deleted meanwhile: nothing to come back to
+            self.spine._go_home_or_back()
+            return
         self.carts.reload(cart)
         self.open_in_editor(cart)
         if self.run.project is not None and self.run.project.cart is cart:
             self.editor_app.set_tab("cards")
         self.frame_state.dirty = True
+
+    def returns_to(self):
+        """The project whose own file the text app or Paint has open, or None."""
+        return getattr(self, "_project_return", None)
 
     def app_content_rect(self):
         """What the exitable "tool" strip leaves of a running app cart's

@@ -69,9 +69,11 @@ named, which the verbs below already read as "nothing to load".
 # entry's fields only a run reads, off the rehydrated cart: a "palette" is 64
 # "RRGGBB" strings, ~2.3KB of live heap a shelved PICO-8 import would hold.
 import json
+import os
 
 import moy_catalogue
 import moy_carts
+import open_guard
 from moy_carts import PAYLOADS
 from moy_store_base import builtin_name
 import ui_draw as _ui_draw
@@ -134,6 +136,7 @@ class CartManager:
         self.all = list(carts) if carts else []
         # Moves with every `apply`: what a reader of the roster keys on.
         self.gen = 0
+        self._far = False       # a rescan for what no person here removed (`synced`)
         # Moves with every title a cart's dict takes in place (the Editor's
         # rename, `ProjectStore.commit_manifest`): what a reader of the titles
         # keys on beside the list it holds.
@@ -191,6 +194,7 @@ class CartManager:
             look = getattr(ws, "look", None)
             if look is not None:
                 look.store_moved()      # the theme packages are carts too
+            self._settle(paths is not None and not self._far)
 
     def rescan(self, paths=None):
         """Re-read the store and rebuild both shelves: the cart folders
@@ -230,12 +234,114 @@ class CartManager:
             ws.mark_dirty()
         self.apply(items, paths)
 
+    # -- the carts held open ---------------------------------------------------
+    #
+    # An open cart is a dict the roster may have dropped, and its folder's name
+    # is free again once it is deleted: the next cart made or installed there
+    # is another one. So whoever writes into an open cart asks `writable`.
+
+    def _open(self):
+        """The carts something holds open: the Editor's, each run's, and the
+        project whose file the text app or Paint has."""
+        ws = self.ws
+        ed, procs = ws.built("editor_app"), getattr(ws, "procs", None)
+        projects = [ed.project if ed is not None else None]
+        for r in [getattr(ws, "run", None)] + ([p.run for p in procs.by_key.values()] if procs is not None else []):
+            projects.append(r.project if r is not None else None)
+        return [c for c in [ws.returns_to()] + [p.cart for p in projects if p is not None] if c]
+
+    def _settle(self, here):
+        """The roster changed: an open cart whose handle was released takes
+        its folder's new one, or is `gone` where the card says there is no
+        such folder. One that only didn't read (a card's hiccup) is neither,
+        and `writable` asks again. Removed `here`, by the person, the Editor
+        closes; by a sync it stays, and says that it can't save."""
+        shut = False
+        for cart in self._open():
+            h, path = cart.get("h"), cart.get("path")
+            if not h or not path or cart.get("gone") or moy_catalogue.valid(h):
+                continue
+            entry = next((c for c in self.all if c.get("path") == path), None)
+            if entry is not None:
+                cart["h"] = entry["h"]
+                self.ws.history.rehandled(h, entry["h"])
+            elif self._no_folder(path):
+                cart["gone"] = shut = True
+        for folder in open_guard.carts():
+            path = moy_catalogue.cart_path(self.ws.carts_root, folder)
+            if not any(c.get("path") == path for c in self.all) and self._no_folder(path):
+                open_guard.lost(folder)
+        if shut:
+            ws = self.ws
+            ws.mark_dirty()
+            if here:
+                ws.defer(self._shut_editor, toast=False)
+            elif self._editors() is not None:
+                ws.notices.notice("This game was deleted", "What you change here can't be saved.", "warn")
+
+    def _editors(self):
+        """The Editor's project where its cart is gone, else None."""
+        ed = self.ws.built("editor_app")
+        p = ed.project if ed is not None else None
+        return p if p is not None and (p.cart or {}).get("gone") else None
+
+    def _shut_editor(self):
+        """The Editor of a deleted cart closes, with nothing to save."""
+        ws, p = self.ws, self._editors()
+        if p is None:
+            return
+        wm = ws.wm
+        if "menu" in (getattr(wm, "windows", None) or ()) and wm.desk_open():
+            wm.close_window_kind("menu")
+        elif wm.is_parked("menu"):
+            if ws.run.project is p:         # (`leave_console` brings no other's back)
+                ws.editor = ws.paint = None
+                ws.release_editor()
+                ws.run.project = type(p)(ws)
+        elif wm.stack.has("menu"):
+            ws.home.go_home()
+
+    def _no_folder(self, path):
+        """Whether the store answers that nothing is at `path`: never where
+        it doesn't answer."""
+        def ask():
+            os.stat(path.replace("\\", "/").rsplit("/", 1)[0])
+            try:
+                os.stat(path)
+            except OSError as exc:
+                return exc.args[0] in (2, 44)       # ENOENT, and the browser's
+            return False
+        try:
+            return self.store.call(ask)
+        except OSError:
+            return False
+
+    def writable(self, cart):
+        """Whether open cart `cart` may be written: its folder is the one it
+        was opened from. A handle a failed read released is asked for again
+        here, so an edit waits for the card and is not lost to it."""
+        if cart is None or cart.get("gone"):
+            return False
+        h = cart.get("h")
+        if not h or moy_catalogue.valid(h):
+            return True
+        self._far, was = True, self._far
+        try:
+            self.rescan([cart["path"]])
+        finally:
+            self._far = was
+        return not cart.get("gone") and moy_catalogue.valid(cart["h"])
+
     def synced(self, folders=None):
         """The sync push's board half: `rescan` of the cart folders a batch
         changed, by name (`moy_net.web_shelf`), else of every one."""
         root = self.ws.carts_root
-        self.rescan(None if folders is None or not root else
-                    [moy_catalogue.cart_path(root, f) for f in folders])
+        self._far = True
+        try:
+            self.rescan(None if folders is None or not root else
+                        [moy_catalogue.cart_path(root, f) for f in folders])
+        finally:
+            self._far = False
 
     def _merged(self, paths, fresh):
         """The roster with the entries at `paths` replaced by `fresh` (the
@@ -446,6 +552,8 @@ class CartManager:
             target = None
         if not self.store.writable() or target is None or len(self.all) <= 1:
             return
+        if open_guard.held_elsewhere(ws, target) is not None:
+            return                      # the page still writes into it (`DeleteConfirm.ask` says so)
         path = target["path"]
         pkg, install = _removal()
         try:

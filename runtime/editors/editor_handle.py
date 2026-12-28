@@ -513,6 +513,9 @@ class EditorHandle:
         if not good and soft:
             self._edit_ms = _ticks_ms()   # re-check on the next window, not next frame
             return (False, self._badge)
+        if open_guard.deleted(self.held_as):
+            self._edit_ms = _ticks_ms()
+            return (False, "Its game was deleted")
         _, err = self._files.save(self.kind, self._name, self._files.encode_text(body))
         if err is not None:
             self._edit_ms = _ticks_ms()   # the same

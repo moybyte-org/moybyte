@@ -541,7 +541,8 @@ class Junior:
         be.dirty = True
         be.reflow()
         field = moy_carts.junior_field(hero)
-        self.ws.with_sd(lambda: moy_carts.set_junior(self.ws.cart, field))
+        if self.ws.carts.writable(self.ws.cart):
+            self.ws.with_sd(lambda: moy_carts.set_junior(self.ws.cart, field))
         self._field = (self._field[0], field)
         if self.mapview().count() == 0:
             self.mapview().add_level()
@@ -591,6 +592,8 @@ class Junior:
             for x in range(128):
                 out[y * 128 + x] = sq[row + x // grow]
         import moy_carts
+        if not ws.carts.writable(cart):
+            return
         try:
             ws.with_sd(lambda: moy_carts.save_cover(cart, moy_carts.encode_cover(out)))
         except OSError:

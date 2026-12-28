@@ -407,6 +407,8 @@ class CardsLayer(Layer):
         name = self._newf_filename(typed)
         if name is None:
             return "Start its name with a letter."
+        if not ws.carts.writable(cart):
+            return ws.run.project.why(5)
         made = ws.with_sd(lambda: ws.carts_store.add_source(cart, name, "-- " + name + "\n"))
         if made is None:
             return "There's a file with that name."
