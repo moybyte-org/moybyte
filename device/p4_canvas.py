@@ -79,6 +79,9 @@ class P4SystemCanvas(SystemCanvas):
 
     def __init__(self, comp, font_scale=1):
         SystemCanvas.__init__(self, comp, font_scale=font_scale)
+        # The games' canvases', which the spine makes with it: a background
+        # layer comes by the GDMA while the update runs (moy_ppa_k_layer).
+        self.layer_copy_async = True
         # The root's staleness horizon = the panel's ACTUAL buffer rotation
         # (3 with the #58 render-overlap triple buffer, 2 on an older moy_dsi
         # build, 1 in the single-buffer degrade). Every partial-paint streak

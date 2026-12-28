@@ -66,18 +66,13 @@
 #include "moy_path.h"
 #include "moy_scr.h"
 
-// Async layer copy (#54 Stage 2 / #63): GDMA-driven PSRAM->PSRAM memcpy so the
-// per-frame draw_layer background restore (~7ms CPU for a full screen) can run
-// WHILE the cart's _update executes. Guarded so this file stays VM-neutral: the
-// unix-port build has no esp_async_memcpy.h, and its
-// layer restore refuses the engine and copies synchronously. An S3's copies are
-// moy_gfx_dma.h's, on the one pair its fills share.
-#if defined(__has_include) && !CONFIG_IDF_TARGET_ESP32S3
-#if __has_include("esp_async_memcpy.h")
-#include "esp_async_memcpy.h"
-#define MOY_GFX_HAS_ASYNC_COPY 1
-#endif
-#endif
+// The layer restore's copies on a P4 (native/p4/moy_ppa/modmoy_ppa.c), absent
+// from every other image; an S3's are moy_gfx_dma.h's, on the pair its fills
+// share.
+bool moy_ppa_k_layer(uint16_t *dst, const uint16_t *src, size_t npix);
+bool moy_ppa_k_layer_land(void);
+#pragma weak moy_ppa_k_layer
+#pragma weak moy_ppa_k_layer_land
 
 static inline uint16_t *moy_gfx_buf_w(mp_obj_t obj, size_t *npix) {
     mp_buffer_info_t bi;
@@ -534,74 +529,21 @@ static mp_obj_t moy_gfx_make_spr_gate(size_t n_args, const mp_obj_t *a) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_make_spr_gate_obj, 5, 5,
                                            moy_gfx_make_spr_gate);
 
-#ifdef MOY_GFX_HAS_ASYNC_COPY
-// --- GDMA async copy (#54 Stage 2 / #63) -------------------------------------
-// The layer restore's engine (lr_start/lr_wait below): one copy in flight at a
-// time, the driver installed lazily on its first use and kept for the session.
-static async_memcpy_handle_t moy_gfx_mcp = NULL;
-static volatile int moy_gfx_copy_busy = 0;
-
-static bool moy_gfx_copy_done_cb(async_memcpy_handle_t h,
-                                 async_memcpy_event_t *e, void *arg) {
-    (void)h; (void)e; (void)arg;
-    moy_gfx_copy_busy = 0;
-    return false;                       // ISR context: no ctx switch needed
-}
-
-static mp_obj_t moy_gfx_copy_wait(void) {
-    // Spin on the ISR-set flag. A full-frame PSRAM copy is ~1-2ms of GDMA time;
-    // when the copy overlapped the cart's _update this returns immediately.
-    // Bounded so a lost interrupt can never hang the board. #66: the bound was
-    // 4M iterations (~a whole visible-hitch worth of ms if the flag were ever
-    // missed); now ~250k (~a few ms) and the TRIP is REPORTED: returns True on
-    // completion, False on trip WITHOUT clearing busy (the copy may genuinely
-    // still be running; the caller must fall back to the sync path, which
-    // writes the same bytes, and count the trip for diagnostics).
-    for (uint32_t spins = 0; moy_gfx_copy_busy && spins < 250000u; spins++) {
-    }
-    if (moy_gfx_copy_busy) {
-        return mp_const_false;
-    }
-    return mp_const_true;
-}
-
-#endif // MOY_GFX_HAS_ASYNC_COPY
-
 // --- the layer restore's engine and verbs (moy_gfx_kernels.h, mg_lr_*) -------
-// The GDMA pair above as the restore's engine, and nothing where the image has
-// no GDMA: the restore then latches synchronous at its first kick.
+// The board's GDMA as the restore's engine; where there is none it refuses, and
+// the restore latches synchronous at its first kick.
 static bool lr_start(uint16_t *dst, const uint16_t *src, size_t npix) {
-    #ifdef MOY_GFX_HAS_ASYNC_COPY
-    if (moy_gfx_mcp == NULL) {
-        async_memcpy_config_t cfg = ASYNC_MEMCPY_DEFAULT_CONFIG();
-        cfg.backlog = 4;
-        cfg.dma_burst_size = 64;
-        if (esp_async_memcpy_install(&cfg, &moy_gfx_mcp) != ESP_OK) {
-            moy_gfx_mcp = NULL;
-            return false;
-        }
+    if (moy_ppa_k_layer != NULL) {
+        return moy_ppa_k_layer(dst, src, npix);
     }
-    if (moy_gfx_copy_busy && moy_gfx_copy_wait() == mp_const_false) {
-        return false;
-    }
-    moy_gfx_copy_busy = 1;
-    if (esp_async_memcpy(moy_gfx_mcp, dst, (void *)src, npix * 2u,
-                         moy_gfx_copy_done_cb, NULL) != ESP_OK) {
-        moy_gfx_copy_busy = 0;
-        return false;
-    }
-    return true;
-    #else
     return moy_gfx_dma_copy(dst, src, npix);
-    #endif
 }
 
 static bool lr_wait(void) {
-    #ifdef MOY_GFX_HAS_ASYNC_COPY
-    return moy_gfx_copy_wait() == mp_const_true;
-    #else
+    if (moy_ppa_k_layer_land != NULL) {
+        return moy_ppa_k_layer_land();
+    }
     return moy_gfx_dma_land();
-    #endif
 }
 
 static uint32_t lr_now(void) {

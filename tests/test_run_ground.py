@@ -607,3 +607,77 @@ def test_a_lua_game_the_kernel_drives_shows_the_same_pictures(play, name, banner
         if mp.front_live():
             mp.front_end(mp.END_MENU)
         mp.front_ops(None, 0, 0)
+
+
+class _Page:
+    """A page over a game, which holds its frames."""
+    frames = 0
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+    def holds(self):
+        return True
+
+    def held_frame(self, *a):
+        self.frames += 1
+
+
+LAYERED = {
+    "py": """
+t = 0
+lay = make_layer(320, 240)
+lay.cls(3)
+lay.rect(20, 20, 60, 40, 9)
+def _update(dt):
+    global t
+    t += 1
+def _draw():
+    draw_layer(lay, 0, 0)
+    rect(t % 200, 80, 8, 8, 7)
+""",
+    "lua": """
+t = 0
+lay = make_layer(320, 240)
+lay:cls(3)
+lay:rect(20, 20, 60, 40, 9)
+function _update(dt) t = t + 1 end
+function _draw()
+  draw_layer(lay, 0, 0)
+  rect(t % 200, 80, 8, 8, 7)
+end
+"""}
+
+
+@pytest.mark.parametrize("lang", sorted(LAYERED))
+def test_a_games_layer_is_copied_ahead_only_into_a_frame_it_draws(play, lang, monkeypatch):
+    """A game's own canvas is one buffer, which the glass shows again while the
+    game is held: the Player starts the layer's copy ahead of the update on the
+    frames the game draws, never the console's input stage, whose frames a held
+    game has too."""
+    from pathlib import Path
+
+    from runtime import gfx_binding
+    want = play(lang, LAYERED[lang], "own")[2](6)
+    ws, _comp, frames = play(lang, LAYERED[lang], "own")
+    cv = ws.run.canvas
+    assert cv is not ws.sys_canvas
+    kicks = []
+    kick = gfx_binding.layer_kick
+    monkeypatch.setattr(gfx_binding, "layer_kick",
+                        lambda *a: kicks.append(kick(*a)) or kicks[-1])
+    gfx_binding.layer_engine(True)              # the copy lands as it starts
+    try:
+        gfx_binding.layer_init(cv._lrs, True)
+        assert frames(6) == want
+        assert kicks.count(True) == 5           # every frame but the first
+        held = bytes(cv._buf)
+        page = _Page()
+        monkeypatch.setattr(ws.run.player, "game_ui", page)
+        del kicks[:]
+        frames(2)
+        assert page.frames and not kicks and bytes(cv._buf) == held
+    finally:
+        gfx_binding.layer_engine(False)
+    spine = (Path(__file__).parents[1] / "device" / "desktop_spine.py").read_text()
+    assert spine.count("sync_back()") == 1 and "sys_canvas.sync_back()" in spine

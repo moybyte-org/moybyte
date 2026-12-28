@@ -465,6 +465,10 @@ def test_the_async_layer_copy_is_the_canvas_s_and_only_the_tdeck_takes_it():
         if "layer_copy_async=True" in board.read_text(encoding="utf-8"):
             taking.append(board.parent.parent.name)
     assert taking == ["lilygo_t_deck_plus_mainline"]
+    # The P4s take it for their games' canvases, never for the system canvas.
+    p4 = (DEVICE / "p4_canvas.py").read_text(encoding="utf-8")
+    assert "SystemCanvas.__init__(self, comp, font_scale=font_scale)" in p4
+    assert "self.layer_copy_async = True" in p4
 
     runtime = (_REPO / "firmware" / "lilygo_t_deck_plus_mainline" / "modules"
                / "moy_runtime.py").read_text(encoding="utf-8")

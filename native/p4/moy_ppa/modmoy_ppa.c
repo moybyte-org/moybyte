@@ -2042,6 +2042,32 @@ void moy_ppa_k_snap_wait(void) {
     snap_wait_inner();
 }
 
+// A game's background layer on its way into its canvas while the game's update
+// runs (moy_gfx's lr_start): snap's copy and its fence, both ends and the size
+// whole cache lines. False: not taken. The driver writes the source's lines
+// back and drops the destination's once it lands.
+bool moy_ppa_k_layer(uint16_t *dst, const uint16_t *src, size_t npix) {
+    size_t n = npix * 2u;
+    snap_wait_inner();
+    if (n == 0 || (((uintptr_t)dst | (uintptr_t)src | n) & MOY_CACHE_MASK) != 0 || s_snap_dead
+            || !rb_dma_install()
+            || esp_cache_msync(dst, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
+        return false;
+    }
+    s_snap_busy = true;
+    if (esp_async_memcpy(s_mcp, dst, (void *)src, n, snap_done_cb, NULL) != ESP_OK) {
+        s_snap_busy = false;
+        return false;
+    }
+    return true;
+}
+
+// ...and landed. False: it gave up, and the caller copies.
+bool moy_ppa_k_layer_land(void) {
+    snap_wait_inner();
+    return !s_snap_dead;
+}
+
 // The frame by the worker (copy_scale's job): the cache-line span around
 // `frame` copied into `scr` by the GDMA, then scaled from the COPY into
 // `dst`, both queued. The frame's offset in `scr`, or -1 where this picture

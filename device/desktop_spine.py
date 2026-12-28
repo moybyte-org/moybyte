@@ -139,9 +139,7 @@ class Desktop:
         pads = getattr(ws, "pad_watch", None)
 
         def handle_input():
-            if game is not sys_canvas:
-                game.sync_back()        # off-screen: contract no-op
-            sys_canvas.sync_back()
+            sys_canvas.sync_back()      # a game's own canvas: the Player's, as it ticks
             if nav is not None:
                 n = nav()
                 if n or ws.ball_owed:
