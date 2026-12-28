@@ -221,6 +221,15 @@ def test_a_console_nobody_touched_has_developer_access_off(ws):
     assert C.dev_on(ws) is False
 
 
+def test_the_board_s_check_of_a_fresh_store_reads_the_real_modules(ws):
+    """tests/glass/test_services.py's FRESH_STORE, run over the host's."""
+    from glass.test_services import FRESH_STORE
+    here = {"ws": ws}
+    exec(FRESH_STORE, here)
+    assert here["_fresh"]() == {"ssh": False, "password": False, "serves": False, "dev": False,
+                                "computers": 0}
+
+
 def test_dev_runs_the_channel_s_words_and_nothing_else(opened, capsys):
     d = door(opened, 'py 6 * 7', 'py print("hello") or 1', "state screen", "quit", "recv", "kcrash x",
              "nonsense", "py 1 / 0", "bye", "py 2")
