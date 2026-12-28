@@ -233,7 +233,7 @@ def test_a_desks_drawing_is_1024x600_and_a_window_resize_never_resamples_it(tmp_
     assert win.ctx.artwork_layout.w == win.buf.w
     assert bytes(app.doc.pix) == before
 
-    assert app._save()
+    assert app._landed()
     assert ws.artwork.set_wallpaper()
     ws.look.tick(0.0)
     ws.wallpaper.draw(0)
@@ -268,6 +268,28 @@ def test_a_saved_drawing_reopens_as_the_same_pixels(tmp_path):
     assert bytes(reopened.doc.pix) == painted
     assert (reopened.doc.W, reopened.doc.H) == (doc.W, doc.H)
     assert fresh.artwork.editable(), fresh.artwork.why_read_only()
+
+
+def test_the_starter_garden_is_a_drawing_once_somebody_takes_it(tmp_path):
+    """Opening Paint and leaving again puts nothing in My Art; a verb that
+    needs the garden's file writes it first."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    ws.home.open_desk()
+
+    def drawings():
+        return list(moy_carts.list_files("drawings", ws.carts_root))
+    app = _open_paint(ws)
+    assert min(app.doc.pix) != max(app.doc.pix), "the garden is on the page"
+    app.paused()
+    for _ in range(150):                    # past the autosave's pause
+        ws.input.begin_frame()
+        ws.frame(1 / 30)
+    app.close()
+    assert drawings() == []
+    app = _open_paint(ws)
+    app._verb("dup")
+    assert len(drawings()) == 2
 
 
 def test_the_seed_background_opens_in_paint_and_is_editable(tmp_path):

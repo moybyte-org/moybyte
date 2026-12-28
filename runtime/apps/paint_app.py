@@ -904,7 +904,6 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             # The editable starter garden, built on the first Paint launch.
             self.doc = PaintDocument(*self._board_size(), seed=True)
             self._first_save = True
-            self._mark_changed()
         else:
             if (self.doc.W, self.doc.H) != self._board_size():
                 self.doc = PaintDocument(*self._board_size())
@@ -1441,20 +1440,20 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             self._save()
             self._nav.open_app("myart")
         elif verb == "wallpaper":
-            name = self._source_name()
-            if name and self._save() and art.set_wallpaper(name):
+            name = self._landed() and self._source_name()
+            if name and art.set_wallpaper(name):
                 self._say(shown(name) + " is the wallpaper")
             elif name:
                 self._say(art.last_error or "Can't use it", "warn", True)
         elif verb == "game":
             if self.viewer is None and (self.doc.W, self.doc.H) == (GAME_W, GAME_H) \
-                    and self._save() and art.doc_name():
+                    and self._landed() and art.doc_name():
                 self._ui.reset()
                 self.game = GamePage(art.copies, self._nav, art.doc_name(), self._ui, self._damage)
                 self.page = "game"
         elif verb == "story":
-            name = self._source_name()
-            if name and self._save() and stories_here():
+            name = self._landed() and self._source_name()
+            if name and stories_here():
                 self._ui.reset()
                 self.story = StoryPage(art.ctx.carts, art.ctx.files, name, self._ui, self._damage)
                 self.page = "story"
@@ -1464,8 +1463,8 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         elif verb == "copy":
             self._copy_to_my_art()
         elif verb == "dup":
-            name = self._source_name()
-            if name and self._save():
+            name = self._landed() and self._source_name()
+            if name:
                 got, err = art.ctx.files.duplicate("drawings", name)
                 if err is None and got:
                     self._say("Duplicated as " + shown(got))
@@ -1476,6 +1475,13 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if self.viewer is not None:
             return self.viewer.name
         return self._art._open_drawing()
+
+    def _landed(self):
+        """The open drawing has a file for a verb to take: one nobody has
+        marked yet (the starter garden, a blank page) is written for it."""
+        if self._first_save and self.viewer is None:
+            self._unsaved = True
+        return self._save()
 
     def _copy_to_my_art(self):
         """A show-only picture's pixels as a new drawing of My Art's."""
