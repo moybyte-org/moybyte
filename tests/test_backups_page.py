@@ -132,6 +132,183 @@ def test_the_names_a_person_reads():
     assert [b.size_words(n) for n in (0, 1500, 8600000, 3300000000)] == ["1 KB", "2 KB", "8.2 MB", "3.0 GB"]
 
 
+# -- putting one back ------------------------------------------------------------------
+
+@pytest.fixture
+def played(ws):
+    """The store, backed up whole, and then a day of play."""
+    import shutil
+    root = Path(ws.carts_root)
+    (root / "me.other.moy").mkdir()
+    (root / "me.other.moy" / "main.py").write_text("y = 1")
+    _press(ws, "now")
+    _until(ws, "ask")
+    _press(ws, "everything")
+    _until(ws, "list")
+    (root / "me.game.moy" / "main.py").write_text("x = 2")
+    shutil.rmtree(root / "me.other.moy")
+    (root / "me.later.moy").mkdir()
+    (root / "me.later.moy" / "main.py").write_text("later")
+    ws.carts.rescan()
+    return ws
+
+
+def _open_first(ws):
+    import backups_ui
+    _page(ws)._say(lambda: backups_ui.restore(_s(ws, "kept")[0]))
+
+
+def _pick(ws, folder):
+    import backups_ui as b
+
+    def on():
+        b.s.picks.update(folder, on=True)
+        b.pick(None)
+    _page(ws)._say(on)
+
+
+def _main(ws, cart):
+    return (Path(ws.carts_root) / cart / "main.py").read_text()
+
+
+def test_a_restore_says_first_what_it_does_and_then_does_it(played):
+    ws = played
+    _open_first(ws)
+    _until(ws, "found")
+    said = _s(ws, "l0")
+    assert said.startswith("Brings back 1 game, replaces 1, leaves "), said
+    assert _main(ws, "me.game.moy") == "x = 2" and _s(ws, "undo") and not _s(ws, "short")
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored." and not _s(ws, "half")
+    assert _main(ws, "me.game.moy") == "x = 1" and _main(ws, "me.later.moy") == "later"
+    assert (Path(ws.carts_root) / "me.other.moy" / "main.py").exists()
+    assert any(r.name.startswith("Before a restore") for r in _s(ws, "kept"))
+    assert not _page(ws).busy()
+
+
+def test_the_picked_games_alone(played):
+    ws = played
+    _open_first(ws)
+    _until(ws, "found")
+    _press(ws, "choose")
+    rows = _s(ws, "picks")
+    assert [r.what for r in rows] == ["Comes back", "Replaces yours"] and _s(ws, "pick_word") == ""
+    _pick(ws, rows[0].id)
+    assert _s(ws, "pick_word") == "Restore 1 game"
+    ws.settings_layer.back()
+    assert _s(ws, "view") == "found"
+    _press(ws, "choose")
+    _pick(ws, "me.other.moy")
+    _press(ws, "take")
+    _until(ws, "list")
+    assert _main(ws, "me.game.moy") == "x = 2" and _main(ws, "me.other.moy")
+
+
+def test_one_left_midway_says_so_and_goes_on_only_when_asked(played, monkeypatch):
+    import backups_ui
+    ws = played
+    _open_first(ws)
+    _until(ws, "found")
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 0)
+    _press(ws, "all_of_it")
+    for _ in range(2000):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+        if _main(ws, "me.game.moy") == "x = 1":
+            break
+    ws.settings_layer.back()
+    assert _s(ws, "view") == "list" and " stopped after 1 of 2." in _s(ws, "half")
+    assert not (Path(ws.carts_root) / "me.other.moy").exists()
+    for _ in range(5):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert not _page(ws).busy()
+    _press(ws, "go_on")
+    _until(ws, "list")
+    assert _s(ws, "half") == "" and (Path(ws.carts_root) / "me.other.moy").exists()
+
+
+def test_nothing_goes_back_while_something_is_open(played, monkeypatch):
+    ws = played
+    held = ["Coin Quest"]
+    monkeypatch.setattr(_page(ws), "in_use", lambda: held[0])
+    _open_first(ws)
+    assert _s(ws, "view") == "list" and _s(ws, "said").startswith("Close Coin Quest first.")
+    held[0] = None
+    _open_first(ws)
+    _until(ws, "found")
+    _press(ws, "all_of_it")
+    held[0] = "Coin Quest"
+    _until(ws, "list")
+    assert _s(ws, "said") == "The restore stopped: Coin Quest was opened."
+    assert _main(ws, "me.game.moy") == "x = 2"
+
+
+def test_a_running_game_and_an_open_note_are_in_use(ws):
+    import open_guard
+    assert open_guard.in_use(ws) is None
+    who = open_guard.new_who()
+    open_guard.hold(who, "files:documents", "a.txt")
+    try:
+        assert open_guard.in_use(ws) == "a.txt"
+    finally:
+        open_guard.drop(who)
+
+
+def test_a_damaged_one_and_a_newer_one_are_refused_in_words(played):
+    ws = played
+    path = Path(moy_backup.backups_dir(ws.carts_root)) / _files(ws)[0]
+    path.write_bytes(path.read_bytes()[:-50])
+    _open_first(ws)
+    _until(ws, "list")
+    assert _s(ws, "said") == "This backup is damaged. Nothing was changed."
+
+
+def test_the_reading_before_the_question_shows_how_far_it_is_and_back_leaves_it(played, monkeypatch):
+    import backups_ui
+    ws = played
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 0)
+    before = _files(ws)
+    _open_first(ws)
+    seen = set()
+    for _ in range(3000):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+        assert _s(ws, "view") == "busy" and _s(ws, "copying"), "asked before it was half read"
+        seen.add(_s(ws, "pct"))
+        if _s(ws, "pct") >= 40:
+            break
+    assert len(seen) >= 3 and _s(ws, "did") == "Checked"
+    ws.settings_layer.back()
+    assert _s(ws, "view") == "list" and not _page(ws).busy()
+    assert _files(ws) == before and _main(ws, "me.game.moy") == "x = 2" and _s(ws, "half") == ""
+
+
+def test_a_picked_game_s_high_score_goes_back_with_it(played):
+    """WITH_IT, held to: pmem.bin is in the cart's folder, moybyte.save in apps/."""
+    import backup_job
+    ws = played
+    root = Path(ws.carts_root)
+    score, saved = root / "me.score.moy" / "pmem.bin", root.parent / "apps" / "me.score" / "save"
+    for p in (score, saved):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"old")
+    (score.parent / "main.py").write_text("z = 1")
+    b = backup_job.Backup(ws.carts_root, "s.zip")
+    for steps in (b.scan(), b.write()):
+        for _ in steps:
+            pass
+    score.write_bytes(b"new")
+    saved.write_bytes(b"new")
+    r = backup_job.Restore(ws.carts_root, "s.zip", "before-restore-9.zip")
+    for steps in (r.look(), r.write(["me.score.moy"])):
+        for _ in steps:
+            pass
+    r.drop()
+    assert score.read_bytes() == b"old" and saved.read_bytes() == b"old"
+
+
 def _focused(ws):
     return ws.settings_layer._sub.focused().split("/")[-1]
 
@@ -173,3 +350,32 @@ def test_the_look_times_the_store_and_leaves_nothing(ws):
     assert job.rate > 0 and _files(ws) == []
     job.rate = 1000
     assert job.seconds() == sum(n // 8192 + 1 for _r, n in job.items) > job.seconds(False)
+
+
+def test_a_backup_from_elsewhere_says_so_and_its_games_ask_again(played):
+    import backup_job
+    ws = played
+    ws.consent.made("me.game", "me.other", "me.later")
+    _open_first(ws)
+    _until(ws, "found")
+    assert _s(ws, "l3") == ""                       # this console's own
+    ws.settings_layer.back()
+    backup_job._made[:] = []
+    _open_first(ws)
+    _until(ws, "found")
+    assert _s(ws, "l3").startswith("This console did not make this backup")
+    assert ws.consent.get("me.game") is not None    # nothing yet
+    depth, inner = [0], ws.with_sd
+
+    def one_op(fn):
+        assert not depth[0], "a store op inside a store op: the T-Deck's bus is given up for both"
+        depth[0] += 1
+        try:
+            return inner(fn)
+        finally:
+            depth[0] -= 1
+    ws.with_sd = one_op
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored."
+    assert ws.consent.get("me.game") is None and ws.consent.get("me.later") is not None

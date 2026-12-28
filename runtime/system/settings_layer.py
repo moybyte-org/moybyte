@@ -288,7 +288,8 @@ class SettingsLayer(Layer):
             return PermsPage(self._pctx, sub, dmg)
         if key == "backups":
             from backups_ui import BackupsPage as P
-            return P(ws.app_context("backups", P.NEEDS), sub)
+            from open_guard import in_use
+            return P(ws.app_context("backups", P.NEEDS), sub, lambda: in_use(ws))
         if key == "password":
             from password_ui import PasswordPage
             return PasswordPage(ws, sub, dmg, done=self._pw_done)
