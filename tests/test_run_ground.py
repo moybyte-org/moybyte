@@ -39,7 +39,8 @@ class Banded:
                 ("moy_glass_host_banded_last", [], ctypes.c_int),
                 ("moy_glass_host_banded_spare", [], ctypes.c_int),
                 ("moy_glass_host_banded_bare", [], ctypes.c_int),
-                ("moy_glass_host_banded_covers", [], ctypes.c_int),
+                ("moy_glass_host_banded_keys", [], ctypes.c_int),
+                ("moy_glass_host_banded_unkey", [], ctypes.c_int),
                 ("moy_glass_host_banded_copies", [], ctypes.c_int),
                 ("moy_glass_host_log", [], ctypes.c_char_p)):
             fn = getattr(lib, name)
@@ -86,9 +87,11 @@ class Banded:
     def run_bare(self):
         return bool(self.lib.moy_glass_host_banded_bare())
 
-    @property
-    def run_covers(self):
-        return bool(self.lib.moy_glass_host_banded_covers())
+    def run_keys(self):
+        return bool(self.lib.moy_glass_host_banded_keys())
+
+    def run_unkey(self):
+        return bool(self.lib.moy_glass_host_banded_unkey())
 
     def run_cover(self):
         return self._run(1)
@@ -496,6 +499,45 @@ def test_the_on_screen_keyboard_over_a_game_costs_no_copy_where_it_paints_it_all
         assert comp.copies == n
     ws.osk._hide()
     _same(frames(8)[1:], want[31:])
+
+
+def _keyed(play, src, n):
+    """The console with the keyboard over `src`'s game, `n` frames in."""
+    ws, comp, frames = play("py", src, "two")
+    frames(4)
+    ws.osk.sync = lambda typing: None   # the test shows and hides it
+    ws.osk._show(0)
+    frames(n - 4)
+    return ws, comp, frames
+
+
+def test_the_keyboard_is_off_a_game_that_stopped_painting_once_it_is_hidden(play):
+    """A last page drawn once, under it: the page's ground takes its rows."""
+    page = ("n = 0\ndef _draw():\n    global n\n    n += 1\n    if n < 20:\n        cls(n % 3 + 1)\n"
+            "    elif n == 20:\n        cls(2)\n        print('over', 40, 40, 7)\n")
+    want = play("py", page, "own")[2](40)
+    ws, comp, frames = _keyed(play, page, 30)
+    ws.osk._hide()
+    _same(frames(8), want[30:])
+
+
+@pytest.mark.parametrize("name", ("cls", "stops"))
+def test_the_pause_card_does_not_stand_on_the_keyboard(play, name):
+    def paused(ws, frames):
+        ws.sys_canvas.sync_back()
+        ws.pause.show()
+        return frames(6)
+
+    ws, comp, frames = play("py", PY[name], "two")
+    frames(30)
+    want = paused(ws, frames)
+    ws, comp, frames = _keyed(play, PY[name], 30)
+    ws.osk._hide()
+    got = paused(ws, frames)
+    if name == "stops":                 # the rows it lost are its page's ground
+        top = 2 * W * ws.osk.rect[1]
+        got, want = [g[:top] for g in got], [w[:top] for w in want]
+    _same(got[1:], want[1:])
 
 
 @pytest.mark.parametrize("name", list(LUA))

@@ -242,8 +242,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(banded_back_obj, banded_back);
 // buffer drawn into from there: run_frame(y, h) begins it, the pointer stamped
 // in those rows of the last picture (0, 0: nowhere), `run_ahead` then whether
 // the buffer is a copy of that picture; `run_bare`, whether the run's last
-// frames added to theirs, `run_covers`, whether each painted over it;
-// run_cover() is asked
+// frames added to theirs; run_keys() is asked before the on-screen keyboard is
+// drawn and run_unkey() once it is gone (moy_present.h); run_cover() is asked
 // before something paints over all of it, run_over(sure) before the console
 // draws over it, run_shell() for a frame that is not a run's. run_spare():
 // whether the buffer drawn into holds nothing anybody will read.
@@ -265,6 +265,16 @@ static mp_obj_t banded_run_over(mp_obj_t self_in, mp_obj_t sure) {
     return banded_back(self_in);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(banded_run_over_obj, banded_run_over);
+
+static mp_obj_t banded_run_keys(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_banded_keys(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(banded_run_keys_obj, banded_run_keys);
+
+static mp_obj_t banded_run_unkey(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_banded_unkey(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(banded_run_unkey_obj, banded_run_unkey);
 
 static mp_obj_t banded_run_shell(mp_obj_t self_in) {
     moy_banded_shell(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b);
@@ -433,9 +443,6 @@ static void banded_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         case MP_QSTR_run_bare:          // whether the run adds to its last picture
             dest[0] = mp_obj_new_bool(c->b.bare > 0);
             return;
-        case MP_QSTR_run_covers:        // whether it paints over it every frame
-            dest[0] = mp_obj_new_bool(moy_banded_covers(&c->b));
-            return;
         case MP_QSTR_ground_copies:     // copies of a run's picture since init
             dest[0] = mp_obj_new_int_from_uint(c->b.copies);
             return;
@@ -591,6 +598,8 @@ static const mp_rom_map_elem_t banded_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_run_cover), MP_ROM_PTR(&banded_run_cover_obj) },
     { MP_ROM_QSTR(MP_QSTR_run_over), MP_ROM_PTR(&banded_run_over_obj) },
     { MP_ROM_QSTR(MP_QSTR_run_shell), MP_ROM_PTR(&banded_run_shell_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_keys), MP_ROM_PTR(&banded_run_keys_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_unkey), MP_ROM_PTR(&banded_run_unkey_obj) },
     { MP_ROM_QSTR(MP_QSTR_run_spare), MP_ROM_PTR(&banded_run_spare_obj) },
     { MP_ROM_QSTR(MP_QSTR_last_buffer), MP_ROM_PTR(&banded_last_buffer_obj) },
 };
