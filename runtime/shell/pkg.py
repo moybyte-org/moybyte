@@ -330,6 +330,52 @@ def _forget_prefs(inst, aid):
     inst.op(lambda: moy_docs.save_prefs_file(aid, "", inst.root()))
 
 
+def _forget_kept(inst, aid):
+    """What the console keeps for app `aid` beside its consent: its keys, its
+    secrets and its prefs. Whether all of it went."""
+    gone = inst.op(lambda: _keys.forget(inst.root(), aid))
+    gone = _secrets.forget(aid) >= 0 and gone
+    _forget_prefs(inst, aid)
+    return gone
+
+
+def let_go(inst, folder, ids, gone):
+    """A restore is about to put other bytes in place of the cart in `folder`
+    (backup_job.Restore): its service is stopped, the consent under each of
+    the cart ids `ids` forgotten, and where the bytes are from elsewhere what
+    is kept for the apps `gone` with it. OSError where any of it would still
+    be there at the next start: the restore then puts nothing in place."""
+    cart = inst.find(folder)
+    if cart is not None:
+        _stop_service(cart)
+    aids = set(ids) | set(_perms.app_id({"id": i}) for i in ids)
+    for _ in inst.consent().forget_steps(*aids):
+        pass
+    kept = [i for i in gone if not _forget_kept(inst, _perms.app_id({"id": i}))]
+    if kept or not _console().prefs.kept():
+        raise OSError(5, "the console could not forget what it keeps for " + folder[:-4])
+
+
+def safe_start():
+    return _console().prefs.safe
+
+
+def prefs_landed(inst, folders):
+    """The prefs files a restore put into apps/`folders` read into the
+    console's prefs, which would write their own over them."""
+    import cart_files
+    import moy_docs
+    prefs = getattr(_console(), "app_prefs", None)
+    if prefs is None or not folders:
+        return
+    for ns, text in inst.op(lambda: list(moy_docs.load_prefs(inst.root()))):
+        if cart_files.key(ns.encode()) in folders:
+            try:
+                prefs.rows(ns).load_file(text)
+            except ValueError as exc:
+                print("Moybyte prefs of %s not read: %s" % (ns, exc))
+
+
 def _forget_stars(cart):
     """Removed app `cart`'s Editor Junior stars, kept in the console's
     settings by its path, gone with it: a cart made later at that path
@@ -385,9 +431,7 @@ def removed(inst, *folders):
     for folder, aid in zip(folders, had):
         if aid is not None:
             yield
-            inst.op(lambda: _keys.forget(inst.root(), aid))
-            _secrets.forget(aid)
-            _forget_prefs(inst, aid)
+            _forget_kept(inst, aid)
         yield
         inst.rescan(folder)
 

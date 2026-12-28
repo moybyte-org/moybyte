@@ -34,6 +34,5 @@ def call(app, verb, *args):
 
 
 def forget(app):
-    """Every secret of `app` forgotten."""
-    if _N is not None:
-        _N.vault_forget(app)
+    """Every secret of `app` forgotten: how many, or the vault's -errno."""
+    return _N.vault_forget(app) if _N is not None else 0

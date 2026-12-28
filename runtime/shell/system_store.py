@@ -229,6 +229,11 @@ class SystemStore:
             return True
         return self._flush()
 
+    def kept(self):
+        """`write_now`, and whether what the rows say is what the next start
+        will read: never in a SAFE start, which writes nothing."""
+        return not self.safe and self.write_now() and not self.rows.dirty()
+
     def _flush(self, wait=True):
         """The rows written, whatever left them dirty: handed to the store's
         saver, and on the medium before this returns when `wait`."""

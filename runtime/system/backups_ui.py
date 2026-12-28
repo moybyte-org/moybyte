@@ -40,13 +40,21 @@ OPENED = "The restore stopped: %s was opened."
 NO_ROOM = "There was no room left. What was put back stays, the rest is as it was."
 STOPPED = "The restore stopped (%s). What was put back stays, the rest is as it was."
 WITH_IT = "A game goes back with its saves and high scores as they were then."
-FOREIGN = "This console did not make this backup, so its games ask for permission again when they first start."
+FOREIGN = ("This console did not make this backup, so its games ask for permission again, and the "
+           "passwords and settings kept here for them go.")
+MINE = "Games you did not get from Get Carts ask for permission once more."
 STAY = " Built-in games keep the program they have here."
+SAFE = "The console started without your settings. Restart it, then restore."
+APART = " Data of apps that are not in it stays out."
+LEFT = " Games in it that cannot be read are left out."
 UNREAD = "The backup could not be read (%s). Nothing was changed."
 NOTHING = "Everything in this backup is here already."
 REFUSED = {"damaged": "This backup is damaged. Nothing was changed.",
            "strange": "This is not a backup a console wrote. Nothing was changed.",
-           "newer": "This backup is from a newer Moybyte. Update this console first."}
+           "newer": "This backup is from a newer Moybyte. Update this console first.",
+           "big": "This backup has too many files for this console. A computer can unpack it.",
+           "clash": "This backup has a file where this console has a folder of that name. Nothing was changed."}
+SWAPPED = "The backup changed while it was read, so the restore stopped. What was put back stays, the rest is as it was."
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
            "September", "October", "November", "December")
 BACKUP, RESTORE = 1, 2
@@ -181,8 +189,8 @@ def leave_it():
 def _open(name, words, half=None):
     page = uitree_app.env()
     held = page.in_use()
-    if held is not None:
-        s.said = OPEN % held
+    if held is not None or page.safe():
+        s.said = SAFE if held is None else OPEN % held
         return
     page.check(name, half)
     lacks = page.lacks(name)
@@ -207,22 +215,22 @@ def _sentence(what, new, differs, same=0):
     return out[0].upper() + out[1:]
 
 
-def found(words, counts, carts, need, free, secs=0, other=""):
+def found(words, counts, carts, need, free, secs=0, other="", left=0):
     """What restoring the archive `words` names would do: `counts` and
     `carts` as `Restore`'s, `need` bytes with `free` in the store (None: not
     known), about `secs` long (0: not known); `other`, what to know of one from
-    elsewhere."""
+    elsewhere; `left` carts of it cannot be read."""
     new, differs, same, fnew, fdiffers = counts
     s.title = words
     games = _sentence("game", new, differs, same)
     files = _sentence("file", fnew, fdiffers)
     lines = games or files
-    s.l0 = games or ("No game changes." if files else NOTHING)
+    s.l0 = games or ("No game changes." if files else NOTHING if not left else "Nothing in it can go back.")
     s.l2 = files and "Saves and your files: " + files[0].lower() + files[1:]
     fits = free is None or need <= free
     s.l1 = "" if fits or not lines else "All of it needs %s, and %s is free." % (
         size_words(need), size_words(max(0, free)))
-    s.l3 = other if lines else ""
+    s.l3 = (other if lines else "") + (LEFT if left else "")
     s.undo = "What it replaces is first kept as a backup of its own." if differs or fdiffers else ""
     s.all_word = (time_words(secs) or size_words(need)) if lines and fits else ""
     picks = [{"id": f, "name": name, "what": "Comes back" if state == "new" else "Replaces yours", "on": False}
@@ -461,12 +469,17 @@ class BackupsPage:
         before = "before-restore-" + new_name([])[8:]
         self.name, self._half = name, half
         self.job = backup_job.Restore(root, name, self._op(lambda: backup_job.free_name(root, before)),
-                                      self._forget_consent)
+                                      self._let_go)
         self._steps = self.job.look()
 
-    def _forget_consent(self, ids):
-        for _ in self._ctx.install.consent().forget_steps(*ids):
-            pass
+    def _let_go(self, folder, ids, gone):
+        import pkg
+        pkg.let_go(self._ctx.install, folder, ids, gone)
+
+    def safe(self):
+        """A SAFE start writes no settings, so it can take back no yes."""
+        import pkg
+        return pkg.safe_start()
 
     def fits(self, only):
         free = self._ctx.install.free()
@@ -497,6 +510,11 @@ class BackupsPage:
         landed = getattr(job, "landed", ())
         while landed:
             self._ctx.install.rescan(landed.pop())
+        prefs = getattr(job, "prefs", None)
+        if prefs:
+            import pkg
+            pkg.prefs_landed(self._ctx.install, prefs)
+            del prefs[:]
 
     # -- the job, a slice a frame
 
@@ -510,7 +528,7 @@ class BackupsPage:
             t = _wc.localtime()
             found(name_words(self.name, t[0] if t is not None else 0)[1], job.counts(), job.carts(), job.need(),
                   None if free is None else free[0], job.seconds(),
-                  "" if job.ours else FOREIGN + (STAY if job.elsewhere else ""))
+                  (MINE if job.asks else "") if job.ours else FOREIGN + (STAY if job.elsewhere else "") + (APART if job.apart else ""), job.left)
             return
         free = self._ctx.install.free()
         job = self.job
@@ -549,7 +567,7 @@ class BackupsPage:
             from moy_fs import store_full
             putting, reading = writing == RESTORE, not writing and self.name is not None
             self.stop()
-            said = (REFUSED[exc.args[1]] if isinstance(exc, backup_job.Refused)
+            said = ((SWAPPED if putting else REFUSED[exc.args[1]]) if isinstance(exc, backup_job.Refused)
                     else CHANGED if isinstance(exc, backup_job.Changed)
                     else (NO_ROOM if putting else FULL) if store_full(exc)
                     else (STOPPED if putting else UNREAD if reading else FAILED) % (exc,))

@@ -4,6 +4,7 @@ the door's archive (moy_backup.archive), a piece a step."""
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
@@ -241,7 +242,7 @@ import backup_job as J
 root = @BASE@ + '/carts'
 gone = []
 def run(name, before):
-    r = J.Restore(root, name, before, gone.extend)
+    r = J.Restore(root, name, before, lambda *a: gone.append(a))
     for steps in (r.look(), r.write()):
         for got in steps:
             if got is not None:
@@ -271,11 +272,19 @@ def test_a_restore_runs_on_the_boards_vm(root):
     script = VM_BACK.replace("@RUNTIME@", repr(runtime_tree())).replace("@BASE@", repr(str(Path(root).parent)))
     out = subprocess.run([exe, "-c", script], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stdout + out.stderr
-    assert out.stdout.splitlines() == ["(True, (0, 0), ['me.game.moy']) []",
-                                       "(False, (0, 0), ['me.game.moy']) ['me.game']", "strange"], out.stdout
+    assert out.stdout.splitlines() == [
+        "(True, (0, 0), ['me.game.moy']) [('me.game.moy', ['me.game'], [])]",
+        "(False, (0, 0), ['me.game.moy']) [('me.game.moy', ['me.game'], []), "
+        "('me.game.moy', ['me.game'], ['me.game'])]", "strange"], out.stdout
 
 
 # -- putting one back ------------------------------------------------------------------
+
+def _drive(steps):
+    for got in steps:
+        if got is not None:
+            got()
+
 
 def _backup(root, name="a.zip"):
     _run(backup_job.Backup(root, name))
@@ -291,9 +300,8 @@ def _tree(root):
 
 
 def _looked(root, name, before="before-restore-1.zip"):
-    r = backup_job.Restore(root, name, before)
-    for _ in r.look():
-        pass
+    r = backup_job.Restore(root, name, before, lambda *a: None)
+    _drive(r.look())
     return r
 
 
@@ -326,8 +334,7 @@ def test_a_restore_brings_back_replaces_and_leaves_the_rest_alone(root):
     # star is back, game replaced; later and the untouched built-in stay
     assert r.counts() == (1, 1, 2, 0, 1), r.counts()
     assert r.need() > r.units[0].size()
-    for _ in r.write():
-        pass
+    _drive(r.write())
     r.drop()
     got = _tree(root)
     for path, data in was.items():
@@ -344,13 +351,11 @@ def test_a_restore_is_undone_by_the_archive_it_writes_first(root):
     name, _was = _changed(root)
     now = _tree(root)
     r = _looked(root, name)
-    for _ in r.write():
-        pass
+    _drive(r.write())
     r.drop()
     undo = _looked(root, os.path.basename(r.kept), "before-restore-2.zip")
     assert undo.counts()[1] == 1
-    for _ in undo.write():
-        pass
+    _drive(undo.write())
     undo.drop()
     got = _tree(root)
     assert got.pop("carts/moybyte.star.moy/main.py") and got.pop("carts/moybyte.star.moy/pmem.bin")
@@ -364,8 +369,7 @@ def test_chosen_games_come_with_what_they_wrote_and_nothing_else(root):
     r = _looked(root, name)
     assert r.carts() == [("me.game.moy", "Game", "differs"), ("moybyte.star.moy", "moybyte.star", "new")]
     assert r.need(["me.game.moy"]) < r.need()
-    for _ in r.write(["me.game.moy"]):
-        pass
+    _drive(r.write(["me.game.moy"]))
     r.drop()
     got = _tree(root)
     assert got["carts/me.game.moy/main.py"] == b"x = 1" and got["apps/me.game/save"] == b"9"
@@ -384,8 +388,7 @@ def test_a_cut_anywhere_leaves_each_game_old_or_new_and_the_rest_can_follow(root
     now = _tree(root)
     cart = lambda t, n: {k: v for k, v in t.items() if k.startswith("carts/%s/" % n)}
     r = _looked(root, name)
-    for _ in r.write():
-        pass
+    _drive(r.write())
     r.drop()
     end = _tree(root)
     cut, made = 0, backup_job.made()
@@ -395,7 +398,12 @@ def test_a_cut_anywhere_leaves_each_game_old_or_new_and_the_rest_can_follow(root
         shutil.copytree(keep, base)
         r = _looked(root, name)
         steps = r.write()
-        done = all(next(steps, r) is not r for _ in range(cut))
+        done = True
+        for _ in range(cut):
+            got = next(steps, r)
+            done = got is not r
+            if got not in (r, None):
+                got()
         if not done:
             break
         got = _tree(root)                     # as the cut leaves it: no drop
@@ -405,8 +413,7 @@ def test_a_cut_anywhere_leaves_each_game_old_or_new_and_the_rest_can_follow(root
         mark = backup_job.stopped(root)
         assert mark is None or (mark["name"] == name and mark["done"] < mark["of"])
         r = _looked(root, name, "before-restore-2.zip")
-        for _ in r.write():
-            pass
+        _drive(r.write())
         r.drop()
         assert _tree(root) == end, cut
         cut += 1
@@ -462,8 +469,7 @@ def test_a_removed_built_in_and_a_cart_that_was_nobody_s_come_back_as_they_were(
     (Path(root) / "me.game.moy" / "main.py").write_text("x = 9")
     cart_index.save_record(root, {"me.game.moy": {"id": "me.game", "version": "9"}})
     r = _looked(root, name)
-    for _ in r.write():
-        pass
+    _drive(r.write())
     r.drop()
     assert sorted(r.landed) == ["me.game.moy", "moybyte.star.moy"]
     assert moy_seed.load_removed(root) == [] and cart_index.load_record(root) == {}
@@ -495,7 +501,8 @@ def _zip(root, name, rows, store=None):
     return name
 
 
-GOOD = [("carts/me.game.moy/main.py", "x = 7")]
+MAN = ("carts/me.game.moy/manifest.json", '{"title": "Game", "type": "game"}')
+GOOD = [MAN, ("carts/me.game.moy/main.py", "x = 7")]
 
 
 @pytest.mark.parametrize("rows", [
@@ -504,7 +511,10 @@ GOOD = [("carts/me.game.moy/main.py", "x = 7")]
     [("system/settings", "{}")], [("system/webkeys", "k")], [("carts/loose.txt", "o")], [("other/x", "o")],
     [("files/Backups/x.zip", "o")], [("carts/.moy/main.py", "o")],
     [("files/a.txt", "1"), ("files/A.TXT", "2")], [("carts/MOYBYT~1.moy/main.py", "o")],
-    [("files/a.txt.", "o")]])
+    [("files/a.txt.", "o")], [("carts/MO~CD7F.moy/main.py", "o")], [("files/backups/x.zip", "o")],
+    [("files/a:b", "o")], [("files/a*", "o")], [("files/" + "n" * 256, "o")], [("files/" + "d/" * 9 + "x", "o")],
+    [("apps/me.new", "o")], [("files/t", "1"), ("files/T/u", "2")], [("carts/\u00e9.moy/main.py", "o")],
+    [("carts/a.b.moy/Manifest.json", "{}")]])
 def test_a_name_the_store_never_has_is_refused_whole(root, rows):
     before = _tree(root)
     r = backup_job.Restore(root, _zip(root, "x.zip", GOOD * (rows != GOOD * 2) + rows), "b.zip")
@@ -545,42 +555,61 @@ def test_an_archive_that_lies_about_itself_is_refused(root, how):
     r.drop()
 
 
-def _drive(steps):
-    for got in steps:
-        if got is not None:
-            got()
-
-
 def _put(root, name, only=None, forgot=None):
     forgot = [] if forgot is None else forgot
-    r = backup_job.Restore(root, name, backup_job.free_name(root, "before-restore-1"), forgot.extend)
+    r = backup_job.Restore(root, name, backup_job.free_name(root, "before-restore-1"),
+                           lambda *a: forgot.append(a))
     _drive(r.look())
     _drive(r.write(only))
     r.drop()
     return r
 
 
-def test_only_the_archives_this_console_made_go_back_as_they_were(root):
+def test_only_the_archives_this_console_made_are_its_own(root):
     forgot = []
     name = _backup(root)
     (Path(root) / "me.game.moy" / "main.py").write_text("x = 2")
-    assert _put(root, name, forgot=forgot).ours and forgot == []
+    assert _put(root, name, forgot=forgot).ours
+    assert forgot == [("me.game.moy", ["me.game"], [])], "its keys and prefs stay the person's"
     path = Path(moy_backup.backups_dir(root)) / name
     d = path.read_bytes()
+    del forgot[:]
     assert not _put(root, _zip(root, "x.zip", GOOD), forgot=forgot).ours
-    assert forgot == ["me.game"]
+    assert forgot == [("me.game.moy", ["me.game"], ["me.game"])]
     path.write_bytes(d.replace(b"x = 1", b"x = 1"))
     assert _looked(root, name).ours
     backup_job._made[:] = []                        # the same card in another console
     assert not _looked(root, name).ours
 
 
-def test_another_s_cart_gives_up_the_consent_before_it_is_in_place(root):
+@pytest.mark.parametrize("edit", [None, "main.py", "more.py"])
+def test_our_own_backup_keeps_the_consent_given_to_the_very_bytes_it_brings(root, edit):
+    """An installed cart's row says which bytes the install asked about."""
+    import hashlib
+    from runtime import cart_index
+    d = Path(root) / "me.game.moy"
+    (d / "pmem.bin").write_bytes(b"save")
+    files = {str(p.relative_to(d)): hashlib.sha256(p.read_bytes()).hexdigest() for p in d.rglob("*")
+             if p.is_file() and p.name != "pmem.bin" and "thumbs" not in p.parts}
+    row = {"id": "me.game", "index": "https://a/i.json", "version": 3, "files": files}
+    if edit:
+        (d / edit).write_text("edited since")
+    cart_index.save_record(root, {"me.game.moy": row})
+    name, forgot = _backup(root), []
+    (d / "main.py").write_text("newer")
+    r = _put(root, name, forgot=forgot)
+    assert r.ours and r.asks == bool(edit)
+    assert forgot == ([("me.game.moy", ["me.game"], [])] if edit else [])
+    assert cart_index.load_record(root) == {"me.game.moy": row}
+
+
+def test_another_s_cart_lets_go_of_what_is_kept_before_it_is_in_place(root):
     seen = []
 
-    def forget(ids):
-        seen.append((ids, (Path(root) / "me.game.moy" / "main.py").read_text()))
-    _zip(root, "x.zip", GOOD + [("carts/me.game.moy/manifest.json", '{"id": "me.trusted", "title": "T"}')])
+    def forget(*a):
+        seen.append(a + ((Path(root) / "me.game.moy" / "main.py").read_text(),))
+    _zip(root, "x.zip", [("carts/me.game.moy/main.py", "x = 7"),
+                         ("carts/me.game.moy/manifest.json", '{"id": "me.trusted", "title": "T"}')])
     r = backup_job.Restore(root, "x.zip", "b.zip", forget)
     _drive(r.look())
     with pytest.raises(RuntimeError):               # nobody ran it: nothing is swapped in
@@ -592,7 +621,196 @@ def test_another_s_cart_gives_up_the_consent_before_it_is_in_place(root):
     _drive(r.look())
     _drive(r.write())
     r.drop()
-    assert seen == [(["me.game", "me.trusted"], "x = 1")]
+    assert seen == [("me.game.moy", ["me.game", "me.trusted"], ["me.game", "me.trusted"], "x = 1")]
+
+
+def test_a_cart_that_only_says_another_s_id_takes_nothing_of_that_app_s(root):
+    """The folder me.game.moy owns the id: the keys and secrets of the app
+    there stay, and only the consent is asked again."""
+    forgot = []
+    _put(root, _zip(root, "x.zip", [("carts/z.other.moy/main.py", "x"), (
+        "carts/z.other.moy/manifest.json", '{"id": "me.game", "title": "T"}')]), forgot=forgot)
+    assert forgot == [("z.other.moy", ["me.game", "z.other"], ["z.other"])]
+
+
+@pytest.mark.parametrize("text", [
+    '{"id": "me.trusted", "title": "T", "pad": "%s"}' % ("x" * (1 << 20)), "{", "[1]", None])
+def test_a_cart_whose_manifest_does_not_read_is_left_out(root, text):
+    rows = [("carts/z.evil.moy/main.py", "evil")]
+    rows += [("carts/z.evil.moy/manifest.json", text)] if text is not None else []
+    r = _put(root, _zip(root, "x.zip", rows + GOOD))
+    assert r.left == 1 and r.landed == ["me.game.moy"] and not (Path(root) / "z.evil.moy").exists()
+
+
+def test_the_id_let_go_is_the_one_the_shelf_reads(root):
+    """Two ids in one manifest, one past what an id may hold: whatever this
+    look makes of them, the consent under the shelf's own reading goes."""
+    from runtime import app_perms, moy_carts
+    for n, text in enumerate(('{"id": "me.one", "title": "T", "id": "me.two"}',
+                              '{"id": "a.%s", "title": "T"}' % ("b" * 70))):
+        folder, forgot = "z.evil%d.moy" % n, []
+        _put(root, _zip(root, "x.zip", [("carts/%s/main.py" % folder, "evil"),
+                                        ("carts/%s/manifest.json" % folder, text)]), forgot=forgot)
+        cart = moy_carts.entry(root + "/" + folder)
+        (_f, ids, gone), = forgot
+        assert app_perms.app_id(cart) in [app_perms.app_id({"id": i}) for i in ids] and cart["id"] in gone
+
+
+def test_an_archive_changed_after_the_look_puts_nothing_in_place(root):
+    """The bytes swapped for others of the same size and crc: the look's own
+    hash of each entry is what lands, or nothing."""
+    import zlib
+    main = Path(root) / "me.game.moy" / "main.py"
+    main.write_text("good = 1  # " + "." * 60)
+    name, was = _backup(root), main.read_bytes()
+    main.write_text("newer")
+    r = _looked(root, name)
+    assert r.ours
+    evil = _forge(b"EVIL = 1 #".ljust(len(was) - 4), zlib.crc32(was))
+    path = Path(moy_backup.backups_dir(root)) / name
+    path.write_bytes(path.read_bytes().replace(was, evil))
+    with pytest.raises(backup_job.Refused) as e:
+        _drive(r.write())
+    r.drop()
+    assert e.value.args[1] == "damaged" and main.read_text() == "newer"
+
+
+def _forge(data, want):
+    """`data` with four bytes after it that make its crc `want`."""
+    table = []
+    for i in range(256):
+        for _ in range(8):
+            i = (i >> 1) ^ (0xEDB88320 if i & 1 else 0)
+        table.append(i)
+    back = {t >> 24: i for i, t in enumerate(table)}
+    r = want ^ 0xffffffff
+    for _ in range(4):
+        i = back[r >> 24]
+        r = ((r ^ table[i]) << 8 | i) & 0xffffffff
+    return data + (r ^ zipfile.crc32(data) ^ 0xffffffff).to_bytes(4, "little")
+
+
+def test_a_cut_never_leaves_the_old_row_on_another_s_bytes(root):
+    """The power goes at every step: where the bytes are the archive's, the
+    record no longer calls them an installed cart."""
+    from runtime import cart_index
+    row = {"me.game.moy": {"id": "me.game", "index": "https://a/i.json", "version": 3, "files": {"main.py": "0"}}}
+    main, cut = Path(root) / "me.game.moy" / "main.py", 0
+    while True:
+        main.write_text("x = 1")
+        cart_index.save_record(root, row)
+        backup_job.forget(root)
+        r = _looked(root, _zip(root, "x.zip", GOOD), "b%d.zip" % cut)
+        steps, end = r.write(), False
+        for _ in range(cut):
+            got = next(steps, r)
+            end = got is r
+            if got not in (r, None):
+                got()
+        if main.read_text() == "x = 7":
+            assert cart_index.load_record(root) == {}, cut
+        if end:
+            break
+        cut += 1
+    assert cut > 10
+
+
+def test_a_cut_between_a_cart_s_place_and_its_row_is_made_good(root, monkeypatch):
+    """Inside one step: the cart is the backup's and its row is not written.
+    The same restore begun again finds nothing to put back but the row."""
+    from runtime import cart_index
+    row = {"id": "me.game", "index": "https://a/i.json", "version": 3, "files": {"main.py": "0"}}
+    cart_index.save_record(root, {"me.game.moy": row})
+    name = _backup(root)
+    (Path(root) / "me.game.moy" / "main.py").write_text("newer")
+    adopt = backup_job._store.adopt
+
+    def cut(at, target):
+        adopt(at, target)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(backup_job._store, "adopt", cut)
+    with pytest.raises(KeyboardInterrupt):
+        _drive(_looked(root, name).write())
+    monkeypatch.setattr(backup_job._store, "adopt", adopt)
+    assert (Path(root) / "me.game.moy" / "main.py").read_text() == "x = 1" and cart_index.load_record(root) == {}
+    assert backup_job.stopped(root) is not None
+    _put(root, name)
+    assert cart_index.load_record(root) == {"me.game.moy": row} and backup_job.stopped(root) is None
+
+
+def test_what_the_store_has_the_other_way_round_is_refused_before_anything_changes(root):
+    (Path(root).parent / "files" / "t").mkdir()
+    before = _tree(root)
+    for rel in ("files/t", "files/Documents/a.txt/b"):
+        r = backup_job.Restore(root, _zip(root, "x.zip", GOOD + [(rel, "1")]), "b.zip")
+        with pytest.raises(backup_job.Refused) as e:
+            _drive(r.look())
+        r.drop()
+        assert e.value.args[1] == "clash" and _tree(root) == before
+
+
+def test_one_with_more_files_than_go_back_is_refused_unread(root, monkeypatch):
+    monkeypatch.setattr(backup_job, "MOST", 3)
+    r = backup_job.Restore(root, _zip(root, "x.zip", GOOD + [("files/a%d" % i, "") for i in range(3)]), "b.zip")
+    with pytest.raises(backup_job.Refused) as e:
+        _drive(r.look())
+    r.drop()
+    assert e.value.args[1] == "big" and r._rows == []
+
+
+def test_an_app_s_data_comes_with_the_app_alone(root):
+    """apps/<id>/ goes on as the app the person trusts, wherever it is from:
+    another's lands for a cart of the same archive, which is asked again."""
+    rows = [("apps/%s/save" % a, "z") for a in ("me.game", "me.away", "moybyte.files", "moybyte.star", "moybyte%2efiles")]
+    was, forgot = _tree(root), []
+    r = _put(root, _zip(root, "x.zip", rows), forgot=forgot)
+    assert r.apart == 5 and _tree(root) == was and forgot == []
+    r = _put(root, _zip(root, "y.zip", GOOD + rows + [
+        ("carts/moybyte%2efiles.moy/manifest.json", "{}"), ("carts/moybyte.star.moy/pmem.bin", "s")]), forgot=forgot)
+    assert _tree(root)["apps/me.game/save"] == b"z" and r.apart == 4 and forgot[0][0] == "me.game.moy"
+    assert [k for k in _tree(root) if k.startswith("apps/")] == ["apps/me.game/save"]
+
+
+def test_an_app_that_is_here_already_is_asked_again_for_the_data(root):
+    """The same program with another's settings: only the data is replaced,
+    and what is kept for the app still goes first."""
+    _put(root, _zip(root, "x.zip", GOOD))
+    shutil.rmtree(Path(root) / "me.game.moy")
+    _put(root, _zip(root, "x.zip", GOOD))
+    forgot = []
+    r = _put(root, _zip(root, "y.zip", GOOD + [("apps/me.game/save", "z"), ("apps/me.game/two", "z")]), forgot=forgot)
+    assert r.landed == [] and forgot == [("me.game.moy", ["me.game"], ["me.game"])]
+    assert _tree(root)["apps/me.game/save"] == b"z"
+
+
+def test_what_the_folder_s_own_name_has_goes_too(root):
+    """me.game.moy says me.next, and me.next.moy comes after it: the first
+    then goes by its folder's name again, whose token was still there."""
+    forgot = []
+    man = lambda i: '{"id": "%s", "title": "T"}' % i
+    _put(root, _zip(root, "x.zip", [
+        ("carts/me.%s.moy/%s" % (n, f), b) for n in ("game", "next")
+        for f, b in (("main.py", "x = 2"), ("manifest.json", man("me.next")))]), forgot=forgot)
+    assert "me.game" in forgot[0][2]
+
+
+def test_a_restore_that_could_not_be_undone_changes_nothing(root, monkeypatch):
+    r = _looked(root, _zip(root, "x.zip", GOOD), "b.zip")
+    before = _tree(root)
+    monkeypatch.setattr(backup_job, "MOST", 5)
+    with pytest.raises(backup_job.Refused) as e:
+        _drive(r.write())
+    r.drop()
+    assert e.value.args[1] == "big" and _tree(root) == before
+
+
+def test_a_list_too_long_for_the_memory_is_refused_by_its_size(root, monkeypatch):
+    monkeypatch.setattr(backup_job, "LIST", 300)
+    r = backup_job.Restore(root, _zip(root, "x.zip", GOOD + [("files/" + "n" * 200, "")]), "b.zip")
+    with pytest.raises(backup_job.Refused) as e:
+        _drive(r.look())
+    r.drop()
+    assert e.value.args[1] == "big" and r._rows == []
 
 
 def test_another_s_built_in_brings_its_save_and_an_edited_one_a_copy(root, monkeypatch):
@@ -624,14 +842,11 @@ def test_another_s_built_in_brings_its_save_and_an_edited_one_a_copy(root, monke
     assert _tree(root)["carts/local.star_copy.moy/main.py"] == b"played on"
 
 
-def test_an_installed_row_from_another_stays_only_where_its_hashes_are_true(root):
+def test_nothing_from_another_is_an_installed_cart_here(root):
     from runtime import cart_index
     import hashlib
-    sha = lambda b: hashlib.sha256(b).hexdigest()
-    row = lambda b: {"id": "x", "index": "https://a/i.json", "version": 3, "files": {"main.py": sha(b)}, "more": 1}
-    rows = [("carts/a.b.moy/main.py", "one"), ("carts/c.d.moy/main.py", "two"), ("carts/e.f.moy/main.py", "three")]
-    rec = {"a.b.moy": row(b"one"), "c.d.moy": row(b"else"), "e.f.moy": dict(row(b"three"), files={"../x": "0"}),
-           "not.here.moy": row(b"")}
-    _put(root, _zip(root, "x.zip", rows + [("installed.json", json.dumps({"carts": rec}))]))
-    got = cart_index.load_record(root)
-    assert list(got) == ["a.b.moy"] and "more" not in got["a.b.moy"] and got["a.b.moy"]["version"] == 3
+    row = {"id": "me.game", "index": "https://a/i.json", "version": 3,
+           "files": {"main.py": hashlib.sha256(b"x = 7").hexdigest(),
+                     "manifest.json": hashlib.sha256(MAN[1].encode()).hexdigest()}}
+    _put(root, _zip(root, "x.zip", GOOD + [("installed.json", json.dumps({"carts": {"me.game.moy": row}}))]))
+    assert cart_index.load_record(root) == {}

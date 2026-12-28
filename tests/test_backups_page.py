@@ -1,9 +1,11 @@
 """Settings' Backups page (runtime/system/backups_ui.py), driven through the shell."""
 
 import errno
+import json
 import os
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from ws_helpers import build_ws
@@ -141,6 +143,8 @@ def played(ws):
     root = Path(ws.carts_root)
     (root / "me.other.moy").mkdir()
     (root / "me.other.moy" / "main.py").write_text("y = 1")
+    for n in ("me.game", "me.other"):
+        (root / (n + ".moy") / "manifest.json").write_text('{"title": "%s", "main": "main.py"}' % n)
     _press(ws, "now")
     _until(ws, "ask")
     _press(ws, "everything")
@@ -156,6 +160,11 @@ def played(ws):
 def _open_first(ws):
     import backups_ui
     _page(ws)._say(lambda: backups_ui.restore(_s(ws, "kept")[0]))
+
+
+def _open_named(ws, name):
+    import backups_ui
+    _page(ws)._say(lambda: backups_ui.restore(SimpleNamespace(id=name, name=name)))
 
 
 def _pick(ws, folder):
@@ -301,10 +310,11 @@ def test_a_picked_game_s_high_score_goes_back_with_it(played):
             pass
     score.write_bytes(b"new")
     saved.write_bytes(b"new")
-    r = backup_job.Restore(ws.carts_root, "s.zip", "before-restore-9.zip")
+    r = backup_job.Restore(ws.carts_root, "s.zip", "before-restore-9.zip", lambda *a: None)
     for steps in (r.look(), r.write(["me.score.moy"])):
-        for _ in steps:
-            pass
+        for got in steps:
+            if got is not None:
+                got()
     r.drop()
     assert score.read_bytes() == b"old" and saved.read_bytes() == b"old"
 
@@ -358,7 +368,7 @@ def test_a_backup_from_elsewhere_says_so_and_its_games_ask_again(played):
     ws.consent.made("me.game", "me.other", "me.later")
     _open_first(ws)
     _until(ws, "found")
-    assert _s(ws, "l3") == ""                       # this console's own
+    assert _s(ws, "l3").startswith("Games you did not get from Get Carts")     # its own
     ws.settings_layer.back()
     backup_job._made[:] = []
     _open_first(ws)
@@ -379,3 +389,110 @@ def test_a_backup_from_elsewhere_says_so_and_its_games_ask_again(played):
     _until(ws, "list")
     assert _s(ws, "said") == "Restored."
     assert ws.consent.get("me.game") is None and ws.consent.get("me.later") is not None
+
+
+def test_a_backup_from_elsewhere_with_nothing_readable_says_so(played):
+    import backup_job
+    ws = played
+    root = Path(ws.carts_root)
+    for p in root.glob("me.*/manifest.json"):
+        p.unlink()
+    b = backup_job.Backup(ws.carts_root, "z.zip")
+    for steps in (b.scan(), b.write()):
+        for _ in steps:
+            pass
+    backup_job._made[:] = []
+    _open_named(ws, "z.zip")
+    _until(ws, "found")
+    assert _s(ws, "l0") == "Nothing in it can go back." and "cannot be read" in _s(ws, "l3")
+
+
+def test_what_the_console_keeps_for_an_app_goes_before_another_s_takes_its_place(played):
+    """The keys, secrets and prefs of the app the archive's cart will be, as
+    its removal lets them go; the prefs the archive brings are the console's
+    after, not written over by those it held."""
+    import app_secrets
+    import backup_job
+    import moy_docs
+    import pkg
+    ws = played
+    root = ws.carts_root
+    d = Path(root) / "me.game.moy"
+    d.joinpath("main.py").write_text("x = 1")
+    def prefs(**kw):
+        rows = ws.app_prefs.rows("me.game")
+        rows.load(json.dumps(kw))
+        moy_docs.save_prefs_file("me.game", rows.file_view(), root)
+    prefs(**{"from": "elsewhere"})
+    b = backup_job.Backup(root, "z.zip")
+    for steps in (b.scan(), b.write()):
+        for _ in steps:
+            pass
+    prefs(mine=1)
+    d.joinpath("main.py").write_text("mine")
+    ws.consent.made("me.game")
+    gone, stopped = [], []
+    real = app_secrets.forget
+    app_secrets.forget = lambda aid: gone.append(aid) or real(aid)
+    stop, pkg._stop_service = pkg._stop_service, lambda cart: stopped.append(cart["id"])
+    backup_job._made[:] = []
+    try:
+        _open_named(ws, "z.zip")
+        _until(ws, "found")
+        _press(ws, "all_of_it")
+        _until(ws, "list")
+    finally:
+        app_secrets.forget, pkg._stop_service = real, stop
+    assert _s(ws, "said") == "Restored." and _main(ws, "me.game.moy") == "x = 1"
+    assert "me.game" in gone and "me.game" in stopped and ws.consent.get("me.game") is None
+    rows = ws.app_prefs.rows("me.game")
+    assert rows.get("from", None) == "elsewhere" and rows.get("mine", None) is None
+
+
+
+def _elsewhere(ws):
+    import backup_job
+    b = backup_job.Backup(ws.carts_root, "z.zip")
+    for steps in (b.scan(), b.write()):
+        for _ in steps:
+            pass
+    backup_job._made[:] = []
+
+
+def test_a_start_that_writes_no_settings_restores_nothing(played):
+    ws = played
+    _elsewhere(ws)
+    ws.prefs.safe = True
+    _open_named(ws, "z.zip")
+    assert _s(ws, "view") == "list" and "without your settings" in _s(ws, "said")
+
+
+@pytest.mark.parametrize("fails", ["settings", "vault", "keys"])
+def test_what_would_not_be_forgotten_puts_nothing_in_place(played, monkeypatch, fails):
+    """The yes would be back at the next start, on another's program."""
+    import app_keys
+    import app_secrets
+    ws = played
+    (Path(ws.carts_root) / "me.game.moy" / "main.py").write_text("theirs")
+    _elsewhere(ws)
+    (Path(ws.carts_root) / "me.game.moy" / "main.py").write_text("mine")
+    ws.consent.made("me.game")
+    ws.prefs.write_now()
+    if fails == "settings":
+        def no(*_a):
+            raise OSError(5)
+
+        def steps(*_a):
+            no()
+            yield
+        for name, f in (("save_system_file", no), ("save_system_steps", steps), ("save_system_behind", no)):
+            monkeypatch.setattr(ws.carts_store, name, f, raising=False)
+    elif fails == "vault":
+        monkeypatch.setattr(app_secrets, "forget", lambda aid: -5)
+    else:
+        monkeypatch.setattr(app_keys, "forget", lambda root, aid: False)
+    _open_named(ws, "z.zip")
+    _until(ws, "found")
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _main(ws, "me.game.moy") == "mine" and _s(ws, "said") != "Restored."

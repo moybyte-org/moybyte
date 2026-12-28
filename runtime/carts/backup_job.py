@@ -26,10 +26,11 @@ from binascii import crc32, hexlify
 import moy_backup as _mb
 import moy_seed
 from cart_index import STAGE_DIR, load_record, rmtree_steps, save_record
+from moy_docs import PREFS_NAME
 from moy_fs import _exists, _mkdir, _read, _remove, _write
 from moy_fs import _native as _store
 from moy_store_base import (CART_EXT, CARTS_DIR, FILES_DIR, _gone, _is_dir, _names, _sibling_path,
-                            missing, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
+                            missing, id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
 from ticks import _ticks_ms, _ticks_diff
 
 _skip = _store.skip
@@ -421,16 +422,16 @@ def _seconds(rows, rate):
 
 class Refused(OSError):
     """An archive that cannot be put back: `args[1]` says why, DAMAGED,
-    STRANGE or NEWER."""
+    STRANGE, NEWER, BIG (more than MOST files, or LIST bytes of their names)
+    or CLASH (a file of it where the store has a folder, or the other way
+    round)."""
 
 
-DAMAGED, STRANGE, NEWER = "damaged", "strange", "newer"
+DAMAGED, STRANGE, NEWER, BIG, CLASH = "damaged", "strange", "newer", "big", "clash"
 # The older store formats whose archives go back as they are. An archive holds
 # no system/settings, all that the step 1 -> 2 (moy_seed.FORMAT_STEPS) changes.
 OLDER = (1,)
-# What an installed row holds (cart_index.record_entry), and what of a
-# built-in's manifest a copy of it keeps (moy_carts.COPY_KEEPS and _kept).
-OWN = ("id", "index", "name", "version", "module", "files", "console_only")
+# What of a built-in's manifest a copy of it keeps (moy_carts.COPY_KEEPS and _kept).
 COPY_VENDOR = ("api", "permissions", "required", "handles", "receives", "achievements", "entries",
                "animates", "editor", "junior", "world")
 NEW, DIFFERS, SAME = "new", "differs", "same"
@@ -442,12 +443,13 @@ class Unit:
     def __init__(self, rel, cart):
         self.rel = rel          # its path under the store's folder
         self.cart = cart
-        self.items = []         # (path, size, crc, where in the archive)
+        self.items = []         # (path, size, crc, where in the archive, its number there)
         self.state = NEW
         self.old = 0            # the bytes of what it replaces
         self.title = ""         # a cart's own, from its manifest
         self.id = None          # what its manifest calls it
         self.copy = False       # another's built-in, edited: a copy beside ours
+        self.read = False       # its manifest reads: from elsewhere none goes back without
 
     def size(self):
         return sum(i[1] for i in self.items)
@@ -462,11 +464,20 @@ class Restore:
     op; a resume that gives a function wants it called with no op around it.
 
     AN ARCHIVE THIS CONSOLE DID NOT MAKE (`ours`) IS A FILE FROM ANYBODY, and
-    nothing in it says who made it or what may run. So its carts give up the
-    consent their ids have here (`forget`, before the swap) and are asked as
-    any that arrived as files; a built-in, which a launch asks nothing of,
-    gets its save alone, and one that somebody edited comes as a copy; an
-    installed row stays only where its hashes are the files' that landed.
+    nothing in it says who made it or what may run. So before its carts take
+    their places, what the console keeps for their ids goes, the consent, the
+    keys, the secrets and the prefs (`forget`), and they are asked as any that
+    arrived as files; a built-in, which a launch asks nothing of, gets its
+    save alone, and one that somebody edited comes as a copy; an app's data
+    comes with the app alone; none of them is an installed cart here, and one
+    whose manifest does not read is left out, since nobody could say whose
+    consent it would go by. From an archive of our own a cart keeps its
+    consent only where it was given to the very bytes that go back
+    (`_asked_for`): a question too many is cheap.
+
+    WHAT WAS JUDGED IS WHAT LANDS. The look keeps a hash of each entry, and
+    `write` holds the bytes it unpacks to it: an archive changed in between
+    is a damaged one.
 
     A cut leaves each unit the old or the new one. The same restore begun
     again finds the ones that are in place the same and does the rest."""
@@ -478,7 +489,14 @@ class Restore:
         self.before = before
         self.ours = False       # this console made it, byte for byte (`look`)
         self.elsewhere = 0      # built-ins that came with nothing to put back
-        self._forget = forget   # forgets the consent of a list of app ids
+        self.apart = 0          # files of apps that are not in it
+        self.left = 0           # carts from elsewhere left out: no telling what they are
+        self.asks = False       # whether a cart of it asks for permission again
+        # forget(folder, ids, gone): the consent of the app ids `ids` let go,
+        # and the keys, secrets and prefs of the apps `gone`; it raises where
+        # any of it stays
+        self._forget = forget
+        self._sums = None       # each entry's hash, DIGEST bytes each, once read
         self._rows = []         # every entry, as the archive has them
         self.units = []
         self.record = {}        # the archive's rows of the installed carts
@@ -490,6 +508,7 @@ class Restore:
         self._saved = None      # the archive's record, where in it
         self._at = None         # the unit being unpacked
         self.landed = []        # the cart folders swapped in, for the caller to take
+        self.prefs = []         # and the folders of apps/ whose prefs file landed
 
     # -- the archive ----------------------------------------------------------
 
@@ -507,14 +526,18 @@ class Restore:
         count, _n, size, at = struct.unpack("<HHII", tail[8:20])
         if at + size + 22 != end:
             raise Refused(22, DAMAGED)
+        if count > MOST or size > LIST:
+            raise Refused(22, BIG)
         self._list = at
         start = 0
-        for _ in range(count):
+        for i in range(count):
             f.seek(at)
             h = f.read(46)
             if len(h) < 46 or h[:4] != b"PK\x01\x02":
                 raise Refused(22, DAMAGED)
             crc, _p, whole, n = struct.unpack("<IIIH", h[16:30])
+            if n > PATH_MAX:
+                raise Refused(22, STRANGE)
             raw = f.read(n)
             if h + raw != _row(raw, crc, whole, start):
                 raise Refused(22, STRANGE)      # not written here: zipped again elsewhere
@@ -522,11 +545,16 @@ class Restore:
             rel = _stored(raw)
             if rel is None:
                 raise Refused(22, STRANGE)
-            self._rows.append((rel, whole, crc, start))
+            self._rows.append((rel, whole, crc, start, i))
             start += 30 + n + whole
             yield
         if at + 22 != end or start != self._list:
             raise Refused(22, STRANGE)
+        self._heads()
+
+    def _heads(self):
+        """What the archive says of itself: read before the rest, to refuse
+        one early, and again from the bytes `_whole` hashed."""
         named = dict((r[0], r) for r in self._rows if r[0] in (_mb.MANIFEST, _mb.RECORD))
         if _mb.MANIFEST not in named:
             raise Refused(22, STRANGE)
@@ -543,15 +571,19 @@ class Restore:
 
     def _whole(self, buf):
         """The archive read from its first byte to its last: every entry's
-        header and crc, and whether this console made it."""
+        header and crc, each one's hash kept, and whether this console made
+        it."""
         f, h = self._f, hashlib.sha256()
+        sums = bytearray(DIGEST * len(self._rows))
         f.seek(0)
         for item in self._rows:
             head = _local((_mb.TOP + "/" + item[0]).encode(), item[2], item[1])
             if f.read(len(head)) != head:
                 raise Refused(22, DAMAGED)
             h.update(head)
-            yield from self._pieces(item, buf, whole=h)
+            one = hashlib.sha256()
+            yield from self._pieces(item, buf, one, whole=h)
+            sums[DIGEST * item[4]:DIGEST * (item[4] + 1)] = one.digest()[:DIGEST]
         mv = memoryview(buf)
         while True:
             n = f.readinto(buf)
@@ -560,34 +592,59 @@ class Restore:
             h.update(mv[:n])
             yield
         self.ours = h.digest()[:DIGEST] in made()
+        self._sums = sums
+        self._heads()
+
+    def _sum(self, item):
+        return bytes(self._sums[DIGEST * item[4]:DIGEST * (item[4] + 1)])
 
     def _sorted(self):
-        """The rows as `units`."""
+        """The rows as `units`, the carts first: what the archive has of an
+        app's prefs lands after the console's own are let go."""
         carts = self.root.rstrip("/").rsplit("/", 1)[-1]
         by = {}
-        for rel, size, crc, at in self._rows:
+        for rel, size, crc, at, i in self._rows:
+            if not i & 63:
+                yield
             parts = rel.split("/")
             if parts[0] == CARTS:
                 key = carts + "/" + parts[1]
                 if key not in by:
                     by[key] = Unit(key, True)
-                by[key].items.append((carts + rel[len(CARTS):], size, crc, at))
+                by[key].items.append((carts + rel[len(CARTS):], size, crc, at, i))
             elif len(parts) > 1:
                 by[rel] = Unit(rel, False)
-                by[rel].items.append((rel, size, crc, at))
+                by[rel].items.append((rel, size, crc, at, i))
         if not self.ours:
-            self._foreign(by, carts)
-        self.units = [by[k] for k in sorted(by)]
+            yield from self._foreign(by, carts)
+        self.units = [by[k] for k in sorted(by, key=lambda k: (not by[k].cart, k))]
 
     def _foreign(self, by, carts):
         """The units of an archive this console did not make."""
         low = set()
-        for rel in (r[0] for r in self._rows):
-            # a name there twice, or one the card's FAT takes for another's: by
-            # case, by a short name
-            if rel.lower() in low or any(p[-1] in ". " or _short_name(p) for p in rel.split("/")):
+        for rel, _size, _crc, _at, i in self._rows:
+            if not i & 63:
+                yield
+            if rel.lower() in low:          # twice, or two the card takes for one
                 raise Refused(22, STRANGE)
             low.add(rel.lower())
+        for n, rel in enumerate(low):
+            if not n & 63:
+                yield
+            k = rel.rfind("/")
+            while k > 0:                    # a file that is also a folder
+                if rel[:k] in low:
+                    raise Refused(22, STRANGE)
+                k = rel.rfind("/", 0, k)
+        for rel in [k for k in by if not by[k].cart]:
+            top, _, name = rel.partition("/")
+            stem = name.split("/", 1)[0]
+            # an app's data comes with the app alone, which is then asked again:
+            # any other goes on here as the app the person trusts
+            if top == _mb.APPS_DIR and ("%" in stem or builtin_ns(stem.lower() + CART_EXT)
+                                        or carts + "/" + stem + CART_EXT not in by):
+                by.pop(rel)
+                self.apart += 1
         for key in [k for k in by if by[k].cart]:
             folder = key.rsplit("/", 1)[-1]
             if not builtin_ns(folder.lower()):
@@ -623,16 +680,18 @@ class Restore:
         self._open_at(item)
         b = self._f.read(item[1]) if item[1] < 1 << 20 else b""
         try:
-            if crc32(b) != item[2]:
+            if crc32(b) != item[2] or self._sums is not None \
+                    and hashlib.sha256(b).digest()[:DIGEST] != self._sum(item):
                 raise ValueError
             d = json.loads(str(b, "utf-8"))
         except ValueError:
             raise Refused(22, DAMAGED)
         return d if isinstance(d, dict) else {}
 
-    def _pieces(self, item, buf, out=None, whole=None):
-        """`item`'s bytes read, a PIECE a resume, and with `out` written there;
-        with `whole`, a hash fed them, the archive is at the first already."""
+    def _pieces(self, item, buf, one, out=None, whole=None):
+        """`item`'s bytes read, a PIECE a resume, and fed to the hash `one`,
+        with `out` written there; with `whole`, a hash fed them too, the
+        archive is at the first already."""
         mv = memoryview(buf)
         if whole is None:
             self._open_at(item)
@@ -642,6 +701,7 @@ class Restore:
             if not n:
                 break
             crc = crc32(mv[:n], crc)
+            one.update(mv[:n])
             if whole is not None:
                 whole.update(mv[:n])
             if out is not None:
@@ -663,20 +723,40 @@ class Restore:
         self.total = 2 * sum(r[1] for r in self._rows)
         yield from self._whole(buf)             # before anything is said of it
         yield
-        self._sorted()
+        yield from self._sorted()
         have = _names(self.root)
         ours = set(u.rel.rsplit("/", 1)[-1] for u in self.units if u.cart)
         self.others = sum(1 for n in have if have[n] and n.endswith(CART_EXT) and n not in ours)
         done = self.done
         for u in self.units:
             yield
+            self._clash(u)
             if u.cart:
                 self._title(u)
                 yield
+                if not self.ours and not u.read:
+                    self.left += 1
+                    continue
+                self.asks |= not self._keeps(u)
             yield from self._compare(u, buf)
             done += u.size()
             self.done = done
+        if self.left:
+            self.units = [u for u in self.units if u.read or not u.cart]
         self.rate = yield from _piece_ms(_mb.backups_dir(self.root) + "/" + self.before + ".part")
+
+    def _clash(self, u):
+        """Refuses `u` where the store has a folder at a file of it, or a
+        file where it needs a folder."""
+        path = self.base + "/" + u.rel
+        bad = not _gone(path) and _is_dir(path) != u.cart
+        k = u.rel.rfind("/")
+        while k > 0 and not bad:
+            top = self.base + "/" + u.rel[:k]
+            bad = not _gone(top) and not _is_dir(top)
+            k = u.rel.rfind("/", 0, k)
+        if bad:
+            raise Refused(22, CLASH)
 
     def _title(self, u):
         u.title = u.rel.rsplit("/", 1)[-1][:-len(CART_EXT)]
@@ -686,6 +766,7 @@ class Restore:
                     man = self._json(item)
                 except Refused:                 # its crc is right: a manifest no JSON
                     continue
+                u.read = True
                 u.title = str(man.get("title") or u.title) + (" copy" if u.copy else "")
                 u.id = man.get("id")
 
@@ -709,7 +790,7 @@ class Restore:
             if u.old != u.items[0][1]:
                 return
         mv = memoryview(buf)
-        for rel, _size, want, _at in u.items:
+        for rel, _size, want, _at, _i in u.items:
             crc = 0
             try:
                 f = self._out = open(self.base + "/" + rel, "rb")
@@ -781,12 +862,22 @@ class Restore:
                     yield from b._walk(u.rel, 0)
                 else:
                     b._add(u.rel, os.stat(self.base + "/" + u.rel)[6])
+            if b.too_many():
+                raise Refused(22, BIG)          # what it replaces could not go back
             yield from b.write()
             self.kept = b.path
         self._job = None
         buf = bytearray(PIECE)
+        if was is not None and self.ours:
+            for u in self.units:                # a cut between a cart's place and its row
+                if u.cart and u.state == SAME:
+                    yield
+                    folder = u.rel.rsplit("/", 1)[-1]
+                    if folder in self.record and folder not in load_record(self.root):
+                        self._listed(folder, self.record[folder])
         stage = _sibling_path(self.root, STAGE_DIR)
         _mkdir(stage)
+        asked = set()                       # the carts whose own was let go
         for u in todo:
             _write(_mark_path(self.root), json.dumps(mark))
             yield
@@ -799,49 +890,104 @@ class Restore:
                 to = at + item[0][len(u.rel):]
                 self._folders(stage, to)
                 self._out = open(to, "wb")
-                yield from self._pieces(item, buf, self._out)
+                one = hashlib.sha256()
+                yield from self._pieces(item, buf, one, self._out)
                 self._shut()
+                if one.digest()[:DIGEST] != self._sum(item):
+                    raise Refused(22, DAMAGED)      # not the archive the look read
             yield
             if u.copy:
                 self._own(u, at)
-            row = None
-            if u.cart and not u.copy:
-                row = self.record.get(u.rel.rsplit("/", 1)[-1])
-                if not self.ours:
-                    row = yield from self._true_row(row, at, buf)
-            if u.cart and not self.ours:
-                yield from self._let_go(u)
+            if u.cart and not self._keeps(u):
+                man = None if self.ours else _store.entry(at)
+                if not self.ours and (not man or man.get("broken")):
+                    yield from rmtree_steps(at)     # the shelf reads it otherwise than the look
+                    self.left += 1
+                    self._at = None
+                    continue
+                yield from self._let_go(u, at)
+                yield
             target = self.base + "/" + u.rel
+            folder = u.rel.rsplit("/", 1)[-1] if u.cart else u.rel.split("/")[1] + CART_EXT
             if u.cart:
+                asked.add(folder)
+            elif not self.ours and u.rel.startswith(_mb.APPS_DIR + "/") and folder not in asked:
+                # the app is here already, as the archive has it, or was left out
+                it = [c for c in self.units if c.cart and c.state == SAME and c.rel.endswith("/" + folder)]
+                if not it:
+                    _remove(at)
+                    self._at = None
+                    continue
+                yield from self._let_go(it[0], self.base + "/" + it[0].rel)
+                yield
+                asked.add(folder)
+            if u.cart:
+                self._listed(folder, None)      # a cut leaves no row that speaks of other bytes
+                yield
                 _store.pmem_settle(target)      # a save of it kept aside goes with the old one
                 _store.adopt(at, target)
-                self._listed(u.rel.rsplit("/", 1)[-1], row)
+                self.landed.append(folder)
+                if self.ours:
+                    self._listed(folder, self.record.get(folder))
+                moy_seed.unremove(self.root, [folder])
             else:
                 self._folders(self.base, target)
                 if target.endswith("/" + _mb._SAVES):
                     _store.pmem_settle(target)
                 os.rename(at, target)
+                if target.endswith("/" + PREFS_NAME):
+                    self.prefs.append(u.rel.split("/")[1])
             self._at = None
             u.state = SAME
             mark["done"] += 1
         _remove(_mark_path(self.root))
 
-    def _let_go(self, u):
-        """`yield from` it: the consent cart `u`'s ids have here, forgotten.
-        It is handed to the caller to run between two store ops: the consent
-        store takes its own, and an op inside an op gives up the T-Deck's bus
-        for both. Nothing is swapped in where nobody ran it."""
+    def _let_go(self, u, at):
+        """`yield from` it: what this console keeps for the cart `u`, unpacked
+        at `at`, let go before it takes its place. The consent its ids have
+        goes, and with an archive from elsewhere the keys, secrets and prefs
+        of the app it will be here and of the one its folder names, which it
+        falls back to when a folder of its id's name comes. It is handed to the caller to run between
+        two store ops: the consent store takes its own, and an op inside an op
+        gives up the T-Deck's bus for both. Nothing is swapped in where nobody
+        ran it."""
+        folder = u.rel.rsplit("/", 1)[-1]
+        man = _store.entry(at)          # the shelf's own reader: the id it will go by
+        cid = man.get("id") if man else None
+        ids = [folder[:-len(CART_EXT)]]
+        gone = [] if self.ours else [ids[0], id_in_folder(cid, self.root + "/" + folder)]
+        for i in (cid, u.id):
+            if isinstance(i, str) and i not in ids:
+                ids.append(i)
+        # FAT opens a folder by any case of its name
+        ids, gone = [sorted(set(x + [i.lower() for i in x])) for x in (ids, gone)]
         done = []
-        ids = self._ids(u)
-        yield lambda: done.append(self._forget(ids))
+        yield lambda: done.append(self._forget(folder, ids, gone))
         if not done:
             raise RuntimeError("the consent was not given up")
 
-    def _ids(self, u):
-        """The app ids a consent may be kept under for cart `u`: its folder's
-        and its manifest's."""
-        folder = u.rel.rsplit("/", 1)[-1][:-len(CART_EXT)]
-        return [folder] + ([u.id] if isinstance(u.id, str) and u.id != folder else [])
+    def _asked_for(self, u):
+        """Whether the consent cart `u` has here was given to these very
+        bytes: its installed row's hashes, written when the install asked, are
+        those of every file it brings but what it writes itself."""
+        row = self.record.get(u.rel.rsplit("/", 1)[-1])
+        files = row.get("files") if isinstance(row, dict) else None
+        if not self.ours or not isinstance(files, dict):
+            return False
+        left = set(files)
+        for item in u.items:
+            fn = item[0][len(u.rel) + 1:]
+            if fn == _mb._SAVES or fn.startswith(_mb._JOURNAL + "/"):
+                continue
+            if not isinstance(files.get(fn), str) \
+                    or files[fn][:2 * DIGEST] != str(hexlify(self._sum(item)), "ascii"):
+                return False
+            left.discard(fn)
+        return not left
+
+    def _keeps(self, u):
+        """Whether cart `u` goes back with nothing of its asked again."""
+        return self.ours and (is_builtin(self.root + "/" + u.rel.rsplit("/", 1)[-1]) or self._asked_for(u))
 
     def _own(self, u, at):
         """The copy unpacked at `at` made the person's: a cart of their own
@@ -858,44 +1004,15 @@ class Restore:
             man[VENDOR_KEY] = dict((k, ours[k]) for k in ours if k in COPY_VENDOR)
         _write(path, json.dumps(man))
 
-    def _true_row(self, row, at, buf):
-        """`yield from` it: an installed row another console's archive has for
-        the cart at `at`, or None where it does not say what landed there."""
-        files = row.get("files") if isinstance(row, dict) else None
-        if not isinstance(files, dict) or not files:
-            return None
-        mv = memoryview(buf)
-        for fn in files:
-            if not isinstance(fn, str) or _stored(("%s/%s/x%s/%s" % (_mb.TOP, CARTS, CART_EXT, fn)).encode()) is None:
-                return None
-            h = hashlib.sha256()
-            try:
-                f = self._out = open(at + "/" + fn, "rb")
-                while True:
-                    n = f.readinto(buf)
-                    if not n:
-                        break
-                    h.update(mv[:n])
-                    yield
-            except OSError:
-                return None
-            finally:
-                self._shut()
-            if str(hexlify(h.digest()), "ascii") != files[fn]:
-                return None
-        return dict((k, row[k]) for k in OWN if k in row)
-
     def _listed(self, folder, row):
-        """The record's row of the cart `folder` made `row`, None where it was
-        no installed cart; and a built-in is no removed one."""
+        """The record's row of the cart `folder` made `row`, None where it is
+        no installed cart."""
         rec = load_record(self.root)
         if rec.get(folder) != row:
             rec.pop(folder, None)
             if row is not None:
                 rec[folder] = row
             save_record(self.root, rec)
-        moy_seed.unremove(self.root, [folder])
-        self.landed.append(folder)
 
     def _folders(self, top, path):
         """The folders between `top` and the file at `path`, made."""
