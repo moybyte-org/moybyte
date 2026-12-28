@@ -122,23 +122,34 @@ end
 -- One temperature: its room, and the figure under it.
 local NOTE = 18                         -- its last line, where there is height for it
 local function room(i, w, h, most, how, note_is)
-    local note = h >= how[2] * how[3] + NOTE + 24
+    local line = STEP == 2 and 30 or NOTE
+    local note = h >= how[2] * how[3] + line + 24 * STEP
     ui.label("{t" .. i .. "_room}", { face = "caption", tag = true, wrap = "word", lines = how[2] })
     ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
-                                  scale = display_scale(w + 4, h - how[2] * how[3] - (note and NOTE or 0) - 14, 24, most) })
+                                  scale = display_scale(w + 4, h - how[2] * how[3] - (note and line or 0) - 14, 24, most) })
     if note then ui.label("{t" .. i .. "_note}", note_is) end
 end
 
 -- A room with lights: its name the way to its page, the figure where it has one, and the lights' key.
 local function lit_room(i, w, h, r)
+    local under = h - KEY - ROW         -- what the figure has under the name; too little, and it stands beside it
+    local function name(sub) ui.link("room_open" .. i, { label = r.name, sub = sub }) end
+    local function figure(high)
+        ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
+                                      scale = display_scale(w, high, 24, 5) })
+    end
     ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
-        ui.group("", { align = "center", pad = 0 }, function()
-            ui.link("room_open" .. i, { label = r.name, sub = r.temp and "{t" .. i .. "_sub}" or "{l" .. i .. "_sub}" })
-            if r.temp then
-                ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
-                                              scale = display_scale(w, h - KEY - ROW - 10, 24, 5) })
-            end
-        end)
+        if r.temp and under < 30 * STEP then
+            ui.split({ dir = "row", sizes = { "1*", 29 * STEP }, gap = 0, pad = 0, align = "center" }, function()
+                ui.group("", { align = "center", pad = 0 }, function() name("{t" .. i .. "_sub}") end)
+                figure(16.5 * STEP)
+            end)
+        else
+            ui.group("", { align = "center", pad = 0 }, function()
+                name(r.temp and "{t" .. i .. "_sub}" or "{l" .. i .. "_sub}")
+                if r.temp then figure(under - 10) end
+            end)
+        end
         light_key("l" .. i, "room_light", i)
     end)
 end
@@ -293,7 +304,7 @@ PARTS.music = {
         elseif words >= 22 then
             local side = cover_side(w, h)
             local function right()
-                ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 8, pad = 0, align = "center" }, function()
+                ui.split({ dir = "col", sizes = { "1*", KEY }, gap = words < 20 * STEP and 0 or 8, pad = 0, align = "center" }, function()
                     if have.look.loud and words >= lines(2) and words < lines(3) and w - side >= 200 then      -- the look that writes how loud
                         ui.split({ dir = "col", sizes = { "1*", "1*" }, gap = 0, pad = 0 }, function()
                             ui.split({ dir = "row", sizes = { 10, "1*", 60, 10 }, gap = 0, pad = 0 }, function()
