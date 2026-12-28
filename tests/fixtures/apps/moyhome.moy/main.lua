@@ -15,8 +15,8 @@ local FIRST = {
              { "row", { 8, 6, 6 }, "ask", "app:artwork", "app:myart" } },
 }
 local TREES = {}
-local HOUSE = { "speakers", "music", "picks", "days" }
-local have = { temps = {}, players = {} }
+local HOUSE = { "lights", "speakers", "music", "picks", "days" }
+local have = { rooms = {}, lamps = {}, players = {} }
 local names, off = {}, {}           -- a thing's name by its id; the things not to show
 local src
 IDLE = 60000                        -- without a touch, back to Home
@@ -50,6 +50,7 @@ local STATE = {
     -- the setup
     address = "http://", token = "", trouble = "",
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
+    lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
     talkers = ui.model { key = "id", id = "", name = "", on = false }, talker = "-",
     -- arranging
     at = ui.opt(""), undone = false, adding = "", few = false,
@@ -57,8 +58,18 @@ local STATE = {
     shelf = ui.model { key = "id", id = "", name = "", part = "", icon = "", pic = ui.IMAGE }, shelf_at = ui.row_of("shelf"),
     spare = ui.model { key = "id", id = "", name = "", icon = "", is = "" },
 }
+for i = 1, ROOMS do                     -- a room's lights: its key's word, how bright, what is on
+    STATE["l" .. i], STATE["l" .. i .. "_is"] = "", ui.enum("off", "on", { init = "off" })
+    STATE["lev" .. i], STATE["l" .. i .. "_sub"] = 0, ""
+end
+for i = 1, LAMPS do                     -- the lamps on a room's page
+    STATE["b" .. i], STATE["b" .. i .. "_is"] = "", ui.enum("off", "on", { init = "off" })
+    STATE["blev" .. i] = 0
+end
+STATE.the_room, STATE.the_level, STATE.white = "", "", ui.enum("none", "warm", "mid", "cool", { init = "none" })
+STATE.word = ""                         -- said over a place for a moment
 for i = 1, FIGURES do
-    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"] = "", "", ""
+    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"] = "", "", "", ""
     STATE["t" .. i .. "_at"] = ui.enum("here", "away", { init = "here" })
 end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
@@ -82,12 +93,6 @@ local SKIES = {
 local DAYS = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }
 local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September",
                  "October", "November", "December" }
-
--- A thing's name on a small card: "Kitchen temperature" is the kitchen.
-local function short(name)
-    local s = name:gsub("%s+[Tt]emperature$", "")
-    return s ~= "" and s or name
-end
 
 local function degrees(v) return v and ("%d\u{b0}"):format(math.floor(v + 0.5)) or "--" end
 
@@ -201,30 +206,80 @@ local function show_cover()
 end
 
 -- What stands under a room's figure: why it has none, or how humid it is.
-function note_of(id)
-    local damp = items[have.damp and have.damp[id]]
-    if items[id].there == false then return "Offline" end
+function note_of(room)
+    local it, damp = items[room.temp], items[room.damp]
+    if it and it.there == false then return "Offline" end
     return damp and damp.value and ("%d%%"):format(math.floor(damp.value + 0.5)) or ""
+end
+
+-- -- the lights -----------------------------------------------------------------
+
+local the_room = nil                    -- whose page is open, its place in have.rooms
+local WHITES = { warm = 2700, mid = 4000, cool = 5500 }
+local lights
+lights = Lights({
+    now = function() return src and src.now or 0 end,
+    say = function(verb, ids, v) if src then src:act(ids, verb, v) end end,
+    shown = function(id) show_lamp(id) end,
+})
+
+local function light_word(it, sum)      -- a key's: how bright, where it can be
+    if not it.there then return "--" end
+    if not it.on then return "Off" end
+    return (it.dims or sum) and it.level .. "%" or "On"
+end
+
+-- Lamp `id` as it stands now: its room's key and its row on the room's page.
+function show_lamp(id)
+    for i, room in ipairs(have.rooms) do
+        for k, lamp in ipairs(room.lamps) do
+            if lamp == id and i <= ROOMS then
+                local sum = lights.sum(room.lamps)
+                local dims = false
+                for _, l in ipairs(room.lamps) do dims = dims or lights.at[l] and lights.at[l].dims end
+                local all, there = #room.lamps, sum.on + sum.dark > 0
+                s["l" .. i] = light_word({ there = there, on = sum.on > 0, level = sum.level, dims = dims })
+                s["l" .. i .. "_is"] = sum.on > 0 and "on" or "off"
+                s["lev" .. i] = sum.level
+                s["l" .. i .. "_sub"] = not there and "Not there now" or sum.on == 0 and "Off"
+                    or all == 1 and "On" or sum.on == all and "All " .. all .. " on" or sum.on .. " of " .. all .. " on"
+                if the_room == i then
+                    s.the_level = s["l" .. i]
+                    if k <= LAMPS then
+                        local it = lights.at[id]
+                        s["b" .. k], s["b" .. k .. "_is"], s["blev" .. k] = light_word(it), it.on and "on" or "off", it.level or 0
+                    end
+                    show_white(room)
+                end
+            end
+        end
+    end
+end
+
+-- The white the room's lamps have, where one of the three is near it.
+function show_white(room)
+    local on, k = lights.sorted(room.lamps), nil
+    for _, id in ipairs(on) do k = k or lights.at[id].lo and lights.at[id].kelvin end
+    s.white = not k and "none" or k < 3350 and "warm" or k < 4750 and "mid" or "cool"
 end
 
 local function heard(it)
     items[it.id] = it
-    if it.kind == "damp" then
-        for i, id in ipairs(have.temps) do
-            if have.damp[id] == it.id and i <= FIGURES then s["t" .. i .. "_note"] = note_of(id) end
+    if it.kind == "lamp" then return lights.heard(it) end
+    for i, room in ipairs(have.rooms) do
+        if i <= FIGURES and (room.temp == it.id or room.damp == it.id) then
+            local note = note_of(room)
+            s["t" .. i .. "_note"], s["t" .. i .. "_sub"] = note, note:find("%d") and "Humidity " .. note or note
         end
-        return
-    end
-    if it.kind == "temp" then
-        local now, name = degrees(it.value), short(names[it.id] or it.name)
-        s.temps:put({ id = it.id, name = name, now = now })
-        for i, id in ipairs(have.temps) do
-            if id == it.id and i <= FIGURES then
-                s["t" .. i], s["t" .. i .. "_room"], s["t" .. i .. "_note"] = now, name, note_of(id)
-                s["t" .. i .. "_at"] = it.there == false and "away" or "here"
+        if room.temp == it.id then
+            local now = degrees(it.value)
+            s.temps:put({ id = it.id, name = room.name, now = now })
+            if i <= FIGURES then
+                s["t" .. i], s["t" .. i .. "_at"] = now, it.there == false and "away" or "here"
             end
         end
-    elseif it.kind == "sky" then
+    end
+    if it.kind == "sky" then
         s.sky_now, s.sky_look = degrees(it.value), LOOKS[it.look] or "Not there now"
         s.sky_icon = SKIES[it.look] or ""
         sky_look = it.look
@@ -259,9 +314,10 @@ end
 
 -- A lost link: no old value stays on the glass as if it were now.
 local function forget()
+    lights.forget()
     for id, it in pairs(items) do
-        heard({ id = id, kind = it.kind, name = it.name, picks = it.kind == "player" and {} or nil,
-                group = it.kind == "player" and { id } or nil })
+        if it.kind ~= "lamp" then heard({ id = id, kind = it.kind, name = it.name, picks = it.kind == "player" and {} or nil,
+                group = it.kind == "player" and { id } or nil }) end
     end
     s.sky_today = ""
 end
@@ -499,7 +555,8 @@ local function strip()
         ui.row("lost", { shown = "link!=ok" }, function()
             ui.label("{link|map LINKS}", { tone = "danger", icon = "wifi_off" })
         end)
-        ui.row("timer", { shown = "timing && link=ok", gap = 8 }, function()
+        ui.row("word", { shown = "word && link=ok" }, function() ui.label("{word}", { icon = "warn" }) end)
+        ui.row("timer", { shown = "timing && link=ok && !word", gap = 8 }, function()
             ui.label("{timer}  {timer_for}", { icon = "timer", tone = "value" })
             ui.button("timer_stop")
         end)
@@ -638,6 +695,7 @@ local function go(page)
     here, s.roam = page, true
     ui.push(page)
     if page == "home" or page == "house" then watch(page) end
+    if page == "apps" then show_shelf() end
     touched()
 end
 
@@ -699,6 +757,147 @@ ui.action("to_home", "Home", function() go("home") end)
 ui.action("to_house", "House", function() go("house") end)
 ui.action("to_music", "Music", function() go("house") end)
 ui.action("open_app", "Open", function(id) open_app(id) end, { takes = "arg" })
+
+-- -- lights ---------------------------------------------------------------------
+
+ui.action("room_light", "Light", function(i)
+    touched()
+    lights.press(have.rooms[tonumber(i)])
+end, { takes = "arg" })
+for i = 1, ROOMS do                     -- (a row's action takes no argument of its own)
+    ui.action("room_open" .. i, "Room", function()
+        the_room = i
+        local room = have.rooms[i]
+        s.the_room = room.name
+        for _, id in ipairs(room.lamps) do show_lamp(id) end
+        open("room")
+    end)
+end
+ui.action("room_shut", "Close", function() shut() end)
+ui.action("lamp", "Light", function(k)
+    touched()
+    local id = have.rooms[the_room].lamps[tonumber(k)]
+    local on, dark = lights.sorted({ id })
+    if #on > 0 then lights.off(on) elseif #dark > 0 then lights.on(dark) end
+end, { takes = "arg" })
+ui.action("white_is", "White", function(w)
+    touched()
+    lights.white(have.rooms[the_room], WHITES[w])
+end, { takes = "arg" })
+
+-- A slider shows at once and is sent once the finger rests.
+local sliding
+local function slid(set)
+    touched()
+    sliding = set
+    set(false)
+    ui.cancel("send_level")
+    ui.after(150, "send_level")
+end
+ui.hook("send_level", function()
+    if sliding then sliding(true) end
+    sliding = nil
+end)
+for i = 1, ROOMS do
+    ui.hook("lev_moved" .. i, function()
+        local v = s["lev" .. i]
+        slid(function(sent) lights.room_level(have.rooms[i], v, sent) end)
+    end)
+end
+for k = 1, LAMPS do
+    ui.hook("blev_moved" .. k, function()
+        local v = s["blev" .. k]
+        slid(function(sent) lights.level({ have.rooms[the_room].lamps[k] }, v, sent) end)
+    end)
+end
+ui.hook("word_gone", function() s.word = "" end)
+local function unheard(ids)                 -- the home did not do it
+    lights.undo(ids)
+    s.word = "The light didn't answer"
+    ui.cancel("word_gone")
+    ui.after(4000, "word_gone")
+end
+
+-- A room: how bright it is, its lamps one by one, and their white.
+ui.page("room", function()
+    local room = have.rooms[the_room]
+    if not room then return ui.label("") end
+    local _, _, w, h = content_rect()
+    local whites = false
+    for _, id in ipairs(room.lamps) do whites = whites or lights.at[id] and lights.at[id].lo end
+    local side = w > h
+    local function head()
+        ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
+            ui.split({ dir = "row", sizes = { "1*", 110 * STEP }, gap = GAP, pad = 4 }, function()
+                ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
+                    ui.group("", { align = "center" }, function()
+                        ui.label("{the_room}", { face = "title" })
+                        ui.label("{the_level}", { face = "display", scale = display_scale(180 * STEP, 60 * STEP, 40, 6) })
+                    end)
+                    ui.group("", { align = "center" }, function()
+                        ui.slider("lev" .. the_room, { label = "", look = "seek", lo = 0, hi = 100, on = "lev_moved" .. the_room })
+                    end)
+                end)
+                light_key("l" .. the_room, "room_light", the_room, "{l" .. the_room .. "_is=on?All off:On}")
+            end)
+        end)
+    end
+    local n = math.min(#room.lamps, LAMPS)
+    local function row(k)
+        light_row("b" .. k, "lamp", k, "blev" .. k, "blev_moved" .. k, function()
+            ui.label(lamp_name(names[room.lamps[k]], room.name), { face = "ui", icon = "bulb" })
+        end)
+    end
+    local function lamps(room_h)
+        local each = math.min(room_h // n, KEY + 14 * STEP)
+        if each < KEY then              -- more than have a finger's room each
+            return ui.scroll("lamps", function()
+                ui.group("", { look = "card", size = "large" }, function() for k = 1, n do row(k) end end)
+            end)
+        end
+        local rows = {}
+        for k = 1, n do rows[k] = "1*" end
+        ui.split({ dir = "col", sizes = { each * n, "1*" }, gap = 0, pad = 0 }, function()
+            ui.group("", { look = "card", size = "large", pad = 0 }, function()
+                ui.split({ dir = "col", sizes = rows, gap = 0, pad = 0 }, function() for k = 1, n do row(k) end end)
+            end)
+            ui.label("")
+        end)
+    end
+    local function white()
+        ui.group("", { size = "large", pad = 0 }, function()
+            ui.grid({ cols = 3, rows = 1, gap = GAP }, function()
+                for _, x in ipairs({ { "warm", "Warm" }, { "mid", "Neutral" }, { "cool", "Cool" } }) do
+                    ui.button("white_is", { arg = x[1], label = x[2], marked = "white=" .. x[1] })
+                end
+            end)
+        end)
+    end
+    local sizes = { "1*" }
+    if whites then sizes[#sizes + 1] = KEY end
+    sizes[#sizes + 1] = BAR
+    local tall = 120 * STEP
+    if not side then table.insert(sizes, 1, tall) end
+    local low = BAR + (whites and KEY + GAP or 0) + (side and 0 or tall + GAP) + 3 * GAP
+    local function rest()
+        lamps(h // FS - low)
+        if whites then white() end
+        keys(1, function() ui.button("room_shut") end)
+    end
+    if side then
+        return ui.split({ dir = "row", sizes = { "1*", "1*" }, gap = GAP, pad = GAP }, function()
+            ui.split({ dir = "col", sizes = { math.min(tall * 3 // 2, h // FS - 3 * GAP), "1*" }, gap = GAP, pad = 0 }, function()
+                head()
+                ui.label("")
+            end)
+            ui.split({ dir = "col", sizes = sizes, gap = GAP, pad = 0 }, rest)
+        end)
+    end
+    ui.split({ dir = "col", sizes = sizes, gap = GAP, pad = GAP }, function()
+        head()
+        rest()
+    end)
+end, { title = "{the_room}", shown = "page_shown" })
 
 -- -- music ----------------------------------------------------------------------
 
@@ -1312,23 +1511,24 @@ end, { title = "Look", shown = "looks_shown" })
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { temps = {}, rooms = {}, players = {}, damp = {}, look = LOOK.home, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
-    local damp = {}                                 -- the humidities, by the start of their id
-    for _, it in ipairs(list) do
-        if it.kind == "damp" then damp[it.id:gsub("_humidity$", "")] = it.id end
-    end
+    have = { rooms = {}, lamps = {}, players = {}, known = {}, look = LOOK.home, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
+    local shown = {}
     for _, it in ipairs(list) do
         names[it.id] = it.name
-        if off[it.id] then                          -- not to show
-        elseif it.kind == "temp" then
-            have.temps[#have.temps + 1], have.rooms[#have.rooms + 1] = it.id, short(it.name)
-            have.damp[it.id] = damp[it.id:gsub("_temperature$", "")]
-        elseif it.kind == "damp" then               -- shown with its room's temperature
-        elseif it.kind == "sky" then have.sky = have.sky or it.id
-        else have.players[#have.players + 1] = it.id end
+        if not off[it.id] then shown[#shown + 1] = it end
+    end
+    have.rooms = rooms_of(shown, have.known)
+    for _, it in ipairs(shown) do
+        if it.kind == "sky" then have.sky = have.sky or it.id
+        elseif it.kind == "player" then have.players[#have.players + 1] = it.id
+        elseif it.kind == "lamp" then have.lamps[#have.lamps + 1] = it.id end
     end
     -- every row in its place before the first answer
-    for _, id in ipairs(have.temps) do heard({ id = id, kind = "temp", name = names[id] }) end
+    for i, room in ipairs(have.rooms) do
+        if i <= FIGURES then s["t" .. i .. "_room"], s["t" .. i], s["t" .. i .. "_note"] = room.name, "", "" end
+        if room.temp then heard({ id = room.temp, kind = "temp" }) end
+        for _, id in ipairs(room.lamps) do heard({ id = id, kind = "lamp" }) end
+    end
     for side in pairs(FIRST) do
         local kept = prefs.get("tree_" .. side)
         TREES[side] = tree_ok(kept, function(id) return PARTS[id] ~= nil end) and kept or nil
@@ -1338,17 +1538,18 @@ end
 local function keep_things()
     local out = {}
     for _, row in ipairs(FOUND) do
-        out[#out + 1] = { id = row.id, name = row.name, kind = row.kind, off = off[row.id] or false }
+        out[#out + 1] = { id = row.id, name = row.name, kind = row.kind, room = row.room, off = off[row.id] or false }
     end
     prefs.set("things", out)
 end
 
 local function connect()
     local talker = prefs.get("talker")
-    src = HomeAssistant({ address = s.address, secret = "home", heard = heard,
+    src = HomeAssistant({ address = s.address, secret = "home", heard = heard, unheard = unheard,
                           talker = type(talker) == "string" and talker or nil })
 end
 
+function home_now() return { rooms = have.rooms, lights = lights, word = s.word, shown = s } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
     return ("%s, %s; %s, %s ms"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0)
@@ -1363,15 +1564,24 @@ local function looked(list, why)
             or "No answer from " .. s.address
         return
     end
-    local rows, talkers = {}, { { id = "-", name = "Nobody" } }
+    local rows, talkers, before = {}, { { id = "-", name = "Nobody" } }, {}
+    for _, t in ipairs(type(prefs.get("things")) == "table" and prefs.get("things") or {}) do before[t.id] = t end
     FOUND, s.talker = {}, "-"
+    for _, it in ipairs(list) do                    -- what the person said the last time
+        local t = before[it.id]
+        if t then it.room = t.room elseif it.many then off[it.id] = true end
+    end
+    local known = {}
+    rooms_of(list, known)
     for _, it in ipairs(list) do
         if it.kind == "talker" then
             talkers[#talkers + 1] = { id = it.id, name = it.name }
             if prefs.get("talker") == it.id then s.talker = it.id end
         else
             FOUND[#FOUND + 1] = it
-            rows[it.kind == "damp" and 0 or #rows + 1] = { id = it.id, name = it.name, what = WHAT[it.kind], on = not off[it.id] }
+            if it.kind == "lamp" then it.room = it.room or lamp_room(it.name, known) end
+            rows[it.kind == "damp" and 0 or #rows + 1] = { id = it.id, name = it.name, on = not off[it.id],
+                                                           what = it.room and "Light, " .. it.room or WHAT[it.kind] }
         end
     end
     rows[0] = nil                                   -- a humidity comes with its room
@@ -1399,7 +1609,38 @@ ui.action("connect", "Connect", function()
     s.link = "start"
     src:look(looked)
 end, { icon = "check", when = "address", off = "grey" })
+local function found(id)
+    for _, it in ipairs(FOUND) do if it.id == id then return it end end
+end
+local placing                       -- the lamp whose room is asked
+-- A lamp is asked its room, and no room is not to show it.
+local function ask_place(lamp)
+    local names, rows = {}, {}
+    local function add(name)
+        if name and not names[name:lower()] then
+            names[name:lower()] = true
+            rows[#rows + 1] = { id = name, name = name, on = not off[lamp.id] and lamp.room == name }
+        end
+    end
+    add(lamp.room)
+    for _, it in ipairs(FOUND) do
+        add(it.kind == "temp" and room_name(it.name) or it.kind == "player" and it.name or it.room)
+    end
+    table.sort(rows, function(a, b) return a.name < b.name end)
+    rows[#rows + 1] = { id = "-", name = "Not shown here", on = off[lamp.id] or false }
+    s.places:set(rows)
+    s.lamp_at = lamp.name
+    placing = lamp
+    ui.push("place")
+end
+ui.action("place_is", "Choose", function(row)
+    off[placing.id] = row.id == "-" or nil
+    if row.id ~= "-" then placing.room = row.id end
+    s.found:update(placing.id, { on = row.id ~= "-", what = "Light, " .. placing.room })
+    ui.pop()
+end, { takes = "row" })
 ui.action("found_moved", "Show or hide", function(row)
+    if found(row.id).kind == "lamp" then return ask_place(found(row.id)) end
     off[row.id] = row.on or nil
     s.found:update(row.id, { on = not row.on })
 end, { takes = "row" })
@@ -1441,16 +1682,24 @@ ui.page("setup", function()
         ui.label("Looking for your things\u{2026}", { shown = "link=start" })
         ui.label("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
                  { wrap = "word", lines = 3, icon = "timer", shown = "no_zone" })
-        ui.label("It shows temperatures, the weather and speakers, and moves only the speakers. In Home Assistant, make a "
+        ui.label("It shows temperatures, the weather, lights and speakers, and moves only the lights and speakers you pick. In Home Assistant, make a "
                  .. "user for this screen alone, no administrator; its profile makes the token, under Security. The token "
-                 .. "stays in this console and is never shown again.", { wrap = "word", lines = 8, tone = "dim" })
+                 .. "stays in this console and is never shown again.", { wrap = "word", lines = 9, tone = "dim" })
     end)
 end, { title = "Moy Home", shown = "page_shown" })
 
+ui.page("place", function()
+    ui.group("Which room is it in?", { size = "large", pad = GAP, gap = GAP }, function()
+        ui.rows("places", {}, function()
+            ui.link("place_is", { label = "{.name}", icon = "{.on?check:minus}" })
+        end)
+    end)
+end, { title = "{lamp_at}", shown = "page_shown" })
+
 ui.page("found", function()
     ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
-        ui.label("This is what I found. Tap away what shouldn't show here.", { wrap = "word", lines = 2 })
-        ui.rows("found", { empty = "No temperature, weather or speaker in this home yet" }, function()
+        ui.label("This is what I found. Tap away what shouldn't show here. A light's room is my guess: tap it to change it.", { wrap = "word", lines = 3 })
+        ui.rows("found", { empty = "No temperature, weather, light or speaker in this home yet" }, function()
             ui.link("found_moved", { label = "{.name}", value = "{.on?{.what}:Not shown}",
                                       icon = "{.on?check:minus}" })
         end)
@@ -1517,6 +1766,16 @@ local function drift()
     if data then ui.pictures.put("scene", { data = data }) end
 end
 
+-- While the home is asked, its answer is looked for sooner than on the beat: a page of
+-- things is there in a moment and not a beat each.
+local SOON, early = 40, 0               -- `early`: what the beat's own look has had of its time
+ui.hook("soon", function()
+    if not src then return end
+    src:tick(SOON)
+    early = early + SOON
+    if src.r then ui.after(SOON, "soon") end
+end)
+
 local TICK = 250
 ui.hook("beat", function()
     ui.after(TICK, "beat")
@@ -1527,7 +1786,10 @@ ui.hook("beat", function()
         if over == 1 then show_looks() else looking = false end
     end
     if src then
-        src:tick(TICK)
+        src:tick(math.max(0, TICK - early))
+        early = 0
+        ui.cancel("soon")
+        if src.r then ui.after(SOON, "soon") end
         if s.link ~= "setup" and s.link ~= src.link then
             s.link = src.link
             if s.link ~= "ok" and s.link ~= "start" then forget() end
@@ -1547,7 +1809,7 @@ ui.hook("beat", function()
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date
     end
-    local stands = (s.timing or s.link == "lost" or s.link == "wifi" or s.link == "refused") and "yes" or "no"
+    local stands = (s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused") and "yes" or "no"
     if s.over ~= stands then s.over = stands end
     if s.said == "wait" then
         local gone = moybyte.clock() - waited
@@ -1571,27 +1833,38 @@ ui.page("rung", function()
     end)
 end, { title = "Moy Home", shown = "page_shown" })
 
--- Apps: what the console hands its home over in cfg("apps"), a line an app or
--- a game: its id, "app" or "game" and its name, a tab between them; and the
--- picture on its card in cfg("cover:ID"), a PNG in hex. Without the list the
--- place says where they are.
-local function shelf_rows()
-    local rows, last = {}, {}
-    for id, kind, name in (cfg("apps") or ""):gmatch("([^\t\n]+)\t(%a+)\t([^\n]+)") do
-        local game, png = kind == "game", cfg("cover:" .. id)
-        if png then
-            ui.pictures.put("cover:" .. id, { data = png:gsub("%x%x", function(h)
-                return string.char(tonumber(h, 16))
-            end) })
-        end
-        local to = game and last or rows
+-- Apps: what is installed here, the apps and then the games (moybyte.installed), each by its
+-- cover. Without the console's leave to see that the place says where they are.
+local covers, have_covers = {}, {}      -- the ids whose picture is still to be read, and those read
+local installed = ""                    -- the list as last heard
+function show_shelf()
+    local now = moybyte.installed() or ""
+    if now == installed then return end
+    installed = now
+    local rows = {}
+    for id, kind, name in now:gmatch("([^\t\n]+)\t(%a+)\t([^\n]+)") do
+        local game = kind == "game"
         APPS[id] = APPS[id] or { name = name, icon = game and "play" or "app" }
-        to[#to + 1] = { id = id, name = name, part = game and "Games" or "Apps", icon = game and "play" or "grid",
-                        pic = png and ui.image.own("cover:" .. id) or nil }
+        if not have_covers[id] then covers[#covers + 1] = id end
+        rows[#rows + 1] = { id = id, name = name, part = game and "Games" or "Apps", icon = game and "play" or "grid",
+                            pic = have_covers[id] and ui.image.own("cover:" .. id) or nil }
     end
-    for _, r in ipairs(last) do rows[#rows + 1] = r end
-    return rows
+    s.shelf:set(rows)
+    ui.cancel("next_cover")
+    ui.after(500, "next_cover")
 end
+-- The covers, one a beat's part: a console with forty of them opens Home at once all the same.
+ui.hook("next_cover", function()
+    local id = table.remove(covers, 1)
+    if not id then return end
+    local png = moybyte.cover(id)
+    if png then
+        have_covers[id] = true
+        ui.pictures.put("cover:" .. id, { data = png })
+        s.shelf:update(id, { pic = ui.image.own("cover:" .. id) })
+    end
+    ui.after(30, "next_cover")
+end)
 for _, p in ipairs(PINS) do APPS[p.id] = { name = p.name, icon = p.icon } end
 ui.hook("opened", function()
     local _, _, w, h = content_rect()
@@ -1604,7 +1877,7 @@ ui.hook("opened", function()
     s.moving = prefs.get("still") ~= true
     wear()
     restyled = false
-    s.shelf:set(shelf_rows())
+    show_shelf()
     ui.after(1, "beat")
     prefs.clear("pin")              -- a trial kept one; nothing asks for it
     local address, things = prefs.get("address"), prefs.get("things")
@@ -1626,14 +1899,14 @@ ui.action("open_card", "Open", function(row) open_app(row.id) end, { takes = "ro
 ui.action("console", "Settings and modes", function() open_app("console") end, { icon = "grid" })
 ui.page("apps", function()
     framed("apps", function()
-        if not cfg("apps") then
-            ui.empty("The console's own apps and games", { icon = "grid",
-                     lines = { "This place will be the console's own list, one tap from Home." } })
+        if installed == "" then
+            ui.empty("The console's apps and games", { icon = "grid",
+                     lines = { "Moy Home may not see what is installed. Allow it in the console's Settings." } })
             return
         end
         ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = 0 }, function()
             ui.group("", { look = "open", size = "large", pad = 0 }, function()
-                ui.cards("shelf", { cur = "shelf_at", group = "{.part}", cols = math.max(3, room_of(BAR) // (105 * STEP)) }, function()
+                ui.cards("shelf", { cur = "shelf_at", group = "{.part}", cols = math.max(3, room_of(BAR) // (125 * STEP)) }, function()
                     ui.card("open_card", { label = "{.name}", image = ".pic", icon = "{.icon}" })
                 end)
             end)

@@ -214,7 +214,7 @@ def _set_up(a):
     _connect(a)
     _until(a, lambda: _title() == "Your home")
     a.frames(10)
-    for _ in range(3):                  # Make my home, at the page's end
+    for _ in range(8):                  # Make my home, at the page's end
         for y in (700, 600, 400, 150):
             (a.drv.touch if y == 700 else a.drv.touch_drag)(W_ // 2, y)
             a.frames()
@@ -349,23 +349,12 @@ def test_a_shortcut_opens_its_app(hand, at, app):
     assert hand.ws.app(app) is not None and opened == [hand.ws.app(app)]
 
 
-def test_apps_shows_what_the_console_hands_over_and_opens_it(hand):
-    from runtime import moy_carts
-    paint = Path(__file__).resolve().parent.parent / "system_carts" / "moybyte.paint.moy"
-    cart = next(c for c in hand.ws.carts.all if c["title"] == "Moy Home")
-    (Path(cart["path"]) / "config.json").write_text(json.dumps({
-        "apps": "x.moy\tgame\tA game\nartwork\tapp\tPaint",
-        "cover:artwork": moy_carts.load_cover(str(paint)).hex()}))
-    hand.ws.spine.exit_to_caller()
-    hand.frames(4)
-    hand.ws.home.launch_named("Moy Home")
-    hand.frames(12)
-    assert hand.value("cfg('apps') ~= nil") == "true"
-    hand.tap(*APPS)
-    hand.frames(6)
+def test_apps_shows_what_is_installed_and_opens_it(hand):
     import look_shots
-    im = look_shots._image(hand.ws).convert("RGB")
-    assert im.getpixel((60, 260)) == (255, 238, 32)     # Paint's own yellow: apps first, its cover on its card
+    hand.tap(*APPS)
+    _until(hand, lambda: hand.value("(function() local n = 0; for _ in pairs(APPS) do n = n + 1 end; return n end)()") > "2")
+    yellow = (255, 238, 32)                     # Paint's own: apps first, its cover on its card
+    _until(hand, lambda: look_shots._image(hand.ws).convert("RGB").getpixel((60, 260)) == yellow)
     opened = []
     open_app = hand.ws.spine.open_app
     hand.ws.spine.open_app = lambda a, *more: (opened.append(a), open_app(a, *more))[1]
@@ -373,14 +362,23 @@ def test_apps_shows_what_the_console_hands_over_and_opens_it(hand):
     assert opened == [hand.ws.app("artwork")]
 
 
+def test_without_leave_to_see_what_is_installed_apps_says_so(hand):
+    hand.lua("moybyte.installed = function() return nil, 'DENIED' end")
+    hand.ws.spine.exit_to_caller()
+    hand.frames(4)
+    hand.ws.consent.record("moyhome", ["http", "prefs", "launch", "appearance"])
+    hand.ws.home.launch_named("Moy Home")
+    hand.frames(12)
+    hand.tap(*APPS)
+    hand.frames(6)
+    assert hand.where()[0] == "apps" and hand.ws.cart_error is None
+
+
 def test_a_room_says_why_it_has_no_figure_and_how_humid_it_is(hand):
-    def note(room):
-        return hand.value("note_of('sensor.%s_temperature')" % room)
-    until = time.monotonic() + 20
-    while not (note("living_room") and note("kitchen")) and time.monotonic() < until:
-        hand.frames(1)
-        time.sleep(0.005)
-    assert [note(r) for r in ("bedroom", "kitchen", "living_room")] == ["Offline", "52%", "48%"]
+    def notes():
+        return [hand.value("note_of({ temp = 'sensor.%s_temperature', damp = 'sensor.%s_humidity' })" % (r, r))
+                for r in ("bedroom", "kitchen", "living_room")]
+    _until(hand, lambda: notes() == ["Offline", "52%", "48%"])
 
 
 def test_house_is_one_page_that_scrolls_and_what_plays_stays(hand):

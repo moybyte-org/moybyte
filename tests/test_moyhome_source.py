@@ -140,7 +140,10 @@ def test_it_finds_what_it_can_show_in_a_large_house_and_nothing_else(app):
     app.lua("A:look(function(list, why) LIST = list; WHY = why end)")
     app.tick(until="LIST ~= nil or WHY ~= nil")
     kinds = json.loads(app.lua("local t = {}; for i, it in ipairs(LIST) do t[i] = it.id end; __R = JSON.text(t)", "__R"))
-    assert kinds == ["conversation.home_assistant", "conversation.kitchen_helper", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
+    assert kinds == ["conversation.home_assistant", "conversation.kitchen_helper",
+                     "light.all_lights", "light.bedroom_lamp", "light.hall_light", "light.kitchen_ceiling",
+                     "light.kitchen_island", "light.kitchen_window", "light.living_room_floor_lamp",
+                     "light.living_room_shelf", "light.porch", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
                      "sensor.kitchen_humidity", "sensor.kitchen_temperature", "sensor.living_room_humidity",
                      "sensor.living_room_temperature", "weather.home"]
     assert any(k.startswith("lock.") for k in app.home.states), "the pretend house has no lock to leave out"
@@ -158,8 +161,10 @@ def test_it_asks_for_the_watched_things_alone(app):
 
 @pytest.mark.parametrize("call", [
     "A:act('lock.front_door', 'play')", "A:act('media_player.kitchen', 'unlock')",
-    "A:act('alarm_control_panel.home', 'volume', 3)", "A:act('cover.garage', 'join', 'x')"])
-def test_nothing_but_a_player_s_verbs_is_ever_sent(app, call):
+    "A:act('alarm_control_panel.home', 'volume', 3)", "A:act('cover.garage', 'join', 'x')",
+    "A:act({ 'light.hall_light', 'lock.front_door' }, 'on')", "A:act({ 'switch.heater' }, 'on')",
+    "A:act({ 'light.hall_light' }, 'toggle')", "A:act('light.hall_light', 'play')", "A:act({}, 'off')"])
+def test_nothing_but_a_player_s_and_a_lamp_s_verbs_is_ever_sent(app, call):
     app.home.asked.clear()
     assert app.value(call) == "false"
     app.tick(most=10)
@@ -176,6 +181,33 @@ def test_a_player_s_verbs_move_it(app):
     app.tick(until="H['%s'].volume == 100" % room)
     app.lua("A:act('%s', 'join', 'media_player.living_room')" % room)
     app.tick(until="#H['%s'].group == 2" % room)
+
+
+def test_lamps_move_together_in_one_request(app):
+    home, two = app.home, "{ 'light.kitchen_ceiling', 'light.kitchen_window' }"
+    app.lua("A:watch(%s)" % two)
+    app.tick(until="H['light.kitchen_ceiling'] and H['light.kitchen_window']")
+    ceiling = "H['light.kitchen_ceiling']."
+    assert [app.value(ceiling + k) for k in ("level", "dims", "kelvin", "lo", "hi")] == ["80", "true", "2700", "2200", "6500"]
+    assert app.value("H['light.kitchen_window'].lo") == "nil"
+    home.asked.clear()
+    app.lua("A:act(%s, 'level', 35)" % two)
+    app.tick(until="H['light.kitchen_ceiling'].level == 35 and H['light.kitchen_window'].level == 35")
+    assert len(_asked(home, "/api/services/light/")) == 1
+    app.lua("A:act({ 'light.kitchen_ceiling' }, 'white', 4000)")
+    app.tick(until=ceiling + "kelvin == 4000")
+    app.lua("A:act(%s, 'off')" % two)
+    app.tick(until="not %son and %sthere" % (ceiling, ceiling))
+    assert app.value(ceiling + "level") == "nil"
+
+
+def test_a_lamp_that_does_not_answer_is_told_and_never_asked_twice(app):
+    app.lua("GONE = nil; A.unheard = function(ids, why) GONE = ids[1] end")
+    app.home.token = "another"
+    app.lua("A:act({ 'light.hall_light' }, 'off')")
+    app.tick(until="GONE ~= nil")
+    assert app.value("GONE") == "light.hall_light"
+    assert app.home.states["light.hall_light"]["state"] == "on"
 
 
 def test_a_lost_link_says_so_and_comes_back_by_itself(app):

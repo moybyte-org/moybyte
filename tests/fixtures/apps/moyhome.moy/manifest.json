@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 4,
+  "version": 5,
   "title": "Moy Home",
   "id": "moyhome",
   "runtime": "lua",
@@ -9,6 +9,7 @@
     "json.lua",
     "tree.lua",
     "source.lua",
+    "rooms.lua",
     "scene.lua",
     "parts.lua",
     "mini.lua",
@@ -24,6 +25,7 @@
       "http",
       "prefs",
       "launch",
+      "installed",
       "appearance"
     ],
     "required": [

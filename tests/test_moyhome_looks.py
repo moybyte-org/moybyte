@@ -280,7 +280,7 @@ def test_the_setup_is_a_finger_high_at_text_size_1(small):
     assert until(small, lambda: _title() == "Your home", 20.0), (
         _title(), small.value("setup_now()"))
     small.frames(10)
-    for _ in range(3 if small.low else 0):              # to its end
+    for _ in range(12 if small.low else 4):              # to its end
         for y in (400, 300, 200, 60):
             (small.drv.touch if y == 400 else small.drv.touch_drag)(small.w // 2, small.top + y)
             small.frames()

@@ -24,6 +24,15 @@ def home(tmp_path):
     a.frames(10)
     # the rooms have come: a page compared with a whole repaint changes for nothing else
     assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request")), a.value("setup_now()")
+    a.lua("LIT = 0")                    # its cover comes later, and the badge its opening found goes
+    was, shown = None, bytes(a.drv.rgb888())
+    while was != shown:
+        t = time.time()
+        while time.time() - t < 3:
+            a.frames()
+            time.sleep(0.01)
+        was, shown = shown, bytes(a.drv.rgb888())
+    a.lua("LIT = 1")
     yield a
     a.ws.spine.exit()
     a.home.close()

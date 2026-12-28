@@ -85,8 +85,8 @@ local function letters(text) return #text:gsub("[\x80-\xBF]", "") end
 local function named(rooms, n, w, h)
     local whole, word = 0, 0
     for i = 1, n do
-        whole = math.max(whole, letters(rooms[i]))
-        for part in rooms[i]:gmatch("%S+") do word = math.max(word, letters(part)) end
+        whole = math.max(whole, letters(rooms[i].name))
+        for part in rooms[i].name:gmatch("%S+") do word = math.max(word, letters(part)) end
     end
     for lines = 1, 2 do
         for _, f in ipairs(FACES) do
@@ -96,6 +96,27 @@ local function named(rooms, n, w, h)
         end
     end
     return { "caption", 1, 18 }
+end
+
+-- A light's key, the look of `st`_is and the word of `st`: a room's or one lamp's.
+function light_key(st, act, arg, label)
+    ui.grid({ cols = 1, rows = 1, gap = 1 }, function()
+        ui.switch(st .. "_is", {
+            on = function() ui.button(act, { arg = tostring(arg), label = label or "{" .. st .. "}", icon = "bulb", kind = "tonal" }) end,
+            off = function() ui.button(act, { arg = tostring(arg), label = label or "{" .. st .. "}", icon = "bulb" }) end,
+        })
+    end)
+end
+
+-- A row of a list of lights: what it is, how bright, its key.
+function light_row(st, act, arg, level, moved, what)
+    ui.split({ dir = "row", sizes = { 86 * STEP, "1*", 58 * STEP }, gap = 6, pad = 4, align = "center" }, function()
+        ui.group("", { align = "center" }, what)
+        ui.group("", { align = "center" }, function()
+            ui.slider(level, { label = "", look = "seek", lo = 0, hi = 100, on = moved })
+        end)
+        light_key(st, act, arg)
+    end)
 end
 
 -- One temperature: its room, and the figure under it.
@@ -108,10 +129,37 @@ local function room(i, w, h, most, how, note_is)
     if note then ui.label("{t" .. i .. "_note}", note_is) end
 end
 
+-- A room with lights: its name the way to its page, the figure where it has one, and the lights' key.
+local function lit_room(i, w, h, r)
+    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
+        ui.group("", { align = "center", pad = 0 }, function()
+            ui.link("room_open" .. i, { label = r.name, sub = r.temp and "{t" .. i .. "_sub}" or "{l" .. i .. "_sub}" })
+            if r.temp then
+                ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
+                                              scale = display_scale(w, h - KEY - ROW - 10, 24, 5) })
+            end
+        end)
+        light_key("l" .. i, "room_light", i)
+    end)
+end
+
 local function stars(n)
     local out = {}
     for i = 1, n do out[i] = "1*" end
     return out
+end
+
+-- The rooms that stand as cards in w x h: with keys for their lights only as many as have the
+-- room for one, without that room those with a temperature; House's list has them all.
+function rooms_shown(w, h, have)
+    local n = math.min(#have.rooms, FIGURES)
+    if #have.lamps == 0 or h < KEY + ROW + 20 * STEP + 2 * PAD then
+        local warm = 0
+        for i = 1, n do warm = warm + (have.rooms[i].temp and 1 or 0) end
+        return warm > 0 and warm or n
+    end
+    local cols, rows = (w + GAP) // (92 * STEP + GAP), (h + GAP) // (KEY + ROW + 20 * STEP + 2 * PAD + GAP)
+    return math.max(1, math.min(n, cols * math.max(1, rows)))
 end
 
 -- A room each on a card of its own, a slot while its sensor is away; as a list where they
@@ -125,14 +173,20 @@ function rooms_grid(w, h, n)            -- `n` rooms in w x h: columns, rows, a 
 end
 PARTS.temps = {
     name = "Rooms", icon = "home", cards = true, least = { 140, 74 },
-    fits = function(have) return #have.temps > 0 end,
+    fits = function(have) return #have.rooms > 0 end,
     needs = function(have)
         local out = {}
-        for _, id in ipairs(have.temps) do out[#out + 1], out[#out + 2] = id, have.damp[id] end
+        for i, r in ipairs(have.rooms) do
+            if i <= FIGURES then
+                out[#out + 1] = r.temp
+                out[#out + 1] = r.damp
+                for _, id in ipairs(r.lamps) do out[#out + 1] = id end
+            end
+        end
         return out
     end,
     build = function(w, h, have)
-        local n = math.min(#have.temps, FIGURES)
+        local n = rooms_shown(w, h, have)
         local cols, rows, cw, ch, pad = rooms_grid(w, h, n)
         cw, ch = cw - 2 * pad, ch - 2 * pad
         if ch < 58 then
@@ -147,6 +201,10 @@ PARTS.temps = {
                 ui.group("", { look = look, size = "large", pad = pad, align = "center" }, function()
                     room(i, cw, ch, 6, how, note)
                 end)
+            end
+            local r = have.rooms[i]
+            if #r.lamps > 0 and ch >= KEY + ROW + 20 * STEP then
+                return ui.group("", { look = "card", size = "large", pad = pad }, function() lit_room(i, cw, ch, r) end)
             end
             ui.switch("t" .. i .. "_at", {
                 here = function()       -- how humid it is, by its drop
@@ -301,6 +359,21 @@ PARTS.days = {
         ui.rows("days", function()
             ui.info("{.day}", { value = w >= 230 and "{.line}" or "{.temps}", icon = "{.icon}" })
         end)
+    end,
+}
+
+PARTS.lights = {
+    name = "Lights", icon = "bulb", card = true, list = true, least = { 200, 76 },
+    fits = function(have) return #have.lamps > 0 end,
+    needs = function(have) return have.lamps end,
+    build = function(w, h, have)
+        for i, r in ipairs(have.rooms) do
+            if #r.lamps > 0 and i <= ROOMS then
+                light_row("l" .. i, "room_light", i, "lev" .. i, "lev_moved" .. i, function()
+                    ui.link("room_open" .. i, { label = r.name, sub = "{l" .. i .. "_sub}" })
+                end)
+            end
+        end
     end,
 }
 

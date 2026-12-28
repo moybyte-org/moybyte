@@ -95,7 +95,7 @@ function Mini(look, dark, W, H, pw, ph)
         m:say(x + em * 1.7 + 8, mid + 15, 12, 0, "ink", s.sky_today, "book")
     end
     function draw.temps(x, y, w, h, s, have)
-        local n = math.min(#have.temps, FIGURES)
+        local n = rooms_shown(w, h, have)
         local cols, rows, cw, ch, pad = rooms_grid(w, h, n)
         for i = 1, n do
             local col, row = (i - 1) % cols, (i - 1) // cols
@@ -107,7 +107,7 @@ function Mini(look, dark, W, H, pw, ph)
             if m.rules and col > 0 then m:box(cx - GAP / 2, cy - GAP / 2, 0.8, ch + GAP, 0, "edge") end
             local lx, em = cx + math.max(pad, 6), math.min(36, ch - 40)
             local top = cy + (ch - em - 26) / 2
-            m:say(lx, top + 9, 11, 0, "ink", have.rooms[i], "book")
+            m:say(lx, top + 9, 11, 0, "ink", have.rooms[i].name, "book")
             m:say(lx, top + 15 + em * 0.75, em, 0, s["t" .. i] == "--" and "ink_dim" or "ink", s["t" .. i])
             m:say(lx, top + 32 + em * 0.75, 11, 0, "ink_dim", s["t" .. i .. "_note"], "book")
         end

@@ -111,6 +111,13 @@ class Home:
         self.put("sensor." + name, value, state_class="measurement", unit_of_measurement=unit,
                  device_class=kind, friendly_name=title)
 
+    def _lamp(self, name, title, brightness=None, whites=None, kelvin=None, **more):
+        """A lamp, on where it has a brightness (0 to 255), and one of many whites where it has two."""
+        self.put("light." + name, "on" if brightness else "off", brightness=brightness, friendly_name=title,
+                 supported_color_modes=["color_temp"] if whites else ["brightness"],
+                 **(dict(min_color_temp_kelvin=whites[0], max_color_temp_kelvin=whites[1],
+                         color_temp_kelvin=kelvin if brightness else None) if whites else {}), **more)
+
     def _player(self, name, title, state="idle", **more):
         self.put("media_player." + name, state, volume_level=0.3, is_volume_muted=False,
                  source_list=list(FAVOURITES), group_members=["media_player." + name],
@@ -139,7 +146,16 @@ class Home:
         self.put("cover.garage", "closed", device_class="garage", friendly_name="Garage door")
         self.put("valve.water", "open", friendly_name="Water main")
         self.put("switch.heater", "off", friendly_name="Heater")
-        self.put("light.hall", "on", brightness=180, friendly_name="Hall")
+        self._lamp("kitchen_ceiling", "Kitchen ceiling", 204, whites=(2200, 6500), kelvin=2700)
+        self._lamp("kitchen_island", "Kitchen island", 204, whites=(2200, 6500), kelvin=2700)
+        self._lamp("kitchen_window", "Kitchen window", 77)
+        self._lamp("living_room_floor_lamp", "Living room floor lamp", 102, whites=(2700, 5000), kelvin=2700)
+        self._lamp("living_room_shelf", "Living room shelf")
+        self._lamp("bedroom_lamp", "Bedroom lamp")
+        self._lamp("hall_light", "Hall light", 180)
+        self.put("light.porch", "off", supported_color_modes=["onoff"], friendly_name="Porch light")
+        # a group of the home's own, whose lamps stand above one by one
+        self._lamp("all_lights", "All lights", 180, entity_id=["light.kitchen_ceiling", "light.hall_light"])
 
     def big(self, n):
         """`n` more entities, each with the attributes a real one carries."""
@@ -222,6 +238,15 @@ class Home:
                 return None
         elif name in ("turn_on", "turn_off"):
             e["state"] = name[5:]
+            if domain == "light":
+                on = name == "turn_on"
+                if set(data) - {"entity_id", "brightness_pct", "color_temp_kelvin"} or not on and len(data) > 1:
+                    return None
+                if "onoff" not in a["supported_color_modes"]:
+                    pct = data.get("brightness_pct")
+                    a["brightness"] = (round(pct * 2.55) if pct else a["brightness"] or 255) if on else None
+                if "color_temp" in a["supported_color_modes"]:
+                    a["color_temp_kelvin"] = data.get("color_temp_kelvin", a["color_temp_kelvin"] or 2700) if on else None
         else:
             return None
         e["last_changed"] = e["last_updated"] = _now()

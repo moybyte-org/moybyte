@@ -7,8 +7,10 @@
 --                          their values: done(items), or done(nil, why)
 --   src:watch(ids)         the things on the glass now; no other is asked for
 --   src:tick(ms)           its work, a step at a time
---   src:act(id, verb, v)   play, next, prev, volume (0 to 100), pick (one of
---                          its picks), join (another player's id), leave
+--   src:act(id, verb, v)   a player's: play, next, prev, volume (0 to 100), pick
+--                          (one of its picks), join (another player's id), leave;
+--                          a lamp's, or a list of lamps' in one go: on, off,
+--                          level (1 to 100), white (in kelvin)
 --   src:say(text, done, lang)  a sentence to `src.talker`, the item the person
 --                          chose at the setup: done(answer), or done(nil, why);
 --                          `lang` its language, the home's own where none is said
@@ -18,6 +20,7 @@
 --   src.link               "start", "ok", "lost" or, the console itself on no network, "wifi" (it tries again by itself)
 --                          or "refused" (it does not: the token is wrong)
 --   src.heard(item)        called with each item that came, whole
+--   src.unheard(ids, why)  the lamps of an act that came to nothing
 --
 -- An item is { id, kind, name, ... }:
 --   temp    value, unit, there                 there false: it has no reading now
@@ -25,6 +28,9 @@
 --   sky     look, value, unit, days = { { at, look, hi, lo, rain }, ... },
 --           hours = { { at, look, value, rain }, ... }
 --   player  on, title, artist, volume, picks, group, picture (it has one)
+--   lamp    there, on, level (1 to 100, while it is on), dims, kelvin, lo, hi
+--           (the whites it can be; nil where it has one), many (a group, whose
+--           lamps the home has one by one too)
 --
 -- KINDS is the whole of what is shown and VERBS of what is ever sent: a lock,
 -- an alarm, a door, a valve and a heater are in neither, so no page and no
@@ -32,7 +38,7 @@
 -- what Home Assistant lets it, a garage door too, so none is asked before the
 -- person chose it.
 
-local KINDS = { sensor = "temp", weather = "sky", media_player = "player", conversation = "talker" }
+local KINDS = { sensor = "temp", weather = "sky", media_player = "player", light = "lamp", conversation = "talker" }
 local MEASURES = { temperature = "temp", humidity = "damp" }    -- the sensors among them
 local VERBS = {
     play = { "media_play_pause" },
@@ -43,7 +49,13 @@ local VERBS = {
     join = { "join", "group_members", function(v) return { v } end },
     leave = { "unjoin" },
 }
-local EVERY = { temp = 30000, sky = 600000, player = 2000 }     -- ms between two asks
+local LAMP = {
+    on = { "turn_on" },
+    off = { "turn_off" },
+    level = { "turn_on", "brightness_pct" },
+    white = { "turn_on", "color_temp_kelvin" },
+}
+local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
 
 local function number(v)
@@ -85,6 +97,18 @@ local function item_of(e)
         it.picks, it.group = a.source_list or {}, a.group_members or { id }
         it.picture = a.entity_picture ~= nil or it.title ~= nil
     end
+    if kind == "lamp" then
+        local modes = {}
+        for _, m in ipairs(type(a.supported_color_modes) == "table" and a.supported_color_modes or {}) do modes[m] = true end
+        it.there, it.on = there, e.state == "on"
+        it.dims = next(modes) ~= nil and not modes.onoff
+        it.level = it.on and (it.dims and number(a.brightness) and math.max(1, math.floor(a.brightness / 2.55 + 0.5)) or 100) or nil
+        if modes.color_temp then
+            it.kelvin, it.lo, it.hi = number(a.color_temp_kelvin), number(a.min_color_temp_kelvin) or 2700,
+                                      number(a.max_color_temp_kelvin) or 6500
+        end
+        it.many = type(a.entity_id) == "table"
+    end
     return it
 end
 
@@ -95,13 +119,18 @@ Src.__index = Src
 -- kept under, moybyte.secret_set), heard.
 function HomeAssistant(o)
     return setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
+                          unheard = o.unheard or function() end, lamps = 0,
                           link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
                           wait = 0 }, Src)
 end
 
 function Src:watch(ids)
     local due = {}
-    for _, id in ipairs(ids) do due[id] = self.due[id] or 0 end
+    self.lamps = 0
+    for _, id in ipairs(ids) do
+        due[id] = self.due[id] or 0
+        if KINDS[id:match("^[^.]+")] == "lamp" then self.lamps = self.lamps + 1 end
+    end
     self.ids, self.due = ids, due
 end
 
@@ -111,7 +140,29 @@ local function post(path, body)
     return { method = "POST", path = path, body = JSON.text(body) }
 end
 
+-- Each lamp of `ids` told the same in one request, its new state asked for once it has moved: what
+-- the home answers with is a lamp still on its way.
+function Src:light(ids, verb, v)
+    local how = LAMP[verb]
+    if not how or #ids == 0 then return false end
+    for _, id in ipairs(ids) do
+        if KINDS[id:match("^[^.]+")] ~= "lamp" then return false end
+    end
+    local body = { entity_id = ids }
+    if how[2] then body[how[2]] = v end
+    local j = post("/api/services/light/" .. how[1], body)
+    j.once, j.done = true, function(got, why)
+        if not got then self.unheard(ids, why) end
+        for _, id in ipairs(ids) do
+            if self.due[id] then self.due[id] = got and self.now + 1500 or 0 end
+        end
+    end
+    table.insert(self.jobs, 1, j)               -- a hand is waiting
+    return true
+end
+
 function Src:act(id, verb, v)
+    if type(id) == "table" then return self:light(id, verb, v) end
     local how = VERBS[verb]
     if not how or KINDS[id:match("^[^.]+")] ~= "player" then return false end
     local body = { entity_id = id }
@@ -171,7 +222,8 @@ end
 
 function Src:poll(id)
     local kind = KINDS[id:match("^[^.]+")]
-    self.due[id] = self.now + EVERY[kind]
+    -- a request a lamp, and never more of them than leave the rest its turn
+    self.due[id] = self.now + math.max(EVERY[kind], kind == "lamp" and self.lamps * 750 or 0)
     return { path = "/api/states/" .. id, done = function(e)
         local it = e and item_of(e)
         if not it then return end
