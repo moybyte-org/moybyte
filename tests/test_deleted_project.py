@@ -259,6 +259,36 @@ def test_a_deleted_game_that_plays_on_saves_into_no_other(tmp_path, by, ends):
     assert _bytes(path) == was and _saved(path) == 0
 
 
+def test_a_batch_that_deletes_a_game_and_makes_another_of_its_name(tmp_path):
+    """The shell looks once, after both: the run and the Editor that have the
+    old one open keep nothing in the new one."""
+    from runtime import host_app
+    from test_moy_webhost import wh
+    carts = tmp_path / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    path = carts / "local.table.moy"
+    _game(path, "Table", PLAYS)
+    ws = host_app.build_workstation(str(carts))
+    no_unlock_banner(ws)
+    h = wh.WebHost(str(carts), port=0, on_sync=ws.carts.synced, on_died=ws.carts.died)
+    ws.home.launch_named("Table")
+    U._frames(ws, 30)
+    ops = [{"p": path.name, "dc": 1},
+           {"p": path.name + "/manifest.json", "t": (path / "manifest.json").read_text().replace("Table", "Table Two")},
+           {"p": path.name + "/main.lua", "t": "function _update() end\nfunction _draw() end\n"}]
+    r = h.handle_http("POST", "/sync", json.dumps({"v": 1, "ops": ops}).encode())
+    assert b'"ok": 3' in r or b'"ok":3' in r, r
+    h.poll()
+    run = ws.run.player
+    U._frames(ws, 330)
+    assert run.lua.pmem_cells()[3] > 7000 and ws.run.project.cart.get("gone"), "the old game plays on with its own"
+    ws.home.go_home()
+    U._frames(ws, 3)
+    assert _saved(path) == 0
+    new = next(c for c in ws.carts.all if c["path"] == str(path))
+    assert new["title"] == "Table Two" and not new.get("gone")
+
+
 def test_a_game_that_is_only_unread_for_a_moment_keeps_its_save(tmp_path, monkeypatch):
     from runtime import host_app
     carts = tmp_path / "carts"

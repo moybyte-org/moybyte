@@ -580,6 +580,7 @@ static void gone_own(op_t *o, const char *full, moy_sync_result_t *res) {
 }
 
 // One op: 0 and *shelf, or 1 with the refusal in `out`.
+#define SHELF_DIED 2                    // its cart folder was deleted
 static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
                      char *out, moy_sync_result_t *res) {
     *shelf = 0;
@@ -685,7 +686,7 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             }
         }
         rmtree(o, strlen(full), 0);
-        *shelf = o->root == MOY_SYNC_CARTS;
+        *shelf = o->root == MOY_SYNC_CARTS ? SHELF_DIED : 0;
         return 0;
     }
     if (o->nseg < 2) {
@@ -837,23 +838,25 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
     return 0;
 }
 
-// Note cart folder `name` (n bytes) in the store's shelf list: 1 when it is
-// there, 0 when it did not fit.
-static int shelf_note(const moy_sync_store_t *s, const char *name, size_t n) {
+// Note cart folder `name` (n bytes) in the store's shelf list, a `died` one
+// with a '/' after it: 1 when it is there, 0 when it did not fit.
+static int shelf_note(const moy_sync_store_t *s, const char *name, size_t n, int died) {
     char *p = s->shelf;
+    size_t all = n + (died ? 1u : 0u);
     while (*p) {
         size_t k = strlen(p);
-        if (k == n && memcmp(p, name, n) == 0) {
+        if (k == all && memcmp(p, name, n) == 0 && (!died || p[n] == '/')) {
             return 1;
         }
         p += k + 1u;
     }
-    if ((size_t)(p - s->shelf) + n + 2u > s->shelf_cap) {
+    if ((size_t)(p - s->shelf) + all + 2u > s->shelf_cap) {
         return 0;
     }
     memcpy(p, name, n);
-    p[n] = '\0';
-    p[n + 1u] = '\0';
+    p[n] = '/';
+    p[all] = '\0';
+    p[all + 1u] = '\0';
     return 1;
 }
 
@@ -933,7 +936,7 @@ void moy_sync_apply(const moy_sync_store_t *s, int root, const char *ops,
             if (shelf) {
                 res->shelf |= 1;
                 if (s->shelf != NULL
-                    && !shelf_note(s, o->rel + o->seg[0], o->seg_n[0])) {
+                    && !shelf_note(s, o->rel + o->seg[0], o->seg_n[0], shelf == SHELF_DIED)) {
                     res->shelf |= MOY_SYNC_SHELF_FULL;
                 }
             }

@@ -281,7 +281,9 @@ int moy_sync_song(const char *name, size_t n);
 // when the receiver has no files layer, which refuses every files op.
 // `shelf`, when not NULL, is where the apply notes each cart folder whose
 // change reached the shelf: the names NUL-terminated, an empty one last, each
-// once, added to what it already holds (`shelf[0]` is 0 for none). `apps` is
+// once, added to what it already holds (`shelf[0]` is 0 for none). One the
+// batch deleted is there with a '/' after its name, and as it is besides where
+// the batch made another in its place. `apps` is
 // the apps root, NULL when the receiver has none, which refuses every apps
 // op. An apps op names `<id>/<key>`, one file of one app's folder, as bytes
 // ("b"), never text; its dc names `<id>`, the folder whole; a name holding
