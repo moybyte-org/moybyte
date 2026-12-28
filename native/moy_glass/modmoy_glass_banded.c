@@ -119,8 +119,13 @@ static bool banded_differ(void *ctx, int a, int b, int phase, int skip_y, int sk
 
 // The compositor a run's frame was last begun on: a cover that comes from the
 // run's own C (a Lua or a compiled cart's cls) names only the pixels it draws
-// into.
+// into. It is the VM's object, and a compiled run goes on covering with the VM
+// down (native/moy_play/moy_play_stop.c).
 static glass_banded_obj_t *s_run;
+
+void glass_banded_vm_stop(void) {
+    s_run = NULL;
+}
 
 uint16_t *moy_glass_k_cover(const uint16_t *px) {
     glass_banded_obj_t *c = s_run;

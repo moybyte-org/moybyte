@@ -92,6 +92,8 @@ typedef struct {
     uint8_t copy_dst, copy_src;
 } glass_banded_obj_t;
 void glass_banded_frame(glass_banded_obj_t *c, int skip_y, int skip_h);
+// The VM ends, and the compositor with it: a run's cover names none.
+void glass_banded_vm_stop(void);
 #endif
 
 // The pointer's plane over a compositor (modmoy_glass_cursor.c).

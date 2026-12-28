@@ -909,6 +909,15 @@ static mp_obj_t glass_game_crisp(mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(glass_game_crisp_obj, glass_game_crisp);
 
+#if !defined(MOY_ON_BOARD) && defined(MOY_GLASS_BANDED_TYPE)
+// vm_stop(): the desktop MicroPython's stand-in for a board's teardown.
+static mp_obj_t glass_vm_stop(void) {
+    glass_banded_vm_stop();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(glass_vm_stop_obj, glass_vm_stop);
+#endif
+
 #endif // MOY_GLASS_PRESENT
 
 // -- the VM's teardown (moy_kernel.c's soft-reset exit) -----------------------------
@@ -931,6 +940,9 @@ void moy_ppa_k_sync(void);
 // present started still reads a buffer the sweep frees. The next present
 // after the restart is the kernel's own; nothing of the old VM's is held.
 void moy_glass_vm_stop(void) {
+    #ifdef MOY_GLASS_BANDED_TYPE
+    glass_banded_vm_stop();
+    #endif
     #if MOY_GLASS_BANDED
     MOY_KERNEL_PANEL(wait)();
     moy_fold_fence();
@@ -2064,6 +2076,9 @@ static const mp_rom_map_elem_t glass_globals_table[] = {
     #endif
     #ifdef MOY_GLASS_BANDED_TYPE
     { MP_ROM_QSTR(MP_QSTR_BandedCompositor), MP_ROM_PTR(&glass_banded_type) },
+    #ifndef MOY_ON_BOARD
+    { MP_ROM_QSTR(MP_QSTR_vm_stop), MP_ROM_PTR(&glass_vm_stop_obj) },
+    #endif
     #endif
     { MP_ROM_QSTR(MP_QSTR_ROLE_LAYER), MP_ROM_INT(MOY_ROLE_LAYER) },
     { MP_ROM_QSTR(MP_QSTR_ROLE_BAKE), MP_ROM_INT(MOY_ROLE_BAKE) },
