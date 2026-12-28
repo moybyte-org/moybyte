@@ -397,6 +397,15 @@ every page on a console that shows no two, changes at once, and the actions
 are the same (`native/moy_ui/moy_ui_api.h`, THE PAGES' SLIDE; the consoles'
 word is board.toml `[canvas] page_slide`).
 
+**A page without the bar.** `ui.page(title, bar=False)` (Lua's `{ bar = false }`,
+level 29) takes the console's bar off an app that has the whole glass while the
+page is the top one: no title, no buttons, and the bar's rows in the colour of
+the page's own top left corner. The page lies where it does under a bar
+(`content_rect()` is the same), so nothing of it moves. The bar is back with
+the page under it, or with one that opens over it, and an app in a desk window
+keeps its title. The page says itself how a person leaves it, since the bar's
+own way is not in sight.
+
 **Pages built once.** A page is a function that describes nodes and reads
 no state. Python's root page is the function named `build`, and a page opens
 `with ui.page(title):`, its containers `with` blocks. Lua registers each

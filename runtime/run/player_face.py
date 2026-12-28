@@ -401,6 +401,16 @@ class AppFace:
         if self._uh is not None:
             _ctx_pan(self._uh.ctx, self.pan)
             self._page_due()
+            self._bar_due()
+
+    def _bar_due(self):
+        """The page drawn last took the bar off or has it back (`ui.page`'s `bar`): the bar's rows
+        change a frame after it."""
+        ctx, run = self.page_ctx(), self.pl.run
+        bare = ctx is not None and _ui_draw.page_barless(ctx)
+        if bare != run.barless:
+            run.barless = bare
+            self.owe()
 
     def still(self):
         """Whether this painted frame may leave the app's page as its last
@@ -498,6 +508,7 @@ class AppFace:
             self._title = title         # the bar names the page, and has its Back, a frame after it
             self._way = way
             self.owe()
+        self._bar_due()
 
     def unchanged(self):
         """This painted frame changed nothing of the run's canvas (`still`):

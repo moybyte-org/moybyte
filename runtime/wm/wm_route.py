@@ -414,6 +414,8 @@ class WindowRoute:
         if win.kind == "desktop":
             # Content: the Player translates system->game coords itself via
             # ws.game_xy, which this WM maps onto the window's viewport.
+            if win.row and self._barless(win):
+                py = max(py, win.y + win.row)       # (the rows of a bar that is off are the page's edge)
             return bool(self.content_for("desktop").handle_pointer(px, py, click))
         # App window: dispatch the content in WINDOW-LOCAL coords under the
         # window's layout context (the app's own bar row is its toolbar).

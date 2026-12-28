@@ -480,6 +480,11 @@ const char *moy_ui_run_page_title(void) {
     return c == NULL ? NULL : moy_ui_api_page_title(c);
 }
 
+int moy_ui_run_page_barless(void) {
+    moy_ui_ctx_t *c = moy_ui_run_now();
+    return c != NULL && moy_ui_api_page_barless(c);
+}
+
 void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e) {
     s_hint_fn = fn;
     s_hint_e = e;

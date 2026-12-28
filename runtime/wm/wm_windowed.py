@@ -1550,7 +1550,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         WM draws it: the whole row above the content, or, where the app's
         band is the row, its head -- the icon and title left of the zone
         the band is lent (`band_span`)."""
-        if win.saved is None or self._is_game(win) \
+        if win.saved is None or self._barless(win) \
                 or not (win.y <= py < win.y + self._row_h()):
             return False
         return bool(win.row) or px < self._row_start(win)

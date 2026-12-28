@@ -100,6 +100,8 @@ int moy_ui_run_way_taken(void);
 // The title of the top page of the run's frame drawn last
 // (moy_ui_api_page_title), NULL with no run open.
 const char *moy_ui_run_page_title(void);
+// Whether that page stands without the host's bar (moy_ui_api_page_barless), 0 with no run open.
+int moy_ui_run_page_barless(void);
 // The engine whose page the run's frame drew, and how it answers its band's
 // hints (uit_hints' shape): the UI tree's run frame names it each frame
 // (moy_uitree_run.c), and moy_ui_run_hints asks it only when called.

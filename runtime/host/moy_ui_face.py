@@ -430,11 +430,13 @@ SIGS = (
     ("moy_ui_api_tool", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, moy_ui_span_t,
      c.c_void_p], c.c_int),
     ("moy_ui_api_page_title", [c.c_void_p], c.c_char_p),
+    ("moy_ui_api_page_barless", [c.c_void_p], c.c_int),
     ("moy_ui_api_back", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_api_cancel", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_api_edit_cancel", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_run_back", [c.c_int], c.c_int),
     ("moy_ui_run_page_title", [], c.c_char_p),
+    ("moy_ui_run_page_barless", [], c.c_int),
     ("moy_ui_run_hints", [], c.c_char_p),
     ("moy_ui_api_paste", [c.c_void_p, c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
@@ -864,6 +866,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         r_ = lib.moy_ui_api_page_title(p_)
         return None if r_ is None else r_.decode("utf-8", "replace")
     m.api_page_title = api_page_title
+    def api_page_barless(ctx):
+        p_, k_ = ctx_(ctx)
+        return bool(lib.moy_ui_api_page_barless(p_))
+    m.api_page_barless = api_page_barless
     def api_back(ctx, take):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_back(p_, 1 if take else 0))
@@ -883,6 +889,9 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         r_ = lib.moy_ui_run_page_title()
         return None if r_ is None else r_.decode("utf-8", "replace")
     m.api_run_page_title = api_run_page_title
+    def api_run_page_barless():
+        return bool(lib.moy_ui_run_page_barless())
+    m.api_run_page_barless = api_run_page_barless
     def api_run_hints():
         r_ = lib.moy_ui_run_hints()
         return None if r_ is None else r_.decode("utf-8", "replace")

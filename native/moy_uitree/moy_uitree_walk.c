@@ -8894,6 +8894,10 @@ static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c)
     if (swiped && (swipes & (swiped < 0 ? 1 : 2)))
         role_key(e, swiped < 0 ? UIT_A_SWIPE_LEFT : UIT_A_SWIPE_RIGHT, "swipe on");
     moy_ui_api_swipes(c, swipes);
+    int bar = 1;
+    for (int p = e->nnodes ? e->nodes[0].props : (int)UIT_NONE; p != (int)UIT_NONE; p = e->props[p].next)
+        bar &= strcmp(uit_str(e, e->props[p].name), "bar") || strcmp(uit_str(e, e->props[p].src), "False");
+    moy_ui_api_page_bar(c, bar);
     uint32_t by[3];
     beside_of(e, by);
     moy_ui_api_pan_pages(c, by[0], by[1], by[2]);

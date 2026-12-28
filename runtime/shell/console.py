@@ -2864,15 +2864,23 @@ class Workstation:
         the Player asks for it via this thin helper so
         player.py never reaches the bar surface directly. Where the bar is the
         compact band on the glass (`BarLayer.tool_band`) the frame draws it
-        after the composite instead (`_draw_tool_band`)."""
-        if self.bar_layer.tool_band() is None:
+        after the composite instead (`_draw_tool_band`). Under a page that has
+        the bar off, its rows take the page's ground."""
+        if self.run.barless:
+            cv = self.sys_canvas
+            if self.run.canvas is cv:
+                x, y, _w, _h = self.app_content_rect()
+                ink = cv.pix(x, y)
+                for r in self.bar_layer.bar_rects("tool"):
+                    cv.rect(r[0], r[1], r[2], r[3], ink)
+        elif self.bar_layer.tool_band() is None:
             self.bar_layer.draw_status_strip("tool")   # minimal bar: title + status + X
 
     def _draw_tool_band(self):
         """A running tool cart's compact bar, on the system canvas over the
         composited game's top rows: True where it drew."""
         p = self.run.player
-        if not p.is_app() or p.cart_error is not None or self.run.app_window_canvas \
+        if not p.is_app() or p.cart_error is not None or self.run.app_window_canvas or self.run.barless \
                 or not self.wm.top_is_player() or self.bar_layer.tool_band() is None:
             return False
         self.bar_layer.draw_status_strip("tool")

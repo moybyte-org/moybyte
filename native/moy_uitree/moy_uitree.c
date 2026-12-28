@@ -2212,8 +2212,9 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         *(name[0] == 'c' ? &N->btn : &N->nbtn) = (uint16_t)v;
         return add_prop(e, node, name, src, repr, PK_LIT, v);
     }
-    if (kind == UIT_PAGE && (!strcmp(name, "world") || !strcmp(name, "back") || !strcmp(name, "rect") || !strcmp(name, "beside")))
-        return add_prop(e, node, name, src, repr, PK_LIT, 0);       // a game's page (uit_page_game)
+    if (kind == UIT_PAGE && (!strcmp(name, "world") || !strcmp(name, "back") || !strcmp(name, "rect") || !strcmp(name, "beside")
+                             || !strcmp(name, "bar")))
+        return add_prop(e, node, name, src, repr, PK_LIT, 0);       // a game's page (uit_page_game), the bar's word
     if (kind == UIT_CELLS && !strcmp(name, "colors")) {
         // the cells' colours, a literal: numbers of MOY64, spaces between, each once (its state
         // names a cell by its colour)

@@ -2090,6 +2090,11 @@ def page_title(ctx):
     return got or ""
 
 
+def page_barless(ctx):
+    """Whether that page stands without the host's bar (`ui.page(bar=False)`)."""
+    return _C.api_run_page_barless() if ctx is RUN_UI else _C.api_page_barless(ctx)
+
+
 # The console's Paste: the key Ctrl+V types (the desk's), and where the text
 # it brings comes from, set by the console: a function answering its
 # clipboard's text as UTF-8 bytes, or None where it holds none.

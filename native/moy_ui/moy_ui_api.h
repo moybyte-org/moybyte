@@ -933,6 +933,7 @@ typedef struct {
     // host's back through the toolkit (moy_ui_api_way), and whether the
     // host took it since (moy_ui_api_way_taken answers it once).
     uint8_t way_on, way_taken, way_was; // (way_was: the frame before's, which a frame that stands keeps)
+    uint8_t barless;                    // the page drawn last stands without the host's bar (moy_ui_api_page_bar)
     char page_title[MOY_UI_API_TIP];    // the top page's title this frame ("" none)
     char title_was[MOY_UI_API_TIP];     // ...the frame before's, likewise
     // What moy_ui_api_calm answers by: whether the frame begun last took input that acts, whether
@@ -1860,6 +1861,10 @@ void moy_ui_api_rule(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 // The title of the top page the frame drawn last opened (ui.page's), "" for
 // none: what the host's bar and a desk window's title name the page by.
 const char *moy_ui_api_page_title(const moy_ui_ctx_t *c);
+// Whether the host's bar stands over the page, 1 until its front says other (ui.page's `bar`):
+// off, the host paints the bar's rows in the page's ground.
+void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on);
+int moy_ui_api_page_barless(const moy_ui_ctx_t *c);
 // The host's back (the bar's chevron, a window's, Esc, B and the T-Deck's
 // K) over the frame drawn last: 1 where the app takes it -- a field's edit
 // is cancelled or a popover it drew dismissed (moy_ui_api_cancel), else the

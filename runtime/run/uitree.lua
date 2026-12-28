@@ -950,7 +950,7 @@ function T.page(name, build, o)
   rule("page", at, name, build, o)
   if PAGES[name] then rule("twice", at, name, "page", "page", PAGES[name].at) end
   PAGES[name] = { name = name, fn = build, title = o.title or "", status = o.status, arg = o.arg, shown = o.shown, at = at,
-                  world = o.world, back = o.back, rect = o.rect, beside = o.beside }
+                  world = o.world, back = o.back, rect = o.rect, beside = o.beside, bar = o.bar }
   PAGE_ORDER[#PAGE_ORDER + 1] = name
 end
 
@@ -1942,6 +1942,7 @@ end
 local function build_page(p)
   local root = setmetatable({ kind = "page", a = { p.def.title },
                               o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect,
+                                    bar = p.def.bar,
                                     beside = p.def.beside and table.concat({ p.def.name, p.def.beside[1] or "",
                                                                              p.def.beside[2] or "" }, "\n") },
                               kids = {}, at = p.def.at }, NodeMT)

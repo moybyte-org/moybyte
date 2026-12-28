@@ -1222,6 +1222,14 @@ const char *moy_ui_api_page_title(const moy_ui_ctx_t *c) {
     return c->page_title;
 }
 
+void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on) {
+    c->barless = !on;
+}
+
+int moy_ui_api_page_barless(const moy_ui_ctx_t *c) {
+    return c->barless;
+}
+
 int moy_ui_api_back(moy_ui_ctx_t *c, int take) {
     if (moy_ui_api_cancel(c, take)) {
         return 1;

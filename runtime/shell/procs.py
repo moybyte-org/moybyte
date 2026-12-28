@@ -157,6 +157,9 @@ class Run:
         # pixels. No host strip is drawn on it; the window's title strip is
         # the way out.
         self.app_window_canvas = False
+        # Whether the page its app shows has the console's bar off
+        # (`ui.page(bar=False)`): the bar's rows take the page's ground.
+        self.barless = False
         self.fat_cart = None        # #66 live-set diet: the one rehydrated cart
         # Its Python cart's verbs, bound at its first launch and pointed at
         # each launch's world (cart_api.make_api); None before one.

@@ -1568,7 +1568,7 @@ class Node:
 _C = {"shown": "cond"}
 SCHEMA = {
     "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
-             "rect": "ints", "beside": "lit"},
+             "rect": "ints", "beside": "lit", "bar": "lit"},
     "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit",
                   image="image"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
@@ -1807,7 +1807,8 @@ def page(title, **p):
     names the page functions left and right of this one, (LEFT, RIGHT),
     None where a side has none: on a console that slides pages, the finger
     takes the page to them (role:swipe_left, role:swipe_right), and so does
-    a push of one."""
+    a push of one. `bar=False`: the console's bar is off while the
+    page is the top one, where its app has the whole glass."""
     b = _b()
     where = _caller()
     if b.stack:

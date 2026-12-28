@@ -1813,7 +1813,7 @@ ui.page("night", function()
             ui.row("wake", function() ui.button("wake") end)
         end)
     end)
-end, { title = "", shown = "page_shown" })
+end, { title = "", shown = "page_shown", bar = false })      -- (a dark room: nothing shines over it)
 
 -- -- the start ------------------------------------------------------------------
 
