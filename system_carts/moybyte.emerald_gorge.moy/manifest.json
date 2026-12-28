@@ -16,7 +16,9 @@
       "graphics"
     ],
     "pictures": {
-      "512x300": "gorge"
+      "512x300": "gorge",
+      "300x512": "gorge_up",
+      "400x640": "gorge_tall"
     },
     "config": {
       "light": "clock",
