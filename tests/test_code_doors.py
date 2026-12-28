@@ -144,7 +144,8 @@ def _put(root, cid, kind, src, perms=(), **vendor):
 
 
 def _cart(ws, cid):
-    return next(c for c in ws.carts.all if c.get("id") == cid)
+    """The cart in folder `cid`.moy, by whatever id it gives itself."""
+    return next(c for c in ws.carts.all if str(c.get("path")).endswith("/%s.moy" % cid))
 
 
 class _IO:
@@ -169,7 +170,7 @@ def _home(ws):
 
 
 def _nearby(ws):
-    players.launch_cart(ws, "x.game")
+    players.launch_cart(ws, _cart(ws, "x.game")["id"])
 
 
 def _again(ws):
@@ -186,7 +187,8 @@ def _editor(ws):
 
 def _editor_play(ws):
     ws.open_workspace(_cart(ws, "x.game"))
-    ws.start(playtest=True)
+    if ws.run.project.cart is not None:     # no program, no Editor
+        ws.start(playtest=True)
 
 
 def _app_plays(ws):
@@ -200,7 +202,7 @@ def _boot_service(ws):
 
 def _switch(ws):
     from runtime import console_services
-    console_services.turn(ws, "app:x.svc", True)
+    console_services.turn(ws, "app:" + _cart(ws, "x.svc")["id"], True)
 
 
 def _command(ws):
@@ -214,11 +216,11 @@ def _command_behind(ws):
 
 
 def _wall_pick(ws):
-    ws.look.select_wallpaper("x.wall")
+    ws.look.select_wallpaper(ws.look.wp_id_for(_cart(ws, "x.wall")))
 
 
 def _wall_shown(ws):
-    ws.look._show_wallpaper("x.wall")
+    ws.look._show_wallpaper(ws.look.wp_id_for(_cart(ws, "x.wall")))
 
 
 def _script(ws):
@@ -273,3 +275,59 @@ def test_nothing_runs_before_a_yes_and_the_yes_runs_it(console, door):
     app_perms.script_known(ws, "docs", "x.py", SCRIPT % str(ran))
     go()
     assert ran.exists(), "with the yes the door runs it, so the no above meant something"
+
+
+# What a manifest says that isn't so: values of the wrong kind, empty ones, two
+# kinds of cart at once, and what only the console's own carts are. Fields of
+# "moybyte" but where the row begins with "/", which stand beside it.
+LIES = {
+    "pictures 1": {"pictures": 1}, "pictures a list": {"pictures": ["a"]}, "pictures empty": {"pictures": {}},
+    "pictures of no size": {"pictures": {"x": "y"}}, "pictures of a number": {"pictures": {"320x240": 5}},
+    "pictures too": {"pictures": {"320x240": "gone"}}, "pictures a word": {"pictures": "yes"},
+    "no permissions": {"permissions": None}, "permissions a word": {"permissions": "autostart"},
+    "permissions a table": {"permissions": {"autostart": 1}}, "permissions 5": {"permissions": 5},
+    "permissions unknown": {"permissions": ["autostart", "nothing"]}, "permissions of numbers": {"permissions": [1]},
+    "type a list": {"type": ["game"]}, "type empty": {"type": ""}, "type 5": {"type": 5}, "type unknown": {"type": "thing"},
+    "a service in a game": {"service": "main.py", "permissions": ["autostart"]},
+    "a service of nothing": {"service": 1, "permissions": ["autostart"]},
+    "native too": {"native": ["esp32s3", "esp32p4"]}, "native 1": {"native": 1}, "native empty": {"native": []},
+    "glass": {"glass": True}, "a fixture": {"fixture": True}, "a seed": {"seed": True}, "core": {"core": True},
+    "builtin": {"builtin": True}, "/builtin": {"/builtin": True}, "/type too": {"/type": "wallpaper"},
+    "/another's id": {"/id": "moybyte.settings"}, "/id empty": {"/id": ""}, "/id 5": {"/id": 5}, "/id a path": {"/id": "../x"},
+    "/runtime empty": {"/runtime": ""}, "/runtime 5": {"/runtime": 5}, "/runtime Python": {"/runtime": "Python"},
+    "/runtime none": {"/runtime": None}, "/runtime lua": {"/runtime": "lua"}, "/runtime wasm": {"/runtime": "wasm"},
+    "/moybyte a list": {"/moybyte": []}, "/moybyte a word": {"/moybyte": "game"}, "/main empty": {"/main": ""},
+    "/format none": {"/format": None}, "/permissions beside": {"/permissions": []},
+}
+
+
+def _lie(root, said):
+    for d in Path(root).glob("x.*.moy"):
+        m = json.loads((d / "manifest.json").read_text())
+        for k, v in said.items():
+            m.__setitem__(k[1:], v) if k[0] == "/" else m["moybyte"].__setitem__(k, v)
+        (d / "manifest.json").write_text(json.dumps(m))
+
+
+@pytest.mark.first_run
+@pytest.mark.parametrize("lie", sorted(LIES))
+def test_a_door_asks_whatever_the_manifest_says(console, lie):
+    """It asked, or nothing ran: a door that takes a manifest's word for what
+    the cart is must take it as whoever starts the code will."""
+    ws, ran = console.ws, console.ran
+    _lie(ws.carts_root, LIES[lie])
+    ws.carts.rescan()
+    for door in sorted(DOORS):
+        try:
+            DOORS[door](ws)
+        except StopIteration:
+            continue                    # not on the shelf
+        for _ in range(3):
+            S.SCHED.tick(1_000_000)
+            ws.mark_dirty()
+            ws.frame(1 / 30)
+        assert not ran.exists(), "%s ran unasked" % door
+        if ws.confirm.open:
+            ws.confirm.cancel()
+        ws.frame(1 / 30)
+        assert not ran.exists(), "%s ran after a no" % door

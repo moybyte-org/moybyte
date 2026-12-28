@@ -101,6 +101,23 @@ def test_a_service_that_came_as_files_waits_for_a_yes(carts, capsys):
     assert zero_svc.Services(carts).boot() == ["moymesh"], "the switch is a yes"
 
 
+@pytest.mark.parametrize("said", [
+    {"moybyte": []}, {"moybyte": 5}, {"moybyte": ["entries"]}, {"id": 5}, {"title": ["x"], "id": None},
+    {"main": 7}, {"sources": 5}, {"sources": [1, None]}] + [
+    {"moybyte": {"entries": {"service": "service.lua"}, "permissions": p}}
+    for p in (5, "autostart", {"autostart": 1}, [1], None, ["autostart", ["x"]])])
+def test_a_manifest_that_says_nonsense_starts_nothing_and_the_boot_goes_on(carts, said):
+    """One folder on the card must not take the boot with it, nor run."""
+    _install(carts, yes=False)
+    at = os.path.join(carts, "moymesh.moy", "manifest.json")
+    with open(at) as f:
+        m = json.load(f)
+    with open(at, "w") as f:
+        json.dump(dict(m, **said), f)
+    host = zero_svc.Services(carts)
+    assert host.boot() == [] and host.running == {}
+
+
 def test_a_service_the_budget_cannot_hold_is_refused_with_the_reason(carts, monkeypatch):
     _install(carts, kib=4096)
     host = zero_svc.Services(carts)

@@ -180,6 +180,18 @@ def _read(path):
         return f.read()
 
 
+def _shaped(m):
+    """Whether `m` is a manifest: an object, "moybyte" one too. Fields of
+    another kind than theirs go, as the shelf reads none (moy_cat.c, vkind)."""
+    if not isinstance(m, dict) or not isinstance(m.get("moybyte"), dict):
+        return False
+    for at, k, kind in ((m["moybyte"], "permissions", list), (m, "sources", list), (m, "main", str),
+                        (m, "id", str), (m, "title", str)):
+        if k in at and not isinstance(at[k], kind):
+            del at[k]
+    return True
+
+
 def entry_of(m):
     """The Lua service entry manifest `m`'s `moybyte` names, or None
     (scheduler.entry_of's rule, Lua alone)."""
@@ -354,7 +366,7 @@ class Services:
                 m = json.loads(_read(folder + "/manifest.json"))
             except (OSError, ValueError, MemoryError):
                 continue
-            if isinstance(m, dict) and m.get("runtime") == "lua" and entry_of(m):
+            if _shaped(m) and m.get("runtime") == "lua" and entry_of(m):
                 out.append((moy_app.id_for(m.get("id"), m.get("title")), folder, m))
         return out
 
