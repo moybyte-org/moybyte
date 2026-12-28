@@ -7,7 +7,7 @@
 #include "moy_canvas.h"
 #include "moy_gfx_base.h"
 #include "moy_path.h"
-#include "moy_ui_inter_faces.h"
+#include "moy_ui_faces.h"
 #include "moy_shape.h"
 #include "moy_str.h"
 #include "moy_theme.h"
