@@ -23,6 +23,7 @@
   "description": "The clock, the weather, the rooms and the music on one page. Works with your Home Assistant server. Not an official app.",
   "moybyte": {
     "type": "app",
+    "api": 29,
     "permissions": [
       "http",
       "prefs",

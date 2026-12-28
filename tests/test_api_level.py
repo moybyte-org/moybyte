@@ -348,6 +348,7 @@ def _cart(tmp_path, files, api=None):
     ({"main.lua": "moybyte.secret_set('k', 'http://a', 'A: b')\nmoybyte.http.request('http://a/')\n"}, 29),
     ({"src/main.c": "void init(void) { moy_secret_has(\"k\"); }\n"}, 29),
     ({"main.lua": "set_theme('looks/a.json', 'dark')\n"}, 29),
+    ({"main.lua": "ui.action('right', 'House', go, {keys={'role:swipe_left'}})\n"}, 29),
     ({"src/main.c": "void init(void) { moy_http_request(u, \"GET\", \"\", 0, 0, 9); }\n"}, 29),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
     ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),
@@ -383,6 +384,24 @@ def test_a_game_with_ui_tree_pages_needs_the_level_that_hosts_them(tmp_path):
     assert api_level.cart_level(folder, man) == 22
     man["moybyte"]["type"] = "app"
     assert api_level.cart_level(folder, man) == 1
+
+
+APPS = os.path.join(ROOT, "tests", "fixtures", "apps")
+
+
+@pytest.mark.parametrize("folder", sorted(os.listdir(APPS)))
+def test_an_app_of_ours_names_the_level_it_needs(folder):
+    """An app that reaches a console as its folder stands, no release's index
+    beside it to say its level (a seed cart's says it: the test below), names
+    the level itself, so an older console says it needs a newer Moybyte and
+    never stops in the middle of it."""
+    path = os.path.join(APPS, folder)
+    with open(os.path.join(path, "manifest.json"), encoding="utf-8") as f:
+        man = json.load(f)
+    level, why = api_level.cart_level(path, man), api_level.source_level(path)[1]
+    named = moy_store_base.api_of(man) or moy_store_base.API_LOWEST
+    assert level <= named <= moy_store_base.API_LEVEL, (
+        "its manifest names level %d and it needs %d (%s): set moybyte.api" % (named, level, why))
 
 
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
