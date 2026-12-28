@@ -223,6 +223,7 @@ print("alone", alone, wait_us)
 """
 
 
+@pytest.mark.serial  # it times the longest wait of a task against the scan
 @pytest.mark.parametrize("board_model", [False, True])
 def test_the_vms_catalogue_lets_a_program_in_between_its_cart_folders(tmp_path, board_model):
     """The catalogue (moy_store.catalogue, the VM's scan of a store's cart
