@@ -798,6 +798,7 @@ typedef struct {
     uint16_t grp_flags;
     uint8_t grp_open, grp_n, grp_any, grp_first;
     uint8_t grp_card;               // the open group is a desk's card (ui.group's `card`)
+    uint8_t grp_note;               // its last row is a wrapped label (moy_ui_api.c's note_pads)
     moy_ui_box_t grp_last;
     // A focused button in the open group (due 1), and the row placed flush
     // under it (due 2, `cut`), which its ring's foot is drawn again over as the
