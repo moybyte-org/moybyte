@@ -19,6 +19,7 @@
 #include "moy_ppa.h"
 #include "moy_ppa_lines.h"
 #include "moy_present.h"
+#include "moy_table.h"
 #include "moy_tasks.h"
 
 #include <string.h>
@@ -27,6 +28,7 @@
 #include "py/mpthread.h"
 
 #include "driver/ppa.h"
+#include "hal/ppa_ll.h"
 #include "esp_cache.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_sys.h"
@@ -193,6 +195,34 @@ static bool ppa_wait(uint32_t keep) {
     return true;
 }
 
+// -- a picture through a table of colours (moy_table.h) -------------------------------
+//
+// The blend engine reads 8-bit pixels through a table of its own (the
+// `p4_ppa_blend_l8` patch), beside the scaler and counted apart from it: a
+// frame's fence on its own scaled picture never waits for a wallpaper's.
+
+static ppa_client_handle_t s_blend = NULL;
+static volatile uint32_t s_table_sub = 0;
+static volatile uint32_t s_table_done = 0;
+
+static bool table_landed(const void *arg) {
+    (void)arg;
+    return (int32_t)(s_table_sub - s_table_done) <= 0;
+}
+
+// Every stroke has landed, or the fence gave up as ppa_wait's does.
+static bool table_wait(void) {
+    if (table_landed(NULL)) {
+        return true;
+    }
+    if (!fence_park(table_landed, NULL, esp_timer_get_time() + PPA_FENCE_TIMEOUT_US)) {
+        s_timeouts++;
+        s_table_done = s_table_sub;
+        return false;
+    }
+    return true;
+}
+
 static bool rb_task_make(void);
 static bool fb_make(void);
 
@@ -261,6 +291,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_init_obj, moy_ppa_init);
 
 static void crisp_free_bands(void);
 static void rb_free_bands(void);
+static void table_end(void);
 
 static mp_obj_t moy_ppa_deinit(void) {
     crisp_free_bands();
@@ -269,6 +300,7 @@ static mp_obj_t moy_ppa_deinit(void) {
         ppa_unregister_client(s_srm);
         s_srm = NULL;
     }
+    table_end();
     if (s_fill != NULL) {
         moy_target_dma(NULL, 0);
         ppa_unregister_client(s_fill);
@@ -2171,6 +2203,7 @@ void moy_ppa_k_sync(void) {
     snap_wait_inner();
     fb_wait_inner();
     ppa_wait(0);
+    table_wait();
 }
 
 // stats() -> (submitted, done, timeouts). timeouts must stay 0.
@@ -2387,6 +2420,11 @@ static int ppa_fill_block(void *buf, size_t len, int dw, int dh, int x, int y, i
         || x < 0 || y < 0 || x + w > dw || y + h > dh) {
         return 0;
     }
+    // The fill is the blend engine's too, and blocks: behind a wallpaper's
+    // strokes it would wait them out, so the CPU's is the shorter.
+    if (!table_landed(NULL)) {
+        return 0;
+    }
     // The IDF's fill validator requires the out-picture buffer's ADDRESS *and*
     // SIZE to be cache-line aligned, and rejects the op otherwise. Surfaces that
     // fail it (a window buffer / layer whose bytearray landed wherever the heap
@@ -2446,6 +2484,212 @@ static int ppa_target_fill(uint16_t *px, size_t cap, int dw, int x, int y, int w
                           col);
 }
 
+static bool table_trans_done_cb(ppa_client_handle_t client, ppa_event_data_t *edata,
+                                void *user_data) {
+    (void)client;
+    (void)edata;
+    (void)user_data;
+    __atomic_fetch_add(&s_table_done, 1, __ATOMIC_RELAXED);
+    BaseType_t hp = pdFALSE;
+    fence_wake_from_isr(&hp);
+    return hp == pdTRUE;
+}
+
+// The strokes that wait at once: a desk of one window's twice over.
+#define MOY_TABLE_PENDING 16
+// Below this many pixels a stroke is the CPU's: its hand-over would cost more.
+#define MOY_TABLE_LEAST 2048
+
+static bool table_begin(void) {
+    if (s_blend != NULL) {
+        return true;
+    }
+    ppa_client_config_t cfg = {
+        .oper_type = PPA_OPERATION_BLEND,
+        .max_pending_trans_num = MOY_TABLE_PENDING,
+        .data_burst_length = PPA_DATA_BURST_LENGTH_128,
+    };
+    if (s_srm == NULL || ppa_register_client(&cfg, &s_blend) != ESP_OK) {
+        s_blend = NULL;
+        return false;
+    }
+    ppa_event_callbacks_t cbs = { .on_trans_done = table_trans_done_cb };
+    ppa_client_register_event_callbacks(s_blend, &cbs);
+    return true;
+}
+
+static void table_end(void) {
+    if (s_blend != NULL) {
+        table_wait();
+        ppa_unregister_client(s_blend);
+        s_blend = NULL;
+    }
+}
+
+// table(words) -> True once the engine's table holds them (moy_gfx.table's
+// 256): every stroke that reads the table before has landed first.
+static mp_obj_t moy_ppa_table(mp_obj_t words_in) {
+    mp_buffer_info_t w;
+    mp_get_buffer_raise(words_in, &w, MP_BUFFER_READ);
+    if (w.len < 1024 || !table_begin() || !table_wait()) {
+        return mp_const_false;
+    }
+    const uint32_t *p = w.buf;
+    ppa_ll_blend_enable_clut_mem(&PPA);
+    ppa_ll_configure_clut_access_mode(&PPA, false);
+    for (uint32_t i = 0; i < 256; i++) {
+        ppa_ll_blend_wr_rx_bg_clut_data_by_mem(&PPA, i, p[i]);
+    }
+    return mp_const_true;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(moy_ppa_table_obj, moy_ppa_table);
+
+// Block (x, y, w, h) of `dst`, dw x dh RGB565, queued: `pix` through the
+// table (NULL: the block as it stands) under `plane` (NULL: under nothing,
+// which reads the picture alone).
+static bool table_stroke(uint16_t *dst, int dw, int dh, const uint8_t *pix,
+                         const moy_table_plane_t *plane, int x, int y, int w, int h) {
+    ppa_blend_oper_config_t op = {
+        .in_bg = {.buffer = pix != NULL ? (const void *)pix : (const void *)dst,
+                  .pic_w = (uint32_t)dw, .pic_h = (uint32_t)dh,
+                  .block_w = (uint32_t)w, .block_h = (uint32_t)h,
+                  .block_offset_x = (uint32_t)x, .block_offset_y = (uint32_t)y,
+                  .blend_cm = pix != NULL ? PPA_BLEND_COLOR_MODE_L8
+                                          : PPA_BLEND_COLOR_MODE_RGB565},
+        .out = {.buffer = dst, .buffer_size = (uint32_t)dw * (uint32_t)dh * 2u,
+                .pic_w = (uint32_t)dw, .pic_h = (uint32_t)dh,
+                .block_offset_x = (uint32_t)x, .block_offset_y = (uint32_t)y,
+                .blend_cm = PPA_BLEND_COLOR_MODE_RGB565},
+        .bg_alpha_update_mode = PPA_ALPHA_FIX_VALUE,
+        .bg_alpha_fix_val = 255,
+        .mode = PPA_TRANS_MODE_NON_BLOCKING,
+    };
+    if (plane != NULL) {
+        op.in_fg = (ppa_in_pic_blk_config_t){
+            .buffer = plane->px, .pic_w = (uint32_t)plane->w, .pic_h = (uint32_t)plane->h,
+            .block_w = (uint32_t)w, .block_h = (uint32_t)h,
+            .block_offset_x = (uint32_t)(x - plane->x),
+            .block_offset_y = (uint32_t)(y - plane->y),
+            .blend_cm = PPA_BLEND_COLOR_MODE_ARGB8888};
+        op.fg_alpha_update_mode = PPA_ALPHA_NO_CHANGE;
+    } else {
+        op.in_fg = op.in_bg;
+        op.fg_alpha_update_mode = PPA_ALPHA_FIX_VALUE;
+        op.fg_alpha_fix_val = 0;
+    }
+    s_table_sub++;
+    if (ppa_do_blend(s_blend, &op) == ESP_OK) {
+        return true;
+    }
+    // no room among the waiting: the ones ahead land, and it goes again
+    s_table_sub--;
+    if (!table_wait()) {
+        return false;
+    }
+    s_table_sub++;
+    if (ppa_do_blend(s_blend, &op) != ESP_OK) {
+        s_table_sub--;
+        return false;
+    }
+    return true;
+}
+
+static moy_table_plane_t *table_plane(mp_obj_t o, moy_table_plane_t *p) {
+    if (o == mp_const_none) {
+        return NULL;
+    }
+    mp_obj_t *v;
+    mp_obj_get_array_fixed_n(o, 5, &v);
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(v[0], &b, MP_BUFFER_READ);
+    p->px = b.buf;
+    p->x = mp_obj_get_int(v[1]);
+    p->y = mp_obj_get_int(v[2]);
+    p->w = mp_obj_get_int(v[3]);
+    p->h = mp_obj_get_int(v[4]);
+    if (p->w <= 0 || p->h <= 0 || b.len / 4 < (size_t)p->w * (size_t)p->h) {
+        mp_raise_ValueError(MP_ERROR_TEXT("plane"));
+    }
+    return p;
+}
+
+// strokes(dst, dw, dh, pix, words, strokes, n, over, edge) -> whether they are
+// on their way: moy_gfx.strokes on the blend engine, through the table loaded
+// last, but the small ones, which are done here. The CPU has drawn all it
+// will of these rows of `dst` until table_done(): what it holds of them is
+// written back first, and the engine writes past its cache.
+static mp_obj_t moy_ppa_strokes(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t dst, pix, words, st;
+    mp_get_buffer_raise(a[0], &dst, MP_BUFFER_WRITE);
+    int dw = mp_obj_get_int(a[1]), dh = mp_obj_get_int(a[2]), n = mp_obj_get_int(a[6]);
+    mp_get_buffer_raise(a[3], &pix, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[4], &words, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[5], &st, MP_BUFFER_READ);
+    moy_table_plane_t po, pe, *over = table_plane(a[7], &po), *edge = table_plane(a[8], &pe);
+    if (s_blend == NULL || dw <= 0 || dh <= 0 || n < 0
+        || dst.len < (size_t)dw * (size_t)dh * 2u || pix.len < (size_t)dw * (size_t)dh
+        || words.len < 1024 || st.len / (2 * MOY_TABLE_STROKE) < (size_t)n
+        || ((uintptr_t)dst.buf & MOY_CACHE_MASK) != 0
+        || (((size_t)dw * (size_t)dh * 2u) & MOY_CACHE_MASK) != 0
+        || !mg_strokes_ok(st.buf, n, dw, dh, pix.buf, over, edge)) {
+        return mp_const_false;
+    }
+    int y0 = dh, y1 = 0;
+    const int16_t *s = st.buf;
+    for (int k = 0; k < n; k++, s += MOY_TABLE_STROKE) {
+        if (s[3] * s[4] < MOY_TABLE_LEAST) {
+            mg_stroke(dst.buf, dw, pix.buf, words.buf, over, edge, s);
+        } else {
+            y0 = s[2] < y0 ? s[2] : y0;
+            y1 = s[2] + s[4] > y1 ? s[2] + s[4] : y1;
+        }
+    }
+    if (y1 <= y0) {
+        return mp_const_true;
+    }
+    size_t row = (size_t)dw * 2u;
+    if (esp_cache_msync((uint8_t *)dst.buf + row * (size_t)y0, row * (size_t)(y1 - y0),
+                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED)
+        != ESP_OK) {
+        return mp_const_false;
+    }
+    s = st.buf;
+    for (int k = 0; k < n; k++, s += MOY_TABLE_STROKE) {
+        if (s[3] * s[4] < MOY_TABLE_LEAST) {
+            continue;
+        }
+        const moy_table_plane_t *p = s[0] & MOY_TABLE_OVER   ? over
+                                     : s[0] & MOY_TABLE_EDGE ? edge
+                                                             : NULL;
+        if (!table_stroke(dst.buf, dw, dh, pix.buf, p, s[1], s[2], s[3], s[4])
+            || (s[0] == (MOY_TABLE_OVER | MOY_TABLE_EDGE)
+                && !table_stroke(dst.buf, dw, dh, NULL, edge, s[1], s[2], s[3], s[4]))) {
+            return mp_const_false;
+        }
+    }
+    return mp_const_true;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_strokes_obj, 9, 9, moy_ppa_strokes);
+
+// table_sync(): every stroke has landed. table_done(): whether they have.
+static mp_obj_t moy_ppa_table_sync(void) {
+    return mp_obj_new_bool(table_wait());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_table_sync_obj, moy_ppa_table_sync);
+
+static mp_obj_t moy_ppa_table_done(void) {
+    return mp_obj_new_bool(table_landed(NULL));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_table_done_obj, moy_ppa_table_done);
+
+// table_end(): the engine's client given back, for a wallpaper gone.
+static mp_obj_t moy_ppa_table_end(void) {
+    table_end();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_table_end_obj, moy_ppa_table_end);
+
 // fill(dst, dw, dh, x, y, w, h, rgb565) -> True when the PPA took it: the
 // (x, y, w, h) block of an RGB565 picture, filled on the DMA engine.
 static mp_obj_t moy_ppa_fill(size_t n_args, const mp_obj_t *args) {
@@ -2468,6 +2712,11 @@ static const mp_rom_map_elem_t moy_ppa_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_blit_scale), MP_ROM_PTR(&moy_ppa_blit_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill), MP_ROM_PTR(&moy_ppa_fill_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_async), MP_ROM_PTR(&moy_ppa_blit_async_obj) },
+    { MP_ROM_QSTR(MP_QSTR_table), MP_ROM_PTR(&moy_ppa_table_obj) },
+    { MP_ROM_QSTR(MP_QSTR_strokes), MP_ROM_PTR(&moy_ppa_strokes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_table_sync), MP_ROM_PTR(&moy_ppa_table_sync_obj) },
+    { MP_ROM_QSTR(MP_QSTR_table_done), MP_ROM_PTR(&moy_ppa_table_done_obj) },
+    { MP_ROM_QSTR(MP_QSTR_table_end), MP_ROM_PTR(&moy_ppa_table_end_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate), MP_ROM_PTR(&moy_ppa_rotate_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_scale), MP_ROM_PTR(&moy_ppa_rotate_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_bounce), MP_ROM_PTR(&moy_ppa_rotate_bounce_obj) },

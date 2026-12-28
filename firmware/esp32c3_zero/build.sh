@@ -147,6 +147,7 @@ moybyte_patch_gc_last_block
 #    without PSRAM.
 # DECLINED moybyte_patch_p4_dsi_underrun -- an ESP32-P4 silicon patch.
 # DECLINED moybyte_patch_p4_ppa_srm_mb_order -- an ESP32-P4 silicon patch.
+# DECLINED moybyte_patch_p4_ppa_blend_l8 -- an ESP32-P4 silicon patch.
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 #    rev < v3 P4's high-SRAM data section. The C3's linker script has none.
 # DECLINED moybyte_patch_p4_one_sram_region -- an ESP32-P4 link option.

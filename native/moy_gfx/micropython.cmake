@@ -17,7 +17,7 @@ add_library(usermod_moy_gfx INTERFACE)
 # moy_gfx_kernels.c is the COMPOSITOR and the libmoy bridge (the host's
 # runtime/host/gfx_binding.py links the same file); it carries its own -O3 pragma. moy_text.c is
 # the one UI text path, over its rasterizer; moy_backdrop.c a theme's
-# backdrop; moy_shape.c the 2026-10 look's shapes and shadows; moy_scr.c a
+# backdrop; moy_table.c a picture whose 256 colours move; moy_shape.c the 2026-10 look's shapes and shadows; moy_scr.c a
 # whole screen with no canvas (the boot splash, the kernel's screens); moy_path.c
 # filled paths and the outline faces; moy_gfx_dma.c the S3's copies and
 # fills by DMA; moy_gfx_base.c the wire order they all
@@ -38,10 +38,12 @@ target_sources(usermod_moy_gfx INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/libmoy_kernels.c
 )
 
-# A theme's backdrop, an app's drawing and the toolkit's large smooth letters: the widget
-# toolkit's, so an image without it (the XIAO Zero) has none of them.
+# A theme's backdrop, an app's drawing and the toolkit's large smooth letters, and a
+# picture whose colours move: the widget toolkit's, so an image without it (the XIAO Zero) has none of them.
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_ui)
-    target_sources(usermod_moy_gfx INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_backdrop.c)
+    target_sources(usermod_moy_gfx INTERFACE
+        ${CMAKE_CURRENT_LIST_DIR}/moy_backdrop.c
+        ${CMAKE_CURRENT_LIST_DIR}/moy_table.c)
 else()
     target_compile_definitions(usermod_moy_gfx INTERFACE MOY_GFX_NO_TOOLKIT=1)
 endif()

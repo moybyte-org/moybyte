@@ -68,6 +68,10 @@ moybyte_patch_p4_dsi_underrun
 #     DIG-734 deadlock the Guition P4's rotated present hit (the lib says why).
 moybyte_patch_p4_ppa_srm_mb_order
 
+#     The PPA blend's 256-colour input, which draws a moving wallpaper (the
+#     lib says why).
+moybyte_patch_p4_ppa_blend_l8
+
 #     The core dump's DRAM region on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_coredump_dram
 

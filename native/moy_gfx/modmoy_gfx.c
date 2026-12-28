@@ -62,6 +62,7 @@
 #include "moy_canvas.h"
 #include "moy_text.h"
 #include "moy_backdrop.h"
+#include "moy_table.h"
 #include "moy_shape.h"
 #include "moy_path.h"
 #include "moy_scr.h"
@@ -161,6 +162,89 @@ static mp_obj_t moy_gfx_backdrop(size_t n_args, const mp_obj_t *a) {
     return MP_OBJ_NEW_SMALL_INT(got);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_backdrop_obj, 13, 13, moy_gfx_backdrop);
+
+// table(words, lights, mix, moves) -> whether it was made: a moving picture's
+// 256 colours as 0xFFRRGGBB words (moy_table.h).
+static mp_obj_t moy_gfx_table(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t out, lights, mix, moves;
+    mp_get_buffer_raise(a[0], &out, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[1], &lights, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[2], &mix, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[3], &moves, MP_BUFFER_READ);
+    return mp_obj_new_bool(out.len >= 1024
+                           && mg_table(out.buf, lights.buf, lights.len, mix.buf,
+                                       (int)(mix.len / 4), moves.buf,
+                                       (int)(moves.len / (2 * MOY_TABLE_MOVE))) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_table_obj, 4, 4, moy_gfx_table);
+
+// A plane: None, or (words, x, y, w, h).
+static moy_table_plane_t *plane_of(mp_obj_t o, moy_table_plane_t *p, mp_uint_t flags) {
+    if (o == mp_const_none) {
+        return NULL;
+    }
+    mp_obj_t *v;
+    mp_obj_get_array_fixed_n(o, 5, &v);
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(v[0], &b, flags);
+    p->px = b.buf;
+    p->x = mp_obj_get_int(v[1]);
+    p->y = mp_obj_get_int(v[2]);
+    p->w = mp_obj_get_int(v[3]);
+    p->h = mp_obj_get_int(v[4]);
+    if (p->w <= 0 || p->h <= 0 || b.len / 4 < (size_t)p->w * (size_t)p->h) {
+        mp_raise_ValueError(MP_ERROR_TEXT("plane"));
+    }
+    return p;
+}
+
+// strokes(dst, dw, dh, pix, words, strokes, n, over, edge) -> whether they
+// were laid: a picture's blocks through its colours onto a dw x dh RGB565
+// one, on the CPU (moy_table.h). moy_ppa.strokes is the P4's.
+static mp_obj_t moy_gfx_strokes(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t cap;
+    uint16_t *dst = moy_gfx_buf_w(a[0], &cap);
+    int dw = mp_obj_get_int(a[1]), dh = mp_obj_get_int(a[2]), n = mp_obj_get_int(a[6]);
+    mp_buffer_info_t pix, words, st;
+    mp_get_buffer_raise(a[3], &pix, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[4], &words, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[5], &st, MP_BUFFER_READ);
+    moy_table_plane_t po, pe, *over = plane_of(a[7], &po, MP_BUFFER_READ),
+                      *edge = plane_of(a[8], &pe, MP_BUFFER_READ);
+    if (words.len < 1024 || n < 0 || st.len / (2 * MOY_TABLE_STROKE) < (size_t)n || dw <= 0
+        || dh <= 0 || pix.len < (size_t)dw * (size_t)dh || cap < (size_t)dw * (size_t)dh
+        || !mg_strokes_ok(st.buf, n, dw, dh, pix.buf, over, edge)) {
+        return mp_const_false;
+    }
+    const int16_t *s = st.buf;
+    for (int k = 0; k < n; k++, s += MOY_TABLE_STROKE) {
+        mg_stroke(dst, dw, pix.buf, words.buf, over, edge, s);
+    }
+    return mp_const_true;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_strokes_obj, 9, 9, moy_gfx_strokes);
+
+// plane_take(plane, src, dw, dh, x, y, w, h, second): a plane's block read
+// out of what was drawn over black, then over white (moy_table.h).
+static mp_obj_t moy_gfx_plane_take(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t cap;
+    moy_table_plane_t p;
+    if (plane_of(a[0], &p, MP_BUFFER_WRITE) == NULL) {
+        return mp_const_none;
+    }
+    const uint16_t *src = moy_gfx_buf_r(a[1], &cap);
+    int dw = mp_obj_get_int(a[2]), dh = mp_obj_get_int(a[3]);
+    if (dw <= 0 || dh <= 0 || cap < (size_t)dw * (size_t)dh) {
+        mp_raise_ValueError(MP_ERROR_TEXT("plane"));
+    }
+    mg_plane_take((uint32_t *)p.px, &p, src, dw, dh, mp_obj_get_int(a[4]), mp_obj_get_int(a[5]),
+                  mp_obj_get_int(a[6]), mp_obj_get_int(a[7]), mp_obj_is_true(a[8]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_plane_take_obj, 9, 9, moy_gfx_plane_take);
 #endif
 
 // blit565(dst, dw, dh, dx, dy, src, sw, sh, key[, cx0, cy0, cx1, cy1]) -- key=-1
@@ -2524,6 +2608,9 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_fill_rect),  MP_ROM_PTR(&moy_gfx_fill_rect_obj) },
     #ifndef MOY_GFX_NO_TOOLKIT
     { MP_ROM_QSTR(MP_QSTR_backdrop),  MP_ROM_PTR(&moy_gfx_backdrop_obj) },
+    { MP_ROM_QSTR(MP_QSTR_table), MP_ROM_PTR(&moy_gfx_table_obj) },
+    { MP_ROM_QSTR(MP_QSTR_strokes), MP_ROM_PTR(&moy_gfx_strokes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_plane_take), MP_ROM_PTR(&moy_gfx_plane_take_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_blit565),    MP_ROM_PTR(&moy_gfx_blit565_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit565_scale), MP_ROM_PTR(&moy_gfx_blit565_scale_obj) },

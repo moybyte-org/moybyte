@@ -63,7 +63,7 @@ _MOY_GFX = os.path.dirname(native_build.LIBMOY)
 _LIBMOY = ("moy.h", "moy_pixel.h", "moy_canvas.c", "moy_sprite.c", "moy_data.c",
            "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
            "moy_text.h", "moy_text.c",
-           "moy_backdrop.h", "moy_backdrop.c", "moy_shape.h", "moy_shape.c",
+           "moy_backdrop.h", "moy_backdrop.c", "moy_table.h", "moy_table.c", "moy_shape.h", "moy_shape.c",
            "moy_path.h", "moy_path.c", "moy_path_faces.h", "moy_scr.h", "moy_scr.c")
 
 # ...and where to find them. One tuple rather than a literal at the call site,
@@ -96,6 +96,10 @@ _SIGS = (
                      _I, _I, _I, _I], _I),
     ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _I, _I, _I, _I], _I),
     ("mg_drawing_moved", [_P, _Z, _P, _Z, _I, _I, _P], _I),
+    ("mg_table", [_P, _P, _Z, _P, _I, _P, _I], _I),
+    ("mg_strokes_ok", [_P, _I, _I, _I, _P, _P, _P], _I),
+    ("mg_stroke", [_P, _I, _P, _P, _P, _P, _P], None),
+    ("mg_plane_take", [_P, _P, _P, _I, _I, _I, _I, _I, _I, _I], None),
     ("mg_fill_spans", [_P, _Z, _I, _P, _I, _I, _I, _I, _P,
                        _I, _I, _I, _I, _I, _I], None),
     ("mg_scroll_rect", [_P, _Z, _I, _I, _I, _I, _I, _I, _I], None),
@@ -284,6 +288,75 @@ def drawing_moved(a, b, w, h):
     ok = _lib().mg_drawing_moved(bytes(a), len(a), bytes(b), len(b), int(w), int(h),
                                  ctypes.cast(box, _P))
     return tuple(box) if ok else None
+
+
+class _Plane(ctypes.Structure):
+    """moy_table.h's moy_table_plane_t."""
+    _fields_ = [("px", ctypes.c_void_p), ("x", _I), ("y", _I), ("w", _I), ("h", _I)]
+
+
+def _bytes_at(b):
+    """A buffer's bytes, shared where they can be written, and how many."""
+    n = memoryview(b).nbytes
+    kind = ctypes.c_uint8 * n
+    try:
+        return kind.from_buffer(b), n
+    except TypeError:
+        return kind.from_buffer_copy(b), n
+
+
+def _plane(p):
+    if p is None:
+        return None, None
+    arr, n = _bytes_at(p[0])
+    if p[3] <= 0 or p[4] <= 0 or n // 4 < p[3] * p[4]:
+        raise ValueError("plane")
+    return _Plane(ctypes.addressof(arr), *(int(v) for v in p[1:5])), arr
+
+
+def table(words, lights, mix, moves):
+    """A moving picture's 256 colours (native/moy_gfx/moy_table.h)."""
+    out, n = _bytes_at(words)
+    a, an = _bytes_at(lights)
+    b, bn = _bytes_at(mix)
+    c, cn = _bytes_at(moves)
+    return n >= 1024 and _lib().mg_table(ctypes.cast(out, _P), ctypes.cast(a, _P), an,
+                                         ctypes.cast(b, _P), bn // 4, ctypes.cast(c, _P),
+                                         cn // 8) == 0
+
+
+def strokes(dst, dw, dh, pix, words, rows, n, over, edge):
+    """A picture's blocks laid through its colours (moy_table.h)."""
+    arr, cap = _buf(dst)
+    px, pn = _bytes_at(pix)
+    ws, wn = _bytes_at(words)
+    st, sn = _bytes_at(rows)
+    o, _ko = _plane(over)
+    e, _ke = _plane(edge)
+    op = None if o is None else ctypes.byref(o)
+    ep = None if e is None else ctypes.byref(e)
+    lib = _lib()
+    if wn < 1024 or n < 0 or sn // 10 < n or pn < dw * dh or cap < dw * dh \
+            or not lib.mg_strokes_ok(ctypes.cast(st, _P), int(n), int(dw), int(dh),
+                                     ctypes.cast(px, _P), op, ep):
+        return False
+    base = ctypes.addressof(st)
+    for k in range(n):
+        lib.mg_stroke(ctypes.cast(arr, _P), int(dw), ctypes.cast(px, _P), ctypes.cast(ws, _P),
+                      op, ep, base + 10 * k)
+    return True
+
+
+def plane_take(plane, src, dw, dh, x, y, w, h, second):
+    """A plane's block read out of what was drawn (moy_table.h)."""
+    p, _kp = _plane(plane)
+    if p is None:
+        return
+    sarr, cap = _rbuf(src)
+    if cap < dw * dh:
+        raise ValueError("plane")
+    _lib().mg_plane_take(p.px, ctypes.byref(p), ctypes.cast(sarr, _P), int(dw), int(dh), int(x),
+                         int(y), int(w), int(h), 1 if second else 0)
 
 
 def fill_spans(dst, dw, dh, arr, n, ox, oy, col, pal, cam_x, cam_y,

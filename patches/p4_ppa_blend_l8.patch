@@ -1,0 +1,79 @@
+diff -ru a/components/esp_driver_ppa/src/ppa_blend.c b/components/esp_driver_ppa/src/ppa_blend.c
+--- a/components/esp_driver_ppa/src/ppa_blend.c
++++ b/components/esp_driver_ppa/src/ppa_blend.c
+@@ -136,7 +136,14 @@
+     dma2d_set_desc_addr(dma2d_tx_fg_chan, (intptr_t)blend_engine->dma_tx_fg_desc);
+     dma2d_set_desc_addr(dma2d_rx_chan, (intptr_t)blend_engine->dma_rx_desc);
+     dma2d_start(dma2d_tx_bg_chan);
+-    dma2d_start(dma2d_tx_fg_chan);
++    // Moybyte P4: an opaque background under a foreground of no weight is the
++    // background. It goes past the blender, and the foreground is not read.
++    bool bg_alone = blend_trans_desc->bg_alpha_update_mode == PPA_ALPHA_FIX_VALUE && blend_trans_desc->bg_alpha_value == 0xFF
++                    && blend_trans_desc->fg_alpha_update_mode == PPA_ALPHA_FIX_VALUE && blend_trans_desc->fg_alpha_value == 0
++                    && !blend_trans_desc->bg_ck_en && !blend_trans_desc->fg_ck_en;
++    if (!bg_alone) {
++        dma2d_start(dma2d_tx_fg_chan);
++    }
+     dma2d_start(dma2d_rx_chan);
+ 
+     // Configure PPA Blending engine
+@@ -177,7 +184,7 @@
+     ppa_ll_blend_set_ck_default_rgb(platform->hal.dev, (blend_trans_desc->bg_ck_en && blend_trans_desc->fg_ck_en) ? &blend_trans_desc->ck_rgb_default_val : &rgb888_min);
+     ppa_ll_blend_enable_ck_fg_bg_reverse(platform->hal.dev, blend_trans_desc->ck_reverse_bg2fg);
+ 
+-    ppa_ll_blend_start(platform->hal.dev, PPA_LL_BLEND_TRANS_MODE_BLEND);
++    ppa_ll_blend_start(platform->hal.dev, bg_alone ? PPA_LL_BLEND_TRANS_MODE_BYPASS_BLEND : PPA_LL_BLEND_TRANS_MODE_BLEND);
+ 
+     // No need to yield
+     return false;
+diff -ru a/components/hal/esp32p4/include/hal/ppa_ll.h b/components/hal/esp32p4/include/hal/ppa_ll.h
+--- a/components/hal/esp32p4/include/hal/ppa_ll.h
++++ b/components/hal/esp32p4/include/hal/ppa_ll.h
+@@ -706,8 +706,7 @@
+     case PPA_BLEND_COLOR_MODE_RGB565:
+     case PPA_BLEND_COLOR_MODE_A8:
+     case PPA_BLEND_COLOR_MODE_A4:
+-    // case PPA_BLEND_COLOR_MODE_L8:
+-    // case PPA_BLEND_COLOR_MODE_L4:
++    case PPA_BLEND_COLOR_MODE_L8:
+ #if HAL_CONFIG(CHIP_SUPPORT_MIN_REV) >= 300
+     case PPA_BLEND_COLOR_MODE_YUV420:
+     case PPA_BLEND_COLOR_MODE_YUV422_UYVY:
+@@ -742,9 +741,9 @@
+     case PPA_BLEND_COLOR_MODE_RGB565:
+         val = 2;
+         break;
+-    // case PPA_BLEND_COLOR_MODE_L8:
+-    //     val = 4;
+-    //     break;
++    case PPA_BLEND_COLOR_MODE_L8:
++        val = 4;
++        break;
+     // case PPA_BLEND_COLOR_MODE_L4:
+     //     val = 5;
+     //     break;
+@@ -796,9 +795,9 @@
+     case PPA_BLEND_COLOR_MODE_RGB565:
+         val = 2;
+         break;
+-    // case PPA_BLEND_COLOR_MODE_L8:
+-    //     val = 4;
+-    //     break;
++    case PPA_BLEND_COLOR_MODE_L8:
++        val = 4;
++        break;
+     // case PPA_BLEND_COLOR_MODE_L4:
+     //     val = 5;
+     //     break;
+diff -ru a/components/hal/include/hal/ppa_types.h b/components/hal/include/hal/ppa_types.h
+--- a/components/hal/include/hal/ppa_types.h
++++ b/components/hal/include/hal/ppa_types.h
+@@ -65,7 +65,7 @@
+     PPA_BLEND_COLOR_MODE_YUV422_YVYU = COLOR_TYPE_ID(COLOR_SPACE_YUV, COLOR_PIXEL_YVYU422),  /*!< PPA blend color mode: YUV422, only available on blend background input */
+     PPA_BLEND_COLOR_MODE_GRAY8 = COLOR_TYPE_ID(COLOR_SPACE_GRAY, COLOR_PIXEL_GRAY8),         /*!< PPA blend color mode: GRAY8, only available on blend background input or on output */
+     // TODO: Support CLUT to support L4/L8 color mode
+-    // PPA_BLEND_COLOR_MODE_L8 = COLOR_TYPE_ID(COLOR_SPACE_CLUT, COLOR_PIXEL_L8),               /*!< PPA blend color mode: L8, only available on blend input */
++    PPA_BLEND_COLOR_MODE_L8 = COLOR_TYPE_ID(COLOR_SPACE_CLUT, COLOR_PIXEL_L8),               /*!< PPA blend color mode: L8, only available on blend input */
+     // PPA_BLEND_COLOR_MODE_L4 = COLOR_TYPE_ID(COLOR_SPACE_CLUT, COLOR_PIXEL_L4),               /*!< PPA blend color mode: L4, only available on blend input */
+ } ppa_blend_color_mode_t;
+ 

@@ -234,6 +234,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_ppa_srm_mb_order -- an ESP32-P4 silicon patch: the
 # PPA SRM engine's macro-block-order bypass. This board has no PPA.
 
+# DECLINED moybyte_patch_p4_ppa_blend_l8 -- an ESP32-P4 silicon patch: the
+# PPA blend's 256-colour input. This board has no PPA.
+
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 # rev < v3 P4's high-SRAM data section. The S3's linker script has none.
 
