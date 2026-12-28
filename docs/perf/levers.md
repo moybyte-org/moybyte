@@ -244,6 +244,14 @@ miss; a method cache keyed by (type, name) is what would remove it.
   buffers only before a frame that starts with a declared clear, so it retains
   nothing and copies nothing, and what it ends is a copy and a wait measured
   there at about 1 ms each, not a free fence.
+- **An app's page drawn straight onto the glass on the P4s** (declined unbuilt
+  2026-12-28, #58): the copy it removes already flies while the next frame is
+  made ("An app's page copied to the glass", above), so what is left is about 1
+  to 3 ms a frame in Moy Home's House and at most 7 in its Apps, worked out from
+  the logs, not measured. The move of the scrolled region stays, and an app
+  would lose its one kept canvas, on which a tap, a slider and an arriving cover
+  draw their own box alone (`docs/surface_model_v1.md` §14.7). Shell apps draw
+  this way already (§14.3).
 - **A canvas game scaled from a DMA copy on a flat P4** (tried on the Guition
   P4 upright and dropped, 2026-12-26): a Python or Lua game's quiet frame
   waits out what is left of its scale before the next tick, as the scale reads
