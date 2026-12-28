@@ -181,8 +181,11 @@ uint32_t moy_sram_spent(uint8_t row, uint32_t free_) {
 
 void moy_sram_words(const char *what, const char *game, const char *help, bool waits,
                     char *summary, size_t sn, char *body, size_t bn) {
-    snprintf(summary, sn, "Can't start %s: not enough memory", what);
-    if (game != NULL && *game) {
+    int beside = game != NULL && *game;
+    // The banner over the game shows this line alone, cut at its width.
+    snprintf(summary, sn, beside && waits ? "%s starts after this game"
+                                          : "Can't start %s: not enough memory", what);
+    if (beside) {
         snprintf(body, bn, "There's no room for it beside %s. Quit that, %s.", game,
                  waits ? "and it starts by itself" : "then try again");
     } else {

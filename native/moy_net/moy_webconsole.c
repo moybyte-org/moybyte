@@ -21,6 +21,7 @@
 
 #pragma weak moy_net_link
 #pragma weak moy_wifi_connect_kept
+#pragma weak moy_wifi_waits
 
 typedef struct {
     moy_wc_state_t st;
@@ -116,6 +117,9 @@ int moy_wc_poll(void) {
                 st->err = rc;
                 st->state = rc == 0 ? MOY_WC_SERVING : MOY_WC_FAILED;
                 return 1;
+            }
+            if (moy_wifi_waits != NULL && moy_wifi_waits()) {
+                s_wc->since = moy_net_ms();     // no radio yet: the join has not begun
             }
             if (moy_net_ms() - s_wc->since >= MOY_WC_JOIN_MS) {
                 st->err = 110;      // ETIMEDOUT: no link

@@ -269,7 +269,7 @@ def test_bluetooth_stops_and_starts_again(board):
 
 # (the word Settings shows of a start that failed, the notifications of it).
 BLE_SAID = ("(%s.settings_status()[4], [(n.id, n.summary, n.body) for n in "
-            "__import__('notifications').NOTES.list if 'start Bluetooth' in n.summary])")
+            "__import__('notifications').NOTES.list if 'Bluetooth' in n.summary and 'start' in n.summary])")
 BLE_WAITS_S = 6.0           # moy_ble_frame asks again each second; the host's start beside it
 
 
@@ -300,8 +300,7 @@ def test_bluetooth_waits_for_a_games_memory(board, sram_grow):
             board.drain(0.3)
         error, notes = said()
         assert error == "not enough memory" and len(notes) == 1, (error, notes)
-        assert "not enough memory" in notes[0][1], notes
-        return notes[0][2]
+        return notes[0][1:]
 
     def comes_up():
         t0 = time.monotonic()
@@ -323,7 +322,8 @@ def test_bluetooth_waits_for_a_games_memory(board, sram_grow):
             free = board.pyval(DMA_FREE, strict=True)
             if free >= need:            # a paired board's game left the room already
                 board.pyval(hold % (free - need + 8192), timeout=20, strict=True)
-            why = refused()
+            title, why = refused()
+            assert title == "Bluetooth starts after this game", title
             assert "SRAM Grow" in why and "starts by itself" in why, why
             board.drain(3.0)
             assert not up() and len(said()[1]) == 1, "it took the game's memory, or told twice"
@@ -335,7 +335,8 @@ def test_bluetooth_waits_for_a_games_memory(board, sram_grow):
 
         free = board.pyval(DMA_FREE, strict=True)
         assert board.pyval(hold % (free - need + 8192), timeout=20, strict=True) > 0
-        assert "SRAM Grow" not in refused()
+        title, why = refused()
+        assert "not enough memory" in title and "SRAM Grow" not in why, (title, why)
         with grown(board, "SRAM Grow"):
             assert not up()
             floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
@@ -356,6 +357,61 @@ def test_bluetooth_waits_for_a_games_memory(board, sram_grow):
             board.pyval("%s.stop()" % ble, timeout=30)
         elif was and not up():
             board.pyval("%s.start()" % ble, timeout=30)
+
+
+WIFI_SAID = ("[(n.id, n.summary, n.body) for n in __import__('notifications').NOTES.list "
+             "if 'Wi-Fi' in n.summary and 'start' in n.summary]")
+WIFI_WAITS_S = 6.0          # moy_wifi_frame asks again each second; the station's start beside it
+
+
+@needs("console", "net", "lua", "esp32s3")
+def test_wifi_waits_for_a_games_memory(board, sram_grow):
+    """THE SRAM BUDGET's radio row on glass: held beside a Lua game whose heap
+    took the internal memory, the station is refused with one notification,
+    which names the game and says Wi-Fi starts by itself; the hold stands, and
+    the station is up, the kept network asked for, once the game has ended."""
+    link = lambda: board.pyval("__import__('moy_net').wifi_link()", timeout=20, strict=True)
+    said = lambda: board.pyval(WIFI_SAID, timeout=20, strict=True)
+
+    def forget():
+        for n in said():
+            board.pyexec("__import__('notifications').NOTES.clear(%d)" % n[0])
+
+    if link():
+        pytest.skip("something holds this board's radio")
+    line = board.pyval("__import__('moy_play').sram()", strict=True)
+    need = line[0] + line[1 + board.pyval("__import__('moy_play').SRAM_RADIO", strict=True)]
+    hold = "__import__('moy_play').sram_hold(%d)"
+    forget()
+    try:
+        with grown(board, "SRAM Grow"):
+            free = board.pyval(DMA_FREE, strict=True)
+            if free >= need:
+                board.pyval(hold % (free - need + 8192), timeout=20, strict=True)
+            board.pyexec("ws.spine.wifi_hold('dev')", timeout=20, strict=True)
+            board.drain(4.0)
+            notes = said()
+            assert len(notes) == 1, "told once: %r" % (notes,)
+            assert notes[0][1] == "Wi-Fi starts after this game", notes
+            assert "SRAM Grow" in notes[0][2] and "starts by itself" in notes[0][2], notes
+            assert link() == 0, "it took the game's memory"
+            assert board.state(keys=("cart",)).get("cart") == "SRAM Grow"
+        board.pyval(hold % 0, timeout=20, strict=True)
+        t0 = time.monotonic()
+        while not link():
+            assert time.monotonic() - t0 < WIFI_WAITS_S, "Wi-Fi never came up"
+            board.drain(0.3)
+        print("WIFI WAITS needs %d of internal memory; up %.1f s after the game"
+              % (need, time.monotonic() - t0))
+        kept = board.pyval("len(ws.wifi.known())", timeout=20, strict=True)
+        while kept and link() != 3:
+            assert time.monotonic() - t0 < 40.0, "the network it knows was not joined"
+            board.drain(0.5)
+        assert not kept or board.pyval("ws.wifi.status()[0]", timeout=20, strict=True) is True
+    finally:
+        board.pyval(hold % 0, timeout=20)
+        board.pyexec("ws.spine.wifi_release('dev')", timeout=20)
+        forget()
 
 
 @needs("console", "ble")
