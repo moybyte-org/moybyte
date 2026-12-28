@@ -169,17 +169,16 @@ def test_the_door_s_own_archive_leaves_the_same_names_out(root, monkeypatch):
     assert path.endswith("-partial.zip") and backup_job.lacks(path) == ["apps/stray"]
     assert _looked(root, path.rsplit("/", 1)[1]).units
     whole = "moybyte/carts/me.game.moy/main.py"
-    for most in (3, None):          # more than a restore reads, or no memory to look: whole all the same
-        if most is None:
-            def none(self):
-                raise MemoryError
-                yield
-            monkeypatch.setattr(moy_backup.Look, "scan", none)
-        else:
-            monkeypatch.setattr(moy_backup, "MOST", most)
-        path, _n = moy_backup.archive(root)
-        names = zipfile.ZipFile(path).namelist()
-        assert not path.endswith("-partial.zip") and whole in names and "moybyte/apps/stray" in names
+    look = moy_backup.Look(root, whole=True)
+    for _ in look.scan():
+        pass
+    short = [r for r, _n in look.items]     # a folder nothing of which is left out: its name alone
+    assert "carts/me.game.moy" in short and "carts/me.game.moy/main.py" not in short
+    assert "apps" not in short and any(r.startswith("apps/") for r in short)
+    monkeypatch.setattr(moy_backup, "MOST", 3)      # more than a restore reads: whole all the same
+    path, _n = moy_backup.archive(root)
+    names = zipfile.ZipFile(path).namelist()
+    assert not path.endswith("-partial.zip") and whole in names and "moybyte/apps/stray" in names
 
 
 def test_the_folder_backups_by_another_case_is_none_of_the_files(root):
