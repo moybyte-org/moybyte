@@ -1429,7 +1429,7 @@ class Workstation:
         self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
-        self._keys_y = 0            # where the keyboard over a game began, until it is off its picture
+        self._keys_in = False       # the keyboard was over the front game, and its rows may be in the picture
         self._ptr_in = None         # the buffer of a game's picture the pointer is stamped in
         self._chip_under = _pointers.Under()    # the same of the FPS chip over such a picture
         self._chip_in = None
@@ -3557,9 +3557,9 @@ class Workstation:
         was, chip = self._ptr_in, self._chip_in
         if was is None and chip is None:
             sc.run_frame()
-            if self._keys_y and not self.osk.shown:
-                sc.run_unkey(self._keys_y)
-                self._keys_y = 0
+            if self._keys_in and not self.osk.shown:
+                self._keys_in = False
+                sc.run_unkey(self.osk.highest)
             return
         self._ptr_in = self._chip_in = None
         under, below = self._ptr_under, self._chip_under
@@ -3608,8 +3608,8 @@ class Workstation:
                 and run.player.on_ground() and sc.run_adds()):
             self._run_ground(sc)
             self._chip_off(sc)
-            if self._keys_y:
-                sc.run_unkey(self._keys_y)
+            if self._keys_in:
+                sc.run_unkey(self.osk.highest)
             run.picture = sc.run_keep()
 
     def _over_run(self, player, at, keys=False):
@@ -3630,7 +3630,7 @@ class Workstation:
                 self._chip_under.put_back(sc)
         sc.run_over(cf is None and player.covers_next(), keys)
         if keys:
-            self._keys_y = self.osk.rect[1]
+            self._keys_in = True
         under.forget(sc)
 
     def _flush_batches(self):
