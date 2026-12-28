@@ -19,15 +19,19 @@
 #pragma weak moy_lease_unlock
 
 #define EINVAL_ 22
+#define ENOMEM_ 12
 #define COOKIE "moy_s"
 
-static struct {
+// Made by the first sign-in and kept (moy_net_alloc_lasting: PSRAM on a board).
+typedef struct {
     uint8_t state, why, s256, taken;
     uint32_t since;                     // moy_net_ms of the state's start
     char here[MOY_SIGNIN_HERE];
     char path[MOY_SIGNIN_SECRET], cookie[MOY_SIGNIN_SECRET], said[MOY_SIGNIN_SECRET];   // `said`: OAuth's state
     moy_signin_code_t c;
-} S;
+} signin_t;
+static signin_t *s_state;
+#define S (*s_state)
 
 static void lock(void) {
     if (moy_lease_lock != NULL) {
@@ -55,6 +59,9 @@ static void go(int state, int why) {
 
 // Under the lock: the state now, one past its time ended.
 static int now(void) {
+    if (s_state == NULL) {
+        return MOY_SIGNIN_OFF;
+    }
     uint32_t gone = moy_net_ms() - S.since;
     if ((S.state == MOY_SIGNIN_SHOWN && gone >= MOY_SIGNIN_SHOW_MS)
         || ((S.state == MOY_SIGNIN_CLAIMED || S.state == MOY_SIGNIN_BACK) && gone >= MOY_SIGNIN_BACK_MS)) {
@@ -95,6 +102,9 @@ int moy_signin_start(const char *home, const char *here, int s256) {
         || !all_plain(host, strlen(host), ".-_") || hn >= MOY_SIGNIN_HERE || !all_plain(here, hn, ".:-")) {
         return -EINVAL_;
     }
+    if (s_state == NULL && (s_state = moy_net_alloc_lasting(sizeof S)) == NULL) {
+        return -ENOMEM_;
+    }
     uint8_t r[32];
     lock();
     memset(&S, 0, sizeof S);
@@ -133,7 +143,7 @@ int moy_signin_url(char out[MOY_SIGNIN_URL]) {
 int moy_signin_state(int *why) {
     lock();
     int st = now();
-    *why = S.why;
+    *why = s_state != NULL ? S.why : MOY_SIGNIN_WNONE;
     unlock();
     return st;
 }
@@ -160,7 +170,7 @@ int moy_signin_take(moy_signin_code_t *out) {
 
 void moy_signin_stop(void) {
     lock();
-    if (S.state != MOY_SIGNIN_OFF && S.state != MOY_SIGNIN_ENDED) {
+    if (s_state != NULL && S.state != MOY_SIGNIN_OFF && S.state != MOY_SIGNIN_ENDED) {
         go(MOY_SIGNIN_ENDED, MOY_SIGNIN_WSTOPPED);
     }
     unlock();
