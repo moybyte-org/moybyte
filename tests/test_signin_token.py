@@ -322,6 +322,22 @@ def test_a_home_that_refuses_each_new_access_is_asked_ever_more_seldom(T, srv):
     assert T.want() == READY and waits() == 5
 
 
+def test_a_home_that_starts_after_the_console_is_found_within_a_minute(T, srv):
+    T.signed_in()
+    T.c.moy_token_reset()
+    T.want()
+    srv.say = [(None, None)] * 99
+    for _ in range(60):                 # five minutes of a home that isn't there
+        T.go()
+        _later(5000)
+    assert T.want() == LATER
+    srv.say = []
+    for _ in range(12):
+        T.go()
+        _later(5000)
+    assert T.want() == READY
+
+
 def test_a_restarted_console_makes_its_own_from_the_kept_one(T, srv):
     T.signed_in()
     T.c.moy_token_reset()

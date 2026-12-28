@@ -33,9 +33,10 @@
 // login and may shut the console out for it, so: `invalid_grant` is the end,
 // the person has to sign in again (OUT); everything else (no answer, 403, 5xx,
 // a body that is no JSON) is asked again later, at 5 s, 15 s, 1 min, then
-// every 5 min, and every hour where the server answered and refused. A refresh
-// token the server gave in place of the last is kept before its access token
-// is used.
+// every 5 min; every hour where the server answered and refused, and every
+// minute where nothing answered (a home and a network that start after the
+// console, and nothing counted). A refresh token the server gave in place of
+// the last is kept before its access token is used.
 //
 // TAKING BACK: a PENDING row that no sign-in is asking about is sent to
 // /auth/revoke, with the same patience, and its row goes once the server has

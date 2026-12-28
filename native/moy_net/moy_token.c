@@ -73,14 +73,16 @@ static int keep(char **p, const char *text) {
 
 #define STOOD 300000u               // ms an access token was good for, and the refusals before it are over
 
-static uint32_t patience(int tries, int refused) {
+enum { SILENT = -1, REFUSED = 1 };      // what the last try got, of an answer with neither: 0
+
+static uint32_t patience(int tries, int got) {
     static const uint32_t MS[] = { 5000u, 15000u, 60000u, 300000u };
     int i = tries < 4 ? tries : 3;
-    return refused && i == 3 ? 3600000u : MS[i];
+    return i < 3 ? MS[i] : got == REFUSED ? 3600000u : got == SILENT ? 60000u : MS[3];
 }
 
-static void later(uint8_t *tries, uint64_t *next, int refused) {
-    *next = moy_net_ms64() + patience(*tries, refused);
+static void later(uint8_t *tries, uint64_t *next, int got) {
+    *next = moy_net_ms64() + patience(*tries, got);
     *tries = *tries < 200 ? (uint8_t)(*tries + 1u) : *tries;
 }
 
@@ -723,7 +725,7 @@ static void refreshed(int i, const moy_vault_grant_t *g, said_t *a) {
         moy_vault_access(g->app, g->name, "", 0);
         return;
     }
-    later(&r->tries, &r->next, a->status >= 400 && a->status < 500);
+    later(&r->tries, &r->next, a->status == 0 ? SILENT : a->status >= 400 && a->status < 500 ? REFUSED : 0);
 }
 
 // The request under way has its answer, or none.
