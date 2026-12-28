@@ -29,15 +29,22 @@
    "shade_hi": "#f4f0e4",
    "shade_lo": "#d9d3c7",
    "shade_dark": "#181818",
-   "ink_accent": "#d0402c",
-   "value": "#d0402c",
+   "ink_accent": "#c33c29",
+   "value": "#c33c29",
    "value_ink": "#f7f3ea",
    "sunk": "#d9d3c7",
    "danger": "#c4331f",
    "surface_light": true,
    "bar_light": true,
-   "band_light": true
-  },
+   "band_light": true,
+      "lcd": "#ece5d3", "lcd_ink": "#181818",
+      "code_text": "#181818",
+      "code_keyword": "#6734bf",
+      "code_string": "#18612e",
+      "code_number": "#894208",
+      "code_comment": "#505566",
+      "code_builtin": "#145796"
+    },
   "dark": {
    "panel": "#101010",
    "edge": "#3c372f",
@@ -51,7 +58,7 @@
    "surface": "#101010",
    "surface_alt": "#282420",
    "ink": "#c3b498",
-   "ink_dim": "#7b7263",
+   "ink_dim": "#867c6c",
    "border": "#3c372f",
    "selection": "#8f3527",
    "selection_ink": "#d8c9ac",
@@ -59,21 +66,28 @@
    "bar": "#101010",
    "bar_edge": "#3c372f",
    "chrome_ink": "#c3b498",
-   "chrome_ink_dim": "#7b7263",
+   "chrome_ink_dim": "#867c6c",
    "title_active": "#101010",
    "title_inactive": "#101010",
    "shade_hi": "#101010",
    "shade_lo": "#282420",
    "shade_dark": "#3c372f",
-   "ink_accent": "#8f3527",
-   "value": "#8f3527",
-   "value_ink": "#d8c9ac",
+   "ink_accent": "#cd5947",
+   "value": "#cd5947",
+   "value_ink": "#101010",
    "sunk": "#282420",
-   "danger": "#a8463a",
+   "danger": "#c46053",
    "surface_light": false,
    "bar_light": false,
-   "band_light": false
-  }
+   "band_light": false,
+      "lcd": "#080808", "lcd_ink": "#c3b498",
+      "code_text": "#c3b498",
+      "code_keyword": "#c9a2ff",
+      "code_string": "#9be3a5",
+      "code_number": "#ffb070",
+      "code_comment": "#abb0da",
+      "code_builtin": "#7fd0ff"
+    }
  },
  "look": {
   "fam": "inter",
@@ -111,7 +125,8 @@
    }
   },
   "light": {
-   "buttons": {
+      "disabled": "#938f88",
+   "buttons": {"primary": {"fill": "#d0402c", "ink": "#f7f3ea", "border": [0, "#f7f3ea"]}, 
     "normal": {
      "fill": "#f4f0e4",
      "ink": "#181818",
@@ -131,8 +146,9 @@
    }
   },
   "dark": {
+      "disabled": "#60594f",
    "picture_dim": 0.4,
-   "buttons": {
+   "buttons": {"primary": {"fill": "#8f3527", "ink": "#d8c9ac", "border": [0, "#d8c9ac"]}, 
     "normal": {
      "fill": "#101010",
      "ink": "#c3b498",

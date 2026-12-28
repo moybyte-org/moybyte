@@ -86,17 +86,76 @@ def test_a_theme_chosen_meanwhile_is_the_persons_when_it_is_taken_off(desk):
     assert ws.lua("set_theme('')") == ("moy", "light")
 
 
-def test_a_look_for_the_whole_console_stays_until_its_own_home(desk, monkeypatch):
-    from runtime import worn_look
-    monkeypatch.setattr(worn_look, "EVERYWHERE", True)
+def test_it_goes_on_over_what_the_app_opened_until_the_home(desk):
     ws = desk
     ws.lua("set_theme('looks/a.json', 'light')")
-    ws.spine.open_app("calc") if ws.app("calc") else ws.open_settings()
+    ws.open_settings()
     ws.frames()
     assert ws.look.theme_name == "figlook"
+    assert ws.settings_layer._theme_title() == "Blocks Day"     # the row names the person's own
     ws.home.go_home()
     ws.frames()
     assert ws.look.theme_name == "blocks"
+    ws.open_settings()                          # nothing the app opened: the person's
+    ws.frames()
+    assert ws.look.theme_name == "blocks"
+
+
+def test_the_appearance_page_stands_in_the_theme_it_sets(desk):
+    ws = desk
+    ws.lua("set_theme('looks/a.json', 'light')")
+    ws.open_settings()
+    ws.frames()
+    ws.spine.open_app(ws.app("appearance"))
+    ws.frames()
+    assert ws.look.theme_name == "blocks"
+    ws.look.set_theme("contrast", variant="dark")
+    ws.frames()
+    assert (ws.look.theme_name, ws.look.theme_variant) == ("contrast", "dark")
+
+
+def test_a_picture_made_the_wallpaper_from_there_changes_the_persons_theme(desk):
+    """Paint's Wallpaper, opened from the app: custom is made of the theme the person has, and the
+    look goes on over it."""
+    ws = desk
+    ws.lua("set_theme('looks/a.json', 'light')")
+    ws.open_settings()
+    ws.frames()
+    assert ws.look.change("accent", 8) == 0
+    ws.frames()
+    assert ws.look.theme_name == "figlook" and ws.look.chosen() == ("custom", "light")
+    ws.home.go_home()
+    ws.frames()
+    assert (ws.look.theme_name, ws.look.theme_variant) == ("custom", "light")
+    assert ws.look.custom_look()["from"] == "blocks"
+    assert (ws.system.get("theme"), ws.system.get("theme_variant")) == ("custom", "light")
+
+
+def test_a_look_named_as_a_built_in_theme_is_the_consoles_own(desk):
+    from runtime import moy_ui
+    ws = desk
+    d = os.path.join(ws.run.project.cart["path"], "looks", "w.json")
+    with open(d, "w") as f:
+        json.dump(dict(LOOK, name="window"), f)
+    assert ws.lua("set_theme('looks/w.json', 'dark')") == ("window", "dark")
+    assert moy_ui.theme_installed() != "window"
+    assert ws.look.live.tokens["surface_light"] is False
+    ws.home.go_home()
+    ws.frames()
+    assert (ws.look.theme_name, ws.look.theme_variant) == ("blocks", "light")
+
+
+@pytest.mark.parametrize("name", ("window", "printed"))
+def test_moy_homes_looks_are_the_built_in_themes(name):
+    """Two copies while consoles without them are about: the page's own holds its margins and its
+    scene beside the theme, and may differ in nothing else."""
+    root = os.path.join(os.path.dirname(__file__), os.pardir)
+    with open(os.path.join(root, "native", "moy_ui", "themes", name + ".json")) as f:
+        ours = json.load(f)
+    with open(os.path.join(root, "tests", "fixtures", "apps", "moyhome.moy", name + ".json")) as f:
+        homes = json.load(f)
+    assert ours.pop("modes") == ["light", "dark"]
+    assert ours == {k: v for k, v in homes.items() if k not in ("home", "scene")}
 
 
 def test_a_theme_of_the_same_name_in_the_store_is_itself_again(desk):

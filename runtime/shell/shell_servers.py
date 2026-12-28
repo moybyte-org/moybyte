@@ -304,9 +304,12 @@ class NavServer:
     def open_app(self, g, app_id, cart=None):
         """Spawn the registered app `app_id`, or run the installed app or
         game whose folder it names (`Home.installed`), the run that asked put
-        aside as any other is. False when this build does not
-        carry it or no cart carries its identity."""
+        aside as any other is; "console" is Settings, over the run, which
+        goes on where it was when Settings is left. False when this build does
+        not carry it or no cart carries its identity."""
         ws = self.__ws
+        if app_id == "console":
+            return self._go(g, "Wants to open Settings", lambda: ws.open_settings() or True)
         app = ws.app(app_id)
         if app is None:
             c = ws.home.installed_cart(app_id)
@@ -442,7 +445,8 @@ class WallpaperServer(_Store):
     def current(self, g):
         """The wallpaper in force: a cart's id, My Art's for the theme's
         picture, or None for the theme's `desktop` fill."""
-        return self._ws.look.wallpaper_id
+        look = self._ws.look
+        return look.wallpaper_id if look.worn.on is None else look.worn.wall
 
     def carts(self, g):
         """The wallpaper-type carts available as backdrops."""

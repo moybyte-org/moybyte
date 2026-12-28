@@ -495,7 +495,8 @@ class Procs:
                 self.switch(p)
             else:
                 self.promote(p)
-                ws.wm.bring_to_front(FRONT)
+                if not ws.wm.bring_forward(FRONT):
+                    ws.wm.bring_to_front(FRONT)
             return False
         cart = cart or {}
         front = ws.cart
