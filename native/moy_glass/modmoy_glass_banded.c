@@ -242,7 +242,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(banded_back_obj, banded_back);
 // buffer drawn into from there: run_frame(y, h) begins it, the pointer stamped
 // in those rows of the last picture (0, 0: nowhere), `run_ahead` then whether
 // the buffer is a copy of that picture; `run_bare`, whether the run's last
-// frames added to theirs; run_cover() is asked
+// frames added to theirs, `run_covers`, whether each painted over it;
+// run_cover() is asked
 // before something paints over all of it, run_over(sure) before the console
 // draws over it, run_shell() for a frame that is not a run's. run_spare():
 // whether the buffer drawn into holds nothing anybody will read.
@@ -431,6 +432,9 @@ static void banded_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             return;
         case MP_QSTR_run_bare:          // whether the run adds to its last picture
             dest[0] = mp_obj_new_bool(c->b.bare > 0);
+            return;
+        case MP_QSTR_run_covers:        // whether it paints over it every frame
+            dest[0] = mp_obj_new_bool(moy_banded_covers(&c->b));
             return;
         case MP_QSTR_ground_copies:     // copies of a run's picture since init
             dest[0] = mp_obj_new_int_from_uint(c->b.copies);

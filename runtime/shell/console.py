@@ -3606,10 +3606,11 @@ class Workstation:
             self._chip_off(sc)
             run.picture = sc.run_keep()
 
-    def _over_run(self, player, at):
+    def _over_run(self, player, at, stays=False):
         """The console is about to draw over the front game's own frame: from
         here this canvas is a copy of it, unless the game's next frame paints
-        it all again. A compiled game's frame is written there first, and the
+        it all again, as one under the on-screen keyboard (`stays`) is taken
+        to where its last ones did. A compiled game's frame is written there first, and the
         pointer comes off the picture where the game did not leave it (`at`,
         the buffer its frame began in)."""
         cf = self.run.cart_frame
@@ -3621,7 +3622,7 @@ class Workstation:
             under.put_back(sc)
             if self._chip_in is None:
                 self._chip_under.put_back(sc)
-        sc.run_over(cf is None and player.covers_next())
+        sc.run_over(cf is None and player.covers_next(), stays)
         under.forget(sc)
 
     def _flush_batches(self):
@@ -4504,7 +4505,7 @@ class Workstation:
                     self._chip_on(_sc, _at)
                     _chip = True
                 elif layer is not self.cursor_layer:
-                    self._over_run(player, _at)
+                    self._over_run(player, _at, layer is self.osk_layer)
                     _own = False
                 elif _sc._buf is not _at:
                     self._ptr_under.forget(_sc)     # the game painted it whole

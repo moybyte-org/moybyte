@@ -947,13 +947,15 @@ class DeviceCanvas:
         self._gfx.copy_block(self._buf, self.w, lay._buf, self.w, 0, 0, 0, 0, self.w, self.h)
         lay.release()
 
-    def run_over(self, sure):
+    def run_over(self, sure, stays=False):
         """The console draws over the run's frame from here; `sure`: the
-        run's next one starts with a cover."""
+        run's next one starts with a cover. `stays`: what it draws hides its
+        rows for as long as it is up, so a run that covers every frame needs
+        no picture without it."""
         if self._batch_arr[0] > 4:
             self.flush_batch()
         self.run_drawn()
-        self._target(self._comp.run_over(sure))
+        self._target(self._comp.run_over(sure or stays and self._comp.run_covers))
 
     @property
     def _t_layer_us(self):

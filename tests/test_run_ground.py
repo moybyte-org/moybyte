@@ -39,6 +39,7 @@ class Banded:
                 ("moy_glass_host_banded_last", [], ctypes.c_int),
                 ("moy_glass_host_banded_spare", [], ctypes.c_int),
                 ("moy_glass_host_banded_bare", [], ctypes.c_int),
+                ("moy_glass_host_banded_covers", [], ctypes.c_int),
                 ("moy_glass_host_banded_copies", [], ctypes.c_int),
                 ("moy_glass_host_log", [], ctypes.c_char_p)):
             fn = getattr(lib, name)
@@ -84,6 +85,10 @@ class Banded:
     @property
     def run_bare(self):
         return bool(self.lib.moy_glass_host_banded_bare())
+
+    @property
+    def run_covers(self):
+        return bool(self.lib.moy_glass_host_banded_covers())
 
     def run_cover(self):
         return self._run(1)
@@ -468,6 +473,29 @@ def test_the_fps_chip_over_a_game_leaves_no_trace_and_costs_no_copy(play, lang, 
     x0, y0, x1, y1 = _where(frames(4)[3], want[33])
     ws.show_fps = ws.perf_hud = False
     _same(frames(10)[2:], want[36:])
+
+
+@pytest.mark.parametrize("lang,name", [("py", "cls"), ("lua", "cls"), ("py", "layerall"),
+                                       ("wasm", "cls"), ("py", "once"), ("py", "late")])
+def test_the_on_screen_keyboard_over_a_game_costs_no_copy_where_it_paints_it_all(play, lang, name):
+    """And leaves no trace over one that adds to its picture."""
+    src = _source(lang, name)
+    want = play(lang, src, "own")[2](40)
+    ws, comp, frames = play(lang, src, "two")
+    _same(frames(4), want)
+    ws.osk.sync = lambda typing: None   # the test shows and hides it
+    ws.osk._show(0)
+    assert "osk" in [y.id for y in ws.wm.draw_stack()]
+    n = None
+    for i in range(4, 30):
+        x0, y0, x1, y1 = _where(frames(1)[0], want[i])
+        assert y0 >= ws.osk.rect[1], (i, y0)
+        if i == 14:
+            n = comp.copies
+    if name not in ("once", "late"):
+        assert comp.copies == n
+    ws.osk._hide()
+    _same(frames(8)[1:], want[31:])
 
 
 @pytest.mark.parametrize("name", list(LUA))
