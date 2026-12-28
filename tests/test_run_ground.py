@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from runtime import glass_binding, moy_wasm
+from runtime import glass_binding, moy_wasm, ui_draw
 from runtime.editors import blocks as B
 from tools import wat
 from ws_helpers import no_unlock_banner, select_on_home
@@ -511,12 +511,16 @@ def _keyed(play, src, n):
     return ws, comp, frames
 
 
-def test_the_keyboard_is_off_a_game_that_stopped_painting_once_it_is_hidden(play):
-    """A last page drawn once, under it: the page's ground takes its rows."""
+@pytest.mark.parametrize("kind", ("touch", "pad"))
+def test_the_keyboard_is_off_a_game_that_stopped_painting_once_it_is_hidden(play, monkeypatch, kind):
+    """A last page drawn once, under it: the page's ground takes its rows. A
+    pad's key has a ring round it, past the keyboard's top."""
+    monkeypatch.setattr(ui_draw, "input_kind", lambda *a: kind)
     page = ("n = 0\ndef _draw():\n    global n\n    n += 1\n    if n < 20:\n        cls(n % 3 + 1)\n"
             "    elif n == 20:\n        cls(2)\n        print('over', 40, 40, 7)\n")
     want = play("py", page, "own")[2](40)
     ws, comp, frames = _keyed(play, page, 30)
+    assert (ws.osk.highest < ws.osk.rect[1]) == (kind == "pad")
     ws.osk._hide()
     _same(frames(8), want[30:])
 

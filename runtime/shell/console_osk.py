@@ -142,6 +142,7 @@ _ROW_H = {_lb.HANDHELD: 20, _lb.DESK: 25}
 _GAP = {_lb.HANDHELD: 2, _lb.DESK: 4}
 _PAD = {_lb.HANDHELD: 2, _lb.DESK: 4}
 _CARET_H = {_lb.HANDHELD: 0, _lb.DESK: 18}
+_RING = 5                       # what a pad's ring reaches past its key, at the most
 _HINT_H = 12                    # the pad's strip, at the chrome scale
 # The most of the glass's height it takes on each class: a handheld's page
 # keeps three fifths, where a dialog with a field stands whole above it.
@@ -169,6 +170,7 @@ class Osk:
         self.sys = False            # docked in its system form: the phone's keyboard is the keys
         self.sys_h = 0              # ...and the height it covers
         self.rect = (0, 0, 0, 0)    # the keyboard on the glass
+        self.highest = 0            # the highest row it drew in since it was shown, a key's ring too
         self.keys = []              # (x, y, w, h, kind, label, row) of the page
         self.rows = []              # each row's indices into `keys`, top to foot
         self.top = 0                # the rows over the page's (the caret strip)
@@ -289,6 +291,7 @@ class Osk:
         self.show_secret = False
         self._select = False
         self._open(bits)
+        self.highest = self.rect[1]
         if ws.windowed_chrome:
             ws.wm.dock_keys(self.rect[1])
         else:
@@ -752,6 +755,9 @@ class Osk:
                 ring[0] = k
                 ring[1] = k[:4]
             _ui_draw.focus(cv, ws.theme_colors, ring[1], "cell", r=k[3] // 3, ring=True)
+            y = k[1] - _RING * ws.look.effective_chrome_scale()
+            if y < self.highest:
+                self.highest = y
 
     def keys_only(self):
         """Whether a frame of its face alone shows all this frame changes on
