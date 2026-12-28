@@ -38,7 +38,8 @@ function lamp_room(name, known)
     return best or room_name(name)
 end
 
--- The rooms of `list`, the things to show, those with a temperature first;
+-- The rooms of `list`, the things to show, those with a temperature first; what came into the
+-- home after its page was made (`late`) moves no room from its place: a new one stands last.
 -- `known`, the names a lamp's begins with, filled as well.
 function rooms_of(list, known)
     local out, by, damp = {}, {}, {}
@@ -53,24 +54,26 @@ function rooms_of(list, known)
     for _, it in ipairs(list) do
         if it.kind == "damp" then damp[it.id:gsub("_humidity$", "")] = it.id end
     end
-    for _, it in ipairs(list) do
-        if it.kind == "temp" then
-            local name = it.room or room_name(it.name)
-            known[#known + 1] = name
-            local r = room(name)
-            if r.temp then                          -- a second one there stands by its own name
-                r = { name = it.name, lamps = {} }
-                out[#out + 1] = r
+    for _, early in ipairs({ true, false }) do
+        for _, it in ipairs(list) do
+            if it.kind == "temp" and not it.late == early then
+                local name = it.room or room_name(it.name)
+                known[#known + 1] = name
+                local r = room(name)
+                if r.temp then                          -- a second one there stands by its own name
+                    r = { name = it.name, lamps = {} }
+                    out[#out + 1] = r
+                end
+                r.temp, r.damp = it.id, damp[it.id:gsub("_temperature$", "")]
+            elseif it.kind == "player" and not it.late == early then
+                known[#known + 1] = it.name
             end
-            r.temp, r.damp = it.id, damp[it.id:gsub("_temperature$", "")]
-        elseif it.kind == "player" then
-            known[#known + 1] = it.name
         end
-    end
-    for _, it in ipairs(list) do
-        if it.kind == "lamp" then
-            local r = room(it.room or lamp_room(it.name, known))
-            r.lamps[#r.lamps + 1] = it.id
+        for _, it in ipairs(list) do
+            if it.kind == "lamp" and not it.late == early then
+                local r = room(it.room or lamp_room(it.name, known))
+                r.lamps[#r.lamps + 1] = it.id
+            end
         end
     end
     return out

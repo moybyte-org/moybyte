@@ -214,8 +214,12 @@ def _set_up(a):
     """What was found at that address taken as it is."""
     _connect(a)
     _until(a, lambda: _title() == "Your home")
+    _make_home(a)
+
+
+def _make_home(a):
     a.frames(10)
-    for _ in range(8):                  # Make my home, at the page's end
+    for _ in range(8):                  # its key, at the page's end
         for y in (700, 600, 400, 150):
             (a.drv.touch if y == 700 else a.drv.touch_drag)(W_ // 2, y)
             a.frames()
@@ -697,3 +701,61 @@ def test_what_another_version_kept_never_stops_home(hand):
     ws.home.launch_named("Moy Home")
     _until(hand, lambda: hand.value("home_now and home_now().shown.link") == "ok")
     hand.frames(40)
+
+
+def _things(a):
+    from runtime import app_perms
+    return a.ws.app_prefs.rows(app_perms.app_id(a.ws.cart))
+
+
+def _rooms_now(a):
+    return json.loads(a.lua("local t = {}; for i, r in ipairs(home_now().rooms) do t[i] = r.name end; "
+                            "__R = JSON.text(t)", "__R"))
+
+
+def _home_ok(a):
+    _until(a, lambda: a.value("home_now().shown.link") == "ok")
+
+
+def test_a_home_with_nothing_new_says_nothing(hand):
+    _home_ok(hand)
+    n = len([1 for x in hand.home.asked if x[1] == "/api/states"])
+    hand.tap(*GEAR)
+    _until(hand, lambda: len([1 for x in hand.home.asked if x[1] == "/api/states"]) > n)
+    hand.frames(40)
+    assert hand.value("home_now().shown.news") == ""
+    hand.tap(*SETUP)
+    assert _title() == "Moy Home"
+
+
+def test_what_came_into_the_home_is_offered_and_moves_nothing(hand):
+    """A sensor, a lamp and a weather whose ids sort before the old ones, and a group, which isn't offered."""
+    _home_ok(hand)
+    house, was, sky = hand.home, _rooms_now(hand), hand.value("home_now().sky")
+    kept = ["col", [2, 1], "temps", "clock"]
+    _things(hand).set("tree_side", kept)
+    del house.areas["light.hall_light"]         # (the setup this one starts from kept no rooms)
+    house._sensor("aaa_temperature", "Attic temperature", "temperature", 17.0, "\u00b0C")
+    house._lamp("aaa_lamp", "Cellar lamp")
+    house._lamp("aaa_group", "Every lamp", entity_id=["light.aaa_lamp"])
+    house.put("weather.aaa", "sunny", temperature=9.0, temperature_unit="\u00b0C", friendly_name="Another")
+    house.put("lock.aaa", "locked", friendly_name="Back door")
+    hand.tap(*GEAR)
+    _until(hand, lambda: hand.value("home_now().shown.news") == "3 new things")
+    assert _rooms_now(hand) == was and "aaa" not in str(_things(hand).get("things")), \
+        "nothing shows before it is chosen"
+    hand.tap(*SETUP)
+    _until(hand, lambda: _title() == "Your home")
+    rows = json.loads(hand.lua("local t, m = {}, home_now().shown.found; for i = 1, m:count() do "
+                               "local r = m:at(i); t[i] = { r.name, r.what } end; __R = JSON.text(t)", "__R"))
+    assert sorted(rows[:3]) == [["Another", "New: Weather"], ["Attic temperature", "New: Temperature"],
+                                ["Cellar lamp", "New: Light, Cellar"]]
+    assert not [r for r in rows[3:] if r[1].startswith("New: ")]
+    _make_home(hand)
+    _home_ok(hand)
+    assert _rooms_now(hand) == was + ["Attic", "Cellar"]
+    assert hand.value("home_now().sky") == sky, "the weather that was chosen stays"
+    assert _things(hand).get("tree_side") == kept
+    hand.tap(*GEAR)
+    hand.frames(60)
+    assert hand.value("home_now().shown.news") == ""
