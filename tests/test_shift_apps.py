@@ -222,7 +222,8 @@ class Pair:
 
     def frame(self, idle=False, check=True):
         """One frame of both, every frame painted unless `idle` (the gate's
-        to decide, as a board's); `check`: its picture held to the other's."""
+        to decide, as a board's); `check`: its picture held to the other's,
+        or a function that answers it once both have drawn."""
         _NOW[0] += 33
         for ws, drv in ((self.a, self.da), (self.b, self.db)):
             if not idle:
@@ -238,7 +239,7 @@ class Pair:
         self.n += 1
         self.kinds.append(a.frame_change)
         shot, want = bytes(a.sys_canvas._buf), bytes(b.sys_canvas._buf)
-        if check and shot != want:
+        if shot != want and (check() if callable(check) else check):
             w = a.sys_canvas.w
             at = next(i for i in range(0, len(shot), 2) if shot[i:i + 2] != want[i:i + 2]) // 2
             raise AssertionError("frame %d (%s, %d buffers) differs from a whole repaint at (%d, %d)"
@@ -663,6 +664,49 @@ def test_a_change_the_page_shows_moves_its_gen(tmp_path, change, bufs):
     p.keys("down", 2)
     p.keys("up", 1)
     p.settle()
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_a_picture_that_changes_draws_into_every_buffer(tmp_path, bufs):
+    """My Art's drawings written anew, on a page at rest and on one a finger moves: the frame its
+    picture arrives on moves the rest (`moy_ui_api_shift_over`), and each buffer that was not
+    painted then shows it too."""
+    p = Pair(tmp_path, "myart", bufs)
+    n = [0]
+
+    def same():
+        """The two have made the same pictures: one makes its next between frames, as its frame
+        left it time, so a new one may show a frame sooner on the other."""
+        a, b = (_app(ws, "myart").engine.pics.x.pics_stats()[0] for ws in (p.a, p.b))
+        return a == b
+
+    def anew():
+        n[0] += 1
+        at = 17 - n[0] % 5                      # (the newest stand first)
+        for ws in (p.a, p.b):
+            moy_carts.save_file("drawings", "Drawing %02d" % at, moy_carts.encode_moyimg(
+                32, 24, bytes([1 + n[0] % 50]) * 768), ws.carts_root)
+            assert _app(ws, "myart").engine.pics.forget_store("drawings/drawing_%02d" % at), at
+
+    lay = p.a.layout
+    x, y = lay.cx + lay.cw // 2, lay.cy + lay.ch * 3 // 4
+    for _ in range(5):
+        p.frame(check=same)
+    for rest in (1, 2, 3, 4, 5):
+        anew()
+        for _ in range(rest):
+            p.frame(check=same)
+    p.both("touch", x, y)
+    p.frame(check=same)
+    del p.kinds[:]
+    for i in range(1, 24):
+        if i % 3 == 1:
+            anew()
+        p.both("touch_drag", x, y - (4 * i if i < 12 else 88 - 4 * i))
+        p.frame(check=same)
+    p.both("touch_up")
+    assert p.share() > 0.5, p.kinds
+    p.settle(12)
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
