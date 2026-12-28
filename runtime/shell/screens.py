@@ -34,6 +34,13 @@ slide's frames draw nothing else and count as painted frames; the frame after
 the last draws every buffer whole again (`glass_void` on the window
 manager). A press ends the slide (`Workstation.frame`): the screen it is
 for draws, and hears it, in that frame. Where the layers find no room it cuts.
+
+THE PAGES' SLIDE. An app's page and the one beside it go the same way
+(`Slide.page`), under the finger or by the clock: the engine says how far
+(native/moy_ui/moy_ui_api.h's THE PAGES' SLIDE), on a glass canvas that names
+it (`PAGE_SLIDE`), where the page is alone on its rect. The page that goes is
+the run's own canvas, which its frames leave as it is meanwhile; the one that
+comes is its picture as it last stood at rest (`Slide.keep`), or its ground.
 """
 
 import moy_mem as _mem
@@ -41,9 +48,9 @@ from ticks import _ticks_ms, _ticks_diff
 import ui_draw as _ui_draw
 import shell_layout as _SL
 
-# A swipe along the bar: this many px of the font scale sideways, at least
-# twice its travel across, takes the press.
-SWIPE_FS = 40
+# A page at rest this many quiet frames is copied for the slide that brings it in.
+PAGE_QUIET = 20
+_RESERVE, _STEP = 19, 20        # their places in moy_mem.stats()
 
 
 def _ease(p):
@@ -53,18 +60,29 @@ def _ease(p):
 
 
 class Slide:
-    """The slide between two screens: `arm` before the switch, `capture`
-    at the tail of the first frame the incoming screen paints, `frame`
-    for each frame after until it ends."""
+    """Two pictures that go past one another in a rect of the glass: the
+    glass's last frame and the next screen's (`arm` before the switch,
+    `capture` at the tail of the first frame the incoming screen paints,
+    `frame` for each frame after until it ends), or a running app's page and
+    the page beside it (`page`, at the tail of each frame)."""
 
     def __init__(self, ws):
         self.ws = ws
         self.out = None
         self.inc = None
         self.d = 0
-        self.phase = 0          # 0 none, 1 the incoming frame owed, 2 sliding
+        self.phase = 0          # 0 none, 1 the incoming frame owed, 2 sliding, 3 a page's
         self.t0 = 0
         self.cv = None
+        self.rect = (0, 0, 0, 0)
+        self.kept = {}          # an app's pages by key: [the picture, the look and the size it was drawn at]
+        self.whose = None       # ...the player that shows them
+        self.due = 0            # the page drawn since its picture was kept: 1 under a finger alone, 2 else
+        self.calm = 0           # ...the quiet frames since
+        self._asked = []        # the pages the desk's caches were asked to make room for (`_room`)
+        self._look = 0          # the look an app's page slides in, and whether it has landed
+        self._stood = False
+        self._full = 0          # the page whose picture the ledger had no room for
 
     def _release(self):
         for lay in (self.out, self.inc):
@@ -90,6 +108,7 @@ class Slide:
             return False
         cv.copy_last_into(self.out, 0, 0, cv.w, cv.h)
         self.cv = cv
+        self.rect = (0, 0, cv.w, cv.h)
         self.d = d
         self.phase = 1
         return True
@@ -102,17 +121,20 @@ class Slide:
         self.phase = 2
         self._compose(0)
 
-    def _compose(self, p):
-        """Step `p` (0..1024) of the slide onto the glass's buffer."""
+    def _compose(self, off):
+        """The rect with the outgoing picture `off` px to the left (to the
+        right below 0) and the incoming one beside it."""
         cv = self.cv
-        w, h = cv.w, cv.h
-        off = _ease(p) * w // 1024
-        if self.d > 0:
-            cv.blit_strip_rect(self.out, -off, 0, 0, 0, w - off, h)
-            cv.blit_strip_rect(self.inc, w - off, 0, w - off, 0, off, h)
-        else:
-            cv.blit_strip_rect(self.out, off, 0, off, 0, w - off, h)
-            cv.blit_strip_rect(self.inc, off - w, 0, 0, 0, off, h)
+        x, y, w, h = self.rect
+        a = off if off >= 0 else -off
+        if a < w:
+            cv.blit_strip_rect(self.out, x - off, y, x if off >= 0 else x + a, y, w - a, h)
+        if a:
+            ix = x + w - a if off > 0 else x
+            if self.inc is None:            # the page beside was never drawn: its ground
+                cv.rect(ix, y, a, h, self.ws.theme_colors["panel"])
+            else:
+                cv.blit_strip_rect(self.inc, ix if off > 0 else a - w + x, y, ix, y, a, h)
 
     def frame(self):
         """One frame of the slide; False once it has ended, the frame then
@@ -123,7 +145,7 @@ class Slide:
         if t >= ms:
             self.end()
             return False
-        self._compose(t * 1024 // ms)
+        self._compose(self.d * (_ease(t * 1024 // ms) * self.rect[2] // 1024))
         ws.comp.flush()
         ws.frame_state.frames_drawn += 1
         return True
@@ -133,14 +155,204 @@ class Slide:
         every buffer drawn whole again."""
         if self.phase == 0 and self.out is None:
             return
+        self._drop()
+        self._void()
+
+    def _drop(self):
+        if self.phase == 3:             # the run's own canvas, and the pages' kept pictures
+            for lay in (self.out, self.inc):
+                if lay is not None:
+                    lay.unhold()
+            self.out = self.inc = None
         self.phase = 0
         self._release()
         self.cv = None
+
+    def _void(self):
+        """Every buffer of the glass drawn whole again, from the next frame on."""
         ws = self.ws
         void = getattr(ws.wm, "glass_void", None)
         if void is not None:
             void()
         ws.mark_dirty()
+
+    # -- an app's pages (native/moy_ui/moy_ui_api.h's THE PAGES' SLIDE) --------
+
+    def pages(self, player):
+        """Whether the running app's page can slide to the one beside it in the
+        frame about to be drawn: a board that names it (`PAGE_SLIDE`), the page
+        alone on its rect of the glass, and room for its picture."""
+        ws = self.ws
+        if self.phase == 3:                 # until the glass it goes over is another
+            return self.rect == ws.wm.page_rect() and self._look == ws.look.look_gen
+        return (self.phase == 0 and getattr(ws.glass_canvas, "PAGE_SLIDE", False) and player.is_app()
+                and not (self._full and self._full == player.face.page_key()) and ws.wm.page_rect() is not None)
+
+    def over(self, player):
+        """Whether this frame's tail paints the page's rect itself (`page`),
+        so a copy of the page there would be painted over."""
+        return self.phase == 3 and player.face.pan[0] != 0
+
+    def page(self, player, pan):
+        """The tail of a frame over the running app's page, `pan` the engine's
+        word (`moy_ui_api_pan`): a slide's step over what the frame drew."""
+        state = pan[0]
+        if self.phase != 3:
+            rect = self.ws.wm.page_rect()
+            if state == 0 or self.phase or rect is None:
+                return
+            self.cv = self.ws.glass_canvas
+            self.rect = rect
+            rest = self._of(player, pan[4]) if self.due == 1 else None
+            if rest is not None:            # as it was before the finger that takes it along pressed a part
+                self.out = rest.hold()
+            elif player.face.holds(player.run.canvas):
+                self.out = player.run.canvas.hold()
+            else:                           # the page is the glass's: the picture of its last frame
+                got = self._picture(player, pan[4], self.due)
+                if got is None:
+                    self._full = pan[4]     # no room for one: this page changes at once
+                    return
+                self.out = got.hold()
+            self.phase = 3
+            self._stood = False
+            self._look = self.ws.look.look_gen
+        if state == 0:                      # the page's own frame, drawn whole
+            if self._stood:
+                self._drop()
+            else:                           # cut short
+                self.end()
+            return
+        off = pan[1]
+        if off:
+            self._beside(player, pan[6] if off > 0 else pan[5])
+        self._compose(off)
+        if state == 3:                      # landed: the frames after it draw every buffer whole
+            self._stood = True
+            self._void()
+
+    def _beside(self, player, key):
+        """The picture of page `key` held as the incoming one."""
+        lay = self._of(player, key)
+        if lay is not self.inc:
+            if self.inc is not None:
+                self.inc.unhold()
+            self.inc = lay
+            if lay is not None:
+                lay.hold()
+
+    def _of(self, player, key):
+        """The kept picture of page `key` where it still holds, else None."""
+        got = self.kept.get(key) if player is self.whose else None
+        return got[0] if got is not None and got[1:] == self._stamp() and got[0].live else None
+
+    def drew(self, pressed):
+        """The running app's page drew, a finger down on it or not."""
+        self.calm = 0
+        if not pressed:
+            self.due = 2
+        elif not self.due:
+            self.due = 1
+
+    def spot(self, player, key, ch):
+        """The running app's page `key` drew no more than a picture of its own (`ch`, its change): its
+        kept picture gets that place too, so one that lives never makes it old."""
+        if self.due:
+            return
+        lay = self._of(player, key)
+        if lay is None:
+            self.due = 2
+        elif ch[2] > ch[0]:
+            lay.blit_strip_rect(player.run.canvas, 0, 0, ch[0], ch[1], ch[2] - ch[0], ch[3] - ch[1])
+
+    def quiet(self, player):
+        """A frame nothing drew in: a page at rest this long is copied (`keep`)."""
+        if self.due:
+            self.calm += 1
+            if self.calm >= PAGE_QUIET:
+                self.keep(player, player.face.page_key())
+
+    def _stamp(self):
+        r = self.rect
+        return [self.ws.look.look_gen, r[2], r[3]]
+
+    def _picture(self, player, key, take):
+        """The picture of page `key`, which shows on `rect`, taken now where
+        it has none that holds or `take` asks; None where there is no room."""
+        if self.whose is not player:
+            self.forget()
+            self.whose = player
+        r = self.rect
+        now = self._stamp()
+        got = self.kept.get(key)
+        if got is None or got[1:] != now or not got[0].live:
+            if got is not None:
+                got[0].release()
+            self.kept.pop(key, None)
+            lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
+            for more in (self._room, self._spare):
+                if not lay.live and more(player, key, r[2] * r[3] * 2):
+                    lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
+            if not lay.live:
+                return None
+            got = [lay] + now
+            self.kept[key] = got
+            take = True
+        if take:
+            cv = player.run.canvas
+            if player.face.holds(cv):
+                got[0].blit_strip(cv, 0, 0)
+            else:
+                self.ws.glass_canvas.copy_last_into(got[0], r[0], r[1], r[2], r[3])
+            self.due = 0
+        return got[0]
+
+    def _room(self, player, key, n):
+        """Room for page `key`'s picture of `n` bytes, made by the ledger's
+        own drops in its own order (moy_mem.room): what the desk keeps while
+        the page stands alone over it. Asked once for each page; whether it
+        is there."""
+        if key in self._asked:
+            return False
+        self._asked.append(key)
+        st = _mem.stats()
+        for got in self.kept.values():
+            got[0].hold()
+        ok = _mem.room(n + st[_RESERVE] + 3 * st[_STEP], 0)     # what a cache leaves free (moy_mem.c)
+        for got in self.kept.values():
+            got[0].unhold()
+        return ok
+
+    def _spare(self, player, key, n):
+        """The picture of a page that is neither the shown one nor beside it,
+        given back: whether there was one."""
+        pan = player.face.pan
+        for far in self.kept:
+            if far != pan[4] and far != pan[5] and far != pan[6]:
+                self.kept.pop(far)[0].release()
+                return True
+        return False
+
+    def keep(self, player, key):
+        """The running app's page `key`, at rest: its picture, for the slide
+        that brings it in (a copy of some 14 ms on a 10.1" P4, on a frame
+        nothing waits on; its values may be older than the page's when it
+        comes, which the page's own frame puts right)."""
+        if not key:
+            self.due = 0
+        elif self.phase == 0 and self.pages(player):
+            self.rect = self.ws.wm.page_rect()
+            self._picture(player, key, True)
+            self.due = 0
+
+    def forget(self):
+        """The pages of the app that ended, given back."""
+        for got in self.kept.values():
+            got[0].release()
+        self.kept.clear()
+        self.whose = None
+        self._full = 0
+        self._asked = []
 
 
 class Screens:
@@ -260,9 +472,9 @@ class Screens:
 
     def swipe(self):
         """A sideways swipe along the top bar steps the screens: a press on
-        the bar (`bar_band`) that travels SWIPE_FS sideways, at least twice
-        as far as across, is taken from the surfaces (released where it is,
-        tapping nothing, as two fingers take one) and steps once, toward
+        the bar (`bar_band`) that swipes to a side (`moy_ui_swipe`) is taken
+        from the surfaces (released where it is, tapping nothing, as two
+        fingers take one) and steps once, toward
         where the screen it reveals comes from; the pointer reads up to the
         lift. Before any surface reads the frame's pointer; asked only on a
         frame with a press or while `swiping`."""
@@ -287,7 +499,7 @@ class Screens:
             return
         dx = p.x - self._sx
         dy = p.y - self._sy
-        if abs(dx) < SWIPE_FS * ws.layout.fs or abs(dx) < 2 * abs(dy):
+        if not _ui_draw._C.swipe(dx, dy, ws.layout.fs):
             return
         self.swiping = 2
         _ui_draw.TAKEN[0] = True

@@ -773,6 +773,9 @@ def _look(th, roles):
     paths = [f[0] for f in fields]
     if len(set(paths)) != len(paths):
         raise SystemExit("theme.look: a field twice")
+    # a private field is drawn by, for one installable cart's looks; THEMES.md does not have it
+    for p in set(lk["private"]) - set(paths):
+        raise SystemExit("theme.look: private names no field %r" % p)
     groups = []
     for p in paths:
         parts = p.split(".")

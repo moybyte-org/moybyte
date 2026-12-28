@@ -23,8 +23,8 @@ def _windowed(ws, drv):
     return win
 
 
-def _two(tmp_path, a="Star Catcher", b="Brick Siege"):
-    ws = build_desktop_ws(tmp_path)
+def _two(tmp_path, a="Star Catcher", b="Brick Siege", **kw):
+    ws = build_desktop_ws(tmp_path, **kw)
     drv = make_drv(ws)
     ws.home.open_desk()
     drv.frame(1 / 30)
@@ -620,3 +620,26 @@ def test_an_app_held_aside_lays_out_in_its_own_window(tmp_path):
     finally:
         ws.procs._uninstall(p, was)
     assert ws.app_window_size() == own("desktop")
+
+
+@pytest.mark.parametrize("size", [None, 2])
+def test_a_window_of_the_running_set_keeps_its_place_through_a_theme_change(tmp_path, size):
+    """The desk makes its windows again for another theme or text size: one of the running set
+    stands as it stood, full screen where it was, and is the front's again when that ends."""
+    ws, drv, wa, wb = _two(tmp_path, sys_size=(2048, 1200))
+    p = ws.procs.list[0]
+    ws.wm.toggle_max(wa)
+    drv.frame(1 / 30)
+    ws.look.set_theme_variant("light" if ws.look.theme_variant != "light" else "dark")
+    if size:
+        ws.look.set_font_scale(size)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    win = ws.wm.windows[p.key]
+    assert win is not wa and win.full() and not ws.wm.windows["desktop"].full()
+    assert win.proc is p and win.kind == "desktop" and win.buf is None
+    ws.wm.close_window_kind("desktop")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert ws.cart["title"] == "Star Catcher"
+    assert ws.wm.windows["desktop"].full()

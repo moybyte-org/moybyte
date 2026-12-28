@@ -81,6 +81,7 @@ _SIGS = (
     ("moy_loop_idle", [], ctypes.POINTER(_Idle)),
     ("moy_idle_set", [ctypes.POINTER(_Idle), _I, _U32], None),
     ("moy_idle_get", [ctypes.POINTER(_Idle), _I], _U32),
+    ("moy_idle_secs", [ctypes.POINTER(_Idle)], _U32),
     ("moy_idle_blank", [ctypes.POINTER(_Idle)], None),
     ("moy_idle_wake", [ctypes.POINTER(_Idle)], None),
     ("moy_loop_perf_due", [], _B),
@@ -421,6 +422,10 @@ def idle(rung=None, secs=None):
 
 def idle_state():
     return _lib().moy_loop_idle().contents.state
+
+
+def idle_secs():
+    return _lib().moy_idle_secs(_lib().moy_loop_idle())
 
 
 def idle_can_dim():

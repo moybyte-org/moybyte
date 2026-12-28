@@ -127,6 +127,13 @@ static mp_obj_t face_moy_lease_wifi_reset(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_lease_wifi_reset_obj, face_moy_lease_wifi_reset);
 
+static mp_obj_t face_moy_lease_wifi_rests(mp_obj_t a0) {
+    bool on = mp_obj_is_true(a0);
+    moy_lease_wifi_rests(on);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_lease_wifi_rests_obj, face_moy_lease_wifi_rests);
+
 #define MOY_FACE_MOY_LEASE_ROWS \
     { MP_ROM_QSTR(MP_QSTR_offer), MP_ROM_PTR(&face_moy_lease_offer_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_drop), MP_ROM_PTR(&face_moy_lease_drop_obj) }, \
@@ -144,6 +151,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_lease_wifi_reset_obj, face_moy_lease_w
     { MP_ROM_QSTR(MP_QSTR_sim_get), MP_ROM_PTR(&face_moy_lease_sim_get_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_reset), MP_ROM_PTR(&face_moy_lease_reset_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wifi_reset), MP_ROM_PTR(&face_moy_lease_wifi_reset_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_wifi_rests), MP_ROM_PTR(&face_moy_lease_wifi_rests_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_WIFI), MP_ROM_INT(MOY_LEASE_WIFI) }, \
     { MP_ROM_QSTR(MP_QSTR_GPIO), MP_ROM_INT(MOY_LEASE_GPIO) }, \
     { MP_ROM_QSTR(MP_QSTR_UART), MP_ROM_INT(MOY_LEASE_UART) }, \

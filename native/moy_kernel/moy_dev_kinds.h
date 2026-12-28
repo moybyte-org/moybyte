@@ -85,6 +85,7 @@ extern const moy_dev_ops_t moy_dev_lora;
 extern const moy_dev_ops_t moy_dev_mic;
 extern const moy_dev_ops_t moy_dev_midi;
 extern const moy_dev_ops_t moy_dev_http;
+extern const moy_dev_ops_t moy_dev_socket;
 extern const moy_dev_ops_t moy_dev_usb;
 extern const moy_dev_ops_t moy_dev_ble;
 extern const moy_dev_ops_t moy_dev_media;

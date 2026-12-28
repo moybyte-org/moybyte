@@ -485,7 +485,7 @@ def test_the_vms_end_lets_its_devices_go_alike_on_the_vm_a_board_runs(tmp_path):
 
 def test_the_radios_tags_are_the_closed_set():
     assert N.WIFI_TAGS == ("web", "update", "settings", "link", "carts", "dev",
-                           "http", "media", "ssh", "native", "net", "kstop", "sh")
+                           "http", "media", "ssh", "native", "net", "kstop", "sh", "socket")
     w = N.Wifi()
     for i, tag in enumerate(N.WIFI_TAGS):
         assert w.hold(tag) == (1 << (i + 1)) - 1 and w.held(tag)
@@ -535,6 +535,34 @@ def test_a_process_holds_the_radio_in_its_own_row_and_its_end_lets_exactly_it_go
     assert w.release("settings") == 0 and not N.leases()
     with pytest.raises(OSError):
         w.hold("media", 0)                        # a hold names its holder
+
+
+def test_a_requests_radio_rests_in_the_book_while_the_worker_lives():
+    """THE REST: a process's "http" released stays its row's until it is held again, the worker or
+    the process ends, or every owner's is let go. No other tag rests."""
+    w = N.Wifi()
+    http = 1 << N.WIFI_TAGS.index("http")
+    try:
+        N.wifi_rests(1)
+        w.hold("http", 7)
+        w.hold("media", 7)
+        assert w.release("http", 7) & http and w.holders() == ["http:7", "media:7"]
+        assert not w.release("media", 7) & ~http    # another tag's release is one
+        w.hold("http", 7)                           # taken back: the worker's end leaves it
+        w.hold("http", 9)
+        w.release("http", 9)
+        N.wifi_rests(0)
+        assert w.holders() == ["http:7"]
+        assert w.release("http", 7) == 0 and not N.leases()     # no worker: at once
+        N.wifi_rests(1)
+        w.hold("http", 7)
+        w.release("http", 7)
+        assert N.sweep(7) == 1 and w.mask() == 0
+        w.hold("http", 9)
+        w.release("http", 9)
+        assert w.release("http", 0) == 0 and not N.leases()
+    finally:
+        N.wifi_rests(0)
 
 
 def test_the_shells_network_commands_each_let_go_their_own_hold():

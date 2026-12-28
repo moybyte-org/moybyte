@@ -1123,7 +1123,7 @@
     ],
     "sprite_nine": ["window", "button", "desk.icon"],
     "frame_button_names": ["close", "max", "min"],
-    "sheet_rows": {"sprites": 256, "icons": 256},
+    "sheet_rows": {"sprites": 256, "icons": 288},
     "reserved": ["images", "wallpapers", "sounds", "editor"],
     "look": {
       "fields": [
@@ -1152,7 +1152,7 @@
         ["marks.card.both.w", "int", 0, 8, null], ["marks.card.both.gap", "int", 0, 8, null], ["marks.card.both.alpha", "num", 0, 1, null], ["marks.card.both.key", "line"],
         ["focus.plate.alpha", "num", 0, 1, [0.14, 0.22]],
         ["win_r", "int", 0, 99, 12], ["card_r", "int", 0, 99, 10], ["key_r", "int", 0, 99, 10],
-        ["card.frame", "line"],
+        ["card.frame", "line"], ["card.cast", "bool", false],
         ["win_corners", "corners"],
         ["shadow", "shadow"], ["shadow_back", "num", 0, 1, 0.55],
         ["edges", "enum", ["flat", "bevel"]],
@@ -1211,8 +1211,13 @@
         ["sizes.hh.title", "int", 8, 64], ["sizes.hh.key", "int", 8, 64],
         ["sizes.hh.op", "int", 8, 64], ["sizes.hh.result", "int", 8, 64],
         ["sizes.dk.title", "int", 8, 64], ["sizes.dk.key", "int", 8, 64],
-        ["sizes.dk.op", "int", 8, 64], ["sizes.dk.result", "int", 8, 64]
+        ["sizes.dk.op", "int", 8, 64], ["sizes.dk.result", "int", 8, 64],
+        ["cards", "enum", ["plates", "rules"]],
+        ["seek", "enum", ["knob", "solid", "ruler"]], ["figures", "enum", ["atkinson", "inter"]],
+        ["caps", "bool", false], ["picture_dim", "num", 0, 1, 0],
+        ["dialogs", "enum", ["plain", "large"]]
       ],
+      "private": ["card.cast", "cards", "seek", "figures", "caps", "picture_dim", "dialogs"],
       "button": [
         ["fill", "paint"], ["ink", "colour"], ["border", "line"],
         ["shape", "enum", ["round", "circle", "square"], null], ["r", "int", 0, 99, null],

@@ -22,6 +22,9 @@ void moy_ui_inst_free(moy_ui_inst_t *I) {
     for (int i = 0; i < MOY_UI_API_SPILLS; i++) {
         KEPT_FREE(I->spill[i]);
     }
+    for (int i = 0; i < MOY_UI_API_KEPTS; i++) {
+        KEPT_FREE(I->more[i]);
+    }
     KEPT_FREE(I->kept);
     KEPT_FREE(I->text);
     KEPT_FREE(I->blocks);
@@ -52,23 +55,43 @@ int mua_row_h(const moy_ui_ctx_t *c) {
     return metric(c->cls ? MOY_UI_M_ROW_STACK_DESK : MOY_UI_M_ROW_STACK) * c->fs;
 }
 
+static int large_unit(const moy_ui_ctx_t *c) {
+    return c->cls ? 2 : c->fs;
+}
+
 // A value row's height (an info, a link, a toggle, a slider, a cycle, a seg,
 // swatches, tabs), and a menu's row's: the stacked row's, MOY_UI_TAP_ROW at least under the board's tap
 // floor, as a list's rows are, so a card's rows keep one rhythm.
 int mua_vrow_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
-    int least = !c->tap ? 0 : c->tap_row ? c->tap_row : MOY_UI_TAP_ROW;
+    int least = c->large ? MOY_UI_LARGE_ROW * large_unit(c)
+                : !c->tap ? 0 : c->tap_row ? c->tap_row : MOY_UI_TAP_ROW;
     return h < least ? least : h;
 }
 
 // A button's and a field's height: the stacked row's, a finger's at least under the board's tap floor.
 int mua_ctl_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
+    if (c->large) {
+        int least = MOY_UI_LARGE_CTL * large_unit(c);
+        return h < least ? least : h;
+    }
     return c->tap && !c->cls && h < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
 }
 
 int moy_ui_api_seek_row(const moy_ui_ctx_t *c) {
-    return c->cls ? MOY_UI_SEEK_ROW_DESK : c->tap ? MOY_UI_SEEK_ROW_TAP : MOY_UI_SEEK_ROW;
+    return c->large ? MOY_UI_SEEK_ROW_TAP * (c->cls ? 2 : 1)
+           : c->cls ? MOY_UI_SEEK_ROW_DESK : c->tap ? MOY_UI_SEEK_ROW_TAP : MOY_UI_SEEK_ROW;
+}
+
+int moy_ui_api_large(moy_ui_ctx_t *c, int on) {
+    int was = c->large;
+    c->large = (uint8_t)(on != 0);
+    return was;
+}
+
+void moy_ui_api_still(moy_ui_ctx_t *c, int on) {
+    c->still = (uint8_t)(on != 0);
 }
 
 int mua_inside(moy_ui_box_t b, int x, int y) {
@@ -487,6 +510,98 @@ static void stops_turn(moy_ui_ctx_t *c) {
     c->n_cur = 0;
 }
 
+// -- the kept states past a context's own (moy_ui_ctx_t's more) ---------------------
+
+// A block of them, lent by its instance to one context at a time (owner, NULL lent to
+// none). One given to another context since takes its states with it: its owner's are new.
+struct mua_more {
+    const moy_ui_ctx_t *owner;
+    uint32_t used;                  // the instance's spill_used at the owner's last begin
+    moy_ui_keep_t k[MOY_UI_API_KEPT - MOY_UI_API_KEEP];
+};
+
+int mua_kept_n(const moy_ui_ctx_t *c) {
+    return c->more != NULL && c->more->owner == c ? MOY_UI_API_KEPT : MOY_UI_API_KEEP;
+}
+
+moy_ui_keep_t *mua_kept(const moy_ui_ctx_t *c, int i) {
+    return i < MOY_UI_API_KEEP ? (moy_ui_keep_t *)&c->keep[i] : &c->more->k[i - MOY_UI_API_KEEP];
+}
+
+// The index of state `k` of c's.
+static int8_t kept_at(const moy_ui_ctx_t *c, const moy_ui_keep_t *k) {
+    int i = 0;
+    while (mua_kept(c, i) != k) {
+        i++;
+    }
+    return (int8_t)i;
+}
+
+static void kept_return(moy_ui_inst_t *I, const moy_ui_ctx_t *c) {
+    for (int i = 0; i < MOY_UI_API_KEPTS; i++) {
+        if (I->more[i] != NULL && I->more[i]->owner == c) {
+            I->more[i]->owner = NULL;
+        }
+    }
+}
+
+// A block for context c, whose own states are all held: one lent to none, else a new one,
+// else the one whose context began least recently. 0: none could be had.
+static int kept_more(moy_ui_ctx_t *c) {
+    moy_ui_inst_t *I = c->inst;
+    struct mua_more *m = NULL, *old = NULL;
+    int empty = -1;
+    for (int i = 0; i < MOY_UI_API_KEPTS && m == NULL; i++) {
+        struct mua_more *b = I->more[i];
+        if (b == NULL) {
+            empty = empty < 0 ? i : empty;
+        } else if (b->owner == NULL) {
+            m = b;
+        } else if (old == NULL || b->used < old->used) {
+            old = b;
+        }
+    }
+    if (m == NULL && empty >= 0) {
+        m = I->more[empty] = (struct mua_more *)KEPT_ALLOC(I, sizeof(struct mua_more));
+    }
+    m = m != NULL ? m : old;
+    if (m == NULL) {
+        return 0;
+    }
+    memset(m->k, 0, sizeof(m->k));
+    m->owner = c;
+    m->used = ++I->spill_used;
+    c->more = m;
+    return 1;
+}
+
+// At a frame's begin: a state the frame before asked for stays, the rest go, and the block
+// goes back once it holds none.
+static void kept_turn(moy_ui_ctx_t *c) {
+    int n = mua_kept_n(c), far = 0;
+    c->more_gone = c->more == NULL || c->more->owner == c ? 0 : c->more_gone < 2 ? c->more_gone + 1 : 2;
+    for (int i = 0; i < n; i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
+        if (k->id && !k->seen) {
+            if (k->kind == MOY_UI_KEEP_FIELD) {
+                mua_edits_drop(c->inst, c, k->id);      // its edit goes with it
+            }
+            k->id = 0;
+        }
+        k->seen = 0;
+        far += i >= MOY_UI_API_KEEP && k->id != 0;
+    }
+    if (n > MOY_UI_API_KEEP) {
+        c->more->used = ++c->inst->spill_used;
+        if (!far) {
+            c->more->owner = NULL;
+        }
+    }
+    if (!far) {
+        c->more = NULL;
+    }
+}
+
 void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     if (I == NULL) {
         I = &s_main;
@@ -496,6 +611,7 @@ void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     mua_kept_drop(c);
     mua_edits_drop(I, c, 0);        // its fields' edits go with it
     stops_return(I, c);
+    kept_return(I, c);
     memset(c, 0, sizeof(*c));
     c->magic = MAGIC;
     c->inst = I;
@@ -857,8 +973,8 @@ static int step_order(const moy_ui_stop_t *v, int n, int from, int back) {
 
 moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
     moy_ui_keep_t *free_ = NULL;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == id) {
             k->seen = 1;
             return k;
@@ -870,10 +986,14 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
     if (!kind) {
         return NULL;
     }
+    if (free_ == NULL && mua_kept_n(c) == MOY_UI_API_KEEP && kept_more(c)) {
+        free_ = mua_kept(c, MOY_UI_API_KEEP);
+    }
     if (free_ == NULL) {
-        if (c->keep_lost < 0xff) {
+        if (c->keep_lost < 0xff && c->keep_last != id) {
             c->keep_lost++;             // drawn with no kept state: said once (moy_ui_api_lost)
         }
+        c->keep_last = id;
         return NULL;
     }
     memset(free_, 0, sizeof(*free_));
@@ -884,9 +1004,9 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
 }
 
 moy_ui_keep_t *mua_keep_of(moy_ui_ctx_t *c, uint32_t id) {
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        if (c->keep[i].id == id) {
-            return &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id == id) {
+            return mua_kept(c, i);
         }
     }
     return NULL;
@@ -1054,8 +1174,8 @@ static moy_ui_keep_t *view_holder(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n
     int ti = (int)(ts - v);
     moy_ui_keep_t *got = NULL;
     int32_t area = 0;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || k == t || (k->kd & (MOY_UI_KD_PAGE | MOY_UI_KD_TABLE)) != MOY_UI_KD_PAGE
             || (k->kd & (MOY_UI_KD_DRAWN | MOY_UI_KD_GEN | MOY_UI_KD_BAD))
                    != (MOY_UI_KD_DRAWN | MOY_UI_KD_GEN)
@@ -1121,8 +1241,8 @@ static void shift_plan(moy_ui_ctx_t *c, int owed, int over) {
     int moved = 0;
     int32_t area = -1;
     moy_ui_keep_t *best = NULL;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || !(k->kd & MOY_UI_KD_PAGE)) {
             continue;
         }
@@ -1313,8 +1433,8 @@ static void dialog_plan(moy_ui_ctx_t *c, int owed, int same) {
         || c->step_y || (p & (MOY_UI_P_LIVE | MOY_UI_P_EDGE | MOY_UI_P_MIDDLE))) {
         return;
     }
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        const moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        const moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id && (k->kd & MOY_UI_KD_PAGE) && k->scroll != k->drawn) {
             return;                     // its body scrolled
         }
@@ -1438,6 +1558,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->step_x = c->step_y = 0;
     c->dup = 0;
     c->lost = c->keep_lost = 0;
+    c->keep_last = 0;
     c->grp_open = c->grp_n = c->grp_any = 0;
     c->icon_slot = c->icon_glyph = c->row_slot = c->row_glyph = -1;
     c->icon_pic = c->row_pic = 0;
@@ -1502,15 +1623,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->inst->dims |= MOY_UI_DIMS_BEGUN;
     int was_held = (c->last_ptr & MOY_UI_P_LIVE) && (c->last_ptr & MOY_UI_P_HELD);
     memcpy(c->in, in, sizeof(c->in));
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        if (c->keep[i].id && !c->keep[i].seen) {
-            if (c->keep[i].kind == MOY_UI_KEEP_FIELD) {
-                mua_edits_drop(c->inst, c, c->keep[i].id);    // its edit goes with it
-            }
-            c->keep[i].id = 0;
-        }
-        c->keep[i].seen = 0;
-    }
+    kept_turn(c);
     stops_turn(c);
     c->bey_pg = NO_PAGE;
     c->bey_gap = 0;
@@ -1536,6 +1649,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->elsewhere = (uint8_t)((flags & MOY_UI_ELSEWHERE) ? 1 : 0);
     c->tap = (uint8_t)((flags & MOY_UI_TAP) ? 1 : 0);
     c->tap_row = 0;
+    c->large = c->still = 0;
     if (c->elsewhere) {
         // the keys another surface's (the shell's bar): no stop holds focus, and the one that
         // held it takes it back when they come back while it still draws
@@ -1560,6 +1674,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int settled = 1;
     int owed_last = c->owe;
     int over_last = c->fl.dirty;
+    c->host.drew_over = (uint8_t)(over_last != 0);
     int moved = 0;
     int dt = in[MOY_UI_IN_DT];
     c->clock += dt > 0 ? dt : 0;
@@ -1957,9 +2072,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     // A drag's direction is decided once, when it first passes the slop: a
     // mostly-vertical one scrolls the page from any row, a slider's and a
     // stepper's included; a mostly-horizontal one on a slider drags its knob.
-    int p = in[MOY_UI_IN_PTR];
-    int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
+    mua_pan_tick(c, dt);
     int x = in[MOY_UI_IN_X], y = in[MOY_UI_IN_Y];
+    int p = mua_pan_late(c, in[MOY_UI_IN_PTR], &x, &y);
+    int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
     int slop = 4 * c->fs;
     if (live && (p & MOY_UI_P_EDGE)) {
         if (c->modal && c->pop.prev.w > 0 && !mua_inside(c->pop.prev, x, y)) {
@@ -1983,6 +2099,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 }
             }
         }
+        if (c->pan.late == 2) {
+            c->press = 0;           // ...nor one that caught a page's glide
+        }
+        c->pan.late = 0;
         c->press_x = (int16_t)x;
         c->press_y = c->drag_y = (int16_t)y;
         c->gesture = 1;
@@ -2024,10 +2144,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 if (k != NULL) {
                     moy_ui_scroll_drag_start(&k->sc, c->press_x);
                 }
+            } else if (!keep_lr && down < 0 && dx > slop && dx > dy && mua_pan_can(c, x - c->press_x)) {
+                mua_pan_take(c, x);
+                c->gesture = 4;         // the page goes along (THE PAGES' SLIDE)
+                c->press = 0;
+                c->twin_at.w = 0;
             } else if (keep_lr && dx > slop && dx > dy) {
                 c->gesture = 3;         // a slider's knob follows it; a stepper's release taps
                 settled = 0;
-            } else if (dy > slop || down >= 0) {
+            } else if ((dy > slop && !(c->swipes && dx > dy)) || down >= 0) {
                 int dir = y < c->press_y ? 1 : (y > c->press_y ? -1 : 0);
                 int pg = down >= 0 ? down : page_scroll_at(c, v, n, c->press_x, c->press_y, 0, dir);
                 c->drag_page = pg >= 0 ? v[pg].id : 0;
@@ -2039,6 +2164,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                     moy_ui_scroll_drag_start(&k->sc, c->drag_y);
                 }
             }
+        }
+        if (c->gesture == 4) {
+            mua_pan_move(c, x, dt);
         }
         if (c->gesture == 2 && c->drag_page) {
             // the page follows the finger; every sample, a still one too,
@@ -2071,6 +2199,20 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 moy_ui_scroll_drag_end(&k->sc, k->scroll, content, extent);
             } else if (k != NULL) {
                 k->sc.flags &= ~MOY_UI_SCROLL_DRAG;
+            }
+        }
+        if (c->gesture == 4) {
+            mua_pan_let(c);
+        }
+        if (c->gesture == 1 && c->swipes && live) {
+            int h = c->press ? mua_find(v, n, c->press) : -1;
+            int own = h >= 0 && ((v[h].flags & (STOP_HOLD | STOP_KEEP_LR))
+                                 || (v[h].part && v[h].page == NO_PAGE));
+            int dx = x - c->press_x;
+            if (!own && moy_ui_swipe(dx, y - c->press_y, c->fs)) {
+                c->swiped = dx < 0 ? 1 : 2;
+                c->press = 0;
+                c->twin_at.w = 0;
             }
         }
         if (c->gesture != 2 && c->twin_at.w > 0 && live && mua_inside(c->twin_at, x, y)) {
@@ -2224,8 +2366,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->reveal_id = 0;
     // Every page's motion steps on the frame's clock; with none, it lands. A carousel that
     // a step or a tap re-aims this frame takes its one step from where it is, in its pass.
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || !moy_ui_scroll_moving(&k->sc)
             || (k->car && ((c->focus == k->id && (c->step_x || c->step_y)) || c->act == k->id))) {
             continue;
@@ -2252,7 +2394,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         moved = 1;
     }
     c->moved = (uint8_t)moved;
-    c->settled = (uint8_t)settled;
+    c->settled = (uint8_t)(settled && !c->pan.state && !c->pan.late);
     c->owed = (uint8_t)(owed_last != 0);
     c->idle_was = c->idle;
     c->idle = c->gesture == 2 || (c->gesture == 1 && !c->press) ? c->gesture : 0;
@@ -2276,7 +2418,7 @@ int mua_ground_of(const moy_ui_ctx_t *c) {
 }
 
 moy_ui_keep_t *mua_page_keep(moy_ui_ctx_t *c) {
-    return c->page_keep >= 0 ? &c->keep[c->page_keep] : NULL;
+    return c->page_keep >= 0 && c->page_keep < mua_kept_n(c) ? mua_kept(c, c->page_keep) : NULL;
 }
 
 // A row of an open popover's body laid out at `t`, `h` tall, where the
@@ -2789,7 +2931,11 @@ int mua_clip_row(moy_ui_ctx_t *c, clip_t *k, const moy_ui_sink_t *s, moy_ui_box_
         over_band(c, s, b, stacked, in);
     }
     if (!mua_armed(c)) {
-        return stacked ? mua_clip_in(k, s, in) : 1;
+        if (!stacked || mua_clip_in(k, s, in)) {
+            return 1;
+        }
+        mua_clip_out(k);            // none of it shows in the clip the canvas holds
+        return 0;
     }
     if (c->fl.mute && c->fl.stage == 1) {
         return 0;                   // a dialog unlike the one planned draws nothing
@@ -2850,7 +2996,7 @@ void mua_band(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int stack
     // says the rows run on, and a rule there reads as a second foot line
     int foot = c->page.y + c->page.h;
     int cut = b.y + b.h > foot && b.y >= foot - FADE_H * c->fs;
-    moy_ui_group_band(s, mua_card_of(c), b, c->grp_first || cut, c->fs, mua_card_flags(c));
+    moy_ui_group_band(s, mua_card_of(c), b, c->grp_first ? 1 : cut ? 2 : 0, c->fs, mua_card_flags(c));
 }
 
 static int ring_reach(const moy_ui_ctx_t *c);
@@ -3244,6 +3390,9 @@ static int mua_beyond(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags) {
 }
 
 int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_span_t name) {
+    if (c->still) {
+        return -1;
+    }
     int bey = mua_beyond(c, id, b, flags);
     for (int i = 0; i < c->n_cur; i++) {
         if (c->cur[i].id == id && !(c->cur[i].flags & STOP_PAGE)) {
@@ -3722,6 +3871,22 @@ void mua_table_floor(moy_ui_ctx_t *c, int base, int rh, int was, int was_mark, i
     c->fl.early = (uint8_t)floor_reach(c, 0, 0, base, rh, pic);
 }
 
+// Whether a stop this pass drew before R opened reaches into R with its marks where the floor then
+// held none of R for it to draw through.
+static int cut_reach(const moy_ui_ctx_t *c) {
+    int reach = mua_mark_room(c);
+    for (int i = 0; i < c->n_cur; i++) {
+        const moy_ui_stop_t *v = &c->cur[i];
+        moy_ui_box_t b = {(int16_t)(v->b.x - reach), (int16_t)(v->b.y - reach),
+                          (int16_t)(v->b.w + 2 * reach), (int16_t)(v->b.h + 2 * reach)};
+        if ((v->st & MARKS) && !(v->flags & STOP_PAGE) && mua_rc_meets(mua_rc_of(b), mua_rc_of(c->sh.r))
+            && !mua_floor_holds(c, b)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void floor_open(moy_ui_ctx_t *c, const moy_ui_keep_t *k, moy_ui_box_t ct, int scroll,
                        const moy_ui_over_t *o, moy_ui_box_t outer) {
     moy_ui_box_t r = c->sh.r;
@@ -3738,6 +3903,10 @@ static void floor_open(moy_ui_ctx_t *c, const moy_ui_keep_t *k, moy_ui_box_t ct,
         || ct.x != r.x || ct.y != r.y || ct.w != r.w || ct.h != r.h
         || scroll - k->drawn != -dy || c->fl.p0 + c->fl.pn > c->n_prev) {
         c->fl.unlike = 1;
+        if (cut_reach(c)) {
+            c->fl.dirty = 1;        // it is grounded over: the next frame draws whole
+            c->owe = 1;
+        }
         mua_floor_rows(c, top, foot, 1);
         return;
     }
@@ -3789,7 +3958,7 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
         k->rest = (uint8_t)(follow && k->scroll >= most);
         c->scroll = (int16_t)k->scroll;
         k->rows = 0;
-        c->page_keep = (int8_t)(k - c->keep);
+        c->page_keep = kept_at(c, k);
         if (mua_armed(c) && c->fl.stage == 0 && id == c->sh.id) {
             moy_ui_box_t r = ct;
             r.h = (int16_t)(r.h - foot);
@@ -3822,6 +3991,24 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
     }
 }
 
+// Whether R, its stops now cur[s0..s0+sn), lost one of its tail: one the last frame drew after
+// what is now R's last, which the move left in R's view. One the move took out of the view stands
+// in no frame's stops, and nothing lies where it was.
+static int tail_gone(const moy_ui_ctx_t *c, int s0, int sn) {
+    if (c->sh.in_id || c->sh.dlg) {
+        return 1;
+    }
+    const moy_ui_stop_t *p = &c->prev[c->fl.p0];
+    int j = c->fl.pn - 1, foot = r_foot(c);
+    for (; j >= 0 && (sn <= 0 || p[j].id != c->cur[s0 + sn - 1].id); j--) {
+        int y = p[j].b.y + c->sh.dy;
+        if (y < foot && y + p[j].b.h > c->sh.r.y) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // The open page is done (its nest closes, ui.end, the next page): what it
 // holds, for the next frame's plan -- the stops drawn in it and whether any
 // is one no shift may move: a stop ui.at placed, a table's or a part's
@@ -3847,7 +4034,7 @@ void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     int bad = 0, at = 0, owed = 0;
     for (int i = s0; i < c->n_cur; i++) {
         uint16_t f = c->cur[i].flags;
-        at |= (f & STOP_AT) != 0;
+        at |= (f & STOP_AT) && !c->cur[i].cut;      // (placed in the page's flow, it moves with it)
         if ((f & STOP_PIC) && !(f & STOP_GEN)) {
             bad |= !(f & STOP_GRID);
             owed = 1;
@@ -3856,7 +4043,7 @@ void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     if (mua_armed(c) && c->fl.stage == 1 && k->id == c->sh.id) {
         int cn = c->sh.in_id ? in_count(c, &c->cur[s0], sn) : sn;
         int pn = c->sh.in_id ? in_count(c, &c->prev[c->fl.p0], c->fl.pn) : c->fl.pn;
-        if (!c->fl.unlike && !c->fl.mute && cn < pn) {
+        if (!c->fl.unlike && !c->fl.mute && cn < pn && tail_gone(c, s0, sn)) {
             int y = sn > 0 ? c->cur[c->n_cur - 1].b.y + c->cur[c->n_cur - 1].b.h
                            : (c->sh.dlg ? c->page.y : c->sh.r.y);
             if (c->sh.dlg) {
@@ -3954,12 +4141,12 @@ void moy_ui_api_page(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t titl
     }
 }
 
-int moy_ui_api_page_again(moy_ui_ctx_t *c) {
+int moy_ui_api_page_again(moy_ui_ctx_t *c, int laid) {
     moy_ui_keep_t *k = mua_page_keep(c);
     if (c->n_nest != 0 || k == NULL || c->page_stop == NO_PAGE) {
         return 0;
     }
-    int again = 0;
+    int again = laid;
     if (c->scroll > 0) {
         // where the next frame's page opens its scroll (open_page): the rows it holds now,
         // less what shows of them (the page less what its docks took this pass, k->foot)
@@ -4358,6 +4545,10 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
             }
             moy_ui_bar_item(s, ib, fl, &bt);
         } else {
+            if (s->night) {
+                bt.colors[0] = 0;
+                bt.colors[1] = bt.colors[2] = MOY_UI_NIGHT_DIM;
+            }
             moy_ui_button(s, b, kid, fl, mua_interact(st), &bt, MOY_UI_PHASE_ALL);
             if (stacked && c->grp_open) {
                 // where it is the group's last row, it is drawn again over
@@ -4538,7 +4729,7 @@ void moy_ui_api_gap(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
         b.h = (int16_t)h;
         clip_t k;
         EACH_ROW(c, k, s, b, 1, c->page) {
-            moy_ui_group_band(s, mua_card_of(c), b, 1, c->fs, mua_card_flags(c));
+            moy_ui_group_band(s, mua_card_of(c), b, 2, c->fs, mua_card_flags(c));
             mua_clip_out(&k);
         }
     }
@@ -4631,6 +4822,21 @@ static int twin_put(moy_ui_ctx_t *c, moy_ui_box_t b, int st) {
 
 void moy_ui_api_twin(moy_ui_ctx_t *c) {
     c->twin_next = 1;
+}
+
+int moy_ui_swipe(int dx, int dy, int fs) {
+    dx = dx < 0 ? -dx : dx;
+    return dx >= 40 * fs && dx >= 2 * (dy < 0 ? -dy : dy);
+}
+
+void moy_ui_api_swipes(moy_ui_ctx_t *c, int on) {
+    c->swipes = (uint8_t)(on & 3);
+}
+
+int moy_ui_api_swiped(moy_ui_ctx_t *c) {
+    int s = c->swiped;
+    c->swiped = 0;
+    return s == 1 ? -1 : s == 2 ? 1 : 0;
 }
 
 int moy_ui_api_twin_taken(moy_ui_ctx_t *c) {
@@ -5074,6 +5280,10 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
     if (c->tap && rh < MOY_UI_TAP_ROW) {
         rh = MOY_UI_TAP_ROW;        // a row a finger aims at meets the board's floor
     }
+    if (c->large) {
+        int least = two ? MOY_UI_LARGE_ROW2 * large_unit(c) : mua_vrow_h(c);
+        rh = rh < least ? least : rh;
+    }
     int placed = c->has_at;
     if (label.n && !placed) {
         moy_ui_api_label(c, s, label, NULL);
@@ -5233,6 +5443,9 @@ int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int rh = moy_ui_row2_h(c->fs, pflags);
     if (c->tap && rh < MOY_UI_TAP_ROW) {
         rh = MOY_UI_TAP_ROW;
+    }
+    if (c->large && rh < MOY_UI_LARGE_ROW2 * large_unit(c)) {
+        rh = MOY_UI_LARGE_ROW2 * large_unit(c);
     }
     int stacked;
     moy_ui_box_t b = mua_place(c, rh, &stacked);
@@ -6119,6 +6332,21 @@ int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]) {
     return 1;
 }
 
+int moy_ui_api_overfull(const moy_ui_ctx_t *c) {
+    if (c->more_gone > 1) {
+        return MOY_UI_KEPT_TAKEN;
+    }
+    if (c->keep_lost == 0) {
+        return 0;
+    }
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id == 0 || !mua_kept(c, i)->seen) {
+            return 0;                   // the frame before's: the next begin lets it go
+        }
+    }
+    return mua_kept_n(c) == MOY_UI_API_KEEP ? MOY_UI_KEPT_NONE : MOY_UI_API_KEPT + c->keep_lost;
+}
+
 int moy_ui_api_lost(moy_ui_ctx_t *c) {
     if (c->lost == c->lost_told && c->keep_lost == c->keep_lost_told) {
         return 0;
@@ -6333,6 +6561,14 @@ int32_t moy_ui_api_scroll_y(const moy_ui_ctx_t *c, moy_ui_span_t id) {
     }
     const moy_ui_keep_t *k = mua_keep_of((moy_ui_ctx_t *)c, mua_hash(id.p, id.n, SCROLL_SALT));
     return k != NULL ? k->scroll : 0;
+}
+
+int32_t moy_ui_api_scroll_rows(const moy_ui_ctx_t *c, moy_ui_span_t id) {
+    if (c == NULL || id.n == 0) {
+        return 0;
+    }
+    const moy_ui_keep_t *k = mua_keep_of((moy_ui_ctx_t *)c, mua_hash(id.p, id.n, SCROLL_SALT));
+    return k != NULL ? k->rows : 0;
 }
 
 void moy_ui_api_scroll_to(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t y) {

@@ -100,6 +100,8 @@ int moy_ui_run_way_taken(void);
 // The title of the top page of the run's frame drawn last
 // (moy_ui_api_page_title), NULL with no run open.
 const char *moy_ui_run_page_title(void);
+// Whether that page stands without the host's bar (moy_ui_api_page_barless), 0 with no run open.
+int moy_ui_run_page_barless(void);
 // The engine whose page the run's frame drew, and how it answers its band's
 // hints (uit_hints' shape): the UI tree's run frame names it each frame
 // (moy_uitree_run.c), and moy_ui_run_hints asks it only when called.
@@ -157,6 +159,11 @@ int moy_ui_run_changed(int32_t out[8]);
 // before drew it, under the theme it has now: a frame that shows nothing new
 // may stand (moy_ui_api_host_rest).
 int moy_ui_run_holds(void);
+// The pages' slide (moy_ui_api.h's THE PAGES' SLIDE) of the run's page: whether the console can
+// show one in the next frame begun, and moy_ui_api_pan's answer (0 with no run open).
+void moy_ui_run_pans(int on);
+int moy_ui_run_pan(int32_t out[7]);
+moy_ui_ctx_t *moy_ui_run_now(void);             // the run's context, NULL with no run open
 // What the run's page shows moved since its last frame drew (a state written on
 // a tick that draws nothing): the frame begun next shows it.
 void moy_ui_run_moved(void);
@@ -180,5 +187,9 @@ void moy_ui_run_inks(const int16_t ink[3]);
 typedef int (*moy_ui_run_fn)(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t surface,
                              int32_t face);
 int moy_ui_run_with(void *target, moy_ui_run_fn fn, void *ud);
+
+// Where the run's frame lies: 1 on a desk, else 0, and its content rect's
+// size into `size`. 0, 0 and 0 where no run is open.
+int moy_ui_run_place(int32_t size[2]);
 
 #endif // MOY_UI_RUN_H

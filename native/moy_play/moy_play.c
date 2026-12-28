@@ -1973,6 +1973,8 @@ size_t moy_play_state_json(char *o, size_t n) {
 #pragma weak moy_log_write
 #pragma weak moy_log_set_current
 #pragma weak moy_lease_sweep
+#include "moy_dev.h"
+#pragma weak moy_dev_sweep
 #pragma weak moy_vmq_drop
 #pragma weak moy_super_forget
 
@@ -2070,11 +2072,14 @@ static void sweep(uint32_t pid) {
         arm("");                        // the board survived it
         s_named = 0u;
     }
+    if (moy_dev_sweep != NULL) {
+        moy_dev_sweep(pid);             // ahead of its leases: a WebSocket's goodbye needs the radio
+    }
     if (moy_lease_sweep != NULL) {
         moy_lease_sweep(pid);
     }
     if (moy_evq_close != NULL) {
-        moy_evq_close(pid);             // its device handles with its queue
+        moy_evq_close(pid);
     }
     if (moy_vmq_drop != NULL) {
         moy_vmq_drop(pid);

@@ -18,7 +18,7 @@ a notice rather than a boot failure when it cannot be built:
 The WiFi service itself is `make_wifi`, which the core wiring takes.
 """
 
-from device_wifi import autoconnect_wifi
+from device_wifi import autoconnect_wifi, keep_saved
 import device_wifi
 
 
@@ -83,6 +83,7 @@ def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
     # The network Get Carts fetches indexes and carts through (#124), over the
     # kernel's client; the app takes its own radio lease.
     ws.cart_net = CartNet(ws.wifi, autoconnect_wifi)
+    keep_saved(ws.wifi)
     # The browser console add-on (runtime/carts/web_addon.py): the release's own
     # index beside the update manifest is one more Get Carts reads; an update
     # installs the add-on its new image names from it before the reboot

@@ -872,8 +872,8 @@ bool moy_play_stop_forced(void);
 // (moy_log_set_current, saved and put back) stays the caller's own.
 //
 // A RUN'S END (`close`): its row goes, the front with it, and the C half of a
-// process's end sweep runs -- its leases dropped (moy_lease_sweep), its event
-// queue closed with its device handles (moy_evq_close, moy_dev_sweep), its
+// process's end sweep runs -- its device handles closed (moy_dev_sweep), its
+// leases dropped (moy_lease_sweep), its event queue closed (moy_evq_close), its
 // queued VM calls dropped (moy_vmq_drop) and its supervisor's wake forgotten
 // (moy_super_forget). Any process's end runs the sweep through it, a service's
 // or a command's as well as a run's (a pid with no row sweeps and logs

@@ -157,6 +157,9 @@ class Run:
         # pixels. No host strip is drawn on it; the window's title strip is
         # the way out.
         self.app_window_canvas = False
+        # Whether the page its app shows has the console's bar off
+        # (`ui.page(bar=False)`): the bar's rows take the page's ground.
+        self.barless = False
         self.fat_cart = None        # #66 live-set diet: the one rehydrated cart
         # Its Python cart's verbs, bound at its first launch and pointed at
         # each launch's world (cart_api.make_api); None before one.
@@ -367,6 +370,11 @@ class Procs:
             return False
         ed = ws.built("editor_app")
         return ed is None or ed.project is not ws.run.project
+
+    def keeps(self):
+        """Nothing in front is lost by another run coming over it: no live
+        run is there, or it can join the running set."""
+        return not self._front_live() or self._detachable()
 
     def running(self):
         """The running set as admission counts it, oldest first as the

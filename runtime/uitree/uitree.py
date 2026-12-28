@@ -1568,10 +1568,11 @@ class Node:
 _C = {"shown": "cond"}
 SCHEMA = {
     "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
-             "rect": "ints"},
-    "group": dict(_C, caption="text", close="action0", look="lit", gap="int"),
+             "rect": "ints", "beside": "lit", "bar": "lit"},
+    "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit",
+                  image="image"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
-                  lines="lit", align="lit", scale="int", w="int"),
+                  lines="lit", align="lit", scale="int", w="int", tag="lit", look="lit"),
     "rule": dict(_C),
     "note": dict(_C, icon="text", lines="texts"),
     "bubble": dict(_C, text="text", side="text", head="text", status="text", signal="int", tone="text",
@@ -1632,7 +1633,7 @@ SCHEMA = {
     "panes": dict(_C, dir="choice", gap="lit", size="lit", start="lit", min="lit", grow="lit",
                   focused="lit", grown="lit"),
     "pane": dict(_C, title="text", icon="text", size="lit", start="lit", min="lit", grow="lit",
-                 tabs="lit", labels="lit", offered="conds", head="lit"),
+                 tabs="lit", labels="lit", offered="conds", head="lit", still="lit"),
     "text_editor": dict(_C, find="lit", find_on="cond", marks="lit", gutter="cond", focus="cond", look="lit"),
     "slot": dict(_C, min="lit"),
     "row": dict(_C, close="action0", gap="int", pad="int", mid="lit", grow="lit", wrap="lit"),
@@ -1802,7 +1803,12 @@ def page(title, **p):
     (`ui.push(page, row)`): the push writes it, and the Back onto the page
     writes it again while that row stands. A game's page pauses the game
     under it, or with `world="run"` paints over its frames in `rect=` (x, y,
-    w, h) and takes no input; `back=False` holds it against B."""
+    w, h) and takes no input; `back=False` holds it against B. `beside=`
+    names the page functions left and right of this one, (LEFT, RIGHT),
+    None where a side has none: on a console that slides pages, the finger
+    takes the page to them (role:swipe_left, role:swipe_right), and so does
+    a push of one. `bar=False`: the console's bar is off while the
+    page is the top one, where its app has the whole glass."""
     b = _b()
     where = _caller()
     if b.stack:
@@ -1813,10 +1819,27 @@ def page(title, **p):
                       expected="a ui.row_of state the push writes",
                       found=str(_st()._t[arg]) if isinstance(arg, str) and arg in _st()._t else "undeclared",
                       fix="arg= naming a row_of of the pushed row's model")
-    return _node("page", "page", dict(p, title=title), where)
+    n = _node("page", "page", dict(p, title=title), where)
+    by = p.get("beside")
+    if by is not None:
+        if not isinstance(by, tuple) or len(by) != 2 or not all(f is None or callable(f) for f in by):
+            raise UIError("P01", "the page %r's beside=%r names no two pages" % (title, by), where=where,
+                          expected="(LEFT, RIGHT), each a page function or None", fix="beside=(None, house)")
+        n.src["beside"] = n.l["beside"] = "\n".join([_page_name(f) for f in (b.pages[-1],) + by])
+    return n
+
+
+def _page_name(f):
+    """A page function's name, "" for none."""
+    return "" if f is None else getattr(f, "__name__", "page")
 
 
 def group(caption="", **p):
+    """A column of rows under its caption: `look="card"` on a card, `"rules"`
+    ruled apart; `image=` a state naming a picture drawn under it;
+    `size="large"` its rows and controls a finger's size from
+    standing and its words a type role up; `pad=` its own margin; `align=`
+    where a column shorter than its split's cell lies."""
     return _node("group", None, dict(p, caption=caption), _caller())
 
 
@@ -2441,7 +2464,8 @@ def pane(key, **p):
     whose ui.switch is its body, labels= that enum's table; its header
     shows them, offered= a condition a value (a value whose condition fails
     has no tab; a pane left with none is not shown). head=False: no header,
-    the body is the pane's whole rect."""
+    the body is the pane's whole rect. still=True: its body is a picture of
+    itself, no control in it a stop, so a press takes hold of the pane."""
     where = _caller()
     _sized("pane", key, p, where)
     if p.get("size") is None and not p.get("grow"):
@@ -2545,7 +2569,10 @@ def push(build, row=None):
         a.page_rows = {}
     a.page_rows[len(a.pages)] = (row, _caller())
     a.arg_due = "push"
-    a.openers = getattr(a, "openers", []) + [getattr(a, "fired_id", None)]
+    opener = getattr(a, "fired_id", None)
+    if a.want_focus is not None and a.focus_at is None:     # a page popped just now: its opener's, on the page under both
+        opener, a.want_focus = a.want_focus, None
+    a.openers = getattr(a, "openers", []) + [opener]
     a.shown_due = True
     _trace("page", "push", "page %d, opened from %r" % (len(a.pages), a.openers[-1]))
     a.root = None
@@ -2929,16 +2956,16 @@ class Pictures:
         puts[0] += 1
         gen[key] = puts[0]
         a = _NOW.app
-        if getattr(a, "pics", None) is not None and a.pics.forget_own(key):
-            a.pics_let_go()
+        if getattr(a, "pics", None) is not None:
+            a.pics.forget_own(key)
 
     def drop(self, key):
         src, gen, _puts = self._held("drop", key)
         src.pop(key, None)
         gen.pop(key, None)
         a = _NOW.app
-        if getattr(a, "pics", None) is not None and a.pics.forget_own(key):
-            a.pics_let_go()
+        if getattr(a, "pics", None) is not None:
+            a.pics.forget_own(key)
 
     def changed(self, path):
         """The store file `image.store(path)` names was written since the
@@ -2949,8 +2976,8 @@ class Pictures:
                           fix='pictures.changed("drawings/Cat")')
         self.store_gen[path] = self.store_gen.get(path, 0) + 1
         a = _NOW.app
-        if a is not None and getattr(a, "pics", None) is not None and a.pics.forget_store(path):
-            a.pics_let_go()
+        if a is not None and getattr(a, "pics", None) is not None:
+            a.pics.forget_store(path)
 
 
 pictures = Pictures()

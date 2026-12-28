@@ -150,6 +150,20 @@ function moybyte.key_make(...) end
 function moybyte.key_public(...) end
 --- moybyte.key_shared(name: str, peer: str): the row moybyte.key_shared
 function moybyte.key_shared(...) end
+--- moybyte.secret_set(name: str, address: str, header: bytes): the row moybyte.secret_set
+function moybyte.secret_set(...) end
+--- moybyte.secret_has(name: str): the row moybyte.secret_has
+function moybyte.secret_has(...) end
+--- moybyte.lit(): the row moybyte.lit
+function moybyte.lit(...) end
+--- moybyte.installed(): the row moybyte.installed; needs installed
+function moybyte.installed(...) end
+--- moybyte.cover(id: str): the row moybyte.cover; needs installed
+function moybyte.cover(...) end
+--- moybyte.idle(): the row moybyte.idle
+function moybyte.idle(...) end
+--- moybyte.front(): the row moybyte.front; needs front
+function moybyte.front(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby
@@ -255,8 +269,12 @@ function moybyte.leds.brightness(level) end
 --- moybyte.http: the device, nil where the board has none; needs http
 moybyte.http = {}
 function moybyte.http.get(url, cap) end
-function moybyte.http.stream(url, window, start) end
+function moybyte.http.stream(url, window, start, secret) end
+function moybyte.http.request(url, method, headers, body, cap, secret) end
 function moybyte.http.tls(...) end
+--- moybyte.socket: the device, nil where the board has none; needs http
+moybyte.socket = {}
+function moybyte.socket.open(url, first, cap, secret) end
 --- moybyte.media: the device, nil where the board has none; needs media or media:url
 moybyte.media = {}
 function moybyte.media.play(src) end

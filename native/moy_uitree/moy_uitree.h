@@ -94,7 +94,10 @@ enum { UIT_A_HOOK = 1, UIT_A_ROLE_CONFIRM = 2, UIT_A_ROLE_BACK = 4, UIT_A_ROW = 
        UIT_A_ROLE_MENU = 512,    // the menu role: the menu of the focused row (a right click's, a pad's X)
        // the verbs' roles, whose keys the engine binds per input (uit_role_keys)
        UIT_A_ROLE_RENAME = 1024, UIT_A_ROLE_NEW = 2048, UIT_A_ROLE_DUPLICATE = 4096,
-       UIT_A_ROLE_DELETE = 8192, UIT_A_ROLE_SEARCH = 16384 };
+       UIT_A_ROLE_DELETE = 8192, UIT_A_ROLE_SEARCH = 16384,
+       // a finger's swipe to a side over the page (moy_ui_api_swipes)
+       UIT_A_SWIPE_LEFT = 32768, UIT_A_SWIPE_RIGHT = 65536 };
+#define UIT_SWIPE_SHIFT 15
 
 typedef struct uit uit_t;
 
@@ -493,6 +496,8 @@ void uit_run_over(const uit_t *e, void *target);
 // (UIT_F_BACK: a page under the top one, a dialog, a popover, a pane grown,
 // the back role): 1 once, then 0. The front steps back before its next frame.
 int uit_run_backed(void);
+// Where the run's frame lies (moy_ui_run_place): 1 on a desk, its room's size.
+int uit_run_place(int32_t size[2]);
 // The front's canvas took this tick's keys (its keys= while it holds focus):
 // the run's next frame sees none of them (moy_ui_run_keys_taken).
 void uit_run_keys_taken(void);
@@ -506,6 +511,15 @@ void uit_run_moved(void);
 // before a first frame, after an open, a build or a close, and after the frame that showed a
 // change: a page lays out by what its frame before measured.
 int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input);
+// THE PAGES' SLIDE (moy_ui_api.h's). A page's `beside` prop is "NAME\nLEFT\nRIGHT": its own name and
+// its neighbours', either empty. Whether the page the store holds is on its way to the one beside
+// it, `next` the page the front shows now (NULL: the store's own): UIT_SLIDES_ON where it moves, by
+// a finger or because `next` is its neighbour, which asks for the slide by the clock, so `next` is
+// not touched yet; UIT_SLIDES_IN where it has landed and `next` has a frame's step to be made in,
+// its build or its lowering, the frame drawing neither. 0: the front's frame is its page's.
+enum { UIT_SLIDES_ON = 1, UIT_SLIDES_IN };
+int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next);
+int uit_run_slides(uit_t *e, const char *next);     // the run's
 // Whether the page has a frame to draw though no input comes: what it shows moved since its last
 // frame, or that frame owes the next.
 int uit_due(uit_t *e);
@@ -575,11 +589,11 @@ void uit_pics_budget(uit_t *e, uint32_t budget);
 void uit_pics_lender(uit_t *e, uint32_t gen);
 // Whether a picture the last frame showed is owed (the page is not quiet until it shows them).
 int uit_pics_owed(const uit_t *e);
-// The idle step: the first owed picture found and decoded, or failed. 1 where one landed (every
-// gen moves, uit_pics_moved), else 0.
+// The idle step: the first owed picture found and decoded, or failed. 1 where one landed, else 0.
+// Where the page shows nothing else new, its next frame draws the picture's place alone.
 int uit_pics_step(uit_t *e);
-// Picture `pic`'s source moved (a put, a drop, a store file written): its pixels and its failure
-// go and its gen moves. Whether it held any (every gen then moves).
+// Picture `pic`'s source moved (a put, a drop, a store file written): its failure goes, its gen
+// moves, and the pixels it holds show until the step has the new ones. Whether it held any.
 int uit_pics_changed(uit_t *e, const char *pic, size_t n);
 // What a frame does for picture `pic` at w x h outside one: 1 where the body holds it, else 0 and
 // it is owed (a test's, a recorder's).

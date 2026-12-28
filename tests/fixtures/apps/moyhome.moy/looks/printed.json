@@ -1,0 +1,164 @@
+{
+ "format": 2,
+ "name": "printed",
+ "colors": {
+  "light": {
+   "panel": "#f4f0e4",
+   "edge": "#181818",
+   "title": "#f4f0e4",
+   "title_ink": "#181818",
+   "accent": "#d0402c",
+   "hilite": "#d0402c",
+   "dim": "#d9d3c7",
+   "desktop": "#f4f0e4",
+   "desktop_pattern": "#181818",
+   "surface": "#f4f0e4",
+   "surface_alt": "#d9d3c7",
+   "ink": "#181818",
+   "ink_dim": "#66625c",
+   "border": "#181818",
+   "selection": "#d0402c",
+   "selection_ink": "#f7f3ea",
+   "focus": "#181818",
+   "bar": "#f4f0e4",
+   "bar_edge": "#181818",
+   "chrome_ink": "#181818",
+   "chrome_ink_dim": "#66625c",
+   "title_active": "#f4f0e4",
+   "title_inactive": "#f4f0e4",
+   "shade_hi": "#f4f0e4",
+   "shade_lo": "#d9d3c7",
+   "shade_dark": "#181818",
+   "ink_accent": "#d0402c",
+   "value": "#d0402c",
+   "value_ink": "#f7f3ea",
+   "sunk": "#d9d3c7",
+   "danger": "#c4331f",
+   "surface_light": true,
+   "bar_light": true,
+   "band_light": true
+  },
+  "dark": {
+   "panel": "#101010",
+   "edge": "#3c372f",
+   "title": "#101010",
+   "title_ink": "#c3b498",
+   "accent": "#8f3527",
+   "hilite": "#8f3527",
+   "dim": "#282420",
+   "desktop": "#101010",
+   "desktop_pattern": "#3c372f",
+   "surface": "#101010",
+   "surface_alt": "#282420",
+   "ink": "#c3b498",
+   "ink_dim": "#7b7263",
+   "border": "#3c372f",
+   "selection": "#8f3527",
+   "selection_ink": "#d8c9ac",
+   "focus": "#c3b498",
+   "bar": "#101010",
+   "bar_edge": "#3c372f",
+   "chrome_ink": "#c3b498",
+   "chrome_ink_dim": "#7b7263",
+   "title_active": "#101010",
+   "title_inactive": "#101010",
+   "shade_hi": "#101010",
+   "shade_lo": "#282420",
+   "shade_dark": "#3c372f",
+   "ink_accent": "#8f3527",
+   "value": "#8f3527",
+   "value_ink": "#d8c9ac",
+   "sunk": "#282420",
+   "danger": "#a8463a",
+   "surface_light": false,
+   "bar_light": false,
+   "band_light": false
+  }
+ },
+ "look": {
+  "fam": "inter",
+  "card_r": 0,
+  "key_r": 1,
+  "win_r": 0,
+  "tile_r": 0,
+  "shadow": null,
+  "accents": false,
+  "cards": "rules",
+  "seek": "ruler",
+  "figures": "inter",
+  "dialogs": "large",
+  "caps": true,
+  "icons": {
+   "kind": "smooth",
+   "set": "default"
+  },
+  "buttons": {
+   "primary": {
+    "shape": "round",
+    "r": 1
+   },
+   "normal": {
+    "shape": "round",
+    "r": 1
+   },
+   "tonal": {
+    "shape": "round",
+    "r": 1
+   },
+   "danger": {
+    "shape": "round",
+    "r": 1
+   }
+  },
+  "light": {
+   "buttons": {
+    "normal": {
+     "fill": "#f4f0e4",
+     "ink": "#181818",
+     "border": [
+      1,
+      "#181818"
+     ]
+    },
+    "tonal": {
+     "fill": "#f4f0e4",
+     "ink": "#181818",
+     "border": [
+      3,
+      "#d0402c"
+     ]
+    }
+   }
+  },
+  "dark": {
+   "picture_dim": 0.4,
+   "buttons": {
+    "normal": {
+     "fill": "#101010",
+     "ink": "#c3b498",
+     "border": [
+      1,
+      "#5c5446"
+     ]
+    },
+    "tonal": {
+     "fill": "#101010",
+     "ink": "#c3b498",
+     "border": [
+      3,
+      "#8f3527"
+     ]
+    }
+   }
+  }
+ },
+ "home": {
+  "here": "name",
+  "chip": true,
+  "loud": true,
+  "edge": 10,
+  "gap": 20,
+  "pad": 0,
+  "keys": 5
+ }
+}

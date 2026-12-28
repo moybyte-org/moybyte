@@ -56,12 +56,13 @@
 // consoles' rule, .claude/rules/boards.md): MOY_LEASE_WIFI is a SHARED class
 // whose rows are its holders, each row's `tags` a mask of the closed table
 // moy_lease_wifi_tag names ("web", "update", "settings", "link",
-// "carts", "dev", "http", "media", "ssh", "native", "net", "kstop", "sh"). The
+// "carts", "dev", "http", "media", "ssh", "native", "net", "kstop", "sh", "socket"). The
 // console's own holds (the developer's "dev" among them, and "sh", the
 // shell's network commands' while one runs, in C or across the door) are one
 // row owned by the shell (pid 1), and so is the kernel's kstop mark, "kstop", a
 // record that powers nothing; a process's (a request's "http", a stream's
-// "media", a native process's "native", a radio link's port's "net") are one
+// "media", a native process's "native", a radio link's port's "net", an open
+// WebSocket's "socket", native/moy_net/moy_sock.h) are one
 // row it owns, so its end
 // (moy_lease_sweep) lets exactly its holds go and the listing names who
 // holds the radio. A hold is idempotent per tag and owner, but for the
@@ -76,6 +77,15 @@
 // off after the last (native/moy_net/moy_net.h's THE BOOK). The rows survive
 // a VM stop with the table; a VM's fresh start (not a return start) lets
 // them go with moy_lease_wifi_reset.
+//
+// THE REST. A program that asks the web every half minute lets its "http" hold
+// go after each answer, and the station that powered down with it takes the
+// caller's frame a sixth of a second to start and joins the network anew. While
+// a board's fetch worker lives (moy_lease_wifi_rests), a process's "http"
+// released stays in the book, resting: its next hold takes it back, and the
+// worker's end, its process's end or a release for every owner lets it go.
+// board.toml [net] radio_rest_ms (MOY_NET_RADIO_REST_MS, moy_fetch.h) says how
+// long, on a board that runs from the wall; one that says nothing rests none.
 //
 // EDGES. moy_lease_edge opens a held pin's edges as a ring source of the
 // kernel's input table: on a board moy_edge.h's ISR source (BAD on one that
@@ -141,7 +151,7 @@ enum {
 #define MOY_LEASE_EDGES 4u          // edge sources a lease holds
 #define MOY_LEASE_NAME 7u
 #define MOY_LEASE_PIN_MAX 64u
-#define MOY_LEASE_WIFI_TAGS 13u     // the radio's holder tags
+#define MOY_LEASE_WIFI_TAGS 14u     // the radio's holder tags
 #define MOY_LEASE_SHELL 1u          // the console's own radio holds' owner, the shell's pid
 
 typedef struct {
@@ -159,6 +169,7 @@ typedef struct {
     uint32_t edge[MOY_LEASE_EDGES];     // ring source handles, 0: none
     uint8_t edge_pin[MOY_LEASE_EDGES];
     uint32_t tags;                      // a WIFI row: its holders' tag bits
+    uint32_t rest;                      // ...of them those released and resting (THE REST)
     uint8_t cls;
     uint8_t unit;
     uint8_t flags;
@@ -222,6 +233,8 @@ int moy_lease_wifi_release(uint32_t owner, const char *tag, size_t n, uint32_t *
 uint32_t moy_lease_wifi_mask(void);
 int moy_lease_wifi_holder(uint32_t i, uint32_t *owner, uint32_t *tags);
 void moy_lease_wifi_reset(void);
+// THE REST from here on (true), or no more: what rests is let go.
+void moy_lease_wifi_rests(bool on);
 
 // Pin `pin` of lease `h` as an edge source of `depth` records; a `loop` pin is
 // an output too (moy_edge.h). *src is the ring source's handle.

@@ -148,6 +148,7 @@ static mp_obj_t moy_gfx_fill_rect(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_fill_rect_obj, 7, 7, moy_gfx_fill_rect);
 
+#ifndef MOY_GFX_NO_TOOLKIT
 // backdrop(buf, stride, ox, oy, w, h, rec, bg, swap, cx0, cy0, cx1, cy1) -> the
 // shapes drawn, or -1: a theme's backdrop records over the bg fill
 // (moy_backdrop.h).
@@ -165,6 +166,7 @@ static mp_obj_t moy_gfx_backdrop(size_t n_args, const mp_obj_t *a) {
     return MP_OBJ_NEW_SMALL_INT(got);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_backdrop_obj, 13, 13, moy_gfx_backdrop);
+#endif
 
 // blit565(dst, dw, dh, dx, dy, src, sw, sh, key[, cx0, cy0, cx1, cy1]) -- key=-1
 // opaque, else skip source pixels equal to `key` (transparent color). The optional
@@ -1962,7 +1964,7 @@ static moy_text_target_t ctx_text_target(const moy_gfx_draw_ctx_obj_t *c) {
     const int32_t *st = c->st;
     moy_text_target_t t = {c->px, (size_t)c->cap, (int)st[ST_W], (int)st[ST_CAM_X],
                            (int)st[ST_CAM_Y], (int)st[ST_CX0], (int)st[ST_CY0],
-                           (int)st[ST_CX1], (int)st[ST_CY1]};
+                           (int)st[ST_CX1], (int)st[ST_CY1], 0, 0};
     return t;
 }
 
@@ -2578,7 +2580,9 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_fill_defer), MP_ROM_PTR(&moy_gfx_fill_defer_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_fill_rect),  MP_ROM_PTR(&moy_gfx_fill_rect_obj) },
+    #ifndef MOY_GFX_NO_TOOLKIT
     { MP_ROM_QSTR(MP_QSTR_backdrop),  MP_ROM_PTR(&moy_gfx_backdrop_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_blit565),    MP_ROM_PTR(&moy_gfx_blit565_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit565_scale), MP_ROM_PTR(&moy_gfx_blit565_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit565_resize), MP_ROM_PTR(&moy_gfx_blit565_resize_obj) },

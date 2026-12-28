@@ -754,7 +754,7 @@ def removal(inst, folder):
     own (the Zero's, the dev server's): an optional built-in's removal
     recorded (moy_seed.note_removed), the folder taken off a store op a
     step, and the folder rescanned, which drops what the role keeps of it
-    (zero_host.drop_gone_code)."""
+    (zero_host.drop_gone)."""
     import moy_seed
     root = inst.root()
     inst.op(lambda: moy_seed.note_removed(root, folder))

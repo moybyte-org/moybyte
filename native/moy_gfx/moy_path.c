@@ -21,6 +21,7 @@
 // board has it, as moy_shape's caches are: kept, grown on need, in the region
 // (moy_kmem.h), since its first use and each growth come while a VM runs.
 #include "moy_kmem.h"
+#include "moy_mem.h"
 
 #define PATH_ALLOC(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 #define PATH_FREE(p) moy_kfree(p)
@@ -175,15 +176,28 @@ static inline int64_t x_at(const edge_t *e, int64_t y) {
     return e->x0 + (int64_t)dx * (y - e->y0) / dy;
 }
 
+// One pixel of the target in the colour (cr, cg, cb), `al` of 256.
+static inline uint16_t mixed(uint16_t was, int cr, int cg, int cb, int al) {
+    uint16_t p = moy_gfx_order(was);
+    int pr = p >> 11, pg = (p >> 5) & 63, pb = p & 31;
+    pr += ((cr - pr) * al + 128) >> 8;
+    pg += ((cg - pg) * al + 128) >> 8;
+    pb += ((cb - pb) * al + 128) >> 8;
+    return moy_gfx_order((uint16_t)((pr << 11) | (pg << 5) | pb));
+}
+
 // The edges into the rows [by0, by1) over columns [bx0, bx1) of the target,
-// blended in `col` (a wire word). The pixels touched.
+// blended in `col` (a wire word), or where `keep` is given their coverage
+// alone, a byte a pixel (255 a covered one: `mixed` takes it to the colour),
+// into its rows of bx1 - bx0. The pixels touched.
 static int raster(uint16_t *dst, size_t cap, int dw, int n, int bx0, int by0, int bx1, int by1,
-                  uint16_t col) {
+                  uint16_t col, uint8_t *keep) {
     int w = bx1 - bx0;
     if (w <= 0 || by1 <= by0 || n <= 0) {
         return 0;
     }
-    if (!acc_room(w + 2)) {
+    // its own block for the target's whole width at once: the block is the board's
+    if (!acc_room((s_lent ? w : dw) + 2)) {
         return -1;
     }
     int touched = 0;
@@ -244,6 +258,10 @@ static int raster(uint16_t *dst, size_t cap, int dw, int n, int bx0, int by0, in
             if (a == 0) {
                 continue;
             }
+            if (keep != NULL) {
+                keep[(size_t)(ry - by0) * (size_t)w + (size_t)x] = a >= FULL ? 255 : (uint8_t)((a * 256) / FULL);
+                continue;
+            }
             size_t at = row + (size_t)(bx0 + x);
             if (at >= cap) {
                 break;
@@ -253,13 +271,7 @@ static int raster(uint16_t *dst, size_t cap, int dw, int n, int bx0, int by0, in
                 dst[at] = col;
                 continue;
             }
-            int al = (int)((a * 256) / FULL);       // 0..255
-            uint16_t p = moy_gfx_order(dst[at]);
-            int pr = p >> 11, pg = (p >> 5) & 63, pb = p & 31;
-            pr += ((cr - pr) * al + 128) >> 8;
-            pg += ((cg - pg) * al + 128) >> 8;
-            pb += ((cb - pb) * al + 128) >> 8;
-            dst[at] = moy_gfx_order((uint16_t)((pr << 11) | (pg << 5) | pb));
+            dst[at] = mixed(dst[at], cr, cg, cb, (int)((a * 256) / FULL));      // 0..255
         }
     }
     return touched;
@@ -332,14 +344,20 @@ int mg_path_fill(uint16_t *dst, size_t cap, int dw, const int32_t *pts, int npts
     if (!bounds(n, dw, cap, cx0, cy0, cx1, cy1, &bx0, &by0, &bx1, &by1)) {
         return 0;
     }
-    return raster(dst, cap, dw, n, bx0, by0, bx1, by1, (uint16_t)col);
+    return raster(dst, cap, dw, n, bx0, by0, bx1, by1, (uint16_t)col, NULL);
 }
 
 // -- the faces --------------------------------------------------------------------
 
+#pragma weak moy_path_inter
+
 static const moy_path_face_t *face_of(int face, int size) {
     if (face < 0 || face >= MOY_PATH_FACES || size <= 0 || size > MOY_PATH_SIZE_MAX) {
         return NULL;
+    }
+    if (face >= MOY_PATH_FIGURES) {
+        const moy_path_face_t *lent = moy_path_inter;
+        return lent == NULL ? NULL : lent + (face - MOY_PATH_FIGURES);
     }
     return &PF_FACES[face];
 }
@@ -574,7 +592,7 @@ int mg_path_text(uint16_t *dst, size_t cap, int dw, int face, int size, int x, i
             }
             int bx0, by0, bx1, by1;
             if (bounds(ne, dw, cap, cx0, cy0, cx1, cy1, &bx0, &by0, &bx1, &by1)
-                    && raster(dst, cap, dw, ne, bx0, by0, bx1, by1, (uint16_t)col) < 0) {
+                    && raster(dst, cap, dw, ne, bx0, by0, bx1, by1, (uint16_t)col, NULL) < 0) {
                 return -1;
             }
         }
@@ -582,6 +600,183 @@ int mg_path_text(uint16_t *dst, size_t cap, int dw, int face, int size, int x, i
         prev = b;
     }
     return pen;
+}
+
+// -- the kept glyphs ----------------------------------------------------------------
+//
+// A console at text size 2 or 3 draws its words from these outlines, the same few letters
+// each frame: each is rasterised once, into its coverage, and blended from it after. The
+// coverage of a glyph on whole pixels is the same wherever it stands (the edges move with
+// it exactly), so what is drawn is what the outline draws.
+//
+// They are the ledger's (moy_mem.h's THE CACHES, order LETTERS): blocks of KEPT_BLOCK made as
+// letters come, KEPT_BLOCKS at most, the first with the table of them at its head. One the
+// ledger drops takes every letter with it, and so does the last one's end: the letters in use
+// come again. PSRAM alone, and where the ledger refuses a block the outline draws. Nothing is
+// allocated between a letter's lookup and its draw, so no drop falls there (a drop is made by
+// an allocation on the VM's task, which waits while a compiled frame draws on its own). The
+// first task that draws one owns them; another draws from the outline.
+#define KEPT_BLOCK (32 * 1024)
+#define KEPT_BLOCKS 5
+#define KEPT_MOST 512           // letters, a power of two
+
+typedef struct {
+    const uint8_t *px;          // its coverage, w bytes a row; NULL an empty slot
+    int32_t size;               // its em, 26.6
+    int16_t x, y, w, h;         // its box, from its origin
+    uint8_t face, b;
+} kept_t;
+
+static uint8_t *s_kept_px[KEPT_BLOCKS];         // the first one's head is the table
+static int s_kept_n, s_kept_at, s_kept_used;    // letters; the block being filled, its bytes used
+static _Thread_local char s_me;
+static const char *s_kept_by;
+
+#pragma weak moy_mem_cache
+#pragma weak moy_mem_cache_fits
+
+static void kept_none(void) {
+    if (s_kept_px[0] != NULL) {
+        memset(s_kept_px[0], 0, KEPT_MOST * sizeof(kept_t));
+    }
+    s_kept_n = s_kept_at = 0;
+    s_kept_used = KEPT_MOST * sizeof(kept_t);
+}
+
+static void kept_dropped(void *ctx) {
+    *(uint8_t **)ctx = NULL;
+    kept_none();
+}
+
+static int kept_block(int i) {
+    if (s_kept_px[i] == NULL && moy_mem_cache != NULL && moy_mem_cache_fits(KEPT_BLOCK)) {
+        s_kept_px[i] = moy_mem_cache(MOY_MEM_LETTERS, KEPT_BLOCK, MOY_KMEM_PSRAM, kept_dropped, &s_kept_px[i]);
+        if (i == 0) {
+            kept_none();
+        }
+    }
+    return s_kept_px[i] != NULL;
+}
+
+// The slot of a letter: its own, or the empty one it goes to.
+static kept_t *kept_slot(int face, int size, int b) {
+    kept_t *t = (kept_t *)s_kept_px[0];
+    uint32_t at = ((uint32_t)size * 31u + (uint32_t)b * 7u + (uint32_t)face * 131u) & (KEPT_MOST - 1);
+    while (t[at].px != NULL && (t[at].size != size || t[at].b != b || t[at].face != face)) {
+        at = (at + 1) & (KEPT_MOST - 1);
+    }
+    return &t[at];
+}
+
+// The glyph's coverage, made where it is not held: NULL where it cannot be kept (the
+// outline draws it).
+static const kept_t *kept_glyph(const moy_path_face_t *f, int face, int size, int b) {
+    if (s_kept_by == NULL) {
+        s_kept_by = &s_me;
+    }
+    if (s_kept_by != &s_me || s_lent) {
+        return NULL;
+    }
+    if (s_kept_px[0] != NULL) {
+        const kept_t *k = kept_slot(face, size, b);
+        if (k->px != NULL) {
+            return k;
+        }
+    }
+    int n = 0;
+    if (!glyph_edges(f, b, size, 0, 0, &n) || n <= 0) {
+        return NULL;
+    }
+    int32_t x0 = s_edges[0].x0, x1 = x0, y0 = s_edges[0].y0, y1 = s_edges[0].y1;
+    for (int i = 0; i < n; i++) {
+        const edge_t *e = &s_edges[i];
+        int32_t lo = e->x0 < e->x1 ? e->x0 : e->x1, hi = e->x0 < e->x1 ? e->x1 : e->x0;
+        x0 = lo < x0 ? lo : x0;
+        x1 = hi > x1 ? hi : x1;
+        y0 = e->y0 < y0 ? e->y0 : y0;
+        y1 = e->y1 > y1 ? e->y1 : y1;
+    }
+    int bx0 = (int)(x0 >> 6), bx1 = (int)((x1 + ONE - 1) >> 6) + 1;
+    int by0 = (int)(y0 >> 6), by1 = (int)((y1 + ONE - 1) >> 6);
+    int need = (bx1 - bx0) * (by1 - by0);
+    if (need <= 0 || need > KEPT_BLOCK - (int)(KEPT_MOST * sizeof(kept_t)) || !acc_room(bx1 - bx0 + 2)
+        || !kept_block(0)) {
+        return NULL;
+    }
+    // the scratch is grown and the table stands: a block more is a cache, which drops none
+    if (s_kept_used + need > KEPT_BLOCK) {
+        s_kept_at++;
+        s_kept_used = 0;
+    }
+    if (s_kept_at == KEPT_BLOCKS || s_kept_n == KEPT_MOST * 3 / 4) {
+        kept_none();
+    }
+    if (!kept_block(s_kept_at)) {
+        kept_none();                    // refused: what there is, filled again
+    }
+    uint8_t *px = s_kept_px[s_kept_at] + s_kept_used;
+    memset(px, 0, (size_t)need);
+    raster(NULL, 0, bx1 - bx0, n, bx0, by0, bx1, by1, 0, px);
+    s_kept_used += need;
+    s_kept_n++;
+    kept_t *k = kept_slot(face, size, b);
+    *k = (kept_t){px, size, (int16_t)bx0, (int16_t)by0, (int16_t)(bx1 - bx0),
+                  (int16_t)(by1 - by0), (uint8_t)face, (uint8_t)b};
+    return k;
+}
+
+static void kept_draw(const kept_t *k, uint16_t *dst, size_t cap, int dw, int gx, int gy, uint16_t col,
+                      int cx0, int cy0, int cx1, int cy1) {
+    int rows = dw > 0 ? (int)(cap / (size_t)dw) : 0;
+    int x0 = gx + k->x, y0 = gy + k->y, x1 = x0 + k->w, y1 = y0 + k->h;
+    int fx = x0 > cx0 ? x0 : cx0, fy = y0 > cy0 ? y0 : cy0;
+    fx = fx > 0 ? fx : 0;
+    fy = fy > 0 ? fy : 0;
+    x1 = x1 < cx1 ? x1 : cx1;
+    x1 = x1 < dw ? x1 : dw;
+    y1 = y1 < cy1 ? y1 : cy1;
+    y1 = y1 < rows ? y1 : rows;
+    uint16_t cc = moy_gfx_order(col);
+    int cr = cc >> 11, cg = (cc >> 5) & 63, cb = cc & 31;
+    for (int y = fy; y < y1; y++) {
+        const uint8_t *a = k->px + (size_t)(y - y0) * (size_t)k->w - x0;
+        uint16_t *out = dst + (size_t)y * (size_t)dw;
+        for (int x = fx; x < x1; x++) {
+            int al = a[x];
+            if (al == 255) {
+                out[x] = col;
+            } else if (al) {
+                out[x] = mixed(out[x], cr, cg, cb, al);
+            }
+        }
+    }
+}
+
+int mg_path_glyph(uint16_t *dst, size_t cap, int dw, int face, int size, int x, int y, int b,
+                  int col, int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1) {
+    const moy_path_face_t *f = face_of(face, size);
+    if (f == NULL) {
+        return -1;
+    }
+    if (b < 0x20 || b > 0xff || (b > 0x7e && b < 0xa0) || f->glyphs[b - 0x20].adv == 0) {
+        return 0;
+    }
+    if (((x | y) & (ONE - 1)) == 0) {
+        const kept_t *k = kept_glyph(f, face, size, b);
+        if (k != NULL) {
+            kept_draw(k, dst, cap, dw, x / ONE - cam_x, y / ONE - cam_y, (uint16_t)col, cx0, cy0, cx1, cy1);
+            return 1;
+        }
+    }
+    int ne = 0, bx0, by0, bx1, by1;
+    if (!glyph_edges(f, b, size, x - cam_x * ONE, y - cam_y * ONE, &ne)) {
+        return -1;
+    }
+    if (bounds(ne, dw, cap, cx0, cy0, cx1, cy1, &bx0, &by0, &bx1, &by1)
+            && raster(dst, cap, dw, ne, bx0, by0, bx1, by1, (uint16_t)col, NULL) < 0) {
+        return -1;
+    }
+    return 1;
 }
 
 int moy_path_width(int face, int size, const uint8_t *s, size_t n) {
@@ -603,13 +798,27 @@ int moy_path_width(int face, int size, const uint8_t *s, size_t n) {
     return pen;
 }
 
+int moy_path_covers(int face, const uint8_t *s, size_t n) {
+    const moy_path_face_t *f = face_of(face, 1);
+    if (f == NULL) {
+        return 0;
+    }
+    for (size_t i = 0; i < n;) {
+        if (f->glyphs[next_byte(s, n, &i) - 0x20].adv == 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int moy_path_metrics(int face, int out[3]) {
-    if (face < 0 || face >= MOY_PATH_FACES) {
+    const moy_path_face_t *f = face_of(face, 1);
+    if (f == NULL) {
         out[0] = out[1] = out[2] = 0;
         return 0;
     }
-    out[0] = PF_FACES[face].upm;
-    out[1] = PF_FACES[face].ascent;
-    out[2] = PF_FACES[face].descent;
+    out[0] = f->upm;
+    out[1] = f->ascent;
+    out[2] = f->descent;
     return 1;
 }

@@ -41,7 +41,12 @@
                                     // context began least recently given up for another
 #define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
                                     // (a long shelf of cards) never takes their room
-#define MOY_UI_API_KEEP 16          // the ids whose state is kept
+#define MOY_UI_API_KEEP 16          // the ids whose state is kept in a context's own bytes
+#define MOY_UI_API_KEPT 64          // the ids one frame keeps state for: past its own, in a block
+                                    // its instance lends it; a page with more says so (overfull)
+#define MOY_UI_API_KEPTS 16         // the blocks an instance lends at once, each made when it is
+                                    // first asked for; past them the context that began least
+                                    // recently gives its own up (a page closed long ago)
 #define MOY_UI_API_BEYOND 8         // the words of the bits that note the stops drawn past a view
 #define MOY_UI_API_CAPS 16          // the group captions one frame records, its views' (cap_note)
 #define MOY_UI_API_NAME 32          // the focused id's text, NUL-terminated
@@ -105,6 +110,9 @@ typedef struct {
     int32_t over[MOY_UI_HOST_RING][4];
     uint8_t whole[MOY_UI_HOST_RING], over_on[MOY_UI_HOST_RING];
     uint8_t ri, rn, shifting, again, stand, kept;
+    uint8_t drew_over;                  // the last pass drew something over its page
+    uint8_t within;                     // the frame begun last draws in its region alone (moy_ui_api_host_within)
+    int16_t spot[4];                    // all the frame begun last draws (moy_ui_api_host_spot), w 0 none
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
     int16_t dy, mv_dy;
@@ -318,7 +326,7 @@ typedef struct {
     uint8_t stop, kind;             // kind: 1 a scroll region, 2 a dialog, 3 a popover
     int16_t used;                   // a dialog or popover: the body height it was laid out for
 } moy_ui_nest_t;
-#define MOY_UI_API_NEST 2
+#define MOY_UI_API_NEST 4
 // What a verb that opens a nest (ui.scroll, ui.text_view, ui.dialog,
 // ui.popover) answers when MOY_UI_API_NEST are open already: it opens none
 // and draws nothing, and each face reports it (Python and Lua raise, a
@@ -428,6 +436,9 @@ struct moy_ui_inst {               // moy_ui_inst_t (moy_ui_text.h)
     // was used least recently.
     struct mua_spill *spill[MOY_UI_API_SPILLS];
     uint32_t spill_used;
+    // The blocks its contexts keep state in past MOY_UI_API_KEEP ids
+    // (moy_ui_ctx_t's more), each taken at its first use as the spills are.
+    struct mua_more *more[MOY_UI_API_KEPTS];
 };
 
 // The main instance; an instance's size, for a face that owns it as bytes; a
@@ -438,6 +449,22 @@ moy_ui_inst_t *moy_ui_inst_main(void);
 size_t moy_ui_inst_size(void);
 void moy_ui_inst_init(moy_ui_inst_t *I);
 void moy_ui_inst_free(moy_ui_inst_t *I);
+
+// A page's slide to the one beside it (THE PAGES' SLIDE), `on` the host's word: moy_ui_ctx_t's
+// `pan`, owned by moy_ui_api_pan.c.
+typedef struct {
+    uint8_t on, state;                  // MOY_UI_PAN_*
+    uint8_t swipe;                      // a finger's: its landing is the swipe
+    uint8_t hold;                       // the frames LANDED still lasts
+    uint8_t done;                       // the frame after a landing: the page beside is the page now
+    uint8_t late;                       // a press that waits for the page to stand: 1, or 2 one that taps nothing
+    int16_t lx, ly;                     // where it fell
+    int8_t to;                          // where a glide goes: 1 the right page, -1 the left, 0 back
+    int16_t off, from, w, x;            // how far it has come, a glide's start, its width; the finger's at 0
+    int16_t ms, len;                    // a glide's clock and its length
+    float vel;                          // the finger's, px a ms
+    uint32_t page[3], at[3];            // the pages' keys as the slide began and now: here, left, right
+} moy_ui_pan_t;
 
 // The table drawn last: moy_ui_ctx_t's `tbl`, owned by moy_ui_api_table.c.
 typedef struct {
@@ -700,8 +727,12 @@ typedef struct {
     uint8_t elsewhere;              // the keys are another surface's: no focus
     uint8_t tap;                    // the board's tap floor (moy_ui.h's MOY_UI_TAP)
     uint8_t tap_row;                // ...its rows' height, px, where the host says (0: MOY_UI_TAP_ROW)
+    uint8_t large;                  // inside a large group (moy_ui_api_large)
+    uint8_t still;                  // what is drawn is no stop (moy_ui_api_still)
+    uint8_t swipes, swiped;         // the sides the page answers a swipe to (1 left, 2 right); the last one made
+    moy_ui_pan_t pan;
     uint8_t app;                    // its buttons' row of app_buttons + 1, 0 none
-    uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways
+    uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways, 4 a page along
     // The stops last frame recorded and this one's: the context's own tables
     // (own[0], own[1]; room MOY_UI_API_OWN), or its spill's while its frames
     // record more (room MOY_UI_API_STOPS), kept outside the context's bytes,
@@ -713,6 +744,8 @@ typedef struct {
     uint8_t room, spill_gone;
     moy_ui_stop_t own[2][MOY_UI_API_OWN];
     moy_ui_keep_t keep[MOY_UI_API_KEEP];
+    struct mua_more *more;          // the block lent for the ids past them, NULL none (mua_kept)
+    uint8_t more_gone;              // the frames in a row that began with it given to another
     // The group captions drawn last frame and this one: where on screen, and
     // the page stop they lie on (a scroll into view keeps them whole).
     moy_ui_cap_t cap_prev[MOY_UI_API_CAPS], cap_cur[MOY_UI_API_CAPS];
@@ -900,6 +933,7 @@ typedef struct {
     // host's back through the toolkit (moy_ui_api_way), and whether the
     // host took it since (moy_ui_api_way_taken answers it once).
     uint8_t way_on, way_taken, way_was; // (way_was: the frame before's, which a frame that stands keeps)
+    uint8_t barless;                    // the page drawn last stands without the host's bar (moy_ui_api_page_bar)
     char page_title[MOY_UI_API_TIP];    // the top page's title this frame ("" none)
     char title_was[MOY_UI_API_TIP];     // ...the frame before's, likewise
     // What moy_ui_api_calm answers by: whether the frame begun last took input that acts, whether
@@ -951,9 +985,10 @@ typedef struct {
     moy_ui_inst_t *inst;
     uint32_t scope;
     uint8_t no_foot;
-    // The widgets that asked for kept state past the MOY_UI_API_KEEP ids this
+    // The widgets that asked for kept state past the MOY_UI_API_KEPT ids this
     // frame (each drawn with none; 255 at most), and the count told last.
     uint8_t keep_lost, keep_lost_told;
+    uint32_t keep_last;             // the id that asked last and got none, counted once
     moy_ui_car_t car;
     // The console's paste this frame (moy_ui_api_paste): the focused field
     // takes it; 0 none, and none once a frame begins.
@@ -1202,6 +1237,41 @@ void moy_ui_api_twin(moy_ui_ctx_t *c);
 // Whether a tap came up this frame on the menu button the last frame drew where it went down
 // (the menu of the row or card it is on opens), once.
 int moy_ui_api_twin_taken(moy_ui_ctx_t *c);
+// Whether a finger that went (dx, dy) at font scale `fs` swiped to a side: 40 units of it across,
+// and twice as far as down.
+int moy_ui_swipe(int dx, int dy, int fs);
+// Whether the page answers swipes: a press let go a swipe (moy_ui_swipe) to a side, on nothing that moves sideways itself (a slider, rows side by side, a part that
+// holds the pointer), is then one, and taps nothing. moy_ui_api_swiped answers the last
+// release's, once: -1 to the left, 1 to the right, 0 none.
+// `on` is the sides it answers: 1 a swipe to the left, 2 to the right.
+void moy_ui_api_swipes(moy_ui_ctx_t *c, int on);
+int moy_ui_api_swiped(moy_ui_ctx_t *c);
+
+// THE PAGES' SLIDE. Where the host can show two pages side by side (moy_ui_api_pans), a finger
+// that crosses a page that answers its swipe, toward a side that has a page (moy_ui_api_pan_pages),
+// takes the page along: from there the frames begun
+// draw no page (a front asks moy_ui_api_pan and lets the frame rest), and the host shows the
+// page's picture and its neighbour's `off` px over (above 0: the right one comes in from the
+// right). Let go, the page goes on at the finger's speed, or past the middle of its way, and
+// lands as the swipe (moy_ui_api_swiped), or springs back. moy_ui_api_pan_go is the same way by
+// the clock, for a tap that opens the page beside this one (1 the right one, -1 the left): 0
+// where the host shows none, and on the frame after a landing, whose page is that one. A press while it glides lands it.
+// A press before the page that landed has drawn waits for that frame's stops and is its press,
+// so a tap acts on the page that stands and a second swipe goes on from there; one that caught
+// the glide taps nothing.
+//
+// moy_ui_api_pan answers the state and, at out, it, off, the width, where a glide goes and the
+// three pages' keys (moy_ui_api_pan_pages), as the slide's start had them while one is on. LANDED
+// is the frame it comes to rest in and, where another page came in, MOY_UI_PAN_HOLD more, in
+// which the front makes that page a step a frame under its picture, which stays until the
+// page's first frame draws.
+enum { MOY_UI_PAN_NONE = 0, MOY_UI_PAN_HELD, MOY_UI_PAN_GLIDE, MOY_UI_PAN_LANDED };
+#define MOY_UI_PAN_HOLD 2               // a page is built, then lowered
+void moy_ui_api_pans(moy_ui_ctx_t *c, int on);
+int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]);
+// The pages by name (a front's key for each, 0 none): the one that shows, the left and the right.
+void moy_ui_api_pan_pages(moy_ui_ctx_t *c, uint32_t here, uint32_t left, uint32_t right);
+int moy_ui_api_pan_go(moy_ui_ctx_t *c, int to);
 // A choice of `n` options with `cur` (from 0, -1 none) current: `kind`
 // MOY_UI_V_CYCLE, MOY_UI_V_SEG and MOY_UI_V_TABS (a tab row: its options
 // from the left, its label only its id) take `opts` NUL-separated,
@@ -1764,8 +1834,9 @@ void moy_ui_api_page_done(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 // pass drew, and the frame ready for the page's pass to run again from moy_ui_api_page: its
 // stops back to the page's, the input the first pass took gone (no stop takes it twice), the
 // shift floor off (the second pass draws the page whole, and the frame is told the host as a
-// whole one). 0, and nothing changed, otherwise.
-int moy_ui_api_page_again(moy_ui_ctx_t *c);
+// whole one). `laid`: the caller's layout moved, which asks for the second pass by itself. 0, and
+// nothing changed, otherwise.
+int moy_ui_api_page_again(moy_ui_ctx_t *c, int laid);
 // A tool (§1): an icon button in ui.at's rect (else a row of the page),
 // flat but for its marks: the current mark where o->current, the focus mark
 // by its size, at half strength where o->disabled. `label` is its word,
@@ -1792,6 +1863,10 @@ void moy_ui_api_rule(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 // The title of the top page the frame drawn last opened (ui.page's), "" for
 // none: what the host's bar and a desk window's title name the page by.
 const char *moy_ui_api_page_title(const moy_ui_ctx_t *c);
+// Whether the host's bar stands over the page, 1 until its front says other (ui.page's `bar`):
+// off, the host paints the bar's rows in the page's ground.
+void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on);
+int moy_ui_api_page_barless(const moy_ui_ctx_t *c);
 // The host's back (the bar's chevron, a window's, Esc, B and the T-Deck's
 // K) over the frame drawn last: 1 where the app takes it -- a field's edit
 // is cancelled or a popover it drew dismissed (moy_ui_api_cancel), else the
@@ -1836,6 +1911,13 @@ int moy_ui_api_moved(const moy_ui_ctx_t *c);
 int moy_ui_api_taps(const moy_ui_ctx_t *c);
 // A seek bar's row in units of the scale: the desk's, a finger's under the tap floor, or plain.
 int moy_ui_api_seek_row(const moy_ui_ctx_t *c);
+// What draws until it is off again is a large group's (moy_ui.h's MOY_UI_LARGE_ROW): `on` 1 or
+// 0; answers what it was. The caller draws it through a sink whose `large` says the same.
+int moy_ui_api_large(moy_ui_ctx_t *c, int on);
+// Controls drawn from here are a picture of themselves: no stop, so no key and no press reaches one.
+void moy_ui_api_still(moy_ui_ctx_t *c, int on);
+// The height of what scroll region `id` holds as it last drew, 0 before it did.
+int32_t moy_ui_api_scroll_rows(const moy_ui_ctx_t *c, moy_ui_span_t id);
 // Whether a page of the context moves on its own -- a fling coasts or a
 // glide eases -- so the next frame is due though no input comes: the
 // declared animation (docs/surface_model_v1.md §3's Class B) a host's frame
@@ -2081,9 +2163,15 @@ int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]);
 const char *moy_ui_api_dup(moy_ui_ctx_t *c);
 // The stops the frame drew past the room it records them in (mua_stop_room; each drawn,
 // and taking no focus or input), and from bit 16 the widgets that asked for
-// kept state past the MOY_UI_API_KEEP ids it keeps (each drawn with none),
+// kept state past the MOY_UI_API_KEPT ids it keeps (each drawn with none),
 // once per answer that differs from the one told last; 0 otherwise.
 int moy_ui_api_lost(moy_ui_ctx_t *c);
+// Whether this frame drew widgets that keep state and got none: 0 where all fit, and where ids
+// of the frame before took the room, which the next begin lets go; their count where they are
+// more than the MOY_UI_API_KEPT a page holds; MOY_UI_KEPT_NONE where memory had no block for
+// them, MOY_UI_KEPT_TAKEN where other contexts take this one's block frame after frame.
+enum { MOY_UI_KEPT_NONE = -1, MOY_UI_KEPT_TAKEN = -2 };
+int moy_ui_api_overfull(const moy_ui_ctx_t *c);
 
 // What the pass drew over the app's own rows (a text view's overlay) into
 // out (x, y, w, h; w 0: none): the popover's card, or the whole surface
@@ -2160,7 +2248,7 @@ int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]);
 // the floor alone, or the page holding R where that page drew under the
 // gen it drew under the last frame, still and with no picture of no gen
 // (what it draws outside R draws as it did; a dialog's rows frame's: the
-// surface; a frame that stands: any canvas's whole). 1, or 0 where the pass
+// surface; a frame that stands or draws within its region, a kept canvas's: any canvas's whole). 1, or 0 where the pass
 // drew whole.
 int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]);
 // A host's lag history (docs/history/scroll_and_text_2026-10.md §3.4): `slots`
@@ -2239,6 +2327,12 @@ void moy_ui_api_host_whole(moy_ui_ctx_t *c);
 // down on no stop, as it did in the frame before (the first frame of a drag draws the mark its
 // press left off).
 int moy_ui_api_calm(const moy_ui_ctx_t *c);
+// Where the input of the frame begun last can show on a canvas that kept its page
+// (moy_ui_api_host_kept): `r` (x, y, w, h) holds every stop it presses, taps, drags on, hovers or
+// moves focus to or from, with their marks' reach, and it answers 1; 0 where it touches none; -1
+// where what it does isn't a stop's alone (a key, a scroll, a dialog, a popover, a tooltip, an
+// owed frame).
+int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]);
 // Whether a scroll is all the frame begun last took, on a canvas that kept its page
 // (moy_ui_api_host_kept), and a shift frame's: `box` then holds every pixel it changes of a page
 // that shows what it did (R, which its rows, its thumb and its fades lie in).
@@ -2254,6 +2348,11 @@ void moy_ui_api_host_rest(moy_ui_ctx_t *c);
 // The canvas of the frame begun last is one buffer only its page draws, and holds that page as
 // the frame before drew it, with nothing over it: a frame draws there no more than what moved.
 void moy_ui_api_host_kept(moy_ui_ctx_t *c);
+// On such a canvas the frame begun last draws inside `r` (x, y, w, h) alone: what it changed
+// (moy_ui_api_change_box).
+void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]);
+// On such a canvas the frame begun last draws in the region it scrolls alone (moy_ui_api_scrolled).
+void moy_ui_api_host_within(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);

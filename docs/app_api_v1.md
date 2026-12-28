@@ -261,7 +261,8 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 7.3); the manifest's `read_only` (9), its `modules` (12) and their `wasm` (16),
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
-the native rows retired before it; a module's `start` (26). A console
+the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
+with its `secret`, `moybyte.socket`, and `open_app` on an installed game (29). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -381,6 +382,30 @@ It is where a page shapes what it shows from its argument, as Moy Mesh's
 thread does its messages and draft. Python and Lua pass it with the page
 (`ui.page(title, shown="name")`, Lua's `{ shown = "name" }`), a compiled
 page as its first prop (`ut_p_shown("name")` after `ut_page`).
+
+**The pages' slide.** A page may name the pages at its two sides, `beside=`
+(level 29): Python's page functions, `ui.page("Home", beside=(apps, house))`
+with `None` for a side that has none, Lua's page names, `ui.page("home",
+build, { beside = { "apps", "house" } })` with `""`. A compiled page has none:
+its next page has no name before it is built. A console that can show
+two pages at once then moves them: a finger across the page takes it along
+where an action of the page's answers that way (`role:swipe_left` brings the
+right one in, `role:swipe_right` the left), and letting go runs that action,
+or lets the page spring back; a handler that pushes or pops to a page beside
+the shown one slides to it by the clock. The page that comes in is its picture
+as it last stood until it has landed, then itself. A page that names none, and
+every page on a console that shows no two, changes at once, and the actions
+are the same (`native/moy_ui/moy_ui_api.h`, THE PAGES' SLIDE; the consoles'
+word is board.toml `[canvas] page_slide`).
+
+**A page without the bar.** `ui.page(title, bar=False)` (Lua's `{ bar = false }`,
+level 29) takes the console's bar off an app that has the whole glass while the
+page is the top one: no title, no buttons, and the bar's rows in the colour of
+the page's own top left corner. The page lies where it does under a bar
+(`content_rect()` is the same), so nothing of it moves. The bar is back with
+the page under it, or with one that opens over it, and an app in a desk window
+keeps its title. The page says itself how a person leaves it, since the bar's
+own way is not in sight.
 
 **Pages built once.** A page is a function that describes nodes and reads
 no state. Python's root page is the function named `build`, and a page opens
@@ -797,12 +822,18 @@ console's store (`"drawings/Cat"`), `image.own("KEY")` one your app puts,
 `image.cart(PATH)` a cart's cover. An image state or model field
 (`ui.IMAGE`) holds one or none, and a card's `image=` names it (`".pic"`),
 as `picture(image)`'s head does. Your own pictures are
-`ui.pictures.put(KEY, ...)`: its bytes (`data=`, a cover PNG or a
-`.moyimg`), an indexed drawing in the console's 64 colours (`w=`, `h=`,
-`pixels=`), or a drawer the engine calls at the card's size (`render=`, a
+`ui.pictures.put(KEY, ...)`: its bytes (`data=`, a cover PNG, a JPEG, a
+`.moyimg` or a drawing), an indexed drawing in the console's 64 colours (`w=`,
+`h=`, `pixels=`), or a drawer the engine calls at the card's size (`render=`, a
 function of `(w, h)` answering a layer that size, `None` where it cannot);
 `ui.pictures.drop(KEY)` takes one back, and `ui.pictures.changed("KIND/NAME")`
 says a store file was written. A put or a drop runs in a handler (S06).
+A drawing (level 29) is a file of shapes, `"MSHP"` then the records
+`native/moy_gfx/moy_backdrop.h` lays out, smooth at any size and dithered
+where the glass has fewer colours.
+A picture put over one the page shows stands until the new one is decoded, one a
+frame; a page on which nothing else moved then draws that picture's place alone,
+and of a drawing the box where the two differ.
 
 - **Python:** `ui.image.own("KEY")`, `pic=ui.IMAGE` in a model,
   `ui.pictures.put("KEY", render=draw)`, `render(w, h)` answering a canvas
@@ -823,8 +854,9 @@ A card shows its icon tile until its picture lands, one decoded a frame
 before the frame paints, and keeps it while the page is in view; a picture
 that does not decode fails, traced once, until its source moves. A drawing
 stands whole in its tile at its own aspect; a cover PNG and a drawn picture
-fill it, and the engine copies a drawn picture's pixels and gives the layer
-back at once. The decisions, owner/main session 2026-12-05:
+fill it, and so does a JPEG (level 29), its middle decoded at the tile's size:
+a baseline one of 8 to 1600 pixels a side, any other fails. The engine copies a
+drawn picture's pixels and gives the layer back at once. The decisions, owner/main session 2026-12-05:
 
 1. **One picture body, in C, for every front**
    (`native/moy_uitree/moy_uitree_pics.c`, moy_uitree.h's THE PICTURE BODY):
@@ -966,6 +998,7 @@ Python and once in Lua.
 | N07 | `split`: no weight, or a bare `0`; `panes`: not exactly one child grows | `sizes=[112, "1*"]` |
 | N08 | `focus(KEY)` names no node, or more than one, in the handler's unit | a key the unit's nodes have |
 | N09 | an app names a kind, prop, word or app field the contract marks the shell's (`slot`, `lent`, `tools lend=`, `card fill=`, `cards look="column"`, `ui.app slots=`) | an app's own: `cards look="icons"` |
+| N10 | a page shows more parts that keep state (tables, scrolls, splits, an open field) than the 64 a page holds, or the console has no room to keep them | fewer shown at a time: a page of their own, or one table for many |
 | O01 | an action or a control that can be off (`when=` or `row=`) with no `off=` | `off="hide"` |
 | O02 | `off=` with neither `when=` nor `row=` | drop `off=` |
 | O04 | `when=` or `off=` on a node that is neither an action's site nor a two-way control | `when=` on the action |
@@ -1250,7 +1283,9 @@ click or a long press lands on, which the host makes current first, or the focus
 a gamepad's X and M on every keyboard; `more`: a gamepad's Y, and M where nothing focused
 has a menu; `rename` F2, `new` N and Ctrl+N, `duplicate` Ctrl+D, `delete` Del and `search`
 / and Ctrl+F on a desk keyboard, the T-Deck reaching rename, duplicate and delete in the
-row's menu; Shift+F10 and the Menu key are M). A verb is a role, never a letter, so every
+row's menu; Shift+F10 and the Menu key are M; `swipe_left` and `swipe_right` a finger or a
+pointer pressed and let go well to that side, which then taps nothing under it: the page
+beside this one, `moy_ui_api_swipes`; level 29). A verb is a role, never a letter, so every
 app's F2 is Rename (docs/history/input_review_2026-12.md §5.2). One engine rule runs these keys on
 every tier (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where
 the action hangs from a list's node, else on the page, never into a field's open edit or
@@ -1373,6 +1408,22 @@ permissions, which its handles answer under (Devices by handle, §10) as a
 Python game's device faces answer under its run's; a compiled game imports them from
 `"moybyte.prefs"` (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
+**Secrets.** A token or a password for a server is no pref: prefs cross to
+the browser console and go into backups. `moybyte.secret_set("home",
+"http://192.168.1.5:8123", "Authorization: Bearer ...")` gives the console
+one header line under a name, for one address, and from then on
+`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, and a
+`moybyte.socket` puts its value where its first message says `{secret}`; no call
+reads it back, and a request or a socket to any other scheme, host or port is refused. The
+console holds 8, each at most 512 bytes, in the board's own flash and not on
+its card; they go when the cart is removed from the console.
+What it does not stop: the flash is not encrypted, so who has the board and a
+USB cable can read it; a Python app, which is trusted, can reach
+it; over plain `http` it crosses your network in the clear, as any header
+does; and an app you gave it to can do with that server what the
+token allows. Ask for a token that may do little. The host simulator keeps
+secrets until it closes, the browser console keeps none.
+
 **A cart's own files** need no permission either: any cart, app or game,
 reads its own folder and writes the paths its manifest declares `writable`
 (`read`, `write`, `erase`, `list_files`; moy-spec SPEC.md §9.1,
@@ -1443,6 +1494,15 @@ cancel, and it answers `False` where no file has the type. A Lua service
 holds `open_with` and `share`. `docs/os_2026-11/between_apps.md` §1 has the
 routing.
 
+**What is installed** is the `installed` permission ("See what is
+installed"): `moybyte.installed()` answers a line for each app and game the
+home shows but your own, its id, `app` or `game` and its name with a tab
+between them, all apps before any game and what a finger plays before what
+needs buttons; `moybyte.cover(id)` is its cover, for `ui.pictures.put`. `open_app(id)`, the `launch`
+permission's, opens any of them; your app is put aside and kept, as another
+app's is when you open a second. The list has no other cart's files, settings
+or records in it.
+
 **From the background** (a service, or an app the player left) these verbs
 and `open_app` ask first: the player gets a notification ("Wants to open
 todo.md in Notes") that does it when opened, and the call answers `True` as
@@ -1450,7 +1510,11 @@ though it went. The `front` permission lets them straight through
 (`runtime/system/front.py`). A request that goes through is carried out at
 the start of the console's next frame, after your call returns, so one made
 from your load or `_init` is safe; the call answers `True` for it, and your
-run ends there when the app opened takes its place.
+run ends there when the app opened takes its place. `moybyte.front()` brings
+your own run up again: what is in front is put aside as it is, and the call
+answers 0 and does nothing where that could not be picked up later (a match, a
+compiled game). `moybyte.idle()` tells you when: the seconds nobody touched
+the console, 0 while it plays music in the background.
 
 **The clipboard** is the `clipboard` permission: the console's own, at most
 4 KiB of text, the global `clipboard` (`put_text(text)`, False for a text

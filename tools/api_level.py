@@ -98,8 +98,9 @@ def uitree_table(text=None):
     app fields and system values, every error code and reserved code, and
     the retired names. Its prose
     (what a code means and its fix, a retired name's replacement)
-    is left out."""
-    c = json.loads(_read(UITREE) if text is None else text)
+    and the private names (`public`) are left out."""
+    from tools.gen_uitree_schema import public
+    c = public(json.loads(_read(UITREE) if text is None else text))
     kinds = {}
     for k, d in c["kinds"].items():
         kinds[k] = {x: (True if x == "made_by" else v) for x, v in d.items() if x not in ("heads", "about")}
@@ -277,6 +278,13 @@ _LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(|"
                            r"\bmoybyte\s*\.\s*(mic|lora|ble|usb|midi|leds|http|media)\b")
 _LEVEL_24_PY = re.compile(r"\bmoybyte\s*\.\s*(dev_open)\s*\(")
 _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|world_within)\b")
+# Level 29, the http device's request and the socket: by its C name in a native source (a wasm
+# module imports moybyte_dev_* alone, so its cart names the level itself).
+_LEVEL_29 = re.compile(r"\b(?:http\s*\.\s*(?=request)|moybyte\s*\.\s*(?=secret_|socket|lit|installed|cover|idle|front))"
+                       r"(request|secret_set|secret_has|socket|lit|installed|cover|idle|front)\b"
+                       r"|\b(set_theme)\s*\(\s*[\"'][^\"']*(?:/|\.json)")     # an app's own look
+_LEVEL_29_NATIVE = re.compile(r"\b(moy_http_request|moy_socket_open|moy(?:byte)?_(?:secret_set|secret_has|lit|installed"
+                              r"|cover|idle|front))\b")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
 
@@ -340,11 +348,18 @@ def _texts(folder, suffixes):
 
 
 def source_level(folder):
-    """(the level the cart folder's files show it uses, why): 24 for the
+    """(the level the cart folder's files show it uses, why): 29 for an app's
+    secrets and the http
+    device's request, 24 for the
     world's after or within, or list_files outside Python, 21 for a source
     that calls the console's menuitem, 7 for a
     compiled cart's sfx_part (LEVEL_7_IMPORTS, moy_sfx_part in a native source), 2 for a level-2 surface (LEVEL_2_IMPORTS,
     sspr beside an Image, a Lua screen spr of an Image), else the lowest."""
+    for sources, calls in ((_SOURCE, _LEVEL_29), (_NATIVE_SOURCE, _LEVEL_29_NATIVE)):
+        for n, text in _texts(folder, sources):
+            m = calls.search(text)
+            if m:
+                return 29, "%s calls %s" % (n, m.group(m.lastindex))
     wasm = os.path.join(folder, "main.wasm")
     if os.path.isfile(wasm):
         with open(wasm, "rb") as f:

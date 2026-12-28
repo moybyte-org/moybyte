@@ -67,6 +67,8 @@ SLOTS = (
     "volume", "loop", "trophy", "lock", "heart", "spark", "smile", "key", "secret",
     "pause", "prev", "next", "stop", "retry", "minus", "plus", "playlist",
     "equalizer", "pulse", "moymesh", "sun", "mic", "handbook", "terminal",
+    "cloud", "sun_cloud", "rain", "snow", "storm", "fog", "wind", "timer", "bell",
+    "drop", "moyhome", "bulb",
 )
 SLOT = {n: i for i, n in enumerate(SLOTS)}
 # The shell's own icon kinds (chrome._ICON's) by the slot they draw.

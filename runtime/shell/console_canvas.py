@@ -132,6 +132,7 @@ class CanvasBinding:
         run = ws.run
         run.app_full_canvas = False
         run.app_window_canvas = False
+        run.barless = False
         stock = run.stock
         if stock is None:
             ws.surface_write()

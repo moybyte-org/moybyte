@@ -179,6 +179,11 @@ static const char *words(lua_State *L, const call_t *c, size_t *n, int *data, in
             case 'D': case 'T':
                 *data = arg;
                 break;
+            case 't': case 'n':         // written after the open (l_http_open)
+                luaL_optlstring(L, arg, "", &len);
+                snprintf(t, sizeof t, "%u", (unsigned)len);
+                luaL_addstring(&b, t);
+                break;
             case 'c':
                 d = opt ? luaL_optinteger(L, arg, d) : luaL_checkinteger(L, arg);
                 luaL_argcheck(L, d > 0 && d <= (64 << 20), arg, "a capacity");
@@ -1006,7 +1011,15 @@ static int l_http_wake(lua_State *L) {
     return 0;
 }
 
-// get(url[, cap[, on_done]]), stream(url[, window[, start]]): a request.
+// Argument `i` of a request, its headers or its body, written to it.
+static int32_t send_arg(lua_State *L, int32_t h, int i) {
+    size_t n;
+    const char *s = luaL_optlstring(L, i, "", &n);
+    return n > 0 ? put(L, WRITE, h, s, n) : 0;
+}
+
+// get(url[, cap[, on_done]]), stream(url[, window[, start]]),
+// request(url[, method[, headers[, body[, cap[, secret[, on_done]]]]]]): a request.
 static int l_http_open(lua_State *L) {
     const call_t *c = lua_touserdata(L, ROW);
     size_t n;
@@ -1016,7 +1029,8 @@ static int l_http_open(lua_State *L) {
     if (w == NULL) {
         return moy_app_lua_refuse(L, MOY_DEV_EBAD);
     }
-    int done = c->then[0] == 'g' && lua_type(L, 3) == LUA_TFUNCTION;
+    int on_done = c->then[0] == 'g' ? 3 : c->then[0] == 'r' ? 7 : 0;
+    int done = on_done && lua_type(L, on_done) == LUA_TFUNCTION;
     if (done && lua_getfield(L, ST, "on") == LUA_TNIL) {    // listening before one can end
         lua_pushnil(L);
         lua_pushvalue(L, ST);
@@ -1028,16 +1042,22 @@ static int l_http_open(lua_State *L) {
     req_t *q = lua_newuserdatauv(L, sizeof *q, 0);
     *q = (req_t){ 0, 0, c->then[0] == 's' };
     luaL_setmetatable(L, REQ);
-    int32_t h = open_as(L, face(L), w, n);
-    if (h < 0) {
-        http_rest(L);
-        return moy_app_lua_refuse(L, h);
+    int32_t r = open_as(L, face(L), w, n);
+    if (r > 0) {
+        q->h = r;
+        if (c->then[0] == 'r' && ((r = send_arg(L, q->h, 3)) < 0 || (r = send_arg(L, q->h, 4)) < 0)) {
+            put(L, CLOSE, q->h, NULL, 0);
+            q->h = 0;
+        }
     }
-    q->h = h;
+    if (r < 0) {
+        http_rest(L);
+        return moy_app_lua_refuse(L, r);
+    }
     if (done) {
         kept(L, "waits");
         lua_pushvalue(L, -2);
-        lua_pushvalue(L, 3);
+        lua_pushvalue(L, on_done);
         lua_rawset(L, -3);
         lua_pop(L, 1);
     }
@@ -1140,19 +1160,131 @@ static int req_close(lua_State *L) {
     return 0;
 }
 
-static void req_meta(lua_State *L) {
-    static const luaL_Reg fns[] = {
-        { "state", req_state }, { "body", req_body }, { "read", req_read },
-        { "available", req_available }, { "ended", req_ended }, { "close", req_close }, { "__gc", req_close },
-        { "__close", req_close }, { NULL, NULL },
-    };
-    luaL_newmetatable(L, REQ);
+static void meta(lua_State *L, const char *name, const luaL_Reg *fns) {
+    luaL_newmetatable(L, name);
     luaL_setfuncs(L, fns, 0);
     lua_pushvalue(L, -1);
     lua_setfield(L, -2, "__index");
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
+}
+
+static void req_meta(lua_State *L) {
+    static const luaL_Reg fns[] = {
+        { "state", req_state }, { "body", req_body }, { "read", req_read },
+        { "available", req_available }, { "ended", req_ended }, { "close", req_close }, { "__gc", req_close },
+        { "__close", req_close }, { NULL, NULL },
+    };
+    meta(L, REQ, fns);
+}
+
+// -- socket: a WebSocket held open (native/moy_net/moy_sock.h) -------------------------
+
+#define SOCK "moybyte.socket"
+
+const char *moy_sock_why(int why);
+#pragma weak moy_sock_why
+
+// Its handle, 0 once it is closed.
+static int32_t *sock(lua_State *L) {
+    return luaL_checkudata(L, 1, SOCK);
+}
+
+static int32_t sock_number(lua_State *L, const char *what, int32_t *v) {
+    int32_t h = *sock(L);
+    return h ? number(L, h, what, v) : MOY_DEV_EABSENT;
+}
+
+// open(url[, first[, cap[, secret]]])
+static int l_socket_open(lua_State *L) {
+    size_t n;
+    int data;
+    int32_t cap;
+    const char *w = words(L, lua_touserdata(L, ROW), &n, &data, &cap);
+    if (w == NULL) {
+        return moy_app_lua_refuse(L, MOY_DEV_EBAD);
+    }
+    int32_t *s = lua_newuserdatauv(L, sizeof *s, 0);
+    *s = 0;
+    luaL_setmetatable(L, SOCK);
+    int32_t h = open_as(L, face(L), w, n);
+    int32_t r = h > 0 ? send_arg(L, h, 2) : h;
+    if (r < 0) {
+        if (h > 0) {
+            put(L, CLOSE, h, NULL, 0);
+        }
+        return moy_app_lua_refuse(L, r);
+    }
+    *s = h;
+    return 1;
+}
+
+static int sock_state(lua_State *L) {
+    static const char *const STATE[] = { "opening", "open", "closed" };
+    int32_t v = 3, why = 0, k = 0;
+    if (*sock(L) != 0) {
+        int32_t r = sock_number(L, "state", &v);
+        if (r < 0) {
+            return moy_app_lua_refuse(L, r);
+        }
+    }
+    lua_pushstring(L, STATE[v - 1]);
+    if (v != 3) {
+        return 1;
+    }
+    sock_number(L, "why", &why);
+    sock_number(L, "number", &k);
+    lua_pushstring(L, moy_sock_why != NULL ? moy_sock_why(why) : "");
+    lua_pushinteger(L, k);
+    return 3;
+}
+
+// The oldest message, "binary" beside one that is no text; nil for none, and
+// nil, "long", its length for one past the cap.
+static int sock_read(lua_State *L) {
+    int32_t n = 0, is_long = 0, binary = 0, r = sock_number(L, "next", &n);
+    const uint8_t *ans = NULL;
+    if (r < 0) {
+        return moy_app_lua_refuse(L, r);
+    }
+    if (n < 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    sock_number(L, "long", &is_long);
+    sock_number(L, "binary", &binary);
+    r = moy_app_lua_dev(L, READ, *sock(L), NULL, 0, NULL, 0, is_long || n == 0 ? 1 : n, &ans);
+    if (r < 0) {
+        return moy_app_lua_refuse(L, r);
+    }
+    if (is_long) {
+        lua_pushnil(L);
+        lua_pushliteral(L, "long");
+        lua_pushinteger(L, n);
+        return 3;
+    }
+    lua_pushlstring(L, r > 0 ? (const char *)ans : "", (size_t)r);
+    if (binary) {
+        lua_pushliteral(L, "binary");
+    }
+    return 1 + (binary != 0);
+}
+
+static int sock_send(lua_State *L) {
+    size_t n;
+    const char *s = luaL_checklstring(L, 2, &n);
+    int32_t h = *sock(L);
+    return yes(L, h ? put(L, WRITE, h, s, n) : MOY_DEV_EABSENT);
+}
+
+static int sock_close(lua_State *L) {
+    int32_t *s = sock(L);
+    if (*s) {
+        put(L, CLOSE, *s, NULL, 0);
+        *s = 0;
+    }
+    return 0;
 }
 
 // -- the objects -----------------------------------------------------------------------
@@ -1187,6 +1319,13 @@ static void face_open(lua_State *L, const face_t *f) {
     }
     if (strcmp(f->name, "http") == 0) {
         req_meta(L);
+    }
+    if (strcmp(f->name, "socket") == 0) {
+        static const luaL_Reg fns[] = {
+            { "state", sock_state }, { "read", sock_read }, { "send", sock_send },
+            { "close", sock_close }, { "__gc", sock_close }, { "__close", sock_close }, { NULL, NULL },
+        };
+        meta(L, SOCK, fns);
     }
 }
 

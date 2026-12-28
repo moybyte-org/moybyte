@@ -8,13 +8,18 @@
   "luna": {
    "art": "#ffffff",
    "battery": "#46b843",
+   "bell": "#f5c542",
    "brush": "#e2582e",
+   "bulb": "#f5c542",
    "calc": "#c9d3e6",
+   "cloud": "#d5e6f7",
    "copy": "#ffffff",
    "del": "#c9d3e6",
    "doc": "#ffffff",
+   "drop": "#9fd0ff",
    "export": "#f5c542",
    "files": "#f5c542",
+   "fog": "#d5e6f7",
    "folder": "#f5c542",
    "game": "#c9d3e6",
    "getcarts": "#46b843",
@@ -27,6 +32,7 @@
    "map": "#9fd0ff",
    "mic": "#c9d3e6",
    "moy": "#c9b8ff",
+   "moyhome": "#f2a65a",
    "music": "#46b843",
    "mute": "#c9d3e6",
    "notes": "#ffffff",
@@ -35,16 +41,21 @@
    "play": "#46b843",
    "pointer": "#ffffff",
    "projects": "#f5c542",
+   "rain": "#d5e6f7",
    "run": "#46b843",
    "save": "#7da7ea",
    "settings": "#b8c0cc",
    "smile": "#f5c542",
+   "snow": "#d5e6f7",
    "spark": "#f5c542",
    "sprite": "#9be36b",
    "star_on": "#f5c542",
+   "storm": "#b8c0cc",
    "storybook": "#e2582e",
    "sun": "#f5c542",
+   "sun_cloud": "#d5e6f7",
    "terminal": "#c9d3e6",
+   "timer": "#ffffff",
    "trash": "#c9d3e6",
    "trophy": "#f5c542",
    "volume": "#c9d3e6",
@@ -85,84 +96,84 @@
  "masks": {
   "coast-16": {
    "bpp": 2,
-   "bytes": 4529,
+   "bytes": 5157,
    "layer": "ink",
    "set": "coast",
    "size": 16
   },
   "coast-20": {
    "bpp": 4,
-   "bytes": 11814,
+   "bytes": 13582,
    "layer": "ink",
    "set": "coast",
    "size": 20
   },
   "coast-24": {
    "bpp": 4,
-   "bytes": 16700,
+   "bytes": 19204,
    "layer": "ink",
    "set": "coast",
    "size": 24
   },
   "default-16": {
    "bpp": 2,
-   "bytes": 5681,
+   "bytes": 6341,
    "layer": "ink",
    "set": "default",
    "size": 16
   },
   "default-20": {
    "bpp": 4,
-   "bytes": 14584,
+   "bytes": 16418,
    "layer": "ink",
    "set": "default",
    "size": 20
   },
   "default-24": {
    "bpp": 4,
-   "bytes": 20077,
+   "bytes": 22643,
    "layer": "ink",
    "set": "default",
    "size": 24
   },
   "luna-16": {
    "bpp": 2,
-   "bytes": 4655,
+   "bytes": 5303,
    "layer": "ink",
    "set": "luna",
    "size": 16
   },
   "luna-20": {
    "bpp": 4,
-   "bytes": 12065,
+   "bytes": 13833,
    "layer": "ink",
    "set": "luna",
    "size": 20
   },
   "luna-24": {
    "bpp": 4,
-   "bytes": 16728,
+   "bytes": 19232,
    "layer": "ink",
    "set": "luna",
    "size": 24
   },
   "luna.fill-16": {
    "bpp": 2,
-   "bytes": 2260,
+   "bytes": 2650,
    "layer": "fill",
    "set": "luna",
    "size": 16
   },
   "luna.fill-20": {
    "bpp": 4,
-   "bytes": 5376,
+   "bytes": 6407,
    "layer": "fill",
    "set": "luna",
    "size": 20
   },
   "luna.fill-24": {
    "bpp": 4,
-   "bytes": 7311,
+   "bytes": 8713,
    "layer": "fill",
    "set": "luna",
    "size": 24
@@ -437,7 +448,19 @@
   "sun",
   "mic",
   "handbook",
-  "terminal"
+  "terminal",
+  "cloud",
+  "sun_cloud",
+  "rain",
+  "snow",
+  "storm",
+  "fog",
+  "wind",
+  "timer",
+  "bell",
+  "drop",
+  "moyhome",
+  "bulb"
  ],
  "tiers": {
   "desktop": [

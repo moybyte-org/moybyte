@@ -100,7 +100,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moycore_layers.h", "moycore_superset.h", "moycore_scene.h",
     "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
     "moy_text.h", "moy_text.c",
-    "moy_shape.h", "moy_shape.c",
+    "moy_shape.h", "moy_shape.c", "moy_path.h", "moy_path.c", "moy_path_faces.h",
     "moy_json.h", "moy_json.c", "moy_htab.h", "moy_htab.c",
     "moy_play.h", "moy_play.c", "moy_play_rule.c", "moy_play_scripts.c", "moy_manifest.h", "moy_rt.h", "moy_rt.c",
     "moy_tick.h", "moy_tick.c", "moy_match.h", "moy_match.c", "moy_match_kernel.c",
@@ -109,9 +109,9 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_ui.h", "moy_ui_glyph.c", "moy_ui_tables.h", "moy_ui_tables.c",
     "moycore_uitree.h", "moycore_uitree_check.h", "moy_ui.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c",
     "moy_ui_parts.c", "moy_ui_interact.c", "moy_ui_api.h", "moy_ui_over_keys.h", "moy_ui_api_int.h", "moy_ui_api.c",
-    "moy_ui_api_text.c", "moy_ui_api_kept.c", "moy_ui_api_table.c", "moy_ui_api_pop.c",
+    "moy_ui_api_text.c", "moy_ui_api_kept.c", "moy_ui_api_pan.c", "moy_ui_api_table.c", "moy_ui_api_pop.c",
     "moy_ui_api_host.c",
-    "moy_ui_text.h", "moy_ui_text.c",
+    "moy_ui_text.h", "moy_ui_icon_paths.h", "moy_ui_inter_faces.h", "moy_ui_text.c",
     "moy_ui_run.h", "moy_ui_run.c",
     "moy_theme.h", "moy_theme.c",
     "moy_canvas.h", "moy_str.h", "moy_str.c", "moy_str_table.h", "moy_str_table.c",
@@ -537,10 +537,10 @@ class HostLuaRun:
                 return 0
             out[0] = len(r)
             return 5
-        if isinstance(r, str):
+        if isinstance(r, (str, bytes)):
             # PINNED on the instance: sout[0] points into this bytes object
             # until hl_tramp copies it, during this same call.
-            self._sret = r.encode("utf-8")
+            self._sret = r.encode("utf-8") if isinstance(r, str) else r
             sout[0] = self._sret
             out[0] = len(self._sret)
             return 2

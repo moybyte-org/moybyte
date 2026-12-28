@@ -584,6 +584,19 @@ def test_an_http_handle_that_got_no_response_reads_io(web):
     assert _kread(pid, h, 8) == b""
 
 
+def test_a_get_on_no_network_says_so(web):
+    from runtime import moy_http
+    from runtime.host import net_binding as nb
+    pid = L.spawn("t.http")
+    nb._station(True)
+    try:
+        h = _kopen(pid, "http", "url=%s/hello" % web, HTTP)
+        moy_http.run()
+        assert _kget(pid, h, "status") == H.ABSENT and _kget(pid, h, "errno") == errno.ENETUNREACH
+    finally:
+        nb._station(False)
+
+
 # -- BLE --------------------------------------------------------------------------------
 
 HRM = "c0:ff:ee:00:00:01"

@@ -39,7 +39,7 @@ from carts_data import CARTS_Z as CARTS
 # This board's board.toml constants: its id, its glass (the #203 chrome
 # tap-target floor's diagonal, and which way is up on it) and its canvas's
 # measured costs (no slide: a screen switch cuts here).
-from board_values import BOARD, PANEL_DIAGONAL_IN, LAYER_SHIFT_COST, SLIDE_MS
+from board_values import BOARD, PANEL_DIAGONAL_IN, LAYER_SHIFT_COST, PAGE_SLIDE, SLIDE_MS
 
 
 def run_touch_calibrate():
@@ -97,4 +97,5 @@ def run_desktop(fps_cap=60):
         name="Moybyte Guition P4", link_id=BOARD,
         set_backlight=set_backlight, touch_cls=Touch,
         panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS, fps_cap=fps_cap,
-        layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS)
+        layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS,
+        page_slide=PAGE_SLIDE)

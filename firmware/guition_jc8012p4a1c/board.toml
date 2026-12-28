@@ -57,6 +57,11 @@ layer_shift_cost = 900
 # No slide_ms (SLIDE_MS): a screen switch cuts here, where the slide's
 # frames, rotated onto the portrait glass, came too few to read as one
 # (2026-12-06).
+# An app's page slides to the one beside it (PAGE_SLIDE) on the upright
+# screen. On one turned onto the glass it changes at once: a slide there drew
+# under 25 frames a second (2026-12-27), the least that follows a finger, for
+# the turn's copy of every frame. device/p4_desktop.py holds the rule.
+page_slide = true
 
 # ---------------------------------------------------------------------------
 
@@ -199,6 +204,13 @@ offset         = "0x2000"
 baud           = 921600
 otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
+
+[net]
+# A program's radio stays joined this long after its last request
+# (native/moy_kernel/moy_lease.h's THE REST), so one that asks every half
+# minute takes no frame to start the station each time. This board runs from
+# the wall.
+radio_rest_ms = 45000
 
 [input]
 # The input table's parameters, each a compile definition

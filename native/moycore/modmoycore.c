@@ -177,7 +177,7 @@ static int push_mp_to_lua(lua_State *L, mp_obj_t v)
         lua_pushnumber(L, (lua_Number)mp_obj_get_float(v));
         return 1;
     }
-    if (mp_obj_is_str(v)) {
+    if (mp_obj_is_str_or_bytes(v)) {
         size_t len = 0;
         const char *sp = mp_obj_str_get_data(v, &len);
         lua_pushlstring(L, sp, len);

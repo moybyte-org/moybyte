@@ -24,6 +24,7 @@
     X(clipboard_seq, "()i") \
     X(clipboard_text, "(*~)i") \
     X(clock, "(i)i") \
+    X(cover, "(*~*~)i") \
     X(dev_close, "(i)i") \
     X(dev_get, "(i*~*~)i") \
     X(dev_open, "(*~*~)i") \
@@ -46,12 +47,16 @@
     X(files_rename, "(*~*~*~*~)i") \
     X(files_restore, "(*~*~*~)i") \
     X(files_save, "(*~*~*~*~)i") \
+    X(front, "()i") \
     X(hmac_sha256, "(*~*~*~)i") \
+    X(idle, "()i") \
+    X(installed, "(*~)i") \
     X(item_read, "(i*~)i") \
     X(item_write, "(i*~)i") \
     X(key_make, "(*~*~)i") \
     X(key_public, "(*~*~)i") \
     X(key_shared, "(*~*~*~)i") \
+    X(lit, "()i") \
     X(lobby, "()i") \
     X(log, "(i*~)i") \
     X(match_digest, "(ii)i") \
@@ -69,6 +74,8 @@
     X(progress, "(*~i)i") \
     X(random, "(i*~)i") \
     X(screen, "(**)i") \
+    X(secret_has, "(*~)i") \
+    X(secret_set, "(*~*~*~)i") \
     X(send, "(*~*~*~)i") \
     X(service_running, "()i") \
     X(service_start, "()i") \
@@ -501,6 +508,41 @@ static int32_t w_os_key_shared(wasm_exec_env_t e, const char *name, uint32_t nam
                                uint32_t shared_cap) {
     const os_arg_t a[3] = { OS_O(name, name_n), OS_O(peer, peer_n), OS_CAP(shared_cap) };
     return os_role(e, MOY_T_MOYBYTE_KEY_SHARED, OS_HERE, a, 3, shared, shared_cap);
+}
+
+static int32_t w_os_secret_set(wasm_exec_env_t e, const char *name, uint32_t name_n,
+                               const char *address, uint32_t address_n, const uint8_t *header,
+                               uint32_t header_n) {
+    const os_arg_t a[3] = { OS_O(name, name_n), OS_O(address, address_n), OS_O((const char *)header, header_n) };
+    return os_role(e, MOY_T_MOYBYTE_SECRET_SET, OS_HOP, a, 3, NULL, 0);
+}
+
+static int32_t w_os_secret_has(wasm_exec_env_t e, const char *name, uint32_t name_n) {
+    const os_arg_t a[1] = { OS_S(name, name_n) };
+    return os_call(e, "moybyte.secret_has", a, 1);
+}
+
+static int32_t w_os_lit(wasm_exec_env_t e) {
+    return os_call(e, "moybyte.lit", NULL, 0);
+}
+
+static int32_t w_os_installed(wasm_exec_env_t e, uint8_t *list, uint32_t list_cap) {
+    const os_arg_t a[1] = { OS_CAP(list_cap) };
+    return os_role(e, MOY_T_MOYBYTE_INSTALLED, OS_HOP, a, 1, list, list_cap);
+}
+
+static int32_t w_os_cover(wasm_exec_env_t e, const char *id, uint32_t id_n, uint8_t *png,
+                          uint32_t png_cap) {
+    const os_arg_t a[2] = { OS_O(id, id_n), OS_CAP(png_cap) };
+    return os_role(e, MOY_T_MOYBYTE_COVER, OS_HOP, a, 2, png, png_cap);
+}
+
+static int32_t w_os_idle(wasm_exec_env_t e) {
+    return os_call(e, "moybyte.idle", NULL, 0);
+}
+
+static int32_t w_os_front(wasm_exec_env_t e) {
+    return os_call(e, "moybyte.front", NULL, 0);
 }
 
 static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {

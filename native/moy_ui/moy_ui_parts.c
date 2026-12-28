@@ -6,10 +6,13 @@
 
 #include "moy_canvas.h"
 #include "moy_gfx_base.h"
+#include "moy_path.h"
+#include "moy_ui_inter_faces.h"
 #include "moy_shape.h"
 #include "moy_str.h"
 #include "moy_theme.h"
 #include "moy_ui.h"
+#include "moy_ui_icon_paths.h"
 
 typedef struct {
     const moy_ui_sink_t *s;
@@ -32,6 +35,8 @@ static void fill_pd(const moy_ui_sink_t *s, pd_t *d, int fs, int desk) {
     d->t.cy0 = (int)st[MOY_ST_CY0];
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
+    d->t.smooth = s->large;
+    d->t.light = 0;
     d->look = s->look;
     d->run = s->kind == MOY_UI_SINK_RUN;
     d->fs = fs < 1 ? 1 : fs;
@@ -226,6 +231,7 @@ static pf_t font_of(const pd_t *d, int role) {
     pf_t f = {MOY_FONT_PETME128, MOY_TEXT_CELL, MOY_TEXT_CELL - 1, MOY_TEXT_CELL};
     if (!d->run) {
         moy_font_info_t fi;
+        role = d->s->large ? moy_ui_large_role(role) : role;
         f.id = moy_ui_font(d->s->cart, role, &fi);
         f.line = fi.line;
         f.ascent = fi.ascent;
@@ -262,7 +268,7 @@ static int ink_top(const pf_t *f) {
     int top = 0;
     for (int r = 0; r < f->line; r++) {
         memset(px, 0, sizeof(px));
-        moy_text_target_t t = {px, 96, 96, 0, r, 0, 0, 96, 1};
+        moy_text_target_t t = {px, 96, 96, 0, r, 0, 0, 96, 1, 0, 0};
         moy_text(&t, f->id, MOY_TEXT_DATA, probe, sizeof(probe) - 1, 0, 0, 0xFFFF, 1,
                  MOY_TEXT_LEFT, -1);
         int ink = 0;
@@ -483,6 +489,46 @@ static int current(const moy_ui_sink_t *s, pd_t *d, moy_ui_box_t b, int r, int i
 
 // -- icons -------------------------------------------------------------------------------
 
+#pragma weak mg_path_fill
+
+// Slot `slot`'s outlines (moy_ui_icon_paths.h) as large as `b` holds, centred;
+// 0 where it has none.
+static __attribute__((noinline)) int icon_outline(const pd_t *d, int slot, moy_ui_box_t b, int box,
+                                                  int ci) {
+    const int8_t *p = NULL;
+    for (size_t i = 0; i < sizeof(ICON_PATHS) / sizeof(ICON_PATHS[0]); i++) {
+        if (ICON_PATHS[i].slot == slot) {
+            p = ICON_PATH_DATA + ICON_PATHS[i].at;
+        }
+    }
+    if (p == NULL || mg_path_fill == NULL || d->run) {
+        return 0;
+    }
+    int32_t x0 = (b.x + moy_ui_fdiv(b.w - box, 2)) * 64, y0 = (b.y + moy_ui_fdiv(b.h - box, 2)) * 64;
+    int32_t x = 0, y = 0, pts[2 * ICON_PATH_POINTS], ends[2];
+    for (int shapes = *p++; shapes > 0; shapes--) {
+        int nends = *p++, n = 0;
+        for (int e = 0; e < nends; e++) {
+            int k = *p++;
+            x = p[0] * 64 + p[1];
+            y = p[2] * 64 + p[3];
+            p += 4;
+            for (int i = 0; i < k; i++, n++) {
+                if (i) {
+                    x += *p++;
+                    y += *p++;
+                }
+                pts[2 * n] = x0 + x * box * 64 / ICON_PATH_UNIT;
+                pts[2 * n + 1] = y0 + y * box * 64 / ICON_PATH_UNIT;
+            }
+            ends[e] = n;
+        }
+        mg_path_fill(d->t.px, d->t.cap, d->t.dw, pts, n, ends, nends, pal(d, ci), d->t.cam_x,
+                     d->t.cam_y, d->t.cx0, d->t.cy0, d->t.cx1, d->t.cy1);
+    }
+    return 1;
+}
+
 static int icon_d(pd_t *d, int slot, int glyph, moy_ui_box_t b, int ci) {
     int box = b.w < b.h ? b.w : b.h;
     int clear;
@@ -502,11 +548,21 @@ static int icon_d(pd_t *d, int slot, int glyph, moy_ui_box_t b, int ci) {
     }
     uint32_t f24 = moy_ui_icon_font(1), f16 = moy_ui_icon_font(0);
     uint32_t font = box >= 24 && f24 ? f24 : f16 ? f16 : 0;
+    if (slot >= 0 && d->t.smooth && box >= 32 && !d->s->cart && icon_outline(d, slot, b, box, ci)) {
+        return 1;                       // a large group's: its line art at that size, where it has it
+    }
     if (slot >= 0 && font && !d->run && !d->s->cart) {   // a cart's: the glyph
-        int size = font == f24 ? 24 : 16;
+        int size = font == f24 ? 24 : 16, sc = 1;
+        if (d->t.smooth && box >= 32) {     // a large group's: the mask that fills the box
+            int n24 = f24 ? box / 24 * 24 : 0, n16 = f16 ? box / 16 * 16 : 0;
+            font = n24 >= n16 ? f24 : f16;
+            size = n24 >= n16 ? 24 : 16;
+            sc = box / size;
+            size *= sc;
+        }
         int w = moy_text_glyph(&d->t, font, MOY_UI_ICON_FIRST + slot,
                                b.x + moy_ui_fdiv(b.w - size, 2),
-                               b.y + moy_ui_fdiv(b.h - size, 2), pal(d, ci), 1);
+                               b.y + moy_ui_fdiv(b.h - size, 2), pal(d, ci), sc);
         d->row->st[MOY_ST_N_TEXT]++;
         if (w > 0) {
             return 1;
@@ -517,7 +573,7 @@ static int icon_d(pd_t *d, int slot, int glyph, moy_ui_box_t b, int ci) {
                                                        pal(d, ci), d->fs);
         return 1;
     }
-    return 0;
+    return icon_outline(d, slot, b, box, ci);
 }
 
 int moy_ui_icon_ink(int slot, int box, int *x0, int *x1) {
@@ -760,6 +816,24 @@ static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind,
         g->track.x = (int16_t)x0;
         g->track.w = (int16_t)(x1 > x0 ? x1 - x0 : 0);
     }
+}
+
+// A theme's own seek bar (`seek`) along track `t` of row `b`, `fw` of it filled: "solid", a
+// round bar 8 pixels at the scale; "ruler", 25 ticks, a mark the row's half tall where it stands.
+static void seek_bar(pd_t *d, moy_ui_box_t b, moy_ui_box_t t, int fw, uint16_t on, uint16_t off,
+                     uint16_t ink) {
+    int fs = d->fs, mid = b.y + b.h / 2;
+    if (moy_ui_depth()->seek == MOY_UI_SEEK_SOLID) {
+        int h = 8 * fs;
+        rrect(d, t.x, mid - h / 2, t.w, h, h / 2, 1, off, 0, 0);
+        rrect(d, t.x, mid - h / 2, fw < h ? h : fw, h, h / 2, 1, on, 0, 0);
+        return;
+    }
+    for (int i = 0; i <= 24; i++) {
+        int x = (t.w - fs) * i / 24, h = (i % 6 ? 9 : 14) * fs;
+        fill(d, t.x + x, mid - h / 2, fs, h, x <= fw ? ink : off);
+    }
+    fill(d, t.x + (t.w - 3 * fs) * fw / (t.w > 0 ? t.w : 1), mid - 11 * fs, 3 * fs, 22 * fs, ink);
 }
 
 // Option i's box of a seg: x from the right, `ph` tall.
@@ -1402,6 +1476,10 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 break;
             }
             int fw = (int)((int64_t)t.w * (r->v - r->lo) / span);
+            if (kind == MOY_UI_V_SLIDER && r->steps == 3 && moy_ui_depth()->seek) {
+                seek_bar(&d, b, t, fw, (flags & MOY_UI_F_DISABLED) ? cdim : val_c, base,
+                         (flags & MOY_UI_F_DISABLED) ? cdim : cink);
+            } else {
             if (hollow) {
                 rrect(&d, t.x, t.y, t.w, t.h, d.fs, 0, 0, d.fs, base);
             } else {
@@ -1409,8 +1487,11 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             }
             rrect(&d, t.x, t.y, fw, t.h, d.fs, 1, (flags & MOY_UI_F_DISABLED) ? cdim : val_c, 0,
                   0);
+            }
             int kw = 7 * d.fs, kh = 9 * d.fs;
-            if (kind == MOY_UI_V_SLIDER) {
+            if (kind == MOY_UI_V_SLIDER && r->steps == 3 && moy_ui_depth()->seek) {
+                kw = 0;                 // seek_bar() drew it
+            } else if (kind == MOY_UI_V_SLIDER) {
                 rrect(&d, t.x + fw - kw / 2, t.y + t.h / 2 - kh / 2, kw, kh, 2 * d.fs, 1,
                       dk ? cink : val_c, 0, 0);
             } else {
@@ -1552,6 +1633,9 @@ static int card_r(const pd_t *d) {
 
 // The colour index a tone's text takes on the page's ground (MOY_UI_TONE_*).
 static int tone_ink(const pd_t *d, int tone) {
+    if (d->s->night) {
+        return tone == MOY_UI_TONE_DIM ? MOY_UI_NIGHT_DIM : MOY_UI_NIGHT_INK;
+    }
     if (tone == MOY_UI_TONE_DIM) {
         return d->card ? tok(d, MOY_UI_T_INK_DIM, MOY_UI_T_CHROME_INK_DIM)
                        : tok(d, MOY_UI_T_CHROME_INK_DIM, MOY_UI_T_INK_DIM);
@@ -1689,8 +1773,8 @@ int moy_ui_card(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_box_t pic, int lw
     pf_t ft = font_of(&d, MOY_UI_FONT_UI), fsub = font_of(&d, MOY_UI_FONT_CAPTION);
     int sh = fsub.line * sc + 4 * d.fs;
     // on the handheld the sub line sits under the title's line, a desk's a
-    // band below it
-    int sy = y + th - d.fs - (d.desk ? 0 : 4 * d.fs);
+    // band below it, as does a large group's, whose letters fill the line
+    int sy = y + th - d.fs - (d.desk || s->large ? 0 : 4 * d.fs);
     // a title wider than its band breaks at its last word that fits, onto a
     // second line, where the card's foot holds the line and the sub under it
     size_t head = title.n;
@@ -2039,15 +2123,210 @@ int moy_ui_rec(const moy_ui_sink_t *s, int right, int top, int fs, int desk, moy
 
 #define TEXT_LINES 16
 
+#pragma weak mg_path_text
+#pragma weak moy_path_width
+
+#pragma weak moy_path_covers
+
+// The outline face a display text draws in: the theme's figures where they draw it all, their
+// family's letters where those do.
+static int disp_face(const uint8_t *p, size_t n) {
+    int f = moy_ui_depth()->figures;
+    if (f != MOY_PATH_FIGURES || moy_path_covers == NULL) {
+        return MOY_PATH_SANS_BOLD;
+    }
+    return moy_path_covers(f, p, n) ? f : moy_path_covers(MOY_PATH_INTER, p, n) ? MOY_PATH_INTER : MOY_PATH_SANS_BOLD;
+}
+
+static int disp_w(int face, int em, const uint8_t *p, size_t n) {
+    return (moy_path_width(face, em * 64, p, n) + 63) / 64;
+}
+
+// Where the word at `at` ends, and where the next begins.
+static size_t word_end(moy_ui_span_t t, size_t at, size_t *next) {
+    size_t e = at;
+    while (e < t.n && t.p[e] != ' ' && t.p[e] != '\n') {
+        e++;
+    }
+    *next = e;
+    while (*next < t.n && (t.p[*next] == ' ' || t.p[*next] == '\n')) {
+        ++*next;
+    }
+    return e;
+}
+
+// The display face's em in pixels for `t` at text scale `sc` in a row `room`
+// wide, smaller where its longest part that stays on one line (the text, or
+// under `wrap` a word) is wider: its capitals stand 0.7 of the em.
+static int disp_em(moy_ui_span_t t, int sc, int room, int wrap) {
+    int em = (MOY_UI_DISPLAY_H * sc * 10 + 6) / 7, w = 0, face = disp_face(t.p, t.n);
+    size_t next = t.n;
+    for (size_t at = 0; at < t.n; at = next) {
+        size_t e = t.n;
+        if (wrap) {
+            e = word_end(t, at, &next);
+        }
+        int ww = disp_w(face, em, t.p + at, e - at);
+        w = ww > w ? ww : w;
+    }
+    if (w > room && room > 0) {
+        em = em * room / w;
+    }
+    return em < 8 ? 8 : em;
+}
+
+// The bytes of `t` from `at` on that a line `room` wide holds, at least a
+// word; `*next` where the line after it starts.
+static size_t disp_line(moy_ui_span_t t, size_t at, int em, int room, size_t *next) {
+    size_t e = word_end(t, at, next);
+    int face = disp_face(t.p, t.n);
+    while (*next < t.n && memchr(t.p + e, '\n', *next - e) == NULL) {
+        size_t n2, e2 = word_end(t, *next, &n2);
+        if (disp_w(face, em, t.p + at, e2 - at) > room) {
+            break;
+        }
+        e = e2;
+        *next = n2;
+    }
+    return e - at;
+}
+
+// MOY_UI_FONT_DISPLAY's text in `b`, at most `lines` lines broken at words
+// (1: the one, shrunk to fit), a quarter of its capitals' height over the
+// first and as much under the last: the height it takes. An icon stands
+// before it, as tall as its line.
+static int display(const pd_t *d, moy_ui_box_t b, moy_ui_span_t t, int tone, int align, int lines,
+                   int slot, int glyph, int sc, int draw) {
+    int side = 0, face = disp_face(t.p, t.n);
+    if (slot >= 0 || glyph >= 0) {
+        side = MOY_UI_DISPLAY_H * sc * 3 / 2;
+        side = side > b.w ? b.w : side;
+        int gap = t.n > 0 ? side / 4 : 0;
+        if (align && lines <= 1) {
+            // one line aligned: the two together
+            int room = b.w - side - gap > 1 ? b.w - side - gap : 1;
+            int w = disp_w(face, disp_em(t, sc, room, 0), t.p, t.n);
+            int lead = align == 1 ? (room - w) / 2 : room - w;
+            b.x = (int16_t)(b.x + lead);
+            b.w = (int16_t)(b.w - lead);
+            align = 0;
+        }
+        moy_ui_box_t ib = {b.x, b.y, (int16_t)side, (int16_t)side};
+        // its line art at that size, past the masks'
+        if (draw && !icon_outline(d, slot, ib, side, tone_ink(d, tone))) {
+            icon_d((pd_t *)d, slot, glyph, ib, tone_ink(d, tone));
+        }
+        b.x = (int16_t)(b.x + side + gap);
+        b.w = (int16_t)(b.w - side - gap > 1 ? b.w - side - gap : 1);
+    }
+    int em = disp_em(t, sc, b.w, lines > 1), cap = (em * 7 + 5) / 10, pitch = (em * 5 + 2) / 4;
+    int n = 0;
+    size_t at = 0;
+    do {
+        size_t next = t.n, len = lines > 1 ? disp_line(t, at, em, b.w, &next) : t.n;
+        int more = next < t.n && n == lines - 1;
+        int dots = more ? disp_w(face, em, (const uint8_t *)"...", 3) : 0;
+        while (more && len > 0 && disp_w(face, em, t.p + at, len) + dots > b.w) {
+            do {
+                len--;
+            } while (len > 0 && t.p[at + len] != ' ');
+        }
+        if (draw && len > 0) {
+            int w = disp_w(face, em, t.p + at, len) + dots;
+            int x = align == 1 ? b.x + (b.w - w) / 2 : align == 2 ? b.x + b.w - w : b.x;
+            int y = b.y + cap / 4 + cap + n * pitch;
+            for (int k = 0; k <= more; k++) {
+                mg_path_text(d->t.px, d->t.cap, d->t.dw, face, em * 64,
+                             (k ? x + w - dots : x) * 64, y * 64,
+                             k ? (const uint8_t *)"..." : t.p + at, k ? 3 : len,
+                             pal(d, tone_ink(d, tone)), d->t.cam_x, d->t.cam_y, d->t.cx0,
+                             d->t.cy0, d->t.cx1, d->t.cy1);
+            }
+        }
+        at = next;
+        n++;
+    } while (at < t.n && n < lines);
+    int h = cap + cap / 4 * 2 + (n - 1) * pitch;
+    return h > side ? h : side;
+}
+
+static void clip_to(pd_t *d, int x, int y, int w, int h);
+
+void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b) {
+    pd_t d;
+    open_pd(s, &d, s->fs, 0);
+    if (moy_ui_depth()->card_rules) {
+        return;                         // its rules bound it
+    }
+    int r = moy_ui_group_r(s->fs), n = s->fs, on = 5 * s->fs, off = 4 * s->fs;
+    uint16_t c = pal(&d, tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_INK));
+    c = mix(ground(&d), c, 128);
+    for (int k = 0; k < 4; k++) {       // the corners, then the dashes between them
+        pd_t q = d;
+        clip_to(&q, k & 1 ? b.x + b.w - r : b.x, k & 2 ? b.y + b.h - r : b.y, r, r);
+        rrect(&q, b.x, b.y, b.w, b.h, r, 0, 0, n, c);
+    }
+    for (int across = 0; across < 2; across++) {
+        int room = (across ? b.w : b.h) - 2 * r, m = (room - off) / (on + off);
+        for (int i = 0; i < m; i++) {
+            // spread, so that each end keeps the same gap
+            int at = r + (room - m * on) * (i + 1) / (m + 1) + i * on;
+            if (across) {
+                fill(&d, b.x + at, b.y, on, n, c);
+                fill(&d, b.x + at, b.y + b.h - n, on, n, c);
+            } else {
+                fill(&d, b.x, b.y + at, n, on, c);
+                fill(&d, b.x + b.w - n, b.y + at, n, on, c);
+            }
+        }
+    }
+}
+
+void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b) {
+    pd_t d;
+    open_pd(s, &d, s->fs, 0);
+    int r = moy_ui_group_r(s->fs), n = s->fs;
+    rrect(&d, b.x - 2 * n, b.y - 2 * n, b.w + 4 * n, b.h + 4 * n, r ? r + 2 * n : 0, 0, 0, 2 * n,
+          pal(&d, tok(&d, MOY_UI_T_ACCENT, MOY_UI_T_FOCUS)));
+}
+
+void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b) {
+    pd_t d;
+    open_pd(s, &d, s->fs, 0);
+    moy_target_fill(&d.t, b.x, b.y, b.w, b.h, pal(&d, 0));
+}
+
 int moy_ui_text_block(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role,
                       int tone, int lines, int centre, int slot, int glyph, int fs, int desk,
                       int draw) {
     pd_t d;
+    moy_ui_sink_t light = *s;
+    if (s->large && (tone & MOY_UI_TONE_LIGHT)) {
+        light.large = MOY_UI_LARGE_LIGHT;
+        s = &light;
+    }
     open_pd(s, &d, fs, desk);
+    int sc = tscale(s), chip = tone & MOY_UI_TONE_CHIP;
+    tone &= ~MOY_UI_TONE_FLAGS;
+    if (role == MOY_UI_FONT_DISPLAY) {
+        if (mg_path_text != NULL) {
+            return display(&d, b, t, tone, centre, lines < 1 ? 1 : lines, slot, glyph, sc, draw);
+        }
+        role = MOY_UI_FONT_RESULT;
+    }
     pf_t f = font_of(&d, role);
-    int sc = tscale(s);
     int lh = f.line * sc - (d.desk ? 0 : 2 * d.fs);
     moy_ui_box_t ib = {b.x, b.y, 0, 0};
+    if (chip) {                         // its text on one line in a ring, a pixel at 1x round it
+        int pw = tw(&f, t.p, t.n, sc) + 10 * d.fs, ph = lh + 4 * d.fs, r = moy_ui_depth()->card_r * d.fs;
+        if (draw && t.n > 0) {
+            uint16_t c = pal(&d, tone_ink(&d, tone));
+            pw = pw < b.w ? pw : b.w;
+            rrect(&d, b.x, b.y, pw, ph, r < ph / 2 ? r : ph / 2, 0, 0, d.fs, c);
+            text_cut(&d, &f, t, b.x + 5 * d.fs, b.y + 2 * d.fs, lh, pw - 8 * d.fs, c, sc);
+        }
+        return ph;
+    }
     if (slot >= 0 || glyph >= 0) {
         int side = 16 * d.fs, gap = (d.desk ? 6 : 4) * d.fs;
         ib.w = ib.h = (int16_t)side;
@@ -3733,7 +4012,7 @@ int moy_ui_group_band(const moy_ui_sink_t *s, moy_ui_box_t c, moy_ui_box_t row, 
     if (d.desk) {
         if (desk & MOY_UI_CARDED) {
             // the ring's sides beside the row, its top over the first
-            int top = first ? c.y : row.y, r = moy_ui_group_r(fs);
+            int top = first == 1 ? c.y : row.y, r = moy_ui_group_r(fs);
             pd_t k = d;
             clip_to(&k, c.x, top, c.w, row.y + row.h - top);
             rrect(&k, c.x, c.y, c.w, row.y + row.h + r + 2 * d.fs - c.y, r, 0, 0, d.fs, line);
@@ -4879,6 +5158,12 @@ int moy_ui_modal(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, in
 int moy_ui_role_w(const moy_ui_sink_t *s, int role, moy_ui_span_t t) {
     pd_t d;
     open_pd(s, &d, s->fs, 0);
+    if (role == MOY_UI_FONT_DISPLAY) {
+        if (mg_path_text != NULL) {
+            return disp_w(disp_face(t.p, t.n), disp_em(t, tscale(s), 0, 0), t.p, t.n);
+        }
+        role = MOY_UI_FONT_RESULT;
+    }
     pf_t f = font_of(&d, role);
     return tw(&f, t.p, t.n, tscale(s));
 }

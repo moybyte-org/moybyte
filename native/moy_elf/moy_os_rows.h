@@ -224,5 +224,12 @@ int32_t moy_os_moy_key_public(const char *name, void *key, size_t key_cap);
 int32_t moy_os_moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap);
 int moy_os_moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w);
 int moy_os_moy_present_hold(int on);
+int32_t moy_os_moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);
+int32_t moy_os_moy_secret_has(const char *name);
+int32_t moy_os_moy_lit(void);
+int32_t moy_os_moy_installed(void *list, size_t list_cap);
+int32_t moy_os_moy_cover(const char *id, void *png, size_t png_cap);
+int32_t moy_os_moy_idle(void);
+int32_t moy_os_moy_front(void);
 
 #endif // MOY_OS_ROWS_H

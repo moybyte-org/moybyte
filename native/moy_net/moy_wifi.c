@@ -11,6 +11,7 @@
 #include "moy_net.h"
 #include "moy_lease.h"
 #include "moy_fetch.h"
+#include "moy_sock.h"
 #include "moy_link.h"
 #include "moy_ota.h"
 
@@ -540,7 +541,7 @@ static int driver(void) {
 // about 40 KB of internal SRAM, which the desk has back from here. A link
 // riding the radio, or the access point beside it, keeps it. Through a
 // companion radio (the P4s' C6) that memory is the companion's, and the
-// driver stays initialised. So does it while the fetch worker lives: a
+// driver stays initialised. So does it while the fetch worker or an open WebSocket's task lives: a
 // connection it still holds (a request closed mid-flight, one kept in the
 // pool) frees its receive buffers into the driver when it closes, and a
 // driver ended under it panics the board (LoadProhibited in wifi_free, the
@@ -554,7 +555,7 @@ static void driver_end(void) {
     if (!s_st.driver || s_ap != NULL) {
         return;
     }
-    if (moy_fetch_worker_live()) {
+    if (moy_fetch_worker_live() || moy_sock_live()) {
         s_end_owed = 1;
         return;
     }
@@ -570,6 +571,8 @@ static void driver_end(void) {
     }
     #endif
 }
+
+static void keep_now(void);
 
 // The station's power save: none, unless the idle ladder rests it. Every
 // interactive path rides this station (the terminal, the web console, the
@@ -613,6 +616,10 @@ void moy_wifi_rest(bool rest) {
 void moy_wifi_off(void) {
     if (!s_st.driver) {
         return;
+    }
+    if (s_keep) {
+        keep_now();                 // the driver's end takes the network with it
+        s_keep = 0;
     }
     s_join.want = 0;
     if (s_retry != NULL) {
@@ -713,7 +720,7 @@ void moy_wifi_disconnect(void) {
 // The network that last gave an address, kept in NVS (namespace "moy_wifi")
 // so the recovery floor can reach the network with no VM and no store. It is
 // written from the caller's task the first time the state is read after an
-// address came, and only when it changed.
+// address came, or as the station goes down unread, and only when it changed.
 #define KEEP_NS "moy_wifi"
 #define KEEP_KEY "net"
 
@@ -763,8 +770,8 @@ static void keep_now(void) {
     }
     s_keep = 0;
     wifi_config_t c;
-    if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) {
-        return;
+    if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK || c.sta.ssid[0] == '\0') {
+        return;                     // a driver made anew has no network
     }
     kept_t k, old;
     memset(&k, 0, sizeof(k));
@@ -921,7 +928,7 @@ void moy_wifi_book(uint32_t mask) {
         return;
     }
     uint32_t dial = moy_lease_wifi_bit("http", 4) | moy_lease_wifi_bit("media", 5)
-                    | moy_lease_wifi_bit("sh", 2);
+                    | moy_lease_wifi_bit("sh", 2) | moy_lease_wifi_bit("socket", 6);
     if ((mask & dial) && !(was & dial) && s_st.on && !s_join.want && !s_st.connected) {
         moy_wifi_connect_kept();
     }
@@ -978,23 +985,53 @@ int moy_wifi_link(void) {
     return why ? MOY_WIFI_REFUSED : MOY_WIFI_JOINING;
 }
 
+static int kept_read(kept_t *k) {
+    nvs_handle_t h;
+    size_t n = sizeof(*k);
+    if (moy_nvs_open(KEEP_NS, NVS_READONLY, &h) != ESP_OK) {
+        return 0;
+    }
+    esp_err_t e = nvs_get_blob(h, KEEP_KEY, k, &n);
+    nvs_close(h);
+    if (e != ESP_OK || n != sizeof(*k) || k->ssid[0] == '\0') {
+        return 0;
+    }
+    k->ssid[sizeof(k->ssid) - 1u] = '\0';
+    k->pass[sizeof(k->pass) - 1u] = '\0';
+    return 1;
+}
+
 int moy_wifi_connect_kept(void) {
     kept_t k;
-    nvs_handle_t h;
-    size_t n = sizeof(k);
-    if (moy_nvs_open(KEEP_NS, NVS_READONLY, &h) != ESP_OK) {
+    if (!kept_read(&k)) {
         return ESP_ERR_NOT_FOUND;
     }
-    esp_err_t e = nvs_get_blob(h, KEEP_KEY, &k, &n);
-    nvs_close(h);
-    if (e != ESP_OK || n != sizeof(k) || k.ssid[0] == '\0') {
-        return ESP_ERR_NOT_FOUND;
-    }
-    k.ssid[sizeof(k.ssid) - 1u] = '\0';
-    k.pass[sizeof(k.pass) - 1u] = '\0';
-    e = moy_wifi_connect(k.ssid, k.pass);
+    int e = moy_wifi_connect(k.ssid, k.pass);
     memset(&k, 0, sizeof(k));
     return e;
+}
+
+int moy_wifi_kept(void) {
+    kept_t k;
+    int kept = kept_read(&k);
+    memset(&k, 0, sizeof(k));
+    return kept;
+}
+
+void moy_wifi_keep(const char *ssid, const char *password) {
+    kept_t k;
+    nvs_handle_t h;
+    memset(&k, 0, sizeof(k));
+    if (strlen(ssid) >= sizeof(k.ssid) || strlen(password) >= sizeof(k.pass)
+        || moy_nvs_open(KEEP_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    strcpy(k.ssid, ssid);
+    strcpy(k.pass, password);
+    nvs_set_blob(h, KEEP_KEY, &k, sizeof(k));
+    nvs_commit(h);
+    nvs_close(h);
+    memset(&k, 0, sizeof(k));
 }
 
 void moy_wifi_forget_kept(const char *ssid) {

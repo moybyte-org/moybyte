@@ -439,6 +439,14 @@ static mp_obj_t eng_close(mp_obj_t self)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(eng_close_obj, eng_close);
 
+// slides(ctx, name): uit_slides, `name` the page shown now, "" the store's own
+static mp_obj_t eng_slides(mp_obj_t self, mp_obj_t ctx, mp_obj_t name)
+{
+    const char *next = CSTR(name);
+    return MP_OBJ_NEW_SMALL_INT(uit_slides(eng(self), moy_ui_mp_ctx(ctx), *next ? next : NULL));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_slides_obj, eng_slides);
+
 static mp_obj_t eng_want_focus(mp_obj_t self, mp_obj_t key)
 {
     return MP_OBJ_NEW_SMALL_INT(uit_want_focus(eng(self), CSTR(key)));
@@ -893,13 +901,6 @@ static mp_obj_t eng_on_pic(mp_obj_t self, mp_obj_t fn)
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_on_pic_obj, eng_on_pic);
-
-static mp_obj_t eng_pics_moved(mp_obj_t self)
-{
-    uit_pics_moved(eng(self));
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(eng_pics_moved_obj, eng_pics_moved);
 
 // The picture body's source (uit_pic_src_fn): fn(pic, w, h, lend) answers (form, data, w, h, clear),
 // data a buffer or, for UIT_PIC_NONE, why; None none. What it raises is raised by the call that asked.
@@ -1550,7 +1551,6 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_node_action), MP_ROM_PTR(&eng_node_action_obj) },
     { MP_ROM_QSTR(MP_QSTR_on_draw), MP_ROM_PTR(&eng_on_draw_obj) },
     { MP_ROM_QSTR(MP_QSTR_on_pic), MP_ROM_PTR(&eng_on_pic_obj) },
-    { MP_ROM_QSTR(MP_QSTR_pics_moved), MP_ROM_PTR(&eng_pics_moved_obj) },
     { MP_ROM_QSTR(MP_QSTR_pics_on), MP_ROM_PTR(&eng_pics_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_pics_card), MP_ROM_PTR(&eng_pics_card_obj) },
     { MP_ROM_QSTR(MP_QSTR_pics_budget), MP_ROM_PTR(&eng_pics_budget_obj) },
@@ -1576,6 +1576,7 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_open), MP_ROM_PTR(&eng_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&eng_close_obj) },
     { MP_ROM_QSTR(MP_QSTR_free), MP_ROM_PTR(&eng_del_obj) },
+    { MP_ROM_QSTR(MP_QSTR_slides), MP_ROM_PTR(&eng_slides_obj) },
     { MP_ROM_QSTR(MP_QSTR_want_focus), MP_ROM_PTR(&eng_want_focus_obj) },
     { MP_ROM_QSTR(MP_QSTR_focus_missed), MP_ROM_PTR(&eng_focus_missed_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_placed), MP_ROM_PTR(&eng_set_placed_obj) },

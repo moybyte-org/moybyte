@@ -1,5 +1,5 @@
 // moy_fetch: the `http` device API's driver (docs/os_2026-11/hardware.md
-// section 1). An app's GET is a slot the VM opens and a worker serves off the
+// section 1). An app's GET, or its request of another method, is a slot the VM opens and a worker serves off the
 // VM's thread through the kernel's client (moy_ota.h, its MOY_HTTPC_WORKER
 // slot), so a slow server never holds a frame. Each finished request posts a
 // NET record on the ring source "http" (moy_input.h): `a` the request's
@@ -26,9 +26,16 @@
 #include <stdint.h>
 
 #define MOY_FETCH_SLOTS 4
-#define MOY_FETCH_IDLE_MS 10000u
+// How long a request's radio rests in the book after it (moy_lease.h's THE
+// REST), which the worker outlives: board.toml [net] radio_rest_ms, 0 none.
+#ifndef MOY_NET_RADIO_REST_MS
+#define MOY_NET_RADIO_REST_MS 0u
+#endif
+#define MOY_FETCH_IDLE_MS (MOY_NET_RADIO_REST_MS > 10000u ? MOY_NET_RADIO_REST_MS : 10000u)
 #define MOY_FETCH_URL_MAX 512
 #define MOY_FETCH_CAP_MAX (256u * 1024u)
+#define MOY_FETCH_HEAD_MAX 2048u        // a request's header lines
+#define MOY_FETCH_BODY_MAX (64u * 1024u)
 #define MOY_FETCH_AGENT "moybyte-app"
 
 enum {
@@ -38,11 +45,13 @@ enum {
     MOY_FETCH_DONE,                     // a response: its status and body
     MOY_FETCH_FAILED,                   // no response: the errno
     MOY_FETCH_STREAM,                   // a stream's head is in: its status, its body coming
+    MOY_FETCH_FILLING,                  // a request whose headers or body are still being put
 };
 
 // -errno codes, Linux's numbers on every tier.
 #define MOY_FETCH_EBADF 9
 #define MOY_FETCH_ENOMEM 12
+#define MOY_FETCH_EACCES 13
 #define MOY_FETCH_EINVAL 22
 #define MOY_FETCH_ENOSPC 28
 
@@ -58,9 +67,37 @@ int moy_fetch_open(uint32_t owner, const char *url, uint32_t cap, uint32_t *h);
 int moy_fetch_stream(uint32_t owner, const char *url, uint32_t window, uint32_t *h);
 // The same stream from byte `start` of the body on (moy_httpc_open_from): a
 // server that honours it answers 206 and sends the rest, one that does not
-// 200 and the whole body. How a download that broke off goes on.
+// 200 and the whole body. How a download that broke off goes on. `secret` as
+// moy_fetch_request's; a stream that carries one follows no redirect.
 int moy_fetch_stream_from(uint32_t owner, const char *url, uint32_t window, uint32_t start,
-                          uint32_t *h);
+                          const char *secret, uint32_t *h);
+// A request of `method` (GET, POST, PUT, PATCH or DELETE) for `owner`: 0 and
+// the handle, or as moy_fetch_open's errors, EINVAL too for another method,
+// more than MOY_FETCH_HEAD_MAX of headers or MOY_FETCH_BODY_MAX of body. It is
+// sent once its `head_n` bytes of header lines and then its `body_n` of body
+// are put (at once where both are 0). The reply is kept whole, whatever its
+// status, or the request FAILED: ENOSPC for one past `cap`, never a part of it.
+//
+// The headers are lines `Name: value`, a newline between two. The client's own
+// (Host, Connection, Content-Length, Transfer-Encoding, User-Agent) are
+// refused, and so is a control character anywhere, so no value starts a line.
+// A redirect is the reply, its 3xx: a header never goes to another address.
+//
+// `secret` names one of the owner's app (moy_vault.h; "" or "-": none), whose
+// line is sent beside the headers: -EACCES where the app keeps none of that
+// name for the address `url` goes to.
+int moy_fetch_request(uint32_t owner, const char *url, const char *method, uint32_t head_n,
+                      uint32_t body_n, uint32_t cap, const char *secret, uint32_t *h);
+// The line of `owner`'s app's secret `name` for `url` (http or https) into a
+// block of MOY_VAULT_LINE_MAX + 3 bytes, the caller's to wipe and free: 0, or
+// -errno (EACCES for none kept for that address). moy_sock.h's caller too.
+int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line);
+// 1 for `n` bytes of header lines a request takes, else 0.
+int moy_fetch_head_ok(const char *p, uint32_t n);
+// The next `n` bytes of what a FILLING request sends: 0, or -errno (EINVAL for
+// more than it asked for, and for headers it refuses, told with their last
+// byte; EBADF for a handle that is not filling).
+int moy_fetch_put(uint32_t h, const void *data, uint32_t n);
 // Up to `n` of a stream's bytes, the window's oldest, taken: their count (0:
 // none in now, or, once DONE, none left), or -EBADF.
 int moy_fetch_take(uint32_t h, void *buf, uint32_t n);

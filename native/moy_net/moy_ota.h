@@ -218,6 +218,11 @@ int moy_httpc_open_ex(const char *url, const char *agent, uint32_t flags, int *s
 // with the rest, one that does not 200 with the whole file.
 int moy_httpc_open_from(const char *url, const char *agent, uint32_t flags, uint32_t start,
                         int *status, uint32_t *clen);
+// moy_httpc_open_from with `more` header lines, each ended by CRLF, on the one
+// request (NULL: none): with them a redirect is the answer, as
+// moy_httpc_request's is.
+int moy_httpc_open_with(const char *url, const char *agent, uint32_t flags, uint32_t start,
+                        const char *more, int *status, uint32_t *clen);
 int moy_httpc_init(void);
 // The body whole, up to `cap` bytes, into a kernel buffer the caller frees
 // with moy_net_free: 0, or -errno; `*status` the final response's.
@@ -225,6 +230,31 @@ int moy_httpc_get(const char *url, const char *agent, size_t cap, int *status,
                   char **body, size_t *n);
 int moy_httpc_get_ex(const char *url, const char *agent, uint32_t flags, size_t cap,
                      int *status, char **body, size_t *n);
+
+// A request of any method, sent once: `head` is header lines, each ended by
+// CRLF, which the client puts after its own (Host, User-Agent, Connection,
+// and Content-Length for a body or a method other than GET), and `more` more of
+// them (NULL: none). The response's body
+// whole into `*body` (NUL-ended, the caller frees it with moy_net_free),
+// whatever its status: 0, or -errno, ENOSPC for one past `cap` bytes and EIO
+// for one that ends short of its length or is transfer-coded, never a part.
+//
+// A redirect is the response, never followed, so what `head` holds goes to
+// the server `url` names and to no other. A GET may ride a kept connection
+// (THE POOL) and be made again on a fresh one as any GET is; every other
+// method opens a connection of its own, so none is ever sent twice.
+typedef struct {
+    const char *method;
+    const char *head;
+    size_t head_n;
+    const char *more;               // NUL-ended
+    const char *body;
+    size_t body_n;
+} moy_httpc_req_t;
+#define MOY_HTTPC_ENOSPC 28         // a reply past the caller's cap
+int moy_httpc_request(const char *url, const char *agent, uint32_t flags,
+                      const moy_httpc_req_t *q, size_t cap, int *status, char **body,
+                      size_t *n);
 
 // THE POOL. A request asks the server to keep its connection open
 // (HTTP/1.0 with `Connection: keep-alive`). When the response agrees and gives
@@ -268,7 +298,17 @@ int moy_conn_verifies(void);
 int moy_conn_read(void *conn, void *p, size_t n);
 // The same, waiting at most `ms` for a first byte: -MOY_HTTPC_EAGAIN when none came.
 int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms);
+// What is there now, one attempt: -MOY_HTTPC_EAGAIN for none, a TLS record
+// begun and not whole among it.
+int moy_conn_read_now(void *conn, void *p, size_t n);
 int moy_conn_write(void *conn, const void *p, size_t n);
+// Boards only. THE WAKE: a socket another task's moy_wake_give ends a
+// moy_conn_wait by, which waits at most `ms` for bytes on `conn` (NULL: for
+// the wake alone) and takes the wakes given. -errno where there is no socket.
+int moy_wake_open(void);
+void moy_wake_give(int wake);
+void moy_wake_close(int wake);
+void moy_conn_wait(void *conn, int wake, uint32_t ms);
 void moy_conn_close(void *conn);
 // 1 when a kept connection may carry a request: the network's gate is open and
 // nothing waits to be read on it (a server's close, or bytes no request asked for).

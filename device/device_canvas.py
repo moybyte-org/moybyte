@@ -615,6 +615,10 @@ class DeviceCanvas:
     ahead = -1
     lent = None
     laid = -1
+    # Whether an app's page slides to the one beside it (`Slide.page`): the
+    # board's `PAGE_SLIDE` (board.toml [canvas] page_slide), where two copies
+    # that fill the glass come fast enough to follow a finger.
+    PAGE_SLIDE = False
     # The clears this canvas took (`cls`): an editor handle's rows read it
     # beside the gate counters, since a clear is no gated verb.
     clears = 0

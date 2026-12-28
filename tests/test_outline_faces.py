@@ -16,7 +16,7 @@ from tools import make_font  # noqa: E402
 
 
 def test_the_committed_faces_are_the_generators():
-    if not all(os.path.exists(make_font.ttf_path(f)) for f in ("atkinson", "jbmono")):
+    if not all(os.path.exists(make_font.ttf_path(f)) for f in ("atkinson", "jbmono", "inter")):
         pytest.skip("the pinned TrueType files are not fetched (tools/make_font.py fetch)")
     out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_outline_faces.py"),
                           "check"], capture_output=True, text=True)
@@ -30,7 +30,13 @@ def test_a_width_scales_with_the_size_and_kerns():
     assert g.path_width(1, 64 * 64, b"AV") < g.path_width(1, 64 * 64, b"A") + \
         g.path_width(1, 64 * 64, b"V")
     assert g.path_width(2, 64 * 64, b"iii") == g.path_width(2, 64 * 64, b"WWW")
-    assert g.path_width(3, 64 * 64, b"a") == -1 and g.path_width(0, 0, b"a") == -1
+    assert g.path_width(6, 64 * 64, b"a") == -1 and g.path_width(0, 0, b"a") == -1
+
+
+def test_the_figures_have_no_letters_and_every_figure_as_wide_as_the_next():
+    one = [g.path_width(3, 64 * 64, bytes([c])) for c in b"0123456789"]
+    assert min(one) > 0 and g.path_width(3, 64 * 64, b"a") == 0
+    assert g.path_width(4, 64 * 64, b"Kitchen") > g.path_width(5, 64 * 64, b"Kitchen") > 0
 
 
 def test_a_codepoint_past_latin1_draws_as_a_question_mark():
@@ -68,3 +74,39 @@ def test_a_ring_is_a_hole_where_its_inner_contour_turns_back():
     cv.fill_path(ring, array.array("i", [4, 8]), 7)
     at = lambda x, y: cv._buf[2 * (y * 40 + x)] | cv._buf[2 * (y * 40 + x) + 1]  # noqa: E731
     assert at(6, 20) and at(20, 6) and not at(20, 20) and not at(2, 2)
+
+
+def test_a_kept_letter_draws_the_outline_s_own_pixels():
+    """A letter on whole pixels is blended from its kept coverage (`mg_path_glyph`): the same
+    pixels as the outline's, whatever it stands on, cut by any clip, and after its keep was let go
+    or the ledger dropped it."""
+    import ctypes
+    import random
+    from runtime.host import moy_mem as mm
+    lib = g._lib()
+    lib.mg_path_glyph.argtypes = [ctypes.c_void_p, ctypes.c_size_t] + [ctypes.c_int] * 13
+    w, h = 90, 80
+    rnd = random.Random(7)
+    ground = (ctypes.c_uint16 * (w * h))(*[rnd.randrange(65536) for _ in range(w * h)])
+    cases = [(face, em, ch) for face in (0, 1, 3, 4, 5) for em in (26, 30, 61) for ch in (b"08:" if face == 3 else b"0g%W:")]
+    for turn in range(2):
+        for face, em, ch in cases:
+            size, x, y = em * 64, rnd.randrange(-12, 60), rnd.randrange(-5, 90)
+            clip = (0, 0, w, h) if turn else (9, 11, 70, 61)
+            cam, col = (rnd.randrange(-9, 9), rnd.randrange(-9, 9)), rnd.randrange(65536)
+            got, want = (type(ground)).from_buffer_copy(ground), (type(ground)).from_buffer_copy(ground)
+            assert lib.mg_path_glyph(got, w * h, w, face, size, x * 64, y * 64, ch, col, *cam, *clip) == 1
+            assert lib.mg_path_text(want, w * h, w, face, size, x * 64, y * 64, bytes([ch]), 1, col, *cam, *clip) >= 0
+            assert bytes(got) == bytes(want), (face, em, chr(ch), x, y, clip)
+        assert mm.drop_next()                           # the ledger's blocks, gone
+        while mm.drop_next():
+            pass
+        mm.chaos(mm.CHAOS_REFUSE)                       # none made: the outline draws
+        face, em, ch = cases[0]
+        assert lib.mg_path_glyph((type(ground)).from_buffer_copy(ground), w * h, w, face, em * 64, 0, 0, ch, 1,
+                                 0, 0, 0, 0, w, h) == 1
+        assert not mm.drop_next()
+        mm.chaos(mm.CHAOS_OFF)
+        for em in range(20, 90):                        # more than is held at once
+            lib.mg_path_glyph((type(ground)).from_buffer_copy(ground), w * h, w, 4, em * 64, 0, 64 * 60, 77, 1,
+                              0, 0, 0, 0, w, h)

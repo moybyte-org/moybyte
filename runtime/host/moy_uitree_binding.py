@@ -27,14 +27,17 @@ from moy_uitree_face import uit_doc_op_t as _Op, uit_pic_src_t as _PicSrc
 
 _DIR = os.path.join(native_build.ROOT, "native", "moy_uitree")
 
-PART = native_build.Part("uitree", ("moy_uitree.h", "moy_uitree_int.h", "moy_uitree.c",
+_JPEG = ("tjpgd.c", "tjpgd.h", "tjpgdcnf.h")        # moy_uitree_jpeg.c compiles it
+_NAMES = ("moy_uitree.h", "moy_uitree_int.h", "moy_uitree.c",
                                     "moy_uitree_lang.c", "moy_uitree_walk.c", "moy_uitree_aot.c", "moy_uitree_run.c",
                                     "moy_uitree_check.c", "moy_uitree_check.h", "moy_uitree_schema.h",
                                     "moy_uitree_wasm.h", "moy_uitree_wasm_rows.h", "moy_uitree_wasm.c",
                                     "moy_uitree_pics.c", "moy_uitree_items.c", "moy_uitree_doc.h", "moy_uitree_doc.c", "moy_png.h",
-                                    "moy_png.c", "moy_img.h"),
+                                    "moy_png.c", "moy_img.h", "moy_uitree_jpeg.h", "moy_uitree_jpeg.c")
+PART = native_build.Part("uitree", _NAMES + _JPEG,
                           (_DIR, os.path.join(native_build.ROOT, "native", "moy_png"),
-                           os.path.join(native_build.ROOT, "native", "moy_store")))
+                           os.path.join(native_build.ROOT, "native", "moy_store")),
+                         compile_names=[n for n in _NAMES if n.endswith(".c")])
 
 _P, _I, _S, _Z = c.c_void_p, c.c_int, c.c_char_p, c.c_size_t
 _I32 = c.POINTER(c.c_int32)
@@ -102,7 +105,6 @@ _SIGS = (
     ("uit_node_action", [_P, _I, _I], _I),
     ("uit_on_draw", [_P, _P, _P], None),
     ("uit_on_pic", [_P, _P, _P], None),
-    ("uit_pics_moved", [_P], None),
     ("uit_pics_on", [_P, _P, _P, c.c_uint32], _I),
     ("uit_pics_card", [_P, _I, c.POINTER(c.c_char), _Z, _I32], _I),
     ("uit_pics_budget", [_P, c.c_uint32], None),
@@ -128,6 +130,7 @@ _SIGS = (
     ("uit_open", [_P], None),
     ("uit_close", [_P], None),
     ("uit_want_focus", [_P, _S], _I),
+    ("uit_slides", [_P, _P, _S], _I),
     ("uit_focus_missed", [_P], _I),
     ("uit_set_placed", [_P, _I], None),
     ("uit_set_ground", [_P, _I, _I, _I, _I], None),
@@ -500,6 +503,10 @@ class Engine:
     def want_focus(self, key):
         return self._L.uit_want_focus(self._e, b(key) if key is not None else None)
 
+    def slides(self, ctx, name):
+        buf = (c.c_char * len(ctx)).from_buffer(ctx)
+        return self._L.uit_slides(self._e, self._L.moy_ui_api_ctx(c.addressof(buf), len(ctx)), b(name) or None)
+
     def focus_missed(self):
         return self._L.uit_focus_missed(self._e)
 
@@ -617,9 +624,6 @@ class Engine:
         except BaseException as e:      # noqa: B036 -- ctypes would print and drop it
             self._raised = e
             return 0
-
-    def pics_moved(self):
-        self._L.uit_pics_moved(self._e)
 
     def pics_on(self, fn, budget):
         """The picture body as the store's pictures (uit_pics_on), `budget` bytes: `fn(pic, w, h,

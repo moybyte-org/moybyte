@@ -41,6 +41,23 @@ def _words(t):
     return t.split(":", 1)[1] if t.startswith(("word:", "int|word:")) else None
 
 
+def public(contract):
+    """The contract an app may count on: without its private names (a prop's
+    `"private"`, a word prop's `private_words`), which one installable cart
+    draws with and no level promises. The check takes them."""
+    def prop(d):
+        gone = d.get("private_words", ())
+        d = {x: v for x, v in d.items() if x != "private_words"}
+        if gone:
+            head, words = d["type"].split(":", 1)
+            d["type"] = head + ":" + ",".join(w for w in words.split(",") if w not in gone)
+        return d
+    kinds = {}
+    for k, d in contract["kinds"].items():
+        kinds[k] = dict(d, props={p: prop(pd) for p, pd in d.get("props", {}).items() if not pd.get("private")})
+    return dict(contract, kinds=kinds)
+
+
 def _type(t):
     return TYPES.index(t.split(":", 1)[0] if _words(t) else t) + 1
 
@@ -175,7 +192,9 @@ def render_sdk(contract, kinds):
             out += ['#define UT_%s_%s "%s"' % (p.upper(), w.upper(), w) for w in words]
     out += ["", "// Each prop of the node made last, by its contract type: an int, a bool, else its",
             "// source (a list prop's items one call each). A prop a kind lacks is refused at its call."]
-    for p in sorted(props):
+    # A prop whose `"compiled"` is false has no call: the C front does not do it.
+    held = {p for d in contract["kinds"].values() for p, pd in d["props"].items() if pd.get("compiled") is False}
+    for p in sorted(set(props) - held):
         ts = set(props[p])
         if ts == {"int"}:
             out.append("static inline int32_t ut_p_%s(int32_t v) { return ut_prop_int_(%s, v); }" % (p, _c(p)))
@@ -193,7 +212,7 @@ def main(argv):
     with open(ENGINE, encoding="utf-8") as f:
         kinds = engine_kinds(f.read())
     stale = 0
-    for path, text in ((HEADER, render(contract)), (SDK, render_sdk(contract, kinds))):
+    for path, text in ((HEADER, render(contract)), (SDK, render_sdk(public(contract), kinds))):
         if "--check" not in argv:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)

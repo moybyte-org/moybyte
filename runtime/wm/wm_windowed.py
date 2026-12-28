@@ -488,8 +488,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         context and never drop a window. Anything else drops every window so it rebuilds
         at the new scale on the next frame, and releases the parked stamps,
         which re-render at it on the way back to the desk. A window rebuilt
-        at the same scale stands where it stood (`_places`): a theme switch
-        moves no window."""
+        at the same scale stands where it stood (`_places`, by its key): a
+        theme switch moves no window. One full screen stays so at any scale."""
         if self._ctx_switching:
             return                    # an internal (window-building) relayout
         if self._in_draw:
@@ -517,8 +517,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             # (a second relayout before the rebuild finds none, and keeps
             # what the first kept)
             self._places = {}
-            for win in self.windows.values():
-                self._places[win.kind] = (win.scales, win.x, win.y, win.w, win.h, win.saved)
+            for key, win in self.windows.items():
+                self._places[key] = (win.scales, win.x, win.y, win.w, win.h, win.saved)
         self._drop_wins()
         self._kinds = []
         self.z_order = []
@@ -957,6 +957,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                         refused = [g] if refused is None else refused + [g]
                     else:
                         self.windows[g] = win
+                        if g == "desktop" and self.ws.run.app_window_canvas:
+                            self.ws.surface_write()     # its rect, not one it would open at
             if refused is not None:
                 kept = []
                 for g in keys:
@@ -1070,7 +1072,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if kind in self._refused:
             return None
         try:
-            return self._make_window(kind, kind, depth, warm)
+            # (a running set's window shows the player whatever its key: `rekey`)
+            run = kind in self.ws.procs.by_key
+            return self._make_window(kind, "desktop" if run else kind, depth, warm)
         except MemoryError as exc:
             print("Moybyte window refused:", kind, _err_text(exc))
         self._refused.append(kind)
@@ -1090,10 +1094,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         w, h = self._open_size(key, fs)
         title_h = _layout_base.metric("title", fs)
         scales = self._scales()
-        place = self._places.pop(kind, None)
+        place = self._places.pop(key, None)
+        proc = self.ws.procs.by_key.get(key)
         if place is not None and place[0] == scales:
             win = _Win(kind, place[1], place[2], place[3], place[4], title_h)
             win.scales = scales
+            win.proc = proc
             if place[5] is not None:
                 win.saved = place[5]
                 self._set_full(win)
@@ -1108,7 +1114,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         x, y = self._clear_of_subject(x, y, w, h, fs)
         win = _Win(kind, x, y, w, h, title_h)
         win.scales = scales
-        if self._opens_full(kind):
+        win.proc = proc
+        if self._opens_full(kind) if place is None else place[5] is not None:
             win.saved = (x, y, w, h)
             self._set_full(win)
         self._build_content(win)
@@ -1543,7 +1550,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         WM draws it: the whole row above the content, or, where the app's
         band is the row, its head -- the icon and title left of the zone
         the band is lent (`band_span`)."""
-        if win.saved is None or self._is_game(win) \
+        if win.saved is None or self._barless(win) \
                 or not (win.y <= py < win.y + self._row_h()):
             return False
         return bool(win.row) or px < self._row_start(win)
@@ -2334,6 +2341,17 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         for w in self.windows.values():
             w._chrome_streak = 0
             w._chrome_sig = None
+
+    def page_rect(self):
+        """A full-screen app window's content, with nothing over it."""
+        if self.mode == "console":
+            return FullscreenStackWM.page_rect(self)
+        win = self.windows.get("desktop")
+        if (win is None or not win.full() or not self.ws.run.app_window_canvas
+                or (self.cache_sig & ~2) != 0 or self._pop_live() or self.popover_owed()
+                or win is not self._top_win() or self.windows.get(self.focus_key) is not win):
+            return None
+        return win.content_rect()
 
     def player_has_pointer(self):
         """Console hook: whether the game-space pointer publication should carry

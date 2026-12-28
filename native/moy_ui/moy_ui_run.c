@@ -152,6 +152,8 @@ static int open_run(run_t *r, moy_canvas *c) {
         r->s.cart = (uint8_t)moy_ui_cart_on();
     }
     r->s.shown = (uint8_t)moy_ui_marks_shown();
+    r->s.large = 0;
+    r->s.night = 0;
     return 0;
 }
 
@@ -180,6 +182,7 @@ static int32_t s_pf[MOY_UI_PF_LEN];        // moy_ui_run_keeps': the console's f
 static int s_keeps, s_cost;                // ...whether the canvas keeps the page, what a move costs it
 static const void *s_kept_pix;             // the canvas the frame begun last drew on,
 static uint32_t s_kept_gen;                // ...and the theme's gen it drew under
+static int s_pans;                         // moy_ui_run_pans' word
 static int s_holds;                        // moy_ui_run_holds' answer
 static int (*s_due_fn)(void *);            // moy_ui_run_duer's
 static void *s_due_e;
@@ -240,6 +243,8 @@ static int run_begin(const moy_canvas *c, int32_t *in, moy_ui_box_t surf, int fl
     s_pf[MOY_UI_PF_DT] = in[MOY_UI_IN_DT];
     s_keeps = 0;
     int fs = face_fs(run_face());
+    moy_ui_api_pans(s_ctx, s_pans);
+    s_pans = 0;
     int r = moy_ui_api_host_begin(s_ctx, in, surf, flags, fs, s_pf, hp);
     if (r & MOY_UI_HB_DUP) {
         (void)moy_ui_api_dup(s_ctx);
@@ -415,14 +420,14 @@ int moy_ui_run_way_taken(void) {
 }
 
 // The run's context while the run that drew in it is the one open, else NULL.
-static moy_ui_ctx_t *run_ctx_now(void) {
+moy_ui_ctx_t *moy_ui_run_now(void) {
     uint32_t tick = 0, serial = 0;
     const int32_t *snap = moycore_ui_snap(&tick, &serial);
     return snap != NULL && s_ctx != NULL && s_live && serial == s_serial ? s_ctx : NULL;
 }
 
 int moy_ui_run_owes(void) {
-    moy_ui_ctx_t *c = run_ctx_now();
+    moy_ui_ctx_t *c = moy_ui_run_now();
     return c != NULL && (s_acts || moy_ui_api_owes(c));
 }
 
@@ -433,7 +438,7 @@ void moy_ui_run_keeps(const int32_t *pf, int cost) {
 }
 
 int moy_ui_run_changed(int32_t out[8]) {
-    moy_ui_ctx_t *c = run_ctx_now();
+    moy_ui_ctx_t *c = moy_ui_run_now();
     return c != NULL ? moy_ui_api_change_box(c, out) : 0;
 }
 
@@ -442,7 +447,7 @@ void moy_ui_run_moved(void) {
 }
 
 int moy_ui_run_due(void) {
-    moy_ui_ctx_t *c = run_ctx_now();
+    moy_ui_ctx_t *c = moy_ui_run_now();
     return c == NULL || s_moved || s_acts || moy_ui_api_owes(c) || moy_ui_api_moving(c)
            || s_due_fn == NULL || s_due_serial != s_serial || s_due_fn(s_due_e);
 }
@@ -457,9 +462,27 @@ int moy_ui_run_holds(void) {
     return s_holds;
 }
 
+void moy_ui_run_pans(int on) {
+    s_pans = on != 0;
+}
+
+int moy_ui_run_pan(int32_t out[7]) {
+    moy_ui_ctx_t *c = moy_ui_run_now();
+    if (c == NULL) {
+        memset(out, 0, 7 * sizeof *out);
+        return 0;
+    }
+    return moy_ui_api_pan(c, out);
+}
+
 const char *moy_ui_run_page_title(void) {
-    moy_ui_ctx_t *c = run_ctx_now();
+    moy_ui_ctx_t *c = moy_ui_run_now();
     return c == NULL ? NULL : moy_ui_api_page_title(c);
+}
+
+int moy_ui_run_page_barless(void) {
+    moy_ui_ctx_t *c = moy_ui_run_now();
+    return c != NULL && moy_ui_api_page_barless(c);
 }
 
 void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e) {
@@ -490,7 +513,7 @@ void moy_ui_run_forget(void *e) {
 }
 
 const char *moy_ui_run_hints(void) {
-    if (run_ctx_now() == NULL) {
+    if (moy_ui_run_now() == NULL) {
         return NULL;
     }
     s_hints[0] = 0;
@@ -539,6 +562,14 @@ void moy_ui_run_show_focus(void) {
     if (s_ctx != NULL) {
         moy_ui_api_show_focus(s_ctx);
     }
+}
+
+int moy_ui_run_place(int32_t size[2]) {
+    uint32_t tick = 0, serial = 0;
+    const int32_t *snap = moycore_ui_snap(&tick, &serial);
+    size[0] = snap != NULL ? snap[MOYCORE_UI_SNAP_ROOM_W] : 0;
+    size[1] = snap != NULL ? snap[MOYCORE_UI_SNAP_ROOM_H] : 0;
+    return snap != NULL && (snap[MOYCORE_UI_SNAP_FACE] & MOYCORE_UI_FACE_DESK) != 0;
 }
 
 // A drawing over the run's frame: the RUN sink over `target` and the run's context.

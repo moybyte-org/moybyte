@@ -46,6 +46,7 @@ static moy_htab_t *s_tab;
 static moy_lease_offer_t *s_offer;   // MOY_LEASE_OFFERS rows, made at the first offer
 static uint32_t s_offers;
 static bool s_offered;          // the board's offer made, or one given
+static bool s_rests;            // THE REST; here, as the two flags share a word
 
 // The board's rows, the first time anything asks.
 static void offered(void) {
@@ -576,7 +577,7 @@ static bool pin_rows_held(void) {
 
 static const char *const wifi_tags[MOY_LEASE_WIFI_TAGS] = {
     "web", "update", "settings", "link", "carts", "dev", "http", "media", "ssh",
-    "native", "net", "kstop", "sh",
+    "native", "net", "kstop", "sh", "socket",
 };
 
 const char *moy_lease_wifi_tag(uint32_t i) {
@@ -663,6 +664,7 @@ static int wifi_hold_u(uint32_t owner, const char *tag, size_t n, uint32_t *mask
         s_sh_holds = (r->tags & bit) ? s_sh_holds + 1u : 1u;
     }
     r->tags |= bit;
+    r->rest &= ~bit;
     *mask = moy_lease_wifi_mask();
     return MOY_LEASE_OK;
 }
@@ -679,6 +681,11 @@ static int wifi_release_u(uint32_t owner, const char *tag, size_t n, uint32_t *m
                 s_sh_holds--;               // another command's hold stays
                 continue;
             }
+            if (s_rests && owner != 0u && (r->tags & bit) && bit == moy_lease_wifi_bit("http", 4)) {
+                r->rest |= bit;
+                continue;
+            }
+            r->rest &= ~bit;
             r->tags &= ~bit;
             if (r->tags == 0u) {
                 moy_htab_release(s_tab, moy_htab_at(s_tab, s));
@@ -705,6 +712,19 @@ static void wifi_reset_u(void) {
     for (uint32_t s = 0; s_tab != NULL && s < moy_htab_slots(s_tab); s++) {
         if (wifi_at(s) != NULL) {
             moy_htab_release(s_tab, moy_htab_at(s_tab, s));
+        }
+    }
+}
+
+static void wifi_rested_u(void) {
+    for (uint32_t s = 0; s_tab != NULL && s < moy_htab_slots(s_tab); s++) {
+        moy_lease_row_t *r = wifi_at(s);
+        if (r != NULL && r->rest != 0u) {
+            r->tags &= ~r->rest;
+            r->rest = 0u;
+            if (r->tags == 0u) {
+                moy_htab_release(s_tab, moy_htab_at(s_tab, s));
+            }
         }
     }
 }
@@ -990,6 +1010,16 @@ void moy_lease_wifi_reset(void) {
     lock();
     wifi_reset_u();
     book_u();
+    unlock();
+}
+
+void moy_lease_wifi_rests(bool on) {
+    lock();
+    s_rests = on;
+    if (!on) {
+        wifi_rested_u();
+        book_u();
+    }
     unlock();
 }
 

@@ -75,12 +75,17 @@ typedef struct {
     tfont_t f;                  // the font text draws in
     int run;                    // a compiled run's canvas: petme128 whatever the role
     int cart;                   // the sink's app-cart boundary
+    int large;                  // the sink's large group
     int look;
     const moy_ui_shape_t *sh;   // the theme's shape
     // The part being drawn: its text effect and that effect's colour, and the
     // pressed-label offset (use_part). Zero until a primitive names its part.
     int fx, fx_c, pdx, pdy;
 } draw_t;
+
+static tfont_t sink_font(const draw_t *d, int role) {
+    return role_font(d->cart, d->large ? moy_ui_large_role(role) : role);
+}
 
 static void open_quiet(const moy_ui_sink_t *s, draw_t *d) {
     moy_canvas_row_t *row = (moy_canvas_row_t *)s->dst;
@@ -95,10 +100,13 @@ static void open_quiet(const moy_ui_sink_t *s, draw_t *d) {
     d->t.cy0 = (int)st[MOY_ST_CY0];
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
+    d->t.smooth = s->large;
+    d->t.light = s->large == MOY_UI_LARGE_LIGHT;
     d->tfs = s->fs;
     d->run = s->kind == MOY_UI_SINK_RUN;
     d->cart = s->cart;
-    d->f = d->run ? petme() : role_font(d->cart, MOY_UI_FONT_UI);
+    d->large = s->large;
+    d->f = d->run ? petme() : sink_font(d, MOY_UI_FONT_UI);
     d->look = s->look;
     d->sh = moy_ui_shape();
     d->fx = d->fx_c = d->pdx = d->pdy = 0;
@@ -112,7 +120,7 @@ static void open_draw(const moy_ui_sink_t *s, draw_t *d) {
 // Text that follows draws in `role`'s font.
 static void use_font(draw_t *d, int role) {
     if (!d->run) {
-        d->f = role_font(d->cart, role);
+        d->f = sink_font(d, role);
     }
 }
 
@@ -1278,10 +1286,11 @@ int moy_ui_button_x(moy_ui_box_t b, int flags, moy_ui_span_t label, int fs) {
 // A button's body: the field and its rings in the kind's shape (moy_ui_button_style): square with no radius
 // and no bevel as fills, else a rounded rect (native/moy_gfx/moy_shape.h),
 // a circle the shorter side across, a bevel the shade_hi/shade_lo ring.
+// `across` its icon and words, which a circle holds or the key is a pill.
 // *on gets the field under the text, *ring the rings.
 enum { BTN_ROUND = 0, BTN_CIRCLE = 1, BTN_SQUARE = 2 };
 
-static void button_body(draw_t *d, moy_ui_box_t b, const moy_ui_btn_style_t *bs, int *on,
+static void button_body(draw_t *d, moy_ui_box_t b, const moy_ui_btn_style_t *bs, int across, int *on,
                         int *ring) {
     int bg = bs->c[0], edge = bs->c[2];
     int n = bs->edge_w >= 0 ? bs->edge_w : metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_EDGE);
@@ -1301,7 +1310,7 @@ static void button_body(draw_t *d, moy_ui_box_t b, const moy_ui_btn_style_t *bs,
     int x = b.x, y = b.y, w = b.w, h = b.h;
     if (bs->shape == BTN_CIRCLE) {
         int dm = w < h ? w : h;
-        int wide = 2 * w >= 3 * h;          // a wide key is a pill
+        int wide = 2 * w >= 3 * h || (w > h && across > dm);    // a wide key is a pill
         int bw = wide ? w - (h - dm) : dm;
         x += (w - bw) / 2;
         y += (h - dm) / 2;
@@ -1418,7 +1427,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
                                        ? MOY_UI_T_SELECTION_INK : MOY_UI_T_INK);
     }
     if ((phase & MOY_UI_PHASE_FRAME) && (shaped || !surface(&d, b, kind, state, bg, edge))) {
-        button_body(&d, b, &bs, &on, &ring);
+        button_body(&d, b, &bs, button_iw(flags, fs) + t_w(&d.f, k->label.p, k->label.n, fs), &on, &ring);
         if (state == MOY_UI_DISABLED && on >= 0 && k->colors[0] != MOY_UI_FROM_STYLE) {
             // a disabled key's plate is faded too, half way to the surface
             // under it, as its ink is the disabled ink
@@ -1477,6 +1486,8 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
             tfont_t kf = role_font(d.cart, bs.font == 0 ? MOY_UI_FONT_KEY : MOY_UI_FONT_OP);
             int fl = kf.id != MOY_FONT_PETME128 ? kf.line * d.tfs : 0;
             side = fl > side && fl <= h ? fl : side;
+        } else if (!ln && d.large) {    // alone on a large group's: the larger mask
+            side = 24 * fs * 3 / 2 <= h ? 24 * fs : side;
         }
         // before its label, or after it where the button trails it (a menu button's chevron)
         int ix = !ln ? x + moy_ui_fdiv(w - side, 2)
@@ -1589,7 +1600,7 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
     }
     int icon = (flags & MOY_UI_F_ICON) && (k->icon >= 0 || k->glyph >= 0);
     int labelled = icon && k->label.n;
-    int side = bar_side(labelled, b.h, fs), u = side / 16;
+    int side = bar_side(labelled || s->large, b.h, fs), u = side / 16;
     int x0 = 0, x1 = side;
     if (icon) {
         moy_ui_icon_ink(k->icon, side, &x0, &x1);
@@ -1610,7 +1621,8 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
         ln = 0, ell = 0, lw = 0;
     }
     int cw = icon ? iw + (lw ? gap + lw : 0) : lw;
-    int cx = icon && !lw ? b.x + moy_ui_fdiv(b.w - iw, 2) : b.x;
+    // a large group's in the middle of its box, a finger's wide
+    int cx = (icon && !lw) || s->large ? b.x + moy_ui_fdiv(b.w - cw, 2) : b.x;
     int iy = b.y + moy_ui_fdiv(b.h - side, 2);
     int mi = -1;
     if (flags & MOY_UI_F_ON) {
@@ -1624,11 +1636,12 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
         moy_ui_focus(s, pill, MOY_UI_ITEM_CELL, 5 * fs, MOY_UI_MARK_PILL, u, NULL, &mi);
     }
     if (icon) {
-        moy_ui_box_t ib = {(int16_t)(cx - x0), (int16_t)iy, (int16_t)side, (int16_t)side};
+        int ix = k->trail && lw ? cx + lw + gap : cx;
+        moy_ui_box_t ib = {(int16_t)(ix - x0), (int16_t)iy, (int16_t)side, (int16_t)side};
         moy_ui_icon_in(s, k->icon, k->glyph, ib, ink, fs);
     }
     if (lw) {
-        int tx = icon ? cx + iw + gap : cx, ty = b.y + moy_ui_fdiv(b.h - d.f.line * fs, 2);
+        int tx = icon && !k->trail ? cx + iw + gap : cx, ty = b.y + moy_ui_fdiv(b.h - d.f.line * fs, 2);
         text(&d, k->label.p, ln, tx, ty, ink);
         if (ell) {
             text(&d, moy_ui_dots(ell).p, 3, tx + t_w(&d.f, k->label.p, ln, fs), ty, ink);

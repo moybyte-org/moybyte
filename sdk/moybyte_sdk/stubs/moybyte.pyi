@@ -56,6 +56,8 @@ def service_running(*args: Any, **kwargs: Any) -> Any:
 
 http: Any   # the device, None where the board has none; needs http
 
+socket: Any   # the device, None where the board has none; needs http
+
 mic: Any   # the device, None where the board has none; needs mic
 
 lora: Any   # the device, None where the board has none; needs lora
@@ -141,6 +143,27 @@ def key_public(*args: Any, **kwargs: Any) -> Any:
 
 def key_shared(*args: Any, **kwargs: Any) -> Any:
     """moybyte.key_shared(name: str, peer: str): the row moybyte.key_shared"""
+
+def secret_set(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.secret_set(name: str, address: str, header: bytes): the row moybyte.secret_set"""
+
+def secret_has(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.secret_has(name: str): the row moybyte.secret_has"""
+
+def lit(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.lit(): the row moybyte.lit"""
+
+def installed(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.installed(): the row moybyte.installed; needs installed"""
+
+def cover(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.cover(id: str): the row moybyte.cover; needs installed"""
+
+def idle(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.idle(): the row moybyte.idle"""
+
+def front(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.front(): the row moybyte.front; needs front"""
 
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""

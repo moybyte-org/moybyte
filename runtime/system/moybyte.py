@@ -37,7 +37,7 @@ answers, its permission and an example; here is what it leaves to this file.
   key_*(name)        X25519 pairs kept for the calling app
                      (runtime/system/app_keys.py); a process of no app (the
                      shell) is answered None
-  http, mic, lora, ble, usb, midi, camera, media, leds
+  http, socket, mic, lora, ble, usb, midi, camera, media, leds
                      the device APIs (runtime/system/devices.py)
   dev_*              the handles' rows (runtime/system/dev_handles.py)
   snd_open(frames=0) the processes' render-ahead audio ring (hardware.md
@@ -230,6 +230,8 @@ class Wakes:
         self.digest = None          # fn(pid, ticks, digest) -> `match_digest`
         self.keys = None            # fn(pid, verb, name, peer) -> key_<verb>'s
                                     # answer (the scheduler's `keys`)
+        self.secrets = None         # fn(pid, verb, *args) -> secret_<verb>'s
+        self.shelf = None           # fn(pid, verb, *args): what is installed (the console's home)
         self._rbuf = None
 
     def bind(self, table):
@@ -904,6 +906,19 @@ def _keys(verb, name, peer=None):
     return fn(_pid(), verb, name, peer) if fn is not None else None
 
 
+def _secret(verb, *args):
+    fn = WAKES.secrets
+    return fn(_pid(), verb, *args) if fn is not None else None
+
+
+def secret_set(name, address, header):
+    return _secret("set", name, address, header)
+
+
+def secret_has(name):
+    return _secret("has", name)
+
+
 def key_make(name):
     return _keys("make", name)
 
@@ -1091,6 +1106,61 @@ def ed25519_sign(secret, msg):
 
 def ed25519_verify(pub, msg, sig):
     return _app().ed25519_verify(pub, msg, sig)
+
+
+def lit():
+    """1 where the screen shows its full light, 0 where the idle ladder dimmed it, covered it or
+    put it out (runtime/shell/idle_ladder.py)."""
+    try:
+        import moy_loop
+    except ImportError:         # a console with no ladder
+        return 1
+    return 1 if moy_loop.idle_state() == 0 else 0
+
+
+def idle():
+    """Seconds since anybody touched the console, a key or a pad counted; 0 while it plays music
+    in the background (`moybyte.media`)."""
+    import devices
+    if devices.MEDIA[0]:
+        return 0
+    try:
+        import moy_loop
+    except ImportError:         # a console with no screen
+        return 0
+    return moy_loop.idle_secs()
+
+
+def front():
+    """Your program's run comes to the front, what was there put aside as it is. False where it
+    can't be: what is in front could not be picked up again, or your program has no run. From the
+    background it takes `front`, else the person is asked."""
+    from front import FRONT
+    pid = _pid()
+    if FRONT.on_screen is not None and FRONT.on_screen() == pid:
+        return True
+    if not FRONT.can_come(pid):
+        return False
+    return FRONT.take(pid, "Wants to come to the front", lambda: FRONT.come(pid))
+
+
+def installed():
+    """The other apps and games installed here, as the home shows them: a line each, its id (`open_app`'s
+    and `cover`'s), `app` or `game` and its name, a tab between them; games a finger plays first.
+    Under the `installed` permission."""
+    return _shelf("list")
+
+
+def cover(id):
+    """The picture of installed `id`, a PNG's bytes, or None: `installed`'s permission."""
+    return _shelf("cover", id)
+
+
+def _shelf(verb, *args):
+    import devices
+    pid = devices.need("installed")
+    fn = WAKES.shelf
+    return fn(pid, verb, *args) if fn is not None else None
 
 
 def clock_synced():

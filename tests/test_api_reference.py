@@ -108,7 +108,7 @@ def _play(tmp_path, title, frames=3):
     return ws
 
 
-PERMS = ("files", "prefs", "clipboard", "appearance", "launch", "notifications", "alarms", "front",
+PERMS = ("files", "prefs", "clipboard", "appearance", "launch", "notifications", "alarms", "front", "installed",
          "multiplayer", "lease", "http")
 
 
@@ -163,7 +163,7 @@ def test_python_holds_every_name_the_page_gives_it_and_no_more():
     calls = {"moybyte." + n for n, f in vars(moybyte).items()
              if not n.startswith("_") and callable(f) and getattr(f, "__module__", "") == moybyte.__name__
              and n not in shell}
-    faces = {"moybyte." + n for n in ("http", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds")}
+    faces = {"moybyte." + n for n in ("http", "socket", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds")}
     said = {n for n in page if n.startswith("moybyte.")}
     assert said == calls | faces
     src = open(system_api.__file__, encoding="utf-8").read()
@@ -185,7 +185,7 @@ def test_the_device_objects_list_every_call_of_their_faces():
         text = f.read()
     from runtime import dev_http
     folder = os.path.dirname(dev_http.__file__)
-    for name in ("http", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds"):
+    for name in ("http", "socket", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds"):
         part = re.search(r"^### `moybyte\.%s`\n(.*?)(?=^#)" % name, text, re.M | re.S).group(1)
         said = {}
         for line in part.split("\n"):

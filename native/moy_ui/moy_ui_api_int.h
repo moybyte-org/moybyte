@@ -116,6 +116,9 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind);
 // (id not 0) field id's (moy_ui_api_table.c).
 void mua_edits_drop(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id);
 moy_ui_keep_t *mua_keep_of(moy_ui_ctx_t *c, uint32_t id);
+// The states context c keeps, by index below mua_kept_n: its own, then its lent block's.
+int mua_kept_n(const moy_ui_ctx_t *c);
+moy_ui_keep_t *mua_kept(const moy_ui_ctx_t *c, int i);
 // Whether the keys type in field stop `f` (its record `k`, or NULL): its edit is open, or it is an
 // edit="open" field whose edit opens as it draws.
 int mua_field_types(const moy_ui_stop_t *f, const moy_ui_keep_t *k);
@@ -143,6 +146,16 @@ moy_ui_box_t mua_pic_clip(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_floor_holds(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_floor_meets(const moy_ui_ctx_t *c, moy_ui_box_t b);
 moy_ui_box_t mua_floor_of(const moy_ui_ctx_t *c, moy_ui_box_t b);
+
+// -- moy_ui_api_pan.c: the pages' slide ----------------------------------------------------
+
+int mua_pan_can(const moy_ui_ctx_t *c, int dx);     // whether a drag by dx takes the page along
+void mua_pan_take(moy_ui_ctx_t *c, int x);
+void mua_pan_move(moy_ui_ctx_t *c, int x, int dt);
+void mua_pan_let(moy_ui_ctx_t *c);
+void mua_pan_land(moy_ui_ctx_t *c);
+int mua_pan_late(moy_ui_ctx_t *c, int p, int *x, int *y);     // the frame's pointer word, a press that waits set in
+void mua_pan_tick(moy_ui_ctx_t *c, int dt);         // a begin's
 int mua_outside_floor(const moy_ui_ctx_t *c, moy_ui_box_t b);
 void mua_floor_add(moy_ui_ctx_t *c, rc_t b, int ground);
 void mua_floor_rows(moy_ui_ctx_t *c, int y0, int y1, int ground);

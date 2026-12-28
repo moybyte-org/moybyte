@@ -418,11 +418,11 @@ int32_t moy_os_moy_clock(int32_t local) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, local, MOY_OS_ARG_INT },
     };
-    return moy_os_call(174u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
+    return moy_os_call(181u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
 }
 
 int32_t moy_os_moy_lobby(void) {
-    return moy_os_call(175u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
+    return moy_os_call(182u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
 }
 
 int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap) {
@@ -438,7 +438,7 @@ int32_t moy_os_moy_menuitem(int32_t index, const char *label) {
         { NULL, 0u, index, MOY_OS_ARG_INT },
         { label, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(176u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
+    return moy_os_call(183u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
 }
 
 int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
@@ -446,7 +446,7 @@ int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
         { NULL, 0u, ticks, MOY_OS_ARG_INT },
         { NULL, 0u, digest, MOY_OS_ARG_INT },
     };
-    return moy_os_call(177u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
+    return moy_os_call(184u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
 }
 
 int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap) {
@@ -481,6 +481,49 @@ int32_t moy_os_moy_key_shared(const char *name, const char *peer, void *shared, 
         { NULL, 0u, (int32_t)(shared_cap < 0x7fffffffu ? shared_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
     return moy_os_call(173u, MOY_OS_HERE, a, 3, shared, shared_cap);   // moybyte.key_shared
+}
+
+int32_t moy_os_moy_secret_set(const char *name, const char *address, const void *header, size_t header_len) {
+    const moy_os_arg_t a[3] = {
+        { name, 0u, 0, MOY_OS_ARG_STR },
+        { address, 0u, 0, MOY_OS_ARG_STR },
+        { header, header_len, 0, MOY_OS_ARG_BYTES },
+    };
+    return moy_os_call(174u, MOY_OS_HOP, a, 3, NULL, 0u);   // moybyte.secret_set
+}
+
+int32_t moy_os_moy_secret_has(const char *name) {
+    const moy_os_arg_t a[1] = {
+        { name, 0u, 0, MOY_OS_ARG_STR },
+    };
+    return moy_os_call(175u, MOY_OS_HOP, a, 1, NULL, 0u);   // moybyte.secret_has
+}
+
+int32_t moy_os_moy_lit(void) {
+    return moy_os_call(176u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lit
+}
+
+int32_t moy_os_moy_installed(void *list, size_t list_cap) {
+    const moy_os_arg_t a[1] = {
+        { NULL, 0u, (int32_t)(list_cap < 0x7fffffffu ? list_cap : 0x7fffffffu), MOY_OS_ARG_INT },
+    };
+    return moy_os_call(177u, MOY_OS_HOP, a, 1, list, list_cap);   // moybyte.installed
+}
+
+int32_t moy_os_moy_cover(const char *id, void *png, size_t png_cap) {
+    const moy_os_arg_t a[2] = {
+        { id, 0u, 0, MOY_OS_ARG_STR },
+        { NULL, 0u, (int32_t)(png_cap < 0x7fffffffu ? png_cap : 0x7fffffffu), MOY_OS_ARG_INT },
+    };
+    return moy_os_call(178u, MOY_OS_HOP, a, 2, png, png_cap);   // moybyte.cover
+}
+
+int32_t moy_os_moy_idle(void) {
+    return moy_os_call(179u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.idle
+}
+
+int32_t moy_os_moy_front(void) {
+    return moy_os_call(180u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.front
 }
 
 // A slot whose row is gone: no published module calls it.
@@ -640,6 +683,13 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_key_shared,
         (void *)moy_os_moy_rows_convert,
         (void *)moy_os_moy_present_hold,
+        (void *)moy_os_moy_secret_set,
+        (void *)moy_os_moy_secret_has,
+        (void *)moy_os_moy_lit,
+        (void *)moy_os_moy_installed,
+        (void *)moy_os_moy_cover,
+        (void *)moy_os_moy_idle,
+        (void *)moy_os_moy_front,
     },
 };
 
@@ -793,4 +843,11 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_key_shared",
     "moy_rows_convert",
     "moy_present_hold",
+    "moy_secret_set",
+    "moy_secret_has",
+    "moy_lit",
+    "moy_installed",
+    "moy_cover",
+    "moy_idle",
+    "moy_front",
 };

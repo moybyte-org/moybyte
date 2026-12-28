@@ -42,7 +42,7 @@
       "MOY_MEM_POOL as POOL", "MOY_MEM_STAMP as STAMP", "MOY_MEM_SNAPSHOT as SNAPSHOT",
       "MOY_MEM_RETAINED as RETAINED", "MOY_MEM_HELD_PAGE as HELD_PAGE",
       "MOY_MEM_BACKDROP as BACKDROP", "MOY_MEM_STRIP as STRIP", "MOY_MEM_BAKE as BAKE",
-      "MOY_MEM_COVER as COVER", "MOY_MEM_ORDERS as ORDERS",
+      "MOY_MEM_COVER as COVER", "MOY_MEM_LETTERS as LETTERS", "MOY_MEM_ORDERS as ORDERS",
       "MOY_MEM_CHAOS_OFF as CHAOS_OFF", "MOY_MEM_CHAOS_DROP as CHAOS_DROP",
       "MOY_MEM_CHAOS_REFUSE as CHAOS_REFUSE"
     ],
@@ -158,6 +158,7 @@
       {"py": "reset()", "c": "moy_lease_reset", "example": []},
       {"py": "Wifi", "hand": true},
       {"py": "wifi_reset()", "c": "moy_lease_wifi_reset", "example": []},
+      {"py": "wifi_rests(on)", "c": "moy_lease_wifi_rests", "example": [0]},
       {"py": "WIFI_TAGS", "hand": true}
     ]
   },

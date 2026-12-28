@@ -62,7 +62,7 @@ WASI_ERRNO = {2: {"DENIED", "STALE"}, 68: {"FULL"}, 48: {"NOMEM"}, 44: {"ABSENT"
               28: {"BAD"}}
 # Rows whose value differs by design from call to call: compared by length.
 # Ids a run hands out (a notification's, a timer's, a key's) are among them.
-VARIES = {"moybyte.random", "moybyte.aes_gcm_seal", "moybyte.clock", "clipboard.seq", "theme.gen",
+VARIES = {"moybyte.random", "moybyte.aes_gcm_seal", "moybyte.clock", "moybyte.idle", "clipboard.seq", "theme.gen",
           "moybyte.notify", "moybyte.on", "moybyte.every", "moybyte.after", "moybyte.at",
           "moybyte.key_make", "moybyte.key_public", "moybyte.status_show"}
 # ...and an ELF module's, whose call answers -1 with errno (the errors' "os").
@@ -991,6 +991,29 @@ STORIES = {
         (("moybyte.key_shared", "ada", "none"), "BAD"),
         (("moybyte.key_make", "../x"), "BAD"),
     )),
+    "an app's secrets": (("python", "lua", "wasm", "wasi", "elf"), (), (
+        (("moybyte.secret_has", "ha"), 0),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: 1"), 1),
+        (("moybyte.secret_has", "ha"), 1),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1/x", "X-Key: 1"), "BAD"),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "Host: x"), "BAD"),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 505), 1),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 506), "BAD"),
+        (("moybyte.secret_set", "ha", "", ""), 1),
+        (("moybyte.secret_has", "ha"), 0),
+    )),
+    "the screen's light": (("python", "lua", "wasm", "wasi", "elf"), (), (
+        (("moybyte.lit",), 1),
+    )),
+    "being left alone, and coming back": (("python", "lua", "wasm", "wasi", "elf"), ("front",), (
+        (("moybyte.idle",), ANY),
+        (("moybyte.front",), ANY),
+    )),
+    "what is installed": (("python", "lua", "wasm", "wasi", "elf"), ("installed",), (
+        (("moybyte.installed",), ANY),
+        (("moybyte.cover", "files"), ANY),
+        (("moybyte.cover", "no.such.app"), None),
+    )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),
         (("moybyte.service_start",), 0),
@@ -1213,7 +1236,7 @@ def test_every_row_a_tier_projects_has_an_example_and_a_probe():
 ELSEWHERE = {
     "pins": "test_verb_fronts", "console": "test_text_console",
     "moybyte.lease": "test_leases", "moybyte.camera": "test_dev_camera",
-    **dict.fromkeys(("moybyte.http", "moybyte.mic", "moybyte.lora", "moybyte.ble", "moybyte.usb",
+    **dict.fromkeys(("moybyte.http", "moybyte.socket", "moybyte.mic", "moybyte.lora", "moybyte.ble", "moybyte.usb",
                      "moybyte.midi", "moybyte.leds", "moybyte.media"), "test_device_objects"),
     "moy_term_size": "test_elf_commands", "moy_code_publish": "glass/test_compiled",
     "moy_screen": "test_elf_player", "moy_present": "test_elf_player",
@@ -1313,6 +1336,8 @@ def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):
     for r in py_rows():
         a = outcome(r, "python", host[r["name"]])
         b = outcome(r, "python", board[r["name"]])
+        if r["name"] == "moybyte.installed":        # the two stores hold other carts
+            a, b = [(x[0], x[1][:x[1].index(b"\n")]) for x in (a, b)]
         if not agree(r, a, b):
             differ["board " + r["name"]] = "cpython %r, board %r" % (a, b)
     assert not differ, "the board's Python differs:\n" + "\n".join(

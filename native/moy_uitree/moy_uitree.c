@@ -402,6 +402,8 @@ static void buf_fit(uit_buf_t *b)
 void uit_close(uit_t *e)
 {
     e->still_ok = 0;
+    if (e->less)
+        e->less->next = PART_WHOLE;
     e->cells_node = 0;
     e->car_node = 0;
     e->cel_node = 0;
@@ -503,6 +505,9 @@ void uit_free(uit_t *e)
     UIT_FREE(e->slots); UIT_FREE(e->acts); UIT_FREE(e->tmpls); UIT_FREE(e->ops);
     UIT_FREE(e->conds); UIT_FREE(e->terms); UIT_FREE(e->nodes); UIT_FREE(e->props);
     UIT_FREE(e->btns); UIT_FREE(e->ids); UIT_FREE(e->prev); UIT_FREE(e->evs);
+    if (e->less)
+        UIT_FREE(e->less->vers);
+    UIT_FREE(e->less);
     UIT_FREE(e->drew); UIT_FREE(e->orders); UIT_FREE(e->want); UIT_FREE(e->drafts);
     UIT_FREE(e->items); UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->cuts); UIT_FREE(e->arr);
     UIT_FREE(e->car); UIT_FREE(e->cel); UIT_FREE(e->anc); UIT_FREE(e->mcells); UIT_FREE(e->err);
@@ -571,6 +576,7 @@ static const char *const FIXES[][2] = {
     {"N03", "move it where it may stand: an item in a menu or a list's row, one card in a cards' body, a table's columns in it, after the page's scroll its foot and its overlays"},
     {"N06", "an anchor is a node's key (a state's name, an action, a pane's key), or KEY.PART: a list's cur, a text editor's caret or word, a pane's head, a tabs' tab"},
     {"N07", "exactly one child of ui.panes grows; the others hold size= and start="},
+    {"N10", "fewer tables, scrolls, splits and fields shown at a time: a page of their own, or one table for many"},
     {"L03", "lend to two sites, or show one of the two rows at a time"},
 };
 
@@ -737,7 +743,8 @@ int uit_action(uit_t *e, const char *name, const char *label, const char *hint, 
         A.when = (int16_t)c;
     }
     A.off = (uint8_t)off;
-    A.flags = (uint16_t)flags;
+    A.flags = (uint16_t)(flags & 0x7fff);
+    A.swipe = (uint8_t)((flags >> UIT_SWIPE_SHIFT) & 3);
     int ls = pool_puts(e, letters ? letters : "");
     if (ls < 0)
         return UIT_E_NOMEM;
@@ -1471,6 +1478,9 @@ static int pane_prop(uit_t *e, int node, const char *name, const char *src, cons
     } else if (!strcmp(name, "grow") || !strcmp(name, "head")) {
         if (!strcmp(src, name[0] == 'g' ? "True" : "False"))
             N->lit |= name[0] == 'g' ? PN_GROW : PN_HEADLESS;
+    } else if (!strcmp(name, "still") && pane) {
+        if (!strcmp(src, "True"))
+            N->lit |= PN_STILL;
     } else if (!strcmp(name, "dir") && !pane) {
         if (strcmp(src, "row") && strcmp(src, "col"))
             return uit_check_fail(e, "T03", UIT_MSG("ui.panes dir=%s: one of row, col", "ui.panes dir=%s"), src);
@@ -1696,7 +1706,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     else if (!strcmp(name, "icon"))
         tslot = &N->t_icon;
-    else if (!strcmp(name, "image") && (kind == UIT_CARD || kind == UIT_PICTURE)) {
+    else if (!strcmp(name, "image") && (kind == UIT_CARD || kind == UIT_PICTURE || kind == UIT_GROUP)) {
         // the image state or row field it names, as text (the front end's: uit_on_pic)
         char tpl[UIT_ID_MAX + 3];
         snprintf(tpl, sizeof tpl, "{%s}", src);
@@ -1780,21 +1790,27 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     if (kind == UIT_LABEL && (!strcmp(name, "wrap") || !strcmp(name, "face") || !strcmp(name, "align") ||
                               !strcmp(name, "lines"))) {
         static const char *const WRAPS[] = {"cut", "word", "char"}, *const ALIGNS[] = {"start", "center", "end"};
-        static const char *const FACES[] = {"ui", "title", "mono", "caption", "key", "op", "result"};
+        static const char *const FACES[] = {"ui", "title", "mono", "caption", "key", "op", "result", "display"};
         static const uint8_t CENTRE[] = {0, 1, 4};
-        int i = name[0] == 'w' ? lit_index(src, WRAPS, 3) : name[0] == 'f' ? lit_index(src, FACES, 7)
+        int i = name[0] == 'w' ? lit_index(src, WRAPS, 3) : name[0] == 'f' ? lit_index(src, FACES, 8)
                 : name[0] == 'a' ? lit_index(src, ALIGNS, 3) : (int)strtol(src, NULL, 10);
         if (i < 0)
             return uit_fail(e, UIT_E_KIND, UIT_MSG("label %s=%s", "%s %s"), name, src);
         if (name[0] == 'w')
             N->nbtn = (uint16_t)((N->nbtn & ~LT_WRAP) | i);
         else if (name[0] == 'f')
-            N->nbtn |= (uint16_t)((i + 1) << LT_FACE_SHIFT);
+            N->nbtn |= (uint16_t)(i == 7 ? LT_DISPLAY : (i + 1) << LT_FACE_SHIFT);
         else if (name[0] == 'a')
             N->nbtn |= (uint16_t)(CENTRE[i] << LT_ALIGN_SHIFT);
         else
             N->btn = (uint16_t)i, N->nbtn |= LT_LINES;
         return add_prop(e, node, name, src, repr, PK_LIT, i);
+    }
+    if (kind == UIT_LABEL && (!strcmp(name, "tag") || !strcmp(name, "look"))) {
+        if (name[0] == 'l' ? strcmp(src, "chip") && strcmp(src, "light") : strcmp(src, "True") && strcmp(src, "False"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("label %s=%s", "%s %s"), name, src);
+        N->nbtn |= name[0] == 'l' ? (src[0] == 'c' ? LT_CHIP : LT_LIGHT) : src[0] == 'T' ? LT_TAG : 0;
+        return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
     if (kind == UIT_LABEL && !strcmp(name, "size")) {
         if (strcmp(src, "fit") && strcmp(src, "text"))
@@ -1875,7 +1891,8 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= bit;
         return add_prop(e, node, name, src, repr, PK_LIT, (N->lit & bit) != 0);
     }
-    if ((kind == UIT_SPLIT || kind == UIT_GRID) && (!strcmp(name, "pad") || !strcmp(name, "gap"))) {
+    if ((kind == UIT_SPLIT || kind == UIT_GRID || (kind == UIT_GROUP && name[0] == 'p')) &&
+        (!strcmp(name, "pad") || !strcmp(name, "gap"))) {
         // an int at 1x (the engine scales it), given as a literal
         long v = -1;
         if (*src >= '0' && *src <= '9') {
@@ -1980,12 +1997,13 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_BUTTON) {
         // look="hero" (BT_HERO): the page's lead verb, half again a row's height, twice the pads, a
-        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens
-        if (strcmp(src, "hero") && strcmp(src, "menu"))
-            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\" or \"menu\"", "button look=%s"),
+        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens;
+        // look="trail" (BT_TRAIL): its icon after its label
+        if (strcmp(src, "hero") && strcmp(src, "menu") && strcmp(src, "trail"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\", \"menu\" or \"trail\"", "button look=%s"),
                             src);
-        N->btn |= src[0] == 'h' ? BT_HERO : BT_MENU;
-        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : 2);
+        N->btn |= src[0] == 'h' ? BT_HERO : src[0] == 'm' ? BT_MENU : BT_TRAIL;
+        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : src[0] == 'm' ? 2 : 3);
     }
     if (!strcmp(name, "look") && kind == UIT_TABLE) {
         // look="peek" (TB_PEEK): its rows run flat to its view's edge, the row the edge cuts
@@ -2194,8 +2212,9 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         *(name[0] == 'c' ? &N->btn : &N->nbtn) = (uint16_t)v;
         return add_prop(e, node, name, src, repr, PK_LIT, v);
     }
-    if (kind == UIT_PAGE && (!strcmp(name, "world") || !strcmp(name, "back") || !strcmp(name, "rect")))
-        return add_prop(e, node, name, src, repr, PK_LIT, 0);       // a game's page (uit_page_game)
+    if (kind == UIT_PAGE && (!strcmp(name, "world") || !strcmp(name, "back") || !strcmp(name, "rect") || !strcmp(name, "beside")
+                             || !strcmp(name, "bar")))
+        return add_prop(e, node, name, src, repr, PK_LIT, 0);       // a game's page (uit_page_game), the bar's word
     if (kind == UIT_CELLS && !strcmp(name, "colors")) {
         // the cells' colours, a literal: numbers of MOY64, spaces between, each once (its state
         // names a cell by its colour)
@@ -2354,9 +2373,25 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "cols") && kind == UIT_TABLE)
         return add_prop(e, node, name, src, repr, PK_LIT, 0);      // a column's header, one prop each
+    if (kind == UIT_GROUP && !strcmp(name, "align")) {
+        static const char *const ALIGNS[] = {"start", "center", "end"};
+        int i = lit_index(src, ALIGNS, 3);
+        if (i < 0)
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("group %s=%s", "%s %s"), name, src);
+        N->nbtn = (uint16_t)((N->nbtn & ~GR_ALIGN) | i);
+        return add_prop(e, node, name, src, repr, PK_LIT, i);
+    }
+    if (kind == UIT_GROUP && !strcmp(name, "size")) {
+        // "large": its rows and controls a finger's size from standing, its words a role up
+        N->nbtn = (uint16_t)(!strcmp(src, "large") ? N->nbtn | GR_LARGE : N->nbtn & ~GR_LARGE);
+        return add_prop(e, node, name, src, repr, PK_LIT, (N->nbtn & GR_LARGE) != 0);
+    }
     if (!strcmp(name, "look") && kind == UIT_GROUP) {
-        // "card": a captionless group drawn as a card (lit 1); "rules": its rows ruled apart (2)
-        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : 0);
+        // "card": a captionless group drawn as a card (lit 1); "rules": its rows ruled apart (2);
+        // "night": a split's cell black in every theme, its words quiet (3); "slot": a split's
+        // cell with nothing in it now, a card's outline in dashes (4); "open": a split's cell on
+        // the page itself, ruled apart as a card is where the theme rules its cards (5)
+        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : !strcmp(src, "night") ? 3 : !strcmp(src, "slot") ? 4 : !strcmp(src, "open") ? 5 : 0);
         return add_prop(e, node, name, src, repr, PK_LIT, N->lit);
     }
     if (!strcmp(name, "look") && kind == UIT_FOOT) {
@@ -2438,7 +2473,22 @@ static int names_engine_value(const char *src)
     return (strstr(src, "@focus") ? GV_FOCUS : 0) | (strstr(src, "@input") || strstr(src, "@touch") ? GV_INPUT : 0);
 }
 
-// The states a template, a condition, a node reads (`_reads`): marked in m[slot].
+// A set of states, a bit each. One past what a page's gen can count is in none (the page
+// carries no gen then).
+enum { UIT_GEN_BYTES = UIT_GEN_SLOTS / 8 };
+
+static void mark(uint8_t *m, int slot)
+{
+    if (slot < UIT_GEN_SLOTS)
+        m[slot >> 3] |= (uint8_t)(1u << (slot & 7));
+}
+
+static int marked(const uint8_t *m, int slot)
+{
+    return m[slot >> 3] >> (slot & 7) & 1;
+}
+
+// The states a template, a condition, a node reads (`_reads`): marked in m.
 static void mark_tmpl(const uit_t *e, int t, uint8_t *m);
 
 static void mark_cond(const uit_t *e, int c, uint8_t *m)
@@ -2449,7 +2499,7 @@ static void mark_cond(const uit_t *e, int c, uint8_t *m)
     for (int i = 0; i < C->n; i++) {
         const uit_term_t *T = &e->terms[C->first + i];
         if ((T->rk == RK_SLOT || T->rk == RK_ROWOF) && T->ref >= 0)
-            m[T->ref] = 1;
+            mark(m, T->ref);
     }
 }
 
@@ -2465,7 +2515,7 @@ static void mark_tmpl(const uit_t *e, int t, uint8_t *m)
             mark_tmpl(e, (int16_t)o->c, m);
             mark_tmpl(e, (int16_t)o->d, m);
         } else if ((o->rk == RK_SLOT || o->rk == RK_ROWOF) && o->ref >= 0) {
-            m[o->ref] = 1;
+            mark(m, o->ref);
         }
     }
 }
@@ -2494,10 +2544,10 @@ uint32_t uit_tmpl_key(const uit_t *e, int t, int *engine)
         const uit_op_t *o = &e->ops[T->code + i];
         if (o->op == OP_CHOICE) {
             *engine |= cond_engine(e, o->ref);
-            uint8_t m[UIT_GEN_SLOTS] = {0};
+            uint8_t m[UIT_GEN_BYTES] = {0};
             mark_cond(e, o->ref, m);
             for (int j = 0; j < e->nslots && j < UIT_GEN_SLOTS; j++)
-                if (m[j])
+                if (marked(m, j))
                     g += (uint32_t)e->slots[j].ver * (uint32_t)(2 * j + 1);
             g += uit_tmpl_key(e, (int16_t)o->c, engine) + uit_tmpl_key(e, (int16_t)o->d, engine);
         } else if ((o->rk == RK_SLOT || o->rk == RK_ROWOF) && o->ref >= 0) {
@@ -2522,14 +2572,14 @@ static void mark_node(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
         else if (P->kind == PK_COND)
             mark_cond(e, P->idx, m);
         else if (P->kind == PK_LIT && (!strcmp(name, "current") || !strcmp(name, "reads")) && P->idx >= 0)
-            m[P->idx] = 1;
+            mark(m, P->idx);
     }
     if (hint_only)
         return;
     if (N->slot >= 0 && !((N->kind == UIT_TOGGLE || N->kind == UIT_SLIDER) && (N->lit & NL_FIELD)))
-        m[N->slot] = 1;         // its bound state, its model, its switch's
+        mark(m, N->slot);         // its bound state, its model, its switch's
     if (cur && UIT_IS_LIST(N->kind) && N->cur >= 0)
-        m[N->cur] = 1;
+        mark(m, N->cur);
 }
 
 static void mark_tree(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
@@ -2539,12 +2589,19 @@ static void mark_tree(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
         mark_tree(e, g, m, cur, hint_only);
 }
 
-// Whether a split's cell `g` lies on more than the page's ground: a card's plate. A region there
-// cannot be drawn again alone, over that ground: it, and what stands in it, carries no gen, and
-// the page's counts what it reads.
+// Whether a split's cell `g` lies on more than the page's ground: a card's plate, a slot, the
+// night or a picture. A region there cannot be drawn again alone, over that ground: it, and what
+// stands in it, carries no gen, and the page's counts what it reads.
 int uit_plated(const uit_t *e, int g)
 {
-    return e->nodes[g].kind == UIT_GROUP && e->nodes[g].lit == 1;
+    if (e->nodes[g].kind != UIT_GROUP)
+        return 0;
+    if (e->nodes[g].lit == 1 || e->nodes[g].lit == 3 || e->nodes[g].lit == 4)
+        return 1;
+    for (int p = e->nodes[g].props; p != (int)UIT_NONE; p = e->props[p].next)
+        if (!strcmp(uit_str(e, e->props[p].name), "image"))
+            return 1;
+    return 0;
 }
 
 // What lies outside the page's cells (a cards list each, but one in the page's flow): each node's reads but a cur='s, and
@@ -2580,13 +2637,13 @@ static void mark_cells(const uit_t *e, int k, uint8_t *m)
 
 int32_t uit_cell_gen(uit_t *e, int k)
 {
-    uint8_t m[UIT_GEN_SLOTS] = {0};
+    uint8_t m[UIT_GEN_BYTES] = {0};
     uint32_t g = (uint32_t)e->gen + e->edits + e->gv;
     if (e->nslots > UIT_GEN_SLOTS)
         return -1;
     mark_tree(e, k, m, 0, 0);
     for (int i = 0; i < e->nslots; i++)
-        if (m[i])
+        if (marked(m, i))
             g += e->slots[i].ver;
     return (int32_t)(g & 0x7fffffff);
 }
@@ -2610,8 +2667,8 @@ static void gen_of_build(uit_t *e)
         e->slots[i].in_gen = 1;
     if (!e->gen_safe || !e->nnodes)
         return;
-    uint8_t rest[UIT_GEN_SLOTS] = {0}, mine[UIT_GEN_SLOTS] = {0}, seen[UIT_GEN_SLOTS] = {0},
-            focus[UIT_GEN_SLOTS] = {0};
+    uint8_t rest[UIT_GEN_BYTES] = {0}, mine[UIT_GEN_BYTES] = {0}, seen[UIT_GEN_BYTES] = {0},
+            focus[UIT_GEN_BYTES] = {0};
     mark_rest(e, 0, rest);
     for (int a = 0; a < e->nacts; a++) {
         mark_tmpl(e, e->acts[a].hint, rest);
@@ -2621,8 +2678,87 @@ static void gen_of_build(uit_t *e)
     mark_tree(e, 0, seen, 0, 0);
     mark_tree(e, 0, focus, 1, 0);
     for (int i = 0; i < e->nslots; i++)
-        if (!rest[i] && (mine[i] || (focus[i] && !seen[i])))
+        if (!marked(rest, i) && (marked(mine, i) || (marked(focus, i) && !marked(seen, i))))
             e->slots[i].in_gen = 0;
+}
+
+// Whether node `k` draws outside the cell it stands in, or away from where it stands.
+static int strays(const uit_node_t *N)
+{
+    switch (N->kind) {
+    case UIT_POPOVER: case UIT_DIALOG: case UIT_TOAST: case UIT_FOOT: case UIT_PANES: case UIT_PANE:
+    case UIT_PANEL: case UIT_SLOT: case UIT_LENT: case UIT_HINTS: case UIT_ITEMS: case UIT_TEXT_EDITOR:
+        return 1;
+    case UIT_TOOLS:
+        return (N->lit & TL_LEND) != 0;
+    default:
+        return 0;
+    }
+}
+
+// Whether node `p`, no list over it, shows nothing: hidden itself, or a case its switch does not
+// name (a state that moved to hide it is read by `p`, or by its switch).
+static int hides(uit_t *e, int p)
+{
+    if (e->nodes[p].kind == UIT_CASE && e->nodes[p].parent != UIT_NONE &&
+        e->nodes[e->nodes[p].parent].kind == UIT_SWITCH && uit_case_of(e, e->nodes[p].parent) != p)
+        return 1;
+    return !uit_shown(e, p, -1, -1);
+}
+
+int uit_moved_box(uit_t *e, int32_t r[4])
+{
+    uint8_t moved[UIT_GEN_BYTES] = {0};
+    int any = 0;
+    const uit_less_t *L = e->less;
+    if (!L || e->nslots > UIT_GEN_SLOTS || L->cvers < e->nslots)
+        return -1;
+    for (int i = 0; i < e->nslots; i++)
+        if (L->vers[i] != e->slots[i].ver)
+            mark(moved, i), any = 1;
+    if (!any)
+        return 0;
+    any = 0;
+    for (int k = 0; k < e->nnodes; k++) {
+        const uit_node_t *N = &e->nodes[k];
+        uint8_t own[UIT_GEN_BYTES] = {0};
+        mark_node(e, k, own, 1, 0);
+        if (N->act >= 0) {
+            mark_cond(e, e->acts[N->act].when, own);
+            if (e->acts[N->act].row >= 0)
+                mark(own, e->acts[N->act].row);
+        }
+        int hit = 0;
+        for (int i = 0; i < UIT_GEN_BYTES && !hit; i++)
+            hit = own[i] & moved[i];
+        if (!hit)
+            continue;
+        // the innermost cell that holds it; what a list draws is shown by its rows, not asked here
+        const uit_laid_t *in = NULL;
+        int list = 0, stray = 0;
+        for (int p = k; p != (int)UIT_NONE; p = e->nodes[p].parent) {
+            stray |= strays(&e->nodes[p]);
+            for (int i = 0; i < L->nlaid && !in; i++)
+                if (L->laid[i].k == p)
+                    in = &L->laid[i];
+            list |= p != k && UIT_IS_LIST(e->nodes[p].kind);
+        }
+        int off = 0;
+        for (int p = e->nodes[k].parent; !list && !off && p != (int)UIT_NONE; p = e->nodes[p].parent)
+            off = hides(e, p);
+        if (off)
+            continue;                   // (what hid it draws where it stood)
+        if (stray || !in)
+            return -1;
+        const int16_t *b = in->r;
+        if (!any++) {
+            r[0] = b[0], r[1] = b[1], r[2] = b[0] + b[2], r[3] = b[1] + b[3];
+        } else {
+            r[0] = b[0] < r[0] ? b[0] : r[0], r[1] = b[1] < r[1] ? b[1] : r[1];
+            r[2] = b[0] + b[2] > r[2] ? b[0] + b[2] : r[2], r[3] = b[1] + b[3] > r[3] ? b[1] + b[3] : r[3];
+        }
+    }
+    return any != 0;
 }
 
 // An array a build grew by doublings held at what it holds: a page keeps its tree as long as it
@@ -2897,7 +3033,7 @@ int uit_want_focus(uit_t *e, const char *key)
     // a key no node has yet (a menu's row by its words, a node the next build places) is the
     // frame's to judge, after that build (`uit_focus_missed`); a row's ROWKEY/KEY is data
     e->want_chk = key && !strchr(key, '/') && !uit_has_key(e, key);
-    e->want_miss = 0;
+    e->want_miss = e->want_tried = 0;
     UIT_FREE(e->want);
     e->want = NULL;
     if (key) {

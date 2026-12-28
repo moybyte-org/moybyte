@@ -1,0 +1,43 @@
+{
+  "format": "moy-1",
+  "version": 5,
+  "title": "Moy Home",
+  "id": "moyhome",
+  "runtime": "lua",
+  "main": "main.lua",
+  "sources": [
+    "json.lua",
+    "tree.lua",
+    "line.lua",
+    "source.lua",
+    "rooms.lua",
+    "warns.lua",
+    "scene.lua",
+    "parts.lua",
+    "mini.lua",
+    "main.lua"
+  ],
+  "extensions": [
+    "moybyte.uitree"
+  ],
+  "description": "The clock, the weather, the rooms and the music on one page. Works with your Home Assistant server. Not an official app.",
+  "moybyte": {
+    "type": "app",
+    "permissions": [
+      "http",
+      "prefs",
+      "launch",
+      "installed",
+      "front",
+      "alarms",
+      "notifications",
+      "appearance"
+    ],
+    "required": [
+      "http",
+      "prefs"
+    ],
+    "config": {},
+    "edit": []
+  }
+}

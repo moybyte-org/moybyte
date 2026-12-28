@@ -131,7 +131,8 @@ typedef struct {
     int16_t hint;               // a template
     int16_t when;               // a cond or -1
     uint8_t off;
-    uint16_t flags;
+    uint8_t swipe;              // UIT_A_SWIPE_LEFT and _RIGHT, >> UIT_SWIPE_SHIFT
+    uint16_t flags;             // the other UIT_A_*
     uint8_t letter;             // its first letter, the band's
     uint16_t letters;           // pool: every letter it answers
     uint16_t chars;             // pool: every character it is handed (chars=)
@@ -174,7 +175,7 @@ enum { SC_FOLLOW = 1 };
 enum { TB_PEEK = 1 };
 // A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero",
 // look="menu" (`btn`).
-enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4, BT_MENU = 8 };
+enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4, BT_MENU = 8, BT_TRAIL = 16 };
 // a rows list's lit: check=True; dir="col", its cells down the stack; pick=True (`uit_picks`)
 enum { RS_CHECK = 1, RS_COL = 2, RS_PICK = 4 };
 enum { RW_MID = 1, RW_GROW = 2, RW_WRAP = 4 };   // a row's lit: centred on the row it is a cell of; a fill of
@@ -183,9 +184,13 @@ enum { CV_GROW = 1, CV_KEYS = 2, CV_NOMARK = 4, CV_READS = 8 };  // a canvas's l
                                                   // basis; a stop whose keys are its keys='s; such a stop with no
                                                   // ring (mark=False); one that names the states it draws (reads=)
 enum { SP_ALIGN = 3, SP_RULE = 16 };
+enum { GR_ALIGN = 3, GR_LARGE = 4 };     // a group's nbtn: its align= index; size="large" (its pad= in btn)
 enum { TE_RING = 1 };       // a text editor's lit: look="ring"   // a split's lit: its align= index; rule=True
 enum { LT_WORD = 1, LT_CHAR = 2, LT_WRAP = 3, LT_FACE_SHIFT = 2, LT_ALIGN_SHIFT = 5, LT_LINES = 256,
        LT_FIT = 512,       // size="fit": its face only where its text fits the page's width
+       LT_DISPLAY = 2048,   // face="display": MOY_UI_FONT_DISPLAY
+       LT_TAG = 4096,       // tag=True: in capitals where the theme's `caps`
+       LT_CHIP = 8192, LT_LIGHT = 16384,    // look="chip": ringed in its ink; "light": regular weight
        LT_TEXT = 1024 };   // size="text": in a placed row, as wide as its text
 
 typedef struct {
@@ -224,7 +229,7 @@ typedef struct {
 //   pane: `slot` its tabs= enum, `cur` its labels= table; its min= triples in e->btns from
 //         `mark`, `nbtn` of them (the value's pool offset, PN_MIN_ANY "_" or PN_MIN_ONE a plain
 //         pair; then w, h in desk units)
-enum { PN_GROW = 1, PN_HEADLESS = 2, PN_COL = 4, PN_START = 8 };
+enum { PN_GROW = 1, PN_HEADLESS = 2, PN_COL = 4, PN_START = 8, PN_STILL = 16 };
 enum { PN_MIN_ANY = -1, PN_MIN_ONE = -2 };
 #define PN_KIDS 8               // a split's children at most
 #define PN_DEPTH 4              // panes in panes at most
@@ -349,6 +354,25 @@ typedef struct {
     int cap;
 } uit_vrows_t;
 
+// Where a split or a grid that lays the page out put the cell of node `k` this frame.
+typedef struct {
+    int16_t k, r[4];
+} uit_laid_t;
+#define UIT_LAID 64
+
+// What a frame that draws less than its page needs of the one drawn last (`uit_moved_box`).
+typedef struct uit_less {
+    uint16_t *vers;             // each state's version as it began
+    int16_t cvers, nlaid;
+    uit_laid_t laid[UIT_LAID];  // the cells it laid out, and their sum
+    uint32_t laid_sum;
+    uint32_t gen;               // the build and the edits it drew
+    uint32_t band_sum;          // the hints it had to name, and the stop pressed, whose own they are
+    uint32_t band_press;
+    int16_t part[4];            // the box it drew: x0, y0, x1, y1
+    uint8_t next;               // the next frame draws: PART_WHOLE all, PART_AGAIN `part` once more
+} uit_less_t;
+
 struct uit {
     int lasting;                // uit_new's: the store's blocks are MOY_LIFE_BOARD's
     char *err;                  // the last failure's words: UIT_ERR bytes, made at the first
@@ -446,6 +470,7 @@ struct uit {
     uint8_t draw_clip_on;
     uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
     uint8_t on_plate;           // what draws now lies on a plate no region's ground is (`gen_ok`)
+    int16_t rule_lo, rule_hi;   // how far a rule across the split drawn now runs past it (`draw_split`)
     uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;
@@ -496,6 +521,8 @@ struct uit {
     uint8_t running;            // what the front runs now (UIT_RUN_*, `uit_run`): the run rules' ask
     uint8_t want_chk;           // an app's ui.focus no node had as it asked: the next frame judges it
     uint8_t want_miss;          // ...and found nothing shown to focus (N08, `uit_focus_missed`)
+    uint8_t want_tried;         // a frame looked for `want` and drew no such stop: it owes none for it, and one
+                                // that is drawn for another reason looks again
     int16_t (*rects)[4];
     int16_t (*cuts)[4];         // what the view shows of each canvas's rect, then of each of `mcells`, w -1
                                 // the whole: CUTS of them, made as one is drawn in a view
@@ -515,9 +542,14 @@ struct uit {
     // the frame drawn last, for uit_still: the versions it read and its focus
     uint32_t still_ver;
     uit_id_t still_focus;
-    int32_t clip_was[4];                // the canvas's clip while a scroll's region alone draws (uit_frame)
+    int32_t clip_was[4];                // the canvas's clip while a frame draws a part of its page alone (uit_frame)
+    int16_t spot[4];            // the pictures alone moved since (moy_uitree_pics.c): x0, y0, x1, y1
+    uint8_t spotted;
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
+    struct uit_less *less;      // what a frame that draws less than its page needs: a kept canvas's (moy_ui_api_host_kept)
 };
+
+enum { PART_WHOLE, PART_NONE, PART_AGAIN };
 
 // The engine values a page's gens count: @focus, @input or @touch.
 enum { GV_FOCUS = 1, GV_INPUT = 2 };
@@ -526,12 +558,16 @@ enum { GV_FOCUS = 1, GV_INPUT = 2 };
 #define UIT_IS_LIST(kind) ((kind) == UIT_ROWS || (kind) == UIT_TABLE || (kind) == UIT_CARDS)
 // The two-way controls that take when= and off=: greyed (or hidden) while the condition fails.
 #define UIT_IS_TWO_WAY_OFF(kind) ((kind) == UIT_FIELD || (kind) == UIT_TOGGLE || (kind) == UIT_SLIDER)
-// The states a page's gen can count (more: it carries none).
-#define UIT_GEN_SLOTS 128
+// The states a page's gen can count, every page's of the app together (more: it carries none, and
+// a scroll or a changed word draws the page whole).
+#define UIT_GEN_SLOTS 512
 // A region's gen (a cards list's, a scroll region's, a split group's) (`_cell_gens`): the builds and edits, and the versions of what its
 // rows read; -1 past UIT_GEN_SLOTS.
 int32_t uit_cell_gen(uit_t *e, int k);
 int uit_plated(const uit_t *e, int g);
+// The cells that hold every node reading a state moved since the frame drawn last began, joined
+// into `r` (x0, y0, x1, y1): 1, 0 where none moved, -1 where one is read outside every cell.
+int uit_moved_box(uit_t *e, int32_t r[4]);
 // What template `t` reads, as a key: the versions of the states it reads summed; `*engine` set
 // where it reads an engine value (@focus, @input, a system bool, current=), which no key holds.
 uint32_t uit_tmpl_key(const uit_t *e, int t, int *engine);
@@ -577,6 +613,9 @@ void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ..
 // The picture body's (moy_uitree_pics.c): its blocks let go; a frame begins (nothing seen or owed).
 void uit_pics_free(uit_t *e);
 void uit_pics_frame(uit_t *e);
+// The frame drew: a picture it drew no place of shows at none (`whole`: it drew the page whole, or
+// moved some of it), or where the frame before had it.
+void uit_pics_framed(uit_t *e, int whole);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_repr_of(uit_buf_t *b, const char *s, size_t n, int unseen);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);

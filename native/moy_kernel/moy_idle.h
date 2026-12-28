@@ -47,6 +47,7 @@ enum {
 typedef struct {
     uint32_t after_s[MOY_IDLE_RUNGS];   // per rung; 0 = OFF. [AWAKE] unused
     uint32_t idle_at;                   // the clock at the last activity
+    uint32_t now;                       // the clock at the last tick
     uint8_t state;
     bool can_dim;
     bool force;                         // `power off` pending
@@ -66,6 +67,8 @@ void moy_idle_init(moy_idle_t *d, bool can_dim, uint32_t now);
 // is kept and never reached.
 void moy_idle_set(moy_idle_t *d, int rung, uint32_t seconds);
 uint32_t moy_idle_get(const moy_idle_t *d, int rung);
+// Seconds since the last activity, as the last tick saw it.
+uint32_t moy_idle_secs(const moy_idle_t *d);
 // `power off` / `power on`: applied at the next tick, outranking its activity.
 void moy_idle_blank(moy_idle_t *d);
 void moy_idle_wake(moy_idle_t *d);

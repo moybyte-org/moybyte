@@ -23,6 +23,7 @@
 //                        a tag outside WIFI_TAGS is a ValueError, a non-str a
 //                        TypeError
 //   wifi_reset()         every holder let go (a fresh start)
+//   wifi_rests(on)       a process's released "http" rests while on (THE REST)
 //   GPIO UART SPI WIFI, WIFI_TAGS, VM PINS, PIN_IN PIN_OUT PIN_PU PIN_PD PIN_PERIPH PIN_SAFE, ROWS_MAX,
 //   SHELL (the console's own radio holds' owner)
 
@@ -220,10 +221,10 @@ static MP_DEFINE_CONST_OBJ_TYPE(
 static const mp_rom_obj_tuple_t wifi_tags_tuple = {
     { &mp_type_tuple }, MOY_LEASE_WIFI_TAGS, {
         MP_ROM_QSTR(MP_QSTR_web), MP_ROM_QSTR(MP_QSTR_update), MP_ROM_QSTR(MP_QSTR_settings),
-        MP_ROM_QSTR(MP_QSTR_cart), MP_ROM_QSTR(MP_QSTR_link), MP_ROM_QSTR(MP_QSTR_carts),
+        MP_ROM_QSTR(MP_QSTR_link), MP_ROM_QSTR(MP_QSTR_carts),
         MP_ROM_QSTR(MP_QSTR_dev), MP_ROM_QSTR(MP_QSTR_http), MP_ROM_QSTR(MP_QSTR_media),
         MP_ROM_QSTR(MP_QSTR_ssh), MP_ROM_QSTR(MP_QSTR_native), MP_ROM_QSTR(MP_QSTR_net),
-        MP_ROM_QSTR(MP_QSTR_kstop),
+        MP_ROM_QSTR(MP_QSTR_kstop), MP_ROM_QSTR(MP_QSTR_sh), MP_ROM_QSTR(MP_QSTR_socket),
     }
 };
 

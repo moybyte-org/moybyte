@@ -32,7 +32,7 @@ local DERIVES, KEYMAP = {}, {}   -- DERIVES: the derives in the order they are d
 local BACK = {}
 local KEYS_ON = {}          -- a key -> { name, unit } of each action that answers it
 local WORKS = {}            -- the works in the order they are declared (ui.work)
-local SYS = { desk = false, handheld = true, tall = false, wide = false, focus = "" }
+local SYS = { focus = "" }
 local APP = nil
 local stack, queue, timers, posted = {}, {}, {}, {}
 local building, parent, in_handler, ROWCTX = nil, nil, nil, nil
@@ -249,12 +249,13 @@ local function stamp()
   return string.format("%02d:%02d:%02d.%03d", ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
 end
 local TRACE_OFF = false     -- a work's step: its writes are counted in its run's line
-local function trace(kind, name, detail)
+-- `beat`: a line of a timer that arms itself again, which the console's log keeps none of
+local function trace(kind, name, detail, beat)
   if TRACE_OFF and kind == "state" then return end
   local line = string.format("%s  %-6s  %-8s %s", stamp(), kind, name, detail or "")
   ring_at = ring_at % RING_N + 1
   RING[ring_at] = line
-  if moybyte and moybyte.log then moybyte.log(6, "[trace] " .. line) end
+  if not beat and moybyte and moybyte.log then moybyte.log(6, "[trace] " .. line) end
 end
 function T.trace_dump()
   local out = {}
@@ -949,7 +950,7 @@ function T.page(name, build, o)
   rule("page", at, name, build, o)
   if PAGES[name] then rule("twice", at, name, "page", "page", PAGES[name].at) end
   PAGES[name] = { name = name, fn = build, title = o.title or "", status = o.status, arg = o.arg, shown = o.shown, at = at,
-                  world = o.world, back = o.back, rect = o.rect }
+                  world = o.world, back = o.back, rect = o.rect, beside = o.beside, bar = o.bar }
   PAGE_ORDER[#PAGE_ORDER + 1] = name
 end
 
@@ -967,6 +968,13 @@ local function seal()
       end
     end
     if p.shown ~= nil then use_action(p.shown, "none", p.at, "the page " .. q(name) .. "'s shown") end
+    for i, side in ipairs({ "left", "right" }) do
+      local other = p.beside and p.beside[i]
+      if other and other ~= "" and not PAGES[other] then
+        fail("P01", p.at, "the page " .. q(name) .. "'s beside names " .. describe(other) .. " to its " .. side,
+             "a page of the app, or \"\"", describe(other), "beside = { \"LEFT PAGE\", \"RIGHT PAGE\" }")
+      end
+    end
   end
   for name, a in pairs(ACTIONS) do
     if a.push then rule("push", a.at, name, a.push, PAGE_ORDER) end
@@ -1933,7 +1941,10 @@ end
 
 local function build_page(p)
   local root = setmetatable({ kind = "page", a = { p.def.title },
-                              o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect },
+                              o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect,
+                                    bar = p.def.bar,
+                                    beside = p.def.beside and table.concat({ p.def.name, p.def.beside[1] or "",
+                                                                             p.def.beside[2] or "" }, "\n") },
                               kids = {}, at = p.def.at }, NodeMT)
   building = p.def.name
   local ran = BACK.runs(RUN_BUILD)
@@ -2018,6 +2029,7 @@ function T.pop()
     trace("page", "back", "page " .. (#stack - 1) .. (under.refocus_name and ", focus back to " .. q(under.refocus_name) or ""))
     stack[#stack] = nil
     under.fresh = 1
+    R.focused = under.refocus or ""                   -- where focus goes: a page pushed now comes back to it
     local arg = under.def.arg                         -- the page under shows the row it was pushed with,
     if arg and under.arg ~= nil and model_of(DECL[arg].model).index[under.arg] then   -- while it stands
       setv(arg, under.arg, "back", at)
@@ -2068,8 +2080,9 @@ function T.after(ms, name, key)
   for i = #timers, 1, -1 do
     if timers[i].id == id then table.remove(timers, i); replaced = ", replacing the timer keyed " .. show(id) end
   end
-  timers[#timers + 1] = { at = now_ms() + ms, name = name, key = key, id = id }
-  trace("timer", name, (key ~= nil and show(key) .. " " or "") .. "in " .. ms .. " ms" .. replaced .. "   (in " .. in_handler .. ")")
+  local beat = in_handler == name
+  timers[#timers + 1] = { at = now_ms() + ms, name = name, key = key, id = id, beat = beat }
+  trace("timer", name, (key ~= nil and show(key) .. " " or "") .. "in " .. ms .. " ms" .. replaced .. "   (in " .. in_handler .. ")", beat)
 end
 
 -- a timer cancelled runs nothing: KEY is the key it was armed with, or its
@@ -2176,7 +2189,11 @@ T.sys = setmetatable({}, {
   __index = function(_, k)
     gate(OP_ASK, "sys", where())
     if SYS_T[k] == nil then fail("T02", where(), "ui.sys has no " .. q(k), "one of " .. table.concat(sorted_keys(SYS_T), ", "), q(k)) end
-    return SYS[k]
+    if k == "focus" then return SYS.focus end
+    local desk, w, h = false, 0, 0
+    if BACK.place then desk, w, h = BACK.place() end    -- as the page's @desk and @wide answer
+    if k == "desk" then return desk elseif k == "handheld" then return not desk end
+    return (w * 3 > h * 4) == (k == "wide")
   end,
   __newindex = function(_, k) fail("S03", where(), "a write into ui.sys." .. tostring(k), "a read", "a write") end,
 })
@@ -2246,7 +2263,7 @@ local function run_queue()
           T.push(a.push)
           handling(nil)
         else
-          trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)))
+          trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)), h.beat)
           handling(a.name)
           a.fn(table.unpack(h.args, 1, h.args.n))
           handling(nil)
@@ -2302,6 +2319,7 @@ local function start()
     local t = timers[i]
     if now_ms() >= t.at then
       if t.key ~= nil then fire(t.name, "timer " .. show(t.key), t.key) else fire(t.name, "timer") end
+      queue[#queue].beat = t.beat
       table.remove(timers, i)
     end
   end
@@ -2317,7 +2335,7 @@ function _update()
   if not opened then return end
   start()
   started = true
-  if GEN ~= shown or R.pending_focus or BACK.waits() then BACK.moved() end
+  if GEN ~= shown or R.pending_focus then BACK.moved() end
 end
 
 function _draw()
@@ -2329,7 +2347,7 @@ function _draw()
   shown = GEN
   BACK.frame(stack[#stack])
   run_queue()
-  if run_works() or GEN ~= shown or R.pending_focus or BACK.waits() then BACK.moved() end
+  if run_works() or GEN ~= shown or R.pending_focus then BACK.moved() end
   if pmem then pmem(60, T.stats.builds); pmem(61, T.stats.frames); pmem(62, T.stats.handlers) end
 end
 

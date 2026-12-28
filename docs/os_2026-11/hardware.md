@@ -231,7 +231,11 @@ is its run grant's, `moy_app_grant_folder`).
 
 - **`http`** (`native/moy_net/moy_fetch.h`): a GET a worker task serves
   through the kernel's client (`moy_ota.h`'s worker slot, which the VM's
-  stop leaves alone), its body kept up to a cap; `https` verifies (above),
+  stop leaves alone), its body kept up to a cap, or a `request` of any method
+  with the program's own headers and body, whose reply is whole or an error
+  and whose redirect is its reply, so no header reaches an address the
+  program did not name, nor does the secret a request may carry
+  (`native/moy_net/moy_vault.h`); `https` verifies (above),
   `moybyte.http.tls()` says whether it can here, and a request holds the WiFi
   lease's `http` tag under its process's pid while it runs. The `http` permission gates
   `moybyte.http` and nothing else: a Python app's `socket` and `requests`

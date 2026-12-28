@@ -1,0 +1,121 @@
+"""A WebSocket held open on the board's own task (native/moy_net/moy_sock.h),
+against a server on this computer (tests/ws_server.py): what the host's pass,
+which has no task and no radio, cannot show."""
+
+import json
+import time
+
+import pytest
+
+import glass
+import push_cart
+from glass import needs
+from push_cart_wifi import _lan_ip
+from ws_server import WsServer
+
+TITLE, FOLDER, APP = "Socket Glass", "socketglass.moy", "t.socketglass"
+MAIN = """
+function _init()
+  moybyte.secret_set("ha", "%(http)s", "Authorization: Bearer glass token")
+  S, WHY = moybyte.socket.open("%(url)s", '{"token":"{secret}"}', 70000, "ha")
+  moybyte.on("socket", function()
+    local m = S:read()
+    while m do
+      if m == "forget" then moybyte.secret_set("ha", "", "") end
+      if m == "crash" then error("on purpose") end
+      S:send(#m .. m:sub(1, 6))
+      m = S:read()
+    end
+  end)
+end
+function _update() end
+function _draw() cls(1) end
+"""
+HELD = ("(__import__('moy_http').sock_count(0), "
+        "[h for h in __import__('moy_lease').Wifi().holders() if h.startswith('socket')])")
+SRAM = "(__import__('gc').collect(), __import__('dev_channel').sram_here()['free'])[1]"
+OPEN_SRAM = 4096        # a socket's task's control block, its connection and its wake
+
+
+@needs("console", "http")
+def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
+    """The token arrives, 200 messages come back in order, the server hears
+    1000 when the app is left and when it stops on an error, and the internal
+    memory is what it was."""
+    heard = []
+
+    def talk(c):
+        conns.append(c)
+        while True:
+            m = c.recv()
+            heard.append(c.closed if m is None else m[1].decode())
+            if m is None:
+                return
+    conns, srv = [], WsServer(talk, host=_lan_ip())
+
+    def upto(n, s=20):
+        end = time.time() + s
+        while len(heard) < n and time.time() < end:
+            board.drain(0.1)
+        return heard[:n]
+
+    def run():
+        heard.clear()
+        board.cmd("run %s" % TITLE, wait_for="REMOTE run", timeout=25)
+        if not upto(1, 60):
+            why = board.pyval("ws.run.player.cart_error")
+            assert not why, why
+            pytest.skip("no network: nothing reached this computer")
+        assert heard == ['{"token":"glass token"}'], heard
+
+    d = tmp_path / FOLDER
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({
+        "title": TITLE, "id": APP, "runtime": "lua", "main": "main.lua",
+        "moybyte": {"type": "app", "api": 29, "permissions": ["http"]}}))
+    (d / "main.lua").write_text(MAIN % {"url": srv.url, "http": srv.url.replace("ws:", "http:")})
+    push_cart.push_folder(board, str(glass.BOARD_DIR), str(d), FOLDER)
+    try:
+        board.pyexec("ws.carts.rescan()\nws.consent.made(%r)" % APP, strict=True)
+        run()
+        for i in range(200):
+            conns[-1].text("%05d;" % i + "x" * 994)
+        assert upto(201)[1:] == ["1000%05d;" % i for i in range(200)]
+        conns[-1].text("y" * 66000)
+        assert upto(202)[-1] == "66000yyyyyy"
+        board.leave_cart()
+        assert upto(203)[-1] == 1000, "the server was not told"
+        run()
+        conns[-1].text("crash")
+        end = time.time() + 10
+        while not board.pyval("ws.run.player.cart_error") and time.time() < end:
+            board.drain(0.2)
+        board.leave_cart()
+        assert upto(2) == ['{"token":"glass token"}', 1000]
+        run()
+        conns[-1].text("forget")
+        upto(2)
+        board.leave_cart()
+        assert upto(3)[-1] == 1000
+        board.drain(1.0)
+        assert tuple(board.pyval(HELD, strict=True)) == (0, [])
+        assert board.pyval("__import__('moy_http').vault_has(%r, 'ha')" % APP) == 0
+        assert srv.errors == []
+        board.pyexec("ws.spine.wifi_hold('dev')", strict=True)
+        board.drain(6.0)
+        was = board.pyval(SRAM, strict=True)
+        board.pyexec("import moybyte\nws._sock = moybyte.socket.open(%r, 'hi')" % srv.url, strict=True)
+        assert upto(4)[-1] == "hi", "the network the app's socket joined was not kept"
+        held = was - board.pyval(SRAM, strict=True)
+        board.pyexec("ws._sock.close()\nws._sock = None", strict=True)
+        board.drain(2.0)
+        left = was - board.pyval(SRAM, strict=True)
+        print("\nSOCKET internal memory: %d while one is open, %d after" % (held, left))
+        assert held <= OPEN_SRAM and left <= 512, (held, left)
+    finally:
+        board.pyexec("s = getattr(ws, '_sock', None)\nif s: s.close()\nws._sock = None")
+        board.pyexec("ws.spine.wifi_release('dev')")
+        board.leave_cart()
+        push_cart.drop_folders(board, [FOLDER])
+        board.pyexec("ws.consent.forget(%r)\nws.carts.rescan()" % APP)
+        srv.stop()

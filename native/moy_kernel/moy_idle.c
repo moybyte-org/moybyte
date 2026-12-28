@@ -90,7 +90,12 @@ static void go(moy_idle_t *d, int to, moy_idle_out_t *out) {
     }
 }
 
+uint32_t moy_idle_secs(const moy_idle_t *d) {
+    return (d->now - d->idle_at) / 1000u;
+}
+
 void moy_idle_tick(moy_idle_t *d, uint32_t now, bool active, moy_idle_out_t *out) {
+    d->now = now;
     out->light = -1;
     out->swallow = false;
     out->repaint = false;

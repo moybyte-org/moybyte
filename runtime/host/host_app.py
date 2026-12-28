@@ -31,12 +31,13 @@ from .input import InputState  # noqa: E402
 
 
 class ConsoleDriver(host_api.ConsoleDriver):
-    """The console's frames on a computer, which has no fetch worker: a frame
-    serves what a Lua or a compiled app's native face queued."""
+    """The console's frames on a computer, which has no fetch worker and
+    no WebSocket's task: a frame serves what a Lua or a compiled app's native face queued."""
 
     def frame(self, dt):
         if dev_http.auto_run:
             moy_http.run()
+        moy_http.sock_run()
         return super().frame(dt)
 
 

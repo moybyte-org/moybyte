@@ -20,6 +20,7 @@
 #pragma weak moy_dev_mic
 #pragma weak moy_dev_midi
 #pragma weak moy_dev_http
+#pragma weak moy_dev_socket
 #pragma weak moy_dev_usb
 #pragma weak moy_dev_ble
 #pragma weak moy_dev_media
@@ -41,6 +42,7 @@ static const struct {
     { "mic", MOY_DEV_P_MIC, MOY_LEASE_MIC, true, &moy_dev_mic, NULL },
     { "midi", MOY_DEV_P_MIDI, 0, false, &moy_dev_midi, NULL },
     { "http", MOY_DEV_P_HTTP, 0, false, &moy_dev_http, NULL },
+    { "socket", MOY_DEV_P_HTTP, 0, false, &moy_dev_socket, NULL },
     { "usb", MOY_DEV_P_USB, 0, true, &moy_dev_usb, NULL },
     { "ble", MOY_DEV_P_BLE, MOY_LEASE_BLE, true, &moy_dev_ble, NULL },
     // a client of the service's one stream: either permission opens it

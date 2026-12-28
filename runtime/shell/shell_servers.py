@@ -55,6 +55,7 @@ from achievements import NotifyRole
 from front import FRONT as _FRONT
 import face_errors
 import moybyte as _moybyte
+import worn_look as _worn
 
 try:
     import moy_log as _L
@@ -84,7 +85,13 @@ class ThemeServer:
         self.__ws = ws
 
     def set(self, g, name, variant=None):
-        self.__ws.look.set_theme(name, variant=variant)
+        ws = self.__ws
+        if not _worn.is_file(name):
+            ws.look.set_theme(name, variant=variant)
+            return
+        pl = ws.run.player              # a look of the app's own
+        if ws.procs.pid_of(g) == pl.pid:
+            ws.look.worn.ask(pl.pid, ws.run.project.cart, name, variant)
 
     def set_variant(self, g, variant):
         self.__ws.look.set_theme_variant(variant)
@@ -294,12 +301,18 @@ class NavServer:
         return _FRONT.take(self.__ws.procs.pid_of(g), what, then, wait)
 
     def open_app(self, g, app_id, cart=None):
-        """Spawn the registered app `app_id`. False when this build does not
+        """Spawn the registered app `app_id`, or run the installed app or
+        game whose folder it names (`Home.installed`), the run that asked put
+        aside as any other is. False when this build does not
         carry it or no cart carries its identity."""
         ws = self.__ws
         app = ws.app(app_id)
         if app is None:
-            return False
+            c = ws.home.installed_cart(app_id)
+            if c is None:
+                return False
+            return self._go(g, "Wants to open " + str(c.get("title") or app_id),
+                            lambda: ws.notices.open_beside(c) or True)
         title = ws.spine.app_title(app.id) or app.id
         return self._go(g, "Wants to open " + str(title),
                         lambda: bool(ws.spine.open_app(app, cart)))
@@ -861,6 +874,33 @@ class ConsoleCalls:
         t = _moybyte.clock(bool(local))
         return _DOOR_ABSENT if t is None else t
 
+    def idle(self, g):
+        return _moybyte.idle()
+
+    def front(self, g):
+        if self.__ws.procs.pid_of(g) is None:
+            return _DOOR_STALE
+        return int(bool(self._as(g, _moybyte.front)))
+
+    def installed(self, g, cap):
+        return self._shelf(g, cap, _moybyte.installed)
+
+    def cover(self, g, name, cap):
+        return self._shelf(g, cap, _moybyte.cover, name)
+
+    def _shelf(self, g, cap, fn, *args):
+        try:
+            got = self._as(g, fn, *args)
+        except OSError:                 # without the permission
+            return -face_errors.DENIED
+        if got is None:
+            return _DOOR_ABSENT
+        d = got.encode("utf-8") if isinstance(got, str) else got
+        return _DOOR_FULL if len(d) > cap else d
+
+    def lit(self, g):
+        return _moybyte.lit()
+
     def key_make(self, g, name, cap):
         return self._key(g, cap, _moybyte.key_make, name)
 
@@ -869,6 +909,21 @@ class ConsoleCalls:
 
     def key_shared(self, g, name, peer, cap):
         return self._key(g, cap, _moybyte.key_shared, name, peer)
+
+    def secret_set(self, g, name, address, header):
+        return self._secret(g, _moybyte.secret_set, name, address, header)
+
+    def secret_has(self, g, name):
+        return self._secret(g, _moybyte.secret_has, name)
+
+    def _secret(self, g, fn, *args):
+        try:
+            got = self._as(g, fn, *args)
+        except ValueError:
+            return _DOOR_BAD
+        except OSError as e:
+            return _DOOR_FULL if e.args[0] == 28 else -face_errors.IO
+        return _DOOR_ABSENT if got is None else int(got)
 
     def _key(self, g, cap, fn, *args):
         try:
@@ -1006,6 +1061,13 @@ DOOR_ARGS = {
     "moybyte.key_make": "si",
     "moybyte.key_public": "si",
     "moybyte.key_shared": "ssi",
+    "moybyte.secret_set": "ssb",
+    "moybyte.secret_has": "s",
+    "moybyte.lit": "",
+    "moybyte.installed": "i",
+    "moybyte.cover": "si",
+    "moybyte.idle": "",
+    "moybyte.front": "",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",

@@ -1469,3 +1469,73 @@ int moy_present_hold(int on)
     return ((moy_os_fn_moy_present_hold *)__moy_os->fn[148])(on);
 }
 #endif
+
+#if MOY_OS_ROW(149)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);
+MOY_OS_USED(149);
+int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len)
+{
+    return ((moy_os_fn_moy_secret_set *)__moy_os->fn[149])(name, address, header, header_len);
+}
+#endif
+
+#if MOY_OS_ROW(150)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_secret_has(const char *name);
+MOY_OS_USED(150);
+int32_t moy_secret_has(const char *name)
+{
+    return ((moy_os_fn_moy_secret_has *)__moy_os->fn[150])(name);
+}
+#endif
+
+#if MOY_OS_ROW(151)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_lit(void);
+MOY_OS_USED(151);
+int32_t moy_lit(void)
+{
+    return ((moy_os_fn_moy_lit *)__moy_os->fn[151])();
+}
+#endif
+
+#if MOY_OS_ROW(152)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_installed(void *list, size_t list_cap);
+MOY_OS_USED(152);
+int32_t moy_installed(void *list, size_t list_cap)
+{
+    return ((moy_os_fn_moy_installed *)__moy_os->fn[152])(list, list_cap);
+}
+#endif
+
+#if MOY_OS_ROW(153)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_cover(const char *id, void *png, size_t png_cap);
+MOY_OS_USED(153);
+int32_t moy_cover(const char *id, void *png, size_t png_cap)
+{
+    return ((moy_os_fn_moy_cover *)__moy_os->fn[153])(id, png, png_cap);
+}
+#endif
+
+#if MOY_OS_ROW(154)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_idle(void);
+MOY_OS_USED(154);
+int32_t moy_idle(void)
+{
+    return ((moy_os_fn_moy_idle *)__moy_os->fn[154])();
+}
+#endif
+
+#if MOY_OS_ROW(155)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_front(void);
+MOY_OS_USED(155);
+int32_t moy_front(void)
+{
+    return ((moy_os_fn_moy_front *)__moy_os->fn[155])();
+}
+#endif

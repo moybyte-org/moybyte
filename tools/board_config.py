@@ -1235,10 +1235,11 @@ def input_defines(board_dir):
 
 
 # board.toml [net]: the network's parameters a board overrides, each a compile
-# definition every native module sees (native/moy_net/moy_ota.h has the
-# defaults).
+# definition every native module sees (native/moy_net/moy_ota.h and
+# moy_fetch.h have the defaults).
 NET_PARAMS = {
     "http_pool": "MOY_HTTPC_POOL",
+    "radio_rest_ms": "MOY_NET_RADIO_REST_MS",
 }
 
 
@@ -1343,7 +1344,7 @@ def _param_defines(board_dir, table, params):
 # board.toml [canvas]: what the board's glass canvas is given beside its
 # construction (device/device_canvas.py's DeviceCanvas), each measured on the
 # board. A board without one gives none: the canvas's own None.
-CANVAS_PARAMS = ("layer_shift_cost", "slide_ms")
+CANVAS_PARAMS = ("layer_shift_cost", "slide_ms", "page_slide")
 
 # The generated module a board's runtime reads its board.toml constants from,
 # staged with its modules (`stage`): its OTA id, its glass and its gauge.
@@ -1375,6 +1376,7 @@ def board_values(board_dir):
       PANEL_DIAGONAL_IN  [panel] diagonal_in, the glass in inches (#203)
       LAYER_SHIFT_COST   [canvas] layer_shift_cost (DeviceCanvas's)
       SLIDE_MS           [canvas] slide_ms (DeviceCanvas's)
+      PAGE_SLIDE         [canvas] page_slide (DeviceCanvas's)
       BATTERY_ADC        the `battery` resource's pins.adc, ratio and
       BATTERY_RATIO      hold_mv (device/battery.py), where the row names a
       BATTERY_HOLD_MV    pin and the board reads it (api "battery"; a
@@ -1393,7 +1395,10 @@ def board_values(board_dir):
         if key not in CANVAS_PARAMS:
             raise ValueError("%s [canvas] has no %r (it takes %s)"
                              % (where, key, ", ".join(CANVAS_PARAMS)))
-        if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+        if key == "page_slide":
+            if v is not True:
+                raise ValueError("%s [canvas] page_slide must be true, or left out" % where)
+        elif isinstance(v, bool) or not isinstance(v, int) or v <= 0:
             raise ValueError("%s [canvas] %s must be a whole number > 0" % (where, key))
     panel = cfg.get("panel", {})
     diag = panel.get("diagonal_in")
@@ -1416,6 +1421,7 @@ def board_values(board_dir):
         "PANEL_DIAGONAL_IN": None if diag is None else float(diag),
         "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
         "SLIDE_MS": canvas.get("slide_ms"),
+        "PAGE_SLIDE": canvas.get("page_slide"),
         "BATTERY_ADC": bat.get("pins", {}).get("adc"),
         "BATTERY_RATIO": bat.get("ratio"),
         "BATTERY_HOLD_MV": bat.get("hold_mv"),

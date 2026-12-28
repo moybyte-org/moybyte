@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 149
+#define MOYBYTE_APP_VERSION 156
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -224,6 +224,24 @@ int32_t moybyte_key_public(const char *name, uint32_t name_n, void *key,
 int32_t moybyte_key_shared(const char *name, uint32_t name_n, const char *peer, uint32_t peer_n,
                            void *shared,
                            uint32_t shared_cap) MOYBYTE_APP_IMPORT(moybyte_key_shared);
+// moybyte.secret_set
+int32_t moybyte_secret_set(const char *name, uint32_t name_n, const char *address,
+                           uint32_t address_n, const void *header,
+                           uint32_t header_n) MOYBYTE_APP_IMPORT(moybyte_secret_set);
+// moybyte.secret_has
+int32_t moybyte_secret_has(const char *name,
+                           uint32_t name_n) MOYBYTE_APP_IMPORT(moybyte_secret_has);
+// moybyte.lit
+int32_t moybyte_lit(void) MOYBYTE_APP_IMPORT(moybyte_lit);
+// moybyte.installed: installed
+int32_t moybyte_installed(void *list, uint32_t list_cap) MOYBYTE_APP_IMPORT(moybyte_installed);
+// moybyte.cover: installed
+int32_t moybyte_cover(const char *id, uint32_t id_n, void *png,
+                      uint32_t png_cap) MOYBYTE_APP_IMPORT(moybyte_cover);
+// moybyte.idle
+int32_t moybyte_idle(void) MOYBYTE_APP_IMPORT(moybyte_idle);
+// moybyte.front: front
+int32_t moybyte_front(void) MOYBYTE_APP_IMPORT(moybyte_front);
 // moybyte.clock
 int32_t moybyte_clock(int32_t local) MOYBYTE_APP_IMPORT(moybyte_clock);
 // moybyte.lobby

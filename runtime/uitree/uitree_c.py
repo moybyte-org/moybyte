@@ -168,7 +168,8 @@ A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_SHIFT_ENTER, A_ARROWS_V, A_ARROWS_H, A_AP
 A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X, the M key
 # the verbs' roles, whose keys the engine binds per input (uit_role_keys)
 _VERB_ROLES = {"role:rename": 1024, "role:new": 2048, "role:duplicate": 4096,
-               "role:delete": 8192, "role:search": 16384}
+               "role:delete": 8192, "role:search": 16384,
+               "role:swipe_left": 32768, "role:swipe_right": 65536}
 PAD_X, PAD_Y = 1, 2                    # uit_role_keys' pad bits
 INPUTS = ("keys", "tdeck", "pad", "touch")
 # the size classes a handler and a derive read (`uitree._ref`'s @desk...), by their bits: 4 the
@@ -252,6 +253,7 @@ class CEngine(Engine):
         self._shut = False      # closed (`close`): the store keeps its lowered page and no visit
         self.owes = False       # the last frame drew before what it shows moved: a band its
                                 # own focus moved past (OWE), or actions run after it drew
+        self._ahead = None      # (the page function, its tree) built a frame before it is lowered (`_step`)
         self._lowered = None    # the page function whose tree the store holds
         self._slot, self._names, self._types, self._pushed = {}, [], [], {}
         self._rows_pushed = {}  # a model's rows as the engine holds them (`_push`)
@@ -272,6 +274,7 @@ class CEngine(Engine):
         self._loaded = False    # the store came from a compiled page whose build is not yet counted
         self._units = b""       # the nodes bound to a unit, int16 each (`uit_live`)...
         self._unit_names = ()   # ...and each one's unit
+        self._page_at = None    # where the lowered page is written (N10)
         self._lend_at = {}      # a lent row's node -> its line (L03 names the second)
         self._live = None       # the units mask uitree.LIVE was made from; None: never made here
 
@@ -350,7 +353,7 @@ class CEngine(Engine):
         self.pics = None            # the store's picture body goes with it
         if x is not None:
             x.free()
-        self._lowered, self._shut, self._draws = None, False, {}
+        self._lowered, self._shut, self._draws, self._ahead = None, False, {}, None
 
     def _resume(self):
         """A frame or a call on a closed page with no open first: the visit
@@ -733,6 +736,11 @@ class CEngine(Engine):
         the store, and the Python tree let go: `root` is then `LOWERED`."""
         if self.root is None:
             self._made()
+            step = self._slides() if self._lowered is not None and self._ui is not None else 0
+            if step == 1:
+                return                  # the page under way to its neighbour is the store's still
+            if step:                    # landed: its neighbour is made under its picture, a step a frame
+                return self._step()
             if self._lowered is not None and self._lowered is self.pages[0] and len(self.pages) == 1 \
                     and not self.shown_due:
                 self.root = LOWERED         # the store holds the page from a compiled blob
@@ -740,17 +748,44 @@ class CEngine(Engine):
             self._loaded = False
             self._built_as_loaded()
         while self.root is None:        # again where the shown= handler pushes or pops
+            if self._ahead is None or self._ahead[0] is not self.pages[-1]:
+                self._build()
+            else:
+                self.root = self._ahead[1]
+            self._ahead = None
+            self._put()
+
+    def _step(self):
+        """The page shown now built, or lowered where it is built: one of the
+        two, on a frame that draws neither."""
+        top = self.pages[-1]
+        if self._ahead is None or self._ahead[0] is not top:
             self._build()
-            shown = self.root.l.get("shown") if self.shown_due else None
-            arg = self.root.l.get("arg")
-            self.shown_due = False
-            self.lower(self.root)
-            self.root = LOWERED
-            self._lowered = self.pages[-1]
-            self._docs_held()
-            self.page_arg(arg)          # the row its push handed, before its shown= reads it
-            if shown is not None:       # a page pushed or shown again by Back: before the frame draws it
-                self.run_action(shown, (), "the page shown")
+            self._ahead = (top, self.root)
+            self.root = None
+        else:
+            self.root = self._ahead[1]
+            self._ahead = None
+            self._put()
+
+    def _put(self):
+        """The page built into the store, and its shown= run."""
+        shown = self.root.l.get("shown") if self.shown_due else None
+        arg = self.root.l.get("arg")
+        self.shown_due = False
+        self.lower(self.root)
+        self.root = LOWERED
+        self._lowered = self.pages[-1]
+        self._docs_held()
+        self.page_arg(arg)              # the row its push handed, before its shown= reads it
+        if shown is not None:           # a page pushed or shown again by Back: before the frame draws it
+            self.run_action(shown, (), "the page shown")
+
+    def _slides(self):
+        """Whether the page the store holds slides to the page beside it now
+        (`uit_slides`: 0 no, 1 under way, 2 landed)."""
+        top = self.pages[-1]
+        return self._x.slides(self._ui.ctx, "" if top is self._lowered else S._page_name(top))
 
     def lower(self, root):
         """The checked tree into the store: one node call a node, one prop call
@@ -758,6 +793,7 @@ class CEngine(Engine):
         for a refusal."""
         x = self._x
         x.build_begin(self._page_id())
+        self._page_at = root.where
         draws = self._draws = {}
         self._canvas_keys = {}
         if not self._drawing:
@@ -1131,6 +1167,8 @@ class CEngine(Engine):
         x.set_scale(self.scale or _lb.scale(fs))
         r = x.frame(t[0], cv, t[2], content[0], content[1], content[2], content[3], self._flags(desk), fs,
                     INPUTS.index(self.input))
+        if r < 0:
+            self._fail(r, "the page %r" % self._page_id().split(" ", 1)[-1], self._page_at)
         if asked is not None and x.focus_missed() < 0:
             self._fail(E_CHECK, "ui.focus(%r)" % asked[0], asked[1])
         self._buttons = 0

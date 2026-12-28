@@ -352,13 +352,15 @@ FONT_CHANGED = 1        # moy_text.h's moy_font_when_t
 FONT_OPENED = 2
 
 
-def font_load(src, when=0):
+def font_load(src, when=0, name=None):
     """(rc, font): load a font file's bytes into a row of its own
     (native/moy_gfx/moy_text.h); font is None when refused. `when`: 0 at the
     start, FONT_CHANGED for a look, a text size or a pointer put on,
     FONT_OPENED at the first opening of the app that draws it; a font loaded
-    in the session as the start's is a mistake a host build stops at."""
-    return _C.font_load(src, when)
+    in the session as the start's is a mistake a host build stops at. `name`, a
+    face of the font set's file, has a large group draw it from its family's
+    outline (moy_font_named)."""
+    return _C.font_load(src, when, name)
 
 
 def font_info(fid):
@@ -2086,6 +2088,11 @@ def page_title(ctx):
     none."""
     got = _C.api_run_page_title() if ctx is RUN_UI else _C.api_page_title(ctx)
     return got or ""
+
+
+def page_barless(ctx):
+    """Whether that page stands without the host's bar (`ui.page(bar=False)`)."""
+    return _C.api_run_page_barless() if ctx is RUN_UI else _C.api_page_barless(ctx)
 
 
 # The console's Paste: the key Ctrl+V types (the desk's), and where the text

@@ -594,6 +594,11 @@ int64_t moy_ui_print_font(uint32_t font) {
     return was;
 }
 
+int moy_ui_large_role(int role) {
+    return role == MOY_UI_FONT_UI ? MOY_UI_FONT_TITLE
+           : role == MOY_UI_FONT_CAPTION ? MOY_UI_FONT_UI : role;
+}
+
 uint32_t moy_ui_font(int cart, int role, moy_font_info_t *out) {
     if (role >= MOY_THEME_FONT_ROLES && role < MOY_UI_FONT_ROLES && s_font[role] == 0) {
         role = role == MOY_UI_FONT_TAP_UI ? MOY_UI_FONT_UI
@@ -755,6 +760,8 @@ static const char *const s_icon_slots[] = {
     "volume", "loop", "trophy", "lock", "heart", "spark", "smile", "key", "secret",
     "pause", "prev", "next", "stop", "retry", "minus", "plus", "playlist",
     "equalizer", "pulse", "moymesh", "sun", "mic", "handbook", "terminal",
+    "cloud", "sun_cloud", "rain", "snow", "storm", "fog", "wind", "timer", "bell",
+    "drop", "moyhome", "bulb",
 };
 #define ICON_SLOTS ((int)(sizeof(s_icon_slots) / sizeof(s_icon_slots[0])))
 _Static_assert(MOY_UI_ICON_FIRST + ICON_SLOTS <= MOY_FONT_INDEX,

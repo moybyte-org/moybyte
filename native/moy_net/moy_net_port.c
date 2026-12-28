@@ -795,34 +795,32 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
     return 0;
 }
 
+// One attempt, at most a socket's CONN_WAIT_MS: -MOY_HTTPC_EAGAIN for nothing yet.
+static int read_once(conn_t *c, void *p, size_t n) {
+    if (!c->tls) {
+        int k = recv(c->fd, p, n, 0);
+        return k >= 0 ? k : errno == EAGAIN || errno == EWOULDBLOCK ? -MOY_HTTPC_EAGAIN : -errno;
+    }
+    int k = mbedtls_ssl_read(&c->ssl, p, n);
+    if (k >= 0 || k == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+        return k >= 0 ? k : 0;
+    }
+    if (k != MBEDTLS_ERR_SSL_WANT_READ && k != MBEDTLS_ERR_SSL_WANT_WRITE
+        #ifdef MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET
+        && k != MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET
+        #endif
+        ) {
+        return k == MBEDTLS_ERR_NET_RECV_FAILED ? -ECONNRESET : -EIO;
+    }
+    return -MOY_HTTPC_EAGAIN;
+}
+
 int moy_conn_read(void *conn, void *p, size_t n) {
-    conn_t *c = conn;
     uint32_t t0 = moy_net_ms();
     for (;;) {
-        int k;
-        if (c->tls) {
-            k = mbedtls_ssl_read(&c->ssl, p, n);
-            if (k == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-                return 0;
-            }
-            if (k >= 0) {
-                return k;
-            }
-            if (k != MBEDTLS_ERR_SSL_WANT_READ && k != MBEDTLS_ERR_SSL_WANT_WRITE
-                #ifdef MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET
-                && k != MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET
-                #endif
-                ) {
-                return k == MBEDTLS_ERR_NET_RECV_FAILED ? -ECONNRESET : -EIO;
-            }
-        } else {
-            k = recv(c->fd, p, n, 0);
-            if (k >= 0) {
-                return k;
-            }
-            if (errno != EAGAIN && errno != EWOULDBLOCK) {
-                return -errno;
-            }
+        int k = read_once(conn, p, n);
+        if (k != -MOY_HTTPC_EAGAIN) {
+            return k;
         }
         tick();
         if (moy_net_ms() - t0 >= MOY_HTTPC_IO_MS) {
@@ -855,6 +853,69 @@ int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms) {
         return k;
     }
     return errno == EAGAIN || errno == EWOULDBLOCK ? -MOY_HTTPC_EAGAIN : -errno;
+}
+
+// Whether fd or, where it is one, fd `b` has bytes within `ms`.
+static int readable(int a, int b, uint32_t ms) {
+    fd_set r;
+    FD_ZERO(&r);
+    if (a >= 0) {
+        FD_SET(a, &r);
+    }
+    if (b >= 0) {
+        FD_SET(b, &r);
+    }
+    struct timeval tv = {(long)(ms / 1000u), (long)(ms % 1000u) * 1000L};
+    return select((a > b ? a : b) + 1, &r, NULL, NULL, &tv) != 0;
+}
+
+static int buffered(const conn_t *c) {
+    return c->tls && mbedtls_ssl_get_bytes_avail(&c->ssl) > 0;
+}
+
+int moy_conn_read_now(void *conn, void *p, size_t n) {
+    conn_t *c = conn;
+    return buffered(c) || readable(c->fd, -1, 0) ? read_once(c, p, n) : -MOY_HTTPC_EAGAIN;
+}
+
+// THE WAKE is a UDP socket of the loopback's, connected to itself: lwIP's
+// select() waits on sockets alone, and a second task's send() to one is safe.
+int moy_wake_open(void) {
+    struct sockaddr_in a;
+    socklen_t an = sizeof a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        return -errno;
+    }
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) != 0
+        || getsockname(fd, (struct sockaddr *)&a, &an) != 0
+        || connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
+        int e = errno;
+        close(fd);
+        return -(e ? e : 1);
+    }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    return fd;
+}
+
+void moy_wake_give(int wake) {
+    send(wake, "", 1, 0);               // one that finds no room finds one waiting
+}
+
+void moy_wake_close(int wake) {
+    close(wake);
+}
+
+void moy_conn_wait(void *conn, int wake, uint32_t ms) {
+    char b[4];
+    if (conn == NULL || !buffered(conn)) {
+        readable(conn != NULL ? ((conn_t *)conn)->fd : -1, wake, ms);
+    }
+    while (recv(wake, b, sizeof b, 0) > 0) {
+    }
 }
 
 int moy_conn_write(void *conn, const void *p, size_t n) {
@@ -1299,6 +1360,10 @@ int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms) {
         return -errno;
     }
     return moy_conn_read(conn, p, n);
+}
+
+int moy_conn_read_now(void *conn, void *p, size_t n) {
+    return moy_conn_read_wait(conn, p, n, 0);
 }
 
 int moy_conn_write(void *conn, const void *p, size_t n) {

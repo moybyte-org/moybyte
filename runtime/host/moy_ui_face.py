@@ -139,6 +139,13 @@ class moy_ui_depth_t(_c.Structure):
         ("card_line_c", _c.c_int32),
         ("sys_line_w", _c.c_int16),
         ("sys_line_c", _c.c_int32),
+        ("card_rules", _c.c_uint8),
+        ("card_cast", _c.c_uint8),
+        ("seek", _c.c_uint8),
+        ("figures", _c.c_uint8),
+        ("caps", _c.c_uint8),
+        ("dim", _c.c_uint8),
+        ("large_dialogs", _c.c_uint8),
     ]
 
 
@@ -150,6 +157,8 @@ class moy_ui_sink_t(_c.Structure):
         ("dst", _c.c_void_p),
         ("cart", _c.c_uint8),
         ("shown", _c.c_uint8),
+        ("large", _c.c_uint8),
+        ("night", _c.c_uint8),
     ]
 
 
@@ -313,7 +322,7 @@ class moy_theme_mapent_t(_c.Structure):
 
 class moy_theme_look_t(_c.Structure):
     _fields_ = [
-        ("v", _c.c_int32 * 291),
+        ("v", _c.c_int32 * 298),
         ("n_paints", _c.c_uint8),
         ("n_tiles", _c.c_uint8),
         ("n_appbtn", _c.c_uint8),
@@ -421,11 +430,13 @@ SIGS = (
     ("moy_ui_api_tool", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, moy_ui_span_t,
      c.c_void_p], c.c_int),
     ("moy_ui_api_page_title", [c.c_void_p], c.c_char_p),
+    ("moy_ui_api_page_barless", [c.c_void_p], c.c_int),
     ("moy_ui_api_back", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_api_cancel", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_api_edit_cancel", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_run_back", [c.c_int], c.c_int),
     ("moy_ui_run_page_title", [], c.c_char_p),
+    ("moy_ui_run_page_barless", [], c.c_int),
     ("moy_ui_run_hints", [], c.c_char_p),
     ("moy_ui_api_paste", [c.c_void_p, c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
@@ -464,6 +475,11 @@ SIGS = (
     ("moy_ui_api_host_stand", [c.c_void_p], None),
     ("moy_ui_api_host_rest", [c.c_void_p], None),
     ("moy_ui_api_host_kept", [c.c_void_p], None),
+    ("moy_ui_api_pans", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_pan", [c.c_void_p, c.c_void_p], c.c_int),
+    ("moy_ui_api_pan_go", [c.c_void_p, c.c_int], c.c_int),
+    ("moy_ui_run_pans", [c.c_int], None),
+    ("moy_ui_run_pan", [c.c_void_p], c.c_int),
     ("moy_ui_api_keys_back", [c.c_void_p], None),
     ("moy_ui_api_pop_box", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_text_at", [c.c_void_p, moy_ui_span_t, c.c_int, c.c_int, c.c_void_p], c.c_int),
@@ -850,6 +866,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         r_ = lib.moy_ui_api_page_title(p_)
         return None if r_ is None else r_.decode("utf-8", "replace")
     m.api_page_title = api_page_title
+    def api_page_barless(ctx):
+        p_, k_ = ctx_(ctx)
+        return bool(lib.moy_ui_api_page_barless(p_))
+    m.api_page_barless = api_page_barless
     def api_back(ctx, take):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_back(p_, 1 if take else 0))
@@ -869,6 +889,9 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         r_ = lib.moy_ui_run_page_title()
         return None if r_ is None else r_.decode("utf-8", "replace")
     m.api_run_page_title = api_run_page_title
+    def api_run_page_barless():
+        return bool(lib.moy_ui_run_page_barless())
+    m.api_run_page_barless = api_run_page_barless
     def api_run_hints():
         r_ = lib.moy_ui_run_hints()
         return None if r_ is None else r_.decode("utf-8", "replace")
@@ -1019,6 +1042,24 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_host_kept(p_)
     m.api_host_kept = api_host_kept
+    def api_pans(ctx, on):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_pans(p_, int(on))
+    m.api_pans = api_pans
+    def api_pan(ctx, out):
+        p_, k_ = ctx_(ctx)
+        return int(lib.moy_ui_api_pan(p_, (c.c_int32 * 7).from_buffer(out)))
+    m.api_pan = api_pan
+    def api_pan_go(ctx, to):
+        p_, k_ = ctx_(ctx)
+        return int(lib.moy_ui_api_pan_go(p_, int(to)))
+    m.api_pan_go = api_pan_go
+    def api_run_pans(on):
+        lib.moy_ui_run_pans(int(on))
+    m.api_run_pans = api_run_pans
+    def api_run_pan(out):
+        return int(lib.moy_ui_run_pan((c.c_int32 * 7).from_buffer(out)))
+    m.api_run_pan = api_run_pan
     def api_keys_back(ctx):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_keys_back(p_)

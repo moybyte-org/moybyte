@@ -9,13 +9,21 @@
  *   n_stops x (t: int16 thousandths of the shape's rows, r, g, b)
  *   n_at x int16 coordinates, in thousandths of the surface: x and widths of
  *   its width; y, heights and radii of its height
- * kind is style.json's theme.look.backdrop.kinds in order, each with its
- * coordinate count:
+ * kind is style.json's theme.look.backdrop.kinds in order, then poly and text
+ * (a drawing's alone, below), each with its coordinate count:
  *   fill 0 | band y0 y1 | circle cx cy r | ellipse cx cy rx ry |
  *   rrect x y w h r | pie cx cy r a0 a1 (degrees, clockwise from 3 o'clock) |
  *   wave x0 y0 .. xn yn (2..8 points; the area under the curve through them)
+ *   poly x0 y0 .. xn yn (3..8 points; straight sides, a line across it in at
+ *   most two pieces)
+ *   text x y size align face c0 .. cn (1..40 Latin-1 characters; y the
+ *   baseline, size the em of the height, align 0 from x, 1 about it, 2 up to
+ *   it; face a moy_path.h face; in its first stop, its alpha unread; an image
+ *   without the outlines draws none)
  * mode is a paint's (smooth: one colour per row; steps:N, N flat bands;
- * dither: the 4x4 ordered blend of the two nearest stops), its stops spread
+ * dither: the 4x4 ordered blend of the two nearest stops; 3, a drawing's: smooth,
+ * and what RGB565 drops of a row's colour spread over its pixels by the same
+ * 4x4 order, so that a long pale or dark gradient shows no bands), its stops spread
  * over the shape's own rows. Edges are anti-aliased at 16 coverage levels and
  * a shape's coverage is scaled by its alpha.
  *
@@ -30,12 +38,14 @@
 
 enum {
     MG_BD_FILL, MG_BD_BAND, MG_BD_CIRCLE, MG_BD_ELLIPSE, MG_BD_RRECT, MG_BD_PIE, MG_BD_WAVE,
-    MG_BD_KINDS
+    MG_BD_POLY, MG_BD_TEXT, MG_BD_KINDS
 };
 
-#define MG_BD_SHAPES 16
+#define MG_BD_SHAPES 16         // a theme's surface
+#define MG_DRAWING_SHAPES 256   // a drawing
 #define MG_BD_STOPS 4
 #define MG_BD_POINTS 8
+#define MG_BD_CHARS 40
 
 /* Fill the w x h surface at (ox, oy) of `px` (`cap` words, `stride` per row)
  * with `bg`, then draw the records `rec` over it, all within the clip
@@ -45,5 +55,22 @@ enum {
 int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int h,
                 const uint8_t *rec, size_t n, uint16_t bg, int swap,
                 int cx0, int cy0, int cx1, int cy1);
+
+/* A drawing: a picture made of these shapes, smooth at any size it is asked
+ * at (a scene, an illustration), as a file of a few hundred bytes to a few KB:
+ *   "MSHP", version 1, r, g, b (the ground), then records as above, at most
+ *   MG_DRAWING_SHAPES.
+ * mg_drawing fills the w x h buffer px (as mg_backdrop's px) within the clip:
+ * the shapes drawn, or -1: the file is malformed and nothing is drawn. */
+int mg_is_drawing(const uint8_t *f, size_t n);
+int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap,
+               int cx0, int cy0, int cx1, int cy1);
+
+/* Where drawing `b` differs from drawing `a` at w x h, into box (x0, y0, x1,
+ * y1; empty where they are alike): the shapes that differ, where each was and
+ * is, in the two files' order. 0 where the files do not match shape for shape:
+ * the whole drawing differs. */
+int mg_drawing_moved(const uint8_t *a, size_t an, const uint8_t *b, size_t bn,
+                     int w, int h, int box[4]);
 
 #endif

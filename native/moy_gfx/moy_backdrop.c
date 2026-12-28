@@ -10,13 +10,19 @@
 
 #include "moy_backdrop.h"
 #include "moy_gfx_base.h"
+#include "moy_path.h"
+
+// The outline letters: an image or a harness without them draws no text.
+#pragma weak mg_path_text
+#pragma weak moy_path_width
+#pragma weak moy_path_metrics
 
 #define FX 256
 #define STRIP 64      // a wave's columns evaluated at once
 #define SEG 24        // a wave's samples per segment between two points
 
 static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-static const int8_t AT[MG_BD_KINDS] = {0, 2, 3, 4, 5, 5, -1};
+static const int8_t AT[MG_BD_KINDS] = {0, 2, 3, 4, 5, 5, -1, -1, -1};
 
 // sin(d) for d in 0..90 degrees, x16384.
 static const int16_t SIN[91] = {
@@ -45,7 +51,8 @@ typedef struct {
 
 typedef struct {
     uint8_t a[3], b[3];
-    int f, dither;
+    int f, dither;                        // 1: a and b by f; 2: `four`, a colour a column of 4
+    uint8_t four[4][3];
 } rowp_t;
 
 static int rd16(const uint8_t *p) {
@@ -64,14 +71,27 @@ static uint8_t q6(int v) {
 
 // The record at p (n bytes left) into *s where s is given: its length, or 0
 // where it is malformed.
+static int at_ok(int kind, int nat) {
+    switch (kind) {
+        case MG_BD_WAVE:
+            return nat >= 4 && nat <= 2 * MG_BD_POINTS && !(nat & 1);
+        case MG_BD_POLY:
+            return nat >= 6 && nat <= 2 * MG_BD_POINTS && !(nat & 1);
+        case MG_BD_TEXT:
+            return nat > 5 && nat <= 5 + MG_BD_CHARS;
+        default:
+            return nat == AT[kind];
+    }
+}
+
 static size_t bd_read(const uint8_t *p, size_t n, shape_t *s) {
     if (n < 6) {
         return 0;
     }
     int kind = p[0], mode = p[1], steps = p[2], ns = p[4], nat = p[5];
-    if (kind >= MG_BD_KINDS || mode > 2 || ns < 1 || ns > MG_BD_STOPS
+    if (kind >= MG_BD_KINDS || mode > 3 || ns < 1 || ns > MG_BD_STOPS
         || (mode == 1 && (steps < 2 || steps > 64))
-        || (AT[kind] < 0 ? nat < 4 || nat > 2 * MG_BD_POINTS || (nat & 1) : nat != AT[kind])) {
+        || !at_ok(kind, nat)) {
         return 0;
     }
     size_t len = 6 + 5 * (size_t)ns + 2 * (size_t)nat;
@@ -90,9 +110,9 @@ static size_t bd_read(const uint8_t *p, size_t n, shape_t *s) {
             int t = rd16(c);
             t = t < 0 ? 0 : t > 1000 ? 1000 : t;
             s->t[i] = (int32_t)((int64_t)t * 65536 / 1000);
-            s->rgb[i][0] = q5(c[2]);
-            s->rgb[i][1] = q6(c[3]);
-            s->rgb[i][2] = q5(c[4]);
+            s->rgb[i][0] = mode == 3 ? c[2] : q5(c[2]);
+            s->rgb[i][1] = mode == 3 ? c[3] : q6(c[3]);
+            s->rgb[i][2] = mode == 3 ? c[4] : q5(c[4]);
         }
         s->at = p + 6 + 5 * ns;
     }
@@ -101,11 +121,31 @@ static size_t bd_read(const uint8_t *p, size_t n, shape_t *s) {
 
 // -- paint and plot ---------------------------------------------------------------
 
+// Row y's colour v (8 bits a channel, 8 more under them) as the 4x4 order's four columns show it.
+static void row_fine(const int32_t *v, int y, rowp_t *rp) {
+    rp->dither = 2;
+    for (int x = 0; x < 4; x++) {
+        int t = BAYER[(y & 3) * 4 + x];
+        for (int k = 0; k < 3; k++) {
+            int bits = k == 1 ? 6 : 5, top = (1 << bits) - 1;
+            int32_t all = v[k] * (top * 16) / 255 + (t * 256 + 128);    // sixteenths, 8 bits under
+            int n = (int)(all >> 12);
+            n = n < 0 ? 0 : n > top ? top : n;
+            rp->four[x][k] = (uint8_t)(k == 1 ? n << 2 | n >> 4 : n << 3 | n >> 2);
+        }
+    }
+    memcpy(rp->a, rp->four[0], 3);
+}
+
 // Row y's paint over the shape's rows gy0 .. gy0 + gh.
 static void row_paint(const shape_t *s, int y, int gy0, int gh, rowp_t *rp) {
     rp->dither = 0;
     if (s->ns == 1) {
         memcpy(rp->a, s->rgb[0], 3);
+        if (s->mode == 3) {
+            int32_t v[3] = {s->rgb[0][0] << 8, s->rgb[0][1] << 8, s->rgb[0][2] << 8};
+            row_fine(v, y, rp);
+        }
         return;
     }
     int64_t T = (int64_t)(y - gy0) * 65536 / (gh > 1 ? gh - 1 : 1);
@@ -122,12 +162,24 @@ static void row_paint(const shape_t *s, int y, int gy0, int gh, rowp_t *rp) {
     }
     if (i == s->ns - 1) {
         memcpy(rp->a, s->rgb[i], 3);
+        if (s->mode == 3) {
+            int32_t v[3] = {rp->a[0] << 8, rp->a[1] << 8, rp->a[2] << 8};
+            row_fine(v, y, rp);
+        }
         return;
     }
     int64_t span = s->t[i + 1] - s->t[i];
     int64_t F = span ? (T - s->t[i]) * 65536 / span : 0;
     F = F < 0 ? 0 : F > 65536 ? 65536 : F;
     const uint8_t *a = s->rgb[i], *b = s->rgb[i + 1];
+    if (s->mode == 3) {
+        int32_t v[3];
+        for (int k = 0; k < 3; k++) {
+            v[k] = (a[k] << 8) + (int32_t)(((int64_t)(b[k] - a[k]) * F) >> 8);
+        }
+        row_fine(v, y, rp);
+        return;
+    }
     if (s->mode == 2) {
         memcpy(rp->a, a, 3);
         memcpy(rp->b, b, 3);
@@ -155,7 +207,9 @@ static void plot(const dst_t *d, const rowp_t *rp, int x, int y, int m) {
         return;
     }
     const uint8_t *c = rp->a;
-    if (rp->dither && rp->f > BAYER[(y & 3) * 4 + (x & 3)] * 16 + 8) {
+    if (rp->dither == 2) {
+        c = rp->four[x & 3];
+    } else if (rp->dither && rp->f > BAYER[(y & 3) * 4 + (x & 3)] * 16 + 8) {
         c = rp->b;
     }
     uint16_t *p = d->px + (size_t)(d->oy + y) * (size_t)d->stride + (size_t)(d->ox + x);
@@ -181,6 +235,17 @@ static void run(const dst_t *d, const rowp_t *rp, int xa, int xb, int y, int alp
         uint16_t *p = d->px + (size_t)(d->oy + y) * (size_t)d->stride + (size_t)(d->ox + xa);
         for (int x = xa; x < xb; x++) {
             *p++ = w;
+        }
+        return;
+    }
+    if (alpha >= 255 && rp->dither == 2) {
+        uint16_t w[4];
+        for (int k = 0; k < 4; k++) {
+            w[k] = wire(d, pack(rp->four[k]));
+        }
+        uint16_t *p = d->px + (size_t)(d->oy + y) * (size_t)d->stride + (size_t)(d->ox + xa);
+        for (int x = xa; x < xb; x++) {
+            *p++ = w[x & 3];
         }
         return;
     }
@@ -226,6 +291,8 @@ typedef struct {
     int kind;
     int32_t cx, cy, rx, ry, x0, y0, x1, y1, r;   // FX
     int32_t ax, ay, bx, by;                       // a pie's two edges, x16384
+    int np;                                       // a polygon's corners
+    int32_t px[MG_BD_POINTS], py[MG_BD_POINTS];
     int pie;                                      // 0 none, 1 the wedge, 2 all but the wedge, 3 the circle
 } geo_t;
 
@@ -275,6 +342,28 @@ static int spans(const geo_t *g, int32_t yc, int32_t *l, int32_t *r) {
             l[0] = g->x0 + in;
             r[0] = g->x1 - in;
             return l[0] < r[0];
+        }
+        case MG_BD_POLY: {
+            int32_t x[MG_BD_POINTS];
+            int n = 0;
+            for (int i = 0, j = g->np - 1; i < g->np; j = i++) {
+                int32_t y0 = g->py[j], y1 = g->py[i];
+                if ((yc < y0) == (yc < y1)) {
+                    continue;
+                }
+                int32_t v = g->px[j] + (int32_t)((int64_t)(g->px[i] - g->px[j]) * (yc - y0) / (y1 - y0));
+                int k = n++;
+                for (; k > 0 && x[k - 1] > v; k--) {
+                    x[k] = x[k - 1];
+                }
+                x[k] = v;
+            }
+            n = n > 4 ? 4 : n;
+            for (int i = 0; i + 1 < n; i += 2) {
+                l[i / 2] = x[i];
+                r[i / 2] = x[i + 1];
+            }
+            return n / 2;
         }
         default: {
             int32_t dy = yc - g->cy;
@@ -417,6 +506,14 @@ static void draw_wave(const dst_t *d, const shape_t *s) {
         qx[i + 1] = (int32_t)((int64_t)rd16(s->at + 4 * i) * d->w * FX / 1000);
         qy[i + 1] = (int32_t)((int64_t)rd16(s->at + 4 * i + 2) * d->h * FX / 1000);
     }
+    int32_t lo = qy[1], hi = qy[1];
+    for (int i = 2; i <= np; i++) {
+        lo = qy[i] < lo ? qy[i] : lo;
+        hi = qy[i] > hi ? qy[i] : hi;
+    }
+    if (floor_fx(lo - (hi - lo) / 4) >= d->y1) {
+        return;                         // the clip lies above it: the curve passes its points by an eighth at most
+    }
     qx[0] = qx[1];
     qy[0] = qy[1];
     qx[np + 1] = qx[np];
@@ -495,13 +592,83 @@ static int32_t fx_of(int v, int dim) {
     return (int32_t)((int64_t)v * dim * FX / 1000);
 }
 
-// round(v * dim / 1000), half up.
+// round(v * dim / 1000), half up; v and dim are 16-bit, which 32 bits hold.
 static int px_of(int v, int dim) {
-    int64_t a = (int64_t)v * dim * 2 + 1000, b = 2000;
-    return (int)(a >= 0 ? a / b : -((-a + b - 1) / b));
+    int32_t a = v * dim * 2 + 1000;
+    return a >= 0 ? a / 2000 : -((-a + 1999) / 2000);
+}
+
+// A text shape's line, placed (26.6) and measured in pixels: 0 where none can be drawn.
+typedef struct {
+    int face, size, x, y, n;
+    int box[4];
+    uint8_t c[2 * MG_BD_CHARS];           // UTF-8
+} line_t;
+
+static int text_line(const shape_t *s, int w, int h, line_t *t) {
+    if (mg_path_text == NULL || moy_path_width == NULL || moy_path_metrics == NULL) {
+        return 0;
+    }
+    int m[3];
+    t->face = rd16(s->at + 8);
+    t->size = fx_of(rd16(s->at + 4), h) / (FX / 64);
+    t->n = 0;
+    for (int i = 5; i < s->nat; i++) {
+        int c = rd16(s->at + 2 * i) & 0xff;
+        if (c >= 0x80) {
+            t->c[t->n++] = (uint8_t)(0xc0 | c >> 6);
+            c = 0x80 | (c & 0x3f);
+        }
+        t->c[t->n++] = (uint8_t)c;
+    }
+    int wide = moy_path_width(t->face, t->size, t->c, (size_t)t->n), align = rd16(s->at + 6);
+    if (wide < 0 || !moy_path_metrics(t->face, m)) {
+        return 0;
+    }
+    t->x = fx_of(rd16(s->at), w) / (FX / 64) - (align == 1 ? wide / 2 : align == 2 ? wide : 0);
+    t->y = fx_of(rd16(s->at + 2), h) / (FX / 64);
+    t->box[0] = t->x / 64 - 2;
+    t->box[1] = (t->y - (int)((int64_t)m[1] * t->size / m[0])) / 64 - 2;
+    t->box[2] = (t->x + wide) / 64 + 2;
+    t->box[3] = (t->y - (int)((int64_t)m[2] * t->size / m[0])) / 64 + 2;
+    return 1;
+}
+
+static void swap_box(const dst_t *d, const int *box) {
+    for (int y = box[1] > d->y0 ? box[1] : d->y0; y < box[3] && y < d->y1; y++) {
+        for (int x = box[0] > d->x0 ? box[0] : d->x0; x < box[2] && x < d->x1; x++) {
+            uint16_t *p = d->px + (size_t)(d->oy + y) * (size_t)d->stride + (size_t)(d->ox + x);
+            *p = (uint16_t)(*p << 8 | *p >> 8);
+        }
+    }
+}
+
+// The letters blend in the wire order (moy_gfx_base.h): their box is turned to it and back.
+static void draw_text(const dst_t *d, const shape_t *s) {
+    line_t t;
+    if (!text_line(s, d->w, d->h, &t)) {
+        return;
+    }
+    if (!d->swap != !moy_gfx_swapped) {
+        swap_box(d, t.box);
+    }
+    int x0 = d->x0 > t.box[0] ? d->x0 : t.box[0], x1 = d->x1 < t.box[2] ? d->x1 : t.box[2];
+    int y0 = d->y0 > t.box[1] ? d->y0 : t.box[1], y1 = d->y1 < t.box[3] ? d->y1 : t.box[3];
+    if (x0 < x1 && y0 < y1) {
+        mg_path_text(d->px, (size_t)d->stride * (size_t)(d->oy + d->y1), d->stride, t.face, t.size,
+                     t.x + d->ox * 64, t.y + d->oy * 64, t.c, (size_t)t.n, moy_gfx_order(pack(s->rgb[0])), 0, 0,
+                     d->ox + x0, d->oy + y0, d->ox + x1, d->oy + y1);
+    }
+    if (!d->swap != !moy_gfx_swapped) {
+        swap_box(d, t.box);
+    }
 }
 
 static void draw_shape(const dst_t *d, const shape_t *s) {
+    if (s->kind == MG_BD_TEXT) {
+        draw_text(d, s);
+        return;
+    }
     if (s->kind == MG_BD_WAVE) {
         draw_wave(d, s);
         return;
@@ -510,7 +677,7 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
     memset(&g, 0, sizeof(g));
     g.kind = s->kind;
     int a[5] = {0, 0, 0, 0, 0};
-    for (int i = 0; i < s->nat; i++) {
+    for (int i = 0; i < s->nat && i < 5; i++) {
         a[i] = rd16(s->at + 2 * i);
     }
     int gy0 = 0, gh = d->h, ya = 0, yb = d->h;
@@ -542,6 +709,21 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
             yb = gy0 + gh;
             break;
         }
+        case MG_BD_POLY: {
+            int32_t top = INT32_MAX, foot = INT32_MIN;
+            g.np = s->nat / 2;
+            for (int i = 0; i < g.np; i++) {
+                g.px[i] = fx_of(rd16(s->at + 4 * i), d->w);
+                g.py[i] = fx_of(rd16(s->at + 4 * i + 2), d->h);
+                top = g.py[i] < top ? g.py[i] : top;
+                foot = g.py[i] > foot ? g.py[i] : foot;
+            }
+            ya = floor_fx(top);
+            yb = ceil_fx(foot);
+            gy0 = ya;
+            gh = yb - ya;
+            break;
+        }
         default: {
             g.cx = fx_of(a[0], d->w);
             g.cy = fx_of(a[1], d->h);
@@ -569,6 +751,19 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
     draw_spans(d, s, &g, gy0, gh, ya, yb);
 }
 
+// The records' shapes counted, or -1: malformed, or more than `most`.
+static int shapes(const uint8_t *rec, size_t n, int most) {
+    int count = 0;
+    for (size_t k = 0; k < n; count++) {
+        size_t len = bd_read(rec + k, n - k, NULL);
+        if (len == 0 || count >= most) {
+            return -1;
+        }
+        k += len;
+    }
+    return count;
+}
+
 int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int h,
                 const uint8_t *rec, size_t n, uint16_t bg, int swap,
                 int cx0, int cy0, int cx1, int cy1) {
@@ -594,13 +789,9 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
             *p++ = bg;
         }
     }
-    int count = 0;
-    for (size_t k = 0; k < n; count++) {
-        size_t len = bd_read(rec + k, n - k, NULL);
-        if (len == 0 || count >= MG_BD_SHAPES) {
-            return -1;
-        }
-        k += len;
+    int count = shapes(rec, n, MG_BD_SHAPES);
+    if (count < 0) {
+        return -1;
     }
     for (size_t k = 0; k < n;) {
         shape_t s;
@@ -608,4 +799,137 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
         draw_shape(&d, &s);
     }
     return count;
+}
+
+// -- a drawing --------------------------------------------------------------------
+
+#define HEAD 8
+
+int mg_is_drawing(const uint8_t *f, size_t n) {
+    return n >= HEAD && memcmp(f, "MSHP\1", 5) == 0;
+}
+
+// The pixels shape `s` can touch on a w x h surface, grown into box.
+static void grow(const shape_t *s, int w, int h, int box[4]) {
+    int a[5] = {0, 0, 0, 0, 0}, x0 = 0, y0 = 0, x1 = w, y1 = h;
+    for (int i = 0; i < s->nat && i < 5; i++) {
+        a[i] = rd16(s->at + 2 * i);
+    }
+    switch (s->kind) {
+        case MG_BD_FILL:
+            break;
+        case MG_BD_BAND:
+            y0 = px_of(a[0], h);
+            y1 = px_of(a[1], h);
+            break;
+        case MG_BD_RRECT:
+            x0 = px_of(a[0], w);
+            y0 = px_of(a[1], h);
+            x1 = x0 + px_of(a[2], w);
+            y1 = y0 + px_of(a[3], h);
+            break;
+        case MG_BD_TEXT: {
+            line_t t;
+            if (!text_line(s, w, h, &t)) {
+                return;
+            }
+            x0 = t.box[0];
+            y0 = t.box[1];
+            x1 = t.box[2];
+            y1 = t.box[3];
+            break;
+        }
+        case MG_BD_WAVE:                // its curve may pass its points: the surface whole
+            break;
+        case MG_BD_POLY:
+            x0 = y0 = 1 << 20;
+            x1 = y1 = -(1 << 20);
+            for (int i = 0; i < s->nat; i += 2) {
+                int x = px_of(rd16(s->at + 2 * i), w), y = px_of(rd16(s->at + 2 * i + 2), h);
+                x0 = x < x0 ? x : x0;
+                x1 = x > x1 ? x : x1;
+                y0 = y < y0 ? y : y0;
+                y1 = y > y1 ? y : y1;
+            }
+            break;
+        default: {
+            int rx = s->kind == MG_BD_ELLIPSE ? px_of(a[2], w) : px_of(a[2], h);
+            int ry = s->kind == MG_BD_ELLIPSE ? px_of(a[3], h) : rx, cx = px_of(a[0], w), cy = px_of(a[1], h);
+            x0 = cx - rx;
+            x1 = cx + rx;
+            y0 = cy - ry;
+            y1 = cy + ry;
+            break;
+        }
+    }
+    x0 -= 2;
+    y0 -= 2;
+    x1 += 2;
+    y1 += 2;
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > w ? w : x1;
+    y1 = y1 > h ? h : y1;
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+    int none = box[0] >= box[2];
+    box[0] = none || x0 < box[0] ? x0 : box[0];
+    box[1] = none || y0 < box[1] ? y0 : box[1];
+    box[2] = none || x1 > box[2] ? x1 : box[2];
+    box[3] = none || y1 > box[3] ? y1 : box[3];
+}
+
+int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap,
+               int cx0, int cy0, int cx1, int cy1) {
+    if (px == NULL || w <= 0 || h <= 0 || !mg_is_drawing(f, n)
+        || shapes(f + HEAD, n - HEAD, MG_DRAWING_SHAPES) < 0) {
+        return -1;
+    }
+    cx0 = cx0 < 0 ? 0 : cx0;
+    cy0 = cy0 < 0 ? 0 : cy0;
+    cx1 = cx1 > w ? w : cx1;
+    cy1 = cy1 > h ? h : cy1;
+    dst_t d = {px, w, 0, 0, w, h, swap, cx0, cy0, cx1, cy1};
+    uint16_t bg = wire(&d, pack(f + 5));
+    for (int y = cy0; y < cy1; y++) {
+        for (int x = cx0; x < cx1; x++) {
+            px[(size_t)y * (size_t)w + (size_t)x] = bg;
+        }
+    }
+    int count = 0;
+    for (size_t k = HEAD; k < n;) {
+        shape_t s;
+        int box[4] = {0, 0, 0, 0};
+        k += bd_read(f + k, n - k, &s);
+        grow(&s, w, h, box);
+        if (box[0] < cx1 && box[2] > cx0 && box[1] < cy1 && box[3] > cy0) {
+            draw_shape(&d, &s);
+            count++;
+        }
+    }
+    return count;
+}
+
+int mg_drawing_moved(const uint8_t *a, size_t an, const uint8_t *b, size_t bn,
+                     int w, int h, int box[4]) {
+    box[0] = box[1] = box[2] = box[3] = 0;
+    if (!mg_is_drawing(a, an) || !mg_is_drawing(b, bn) || memcmp(a, b, HEAD) != 0) {
+        return 0;
+    }
+    size_t i = HEAD, j = HEAD;
+    while (i < an && j < bn) {
+        shape_t s, t;
+        size_t li = bd_read(a + i, an - i, &s), lj = bd_read(b + j, bn - j, &t);
+        if (!li || !lj) {
+            return 0;
+        }
+        if (li != lj || memcmp(a + i, b + j, li) != 0) {
+            grow(&s, w, h, box);
+            grow(&t, w, h, box);
+        }
+        i += li;
+        j += lj;
+    }
+    return i == an && j == bn;
 }

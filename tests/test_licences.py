@@ -53,7 +53,7 @@ def test_a_vendored_modules_parts_name_the_boards_that_compile_it():
     from tools import board_config as B
     entry = {e[0]: e for _c, es in L.GROUPS for e in es}
     vendored = {"Dropbear": "moy_ssh", "dash": "moy_sh", "elf_loader": "moy_elf",
-                "minimp3": "moy_media"}
+                "minimp3": "moy_media", "TJpgDec": "moy_uitree"}
     for toml in sorted((ROOT / "firmware").glob("*/board.toml")):
         mods = B.native_modules(toml.parent)
         if not mods:

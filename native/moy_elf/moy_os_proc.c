@@ -292,6 +292,9 @@ static bool proc_end(moy_os_proc_t *p) {
     if (p->net_held && moy_os_g_net != NULL) {
         moy_os_g_net(moy_os_g_net_ctx, p->pid, 0);
     }
+    if (moy_dev_sweep != NULL) {
+        moy_dev_sweep(p->pid);          // ahead of its leases, as moy_play.c's sweep
+    }
     if (moy_lease_sweep != NULL) {
         moy_lease_sweep(p->pid);
     }

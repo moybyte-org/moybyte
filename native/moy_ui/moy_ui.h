@@ -179,6 +179,14 @@ enum {
     MOY_UI_FONT_UI = 0, MOY_UI_FONT_TITLE = 1, MOY_UI_FONT_MONO = 2, MOY_UI_FONT_CAPTION = 3,
     MOY_UI_FONT_KEY = 4, MOY_UI_FONT_OP = 5, MOY_UI_FONT_RESULT = 6
 };
+// What is read across a room (a clock, a temperature, a recipe's step), no
+// font of a theme's but the outline sans bold (native/moy_gfx/moy_path.h) at
+// any size, so it costs an image nothing: its capitals MOY_UI_DISPLAY_H
+// pixels tall a scale, smaller where its row is too narrow for a line, or
+// where it wraps for a word. A build without the outlines draws it in
+// `result`'s face.
+#define MOY_UI_FONT_DISPLAY 15
+#define MOY_UI_DISPLAY_H 11
 // Past the theme's roles, the console's own three: the tap floor's (MOY_UI_TAP)
 // body and caption faces, a bubble's words and head on a 3.5-inch glass read
 // at arm's length (the console installs them where the floor stands, from
@@ -195,6 +203,9 @@ int moy_ui_font_use(int role, uint32_t font);
 // The font `role` draws in, its metrics into *out; inside the boundary
 // (`cart`, below) petme128.
 uint32_t moy_ui_font(int cart, int role, moy_font_info_t *out);
+// The role `role` draws in inside a large group: a row's words in the title's face, its
+// value and its second line in the row's.
+int moy_ui_large_role(int role);
 // The app-cart boundary (§4.7): while a cart's code runs, every role draws in
 // petme128 and so does the print font (moy_text.h), which comes back when the
 // cart's code returns, and a colour index is masked to 0..63 (a cart's
@@ -283,7 +294,10 @@ typedef struct {
     void *dst;
     uint8_t cart;
     uint8_t shown;
+    uint8_t large;                  // a large group's: its text a type role up (moy_ui_large_role)
+    uint8_t night;                  // a night group's: its inks MOY_UI_NIGHT_*, whatever the theme
 } moy_ui_sink_t;
+enum { MOY_UI_LARGE_LIGHT = 2 };          // `large`: its text in its regular weight
 int moy_ui_sink_row(moy_ui_sink_t *s, uint32_t canvas, int look);
 // A glyph through a sink (moy_ui_glyph_draw's raster, a fill per span).
 // A palette's cells (moy_ui_api_cells): `count` of the MOY64 colours from
@@ -398,7 +412,13 @@ typedef struct {
     // and look colour.
     int16_t sys_line_w;
     int32_t sys_line_c;
+    // How a page's parts stand: a split's cards ruled apart with no plates (`cards`), or
+    // casting the theme's shadow (`card.cast`); a seek slider's look (MOY_UI_SEEK_*); the
+    // display face's figures (MOY_PATH_*); a button's, a tag's and a heading's words in capitals; how much
+    // of a picture's light goes (0..255); a page's dialogs drawn as a large group is.
+    uint8_t card_rules, card_cast, seek, figures, caps, dim, large_dialogs;
 } moy_ui_depth_t;
+enum { MOY_UI_SEEK_KNOB = 0, MOY_UI_SEEK_SOLID = 1, MOY_UI_SEEK_RULER = 2 };
 // win.header's, win.controls' and the bars' styles, in style.json's order
 enum { MOY_UI_HEAD_PLAIN = 0, MOY_UI_HEAD_FILL = 1, MOY_UI_HEAD_BAR = 2, MOY_UI_HEAD_GRAD = 3 };
 enum {
@@ -977,6 +997,23 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 #define MOY_UI_SEEK_ROW 24
 #define MOY_UI_SEEK_ROW_DESK 28
 #define MOY_UI_SEEK_ROW_TAP 32
+// A large group's (ui.group's `size`), at the scale: a page used standing before it, a wall's.
+// Its rows are MOY_UI_LARGE_ROW tall at least, a button and a field MOY_UI_LARGE_CTL, a seek
+// bar's row MOY_UI_SEEK_ROW_TAP, whatever the board's tap floor.
+#define MOY_UI_LARGE_ROW 34
+#define MOY_UI_LARGE_ROW2 46            // one of two lines
+#define MOY_UI_LARGE_CTL 30
+// A night group (ui.group's look="night"): black in every theme, its words and its buttons'
+// two quiet inks of MOY64, for a glass that is on in a dark room.
+#define MOY_UI_NIGHT_INK 13
+#define MOY_UI_NIGHT_DIM 5
+void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
+// A place with nothing in it now (ui.group's look="slot"): a card's outline in dashes.
+void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b);
+// The place taken hold of (a still pane's): a line round it in the theme's accent.
+void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b);
+// The theme's `picture_dim` over a picture in box b at radius r, within `clip` (x, y, w, h).
+void moy_ui_picture_dim(const moy_ui_sink_t *s, moy_ui_box_t b, int r, const int32_t *clip);
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's
 // editor handle holds them), so no stop holds focus.
 #define MOY_UI_ELSEWHERE 4
@@ -1162,7 +1199,9 @@ int moy_ui_rec(const moy_ui_sink_t *s, int right, int top, int fs, int desk, moy
 // part's ink, the dim ink, `value`, the danger ink (the look's `danger_ink`,
 // else the danger buttons' ink).
 enum { MOY_UI_TONE_INK = 0, MOY_UI_TONE_DIM = 1, MOY_UI_TONE_VALUE = 2, MOY_UI_TONE_DANGER = 3,
-       MOY_UI_TONE_LOCKED = 4 };
+       MOY_UI_TONE_LOCKED = 4,
+       // a label's flags over its tone: ringed in that ink; in a large group, its regular weight
+       MOY_UI_TONE_CHIP = 16, MOY_UI_TONE_LIGHT = 32, MOY_UI_TONE_FLAGS = 48 };
 // Text in box b from its top (ui.label's `wrap`, `lines`, `align`, `tone`
 // and `face`): in font `role`, broken at word breaks in b.w into at most
 // `lines` lines (0: one), an ellipsis after the last where the text runs on;
@@ -1373,9 +1412,10 @@ int moy_ui_line(const moy_ui_sink_t *s, moy_ui_box_t b, int fs, int desk);
 int moy_ui_tip_draw(const moy_ui_sink_t *s, moy_ui_box_t at, moy_ui_span_t t, moy_ui_box_t in,
                     int fs, int desk);
 // A group's card (handheld) behind row box `row`: `card` is its x, width and
-// top; `first` rounds the card's top corners, else a rule heads the row. On
-// the desk (`desk`) the card is plain rules between rows, and with
-// MOY_UI_CARDED a ring round them as well, a pixel out from the rows.
+// top; `first` 1 is the card's first row, its top corners round; 0 heads the
+// row with a rule; 2 is a later row with none. On the desk (`desk`) the card
+// is plain rules between rows, and with MOY_UI_CARDED a ring round them as
+// well, a pixel out from the rows.
 int moy_ui_group_band(const moy_ui_sink_t *s, moy_ui_box_t card, moy_ui_box_t row, int first,
                       int fs, int desk);
 // The card's foot: its bottom corners rounded under the last row (`last`),

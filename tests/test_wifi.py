@@ -931,6 +931,25 @@ def test_autoconnect_asks_for_the_last_joined_network_and_returns(tmp_path, monk
     assert st.asked == [("Home", "b")] and clock.ms == 0
 
 
+def test_a_kernel_that_keeps_no_network_is_handed_the_last_joined(tmp_path, monkeypatch):
+    from runtime import moy_carts
+    dev, carts = _device_wifi(tmp_path, _Station())
+    keep = type(dev).__init__.__globals__["keep_saved"]
+    had, given = [0], []
+    monkeypatch.setitem(sys.modules, "moy_net", type("N", (), {
+        "wifi_kept": staticmethod(lambda: had[0]),
+        "wifi_keep": staticmethod(lambda s, p: given.append((s, p)))}))
+    keep(dev)
+    assert given == []                      # none saved
+    moy_carts.remember_wifi("Old", "a", carts)
+    moy_carts.remember_wifi("Home", "b", carts)
+    keep(dev)
+    assert given == [("Home", "b")]
+    had[0] = 1
+    keep(dev)
+    assert given == [("Home", "b")]
+
+
 class _SlowWifi(object):
     """The Settings panel's service with the board's timing: a scan and a
     join that each end on a later poll."""
@@ -1157,6 +1176,12 @@ def test_the_board_transport_polls_the_link_it_dialled(monkeypatch):
     assert net.ready() is False
     net.dial()
     assert state["dials"] == 3
+    Wifi.link = lambda self: sys.modules["cart_net"].JOINING
+    net.dial()
+    assert state["dials"] == 3              # the kernel's own dial runs
+    Wifi.link = lambda self: 4
+    net.dial()
+    assert state["dials"] == 4
     assert wire_links.CartNet(None).ready() is False
 
 

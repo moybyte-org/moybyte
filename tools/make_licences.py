@@ -162,6 +162,13 @@ def model():
          ("The native tier's loader.",
           "Copyright 2023-2026 Espressif Systems (Shanghai) CO LTD"), ("apache",),
          ("tdeck", "guition_s3", "cores3", "p4", "guition_p4", "elecrow_p4")),
+        ("TJpgDec", "ChaN's terms", "ChaN's terms: any use, the notice kept",
+         ("The JPEG decoder of a page's pictures.",
+          "Copyright (C) 2021, ChaN, all right reserved. The TJpgDec module is a free software and "
+          "there is NO WARRANTY. No restriction on use. You can use, modify and redistribute it for "
+          "personal, non-profit or commercial products UNDER YOUR RESPONSIBILITY. Redistributions of "
+          "source code must retain the above copyright notice."), (),
+         ("tdeck", "guition_s3", "cores3", "p4", "guition_p4", "elecrow_p4")),
         ("minimp3", "CC0", "CC0 1.0 Universal",
          ("The MP3 decoder, by lieff and its other authors, who dedicate it to the public "
           "domain under CC0 1.0: no rights reserved.", CC0_URL), (),

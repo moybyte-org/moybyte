@@ -270,6 +270,18 @@ class WindowChrome:
         app window, full screen as every app's is: its row, its title."""
         return win.kind == "desktop" and not self.ws.run.app_window_canvas
 
+    def _barless(self, win):
+        """Whether `win` full screen shows no buttons and no title: a game's,
+        or an app's whose page has the bar off (`ui.page(bar=False)`) until
+        the app fails."""
+        if win.kind != "desktop":
+            return False
+        run = self._run_of(win)
+        return self._is_game(win) or (run.barless and run.player.cart_error is None)
+
+    def _run_of(self, win):
+        return self.ws.run if win.proc is None else win.proc.run
+
     def _full_chrome(self, win, focused, quiet):
         """A full-screen window's row on the root canvas: the band's ground
         and the row (`_paint_row`) where the row lies above the content;
@@ -279,8 +291,10 @@ class WindowChrome:
         quiet frames as a strip is."""
         if (win.kind != "desktop" and not win.row) or self._is_game(win):
             return
+        # (a page with the bar off: the row takes its ground, the page's own corner's colour)
+        ground = self._run_of(win).canvas.pix(0, 0) if self._barless(win) else None
         sig = (win.w, win.h, win.row, self._full_title(win), self._win_btns(win),
-               self.ws.look.look_gen, self._fs())
+               self.ws.look.look_gen, self._fs(), ground)
         if sig != getattr(win, "_chrome_sig", None):
             self._win_touched = True
             self._outside_f = self.ws.frame_state.frames_drawn
@@ -291,6 +305,9 @@ class WindowChrome:
             return
         win._chrome_streak += 1
         self._chrome_drew = True
+        if ground is not None:
+            self.root_canvas.rect(win.x, win.y, win.w, win.row, ground)
+            return
         if win.row:
             self.ws.bar_layer.paint_band(self.root_canvas, (win.x, win.y, win.w, win.row))
         self._paint_row(win, self.root_canvas)
@@ -683,7 +700,7 @@ class WindowChrome:
         wherever it stands over a strip."""
         full = win.saved is not None
         if full:
-            if self._is_game(win):
+            if self._barless(win):
                 return []
             a = self._row_args(win)
         else:

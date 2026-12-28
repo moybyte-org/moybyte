@@ -7,7 +7,9 @@ docs/api_reference.md has its calls.
 The radio is a lease (`Spine.wifi_hold`): a request holds the "http"
 tag under its process's pid from its `get` until it finishes, is closed, or
 its process ends, and the process's last one out lets its hold go; another
-process's requests hold the radio under their own. A `get` with the station down asks for the
+process's requests hold the radio under their own. (On a board that names a
+rest, the kernel's book keeps the hold let go for that long:
+native/moy_kernel/moy_lease.h's THE REST.) A `get` with the station down asks for the
 last-joined network (the console's cart_net `dial`) and returns at once; the
 request waits for the link on the worker's task (moy_net_dialing), so
 neither holds a frame.
@@ -211,10 +213,45 @@ def get(url, cap=16384, on_done=None):
     return req
 
 
-def stream(url, window=65536, start=0):
+def _bytes(v):
+    return v.encode() if isinstance(v, str) else v
+
+
+def request(url, method="GET", headers="", body=b"", cap=16384, secret="", on_done=None):
+    """A request of any method: `headers` lines `Name: value`, its reply whole
+    or not at all, a redirect its reply, `secret` one the app gave
+    `moybyte.secret_set` for the address (native/moy_net/moy_fetch.h's
+    moy_fetch_request)."""
     p = _D.need("http")
+    parts = (_bytes(headers), _bytes(body))
+    if secret:
+        _moybyte.WAKES.queue(p)         # whose app the kernel reads the secret's by
     _hold(p)
-    h = _N.stream_from(p, str(url), int(window), int(start))
+    h = _N.request(p, str(url), str(method), len(parts[0]), len(parts[1]), int(cap), str(secret))
+    if h < 0:
+        _settle()
+        raise _D.error(-h)
+    for part in parts:
+        rc = _N.put(h, part) if part else 0
+        if rc < 0:
+            _N.close(h)
+            _settle()
+            raise _D.error(-rc)
+    req = Request(h, p)
+    _open[h] = req
+    if on_done is not None:
+        _wake_for(req, on_done)
+    if auto_run:
+        _N.run()
+    return req
+
+
+def stream(url, window=65536, start=0, secret=""):
+    p = _D.need("http")
+    if secret:
+        _moybyte.WAKES.queue(p)
+    _hold(p)
+    h = _N.stream_from(p, str(url), int(window), int(start), str(secret))
     if h < 0:
         _settle()
         raise _D.error(-h)

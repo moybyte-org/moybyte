@@ -537,6 +537,13 @@ void mg_glyph_cov(uint16_t *dst, size_t dcap, int dw, const uint8_t *cov, int w,
                   int bpp, int x, int y, const mg_ink_t *k, int known, int scale,
                   int cx0, int cy0, int cx1, int cy1);
 
+/* mg_glyph_cov at a scale of 2 up with the coverage between the box's pixels
+ * drawn in and its slope steepened (1.6 about a third): an edge as sharp as a
+ * mask of that size has, for no larger mask. The same box, bounds and ink. */
+void mg_glyph_smooth(uint16_t *dst, size_t dcap, int dw, const uint8_t *cov, int w, int h,
+                     int bpp, int x, int y, const mg_ink_t *k, int known, int scale,
+                     int cx0, int cy0, int cx1, int cy1);
+
 /* text (#62): a whole string in ONE call, camera and clip honoured per pixel.
  * Scale 1 is a CART's text, which SPEC.md 6 fixes at 8px, so it goes through
  * libmoy's moy_print and libmoy's own compiled-in font -- the `font` blob is

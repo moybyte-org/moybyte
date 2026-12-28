@@ -34,7 +34,8 @@ local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
 local VERB_ROLES = { ["role:rename"] = 1024, ["role:new"] = 2048, ["role:duplicate"] = 4096,
-                     ["role:delete"] = 8192, ["role:search"] = 16384 }
+                     ["role:delete"] = 8192, ["role:search"] = 16384,
+                     ["role:swipe_left"] = 32768, ["role:swipe_right"] = 65536 }
 local E_CHECK = -6
 local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, toggle = 7, rows = 8, dialog = 9,
                 seg = 10, slider = 11, field = 12, empty = 13, progress = 14, text_view = 15, scroll = 16, menu = 17,
@@ -1026,11 +1027,14 @@ local function back_grown()
   return true
 end
 
--- page `p` in the store, built and lowered where another was
-local function lowered(p)
+-- page `p` in the store, built and lowered where another was; `step`, one of the two
+local function lowered(p, step)
   made()
   if LOWERED == p then return end
-  if not p.root then build_page(p) end
+  if not p.root then
+    build_page(p)
+    if step then return end
+  end
   lower(p)
   LOWERED = p
   if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
@@ -1053,6 +1057,7 @@ end
 
 -- a frame's end, `r` its answer: its units shown, its events, its focus
 local function framed(r)
+  if r == E_CHECK then check(r, "the page " .. q(LOWERED.def.name), LOWERED.def.at) end
   if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
   live_units()
   drain()
@@ -1062,7 +1067,22 @@ local function focused()
   I.SYS.focus = R.focused or ""
 end
 
+-- where the page's slide to the one beside it stands (uit_slides), by the finger or because
+-- `p`, which the app shows now, is its neighbour: 0 none, 1 under way, SLIDES_IN landed, `p`
+-- then made under the picture that stands, a step a frame
+local SLIDES_IN = 2
+local function sliding(p)
+  return LOWERED ~= nil and X:slides(p ~= LOWERED and p.def.name or nil) or 0
+end
+
 I.BACK.frame = function(p)
+  local s = sliding(p)
+  if s ~= 0 then                    -- the page's picture is under way: its keys are the app's still
+    if s == SLIDES_IN then lowered(p, true) end
+    letters()
+    if X:backed() and not back_grown() then back() end
+    return framed(X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES))
+  end
   lowered(p)
   local took = pane_keys() or canvas_keys()
   committed()
@@ -1082,7 +1102,6 @@ end
 
 -- the page's next frame shows what its last did not, a picture still to come among it
 I.BACK.moved = function() if X then X:moved() end end
-I.BACK.waits = function() return X ~= nil and X:pics_owed() end
 
 -- -- a game's pages (uitree_game.lua) ------------------------------------------------
 
@@ -1125,6 +1144,7 @@ I.BACK.keep = function()
   end
   check(X:keep(), "the game's frame under a page", "frame")
 end
+I.BACK.place = function() made(); return X:place() end
 I.BACK.over = function() X:over() end
 -- (neither reads the state, whose changes are the next page's to see)
 I.BACK.seats = function() made(); return X:seats() end

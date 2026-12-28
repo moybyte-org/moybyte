@@ -1318,7 +1318,7 @@ CASES = {
 # "verb missing: L2 doc").
 NOT_RAISABLE = {"X01", "S12"}
 # what only a frame raises, cased on the console above
-RUN_CASES = {"N08", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
+RUN_CASES = {"N08", "N10", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
 
 
 def test_every_code_the_layer_raises_has_a_case():
@@ -1917,3 +1917,34 @@ def test_a_document_types_draws_and_takes_its_verbs_on_the_c_engine(tmp_path):
     assert bytes(drv.rgb888()) != before
     lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
     assert len([l for l in lines if "(typed in text_editor 'ed')" in l]) == 2, lines
+
+
+def test_a_handler_reads_where_the_app_is(tmp_path):
+    """`ui.sys` in a handler answers from the app's opening on, in a desk's
+    window and on a whole screen."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws
+    words = ("desk", "handheld", "wide", "tall")
+    said = " .. ".join("tostring(ui.sys.%s) .. \" \"" % w for w in words)
+    main = ('ui.app("Where", { icon = "calc" })\ns = ui.state({ at_open = "", now = "" })\n'
+            'ui.hook("opened", function() s.at_open = %s; ui.after(1, "look") end)\n'
+            'ui.hook("look", function() s.now = %s end)\n'
+            'ui.page("p", function() ui.label("here") end)\n') % (said, said)
+    for where, on_desk in (("whole", False), ("desk", True)):
+        (tmp_path / where).mkdir()
+        carts = str(tmp_path / where / "carts")
+        host_app.moy_carts.ensure_dirs(carts)
+        _cart(carts, "Where", main)
+        ws = (build_desktop_ws(tmp_path / where, sys_size=(1280, 800), panel_diagonal_in=10.1) if on_desk
+              else host_app.build_workstation(carts, sys_size=(320, 240)))
+        assert ws.home.launch_named("Where")
+        drv = host_app.ConsoleDriver(ws)
+        for _ in range(8):
+            drv.frame(1 / 30.0)
+            time.sleep(0.002)
+        assert ws.run.player.cart_error is None, ws.run.player.cart_error
+        run = ws.run.player.lua
+        run.exec("SAID = s.at_open .. '|' .. s.now; _, _, W, H = content_rect()")
+        w, h = run.get_global("W"), run.get_global("H")
+        want = "".join("%s " % str(v).lower() for v in (on_desk, not on_desk, w * 3 > h * 4, w * 3 <= h * 4))
+        assert run.get_global("SAID") == want + "|" + want, where

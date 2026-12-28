@@ -64,7 +64,9 @@ def test_a_picture_the_app_draws_is_drawn_at_the_cards_size_and_let_go_with_it()
     _ink, w, h = F.DRAWN[0]
     assert len(F.LAYERS[0]._buf) < w * h * 2, "the layer went back once copied"
     assert app.pics.held("own:d0", w, h)[:3] == (w, h, w * h * 2)
-    assert app.pics.forget_own("d0") and app.pics.held("own:d0", w, h) is None
+    n = len(F.DRAWN)
+    assert app.pics.forget_own("d0") and app.pics.idle_owed         # its pixels stand till the next are there
+    assert app.pics.idle_step() and len(F.DRAWN) == n + 1
 
 
 def test_a_flowing_pages_pictures_end_over_its_hints_band():

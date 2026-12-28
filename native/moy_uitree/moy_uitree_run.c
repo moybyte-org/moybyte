@@ -224,6 +224,12 @@ void uit_run_over(const uit_t *e, void *target)
                (size_t)(x1 - x0) * sizeof *t->pix);
 }
 
+int uit_run_slides(uit_t *e, const char *next)
+{
+    moy_ui_ctx_t *c = moy_ui_run_now();
+    return c != NULL ? uit_slides(e, c, next) : 0;
+}
+
 void uit_run_moved(void)
 {
     moy_ui_run_moved();
@@ -232,6 +238,11 @@ void uit_run_moved(void)
 void uit_run_keys_taken(void)
 {
     moy_ui_run_keys_taken();
+}
+
+int uit_run_place(int32_t size[2])
+{
+    return moy_ui_run_place(size);
 }
 
 int uit_run_backed(void)

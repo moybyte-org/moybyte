@@ -551,6 +551,7 @@ TASKS = {
     "RADIO": ("moy_net/moy_link.c", "the ESP-NOW link's, over at its stop"),
     "SAVE": ("moy_store/moy_save.c", "ends SAVE_IDLE_MS after the last save"),
     "SH": ("moy_sh/moy_sh_board.c", "a shell run's, over with it"),
+    "SOCK": ("moy_net/moy_sock.c", "an open WebSocket's, over when it closes"),
     "SVC": ("moycore/moycore_svc.c", "a service's, over when it is turned off"),
     "TLS": ("moy_net/moy_tls_srv.c", "the secure door's, over when the console serves no page"),
     # The face's, the web terminal's bridge's and the SSH server's and client's:

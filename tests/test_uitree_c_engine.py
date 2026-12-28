@@ -60,6 +60,10 @@ def test_the_c_glass_is_the_references(name, config):
 
 
 class _Host:
+    def __init__(self):
+        from runtime import ui_draw
+        self.ctx = ui_draw.ui_context()
+
     def reset(self):
         pass
 

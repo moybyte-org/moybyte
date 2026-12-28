@@ -609,7 +609,11 @@ void mg_blit565_resize(uint16_t *dst, size_t dcap, int dw, int dh,
             memcpy(out, out - dw, (size_t)n * 2u);
             continue;
         }
-        mg_resize_row(out, n, src + (size_t)row * (size_t)sw, u0, sx);
+        if (tw == sw) {                          /* at its own width: a copy */
+            memcpy(out, src + (size_t)row * (size_t)sw + (x0 - dx), (size_t)n * 2u);
+        } else {
+            mg_resize_row(out, n, src + (size_t)row * (size_t)sw, u0, sx);
+        }
         last = row;
     }
 }
@@ -1159,6 +1163,62 @@ void mg_glyph_cov(uint16_t *dst, size_t dcap, int dw, const uint8_t *cov, int w,
     }
 }
 
+/* A row of coverage a byte a pixel into out[1..w], a clear pixel each side;
+ * all clear past the box. */
+static void cov_row(uint8_t *out, const uint8_t *cov, int w, int h, int bpp, int r)
+{
+    const int top = (1 << bpp) - 1;
+    memset(out, 0, (size_t)w + 2);
+    if (r < 0 || r >= h) return;
+    size_t bit = (size_t)r * (size_t)w * (size_t)bpp;
+    for (int c = 0; c < w; c++, bit += (size_t)bpp) {
+        out[c + 1] = (uint8_t)((cov[bit >> 3] >> (8 - bpp - (int)(bit & 7))) & top);
+    }
+}
+
+void mg_glyph_smooth(uint16_t *dst, size_t dcap, int dw, const uint8_t *cov, int w, int h,
+                     int bpp, int x, int y, const mg_ink_t *k, int known, int scale,
+                     int cx0, int cy0, int cx1, int cy1)
+{
+    if (dw <= 0 || w <= 0 || h <= 0 || w > 255 || scale < 1) return;
+    mg_clip(dw, dcap, &cx0, &cy0, &cx1, &cy1);
+    int x0 = x > cx0 ? x : cx0, x1 = x + w * scale < cx1 ? x + w * scale : cx1;
+    int y0 = y > cy0 ? y : cy0, y1 = y + h * scale < cy1 ? y + h * scale : cy1;
+    const int top = (1 << bpp) - 1, u = 2 * scale, full = u * u * top;
+    uint8_t rows[2][257];
+    int have = -2;                      /* the source row in rows[0] */
+    for (int ty = y0; ty < y1; ty++) {
+        /* a pixel's centre between two source rows, in 1/u of one */
+        int at = 2 * (ty - y) + 1 + scale, r = at / u - 1, fy = at % u;
+        if (r != have) {
+            cov_row(rows[0], cov, w, h, bpp, r);
+            cov_row(rows[1], cov, w, h, bpp, r + 1);
+            have = r;
+        }
+        uint16_t *drow = dst + (size_t)ty * (size_t)dw;
+        for (int tx = x0; tx < x1; tx++) {
+            int ax = 2 * (tx - x) + 1 + scale, c = ax / u, fx = ax % u;
+            int a = rows[0][c] * (u - fx) + rows[0][c + 1] * fx;
+            int b = rows[1][c] * (u - fx) + rows[1][c + 1] * fx;
+            int v = a * (u - fy) + b * fy;
+            v = (v * 8 - full) / 5;     /* 1.6 v - 0.2: a hairline (a `%`'s stroke) stays */
+            if (v <= 0) continue;
+            v = v >= full ? top : (v * top + full / 2) / full;
+            int wt = k->wt[v];
+            if (wt == 0) continue;
+            if (known) {
+                drow[tx] = k->ramp[v];
+            } else if (wt == 256) {
+                drow[tx] = k->col;
+            } else if (k->swap) {
+                drow[tx] = mg_bswap16(mg_blend565(k->colc, mg_bswap16(drow[tx]), wt));
+            } else {
+                drow[tx] = mg_blend565(k->colc, drow[tx], wt);
+            }
+        }
+    }
+}
+
 /* The scale-1 lane crossed into libmoy, was REVERTED on an S3 number of 1.21x,
  * and crossed again when that number was re-measured at 1.04x against current
  * libmoy -- the 1.21x had been taken before moy_print grew its whole-column
@@ -1189,7 +1249,7 @@ void mg_text(uint16_t *dst, size_t dcap, int dw,
     (void)font;
     (void)nglyphs;
     (void)first;
-    moy_text_target_t t = {dst, dcap, dw, cam_x, cam_y, cx0, cy0, cx1, cy1};
+    moy_text_target_t t = {dst, dcap, dw, cam_x, cam_y, cx0, cy0, cx1, cy1, 0, 0};
     moy_text(&t, pf, MOY_TEXT_PY, s, slen, x, y, (uint16_t)(col & 0xFFFF),
              scale, MOY_TEXT_LEFT, -1);
 }

@@ -350,7 +350,7 @@ What no compiled program has a row for:
 | `moybyte.pick(mime, mode="r")` | the console's file picker over the user's files of that type; the one picked reaches `moy_open`. `False` where there is none | all | `front` from the background | 1 | `moybyte.pick("image/*")` |
 | `moybyte.item_read(item, data)` | an item handed to a compiled program, read by its handle: its length | wasm, WASI, native | — | 1 | `n = moybyte_item_read(h, buf, sizeof buf);` |
 | `moybyte.item_write(item, data)` | the same item written, where it was handed `"rw"` | wasm, WASI, native | — | 1 | `moybyte_item_write(h, text, n);` |
-| `open_app(id)` | opens another app by its registered id: `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
+| `open_app(id)` | opens another app by its registered id, or an installed app or game by its folder (`moybyte.installed()`'s ids): `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
 | `moybyte.service_start()` | starts the app's own service: its pid where it runs, else 0 and it starts at the next tick; `moybyte.ABSENT` (-8) where the app has none | all | — | 1 | `moybyte.service_start()` |
 | `moybyte.service_stop()` | stops it at the next tick: 1, or 0 where it does not run | all | — | 1 | `moybyte.service_stop()` |
 | `moybyte.service_running()` | its pid, else 0 | all | — | 1 | `moybyte.service_running()` |
@@ -384,6 +384,7 @@ What no compiled program has a row for:
 | `clipboard.kind()` | `"text"`, or none | all | `clipboard` | 1 | `clipboard.kind()` |
 | `clipboard.seq()` | a number that moves at every put | all | `clipboard` | 1 | `clipboard.seq()` |
 | `set_theme(name)` | the console's theme | Python, Lua, wasm `theme_set` | `appearance` | 1 | `set_theme("midnight")` |
+| `set_theme("looks/mine.json", variant)` | the app's own look: a theme.json in its folder, worn while the app shows and never kept; `""` takes it off. No such file, or one the loader refuses, changes nothing | Python, Lua, wasm `theme_set` | `appearance` | 29 | `set_theme("looks/mine.json", "dark")` |
 | `themes()` | the names of the themes this console has, a compiled app's each ending in a zero byte | Python, Lua, wasm `theme_names` | `appearance` | 24 | `themes()` |
 | `theme.token(role)` | a theme colour by its number | Lua, wasm | — | 1 | `theme.token(3)` |
 | `theme.gen()` | a number that moves when the theme does | Lua, wasm | — | 1 | `theme.gen()` |
@@ -428,6 +429,13 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.key_make(name)` | the public key, 64 hex digits, of an X25519 pair the console keeps for the app under `name`, made the first time; its secret never leaves the console | all | — | 1 | `mine = moybyte.key_make("chat")` |
 | `moybyte.key_public(name)` | that public key, `None` where none was made | all | — | 1 | `moybyte.key_public("chat")` |
 | `moybyte.key_shared(name, peer)` | the pair's shared secret with public key `peer`, in hex | all | — | 1 | `moybyte.key_shared("chat", moybyte.key_make("chat"))` |
+| `moybyte.secret_set(name, address, header)` | keeps a header line, `Authorization: Bearer ...`, for your app under `name`, for one address (`http://192.168.1.5:8123`: scheme, host and port) and for `moybyte.http.request`'s `secret=`, which sends it. No call reads it back (`app_api_v1.md` §5, Secrets). An empty header forgets it; `None` on a console that keeps none | all | — | 29 | `moybyte.secret_set("home", "http://192.168.1.5:8123", "X-Key: 1")` |
+| `moybyte.secret_has(name)` | 1 where your app keeps a secret of that name, else 0 | all | — | 29 | `moybyte.secret_has("home")` |
+| `moybyte.lit()` | 1 while the screen is on at its full light (while it is on, where the light has no levels), 0 while it is dimmed, under the screensaver or off, and on a board with no screen: a picture that moves by itself moves while it is 1 | all | — | 29 | `moybyte.lit()` |
+| `moybyte.idle()` | the seconds since anybody touched the console, a key or a pad counted; 0 while it plays music in the background | all | — | 29 | `moybyte.idle()` |
+| `moybyte.front()` | your program comes to the front, the game or app there put aside as it is: 0 where that one could not be picked up again | all | `front` from the background | 29 | `moybyte.front()` |
+| `moybyte.installed()` | the other apps and games installed here, a line each: the id `open_app` takes, `app` or `game`, and the name | all | `installed` | 29 | `moybyte.installed()` |
+| `moybyte.cover(id)` | the picture of the app or game of that id, a PNG's bytes, which `ui.pictures.put` takes: `None` where it has none | all | `installed` | 29 | `moybyte.cover("paint")` |
 
 ## Sound of your own
 
@@ -506,6 +514,7 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
 | `moybyte.http` | the web, fetched beside the program | all | `http` | 1; Lua, C 24 | `req = moybyte.http.get("http://example.com/")` |
+| `moybyte.socket` | a WebSocket held open: a server that tells you as things happen. `None` on a console with no screen of its own and in the browser | all | `http` | 29 | `s = moybyte.socket.open("ws://192.168.1.5:8123/api/websocket")` |
 | `moybyte.mic` | the microphone, one program's at a time; the console shows that it records | all | `mic` | 1; Lua, C 24 | `moybyte.mic.read(bytearray(512))` |
 | `moybyte.lora` | the LoRa radio, raw packets and LoRaWAN, one program's at a time | all | `lora` | 1; Lua, C 24 | `moybyte.lora.send(b"hello")` |
 | `moybyte.ble` | Bluetooth LE. Every call answers at once; what it did is an event | all | `ble` | 1; Lua, C 24 | `moybyte.ble.scan(3000)` |
@@ -519,9 +528,66 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 
 | call | does |
 |---|---|
-| `get(url, cap=16384, on_done=None)` | a GET, its body kept to `cap` bytes: a request, on which `state()` is `None` while it runs, else `(status, length)`, `read(cap)` the body's next bytes, `body()` all of them, `close()` the end, and in Python `readinto(buf, off=0)` fills a buffer (Lua's are `req:state()`; C's request is a handle, its status `moy_dev_get(req, "status", ...)`); `on_done(req)` is called as it finishes. `https` verifies the server |
-| `stream(url, window=65536, start=0)` | a GET of any length through a window: beside those, `available()` bytes wait and `ended()` says it has all come |
+| `get(url, cap=16384, on_done=None)` | a GET, its body kept to `cap` bytes: a request, on which `state()` is `None` while it runs, else `(status, length)`, `read(cap)` the body's next bytes, `body()` all of them, `close()` the end, and in Python `readinto(buf, off=0)` fills a buffer (Lua's are `req:state()`; C's request is a handle, its status `moy_dev_get(req, "status", ...)`); `on_done(req)` is called as it finishes. A console on no network says so once it stopped trying to join one: `state()` is ENETUNREACH, in Lua and C ABSENT. `https` verifies the server |
+| `stream(url, window=65536, start=0, secret="")` | a GET of any length through a window, `secret` as `request`'s (a redirect is then the answer): beside those, `available()` bytes wait and `ended()` says it has all come |
+| `request(url, method="GET", headers="", body=b"", cap=16384, secret="", on_done=None)` | a request of any method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) with your own headers, one `Name: value` a line, at most 2 KB, and body, at most 64 KB (C gives its length: `moy_http_request(url, method, headers, body, body_n, cap, secret)`), and the `secret` your app gave `moybyte.secret_set` for the url's address, refused (DENIED) for any other. The reply's body is kept whatever its status, whole or not at all: past `cap` it is an error, FULL. The console writes `Host`, `Content-Length`, `Connection`, `Transfer-Encoding` and `User-Agent` itself and refuses yours. A redirect is not followed but answered, so your headers reach the address you named and no other; only a `GET` is ever sent again |
 | `tls()` | whether this console's `https` verifies; one that cannot refuses it |
+
+### `moybyte.socket`
+
+| call | does |
+|---|---|
+| `open(url, first="", cap=65536, secret="")` | connects to `ws://` or `wss://` (one that cannot verify `wss://` refuses it) and sends `first`, a text, before anything else; a message may be `cap` bytes, at most 256 KB. `secret` names what your app gave `moybyte.secret_set` for the same address (`http://` there is `ws://` here): each `{secret}` in `first` is replaced by its value, without a leading `Bearer `, escaped for JSON. Answers a socket at once, connected or not |
+
+On a socket (Lua's are `s:state()`; C's is a handle, `moy_socket_open(url, first, cap, secret)`, read
+with `moy_dev_get(s, "next", ...)` and `moy_dev_read`):
+
+- `state()`: `"opening"`, `"open"` or `"closed"`, and closed why and a number: `"network"` (no connection; its errno), `"certificate"`, `"refused"` (the server answered something else; its HTTP status), `"server"` (the server closed it; its close code), `"lost"` (it broke, or stopped answering), `"protocol"` (the server broke the rules; the close code sent), `"memory"`. Python answers all three each time
+- `read()`: the oldest message, whole: a text, or Python's `bytes` and Lua's `s, "binary"` for a binary one; `None` for none. One past `cap` is told and gone: Lua's `nil, "long", n`, Python's `OSError` EMSGSIZE. Read until `None`, after a close too: what came before it is kept
+- `send(text)`: one text message, also while it still opens; refused (Lua `nil` and why, Python `OSError` ENOSPC) while 64 KB wait to go, and once it is closed
+- `close()`: the end; a program's end closes what it left
+
+Nothing is dropped: with 64 KB or 64 messages unread the console stops reading and the server
+waits. The message `"socket"` (`moybyte.on("socket", fn)`) comes when something arrived or the
+state moved.
+
+A closed socket stays closed, and connecting again is your program's: it knows what to ask the
+server for again. Wait longer after each try that failed, up to a minute, and start over at a second once
+the server has taken you. Never try again by yourself after a refused sign-in: servers count wrong
+tokens and shut the address out, so ask your person for another one.
+
+```lua
+wait = 1000                             -- ms before the next try
+
+function connect()
+  s = moybyte.socket.open("ws://192.168.1.5:8123/api/websocket",
+    '{"type":"auth","access_token":"{secret}"}', 65536, "home")
+  if not s then again() end
+end
+
+function again()
+  moybyte.after(wait, connect)
+  wait = math.min(wait * 2, 60000)
+end
+
+moybyte.on("socket", function()
+  while s do
+    local m, how = s:read()
+    if m then
+      if m:find('"auth_ok"', 1, true) then wait = 1000; subscribe() end
+      if m:find('"auth_invalid"', 1, true) then refused = true end
+      heard(m)
+    elseif how ~= "long" then
+      break
+    end
+  end
+  if s and s:state() == "closed" then
+    s:close()
+    s = nil
+    if not refused then again() end
+  end
+end)
+```
 
 ### `moybyte.mic`
 
@@ -666,8 +732,8 @@ app's, the words a word prop takes. In a type the `|` is written "or".
 <!-- names: kind -->
 | kind | is | its props | every prop | in | since | example |
 |---|---|---|---|---|---|---|
-| `page(title)` | a page: its title is the bar's | `status=` the hints band's lead words, `shown=` an action or hook run as it becomes the top page (`app_api_v1.md` §3, The model) | head tpl; `title` tpl, `arg` name, `status` tpl, `shown` action or hook, `world` `"pause"` `"run"`, `back` bool, `rect` list | all | 1; `world`, `back` and `rect` 22 | `with ui.page("Home"): ui.label("Hello")` |
-| `group(caption)` | a captioned column of rows | `look="card"` on a card, `"rules"` a rule between rows; `gap=`; `close=` | head tpl; `close` action or hook, `look` `"card"` `"rules"`, `gap` int | all | 1 | `with ui.group("Sound"): ui.toggle("Loud", "loud")` |
+| `page(title)` | a page: its title is the bar's | `status=` the hints band's lead words, `shown=` an action or hook run as it becomes the top page (`app_api_v1.md` §3, The model), `beside=` the pages left and right of it (Python and Lua; §3, The pages' slide), `bar=False` no bar over it (§3, A page without the bar) | head tpl; `title` tpl, `arg` name, `status` tpl, `shown` action or hook, `world` `"pause"` `"run"`, `back` bool, `rect` list, `beside` list, `bar` bool | all | 1; `world`, `back` and `rect` 22; `beside` and `bar` 29 | `with ui.page("Home"): ui.label("Hello")` |
+| `group(caption)` | a captioned column of rows | `look="card"` on a card, `"rules"` a rule between rows; `image=` a state naming a picture drawn under the cell's content; `size="large"` its rows and controls a finger's size from standing, its words a type role up and, at a text size of 2 up, smooth; `pad=` its own margin; `align=` where a column shorter than its split's cell lies; `gap=`; `close=` | head tpl; `image` name, `close` action or hook, `look` `"card"` `"rules"`, `gap` int, `size` `"large"`, `pad` int, `align` `"start"` `"center"` `"end"` | all | 1; `size=`, `pad=`, `align=`, `image=` 29 | `with ui.group("Sound"): ui.toggle("Loud", "loud")` |
 | `row(key)` | children side by side | `wrap=`, `gap=`, `pad=`, `mid=`, `close=` what Back does while it shows | head key, optional; `close` action or hook, `pad` int, `gap` int, `mid` bool, `wrap` bool | all | 1 | `with ui.row("pair"): ui.button("add")` |
 | `scroll(key)` | a region that scrolls its children | `follow=` opens at its foot and keeps a new row in view; `snap=` is retired (owner, 2026-12-07) and changes nothing, accepted so an app that passes it still runs | head key; `follow` bool, `snap` bool | all | 1 | `with ui.scroll("body"): ui.label("{log}", wrap="word")` |
 | `foot()` | the page's docked foot: buttons at its end, a label before them | `look="share"` its buttons share its width, `"band"` an edge-to-edge strip | `look` `"end"` `"share"` `"band"` | all | 1 | `with ui.foot(): ui.button("add")` |
@@ -746,10 +812,10 @@ app's, the words a word prop takes. In a type the `|` is written "or".
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
 - **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`, `cells`. **`off=`:** `hide`, `grey`.
-- **Roles an action's keys name (`"role:search"`):** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
+- **Roles an action's keys name (`"role:search"`):** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`, `swipe_left`, `swipe_right`.
 - **`ui.app`'s fields:** `icon`, `size`, `min`, `back`, `glass`.
 - **System values (`ui.sys`, `{@desk}`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
-- **Error codes** (`docs/app_api_v1.md` §3, Errors, has each): A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, M01, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
+- **Error codes** (`docs/app_api_v1.md` §3, Errors, has each): A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, M01, N01, N02, N03, N04, N06, N07, N08, N09, N10, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
 - **Codes kept for later**, never raised: A04, A05, A06, D03, D05, D06, F01, F02, F03, F04, F05, F06, F07, F08, I01, L01, L02, M02, M03, M04, O03, S10, U01, U03, U04, U05, U06, U07, U10, V01, V02, Y01, Y02, Y03, Y04, Y05, Y06.
 - **Retired**, each refused with its replacement (N04): verbs `at`, `cell`, `fmt`, `has_symbols`, `head`, `key`, `peek`, `per`, `rebuild`, `ref`, `scope`; kinds `cell`, `text`; props `below@scroll`, `disabled`, `does@action`, `fixed@split`, `ink`, `key@action`, `keyname@item`, `lit`, `mkind@item`, `paint@cards`, `tools@app`; takes `change`; system values `fs`, `h`, `symbols`, `w`.
 - **The shell's own**, refused in an app (N09, K01): `lend=` on a `tools`, the kind `lent`, `look="column"` on a `cards`, `fill=` on a `card`, the kind `slot`, the app field `slots`, the role `home`, the role `full`, the role `system`.
@@ -768,14 +834,15 @@ text file from Files with (Notes).
 | `files`, `files:<folder>` | `files` (§5), `open_editor` (§3), Lua's `io` and `os` in the folder | python, lua, wasm, elf |
 | `prefs` | `prefs` (§5) | python, lua, wasm, elf |
 | `appearance` | `set_theme(name)`, `themes()` | python, lua, wasm |
-| `launch` | `open_app(id)`: another app, by its registered id | python, lua, wasm, elf |
+| `launch` | `open_app(id)`: another app by its registered id, or an installed app or game by its folder | python, lua, wasm, elf |
 | `clipboard` | `clipboard`, the console's clipboard, which the editor handle uses too (§5) | python, lua, wasm, elf |
 | `network` | a native module's sockets | elf |
 | `multiplayer` | a match with a nearby console (`docs/moy_cart_api.md`, Multiplayer) and a radio port, `dev_open("net", ...)` | python, lua, wasm, elf |
 | `pins` | `pin_write`, `pin_read` (`docs/moy_cart_api.md`, Pins); by handle on the compiled tiers (§10, Devices by handle) | python, lua, wasm, elf |
 | `console` | `print` writes to the text console's scrollback instead of drawing (a script's, the terminal's) | python, lua |
 | `notifications` | `moybyte.notify` posts (below) | python, lua, wasm, elf |
-| `front` | nothing by name: from the background, `open_app`, `open_with`, `share` and `pick` go straight through (§5) | python, lua, wasm, elf |
+| `installed` | `moybyte.installed()` and `moybyte.cover(id)`: the console's own apps and games, by name and picture | python, lua, wasm, elf |
+| `front` | `moybyte.front()` from the background; `open_app`, `open_with`, `share` and `pick` from there go straight through (§5) | python, lua, wasm, elf |
 | `autostart` | a service starts with the console (§7) | python, lua, wasm, elf |
 | `lease:<resource>` | `moybyte.lease(name)`: a board resource (a UART, a pin) as MicroPython's own object (`docs/os_2026-11/hardware.md` §1); by handle on the compiled tiers (§10) | python, lua, wasm, elf |
 | `full_access` | what a native (ELF) cart must ask for, and what admits an unsigned compiled module (§10) | wasm, elf |

@@ -76,6 +76,17 @@ if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moycore)
     target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_svc_prefs.c)
 endif()
 
+# The apps' secrets (moy_vault.c), where the image takes the widget toolkit: elsewhere no
+# window asks for one.
+if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_ui)
+    target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_vault.c)
+    # An app's open WebSocket too: a board with no window runs none that would hold one.
+    target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_sock.c
+        ${CMAKE_CURRENT_LIST_DIR}/moy_sock_in.c ${CMAKE_CURRENT_LIST_DIR}/moy_sock_dev.c)
+else()
+    target_compile_definitions(usermod_moy_net INTERFACE MOY_NO_VAULT=1 MOY_NO_SOCK=1)
+endif()
+
 # The ring sources the device APIs post to (moy_fetch.c, moy_lora.c), where
 # the image takes moy_input; the headless Zero does not, and they post nothing.
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_input)

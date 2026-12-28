@@ -161,6 +161,8 @@
 // and it lives from the boot to the reboot, beside both radios. It runs above
 // the Lua services and the live socket's bridge, whose core it shares on the
 // P4s: at their rank a busy one makes its passes a tick late each.
+// A WebSocket's (native/moy_net/moy_sock.c), one while it is open, has the
+// fetch's stack: its handshake over TLS is the same.
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
@@ -175,6 +177,7 @@
     X(MIDI, "midi", 2560, 12, 0, 0) \
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \
     X(FETCH, "moy_fetch", 6144, 5, 0, 1) \
+    X(SOCK, "moy_sock", 6144, 5, 0, 1) \
     X(LORA, "moy_lora", 4096, 10, 0, 1) \
     X(RADIO, "moy_radio", 3072, ESP_TASK_TCPIP_PRIO + 1, 0, 1) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \

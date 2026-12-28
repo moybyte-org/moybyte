@@ -33,6 +33,7 @@ class moy_idle_t(_c.Structure):
     _fields_ = [
         ("after_s", _c.c_uint32 * 5),
         ("idle_at", _c.c_uint32),
+        ("now", _c.c_uint32),
         ("state", _c.c_uint8),
         ("can_dim", _c.c_bool),
         ("force", _c.c_bool),

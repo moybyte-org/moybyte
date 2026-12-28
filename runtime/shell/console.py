@@ -1308,6 +1308,7 @@ class Workstation:
         self.play_sheet = PlaySheet(self)    # #350: fullscreen OS Multiplayer Lobby
         _moybyte.WAKES.lobby = self.play_sheet.open_lobby
         _moybyte.WAKES.menu = self.procs.menu_item
+        _moybyte.WAKES.shelf = self.home.shelf
         _moybyte.WAKES.digest = self.procs.match_digest
         self.last_input_src = None
         self.same_screen_armed = None
@@ -2864,15 +2865,23 @@ class Workstation:
         the Player asks for it via this thin helper so
         player.py never reaches the bar surface directly. Where the bar is the
         compact band on the glass (`BarLayer.tool_band`) the frame draws it
-        after the composite instead (`_draw_tool_band`)."""
-        if self.bar_layer.tool_band() is None:
+        after the composite instead (`_draw_tool_band`). Under a page that has
+        the bar off, its rows take the page's ground."""
+        if self.run.barless:
+            cv = self.sys_canvas
+            if self.run.canvas is cv:
+                x, y, _w, _h = self.app_content_rect()
+                ink = cv.pix(x, y)
+                for r in self.bar_layer.bar_rects("tool"):
+                    cv.rect(r[0], r[1], r[2], r[3], ink)
+        elif self.bar_layer.tool_band() is None:
             self.bar_layer.draw_status_strip("tool")   # minimal bar: title + status + X
 
     def _draw_tool_band(self):
         """A running tool cart's compact bar, on the system canvas over the
         composited game's top rows: True where it drew."""
         p = self.run.player
-        if not p.is_app() or p.cart_error is not None or self.run.app_window_canvas \
+        if not p.is_app() or p.cart_error is not None or self.run.app_window_canvas or self.run.barless \
                 or not self.wm.top_is_player() or self.bar_layer.tool_band() is None:
             return False
         self.bar_layer.draw_status_strip("tool")
@@ -4348,6 +4357,7 @@ class Workstation:
                         self.launcher_layer.capture_due()
                     if getattr(self.launcher_layer, "_debt_owed", None) is not None:
                         self.launcher_layer.debt_due()   # (a step's buffer behind)
+                    self.screens.slide.quiet(player)
                     if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
                         self.heap_tidy()
                 except Exception as exc:  # noqa: BLE001 -- an idle tick never ends a session
@@ -4607,6 +4617,8 @@ class Workstation:
             self._present_half()
         if sl.phase == 1:
             sl.capture()                # the incoming screen's first frame: the slide's
+        elif sl.phase == 3 or player.face.pan[0]:
+            sl.page(player, player.face.pan)    # an app's page and the one beside it
         # Perf HUD (#43/#44): time the panel DMA flush in isolation, then back out
         # the draw span (everything before it this frame). On the host _NullComp the
         # flush is a near-zero no-op (no real panel), so flush reads ~0 and draw ~=

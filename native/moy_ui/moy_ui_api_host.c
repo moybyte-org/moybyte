@@ -435,6 +435,8 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
         host_stood(c);
     }
     h->stand = h->kept = 0;
+    h->spot[2] = 0;
+    h->within = 0;
     in[MOY_UI_IN_DT] = pf[MOY_UI_PF_DT];
     int settled = moy_ui_api_begin(c, in, surface, flags, fs);
     int tr = hp[MOY_UI_HP_TAP_ROW];
@@ -510,6 +512,56 @@ int moy_ui_api_calm(const moy_ui_ctx_t *c) {
     return quiet(c) && !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
 }
 
+int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]) {
+    const int32_t *in = c->in;
+    int p = in[MOY_UI_IN_PTR], live = p & MOY_UI_P_LIVE;
+    if (!c->host.kept || c->host.drew_over || c->owed || !c->alike || c->modal || c->pop.prev.w > 0 || c->pop.gone
+        || c->step_x || c->step_y || c->tab_step || moy_ui_api_moving(c)
+        || in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
+        || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (p & MOY_UI_P_MIDDLE)) {
+        return -1;
+    }
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        const moy_ui_keep_t *k = mua_kept(c, i);
+        if (k->id != 0 && k->scroll != k->drawn) {
+            return -1;
+        }
+    }
+    int shown = moy_ui_marks_shown() && moy_ui_input() != MOY_UI_INPUT_TOUCH, any = 0;
+    int tips = c->cls && live && !(p & MOY_UI_P_HELD) && moy_ui_input() != MOY_UI_INPUT_TOUCH;
+    int m = mua_mark_room(c), cast = 8 * c->fs;     // a mark's reach, or a lifted card's shadow
+    m = m > cast ? m : cast;
+    rc_t u = {0, 0, 0, 0};
+    for (int i = 0; i < c->n_prev; i++) {
+        const moy_ui_stop_t *q = &c->prev[i];
+        if (q->flags & STOP_PAGE) {
+            continue;
+        }
+        int st = q->st & (shown ? MARKS : MARKS & ~MOY_UI_ST_FOCUS);
+        if (!st && q->id != c->press && q->id != c->act && !(shown && q->id == c->focus)
+            && !(live && mua_inside(q->b, in[MOY_UI_IN_X], in[MOY_UI_IN_Y]))) {
+            continue;
+        }
+        if (tips) {
+            return -1;                  // a resting mouse's tooltip lies past its stop
+        }
+        rc_t b = {q->b.x - m, q->b.y - m, q->b.x + q->b.w + m, q->b.y + q->b.h + m};
+        if (!any++) {
+            u = b;
+        } else {
+            u.x0 = b.x0 < u.x0 ? b.x0 : u.x0;
+            u.y0 = b.y0 < u.y0 ? b.y0 : u.y0;
+            u.x1 = b.x1 > u.x1 ? b.x1 : u.x1;
+            u.y1 = b.y1 > u.y1 ? b.y1 : u.y1;
+        }
+    }
+    r[0] = u.x0;
+    r[1] = u.y0;
+    r[2] = u.x1 - u.x0;
+    r[3] = u.y1 - u.y0;
+    return any != 0;
+}
+
 int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box) {
     if (!c->host.kept || !c->fl.on || c->sh.dlg || c->sh.plan == MOY_UI_SHIFT_NONE || !(c->sh.dy || c->sh.in_dy) || !quiet(c)) {
         return 0;
@@ -527,9 +579,9 @@ static void host_stood(moy_ui_ctx_t *c) {
     c->n_cap_cur = c->n_cap_prev;
     memcpy(c->bey_ids, c->bey_was, sizeof(c->bey_ids));
     c->twin_cur = c->twin_prev;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        if (c->keep[i].id) {
-            c->keep[i].seen = 1;
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id) {
+            mua_kept(c, i)->seen = 1;
         }
     }
 }
@@ -543,6 +595,16 @@ void moy_ui_api_host_rest(moy_ui_ctx_t *c) {
 
 void moy_ui_api_host_kept(moy_ui_ctx_t *c) {
     c->host.kept = 1;
+}
+
+void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]) {
+    for (int i = 0; i < 4; i++) {
+        c->host.spot[i] = (int16_t)r[i];
+    }
+}
+
+void moy_ui_api_host_within(moy_ui_ctx_t *c) {
+    c->host.within = 1;
 }
 
 int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]) {
@@ -577,8 +639,8 @@ static const moy_ui_keep_t *holder_now(const moy_ui_ctx_t *c) {
     }
     const moy_ui_keep_t *got = NULL;
     int32_t area = 0;
-    for (int i = 0; ri >= 0 && i < MOY_UI_API_KEEP; i++) {
-        const moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; ri >= 0 && i < mua_kept_n(c); i++) {
+        const moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || k->id == c->sh.id || !(k->kd & MOY_UI_KD_PAGE) || k->s0 < 1
             || ri < k->s0 || ri >= k->s0 + k->sn || k->s0 - 1 >= c->n_cur
             || c->cur[k->s0 - 1].id != k->id) {
@@ -602,6 +664,12 @@ int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]) {
     if (c->host.stand == 2) {
         memset(out, 0, 6 * sizeof *out);        // nothing, anywhere on its canvas
         out[6] = out[7] = INT16_MAX;
+        return 1;
+    }
+    if (c->host.spot[2] > 0) {
+        const int16_t *s = c->host.spot;
+        out[0] = s[0], out[1] = s[1], out[2] = s[0] + s[2], out[3] = s[1] + s[3];
+        out[4] = out[5] = 0, out[6] = out[7] = INT16_MAX;
         return 1;
     }
     if (!c->fl.on || c->fl.stage == 0 || c->sh.plan == MOY_UI_SHIFT_NONE) {
@@ -649,6 +717,9 @@ int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]) {
     out[5] = r.y0;
     out[6] = r.x1;
     out[7] = r.y1;
+    if (c->host.within) {
+        out[4] = out[5] = 0, out[6] = out[7] = INT16_MAX;
+    }
     return 1;
 }
 

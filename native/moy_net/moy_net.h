@@ -67,6 +67,8 @@ typedef struct {
     size_t loc_n;
     size_t head_end;        // the byte past the blank line
     uint8_t keep;           // the connection outlives the response (below)
+    uint8_t sized;          // its Content-Length read
+    uint8_t coded;          // it names a Transfer-Encoding
 } moy_http_resp_t;
 
 // A response head off the first `n` bytes of `buf`: MOY_HTTP_OK with `r`
@@ -188,6 +190,15 @@ int64_t moy_clock_civil(int year, int month, int day, int hour, int min, int sec
 // The reason phrase a response's status line carries ("OK" for a status the
 // table does not name).
 const char *moy_http_reason(int status);
+
+// A WebSocket's upgrade, for the webhost's end and moy_sock's: a header's
+// value in the head p[0, n), its name matched without case (NULL for none);
+// and the Sec-WebSocket-Accept that answers `key` into out[MOY_WS_ACCEPT],
+// its length, 0 for a key too long.
+#define MOY_WS_KEY_MAX 64
+#define MOY_WS_ACCEPT 32
+const char *moy_http_header(const char *p, size_t n, const char *name, size_t *vn);
+size_t moy_ws_accept(const char *key, size_t kn, char *out);
 
 // A complete response head, Connection: close, for a body of `body_n` bytes:
 // writes at most `cap` bytes (no NUL) and returns the length the whole needs.
@@ -1011,8 +1022,11 @@ void moy_wifi_disconnect(void);
 void moy_wifi_state(moy_wifi_state_t *out);
 // The network that last gave an address, kept by the driver across boots (no
 // VM or store needed): connect to it (ESP_ERR_NOT_FOUND when none is kept), or
-// forget it when it is `ssid`.
+// forget it when it is `ssid`. A console that finds none kept hands over the
+// one its store joined last (device_wifi.keep_saved), at the boot.
 int moy_wifi_connect_kept(void);
+int moy_wifi_kept(void);
+void moy_wifi_keep(const char *ssid, const char *password);
 void moy_wifi_forget_kept(const char *ssid);
 // The provisioning access point beside the station (open; its address in
 // `*ip`; an empty `ssid` ends it and keeps the station), its MAC, and the mDNS name the board answers to (an empty name

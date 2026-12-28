@@ -34,7 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = G.load()
 CALLS = {"%s.%s" % (d["name"], c["name"]): (d, c) for d, c in V.dev_calls(SRC)}
 CODES = {e["code"]: e["n"] for e in SRC["errors"]}
-ERRNO = {errno.EPERM: "DENIED", errno.EBUSY: "BUSY", errno.EINVAL: "BAD", errno.EBADF: "ABSENT",
+ERRNO = {13: "DENIED", errno.EPERM: "DENIED", errno.EBUSY: "BUSY", errno.EINVAL: "BAD", errno.EBADF: "ABSENT",
          errno.ENODEV: "ABSENT", errno.ENOTCONN: "ABSENT", errno.ENOENT: "ABSENT",
          errno.ENOSPC: "FULL", errno.EMFILE: "FULL", errno.EIO: "IO"}
 
@@ -159,9 +159,17 @@ PROGRAMS = {
         _served, ("1.state", (), [200, 14]), ("1.read", (INTO(5),), b"hello"),
         ("1.read", (INTO(99),), b", moybyte"), ("1.body", (), b"hello, moybyte"),
         ("1.close", (), OK),
-        ("stream", (URL("/hello"), 4096, 7), SOME), _served, ("11.state", (), [200, None]),
+        ("stream", (URL("/hello"), 4096, 7, "-"), SOME), _served, ("11.state", (), [200, None]),
         ("11.available", (), 7), ("11.ended", (), True), ("11.read", (INTO(99),), b"moybyte"),
-        ("11.close", (), OK)],
+        ("11.close", (), OK),
+        ("request", (URL("/echo"), "HEAD", "", b"", 1024, "-"), CODE("BAD")),
+        ("request", (URL("/echo"), "POST", "Host: x", b"", 1024, "-"), CODE("BAD")),
+        ("request", (URL("/echo"), "POST", "X-Say: a b\nX-Two: c", b"hi\0there", 1024, "-"), SOME),
+        _served, ("20.state", (), [201, 26]), ("20.read", (INTO(99),), b"POST|a b|c|hi\0there|8|end."),
+        ("20.close", (), OK),
+        ("request", (URL("/echo"), "PUT", "X-Say: a", b"", 5, "-"), SOME), _served,
+        ("25.state", (), CODE("FULL")), ("25.close", (), OK),
+        ("request", (URL("/echo"), "GET", "", b"", 1024, "none"), CODE("DENIED"))],
     "media": [
         ("now", (), None), ("volume", (None,), None), ("stamp", (), None), ("next", (), False),
         ("seek", (3,), False), ("pause", (), OK), ("stop", (), OK), ("tls", (), False),
@@ -270,8 +278,7 @@ def _py_text(dev, turns, hear):
         if hear and t == 0:
             o.append("        D.on(heard)")
         for k, (call, args, _w) in steps:
-            size = next((a for a in args if isinstance(a, INTO) and call != "1.read"
-                         and call != "11.read"), None)
+            size = next((a for a in args if isinstance(a, INTO) and "." not in call), None)
             if size is not None:
                 o.append("        b = bytearray(%d)" % size)
             of, _, name = call.rpartition(".")
@@ -392,12 +399,12 @@ void draw(void) {}
 def _c_arg(a, conv):
     if conv == "h":
         return '"%s", %d' % ("".join("\\%03o" % b for b in a), len(a))
-    if conv == "D":
+    if conv in "Dn":
         return '"%s", %d' % ("".join("\\%03o" % b for b in a), len(a))
     if conv == "u":
         return '"%04x"' % a if isinstance(a, int) else '"%s"' % a
-    if conv in "seT":
-        return '"%s"' % a
+    if conv in "seTt":
+        return '"%s"' % a.replace("\n", "\\n")
     return "v[%d]" % a if isinstance(a, OF) else str(int(a))
 
 
@@ -623,6 +630,19 @@ class _Web(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body) - first))
         self.end_headers()
         self.wfile.write(body[first:])
+
+    def do_POST(self):  # noqa: N802
+        """What was sent, told back."""
+        sent = self.rfile.read(int(self.headers["Content-Length"]))
+        body = b"|".join([self.command.encode()] + [(self.headers.get(k) or "-").encode()
+                                                    for k in ("X-Say", "X-Two")]
+                         + [sent, b"%d" % len(sent), b"end."])
+        self.send_response(201)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_PUT = do_POST    # noqa: N815
 
     def log_message(self, *a):
         pass

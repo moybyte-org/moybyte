@@ -745,7 +745,7 @@ def test_every_zero_staging_group_says_what_the_board_does_with_it():
 
 # The apps' services' modules (device/zero_svc.py, #256), on a Zero whose
 # image runs them (it takes moycore) and on no other.
-SERVICES_ONLY = ("zero_svc", "app_keys")
+SERVICES_ONLY = ("zero_svc", "app_keys", "app_secrets")
 # Works offline (device/zero_offline.py), on a Zero whose image has an
 # updater to fetch the add-on by: its partition table has a second app slot.
 UPDATER_ONLY = ("zero_offline",)

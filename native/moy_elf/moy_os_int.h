@@ -90,6 +90,8 @@ int moy_net_link(uint32_t *ip);
 // The lease table's sweep, where the image has it.
 #include "moy_lease.h"
 #pragma weak moy_lease_sweep
+#include "moy_dev.h"
+#pragma weak moy_dev_sweep
 
 #define MAGIC 0x6d6f796fu
 

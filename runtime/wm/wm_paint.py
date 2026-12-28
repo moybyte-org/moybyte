@@ -1904,6 +1904,10 @@ class WindowPaint:
             own[4] = 0
             self._shown_note(win, f, ok, False)
             return False
+        if ws.screens.slide.over(p):        # its pages' slide paints the rect at the frame's tail
+            own[4] = 0
+            self._shown_note(win, f, False, False)
+            return True
         if (not ch[8] or p.face.change_f != _ui_draw.painted() or ch[4] > 0 or ch[5] > 0
                 or ch[6] < cw or ch[7] < chh):
             own[4] = 0

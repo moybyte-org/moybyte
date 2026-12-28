@@ -60,12 +60,15 @@ class Front:
     def __init__(self):
         self.on_screen = None       # fn() -> the pid of the run on screen, or None
         self.bring = None           # fn(pid) -> True where its run is now the front
+        self.keeps = None           # fn() -> True where the run in front can be put aside
         self.due = None             # what processes asked, run at the frame's start
         self.ask = None             # fn(): the console's frame runs next, or None
 
-    def bind(self, on_screen, bring, frames=False, ask=None):
+    def bind(self, on_screen, bring, frames=False, ask=None, keeps=None):
         """The console's hooks; `frames`: its frame runs `run_due()`; `ask`
-        brings that frame where the kernel drives the run in front."""
+        brings that frame where the kernel drives the run in front; `keeps()`
+        whether the run in front could be put aside and picked up again."""
+        self.keeps = keeps
         self.on_screen, self.bring, self.ask = on_screen, bring, ask
         self.due = [] if frames else None
 
@@ -101,6 +104,11 @@ class Front:
             self.due = []
             for then in due:
                 then()
+
+    def can_come(self, pid):
+        """Whether process `pid`'s run may come over what is in front and
+        nothing of that be lost."""
+        return self.bring is not None and (self.keeps is None or self.keeps())
 
     def come(self, pid):
         """Process `pid`'s run comes to the front: True where it is there."""

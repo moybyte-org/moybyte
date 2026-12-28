@@ -155,7 +155,7 @@ MOYBYTE_WEAK void moybyte_word_s(moybyte_words_t *w, const char *s, int esc) {
 }
 MOYBYTE_WEAK int moybyte_words_ok(const moybyte_words_t *w) { return w->n < sizeof w->s; }
 
-MOYBYTE_WEAK int32_t moybyte_dev_h[8];
+MOYBYTE_WEAK int32_t moybyte_dev_h[9];
 
 // Device `k`'s handle, opened by the first call that needs it.
 MOYBYTE_WEAK int32_t moybyte_dev(int k, const char *name, const char *cfg) {
@@ -173,6 +173,16 @@ MOYBYTE_WEAK int32_t moybyte_dev_let(int k) {
     int32_t h = moybyte_dev_h[k];
     moybyte_dev_h[k] = 0;
     return h > 0 ? MOYBYTE_DEV_RC(moy_dev_close(h)) : 0;
+}
+// `n` bytes a request sends, written to its new handle `h`: `h`, or the refusal
+// with the handle closed.
+MOYBYTE_WEAK int32_t moybyte_dev_sent(int32_t h, const void *d, uint32_t n) {
+    int32_t r = h > 0 && n > 0u ? MOYBYTE_DEV_RC(moy_dev_write(h, d, n)) : 0;
+    if (r < 0) {
+        moy_dev_close(h);
+        return r;
+    }
+    return h;
 }
 // Number `what` of open handle `h`: 0 or more, else the refusal.
 MOYBYTE_WEAK int32_t moybyte_dev_number(int32_t h, const char *what) {
@@ -510,7 +520,7 @@ MOYBYTE_WEAK int32_t moy_http_get(const char *url, int32_t cap) {
     moybyte_word_i(&w, cap);
     return moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("http", w.s)) : MOY_DEV_BAD;
 }
-MOYBYTE_WEAK int32_t moy_http_stream(const char *url, int32_t window, int32_t start) {
+MOYBYTE_WEAK int32_t moy_http_stream(const char *url, int32_t window, int32_t start, const char *secret) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "url=");
     moybyte_word_s(&w, url, 0);
@@ -518,69 +528,107 @@ MOYBYTE_WEAK int32_t moy_http_stream(const char *url, int32_t window, int32_t st
     moybyte_word_i(&w, window);
     moybyte_word(&w, " start=");
     moybyte_word_i(&w, start);
+    moybyte_word(&w, " secret=");
+    moybyte_word_s(&w, secret, 0);
     return moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("http", w.s)) : MOY_DEV_BAD;
+}
+MOYBYTE_WEAK int32_t moy_http_request(const char *url, const char *method, const char *headers, const void *body, uint32_t body_n, int32_t cap, const char *secret) {
+    moybyte_words_t w = { .n = 0 };
+    moybyte_word(&w, "url=");
+    moybyte_word_s(&w, url, 0);
+    moybyte_word(&w, " method=");
+    moybyte_word_s(&w, method, 0);
+    moybyte_word(&w, " head=");
+    moybyte_word_i(&w, (int32_t)(uint32_t)__builtin_strlen(headers));
+    moybyte_word(&w, " body=");
+    moybyte_word_i(&w, (int32_t)body_n);
+    moybyte_word(&w, " cap=");
+    moybyte_word_i(&w, cap);
+    moybyte_word(&w, " secret=");
+    moybyte_word_s(&w, secret, 0);
+    int32_t h = moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("http", w.s)) : MOY_DEV_BAD;
+    h = moybyte_dev_sent(h, headers, (uint32_t)__builtin_strlen(headers));
+    h = moybyte_dev_sent(h, body, body_n);
+    return h;
+}
+
+// -- socket --------------------------------------------------------------------------
+
+MOYBYTE_WEAK int32_t moy_socket_open(const char *url, const char *first, int32_t cap, const char *secret) {
+    moybyte_words_t w = { .n = 0 };
+    moybyte_word(&w, "url=");
+    moybyte_word_s(&w, url, 0);
+    moybyte_word(&w, " first=");
+    moybyte_word_i(&w, (int32_t)(uint32_t)__builtin_strlen(first));
+    moybyte_word(&w, " cap=");
+    moybyte_word_i(&w, cap);
+    moybyte_word(&w, " secret=");
+    moybyte_word_s(&w, secret, 0);
+    int32_t h = moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("socket", w.s)) : MOY_DEV_BAD;
+    h = moybyte_dev_sent(h, first, (uint32_t)__builtin_strlen(first));
+    return h;
 }
 
 // -- media ---------------------------------------------------------------------------
 
 MOYBYTE_WEAK int32_t moy_media_open(void) {
-    return moybyte_dev(7, "media", "");
+    return moybyte_dev(8, "media", "");
 }
 MOYBYTE_WEAK int32_t moy_media_play(const char *src) {
-    int32_t r = moybyte_dev(7, "media", "");
-    return r < 0 ? r : MOYBYTE_DEV_RC(moy_dev_write(moybyte_dev_h[7], src, (uint32_t)__builtin_strlen(src)));
+    int32_t r = moybyte_dev(8, "media", "");
+    return r < 0 ? r : MOYBYTE_DEV_RC(moy_dev_write(moybyte_dev_h[8], src, (uint32_t)__builtin_strlen(src)));
 }
 MOYBYTE_WEAK int32_t moy_media_pause(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "pause=1");
-    int32_t r = moybyte_dev_words(7, "media", "", &w);
+    int32_t r = moybyte_dev_words(8, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_resume(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "pause=0");
-    int32_t r = moybyte_dev_words(7, "media", "", &w);
+    int32_t r = moybyte_dev_words(8, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_stop(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "stop=1");
-    return moybyte_dev_words(7, "media", "", &w);
+    return moybyte_dev_words(8, "media", "", &w);
 }
 MOYBYTE_WEAK int32_t moy_media_next(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "skip=next");
-    int32_t r = moybyte_dev_words(7, "media", "", &w);
+    int32_t r = moybyte_dev_words(8, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_prev(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "skip=prev");
-    int32_t r = moybyte_dev_words(7, "media", "", &w);
+    int32_t r = moybyte_dev_words(8, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_seek(int32_t seconds) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "seek=");
     moybyte_word_i(&w, seconds);
-    int32_t r = moybyte_dev_words(7, "media", "", &w);
+    int32_t r = moybyte_dev_words(8, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_volume(int32_t v) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "volume=");
     moybyte_word_i(&w, v);
-    return moybyte_dev_words(7, "media", "", &w);
+    return moybyte_dev_words(8, "media", "", &w);
 }
 MOYBYTE_WEAK int32_t moy_media_stamp(void) {
-    int32_t h = moybyte_dev(7, "media", ""), r;
+    int32_t h = moybyte_dev(8, "media", ""), r;
     if (h <= 0 || (r = moybyte_dev_number(h, "stamp")) <= 0) {
         return h <= 0 ? h : r;
     }
     return r;
 }
 MOYBYTE_WEAK int32_t moy_media_tls(void) {
-    int32_t h = moybyte_dev(7, "media", "");
+    int32_t h = moybyte_dev(8, "media", "");
     return h > 0 ? moybyte_dev_number(h, "tls") : h;
 }
 

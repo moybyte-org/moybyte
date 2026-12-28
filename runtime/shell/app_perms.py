@@ -150,6 +150,8 @@ TABLE = (
     ("console", "api:console", ("python", "lua"), None, None, ()),
     ("notifications", "api:notify", ("python", "lua", "wasm", "elf"),
      "Show notifications", None, ()),
+    ("installed", "api:installed", ("python", "lua", "wasm", "elf"),
+     "See what is installed", None, ()),
     ("front", "api:front", ("python", "lua", "wasm", "elf"),
      "Take over the screen from the background", None, ()),
     ("autostart", "boot", ("python", "lua", "wasm", "elf"),
