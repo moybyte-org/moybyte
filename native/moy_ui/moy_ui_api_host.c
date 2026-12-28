@@ -527,7 +527,7 @@ int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]) {
             return -1;
         }
     }
-    int shown = moy_ui_marks_shown(), any = 0;
+    int shown = moy_ui_marks_shown() && moy_ui_input() != MOY_UI_INPUT_TOUCH, any = 0;
     int tips = c->cls && live && !(p & MOY_UI_P_HELD) && moy_ui_input() != MOY_UI_INPUT_TOUCH;
     int m = mua_mark_room(c), cast = 8 * c->fs;     // a mark's reach, or a lifted card's shadow
     m = m > cast ? m : cast;

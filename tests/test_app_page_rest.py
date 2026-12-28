@@ -487,6 +487,35 @@ def test_a_key_draws_its_card_alone(front, tmp_path, card_stops):
     assert 0 < max(count[4:]) < 0.25, count
 
 
+def test_a_finger_s_tap_leaves_the_card_tapped_before(tmp_path, card_stops):
+    """Under touch no focus ring is drawn, so a tap in one card draws nothing of the card the focus
+    stood in, past the frame that takes the finger's mark off it."""
+    import ui_draw
+    before = ui_draw.input_kind()
+    opened = _open(tmp_path, "lua", False, text=LUA_CARDS)
+    ws, drv = next(opened)
+    try:
+        ws.use_inputs([("local", "touch")])
+        ws.wm.toggle_max(ws.wm.windows["desktop"])
+        _painted(ws, drv, 40)
+        face, left = ws.run.player.face, []
+        for key in ("do_a", "do_b"):
+            left.clear()
+            for k in range(8):
+                if k == 0:
+                    drv.touch(*card_stops[key])
+                elif k == 3:
+                    drv.touch_up()
+                face.change[2] = 0
+                if _painted(ws, drv, 1) and face.change[2] > 0:
+                    left.append(face.change[0])
+        assert len(left) > 2 and min(left[1:]) > card_stops["do_a"][0], left
+    finally:
+        for _ in opened:
+            pass
+        ui_draw.input_kind(before)
+
+
 def test_a_change_is_all_the_desk_copies(tmp_path, card_stops):
     """The desk copies onto the glass what a page changed, the first quiet frame after a full paint
     too, and what a scroll moved."""
