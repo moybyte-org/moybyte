@@ -584,6 +584,9 @@ was at, Moy's hint on what that level lacks (Moy's Jump as the user's own copy,
 `Home.fix_in_junior`). A handheld draws that menu as four pictures, Fix, Resume,
 Restart and Home; a desk has the row with the others, but over the game in
 Junior's own frame.
+Over a game that types and takes touch, whose picture the on-screen keyboard
+would cover, **Keyboard** follows Resume and raises it; a pad's Select does too
+(`runtime/shell/console_osk.py`, OVER A GAME A FINGER PLAYS).
 A game's own rows follow Resume (`menuitem`, `docs/moy_cart_api.md`);
 those the card would not hold whole on its glass stand behind **Game menu**,
 the card's second page, which B leaves for the first.

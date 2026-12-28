@@ -184,6 +184,7 @@ class PauseMenu:
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
     FIX = "Fix in Junior"           # over a game Editor Junior opens, first
     PIC_GAP = 3                     # between its pictures on a small screen (`pics`)
+    KEYS = "Keyboard"               # raises the on-screen keyboard over a game that types (`Osk.can_raise`)
     OWN_ICON = "game"               # a row of the game's own
     GAME_MENU = "Game menu"         # the row the game's own stand behind where they do not fit
     # The card's height but for its rows, at font scale 1, its head a row of
@@ -248,6 +249,7 @@ class PauseMenu:
         if ws.cart_error is not None:
             self.stop()
             return
+        self._keys = ws.osk.can_raise()     # (asked while the game still has the keys)
         ws.run.player.pace.pause()
         self.stopped = False
         self._own = self._more = self._first = None
@@ -265,6 +267,9 @@ class PauseMenu:
             self.rows, self.icons = self.HAND_ITEMS, self.HAND_ICONS
         else:
             self.rows, self.icons = self.ITEMS, self.ICONS
+        if self._keys:
+            self.rows = self.rows[:1] + (self.KEYS,) + self.rows[1:]
+            self.icons = self.icons[:1] + ("text",) + self.icons[1:]
         self._own_rows(ws.run.player.menu_rows())
         self.pics = None
         if np is None and self._fixes():
@@ -768,6 +773,10 @@ class PauseMenu:
             return
         if row == "Resume":
             self.close()
+            return
+        if row == self.KEYS:
+            self.close()
+            ws.osk.raised()
             return
         if row == self.FIX:
             self._shut()

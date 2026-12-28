@@ -247,7 +247,10 @@ cart always carries its own 30 or 60.
 - **Typing games: call `textmode(True)`** (e.g. in `_init`). In game mode the device
   keyboard types every key to `key()`, but a held key reads every frame it is down
   and `w a s d l k` also move and fire; text mode delivers each typed key once, with
-  no button behind it.
+  no button behind it. A console with no keyboard of its own has one on the glass:
+  it comes up by itself, but over a cart whose `input` names `"touch"` only where the
+  whole picture stands above it. Elsewhere the player raises it from the pause menu's
+  Keyboard, or with a pad's Select, so give such a game touch for all it needs.
 - **A `textmode(True)` game needs no exit of its own**: the console's key opens the
   pause menu in text mode too, and BACKSPACE is a typed delete your cart reads. A
   cart may still bind **`quit()`** (see [State & utility](#state--utility)) to a key

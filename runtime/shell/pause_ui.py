@@ -3,7 +3,8 @@ hosts over the held game: a popover with nothing to hang from, centred on
 the glass.
 
 - Paused (`card` "menu"): the game's title and Paused, then its rows (the
-  host's: Resume, the game's own, Restart, Quit and the rows a tier adds;
+  host's: Resume, Keyboard over a game whose keys wait, the game's own,
+  Restart, Quit and the rows a tier adds;
   or the game's own alone, the page Game menu opens).
 - Options (`card` "options", the desk's card): the console's Volume.
   Over a game Editor Junior opens, on a small screen, four pictures

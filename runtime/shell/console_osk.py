@@ -6,6 +6,8 @@
 #   Osk.handle_keys     a gamepad's buttons on its keys
 #   Osk.handle_pointer  a finger on its keys
 #   Osk.tapped          a tap while Hide holds it hidden: it shows again
+#   Osk.over_game       whether it stands over a game a finger can play: there it waits to be raised
+#   Osk.raised          ...raised over it: the pause card's Keyboard row, a pad's Select
 #   Osk.draw            the overlay layer's draw (ws.osk_layer): over every surface
 #   Osk._face_for       its keys' pixels, painted only when what they show changed
 #   Osk._repaint_key    a pressed key's cell painted again, alone
@@ -24,6 +26,14 @@ mode) and the input in use is touch or a pad, until a physical keyboard is
 used in the session (a USB or Bluetooth one: `keys_used`), its Hide key or
 Select hides it (a tap or A shows it again while the field still types),
 or the typing ends.
+
+OVER A GAME A FINGER PLAYS (`over_game`: text mode, and its `input` hint
+names touch) it comes up by itself only where the game's picture stands whole
+above it. Where it would cover the picture (a 320x240 glass) it waits to be
+raised, for every tap there is the game's: the pause card's Keyboard row
+raises it on any input, and Select on a pad, which hides it again (a game
+whose "buttons" lists select keeps that one), as a short notice says where a
+pad is in use. Hide holds for the rest of the run, whatever is tapped.
 
 THE FIELD STAYS IN VIEW. Docked at the glass's foot, it takes its height
 off every surface under the bars (`layout_base.dock_keys`, then the shell's
@@ -121,6 +131,9 @@ PAGES = (
 CARET_ROW = [(K_CARET, "left", 2), (K_CARET, "up", 2), (K_CARET, "down", 2),
              (K_CARET, "right", 2)]
 
+# Select's bit in a cart's "buttons" (cart_api.cart_buttons).
+_SELECT = 1 << 11
+
 # The page key on each page's bottom row turns to this page; the one on the
 # third row (123's #+=, #+='s 123) to this one.
 _BOTTOM_TO = (NUM, ABC, ABC)
@@ -161,6 +174,7 @@ class Osk:
         self.ws = ws
         self.shown = False          # docked and drawn now
         self.hidden = False         # Hide pressed while the field types
+        self._told = False          # the notice of Select was given (`_say`)
         self.keys_seen = False      # a physical keyboard typed in this session
         self.page = ABC
         self.shift = False
@@ -224,9 +238,53 @@ class Osk:
         (`typing`)."""
         if not typing or self.hidden or self.keys_seen:
             return False
-        if _ui_draw.input_kind() not in ("touch", "pad"):
+        if _ui_draw.input_kind() not in ("touch", "pad") or not self.available():
             return False
-        return self.available()
+        if not self.over_game():
+            return True
+        run = self.ws.run
+        return self._clear(run) if run.keys_up is None else run.keys_up
+
+    def over_game(self):
+        """Whether what types is a game a finger can play: in text mode, its
+        `input` hint naming touch, no field of its own open."""
+        ws = self.ws
+        run = ws.run
+        if not run.textmode or run.player.is_app() or run.player.focus_editor is not None:
+            return False
+        cart = run.project.cart
+        hint = cart.get("input") if cart else None
+        return bool(hint) and "touch" in hint and self._typed()[0][2] is None
+
+    def _clear(self, run):
+        """Whether the picture of the game `run` stands whole above the
+        keyboard (`FullscreenStackWM.viewport` puts it there)."""
+        cv = self.ws.sys_canvas
+        view = run.view
+        return cv.h - self._own_height(cv.h) >= (view[1] if view else run.canvas.h)
+
+    def can_raise(self):
+        """Whether the pause card offers it: over a game a finger plays, not
+        up when the card opened."""
+        return not self.keys_seen and self.over_game() and self.available() and not self.wanted(True)
+
+    def _say(self):
+        """The notice of Select, once a time the game has the keys: a pad in
+        use, the keyboard waiting to be raised."""
+        if not self._told:
+            self._told = True
+            if self._select_raises():
+                self.ws.notices.notice("Select: keyboard", "", "ok", 2500)
+
+    def _select_raises(self):
+        """Whether a pad's Select raises it now."""
+        return (_ui_draw.input_kind() == "pad" and not self.ws.run.cart_buttons & _SELECT
+                and self.ws.input_policy.typing() and self.can_raise())
+
+    def raised(self):
+        """Raised over the game, for the rest of the run or until Hide."""
+        self.ws.run.keys_up = True
+        self.ws.mark_dirty()
 
     def offered(self):
         """Whether the page brings the phone's own keyboard for a finger's
@@ -245,7 +303,7 @@ class Osk:
         """Shown or hidden as `wanted` says, the change applied once. The
         input policy's look at the keyboard's mode calls it."""
         if not typing:
-            self.hidden = False
+            self.hidden = self._told = False
         on = self.asks = self.wanted(typing)
         sys = on and self.system()
         up = self.ws.page.keys_h if sys else 0
@@ -256,6 +314,8 @@ class Osk:
         if not on:
             if self.shown:
                 self._hide()
+            elif typing:
+                self._say()
             return
         self.sys, self.sys_h = sys, up
         field, bits = self._typed()
@@ -377,8 +437,9 @@ class Osk:
     def height(self, w, h):
         """The keyboard's height on a `w` x `h` glass: in its system form
         what the phone's keyboard covers."""
-        if self.sys:
-            return min(self.sys_h, h)
+        return min(self.sys_h, h) if self.sys else self._own_height(h)
+
+    def _own_height(self, h):
         pad, gap, caret, strip, row = self._parts(h)
         return 2 * pad + 4 * row + 3 * gap + (caret + gap if caret else 0) + strip
 
@@ -551,8 +612,12 @@ class Osk:
             self.focus = self._nearest(old[6], old[0] + old[2] // 2)
 
     def hide(self):
-        """Hide pressed: hidden while this field types."""
-        self.hidden = True
+        """Hide pressed: hidden while this field types, or for the rest of the
+        run over a game a finger plays."""
+        if self.over_game():
+            self.ws.run.keys_up = False
+        else:
+            self.hidden = True
         if self.shown:
             self._hide()
 
@@ -585,8 +650,10 @@ class Osk:
         input in use: True where it took the frame's buttons (spent, so the
         field under it reads none of them). While Hide holds it hidden, A
         on the field that types shows it again."""
-        if (not self.shown and not self.hidden) or self.sys or _ui_draw.input_kind() != "pad":
+        if self.sys or _ui_draw.input_kind() != "pad":
             return False
+        if not self.shown and not self.hidden:
+            return self._raise_keys(i)
         if self._held is not None and self._held[0] == K_CARET and self.down < 0:
             # A on a caret key held its direction for this frame, whose
             # step is the field's: it comes up, and the frame goes on
@@ -637,6 +704,20 @@ class Osk:
             i.spend_edges()
             self.ws.mark_dirty()
         return took
+
+    def _raise_keys(self, i):
+        """Select, pressed alone and let go, over a game whose keyboard waits:
+        it comes up."""
+        if i.pressed("select"):
+            self._select = self._select_raises() and not i.pressed("start")
+        elif self._select and i.any_pressed():
+            self._select = False
+        if not (self._select and i.released("select")):
+            return False
+        self._select = False
+        self.raised()
+        i.spend_edges()
+        return True
 
     def start_enter(self):
         """Start tapped over the keys, a pad the input in use: Enter, typed

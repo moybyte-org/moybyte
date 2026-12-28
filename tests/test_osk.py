@@ -599,8 +599,8 @@ def test_the_desk_s_caret_strip_moves_the_caret(tmp_path):
 
 
 def _typing_game(tmp_path, desk):
-    """Letter Blitz, a text-mode cart, playing on a touch console: the
-    keyboard docks under it for the run."""
+    """Letter Blitz, a text-mode cart, playing on a touch console, the
+    keyboard docked under it: raised where the game fills the glass."""
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0) if desk else build_ws(tmp_path)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
@@ -611,11 +611,89 @@ def _typing_game(tmp_path, desk):
     open_cart(ws, "Letter Blitz")
     for _ in range(6):
         drv.frame(DT)
+    assert ws.osk.shown is desk
+    if not desk:
+        ws.osk.raised()
     quiesce(ws)
     for _ in range(6):
         drv.frame(DT)
     assert ws.osk.shown and ws.input.text_mode
     return ws, drv
+
+
+def _blitz(tmp_path, inputs, kind, **kw):
+    ws = build_ws(tmp_path, **kw)
+    drv = make_drv(ws)
+    ws.use_inputs(list(inputs))
+    ui_draw.input_kind(kind)
+    open_cart(ws, "Letter Blitz")
+    for _ in range(6):
+        drv.frame(DT)
+    assert ws.input.text_mode and ws.osk.over_game()
+    return ws, drv
+
+
+@pytest.mark.parametrize("size, clear", [
+    (None, False), ((480, 320), False), ((320, 480), True)])
+def test_the_keyboard_waits_where_it_would_cover_a_game_a_finger_plays(tmp_path, size, clear):
+    """It comes up by itself only where the game stands whole above it; the
+    game's taps never raise it, nor after its Hide."""
+    ws, drv = _blitz(tmp_path, TOUCH, "touch", **({"sys_size": size} if size else {}))
+    osk = ws.osk
+    assert osk.shown is clear and osk.can_raise() is not clear
+    if clear:
+        _tap(ws, drv, K_HIDE)
+    for _ in range(2):
+        drv.click(100, 100)
+        _frames(ws, drv)
+    assert not osk.shown and osk.can_raise()
+    ws.system_key()
+    _frames(ws, drv)
+    ws.pause.choose(ws.pause.rows.index("Keyboard"))
+    _frames(ws, drv)
+    assert osk.shown and not ws.pause.open
+    ws.system_key()
+    _frames(ws, drv)
+    assert "Keyboard" not in ws.pause.rows, "it is up"
+    ws.pause.choose(ws.pause.rows.index("Resume"))
+    _frames(ws, drv)
+    assert osk.shown, "raised for the rest of the run"
+    ws.start()
+    _frames(ws, drv)
+    assert osk.shown is clear, "a run begun again is a new one"
+
+
+def test_a_game_that_names_no_touch_gets_the_keyboard_by_itself(tmp_path):
+    ws, drv = _blitz(tmp_path, TOUCH, "touch")
+    for hint in (["keyboard"], None):
+        ws.cart["input"] = hint
+        _frames(ws, drv)
+        assert ws.osk.shown and not ws.osk.can_raise()
+
+
+def test_a_pad_s_select_raises_it_and_hides_it(tmp_path):
+    """Pressed alone: with another button it is a chord. A pad in use is
+    told of it, and a game that lists select keeps the button."""
+    ws, drv = _blitz(tmp_path, PAD, "pad", pad=True)
+    osk = ws.osk
+    assert ws.notice_up[0] == "Select: keyboard"
+
+    def press(*names):
+        _pad_frame(ws, drv, down=names[:1])
+        if names[1:]:
+            _pad_frame(ws, drv, down=names[1:])
+        _pad_frame(ws, drv, up=names)
+        _frames(ws, drv)
+
+    press("select", "x")
+    assert not osk.shown
+    press("select")
+    assert osk.shown
+    press("select")
+    assert not osk.shown
+    ws.run.cart_buttons = 1 << 11
+    press("select")
+    assert not osk.shown and osk.can_raise(), "the pause card still offers it"
 
 
 @pytest.mark.parametrize("desk", [False, True], ids=["fullscreen", "desk"])
