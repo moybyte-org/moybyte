@@ -74,8 +74,14 @@ int moy_vault_forget(const char *app);
 // The line of `app`'s secret `name`, ended by CRLF and a NUL, where `url` goes
 // to its address: its bytes, or 0 for none such. A grant's goes to a process
 // whose scripts are `known` alone (moy_proof.h). `out` holds
-// MOY_VAULT_LINE_MAX + 3. For moy_fetch alone.
-size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out);
+// MOY_VAULT_LINE_MAX + 3; `*lent` (NULL: unasked) is which access token it was,
+// for moy_vault_refused, 0 for a typed secret. For moy_fetch alone.
+size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out,
+                      uint32_t *lent);
+// The server took back the access token `lent` was. From any task.
+void moy_vault_refused(uint32_t lent);
+// 1, once, where that was grant `i`'s and no other has come since.
+int moy_vault_was_refused(int i);
 // The grants, the console's calls alone, on the VM's task: they read the rows
 // they change without the lock. A new one, PENDING: 0, or -errno (EEXIST where
 // the app has an active one of that name, ENOSPC with MOY_VAULT_GRANTS kept).
@@ -146,7 +152,12 @@ static inline int moy_vault_forget(const char *app) {
     (void)app;
     return 0;
 }
-static inline size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out) {
+static inline void moy_vault_refused(uint32_t lent) {
+    (void)lent;
+}
+static inline size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out,
+                                    uint32_t *lent) {
+    (void)lent;
     (void)app, (void)name, (void)url, (void)known, (void)out;
     return 0;
 }

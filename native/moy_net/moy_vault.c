@@ -33,6 +33,8 @@ static struct {
     row_t *r;
     row_t *access;
     uint32_t from, ms;
+    uint32_t lent;                  // which access token this is, no two the same
+    uint8_t refused;
 } s_grant[MOY_VAULT_GRANTS];
 
 // An app's scripts (THE SCRIPTS): app, "c" or "y", the last ones put, those before them.
@@ -343,7 +345,11 @@ static void shadowed(void) {
 #endif
 
 static void access_put(int i, row_t *r, uint32_t ms) {
+    static uint32_t which;
     lock();
+    which += which == UINT32_MAX ? 2 : 1;       // 0 is a typed secret's
+    s_grant[i].lent = which;
+    s_grant[i].refused = 0;
     row_t *was = s_grant[i].access;
     s_grant[i].access = r;
     s_grant[i].from = moy_net_ms();
@@ -667,10 +673,12 @@ int moy_vault_code_kind(const char *app) {
     return i < 0 ? 0 : next(s_code[i]->text)[0] == 'c' ? MOY_VAULT_CHECKED : MOY_VAULT_SAID_YES;
 }
 
-size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out) {
+size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out,
+                      uint32_t *lent) {
     char at[MOY_URL_HOST_MAX + 7];
     const char *path;
     size_t n = 0;
+    uint32_t is = 0;
     if (!address_of(url, at, &path)) {
         return 0;
     }
@@ -680,6 +688,7 @@ size_t moy_vault_line(const char *app, const char *name, const char *url, int kn
         if (known && s_grant[i].access != NULL && moy_net_ms() - s_grant[i].from < s_grant[i].ms
             && strcmp(next(next(s_grant[i].r->text)), at) == 0) {
             n = (size_t)snprintf(out, MOY_VAULT_LINE_MAX + 3u, "Authorization: Bearer %s\r\n", s_grant[i].access->text);
+            is = s_grant[i].lent;
         }
     } else if ((i = find(app, name)) >= 0) {
         const char *to = next(next(row(i)->text)), *line = next(to);
@@ -691,7 +700,28 @@ size_t moy_vault_line(const char *app, const char *name, const char *url, int kn
         }
     }
     unlock();
+    if (lent != NULL) {
+        *lent = is;
+    }
     return n;
+}
+
+void moy_vault_refused(uint32_t lent) {
+    lock();
+    for (int i = 0; lent != 0 && i < MOY_VAULT_GRANTS; i++) {
+        if (s_grant[i].access != NULL && s_grant[i].lent == lent) {
+            s_grant[i].refused = 1;
+        }
+    }
+    unlock();
+}
+
+int moy_vault_was_refused(int i) {
+    lock();
+    int is = s_grant[i].refused;
+    s_grant[i].refused = 0;
+    unlock();
+    return is;
 }
 
 void moy_vault_reset(void) {

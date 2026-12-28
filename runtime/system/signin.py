@@ -287,14 +287,6 @@ def state(pid, name):
     return (0, 1, 2, 2, 3)[st]
 
 
-def refused(pid, name):
-    """The home did not take the access token process `pid` sent it: the
-    console makes another."""
-    _ws, app, _cart = _of(pid)
-    if (app, name) in _wants:
-        _N.signin_want(app, name, 2)
-
-
 def _unwant():
     """No access token is kept fresh for a program that is gone."""
     import scheduler

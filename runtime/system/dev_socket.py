@@ -25,8 +25,8 @@ def _pair(st):
 
 
 class Socket:
-    def __init__(self, h, secret=""):
-        self.h, self.secret = h, secret
+    def __init__(self, h):
+        self.h = h
 
     def state(self):
         """("opening" | "open" | "closed", why, number), why and the number
@@ -34,10 +34,6 @@ class Socket:
         if not self.h:
             return "closed", "", 0
         st, why, number = _pair(_N.sock_state(self.h))
-        if self.secret and WHY[why] == "signin":
-            import signin
-            signin.refused(_D.pid(), self.secret)
-            self.secret = ""
         return _STATE[st], WHY[why], number
 
     def read(self):
@@ -71,7 +67,7 @@ def open(url, first="", cap=CAP, secret=""):
     if text:
         _D.check(_N.sock_send(h, text))
     _dial()
-    return Socket(h, str(secret))
+    return Socket(h)
 
 
 def present():

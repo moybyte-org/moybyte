@@ -58,6 +58,7 @@ typedef struct {
     uint8_t signin;                     // OPEN here, and not signed in: OPENING to the app
     uint32_t cap;                       // the app's, from the sign-in on
     int number;
+    uint32_t lent;                      // the access token it signs in with (moy_vault.h)
     uint32_t heard;                     // moy_net_ms of the last bytes, or of our ping
     char *first;
     uint32_t first_n, first_at;
@@ -350,6 +351,9 @@ static void greeted(sock_t *s) {
         unlock();
         post(s, MOY_SOCK_OPEN);
     } else if (is != MOY_SOCK_ASKS) {
+        if (is == MOY_SOCK_REFUSED) {
+            moy_vault_refused(s->lent);
+        }
         say_close(s, is == MOY_SOCK_REFUSED ? BYE : 1002);
         end(s, is == MOY_SOCK_REFUSED ? MOY_SOCK_WSIGNIN : MOY_SOCK_WPROTOCOL, is == MOY_SOCK_REFUSED ? 0 : 1002);
     }
@@ -619,7 +623,7 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
              || (named && strcmp(path, MOY_SOCK_HOME) != 0) ? -MOY_SOCK_EINVAL
              : tls && !moy_conn_verifies() ? -MOY_HTTPC_ETLS
              : as != NULL ? queue(s, NULL, 0, as)
-             : named ? moy_fetch_secret(owner, secret, s->url, &line) : 0;
+             : named ? moy_fetch_secret(owner, secret, s->url, &line, &s->lent) : 0;
     if (line != NULL) {
         rc = queue(s, NULL, 0, line);
         memset(line, 0, MOY_VAULT_LINE_MAX + 3u);

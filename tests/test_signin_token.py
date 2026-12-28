@@ -287,12 +287,16 @@ def test_the_access_token_is_made_again_before_it_ends_and_only_while_wanted(T, 
     T.want()
     T.go()
     assert T.used() == "access-3"
-    assert T.want(2) == LATER and T.used() == "", "the server refused it"
+    was = T.lent
+    T.c.moy_vault_refused(T.lent)
+    assert T.want() == LATER and T.used() == "", "the server refused it"
     T.go()
     assert len(srv.asked) == 3
     _later(5100)
     T.go()
-    assert T.used() == "access-4"
+    assert T.used() == "access-4" and T.lent != was
+    T.c.moy_vault_refused(was)
+    assert T.want() == READY, "a word about the last one says nothing of this one"
 
 
 def test_a_restarted_console_makes_its_own_from_the_kept_one(T, srv):

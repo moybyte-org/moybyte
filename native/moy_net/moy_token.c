@@ -612,11 +612,6 @@ int moy_token_want(const char *app, const char *name, int on) {
     if (i < 0 || st != MOY_VAULT_ACTIVE) {
         return MOY_TOKEN_GNONE;
     }
-    if (on == 2 && S.g[i].have && moy_net_ms64() + 60000u < S.g[i].end) {
-        moy_vault_access(app, name, "", 0);
-        S.g[i].have = 0;
-        later(&S.g[i].tries, &S.g[i].next, 0);      // one it refuses again comes no faster
-    }
     S.g[i].want = on != 0;
     return moy_token_state(app, name);
 }
@@ -628,7 +623,12 @@ int moy_token_state(const char *app, const char *name) {
     if (i < 0 || st != MOY_VAULT_ACTIVE) {
         return MOY_TOKEN_GNONE;
     }
-    const row_t *r = &S.g[i];
+    row_t *r = &S.g[i];
+    if (moy_vault_was_refused(i) && r->have) {
+        moy_vault_access(app, name, "", 0);
+        r->have = 0;
+        later(&r->tries, &r->next, 0);  // one it refuses again comes no faster
+    }
     return r->out ? MOY_TOKEN_OUT : r->have && moy_net_ms64() < r->end ? MOY_TOKEN_READY
            : r->tries > 0 ? MOY_TOKEN_LATER : MOY_TOKEN_SOON;
 }
@@ -776,6 +776,7 @@ static int row_ask(int i, uint64_t now, int *busy) {
         }
     } else if (st == MOY_VAULT_ACTIVE && r->want && !r->out) {
         *busy = 1;
+        moy_token_state(g.app, g.name);         // one refused goes
         if (now >= r->next && (!r->have || now >= r->due)) {
             if (r->held != NULL && moy_vault_grant_turn(g.app, g.name, r->held) == 0) {
                 snprintf(g.refresh, sizeof g.refresh, "%s", r->held);
