@@ -218,6 +218,7 @@ dt is INJECTED, never read from a clock -- `ScrollRegion` is the precedent):
     under a loaded preflight the paused game under the status bar and the
     junior map's undo flash drew other pixels than on a quiet one.
   * each surface is rendered until two consecutive frames are byte-identical
+    and took the same draws
     (cap `_MAX_FRAMES`); a surface that never settles FAILS by name rather
     than silently baking in whichever frame it was caught on.
 
@@ -233,12 +234,13 @@ Deliberately NOT covered
 
 The draw budgets
 ----------------
-Beside each hash, `tests/shell_goldens/counts.json` pins the settled frame's
-(fills, texts) through the system canvas's native gates (`gate_counts`, real
-on the host since sprint 6). Pixels can hold while the work to draw them
-grows; a budget that moves fails by name, and is re-pinned by the same
-command as the hashes. Only the system canvas counts: a window's own canvas on
-the desk is not in the number.
+Beside each hash, `tests/shell_goldens/counts.json` pins two pairs of (fills,
+texts) through the system canvas's native gates (`gate_counts`): `whole`, the
+most of each any frame of the surface's render drew, and `rest`, the settled
+frame's. Pixels can hold while the work to draw them grows, and a page that
+rests at nothing says nothing of what its whole draw costs. A pair that moves
+fails by name, and is re-pinned by the same command as the hashes. Only the
+system canvas counts: a window's own canvas on the desk is not in the number.
 
 No frame of a surface's render draws more than one focus mark (the
 engine's count, `ui_draw.marks`): a screen shows one, and a window behind draws none
@@ -287,11 +289,9 @@ ROOT = Path(__file__).resolve().parent.parent
 _CRASH_NATIVE = crash_guard._native     # the kernel's crash record as the host has it
 GOLDEN_DIR = Path(__file__).resolve().parent / "shell_goldens"
 GOLDEN_FILE = GOLDEN_DIR / "hashes.json"
-# The draw budgets: each settled surface's (fills, texts) through the system
-# canvas's native gates (`gate_counts`), pinned per config beside the hashes
-# (docs/history/theming_2026-09.md §9, phase 2a). Pixels can hold while the work to
-# draw them grows; this is the net for that, re-pinned with the hashes.
+# The draw budgets, config -> surface -> [whole, rest] (the header's section).
 COUNTS_FILE = GOLDEN_DIR / "counts.json"
+_PAIRS = ("whole", "rest")
 
 UPDATE_ENV = "MOYBYTE_UPDATE_GOLDENS"
 REBASELINE_CMD = (
@@ -299,7 +299,7 @@ REBASELINE_CMD = (
     "tests/test_shell_goldens.py -p no:xdist")
 
 _DT = 1.0 / 30.0          # the injected frame delta; never a clock
-_MAX_FRAMES = 6           # settle cap -- every surface settles at 2 today
+_MAX_FRAMES = 10          # settle cap
 _CLOCK = "00:00"          # the pinned OS-bar clock text
 _NOW = 1791936000         # the pinned wall clock: _DATE's midnight, UTC
 _TICKS = 100000           # the tick clock, stopped there (`stopped_clock`)
@@ -762,14 +762,15 @@ def _pin_clock(ws):
     ws.bar_layer.today = lambda: _DATE
 
 
-_DRAWN = {}             # (config, surface) -> (fills, texts) of the settled frame
+_DRAWN = {}             # (config, surface) -> [whole, rest], a [fills, texts] each
 _MARKED = {}            # (config, surface) -> the most focus marks one frame drew
 
 
 def _render(ws, surface, config_name):
-    """Draw until two consecutive frames are byte-identical; hash that frame.
-    The settled frame's fills and texts go to `_DRAWN`."""
+    """Draw until two consecutive frames are byte-identical and took the same
+    draws; hash that frame. The two pairs of the draw budgets go to `_DRAWN`."""
     prev = None
+    whole = [0, 0]
     cv = ws.sys_canvas
     marked = 0
     for _ in range(_MAX_FRAMES):
@@ -779,16 +780,17 @@ def _render(ws, surface, config_name):
         _ui().marks(None, True)
         ws.frame(_DT)
         marked = max(marked, _ui().marks()[1])
-        cur = bytes(ws.glass_canvas._buf)
+        rest = list(cv.gate_counts()[:2])
+        whole = [max(w, n) for w, n in zip(whole, rest)]
+        cur = bytes(ws.glass_canvas._buf), rest
         if cur == prev:
-            fills, texts = cv.gate_counts()[:2]
-            _DRAWN[(config_name, surface)] = (fills, texts)
+            _DRAWN[(config_name, surface)] = [whole, rest]
             _MARKED[(config_name, surface)] = marked
-            return hashlib.sha256(cur).hexdigest()
+            return hashlib.sha256(cur[0]).hexdigest()
         prev = cur
     raise AssertionError(
         "shell golden surface %r (config %r) never settled: %d frames drawn "
-        "and the last two still differ. Something on it is animating or "
+        "and the last two still differ, in pixels or in draws. Something on it is animating or "
         "time-dependent; pin it (inject dt) or exclude it with a comment "
         "naming what and why." % (surface, config_name, _MAX_FRAMES))
 
@@ -3644,7 +3646,7 @@ def _updating(request):
     return bool(request.config.getoption("--update-goldens", default=False))
 
 
-# config -> ({surface: hash}, {surface: [fills, texts]}), filled only while updating
+# config -> ({surface: hash}, {surface: [whole, rest]}), filled only while updating
 _CAPTURED = {}
 
 
@@ -3674,7 +3676,7 @@ def _write_goldens_on_teardown(request):
     counts = {k: v for k, v in counts.items() if k in stored}
     COUNTS_FILE.write_text("{\n%s\n}\n" % ",\n".join(
         '  "%s": {\n%s\n  }' % (c, ",\n".join(
-            '    "%s": [%d, %d]' % (k, v[0], v[1]) for k, v in sorted(counts[c].items())))
+            '    "%s": %s' % (k, json.dumps(v)) for k, v in sorted(counts[c].items())))
         for c in sorted(counts)), encoding="utf-8")
 
 
@@ -3707,7 +3709,7 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         "a frame draws more than one focus mark (DESIGN.md, the marks: "
         "exactly one a screen, never in a window behind): %r" % many)
     # Now: another test of this file may render the same surfaces again.
-    drawn = {s: list(_DRAWN[(config_name, s)]) for s in got}
+    drawn = {s: _DRAWN[(config_name, s)] for s in got}
     if updating:
         assert not hasattr(request.config, "workerinput"), (
             "re-baselining under xdist would have every worker rewrite the "
@@ -3746,16 +3748,37 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         raise AssertionError("\n".join(lines) + pixel_goldens.message(pngs))
 
     pinned = json.loads(COUNTS_FILE.read_text(encoding="utf-8")).get(config_name, {})
-    off = ["    %-24s pinned %s, drew %s (%s)"
-           % (s, pinned.get(s), drawn[s],
-              "DEARER" if pinned.get(s) is None or any(
-                  d > p for d, p in zip(drawn[s], pinned[s])) else "cheaper")
-           for s in sorted(drawn) if drawn[s] != pinned.get(s)]
+    off = _budget_moves(pinned, drawn)
     assert not off, (
-        "DRAW BUDGET MOVED -- config %r, (fills, texts) per settled frame:\n%s\n"
+        "DRAW BUDGET MOVED -- config %r, [fills, texts] of the dearest frame "
+        "(whole) or of the frame at rest (rest):\n%s\n"
         "  Same pixels, different work. A cheaper draw is re-pinned; a dearer "
         "one needs a reason first. Re-pin with:\n    %s"
         % (config_name, "\n".join(off), REBASELINE_CMD))
+
+
+def _budget_moves(pinned, drawn):
+    """A line for each pair of `drawn` that is not `pinned`'s, naming it."""
+    lines = []
+    for s in sorted(drawn):
+        for pair, was, now in zip(_PAIRS, pinned.get(s) or (None, None), drawn[s]):
+            if now != was:
+                dearer = was is None or any(n > w for n, w in zip(now, was))
+                lines.append("    %-24s %-5s pinned %s, drew %s (%s)"
+                             % (s, pair, was, now, "DEARER" if dearer else "cheaper"))
+    return lines
+
+
+def test_a_budget_that_moves_names_its_pair():
+    """A page whose whole draw doubles while it rests at nothing is named, and
+    so is one that no longer rests."""
+    pins = {"a": [[58, 8], [0, 0]], "b": [[9, 6], [2, 0]]}
+    assert _budget_moves(pins, pins) == []
+    whole, = _budget_moves(pins, dict(pins, a=[[110, 8], [0, 0]]))
+    assert whole.split() == "a whole pinned [58, 8], drew [110, 8] (DEARER)".split()
+    rest, = _budget_moves(pins, dict(pins, b=[[9, 6], [1, 0]]))
+    assert rest.split() == "b rest pinned [2, 0], drew [1, 0] (cheaper)".split()
+    assert len(_budget_moves({}, {"new": [[1, 1], [0, 0]]})) == 2
 
 
 def _no_cover(covers, n):
