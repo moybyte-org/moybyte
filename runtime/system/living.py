@@ -154,8 +154,8 @@ class Living:
         self.words = array("I", [0] * 256)
         self.hour = data["hours"].get(cfg.get("light"), 12.0)
         self.swarm = None if data["swarm"] is None else Swarm(data["swarm"])
-        # the colours never move: a new picture is the lights' places alone
-        self.still = not data["moves"] and len(data["lights"]) == LIGHT and not data["tints"]
+        self._was = array("I", [0] * 256)
+        self.gen = 0                # bumps as the words change
         self._fade = {}
         for key in data["other"]:
             self._fade[key] = 1.0 if self._is_other(key) else 0.0
@@ -264,7 +264,8 @@ class Living:
 
     def make(self, gfx):
         """`words`, the table for now, by moy_gfx's `table`."""
-        if self._mixed is None or abs(self._mixed - self.hour) >= 0.01:
+        # (over a swarm a new light lays the picture whole: in larger steps)
+        if self._mixed is None or abs(self._mixed - self.hour) >= (0.01 if self.swarm is None else 0.05):
             self._weigh()
             self._mixed = self.hour
         dt, self._dt = self._dt, 0.0
@@ -273,6 +274,9 @@ class Living:
         if not gfx.table(self.words, self.data["lights"], self._mix, self._tints,
                          self._moves):
             raise ValueError("living table")
+        if self.words != self._was:
+            self._was[:] = self.words
+            self.gen += 1
         return self.words
 
     def _weigh(self):

@@ -7,7 +7,7 @@
 
 #include "moy_table.h"
 
-#define SIDE 6                   // the largest light's square
+#define SIDE 8                   // the largest light's square
 #define PIC_S (1 / 15.0f)        // the speeds below are a picture's, at fifteen a second
 
 typedef struct {
@@ -38,11 +38,14 @@ enum { WANDER, GATHER, HOLD };
 static const struct {
     uint8_t side, mid;
     uint8_t level[SIDE * SIDE];
-} SIZES[3] = {
+} SIZES[4] = {
     {3, 1, {0, 1, 0, 1, 3, 1, 0, 1, 0}},
     {5, 2, {0, 0, 1, 0, 0, 0, 1, 2, 1, 0, 1, 2, 4, 2, 1, 0, 1, 2, 1, 0, 0, 0, 1, 0, 0}},
     {6, 2, {0, 1, 1, 1, 1, 0, 1, 1, 2, 2, 1, 1, 1, 2, 4, 4, 2, 1,
             1, 2, 4, 4, 2, 1, 1, 1, 2, 2, 1, 1, 0, 1, 1, 1, 1, 0}},
+    {8, 3, {0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 2, 2, 2, 2, 1, 1,
+            1, 1, 2, 4, 4, 2, 1, 1, 1, 1, 2, 4, 4, 2, 1, 1, 1, 1, 2, 2, 2, 2, 1, 1,
+            0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0}},
 };
 static const uint8_t DIM[5] = {0, 1, 1, 3, 3};
 
@@ -358,7 +361,7 @@ int mg_swarm_step(void *mem, uint8_t *pix, const uint8_t *glow, const uint8_t *a
         light_t *f = &s->all[i];
         int at = f->home && !f->wait && !f->turns && f->vx == 0 && f->vy == 0, z = f->near, l;
         if (at) {
-            z = 2;
+            z = s->place[6] < 8 ? 2 : 3;    // as wide as the way to the next dot
             l = 2;
             if (f->dim > 0) {
                 f->dim--;

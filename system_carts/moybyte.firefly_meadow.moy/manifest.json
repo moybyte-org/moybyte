@@ -6,7 +6,7 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A moving wallpaper: fireflies wander over a meadow at night, gather into your drawing, hold it and let go. Change the drawing, or how many there are, and look at the desk.",
+  "description": "A moving wallpaper: fireflies wander over a meadow, gather into your drawing, hold it and let go; by day they are dandelion seeds. Change the drawing, or how many there are, and look at the desk.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,
@@ -17,7 +17,27 @@
     ],
     "pictures": {
       "512x300": "meadow_side",
-      "300x512": "meadow_up"
-    }
+      "300x512": "meadow_up",
+      "400x640": "meadow_tall"
+    },
+    "config": {
+      "light": "clock"
+    },
+    "edit": [
+      {
+        "key": "light",
+        "label": "LIGHT",
+        "type": "choice",
+        "choices": [
+          "clock",
+          "day",
+          "dawn",
+          "noon",
+          "dusk",
+          "night"
+        ],
+        "card": "THE LIGHT IS {value}"
+      }
+    ]
   }
 }

@@ -86,6 +86,7 @@ class DeskSurface:
         self.cached = -1            # ...and in the drag cache
         self.at = 0                 # when the last picture was made (ms)
         self.drew = 0               # ...and when a frame was last drawn for anything else
+        self.lit = (0, 0)           # the first picture in the colours as they are, and their `gen`
         self.fresh = False          # the colours moved since the engine took them
         self.rows = array("h")      # the strokes, and how many
         self.count = 0
@@ -121,6 +122,7 @@ class DeskSurface:
         self._asked = -1
         self.at = _ticks_ms()
         self.fresh = True
+        self.lit = (0, 0 if lv is None else lv.gen)
         self.wm._desk_sig = None    # the desk is drawn live once, its column read
         return lv
 
@@ -182,7 +184,7 @@ class DeskSurface:
     def _few(self):
         """Whether a new picture is a few small places of the last one
         (living.Swarm), which the CPU lays as the frame goes."""
-        return self.lv.swarm is not None and self.lv.still
+        return self.lv.swarm is not None and not self.lv.data["moves"]
 
     def _next(self):
         """The next picture's colours."""
@@ -194,6 +196,8 @@ class DeskSurface:
         self.n += 1
         if self.lv.swarm is not None:
             self.lv.swarm.mark(self.n)
+            if self.lv.gen != self.lit[1]:
+                self.lit = (self.n, self.lv.gen)
         self.fresh = True
 
     # -- the frame -------------------------------------------------------------
@@ -281,7 +285,7 @@ class DeskSurface:
             self.shown = self.held[b]
             return
         few = -1
-        if self._few():
+        if self._few() and self.held[b] >= self.lit[0]:
             few = lv.swarm.strokes(rc._gfx, self.held[b], self.n, self.rows, self.count)
         self.held[b] = self.shown = self.n
         if few >= 0:

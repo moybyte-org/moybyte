@@ -412,7 +412,7 @@ def test_the_file_says_what_is_wrong_with_it():
             living.read_living(json.dumps(dict(good, **change)))
 
 
-@pytest.fixture(params=[(1024, 600), (600, 1024)], ids=["side", "up"])
+@pytest.fixture(params=[(1024, 600), (600, 1024), (800, 1280)], ids=["side", "up", "tall"])
 def meadow(tmp_path, monkeypatch, request):
     """The desk over Firefly Meadow, whose pictures are a few small places each."""
     clock = _Clock()
@@ -449,6 +449,26 @@ def test_a_swarm_lays_its_few_places_and_the_glass_is_whole(meadow, window):
     sw = ws.wallpaper.living.swarm
     assert ws.wm.surface.n == n + 60 and not whole
     assert 0 < sw.count[sw.at] < 600
+    got = _off(_glass(ws), _whole(ws, drv))
+    assert got[0] < 30 and got[1] < 40, got
+
+
+def test_a_new_light_lays_the_whole_picture_once_a_buffer(meadow):
+    """The hour that moves the colours is owed by every buffer, and then the places alone again."""
+    ws, drv = meadow
+    ws.wallpaper._wp_cart["cfg"] = {"light": "noon"}
+    _later(ws, drv, 66, 1)
+    dark = _glass(ws)
+    whole = []
+    rc = ws.sys_canvas
+    strokes = rc.strokes
+    rc.strokes = lambda *a: whole.append(a[4]) or strokes(*a)
+    _later(ws, drv, 200, 40)
+    n = len(whole)
+    assert n and _glass(ws) != dark
+    _later(ws, drv, 200, 10)
+    del rc.strokes
+    assert len(whole) == n
     got = _off(_glass(ws), _whole(ws, drv))
     assert got[0] < 30 and got[1] < 40, got
 

@@ -1298,7 +1298,8 @@ picture's own pixels, over what they cover, and names the places a step
 changed. A buffer a few pictures behind owes those places alone, cut by the
 same blocks, and the CPU lays them as the frame goes: no buffer is prepared
 ahead for them, and everything that lays the picture whole finds the lights
-where they are.
+where they are. A new light on the picture (its hour) is owed by every buffer
+whole, once.
 
 A canvas says how it takes a moving picture (`PICTURES_MOVE`): behind its
 frame on an engine, at once on the CPU (the host's), or not at all, where the
