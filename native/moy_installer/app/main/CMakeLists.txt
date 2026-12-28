@@ -46,7 +46,7 @@ if(MOY_INSTALLER_SCREEN)
         list(APPEND defs ESP_LCD_EK79007_VER_MAJOR=2 ESP_LCD_EK79007_VER_MINOR=0
              ESP_LCD_EK79007_VER_PATCH=2)
     elseif(MOY_INSTALLER_SCREEN STREQUAL "st7789" OR MOY_INSTALLER_SCREEN STREQUAL "ili9342")
-        list(APPEND srcs screen_lcd.c)
+        list(APPEND srcs screen_lcd.c ${N}/moy_lcd/moy_card_power.c)
         list(APPEND incs ${N}/moy_lcd)
     endif()
 endif()

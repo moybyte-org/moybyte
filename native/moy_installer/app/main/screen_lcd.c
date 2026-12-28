@@ -46,6 +46,7 @@
 
 #include "installer.h"
 #include "moy_board.h"
+#include "moy_lcd.h"
 #include "moy_lcd_panel.h"
 #include "moy_sd.h"
 
@@ -67,15 +68,6 @@ static uint8_t *s_band;
 static bool s_bus;
 static int s_dc = -1;
 
-static void park(int gpio, int level) {
-    if (gpio < 0) {
-        return;
-    }
-    gpio_config_t cfg = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
-    gpio_config(&cfg);
-    gpio_set_level(gpio, level);
-}
-
 #ifndef MOY_HAS_SPI2_TFT_DC
 static void dc_pad(bool card) {
     if (s_dc < 0) {
@@ -94,7 +86,10 @@ static void dc_pad(bool card) {
 #endif
 
 // The host, once: the rail up and every select parked high before it exists,
-// the board's rails (the CoreS3's) brought up first.
+// the board's rails (the CoreS3's) brought up first. The rail comes up from a
+// cut of the card's power, at every start: the OS that restarted into here may
+// have left the card stuck in its init, as v0.26 does after any start that
+// played its boot animation (moy_sd.c, THE CARD'S FIRST WORD).
 static int bus_up(const char **what) {
     if (s_bus) {
         return 0;
@@ -105,11 +100,11 @@ static int bus_up(const char **what) {
 #else
     s_dc = miso;
 #endif
-    park(moy_board_pin("power", "poweron"), 1);
-    park(moy_board_pin("spi2", "sd_cs"), 1);
-    park(moy_board_pin("spi2", "radio_cs"), 1);
-    park(moy_board_pin("spi2", "tft_cs"), 1);
-    park(moy_board_pin("backlight", "bl"), 0);   // dark until the first picture
+    moy_lcd_rail_up(true);
+    moy_lcd_park_pin(moy_board_pin("spi2", "sd_cs"), 1);
+    moy_lcd_park_pin(moy_board_pin("spi2", "radio_cs"), 1);
+    moy_lcd_park_pin(moy_board_pin("spi2", "tft_cs"), 1);
+    moy_lcd_park_pin(moy_board_pin("backlight", "bl"), 0);   // dark until the first picture
 #ifdef MOY_LCD_BOARD_HOOKS
     if (moy_lcd_board_up() != ESP_OK) {
         *what = "board rails";

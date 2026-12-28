@@ -225,11 +225,12 @@ def test_blit_game_fences_before_it_overwrites_the_scratch():
 # Every MicroPython verb whose body is the SAME on both panel modules once the
 # module prefix is normalised. Not a wish -- measured over the shipped files,
 # and the list is a ratchet: a pair that legitimately diverges comes off it
-# with the reason, which is the review a silent edit never gets.
+# with the reason, which is the review a silent edit never gets. park_pin is
+# off it: moy_lcd's is the one the installer shares (moy_card_power.c).
 TWIN_VERBS = ("arm_fold", "arm_fold_snap", "arm_fold_frame", "frame_arms",
               "disarm_fold", "fold_fence",
               "fold_snap_fence", "snap_stats", "fb", "fb_index", "nfbs",
-              "pending", "stats", "check", "park_pin", "backlight", "madctl")
+              "pending", "stats", "check", "backlight", "madctl")
 
 
 def _c_function(src, prefix, name):
