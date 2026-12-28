@@ -93,7 +93,8 @@ At every connection's start the server reads the store's system folder
 (`moy_ssh.h`'s SIGN-IN): `password`, the record (`$moy2$ITER$SALT$W0$L`,
 `native/moy_net/moy_seal.h`'s THE PASSWORD, checked by `moy_seal_pw_check`; no
 record, no SSH), `ssh`'s `password_auth` and `from_outside`, and
-`authorized_keys` (ed25519 keys). A public address is refused unless
+`authorized_keys` (ed25519 keys; an option before one, `from=` or `command=`,
+is not built and holds nobody back). A public address is refused unless
 `from_outside` is `yes` (`moy_ssh.h`, FROM WHERE). The Dropbear patch tells
 `moy_ssh.c` each sign-in, by the key's fingerprint or by the password
 (`moy_ssh_signed_in`), which `moy_ssh.who()` answers while the session lasts. Any user name is the console's one
