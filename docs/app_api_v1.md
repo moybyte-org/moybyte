@@ -1440,7 +1440,9 @@ A new `sign_in` under the same name replaces the last once the person has
 signed in on their phone. The console takes no administrator's account.
 
 It belongs to the app's bytes. A version Get Carts installed from a signed
-index may use it, and an update keeps it. Any other app, one you made too,
+index may use it, and an update keeps it. One the console can't check, its
+scripts changed or the console's flash new under an old card, is offered Get
+again in Get Carts, which keeps what it saved. Any other app, one you made too,
 needs Developer access, and the page then says that nobody checked it; the yes
 holds for exactly the scripts running then, so a changed script asks anew, and
 a service of such an app that does not run yet at the yes has no sign-in. Load

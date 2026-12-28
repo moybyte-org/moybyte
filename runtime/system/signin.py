@@ -87,7 +87,8 @@ _ADDRESS = {
     SILENT: ("Can't reach Home Assistant", "Nothing answers at %s.",
              "Check the address, and that Home Assistant is running in the same network."),
     CERT: ("This connection isn't trusted",
-           "The certificate at %s didn't check out. One you made yourself doesn't work here.",
+           "This console can't confirm that this is your Home Assistant. The certificate at %s didn't check out. One "
+           "you made yourself doesn't work here.",
            "Use one from a public issuer, or go back and type the http address if an unencrypted connection is fine "
            "for you."),
     TLS: ("No https on this console", "It can't check the certificate at %s.",
@@ -117,8 +118,8 @@ _ENDED = {
     E_DENIED: ("Not connected", "The sign-in was stopped in Home Assistant.", "Try again."),
 }
 _UNKNOWN = ("This console can't check this app", "It wasn't installed here from Get Carts, or it was changed since.",
-            "Install it from Get Carts again. If you made it yourself, turn on Developer access in Settings, "
-            "Computers.")
+            "Open it in Get Carts and choose Get again: what it saved stays. If you made it yourself, turn on "
+            "Developer access in Settings, Computers.")
 _NO_WIFI = "No Wi-Fi", "This console isn't in a network yet.", "Connect it in Settings, then try again."
 _NO_START = "That didn't work", "This console can't answer your phone right now.", "Try again."
 
@@ -130,6 +131,8 @@ _radio = [None, 0]                      # (the console that holds it, the beats 
 
 
 _wants = {}                             # (app id, name) -> the processes that use it
+_runs = {}                              # app id -> its processes started here
+_changed = set()                        # apps from an index that started with scripts it never listed
 _left = {}                              # app id -> when its page went, no answer or a no
 
 
@@ -172,45 +175,64 @@ def started(ws, pid, cart):
         return
     import app_perms
     app = app_perms.app_id(cart)
-    if not any(r[0] == app and r[3] for r in rows()):
-        return
+    _runs.setdefault(app, set()).add(pid)
     kind = _N.proof_of(pid)
-    if kind == P_CHECKED or kind == P_YES and _dev(ws):
+    if kind == P_CHECKED:
+        _settle(app)
+        return
+    if kind != P_YES and _N.code_kind(app) == CODE_CHECKED:
+        _changed.add(app)
+    if kind == P_YES and _dev(ws) or not any(r[0] == app and r[3] for r in rows()):
         return
     ws.notices.notice(cart.get("title") or app, "Developer access is off, so it isn't signed in"
-                      if kind == P_YES else "It was changed, so it isn't signed in", "warn")
+                      if kind == P_YES else "This console can't check it, so it isn't signed in", "warn")
+
+
+def _settle(app):
+    """The update a start of `app` found on the shelf has landed: the versions
+    before it are signed in no longer, once none of them runs."""
+    import scheduler
+    pids = _runs[app]
+    for pid in list(pids):
+        if scheduler.SCHED.app_id(pid) != app:
+            pids.discard(pid)
+        elif not _N.code_newest(app, _N.proof_sums(pid)):
+            return
+    _N.code_settle(app)
+
+
+def lost(app):
+    """Whether `app`, from a signed index, has to be fetched again to be
+    signed in: this console holds no scripts for it (a new flash under an old
+    card, another console's backup), or found others on the shelf."""
+    return _N is not None and (app in _changed or _N.code_kind(app) != CODE_CHECKED)
 
 
 def vouch(app, files):
     """The scripts among `files` ({name: sha256, hex}), of the version of
     `app` a signed index lists, are the ones that may use its sign-in, beside
-    those of the version they replace until `vouched`."""
+    those of the versions before until a start finds them (`_settle`)."""
     if _N is None:
         return
     from binascii import b2a_base64, unhexlify
     sums = "".join(str(b2a_base64(unhexlify(sha[:24])), "utf-8").strip()
                    for name, sha in sorted(files.items()) if name.endswith((".lua", ".luac")))
     rc = _N.code_put(app, CODE_CHECKED, sums)
+    _changed.discard(app)
     if rc:
         print("Moybyte sign-in: %s's scripts not kept: errno %d" % (app, -rc))
 
 
-def vouched(app):
-    if _N is not None:
-        _N.code_settle(app)
-
-
-def unvouched(app, out=False):
-    """Nothing `app` runs may use its sign-in; `out`: that is taken back too."""
+def unvouched(app, ws=None):
+    """Nothing `app` runs may use its sign-in; with the console `ws`, that is
+    taken back at the home too."""
     if _N is None:
         return
     _N.code_drop(app)
-    ws = _shown[0]
-    for r in rows() if out else ():
+    for r in rows() if ws is not None else ():
         if r[0] == app and r[3]:
             _N.signin_out(app, r[1])
-            if ws is not None:
-                start(ws)
+            start(ws)
 
 
 # -- an app's own calls ----------------------------------------------------------------

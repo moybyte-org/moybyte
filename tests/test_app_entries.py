@@ -729,3 +729,22 @@ def test_a_copy_keeps_its_scripts_load_order(tmp_path):
     assert moy_carts.cart_sources(dup) == want
     man = json.loads(open(dup["path"] + "/manifest.json").read())
     assert man["sources"] == want
+
+
+def test_an_updated_apps_service_starts_again_from_what_landed(tmp_path, tier):
+    """`pkg.landed`'s step for an app that signs in: the version before runs
+    nowhere any longer."""
+    from runtime import pkg
+    ws = _ws(tmp_path, tier)
+    cart = _shelf(ws)
+    list(pkg._again_service(cart))
+    assert S.SCHED.find(S.service_name(cart)) is None, "one that does not run stays off"
+    was = S.start_cart(ws, cart)
+    assert was is not None
+    steps = pkg._again_service(cart)
+    for _ in range(200):
+        if next(steps, True):
+            break
+        ws.frame(1 / 30)
+    now = S.SCHED.find(S.service_name(cart))
+    assert now is not None and now.pid != was

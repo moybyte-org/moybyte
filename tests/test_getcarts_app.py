@@ -518,3 +518,53 @@ def test_the_busy_line_steps_its_dots(tmp_path, monkeypatch):
         _frames(ws, 1)
         lines.append(gc.s.line)
     assert lines == ["Looking for carts" + "." * n for n in (1, 2, 3, 1)]
+
+
+def test_an_app_that_lost_its_sign_in_is_got_again_and_keeps_its_saves(tmp_path):
+    """The flash knows nothing of an app on the card: Get again puts the same
+    version there anew, its saves carried, and the sign-in works again."""
+    import json
+
+    import moy_http
+
+    man = {"format": "moy-1", "title": "House", "id": "house", "runtime": "lua", "main": "main.lua",
+           "moybyte": {"type": "app", "permissions": ["signin", "http"]}}
+    repo = Repo("https://mit.example/carts", "Test carts")
+    repo.add("house", name="House", runtime="lua",
+             files={"manifest.json": json.dumps(man).encode(), "main.lua": b"function _update() end\n"})
+    ws, app = _ws(tmp_path, MemNet(repo.routes()), [repo.url("index.json")])
+    if "lua" not in ws.runtimes:
+        pytest.skip("no host Lua tier")
+    moy_http.vault_reset()
+
+    def get(verb):
+        app._press(verb)
+        for _ in range(400):
+            _frames(ws, 1)
+            if app.phase == "consent":
+                app._answer(True)
+            if app.phase == "done":
+                return
+        raise AssertionError((app.phase, app.toast))
+    try:
+        _open(ws, app)
+        app.rows[0]["cart"]["reviewed"] = True          # what a signed index's cart is
+        app._tap_row(0)
+        get("GET")
+        assert app._verbs() == ("REMOVE", "PLAY") and moy_http.code_kind("house") == 2
+        here = tmp_path / "carts" / "house.moy"
+        (here / "pmem.bin").write_bytes(b"kept")
+        (here / "main.lua").write_text("-- somebody's own\n")
+        moy_http.vault_reset()                          # a new flash
+        assert app._verbs() == ("REMOVE", "AGAIN", "PLAY")
+        assert app._state_line(app.cur)[0] == "Get it again to sign it in. What it saved stays."
+        _frames(ws, 2)
+        get("AGAIN")
+        assert moy_http.code_kind("house") == 2 and app._verbs() == ("REMOVE", "PLAY")
+        assert (here / "main.lua").read_text() == "function _update() end\n"
+        assert (here / "pmem.bin").read_bytes() == b"kept"
+        app.rows[0]["cart"]["reviewed"] = False
+        moy_http.vault_reset()
+        assert app._verbs() == ("REMOVE", "PLAY"), "nobody checked it, so another copy helps nothing"
+    finally:
+        moy_http.vault_reset()

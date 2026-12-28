@@ -310,7 +310,7 @@ def test_a_sign_out_the_flash_refuses_is_said(P, T, srv, monkeypatch):  # noqa: 
         _bad(0)
     assert T.at(0)[0] == ACTIVE and s.asking == "out" and "didn't work" in s.says
     press("answer")
-    assert T.at(0)[0] == PENDING and s.asking == "told" and "access tokens" in s.says
+    assert T.at(0)[0] == PENDING and s.asking == "told" and "then Security" in s.says
     press("cancel")
     assert s.asking == "no"
 

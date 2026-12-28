@@ -83,6 +83,7 @@ def _scan(head, say):
     ui.label("Connect to Home Assistant", wrap="word", **head)
     ui.label("Scan this with your phone, then sign in to Home Assistant.", wrap="word", **say)
     ui.label("Use an account made just for this screen. Admin accounts don't work here.", wrap="word", **say)
+    ui.label("To make one: Home Assistant, Settings, People.", tone="dim", wrap="word", **say)
     ui.label("{note}", tone="danger", wrap="word", shown="note", **say)
     ui.label("{address}", tone="dim", wrap="char", **say)
     ui.label("Your phone must be on the same Wi-Fi.", tone="dim", wrap="word", **say)

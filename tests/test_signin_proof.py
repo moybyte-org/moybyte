@@ -55,6 +55,9 @@ class App:
         self.pid = pl.pid
         return N.proof_of(pl.pid)
 
+    def cart(self):
+        return next(c for c in self.ws.carts.all if c["title"] == "House")
+
     def again(self):
         was = self.pid
         self.ws.home.go_home()
@@ -120,7 +123,7 @@ def test_the_version_an_index_listed_is_signed_in_and_a_changed_one_is_not(A, T)
     assert N.proof_of(A.pid) == P_CHECKED, "what runs is what was read"
     assert A.again() == P_OTHER
     assert A.ask("state", NAME) == 0 and A.ask("get", A.srv.url + "/api/") == "refused"
-    assert "changed" in str(A.ws.notice_up)
+    assert "can't check it" in str(A.ws.notice_up)
 
 
 @pytest.mark.parametrize("how", ("one more", "in its place", "main", "left out"))
@@ -181,11 +184,84 @@ def test_an_update_signs_nobody_out_wherever_it_is_cut(A, T):  # noqa: F811
     shutil.rmtree(A.dir)
     shutil.copytree(now, A.dir)
     assert A.again() == P_CHECKED, "cut after it: the new one"
-    signin.vouched(ID)
-    assert A.again() == P_CHECKED
     shutil.rmtree(A.dir)
     shutil.copytree(old, A.dir)
-    assert A.again() == P_OTHER, "landed: the old one's time is over"
+    assert A.again() == P_OTHER, "a start found the new one: the old one's time is over"
+
+
+def _put(A, folder):
+    shutil.rmtree(A.dir)
+    shutil.copytree(folder, A.dir)
+
+
+def _version(A, tmp_path, name):  # noqa: F811
+    """Another version of the app, in a folder beside the shelf: its files."""
+    A.edit(text="-- %s\n" % name)
+    shutil.copytree(A.dir, tmp_path / name)
+    return A.files()
+
+
+def test_an_update_tried_again_or_followed_by_another_forgets_no_shelf(A, T, tmp_path):  # noqa: F811
+    v = [_version(A, tmp_path, "v%d" % k) for k in range(4)]
+    _put(A, tmp_path / "v0")
+    signin.vouch(ID, v[0])
+    for k in (1, 1, 2, 1):                      # cut before the rename, every one
+        signin.vouch(ID, v[k])
+        assert A.open() == P_CHECKED, k
+        A.ws.home.go_home()
+    _put(A, tmp_path / "v2")                    # one of them landed after all
+    assert A.open() == P_CHECKED
+    signin.vouch(ID, v[2])
+    assert A.again() == P_CHECKED
+    _put(A, tmp_path / "v0")
+    assert A.again() == P_OTHER
+
+
+def test_the_copy_that_runs_while_an_update_lands_stays_signed_in(A, T):  # noqa: F811
+    signin.vouch(ID, A.files())
+    _signed_in(T)
+    A.open()
+    T.go()
+    A.edit()
+    signin.vouch(ID, A.files())
+    signin.started(A.ws, A.pid, A.cart())       # one more start of the old one
+    assert N.proof_of(A.pid) == P_CHECKED and A.ask("state", NAME) == 1
+
+
+def test_an_app_the_flash_knows_nothing_of_is_fetched_again_for_its_sign_in(A, T):  # noqa: F811
+    """A new flash under an old card, another console's backup, a fifth app."""
+    class Inst:
+        def find(self, folder):
+            return A.cart()
+    assert pkg.again(Inst(), "house.moy")
+    signin.vouch(ID, A.files())
+    assert not pkg.again(Inst(), "house.moy") and A.open() == P_CHECKED
+    A.edit()
+    assert A.again() == P_OTHER and pkg.again(Inst(), "house.moy")
+    signin.vouch(ID, A.files())
+    assert not pkg.again(Inst(), "house.moy")
+    A.cart()["permissions"] = []
+    assert not pkg.again(Inst(), "house.moy")
+
+
+@pytest.mark.parametrize("shelf", ("asks for nothing", "gone"))
+def test_a_withdrawn_app_is_signed_out_whatever_its_folder_says(A, T, shelf):  # noqa: F811
+    class Inst:
+        def find(self, folder):
+            return None if shelf == "gone" else dict(A.cart(), permissions=[])
+
+        def consent(self):
+            return self
+
+        def revoke(self, app, on):
+            return True
+    signin.vouch(ID, A.files())
+    _signed_in(T)
+    signin.stop()
+    signin._shown[0] = None
+    pkg._mark(Inst(), "house.moy", ID, True)
+    assert [r[3] for r in signin.rows()] == [False] and signin._timer[0] is not None, "taken back at the home too"
+    assert A.open() == P_OTHER
 
 
 def test_an_install_vouches_only_for_a_signed_index(A, T):  # noqa: F811
@@ -197,7 +273,7 @@ def test_an_install_vouches_only_for_a_signed_index(A, T):  # noqa: F811
 
 
 def test_a_withdrawn_version_and_a_removed_app_are_signed_out(A, T):  # noqa: F811
-    for gone in (lambda: signin.unvouched(ID, out=True), lambda: app_secrets.forget(ID)):
+    for gone in (lambda: signin.unvouched(ID, A.ws), lambda: app_secrets.forget(ID)):
         signin.vouch(ID, A.files())
         _signed_in(T)
         assert [r[3] for r in signin.rows()] == [True]
