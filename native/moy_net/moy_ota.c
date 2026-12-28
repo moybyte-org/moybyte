@@ -730,9 +730,10 @@ typedef struct {
     uint16_t gen;
     uint8_t open;
     uint8_t keep;                   // THE POOL: the connection outlives this response
+    uint8_t sized;                  // its body ends with its `left`, whether the server closes or not
     uint8_t mode;                   // MOY_CONN_*: with host and port, the pool's key
     uint16_t port;
-    uint32_t left;                  // a kept response's body bytes still on the connection
+    uint32_t left;                  // a sized response's body bytes still on the connection
     void *conn;
     char *head;                     // the head, then the body's first bytes
     size_t cap;                     // head's bytes: MOY_HTTPC_HEAD_FIRST, doubled while one needs it
@@ -1059,7 +1060,7 @@ static int get_once(client_t *c, const char *url, const char *agent, uint32_t fl
     if (mode == MOY_CONN_TLS && !moy_conn_verifies()) {
         return -MOY_HTTPC_ETLS;
     }
-    c->keep = 0;
+    c->keep = c->sized = 0;
     c->mode = (uint8_t)mode;
     c->port = port;
     memcpy(c->host, host, sizeof(c->host));
@@ -1091,8 +1092,9 @@ static int get_once(client_t *c, const char *url, const char *agent, uint32_t fl
     c->head_n = r->head_end;
     c->rest = r->head_end;
     c->rest_n = n - r->head_end;
-    c->keep = r->keep && c->rest_n <= r->clen;
-    c->left = c->keep ? r->clen - (uint32_t)c->rest_n : 0u;
+    c->sized = r->sized && !r->coded && c->rest_n <= r->clen;
+    c->keep = r->keep && c->sized;
+    c->left = c->sized ? r->clen - (uint32_t)c->rest_n : 0u;
     return 0;
 }
 
@@ -1268,11 +1270,11 @@ static int open_with(const char *url, const char *agent, uint32_t flags, const c
 // A body read off the connection, counted against a kept response's length:
 // one that ends or fails short of it leaves the connection to be closed.
 static int body_read(client_t *c, int k) {
-    if (c->keep) {
+    if (c->sized) {
         if (k > 0 && (uint32_t)k <= c->left) {
             c->left -= (uint32_t)k;
         } else {
-            c->keep = 0;
+            c->keep = c->sized = 0;
         }
     }
     return k;
@@ -1293,7 +1295,7 @@ int moy_httpc_read(int h, void *buf, size_t n) {
         c->rest_n -= k;
         return (int)k;
     }
-    if (c->keep && n > c->left) {
+    if (c->sized && n > c->left) {
         n = c->left;
         if (n == 0) {
             return 0;                   // the body's end; the connection stays for the pool
@@ -1310,10 +1312,10 @@ int moy_httpc_read_wait(int h, void *buf, size_t n, uint32_t ms) {
     if (c == NULL) {
         return -EBADF_;
     }
-    if (c->rest_n > 0 || n == 0 || (c->keep && c->left == 0)) {
+    if (c->rest_n > 0 || n == 0 || (c->sized && c->left == 0)) {
         return moy_httpc_read(h, buf, n);
     }
-    if (c->keep && n > c->left) {
+    if (c->sized && n > c->left) {
         n = c->left;
     }
     if (n > 0x7fffffffu) {

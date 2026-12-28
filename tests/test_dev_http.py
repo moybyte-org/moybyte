@@ -7,6 +7,7 @@ go on every way out."""
 
 import errno
 import http.server
+import socket
 import threading
 
 import pytest
@@ -153,6 +154,28 @@ def test_a_stream_from_a_byte_asks_for_the_rest(ws, server, start):
     assert _drain(r) == ((200, None), BIG)
     r.close()
     assert N.count(0) == 0 and ws.leases.holders() == []
+
+
+def test_a_stream_ends_with_its_length_where_the_server_leaves_the_connection_open(ws):
+    """An HTTP/1.1 server that says nothing of the connection keeps it, and need not close it to
+    end a body whose length it gave."""
+    done = threading.Event()
+    with socket.create_server(("127.0.0.1", 0)) as at:
+        def serve():
+            c, _ = at.accept()
+            c.recv(4096)
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(BIG) + BIG)
+            left.append(not done.wait(10))
+            c.close()
+        left, t = [], threading.Thread(target=serve, daemon=True)
+        t.start()
+        pid = L.spawn("t.http")
+        r = _as(pid, lambda: dev_http.stream("http://127.0.0.1:%d/big" % at.getsockname()[1], 4096))
+        assert _drain(r) == ((200, None), BIG)
+        done.set()
+        t.join()
+        r.close()
+        assert left == [False]
 
 
 def test_a_stream_closed_part_way_gives_its_slot_and_the_radio_back(ws, server):

@@ -3406,6 +3406,12 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
                 fill_token(s, x, y + at - gap + gap / 2, room, 1, MOY_UI_T_BORDER);
         }
         int32_t cell[4] = {across ? x + at : x, across ? y : y + at, w, across ? h : hs[i]};
+        const uit_node_t *G = NODE(kids[i]);
+        if (across && G->kind == UIT_GROUP && G->lit != 1 && hs[i] < h) {   // a shorter column, as `draw_split` lays it
+            int lies = G->nbtn & GR_ALIGN ? G->nbtn & GR_ALIGN : (N->lit & SP_ALIGN) == 1;
+            cell[1] += lies == 1 ? (h - hs[i]) / 2 : lies == 2 ? h - hs[i] : 0;
+            cell[3] = lies ? hs[i] : h;
+        }
         flow_draw(e, c, s, kids[i], model, row, cell);
         at += (across ? w : hs[i]) + gap;
     }
@@ -4404,6 +4410,12 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
         moy_ui_api_at(c, x, y, w, 0x3fff);
         label_rows_m(e, c, s, g, model, row, &h, 3);
         return h;
+    case UIT_LINK:
+        if (uit_tmpl_prop(e, g, "sub") < 0)
+            break;
+        moy_ui_api_at(c, x, y, w, 0);
+        moy_ui_api_measure(c, s, MOY_UI_MEASURE_LINK2, span_of("", 0), NULL, out);
+        return out[3];
     case UIT_STEPPER:                   // a bar item's height, as its chevrons are
         moy_ui_api_at(c, x, y, w, 0);
         moy_ui_api_measure(c, s, MOY_UI_MEASURE_BUTTON, span_of("", 0), NULL, out);

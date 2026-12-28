@@ -175,8 +175,8 @@ def started(ws, pid, cart):
     """An app that has a sign-in its scripts may not use: the person is told."""
     if _N is None or not pid or PERM not in (cart.get("permissions") or ()):
         return
-    import app_perms
-    app = app_perms.app_id(cart)
+    import scheduler
+    app = scheduler.SCHED.app_id(pid, cart)
     _runs.setdefault(app, set()).add(pid)
     kind = _N.proof_of(pid)
     if kind == P_CHECKED:
