@@ -10,6 +10,7 @@ waiting as the board's face hands it over.
   PEER_ROOT    its carts folder
   PEER_LOG     a file each command it was given goes to, a line each
   PEER_TRIAL   a JSON file: the trial `update` answers from and `keep` ends
+  PEER_WHY     why its `dev` is refused, once this PC is in
   PEER_FAIL    what ssh says instead of connecting (exit 255)
 """
 
@@ -52,8 +53,8 @@ class Door:
     def out(self, text):
         self.io.write(1, text.encode())
 
-    def err(self, name, text):
-        self.io.write(2, ("%s: %s\n" % (name, text)).encode())
+    def err(self, name, text):          # a console's session has the one stream
+        self.io.write(1, ("%s: %s\n" % (name, text)).encode())
 
 
 def dev():
@@ -64,7 +65,7 @@ def dev():
     ws.carts_root = os.environ.get("PEER_ROOT", "")
     ws.carts.synced = lambda names=None: list(ws.carts.all)
     ws.system = {ssh_computers.DEV: True}
-    ssh_computers.dev_refusal = lambda _ws: None
+    ssh_computers.dev_refusal = lambda _ws: os.environ.get("PEER_WHY")
     quiet, clock = os.environ["PEER_QUIET"], os.environ["PEER_CLOCK"]
     left = [0]
 

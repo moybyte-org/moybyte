@@ -542,6 +542,13 @@ def test_no_message_says_where_the_console_is(pc, capsys):
         assert want in err and "somewhere" not in err and "192.168" not in err, err
 
 
+def test_the_console_s_own_reason_is_what_is_said(pc, capsys):
+    pc.env("PEER_WHY", "Developer access is off: Settings, Computers turns it on, at the console")
+    assert run("state") == 2
+    err = capsys.readouterr().err
+    assert "guition_p4: Developer access is off: Settings, Computers turns it on" in err, err
+
+
 def test_a_console_not_paired_says_how(pc, capsys):
     assert board.main(["tdeck", "--net", "state"]) == 2
     assert "tools/board.py tdeck pair" in capsys.readouterr().err

@@ -244,14 +244,19 @@ class Line:
 
     def _hello(self):
         end = time.time() + HELLO_S
-        head = b""
+        head = why = b""
         while time.time() < end:
-            head += self.read(1)
+            try:
+                head += self.read(1)
+            except NetRefused as exc:       # the session has one stream: a refusal is its last line
+                why = (head or why).decode("utf-8", "replace").strip()
+                raise NetRefused("%s: %s" % (self.board, why.replace("dev: ", "", 1))
+                                 if why.startswith("dev: ") else str(exc)) from None
             if head.endswith(b"\n"):
                 m = HELLO.match(head.decode("utf-8", "replace"))
                 if m:
                     return int(m.group(1)), m.group(2), m.group(3)
-                head = b""
+                why, head = head, b""
         raise Silent("%s let this PC in and said nothing for %d s" % (self.board, HELLO_S))
 
     def _pull(self, wait):
