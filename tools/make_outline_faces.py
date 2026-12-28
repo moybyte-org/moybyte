@@ -13,8 +13,7 @@ room) and Inter and Day Sans at 600 and 400 (`inter`, `inter_book`, `day`,
 `day_book`: a bitmap face's letters at twice its size, moy_text.h's
 moy_font_named). Those from the figures on go into a header of their own,
 native/moy_ui/moy_ui_faces.h, so an image without the toolkit carries none of
-them, and Day Sans's into no S3's (`BIG`): what such a board draws at twice its
-size in that family is its bitmap face's letters. A glyph a byte, Latin-1 (0x20-0x7E, 0xA0-0xFF; a codepoint past it draws as `?`): its
+them. A glyph a byte, Latin-1 (0x20-0x7E, 0xA0-0xFF; a codepoint past it draws as `?`): its
 advance and its outline as a program of bytes (`_program`), and the kerning
 pairs between ASCII's inked glyphs, HarfBuzz's (Pillow's raqm layout) at the
 em, as make_font asks at its sizes. The program is TrueType's own glyph
@@ -48,7 +47,6 @@ FACES = (("sans", "atkinson", 500, None), ("sans_bold", "atkinson", 700, None),
          ("inter", "inter", 600, None), ("inter_book", "inter", 400, None),
          ("day", "daysans", 600, None), ("day_book", "daysans", 400, None))
 UI = 3                      # the toolkit's, from this one on
-BIG = ("day", "day_book")   # in the images of big glass and the browser's
 LETTERS = ("inter", "inter_book", "day", "day_book")    # drawn a letter at a time at a bitmap face's places: no kerning, and the
                             # optical size of text
 CHARS = list(range(0x20, 0x7F)) + list(range(0xA0, 0x100))
@@ -186,8 +184,6 @@ def _header(faces, most):
     table = []
     for name, (upm, asc, desc, glyphs, data, kerns, _npts, _nends) in faces:
         u = name.upper()
-        if name in BIG:
-            out.append("#ifndef CONFIG_IDF_TARGET_ESP32S3")
         out.append("static const uint8_t PF_%s_DATA[] = {" % u)
         out.append(_rows(data, 16))
         out.append("};")
@@ -208,14 +204,9 @@ def _header(faces, most):
             out.append(_rows([k[2] for k in kerns]))
             out.append("};")
             kern = "PF_%s_KERN_AT, PF_%s_KERN_B, PF_%s_KERN_DX" % (u, u, u)
-        if name in BIG:
-            out.append("#endif")
         out.append("")
         table.append("    {%d, %d, %d, PF_%s_RECS, PF_%s_DATA, %s},"
                      % (upm, asc, desc, u, u, kern))
-        if name in BIG:
-            table[-1:] = ["#ifndef CONFIG_IDF_TARGET_ESP32S3", table[-1], "#else",
-                          "    {0, 0, 0, NULL, NULL, NULL, NULL, NULL},", "#endif"]
     if most:
         out.append("// The most points and contours one glyph has, across every face of both headers.")
         out.append("#define PF_MOST_POINTS %d" % most[0])

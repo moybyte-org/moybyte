@@ -357,8 +357,7 @@ static const moy_path_face_t *face_of(int face, int size) {
     }
     if (face >= MOY_PATH_FIGURES) {
         const moy_path_face_t *lent = moy_path_ui;
-        lent = lent == NULL ? NULL : lent + (face - MOY_PATH_FIGURES);
-        return lent == NULL || lent->glyphs == NULL ? NULL : lent;
+        return lent == NULL ? NULL : lent + (face - MOY_PATH_FIGURES);
     }
     return &PF_FACES[face];
 }
