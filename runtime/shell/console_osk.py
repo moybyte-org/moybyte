@@ -252,10 +252,17 @@ class Osk:
 
     def _clear(self, run):
         """Whether the picture of the game `run` stands whole above the
-        keyboard (`FullscreenStackWM.viewport` puts it there)."""
+        keyboard: full screen `FullscreenStackWM.viewport` puts it there, in
+        a desk window it is where the window is."""
         cv = self.ws.sys_canvas
         view = run.view
-        return cv.h - self._own_height(cv.h) >= (view[1] if view else run.canvas.h)
+        room = cv.h - self._own_height(cv.h)
+        h = view[1] if view else run.canvas.h
+        wm = self.ws.wm
+        if wm.game_in_window():
+            _x, y, scale = wm.viewport()
+            return y + h * scale <= room
+        return room >= h
 
     def can_raise(self):
         """Whether the pause card offers it: over a game a finger plays, not

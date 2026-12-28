@@ -964,6 +964,20 @@ def test_a_game_that_types_stands_above_the_keyboard(tmp_path, size, diag, scale
     assert _game_rect(ws)[2] == min(size[0] // 320, size[1] // 240) * 320
 
 
+def test_a_game_in_a_window_has_the_keyboard_only_clear_of_it(tmp_path):
+    """In a desk window the keyboard moves nothing: it waits where it would
+    lie over the window, and shows where the window stands above it."""
+    for size, diag, clear in (((1024, 600), 7.0, False), ((800, 1280), 10.1, True)):
+        ws, drv = _blitz_on(tmp_path / str(size[0]), size, diag, False)
+        assert ws.osk.shown and not ws.wm.game_in_window()
+        ws.wm.full_key()
+        _frames(ws, drv, 6)
+        assert ws.wm.game_in_window()
+        x, y, w, h = _game_rect(ws)
+        assert (y + h <= size[1] - ws.osk._own_height(size[1])) == clear
+        assert ws.osk.shown == clear
+
+
 def test_a_sideways_game_over_the_keyboard_keeps_a_whole_step_on_a_canvas_with_sixteenths(tmp_path):
     """The P4s'. An upright glass the keyboard takes nothing of the game's room
     from keeps its sixteenths."""
