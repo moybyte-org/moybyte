@@ -433,6 +433,8 @@ def build_carts(system_carts_dir, fixtures=False, lua_key=None):
             cart["junior"] = vendor(man)["junior"]
         if "world" in vendor(man):              # the 2D event world as it sets it up
             cart["world"] = vendor(man)["world"]
+        if "pause" in vendor(man):              # where its touch pause stands
+            cart["pause"] = vendor(man)["pause"]
         if "input" in man:                # #42 Thread 3 input-kind hint, optional
             cart["input"] = man["input"]
         if man.get("extensions"):         # the extensions it requires (SPEC.md 10)
