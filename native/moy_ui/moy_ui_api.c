@@ -5451,17 +5451,21 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
     return cur < count ? cur : count - 1;
 }
 
+// How tall a link of two lines stands.
+static int value2_h(const moy_ui_ctx_t *c) {
+    int rh = moy_ui_row2_h(c->fs, mua_ground_of(c) | (c->tap ? MOY_UI_TAP : 0));
+    int least = c->large ? MOY_UI_LARGE_ROW2 * large_unit(c) : 0;
+    if (c->tap && least < MOY_UI_TAP_ROW) {
+        least = MOY_UI_TAP_ROW;
+    }
+    return rh > least ? rh : least;
+}
+
 int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label,
                       const moy_ui_row2_t *two, const moy_ui_over_t *o) {
     o = mua_over(o);
     int pflags = mua_ground_of(c) | (c->tap ? MOY_UI_TAP : 0);
-    int rh = moy_ui_row2_h(c->fs, pflags);
-    if (c->tap && rh < MOY_UI_TAP_ROW) {
-        rh = MOY_UI_TAP_ROW;
-    }
-    if (c->large && rh < MOY_UI_LARGE_ROW2 * large_unit(c)) {
-        rh = MOY_UI_LARGE_ROW2 * large_unit(c);
-    }
+    int rh = value2_h(c);
     int stacked;
     moy_ui_box_t b = mua_place(c, rh, &stacked);
     int st = mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label);
@@ -5651,6 +5655,9 @@ int moy_ui_api_measure(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui
         w = button_w(c, s, text) + 2 * reach;
     } else if (kind == MOY_UI_MEASURE_PROGRESS) {
         h = moy_ui_vrow_tall_h(c->cls, c->fs);
+        w = r.w;
+    } else if (kind == MOY_UI_MEASURE_LINK2) {
+        h = value2_h(c);
         w = r.w;
     } else if (kind == MOY_UI_MEASURE_LINK || kind == MOY_UI_MEASURE_SEG) {
         moy_ui_span_t label = text, value = {text.p, 0};
