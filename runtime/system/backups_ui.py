@@ -139,23 +139,27 @@ def _some(n, what):
     return "%d %s%s" % (n, what, "" if n == 1 else "s")
 
 
-def asked(games, everything, own, free, secs=(0, 0)):
+def asked(games, everything, own, free, secs=(0, 0), many=(False, False)):
     """What was found, as the question: `everything` and `own` bytes, the
     person's files among them, with `free` in the store (None: not known),
     and `secs`, about how long all of it and the games alone take (0: not
-    known). The choice in focus is all of it, up to LONG_S."""
+    known) and whether each is more files than a backup holds (`many`). The
+    choice in focus is all of it, up to LONG_S."""
     s.title = "Back up %d game%s?" % (games, "" if games == 1 else "s")
-    fits = lambda n: n < MOST and (free is None or n <= free)
+    room = lambda n: n < MOST and (free is None or n <= free)
+    whole, part = room(everything) and not many[0], room(everything - own) and not many[1]
     few = everything - own
-    line = lambda what, n, t: "%s %s%s." % (what, size_words(n), ", " + time_words(t) if t > 0 else "")
-    s.l0 = line("With your files:" if own else "It takes", everything, secs[0])
-    s.l2 = line("Only the games:", few, secs[1]) if own else ""
+    line = lambda what, n, t, over: "%s %s." % (what, "more files than a backup holds" if over else
+                                                size_words(n) + (", " + time_words(t) if t > 0 else ""))
+    s.l0 = line("With your files:" if own else "It takes" if not many[0] else "These are", everything,
+                secs[0], many[0])
+    s.l2 = line("Only the games:", few, secs[1], many[1]) if own else ""
     s.l1 = "" if free is None else "Free: %s." % size_words(max(0, free))
-    s.all_word = ("With my files" if own else "Back up") if fits(everything) else ""
-    s.games_word = "Only the games" if own and fits(few) else ""
-    if not s.all_word and not s.games_word:
+    s.all_word = ("With my files" if own else "Back up") if whole else ""
+    s.games_word = "Only the games" if own and part else ""
+    if not s.all_word and not s.games_word and not (many[0] and many[1]):
         s.l1 = "Not enough room: %s free." % size_words(max(0, free or 0))
-    s.whole = whole = fits(everything) and (not own or secs[0] <= LONG_S)
+    s.whole = whole = whole and (not own or secs[0] <= LONG_S)
     s.view = "ask"
     ui.focus("everything" if whole else "games" if s.games_word else "back")
 
@@ -299,7 +303,7 @@ class BackupsPage:
         free = self._ctx.install.free()
         job = self.job
         asked(job.games(), job.need(), job.own, None if free is None else free[0],
-              (job.seconds(), job.seconds(False)))
+              (job.seconds(), job.seconds(False)), (job.too_many(), job.too_many(False)))
 
     def _pump(self):
         """SLICE_MS of the job; its end is the question's words or the list."""

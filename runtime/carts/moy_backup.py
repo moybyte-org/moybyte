@@ -114,7 +114,7 @@ def member_steps(root, out):
         out.append(carts + "/" + name)
     try:
         files = [FILES_DIR + "/" + n for n in sorted(_names(_sibling_path(root, FILES_DIR)))
-                 if n != BACKUPS]
+                 if n.lower() != BACKUPS.lower()]
     except OSError:
         files = [FILES_DIR]           # the packer says that it would not list
     out += files

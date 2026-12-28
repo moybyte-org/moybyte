@@ -152,6 +152,20 @@ def test_the_choice_in_focus_is_never_an_hour(ws, secs, first, words):
         assert _s(ws, name).endswith(", %s." % w if w else "MB."), _s(ws, name)
 
 
+@pytest.mark.parametrize("own, many, words, choice", [
+    (590 << 20, (True, False), ("With your files: more files than a backup holds.", "Only the games: 10.0 MB."), "games"),
+    (590 << 20, (True, True), ("With your files: more files than a backup holds.",
+                               "Only the games: more files than a backup holds."), "back"),
+    (0, (True, True), ("These are more files than a backup holds.", ""), "back")])
+def test_more_than_a_backup_holds_is_said_and_not_offered(ws, own, many, words, choice):
+    import backups_ui
+    _page(ws)._say(lambda: backups_ui.asked(4, 600 << 20, own, 3 << 30, (0, 0), many))
+    ws.mark_dirty()
+    ws.frame(1 / 30)
+    assert (_s(ws, "l0"), _s(ws, "l2")) == words and _s(ws, "l1") == "Free: 3.0 GB."
+    assert _s(ws, "all_word") == "" and _focused(ws) == choice
+
+
 def test_the_look_times_the_store_and_leaves_nothing(ws):
     _press(ws, "now")
     _until(ws, "ask")

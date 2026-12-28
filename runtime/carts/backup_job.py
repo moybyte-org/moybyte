@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   Backup       a backup a person asks for, a piece a step
+#   _stored      the names an archive holds
 #   backups      the archives in Backups/, as the page lists them
 """A backup of the store made while the console runs on (Settings' Backups
 page, runtime/system/backups_ui.py): moy_backup.archive's archive, byte for
@@ -18,9 +19,10 @@ import struct
 from binascii import crc32
 
 import moy_backup as _mb
+import moy_seed
 from moy_fs import _exists, _mkdir, _read, _remove
 from moy_fs import _native as _store
-from moy_store_base import CARTS_DIR, FILES_DIR, _is_dir, _names, _sibling_path, missing
+from moy_store_base import CART_EXT, CARTS_DIR, FILES_DIR, _is_dir, _names, _sibling_path, missing
 from ticks import _ticks_ms, _ticks_diff
 
 _skip = _store.skip
@@ -29,6 +31,57 @@ PROBE = 16                      # the pieces that time the store
 DEPTH = 6                       # moy_pack.c's
 EACH = 128                      # an entry's two headers beside its name, for the room
 RESERVE = 256 * 1024            # what a backup leaves the store
+# What an archive may hold, written and read back: a restore keeps the list of it
+# in memory, some 250 bytes a file.
+MOST = 8192                     # its files
+LIST = 1 << 20                  # the bytes of its list of them
+ROW = 46                        # ...of one row beside its name
+PATH_MAX = 512
+CARTS = "carts"                 # the carts folder's name in an archive
+
+
+def _stored(raw):
+    """The path under the store's folder that an archive's entry name says, or
+    None for one no archive holds: what the store has no such place for, and
+    what a card or another console would take for another name or not at all."""
+    try:
+        name = str(raw, "utf-8")
+    except ValueError:
+        return None
+    if not name.startswith(_mb.TOP + "/") or len(raw) > PATH_MAX \
+            or any(ord(c) < 32 or ord(c) == 127 or c in '\\"*:<>?|' for c in name):
+        return None
+    rel = name[len(_mb.TOP) + 1:]
+    parts = rel.split("/")
+    if not all(p and p[-1] not in ". " and not _skip(p, True) and len(p.encode()) <= 255
+               and not _short_name(p) for p in parts):
+        return None
+    if parts[-1] != "manifest.json" and parts[-1].lower() == "manifest.json":
+        return None
+    if parts[0] == FILES_DIR:
+        ok = 1 < len(parts) <= DEPTH + 3 and parts[1].lower() != _mb.BACKUPS.lower()
+    elif parts[0] in (CARTS, _mb.APPS_DIR):
+        # their folders are plain letters, as the store names them: FAT folds the others' case
+        cart = parts[0] == CARTS
+        ok = 2 < len(parts) <= DEPTH + (3 if cart else 2) and all(ord(c) < 127 for c in parts[1]) \
+            and (not cart or parts[1].endswith(CART_EXT) and len(parts[1]) > len(CART_EXT))
+    else:
+        ok = rel in (_mb.MANIFEST, _mb.RECORD, moy_seed.STORE_VER_NAME)
+    return rel if ok else None
+
+
+def _held(rel):
+    """Whether an archive may hold the store's file `rel`."""
+    return _stored((_mb.TOP + "/" + rel).encode()) is not None
+
+
+def _short_name(p):
+    """Whether FAT may take `p` for another file's short name: MOYBYT~1.MOY,
+    and from the sixth of a kind on a hash, MO~CD7F.MOY."""
+    stem, _, ext = p.partition(".")
+    at = stem.rfind("~")
+    return at > 0 and len(stem) <= 8 and len(ext) <= 3 and "." not in ext and at + 1 < len(stem) \
+        and all(c in "0123456789abcdefABCDEF" for c in stem[at + 1:])
 
 
 class Changed(OSError):
@@ -100,6 +153,16 @@ class Backup:
     def percent(self):
         return min(100, self.done * 50 // self.total) if self.total else 100
 
+    def too_many(self, files=True):
+        """Whether it is more files than an archive holds, with the person's
+        among them or without."""
+        n = size = 0
+        for rel, _size in self.items:
+            if files or not rel.startswith(FILES_DIR + "/"):
+                n += 1
+                size += ROW + len(_mb.TOP) + 1 + len(rel.encode())
+        return n >= MOST or size + PATH_MAX > LIST
+
     def _lost(self, rel, exc):
         """What would not read is named; what is gone is nothing to copy."""
         if not missing(exc):
@@ -110,10 +173,15 @@ class Backup:
         yield
         tops = []
         yield from _mb.member_steps(self.root, tops)
+        low = set()
         for rel in tops:
             yield
             if rel == _mb.MANIFEST or (not self.files and rel.startswith(FILES_DIR)):
                 continue
+            if rel.lower() in low:
+                self.unread.append(_mb.TOP + "/" + rel)
+                continue
+            low.add(rel.lower())
             path = self.base + "/" + rel
             try:
                 size = os.stat(path)[6]
@@ -125,6 +193,11 @@ class Backup:
                 self._lost(rel, exc)
 
     def _add(self, rel, size):
+        if len(self.items) > MOST:              # `too_many`: no more of its names in memory
+            return
+        if not _held(rel):
+            self.unread.append(_mb.TOP + "/" + rel)     # no restore would take it
+            return
         self.items.append((rel, size))
         self.total += size
         if rel.startswith(FILES_DIR + "/"):
@@ -136,15 +209,22 @@ class Backup:
         except (OSError, ValueError) as exc:        # a name that is not text: a damaged folder
             self._lost(rel, exc)
             return
+        low = set()
         for name, is_dir, size in names:
             if _skip(name, True):
                 continue
             r = rel + "/" + name
+            if name.lower() in low or not is_dir and not _held(r):  # a card takes the two for one
+                self.unread.append(_mb.TOP + "/" + r)
+                continue
+            low.add(name.lower())
             if not is_dir:
                 self._add(r, size if size >= 0 else os.stat(self.base + "/" + r)[6])
             elif depth < DEPTH:
                 yield
                 yield from self._walk(r, depth + 1)
+            else:
+                self.unread.append(_mb.TOP + "/" + r)
 
     def write(self):
         """The archive, written beside its place and named once it is whole."""
