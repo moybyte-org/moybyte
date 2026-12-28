@@ -966,6 +966,7 @@ class Consent:
         self._changed = changed       # (aid) -> None: an app's permissions changed (`regrant`)
         self._ram = _Rows(None)       # each app's record, by app id
         self._read = False            # whether `_ram` holds the store's records
+        self.lets_go = 0              # how often records were forgotten since the start
 
     def check(self, cart, install=False):
         """`check` for `cart` on this console: at launch under its record
@@ -1139,6 +1140,7 @@ class Consent:
     def forget_steps(self, *aids):
         """`forget` of every app id in `aids`, the records written once and
         that write stepped (`yield from` it)."""
+        self.lets_go += 1
         d = self._all()
         if [aid for aid in aids if d.pop(aid, None) is not None]:
             yield from self._put_steps(d)
