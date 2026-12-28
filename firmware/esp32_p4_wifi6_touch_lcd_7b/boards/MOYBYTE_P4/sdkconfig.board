@@ -200,9 +200,9 @@ CONFIG_WIFI_RMT_TX_BA_WIN=32
 # knob is upstream's own fix and its help text names this target ("preserves
 # scarce internal RAM on targets where GDMA can reach PSRAM through cache
 # (e.g. ESP32-P4)"). Upstream's EHM-250 warns it breaks SDIO TX DMA alignment
-# at a 128B L2 cache line; this board's line is 64B (CACHE_L2_CACHE_LINE_64B
-# above is IDF's default here), so the trigger is absent -- re-check that
-# issue before ever moving the line size.
+# at a 128B L2 cache line, which this image is linked for and a game's start
+# has (native/moy_kernel/moy_l2.h): tools/patch_hosted_rx_psram.py puts each
+# buffer and each block of its pools on that line.
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 
 # ESP-Hosted's six tasks (the SDIO read, write and receive, the RPC's two)
