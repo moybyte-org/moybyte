@@ -676,6 +676,39 @@ def test_home_comes_back_over_paint_on_a_small_console(tmp_path):
         a.home.close()
 
 
+def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
+    """What Home has no room for there stands under House's lists, as rows, and a room's light has a
+    row of its own height."""
+    import try_moyhome
+    from runtime import host_app
+    a = Hand.__new__(Hand)
+    a.ws, a.home = try_moyhome.console("320x240", font_scale=1, save_dir=str(tmp_path))
+    a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
+    try:
+        a.frames(60)
+        a.tap(230, 47)
+        a.frames(20)
+        assert _title() == "House"
+        a.tap(60, 208)
+        a.frames(20)
+        assert _title() == "Bedroom", "under what plays, which keeps its place"
+        a.tap(39, 14)
+        a.frames(20)
+        assert _title() == "House"
+        for _ in range(24):
+            for y in range(225, 165, -10):
+                (a.drv.touch if y == 225 else a.drv.touch_drag)(30, y)
+                a.frames()
+            a.drv.touch_up()
+            a.frames(4)
+        a.tap(160, 187)
+        a.frames(10)
+        assert ws.wm.top_kind() == "artwork"
+    finally:
+        ws.spine.exit()
+        a.home.close()
+
+
 def test_home_comes_back_over_paint_whose_window_stays(tmp_path):
     """On a panel's desk Paint has a window of its own, and Home is not told that it is under it."""
     import try_moyhome

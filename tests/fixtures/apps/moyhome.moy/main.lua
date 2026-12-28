@@ -489,7 +489,8 @@ end
 
 -- House: what plays and what else is no list keeps its place, in reach, and the
 -- lists scroll as one page, each shown to its last row: under it, or on a wide
--- screen beside it.
+-- screen beside it. Where they would take the lists' room, those that a list's
+-- row can say (`row`) are a last list there.
 local function house(taken)
     local w, h = room_of(taken)
     local stay, lists = {}, {}
@@ -502,13 +503,29 @@ local function house(taken)
     end
     local wide = #lists > 0 and w >= 460 and w > h
     local cw = (wide and (w - GAP) // 2 or w) - GAP
+    local high, more = 0, {}
+    for _, id in ipairs(stay) do
+        local _, least = least_of(id)
+        high = high + least + GAP
+    end
+    if #lists > 0 and high > (wide and h or h * 3 // 5) then
+        local kept = {}
+        for _, id in ipairs(stay) do
+            local to = PARTS[id].row and more or kept
+            to[#to + 1] = id
+        end
+        stay = kept
+    end
     local function page()
         ui.scroll("lists", function()
             for i, id in ipairs(lists) do
                 if i > 1 then ui.row("air" .. i, { pad = 4 }, function() ui.label("", { face = "caption" }) end) end
                 ui.group("", { size = "large", pad = 4 }, function() ui.label(PARTS[id].name, { face = "caption", tag = true, tone = "dim" }) end)
-                ui.group("", { look = "card", size = "large" }, function() PARTS[id].build(w, h, have) end)
+                ui.group("", { look = "card", size = "large" }, function() PARTS[id].build(cw, h, have) end)
             end
+            if #more == 0 then return end
+            ui.row("air0", { pad = 4 }, function() ui.label("", { face = "caption" }) end)
+            ui.group("", { look = "card", size = "large" }, function() for _, id in ipairs(more) do PARTS[id].row() end end)
         end)
     end
     if #stay == 0 then return page() end
