@@ -312,6 +312,16 @@ static moy_cat_json_t vfield(const char *man, const char *end, const char *key) 
     return field(v.v, v.e, key);
 }
 
+// One of those whose value begins with `kind`: any other is as absent, since
+// what reads the entry goes through it as that kind.
+static moy_cat_json_t vkind(const char *man, const char *end, const char *key, char kind) {
+    moy_cat_json_t f = vfield(man, end, key);
+    if (f.v != NULL && *f.v != kind) {
+        f.v = f.e = NULL;
+    }
+    return f;
+}
+
 // A cart id as SPEC.md 3.1 spells it (moy_store_base.is_cart_id): two parts
 // of a-z, 0-9 and _ joined by one dot.
 static int is_cart_id(const char *s, size_t n) {
@@ -1133,15 +1143,15 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
 
     e->title = field(man, mend, "title");
     e->author = field(man, mend, "author");
-    e->type = vfield(man, mend, "type");
+    e->type = vkind(man, mend, "type", '"');
     e->fps = field(man, mend, "fps");
     e->palette = field(man, mend, "palette");
     e->extensions = field(man, mend, "extensions");
     e->edit = vfield(man, mend, "edit");
-    e->permissions = vfield(man, mend, "permissions");
-    e->required = vfield(man, mend, "required");
+    e->permissions = vkind(man, mend, "permissions", '[');
+    e->required = vkind(man, mend, "required", '[');
     e->handles = vfield(man, mend, "handles");
-    e->receives = vfield(man, mend, "receives");
+    e->receives = vkind(man, mend, "receives", '[');
     e->entries = vfield(man, mend, "entries");
     e->achievements = vfield(man, mend, "achievements");
     e->pictures = vfield(man, mend, "pictures");

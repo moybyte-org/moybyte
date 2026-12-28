@@ -55,6 +55,7 @@
 #include "moy_load.h"
 #include "moy_pack.h"
 #include "moy_seed.h"
+#include "moy_gone.h"
 #include "moy_shelf.h"
 #include "moy_removed.h"
 #include "moy_plog.h"
@@ -1614,6 +1615,16 @@ static mp_obj_t mod_shelf_take(mp_obj_t root, mp_obj_t folder) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_shelf_take_obj, mod_shelf_take);
 
+// shelf_gone(cart) -- the cart folder at `cart` is about to be deleted (moy_gone.h's THE DELETED).
+static mp_obj_t mod_shelf_gone(mp_obj_t cart) {
+    const char *p = path_arg(cart);
+    GUARD_BEGIN
+    moy_gone_note(p);
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_shelf_gone_obj, mod_shelf_gone);
+
 // shelf_written(root, folder) -> the folder of the files that cart wrote.
 static mp_obj_t mod_shelf_written(mp_obj_t root, mp_obj_t folder) {
     const char *r = path_arg(root), *f = mp_obj_str_get_str(folder);
@@ -2260,6 +2271,18 @@ static mp_obj_t mod_pmem_tidy(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_pmem_tidy_obj, mod_pmem_tidy);
 
+// pmem_settle(path): the newest saves under `path` put in their files, which
+// a copy of them then holds.
+static mp_obj_t mod_pmem_settle(mp_obj_t path) {
+    const char *p = path_arg(path);
+    GUARD_BEGIN
+    table_sync(0);
+    moy_pmem_settle(p);
+    GUARD_END
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_pmem_settle_obj, mod_pmem_settle);
+
 static mp_obj_t mod_pmem_log(size_t n_args, const mp_obj_t *args) {
     moy_plog_stats_t st;
     moy_store_lock();
@@ -2542,6 +2565,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_busy), MP_ROM_PTR(&mod_save_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pmem_settle), MP_ROM_PTR(&mod_pmem_settle_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_log), MP_ROM_PTR(&mod_pmem_log_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_stats), MP_ROM_PTR(&mod_save_stats_obj) },
     #if defined(MOY_STORE_TASK)
@@ -2597,6 +2621,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_shelf_without), MP_ROM_PTR(&mod_shelf_without_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_remove), MP_ROM_PTR(&mod_shelf_remove_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_take), MP_ROM_PTR(&mod_shelf_take_obj) },
+    { MP_ROM_QSTR(MP_QSTR_shelf_gone), MP_ROM_PTR(&mod_shelf_gone_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_written), MP_ROM_PTR(&mod_shelf_written_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_find), MP_ROM_PTR(&mod_shelf_find_obj) },
     { MP_ROM_QSTR(MP_QSTR_removed_load), MP_ROM_PTR(&mod_removed_load_obj) },

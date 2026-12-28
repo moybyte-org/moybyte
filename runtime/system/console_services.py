@@ -53,6 +53,7 @@ SSH_NEEDS = "It needs the console password: turning it on asks for one."
 WEB_LINE = "The console's carts in a browser on your network."
 APP_LINE = "Keeps %s working with its window closed."
 BOARD_LINE = "Runs on the board, keeping %s working with no page open."
+BOARD_UNASKED = "Nobody has said yes to it yet. Turn it on to let it run."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
 BOARD_SSH_LINE = "The board's shell from a computer on your network."
 CONSOLE_LINE = "Runs on the console, whose Settings turn it on and off."
@@ -159,12 +160,16 @@ def listed(ws):
         app = app_perms.app_id(cart)
         no = _sched.board_refused(app)
         board = no or _sched.board_takes(cart)
+        unasked = _unasked(ws, cart)
+        if unasked and _sched.SCHED.choice(name) is None and not _running(name, cart):
+            on = False                      # it waits for a yes (a Zero: zero_svc.asked)
         # a console's (it names no budget): its own switch, not this page's
         fixed = _sched.on_board_now(cart) and _sched.BOARD_BUDGET is None
         rows.append({"id": APP + name, "group": APPS, "title": title,
                      "line": CONSOLE_LINE if fixed else (BOARD_LINE if board else APP_LINE) % title,
                      "need": (_sched.NO_MEMORY % title + "." if no
-                              else APP_UNASKED if not board and _unasked(ws, cart) else ""),
+                              else "" if not unasked else APP_UNASKED if not board
+                              else BOARD_UNASKED if not on else ""),
                      "ram": "" if no else _ram(app) if board else _state(name),
                      "fixed": fixed, "on": bool(on) or fixed})
     return rows

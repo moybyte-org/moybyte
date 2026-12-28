@@ -1,8 +1,9 @@
 # LETTER BLITZ
 # The FIND box shows a letter: pop the tank that wears it!
 # Tap the tank, or press its letter on the keyboard, and
-# your turret turns, aims and fires. A wrong pick only makes
-# it reload. There is no game over.
+# your turret turns, aims and fires. On a gamepad the arrows
+# choose a tank and A shoots it. A wrong pick only makes the
+# turret reload. There is no game over.
 #
 # Every 10 finds plays a fanfare. Every 26th find brings a
 # BOSS that takes 3 hits. Every 4th pop you draw the letter
@@ -10,7 +11,7 @@
 # best streak to sign the record board.
 #
 # Each letter has its own musical note, so you learn the
-# letters by ear too. The X in the top corner quits.
+# letters by ear too.
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -37,6 +38,9 @@ TURRET_X = 160
 TURRET_Y = 224
 # right, left, down, up
 WAYS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+# a gamepad's arrows, and their ways
+ARROWS = (("right", 1, 0), ("left", -1, 0),
+          ("down", 0, 1), ("up", 0, -1))
 BODY_COLORS = ("green", "blue", "orange", "indigo", "pink")
 RAINBOW = ("red", "orange", "yellow",
            "green", "blue", "pink")
@@ -64,6 +68,7 @@ BOSS_HP = 3
 TRACE_EVERY = 4     # pops
 TRACE_TIME = 10
 CHEER_TIME = 1.2    # GREAT! at its end
+DOT_TIME = 0.14     # it draws itself
 RECORD_STREAK = 3   # shortest record
 RECORD_TIME = 25    # then it saves
 
@@ -79,12 +84,6 @@ KEYS_X = 41
 KEYS_Y = 118
 KEY_W = 34
 KEY_H = 26
-
-# the X button that quits, top right
-EXIT_X = W - 19
-EXIT_Y = 3
-EXIT_W = 16
-EXIT_H = 14
 
 arena = None   # floor and bricks layer
 pictures = {}  # letter pictures, kept
@@ -212,6 +211,7 @@ class Trace:
         self.strokes = []  # lines drawn
         self.covered = set()  # dots hit
         self.held = False  # finger down?
+        self.wait = 0.5  # to its next dot
         self.cheered = False
         dots = 0
         for row in GLYPHS[letter]:
@@ -225,6 +225,7 @@ def _init():
     global flight, reload, freeze, pops
     global found, streak, best_streak
     global initials, arena_dirty, mood
+    global on_pad, chosen, pad_key
     global sparks, rings, melody, rising, banner
     # a typing game: every letter key reaches keyp()
     textmode(True)
@@ -246,6 +247,9 @@ def _init():
         tanks.append(Tank(letter))
     boss = None
     ask(any_tank_letter(), 0)
+    on_pad = False  # a gamepad plays
+    chosen = None  # the tank it chose
+    pad_key = 0    # and record key
     aiming = None  # tank it turns to
     shot = None    # tank it shot at
     flight = 0     # the shot's time
@@ -287,9 +291,7 @@ def _draw():
 def update_play(dt):
     global freeze, reload
     tap = touch()
-    if tapped_exit(tap):
-        quit()
-        return
+    target = steer()
     if freeze > 0:
         # a hit stops the world a moment
         freeze -= dt
@@ -302,7 +304,7 @@ def update_play(dt):
     if shot:
         fly_shot(dt)
     elif not aiming and reload <= 0:
-        tank = picked_tank(tap)
+        tank = picked_tank(tap) or target
         if tank:
             pick(tank)
 
@@ -310,11 +312,13 @@ def picked_tank(tap):
     # the tank tapped, or the one whose
     # letter was typed; None if neither
     if tap and tap[2]:
+        put_pad_away()
         tank = tank_at(tap[0], tap[1])
         if tank:
             return tank
     code = keyp()
     if code and 32 <= code <= 126:
+        put_pad_away()
         letter = chr(code).upper()
         for tank in tanks:
             if tank.letter == letter:
@@ -329,6 +333,61 @@ def tank_at(x, y):
         if dx * dx + dy * dy <= reach ** 2:
             return tank
     return None
+
+# ---- the gamepad ----
+
+def steer():
+    # the arrows choose a tank, and A
+    # says to shoot it
+    global on_pad, chosen
+    for name, dx, dy in ARROWS:
+        if btnp(name):
+            on_pad = True
+            chosen = tank_toward(dx, dy)
+    if btnp("a"):
+        if chosen:
+            return chosen
+        # the first press only chooses
+        on_pad = True
+        chosen = nearest_tank(TURRET_X, TURRET_Y)
+    return None
+
+def tank_toward(dx, dy):
+    # the nearest tank that way from the chosen one. One a
+    # little to the side counts as further away.
+    x = TURRET_X
+    y = TURRET_Y
+    if chosen:
+        x = chosen.x
+        y = chosen.y
+    best = chosen
+    best_far = 9999
+    for tank in tanks:
+        ahead = (tank.x - x) * dx + (tank.y - y) * dy
+        side = abs((tank.x - x) * dy) + abs((tank.y - y) * dx)
+        far = ahead + side * 2
+        if tank != chosen and ahead > 0 and far < best_far:
+            best = tank
+            best_far = far
+    return best or nearest_tank(x, y)
+
+def nearest_tank(x, y):
+    best = None
+    best_far = 0
+    for tank in tanks:
+        far = abs(tank.x - x) + abs(tank.y - y)
+        if best is None or far < best_far:
+            best = tank
+            best_far = far
+    return best
+
+def put_pad_away():
+    # a finger or a key plays now
+    global on_pad, chosen
+    on_pad = False
+    chosen = None
+
+# ---- a pick ----
 
 def pick(tank):
     global aiming, reload, streak
@@ -378,7 +437,7 @@ def fly_shot(dt):
 
 def pop(tank):
     # a right pick: the jackpot!
-    global streak, pops, freeze
+    global streak, pops, freeze, chosen
     letter = tank.letter
     streak += 1
     pops += 1
@@ -403,6 +462,8 @@ def pop(tank):
     tank.letter = new_letter(others)
     tank.place()
     tank.flinch = 0
+    if chosen == tank:
+        chosen = nearest_tank(x, y)
     add_ring(tank.x, tank.y, 2, 0.3)
     ask(any_tank_letter(), 1)
     new_maze = pops % TRACE_EVERY == 0
@@ -606,7 +667,7 @@ def hit_boss():
         play(0.18, n * 2, 0.25)
 
 def beat_boss():
-    global boss, freeze, streak
+    global boss, freeze, streak, chosen
     x = boss.x
     y = boss.y
     rainbow(x, y, 5)
@@ -625,6 +686,8 @@ def beat_boss():
     play(0.69, 783.99, 0.25)
     freeze = 0.2
     tanks.remove(boss)
+    if chosen == boss:
+        chosen = nearest_tank(x, y)
     boss = None
     streak += 1
     count_find()
@@ -645,6 +708,8 @@ def update_trace(dt):
     trace.time -= dt
     if trace.time > CHEER_TIME:
         follow_finger()
+        if on_pad:
+            draw_itself(dt)
     elif not trace.cheered:
         # it always ends in a cheer: no drawing is wrong
         trace.cheered = True
@@ -663,6 +728,7 @@ def follow_finger():
     trace.held = down
     if not down:
         return
+    put_pad_away()
     x = int(tap[0])
     y = int(tap[1])
     if not was_down:
@@ -676,14 +742,45 @@ def follow_finger():
             return
     dot = ink_dot(x, y)
     stroke.append((x, y, dot >= 0))
-    covered = trace.covered
-    if dot >= 0 and dot not in covered:
-        covered.add(dot)
-        # each new dot: a note higher
-        n = min(len(covered), 24)
-        beep(330 * 2 ** (n / 12), 0.05)
-        if len(covered) >= trace.needed:
+    if dot >= 0 and dot not in trace.covered:
+        cover(dot)
+        if len(trace.covered) >= trace.needed:
             trace.time = CHEER_TIME  # done
+
+def cover(dot):
+    # each new dot: a note higher
+    trace.covered.add(dot)
+    n = min(len(trace.covered), 24)
+    beep(330 * 2 ** (n / 12), 0.05)
+
+def draw_itself(dt):
+    # a gamepad can't draw, so the crayon goes over the
+    # letter by itself: always on to the nearest dot left
+    trace.wait -= dt
+    if trace.wait > 0:
+        return
+    trace.wait = DOT_TIME
+    x = GUIDE_X
+    y = GUIDE_Y
+    if trace.strokes:
+        x, y, on = trace.strokes[-1][-1]
+    best = None
+    best_far = 9999
+    for dot in range(35):
+        dot_x = GUIDE_X + dot % 5 * TRACE_SCALE + TRACE_SCALE // 2
+        dot_y = GUIDE_Y + dot // 5 * TRACE_SCALE + TRACE_SCALE // 2
+        far = abs(dot_x - x) + abs(dot_y - y)
+        if far < best_far and dot not in trace.covered and \
+                ink_dot(dot_x, dot_y) == dot:
+            best = (dot_x, dot_y, True)
+            best_far = far
+    if best is None:
+        trace.time = CHEER_TIME  # done
+        return
+    if best_far > 2 * TRACE_SCALE or not trace.strokes:
+        trace.strokes.append([])  # lifted
+    trace.strokes[-1].append(best)
+    cover(ink_dot(best[0], best[1]))
 
 def ink_dot(x, y):
     # the number (0 to 34) of the ink
@@ -726,8 +823,16 @@ def update_record(dt):
 def record_press():
     # the key tapped on the board, or
     # typed: a letter, "<" or "OK"
+    global on_pad, pad_key
+    for name, dx, dy in ARROWS:
+        if btnp(name):
+            on_pad = True
+            pad_key = (pad_key + dx + dy * 7) % len(KEYS)
+    if btnp("a") and on_pad:
+        return KEYS[pad_key]
     tap = touch()
     if tap and tap[2]:
+        put_pad_away()
         x = tap[0] - KEYS_X
         y = tap[1] - KEYS_Y
         c = int(x // KEY_W)
@@ -828,12 +933,15 @@ def draw_play():
     draw_layer(arena, 0, 0)
     for tank in tanks:
         draw_tank(tank)
+    if chosen:
+        # the gamepad's ring
+        r = 24 if chosen.big else 13
+        circb(chosen.x, chosen.y, r, col("white"))
     if shot:
         draw_shot()
     draw_effects()
     draw_turret()
     draw_hud()
-    draw_exit()
 
 def paint_arena():
     # The floor and bricks go into a layer, painted again
@@ -976,7 +1084,10 @@ def draw_trace():
     for stroke in trace.strokes:
         draw_stroke(stroke)
     if trace.time > CHEER_TIME:
-        print_centered("DRAW THE LETTER!", 26, col("white"))
+        what = "DRAW THE LETTER!"
+        if on_pad:
+            what = "WATCH THE LETTER!"
+        print_centered(what, 26, col("white"))
         # the seconds left: 9, 8, 7...
         left = trace.time - CHEER_TIME
         digit = "0123456789"[int(left) + 1]
@@ -1026,7 +1137,10 @@ def draw_record():
     for k in range(len(KEYS)):
         x = KEYS_X + k % 7 * KEY_W
         y = KEYS_Y + k // 7 * KEY_H
-        rectb(x + 1, y + 1, 32, 24, col("dark_grey"))
+        edge = col("dark_grey")
+        if on_pad and k == pad_key:
+            edge = col("white")
+        rectb(x + 1, y + 1, 32, 24, edge)
         label = KEYS[k]
         if label == "<":
             print("<", x + 13, y + 9, col("peach"))
@@ -1036,23 +1150,6 @@ def draw_record():
             draw_letter(label, x + 12, y + 5,
                         col("light_grey"), 2)
     draw_effects()
-
-def draw_exit():
-    # the X button that quits
-    x = EXIT_X
-    y = EXIT_Y
-    rect(x, y, EXIT_W, EXIT_H, col("black"))
-    rectb(x, y, EXIT_W, EXIT_H, col("light_grey"))
-    white = col("white")
-    line(x + 4, y + 3, x + 11, y + 10, white)
-    line(x + 11, y + 3, x + 4, y + 10, white)
-
-def tapped_exit(tap):
-    if not tap or not tap[2]:
-        return False
-    x = tap[0] - EXIT_X
-    y = tap[1] - EXIT_Y
-    return 0 <= x < EXIT_W and 0 <= y < EXIT_H
 
 def blink(ms):
     # on, then off, every ms millisecs

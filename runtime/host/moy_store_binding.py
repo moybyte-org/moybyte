@@ -75,6 +75,7 @@ _SIGS = (
     ("moy_pmem_get", [c.POINTER(c.c_int32), c.c_int64], c.c_int32),
     ("moy_pmem_set", [c.POINTER(c.c_int32), c.c_int64, c.c_int64], c.c_int),
     ("moy_pmem_tidy", [], c.c_int),
+    ("moy_pmem_settle", [_P], c.c_int),
     ("moy_fs_publish_bak", [_P, _P, _S], c.c_int),
     ("moy_fs_publish_mark", [_P, _P, _S], c.c_int),
     ("moy_fs_write", [_P, _P, _S], c.c_int),
@@ -98,6 +99,7 @@ _SIGS = (
     ("moy_shelf_record", [_P, _PB], c.c_int),
     ("moy_shelf_without", [_P, _P, _PB], c.c_int),
     ("moy_shelf_take", [_P, _P, _P, _S], c.c_int),
+    ("moy_gone_note", [_P], None),
     ("moy_shelf_written", [_P, _P, _P, _S], c.c_int),
     ("moy_shelf_remove", [_P, _P, _P, _S], c.c_int),
     ("moy_shelf_find", [_P, _P, _P, _S], c.c_int),
@@ -512,6 +514,9 @@ def binding():
     def save_failed(path):
         return bool(_lib().moy_save_failed(_path(path)))
 
+    def pmem_settle(path):
+        _lib().moy_pmem_settle(_path(path))
+
     def pmem_tidy():
         """One step of the pmem log's quiet work (native/moy_store/moy_plog.h):
         0 here, where no volume has a log."""
@@ -634,6 +639,9 @@ def binding():
 
     def shelf_take(root, folder):
         return _out(_lib().moy_shelf_take, _path(root), folder.encode())
+
+    def shelf_gone(cart):
+        _lib().moy_gone_note(_path(cart))
 
     def shelf_written(root, folder):
         return _out(_lib().moy_shelf_written, _path(root), folder.encode())

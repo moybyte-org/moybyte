@@ -9,13 +9,16 @@ and carts that never leave its boards.
 
 The folder holds an OTA key and a Lua key (`ota.pem`, `lua.pem`, 0600) and the
 public half of each in hex (`ota.pub`, `lua.pub`), and is used only where
-$MOYBYTE_BENCH_KEYS names it. An image built so trusts them BESIDE the release
-keys (`defines`, which tools/board_config.py stages), carries its Lua carts'
-chunks signed with them, and says `"bench": true` in its ota_build.json, by
-which the release tools refuse it (tools/release_publish.py,
-tools/publish_firmware_release.py, tools/deploy_dev.py). The bench keys sign
-modules and Lua chunks (wasm_module.signing_key, lua_sign.signing_key), never
-a manifest or an index (ota_sign.read_key)."""
+$MOYBYTE_BENCH_KEYS names it. An image built so takes a compiled module and a
+Lua chunk signed with them, beside the release keys' (`defines`, which
+tools/board_config.py stages), and nothing else: a manifest and an index are
+checked under the release keys alone there too (native/moy_net/moy_ota.c's
+KEYS_HEX). It carries its Lua carts' chunks signed with them, and says
+`"bench": true` in its ota_build.json, by which the release tools refuse it
+(tools/release_publish.py, tools/publish_firmware_release.py,
+tools/deploy_dev.py). The bench keys sign modules and Lua chunks
+(wasm_module.signing_key, lua_sign.signing_key), never a manifest or an index
+(ota_sign.read_key)."""
 
 import argparse
 import os

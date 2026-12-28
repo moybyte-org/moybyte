@@ -24,6 +24,7 @@ int moy_sync_decode(const char *body, size_t n, moy_sync_env_t *e) {
     moy_json_get(obj, obj_end, "v", &e->v, &e->v_end);
     moy_json_get(obj, obj_end, "root", &e->root, &e->root_end);
     moy_json_get(obj, obj_end, "ops", &e->ops, &e->ops_end);
+    moy_json_get(obj, obj_end, "at", &e->at, &e->at_end);
     return MOY_SYNC_OK;
 }
 
@@ -91,6 +92,13 @@ int moy_sync_batch(const char *body, size_t n, moy_sync_batch_t *b) {
     }
     b->ops = e.ops;
     b->ops_end = e.ops_end;
+    if (e.at != NULL && moy_json_kind(e.at, e.at_end) == MOY_JSON_STR) {
+        size_t an = moy_json_strlen(e.at, e.at_end);
+        if (an >= sizeof b->at) {
+            return MOY_SYNC_BAD;
+        }
+        moy_json_str(e.at, e.at_end, b->at);
+    }
     return MOY_SYNC_OK;
 }
 

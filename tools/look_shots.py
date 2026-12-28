@@ -574,8 +574,10 @@ _SCRIPT = ("print(\"Hello! I'm Ada's first script.\")\n"
 def _script(done=False):
     def setup(g, ws):
         _home(g, ws)
-        ws.carts_store.save_file("docs", "first.py", "print('Hi')\n" if done else _SCRIPT,
-                                 ws.carts_root)
+        src = "print('Hi')\n" if done else _SCRIPT
+        ws.carts_store.save_file("docs", "first.py", src, ws.carts_root)
+        import app_perms
+        app_perms.script_known(ws, "docs", "first.py", src)     # the person's own
         ws.run_script("docs", "first.py")
     return setup
 

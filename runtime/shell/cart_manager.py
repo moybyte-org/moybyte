@@ -275,17 +275,37 @@ class CartManager:
             if not any(c.get("path") == path for c in self.all) and self._no_folder(path):
                 open_guard.lost(folder)
         if shut:
-            ws = self.ws
-            for r in self._runs():
-                if r.project is not None and (r.project.cart or {}).get("gone"):
-                    off = getattr(r.player.lua, "pmem_off", None)
-                    if off is not None:
-                        off()           # a run in C saves by its folder's path
-            ws.mark_dirty()
-            if here:
-                ws.defer(self._shut_editor, toast=False)
-            elif self._editors() is not None:
-                ws.notices.notice("This game was deleted", "What you change here can't be saved.", "warn")
+            self._shut(here)
+
+    def died(self, folders, more=False):
+        """A page deleted these cart folders, and may have made others of the
+        same names since: whatever holds one open has the deleted one, which
+        the roster alone could not tell (`_settle`). `more` than these, and the
+        store's own list has them (native/moy_store/moy_gone.h)."""
+        if more:
+            path = moy_carts._sibling_path(self.ws.carts_root, "deleted.json")
+            folders = folders + list(moy_carts._load_store_json(path, lambda d: d["carts"]) or ())
+        paths = [moy_catalogue.cart_path(self.ws.carts_root, f) for f in folders]
+        shut = [c for c in self._open() if c.get("path") in paths and not c.get("gone")]
+        for cart in shut:
+            cart["gone"] = True
+        if shut:
+            self._shut(False)
+
+    def _shut(self, here):
+        """An open cart is `gone`: its run saves nowhere, its Editor closes or
+        says so."""
+        ws = self.ws
+        for r in self._runs():
+            if r.project is not None and (r.project.cart or {}).get("gone"):
+                off = getattr(r.player.lua, "pmem_off", None)
+                if off is not None:
+                    off()               # a run in C saves by its folder's path
+        ws.mark_dirty()
+        if here:
+            ws.defer(self._shut_editor, toast=False)
+        elif self._editors() is not None:
+            ws.notices.notice("This game was deleted", "What you change here can't be saved.", "warn")
 
     def _editors(self):
         """The Editor's project where its cart is gone, else None."""
@@ -342,7 +362,7 @@ class CartManager:
 
     def synced(self, folders=None):
         """The sync push's board half: `rescan` of the cart folders a batch
-        changed, by name (`moy_net.web_shelf`), else of every one."""
+        changed, by name (moy_webhost's `on_sync`), else of every one."""
         root = self.ws.carts_root
         self._far = True
         try:

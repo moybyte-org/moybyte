@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 24,
+  "version": 25,
   "title": "Letter Blitz",
   "id": "moybyte.letter_blitz",
   "fps": "free",
@@ -17,6 +17,7 @@
     "type": "game",
     "system": true,
     "order": 240,
+    "pause": "top_right",
     "permissions": [
       "graphics",
       "input",

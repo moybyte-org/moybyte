@@ -6,21 +6,11 @@
 
 #include "moy_cat.h"
 #include "moy_files.h"
+#include "moy_gone.h"
 #include "moy_json.h"
 #include "moy_shelf.h"
 
 #define RECORD_HEAD "{\"version\": 1, \"carts\": "
-
-// `name` beside the carts folder `root` (moy_store_base._sibling_path: the
-// root up to its last '/', the root itself when it has none, `name` alone
-// when that is empty): 1, or 0 when `cap` cannot hold it.
-static int sibling(const char *root, const char *name, char *out, size_t cap) {
-    const char *slash = strrchr(root, '/');
-    size_t pn = slash != NULL ? (size_t)(slash - root) : strlen(root);
-    int n = pn ? snprintf(out, cap, "%.*s/%s", (int)pn, root, name)
-               : snprintf(out, cap, "%s", name);
-    return n > 0 && (size_t)n < cap;
-}
 
 // The record's "carts" object in `text`, when the text is one object that
 // has one.
@@ -39,7 +29,7 @@ int moy_shelf_record(const char *root, moy_buf_t *out) {
     const char *v, *ve;
     out->p = NULL;
     out->n = 0;
-    if (!sibling(root, MOY_SHELF_RECORD, path, sizeof path)) {
+    if (!moy_shelf_sibling(root, MOY_SHELF_RECORD, path, sizeof path)) {
         return MOY_EINVAL;
     }
     moy_buf_t b;
@@ -197,7 +187,7 @@ void moy_pmem_forget(const char *path);
 
 int moy_shelf_take(const char *root, const char *folder, char *gone, size_t cap) {
     char stage[MOY_SHELF_PATH], cart[MOY_SHELF_PATH];
-    if (!sibling(root, MOY_SHELF_STAGE, stage, sizeof stage)) {
+    if (!moy_shelf_sibling(root, MOY_SHELF_STAGE, stage, sizeof stage)) {
         return MOY_EINVAL;
     }
     int a = snprintf(gone, cap, "%s/%s.gone", stage, folder);
@@ -205,6 +195,7 @@ int moy_shelf_take(const char *root, const char *folder, char *gone, size_t cap)
     if (a <= 0 || (size_t)a >= cap || c <= 0 || (size_t)c >= sizeof cart) {
         return MOY_EINVAL;
     }
+    moy_gone_note(cart);
     if (moy_pmem_forget != NULL) {
         moy_pmem_forget(cart);      // its logged pmem leaves with it
     }
@@ -217,7 +208,7 @@ int moy_shelf_take(const char *root, const char *folder, char *gone, size_t cap)
 
 int moy_shelf_publish(const char *root, const char *text, size_t n) {
     char path[MOY_SHELF_PATH];
-    if (!sibling(root, MOY_SHELF_RECORD, path, sizeof path)) {
+    if (!moy_shelf_sibling(root, MOY_SHELF_RECORD, path, sizeof path)) {
         return MOY_EINVAL;
     }
     return moy_fs_publish(path, text, n);

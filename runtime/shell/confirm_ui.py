@@ -25,7 +25,7 @@ at the frame's tail.
 import uitree as ui
 import uitree_app
 
-VERBS = ("delete", "close", "stop_play", "receive", "open", "choose", "tell", "switch",
+VERBS = ("delete", "close", "stop_play", "receive", "open", "use", "run", "choose", "tell", "switch",
          "switch_save", "format", "make_own", "remove", "restart")
 
 s = ui.state(
@@ -70,6 +70,8 @@ ui.action("close", "Close", _yes)
 ui.action("stop_play", "Stop & play", _yes)
 ui.action("receive", "Receive", _yes)
 ui.action("open", "Open", _yes)
+ui.action("use", "Use", _yes)
+ui.action("run", "Run", _yes)
 ui.action("ok", "OK", _yes)
 ui.action("switch", "Move", _yes)
 ui.action("save", "Save", _save)
@@ -92,8 +94,9 @@ def page():
         for verb, no, danger in _ASKS:
             with ui.dialog("{title}", [no, verb], shown="verb=" + verb, kind="danger" if danger else "primary"):
                 ui.label("{line}", wrap="word", lines=3)
-        with ui.dialog("{title}", ["no", "open"], shown="verb=open"):
-            _lines()
+        for verb in ("open", "use", "run"):
+            with ui.dialog("{title}", ["no", verb], shown="verb=" + verb):
+                _lines()
         with ui.dialog("{title}", ["ok"], shown="verb=tell"):
             _lines()
         with ui.dialog("{title}", ["cancel", "switch"], shown="verb=switch"):

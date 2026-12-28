@@ -3272,7 +3272,7 @@ class Workstation:
             return
         self.spine.play(caller or self.launcher_layer)   # activate desktop, record caller
 
-    def run_script(self, kind, name):
+    def run_script(self, kind, name, again=None):
         """RUN a SCRIPT: a bare `.py`/`.lua` file in the vault, which is a cart
         with NO FOLDER (step 6 of docs/theme_and_shell_2026-11.md §10).
 
@@ -3292,8 +3292,15 @@ class Workstation:
         permission this manifest does not carry, so a script naming either has
         no such NAME -- and the console says which one it wanted.
 
+        ASKED FIRST (`app_perms.script_own`), whoever runs it: a script the
+        person neither typed in Notes nor said yes to, byte for byte. An app
+        may write a script and run it from its editor handle, and Python
+        reaches what the app may not. The yes is kept for the bytes read
+        here; the run after it (`again()`, else this) reads the file anew and
+        runs what it read, or asks again.
+
         `(True, "")` when the script is running; `(False, why)` -- a kid-facing
-        line -- when there was nothing to run."""
+        line, "" while the question is up -- when there was nothing to run."""
         store = self.carts_store
         src = None
         if store is not None and self.store.ready():
@@ -3311,6 +3318,12 @@ class Workstation:
         if not runtime:
             return (False, "NOT A SCRIPT")
         title = str(name)
+        if not _app_perms.script_own(self, kind, name, src):
+            def yes():
+                _app_perms.script_known(self, kind, name, src)
+                again() if again is not None else self.run_script(kind, name)
+            self.confirm.offer("Run %s?" % title, _app_perms.SCRIPT_ROWS[runtime], yes, "run")
+            return (False, "")
         cut = title.rfind(".")
         cart = {"title": title[:cut] if cut > 0 else title,
                 # Its app id (consent, grant, prefs, crash strikes) is its
@@ -3375,11 +3388,12 @@ class Workstation:
             return
         back = (self.cart, ed.kind, ed.name(), ed.mode(), ed._where(),
                 self.returns.caller())
-        ok, why = self.run_script(ed.kind, ed.name())
+        ok, why = self.run_script(ed.kind, ed.name(), lambda: self.ask_run(ed))
         if ok:
             self._script_return = back
         elif ed in self.run.player.editors:
-            ed._refuse(why)
+            if why:
+                ed._refuse(why)
         else:
             self._return_to_runner(back)
 

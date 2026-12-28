@@ -531,8 +531,8 @@ def r_settings(d, a):
 # -- pkg --------------------------------------------------------------------------------
 
 
-def _asked(d, prompt, secret=False):
-    """The answer to `prompt` where the session asks questions (moy_sh.h's
+def _asked(d, prompt, secret=False, about=None):
+    """The answer to `prompt` (`about`: which question it is, else the prompt says) where the session asks questions (moy_sh.h's
     moy_sh_ask, as `_first_run` asks): the line typed to it in an earlier run
     of this line, or pkg.ASKED once it is asked (the run ends, and the line
     runs again with it; a `secret` one is typed unseen). None where the
@@ -542,18 +542,18 @@ def _asked(d, prompt, secret=False):
     if ask is None:
         return None
     try:
-        line = d.io.answer()
+        line = d.io.answer(about or prompt)
         if line is not None:
             return line
-        ask(prompt, secret)
+        ask(prompt, secret, about)
     except OSError:
         return None
     return pkg.ASKED
 
 
-def _yes(d, question):
+def _yes(d, question, about=None):
     """Whether the user says yes to `question`, or pkg.ASKED (`_asked`)."""
-    line = _asked(d, question + " [y/N] ")
+    line = _asked(d, question + " [y/N] ", about=about)
     if line is None:
         d.out(question + " [y/N] ")
         line = _door.In(d.io).readline()
@@ -593,7 +593,7 @@ def r_pkg(d, a):
     yes = "-y" in a
     a = [w for w in a if w != "-y"]
     p = pkg.Pkg(ShellInstall(d.ws), d.out, lambda line: d.err("pkg", line),
-                ask=lambda q: _yes(d, q), stopped=lambda: stopped(d),
+                ask=lambda q, about: _yes(d, q, about), stopped=lambda: stopped(d),
                 password=lambda q: _typed(d, q), session=getattr(d, "job", None))
     verb, rest = (a[0], a[1:]) if a else ("", [])
     try:

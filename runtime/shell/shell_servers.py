@@ -53,6 +53,7 @@ door copies back.
 from app_context import NO_STORE
 from achievements import NotifyRole
 from front import FRONT as _FRONT
+from front import SHELL as _SHELL
 import face_errors
 import moybyte as _moybyte
 import worn_look as _worn
@@ -314,8 +315,12 @@ class NavServer:
             return self._go(g, "Wants to open " + str(c.get("title") or app_id),
                             lambda: ws.notices.open_beside(c) or True)
         title = ws.spine.app_title(app.id) or app.id
-        return self._go(g, "Wants to open " + str(title),
-                        lambda: bool(ws.spine.open_app(app, cart)))
+
+        def then():
+            if ws.procs.pid_of(g) != _SHELL:    # a cart's own run waits, as under a game
+                ws.notices.put_aside()
+            return bool(ws.spine.open_app(app, cart))
+        return self._go(g, "Wants to open " + str(title), then)
 
     def is_system_app(self, g, cart):
         """True when a registered app's identity claims `cart` -- what keeps

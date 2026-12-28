@@ -27,7 +27,15 @@ import zero_svc  # noqa: E402
 MESH = os.path.join(ROOT, "tests", "fixtures", "apps", "moymesh.moy")
 
 
-def _install(root, autostart=True, kib=None):
+def _said_yes(root, app_id="moymesh", **rec):
+    """The record an install on this board's page leaves (app_perms.Consent)."""
+    from runtime import moy_docs
+    rows = moy_docs.load_system(root) or {}
+    rows["consent"] = {app_id: dict({"perms": ["autostart"], "off": []}, **rec)}
+    moy_docs.save_system(rows, root)
+
+
+def _install(root, autostart=True, kib=None, yes=True):
     dst = os.path.join(root, "moymesh.moy")
     shutil.copytree(MESH, dst)
     with open(os.path.join(dst, "manifest.json")) as f:
@@ -38,6 +46,8 @@ def _install(root, autostart=True, kib=None):
         m["moybyte"]["service_kib"] = kib
     with open(os.path.join(dst, "manifest.json"), "w") as f:
         json.dump(m, f)
+    if yes:
+        _said_yes(root)
     return dst
 
 
@@ -70,6 +80,42 @@ def test_a_service_that_does_not_ask_for_autostart_waits(carts):
     host = zero_svc.Services(carts)
     assert host.boot() == []
     assert host.running == {}
+
+
+def test_a_service_that_came_as_files_waits_for_a_yes(carts, capsys):
+    """`autostart` alone started one nobody had said yes to: copied in, it
+    ran at the next boot. A yes recorded or a switch set starts it, before
+    the check came as after; one revoked, or its autostart turned off, waits."""
+    _install(carts, yes=False)
+    host = zero_svc.Services(carts)
+    assert host.boot() == [] and host.running == {}
+    assert "moymesh: " + zero_svc.UNASKED in capsys.readouterr().out
+    for rec in ({"revoked": True}, {"off": ["autostart"]}):
+        _said_yes(carts, **rec)
+        assert zero_svc.Services(carts).boot() == [], rec
+    _said_yes(carts, perms=None)                # opened once on the page, or made there
+    assert zero_svc.Services(carts).boot() == ["moymesh"]
+    moycore.svc_reset()
+    from runtime import moy_docs
+    moy_docs.save_system({zero_svc.RUN_KEY: {"moymesh": True}}, carts)
+    assert zero_svc.Services(carts).boot() == ["moymesh"], "the switch is a yes"
+
+
+@pytest.mark.parametrize("said", [
+    {"moybyte": []}, {"moybyte": 5}, {"moybyte": ["entries"]}, {"id": 5}, {"title": ["x"], "id": None},
+    {"main": 7}, {"sources": 5}, {"sources": [1, None]}] + [
+    {"moybyte": {"entries": {"service": "service.lua"}, "permissions": p}}
+    for p in (5, "autostart", {"autostart": 1}, [1], None, ["autostart", ["x"]])])
+def test_a_manifest_that_says_nonsense_starts_nothing_and_the_boot_goes_on(carts, said):
+    """One folder on the card must not take the boot with it, nor run."""
+    _install(carts, yes=False)
+    at = os.path.join(carts, "moymesh.moy", "manifest.json")
+    with open(at) as f:
+        m = json.load(f)
+    with open(at, "w") as f:
+        json.dump(dict(m, **said), f)
+    host = zero_svc.Services(carts)
+    assert host.boot() == [] and host.running == {}
 
 
 def test_a_service_the_budget_cannot_hold_is_refused_with_the_reason(carts, monkeypatch):
@@ -444,6 +490,7 @@ def test_a_start_that_ended_for_memory_is_refused_before_it_allocates(carts, mon
     later boot refuses it by the budget's rule with its state never made,
     until its app changes or a person starts it."""
     _hog(carts)
+    _said_yes(carts, "hog")
     host = zero_svc.Services(carts)
     assert host.boot() == ["hog"]
     _ended(host, "hog")

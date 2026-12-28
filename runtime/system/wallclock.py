@@ -375,6 +375,13 @@ def now():
 _floor = _days(_FLOOR_YEAR, 1, 1) * 86400
 
 
+def of_file(at):
+    """A file's time (os.stat's, on this port's epoch) as `now` counts, or
+    None for one the clock had no time for."""
+    t = int(at) + _EPOCH
+    return t if t >= _floor else None
+
+
 def synced():
     fn = _state_fn()
     if fn is not None:

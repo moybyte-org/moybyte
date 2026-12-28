@@ -9,7 +9,7 @@ Two steps, so the font in the tree rebuilds from the tree alone:
            `#` and `.`. Samples each pixel's centre against the outline of the
            default instance (wght 400, wdth 100, BLED/JITT/ROND 0), whose
            points sit on a 128-unit grid: one unit square is one pixel. Needs
-           fontTools (install on demand; in no extra).
+           fontTools (in the dev extra).
   build    tiny5.glyphs -> native/moy_ui/themes/tiny5.fnt. The default; Python
            alone. tests/test_tiny5_font.py holds the committed file to it.
 

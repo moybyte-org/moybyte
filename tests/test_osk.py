@@ -599,8 +599,8 @@ def test_the_desk_s_caret_strip_moves_the_caret(tmp_path):
 
 
 def _typing_game(tmp_path, desk):
-    """Letter Blitz, a text-mode cart, playing on a touch console: the
-    keyboard docks under it for the run."""
+    """Letter Blitz, a text-mode cart, playing on a touch console, the
+    keyboard docked under it: raised where the game fills the glass."""
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0) if desk else build_ws(tmp_path)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
@@ -611,11 +611,79 @@ def _typing_game(tmp_path, desk):
     open_cart(ws, "Letter Blitz")
     for _ in range(6):
         drv.frame(DT)
+    assert ws.osk.shown is desk
+    if not desk:
+        ws.osk.raised()
     quiesce(ws)
     for _ in range(6):
         drv.frame(DT)
     assert ws.osk.shown and ws.input.text_mode
     return ws, drv
+
+
+def _blitz(tmp_path, inputs, kind, **kw):
+    ws = build_ws(tmp_path, **kw)
+    drv = make_drv(ws)
+    ws.use_inputs(list(inputs))
+    ui_draw.input_kind(kind)
+    open_cart(ws, "Letter Blitz")
+    for _ in range(6):
+        drv.frame(DT)
+    assert ws.input.text_mode and ws.osk.over_game()
+    return ws, drv
+
+
+@pytest.mark.parametrize("size, clear", [
+    (None, False), ((480, 320), False), ((320, 480), True)])
+def test_the_keyboard_waits_where_it_would_cover_a_game_a_finger_plays(tmp_path, size, clear):
+    """It comes up by itself only where the game stands whole above it; the
+    game's taps never raise it, nor after its Hide."""
+    ws, drv = _blitz(tmp_path, TOUCH, "touch", **({"sys_size": size} if size else {}))
+    osk = ws.osk
+    assert osk.shown is clear and osk.can_raise() is not clear
+    if clear:
+        _tap(ws, drv, K_HIDE)
+    for _ in range(2):
+        drv.click(100, 100)
+        _frames(ws, drv)
+    assert not osk.shown and osk.can_raise()
+    ws.system_key()
+    _frames(ws, drv)
+    ws.pause.choose(ws.pause.rows.index("Keyboard"))
+    _frames(ws, drv)
+    assert osk.shown and not ws.pause.open
+    ws.system_key()
+    _frames(ws, drv)
+    assert "Keyboard" not in ws.pause.rows, "it is up"
+    ws.pause.choose(ws.pause.rows.index("Resume"))
+    _frames(ws, drv)
+    assert osk.shown, "raised for the rest of the run"
+    ws.start()
+    _frames(ws, drv)
+    assert osk.shown is clear, "a run begun again is a new one"
+
+
+def test_a_game_that_names_no_touch_gets_the_keyboard_by_itself(tmp_path):
+    ws, drv = _blitz(tmp_path, TOUCH, "touch")
+    for hint in (["keyboard"], None):
+        ws.cart["input"] = hint
+        _frames(ws, drv)
+        assert ws.osk.shown and not ws.osk.can_raise()
+
+
+def test_a_pad_finds_the_game_whole_and_the_keyboard_on_the_pause_card(tmp_path):
+    """Select, which hides the keys, raises none: it is the game's there."""
+    ws, drv = _blitz(tmp_path, PAD, "pad", pad=True)
+    _pad_frame(ws, drv, down=("select",))
+    _pad_frame(ws, drv, up=("select",))
+    assert not ws.osk.shown and ws.osk.can_raise() and not ws.notice_up
+    ws.osk.raised()
+    _frames(ws, drv)
+    assert ws.osk.shown
+    _pad_frame(ws, drv, down=("select",))
+    _pad_frame(ws, drv, up=("select",))
+    _frames(ws, drv)
+    assert not ws.osk.shown and ws.osk.can_raise()
 
 
 @pytest.mark.parametrize("desk", [False, True], ids=["fullscreen", "desk"])
@@ -894,6 +962,20 @@ def test_a_game_that_types_stands_above_the_keyboard(tmp_path, size, diag, scale
     _frames(ws, drv, 4)
     assert not ws.osk.shown
     assert _game_rect(ws)[2] == min(size[0] // 320, size[1] // 240) * 320
+
+
+def test_a_game_in_a_window_has_the_keyboard_only_clear_of_it(tmp_path):
+    """In a desk window the keyboard moves nothing: it waits where it would
+    lie over the window, and shows where the window stands above it."""
+    for size, diag, clear in (((1024, 600), 7.0, False), ((800, 1280), 10.1, True)):
+        ws, drv = _blitz_on(tmp_path / str(size[0]), size, diag, False)
+        assert ws.osk.shown and not ws.wm.game_in_window()
+        ws.wm.full_key()
+        _frames(ws, drv, 6)
+        assert ws.wm.game_in_window()
+        x, y, w, h = _game_rect(ws)
+        assert (y + h <= size[1] - ws.osk._own_height(size[1])) == clear
+        assert ws.osk.shown == clear
 
 
 def test_a_sideways_game_over_the_keyboard_keeps_a_whole_step_on_a_canvas_with_sixteenths(tmp_path):

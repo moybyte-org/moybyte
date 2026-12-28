@@ -21,6 +21,7 @@ target_sources(usermod_moy_store INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_files.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_shelf.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_removed.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_gone.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_spine/moy_json.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_spine/moy_sha256.c)
 target_include_directories(usermod_moy_store INTERFACE ${CMAKE_CURRENT_LIST_DIR}

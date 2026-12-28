@@ -168,7 +168,10 @@ def test_nobody_answers_until_somebody_was_chosen(tmp_path):
         a.frames(4)
         a.ws.home.launch_named(app["title"])
         a.frames(150)
-        a.tap(*ASK)                    # where Ask stands once there is a talker
+        a.tap(*ASK)                    # where Ask stands once there is a talker: Paint, till then
+        assert a.ws.wm.top_kind() == "artwork"
+        a.ws.procs.switch(a.ws.procs.list[0])
+        a.frames(4)
         assert a.where()[1] == 0
         a.lua("A = HomeAssistant({ address = 'x', secret = 'home' }); A:say('open the garage', function(t, w) WHY = w end)")
         assert a.value("WHY") == "nobody"
@@ -214,8 +217,12 @@ def _set_up(a):
     """What was found at that address taken as it is."""
     _connect(a)
     _until(a, lambda: _title() == "Your home")
+    _make_home(a)
+
+
+def _make_home(a):
     a.frames(10)
-    for _ in range(8):                  # Make my home, at the page's end
+    for _ in range(8):                  # its key, at the page's end
         for y in (700, 600, 400, 150):
             (a.drv.touch if y == 700 else a.drv.touch_drag)(W_ // 2, y)
             a.frames()
@@ -643,6 +650,31 @@ def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why, over, ph
     assert hand.ws.run.player is home
 
 
+def test_home_comes_back_over_paint_on_a_small_console(tmp_path):
+    """Opened from Home, Paint leaves it waiting as a game does, also once Paint is left."""
+    import try_moyhome
+    from runtime import host_app
+    a = Hand.__new__(Hand)
+    a.ws, a.home = try_moyhome.console("320x240", font_scale=1, save_dir=str(tmp_path))
+    a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
+    try:
+        for leave in (False, True):
+            a.frames(20)
+            home = ws.run.player
+            a.lua('open_app("artwork")')
+            a.frames(10)
+            assert ws.wm.top_kind() == "artwork"
+            if leave:
+                ws.spine.exit()
+                a.frames(5)
+                assert ws.home.shown()
+            _exec(home, "moybyte.idle = function() return 601 end")
+            _until(a, lambda: ws.run.player is home and ws.wm.top_is("desktop"))
+            _exec(home, "moybyte.idle = function() return 0 end")
+    finally:
+        a.home.close()
+
+
 def test_home_comes_back_over_paint_whose_window_stays(tmp_path):
     """On a panel's desk Paint has a window of its own, and Home is not told that it is under it."""
     import try_moyhome
@@ -697,3 +729,61 @@ def test_what_another_version_kept_never_stops_home(hand):
     ws.home.launch_named("Moy Home")
     _until(hand, lambda: hand.value("home_now and home_now().shown.link") == "ok")
     hand.frames(40)
+
+
+def _things(a):
+    from runtime import app_perms
+    return a.ws.app_prefs.rows(app_perms.app_id(a.ws.cart))
+
+
+def _rooms_now(a):
+    return json.loads(a.lua("local t = {}; for i, r in ipairs(home_now().rooms) do t[i] = r.name end; "
+                            "__R = JSON.text(t)", "__R"))
+
+
+def _home_ok(a):
+    _until(a, lambda: a.value("home_now().shown.link") == "ok")
+
+
+def test_a_home_with_nothing_new_says_nothing(hand):
+    _home_ok(hand)
+    n = len([1 for x in hand.home.asked if x[1] == "/api/states"])
+    hand.tap(*GEAR)
+    _until(hand, lambda: len([1 for x in hand.home.asked if x[1] == "/api/states"]) > n)
+    hand.frames(40)
+    assert hand.value("home_now().shown.news") == ""
+    hand.tap(*SETUP)
+    assert _title() == "Moy Home"
+
+
+def test_what_came_into_the_home_is_offered_and_moves_nothing(hand):
+    """A sensor, a lamp and a weather whose ids sort before the old ones, and a group, which isn't offered."""
+    _home_ok(hand)
+    house, was, sky = hand.home, _rooms_now(hand), hand.value("home_now().sky")
+    kept = ["col", [2, 1], "temps", "clock"]
+    _things(hand).set("tree_side", kept)
+    del house.areas["light.hall_light"]         # (the setup this one starts from kept no rooms)
+    house._sensor("aaa_temperature", "Attic temperature", "temperature", 17.0, "\u00b0C")
+    house._lamp("aaa_lamp", "Cellar lamp")
+    house._lamp("aaa_group", "Every lamp", entity_id=["light.aaa_lamp"])
+    house.put("weather.aaa", "sunny", temperature=9.0, temperature_unit="\u00b0C", friendly_name="Another")
+    house.put("lock.aaa", "locked", friendly_name="Back door")
+    hand.tap(*GEAR)
+    _until(hand, lambda: hand.value("home_now().shown.news") == "3 new things")
+    assert _rooms_now(hand) == was and "aaa" not in str(_things(hand).get("things")), \
+        "nothing shows before it is chosen"
+    hand.tap(*SETUP)
+    _until(hand, lambda: _title() == "Your home")
+    rows = json.loads(hand.lua("local t, m = {}, home_now().shown.found; for i = 1, m:count() do "
+                               "local r = m:at(i); t[i] = { r.name, r.what } end; __R = JSON.text(t)", "__R"))
+    assert sorted(rows[:3]) == [["Another", "New: Weather"], ["Attic temperature", "New: Temperature"],
+                                ["Cellar lamp", "New: Light, Cellar"]]
+    assert not [r for r in rows[3:] if r[1].startswith("New: ")]
+    _make_home(hand)
+    _home_ok(hand)
+    assert _rooms_now(hand) == was + ["Attic", "Cellar"]
+    assert hand.value("home_now().sky") == sky, "the weather that was chosen stays"
+    assert _things(hand).get("tree_side") == kept
+    hand.tap(*GEAR)
+    hand.frames(60)
+    assert hand.value("home_now().shown.news") == ""

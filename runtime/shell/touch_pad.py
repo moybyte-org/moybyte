@@ -70,7 +70,14 @@ the two on that glass, pause a little under the top right corner, where games
 write no score, and the stick anywhere in the left half, its ring at rest for
 HINT_MS as a game starts or a page of it closes, and gone after. The console
 paints nothing: the flush draws them. No border is left for a finger of the
-game's own, so a game that takes touch has no pad there, nor has a page.
+game's own, so a game that takes touch, or has a page up, has pause alone
+there (`_alone`; owner, 2026-12-28), so a finger can leave it. That takes one
+press, begun and lifted on it: a drag that crosses it is the game's, and one
+that leaves it is the game's from there. The game says which corner pause lies
+in, or that it has a way out of its own (the manifest's `moybyte.pause`,
+`moy_carts.PAUSE`): its sign then stands in the corner itself, its square running
+off the glass around it. The bottom ones are the stick's and A's where those lie
+over the game too.
 
 HOW LARGE. Its least sizes are a finger's, in millimetres of the glass; where
 the room beside or under the game gives each hand more than those take, every
@@ -149,6 +156,7 @@ from array import array
 
 from moy_input import (C_EDGE, C_PRIMARY, CONTACTS, TPAD_GEO, TPAD_KEPT, tpad_at, tpad_face,
                        tpad_geo, tpad_hand, tpad_lay, tpad_over, tpad_pack, tpad_pen, tpad_stick)
+import moy_carts as _carts
 import moy_play as _moy_play
 import ui_draw as _ui
 import layout_base as _lb
@@ -196,6 +204,7 @@ STICK_MM, STICK_MIN_MM = 20, 9
 BTN_MM = 11
 PAUSE_MM = 7
 GAP_MM = 1.5
+CORNER = 2                      # the pixels between pause's sign and the glass's edge, in a named corner
 WAY_MM = 8                      # Junior's two buttons' height
 # The room a hand takes at those sizes: the width of its side, and the height
 # of pause over B and A, a row of pills more where some are listed, and
@@ -261,6 +270,8 @@ class TouchPad:
         self.angle = 0              # the stick's angle, degrees, 0 right, 90 up
         self.mag = 0                # ...and how far, thousandths of its travel
         self._src = None            # the input source it presses through
+        self._corner_of = None      # the cart whose manifest said where pause lies (`_corner`)
+        self._at = None             # ...and where
         self._handed = False        # the kernel's front has its fingers (`arm_front`)
         self._owe = 0               # buttons lifted before a merge saw them down
         self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False, False, False]   # the place `place` laid out for
@@ -389,9 +400,9 @@ class TouchPad:
 
     def fronts(self):
         """Whether the kernel's front can take its fingers and draw it: the
-        stick, A and B beside a full-screen game, drawn at the glass's
-        scale."""
-        return (self.full and self._key[0] == BESIDE
+        stick, A and B beside a full-screen game, or what lies over one,
+        drawn at the glass's scale."""
+        return ((self.full or self.whole) and self._key[0] == BESIDE
                 and getattr(self.ws, "render_scale", 1) == 1)
 
     def _thumbed(self):
@@ -523,6 +534,11 @@ class TouchPad:
                and aw == self.ws.sys_canvas.w and not self.ws.wm.halved and self.tops())
         theirs = top and self.fingers()
         over = top and not theirs and gx - ax < int((MIN_TAP_MM + 2 * GAP_MM) * self.per_mm())
+        if not over and (not full or self.fingers()) and self._alone(where, ax, ay, aw, ah, gx,
+                                                                     gy, gh):
+            over = True
+            full = theirs = False
+            listed = 0
         top = over or top and gx > ax
         if (k[0] != where or k[1] != ax or k[2] != ay or k[3] != aw or k[4] != ah
                 or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg
@@ -544,7 +560,7 @@ class TouchPad:
             k[13] = self.top = top
             k[14] = theirs
             self.whole = over
-            self._hint = _ticks_ms() if over else None
+            self._hint = _ticks_ms() if over and full else None
             self.full = full
             self.bg = bg
             self.let_go()
@@ -561,6 +577,28 @@ class TouchPad:
             self._changed()
         self._placed = self.ws.frame_state.frames_drawn
         return self.fits
+
+    def _alone(self, where, ax, ay, aw, ah, gx, gy, gh):
+        """Whether pause goes alone over a full-screen game: neither the band
+        beside it nor the room under it holds pause."""
+        ws = self.ws
+        if (where != BESIDE or aw <= ah or ay or aw != ws.sys_canvas.w or self.way is not None
+                or ws.wm.halved or not ws.plays_fullscreen()):
+            return False
+        want = int((max(MIN_TAP_MM, PAUSE_MM) + 2 * GAP_MM) * self.per_mm()) + 2
+        return gx - ax < want and ay + ah - gy - gh < want
+
+    def _corner(self):
+        """Where the game up wants pause over its picture (`moy_carts.PAUSE`):
+        its manifest is read once a game."""
+        ws = self.ws
+        path = ws.cart.get("path") if ws.cart else None
+        if path != self._corner_of:
+            self._corner_of = path
+            self._at = ws.with_sd(lambda: _carts.pause_of(path)) if path else ""
+        if self.full and self._at.startswith("bottom"):
+            return ""
+        return self._at
 
     def release(self):
         """The game it stood beside is gone (the run's end): moy_tpad's
@@ -608,7 +646,8 @@ class TouchPad:
         tpad_geo(g)
 
     def _lay_over(self, ax, ay, aw, ah):
-        """Over a game that fills (ax, ay, aw, ah)."""
+        """Over a game that fills (ax, ay, aw, ah): the whole pad, or pause
+        alone."""
         pm = self.per_mm()
         m = max(2, int(pm))
         self._gap = max(2, int(GAP_MM * pm))        # around A and B, a press is theirs
@@ -617,13 +656,28 @@ class TouchPad:
         bd = min(int(BTN_MM * pm), (ah - m) // 4)
         d = min(int(STICK_MM * pm), ah // 2)
         self.pills = 0
+        at = self._corner()
+        if at == "own":
+            _put(self.pause, -99, -99, 0, 0)
+        else:
+            # the corner the game names has pause's sign (moy_ring.h's, a third of
+            # its square high) against the glass's edge; one it did not stands off it
+            low = at.startswith("bottom")
+            y = CORNER - (pd - pd // 3 + low) // 2 if at else int(3 * pm)
+            if self.full:
+                y = min(y, ah - 2 * (bd + m) - pd)
+            _put(self.pause, ax if at.endswith("left") else ax + aw - pd,
+                 ay + ah - y - pd if low else ay + y, pd, pd)
+        if not self.full:
+            self.fits = at != "own"
+            self._pen(self.ws.sys_canvas)
+            return
         self.fits = bd >= tap and d + 2 * m <= aw // 2 and 2 * (bd + m) + pd <= ah
         if not self.fits:
             return
         x = ax + aw - m - bd
         _put(self.a, x, ay + ah - m - bd, bd, bd)
         _put(self.b, x, ay + ah - 2 * (m + bd), bd, bd)
-        _put(self.pause, ax + aw - pd, ay + min(int(3 * pm), self.b[1] - ay - pd), pd, pd)
         _put(self.zone, ax, ay, aw // 2, ah)
         self.ring = d // 2
         self.knob = self.ring * KNOB // 100
@@ -884,12 +938,21 @@ class TouchPad:
         if down:
             if g == G_STICK and not self._sec[G_STICK]:
                 self._stick(px, py)
+            elif self._left(g, px, py):
+                self.grab = G_NONE
+                self._changed()
+                return False
             return True
         # the finger lifted
         self.grab = G_NONE
         self._changed()
         self._letgo(g, px, py, self._sec[g] != 0)
         return True
+
+    def _left(self, g, px, py):
+        """Whether the finger on control `g` left pause where it lies alone
+        over a game: from there on it is the game's."""
+        return g == G_PAUSE and self.whole and not self.full and tpad_at(px, py) != G_PAUSE
 
     def _way_at(self, px, py):
         """Junior's button at (px, py): 1 back, 2 Moy, 0 neither."""
@@ -975,6 +1038,9 @@ class TouchPad:
             self._sy[g] = y
             if g == G_STICK and self.grab != G_STICK:
                 self._stick(x, y)
+            elif self._left(g, x, y):
+                sec[g] = 0
+                self._changed()
         for i in range(n):
             r = buf[i]
             f = r[3]
@@ -1241,11 +1307,19 @@ class TouchPad:
         them."""
         parts = 0
         if self.top and self.shows():
-            if self._thumbed() or self._hints():
-                parts = _STICK
-            if self.whole:
-                parts |= _A | _B | _PAUSE
-            if parts and self._covered(self.bx, self.by):
+            x = self.bx
+            y = self.by
+            if not self.full:
+                x = self.pause[0]
+                y = self.pause[1]
+            else:
+                if self._thumbed() or self._hints():
+                    parts = _STICK
+                if self.whole:
+                    parts |= _A | _B
+            if self.whole and self.pause[2]:
+                parts |= _PAUSE
+            if parts and self._covered(x, y):
                 parts = 0
         if parts:
             g = self.grab
@@ -1425,7 +1499,7 @@ class TouchPad:
         """The pad beside a game at that rect of the glass as a start with no
         console shows it (run/game_boot.py): with the stick in the band and
         on top of the game, a block for the kernel each (moy_tpad_pack's,
-        then pause's picture), b"" for one that does not stand there. The pad
+        then pause's picture where the console draws it), b"" for one that does not stand there. The pad
         is let go after, and laid again by the next frame that shows it."""
         ws = self.ws
         sc = ws.sys_canvas
@@ -1441,11 +1515,13 @@ class TouchPad:
                 self._released = -1
                 self._key[0] = None
                 lay.cls(bg)
-                if self.place(BESIDE, bg, 0, 0, sc.w, sc.h, gx, gy, gw, gh) and self.full:
+                if self.place(BESIDE, bg, 0, 0, sc.w, sc.h, gx, gy, gw, gh) and (self.full or self.whole):
                     self._faced[1] = None
                     self.paint(lay)
                     out = bytearray(tpad_pack(bytearray(0)))
                     x, y, s, _h = self.pause
+                    if self.whole:
+                        s = 0           # outlines alone
                     if out and tpad_pack(out) and (self.top or not top):
                         px = memoryview(lay._buf)
                         st = lay._stride

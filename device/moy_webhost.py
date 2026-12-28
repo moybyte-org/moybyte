@@ -40,8 +40,9 @@ the response back; one nobody answers within the kernel's window (a VM gone
 mid-request) is a 503. A batch that changed the SHELF is an event the poll
 turns into `on_sync(folders)` -- the cart folders the batches changed, None
 when they did not all fit the kernel's list (the launcher re-reads those, or
-every one), and the listener closing after
-its goodbye window is the event that releases the radio lease (`on_stop`).
+every one), after `on_died(folders, more)`, the ones among them it deleted, `more` where they
+did not fit either (another of
+the name may be there again), and the listener closing after its goodbye window is the event that releases the radio lease (`on_stop`).
 
 THE SIGN-IN is the C's (moy_webauth.c): it opens a parked request's seal
 before the VM sees it and seals the VM's answer, so these handlers read plain
@@ -284,7 +285,7 @@ class WebHost:
                  on_run=None, update=None, on_stop=None, files_root=None,
                  kinds=None, dial=None, on_serving=None, on_failed=None,
                  system=None, on_paired=None, apps_root=None, official=None,
-                 on_password=None, wifi=None, task=False):
+                 on_password=None, wifi=None, task=False, on_died=None):
         self.port = DEFAULT_PORT if port is None else port
         # The server's passes are a task's of their own (moy_net.h,
         # moy_web_task) where the host has a frame to keep: a console's. A
@@ -301,6 +302,7 @@ class WebHost:
         self.on_paired = on_paired
         self.on_password = on_password
         self.on_sync = on_sync
+        self.on_died = on_died           # the folders a page deleted, ahead of on_sync
         self.on_run = on_run
         self.update = update
         self.official = official
@@ -459,6 +461,10 @@ class WebHost:
             # the kernel's list is taken with its event, heard or not: a
             # host with no `on_sync` leaves no names for the next one's
             shelf = moy_net.web_shelf()
+            died = [f[:-1] for f in shelf if f[-1:] == "/" and f[0] != "/"]
+            if died and self.on_died is not None:
+                self.on_died(died, "//" in shelf)
+            shelf = None if "/" in shelf else tuple([f for f in shelf if f[-1:] != "/" and f not in died] + died)
             if self.on_sync is not None:
                 try:
                     self.on_sync(shelf)

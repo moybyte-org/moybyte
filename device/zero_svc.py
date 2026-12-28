@@ -28,15 +28,16 @@ its main) and then its entry, each a chunk, on moycore's service tier
 service runs under the grant its manifest's
 permissions make (native/moy_app: `prefs`, the device handles its `lora`
 reaches). The consent records its page answers are kept in this board's
-settings (runtime/carts/moy_sync.py's key_class, `headless`), for that page's
-prompts; a service runs under its manifest as written, as a console's does
-where it holds none.
+settings (runtime/carts/moy_sync.py's key_class, `headless`): a service starts
+by itself only where one holds a yes to its app (`asked`), and runs under its
+manifest as written.
 
 ON AND OFF. The console's rule (runtime/system/scheduler.py's ON AND OFF):
 the settings' `service_run` {service name: on}, keyed by the app's cart id
 (scheduler.service_name), outranks the manifest: on, the service starts at
 boot whatever its manifest asks; off, it does not; with no choice kept it
-starts where its app asks for `autostart`. This board has no screen, so the
+starts where its app asks for `autostart` and its person said yes to it, at
+its install or its first run on the page, or by the switch. This board has no screen, so the
 switches are the Services page of the page it serves (owner, 2026-12-04):
 they cross to this store and back (runtime/carts/moy_sync.py's
 HEADLESS_KEYS), and a switch the page moves starts or stops the service at
@@ -133,6 +134,8 @@ RESTART_KEY = "service_restart"
 NEVER, ON_CRASH, ALWAYS = "never", "on-crash", "always"
 POLICIES = (NEVER, ON_CRASH, ALWAYS)
 RUN_KEY = "service_run"         # the console's ON AND OFF switches
+CONSENT_KEY = "consent"         # the page's answers (app_perms.KEY)
+UNASKED = "nobody said yes to its service yet: turn it on in Settings, Services"
 NEED_KEY = "service_need"       # THE NEED: {app id: [bytes, stamp]}
 WARNING = 4
 NO_MEMORY = "not enough memory"   # a start THE BUDGET or THE FLOOR refused
@@ -175,6 +178,18 @@ def _log(level, pid, text):
 def _read(path):
     with open(path) as f:
         return f.read()
+
+
+def _shaped(m):
+    """Whether `m` is a manifest: an object, "moybyte" one too. Fields of
+    another kind than theirs go, as the shelf reads none (moy_cat.c, vkind)."""
+    if not isinstance(m, dict) or not isinstance(m.get("moybyte"), dict):
+        return False
+    for at, k, kind in ((m["moybyte"], "permissions", list), (m, "sources", list), (m, "main", str),
+                        (m, "id", str), (m, "title", str)):
+        if k in at and not isinstance(at[k], kind):
+            del at[k]
+    return True
 
 
 def entry_of(m):
@@ -351,20 +366,30 @@ class Services:
                 m = json.loads(_read(folder + "/manifest.json"))
             except (OSError, ValueError, MemoryError):
                 continue
-            if isinstance(m, dict) and m.get("runtime") == "lua" and entry_of(m):
+            if _shaped(m) and m.get("runtime") == "lua" and entry_of(m):
                 out.append((moy_app.id_for(m.get("id"), m.get("title")), folder, m))
         return out
 
     def boot(self):
         """The services switched on, and those with no choice kept whose
-        app asks for `autostart`, started (the console's rule,
-        scheduler.wants_autostart). Answers the app ids started."""
+        app asks for `autostart` with its person's yes, started (the console's
+        rule, scheduler.wants_autostart); one with no yes says so in the log.
+        Answers the app ids started."""
         out = []
         self.seen = self._switches()
         for app_id, folder, m in self.installed():
-            if self.wants(m) and self.start(app_id, folder, m) is not None:
+            if self.wants(m, app_id) and self.start(app_id, folder, m) is not None:
                 out.append(app_id)
         return out
+
+    def asked(self, app_id):
+        """Whether app `app_id`'s person said yes to it and to its start by
+        itself: a consent record that is not revoked, `autostart` not turned
+        off in it (app_perms.Consent)."""
+        rows = self.rows.get(CONSENT_KEY, None)
+        rec = rows.get(app_id) if isinstance(rows, dict) else None
+        return isinstance(rec, dict) and not rec.get("revoked") \
+            and "autostart" not in (rec.get("off") or ())
 
     # -- on and off (ON AND OFF) ---------------------------------------------------
 
@@ -378,13 +403,18 @@ class Services:
         got = self._switches().get(service_name(m))
         return got if got is True or got is False else None
 
-    def wants(self, m):
-        """Whether manifest `m`'s service starts at boot: its switch, else
-        its app's `autostart`."""
+    def wants(self, m, app_id):
+        """Whether app `app_id`'s service (manifest `m`) starts at boot: its
+        switch, else its app's `autostart` and its person's yes."""
         chose = self.choice(m)
         if chose is not None:
             return chose
-        return "autostart" in ((m.get("moybyte") or {}).get("permissions") or ())
+        if "autostart" not in ((m.get("moybyte") or {}).get("permissions") or ()):
+            return False
+        if self.asked(app_id):
+            return True
+        _log(ERR, None, "%s: %s" % (app_id, UNASKED))
+        return False
 
     def keys_changed(self, keys):
         """The settings keys a page's batch changed (moy_webhost.StoreSystem's
@@ -528,7 +558,7 @@ class Services:
         out = []
         for app_id, folder, m in self.installed():
             if app_id in self.refused and app_id not in self.running:
-                if not self.wants(m):
+                if not self.wants(m, app_id):
                     self.refused.pop(app_id, None)
                 elif self.start(app_id, folder, m) is not None:
                     out.append(app_id)

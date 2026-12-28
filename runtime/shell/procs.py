@@ -133,6 +133,9 @@ class Run:
         # The cart's `textmode()`: it takes typed bytes, and the keyboard is
         # in text mode while it holds the keys (`AppFace.typing`).
         self.textmode = False
+        # The on-screen keyboard raised (True) or hidden (False) over a game
+        # that types and takes touch; None until it was (`Osk.over_game`).
+        self.keys_up = None
         # The game canvas it draws on: the boot canvas, a canvas made for a
         # Proc (`canvas_tag` names it), or one a bind gave it.
         self.canvas = canvas

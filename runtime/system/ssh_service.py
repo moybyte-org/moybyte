@@ -429,7 +429,7 @@ def _asked(d, prompt):
     if ask is None:
         return None
     try:
-        line = io.answer()
+        line = io.answer(prompt)
         if line is not None:
             return line
         ask(prompt, True)

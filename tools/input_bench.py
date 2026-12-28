@@ -708,7 +708,10 @@ def _ib_fresh(src, title):
 _ib_scratch(%r, %r)
 _ib_scratch(%r, %r)
 ws._ib_note = ws.carts_store.save_file('docs', %r, %r, ws.carts_root)
-ws._ib_script = ws.carts_store.save_file('docs', %r, %r, ws.carts_root)
+_ib_name, _ib_text = %r, %r
+ws._ib_script = ws.carts_store.save_file("docs", _ib_name, _ib_text, ws.carts_root)
+if ws._ib_script:
+    __import__('app_perms').script_known(ws, 'docs', ws._ib_script, _ib_text)   # run unasked
 import moyimg as _mimg
 _w, _h = 320, 240
 _row = bytes(((x * 7) // 13 + x // 40) %% 16 for x in range(_w + 64))

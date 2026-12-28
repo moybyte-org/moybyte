@@ -201,7 +201,9 @@ int moy_sh_status(const moy_sh_t *s);
 // runs again (the whole line: dash parses a line as one command, so what ran
 // on it before the question runs again too). A line that asks again keeps
 // every answer typed to it, and in each run moy_sh_answer gives them back
-// one a call, in the order they were typed, so the line's run reaches its
+// one a call, each only to the question it was typed to, `about` naming it
+// (NULL: its prompt): two asked alike are told apart by it, and a question
+// an earlier run settled leaves its answer to nobody. So the line's run reaches its
 // next question with its earlier ones answered. What such a run writes to
 // the terminal before it takes its last answer was shown by the run before
 // it and is not shown again; what it writes to a file it writes. Once a run
@@ -219,10 +221,10 @@ int moy_sh_status(const moy_sh_t *s);
 #define MOY_SH_ASK_MAX 64
 #define MOY_SH_ANSWERS 8
 #define MOY_SH_ASK_SECRET 1
-int moy_sh_ask(moy_sh_t *s, const char *prompt, int flags);
-// The next answer this run's line holds for its questions, without its
-// newline (NULL: none left).
-const char *moy_sh_answer(moy_sh_t *s);
+int moy_sh_ask(moy_sh_t *s, const char *prompt, int flags, const char *about);
+// The next answer this run's line holds that was typed to the question
+// `about`, without its newline (NULL: none, and the run's writes show again).
+const char *moy_sh_answer(moy_sh_t *s, const char *about);
 // Whether a question waits for its answer, and whether one that is secret
 // (MOY_SH_ASK_SECRET).
 int moy_sh_asking(const moy_sh_t *s);

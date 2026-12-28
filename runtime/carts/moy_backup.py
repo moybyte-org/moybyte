@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   members          what an archive holds, as paths under the store's folder
+#   Look             the files of one, and what it leaves out
 #   archive          one call writes one archive
 """The format door's export: the store as one archive, written before a
 format step (moy_seed.step_store, CLAUDE.md "A store format change goes
@@ -42,12 +43,13 @@ try:
 except ImportError:  # pragma: no cover
     os = None
 
-from moy_store_base import (APPS_DIR, CART_EXT, CARTS_DIR, FILES_DIR, _names,
-                            _sibling_path, builtin_ns, cart_path)
+from moy_store_base import (APPS_DIR, CART_EXT, CARTS_DIR, FILES_DIR, _is_dir, _names,
+                            _sibling_path, builtin_ns, cart_path, missing)
 from moy_fs import _mkdir, _remove, _write
 from moy_fs import _native as _store
 import moy_seed
 
+_skip = _store.skip
 FORMAT = "moybyte-backup-v1"
 MANIFEST = "backup.json"
 PARTIAL = """This backup is not whole.
@@ -65,6 +67,14 @@ NAME = "moybyte-backup.zip"
 RECORD = "installed.json"
 _JOURNAL = "journal"
 _SAVES = "pmem.bin"
+DEPTH = 6                       # moy_pack.c's
+# What an archive may hold, written and read back: a restore keeps the list of it
+# in memory, some 250 bytes a file.
+MOST = 8192                     # its files
+LIST = 1 << 20                  # the bytes of its list of them
+ROW = 46                        # ...of one row beside its name
+PATH_MAX = 512
+CARTS = "carts"                 # the carts folder's name in an archive
 
 
 def _firmware():
@@ -94,10 +104,19 @@ def members(root=CARTS_DIR):
     """What an archive of the store at `root` holds, as paths under the
     store's folder (the carts folder's parent), in order. A carts folder that
     will not list raises; one below it is the packer's to find."""
+    out = []
+    for _ in member_steps(root, out):
+        pass
+    return out
+
+
+def member_steps(root, out):
+    """`members` onto the list `out`, a cart a resume."""
     carts = root.rstrip("/").rsplit("/", 1)[-1]
-    out = [MANIFEST, moy_seed.STORE_VER_NAME]
+    out += [MANIFEST, moy_seed.STORE_VER_NAME]
     shelf = _names(root)
     for name in sorted(shelf):
+        yield
         if not shelf[name] or not name.endswith(CART_EXT):
             continue
         if builtin_ns(name) and not _kids(cart_path(root, name)):
@@ -105,35 +124,170 @@ def members(root=CARTS_DIR):
         out.append(carts + "/" + name)
     try:
         files = [FILES_DIR + "/" + n for n in sorted(_names(_sibling_path(root, FILES_DIR)))
-                 if n != BACKUPS]
+                 if n.lower() != BACKUPS.lower()]
     except OSError:
         files = [FILES_DIR]           # the packer says that it would not list
     out += files
     out += [APPS_DIR, RECORD]
+
+
+def held_name(raw):
+    """The path under the store's folder that an archive's entry name says, or
+    None for one no archive holds: what the store has no such place for, and
+    what a card or another console would take for another name or not at all."""
+    try:
+        name = str(raw, "utf-8")
+    except ValueError:
+        return None
+    if not name.startswith(TOP + "/") or len(raw) > PATH_MAX \
+            or any(ord(c) < 32 or ord(c) == 127 or c in '\\"*:<>?|' for c in name):
+        return None
+    rel = name[len(TOP) + 1:]
+    parts = rel.split("/")
+    if not all(p and p[-1] not in ". " and not _skip(p, True) and len(p.encode()) <= 255
+               and not _short_name(p) for p in parts):
+        return None
+    if parts[-1] != "manifest.json" and parts[-1].lower() == "manifest.json":
+        return None
+    if parts[0] == FILES_DIR:
+        ok = 1 < len(parts) <= DEPTH + 3 and parts[1].lower() != BACKUPS.lower()
+    elif parts[0] in (CARTS, APPS_DIR):
+        # their folders are plain letters, as the store names them: FAT folds the others' case
+        cart = parts[0] == CARTS
+        ok = 2 < len(parts) <= DEPTH + (3 if cart else 2) and all(ord(c) < 127 for c in parts[1]) \
+            and (not cart or parts[1].endswith(CART_EXT) and len(parts[1]) > len(CART_EXT))
+    else:
+        ok = rel in (MANIFEST, RECORD, moy_seed.STORE_VER_NAME)
+    return rel if ok else None
+
+
+def _held(rel):
+    """Whether an archive may hold the store's file `rel`."""
+    return held_name((TOP + "/" + rel).encode()) is not None
+
+
+def _short_name(p):
+    """Whether FAT may take `p` for another file's short name: MOYBYT~1.MOY,
+    and from the sixth of a kind on a hash, MO~CD7F.MOY."""
+    stem, _, ext = p.partition(".")
+    at = stem.rfind("~")
+    return at > 0 and len(stem) <= 8 and len(ext) <= 3 and "." not in ext and at + 1 < len(stem) \
+        and all(c in "0123456789abcdefABCDEF" for c in stem[at + 1:])
+
+
+def _sizes(path):
+    """The folder at `path` as [(name, is_dir, size)] by name."""
+    out = []
+    if hasattr(os, "ilistdir"):
+        for e in os.ilistdir(path):
+            size = e[3] if len(e) > 3 else -1
+            out.append((e[0], e[1] == 0x4000, size))
+    else:
+        with os.scandir(path) as it:
+            out = [(e.name, e.is_dir(), e.stat().st_size) for e in it]
+    out.sort()
     return out
 
 
-def archive(root=CARTS_DIR, dest=None, name=NAME):
-    """The store at `root` written as one archive: at `dest`, else `name` in
-    backups_dir(). Returns (its path, the files in it). It is written beside
-    its place and renamed over it, so a cut leaves the previous archive. One
-    short of what a damaged card would not read is `<name>-partial.zip`, its
-    `.txt` beside it (above)."""
-    base = root.rstrip("/").rsplit("/", 1)[0]
-    if dest is None:
-        _mkdir(_sibling_path(root, FILES_DIR))
-        _mkdir(backups_dir(root))
-        dest = backups_dir(root) + "/" + name
+class Look:
+    """What a backup of the store at `root` holds, found before any of it is
+    copied: with the person's files or (`files` False) the games alone.
+    `scan()` is a generator, each resume one store op."""
+
+    def __init__(self, root=CARTS_DIR, files=True):
+        self.root = root
+        self.base = root.rstrip("/").rsplit("/", 1)[0]
+        self.files = files
+        self.items = []         # (path under the store's folder, size)
+        self.total = 0          # their bytes
+        self.own = 0            # ...of the person's files among them
+        self.unread = []        # what it lacks, paths under TOP
+
+    def too_many(self, files=True):
+        """Whether it is more files than an archive holds, with the person's
+        among them or without."""
+        n = size = 0
+        for rel, _size in self.items:
+            if files or not rel.startswith(FILES_DIR + "/"):
+                n += 1
+                size += ROW + len(TOP) + 1 + len(rel.encode())
+        return n >= MOST or size + PATH_MAX > LIST
+
+    def _lost(self, rel, exc):
+        """What would not read is named; what is gone is nothing to copy."""
+        if not missing(exc):
+            self.unread.append(TOP + "/" + rel)
+
+    def scan(self):
+        _store.pmem_settle(self.base)       # the files carry the newest saves
+        yield
+        tops = []
+        yield from member_steps(self.root, tops)
+        low = set()
+        for rel in tops:
+            yield
+            if rel == MANIFEST or (not self.files and rel.startswith(FILES_DIR)):
+                continue
+            if rel.lower() in low:
+                self.unread.append(TOP + "/" + rel)
+                continue
+            low.add(rel.lower())
+            path = self.base + "/" + rel
+            try:
+                size = os.stat(path)[6]
+                if _is_dir(path):
+                    yield from self._into(rel, 0)
+                else:
+                    self._add(rel, size)
+            except OSError as exc:
+                self._lost(rel, exc)
+
+    def _add(self, rel, size):
+        if len(self.items) > MOST:              # `too_many`: no more of its names in memory
+            return
+        if not _held(rel):
+            self.unread.append(TOP + "/" + rel)     # no restore would take it
+            return
+        self.items.append((rel, size))
+        self.total += size
+        if rel.startswith(FILES_DIR + "/"):
+            self.own += size
+
+    def _into(self, rel, depth):
+        try:
+            names = _sizes(self.base + "/" + rel)
+        except (OSError, ValueError) as exc:        # a name that is not text: a damaged folder
+            self._lost(rel, exc)
+            return
+        low = set()
+        for name, is_dir, size in names:
+            if _skip(name, True):
+                continue
+            r = rel + "/" + name
+            if name.lower() in low or not is_dir and not _held(r):  # a card takes the two for one
+                self.unread.append(TOP + "/" + r)
+                continue
+            low.add(name.lower())
+            if not is_dir:
+                self._add(r, size if size >= 0 else os.stat(self.base + "/" + r)[6])
+            elif depth < DEPTH:
+                yield
+                yield from self._into(r, depth + 1)
+            else:
+                self.unread.append(TOP + "/" + r)
+
+
+def manifest(root):
+    """MANIFEST's text for the store at `root`."""
     ver = moy_seed.load_store_version(root)
-    man = {"format": FORMAT, "store": ver[0] if ver else moy_seed.STORE_FORMAT,
-           "firmware": _firmware(), "carts": root.rstrip("/").rsplit("/", 1)[-1]}
-    _write(base + "/" + MANIFEST, json.dumps(man))
-    part = dest + ".part"
-    unread = []
-    try:
-        n = _store.pack_paths(base, members(root), TOP, part, True, unread)
-    finally:
-        _remove(base + "/" + MANIFEST)
+    return json.dumps({"format": FORMAT, "store": ver[0] if ver else moy_seed.STORE_FORMAT,
+                       "firmware": _firmware(), "carts": root.rstrip("/").rsplit("/", 1)[-1]})
+
+
+def land(part, dest, unread):
+    """The archive written at `part` given its name: `dest`, or with things
+    in `unread` (paths under TOP) `<dest>-partial.zip` and its words. The path
+    it has."""
     if unread:
         print("backup: %d would not read and are not in it: %s%s" % (
             len(unread), ", ".join(unread[:4]), " ..." if len(unread) > 4 else ""))
@@ -141,4 +295,36 @@ def archive(root=CARTS_DIR, dest=None, name=NAME):
         _write(dest[:-4] + ".txt", PARTIAL % (
             dest.rsplit("/", 1)[-1], "\n".join("  " + n[len(TOP) + 1:] for n in unread)))
     os.rename(part, dest)
-    return dest, n
+    return dest
+
+
+def archive(root=CARTS_DIR, dest=None, name=NAME):
+    """The store at `root` written as one archive: at `dest`, else `name` in
+    backups_dir(). Returns (its path, the files in it). It is written beside
+    its place and renamed over it, so a cut leaves the previous archive. One
+    short of what a damaged card would not read, or of a name no restore takes
+    (`held_name`), is `<name>-partial.zip`, its `.txt` beside it (above). A
+    store of more files than a restore reads is written whole all the same,
+    for a computer."""
+    base = root.rstrip("/").rsplit("/", 1)[0]
+    if dest is None:
+        _mkdir(_sibling_path(root, FILES_DIR))
+        _mkdir(backups_dir(root))
+        dest = backups_dir(root) + "/" + name
+    _write(base + "/" + MANIFEST, manifest(root))
+    part = dest + ".part"
+    look = Look(root)
+    try:
+        for _ in look.scan():
+            pass
+        paths = None if look.too_many() else [MANIFEST] + [r for r, _n in look.items]
+    except MemoryError:
+        paths = None
+    unread = look.unread
+    if paths is None:
+        unread, paths = [], members(root)
+    try:
+        n = _store.pack_paths(base, paths, TOP, part, True, unread)
+    finally:
+        _remove(base + "/" + MANIFEST)
+    return land(part, dest, unread), n

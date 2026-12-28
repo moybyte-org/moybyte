@@ -808,6 +808,47 @@ def asks_first(cart, rec):
     return prompt(cart) is not None
 
 
+SCRIPTS = "scripts"             # the settings' row: {"kind/name": the digest of the bytes that may run}
+SCRIPTS_MAX = 64
+SCRIPT_ROWS = {
+    "python": (("It can reach the whole console, your files and passwords too.", "danger"),
+               ("Run it only if you know where it comes from.", "dim")),
+    "lua": (("It can read and change your files.", "plain"),
+            ("Run it only if you know where it comes from.", "dim"))}
+
+
+def script_digest(src):
+    """What a script's bytes are known by (`SCRIPTS`)."""
+    import hashlib
+    from binascii import hexlify
+    if not isinstance(src, (bytes, bytearray)):
+        src = src.encode("utf-8")
+    return hexlify(hashlib.sha256(src).digest()[:16]).decode()
+
+
+def script_own(ws, kind, name, src):
+    """Whether the script `src`, the user file (kind, name), runs without a
+    question: the person said yes to exactly these bytes, or typed them in
+    the console's Notes (`script_known`)."""
+    got = ws.system.get(SCRIPTS, None)
+    return isinstance(got, dict) and got.get("%s/%s" % (kind, name)) == script_digest(src)
+
+
+def script_known(ws, kind, name, src):
+    """Script (kind, name) runs unasked while its bytes are `src`'s. The
+    settings keep the last SCRIPTS_MAX."""
+    if script_own(ws, kind, name, src):
+        return
+    got = ws.system.get(SCRIPTS, None)
+    got = dict(got) if isinstance(got, dict) else {}
+    key = "%s/%s" % (kind, name)
+    got.pop(key, None)
+    for old in list(got)[:max(0, len(got) + 1 - SCRIPTS_MAX)]:
+        del got[old]
+    got[key] = script_digest(src)
+    ws.system.set(SCRIPTS, got)
+
+
 def made_here(ws, cart):
     """`cart` (a cart dict, or None), just made on console `ws`: its consent
     record is a made cart's (`Consent.made`)."""
@@ -935,6 +976,7 @@ class Consent:
         self._changed = changed       # (aid) -> None: an app's permissions changed (`regrant`)
         self._ram = _Rows(None)       # each app's record, by app id
         self._read = False            # whether `_ram` holds the store's records
+        self.lets_go = 0              # how often records were forgotten since the start
 
     def check(self, cart, install=False):
         """`check` for `cart` on this console: at launch under its record
@@ -1108,6 +1150,7 @@ class Consent:
     def forget_steps(self, *aids):
         """`forget` of every app id in `aids`, the records written once and
         that write stepped (`yield from` it)."""
+        self.lets_go += 1
         d = self._all()
         if [aid for aid in aids if d.pop(aid, None) is not None]:
             yield from self._put_steps(d)

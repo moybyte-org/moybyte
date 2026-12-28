@@ -2018,6 +2018,7 @@ def sync_ack(ok, answer=None):
         except ValueError:
             pass
     if ok:
+        _own_deleted(answer)
         _S["sync_acked"] = _S.get("sync_acked", 0) + 1
     return ""
 
@@ -2420,6 +2421,58 @@ def official_hint():
     import carts_link
     carts_link.hint()
     return ""
+
+
+def store_deleted(text):
+    """The board's list of the carts it deleted last came with the carts'
+    pull (`text`; "" from a board without one; native/moy_store/moy_gone.h),
+    before this page writes the pull into its copy. What was deleted since the
+    last one read here is taken out of the copy first, with what it had
+    written, and the shelf reads it so: an Editor or a run that has it open
+    learns that it is gone, and the cart that took its folder arrives as
+    another. Every batch says from here on how far the list was read."""
+    import os
+    import moy_store
+    from moy_store_base import cart_path
+    try:
+        new = json.loads(text) if text else None
+    except ValueError:
+        new = None
+    old, _S["gone"] = _S.get("gone"), new
+    _gone_at()
+    root = _S["root"]
+    if old is None or new is None:
+        return 0
+    if new["id"] == old["id"] and new["from"] <= old["n"] <= new["n"]:
+        went = [f for f, n in new["carts"].items() if n > old["n"]]
+    else:
+        went = os.listdir(root)         # another list: nothing here is known to it
+    here = [f for f in os.listdir(root) if f in went and f[:1] != "."]
+    for f in here:
+        moy_store.rmtree(cart_path(root, f))
+        moy_store.rmtree(moy_store.shelf_written(root, f))
+    if here:
+        store_pulled()
+    return len(here)
+
+
+def _own_deleted(answer):
+    """This page deleted a cart itself, and the board's number moved on by
+    that alone ("at" in its answer): what it writes there next is its own."""
+    gone = _S.get("gone")
+    try:
+        at = json.loads(answer or "{}").get("at")
+    except ValueError:
+        return
+    if gone and at:
+        gone["n"] = at
+        _gone_at()
+
+
+def _gone_at():
+    gone = _S.get("gone")
+    for w in (_S.get("watchers") or {}).values():
+        w.at = "%s.%d" % (gone["id"], gone["n"]) if gone else ""
 
 
 def store_pulled():

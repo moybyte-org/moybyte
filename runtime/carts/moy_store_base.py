@@ -271,7 +271,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
-                 "modules", "world")
+                 "modules", "world", "pause")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -284,7 +284,7 @@ API_LEVEL = 30
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 30 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 30 sha256 4b18effdbfa1e077e7799d2cb96bc1e1271209892776532394e2d9aa548d5127
+# API fingerprint: level 30 sha256 e6345d3139844d4c88d1eb7137569a59c3457b3efc38df1f3da9ef9d9f920a2a
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -677,6 +677,13 @@ def _has(folder, path, name):
     if _absent(folder, name):
         return False
     return _exists(path + "/" + name)
+
+
+def _cart_gone(path):
+    """The cart folder at `path` is about to be deleted: a browser's page that
+    has not heard of it writes nothing into the next cart there
+    (native/moy_store/moy_gone.h's THE DELETED)."""
+    _store.shelf_gone(path)
 
 
 def _rmtree(path):

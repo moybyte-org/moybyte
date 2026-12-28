@@ -96,7 +96,7 @@ from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
                     _pmem_save, _save_wait, _pmem_tidy, ENOSPC, store_full)
-from moy_store_base import _write_sibling
+from moy_store_base import _cart_gone, _write_sibling
 
 
 def load_cover(path):
@@ -475,6 +475,21 @@ def junior_of(cart_dir):
         return {}
     got = vendor(man).get("junior")
     return got if isinstance(got, dict) else {}
+
+
+# Where a game wants the touch pad's pause over its picture (`moybyte.pause`,
+# touch_pad.py's ON TOP OF A GAME THAT FILLS THE GLASS); "own": it has a way out of its own.
+PAUSE = ("top_right", "top_left", "bottom_left", "bottom_right", "own")
+
+
+def pause_of(cart_dir):
+    """The manifest's `moybyte.pause`, "" where it names none of PAUSE."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return ""
+    got = vendor(man).get("pause")
+    return got if got in PAUSE else ""
 
 
 JUNIOR_FPS = 60                 # what the blocks behind Junior's tiles count in
@@ -1464,6 +1479,7 @@ def _copy_bytes(src, dst, chunk=4096):
 
 
 def delete(cart):
+    _cart_gone(cart["path"])
     _rmtree(cart["path"])
 
 

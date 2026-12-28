@@ -298,6 +298,14 @@ miss; a method cache keyed by (type, name) is what would remove it.
   `-O2`.
 - **The GIL round-robin divisor and the frame-spill threshold** (declined
   2026-09-21 and 2026-09-23): `docs/perf_native_gap_v1.md` §6 has the reasons.
+- **The last stacks and the radios' static data in PSRAM** (measured on the
+  Guition S3 and declined 2026-12-28): a task on a PSRAM stack may write the
+  internal flash once every flash call is handed to an internal one at the
+  link, so the tasks that keep an internal stack for that alone can give it
+  up, and lwIP's and NimBLE's static data with them. The desk and most games
+  gain a few KB of internal SRAM, the game that leaves the least gains none,
+  and a page's save costs the glass the same frames. It would reopen with a
+  board or a game whose tightest moment is the desk's.
 - **A faster FreeRTOS tick on the S3s** (measured 2026-12-28, #77): the tick is
   10 ms and ends next to no wait of a frame, which wakes on a notification or a
   semaphore, so a shorter one would add its interrupts and shorten nothing.
