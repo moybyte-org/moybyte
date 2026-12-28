@@ -7,7 +7,7 @@ import time
 import pytest
 
 import test_web_signin as W
-from runtime import signin, signin_ui, ssh_service, uitree
+from runtime import devices, signin, signin_ui, ssh_service, uitree
 from runtime.host import net_binding as nb
 from runtime.scheduler import SCHED
 from test_app_secrets import ws  # noqa: F401 -- a fixture
@@ -322,6 +322,48 @@ def test_the_radio_stays_while_the_page_is_up(P, T, srv):  # noqa: F811
     P.open()
     P.go()
     assert P.p.step == "phone" and signin._timer[0] is None and signin._radio[0] is P.ws
+
+
+class Net:
+    """The console's network: how often it was asked to join."""
+    def __init__(self, ws, monkeypatch):
+        self.dials = 0
+        monkeypatch.setattr(devices, "console", ws)
+        monkeypatch.setattr(ws, "cart_net", self, raising=False)
+
+    def dial(self):
+        self.dials += 1
+
+
+def test_the_page_joins_the_network(P, T, srv, monkeypatch):  # noqa: F811
+    net = Net(P.ws, monkeypatch)
+    P.open()
+    assert net.dials == 1
+    P.p.again()
+    assert net.dials == 2, "a person at Try again waits for it"
+
+
+def test_the_network_is_joined_for_an_app_that_waits_for_its_token(P, T, srv, monkeypatch):  # noqa: F811
+    """A console just started has the sign-in and no access token, and the app
+    opens no connection of its own before it has one."""
+    net, stands = Net(P.ws, monkeypatch), [2]
+    N = signin._N
+    monkeypatch.setattr(signin, "_of", lambda pid: (P.ws, APP, None))
+    monkeypatch.setattr(signin, "_unwant", lambda: None)
+    monkeypatch.setattr(N, "proof_of", lambda pid: signin.P_CHECKED)
+    monkeypatch.setattr(N, "signin_want", lambda app, name, on: stands[0])
+    monkeypatch.setattr(N, "signin_tick", lambda: 1)
+    assert signin.state(7, NAME) == 2 and net.dials == 1 and signin._radio[0] is P.ws
+    for _ in range(signin.GIVE_BACK * 2):               # no network yet: asked for again, and held
+        signin._tick()
+        assert signin.state(7, NAME) == 2 and signin._radio[0] is P.ws
+    assert net.dials == 3
+    stands[0] = 1                                       # the app's own connection holds it from here
+    for _ in range(signin.GIVE_BACK):
+        assert signin.state(7, NAME) == 1
+        signin._tick()
+    assert signin._radio[0] is None
+    signin._wants.clear()
 
 
 def test_another_app_s_sign_in_ends_the_first(P, T, srv):  # noqa: F811
