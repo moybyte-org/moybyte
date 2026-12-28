@@ -161,7 +161,7 @@ def test_the_pages_kept_picture_follows_it(home, monkeypatch):
 
 
 def test_rain_and_a_look_without_a_scene_stand_still(home):
-    home.lua("SKY = Scene(JSON.read(read('looks/window.json')))")
+    home.lua("SKY = Scene(JSON.read(read('window.json')))")
     for sky, lives in (("rainy", False), ("snowy", False), ("partlycloudy", True), ("cloudy", True)):
         assert home.value("select(2, SKY:at(800, 545, 14, '%s', false)) ~= nil" % sky) == str(lives).lower(), sky
 
@@ -169,7 +169,7 @@ def test_rain_and_a_look_without_a_scene_stand_still(home):
 def test_no_step_moves_more_than_one_thing(home):
     """Over ten minutes of steps, by night too, the shapes that differ from the last are one cloud's,
     one star's or one window's, and the sky is still in its words' right."""
-    home.lua("SKY = Scene(JSON.read(read('looks/window.json'))); "
+    home.lua("SKY = Scene(JSON.read(read('window.json'))); "
              "function N(a, b) local n = 0; for i = 7, #a do if a:byte(i) ~= b:byte(i) then n = n + 1 end end return n end")
     for hour, sky, dark in ((14, "partlycloudy", "false"), (21, "partlycloudy", "true"), (23, "clear-night", "true")):
         home.lua("local a, go = SKY:at(800, 545, %d, '%s', %s); MOST, SAME = 0, 0; "

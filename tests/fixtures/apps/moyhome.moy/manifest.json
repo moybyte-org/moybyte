@@ -20,7 +20,7 @@
   "extensions": [
     "moybyte.uitree"
   ],
-  "description": "The clock, the weather, the rooms and the music on one page. Works with your Home Assistant server. Not an official app.",
+  "description": "The clock, the weather, your rooms and your music on one page, big enough to read from across the kitchen. Needs Home Assistant running in your home. Not an official Home Assistant app.",
   "moybyte": {
     "type": "app",
     "api": 29,

@@ -206,11 +206,11 @@ def _connect(a):
             a.frames(2)
         a.drv.type_char(13)
         a.frames(4)
-    a.tap(W_ - 60, 135)
+    a.tap(W_ - 60, 263)
     typed(a.home.url[len("http://"):])
-    a.tap(W_ - 190, 203)
+    a.tap(W_ - 190, 330)
     typed(a.home.token)
-    a.tap(W_ // 2, 330)                 # Connect
+    a.tap(W_ // 2, 461)                 # Connect
 
 
 def _set_up(a):

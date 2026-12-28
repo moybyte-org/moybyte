@@ -1,4 +1,4 @@
-"""Moy Home's looks (tests/fixtures/apps/moyhome.moy/looks/): the page that
+"""Moy Home's looks (tests/fixtures/apps/moyhome.moy, printed.json and window.json): the page that
 shows both as small pictures of this home, what it keeps, the night by the
 hour, and a console that lets no app wear one."""
 

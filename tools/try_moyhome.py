@@ -57,7 +57,7 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
     ws = host_app.build_workstation(save, sys_size=(w, h), font_scale=font_scale, windowed=True,
                                     kernel_input=save_dir is None, panel_diagonal_in=10.1)
     name, _, variant = theme.partition(":")
-    worn = os.path.exists(os.path.join(CART, "looks", name + ".json"))      # the app's own to wear
+    worn = os.path.exists(os.path.join(CART, name + ".json"))      # the app's own to wear
     if not worn and name not in ("moy", "blocks", "contrast"):
         with open(os.path.join(ROOT, "tests", "fixtures", "themes", name + ".moy", "theme.json"), "rb") as f:
             rc, notes = moy_ui.theme_install(f.read())

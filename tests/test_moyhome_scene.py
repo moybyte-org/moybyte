@@ -15,7 +15,7 @@ sys.path.insert(0, ROOT)
 from runtime import gfx_binding as g  # noqa: E402
 
 CART = Path(ROOT) / "tests" / "fixtures" / "apps" / "moyhome.moy"
-LOOK = json.loads((CART / "looks" / "window.json").read_text())
+LOOK = json.loads((CART / "window.json").read_text())
 ART_W, ART_H = LOOK["scene"]["size"]
 
 
