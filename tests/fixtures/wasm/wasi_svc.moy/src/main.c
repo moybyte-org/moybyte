@@ -28,8 +28,7 @@
 // minute-long timers until the console answers FULL, printing how many it
 // got and that answer's errno, then cancels all but the first, which it keeps
 // until the service ends; a "wake" carrying ["front"] listens
-// on "moy_open" (there, not at its start: beside its six names, a wake's
-// "moybyte.timer" and "moybyte.at" fill a process's eight) and asks for the
+// on "moy_open" and asks for the
 // front three ways, printing each answer and its errno: the app "handbook"
 // opened (nav_open_app, under `launch` and the front's gate), a document
 // shared and one picked; the pick reaches it as "moy_open" (handle, mime,

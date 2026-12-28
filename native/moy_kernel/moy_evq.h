@@ -10,8 +10,10 @@
 // most: past that, or on a queue holding MOY_EVQ_DEPTH, a post or a send
 // answers FULL and queues nothing, so a flood stops at its sender and never
 // pushes out another sender's messages. The system (pid 0 and 1, one sender)
-// is never refused: its post drops its own oldest there, else the queue's
-// oldest.
+// is never refused: its post drops its own oldest there (else the queue's)
+// that a later one of its kind repeats (its name, and its first argument
+// where two agree), so a flood of one notice never costs another's only one.
+// A due timer is no message (TIMERS), so no flood costs it.
 //
 // IN TURN. A take hands the oldest message of the sender served longest ago
 // (one never served first), so each sender's messages arrive in its order and
@@ -71,13 +73,14 @@
 // and alarm (runtime/system/moybyte.py's Wakes), a Lua app's and a Lua
 // service's (native/moycore/moycore_moybyte.h), a compiled program's moy_every
 // and moy_after (docs/os_2026-11/processes.md section 1). A queue holds
-// MOY_EVQ_TIMERS at most. A due timer of a queue that is not the VM's posts
-// it MOY_EVQ_TIMER from the system, its one argument the timer's id, and
-// again every `every` ms after (a tick its queue cannot take is dropped). A
-// due timer of a VM queue posts nothing: it is marked fired, and the VM's
-// scheduler, which runs every frame while one of its processes holds a wake,
-// takes it with moy_evq_fired, which allocates nothing (a fired `every`
-// fires once however many ticks it missed). They are the
+// MOY_EVQ_TIMERS at most. A due timer is marked fired and stays so until its
+// process takes it, so a process that stands still loses none (a fired
+// `every` goes off once however many ticks it missed). A queue that is not
+// the VM's is woken, and its take hands the timer as the message
+// MOY_EVQ_TIMER from the system, its one argument the timer's id, the timers
+// one sender of their own IN TURN. The VM's scheduler, which runs every
+// frame while one of its processes holds a wake, takes its queues' with
+// moy_evq_fired, which allocates nothing. They are the
 // kernel's, so they run on through a VM stop, and they go with the queue.
 // The kernel's frame runs them (moy_evq_timers_run, a loop job while one is
 // set), and so do a service's task before it waits (its deadline the one
@@ -85,7 +88,7 @@
 // harness with no frames and the host's scheduler. An ALARM (moy_at, a Lua
 // program's moybyte.at, a Python process's: the console turns its wall
 // time into ms from now) is a timer of the same table that goes off once,
-// posts MOY_EVQ_AT instead and, unless it is quiet, names its process to
+// is handed as MOY_EVQ_AT and, unless it is quiet, names its process to
 // the console's screen wake (moy_evq_woke), so a kept service's alarm goes
 // off through a VM stop too. moy_evq_at sets one at a wall time, on the
 // caller's own task, for a process whose queue was opened MOY_EVQ_ALARMS
@@ -282,11 +285,10 @@ uint32_t moy_evq_wanted(uint32_t mask);
 uint32_t moy_evq_listening(const char *name);
 
 // TIMERS: a timer of `pid`'s queue, due `ms` from now and then every `every`
-// ms (0: once), a queue not the VM's made to listen on MOY_EVQ_TIMER: OK with
-// *id, STALE (no queue), FULL (MOY_EVQ_TIMERS held, or no name left to
-// listen on). Cancel: whether `pid` held timer `id`. How many it holds.
+// ms (0: once): OK with *id, STALE (no queue), FULL (MOY_EVQ_TIMERS held).
+// Cancel: whether `pid` held timer `id`. How many it holds.
 int moy_evq_timer(uint32_t pid, uint32_t ms, uint32_t every, uint32_t *id);
-// An alarm: a timer due once, `ms` from now, posting MOY_EVQ_AT (listened on);
+// An alarm: a timer due once, `ms` from now, handed as MOY_EVQ_AT;
 // one that `wakes` names its process to moy_evq_woke as it goes off.
 int moy_evq_alarm(uint32_t pid, uint32_t ms, bool wakes, uint32_t *id);
 // An alarm at wall time `t`, Unix seconds (the clock time() reads; one already
@@ -303,7 +305,7 @@ bool moy_evq_timer_cancel(uint32_t pid, uint32_t id);
 // Timer `id` of `pid`'s due `ms` from now, its period kept: whether it held one.
 bool moy_evq_timer_set(uint32_t pid, uint32_t id, uint32_t ms);
 uint32_t moy_evq_timers(uint32_t pid);
-// The due timers posted or marked fired: the ms to the next one, UINT32_MAX
+// The due timers marked fired, their queues' tasks woken: the ms to the next one, UINT32_MAX
 // for none.
 uint32_t moy_evq_timers_run(void);
 // The next fired timer of a VM queue whose process is not suspended

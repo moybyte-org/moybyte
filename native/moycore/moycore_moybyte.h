@@ -10,8 +10,8 @@
 // latter under the `alarms` the queue was opened with), on is a listen on it,
 // and every wake's id is the kernel's one counter's (moy_evq_id), so cancel
 // takes any of them. Their callbacks live in the state's registry by id. The
-// queue is never the VM's, so each timer posts MOY_EVQ_TIMER or MOY_EVQ_AT
-// with its id as it goes off, and a message the queue hands reaches its
+// queue is never the VM's, so each timer that went off is taken from it as
+// MOY_EVQ_TIMER or MOY_EVQ_AT with its id, and a message the queue hands reaches its
 // handlers through moycore_mb_next: a timer's or an alarm's the callback of
 // the id it carries, any other name each `on` wake on it in the order they
 // were made, called with the sender's app id and the message's JSON array

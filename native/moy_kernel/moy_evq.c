@@ -41,12 +41,13 @@ typedef struct {
 
 typedef struct {
     uint32_t id;                // 0: a free row
+    uint32_t rang;              // ms, the timers' clock: when it went off, where `fired`
     uint64_t due;               // ms, the timers' clock (now_ms); an alarm's
                                 // moves with the wall clock (moy_evq_clock)
     uint32_t every;             // 0: once
     bool alarm;                 // posts MOY_EVQ_AT
     bool wakes;                 // an alarm that wakes the screen (moy_evq_woke)
-    bool fired;                 // a VM queue's, gone off and not yet taken (moy_evq_fired)
+    bool fired;                 // gone off and not yet taken (moy_evq_fired, moy_evq_take)
 } evq_timer_t;
 
 typedef struct {
@@ -63,6 +64,7 @@ typedef struct {
 } q_t;
 
 _Static_assert(MOY_EVQ_DEPTH <= 255u && MOY_EVQ_BATCH <= 127u, "a queue's counts fit");
+_Static_assert(MOY_EVQ_PROCS <= 32u, "a queue a bit (moy_evq_timers_run)");
 
 // A slot's pid, wait word and waiter live outside its queue, so a waiter
 // blocked on a slot outlives the queue's close.
@@ -156,6 +158,32 @@ static ev_t *unlink_at(q_t *q, uint32_t k) {
     return e;
 }
 
+// Whether events `a` and `b` have one name and, with `arg`, one first argument.
+static bool alike(const ev_t *a, const ev_t *b, bool arg) {
+    size_t n = strcspn(a->args, ",]");
+    return who_of(a->h.from) == who_of(b->h.from) && strcmp(a->h.name, b->h.name) == 0
+           && (!arg || (n == strcspn(b->args, ",]") && memcmp(a->args, b->args, n) == 0));
+}
+
+// What the system's post pushes out of a queue with no room for it: its
+// oldest event that `e` or a later one repeats, by name and first argument
+// and else by name, so a notice goes and the one of its kind stays. Its
+// oldest at `first` where none is repeated. Under the lock.
+static uint32_t repeated(const q_t *q, const ev_t *e, uint32_t first) {
+    for (int arg = 1; arg >= 0; arg--) {
+        for (uint32_t k = first; k < q->count; k++) {
+            bool again = alike(q->ev[k], e, arg);
+            for (uint32_t j = k + 1u; !again && j < q->count; j++) {
+                again = alike(q->ev[k], q->ev[j], arg);
+            }
+            if (again) {
+                return k;
+            }
+        }
+    }
+    return first;
+}
+
 // Event `e` queued on slot `i` under BACKPRESSURE: OK, or FULL with nothing
 // queued; *old an event the system's post pushed out, to free. Under the lock.
 static int push(uint32_t i, ev_t *e, ev_t **old) {
@@ -172,7 +200,7 @@ static int push(uint32_t i, ev_t *e, ev_t **old) {
         if (me != 0u) {
             return MOY_EVQ_FULL;
         }
-        *old = unlink_at(q, first < MOY_EVQ_DEPTH ? first : 0u);
+        *old = unlink_at(q, repeated(q, e, first < MOY_EVQ_DEPTH ? first : 0u));
     }
     q->ev[q->count++] = e;
     return MOY_EVQ_OK;
@@ -210,10 +238,50 @@ static void serve(q_t *q, uint32_t who) {
     row->at = q->takes;
 }
 
+// The sender a queue's timers are IN TURN: no process's pid.
+#define TIMERS UINT32_MAX
+
+// The timer of `q` that went off first and its take hands (a VM queue's is
+// moy_evq_fired's), NULL for none, and how many wait. Under the lock.
+static evq_timer_t *rung(q_t *q, uint32_t *n) {
+    evq_timer_t *first = NULL;
+    uint32_t got = 0;
+    for (uint32_t k = 0; !(q->flags & MOY_EVQ_VM) && k < MOY_EVQ_TIMERS; k++) {
+        evq_timer_t *t = &q->tm[k];
+        if (t->id != 0u && t->fired) {
+            got++;
+            first = first == NULL || (int32_t)(t->rang - first->rang) < 0 ? t : first;
+        }
+    }
+    if (n != NULL) {
+        *n = got;
+    }
+    return first;
+}
+
+// What waits on `q`: its events and its due timers. Under the lock.
+static uint32_t waits(q_t *q) {
+    uint32_t n;
+    rung(q, &n);
+    return q->count + n;
+}
+
+// Due timer `t` handed over: its id. Under the lock.
+static uint32_t timer_taken(evq_timer_t *t) {
+    uint32_t id = t->id;
+    t->fired = false;
+    if (t->every == 0u) {
+        t->id = 0u;
+        s_timers--;
+    }
+    return id;
+}
+
 // IN TURN: the index of the oldest event of the sender `q` served longest
-// ago. Under the lock; `q` holds one at least.
-static uint32_t next_of(const q_t *q) {
-    uint32_t best = 0, best_at = UINT32_MAX;
+// ago, q->count where that is its timers' turn (`due`: one is). Under the
+// lock; `q` holds one of either.
+static uint32_t next_of(const q_t *q, bool due) {
+    uint32_t best = q->count, best_at = due ? served(q, TIMERS) : UINT32_MAX;
     for (uint32_t k = 0; k < q->count && best_at != 0u; k++) {
         uint32_t at = served(q, who_of(q->ev[k]->h.from));
         if (at < best_at) {
@@ -596,11 +664,29 @@ int moy_evq_take(uint32_t pid, moy_evq_ev_t *ev, char *args, size_t cap) {
     int i = slot_of(pid);
     if (i < 0) {
         rc = MOY_EVQ_STALE;
-    } else if (s_q[i]->count == 0 || s_q[i]->left == 0) {
+    } else if (waits(s_q[i]) == 0 || s_q[i]->left == 0) {
         rc = MOY_EVQ_EMPTY;
     } else {
         q_t *q = s_q[i];
-        uint32_t k = next_of(q);
+        evq_timer_t *t = rung(q, NULL);
+        uint32_t k = next_of(q, t != NULL);
+        if (k == q->count) {
+            char id[16];
+            memset(ev, 0, sizeof *ev);
+            ev->n = (uint32_t)snprintf(id, sizeof id, "[%lu]", (unsigned long)t->id);
+            copy_name(ev->app, sizeof ev->app, MOY_EVQ_SYSTEM);
+            copy_name(ev->name, sizeof ev->name, t->alarm ? MOY_EVQ_AT : MOY_EVQ_TIMER);
+            if (ev->n + 1u > cap) {
+                rc = MOY_EVQ_RANGE;
+            } else {
+                memcpy(args, id, ev->n + 1u);
+                timer_taken(t);
+                serve(q, TIMERS);
+                q->left -= q->left > 0;
+            }
+            MOY_SYNC_UNLOCK(&s_lock);
+            return rc;
+        }
         e = q->ev[k];
         *ev = e->h;
         if ((size_t)e->h.n + 1u > cap) {
@@ -642,7 +728,7 @@ int moy_evq_read(uint32_t pid, void *buf, size_t cap, size_t *len) {
 uint32_t moy_evq_queued(uint32_t pid) {
     MOY_SYNC_LOCK(&s_lock);
     int i = slot_of(pid);
-    uint32_t n = i >= 0 ? s_q[i]->count : 0u;
+    uint32_t n = i >= 0 ? waits(s_q[i]) : 0u;
     MOY_SYNC_UNLOCK(&s_lock);
     return n;
 }
@@ -671,7 +757,7 @@ uint32_t moy_evq_step(uint32_t pid) {
         int i = slot_of(pid);
         if (i >= 0) {
             s_q[i]->left = (int8_t)MOY_EVQ_BATCH;
-            n = s_q[i]->count;
+            n = waits(s_q[i]);
         }
     } else {
         for (uint32_t i = 0; i < MOY_EVQ_PROCS; i++) {
@@ -693,7 +779,7 @@ uint32_t moy_evq_wait(uint32_t pid, uint32_t ms) {
     int i = slot_of(pid);
     uint32_t n = 0, seen = 0;
     if (i >= 0) {
-        n = s_q[i]->count;
+        n = waits(s_q[i]);
         seen = s_seq[i];
         s_who[i] = moy_sync_me();
     }
@@ -892,24 +978,8 @@ uint32_t moy_evq_id(void) {
     return id;
 }
 
-static bool is_vm(uint32_t pid, bool *vm) {
-    MOY_SYNC_LOCK(&s_lock);
-    int i = slot_of(pid);
-    *vm = i >= 0 && (s_q[i]->flags & MOY_EVQ_VM) != 0u;
-    MOY_SYNC_UNLOCK(&s_lock);
-    return i >= 0;
-}
-
 static int timer_add(uint32_t pid, uint32_t ms, uint32_t every, bool alarm, bool wakes,
                      uint32_t *id) {
-    const char *name = alarm ? MOY_EVQ_AT : MOY_EVQ_TIMER;
-    bool vm;
-    if (!is_vm(pid, &vm)) {
-        return MOY_EVQ_STALE;
-    }
-    if (!vm && moy_evq_listen(pid, name, true) != MOY_EVQ_OK) {
-        return moy_evq_has(pid) ? MOY_EVQ_FULL : MOY_EVQ_STALE;
-    }
     int rc = MOY_EVQ_FULL;
     uint64_t now = timers_ms();
     MOY_SYNC_LOCK(&s_lock);
@@ -934,11 +1004,7 @@ static int timer_add(uint32_t pid, uint32_t ms, uint32_t every, bool alarm, bool
         }
     }
     MOY_SYNC_UNLOCK(&s_lock);
-    if (rc != MOY_EVQ_OK) {
-        if (!vm) {
-            moy_evq_listen(pid, name, false);
-        }
-    } else if (moy_loop_job != NULL) {
+    if (rc == MOY_EVQ_OK && moy_loop_job != NULL) {
         moy_loop_job(timers_job, NULL);
     }
     return rc;
@@ -993,22 +1059,17 @@ uint32_t moy_evq_woke(void) {
 }
 
 bool moy_evq_timer_cancel(uint32_t pid, uint32_t id) {
-    bool got = false, alarm = false, vm = false;
+    bool got = false;
     MOY_SYNC_LOCK(&s_lock);
     int i = slot_of(pid);
-    vm = i >= 0 && (s_q[i]->flags & MOY_EVQ_VM) != 0u;
     for (uint32_t k = 0; i >= 0 && id != 0u && k < MOY_EVQ_TIMERS; k++) {
         if (s_q[i]->tm[k].id == id) {
             s_q[i]->tm[k].id = 0u;
-            alarm = s_q[i]->tm[k].alarm;
             s_timers--;
             got = true;
         }
     }
     MOY_SYNC_UNLOCK(&s_lock);
-    if (got && !vm) {
-        moy_evq_listen(pid, alarm ? MOY_EVQ_AT : MOY_EVQ_TIMER, false);
-    }
     return got;
 }
 
@@ -1037,72 +1098,45 @@ uint32_t moy_evq_timers(uint32_t pid) {
 }
 
 uint32_t moy_evq_timers_run(void) {
-    enum { BURST = 16 };
-    uint32_t to[BURST], ids[BURST];
-    bool ats[BURST], once[BURST];
-    uint32_t next = UINT32_MAX;
+    uint32_t next = UINT32_MAX, ring = 0;
     if (__atomic_load_n(&s_timers, __ATOMIC_RELAXED) == 0u) {
         return next;
     }
-    for (;;) {
-        uint32_t n = 0;
-        uint64_t now = timers_ms();
-        next = UINT32_MAX;
-        MOY_SYNC_LOCK(&s_lock);
-        for (uint32_t i = 0; i < MOY_EVQ_PROCS; i++) {
-            q_t *q = s_q[i];
-            bool vm = q != NULL && (q->flags & MOY_EVQ_VM) != 0u;
-            for (uint32_t k = 0; q != NULL && k < MOY_EVQ_TIMERS; k++) {
-                evq_timer_t *t = &q->tm[k];
-                if (t->id == 0u || (t->fired && t->every == 0u)) {
-                    continue;
+    uint64_t now = timers_ms();
+    MOY_SYNC_LOCK(&s_lock);
+    for (uint32_t i = 0; i < MOY_EVQ_PROCS; i++) {
+        q_t *q = s_q[i];
+        for (uint32_t k = 0; q != NULL && k < MOY_EVQ_TIMERS; k++) {
+            evq_timer_t *t = &q->tm[k];
+            if (t->id == 0u || (t->fired && t->every == 0u)) {
+                continue;
+            }
+            if (t->due <= now) {
+                if (!t->fired) {        // kept so until its process takes it
+                    t->fired = true;
+                    t->rang = (uint32_t)now;
                 }
-                if (t->due > now) {
-                    uint64_t left = t->due - now;
-                    next = left < next ? (uint32_t)left : next;
-                    continue;
-                }
-                if (!vm && n == BURST) {
-                    next = 0;
-                    continue;
-                }
+                ring |= (q->flags & MOY_EVQ_VM) ? 0u : 1u << i;
                 if (t->wakes && s_woke_n < sizeof s_woke / sizeof s_woke[0]) {
                     s_woke[s_woke_n++] = s_pid[i];
                 }
-                if (vm) {
-                    t->fired = true;    // the VM's scheduler takes it (moy_evq_fired)
-                } else {
-                    to[n] = s_pid[i];
-                    ids[n] = t->id;
-                    ats[n] = t->alarm;
-                    once[n] = t->every == 0u;
-                    n++;
-                    if (t->every == 0u) {
-                        t->id = 0u;
-                        s_timers--;
-                    }
+                if (t->every == 0u) {
+                    continue;
                 }
-                if (t->every != 0u) {
-                    // the next tick from now: one a late frame missed is not owed
-                    t->due = now - t->due >= t->every ? now + t->every : t->due + t->every;
-                    next = t->due - now < next ? (uint32_t)(t->due - now) : next;
-                }
+                // the next tick from now: one a late frame missed is not owed
+                t->due = now - t->due >= t->every ? now + t->every : t->due + t->every;
             }
-        }
-        MOY_SYNC_UNLOCK(&s_lock);
-        for (uint32_t j = 0; j < n; j++) {
-            char args[16];
-            int k = snprintf(args, sizeof args, "[%lu]", (unsigned long)ids[j]);
-            const char *name = ats[j] ? MOY_EVQ_AT : MOY_EVQ_TIMER;
-            moy_evq_post(to[j], 0u, name, args, (size_t)k);
-            if (once[j]) {
-                moy_evq_listen(to[j], name, false);
-            }
-        }
-        if (n < BURST) {
-            return next;
+            uint64_t left = t->due - now;
+            next = left < next ? (uint32_t)left : next;
         }
     }
+    MOY_SYNC_UNLOCK(&s_lock);
+    for (uint32_t i = 0; ring != 0u; i++, ring >>= 1) {
+        if (ring & 1u) {
+            wake(i);
+        }
+    }
+    return next;
 }
 
 uint32_t moy_evq_fired(void) {
@@ -1116,12 +1150,7 @@ uint32_t moy_evq_fired(void) {
         for (uint32_t k = 0; k < MOY_EVQ_TIMERS; k++) {
             evq_timer_t *t = &q->tm[k];
             if (t->id != 0u && t->fired) {
-                id = t->id;
-                t->fired = false;
-                if (t->every == 0u) {
-                    t->id = 0u;
-                    s_timers--;
-                }
+                id = timer_taken(t);
                 break;
             }
         }
