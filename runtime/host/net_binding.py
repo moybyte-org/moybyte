@@ -105,7 +105,7 @@ _SIGS = (
     ("moy_seal_spake_keys", [ctypes.c_void_p, _P, _Z, _P, _Z, _P, _Z, _P, ctypes.c_char_p,
                              ctypes.c_char_p, ctypes.c_char_p], _I),
     ("moy_web_events", [], ctypes.c_uint32),
-    ("moy_web_shelf", [ctypes.c_void_p, _Z], _Z),
+    ("moy_web_shelf", [ctypes.c_void_p], _Z),
     ("moy_web_opens", [ctypes.c_void_p, _Z], _Z),
     ("moy_web_take", [ctypes.POINTER(ctypes.c_void_p), _PZ,
                       ctypes.POINTER(ctypes.c_void_p), _PZ,
@@ -517,16 +517,13 @@ def pw_check(password, record):
 
 
 _SHELF_BYTES = 256
-_SHELF_ALL = (1 << (8 * ctypes.sizeof(ctypes.c_size_t))) - 1
 
 
 def web_shelf():
     """The cart folders the batches since the last call changed on the shelf
-    (a tuple of names), or None for every folder; cleared."""
+    (moy_net.h's `shelf` list, a tuple); cleared."""
     buf = ctypes.create_string_buffer(_SHELF_BYTES)
-    n = _lib().moy_web_shelf(buf, _SHELF_BYTES)
-    if n == _SHELF_ALL:
-        return None
+    n = _lib().moy_web_shelf(buf)
     return tuple(x.decode("utf-8") for x in buf.raw[:n].split(b"\0") if x)
 
 

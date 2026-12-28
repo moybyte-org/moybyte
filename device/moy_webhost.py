@@ -40,7 +40,8 @@ the response back; one nobody answers within the kernel's window (a VM gone
 mid-request) is a 503. A batch that changed the SHELF is an event the poll
 turns into `on_sync(folders)` -- the cart folders the batches changed, None
 when they did not all fit the kernel's list (the launcher re-reads those, or
-every one), after `on_died(folders)`, the ones among them it deleted (another of
+every one), after `on_died(folders, more)`, the ones among them it deleted, `more` where they
+did not fit either (another of
 the name may be there again), and the listener closing after its goodbye window is the event that releases the radio lease (`on_stop`).
 
 THE SIGN-IN is the C's (moy_webauth.c): it opens a parked request's seal
@@ -460,11 +461,10 @@ class WebHost:
             # the kernel's list is taken with its event, heard or not: a
             # host with no `on_sync` leaves no names for the next one's
             shelf = moy_net.web_shelf()
-            if shelf is not None:
-                died = [f[:-1] for f in shelf if f[-1:] == "/"]
-                shelf = tuple([f for f in shelf if f[-1:] != "/" and f not in died] + died)
-                if died and self.on_died is not None:
-                    self.on_died(died)
+            died = [f[:-1] for f in shelf if f[-1:] == "/" and f[0] != "/"]
+            if died and self.on_died is not None:
+                self.on_died(died, "//" in shelf)
+            shelf = None if "/" in shelf else tuple([f for f in shelf if f[-1:] != "/" and f not in died] + died)
             if self.on_sync is not None:
                 try:
                     self.on_sync(shelf)

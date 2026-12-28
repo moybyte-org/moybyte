@@ -259,9 +259,11 @@ def test_a_deleted_game_that_plays_on_saves_into_no_other(tmp_path, by, ends):
     assert _bytes(path) == was and _saved(path) == 0
 
 
-def test_a_batch_that_deletes_a_game_and_makes_another_of_its_name(tmp_path):
+@pytest.mark.parametrize("others", [0, 6, 20])
+def test_a_batch_that_deletes_a_game_and_makes_another_of_its_name(tmp_path, others):
     """The shell looks once, after both: the run and the Editor that have the
-    old one open keep nothing in the new one."""
+    old one open keep nothing in the new one, however many the batch changed
+    besides (the kernel's list of them holds 256 bytes)."""
     from runtime import host_app
     from test_moy_webhost import wh
     carts = tmp_path / "carts"
@@ -273,11 +275,16 @@ def test_a_batch_that_deletes_a_game_and_makes_another_of_its_name(tmp_path):
     h = wh.WebHost(str(carts), port=0, on_sync=ws.carts.synced, on_died=ws.carts.died)
     ws.home.launch_named("Table")
     U._frames(ws, 30)
-    ops = [{"p": path.name, "dc": 1},
+    names = ["local.a_long_enough_name_%02d_.moy" % i for i in range(others)]
+    for name in names:
+        _game(carts / name, name, PLAYS)
+    assert b"%deleted" in h.handle_http("GET", "/carts.json", b""), "a page reads before it writes"
+    ops = [{"p": name, "dc": 1} for name in names] + [
+           {"p": path.name, "dc": 1},
            {"p": path.name + "/manifest.json", "t": (path / "manifest.json").read_text().replace("Table", "Table Two")},
            {"p": path.name + "/main.lua", "t": "function _update() end\nfunction _draw() end\n"}]
     r = h.handle_http("POST", "/sync", json.dumps({"v": 1, "ops": ops}).encode())
-    assert b'"ok": 3' in r or b'"ok":3' in r, r
+    assert json.loads(r.partition(b"\r\n\r\n")[2])["ok"] == 3 + others, r
     h.poll()
     run = ws.run.player
     U._frames(ws, 330)
@@ -306,3 +313,36 @@ def test_a_game_that_is_only_unread_for_a_moment_keeps_its_save(tmp_path, monkey
     ws.home.go_home()
     U._frames(ws, 3)
     assert _saved(path) > 7000
+
+
+def test_the_kernels_list_keeps_the_deleted_when_it_is_full(tmp_path):
+    from test_moy_webhost import wh
+    from runtime import net_binding as nb
+    carts = tmp_path / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    h = wh.WebHost(str(carts), port=0)
+
+    def batch(*ops):
+        for op in ops:
+            if "dc" in op:
+                _game(carts / op["p"], "One", PLAYS)
+        h.handle_http("POST", "/sync", json.dumps({"v": 1, "ops": list(ops)}).encode())
+
+    def made(n):
+        return [{"p": "local.a_new_one_%02d.moy/main.lua" % (i % 99), "t": ""} for i in range(n)]
+
+    batch({"p": "local.gone.moy", "dc": 1}, *made(3))
+    names = nb.web_shelf()
+    assert names[0] == "local.gone.moy/" and len(names) == 4 and nb.web_shelf() == ()
+    batch(*made(30), {"p": "local.gone.moy", "dc": 1})
+    assert "/" in nb.web_shelf()
+    for f in carts.iterdir():
+        shutil.rmtree(f)
+    batch(*made(30), {"p": "local.gone.moy", "dc": 1})
+    batch(*made(30))
+    names = nb.web_shelf()
+    assert "local.gone.moy/" in names and "/" in names and "//" not in names
+    batch(*[{"p": "local.gone_%02d.moy" % i, "dc": 1} for i in range(30)])
+    names = nb.web_shelf()
+    assert "/" in names and "//" in names and len(names) > 8
+    assert sum(len(n) + 1 for n in names) + 1 <= 256
