@@ -168,6 +168,60 @@ int moy_img_head(const char *text, size_t n, uint32_t *w, uint32_t *h) {
     return head(text, n, w, h, &b, &be);
 }
 
+// The rest of a match, up to `end`: the inflater gives a match's bytes one a
+// call, and they lie in its window, the ring's or the picture's own.
+static void match_rest(uzlib_uncomp_t *z, uint8_t *end) {
+    while (z->curlen && z->btype && z->dest < end) {
+        uint32_t n = z->curlen, room = (uint32_t)(end - z->dest);
+        n = n < room ? n : room;
+        uint8_t *to = z->dest;
+        const uint8_t *from = to + z->lzOff;        // the whole picture's: lzOff is back from dest
+        if (z->dict_ring) {
+            uint32_t f = (uint32_t)z->lzOff, t = z->dict_idx, size = z->dict_size;
+            n = n < size - f ? n : size - f;
+            n = n < size - t ? n : size - t;
+            to = z->dict_ring + t, from = z->dict_ring + f;
+            z->lzOff = (int)((f + n) % size), z->dict_idx = (t + n) % size;
+        }
+        if (to == from + 1) {
+            memset(to, *from, n);
+        } else if (to > from && to < from + n) {
+            for (uint32_t i = 0; i < n; i++) {
+                to[i] = from[i];                    // it reads what it wrote
+            }
+        } else {
+            memmove(to, from, n);
+        }
+        if (z->dict_ring) {
+            memcpy(z->dest, to, n);
+        }
+        z->dest += n;
+        z->curlen -= n;
+    }
+}
+
+// The stream's next bytes from z->dest up to `end`: the inflater's last
+// status, UZLIB_DONE where the stream ended with its checksum good.
+static int inflate(uzlib_uncomp_t *z, uint8_t *end) {
+    const uint8_t *was = z->dest;
+    int rc = UZLIB_OK;
+    match_rest(z, end);
+    while (rc == UZLIB_OK && z->dest < end) {
+        z->dest_limit = z->dest + 1;
+        rc = uzlib_uncompress(z);
+        match_rest(z, end);
+    }
+    z->checksum = uzlib_adler32(was, (unsigned)(z->dest - was), z->checksum);
+    if (rc == UZLIB_DONE) {
+        uint32_t sum = 0;
+        for (int i = 0; i < 4; i++) {
+            sum = sum << 8 | uzlib_get_byte(z);
+        }
+        rc = sum == z->checksum ? UZLIB_DONE : UZLIB_CHKSUM_ERROR;
+    }
+    return rc;
+}
+
 int moy_img_decode(const char *text, size_t n, uint8_t *pix, size_t cap,
                    uint32_t *w_out, uint32_t *h_out, void *work) {
     uint32_t w, h;
@@ -198,12 +252,7 @@ int moy_img_decode(const char *text, size_t n, uint8_t *pix, size_t cap,
     // The buffer is the window too. Its byte past the picture is where a
     // stream longer than the picture shows itself.
     iw->z.dest_start = iw->z.dest = pix;
-    iw->z.dest_limit = pix + want + 1;
-    int st;
-    do {
-        st = uzlib_uncompress_chksum(&iw->z);
-    } while (st == UZLIB_OK && iw->z.dest < iw->z.dest_limit);
-    if (st != UZLIB_DONE || iw->z.dest != pix + want) {
+    if (inflate(&iw->z, pix + want + 1) != UZLIB_DONE || iw->z.dest != pix + want) {
         return MOY_IMG_NOT;
     }
     *w_out = w;
@@ -221,6 +270,9 @@ typedef struct {
     moy_img_read_t rd;
     void *ctx;
     uint32_t w, h;
+    uint32_t dw, dh, cw, ch;    // the picture made, and the crop it is made of
+    uint32_t sy, next;          // the source's next row, and the made picture's
+    int rc;                     // the inflater's last status
     size_t in_at, in_n;
     bool in_end;                // the source said 0
     bool failed;                // the source said < 0
@@ -355,18 +407,7 @@ int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, 
     return MOY_IMG_OK;
 }
 
-// One more source row into `row`: the inflater's last status.
-static int inflate_row(stream_t *st, uint8_t *row, size_t n) {
-    st->z.dest_start = st->z.dest = row;
-    st->z.dest_limit = row + n;
-    int rc;
-    do {
-        rc = uzlib_uncompress_chksum(&st->z);
-    } while (rc == UZLIB_OK && st->z.dest < st->z.dest_limit);
-    return rc;
-}
-
-int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, uint32_t dh) {
+int moy_img_stream_cover_begin(void *state, uint32_t dw, uint32_t dh) {
     stream_t *st = state;
     uint32_t w = st->w, h = st->h;
     if (w == 0 || h == 0 || dw == 0 || dh == 0) {
@@ -383,49 +424,72 @@ int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, u
         return verdict(st);
     }
     // The crop: the source's centre at dst's aspect (cover_indices).
-    uint32_t cw, ch, sx0, sy0;
     if ((uint64_t)w * dh > (uint64_t)h * dw) {
-        ch = h;
-        cw = (uint32_t)((uint64_t)h * dw / dh);
-        cw = cw ? cw : 1u;
-        sx0 = (w - cw) / 2u;
-        sy0 = 0;
+        st->ch = h;
+        st->cw = (uint32_t)((uint64_t)h * dw / dh);
+        st->cw = st->cw ? st->cw : 1u;
     } else {
-        cw = w;
-        ch = (uint32_t)((uint64_t)w * dh / dw);
-        ch = ch ? ch : 1u;
-        sx0 = 0;
-        sy0 = (h - ch) / 2u;
+        st->cw = w;
+        st->ch = (uint32_t)((uint64_t)w * dh / dw);
+        st->ch = st->ch ? st->ch : 1u;
     }
-    uint32_t next = 0;
-    int rc = UZLIB_OK;
-    for (uint32_t sy = 0; sy < h; sy++) {
-        if (rc == UZLIB_DONE) {
+    st->dw = dw, st->dh = dh;
+    st->sy = st->next = 0;
+    st->rc = UZLIB_OK;
+    return MOY_IMG_OK;
+}
+
+static int stream_end(stream_t *st);
+
+int moy_img_stream_cover_rows(void *state, uint8_t *row, uint8_t *dst, uint32_t work) {
+    stream_t *st = state;
+    uint32_t w = st->w, dw = st->dw, dh = st->dh;
+    uint32_t sx0 = (w - st->cw) / 2u, sy0 = (st->h - st->ch) / 2u;
+    uint32_t done = 0, n64 = st->n64;
+    for (; st->sy < st->h; st->sy++) {
+        if (done >= work) {
+            return MOY_IMG_MORE;
+        }
+        if (st->rc == UZLIB_DONE) {
             return MOY_IMG_NOT;             // the stream ended before the picture
         }
-        rc = inflate_row(st, row, w);
-        if (rc < 0 || st->z.dest != row + w) {
+        st->z.dest_start = st->z.dest = row;
+        st->rc = inflate(&st->z, row + w);
+        if (st->rc < 0 || st->z.dest != row + w) {
             return verdict(st);
         }
         bool first = true;
-        while (next < dh && sy0 + (uint32_t)((uint64_t)next * ch / dh) == sy) {
-            uint8_t *o = dst + (size_t)next * dw;
+        while (st->next < dh && sy0 + (uint32_t)((uint64_t)st->next * st->ch / dh) == st->sy) {
+            uint8_t *o = dst + (size_t)st->next * dw;
             if (first) {
                 const uint8_t *r = row + sx0;
                 for (uint32_t x = 0; x < dw; x++) {
-                    o[x] = r[(uint64_t)x * cw / dw];
+                    o[x] = r[(uint64_t)x * st->cw / dw];
                 }
                 first = false;
             } else {
                 memcpy(o, o - dw, dw);
             }
-            next++;
+            st->next++;
         }
+        done += w + (st->n64 - n64) * MOY_IMG_CHAR_WORK;
+        n64 = st->n64;
     }
-    if (rc != UZLIB_DONE) {
+    return stream_end(st);
+}
+
+int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, uint32_t dh) {
+    int rc = moy_img_stream_cover_begin(state, dw, dh);
+    return rc == MOY_IMG_OK ? moy_img_stream_cover_rows(state, row, dst, UINT32_MAX) : rc;
+}
+
+// The picture is whole: what follows its last pixel, checked.
+static int stream_end(stream_t *st) {
+    if (st->rc != UZLIB_DONE) {
         uint8_t probe;                      // a stream longer than the picture
-        rc = inflate_row(st, &probe, 1);
-        if (rc != UZLIB_DONE || st->z.dest != &probe) {
+        st->z.dest_start = st->z.dest = &probe;
+        st->rc = inflate(&st->z, &probe + 1);
+        if (st->rc != UZLIB_DONE || st->z.dest != &probe) {
             return verdict(st);
         }
     }

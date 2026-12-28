@@ -551,11 +551,11 @@ void uit_pics_moved(uit_t *e);
 // is its image value's text, "kind:key": `store:KIND/NAME` (a drawing in the console's store),
 // `own:KEY` (one the app put) or `cart:PATH` (a cart's cover, the shell's cover cache's). A card
 // asks for it at its tile's size as it draws: the body draws the picture it holds there, else owes
-// it; uit_pics_step finds and decodes the first owed (one a frame, before the frame paints) and
-// keeps its pixels under `budget` bytes, the least recently drawn out of view let go first (a
-// picture in view is never let go: one the view overfills is refused, veiled, until the view
-// moves). A picture that does not decode fails until its source moves (uit_pics_changed), traced
-// once. A drawing stands whole in its tile at its own aspect; a cover PNG and a picture the app
+// it; uit_pics_step finds and decodes the first owed (one a frame, before the frame paints, a large
+// drawing over as many steps as its work asks) and keeps its pixels under `budget` bytes, the least
+// recently drawn out of view let go first (a picture in view is never let go: one the view
+// overfills is refused, veiled, until the view moves). A picture that does not decode fails until
+// its source moves (uit_pics_changed), traced once. A drawing stands whole in its tile at its own aspect; a cover PNG and a picture the app
 // draws fill it. Pixels follow the canvas: RGB565 in its wire order (moy_gfx_base.h), a drawing's
 // MOY64 indices resolved through the console palette. An image without the decoders
 // (native/moy_png, native/moy_store's moy_img) draws no picture of that kind.

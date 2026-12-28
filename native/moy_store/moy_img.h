@@ -21,6 +21,7 @@
 
 enum {
     MOY_IMG_OK = 0,
+    MOY_IMG_MORE = 1,       // moy_img_stream_cover_rows: rows are left
     MOY_IMG_NOT = -1,       // not a picture: a corrupt or foreign blob
     MOY_IMG_ROOM = -2,      // the caller's buffer holds fewer than w*h bytes
     MOY_IMG_READ = -3,      // the streamed reader's source failed
@@ -81,5 +82,12 @@ int moy_img_stream_head(void *st, moy_img_read_t rd, void *ctx, uint32_t *w, uin
 // formula runtime/toolkit/file_widgets.py's `cover_indices` is. `row` holds w bytes.
 // MOY_IMG_OK, MOY_IMG_NOT (dst then holds part of a picture) or MOY_IMG_READ.
 int moy_img_stream_cover(void *st, uint8_t *row, uint8_t *dst, uint32_t dw, uint32_t dh);
+
+// The same a piece at a time: `begin` once, then `rows` until it answers other
+// than MOY_IMG_MORE, each at least one source row and up to `work`: a pixel is
+// 1, and a base64 character MOY_IMG_CHAR_WORK, about what it takes to inflate.
+#define MOY_IMG_CHAR_WORK 24u
+int moy_img_stream_cover_begin(void *st, uint32_t dw, uint32_t dh);
+int moy_img_stream_cover_rows(void *st, uint8_t *row, uint8_t *dst, uint32_t work);
 
 #endif // MOY_IMG_H
