@@ -39,6 +39,7 @@ _SIGS = {
     "moy_fold_composite": ([_V, _I, _I], None),
     "moy_fold_band": ([_V, _I, _I, _I], None),
     "moy_fold_bezel": ([ctypes.c_uint16], None),
+    "moy_fold_keep": ([_V, _I, _B], _B),
     "h_harness_init": ([ctypes.c_char_p], None),
     "h_set_watchdog": ([ctypes.c_int64], None),
     "h_dma_installs": ([], _I),
@@ -86,7 +87,7 @@ class FoldCompositor(host_canvas.HostCompositor):
     BAND_ROWS = 20                       # a bounce slot's rows
 
     def __init__(self, w, h):
-        host_canvas.HostCompositor.__init__(self, w, h)
+        super().__init__(w, h)
         self.fold = _lib()
         self.glass = bytearray(len(self._buf))
         self.folded = 0                  # frames the bands made
@@ -134,3 +135,50 @@ class FoldCompositor(host_canvas.HostCompositor):
             self.glass[2 * w * y:2 * w * (y + rows)] = slot[:2 * w * rows]
         self.fold.moy_fold_end()
         self.folded += 1
+
+
+class KeptFoldCompositor(FoldCompositor):
+    """...with the root's two buffers in turn and the KEPT GLASS
+    (moy_fold_keep): a frame that keeps the glass around the game ships the
+    game's rect alone unless its caller said it changed, as moy_fold_window
+    decides, so what only one buffer holds, or nobody told, shows."""
+
+    def __init__(self, w, h):
+        FoldCompositor.__init__(self, w, h)
+        self.fbs = [self._buf, bytearray(len(self._buf))]
+        self.disarms = 0
+        self.rect = self.kept = None     # the arm's game rect; what keep_fold said
+        self.windows = 0                 # frames that shipped the game alone
+
+    def snap_scale_fold(self, live, live_off, scratch, vw, vh, sx, sstride,
+                        ox, oy, scale):
+        self.kept = None
+        self.rect = (ox, oy, vw * scale, vh * scale)
+        return FoldCompositor.snap_scale_fold(self, live, live_off, scratch, vw, vh, sx,
+                                              sstride, ox, oy, scale)
+
+    def keep_fold(self, changed):
+        """modmoy_glass_banded.c's keep_fold."""
+        if not self.fold.moy_fold_keep(_addr(self._buf), self._w, changed):
+            return -1
+        self.kept = changed
+        return self.disarms
+
+    def disarm_scale_fold(self):
+        if self.fold.moy_fold_disarm():
+            self.disarms += 1
+            self.fold.moy_fold_composite(_addr(self._buf), self._w, self._h)
+
+    def flush(self):
+        was, n = bytes(self.glass), self.folded
+        FoldCompositor.flush(self)
+        if self.folded > n and self.kept is False:
+            x, y, w, h = self.rect
+            now, self.glass[:] = bytes(self.glass), was
+            for r in range(y, y + h):
+                a = 2 * (r * self._w + x)
+                self.glass[a:a + 2 * w] = now[a:a + 2 * w]
+            self.windows += 1
+        self.kept = None
+        self.fbs.reverse()
+        self._buf = self.fbs[0]

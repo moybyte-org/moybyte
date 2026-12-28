@@ -67,7 +67,8 @@ _VIEWPORT_IDENTITY = (0, 0, 1)   # the degradation viewport: one canvas IS the g
 # full-screen game: the system menu and a popover, ABOUT, the pause card, the
 # delete confirm, the recording mark, the Multiplayer screen, the keyboard, the
 # remote mark.
-_COVERS = 64 | 128 | 512 | 1024 | 4096 | 8192 | 16384 | 32768
+_KEYS = 16384
+_COVERS = 64 | 128 | 512 | 1024 | 4096 | 8192 | _KEYS | 32768
 
 
 class FullscreenStackWM:
@@ -138,6 +139,11 @@ class FullscreenStackWM:
         # compositor's disarms then; its keep_glass probe
         self._bands_laid = -1
         self._disarms = 0
+        # ...and the on-screen keyboard among them: whether this frame's glass
+        # has it, so its layer draws nothing, and the buffers that lack its
+        # last change
+        self.keys_kept = False
+        self._keys_due = 0
         self._kg_for = None
         self._kg_fn = None
         # The view/viewport GEOMETRY is memoized (#66 lever 1, 2026-09-08). A play
@@ -554,7 +560,7 @@ class FullscreenStackWM:
             overlays.append(ws.rec_layer)
         if sig & 32768:
             overlays.append(ws.remote_layer)
-        if sig & 16384:
+        if sig & _KEYS:
             overlays.append(ws.osk_layer)
         overlays.append(ws.cursor_layer)
         return overlays
@@ -965,24 +971,32 @@ class FullscreenStackWM:
 
     def _pad(self, sc, gc, ox, oy, scale, folded):
         """The touch pad in the bands beside the full-screen game
-        (touch_pad.py). A frame the composite drew has its bands filled, so
-        the pad paints after it. A frame the fold took (moy_fold.h) draws
-        neither (`folded`): the glass around the game is kept from the buffer
-        drawn into (`keep_glass`), where the bezel and the pad are laid in each buffer
-        once anything else drew there, and the pad again where it changed."""
+        (touch_pad.py), and the on-screen keyboard under it. A frame the
+        composite drew has its bands filled, so the pad paints after it, and
+        the keyboard is a layer over it. A frame the fold took (moy_fold.h)
+        draws neither (`folded`): the glass around the game is kept from the
+        buffer drawn into (`keep_glass`), where the bezel, the pad and the
+        keyboard are laid in each buffer once anything else drew there, and
+        the pad and the keyboard again where they changed."""
         ws = self.ws
+        osk = ws.osk
+        keys = None
+        if folded and osk.shown and self.play_h == osk.rect[1]:
+            keys = osk.strip(sc)        # None: its layer draws it
         drawn = ws.frame_state.frames_drawn
         bv = self._bands_vp
         same = (drawn - self._bands_at == 1 and bv is not None
-                and bv[0] == ox and bv[1] == oy and bv[2] == scale)
+                and bv[0] == ox and bv[1] == oy and bv[2] == scale
+                and self.keys_kept == (keys is not None))
+        self.keys_kept = False
         if not same:
             self._bands_vp = (ox, oy, scale)
             self._bands_from = drawn
         self._bands_at = drawn
-        if self.cache_sig & _COVERS:
+        if self.cache_sig & (_COVERS if keys is None else _COVERS & ~_KEYS):
             self._bands_vp = None         # what comes over this frame covers its bands
         tp = ws.tpad
-        if not tp.on:
+        if not tp.on and keys is None:
             self._bands_laid = -1
             return
         view = self._view_src()
@@ -1022,6 +1036,14 @@ class FullscreenStackWM:
                      int(gw * scale), int(gh * scale)) and tp.owed()):
             tp.paint(sc)
             changed = True
+        if keys is not None:
+            self.keys_kept = True
+            if osk.moved:
+                self._keys_due = self.retained_n()
+            if changed or self._keys_due > 0:
+                sc.blit_strip(keys, osk.rect[0], osk.rect[1])
+                self._keys_due -= 1
+                changed = True
         if changed:
             kg(True)
 

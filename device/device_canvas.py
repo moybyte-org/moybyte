@@ -687,7 +687,7 @@ class DeviceCanvas:
         # full-throttle PSRAM->PSRAM blit, and against a panel DMA reading
         # PSRAM it starved the SPI FIFO into horizontal garbage bands
         # (hardware, 2026-07-03). The board says so where it builds its system
-        # canvas (the T-Deck's and the CoreS3's moy_runtime); the spine's game
+        # canvas (the S3 boards' moy_runtime); the spine's game
         # canvases take the system canvas's, and a layer restores synchronously.
         # A P4's system canvas takes no such copy itself, its games' canvases do
         # (P4SystemCanvas).

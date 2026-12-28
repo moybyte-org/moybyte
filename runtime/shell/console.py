@@ -4569,6 +4569,9 @@ class Workstation:
                         if _dsf is not None:
                             _dsf()
                         self._draw_tool_band()
+            if _fold_live and layer is self.osk_layer and self.wm.keys_kept:
+                _prev_domain = layer.domain         # it stands in the glass the fold keeps
+                continue
             if _fold_live and (layer is not self.cursor_layer or self.pointer_owes()):
                 _dsf = self._disarm_fn()
                 if _dsf is not None:
