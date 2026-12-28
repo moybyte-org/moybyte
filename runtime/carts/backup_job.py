@@ -1,6 +1,5 @@
 # Map (grep -n a name to jump there):
 #   Backup       a backup a person asks for, a piece a step
-#   _stored      the names an archive holds
 #   Restore      one put back: looked at whole, then swapped in a cart at a time
 #   backups      the archives in Backups/, as the page lists them
 """A backup of the store made while the console runs on (Settings' Backups
@@ -30,101 +29,28 @@ from moy_docs import PREFS_NAME
 from moy_fs import _exists, _mkdir, _read, _remove, _write
 from moy_fs import _native as _store
 from moy_store_base import (CART_EXT, CARTS_DIR, FILES_DIR, _gone, _is_dir, _names, _sibling_path,
-                            missing, id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
+                            id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
 from ticks import _ticks_ms, _ticks_diff
 
-_skip = _store.skip
 PIECE = 8192
 PROBE = 16                      # the pieces that time the store
-DEPTH = 6                       # moy_pack.c's
 EACH = 128                      # an entry's two headers beside its name, for the room
 RESERVE = 256 * 1024            # what a backup leaves the store
-# What an archive may hold, written and read back: a restore keeps the list of it
-# in memory, some 250 bytes a file.
-MOST = 8192                     # its files
-LIST = 1 << 20                  # the bytes of its list of them
-ROW = 46                        # ...of one row beside its name
-PATH_MAX = 512
-CARTS = "carts"                 # the carts folder's name in an archive
-
-
-def _stored(raw):
-    """The path under the store's folder that an archive's entry name says, or
-    None for one no archive holds: what the store has no such place for, and
-    what a card or another console would take for another name or not at all."""
-    try:
-        name = str(raw, "utf-8")
-    except ValueError:
-        return None
-    if not name.startswith(_mb.TOP + "/") or len(raw) > PATH_MAX \
-            or any(ord(c) < 32 or ord(c) == 127 or c in '\\"*:<>?|' for c in name):
-        return None
-    rel = name[len(_mb.TOP) + 1:]
-    parts = rel.split("/")
-    if not all(p and p[-1] not in ". " and not _skip(p, True) and len(p.encode()) <= 255
-               and not _short_name(p) for p in parts):
-        return None
-    if parts[-1] != "manifest.json" and parts[-1].lower() == "manifest.json":
-        return None
-    if parts[0] == FILES_DIR:
-        ok = 1 < len(parts) <= DEPTH + 3 and parts[1].lower() != _mb.BACKUPS.lower()
-    elif parts[0] in (CARTS, _mb.APPS_DIR):
-        # their folders are plain letters, as the store names them: FAT folds the others' case
-        cart = parts[0] == CARTS
-        ok = 2 < len(parts) <= DEPTH + (3 if cart else 2) and all(ord(c) < 127 for c in parts[1]) \
-            and (not cart or parts[1].endswith(CART_EXT) and len(parts[1]) > len(CART_EXT))
-    else:
-        ok = rel in (_mb.MANIFEST, _mb.RECORD, moy_seed.STORE_VER_NAME)
-    return rel if ok else None
-
-
-def _held(rel):
-    """Whether an archive may hold the store's file `rel`."""
-    return _stored((_mb.TOP + "/" + rel).encode()) is not None
-
-
-def _short_name(p):
-    """Whether FAT may take `p` for another file's short name: MOYBYT~1.MOY,
-    and from the sixth of a kind on a hash, MO~CD7F.MOY."""
-    stem, _, ext = p.partition(".")
-    at = stem.rfind("~")
-    return at > 0 and len(stem) <= 8 and len(ext) <= 3 and "." not in ext and at + 1 < len(stem) \
-        and all(c in "0123456789abcdefABCDEF" for c in stem[at + 1:])
 
 
 class Changed(OSError):
     """A file was written while the backup copied it."""
 
 
-def _sizes(path):
-    """The folder at `path` as [(name, is_dir, size)] by name."""
-    out = []
-    if hasattr(os, "ilistdir"):
-        for e in os.ilistdir(path):
-            size = e[3] if len(e) > 3 else -1
-            out.append((e[0], e[1] == 0x4000, size))
-    else:
-        with os.scandir(path) as it:
-            out = [(e.name, e.is_dir(), e.stat().st_size) for e in it]
-    out.sort()
-    return out
-
-
-class Backup:
+class Backup(_mb.Look):
     """One archive of the store at `root`, named `name`, with the person's
     files or (`files` False) the games alone. `scan()` and `write()` are
     generators, each resume one store op."""
 
     def __init__(self, root=CARTS_DIR, name=_mb.NAME, files=True):
-        self.root = root
-        self.base = root.rstrip("/").rsplit("/", 1)[0]
+        super().__init__(root, files)
         self.dest = _mb.backups_dir(root) + "/" + name
-        self.files = files
-        self.items = []         # (path under the store's folder, size)
-        self.total = 0          # their bytes
-        self.own = 0            # ...of the person's files among them
         self.done = 0           # the bytes read, each twice
-        self.unread = []
         self.path = None        # the archive, once it is whole
         self.rate = 0           # what a PIECE of it takes here, ms (`time`)
         self._out = self._in = None
@@ -160,79 +86,6 @@ class Backup:
 
     def percent(self):
         return min(100, self.done * 50 // self.total) if self.total else 100
-
-    def too_many(self, files=True):
-        """Whether it is more files than an archive holds, with the person's
-        among them or without."""
-        n = size = 0
-        for rel, _size in self.items:
-            if files or not rel.startswith(FILES_DIR + "/"):
-                n += 1
-                size += ROW + len(_mb.TOP) + 1 + len(rel.encode())
-        return n >= MOST or size + PATH_MAX > LIST
-
-    def _lost(self, rel, exc):
-        """What would not read is named; what is gone is nothing to copy."""
-        if not missing(exc):
-            self.unread.append(_mb.TOP + "/" + rel)
-
-    def scan(self):
-        _store.pmem_settle(self.base)       # the files carry the newest saves
-        yield
-        tops = []
-        yield from _mb.member_steps(self.root, tops)
-        low = set()
-        for rel in tops:
-            yield
-            if rel == _mb.MANIFEST or (not self.files and rel.startswith(FILES_DIR)):
-                continue
-            if rel.lower() in low:
-                self.unread.append(_mb.TOP + "/" + rel)
-                continue
-            low.add(rel.lower())
-            path = self.base + "/" + rel
-            try:
-                size = os.stat(path)[6]
-                if _is_dir(path):
-                    yield from self._walk(rel, 0)
-                else:
-                    self._add(rel, size)
-            except OSError as exc:
-                self._lost(rel, exc)
-
-    def _add(self, rel, size):
-        if len(self.items) > MOST:              # `too_many`: no more of its names in memory
-            return
-        if not _held(rel):
-            self.unread.append(_mb.TOP + "/" + rel)     # no restore would take it
-            return
-        self.items.append((rel, size))
-        self.total += size
-        if rel.startswith(FILES_DIR + "/"):
-            self.own += size
-
-    def _walk(self, rel, depth):
-        try:
-            names = _sizes(self.base + "/" + rel)
-        except (OSError, ValueError) as exc:        # a name that is not text: a damaged folder
-            self._lost(rel, exc)
-            return
-        low = set()
-        for name, is_dir, size in names:
-            if _skip(name, True):
-                continue
-            r = rel + "/" + name
-            if name.lower() in low or not is_dir and not _held(r):  # a card takes the two for one
-                self.unread.append(_mb.TOP + "/" + r)
-                continue
-            low.add(name.lower())
-            if not is_dir:
-                self._add(r, size if size >= 0 else os.stat(self.base + "/" + r)[6])
-            elif depth < DEPTH:
-                yield
-                yield from self._walk(r, depth + 1)
-            else:
-                self.unread.append(_mb.TOP + "/" + r)
 
     def write(self):
         """The archive, written beside its place and named once it is whole."""
@@ -422,8 +275,8 @@ def _seconds(rows, rate):
 
 class Refused(OSError):
     """An archive that cannot be put back: `args[1]` says why, DAMAGED,
-    STRANGE, NEWER, BIG (more than MOST files, or LIST bytes of their names)
-    or CLASH (a file of it where the store has a folder, or the other way
+    STRANGE, NEWER, BIG (more than moy_backup's MOST files, or LIST bytes of
+    their names) or CLASH (a file of it where the store has a folder, or the other way
     round)."""
 
 
@@ -526,7 +379,7 @@ class Restore:
         count, _n, size, at = struct.unpack("<HHII", tail[8:20])
         if at + size + 22 != end:
             raise Refused(22, DAMAGED)
-        if count > MOST or size > LIST:
+        if count > _mb.MOST or size > _mb.LIST:
             raise Refused(22, BIG)
         self._list = at
         start = 0
@@ -536,13 +389,13 @@ class Restore:
             if len(h) < 46 or h[:4] != b"PK\x01\x02":
                 raise Refused(22, DAMAGED)
             crc, _p, whole, n = struct.unpack("<IIIH", h[16:30])
-            if n > PATH_MAX:
+            if n > _mb.PATH_MAX:
                 raise Refused(22, STRANGE)
             raw = f.read(n)
             if h + raw != _row(raw, crc, whole, start):
                 raise Refused(22, STRANGE)      # not written here: zipped again elsewhere
             at += 46 + n
-            rel = _stored(raw)
+            rel = _mb.held_name(raw)
             if rel is None:
                 raise Refused(22, STRANGE)
             self._rows.append((rel, whole, crc, start, i))
@@ -607,11 +460,11 @@ class Restore:
             if not i & 63:
                 yield
             parts = rel.split("/")
-            if parts[0] == CARTS:
+            if parts[0] == _mb.CARTS:
                 key = carts + "/" + parts[1]
                 if key not in by:
                     by[key] = Unit(key, True)
-                by[key].items.append((carts + rel[len(CARTS):], size, crc, at, i))
+                by[key].items.append((carts + rel[len(_mb.CARTS):], size, crc, at, i))
             elif len(parts) > 1:
                 by[rel] = Unit(rel, False)
                 by[rel].items.append((rel, size, crc, at, i))
@@ -781,7 +634,7 @@ class Restore:
         u.state = DIFFERS
         if u.cart:
             b = Backup(self.root)
-            yield from b._walk(u.rel, 0)
+            yield from b._into(u.rel, 0)
             u.old = b.total
             if b.unread or sorted(b.items) != sorted(i[:2] for i in u.items):
                 return
@@ -859,7 +712,7 @@ class Restore:
             for u in old:
                 yield
                 if u.cart:
-                    yield from b._walk(u.rel, 0)
+                    yield from b._into(u.rel, 0)
                 else:
                     b._add(u.rel, os.stat(self.base + "/" + u.rel)[6])
             if b.too_many():
@@ -1098,7 +951,7 @@ def backups(root=CARTS_DIR):
     folder = _mb.backups_dir(root)
     if not _exists(folder):
         return []
-    had = _sizes(folder)
+    had = _mb._sizes(folder)
     for n, is_dir, _size in had:
         if not is_dir and n.endswith(".zip.part") and n.startswith(("moybyte-", "before-restore-")):
             _remove(folder + "/" + n)

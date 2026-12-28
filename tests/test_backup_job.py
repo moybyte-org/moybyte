@@ -158,7 +158,28 @@ def test_a_name_no_restore_takes_is_left_out_and_said(root):
     assert sorted(lacks) == sorted([r for r in ODD if not r.startswith("files/d/")] + [deep[:-1]])
     names = [i.filename for i in zipfile.ZipFile(b.path).infolist()]
     assert "moybyte/files/Documents/a.txt" in names and "moybyte/carts/me.game.moy/manifest.json" in names
-    assert all(backup_job._stored(n.encode()) for n in names) and len(set(n.lower() for n in names)) == len(names)
+    assert all(moy_backup.held_name(n.encode()) for n in names) and len(set(n.lower() for n in names)) == len(names)
+
+
+def test_the_door_s_own_archive_leaves_the_same_names_out(root, monkeypatch):
+    """The one written before a format step, by the C packer."""
+    base = Path(root).parent
+    (base / "apps" / "stray").write_text("x")
+    path, _n = moy_backup.archive(root)
+    assert path.endswith("-partial.zip") and backup_job.lacks(path) == ["apps/stray"]
+    assert _looked(root, path.rsplit("/", 1)[1]).units
+    whole = "moybyte/carts/me.game.moy/main.py"
+    for most in (3, None):          # more than a restore reads, or no memory to look: whole all the same
+        if most is None:
+            def none(self):
+                raise MemoryError
+                yield
+            monkeypatch.setattr(moy_backup.Look, "scan", none)
+        else:
+            monkeypatch.setattr(moy_backup, "MOST", most)
+        path, _n = moy_backup.archive(root)
+        names = zipfile.ZipFile(path).namelist()
+        assert not path.endswith("-partial.zip") and whole in names and "moybyte/apps/stray" in names
 
 
 def test_the_folder_backups_by_another_case_is_none_of_the_files(root):
@@ -174,8 +195,8 @@ def test_the_folder_backups_by_another_case_is_none_of_the_files(root):
     (11, 1 << 20, (True, False)), (4, 1 << 20, (True, True)), (99, 1 << 20, (False, False)),
     (99, 900, (True, True)), (99, 1400, (True, False))])
 def test_more_files_than_a_backup_holds_is_known_before_any_is_written(root, monkeypatch, most, size, many):
-    monkeypatch.setattr(backup_job, "MOST", most)
-    monkeypatch.setattr(backup_job, "LIST", size)
+    monkeypatch.setattr(moy_backup, "MOST", most)
+    monkeypatch.setattr(moy_backup, "LIST", size)
     d = Path(root).parent / "files" / "Music"
     d.mkdir()
     for i in range(3):
@@ -750,7 +771,7 @@ def test_what_the_store_has_the_other_way_round_is_refused_before_anything_chang
 
 
 def test_one_with_more_files_than_go_back_is_refused_unread(root, monkeypatch):
-    monkeypatch.setattr(backup_job, "MOST", 3)
+    monkeypatch.setattr(moy_backup, "MOST", 3)
     r = backup_job.Restore(root, _zip(root, "x.zip", GOOD + [("files/a%d" % i, "") for i in range(3)]), "b.zip")
     with pytest.raises(backup_job.Refused) as e:
         _drive(r.look())
@@ -797,7 +818,7 @@ def test_what_the_folder_s_own_name_has_goes_too(root):
 def test_a_restore_that_could_not_be_undone_changes_nothing(root, monkeypatch):
     r = _looked(root, _zip(root, "x.zip", GOOD), "b.zip")
     before = _tree(root)
-    monkeypatch.setattr(backup_job, "MOST", 5)
+    monkeypatch.setattr(moy_backup, "MOST", 5)
     with pytest.raises(backup_job.Refused) as e:
         _drive(r.write())
     r.drop()
@@ -805,7 +826,7 @@ def test_a_restore_that_could_not_be_undone_changes_nothing(root, monkeypatch):
 
 
 def test_a_list_too_long_for_the_memory_is_refused_by_its_size(root, monkeypatch):
-    monkeypatch.setattr(backup_job, "LIST", 300)
+    monkeypatch.setattr(moy_backup, "LIST", 300)
     r = backup_job.Restore(root, _zip(root, "x.zip", GOOD + [("files/" + "n" * 200, "")]), "b.zip")
     with pytest.raises(backup_job.Refused) as e:
         _drive(r.look())
