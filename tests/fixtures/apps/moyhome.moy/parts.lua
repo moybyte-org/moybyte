@@ -391,6 +391,15 @@ PARTS.speakers = {
     end,
 }
 
+PARTS.warns = {
+    name = "Warnings", icon = "warn", card = true, list = true, least = { 160, 76 },
+    fits = function(have) return #have.warns > 0 end,
+    needs = function(have) return have.warns end,
+    build = function(w, h)
+        ui.rows("warners", {}, function() ui.info("{.name}", { value = "{.word}" }) end)
+    end,
+}
+
 PARTS.picks = {
     name = "Favourites", icon = "star", card = true, list = true, least = { 160, 76 },
     fits = function(have) return #have.players > 0 end,

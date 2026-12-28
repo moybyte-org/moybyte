@@ -24,7 +24,8 @@ from fake_home import Home, cover  # noqa: E402
 from runtime import app_perms, chrome, host_app, moy_ui  # noqa: E402
 
 CART = os.path.join(ROOT, "tests", "fixtures", "apps", "moyhome.moy")
-KINDS = {"sensor": "temp", "weather": "sky", "media_player": "player", "light": "lamp"}
+KINDS = {"sensor": "temp", "weather": "sky", "media_player": "player", "light": "lamp",
+         "binary_sensor": "warns"}
 
 
 def things(home):
@@ -34,6 +35,8 @@ def things(home):
         kind, a = KINDS.get(e["entity_id"].split(".")[0]), e["attributes"]
         if kind == "temp":
             kind = {"temperature": "temp", "humidity": "damp"}.get(a.get("device_class"))
+        if kind == "warns" and a.get("device_class") not in ("moisture", "smoke"):
+            kind = None
         if kind:
             out.append({"id": e["entity_id"], "name": a["friendly_name"], "kind": kind,
                         "off": "entity_id" in a})
@@ -65,7 +68,7 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
     dst = sim._stage_named_cart(CART, save)
     ws.carts.rescan()
     app = app_perms.app_id(next(c for c in ws.carts.all if c["path"] == dst))
-    ws.consent.record(app, ["http", "prefs", "launch", "installed", "front", "appearance"])
+    ws.consent.record(app, ["http", "prefs", "launch", "installed", "front", "alarms", "notifications", "appearance"])
     if not setup:
         assert moy_http.vault_set(app, "home", home.url, "Authorization: Bearer " + home.token) >= 0
         rows = ws.app_prefs.rows(app)

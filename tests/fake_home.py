@@ -157,11 +157,14 @@ class Home:
                      media_position_updated_at=_now())
         self._player("kitchen", "Kitchen")
         # What the app must never offer, and what it does not show yet.
+        self.put("binary_sensor.front_door", "off", device_class="door", friendly_name="Front door")
         self.put("lock.front_door", "locked", friendly_name="Front door")
         self.put("alarm_control_panel.house", "armed_home", friendly_name="House alarm")
         self.put("cover.garage", "closed", device_class="garage", friendly_name="Garage door")
         self.put("valve.water", "open", friendly_name="Water main")
         self.put("switch.heater", "off", friendly_name="Heater")
+        for id_, kind, name in (("kitchen_sink", "moisture", "Kitchen sink"), ("hall_smoke", "smoke", "Hall")):
+            self.put("binary_sensor." + id_, "off", device_class=kind, friendly_name=name)
         self._lamp("kitchen_ceiling", "Kitchen ceiling", 204, whites=(2200, 6500), kelvin=2700)
         self._lamp("kitchen_island", "Kitchen island", 204, whites=(2200, 6500), kelvin=2700)
         self._lamp("kitchen_window", "Kitchen window", 77)

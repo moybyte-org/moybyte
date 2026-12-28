@@ -36,14 +36,19 @@
 --           (the whites it can be; nil where it has one), many (a group, whose
 --           lamps the home has one by one too)
 --
+--   warns   there, on, of ("Water", "Smoke", "Gas", "Carbon monoxide")
+--
 -- KINDS is the whole of what is shown and VERBS of what is ever sent: a lock,
 -- an alarm, a door, a valve and a heater are in neither, so no page and no
 -- setting can reach one. A sentence is the one way past that: a talker does
 -- what Home Assistant lets it, a garage door too, so none is asked before the
 -- person chose it.
 
-local KINDS = { sensor = "temp", weather = "sky", media_player = "player", light = "lamp", conversation = "talker" }
+local KINDS = { sensor = "temp", weather = "sky", media_player = "player", light = "lamp", conversation = "talker",
+                binary_sensor = "warns" }
 local MEASURES = { temperature = "temp", humidity = "damp" }    -- the sensors among them
+-- Of the sensors that say yes or no, those that warn: no door, lock or movement is shown.
+local WARNS = { moisture = "Water", smoke = "Smoke", gas = "Gas", carbon_monoxide = "Carbon monoxide" }
 local VERBS = {
     play = { "media_play_pause" },
     next = { "media_next_track" },
@@ -59,7 +64,7 @@ local LAMP = {
     level = { "turn_on", "brightness_pct" },
     white = { "turn_on", "color_temp_kelvin" },
 }
-local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000 }     -- ms between two asks
+local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
 
 local function number(v)
@@ -85,7 +90,7 @@ local function item_of(e)
     if type(id) ~= "string" then return nil end
     local kind = KINDS[id:match("^[^.]+")]
     if kind == "temp" then kind = MEASURES[a.device_class] end
-    if not kind then return nil end
+    if not kind or kind == "warns" and not WARNS[a.device_class] then return nil end
     local it = { id = id, kind = kind, name = a.friendly_name or id }
     local there = e.state ~= "unavailable" and e.state ~= "unknown"
     if kind == "temp" or kind == "damp" then
@@ -101,6 +106,7 @@ local function item_of(e)
         it.picks, it.group = a.source_list or {}, a.group_members or { id }
         it.picture = a.entity_picture ~= nil or it.title ~= nil
     end
+    if kind == "warns" then it.there, it.on, it.of = there, e.state == "on", WARNS[a.device_class] end
     if kind == "lamp" then
         local modes = {}
         for _, m in ipairs(type(a.supported_color_modes) == "table" and a.supported_color_modes or {}) do modes[m] = true end

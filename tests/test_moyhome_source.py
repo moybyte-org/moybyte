@@ -140,7 +140,7 @@ def test_it_finds_what_it_can_show_in_a_large_house_and_nothing_else(app):
     app.lua("A:look(function(list, why) LIST = list; WHY = why end)")
     app.tick(until="LIST ~= nil or WHY ~= nil")
     kinds = json.loads(app.lua("local t = {}; for i, it in ipairs(LIST) do t[i] = it.id end; __R = JSON.text(t)", "__R"))
-    assert kinds == ["conversation.home_assistant", "conversation.kitchen_helper",
+    assert kinds == ["binary_sensor.hall_smoke", "binary_sensor.kitchen_sink", "conversation.home_assistant", "conversation.kitchen_helper",
                      "light.all_lights", "light.bedroom_lamp", "light.hall_light", "light.kitchen_ceiling",
                      "light.kitchen_island", "light.kitchen_window", "light.living_room_floor_lamp",
                      "light.living_room_shelf", "light.porch", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
@@ -265,7 +265,8 @@ def _told(app, all_, **home):
 
 
 def _polls(home):
-    return [a for a in home.asked if a[0] == "GET" and "/states" in a[1]]
+    """The things asked for one by one, but the weather, which the page asks for."""
+    return [a for a in home.asked if a[0] == "GET" and "/states" in a[1] and "/weather." not in a[1]]
 
 
 def test_what_changes_in_the_home_is_told_and_nothing_is_asked_for(app):

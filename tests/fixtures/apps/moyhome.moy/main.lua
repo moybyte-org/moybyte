@@ -15,8 +15,8 @@ local FIRST = {
              { "row", { 8, 6, 6 }, "ask", "app:artwork", "app:myart" } },
 }
 local TREES = {}
-local HOUSE = { "lights", "speakers", "music", "picks", "days" }
-local have = { rooms = {}, lamps = {}, players = {} }
+local HOUSE = { "lights", "speakers", "music", "picks", "days", "warns" }
+local have = { rooms = {}, lamps = {}, players = {}, warns = {} }
 local names, off = {}, {}           -- a thing's name by its id; the things not to show
 local src
 IDLE = 60000                        -- without a touch, back to Home
@@ -48,6 +48,7 @@ local STATE = {
     first_step = true, last_step = true,
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
+    warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
     comes = true,                   -- whether it comes back by itself
     -- the setup
     address = "http://", token = "", trouble = "",
@@ -60,6 +61,8 @@ local STATE = {
     shelf = ui.model { key = "id", id = "", name = "", part = "", icon = "", pic = ui.IMAGE }, shelf_at = ui.row_of("shelf"),
     spare = ui.model { key = "id", id = "", name = "", icon = "", is = "" },
 }
+WARN_LINES = 4                          -- the sensors its page names
+for i = 1, WARN_LINES do STATE["warn" .. i] = "" end
 for i = 1, ROOMS do                     -- a room's lights: its key's word, how bright, what is on
     STATE["l" .. i], STATE["l" .. i .. "_is"] = "", ui.enum("off", "on", { init = "off" })
     STATE["lev" .. i], STATE["l" .. i .. "_sub"] = 0, ""
@@ -265,8 +268,15 @@ function show_white(room)
     s.white = not k and "none" or k < 3350 and "warm" or k < 4750 and "mid" or "cool"
 end
 
+local warns = Warns({ raise = function() ui.post("warn") end, calm = function() ui.post("warn_over") end })
 local function heard(it)
     items[it.id] = it
+    if it.kind == "warns" then
+        warns.heard(it)
+        s.warners:put({ id = it.id, name = it.name or names[it.id], word = warns.word(it) })
+        s.warned = #warns.on > 0 and warns.line(warns.on[1]) .. (#warns.on > 1 and (" and %d more"):format(#warns.on - 1) or "") or ""
+        return
+    end
     if it.kind == "lamp" then return lights.heard(it) end
     for i, room in ipairs(have.rooms) do
         if i <= FIGURES and (room.temp == it.id or room.damp == it.id) then
@@ -436,7 +446,8 @@ end
 
 local function watch(place)
     if not src then return end
-    local ids, seen = {}, {}
+    local ids, seen = { table.unpack(have.warns) }, {}      -- these on every place
+    for _, id in ipairs(ids) do seen[id] = true end
     for _, p in ipairs(place == "house" and house_parts() or tree_ids(home_tree(home_room()))) do
         for _, id in ipairs(PARTS[p].needs(have)) do
             if not seen[id] then
@@ -558,11 +569,12 @@ end
 -- What stands over a place: a lost link, a running timer.
 local function strip()
     ui.group("", { look = "card", size = "large", pad = 4, align = "center" }, function()
-        ui.row("lost", { shown = "link!=ok" }, function()
+        ui.row("warned", { shown = "warned" }, function() ui.label("{warned}", { tone = "danger", icon = "warn" }) end)
+        ui.row("lost", { shown = "link!=ok && !warned" }, function()
             ui.label("{link|map LINKS}", { tone = "danger", icon = "wifi_off" })
         end)
-        ui.row("word", { shown = "word && link=ok" }, function() ui.label("{word}", { icon = "warn" }) end)
-        ui.row("timer", { shown = "timing && link=ok && !word", gap = 8 }, function()
+        ui.row("word", { shown = "word && link=ok && !warned" }, function() ui.label("{word}", { icon = "warn" }) end)
+        ui.row("timer", { shown = "timing && link=ok && !word && !warned", gap = 8 }, function()
             ui.label("{timer}  {timer_for}", { icon = "timer", tone = "value" })
             ui.button("timer_stop")
         end)
@@ -1522,7 +1534,7 @@ end, { title = "Look", shown = "looks_shown" })
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { rooms = {}, lamps = {}, players = {}, known = {}, look = LOOK.home, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
+    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK.home, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
         if type(it.id) == "string" and type(it.name) == "string" then
@@ -1534,7 +1546,11 @@ local function begin(list)
     for _, it in ipairs(shown) do
         if it.kind == "sky" then have.sky = have.sky or it.id
         elseif it.kind == "player" then have.players[#have.players + 1] = it.id
-        elseif it.kind == "lamp" then have.lamps[#have.lamps + 1] = it.id end
+        elseif it.kind == "lamp" then have.lamps[#have.lamps + 1] = it.id
+        elseif it.kind == "warns" then
+            have.warns[#have.warns + 1] = it.id
+            s.warners:put({ id = it.id, name = it.name, word = "" })
+        end
     end
     -- every row in its place before the first answer
     for i, room in ipairs(have.rooms) do
@@ -1563,6 +1579,7 @@ local function connect()
         all[#all + 1] = room.damp
     end
     for _, id in ipairs(have.players) do all[#all + 1] = id end
+    for _, id in ipairs(have.warns) do all[#all + 1] = id end
     if src then src:close() end
     src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,
                           talker = type(talker) == "string" and talker or nil })
@@ -1574,7 +1591,7 @@ function setup_now()                                -- for the tests
     return ("%s, %s; %s, %s ms"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0)
 end
 
-local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker" }
+local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning" }
 local function looked(list, why)
     if not list then
         s.link = "setup"
@@ -1701,9 +1718,9 @@ ui.page("setup", function()
         ui.label("Looking for your things\u{2026}", { shown = "link=start" })
         ui.label("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
                  { wrap = "word", lines = 3, icon = "timer", shown = "no_zone" })
-        ui.label("It shows temperatures, the weather, lights and speakers, and moves only the lights and speakers you pick. In Home Assistant, make a "
+        ui.label("It shows temperatures, the weather, lights and speakers, and moves only the lights and speakers you pick. It tells of water, smoke and gas where a sensor does, beside a real alarm and never instead of one. In Home Assistant, make a "
                  .. "user for this screen alone, no administrator; its profile makes the token, under Security. The token "
-                 .. "stays in this console and is never shown again.", { wrap = "word", lines = 9, tone = "dim" })
+                 .. "stays in this console and is never shown again.", { wrap = "word", lines = 11, tone = "dim" })
     end)
 end, { title = "Moy Home", shown = "page_shown" })
 
@@ -1718,7 +1735,7 @@ end, { title = "{lamp_at}", shown = "page_shown" })
 ui.page("found", function()
     ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
         ui.label("This is what I found. Tap away what shouldn't show here. A light's room is my guess: tap it to change it.", { wrap = "word", lines = 3 })
-        ui.rows("found", { empty = "No temperature, weather, light or speaker in this home yet" }, function()
+        ui.rows("found", { empty = "No temperature, weather, light, speaker or warning in this home yet" }, function()
             ui.link("found_moved", { label = "{.name}", value = "{.on?{.what}:Not shown}",
                                       icon = "{.on?check:minus}" })
         end)
@@ -1823,6 +1840,7 @@ end)
 -- nobody touched the console Home comes back over it, which waits as it is. Not over music, which
 -- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
+local guards                            -- whether only the sensors that warn are watched
 local away, beats, unseen = false, 0, 0       -- `unseen`: the beats it has been away
 local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
@@ -1830,6 +1848,53 @@ local function left_alone()
 end
 function _minimise() away, unseen = true, 0 end
 function _restore() away = false end
+
+-- Somebody is called wherever they are: the screen lights, Home comes to the front, or a notification
+-- where what is in front can't be put aside, and sound `n` comes again while page `on` stands, for `secs`.
+local AGAIN, ring = 4, nil
+local function call(n, on, secs, title, says)
+    moybyte.at(moybyte.clock() + 1, function() end)
+    if away and not moybyte.front() then moybyte.notify(title, says) end
+    ring = { n = n, on = on, till = moybyte.clock() + secs, at = 0 }
+end
+local function ringing()
+    local now = moybyte.clock()
+    if over == 0 or open_page ~= ring.on or now > ring.till then ring = nil return end
+    if now >= ring.at then
+        ring.at = now + AGAIN
+        sfx(ring.n)
+    end
+end
+
+ui.hook("warn", function()
+    local kinds, seen = {}, {}
+    for _, it in ipairs(warns.on) do
+        if not seen[it.of] then seen[it.of], kinds[#kinds + 1] = true, it.of end
+    end
+    s.warning = table.concat(kinds, ", ")
+    for i = 1, WARN_LINES do
+        local it = warns.on[i]
+        s["warn" .. i] = it and (#kinds > 1 and warns.line(it) or it.name) or ""
+    end
+    call(1, "warning", 600, s.warning, s.warned)
+    if over == 1 and open_page == "warning" then return end
+    if over == 1 and open_page == "night" then ui.pop() end
+    open("warning")
+end)
+ui.hook("warn_over", function() if over == 1 and open_page == "warning" then shut() end end)
+ui.action("warn_seen", "I have seen it", function()
+    warns.seen()
+    shut()
+end)
+ui.page("warning", function()
+    ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
+        ui.group("", { size = "large", pad = 0, align = "center" }, function()
+            ui.label("{warning}", { face = "display", scale = 3 * STEP, tone = "danger", align = "center", wrap = "word", lines = 2 })
+            for i = 1, WARN_LINES do ui.label("{warn" .. i .. "}", { face = "title", align = "center", shown = "warn" .. i }) end
+        end)
+        keys(1, function() ui.button("warn_seen", { kind = "primary" }) end)
+    end)
+end, { title = "Warning", shown = "page_shown" })
 
 local TICK = 250
 ui.hook("beat", function()
@@ -1840,15 +1905,21 @@ ui.hook("beat", function()
     if looking then
         if over == 1 then show_looks() else looking = false end
     end
+    if ring then ringing() end
     beats = beats + 1
     if beats % (away and 5 or 20) == 0 then left_alone() end
     if away then
         unseen = unseen + 1
         local line = src and src.line
-        if line then line:tick(1000) end            -- it goes on telling
+        if #have.warns > 0 and not (line and line.up) then      -- where nothing tells of them they are asked for
+            if unseen == 1 or not guards then guards = src and (src:watch(have.warns) or true) end
+            if src then src:tick(1000) end
+        elseif line then
+            line:tick(1000)             -- it goes on telling
+        end
         if unseen % 60 == 0 and not (line and line.up) then forget() end    -- what was so then isn't what is now
     elseif unseen > 0 then
-        unseen = 0
+        unseen, guards = 0, nil
         watch(here)
         if src then src:again() end
     end
@@ -1876,7 +1947,7 @@ ui.hook("beat", function()
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date
     end
-    local stands = (s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused") and "yes" or "no"
+    local stands = (s.warned ~= "" or s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused") and "yes" or "no"
     if s.over ~= stands then s.over = stands end
     if s.said == "wait" then
         local gone = moybyte.clock() - waited
@@ -1886,7 +1957,7 @@ ui.hook("beat", function()
         local left = ends - moybyte.clock()
         if left <= 0 then
             s.timing = false
-            if away then moybyte.front() end        -- it is heard of wherever the person is
+            call(0, "rung", 60, "Time's up", s.timer_for)
             open("rung")
         else
             s.timer = ("%d:%02d"):format(left // 60, left % 60)
