@@ -176,26 +176,61 @@ static const char *value(const char *line, size_t *n) {
     return v;
 }
 
-size_t moy_sock_first(char *out, const char *first, size_t n, const char *line) {
-    static const char mark[] = "{secret}";
-    const size_t mn = sizeof mark - 1u;
+size_t moy_sock_greet(char *out, const char *line) {
+    static const char head[] = "{\"type\":\"auth\",\"access_token\":\"";
     size_t vn, k = 0;
     const char *v = value(line, &vn);
 #define PUT(c) do { if (out != NULL) { out[k] = (c); } k++; } while (0)
-    for (size_t i = 0; i < n;) {
-        if (n - i < mn || memcmp(first + i, mark, mn) != 0) {
-            PUT(first[i]);
-            i++;
-            continue;
-        }
-        i += mn;
-        for (size_t j = 0; j < vn; j++) {
-            if (v[j] == '"' || v[j] == '\\' || v[j] == '\t') {
-                PUT('\\');
-            }
-            PUT(v[j] == '\t' ? 't' : v[j]);
-        }
+    for (size_t i = 0; i + 1u < sizeof head; i++) {
+        PUT(head[i]);
     }
+    for (size_t j = 0; j < vn; j++) {
+        if (v[j] == '"' || v[j] == '\\' || v[j] == '\t') {
+            PUT('\\');
+        }
+        PUT(v[j] == '\t' ? 't' : v[j]);
+    }
+    PUT('"');
+    PUT('}');
 #undef PUT
     return k;
+}
+
+static int is(const uint8_t *p, size_t n, const char *w) {
+    return n == strlen(w) && memcmp(p, w, n) == 0;
+}
+
+int moy_sock_signin(const uint8_t *p, size_t n) {
+    int depth = 0, key = 0, typed = 0;  // a key comes next; its value is "type"'s
+    for (size_t i = 0; i < n; i++) {
+        uint8_t c = p[i];
+        if (c == '"') {
+            size_t a = ++i;
+            while (i < n && p[i] != '"') {
+                i += p[i] == '\\' ? 2u : 1u;
+            }
+            if (i >= n) {
+                return MOY_SOCK_ODD;
+            }
+            if (depth == 1 && key) {
+                typed = is(p + a, i - a, "type");
+                key = 0;
+            } else if (depth == 1 && typed) {
+                return is(p + a, i - a, "auth_ok") ? MOY_SOCK_SIGNED
+                       : is(p + a, i - a, "auth_invalid") ? MOY_SOCK_REFUSED
+                       : is(p + a, i - a, "auth_required") ? MOY_SOCK_ASKS : MOY_SOCK_ODD;
+            }
+        } else if (c == '{' || c == '[') {
+            if (depth == 0 && c == '[') {
+                return MOY_SOCK_ODD;
+            }
+            key = depth++ == 0;
+        } else if (c == '}' || c == ']') {
+            depth--;
+        } else if (c == ',' && depth == 1) {
+            key = 1;
+            typed = 0;
+        }
+    }
+    return MOY_SOCK_ODD;
 }

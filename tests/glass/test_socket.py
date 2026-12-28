@@ -17,7 +17,7 @@ TITLE, FOLDER, APP = "Socket Glass", "socketglass.moy", "t.socketglass"
 MAIN = """
 function _init()
   moybyte.secret_set("ha", "%(http)s", "Authorization: Bearer glass token")
-  S, WHY = moybyte.socket.open("%(url)s", '{"token":"{secret}"}', 70000, "ha")
+  S, WHY = moybyte.socket.open("%(url)s/api/websocket", "", 70000, "ha")
   moybyte.on("socket", function()
     local m = S:read()
     while m do
@@ -34,12 +34,13 @@ function _draw() cls(1) end
 HELD = ("(__import__('moy_http').sock_count(0), "
         "[h for h in __import__('moy_lease').Wifi().holders() if h.startswith('socket')])")
 SRAM = "(__import__('gc').collect(), __import__('dev_channel').sram_here()['free'])[1]"
+SIGN_IN = '{"type":"auth","access_token":"glass token"}'
 OPEN_SRAM = 4096        # a socket's task's control block, its connection and its wake
 
 
 @needs("console", "http")
 def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
-    """The token arrives, 200 messages come back in order, the server hears
+    """The console signs in, 200 messages come back in order, the server hears
     1000 when the app is left and when it stops on an error, and the internal
     memory is what it was."""
     heard = []
@@ -49,6 +50,8 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
         while True:
             m = c.recv()
             heard.append(c.closed if m is None else m[1].decode())
+            if heard[-1] == SIGN_IN:
+                c.text('{"type":"auth_ok"}')
             if m is None:
                 return
     conns, srv = [], WsServer(talk, host=_lan_ip())
@@ -66,7 +69,7 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
             why = board.pyval("ws.run.player.cart_error")
             assert not why, why
             pytest.skip("no network: nothing reached this computer")
-        assert heard == ['{"token":"glass token"}'], heard
+        assert heard == [SIGN_IN], heard
 
     d = tmp_path / FOLDER
     d.mkdir()
@@ -91,7 +94,7 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
         while not board.pyval("ws.run.player.cart_error") and time.time() < end:
             board.drain(0.2)
         board.leave_cart()
-        assert upto(2) == ['{"token":"glass token"}', 1000]
+        assert upto(2) == [SIGN_IN, 1000]
         run()
         conns[-1].text("forget")
         upto(2)

@@ -55,9 +55,10 @@ typedef struct {
     uint8_t live;                       // its task runs: it alone frees the slot
     uint8_t let;                        // closed, and the radio's hold settled
     uint8_t bye;                        // closed by its app, its goodbye not out yet
+    uint8_t signin;                     // OPEN here, and not signed in: OPENING to the app
+    uint32_t cap;                       // the app's, from the sign-in on
     int number;
     uint32_t heard;                     // moy_net_ms of the last bytes, or of our ping
-    char *line;                         // its secret's, until `first` is whole
     char *first;
     uint32_t first_n, first_at;
     moy_sock_msg_t *in_head, *in_tail;
@@ -107,14 +108,6 @@ static int index_of(const sock_t *s) {
     return i;
 }
 
-static void line_drop(char **line) {
-    if (*line != NULL) {
-        memset(*line, 0, MOY_VAULT_LINE_MAX + 3u);
-        moy_net_free(*line);
-        *line = NULL;
-    }
-}
-
 static void frame_drop(frame_t *f) {
     if (f->secret) {
         memset(f->data, 0, f->room);
@@ -145,7 +138,6 @@ static void in_drop(sock_t *s) {
 // Under the lock, with no task: the slot given back, its handle stale.
 static void slot_free(int i) {
     sock_t *s = s_sock[i];
-    line_drop(&s->line);
     moy_net_free(s->first);
     out_drop(s);
     in_drop(s);
@@ -208,6 +200,12 @@ static void open_source(void) {
 static void end(sock_t *s, int why, int number) {
     moy_conn_close(s->conn);
     s->conn = NULL;
+    if (s->signin) {                    // a server's words before it may hold the secret
+        memset(s->rx, 0, sizeof s->rx);
+        if (s->in.m != NULL) {
+            memset(s->in.m->data, 0, s->in.room);
+        }
+    }
     lock();
     out_drop(s);
     moy_sock_in_free(&s->in);
@@ -321,7 +319,9 @@ static void connect_(sock_t *s) {
         lock();
         s->state = MOY_SOCK_OPEN;
         unlock();
-        post(s, MOY_SOCK_OPEN);
+        if (!s->signin) {
+            post(s, MOY_SOCK_OPEN);
+        }
         return;
     }
     end(s, MOY_SOCK_WNETWORK, -rc);
@@ -337,8 +337,32 @@ static uint32_t patience(const sock_t *s) {
     return gone < most ? most - gone : 0;
 }
 
+// A message before the server has signed the console in: the app never sees it.
+static void greeted(sock_t *s) {
+    moy_sock_msg_t *m = s->in.m;
+    int is = m->kind == MOY_SOCK_TEXT ? moy_sock_signin(m->data, m->n) : MOY_SOCK_ODD;
+    if (is == MOY_SOCK_ASKS || is == MOY_SOCK_SIGNED || m->kind == MOY_SOCK_LONG) {
+        moy_sock_in_free(&s->in);
+    }
+    if (is == MOY_SOCK_SIGNED) {
+        memset(s->rx, 0, s->rx_at);
+        s->in.cap = s->cap;
+        lock();
+        s->signin = 0;
+        unlock();
+        post(s, MOY_SOCK_OPEN);
+    } else if (is != MOY_SOCK_ASKS) {
+        say_close(s, is == MOY_SOCK_REFUSED ? BYE : 1002);
+        end(s, is == MOY_SOCK_REFUSED ? MOY_SOCK_WSIGNIN : MOY_SOCK_WPROTOCOL, is == MOY_SOCK_REFUSED ? 0 : 1002);
+    }
+}
+
 // A message, or a control frame, that came whole.
 static void came(sock_t *s, int op) {
+    if ((op == MOY_WS_TEXT || op == MOY_WS_BINARY) && s->signin) {
+        greeted(s);
+        return;
+    }
     if (op == MOY_WS_TEXT || op == MOY_WS_BINARY) {
         moy_sock_msg_t *m = s->in.m;
         s->in.m = NULL;
@@ -519,6 +543,43 @@ int moy_sock_present(void) {
     #endif
 }
 
+// `n` bytes of text queued as one frame, or the sign-in with the secret `line`.
+static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
+    uint32_t k = line != NULL ? (uint32_t)moy_sock_greet(NULL, line) : n;
+    uint8_t key[4];
+    if (line == NULL && !moy_utf8_valid(p, n)) {
+        return -MOY_SOCK_EINVAL;
+    }
+    if (k > MOY_SOCK_QUEUE) {
+        return -MOY_SOCK_EMSGSIZE;
+    }
+    if (s->out_n + k > MOY_SOCK_QUEUE) {
+        return -MOY_SOCK_ENOSPC;
+    }
+    frame_t *f = moy_net_alloc(sizeof *f + MOY_SOCK_HEAD + k);
+    if (f == NULL) {
+        return -MOY_SOCK_ENOMEM;
+    }
+    f->next = NULL;
+    f->room = MOY_SOCK_HEAD + k;
+    f->payload = k;
+    f->secret = line != NULL;
+    if (line != NULL) {                 // made in place, the frame's head ahead of it
+        moy_sock_greet((char *)f->data + MOY_SOCK_HEAD, line);
+        p = (const char *)f->data + MOY_SOCK_HEAD;
+    }
+    moy_seal_random(key, sizeof key);
+    f->n = (uint32_t)moy_sock_frame(f->data, MOY_WS_TEXT, key, p, k);
+    if (s->out_tail != NULL) {
+        s->out_tail->next = f;
+    } else {
+        s->out_head = f;
+    }
+    s->out_tail = f;
+    s->out_n += k;
+    return 0;
+}
+
 static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
                   const char *secret, uint32_t *h) {
     int tls, i = 0, named = secret[0] != '\0' && strcmp(secret, "-") != 0;
@@ -531,7 +592,7 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     }
     if (!moy_sock_present() || url[un] != '\0' || un >= MOY_SOCK_URL_MAX
         || (strncmp(url, "ws://", 5) != 0 && strncmp(url, "wss://", 6) != 0) || cap == 0
-        || cap > MOY_SOCK_CAP_MAX || first_n > MOY_SOCK_QUEUE || (named && first_n == 0)) {
+        || cap > MOY_SOCK_CAP_MAX || first_n > MOY_SOCK_QUEUE || (named && first_n > 0)) {
         return -MOY_SOCK_EINVAL;
     }
     while (i < MOY_SOCK_SLOTS && s_sock[i] != NULL) {
@@ -548,13 +609,22 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     s->wake = -1;
     s->owner = owner;
     s->state = MOY_SOCK_OPENING;
-    s->in.cap = cap;
+    s->in.cap = named ? MOY_SOCK_HOME_CAP : cap;
+    s->cap = cap;
+    s->signin = (uint8_t)named;
     s->first_n = first_n;
     snprintf(s->url, un + 3u, "http%s", url + 2);
     s_sock[i] = s;
-    int rc = moy_url_parse(s->url, &tls, host, sizeof host, &port, &path) != 0 ? -MOY_SOCK_EINVAL
+    char *line = NULL;
+    int rc = moy_url_parse(s->url, &tls, host, sizeof host, &port, &path) != 0
+             || (named && strcmp(path, MOY_SOCK_HOME) != 0) ? -MOY_SOCK_EINVAL
              : tls && !moy_conn_verifies() ? -MOY_HTTPC_ETLS
-             : named ? moy_fetch_secret(owner, secret, s->url, &s->line) : 0;
+             : named ? moy_fetch_secret(owner, secret, s->url, &line) : 0;
+    if (line != NULL) {
+        rc = queue(s, NULL, 0, line);
+        memset(line, 0, MOY_VAULT_LINE_MAX + 3u);
+        moy_net_free(line);
+    }
     if (rc == 0 && first_n > 0 && (s->first = moy_net_alloc(first_n)) == NULL) {
         rc = -MOY_SOCK_ENOMEM;
     }
@@ -586,43 +656,6 @@ int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     return rc;
 }
 
-// `n` bytes of text queued as one frame, a secret's value put in where `line`.
-static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
-    uint32_t k = line != NULL ? (uint32_t)moy_sock_first(NULL, p, n, line) : n;
-    uint8_t key[4];
-    if (!moy_utf8_valid(p, n)) {
-        return -MOY_SOCK_EINVAL;
-    }
-    if (k > MOY_SOCK_QUEUE) {
-        return -MOY_SOCK_EMSGSIZE;
-    }
-    if (s->out_n + k > MOY_SOCK_QUEUE) {
-        return -MOY_SOCK_ENOSPC;
-    }
-    frame_t *f = moy_net_alloc(sizeof *f + MOY_SOCK_HEAD + k);
-    if (f == NULL) {
-        return -MOY_SOCK_ENOMEM;
-    }
-    f->next = NULL;
-    f->room = MOY_SOCK_HEAD + k;
-    f->payload = k;
-    f->secret = line != NULL;
-    if (line != NULL) {                 // made in place, the frame's head ahead of it
-        moy_sock_first((char *)f->data + MOY_SOCK_HEAD, p, n, line);
-        p = (const char *)f->data + MOY_SOCK_HEAD;
-    }
-    moy_seal_random(key, sizeof key);
-    f->n = (uint32_t)moy_sock_frame(f->data, MOY_WS_TEXT, key, p, k);
-    if (s->out_tail != NULL) {
-        s->out_tail->next = f;
-    } else {
-        s->out_head = f;
-    }
-    s->out_tail = f;
-    s->out_n += k;
-    return 0;
-}
-
 // More of the first message; whole, it is queued and the connection starts.
 static int first(sock_t *s, const void *p, uint32_t n) {
     if (n > s->first_n - s->first_at) {
@@ -633,12 +666,7 @@ static int first(sock_t *s, const void *p, uint32_t n) {
     if (s->first_at < s->first_n) {
         return 0;
     }
-    int marked = 0;
-    for (uint32_t i = 0; i + 8u <= s->first_n && !marked; i++) {
-        marked = memcmp(s->first + i, "{secret}", 8) == 0;
-    }
-    int rc = s->line != NULL && !marked ? -MOY_SOCK_EINVAL : queue(s, s->first, s->first_n, s->line);
-    line_drop(&s->line);
+    int rc = queue(s, s->first, s->first_n, NULL);
     moy_net_free(s->first);
     s->first = NULL;
     return rc != 0 ? rc : start(s);
@@ -673,7 +701,7 @@ int moy_sock_state(uint32_t h, int *why, int *number) {
         #ifndef SOCK_TASK
         nudge(s);
         #endif
-        st = s->state;
+        st = s->state == MOY_SOCK_OPEN && s->signin ? MOY_SOCK_OPENING : s->state;
         *why = s->why;
         *number = s->number;
         if (st == MOY_SOCK_CLOSED && !s->let) {
@@ -821,7 +849,7 @@ void moy_sock_reset(void) {
 
 const char *moy_sock_why(int why) {
     static const char *const WHY[] = {
-        "", "network", "certificate", "refused", "server", "lost", "protocol", "memory",
+        "", "network", "certificate", "refused", "server", "lost", "protocol", "memory", "signin",
     };
     return why > 0 && why < (int)(sizeof WHY / sizeof WHY[0]) ? WHY[why] : "";
 }

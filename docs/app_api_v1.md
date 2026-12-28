@@ -1413,7 +1413,9 @@ the browser console and go into backups. `moybyte.secret_set("home",
 "http://192.168.1.5:8123", "Authorization: Bearer ...")` gives the console
 one header line under a name, for one address, and from then on
 `moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, and a
-`moybyte.socket` puts its value where its first message says `{secret}`; no call
+`moybyte.socket` signs in to a Home Assistant with it. The console writes that
+sign-in itself and keeps to itself what the server says until it is taken: a
+server quotes one it does not like, token and all. No call
 reads it back, and a request or a socket to any other scheme, host or port is refused. The
 console holds 8, each at most 512 bytes, in the board's own flash and not on
 its card; they go when the cart is removed from the console.

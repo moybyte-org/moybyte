@@ -213,7 +213,9 @@ folder, in the clear on the card, out of the app's reach and the web sync's,
 and goes with the app's removal. A server's token is the vault's
 (`moybyte.secret_set`, `native/moy_net/moy_vault.h`): in the board's NVS, so on no
 card, in no backup, sync, log or crash record, bound to one app and one
-address, and sent by the console, the app never reading it back. It does not
+address, and sent by the console, the app never reading it back: over a socket
+the console writes the whole sign-in, and a server that quotes it is not heard
+by the app before it has said yes (`native/moy_net/moy_sock.h`, A SECRET). It does not
 stop who holds the board and a cable (NVS is not encrypted) nor a Python app
 (§2). Any other key an app keeps is in its prefs or files, in the clear on the
 card.

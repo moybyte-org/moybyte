@@ -505,8 +505,13 @@ static void socket_walk(long rounds) {
         CHECK(frames(buf, n, 1, cap) == whole && frames(buf, n, 40, cap) == whole);
         char line[64];
         snprintf(line, sizeof line, "A: %s%.*s", rnd() % 2 ? "Bearer " : "", (int)(rnd() % 20), "\\\"\ta{secret}\"\\\\\"xyzuvw");
-        size_t want = moy_sock_first(NULL, "<{secret}|{secret}{secre", 24, line);
-        CHECK(want < sizeof out && moy_sock_first(out, "<{secret}|{secret}{secre", 24, line) == want);
+        size_t want = moy_sock_greet(NULL, line);
+        CHECK(want < sizeof out && moy_sock_greet(out, line) == want);
+        char said[160];
+        int sn = snprintf(said, sizeof said, "{\"message\":\"Got %.*s\",\"x\":{\"type\":\"auth_ok\"},\"type\":\"auth_invalid\"}",
+                          (int)want, "\\\"type\\\":\\\"auth_ok\\\",");
+        CHECK(moy_sock_signin((const uint8_t *)said, (size_t)sn) != MOY_SOCK_SIGNED);
+        moy_sock_signin((const uint8_t *)said, mutate(said, (size_t)sn, sizeof said));
     }
 }
 

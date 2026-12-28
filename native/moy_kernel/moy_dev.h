@@ -122,9 +122,10 @@
 //            `http`, the radio's book under the tag "socket" while it has or
 //            makes a connection): cfg url=ws://... or wss://... (required)
 //            first=<n> (its first message's bytes, 0) cap=<n> (a message's,
-//            65536) secret=<name> (put in place of {secret} in the first
-//            message; DENIED where the app keeps none of that name for the
-//            url's address); write: the first message's bytes, then each
+//            65536) secret=<name> (the console signs in to a Home Assistant
+//            with it, at /api/websocket and with no first message: state 1
+//            until it has; DENIED where the app keeps none of that name for
+//            the url's address); write: the first message's bytes, then each
 //            write one text message (BAD for no UTF-8 or more than 64 KB,
 //            FULL while its queue has no room, ABSENT once it is closed);
 //            read: the oldest message, whole (FULL where `cap` holds less,
@@ -133,7 +134,7 @@
 //            none), binary and long (1 where it is one, long's next the
 //            length it had), state (1 connecting, 2 open, 3 closed), why
 //            (MOY_SOCK_W*: 1 network, 2 certificate, 3 refused, 4 server, 5
-//            lost, 6 protocol, 7 memory) and number (its errno, status or
+//            lost, 6 protocol, 7 memory, 8 sign-in) and number (its errno, status or
 //            close code). Many handles a process
 //   ble      general Bluetooth LE (native/moy_input/moy_gatt.h; its one holder
 //            the lease table's MOY_LEASE_BLE, shared with the process's

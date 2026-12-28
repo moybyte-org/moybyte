@@ -5,6 +5,7 @@ them, stalls and dies."""
 import ctypes
 import json
 import socket as sk
+import threading
 import time
 
 import pytest
@@ -101,24 +102,47 @@ def test_messages_go_both_ways_and_the_first_goes_first(serve, one):
     assert _until(lambda: len(heard) == 3) and heard == ["hello", "zwei \u00fc", 1000]
 
 
-def test_the_console_puts_the_token_in_and_nobody_reads_it(serve, one, app):  # noqa: F811
-    """{secret} is the header line's value, `Bearer ` gone, escaped for JSON,
-    and only for the address it was kept for."""
-    got = []
+HOME = "/api/websocket"
+
+
+def _keep(one, srv):
+    one(moybyte.secret_set, "ha", "http://127.0.0.1:%d" % srv.port, "Authorization: Bearer " + TOKEN)
+
+
+def test_the_console_signs_in_and_nobody_reads_the_token(serve, one, app):  # noqa: F811
+    """The console writes the whole sign-in, with the header line's value,
+    `Bearer ` gone and escaped for JSON, and only to the address it was kept
+    for. The app hears from the server once it is signed in."""
+    got, may = [], threading.Event()
 
     def talk(c):
+        c.text('{"type":"auth_required","ha_version":"2026.12.3"}')
         got.append(json.loads(c.recv()[1]))
+        may.wait(10)
+        c.text('{"type":"auth_ok","ha_version":"2026.12.3"}')
+        got.append(c.recv()[1])
+        c.text("hello")
+        c.text("y" * 21)
         c.close(1000)
     srv, other = serve(talk), serve(talk)
     since = L.next()
-    one(moybyte.secret_set, "ha", "http://127.0.0.1:%d" % srv.port, "Authorization: Bearer " + TOKEN)
-    first = '{"type":"auth","access_token":"{secret}"}'
-    s = one(moybyte.socket.open, srv.url + "/", first, 1024, "ha")
+    _keep(one, srv)
+    s = one(moybyte.socket.open, srv.url + HOME, "", 20, "ha")
+    assert one(s.send, "tell me")
+    _until(lambda: s.state() and got)
+    for _ in range(20):
+        assert s.state() == ("opening", "", 0) and s.read() is None
+        time.sleep(0.002)
+    may.set()
+    assert _until(s.read) == "hello"
+    with pytest.raises(OSError):        # the app's own cap holds from there on
+        _until(s.read)
     assert _closed(s) == ("closed", "server", 1000)
-    assert got == [{"type": "auth", "access_token": TOKEN}]
+    assert got == [{"type": "auth", "access_token": TOKEN}, b"tell me"]
     for run, url, text, errno in (
-            (one, other.url, first, 13), (one, "wss://127.0.0.1:%d" % srv.port, first, 93),
-            (app("t.two"), srv.url, first, 13), (one, srv.url, "no mark", 22), (one, srv.url, "", 22)):
+            (one, other.url + HOME, "", 13), (one, "wss://127.0.0.1:%d" % srv.port + HOME, "", 93),
+            (app("t.two"), srv.url + HOME, "", 13), (one, srv.url + HOME, "{secret}", 22),
+            (one, srv.url, "", 22), (one, srv.url + "/echo", "", 22), (one, srv.url + HOME + "?a", "", 22)):
         with pytest.raises(OSError) as e:
             run(moybyte.socket.open, url, text, 1024, "ha")
         assert e.value.args[0] == errno and "real one" not in str(e.value), url
@@ -301,10 +325,12 @@ def test_it_goes_with_its_program_and_leaves_nothing(serve, one, app):  # noqa: 
 
     def talk(c):
         c.text("x" * 50000)
-        c.recv()
+        while c.recv() is not None:
+            pass
         codes.append(c.closed)
     srv, tag = serve(talk), "socket:%d" % one.pid
     held = moy_lease.Wifi().holders
+    one(moybyte.socket.open, srv.url, "hi").close()     # what the first one makes is kept
     before = _out()
     a = one(moybyte.socket.open, srv.url, "hi")
     b = one(moybyte.socket.open, srv.url, "hi")
@@ -334,6 +360,40 @@ def test_four_at_once_and_no_more(serve, one):
     assert old.state()[0] == "closed" and held[1].state()[0] == "open"
 
 
+def _echo(c, how):
+    said = c.recv()[1].decode()
+    quoted = json.dumps({"type": "auth_invalid", "message": "Auth message incorrectly formatted: Got '%s'" % said})
+    if how == "refused":
+        c.text(quoted)
+    elif how == "plain":
+        c.text(said)
+    elif how == "nested":
+        c.text('{"message":%s,"a":{"type":"auth_ok"},"b":[{"type":"auth_ok"}]}' % json.dumps(said + '"type":"auth_ok"'))
+    elif how == "binary":
+        c.frame(BINARY, said.encode())
+    elif how == "long":
+        c.text(quoted + " " * 5000)
+    elif how == "pieces":
+        c.frame(TEXT, quoted[:80].encode(), fin=False)
+        c.drop()
+    elif how == "reason":
+        c.frame(CLOSE, b"\x03\xe8" + said.encode()[:100])
+
+
+@pytest.mark.parametrize("how, why", [
+    ("refused", "signin"), ("plain", "protocol"), ("nested", "protocol"), ("binary", "protocol"),
+    ("long", "protocol"), ("pieces", "lost"), ("reason", "server")])
+def test_a_server_that_quotes_the_sign_in_tells_the_app_nothing(serve, one, how, why):
+    """Home Assistant quotes a sign-in it does not like, token and all."""
+    srv = serve(lambda c: _echo(c, how))
+    since = L.next()
+    _keep(one, srv)
+    s = one(moybyte.socket.open, srv.url + HOME, "", 65536, "ha")
+    assert _all(s) == [] and s.state()[1] == why and "real one" not in str(s.state())
+    from runtime import os_log
+    assert not [t for _s, _t, _l, _q, t in os_log.records(since, 512) if "real one" in t]
+
+
 def test_it_needs_the_http_permission(one, monkeypatch):
     monkeypatch.setattr(devices, "grants", lambda pid: ("prefs",))
     with pytest.raises(OSError) as e:
@@ -344,7 +404,7 @@ def test_it_needs_the_http_permission(one, monkeypatch):
 def test_python_s_words_are_the_driver_s():
     why = nb._lib().moy_sock_why
     why.restype = ctypes.c_char_p
-    assert tuple(why(i).decode() for i in range(9)) == dev_socket.WHY + ("",)
+    assert tuple(why(i).decode() for i in range(10)) == dev_socket.WHY + ("",)
 
 
 # -- a Lua program, and a handle -----------------------------------------------------------
@@ -357,7 +417,7 @@ SAID = {}
 local function say(...) SAID[#SAID + 1] = table.concat({...}, ",") end
 function _init()
   moybyte.secret_set("ha", "http://127.0.0.1:%(port)d", "Authorization: Bearer abc")
-  S, WHY = moybyte.socket.open("%(url)s", "{secret}!", 1000, "ha")
+  S, WHY = moybyte.socket.open("%(url)s", "abc!", 1000)
   moybyte.on("socket", function()
     local m, how, n = S:read()
     while m or how == "long" do
@@ -369,7 +429,7 @@ function _init()
   end)
   S:send("more")
   _, BAD = moybyte.socket.open("http://x")
-  _, NONE = moybyte.socket.open("ws://127.0.0.1:1", "{secret}", 9, "ha")
+  _, NONE = moybyte.socket.open("ws://127.0.0.1:1/api/websocket", "", 9, "ha")
 end
 function _update() ALL = table.concat(SAID, ";") end
 function _draw() end
@@ -434,15 +494,16 @@ def test_the_reference_s_way_to_connect_again(tmp_path, stand_ins, serve):  # no
         if len(asked) == 1:
             c.text('{"type":"auth_ok"}')
             c.recv()
+            c.text("hello")
             c.drop()
         elif len(asked) == 3:
             c.text('{"type":"auth_invalid"}')
-            c.close(1000)
+            c.recv()
         else:
             c.drop()
     srv = serve(talk)
     text = text.replace("192.168.1.5:8123", "127.0.0.1:%d" % srv.port).replace("wait = 1000 ", "wait = 200 ").replace(
-        "wait = 1000;", "wait = 100;")
+        "wait = true, 1000", "wait = true, 100")
     ws, p, drv, _since = _start(tmp_path, "lua", "http", """
 HEARD, SUBS = 0, 0
 function heard(m) HEARD = HEARD + 1 end
@@ -450,13 +511,13 @@ function subscribe() SUBS = SUBS + 1; s:send("tell me") end
 moybyte.secret_set("home", "http://127.0.0.1:%d", "Authorization: Bearer abc")
 %s
 function _init() connect() end
-function _update() W = wait; QUIET = refused and s == nil and 1 or 0 end
+function _update() W = wait; GONE = s == nil and 1 or 0 end
 function _draw() end
 """ % (srv.port, text))
-    _until(lambda: _run(ws, p, drv, []) or p.lua.get_global("QUIET"))
+    _until(lambda: _run(ws, p, drv, []) or len(asked) == 3 and p.lua.get_global("GONE"))
     end = time.time() + 1
     while time.time() < end:
         _run(ws, p, drv, [])
     assert [a[1] for a in asked] == [b'{"type":"auth","access_token":"abc"}'] * 3
-    assert p.lua.get_global("W") == 400 and (p.lua.get_global("HEARD"), p.lua.get_global("SUBS")) == (2, 1)
+    assert p.lua.get_global("W") == 400 and (p.lua.get_global("HEARD"), p.lua.get_global("SUBS")) == (1, 1)
     assert N.sock_count(0) == 0
