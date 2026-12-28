@@ -85,7 +85,7 @@ _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
                 "permissions": "App permissions", "password": "Console password",
-                "services": "Services", "computers": "Computers", "setup": "Set up"}
+                "backups": "Backups", "services": "Services", "computers": "Computers", "setup": "Set up"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -286,6 +286,9 @@ class SettingsLayer(Layer):
         if key == "permits":
             from perms_ui import PermsPage
             return PermsPage(self._pctx, sub, dmg)
+        if key == "backups":
+            from backups_ui import BackupsPage as P
+            return P(ws.app_context("backups", P.NEEDS), sub)
         if key == "password":
             from password_ui import PasswordPage
             return PasswordPage(ws, sub, dmg, done=self._pw_done)
@@ -1701,6 +1704,19 @@ class SettingsLayer(Layer):
         self.permits.draw(ws.sys_canvas, ws.theme_colors, self._content(),
                           _lb.metric_class() == _lb.DESK, self._dt)
 
+    def _backups_open(self, _pid=None):
+        self._page("backups").open()
+
+    def _backups_leave(self):
+        self._page("backups").close()
+
+    def _backups_draw(self):
+        ws, page = self.ws, self._page("backups")
+        page.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                  _lb.metric_class() == _lb.DESK, self._dt)
+        if page.busy():
+            ws.request_frame()
+
 
 # The pages over Settings' rows: name -> (its kind, which one open of replaces;
 # its opening; its closing; its draw; the row the focus goes back to; its own
@@ -1721,6 +1737,8 @@ _PAGES = {
                  lambda sl: sl.licences.back()),
     "log": ("about", _L._log_open, None, _L._log_draw, "log", None),
     "permissions": ("about", _L._perms_open, None, _L._perms_draw, "permissions", None),
+    "backups": ("about", _L._backups_open, _L._backups_leave, _L._backups_draw, "backups",
+                lambda sl: sl._page("backups").back()),
     "password": ("password", _L._pw_open, _L._access_close, _L._pw_draw, "password",
                  lambda sl: sl.password.back()),
     "services": ("services", _L._svc_open, _L._access_close, _L._svc_draw, "services", None),
@@ -1730,7 +1748,7 @@ _PAGES = {
 del _L
 # The pages over the rows drawn by a uitree engine: name -> the attribute holding it.
 _ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
-            "permissions": "permits", "password": "password", "services": "services",
+            "permissions": "permits", "backups": "backups", "password": "password", "services": "services",
             "setup": "setup"}
 
 
