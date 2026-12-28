@@ -610,18 +610,37 @@ def test_home_comes_back_over_a_game_which_waits(hand):
     assert hand.ws.run.player is game and game.cart_error is None
 
 
-@pytest.mark.parametrize("why", ["s.comes = false", "s.timing = true"])
-def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why):
-    hand.lua("local s = home_now().shown; local c = moybyte.clock; local done; moybyte.clock = function(z) "
-             "if not done then done = true; %s end return z and c(z) or -900 end" % why)         # (a timer's end is 0)
-    hand.frames(20)
+@pytest.mark.parametrize("phase", range(5))         # (Home asks whether to come back at every fifth beat)
+@pytest.mark.parametrize("why, over", [("s.comes = false", "s.comes = true"), ("s.timing = true", "s.timing = false")])
+def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why, over, phase):
+    """On a clock the test moves: a beat is a second behind a game, a quarter of one in front."""
+    home = hand.ws.run.player
+    _exec(home, "NOW = time(); time = function() return NOW end; local s, c = home_now().shown, moybyte.clock; "
+                "moybyte.clock = function(z) if TODO then TODO(s); TODO = nil end "    # a state is written in a handler
+                "return z and c(z) or -900 end")                                       # (a timer's end is 0)
+
+    def beats(n, ms):
+        for _ in range(n):
+            _exec(home, "NOW = NOW + %d" % ms)
+            hand.drv.frame(1 / 30)
+            hand.drv.frame(1 / 30)
+
+    def told(what, ms):
+        _exec(home, "TODO = function(s) %s end" % what)
+        beats(1, ms)
+        _exec(home, "assert(not TODO)")             # it is so before anything else is asked
+
+    beats(1, 250)
+    told(why, 250)
+    beats(phase, 250)
     _left(hand, 900)
     _in_a_game(hand)
-    game, t = hand.ws.run.player, time.time()
-    while time.time() - t < 7:
-        hand.drv.frame(1 / 30)
-        time.sleep(0.01)
+    game = hand.ws.run.player
+    beats(12, 1000)
     assert hand.ws.run.player is game
+    told(over, 1000)
+    beats(5, 1000)
+    assert hand.ws.run.player is home
 
 
 def test_home_comes_back_over_paint_whose_window_stays(tmp_path):
