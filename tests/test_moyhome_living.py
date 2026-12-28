@@ -68,9 +68,11 @@ def test_a_step_draws_a_small_place_and_the_glass_holds_the_page(home):
         time.sleep(0.004)
         got = _spot(home.ws)
         if got:
-            if got[2] - got[0] < cv.w:      # else the scene of the weather that came
-                spots.append(got)
             home.lua("LIT = 0")             # no step in the frame it is compared in
+            if got[2] - got[0] < cv.w:
+                spots.append(got)
+            else:                           # the scene of the weather that came: a step made since is
+                home.frames(4)              # still being decoded, and shows a frame or two later
             _is_whole(home.ws, home.drv)
             home.lua("LIT = 1")
     assert len(spots) == 8
