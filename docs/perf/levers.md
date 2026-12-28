@@ -123,6 +123,8 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | A module's large blocks in one window | a P4 core has five slots for a module's mappings, and the PlayStation core went over some thirteen in a frame, with a trap at each one a slot was taken from; its blocks of 16 KB and more are pieces of one mapping, where the console has that in one piece | 2026-12-27 (#467) | `moy_rg_window` in `experiments/retro_go/port/moy_rg_room.c` |
 | A game's own start at 60 refreshes | each refresh reads a frame of the PSRAM the game runs from; the Waveshare P4's panel is at 60 in such a start in place of its own 70 | 2026-12-27 (#467) | `moy_dsi_line_more` in `native/p4/moy_dsi/moy_dsi_panel.h` |
 | A PlayStation picture given as the game switches to it | the command that shows a picture went into the renderer's queue at the next vblank, behind the next picture's drawing, so each was shown a drawing late and a skipped one left two ready together and then none; it goes in at the switch, and again at the vblank only where the picture was drawn on since. With it a picture is skipped where two are to draw and one frame is owed, never two in a row, so a game slower to draw than to run keeps its speed (the trace, the simulation and the A/B are on #467) | 2026-12-27 (#467) | `give_picture` in `pcsx.patch`; `skip_next` in `experiments/retro_go/port/ps1.c` |
+| Services behind the game in front, on the S3s | a service's tasks run at idle priority while a game is in front: in the frame's wait, and for a millisecond after a frame that has none, by a clock that stands while the game's frame runs, so a service is not struck for the game's time; a lock one holds still lifts it (the A/B is on #77) | 2026-12-28 (#77) | `native/moy_kernel/moy_behind.c` |
+| The keyboard over a game from its own pixels | on the T-Deck and the CoreS3 the touch keyboard's rows go to the panel from the keyboard's face, and only when they changed, where the whole canvas was sent under it (the A/B is on #77) | 2026-12-28 (#77) | THE FOOT in `native/moy_flush/moy_fold.h` |
 | The audio feeder off the VM's core | the synth renders on core 0, beside the panel's feeder, so a cart's own sound no longer comes out of its frames; on the P4s first (their stereo stage), then on the T-Deck and the CoreS3, where a PICO-8 cart's music had rendered inside every frame of the cart (the A/B is on #66); the Guition S3 keeps core 1 until it is measured there | P4s `e49ad3c62` 2026-11-05; T-Deck and CoreS3 2026-12-13 | `MOY_AUDIO_CORE` in each board's `mpconfigboard.h`; `native/moy_kernel/moy_tasks.h` |
 | A stream's decoder in internal SRAM | REVERTED (owner, 2026-12-10, #320): the media task's stack and decoder state are PSRAM on every board, since a station's start with them internal took a T-Deck's internal SRAM to 8 KB free; a board whose decode does not keep up is measured and decided on its own (the lever was the owner's over QIO flash and an IRAM decoder copy, 2026-11-10) | `28c6bea20` 2026-11-10 (#66) | `native/moy_media/moy_media.h` |
 | A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #360) | `1ad07d5a1` 2026-12-05 (#360) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
@@ -279,6 +281,14 @@ miss; a method cache keyed by (type, name) is what would remove it.
   `-O2`.
 - **The GIL round-robin divisor and the frame-spill threshold** (declined
   2026-09-21 and 2026-09-23): `docs/perf_native_gap_v1.md` §6 has the reasons.
+- **A faster FreeRTOS tick on the S3s** (measured 2026-12-28, #77): the tick is
+  10 ms and ends next to no wait of a frame, which wakes on a notification or a
+  semaphore, so a shorter one would add its interrupts and shorten nothing.
+- **Another scheduler, red-black trees among them** (declined 2026-12-28, #77):
+  such a tree finds the next task among very many. FreeRTOS keeps a list per
+  priority and finds the highest in constant time, a board has some twenty
+  tasks, and a game's frame lost no time to the choice; what it did lose time
+  to was which task stood where, which the services' priority (Shipped) is.
 - **Dirty rectangles** (dropped 2026-07-04, owner call): static screens skip
   redraw and flush (#44), the transfer hides behind render (#40/#43) and a static
   background is the layer idiom (#54). Revisit only if a real cart profile shows
