@@ -18,7 +18,7 @@ SHOW_MS, BACK_MS = 300000, 600000
 
 
 class Code(ctypes.Structure):
-    _fields_ = [("home", ctypes.c_char * 280), ("client", ctypes.c_char * 73), ("code", ctypes.c_char * 129),
+    _fields_ = [("home", ctypes.c_char * 144), ("client", ctypes.c_char * 73), ("code", ctypes.c_char * 129),
                 ("verifier", ctypes.c_char * 44)]
 
 
@@ -173,11 +173,11 @@ def test_each_step_has_its_time_and_a_stop_wipes(lib, step):
 def test_what_is_no_address_is_refused(lib):
     for home, here in (("ftp://a", HERE), ("http://a/b", HERE), ("http://u:p@a", HERE), ("http://a b", HERE),
                        ("http://a\r\nX: y", HERE), ("http://a", ""), ("http://a", "1.2.3.4/x"),
-                       ("http://a", "a\r\nb"), ("http://a", "1" * 64), ("a", HERE)):
+                       ("http://a", "a\r\nb"), ("http://a", "1" * 64), ("a", HERE), ("http://" + "h" * 128, HERE)):
         assert lib.moy_signin_start(home.encode(), here.encode(), 1) == -22, (home, here)
 
 
 def test_the_longest_address_fits_its_answer(lib):
-    url = start(lib, "https://%s:65535" % ("h" * 250), "a" * 63)
+    url = start(lib, "https://%s:65535" % ("h" * 127), "a" * 63)
     st, head, _ = ask(lib, urlsplit(url).path, host="a" * 63)
     assert st == 302 and "code_challenge=" in head["Location"] and len(head["Location"].split("code_challenge=")[1]) == 43

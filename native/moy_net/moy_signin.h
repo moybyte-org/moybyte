@@ -33,7 +33,7 @@
 
 #define MOY_SIGNIN_SECRET 33            // 128 bits in hex, and a NUL
 #define MOY_SIGNIN_HERE 64
-#define MOY_SIGNIN_HOME 280             // scheme://host:port
+#define MOY_SIGNIN_HOME 144             // scheme://host:port
 #define MOY_SIGNIN_URL 128
 #define MOY_SIGNIN_CODE 129
 #define MOY_SIGNIN_VERIFIER 44

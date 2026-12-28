@@ -5,6 +5,7 @@
 
 #include "moy_vault.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "moy_fetch.h"
@@ -21,6 +22,16 @@ typedef struct {
 } row_t;
 
 static row_t *(*s_row)[MOY_VAULT_MAX];      // made with the first secret (moy_sync.h's THE TABLE)
+
+// A grant's texts: app, name, address and client as a secret's, the refresh
+// token, and "p" or "a", its state. Beside it its access token, in RAM alone.
+#define ROW_TEXTS 4
+#define GRANT_TEXTS 6
+static struct {
+    row_t *r;
+    row_t *access;
+    uint32_t from, ms;
+} s_grant[MOY_VAULT_GRANTS];
 
 static row_t *row(int i) {
     row_t *(*t)[MOY_VAULT_MAX] = MOY_SYNC_AT(s_row);
@@ -54,20 +65,20 @@ static void wipe(row_t *r) {
     }
 }
 
-// -- NVS: a blob a row, "s0" to "s7", its text's bytes ------------------------------
+// -- NVS: a blob a row, "s0" to "s7" and a grant's "g0" and "g1", its text's bytes ---
 
 #ifdef MOY_ON_BOARD
 #include "moy_nvs.h"
 
 #define NS "moy_vault"
 
-static void key_of(int i, char key[3]) {
-    key[0] = 's';
+static void key_of(char kind, int i, char key[3]) {
+    key[0] = kind;
     key[1] = (char)('0' + i);
     key[2] = '\0';
 }
 
-static int keep(int i, const row_t *r) {
+static int keep(char kind, int i, const row_t *r) {
     char key[3];
     nvs_handle_t h;
     if (!moy_nvs_here()) {
@@ -78,7 +89,7 @@ static int keep(int i, const row_t *r) {
                       || st.available_entries < MOY_VAULT_FREE + r->n / 32u + 4u)) {
         return -MOY_VAULT_ENOSPC;
     }
-    key_of(i, key);
+    key_of(kind, i, key);
     if (moy_nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
         return -MOY_VAULT_EIO;
     }
@@ -90,45 +101,60 @@ static int keep(int i, const row_t *r) {
     return e == ESP_OK ? 0 : e == ESP_ERR_NVS_NOT_ENOUGH_SPACE ? -MOY_VAULT_ENOSPC : -MOY_VAULT_EIO;
 }
 
-// Whether a kept blob is four texts and nothing else.
-static int whole(const row_t *r) {
+// Whether a kept blob is `texts` texts and nothing else.
+static int whole(const row_t *r, int texts) {
     int ends = 0;
     for (uint16_t i = 0; i < r->n; i++) {
         ends += r->text[i] == '\0';
     }
-    return ends == 4 && r->text[r->n - 1u] == '\0';
+    return ends == texts && r->text[r->n - 1u] == '\0';
+}
+
+static row_t *kept(nvs_handle_t h, char kind, int i, int texts) {
+    char key[3];
+    size_t n = 0;
+    key_of(kind, i, key);
+    if (nvs_get_blob(h, key, NULL, &n) != ESP_OK || n == 0 || n > 1024u) {
+        return NULL;
+    }
+    row_t *r = moy_net_alloc_lasting(sizeof(row_t) + n);
+    if (r == NULL) {
+        return NULL;
+    }
+    r->n = (uint16_t)n;
+    if (nvs_get_blob(h, key, r->text, &n) != ESP_OK || !whole(r, texts)) {
+        wipe(r);
+        return NULL;
+    }
+    return r;
 }
 
 void moy_vault_load(void) {
+    static uint8_t read;
     nvs_handle_t h;
-    if (MOY_SYNC_AT(s_row) != NULL) {
+    if (read || MOY_SYNC_AT(s_row) != NULL) {
         return;                     // read already
     }
     if (moy_nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
         return;                     // none was ever kept
     }
+    read = 1;
     for (int i = 0; i < MOY_VAULT_MAX; i++) {
-        char key[3];
-        size_t n = 0;
-        key_of(i, key);
-        if (nvs_get_blob(h, key, NULL, &n) != ESP_OK || n == 0 || n > 1024u) {
-            continue;
-        }
-        row_t *r = moy_net_alloc_lasting(sizeof(row_t) + n);
-        if (r == NULL) {
-            break;
-        }
-        r->n = (uint16_t)n;
-        if (nvs_get_blob(h, key, r->text, &n) == ESP_OK && whole(r) && MOY_SYNC_TABLE(s_row) != NULL) {
+        row_t *r = kept(h, 's', i, ROW_TEXTS);
+        if (r != NULL && MOY_SYNC_TABLE(s_row) != NULL) {
             (*s_row)[i] = r;
         } else {
             wipe(r);
         }
     }
+    for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
+        s_grant[i].r = kept(h, 'g', i, GRANT_TEXTS);
+    }
     nvs_close(h);
 }
 #else
-static int keep(int i, const row_t *r) {
+static int keep(char kind, int i, const row_t *r) {
+    (void)kind;
     (void)i;
     (void)r;
     return 0;
@@ -169,10 +195,41 @@ static int address_of(const char *url, char *out, const char **path) {
     return 1;
 }
 
+static int is(const row_t *r, const char *app, const char *name) {
+    return r != NULL && strcmp(r->text, app) == 0 && strcmp(next(r->text), name) == 0;
+}
+
+static int grant_of(const char *app, const char *name) {
+    for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
+        if (is(s_grant[i].r, app, name)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// `n` texts as one row, NULL for no memory.
+static row_t *made(const char *const *part, int texts) {
+    size_t n = 0;
+    for (int k = 0; k < texts; k++) {
+        n += strlen(part[k]) + 1u;
+    }
+    row_t *r = moy_net_alloc_lasting(sizeof(row_t) + n);
+    if (r != NULL) {
+        char *p = r->text;
+        r->n = (uint16_t)n;
+        for (int k = 0; k < texts; k++) {
+            size_t m = strlen(part[k]) + 1u;
+            memcpy(p, part[k], m);
+            p += m;
+        }
+    }
+    return r;
+}
+
 static int find(const char *app, const char *name) {
     for (int i = 0; i < MOY_VAULT_MAX; i++) {
-        const row_t *r = row(i);
-        if (r != NULL && strcmp(r->text, app) == 0 && strcmp(next(r->text), name) == 0) {
+        if (is(row(i), app, name)) {
             return i;
         }
     }
@@ -200,7 +257,7 @@ int moy_vault_set(const char *app, const char *name, const char *address, const 
     }
     int i = find(app, name);
     if (ln == 0) {
-        int rc = i < 0 ? 0 : keep(i, NULL);
+        int rc = i < 0 ? 0 : keep('s', i, NULL);
         if (i >= 0 && rc == 0) {
             swap(i, NULL);
         }
@@ -211,37 +268,29 @@ int moy_vault_set(const char *app, const char *name, const char *address, const 
         || !address_of(address, at, &path) || strcmp(path, "/") != 0) {
         return -MOY_VAULT_EINVAL;
     }
+    if (grant_of(app, name) >= 0) {
+        return -MOY_VAULT_EACCES;
+    }
     for (int k = 0; i < 0 && k < MOY_VAULT_MAX; k++) {
         i = row(k) == NULL ? k : -1;
     }
     if (i < 0) {
         return -MOY_VAULT_ENOSPC;
     }
-    const char *part[4] = { app, name, at, line };
-    size_t n = 0;
-    for (int k = 0; k < 4; k++) {
-        n += strlen(part[k]) + 1u;
-    }
+    const char *part[ROW_TEXTS] = { app, name, at, line };
     if (MOY_SYNC_TABLE(s_row) == NULL) {
         return -MOY_VAULT_ENOMEM;
     }
-    row_t *r = moy_net_alloc_lasting(sizeof(row_t) + n);
+    row_t *r = made(part, ROW_TEXTS);
     if (r == NULL) {
         return -MOY_VAULT_ENOMEM;
     }
-    r->n = (uint16_t)n;
-    char *p = r->text;
-    for (int k = 0; k < 4; k++) {
-        size_t m = strlen(part[k]) + 1u;
-        memcpy(p, part[k], m);
-        p += m;
-    }
     const row_t *was = row(i);
-    if (was != NULL && was->n == r->n && memcmp(was->text, r->text, n) == 0) {
+    if (was != NULL && was->n == r->n && memcmp(was->text, r->text, r->n) == 0) {
         wipe(r);
         return 0;                   // as it is: no write
     }
-    int rc = keep(i, r);
+    int rc = keep('s', i, r);
     if (rc != 0) {
         wipe(r);
         return rc;
@@ -257,11 +306,178 @@ int moy_vault_has(const char *app, const char *name) {
     return i >= 0;
 }
 
+// -- the grants ---------------------------------------------------------------------
+
+static void access_put(int i, row_t *r, uint32_t ms) {
+    lock();
+    row_t *was = s_grant[i].access;
+    s_grant[i].access = r;
+    s_grant[i].from = moy_net_ms();
+    s_grant[i].ms = ms;
+    unlock();
+    wipe(was);
+}
+
+static char state_of(const row_t *r) {
+    return r->text[r->n - 2u];
+}
+
+// Grant `i` kept with another refresh token or state (NULL: gone): 0, or -errno.
+static int grant_put(int i, const char *refresh, const char *state) {
+    row_t *r = NULL, *was = s_grant[i].r;
+    if (state != NULL) {
+        const char *part[GRANT_TEXTS];
+        part[0] = was->text;
+        for (int k = 1; k < GRANT_TEXTS; k++) {
+            part[k] = next(part[k - 1]);
+        }
+        part[4] = refresh != NULL ? refresh : part[4];
+        part[5] = state;
+        if ((r = made(part, GRANT_TEXTS)) == NULL) {
+            return -MOY_VAULT_ENOMEM;
+        }
+    }
+    int rc = keep('g', i, r);
+    if (rc != 0) {
+        wipe(r);
+        return rc;
+    }
+    lock();
+    s_grant[i].r = r;
+    unlock();
+    wipe(was);
+    return 0;
+}
+
+static int token_ok(const char *s, size_t cap) {
+    size_t n = 0;
+    for (; s[n] > ' ' && s[n] < 0x7f && s[n] != '"' && s[n] != '\\'; n++) {
+    }
+    return s[n] == '\0' && n > 0 && n < cap;
+}
+
+int moy_vault_grant(const char *app, const char *name, const char *address, const char *client,
+                    const char *refresh) {
+    char at[MOY_URL_HOST_MAX + 7];
+    const char *path;
+    int i = 0;
+    if (app[0] == '\0' || strlen(app) >= sizeof(((moy_vault_grant_t *)0)->app) || !name_ok(name)
+        || strlen(address) >= MOY_VAULT_ADDRESS || !address_of(address, at, &path) || strcmp(path, "/") != 0
+        || !token_ok(client, MOY_VAULT_CLIENT) || !token_ok(refresh, MOY_VAULT_TOKEN)) {
+        return -MOY_VAULT_EINVAL;
+    }
+    if (grant_of(app, name) >= 0) {
+        return -MOY_VAULT_EEXIST;
+    }
+    while (i < MOY_VAULT_GRANTS && s_grant[i].r != NULL) {
+        i++;
+    }
+    if (i == MOY_VAULT_GRANTS) {
+        return -MOY_VAULT_ENOSPC;
+    }
+    const char *part[GRANT_TEXTS] = { app, name, at, client, refresh, "p" };
+    row_t *r = made(part, GRANT_TEXTS);
+    if (r == NULL) {
+        return -MOY_VAULT_ENOMEM;
+    }
+    int rc = keep('g', i, r);
+    if (rc != 0) {
+        wipe(r);
+        return rc;
+    }
+    lock();
+    s_grant[i].r = r;
+    unlock();
+    return 0;
+}
+
+int moy_vault_grant_yes(const char *app, const char *name) {
+    int i = grant_of(app, name);
+    if (i < 0) {
+        return -MOY_VAULT_ENOENT;
+    }
+    int rc = grant_put(i, NULL, "a");
+    if (rc == 0) {
+        moy_vault_set(app, name, "", "");   // one left by a flash that refuses is never sent
+    }
+    return rc;
+}
+
+int moy_vault_grant_turn(const char *app, const char *name, const char *refresh) {
+    int i = grant_of(app, name);
+    if (i < 0) {
+        return -MOY_VAULT_ENOENT;
+    }
+    char state[2] = { state_of(s_grant[i].r), '\0' };
+    return token_ok(refresh, MOY_VAULT_TOKEN) ? grant_put(i, refresh, state) : -MOY_VAULT_EINVAL;
+}
+
+int moy_vault_grant_drop(const char *app, const char *name) {
+    int i = grant_of(app, name);
+    if (i < 0) {
+        return -MOY_VAULT_ENOENT;
+    }
+    access_put(i, NULL, 0);
+    return grant_put(i, NULL, NULL);
+}
+
+int moy_vault_grant_at(int i, moy_vault_grant_t *out) {
+    int st = MOY_VAULT_NONE;
+    memset(out, 0, sizeof *out);
+    lock();
+    const row_t *r = i >= 0 && i < MOY_VAULT_GRANTS ? s_grant[i].r : NULL;
+    if (r != NULL) {
+        const char *name = next(r->text), *at = next(name), *client = next(at);
+        snprintf(out->app, sizeof out->app, "%s", r->text);
+        snprintf(out->name, sizeof out->name, "%s", name);
+        snprintf(out->address, sizeof out->address, "%s://%s:%d", at[0] == '1' ? "https" : "http", at + 6,
+                 (at[1] - '0') * 10000 + (at[2] - '0') * 1000 + (at[3] - '0') * 100 + (at[4] - '0') * 10 + at[5] - '0');
+        snprintf(out->client, sizeof out->client, "%s", client);
+        snprintf(out->refresh, sizeof out->refresh, "%s", next(client));
+        st = state_of(r) == 'a' ? MOY_VAULT_ACTIVE : MOY_VAULT_PENDING;
+    }
+    unlock();
+    return st;
+}
+
+int moy_vault_access(const char *app, const char *name, const char *token, uint32_t ms) {
+    int i = grant_of(app, name);
+    if (i < 0) {
+        return -MOY_VAULT_ENOENT;
+    }
+    if (token[0] == '\0') {
+        access_put(i, NULL, 0);
+        return 0;
+    }
+    if (state_of(s_grant[i].r) != 'a') {
+        return -MOY_VAULT_EACCES;
+    }
+    if (!token_ok(token, MOY_VAULT_TOKEN) || ms == 0 || ms > 86400000u) {
+        return -MOY_VAULT_EINVAL;
+    }
+    row_t *r = made(&token, 1);
+    if (r == NULL) {
+        return -MOY_VAULT_ENOMEM;
+    }
+    access_put(i, r, ms);
+    return 0;
+}
+
 int moy_vault_forget(const char *app) {
     int n = 0;
+    for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
+        if (s_grant[i].r != NULL && strcmp(s_grant[i].r->text, app) == 0) {
+            access_put(i, NULL, 0);
+            int rc = state_of(s_grant[i].r) == 'p' ? 0 : grant_put(i, NULL, "p");
+            if (rc != 0) {
+                return rc;
+            }
+            n++;
+        }
+    }
     for (int i = 0; i < MOY_VAULT_MAX; i++) {
         if (row(i) != NULL && strcmp(row(i)->text, app) == 0) {
-            int rc = keep(i, NULL);
+            int rc = keep('s', i, NULL);
             if (rc != 0) {
                 return rc;
             }
@@ -280,8 +496,13 @@ size_t moy_vault_line(const char *app, const char *name, const char *url, char *
         return 0;
     }
     lock();
-    int i = find(app, name);
-    if (i >= 0) {
+    int i = grant_of(app, name);
+    if (i >= 0 && state_of(s_grant[i].r) == 'a') {
+        if (s_grant[i].access != NULL && moy_net_ms() - s_grant[i].from < s_grant[i].ms
+            && strcmp(next(next(s_grant[i].r->text)), at) == 0) {
+            n = (size_t)snprintf(out, MOY_VAULT_LINE_MAX + 3u, "Authorization: Bearer %s\r\n", s_grant[i].access->text);
+        }
+    } else if ((i = find(app, name)) >= 0) {
         const char *to = next(next(row(i)->text)), *line = next(to);
         if (strcmp(to, at) == 0) {
             n = strlen(line);
@@ -297,5 +518,13 @@ size_t moy_vault_line(const char *app, const char *name, const char *url, char *
 void moy_vault_reset(void) {
     for (int i = 0; i < MOY_VAULT_MAX; i++) {
         swap(i, NULL);
+    }
+    for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
+        access_put(i, NULL, 0);
+        lock();
+        row_t *was = s_grant[i].r;
+        s_grant[i].r = NULL;
+        unlock();
+        wipe(was);
     }
 }

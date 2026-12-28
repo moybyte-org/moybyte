@@ -87,7 +87,7 @@ static int all_plain(const char *p, size_t n, const char *more) {
 
 int moy_signin_start(const char *home, const char *here, int s256) {
     int tls;
-    char host[MOY_SIGNIN_HOME - 16];
+    char host[MOY_SIGNIN_HOME - 16];                    // as long as moy_vault keeps one
     uint16_t port;
     const char *path;
     size_t hn = strlen(here);
