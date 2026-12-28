@@ -29,7 +29,7 @@ try:
     from moy_net import encode_batch
 except ImportError:  # pragma: no cover - host package lane
     from runtime.net_binding import encode_batch
-from moy_store_base import store_path, FILE_KIND_DIRS
+from moy_store_base import missing, store_path, FILE_KIND_DIRS
 from moy_sync import (BATCH_BUDGET, BIG, BINARY_FILES, BINARY_PART, BINARY_SUFFIXES,
                       CARTS_ROOT, CARTS_ROOT_ID, FILES_ROOT_ID, PART_MAX, PROTOCOL_V,
                       WALK_DEPTH, _skip, file_folders, root_by_id)
@@ -115,7 +115,10 @@ def reasons(text, n):
 def folders_json(path):
     """The folders of `path` the wire carries, sorted, as JSON: the browser's
     export picker lists a shelf's carts by it."""
-    return _json.dumps(sorted(n for n, d in _entries(path) if d and not _skip(n)))
+    try:
+        return _json.dumps(sorted(n for n, d in _entries(path) if d and not _skip(n)))
+    except OSError:
+        return "[]"
 
 
 def _entries(path, _listdir=None, _isdir=None):
@@ -146,8 +149,9 @@ def _entries(path, _listdir=None, _isdir=None):
         # that lands seconds into a socket-paced pull, and a bare `for e in
         # ils(...)` would abort the store stream mid-body -- the browser then
         # gets a truncated carts.json and a dead boot. EIO on removable media
-        # is the textbook retry case; a re-listing almost always succeeds.
-        for e in _retry_io(lambda: list(ils(path)), ()):
+        # is the textbook retry case; a re-listing almost always succeeds, and
+        # one that does not raises: an empty answer would say the folder is.
+        for e in _retry_io(lambda: list(ils(path)), _RAISE):
             yield e[0], (e[1] & 0x4000) != 0
         return
     ld = _listdir or os.listdir
@@ -163,9 +167,12 @@ _IO_RETRIES = 3
 _IO_BACKOFF_MS = 20
 
 
+_RAISE = object()               # `_retry_io`'s default for a caller that needs the error
+
+
 def _retry_io(fn, default):
     """Run `fn`, retrying a bounded number of times on OSError (a transient
-    card EIO), then return `default` rather than propagate -- an aborted store
+    card EIO), then return `default` (_RAISE: raise it) rather than propagate -- an aborted store
     walk is strictly worse than an omitted entry, because the abort truncates
     the whole chunked response. Non-OSError propagates: only I/O is transient."""
     last = None
@@ -179,6 +186,8 @@ def _retry_io(fn, default):
                 _sleep(_IO_BACKOFF_MS)
             elif i + 1 < _IO_RETRIES:
                 time.sleep(_IO_BACKOFF_MS / 1000.0)
+    if default is _RAISE:
+        raise last
     try:
         print("moy_sync_watch: read gave up after %d tries: %s" % (_IO_RETRIES, last))
     except Exception:                        # noqa: BLE001 -- a log is never fatal
@@ -327,6 +336,7 @@ class StoreWatcher:
         self._inflight = None        # (paths, dcs) awaiting ack
         self._ops = ()               # and its ops
         self._partial = None         # (rel, text, next_part) mid-file resume
+        self._unlisted = False       # a walk met what it could not read
         self.budget = BATCH_BUDGET   # a batch's text, until `smaller`
         self._hot = ()
         self._newest = None          # the newest mtime a sweep saw
@@ -512,7 +522,10 @@ class StoreWatcher:
     def _vanished(self):
         """The files the snapshot holds that a walk no longer finds: each
         queued for deletion, as its folder where the whole folder went, or
-        left where it is (the class's NOTHING THE FAR SIDE HOLDS)."""
+        left where it is (the class's NOTHING THE FAR SIDE HOLDS). A walk
+        that met a folder or a file it could not read says of none that it
+        went: the next sweep asks again."""
+        self._unlisted = False
         seen = {}
         units = set()
         for rel, _size, _mtime in self._walk():
@@ -520,6 +533,8 @@ class StoreWatcher:
             unit = self._unit(rel)
             if unit is not None:
                 units.add(unit)
+        if self._unlisted:
+            return
         came = set(rel for rel, size in self._came.items() if size is None or self.keeps)
         came.update(self._brought)
         # The sizes that came under a name no batch carries; -1 for any size.
@@ -712,14 +727,20 @@ class StoreWatcher:
             return
         try:
             st = os.stat(full)
-        except OSError:
+        except OSError as exc:
+            if not missing(exc):
+                self._unlisted = True
             return
         fn(rel, st[6], st[8])
 
     def _sorted_entries(self, path):
+        """The folder at `path`, sorted; [] where there is none. One that will
+        not list is `_unlisted`: what it holds is not known."""
         try:
             return sorted(_entries(path, self._listdir, self._isdir))
-        except OSError:
+        except OSError as exc:
+            if not missing(exc):
+                self._unlisted = True
             return []
 
     def take_kept(self):

@@ -361,6 +361,21 @@ def test_a_seed_leaves_a_cart_it_could_not_read(root):
     assert store.seed_room(str(cart), 9) and not cart.exists()
 
 
+def test_a_page_deletes_nothing_on_the_board_for_a_folder_it_could_not_list(tmp_path):
+    from test_moy_sync import _Page
+    p = _Page(tmp_path, {"Roms/a.bin": b"a", "Documents/a.md": b"a", "Documents/b.md": b"b"})
+    whole = p.on_board()
+    for where in ("Documents", "."):
+        with unlisted(p.here / where):
+            p.push()
+        assert p.on_board() == whole
+    p.push()
+    assert p.on_board() == whole
+    (p.here / "Documents/b.md").unlink()
+    p.push()
+    assert sorted(p.on_board()) == ["Documents/a.md", "Roms/a.bin"]
+
+
 def test_a_cart_writes_over_no_file_it_could_not_list(tmp_path):
     """moy_files.h: a cart whose written files would not list is told of none
     of them, so what it writes "anew" would go over its own save."""
@@ -401,6 +416,26 @@ def test_the_trash_drops_nothing_while_a_folder_of_it_will_not_list(root):
     assert moy_carts.trash_list(root) == had
     moy_carts.prune_trash(root, keep=2)
     assert moy_carts.trash_list(root) == had[:2]
+
+
+def test_a_store_that_will_not_list_is_no_empty_store_to_a_page(tmp_path):
+    """A page seeds itself from the pull: a root there and unread answers 503,
+    where a root that is not there is an empty one."""
+    import json
+    wh = pytest.importorskip("moy_webhost")
+    carts = tmp_path / "carts"
+    _user_cart(str(carts))
+
+    def pull():
+        return wh.WebHost(str(carts)).handle_http("GET", "/carts.json", b"")
+
+    with unlisted(carts):
+        assert pull().split(b"\r\n", 1)[0].endswith(b" 503 Service Unavailable")
+    assert b"200 OK" in pull() and b"main.lua" in pull()
+    with unlisted(carts / "me.game.moy"):
+        assert b'"me.game.moy":null' in pull(), "a folder that would not list, by its name"
+    assert json.dumps({}).encode() in wh.WebHost(str(tmp_path / "none")).handle_http(
+        "GET", "/carts.json", b"")
 
 
 def test_the_browser_s_error_numbers_become_the_store_s():
