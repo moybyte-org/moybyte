@@ -133,6 +133,13 @@ void moy_web_screen_view(moy_rview_t *v, const char *url) {
     memcpy(v->line[v->nlines++], at, n);
 }
 
+int moy_recovery_back_ms(bool unconfirmed, int note, int card) {
+    if (!unconfirmed || note == 0 || (note < 0 && card == 0)) {
+        return 0;
+    }
+    return note > 0 ? MOY_RV_BACK_MS : MOY_RV_LOOK_MS;
+}
+
 void moy_recovery_view(moy_rview_t *v, int why, const moy_crash_rec_t *rec,
                        const char *label, const char *hint, int serial) {
     const char *unknown = moy_str(MOY_S_RECOVERY_UNKNOWN);

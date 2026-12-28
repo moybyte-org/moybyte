@@ -285,6 +285,19 @@ moybyte_patch_sdspi_stack_bounce() {
   fi
 }
 
+# A refused DMA connection is the SPI bus's error (every board,
+# patches/spi_dma_connect_error.patch): ESP-IDF drops what gdma_connect answers,
+# so where another channel holds the bus's DMA number spi_bus_initialize
+# succeeds, and every transfer after it ends on time with no byte read from
+# memory. Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_spi_dma_connect() {
+  local f="${IDF_DIR}/components/esp_driver_spi/src/gpspi/spi_common.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a refused connection is an error" "${f}"; then
+    echo "== applying the SPI bus's DMA connection patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/spi_dma_connect_error.patch" || exit 1
+  fi
+}
+
 # The ESP32-S3's AES DMA off PSRAM (patches/esp_aes_dma_psram_bounce.patch):
 # ESP-IDF runs AES (every GCM, CTR and CCM of mbedTLS: the webhost's seals,
 # TLS, the apps' crypto rows) through the AES unit's DMA, which on the S3 it
@@ -449,6 +462,7 @@ moybyte_idf_patches() {
   moybyte_patch_psram_retune
   moybyte_patch_tick_wakes_other_core
   moybyte_patch_sdspi_stack_bounce
+  moybyte_patch_spi_dma_connect
   moybyte_patch_aes_dma_psram_bounce
   moybyte_patch_p4_dsi_underrun
   moybyte_patch_p4_ppa_srm_mb_order

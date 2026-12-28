@@ -24,7 +24,6 @@
 #include <string.h>
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
-#include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -122,9 +121,7 @@ static void back_write(const moy_game_back_t *b) {
 void moy_game_go(int light, uint32_t n, uint32_t crc) {
     // A restart before an update proved itself is the bootloader's word to go
     // back to the old one.
-    esp_ota_img_states_t st;
-    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK
-        && st == ESP_OTA_IMG_PENDING_VERIFY) {
+    if (moy_kernel_unconfirmed()) {
         return;
     }
     moy_game_back_t b;

@@ -174,6 +174,9 @@ moybyte_patch_gc_last_block
 # DECLINED moybyte_patch_timer_table -- one core, the same.
 # DECLINED moybyte_patch_nimble_queues -- no NimBLE in this image.
 
+# A bus whose DMA channel is refused is not made (patches/spi_dma_connect_error.patch).
+moybyte_patch_spi_dma_connect
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the P4's radio; this one is on-die.
 # DECLINED moybyte_patch_lfs_sizes -- measured on the P4s' flash only (the
 #    XIAO's reason).

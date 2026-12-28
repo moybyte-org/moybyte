@@ -2,10 +2,12 @@
 (device/moy_ota_card.py): a pretend console with one app slot, a card and NVS.
 
 What decides runs as a board runs it: the installer's install, ladder and
-restore and its renames (native/moy_installer/moy_install.c), and CardImages.
+restore and its renames (native/moy_installer/moy_install.c), CardImages, and
+the kernel's boot decision, crash count and recovery floor's wait
+(native/moy_kernel's moy_crash.c and moy_recovery.c).
 The flash, the boot data, the card and the resets are the model's, and so are
-the renames of the installers in the field, from before moy_install_consume,
-which an OS update does not replace.
+the renames of the installers in the field, from before moy_install_consume and
+the note to the recovery floor.
 The power can be cut after any write: a sector of boot data, an NVS commit, one
 rename or remove on the card."""
 
@@ -19,6 +21,7 @@ import types
 import pytest
 
 import test_moy_installer as inst
+import test_moy_kernel as kern
 from test_moy_installer import lib  # noqa: F401  (its fixture: the installer's C)
 from test_ota_signing import TEST_KEYS
 from runtime import net_binding as nb
@@ -26,8 +29,15 @@ from runtime import net_binding as nb
 NONE, NEW, PENDING, VALID, INVALID, ABORTED = range(6)
 
 
+# How an image fails at every start: before the kernel is up, by a crash the
+# kernel counts, or by a console that does not start (a panel's bus refused),
+# which restarts into the recovery floor.
+EARLY, CRASH, CONSOLE = "early", "crash", "console"
+WAYS = [EARLY, CRASH, CONSOLE]
+
+
 class Image:
-    """An OS image; `bad`: it crashes at every start."""
+    """An OS image; `bad`: how it fails at every start."""
 
     def __init__(self, name, bad=False):
         self.name, self.bad = name, bad
@@ -38,7 +48,7 @@ class Image:
 
 
 OLDER, OLD, GOOD, NEXT, CHANNEL = (Image(n) for n in ("older", "first", "good1", "good2", "channel"))
-BAD, WORSE = Image("bad", True), Image("worse", True)
+BAD, WORSE = Image("bad", CRASH), Image("worse", CRASH)
 IMAGES = {i.elf: i for i in (OLDER, OLD, GOOD, NEXT, CHANNEL, BAD, WORSE)}
 
 
@@ -57,6 +67,10 @@ class Off(BaseException):
 
 class Reset(BaseException):
     """The console restarted itself."""
+
+
+class Floor(BaseException):
+    """The recovery floor stands, waiting for somebody."""
 
 
 class Files:
@@ -97,6 +111,8 @@ class World:
                      "old.bin": OLDER.data, "old.json": OLDER.text}
         self.writes, self.cut, self.dead = 0, cut, False
         self.boots = []
+        self.kernel, self.rtc, self.crash = kern._lib(), kern.KState(), None
+        self.there, self.sees_card, self.floors = False, True, []
 
     def write(self, do):
         if self.dead:
@@ -175,13 +191,35 @@ class World:
                     pass
         own = [inst.BOOTF(lambda _c, to: last(lambda: w.boot_data(NEW if to == inst.TO_SLOT else NONE))),
                inst.ERASE(erase), inst.WRITE(write), inst.CONSUME(used),
-               inst.FRESH(lambda _c: last(lambda: w.nvs.__setitem__("given", 0)))]
+               inst.FRESH(lambda _c: last(lambda: (w.nvs.__setitem__("given", 0),
+                                                   w.nvs.pop("back", None))))]
         ops.boot, ops.erase, ops.write, ops.consume, ops.fresh = own
         why = ctypes.create_string_buffer(128)
         rc = self.lib.moy_install_run(ctypes.byref(ops), ctypes.byref(want), len(data), why, len(why))
         if self.dead:
             raise Off
         return rc
+
+    def _old_tag(self):
+        old = "old.bin" in self.card and "old.json" in self.card
+        return hashlib.sha256(self.card["old.json"]).digest()[0] + 1 if old else 0
+
+    def _kernel(self):
+        """The kernel's part of a start: its decision, and the recovery floor
+        where it is that. The console starts where this returns."""
+        k, st, build = self.kernel, ctypes.byref(self.rtc), int.from_bytes(self.slot.elf[:4], "big")
+        k.moy_kstate_open(st)
+        k.moy_kstate_build(st, build)
+        rec, self.crash = self.crash, None
+        k.moy_kstate_intake(st, None if rec is None else ctypes.byref(rec), build)
+        if k.moy_boot_decide(st).action != kern.BOOT_RECOVERY:
+            return
+        card = int("old.json" in self.card) if self.sees_card else -1
+        ms = k.moy_recovery_back_ms(self.state == PENDING, self.nvs.get("back", -1), card)
+        self.floors.append(ms)
+        if ms == 0 or self.there:
+            raise Floor
+        raise Reset
 
     def installer(self):
         """One pass of installer_main.c's loop, with no network: True where the
@@ -200,11 +238,14 @@ class World:
                                          ctypes.byref(given))
         if to != inst.WAIT:
             if given.value != had:
-                self.write(lambda: self.nvs.__setitem__("given", given.value))
+                note = {"given": given.value}
+                if not self.field:
+                    note["back"] = self.lib.moy_install_restore(
+                        inst.WAIT, self._old_tag(), self.nvs.get("restored", 0))
+                self.write(lambda: self.nvs.update(note))
             self.write(lambda: self.boot_data(NEW))
             raise Reset
-        old = "old.bin" in self.card and "old.json" in self.card
-        tag = hashlib.sha256(self.card["old.json"]).digest()[0] + 1 if old else 0
+        tag = self._old_tag()
         if self.lib.moy_install_restore(to, tag, self.nvs.get("restored", 0)):
             rc = self._install("old")
             self.write(lambda: self.nvs.__setitem__("restored", tag))
@@ -219,8 +260,17 @@ class World:
 
     def os(self):
         import moy_ota_card
-        if self.slot.bad:
+        if self.slot.bad == EARLY:
             raise Reset
+        self._kernel()
+        if self.slot.bad == CRASH:
+            self.crash = kern.Rec(kind=kern.CRASH_FAULT, role=0,
+                                  build=int.from_bytes(self.slot.elf[:4], "big"))
+            raise Reset
+        if self.slot.bad == CONSOLE:                        # moy_kernel_vm_failed
+            self.rtc.next, self.rtc.reason = kern.BOOT_RECOVERY, kern.WHY_VM_START
+            raise Reset
+        self.kernel.moy_boot_proven(ctypes.byref(self.rtc))
         u = types.SimpleNamespace(_with_sd=lambda fn: fn(), board=lambda: "guition_p4",
                                   keys=lambda: TEST_KEYS)
         images = moy_ota_card.CardImages(u, files=Files(self))
@@ -235,7 +285,7 @@ class World:
 
     def on(self):
         """Powered until it rests: the image that runs, or None where the
-        installer waits for somebody."""
+        installer waits for somebody, or the recovery floor does."""
         for _ in range(60):
             self.dead = False
             try:
@@ -251,6 +301,8 @@ class World:
                     return None
             except Reset:
                 self.fault = True
+            except Floor:
+                return None
             except Off:
                 self.fault = False
         raise AssertionError("it never rests: %s" % self.boots[-12:])
@@ -287,9 +339,17 @@ def world(lib, monkeypatch, request):  # noqa: F811
 RUNS = [(BAD, OLD), (GOOD, GOOD), (WORSE, GOOD), (BAD, GOOD), (NEXT, NEXT), (WORSE, NEXT)]
 
 
+@pytest.fixture(params=WAYS)
+def way(request, monkeypatch):
+    """How the bad images fail."""
+    monkeypatch.setattr(BAD, "bad", request.param)
+    monkeypatch.setattr(WORSE, "bad", request.param)
+    return request.param
+
+
 @pytest.mark.parametrize("knows", [lambda i: True, lambda i: False, lambda i: i is not OLD],
                          ids=["new-os", "old-os", "old-os-then-new"])
-def test_updates_that_fail_land_on_a_version_that_ran(world, knows):
+def test_updates_that_fail_land_on_a_version_that_ran(world, knows, way):
     """Only an OS and an installer that are both from before this get it wrong,
     at the second failure in a row: the first bad image, saved as the good
     one, is written back."""
@@ -304,6 +364,52 @@ def test_updates_that_fail_land_on_a_version_that_ran(world, knows):
             assert w.cur() == (ran.data, ran.text)
             assert image is ran or "old.json" not in w.card
     assert not w.field or knows(GOOD)
+
+
+def test_an_update_that_fails_goes_back_with_nobody_there(world, way):
+    """The recovery floor an unconfirmed update comes up in restarts by itself
+    where a version to go back to is on the card: at once by the installer's
+    note, also where the bad image cannot read the card, and after minutes
+    where a field installer left none. Its restarts are the installer's count,
+    so there are few."""
+    for sees in (True, False):
+        w = world()
+        w.sees_card = sees
+        assert w.update(BAD) is OLD, w.boots
+        assert w.boots.count("bad") == 4 and w.state == VALID
+        assert len(w.floors) == {EARLY: 0, CRASH: 1, CONSOLE: 2}[way]
+        assert set(w.floors) <= {300000 if w.field else 15000}
+
+
+def test_somebody_at_the_recovery_floor_keeps_it(world, way):
+    if way == EARLY:
+        pytest.skip("it never gets to the kernel")
+    w = world()
+    w.there = True
+    assert w.update(BAD) is None and w.slot is BAD and len(w.floors) == 1
+
+
+def test_with_no_version_to_go_back_to_the_recovery_floor_stands(world, way):
+    """Its Safe and Retry are what is left, where the installer would only ask
+    for a card. A field installer leaves no note: there the floor stands where
+    it reads a card with no previous version, and else ends in the installer's
+    wait, never in a loop."""
+    for no_card in (True, False):
+        w = world()
+        w.card = {}
+        w.sees_card = not no_card
+        assert w.update(BAD) is None, w.boots
+        assert w.boots.count("bad") <= 4
+        stands = way != EARLY and not (w.field and no_card)
+        assert (w.boots[-1] == "bad") == stands
+        assert w.floors[-1:] == ([] if way == EARLY else [0] if stands else [300000])
+
+
+def test_a_confirmed_version_that_stops_starting_stays_in_the_recovery_floor(world):
+    w = world()
+    assert w.update(GOOD) is GOOD
+    w.rtc.next, w.rtc.reason = kern.BOOT_RECOVERY, kern.WHY_CRASHES
+    assert w.on() is None and w.slot is GOOD and w.floors == [0]
 
 
 def _way_back(world):
@@ -341,9 +447,11 @@ def test_any_two_cuts_with_an_os_from_before_this(world):
             assert w.update(WORSE) is OLD, (a, b, w.boots)
 
 
-def test_an_image_that_failed_is_never_the_one_to_go_back_to(world):
+def test_an_image_that_failed_is_never_the_one_to_go_back_to(world, monkeypatch):
     """No previous image on the card, so the channel's is fetched. The one that
     failed gives up its name, or the next bad update would bring it back."""
+    monkeypatch.setattr(BAD, "bad", EARLY)
+    monkeypatch.setattr(WORSE, "bad", EARLY)
     w = world(wifi=True)
     w.card = {}
     assert w.update(BAD) is CHANNEL
@@ -399,3 +507,5 @@ def test_the_board_calls_what_the_model_calls():
     run = body("installer_main.c", "run")
     assert run.index("names_right()") < run.index("find_card()")
     assert settle.index("restore(to)") < settle.index("cur_failed()") < settle.index("offer()")
+    assert "to == MOY_SETTLE_RETRY && way_back()" in settle and "restored_get()" in body(
+        "installer_main.c", "way_back")

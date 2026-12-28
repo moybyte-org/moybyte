@@ -299,12 +299,19 @@ static int given_get(void) {
     return v;
 }
 
-static int given_set(uint8_t v) {
+// The count, and with one the note beside it: whether `restore` has an image to
+// write back once the count is spent (moy_ota.h, MOY_INSTALLER_BACK).
+static int given_set(uint8_t v, bool back) {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
         return -1;
     }
     esp_err_t e = nvs_set_u8(h, NVS_GIVEN, v);
+    if (v != 0) {
+        nvs_set_u8(h, MOY_INSTALLER_BACK, back);
+    } else {
+        nvs_erase_key(h, MOY_INSTALLER_BACK);
+    }
     if (e == ESP_OK) {
         e = nvs_commit(h);
     }
@@ -314,7 +321,7 @@ static int given_set(uint8_t v) {
 
 static int op_fresh(void *ctx) {
     (void)ctx;
-    return given_set(0);
+    return given_set(0, false);
 }
 
 static int op_power_low(void *ctx) {
@@ -507,23 +514,37 @@ static int run(void) {
     return install();
 }
 
+// The tag of the previous image on the card, its manifest in `text`: 0, none.
+static uint32_t old_tag(char *text, size_t cap, size_t *n, uint32_t *len) {
+    const char *why = "";
+    if (card_find("old", text, cap, n, len, &why) != 1) {
+        return 0;
+    }
+    uint32_t tag = 2166136261u;     // FNV-1a over the manifest: the image it names
+    for (size_t i = 0; i < *n; i++) {
+        tag = (tag ^ (uint8_t)text[i]) * 16777619u;
+    }
+    return tag | 1u;
+}
+
+// Whether the ladder's end would write a previous image back.
+static bool way_back(void) {
+    static char text[MANIFEST_MAX];
+    size_t n;
+    uint32_t len;
+    return moy_install_restore(MOY_SETTLE_WAIT, old_tag(text, sizeof(text), &n, &len),
+                               restored_get());
+}
+
 // The previous image on the card, where the ladder says wait: 1 when it was
 // written back (restart into the slot), else 0.
 static int restore(int settled) {
     static char text[MANIFEST_MAX];
     size_t n;
-    const char *why = "";
     memset(&s_src, 0, sizeof(s_src));
     s_src.name = "previous";
     s_src.previous = true;
-    uint32_t tag = 0;
-    if (card_find("old", text, sizeof(text), &n, &s_src.len, &why) == 1) {
-        tag = 2166136261u;          // FNV-1a over the manifest: the image it names
-        for (size_t i = 0; i < n; i++) {
-            tag = (tag ^ (uint8_t)text[i]) * 16777619u;
-        }
-        tag |= 1u;
-    }
+    uint32_t tag = old_tag(text, sizeof(text), &n, &s_src.len);
     if (!moy_install_restore(settled, tag, restored_get())) {
         return 0;
     }
@@ -668,11 +689,12 @@ static void settle(void) {
         return;                     // the network's turn first: the request is the OS's
     }
     if (to != MOY_SETTLE_WAIT) {
-        if (given != had && given_set((uint8_t)given) != 0 && to == MOY_SETTLE_RETRY) {
+        bool back = to == MOY_SETTLE_RETRY && way_back();
+        if (given != had && given_set((uint8_t)given, back) != 0 && to == MOY_SETTLE_RETRY) {
             to = MOY_SETTLE_WAIT;       // a retry whose count cannot be kept is not given
         } else if (op_boot(NULL, MOY_INST_TO_SLOT) == 0) {
-            inst_log("boot slot state=%d%s given=%d", state, to == MOY_SETTLE_RETRY ? " retry" : "",
-                     given);
+            inst_log("boot slot state=%d%s given=%d back=%d", state,
+                     to == MOY_SETTLE_RETRY ? " retry" : "", given, back);
             esp_restart();
         }
     }

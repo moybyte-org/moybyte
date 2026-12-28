@@ -249,6 +249,9 @@ moybyte_patch_gc_solo
 # DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA path; a P4's
 #    AES DMA takes ESP-IDF's cache-line path, which the patch leaves alone.
 
+# A bus whose DMA channel is refused is not made (patches/spi_dma_connect_error.patch).
+moybyte_patch_spi_dma_connect
+
 # DECLINED moybyte_patch_stdin_ring -- the Waveshare's 4 KB stdin ring and its
 # UART RX wake. Its serial is a UART; this board's is the SoC's
 # USB-Serial/JTAG, whose ISR takes only what the ring has room for while the

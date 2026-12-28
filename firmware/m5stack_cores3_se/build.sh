@@ -205,6 +205,9 @@ moybyte_patch_usb_ext_port_recovery
 # command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
 moybyte_patch_sdspi_stack_bounce
 
+# A bus whose DMA channel is refused is not made (patches/spi_dma_connect_error.patch).
+moybyte_patch_spi_dma_connect
+
 # A task on core 1 runs at the tick that ends its wait, not half a tick later
 # (the lib says why).
 moybyte_patch_tick_wakes_other_core

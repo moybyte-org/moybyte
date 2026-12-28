@@ -777,6 +777,12 @@ int moy_kernel_screen_rot(void) {
 // The entry and the VM service: mp_task, copied (see the header)
 // ---------------------------------------------------------------------------
 
+bool moy_kernel_unconfirmed(void) {
+    esp_ota_img_states_t st;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK
+           && st == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
 // This boot's decision. RECOVERY never returns: the floor runs here, on the VM
 // task's stack.
 static moy_boot_decision_t moy_kernel_decide(void) {
