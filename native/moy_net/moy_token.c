@@ -10,6 +10,7 @@
 #include "moy_ota.h"
 #include "moy_seal.h"
 #include "moy_signin.h"
+#include "moy_sock.h"
 #include "moy_token.h"
 #include "moy_vault.h"
 
@@ -34,6 +35,9 @@ static struct {
     uint32_t h;
     uint64_t since;
     char app[65], name[MOY_VAULT_NAME], home[MOY_VAULT_ADDRESS], client[MOY_VAULT_CLIENT];
+    uint32_t sock;                      // the console's own, while it is WHO; 0: none yet
+    int sent;
+    char user[MOY_TOKEN_USER];
     char *access;                       // the sign-in's, until the yes
     uint64_t access_end;
     char *orphan;                       // a refresh token no row holds
@@ -337,6 +341,10 @@ static void looked(void) {
 // -- the sign-in -----------------------------------------------------------------------------
 
 static void ended(int state, int why) {
+    if (S.sock != 0) {
+        moy_sock_close(S.sock);
+        S.sock = 0;
+    }
     drop(&S.access);
     S.signin = (uint8_t)state;
     S.why = (uint8_t)why;
@@ -428,11 +436,100 @@ static void coded(said_t *a) {
     } else {
         row_clear(i);
         S.mine = i;
-        S.signin = MOY_TOKEN_ASK;
+        S.signin = MOY_TOKEN_WHO;
+        S.sent = 0;
+        S.user[0] = '\0';
         S.since = moy_net_ms64();
         S.access_end = S.since + a->ms;
     }
     moy_seal_wipe(&g, sizeof g);
+}
+
+// The user of the answer `b`: 0 with their name in S.user, or why not.
+static int user_of(const char *b, size_t n) {
+    const char *s = moy_json_ws(b, b + n), *v, *ve, *t, *te;
+    if (moy_json_valid(b, n) != MOY_JSON_OK || *s != '{' || !moy_json_get(s, b + n, "result", &v, &ve) || *v != '{'
+        || !moy_json_get(v, ve, "is_admin", &t, &te)) {
+        return MOY_TOKEN_WANSWER;
+    }
+    // none that does not plainly say "no" is taken for a user who is not
+    if (te - t != 5 || memcmp(t, "false", 5) != 0
+        || (moy_json_get(v, ve, "is_owner", &t, &te) && (te - t != 5 || memcmp(t, "false", 5) != 0))) {
+        return MOY_TOKEN_WADMIN;
+    }
+    size_t k = 0, len = 0;
+    char *name = NULL;
+    if (moy_json_get(v, ve, "name", &t, &te) && moy_json_kind(t, te) == MOY_JSON_STR) {
+        len = moy_json_strlen(t, te);
+        name = moy_net_alloc(len + 1u);
+    }
+    if (name != NULL) {
+        moy_json_str(t, te, name);
+        for (size_t i = 0; i < len; i++) {
+            unsigned char c = (unsigned char)name[i];
+            if (c < ' ' || c == 127) {
+                continue;
+            }
+            size_t w = c < 0x80 ? 1u : c < 0xE0 ? 2u : c < 0xF0 ? 3u : 4u;
+            if (k + w >= sizeof S.user || i + w > len) {
+                break;                  // whole characters
+            }
+            memcpy(S.user + k, name + i, w);
+            k += w;
+            i += w - 1u;
+        }
+        moy_net_free(name);
+    }
+    S.user[k] = '\0';
+    return 0;
+}
+
+int moy_token_user(char out[MOY_TOKEN_USER]) {
+    snprintf(out, MOY_TOKEN_USER, "%s", S.user);
+    return S.user[0] != '\0' && (S.signin == MOY_TOKEN_ASK || S.signin == MOY_TOKEN_DONE);
+}
+
+// The console's own socket a step on.
+static void who(void) {
+    static const char ASKS[] = "{\"id\":1,\"type\":\"auth/current_user\"}";
+    uint64_t gone = moy_net_ms64() - S.since;
+    int why, number;
+    uint32_t n = 0;
+    if (gone >= MOY_TOKEN_WHO_MS) {
+        ended(MOY_TOKEN_FAILED, MOY_TOKEN_WNETWORK);
+        return;
+    }
+    if (S.sock == 0) {
+        char url[MOY_VAULT_ADDRESS + 24], line[MOY_VAULT_TOKEN + 24];
+        snprintf(url, sizeof url, "ws%s" MOY_SOCK_HOME, S.home + 4);
+        snprintf(line, sizeof line, "Authorization: Bearer %s", S.access);
+        int rc = moy_sock_open_as(OWNER, url, ANSWER, line, &S.sock);
+        moy_seal_wipe(line, sizeof line);
+        if (rc != 0) {
+            S.sock = 0;                 // every one is an app's now: again until the time is over
+        }
+        return;
+    }
+    int st = moy_sock_state(S.sock, &why, &number);
+    if (moy_sock_next(S.sock, &n) != MOY_SOCK_NONE) {
+        char *b = n > 0 && n <= ANSWER ? moy_net_alloc(n) : NULL;
+        int got = b != NULL ? moy_sock_read(S.sock, b, n) : 0;
+        int bad = got > 0 ? user_of(b, (size_t)got) : MOY_TOKEN_WANSWER;
+        moy_net_free(b);
+        if (bad != 0) {
+            ended(MOY_TOKEN_FAILED, bad);
+            return;
+        }
+        moy_sock_close(S.sock);
+        S.sock = 0;
+        S.signin = MOY_TOKEN_ASK;
+        S.since = moy_net_ms64();
+    } else if (st == MOY_SOCK_CLOSED || st < 0) {
+        ended(MOY_TOKEN_FAILED, why == MOY_SOCK_WSIGNIN || why == MOY_SOCK_WPROTOCOL ? MOY_TOKEN_WANSWER
+                                                                                     : MOY_TOKEN_WNETWORK);
+    } else if (st == MOY_SOCK_OPEN && !S.sent) {
+        S.sent = moy_sock_send(S.sock, ASKS, sizeof ASKS - 1u) == 0;
+    }
 }
 
 int moy_token_signin(int *why) {
@@ -475,7 +572,7 @@ void moy_token_no(void) {
     if (S.signin == MOY_TOKEN_CODE && S.ask == A_CODE) {
         return;                         // what its answer brings is taken back
     }
-    if (S.signin == MOY_TOKEN_ASK) {
+    if (S.signin == MOY_TOKEN_ASK || S.signin == MOY_TOKEN_WHO) {
         ended(MOY_TOKEN_FAILED, MOY_TOKEN_WNO);
     }
 }
@@ -625,7 +722,10 @@ int moy_token_tick(void) {
     if (S.signin == MOY_TOKEN_ASK && (now - S.since >= MOY_TOKEN_ASK_MS || now >= S.access_end)) {
         moy_token_no();
     }
-    int busy = S.signin == MOY_TOKEN_ASK;
+    if (S.signin == MOY_TOKEN_WHO) {
+        who();
+    }
+    int busy = S.signin == MOY_TOKEN_ASK || S.signin == MOY_TOKEN_WHO;
     if (S.looked == MOY_LOOK_BUSY) {        // a person waits for it
         look();
         return 1;
@@ -654,7 +754,7 @@ void moy_token_reset(void) {
     if (S.ask != A_NONE) {
         moy_fetch_close(S.h);
     }
-    drop(&S.access);
+    ended(MOY_TOKEN_NONE, MOY_TOKEN_WNONE);
     drop(&S.orphan);
     for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
         row_clear(i);

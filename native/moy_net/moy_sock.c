@@ -578,9 +578,10 @@ static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
     return 0;
 }
 
+// `as` the console's line, NULL for an app's `secret`.
 static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
-                  const char *secret, uint32_t *h) {
-    int tls, i = 0, named = secret[0] != '\0' && strcmp(secret, "-") != 0;
+                  const char *secret, const char *as, uint32_t *h) {
+    int tls, i = 0, named = as != NULL || (secret[0] != '\0' && strcmp(secret, "-") != 0);
     char host[MOY_URL_HOST_MAX];
     uint16_t port;
     const char *path;
@@ -617,6 +618,7 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     int rc = moy_url_parse(s->url, &tls, host, sizeof host, &port, &path) != 0
              || (named && strcmp(path, MOY_SOCK_HOME) != 0) ? -MOY_SOCK_EINVAL
              : tls && !moy_conn_verifies() ? -MOY_HTTPC_ETLS
+             : as != NULL ? queue(s, NULL, 0, as)
              : named ? moy_fetch_secret(owner, secret, s->url, &line) : 0;
     if (line != NULL) {
         rc = queue(s, NULL, 0, line);
@@ -649,7 +651,14 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
 int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
                   const char *secret, uint32_t *h) {
     lock();
-    int rc = opened(owner, url, first_n, cap, secret, h);
+    int rc = opened(owner, url, first_n, cap, secret, NULL, h);
+    unlock();
+    return rc;
+}
+
+int moy_sock_open_as(uint32_t owner, const char *url, uint32_t cap, const char *line, uint32_t *h) {
+    lock();
+    int rc = opened(owner, url, 0, cap, "", line, h);
     unlock();
     return rc;
 }

@@ -2,7 +2,9 @@
 into tokens, kept before anything else, made again before they end, and taken
 back at the server."""
 
+import base64
 import ctypes
+import hashlib
 import http.server
 import json
 import threading
@@ -13,12 +15,13 @@ import pytest
 from runtime.host import net_binding as nb
 
 import test_signin as S
+import ws_server
 from test_app_secrets import ws  # noqa: F401 -- a fixture
 from test_signin import lib  # noqa: F401 -- a fixture
 from test_signin_vault import ACTIVE, NONE, PENDING, Vault, _bad
 
-HAVE_NONE, CODE, ASK, DONE, FAILED = range(5)
-NETWORK, REFUSED, ANSWER, KEEP, NO = range(1, 6)
+HAVE_NONE, CODE, WHO, ASK, DONE, FAILED = range(6)
+NETWORK, REFUSED, ANSWER, KEEP, NO, ADMIN = range(1, 7)
 GNONE, READY, SOON, LATER, OUT = range(5)
 APP, NAME = "t.one", "home"
 
@@ -30,9 +33,14 @@ class Server:
     def __init__(self):
         me = self
         self.asked, self.say, self.n, self.more, self.pages = [], [], 0, {}, {}
+        self.user = {"id": "u1", "name": "Kitchen screen", "is_owner": False, "is_admin": False, "credentials": [
+            {"auth_provider_type": "homeassistant", "auth_provider_id": None}], "mfa_modules": []}
+        self.line, self.lines = "good", []
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
+                if self.path == "/api/websocket":
+                    return me.talk(self)
                 me.asked.append((self.path, None))
                 st, doc = me.pages.get(self.path, (404, b"404: Not Found"))
                 if st is None:
@@ -66,6 +74,27 @@ class Server:
         self.s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.url = "http://127.0.0.1:%d" % self.s.server_address[1]
         threading.Thread(target=self.s.serve_forever, daemon=True).start()
+
+    def talk(self, r):
+        """/api/websocket, as far as a sign-in goes."""
+        key = r.headers["Sec-WebSocket-Key"].encode()
+        r.connection.sendall(b"HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
+                             + base64.b64encode(hashlib.sha1(key + ws_server.GUID).digest()) + b"\r\n\r\n")
+        r.close_connection = True
+        c = ws_server.Conn(self, r.connection, b"")
+        c.text('{"type": "auth_required", "ha_version": "2026.12.3"}')
+        self.lines.append(json.loads(c.recv()[1]))
+        if self.line == "silent":
+            return c.recv()
+        if self.line == "refused":
+            c.text(json.dumps({"type": "auth_invalid", "message": "no: %r" % self.lines[-1]}))
+            return c.close(1000)
+        c.text('{"type": "auth_ok"}')
+        msg = json.loads(c.recv()[1])
+        self.lines.append(msg)
+        c.text(self.user if isinstance(self.user, str) else json.dumps(
+            {"id": msg["id"], "type": "result", "success": True, "result": self.user}))
+        c.recv()
 
     def good(self, path, form):
         if path == "/auth/revoke":
@@ -115,6 +144,9 @@ class Token(Vault):
         for _ in range(times):
             self.c.moy_token_tick()
             self.c.moy_fetch_run()
+        while self.signin()[0] == WHO and self.srv.line != "silent":
+            self.c.moy_token_tick()
+            self.c.moy_sock_run()
 
     def signin(self):
         why = ctypes.c_int()
@@ -405,3 +437,70 @@ def test_a_new_address_takes_the_place_of_one_still_asked(T, srv):
     assert T.look(srv.url) == (HOME, srv.url, 0)
     assert T.look("not an address!") == "no address"
     assert T.c.moy_token_looked(ctypes.create_string_buffer(144), ctypes.byref(ctypes.c_int())) == 0
+
+
+# -- who it is ----------------------------------------------------------------------
+
+
+def _user(T):
+    out = ctypes.create_string_buffer(97)
+    return out.value.decode() if T.c.moy_token_user(out) else None
+
+
+def test_the_console_asks_who_it_is_itself(T, srv):
+    T.phone()
+    T.begin()
+    assert _user(T) is None
+    T.go()
+    assert srv.lines == [{"type": "auth", "access_token": "access-1"}, {"id": 1, "type": "auth/current_user"}]
+    assert T.signin() == (ASK, 0) and _user(T) == "Kitchen screen" and T.used() == ""
+    assert T.c.moy_sock_count(0) == 0, "its socket goes with the answer"
+
+
+@pytest.mark.parametrize("more", [{"is_admin": True}, {"is_owner": True}, {"is_admin": 0}, {"is_admin": None}, {"is_admin": "false"}])
+def test_an_administrator_is_taken_back(T, srv, more):
+    srv.user.update(more)
+    T.phone()
+    T.begin()
+    T.go()
+    assert T.signin() == (FAILED, ADMIN) and T.c.moy_token_yes() < 0
+    T.go()
+    assert srv.asked[1:] == [("/auth/revoke", {"token": "refresh/+&=1"})] and T.at(0)[0] == NONE
+
+
+@pytest.mark.parametrize("user", ["null", "[]", "{", '{"id": 1, "type": "result", "success": false, "error": {}}',
+                                  '{"id": 1, "result": {"name": "x"}}', '{"id": 1, "result": {"is_admin": false}}' + " " * 5000])
+def test_an_answer_that_says_nobody_is_taken_back(T, srv, user):
+    srv.user = user
+    T.phone()
+    T.begin()
+    T.go()
+    assert T.signin() == (FAILED, ANSWER)
+    T.go()
+    assert T.at(0)[0] == NONE
+
+
+@pytest.mark.parametrize("line, why", [("refused", ANSWER), ("silent", NETWORK)])
+def test_a_server_that_does_not_say_who_it_is(T, srv, line, why):
+    srv.line = line
+    T.phone()
+    T.begin()
+    T.go()
+    if line == "silent":
+        T.c.moy_sock_run()
+        assert T.signin() == (WHO, 0)
+        _later(20001)
+        T.go(2)
+    assert T.signin() == (FAILED, why)
+    T.go()
+    assert T.at(0)[0] == NONE and T.c.moy_sock_count(0) == 0
+
+
+@pytest.mark.parametrize("name, shown", [("K\u00fcche \u2615", "K\u00fcche \u2615"), ("a\nb\x1b[0m\x7f", "ab[0m"), ("", None), (7, None),
+                                         ("\u2615" * 60, "\u2615" * 32)])
+def test_the_name_is_text_for_the_glass(T, srv, name, shown):
+    srv.user["name"] = name
+    T.phone()
+    T.begin()
+    T.go()
+    assert T.signin() == (ASK, 0) and _user(T) == shown

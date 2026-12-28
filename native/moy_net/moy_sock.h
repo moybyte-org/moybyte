@@ -137,6 +137,9 @@ int moy_sock_signin(const uint8_t *p, size_t n);
 // `first_n` bytes, its first message's, are put (at once where it is 0).
 int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
                   const char *secret, uint32_t *h);
+// The console's own, to a Home Assistant's MOY_SOCK_HOME as whoever the header
+// line `line` is (moy_token.c; the caller wipes its own): as a named secret's.
+int moy_sock_open_as(uint32_t owner, const char *url, uint32_t cap, const char *line, uint32_t *h);
 // While its first message is short: the next bytes of it (EINVAL past its
 // length, which closes it). Then
 // one text message sent: 0, or -errno (EINVAL for no UTF-8, EMSGSIZE past

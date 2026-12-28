@@ -13,6 +13,10 @@
 // kept PENDING before anything else is done with it, so a power cut from there
 // on leaves a row that is taken back at the next boot and never one the server
 // knows and the console forgot; one that can't be kept is taken back at once.
+// WHO: over a socket of its own the console asks the server who has signed in
+// (auth/current_user). An administrator is taken back at once: a screen in a
+// room is to be a user of its own, that can be taken away. That is no wall: any
+// user of a Home Assistant may move every device it has.
 // Then it is ASK until the person says yes on the glass, no, or nothing for
 // MOY_TOKEN_ASK_MS, which is no.
 //
@@ -47,13 +51,16 @@
 #include <stdint.h>
 
 #define MOY_TOKEN_ASK_MS 300000u
+#define MOY_TOKEN_WHO_MS 20000u
+#define MOY_TOKEN_USER 97               // the room of a user's name
 
 // The sign-in's.
-enum { MOY_TOKEN_NONE = 0, MOY_TOKEN_CODE, MOY_TOKEN_ASK, MOY_TOKEN_DONE, MOY_TOKEN_FAILED };
+enum { MOY_TOKEN_NONE = 0, MOY_TOKEN_CODE, MOY_TOKEN_WHO, MOY_TOKEN_ASK, MOY_TOKEN_DONE, MOY_TOKEN_FAILED };
 // Why it failed: the server did not answer, it refused the code, its answer is
 // none of Home Assistant's, the console could not keep it, the person said no
-// or nothing.
-enum { MOY_TOKEN_WNONE = 0, MOY_TOKEN_WNETWORK, MOY_TOKEN_WCODE, MOY_TOKEN_WANSWER, MOY_TOKEN_WKEEP, MOY_TOKEN_WNO };
+// or nothing, the user is an administrator.
+enum { MOY_TOKEN_WNONE = 0, MOY_TOKEN_WNETWORK, MOY_TOKEN_WCODE, MOY_TOKEN_WANSWER, MOY_TOKEN_WKEEP, MOY_TOKEN_WNO,
+       MOY_TOKEN_WADMIN };
 
 // A grant's: no such row, its access token is there, it is being made, the
 // server does not give one now, the sign-in ended there.
@@ -76,6 +83,8 @@ int moy_token_looked(char *home, int *s256);
 // (-11) while there is none, or -errno. One before it that was not answered is no.
 int moy_token_begin(const char *app, const char *name);
 int moy_token_signin(int *why);
+// The name of the user the server says it is, from ASK on: 1, or 0 for none yet.
+int moy_token_user(char out[MOY_TOKEN_USER]);
 // The person's answer on the glass, while it is ASK: 0, or -errno, with the
 // sign-in FAILED and taken back. moy_token_yes answers 1 where a typed token
 // of that name stayed in the flash (moy_vault_grant_yes).
