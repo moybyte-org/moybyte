@@ -116,12 +116,12 @@ def test_the_audio_feed_names_nothing_of_the_vm(path):
 INPUT = os.path.join(ROOT, "native", "moy_input")
 INPUT_BINDING = {"modmoy_input.c", "modmoy_input_face.h", "modmoy_gatt.c", "modmoy_midi.c",
                  "modmoy_midi_face.h",
-                 "fuzz_input.c"}
+                 "fuzz_input.c", "fuzz_kb3.c"}
 INPUT_DRIVERS = ("moy_input.c", "moy_input.h", "moy_kbd.c", "moy_touchdev.c", "moy_touch.c",
                  "moy_touch.h", "moy_drivers.h", "moy_input_task.c", "moy_hid.c", "moy_hid.h",
                  "moy_ble_task.c", "moy_ble.h", "moy_event.h", "moy_edge.c", "moy_edge.h",
                  "moy_gatt.c", "moy_gatt.h", "moy_gatt_dev.c", "moy_gatt_task.c", "moy_scan.c", "moy_scan.h",
-                 "moy_midi.c", "moy_midi.h", "moy_midi_dev.c", "moy_pad3.c", "moy_hidrep.c", "moy_hidrep.h",
+                 "moy_midi.c", "moy_midi.h", "moy_midi_dev.c", "moy_face.c", "moy_pad3.c", "moy_kb3.c", "moy_hidrep.c", "moy_hidrep.h",
                  "moy_tpad.c", "moy_tpad.h")
 
 

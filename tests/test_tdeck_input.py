@@ -320,7 +320,7 @@ def test_the_ascii_revert_drain_is_bounded():
 def _matrix(*keys, sym=False, shift=False):
     """Five matrix bytes with these plain keys down (moy_kbd.c's RAW_KEYS)."""
     d = bytearray(5)
-    for at, bit, code, _sym in mi.raw_keys():
+    for at, bit, code, _sym, _fn in mi.raw_keys():
         if chr(code) in keys:
             d[at] |= bit
     if sym:

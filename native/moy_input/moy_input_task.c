@@ -8,8 +8,8 @@
 //   MOY_INPUT_KBD_TDECK            the T-Deck's C3 keyboard on the kernel's bus
 //   trackball {up, down, left, right, click}
 //                                  the trackball's pulse pins and its click
-//   MOY_INPUT_PAD3                 the Faces Gamepad3 on the kernel's bus, its
-//                                  IRQ the i2c0 row's pad_int
+//   MOY_INPUT_PAD3                 the Faces Gamepad3 or Keyboard3 on the
+//                                  kernel's bus, its IRQ the i2c0 row's pad_int
 //   [profile.touch]                the touch controller on the kernel's bus
 //                                  (an i2c0 row compiles it): its kind
 //                                  (MOY_TOUCH_GT911, _GSL3680, _AXS or
@@ -124,9 +124,9 @@ static bool s_kbd_up;
 #endif
 
 #ifdef MOY_INPUT_PAD3
-static moy_pad3_t s_pad;
-static bool s_pad_up;
-static int s_pad_int = -1;          // the i2c0 row's pad_int, at the bring-up
+static moy_face_t s_face;
+static bool s_face_up;
+static int s_face_int = -1;         // the i2c0 row's pad_int, at the bring-up
 #endif
 
 #ifdef TOUCH_BUILT
@@ -221,7 +221,7 @@ bool moy_input_board_owns_pin(int gpio) {
     }
     #endif
     #if defined(MOY_INPUT_PAD3)
-    if (s_pad.gate && gpio == s_pad_int) {
+    if (s_face.gate && gpio == s_face_int) {
         return true;
     }
     #endif
@@ -243,11 +243,11 @@ static void one_pass(void) {
     }
     #endif
     #ifdef MOY_INPUT_PAD3
-    if (s_pad_up) {
-        if (s_pad_int >= 0) {
-            s_pad.int_low = gpio_get_level(s_pad_int) == 0;
+    if (s_face_up) {
+        if (s_face_int >= 0) {
+            s_face.int_low = gpio_get_level(s_face_int) == 0;
         }
-        moy_pad3_pass(&s_pad, &s_bus);
+        moy_face_pass(&s_face, &s_bus);
     }
     #endif
 }
@@ -382,33 +382,34 @@ bool moy_input_board_kbd(moy_kbd_t **k) {
     #endif
 }
 
-bool moy_input_board_pad3(moy_pad3_t **p) {
+bool moy_input_board_face(moy_face_t **f) {
     #ifdef MOY_INPUT_PAD3
-    if (!s_pad_up) {
+    if (!s_face_up) {
         moy_input_t *t = moy_input_kernel();
-        uint32_t h;
-        if (t == NULL || moy_input_source(t, "pad", 0, &h) != MOY_INPUT_OK) {
+        uint32_t pad, kbd;
+        if (t == NULL || moy_input_source(t, "pad", 0, &pad) != MOY_INPUT_OK
+            || moy_input_source(t, "kbd", 0, &kbd) != MOY_INPUT_OK) {
             return false;
         }
-        moy_pad3_init(&s_pad, t, h);
-        moy_pad3_probe(&s_pad, &s_bus);
-        s_pad_int = moy_board_pin("i2c0", "pad_int");
-        if (s_pad_int >= 0) {
+        moy_face_init(&s_face, t, pad, kbd);
+        moy_face_probe(&s_face, &s_bus);
+        s_face_int = moy_board_pin("i2c0", "pad_int");
+        if (s_face_int >= 0) {
             gpio_config_t io = {
-                .pin_bit_mask = 1ULL << s_pad_int,
+                .pin_bit_mask = 1ULL << s_face_int,
                 .mode = GPIO_MODE_INPUT,
                 .pull_up_en = GPIO_PULLUP_ENABLE,
                 .intr_type = GPIO_INTR_DISABLE,
             };
-            s_pad.gate = gpio_config(&io) == ESP_OK;
+            s_face.gate = gpio_config(&io) == ESP_OK;
         }
-        s_pad_up = true;
+        s_face_up = true;
         task_up();
     }
-    *p = &s_pad;
+    *f = &s_face;
     return true;
     #else
-    (void)p;
+    (void)f;
     return false;
     #endif
 }
@@ -569,8 +570,8 @@ bool moy_input_board_ball(moy_ball_t **b, bool *click) {
     return false;
 }
 
-bool moy_input_board_pad3(moy_pad3_t **p) {
-    (void)p;
+bool moy_input_board_face(moy_face_t **f) {
+    (void)f;
     return false;
 }
 
