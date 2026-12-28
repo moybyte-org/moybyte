@@ -84,6 +84,22 @@ typedef struct {
     char hint[MOY_RV_COLS];
 } moy_rview_t;
 
+// GOING BACK. An update that has not confirmed itself (moy_ota_health.py) goes
+// back by its restarts, which the installer counts (moy_install.h, THE BOOT
+// LADDER), and a floor that waits for somebody makes none. So on such an image
+// the floor restarts by itself after a time in which nobody touched, typed or
+// sent it a character: any of them ends that for this boot, and the hint counts
+// the time down. How long, in ms, 0 where it stays: with the installer's note
+// (moy_ota.h's MOY_INSTALLER_BACK) that the old image is there, a moment; with
+// its note that there is none, never, the floor's choices being what is left.
+// An installer from before the note leaves `note` -1: never where the card
+// reads and has no old image (`card` 0), else long enough to read the floor
+// and pick. Each restart spends the count, so it ends: in the old image, or in
+// the installer's own wait.
+#define MOY_RV_BACK_MS 15000
+#define MOY_RV_LOOK_MS 300000
+int moy_recovery_back_ms(bool unconfirmed, int note, int card);
+
 // The geometry, with no band and no scratch.
 void moy_rgeom_init(moy_rgeom_t *g, int w, int h, int rot, int swap);
 

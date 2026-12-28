@@ -94,6 +94,8 @@
     "recovery.hint_serial": "Type retry, safe or repl on serial.",
     "recovery.serial": "Serial: retry, safe or repl",
     "recovery.safe_in": "Safe start in %d s, or type retry, safe or repl on serial.",
+    "recovery.back_in": "Back to the old version in %d s. Touch or type to stay here.",
+    "recovery.look_in": "Restart in %d s to find the old version. Touch or type to stay.",
     "recovery.hung": "hung: no frame in %us",
     "web.title": "Web console",
     "web.open": "Open this in a browser:",

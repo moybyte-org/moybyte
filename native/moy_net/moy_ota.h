@@ -399,8 +399,14 @@ int moy_table_read(uint32_t at, void *p, size_t n);
 #define MOY_INSTALLER_HOSTED(speaks) (((speaks) >> 8) & 0xff)
 #define MOY_INSTALLER_NVS "moy_inst"
 #define MOY_INSTALLER_WANT "want"
+// The installer's note beside its count of the boots an image that never
+// confirmed itself was given (u8): 1, the card has the image it would write
+// back; 0, it has none. The recovery floor reads it (moy_recovery.h, GOING
+// BACK); an installer from before the note leaves none.
+#define MOY_INSTALLER_BACK "back"
 #define MOY_INSTALLER_CARD_BIN "update/new.bin"
 #define MOY_INSTALLER_CARD_JSON "update/new.json"
+#define MOY_INSTALLER_OLD_JSON "update/old.json"
 #define MOY_INSTALLER_SPEAKS_MAX 32  // esp_app_desc_t's version
 int moy_installer_speaks(void);
 // What an installer whose version string is `version` reads: the same bits.

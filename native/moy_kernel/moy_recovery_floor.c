@@ -4,6 +4,7 @@
 // them, and the restart into the floor when the console's boot ends unproven.
 
 #include "moy_kernel_int.h"
+#include "moy_nvs.h"
 
 #define K_POLL_MS        20
 #define K_REPORT_MS      5000
@@ -575,6 +576,45 @@ static void k_screen(k_floor_t *k) {
 #endif
 
 // The floor: never returns. Runs on the VM task's stack, with no VM.
+int moy_fs_exists(const char *path);
+#pragma weak moy_fs_exists
+
+// GOING BACK (moy_recovery.h): the time this floor waits, 0 for good.
+static int k_back_ms(const k_floor_t *k) {
+    #ifdef MOY_INSTALLER_NVS
+    int note = -1;
+    nvs_handle_t h;
+    if (moy_nvs_open(MOY_INSTALLER_NVS, NVS_READONLY, &h) == ESP_OK) {
+        uint8_t b;
+        if (nvs_get_u8(h, MOY_INSTALLER_BACK, &b) == ESP_OK) {
+            note = b != 0;
+        }
+        nvs_close(h);
+    }
+    int card = k->card == 0 && moy_fs_exists != NULL
+        ? moy_fs_exists("/sd/" MOY_INSTALLER_OLD_JSON) : -1;
+    return moy_recovery_back_ms(moy_kernel_unconfirmed(), note, card);
+    #else
+    (void)k;
+    return 0;                           // no network, so no update either
+    #endif
+}
+
+// The hint, on the screen and in the report.
+static void k_hint(k_floor_t *k) {
+    #if K_FLOOR
+    if (k->fl != NULL) {
+        const char *lines[MOY_RV_LINES];
+        for (int i = 0; i < k->v.nlines; i++) {
+            lines[i] = k->v.line[i];
+        }
+        moy_sh_floor_say(k->fl, lines, k->v.nlines, k->hint);
+    }
+    #else
+    (void)k;
+    #endif
+}
+
 void moy_kernel_recovery(int why) {
     moy_kernel_rest();
     // PSRAM, which no VM has taken on a floor's boot: the view and the
@@ -621,6 +661,9 @@ void moy_kernel_recovery(int why) {
     bool sh_ready = false, report = true;
     int64_t t0 = moy_now_us(), last_report = t0, last_input = t0, last_frame = t0;
     int shown_left = -1;
+    int back_ms = k_back_ms(k);
+    char rest[MOY_RV_COLS];             // the hint once nothing counts down
+    moy_crash_strcpy(rest, sizeof(rest), k->hint);
     for (;;) {
         int64_t now = moy_now_us();
         int c;
@@ -688,8 +731,26 @@ void moy_kernel_recovery(int why) {
             now = moy_now_us();
         }
         #endif
+        if (back_ms != 0) {
+            int left = (int)((back_ms * 1000LL - (now - t0) + 999999) / 1000000);
+            if (last_input != t0) {
+                back_ms = 0;            // somebody is here
+                shown_left = -1;
+                moy_crash_strcpy(k->hint, sizeof(k->hint), rest);
+                k_hint(k);
+            } else if (left <= 0) {
+                moy_k_printf("KERNEL recovery back after %ds\r\n", back_ms / 1000);
+                vTaskDelay(pdMS_TO_TICKS(50));
+                esp_restart();
+            } else if (left != shown_left) {
+                shown_left = left;
+                moy_str_fmt(k->hint, sizeof(k->hint), back_ms == MOY_RV_BACK_MS
+                            ? MOY_S_RECOVERY_BACK_IN : MOY_S_RECOVERY_LOOK_IN, left);
+                k_hint(k);
+            }
+        }
         #if defined(MOY_KERNEL_IDLE_SAFE_MS)
-        if (k->idle) {
+        if (k->idle && back_ms == 0) {
             int left = (int)((MOY_KERNEL_IDLE_SAFE_MS * 1000LL - (now - last_input) + 999999)
                              / 1000000);
             if (left <= 0) {
@@ -699,15 +760,7 @@ void moy_kernel_recovery(int why) {
             if (left != shown_left) {
                 shown_left = left;
                 moy_str_fmt(k->hint, sizeof(k->hint), MOY_S_RECOVERY_SAFE_IN, left);
-                #if K_FLOOR
-                if (k->fl != NULL) {
-                    const char *lines[MOY_RV_LINES];
-                    for (int i = 0; i < k->v.nlines; i++) {
-                        lines[i] = k->v.line[i];
-                    }
-                    moy_sh_floor_say(k->fl, lines, k->v.nlines, k->hint);
-                }
-                #endif
+                k_hint(k);
             }
         }
         #endif

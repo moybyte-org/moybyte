@@ -272,6 +272,16 @@ console's today) and one OTA slot beside `factory`:
   flash (`tools/board.py BOARD flash`) never resets a board that is still
   printing its boot; it resets only one that is silent or sits in its ROM
   loader.
+- An image that has not confirmed itself and whose console does not start, or
+  that crashed three times, comes up in the kernel's recovery floor, which
+  makes no reset of its own. So that floor counts down in its hint and
+  restarts (`native/moy_kernel/moy_recovery.h`, GOING BACK), unless somebody
+  touches it, types or sends it a character first: after 15 s where the
+  installer noted beside its count that the card has the previous image
+  (`moy_inst`/`back`), never where it noted that there is none, and after five
+  minutes where an installer from before the note left nothing and the card
+  does not say that there is none. An update over the air writes the
+  installer it comes with first (section 5), so it finds the note.
 - An image that fails `esp_image_verify` in the bootloader is skipped for
   `factory` on any boot the bootloader validates. With
   `CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON` (every console's) a power-on
