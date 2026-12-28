@@ -159,6 +159,13 @@ def test_it_asks_for_the_watched_things_alone(app):
     assert int(app.value("#H['weather.home'].days")) >= 5
 
 
+def test_a_thing_of_a_kind_it_does_not_know_is_asked_for_by_nobody(app):
+    app.lua("A:watch({ 'vacuum.robot', 'conversation.other', 'nothing', 'sensor.kitchen_temperature' })")
+    app.tick(until="H['sensor.kitchen_temperature']")
+    app.tick(most=20)
+    assert not [a for a in app.home.asked if "vacuum" in a[1] or "nothing" in a[1] or "conversation" in a[1]]
+
+
 @pytest.mark.parametrize("call", [
     "A:act('lock.front_door', 'play')", "A:act('media_player.kitchen', 'unlock')",
     "A:act('alarm_control_panel.home', 'volume', 3)", "A:act('cover.garage', 'join', 'x')",
@@ -246,3 +253,80 @@ def test_the_token_is_nowhere_the_app_keeps_things(app, tmp_path):
     kept = [p for p in tmp_path.rglob("*") if p.is_file() and b"moyhome" not in p.name.encode()
             and "Bearer " .encode() + word in p.read_bytes()]
     assert not kept
+
+
+# -- the home's own line ------------------------------------------------------
+
+def _told(app, all_, **home):
+    for k, v in home.items():
+        setattr(app.home, k, v)
+    app.lua("A:close(); H = {}; A = HomeAssistant({ address = A.address, secret = A.secret, talker = A.talker, "
+            "heard = function(it) H[it.id] = it end, all = %s }); A:watch(%s)" % (all_, all_))
+
+
+def _polls(home):
+    return [a for a in home.asked if a[0] == "GET" and "/states" in a[1]]
+
+
+def test_what_changes_in_the_home_is_told_and_nothing_is_asked_for(app):
+    _told(app, "{ 'sensor.kitchen_temperature', 'light.kitchen_ceiling' }")
+    app.tick(until="A.line.up and H['sensor.kitchen_temperature']")
+    app.home.asked.clear()
+    app.home.states["sensor.kitchen_temperature"]["state"] = "25.5"
+    app.tick(ms=20, until="H['sensor.kitchen_temperature'].value == 25.5")
+    lamp = app.home.states["light.kitchen_ceiling"]
+    lamp["state"] = "off"
+    lamp["attributes"].pop("brightness")
+    app.tick(ms=20, until="not H['light.kitchen_ceiling'].on")
+    assert app.value("H['light.kitchen_ceiling'].level") == "nil"
+    app.tick(ms=1000, most=40)
+    assert not _polls(app.home)
+
+
+def test_a_lamp_is_moved_by_the_line_and_its_new_state_comes_back(app):
+    _told(app, "{ 'light.kitchen_ceiling' }")
+    app.tick(until="A.line.up")
+    app.home.asked.clear()
+    app.lua("A:act({ 'light.kitchen_ceiling' }, 'level', 35)")
+    app.tick(ms=20, until="H['light.kitchen_ceiling'].level == 35")
+    assert [a[0] for a in app.home.asked if "/services/light/" in a[1]] == ["LINE"] and not _polls(app.home)
+
+
+def test_a_line_that_broke_shows_nothing_old_and_opens_again(app):
+    _told(app, "{ 'sensor.kitchen_temperature' }")
+    app.tick(until="A.line.up")
+    app.home.up = False
+    app.tick(ms=1000, until="A.link == 'lost'")
+    app.home.up = True
+    app.lua("H = {}")
+    app.tick(ms=50, until="A.line.up and A.link == 'ok' and H['sensor.kitchen_temperature']", most=1200)
+
+
+@pytest.mark.parametrize("line", [None, "old"])
+def test_a_home_without_the_line_is_asked_as_ever(app, line):
+    _told(app, "{ 'sensor.kitchen_temperature', 'light.kitchen_ceiling' }", line=line)
+    app.tick(until="H['sensor.kitchen_temperature'] and H['light.kitchen_ceiling']")
+    assert app.value("A.line.up") == "false"
+    app.lua("A:act({ 'light.kitchen_ceiling' }, 'level', 35)")
+    app.tick(until="H['light.kitchen_ceiling'].level == 35")
+    app.lua("A:look(function(list, why) LIST = list end)")
+    app.tick(until="LIST ~= nil")
+    assert app.value("LIST[1].room") == "nil"
+
+
+def test_a_refused_token_is_never_tried_again_by_the_line(app):
+    app.home.token = "another"
+    app.home.lines.clear()
+    _told(app, "{ 'sensor.kitchen_temperature' }")
+    app.tick(ms=20, until="A.line.over and A.link == 'refused'")
+    n = len(app.home.lines)
+    app.tick(ms=5000, most=60)
+    assert len(app.home.lines) == n and app.value("A.link") == "refused"
+
+
+def test_the_home_says_which_room_a_thing_is_in(app):
+    app.home.areas["light.porch"] = "Garden"
+    app.lua("LIST = nil; A:look(function(list, why) LIST, BY = list, {}; for _, it in ipairs(list) do BY[it.id] = it end end)")
+    app.tick(until="LIST ~= nil")
+    assert [app.value("BY['light.%s'].room" % x) for x in ("hall_light", "porch", "all_lights")] == ["Hallway", "Garden", "nil"]
+    assert app.value("rooms_of(LIST, {})[1].name") != "nil"

@@ -368,7 +368,11 @@ local ui_layout = _layout
 local was, sized = nil, false       -- the surface as last told, and whether the pages shown are of another
 function _layout(w, h, fs)
     local now = w .. "x" .. h .. "x" .. (fs or 1)
-    sized, was = sized or was ~= nil and was ~= now, now
+    if was and was ~= now then
+        if not sized then ui.post("sized") end
+        sized = true
+    end
+    was = now
     FS = fs or 1
     airy(w, h)
     ui_layout(w, h, fs)
@@ -719,6 +723,10 @@ local function fit_again()
         ui.push(open_page)
     end
 end
+
+-- The page is built for the size it has once that stands still, or on the beat while it doesn't.
+ui.hook("sized", function() ui.after(60, "sized_still") end)
+ui.hook("sized_still", function() if sized then fit_again() end end)
 
 local function beside(d)
     for i, p in ipairs(ROAD) do
@@ -1516,9 +1524,11 @@ end, { title = "Look", shown = "looks_shown" })
 local function begin(list)
     have = { rooms = {}, lamps = {}, players = {}, known = {}, look = LOOK.home, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
-    for _, it in ipairs(list) do
-        names[it.id] = it.name
-        if not off[it.id] then shown[#shown + 1] = it end
+    for _, it in ipairs(list) do                    -- as they were kept, by whichever version
+        if type(it.id) == "string" and type(it.name) == "string" then
+            names[it.id] = it.name
+            if not off[it.id] then shown[#shown + 1] = it end
+        end
     end
     have.rooms = rooms_of(shown, have.known)
     for _, it in ipairs(shown) do
@@ -1547,8 +1557,14 @@ local function keep_things()
 end
 
 local function connect()
-    local talker = prefs.get("talker")
-    src = HomeAssistant({ address = s.address, secret = "home", heard = heard, unheard = unheard,
+    local talker, all = prefs.get("talker"), { table.unpack(have.lamps) }
+    for _, room in ipairs(have.rooms) do
+        all[#all + 1] = room.temp
+        all[#all + 1] = room.damp
+    end
+    for _, id in ipairs(have.players) do all[#all + 1] = id end
+    if src then src:close() end
+    src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,
                           talker = type(talker) == "string" and talker or nil })
 end
 
@@ -1572,7 +1588,7 @@ local function looked(list, why)
     FOUND, s.talker = {}, "-"
     for _, it in ipairs(list) do                    -- what the person said the last time
         local t = before[it.id]
-        if t then it.room = t.room elseif it.many then off[it.id] = true end
+        if t then it.room = t.room or it.room elseif it.many then off[it.id] = true end
     end
     local known = {}
     rooms_of(list, known)
@@ -1627,7 +1643,7 @@ local function ask_place(lamp)
     end
     add(lamp.room)
     for _, it in ipairs(FOUND) do
-        add(it.kind == "temp" and room_name(it.name) or it.kind == "player" and it.name or it.room)
+        add(it.room or it.kind == "temp" and room_name(it.name) or it.kind == "player" and it.name or nil)
     end
     table.sort(rows, function(a, b) return a.name < b.name end)
     rows[#rows + 1] = { id = "-", name = "Not shown here", on = off[lamp.id] or false }
@@ -1789,6 +1805,10 @@ local function drift()
     if data then ui.pictures.put("scene", { data = data }) end
 end
 
+-- What the home tells by itself is on the page at once.
+if moybyte.socket then moybyte.on("socket", function() ui.post("told") end) end
+ui.hook("told", function() if src and src.line and not away then src.line:talk() end end)
+
 -- While the home is asked, its answer is looked for sooner than on the beat: a page of
 -- things is there in a moment and not a beat each.
 local SOON, early = 40, 0               -- `early`: what the beat's own look has had of its time
@@ -1799,7 +1819,7 @@ ui.hook("soon", function()
     if src.r then ui.after(SOON, "soon") end
 end)
 
--- Another app or a game is in front: the home is asked nothing, and after AWAY seconds that
+-- Another app or a game is in front: the home is only listened to, and after AWAY seconds that
 -- nobody touched the console Home comes back over it, which waits as it is. Not over music, which
 -- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
@@ -1824,7 +1844,9 @@ ui.hook("beat", function()
     if beats % (away and 5 or 20) == 0 then left_alone() end
     if away then
         unseen = unseen + 1
-        if unseen == 60 then forget() end           -- what was so then isn't what is now
+        local line = src and src.line
+        if line then line:tick(1000) end            -- it goes on telling
+        if unseen % 60 == 0 and not (line and line.up) then forget() end    -- what was so then isn't what is now
     elseif unseen > 0 then
         unseen = 0
         watch(here)
@@ -1930,7 +1952,7 @@ ui.hook("opened", function()
     local address, things = prefs.get("address"), prefs.get("things")
     if type(address) == "string" then s.address = address end
     if type(things) == "table" and moybyte.secret_has("home") == 1 then
-        for _, it in ipairs(things) do off[it.id] = it.off or nil end
+        for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
         begin(things)
         connect()
         s.link = "start"

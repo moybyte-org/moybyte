@@ -3,6 +3,7 @@ places by a swipe and by the bar, home again by itself, asking and a recipe,
 and a timer that ends wherever the person is."""
 
 import json
+import socket
 import time
 import zlib
 from pathlib import Path
@@ -267,6 +268,8 @@ def test_the_house_says_when_the_console_has_no_wifi(tmp_path):
     a = Hand(tmp_path)
     try:
         nb._station(True)
+        for c in a.home.lines:              # a line dies with its network
+            c.s.shutdown(socket.SHUT_RDWR)
         _until(a, lambda: a.value("setup_now()").startswith("wifi"))
         nb._link("192.168.1.9")
         _until(a, lambda: a.value("setup_now()").startswith("ok"))
@@ -638,3 +641,18 @@ def test_the_first_touch_on_the_night_clock_only_wakes(hand):
     hand.frames(20)
     assert hand.where()[:2] == ("home", 0) and hand.ws.cart["title"] == "Moy Home"
     assert on == {k: v["state"] for k, v in hand.home.states.items()}
+
+
+def test_what_another_version_kept_never_stops_home(hand):
+    """Rows of a kind this one knows nothing of, or broken: the page shows the rest."""
+    from runtime import app_perms
+    ws = hand.ws
+    rows = ws.app_prefs.rows(app_perms.app_id(ws.cart))
+    ws.spine.exit_to_caller()
+    hand.frames(4)
+    rows.set("things", rows.get("things") + [
+        {"id": "vacuum.robot", "name": "Robot", "kind": "dust"}, {"id": "nothing", "name": "x", "kind": "temp"},
+        {"kind": "lamp"}, {"id": "conversation.other", "name": "Other", "kind": "talker"}])
+    ws.home.launch_named("Moy Home")
+    _until(hand, lambda: hand.value("home_now and home_now().shown.link") == "ok")
+    hand.frames(40)

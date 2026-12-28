@@ -11,11 +11,17 @@ else the documentation keeps for one answers 401.
 
 What a test turns: `home.states` (the entities), `home.asked` (each request:
 method, path, its JSON), `home.up` (False hangs up on everyone), `home.slow`
-(seconds before an answer), `home.big(n)` (n entities more).
+(seconds before an answer), `home.big(n)` (n entities more), `home.line` (its
+WebSocket: "whole", "old" with neither `subscribe_entities` nor templates, None
+for a home with none), `home.lines` (each connection of it, to `drop()`),
+`home.areas` (the room each entity is in).
 """
 
 import argparse
+import base64
+import copy
 import datetime
+import hashlib
 import http.server
 import io
 import json
@@ -25,6 +31,8 @@ import struct
 import threading
 import time
 import zlib
+
+import ws_server
 
 DEG = "\u00b0C"
 FAVOURITES = ["Morning Calm", "Kitchen Jazz", "Kids Party", "News"]
@@ -78,10 +86,17 @@ class Home:
         self.token = secrets.token_urlsafe(48)
         self.states, self.asked = {}, []
         self.up, self.slow = True, 0
+        self.line, self.lines, self.errors = "whole", [], []
+        self.areas = {}
         self.talks = {}                 # conversation id -> the sentences said
         self.answered_by = []           # each sentence's agent, the built-in one where none was named
         self.picture = _png(320, (91, 91, 230), (232, 120, 77))
         self._house()
+        for e in self.states:
+            for room in ("Living room", "Kitchen", "Bedroom"):
+                if room.lower().replace(" ", "_") in e:
+                    self.areas[e] = room
+        self.areas["light.hall_light"] = "Hallway"      # not as its name says
         home = self
 
         class Handler(_Handler):
@@ -94,6 +109,7 @@ class Home:
         self._thread.start()
 
     def close(self):
+        self.up = False
         self.server.shutdown()
         self.server.server_close()
 
@@ -303,6 +319,95 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
         self.connection.shutdown(socket.SHUT_RDWR)
 
+    # -- the line (developers.home-assistant.io/docs/api/websocket, and the two
+    # commands its own page lives by) ------------------------------------------
+
+    def _line(self):
+        home = self.home
+        key = self.headers["Sec-WebSocket-Key"].encode()
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key + ws_server.GUID).digest()).decode())
+        self.end_headers()
+        self.wfile.flush()
+        self.close_connection = True
+        c, sent, lock, gone_ = ws_server.Conn(home, self.connection, b""), {}, threading.Lock(), []
+
+        def say(**what):
+            with lock:
+                if not gone_:
+                    c.text(json.dumps(what, ensure_ascii=False))
+
+        def small(e):
+            return {"s": e["state"], "a": copy.deepcopy(e["attributes"]), "c": e["context"]["id"], "lc": 1766880000.5}
+
+        def changes():
+            """What moved since it was last told, as Home Assistant writes it."""
+            while home.up and not gone_:
+                time.sleep(0.02)
+                for id_, follows in list(sent.items()):
+                    diff = {}
+                    for k, was in follows.items():
+                        now = small(home.states[k])
+                        if now == was:
+                            continue
+                        more = {x: v for x, v in now["a"].items() if was["a"].get(x, ...) != v}
+                        gone = [x for x in was["a"] if x not in now["a"]]
+                        diff[k] = {"+": dict({"lu": 1766880001.5}, **({"s": now["s"]} if now["s"] != was["s"] else {}),
+                                             **({"a": more} if more else {})), **({"-": {"a": gone}} if gone else {})}
+                        follows[k] = now
+                    if diff:
+                        say(id=id_, type="event", event={"c": diff})
+            if not gone_:
+                self.connection.shutdown(socket.SHUT_RDWR)      # no goodbye
+        threading.Thread(target=changes, daemon=True).start()
+        try:
+            say(type="auth_required", ha_version="2026.12.3")
+            got = c.recv()
+            home.lines.append(c)
+            if got is None or json.loads(got[1]) != {"type": "auth", "access_token": home.token}:
+                say(type="auth_invalid", message="Invalid access token or password")
+                return c.close(1000)
+            say(type="auth_ok", ha_version="2026.12.3")
+            while True:
+                got = c.recv()
+                if got is None:
+                    return
+                msg = json.loads(got[1])
+                self._command(msg, say, sent, small)
+        except (OSError, ValueError):
+            pass
+        finally:
+            with lock:
+                gone_.append(True)
+
+    def _command(self, msg, say, sent, small):
+        home, id_, kind = self.home, msg["id"], msg["type"]
+
+        def result(ok, what=None):
+            say(id=id_, type="result", success=ok, **({"result": what} if ok else {"error": {"code": what, "message": ""}}))
+        if kind == "subscribe_entities" and home.line == "whole":
+            has = {k: small(home.states[k]) for k in msg["entity_ids"] if k in home.states}
+            result(True)
+            say(id=id_, type="event", event={"a": has})
+            sent[id_] = has
+        elif kind == "call_service":
+            data = msg.get("service_data") or {}
+            home.asked.append(("LINE", "/api/services/%s/%s" % (msg["domain"], msg["service"]), data))
+            status, _ = home.service(msg["domain"], msg["service"], data, False)
+            result(*((True, {"context": {}}) if status == 200 else (False, "home_assistant_error")))
+        elif kind == "render_template" and home.line == "whole":
+            ids = json.loads(msg["template"].partition(" in ")[2].partition(" %}")[0])
+            result(True)
+            say(id=id_, type="event", event={"result": "".join("%s\t%s\n" % (e, home.areas.get(e, "")) for e in ids),
+                                             "listeners": {}})
+        elif kind == "unsubscribe_events":
+            sent.pop(msg["subscription"], None)
+            result(True)
+        else:
+            result(False, "unknown_command")
+
     def _serve(self, method):
         home = self.home
         sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -315,6 +420,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             data = json.loads(sent) if sent else {}
         except ValueError:
             return self._say(400, {"message": "Invalid JSON specified."})
+        if home.line and path == "/api/websocket" and "Sec-WebSocket-Key" in self.headers:
+            return self._line()
         home.asked.append((method, self.path, data))
         if self.headers.get("Authorization") != "Bearer " + home.token:
             return self._say(401, b"401: Unauthorized", "text/plain; charset=utf-8")

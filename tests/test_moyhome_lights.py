@@ -3,6 +3,7 @@ that show them): which room a lamp is in, a room's key, its page, and what a
 hand did while the home has not heard of it."""
 
 import json
+import time
 
 import pytest
 
@@ -87,8 +88,7 @@ def test_only_those_that_were_on_come_on_again(hand):
 
 
 def test_the_home_s_old_word_does_not_undo_a_touch(hand):
-    _do(hand, "lights_press(2)")
-    _do(hand, "home_now().lights.heard({ id = 'light.kitchen_ceiling', there = true, on = true, level = 80 })")         # a poll that was on its way
+    _do(hand, "lights_press(2); home_now().lights.heard({ id = 'light.kitchen_ceiling', there = true, on = true, level = 80 })")         # a poll that was on its way
     assert _word(hand, 2) == "Off"
 
 
@@ -133,6 +133,8 @@ def test_upright_a_room_s_key_and_its_page_are_under_a_finger(tmp_path):
         ws.wm.toggle_max(ws.wm.windows["desktop"])
         a.frames(20)
         _until(a, lambda: a.value("home_now().shown.l2") == "63%")
+        beat = time.time() + 1                          # the page is laid out at the size it now has
+        _until(a, lambda: time.time() > beat)
         a.tap(400, 812)                                 # the kitchen's key
         _until(a, lambda: _on(a) == [])
         a.tap(400, 812)

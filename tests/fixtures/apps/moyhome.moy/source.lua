@@ -1,5 +1,5 @@
 -- Where the home's things come from. The pages know a SOURCE and never Home
--- Assistant: another one (a WebSocket, a weather service) takes its place by
+-- Assistant: another one (a weather service) takes its place by
 -- answering the same calls.
 --
 --   src:look(done)         every thing it can show and who answers a sentence
@@ -23,7 +23,10 @@
 --   src.heard(item)        called with each item that came, whole
 --   src.unheard(ids, why)  the lamps of an act that came to nothing
 --
--- An item is { id, kind, name, ... }:
+-- The home tells by its line (line.lua) where it has one, and is asked by
+-- requests where it has none; `o.all` names what the line is to tell of.
+--
+-- An item is { id, kind, name, room (where the home says it), ... }:
 --   temp    value, unit, there                 there false: it has no reading now
 --   damp    value, there                       a room's humidity, in percent
 --   sky     look, value, unit, days = { { at, look, hi, lo, rain }, ... },
@@ -119,20 +122,41 @@ Src.__index = Src
 -- `o`: address ("http://192.168.1.5:8123"), secret (the name its token is
 -- kept under, moybyte.secret_set), heard.
 function HomeAssistant(o)
-    return setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
+    local self
+    self = setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
                           unheard = o.unheard or function() end, lamps = 0,
                           link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
                           wait = 0 }, Src)
+    if moybyte.socket then
+        self.line = HomeLine({ address = o.address, secret = o.secret, heard = function(e)
+            local it = item_of(e)
+            if it and it.kind ~= "sky" then self.heard(it) end      -- the weather comes with its days, by request
+        end, moved = function(is)
+            if is == "refused" then self.link, self.jobs = "refused", {} end
+            if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
+        end })
+        self.line:open(o.all or {})
+    end
+    return self
+end
+-- What it holds open goes; it is asked nothing after that.
+function Src:close()
+    if self.line then self.line:close() end
+    if self.r then self.r:close() end
+    self.line, self.r = nil, nil
 end
 
 function Src:watch(ids)
-    local due = {}
+    local due, known = {}, {}
     self.lamps = 0
     for _, id in ipairs(ids) do
-        due[id] = self.due[id] or 0
-        if KINDS[id:match("^[^.]+")] == "lamp" then self.lamps = self.lamps + 1 end
+        local kind = KINDS[id:match("^[^.]+")]
+        if EVERY[kind or ""] then       -- of another it knows nothing to ask
+            known[#known + 1], due[id] = id, self.due[id] or 0
+        end
+        if kind == "lamp" then self.lamps = self.lamps + 1 end
     end
-    self.ids, self.due = ids, due
+    self.ids, self.due = known, due
 end
 
 -- Everything watched is asked for anew.
@@ -156,13 +180,18 @@ function Src:light(ids, verb, v)
     end
     local body = { entity_id = ids }
     if how[2] then body[how[2]] = v end
-    local j = post("/api/services/light/" .. how[1], body)
-    j.once, j.done = true, function(got, why)
+    local function told(got, why)
         if not got then self.unheard(ids, why) end
         for _, id in ipairs(ids) do
             if self.due[id] then self.due[id] = got and self.now + 1500 or 0 end
         end
     end
+    if self.line and self.line.up then
+        self.line:ask({ type = "call_service", domain = "light", service = how[1], service_data = body }, told)
+        return true
+    end
+    local j = post("/api/services/light/" .. how[1], body)
+    j.once, j.done = true, told
     table.insert(self.jobs, 1, j)               -- a hand is waiting
     return true
 end
@@ -173,6 +202,10 @@ function Src:act(id, verb, v)
     if not how or KINDS[id:match("^[^.]+")] ~= "player" then return false end
     local body = { entity_id = id }
     if how[2] then body[how[2]] = how[3] and how[3](v) or v end
+    if self.line and self.line.up then      -- what it changed comes by itself
+        self.line:ask({ type = "call_service", domain = "media_player", service = how[1], service_data = body })
+        return true
+    end
     local j = post("/api/services/media_player/" .. how[1], body)
     j.once, j.done = true, function(changed)
         for _, e in ipairs(changed or {}) do
@@ -218,8 +251,26 @@ function Src:look(done)
         if it then items[#items + 1] = it end
     end), done = function(ok, why)
         table.sort(items, function(a, b) return a.id < b.id end)
-        done(ok and items, why)
+        if not ok or not self.line then return done(ok and items, why) end
+        self.asks_rooms = { items = items, done = done, till = self.now + 4000 }
     end })
+end
+
+-- What was found, once the line has said which rooms it is in, or can't.
+function Src:ask_rooms()
+    local a = self.asks_rooms
+    if not (self.line and self.line.up) then
+        if self.now < a.till and not (self.line and self.line.over) then return end
+        self.asks_rooms = nil
+        return a.done(a.items)
+    end
+    self.asks_rooms = nil
+    local ids = {}
+    for i, it in ipairs(a.items) do ids[i] = it.id end
+    self.line:rooms(ids, function(rooms)
+        for _, it in ipairs(a.items) do it.room = rooms and rooms[it.id] end
+        a.done(a.items)
+    end)
 end
 
 function Src:picture(id, done)
@@ -275,7 +326,8 @@ function Src:over(j, got, why, lost)
     self.r, self.job_now = nil, nil
     if lost then
         self.tries = math.min(self.tries + 1, #AGAIN)
-        self.link, self.wait = why == "ABSENT" and "wifi" or "lost", self.now + AGAIN[self.tries]
+        self.wait = self.now + AGAIN[self.tries]
+        if not (self.line and self.line.up) then self.link = why == "ABSENT" and "wifi" or "lost" end
         if not j.once and not j.list then return end        -- a poll comes round again
         -- what a person asked for is told lost, and never sent again
     end
@@ -284,6 +336,8 @@ end
 
 function Src:tick(ms)
     self.now = self.now + ms
+    if self.line then self.line:tick(ms) end
+    if self.asks_rooms then self:ask_rooms() end
     if self.r then self:answer() end
     if not self.r then self:next() end      -- the beat that ends one asks the next
 end
@@ -332,7 +386,8 @@ function Src:next()
     if not j then
         local soon = self.now + 1
         for _, id in ipairs(self.ids) do
-            if self.due[id] < soon then j, soon = id, self.due[id] end
+            local told = self.line and self.line.up and self.line.raw[id] and KINDS[id:match("^[^.]+")] ~= "sky"
+            if not told and self.due[id] < soon then j, soon = id, self.due[id] end
         end
         j = j and self:poll(j)
     end

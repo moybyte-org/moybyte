@@ -2,8 +2,9 @@
 -- lights stand, and what a hand does to them.
 --
 -- A room is { name, temp, damp, lamps }: the ids of its sensors and of its
--- lamps. The home is asked for no rooms of its own, so a lamp's is the one its
--- name begins with, among those another thing names, or its own name.
+-- lamps. The home says which one a thing is in (`room`); where it doesn't, a
+-- lamp's is the one its name begins with, among those another thing names, or
+-- its own name.
 
 ROOMS = 12                              -- the rooms main.lua keeps lights for
 LAMPS = 8                               -- the lamps a room's page shows
@@ -54,7 +55,7 @@ function rooms_of(list, known)
     end
     for _, it in ipairs(list) do
         if it.kind == "temp" then
-            local name = room_name(it.name)
+            local name = it.room or room_name(it.name)
             known[#known + 1] = name
             local r = room(name)
             if r.temp then                          -- a second one there stands by its own name
