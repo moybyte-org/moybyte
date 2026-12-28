@@ -166,6 +166,7 @@ class _Ring:
         root.strokes_into = self._into
 
     def _into(self, i, *a):
+        a = a[:-1]                      # (whether the colours are fresh: the engine's)
         from moy_gfx import strokes
         root = self.root
         buf = root._buf if i == root._comp._back else bytearray(self.ring[i])
@@ -259,6 +260,37 @@ def test_no_frame_shows_an_older_picture(desk):
     drv.touch_up()
     frame(20, 30)
     assert wm.surface.n > 12 and ring.frames > 60
+
+
+def test_a_finger_that_lands_as_a_picture_comes_finds_its_buffer_ready(desk):
+    """At any moment of a picture's coming, a scroll's first frame lays nothing: the next
+    picture went into the buffer after the one it is shown in first."""
+    ws, drv = desk
+    wm, s = ws.wm, ws.wm.surface
+    ring = _Ring(ws, drv)
+    ring.frame(70, 5)
+    ws.open_settings()
+    quiesce(ws)
+    ring.frame(20, 8)
+    if wm._focus_win().full():
+        wm.full_key()
+    ring.frame(20, 40)
+    x, y, w, h = wm._focus_win().content_rect()
+    ahead = 0
+    for idle in range(1, 14):           # (13 frames of 16 ms: longer than a picture stands)
+        ring.frame(200, 3)
+        ring.frame(16, idle)
+        ahead += s.n != s.shown
+        n, ring.held = s.n, []
+        drv.touch(x + w // 2, y + h - 40)
+        for k in range(1, 7):
+            drv.touch_drag(x + w // 2, y + h - 40 - 14 * k)
+            ring.frame(24)
+            assert k > 1 or ring.held == [], idle
+        assert s.n == n and len(ring.held) <= 2
+        drv.touch_up()
+        ring.frame(20, 20)
+    assert ahead                        # (one landed between the two)
 
 
 def test_beside_a_running_game_the_picture_stands(desk):

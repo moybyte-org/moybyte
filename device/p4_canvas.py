@@ -706,9 +706,11 @@ class P4SystemCanvas(SystemCanvas):
                                        edge)
         return True
 
-    def strokes_into(self, i, pix, words, rows, n, over, edge):
+    def strokes_into(self, i, pix, words, rows, n, over, edge, fresh):
         """...and into the glass's buffer `i`, which no frame draws in now:
         on their way when it returns True. `strokes_fence` before one does."""
+        if fresh and not self._ppa.table(words):
+            return False
         return self._ppa.strokes(self._comp._fbs[i], self.w, self.h, pix, words, rows, n, over,
                                  edge)
 

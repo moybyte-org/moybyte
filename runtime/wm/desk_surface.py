@@ -80,7 +80,8 @@ class DeskSurface:
         self.ws = wm.ws
         self.lv = None              # the living.Living this holds for
         self.mode = 0               # how the glass takes it (PICTURES_MOVE)
-        self.n = 0                  # the picture that stands
+        self.n = 0                  # the last picture begun
+        self.shown = 0              # ...and the last the glass has: one before it, or it
         self.held = [-1]            # the picture in each buffer, -1 none whole
         self.cached = -1            # ...and in the drag cache
         self.at = 0                 # when the last picture was made (ms)
@@ -88,7 +89,7 @@ class DeskSurface:
         self.fresh = False          # the colours moved since the engine took them
         self.rows = array("h")      # the strokes, and how many
         self.count = 0
-        self.flies = False          # a `refill` may still be on its way
+        self.flies = -1             # the buffer a `refill` may still be on its way to
         self._alone = False         # nothing but a picture asked for this frame
         self._asked = -1            # the stack's signature `standing` was asked at
         self._clear = False         # ...and whether strokes may go
@@ -156,13 +157,36 @@ class DeskSurface:
                 self._take()
             return False
         self._take()
-        t = _ticks_ms()
-        self._alone = (self.mode != 0 and _ticks_diff(t, self.at) >= self._period()
-                       and _ticks_diff(t, self.drew) >= QUIET_MS
-                       and not getattr(self.ws.pointer, "down", False)
-                       and not self.standing() and not self.ws.wallpaper.held()
-                       and (self.mode == 1 or self.wm.root_canvas.strokes_idle()))
+        self._alone = (self.mode != 0 and (self.n != self.shown or self._time() and not self._ahead())
+                       and self._free())
         return self._alone
+
+    def _time(self):
+        return _ticks_diff(_ticks_ms(), self.at) >= self._period()
+
+    def _free(self):
+        """Nothing else draws, no finger is down and no stroke flies."""
+        return (_ticks_diff(_ticks_ms(), self.drew) >= QUIET_MS
+                and not getattr(self.ws.pointer, "down", False)
+                and (self.mode == 1 or self.wm.root_canvas.strokes_idle())
+                and not self.standing() and not self.ws.wallpaper.held())
+
+    def _ahead(self):
+        """Whether a picture is laid into the buffer after the next one
+        before the glass shows it (`refill`): beside a window at rest."""
+        rc = self.wm.root_canvas
+        return (len(self.held) > 2 and hasattr(rc, "strokes_into") and self._clear
+                and self.wm.cache_sig == self._asked and self._period() == BESIDE_MS)
+
+    def _next(self):
+        """The next picture's colours."""
+        t = _ticks_ms()
+        gone = _ticks_diff(t, self.at)
+        every = self._period()
+        self.at = t - (gone - every if gone < 2 * every else 0)
+        self.ws.wallpaper.picture_now(min(gone, 1000) / 1000)
+        self.n += 1
+        self.fresh = True
 
     # -- the frame -------------------------------------------------------------
 
@@ -170,16 +194,16 @@ class DeskSurface:
         """This frame's buffer took the whole desk drawn live, the picture
         that stands in it."""
         if self._take() is not None:
-            self.held[self._back()] = self.n
+            self.held[self._back()] = self.shown = self.n
 
     def captured(self):
         """...and the drag cache took it from there."""
         self.cached = self.n
 
     def owes(self):
-        """Whether this frame's buffer holds an older picture: a drag's
-        restore then lays the cache whole."""
-        return self._take() is not None and self.held[self._back()] != self.n
+        """Whether this frame's buffer holds another picture than the
+        cache: a drag's restore then lays the cache whole."""
+        return self._take() is not None and self.held[self._back()] != self.cached
 
     def restored(self, whole):
         """The drag cache was laid into this frame's buffer: whole, or a part
@@ -197,9 +221,8 @@ class DeskSurface:
         column over it. Before a restore while it stands still; `False` where the
         cache cannot take it."""
         lv = self._take()
-        if lv is None:
-            return True
-        if self.cached == self.n:
+        self.shown = self.n
+        if lv is None or self.cached == self.n:
             return True
         cache = self.wm._backdrop
         pix = self.ws.wallpaper.picture_pixels(cache)
@@ -243,37 +266,27 @@ class DeskSurface:
             if self._pix is None or not self._plan():
                 return
             self._clear = True
-        if alone:
-            t = _ticks_ms()
-            gone = _ticks_diff(t, self.at)
-            every = self._period()
-            self.at = t - (gone - every if gone < 2 * every else 0)
-            ws.wallpaper.picture_now(min(gone, 1000) / 1000)
-            self.n += 1
-            self.fresh = True
+        if alone and self.n == self.shown:
+            self._next()
         b = self._back()
-        if self.held[b] == self.n:
+        if self.held[b] == self.n or (not alone and self.held[b] == self.shown):
+            self.shown = self.held[b]
             return
-        self.held[b] = self.n
+        self.held[b] = self.shown = self.n
         if self.count:
             if self.mode == 1 or not rc.strokes_later(self._pix, lv.words, self.rows, self.count,
                                                       self._col, self._edge, self.fresh):
                 rc.strokes(self._pix, lv.words, self.rows, self.count, self._col, self._edge)
             self.fresh = False
             self.laid += 1
-        if alone:
-            self.refill()               # the buffer after this one, off the glass too
 
     def refill(self):
-        """Beside a window at rest: the picture that stands into the next
-        buffer behind it, with the picture's own frame and on the idle ones
-        after it, so the first frames of a gesture owe the glass nothing.
-        Whether one went."""
-        wm = self.wm
-        rc = wm.root_canvas
-        into = getattr(rc, "strokes_into", None)
-        if (into is None or self.lv is None or self.fresh
-                or not self._clear or wm.cache_sig != self._asked):
+        """An idle frame beside a window at rest: the next picture begun, in
+        the buffer after the one it is shown in, or the one that stands laid
+        into the buffer left behind. A gesture that starts at any time finds
+        the buffer of its first frame as the glass is. Whether one went."""
+        rc = self.wm.root_canvas
+        if self.lv is None or self.n != self.shown or not self._ahead() or rc._comp._pend3:
             return False
         n = len(self.held)
         b = self._back()
@@ -282,22 +295,29 @@ class DeskSurface:
                 break
             b = (b + 1) % n
         else:
+            if not self._time():
+                return False
+            b = (b + 1) % n
+        if not self._free():
             return False
-        if (self._period() != BESIDE_MS or rc._comp._pend3
-                or (self.flies and not rc.strokes_idle())
-                or self.standing() or self.ws.wallpaper.held()):
+        if self.held[b] == self.n:
+            self._next()
+        if self.count and not rc.strokes_into(b, self._pix, self.lv.words, self.rows, self.count,
+                                              self._col, self._edge, self.fresh):
             return False
-        if self.count and not into(b, self._pix, self.lv.words, self.rows, self.count, self._col,
-                                   self._edge):
-            return False
-        self.flies = True
+        self.fresh = False
+        self.flies = b
         self.held[b] = self.n
         return True
 
     def land(self):
         """A frame is about to be drawn: into a buffer no `refill` writes."""
-        self.flies = False
-        self.wm.root_canvas.strokes_fence(False)
+        rc = self.wm.root_canvas
+        if self.flies == self._back():
+            rc.strokes_fence(False)
+            self.flies = -1
+        elif rc.strokes_idle():
+            self.flies = -1
 
     # -- the planes ------------------------------------------------------------
 

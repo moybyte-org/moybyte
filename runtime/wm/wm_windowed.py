@@ -2686,7 +2686,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         ws = self.ws
         self._ensure_stack()
         self.quiet_paint = False
-        if self.surface.flies:
+        if self.surface.flies >= 0:
             self.surface.land()
         f = ws.frame_state.frames_drawn
         # Something that moved on its own outside the windows on the last
