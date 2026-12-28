@@ -142,6 +142,37 @@ def test_a_first_run_asks_at_the_prompt_and_the_next_line_answers(tmp_path):
         app.close_session()
 
 
+@pytest.mark.first_run
+@pytest.mark.parametrize("line", ["greet one; other two", "greet one && other two"])
+@pytest.mark.parametrize("said", [("y", "n"), ("n", "y"), ("y", "y")])
+def test_two_questions_of_one_line_each_take_their_own_answer(tmp_path, line, said):
+    """The line runs again with both answers, and the first question is not
+    asked in that run, its consent kept by the run before: its yes was the
+    second one's, whatever was typed to that."""
+    from runtime.host_app import build_workstation
+    root = tmp_path / "carts"
+    _command(root, "local.greet", ["http"])
+    _command(root, "local.other", ["http"])
+    ws = build_workstation(str(root))
+    app = ws.app("terminal")
+    app.open()
+    app.draw(0)
+    try:
+        run(app, line)
+        run(app, said[0])
+        if said[0] == "y" or ";" in line:
+            assert app.face.prompt() == "Open it? [y/N] "
+            run(app, said[1])
+        else:
+            said = ("n", "n")
+        assert app.face.prompt() == "$ "
+        assert (ws.consent.get("local.greet") is not None) == (said[0] == "y")
+        assert (ws.consent.get("local.other") is not None) == (said[1] == "y")
+        assert ("ran two" in plain(app)) == (said[1] == "y")
+    finally:
+        app.close_session()
+
+
 def test_tab_completes_a_command_and_a_path(term, tmp_path):
     ws, app = term
     f = app.face
@@ -247,6 +278,39 @@ def test_pkg_asks_the_console_s_password_unseen_and_its_install_question_at_the_
         assert os.path.exists(ws.carts_root + "/snake.moy/manifest.json")
         f.recall(-1)
         assert f.line() == "y" and f.prompt() == "$ "
+    finally:
+        app.close_session()
+
+
+@pytest.mark.parametrize("line", ["pkg install snake; pkg install tune", "pkg install snake tune"])
+def test_a_no_to_a_line_s_second_cart_installs_only_the_first(tmp_path, line):
+    from cart_store_fixtures import MemNet
+    from test_python_trust import _python_repo
+    from runtime import cart_index as ci, ssh_service
+    from runtime.host_app import build_workstation
+    ws = build_workstation(str(tmp_path / "carts"))
+    repo = _python_repo()
+    repo.add("tune", name="Tune", runtime="python", modules=(), moybyte={"permissions": ["prefs"]})
+    ci.save_sources(ws.carts_root, [repo.url("index.json")])
+    ws.cart_net = MemNet(repo.routes())
+    system = ssh_service.system_dir(ws)
+    os.makedirs(system, exist_ok=True)
+    with open(system + "/" + ssh_service.PASSWORD, "w") as f:
+        f.write(ssh_service.hashed("hunter22", "ab" * 16) + "\n")
+    app = ws.app("terminal")
+    app.open()
+    app.draw(0)
+    said = ["y", "n"]
+    try:
+        run(app, line)
+        for _ in range(6):
+            p = app.face.prompt()
+            if p == "$ ":
+                break
+            run(app, "hunter22" if "password" in p else said.pop(0))
+        assert app.face.prompt() == "$ " and said == [], plain(app)
+        assert os.path.exists(ws.carts_root + "/snake.moy/manifest.json"), plain(app)
+        assert not os.path.exists(ws.carts_root + "/tune.moy"), plain(app)
     finally:
         app.close_session()
 

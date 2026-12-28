@@ -178,6 +178,15 @@ def _cart(root, cid, kind, src, perms=(), req=()):
     (d / "main.py").write_text(src)
 
 
+def _asks(io):
+    """`io` as a session that asks questions (moy_sh.h's moy_sh_ask): the
+    lines typed, each for the question asked last, and the questions."""
+    typed, asked = [], []
+    io.ask = lambda prompt, secret, about: asked.append(about)
+    io.answer = lambda about: typed.pop(0) if typed and asked[-1] == about else (typed.clear() or None)
+    return typed, asked
+
+
 @pytest.fixture
 def console(tmp_path):
     from runtime.host_app import build_workstation
@@ -270,9 +279,7 @@ def test_a_yes_in_the_terminal_is_for_the_command_that_was_asked_about(console, 
     command's place by then is asked about again."""
     ws, door = console
     io, d = door()
-    answers, asked = [], []
-    io.ask = asked.append
-    io.answer = lambda: answers.pop(0) if answers else None
+    answers, asked = _asks(io)
     where = next(c for c in ws.carts.all if c.get("id") == "local.exits")["path"]
 
     def other():
@@ -306,23 +313,20 @@ def test_a_yes_in_the_terminal_is_for_the_command_that_was_asked_about(console, 
 
 
 @pytest.mark.first_run
-def test_two_sessions_questions_are_told_apart(console):
-    """One asked about the old command, the next about the new: the first
-    one's yes is not the second one's."""
+def test_an_old_yes_in_another_session_is_not_for_the_new_command(console):
+    """Two sessions ask about one command, another takes its place, and the
+    first one is asked again: the second one's yes is still for the old."""
     ws, door = console
-    io, d = door()
-    answers, asked = [], []
-    io.ask = asked.append
-    io.answer = lambda: answers.pop(0) if answers else None
-    call(d, "spawn", "0", "exits")
+    faces = []
+    for _ in range(2):
+        io, d = door()
+        faces.append((d,) + _asks(io))
+        call(d, "spawn", "0", "exits")
     ws.consent.forget("local.exits")
-    call(d, "spawn", "0", "exits")          # the other session
-    answers.append("y")                     # the first one's
-    call(d, "spawn", "0", "exits")
-    assert len(asked) == 3 and ws.consent.get("local.exits") is None
-    answers.append("n")
-    call(d, "spawn", "0", "exits")
-    assert len(asked) == 3 and ws.consent.get("local.exits") is None
+    for d, answers, asked in faces:
+        answers.append("y")
+        call(d, "spawn", "0", "exits")
+        assert len(asked) == 2 and ws.consent.get("local.exits") is None
 
 
 @pytest.mark.first_run

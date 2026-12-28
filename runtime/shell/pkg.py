@@ -575,8 +575,9 @@ KEEP_BYTES = 4096               # a cached index's bytes written in one step
 
 class Pkg:
     """The verbs over `inst` (the install role's server, bound, with `carts()`
-    the scanned shelf), writing to `out(text)` and `err(line)`. `ask(question)`
-    is a yes or no from the user (None: nobody to ask, a no) and
+    the scanned shelf), writing to `out(text)` and `err(line)`. `ask(question,
+    about)` is a yes or no from the user, `about` saying which question it is
+    (None: nobody to ask, a no), and
     `password(question)` the line they type, either ASKED where the
     terminal asks it as its prompt (the verb raises Asked, and its line runs
     again with the answer, the build that asked kept for it where `session`
@@ -831,7 +832,7 @@ class Pkg:
             text = _ci.as_text((yield from self._wait(_ci.licence_fetch(self._net(), c, ref))))
             self.out("%s needs %s, under this licence:\n\n%s\n" % (
                 c["name"], e["path"], text.rstrip("\n")))
-            ok = yes or (self.ask is not None and self.ask("Agree?"))
+            ok = yes or (self.ask is not None and self.ask("Agree?", json.dumps([c, e])))
             if ok is ASKED:
                 raise Asked()
             if not ok:
@@ -847,8 +848,8 @@ class Pkg:
             kept = None
         if kept is not None:
             _key, job, consented = kept
-            for _e in p["external"]:    # the licences' answers, given before the download
-                ok = yes or (self.ask is not None and self.ask("Agree?"))
+            for e in p["external"]:    # the licences' answers, given before the download
+                ok = yes or (self.ask is not None and self.ask("Agree?", json.dumps([c, e])))
                 if ok is ASKED:
                     _KEPT[self.session] = kept
                     raise Asked()
@@ -869,7 +870,7 @@ class Pkg:
                     if kept is None:
                         self.out("".join(ln + "\n" for ln in job.asking))
                     why = self._gate(job.asking)
-                    ok = why is None and (yes or (self.ask is not None and self.ask("Install?")))
+                    ok = why is None and (yes or (self.ask is not None and self.ask("Install?", key)))
                     if why is ASKED or ok is ASKED:
                         if self.session is not None:
                             _KEPT[self.session] = (key, job, consented)

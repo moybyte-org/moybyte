@@ -45,7 +45,9 @@ struct moy_sh {
     char *ask_line;
     char ask_prompt[MOY_SH_ASK_MAX];
     int ask_flags;                      // the question's MOY_SH_ASK_* flags
+    char *ask_about;                    // which question it is
     char *answers[MOY_SH_ANSWERS];      // zeroed when the line asks no more
+    char *abouts[MOY_SH_ANSWERS];       // the question each was typed to
     int nanswers;
     int next_answer;                    // the one moy_sh_answer gives next this run
     int asked;                          // asked during this run

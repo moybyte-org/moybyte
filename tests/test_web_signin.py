@@ -1255,13 +1255,13 @@ class _Asks:
     def __init__(self, typed, asked=0):
         self.typed, self.given, self.at = typed, asked, 0
 
-    def answer(self):
+    def answer(self, about):
         if self.at < self.given:
             self.at += 1
             return self.typed[self.at - 1]
         return None
 
-    def ask(self, prompt, secret=False):
+    def ask(self, prompt, secret=False, about=None):
         assert secret, prompt
         self.given += 1
         self.at = 0

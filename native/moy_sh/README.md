@@ -55,8 +55,8 @@ run while the console's frames go on.
 A command asks the user nothing over its stdin on an interactive face: it
 asks the session a QUESTION (`moy_sh_ask`, `moy_sh.h`). The question takes
 the prompt's place and ends the run; the next line typed is its answer, and
-the line that asked runs again, its answers handed back in the order they
-were typed (`moy_sh_answer`) until a run of it asks nothing more. A re-run
+the line that asked runs again, each answer handed back to the question it
+was typed to and to no other (`moy_sh_answer`) until a run of it asks nothing more. A re-run
 shows nothing of what it writes to the terminal until it takes its last
 answer, since the run before showed it, so a transcript holds each line once;
 when the question is over the host's `unask` tells the door (`unask JOB`),
