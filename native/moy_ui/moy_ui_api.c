@@ -3990,6 +3990,24 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
     }
 }
 
+// Whether R, its stops now cur[s0..s0+sn), lost one of its tail: one the last frame drew after
+// what is now R's last, which the move left in R's view. One the move took out of the view stands
+// in no frame's stops, and nothing lies where it was.
+static int tail_gone(const moy_ui_ctx_t *c, int s0, int sn) {
+    if (c->sh.in_id || c->sh.dlg) {
+        return 1;
+    }
+    const moy_ui_stop_t *p = &c->prev[c->fl.p0];
+    int j = c->fl.pn - 1, foot = r_foot(c);
+    for (; j >= 0 && (sn <= 0 || p[j].id != c->cur[s0 + sn - 1].id); j--) {
+        int y = p[j].b.y + c->sh.dy;
+        if (y < foot && y + p[j].b.h > c->sh.r.y) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // The open page is done (its nest closes, ui.end, the next page): what it
 // holds, for the next frame's plan -- the stops drawn in it and whether any
 // is one no shift may move: a stop ui.at placed, a table's or a part's
@@ -4015,7 +4033,7 @@ void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     int bad = 0, at = 0, owed = 0;
     for (int i = s0; i < c->n_cur; i++) {
         uint16_t f = c->cur[i].flags;
-        at |= (f & STOP_AT) != 0;
+        at |= (f & STOP_AT) && !c->cur[i].cut;      // (placed in the page's flow, it moves with it)
         if ((f & STOP_PIC) && !(f & STOP_GEN)) {
             bad |= !(f & STOP_GRID);
             owed = 1;
@@ -4024,7 +4042,7 @@ void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     if (mua_armed(c) && c->fl.stage == 1 && k->id == c->sh.id) {
         int cn = c->sh.in_id ? in_count(c, &c->cur[s0], sn) : sn;
         int pn = c->sh.in_id ? in_count(c, &c->prev[c->fl.p0], c->fl.pn) : c->fl.pn;
-        if (!c->fl.unlike && !c->fl.mute && cn < pn) {
+        if (!c->fl.unlike && !c->fl.mute && cn < pn && tail_gone(c, s0, sn)) {
             int y = sn > 0 ? c->cur[c->n_cur - 1].b.y + c->cur[c->n_cur - 1].b.h
                            : (c->sh.dlg ? c->page.y : c->sh.r.y);
             if (c->sh.dlg) {

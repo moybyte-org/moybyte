@@ -286,3 +286,50 @@ def test_a_card_whose_rows_scroll_keeps_its_plate(front, tmp_path):
     assert len(seen) == 3
     for _ in opened:
         pass
+
+
+def test_rows_of_split_cells_move_with_their_scroll_whatever_the_app_keeps(tmp_path):
+    """A list whose rows are splits, a heading and plain words after its last button: a scroll moves
+    their pixels and draws what comes into view alone, in an app of more states than the page shows."""
+    import ui_draw
+    opened = _open(tmp_path, "lua", True, text='''ui.app("Keys", { icon = "calc" })
+local keep = { n = 0 }
+for i = 1, 200 do keep["other" .. i] = i end
+local s = ui.state(keep)
+ui.action("go", "Go", function(i) s.n = tonumber(i) end, { takes = "arg" })
+ui.page("keys", function()
+  ui.split({ dir = "col", sizes = { 60, "1*" } }, function()
+    ui.group("", function() ui.label("Above the list {n}") end)
+    ui.scroll("list", function()
+      ui.group("Lamps", { look = "card" }, function()
+        for i = 1, 14 do
+          ui.split({ dir = "row", sizes = { "1*", 90 }, gap = 4, pad = 2 }, function()
+            ui.group("", function() ui.label("Lamp " .. i) end)
+            ui.group("", function() ui.button("go", { arg = tostring(i), label = "Move " .. i }) end)
+          end)
+        end
+      end)
+      ui.group("Words", { look = "card" }, function()
+        for i = 1, 16 do ui.info("Word " .. i, { value = tostring(i * 7) }) end
+      end)
+    end)
+  end)
+end, { title = "Keys" })
+''')
+    ws, drv = next(opened)
+    pl = ws.run.player
+    x, y, w, h = ws.wm.windows["desktop"].content_rect()
+    at = (x + w // 3, y + h * 3 // 4)
+    moved, seen = 0, set()
+    for pull in (-1, -1, -1, 1, 1):
+        for k in range(18):
+            drv.touch(*at) if not k else drv.touch_drag(at[0], at[1] + pull * 12 * k)
+            drv.frame(1 / 30)
+            moved += pl.face.change[8] and ui_draw.painted() == pl.face.change_f and pl.face.change[3] > 0
+            seen.add(_is_whole(ws, drv))
+        drv.touch_up()
+        ws.pointer.touched = False
+        _painted(ws, drv, 40)
+    assert moved > 60 and len(seen) > 60, (moved, len(seen))
+    for _ in opened:
+        pass
