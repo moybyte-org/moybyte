@@ -112,6 +112,10 @@ typedef struct {
     uint8_t ri, rn, shifting, again, stand, kept;
     uint8_t drew_over;                  // the last pass drew something over its page
     uint8_t within;                     // the frame begun last draws in its region alone (moy_ui_api_host_within)
+    uint8_t turns;                      // the full screen's buffers in turn, each this host's page (0: not so)
+    uint8_t rounds;                     // the frames in a row that changed box `round` alone...
+    int16_t round[4];
+    int32_t round1;                     // ...the last of them, its number + 1
     int16_t spot[4];                    // all the frame begun last draws (moy_ui_api_host_spot), w 0 none
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
@@ -2335,13 +2339,15 @@ int moy_ui_api_calm(const moy_ui_ctx_t *c);
 // where what it does isn't a stop's alone (a key, a scroll, a dialog, a popover, a tooltip, an
 // owed frame).
 int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]);
-// Whether the frame begun last is a shift frame, its scroll's pixels moved: the look and the
-// picture under it are the last frame's.
+// Whether the frame begun last is a shift frame, or a rows frame of its page (a scroll that moves
+// nothing): the look and the picture under it are the last frame's.
 int moy_ui_api_shifts(const moy_ui_ctx_t *c);
-// Whether a scroll is all the frame begun last took, on a canvas that kept its page
-// (moy_ui_api_host_kept), and a shift frame's: `box` then holds every pixel it changes of a page
-// that shows what it did (R, which its rows, its thumb and its fades lie in).
-int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box);
+// Whether a scroll, or a finger that moves nothing, is all the frame begun last took, and its
+// canvas holds the page outside it: one that kept its page (moy_ui_api_host_kept), or the full
+// screen's buffers in turn, once each was drawn since anything else moved. `box` then holds every
+// pixel it changes of a page that shows what it did (R, which its rows, its thumb and its fades
+// lie in). Asked once a frame.
+int moy_ui_api_scrolled(moy_ui_ctx_t *c, moy_ui_box_t *box);
 // The frame begun last draws none of its page (its buffers hold it as the
 // last frame drew it): where no pass of the frame draws it after all, the
 // stops, the captions and the kept state the frame before left stand into
@@ -2356,7 +2362,7 @@ void moy_ui_api_host_kept(moy_ui_ctx_t *c);
 // On such a canvas the frame begun last draws inside `r` (x, y, w, h) alone: what it changed
 // (moy_ui_api_change_box).
 void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]);
-// On such a canvas the frame begun last draws in the region it scrolls alone (moy_ui_api_scrolled).
+// The frame begun last draws in the region it scrolls alone (moy_ui_api_scrolled).
 void moy_ui_api_host_within(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.

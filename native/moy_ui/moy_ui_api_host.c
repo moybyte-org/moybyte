@@ -316,6 +316,20 @@ static void host_move(int32_t *hp, int x, int y, int w, int h, int dy) {
     m[4] = dy;
 }
 
+// `k` where a full screen's `k` buffers in turn each hold a paint of this host's, frame f to be
+// painted on the oldest, with nothing over any; else 0.
+static int host_turns(const moy_ui_host_t *h, int f, int k) {
+    if (host_held(h, f, k) < 0) {
+        return 0;
+    }
+    for (int b = 0; b < k; b++) {
+        if (h->over_on[host_slot(h, b)]) {
+            return 0;
+        }
+    }
+    return k;
+}
+
 // The copy of (x0, y0)-(x1, y1) unmoved, where it holds any pixel.
 static void host_move_rect(int32_t *hp, int ox, int oy, int x0, int y0, int x1, int y1) {
     if (x1 > x0 && y1 > y0) {
@@ -470,6 +484,7 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
     h->mv_dy = 0;
     hp[MOY_UI_HP_N] = 0;
     int got = host_plan(c, pf, hp);
+    h->turns = (uint8_t)((got & MOY_UI_HB_SHIFT) && !pf[MOY_UI_PF_WIN] ? host_turns(h, f, hp[MOY_UI_HP_RETAINED]) : 0);
     // this frame's paint
     int i = h->ri + 1 >= MOY_UI_HOST_RING ? 0 : h->ri + 1;
     h->ri = (uint8_t)i;
@@ -586,15 +601,24 @@ int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]) {
 }
 
 int moy_ui_api_shifts(const moy_ui_ctx_t *c) {
-    return c->fl.on && !c->sh.dlg && c->sh.plan != MOY_UI_SHIFT_NONE && (c->sh.dy || c->sh.in_dy);
+    return c->fl.on && !c->sh.dlg && c->sh.plan != MOY_UI_SHIFT_NONE;
 }
 
-int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box) {
-    if (!c->host.kept || !moy_ui_api_shifts(c) || !quiet(c)) {
+int moy_ui_api_scrolled(moy_ui_ctx_t *c, moy_ui_box_t *box) {
+    moy_ui_host_t *h = &c->host;
+    if ((!h->kept && !h->turns) || !moy_ui_api_shifts(c) || !quiet(c)) {
         return 0;
     }
     *box = c->sh.r;
-    return 1;
+    if (h->kept) {
+        return 1;
+    }
+    const int16_t r[4] = {box->x, box->y, box->w, box->h};
+    int on = h->round1 == h->began1 - 1 && memcmp(r, h->round, sizeof(r)) == 0;
+    h->rounds = (uint8_t)(!on ? 1 : h->rounds < h->turns ? h->rounds + 1 : h->rounds);
+    h->round1 = h->began1;
+    memcpy(h->round, r, sizeof(r));
+    return h->rounds >= h->turns;
 }
 
 // The frame begun last let its page stand and no pass of it drew the page:
