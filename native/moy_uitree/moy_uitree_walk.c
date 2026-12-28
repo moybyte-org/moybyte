@@ -1873,13 +1873,14 @@ static int pic_held(uit_t *e, int k, int model, int row, uint32_t *a, uint32_t *
 // whether the card is focused (its tile lifted, larger than the others').
 static void pic_draw(uit_t *e, moy_ui_ctx_t *c, int k, uint32_t a, uint32_t n, const int32_t out[5])
 {
+    moy_ui_api_cards_pieced(c);
     if (!n || out[2] <= 0)
         return;
     int32_t room = e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0;
-    int32_t r[12] = {out[0], out[1], out[2], out[3], e->rect[0], e->rect[1], e->rect[2], room,
+    const int32_t in[4] = {e->rect[0], e->rect[1], e->rect[2], room};
+    int32_t r[12] = {out[0], out[1], out[2], out[3], in[0], in[1], in[2], in[3],
                      (out[4] & MOY_UI_ST_FOCUS) != 0, 0, 0, 0};
-    moy_ui_api_card_clip(c, r + 4);
-    if (r[6] > 0 && r[7] > 0)
+    for (int i = 0; (i = moy_ui_api_card_piece(c, i, r + 4)) > 0; memcpy(r + 4, in, sizeof in))
         e->pic_fn(e->pic_ud, k, e->scratch.p + a, n, r);
 }
 
@@ -1906,8 +1907,9 @@ static void draw_card(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     if ((out[4] & MOY_UI_ST_FOCUS) && out[2] > 0 && twin_on(e, k, model, row)) {
         // the menu button over its picture, as clipped
         int32_t q[4] = {e->rect[0], e->rect[1], e->rect[2], e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0};
-        moy_ui_api_card_clip(c, q);
-        moy_ui_api_tile_twin(c, s, out, q);
+        const int32_t in[4] = {q[0], q[1], q[2], q[3]};
+        for (int i = 0; (i = moy_ui_api_card_piece(c, i, q)) > 0; memcpy(q, in, sizeof in))
+            moy_ui_api_tile_twin(c, s, out, q);
     }
     if ((out[4] & 2) && N->act >= 0 && uit_act_can(e, N->act, model, row))
         fire(e, N->act, k, model, row, NULL);
@@ -9280,7 +9282,8 @@ ids:;
     uit_buf_free(&hb);
     // (a page lays out by what its frame before measured: one that shows a change is drawn once more)
     uit_pics_framed(e, !c->host.spot[2] && (!c->fl.on || !c->fl.stage || c->sh.plan == MOY_UI_SHIFT_NONE
-                                            || c->sh.dy || c->sh.in_dy));
+                                            || c->sh.dy || c->sh.in_dy),
+                    c->fl.on && c->fl.stage && c->sh.plan != MOY_UI_SHIFT_NONE ? &c->sh.r : NULL);
     uint32_t sum = still_sum(e);
     e->still_ok = !owe && sum == e->still_ver && !c->owed;
     e->still_ver = sum;
@@ -9425,7 +9428,7 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
         clip_to(e, s, r);
         return CUT_PART;
     }
-    if (e->spotted)
+    if (e->spotted && !moy_ui_api_shift_over(c, e->spot))
         moy_ui_api_shift_break(c);      // where they lie, its regions' rows would not reach
     e->as_was = moy_ui_api_shifts(c) && shows_same(e, x, y, w, h, flags, fs, input);
     if (!e->as_was || !moy_ui_api_scrolled(c, &b))

@@ -39,6 +39,29 @@ void moy_ui_api_shift_break(moy_ui_ctx_t *c) {
     c->fl.on = 0;
 }
 
+int moy_ui_api_shift_over(moy_ui_ctx_t *c, const int16_t b[4]) {
+    rc_t q = {b[0], b[1], b[2], b[3]}, r = mua_rc_of(c->sh.r);
+    if (!c->fl.on || c->sh.plan == MOY_UI_SHIFT_NONE || c->sh.in_id || c->sh.dlg || q.x0 < r.x0
+        || q.x1 > r.x1 || q.y0 < r.y0 || q.y1 > r.y1) {
+        return 0;
+    }
+    q.y0 += c->sh.dy;
+    q.y1 += c->sh.dy;
+    if (!mua_rc_cut(&q, r)) {
+        return 1;                           // the move took it out of the region
+    }
+    if (c->fl.early) {
+        mua_floor_add(c, q, 1);
+    }
+    if (c->sh.over.w > 0) {
+        rc_t o = mua_rc_of(c->sh.over);
+        q = (rc_t){q.x0 < o.x0 ? q.x0 : o.x0, q.y0 < o.y0 ? q.y0 : o.y0, q.x1 > o.x1 ? q.x1 : o.x1,
+                   q.y1 > o.y1 ? q.y1 : o.y1};
+    }
+    c->sh.over = mua_box_of(q);
+    return 1;
+}
+
 int moy_ui_api_floor(const moy_ui_ctx_t *c, int32_t *out, int cap) {
     if (!c->fl.on || c->fl.stage == 0) {
         return -1;
@@ -581,6 +604,7 @@ static void host_stood(moy_ui_ctx_t *c) {
     c->n_cur = c->n_prev;
     memcpy(c->cap_cur, c->cap_prev, c->n_cap_prev * sizeof(moy_ui_cap_t));
     c->n_cap_cur = c->n_cap_prev;
+    c->pieced |= c->pieced >> 1;
     memcpy(c->bey_ids, c->bey_was, sizeof(c->bey_ids));
     c->twin_cur = c->twin_prev;
     for (int i = 0; i < mua_kept_n(c); i++) {
@@ -725,6 +749,29 @@ int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]) {
         out[4] = out[5] = 0, out[6] = out[7] = INT16_MAX;
     }
     return 1;
+}
+
+void moy_ui_api_cards_pieced(moy_ui_ctx_t *c) {
+    c->pieced |= 1;
+}
+
+int moy_ui_api_card_piece(const moy_ui_ctx_t *c, int i, int32_t r[4]) {
+    if (!mua_armed(c) || c->fl.stage != 1
+        || !mua_rc_meets(mua_rc_of(c->fin_content), mua_rc_of(c->sh.r))) {
+        return i == 0 && moy_ui_api_card_clip(c, r) && r[2] > 0 && r[3] > 0;
+    }
+    rc_t q = {r[0], r[1], r[0] + r[2], r[1] + r[3]};
+    if (!mua_rc_cut(&q, mua_rc_of(c->page))) {
+        return 0;
+    }
+    for (; i < c->fl.n; i++) {
+        rc_t f = q;
+        if (mua_rc_cut(&f, mua_rc_of(c->fl.box[i]))) {
+            r[0] = f.x0, r[1] = f.y0, r[2] = f.x1 - f.x0, r[3] = f.y1 - f.y0;
+            return i + 1;
+        }
+    }
+    return 0;
 }
 
 int moy_ui_api_card_clip(const moy_ui_ctx_t *c, int32_t r[4]) {

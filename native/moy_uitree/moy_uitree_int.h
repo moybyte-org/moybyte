@@ -626,8 +626,9 @@ void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ..
 void uit_pics_free(uit_t *e);
 void uit_pics_frame(uit_t *e);
 // The frame drew: a picture it drew no place of shows at none (`whole`: it drew the page whole, or
-// moved some of it), or where the frame before had it.
-void uit_pics_framed(uit_t *e, int whole);
+// moved some of it), or where the frame before had it. `in`: the region whose pixels it moved,
+// NULL none: a picture it drew a piece of there shows in all of it.
+void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_repr_of(uit_buf_t *b, const char *s, size_t n, int unseen);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);
