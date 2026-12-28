@@ -663,7 +663,13 @@ local function home_body(taken)
             if #head > 2 then parts[#parts + 1] = "1*" end
             ui.split({ dir = "col", sizes = parts, gap = 0, pad = 0 }, function()
                 bar("home")
-                if taken then strip() end
+                if taken then               -- in from the glass's edges, as what stands on the scene is
+                    ui.split({ dir = "row", sizes = { OPEN, "1*", OPEN }, gap = 0, pad = 0 }, function()
+                        ui.label("")
+                        strip()
+                        ui.label("")
+                    end)
+                end
                 if #head > 2 then stand(#head > 3 and head or head[3], w, tall - NAV - (taken and STRIP or 0), 0) end
             end)
         end)
