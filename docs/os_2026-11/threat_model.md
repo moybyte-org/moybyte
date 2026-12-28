@@ -231,8 +231,10 @@ program left running from a terminal or a Python cart (§2), can call that yes
 itself; and the home itself lets any of its users control every device, and an
 app make a long-lived token of its own there, which signing out here does not
 end. The console takes no administrator's account; a token somebody types is an
-app's own business, and Moy Home asks the home whose it is, refuses an
-administrator's, and says so once of one it was given before it asked.
+app's own business. Moy Home asks the home whose it is, at once or, where the
+home's WebSocket doesn't answer, as soon as it does, and refuses an
+administrator's; of one it was given before it asked it says so once. It can
+end no typed token at the home, and tells the person to.
 
 Whose sign-in it is hangs on the scripts a process loads
 (`native/moy_net/moy_proof.h`): the loaders hash the bytes they run, and the

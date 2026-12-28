@@ -20,7 +20,7 @@ from test_moyhome_pages import GEAR, H_, SETUP, W_, Hand, _make_home, _title, _u
 from ws_helpers import no_unlock_banner  # noqa: F401 -- a fixture
 
 CART = Path(__file__).parent / "fixtures" / "apps" / "moyhome.moy"
-ADDRESS, TOKEN = (W_ - 60, 263), (W_ - 190, 330)
+ADDRESS, TOKEN = (W_ // 2, 435), (W_ // 2, 398)
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
@@ -95,7 +95,7 @@ class Signing(Hand):
 
     def to_the_code(self):
         self.typed(ADDRESS, self.home.url[len("http://"):])
-        self.tap(W_ // 2, 335)              # Sign in to Home Assistant
+        self.tap(W_ // 2, 592)              # Sign in to Home Assistant
         self.step("phone")
 
     def by_phone(self, yes=True):
@@ -108,9 +108,9 @@ class Signing(Hand):
 
     def by_token(self):
         self.typed(ADDRESS, self.home.url[len("http://"):])
-        self.tap(W_ // 2, 420)              # Type a token instead
+        self.tap(W_ // 2, 676)              # I have an access token
         self.typed(TOKEN, self.home.token)
-        self.tap(W_ // 2, 461)              # Connect
+        self.tap(W_ // 2, 605)              # Connect
 
 
 @pytest.fixture
@@ -154,7 +154,7 @@ def test_a_no_on_the_glass_leaves_the_setup_as_it_was(a):
     _until(a, lambda: not a.home.kept)      # taken back
     a.frames(60)
     assert _title() == "Moy Home" and a.says().endswith("sign") and not _asked(a, "/api")
-    a.tap(W_ // 2, 335)                     # again at once
+    a.tap(W_ // 2, 403)                     # again at once
     a.frames(5)
     assert "can't sign you in right now" in a.says()
 
@@ -203,12 +203,88 @@ def test_an_administrators_token_is_refused_with_the_reason(a):
     a.home.user["is_admin"] = True
     a.by_token()
     _until(a, lambda: "admin account" in a.says())
-    assert _title() == "Moy Home" and a.says().endswith("typing") and not _kept(a)
+    assert _title() == "Moy Home" and a.says().endswith("sign") and not _kept(a)
+    assert "still works in Home Assistant" in a.value("home_now().shown.behind")
     a.home.user["is_admin"] = False
+    a.frames(200)                           # a badge stands over it
+    a.tap(W_ // 2, 768)                     # I have an access token, below what it was told
     a.typed(TOKEN, a.home.token)
-    a.tap(W_ // 2, 553)                     # below what it was told
+    a.tap(W_ // 2, 605)
     _until(a, lambda: _title() == "Your home")
-    assert _kept(a)
+    assert _kept(a) and a.value("home_now().shown.behind") == ""
+
+
+def test_an_administrators_token_is_refused_once_the_home_can_be_asked(a):
+    """The line never came up while Setup waited, so the token went on, unasked."""
+    a.home.user["is_admin"] = True
+    a.home.line = None
+    a.by_token()
+    _until(a, lambda: _title() == "Your home", 40)
+    _make_home(a)
+    a.tap(1126, H_ - 60)
+    _until(a, lambda: a.says().startswith("ok"), 30)
+    a.frames(60)
+    assert _title() == "Home" and _kept(a)
+    a.home.line = "whole"
+    _until(a, lambda: _title() == "Moy Home", 90)
+    assert "admin account" in a.says() and not _kept(a)
+
+
+def test_an_administrators_token_is_asked_about_after_the_app_was_left(a):
+    a.home.user["is_admin"] = True
+    a.home.slow = 1
+    a.by_token()
+    a.ws.spine.exit_to_caller()
+    a.home.slow = 0
+    a.frames(5)
+    a.ws.home.launch_named("Moy Home")
+    _until(a, lambda: a.says().endswith("typed"))
+    a.tap(W_ // 2, 325)                     # Connect
+    _until(a, lambda: "admin account" in a.says(), 30)
+    assert _title() == "Moy Home" and not _kept(a)
+
+
+def test_a_token_the_console_cannot_forget_is_said(a, monkeypatch):
+    a.home.user["is_admin"] = True
+    put = moy_http.vault_set
+    monkeypatch.setattr(moy_http, "vault_set", lambda *w: put(*w) if w[-1] else -28)
+    a.by_token()
+    _until(a, lambda: "admin account" in a.says())
+    assert "couldn't forget" in a.value("home_now().shown.behind") and _kept(a)
+
+
+def test_a_sign_in_over_a_typed_token_says_the_token_still_works(a):
+    a.by_token()
+    _until(a, lambda: _title() == "Your home")
+    a.ws.run.player.face.back()
+    a.frames(10)
+    a.tap(W_ // 2, 409)                     # Sign in with your phone instead
+    a.step("phone")
+    a.beside(Phone().sign_in, a.ws.signin.url())
+    a.step("yes")
+    a.press("yes")
+    a.step("over")
+    a.press("leave")
+    _until(a, lambda: _title() == "Your home")
+    assert "still works in Home Assistant" in a.value("home_now().shown.behind")
+    _make_home(a)
+    assert a.value("home_now().shown.behind") == ""
+
+
+def test_a_no_after_sign_in_again_says_this_screen_is_not_signed_in(a):
+    _home_by_phone(a)
+    a.tap(*GEAR)
+    a.tap(*SETUP)
+    assert a.says().endswith("signed")
+    a.tap(W_ // 2, 409)                     # Sign in again
+    a.step("phone")
+    a.beside(Phone().sign_in, a.ws.signin.url())
+    a.step("yes")
+    a.press("no")
+    a.step("over")
+    a.press("leave")
+    _until(a, lambda: a.says().endswith("sign"))
+    assert "This screen isn't signed in. Sign in again." in a.says() and _title() == "Moy Home"
 
 
 def test_a_typed_token_that_works_already_goes_on_and_is_told_once(tmp_path, monkeypatch):

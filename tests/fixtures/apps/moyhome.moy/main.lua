@@ -26,7 +26,7 @@ ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      lost = "No connection to your home. Trying again.",
                      wifi = "This console has no Wi-Fi. Trying again.",
-                     refused = "Your home no longer takes this screen's token.",
+                     refused = "Your home no longer takes this screen's token. Open Setup and sign in.",
                      out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." })
 ui.labels("LIGHT", { day = "Day", night = "Night", hour = "By hour" })
 local STATE = {
@@ -41,6 +41,7 @@ local STATE = {
     moving = true, painted = false, -- whether it moves, and whether the look has one
     looks = ui.model { key = "id", id = "", name = "", says = "", pic = ui.IMAGE }, worn = "",
     light = ui.enum("day", "night", "hour", { init = "hour" }),
+    behind = "",                    -- a token that still works at the home, told once
     link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", "out", { init = "setup" }),
     roam = false,                   -- on one of the three places, nothing over it
     -- asking
@@ -347,6 +348,7 @@ NAV, EDGE, KEYS = 40, 8, 0                   -- the bar with its air, the page's
 
 -- A wall's screen has room round its parts, a small one none to give.
 local function airy(w, h)
+    LARGE = not ui.sys.desk and math.min(w, h) >= 700
     local much = math.min(w, h) // FS >= 340
     GAP, PAD = much and 12 or 8, much and 16 or 8
     local two = ui.sys.desk and FS == 1     -- a finger's size there is twice, the text is not
@@ -363,6 +365,7 @@ end
 -- All spacing here is in pixels at 1x. The toolkit's is on a desk two pixels a step, whatever the
 -- text size.
 STEP = 1
+LARGE = false                       -- a ten-inch panel's glass, read from standing
 for _, kind in ipairs({ "split", "grid", "group", "row", "panes" }) do
     local made = ui[kind]
     ui[kind] = function(...)
@@ -1637,22 +1640,45 @@ end
 
 local waits, was_let                    -- a sign-in the person was sent to; how it stood
 local shut_out, tried, renews           -- since when the home refused one; tried again since; the console makes it new
-local typed_new = false                 -- a token nobody asked about yet
-local admin = "ask"                     -- whether a token typed long ago is an administrator's: "ask", "asked", "tell"
+local let_was                           -- how the sign-in stood when last looked at
+local admin, asked_at = "ask", 0        -- whether a typed token is an administrator's: "ask", "asked", "tell"
+local NOT_SIGNED = "This screen isn't signed in. Sign in again."
+local had_typed = false                 -- a typed token was in use as the sign-in began
 local ADMIN = "That's an admin account. This screen needs a normal one. In Home Assistant, open Settings, then "
     .. "People, and add a person for this screen who can log in, with Administrator turned off."
 local function offered()
     local is = let_in()
     s.offer = (is == WORKS or is == RENEWED) and "signed" or moybyte.secret_has("home") == 1 and "typed" or "sign"
 end
+-- A typed token stays good at the home when this screen has no more use for it.
+local OLD = "The token you typed before still works in Home Assistant. Delete it there: your profile, then Security."
+-- `unasked` in the prefs is a typed token nobody was asked about yet: it stands from before the token
+-- is kept until the home has said whose it is, over a line that comes late and a start in between.
+local function turned_away()
+    local gone = moybyte.secret_set("home", s.address, "")
+    if gone then prefs.set("unasked", false) end
+    if src then src:close() end
+    src, s.link, s.trouble = nil, "setup", ADMIN
+    s.behind = gone and OLD or "This console couldn't forget the token you typed. Delete it in Home Assistant: your "
+        .. "profile, then Security."
+    offered()
+end
 -- The console makes a sign-in new that the home's line refused. The home counts what it refused and
 -- shuts an address out, so one that isn't new is tried a second time after five minutes.
 local function let_in_again()
     local is = let_in()
+    if let_was and is ~= let_was and s.offer ~= "typing" then
+        local had = s.offer
+        offered()
+        if had == "signed" and s.offer == "sign" then s.trouble = NOT_SIGNED end
+    end
+    let_was = is
     if waits then
         if is == WORKS and was_let ~= WORKS then
             waits = nil
+            prefs.set("unasked", false)
             offered()
+            if had_typed then s.behind, had_typed = OLD, false end
             find_home()
         elseif is ~= WORKS then
             was_let = is
@@ -1673,13 +1699,27 @@ local function let_in_again()
     if is == WORKS then renews = false end
     return (is == OUT or is == ENDED) and "out" or src.link == "refused" and "lost" or nil
 end
--- Told once: the token was typed when nobody asked whose it is.
+-- Whose a typed token is, asked once the home's line is up. One typed before anybody asked is told
+-- once and stays; an administrator's that Setup couldn't ask about goes.
 local function admin_said()
-    if admin == "ask" and s.link == "ok" and s.offer == "typed" then
+    if s.link ~= "ok" or not s.roam or s.offer ~= "typed" and admin ~= "tell" then return end      -- (Setup asks for itself)
+    if prefs.get("unasked") then
+        local now = moybyte.clock()
+        if not (src and src.line and src.line.up) or now - asked_at < 60 and asked_at > 0 then return end
+        asked_at = now
+        src:who(function(user)
+            if not user or not prefs.get("unasked") then return end
+            if not is_admin(user) then return prefs.set("unasked", false) end
+            turned_away()
+            open_page = nil
+            go("home")
+            ui.push("setup")
+        end)
+    elseif admin == "ask" then
         admin = "asked"
         if prefs.get("admin_told") then return end
         src:who(function(user) if user and is_admin(user) then admin = "tell" end end)
-    elseif admin == "tell" and s.roam then
+    elseif admin == "tell" then
         admin = "asked"
         prefs.set("admin_told", true)
         open("admin")
@@ -1689,14 +1729,12 @@ end
 local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning" }
 -- As the console asks at a sign-in: whoever isn't plainly said to be none is one.
 function is_admin(user) return user.is_admin ~= false or user.is_owner == true end
-local function looked(list, why)
-    if list and typed_new then          -- it works; whose is it?
-        typed_new = false
+local function looked(list, why, told)
+    if list and not told and not signed and prefs.get("unasked") then       -- it works; whose is it?
         return src:who(function(user)
-            if not (user and is_admin(user)) then return looked(list) end
-            moybyte.secret_set("home", s.address, "")
-            src:close()
-            src, s.link, s.trouble = nil, "setup", ADMIN
+            if user and is_admin(user) then return turned_away() end
+            if user then prefs.set("unasked", false) end
+            looked(list, nil, true)
         end)
     end
     if not list then
@@ -1741,11 +1779,13 @@ local function looked(list, why)
     s.talkers:set(talkers)
     s.trouble = ""
     prefs.set("address", s.address)
+    offered()
     ui.push("found")
 end
 
 local function tidy()
     s.address, s.trouble = s.address:gsub("%s", ""):gsub("/+$", ""), ""
+    s.fresh = false
     if prefs.get("things") == nil then prefs.set("address", s.address) end   -- there again if this place is left to choose a network
 end
 function find_home()
@@ -1753,34 +1793,48 @@ function find_home()
     s.link = "start"
     src:look(looked)
 end
-ui.action("connect", "Connect", function()
+local function look_again()
     waits = nil
     tidy()
-    if s.offer == "typing" then
+    if s.offer ~= "typing" then
+        offered()
+        if s.offer == "sign" then
+            s.trouble = NOT_SIGNED
+            return
+        end
+    else
         if s.token == "" then
             s.trouble = "Type the token first."
             return
         end
+        local was = prefs.get("unasked")
+        prefs.set("unasked", true)
         local kept, why = moybyte.secret_set("home", s.address, "Authorization: Bearer " .. s.token)
         s.token = ""
         if not kept then
+            prefs.set("unasked", was)
             s.trouble = why == "BAD" and "That address or token can't be used."
                 or why == "DENIED" and "This screen has a sign-in. End it first in the console's Settings, under App permissions."
                 or "This console can't keep the token."
             return
         end
-        typed_new = true
+        prefs.set("admin_told", false)
+        admin, asked_at, s.behind = "ask", 0, ""
     end
     find_home()
-end, { icon = "check", when = "address", off = "grey" })
+end
+ui.action("connect", "Connect", look_again, { icon = "check", when = "address", off = "grey" })
+ui.action("look_again", "Look for my things again", look_again, { icon = "check", when = "address", off = "grey" })
 -- The console's own page takes the glass, and `let_in_again` sees what became of it.
 local function sign_in()
     tidy()
     was_let = let_in()
+    local typed = s.offer == "typed" and not (src and src.link == "refused")
+        or s.offer == "typing" and was_let == OUT and moybyte.secret_has("home") == 1
     local up, why = moybyte.sign_in("home", s.address)
     waits = up == 1
     if waits then
-        typed_new = false
+        had_typed = typed
     elseif why == "DENIED" then
         s.trouble = "Moy Home may not ask you to sign in. Allow it in the console's Settings, under App permissions."
     elseif why == "BAD" then
@@ -1792,8 +1846,11 @@ end
 ui.action("sign_in", "Sign in to Home Assistant", sign_in, { icon = "home", when = "address", off = "grey" })
 ui.action("sign_again", "Sign in again", sign_in, { when = "address", off = "grey" })
 ui.action("sign_instead", "Sign in with your phone instead", sign_in, { when = "address", off = "grey" })
-local function type_one() s.offer, s.trouble = "typing", "" end
-ui.action("type_token", "Type a token instead", type_one)
+local function type_one()
+    s.offer, s.trouble, s.behind = "typing", "", ""
+    ui.focus("token")
+end
+ui.action("type_token", "I have an access token", type_one)
 ui.action("type_another", "Type another token", type_one)
 ui.action("no_token", "Sign in with your phone instead", function()
     s.token, s.trouble = "", ""
@@ -1840,6 +1897,7 @@ ui.action("talker_is", "Choose", function(row)
     s.talker = row.id
 end, { takes = "row" })
 ui.action("found_done", "Make my home", function()
+    s.behind = ""
     prefs.set("talker", s.talker ~= "-" and s.talker or false)
     keep_things()
     news, s.news = nil, ""
@@ -1859,46 +1917,72 @@ ui.action("found_done", "Make my home", function()
     end
 end, { icon = "home" })
 
--- Both pages' things stand a finger high, and their words can be read from standing.
+-- The setup's things stand a finger high. On a big glass its words are read from standing, as the
+-- console's own sign-in pages are: a bold title, and the rest plain.
+local function asked(...)           -- a step of the setup: what to read and what to press, in turn
+    local parts = { ... }
+    ui.group("", { pad = GAP, gap = LARGE and GAP or GAP // 2 }, function() for _, part in ipairs(parts) do part() end end)
+end
+local function to_read(build, shown)
+    return function() ui.group("", { size = LARGE and "large" or nil, gap = GAP, shown = shown }, build) end
+end
+local function to_press(build, shown)
+    return function() ui.group("", { size = "large", gap = GAP, shown = shown }, build) end
+end
+local function headed(text)
+    ui.label(text, LARGE and { face = "display", scale = 4, wrap = "word", lines = 3 }
+                   or { face = "title", wrap = "word", lines = 3 })
+end
+local function said(text, p)
+    p = p or {}
+    p.wrap, p.lines = "word", 8
+    if LARGE then p.face, p.scale = "caption", 3 end
+    ui.label(text, p)
+end
+
 ui.page("setup", function()
-    ui.group("", { size = "large", pad = GAP, gap = GAP, shown = "fresh" }, function()
-        ui.label("Moy Home needs Home Assistant, a free program that runs a smart home from a small computer in your "
-                 .. "house.", { wrap = "word", lines = 4 })
-        ui.label("Don't have it? home-assistant.io says how to start.", { wrap = "word", lines = 2, tone = "dim" })
-    end)
-    ui.group("Your Home Assistant", { look = "card", size = "large", pad = GAP }, function()
-        ui.field("address", { label = "Address", max = 96, hint = "http://192.168.1.5:8123" })
-        ui.field("token", { label = "Token", max = 400, secret = true, hint = "Long-lived access token", shown = "offer=typing" })
-    end)
-    ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
-        ui.label("With this token the app can reach everything in Home Assistant, locks and garage doors too.",
-                 { wrap = "word", lines = 3, icon = "warn", shown = "offer=typing" })
-        ui.label("{trouble}", { wrap = "word", lines = 6, tone = "danger", shown = "trouble" })
+    asked(to_read(function()
+        headed("Connect to Home Assistant")
+        said("Moy Home shows and controls your smart home. It needs Home Assistant, a free program that runs on a "
+             .. "small computer in your house.", { shown = "fresh && offer!=typing" })
+        said("Don't have it? home-assistant.io says how to start.", { tone = "dim", shown = "fresh && offer!=typing" })
+        said("Address of your Home Assistant")
+    end),
+    to_press(function()
+        ui.field("address", { max = 96, hint = "http://192.168.1.5:8123" })
+    end),
+    to_read(function()
+        said("The address you type in a browser to open Home Assistant.", { tone = "dim" })
+    end, "offer=sign"),
+    to_read(function()
+        said("Token")
+    end, "offer=typing"),
+    to_press(function()
+        ui.field("token", { max = 400, secret = true, hint = "Long-lived access token" })
+    end, "offer=typing"),
+    to_read(function()
+        said("With this token the app can reach everything in Home Assistant, locks and garage doors too.",
+             { icon = "warn", shown = "offer=typing && !trouble" })
+        said("{trouble}", { tone = "danger", shown = "trouble" })
+        said("{behind}", { tone = "dim", shown = "behind" })
+    end, "offer=typing || trouble || behind"),
+    to_press(function()
         ui.button("sign_in", { kind = "primary", shown = "offer=sign" })
-        ui.button("connect", { kind = "primary", shown = "offer!=sign" })
+        ui.button("look_again", { kind = "primary", shown = "offer=signed" })
+        ui.button("connect", { kind = "primary", shown = "offer=typed || offer=typing" })
         ui.button("sign_again", { shown = "offer=signed" })
         ui.button("sign_instead", { shown = "offer=typed" })
-        ui.button("type_token", { shown = "offer=sign" })
         ui.button("type_another", { shown = "offer=typed" })
         ui.button("no_token", { shown = "offer=typing" })
-        ui.label("Looking for your things\u{2026}", { shown = "link=start" })
-        ui.label("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
-                 { wrap = "word", lines = 3, icon = "timer", shown = "no_zone" })
-        ui.label("Make an account for this screen alone: in Home Assistant, open Settings, then People, and leave "
-                 .. "Administrator off.", { wrap = "word", lines = 4, tone = "dim" })
-        ui.label("Then sign in with your phone: this screen shows a code to scan. Your password stays on the phone.",
-                 { wrap = "word", lines = 4, tone = "dim", shown = "offer!=typing" })
-        ui.label("Sign in with that account in a browser, open its profile, then Security, and create a long-lived "
-                 .. "access token. It stays on this console and is never shown again.",
-                 { wrap = "word", lines = 5, tone = "dim", shown = "offer=typing" })
-        for _, line in ipairs({
-            "Moy Home shows temperatures, the weather, lights and speakers. It only changes the lights and speakers "
-            .. "you pick.",
-            "It can warn of water, smoke and gas if you have sensors for them. That never replaces a real alarm.",
-        }) do
-            ui.label(line, { wrap = "word", lines = 4, tone = "dim" })
-        end
-    end)
+    end),
+    to_read(function()
+        said("Looking for your things\u{2026}", { shown = "link=start" })
+        said("First make an account for this screen: in Home Assistant, open Settings, then People, leave "
+             .. "Administrator off, and let that person log in.", { tone = "dim", shown = "offer=typing" })
+        said("Then sign in as that person in a browser, open the profile, then Security, and make a token. It stays "
+             .. "on this console and is never shown again.", { tone = "dim", shown = "offer=typing" })
+        ui.row("other", { shown = "offer=sign" }, function() ui.button("type_token") end)
+    end))
 end, { title = "Moy Home", shown = "page_shown" })
 
 ui.page("place", function()
@@ -1911,11 +1995,17 @@ end, { title = "{lamp_at}", shown = "page_shown" })
 
 ui.page("found", function()
     ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
-        ui.label("This is what I found. Tap away what shouldn't show here. A light's room is my guess: tap it to change it.", { wrap = "word", lines = 3 })
+        said("{behind}", { icon = "warn", shown = "behind" })
+        said("This is what I found. Tap away what shouldn't show here.")
+        said("A light's room is my guess: tap it to change it.", { tone = "dim" })
         ui.rows("found", { empty = "No temperature, weather, light, speaker or warning in this home yet" }, function()
             ui.link("found_moved", { label = "{.name}", value = "{.on?{.what}:Not shown}",
                                       icon = "{.on?check:minus}" })
         end)
+        said("Moy Home only changes the lights and speakers ticked here.", { tone = "dim" })
+        said("Its warnings of water, smoke and gas never replace a real alarm.", { tone = "dim" })
+        said("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
+             { icon = "timer", shown = "no_zone" })
     end)
     ui.group("Who answers when somebody asks?", { size = "large", pad = GAP, gap = GAP }, function()
         ui.rows("talkers", {}, function()
@@ -1930,7 +2020,7 @@ end, { title = "Your home", shown = "page_shown" })
 
 -- What is set, behind the bar's gear.
 local function setup_again()
-    s.trouble, open_page = "", nil
+    s.trouble, s.behind, open_page = "", "", nil
     offered()
     ui.pop()
     ui.push("setup")
@@ -1940,15 +2030,16 @@ ui.action("again_open", "Setup", function()
     if news then looked(news) end
 end, { icon = "settings" })
 ui.page("admin", function()
-    ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
-        ui.label("This screen uses an admin account", { face = "title", wrap = "word", lines = 3 })
-        ui.label("Whoever has this console could change everything in your Home Assistant.", { wrap = "word", lines = 4 })
-        ui.label("A normal account is safer. In Home Assistant, open Settings, then People, and add a person for this "
-                 .. "screen who can log in, with Administrator turned off. Then sign in here as that person.",
-                 { wrap = "word", lines = 8 })
+    asked(to_read(function()
+        headed("This screen uses an admin account")
+        said("Whoever has this console could change everything in your Home Assistant.")
+        said("A normal account is safer. In Home Assistant, open Settings, then People, and add a person for this "
+             .. "screen who can log in, with Administrator turned off. Then sign in here as that person.")
+    end),
+    to_press(function()
         ui.button("admin_setup", { kind = "primary" })
         ui.button("admin_keep")
-    end)
+    end))
 end, { title = "Your account", shown = "page_shown" })
 ui.action("admin_setup", "Open Setup", setup_again)
 ui.action("admin_keep", "Leave it as it is", function() shut() end)

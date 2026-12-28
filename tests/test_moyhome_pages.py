@@ -206,12 +206,12 @@ def _connect(a):
             a.frames(2)
         a.drv.type_char(13)
         a.frames(4)
-    a.tap(W_ - 60, 263)
+    a.tap(W_ // 2, 435)
     typed(a.home.url[len("http://"):])
-    a.tap(W_ // 2, 420)                 # Type a token instead
-    a.tap(W_ - 190, 330)
+    a.tap(W_ // 2, 676)                 # I have an access token
+    a.tap(W_ // 2, 398)
     typed(a.home.token)
-    a.tap(W_ // 2, 461)                 # Connect
+    a.tap(W_ // 2, 605)                 # Connect
 
 
 def _set_up(a):
@@ -262,7 +262,7 @@ def test_a_console_with_no_wifi_says_so_and_goes_on_once_it_has_one(tmp_path):
         a.frames(3)
         a.ws.home.launch_named("Moy Home")
         a.frames(12)
-        a.tap(W_ // 2, 205)             # Connect, with the address and the token it kept
+        a.tap(W_ // 2, 325)             # Connect, with the address and the token it kept
         _until(a, lambda: _title() == "Your home")
     finally:
         nb._station(False)
