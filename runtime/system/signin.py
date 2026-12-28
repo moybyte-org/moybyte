@@ -180,14 +180,15 @@ def started(ws, pid, cart):
     _runs.setdefault(app, set()).add(pid)
     kind = _N.proof_of(pid)
     if kind == P_CHECKED:
+        _changed.discard(app)
         _settle(app)
         return
     if kind != P_YES and _N.code_kind(app) == CODE_CHECKED:
         _changed.add(app)
     if kind == P_YES and _dev(ws) or not any(r[0] == app and r[3] for r in rows()):
         return
-    ws.notices.notice(cart.get("title") or app, "Developer access is off, so it isn't signed in"
-                      if kind == P_YES else "This console can't check it, so it isn't signed in", "warn")
+    ws.notices.notice(cart.get("title") or app, "Not signed in: Developer access is off"
+                      if kind == P_YES else "Not signed in: can't check it", "warn")
 
 
 def _settle(app):
