@@ -1,0 +1,23 @@
+--- a/components/esp_driver_spi/src/gpspi/spi_common.c
++++ b/components/esp_driver_spi/src/gpspi/spi_common.c
+@@ -247,14 +247,16 @@
+         };
+         ESP_RETURN_ON_ERROR(SPI_GDMA_NEW_CHANNEL(&rx_alloc_config, &dma_ctx->rx_dma_chan), SPI_TAG, "alloc gdma rx failed");
+ 
++        // Moybyte: a refused connection is an error, spi_bus_initialize's "no
++        // DMA channel": ESP_ERR_INVALID_STATE is its word for a bus that is up.
+         if (host_id == SPI2_HOST) {
+-            gdma_connect(dma_ctx->tx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 2));
+-            gdma_connect(dma_ctx->rx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 2));
++            ESP_RETURN_ON_FALSE(gdma_connect(dma_ctx->tx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 2)) == ESP_OK, ESP_ERR_NOT_FOUND, SPI_TAG, "connect gdma tx failed");
++            ESP_RETURN_ON_FALSE(gdma_connect(dma_ctx->rx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 2)) == ESP_OK, ESP_ERR_NOT_FOUND, SPI_TAG, "connect gdma rx failed");
+         }
+ #if (SOC_SPI_PERIPH_NUM >= 3)
+         else if (host_id == SPI3_HOST) {
+-            gdma_connect(dma_ctx->tx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 3));
+-            gdma_connect(dma_ctx->rx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 3));
++            ESP_RETURN_ON_FALSE(gdma_connect(dma_ctx->tx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 3)) == ESP_OK, ESP_ERR_NOT_FOUND, SPI_TAG, "connect gdma tx failed");
++            ESP_RETURN_ON_FALSE(gdma_connect(dma_ctx->rx_dma_chan, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_SPI, 3)) == ESP_OK, ESP_ERR_NOT_FOUND, SPI_TAG, "connect gdma rx failed");
+         }
+ #endif
+         gdma_transfer_config_t trans_cfg = {

@@ -240,6 +240,9 @@ moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
 
+# A bus whose DMA channel is refused is not made (patches/spi_dma_connect_error.patch).
+moybyte_patch_spi_dma_connect
+
 # A task on core 1 runs at the tick that ends its wait, not half a tick later
 # (the lib says why).
 moybyte_patch_tick_wakes_other_core

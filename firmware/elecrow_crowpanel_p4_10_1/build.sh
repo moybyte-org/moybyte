@@ -284,6 +284,9 @@ moybyte_patch_tinyusb_msc_psram
 # DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA path; a P4's
 #    AES DMA takes ESP-IDF's cache-line path, which the patch leaves alone.
 
+# A bus whose DMA channel is refused is not made (patches/spi_dma_connect_error.patch).
+moybyte_patch_spi_dma_connect
+
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared] -- the
 #    denials, moy_sd/moy_audio/moy_flush, live there WITH their reasons; all
