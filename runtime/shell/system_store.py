@@ -297,11 +297,12 @@ class SystemStore:
         store takes leaves its app's prefs empty; a refused take raises, as
         the settings' own adopt does (native/moy_kernel/memory_budget.md,
         decision 9)."""
-        apps = self.apps
+        apps, ws = self.apps, self.ws
+        if self.store.ready():
+            ws.carts_store.saves_wait()
         apps.flush()
         if self.safe or not self.store.ready():
             return
-        ws = self.ws
         try:
             got = self.store.call(lambda: ws.carts_store.load_prefs(ws.carts_root))
         except Exception as exc:  # noqa: BLE001 -- a bad store must not crash boot
@@ -312,6 +313,13 @@ class SystemStore:
                 apps.rows(ns).load_file(text)
             except ValueError as exc:
                 print("Moybyte prefs of %s not read: %s" % (ns, _err_text(exc)))
+
+    def whole(self):
+        """Whether an app's prefs file may be written from its store alone,
+        as C does with no VM: the store writes and every file was read."""
+        ws = self.ws
+        return (not self.safe and self.store.writable()
+                and ws.carts_store.prefs_whole())
 
     def _write_prefs(self, ns):
         """The apps' prefs' save hook: namespace `ns`'s file written from its

@@ -92,6 +92,14 @@ def lua_calls(src):
             and r.get("lua")]
 
 
+def lua_here(src):
+    """The console calls C answers too where they are made: what a Lua service
+    asks of C where no VM runs to answer (native/moycore/moycore_svc.c)."""
+    calls = set(lua_calls(src))
+    return [r for r in door_rows(src) if role_of(r) == "moybyte" and verb_of(r) in calls
+            and r.get("server") == "c" and r.get("how") == "here"]
+
+
 def lua_run_calls(src):
     """The console calls a Lua app's run holds as moybyte.<verb> (runtime/run/
     lua_ext.py): a service's, each gated where its server is, as a Python
@@ -160,5 +168,13 @@ def gen_lua_h(src):
     o += ["", "#define MOY_APP_LUA_CALLS(X) \\"]
     for v in lua_calls(src):
         o.append('    X("%s") \\' % v)
+    o += ["", "// Those of them C answers where they are made, asked where no VM runs",
+          "// (moy_app_lua_call_here): X(its name, the table row, the answer's shape, its",
+          "// fields, two defaults).", "#define MOY_APP_LUA_HERE(X) \\"]
+    for r in lua_here(src):
+        sig, defs = lua_fields(r)
+        o.append('    X("%s", MOY_T_%s, \'%s\', "%s", %d, %d) \\' % (
+            r["name"], upper(r["name"]), "t" if r.get("ret") == "len" else "i", sig,
+            defs[0], defs[1]))
     o += ["", "#endif // MOY_APP_LUA_ROWS_H", ""]
     return "\n".join(o)

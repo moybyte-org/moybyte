@@ -103,4 +103,18 @@ enum {
     X("lobby") \
     X("match_digest") \
 
+// Those of them C answers where they are made, asked where no VM runs
+// (moy_app_lua_call_here): X(its name, the table row, the answer's shape, its
+// fields, two defaults).
+#define MOY_APP_LUA_HERE(X) \
+    X("moybyte.notify", MOY_T_MOYBYTE_NOTIFY, 'i', "so", 0, 0) \
+    X("moybyte.award", MOY_T_MOYBYTE_AWARD, 'i', "s", 0, 0) \
+    X("moybyte.progress", MOY_T_MOYBYTE_PROGRESS, 'i', "si", 0, 0) \
+    X("moybyte.service_stop", MOY_T_MOYBYTE_SERVICE_STOP, 'i', "", 0, 0) \
+    X("moybyte.service_running", MOY_T_MOYBYTE_SERVICE_RUNNING, 'i', "", 0, 0) \
+    X("moybyte.name", MOY_T_MOYBYTE_NAME, 't', "c", 64, 0) \
+    X("moybyte.key_public", MOY_T_MOYBYTE_KEY_PUBLIC, 't', "sc", 64, 0) \
+    X("moybyte.key_shared", MOY_T_MOYBYTE_KEY_SHARED, 't', "ssc", 64, 0) \
+    X("moybyte.clock", MOY_T_MOYBYTE_CLOCK, 'i', "i", 0, 0) \
+
 #endif // MOY_APP_LUA_ROWS_H

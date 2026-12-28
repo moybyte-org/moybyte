@@ -386,7 +386,7 @@ static int32_t w_moybyte_aes_ccm_open(void *e, const uint8_t *key, uint32_t key_
 static int32_t w_moybyte_name(void *e, uint8_t *name, uint32_t name_cap) {
     uint8_t q_name[4];
     span_t f[1] = { NUM(q_name, name_cap) };
-    return run(e, HOP, MOY_T_MOYBYTE_NAME, f, 1, name, name_cap);
+    return run(e, HERE, MOY_T_MOYBYTE_NAME, f, 1, name, name_cap);
 }
 static int32_t w_moybyte_key_make(void *e, const uint8_t *name, uint32_t name_n, uint8_t *key,
                                   uint32_t key_cap) {
@@ -398,14 +398,14 @@ static int32_t w_moybyte_key_public(void *e, const uint8_t *name, uint32_t name_
                                     uint32_t key_cap) {
     uint8_t q_key[4];
     span_t f[2] = { { name, name_n }, NUM(q_key, key_cap) };
-    return run(e, HOP, MOY_T_MOYBYTE_KEY_PUBLIC, f, 2, key, key_cap);
+    return run(e, HERE, MOY_T_MOYBYTE_KEY_PUBLIC, f, 2, key, key_cap);
 }
 static int32_t w_moybyte_key_shared(void *e, const uint8_t *name, uint32_t name_n,
                                     const uint8_t *peer, uint32_t peer_n, uint8_t *shared,
                                     uint32_t shared_cap) {
     uint8_t q_shared[4];
     span_t f[3] = { { name, name_n }, { peer, peer_n }, NUM(q_shared, shared_cap) };
-    return run(e, HOP, MOY_T_MOYBYTE_KEY_SHARED, f, 3, shared, shared_cap);
+    return run(e, HERE, MOY_T_MOYBYTE_KEY_SHARED, f, 3, shared, shared_cap);
 }
 static int32_t w_moybyte_clock(void *e, int32_t local) {
     uint8_t q_local[4];

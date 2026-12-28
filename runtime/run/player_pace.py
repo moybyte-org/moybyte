@@ -213,10 +213,19 @@ class Pace:
         # takes it back (`keep`, scheduler.take_back).
         _scheduler.SCHED.pause()
         pl._stop_grant(cart)
+        self._leave()
         print("PLAY stop: %s runs with the VM down" % (cart.get("title") or "cart"))
         pl._stopping = True
         stop()
         return True
+
+    def _leave(self):
+        """What a service that runs on asks of the console, left in C
+        (moy_app.h's moy_app_no_vm)."""
+        import wallclock
+        ws = self.pl.ws
+        ws.app_abi.no_vm(_scheduler.SCHED.console_name() or "", ws.prefs.whole(),
+                         wallclock.summers())
 
     def resume_text(self, cart):
         """The resume record's text for a run of `cart` with the VM gone, ""

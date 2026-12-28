@@ -580,6 +580,38 @@ static mp_obj_t app_stop_hold(mp_obj_t self_in, mp_obj_t run) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(app_stop_hold_obj, app_stop_hold);
 
+// no_vm(name, prefs, zone): what the console leaves as it stops the VM
+// (moy_app_no_vm), `zone` wallclock.py's `summers()`: (std, dst, until, ends),
+// `ends` the summers' starts and ends in turn.
+static mp_obj_t app_no_vm(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    app_obj_t *self = MP_OBJ_TO_PTR(args[0]);
+    moy_app_no_vm_t v;
+    memset(&v, 0, sizeof v);
+    size_t n;
+    const char *name = str_of(args[1], &n);
+    if (n <= MOY_APP_CONSOLE_MAX) {
+        memcpy(v.name, name, n);
+    }
+    v.prefs = mp_obj_is_true(args[2]);
+    mp_obj_t *z, *ends;
+    mp_obj_get_array_fixed_n(args[3], 4, &z);
+    v.std = mp_obj_get_int(z[0]);
+    v.dst = mp_obj_get_int(z[1]);
+    v.until = mp_obj_get_ll(z[2]);
+    mp_obj_get_array(z[3], &n, &ends);
+    if (n % 2u != 0u || n > 2u * MOY_APP_SUMMERS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("summers"));
+    }
+    v.summers = (uint8_t)(n / 2u);
+    for (size_t i = 0; i < n; i++) {
+        v.summer[i / 2u][i % 2u] = mp_obj_get_ll(ends[i]);
+    }
+    moy_app_no_vm(self->a, &v);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(app_no_vm_obj, 4, 4, app_no_vm);
+
 // stop_end(keep=()): the RUN grants ended but those the pids in `keep` own.
 static mp_obj_t app_stop_end(size_t n_args, const mp_obj_t *args) {
     app_obj_t *self = MP_OBJ_TO_PTR(args[0]);
@@ -602,6 +634,7 @@ static const mp_rom_map_elem_t app_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stop_hold), MP_ROM_PTR(&app_stop_hold_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop_end), MP_ROM_PTR(&app_stop_end_obj) },
     { MP_ROM_QSTR(MP_QSTR_store_bind), MP_ROM_PTR(&app_store_bind_obj) },
+    { MP_ROM_QSTR(MP_QSTR_no_vm), MP_ROM_PTR(&app_no_vm_obj) },
     { MP_ROM_QSTR(MP_QSTR_files_end_all), MP_ROM_PTR(&app_files_end_all_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy_gen), MP_ROM_PTR(&app_copy_gen_obj) },
     { MP_ROM_QSTR(MP_QSTR_served), MP_ROM_PTR(&app_served_obj) },

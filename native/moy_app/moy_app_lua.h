@@ -93,4 +93,10 @@ int moy_app_lua_open_crypto(lua_State *L);
 int moy_app_lua_json_push(lua_State *L, const char *text, size_t n);
 const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n);
 
+// Console call `verb` ("moybyte.notify") with the arguments on the stack, asked of C as the
+// state's run (moy_app_lua_rows.h's MOY_APP_LUA_HERE): 1 with its answer
+// pushed (nil for ABSENT), or 0 with the stack as it was, where only the
+// console answers it: another verb, arguments C does not take, a refusal.
+int moy_app_lua_call_here(lua_State *L, const char *verb);
+
 #endif // MOY_APP_LUA_H

@@ -124,7 +124,10 @@
     X(hmac_sha256) \
     X(item_read) \
     X(item_write) \
+    X(key_public) \
+    X(key_shared) \
     X(log) \
+    X(name) \
     X(notify) \
     X(on) \
     X(prefs_clear) \
@@ -478,7 +481,7 @@ static int32_t w_os_aes_ccm_open(wasm_exec_env_t e, const uint8_t *key, uint32_t
 
 static int32_t w_os_name(wasm_exec_env_t e, uint8_t *name, uint32_t name_cap) {
     const os_arg_t a[1] = { OS_CAP(name_cap) };
-    return os_role(e, MOY_T_MOYBYTE_NAME, OS_HOP, a, 1, name, name_cap);
+    return os_role(e, MOY_T_MOYBYTE_NAME, OS_HERE, a, 1, name, name_cap);
 }
 
 static int32_t w_os_key_make(wasm_exec_env_t e, const char *name, uint32_t name_n, uint8_t *key,
@@ -490,14 +493,14 @@ static int32_t w_os_key_make(wasm_exec_env_t e, const char *name, uint32_t name_
 static int32_t w_os_key_public(wasm_exec_env_t e, const char *name, uint32_t name_n, uint8_t *key,
                                uint32_t key_cap) {
     const os_arg_t a[2] = { OS_O(name, name_n), OS_CAP(key_cap) };
-    return os_role(e, MOY_T_MOYBYTE_KEY_PUBLIC, OS_HOP, a, 2, key, key_cap);
+    return os_role(e, MOY_T_MOYBYTE_KEY_PUBLIC, OS_HERE, a, 2, key, key_cap);
 }
 
 static int32_t w_os_key_shared(wasm_exec_env_t e, const char *name, uint32_t name_n,
                                const char *peer, uint32_t peer_n, uint8_t *shared,
                                uint32_t shared_cap) {
     const os_arg_t a[3] = { OS_O(name, name_n), OS_O(peer, peer_n), OS_CAP(shared_cap) };
-    return os_role(e, MOY_T_MOYBYTE_KEY_SHARED, OS_HOP, a, 3, shared, shared_cap);
+    return os_role(e, MOY_T_MOYBYTE_KEY_SHARED, OS_HERE, a, 3, shared, shared_cap);
 }
 
 static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {

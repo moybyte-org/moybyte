@@ -46,6 +46,11 @@
 #include "moy_tasks.h"              // the task's core and stack (MOY_TASK_SVC)
 #endif
 
+// The notifications' queue (native/moy_kernel/moy_notes.h), where the image
+// has it.
+#include "moy_notes.h"
+#pragma weak moy_notes_post_more
+
 // The OS log (native/moy_kernel/moy_log.h), where the image has it.
 #include "moy_log.h"
 #pragma weak moy_log_write
@@ -58,7 +63,9 @@ enum { LOG_ERR = 3, LOG_WARNING = 4, LOG_INFO = 6 };
 #else
 int moy_app_lua_json_push(lua_State *L, const char *text, size_t n);
 const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n);
+int moy_app_lua_call_here(lua_State *L, const char *verb);
 #endif
+#pragma weak moy_app_lua_call_here
 #pragma weak moy_app_lua_json_push
 #pragma weak moy_app_lua_json_dump
 // The crypto rows (moy_app_lua.h), which need no grant.
@@ -471,8 +478,49 @@ static int console_k(lua_State *L, int status, lua_KContext ctx) {
     return 2;
 }
 
+// The arguments from `first` on as a JSON array, pushed.
+static const char *args_json(lua_State *L, int first, size_t *len) {
+    int last = lua_gettop(L), n = last >= first ? last - first + 1 : 0;
+    luaL_checkstack(L, 2 * n + 4, NULL);
+    lua_pushliteral(L, "[");
+    for (int i = first; i <= last; i++) {
+        if (i > first) {
+            lua_pushliteral(L, ", ");
+        }
+        moy_app_lua_json_dump(L, i, NULL);
+    }
+    lua_pushliteral(L, "]");
+    lua_concat(L, n > 0 ? 2 * n + 1 : 2);
+    return lua_tolstring(L, -1, len);
+}
+
+// Console call `name` answered by C, as no VM runs: 1 with its answer pushed,
+// 0 for one the console answers once it is back.
+static int answered(lua_State *L, svc_t *s, const char *name) {
+    if (moy_app_lua_call_here != NULL && moy_app_lua_call_here(L, name)) {
+        return 1;
+    }
+    // A notification with more than its two texts: the rest goes with it.
+    int top = lua_gettop(L);
+    if (moy_notes_post_more == NULL || strcmp(name, "moybyte.notify") != 0 || top < 3
+        || lua_type(L, 1) != LUA_TSTRING || lua_type(L, 2) != LUA_TSTRING) {
+        return 0;
+    }
+    size_t sn, bn, mn;
+    const char *more = args_json(L, 3, &mn);
+    const char *summary = lua_tolstring(L, 1, &sn), *body = lua_tolstring(L, 2, &bn);
+    int32_t id = moy_notes_post_more(s->pid, summary, sn, body, bn, more, mn);
+    lua_settop(L, top);
+    if (id <= 0) {
+        return 0;
+    }
+    lua_pushinteger(L, id);
+    return 1;
+}
+
 // A console call (its name the upvalue): its arguments posted as a JSON array
-// and the call's coroutine yielded until the VM's task answers.
+// and the call's coroutine yielded until the VM's task answers. Where no VM
+// runs C answers those it can, so a service goes on under a game.
 static int l_console(lua_State *L) {
     svc_t *s = of_state(L);
     if (L != s->co || !lua_isyieldable(L)) {
@@ -481,19 +529,11 @@ static int l_console(lua_State *L) {
     if (moy_app_lua_json_dump == NULL || moy_app_lua_json_push == NULL) {
         return luaL_error(L, "no console calls in this build");
     }
-    int n = lua_gettop(L);
-    luaL_checkstack(L, 2 * n + 4, NULL);
-    lua_pushliteral(L, "[");
-    for (int i = 1; i <= n; i++) {
-        if (i > 1) {
-            lua_pushliteral(L, ", ");
-        }
-        moy_app_lua_json_dump(L, i, NULL);
+    if (!moy_vmq_vm_up() && answered(L, s, lua_tostring(L, lua_upvalueindex(1)))) {
+        return 1;
     }
-    lua_pushliteral(L, "]");
-    lua_concat(L, n > 0 ? 2 * n + 1 : 2);
     size_t len;
-    const char *text = lua_tolstring(L, -1, &len);
+    const char *text = args_json(L, 1, &len);
     snprintf(s->req_name, sizeof s->req_name, "%s", lua_tostring(L, lua_upvalueindex(1)));
     int rc = moy_vmq_post(s->pid, s->req_name, text, len, &s->ticket);
     if (rc != MOY_VMQ_OK) {

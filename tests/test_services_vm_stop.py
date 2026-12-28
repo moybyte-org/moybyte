@@ -25,7 +25,8 @@ import time
 
 import pytest
 
-from runtime import moy_evq, moy_loop, moybyte, moycore, native_build, os_log, scheduler as S
+from runtime import (app_keys, moy_docs, moy_evq, moy_loop, moybyte, moycore, native_build, os_log,
+                     scheduler as S, wallclock)
 from runtime import sched_python
 from runtime import sched_lua
 from runtime import moy_log as L
@@ -41,6 +42,7 @@ moybyte.every(5, function() n = n + 1 end)
 moybyte.on("note", function()
     print("noted " .. tostring(moybyte.notify("Ticker", "twenty")))
 end)
+moybyte.on("key", function() print("keyed " .. #moybyte.key_make("k")) end)
 moybyte.on("count", function(who) moybyte.send(who, "counted", n) end)
 moybyte.on("alarm", function()
     moybyte.at(os.time() + 1, function() print("rang") end)
@@ -174,28 +176,101 @@ def test_a_lua_service_keeps_its_pid_and_timers_and_its_call_waits_for_the_vm(
         _during(10, _lua_step)
         got = moy_evq.take(peer)
     assert got[2] == "counted" and json.loads(got[3])[0] >= 2
-    # Its alarm, the kernel's, rings during the stop; its notify, a Lua
-    # program's console call, waits for the VM.
+    # Its alarm, the kernel's, rings during the stop, and its notify is
+    # answered; a call only the console answers waits for the VM.
     t0 = time.monotonic()
     while "rang" not in _texts(since, pid):
         assert time.monotonic() - t0 < 3, "its alarm rings during the stop"
         _during(20, _lua_step)
     assert moy_evq.send(peer, "t.tick", "note", "[]")[0] == 1
-    _during(150, _lua_step)
+    _during(100, _lua_step)
+    assert any(t.startswith("noted ") for t in _texts(since, pid))
+    assert moy_evq.send(peer, "t.tick", "key", "[]")[0] == 1
+    _during(100, _lua_step)
     assert moycore.svc_info(h)[:2] == (2, 0)            # RUNNING (moycore_svc.h)
     assert moy_evq.next_call() is not None
-    assert not any(t.startswith("noted") for t in _texts(since, pid))
+    assert "keyed 64" not in _texts(since, pid)
     s, started = _back(ws, rec, door, monkeypatch)
     q = s.procs[pid]
     assert started[0] == pid and q.native == h and q.state == S.BACKGROUND
     assert [r.pid for r in s.services() if r.name == "t.tick"] == [pid], \
         "the autostart started no second one"
-    assert _polled(s, lambda: any(t.startswith("noted ") for t in _texts(since, pid)))
+    assert _polled(s, lambda: "keyed 64" in _texts(since, pid))
     assert "taken back t.tick" in _texts(since, pid)
     s.tick()
     assert woke == [pid], "the alarm's screen wake reaches the console's next frame"
     assert s.stop(pid) and q.state == S.EXITED
     moy_evq.close(peer)
+
+
+ASKS_SVC = '''
+local mine
+moybyte.on("make", function() mine = moybyte.key_make("node"); print("made " .. mine) end)
+moybyte.on("ask", function(_, peer)
+    local t, here = moybyte.clock(), moybyte.clock(true)
+    prefs.set("heard", { at = t })
+    print("clock " .. (here - t) .. " name " .. moybyte.name())
+    print("key " .. tostring(moybyte.key_public("node") == mine) .. " none "
+          .. tostring(moybyte.key_public("other")))
+    print("shared " .. moybyte.key_shared("node", peer))
+    print("prefs " .. prefs.get("heard").at - t)
+    local id = moybyte.notify("Bench", "one", "bubble", { "ch0", "Open" }, 1, 0)
+    print("notes " .. moybyte.notify("Bench", "two", "bubble", { "ch0", "Open" }, 1, id) - id)
+end)
+'''
+
+
+@pytest.mark.skipif(sched_lua.runtime() is None, reason="no Lua runtime on this host")
+def test_a_lua_service_goes_on_asking_through_a_vm_stop(tmp_path, fresh, monkeypatch):
+    """What a mesh node asks of the console for each packet, answered while no
+    VM runs: the local time and the console's name, which the console left as
+    it stopped (Pace.stop_for), the app's keys, a prefs write, which is in the
+    app's file before the VM is back, and its notifications with their action,
+    the second in the first's place, which the console shows as it is back."""
+    _cart(tmp_path / "carts", "t.asks", "service.lua", ASKS_SVC, ("prefs", "autostart", "notifications"))
+    ws = build_ws(tmp_path)
+    ws.toggles.set_time_zone("CET-1CEST,M3.5.0,M10.5.0/3")
+    ws.system.set("name", "Kitchen")
+    since = L.next()
+    pid = S.boot(ws)[0]
+    peer = L.spawn("peer")
+    assert moy_evq.open(peer, "t.asks", "", False) == moy_evq.OK
+    try:
+        assert moy_evq.send(peer, "t.asks", "make", "[]")[0] == 1
+        assert _polled(fresh, lambda: any(t.startswith("made ") for t in _texts(since, pid)))
+        other = app_keys.make(str(tmp_path / "carts"), "t.other", "k")
+        shared = app_keys.shared(str(tmp_path / "carts"), "t.asks", "node", other)
+        ws.run.player.pace._leave()
+        rec, door = _stop(ws, fresh)
+        assert moy_evq.send(peer, "t.asks", "ask", json.dumps([other]))[0] == 1
+        t0 = time.monotonic()
+        while not any(t.startswith("notes ") for t in _texts(since, pid)):
+            assert time.monotonic() - t0 < 5, _texts(since, pid)
+            _during(10, _lua_step)
+        said = _texts(since, pid)
+        assert "prefs 0" in said and not [n for n in NOTES.list if n.pid == pid]
+        assert "clock %d name Kitchen" % wallclock.offset(wallclock.now()) in said
+        assert "key true none nil" in said and "shared " + shared in said
+        held = ws.carts_store.load_prefs(ws.carts_root)
+        assert [ns for ns, text in held if '"at"' in text] == ["t.asks"]
+        s, _started = _back(ws, rec, door, monkeypatch)
+        NOTES.drain()
+        assert [(n.summary, n.body, n.icon, n.actions) for n in NOTES.list if n.pid == pid] == [
+            ("Bench", "two", "bubble", (("ch0", "Open"),))]
+        assert s.stop(pid)
+    finally:
+        moy_evq.close(peer)
+        wallclock.set_zone(wallclock.UTC)
+
+
+def test_a_prefs_file_that_would_not_read_is_not_written_with_no_vm(tmp_path):
+    ws = build_ws(tmp_path)
+    assert ws.prefs.whole()
+    moy_docs._UNREAD.add(moy_docs.prefs_path("t.bad", str(tmp_path / "carts")))
+    try:
+        assert not ws.prefs.whole()
+    finally:
+        moy_docs._UNREAD.clear()
 
 
 RADIO_SVC = '''

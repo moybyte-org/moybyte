@@ -1678,8 +1678,10 @@ shell's VM; on the S3s they are stopped before a VM stop (a game that needs
 the whole board) and started again after it. Lua and WASI services run on
 every console board and the host, ELF services on both chips, on core 1 on
 the S3s, and they run on through a VM stop: their timers go off and their
-messages to other services arrive, while a call that needs the console
-(a notification, a role the shell serves) waits until the game ends. The browser's VM has no asyncio. The per-board table is
+messages to other services arrive, and `notify`, `award`, `clock`, `name`,
+`key_public`, `key_shared` and their prefs answer, while a call that needs
+the console (`key_make`, `status_panel`, a role the shell serves) waits until
+the game ends. The browser's VM has no asyncio. The per-board table is
 `docs/os_2026-11.md` §5.
 
 ## 8. Messages

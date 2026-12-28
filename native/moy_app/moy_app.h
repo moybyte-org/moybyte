@@ -338,6 +338,22 @@ int moy_app_artwork_follow(moy_appabi_t *a, uint32_t g, const char *kind, size_t
 // two.
 int moy_app_store_bind(moy_appabi_t *a, const moy_uf_ops_t *ops, const char *root,
                        size_t n, int readable, int writable);
+// What the console leaves C as it stops the VM for a game (player_pace.py's
+// stop_for), so a service on a task of its own goes on without asking
+// Python: its console's name ("" for one too long to keep); its zone (runtime/system/wallclock.py's
+// `summers`), `std` seconds east of UTC and `dst` inside each summer, two
+// Unix times, known until `until`; and whether an app's prefs file may be
+// written (every one was read, moy_docs.py's _UNREAD, and the store writes),
+// which the saver then does (moy_save.h) at each prefs write.
+#define MOY_APP_SUMMERS 16u
+#define MOY_APP_CONSOLE_MAX 63u // ssh_service.py's NAME_MAX
+typedef struct {
+    char name[MOY_APP_CONSOLE_MAX + 1u];
+    uint8_t prefs, summers;
+    int32_t std, dst;
+    int64_t until, summer[MOY_APP_SUMMERS][2];
+} moy_app_no_vm_t;
+void moy_app_no_vm(moy_appabi_t *a, const moy_app_no_vm_t *left);
 // A row that raised inside the store (a binding's exception path): the gate it
 // held is left.
 void moy_app_store_unwind(moy_appabi_t *a);

@@ -87,6 +87,10 @@ typedef struct {
 // MOY_SAVE_PATH bytes or more).
 int moy_save_pmem(const char *path, const int32_t *cells);
 int moy_save_file(const char *path, const char *data, size_t n);
+// The same, the text resting till `rest` ms have passed since the saver's last
+// file, newer text for it replacing it meanwhile: for a writer beside a game,
+// whose frames wait for the card. A moy_save_wait ends the rest.
+int moy_save_file_rest(const char *path, const char *data, size_t n, uint32_t rest);
 typedef struct {
     uint32_t group, opened, seq;
     int rc;

@@ -53,6 +53,7 @@ SRC = G.load()
 ERRORS = {e["code"]: e for e in SRC["errors"]}
 CODE_OF = {e["n"]: e["code"] for e in SRC["errors"]}
 # The codes a face's shared refusal text stands for.
+LUA_CALLS = frozenset(G.lua_run_calls(SRC))        # a Lua program's console calls
 REFUSED = frozenset(e["code"] for e in SRC["errors"]
                     if e.get("msg") == ERRORS["BAD"]["msg"])
 # WASI's errno (moy_wasi.c's role_errno) back to the codes it stands for.
@@ -819,7 +820,8 @@ def _err_codes(err, row=None):
         return {err["code"]}
     if isinstance(err, bytes):
         text = err.decode("utf-8", "replace")
-        if row is not None and text in ERRORS and (row.get("lua_ret") == "value_name" or row["server"] == "call"):
+        if row is not None and text in ERRORS and (row.get("lua_ret") == "value_name"
+                                                   or row["name"][8:] in LUA_CALLS):
             return {text}           # the code's own name (moy_app_lua.c, LR_VALUE_NAME; moycore_mb_call)
         return _codes_of_text(text)
     return None

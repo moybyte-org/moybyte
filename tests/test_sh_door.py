@@ -435,12 +435,12 @@ def test_notify_sees_a_compiled_programs_post_before_the_frame_takes_it(console,
     monkeypatch.setattr(N._E, "notes_take", lambda: waiting.pop(0) if waiting else kernel_take())
     _ws, door = console
     first = N._E.notes_id()
-    waiting.append((first, 0, "local.svc", "Queued", ""))
+    waiting.append((first, 0, "local.svc", "Queued", "", ""))
     io, d = door()
     assert call(d, "role", "notify", "send", "Posted") == 0
     assert [n.id for n in N.NOTES.list] == [int(io.out), first]
     second = N._E.notes_id()
-    waiting.append((second, 0, "local.svc", "Again", ""))
+    waiting.append((second, 0, "local.svc", "Again", "", ""))
     io, d = door()
     assert call(d, "role", "notify", "clear", str(second)) == 0
     assert not waiting and second not in [n.id for n in N.NOTES.list]

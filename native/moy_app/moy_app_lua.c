@@ -738,6 +738,69 @@ static int l_row(lua_State *L) {
     return answer(L, d, r, ans, nargs);
 }
 
+int moy_app_lua_call_here(lua_State *L, const char *verb) {
+    static const struct {
+        const char *verb;
+        lrow_t d;
+    } HERE[] = {
+#define X(name, row, shape, in, d0, d1) { name, { row, 1, LR_VALUE, shape, in, { d0, d1 }, NULL } },
+        MOY_APP_LUA_HERE(X)
+#undef X
+    };
+    const lrow_t *d = NULL;
+    for (size_t i = 0; i < sizeof HERE / sizeof HERE[0] && d == NULL; i++) {
+        d = strcmp(HERE[i].verb, verb) == 0 ? &HERE[i].d : NULL;
+    }
+    lrun_t *u = lrun(L);
+    int top = lua_gettop(L), arg = 0, def = 0;
+    if (d == NULL || u == NULL || top > (int)strcspn(d->in, "c")) {
+        return 0;
+    }
+    luaL_checkstack(L, 8, NULL);
+    buf_t b;
+    buf_init(L, &b, 128u);
+    size_t cap = 16u;
+    for (const char *c = d->in; *c; c++) {
+        int t = *c == 'c' ? LUA_TNONE : ++arg <= top ? lua_type(L, arg) : LUA_TNIL;
+        size_t n = 0;
+        if (*c == 'c') {
+            cap = (size_t)d->def[def++];
+            field_int(&b, (int32_t)cap);
+        } else if (*c == 'i' && (t == LUA_TNIL || t == LUA_TBOOLEAN
+                                 || (t == LUA_TNUMBER && lua_isinteger(L, arg)))) {
+            field_int(&b, t == LUA_TNUMBER ? (int32_t)lua_tointeger(L, arg)
+                          : t == LUA_TBOOLEAN && lua_toboolean(L, arg));
+        } else if ((*c == 's' || *c == 'o') && t == LUA_TSTRING) {
+            const char *p = lua_tolstring(L, arg, &n);
+            buf_field(&b, p, n);
+        } else if (*c == 'o' && t == LUA_TNIL) {
+            buf_field(&b, "", 0);
+        } else {
+            lua_settop(L, top);
+            return 0;
+        }
+    }
+    uint8_t *ans = lua_newuserdatauv(L, cap, 0);
+    role_t r = { &u->run, (uint32_t)d->row, b.p, b.n, ans, cap, -MOY_APP_NEEDS_VM, EIO };
+    if (u->hop != NULL) {
+        u->hop(L, role_here, &r, 1);
+    } else {
+        role_here(&r);
+    }
+    if (r.r < 0 && r.r != -MOY_APP_ABSENT) {
+        lua_settop(L, top);
+        return 0;
+    }
+    if (r.r < 0) {
+        lua_pushnil(L);
+    } else if (d->shape == 'i') {
+        lua_pushinteger(L, r.r);
+    } else {
+        lua_pushlstring(L, (const char *)ans, (size_t)r.r);
+    }
+    return 1;
+}
+
 // -- the device objects' door (moy_app_lua_dev.c) ---------------------------------------
 
 int32_t moy_app_lua_dev(lua_State *L, int row, int32_t h, const void *d, size_t n,

@@ -584,7 +584,10 @@ TIMERS, set and cancelled with no VM), a message between processes on their
 own tasks is delivered, and files and the kernel's services answer; a call
 that needs Python (a console call, a role row the door serves) waits on the
 VM's queue and is answered once the VM is back (`native/moy_kernel/moy_vmq.h`,
-WITH NO VM), and a message to a Python process is not taken, its queue
+WITH NO VM). What a service asks for each message it handles does not: its
+notifications, its app's prefs (their file written by the saver), its keys,
+and the local time and the console's name, which the console leaves in C as
+it stops (`native/moy_app/moy_app.h`, `moy_app_no_vm`). A message to a Python process is not taken, its queue
 having closed with the VM. Its device handles the kernel owns (every lease:
 `gpio<n>`, `pins`, `uart<n>`, `spi<n>`, `i2c`, `pwm<n>` and `adc<n>`,
 `native/moy_kernel/moy_dev.h`) answer on its own task, a pin's edges read
