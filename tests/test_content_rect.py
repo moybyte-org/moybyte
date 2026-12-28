@@ -255,6 +255,8 @@ def test_the_bar_draws_in_its_band_at_the_bottom(tmp_path, size, where):
     if where == "home":
         return
     _mute(ws, where)
+    ws.home.go_home()               # opened again: a page at rest leaves what stands round it alone
+    SURFACES[where](ws)
     without = _settle(ws)
     band_a, rest_a = _band_split(ws, with_bar, rect)
     band_b, rest_b = _band_split(ws, without, rect)

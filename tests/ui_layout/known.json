@@ -413,7 +413,7 @@
     "small runtime.tasks_ui tasks_page button stop @p4_1024x600_fs1/tasks",
     "small runtime.tasks_ui tasks_page button switch_to @p4_1024x600_fs1/tasks",
     "small runtime.tasks_ui tasks_page tabs tab @p4_1024x600_fs1/tasks",
-    "small runtime.update_ui page button go @p4_1024x600_fs1/pages",
+    "small runtime.update_ui page button leave @p4_1024x600_fs1/pages",
     "small runtime.web_console_ui web_page button turn_off @p4_1024x600_fs1/console",
     "small runtime.web_console_ui web_page button turn_off @p4_1024x600_fs1/default",
     "small runtime.wifi_ui popover_page item Coffee Shop @p4_1024x600_fs1/desk_popovers",

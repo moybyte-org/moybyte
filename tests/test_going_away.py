@@ -258,7 +258,7 @@ RESETS = {
     # a Zero: no editor
     "device/zero_host.py": 2, "device/zero_setup.py": 1, "device/zero_button.py": 1,
     # before the console, or with none left to ask
-    "native/moy_sd/moy_sd.c": 1, "native/moy_kernel/moy_recovery_floor.c": 6,
+    "native/moy_sd/moy_sd.c": 1, "native/moy_kernel/moy_recovery_floor.c": 7,
     "native/moy_installer/app/main/installer_main.c": 4,
     # a crash, a test's crash, and a game's start with no room for its task
     "native/moy_kernel/moy_kernel.c": 3,

@@ -72,9 +72,9 @@ Each file outside the vendored trees that branches on the chip
   shares its SRAM that way.
 - `native/moy_kernel/moy_l2.h`: a P4's start of one game with no console, and
   its line; every other chip has the console's start alone.
-- `native/moy_gfx/moy_gfx_dma.c`, `native/moy_gfx/modmoy_gfx.c`: the S3's
-  layer copies and colour fills share one GDMA pair of their own; elsewhere a
-  copy is ESP-IDF's `esp_async_memcpy` where it exists.
+- `native/moy_gfx/moy_gfx_dma.c`: the S3's layer copies and colour fills share
+  one GDMA pair of their own; a P4's layer copies are its PPA module's
+  (`moy_ppa_k_layer`), and no other image has one.
 - `native/moy_kernel/moy_tasks.h`: a Lua service's core and stack.
 - `native/moy_kernel/moy_kmem.h`: the P4's internal caps carry DMA.
 - `native/moy_kernel/moy_kmem_who.c`: how a block's maker is named, by the

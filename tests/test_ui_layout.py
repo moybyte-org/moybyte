@@ -212,7 +212,8 @@ def test_every_known_finding_names_a_run():
 
 
 def _fits_at(config, monkeypatch):
-    """The fit report of the last frame a test page drew at golden config `config`."""
+    """The fit report of the last frame a test page drew whole at golden
+    config `config` (a page at rest draws nothing again, and reports none)."""
     sys.path.insert(0, os.path.join(ROOT, "tests", "uitree_fixtures"))
     import uitree_band_status as F
     import uitree_c
@@ -223,7 +224,7 @@ def _fits_at(config, monkeypatch):
     def rec(self, *a):
         r = paint(self, *a)
         if getattr(self.decl, "module", None) == F.__name__:
-            got[:] = self.fits()
+            got[:] = self.fits() or got
         return r
     monkeypatch.setattr(uitree_c.CEngine, "paint", rec)
     P.frames(config, P.Surface(lambda ws: P.host(ws, F.layer(uitree_c.CEngine))), ["idle:4"])

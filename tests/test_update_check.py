@@ -134,7 +134,8 @@ class Console:
                 "moy_c6": types.SimpleNamespace(shim_version=lambda: c.radio)}
         channel = lambda: c.settings.get(U.CHANNEL) or "stable"           # noqa: E731
         ws = types.SimpleNamespace(
-            wm=types.SimpleNamespace(_focus_win=lambda: types.SimpleNamespace(full=lambda: c.full),
+            wm=types.SimpleNamespace(windows={"desktop": types.SimpleNamespace(full=lambda: c.full)},
+                                     focus_key="desktop",
                                      full_key=lambda: setattr(c, "full", not c.full)),
             carts_root="/moy/carts", with_sd=lambda fn: fn(), _g=self.g,
             prefs=types.SimpleNamespace(write_now=lambda: None),
