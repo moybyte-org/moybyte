@@ -87,6 +87,23 @@ def test_the_shelf_says_where_each_cart_stands(tmp_path):
     assert app._caption()[0].endswith("1 shelf away")
 
 
+def test_an_update_there_is_no_room_for_says_so_and_what_to_do(tmp_path):
+    """The old copy stays until the new one stands, so an update needs its
+    whole room: a dead UPDATE says why, and names another cart, since this
+    one taken off takes its saves along."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    jet = {r["cart"]["name"]: r for r in app.rows}["Jet Pot"]
+    jet["state"] = "update"
+    assert app._state_line(jet)[0].startswith("Update ready")
+    app.free = (1000, 4096)
+    text, icon, tone = app._state_line(jet)
+    assert text.startswith("Not enough room: needs ") and text.endswith(" Remove another cart first.")
+    assert (icon, tone) == ("warn", "")
+    assert app._shown(jet) == "update"
+
+
 def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
     """#271: an entry whose `moybyte.api` is above this console's level is
     on the shelf, says so and cannot be got; one that names none needs the
