@@ -35,6 +35,7 @@ The board is left rebooted onto the desk afterwards, ready for a human.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import sys
@@ -364,6 +365,15 @@ def reset_in(lines):
         return None
     why = next((ln.strip() for ln in lines if any(m in ln for m in CRASH_MARKS)), None)
     return "the board reset" + (": " + why if why else "")
+
+
+def value_of(text):
+    """The value a board's repr stands for. A console over the network answers
+    too, so its text is data: nothing in it runs on this PC."""
+    text = text.strip()
+    if text.startswith("bytearray(") and text.endswith(")"):
+        return bytearray(ast.literal_eval(text[10:-1]))
+    return ast.literal_eval(text)
 
 
 def heads(line, token):
@@ -815,7 +825,7 @@ class P4Board:
 
     def pyval(self, expr, timeout=30.0, strict=False):
         """Evaluate a short expression on the device; returns the repr'd value
-        (parsed back with eval), or None if the device raised / never answered.
+        (`value_of`), or None if the device raised / never answered.
 
         `strict=True` raises DeviceError carrying the device's own text instead
         -- use it wherever None is not a legal answer, which is every caller
@@ -830,7 +840,7 @@ class P4Board:
         if "PY ERR" in line:
             return self._fail(line.strip(), strict)
         try:
-            return eval(line.split("PY ", 1)[1])   # noqa: S307 (our own repr)
+            return value_of(line.split("PY ", 1)[1])
         except Exception as exc:  # noqa: BLE001
             return self._fail("unparseable reply %r (%s)"
                               % (line[:120], exc), strict)

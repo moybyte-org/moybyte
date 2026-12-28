@@ -333,6 +333,25 @@ def test_unsolicited_lines_do_not_swallow_a_reply():
     assert board.last_error is None
 
 
+@pytest.mark.parametrize("said, value", [
+    ("(1, -2.5, None, True, 'a')", (1, -2.5, None, True, "a")), ("{'a': [b'\\x00']}", {"a": [b"\0"]}),
+    ("bytearray(b'\\x01\\x02')", bytearray(b"\1\2"))])
+def test_a_reply_is_read_as_a_value(said, value):
+    board, _ = _driver(["PY " + said])
+    assert board.pyval("x", strict=True) == value
+
+
+def test_a_reply_never_runs_on_this_pc(tmp_path):
+    """A console over the network answers too, and one somebody else took
+    over must not reach the PC that asks it."""
+    hit = tmp_path / "hit"
+    for said in ("__import__('os').mkdir(%r)", "bytearray(__import__('os').mkdir(%r))"):
+        board, _ = _driver(["PY " + said % str(hit)])
+        assert board.pyval("ws.frames") is None
+        assert "unparseable" in board.last_error
+    assert not hit.exists()
+
+
 def test_a_device_exception_arrives_in_the_devices_own_words():
     """The wire carried `NameError: name 'verify_sig' isn't defined` once per
     command for a fortnight and the harness threw the text away, so every
