@@ -259,7 +259,7 @@ class Spine:
             ws.look.set_theme(name, persist=False,
                                 variant=ws.system.get(
                                     "theme_variant", ws.look.theme_variant))
-            if ws.look.theme_name != name:   # as at boot: the default's mode
+            if ws.look.chosen()[0] != name:  # as at boot: the default's mode
                 ws.look.set_theme_variant(DEFAULT_VARIANT, persist=False)
         if "layout_theme" in keys or "home_style" in keys:
             ws.look.apply_layout()

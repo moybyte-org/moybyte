@@ -25,7 +25,8 @@ The canvas, in the order a kid meets it:
                and the colours: on a handheld a rail of the colour in use,
                the page of sixteen that holds it, the brush (its dot the
                brush's own width) and More; on the desk all 64 and the
-               sizes beside the drawing. The arrows move the ring cursor,
+               sizes beside the drawing, or under it on a page taller than
+               wide. The arrows move the ring cursor,
                Enter or `a` draws; Space held moves the drawing. On the
                handheld the bar carries undo, redo and the zoom (Z: 1x, 2x,
                4x, Fit); on the desk the window's tool row does, with the
@@ -45,6 +46,7 @@ the first save of a new drawing says its name in a toast.
 
 import moybyte as _moybyte
 import open_guard
+import ui_draw as _ui_draw
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
@@ -79,6 +81,7 @@ UNIT = 64                                # the view's scale, in 64ths of a pixel
 ZOOM_EDIT = (4, 8, 16, FIT)              # Z on a drawing one draws on
 ZOOM_VIEW = (FIT, 2, 4, 8)               # Z on a desk's drawing a handheld views
 ZOOM_SEG = (FIT, 4, 8, 16)               # the desk's segments: Fit, 1x, 2x, 4x
+SIZE_PITCH = 57                          # an upright page's size buttons, one to the next
 ZOOM_WHEEL = (1, 2, 4, 8, 16)            # the wheel's steps over the drawing
 _SHIFT = 2                               # a key's Shift (moy_input.h MOY_INPUT_MOD_SHIFT)
 TOAST_MS = 2000
@@ -137,6 +140,11 @@ s = ui.state(
     pop=ui.enum("none", "colours", "brush", "more", init="none"),
     touch=False,
     desk=False,
+    upright=False,              # ...one taller than wide, its colours under the drawing
+    up_rows="36 44 1* 207",     # ...the heights of its rows
+    up_low="207 1*",            # ...its colours beside the sizes, the colours' side
+    up_side=25,
+    up_words=True,              # ...its buttons with their words, else icons alone
     pop_w=162,                  # the colours popover: its width, its cells' columns and side
     pop_cols=8,
     pop_side=18,
@@ -222,6 +230,13 @@ def fill(lay):
     touch = bool(lay.layout.touch)
     _set(lay, "touch", touch)
     _set(lay, "desk", bool(lay.layout.desk))
+    up = lay.layout.up_side
+    _set(lay, "upright", up > 0)
+    if up:
+        _set(lay, "up_side", up)
+        _set(lay, "up_words", lay.layout.up_words)
+        _set(lay, "up_rows", "36 44 1* %d" % (8 * up + 7))
+        _set(lay, "up_low", "%d 1*" % (8 * up + 7))
     _set(lay, "pop_w", 190 if lay.layout.desk else 260 if touch else 176)
     _set(lay, "pop_cols", 7 if touch else 8)
     _set(lay, "pop_side", 32 if touch else 18)
@@ -333,6 +348,39 @@ def zoom_moved():
     lay._zoom_to(ZOOM_SEG[int(s.zoom_cur)])
 
 
+def draw_sizes(cv, x, y, w, h):
+    """The brush's widths, a button each: a dot as wide as its mark on a whole
+    drawing, the number under it."""
+    lay = uitree_app.env()
+    th = ui.colors()
+    many = DESK_W // lay._doc.W if lay._doc is not None else 1
+    for i, d in enumerate(lay.sizes()):
+        on = i == lay.size_i
+        bx = x + 4 + i * SIZE_PITCH
+        _ui_draw.button(cv, th, (bx, y + 4, SIZE_PITCH - 4, h - 8), "", on=on)
+        ink = th["ink_accent" if on else "ink"]
+        mid = bx + SIZE_PITCH // 2 - 2
+        cv.circ(mid, y + 22, max(1, d * many // 2), ink)
+        word = str(d)
+        cv.print(word, mid - ui.text_size(word, 1)[0] // 2, y + h - 25, ink)
+
+
+def sizes_at(ev):
+    lay = uitree_app.env()
+    i = (ev.x - 2) // SIZE_PITCH
+    if ev.kind == "down" and 0 <= i < len(lay.sizes()):
+        _size(i)
+
+
+def size_keys(inp):
+    lay = _lay()
+    i = lay.size_i + (1 if inp.pressed("right") else -1 if inp.pressed("left") else 0)
+    if i == lay.size_i or not 0 <= i < len(lay.sizes()):
+        return False
+    _size(i)
+    return True
+
+
 def view_keys(i):
     """The canvas's keys while the drawing holds focus: the tools, the
     verbs, the cursor."""
@@ -369,6 +417,7 @@ ui.hook("panel_moved", panel_moved)
 ui.hook("pop_moved", pop_moved)
 ui.hook("pop_picked", pop_picked)
 ui.hook("cpage_moved", cpage_moved)
+ui.hook("sizes_at", sizes_at, takes="pointer")
 ui.hook("size_moved", lambda: _size(s.size_cur))
 ui.hook("shape_moved", lambda: _shape(s.shape_cur))
 ui.hook("fill_moved", lambda: _fill(s.fill_cur))
@@ -383,6 +432,14 @@ def _tools(pitch, cols=1):
         for i in range(8):
             ui.button("t_" + TOOL_IDS[i], icon="{shape_icon}" if i == SHAPE else TOOLS[i][0],
                       alone=True, kind="bar", marked="tool=" + TOOL_IDS[i])
+
+
+def _tool_row(words, shown):
+    """An upright page's tools: eight buttons across it."""
+    with ui.grid(8, 1, h=44, gap=4, shown=shown):
+        for i in range(8):
+            ui.button("t_" + TOOL_IDS[i], icon="{shape_icon}" if i == SHAPE else TOOLS[i][0],
+                      label=TOOLS[i][2], alone=not words, marked="tool=" + TOOL_IDS[i])
 
 
 def _view_canvas():
@@ -415,8 +472,8 @@ def _panel():
         ui.label("")
 
 
-def _desk_row():
-    with ui.split("row", sizes=(172, 180, "1*", 424), gap=5, pad=0):
+def _desk_row(words=True, shown=None):
+    with ui.split("row", sizes=(172, 180, "1*", 424 if words else 160), gap=5, pad=0, shown=shown):
         with ui.row("row_verbs", pad=6, gap=8):
             ui.button("new", alone=True, kind="bar")
             ui.button("open", alone=True, kind="bar")
@@ -427,14 +484,38 @@ def _desk_row():
         ui.label("")
         with ui.row("row_end", gap=8):
             ui.label("")
-            ui.button("show")
-            ui.button("wallpaper")
-            ui.button("story")
+            ui.button("show", alone=not words)
+            ui.button("wallpaper", alone=not words)
+            ui.button("story", alone=not words)
             ui.button("more", alone=True, kind="bar", marked="pop=more")
 
 
+def _draw_upright():
+    """A desk's page taller than wide: the tools in a row, the drawing as wide
+    as the page, and the colours under it at a thumb's size, the sizes beside
+    them."""
+    with ui.split("col", sizes="{up_rows}", gap=5, pad=5, shown="draw && upright"):
+        for words, shown in ((True, "up_words"), (False, "!up_words")):
+            _desk_row(words, shown)
+            _tool_row(words, shown)
+        _view_canvas()
+        with ui.split("row", sizes="{up_low}", gap=12, pad=0):
+            ui.cells("panel_c", first=0, count=64, cols=8, side="{up_side}", gap=1, on="panel_moved")
+            with ui.split("col", sizes=(20, 48, 22, 62, 44, 44, "1*"), gap=4, pad=0):
+                ui.label("Colour", tone="dim", face="caption")
+                with ui.split("row", sizes=(56, "1*"), gap=8, pad=0):
+                    ui.cells("use_c", first="{use_c}", count=1, cols=1, side=44, pick="colours")
+                    ui.label("{colour_word}")
+                ui.label("{tool_word}", tone="dim", face="caption")
+                ui.canvas("sizes", draw_sizes, keys=size_keys, reads=["size_cur", "sizes"],
+                          pointer="sizes_at", hint="Size")
+                ui.seg("Shape", "shape_cur", labels="SHAPES", on="shape_moved", shown="tool=shape")
+                ui.seg("Fill", "fill_cur", labels="FILLS", on="fill_moved", shown="tool=shape")
+                ui.label("")
+
+
 def _draw_desk():
-    with ui.split("col", sizes=(36, "1*"), gap=5, pad=5, rule=True, shown="draw && desk"):
+    with ui.split("col", sizes=(36, "1*"), gap=5, pad=5, rule=True, shown="draw && desk && !upright"):
         _desk_row()
         with ui.split("row", sizes=(44, "1*", 244), gap=5, pad=0):
             _tools(44)
@@ -506,6 +587,7 @@ def _pops():
 def build():
     with ui.page("", status="{lead}"):
         _draw_desk()
+        _draw_upright()
         _draw_handheld()
         _draw_touch()
         _view()
@@ -542,7 +624,17 @@ class PaintAppLayout:
         self.full = (cx, cy, cw, ch)
         self.page = (cx, cy, cw, ch)
         u = fs
-        if self.desk:
+        self.up_side = 0            # an upright desk page's colours, a side each; 0 on another
+        self.up_words = cw >= 720   # ...whose buttons have room for their words
+        if self.desk and ch > cw >= 480:
+            # what the drawing's width leaves of the height, the sizes' column
+            # kept; the page's gaps are 10 pixels, the colours' to the sizes 24
+            left = ch - 36 - 44 - 50 - (cw - 20) * DESK_H // DESK_W
+            self.up_side = max(25, min(left, cw - 20 - 24 - 4 * SIZE_PITCH) // 8 - 1)
+            low = 8 * self.up_side + 7
+            self.view = (cx + 10, cy + 110, cw - 20, ch - 110 - 20 - low)
+            self.radius = 0
+        elif self.desk:
             under = window_foot() if self.windowed else 0
             self.view = (cx + 68, cy + 62, cw - 68 - 264, ch - 62 - 44 + under)
             self.radius = 0

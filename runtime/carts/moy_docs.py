@@ -16,7 +16,7 @@ MicroPython-safe (json + os only).
 import json
 
 from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs, missing
-from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_strict, _remove, _write,
+from moy_fs import (_bak_path, _exists, _mkdir, _read, _read_bak, _read_strict, _remove, _write,
                     _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
 
 
@@ -369,8 +369,9 @@ def save_prefs_file(ns, text, root=CARTS_DIR):
     path = prefs_path(ns, root)
     text = _whole(path, text)
     if not len(text):
-        if _exists(path):
-            _remove(path)
+        for p in (_bak_path(path), path):       # the reader falls back to the first
+            if _exists(p):
+                _remove(p)
         return
     ensure_dirs(root)
     _mkdir(cart_files.written_root(root))

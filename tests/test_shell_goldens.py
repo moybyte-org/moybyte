@@ -116,6 +116,10 @@ keeps the matrix a clean product instead of a pile of special cases.
                            One axis (the glass) from the as-shipped P4 row.
   guition_p4_800x1280_upright, p4_600x1024_upright  the two desk glasses held
                            upright (board.toml [panel] orientations).
+  guition_p4_800x1280_upright_pages, p4_600x1024_upright_pages  the pages laid
+                           out by a glass taller than wide, full screen: Paint,
+                           its Shape and My Art; words on the wide one's
+                           buttons, icons alone on the other's.
   p4_1024x600_render2_moy_day  the Moy Day row with `render.scale: 2`
                            (docs/history/look_2026-10.md step 9): the desk drawn on a
                            512x300 surface at the desk's metrics halved and
@@ -141,9 +145,8 @@ keeps the matrix a clean product instead of a pile of special cases.
                            surfaces (a config's `plan`): over the as-shipped
                            P4 desk with a window, each widget's popover open
                            -- the calendar, the WIFI panel, the power rows, the
-                           system menu; on the T-Deck, console mode's
-                           fullscreen container for each -- the calendar page,
-                           Settings at the WIFI panel, Settings at VOLUME.
+                           system menu; on the T-Deck, the same over console
+                           mode's home.
   p4_1024x600_cs2_fs1_desk_popovers
                            every desk popover over the desk with a window,
                            each also at its fullest: the calendar (a
@@ -214,6 +217,7 @@ dt is INJECTED, never read from a clock -- `ScrollRegion` is the precedent):
     under a loaded preflight the paused game under the status bar and the
     junior map's undo flash drew other pixels than on a quiet one.
   * each surface is rendered until two consecutive frames are byte-identical
+    and took the same draws
     (cap `_MAX_FRAMES`); a surface that never settles FAILS by name rather
     than silently baking in whichever frame it was caught on.
 
@@ -229,12 +233,16 @@ Deliberately NOT covered
 
 The draw budgets
 ----------------
-Beside each hash, `tests/shell_goldens/counts.json` pins the settled frame's
-(fills, texts) through the system canvas's native gates (`gate_counts`, real
-on the host since sprint 6). Pixels can hold while the work to draw them
-grows; a budget that moves fails by name, and is re-pinned by the same
-command as the hashes. Only the system canvas counts: a window's own canvas on
-the desk is not in the number.
+Beside each hash, `tests/shell_goldens/counts.json` pins two pairs of (fills,
+texts) through the canvases' native gates (`gate_counts`), the glass's, the
+run's and each desk window's together: `whole`, the most of each any frame of
+the surface's render drew, and `rest`, the settled frame's. Pixels can hold
+while the work to draw them grows, and a page that rests at nothing says
+nothing of what its whole draw costs. A pair that moves fails by name, and is
+re-pinned by the same command as the hashes. Not in the numbers: a Lua app's
+draws (its run draws through a row of its own, native/moy_ui/moy_ui_run.c, so
+Moy Mesh reads 0), a picture blitted, and what a plan's own frames drew before
+the render began.
 
 No frame of a surface's render draws more than one focus mark (the
 engine's count, `ui_draw.marks`): a screen shows one, and a window behind draws none
@@ -283,11 +291,9 @@ ROOT = Path(__file__).resolve().parent.parent
 _CRASH_NATIVE = crash_guard._native     # the kernel's crash record as the host has it
 GOLDEN_DIR = Path(__file__).resolve().parent / "shell_goldens"
 GOLDEN_FILE = GOLDEN_DIR / "hashes.json"
-# The draw budgets: each settled surface's (fills, texts) through the system
-# canvas's native gates (`gate_counts`), pinned per config beside the hashes
-# (docs/history/theming_2026-09.md §9, phase 2a). Pixels can hold while the work to
-# draw them grows; this is the net for that, re-pinned with the hashes.
+# The draw budgets, config -> surface -> [whole, rest] (the header's section).
 COUNTS_FILE = GOLDEN_DIR / "counts.json"
+_PAIRS = ("whole", "rest")
 
 UPDATE_ENV = "MOYBYTE_UPDATE_GOLDENS"
 REBASELINE_CMD = (
@@ -295,7 +301,7 @@ REBASELINE_CMD = (
     "tests/test_shell_goldens.py -p no:xdist")
 
 _DT = 1.0 / 30.0          # the injected frame delta; never a clock
-_MAX_FRAMES = 6           # settle cap -- every surface settles at 2 today
+_MAX_FRAMES = 10          # settle cap: Appearance draws a theme card's preview a frame
 _CLOCK = "00:00"          # the pinned OS-bar clock text
 _NOW = 1791936000         # the pinned wall clock: _DATE's midnight, UTC
 _TICKS = 100000           # the tick clock, stopped there (`stopped_clock`)
@@ -606,6 +612,12 @@ CONFIGS = {
     "p4_600x1024_upright": dict(
         sys_size=(600, 1024), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0),
+    "guition_p4_800x1280_upright_pages": dict(
+        sys_size=(800, 1280), font_scale=1, windowed=True, variant="light",
+        diagonal_in=10.1, plan="upright"),
+    "p4_600x1024_upright_pages": dict(
+        sys_size=(600, 1024), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="upright"),
     # The touch pad beside a game (runtime/shell/touch_pad.py) on a console
     # played by touch: the P4's full-screen play, its stick held, a desk
     # game window and Junior's row; the Guition's bands at its tap floor
@@ -681,7 +693,7 @@ CONFIGS = {
 
 # The bar widgets that open a component (docs/theme_and_shell_2026-11.md §8.6), in
 # the order the two `plan` configs render them: a popover each over the desk
-# (`popovers`), and console mode's fullscreen page each (`widget_pages`).
+# (`popovers`) and over console mode's home (`widget_pages`).
 WIDGETS = ("clock", "wifi", "control", "menu")
 HOME_TAB_IDS = ("games", "mine", "apps", "make")
 _DATE = (2026, 10, 14)    # the pinned calendar day
@@ -752,33 +764,43 @@ def _pin_clock(ws):
     ws.bar_layer.today = lambda: _DATE
 
 
-_DRAWN = {}             # (config, surface) -> (fills, texts) of the settled frame
+_DRAWN = {}             # (config, surface) -> [whole, rest], a [fills, texts] each
 _MARKED = {}            # (config, surface) -> the most focus marks one frame drew
 
 
+def _canvases(ws):
+    """Every canvas the console draws on: the glass's, the run's and each
+    desk window's."""
+    wins = getattr(ws.wm, "windows", None) or {}
+    every = [ws.sys_canvas, ws.run.canvas] + [w.buf for w in wins.values()]
+    return list({id(cv): cv for cv in every if hasattr(cv, "gate_counts")}.values())
+
+
 def _render(ws, surface, config_name):
-    """Draw until two consecutive frames are byte-identical; hash that frame.
-    The settled frame's fills and texts go to `_DRAWN`."""
+    """Draw until two consecutive frames are byte-identical and took the same
+    draws; hash that frame. The two pairs of the draw budgets go to `_DRAWN`."""
     prev = None
-    cv = ws.sys_canvas
+    whole = [0, 0]
     marked = 0
     for _ in range(_MAX_FRAMES):
         _quiesce(ws)
         ws.mark_dirty()                 # defeat the #44 redraw gate
-        cv.gate_counts_reset()
+        for cv in _canvases(ws):
+            cv.gate_counts_reset()
         _ui().marks(None, True)
         ws.frame(_DT)
         marked = max(marked, _ui().marks()[1])
-        cur = bytes(ws.glass_canvas._buf)
+        rest = [sum(n) for n in zip(*(cv.gate_counts()[:2] for cv in _canvases(ws)))]
+        whole = [max(w, n) for w, n in zip(whole, rest)]
+        cur = bytes(ws.glass_canvas._buf), rest
         if cur == prev:
-            fills, texts = cv.gate_counts()[:2]
-            _DRAWN[(config_name, surface)] = (fills, texts)
+            _DRAWN[(config_name, surface)] = [whole, rest]
             _MARKED[(config_name, surface)] = marked
-            return hashlib.sha256(cur).hexdigest()
+            return hashlib.sha256(cur[0]).hexdigest()
         prev = cur
     raise AssertionError(
         "shell golden surface %r (config %r) never settled: %d frames drawn "
-        "and the last two still differ. Something on it is animating or "
+        "and the last two still differ, in pixels or in draws. Something on it is animating or "
         "time-dependent; pin it (inject dt) or exclude it with a comment "
         "naming what and why." % (surface, config_name, _MAX_FRAMES))
 
@@ -940,6 +962,8 @@ def _surface_plan(ws, cfg):
         return _junior_small_plan(ws)
     if cfg.get("plan") == "touchpad":
         return _touchpad_plan(ws, cfg)
+    if cfg.get("plan") == "upright":
+        return _upright_plan(ws)
     if cfg.get("plan") == "setup":
         return _setup_plan(ws, cfg)
     if cfg.get("plan") == "kids":
@@ -1816,6 +1840,37 @@ PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_
 PAD_DESK = ("pad_desk", "pad_desk_sysmenu", "pad_desk_paint", "pad_desk_files", "pad_desk_notes",
             "pad_desk_music")
 PAD_INPUTS = (("gamepad", "pad"), ("touch", "touch"))
+
+
+UPRIGHT_SURFACES = ("upright_paint", "upright_paint_shape", "upright_myart")
+
+
+def _upright_plan(ws):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+
+    def frames(n=4):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def full(kind):
+        def enter():
+            ws.home.open_desk()
+            ws.spine.open_app(ws.app(kind))
+            frames(2)
+            ws.wm.toggle_max(ws.wm.windows[kind])
+            frames()
+        return enter
+
+    def shape():
+        from runtime.paint_app import SHAPE
+        ws.app("artwork")._pick_tool(SHAPE)
+        frames()
+
+    return [("upright_paint", full("artwork")), ("upright_paint_shape", shape),
+            ("upright_myart", full("myart"))]
 
 
 def _pad_plan(ws, cfg):
@@ -3368,15 +3423,14 @@ def _home_plan(ws, cfg):
 
 
 def _widget_page_plan(ws):
-    """Console mode's container for each widget, entered from the home: the
-    calendar's own page, Settings at the WIFI panel, Settings at VOLUME, and
-    the system menu (a popup in both modes) over the home."""
+    """Console mode's popover for each widget, over the home."""
     def page(widget):
         def enter():
             ws.sysmenu.close()
             ws.home.go_home()
-            ws._golden_popover = widget == "menu"
+            ws._golden_popover = True
             ws.widget_tap(widget)
+            assert ws.sysmenu.open and ws.sysmenu.widget == widget, widget
         return enter
 
     return [("page_" + w, page(w)) for w in WIDGETS]
@@ -3458,6 +3512,8 @@ def surface_names(config_name):
         return list(JUNIOR_OVER_SURFACES)
     if cfg.get("plan") == "junior_small":
         return list(JUNIOR_SMALL_SURFACES)
+    if cfg.get("plan") == "upright":
+        return list(UPRIGHT_SURFACES)
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
     if cfg.get("plan") == "setup":
@@ -3599,7 +3655,8 @@ def _updating(request):
     return bool(request.config.getoption("--update-goldens", default=False))
 
 
-_CAPTURED = {}          # config -> {surface: hash}, filled only while updating
+# config -> ({surface: hash}, {surface: [whole, rest]}), filled only while updating
+_CAPTURED = {}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -3615,7 +3672,7 @@ def _write_goldens_on_teardown(request):
     stored = {}
     if GOLDEN_FILE.exists():
         stored = json.loads(GOLDEN_FILE.read_text(encoding="utf-8"))
-    stored.update(_CAPTURED)
+    stored.update({c: got for c, (got, _) in _CAPTURED.items()})
     if set(_CAPTURED) == set(CONFIGS):
         # A FULL re-baseline may prune configs that no longer exist; a partial
         # one (`-k tdeck`) must never delete the rows it did not render.
@@ -3624,12 +3681,11 @@ def _write_goldens_on_teardown(request):
         json.dumps(stored, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     counts = json.loads(COUNTS_FILE.read_text(encoding="utf-8")) \
         if COUNTS_FILE.exists() else {}
-    for config in _CAPTURED:
-        counts[config] = {s: list(_DRAWN[(config, s)]) for s in _CAPTURED[config]}
+    counts.update({c: drawn for c, (_, drawn) in _CAPTURED.items()})
     counts = {k: v for k, v in counts.items() if k in stored}
     COUNTS_FILE.write_text("{\n%s\n}\n" % ",\n".join(
         '  "%s": {\n%s\n  }' % (c, ",\n".join(
-            '    "%s": [%d, %d]' % (k, v[0], v[1]) for k, v in sorted(counts[c].items())))
+            '    "%s": %s' % (k, json.dumps(v)) for k, v in sorted(counts[c].items())))
         for c in sorted(counts)), encoding="utf-8")
 
 
@@ -3661,11 +3717,13 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
     assert not many, (
         "a frame draws more than one focus mark (DESIGN.md, the marks: "
         "exactly one a screen, never in a window behind): %r" % many)
+    # Now: another test of this file may render the same surfaces again.
+    drawn = {s: _DRAWN[(config_name, s)] for s in got}
     if updating:
         assert not hasattr(request.config, "workerinput"), (
             "re-baselining under xdist would have every worker rewrite the "
             "goldens file. Run it serially:\n    " + REBASELINE_CMD)
-        _CAPTURED[config_name] = got
+        _CAPTURED[config_name] = got, drawn
         pytest.skip("re-baselining %s (%d surfaces)" % (config_name, len(got)))
 
     assert golden is not None, (
@@ -3699,17 +3757,37 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         raise AssertionError("\n".join(lines) + pixel_goldens.message(pngs))
 
     pinned = json.loads(COUNTS_FILE.read_text(encoding="utf-8")).get(config_name, {})
-    drawn = {s: list(_DRAWN[(config_name, s)]) for s in got}
-    off = ["    %-24s pinned %s, drew %s (%s)"
-           % (s, pinned.get(s), drawn[s],
-              "DEARER" if pinned.get(s) is None or any(
-                  d > p for d, p in zip(drawn[s], pinned[s])) else "cheaper")
-           for s in sorted(drawn) if drawn[s] != pinned.get(s)]
+    off = _budget_moves(pinned, drawn)
     assert not off, (
-        "DRAW BUDGET MOVED -- config %r, (fills, texts) per settled frame:\n%s\n"
+        "DRAW BUDGET MOVED -- config %r, [fills, texts] of the dearest frame "
+        "(whole) or of the frame at rest (rest):\n%s\n"
         "  Same pixels, different work. A cheaper draw is re-pinned; a dearer "
         "one needs a reason first. Re-pin with:\n    %s"
         % (config_name, "\n".join(off), REBASELINE_CMD))
+
+
+def _budget_moves(pinned, drawn):
+    """A line for each pair of `drawn` that is not `pinned`'s, naming it."""
+    lines = []
+    for s in sorted(drawn):
+        for pair, was, now in zip(_PAIRS, pinned.get(s) or (None, None), drawn[s]):
+            if now != was:
+                dearer = was is None or any(n > w for n, w in zip(now, was))
+                lines.append("    %-24s %-5s pinned %s, drew %s (%s)"
+                             % (s, pair, was, now, "DEARER" if dearer else "cheaper"))
+    return lines
+
+
+def test_a_budget_that_moves_names_its_pair():
+    """A page whose whole draw doubles while it rests at nothing is named, and
+    so is one that no longer rests."""
+    pins = {"a": [[58, 8], [0, 0]], "b": [[9, 6], [2, 0]]}
+    assert _budget_moves(pins, pins) == []
+    whole, = _budget_moves(pins, dict(pins, a=[[110, 8], [0, 0]]))
+    assert whole.split() == "a whole pinned [58, 8], drew [110, 8] (DEARER)".split()
+    rest, = _budget_moves(pins, dict(pins, b=[[9, 6], [1, 0]]))
+    assert rest.split() == "b rest pinned [2, 0], drew [1, 0] (cheaper)".split()
+    assert len(_budget_moves({}, {"new": [[1, 1], [0, 0]]})) == 2
 
 
 def _no_cover(covers, n):
@@ -3819,6 +3897,20 @@ def test_goldens_file_covers_exactly_the_matrix(request):
             assert isinstance(digest, str) and len(digest) == 64, (
                 "%s/%s: %r is not a sha256 hex digest"
                 % (config_name, surface, digest))
+
+
+def test_no_two_surfaces_of_a_config_are_the_same_picture(request):
+    """A surface that shows another one's pixels pins nothing of its own: its
+    page closed before the render, or never opened."""
+    if _updating(request):
+        pytest.skip("re-baselining: the goldens are being written")
+    twins = []
+    for config, golden in _load_goldens().items():
+        first = {}
+        for surface, h in sorted(golden.items()):
+            if first.setdefault(h, surface) != surface:
+                twins.append("%s: %s is %s" % (config, surface, first[h]))
+    assert not twins, twins
 
 
 def test_every_axis_is_actually_exercised():

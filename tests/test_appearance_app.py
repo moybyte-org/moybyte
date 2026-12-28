@@ -165,7 +165,7 @@ def test_the_cards_then_the_rows_on_the_handheld_and_the_desk(tmp_path):
             EDIT_THEME]
     assert _rows(small) == [_id(r) for r in rows]
     cards = [k.split("/")[0] for k in _kinds(small) if k.endswith("/use")]
-    assert cards == small.themes() == ["moy", "blocks", "contrast"]
+    assert cards == small.themes() == ["moy", "blocks", "contrast", "window", "printed"]
     wide = _open(_ws(tmp_path / "w", **DESK))
     assert _rows(wide) == [_id(r) for r in (
         "Mode", "Accent", "Tint", "Wallpaper", "Window style", "Font", "Code font", "Chrome size",
@@ -580,6 +580,7 @@ def test_the_page_is_idle_once_drawn(tmp_path):
     ws = _ws(tmp_path)
     app = _open(ws)
     _frame(ws)
+    _frame(ws)                                  # the last card's preview
     settle_badges(ws)
     ws.toast_until = 0
     before = bytes(ws.sys_canvas._buf)

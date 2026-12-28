@@ -116,9 +116,9 @@ def _words(sl, kept, got):
             kept["bt_on"], kept["bt_state"], kept["bt_name"] = enabled, state, name
             kept["bt_word"] = (str(name)[:12] if name else state[:1].upper() + state[1:]) if enabled else "Off"
         got["bt_word"] = kept["bt_word"]
-    look = ws.look
-    if kept.get("theme") is not look.theme_name or kept.get("variant") is not look.theme_variant:
-        kept["theme"], kept["variant"] = look.theme_name, look.theme_variant
+    name, variant = ws.look.chosen()
+    if kept.get("theme") != name or kept.get("variant") != variant:
+        kept["theme"], kept["variant"] = name, variant
         kept["theme_title"] = sl._theme_title()
     got["theme_title"] = kept["theme_title"]
     zone = _wc.zone()
@@ -151,6 +151,7 @@ def _page_gen(ws):
     return page.gen if page is not None else 0
 
 
+GROWN = ("wifi", "bluetooth", "screen", "use_card")     # no row of the kids desk: `has_` them says so
 _HAS = tuple(("has_" + k, k) for k in CAPS + GATED)     # (the state, the row key it asks for)
 _SCALE_WORD = dict((f, str(f)) for f in _SIZES)
 _STEP_WORD = dict((t, str(t)) for t in IDLE_STEPS)
@@ -169,9 +170,9 @@ def rows_read(sl, page):
         kept["rows"] = rows
         kept["keys"] = tuple(r[0] for r in rows)
     keys = kept["keys"]
+    kids = got["kids"] = ws.who.kids
     for name, k in _HAS:
-        got[name] = k in keys
-    got["kids"] = ws.who.kids
+        got[name] = k in keys and not (kids and k in GROWN)
     trial = getattr(ws.updater, "trial", None)
     got["trial"] = (trial.words() or "") if trial is not None else ""
     got["has_updates"] = bool(got["has_update"] or got["has_ota_channel"] or got["has_update_c6"]
@@ -202,11 +203,11 @@ def rows_read(sl, page):
     # Where the browser page keeps the carts (`Workstation.page`'s word).
     page = getattr(ws, "page", None)
     got["kept_carts"] = page.kept if page is not None else ""
-    got["has_kept_carts"] = bool(got["kept_carts"])
+    got["has_kept_carts"] = bool(got["kept_carts"]) and not kids
     # The fast console (the board's https origin, loader.html): on where
     # this page is it, offered where its board has it and it is an iPhone's.
     fast = page.fast if page is not None else 0
-    got["has_fast"] = fast == 2 or fast == 1 and page.ios
+    got["has_fast"] = not kids and (fast == 2 or fast == 1 and page.ios)
     got["fast_word"] = "On" if fast == 2 else "Off"
     if got["has_layout_theme"]:
         pick = look.layout_theme()
@@ -224,6 +225,7 @@ def rows_read(sl, page):
     # Projects window draws the console home's design whatever the style),
     # nor the kids desk's (its own arrangement, `Home.set_home_arrangement`)
     got["has_home_style"] = getattr(ws.wm, "mode", None) != "desktop" and not ws.who.arrangement
+    got["screen_moved"] = False
     if got["has_screen"]:
         now, nxt = ws.toggles.screen()
         got["screen"] = nxt
@@ -249,7 +251,8 @@ def rows_read(sl, page):
     lvl = ws.battery_level()
     got["has_battery"] = lvl is not None
     # the console's own store: a browser's carts leave it through its page
-    got["has_backups"] = getattr(ws, "cart_keep", None) is None and getattr(ws, "cart_home", None) is None
+    got["has_backups"] = not kids and getattr(ws, "cart_keep", None) is None \
+        and getattr(ws, "cart_home", None) is None
     got["battery"] = lvl or 0
     a, t = ws.ach.count(), ws.ach.total()
     if kept.get("ach", -1) != a or kept.get("ach_total", -1) != t:
@@ -432,16 +435,12 @@ for _key, _label in IDLE:
 
 # -- the page -------------------------------------------------------------------
 
-# The rows a kid's desk never shows among the toggles: a lasting change.
-GROWN = ("use_card",)
 # What Use SD card and Screen say beside them: a change is the next start's.
 NEXT_START = "Takes effect at the next start"
 
 
 def _toggle_row(name, label):
     shown = ("has_" + name) if name in GATED else None
-    if name in GROWN:
-        shown = shown + " && !kids"
     ui.toggle(label, name, on=name + "_set", hint="{%s?Turn off:Turn on}" % name,
               shown=shown)
 
@@ -458,10 +457,10 @@ def rows_page():
     with ui.page(""):
         with ui.group("General"):
             ui.link("grown_up", shown="kids")
-            ui.link("wifi", "{wifi_word}", shown="has_wifi && !kids")
-            ui.link("bluetooth", "{bt_word}", shown="has_bluetooth && !kids")
+            ui.link("wifi", "{wifi_word}", shown="has_wifi")
+            ui.link("bluetooth", "{bt_word}", shown="has_bluetooth")
             ui.link("appearance", "{theme_title}")
-            ui.info("Carts", "{kept_carts}", shown="has_kept_carts && !kids")
+            ui.info("Carts", "{kept_carts}", shown="has_kept_carts")
             ui.seg("UI size", "zoom", text="{.word}", look="cycle", on="zoom_set",
                    shown="has_zoom")
             ui.seg("Text size", "font_scale", text="{.word}", look="cycle", on="font_set",
@@ -471,9 +470,9 @@ def rows_page():
             ui.seg("Home style", "home_style", labels="homes", look="cycle", on="home_set",
                    shown="has_home_style")
             ui.seg("Screen", "screen", labels="screens", look="cycle", on="screen_set",
-                   shown="has_screen && !kids")
-            ui.info("", NEXT_START, shown="has_screen && screen_moved && !kids")
-            ui.link("restart", shown="has_screen && screen_moved && !kids")
+                   shown="has_screen")
+            ui.info("", NEXT_START, shown="screen_moved")
+            ui.link("restart", shown="screen_moved")
             ui.slider("Volume", "volume", LEVELS["volume"][0], LEVELS["volume"][1], look="steps",
                       icon="{volume?:mute}", on="volume_set")
             ui.slider("Brightness", "brightness", LEVELS["brightness"][0], LEVELS["brightness"][1],
@@ -489,7 +488,7 @@ def rows_page():
                     if name == "usb_pad":
                         ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
                     if name == "use_card":
-                        ui.info("", NEXT_START, shown="has_use_card && !kids")
+                        ui.info("", NEXT_START, shown="has_use_card")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):
@@ -531,9 +530,9 @@ def rows_page():
         with ui.group("About"):
             with ui.rows("about"):
                 ui.info("{.label}", "{.value}")
-            ui.link("backups", shown="has_backups && !kids")
+            ui.link("backups", shown="has_backups")
             ui.info("Battery", "{battery}%", shown="has_battery")
-            ui.link("fast", "{fast_word}", shown="has_fast && !kids")
+            ui.link("fast", "{fast_word}", shown="has_fast")
             ui.link("permissions", shown="!kids")
             ui.link("achievements", "{ach_words}")
             ui.link("licences", shown="!kids")

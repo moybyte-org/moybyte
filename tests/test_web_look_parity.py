@@ -227,7 +227,7 @@ def _carried(monkeypatch, board, specs):
 @pytest.mark.parametrize("arrangement", sorted(ARRANGEMENTS))
 def test_every_seed_theme_draws_its_boards_icon_set_in_the_browser(
         monkeypatch, theme_specs, arrangement):
-    assert SEEDS == ["blocks", "contrast", "moy"], SEEDS    # a new seed joins this net
+    assert SEEDS == ["blocks", "contrast", "moy", "printed", "window"], SEEDS    # a new seed joins this net
     assert theme_specs[("moy", "dark")] == ("smooth", "default", None)
     board = ARRANGEMENTS[arrangement][0]
     on_glass = _carried(monkeypatch, board, theme_specs)

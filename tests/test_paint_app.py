@@ -712,6 +712,49 @@ def test_fit_fills_a_desk_window_with_its_drawing(tmp_path):
         _fits_whole_and_largest(app)
 
 
+def test_a_page_taller_than_wide_has_the_drawing_across_it_and_the_colours_under_it(tmp_path):
+    from runtime import ui_draw
+    from runtime.paint_app import SIZE_PITCH
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(800, 1280), font_scale=1,
+                                    windowed=True, panel_diagonal_in=10.1)
+    ws.home.open_desk()
+    app = _open_paint(ws)
+    drv = host_app.ConsoleDriver(ws)
+    win = ws.wm.windows["artwork"]
+    ws.wm.toggle_max(win)
+    for _ in range(4):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    assert app.shown["upright"]
+    _fits_whole_and_largest(app)
+    ctx = ws._app_hosts["artwork"].ctx
+    x, y, w, h = ui_draw._C.api_box(ctx, "view")
+    side = app.shown["up_side"]
+    assert w == 780 and side >= 44, "a thumb's size"
+    assert h >= w * app.doc.H // app.doc.W, "the drawing across the page"
+    # the colours under it, a finger on the second row's first
+    box = ui_draw._C.api_box(ctx, "panel_c")
+    assert box[1] >= y + h
+    ox, oy = win.content_rect()[:2]
+    drv.touch(ox + box[0] + side // 2, oy + box[1] + side + side // 2)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert app.color == 8
+    # the third size's button beside them
+    box = ui_draw._C.api_box(ctx, "sizes")
+    drv.touch(ox + box[0] + 2 * SIZE_PITCH + 20, oy + box[1] + 30)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert app.size() == 8
+    ws.wm.resize_window(win, 780, 560)
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert not app.shown["upright"]
+    _fits_whole_and_largest(app)
+
+
 def test_the_arrows_move_the_cursor_and_a_draws_there(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     app = _open_paint(ws)

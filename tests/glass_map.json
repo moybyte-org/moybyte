@@ -223,6 +223,8 @@
   {"test": "tests/test_cores3_on_glass.py::test_brightness_steps_the_axp2101s_light", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_brightness_steps_the_axp2101s_light"},
   {"test": "tests/test_cores3_on_glass.py::test_the_gamepad_answers_on_its_irq_line", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_the_gamepad_answers_on_its_irq_line"},
   {"test": "tests/test_cores3_on_glass.py::test_a_press_on_the_pad_reaches_the_console", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_a_press_on_the_pad_reaches_the_console"},
+  {"test": "tests/glass/boards/test_cores3.py::test_the_keyboard_answers_on_its_irq_line", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_the_keyboard_answers_on_its_irq_line"},
+  {"test": "tests/glass/boards/test_cores3.py::test_a_press_on_the_keyboard_reaches_the_console", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_a_press_on_the_keyboard_reaches_the_console"},
   {"test": "tests/test_cores3_on_glass.py::test_the_led_bar_is_a_processs_and_dark_when_it_ends", "board": "cores3", "target": "glass:tests/glass/test_input.py::test_the_led_bar_is_a_processs_and_dark_when_it_ends"},
   {"test": "tests/test_cores3_on_glass.py::test_the_hints_show_the_pads_keys", "board": "cores3", "target": "host:tests/test_input_hint.py::test_the_cores3s_hints_show_the_pads_keys_from_boot_and_under_a_touch"},
   {"test": "tests/test_cores3_on_glass.py::test_the_touch_controller_answers", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_the_ft6336u_answers"},
@@ -1188,6 +1190,8 @@
   {"test": "tests/glass/test_services.py::test_nobody_reaches_a_fresh_console_over_the_network", "board": "elecrow_p4", "target": "glass:tests/glass/test_services.py::test_nobody_reaches_a_fresh_console_over_the_network"},
   {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "tdeck", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"},
   {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "guition_s3", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"},
-  {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"}
+  {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"},
+  {"test": "tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays"},
+  {"test": "tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays"}
  ]
 }

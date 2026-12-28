@@ -32,9 +32,35 @@ def test_brightness_steps_the_axp2101s_light(board):
         board.pyval("ws.settings_layer.set_level('brightness', %d) or 1" % was[0], strict=True)
 
 
+FACE = "__import__('moy_input').gamepad()"
+
+
+def _face(board, keyboard):
+    """Skips unless the face on the base is the Keyboard3 (`keyboard`) or the
+    Gamepad3."""
+    if board.pyval(FACE + ".keyboard", strict=True) is not keyboard:
+        pytest.skip("the other face is on the base")
+
+
+def test_the_keyboard_answers_on_its_irq_line(board):
+    """The Faces Keyboard3 is the console's own keyboard, of the T-Deck's
+    kind: found by its model, in Direct mode, read while its IRQ line is low,
+    holding nothing at rest, and no on-screen keyboard beside it."""
+    _face(board, True)
+    g = board.pyval("(lambda g: (g.available, g.gate, g.keys, g.errors))(%s)" % FACE, strict=True)
+    assert g == (False, True, bytes(5), 0), g
+    assert board.pyval(C3 + ".reg(8, 0xF0, 1)", strict=True) == b"\x01"
+    kinds, osk, held = board.pyval(
+        "(ws.input_kinds, ws.osk.available(), [n for n in ('start', 'select', 'a', 'b', 'x', "
+        "'y', 'up', 'down', 'left', 'right') if ws.input.held(n)])", strict=True)
+    assert kinds.get("kbd") == "tdeck" and "pad" not in kinds, kinds
+    assert osk is False and held == [], (osk, held)
+
+
 def test_the_gamepad_answers_on_its_irq_line(board):
     """The Faces Gamepad3 is the kernel's pad source: found by its model,
     read only while its IRQ line is low, and holding nothing at rest."""
+    _face(board, False)
     g = board.pyval("(lambda g: (g.available, g.gate, g.raw, g.errors))"
                     "(__import__('moy_input').gamepad())", strict=True)
     assert g[0] is True and g[1] is True, g
@@ -55,6 +81,32 @@ HUMAN = os.environ.get("MOYBYTE_CORES3_HUMAN") == "1"
 PRESS_S = 20.0
 
 
+KEY_PRESSES = (("W", ("up",)), ("S", ("down",)), ("A", ("left",)), ("D", ("right",)),
+               ("L", ("a",)), ("K", ("b",)), ("FN and K", ("up",)), ("FN and N", ("left",)),
+               ("FN and M", ("down",)), ("FN and $", ("right",)))
+
+
+@pytest.mark.skipif(not HUMAN, reason="a person presses the keys: MOYBYTE_CORES3_HUMAN=1")
+@pytest.mark.parametrize("label,held", KEY_PRESSES, ids=[p[0] for p in KEY_PRESSES])
+def test_a_press_on_the_keyboard_reaches_the_console(board, label, held):
+    """Each key, held on the home, is the console's button and no other, and
+    nothing is left once it is let go."""
+    _face(board, True)
+    _ask("press and hold %s on the keyboard" % label)
+    probe = "[n for n in ('up', 'down', 'left', 'right', 'a', 'b') if ws.input.held(n)]"
+    got, end = [], time.time() + PRESS_S
+    while time.time() < end and got != list(held):
+        got = board.pyval(probe, strict=True)
+        time.sleep(0.05)
+    _ask("let go")
+    assert got == list(held), (label, got)
+    end = time.time() + PRESS_S
+    while time.time() < end and board.pyval(FACE + ".keys", strict=True) != bytes(5):
+        time.sleep(0.05)
+    time.sleep(0.2)
+    assert board.pyval(probe, strict=True) == [], label
+
+
 PRESSES = (("UP", (0,), ("up",)), ("DOWN", (1,), ("down",)), ("LEFT", (2,), ("left",)),
            ("RIGHT", (3,), ("right",)), ("A", (4,), ("a",)), ("B", (5,), ("b",)),
            ("SELECT + A", (6, 4), ("select", "x")), ("SELECT + B", (6, 5), ("select", "y")))
@@ -71,6 +123,7 @@ def test_a_press_on_the_pad_reaches_the_console(board, label, bits, held):
     """Each button, held, is in the Gamepad3's byte (active low) and in the
     console's held set the frame reads; Select is the shift for x and y. Start
     is left out: held, it opens the task manager."""
+    _face(board, False)
     _ask("press and hold %s on the gamepad" % label)
     probe = ("(lambda g: (g.raw, [n for n in %r if ws.input.held(n)]))"
              "(__import__('moy_input').gamepad())" % (held,))

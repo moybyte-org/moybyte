@@ -33,7 +33,7 @@ glass.
 | `board.toml` (modules + native, denials with whys, flash and serial facts, the profile, the hardware rows) | copy + edit | solved (#161) |
 | `build.sh` | ~40 lib calls + the board's patch ladder | solved (`tools/esp32_build_lib.sh`), built in the board image (`tools/ci_image/board.sh`) |
 | panel backend (native C) | 800+ lines | **the one big irreducible** — unless the panel repeats, and it does more often than expected: a 320×240 SPI panel is `moy_lcd` with a panel define (the ST7789 and the ILI9342C), and the band engine is `native/moy_flush` on every pushing panel |
-| input drivers | one copy each | `native/moy_input` (the touch controllers, the T-Deck keyboard, the Gamepad3 and the trackball, selected by a board's `MOY_INPUT_*` defines) |
+| input drivers | one copy each | `native/moy_input` (the touch controllers, the T-Deck keyboard, the Gamepad3 and Keyboard3 and the trackball, selected by a board's `MOY_INPUT_*` defines) |
 | a board's own chips | a board module | the CoreS3's power chip and IO expander are `native/moy_cores3` in its own tree, behind `moy_lcd`'s board hooks |
 | `modules/moy_runtime.py` | board hardware + hooks: its panel, its input and the compositor it constructs | the invariant order is the kernel's (`native/moy_kernel/moy_loop.c`, #224), and every console board hands its console to it |
 | `boot.py` / `main.py` / `moybyte_shell.py` | near-twins | main.py returns; the kernel runs the loop |

@@ -307,7 +307,7 @@ def test_an_app_s_claim_rejects_lookalikes():
 import hashlib
 
 _DT = 1.0 / 30.0
-_MAX_FRAMES = 6
+_MAX_FRAMES = 10          # Appearance draws a theme card's preview a frame
 _SHIPPED_APPS = ("artwork", "myart", "appearance", "storybook",
                  "files", "handbook", "getcarts", "jukebox")
 

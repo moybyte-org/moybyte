@@ -229,6 +229,11 @@ miss; a method cache keyed by (type, name) is what would remove it.
   one without drew fewer, its emulator falling behind. One picture at a time
   stays. A buffer of the picture's own under the console's scale, while that
   scale was still there, was no steady gain either.
+- **Every second frame of a late game drawn on an S3** (2026-12-28, #467): a game
+  behind its clock drew more pictures so, but the heaviest one ran slower and
+  went without about twice the sound. Every third is `port/ahead.h`'s step
+  while the emulator is late; on time a frame is drawn whenever the console has
+  the last picture.
 - **Overlapping the next logic tick with the frame's send** (declined unbuilt
   2026-12-13): the S3 flush is already asynchronous, so the next frame's tick
   runs while the panel takes the last one, and the p8 bench's split showed the

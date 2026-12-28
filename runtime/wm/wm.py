@@ -201,6 +201,12 @@ class FullscreenStackWM:
         the bar-visibility rule, the perf sampler, and the FPS overlay gate all key on."""
         return self.stack.top() == "desktop"
 
+    def shows_from(self, pid):
+        """Whether what shows was opened from run `pid`, or is it: in full
+        screen everything until the home, on the desk what stands on the
+        glass that run's app covered."""
+        return not self.top_is("launcher")
+
     # -- the two modes (docs/theme_and_shell_2026-11.md §8.1) ----------------------
 
     has_desk = False                   # capability probe: only WindowedWM has a desk

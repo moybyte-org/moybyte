@@ -47,3 +47,20 @@ def test_an_update_comes_back_with_the_picture_being_made(harness, drawer):
 def test_a_game_too_heavy_for_the_console_still_ends_each_update(harness, drawer):
     _, with_picture = _run(harness, 25000, 5000, drawer)
     assert with_picture > 3
+
+
+def test_a_game_on_time_has_a_picture_in_every_update(harness):
+    """A console that comes round once a frame and a game with time to spare:
+    a frame has its picture as soon as the console has the last one."""
+    _, with_picture = _run(harness, 3000, 16000, 0)
+    assert with_picture >= 32
+
+
+def test_a_late_game_draws_every_third_frame_at_the_most(harness):
+    """Behind the console's clock the frames go before the pictures: a few may
+    fall in the start, before the thread is late."""
+    updates, frame_us = 40, 25000
+    got = subprocess.run([str(harness)] + [str(n) for n in (frame_us, 5000, 0, updates)],
+                         capture_output=True, text=True, timeout=60)
+    _updates, _due, ran, _told, with_picture = map(int, got.stdout.split())
+    assert ran // 3 - 3 <= with_picture <= ran // 3 + 3

@@ -441,6 +441,8 @@ class WindowPaint:
             win = _Win("desktop", 0, 0, w, h, _layout_base.metric("title", fs))
             win.foot = self._win_foot(win)
             win.edge = self._win_edge(win)
+            if self._opens_full("desktop"):
+                self._set_full(win)
         cr = win.content_rect()
         lay = self.root_ctx.layout     # _desk_rect's source: app_surface's size
         c = self._app_wc.get(key)

@@ -50,7 +50,7 @@ def _module():
 
 
 def test_the_browser_module_names_every_face_a_seed_theme_draws():
-    assert SEEDS == ["blocks", "contrast", "moy"], SEEDS    # a new seed joins this net
+    assert SEEDS == ["blocks", "contrast", "moy", "printed", "window"], SEEDS    # a new seed joins this net
     assert sorted(make_font.board_fonts(str(WEB))) == ["desktop", "handheld", "tap"]
     carried = set(_module()["FACES"])
     for desk in (False, True):

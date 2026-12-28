@@ -752,6 +752,8 @@ def test_the_board_watches_pads_where_it_has_a_usb_host_or_a_ble_central(monkeyp
     ws = types.SimpleNamespace(input_kinds=None)
     wire_input.start_keyboards(ws, None, None, lambda _w: None)
     assert ws.pad_watch is None                                  # neither
+    wire_input.start_keyboards(ws, None, None, lambda _w: None, types.SimpleNamespace(keyboard=True))
+    assert isinstance(ws.pad_watch, wire_input.PadWatch)         # a Faces bus
     usb_sim.install()
     try:
         wire_input.start_keyboards(ws, None, None, lambda _w: None)

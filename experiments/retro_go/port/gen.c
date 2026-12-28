@@ -281,7 +281,7 @@ static void region(ClownMDEmu_Configuration *c) {
 // the core draws the lines of that frame alone (its call to draw one comes
 // here first, gen_core.c, and drawing moves nothing a game can read), so a
 // console too slow to draw sixty a second still runs sixty. The emulator's
-// own thread draws every second frame (THE FRAMES OF AN UPDATE).
+// own thread draws as many as the console takes (THE FRAMES OF AN UPDATE).
 
 static uint16_t g_pal[VDP_TOTAL_COLOURS];
 static int g_pal_moved;                 // a colour changed since a line last kept them

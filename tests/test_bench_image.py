@@ -4,6 +4,7 @@ such an image builds it, MOY_OTA_BENCH_KEY set to a key of this file's, takes
 the place of the host's own; the updater and the Zero's flow over it are the
 real ones."""
 
+import os
 import ctypes
 import hashlib
 import json
@@ -38,7 +39,8 @@ def _by_bench(payload):
 @pytest.fixture(scope="module")
 def bench_lib():
     """moy_net alone, its own names bound to itself; what it asks of the other
-    modules the host's one library answers."""
+    modules the host's one library answers, linked to it: names loaded for the
+    whole process would answer for every library a later test builds."""
     whole = host_native.build()
     if whole is None:
         pytest.skip("no C compiler for the host build")
@@ -47,8 +49,8 @@ def bench_lib():
     path = native_build.build_parts(
         "moynetbench", [nb.PART], host_native.CACHE,
         cflags=host_native.CFLAGS + cflags + [f for d in dirs for f in ("-I", d)]
-        + ['-DMOY_OTA_BENCH_KEY="%0512x"' % TEST_N], link_flags=["-Wl,-Bsymbolic"])
-    host = ctypes.CDLL(whole, ctypes.RTLD_GLOBAL)
+        + ['-DMOY_OTA_BENCH_KEY="%0512x"' % TEST_N], link_flags=["-Wl,-Bsymbolic", str(whole)])
+    host = ctypes.CDLL(whole)
 
     class Lib(ctypes.CDLL):
         def __getattr__(self, name):
@@ -134,3 +136,13 @@ def test_a_zero_refuses_it_and_writes_nothing(bench, board):
         assert z.state == "error" and z.error == "bad signature"
         assert "/fw.bin" not in [p for p, _h in srv.seen]
     assert nb._slot()[0] == b""
+
+
+def test_no_test_loads_a_library_for_the_whole_process():
+    """A library loaded so answers for each later library's own names: theirs
+    read its tables with their sizes, and a test in another file crashes."""
+    word = "RTLD_" + "GLOBAL"
+    here = os.path.dirname(os.path.abspath(__file__))
+    found = [f for f in sorted(os.listdir(here)) if f.endswith(".py")
+             and word in open(os.path.join(here, f), encoding="utf-8").read()]
+    assert not found, "%s in %s: link the library instead" % (word, found)

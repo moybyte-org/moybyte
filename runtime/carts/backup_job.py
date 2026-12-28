@@ -1,7 +1,10 @@
 # Map (grep -n a name to jump there):
 #   Backup       a backup a person asks for, a piece a step
 #   Restore      one put back: looked at whole, then swapped in a cart at a time
+#   Unit         one thing a restore replaces whole: a cart, a file, a save
 #   backups      the archives in Backups/, as the page lists them
+#   Changed      a file that changed while it was copied
+#   Refused      an archive or a moment no restore goes on with
 """A backup of the store made while the console runs on (Settings' Backups
 page, runtime/system/backups_ui.py): moy_backup.archive's archive, byte for
 byte, written a piece a resume, so no frame waits for more than one of them.
@@ -29,7 +32,7 @@ from moy_docs import PREFS_NAME
 from moy_fs import _exists, _mkdir, _read, _remove, _write
 from moy_fs import _native as _store
 from moy_store_base import (CART_EXT, CARTS_DIR, FILES_DIR, _gone, _is_dir, _names, _sibling_path,
-                            id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
+                            cart_path, id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
 from ticks import _ticks_ms, _ticks_diff
 
 PIECE = 8192
@@ -282,13 +285,14 @@ class Refused(OSError):
 
 DAMAGED, STRANGE, NEWER, BIG, CLASH = "damaged", "strange", "newer", "big", "clash"
 SAID = "said"                   # an app of it got a yes while it was put back
+SAVED = "saved"                 # what it replaces is not what its before archive holds
 ENDS_MS = 5000                  # how long a service has to end
 # The older store formats whose archives go back as they are. An archive holds
 # no system/settings, all that the step 1 -> 2 (moy_seed.FORMAT_STEPS) changes.
 OLDER = (1,)
 # What of a built-in's manifest a copy of it keeps (moy_carts.COPY_KEEPS and _kept).
 COPY_VENDOR = ("api", "permissions", "required", "handles", "receives", "achievements", "entries",
-               "animates", "editor", "junior", "world")
+               "animates", "editor", "junior", "world", "pause")
 NEW, DIFFERS, SAME = "new", "differs", "same"
 
 
@@ -301,6 +305,7 @@ class Unit:
         self.items = []         # (path, size, crc, where in the archive, its number there)
         self.state = NEW
         self.old = 0            # the bytes of what it replaces
+        self.was = None         # what it replaces, as the before archive took it (`_now`)
         self.title = ""         # a cart's own, from its manifest
         self.id = None          # what its manifest calls it
         self.copy = False       # another's built-in, edited: a copy beside ours
@@ -510,7 +515,7 @@ class Restore:
             save = key + "/" + _mb._SAVES
             kept = [i for i in u.items if i[0] == save]
             core = moy_seed.is_core(folder.lower())
-            if kept and not core and is_builtin(self.root + "/" + folder) and _is_dir(self.base + "/" + key):
+            if kept and not core and is_builtin(cart_path(self.root, folder)) and _is_dir(self.base + "/" + key):
                 by[save] = Unit(save, False)
                 by[save].items = kept
             if not core and any(i[0].startswith(key + "/" + _mb._JOURNAL + "/") for i in u.items):
@@ -708,26 +713,14 @@ class Restore:
         mark = {"name": self.path.rsplit("/", 1)[-1], "only": only, "of": len(todo), "done": 0}
         if was is not None and was["name"] == mark["name"] and was["only"] == only and was["of"] > len(todo):
             mark["of"], mark["done"] = was["of"], was["of"] - len(todo)     # one gone on with
+        _write(_mark_path(self.root), json.dumps(mark))     # left from here on, it is said (`stopped`)
         if old:
-            b = self._job = Backup(self.root, self.before)
-            if _exists(self.base + "/" + _mb.RECORD):
-                b._add(_mb.RECORD, os.stat(self.base + "/" + _mb.RECORD)[6])
-            for u in old:
-                yield
-                if u.cart:
-                    yield from b._into(u.rel, 0)
-                else:
-                    b._add(u.rel, os.stat(self.base + "/" + u.rel)[6])
-            if b.too_many():
-                raise Refused(22, BIG)          # what it replaces could not go back
-            _write(_mark_path(self.root), json.dumps(mark))     # left from here on, it is said (`stopped`)
             try:
-                yield from b.write()
+                yield from self._keep(old)
             except OSError:
                 if was is None:                 # it ended by itself, and says why
                     _remove(_mark_path(self.root))
                 raise
-            self.kept = b.path
         self._job = None
         buf = bytearray(PIECE)
         if was is not None and self.ours:
@@ -783,6 +776,9 @@ class Restore:
             if u.cart:
                 self._listed(folder, None)      # a cut leaves no row that speaks of other bytes
                 yield
+            there = yield from self._now(u)
+            if there is not None and there != u.was:
+                raise Refused(22, SAVED)        # not in the before archive: saved since
             # From here to its place there is no yield: a yes given since the
             # consent went was to the cart that was here.
             if folder in clear and not clear[folder]():
@@ -806,6 +802,46 @@ class Restore:
             mark["done"] += 1
         _remove(_mark_path(self.root))
 
+    def _keep(self, old):
+        """The before archive: the units `old`, which will be replaced."""
+        b = self._job = Backup(self.root, self.before)
+        if _exists(self.base + "/" + _mb.RECORD):
+            b._add(_mb.RECORD, os.stat(self.base + "/" + _mb.RECORD)[6])
+        for u in old:
+            yield
+            u.was = yield from self._now(u)
+            if u.cart:
+                yield from b._into(u.rel, 0)
+            else:
+                b._add(u.rel, os.stat(self.base + "/" + u.rel)[6])
+        if b.too_many():
+            raise Refused(22, BIG)          # what it replaces could not go back
+        yield from b.write()
+        self.kept = b.path
+
+    def _now(self, u):
+        """`yield from` it: what the store has in `u`'s place, as a hash of
+        each file's name, size, time and, of a small one (a save is), its
+        bytes; None for nothing."""
+        path = self.base + "/" + u.rel
+        _store.pmem_settle(path)            # a save just played may be in the flash's log yet
+        if _gone(path):
+            return None
+        there = Backup(self.root, self.before)
+        if u.cart:
+            yield from there._into(u.rel, 0)
+        else:
+            there._add(u.rel, os.stat(path)[6])
+        h = hashlib.sha256()
+        for rel, _size in there.items:
+            yield
+            st = os.stat(self.base + "/" + rel)
+            h.update(repr((rel, st[6], st[8])).encode())
+            if st[6] <= PIECE:
+                with open(self.base + "/" + rel, "rb") as f:
+                    h.update(f.read())
+        return h.digest()
+
     def _let_go(self, u, at):
         """`yield from` it: what this console keeps for the cart `u`, unpacked
         at `at`, let go before it takes its place. The consent its ids have
@@ -819,7 +855,7 @@ class Restore:
         man = _store.entry(at)          # the shelf's own reader: the id it will go by
         cid = man.get("id") if man else None
         ids = [folder[:-len(CART_EXT)]]
-        gone = [] if self.ours else [ids[0], id_in_folder(cid, self.root + "/" + folder)]
+        gone = [] if self.ours else [ids[0], id_in_folder(cid, cart_path(self.root, folder))]
         for i in (cid, u.id):
             if isinstance(i, str) and i not in ids:
                 ids.append(i)
@@ -858,7 +894,7 @@ class Restore:
 
     def _keeps(self, u):
         """Whether cart `u` goes back with nothing of its asked again."""
-        return self.ours and (is_builtin(self.root + "/" + u.rel.rsplit("/", 1)[-1]) or self._asked_for(u))
+        return self.ours and (is_builtin(cart_path(self.root, u.rel.rsplit("/", 1)[-1])) or self._asked_for(u))
 
     def _own(self, u, at):
         """The copy unpacked at `at` made the person's: a cart of their own
