@@ -8631,8 +8631,9 @@ int uit_deep(const uit_t *e)
     return e->deep;
 }
 
-static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
-                 int flags, int fs, int input)
+// (one with uit_frame: every page's draw stands on what the two take of the stack)
+static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
+                                                       int x, int y, int w, int h, int flags, int fs, int input)
 {
     e->deep = 0;
     if (!e->nnodes)
@@ -8957,22 +8958,31 @@ ids:;
     return (e->nevs - e->evat) | (owe ? 1 << 16 : 0);
 }
 
-int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
-              int flags, int fs, int input)
+// The clip cut to the region a scroll moves, what it was kept in `e`; 0 where the frame draws whole.
+static UIT_OWN_FRAME int clip_scrolled(uit_t *e, const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
+                                       int flags, int fs, int input)
 {
     moy_ui_box_t b;
     if (!moy_ui_api_scrolled(c, &b) || !shows_same(e, x, y, w, h, flags, fs, input))
-        return frame(e, c, s, x, y, w, h, flags, fs, input);
-    // a scroll of a page that shows what it did: what lies round the region it moves stands
-    int32_t *st = ((moy_canvas_row_t *)s->dst)->st, was[4];
-    memcpy(was, &st[MOY_ST_CX0], sizeof was);
+        return 0;
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st, *was = e->clip_was;
+    memcpy(was, &st[MOY_ST_CX0], sizeof e->clip_was);
     int x0 = b.x - (int)st[MOY_ST_CAM_X], y0 = b.y - (int)st[MOY_ST_CAM_Y];
     st[MOY_ST_CX0] = x0 > was[0] ? x0 : was[0];
     st[MOY_ST_CY0] = y0 > was[1] ? y0 : was[1];
     st[MOY_ST_CX1] = x0 + b.w < was[2] ? x0 + b.w : was[2];
     st[MOY_ST_CY1] = y0 + b.h < was[3] ? y0 + b.h : was[3];
+    return 1;
+}
+
+int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
+              int flags, int fs, int input)
+{
+    // a scroll of a page that shows what it did: what lies round the region it moves stands
+    int cut = clip_scrolled(e, c, s, x, y, w, h, flags, fs, input);
     int r = frame(e, c, s, x, y, w, h, flags, fs, input);
-    memcpy(&st[MOY_ST_CX0], was, sizeof was);
+    if (cut)
+        memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], e->clip_was, sizeof e->clip_was);
     return r;
 }
 

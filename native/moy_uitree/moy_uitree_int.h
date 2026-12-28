@@ -515,6 +515,7 @@ struct uit {
     // the frame drawn last, for uit_still: the versions it read and its focus
     uint32_t still_ver;
     uit_id_t still_focus;
+    int32_t clip_was[4];                // the canvas's clip while a scroll's region alone draws (uit_frame)
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
 };
 

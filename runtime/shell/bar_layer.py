@@ -2202,22 +2202,22 @@ class BarLayer:
         body, its nub) scaled to `iw`."""
         th = self.ws.theme_colors
         ink = th["danger"] if st == 1 else th["chrome_ink"]
-
-        def p(v):
-            return (v * iw + 7) // 15
-        t, bw, bh = max(1, p(1)), p(13), p(8)
+        p = []                  # (no call: the bar over a page draws this deep in the stack)
+        for v in range(16):
+            p.append((v * iw + 7) // 15)
+        t, bw, bh = max(1, p[1]), p[13], p[8]
         cv.rect(x, y, bw, t, ink)
         cv.rect(x, y + bh - t, bw, t, ink)
         cv.rect(x, y, t, bh, ink)
         cv.rect(x + bw - t, y, t, bh, ink)
-        cv.rect(x + bw, y + p(3), p(15) - bw, p(5) - p(3), ink)
+        cv.rect(x + bw, y + p[3], p[15] - bw, p[5] - p[3], ink)
         if st == 1:
-            cv.rect(x + p(2), y + p(2), p(4) - p(2), p(6) - p(2), ink)
+            cv.rect(x + p[2], y + p[2], p[4] - p[2], p[6] - p[2], ink)
             return
-        cv.rect(x + p(2), y + p(2), p(11) - p(2), p(6) - p(2), th["accent"])
+        cv.rect(x + p[2], y + p[2], p[11] - p[2], p[6] - p[2], th["accent"])
         cut = th.get("bar", 0)
         for dx, dy in _BOLT:
-            cv.rect(x + p(7 + dx), y + p(4 + dy), p(8 + dx) - p(7 + dx), p(5 + dy) - p(4 + dy), cut)
+            cv.rect(x + p[7 + dx], y + p[4 + dy], p[8 + dx] - p[7 + dx], p[5 + dy] - p[4 + dy], cut)
 
     def _status_x(self, r, n, game=False):
         """(x of the first icon, icon side, stride) of the `n` icons of
