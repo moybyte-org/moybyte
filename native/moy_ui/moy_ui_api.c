@@ -4566,7 +4566,11 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     }
     clip_t k;
     mua_band_mark(c, rb, stacked, 0);   // no row's mark: a button marks itself (its ring, its plate)
-    EACH_ROW(c, k, s, rb, stacked, c->page) {
+    moy_ui_box_t view = c->page;
+    if (c->brow && !c->pop.cut) {
+        view.h = (int16_t)(view.h + ring_reach(c));     // a popover's last row: its ring in the card's band
+    }
+    EACH_ROW(c, k, s, rb, stacked, view) {
         mua_band(c, s, rb, stacked);
         moy_ui_button_t bt;
         bt.label = label;
