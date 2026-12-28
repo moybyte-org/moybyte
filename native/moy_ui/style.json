@@ -1217,6 +1217,7 @@
         ["caps", "bool", false], ["picture_dim", "num", 0, 1, 0],
         ["dialogs", "enum", ["plain", "large"]]
       ],
+      "private": ["card.cast", "cards", "seek", "figures", "caps", "picture_dim", "dialogs"],
       "button": [
         ["fill", "paint"], ["ink", "colour"], ["border", "line"],
         ["shape", "enum", ["round", "circle", "square"], null], ["r", "int", 0, 99, null],

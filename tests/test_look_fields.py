@@ -155,3 +155,16 @@ def test_a_heading_is_in_capitals_where_the_look_has_them(tmp_path):
             assert shots[1] == shots[2] != shots[0], body
     finally:
         APP = was
+
+
+def test_a_look_s_private_fields_are_in_no_document():
+    """style.json's `private`: fields one installable cart's looks set, which THEMES.md promises to no
+    theme, so they may still change."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "native", "moy_ui", "style.json"), encoding="utf-8") as f:
+        look = json.load(f)["theme"]["look"]
+    with open(os.path.join(root, "docs", "media", "look_2026-10", "THEMES.md"), encoding="utf-8") as f:
+        rows = [r.split("|")[2] for r in f if r.startswith("| ")]
+    assert look["private"]
+    assert not [p for p in look["private"] for r in rows if "`%s`" % p in r]
