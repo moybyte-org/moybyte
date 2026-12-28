@@ -585,7 +585,7 @@ was at, Moy's hint on what that level lacks (Moy's Jump as the user's own copy,
 Restart and Home; a desk has the row with the others, but over the game in
 Junior's own frame.
 Over a game that types and takes touch, whose picture the on-screen keyboard
-would cover, **Keyboard** follows Resume and raises it; a pad's Select does too
+would cover, **Keyboard** follows Resume and raises it
 (`runtime/shell/console_osk.py`, OVER A GAME A FINGER PLAYS).
 A game's own rows follow Resume (`menuitem`, `docs/moy_cart_api.md`);
 those the card would not hold whole on its glass stand behind **Game menu**,
@@ -626,7 +626,10 @@ input is touch has no console key during play. A touch-only exit gesture was
 DECLINED by the owner (`firmware/guition_jc3248w535/README.md`); a visible button
 is the way out instead (owner, 2026-12-01): on a console played by touch the
 touch pad stands beside the game, a stick, A, B and a pause button that opens
-the pause card the console key opens (`runtime/shell/touch_pad.py`). A paired
+the pause card the console key opens (`runtime/shell/touch_pad.py`). Over
+a game that takes touch and fills the glass that button lies on the picture
+(owner, 2026-12-28), in the corner the game's manifest names
+(`docs/moy_cart_api.md`). A paired
 keyboard's GUI key still works; tools and apps keep the bar's back. A mouse
 moved keeps that pause drawn alone beside the game, whatever keys come, and
 Esc held for `START_HOLD_MS` pauses every game, one that reads Esc as a key

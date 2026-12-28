@@ -250,12 +250,12 @@ cart always carries its own 30 or 60.
   no button behind it. A console with no keyboard of its own has one on the glass:
   it comes up by itself, but over a cart whose `input` names `"touch"` only where the
   whole picture stands above it. Elsewhere the player raises it from the pause menu's
-  Keyboard, or with a pad's Select, so give such a game touch for all it needs.
+  Keyboard, so let a finger or a gamepad do all such a game needs: in Letter Blitz a
+  tap, or a gamepad's arrows and A, picks a tank.
 - **A `textmode(True)` game needs no exit of its own**: the console's key opens the
-  pause menu in text mode too, and BACKSPACE is a typed delete your cart reads. A
-  cart may still bind **`quit()`** (see [State & utility](#state--utility)) to a key
-  or an on-screen affordance it draws; Letter Blitz keeps a tap-anytime ✕ in the
-  top-right corner.
+  pause menu in text mode too, a finger has the console's pause button, and
+  BACKSPACE is a typed delete your cart reads. A cart may still bind **`quit()`** (see
+  [State & utility](#state--utility)) to a key or a place it draws.
 - Every color is a **MOY64 palette index 0–63**, or a name via `col("red")` (see
   [Palette](#palette)). The canvas stores indices; the host resolves them to RGB for
   the window, the device maps them into the RGB565 framebuffer.
@@ -648,6 +648,19 @@ which calls actually work. **Omit it and every control shows** (today's behavior
 zero regression) — only declare it once a cart's input is settled. A cart made
 of blocks, Editor Junior's among them, has it written by each save, from what
 its blocks read (`moy_carts.follow_blocks`).
+
+**Where the pause button lies on your picture.** A game played by touch has the
+console's pause button beside it, but where it fills the glass (a 320x240 cart on the
+CoreS3 and the T-Deck, played by finger) the button lies on the picture as a thin
+outline, some 7 mm across. `"moybyte": {"pause": "top_left"}` says in which corner:
+`"top_right"` (the default), `"top_left"`, `"bottom_left"` or `"bottom_right"`. Where
+A, B and the stick lie on the picture too, the bottom corners are theirs and pause
+takes the default. It takes only a press that begins and ends on it. With `"own"` the
+console lays no button on the picture and the game shows a way out itself, a place to
+tap that calls `quit()`: a person who has only a finger cannot leave it otherwise, and
+`moy app check` warns of a cart that says `"own"` and never calls it. No verb opens
+the console's pause menu; its key, a gamepad's Start and the button beside a game work
+whatever the field says, which older consoles skip.
 
 **Declaring what a cart cannot be played without (SPEC.md §7.3):**
 `"needs": {"touch": 2}` beside `"input": ["touch"]` says the cart takes two

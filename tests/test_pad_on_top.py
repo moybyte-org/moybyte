@@ -3,6 +3,8 @@ Settings' Touch controls): the largest game with a band beside it, the knob
 alone in the band at rest, the ring over the picture under a thumb and gone
 after it, and who gets it."""
 
+import json
+
 import pytest
 
 from runtime import host_app
@@ -539,15 +541,122 @@ def test_a_game_that_fills_the_glass_has_the_whole_pad_as_outlines(tmp_path):
     assert ws.pause.open and _glass(ws) == _flushed(ws), "nothing over the card"
 
 
-def test_what_a_finger_plays_gets_no_pad_over_it(tmp_path):
+def _says(ws, field):
+    """The game's manifest names `moybyte.pause` `field`, read at its next place."""
+    p = ws.cart["path"] + "/manifest.json"
+    man = json.loads(open(p, encoding="utf-8").read())
+    man.setdefault("moybyte", {})["pause"] = field
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(man, f)
+    ws.tpad._corner_of = None
+    ws.tpad.release()
+
+
+@pytest.mark.parametrize("hint", [("buttons", "touch"), ("touch",), None])
+@pytest.mark.parametrize("top", [False, True])
+def test_what_a_finger_plays_has_pause_alone_over_it(tmp_path, hint, top):
     """A glass a game fills leaves no border: a game that takes touch, or
-    says nothing, keeps it, and so does one asked for no pad on top."""
-    for i, (hint, top) in enumerate(((("buttons", "touch"), True), (None, True), (("buttons",), False))):
-        ws, drv = _whole(tmp_path / str(i), hint=hint, top=top)
-        assert not ws.tpad.shows() and _glass(ws) == _flushed(ws), (hint, top)
+    says nothing, keeps the picture's touches but for a press begun and
+    lifted on pause."""
+    ws, drv = _whole(tmp_path, hint=hint, top=top)
+    tp = ws.tpad
+    assert tp.shows() and tp.whole and not tp.full and tp.still()
+    x, y, d = tp.pause[:3]
+    on, off = (x + d // 2, y + d // 2), (x - d, y + 2 * d)
+    assert _marked(ws, tp.pause)
+    assert not _off(ws, _glass(ws), _flushed(ws), (0, 0, x, 240)), "no stick, no ring"
+    assert not _off(ws, _glass(ws), _flushed(ws), (0, y + d, 320, 240)), "no A or B"
+    # a drag that crosses it is the game's
+    drv.touch(*off)
+    drv.frame(DT)
+    drv.touch_drag(*on)
+    drv.frame(DT)
+    assert tp.grab == T.G_NONE and ws.input.game_pointer[3]
+    drv.touch_up()
+    drv.frame(DT)
+    assert not ws.pause.open
+    # one that leaves it is the game's from there
+    drv.touch(*on)
+    drv.frame(DT)
+    assert tp.grab == T.G_PAUSE and not ws.input.game_pointer[3]
+    drv.touch_drag(*off)
+    drv.frame(DT)
+    assert tp.grab == T.G_NONE and ws.input.game_pointer[3]
+    drv.touch_drag(*on)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert not ws.pause.open
+    drv.touch(*on)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ws.pause.open and _glass(ws) == _flushed(ws), "nothing over the card"
+    ws.pause.close()
+    ws.input_used("ble")
+    for _ in range(2):
+        drv.frame(DT)
+    assert not tp.shows() and _glass(ws) == _flushed(ws), "a key puts it away"
 
 
-def test_a_page_of_the_game_s_has_the_glass_and_the_ring_shows_after_it(tmp_path):
+def test_a_game_asked_for_no_pad_on_top_has_none(tmp_path):
+    ws, _drv = _whole(tmp_path, top=False)
+    assert not ws.tpad.shows() and _glass(ws) == _flushed(ws)
+
+
+def test_the_front_takes_pause_alone(tmp_path):
+    """The kernel's front plays such a game: it draws pause and gives the
+    console the frame for a press on it alone."""
+    ws, _drv = _whole(tmp_path, hint=("touch",))
+    tp = ws.tpad
+    assert tp.arm_front() is True
+    assert _marked(ws, tp.pause)
+    tp.arm_front(False)
+    assert not tp.holding()
+
+
+@pytest.mark.parametrize("field, left, low", [
+    ("top_right", False, False), ("top_left", True, False), ("bottom_left", True, True),
+    ("bottom_right", False, True), ("middle", False, False)])
+def test_a_game_says_which_corner_pause_lies_in(tmp_path, field, left, low):
+    """Where A, B and the stick lie over the game the bottom is theirs."""
+    ws, drv = _whole(tmp_path, hint=("touch",))
+    tp = ws.tpad
+    _says(ws, field)
+    for hint in (["touch"], ["buttons"]):
+        ws.cart["input"] = hint
+        for _ in range(3):
+            drv.frame(DT)
+        whole = hint == ["buttons"]
+        lo = low and not whole
+        lf = left and not (low and whole)
+        x, y, d = tp.pause[:3]
+        assert (x == 0, x + d == 320) == (lf, not lf), (field, hint)
+        assert (y < 60, y + d > 180) == (not lo, lo)
+        assert _marked(ws, tp.pause) and tp.full is whole
+        half = (x, y, x + d // 2, y + d) if lf else (x + d // 2, y, x + d, y + d)
+        assert _off(ws, _glass(ws), _flushed(ws), half), "at the glass's edge"
+        assert T.tpad_at(x + d // 2, y + d // 2) == T.G_PAUSE
+
+
+def test_a_game_with_its_own_way_out_has_no_pause_over_it(tmp_path):
+    ws, drv = _whole(tmp_path, hint=("touch",))
+    tp = ws.tpad
+    _says(ws, "own")
+    for _ in range(3):
+        drv.frame(DT)
+    assert not tp.shows() and _glass(ws) == _flushed(ws)
+    ws.cart["input"] = ["buttons"]
+    for _ in range(3):
+        drv.frame(DT)
+    tp._hint = None
+    drv.frame(DT)
+    assert tp.shows() and tp.full and _marked(ws, tp.a) and not _marked(ws, (270, 0, 50, 60))
+    assert T.tpad_at(300, 30) == T.G_NONE
+
+
+def test_a_page_of_the_game_s_has_pause_alone_and_the_ring_shows_after_it(tmp_path):
     ws, drv = _whole(tmp_path, title="Harpoon Pop")
     tp = ws.tpad
     tp._hint = None
@@ -555,7 +664,7 @@ def test_a_page_of_the_game_s_has_the_glass_and_the_ring_shows_after_it(tmp_path
     ws.input_used("touch")
     for _ in range(3):
         drv.frame(DT)
-    assert ws.run.player.game_ui.holds() and not tp.shows() and _glass(ws) == _flushed(ws)
+    assert ws.run.player.game_ui.holds() and tp.shows() and not tp.full and tp.pause[2]
     drv.press("a")
     for _ in range(3):
         drv.frame(DT)
@@ -580,7 +689,7 @@ def test_a_game_made_in_junior_keeps_its_size_under_the_pad(tmp_path):
 def test_a_game_that_takes_touch_plays_there_as_it_does_without_the_pad_on_top(tmp_path, title,
                                                                               hint):
     """What a full glass showed before the pad went on top: one Junior opens
-    at half its size with the pad beside it, any other by its own fingers."""
+    at half its size with the pad beside it, any other by its own fingers, pause alone over it."""
     got = []
     for top in (False, True):
         ws, drv = _whole(tmp_path / str(top), title=title, hint=hint, top=top)
@@ -596,7 +705,8 @@ def test_a_game_that_takes_touch_plays_there_as_it_does_without_the_pad_on_top(t
         drv.frame(DT)
         got.append((ws.wm.viewport(), ws.wm.halved, tp.shows(), tp.full, held, ours,
                     [list(r) for r in (tp.a, tp.b, tp.pause)] if tp.shows() else None,
-                    _glass(ws) == _flushed(ws)))
+                    not [q for q in _off(ws, _glass(ws), _flushed(ws), (0, 0, 320, 240))
+                         if not (tp.whole and q[0] >= tp.pause[0] and q[1] < 60)]))
     assert got[0] == got[1] and got[1][-1]
     if title == "Moy's Jump" and hint is None:
         assert got[1][1] and got[1][2], "a child's own game keeps its controls"

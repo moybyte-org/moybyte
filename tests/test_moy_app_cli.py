@@ -591,3 +591,29 @@ def test_the_event_world_s_verbs_want_its_extension(tmp_path, tier):
 def test_a_run_that_wants_the_world_is_told_so(said):
     from runtime.moy_store_base import gone_text
     assert "moybyte.world" in gone_text(said)
+
+
+def test_check_warns_of_a_pause_of_its_own_with_no_way_out(tmp_path):
+    """`"moybyte": {"pause": "own"}` in a cart that never calls quit()."""
+    cart = _new(tmp_path, "g_pause", tier="lua", typ="game")
+    main = os.path.join(cart, "main.lua")
+    says = lambda: [w for w in cli.check_cart(cart)[1] if "pause" in w]      # noqa: E731
+
+    def put(field, tail=""):
+        p = os.path.join(cart, "manifest.json")
+        with open(p, encoding="utf-8") as f:
+            man = json.load(f)
+        man["moybyte"]["pause"] = field
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(man, f)
+        with open(main, "a", encoding="utf-8") as f:
+            f.write(tail)
+
+    put("top_left")
+    assert says() == []
+    put("middle")
+    assert len(says()) == 1 and "top_right" in says()[0]
+    put("own", "\n-- quit() goes home\n")
+    assert len(says()) == 1 and "never calls quit()" in says()[0]
+    put("own", "\nfunction leave() quit() end\n")
+    assert says() == []

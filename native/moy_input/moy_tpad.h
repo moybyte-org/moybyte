@@ -86,7 +86,7 @@ enum {
     MOY_TPAD_G_PILLS, MOY_TPAD_G_PILL_H,
     MOY_TPAD_G_TOP,                     // the stick lies over the game under a thumb
     MOY_TPAD_G_GX, MOY_TPAD_G_GY, MOY_TPAD_G_GW, MOY_TPAD_G_GH,     // the game
-    MOY_TPAD_G_OVER,                    // the whole pad lies over the game
+    MOY_TPAD_G_OVER,                    // the whole pad lies over the game, or pause alone
     MOY_TPAD_G_THEIRS,                  // a press on the game is the game's
     MOY_TPAD_G_PILL,                    // x, y, w a pill
     MOY_TPAD_GEO = MOY_TPAD_G_PILL + 3 * MOY_TPAD_PILLS
@@ -177,8 +177,8 @@ bool moy_tpad_ring(moy_ring_t *o);
 int moy_tpad_over(uint8_t *buf, size_t n, int stride);
 // The holds handed over (`kept`, MOY_TPAD_KEPT int32 words). `arm` 1: the
 // front takes the pad's fingers, holding what `kept` says, and draws it --
-// 1, or 0 where it cannot (no full pad laid out, a face missing), and then
-// it holds nothing. `arm` 0: the front's holds into `kept`, and the pad
+// 1, or 0 where it cannot (pause alone beside the game, no pad, a face
+// missing), and then it holds nothing. `arm` 0: the front's holds into `kept`, and the pad
 // disarmed holding nothing -- 1 when it was armed (its glass may show what
 // the front drew), else 0.
 int moy_tpad_hand(int arm, uint8_t *kept, size_t n);

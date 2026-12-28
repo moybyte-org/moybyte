@@ -671,29 +671,19 @@ def test_a_game_that_names_no_touch_gets_the_keyboard_by_itself(tmp_path):
         assert ws.osk.shown and not ws.osk.can_raise()
 
 
-def test_a_pad_s_select_raises_it_and_hides_it(tmp_path):
-    """Pressed alone: with another button it is a chord. A pad in use is
-    told of it, and a game that lists select keeps the button."""
+def test_a_pad_finds_the_game_whole_and_the_keyboard_on_the_pause_card(tmp_path):
+    """Select, which hides the keys, raises none: it is the game's there."""
     ws, drv = _blitz(tmp_path, PAD, "pad", pad=True)
-    osk = ws.osk
-    assert ws.notice_up[0] == "Select: keyboard"
-
-    def press(*names):
-        _pad_frame(ws, drv, down=names[:1])
-        if names[1:]:
-            _pad_frame(ws, drv, down=names[1:])
-        _pad_frame(ws, drv, up=names)
-        _frames(ws, drv)
-
-    press("select", "x")
-    assert not osk.shown
-    press("select")
-    assert osk.shown
-    press("select")
-    assert not osk.shown
-    ws.run.cart_buttons = 1 << 11
-    press("select")
-    assert not osk.shown and osk.can_raise(), "the pause card still offers it"
+    _pad_frame(ws, drv, down=("select",))
+    _pad_frame(ws, drv, up=("select",))
+    assert not ws.osk.shown and ws.osk.can_raise() and not ws.notice_up
+    ws.osk.raised()
+    _frames(ws, drv)
+    assert ws.osk.shown
+    _pad_frame(ws, drv, down=("select",))
+    _pad_frame(ws, drv, up=("select",))
+    _frames(ws, drv)
+    assert not ws.osk.shown and ws.osk.can_raise()
 
 
 @pytest.mark.parametrize("desk", [False, True], ids=["fullscreen", "desk"])
