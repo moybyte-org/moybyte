@@ -6,11 +6,10 @@ a `uitree` page over the whole content, by its step.
     sign in as, and, where the address is http, that nothing is encrypted. A
     phone has it once it goes on from the page the code opens: then what is
     left to do is on the phone, and New code starts over for another one.
-  * yes: which app, as which user, and what that means, said plainly: a user
-    who is no administrator moves every device in the home all the same, and
-    an app can ask the home for a token of its own, which signing out here
-    does not end. No stands first and has the focus.
-  * over: signed in, or why not, and Try again.
+  * yes: which app, as which account, and that it can then control everything,
+    locks and garage doors too: an account that is no administrator can. No
+    stands first and has the focus. An app nobody checked is named as one.
+  * over: connected, or what happened and what to do (signin.py's messages).
 
 Back leaves from every step; what the home gave without a yes is given back.
 """

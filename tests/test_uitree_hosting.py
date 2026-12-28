@@ -310,7 +310,7 @@ def test_a_foots_buttons_leave_room_for_the_focus_ring(tmp_path, config, large):
     size="large" they are a finger's size from standing."""
     import uitree_app
     import uitree_foot_room as F
-    cls = uitree_app.app_layer("uitree_foot_room", "Ask", F.ask_large if large else F.ask)
+    cls = uitree_app.app_layer("foot_room", "Ask", F.ask_large if large else F.ask)
     seen = {}
 
     def opened(ws):
