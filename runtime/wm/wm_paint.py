@@ -1894,6 +1894,7 @@ class WindowPaint:
         own = self._own
         ok = self._shown_ok(win)
         cx, cy, _cw, _ch = win.content_rect()
+        fly = ok and not p.face.pan[0]      # a slide this frame begins paints over what is copied here
         cw, chh = self.app_window_content()     # what of the canvas the window shows
         root = self.root_canvas
         if (scale != 1 or ox != cx or oy != cy or cw > gc.w or chh > gc.h
@@ -1909,7 +1910,7 @@ class WindowPaint:
                 or ch[6] < cw or ch[7] < chh):
             own[4] = 0
             self._shown_note(win, f, ok, False)
-            self._page_onto(gc, cx, cy, cx, cy, cw, chh, ok)
+            self._page_onto(gc, cx, cy, cx, cy, cw, chh, fly)
             self._win_touched = True
             return True
         own[0] = ch[0]
@@ -1924,7 +1925,7 @@ class WindowPaint:
         sc[3] = ch[3]
         if not ok or not self._shown_chain(win, f, sc):
             self._shown_note(win, f, ok, False)
-            self._page_onto(gc, cx, cy, cx, cy, cw, chh, ok)
+            self._page_onto(gc, cx, cy, cx, cy, cw, chh, fly)
             self._win_touched = True
             return True
         x0 = sc[0] if sc[0] > 0 else 0
@@ -1932,7 +1933,7 @@ class WindowPaint:
         x1 = sc[2] if sc[2] < cw else cw
         y1 = sc[3] if sc[3] < chh else chh
         if x1 > x0 and y1 > y0:
-            self._page_onto(gc, cx, cy, cx + x0, cy + y0, x1 - x0, y1 - y0, ok)
+            self._page_onto(gc, cx, cy, cx + x0, cy + y0, x1 - x0, y1 - y0, fly)
             self._win_touched = True
         self._shown_part(win, own[0], own[1], own[2], own[3])
         self._shown_note(win, f, ok, False)
@@ -1940,8 +1941,8 @@ class WindowPaint:
 
     def _page_onto(self, gc, cx, cy, x, y, w, h, alone):
         """Rect x, y, w, h of the glass out of the run's canvas `gc`, which lies
-        at (cx, cy): where nothing draws over the window this frame (`alone`,
-        `_shown_ok`), kicked after the frame's last write and landing while the
+        at (cx, cy): where nothing draws over the window this frame (`alone`:
+        `_shown_ok`, and no slide of its pages), kicked after the frame's last write and landing while the
         next one is made (`blit_strip_async`): the run waits for it before its
         next frame's first pixel, one the engine paints (`face.rests`) in
         moy_ui_run.c's begin, any other at its tick (`land`). Else copied

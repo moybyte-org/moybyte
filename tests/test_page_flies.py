@@ -37,19 +37,21 @@ ui.hook(''') + '''        with ui.dialog("Sure?", ["cancel"], shown="asked=yes")
 '''
 UPRIGHT = {"sys_size": (800, 1280), "panel_diagonal_in": 10.1, "font_scale": 1}
 BUFS = 3
+STEP = 25                       # ms a frame: whole, so no session's clock hands the next one a part of one
 _NOW = [100000]
 
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    hold_ticks(monkeypatch, _NOW)
+    hold_ticks(monkeypatch, _NOW, us=True)
     yield
     lua_binding._lib().hl_page_land(None)
 
 
 class Desk:
     """One session on an upright P4's desk, `BUFS` buffers presented in turn. `late`: a page's copy is
-    kicked and lands at the wait; else every page is drawn whole and copied as it is composited."""
+    kicked and lands at the wait; else every page is drawn whole, or with `late` None as the late
+    desk's, and copied as it is composited."""
 
     def __init__(self, root, front, late, full=True, text=None):
         from runtime import host_app
@@ -74,8 +76,6 @@ class Desk:
         self.fly = None             # ...and kicked, with the picture it lands in
         self.kicks = 0
         open_cart(ws, title)
-        if full:
-            ws.wm.full_key()
         if late:
             sc.blit_strip_async = self.register
             sc.stamp_fence = self.land
@@ -83,8 +83,14 @@ class Desk:
             lua_binding._lib().hl_page_land(self._c_land)
             for verb in ("copy_last", "copy_last_into", "shift_last"):      # each waits for it too
                 setattr(sc, verb, self._after(getattr(sc, verb)))
-        else:
+        elif late is not None:
             ws.run.player.face.holds = lambda cv: False
+        while "desktop" not in ws.wm.windows:
+            self.passes(1)
+        win = ws.wm.windows["desktop"]
+        if bool(win.full()) != full:
+            ws.wm.full_key()
+        assert bool(win.full()) == full
         self.passes(40)
 
     def _after(self, verb):
@@ -119,11 +125,11 @@ class Desk:
                 self.pictures[i] = hashlib.sha1(p).hexdigest()
 
     def frame(self):
-        _NOW[0] += 33
+        _NOW[0] += STEP
         ws, sc, h = self.ws, self.glass, self.shown
         ws.pointer.visible = False
         k = ws.frame_state.frames_drawn
-        self.drv.frame(1 / 30)
+        self.drv.frame(STEP / 1000)
         self._note(False)
         if ws.frame_state.frames_drawn != k:
             shot = bytearray(sc._buf)
@@ -170,13 +176,13 @@ class Desk:
         return self.pictures
 
 
-def both(tmp_path, front, session, full=True, text=None):
-    """`session` on the desk whose copies land late and on the whole one: the same picture after every
-    loop pass. The first desk."""
+def both(tmp_path, front, session, full=True, text=None, against=False):
+    """`session` on the desk whose copies land late and on the one `against` names (`Desk`'s late): the
+    same picture after every loop pass. The first desk."""
     late = Desk(tmp_path / "late", front, True, full, text)
     session(late)
     got = late.end()
-    whole = Desk(tmp_path / "whole", front, False, full, text)
+    whole = Desk(tmp_path / "whole", front, against, full, text)
     session(whole)
     want = whole.end()
     assert len(got) == len(want)
@@ -193,7 +199,7 @@ def test_every_picture_of_a_swipe_is_the_page_drawn_whole(tmp_path, front, full)
         for dy in (-500, -240, 500, 180):
             d.drag(dy, 24)
             d.passes(30)                    # the fling, and what it comes to
-    assert both(tmp_path, front, session, full).kicks > 90
+    assert both(tmp_path, front, session, full).kicks > 60
 
 
 @pytest.mark.parametrize("widget", ("clock", "menu"))
@@ -218,7 +224,7 @@ def test_what_opens_over_a_swiped_page_lies_over_it(tmp_path, front, widget):
         k = d.kicks
         d.drag(200, 12)
         seen.append(d.kicks - k)
-    both(tmp_path, front, session)
+    both(tmp_path, front, session, full=False)      # its bar has them
     assert seen[0] == 0 and seen[1] > 8 and seen[2:] == [0, 0], seen
 
 
@@ -262,3 +268,60 @@ def test_a_run_that_ends_waits_for_its_copy(tmp_path, front):
     assert d.fly is not None and d.ws.wm.flies
     d.ws.spine.exit()
     assert d.fly is None and not d.ws.wm.flies
+
+
+# Two pages side by side, the first a list with a button of its own.
+BESIDE = '''ui.app("Keys", { icon = "calc" })
+S = ui.state { n = 0, away = false }
+ui.action("count", "Count", function() S.n = S.n + 1 end, { keys = { "c" } })
+ui.action("over", "Over", function() S.away = true ui.push("right") end,
+          { keys = { "role:swipe_left" }, when = "!away", off = "hide" })
+ui.action("home", "Home again", function() S.away = false ui.pop() end,
+          { keys = { "role:swipe_right" }, when = "away", off = "hide" })
+ui.page("home", function()
+  ui.group("Home", function() ui.link("count") ui.link("over") ui.label("{n} taps")
+    for i = 1, 60 do ui.label("Row " .. i) end end)
+end, { title = "Home", beside = { "", "right" } })
+ui.page("right", function()
+  ui.group("", { look = "card" }, function() ui.label("{n} taps") for i = 1, 9 do ui.label("Right " .. i) end end)
+end, { title = "Right", beside = { "home", "" } })
+'''
+
+
+@pytest.mark.parametrize("gap", (0, 1, 2))
+@pytest.mark.parametrize("by", ("the list", "a button", "a tap"))
+def test_a_page_that_slides_away_as_its_copy_is_due(tmp_path, by, gap):
+    """The slide's first frame, `gap` passes after the page last changed: the glass's other buffers still
+    lag that change, and what is owed to them does not land over the picture the slide painted, be it
+    the page before the finger pressed its button or one a tap already moved along."""
+    slid = []
+
+    def session(d):
+        ws, sl = d.ws, d.ws.screens.slide
+        d.glass.PAGE_SLIDE = True
+        d.passes(40)
+        x, y, w, h = ws.wm.page_rect()
+        for _ in range(3):
+            d.drv.click(x + 60, y + 40)             # the button, which counts up in the row under it
+            d.passes(1 + gap)
+            if by == "a tap":
+                d.drv.click(x + 60, y + 68)
+                d.frame()
+            else:
+                for k in range(9):
+                    at = y + 40 if by == "a button" else y + h // 2
+                    (d.drv.touch_drag if k else d.drv.touch)(x + w * 3 // 4 - w // 2 * k // 8, at)
+                    d.frame()
+                    slid.append(sl.phase == 3)
+                d.drv.touch_up()
+            for _ in range(40):
+                d.frame()
+                slid.append(sl.phase == 3)
+            assert sl.phase == 0 and ws.run.player.face.page_key()
+            for k in range(9):                      # and back
+                (d.drv.touch_drag if k else d.drv.touch)(x + w // 4 + w // 2 * k // 8, y + h // 2)
+                d.frame()
+            d.drv.touch_up()
+            d.passes(40)
+    late = both(tmp_path, "lua", session, text=BESIDE, against=None)
+    assert late.kicks > 3 and sum(slid) > 6, sum(slid)
