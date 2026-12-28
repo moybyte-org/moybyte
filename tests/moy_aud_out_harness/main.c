@@ -21,7 +21,7 @@ struct h_chan {
     size_t ring;
 };
 static struct h_chan *g_tx, *g_rx;
-static bool g_rx_clk, g_mclk_rx, g_share, g_no_mem, g_no_task;
+static bool g_rx_clk, g_mclk_rx, g_share, g_no_mem, g_no_rx, g_no_task;
 static const char *g_codec;
 static int g_inits, g_tx_hits, g_codecs;
 static bool g_tx_clk;
@@ -106,6 +106,9 @@ esp_err_t i2s_alloc_dma_desc(i2s_chan_handle_t h, uint32_t bufsize) {
 esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t h, const i2s_std_config_t *c) {
     CHECK(!h->ready);
     h->slots = c->slot_cfg.slot_mode == I2S_SLOT_MODE_MONO ? 1 : 2;
+    if (g_no_rx && !h->tx) {
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t e = i2s_alloc_dma_desc(h, (uint32_t)(h->frames * h->slots * 2));
     if (e != ESP_OK) {
         return e;
@@ -183,6 +186,15 @@ void i2s_ll_tx_disable_clock(i2s_dev_t *hw) {
     CHECK(g_tx != NULL && !g_tx->on);
     g_tx_clk = false;
 }
+void i2s_ll_rx_enable_clock(i2s_dev_t *hw) {
+    (void)hw;
+    g_rx_clk = true;
+}
+void i2s_ll_rx_disable_clock(i2s_dev_t *hw) {
+    (void)hw;
+    g_rx_clk = false;
+    h_mclk();
+}
 
 // 46 ms of two slots, at the profile's rate.
 #define RING ((size_t)RX_DESC * 256u * 4u)
@@ -219,13 +231,31 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    // Made at the boot: the ring held, and nothing of it on.
+    // A receive half with no memory at the boot leaves the speaker made, and the
+    // first recording sets it up.
+    g_no_rx = true;
+    g_inits = 0;
+    CHECK(moy_aud_out_start() == MOY_AUD_OUT_RUNNING && g_tx->on && !g_rx->ready);
+    CHECK(moy_aud_out_rx_enable(1) != 0 && g_inits == 0);
+    g_no_rx = false;
+    CHECK(moy_aud_out_rx_enable(1) == 0 && g_inits == 1 && g_rx->ring == RING);
+    hears();
+    CHECK(moy_aud_out_rx_enable(0) == 0 && g_tx_hits == 0);
+    no_start(MOY_AUD_OUT_NONE, NULL);
+    CHECK(g_tx == NULL && g_rx == NULL);
+    s_running = 0;
+    g_tx_hits = 0;
+
+    // Made at the boot: the ring held, the receive half set up with none, and
+    // nothing of it on.
+    g_inits = 0;
     g_amp = g_woken = g_codecs = 0;
     moy_aud_out_reserve();
     struct h_chan *made_at = g_tx;
     CHECK(g_tx != NULL && !g_tx->on && g_tx->ring != 0 && moy_aud_out_holds());
+    CHECK(g_inits == 1 && g_rx->ready && !g_rx->on && g_rx->ring == 0);
 #if CONFIG_IDF_TARGET_ESP32S3
-    CHECK(!g_tx_clk);
+    CHECK(!g_tx_clk && !g_rx_clk);
 #endif
     moy_aud_out_reserve();
     CHECK(g_tx == made_at);
@@ -236,7 +266,7 @@ int main(int argc, char **argv) {
     CHECK(moy_aud_out_start() == MOY_AUD_OUT_RUNNING && moy_aud_out_plays());
     CHECK((made_at == NULL || g_tx == made_at) && g_tx->on);
 #if CONFIG_IDF_TARGET_ESP32S3
-    CHECK(g_tx_clk);
+    CHECK(g_tx_clk && g_rx_clk);
 #endif
     CHECK(g_codecs == 1 && g_amp == 1 && g_woken == 1);
     size_t speaker = g_tx->ring;
