@@ -361,6 +361,31 @@ def test_a_full_screens_scroll_draws_its_region_alone(tmp_path, bufs):
     p.settle(6)
 
 
+@pytest.mark.parametrize("app", ("settings", "junior", "editor code Star Catcher"))
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_what_changes_round_a_page_at_rest_reaches_the_glass(tmp_path, app, bufs):
+    """A page at rest draws its region alone on every frame asked of it: the
+    bar's new time still shows, and the system menu over it comes and goes,
+    each frame held to a whole repaint's."""
+    p = Pair(tmp_path, app, bufs)
+    for _ in range(2 * bufs + 2):
+        p.frame()
+    rest = p.held[-1]
+    for ws in (p.a, p.b):
+        ws.bar_layer.clock_text = lambda: "23:59"
+    for _ in range(bufs + 2):
+        p.frame()
+    if app != "junior":                                 # (its bar shows no clock)
+        assert p.held[-1] != rest
+    rest = p.held[-1]
+    for shown in (True, False):
+        for ws in (p.a, p.b):
+            ws.toggle_sysmenu()
+        for _ in range(bufs + 2):
+            p.frame()
+        assert (p.held[-1] != rest) is shown
+
+
 @pytest.mark.parametrize("bufs", (1, 2))
 @pytest.mark.parametrize("big, n", ((False, 20), (True, 12)))
 def test_a_log_that_opens_at_its_foot_moves_from_the_scroll_it_drew(tmp_path, bufs, big, n):
