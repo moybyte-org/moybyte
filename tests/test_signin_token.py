@@ -29,9 +29,22 @@ class Server:
 
     def __init__(self):
         me = self
-        self.asked, self.say, self.n, self.more = [], [], 0, {}
+        self.asked, self.say, self.n, self.more, self.pages = [], [], 0, {}, {}
 
         class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                me.asked.append((self.path, None))
+                st, doc = me.pages.get(self.path, (404, b"404: Not Found"))
+                if st is None:
+                    return self.connection.close()
+                out = doc if isinstance(doc, bytes) else json.dumps(doc).encode()
+                self.send_response(st)
+                if 300 <= st < 400:
+                    self.send_header("Location", "https://elsewhere.example/")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
             def do_POST(self):  # noqa: N802
                 body = self.rfile.read(int(self.headers["Content-Length"])).decode()
                 assert self.headers["Content-Type"] == "application/x-www-form-urlencoded"
@@ -121,6 +134,15 @@ class Token(Vault):
         assert self.begin(app) == 0
         self.go()
         assert self.signin() == (ASK, 0) and self.c.moy_token_yes() == 0
+
+    def look(self, typed):
+        """(how it stands, the address, S256)"""
+        if self.c.moy_token_look(typed.encode()):
+            return "no address"
+        self.go()
+        home, s256 = ctypes.create_string_buffer(144), ctypes.c_int()
+        st = self.c.moy_token_looked(home, ctypes.byref(s256))
+        return st, home.value.decode(), s256.value
 
     def left(self):
         out = ctypes.create_string_buffer(144)
@@ -325,3 +347,61 @@ def test_a_server_gone_for_good_makes_room_and_is_named(T, srv):
     assert T.signin() == (ASK, 0) and T.c.moy_token_yes() == 0 and T.used() == "access-1"
     assert T.left() == gone.url and T.left() == ""
 
+
+
+# -- the address ---------------------------------------------------------------------
+
+BUSY, HOME, SILENT, CERT, TLS, MOVED, OTHER, NEW = range(1, 9)
+KNOWN = "/.well-known/oauth-authorization-server"
+SAYS = {"authorization_endpoint": "/auth/authorize", "token_endpoint": "/auth/token",
+        "revocation_endpoint": "/auth/revoke", "response_types_supported": ["code"]}
+OLD = {"providers": [{"name": "Home Assistant Local", "id": None, "type": "homeassistant"}], "preselect_remember_me": True}
+
+
+def test_a_home_assistant_is_known_by_what_it_says_it_takes(T, srv):
+    srv.pages[KNOWN] = (200, dict(SAYS, code_challenge_methods_supported=["plain", "S256"]))
+    port = srv.url.rpartition(":")[2]
+    for typed in (srv.url, srv.url + "/", "  127.0.0.1:%s  " % port, "127.0.0.1:%s/lovelace/0?x=http://y" % port,
+                  "HTTP://127.0.0.1:%s/config" % port):
+        assert T.look(typed) == (HOME, srv.url, 1), typed
+    assert {p for p, _ in srv.asked} == {KNOWN}
+    srv.pages[KNOWN] = (200, dict(SAYS, token_endpoint="https://ha.example/auth/token",
+                                  authorization_endpoint="https://ha.example/auth/authorize"))
+    assert T.look(srv.url) == (HOME, srv.url, 0), "one before 2026.10 has no S256"
+
+
+def test_an_older_one_is_known_by_its_providers(T, srv):
+    srv.pages["/auth/providers"] = (200, OLD)
+    assert T.look(srv.url) == (HOME, srv.url, 0) and [p for p, _ in srv.asked] == [KNOWN, "/auth/providers"]
+    srv.pages["/auth/providers"] = (400, {"message": "Onboarding not finished", "code": "onboarding_required"})
+    assert T.look(srv.url)[0] == NEW
+
+
+@pytest.mark.parametrize("page, says", [
+    ((200, b"<html>a router</html>"), OTHER), ((200, b"x" * 9000), OTHER), ((404, b""), OTHER), ((500, b""), OTHER),
+    ((200, {"token_endpoint": "/token", "authorization_endpoint": "/auth/authorize"}), OTHER), ((200, []), OTHER),
+    ((302, b""), MOVED), ((None, b""), SILENT)])
+def test_what_is_no_home_assistant_is_said(T, srv, page, says):
+    srv.pages[KNOWN] = page
+    assert T.look(srv.url) == (says, "", 0)
+
+
+def test_an_https_address_is_never_asked_as_http(T, srv, monkeypatch):
+    before = len(srv.asked)
+    says = T.look(srv.url.replace("http:", "https:"))
+    assert says[0] in (TLS, SILENT, CERT) and len(srv.asked) == before
+
+
+@pytest.mark.parametrize("typed", ["", "   ", "ftp://x", "http://", "a b", "u:p@h", "http://u@h:1", "h:0", "h:99999", "h:x",
+                                   "h\\x", "x" * 140, "http://%s" % ("x" * 137)])
+def test_what_is_no_address_is_not_asked(T, srv, typed):
+    assert T.look(typed) == "no address"
+
+
+def test_a_new_address_takes_the_place_of_one_still_asked(T, srv):
+    srv.pages[KNOWN] = (200, SAYS)
+    assert T.c.moy_token_look(b"192.0.2.1") == 0
+    T.c.moy_token_tick()
+    assert T.look(srv.url) == (HOME, srv.url, 0)
+    assert T.look("not an address!") == "no address"
+    assert T.c.moy_token_looked(ctypes.create_string_buffer(144), ctypes.byref(ctypes.c_int())) == 0

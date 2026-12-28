@@ -16,6 +16,14 @@
 // Then it is ASK until the person says yes on the glass, no, or nothing for
 // MOY_TOKEN_ASK_MS, which is no.
 //
+// THE ADDRESS is looked at before a code stands on the glass: a person types it,
+// and a phone sent to a wrong one, or to one whose certificate the console
+// refuses, would find that out only after its password. What they typed without
+// a scheme is http, and without a port 8123; what they typed with https is asked
+// as https and never as http instead. A Home Assistant says what it takes at
+// /.well-known/oauth-authorization-server (RFC 8414), PKCE's S256 since 2026.10;
+// one older than that document is known by its /auth/providers.
+//
 // THE ACCESS TOKEN is made again with a sixth of its time left, while something
 // wants it (moy_token_want). A server counts a refused refresh as a failed
 // login and may shut the console out for it, so: `invalid_grant` is the end,
@@ -50,6 +58,19 @@ enum { MOY_TOKEN_WNONE = 0, MOY_TOKEN_WNETWORK, MOY_TOKEN_WCODE, MOY_TOKEN_WANSW
 // A grant's: no such row, its access token is there, it is being made, the
 // server does not give one now, the sign-in ended there.
 enum { MOY_TOKEN_GNONE = 0, MOY_TOKEN_READY, MOY_TOKEN_SOON, MOY_TOKEN_LATER, MOY_TOKEN_OUT };
+
+// An address's: no answer yet, a Home Assistant, no answer, a certificate that
+// does not verify (one the server made itself), https this image cannot verify,
+// an answer that sends elsewhere, one that is no Home Assistant's, a Home
+// Assistant nobody has set up yet.
+enum { MOY_LOOK_NONE = 0, MOY_LOOK_BUSY, MOY_LOOK_HOME, MOY_LOOK_SILENT, MOY_LOOK_CERT, MOY_LOOK_TLS,
+       MOY_LOOK_MOVED, MOY_LOOK_OTHER, MOY_LOOK_NEW };
+
+// The address a person typed looked at: 0, or EINVAL (-22) for none.
+int moy_token_look(const char *typed);
+// How that stands; once it is HOME, the address as a sign-in takes it into
+// `home` (MOY_SIGNIN_HOME bytes) and whether the server has S256.
+int moy_token_looked(char *home, int *s256);
 
 // The phone's code (moy_signin_take) for `app`'s sign-in `name`: 0, EAGAIN
 // (-11) while there is none, or -errno. One before it that was not answered is no.

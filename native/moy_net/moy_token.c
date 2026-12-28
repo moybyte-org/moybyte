@@ -7,6 +7,7 @@
 #include "moy_fetch.h"
 #include "moy_json.h"
 #include "moy_net.h"
+#include "moy_ota.h"
 #include "moy_seal.h"
 #include "moy_signin.h"
 #include "moy_token.h"
@@ -17,7 +18,7 @@
 #define OWNER 0xFFFFFFFEu               // its requests' holder: no process
 #define FORM (3u * MOY_VAULT_TOKEN + 3u * MOY_VAULT_CLIENT + 512u)
 
-enum { A_NONE = 0, A_CODE, A_REFRESH, A_REVOKE, A_ORPHAN };
+enum { A_NONE = 0, A_CODE, A_REFRESH, A_REVOKE, A_ORPHAN, A_LOOK };
 
 typedef struct {
     uint8_t want, out, tries;           // out: the server ended it; tries: failed in a row
@@ -40,6 +41,8 @@ static struct {
     uint8_t orphan_tries;
     uint64_t orphan_next;
     char left[MOY_VAULT_ADDRESS];
+    char look[MOY_SIGNIN_HOME];         // the address looked at
+    uint8_t looked, look_old, s256;     // how it stands; look_old: asked the older way
     row_t g[MOY_VAULT_GRANTS];
 } S = { .mine = -1 };
 
@@ -215,6 +218,120 @@ static void read_answer(said_t *a) {
         moy_seal_wipe(b, n + 1u);
         moy_net_free(b);
     }
+}
+
+// -- the address -----------------------------------------------------------------------------
+
+int moy_token_look(const char *typed) {
+    char url[MOY_SIGNIN_HOME + 8], host[MOY_SIGNIN_HOME - 16];
+    const char *path;
+    int tls;
+    uint16_t port;
+    while (*typed == ' ') {
+        typed++;
+    }
+    size_t n = strcspn(typed, " \r\n\t");
+    size_t sn = strcspn(typed, "/?#");
+    int schemed = sn > 0 && typed[sn - 1u] == ':' && strncmp(typed + sn, "//", 2) == 0;
+    S.looked = MOY_LOOK_NONE;
+    if (n == 0 || typed[n + strspn(typed + n, " \r\n\t")] != '\0') {
+        return -MOY_VAULT_EINVAL;
+    }
+    // the page a person copied it from goes with its query
+    size_t from = schemed ? sn + 2u : 0, end = from + strcspn(typed + from, "/?#");
+    end = end < n ? end : n;
+    if (end + 8u >= sizeof url) {
+        return -MOY_VAULT_EINVAL;
+    }
+    snprintf(url, sizeof url, "%s%.*s", schemed ? "" : "http://", (int)end, typed);
+    for (char *c = url; *c != '\0'; c++) {
+        *c = (char)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
+    }
+    if (moy_url_parse(url, &tls, host, sizeof host, &port, &path) != 0
+        || strspn(host, "abcdefghijklmnopqrstuvwxyz0123456789.-_") != strlen(host)) {
+        return -MOY_VAULT_EINVAL;
+    }
+    if (!schemed && strchr(url + 7, ':') == NULL) {
+        port = 8123;
+    }
+    int k = snprintf(S.look, sizeof S.look, "%s://%s", tls ? "https" : "http", host);
+    if (port != (tls ? 443 : 80)) {
+        snprintf(S.look + k, sizeof S.look - (size_t)k, ":%u", (unsigned)port);
+    }
+    if (S.ask == A_LOOK) {
+        moy_fetch_close(S.h);
+        S.ask = A_NONE;
+    }
+    S.look_old = S.s256 = 0;
+    S.looked = MOY_LOOK_BUSY;
+    return 0;
+}
+
+int moy_token_looked(char *home, int *s256) {
+    if (S.looked == MOY_LOOK_HOME) {
+        snprintf(home, MOY_SIGNIN_HOME, "%s", S.look);
+        *s256 = S.s256;
+    }
+    return S.looked;
+}
+
+static void look(void) {
+    char url[MOY_SIGNIN_HOME + 48];
+    snprintf(url, sizeof url, "%s%s", S.look,
+             S.look_old ? "/auth/providers" : "/.well-known/oauth-authorization-server");
+    int rc = moy_fetch_request(OWNER, url, "GET", 0, 0, ANSWER, "", &S.h);
+    if (rc == 0) {
+        S.ask = A_LOOK;
+    } else if (rc != -MOY_FETCH_ENOSPC) {   // every slot is an app's now: soon
+        S.looked = rc == -MOY_HTTPC_ETLS ? MOY_LOOK_TLS : MOY_LOOK_SILENT;
+    }
+}
+
+// Whether the member `key` of the object at `s` is a text that ends as `tail`.
+static int ends(const char *s, const char *e, const char *key, const char *tail) {
+    const char *v, *ve;
+    size_t n = strlen(tail);
+    return moy_json_get(s, e, key, &v, &ve) && moy_json_kind(v, ve) == MOY_JSON_STR
+           && (size_t)(ve - v) >= n + 2u && memcmp(ve - 1 - n, tail, n) == 0;
+}
+
+static void looked(void) {
+    int status = 0, err = 0;
+    uint32_t n = 0;
+    int done = moy_fetch_state(S.h, &status, &n, &err) == MOY_FETCH_DONE;
+    char *b = done && n > 0 ? moy_net_alloc(n + 1u) : NULL;
+    const char *s = NULL, *e = NULL, *v, *ve, *k, *ke;
+    if (b != NULL && moy_fetch_read(S.h, 0, b, n) == (int)n && moy_json_valid(b, n) == MOY_JSON_OK) {
+        s = moy_json_ws(b, b + n);
+        e = b + n;
+        s = s < e && *s == '{' ? s : NULL;
+    }
+    if (!done && err != MOY_HTTPC_ENOSPC) {
+        S.looked = err == MOY_HTTPC_ECERT ? MOY_LOOK_CERT : err == MOY_HTTPC_ETLS ? MOY_LOOK_TLS : MOY_LOOK_SILENT;
+    } else if (status >= 300 && status < 400) {
+        S.looked = MOY_LOOK_MOVED;
+    } else if (!S.look_old) {
+        if (status == 200 && s != NULL && ends(s, e, "token_endpoint", "/auth/token")
+            && ends(s, e, "authorization_endpoint", "/auth/authorize")) {
+            S.looked = MOY_LOOK_HOME;
+            if (moy_json_get(s, e, "code_challenge_methods_supported", &v, &ve)
+                && moy_json_kind(v, ve) == MOY_JSON_ARR) {
+                moy_json_iter_t it;
+                moy_json_iter(&it, v, ve);
+                while (moy_json_next(&it, &k, &ke, &v, &ve)) {
+                    S.s256 |= moy_json_str_is(v, ve, "S256", 4);
+                }
+            }
+        } else {
+            S.look_old = 1;                 // asked again, the older way
+        }
+    } else if (status == 200 && s != NULL && moy_json_get(s, e, "providers", &v, &ve)
+               && moy_json_kind(v, ve) == MOY_JSON_ARR) {
+        S.looked = MOY_LOOK_HOME;
+    } else {
+        S.looked = s != NULL && ends(s, e, "code", "onboarding_required") ? MOY_LOOK_NEW : MOY_LOOK_OTHER;
+    }
+    moy_net_free(b);
 }
 
 // -- the sign-in -----------------------------------------------------------------------------
@@ -432,6 +549,12 @@ static void answered(void) {
     said_t a;
     moy_vault_grant_t g;
     int what = S.ask, i = S.row;
+    if (what == A_LOOK) {
+        looked();
+        moy_fetch_close(S.h);
+        S.ask = A_NONE;
+        return;
+    }
     read_answer(&a);
     moy_fetch_close(S.h);
     S.ask = A_NONE;
@@ -503,6 +626,10 @@ int moy_token_tick(void) {
         moy_token_no();
     }
     int busy = S.signin == MOY_TOKEN_ASK;
+    if (S.looked == MOY_LOOK_BUSY) {        // a person waits for it
+        look();
+        return 1;
+    }
     if (S.orphan != NULL) {
         busy = 1;
         if (S.orphan_tries >= 4u) {
