@@ -279,6 +279,14 @@ int moy_token_looked(char *home, int *s256) {
     return S.looked;
 }
 
+int moy_token_looking(void) {
+    return S.looked;
+}
+
+int moy_token_s256(void) {
+    return S.looked == MOY_LOOK_HOME && S.s256;
+}
+
 static void look(void) {
     char url[MOY_SIGNIN_HOME + 48];
     snprintf(url, sizeof url, "%s%s", S.look,
@@ -501,7 +509,7 @@ static void who(void) {
     }
     if (S.sock == 0) {
         char url[MOY_VAULT_ADDRESS + 24], line[MOY_VAULT_TOKEN + 24];
-        snprintf(url, sizeof url, "ws%s" MOY_SOCK_HOME, S.home + 4);
+        snprintf(url, sizeof url, "ws%.*s" MOY_SOCK_HOME, MOY_VAULT_ADDRESS - 5, S.home + 4);
         snprintf(line, sizeof line, "Authorization: Bearer %s", S.access);
         int rc = moy_sock_open_as(OWNER, url, ANSWER, line, &S.sock);
         moy_seal_wipe(line, sizeof line);
@@ -618,6 +626,57 @@ int moy_token_out(const char *app, const char *name) {
     }
     moy_seal_wipe(&g, sizeof g);
     return rc;
+}
+
+int moy_token_forget(const char *app, const char *name) {
+    moy_vault_grant_t g;
+    int st, i = row_of(app, name, &g, &st);
+    moy_seal_wipe(&g, sizeof g);
+    if (i < 0) {
+        return -MOY_VAULT_ENOENT;
+    }
+    if (st != MOY_VAULT_PENDING || i == S.mine) {
+        return -MOY_VAULT_EACCES;
+    }
+    if (S.ask == A_REVOKE && S.row == i) {
+        moy_fetch_close(S.h);
+        S.ask = A_NONE;
+    }
+    row_clear(i);
+    return moy_vault_grant_drop(app, name);
+}
+
+static char s_text[2 + 65 + MOY_VAULT_NAME + MOY_VAULT_ADDRESS + MOY_TOKEN_USER];
+
+const char *moy_token_line(int i) {
+    moy_vault_grant_t g;
+    int st = i == S.mine ? MOY_VAULT_NONE : moy_vault_grant_at(i, &g);
+    s_text[0] = '\0';
+    if (st != MOY_VAULT_NONE) {
+        snprintf(s_text, sizeof s_text, "%d\t%s\t%s\t%s", st, g.app, g.name, g.address);
+        moy_seal_wipe(&g, sizeof g);
+    }
+    return s_text;
+}
+
+const char *moy_token_text(int what) {
+    char *out = s_text;
+    int s256;
+    out[0] = '\0';
+    if (what == MOY_TOKEN_THOME) {
+        moy_token_looked(out, &s256);
+    } else if (what == MOY_TOKEN_TURL) {
+        moy_signin_url(out);
+    } else if (what == MOY_TOKEN_TUSER && !moy_token_user(out)) {
+        out[0] = '\0';
+    } else if (what == MOY_TOKEN_TLEFT) {
+        moy_token_left(out, sizeof s_text);
+    }
+    return out;
+}
+
+int moy_token_phone(const char *here) {
+    return S.looked != MOY_LOOK_HOME ? -MOY_VAULT_EINVAL : moy_signin_start(S.look, here, S.s256);
 }
 
 static void refreshed(int i, const moy_vault_grant_t *g, said_t *a) {

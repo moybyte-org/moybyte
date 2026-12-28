@@ -56,7 +56,7 @@
 // consoles' rule, .claude/rules/boards.md): MOY_LEASE_WIFI is a SHARED class
 // whose rows are its holders, each row's `tags` a mask of the closed table
 // moy_lease_wifi_tag names ("web", "update", "settings", "link",
-// "carts", "dev", "http", "media", "ssh", "native", "net", "kstop", "sh", "socket"). The
+// "carts", "dev", "http", "media", "ssh", "native", "net", "kstop", "sh", "socket", "signin"). The
 // console's own holds (the developer's "dev" among them, and "sh", the
 // shell's network commands' while one runs, in C or across the door) are one
 // row owned by the shell (pid 1), and so is the kernel's kstop mark, "kstop", a
@@ -151,7 +151,7 @@ enum {
 #define MOY_LEASE_EDGES 4u          // edge sources a lease holds
 #define MOY_LEASE_NAME 7u
 #define MOY_LEASE_PIN_MAX 64u
-#define MOY_LEASE_WIFI_TAGS 14u     // the radio's holder tags
+#define MOY_LEASE_WIFI_TAGS 15u     // the radio's holder tags
 #define MOY_LEASE_SHELL 1u          // the console's own radio holds' owner, the shell's pid
 
 typedef struct {

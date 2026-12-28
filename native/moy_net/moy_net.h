@@ -491,7 +491,8 @@ int moy_web_page(void);
 size_t moy_web_opens(char *out, size_t cap);
 
 // The listener on `port` for a sign-in's phone (moy_signin.h), which has the
-// server while it lasts: 0, or bind's errno. Where the host was serving it
+// server while it lasts, every browser signed out first: 0, or bind's errno.
+// Where the host was serving it
 // keeps its own port (moy_web_state) and carries on after; where it was not,
 // it stops with the sign-in, which has to be on by then (moy_signin_start).
 int moy_web_signin(uint16_t port);

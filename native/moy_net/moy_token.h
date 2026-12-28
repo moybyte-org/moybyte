@@ -50,6 +50,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef MOY_NO_SIGNIN
+
 #define MOY_TOKEN_ASK_MS 300000u
 #define MOY_TOKEN_WHO_MS 20000u
 #define MOY_TOKEN_USER 97               // the room of a user's name
@@ -78,6 +80,8 @@ int moy_token_look(const char *typed);
 // How that stands; once it is HOME, the address as a sign-in takes it into
 // `home` (MOY_SIGNIN_HOME bytes) and whether the server has S256.
 int moy_token_looked(char *home, int *s256);
+int moy_token_looking(void);            // how it stands alone
+int moy_token_s256(void);               // 1 where the server looked at takes S256
 
 // The phone's code (moy_signin_take) for `app`'s sign-in `name`: 0, EAGAIN
 // (-11) while there is none, or -errno. One before it that was not answered is no.
@@ -96,12 +100,30 @@ int moy_token_want(const char *app, const char *name, int on);
 int moy_token_state(const char *app, const char *name);
 // The app's sign-in is taken back from now on (its row is PENDING): 0, or -errno.
 int moy_token_out(const char *app, const char *name);
+// What nobody said yes to, or signed out of, forgotten with its server unasked
+// (the person gave up on it): 0, or -errno (EACCES for one that still stands).
+int moy_token_forget(const char *app, const char *name);
+// Sign-in `i` below MOY_VAULT_GRANTS for the glass: "<1 waits to be taken back,
+// 2 stands>\t<app>\t<name>\t<address>", or "" for none and for the one asked
+// about now. Good until the next text.
+const char *moy_token_line(int i);
 // The address of a server that was given up before it answered, once: 1, else 0.
 int moy_token_left(char *out, size_t cap);
+// A text for the glass, "" for none, good until the next call.
+enum { MOY_TOKEN_THOME = 0,             // the address looked at, once it is HOME
+       MOY_TOKEN_TURL,                  // the phone's address, for the QR code
+       MOY_TOKEN_TUSER,                 // moy_token_user
+       MOY_TOKEN_TLEFT };               // moy_token_left, and it is told
+const char *moy_token_text(int what);
+// The sign-in's phone at the address looked at: moy_signin_start at `here`,
+// 0 or -errno.
+int moy_token_phone(const char *here);
 // What is under way goes a step on: every pass of the console's loop, or a few
 // a second. 1 while there is something to do.
 int moy_token_tick(void);
 // All of it forgotten, the vault's rows as they are (a test).
 void moy_token_reset(void);
+
+#endif // MOY_NO_SIGNIN
 
 #endif // MOY_TOKEN_H

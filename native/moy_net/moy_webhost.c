@@ -147,8 +147,9 @@
 // THE SIGN-IN'S PHONE (moy_signin.h): while a person signs the console in to
 // their Home Assistant, every connection is that sign-in's, ahead of each
 // route, the goodbye and the setup form's host: its address, for the Host the
-// QR code names, and nothing else, with its own headers (no CORS). A browser
-// signed in before keeps its live socket, which came off the listener then.
+// QR code names, and nothing else, with its own headers (no CORS). It signs
+// every browser out as it begins: a terminal or a live socket could press Yes
+// for the person. Their keys stay, so they sign in again once it is over.
 //
 // THE GOODBYE: a stop with a reason answers every request, ahead of the sign-in,
 // with {"error":"closing","why":...} for MOY_WEB_CLOSING_MS before the socket
@@ -594,6 +595,8 @@ int moy_web_bind(uint16_t port) {
     return rc;
 }
 
+static void signin_drop(int i, int code, const char *why);
+
 int moy_web_signin(uint16_t port) {
     if (!ensure()) {
         return MOY_ENOMEM;
@@ -604,6 +607,12 @@ int moy_web_signin(uint16_t port) {
     W->lent = rc == 0 && !served;
     if (W->lent) {
         W->closing = 0;             // a goodbye under way would stop it
+    }
+    if (rc == 0) {
+        moy_wa_signout();           // with their live sockets and terminals
+        for (int i = 0; i < SIGNINS; i++) {
+            signin_drop(i, 1001, "stopped");
+        }
     }
     task_spawn();
     unhold();
@@ -630,8 +639,6 @@ static int bind_at(uint16_t port) {
     W->err = 0;
     return 0;
 }
-
-static void signin_drop(int i, int code, const char *why);
 
 static void stop_now(void) {
     moy_gpio_release();

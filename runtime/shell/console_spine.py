@@ -794,7 +794,8 @@ class Spine:
         (the SSH server while it
         serves, ssh_service.py), "sh" (the shell's `wifi scan` and `wifi
         join` while one runs, sh_roles.py, and in C its `ping` and
-        `nslookup`). A process's, held with its `pid`
+        `nslookup`), "signin" (a person signing an app in to their home,
+        and what that leaves to give back, signin.py). A process's, held with its `pid`
         (`PROC_TAGS`): "http"
         (its `moybyte.http` requests while one runs, dev_http.py, or a
         compiled program's http handles from its first to its last, held in

@@ -9,11 +9,14 @@ import face_ctypes as _f
 __all__ = (
     "open", "state", "read", "stream", "stream_from", "request", "put", "take", "tls", "close",
     "sweep", "count", "source", "run", "vault_set", "vault_has", "vault_forget", "vault_reset",
-    "sock_open", "sock_send", "sock_state", "sock_next", "sock_read", "sock_close",
-    "sock_sweep", "sock_count", "sock_source", "sock_run", "sock_present", "sock_reset",
-    "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX",
-    "ETLS", "ECERT", "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY",
-    "SOCK_LONG",
+    "signin_look", "signin_looked", "signin_s256", "signin_phone", "signin_state",
+    "signin_begin", "signin_token", "signin_yes", "signin_no", "signin_stop", "signin_text",
+    "signin_want", "signin_have", "signin_out", "signin_forget", "signin_line", "signin_tick",
+    "signin_reset", "sock_open", "sock_send", "sock_state", "sock_next", "sock_read",
+    "sock_close", "sock_sweep", "sock_count", "sock_source", "sock_run", "sock_present",
+    "sock_reset", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM",
+    "FILLING", "CAP_MAX", "ETLS", "ECERT", "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED",
+    "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
 )
 
 QUEUED = 1
@@ -52,6 +55,24 @@ _SIGS = (
     ("moy_vault_has", [_c.c_char_p, _c.c_char_p], _c.c_int),
     ("moy_vault_forget", [_c.c_char_p], _c.c_int),
     ("moy_vault_reset", [], None),
+    ("moy_token_look", [_c.c_char_p], _c.c_int),
+    ("moy_token_looking", [], _c.c_int),
+    ("moy_token_s256", [], _c.c_int),
+    ("moy_token_phone", [_c.c_char_p], _c.c_int),
+    ("moy_signin_state", [_c.POINTER(_c.c_int)], _c.c_int),
+    ("moy_token_begin", [_c.c_char_p, _c.c_char_p], _c.c_int),
+    ("moy_token_signin", [_c.POINTER(_c.c_int)], _c.c_int),
+    ("moy_token_yes", [], _c.c_int),
+    ("moy_token_no", [], None),
+    ("moy_signin_stop", [], None),
+    ("moy_token_text", [_c.c_int], _c.c_char_p),
+    ("moy_token_want", [_c.c_char_p, _c.c_char_p, _c.c_int], _c.c_int),
+    ("moy_token_state", [_c.c_char_p, _c.c_char_p], _c.c_int),
+    ("moy_token_out", [_c.c_char_p, _c.c_char_p], _c.c_int),
+    ("moy_token_forget", [_c.c_char_p, _c.c_char_p], _c.c_int),
+    ("moy_token_line", [_c.c_int], _c.c_char_p),
+    ("moy_token_tick", [], _c.c_int),
+    ("moy_token_reset", [], None),
     ("moy_sock_open", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
     ("moy_sock_send", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_sock_state", [_c.c_uint32, _c.POINTER(_c.c_int), _c.POINTER(_c.c_int)], _c.c_int),
@@ -158,6 +179,82 @@ def vault_forget(app):
 
 def vault_reset():
     _lib().moy_vault_reset()
+
+
+def signin_look(typed):
+    return _lib().moy_token_look(_f.cstr(typed))
+
+
+def signin_looked():
+    return _lib().moy_token_looking()
+
+
+def signin_s256():
+    return bool(_lib().moy_token_s256())
+
+
+def signin_phone(here):
+    return _lib().moy_token_phone(_f.cstr(here))
+
+
+def signin_state():
+    why = _c.c_int()
+    rc_ = _lib().moy_signin_state(_c.byref(why))
+    return rc_ if rc_ < 0 else (rc_, why.value)
+
+
+def signin_begin(app, name):
+    return _lib().moy_token_begin(_f.cstr(app), _f.cstr(name))
+
+
+def signin_token():
+    why = _c.c_int()
+    rc_ = _lib().moy_token_signin(_c.byref(why))
+    return rc_ if rc_ < 0 else (rc_, why.value)
+
+
+def signin_yes():
+    return _lib().moy_token_yes()
+
+
+def signin_no():
+    _lib().moy_token_no()
+
+
+def signin_stop():
+    _lib().moy_signin_stop()
+
+
+def signin_text(what):
+    return _f.text(_lib().moy_token_text(int(what)))
+
+
+def signin_want(app, name, on):
+    return _lib().moy_token_want(_f.cstr(app), _f.cstr(name), int(on))
+
+
+def signin_have(app, name):
+    return _lib().moy_token_state(_f.cstr(app), _f.cstr(name))
+
+
+def signin_out(app, name):
+    return _lib().moy_token_out(_f.cstr(app), _f.cstr(name))
+
+
+def signin_forget(app, name):
+    return _lib().moy_token_forget(_f.cstr(app), _f.cstr(name))
+
+
+def signin_line(i):
+    return _f.text(_lib().moy_token_line(int(i)))
+
+
+def signin_tick():
+    return _lib().moy_token_tick()
+
+
+def signin_reset():
+    _lib().moy_token_reset()
 
 
 def sock_open(owner, url, first_n, cap, secret):

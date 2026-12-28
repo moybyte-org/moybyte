@@ -260,6 +260,153 @@ static mp_obj_t face_moy_http_reset(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_reset_obj, face_moy_http_reset);
 
+#if !defined(MOY_NO_SIGNIN)
+
+static mp_obj_t face_moy_http_signin_look(mp_obj_t a0) {
+    const char *typed = mp_obj_str_get_str(a0);
+    return mp_obj_new_int(moy_token_look(typed));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_signin_look_obj, face_moy_http_signin_look);
+
+static mp_obj_t face_moy_http_signin_looked(void) {
+    return mp_obj_new_int(moy_token_looking());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_looked_obj, face_moy_http_signin_looked);
+
+static mp_obj_t face_moy_http_signin_s256(void) {
+    return mp_obj_new_bool(moy_token_s256());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_s256_obj, face_moy_http_signin_s256);
+
+static mp_obj_t face_moy_http_signin_phone(mp_obj_t a0) {
+    const char *here = mp_obj_str_get_str(a0);
+    return mp_obj_new_int(moy_token_phone(here));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_signin_phone_obj, face_moy_http_signin_phone);
+
+static mp_obj_t face_moy_http_signin_state(void) {
+    int why = 0;
+    int rc_ = moy_signin_state(&why);
+    if (rc_ < 0) {
+        return MP_OBJ_NEW_SMALL_INT(rc_);
+    }
+    mp_obj_t t_[2] = { MP_OBJ_NEW_SMALL_INT(rc_), mp_obj_new_int(why) };
+    return mp_obj_new_tuple(2, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_state_obj, face_moy_http_signin_state);
+
+static mp_obj_t face_moy_http_signin_begin(mp_obj_t a0, mp_obj_t a1) {
+    const char *app = mp_obj_str_get_str(a0);
+    const char *name = mp_obj_str_get_str(a1);
+    return mp_obj_new_int(moy_token_begin(app, name));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_signin_begin_obj, face_moy_http_signin_begin);
+
+static mp_obj_t face_moy_http_signin_token(void) {
+    int why = 0;
+    int rc_ = moy_token_signin(&why);
+    if (rc_ < 0) {
+        return MP_OBJ_NEW_SMALL_INT(rc_);
+    }
+    mp_obj_t t_[2] = { MP_OBJ_NEW_SMALL_INT(rc_), mp_obj_new_int(why) };
+    return mp_obj_new_tuple(2, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_token_obj, face_moy_http_signin_token);
+
+static mp_obj_t face_moy_http_signin_yes(void) {
+    return mp_obj_new_int(moy_token_yes());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_yes_obj, face_moy_http_signin_yes);
+
+static mp_obj_t face_moy_http_signin_no(void) {
+    moy_token_no();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_no_obj, face_moy_http_signin_no);
+
+static mp_obj_t face_moy_http_signin_stop(void) {
+    moy_signin_stop();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_stop_obj, face_moy_http_signin_stop);
+
+static mp_obj_t face_moy_http_signin_text(mp_obj_t a0) {
+    int what = (int)mp_obj_get_int(a0);
+    const char *r_ = moy_token_text(what);
+    return r_ ? mp_obj_new_str_from_cstr(r_) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_signin_text_obj, face_moy_http_signin_text);
+
+static mp_obj_t face_moy_http_signin_want(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
+    const char *app = mp_obj_str_get_str(a0);
+    const char *name = mp_obj_str_get_str(a1);
+    int on = (int)mp_obj_get_int(a2);
+    return mp_obj_new_int(moy_token_want(app, name, on));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(face_moy_http_signin_want_obj, face_moy_http_signin_want);
+
+static mp_obj_t face_moy_http_signin_have(mp_obj_t a0, mp_obj_t a1) {
+    const char *app = mp_obj_str_get_str(a0);
+    const char *name = mp_obj_str_get_str(a1);
+    return mp_obj_new_int(moy_token_state(app, name));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_signin_have_obj, face_moy_http_signin_have);
+
+static mp_obj_t face_moy_http_signin_out(mp_obj_t a0, mp_obj_t a1) {
+    const char *app = mp_obj_str_get_str(a0);
+    const char *name = mp_obj_str_get_str(a1);
+    return mp_obj_new_int(moy_token_out(app, name));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_signin_out_obj, face_moy_http_signin_out);
+
+static mp_obj_t face_moy_http_signin_forget(mp_obj_t a0, mp_obj_t a1) {
+    const char *app = mp_obj_str_get_str(a0);
+    const char *name = mp_obj_str_get_str(a1);
+    return mp_obj_new_int(moy_token_forget(app, name));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_signin_forget_obj, face_moy_http_signin_forget);
+
+static mp_obj_t face_moy_http_signin_line(mp_obj_t a0) {
+    int i = (int)mp_obj_get_int(a0);
+    const char *r_ = moy_token_line(i);
+    return r_ ? mp_obj_new_str_from_cstr(r_) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_signin_line_obj, face_moy_http_signin_line);
+
+static mp_obj_t face_moy_http_signin_tick(void) {
+    return mp_obj_new_int(moy_token_tick());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_tick_obj, face_moy_http_signin_tick);
+
+static mp_obj_t face_moy_http_signin_reset(void) {
+    moy_token_reset();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_reset_obj, face_moy_http_signin_reset);
+
+#define MOY_FACE_MOY_HTTP_ROWS_SIGNIN \
+    { MP_ROM_QSTR(MP_QSTR_signin_look), MP_ROM_PTR(&face_moy_http_signin_look_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_looked), MP_ROM_PTR(&face_moy_http_signin_looked_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_s256), MP_ROM_PTR(&face_moy_http_signin_s256_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_phone), MP_ROM_PTR(&face_moy_http_signin_phone_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_state), MP_ROM_PTR(&face_moy_http_signin_state_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_begin), MP_ROM_PTR(&face_moy_http_signin_begin_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_token), MP_ROM_PTR(&face_moy_http_signin_token_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_yes), MP_ROM_PTR(&face_moy_http_signin_yes_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_no), MP_ROM_PTR(&face_moy_http_signin_no_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_stop), MP_ROM_PTR(&face_moy_http_signin_stop_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_text), MP_ROM_PTR(&face_moy_http_signin_text_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_want), MP_ROM_PTR(&face_moy_http_signin_want_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_have), MP_ROM_PTR(&face_moy_http_signin_have_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_out), MP_ROM_PTR(&face_moy_http_signin_out_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_forget), MP_ROM_PTR(&face_moy_http_signin_forget_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_line), MP_ROM_PTR(&face_moy_http_signin_line_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_tick), MP_ROM_PTR(&face_moy_http_signin_tick_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_signin_reset), MP_ROM_PTR(&face_moy_http_signin_reset_obj) },
+#else
+#define MOY_FACE_MOY_HTTP_ROWS_SIGNIN
+#endif
+
 #define MOY_FACE_MOY_HTTP_ROWS \
     { MP_ROM_QSTR(MP_QSTR_open), MP_ROM_PTR(&face_moy_http_open_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_state), MP_ROM_PTR(&face_moy_http_state_obj) }, \
@@ -307,4 +454,5 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_reset_obj, face_moy_http_reset);
     { MP_ROM_QSTR(MP_QSTR_SOCK_CLOSED), MP_ROM_INT(MOY_SOCK_CLOSED) }, \
     { MP_ROM_QSTR(MP_QSTR_SOCK_NONE), MP_ROM_INT(MOY_SOCK_NONE) }, \
     { MP_ROM_QSTR(MP_QSTR_SOCK_BINARY), MP_ROM_INT(MOY_SOCK_BINARY) }, \
-    { MP_ROM_QSTR(MP_QSTR_SOCK_LONG), MP_ROM_INT(MOY_SOCK_LONG) },
+    { MP_ROM_QSTR(MP_QSTR_SOCK_LONG), MP_ROM_INT(MOY_SOCK_LONG) }, \
+    MOY_FACE_MOY_HTTP_ROWS_SIGNIN

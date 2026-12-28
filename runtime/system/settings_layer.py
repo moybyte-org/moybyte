@@ -285,7 +285,7 @@ class SettingsLayer(Layer):
             return LogPage(sub, dmg, ws)
         if key == "permits":
             from perms_ui import PermsPage
-            return PermsPage(self._pctx, sub, dmg)
+            return PermsPage(self._pctx, sub, dmg, ws)
         if key == "password":
             from password_ui import PasswordPage
             return PasswordPage(ws, sub, dmg, done=self._pw_done)

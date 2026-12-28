@@ -162,7 +162,7 @@ _CLUSTER = ("status",) + _SL_CLUSTER
 _PAGE_STOPS = ("menu", "chip", "status", "wifi", "battery", "control", "clock")
 # A bar's titles where no running cart names one.
 _TITLES = {"projects": "PROJECTS", "settings": "SETTINGS", "desk": "DESK",
-           "webconsole": "Browser console", "tasks": "Tasks"}
+           "webconsole": "Browser console", "signin": "Sign in", "tasks": "Tasks"}
 # _cart_bar_key's fields every bar folds, and the ones a widget adds (field 2:
 # whether focus marks draw, which the lent zone's current tab shows).
 _KEY_ALWAYS = (0, 3, 4, 10, 12)
@@ -230,11 +230,11 @@ def mini_btn(label, rect, fill, cv, label_rect=None):
 
 # The strip each content surface takes, keyed by its layer's id: the frame
 # draws it after the surface's page (`BarLayer.draw_surface`).
-STRIP_OF = {"settings": "settings", "cards": "menu", "tasks": "tasks", "webconsole": "webconsole",
+STRIP_OF = {"settings": "settings", "cards": "menu", "tasks": "tasks", "webconsole": "webconsole", "signin": "signin",
             "map": "menu", "scene": "menu", "music": "menu", "paint": "menu"}
 # The strips a surface of one back-stack kind draws, each named as its kind:
 # given back when that kind leaves the stack (`BarLayer.drop_left`).
-KIND_STRIPS = ("settings", "menu", "tasks", "webconsole")
+KIND_STRIPS = ("settings", "menu", "tasks", "webconsole", "signin")
 # The surfaces that draw their strip themselves, and why the frame cannot.
 STRIP_SELF = {
     "block_editor_ui.py": "an entry prompt draws over the bar",

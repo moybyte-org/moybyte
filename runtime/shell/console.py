@@ -5,6 +5,7 @@
 #   Workstation._init_components     the collaborators every surface reaches through ws
 #   -- the layer stack               the compositor and router's layer list
 #   _build_web                       the browser console switch (web_console.py)
+#   _build_signin                    an app's sign-in to a person's home (signin.py)
 #   -- top-bar system menu           the bar's menu groups
 #   -- open-cart workspace forwards  Project forwards
 #   -- cart-run forwards             Player forwards
@@ -75,6 +76,7 @@ _LAZY_MODULES = {
     "editor_app": ("EditorApp",),
     "update_ui": ("UpdateUI",),
     "web_console": ("WebConsole",),
+    "signin": ("SignIn",),
     "cards_layer": ("CardsLayer",),
     "code_layer": ("CodeLayer",),
     "editors_code": ("CodeEditor",),
@@ -120,6 +122,20 @@ def _build_update_ui(ws):
 
 def _build_web(ws):
     return _lazy_module("web_console").WebConsole(ws, NAMES)
+
+
+def _signin_owed():
+    """Whether the kernel holds a sign-in to give back (signin.py's `start`),
+    asked with nothing imported for it."""
+    try:
+        from moy_http import signin_tick
+    except ImportError:             # an image without the vault
+        return False
+    return bool(signin_tick())
+
+
+def _build_signin(ws):
+    return _lazy_module("signin").SignIn(ws, NAMES)
 
 
 def _build_map_ui(ws):
@@ -293,7 +309,7 @@ from achievements import Link as _AchLink, Eggs as _Eggs
 # is no circular import back into console. Same bare-or-package fallback as above.
 from layers import (_LegacyLayer, _PlayerLayer, _BlocksLayer, _UpdateLayer,
                     _MapLayer, _MusicLayer, _SceneLayer, _PerfLayer,
-                    _SysMenuLayer, _AboutLayer, _WebConsoleLayer,
+                    _SysMenuLayer, _AboutLayer, _WebConsoleLayer, _SignInLayer,
                     _PauseLayer, _ConfirmLayer, _PlaySheetLayer)
 
 # The unified top bar surface (#46 -- see bar_layer.py). bar_layer.py is the
@@ -615,6 +631,7 @@ class Workstation:
     editor_app = _first_use("editor_app", _build_editor_app)
     update_ui = _first_use("update_ui", _build_update_ui)
     web = _first_use("web", _build_web)
+    signin = _first_use("signin", _build_signin)
     block_ui = _first_use("block_ui", _build_block_ui)
     map_ui = _first_use("map_ui", _build_map_ui)
     scene_ui = _first_use("scene_ui", _build_scene_ui)
@@ -1010,6 +1027,7 @@ class Workstation:
         # polls it at the frame tail while it serves -- and this reads it
         # through `self`. Built at its first use (`web`).
         self._web = None
+        self._signin = None
         # The shelf's cover + icon pipeline (#209 landing C, cover_cache.py): the
         # bounded caches, the per-frame build budget, the idle warmers and the
         # #186 off-heap frees, all on one object. FRAME-HOT -- the grids below
@@ -1391,6 +1409,7 @@ class Workstation:
             "projects": self.projects_layer,
             "update": _UpdateLayer(self),
             "webconsole": _WebConsoleLayer(self),   # #197: the parked wasm mode
+            "signin": _SignInLayer(self),
             "desktop": _PlayerLayer(self),   # Stage 2: the run loop is ws.run.player
 
             "blocks": _BlocksLayer(self),
@@ -4034,7 +4053,8 @@ class Workstation:
         """The services that start with the console: every service cart
         holding `autostart`, those a VM stop paused (scheduler.boot), and the
         SSH server where a password is set and its switch is on
-        (ssh_service.boot), the browser console where its switch is on
+        (ssh_service.boot), what is left of a sign-in to somebody's home
+        (signin.start), the browser console where its switch is on
         (web_console.boot), the crontab's lines (cron.boot), the status
         item of those two (net_item, read every frame after), and Music's
         card in the bar for every run
@@ -4051,6 +4071,8 @@ class Workstation:
                 self.web.boot()
             except Exception as exc:  # noqa: BLE001 -- a service never stops the desk
                 print("Moybyte browser console: %s" % (exc,))
+        if _signin_owed():
+            _lazy_module("signin").start(self)
         _cron.boot(self)
         _NET.attach(self)
         _MIC_FACE[0] = _devices.api("mic")
