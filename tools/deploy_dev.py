@@ -75,7 +75,9 @@ QUESTION = """
 Before you go on, answer in your report to the owner:
   What did you add to docs/releases/next.md for this beta?
   Which boxes did you tick, in which issues?
-  Which measurements and decisions of the day did you log, and where?"""
+  Which measurements and decisions of the day did you log, and where?
+  Did `tools/board.py update-check` pass on every attached board, from the
+  release to this beta?"""
 SITE_TOOLS = ("cf", "node", "npx", "google-chrome", "make")
 
 

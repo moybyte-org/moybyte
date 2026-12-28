@@ -9,9 +9,10 @@
 #   -- verbs                          cmd_state, cmd_py, cmd_sh, cmd_run, cmd_desk, cmd_perf, cmd_pmem, cmd_tail
 #   -- the picture on the glass       grab, cmd_shot
 #   -- the ports                      cmd_ports
-#   -- reset, flash, wait             wait_for_desk, esptool_reset, cmd_reboot, cmd_flash
+#   -- reset, flash, wait             wait_for_desk, esptool_reset, cmd_reboot, first_desk, cmd_flash
 #   -- the C6 radio's firmware        c6_image, c6_stream, cmd_c6
-#   -- the command line               parser, main (`pass`: tools/board_pass.py; `perf-baseline`: tools/perf_pass.py)
+#   -- the command line               parser, main (`pass`: tools/board_pass.py; `perf-baseline`: tools/perf_pass.py;
+#                                     `update-check`: tools/update_check.py)
 """Drive an attached board by name: the on-glass loop, one command per step.
 
     tools/board.py ports                        which port is which board, who holds it
@@ -60,6 +61,9 @@
                                                 (tools/board_pass.py; --all,
                                                 --skip-build, --no-flash, --shot,
                                                 --no-perf)
+    tools/board.py update-check [BOARD...]      the published release by the cable, then
+                                                the published beta over the air, as people
+                                                take it (tools/update_check.py)
     tools/board.py perf-baseline tdeck --image COMMIT  the perf phases by
                                                 hand, on the image a just-booted
                                                 board has (built from COMMIT):
@@ -1467,6 +1471,24 @@ def cmd_soak(name, dirs, a):
                            cwd=ROOT, env=env)
 
 
+def first_desk(name, dirs, port, timeout):
+    """Until the desk of an image just written by the cable answers."""
+    try:
+        wait_for_desk(name, dirs, port, timeout / 2, reset=True, retry=True, record=True)
+    except NoDesk as exc:
+        if exc.booting:
+            # A board still printing its boot is left to finish it: a reset
+            # during a new image's first boot aborts that image.
+            print("no desk yet, but it is booting -- waiting, never resetting it")
+            wait_for_desk(name, dirs, port, timeout, retry=True, record=True)
+        else:
+            # A board can sit in the loader after write_flash's own reset;
+            # one reset through esptool starts the image just written.
+            print("no desk yet -- one reset through esptool, then waiting again")
+            esptool_reset(name, dirs, port)
+            wait_for_desk(name, dirs, port, timeout / 2, reset=True, retry=True, record=True)
+
+
 def cmd_flash(name, dirs, a):
     d = dirs[name]
     if a.build:
@@ -1488,21 +1510,7 @@ def cmd_flash(name, dirs, a):
     if not is_console(d):
         return 0
     t0 = time.monotonic()
-    try:
-        wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True, record=True)
-    except NoDesk as exc:
-        if exc.booting:
-            # A board still printing its boot is left to finish it: a reset
-            # during a new image's first boot aborts that image.
-            print("no desk yet, but it is booting -- waiting, never resetting it")
-            wait_for_desk(name, dirs, port, a.timeout, retry=True, record=True)
-        else:
-            # A board can sit in the loader after write_flash's own reset;
-            # one reset through esptool starts the image just written.
-            print("no desk yet -- one reset through esptool, then waiting again")
-            esptool_reset(name, dirs, port)
-            wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True,
-                          record=True)
+    first_desk(name, dirs, port, a.timeout)
     print("board flash: desk in %.1fs" % (time.monotonic() - t0), flush=True)
     if a.port:
         # A board's first flash names its port, and it is learned here, from
@@ -1637,11 +1645,11 @@ def parser(dirs):
     ap = argparse.ArgumentParser(
         description=__doc__.split("\n")[0],
         epilog="`tools/board.py BOARD VERB -h` for a verb's options.")
-    ap.add_argument("board", choices=sorted(dirs) + ["ports", "pass",
+    ap.add_argument("board", choices=sorted(dirs) + ["ports", "pass", "update-check",
                                                      "perf-baseline"],
                     help="the board's [board] ota id, `ports`, `pass "
-                         "BOARD...` (`tools/board.py pass -h`) or "
-                         "`perf-baseline BOARD`")
+                         "BOARD...` (`tools/board.py pass -h`), "
+                         "`update-check [BOARD...]` or `perf-baseline BOARD`")
     _common(ap, lambda v: v)
     ap.add_argument("--probe", action="store_true",
                     help="(ports) ask each unclaimed port who it is, once")
@@ -1799,6 +1807,9 @@ def main(argv=None):
     if argv[:1] == ["pass"]:
         import board_pass
         return board_pass.main(argv[1:])
+    if argv[:1] == ["update-check"]:
+        import update_check
+        return update_check.main(argv[1:])
     if argv[:1] == ["perf-baseline"]:
         import perf_pass
         return perf_pass.main(argv[1:])
