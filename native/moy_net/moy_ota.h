@@ -49,7 +49,10 @@ typedef struct {
 } moy_ota_key_t;
 
 // The keys this image trusts (moy_ota.c, mirrored by device/moy_ota.py's
-// OTA_PUBLIC_KEYS): the count, and each by index.
+// OTA_PUBLIC_KEYS) for what installs and for what an index says: the count, and
+// each by index. A bench image trusts one more, for compiled modules alone
+// (tools/bench_keys.py): moy_ota_admit_module's and moy_ota_signed_tail's NULL
+// takes it in, and nothing here names it.
 int moy_ota_keys(void);
 const moy_ota_key_t *moy_ota_key(int i);
 
@@ -72,13 +75,13 @@ int moy_ota_verify_digest(const uint8_t digest[32], const char *sig_hex, size_t 
 // alike. The FILE is the module, its signature, the signature's length in 4
 // little-endian bytes, then MOY_OTA_MODULE_MAGIC; the signature covers
 // "<scheme>\n<chip>\n<module length>\n<sha256 hex>" under `keys` (`nkeys`
-// of them; NULL: the baked ones). A signature that is present must verify,
-// whatever the consent. A file with no trailer is admitted only when
+// of them; NULL: the baked ones and a bench image's). A signature that is
+// present must verify, whatever the consent. A file with no trailer is admitted only when
 // `consented`: the cart's install consent grants `full_access`, the prompt's
 // "Full access to the console" (runtime/shell/app_perms.py's
 // admits_unsigned), since an unsigned module runs at the kernel's trust.
 // NULL when the module may load, else the refusal: MOY_OTA_MODULE_UNSIGNED,
-// "malformed signature", "bad signature", or that it could not be checked.
+// "malformed signature" or "bad signature".
 // *module_len is the module's length without any trailer.
 // `moy_ota_signed_tail` is the cheap half: whether the last `n` bytes of a
 // module file, `tail` (MOY_OTA_TAIL of them), end in a trailer one of `keys`

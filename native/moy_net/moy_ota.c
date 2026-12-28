@@ -106,11 +106,18 @@ static const char *const KEYS_HEX[] = {
     "e30c0c98decf20ad04abd7c7b74b68bc102502bf9b98f07d22b8fe459ebf2580"
     "2abf721b362b96000eeb8056e8308d45d1d5346cec1434992af3c80abce02366"
     "1aaddd9580585a52a27906314d5d0f71177487a9089e63cf77a79b40b328ec19",
+    // Last, and a compiled module's alone (tools/bench_keys.py): a manifest and
+    // an index are checked under the keys before it.
     #ifdef MOY_OTA_BENCH_KEY
-    MOY_OTA_BENCH_KEY,                  // a bench image's own (tools/bench_keys.py)
+    MOY_OTA_BENCH_KEY,
     #endif
 };
-#define NKEYS ((int)(sizeof(KEYS_HEX) / sizeof(KEYS_HEX[0])))
+#define NMODULE_KEYS ((int)(sizeof(KEYS_HEX) / sizeof(KEYS_HEX[0])))
+#ifdef MOY_OTA_BENCH_KEY
+#define NKEYS (NMODULE_KEYS - 1)
+#else
+#define NKEYS NMODULE_KEYS
+#endif
 
 // `n` hex digits, right-aligned into `out` (`cap` bytes, big-endian): 0, or -1
 // for a digit that is not one or a number wider than `cap`.
@@ -145,21 +152,23 @@ int moy_ota_keys(void) {
     return NKEYS;
 }
 
-const moy_ota_key_t *moy_ota_key(int i) {
+// Key `i` of all that are baked, the bench key among them.
+static const moy_ota_key_t *baked_key(int i) {
     static moy_ota_key_t *keys;             // kernel memory, decoded once
-    if (i < 0 || i >= NKEYS) {
-        return NULL;
-    }
     if (keys == NULL) {
-        keys = moy_net_alloc_lasting(sizeof(moy_ota_key_t) * NKEYS);
+        keys = moy_net_alloc_lasting(sizeof(moy_ota_key_t) * NMODULE_KEYS);
         if (keys == NULL) {
             return NULL;
         }
-        for (int k = 0; k < NKEYS; k++) {
+        for (int k = 0; k < NMODULE_KEYS; k++) {
             hex_to(KEYS_HEX[k], strlen(KEYS_HEX[k]), keys[k].n, MOY_OTA_KEY_BYTES);
         }
     }
     return &keys[i];
+}
+
+const moy_ota_key_t *moy_ota_key(int i) {
+    return i < 0 || i >= NKEYS ? NULL : baked_key(i);
 }
 
 #define LIMBS (MOY_OTA_KEY_BYTES / 4)
@@ -290,14 +299,11 @@ int moy_ota_verify(const void *payload, size_t n, const char *sig_hex,
 }
 
 // Whether the MOY_OTA_KEY_BYTES of `sig` are a signature by one of `keys`
-// (`nkeys` of them; NULL: the baked ones) over `digest`, or with none over any
-// digest: its padding is compared either way.
+// (`nkeys` of them; NULL: the first `nkeys` baked ones) over `digest`, or with
+// none over any digest: its padding is compared either way.
 static int signed_by(const uint8_t *sig, const uint8_t *digest, const moy_ota_key_t *keys,
                      int nkeys) {
     const size_t k = MOY_OTA_KEY_BYTES, tail = sizeof(SHA256_DER) + 32u;
-    if (keys == NULL) {
-        nkeys = moy_ota_keys();
-    }
     uint8_t *want = nkeys > 0 ? moy_net_alloc(2 * k) : NULL;
     if (want == NULL) {
         return 0;
@@ -313,7 +319,7 @@ static int signed_by(const uint8_t *sig, const uint8_t *digest, const moy_ota_ke
     }
     int ok = 0;
     for (int i = 0; i < nkeys && !ok; i++) {
-        const moy_ota_key_t *key = keys != NULL ? &keys[i] : moy_ota_key(i);
+        const moy_ota_key_t *key = keys != NULL ? &keys[i] : baked_key(i);
         ok = key != NULL && rsa_public(key->n, sig, got) == 0
              && memcmp(got, want, digest != NULL ? k : k - 32u) == 0;
     }
@@ -328,7 +334,7 @@ int moy_ota_verify_digest(const uint8_t digest[32], const char *sig_hex, size_t 
         return 0;
     }
     int ok = hex_to(sig_hex, sig_n, sig, MOY_OTA_KEY_BYTES) == 0
-             && signed_by(sig, digest, keys, nkeys);
+             && signed_by(sig, digest, keys, keys != NULL ? nkeys : NKEYS);
     moy_net_free(sig);
     return ok;
 }
@@ -340,7 +346,7 @@ int moy_ota_signed_tail(const uint8_t *tail, size_t n, const moy_ota_key_t *keys
     }
     const uint8_t *lp = tail + n - magic - 4;
     size_t k = lp[0] | (size_t)lp[1] << 8 | (size_t)lp[2] << 16 | (size_t)lp[3] << 24;
-    return k == MOY_OTA_KEY_BYTES && signed_by(lp - k, NULL, keys, nkeys);
+    return k == MOY_OTA_KEY_BYTES && signed_by(lp - k, NULL, keys, keys != NULL ? nkeys : NMODULE_KEYS);
 }
 
 const char *moy_ota_admit_module(const uint8_t *file, size_t len, const char *scheme,
@@ -370,18 +376,10 @@ const char *moy_ota_admit_module(const uint8_t *file, size_t len, const char *sc
         text[tl++] = hex[digest[i] >> 4];
         text[tl++] = hex[digest[i] & 15];
     }
-    char *sig = moy_net_alloc(2 * k);
-    if (sig == NULL) {
-        return "the signature could not be checked";
-    }
-    const uint8_t *sp = lp - k;
-    for (size_t i = 0; i < k; i++) {
-        sig[2 * i] = hex[sp[i] >> 4];
-        sig[2 * i + 1] = hex[sp[i] & 15];
-    }
-    int ok = moy_ota_verify(text, (size_t)tl, sig, 2 * k, keys, nkeys);
-    moy_net_free(sig);
-    return ok ? NULL : "bad signature";
+    moy_net_sha256(text, (size_t)tl, digest);
+    return k == MOY_OTA_KEY_BYTES
+           && signed_by(lp - k, digest, keys, keys != NULL ? nkeys : NMODULE_KEYS)
+           ? NULL : "bad signature";
 }
 
 // -- the manifest ---------------------------------------------------------------------------
