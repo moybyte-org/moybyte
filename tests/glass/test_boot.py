@@ -3,10 +3,14 @@ light, the kernel's words and lines, the signed-manifest verifier, the
 internal volume, the shell's serial face, the radio at rest and what a failed
 join leaves."""
 
+import json
+import os
 import time
+from pathlib import Path
 
 import pytest
 
+import board_config
 import glass
 from glass import needs, check, chaos
 from on_glass import ROOT, _sh, rest_holders, station_up
@@ -321,6 +325,105 @@ def test_a_lock_up_nothing_records_names_the_cores_tasks(board):
 @needs("console", "lcd", "sd")
 def test_a_card_that_keeps_the_bus_ends_the_animation(board):
     a_card_that_keeps_the_bus_ends_the_animation(board)
+
+
+# An S3's five GDMA pairs, each (what its receive half serves, what its send half
+# does, whether it copies memory to memory), and SPI2's raw interrupt bits.
+_DMA = ("(lambda m: ([(m[a + 0x48] & 63, m[a + 0xA8] & 63, m[a] >> 4 & 1)"
+        " for a in range(0x6003F000, 0x6003F3C0, 0xC0)], m[0x6002403C]))"
+        "(__import__('machine').mem32)")
+DMA_OF = {0: "SPI2", 1: "SPI3", 3: "I2S0", 4: "I2S1", 5: "LCD_CAM", 6: "AES", 7: "SHA"}
+DMA_NONE = 63
+SPI_DONE, SPI_STARVED = 1 << 12, 1 << 1
+
+
+@needs("console", "esp32s3")
+def test_each_device_has_its_own_dma(board):
+    """The panel's SPI, the card's and the speaker's I2S each have a DMA
+    channel connected to them, no two channels serve one device, and no copy
+    from memory to memory holds a device's number: ESP-IDF's SPI driver goes on
+    without its DMA where the number is taken. The panel's driver has no other
+    way to its data: its frames then end on time with SPI2's DMA queue empty,
+    none of their bytes read from memory (measured on the Guition S3,
+    2026-12-28), while the frame counters and a screenshot, which read the
+    frame buffer, show nothing."""
+    cfg = board_config.load(str(glass.BOARD_DIR))
+    rows = {r.get("name") for r in cfg["hardware"]["resource"]}
+    # SPI2's bits are its last transfer's, which on a shared bus may be a
+    # card's that sent nothing: one fed transfer in ten looks is asked for.
+    for _look in range(10):
+        board.pyexec("ws.frame_state.dirty = True", strict=True)
+        time.sleep(0.1)
+        pairs, spi2 = board.pyval(_DMA, timeout=20, strict=True)
+        if spi2 & SPI_DONE and not spi2 & SPI_STARVED:
+            break
+    print("DMA %s, SPI2 %#x" % (pairs, spi2))
+    copies = [DMA_OF[n] for rx, tx, copy in pairs if copy for n in {rx, tx} if n in DMA_OF]
+    assert not copies, "a memory copy holds the DMA number of %s: %r" % (", ".join(copies), pairs)
+    ins = [rx for rx, _tx, copy in pairs if not copy and rx != DMA_NONE]
+    outs = [tx for _rx, tx, copy in pairs if not copy and tx != DMA_NONE]
+    for half in (ins, outs):
+        assert len(half) == len(set(half)), "two DMA channels serve one device: %r" % (pairs,)
+    both = [0]                      # every S3 console's panel is on SPI2
+    if "spi3" in rows and board.pyval("__import__('moy_sd').sector_count()", strict=True):
+        both.append(1)
+    for n in both:
+        assert n in ins and n in outs, "%s has no DMA channel: %r" % (DMA_OF[n], pairs)
+    if glass.has("speaker"):
+        n = 3 + cfg["profile"]["speaker"]["i2s"]
+        assert n in outs, "the speaker's %s has no DMA channel: %r" % (DMA_OF[n], pairs)
+    assert spi2 & SPI_DONE and not spi2 & SPI_STARVED, (
+        "SPI2's transfers find their DMA queue empty: %#x" % spi2)
+
+
+CARDS_SEEN = Path(os.path.expanduser("~")) / ".cache" / "moybyte" / "cards.json"
+
+
+def card_comes_back(name, there, path=CARDS_SEEN):
+    """What is wrong with `name`'s card, None where nothing is: `there` now,
+    or in no run before this one on this machine."""
+    try:
+        seen = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    if there:
+        if name not in seen:
+            seen[name] = time.strftime("%Y-%m-%d")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(seen, indent=1, sort_keys=True), encoding="utf-8")
+        return None
+    if name in seen:
+        return ("%s had a card on %s and this start found none. Where somebody took it out, "
+                "take `%s` out of %s" % (name, seen[name], name, path))
+    return None
+
+
+@needs("console", "sd")
+def test_the_start_finds_the_card_it_had(board):
+    """A card that was in this board's slot is found again: with none, every
+    check of the card skips, and a start that lost it looks like a slot that
+    is empty."""
+    wrong = card_comes_back(glass.BOARD, bool(
+        board.pyval("__import__('moy_sd').sector_count()", timeout=20, strict=True)))
+    assert wrong is None, wrong
+
+
+# A lease's owner for the check below: no process's id.
+_LORA_PROBE = 0x7FFE
+
+
+@needs("console")
+@check("lora")
+def test_the_start_leaves_the_lora_radio_answering(board):
+    """The radio a board declares opens: its driver resets the chip and reads
+    its version over the SPI bus it shares with the panel and the card."""
+    held = board.pyval("__import__('moy_lora').owner()", strict=True)
+    if held:
+        pytest.skip("the radio is held by %d" % held)
+    rc = board.pyval("__import__('moy_lora').open(%d)" % _LORA_PROBE, timeout=20, strict=True)
+    if rc == 0:
+        board.pyval("__import__('moy_lora').close(%d)" % _LORA_PROBE, timeout=20, strict=True)
+    assert rc == 0, "the LoRa radio does not open: %d" % rc
 
 
 @needs("console")
