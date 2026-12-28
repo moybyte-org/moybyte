@@ -416,6 +416,26 @@ def _stop_service(cart):
     return scheduler.SCHED.find(name) is None
 
 
+def _again_service(cart):
+    """`yield from` it: the running service of an app just updated ends and
+    starts from what landed, so the version before runs nowhere any longer."""
+    import scheduler
+    p = scheduler.SCHED.find(scheduler.service_name(cart))
+    if p is None or p.ws is None:
+        return
+    while not _stop_service(cart):
+        yield
+    scheduler.start_cart(p.ws, cart)
+
+
+def again(inst, folder):
+    """Whether the installed app in `folder` has to be fetched again to be
+    signed in (signin.lost). Its saves stay, as at an update."""
+    cart = inst.find(folder)
+    signin = _perms.signin_of(cart)
+    return signin is not None and signin.lost(_perms.app_id(cart))
+
+
 def removed(inst, *folders):
     """`yield from` it, a step a frame: the cart in each of `folders` taken
     off the shelf, its own service stopped first, with what it wrote
@@ -481,9 +501,8 @@ def landed(inst, path, consented):
     yield
     inst.rescan(path)
     cart = inst.find(folder)
-    signin = _perms.signin_of(cart)
-    if signin is not None:
-        signin.vouched(_perms.app_id(cart))
+    if _perms.signin_of(cart) is not None:
+        yield from _again_service(cart)
     if cart is not None and not _code.wants(cart) and _code.beside(cart):
         yield
         cart = inst.op(lambda p=cart["path"]: _store.load(p))
@@ -530,9 +549,10 @@ def vouch(stage, entry, files):
 def _mark(inst, folder, cid, on):
     cart = inst.find(folder)
     aid = _perms.app_id(cart if cart is not None else {"id": cid})
-    signin = _perms.signin_of(cart) if on else None
-    if signin is not None:
-        signin.unvouched(aid, out=True)     # a withdrawn version signs in nowhere
+    if on:                              # it signs in nowhere, whatever its folder says it asks for
+        import signin
+        for a in (aid, _perms.app_id({"id": cid})):
+            signin.unvouched(a, _console())
     return inst.consent().revoke(aid, on)
 
 
@@ -827,7 +847,7 @@ class Pkg:
         for c in todo:
             yield
             _c, p, state = rows[c["id"]]
-            if state == "installed":
+            if state == "installed" and not (_ci.is_reviewed(c) and again(self.inst, c["folder"])):
                 self.out("%s %d is installed\n" % (c["id"], c["version"]))
                 continue
             if state == "taken":

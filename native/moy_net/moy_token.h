@@ -99,7 +99,9 @@ int moy_token_user(char out[MOY_TOKEN_USER]);
 int moy_token_yes(void);
 void moy_token_no(void);
 // While `on`, the app's sign-in `name` has an access token: moy_token_state
-// says how far it is. `on` 2: the server refused the one there is.
+// says how far it is. One a WebSocket was refused with goes, and another is
+// asked for. (A request's 401 says no such thing: a server answers one to what
+// an administrator alone may ask.)
 int moy_token_want(const char *app, const char *name, int on);
 int moy_token_state(const char *app, const char *name);
 // The app's sign-in is taken back from now on (its row is PENDING): 0, or -errno.

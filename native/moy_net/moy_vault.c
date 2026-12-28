@@ -33,10 +33,12 @@ static struct {
     row_t *r;
     row_t *access;
     uint32_t from, ms;
+    uint32_t lent;                  // which access token this is, no two the same
+    uint8_t refused;
 } s_grant[MOY_VAULT_GRANTS];
 
 // An app's scripts (THE SCRIPTS): app, "c" or "y", the last ones put, those before them.
-#define CODE_TEXTS 4
+#define CODE_TEXTS (2 + MOY_VAULT_VERSIONS)
 static row_t *s_code[MOY_VAULT_CODES];
 
 static row_t *row(int i) {
@@ -343,7 +345,11 @@ static void shadowed(void) {
 #endif
 
 static void access_put(int i, row_t *r, uint32_t ms) {
+    static uint32_t which;
     lock();
+    which += which == UINT32_MAX ? 2 : 1;       // 0 is a typed secret's
+    s_grant[i].lent = which;
+    s_grant[i].refused = 0;
     row_t *was = s_grant[i].access;
     s_grant[i].access = r;
     s_grant[i].from = moy_net_ms();
@@ -544,17 +550,25 @@ static int code_row(const char *app) {
     return -1;
 }
 
-// Row `i` kept as `sums` and those `before` them (NULL: gone): 0, or -errno.
-static int code_put(int i, const char *app, const char *kind, const char *sums, const char *before) {
+// Row `i` kept as versions `v`, the oldest left out until it fits (NULL: gone):
+// 0, or -errno.
+static int code_put(int i, const char *app, const char *kind, const char *const *v) {
     row_t *r = NULL;
-    if (sums != NULL) {
-        const char *part[CODE_TEXTS] = { app, kind, sums, before };
-        if ((r = made(part, CODE_TEXTS)) == NULL) {
-            return -MOY_VAULT_ENOMEM;
-        }
-        if (r->n > MOY_VAULT_ROW) {
+    if (v != NULL) {
+        const char *part[CODE_TEXTS] = { app, kind };
+        memcpy(part + 2, v, MOY_VAULT_VERSIONS * sizeof v[0]);
+        for (int last = CODE_TEXTS - 1;; last--) {
+            if ((r = made(part, CODE_TEXTS)) == NULL) {
+                return -MOY_VAULT_ENOMEM;
+            }
+            if (r->n <= MOY_VAULT_ROW) {
+                break;
+            }
             wipe(r);
-            return -MOY_VAULT_ENOSPC;
+            if (last == 2) {
+                return -MOY_VAULT_ENOSPC;
+            }
+            part[last] = "";
         }
     }
     int rc = keep('c', i, r);
@@ -589,12 +603,19 @@ int moy_vault_code_put(const char *app, int kind, const char *sums) {
     if (i < 0) {
         return -MOY_VAULT_ENOSPC;
     }
-    const char *before = "";
+    const char *v[MOY_VAULT_VERSIONS] = { sums, "", "" };
     if (had >= 0 && kind == MOY_VAULT_CHECKED && next(s_code[i]->text)[0] == 'c') {
-        before = next(next(s_code[i]->text));
-        before = strcmp(before, sums) == 0 ? "" : before;
+        const char *was = next(next(s_code[i]->text));
+        if (strcmp(was, sums) == 0) {
+            return 0;                   // the same update tried again: the row says what it said
+        }
+        for (int k = 0, n = 1; k < MOY_VAULT_VERSIONS && n < MOY_VAULT_VERSIONS; k++, was = next(was)) {
+            if (was[0] != '\0' && strcmp(was, sums) != 0) {
+                v[n++] = was;
+            }
+        }
     }
-    return code_put(i, app, kind == MOY_VAULT_CHECKED ? "c" : "y", sums, before);
+    return code_put(i, app, kind == MOY_VAULT_CHECKED ? "c" : "y", v);
 }
 
 int moy_vault_code_settle(const char *app) {
@@ -602,14 +623,14 @@ int moy_vault_code_settle(const char *app) {
     if (i < 0) {
         return -MOY_VAULT_ENOENT;
     }
-    const char *kind = next(s_code[i]->text), *sums = next(kind);
-    return next(sums)[0] == '\0' ? 0 : code_put(i, app, kind, sums, "");
+    const char *kind = next(s_code[i]->text), *v[MOY_VAULT_VERSIONS] = { next(kind), "", "" };
+    return next(v[0])[0] == '\0' ? 0 : code_put(i, app, kind, v);
 }
 
 int moy_vault_code_drop(const char *app) {
     moy_vault_load();
     int i = code_row(app);
-    return i < 0 ? 0 : code_put(i, NULL, NULL, NULL, NULL);
+    return i < 0 ? 0 : code_put(i, NULL, NULL, NULL);
 }
 
 static int all_in(const char *sums, const char *known) {
@@ -630,19 +651,34 @@ int moy_vault_code_of(const char *app, const char *sums) {
     lock();
     int i = code_row(app), kind = 0;
     if (i >= 0) {
-        const char *k = next(s_code[i]->text), *now = next(k);
-        if (all_in(sums, now) || all_in(sums, next(now))) {
-            kind = k[0] == 'c' ? MOY_VAULT_CHECKED : MOY_VAULT_SAID_YES;
+        const char *k = next(s_code[i]->text), *v = next(k);
+        for (int j = 0; j < MOY_VAULT_VERSIONS && kind == 0; j++, v = next(v)) {
+            kind = !all_in(sums, v) ? 0 : k[0] == 'c' ? MOY_VAULT_CHECKED : MOY_VAULT_SAID_YES;
         }
     }
     unlock();
     return kind;
 }
 
-size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out) {
+int moy_vault_code_newest(const char *app, const char *sums) {
+    lock();
+    int i = code_row(app), is = i >= 0 && all_in(sums, next(next(s_code[i]->text)));
+    unlock();
+    return is;
+}
+
+int moy_vault_code_kind(const char *app) {
+    moy_vault_load();
+    int i = code_row(app);
+    return i < 0 ? 0 : next(s_code[i]->text)[0] == 'c' ? MOY_VAULT_CHECKED : MOY_VAULT_SAID_YES;
+}
+
+size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out,
+                      uint32_t *lent) {
     char at[MOY_URL_HOST_MAX + 7];
     const char *path;
     size_t n = 0;
+    uint32_t is = 0;
     if (!address_of(url, at, &path)) {
         return 0;
     }
@@ -652,6 +688,7 @@ size_t moy_vault_line(const char *app, const char *name, const char *url, int kn
         if (known && s_grant[i].access != NULL && moy_net_ms() - s_grant[i].from < s_grant[i].ms
             && strcmp(next(next(s_grant[i].r->text)), at) == 0) {
             n = (size_t)snprintf(out, MOY_VAULT_LINE_MAX + 3u, "Authorization: Bearer %s\r\n", s_grant[i].access->text);
+            is = s_grant[i].lent;
         }
     } else if ((i = find(app, name)) >= 0) {
         const char *to = next(next(row(i)->text)), *line = next(to);
@@ -663,7 +700,28 @@ size_t moy_vault_line(const char *app, const char *name, const char *url, int kn
         }
     }
     unlock();
+    if (lent != NULL) {
+        *lent = is;
+    }
     return n;
+}
+
+void moy_vault_refused(uint32_t lent) {
+    lock();
+    for (int i = 0; lent != 0 && i < MOY_VAULT_GRANTS; i++) {
+        if (s_grant[i].access != NULL && s_grant[i].lent == lent) {
+            s_grant[i].refused = 1;
+        }
+    }
+    unlock();
+}
+
+int moy_vault_was_refused(int i) {
+    lock();
+    int is = s_grant[i].refused;
+    s_grant[i].refused = 0;
+    unlock();
+    return is;
 }
 
 void moy_vault_reset(void) {

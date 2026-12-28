@@ -34,7 +34,8 @@ EMPTY = "No app on this console asks for more than a game does."
 NATIVE = "native"             # the native-module switch's permission in a row, by consent
 SIGNED = "signed"             # ...and by Moybyte's signature
 OUT_SAYS = "It can't use Home Assistant after that, until you sign in again."
-OUT_DONE = ("To be sure, open this account's profile in Home Assistant and delete any access tokens you don't know.")
+OUT_DONE = ("To be sure, open this account's profile in Home Assistant, then Security, and delete anything you don't "
+            "recognise.")
 FORGET_SAYS = ("Home Assistant at %s hasn't answered, so it may still know this console. The console keeps asking. "
                "If you stop it, delete the sign-in yourself: in this account's profile there, under Security.")
 REFUSED = "That didn't work: this console's memory didn't take it. Nothing has changed. Try again."

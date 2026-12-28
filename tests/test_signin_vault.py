@@ -33,8 +33,9 @@ class Vault:
         return (st,) + tuple(getattr(out, f).decode() for f, _ in out._fields_)
 
     def line(self, app, name, url):
-        out = ctypes.create_string_buffer(515)
-        n = nb._lib().moy_vault_line(app.encode(), name.encode(), url.encode(), 1, out)
+        out, lent = ctypes.create_string_buffer(515), ctypes.c_uint32()
+        n = nb._lib().moy_vault_line(app.encode(), name.encode(), url.encode(), 1, out, ctypes.byref(lent))
+        self.lent = lent.value
         assert len(out.value) == n
         return out.value.decode()
 
@@ -119,7 +120,7 @@ def test_no_face_an_app_has_names_a_grant():
     rows = json.loads((root / "native/moy_net/face.json").read_text())
     said = json.dumps(rows)
     assert "moy_vault_set" in said
-    for name in ("moy_vault_grant", "moy_vault_access", "moy_vault_line", "moy_signin_take"):
+    for name in ("moy_vault_grant", "moy_vault_access", "moy_vault_line", "moy_vault_refused", "moy_signin_take"):
         assert name not in said and not hasattr(N, name[4:])
 
 

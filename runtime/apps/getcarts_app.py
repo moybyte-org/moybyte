@@ -154,6 +154,7 @@ NO_ADDON = "no browser console for this build"
 
 # A verb's words, icon and action, by its name.
 VERB = {"GET": ("Get", "getcarts", "get"), "UPDATE": ("Update", "getcarts", "update"),
+        "AGAIN": ("Get again", "getcarts", "again"),
         "PLAY": ("Play", "play", "play"), "USE": ("Use", "palette", "use"),
         "REMOVE": ("Remove", "trash", "remove"), "I AGREE": ("I agree", "", "agree"),
         "NO": ("No", "", "no"), "CANCEL": ("Cancel", "close", "cancel"), "OK": ("OK", "", "ok"),
@@ -290,7 +291,7 @@ s = ui.state(
     status="",                  # the desk's foot: the cart and where it stands
     get_ok=True,                # no blocker stops Get
     play_ok=True,               # the cart is on the console
-    v_get=False, v_update=False, v_play=False, v_use=False, v_remove=False, v_agree=False,
+    v_get=False, v_update=False, v_again=False, v_play=False, v_use=False, v_remove=False, v_agree=False,
     v_no=False, v_cancel=False, v_ok=False, v_try_again=False, v_wifi=False,
     words_icon="getcarts",
     lines=ui.model(**_LINE),    # Your copy's lines
@@ -517,6 +518,7 @@ ui.action("open", "Open", open_card, takes="row")
 ui.action("follow", "Show", follow, takes="row")
 ui.action("get", "Get", _verb("GET"), when="get_ok", off="grey")
 ui.action("update", "Update", _verb("UPDATE"), when="get_ok", off="grey")
+ui.action("again", "Get again", _verb("AGAIN"), when="get_ok", off="grey")
 ui.action("play", "Play", _verb("PLAY"), when="play_ok", off="grey")
 ui.action("use", "Use", _verb("USE"), when="play_ok", off="grey")
 ui.action("remove", "Remove", remove)
@@ -550,6 +552,7 @@ def _verbs():
     """The cart's verbs, the one that goes on last the primary: Play (Use)
     beside Update is not."""
     ui.button("remove", "danger", icon="trash", shown="v_remove")
+    ui.button("again", icon="getcarts", shown="v_again")
     ui.button("play", "{v_update?normal:primary}", icon="play", shown="v_play")
     ui.button("use", "{v_update?normal:primary}", icon="palette", shown="v_use")
     ui.button("update", "primary", icon="getcarts", shown="v_update")
@@ -1385,6 +1388,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         cur = self.cur
         return "USE" if cur is not None and cur["cart"]["runtime"] == "theme" else "PLAY"
 
+    def _again(self, row):
+        """Whether an installed app has to be fetched again to be signed in
+        (pkg.again): one from a signed index, on a console with a screen."""
+        return (row["state"] == "installed" and self._inst.board() is None and _ci.is_reviewed(row["cart"])
+                and _pkg.again(self._inst, row["cart"]["folder"]))
+
     def _verbs(self):
         """The cart page's verbs; a core cart (moy_seed.CORE) has no Remove."""
         st = self.cur["state"] if self.cur is not None else None
@@ -1392,7 +1401,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("GET",)
         rm = () if _store.is_core(self.cur["cart"]["folder"]) else ("REMOVE",)
         if st == "installed":
-            return rm + (self._go_verb(),)
+            return rm + (("AGAIN",) if self._again(self.cur) else ()) + (self._go_verb(),)
         if st == "update":
             return rm + (self._go_verb(), "UPDATE")
         if st == "revoked":
@@ -1407,7 +1416,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
     def _press(self, verb):
         ph = self.phase
         if ph in ("cart", "done"):
-            if verb in ("GET", "UPDATE"):
+            if verb in ("GET", "UPDATE", "AGAIN"):
                 self._start()
             elif verb == "PLAY":
                 self._play()
@@ -2042,6 +2051,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                 return ("Update ready: %s%s%s" % (row["had"], arrow, c["version"]),
                         "getcarts", "value")
             return ("Update ready", "getcarts", "value")
+        if self._again(row):
+            why = self.blocker(row)
+            return (why, "warn", "") if why else ("Get it again to sign it in. What it saved stays.", "getcarts", "value")
         if st == "installed":
             return ("On console", "check", "value")
         if st == "taken":

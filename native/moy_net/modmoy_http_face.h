@@ -412,11 +412,24 @@ static mp_obj_t face_moy_http_code_put(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(face_moy_http_code_put_obj, face_moy_http_code_put);
 
+static mp_obj_t face_moy_http_code_newest(mp_obj_t a0, mp_obj_t a1) {
+    const char *app = mp_obj_str_get_str(a0);
+    const char *sums = mp_obj_str_get_str(a1);
+    return mp_obj_new_int(moy_vault_code_newest(app, sums));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_code_newest_obj, face_moy_http_code_newest);
+
 static mp_obj_t face_moy_http_code_settle(mp_obj_t a0) {
     const char *app = mp_obj_str_get_str(a0);
     return mp_obj_new_int(moy_vault_code_settle(app));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_code_settle_obj, face_moy_http_code_settle);
+
+static mp_obj_t face_moy_http_code_kind(mp_obj_t a0) {
+    const char *app = mp_obj_str_get_str(a0);
+    return mp_obj_new_int(moy_vault_code_kind(app));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_code_kind_obj, face_moy_http_code_kind);
 
 static mp_obj_t face_moy_http_code_drop(mp_obj_t a0) {
     const char *app = mp_obj_str_get_str(a0);
@@ -453,7 +466,9 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_reset_obj, face_moy_http_s
     { MP_ROM_QSTR(MP_QSTR_proof_dev), MP_ROM_PTR(&face_moy_http_proof_dev_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_proof_sums), MP_ROM_PTR(&face_moy_http_proof_sums_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_code_put), MP_ROM_PTR(&face_moy_http_code_put_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_code_newest), MP_ROM_PTR(&face_moy_http_code_newest_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_code_settle), MP_ROM_PTR(&face_moy_http_code_settle_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_code_kind), MP_ROM_PTR(&face_moy_http_code_kind_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_code_drop), MP_ROM_PTR(&face_moy_http_code_drop_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_signin_reset), MP_ROM_PTR(&face_moy_http_signin_reset_obj) },
 #else

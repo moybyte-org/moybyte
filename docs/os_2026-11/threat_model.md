@@ -239,7 +239,12 @@ the board's flash. A signed index's hashes are written there by the install,
 before the files land; a cart nobody checked has the hashes of what ran at the
 yes, and counts only while Developer access is on. A changed, added or swapped
 script, on the card or over the web sync, has no sign-in from its next start,
-and a version its index withdrew loses it. Not covered: the manifest, which can
+and a version its index withdrew loses it. A row holds up to three versions of
+an app, about 90 scripts in all, until a start finds the newest alone, so an
+update cut or tried again signs nobody out; until then a card with the version
+before on it is signed in too. A hash is cut to 96 bits: two scripts with one
+hash cost their author 2^48 tries, and the card to swap them on. A cart that
+came with the console stands in no index and counts as one nobody checked. Not covered: the manifest, which can
 leave a script out or reorder them; the config, saves and pictures an app reads;
 what a checked app does with the home; and a Python cart (§2), which reaches the
 rows themselves.

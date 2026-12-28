@@ -12,12 +12,12 @@ __all__ = (
     "signin_look", "signin_looked", "signin_s256", "signin_phone", "signin_state",
     "signin_begin", "signin_token", "signin_yes", "signin_no", "signin_stop", "signin_text",
     "signin_want", "signin_have", "signin_out", "signin_forget", "signin_line", "signin_tick",
-    "proof_watch", "proof_of", "proof_dev", "proof_sums", "code_put", "code_settle",
-    "code_drop", "signin_reset", "sock_open", "sock_send", "sock_state", "sock_next",
-    "sock_read", "sock_close", "sock_sweep", "sock_count", "sock_source", "sock_run",
-    "sock_present", "sock_reset", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED",
-    "STREAM", "FILLING", "CAP_MAX", "ETLS", "ECERT", "SOCK_OPENING", "SOCK_OPEN",
-    "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
+    "proof_watch", "proof_of", "proof_dev", "proof_sums", "code_put", "code_newest",
+    "code_settle", "code_kind", "code_drop", "signin_reset", "sock_open", "sock_send",
+    "sock_state", "sock_next", "sock_read", "sock_close", "sock_sweep", "sock_count",
+    "sock_source", "sock_run", "sock_present", "sock_reset", "present", "reset", "QUEUED",
+    "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX", "ETLS", "ECERT",
+    "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
 )
 
 QUEUED = 1
@@ -78,7 +78,9 @@ _SIGS = (
     ("moy_proof_dev", [_c.c_int], None),
     ("moy_proof_text", [_c.c_uint32], _c.c_char_p),
     ("moy_vault_code_put", [_c.c_char_p, _c.c_int, _c.c_char_p], _c.c_int),
+    ("moy_vault_code_newest", [_c.c_char_p, _c.c_char_p], _c.c_int),
     ("moy_vault_code_settle", [_c.c_char_p], _c.c_int),
+    ("moy_vault_code_kind", [_c.c_char_p], _c.c_int),
     ("moy_vault_code_drop", [_c.c_char_p], _c.c_int),
     ("moy_token_reset", [], None),
     ("moy_sock_open", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
@@ -281,8 +283,16 @@ def code_put(app, kind, sums):
     return _lib().moy_vault_code_put(_f.cstr(app), int(kind), _f.cstr(sums))
 
 
+def code_newest(app, sums):
+    return _lib().moy_vault_code_newest(_f.cstr(app), _f.cstr(sums))
+
+
 def code_settle(app):
     return _lib().moy_vault_code_settle(_f.cstr(app))
+
+
+def code_kind(app):
+    return _lib().moy_vault_code_kind(_f.cstr(app))
 
 
 def code_drop(app):

@@ -487,9 +487,9 @@ int moy_fetch_head_ok(const char *p, uint32_t n) {
     return lines(p, n, NULL) >= 0;
 }
 
-int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line) {
+int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line, uint32_t *lent) {
 #ifdef MOY_NO_VAULT
-    (void)owner, (void)name, (void)url, (void)line;
+    (void)owner, (void)name, (void)url, (void)line, (void)lent;
     return -MOY_FETCH_EACCES;
 #else
     const char *app = moy_evq_app != NULL ? moy_evq_app(owner) : NULL;
@@ -500,7 +500,7 @@ int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **l
     if (b == NULL) {
         return -MOY_FETCH_ENOMEM;
     }
-    if (moy_vault_line(app, name, url, moy_proof_ok(owner), b) == 0) {
+    if (moy_vault_line(app, name, url, moy_proof_ok(owner), b, lent) == 0) {
         moy_net_free(b);
         return -MOY_FETCH_EACCES;
     }
@@ -512,7 +512,7 @@ int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **l
 static int with_secret(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
                        ask_t *q, const char *secret, uint32_t *h) {
     if (secret[0] != '\0' && strcmp(secret, "-") != 0) {
-        int rc = moy_fetch_secret(owner, secret, url, &q->secret);
+        int rc = moy_fetch_secret(owner, secret, url, &q->secret, NULL);
         if (rc != 0) {
             return rc;
         }
