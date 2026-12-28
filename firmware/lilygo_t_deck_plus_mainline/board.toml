@@ -847,11 +847,12 @@ boot verdict and the rollback confirm the frame loop drives."""
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py", "console_webhost.py", "page_wifi.py"]
+files = ["moy_webhost.py", "console_webhost.py", "page_wifi.py", "page_backup.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers (console_webhost.py): PLAY ON DEVICE, the firmware hand-off and the
-Wi-Fi the console is on (page_wifi.py)."""
+answers (console_webhost.py): PLAY ON DEVICE, the firmware hand-off, the
+Wi-Fi the console is on (page_wifi.py) and a backup a browser keeps
+(page_backup.py)."""
 

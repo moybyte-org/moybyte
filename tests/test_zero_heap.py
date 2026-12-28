@@ -12,10 +12,11 @@ board model's MicroPython, over the kernel's webhost on a real socket, with
 the free heap a C3 has after its start. A page's session is played at it
 round after round (sign in, pull, a cart saved with its cover, Settings, Get
 Carts' list, an install and its removal, the Wi-Fi panel's scan, an update
-check), and after each round the heap must be what it was after the first.
+check, a backup), and after each round the heap must be what it was after the first.
 """
 import base64
 import http.server
+import io
 import json
 import os
 import re
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -70,8 +72,10 @@ NEVER_AT_RUN = {
     "main": "the image's entry",
     "zero_host": "the host itself",
     "zero_setup": "the setup form: start's, on a board with no network, and dropped once it ends",
+    "page_backup": "a page's backup, loaded for it and let go after it: zero_host.Backup",
+    "backup_out": "the same",
+    "moy_backup": "the same, and a store format step inside start",
     "rsa_check": "the signature check of a host without the kernel's (a page)",
-    "moy_backup": "a store format step: sweep_store's, inside start",
 }
 
 
@@ -377,6 +381,21 @@ def _round(page, twin, k):
     # an update check
     _ask(page, "/update", {"action": "check"})
     _until(page, "/update", lambda d: d.get("state") not in ("checking", "queued"))
+    # a backup kept by the page
+    job = _ask(page, "/backup", {"action": "look"})["job"]
+    assert _until(page, "/backup", lambda d: d["state"] != "looking")["state"] == "ready"
+    assert _ask(page, "/backup", {"action": "write", "job": job, "files": True})["state"] == "copying"
+    got = b""
+    while True:
+        st, b = page.call("GET", "/backup?job=%d&at=%d" % (job, len(got)))
+        assert st == 200, (b, [ln for ln in twin.log().splitlines() if "MemoryError" in ln][-2:])
+        got += b
+        if not b and page.json("GET", "/backup?job=%d" % job)[1].get("size") == len(got):
+            break
+    with zipfile.ZipFile(io.BytesIO(got)) as z:
+        assert z.testzip() is None and "moybyte/carts/twin.moy/cover.png" in z.namelist()
+        assert not any(PASSWORD.encode() in z.read(n) for n in z.namelist())
+    _ask(page, "/backup", {"action": "stop", "job": job})
     # the cart removed on the page
     _sync(page, [{"p": "twin.moy", "dc": 1}])
 

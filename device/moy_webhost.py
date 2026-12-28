@@ -4,7 +4,7 @@
 #   StoreSystem        the same documents kept by a host with no console (a Zero)
 #   WebHost            the Settings contract over the kernel's webhost
 #   WebHost.poll       the C poll, its events, the parked request, the update
-#   WebHost.answer_vm  the routes the VM answers: /run, /update, /official, /wifi, the system root
+#   WebHost.answer_vm  the routes the VM answers: /run, /update, /official, /wifi, /backup, the system root
 #   WebHost.browsers   the paired browsers (and WebHost.forget, one or all)
 """Serve the moybyte web console FROM the console, over the device's own WiFi.
 
@@ -26,6 +26,9 @@ console behind it:
     GET  /wifi      the board's network, its saved networks by name and a  [sealed]
     POST /wifi      scan; saving, forgetting or moving to one
                     (`page_wifi.PageWifi`, a host built with `wifi`)
+    GET  /backup    a backup of this board's store, made as the page takes  [sealed]
+    POST /backup    it; a console with a screen takes one back too
+                    (`page_backup.PageBackup`, a host built with `backup`)
     GET  /console.json  the console's portable Settings and its badges  [sealed]
     POST /sync      a batch for the system root, merged into them       [sealed]
 
@@ -285,7 +288,8 @@ class WebHost:
                  on_run=None, update=None, on_stop=None, files_root=None,
                  kinds=None, dial=None, on_serving=None, on_failed=None,
                  system=None, on_paired=None, apps_root=None, official=None,
-                 on_password=None, wifi=None, task=False, on_died=None):
+                 on_password=None, wifi=None, task=False, on_died=None,
+                 backup=None):
         self.port = DEFAULT_PORT if port is None else port
         # The server's passes are a task's of their own (moy_net.h,
         # moy_web_task) where the host has a frame to keep: a console's. A
@@ -307,6 +311,7 @@ class WebHost:
         self.update = update
         self.official = official
         self.wifi = wifi
+        self.backup = backup
         self._went = {}                  # a backend's last step did work (_stepped)
         self._mine = False               # the official request in hand is the socket page's
         self.system = system
@@ -365,6 +370,8 @@ class WebHost:
             out += ("/official",)
         if self.wifi is not None:
             out += ("/wifi",)
+        if self.backup is not None:
+            out += ("/backup",)
         if self.system is not None:
             out += (moy_sync.SYSTEM_PULL,)
         return out
@@ -391,6 +398,8 @@ class WebHost:
         self.error = None
         self._why = None
         self._with_sd(lambda: None)          # the store's volume is up
+        if self.backup is not None:
+            self.backup.start()
         task = getattr(moy_net, "web_task", None)
         if task is not None:
             task(self.task)
@@ -538,6 +547,12 @@ class WebHost:
                     did = True
             except Exception as exc:     # noqa: BLE001 -- never break a frame
                 print("WIFI ERR %s: %s" % (type(exc).__name__, exc))
+        b = self.backup
+        if b is not None and b.busy():
+            try:
+                did = b.step() or did
+            except Exception as exc:     # noqa: BLE001 -- never break a frame
+                print("BACKUP ERR %s: %s" % (type(exc).__name__, exc))
         return did
 
     def _stepped(self, topic, went, say=None):
@@ -575,6 +590,8 @@ class WebHost:
                 print("WEBHOST hook:", exc)
 
     def _stopped(self):
+        if self.backup is not None:
+            self.backup.drop()          # its page is gone with the listener
         moy_net.wc_poll()               # the switch sees the listener gone: off
         self._seen = self._state()
         self._why = None
@@ -665,6 +682,8 @@ class WebHost:
             return self._official(body if method == "POST" else None)
         if path == "/wifi" and self.wifi is not None:
             return self._wifi(body if method == "POST" else None)
+        if path == "/backup" and self.backup is not None:
+            return http_response(*self.backup.reply(method, target, body, query_param))
         if self.system is not None:
             if path == moy_sync.SYSTEM_PULL and method == "GET":
                 return self._console(target)

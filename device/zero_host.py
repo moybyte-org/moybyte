@@ -7,6 +7,7 @@
 #   ZeroUpdate                  the OTA flow, one slice per poll; make_updater builds it
 #   make_addon                  the release's add-on (and the XIAO's official carts) brought to the store; tend_addon runs it, way_back undoes a removal
 #   make_official               /official: the page's Get Carts, this board installing from its shelves
+#   Backup                      /backup: this board's store as an archive for the page
 #   make_wifi                   /wifi: the page's Wi-Fi panel, this board's networks (page_wifi)
 #   host_class                  the store host: the boards' WebHost
 #   ImprovBoard                 what Improv over the cable asks of this board; make_improv
@@ -72,6 +73,9 @@ back on them.
 `GET/POST /wifi` is the sixth (make_wifi, page_wifi.PageWifi): the browser
 console's Wi-Fi panel is this board's, its saved networks listed by name and
 a move to another network made with a way back to this one.
+
+`GET/POST /backup` is the seventh (Backup, page_backup.PageBackup): this
+store as the archive a console writes to its card, made as the page takes it.
 
 A browser signs in with a device key it got by pairing once with this board's
 password (the setup form sets it; native/moy_net/moy_webhost.c's header and
@@ -1247,6 +1251,54 @@ def make_wifi(name):
         return None
 
 
+class Backup:
+    """The backend of the webhost's `/backup` (page_backup.PageBackup): this
+    board's store as one archive, made as the page takes it. None comes back
+    here: a restore asks a person at the board's own screen, and there is
+    none.
+
+    Its modules are in the heap from the page's first question until its
+    backup is over, and in no session without one (THE HEAP'S SHAPE, rule 3)."""
+
+    MODULES = ("page_backup", "backup_out", "moy_backup")
+    ROOMY = 256 * 1024              # a heap with PSRAM behind it
+    IDLE = '{"state":"idle","job":0,"restore":false}'
+
+    def __init__(self):
+        self.it = None
+        self._id = 0                # the last job's, whose number no other gets
+
+    def start(self):
+        pass
+
+    def busy(self):
+        return self.it is not None
+
+    def reply(self, method, target, body, query):
+        if self.it is None:
+            if method != "POST" or b'"look"' not in (body or b""):
+                return (200 if method != "POST" and not query(target, "at") else 409), self.IDLE, "application/json"
+            import page_backup
+            self.it = page_backup.PageBackup(CARTS_DIR, piece=8192 if gc.mem_free() > self.ROOMY else 1024)
+            self.it.id = self._id
+        return self.it.reply(method, target, body, query)
+
+    def step(self):
+        it = self.it
+        did = it.step()
+        if not it.busy() and (it.error is None or it.quiet(5000)):
+            self.drop()             # over, or the page read why it failed
+        return did
+
+    def drop(self):
+        it, self.it = self.it, None
+        if it is not None:
+            self._id = it.id
+            it.drop()
+            for name in self.MODULES:
+                sys.modules.pop(name, None)
+
+
 def make_improv():
     """Improv over the cable where the image takes it (MOY_IMPROV: the module
     `moy_improv`), else None."""
@@ -1580,6 +1632,7 @@ def start():
     host.update = task
     host.official = official
     host.wifi = make_wifi(name)
+    host.backup = Backup()
     if task is not None:
         # BEFORE the first poll: the marker names the slot the last install
         # pointed the bootloader at, and reading it is how a rollback stops

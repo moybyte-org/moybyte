@@ -424,6 +424,14 @@ board: it says where the console went (`<name>.local` on the new network),
 its card's Open goes there, and its Wi-Fi reads "moved to" that network. A board that reaches neither network walks
 every saved one and resets into setup with none.
 
+## Its backup, from its page (2026-12-28)
+
+Settings, About, Backups on the page keeps this board's store on the
+computer: the archive a console writes to its card, made as the browser takes
+it (`device/page_backup.py` through `zero_host.Backup`, both Zeros), so the
+store needs no room for it. Nothing is put back here: a restore is confirmed
+at a console's own screen.
+
 ## The sign-in gates everything (2026-11-07)
 
 The browser sign-in is the console's (`docs/os_2026-11/system.md` §3; the
