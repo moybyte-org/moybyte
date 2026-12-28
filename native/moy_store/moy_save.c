@@ -381,7 +381,7 @@ static void saver(void *arg) {
         uint32_t rest = file_rests();
         moy_mutex_unlock(&s_mu);
         uint32_t ms = rest != 0 && rest < SAVE_IDLE_MS ? rest : SAVE_IDLE_MS;
-        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms) + 1) == 0 && idle_end()) {
+        if (ulTaskNotifyTake(pdTRUE, moy_ticks_by(ms) + 1) == 0 && idle_end()) {
             moy_task_delete(MOY_TASK_SAVE, NULL);
             return;
         }
