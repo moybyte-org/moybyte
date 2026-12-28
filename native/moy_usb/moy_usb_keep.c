@@ -67,6 +67,38 @@ void moy_usb_keep_give(void *p) {
     }
 }
 
+static intr_handle_t s_intr;
+static int s_intr_source;
+static intr_handler_t s_intr_fn;
+static void *s_intr_arg;
+
+static void intr_main(void *arg) {
+    (void)arg;
+    s_intr_fn(s_intr_arg);
+}
+
+esp_err_t moy_usb_keep_intr(int source, int flags, intr_handler_t fn, void *arg, intr_handle_t *out) {
+    if (s_intr != NULL && s_intr_source != source) {
+        return esp_intr_alloc(source, flags, fn, arg, out);
+    }
+    s_intr_fn = fn;
+    s_intr_arg = arg;
+    s_intr_source = source;
+    esp_err_t err = s_intr != NULL ? ESP_OK : esp_intr_alloc(source, flags, intr_main, NULL, &s_intr);
+    *out = s_intr;
+    return err;
+}
+
+esp_err_t moy_usb_keep_intr_end(intr_handle_t h) {
+    if (h == s_intr && h != NULL) {
+        if (s_on) {
+            return esp_intr_disable(h);
+        }
+        s_intr = NULL;
+    }
+    return esp_intr_free(h);
+}
+
 void moy_usb_keep(bool on) {
     portENTER_CRITICAL(&s_mux);
     parked_t *left = on && !s_on ? s_parked : NULL;

@@ -21,6 +21,16 @@ STUBS = {
 #include <stddef.h>
 size_t heap_caps_get_allocated_size(void *p);
 """,
+    "esp_intr_alloc.h": """
+#pragma once
+typedef int esp_err_t;
+#define ESP_OK 0
+typedef void (*intr_handler_t)(void *);
+typedef struct intr *intr_handle_t;
+esp_err_t esp_intr_alloc(int source, int flags, intr_handler_t fn, void *arg, intr_handle_t *out);
+esp_err_t esp_intr_free(intr_handle_t h);
+esp_err_t esp_intr_disable(intr_handle_t h);
+""",
     "freertos/FreeRTOS.h": """
 #pragma once
 typedef int portMUX_TYPE;
@@ -64,6 +74,21 @@ void *moy_kalloc(size_t n, int life, unsigned flags) {
 }
 void moy_kfree(void *p) { g_live--; free((size_t *)p - 2); }
 size_t heap_caps_get_allocated_size(void *p) { return ((size_t *)p - 2)[0]; }
+
+// ESP-IDF's interrupts: each a block of its own.
+struct intr { intr_handler_t fn; void *arg; int on; };
+static int g_intrs;
+esp_err_t esp_intr_alloc(int source, int flags, intr_handler_t fn, void *arg, intr_handle_t *out) {
+    (void)source; (void)flags;
+    g_intrs++;
+    *out = malloc(sizeof **out);
+    **out = (struct intr){fn, arg, 1};
+    return ESP_OK;
+}
+esp_err_t esp_intr_free(intr_handle_t h) { if (h != NULL) { g_intrs--; free(h); } return ESP_OK; }
+esp_err_t esp_intr_disable(intr_handle_t h) { h->on = 0; return ESP_OK; }
+static void *g_hit;
+static void isr(void *arg) { g_hit = arg; }
 
 // An install's asks: records, semaphores, the queue, two pipes, one tiny.
 static const size_t SIZES[] = {100, 84, 84, 148, 96, 96, 348, 2};
@@ -115,6 +140,26 @@ int main(void) {
     moy_usb_keep(true);
     CHECK(g_live == live - 1);
     (void)b;
+    // the interrupt stands across a stop, off, and calls the next install's handler
+    int x, y;
+    intr_handle_t h, h2, other;
+    moy_usb_keep(false);
+    CHECK(moy_usb_keep_intr(7, 0, isr, &x, &h) == ESP_OK && g_intrs == 1);
+    h->fn(h->arg);
+    CHECK(g_hit == &x);
+    moy_usb_keep(true);
+    moy_usb_keep_intr_end(h);
+    CHECK(g_intrs == 1 && !h->on);
+    CHECK(moy_usb_keep_intr(7, 0, isr, &y, &h2) == ESP_OK && h2 == h && g_intrs == 1);
+    h->fn(h->arg);
+    CHECK(g_hit == &y);
+    moy_usb_keep(false);
+    // another source's is its own, and with no stop an end frees it
+    CHECK(moy_usb_keep_intr(8, 0, isr, &x, &other) == ESP_OK && other != h && g_intrs == 2);
+    moy_usb_keep_intr_end(other);
+    moy_usb_keep_intr_end(h2);
+    moy_usb_keep_intr_end(NULL);
+    CHECK(g_intrs == 0);
     printf("ok\n");
     return 0;
 }

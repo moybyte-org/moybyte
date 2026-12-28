@@ -21,11 +21,18 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "esp_intr_alloc.h"
+
 // true: the library's frees are parked, what an earlier stop left parked and
 // no start took freed first. false: they are frees again.
 void moy_usb_keep(bool on);
 // A block, zeroed, and its return. NULL is no block to give.
 void *moy_usb_keep_take(size_t size);
 void moy_usb_keep_give(void *p);
+// The controller's interrupt, esp_intr_alloc's and esp_intr_free's: its handle
+// is a block of ESP-IDF's own, so across a stop the interrupt itself is kept,
+// disabled, and the next install's handler takes it over.
+esp_err_t moy_usb_keep_intr(int source, int flags, intr_handler_t fn, void *arg, intr_handle_t *out);
+esp_err_t moy_usb_keep_intr_end(intr_handle_t h);
 
 #endif
