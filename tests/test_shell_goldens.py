@@ -145,9 +145,8 @@ keeps the matrix a clean product instead of a pile of special cases.
                            surfaces (a config's `plan`): over the as-shipped
                            P4 desk with a window, each widget's popover open
                            -- the calendar, the WIFI panel, the power rows, the
-                           system menu; on the T-Deck, console mode's
-                           fullscreen container for each -- the calendar page,
-                           Settings at the WIFI panel, Settings at VOLUME.
+                           system menu; on the T-Deck, the same over console
+                           mode's home.
   p4_1024x600_cs2_fs1_desk_popovers
                            every desk popover over the desk with a window,
                            each also at its fullest: the calendar (a
@@ -694,7 +693,7 @@ CONFIGS = {
 
 # The bar widgets that open a component (docs/theme_and_shell_2026-11.md §8.6), in
 # the order the two `plan` configs render them: a popover each over the desk
-# (`popovers`), and console mode's fullscreen page each (`widget_pages`).
+# (`popovers`) and over console mode's home (`widget_pages`).
 WIDGETS = ("clock", "wifi", "control", "menu")
 HOME_TAB_IDS = ("games", "mine", "apps", "make")
 _DATE = (2026, 10, 14)    # the pinned calendar day
@@ -3424,15 +3423,14 @@ def _home_plan(ws, cfg):
 
 
 def _widget_page_plan(ws):
-    """Console mode's container for each widget, entered from the home: the
-    calendar's own page, Settings at the WIFI panel, Settings at VOLUME, and
-    the system menu (a popup in both modes) over the home."""
+    """Console mode's popover for each widget, over the home."""
     def page(widget):
         def enter():
             ws.sysmenu.close()
             ws.home.go_home()
-            ws._golden_popover = widget == "menu"
+            ws._golden_popover = True
             ws.widget_tap(widget)
+            assert ws.sysmenu.open and ws.sysmenu.widget == widget, widget
         return enter
 
     return [("page_" + w, page(w)) for w in WIDGETS]
@@ -3899,6 +3897,20 @@ def test_goldens_file_covers_exactly_the_matrix(request):
             assert isinstance(digest, str) and len(digest) == 64, (
                 "%s/%s: %r is not a sha256 hex digest"
                 % (config_name, surface, digest))
+
+
+def test_no_two_surfaces_of_a_config_are_the_same_picture(request):
+    """A surface that shows another one's pixels pins nothing of its own: its
+    page closed before the render, or never opened."""
+    if _updating(request):
+        pytest.skip("re-baselining: the goldens are being written")
+    twins = []
+    for config, golden in _load_goldens().items():
+        first = {}
+        for surface, h in sorted(golden.items()):
+            if first.setdefault(h, surface) != surface:
+                twins.append("%s: %s is %s" % (config, surface, first[h]))
+    assert not twins, twins
 
 
 def test_every_axis_is_actually_exercised():
