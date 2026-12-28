@@ -52,6 +52,7 @@
 #include "moy_game_back.h"
 #include "moy_l2.h"
 #include "moy_conline.h"
+#include "moy_behind.h"
 #include "moy_board.h"
 #include "moy_screen.h"
 
@@ -1180,6 +1181,7 @@ static void moy_kernel_reserve(void) {
     if (moy_guard_ready != NULL) {
         (void)moy_guard_ready();
     }
+    (void)moy_behind_ready();
     if (moy_wifi_reserve != NULL) {
         (void)moy_wifi_reserve();
     }

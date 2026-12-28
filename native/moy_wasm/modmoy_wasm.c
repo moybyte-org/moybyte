@@ -42,6 +42,7 @@
 
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
+#include "moy_behind.h"
 #include "moy_kmem.h"
 #include "moy_join.h"
 #include "moy_mem.h"
@@ -2247,7 +2248,9 @@ static int svc_call(void *user, int what, float dt, char *err, size_t errlen)
     (void)dt;
     (void)err;
     (void)errlen;
+    moy_behind_join();
     v->main = moy_wasi_main(v->w, v->env, v->err, sizeof(v->err));
+    moy_behind_leave(NULL);
     uint32_t pid = v->pid;              // read before `returned`: v may be reaped from there
     v->returned = true;
     moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // its reap is the VM's

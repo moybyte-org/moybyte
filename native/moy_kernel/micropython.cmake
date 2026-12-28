@@ -45,6 +45,7 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_mem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_platform.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_tasks.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_behind.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_kernel.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_gcwalk.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_crash.c

@@ -349,6 +349,12 @@ static mp_obj_t loop_tick(mp_obj_t ms) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(loop_tick_obj, loop_tick);
 
+static mp_obj_t loop_game(mp_obj_t on) {
+    moy_loop_set_game(mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(loop_game_obj, loop_game);
+
 static mp_obj_t loop_fps(mp_obj_t fps) {
     moy_loop_set_fps(mp_obj_get_int(fps));
     return mp_const_none;
@@ -766,6 +772,7 @@ static const mp_rom_map_elem_t loop_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_upcalls), MP_ROM_PTR(&loop_upcalls_obj) },
     { MP_ROM_QSTR(MP_QSTR_service_counts), MP_ROM_PTR(&loop_service_counts_obj) },
     { MP_ROM_QSTR(MP_QSTR_tick), MP_ROM_PTR(&loop_tick_obj) },
+    { MP_ROM_QSTR(MP_QSTR_game), MP_ROM_PTR(&loop_game_obj) },
     { MP_ROM_QSTR(MP_QSTR_capture), MP_ROM_PTR(&loop_capture_obj) },
     { MP_ROM_QSTR(MP_QSTR_fps), MP_ROM_PTR(&loop_fps_obj) },
     { MP_ROM_QSTR(MP_QSTR_services), MP_ROM_PTR(&loop_services_obj) },

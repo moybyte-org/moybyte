@@ -4227,9 +4227,11 @@ class Workstation:
         # another run, so the draw loop reads `self.run` again.
         run = self.run
         player = run.player
-        if (self.wm.top_is_player() and player.cart_error is None and not self.pause.open
-                and not self.play_sheet.open
-                and not procs.front_minimised()):
+        plays = (self.wm.top_is_player() and player.cart_error is None and not self.pause.open
+                 and not self.play_sheet.open
+                 and not procs.front_minimised())
+        procs.tell_game(plays and not player.is_app())
+        if plays:
             if not player.frame_plan(dt) and not waits:
                 player.tick(dt, render=False)
                 return

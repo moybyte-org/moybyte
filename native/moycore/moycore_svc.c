@@ -6,6 +6,7 @@
 
 #include "moycore_svc.h"
 #include "moycore_moybyte.h"
+#include "moy_behind.h"
 #include "moycore_sandbox.h"      // the tier's one sandbox, without the cart runtime
 
 #include <stdio.h>
@@ -341,7 +342,7 @@ static svc_t *of_state(lua_State *L) {
 static void hook(lua_State *L, lua_Debug *ar) {
     (void)ar;
     svc_t *s = of_state(L);
-    if (!s->aborted && !s->exiting && (uint32_t)(moy_now_us() - s->t0) <= s->budget) {
+    if (!s->aborted && !s->exiting && (uint32_t)(moy_behind_now_us() - s->t0) <= s->budget) {
         return;
     }
     s->aborted = s->aborted || !s->exiting;
@@ -356,11 +357,11 @@ static void hook(lua_State *L, lua_Debug *ar) {
 // stopped. A call that waits on a console call keeps its coroutine.
 static int resume(svc_t *s, int nargs) {
     lua_State *co = s->co;
-    s->seg = moy_now_us();
+    s->seg = moy_behind_now_us();
     s->t0 = s->seg - s->spent;
     int nres = 0;
     int rc = lua_resume(co, s->L, nargs, &nres);
-    int64_t t = moy_now_us();
+    int64_t t = moy_behind_now_us();
     s->cpu_us += (uint32_t)(t - s->seg);
     s->spent = t - s->t0;
     int out;
@@ -443,7 +444,7 @@ static int l_time(lua_State *L) {
 
 static int l_clock(lua_State *L) {
     svc_t *s = of_state(L);
-    lua_pushnumber(L, (lua_Number)(s->cpu_us + (uint32_t)(moy_now_us() - s->seg)) / 1e6f);
+    lua_pushnumber(L, (lua_Number)(s->cpu_us + (uint32_t)(moy_behind_now_us() - s->seg)) / 1e6f);
     return 1;
 }
 
@@ -538,18 +539,19 @@ static int vm_hop(lua_State *L, void (*fn)(void *), void *arg, int here) {
     #ifdef SVC_TASKS
     svc_t *s = of_state(L);
     if (here && xTaskGetCurrentTaskHandle() == s->task) {
-        int64_t t0 = moy_now_us();
+        int64_t t0 = moy_behind_now_us();
         fn(arg);
-        uint32_t took = (uint32_t)(moy_now_us() - t0);
+        uint32_t took = (uint32_t)(moy_behind_now_us() - t0);
         s->t0 += took;
         s->seg += took;
         return 0;
     }
     if (!here && xTaskGetCurrentTaskHandle() == s->task) {
-        uint32_t waited = 0;
-        if (moy_vmq_hop(s->pid, fn, arg, &waited) != MOY_VMQ_OK) {
+        int64_t t0 = moy_behind_now_us();
+        if (moy_vmq_hop(s->pid, fn, arg, NULL) != MOY_VMQ_OK) {
             return luaL_error(L, "the console's queue is full");
         }
+        uint32_t waited = (uint32_t)(moy_behind_now_us() - t0);
         s->t0 += waited;
         s->seg += waited;
         return 0;
@@ -1009,6 +1011,7 @@ static uint32_t run(svc_t *s) {
 static void svc_task(void *arg) {
     svc_t *s = arg;
     moy_evq_mine(s->pid);
+    moy_behind_join();
     for (;;) {
         uint32_t next = moy_evq_timers_run();   // the kernel's timers, its own among them
         uint32_t wait = run(s);

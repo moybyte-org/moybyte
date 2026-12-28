@@ -2,6 +2,8 @@
 
 #include "moy_tasks.h"
 
+#include "moy_behind.h"
+
 #ifdef MOY_ON_BOARD
 #include "freertos/idf_additions.h"
 
@@ -36,6 +38,7 @@ bool moy_task_spawn_as(moy_task_id_t id, const char *name, uint32_t stack, int p
 }
 
 void moy_task_delete(moy_task_id_t id, TaskHandle_t task) {
+    moy_behind_leave(task);
     #ifdef MOY_HAS_PSRAM
     if (s_rows[id].psram) {
         vTaskDeleteWithCaps(task);

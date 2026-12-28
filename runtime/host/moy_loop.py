@@ -57,6 +57,7 @@ _SIGS = (
     ("moy_loop_upcalls", [ctypes.POINTER(_U32), ctypes.POINTER(_U32)], None),
     ("moy_loop_service_counts", [ctypes.POINTER(_U32)], None),
     ("moy_loop_set_tick", [_U32], None),
+    ("moy_loop_set_game", [ctypes.c_bool], None),
     ("moy_loop_set_fps", [_I], None),
     ("moy_loop_set_services", [_U32], None),
     ("moy_loop_services", [], _U32),
@@ -318,6 +319,10 @@ def service_counts():
 
 def tick(ms):
     _lib().moy_loop_set_tick(int(ms))
+
+
+def game(on):
+    _lib().moy_loop_set_game(bool(on))
 
 
 def fps(cap):

@@ -547,7 +547,7 @@ static moy_os_proc_t *loop_start(const moy_os_module_t *m, const moy_os_caps_t *
     }
     p->thr[0].p = p;
     p->thr[0].gen = 1;
-    p->started_us = moy_now_us();
+    p->started_us = moy_os_now(p);
     vm_over(p, p->game);
     if (moy_os_thr_spawn(&p->thr[0]) != 0) {
         snprintf(err, errlen, "no task for it");
@@ -737,11 +737,11 @@ static const char *watch(moy_os_proc_t *p, int64_t now) {
 
 // Service `p` watched (THE WATCHDOG), a kill marking its main done: whether
 // its main is done, its reap due.
-static bool watched(moy_os_proc_t *p, int64_t now) {
+static bool watched(moy_os_proc_t *p) {
     if (p->main_done) {
         return true;
     }
-    const char *why = watch(p, now);
+    const char *why = watch(p, moy_os_now(p));
     if (why == NULL) {
         return false;
     }
@@ -759,7 +759,6 @@ static bool watched(moy_os_proc_t *p, int64_t now) {
 
 bool moy_os_watch(void) {
     bool live = false;
-    int64_t now = moy_now_us();
     moy_os_proc_t *svc[MOY_OS_PROCS];
     uint32_t n = services(svc);
     for (uint32_t i = 0; i < n; i++) {
@@ -768,7 +767,7 @@ bool moy_os_watch(void) {
             continue;
         }
         live = true;
-        if (watched(p, now)) {
+        if (watched(p)) {
             moy_evq_want(p->pid, MOY_EVQ_WANT_POLL);
         }
     }
@@ -777,12 +776,11 @@ bool moy_os_watch(void) {
 
 uint32_t moy_os_reap(uint32_t *ended, int32_t *codes, uint32_t n) {
     uint32_t got = 0;
-    int64_t now = moy_now_us();
     moy_os_proc_t *svc[MOY_OS_PROCS];
     uint32_t m = services(svc);
     for (uint32_t i = 0; i < m; i++) {
         moy_os_proc_t *p = svc[i];
-        if (!watched(p, now)) {
+        if (!watched(p)) {
             continue;
         }
         if (p->reaped) {

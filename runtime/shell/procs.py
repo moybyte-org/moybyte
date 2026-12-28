@@ -663,6 +663,12 @@ class Procs:
         if _loop is not None:
             _loop.tick(self.ws.run.player.tick_ms)
 
+    def tell_game(self, on):
+        """The kernel's loop told whether this frame is a game's, playing:
+        services stand behind it (moy_behind.h)."""
+        if _loop is not None:
+            _loop.game(on)
+
     def _uncover(self):
         """The front run goes behind another on the desk: what held it (its
         pause card, the Multiplayer screen it opened) closes and it goes on."""
