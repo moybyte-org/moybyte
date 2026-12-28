@@ -33,7 +33,7 @@ import test_frame_alloc as FA  # noqa: E402
 # its icons and clock among it; the screens' indicator: its row, the `scr`
 # rows and their button lowered, and their states, 686 B though one screen
 # shows none of it; the band's `menu` action, which the menu role and the
-# CoreS3's twin run, 62 B; and four engines' `struct uit`, 864 B each on the
+# CoreS3's twin run, 62 B; and five engines' `struct uit`, 932 B each on the
 # boards' 32-bit layout, its byte fields packed into its padding).
 DESK_MAX = 20 * 1024 - 256
 # The lowered trees and state values of the pages below, kept after each is
