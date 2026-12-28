@@ -33,7 +33,7 @@
  * establish its optimization level first -- modmoy_gfx.c does the same.
  */
 
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(MOY_NO_FRAME)
 #pragma GCC optimize("O3")
 #endif
 
