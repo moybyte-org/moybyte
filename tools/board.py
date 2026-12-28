@@ -11,8 +11,7 @@
 #   -- the ports                      cmd_ports
 #   -- reset, flash, wait             wait_for_desk, esptool_reset, cmd_reboot, first_desk, cmd_flash
 #   -- the C6 radio's firmware        c6_image, c6_stream, cmd_c6
-#   -- the command line               parser, main (`pass`: tools/board_pass.py; `perf-baseline`: tools/perf_pass.py;
-#                                     `update-check`: tools/update_check.py)
+#   -- the command line               parser, main (tools/board_pass.py, tools/perf_pass.py, tools/update_check.py)
 """Drive an attached board by name: the on-glass loop, one command per step.
 
     tools/board.py ports                        which port is which board, who holds it
