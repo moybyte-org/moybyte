@@ -1632,7 +1632,8 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
             return True
         if self.page in EDITOR and self.ed is not None and self.menu is None \
                 and self.asking is None and self.ed.handle_input(inp, k):
-            self.owe()
+            if k or inp.any_pressed() or getattr(inp, "rep_word", 0):
+                self.owe()              # (a slide with the keys takes the quiet frames' too)
             return True
         if self.asking is None and self.menu is None:
             if self.page == "view" and k in (44, 46):           # , .
@@ -1680,6 +1681,10 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
         return self.engine.point(px, py, click)
 
     # -- the frame --------------------------------------------------------------------
+
+    def moved(self):
+        """What the page owes waits while Present has the glass (`_stop` owes it whole)."""
+        return self.show is None and super().moved()
 
     def draw(self, dt):
         if self.toast is not None:

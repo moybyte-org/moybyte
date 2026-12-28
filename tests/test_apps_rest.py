@@ -7,8 +7,6 @@ import time
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# A slide being written on, or shown, draws on: Storybook asks for the frames itself.
-DRAWS_ON = {("storybook", "new/open pressed"), ("storybook", "present pressed")}
 CARTS = os.path.join(os.path.dirname(HERE), "system_carts")
 
 
@@ -63,8 +61,6 @@ def test_an_app_rests_after_each_page_it_opened(title, tmp_path):
 
     def rests(what):
         """None where the page draws nothing once what it had to show is shown."""
-        if (title, what) in DRAWS_ON:
-            return
         t = time.time()
         while time.time() - t < 4:      # (an autosave's wait after an edit is the wall's seconds)
             if not frames(20):
