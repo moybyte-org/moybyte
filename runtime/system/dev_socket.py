@@ -13,7 +13,7 @@ from dev_http import dial as _dial
 CAP = 65536
 EMSGSIZE = 90
 # moy_sock.h's MOY_SOCK_W*, as moy_sock_why names them
-WHY = ("", "network", "certificate", "refused", "server", "lost", "protocol", "memory")
+WHY = ("", "network", "certificate", "refused", "server", "lost", "protocol", "memory", "signin")
 _STATE = {_N.SOCK_OPENING: "opening", _N.SOCK_OPEN: "open", _N.SOCK_CLOSED: "closed"}
 
 

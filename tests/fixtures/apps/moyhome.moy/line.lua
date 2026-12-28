@@ -33,7 +33,8 @@ function Line:open(ids)
     self:close()
     self.over = false
     local url = self.address:gsub("^http", "ws") .. "/api/websocket"
-    self.s = moybyte.socket and moybyte.socket.open(url, '{"type":"auth","access_token":"{secret}"}', 262144, self.secret)
+    self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret)      -- the console signs in
+    self.inside = false
     self.till, self.n, self.waits, self.raw = self.now + WAIT, 0, {}, {}
     if not self.s then self:down() end
 end
@@ -109,8 +110,6 @@ end
 function Line:take(text)
     local got = JSON.read(text)
     if type(got) ~= "table" then return end
-    if got.type == "auth_ok" then return self:signed_in() end
-    if got.type == "auth_invalid" then return self:down("refused") end
     local w = self.waits[got.id or 0]
     if not w then return end
     if got.type == "result" then
@@ -122,6 +121,12 @@ function Line:take(text)
 end
 
 function Line:talk()
+    if not self.s then return end
+    local is, why = self.s:state()
+    if is == "open" and not self.inside then
+        self.inside = true
+        self:signed_in()
+    end
     while self.s do
         local text, how = self.s:read()
         if text then
@@ -130,7 +135,7 @@ function Line:talk()
             break
         end
     end
-    if self.s and self.s:state() == "closed" then self:down() end
+    if self.s and is == "closed" then self:down(why == "signin" and "refused" or nil) end
 end
 
 function Line:tick(ms)

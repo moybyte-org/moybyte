@@ -19,11 +19,15 @@
 // OUT: at most MOY_SOCK_QUEUE bytes wait to be sent; a send past them is
 // -ENOSPC.
 //
-// A SECRET (moy_vault.h): where one is named, {secret} in `first` is replaced
-// by its value: the header line's after the colon, without a leading `Bearer `,
-// escaped as inside a JSON string. It goes only to the scheme, host and port
-// the app kept it for (ws is http there, wss https). No call answers the text,
-// nothing prints it, and every copy made here is wiped once it is sent.
+// A SECRET (moy_vault.h): where one is named, the socket is to a Home
+// Assistant (its path MOY_SOCK_HOME, and no `first`), and the console signs in
+// itself: it writes the whole message, the secret's value in it, and the
+// socket is OPENING until the server says auth_ok. A server quotes a sign-in
+// it does not like, token and all, so nothing it says before auth_ok reaches
+// the app: one refused is CLOSED with MOY_SOCK_WSIGNIN, no words beside it.
+// The value goes only to the scheme, host and port the app kept it for (ws is
+// http there, wss https). No call answers it, nothing prints it, and every
+// copy made here is wiped, the ones a server sends back with them.
 //
 // A socket is its owner's (a pid), whose hold on the radio it keeps
 // (moy_lease.h's THE RADIO, "socket"); moy_sock_sweep(owner) closes what it
@@ -51,6 +55,8 @@
 #define MOY_SOCK_PING_MS 15000u
 #define MOY_SOCK_LOST_MS 10000u
 #define MOY_SOCK_AGENT "moybyte-app"
+#define MOY_SOCK_HOME "/api/websocket"
+#define MOY_SOCK_HOME_CAP 4096u         // a message's bytes before auth_ok
 
 enum { MOY_SOCK_FREE = 0, MOY_SOCK_OPENING, MOY_SOCK_OPEN, MOY_SOCK_CLOSED };
 
@@ -64,6 +70,7 @@ enum {
     MOY_SOCK_WLOST,                     // the connection broke, or no answer
     MOY_SOCK_WPROTOCOL,                 // the server broke the rules: our code
     MOY_SOCK_WMEMORY,                   // no memory for a message
+    MOY_SOCK_WSIGNIN,                   // the server refused the secret
 };
 
 // What moy_sock_next answers for the oldest message.
@@ -111,22 +118,26 @@ void moy_sock_in_free(moy_sock_in_t *in);
 // MOY_SOCK_HEAD + n: its length.
 #define MOY_SOCK_HEAD 14u
 size_t moy_sock_frame(uint8_t *out, int op, const uint8_t key[4], const void *p, size_t n);
-// `first` with each {secret} replaced by the value of header line `line`,
-// escaped for JSON, into `out` (NULL: counted): the length.
-size_t moy_sock_first(char *out, const char *first, size_t n, const char *line);
+// Home Assistant's sign-in with the value of header line `line` (after the
+// colon, without a leading `Bearer `), into `out` (NULL: counted): the length.
+size_t moy_sock_greet(char *out, const char *line);
+// What a message of the server's says of the sign-in, by its top "type".
+enum { MOY_SOCK_ODD = 0, MOY_SOCK_ASKS, MOY_SOCK_SIGNED, MOY_SOCK_REFUSED };
+int moy_sock_signin(const uint8_t *p, size_t n);
 
 // -- a socket -----------------------------------------------------------------------
 
 #ifndef MOY_NO_SOCK
 // A socket to `url` (ws:// or wss://) for `owner`, a message at most `cap`
 // bytes: 0 and the handle, or -errno (EINVAL for a URL or a size it refuses,
+// and for a `secret` with a first message or another path than MOY_SOCK_HOME,
 // EACCES where the app keeps no `secret` for that address, MOY_HTTPC_ETLS,
 // ENOSPC with every slot taken). `secret` "" or "-": none. It connects once
 // `first_n` bytes, its first message's, are put (at once where it is 0).
 int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
                   const char *secret, uint32_t *h);
 // While its first message is short: the next bytes of it (EINVAL past its
-// length, or for a secret named and no {secret} in it, which closes it). Then
+// length, which closes it). Then
 // one text message sent: 0, or -errno (EINVAL for no UTF-8, EMSGSIZE past
 // MOY_SOCK_QUEUE, ENOSPC while it has no room, ENOTCONN once it is closed).
 int moy_sock_send(uint32_t h, const void *data, uint32_t n);
