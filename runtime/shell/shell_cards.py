@@ -1161,10 +1161,11 @@ class DeleteConfirm:
         self._arm(verb)
         return True
 
-    def ask_lines(self, title, lines, then):
+    def ask_lines(self, title, lines, then, verb="open"):
         """Ask the install prompt's question: `title` over the prompt's
-        `lines` (`app_perms.rows`), No and Open; `then()` on Open."""
-        return self.ask_close(title, "", then, "open", lines=list(lines))
+        `lines` (`app_perms.rows`), No and Open (`verb` "use": Use);
+        `then()` on it."""
+        return self.ask_close(title, "", then, verb, lines=list(lines))
 
     def tell(self, title, rows):
         """Say `title` over `rows` ((line, tone) rows, tone plain, dim or

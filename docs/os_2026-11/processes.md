@@ -407,7 +407,10 @@ Open records the consent an install would; No runs nothing and records
 nothing, so the next launch asks again; and until a yes a way in with
 nobody to ask (a command run with `&`) is refused by
 name (`app_perms.UNASKED`), its unsigned modules with it, and a service
-with no record never autostarts. Never asked: a built-in (known by its seed), a
+with no record never autostarts. A wallpaper is asked at its pick in
+Appearance ("Use <title>?"): the desk runs it with nobody launching it, so
+one a theme names shows no wallpaper until the yes, and a start says so and
+asks nothing (`Appearance.wallpaper_waits`). Never asked: a built-in (known by its seed), a
 script (no folder), a cart whose prompt would say nothing, and a cart made
 on the console: making one, or copying one that is not waiting to be asked,
 writes a record consenting to its manifest as written (`Consent.made`),
