@@ -4012,7 +4012,7 @@ int moy_ui_group_band(const moy_ui_sink_t *s, moy_ui_box_t c, moy_ui_box_t row, 
     if (d.desk) {
         if (desk & MOY_UI_CARDED) {
             // the ring's sides beside the row, its top over the first
-            int top = first ? c.y : row.y, r = moy_ui_group_r(fs);
+            int top = first == 1 ? c.y : row.y, r = moy_ui_group_r(fs);
             pd_t k = d;
             clip_to(&k, c.x, top, c.w, row.y + row.h - top);
             rrect(&k, c.x, c.y, c.w, row.y + row.h + r + 2 * d.fs - c.y, r, 0, 0, d.fs, line);

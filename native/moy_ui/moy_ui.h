@@ -1412,9 +1412,10 @@ int moy_ui_line(const moy_ui_sink_t *s, moy_ui_box_t b, int fs, int desk);
 int moy_ui_tip_draw(const moy_ui_sink_t *s, moy_ui_box_t at, moy_ui_span_t t, moy_ui_box_t in,
                     int fs, int desk);
 // A group's card (handheld) behind row box `row`: `card` is its x, width and
-// top; `first` rounds the card's top corners, else a rule heads the row. On
-// the desk (`desk`) the card is plain rules between rows, and with
-// MOY_UI_CARDED a ring round them as well, a pixel out from the rows.
+// top; `first` 1 is the card's first row, its top corners round; 0 heads the
+// row with a rule; 2 is a later row with none. On the desk (`desk`) the card
+// is plain rules between rows, and with MOY_UI_CARDED a ring round them as
+// well, a pixel out from the rows.
 int moy_ui_group_band(const moy_ui_sink_t *s, moy_ui_box_t card, moy_ui_box_t row, int first,
                       int fs, int desk);
 // The card's foot: its bottom corners rounded under the last row (`last`),

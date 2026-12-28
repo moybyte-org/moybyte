@@ -2995,7 +2995,7 @@ void mua_band(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int stack
     // says the rows run on, and a rule there reads as a second foot line
     int foot = c->page.y + c->page.h;
     int cut = b.y + b.h > foot && b.y >= foot - FADE_H * c->fs;
-    moy_ui_group_band(s, mua_card_of(c), b, c->grp_first || cut, c->fs, mua_card_flags(c));
+    moy_ui_group_band(s, mua_card_of(c), b, c->grp_first ? 1 : cut ? 2 : 0, c->fs, mua_card_flags(c));
 }
 
 static int ring_reach(const moy_ui_ctx_t *c);
@@ -4710,7 +4710,7 @@ void moy_ui_api_gap(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
         b.h = (int16_t)h;
         clip_t k;
         EACH_ROW(c, k, s, b, 1, c->page) {
-            moy_ui_group_band(s, mua_card_of(c), b, 1, c->fs, mua_card_flags(c));
+            moy_ui_group_band(s, mua_card_of(c), b, 2, c->fs, mua_card_flags(c));
             mua_clip_out(&k);
         }
     }
