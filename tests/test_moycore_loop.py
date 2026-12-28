@@ -881,3 +881,58 @@ def test_a_lua_cart_frame_runs_entirely_in_c():
     assert by["CFGDICT"][1:] == by["CFGBLOB"][1:] and by["CFGDICT"][-1] == "7", by
     assert by["CFGMISS"][1] == "42", (
         "an absent key must still be the caller's default: %s" % out)
+
+
+COVER = r"""
+import moy_glass, moycore
+from array import array
+
+W, H = 64, 48
+FBS = [bytearray(W * H * 2) for _ in range(2)]
+
+
+class Panel:
+    WIDTH, HEIGHT = W, H
+
+    @staticmethod
+    def init(nfbs=2):
+        pass
+
+    nfbs = staticmethod(lambda: 2)
+    fb = staticmethod(lambda i: FBS[i])
+    drain = staticmethod(lambda: True)
+    kick = show = backlight = staticmethod(lambda n: None)
+
+
+comp = moy_glass.BandedCompositor(Panel, nfbs=2)
+snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+
+
+def covered(stop):
+    # Whether a run's cls moved the compositor to its other buffer.
+    for _ in range(12):             # until its frames start on what the panel shows
+        comp.run_frame(0, 0)
+        comp.run_cover()
+        comp.flush()
+    fb = comp.run_frame(0, 0)
+    if stop:
+        moy_glass.vm_stop()
+    moycore.run_begin(fb, W, H, None, bytearray(128 * 256), None, 0, 0, snap, aq,
+                      None, None, None, True, None, None)
+    print(moycore.load((("function _draw() cls(3) end", "@cart"),)), moycore.tick(0.03))
+    moycore.close()
+    return comp.back_buffer() is not fb
+
+
+print("COVER", covered(False), covered(True))
+"""
+
+
+def test_a_run_s_cover_reaches_no_compositor_of_a_vm_that_ended():
+    """A compiled game runs on with the VM down, its covers with it, and the
+    compositor its frames began on was the VM's (modmoy_glass_banded.c)."""
+    exe = require_unix_mp("moycore", "moy_glass")
+    p = subprocess.run([exe, "-c", COVER], capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout.splitlines()[-1] == "COVER True False", p.stdout

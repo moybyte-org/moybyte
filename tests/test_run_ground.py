@@ -470,6 +470,42 @@ def test_the_fps_chip_over_a_game_leaves_no_trace_and_costs_no_copy(play, lang, 
     _same(frames(10)[2:], want[36:])
 
 
+def test_the_fps_chip_over_a_compiled_games_frame_leaves_it_in_the_carts_memory(play):
+    """The frame goes to the glass from the cart's memory, the chip a patch
+    over it; one the system canvas refuses is written whole and leaves the
+    game's own picture without the chip."""
+    from test_frame_handoff import FakeCartFrame, _spy
+    ws, comp, frames = play("py", PY["ground"], "two")
+    ws.show_fps = True
+    frames(12)
+    cf = ws.run.cart_frame = FakeCartFrame()
+    calls = _spy(ws)
+    n = comp.copies
+    for _ in range(3):
+        cf.owed = True
+        cf.log.clear()
+        frames(1)
+        assert calls[-1][0] == "present" and calls[-1][-1] == 1
+        assert "settle" not in cf.log and cf.log[-1] == "presented"
+    assert comp.copies == n
+    # no frame in its memory: the chip is stamped as on any game's picture
+    cf.log.clear()
+    frames(2)
+    assert calls[-1] == ("composite",) and "presented" not in cf.log
+    # refused
+    _spy(ws, took=False)
+    ws.wm._pf_for = None
+    cf.owed = True
+    cf.log.clear()
+    frames(1)
+    assert ("settle", False) in cf.log and cf.rides is False
+    cf.owed = True
+    cf.log.clear()
+    frames(1)
+    assert cf.log[0] == "settle"
+    ws.run.cart_frame = None
+
+
 @pytest.mark.parametrize("name", list(LUA))
 @pytest.mark.parametrize("banner", (False, True))
 def test_a_lua_game_the_kernel_drives_shows_the_same_pictures(play, name, banner):
