@@ -545,10 +545,9 @@ struct uit {
     int16_t pane_cur;           // the pane the keys reach, -1 none
     int16_t late[8];            // the popovers and dialogs a stack draws last, over it
     int16_t run_node;           // the canvas whose draw runs, -1 none
-    int nlate;
+    int16_t nlate, nanc;
     // a part's rect a front end placed this frame, that a popover hangs from ("code.caret")
-    uit_anc_t *anc;             // UIT_ANCS, made at the first
-    int nanc;
+    uit_anc_t *anc;             // UIT_ANCS (`nanc` of them), made at the first
     // the frame drawn last, for uit_still: the versions it read and its focus
     uint32_t still_ver;
     uit_id_t still_focus;

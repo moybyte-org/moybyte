@@ -488,7 +488,7 @@ class Player(PlayerDiag):
         self.watch = None
         self._tick_fn = self._tick_cart     # bound once: a tick allocates none
         # Its two parts: the app-cart face and the pacing half with the
-        # front hand-off. A frame calls no method through either: the six
+        # front hand-off. A frame calls no method through either: those
         # a frame runs are bound here, once.
         self.face = face = AppFace(self)
         self.pace = pace = Pace(self)
@@ -499,6 +499,7 @@ class Player(PlayerDiag):
         self._ui_rests = face.at_rest
         self._ui_rest = face.rest
         self._ui_keeps = face.keeps
+        self._ui_lands = face.lands
         self._take_pad = face.take_pad
         self._resume_from_front = pace.resume_from_front
         self._front_again = pace.front_again
@@ -2427,7 +2428,7 @@ class Player(PlayerDiag):
             return                     # the pause menu holds it: the frame stays
         if self.watch is not None:
             self.watch(dt)
-        if ws.wm.flies and (self._front_want or not self.face.rests):
+        if ws.wm.flies and (self._front_want or not self._ui_lands()):
             ws.wm.land()               # the last frame's copy reads a run's canvas
         if self._front_want:
             self._front_again()
