@@ -1,7 +1,7 @@
 -- A look's scene: a picture of shapes by the time and the weather.
 --
 --   Scene(look) -> scene, or nil for a look without one
---     look   a look file's table, its "scene" the layers (looks/window.json)
+--     look   a look file's table, its "scene" the layers (window.json)
 --   scene:at(w, h, hour, sky, dark, clear, whole) -> a drawing's bytes for ui.pictures.put, and
 --     its step: a function that moves one thing in it and answers the bytes then, or nil where
 --     nothing moved; nil itself for a sky that stands still

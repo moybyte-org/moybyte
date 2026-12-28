@@ -51,7 +51,7 @@ local STATE = {
     warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
     comes = true,                   -- whether it comes back by itself
     -- the setup
-    address = "http://", token = "", trouble = "",
+    address = "http://", token = "", trouble = "", fresh = false,
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
     talkers = ui.model { key = "id", id = "", name = "", on = false }, talker = "-",
@@ -141,7 +141,7 @@ local function show_room()
     s.picks:set(rows)
 end
 
--- The look the console wears for this page (looks/NAME.json, a theme the console draws by), of
+-- The look the console wears for this page (NAME.json, a theme the console draws by), of
 -- which the page itself reads its margins and its scene. Without the console's leave to wear one
 -- the page has the console's own theme, and none to choose.
 local OWN = { { "printed", "Printed page", "Lines and big figures" }, { "window", "Window", "The weather outside" } }
@@ -149,7 +149,7 @@ local LOOK, scene = { home = {} }, nil
 local files = {}                    -- the looks read so far
 local function look_of(name)
     if not files[name] then
-        local text = read("looks/" .. name .. ".json")
+        local text = read(name .. ".json")
         local look = text and JSON.read(text)
         if not look then return nil end
         look.home, look.scenery = look.home or {}, Scene(look)
@@ -1394,7 +1394,7 @@ local function wear()
     if not scene then s.scene, scene_step = nil, nil end
     local _, _, w, h = content_rect()
     airy(w, h)
-    set_theme("looks/" .. s.worn .. ".json", dark and "dark" or "light")
+    set_theme(s.worn .. ".json", dark and "dark" or "light")
 end
 
 -- The Look page's rows in w x h pixels at 1x, and how high its pictures are.
@@ -1748,21 +1748,34 @@ end, { icon = "home" })
 
 -- Both pages' things stand a finger high, and their words can be read from standing.
 ui.page("setup", function()
+    ui.group("", { size = "large", pad = GAP, gap = GAP, shown = "fresh" }, function()
+        ui.label("Moy Home needs Home Assistant, a free program that runs a smart home from a small computer in your "
+                 .. "house.", { wrap = "word", lines = 4 })
+        ui.label("Don't have it? home-assistant.io says how to start.", { wrap = "word", lines = 2, tone = "dim" })
+    end)
     ui.group("Your Home Assistant", { look = "card", size = "large", pad = GAP }, function()
         ui.field("address", { label = "Address", max = 96, hint = "http://192.168.1.5:8123" })
         ui.field("token", { label = "Token", max = 400, secret = true, hint = "Long-lived access token" })
     end)
     ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
-        ui.label("This token lets the app reach your whole home, locks and garage doors too.",
+        ui.label("With this token the app can reach everything in Home Assistant, locks and garage doors too.",
                  { wrap = "word", lines = 3, icon = "warn" })
         ui.label("{trouble}", { wrap = "word", lines = 3, tone = "danger", shown = "trouble" })
         ui.button("connect", { kind = "primary" })
         ui.label("Looking for your things\u{2026}", { shown = "link=start" })
         ui.label("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
                  { wrap = "word", lines = 3, icon = "timer", shown = "no_zone" })
-        ui.label("It shows temperatures, the weather, lights and speakers, and moves only the lights and speakers you pick. It tells of water, smoke and gas where a sensor does, beside a real alarm and never instead of one. In Home Assistant, make a "
-                 .. "user for this screen alone, no administrator; its profile makes the token, under Security. The token "
-                 .. "stays in this console and is never shown again.", { wrap = "word", lines = 11, tone = "dim" })
+        for _, line in ipairs({
+            "Make an account for this screen alone: in Home Assistant, open Settings, then People, and leave "
+            .. "Administrator off.",
+            "Sign in with that account, open its profile, then Security, and create a long-lived access token.",
+            "The token stays on this console and is never shown again.",
+            "Moy Home shows temperatures, the weather, lights and speakers. It only changes the lights and speakers "
+            .. "you pick.",
+            "It can warn of water, smoke and gas if you have sensors for them. That never replaces a real alarm.",
+        }) do
+            ui.label(line, { wrap = "word", lines = 4, tone = "dim" })
+        end
     end)
 end, { title = "Moy Home", shown = "page_shown" })
 
@@ -2067,6 +2080,7 @@ ui.hook("opened", function()
     prefs.clear("pin")              -- a trial kept one; nothing asks for it
     local address, things = prefs.get("address"), prefs.get("things")
     if type(address) == "string" then s.address = address end
+    s.fresh = type(address) ~= "string"
     if type(things) == "table" and moybyte.secret_has("home") == 1 then
         for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
         begin(things)

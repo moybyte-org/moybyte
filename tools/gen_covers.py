@@ -305,10 +305,11 @@ def app_slot(manifest):
     return None
 
 
-def app_cover(manifest):
+def app_cover(manifest, colours=None):
     """The bytes of an app cart's cover.png: its icon (`app_slot`) from the
     default smooth set at APP_ICON pixels, centred on its title's generated
-    cover block in that block's ink. None where the set draws no such icon."""
+    cover block in that block's ink, or on `colours`, (block, ink) of the
+    palette. None where the set draws no such icon."""
     import io
 
     import resvg_py
@@ -321,7 +322,7 @@ def app_cover(manifest):
         svg = f.read()
     png = bytes(resvg_py.svg_to_bytes(svg_string=svg, width=APP_ICON, height=APP_ICON))
     alpha = Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A").tobytes()
-    block, ink = initial_block(manifest.get("title") or "")
+    block, ink = colours or initial_block(manifest.get("title") or "")
     bc = MOY64_RGB[3 * block:3 * block + 3]
     ic = MOY64_RGB[3 * ink:3 * ink + 3]
     rgb = bytearray(bc * (SIDE * SIDE))
