@@ -22,10 +22,16 @@ STOCK = (
 HEAD = "#define MAX_PAYLOAD_SIZE (1536)\n#define HOSTED_MEM_ALIGNMENT_64     64\n"
 
 
-def _tree(tmp_path, text, head=HEAD):
-    for name, body in ((p.LINE_FILE, head), (p.FILE, text)):
+POOL = ("#include \"transport_drv.h\"\n"
+        "\t\thosted_mempool_config_t config = {\n"
+        "\t\t\t.block_size = ESP_TRANSPORT_MAX_BUF_SIZE,\n"
+        "\t\t};\n")
+
+
+def _tree(tmp_path, text, head=HEAD, pool=POOL):
+    for name, body in ((p.LINE_FILE, head), (p.POOL_FILE, pool), (p.FILE, text)):
         f = tmp_path / name
-        f.parent.mkdir(parents=True)
+        f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(body, encoding="utf-8")
     return f
 
@@ -74,3 +80,29 @@ def test_a_port_that_names_the_line_another_way_is_refused(tmp_path):
     with pytest.raises(SystemExit):
         p.apply(str(tmp_path))
     assert f.read_text(encoding="utf-8") == STOCK
+
+
+def test_a_frame_pool_s_block_is_whole_cache_lines(tmp_path):
+    """Each block of the pool starts on a line where the pool does: the size
+    the patched expression gives, at each line a P4 can have."""
+    _tree(tmp_path, STOCK)
+    p.apply(str(tmp_path))
+    pool = (tmp_path / p.POOL_FILE).read_text(encoding="utf-8")
+    size = pool.split(".block_size = ")[1].split(",\n")[0].replace("/", "//").replace("\n", " ")
+    for line in (64, 128):
+        n = eval(size, {"ESP_TRANSPORT_MAX_BUF_SIZE": 1600, "HOSTED_MEM_ALIGNMENT_64": line})
+        assert n >= 1600 and n % line == 0, (line, n)
+
+
+def test_a_tree_patched_before_the_pool_was_gets_it(tmp_path):
+    _tree(tmp_path, p.patch_text(STOCK), HEAD.replace(*p.LINE_HUNK))
+    assert p.apply(str(tmp_path)) == "patched"
+    assert p.POOL_HUNK[1] in (tmp_path / p.POOL_FILE).read_text(encoding="utf-8")
+
+
+def test_a_pool_sized_another_way_is_refused_and_nothing_written(tmp_path):
+    f = _tree(tmp_path, STOCK, pool=POOL.replace("ESP_TRANSPORT_MAX_BUF_SIZE", "1600"))
+    with pytest.raises(SystemExit):
+        p.apply(str(tmp_path))
+    assert f.read_text(encoding="utf-8") == STOCK
+    assert (tmp_path / p.LINE_FILE).read_text(encoding="utf-8") == HEAD

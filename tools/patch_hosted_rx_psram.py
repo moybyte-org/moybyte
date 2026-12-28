@@ -27,6 +27,12 @@ linked for a 128-byte line (native/moy_kernel/moy_l2.c), which a game's start
 has, and a buffer that shares its line with other data loses one of the two
 at the cache's write-back. The constant becomes the configured line.
 
+The pool a station's and an access point's outgoing frames lie in has blocks
+of 1600 bytes, 25 lines of 64 and 12.5 of 128: at a 128-byte line every second
+block starts in the middle of one, the SDIO host refuses it
+(ESP_ERR_INVALID_ARG, 258), and ESP-Hosted restarts the console as soon as two
+frames wait at once. The block becomes whole lines.
+
 Applied by `moybyte_patch_hosted_rx_psram` in tools/esp32_build_lib.sh to the
 component manager's copy,
 `ports/esp32/managed_components/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c`,
@@ -61,6 +67,17 @@ LINE_FILE = ("ports/esp32/managed_components/espressif__esp_hosted/host/port/esp
 LINE_HUNK = ("#define HOSTED_MEM_ALIGNMENT_64     64\n",
              "#define HOSTED_MEM_ALIGNMENT_64     CONFIG_CACHE_L2_CACHE_LINE_SIZE /* Moybyte */\n")
 
+POOL_FILE = ("ports/esp32/managed_components/espressif__esp_hosted/host/drivers/"
+             "transport/transport_drv.c")
+POOL_HUNK = ("\t\t\t.block_size = ESP_TRANSPORT_MAX_BUF_SIZE,\n",
+             "\t\t\t/* Moybyte: whole cache lines */\n"
+             "\t\t\t.block_size = (ESP_TRANSPORT_MAX_BUF_SIZE + HOSTED_MEM_ALIGNMENT_64 - 1)\n"
+             "\t\t\t\t/ HOSTED_MEM_ALIGNMENT_64 * HOSTED_MEM_ALIGNMENT_64,\n")
+
+# The files one line's sense changes in: (the file, the hunk, what a refusal names).
+ONES = ((LINE_FILE, LINE_HUNK, "its buffers' alignment"),
+        (POOL_FILE, POOL_HUNK, "its frame pool's block"))
+
 
 def patch_text(text):
     """The patched source, or SystemExit naming the hunk that does not match
@@ -82,22 +99,25 @@ def apply(mpy_dir):
     if not os.path.isfile(path):
         sys.exit("!! ESP-Hosted RX PSRAM patch: %s is not there (the component "
                  "manager has not fetched espressif/esp_hosted)" % path)
-    line = os.path.join(mpy_dir, LINE_FILE)
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
-    with open(line, encoding="utf-8") as fh:
-        head = fh.read()
-    if MARKER in text and LINE_HUNK[1] in head:
+    ones = []
+    for name, hunk, what in ONES:
+        with open(os.path.join(mpy_dir, name), encoding="utf-8") as fh:
+            body = fh.read()
+        if body.count(hunk[0]) + body.count(hunk[1]) != 1:
+            sys.exit("!! ESP-Hosted RX PSRAM patch did not apply -- %s names %s another way "
+                     "(the component changed shape); nothing written" % (name, what))
+        ones.append((name, hunk, body))
+    if MARKER in text and all(hunk[1] in body for _name, hunk, body in ones):
         return "already"
-    if head.count(LINE_HUNK[0]) + head.count(LINE_HUNK[1]) != 1:
-        sys.exit("!! ESP-Hosted RX PSRAM patch did not apply -- %s names its buffers' "
-                 "alignment another way (the component changed shape); nothing written" % LINE_FILE)
     if MARKER not in text:
         text = patch_text(text)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
-    with open(line, "w", encoding="utf-8") as fh:
-        fh.write(head.replace(*LINE_HUNK))
+    for name, hunk, body in ones:
+        with open(os.path.join(mpy_dir, name), "w", encoding="utf-8") as fh:
+            fh.write(body.replace(*hunk))
     return "patched"
 
 
