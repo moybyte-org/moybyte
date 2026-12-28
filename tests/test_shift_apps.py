@@ -123,6 +123,24 @@ def _console(tmp_path, app, ships, desk=False, chip=False, big=False):
         _e, tab, title = app.split(" ", 2)
         ws.open_in_editor(shelf_cart(ws, title))
         ws.editor_app.set_tab(tab)
+    elif app == "junior":
+        # the small Junior's levels, more than the glass shows, their pictures made
+        ws.open_in_editor(shelf_cart(ws, "Moy's Jump"))
+        ws.junior_layer.junior_view()
+        ws.mark_dirty()
+        drv = host_app.ConsoleDriver(ws)
+        for _ in range(3):
+            drv.frame(_DT)
+        L = ws.junior_layer
+        L.take(("tab", "map"))
+        L.take(("levels",))
+        for _ in range(8):
+            L.take(("level", -1))
+            drv.frame(_DT)
+            L.take(("levels",))
+            drv.frame(_DT)
+        for _ in range(40):
+            drv.frame(_DT)
     elif app == "log":
         _log_ring(60)                       # the System log, its ring screens of records
         ws.open_settings()
@@ -294,7 +312,7 @@ class Pair:
 # Get Carts (`getcarts`, set up in Pair above) is an app_layer page, which
 # draws no shift frames yet: it rejoins when the engine gives them one.
 APPS = ("settings", "licences", "achievements", "log", "myart", "files", "storybook",
-        "appearance")
+        "appearance", "junior")
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
@@ -316,6 +334,31 @@ def test_drags_flings_and_key_steps_shift_byte_for_byte(tmp_path, app, bufs):
     p.settle()
     assert p.share() > 0.5, "%s shifted or drew rows on %.2f of its painted frames: %r" % (
         app, p.share(), p.kinds)
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_a_full_screens_scroll_draws_its_region_alone(tmp_path, bufs):
+    """What stands round the region a finger moves is drawn into each of the
+    screen's buffers once, and no more while the finger goes on. A finger held
+    on at the list's end asks the page's host for nothing."""
+    p = Pair(tmp_path, "junior", bufs)
+    L = p.a.junior_layer
+    x, y, w, h = L.page._ui.box("p4/take")
+    x, y = x + w // 2, y + h // 2
+    drawn, synced = [], []
+    head, sync = L.draw_big, L._sync
+    L.draw_big = lambda *a: (drawn.append(p.n), head(*a))[1]
+    L._sync = lambda: (synced.append(p.n), sync())[1]
+    p.both("touch", x, y)
+    p.frame()
+    for i in range(1, 30):
+        p.both("touch_drag", x, y + 4 * i)
+        p.frame()
+    start = p.n - 28
+    assert [n for n in drawn if n >= start + bufs + 1] == [], (start, drawn)
+    assert len([n for n in synced if n >= start + 2]) <= 1, (start, synced)
+    p.both("touch_up")
+    p.settle(6)
 
 
 @pytest.mark.parametrize("bufs", (1, 2))

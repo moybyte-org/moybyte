@@ -165,6 +165,7 @@ class PageHost:
         self._shown = None             # the values handed to the page's sync last
         self._rect = None              # the content rect, as a tuple drawn with
         self._due = None               # a hook the next draw runs (the keys' new stop)
+        self._late = False             # a scroll's frames ran no _sync since the last one
 
     # -- the page ------------------------------------------------------------
 
@@ -201,7 +202,8 @@ class PageHost:
     def _behind(self):
         """Whether the page stands elsewhere than at its last _sync. With
         OWN_GROUND a frame that only scrolls runs no _sync, the one after
-        it does, and a page left behind is owed a frame."""
+        it does, a finger held on past that moves nothing _sync reads, and a
+        page left behind is owed a frame."""
         return False
 
     def push(self, vals):
@@ -226,9 +228,14 @@ class PageHost:
         d = ws.editor_desk if lay.pane else None
         # a desk's pane the keys are not in shows no focus
         away = d is not None and d.tab_of(d.focused()[0]) != self.tab
-        self._host.begin(cv, th, r, lay.desk, False, away)
-        late = self.OWN_GROUND and self._host.moved and not self._behind()
-        if not late:
+        h = self._host
+        h.begin(cv, th, r, lay.desk, False, away)
+        moved = self.OWN_GROUND and h.moved
+        stands = moved or self.OWN_GROUND and h.hold and h.shifting and not self._late
+        if stands and not self._behind():
+            self._late = moved
+        else:
+            self._late = False
             self._sync()
         due = self._due
         if due is not None:
@@ -236,8 +243,8 @@ class PageHost:
             self.run(due)
         pg.paint(dt, cv, th, r, lay.desk)
         self.painted(cv)
-        self._host.end()
-        if late or self._behind() or not self._host.still():
+        h.end()
+        if self._late or self._behind() or not h.still():
             ws.request_frame()
 
     def painted(self, cv):

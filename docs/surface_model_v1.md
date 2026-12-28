@@ -1166,9 +1166,12 @@ the stops the input marks (`moy_ui_api_marked`) and the split or grid cells
 whose nodes read a state moved since the last frame began (`uit_moved_box`). A
 state read outside every cell, a key, a popover, hints that changed or a box of
 most of the page draw it whole, and a cell the change resized has the frame's
-pass run again, whole (`moy_ui_api_page_again`). On a canvas whose buffers take
-turns, or a page the stack draws around, the rule above stands: what lies
-outside R is drawn on every frame.
+pass run again, whole (`moy_ui_api_page_again`). A full screen's
+buffers take turns, and a page alone on them has R drawn alone too, once each
+buffer was drawn since anything outside R moved (`moy_ui_api_scrolled` counts
+those frames). Where another page or an overlay was painted between, or the
+stack draws round the page, the rule above stands: what lies outside R is
+drawn on every frame.
 
 **The verbs engine's floor.** What licenses a shift frame of a verbs page is
 known at the engine's begin: the input it applied (a drag, a coast's or a
