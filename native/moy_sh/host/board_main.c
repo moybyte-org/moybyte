@@ -42,7 +42,8 @@
 static int vm = 0;
 static int zero = 0;
 // -park: the loop takes a parked run's job and never runs it (a floor's, with
-// no frame), and a `%novm` line says the VM is gone, as the floor's is.
+// no frame), and a `%novm` line says the VM is gone, as the floor's is. A
+// `%log` line is one more record of the OS log.
 static int parks = 0;
 
 bool moy_loop_job(moy_loop_job_fn fn, void *arg) {
@@ -351,6 +352,11 @@ int main(int argc, char **argv) {
         if (!strcmp(line, "%novm")) {
             printf("> %s\n", line);
             vm = 0;
+            continue;
+        }
+        if (!strncmp(line, "%log ", 5)) {
+            printf("> %s\n", line);
+            moy_log_say(6, 0, "%s", line + 5);
             continue;
         }
         if (!strcmp(line, "%stop")) {

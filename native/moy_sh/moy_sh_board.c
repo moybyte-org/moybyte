@@ -846,13 +846,13 @@ static void text_release(void *p, size_t n) {
 // What a virtual file's text grows in: the caller frees it with b_free.
 static const moy_htab_mem_t TEXT_MEM = { text_alloc, text_release };
 
-// The log's lines of process `name` (NULL: every one) written to `fd` a line
-// at a time, so the log takes no more than a line of memory to show.
-static void log_write(moy_sh_t *s, int fd, const char *name) {
-    moy_log_cursor_t c = { 0, 0 };
+// The log's lines of process `name` (NULL: every one) from the cursor on,
+// written to `fd` a line at a time, so the log takes no more than a line of
+// memory to show.
+static void log_write(moy_sh_t *s, int fd, const char *name, moy_log_cursor_t *c) {
     moy_log_rec_t r;
     char text[512], line[640];
-    while (moy_log_read(&c, &r, text, sizeof text)) {
+    while (moy_log_read(c, &r, text, sizeof text)) {
         const char *who = moy_log_name(r.pid);
         if (name != NULL && strstr(who, name) == NULL) {
             continue;
@@ -1167,10 +1167,19 @@ static void b_sleep(void *ctx, int ms) {
     }
 }
 
+#define FOLLOW_MS 200           // `log -f`: its looks for what is new
+
 static int b_log(void *ctx, moy_sh_t *s, int fd, const char *name, int follow) {
     (void)ctx;
-    (void)follow;
-    log_write(s, fd, name);
+    moy_log_cursor_t c = { 0, 0 };
+    log_write(s, fd, name, &c);
+    while (follow) {
+        if (moy_sh_interrupted(s)) {
+            return MOY_PROC_INTERRUPTED;
+        }
+        b_sleep(NULL, FOLLOW_MS);
+        log_write(s, fd, name, &c);
+    }
     return 0;
 }
 
