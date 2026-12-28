@@ -23,6 +23,8 @@ arguments and hooks:
                        the touch-only boards, the C3 matrix on the T-Deck. It
                        is started after the WM if it can be
   ble_keyboard         an OPTIONAL SECOND keyboard beside a physical one
+  face                 the board's Faces bus (moy_input.gamepad()), whose
+                       Keyboard3 is the console's own keyboard while it is on
   pad_top              the touch pad's stick on top of a game where Settings
                        says nothing (touch_pad.py, ON TOP)
   input_kinds          the board's inputs as the hints know them: pairs of an
@@ -482,7 +484,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                   before_slim=None, after_services=None,
                   ble_keyboard=None, wm=None, c6_updater=None, extras=None,
                   serial=True, log=None, fps_cap=60, input_kinds=None,
-                  pad_top=False):
+                  pad_top=False, face=None):
     """Boot the shared console on a board (the module docstring is the
     contract). Returns the Desktop; the caller's `run()` is the loop."""
     board_log = log
@@ -590,7 +592,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                        services=_services, windowed_wm=wm)
     ws.toggles.pad_top_default(pad_top)
     _census("wm")
-    wire_input.start_keyboards(ws, keyboard, ble_keyboard, _census)
+    wire_input.start_keyboards(ws, keyboard, ble_keyboard, _census, face)
     # A soft reset under a serving browser console leaves the kernel's
     # webhost up (native/moy_net/moy_webhost.c): this VM takes its radio
     # lease, and the console serves on behind the desk.

@@ -5,7 +5,7 @@ moybyte_shell.MODE or by hand:
 
 `panel()`: do the rails, the ILI9342C and the banded flush come up (colour bars
 over a checker, drawn in C). `touch()`: does the FT6336U report where the
-finger is. `pad()`: does the Faces Gamepad3 answer and which buttons it holds.
+finger is. `pad()`: which face answers, the Gamepad3 or the Keyboard3, and what it holds.
 """
 
 import time
@@ -58,17 +58,22 @@ def touch(secs=20):
 
 
 def pad(secs=20):
-    """The Gamepad3's byte (active low: bit 0 up .. 7 Start) for `secs`."""
+    """For `secs`, the Gamepad3's byte (active low: bit 0 up .. 7 Start) or
+    the Keyboard3's keys as the T-Deck's matrix (moy_kbd.c)."""
     import moy_input
     g = moy_input.gamepad()
-    print("Moybyte pad: available=%s gate=%s"
-          % (g is not None and g.available, g is not None and g.gate))
+    print("Moybyte pad: available=%s keyboard=%s gate=%s"
+          % (g is not None and g.available, g is not None and g.keyboard,
+             g is not None and g.gate))
     end = time.ticks_add(time.ticks_ms(), secs * 1000)
     last = None
     while time.ticks_diff(end, time.ticks_ms()) > 0:
         moy_input.kick()
         time.sleep_ms(20)
-        if g is not None and g.raw != last:
-            last = g.raw
-            print("pad raw=0x%02x" % last)
+        if g is None:
+            continue
+        now = g.keys if g.keyboard else bytes((g.raw,))
+        if now != last:
+            last = now
+            print("pad raw=%s errors=%d" % (now.hex(), g.errors))
     print("Moybyte pad smoke done -> REPL")

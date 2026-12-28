@@ -303,6 +303,40 @@ class moy_kbd_t(_c.Structure):
         ("raw_text", _c.c_bool),
         ("typing", _c.c_int16),
         ("sym_tap", _c.c_bool),
+        ("raw_fn", _c.c_uint8 * 5),
+        ("raw_arrows", _c.c_uint32),
+    ]
+
+
+class moy_kb3_t(_c.Structure):
+    _fields_ = [
+        ("kbd", moy_kbd_t),
+        ("last", _c.c_uint8 * 5),
+        ("out", _c.c_uint8 * 5),
+        ("going", _c.c_bool),
+        ("going_ms", _c.c_uint32),
+        ("doubt", _c.c_bool),
+        ("ungated", _c.c_bool),
+        ("unasked", _c.c_uint8),
+        ("err_run", _c.c_uint8),
+    ]
+
+
+class moy_face_t(_c.Structure):
+    _fields_ = [
+        ("model", _c.c_uint8),
+        ("addr", _c.c_uint8),
+        ("gate", _c.c_bool),
+        ("int_low", _c.c_bool),
+        ("last_read_ms", _c.c_uint32),
+        ("reprobe", _c.c_uint16),
+        ("table", _c.c_void_p),
+        ("src", _c.c_uint32),
+        ("raw", _c.c_uint8),
+        ("chorded", _c.c_uint8),
+        ("reads", _c.c_uint32),
+        ("errors", _c.c_uint32),
+        ("kb", moy_kb3_t),
     ]
 
 

@@ -134,7 +134,7 @@ def test_an_installed_copy_of_a_revoked_version_is_blocked_until_updated(tmp_pat
     os.makedirs(root)
     ci.save_sources(root, [repo.url("index.json")])
     inst = Inst(root, MemNet(repo.routes()))
-    p = pkg.Pkg(inst, [].append, [].append, ask=lambda q, about: True)
+    p = pkg.Pkg(inst, [].append, [].append, ask=lambda q, about, show: True)
     assert done(p.install(["mesh"], yes=True)) == 0
     cart = {"id": "mesh", "runtime": "lua", "permissions": ["prefs"],
             "path": root + "/mesh.moy"}
@@ -144,7 +144,7 @@ def test_an_installed_copy_of_a_revoked_version_is_blocked_until_updated(tmp_pat
     repo.revoke("mesh", [1])
     inst._net = MemNet(repo.routes())
     err = []
-    p = pkg.Pkg(inst, [].append, err.append, ask=lambda q, about: True)
+    p = pkg.Pkg(inst, [].append, err.append, ask=lambda q, about, show: True)
     assert done(p.update()) == 0
     assert any("took it back" in e for e in err), err
     assert consent.get("mesh")["revoked"] is True
@@ -159,7 +159,7 @@ def test_an_installed_copy_of_a_revoked_version_is_blocked_until_updated(tmp_pat
     listed = _by_id(ci.parse_index(repo.index(), repo.url("index.json")))["mesh"]
     assert ci.cart_state(listed, ci.plan(listed), rec["mesh.moy"], True) == "update", \
         "a newer version it did not withdraw is the way out"
-    p = pkg.Pkg(inst, [].append, [].append, ask=lambda q, about: True)
+    p = pkg.Pkg(inst, [].append, [].append, ask=lambda q, about, show: True)
     assert done(p.update()) == 0
     assert done(p.upgrade(yes=True)) == 0
     assert "revoked" not in consent.get("mesh")
@@ -227,7 +227,7 @@ def test_pkg_installs_an_unreviewed_python_cart_and_records_its_acceptance(tmp_p
     inst = Inst(root, MemNet(repo.routes()))
     inst.locked = lambda: False
     out = []
-    p = pkg.Pkg(inst, out.append, [].append, ask=lambda q, about: True)
+    p = pkg.Pkg(inst, out.append, [].append, ask=lambda q, about, show: (out.append(show), True)[1])
     assert done(p.install(["snake"])) == 0
     said = "".join(out)
     assert "From Test carts" in said and app_perms.UNREVIEWED[0] in said
@@ -262,7 +262,7 @@ def test_lua_and_wasm_from_the_same_store_carry_no_warning(tmp_path):
     ci.save_sources(root, [repo.url("index.json")])
     inst = Inst(root, MemNet(repo.routes()))
     inst.locked = lambda: True
-    p = pkg.Pkg(inst, [].append, [].append, ask=lambda q, about: True)
+    p = pkg.Pkg(inst, [].append, [].append, ask=lambda q, about, show: True)
     assert done(p.install(["mesh", "dm"])) == 0, "a locked console asks no password for them"
     assert "unreviewed" not in inst.consent().get("mesh")
 
@@ -279,8 +279,8 @@ def _locked_pkg(tmp_path, typed):
     inst.locked = lambda: True
     inst.unlock = lambda pw: pw == "hunter22"
     err = []
-    p = pkg.Pkg(inst, [].append, err.append, ask=lambda q, about: True,
-                password=None if typed is None else (lambda q: typed))
+    p = pkg.Pkg(inst, [].append, err.append, ask=lambda q, about, show: True,
+                password=None if typed is None else (lambda q, about, show: typed))
     return root, inst, p, err
 
 

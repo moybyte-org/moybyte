@@ -315,6 +315,89 @@ def test_a_no_to_a_line_s_second_cart_installs_only_the_first(tmp_path, line):
         app.close_session()
 
 
+@pytest.mark.parametrize("locked", [True, False])
+@pytest.mark.parametrize("at", ["password", "Install?"])
+def test_a_cart_changed_under_its_question_is_shown_and_asked_again(tmp_path, at, locked):
+    """The shelf read again while a question waits: the new version's prompt
+    was hidden as one the run before had shown, and the old answer let it
+    install more than was ever on the screen."""
+    from cart_store_fixtures import MemNet
+    from test_pkg import done
+    from test_python_trust import _python_repo
+    from runtime import cart_index as ci, pkg, ssh_service
+    from runtime.host_app import build_workstation
+    from shell_servers import ShellInstall
+    if at == "password" and not locked:
+        pytest.skip("no password is asked")
+    ws = build_workstation(str(tmp_path / "carts"))
+    repo = _python_repo()
+    ci.save_sources(ws.carts_root, [repo.url("index.json")])
+    ws.cart_net = MemNet(repo.routes())
+    if locked:
+        system = ssh_service.system_dir(ws)
+        os.makedirs(system, exist_ok=True)
+        with open(system + "/" + ssh_service.PASSWORD, "w") as f:
+            f.write(ssh_service.hashed("hunter22", "ab" * 16) + "\n")
+    app = ws.app("terminal")
+    app.open()
+    app.draw(0)
+    said = lambda: " ".join(" ".join(plain(app)).split())
+    try:
+        run(app, "pkg install snake")
+        if locked and at == "Install?":
+            run(app, "hunter22")
+        assert at in app.face.prompt() and "internet" not in said(), said()
+        repo.add("snake", version=2, name="Snake", runtime="python", modules=(),
+                 moybyte={"permissions": ["prefs", "http"]})
+        ws.cart_net = MemNet(repo.routes())
+        assert done(pkg.Pkg(ShellInstall(ws), [].append, print).update()) == 0
+        run(app, "hunter22" if at == "password" else "y")
+        assert not os.path.exists(ws.carts_root + "/snake.moy"), plain(app)
+        assert "internet" in said() and app.face.prompt() != "$ ", plain(app)
+        if locked:
+            run(app, "hunter22")
+        assert app.face.prompt() == "Install? [y/N] " and said().count("internet") == 1
+        run(app, "y")
+        assert os.path.exists(ws.carts_root + "/snake.moy/manifest.json"), plain(app)
+        assert "http" in ws.consent.get("snake")["perms"]
+    finally:
+        app.close_session()
+
+
+def test_a_second_licence_put_under_the_question_is_shown_and_asked(tmp_path):
+    from cart_store_fixtures import MemNet
+    from test_pkg import done
+    from test_python_trust import _python_repo
+    from runtime import cart_index as ci, pkg
+    from runtime.host_app import build_workstation
+    from shell_servers import ShellInstall
+    ws = build_workstation(str(tmp_path / "carts"))
+    repo = _python_repo()
+    word = {"runtime": "python", "modules": (), "moybyte": {"permissions": ["prefs"]}}
+    repo.add("snake", external=[("one.wad", b"w" * 90, "pkg/one.wad")], **word)
+    ci.save_sources(ws.carts_root, [repo.url("index.json")])
+    ws.cart_net = MemNet(repo.routes())
+    app = ws.app("terminal")
+    app.open()
+    app.draw(0)
+    said = lambda: " ".join(" ".join(plain(app)).split())
+    try:
+        run(app, "pkg install snake")
+        assert app.face.prompt() == "Agree? [y/N] " and "licence for one.wad" in said(), said()
+        repo.add("snake", version=2, external=[("two.wad", b"v" * 90, "pkg/two.wad")], **word)
+        ws.cart_net = MemNet(repo.routes())
+        assert done(pkg.Pkg(ShellInstall(ws), [].append, print).update()) == 0
+        run(app, "y")
+        assert app.face.prompt() == "Agree? [y/N] " and "licence for two.wad" in said(), said()
+        run(app, "y")
+        assert app.face.prompt() == "Install? [y/N] ", said()
+        run(app, "y")
+        assert os.path.exists(ws.carts_root + "/snake.moy/two.wad"), said()
+        assert said().count("licence for two.wad") == 1
+    finally:
+        app.close_session()
+
+
 def test_ctrl_c_at_pkg_s_question_drops_the_build_it_kept(tmp_path):
     """The build a gated install checked waits for the line's next run; a
     Ctrl-C at the question (the question over: moy_sh.h's `unask`) deletes
@@ -603,16 +686,17 @@ SHELL_SYMBOLS = "|><&;$~/-*\"'\\{}[]()=!#?:"
 
 def _tdeck_types():
     """The bytes the T-Deck's keyboard types, plain and with Sym (its matrix
-    as native/moy_input/moy_kbd.c's RAW_KEYS decodes it)."""
+    as native/moy_input/moy_kbd.c's RAW_KEYS decodes it; its fifth column is
+    the Faces Keyboard3's FN layer)."""
     import os
     import re
     src = open(os.path.join(os.path.dirname(__file__), "..", "native", "moy_input",
                             "moy_kbd.c")).read()
-    table = src[src.index("RAW_KEYS[][4] = {"):]
+    table = src[src.index("RAW_KEYS[][5] = {"):]
     table = table[:table.index("};")]
     out = set()
     for m in re.finditer(r"\{\d+, 0x[0-9a-fA-F]+, ('(?:\\.|[^'])'|0x[0-9A-Fa-f]+|\d+), "
-                         r"('(?:\\.|[^'])'|0x[0-9A-Fa-f]+|\d+)\}", table):
+                         r"('(?:\\.|[^'])'|0x[0-9A-Fa-f]+|\d+), [^}]*\}", table):
         for v in m.groups():
             if v.startswith("'"):
                 out.add(v[1:-1].replace("\\'", "'").replace("\\\\", "\\"))

@@ -453,7 +453,7 @@ def gen_sources(chip):
 # An S3's code loads its constants from at most 256 KB below it, which is less
 # than this module's: they lie among its functions.
 S3_LITERALS = ["-mtext-section-literals"]
-GEN_S3 = ["-DGEN_AHEAD"]        # the emulator's own thread draws every second frame (port/ahead.h)
+GEN_S3 = ["-DGEN_AHEAD"]        # the emulator has a thread of its own (port/ahead.h)
 
 
 def gen_defs(chip):
@@ -634,7 +634,7 @@ def main():
     ap.add_argument("--plain", action="append", default=[], choices=sorted(GEN_FAST),
                     help="the Mega Drive module with its core's own way for this part")
     ap.add_argument("--ahead", action="store_true",
-                    help="the Mega Drive module's emulator on a thread of its own, every second frame drawn (port/ahead.h)")
+                    help="the Mega Drive module's emulator on a thread of its own (port/ahead.h)")
     ap.add_argument("--script", action="store_true",
                     help="ps1: a build that plays the cart's flips.ref and logs its frames' time")
     ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")

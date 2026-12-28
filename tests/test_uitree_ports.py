@@ -525,6 +525,9 @@ PAGE_THUMB = ("the old flowing page drew no thumb where its rows ran past its ro
 RING_ROOM = ("a button across the page's whole width stood with its focus ring past the page's edges, "
              "cut there; a stacked button now stands its ring's reach in from them (moy_ui_api_button)")
 
+FOOT_ROOM = ("a foot's buttons stood as far apart as a focus ring reaches, so the focused one touched "
+             "its neighbour and the glass's edge; there is room beside the ring now (draw_foot, 2026-12-28)")
+
 UPDATE_MISHAP = ("an update that did not take was three hand-split rows, its cause cut at 26 characters; "
                  "it is the toolkit's empty page with Moy's picture: what happened, what it means, and "
                  "the cause whole (update_ui.MISHAP)")
@@ -666,7 +669,8 @@ RUNS = (
     # the task manager: a row stepped, the tab strip's next tab, its list
     # stepped, a notification cleared from the foot that shares its width
     ("tasks-tdeck", "tasks", "tdeck_320x240_fs1_dark",
-     ["k:down", "k:up", "k:up", "k:right", "k:down", "k:down", "k:down", "k:a", "f:2"]),
+     ["k:down", "k:up", "k:up", "k:right", "k:down", "k:down", "k:down", "k:a", "f:2"],
+     dict.fromkeys(range(10), FOOT_ROOM)),
     ("tasks-desk", "tasks", "p4_1024x600_cs2_fs1_windowed",
      ["k:down", "k:up", "k:up", "k:right", "k:down", "k:down", "k:down", "k:right", "k:a", "f:2"]),
     # Achievements: a badge's popover opened and closed by Back, the cards

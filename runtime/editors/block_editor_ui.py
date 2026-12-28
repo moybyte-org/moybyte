@@ -167,8 +167,8 @@ _HINTS_CHORD = {"Edit": (("confirm", "Edit"), ("options", "Menu"), ("back", "Bac
                 None: (("options", "Menu"), ("back", "Back"))}
 _HINTS_MOVING = (("scroll", "Spot"), ("confirm", "Drop"), ("back", "Cancel"))
 # A card's Cancel: the T-Deck's Backspace rubs out a digit there (the page's
-# typed keys take it), so its back is Mic+Backspace, as inside text.
-_HINTS_CARD = {"tdeck": (("Mic backspace", "Cancel"),), "keys": (("back", "Cancel"),)}
+# typed keys take it), so its key is a field's cancel, Mic+Backspace.
+_HINTS_CARD = {"tdeck": (("cancel", "Cancel"),), "keys": (("back", "Cancel"),)}
 _HINTS_PAL = {
     "tdeck": (("I", "Where"), ("search", "Search"), ("change", "Pane"), ("back", "Close")),
     "keys": (("I", "Where"), ("search", "Search"), ("change", "Pane"), ("back", "Close")),

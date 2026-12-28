@@ -531,6 +531,13 @@ def test_a_copy_of_a_junior_starter_opens_in_junior_with_its_challenges(tmp_path
     assert moy_carts.junior_of(dup["path"]) == moy_carts.junior_of(src) != {}
 
 
+def test_a_copy_of_a_game_keeps_the_corner_its_touch_pause_stands_in(tmp_path):
+    from runtime import moy_carts
+    src = os.path.join(ROOT, "system_carts", "moybyte.letter_blitz.moy")
+    dup = moy_carts.duplicate(moy_carts.load(src), str(tmp_path))
+    assert moy_carts.pause_of(dup["path"]) == moy_carts.pause_of(src) == "top_right"
+
+
 # -- a WASI service entry --------------------------------------------------------
 
 @pytest.fixture(scope="module")
