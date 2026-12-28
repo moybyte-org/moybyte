@@ -3695,7 +3695,11 @@ class Workstation:
                     if self._probe_ground:
                         self.sys_canvas.run_shell()     # it is in no buffer
                     return None
-                cf.settle(self.run.canvas)
+                # A game's own picture keeps no chip: this frame goes without
+                # it, and the next ones are written before it (`_over_run`).
+                cf.rides = False
+                gc = self.run.canvas
+                cf.settle(None if self._probe_ground and gc is self.sys_canvas else gc)
             cf.nrects = 0
         return self.wm.composite_game()
 
@@ -4500,7 +4504,10 @@ class Workstation:
                 _ui_draw.marks(True)
             _chip = False
             if _own and layer.id != "desktop":
-                if layer is self.perf_layer and run.cart_frame is None:
+                _cf = run.cart_frame if layer is self.perf_layer else None
+                if _cf is not None and _cf.rides and _cf.take() is not None:
+                    pass        # shown from the cart's memory, the chip a patch over it
+                elif layer is self.perf_layer and (_cf is None or _cf.rides):
                     self._chip_on(_sc, _at)
                     _chip = True
                 elif layer is not self.cursor_layer:

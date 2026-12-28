@@ -49,6 +49,7 @@ class FakeCartFrame:
     loop frame, standing in for the cart's blit."""
 
     MAX_PATCHES = 4
+    rides = True
 
     def __init__(self, w=320, h=240):
         self.w, self.h = w, h
@@ -78,6 +79,7 @@ class FakeCartFrame:
     def presented(self, kept, off):
         self.log.append("presented")
         self.owed = False
+        self.nrects = 0
 
 
 def _playing(tmp_path, **kw):
