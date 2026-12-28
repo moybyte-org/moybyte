@@ -8,6 +8,7 @@ posts the message "socket" to one that listens (`moybyte.on`)."""
 import moy_http as _N
 import devices as _D
 import moybyte as _moybyte
+from dev_http import dial as _dial
 
 CAP = 65536
 EMSGSIZE = 90
@@ -65,6 +66,7 @@ def open(url, first="", cap=CAP, secret=""):
     h = _D.check(_N.sock_open(p, str(url), len(text), int(cap), str(secret)))
     if text:
         _D.check(_N.sock_send(h, text))
+    _dial()
     return Socket(h)
 
 

@@ -105,14 +105,15 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
         board.drain(6.0)
         was = board.pyval(SRAM, strict=True)
         board.pyexec("import moybyte\nws._sock = moybyte.socket.open(%r, 'hi')" % srv.url, strict=True)
-        assert upto(4)[-1] == "hi"
+        assert upto(4)[-1] == "hi", "the network the app's socket joined was not kept"
         held = was - board.pyval(SRAM, strict=True)
-        board.pyexec("ws._sock.close()\ndel ws._sock", strict=True)
+        board.pyexec("ws._sock.close()\nws._sock = None", strict=True)
         board.drain(2.0)
         left = was - board.pyval(SRAM, strict=True)
         print("\nSOCKET internal memory: %d while one is open, %d after" % (held, left))
         assert held <= OPEN_SRAM and left <= 512, (held, left)
     finally:
+        board.pyexec("s = getattr(ws, '_sock', None)\nif s: s.close()\nws._sock = None")
         board.pyexec("ws.spine.wifi_release('dev')")
         board.leave_cart()
         push_cart.drop_folders(board, [FOLDER])
