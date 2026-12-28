@@ -60,12 +60,15 @@ it, past the blocks LittleFS owns:
   of its own never gives LittleFS a block), so the code a board runs in place keeps
   that room however full its store gets. A store that would need to grow into
   it answers NOSPC, the store-full notice. The store's size is what LittleFS
-  has or may still take: short of the floor and of the held extents
-  (`moy_code_size_blocks`).
+  has or may still take: up to the floor, or to the lowest extent in use,
+  where its growth stops (`moy_code_size_blocks`).
 - **The mount gives back what LittleFS no longer needs** (below).
 - **Code fills from the back**, in extents of whole 4 KB sectors. The two
-  meet in the middle. The store reports every block no extent holds
-  (`statvfs`, `moy_vol_room`), so a user sees the same storage as before.
+  meet in the middle. The store reports as free (`statvfs`, `moy_vol_room`)
+  what a write can have: the code of what runs, and of a Python cart that ran
+  since the reset, bounds it, and any other extent, a cache the write drops,
+  does not. So playing a game takes nothing from the figure an install is
+  held to.
 - **The mapping is the store's own.** The partition is already mapped for
   LittleFS's reads, so the area costs no MMU pages and its bytes are
   addressable at once; the SPI flash driver invalidates what a program or an

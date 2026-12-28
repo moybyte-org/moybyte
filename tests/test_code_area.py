@@ -175,6 +175,62 @@ print("READ", all(open("/kv/" + n, "rb").read() == blob for n in os.listdir("/kv
     assert got["READ"] == "True"
 
 
+def test_the_free_figure_is_what_a_write_can_have(tmp_path):
+    """Code nothing runs is a cache a write drops, so it takes nothing from
+    the free figure an install is held to (cart_index.room_why); an extent in
+    use bounds the figure where it stops the growth, and gives it back."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code, os, vfs
+moy_store.kvol_load(None, 4000)            # 96 blocks of area, 95 to grow into
+vfs.mount(moy_store.KVfs(), "/kv")
+free = lambda: os.statvfs("/kv")[3]
+was = free()
+top = moy_code.put(moy_code.PYTHON, "top", 1, bytes(9 * 4096))
+low = moy_code.put(moy_code.PYTHON, "low", 1, bytes(29 * 4096))
+print("CACHE", free() - was)
+moy_code.use(low, True)
+print("RUNS", os.statvfs("/kv")[2] * 4096 == low, free() < was)
+moy_code.use(low, False)
+print("OVER", free() - was)
+n = 0
+block = bytes(4096)
+with open("/kv/big", "wb") as f:
+    while n < was - 8:                     # LittleFS's own index blocks among them
+        f.write(block)
+        n += 1
+print("WROTE", os.stat("/kv/big")[6] == n * 4096, [e[3] for e in moy_code.entries()])
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["CACHE"] == "0"
+    assert got["RUNS"] == "True True"
+    assert got["OVER"] == "0"
+    assert got["WROTE"] == "True []"
+
+
+def test_growth_stops_where_the_free_figure_does(tmp_path):
+    """An extent in use below a cache: LittleFS gets every block up to it and
+    none past it, the cache above it among them, as the figure said."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code, os, vfs
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+moy_code.put(moy_code.PYTHON, "cache", 1, bytes(9 * 4096))
+low = moy_code.put(moy_code.PYTHON, "low", 1, bytes(29 * 4096))
+moy_code.use(low, True)
+print("SAID", os.statvfs("/kv")[2] * 4096 == low)
+try:
+    with open("/kv/big", "wb") as f:
+        while True:
+            f.write(bytes(4096))
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("STOPS", moy_store.kvol()[2] * 4096 == low, sorted(e[3] for e in moy_code.entries()))
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["SAID"] == "True" and got["NOSPC"] == "28"
+    assert got["STOPS"] == "True ['cache', 'low']"
+
+
 def test_a_store_full_to_its_end_keeps_the_areas_last_sector(tmp_path):
     """The mark that the store was made with an area, which its OTA layout
     reads (moy_ota.h, THE LAYOUT): LittleFS grows over every other sector."""

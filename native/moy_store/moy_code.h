@@ -308,10 +308,11 @@ const void *moy_code_exec(const void *code, size_t n);
 
 #if MOY_CODE_AREA
 // The kernel volume's blocks LittleFS may still take: its own free ones plus
-// the area's that no live or held extent holds. `used` is lfs2_fs_size's.
+// the area's up to the lowest extent in use, those below it a cache a write
+// drops (THE BOUNDARY). `used` is lfs2_fs_size's.
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used);
 // ...and the volume's size as the store reports it: every block LittleFS
-// has or may still take, short of THE FLOOR and of the held extents.
+// has or may still take, short of THE FLOOR and of the lowest extent in use.
 uint32_t moy_code_size_blocks(lfs2_t *l);
 
 // Room for the kernel's LittleFS after a call answered NOSPC: grows it over

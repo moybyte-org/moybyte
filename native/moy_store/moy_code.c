@@ -340,10 +340,10 @@ int moy_code_each(int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx) {
 
 typedef struct {
     uint32_t want;                          // bytes
-    uint32_t top;                           // the run below the next held extent starts here
+    uint32_t top;                           // the run below the next extent starts here
     uint32_t best;                          // the highest run that fits: its end, 0 none
-    uint32_t held;                          // bytes held below `cap`, for the size
-    uint32_t bottom;                        // the lowest held extent's offset
+    uint32_t stop;                          // where LittleFS's growth ends: the lowest extent in use, or `cap`
+    uint32_t bottom;                        // the lowest extent's offset
     uint32_t cap;                           // the floor's start (cap_of)
 } fit_t;
 
@@ -356,8 +356,8 @@ static int fit_step(void *ctx, const moy_code_ext_t *x) {
         f->bottom = x->at;
     }
     f->top = x->at + x->head->sectors * MOY_CODE_SECTOR;
-    if (x->at < f->cap) {
-        f->held += (f->top < f->cap ? f->top : f->cap) - x->at;
+    if (x->held && x->at < f->stop) {
+        f->stop = x->at;
     }
     return 0;
 }
@@ -365,9 +365,9 @@ static int fit_step(void *ctx, const moy_code_ext_t *x) {
 static void fit(const area_t *a, fit_t *f) {
     f->top = a->lo;
     f->best = 0;
-    f->held = 0;
     f->bottom = 0;
     f->cap = cap_of(a);
+    f->stop = f->cap;
     walk(a, fit_step, f);
     if (a->hi - f->top >= f->want) {
         f->best = a->hi;
@@ -1401,8 +1401,10 @@ uint32_t moy_code_size_blocks(lfs2_t *l) {
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
-    // what LittleFS has or may still take: up to the floor, but held extents
-    uint32_t may = (f.cap - f.held) / MOY_CODE_SECTOR;
+    // what LittleFS has or may still take: up to the floor, or to the lowest
+    // extent in use, where its growth stops (moy_code_room); one not in use
+    // is a cache it drops
+    uint32_t may = f.stop / MOY_CODE_SECTOR;
     return may > l->block_count ? may : l->block_count;
 }
 
