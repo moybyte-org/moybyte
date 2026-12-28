@@ -615,8 +615,8 @@ itself where its look needs them. An `_ink` for a fill role that lacks one
 comes when a surface first paints text on it.
 
 **The seeds.** The shipped themes are the three seed packages of §1.3
-(`moy`, the default, `blocks` and `contrast`), `native/moy_ui/themes/*.json`
-in format 2, each with its modes' tables, embedded in every image by
+(`moy`, the default, `blocks` and `contrast`) and Moy Home's two looks
+(`window` and `printed`), `native/moy_ui/themes/*.json` in format 2, each with its modes' tables, embedded in every image by
 `tools/gen_os_table.py`; `native/moy_ui/moy_theme.c` loads them and
 `runtime/shell/chrome.py`'s `theme_colors(name, variant)` is its Python face.
 `runtime/shell/appearance.py`'s `set_theme` installs a set and writes it into
@@ -628,6 +628,15 @@ package provides (a seed `docs/history/look_2026-10.md` step 27 deleted: `night`
 `outline`) reads as absent and resolves to the default in its default mode,
 and a stored `skin` is not read at all. The skin axis is gone: its rows, its
 verbs in the app ABI and its persisted setting.
+
+**A look an app wears.** `set_theme("looks/window.json", variant)` dresses the
+console in a theme.json of the app's own (`runtime/shell/worn_look.py`) while
+the app shows and over whatever is opened from it, until the desk or the home
+is back: a page opened from Moy Home stands in Home's look. Where the file
+names a built-in theme, the console's own copy is worn. The person's theme is
+never written by it. The Appearance page stands in the person's own theme, and
+what a page changes meanwhile (a wallpaper from Paint) changes that one;
+`Appearance.chosen()` names it.
 
 ### 3.2 Metrics
 

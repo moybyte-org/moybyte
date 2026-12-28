@@ -299,7 +299,7 @@ REBASELINE_CMD = (
     "tests/test_shell_goldens.py -p no:xdist")
 
 _DT = 1.0 / 30.0          # the injected frame delta; never a clock
-_MAX_FRAMES = 6           # settle cap -- every surface settles at 2 today
+_MAX_FRAMES = 10          # settle cap: Appearance draws a theme card's preview a frame
 _CLOCK = "00:00"          # the pinned OS-bar clock text
 _NOW = 1791936000         # the pinned wall clock: _DATE's midnight, UTC
 _TICKS = 100000           # the tick clock, stopped there (`stopped_clock`)

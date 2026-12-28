@@ -384,7 +384,7 @@ What no compiled program has a row for:
 | `clipboard.kind()` | `"text"`, or none | all | `clipboard` | 1 | `clipboard.kind()` |
 | `clipboard.seq()` | a number that moves at every put | all | `clipboard` | 1 | `clipboard.seq()` |
 | `set_theme(name)` | the console's theme | Python, Lua, wasm `theme_set` | `appearance` | 1 | `set_theme("midnight")` |
-| `set_theme("looks/mine.json", variant)` | the app's own look: a theme.json in its folder, worn while the app shows and never kept; `""` takes it off. No such file, or one the loader refuses, changes nothing | Python, Lua, wasm `theme_set` | `appearance` | 29 | `set_theme("looks/mine.json", "dark")` |
+| `set_theme("looks/mine.json", variant)` | the app's own look: a theme.json in its folder, worn while the app shows and over what it opens, and never kept; `""` takes it off. A file named as a built-in theme wears the console's own. No such file, or one the loader refuses, changes nothing | Python, Lua, wasm `theme_set` | `appearance` | 29 | `set_theme("looks/mine.json", "dark")` |
 | `themes()` | the names of the themes this console has, a compiled app's each ending in a zero byte | Python, Lua, wasm `theme_names` | `appearance` | 24 | `themes()` |
 | `theme.token(role)` | a theme colour by its number | Lua, wasm | — | 1 | `theme.token(3)` |
 | `theme.gen()` | a number that moves when the theme does | Lua, wasm | — | 1 | `theme.gen()` |

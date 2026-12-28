@@ -51,11 +51,12 @@ def test_every_theme_resolves_every_semantic_role():
 
 
 def test_the_default_is_moy_in_its_day_mode(tmp_path):
-    """The seed set is Moy, Blocks and Contrast, Moy's Day the default
-    (docs/history/look_2026-10.md step 27); a deleted seed's name is no theme."""
+    """The seed set is Moy, Blocks and Contrast (docs/history/look_2026-10.md
+    step 27) and Moy Home's two looks, Moy's Day the default; a deleted
+    seed's name is no theme."""
     from runtime.chrome import THEME_NAMES, DEFAULT_THEME, DEFAULT_VARIANT
     assert (DEFAULT_THEME, DEFAULT_VARIANT) == ("moy", "light")
-    assert THEME_NAMES == ("moy", "blocks", "contrast")
+    assert THEME_NAMES == ("moy", "blocks", "contrast", "window", "printed")
     ws = _build_ws(tmp_path)
     assert (ws.look.theme_name, ws.look.theme_variant) == ("moy", "light")
 

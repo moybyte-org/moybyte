@@ -445,7 +445,8 @@ class WallpaperServer(_Store):
     def current(self, g):
         """The wallpaper in force: a cart's id, My Art's for the theme's
         picture, or None for the theme's `desktop` fill."""
-        return self._ws.look.wallpaper_id
+        look = self._ws.look
+        return look.wallpaper_id if look.worn.on is None else look.worn.wall
 
     def carts(self, g):
         """The wallpaper-type carts available as backdrops."""

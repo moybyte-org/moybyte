@@ -126,9 +126,11 @@ def _fill_look(sl):
     desk = _lb.metric_class() == _lb.DESK
     fs = 1 if desk else max(1, sl.ws.layout.fs)
     rows = []
-    for name in look.theme_names():
-        if name == "custom":
-            continue
+    # a row of them, the mode in sight under it: Settings has the rest
+    names = [n for n in look.theme_names() if n != "custom"]
+    if look.theme_name in names[3:]:
+        names[2] = look.theme_name
+    for name in names[:3]:
         rows.append({"id": name, "title": _app.theme_title(name), "pic": _pic(sl, name, variant, desk, fs)})
     s.themes = rows
     s.theme = look.theme_name if any(r["id"] == look.theme_name for r in rows) else ""

@@ -469,7 +469,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_theme_home_obj, ui_theme_home);
 // package's OWN (sprites, icons) files, None where it names none, looks
 // theme_look's (dark, light) and backdrops theme_backdrop's ((dark home, dark
 // desk), (light home, light desk)), modes theme_modes'. On a refusal every
-// field after notes is None.
+// field after notes is None, but the name of one that is a seed's (TAKEN).
 // -- the look and RGB (docs/history/look_2026-10.md step 5) ---------------------------
 
 static mp_obj_t ints(const int32_t *v, int n) {
@@ -650,6 +650,9 @@ static mp_obj_t ui_theme_resolve(mp_obj_t src) {
                         mp_const_none, mp_const_none, mp_const_none, mp_const_none,
                         mp_const_none, mp_const_none, mp_const_none, mp_const_none,
                         mp_const_none};
+    if (rc == MOY_THEME_TAKEN) {
+        out[2] = mp_obj_new_str(pkg->name, strlen(pkg->name));
+    }
     if (rc == MOY_THEME_OK) {
         nlr_buf_t nlr;
         if (nlr_push(&nlr) == 0) {

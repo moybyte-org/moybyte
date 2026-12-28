@@ -185,7 +185,7 @@
   },
   "guition_p4_1280x800_windowed": {
     "about": [9, 6],
-    "app_appearance": [44, 37],
+    "app_appearance": [48, 41],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [31, 67],
@@ -231,7 +231,7 @@
   },
   "guition_p4_800x1280_upright": {
     "about": [9, 6],
-    "app_appearance": [41, 35],
+    "app_appearance": [45, 39],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [31, 67],
@@ -330,7 +330,7 @@
   },
   "p4_1024x600_cs2_fs1_blocks": {
     "about": [11, 6],
-    "app_appearance": [41, 25],
+    "app_appearance": [30, 18],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [33, 64],
@@ -376,7 +376,7 @@
   },
   "p4_1024x600_cs2_fs1_console": {
     "about": [9, 6],
-    "app_appearance": [37, 28],
+    "app_appearance": [26, 21],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [30, 64],
@@ -418,7 +418,7 @@
   },
   "p4_1024x600_cs2_fs1_contrast_light": {
     "about": [10, 6],
-    "app_appearance": [34, 31],
+    "app_appearance": [21, 22],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [33, 64],
@@ -474,7 +474,7 @@
   },
   "p4_1024x600_cs2_fs1_gnomebar": {
     "about": [9, 6],
-    "app_appearance": [37, 28],
+    "app_appearance": [26, 21],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [30, 64],
@@ -585,7 +585,7 @@
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [11, 6],
-    "app_appearance": [39, 28],
+    "app_appearance": [28, 21],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [33, 64],
@@ -637,7 +637,7 @@
   },
   "p4_1024x600_cs2_fs1_moy_night": {
     "about": [9, 6],
-    "app_appearance": [37, 28],
+    "app_appearance": [26, 21],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [30, 64],
@@ -776,7 +776,7 @@
   },
   "p4_1024x600_cs2_fs1_twobars": {
     "about": [9, 6],
-    "app_appearance": [36, 27],
+    "app_appearance": [16, 20],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [29, 61],
@@ -822,7 +822,7 @@
   },
   "p4_1024x600_cs2_fs1_win95bar": {
     "about": [9, 6],
-    "app_appearance": [37, 28],
+    "app_appearance": [26, 21],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [30, 64],
@@ -868,7 +868,7 @@
   },
   "p4_1024x600_cs2_fs1_windowed": {
     "about": [9, 6],
-    "app_appearance": [37, 28],
+    "app_appearance": [26, 21],
     "app_appearance_name": [0, 0],
     "app_appearance_walls": [8, 8],
     "app_artwork": [0, 0],
@@ -1057,7 +1057,7 @@
   },
   "p4_600x1024_upright": {
     "about": [9, 6],
-    "app_appearance": [41, 35],
+    "app_appearance": [45, 37],
     "app_artwork": [0, 0],
     "app_calc": [0, 0],
     "app_files": [31, 67],
@@ -1193,7 +1193,7 @@
   "tdeck_320x240_fs1_dark": {
     "about": [10, 5],
     "app_appearance": [2, 0],
-    "app_appearance_name": [35, 20],
+    "app_appearance_name": [39, 22],
     "app_appearance_walls": [2, 0],
     "app_artwork": [33, 15],
     "app_calc": [25, 23],
@@ -1301,7 +1301,7 @@
   "tdeck_320x240_fs1_light": {
     "about": [12, 5],
     "app_appearance": [2, 0],
-    "app_appearance_name": [38, 20],
+    "app_appearance_name": [42, 22],
     "app_appearance_walls": [2, 0],
     "app_artwork": [38, 17],
     "app_calc": [28, 23],
