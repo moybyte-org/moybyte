@@ -966,6 +966,11 @@ def _shot_open(comp, src, z, band, rect=None):
             q = len(getattr(comp, '_pend3', None) or ())
             i = (comp._back - 1 - q) % k if k > 1 else 0
         buf = fbs[i]
+        foot = getattr(ws, 'foot', None)
+        if foot is not None:            # the keyboard, sent from its own pixels
+            at = ws.osk.rect[1] * comp._w * 2
+            buf = bytearray(buf)
+            buf[at:] = memoryview(foot._buf)[:len(buf) - at]
         pw = getattr(comp, '_pw', None)
         w = pw or comp._w
         h = getattr(comp, '_ph', None) or comp._h

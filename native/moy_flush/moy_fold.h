@@ -189,6 +189,8 @@ typedef struct {
                                 // bytes of ours in its place (moy_fold_let_go), else NULL
     int scale;                  // integer upscale, >= 1
     uint16_t bezel;             // the glass outside the game, wire order (moy_fold_bezel)
+    const uint16_t *foot;       // THE FOOT of the flush in flight, or NULL
+    int foot_y;
     bool ringed;                // THE STICK over it, as it was held at the arm
     moy_ring_t ring;
     uint32_t frames;            // flushes folded since boot (the liveness meter)
@@ -307,6 +309,17 @@ bool moy_fold_keep(const uint16_t *around, int fb_w, bool changed);
 // `dst_w` pixels each.
 void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows);
 
+// VM side. THE FOOT: the next flush, where the fold does not take it, shows
+// `px` (rows of the panel's width, wire order) from row `y` to its foot in
+// place of the frame's rows: the on-screen keyboard under a game that draws in
+// the panel's own frame, which so holds the game alone. For that flush only.
+// While the glass keeps its pixels, one with the foot the last one had ships
+// the rows above it alone, unless it `changed`. `px` stays allocated until
+// moy_fold_footless, which waits the feed out; a key repainted under a feed is
+// shown half painted for a frame at the most.
+void moy_fold_foot(const uint16_t *px, int y, bool changed);
+void moy_fold_footless(void);
+
 // VM side. THE BEZEL: the colour every pixel outside the game takes (`wire`,
 // in the panel's byte order) -- the theme's desktop the WM names (wm.bezel),
 // as on every other tier. It holds across arms and resets until the next
@@ -390,6 +403,8 @@ typedef struct {
     bool known, ringed;         // the last flush's outlines (THE STICK) stand on it, if any
     moy_ring_t ring;            // ...these,
     int stick[4];               // ...in this box (x, y, w, h; w 0: none)
+    const uint16_t *foot;       // the last flush's foot (THE FOOT), or NULL
+    int foot_y;
 } moy_fold_glass_t;
 
 // Something other than a flush drew on the panel, or a flush failed.

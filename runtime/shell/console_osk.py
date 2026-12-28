@@ -177,6 +177,8 @@ class Osk:
         self.focus = 0              # the key a pad's directions move
         self.down = -1              # the key a finger holds, -1 none
         self.over = False           # ...and whether it is still over it
+        self.moved = False          # `strip`'s face changed since the last frame
+        self._ringed = -1           # the key whose ring is in the face (`strip`), -1 none
         self._built = None          # (w, h, page, secret, pad) `keys` were laid out for
         self._src = None            # the input source its keys type through
         self._ctx = None            # the page context Show revealed
@@ -740,6 +742,8 @@ class Osk:
             _ui_draw.frame_band(cv, ws.theme_colors, self.rect, side=_ui_draw.BAND_TOP)
             return
         face = self._face_for(cv)
+        if self._ringed >= 0 and face is not None:
+            self._unring(face)          # it was the glass's own strip
         if face is None:
             self._paint(cv, 0, 0)
         else:
@@ -758,6 +762,39 @@ class Osk:
             y = k[1] - _RING * ws.look.effective_chrome_scale()
             if y < self.highest:
                 self.highest = y
+
+    def strip(self, cv):
+        """The face where the glass can take the keyboard's pixels as they
+        are, under a game's picture of its own (moy_fold.h, THE FOOT), None
+        where it is drawn on the frame; `moved` says it changed since the last
+        frame. A pad's ring is in the face for as long, cut at the keyboard's
+        top."""
+        b = self._built
+        if (self.sys or self._owe_up or self._owe_focus or b is None
+                or b[0] != cv.w or b[1] != cv.h):
+            return None
+        face = self._face_for(cv)
+        if face is None:
+            return None
+        i = self.focus if _ui_draw.input_kind() == "pad" and self.focus < len(self.keys) else -1
+        changed = self._box[2] > self._box[0]
+        if changed or i != self._ringed:
+            self._unring(face)
+            if i >= 0:
+                x, y, w, h = self.keys[i][:4]
+                _ui_draw.focus(face, self.ws.theme_colors, (x, y - self.rect[1], w, h), "cell",
+                               r=h // 3, ring=True)
+                self._ringed = i
+            changed = True
+        self._stamped()
+        self.moved = changed
+        return face
+
+    def _unring(self, face):
+        """The pad's ring out of the face."""
+        i = self._ringed
+        self._ringed = -1
+        self._repaint_key(face, i, _RING)
 
     def keys_only(self):
         """Whether a frame of its face alone shows all this frame changes on
@@ -850,6 +887,7 @@ class Osk:
         s[5] = self.over
         s[6] = gen
         s[7] = self.page
+        self._ringed = -1
         self._paint(face, x, y)
         self._boxed(0, 0, w, h)
         return face
@@ -859,17 +897,20 @@ class Osk:
         if face is not None:
             self._face = None
             self._fsig[0] = self._fsig[1] = None
+            foot = getattr(self.ws.comp, "run_foot", None)
+            if foot is not None:
+                foot()                  # no feed reads it from here
             face.release()
 
-    def _repaint_key(self, face, i):
+    def _repaint_key(self, face, i, room=0):
         """Key `i`'s cell of the face painted again (-1: none): the band
         and every key it reaches, clipped to the key and the gaps round it,
-        so the pixels are a whole paint's."""
+        or `room` units, so the pixels are a whole paint's."""
         if i < 0 or i >= len(self.keys):
             return
         k = self.keys[i]
         x, y = self.rect[0], self.rect[1]
-        g = _GAP[_lb.metric_class()] * self.ws.look.effective_chrome_scale()
+        g = (room or _GAP[_lb.metric_class()]) * self.ws.look.effective_chrome_scale()
         cx, cy, cw, ch = k[0] - x - g, k[1] - y - g, k[2] + 2 * g, k[3] + 2 * g
         face.clip(cx, cy, cw, ch)
         self._paint(face, x, y, (cx + x, cy + y, cx + x + cw, cy + y + ch))

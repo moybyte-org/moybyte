@@ -429,12 +429,17 @@ void moy_fold_snap_release(void) {
     }
 }
 
+static const uint16_t *s_foot;          // THE FOOT of the next flush
+static int s_foot_y;
+static bool s_foot_changed;
+
 void moy_fold_reset(void) {
     moy_fold_snap_fence();               // the buffers are about to be freed
     moy_fold.armed = false;
     moy_fold.inflight = false;
     moy_fold.src = NULL;
     moy_fold.around = NULL;
+    moy_fold.foot = s_foot = NULL;
 }
 
 // ---------------------------------------------------------------------------
@@ -880,7 +885,36 @@ static void moy_fold_stick_box(int w, int h, int b[4]) {
     b[3] = y1 > b[1] ? y1 - b[1] : 0;
 }
 
+void moy_fold_foot(const uint16_t *px, int y, bool changed) {
+    s_foot_changed = changed || (s_foot != NULL && s_foot_changed);
+    s_foot = px;
+    s_foot_y = y;
+}
+
+void moy_fold_footless(void) {
+    s_foot = NULL;
+    moy_flush_drain();
+    moy_fold.foot = NULL;
+}
+
+// The next flush's foot latched, and whether the glass has it as it is.
+static bool moy_fold_foot_latch(moy_fold_glass_t *glass, bool folded) {
+    const uint16_t *px = folded ? NULL : s_foot;
+    bool same = px != NULL && !s_foot_changed && px == glass->foot && s_foot_y == glass->foot_y;
+    s_foot = NULL;
+    moy_fold.foot = glass->foot = px;
+    moy_fold.foot_y = glass->foot_y = s_foot_y;
+    return same;
+}
+
 void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows) {
+    const moy_fold_t *f = &moy_fold;
+    if (f->foot != NULL && y + rows > f->foot_y) {
+        int r = y > f->foot_y ? y : f->foot_y;
+        memcpy((uint16_t *)slot + (size_t)(r - y) * (size_t)dst_w,
+               f->foot + (size_t)(r - f->foot_y) * (size_t)dst_w,
+               (size_t)(y + rows - r) * (size_t)dst_w * 2u);
+    }
     moy_fold_stick((uint16_t *)slot, 0, dst_w, y, rows);
 }
 
@@ -888,10 +922,17 @@ bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
                      const moy_fold_rot_t *geom, int align, int win[4]) {
     const moy_fold_t *f = &moy_fold;
     bool windowed = false;
+    const bool stood = moy_fold_foot_latch(glass, folded);
     if (!folded) {
         // a whole frame, whose bands take the outlines all the same (moy_fold_over)
         moy_fold.ringed = moy_tpad_ring != NULL && moy_tpad_ring(&moy_fold.ring);
         glass->valid = false;
+        if (stood && !f->ringed && !glass->ringed) {
+            win[0] = win[1] = 0;
+            win[2] = geom->panel_w;
+            win[3] = f->foot_y;
+            return true;
+        }
     } else if (f->around != NULL) {
         windowed = !f->around_changed;
         glass->valid = false;

@@ -71,7 +71,19 @@ class Banded:
     def flush(self):
         n = self.lib.moy_glass_host_banded_back()
         self.lib.moy_glass_host_banded_present()
-        self.glass.append(bytes(self.fbs[n]))
+        got = bytes(self.fbs[n])
+        if self._foot is not None:
+            px, y = self._foot
+            got = got[:2 * W * y] + bytes(px)[:2 * W * (H - y)]
+            self.feet += 1
+        self._foot = None
+        self.glass.append(got)
+
+    _foot, feet = None, 0
+
+    def _run_foot(self, px=None, y=0, changed=False):
+        """moy_lcd.foot's: `play` gives it to a board that has THE FOOT."""
+        self._foot = (px, y) if px is not None else None
 
     def _run(self, what, y=0, h=0):
         return self.fbs[self.lib.moy_glass_host_banded_run(what, y, h)]
@@ -264,7 +276,7 @@ def play(tmp_path, monkeypatch):
     from runtime import host_app, host_canvas
     made = []
 
-    def start(lang, src, board, pointer=False, front=None):
+    def start(lang, src, board, pointer=False, front=None, foot=False):
         d = tmp_path / str(len(made))
         carts = str(d / "carts")
         host_app.moy_carts.ensure_dirs(carts)
@@ -292,6 +304,8 @@ def play(tmp_path, monkeypatch):
             assert comp.keeps_ground and ws.sys_canvas.keeps_ground
             ws.sys_canvas.RETAINED_FRAMES = 2
             ws.comp = comp
+            if foot:
+                comp.run_foot = comp._run_foot
         made.append(comp)
         assert select_on_home(ws, "Trail") is not None
         ws.pointer.visible = pointer
@@ -557,6 +571,36 @@ def test_the_keyboard_is_off_a_game_that_stopped_painting_once_it_is_hidden(play
     want = play("py", page, "own")[2](40)
     ws, comp, frames = _keyed(play, page, 30)
     assert (ws.osk.highest < ws.osk.rect[1]) == (kind == "pad")
+    ws.osk._hide()
+    _same(frames(8), want[30:])
+
+
+@pytest.mark.parametrize("kind", ("touch", "pad"))
+@pytest.mark.parametrize("lang,name", [("py", "cls"), ("lua", "cls"), ("py", "layerall"),
+                                       ("py", "once"), ("py", "stops"), ("py", "late")])
+def test_a_keyboard_the_panel_takes_as_it_is_leaves_the_game_alone(play, monkeypatch, lang, name, kind):
+    """THE FOOT (moy_fold.h): its pixels are never in the game's picture, so
+    the picture is whole once it is gone, whatever the game did meanwhile."""
+    monkeypatch.setattr(ui_draw, "input_kind", lambda *a: kind)
+    src = _source(lang, name)
+    want = play(lang, src, "own")[2](40)
+    drawn = []
+    for foot in (False, True):
+        ws, comp, frames = play(lang, src, "two", foot=foot)
+        frames(4)
+        ws.osk.sync = lambda typing: None   # the test shows and hides it
+        ws.osk._show(0)
+        top = 2 * W * ws.osk.rect[1]
+        frames(9)
+        ws.osk.focus += 11                  # a pad's step to the next row
+        n = comp.copies
+        got = frames(17)
+        drawn.append([g[top:] for g in got])
+    assert comp.feet == 25              # its first frame scrolls the field into view, drawn
+    _same([g[:top] for g in got], [w[:top] for w in want[13:]])
+    _same(drawn[1], drawn[0])
+    if name not in ("once", "stops", "late"):
+        assert comp.copies == n
     ws.osk._hide()
     _same(frames(8), want[30:])
 
