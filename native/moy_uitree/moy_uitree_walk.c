@@ -3047,20 +3047,26 @@ static int32_t row_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     return w;
 }
 
-// `row_w` of a split's cell, measured once for as long as the page shows the same: a list's every
-// row is measured, drawn or not.
+// `row_w` of a split's cell, measured once for as long as frames move a page that shows the same: a
+// list's every row is measured, drawn or not.
 static int32_t wide_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                       int value)
 {
-    uit_wide_t *W = e->wide, *end = e->wide + e->nwide;
-    while (W < end && (W->k != k || W->model != model || W->row != row || W->value != value))
-        W++;
-    if (W < end && e->as_was)
-        return W->w;
+    if (e->as_was && !e->wide && (e->wide = UIT_MALLOC(sizeof *e->wide)))
+        e->wide->n = 0;
+    if (!e->as_was || !e->wide)
+        return row_w(e, c, s, k, model, row, value);
+    uit_wide_t *W = e->wide;
+    int i = 0;
+    while (i < W->n && (W->at[i].k != k || W->at[i].model != model || W->at[i].row != row || W->at[i].value != value))
+        i++;
+    if (i < W->n)
+        return W->at[i].w;
     int32_t w = row_w(e, c, s, k, model, row, value);
-    if (W < e->wide + UIT_WIDES) {
-        e->nwide += W == end;
-        *W = (uit_wide_t){(int16_t)k, (int16_t)model, (int16_t)value, row, w};
+    if (i < UIT_WIDES) {
+        W->at[i].k = (int16_t)k, W->at[i].model = (int16_t)model, W->at[i].value = (int16_t)value;
+        W->at[i].row = row, W->at[i].w = w;
+        W->n++;
     }
     return w;
 }
@@ -8938,8 +8944,8 @@ static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c
     e->deep = 0;
     if (!e->nnodes)
         return 0;
-    if (!e->as_was)
-        e->nwide = 0;
+    if (!e->as_was && e->wide)
+        e->wide->n = 0;
     uit_docs_sync(e);
     if (c->host.kept && !e->less && (e->less = UIT_MALLOC(sizeof *e->less)))
         memset(e->less, 0, sizeof *e->less);

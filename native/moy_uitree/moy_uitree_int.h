@@ -360,12 +360,15 @@ typedef struct {
 } uit_laid_t;
 #define UIT_LAID 64
 
-// The width the widest link row under node `k` needs, on `row` of `model` (`wide_w`).
-typedef struct {
-    int16_t k, model, value;
-    int32_t row, w;
-} uit_wide_t;
+// The widths (`w`) the widest link rows under nodes `k` need, on `row` of `model` (`wide_w`).
 #define UIT_WIDES 8
+typedef struct {
+    int n;
+    struct {
+        int16_t k, model, value;
+        int32_t row, w;
+    } at[UIT_WIDES];
+} uit_wide_t;
 
 // What a frame that draws less than its page needs of the one drawn last (`uit_moved_box`).
 typedef struct uit_less {
@@ -551,12 +554,10 @@ struct uit {
     uit_id_t still_focus;
     int32_t clip_was[4];                // the canvas's clip while a frame draws a part of its page alone (uit_frame)
     int16_t spot[4];            // the pictures alone moved since (moy_uitree_pics.c): x0, y0, x1, y1
-    uint8_t spotted;
-    // this frame moves the last one's page, which shows what it did (`uit_frame`); the widths
-    // that one measured of its rows, which hold for as long
-    uint8_t as_was, nwide;
-    uit_wide_t wide[UIT_WIDES];
+    uint8_t spotted : 1;
+    uint8_t as_was : 1;         // this frame moves the last one's page, which shows what it did (`uit_frame`)
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
+    uit_wide_t *wide;           // what `as_was` frames in a row have measured: made at a page's first
     struct uit_less *less;      // what a frame that draws less than its page needs: a kept canvas's (moy_ui_api_host_kept)
 };
 
