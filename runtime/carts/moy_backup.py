@@ -94,10 +94,19 @@ def members(root=CARTS_DIR):
     """What an archive of the store at `root` holds, as paths under the
     store's folder (the carts folder's parent), in order. A carts folder that
     will not list raises; one below it is the packer's to find."""
+    out = []
+    for _ in member_steps(root, out):
+        pass
+    return out
+
+
+def member_steps(root, out):
+    """`members` onto the list `out`, a cart a resume."""
     carts = root.rstrip("/").rsplit("/", 1)[-1]
-    out = [MANIFEST, moy_seed.STORE_VER_NAME]
+    out += [MANIFEST, moy_seed.STORE_VER_NAME]
     shelf = _names(root)
     for name in sorted(shelf):
+        yield
         if not shelf[name] or not name.endswith(CART_EXT):
             continue
         if builtin_ns(name) and not _kids(cart_path(root, name)):
@@ -110,7 +119,27 @@ def members(root=CARTS_DIR):
         files = [FILES_DIR]           # the packer says that it would not list
     out += files
     out += [APPS_DIR, RECORD]
-    return out
+
+
+def manifest(root):
+    """MANIFEST's text for the store at `root`."""
+    ver = moy_seed.load_store_version(root)
+    return json.dumps({"format": FORMAT, "store": ver[0] if ver else moy_seed.STORE_FORMAT,
+                       "firmware": _firmware(), "carts": root.rstrip("/").rsplit("/", 1)[-1]})
+
+
+def land(part, dest, unread):
+    """The archive written at `part` given its name: `dest`, or with things
+    in `unread` (paths under TOP) `<dest>-partial.zip` and its words. The path
+    it has."""
+    if unread:
+        print("backup: %d would not read and are not in it: %s%s" % (
+            len(unread), ", ".join(unread[:4]), " ..." if len(unread) > 4 else ""))
+        dest = (dest[:-4] if dest.endswith(".zip") else dest) + "-partial.zip"
+        _write(dest[:-4] + ".txt", PARTIAL % (
+            dest.rsplit("/", 1)[-1], "\n".join("  " + n[len(TOP) + 1:] for n in unread)))
+    os.rename(part, dest)
+    return dest
 
 
 def archive(root=CARTS_DIR, dest=None, name=NAME):
@@ -124,21 +153,11 @@ def archive(root=CARTS_DIR, dest=None, name=NAME):
         _mkdir(_sibling_path(root, FILES_DIR))
         _mkdir(backups_dir(root))
         dest = backups_dir(root) + "/" + name
-    ver = moy_seed.load_store_version(root)
-    man = {"format": FORMAT, "store": ver[0] if ver else moy_seed.STORE_FORMAT,
-           "firmware": _firmware(), "carts": root.rstrip("/").rsplit("/", 1)[-1]}
-    _write(base + "/" + MANIFEST, json.dumps(man))
+    _write(base + "/" + MANIFEST, manifest(root))
     part = dest + ".part"
     unread = []
     try:
         n = _store.pack_paths(base, members(root), TOP, part, True, unread)
     finally:
         _remove(base + "/" + MANIFEST)
-    if unread:
-        print("backup: %d would not read and are not in it: %s%s" % (
-            len(unread), ", ".join(unread[:4]), " ..." if len(unread) > 4 else ""))
-        dest = (dest[:-4] if dest.endswith(".zip") else dest) + "-partial.zip"
-        _write(dest[:-4] + ".txt", PARTIAL % (
-            dest.rsplit("/", 1)[-1], "\n".join("  " + n[len(TOP) + 1:] for n in unread)))
-    os.rename(part, dest)
-    return dest, n
+    return land(part, dest, unread), n
