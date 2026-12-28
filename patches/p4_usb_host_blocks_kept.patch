@@ -91,7 +91,7 @@
  Implementation of the HUB driver that only supports the Root Hub with a single port. Therefore, we currently don't
 --- a/components/usb/private_include/moy_usb_keep_lib.h
 +++ b/components/usb/private_include/moy_usb_keep_lib.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,83 @@
 +/* Moybyte: the host library's blocks kept across a stop.
 + *
 + * The library frees all it holds at an uninstall and makes it again at the
@@ -110,6 +110,7 @@
 +#include <stdint.h>
 +#include <stdlib.h>
 +#include "esp_heap_caps.h"
++#include "esp_intr_alloc.h"
 +#include "esp_memory_utils.h"
 +#include "freertos/FreeRTOS.h"
 +#include "freertos/queue.h"
@@ -117,6 +118,8 @@
 +
 +extern void *moy_usb_keep_take(size_t size);
 +extern void moy_usb_keep_give(void *p);
++extern esp_err_t moy_usb_keep_intr(int source, int flags, intr_handler_t fn, void *arg, intr_handle_t *out);
++extern esp_err_t moy_usb_keep_intr_end(intr_handle_t h);
 +
 +/* The controller's interrupt gives semaphores: internal, or none. */
 +static inline void *moy_usb_keep_internal(size_t size)
@@ -169,6 +172,8 @@
 +#define xQueueCreate(n, item) moy_usb_keep_queue((n), (item))
 +#define vSemaphoreDelete(s) moy_usb_keep_queue_end(s)
 +#define vQueueDelete(q) moy_usb_keep_queue_end(q)
++#define esp_intr_alloc(source, flags, fn, arg, out) moy_usb_keep_intr((source), (flags), (fn), (arg), (out))
++#define esp_intr_free(h) moy_usb_keep_intr_end(h)
 +#endif
 --- a/components/usb/usbh.c
 +++ b/components/usb/usbh.c
