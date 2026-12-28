@@ -26,7 +26,7 @@ enum {
     MOY_PATH_SANS = 0, MOY_PATH_SANS_BOLD = 1, MOY_PATH_MONO = 2,
     MOY_PATH_FIGURES = 3,               // digits and what stands by them alone (moy_path_covers)
     MOY_PATH_INTER = 4, MOY_PATH_INTER_BOOK = 5,    // a letter at a time (mg_path_glyph)
-    MOY_PATH_DAY = 6, MOY_PATH_DAY_BOOK = 7,        // Day Sans, the same
+    MOY_PATH_DAY = 6, MOY_PATH_DAY_BOOK = 7,        // Day Sans, the same; no S3 image has them
     MOY_PATH_FACES = 8
 };
 

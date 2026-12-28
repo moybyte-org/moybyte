@@ -178,6 +178,43 @@ def test_a_stream_ends_with_its_length_where_the_server_leaves_the_connection_op
         assert left == [False]
 
 
+def test_a_stream_that_brings_nothing_more_fails_and_one_nobody_reads_waits(ws):
+    """A server gone quiet part way ends the stream with ETIMEDOUT after 15 seconds of room for
+    more; the same silence while the window is full is its reader's."""
+    from runtime.host import net_binding as nb
+    done = threading.Event()
+    with socket.create_server(("127.0.0.1", 0)) as at:
+        def serve():
+            c, _ = at.accept()
+            c.recv(4096)
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(BIG) + BIG[:6000])
+            done.wait(20)
+            c.close()
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        pid = L.spawn("t.http")
+        r = _as(pid, lambda: dev_http.stream("http://127.0.0.1:%d/big" % at.getsockname()[1], 4096))
+        try:
+            while r.state() is None or r.available() < 4096:
+                pass
+            nb._skew_clock(16000)
+            assert r.state() == (200, None) and r.available() == 4096
+            got, buf = 0, bytearray(1500)
+            while got < 6000:
+                assert r.state() == (200, None)
+                got += r.readinto(buf)
+            assert r.state() == (200, None) and not r.ended()
+            nb._skew_clock(16000)
+            with pytest.raises(OSError) as e:
+                r.state()
+                r.state()
+            assert e.value.errno == errno.ETIMEDOUT
+        finally:
+            done.set()
+            t.join()
+            r.close()
+
+
 def test_a_stream_closed_part_way_gives_its_slot_and_the_radio_back(ws, server):
     pid = L.spawn("t.http")
     r = _as(pid, lambda: dev_http.stream(server + "/big", 4096))

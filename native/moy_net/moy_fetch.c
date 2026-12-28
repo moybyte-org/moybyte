@@ -9,6 +9,7 @@
 #include "moy_lease.h"
 
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 
 #include "moy_net.h"
@@ -51,6 +52,7 @@ typedef struct {
     uint8_t stream;
     int hc;                         // a stream's connection while its body comes, else 0
     uint32_t wn, rn;                // a stream's bytes in, bytes taken
+    uint32_t moved;                 // moy_net_ms of its last ones, or of its window being full
     uint32_t from;                  // a stream's first byte asked for
     char method[8];                 // a request's (moy_fetch_request), "" for a GET or a stream
     char *send;                     // its headers, their lines ended as sent, then its body
@@ -193,6 +195,7 @@ static void stream_head(int i) {
     if (hc > 0) {
         s->hc = hc;
         s->status = status;
+        s->moved = moy_net_ms();
         s->state = MOY_FETCH_STREAM;
         UNLOCK();
         return;
@@ -211,14 +214,19 @@ static int stream_pump(int i) {
     UNLOCK();
     uint32_t room = s->cap - used;
     if (room == 0) {
+        s->moved = moy_net_ms();        // its reader's turn, not the server's
         return 0;
     }
     uint32_t at = s->wn % s->cap;
     uint32_t k = s->cap - at < room ? s->cap - at : room;
     int r = moy_httpc_read_wait(s->hc, s->body + at, k, 20);
     if (r == -MOY_HTTPC_EAGAIN) {
+        if (moy_net_ms() - s->moved >= MOY_HTTPC_IO_MS) {
+            stream_end(i, MOY_FETCH_FAILED, ETIMEDOUT);
+        }
         return 0;
     }
+    s->moved = moy_net_ms();
     if (r <= 0) {
         stream_end(i, r == 0 ? MOY_FETCH_DONE : MOY_FETCH_FAILED, r == 0 ? 0 : -r);
         return 0;

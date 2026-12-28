@@ -30,7 +30,10 @@ typedef struct {
     char *held;                         // a refresh token given and not yet kept
 } row_t;
 
-static struct {
+// Made by the first sign-in, or by the first use of one that is kept, and kept
+// from then on (moy_net_alloc_lasting: PSRAM on a board); a console nobody
+// signs in on has none.
+typedef struct {
     uint8_t ask, signin, why;           // the request under way; the sign-in's state, and why
     int row;                            // the request's row
     int mine;                           // the vault's row the sign-in asks about
@@ -51,7 +54,17 @@ static struct {
     char look[MOY_SIGNIN_HOME];         // the address looked at
     uint8_t looked, look_old, s256;     // how it stands; look_old: asked the older way
     row_t g[MOY_VAULT_GRANTS];
-} S = { .mine = -1 };
+    char text[2 + 65 + MOY_VAULT_NAME + MOY_VAULT_ADDRESS + MOY_TOKEN_USER];    // what _line and _text answer
+} state_t;
+static state_t *s_state;
+#define S (*s_state)
+
+static int made(void) {
+    if (s_state == NULL && (s_state = moy_net_alloc_lasting(sizeof S)) != NULL) {
+        S.mine = -1;
+    }
+    return s_state != NULL;
+}
 
 static void drop(char **p) {
     if (*p != NULL) {
@@ -234,6 +247,9 @@ static void read_answer(said_t *a) {
 // -- the address -----------------------------------------------------------------------------
 
 int moy_token_look(const char *typed) {
+    if (!made()) {
+        return -MOY_VAULT_ENOMEM;
+    }
     char url[MOY_SIGNIN_HOME + 8], host[MOY_SIGNIN_HOME - 16];
     const char *path;
     int tls;
@@ -279,6 +295,9 @@ int moy_token_look(const char *typed) {
 }
 
 int moy_token_looked(char *home, int *s256) {
+    if (s_state == NULL) {
+        return MOY_LOOK_NONE;
+    }
     if (S.looked == MOY_LOOK_HOME) {
         snprintf(home, MOY_SIGNIN_HOME, "%s", S.look);
         *s256 = S.s256;
@@ -287,11 +306,11 @@ int moy_token_looked(char *home, int *s256) {
 }
 
 int moy_token_looking(void) {
-    return S.looked;
+    return s_state != NULL ? S.looked : MOY_LOOK_NONE;
 }
 
 int moy_token_s256(void) {
-    return S.looked == MOY_LOOK_HOME && S.s256;
+    return s_state != NULL && S.looked == MOY_LOOK_HOME && S.s256;
 }
 
 static void look(void) {
@@ -385,6 +404,9 @@ static void left(const char *home) {
 }
 
 int moy_token_left(char *out, size_t cap) {
+    if (s_state == NULL) {
+        return 0;
+    }
     if (S.left[0] == '\0' && S.orphan != NULL && S.orphan_tries > 0) {
         left(S.orphan_home);            // asked, and it has not answered
     }
@@ -397,6 +419,9 @@ int moy_token_left(char *out, size_t cap) {
 }
 
 int moy_token_begin(const char *app, const char *name) {
+    if (!made()) {
+        return -MOY_VAULT_ENOMEM;
+    }
     if (S.ask != A_NONE) {
         if (S.ask == A_CODE) {
             return -EAGAIN_;
@@ -515,6 +540,10 @@ static int user_of(const char *b, size_t n) {
 }
 
 int moy_token_user(char out[MOY_TOKEN_USER]) {
+    out[0] = '\0';
+    if (s_state == NULL) {
+        return 0;
+    }
     snprintf(out, MOY_TOKEN_USER, "%s", S.user);
     return S.user[0] != '\0' && (S.signin == MOY_TOKEN_ASK || S.signin == MOY_TOKEN_DONE);
 }
@@ -563,6 +592,12 @@ static void who(void) {
 }
 
 int moy_token_signin(int *why) {
+    if (s_state == NULL) {
+        if (why != NULL) {
+            *why = MOY_TOKEN_WNONE;
+        }
+        return MOY_TOKEN_NONE;
+    }
     int no = S.signin == MOY_TOKEN_CODE && S.no;
     if (why != NULL) {
         *why = no ? MOY_TOKEN_WNO : S.why;
@@ -583,7 +618,7 @@ static void good_for(int i, const moy_vault_grant_t *g, const char *access, uint
 }
 
 int moy_token_yes(void) {
-    if (S.signin != MOY_TOKEN_ASK) {
+    if (s_state == NULL || S.signin != MOY_TOKEN_ASK) {
         return -MOY_VAULT_EINVAL;
     }
     int i = S.mine, rc = moy_vault_grant_yes(S.app, S.name);
@@ -601,6 +636,9 @@ int moy_token_yes(void) {
 }
 
 void moy_token_no(void) {
+    if (s_state == NULL) {
+        return;
+    }
     if (S.signin == MOY_TOKEN_CODE && S.ask == A_CODE) {
         S.no = 1;                       // what its answer brings is taken back
         return;
@@ -616,7 +654,7 @@ int moy_token_want(const char *app, const char *name, int on) {
     moy_vault_grant_t g;
     int st, i = row_of(app, name, &g, &st);
     moy_seal_wipe(&g, sizeof g);
-    if (i < 0 || st != MOY_VAULT_ACTIVE) {
+    if (i < 0 || st != MOY_VAULT_ACTIVE || !made()) {
         return MOY_TOKEN_GNONE;
     }
     S.g[i].want = on != 0;
@@ -627,7 +665,7 @@ int moy_token_state(const char *app, const char *name) {
     moy_vault_grant_t g;
     int st, i = row_of(app, name, &g, &st);
     moy_seal_wipe(&g, sizeof g);
-    if (i < 0 || st != MOY_VAULT_ACTIVE) {
+    if (i < 0 || st != MOY_VAULT_ACTIVE || !made()) {
         return MOY_TOKEN_GNONE;
     }
     row_t *r = &S.g[i];
@@ -648,7 +686,7 @@ int moy_token_out(const char *app, const char *name) {
     int st, i = row_of(app, name, &g, &st), rc = -MOY_VAULT_ENOENT;
     if (i >= 0) {
         rc = st == MOY_VAULT_PENDING ? 0 : moy_vault_grant_back(app, name);
-        if (rc == 0) {
+        if (rc == 0 && s_state != NULL) {
             row_clear(i);
         }
     }
@@ -663,8 +701,11 @@ int moy_token_forget(const char *app, const char *name) {
     if (i < 0) {
         return -MOY_VAULT_ENOENT;
     }
-    if (st != MOY_VAULT_PENDING || i == S.mine) {
+    if (st != MOY_VAULT_PENDING || (s_state != NULL && i == S.mine)) {
         return -MOY_VAULT_EACCES;
+    }
+    if (s_state == NULL) {
+        return moy_vault_grant_drop(app, name);
     }
     if (S.ask == A_REVOKE && S.row == i) {
         moy_fetch_close(S.h);
@@ -674,21 +715,24 @@ int moy_token_forget(const char *app, const char *name) {
     return moy_vault_grant_drop(app, name);
 }
 
-static char s_text[2 + 65 + MOY_VAULT_NAME + MOY_VAULT_ADDRESS + MOY_TOKEN_USER];
-
 const char *moy_token_line(int i) {
     moy_vault_grant_t g;
-    int st = i == S.mine ? MOY_VAULT_NONE : moy_vault_grant_at(i, &g);
-    s_text[0] = '\0';
+    int st = s_state != NULL && i == S.mine ? MOY_VAULT_NONE : moy_vault_grant_at(i, &g);
+    int some = st != MOY_VAULT_NONE && made();
+    if (some) {
+        snprintf(S.text, sizeof S.text, "%d\t%s\t%s\t%s", st, g.app, g.name, g.address);
+    }
     if (st != MOY_VAULT_NONE) {
-        snprintf(s_text, sizeof s_text, "%d\t%s\t%s\t%s", st, g.app, g.name, g.address);
         moy_seal_wipe(&g, sizeof g);
     }
-    return s_text;
+    return some ? S.text : "";
 }
 
 const char *moy_token_text(int what) {
-    char *out = s_text;
+    if (!made()) {
+        return "";
+    }
+    char *out = S.text;
     int s256;
     out[0] = '\0';
     if (what == MOY_TOKEN_THOME) {
@@ -698,13 +742,13 @@ const char *moy_token_text(int what) {
     } else if (what == MOY_TOKEN_TUSER && !moy_token_user(out)) {
         out[0] = '\0';
     } else if (what == MOY_TOKEN_TLEFT) {
-        moy_token_left(out, sizeof s_text);
+        moy_token_left(out, sizeof S.text);
     }
     return out;
 }
 
 int moy_token_phone(const char *here) {
-    return S.looked != MOY_LOOK_HOME ? -MOY_VAULT_EINVAL : moy_signin_start(S.look, here, S.s256);
+    return s_state == NULL || S.looked != MOY_LOOK_HOME ? -MOY_VAULT_EINVAL : moy_signin_start(S.look, here, S.s256);
 }
 
 static void refreshed(int i, const moy_vault_grant_t *g, said_t *a) {
@@ -803,6 +847,9 @@ static int row_ask(int i, uint64_t now, int *busy) {
 }
 
 int moy_token_tick(void) {
+    if (!made()) {
+        return 1;                       // no memory for it now: at the next
+    }
     if (S.ask != A_NONE) {
         uint32_t n;
         int status, err, st = moy_fetch_state(S.h, &status, &n, &err);
@@ -845,6 +892,9 @@ int moy_token_tick(void) {
 }
 
 void moy_token_reset(void) {
+    if (s_state == NULL) {
+        return;
+    }
     if (S.ask != A_NONE) {
         moy_fetch_close(S.h);
     }
