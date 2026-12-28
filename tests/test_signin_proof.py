@@ -244,6 +244,31 @@ def test_an_app_the_flash_knows_nothing_of_is_fetched_again_for_its_sign_in(A, T
     assert not pkg.again(Inst(), "house.moy")
 
 
+def test_a_withdrawn_older_version_put_back_on_the_card_is_signed_out(A, T, tmp_path):  # noqa: F811
+    """An update landed and was never started, and the index withdraws the version before it."""
+    class Inst:
+        root = consent = op = None
+
+        def find(self, folder):
+            return A.cart()
+
+        def revoke(self, app, on):
+            return False
+    inst = Inst()
+    inst.root = lambda: "/x"
+    inst.consent = lambda: inst
+    v = [_version(A, tmp_path, "v%d" % k) for k in range(2)]
+    signin.vouch(ID, v[0])
+    signin.vouch(ID, v[1])
+    for has, want in ((v[0], P_CHECKED), (v[1], P_OTHER)):     # the record names what is on the shelf
+        inst.op = lambda fn: {"house.moy": {"index": "u", "id": ID, "version": 2, "files":
+                                            {n: h for n, h in has.items()}}}  # noqa: B023
+        assert pkg.revocations(inst, {"u": {ID: [1]}}) == []
+        _put(A, tmp_path / "v0")
+        A.ws.home.go_home()
+        assert A.open() == want
+
+
 @pytest.mark.parametrize("shelf", ("asks for nothing", "gone"))
 def test_a_withdrawn_app_is_signed_out_whatever_its_folder_says(A, T, shelf):  # noqa: F811
     class Inst:

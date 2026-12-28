@@ -299,6 +299,29 @@ def test_the_access_token_is_made_again_before_it_ends_and_only_while_wanted(T, 
     assert T.want() == READY, "a word about the last one says nothing of this one"
 
 
+def test_a_home_that_refuses_each_new_access_is_asked_ever_more_seldom(T, srv):
+    T.signed_in()
+    T.want()
+    T.go()
+
+    def waits():
+        """The seconds until another comes, after a refusal."""
+        T.used()
+        T.c.moy_vault_refused(T.lent)
+        T.want()
+        n = len(srv.asked)
+        for s in range(0, 700, 5):
+            T.go()
+            if len(srv.asked) > n:
+                assert T.want() == READY
+                return s
+            _later(5000)
+        raise AssertionError("never")
+    assert [waits() for _ in range(5)] == [5, 15, 60, 300, 300]
+    _later(301000)                      # one that stood: the next refusal is a first
+    assert T.want() == READY and waits() == 5
+
+
 def test_a_restarted_console_makes_its_own_from_the_kept_one(T, srv):
     T.signed_in()
     T.c.moy_token_reset()

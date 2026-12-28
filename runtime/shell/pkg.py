@@ -416,14 +416,25 @@ def _stop_service(cart):
     return scheduler.SCHED.find(name) is None
 
 
+SERVICE_END_MS = 3000                   # past the guard of a service's `moy_stop` (MOY_SERVICE_STOP_MS)
+
+
 def _again_service(cart):
     """`yield from` it: the running service of an app just updated ends and
-    starts from what landed, so the version before runs nowhere any longer."""
+    starts from what landed, so the version before runs nowhere any longer.
+    It polls the services itself, for a caller that steps it with no frame
+    between (`land_now`), and gives up on one that does not end."""
     import scheduler
+    from ticks import _ticks_diff, _ticks_ms
     p = scheduler.SCHED.find(scheduler.service_name(cart))
     if p is None or p.ws is None:
         return
+    t = _ticks_ms()
     while not _stop_service(cart):
+        if _ticks_diff(_ticks_ms(), t) >= SERVICE_END_MS:
+            print("Moybyte pkg: the service of %s did not end, so it was not started again" % cart.get("title"))
+            return
+        scheduler.SCHED.poll()
         yield
     scheduler.start_cart(p.ws, cart)
 
@@ -575,6 +586,9 @@ def revocations(inst, revoked):
         _mark(inst, folder, entry.get("id"), on)
         if on:
             out.append(folder)
+        elif gone.get(entry.get("id")):
+            import signin                   # a version before this one may be the one withdrawn
+            signin.landed(_perms.app_id(inst.find(folder) or {"id": entry.get("id")}), entry.get("files") or {})
     return out
 
 

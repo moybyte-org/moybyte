@@ -87,8 +87,7 @@ _ADDRESS = {
     SILENT: ("Can't reach Home Assistant", "Nothing answers at %s.",
              "Check the address, and that Home Assistant is running in the same network."),
     CERT: ("This connection isn't trusted",
-           "This console can't confirm that this is your Home Assistant. The certificate at %s didn't check out. One "
-           "you made yourself doesn't work here.",
+           "This console can't confirm that this is your Home Assistant.",
            "Use one from a public issuer, or go back and type the http address if an unencrypted connection is fine "
            "for you."),
     TLS: ("No https on this console", "It can't check the certificate at %s.",
@@ -208,16 +207,26 @@ def lost(app):
     return _N is not None and (app in _changed or _N.code_kind(app) != CODE_CHECKED)
 
 
+def _sums(files):
+    from binascii import b2a_base64, unhexlify
+    return "".join(str(b2a_base64(unhexlify(sha[:24])), "utf-8").strip()
+                   for name, sha in sorted(files.items()) if name.endswith((".lua", ".luac")))
+
+
+def landed(app, files):
+    """`files`, on the shelf by the install's record: where they are the
+    newest version, those before are signed in no longer."""
+    if _N is not None and _N.code_newest(app, _sums(files)):
+        _N.code_settle(app)
+
+
 def vouch(app, files):
     """The scripts among `files` ({name: sha256, hex}), of the version of
     `app` a signed index lists, are the ones that may use its sign-in, beside
     those of the versions before until a start finds them (`_settle`)."""
     if _N is None:
         return
-    from binascii import b2a_base64, unhexlify
-    sums = "".join(str(b2a_base64(unhexlify(sha[:24])), "utf-8").strip()
-                   for name, sha in sorted(files.items()) if name.endswith((".lua", ".luac")))
-    rc = _N.code_put(app, CODE_CHECKED, sums)
+    rc = _N.code_put(app, CODE_CHECKED, _sums(files))
     _changed.discard(app)
     if rc:
         print("Moybyte sign-in: %s's scripts not kept: errno %d" % (app, -rc))
@@ -531,7 +540,7 @@ class SignIn:
                 self._show()
             elif st != BUSY:
                 head, why, more = _ADDRESS.get(st, _ADDRESS[OTHER])
-                self._over((head, why % self.typed, more))
+                self._over((head, why.replace("%s", self.typed), more))
         elif self.step == "phone":
             st, why = _N.signin_state()
             if st == BACK:

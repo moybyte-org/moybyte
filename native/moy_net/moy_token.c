@@ -24,7 +24,9 @@ enum { A_NONE = 0, A_CODE, A_REFRESH, A_REVOKE, A_ORPHAN, A_LOOK };
 typedef struct {
     uint8_t want, out, tries;           // out: the server ended it; tries: failed in a row
     uint8_t have;                       // an access token, until `due` at its best
+    uint8_t refused;                    // new ones the server refused in a row
     uint64_t next, due, end;            // ask not before; make it again; it ends
+    uint64_t since;                     // it was given
     char *held;                         // a refresh token given and not yet kept
 } row_t;
 
@@ -68,6 +70,8 @@ static int keep(char **p, const char *text) {
     snprintf(*p, MOY_VAULT_TOKEN, "%s", text);
     return 0;
 }
+
+#define STOOD 300000u               // ms an access token was good for, and the refusals before it are over
 
 static uint32_t patience(int tries, int refused) {
     static const uint32_t MS[] = { 5000u, 15000u, 60000u, 300000u };
@@ -571,6 +575,7 @@ static void good_for(int i, const moy_vault_grant_t *g, const char *access, uint
     r->have = ms > 0 && moy_vault_access(g->app, g->name, access, ms) == 0;
     r->tries = 0;
     r->next = 0;
+    r->since = now;
     r->end = end;
     r->due = end - ms / 6u;
 }
@@ -627,10 +632,13 @@ int moy_token_state(const char *app, const char *name) {
     if (moy_vault_was_refused(i) && r->have) {
         moy_vault_access(app, name, "", 0);
         r->have = 0;
-        later(&r->tries, &r->next, 0);  // one it refuses again comes no faster
+        if (moy_net_ms64() - r->since >= STOOD) {
+            r->refused = 0;
+        }
+        later(&r->refused, &r->next, 0);        // a home that refuses each new one is asked ever more seldom
     }
     return r->out ? MOY_TOKEN_OUT : r->have && moy_net_ms64() < r->end ? MOY_TOKEN_READY
-           : r->tries > 0 ? MOY_TOKEN_LATER : MOY_TOKEN_SOON;
+           : r->tries > 0 || r->refused > 0 ? MOY_TOKEN_LATER : MOY_TOKEN_SOON;
 }
 
 int moy_token_out(const char *app, const char *name) {
