@@ -183,6 +183,8 @@
     "when": {"SAVE": "MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER"},
     "rows": [
       {"py": "area()", "hand": true},
+      {"py": "size()", "hand": true,
+       "doc": "(blocks, blocks after a restart): the store's size as statvfs reports it and as a restart would leave it; None with no area"},
       {"py": "entries()", "hand": true},
       {"py": "put(kind, key, sig, data, page_at=None)", "hand": true},
       {"py": "drop(at)", "hand": true},
