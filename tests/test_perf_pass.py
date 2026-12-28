@@ -1564,3 +1564,34 @@ def test_an_image_s_addresses_are_named_by_its_own_elf_alone(tmp_path, monkeypat
     image.write_bytes(b"app" + hashlib.sha256(b"another").digest() + b"code")
     got, why = names()
     assert got == {} and "not the build of" in why
+
+
+def test_an_idle_desk_is_read_under_a_wallpaper_that_stands_still():
+    """One that moves paints an idle desk by design: it is off the glass for
+    the reading and back after it, one that raised too; a still one stays."""
+    class B(_Board):
+        had = "moybyte.emerald_gorge"
+
+        def pyval(self, expr, timeout=None, strict=False):
+            assert expr == pp.MOVING_WALLPAPER
+            return self.had
+
+        def pyexec(self, src, strict=False):
+            self.said.append(src.split("\n")[0])
+
+        def drain(self, secs):
+            pass
+
+    b = B()
+    st = pp.Stage(b, "p4", "/nonexistent", log=lambda s: None)
+    with pytest.raises(RuntimeError):
+        with st.still_desk():
+            b.said.append("read")
+            raise RuntimeError("no reply")
+    assert b.said == ["ws.look.select_wallpaper(None, persist=False)", "read",
+                      "ws.look.select_wallpaper('moybyte.emerald_gorge', persist=False)"]
+    assert st.conditions["desk_idle_without"] == B.had
+    b.had, b.said = None, []
+    with st.still_desk():
+        b.said.append("read")
+    assert b.said == ["read"]
