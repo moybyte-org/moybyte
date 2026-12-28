@@ -89,6 +89,7 @@ PORTED = (
     "uitree_carousel",
     "uitree_cards_drawn",
     "uitree_foot_grey",
+    "uitree_foot_room",
     "uitree_band_status",
     "uitree_canvas_reads",
     "uitree_derive_sys",
