@@ -2193,6 +2193,26 @@ EDITS = (
 
 
 @needs("headless")
+def test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays(zero, ssh):
+    """`wifi join` of another network asks as the session's prompt; two on
+    one line are two questions, and after a no to each the board is on the
+    network it was on, the session up."""
+    t = ssh.term()
+    try:
+        assert t.expect(rb"\$ $", timeout=30), "no prompt over SSH: %r" % t.since(0)[-300:]
+        at = t.mark()
+        t.send(b"wifi join no-such-net-1; wifi join no-such-net-2\r")
+        for n in (b"1", b"2"):
+            assert t.expect(rb"Leave .* for no-such-net-" + n + rb"\? \[y/N\] $", at, 30), t.since(at)[-300:]
+            at = t.mark()
+            t.send(b"n\r")
+        assert t.expect(rb"\$ $", at, 30), t.since(at)[-300:]
+        _still_up(zero, t)
+    finally:
+        t.close()
+
+
+@needs("headless")
 def test_edit_and_vi_save_what_was_typed_over_ssh(zero, ssh):
     """`edit` and `vi` over SSH, each on a new file and on a ~20 KB one:
     text typed in, saved, the editor quit, and the file holds what was
