@@ -49,11 +49,23 @@
     "buttons": {"primary": {"shape": "circle"}, "tonal": {"shape": "circle"}},
     "light": {
       "disabled": "#9a968d",
+      "junior": {
+        "when": ["#fde9b6", "#b87a08", "#22211f"], "move": ["#cfe7ff", "#1f6fd6", "#22211f"],
+        "sound": ["#fad0e3", "#c43576", "#22211f"], "look": ["#e2daff", "#5c42d6", "#22211f"],
+        "world": ["#c4eedd", "#137a56", "#22211f"], "time": ["#fbd6bd", "#c45318", "#22211f"],
+        "play": ["#18804c", "#11633a", "#ffffff"], "plate": ["#e0d8c8", "#c86040", "#22211f"]
+      },
       "win": {"body": "#efe8dc"}, "shadow": ["soft", "#8b7a5c", 0.2, 8, 3], "card": {"cast": true},
       "buttons": {"primary": {"fill": "#c86040", "ink": "#fff6ea", "border": [0, "#fff6ea"]}, "normal": {"fill": "#fffbf0", "ink": "#22211f", "border": [0, "#22211f"]}, "tonal": {"fill": "#c86040", "ink": "#fff6ea", "border": [0, "#fff6ea"]}}
     },
     "dark": {
       "disabled": "#646463",
+      "junior": {
+        "when": ["#332a1c", "#f2c15a", "#cdbfa9"], "move": ["#192b47", "#6eb8ff", "#cdbfa9"],
+        "sound": ["#3a1f34", "#f085b8", "#cdbfa9"], "look": ["#2a224a", "#b6a8f7", "#cdbfa9"],
+        "world": ["#15302c", "#58d6a8", "#cdbfa9"], "time": ["#38231c", "#f29663", "#cdbfa9"],
+        "play": ["#2aa86e", "#58d6a8", "#0b1a14"], "plate": ["#343840", "#a05038", "#cdbfa9"]
+      },
       "win": {"body": "#101418"}, "shadow": null, "picture_dim": 0.2,
       "buttons": {"primary": {"fill": "#a05038", "ink": "#efe0ca", "border": [0, "#efe0ca"]}, "normal": {"fill": "#1c2028", "ink": "#cdbfa9", "border": [0, "#cdbfa9"]}, "tonal": {"fill": "#a05038", "ink": "#efe0ca", "border": [0, "#efe0ca"]}}
     }
