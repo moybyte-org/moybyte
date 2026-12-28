@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 154
+VERSION = 156
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -45,7 +45,9 @@ WASM_APP = {
     'moybyte_ed25519_sign': (),
     'moybyte_ed25519_verify': (),
     'moybyte_every': (),
+    'moybyte_front': ('front',),
     'moybyte_hmac_sha256': (),
+    'moybyte_idle': (),
     'moybyte_installed': ('installed',),
     'moybyte_item_read': (),
     'moybyte_item_write': (),
@@ -163,7 +165,9 @@ WASM_OS = {
     'files_rename': ('files',),
     'files_restore': ('files',),
     'files_save': ('files',),
+    'front': ('front',),
     'hmac_sha256': (),
+    'idle': (),
     'installed': ('installed',),
     'item_read': (),
     'item_write': (),
@@ -352,6 +356,8 @@ ELF = {
     151: ('moy_lit', ()),
     152: ('moy_installed', ('installed',)),
     153: ('moy_cover', ('installed',)),
+    154: ('moy_idle', ()),
+    155: ('moy_front', ('front',)),
 }
 
 # the ordinals whose rows are gone
@@ -459,8 +465,10 @@ PY = {
     'moybyte.ed25519_sign': (),
     'moybyte.ed25519_verify': (),
     'moybyte.every': (),
+    'moybyte.front': ('front',),
     'moybyte.hmac_sha256': (),
     'moybyte.http': ('http',),
+    'moybyte.idle': (),
     'moybyte.installed': ('installed',),
     'moybyte.key_make': (),
     'moybyte.key_public': (),
@@ -544,8 +552,10 @@ LUA = {
     'moybyte.ed25519_sign': (),
     'moybyte.ed25519_verify': (),
     'moybyte.every': (),
+    'moybyte.front': ('front',),
     'moybyte.hmac_sha256': (),
     'moybyte.http': ('http',),
+    'moybyte.idle': (),
     'moybyte.installed': ('installed',),
     'moybyte.key_make': (),
     'moybyte.key_public': (),

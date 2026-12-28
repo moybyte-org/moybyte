@@ -872,6 +872,14 @@ class ConsoleCalls:
         t = _moybyte.clock(bool(local))
         return _DOOR_ABSENT if t is None else t
 
+    def idle(self, g):
+        return _moybyte.idle()
+
+    def front(self, g):
+        if self.__ws.procs.pid_of(g) is None:
+            return _DOOR_STALE
+        return int(bool(self._as(g, _moybyte.front)))
+
     def installed(self, g, cap):
         return self._shelf(g, cap, _moybyte.installed)
 
@@ -1056,6 +1064,8 @@ DOOR_ARGS = {
     "moybyte.lit": "",
     "moybyte.installed": "i",
     "moybyte.cover": "si",
+    "moybyte.idle": "",
+    "moybyte.front": "",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",

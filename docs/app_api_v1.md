@@ -1499,7 +1499,11 @@ though it went. The `front` permission lets them straight through
 (`runtime/system/front.py`). A request that goes through is carried out at
 the start of the console's next frame, after your call returns, so one made
 from your load or `_init` is safe; the call answers `True` for it, and your
-run ends there when the app opened takes its place.
+run ends there when the app opened takes its place. `moybyte.front()` brings
+your own run up again: what is in front is put aside as it is, and the call
+answers 0 and does nothing where that could not be picked up later (a match, a
+compiled game). `moybyte.idle()` tells you when: the seconds nobody touched
+the console, 0 while it plays music in the background.
 
 **The clipboard** is the `clipboard` permission: the console's own, at most
 4 KiB of text, the global `clipboard` (`put_text(text)`, False for a text

@@ -160,6 +160,10 @@ function moybyte.lit(...) end
 function moybyte.installed(...) end
 --- moybyte.cover(id: str): the row moybyte.cover; needs installed
 function moybyte.cover(...) end
+--- moybyte.idle(): the row moybyte.idle
+function moybyte.idle(...) end
+--- moybyte.front(): the row moybyte.front; needs front
+function moybyte.front(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby

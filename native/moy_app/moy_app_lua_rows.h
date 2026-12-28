@@ -104,6 +104,8 @@ enum {
     X("lit") \
     X("installed") \
     X("cover") \
+    X("idle") \
+    X("front") \
     X("clock") \
     X("lobby") \
     X("match_digest") \

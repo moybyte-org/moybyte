@@ -157,6 +157,12 @@ def installed(*args: Any, **kwargs: Any) -> Any:
 def cover(*args: Any, **kwargs: Any) -> Any:
     """moybyte.cover(id: str): the row moybyte.cover; needs installed"""
 
+def idle(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.idle(): the row moybyte.idle"""
+
+def front(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.front(): the row moybyte.front; needs front"""
+
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""
 

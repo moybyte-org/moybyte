@@ -1519,3 +1519,23 @@ int32_t moy_cover(const char *id, void *png, size_t png_cap)
     return ((moy_os_fn_moy_cover *)__moy_os->fn[153])(id, png, png_cap);
 }
 #endif
+
+#if MOY_OS_ROW(154)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_idle(void);
+MOY_OS_USED(154);
+int32_t moy_idle(void)
+{
+    return ((moy_os_fn_moy_idle *)__moy_os->fn[154])();
+}
+#endif
+
+#if MOY_OS_ROW(155)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_front(void);
+MOY_OS_USED(155);
+int32_t moy_front(void)
+{
+    return ((moy_os_fn_moy_front *)__moy_os->fn[155])();
+}
+#endif

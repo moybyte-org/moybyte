@@ -1119,6 +1119,32 @@ def lit():
     return 1 if moy_loop.idle_state() == 0 else 0
 
 
+def idle():
+    """Seconds since anybody touched the console, a key or a pad counted; 0 while it plays music
+    in the background (`moybyte.media`)."""
+    import devices
+    if devices.MEDIA[0]:
+        return 0
+    try:
+        import moy_loop
+    except ImportError:         # a console with no screen
+        return 0
+    return moy_loop.idle_secs()
+
+
+def front():
+    """Your program's run comes to the front, what was there put aside as it is. False where it
+    can't be: what is in front could not be picked up again, or your program has no run. From the
+    background it takes `front`, else the person is asked."""
+    from front import FRONT
+    pid = _pid()
+    if FRONT.on_screen is not None and FRONT.on_screen() == pid:
+        return True
+    if not FRONT.can_come(pid):
+        return False
+    return FRONT.take(pid, "Wants to come to the front", lambda: FRONT.come(pid))
+
+
 def installed():
     """The other apps and games installed here, as the home shows them: a line each, its id (`open_app`'s
     and `cover`'s), `app` or `game` and its name, a tab between them; games a finger plays first.

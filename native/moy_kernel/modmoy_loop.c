@@ -536,6 +536,12 @@ static mp_obj_t loop_idle_state(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(loop_idle_state_obj, loop_idle_state);
 
+// idle_secs() -> the seconds since the last touch, key or pad
+static mp_obj_t loop_idle_secs(void) {
+    return mp_obj_new_int_from_uint(moy_idle_secs(moy_loop_idle()));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(loop_idle_secs_obj, loop_idle_secs);
+
 static mp_obj_t loop_idle_can_dim(void) {
     return mp_obj_new_bool(moy_loop_idle()->can_dim);
 }
@@ -786,6 +792,7 @@ static const mp_rom_map_elem_t loop_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_idle), MP_ROM_PTR(&loop_idle_obj) },
     { MP_ROM_QSTR(MP_QSTR_power), MP_ROM_PTR(&loop_power_obj) },
     { MP_ROM_QSTR(MP_QSTR_idle_state), MP_ROM_PTR(&loop_idle_state_obj) },
+    { MP_ROM_QSTR(MP_QSTR_idle_secs), MP_ROM_PTR(&loop_idle_secs_obj) },
     { MP_ROM_QSTR(MP_QSTR_idle_can_dim), MP_ROM_PTR(&loop_idle_can_dim_obj) },
     { MP_ROM_QSTR(MP_QSTR_perf_due), MP_ROM_PTR(&loop_perf_due_obj) },
     { MP_ROM_QSTR(MP_QSTR_perf), MP_ROM_PTR(&loop_perf_obj) },

@@ -1003,6 +1003,10 @@ STORIES = {
     "the screen's light": (("python", "lua", "wasm", "wasi", "elf"), (), (
         (("moybyte.lit",), 1),
     )),
+    "being left alone, and coming back": (("python", "lua", "wasm", "wasi", "elf"), ("front",), (
+        (("moybyte.idle",), ANY),
+        (("moybyte.front",), ANY),
+    )),
     "what is installed": (("python", "lua", "wasm", "wasi", "elf"), ("installed",), (
         (("moybyte.installed",), ANY),
         (("moybyte.cover", "files"), ANY),

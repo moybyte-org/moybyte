@@ -47,7 +47,9 @@
     X(files_rename, "(*~*~*~*~)i") \
     X(files_restore, "(*~*~*~)i") \
     X(files_save, "(*~*~*~*~)i") \
+    X(front, "()i") \
     X(hmac_sha256, "(*~*~*~)i") \
+    X(idle, "()i") \
     X(installed, "(*~)i") \
     X(item_read, "(i*~)i") \
     X(item_write, "(i*~)i") \
@@ -530,6 +532,14 @@ static int32_t w_os_cover(wasm_exec_env_t e, const char *id, uint32_t id_n, uint
                           uint32_t png_cap) {
     const os_arg_t a[2] = { OS_O(id, id_n), OS_CAP(png_cap) };
     return os_role(e, MOY_T_MOYBYTE_COVER, OS_HOP, a, 2, png, png_cap);
+}
+
+static int32_t w_os_idle(wasm_exec_env_t e) {
+    return os_call(e, "moybyte.idle", NULL, 0);
+}
+
+static int32_t w_os_front(wasm_exec_env_t e) {
+    return os_call(e, "moybyte.front", NULL, 0);
 }
 
 static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {

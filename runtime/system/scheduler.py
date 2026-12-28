@@ -201,6 +201,8 @@ _CALLS = {
     "moybyte.lit": _moybyte.lit,
     "moybyte.installed": _moybyte.installed,
     "moybyte.cover": _moybyte.cover,
+    "moybyte.idle": _moybyte.idle,
+    "moybyte.front": _moybyte.front,
     "moybyte.clock": _moybyte.clock,
     "moybyte.lobby": _moybyte.lobby,
     "moybyte.match_digest": _moybyte.match_digest,

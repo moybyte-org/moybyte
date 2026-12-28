@@ -368,6 +368,11 @@ class Procs:
         ed = ws.built("editor_app")
         return ed is None or ed.project is not ws.run.project
 
+    def keeps(self):
+        """Nothing in front is lost by another run coming over it: no live
+        run is there, or it can join the running set."""
+        return not self._front_live() or self._detachable()
+
     def running(self):
         """The running set as admission counts it, oldest first as the
         kernel's rows are (moy_play.spine): (key, need, shares) a run, the
