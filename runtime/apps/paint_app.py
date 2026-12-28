@@ -81,7 +81,7 @@ UNIT = 64                                # the view's scale, in 64ths of a pixel
 ZOOM_EDIT = (4, 8, 16, FIT)              # Z on a drawing one draws on
 ZOOM_VIEW = (FIT, 2, 4, 8)               # Z on a desk's drawing a handheld views
 ZOOM_SEG = (FIT, 4, 8, 16)               # the desk's segments: Fit, 1x, 2x, 4x
-SIZE_PITCH = 59                          # an upright page's size buttons, one to the next
+SIZE_PITCH = 57                          # an upright page's size buttons, one to the next
 ZOOM_WHEEL = (1, 2, 4, 8, 16)            # the wheel's steps over the drawing
 _SHIFT = 2                               # a key's Shift (moy_input.h MOY_INPUT_MOD_SHIFT)
 TOAST_MS = 2000
@@ -356,19 +356,19 @@ def draw_sizes(cv, x, y, w, h):
     many = DESK_W // lay._doc.W if lay._doc is not None else 1
     for i, d in enumerate(lay.sizes()):
         on = i == lay.size_i
-        bx = x + i * SIZE_PITCH
-        _ui_draw.button(cv, th, (bx, y, SIZE_PITCH - 8, h), "", on=on)
+        bx = x + 4 + i * SIZE_PITCH
+        _ui_draw.button(cv, th, (bx, y + 4, SIZE_PITCH - 4, h - 8), "", on=on)
         ink = th["ink_accent" if on else "ink"]
-        mid = bx + SIZE_PITCH // 2 - 4
+        mid = bx + SIZE_PITCH // 2 - 2
         cv.circ(mid, y + 22, max(1, d * many // 2), ink)
         word = str(d)
-        cv.print(word, mid - ui.text_size(word, 1)[0] // 2, y + h - 23, ink)
+        cv.print(word, mid - ui.text_size(word, 1)[0] // 2, y + h - 25, ink)
 
 
 def sizes_at(ev):
     lay = uitree_app.env()
-    i = ev.x // SIZE_PITCH
-    if ev.kind == "down" and i < len(lay.sizes()) and ev.x % SIZE_PITCH < SIZE_PITCH - 8:
+    i = (ev.x - 2) // SIZE_PITCH
+    if ev.kind == "down" and 0 <= i < len(lay.sizes()):
         _size(i)
 
 
@@ -508,7 +508,7 @@ def _draw_upright():
                     ui.label("{colour_word}")
                 ui.label("{tool_word}", tone="dim", face="caption")
                 ui.canvas("sizes", draw_sizes, keys=size_keys, reads=["size_cur", "sizes"],
-                          pointer="sizes_at", hint="Size", ground="surface")
+                          pointer="sizes_at", hint="Size")
                 ui.seg("Shape", "shape_cur", labels="SHAPES", on="shape_moved", shown="tool=shape")
                 ui.seg("Fill", "fill_cur", labels="FILLS", on="fill_moved", shown="tool=shape")
                 ui.label("")

@@ -277,8 +277,8 @@
   },
   "guition_p4_800x1280_upright_pages": {
     "upright_myart": "6f264236debd176942f049c7642f5d1bea41112e9e090b03a9cc8bb67b354313",
-    "upright_paint": "59f4f4cbea7b65983d7c9b8f0c1338d0f2b2cbfd2c0fe4e85693ad1fdc13e843",
-    "upright_paint_shape": "cc08d3a8dd6d2a89ae0adc5d5fcd0507184ad632b838319e470916a378c580ed"
+    "upright_paint": "3ce810a324124318534bb863cfb7d48333027d18677403d6f968afc781727ea5",
+    "upright_paint_shape": "dc498a46804acd2f1bc951cf7ec362e94b06bb3f314bedca018ec6cc469d2d9c"
   },
   "guition_tapfloor_dark": {
     "about": "d5b713924238423296c6326f228e790db9907fc789f33604949548a7a8db18df",
@@ -1058,7 +1058,7 @@
   "p4_600x1024_upright": {
     "about": "27971642ec4201810609d8076a6e801e74c519bbc245fd491a788c91f95a9fcf",
     "app_appearance": "a60b1f568cf4dbe9e584cf8c85da09320594caba73de8cd6399161169619c1f7",
-    "app_artwork": "f42e51c52fd0b2fe9cd5f81171a9cee33a5cef0b80b2fbbfaac351cea3e5ee03",
+    "app_artwork": "7a81c940ba9b2437535784e2194593e505bc44e88164746bf32d8651e8328f43",
     "app_calc": "34317198602fa99a5290d1b4d098a2f9b609cc6a9bfeb41ecf9889c19be22b2a",
     "app_files": "59667a1b8c31a5cb3a86fed6e3eee0b3bbd3d30d0bc0384958cd1248a47fbd7c",
     "app_files_document": "5ebe9e78271f4e63dadf53cefe637416cc41038f8420e15d93af6c55892344c1",
@@ -1103,8 +1103,8 @@
   },
   "p4_600x1024_upright_pages": {
     "upright_myart": "c24e0f8233c79c9894c8ffd36f3ba761502667016e2cf2187253f06c67f9e9ba",
-    "upright_paint": "88e6282857c4a69a8250fa0f75a73b80b087cc262db12ef089ad989e554588e2",
-    "upright_paint_shape": "e136aa5a573cb6258164a617675408c7403e76d74893b453f00255ee450dc2fe"
+    "upright_paint": "e8e3644fa0aa3bc07fe875a312bc74878f24e69d86483c1183deb05964494716",
+    "upright_paint_shape": "7c096d7002289012e57c5ef9319ea795e1a7bbfbd9dbaa166ec3bb6561f1db36"
   },
   "tdeck_320x240_fs1_blocks": {
     "about": "cf17b7c1ca7edafd3a6c92bdecbde96d337e7e7ae6255127902f2a2531c92e6c",
