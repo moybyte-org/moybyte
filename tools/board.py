@@ -604,6 +604,10 @@ def cmd_pair(b, a):
     if got is None:
         raise BoardError("%s did not take the key: %s" % (a.board, b.last_error))
     board_net.remember(a.board, host, host_key)
+    if not a.keep_password:
+        b.pyexec(pcs + "set_password_in(ws, False)", timeout=20, strict=True)
+        print("SSH there takes the computers it knows and no password now: Settings, Computers, "
+              "Password sign-in")
     if got == "in":
         print("%s lets this PC in already" % a.board)
     else:
@@ -1750,6 +1754,9 @@ def parser(dirs):
     p.add_argument("-f", "--follow", action="store_true", help="and what it says from now on")
     p = verb("pair", help="by the cable: ask the console to let this PC in over the network")
     p.add_argument("--host", help="its address there, where `NAME.local` does not resolve")
+    p.add_argument("--keep-password", action="store_true",
+                   help="its Console password goes on signing in over SSH; without this a paired "
+                        "console takes its computers' keys alone")
     p = verb("update", help="(--net) a signed image tried there, then kept or gone back by itself")
     p.add_argument("what", choices=("status", "try", "keep", "back"))
     p.add_argument("files", nargs="*", metavar="IMAGE MANIFEST", help="(try) the signed pair")

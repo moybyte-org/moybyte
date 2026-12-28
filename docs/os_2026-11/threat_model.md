@@ -120,8 +120,9 @@ stop an owner. Developer access (`system.md` §3) opens the dev channel to
 those keys and gives them nothing `python` in the shell did not. A guest on the
 home network is as near as its owner: what holds them out is the key, or a
 password they may guess at five times a connection, connection after
-connection, so a console for guests' eyes takes keys alone (`password_auth =
-no`; any word but `yes` turns passwords off). The computer trusts the console
+connection, so pairing a computer by the cable (`tools/board.py BOARD
+pair`) turns the password off over SSH (`password_auth = no`; any word but `yes`
+does), and Settings' Computers page shows it. The computer trusts the console
 as little: it knows it by the host key pinned at the pairing, by cable, and
 reads its answers as data (`tools/board_net.py`, `tools/p4_autotest.py`'s
 `value_of`). What it does not stop: a connection that never signs in

@@ -52,7 +52,9 @@ of this machine's network manager or printing one.
 
 **A console on a wall has no cable: `--net`** (`tools/board_net.py`). Pair it
 once by the cable, `tools/board.py guition_p4 pair`, then on the console add
-this PC in Settings, Computers, and turn on Developer access there. From then
+this PC in Settings, Computers, and turn on Developer access there. Pairing
+leaves the console to its computers' keys: its password signs in over SSH no
+more (`--keep-password`, or that page, says otherwise). From then
 on `tools/board.py guition_p4 --net state` and the other verbs that file names
 (state, log, shot, mem; run, push, py, tap, swipe, open, sh, reboot) answer as
 by the cable; a flash, a pass and a perf reading stay the cable's. It refuses

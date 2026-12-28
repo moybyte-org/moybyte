@@ -10,7 +10,7 @@ in its sub page's frame (`SettingsPages`):
   the SSH host key's fingerprint, for checking a first SSH connection
   reached this console.
 - Computers: the computers SSH lets in by their key, those that asked to be,
-  and Developer access (ssh_computers.py): Add and Remove
+  whether the Console password signs in too, and Developer access (ssh_computers.py): Add and Remove
   are taps here, so only somebody at the console lets one in.
 - Bluetooth: the input switch and the central's state; the paired devices,
   choosing one showing its group (its state, Connect while it has no link,
@@ -47,6 +47,7 @@ s = ui.state(
     askers=ui.model(key="fp", fp="", name=""),
     computers=ui.model(key="fp", fp="", name="", seen=""),
     dev_on=False,
+    pw_in=True,
     bt_on=False,
     bt_name="",
     bt_state="",
@@ -157,6 +158,7 @@ def paired_page():
 
 NO_COMPUTER = "None. A computer on this console's cable can ask to be added."
 ASKED = "Add only a computer you know. It can then sign in over SSH and use everything on this console."
+PW_LINE = "Off: only the computers added here can sign in over SSH. On: the Console password can too."
 DEV_LINE = ("A computer added here can also see the screen, tap it and open carts over the network. "
             "A mark shows while one is signed in.")
 
@@ -168,6 +170,7 @@ def read_computers():
     s.computers = [{"fp": fp, "name": name, "seen": "Used " + used[fp] if fp in used else "Not used yet"}
                    for fp, name in _pcs.keys(ws)]
     s.dev_on = _pcs.dev_on(ws)
+    s.pw_in = _pcs.password_in(ws)
 
 
 def admit(row):
@@ -191,8 +194,13 @@ def dev_set():
     _pcs.set_dev(uitree_app.env(), s.dev_on)
 
 
+def pw_in_set():
+    _pcs.set_password_in(uitree_app.env(), s.pw_in)
+
+
 ui.hook("computers_opened", read_computers)
 ui.hook("dev_set", dev_set)
+ui.hook("pw_in_set", pw_in_set)
 ui.action("admit", "Add", admit, takes="row")
 ui.action("refuse_all", "Add none", refuse_all)
 ui.action("remove_computer", "Remove", remove_computer, takes="row")
@@ -211,6 +219,8 @@ def computers_page():
             with ui.rows("computers"):
                 ui.link("remove_computer", "Remove", label="{.name}")
                 ui.label("{.seen}. {.fp}", tone="dim", face="caption", wrap="char")
+            ui.toggle("Password sign-in", "pw_in", on="pw_in_set", hint="{pw_in?Turn off:Turn on}")
+            ui.label(PW_LINE, wrap="word")
         with ui.group("Developer access"):
             ui.toggle("Developer access", "dev_on", on="dev_set", hint="{dev_on?Turn off:Turn on}")
             ui.label(DEV_LINE, wrap="word")

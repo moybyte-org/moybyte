@@ -103,6 +103,27 @@ def test_a_removed_key_ends_its_own_session_and_keeps_the_rest(ws):
         assert f.read() == "# mine\n"
 
 
+def test_the_password_may_be_kept_out_of_ssh(ws):
+    """The server's own file: its other lines stay, and a session the password
+    opened ends with it; a computer's goes on."""
+    conf = S._path(ws, C.CONF)
+    ws.system.set(S.SWITCH, True)
+    assert C.password_in(ws) is True
+    S._write(ws, C.CONF, "# mine\nfrom_outside = yes\npassword_auth=yes\n")
+    ws.server.fp = "SHA256:one"
+    C.set_password_in(ws, False)
+    assert C.password_in(ws) is False and ws.server.fp == "SHA256:one"
+    with open(conf) as f:
+        assert f.read() == "# mine\nfrom_outside = yes\npassword_auth = no\n"
+    C.set_password_in(ws, True)
+    assert C.password_in(ws) is True
+    ws.server.fp = ""
+    C.set_password_in(ws, False)
+    assert ws.server.fp is None
+    S._write(ws, C.CONF, "password_auth = off\n")     # as the server reads it
+    assert C.password_in(ws) is False
+
+
 def test_a_sign_in_is_noted_once_a_day(ws, monkeypatch):
     C.ask(ws, key(1))
     fp = C.waiting(ws)[0][0]
@@ -544,13 +565,15 @@ def test_pairing_asks_the_console_and_keeps_its_key(pc, monkeypatch, capsys, ws)
     out = capsys.readouterr().out
     assert "Settings, Computers, Add" in out and "elsewhere" not in out
     assert len(C.waiting(ws)) == 1 and C.keys(ws) == []
+    assert "no password now" in out and C.password_in(ws) is False
     key_file = pc.dir / "cfg" / board_net.KEY
     assert oct(key_file.stat().st_mode & 0o777) == "0o600"
     assert not any("PRIVATE" in line for line in wire.sent)
     assert (pc.dir / "cfg" / board_net.HOSTS).read_text() == "moybyte-guition_p4 %s\n" % C.host_key(ws)
     assert board_net.console("guition_p4")["host"] == "elsewhere.local"
     C.admit(ws, C.waiting(ws)[0][0])
-    assert board.main(["guition_p4", "pair"]) == 0
+    C.set_password_in(ws, True)
+    assert board.main(["guition_p4", "pair", "--keep-password"]) == 0 and C.password_in(ws) is True
     out = capsys.readouterr().out
     assert "lets this PC in already" in out and "SSH is off" not in out
     monkeypatch.setitem(S._state, "serving", False)

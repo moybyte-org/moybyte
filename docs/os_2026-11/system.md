@@ -361,7 +361,9 @@ PSRAM (`native/moy_ssh/README.md`, The client).
 (`settings_ui.py`, over `ssh_computers.py`): each key of
 `system/authorized_keys` by its name, its fingerprint and the day it was last
 used, each with Remove. A computer asks by a line in `authorized_keys.new`
-and a person at the console adds it. The page's **Developer access**, off on
+and a person at the console adds it. The page's **Password sign-in** is
+`password_auth`: a console paired by `tools/board.py BOARD pair` has it off, so
+it takes its computers' keys alone. The page's **Developer access**, off on
 every console until a person turns it on there and carried by no sync, lets
 such a computer, never a password's session, run `dev`
 (`runtime/shell/remote_dev.py`): the serial dev channel's words over the

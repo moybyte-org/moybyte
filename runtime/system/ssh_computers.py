@@ -22,6 +22,10 @@ console's, off until a person turns it on there.
                            its session ended
   used(ws)                 {fingerprint: the last day it signed in}
   note_use(ws)             the key of the session served kept in that, once a day
+  password_in(ws)          whether the Console password signs in over SSH too
+  set_password_in(ws, on)  that, kept in the server's own file (`ssh`); off ends
+                           a password's session. `tools/board.py BOARD pair`
+                           turns it off
   dev_on(ws)               Settings' "Developer access": off until turned on
   set_dev(ws, on)          the switch kept
   dev_refusal(ws)          why the session served may not run `dev`
@@ -32,6 +36,7 @@ import ssh_service as _ssh
 
 DEV = "ssh_dev"                 # system/settings: Settings' Developer access
 KEYS, NEW_KEYS, USED = "authorized_keys", "authorized_keys.new", "authorized_keys.used"
+CONF, PASSWORDS = "ssh", "password_auth"        # the server's file and its line (moy_ssh.h)
 KEYS_MAX = 16                   # the most of a file's keys that are read
 
 
@@ -168,6 +173,26 @@ def note_use(ws):
         _ssh._write(ws, USED, "".join(["%s %s\n" % (k, d) for k, d in had.items() if k in known]))
     except Exception as exc:  # noqa: BLE001 -- a day is not worth a crash
         print("Moybyte ssh: last use:", exc)
+
+
+def _says_password(line):
+    return line.replace("=", " ").split()[:1] == [PASSWORDS]
+
+
+def password_in(ws):
+    for line in _lines(ws, CONF):
+        if _says_password(line):
+            return line.replace("=", " ").split()[1:2] == ["yes"]
+    return True
+
+
+def set_password_in(ws, on):
+    kept = [x for x in _lines(ws, CONF) if x.strip() and not _says_password(x)]
+    kept.append("%s = %s" % (PASSWORDS, "yes" if on else "no"))
+    _ssh._write(ws, CONF, "".join([x + "\n" for x in kept]))
+    if not on and _ssh.signed_in() and not _ssh._N.who():
+        _ssh.stop(ws)
+        _ssh.start(ws)
 
 
 def dev_on(ws):
