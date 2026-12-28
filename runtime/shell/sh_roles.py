@@ -311,6 +311,13 @@ def r_update(d, a):
     return 0
 
 
+def _cron_lines(d, C, tab):
+    """The crontab's lines that run, each after its next minute."""
+    for spec, _cmd, line in tab.lines:
+        t = tab.next_of(spec)
+        d.out("%s  %s\n" % (C.when(t) if t is not None else "-", C.shown(line)))
+
+
 def r_cron(d, a):
     C = _cron()
     tab = C.CRON
@@ -319,16 +326,19 @@ def r_cron(d, a):
     if not a or a == ["list"]:
         if tab.waits:
             d.out(C.WAITS + "\n")
-        for spec, _cmd, line in tab.lines:
-            t = tab.next_of(spec)
-            d.out("%s  %s\n" % (C.when(t) if t is not None else "-", line))
+            for _spec, _cmd, line in tab.waits:
+                d.out("not running  %s\n" % C.shown(line))
+        _cron_lines(d, C, tab)
         return 0
     if a == ["reload"]:
         n, passed = tab.reload()
         for num, line in tab.passed:
-            d.err("cron", "line %d passed over: %s" % (num, line))
+            d.err("cron", "line %d passed over: %s" % (num, C.shown(line)))
+        _cron_lines(d, C, tab)
         d.out("%d line%s\n" % (n, "" if n == 1 else "s"))
-        return 1 if passed else 0
+        if not tab.kept:
+            d.out((C.UNTOLD if n else C.UNCLEARED) + "\n")
+        return 1 if passed or not tab.kept else 0
     return _usage(d, "cron", "[list] | reload")
 
 

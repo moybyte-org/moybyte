@@ -58,7 +58,9 @@ NAME = "crontab"                # in the system folder
 NOT_RUN = _L.NOT_RUN             # the process table's (moy_proc_exit.h)
 POLL_MS = 20                    # how often a parked job is looked at
 WATCH_MS = 60000                # how often an unsynced clock is looked at
-WAITS = "crontab: new or changed since it was read. `cron reload` runs its lines"
+WAITS = "crontab: changed. Nothing in it runs. Read the lines below, then type `cron reload` to run them."
+UNTOLD = "These lines run until the next restart. This console's memory didn't take your yes."
+UNCLEARED = "This console's memory didn't take that: a crontab you said yes to before still counts as read."
 YEARS = 5                       # how far ahead a line's next minute is looked for
 
 TOLD = "told"                   # in NVS `moy_cron`: the crontab the person said yes to
@@ -88,22 +90,36 @@ def _digest(text):
 
 def told(text):
     """Whether the person had this very crontab read (`tell`)."""
-    nvs = _nvs()
-    if nvs is None:
-        return True
     b = bytearray(16)
     try:
+        nvs = _nvs()
+        if nvs is None:
+            return True
         return nvs.get_blob(TOLD, b) == 16 and bytes(b) == _digest(text)
     except OSError:
         return False
 
 
 def tell(text):
-    """`text` is the crontab the person had read."""
-    nvs = _nvs()
-    if nvs is not None and not told(text):
+    """`text` is the crontab the person had read: whether that is kept."""
+    if told(text):
+        return True
+    try:
+        nvs = _nvs()
         nvs.set_blob(TOLD, _digest(text))
         nvs.commit()
+    except OSError as exc:
+        _log("WARNING", SHELL, "crontab: the yes was not kept: %s" % (exc,))
+        return False
+    return True
+
+
+def shown(line):
+    """`line`, which anybody may have written to the card, for a screen: a
+    control character in it moves no cursor and hides nothing."""
+    return "".join("?" if ord(c) < 32 or 127 <= ord(c) < 160 or 0x200b <= ord(c) <= 0x200f
+                   or 0x2028 <= ord(c) <= 0x202e or 0x2060 <= ord(c) <= 0x206f or ord(c) == 0xfeff
+                   else c for c in line.replace("\t", " "))
 
 
 def _log(level, pid, text):
@@ -349,7 +365,8 @@ class Cron:
         self.ws = None
         self.lines = []             # [(spec, command, line)]
         self.passed = []            # [(number, line)] the reader passed over
-        self.waits = False          # a start found another than the person had read
+        self.waits = []             # the lines a start found in another than the person had read
+        self.kept = True            # whether the person's yes is (`tell`)
         self.wid = None             # the crontab's alarm
         self.due_at = None          # its Unix seconds
         self.watch = None           # the unsynced clock's wake
@@ -390,15 +407,18 @@ class Cron:
     def reload(self, by_hand=True):
         """Read the crontab again and arm its next minute: (lines, passed
         over). A start's (`by_hand` False) arms the one the person had read
-        alone (`waits`)."""
+        alone, and says that another waits (`waits`)."""
         text = self._read() if self.ws is not None else None
         self.lines, self.passed = parse(text or "")
-        self.waits = False
-        if self.lines and by_hand:
-            tell(text)
+        self.waits, self.kept = [], True
+        if by_hand:
+            self.kept = tell(text or "")        # none of it, too: the one before is no longer it
         elif self.lines and not told(text):
-            self.lines, self.waits = [], True
+            self.lines, self.waits = [], self.lines
             _log("WARNING", SHELL, WAITS)
+            notices = getattr(self.ws, "notices", None)
+            if notices is not None and self.ws.notice_up is None:
+                notices.notice("Your timed jobs are waiting", "Type `cron` in the Terminal.", "warn")
         for n, line in self.passed:
             _log("WARNING", SHELL, "crontab:%d: passed over: %s" % (n, line))
         self.arm()

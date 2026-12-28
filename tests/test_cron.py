@@ -98,6 +98,10 @@ class _WS:
         (root / "sd" / "moybyte" / "files").mkdir(parents=True)
         self.carts_root = str(root / "sd" / "moybyte" / "carts")
         self.system = root / "sd" / "moybyte" / "system"
+        self.told, self.notice_up, self.notices = [], None, self
+
+    def notice(self, *said):
+        self.told.append(said)
 
 
 # -- the crontab's reader ------------------------------------------------------------
@@ -336,7 +340,7 @@ def test_the_shell_s_at_and_cron(monkeypatch, tmp_path):
     (ws.system / "crontab").write_text("15 10 * * * echo a\nnope\n")
     io.got = {1: b"", 2: b""}
     assert sh_roles.r_cron(d, ["reload"]) == 1
-    assert io.got[1] == b"1 line\n" and b"line 2 passed over: nope" in io.got[2]
+    assert io.got[1].endswith(b"  15 10 * * * echo a\n1 line\n") and b"line 2 passed over: nope" in io.got[2]
     io.got[1] = b""
     assert sh_roles.r_cron(d, []) == 0
     assert io.got[1] == b"2026-11-08 10:15  15 10 * * * echo a\n"
@@ -453,15 +457,58 @@ def test_a_start_runs_no_crontab_the_person_had_not_read(monkeypatch, tmp_path):
     def start(text):
         f.write_text(text)
         C.boot(ws)
-        return len(tab.lines), tab.waits, tab.wid is not None
+        return len(tab.lines), len(tab.waits), tab.wid is not None
     one = "0 10 * * * echo one\n"
-    assert start("# nothing yet\n") == (0, False, False)
-    assert start(one) == (0, True, False)
-    assert sh_roles.r_cron(door, []) == 0 and said == [C.WAITS + "\n"]
+    evil = one + "0 11 * * * python evil.py \x1b[1A\x1b[2K\u202eok\n"
+    assert start("# nothing yet\n") == (0, 0, False) and ws.told == []
+    assert start(one) == (0, 1, False)
+    assert ws.told == [("Your timed jobs are waiting", "Type `cron` in the Terminal.", "warn")]
+    assert sh_roles.r_cron(door, []) == 0
+    assert said == [C.WAITS + "\n", "not running  0 10 * * * echo one\n"]
+    said.clear()
     assert sh_roles.r_cron(door, ["reload"]) == 0 and len(tab.lines) == 1 and not tab.waits
-    assert start(one) == (1, False, True)
-    assert start(one + "0 11 * * * python evil.py\n") == (0, True, False)
-    assert start(one) == (1, False, True), "the one that was read runs on"
+    assert said[0].endswith("  0 10 * * * echo one\n") and said[1:] == ["1 line\n"]
+    assert start(one) == (1, 0, True)
+    # another's line: read before the yes, and after it, with nothing in it that hides it
+    assert start(evil) == (0, 2, False)
+    for args in ([], ["reload"]):
+        said.clear()
+        assert sh_roles.r_cron(door, args) == 0
+        assert any("0 11 * * * python evil.py ?[1A?[2K?ok\n" in t for t in said), said
+    assert start(one) == (0, 1, False), "the yes is the last one's alone"
+    # a crontab emptied by hand is no yes to the one before it
+    for empty in ("# off\n", None):
+        f.write_text(one)
+        sh_roles.r_cron(door, ["reload"])
+        f.unlink() if empty is None else f.write_text(empty)
+        assert sh_roles.r_cron(door, ["reload"]) == 0
+        assert start(one) == (0, 1, False), empty
+
+
+def test_a_yes_the_flash_refuses_runs_the_lines_and_says_until_when(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from runtime import sh_roles
+    _Clock(monkeypatch, _at(2026, 11, 8, 9, 0))
+    monkeypatch.setattr(_NVS, "kept", {})
+    ws, said = _WS(tmp_path), []
+    door = SimpleNamespace(ws=ws, out=said.append, err=lambda *a: said.append(a))
+    f = ws.system / "crontab"
+
+    def full(*_a):
+        raise OSError(-0x1105)
+    for at in ("set_blob", "commit", "__init__"):
+        with monkeypatch.context() as m:
+            m.setitem(sys.modules, "esp32", SimpleNamespace(NVS=_NVS))
+            m.setattr(_NVS, at, full)
+            tab = C.Cron()
+            m.setattr(C, "CRON", tab)
+            f.write_text("0 10 * * * echo one\n")
+            said.clear()
+            assert sh_roles.r_cron(door, ["reload"]) == 1
+            assert len(tab.lines) == 1 and tab.wid is not None and said[-1] == C.UNTOLD + "\n", at
+            f.write_text("")
+            _NVS.kept.clear()
+            assert sh_roles.r_cron(door, ["reload"]) == 1 and said[-1] == C.UNCLEARED + "\n"
 
 
 VM = r'''
@@ -489,11 +536,11 @@ t = Tab()
 t.ws = E
 def go(by_hand):
     t.reload(by_hand)
-    print(len(t.lines), t.waits)
+    print(len(t.lines), [cron.shown(l[2]) for l in t.waits])
 go(False)
 go(True)
 go(False)
-text[0] += "# \u0161\n0 11 * * * echo two\n"
+text[0] += "# \u0161\n0 11 * * * echo t\x1bwo\n"
 go(False)
 '''
 
@@ -505,4 +552,6 @@ def test_the_person_s_yes_to_a_crontab_on_the_boards_vm():
     out = subprocess.run([exe, "-c", VM.replace("@RUNTIME@", repr(runtime_tree()))],
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stdout + out.stderr
-    assert out.stdout.splitlines() == ["0 True", "1 False", "1 False", "0 True"], out.stdout
+    assert out.stdout.splitlines() == [
+        "0 ['0 10 * * * echo one']", "1 []", "1 []",
+        "0 ['0 10 * * * echo one', '0 11 * * * echo t?wo']"], out.stdout

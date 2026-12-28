@@ -243,6 +243,9 @@ What holds less than a reader would assume. Each is how the code stands.
 - **"Run its own machine code" on a P4 covers a wasm cart's unsigned AOT
   too.** `FULL_ACCESS_LINES` gives `full_access` the P4 line whatever the
   tier, but an unsigned AOT module is not confined the way an ELF is.
+- **The yes to a crontab covers its lines, not what they run.** A line that
+  names a script runs whatever that file holds then; and a card somebody else
+  writes also holds `system/authorized_keys`, the other way to a shell.
 - **A consent record outlives a cart folder deleted by hand.** The record
   is the app id's, in `system/settings` (`app_perms.py`, `Consent`), and
   only a delete through the shell forgets it (`cart_manager.py`, `pkg`): a
