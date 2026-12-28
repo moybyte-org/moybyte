@@ -2927,6 +2927,7 @@ static const moy_path_glyph_t PF_INTER_BOOK_RECS[224] = {
     {1145, 16708},
 };
 
+#ifndef CONFIG_IDF_TARGET_ESP32S3
 static const uint8_t PF_DAY_DATA[] = {
     0, 2, 6, 14, 55, 35, 3, 53, 51, 21, 3, 34, 38, 53, 53, 52,
     54, 51, 50, 22, 21, 21, 20, 6, 184, 56, 41, 136, 68, 43, 38, 38,
@@ -4108,7 +4109,9 @@ static const moy_path_glyph_t PF_DAY_RECS[224] = {
     {600, 15027},
     {524, 15124},
 };
+#endif
 
+#ifndef CONFIG_IDF_TARGET_ESP32S3
 static const uint8_t PF_DAY_BOOK_DATA[] = {
     0, 2, 6, 14, 55, 35, 3, 53, 51, 21, 3, 34, 38, 53, 53, 52,
     54, 51, 50, 22, 21, 21, 20, 6, 162, 40, 24, 88, 44, 31, 30, 30,
@@ -5292,13 +5295,22 @@ static const moy_path_glyph_t PF_DAY_BOOK_RECS[224] = {
     {580, 15060},
     {499, 15157},
 };
+#endif
 
 const moy_path_face_t moy_path_ui[MOY_PATH_FACES - MOY_PATH_FIGURES] = {
     {2048, 1984, -494, PF_FIGURES_RECS, PF_FIGURES_DATA, PF_FIGURES_KERN_AT, PF_FIGURES_KERN_B, PF_FIGURES_KERN_DX},
     {2048, 1984, -494, PF_INTER_RECS, PF_INTER_DATA, NULL, NULL, NULL},
     {2048, 1984, -494, PF_INTER_BOOK_RECS, PF_INTER_BOOK_DATA, NULL, NULL, NULL},
+#ifndef CONFIG_IDF_TARGET_ESP32S3
     {1000, 1025, -275, PF_DAY_RECS, PF_DAY_DATA, NULL, NULL, NULL},
+#else
+    {0, 0, 0, NULL, NULL, NULL, NULL, NULL},
+#endif
+#ifndef CONFIG_IDF_TARGET_ESP32S3
     {1000, 1025, -275, PF_DAY_BOOK_RECS, PF_DAY_BOOK_DATA, NULL, NULL, NULL},
+#else
+    {0, 0, 0, NULL, NULL, NULL, NULL, NULL},
+#endif
 };
 
 #endif
