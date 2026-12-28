@@ -55,6 +55,7 @@ local STATE = {
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
     talkers = ui.model { key = "id", id = "", name = "", on = false }, talker = "-",
+    news = "",                      -- how much the home has that Setup was never asked about
     -- arranging
     at = ui.opt(""), undone = false, adding = "", few = false,
     -- the console's apps and games
@@ -1573,7 +1574,8 @@ end
 local function keep_things()
     local out = {}
     for _, row in ipairs(FOUND) do
-        out[#out + 1] = { id = row.id, name = row.name, kind = row.kind, room = row.room, off = off[row.id] or false }
+        out[#out + 1] = { id = row.id, name = row.name, kind = row.kind, room = row.room,
+                          off = off[row.id] or false, late = row.late }
     end
     prefs.set("things", out)
 end
@@ -1591,10 +1593,37 @@ local function connect()
                           talker = type(talker) == "string" and talker or nil })
 end
 
-function home_now() return { rooms = have.rooms, lights = lights, word = s.word, shown = s } end     -- for the tests
+function home_now() return { rooms = have.rooms, lights = lights, word = s.word, sky = have.sky, shown = s } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
     return ("%s, %s; %s, %s ms"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0)
+end
+
+-- What was chosen the last time, by its id, `n` its place.
+local function kept_things()
+    local out = {}
+    for i, t in ipairs(type(prefs.get("things")) == "table" and prefs.get("things") or {}) do
+        if type(t.id) == "string" then t.n, out[t.id] = i, t end
+    end
+    return out
+end
+
+-- What came into the home since: the gear's page says so on Setup's row, which then begins at what
+-- was found. Nothing of it shows before the person says so.
+local news, asked_by = nil, nil         -- the list with something new in it; the source being asked
+local function ask_news()
+    if not src or src.link ~= "ok" or asked_by == src then return end
+    asked_by = src
+    src:look(function(list)
+        asked_by = nil
+        if not list then return end
+        local kept, fresh = kept_things(), {}
+        for _, it in ipairs(list) do        -- (a group of lamps is offered with them, not for itself)
+            if not kept[it.id] and it.kind ~= "talker" and it.kind ~= "damp" and not it.many then fresh[#fresh + 1] = it end
+        end
+        news = #fresh > 0 and list or nil
+        s.news = #fresh == 0 and "" or #fresh == 1 and "1 new thing" or #fresh .. " new things"     -- (a longer word is left out of a small glass)
+    end)
 end
 
 local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning" }
@@ -1606,13 +1635,16 @@ local function looked(list, why)
             or "No answer from " .. s.address
         return
     end
-    local rows, talkers, before = {}, { { id = "-", name = "Nobody" } }, {}
-    for _, t in ipairs(type(prefs.get("things")) == "table" and prefs.get("things") or {}) do before[t.id] = t end
+    local rows, talkers, before, top = {}, { { id = "-", name = "Nobody" } }, kept_things(), 0
     FOUND, s.talker = {}, "-"
-    for _, it in ipairs(list) do                    -- what the person said the last time
+    local again = next(before) ~= nil
+    for i, it in ipairs(list) do                    -- what the person said the last time
         local t = before[it.id]
-        if t then it.room = t.room or it.room elseif it.many then off[it.id] = true end
+        if t then it.room, it.late = t.room or it.room, t.late else it.late = again or nil end
+        if not t and it.many then off[it.id] = true end
+        it.n = t and t.n or 100000 + i
     end
+    table.sort(list, function(a, b) return a.n < b.n end)       -- what is new after all that has its place
     local known = {}
     rooms_of(list, known)
     for _, it in ipairs(list) do
@@ -1622,11 +1654,14 @@ local function looked(list, why)
         else
             FOUND[#FOUND + 1] = it
             if it.kind == "lamp" then it.room = it.room or lamp_room(it.name, known) end
-            rows[it.kind == "damp" and 0 or #rows + 1] = { id = it.id, name = it.name, on = not off[it.id],
-                                                           what = it.room and "Light, " .. it.room or WHAT[it.kind] }
+            if it.kind ~= "damp" then               -- a humidity comes with its room
+                local fresh = again and not before[it.id] and not it.many
+                if fresh then top = top + 1 end     -- to be seen first
+                table.insert(rows, fresh and top or #rows + 1, { id = it.id, name = it.name, on = not off[it.id],
+                    what = (fresh and "New: " or "") .. (it.kind == "lamp" and "Light, " .. it.room or WHAT[it.kind]) })
+            end
         end
     end
-    rows[0] = nil                                   -- a humidity comes with its room
     s.found:set(rows)
     for _, t in ipairs(talkers) do t.on = t.id == s.talker end
     s.talkers:set(talkers)
@@ -1694,6 +1729,7 @@ end, { takes = "row" })
 ui.action("found_done", "Make my home", function()
     prefs.set("talker", s.talker ~= "-" and s.talker or false)
     keep_things()
+    news, s.news = nil, ""
     begin(FOUND)
     connect()
     s.link = "start"
@@ -1762,8 +1798,12 @@ ui.action("again_open", "Setup", function()
     s.trouble, open_page = "", nil
     ui.pop()
     ui.push("setup")
+    if news then looked(news) end
 end, { icon = "settings" })
-ui.action("more", "Settings", function() open("more") end, { icon = "settings" })
+ui.action("more", "Settings", function()
+    open("more")
+    ask_news()
+end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
 ui.page("more", function()
     ui.split({ dir = "col", sizes = { 5 * math.max(BAR, ROW) + 2 * PAD, BAR, "1*" }, gap = GAP, pad = GAP }, function()
@@ -1771,7 +1811,7 @@ ui.page("more", function()
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             if set_theme then ui.link("dress", { label = "Look", icon = "brush" }) end
             ui.link("night", { label = "Night clock", icon = "sleep" })
-            ui.link("again_open", { label = "Setup", icon = "settings" })
+            ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
             ui.toggle("comes", { label = "Come back after 10 minutes", icon = "home", on = "comes_is" })
         end)
         keys(1, function() ui.button("more_close") end)

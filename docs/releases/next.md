@@ -56,3 +56,4 @@ lead: Children make games with picture blocks on every console, the touch contro
 - In Editor Junior, a thing that walks by itself on a wide level turns round at the edge of each screen, not at the end of the level.
 - Boards with the newer ESP32-P4 chip (v3) have no Moybyte to install yet. The website now says so before it writes anything.
 - A console's browser page needs the internet the first time a browser opens it, unless Works offline is on.
+- Moy Home needs a Home Assistant server and a token typed in once, best from a user made for this screen that is no administrator; a small console closes it when you open Paint, and an assistant you let it ask does whatever your Home Assistant allows.
