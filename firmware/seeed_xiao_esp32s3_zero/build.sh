@@ -88,6 +88,10 @@ moybyte_patch_stack_margin
 # DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
 # DECLINED moybyte_patch_fatfs_names -- no FAT name, for that reason.
 # DECLINED moybyte_patch_fatfs_move -- no FAT rename, for that reason.
+# DECLINED moybyte_patch_fatfs_loop -- no FAT folder, for that reason.
+# A folder that will not read to its end raises: every board takes it
+# (tools/patch_listing_error.py).
+moybyte_patch_listing_error
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache

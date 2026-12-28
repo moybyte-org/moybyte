@@ -3319,6 +3319,8 @@ _KEYED = (
     ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
     ("patch_fatfs_names", lambda: _fatfs_names_stock(), ("MARKER",)),
     ("patch_fatfs_move", lambda: _gc_stock_of("patch_fatfs_move"), ("MARKER",)),
+    ("patch_fatfs_loop", lambda: _gc_stock_of("patch_fatfs_loop"), ("MARKER",)),
+    ("patch_listing_error", lambda: _gc_stock_of("patch_listing_error"), ("MARKER",)),
     ("patch_socket_wait", lambda: _gc_stock_of("patch_socket_wait"), ("MARKER",)),
 )
 

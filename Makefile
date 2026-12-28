@@ -323,6 +323,12 @@ host-mpy-cross:
 # A FAT rename the power cuts is finished at the next mount, as on every board
 # with a card (tools/patch_fatfs_move.py).
 	@$(PYTHON) tools/patch_fatfs_move.py $(UNIX_MP_SRC)
+# A damaged FAT folder ends with an error, as on every board with a card
+# (tools/patch_fatfs_loop.py).
+	@$(PYTHON) tools/patch_fatfs_loop.py $(UNIX_MP_SRC)
+# A folder that will not read to its end raises, as on every board
+# (tools/patch_listing_error.py).
+	@$(PYTHON) tools/patch_listing_error.py $(UNIX_MP_SRC)
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)

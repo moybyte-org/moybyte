@@ -737,6 +737,24 @@ moybyte_patch_fatfs_move() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_move.py" "${MPY_DIR}" || exit 1
 }
 
+# A FAT folder whose cluster chain comes round on itself (a damaged card) ends
+# with an error, where FatFS reads it until the folder has its greatest size
+# with the card's volume held. tools/patch_fatfs_loop.py is the patch;
+# all-or-nothing, idempotent. Every board that carries FAT takes it.
+moybyte_patch_fatfs_loop() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_loop.py" "${MPY_DIR}" || exit 1
+}
+
+# os.listdir of a FAT folder that will not read to its end raises,
+# where MicroPython ends the listing as if the folder held no more.
+# tools/patch_listing_error.py is the patch; all-or-nothing, idempotent. Every
+# board takes it.
+moybyte_patch_listing_error() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_listing_error.py" "${MPY_DIR}" || exit 1
+}
+
 # A native function raises where bytecode raises, and names its line: a cart
 # function that reads an unbound local (a global it forgot to declare) raises
 # NameError instead of faulting the board on a NULL object, and an error in

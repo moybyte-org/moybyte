@@ -1860,7 +1860,12 @@ static int collect(void *ctx, const char *name, size_t n, int is_dir,
     return lst_add(l, name, n, is_dir, 0);
 }
 
-static void rmtree(const char *path, int depth) {
+// A damaged card can hold a folder that has itself below it, so the walk stops
+// TREE_DEPTH down and after TREE_FOLDERS folders, which no cart comes near.
+#define TREE_DEPTH 16
+#define TREE_FOLDERS 1024
+
+static void rmtree(const char *path, int depth, int *folders) {
     arena_t a;
     memset(&a, 0, sizeof a);
     lst_t l = { &a, NULL, 0, 0 };
@@ -1875,8 +1880,9 @@ static void rmtree(const char *path, int depth) {
             if (p == NULL) {
                 break;
             }
-            if (l.e[i].dir && depth < 16) {
-                rmtree(p, depth + 1);
+            if (l.e[i].dir && depth < TREE_DEPTH && *folders > 0) {
+                --*folders;
+                rmtree(p, depth + 1, folders);
             } else {
                 moy_fs_remove(p);
             }
@@ -1894,7 +1900,8 @@ void moy_cat_rmtree(const char *path) {
     if (moy_pmem_forget != NULL) {
         moy_pmem_forget(path);      // a cart's logged pmem goes with its folder
     }
-    rmtree(path, 0);
+    int folders = TREE_FOLDERS;
+    rmtree(path, 0, &folders);
 }
 
 static int copy_file(const char *src, const char *dst) {
