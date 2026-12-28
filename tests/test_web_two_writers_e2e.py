@@ -168,3 +168,68 @@ def test_a_page_s_edit_is_unsaved_until_the_board_has_it(tty_exe, tmp_path, shor
     assert typed["unsaved"] is True, "the page calls it saved before the board has it"
     assert landed["at"] > ran["at"]
     assert after != before and len(after) == len(before) + 1 and "#" in after, out[-2000:]
+
+
+def test_a_page_that_slept_through_a_deletion_leaves_the_new_game_of_that_name_alone(tty_exe, tmp_path, short):
+    """The board deletes the cart the page's Editor has open, and another
+    takes its folder, all while nothing passes between the two
+    (native/moy_store/moy_gone.h): what the page still had to send is refused,
+    it is said, and the page has the new cart."""
+    import test_web_term_e2e as T
+    from runtime import moy_carts
+    host = T._board(tty_exe, short)
+    server, base = T._serve(tmp_path, host.port)
+    folder = host.tree / "sd" / "moybyte" / "carts" / HELD
+    ran, done = {}, threading.Event()
+    new = "def update():\n    pass\n\n\ndef draw():\n    cls(3)\n"
+
+    def swap():
+        while not done.is_set():
+            at = len(host.log())
+            host.say("opens")
+            if host.wait_line("OPENS", at).split()[1:]:
+                break
+            time.sleep(0.25)
+        os.kill(host.proc.pid, signal.SIGSTOP)
+        done.wait(FROZEN_S)
+        ran["list"] = (folder.parent.parent / "deleted.json").exists()
+        moy_carts.delete({"path": str(folder)})
+        folder.mkdir()
+        (folder / "main.py").write_text(new)
+        (folder / "manifest.json").write_text(json.dumps(
+            {"title": "Second Game", "id": HELD[:-4], "main": "main.py", "runtime": "python"}))
+        os.kill(host.proc.pid, signal.SIGCONT)
+
+    look = "window.__moyState().then(s => '%s ' + JSON.stringify({screen: s.screen, notice: s.notice_up}))"
+    t = threading.Thread(target=swap, daemon=True)
+    try:
+        t.start()
+        out, js = web_e2e.run(
+            tmp_path, "slept", "?dev=1&desktop=1" + T._qr_fragment(host),
+            [{"waitFor": LIVE, "timeout": 60000},
+             {"js": "window.__moySaid = [], WORKER.addEventListener('message', (e) => { "
+                    "if (e.data && e.data.t === 'imported') window.__moySaid.push(e.data.s); }), 1"},
+             {"js": "window.__moyEdited = null, WORKER.postMessage({t: 'edit', cart: %s, "
+                    "tab: 'code'}), 1" % json.dumps(HELD)},
+             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
+             {"wait": 6500},
+             {"js": "document.getElementById('cv').focus(), 1"},
+             {"key": "#"}, {"wait": 5000},
+             {"waitFor": "window.__moySaid.length > 0", "timeout": 60000},
+             {"js": "'SAID ' + JSON.stringify(window.__moySaid)"},
+             {"wait": 6000}, {"js": look % "GONE"}, {"shot": "gone"}]
+            + _edit(HELD, "NEW"),
+            base, tmp_path / "chrome", boot_ms=60000)
+        t.join(FROZEN_S + 5)
+        after = {p.name: p.read_text() for p in folder.iterdir() if p.is_file()}
+    finally:
+        done.set()
+        t.join(5)
+        server.terminate()
+        host.end()
+    assert ran["list"], "the page's pull made the board's list"
+    assert after["main.py"] == new and "Second Game" in after["manifest.json"], out[-2000:]
+    said = T._tagged(js, "SAID")
+    assert len(said) == 1 and "the console deleted that game" in said[0], said
+    print("GONE", T._tagged(js, "GONE"))
+    assert T._tagged(js, "NEW")["edited"].startswith("editing Second Game"), (js, out[-2000:])
