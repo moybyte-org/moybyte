@@ -162,6 +162,12 @@ def test_what_is_saved_meanwhile_is_kept(store, monkeypatch, who, when, had):
     monkeypatch.setattr(backups_ui, "SLICE_MS", 10 ** 6)
     if when == "asks":
         _press(ws, "all_of_it")
+        for _ in range(3000):               # looked at again, and asked about again
+            _frames(ws, 1)
+            if _s(ws, "view") != "busy":
+                break
+        if _s(ws, "view") == "found":
+            _press(ws, "all_of_it")
     _until(ws, "list")
     assert _held(path) == NEWS or NEWS in _kept(ws, rel), _s(ws, "said")
     for _ in range(3):
@@ -230,3 +236,23 @@ def test_a_page_long_without_a_turn_stops_its_restore(store, monkeypatch):
     _frames(ws, 1)
     assert not page.busy() and _s(ws, "said") == backups_ui.AWAY
     assert _s(ws, "half").endswith(" stopped early. Nothing was changed.")
+
+
+def test_a_game_opened_while_the_page_asks_brings_the_question_back(store):
+    """What the person said yes to was looked up before it: the page looks
+    again, says what it found and asks again."""
+    ws, rel = store, WHO["game"][1]
+    path = Path(ws.carts_root).parent / rel
+    path.unlink()
+    _open_named(ws, "z.zip")
+    _until(ws, "found")
+    title, first = _s(ws, "title"), _page(ws).job
+    ws.consent.made("me.game")
+    _game(ws, rel)
+    _press(ws, "all_of_it")
+    assert first._f is None or first._f.closed, "the first look's archive is still open"
+    _until(ws, "found")
+    assert _s(ws, "title") == title and path.read_bytes() == NEWS and not _kept(ws, rel)
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored." and NEWS in _kept(ws, rel)

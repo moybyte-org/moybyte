@@ -277,7 +277,8 @@ def _put(only):
         fill(OPEN % held)
         return
     if page.was_opened():                   # a game since the look: its save is no part of it
-        _open(page.name, s.title, {"only": only})
+        page.stop()
+        _open(page.name, s.title)
         return
     page.put(only)
     s.title, s.view, s.copying, s.did, s.pct = "Restoring", "busy", True, "Restored", 0
