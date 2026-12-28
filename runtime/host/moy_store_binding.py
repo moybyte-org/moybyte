@@ -98,6 +98,7 @@ _SIGS = (
     ("moy_shelf_record", [_P, _PB], c.c_int),
     ("moy_shelf_without", [_P, _P, _PB], c.c_int),
     ("moy_shelf_take", [_P, _P, _P, _S], c.c_int),
+    ("moy_gone_note", [_P], None),
     ("moy_shelf_written", [_P, _P, _P, _S], c.c_int),
     ("moy_shelf_remove", [_P, _P, _P, _S], c.c_int),
     ("moy_shelf_find", [_P, _P, _P, _S], c.c_int),
@@ -634,6 +635,9 @@ def binding():
 
     def shelf_take(root, folder):
         return _out(_lib().moy_shelf_take, _path(root), folder.encode())
+
+    def shelf_gone(cart):
+        _lib().moy_gone_note(_path(cart))
 
     def shelf_written(root, folder):
         return _out(_lib().moy_shelf_written, _path(root), folder.encode())

@@ -117,6 +117,9 @@
 // (moy_sync_watch.py's `theirs`). A root that is there and will not list
 // answers 503, never an empty store.
 //
+// The carts' pull says "%deleted" first: the console's list of deleted carts
+// (moy_gone.h), whose number the page's batches carry as "at".
+//
 // THE MEDIA ROUTE carries what the pull cannot: a song's bytes, for the
 // Music a board-served page plays in the browser. `GET /media` answers the
 // files root's music folder as {"<name>": size} for its MP3s; `GET
@@ -176,6 +179,7 @@
 #include "moy_sb.h"
 #include "moy_codec.h"
 #include "moy_fs.h"
+#include "moy_gone.h"
 #include "moy_json.h"
 #include "moy_net.h"
 #pragma weak moy_gpio_pins
@@ -1450,6 +1454,8 @@ static int defers_all(void) {
     return 0;
 }
 
+static int deleted(out_t *o);
+
 // A store root's listing for `pack`: 1, an absent root's empty with `*ix` NULL,
 // or 0 with l->rc where it is there and will not list, which no page may take
 // for an empty store.
@@ -1462,7 +1468,7 @@ static int root_lists(const char *root, names_t *l, const char ***ix) {
 static void pack(out_t *o, const char *root, const char *kinds, int bytes, names_t *l,
                  const char **ix) {
     body(o, "{", 1);
-    int first = 1;
+    int first = root != W->carts || !deleted(o);
     walk_t *w = moy_store_alloc(sizeof(walk_t));
     if (w != NULL) {
         w->bytes = bytes;
@@ -1913,6 +1919,7 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         .shelf_cap = sizeof(shelf),
         .apps = W->has_apps ? W->apps : NULL,
         .spend = 1,                 // the request's own buffer, opened in place
+        .at = batch.at[0] ? batch.at : NULL,
         #if MOY_WEB_SIDES
         .held = board_held,
         #endif
@@ -1936,7 +1943,7 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         printf("SYNC %u applied, %u refused: %s\n", (unsigned)r.applied,
                (unsigned)r.refused, r.err[0].why);
     }
-    char doc[64 + MOY_SYNC_ERRS * 56];
+    char doc[80 + MOY_SYNC_ERRS * 56];
     int k = snprintf(doc, sizeof(doc), "{\"ok\": %u, \"err\": [",
                      (unsigned)r.applied);
     for (uint32_t i = 0; i < r.nerr && (size_t)k < sizeof(doc); i++) {
@@ -1944,10 +1951,28 @@ static int sync_post(out_t *o, const char *b, size_t n) {
                       i ? ", " : "", (unsigned)r.err[i].index, r.err[i].why);
     }
     if ((size_t)k < sizeof(doc)) {
-        snprintf(doc + k, sizeof(doc) - (size_t)k, "]}");
+        k += snprintf(doc + k, sizeof(doc) - (size_t)k, r.at ? "], \"at\": %u}" : "]}", (unsigned)r.at);
     }
     json(o, 200, doc);
     return 1;
+}
+
+// The carts' pull starts with the list of the deleted, read before the first
+// of the carts (made where this store has none that reads).
+static int deleted(out_t *o) {
+    moy_gone_t g;
+    uint8_t id[8];
+    int rc = moy_gone_read(W->carts, &g);
+    if (rc != 0) {
+        moy_seal_random(id, sizeof id);
+        rc = moy_gone_new(W->carts, id) == 0 ? moy_gone_read(W->carts, &g) : rc;
+    }
+    if (rc == 0) {
+        body(o, "\"%deleted\": ", 12);
+        body(o, g.b.p, g.b.n);
+        moy_buf_free(&g.b);
+    }
+    return rc == 0;
 }
 
 static void pull(out_t *o, const char *root, const char *kinds, int bytes) {

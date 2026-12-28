@@ -208,13 +208,14 @@ size_t moy_http_head(char *out, size_t cap, int status, const char *ctype,
 
 // -- the sync batch's envelope -----------------------------------------------
 
-// The three fields a batch carries, each a span of the body's JSON (NULL when
+// The fields a batch carries, each a span of the body's JSON (NULL when
 // the object has no such member; the LAST member by a name wins, as json.loads
 // keeps it).
 typedef struct {
     const char *v, *v_end;
     const char *root, *root_end;
     const char *ops, *ops_end;
+    const char *at, *at_end;
 } moy_sync_env_t;
 
 enum {
@@ -248,9 +249,13 @@ enum {
     MOY_SYNC_APPS = 3,
 };
 
+// `at` is how far the page has read the console's list of deleted carts
+// (moy_gone.h's THE DELETED), `<id>.<n>`: "" where it says nothing.
+#define MOY_SYNC_READ_TO 32
 typedef struct {
     int root;                       // MOY_SYNC_CARTS, _FILES, _SYSTEM or _APPS
     const char *ops, *ops_end;      // the ops array
+    char at[MOY_SYNC_READ_TO];
 } moy_sync_batch_t;
 
 // A POST /sync body read whole: OK, or BAD for anything moy_sync_decode
@@ -296,7 +301,13 @@ typedef struct {
     // An op whose path the other side holds open (the webhost's THE TWO
     // WRITERS): nonzero refuses it "open on the board". NULL: none is.
     int (*held)(int root, const char *rel, size_t n);
+    // The batch's `at`, NULL for none: a carts or an apps op for a cart deleted
+    // after it, or an `at` this store's list knows nothing of, is refused
+    // MOY_SYNC_GONE and the page reads the store again.
+    const char *at;
 } moy_sync_store_t;
+
+#define MOY_SYNC_GONE "deleted since"
 
 typedef struct {
     uint32_t applied;
@@ -304,6 +315,8 @@ typedef struct {
     int shelf;                      // a cart was born or died, or a shelf file changed;
                                     // MOY_SYNC_SHELF_FULL too when a folder did not
                                     // fit the store's `shelf`
+    uint32_t at;                    // the page's number from here on, where only its
+                                    // own deletions moved it; 0: as it was
     uint32_t nerr;                  // the refusals held below, the first MOY_SYNC_ERRS
     struct {
         uint32_t index;

@@ -17,6 +17,9 @@
 // cart is refused, an optional one's removal recorded before it goes, and
 // the first file to land in a cart folder drops the folder's line
 // (native/moy_store/moy_removed.h).
+// An op on a cart the console has deleted since the page read the store is
+// refused MOY_SYNC_GONE (moy_gone.h's THE DELETED), so a page that slept
+// writes nothing into the cart that took the name.
 // A files delete that names a place in the Trash (`trash`) is the user-files
 // layer's own move there, its history with it, and a `restore` its move back
 // (native/moy_store/moy_ufiles.h): no byte of the file crosses. Where the
@@ -32,6 +35,7 @@
 #include "moy_codec.h"
 #include "moy_files.h"
 #include "moy_fs.h"
+#include "moy_gone.h"
 #include "moy_journal.h"
 #include "moy_json.h"
 #include "moy_net.h"
@@ -62,6 +66,13 @@ typedef struct {
     char a[PATH_CAP], b[PATH_CAP];  // scratch paths: never on the VM's stack
     int fresh;                      // the op landed the first file of a cart folder
     int room;                       // the volume holds the batch's writes (fits)
+    moy_gone_t gone;          // the console's list of deleted carts (moy_shelf.h),
+    uint32_t gone_seq;              // as of this
+    int gone_have;
+    int64_t at;                     // the page's number in it, -1: none of it
+    uint32_t own_at;                // that number moved on by its own deletions alone, or 0
+    uint32_t own;                   // the number of its last deletion, and the cart
+    char own_cart[REL_BYTES + 1];
     uint32_t step, step_cart;       // the batch's journal step, and the crc of its cart
 } op_t;
 
@@ -519,9 +530,58 @@ static int trash_op(op_t *o, const char *op, const char *op_end, int in, char *o
     return 1;
 }
 
+// The console's list read again, and the page's number in it.
+static void gone_read(op_t *o) {
+    moy_buf_free(&o->gone.b);
+    o->gone_seq = moy_gone_seq();
+    o->gone_have = 1;
+    o->at = moy_gone_read(o->s->carts, &o->gone) == 0
+            ? moy_gone_at(&o->gone, o->s->at, strlen(o->s->at)) : -1;
+    if (o->at >= 0 && o->at < (int64_t)o->own_at) {
+        o->at = o->own_at;
+    }
+}
+
+// Whether the op's cart was deleted since the page read the store: a save an
+// app wrote (`apps/<id>/..`) goes by its cart's folder, `<id>.moy`.
+static int gone_since(op_t *o) {
+    if (o->s->at == NULL || (o->root != MOY_SYNC_CARTS && o->root != MOY_SYNC_APPS)) {
+        return 0;
+    }
+    if (!o->gone_have || o->gone_seq != moy_gone_seq()) {
+        gone_read(o);
+    }
+    if (o->at < 0) {
+        return 1;
+    }
+    snprintf(o->a, PATH_CAP, "%.*s%s", (int)o->seg_n[0], o->rel + o->seg[0],
+             o->root == MOY_SYNC_APPS ? ".moy" : "");
+    return moy_gone_since(&o->gone, strcmp(o->a, o->own_cart) == 0 ? (int64_t)o->own : o->at, o->a);
+}
+
+// The page deletes the cart folder `full` itself: what it writes there next is
+// its own new cart. Its number moves along where it had read all before.
+static void gone_own(op_t *o, const char *full, moy_sync_result_t *res) {
+    int next = o->gone_have && o->at >= 0 && (int64_t)o->gone.n == o->at;
+    moy_gone_note(full);
+    if (o->s->at == NULL) {
+        return;
+    }
+    gone_read(o);
+    if (o->at < 0) {
+        return;                         // no list any more: the page reads all again
+    }
+    o->own = o->gone.n;
+    memcpy(o->own_cart, o->rel + o->seg[0], o->seg_n[0]);
+    o->own_cart[o->seg_n[0]] = '\0';
+    if (next && (int64_t)o->own == o->at + 1) {
+        o->at = o->own_at = res->at = o->own;
+    }
+}
+
 // One op: 0 and *shelf, or 1 with the refusal in `out`.
 static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
-                     char *out) {
+                     char *out, moy_sync_result_t *res) {
     *shelf = 0;
     o->fresh = 0;
     if (moy_json_kind(op, op_end) != MOY_JSON_OBJ) {
@@ -540,6 +600,10 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
     }
     if (o->s->held != NULL && o->s->held(o->root, o->rel, o->rel_n)) {
         why(out, "open on the board");
+        return 1;
+    }
+    if (gone_since(o)) {
+        why(out, MOY_SYNC_GONE);
         return 1;
     }
     int dc = truthy(op, op_end, "dc");
@@ -614,8 +678,11 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         if (o->root == MOY_SYNC_APPS) {
             moy_files_settle(o->tree);
         }
-        if (o->root == MOY_SYNC_CARTS && moy_pmem_forget != NULL) {
-            moy_pmem_forget(full);      // its logged pmem goes with its folder
+        if (o->root == MOY_SYNC_CARTS) {
+            gone_own(o, full, res);
+            if (moy_pmem_forget != NULL) {
+                moy_pmem_forget(full);  // its logged pmem goes with its folder
+            }
         }
         rmtree(o, strlen(full), 0);
         *shelf = o->root == MOY_SYNC_CARTS;
@@ -850,7 +917,7 @@ void moy_sync_apply(const moy_sync_store_t *s, int root, const char *ops,
     while (moy_json_next(&it, &k, &ke, &v, &ve)) {
         int shelf = 0;
         int bad = o->dir == NULL ? (why(out, "no such store"), 1)
-                  : apply_one(o, v, ve, &shelf, out);
+                  : apply_one(o, v, ve, &shelf, out, res);
         if (bad) {
             if (res->nerr < MOY_SYNC_ERRS) {
                 res->err[res->nerr].index = i;
@@ -873,5 +940,6 @@ void moy_sync_apply(const moy_sync_store_t *s, int root, const char *ops,
         }
         i++;
     }
+    moy_buf_free(&o->gone.b);
     moy_store_free(o, sizeof(op_t));
 }

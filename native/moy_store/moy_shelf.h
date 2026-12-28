@@ -30,6 +30,8 @@
 #define MOY_SHELF_H
 
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 #include <stdint.h>
 
 #include "moy_fs.h"
@@ -84,5 +86,17 @@ int moy_shelf_written(const char *root, const char *folder, char *out, size_t ca
 // when the record did not hold it. 0, or the errno value of the rename out of
 // the carts folder or of the record's write.
 int moy_shelf_remove(const char *root, const char *folder, const char *text, size_t n);
+
+// `name` beside the carts folder `root` (moy_store_base._sibling_path: the
+// root up to its last '/', the root itself when it has none, `name` alone
+// when that is empty): 1, or 0 when `cap` cannot hold it.
+static inline int moy_shelf_sibling(const char *root, const char *name,
+                                    char *out, size_t cap) {
+    const char *slash = strrchr(root, '/');
+    size_t pn = slash != NULL ? (size_t)(slash - root) : strlen(root);
+    int n = pn ? snprintf(out, cap, "%.*s/%s", (int)pn, root, name)
+               : snprintf(out, cap, "%s", name);
+    return n > 0 && (size_t)n < cap;
+}
 
 #endif // MOY_SHELF_H

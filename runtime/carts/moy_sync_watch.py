@@ -30,7 +30,7 @@ try:
 except ImportError:  # pragma: no cover - host package lane
     from runtime.net_binding import encode_batch
 from moy_store_base import missing, store_path, FILE_KIND_DIRS
-from moy_sync import (BATCH_BUDGET, BIG, BINARY_FILES, BINARY_PART, BINARY_SUFFIXES,
+from moy_sync import (APPS_ROOT_ID, BATCH_BUDGET, BIG, BINARY_FILES, BINARY_PART, BINARY_SUFFIXES,
                       CARTS_ROOT, CARTS_ROOT_ID, FILES_ROOT_ID, PART_MAX, PROTOCOL_V,
                       WALK_DEPTH, _skip, file_folders, root_by_id)
 
@@ -321,6 +321,7 @@ class StoreWatcher:
         self.kept = []               # what changed that the wire cannot carry
         self.theirs = None if theirs is None else dict.fromkeys(theirs)
         self.blocked = []            # writes to a name of theirs, not yet said
+        self.at = ""                 # how far this side read the far one's deletions (moy_gone.h)
         self._after = []             # [unit or None, {rel: crc}, {rel waited for}]
         self._came = {}              # a sweep's new files: rel -> size, None once carried
         self.trash = None            # the Trash's moves (trash_link.Trash)
@@ -908,9 +909,10 @@ class StoreWatcher:
         if not ops:
             return ""
         root = root_by_id(self.root_id) or CARTS_ROOT
-        if root.wire == PROTOCOL_V:
-            return encode_batch(PROTOCOL_V, None, ops)
-        return encode_batch(root.wire, root.id, ops)
+        text = encode_batch(PROTOCOL_V, None, ops) if root.wire == PROTOCOL_V else encode_batch(root.wire, root.id, ops)
+        if self.at and self.root_id in (CARTS_ROOT_ID, APPS_ROOT_ID):
+            return '{"at": "%s", %s' % (self.at, text[1:])
+        return text
 
     def _settle(self, bad, answer=None):
         """What each write of the batch in flight came to, `bad` the indices

@@ -121,19 +121,38 @@ def test_the_page_says_every_change_the_console_refused():
     worker = open(os.path.join(_RUNNER, "worker.js"), encoding="utf-8").read()
     fn = worker[worker.index("function refusedSaid("):]
     fn = fn[:fn.index("\n}\n") + 3]
-    js = ("const said = []; console.log = () => {};\n"
+    js = ("const said = []; console.log = () => {}; let storeHintAt = 0;\n"
           "const self = { postMessage: (m) => said.push(m) };\n" + fn
           + "const ask = (err) => { said.length = 0; refusedSaid(JSON.stringify({ ok: 0, err })); "
             "return said.map((m) => m.ok + ' ' + m.s); };\n"
             "process.stdout.write(JSON.stringify([\n"
             "  ask([[0, 'OSError: [Errno 5]']]), ask([[0, 'OSError: [Errno 28]'], [1, 'bad path']]),\n"
-            "  ask([[0, 'open on the board']]), ask([])]));\n")
+            "  ask([[0, 'open on the board']]), ask([]), [String(storeHintAt)],\n"
+            "  ask([[0, 'deleted since'], [1, 'deleted since']]), [String(storeHintAt > 0)]]));\n")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
-    io, full, held, none = json.loads(out.stdout)
+    io, full, held, none, quiet, gone, asks = json.loads(out.stdout)
     assert io == ["false The console could not save what you changed: 1 file was not saved "
                   "on it (OSError: [Errno 5]). Save again."]
     assert len(full) == 2 and "(bad path)" in full[0] and "storage is full: 1 file was" in full[1]
     assert len(held) == 1 and "open on the console" in held[0]
-    assert none == []
+    assert none == [] and quiet == ["0"]
+    assert len(gone) == 1 and "the console deleted that game" in gone[0] and "copy what you need" in gone[0]
+    assert asks == ["true"], "the store is read again"
     assert "refusedSaid(r.text)" in worker, "no batch's answer is read for its refusals"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_list_of_the_deleted_goes_ahead_of_every_pull_of_the_carts():
+    worker = open(os.path.join(_RUNNER, "worker.js"), encoding="utf-8").read()
+    fn = worker[worker.index("function takeDeleted("):]
+    js = (fn[:fn.index("\n}\n") + 3]
+          + "const d = { '%deleted': { id: 'a', n: 1 }, 'x.moy/main.py': 'x' };\n"
+            "process.stdout.write(JSON.stringify([takeDeleted(d), d, takeDeleted({})]));\n")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == ['{"id":"a","n":1}', {"x.moy/main.py": "x"}, ""]
+    again = worker[worker.index("async function storePull("):]
+    assert again.index("storeDeleted(takeDeleted(docs[0]))") < again.index("writePull(")
+    again = worker[worker.index('m.t === "reload"'):]
+    assert again.index("storeDeleted(went)") < again.index("writePull(")
