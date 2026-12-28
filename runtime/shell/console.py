@@ -1219,6 +1219,7 @@ class Workstation:
         # that moved since (`status_items`) is the bar's and an open menu's.
         self._status_seen = _ITEMS.gen
         self._icons_seen = None       # the bar's status icons as it last saw them (`status_stamp`)
+        self._clock_seen = None       # ...and its clock's text (`clock_text`)
         self._idle_warned = False     # the idle branch's backstop has spoken once
         # Unified top bar (Stage 1): bar_img_cache memoises tile_image(slot) per
         # kind so the SAME _SheetSprite is reused every frame -- on the device that
@@ -3970,6 +3971,11 @@ class Workstation:
             # the battery went low or on its charger, or the Wi-Fi glyph's
             # state moved, with no input: the bar shows it
             self._icons_seen = st
+            self.frame_state.dirty = True
+        t = self.bar_layer.clock_text()
+        if t is not self._clock_seen:
+            # the minute turned, with no input: the bar's clock shows it
+            self._clock_seen = t
             self.frame_state.dirty = True
         if self.frame_state.dirty:
             return True
