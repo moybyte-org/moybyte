@@ -24,6 +24,9 @@ lead: Children make games with picture blocks on every console, the touch contro
   try on: T-Deck (done with test images: two bad updates in a row, and a restart in the middle)
 - **Updating over Wi-Fi works on every board again.** v0.26 could restart on the Guition S3 while it fetched an update, and on the T-Deck the installer could miss the SD card and leave the old version in place. This version reaches both without a cable.
 
+- **The console asks before it runs a script.** Running a `.py` or `.lua` file you didn't type in Notes on this console now asks first, once, and again if the file changes. Until now an app that may read and save your documents could write such a script and run it, and a Python script can reach everything on the console. A script you edited in the browser asks once too.
+  try on: any console: copy a `.py` file into Documents and run it from Files
+
 - **A wallpaper from somebody else asks first.** A wallpaper copied onto the console, not one from Get Carts or your own, now asks before it runs, as a game does. If you use one already, the desk shows its plain backdrop until you pick it again in Appearance and say yes.
   try on: any console with a card: copy a wallpaper onto it, then pick it
 

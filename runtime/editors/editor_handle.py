@@ -144,6 +144,16 @@ def _link_at(text, col):
         i = e + 2
 
 
+_RUN_BREAK = " .,;:\t\n"          # what ends a run of typing (moy_uitree_doc.c, uit_doc_type)
+
+
+def _typed_run(put):
+    """Whether an edit that put `put` in may be a run of typing: one word and
+    the break after it, or a new line and its indent."""
+    word = put.strip(_RUN_BREAK)
+    return not any(c in word for c in _RUN_BREAK)
+
+
 class _Journal:
     """The handle as a document's journal, where a UI tree cart's text
     editor adopts it (`s.NAME.adopt(ed)`): each run the document closes is
@@ -154,7 +164,10 @@ class _Journal:
         self.h = h
 
     def record(self, op):
-        self.h.history.record(op)
+        h = self.h
+        h.history.record(op)
+        if not _typed_run(op[3]) or h.pasted(op[3]):
+            h._typed = None                  # not the person's own words
 
     def undo(self):
         return self.h.undo()
@@ -173,6 +186,7 @@ class _Journal:
         h._gen += 1
         h.ed.dirty = True
         h._mark()
+        h._keyed = True
 
 
 class EditorHandle:
@@ -184,7 +198,7 @@ class EditorHandle:
     taps X never loses a note."""
 
     def __init__(self, files, kind, name, mode, canvas, theme,
-                 clip=None, host=None, frame=None):
+                 clip=None, host=None, frame=None, typed=None):
         self._files = files          # the (kind, name)-taking Files role
         self._max = most = limit()   # the document's size cap
         self._canvas = canvas
@@ -258,6 +272,12 @@ class EditorHandle:
         # the handle's life, because its name is.
         self._runs = bool(_modes.script_runtime(self._name)) and \
             getattr(host, "ask_run", None) is not None
+        # Hears a script the person wrote here (`_vouch`): `typed(blob)`
+        # answers it, for the console's own Notes alone and a file that was
+        # empty or theirs when it opened (Player._typed_script).
+        self._typed = typed(blob if err is None else "") \
+            if typed is not None and self._runs else None
+        self._keyed = False
 
     # -- what the skin asks ---------------------------------------------------
 
@@ -288,6 +308,7 @@ class EditorHandle:
     def set_text(self, body):
         self._gen += 1
         self.ed.set_text(str(body)[:self._max])
+        self._typed = None                   # the app's words, not the person's
         self._caret_at = None
         self._mark()
 
@@ -372,6 +393,7 @@ class EditorHandle:
                 ed.take_burst()             # a key the text did not take opens no burst
             return False
         self._mark()
+        self._keyed = True
         if code in (0x0D, 0x0A) or (0x20 <= code <= 0x7E
                                     and chr(code) in _BURST_BREAK):
             self._close_burst()
@@ -415,6 +437,7 @@ class EditorHandle:
 
     def undo(self):
         self._gen += 1
+        self._typed = None                   # its history came with the file
         self._close_burst()
         if self.history.undo() is None:
             return False
@@ -423,6 +446,7 @@ class EditorHandle:
 
     def redo(self):
         self._gen += 1
+        self._typed = None
         if self.history.redo() is None:
             return False
         self._mark()
@@ -481,8 +505,15 @@ class EditorHandle:
         self._close_burst()               # a cut is its own burst edge
         return True
 
+    def pasted(self, put):
+        """Whether `put`, one word that calls something, is the clipboard's,
+        which another app may have filled: twice over, since an edit is told
+        without what it shares with the text round it."""
+        return "(" in put and put.strip() in 2 * (self.ed.paste_text() or "")
+
     def paste(self):
         self._gen += 1
+        self._typed = None
         if len(self.ed.text()) + len(self.ed.paste_text()) > self._max:
             return False
         opened = self.ed.burst_open()
@@ -525,7 +556,14 @@ class EditorHandle:
         self._edit_ms = None
         open_guard.wrote()
         self._commit_history()
+        if not soft:
+            self._vouch()
         return (True, self._badge)
+
+    def _vouch(self):
+        """The script as saved is the person's, where they typed in it."""
+        if self._typed is not None and self._keyed:
+            self._typed(self.ed.text()[:self._max])
 
     # -- running --------------------------------------------------------------
 
@@ -551,6 +589,8 @@ class EditorHandle:
             if not ok:
                 self._badge = why
                 return False
+        else:
+            self._vouch()
         self._host.ask_run(self)
         return True
 
@@ -589,6 +629,8 @@ class EditorHandle:
             self.focus(False)
         if self.dirty():
             self.save()
+        else:
+            self._vouch()
         self._held = False
         if self.held_as is not None:
             open_guard.drop(self.held_as)

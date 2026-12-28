@@ -652,9 +652,12 @@ def _carts_are_made_here():
         yield
         return
     real = app_perms.asks_first
+    own = app_perms.script_own
     app_perms.asks_first = lambda cart, rec: _FIRST_RUN[0] and real(cart, rec)
+    app_perms.script_own = lambda *a: not _FIRST_RUN[0] or own(*a)
     yield
     app_perms.asks_first = real
+    app_perms.script_own = own
 
 
 @pytest.fixture(autouse=True)

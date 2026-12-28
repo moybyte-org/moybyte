@@ -663,7 +663,7 @@ def test_a_run_that_cannot_start_badges_the_program_and_stays(tmp_path, monkeypa
     ns, drv = _open(ws)
     _act(ws, drv, "open_name", "gone.py")
     ed = ns["ed"]
-    monkeypatch.setattr(ws, "run_script", lambda kind, name: (False, "CAN'T READ IT"))
+    monkeypatch.setattr(ws, "run_script", lambda kind, name, again: (False, "CAN'T READ IT"))
     _tap(drv, _box(ws, "run"))
     assert ws.cart.get("title") == "Notes" and ns["ed"] is ed
     assert ed.badge() == "CAN'T READ IT"
