@@ -226,6 +226,11 @@ int moy_ppa_k_shift(uint16_t *px, size_t bytes, int stride, int x, int y, int w,
 #endif
 #pragma weak moy_ppa_k_shift
 
+// The run's last frame still flying onto the glass out of its canvas, landed and shown
+// (modmoy_glass.c); an image with no such glass has none.
+void moy_glass_page_land(void);
+#pragma weak moy_glass_page_land
+
 // Begin the run's frame as an app host's (moy_ui_api_host_begin): where its canvas keeps the
 // page as the last frame drew it (moy_ui_run_keeps), a scroll's frame moves those pixels and
 // draws the floor alone. Whether it is settled.
@@ -249,6 +254,9 @@ static int run_begin(const moy_canvas *c, int32_t *in, moy_ui_box_t surf, int fl
     if (r & MOY_UI_HB_DUP) {
         (void)moy_ui_api_dup(s_ctx);
         r = moy_ui_api_host_begin(s_ctx, in, surf, flags, fs, s_pf, hp);
+    }
+    if (moy_glass_page_land != NULL) {
+        moy_glass_page_land();              // what follows writes the canvas
     }
     if ((r & MOY_UI_HB_SHIFT) && !(r & MOY_UI_HB_HELD)) {
         const int32_t *m = hp + MOY_UI_HP_MOVES;

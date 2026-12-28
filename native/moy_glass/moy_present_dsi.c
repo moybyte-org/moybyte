@@ -187,6 +187,12 @@ void moy_dsi_show_landed(moy_dsi_t *d) {
     }
 }
 
+void moy_dsi_land_stamp(moy_dsi_t *d) {
+    if (d->nfbs >= 3 && d->npend && !queued_game(d)) {
+        drain_pending(d);
+    }
+}
+
 void moy_dsi_present_pending(moy_dsi_t *d) {
     const moy_dsi_ops_t *o = d->ops;
     if (d->nfbs >= 3) {

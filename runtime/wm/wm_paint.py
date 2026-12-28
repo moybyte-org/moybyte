@@ -1741,20 +1741,17 @@ class WindowPaint:
             if held or speaks:
                 self._shown_note(win, f, ok, held)
         # Stamp-defer (#58 drag; extended to CONTENT gestures 2026-07-26): on a
-        # device with an async 1:1 blitter (P4SystemCanvas.blit_strip_async ->
-        # PPA DMA) draw the chrome FIRST -- strip/borders/shadow/title are all
+        # device with an async 1:1 blitter (P4SystemCanvas.blit_strip_async)
+        # draw the chrome FIRST -- strip/borders/shadow/title are all
         # DISJOINT from the content rect -- and register the content stamp so the
         # compositor kicks it as the frame's LAST framebuffer write. The deferred
-        # present then overlaps the ~25ms DMA with the next loop's input poll,
+        # present then overlaps the copy with the next loop's input poll,
         # the same machinery as the quiet-game-frame composite.
         #
-        # Why content scrolls qualify now: the stamp is a 1:1 copy, so it is a
-        # wall-time WASH against the CPU (PSRAM-bound both ways, measured 91MB/s
-        # either engine) -- ALL of its value is the overlap, and the overlap is
-        # only sound when nothing draws over the region afterwards. The #155
-        # chrome freeze made that true on a quiet gesture frame: the strip,
-        # border and taskbar chips no longer repaint at all, so the deferred DMA
-        # really is the last write. Same accepted trade as the drag path -- the
+        # Why content scrolls qualify: the overlap is only sound when nothing
+        # draws over the region afterwards. The #155 chrome freeze made that
+        # true on a quiet gesture frame: the strip, border and taskbar chips no
+        # longer repaint at all, so the deferred DMA really is the last write. Same accepted trade as the drag path -- the
         # resize grip sits inside the content rect and hides for the duration.
         #
         # Host/web canvases have no hook, so their path is byte-identical.
@@ -1912,7 +1909,7 @@ class WindowPaint:
                 or ch[6] < cw or ch[7] < chh):
             own[4] = 0
             self._shown_note(win, f, ok, False)
-            root.blit_strip_rect(gc, cx, cy, cx, cy, cw, chh)
+            self._page_onto(gc, cx, cy, cx, cy, cw, chh, ok)
             self._win_touched = True
             return True
         own[0] = ch[0]
@@ -1927,7 +1924,7 @@ class WindowPaint:
         sc[3] = ch[3]
         if not ok or not self._shown_chain(win, f, sc):
             self._shown_note(win, f, ok, False)
-            root.blit_strip_rect(gc, cx, cy, cx, cy, cw, chh)
+            self._page_onto(gc, cx, cy, cx, cy, cw, chh, ok)
             self._win_touched = True
             return True
         x0 = sc[0] if sc[0] > 0 else 0
@@ -1935,11 +1932,32 @@ class WindowPaint:
         x1 = sc[2] if sc[2] < cw else cw
         y1 = sc[3] if sc[3] < chh else chh
         if x1 > x0 and y1 > y0:
-            self.root_canvas.blit_strip_rect(gc, cx, cy, cx + x0, cy + y0, x1 - x0, y1 - y0)
+            self._page_onto(gc, cx, cy, cx + x0, cy + y0, x1 - x0, y1 - y0, ok)
             self._win_touched = True
         self._shown_part(win, own[0], own[1], own[2], own[3])
         self._shown_note(win, f, ok, False)
         return True
+
+    def _page_onto(self, gc, cx, cy, x, y, w, h, alone):
+        """Rect x, y, w, h of the glass out of the run's canvas `gc`, which lies
+        at (cx, cy): where nothing draws over the window this frame (`alone`,
+        `_shown_ok`), kicked after the frame's last write and landing while the
+        next one is made (`blit_strip_async`): the run waits for it before its
+        next frame's first pixel, one the engine paints (`face.rests`) in
+        moy_ui_run.c's begin, any other at its tick (`land`). Else copied
+        here."""
+        root = self.root_canvas
+        kick = getattr(root, "blit_strip_async", None) if alone else None
+        if kick is not None and kick(gc, cx, cy, x, y, w, h):
+            self.flies = True
+        else:
+            root.blit_strip_rect(gc, cx, cy, x, y, w, h)
+
+    def land(self):
+        """A run's canvas is about to change, or to go: the copy out of it has
+        landed (`flies`)."""
+        self.flies = False
+        self.root_canvas.stamp_fence()
 
     def _blit_game(self, sc, gc, ox, oy, scale, defer=False, src=None):
         """Integer-scale the 320x240 game canvas into the desktop at (ox, oy) --

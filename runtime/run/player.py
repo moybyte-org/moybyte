@@ -2427,6 +2427,8 @@ class Player(PlayerDiag):
             return                     # the pause menu holds it: the frame stays
         if self.watch is not None:
             self.watch(dt)
+        if ws.wm.flies and (self._front_want or not self.face.rests):
+            ws.wm.land()               # the last frame's copy reads a run's canvas
         if self._front_want:
             self._front_again()
             if self.front:

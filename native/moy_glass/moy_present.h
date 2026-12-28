@@ -218,6 +218,9 @@ void moy_dsi_present(moy_dsi_t *d, bool stamp);
 // composites have landed, so their shows reach a refresh while this one's
 // DMA flies.
 void moy_dsi_show_landed(moy_dsi_t *d);
+// The layer a queued stamp is read from is about to be drawn on: the stamp
+// fenced and its frame shown.
+void moy_dsi_land_stamp(moy_dsi_t *d);
 // The loop's pre-frame hook: show what the last present deferred, fencing
 // only when the cart's next draw would overwrite a composite's source -- the
 // game composite, and the snapshot of a compiled cart's frame beside it.

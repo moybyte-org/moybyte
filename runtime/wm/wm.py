@@ -201,6 +201,7 @@ class FullscreenStackWM:
     # here nothing holds them once the Editor is left.
     KEEPS_EDITOR_PARTS = False
     mode = "console"                   # this WM has console mode alone
+    flies = False                      # a copy out of a run's canvas is under way (`WindowPaint.land`)
 
     # What a theme's bars may place here (docs/theme_and_shell_2026-11.md §8.8):
     # per mode, the widgets this WM has a value for, and the edges a bar may

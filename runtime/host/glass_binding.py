@@ -741,7 +741,10 @@ class DsiCompositor:
                 if len(st) >= 12:       # the block of the layer on the glass
                     a = (a[:3] + (st[3] + st[8], st[4] + st[9]) + a[5:]
                          + tuple(st[8:12]))
-                self._ppa.blit_async(*a)
+                b = tuple(a[9:13]) if len(a) > 9 else (0, 0, a[6], a[7])
+                fb = getattr(self._ppa, "fbcpy", None)
+                if fb is None or not fb(*(a[:8] + b + (True,))):
+                    self._ppa.blit_async(*a)
                 kicked = True
             except Exception:  # noqa: BLE001 -- refusal -> draw it on the CPU
                 print("Moybyte P4 stamp kick failed -> CPU")

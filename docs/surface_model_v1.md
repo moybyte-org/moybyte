@@ -227,8 +227,8 @@ A **game** drawing straight into those buffers (the 320×240 boards) is not aske
 to know this: the compositor keeps its last picture under its next frame, and
 puts what the shell draws over it on a copy (`native/moy_glass/moy_present.h`,
 THE RUN'S GROUND). The shell's own frames there are per buffer, as above.
-`end_frame()` exists because the P4's async-PPA stamp-defer has a hard
-ordering constraint (an async PPA op must be the frame's LAST write, with dst
+`end_frame()` exists because the P4's deferred stamp has a hard
+ordering constraint (an async copy must be the frame's LAST write, with dst
 cache-writeback before submit — #58): that rule needs a verb to hang on, or
 the contract cannot express the shipped fast path.
 
@@ -297,7 +297,7 @@ overlays, the game viewport; the cursor is the compositor's plane (§14.1). Stra
 recomposite** — a 1024×600 1:1 copy is ~26ms PSRAM-bandwidth-bound (MEASURED
 #58), which is why this backend's placement-dirty handler is the shipped drag
 machinery: `_BackdropLayer` retained cache, dirty-union restore
-(`blit_strip_rect`), body-subtract, and the async-PPA stamp-defer expressed
+(`blit_strip_rect`), body-subtract, and the deferred stamp expressed
 through §4's `end_frame()`. Its last-seen state is per-buffer N-deep (§4) —
 the streak/sig fields are absorbed and deleted (§7). **Buffer ownership:**
 `moy_alloc` has no `free()`, and resize/relayout rebuild window
@@ -1149,7 +1149,13 @@ cursor or owed pill over it, `content_alone`).
 
 **A canvas only its page draws.** A run's canvas on the windowed desk is one
 buffer the page alone draws and the composite reads, so it holds outside R what
-the last frame drew, and nothing there has to be drawn again. Its front says so
+the last frame drew, and nothing there has to be drawn again. The composite is a copy
+of what moved out of it, and on the P4s a deferred stamp: it flies on the
+2D-DMA while the console gets to the run's next frame, which waits for it
+before its first pixel and shows it (`WindowPaint._page_onto`; `run_begin`'s
+`moy_glass_page_land`, the tick's `land` for a front that draws elsewhere).
+Anything that draws over the page, or over the desk's chrome, that frame has
+it copied in the frame instead. Its front says so
 (`moy_ui_api_host_kept`: `moy_ui_run_holds` for a Lua or a compiled app,
 `AppFace.may_stand` for a Python one), and the UI tree, which knows whether its
 page still shows what the last frame drew, answers with less than a frame:

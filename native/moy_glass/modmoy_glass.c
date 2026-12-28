@@ -772,8 +772,8 @@ void mg_copy_block(uint16_t *dst, size_t dcap, int dstride,
 int mg_block_clip(int dw, int dh, int sw, int sh, int *b);
 
 // The transport's 2D-DMA block copy (moy_ppa.fbcpy): True when it took it.
-static bool glass_fbcpy(mp_obj_t ppa, mp_obj_t dst, mp_int_t dw, mp_int_t dh, mp_obj_t src,
-                        mp_int_t sw, mp_int_t sh, const int *b, bool nb) {
+bool glass_fbcpy(mp_obj_t ppa, mp_obj_t dst, mp_int_t dw, mp_int_t dh, mp_obj_t src,
+                 mp_int_t sw, mp_int_t sh, const int *b, bool nb) {
     if (ppa == MP_OBJ_NULL || ppa == mp_const_none) {
         return false;
     }
@@ -1023,6 +1023,17 @@ void moy_glass_loop_landed(void) {
     #if MOY_GLASS_PRESENT
     if (mp_obj_is_type(c, &glass_dsi_type)) {
         moy_dsi_show_landed(&((glass_dsi_obj_t *)MP_OBJ_TO_PTR(c))->d);
+    }
+    #endif
+}
+
+// A run is about to write its canvas (native/moy_ui/moy_ui_run.c): the copy of
+// its last frame onto the glass has landed, and the frame is shown.
+void moy_glass_page_land(void) {
+    #if MOY_GLASS_PRESENT
+    mp_obj_t c = loop_comp();
+    if (c != MP_OBJ_NULL && mp_obj_is_type(c, &glass_dsi_type)) {
+        moy_dsi_land_stamp(&((glass_dsi_obj_t *)MP_OBJ_TO_PTR(c))->d);
     }
     #endif
 }
