@@ -39,6 +39,7 @@ VERDICTS = {
     ("runtime/shell/history_router.py", "_autosave_code"): "the idle autosave's \"not now\"",
     ("device/moycore_glue.py", "_p8_pair"): "the PICO-8 launch's verdict",
     ("runtime/run/cart_api.py", "make_layer"): "the cart's None for a layer declined (SPEC.md 6)",
+    ("runtime/toolkit/ui_host.py", "__getattr__"): "a page refused its context, on a spare",
 }
 
 HANDLERS = {
