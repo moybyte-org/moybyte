@@ -3644,7 +3644,8 @@ def _updating(request):
     return bool(request.config.getoption("--update-goldens", default=False))
 
 
-_CAPTURED = {}          # config -> {surface: hash}, filled only while updating
+# config -> ({surface: hash}, {surface: [fills, texts]}), filled only while updating
+_CAPTURED = {}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -3660,7 +3661,7 @@ def _write_goldens_on_teardown(request):
     stored = {}
     if GOLDEN_FILE.exists():
         stored = json.loads(GOLDEN_FILE.read_text(encoding="utf-8"))
-    stored.update(_CAPTURED)
+    stored.update({c: got for c, (got, _) in _CAPTURED.items()})
     if set(_CAPTURED) == set(CONFIGS):
         # A FULL re-baseline may prune configs that no longer exist; a partial
         # one (`-k tdeck`) must never delete the rows it did not render.
@@ -3669,8 +3670,7 @@ def _write_goldens_on_teardown(request):
         json.dumps(stored, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     counts = json.loads(COUNTS_FILE.read_text(encoding="utf-8")) \
         if COUNTS_FILE.exists() else {}
-    for config in _CAPTURED:
-        counts[config] = {s: list(_DRAWN[(config, s)]) for s in _CAPTURED[config]}
+    counts.update({c: drawn for c, (_, drawn) in _CAPTURED.items()})
     counts = {k: v for k, v in counts.items() if k in stored}
     COUNTS_FILE.write_text("{\n%s\n}\n" % ",\n".join(
         '  "%s": {\n%s\n  }' % (c, ",\n".join(
@@ -3706,11 +3706,13 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
     assert not many, (
         "a frame draws more than one focus mark (DESIGN.md, the marks: "
         "exactly one a screen, never in a window behind): %r" % many)
+    # Now: another test of this file may render the same surfaces again.
+    drawn = {s: list(_DRAWN[(config_name, s)]) for s in got}
     if updating:
         assert not hasattr(request.config, "workerinput"), (
             "re-baselining under xdist would have every worker rewrite the "
             "goldens file. Run it serially:\n    " + REBASELINE_CMD)
-        _CAPTURED[config_name] = got
+        _CAPTURED[config_name] = got, drawn
         pytest.skip("re-baselining %s (%d surfaces)" % (config_name, len(got)))
 
     assert golden is not None, (
@@ -3744,7 +3746,6 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         raise AssertionError("\n".join(lines) + pixel_goldens.message(pngs))
 
     pinned = json.loads(COUNTS_FILE.read_text(encoding="utf-8")).get(config_name, {})
-    drawn = {s: list(_DRAWN[(config_name, s)]) for s in got}
     off = ["    %-24s pinned %s, drew %s (%s)"
            % (s, pinned.get(s), drawn[s],
               "DEARER" if pinned.get(s) is None or any(
