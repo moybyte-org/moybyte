@@ -235,12 +235,15 @@ Deliberately NOT covered
 The draw budgets
 ----------------
 Beside each hash, `tests/shell_goldens/counts.json` pins two pairs of (fills,
-texts) through the system canvas's native gates (`gate_counts`): `whole`, the
-most of each any frame of the surface's render drew, and `rest`, the settled
-frame's. Pixels can hold while the work to draw them grows, and a page that
-rests at nothing says nothing of what its whole draw costs. A pair that moves
-fails by name, and is re-pinned by the same command as the hashes. Only the
-system canvas counts: a window's own canvas on the desk is not in the number.
+texts) through the canvases' native gates (`gate_counts`), the glass's, the
+run's and each desk window's together: `whole`, the most of each any frame of
+the surface's render drew, and `rest`, the settled frame's. Pixels can hold
+while the work to draw them grows, and a page that rests at nothing says
+nothing of what its whole draw costs. A pair that moves fails by name, and is
+re-pinned by the same command as the hashes. Not in the numbers: a Lua app's
+draws (its run draws through a row of its own, native/moy_ui/moy_ui_run.c, so
+Moy Mesh reads 0), a picture blitted, and what a plan's own frames drew before
+the render began.
 
 No frame of a surface's render draws more than one focus mark (the
 engine's count, `ui_draw.marks`): a screen shows one, and a window behind draws none
@@ -766,21 +769,29 @@ _DRAWN = {}             # (config, surface) -> [whole, rest], a [fills, texts] e
 _MARKED = {}            # (config, surface) -> the most focus marks one frame drew
 
 
+def _canvases(ws):
+    """Every canvas the console draws on: the glass's, the run's and each
+    desk window's."""
+    wins = getattr(ws.wm, "windows", None) or {}
+    every = [ws.sys_canvas, ws.run.canvas] + [w.buf for w in wins.values()]
+    return list({id(cv): cv for cv in every if hasattr(cv, "gate_counts")}.values())
+
+
 def _render(ws, surface, config_name):
     """Draw until two consecutive frames are byte-identical and took the same
     draws; hash that frame. The two pairs of the draw budgets go to `_DRAWN`."""
     prev = None
     whole = [0, 0]
-    cv = ws.sys_canvas
     marked = 0
     for _ in range(_MAX_FRAMES):
         _quiesce(ws)
         ws.mark_dirty()                 # defeat the #44 redraw gate
-        cv.gate_counts_reset()
+        for cv in _canvases(ws):
+            cv.gate_counts_reset()
         _ui().marks(None, True)
         ws.frame(_DT)
         marked = max(marked, _ui().marks()[1])
-        rest = list(cv.gate_counts()[:2])
+        rest = [sum(n) for n in zip(*(cv.gate_counts()[:2] for cv in _canvases(ws)))]
         whole = [max(w, n) for w, n in zip(whole, rest)]
         cur = bytes(ws.glass_canvas._buf), rest
         if cur == prev:
