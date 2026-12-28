@@ -492,7 +492,7 @@ that a handheld on the shared SPI panel needs:
 #define MOY_KERNEL_PANEL_H                  (240)
 #define MOY_GLASS_BANDED                    (1)   // the kernel's banded compositor
 #define MOY_INPUT_TASK                      (1)   // a frame's bus reads run on the kernel's input task
-#define MOY_INPUT_PAD3                      (1)   // the Faces Gamepad3's driver
+#define MOY_INPUT_PAD3                      (1)   // the Faces Gamepad3's and Keyboard3's driver
 #define MOY_INPUT_BLE                       (1)   // a BLE keyboard beside it
 #define MOY_SHARES_BOARD                    "cores3"
 #define MOY_UI_PAD_TABS                     "Select dpad_lr"
@@ -836,8 +836,12 @@ a fake bus. Two shipped patterns:
   `native/moy_input/moy_pad3.c`, `MOY_INPUT_PAD3`): one byte of buttons at
   an address, read only while its IRQ line is low (`pad_int` on the `i2c0`
   row), mapped bit by bit onto the table's buttons. The board holds it as
-  `moy_input.gamepad()`. Its host tests are `tests/test_cores3_input.py`
-  and `tests/test_gamepad_input.py`.
+  `moy_input.gamepad()` and hands it to `build_desktop` as `face=`: the
+  driver (`native/moy_input/moy_face.c`) also takes the Faces Keyboard3 at
+  the same address (`native/moy_input/moy_kb3.c`), which becomes the
+  T-Deck's matrix, and the console then has a keyboard of its own. Its host
+  tests are `tests/test_cores3_input.py`, `tests/test_faces_keyboard.py` and
+  `tests/test_gamepad_input.py`.
 
 A new part is a new `moy_<part>.c` beside these, under its own
 `MOY_INPUT_<PART>` define, with a host test that drives it over the fake

@@ -307,7 +307,8 @@ def _pkg(tmp_path, repo, **kw):
     out, err = [], []
     asked = []
 
-    def ask(q, about):
+    def ask(q, about, show):
+        out.append(show)
         asked.append(q)
         return kw.get("yes", False)
     return inst, pkg.Pkg(inst, out.append, err.append, ask=ask), out, err
@@ -451,7 +452,7 @@ def _big_cart_install(tmp_path, http):
     http.routes = repo.routes()
     out, err = [], []
     p = pkg.Pkg(Inst(root, ci.Worker(MemNet(repo.routes()), http)), out.append, err.append,
-                ask=lambda q, about: True)
+                ask=lambda q, about, show: (out.append(show), True)[1])
     assert done(p.update()) == 0, err
     return done(p.install(["dm"], yes=True)), out, err
 
@@ -494,7 +495,7 @@ def test_an_install_s_downloads_are_the_http_worker_s_and_never_block(tmp_path):
     mem, http = MemNet(repo.routes()), _HttpWorker(repo.routes())
     inst = Inst(root, ci.Worker(mem, http))
     out, err = [], []
-    p = pkg.Pkg(inst, out.append, err.append, ask=lambda q, about: True)
+    p = pkg.Pkg(inst, out.append, err.append, ask=lambda q, about, show: (out.append(show), True)[1])
     assert done(p.update()) == 0, err
     assert done(p.install(["dm"], yes=True)) == 0, err
     assert (tmp_path / "carts" / "dm.moy" / "manifest.json").exists()

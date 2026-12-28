@@ -192,9 +192,13 @@ def _sizes(path):
 class Look:
     """What a backup of the store at `root` holds, found before any of it is
     copied: with the person's files or (`files` False) the games alone.
-    `scan()` is a generator, each resume one store op."""
+    `scan()` is a generator, each resume one store op. With `whole` a folder
+    stands in `items` for all in it, but where something in it is left out:
+    the list is short, for a packer that walks them itself."""
 
-    def __init__(self, root=CARTS_DIR, files=True):
+    def __init__(self, root=CARTS_DIR, files=True, whole=False):
+        self.whole = whole
+        self.found = self.names = 0     # the files, and the bytes of an archive's list of them
         self.root = root
         self.base = root.rstrip("/").rsplit("/", 1)[0]
         self.files = files
@@ -233,6 +237,7 @@ class Look:
                 continue
             low.add(rel.lower())
             path = self.base + "/" + rel
+            had, lost = len(self.items), len(self.unread)
             try:
                 size = os.stat(path)[6]
                 if _is_dir(path):
@@ -241,8 +246,12 @@ class Look:
                     self._add(rel, size)
             except OSError as exc:
                 self._lost(rel, exc)
+            if self.whole and len(self.unread) == lost and len(self.items) > had:
+                self.items[had:] = [(rel, 0)]
 
     def _add(self, rel, size):
+        self.found += 1
+        self.names += ROW + len(TOP) + 1 + len(rel.encode())
         if len(self.items) > MOST:              # `too_many`: no more of its names in memory
             return
         if not _held(rel):
@@ -313,16 +322,13 @@ def archive(root=CARTS_DIR, dest=None, name=NAME):
         dest = backups_dir(root) + "/" + name
     _write(base + "/" + MANIFEST, manifest(root))
     part = dest + ".part"
-    look = Look(root)
-    try:
-        for _ in look.scan():
-            pass
-        paths = None if look.too_many() else [MANIFEST] + [r for r, _n in look.items]
-    except MemoryError:
-        paths = None
-    unread = look.unread
-    if paths is None:
+    look = Look(root, whole=True)
+    for _ in look.scan():
+        pass
+    if look.found >= MOST or look.names + PATH_MAX > LIST:
         unread, paths = [], members(root)
+    else:
+        unread, paths = look.unread, [MANIFEST] + [r for r, _n in look.items]
     try:
         n = _store.pack_paths(base, paths, TOP, part, True, unread)
     finally:

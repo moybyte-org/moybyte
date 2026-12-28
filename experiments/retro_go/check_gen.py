@@ -662,7 +662,8 @@ def main():
             # Of a cartridge larger than that, 96 KB at a time (gen_pages.h).
             ("fast, in pages", exes["fast"], {"OPENED_KIB": "96"}),
             ("an S3's picture, in pages", exes["an S3's picture"], {"OPENED_KIB": "96"}),
-            ("every second frame", exes["MAME's Z80"], {"GEN_HALF": "1"})]
+            ("every second frame", exes["MAME's Z80"], {"GEN_EVERY": "2"}),
+            ("an update's first", exes["MAME's Z80"], {"GEN_EVERY": "1"})]
 
         def play(rom, updates, presses, ram=0, frames=1):
             """Every build over the game; the plain one's lines, and what the
@@ -684,11 +685,11 @@ def main():
             for n, r in going:
                 if r.returncode != 0:
                     sys.exit("%s: the %s build ended with %d" % (os.path.basename(rom), n, r.returncode))
-                if n == "every second frame":
+                if n in ("every second frame", "an update's first"):
                     continue
                 own = "plain" if n in ("plain", "fast, its own Z80") else "MAME's Z80"
-                # The emulator's own thread draws every second frame.
-                own = "every second frame" if n in ("fast ahead", "fast ahead and late", "an S3's picture",
+                # The emulator's own thread draws the first it can.
+                own = "an update's first" if n in ("fast ahead", "fast ahead and late", "an S3's picture",
                                                    "an S3's picture, late", "an S3's picture, in pages") else own
                 differ = [a.split()[0] for a, b in zip(out[own], out[n]) if a != b]
                 if differ or len(out[n]) != len(out[own]):

@@ -122,7 +122,7 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   core of the game's first thread before that (`moy_umode.h`, THE LANE THAT
   COMPUTES). On an S3 it is pinned where it runs, so a lane that computes in
   float beside its game chooses its core itself, as Retro's emulator does
-  (`experiments/retro_go/port/step_pthread.c`, THE TWO CORES).
+  (`experiments/retro_go/port/cores.h`).
   `pthread_create` is the one thread verb; the table has no task, timer or
   ISR primitive.
 - A service is `main` on its own task, a loop blocked in `poll` on its

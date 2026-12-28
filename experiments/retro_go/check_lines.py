@@ -85,8 +85,8 @@ def main():
         thread = play(LINES_LAG=str(args.lag))
         late_inline = play(late, LINES_INLINE="1", LINES_FRAMES="2")
         late_own = play(own, LINES_LAG=str(args.lag), LINES_FRAMES="2")
-        # The emulator's thread draws every second frame at most: from the
-        # second update on the first of each. Its sound is evened (sound()).
+        # The emulator's thread draws the first frame of each update. Its sound
+        # is evened (sound()).
         wide_inline = play(late, LINES_INLINE="1", LINES_FRAMES="4", LINES_WIDE="1")[1:-1]
         wide = [x for x in play(ahead, LINES_LAG=str(args.lag), LINES_FRAMES="4")[:-1] if not x.startswith("0 ")]
     for want, got, what in ((inline, thread, "the thread's"),

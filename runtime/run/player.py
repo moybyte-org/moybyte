@@ -1547,6 +1547,7 @@ class Player(PlayerDiag):
         _moybyte.end(was, "restart")
         c = cart or {}
         self.pid = _moy_play.begin(c.get("id") or c.get("title") or "cart", at)
+        open_guard.opened(c.get("title") or "a game")
         self.crash_seq = 0
 
     def _crashed(self, exc, text):

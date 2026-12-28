@@ -76,7 +76,7 @@ static const char *const KEYS[] = {"Tab", "^C", "left", "right", "up", "down", "
 static const char HINTS_KEYS[] = "confirm\0Run\0Tab\0Complete\0Ctrl C\0Stop";
 static const char HINTS_TDECK[] = "confirm\0Run\0cancel\0Stop";
 // a completion's candidates in the row: a roll down goes to them
-static const char HINTS_CANDS_TDECK[] = "ball\0Pick\0confirm\0Run\0cancel\0Stop";
+static const char HINTS_CANDS_TDECK[] = "scroll\0Pick\0confirm\0Run\0cancel\0Stop";
 static const char HINTS_PAD[] = "confirm\0Press\0back\0Back";
 static const char HINTS_ROW[] = "confirm\0Press";
 static const char HINTS_APP_TDECK[] = "cancel\0Keys";

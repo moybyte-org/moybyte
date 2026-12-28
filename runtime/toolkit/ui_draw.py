@@ -1268,6 +1268,12 @@ def game_key(button, kind=None):
     return _C.hint_keys(_C.input() if kind is None else INPUTS.index(kind), "game_" + button)
 
 
+def start_key():
+    """The console key of a console's own keyboard, as the hints name it: the
+    T-Deck's Mic, a Faces Keyboard3's Alt."""
+    return _C.hint_keys(INPUTS.index("tdeck"), "menu")
+
+
 def hint_kind(name=None):
     """The input whose keys every hint strip draws, one of INPUTS: the input
     in use, but where a touch follows keys the strips keep those keys, so

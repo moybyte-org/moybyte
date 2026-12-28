@@ -149,6 +149,7 @@ def test_an_apps_removal_takes_its_prefs(tmp_path):
     ws.carts.delete(cart)
     assert not os.path.exists(path)
     assert ws.app_prefs.rows(aid).get("best") is None
+    assert aid not in dict(moy_carts.load_prefs(ws.carts_root))     # nor from the copy beside it
 
 
 def test_every_shell_app_that_keeps_prefs_is_known_to_the_door():
