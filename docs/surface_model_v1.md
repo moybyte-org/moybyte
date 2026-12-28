@@ -1292,6 +1292,14 @@ drag's restores read the desk's cache (§14.4), so the cache takes the picture
 that stands before the first of them, and a buffer behind it takes the cache
 whole. A menu's coming and going restores from it the same way.
 
+**Small lights are part of the picture.** A `living.json` with a `swarm`
+(`living.Swarm`, `native/moy_gfx/moy_swarm.h`) writes its lights into the
+picture's own pixels, over what they cover, and names the places a step
+changed. A buffer a few pictures behind owes those places alone, cut by the
+same blocks, and the CPU lays them as the frame goes: no buffer is prepared
+ahead for them, and everything that lays the picture whole finds the lights
+where they are.
+
 A canvas says how it takes a moving picture (`PICTURES_MOVE`): behind its
 frame on an engine, at once on the CPU (the host's), or not at all, where the
 picture stands still.

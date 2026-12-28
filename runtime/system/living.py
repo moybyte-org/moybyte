@@ -3,6 +3,9 @@
 #   Living            the picture's colours over time
 #   Living.advance    the clocks moved on, by the cart's settings
 #   Living.make       the table's words for now
+#   Swarm             small lights that fly over the picture
+#   Swarm.step        ...a step on
+#   Swarm.strokes     what a buffer that is a few pictures behind owes
 """A moving wallpaper that draws nothing: a picture of 256 colours whose
 colours move (docs/surface_model_v1.md §14.8).
 
@@ -27,6 +30,14 @@ The file says how, and the cart's settings (`config`) how much:
            colours (127 at the most) from `at` that turn `rate` places a second, `by` the
            setting that says how fast in hundredths. `sway` turns them back
            and forth as they go; `blend` false steps from one to the next.
+  swarm    small lights over the picture (native/moy_gfx/moy_swarm.h):
+           {"glow": base64, "inks": [...], "places": {"WxH": [...]}}. `glow`
+           names the colour a light turns each of the 256 into, `inks` the
+           light's colour for each of the sheet's 16 (255: no dot), a place
+           the meadow's x0, y0, x1, y1, the drawing's x and y and the pixels
+           between its dots. The drawing is the cart's sprites 0 to 2 and the
+           two rows of three under them, and the numbers are the ones its
+           main.py starts with (`NUMBERS`).
 
 The setting is read as each picture is made, so one that changes in the
 Editor shows at the next."""
@@ -34,7 +45,11 @@ Editor shows at the next."""
 import json
 from array import array
 
+import moy_mem as _mem
+from ticks import _ticks_ms
+
 FILE = "living.json"
+GLOW = 6144                 # native/moy_gfx/moy_swarm.h: 6 inks, 4 levels, 256 colours
 DAY_S = 150                 # a day that goes by itself
 FADE_S = 1.2                # one way of being lit to the other
 LIGHT = 768
@@ -57,6 +72,21 @@ def _rgb(v):
     except ValueError:
         return None
     return (c >> 16 & 255, c >> 8 & 255, c & 255)
+
+
+def numbers(text):
+    """The whole numbers a script names at its left edge (`HOW_MANY = 240`),
+    each name's first."""
+    out = {}
+    for line in text.split("\n"):
+        name, eq, v = line.partition("=")
+        name = name.strip()
+        if eq and line[:1] not in (" ", "\t", "#") and name not in out:
+            try:
+                out[name] = int(v.split("#")[0])
+            except ValueError:
+                pass
+    return out
 
 
 def read_living(text):
@@ -101,7 +131,16 @@ def read_living(text):
             raise ValueError("move %s" % name)
         moves.append((name, at, count, float(m["rate"]), bool(m.get("blend", True)),
                       m.get("sway"), m.get("by")))
-    return {"lights": bytes(lights), "day": day, "moves": moves, "other": other, "tints": tints,
+    swarm = d.get("swarm")
+    if swarm is not None:
+        glow, inks, places = _b64(swarm["glow"]), bytes(swarm["inks"]), {}
+        for size, place in swarm["places"].items():
+            w, _x, h = size.partition("x")
+            places[(int(w), int(h))] = [int(v) for v in place]
+        if len(glow) != GLOW or len(inks) != 16 or any(len(p) != 7 for p in places.values()):
+            raise ValueError("swarm")
+        swarm = (glow, inks, places)
+    return {"swarm": swarm, "lights": bytes(lights), "day": day, "moves": moves, "other": other, "tints": tints,
             "hours": {k: float(v) for k, v in d.get("hours", {}).items()}}
 
 
@@ -114,6 +153,9 @@ class Living:
         self.cfg = cfg
         self.words = array("I", [0] * 256)
         self.hour = data["hours"].get(cfg.get("light"), 12.0)
+        self.swarm = None if data["swarm"] is None else Swarm(data["swarm"])
+        # the colours never move: a new picture is the lights' places alone
+        self.still = not data["moves"] and len(data["lights"]) == LIGHT and not data["tints"]
         self._fade = {}
         for key in data["other"]:
             self._fade[key] = 1.0 if self._is_other(key) else 0.0
@@ -280,3 +322,89 @@ class Living:
                     best = d
                     out[i] = k
         return out
+
+
+class Swarm:
+    """The small lights over a moving picture: moy_gfx's `swarm`, which writes
+    them into the picture's pixels, and the places the last steps changed."""
+
+    # What main.py may say, and what it is where it does not.
+    NUMBERS = (("HOW_MANY", 240), ("HOW_FAST", 6), ("WANDER_SECONDS", 8), ("HOLD_SECONDS", 8))
+    KEEP = 4                    # steps whose places are kept
+    MOST = 1280                 # places a step may change
+
+    def __init__(self, data):
+        self.glow, self.inks, self.places = data
+        self.pix = None         # the pixels the lights are in
+        self.scale = 0
+        self.mem = None
+        self.nums = array("h", [n for _k, n in self.NUMBERS])
+        self.src = self         # the script `nums` were read from
+        self.lists = self.rows = None   # (a glass whose picture stands takes none)
+        self.count = [0] * self.KEEP
+        self.of = [-1] * self.KEEP      # the picture each list leads to
+        self.at = 0
+        self.owed = False       # the pixels moved since an engine's memory had them
+
+    def read(self, src):
+        """The numbers of the cart's script `src`."""
+        if src is not self.src:
+            self.src = src
+            had = numbers(src or "")
+            for i in range(len(self.NUMBERS)):
+                name, n = self.NUMBERS[i]
+                self.nums[i] = max(0, min(32767, had.get(name, n)))
+
+    def step(self, gfx, pix, w, h, art, stride, dt):
+        """`dt` seconds on in `pix`, w x h of the glass. False: the cart has no
+        place for a glass that size."""
+        if self.pix is not pix:
+            self.pix = pix
+            self.scale = 0
+            for (pw, ph), place in self.places.items():
+                sc = w // pw
+                if sc >= 1 and w == pw * sc and h == ph * sc:
+                    if self.mem is None:
+                        self.mem = _mem.buf(gfx.swarm_start())
+                        self.lists = [array("h", bytes(8 * self.MOST)) for _ in range(self.KEEP)]
+                        self.rows = array("h", bytes(10 * 2 * self.MOST))
+                    if gfx.swarm_start(self.mem, pw, ph, sc, array("h", place), _ticks_ms()):
+                        self.scale = sc
+                    break
+        if not self.scale:
+            return False
+        self.at = at = (self.at + 1) % self.KEEP
+        self.of[at] = -1
+        self.count[at] = gfx.swarm_step(self.mem, pix, w * h, self.glow, art, stride, self.inks,
+                                        self.nums, dt, self.lists[at])
+        self.owed = True
+        return True
+
+    def mark(self, n):
+        """The last step made picture `n`."""
+        self.of[self.at] = n
+
+    def strokes(self, gfx, m, n, plan, count):
+        """How many strokes, in `rows`, bring a buffer with picture `m` to
+        picture `n`, where `plan`'s lay a whole one; -1: more than are kept."""
+        if not self.scale or m < 0 or not 0 < n - m <= self.KEEP:
+            return -1
+        c = 0
+        for k in range(m + 1, n + 1):
+            if k not in self.of:
+                return -1
+            i = self.of.index(k)
+            if self.count[i] < 0:
+                return -1
+            got = gfx.spots(memoryview(self.rows)[5 * c:], plan, count, self.lists[i],
+                            self.count[i], self.scale)
+            if got < 0:
+                return -1
+            c += got
+        return c
+
+    def drop(self):
+        if self.mem is not None:
+            _mem.free(self.mem)
+        self.mem = self.pix = self.lists = self.rows = None
+        self.scale = 0

@@ -1,0 +1,23 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Firefly Meadow",
+  "id": "moybyte.firefly_meadow",
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "320x240",
+  "description": "A moving wallpaper: fireflies wander over a meadow at night, gather into your drawing, hold it and let go. Change the drawing, or how many there are, and look at the desk.",
+  "moybyte": {
+    "type": "wallpaper",
+    "system": true,
+    "order": 46,
+    "seed": false,
+    "permissions": [
+      "graphics"
+    ],
+    "pictures": {
+      "512x300": "meadow_side",
+      "300x512": "meadow_up"
+    }
+  }
+}

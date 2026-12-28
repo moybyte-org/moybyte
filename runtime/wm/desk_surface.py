@@ -176,7 +176,13 @@ class DeskSurface:
         before the glass shows it (`refill`): beside a window at rest."""
         rc = self.wm.root_canvas
         return (len(self.held) > 2 and hasattr(rc, "strokes_into") and self._clear
+                and not self._few()
                 and self.wm.cache_sig == self._asked and self._period() == BESIDE_MS)
+
+    def _few(self):
+        """Whether a new picture is a few small places of the last one
+        (living.Swarm), which the CPU lays as the frame goes."""
+        return self.lv.swarm is not None and self.lv.still
 
     def _next(self):
         """The next picture's colours."""
@@ -186,6 +192,8 @@ class DeskSurface:
         self.at = t - (gone - every if gone < 2 * every else 0)
         self.ws.wallpaper.picture_now(min(gone, 1000) / 1000)
         self.n += 1
+        if self.lv.swarm is not None:
+            self.lv.swarm.mark(self.n)
         self.fresh = True
 
     # -- the frame -------------------------------------------------------------
@@ -262,7 +270,7 @@ class DeskSurface:
             if self._col is None:
                 ws.mark_dirty()     # (the column is read as the desk draws live)
                 return
-            self._pix = ws.wallpaper.picture_pixels(rc)
+            self._pix = ws.wallpaper.picture_pixels(rc, False)
             if self._pix is None or not self._plan():
                 return
             self._clear = True
@@ -272,8 +280,15 @@ class DeskSurface:
         if self.held[b] == self.n or (not alone and self.held[b] == self.shown):
             self.shown = self.held[b]
             return
+        few = -1
+        if self._few():
+            few = lv.swarm.strokes(rc._gfx, self.held[b], self.n, self.rows, self.count)
         self.held[b] = self.shown = self.n
-        if self.count:
+        if few >= 0:
+            rc.strokes_few(self._pix, lv.words, lv.swarm.rows, few, self._col, self._edge)
+            self.laid += 1
+        elif self.count:
+            ws.wallpaper.picture_pixels(rc)     # (the lights in an engine's memory)
             if self.mode == 1 or not rc.strokes_later(self._pix, lv.words, self.rows, self.count,
                                                       self._col, self._edge, self.fresh):
                 rc.strokes(self._pix, lv.words, self.rows, self.count, self._col, self._edge)

@@ -1253,7 +1253,10 @@ host runs instead).
   colours where the desk shows (docs/surface_model_v1.md §14.8), about 15
   times a second on the desk alone and 6 beside a window at rest; beside a
   running game it stands still. A setting changed in
-  the Editor shows at the next picture, before it is saved.
+  the Editor shows at the next picture, before it is saved. With a `swarm`
+  small lights fly over the picture and gather into the cart's sprites 0 to 2
+  and the two rows under them; how many, how fast and how long are the numbers
+  its `main.py` starts with, read and not run.
 - **A wallpaper cart runs on its own runtime.** A Python cart's code runs in
   the namespace `make_api` builds for it; a Lua or compiled (`"runtime":
   "wasm"`) cart, or a native one, is started by the factory `ws.runtimes`

@@ -63,7 +63,8 @@ _MOY_GFX = os.path.dirname(native_build.LIBMOY)
 _LIBMOY = ("moy.h", "moy_pixel.h", "moy_canvas.c", "moy_sprite.c", "moy_data.c",
            "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
            "moy_text.h", "moy_text.c",
-           "moy_backdrop.h", "moy_backdrop.c", "moy_table.h", "moy_table.c", "moy_shape.h", "moy_shape.c",
+           "moy_backdrop.h", "moy_backdrop.c", "moy_table.h", "moy_table.c",
+           "moy_swarm.h", "moy_swarm.c", "moy_shape.h", "moy_shape.c",
            "moy_path.h", "moy_path.c", "moy_path_faces.h", "moy_scr.h", "moy_scr.c")
 
 # ...and where to find them. One tuple rather than a literal at the call site,
@@ -100,6 +101,10 @@ _SIGS = (
     ("mg_spin", [_P, _P, _I, ctypes.c_float], _I),
     ("mg_strokes_ok", [_P, _I, _I, _I, _P, _P, _P], _I),
     ("mg_stroke", [_P, _I, _P, _P, _P, _P, _P], None),
+    ("mg_swarm_bytes", [], _Z),
+    ("mg_swarm_start", [_P, _I, _I, _I, _P, ctypes.c_uint32], _I),
+    ("mg_swarm_step", [_P, _P, _P, _P, _I, _P, _P, ctypes.c_float, _P, _I], _I),
+    ("mg_spots", [_P, _I, _P, _I, _P, _I, _I], _I),
     ("mg_plane_take", [_P, _P, _P, _I, _I, _I, _I, _I, _I, _I], None),
     ("mg_fill_spans", [_P, _Z, _I, _P, _I, _I, _I, _I, _P,
                        _I, _I, _I, _I, _I, _I], None),
@@ -357,6 +362,41 @@ def strokes(dst, dw, dh, pix, words, rows, n, over, edge):
         lib.mg_stroke(ctypes.cast(arr, _P), int(dw), ctypes.cast(px, _P), ctypes.cast(ws, _P),
                       op, ep, base + 10 * k)
     return True
+
+
+def swarm_start(mem=None, w=0, h=0, scale=1, place=None, seed=0):
+    """Small lights over a moving picture (native/moy_gfx/moy_swarm.h); with
+    no arguments the bytes they take."""
+    lib = _lib()
+    if mem is None:
+        return lib.mg_swarm_bytes()
+    m, mn = _bytes_at(mem)
+    p, pn = _bytes_at(place)
+    return mn >= lib.mg_swarm_bytes() and pn >= 14 \
+        and lib.mg_swarm_start(ctypes.cast(m, _P), int(w), int(h), int(scale), ctypes.cast(p, _P),
+                               seed & 0xFFFFFFFF) == 0
+
+
+def swarm_step(mem, pix, size, glow, art, stride, inks, nums, dt, spots):
+    """...a step on: how many places changed (moy_swarm.h)."""
+    bufs = [_bytes_at(b) for b in (mem, pix, glow, art, inks, nums, spots)]
+    lib = _lib()
+    if bufs[0][1] < lib.mg_swarm_bytes() or bufs[1][1] < size or bufs[2][1] < 6144 \
+            or stride < 24 or bufs[3][1] < stride * 24 or bufs[4][1] < 16 or bufs[5][1] < 8:
+        raise ValueError("swarm")
+    m, p, g, a, i, n, s = (ctypes.cast(b[0], _P) for b in bufs)
+    return lib.mg_swarm_step(m, p, g, a, int(stride), i, n, float(dt), s, bufs[6][1] // 8)
+
+
+def spots(rows, plan, n, places, m, scale):
+    """The strokes that lay changed places again (moy_swarm.h)."""
+    r, rn = _bytes_at(rows)
+    p, pn = _bytes_at(plan)
+    s, sn = _bytes_at(places)
+    if n < 0 or m < 0 or pn // 10 < n or sn // 8 < m:
+        raise ValueError("spots")
+    return _lib().mg_spots(ctypes.cast(r, _P), rn // 10, ctypes.cast(p, _P), int(n),
+                           ctypes.cast(s, _P), int(m), int(scale))
 
 
 def plane_take(plane, src, dw, dh, x, y, w, h, second):

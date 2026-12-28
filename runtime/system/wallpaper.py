@@ -121,8 +121,8 @@ def picture_sizes(value):
 
 def pick_picture(sizes, w, h):
     """The name of the picture `sizes` lists for a w x h screen: the one made
-    for it, else the smallest that covers it (shrunk once and kept), else the
-    largest."""
+    for it, else the smallest that covers it (shrunk once and kept), else one
+    whose every pixel is a whole square of it, else the largest."""
     best = None
     for s in sizes:
         if s[0] == w and s[1] == h:
@@ -132,6 +132,8 @@ def pick_picture(sizes, w, h):
             best = s
     if best is None:
         for s in sizes:
+            if w % s[0] == 0 and h == s[1] * (w // s[0]):
+                return s[2]
             if best is None or (s[0] * s[1], s[2]) > (best[0] * best[1], best[2]):
                 best = s
     return best[2]
@@ -301,6 +303,7 @@ class Wallpaper:
         # the canvas: one stroke, and the plane the desk lays over a part.
         self.living = None
         self._stroke = array("h", [0] * 5)
+        self._wp_sheet = None       # a swarm's drawing, while the Editor has none open
         # A per-glass cart: it draws on the system canvas, reads QUIET and
         # declares SUBJECT (see the module docstring).
         self._wp_glass = False
@@ -366,7 +369,9 @@ class Wallpaper:
         self._wp_cart = None
         self._wp_pics = None
         self._strokes_landed()
-        self.living = None
+        if self.living is not None and self.living.swarm is not None:
+            self.living.swarm.drop()
+        self.living = self._wp_sheet = None
         self._wp_restore_bg = None
         self._wp_glass = False
         self.subject = None
@@ -699,17 +704,47 @@ class Wallpaper:
             and p.cart.get("path") == cart.get("path") else cart.get("cfg") or {}
         hm = ws.bar_layer.clock_hm()
         lv.advance(dt, None if hm is None else hm[0] + hm[1] / 60)
+        if lv.swarm is not None and dt:
+            self._swarm_now(lv.swarm, dt)
         return lv.make(ws.sys_canvas._gfx)
 
-    def picture_pixels(self, cv):
+    def _swarm_now(self, sw, dt):
+        """The lights `dt` seconds on, by the numbers main.py starts with and
+        the drawing in the sheet: the Editor's where its workspace is open."""
+        ws = self.ws
+        cart = self._wp_cart
+        p = ws.run.project
+        if p.cart is not None and p.cart.get("path") == cart.get("path"):
+            src, sheet = p.cart.get("src"), p.sheet
+        else:
+            src = cart.get("src")
+            if self._wp_sheet is None:
+                self._wp_sheet = ws.build_sheet(cart)
+            sheet = self._wp_sheet
+        if src is None:
+            if sw.src is sw:
+                import moy_carts
+                sw.read(moy_carts.source_text(cart))
+        else:
+            sw.read(src)
+        cv = ws.sys_canvas
+        pix = self.picture_pixels(cv, False)
+        if pix is not None:
+            sw.step(cv._gfx, pix, cv.w, cv.h, sheet.pix, sheet.w, dt)
+
+    def picture_pixels(self, cv, whole=True):
         """A moving picture's pixels at `cv`'s size, or None: where strokes
-        read them."""
+        read them. `whole` False: an engine will not, only the CPU."""
         data = self._picture(cv.w, cv.h)
         if data is None:
             return None
         if self._pic_lit is not data[2]:
             self._pic_lit = data[2]
             self.ws.sys_canvas.strokes_source(data[2])
+        sw = self.living.swarm
+        if whole and sw is not None and sw.owed:
+            self.ws.sys_canvas.strokes_source(data[2])
+            sw.owed = False
         return data[2]
 
     def lay(self, cv, r=None):

@@ -14,6 +14,7 @@ from ws_helpers import build_desktop_ws, make_drv, open_cart, quiesce
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GORGE = os.path.join(ROOT, "system_carts", "moybyte.emerald_gorge.moy")
+MEADOW = os.path.join(ROOT, "system_carts", "moybyte.firefly_meadow.moy")
 
 
 class _Clock:
@@ -409,3 +410,104 @@ def test_the_file_says_what_is_wrong_with_it():
                    {"tints": {"t": {"ranges": [[0, 9]], "colors": {"red": "f00"}}}}):
         with pytest.raises(ValueError):
             living.read_living(json.dumps(dict(good, **change)))
+
+
+@pytest.fixture(params=[(1024, 600), (600, 1024)], ids=["side", "up"])
+def meadow(tmp_path, monkeypatch, request):
+    """The desk over Firefly Meadow, whose pictures are a few small places each."""
+    clock = _Clock()
+    monkeypatch.setattr(desk_surface, "_ticks_ms", clock)
+    ws = build_desktop_ws(tmp_path, sys_size=request.param)
+    drv = make_drv(ws)
+    dst = tmp_path / "moybyte.firefly_meadow.moy"
+    shutil.copytree(MEADOW, dst)
+    ws.carts.all.append(moy_carts.load(str(dst)))
+    quiesce(ws)
+    ws.look.select_wallpaper("moybyte.firefly_meadow", persist=False)
+    for _ in range(6):
+        drv.frame(1 / 30)
+    drv.clock = clock
+    _later(ws, drv, 200, 3)
+    return ws, drv
+
+
+@pytest.mark.parametrize("window", [False, True])
+def test_a_swarm_lays_its_few_places_and_the_glass_is_whole(meadow, window):
+    """No picture of it is laid whole, and what the places leave is the desk drawn whole: the
+    lights where they are, the picture where they were, the icons and the window over both."""
+    ws, drv = meadow
+    if window:
+        _settings(ws, drv)
+        _later(ws, drv, 200, 4)
+    whole = []
+    rc = ws.sys_canvas
+    strokes = rc.strokes
+    rc.strokes = lambda *a: whole.append(a[4]) or strokes(*a)
+    n = ws.wm.surface.n
+    _later(ws, drv, 200, 60)
+    del rc.strokes
+    sw = ws.wallpaper.living.swarm
+    assert ws.wm.surface.n == n + 60 and not whole
+    assert 0 < sw.count[sw.at] < 600
+    got = _off(_glass(ws), _whole(ws, drv))
+    assert got[0] < 30 and got[1] < 40, got
+
+
+def test_a_light_leaves_the_picture_as_it_was(meadow):
+    """A step changes the places it names and no other, and lights that go leave nothing."""
+    ws, drv = meadow
+    sw = ws.wallpaper.living.swarm
+    pix, gfx = sw.pix, ws.sys_canvas._gfx
+    w, h = ws.sys_canvas.w, ws.sys_canvas.h
+    art = bytes(24 * 24)
+    for _ in range(40):
+        was = bytes(pix)
+        assert sw.step(gfx, pix, w, h, art, 24, 0.066)
+        named = bytearray(w * h)
+        for i in range(sw.count[sw.at]):
+            x, y, rw, rh = (v * sw.scale for v in sw.lists[sw.at][4 * i:4 * i + 4])
+            for j in range(y, y + rh):
+                named[j * w + x:j * w + x + rw] = b"\1" * rw
+        assert all(n or a == b for n, a, b in zip(named, was, bytes(pix)))
+    clean = bytes(ws.wallpaper._make_picture(w, h)[2])
+    sw.nums[0] = 1
+    sw.step(gfx, pix, w, h, art, 24, 0.066)
+    assert sum(1 for a, b in zip(clean, bytes(pix)) if a != b) <= 32 * sw.scale ** 2
+
+
+def test_the_swarm_gathers_into_the_drawing_and_follows_it(meadow):
+    """The lights hold a dot for each of the drawing's; one more in the sheet is filled while
+    they hold it, and the numbers are the ones main.py starts with."""
+    ws, drv = meadow
+    sw = ws.wallpaper.living.swarm
+    assert list(sw.nums) == [240, 6, 8, 8]
+    sheet = ws.wallpaper._wp_sheet
+    x0, y0, step = sw.places[(ws.sys_canvas.w // 2, ws.sys_canvas.h // 2)][4:]
+    core = {i for i in range(256) if sw.glow[3 * 256] == i or any(
+        sw.glow[(4 * k + lv) * 256] == i for k in range(6) for lv in (2, 3))}
+
+    def lit(i, j):
+        x, y = x0 + i * step + step // 2 - 1, y0 + j * step + step // 2 - 1
+        return sw.pix[y * 2 * ws.sys_canvas.w + x * 2] in core
+
+    dots = [(i, j) for j in range(24) for i in range(24) if sheet.pget(i, j)]
+    assert len(dots) > 60
+    _later(ws, drv, 200, 0)
+    for _ in range(400):
+        _later(ws, drv, 66)
+        if all(lit(*d) for d in dots):
+            break
+    assert all(lit(*d) for d in dots)
+    free = next((i, j) for j in range(12, 24) for i in range(24)
+                if not sheet.pget(i, j) and not lit(i, j))
+    sheet.pset(free[0], free[1], 12)
+    for _ in range(80):
+        _later(ws, drv, 66)
+        if lit(*free):
+            break
+    assert lit(*free) and all(lit(*d) for d in dots)
+
+
+def test_a_script_says_its_numbers():
+    got = living.numbers("# no\nHOW_MANY = 12   # twelve\nHOW_MANY = 3\n  HOW_FAST = 9\nA = b\nB=-4\n")
+    assert got == {"HOW_MANY": 12, "B": -4}

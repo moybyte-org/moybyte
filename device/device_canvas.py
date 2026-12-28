@@ -3277,6 +3277,11 @@ class SystemCanvas(DeviceCanvas):
             self.flush_batch()
         return self._gfx.strokes(self._buf, self.w, self.h, pix, words, rows, n, over, edge)
 
+    def strokes_few(self, pix, words, rows, n, over, edge):
+        """`strokes` of small blocks, each less than an engine's start costs:
+        on the CPU, on every surface."""
+        return SystemCanvas.strokes(self, pix, words, rows, n, over, edge)
+
     def blit_cover(self, gc, frame=None):
         """wallpaper._backdrop_blit's raster path: the smallest integer upscale
         of the wallpaper's game-canvas frame that COVERS the whole surface,

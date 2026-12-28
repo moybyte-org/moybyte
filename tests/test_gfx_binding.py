@@ -170,6 +170,8 @@ spin(tmoves, tspins, 0.25)
 table(twords, tlights, tmix, tnone, tmoves)
 strokes(buf, 16, 8, tpix, twords, tstrokes, 4, (tplane, 3, 2, 10, 6), (tplane, 1, 1, 10, 6))
 strokes(buf, 16, 8, tpix, twords, tstrokes, 4, (tplane, 6, 2, 10, 6), None)
+spots(tspot, tstrokes, 4, tplaces, 3, 2)
+strokes(buf, 16, 8, tpix, twords, tspot, 7, (tplane, 3, 2, 10, 6), (tplane, 1, 1, 10, 6))
 plane_take((ttook, 2, 1, 10, 6), buf, 16, 8, -3, 0, 14, 20, False)
 fill(buf, 128, 0x9A5F)
 plane_take((ttook, 2, 1, 10, 6), buf, 16, 8, -3, 0, 14, 20, True)
@@ -511,6 +513,8 @@ tplane = array.array("I", [((_i * 43) & 255) << 24 | (_i * 70001) & 0xFFFFFF
 tover = array.array("h", [1, 2, 1, 10, 6])
 ttook = array.array("I", [0] * (10 * 6))
 tstrokes = array.array("h", [0, 0, 0, 16, 3, 1, 3, 2, 10, 6, 2, 5, 3, 4, 4, 3, 4, 4, 5, 2])
+tplaces = array.array("h", [1, 1, 3, 2, 5, 2, 4, 2, 0, 0, 2, 2])  # (moy_swarm.h's places)
+tspot = array.array("h", [0] * 40)
 sheet = bytearray(128 * 256)
 for _y in range(8):
     for _x in range(8):
@@ -590,7 +594,7 @@ nostack = bytearray(0)
 
 _FIXTURE_NAMES = ("sheet", "lut", "palt", "quads", "cells", "idx", "pal565", "spans",
                   "font", "msg", "empty", "long", "big", "pal8", "idx8",
-                  "no_quads", "over_quads", "tlights", "tmix", "tmoves", "tspins", "tints", "tnone", "twords", "tpix", "tplane", "tstrokes", "tover", "ttook", "lr", "bdrec", "bdbad", "ptri", "ptri_ends",
+                  "no_quads", "over_quads", "tlights", "tmix", "tmoves", "tspins", "tints", "tnone", "twords", "tpix", "tplane", "tstrokes", "tplaces", "tspot", "tover", "ttook", "lr", "bdrec", "bdbad", "ptri", "ptri_ends",
                   "bad_ends", "ring", "ring_ends", "word", "spal", "marks", "stack", "nostack",
                   "fface", "fquads")
 
@@ -982,6 +986,7 @@ def backdrop(*a): moy_gfx.backdrop(*a); _shot()
 def table(*a): moy_gfx.table(*a); _shot()
 def spin(*a): moy_gfx.spin(*a); _shot()
 def strokes(*a): moy_gfx.strokes(*a); _shot()
+def spots(*a): moy_gfx.spots(*a); _shot()
 def plane_take(*a): moy_gfx.plane_take(*a); _shot()
 def fill_spans(*a): moy_gfx.fill_spans(*a); _shot()
 def scroll_rect(*a): moy_gfx.scroll_rect(*a); _shot()
