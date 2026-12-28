@@ -256,6 +256,19 @@ def test_an_app_never_opened_says_it_asks_first(ws, mesh):
     assert rows(ws)["app:moymesh"]["need"] == CS.APP_UNASKED
 
 
+@pytest.mark.first_run
+def test_a_zeros_service_that_waits_for_a_yes_says_so_and_its_switch_is_one(ws, mesh, zero):
+    """The Zero starts none by itself without a yes (zero_svc.asked), so its
+    row is off and says why; turned on, the Zero runs it."""
+    mesh_cart = next(c for c in ws.carts.all if c["id"] == "moymesh")
+    mesh_cart["permissions"] = list(mesh_cart.get("permissions") or ()) + ["autostart"]
+    r = rows(ws)["app:moymesh"]
+    assert not r["on"] and r["need"] == CS.BOARD_UNASKED
+    CS.turn(ws, "app:moymesh", True)
+    r = rows(ws)["app:moymesh"]
+    assert r["on"] and r["need"] == ""
+
+
 # -- the pages ------------------------------------------------------------------
 
 def _page_state(eng):

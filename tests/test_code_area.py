@@ -1243,6 +1243,8 @@ for name in %r:
         f.write(data)
 sys.path.insert(0, %r)
 import zero_svc
+import moy_docs
+moy_docs.save_system({"consent": {"moymesh": {"perms": ["autostart"], "off": []}}}, "/kv/carts")
 zero_svc.MAX_AFTER = %d
 s = zero_svc.Services("/kv/carts")
 print("BOOT", s.boot())
