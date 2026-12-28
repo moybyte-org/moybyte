@@ -152,7 +152,7 @@ def test_moy_homes_looks_are_the_built_in_themes(name):
     root = os.path.join(os.path.dirname(__file__), os.pardir)
     with open(os.path.join(root, "native", "moy_ui", "themes", name + ".json")) as f:
         ours = json.load(f)
-    with open(os.path.join(root, "tests", "fixtures", "apps", "moyhome.moy", "looks", name + ".json")) as f:
+    with open(os.path.join(root, "tests", "fixtures", "apps", "moyhome.moy", name + ".json")) as f:
         homes = json.load(f)
     assert ours.pop("modes") == ["light", "dark"]
     assert ours == {k: v for k, v in homes.items() if k not in ("home", "scene")}
