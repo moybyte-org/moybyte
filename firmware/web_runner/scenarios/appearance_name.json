@@ -7,7 +7,7 @@
   {"click": [443, 193]},
   {"waitFor": "(async () => { const a = await window.__moyState(); await new Promise(r => setTimeout(r, 300)); const s = await window.__moyState(); return a.frames === s.frames && (s.stack.includes('appearance')); })()", "timeout": 15000},
   {"note": "ACCENT's second swatch (coral): the look is custom, and its Name row (Keep as a theme) appears below the fold. The keys walk the focus there from Accent, one row a press (Tint, Wallpaper, Window style, Font, Code font, Chrome size, Pointer, Pointer size, Name: the page has a pointer), the page scrolling it into view, and ENTER opens the field: no tap aimed at a row a fling left somewhere"},
-  {"click": [859, 359]},
+  {"click": [859, 539]},
   {"waitFor": "(async () => { const a = await window.__moyState(); await new Promise(r => setTimeout(r, 300)); const s = await window.__moyState(); return a.frames === s.frames && (s.theme.name === 'custom'); })()", "timeout": 15000},
   {"key": "ArrowDown"},
   {"key": "ArrowDown"},
