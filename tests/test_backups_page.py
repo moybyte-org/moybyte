@@ -547,12 +547,16 @@ def _frames(ws, n):
 
 @pytest.mark.first_run
 @pytest.mark.parametrize("wait", [0, 50])
-def test_a_game_allowed_while_it_is_put_back_keeps_its_own_program(tmp_path, monkeypatch, wait):
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_game_allowed_while_it_is_put_back_keeps_its_own_program(tmp_path, monkeypatch, wait, whole):
     """The question on the screen is about the program that is there: nothing
     lands under it, and its yes ends the restore."""
     ws, main = _in_the_gap(tmp_path, monkeypatch)
     _frames(ws, wait)
     assert "mine" in main.read_text()
+    if whole:                   # the page's next turn does all of it, before the yes is kept
+        import backups_ui
+        monkeypatch.setattr(backups_ui, "SLICE_MS", 10 ** 6)
     ws.confirm.answer()
     _frames(ws, 50)
     ws.spine.exit_to_caller()

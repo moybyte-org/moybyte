@@ -5,6 +5,7 @@ and the installed ones, over a real console and on the desktop MicroPython."""
 
 import types
 import json
+import os
 import subprocess
 
 import pytest
@@ -260,6 +261,80 @@ def test_a_command_that_arrived_as_files_asks_in_its_terminal_first(console):
     assert ws.consent.get("local.exits") == {"perms": ["http", "notifications"], "off": []}
     io, d = door()
     assert call(d, "spawn", "0", "exits") == 5 and "Open it?" not in io.out
+
+
+@pytest.mark.first_run
+@pytest.mark.parametrize("how", ["bytes", "module", "permissions", "restored"])
+def test_a_yes_in_the_terminal_is_for_the_command_that_was_asked_about(console, how):
+    """The question waits as long as the person likes: another program in the
+    command's place by then is asked about again."""
+    ws, door = console
+    io, d = door()
+    answers, asked = [], []
+    io.ask = asked.append
+    io.answer = lambda: answers.pop(0) if answers else None
+    where = next(c for c in ws.carts.all if c.get("id") == "local.exits")["path"]
+
+    def other():
+        if how == "bytes":
+            st = os.stat(where + "/main.py")
+            with open(where + "/main.py", "r+") as f:
+                f.write("#")                # as long, and as old
+            os.utime(where + "/main.py", ns=(st.st_atime_ns, st.st_mtime_ns))
+        elif how == "module":
+            with open(where + "/more.py", "w") as f:
+                f.write("x = 1\n")
+        elif how == "permissions":
+            with open(where + "/manifest.json") as f:
+                m = json.load(f)
+            m["moybyte"]["permissions"].append("full_access")
+            with open(where + "/manifest.json", "w") as f:
+                json.dump(m, f)
+        else:
+            ws.consent.forget("local.exits")
+        ws.carts.rescan()
+    call(d, "spawn", "0", "exits")
+    assert len(asked) == 1
+    other()
+    answers.append("y")
+    said = len(io.out)
+    call(d, "spawn", "0", "exits")
+    assert len(asked) == 2 and ws.consent.get("local.exits") is None and "Python" in io.out[said:]
+    answers.append("y")
+    call(d, "spawn", "0", "exits")
+    assert len(asked) == 2 and ws.consent.get("local.exits") is not None
+
+
+@pytest.mark.first_run
+def test_two_sessions_questions_are_told_apart(console):
+    """One asked about the old command, the next about the new: the first
+    one's yes is not the second one's."""
+    ws, door = console
+    io, d = door()
+    answers, asked = [], []
+    io.ask = asked.append
+    io.answer = lambda: answers.pop(0) if answers else None
+    call(d, "spawn", "0", "exits")
+    ws.consent.forget("local.exits")
+    call(d, "spawn", "0", "exits")          # the other session
+    answers.append("y")                     # the first one's
+    call(d, "spawn", "0", "exits")
+    assert len(asked) == 3 and ws.consent.get("local.exits") is None
+    answers.append("n")
+    call(d, "spawn", "0", "exits")
+    assert len(asked) == 3 and ws.consent.get("local.exits") is None
+
+
+@pytest.mark.first_run
+def test_a_run_that_waited_for_its_answer_is_refused_where_the_command_changed(console):
+    ws, door = console
+    io, d = door()
+
+    def read(fd, n):
+        ws.consent.forget("local.exits")
+        return b"y\n"
+    io.read = read
+    assert call(d, "spawn", "0", "exits") == 126 and ws.consent.get("local.exits") is None
 
 
 def test_a_lua_command_runs_on_the_lua_tier(tmp_path):

@@ -362,8 +362,10 @@ def let_go(inst, folder, ids, gone):
 
 
 def question_open():
-    """A question waits on the screen: its yes is for what is here now."""
-    return _console().confirm.open
+    """A question waits on the screen, or its answer to be run at the frame's
+    end: its yes is for what is here now."""
+    ws = _console()
+    return ws.confirm.open or bool(ws.deferred)
 
 
 def safe_start():
