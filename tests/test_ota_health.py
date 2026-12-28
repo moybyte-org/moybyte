@@ -32,6 +32,7 @@ import pytest
 import moy_ota_health  # the health half: its thresholds and marker
 from board_source import runtime_text
 from tools.board_config import runtime_file
+from update_screen import press
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -502,7 +503,7 @@ def test_the_banner_draws_at_both_tiers(tmp_path):
 def test_dismissing_the_verdict_leaves_the_screen(tmp_path):
     ws = _ws_with(tmp_path, ("rolled_back", "put v2 back"))
     ws.update_ui.open_update()
-    ws.update_ui._update_pointer(160, 120, True)   # a tap anywhere but the X
+    press(ws.update_ui, "leave")
     assert ws.screen != "update"
 
 
@@ -567,7 +568,7 @@ def test_the_nothing_new_screen_draws_and_dismisses(tmp_path):
     for _ in range(3):
         drv.frame(1.0 / 30)
     assert ws.screen == "update"
-    ws.update_ui._update_pointer(160, 120, True)
+    press(ws.update_ui, "leave")
     assert ws.screen != "update"
 
 
@@ -657,7 +658,7 @@ class _RefusingUpdater(_StubUpdater):
 @pytest.mark.parametrize("verdict,title,line", [
     (None, "Update didn't finish", "Nothing changed: your console is just as it was."),
     (("rolled_back", "put v2 back"), "The new update didn't start",
-     "Your old one is back. Nothing lost.")])
+     "Your old one is back, and nothing is lost. Try again, or wait for the next update.")])
 def test_an_update_that_did_not_take_says_what_happened_and_the_cause_whole(
         tmp_path, verdict, title, line):
     """A dead end (docs/os_voice_v1.md §5): Moy's page, what happened, what it

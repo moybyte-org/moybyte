@@ -320,7 +320,7 @@ class Notices:
         if verdict[0] == "ok":
             self.notice(_ui_draw.s("notice.updated"), _ui_draw.s("notice.now") % u.version_label(), "ok")
         else:
-            self.notice(_ui_draw.s("notice.undone"), _ui_draw.s("notice.still_on") % u.version_label(), "warn")
+            self.notice(_ui_draw.s("notice.undone"), _ui_draw.s("notice.still_on"), "warn")
         return True
 
     def card_trouble(self, kind, why=None):

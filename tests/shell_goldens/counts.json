@@ -1483,7 +1483,7 @@
     "settings_usb": [18, 8],
     "theme_config": [6, 72],
     "update_cable": [14, 12],
-    "update_sd": [18, 8]
+    "update_sd": [21, 10]
   },
   "tdeck_320x240_fs1_setup": {
     "setup_hello": [11, 8],

@@ -458,8 +458,10 @@ def capture(cfg, carts_dir):
     uu._online_manifest = {"version": 9, "size": 3145728, "channel": "unstable",
                            "label": "beta 20260819"}
     uu._upd_msg = "sha256 mismatch on chunk 42"
+    uu._again = uu.open_update_online
     for phase in _UPDATE_PHASES:
         uu._upd_phase = phase
+        uu._draw_update(_DT)            # the hints of the button it marks are the next frame's
         out["update_" + phase] = _shot(ws, lambda: uu._draw_update(_DT))
 
     # The capture path refuses to PRODUCE a blank, so a re-baseline cannot put

@@ -720,8 +720,8 @@
     "settings_usb": "c042b177540aaa50340368534f4dd66561fd019477dba2b8bafc46f0adc904c7",
     "theme_config": "99ead16d84e90d395192d21b908ff64facc4e1ef69da59794c31f824b406adae",
     "tip": "f7d4b6d05cc7c29f61a4f9fa8fbce7dc6a4bfcb06a5c5537802a7623db63ee58",
-    "update_cable": "548c42fb324a3513b0f7745b0181fa531a8d65f2ffa48b05f2b674a6f8098d6e",
-    "update_sd": "7ee1c969dbda73163b508081c1574a5c8f3b712f0c91672284fee52697c1853a"
+    "update_cable": "717bbbe573cc46b476013a0b22809d6a88d4d4b76da39245ebc9ccd7e6eba80c",
+    "update_sd": "62ebc2fb75ef0dd92788946e4ccb3d6d6bd81e7eb4e5add92b987aac97f99ff2"
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": "d568ff95757641250be4190a1d41400d9b3f4c092631fa2bd4407d71058ff5a5",
@@ -1482,8 +1482,8 @@
     "settings_tz": "52870c13ff7daba60c8fb56bcf242d54229e923ed97e5e0defce2c95f14993f2",
     "settings_usb": "cc59550e82b22558559c069de8092ef276ae9220bcc0ac8415309531dfc555a0",
     "theme_config": "6df5e56350098c512068d3e975080541219e8d8214882bdfec105da54ea7b410",
-    "update_cable": "091bb6a2acf883ca9c4e7f1c4f38e719574ce63aa19042272c158b09ee012b17",
-    "update_sd": "137917b50859df04374c21b4c36b4d0da4a94fcde0033426fe91186104891aa8"
+    "update_cable": "8d442dbdd879fd5adcf8f31d04ef7ec01d2091f5469e3cd2c8e7d8b224fcb036",
+    "update_sd": "9a71611481132b5ddbb8af9f3e64e93f4c1a26d6b0ae53668c319c0caa2f8cb0"
   },
   "tdeck_320x240_fs1_setup": {
     "setup_hello": "34bd46cdb80edbf851d3a4b44cd24000c16715bfbd60a75943a2fce57a46f645",

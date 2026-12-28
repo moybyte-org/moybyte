@@ -25,11 +25,12 @@ The split follows the same discipline as the console's other sub-UIs:
     _upd_bin / _online_manifest / _check_armed / _upd_at).
   * The page (`page`, a `uitree` build at the foot of this file) -- the
     phase's lines under a group caption, a download's or a flash's progress
-    as a `ui.progress` row, and A's and B's verbs in the hints: two actions
-    on the confirm and back roles (`go`, `leave`), each hint "" where its
-    key names nothing. UpdateUI hands it the phase's lines through its
-    `show` hook when they change, routes its own keys and taps to the two
-    roles (`Engine.role`), and draws the bar's ground and the X around it.
+    as a `ui.progress` row, and at its foot a button for each thing the phase
+    offers: two actions on the confirm and back roles (`go`, `leave`), each
+    word "" where the phase offers nothing, its button gone and its hint with
+    it. UpdateUI hands it the phase's lines through its `show` hook when they
+    change, hands on its keys and the pointer, where a button alone answers a
+    tap, and draws the bar's ground and the X around it.
 
 Dependency profile (the facade lens, runtime/shell/system_api.py) -- through its
 `self.ws` back-reference:
@@ -99,10 +100,15 @@ def cable_site(u):
     return site() if site is not None else None
 
 
+# A button takes the place of the one before it (Cancel stands where Download
+# stood, Install where Cancel did): a press this soon after was meant for that one.
+SETTLE_MS = 400
+
+
 class UpdateUI:
     def __init__(self, ws, err_text):
         self.ws = ws
-        self._host = AppHost()        # the page's context; it takes no input
+        self._host = AppHost()        # the page's context; its keys and pointer
         # Injected instead of imported back from console.py (see module docstring).
         self._err_text = err_text
         # Update-screen transient state (was Workstation's; _updater_ok/_online_ok
@@ -122,6 +128,8 @@ class UpdateUI:
         self._check_armed = False     # one-frame gate so CHECKING... draws before the blocking fetch
         self._pg = None               # the page's engine, made when the screen first opens or draws
         self._shown = None            # the screen the page shows (`_screen`)
+        self._words_at = None         # when its buttons last changed (`_settled`)
+        self._again = None            # what opened the screen, which a failure's Try again runs
 
     def _page(self):
         if self._pg is None:
@@ -130,15 +138,19 @@ class UpdateUI:
             self._pg.open()
         return self._pg
 
-    def open_update(self):
-        """Open the firmware-update screen: scan SD for an image to install. Lands on
-        the "confirm" phase when one is found, else "error" with a friendly reason."""
+    def _enter(self, again):
         self.ws.wm.goto("update")     # Stage 6e: push the update screen onto the back-stack
         self.ws.mark_dirty()
         self._page().open()
         self._open = True
         self._upd_bin = None
         self._upd_msg = ""
+        self._again = again
+
+    def open_update(self):
+        """Open the firmware-update screen: scan SD for an image to install. Lands on
+        the "confirm" phase when one is found, else "error" with a friendly reason."""
+        self._enter(self.open_update)
         u = self.ws.updater
         if u is None:
             self._upd_phase = "error"
@@ -160,12 +172,7 @@ class UpdateUI:
         runs in _pump_update one frame later so a CHECKING... screen shows first;
         the link's dial is polled there a frame at a time, so the screen keeps
         drawing and B cancels it."""
-        self.ws.wm.goto("update")     # Stage 6e: push the update screen onto the back-stack
-        self.ws.mark_dirty()
-        self._page().open()
-        self._open = True
-        self._upd_bin = None
-        self._upd_msg = ""
+        self._enter(self.open_update_online)
         self._online_manifest = None
         if self.ws.updater is None:
             self._upd_phase = "error"
@@ -183,12 +190,7 @@ class UpdateUI:
         step per frame, backed by ws.c6_updater (P4 only -- the row that opens
         this is capability-gated on it). check -> confirm -> download -> flash
         over SDIO -> reboot; the backend module's header carries the design."""
-        self.ws.wm.goto("update")
-        self.ws.mark_dirty()
-        self._page().open()
-        self._open = True
-        self._upd_bin = None
-        self._upd_msg = ""
+        self._enter(self.open_update_c6)
         if getattr(self.ws, "c6_updater", None) is None:
             self._upd_phase = "error"
             self._upd_msg = "no c6 updater"
@@ -332,24 +334,37 @@ class UpdateUI:
 
     def _update_input(self, i):
         """The screen's keys: Home leaves (but past the point of no return);
-        A and B are the page's confirm and back."""
+        B is the page's back; the rest are its own, the arrows between the
+        buttons and A on the one marked, at first what the phase offers."""
         if i.pressed("home") or i.pressed("stop"):
             if self._upd_phase != "done":
                 self._exit_update()
                 self.ws.home.home_key()
-        elif i.pressed("a") or i.pressed("run"):
-            self._page().role("confirm")
         elif i.pressed("b"):
             self._page().role("back")
+        elif (i.pressed("run") or i.pressed("a")) and not self._settled():
+            pass
+        elif i.pressed("run"):
+            self._page().role("confirm")
+        elif self._host.keys(i):
+            self.ws.mark_dirty()
+
+    def _settled(self):
+        """Whether the buttons showing have been up long enough to be meant."""
+        if self._words_at is not None and _ticks_diff(_ticks_ms(), self._words_at) >= SETTLE_MS:
+            self._words_at = None
+        return self._words_at is None
 
     def _update_pointer(self, px, py, click):
-        if not click:
-            return
-        if _in(px, py, self.ws.layout.set_back):  # the X in the title row
+        """The X in the title row, and the page's own buttons: a tap anywhere
+        else does nothing."""
+        if click and _in(px, py, self.ws.layout.set_back):
             if self._upd_phase != "done":
                 self._exit_update()
             return
-        self._page().role("confirm")              # a tap anywhere else is A
+        p = self.ws.pointer
+        if self._host.point(px, py, click and self._settled(), p is not None and p.down):
+            self.ws.mark_dirty()
 
     def _start_c6_download(self):
         cu = getattr(self.ws, "c6_updater", None)
@@ -566,6 +581,7 @@ class UpdateUI:
     def _update_waits(self):
         self._upd_phase = "error"
         self._upd_msg = "restart to finish the update"
+        self._again = None
 
     def _channel(self):
         m = self._online_manifest or {}
@@ -669,7 +685,7 @@ class UpdateUI:
             say(label[:22])
             if kb:
                 say("%d KB download" % kb)
-            go, leave = "Download", "Cancel"
+            go, leave = "Download", "Not now"
         elif phase == "cable" and self._online_manifest:
             # Its own body on the page (`cable_body`): a heading, the words,
             # the installer's address in a card of its own.
@@ -680,7 +696,7 @@ class UpdateUI:
             say(CABLE_WORDS[fresh])
             say(install_address(m.get("channel")))
             say(STORE_WORDS[fresh])
-            go, leave = self._install_word("Close"), "Back"
+            go, leave = self._install_word(), "Back"
         elif phase == "downloading":
             got = self._addon.progress if self._addon is not None else None
             if self._addon is not None:
@@ -716,7 +732,7 @@ class UpdateUI:
             if self._no_console:
                 say("No room for the browser console")
             # One slot (moy_ota.INSTALLER_STAGED): the installer writes it.
-            go, leave = ("Restart to install" if installer else "Install"), "Cancel"
+            go, leave = ("Restart to install" if installer else "Install"), "Not now"
         elif phase == "install":
             done = u.done if u is not None else 0
             total = u.total if (u is not None and u.total) else 1
@@ -746,7 +762,7 @@ class UpdateUI:
             kb = int(c6.get("size") or 0) // 1024
             if kb:
                 say("%d KB download" % kb)
-            go, leave = "Upgrade", "Cancel"
+            go, leave = "Upgrade", "Not now"
         elif phase == "c6_uptodate":
             cu = getattr(self.ws, "c6_updater", None)
             iv = cu.installed if cu is not None else None
@@ -786,16 +802,17 @@ class UpdateUI:
             # The old firmware is exactly the one the kid had, and nothing
             # was lost: the tone is reassurance, not alarm.
             out.extend((MISHAP, "The new update didn't start",
-                        "Your old one is back. Nothing lost.",
+                        "Your old one is back, and nothing is lost. Try again, "
+                        "or wait for the next update.",
                         self._upd_msg or ""))
-            leave = "Back"
+            go, leave = "Try again", "Back"
         else:  # error
             # The rollback design leaves the running firmware untouched:
             # "Nothing changed." states that trust.
             out.extend((MISHAP, "Update didn't finish",
                         "Nothing changed: your console is just as it was.",
                         self._upd_msg or ""))
-            leave = "Back"
+            go, leave = "Try again" if self._again is not None else "", "Back"
         cap = "C6 radio" if phase and phase.startswith("c6_") else "Firmware update"
         if phase == "cable":
             cap = "Install by cable"
@@ -811,13 +828,20 @@ class UpdateUI:
         lay = ws.layout
         screen = self._screen()
         if screen != self._shown:
+            if self._shown is None or screen[2:] != self._shown[2:]:
+                self._words_at = _ticks_ms()
             self._shown = screen
             pg = self._page()
             pg.run_action(pg.actions["show"], (screen,), "the update screen")
         cv.rect(0, 0, lay.w, lay.h, th["bar"])      # the screen has no bar of its own
         rect = (lay.cx, lay.cy, lay.cw, lay.ch)
-        self._host.begin(cv, th, rect)
-        self._page().paint(dt, cv, th, rect, _lb.metric_class() == _lb.DESK)
+        desk = _lb.metric_class() == _lb.DESK
+        self._host.begin(cv, th, rect, desk)
+        pg = self._page()
+        pg.paint(dt, cv, th, rect, desk)
+        host = self._host
+        if pg.owes or host.owed or host.owes() or host.tap == 2:
+            ws.request_frame()              # a tap's release, or the hints of a focus just moved
         if not ws.draw_icon("close", lay.set_back, th["ink"], cv):    # the theme's set, else
             _bar_mini_btn("X", lay.set_back, th["danger"], cv, lay.tap_box(lay.set_back, 18, 14))
 
@@ -862,15 +886,17 @@ s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
 # The phases that wait on the person with nothing in flight: reaching one lets
 # the radio go (`UpdateUI._rest`).
 _RESTS = ("error", "uptodate", "nopublish", "cable", "c6_uptodate")
-# B leaves these; A leaves the last eight too (but where it opens the install page)
-_LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
+# B leaves these; A leaves the last six too (but where it opens the install page)
+_LEAVE_ANY = ("uptodate", "updated", "nopublish", "handed", "c6_uptodate",
               "cable")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
-           "c6_checking", "c6_downloading", "c6_flashing") + _LEAVE_ANY
+           "c6_checking", "c6_downloading", "c6_flashing", "error", "rolledback") + _LEAVE_ANY
 
 
 def show(screen):
     cap, lines, go_, leave_ = screen
+    if (go_, leave_) != (s.go_word, s.leave_word) and (go_ or leave_):
+        ui.focus("go" if go_ else "leave")
     s.cap, s.go_word, s.leave_word = cap, go_, leave_
     first = lines[0] if lines else None
     s.view = "cable" if first is CABLE else "mishap" if first is MISHAP else "steps"
@@ -894,7 +920,7 @@ def _owner():
 
 
 def go():
-    """A, or a tap anywhere but the X: what the phase offers, else leave
+    """A, or the phase's own button: what the phase offers, else leave
     where A leaves."""
     u = _owner()
     ph = u._upd_phase
@@ -909,7 +935,9 @@ def go():
             u.open_install_page()
         else:
             u._exit_update()
-    elif ph in _LEAVE_ANY:
+    elif ph in ("error", "rolledback") and u._again is not None:
+        u._again()
+    elif ph in _LEAVE_ANY or ph == "error":
         u._exit_update()
 
 
@@ -938,18 +966,19 @@ def cable_body():
     with ui.group("", look="card"):
         ui.info("Address", "{c_page}")
     ui.label("{c_store}", face="ui", wrap="word", lines=2)
-    with ui.foot():
-        ui.button("go", label="{go_word}")
 
 
 def page():
     with ui.page(""):
         ui.switch("view", {"steps": steps_body, "cable": cable_body, "mishap": mishap_body})
+        with ui.foot(shown="go_word || leave_word"):
+            ui.button("leave", label="{leave_word}", shown="leave_word")
+            ui.button("go", kind="primary", label="{go_word}", shown="go_word")
 
 
 def mishap_body():
     """An update that did not take, as every dead end says one: Moy, what
-    happened, what it means, and the cause exact under it; B goes back."""
+    happened, what it means and what to do, and the cause exact under it."""
     ui.empty("{m_title}", icon="moy", lines=["{m_line}", "{m_cause}"])
 
 
