@@ -26,7 +26,8 @@ enum {
     MOY_PATH_SANS = 0, MOY_PATH_SANS_BOLD = 1, MOY_PATH_MONO = 2,
     MOY_PATH_FIGURES = 3,               // digits and what stands by them alone (moy_path_covers)
     MOY_PATH_INTER = 4, MOY_PATH_INTER_BOOK = 5,    // a letter at a time (mg_path_glyph)
-    MOY_PATH_FACES = 6
+    MOY_PATH_DAY = 6, MOY_PATH_DAY_BOOK = 7,        // Day Sans, the same; no S3 image has them
+    MOY_PATH_FACES = 8
 };
 
 #define MOY_PATH_SIZE_MAX (512 * 64)    // the largest em a face draws at, 26.6
@@ -44,9 +45,9 @@ typedef struct {
     const int16_t *kern_dx;             // each pair's adjustment, font units
 } moy_path_face_t;
 
-// The faces from MOY_PATH_FIGURES on, the toolkit's (native/moy_ui/moy_ui_inter_faces.h); an image
+// The faces from MOY_PATH_FIGURES on, the toolkit's (native/moy_ui/moy_ui_faces.h); an image
 // without it has none of them.
-extern const moy_path_face_t moy_path_inter[MOY_PATH_FACES - MOY_PATH_FIGURES];
+extern const moy_path_face_t moy_path_ui[MOY_PATH_FACES - MOY_PATH_FIGURES];
 
 // Fill the path: `npts` points (x, y pairs, 26.6) in contours ending at
 // `ends` (one past each contour's last point; the last end is npts) in
