@@ -308,7 +308,11 @@ _Static_assert(MOY_LCD_BAND_BYTES <= 32768,
 
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
+// The framebuffers, each on a 64-byte line of the block it lies in: the GDMA
+// copies a layer there only where both ends lie alike (moy_gfx_dma.h).
+#define MOY_LCD_FB_LINE 64u
 static uint8_t *s_fbs[MOY_LCD_MAX_FBS];
+static uint8_t *s_fb_blocks[MOY_LCD_MAX_FBS];
 static int s_nfbs;
 static bool s_bus_up;
 static uint8_t s_madctl;
@@ -464,7 +468,8 @@ static void card_cut(int rail) {
 
 static void moy_lcd_free_all(void) {
     for (int i = 0; i < MOY_LCD_MAX_FBS; i++) {
-        if (s_fbs[i]) { moy_kfree(s_fbs[i]); s_fbs[i] = NULL; }
+        moy_kfree(s_fb_blocks[i]);
+        s_fbs[i] = s_fb_blocks[i] = NULL;
     }
     s_nfbs = 0;
     // The band state points into buffers that no longer exist.
@@ -524,12 +529,14 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // Framebuffers in PSRAM, bounce buffers in internal DMA-capable SRAM.
     // Allocated BEFORE the bus so a memory failure leaves nothing half-built.
     for (int i = 0; i < nfbs; i++) {
-        s_fbs[i] = moy_kalloc(MOY_LCD_FB_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
-        if (s_fbs[i] == NULL) {
+        s_fb_blocks[i] = moy_kalloc(MOY_LCD_FB_BYTES + MOY_LCD_FB_LINE, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
+        if (s_fb_blocks[i] == NULL) {
             moy_lcd_free_all();
             *what = "no PSRAM framebuffer";
             return ESP_ERR_NO_MEM;
         }
+        s_fbs[i] = (uint8_t *)(((uintptr_t)s_fb_blocks[i] + MOY_LCD_FB_LINE - 1u)
+                               & ~(uintptr_t)(MOY_LCD_FB_LINE - 1u));
         memset(s_fbs[i], 0, MOY_LCD_FB_BYTES);
     }
     s_nfbs = nfbs;
