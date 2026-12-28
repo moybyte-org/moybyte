@@ -28,7 +28,6 @@ The setting is read as each picture is made, so one that changes in the
 Editor shows at the next."""
 
 import json
-import math
 from array import array
 
 FILE = "living.json"
@@ -89,12 +88,22 @@ class Living:
         self.cfg = cfg
         self.words = array("I", [0] * 256)
         self.hour = data["hours"].get(cfg.get("light"), 12.0)
-        self._turns = [0.0] * len(data["moves"])
         self._fade = {}
         for key in data["other"]:
             self._fade[key] = 1.0 if self._is_other(key) else 0.0
         self._mix = array("h", [0] * (4 + 4 * len(self._fade)))
-        self._moves = array("h", [0] * (4 * len(data["moves"])))
+        self._mixed = None          # the hour `_mix` was made for
+        mv, sp = [], []
+        for _n, at, count, rate, blend, sway, _by in data["moves"]:
+            mv += (at, count, 0, 1 if blend else 0)
+            sp += (0.0, rate, sway or 0.0)
+        self._moves = array("h", mv)    # moy_gfx's `table`'s and `spin`'s
+        self._spins = array("f", sp)
+        self._by = {}               # each setting a move goes by, as it stood
+        for m in data["moves"]:
+            if m[6] is not None:
+                self._by[m[6]] = 100
+        self._dt = 0.0
 
     def _is_other(self, key):
         return self.cfg.get(key) == self.data["other"][key][0]
@@ -119,19 +128,35 @@ class Living:
             self.hour = (self.hour + 24 * dt / DAY_S) % 24
         for key in self._fade:
             f = self._fade[key]
-            self._fade[key] = min(1.0, f + dt / FADE_S) if self._is_other(key) \
-                else max(0.0, f - dt / FADE_S)
-        i = 0
-        for _n, _at, count, rate, _b, _s, by in self.data["moves"]:
-            if by is not None:
-                rate = rate * self._number(by, 100) / 100
-            # (whole rounds dropped, but a sway's, which its phase counts)
-            t = self._turns[i] + rate * dt
-            self._turns[i] = t % (count * 64)
-            i += 1
+            to = 1.0 if self._is_other(key) else 0.0
+            if f != to:
+                self._fade[key] = min(1.0, f + dt / FADE_S) if to else max(0.0, f - dt / FADE_S)
+                self._mixed = None
+        for key in self._by:
+            v = self._number(key, 100)
+            if v != self._by[key]:
+                self._by[key] = v
+                i = 1
+                for m in self.data["moves"]:
+                    if m[6] == key:
+                        self._spins[i] = m[3] * v / 100
+                    i += 3
+        self._dt += dt
 
     def make(self, gfx):
         """`words`, the table for now, by moy_gfx's `table`."""
+        if self._mixed is None or abs(self._mixed - self.hour) >= 0.01:
+            self._weigh()
+            self._mixed = self.hour
+        dt, self._dt = self._dt, 0.0
+        if not gfx.spin(self._moves, self._spins, dt):
+            raise ValueError("living moves")
+        if not gfx.table(self.words, self.data["lights"], self._mix, self._moves):
+            raise ValueError("living table")
+        return self.words
+
+    def _weigh(self):
+        """The lights' weights for the hour and the fades."""
         day = self.data["day"]
         i = 0
         while i < len(day) - 2 and self.hour > day[i + 1][0]:
@@ -160,21 +185,6 @@ class Living:
         for k in range(n):
             total += mix[2 * k + 1]
         mix[3] = 256 - total
-        mv = self._moves
-        j = 0
-        for k in range(len(self._turns)):
-            _n, at, count, _r, blend, sway, _by = self.data["moves"][k]
-            o = self._turns[k]
-            if sway:
-                o += sway * math.sin(o / 3)
-            mv[j] = at
-            mv[j + 1] = count
-            mv[j + 2] = int((o % count) * 256)
-            mv[j + 3] = 1 if blend else 0
-            j += 4
-        if not gfx.table(self.words, self.data["lights"], mix, mv):
-            raise ValueError("living table")
-        return self.words
 
     def near(self, palette):
         """The entry of `palette` ((r, g, b) each) nearest each of the 256

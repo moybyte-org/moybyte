@@ -179,6 +179,18 @@ static mp_obj_t moy_gfx_table(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_table_obj, 4, 4, moy_gfx_table);
 
+// spin(moves, spins, dt) -> whether they turned: table()'s `moves`, dt seconds
+// on (moy_table.h).
+static mp_obj_t moy_gfx_spin(mp_obj_t moves_in, mp_obj_t spins_in, mp_obj_t dt_in) {
+    mp_buffer_info_t moves, spins;
+    mp_get_buffer_raise(moves_in, &moves, MP_BUFFER_RW);
+    mp_get_buffer_raise(spins_in, &spins, MP_BUFFER_RW);
+    int n = (int)(moves.len / (2 * MOY_TABLE_MOVE));
+    return mp_obj_new_bool(spins.len / (4 * MOY_TABLE_SPIN) >= (size_t)n
+                           && mg_spin(moves.buf, spins.buf, n, mp_obj_get_float_to_f(dt_in)) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(moy_gfx_spin_obj, moy_gfx_spin);
+
 // A plane: None, or (words, x, y, w, h).
 static moy_table_plane_t *plane_of(mp_obj_t o, moy_table_plane_t *p, mp_uint_t flags) {
     if (o == mp_const_none) {
@@ -2609,6 +2621,7 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     #ifndef MOY_GFX_NO_TOOLKIT
     { MP_ROM_QSTR(MP_QSTR_backdrop),  MP_ROM_PTR(&moy_gfx_backdrop_obj) },
     { MP_ROM_QSTR(MP_QSTR_table), MP_ROM_PTR(&moy_gfx_table_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spin), MP_ROM_PTR(&moy_gfx_spin_obj) },
     { MP_ROM_QSTR(MP_QSTR_strokes), MP_ROM_PTR(&moy_gfx_strokes_obj) },
     { MP_ROM_QSTR(MP_QSTR_plane_take), MP_ROM_PTR(&moy_gfx_plane_take_obj) },
     #endif

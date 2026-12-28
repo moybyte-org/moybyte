@@ -53,7 +53,9 @@ moybyte_patch_p4_ppa_srm_mb_order() {
 # The patch names the format and its register value, and sends an opaque
 # background under a foreground of no weight past the blender without reading
 # the foreground: 10.4 ms a 1024x600 picture on a rev 1 P4, against 12.0 blended.
-# The table's words are native/p4/moy_ppa's to load.
+# The table's words are native/p4/moy_ppa's to load. A caller that says it has
+# synced the caches itself (`caches_synced`) is not made to pay the driver's
+# sync, which goes over whole rows of each picture for every block.
 moybyte_patch_p4_ppa_blend_l8() {
   local f="${IDF_DIR}/components/esp_driver_ppa/src/ppa_blend.c"
   if [ -f "${f}" ] && ! grep -q "Moybyte P4: an opaque background" "${f}"; then

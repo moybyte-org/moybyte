@@ -335,6 +335,7 @@ class Wallpaper:
         self._pic_data = None
         self._pic_bitmap = None
         self._pic_key = None
+        self._pic_lit = None
         self._pic_pix = None
         self._pic_canvas = None
         self._pic_thumb = None
@@ -487,6 +488,7 @@ class Wallpaper:
         if self._pic_pix is not None:
             _mem.free(self._pic_pix)
         self._pic_pix = None
+        self._pic_lit = None        # (what the strokes' memory holds)
         self._pic_data = None
         self._pic_bitmap = None
         self._pic_key = None
@@ -700,9 +702,15 @@ class Wallpaper:
         return lv.make(ws.sys_canvas._gfx)
 
     def picture_pixels(self, cv):
-        """A moving picture's pixels at `cv`'s size, or None."""
+        """A moving picture's pixels at `cv`'s size, or None: where strokes
+        read them."""
         data = self._picture(cv.w, cv.h)
-        return None if data is None else data[2]
+        if data is None:
+            return None
+        if self._pic_lit is not data[2]:
+            self._pic_lit = data[2]
+            self.ws.sys_canvas.strokes_source(data[2])
+        return data[2]
 
     def lay(self, cv, r=None):
         """A moving picture in its colours for now laid whole on `cv`, or its

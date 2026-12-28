@@ -278,6 +278,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # full stack's [.., perf, windows] order.
         _pw = _PlayerWindowLayer(self)
         self._quiet_stack = [_pw]
+        self.quiet_paint = False    # this frame paints a running game's window alone
         self._full_debt = 0
         # A debt frame of a still desk repeats the last painted frame: its
         # buffer copied, not the desk painted again (§14.6). `_painted_f` is
@@ -2684,6 +2685,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         retained buffer carries the change before partial frames resume."""
         ws = self.ws
         self._ensure_stack()
+        self.quiet_paint = False
+        if self.surface.flies:
+            self.surface.land()
         f = ws.frame_state.frames_drawn
         # Something that moved on its own outside the windows on the last
         # painted frame (a live wallpaper, an unlock's banner, a notice) and
@@ -2759,6 +2763,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if quiet and self._full_debt <= 0:
             if pop:
                 return self._quiet_pop_stack
+            self.quiet_paint = True
             return self._quiet_stack        # the FPS chip rides the player window
         if (quiet and follows
                 and hasattr(self.root_canvas, "copy_last")):

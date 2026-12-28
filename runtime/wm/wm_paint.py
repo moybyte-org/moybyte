@@ -222,9 +222,8 @@ class WindowPaint:
         hist = self._gesture_hist
         surf = self.surface
         owes = False
-        if (self._drag is not None or self._resize is not None) \
-                and self.ws.wallpaper.living is not None:
-            surf.cache_now()        # the moving wallpaper, as it stands for the gesture
+        if self.ws.wallpaper.living is not None and surf.standing():
+            surf.cache_now()        # the moving wallpaper, as it stands for now
             owes = surf.owes()
         if (not hasattr(rc, "blit_strip_rect") or self.union_disabled or not hist or owes):
             ext = self._gesture_extent()
@@ -1449,8 +1448,11 @@ class WindowPaint:
     def refill_step(self):
         """A frame with nothing to paint: the focused window's buffer,
         which direct render left behind the glass, refilled from the last
-        frame's buffer (the stamp run backwards, off the paint path). Whether
+        frame's buffer (the stamp run backwards, off the paint path), or a
+        buffer's part of the moving wallpaper (`DeskSurface.refill`). Whether
         it ran."""
+        if self.surface.refill():
+            return True
         win = self.windows.get(self.focus_key) if self.focus_key is not None else None
         if (win is None or win.minimized or win.kind == "desktop" or win.buf is None
                 or not win._buf_stale or self.mode != "desktop"):

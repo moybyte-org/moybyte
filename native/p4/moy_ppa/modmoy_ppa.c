@@ -2495,8 +2495,9 @@ static bool table_trans_done_cb(ppa_client_handle_t client, ppa_event_data_t *ed
     return hp == pdTRUE;
 }
 
-// The strokes that wait at once: a desk of one window's twice over.
-#define MOY_TABLE_PENDING 16
+// The strokes that wait at once: two buffers' of a desk round a window or two
+// (a dozen each round Settings').
+#define MOY_TABLE_PENDING 32
 // Below this many pixels a stroke is the CPU's: its hand-over would cost more.
 #define MOY_TABLE_LEAST 2048
 
@@ -2563,6 +2564,7 @@ static bool table_stroke(uint16_t *dst, int dw, int dh, const uint8_t *pix,
         .bg_alpha_update_mode = PPA_ALPHA_FIX_VALUE,
         .bg_alpha_fix_val = 255,
         .mode = PPA_TRANS_MODE_NON_BLOCKING,
+        .caches_synced = true,          // (strokes', and table_source's)
     };
     if (plane != NULL) {
         op.in_fg = (ppa_in_pic_blk_config_t){
@@ -2577,13 +2579,8 @@ static bool table_stroke(uint16_t *dst, int dw, int dh, const uint8_t *pix,
         op.fg_alpha_update_mode = PPA_ALPHA_FIX_VALUE;
         op.fg_alpha_fix_val = 0;
     }
-    s_table_sub++;
-    if (ppa_do_blend(s_blend, &op) == ESP_OK) {
-        return true;
-    }
-    // no room among the waiting: the ones ahead land, and it goes again
-    s_table_sub--;
-    if (!table_wait()) {
+    // no room among the waiting: the ones ahead land first
+    if (s_table_sub - s_table_done >= MOY_TABLE_PENDING && !table_wait()) {
         return false;
     }
     s_table_sub++;
@@ -2616,8 +2613,9 @@ static moy_table_plane_t *table_plane(mp_obj_t o, moy_table_plane_t *p) {
 // strokes(dst, dw, dh, pix, words, strokes, n, over, edge) -> whether they are
 // on their way: moy_gfx.strokes on the blend engine, through the table loaded
 // last, but the small ones, which are done here. The CPU has drawn all it
-// will of these rows of `dst` until table_done(): what it holds of them is
-// written back first, and the engine writes past its cache.
+// will of these rows of `dst` until table_done(): what its cache holds of them
+// is written back and dropped once, for all the blocks (the driver's own sync
+// goes over whole rows of each picture, for each block). `pix` and the planes are table_source's.
 static mp_obj_t moy_ppa_strokes(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     mp_buffer_info_t dst, pix, words, st;
@@ -2631,7 +2629,7 @@ static mp_obj_t moy_ppa_strokes(size_t n_args, const mp_obj_t *a) {
         || dst.len < (size_t)dw * (size_t)dh * 2u || pix.len < (size_t)dw * (size_t)dh
         || words.len < 1024 || st.len / (2 * MOY_TABLE_STROKE) < (size_t)n
         || ((uintptr_t)dst.buf & MOY_CACHE_MASK) != 0
-        || (((size_t)dw * (size_t)dh * 2u) & MOY_CACHE_MASK) != 0
+        || (((size_t)dw * 2u) & MOY_CACHE_MASK) != 0
         || !mg_strokes_ok(st.buf, n, dw, dh, pix.buf, over, edge)) {
         return mp_const_false;
     }
@@ -2650,7 +2648,7 @@ static mp_obj_t moy_ppa_strokes(size_t n_args, const mp_obj_t *a) {
     }
     size_t row = (size_t)dw * 2u;
     if (esp_cache_msync((uint8_t *)dst.buf + row * (size_t)y0, row * (size_t)(y1 - y0),
-                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED)
+                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE)
         != ESP_OK) {
         return mp_const_false;
     }
@@ -2671,6 +2669,16 @@ static mp_obj_t moy_ppa_strokes(size_t n_args, const mp_obj_t *a) {
     return mp_const_true;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_strokes_obj, 9, 9, moy_ppa_strokes);
+
+// table_source(buf): the CPU wrote these pixels, a picture's or a plane's, for
+// strokes to read: what its cache holds of them goes to the memory.
+static mp_obj_t moy_ppa_table_source(mp_obj_t buf_in) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(buf_in, &b, MP_BUFFER_READ);
+    return mp_obj_new_bool(b.len == 0 || esp_cache_msync(b.buf, b.len, ESP_CACHE_MSYNC_FLAG_DIR_C2M
+                                                     | ESP_CACHE_MSYNC_FLAG_UNALIGNED) == ESP_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(moy_ppa_table_source_obj, moy_ppa_table_source);
 
 // table_sync(): every stroke has landed. table_done(): whether they have.
 static mp_obj_t moy_ppa_table_sync(void) {
@@ -2714,6 +2722,7 @@ static const mp_rom_map_elem_t moy_ppa_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_blit_async), MP_ROM_PTR(&moy_ppa_blit_async_obj) },
     { MP_ROM_QSTR(MP_QSTR_table), MP_ROM_PTR(&moy_ppa_table_obj) },
     { MP_ROM_QSTR(MP_QSTR_strokes), MP_ROM_PTR(&moy_ppa_strokes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_table_source), MP_ROM_PTR(&moy_ppa_table_source_obj) },
     { MP_ROM_QSTR(MP_QSTR_table_sync), MP_ROM_PTR(&moy_ppa_table_sync_obj) },
     { MP_ROM_QSTR(MP_QSTR_table_done), MP_ROM_PTR(&moy_ppa_table_done_obj) },
     { MP_ROM_QSTR(MP_QSTR_table_end), MP_ROM_PTR(&moy_ppa_table_end_obj) },

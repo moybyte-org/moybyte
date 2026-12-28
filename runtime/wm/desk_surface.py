@@ -2,6 +2,7 @@
 #   DeskSurface            the moving wallpaper, laid where the desk shows it
 #   DeskSurface.due        whether the desk owes a picture (the redraw gate)
 #   DeskSurface.frame      a frame's last write: the strokes its buffer owes
+#   DeskSurface.refill     an idle frame's: the buffers behind brought level
 #   DeskSurface.standing   why no stroke may go now
 #   DeskSurface.column     the icon column as a plane over the picture
 #   DeskSurface.cache_now  the drag cache in the picture that stands
@@ -16,7 +17,7 @@ that is about to go out in a buffer behind the last one lays the new one
 first, as the frame's last write: only where the wallpaper shows, past the
 bar and the windows. Nothing else of the desk is drawn for it, and no app
 draws, waits or is stamped for it. A picture is begun only where the last
-has landed, so a late one is a picture that stands longer.
+has landed and nothing else draws, so beside a running game it stands still.
 
 What lies over the picture is two PLANES the blend engine lays in the same
 pass: the icon column with its labels, and the windows' shadows with their
@@ -25,7 +26,7 @@ over white: the difference says how much shows through. So the desk's drawing
 stays the one body it is, and a plane is made again only when what it shows
 moved.
 
-The picture stands still while a window is dragged or resized, content
+The picture stands still while anything else draws, a finger is down, content
 scrolls, or anything stands over the desk (a menu, a notice, the on-screen
 keyboard), and under a full screen."""
 
@@ -38,6 +39,7 @@ from widgets import _ticks_diff, _ticks_ms
 PERIOD_MS = 66              # between two pictures on the desk alone: 15 a second
 BESIDE_MS = 166             # ...and beside a window: 6
 _OVER, _EDGE = 1, 2         # moy_table.h's kinds
+QUIET_MS = 150              # how long nothing else has drawn when a picture is begun
 _FPS = 2                    # the stack bit that draws nothing here (the bar's chip)
 
 
@@ -82,12 +84,18 @@ class DeskSurface:
         self.held = [-1]            # the picture in each buffer, -1 none whole
         self.cached = -1            # ...and in the drag cache
         self.at = 0                 # when the last picture was made (ms)
+        self.drew = 0               # ...and when a frame was last drawn for anything else
         self.fresh = False          # the colours moved since the engine took them
         self.rows = array("h")      # the strokes, and how many
         self.count = 0
+        self.flies = False          # a `refill` may still be on its way
+        self._alone = False         # nothing but a picture asked for this frame
+        self._asked = -1            # the stack's signature `standing` was asked at
+        self._clear = False         # ...and whether strokes may go
         self._sig = None            # what `rows` was made for
         self._col = None            # the column's plane: (words, x, y, w, h)
         self._edge = None           # the windows' plane, the glass's size
+        self._pix = None            # the picture's pixels
         self.laid = 0               # frames that carried strokes, since the start
 
     # -- what holds ------------------------------------------------------------
@@ -109,6 +117,7 @@ class DeskSurface:
         self.mode = 0 if lv is None else rc.PICTURES_MOVE
         self.held = [-1] * max(1, len(getattr(rc._comp, "_fbs", None) or ()))
         self.cached = -1
+        self._asked = -1
         self.at = _ticks_ms()
         self.fresh = True
         self.wm._desk_sig = None    # the desk is drawn live once, its column read
@@ -147,9 +156,13 @@ class DeskSurface:
                 self._take()
             return False
         self._take()
-        return (self.mode != 0 and _ticks_diff(_ticks_ms(), self.at) >= self._period()
-                and not self.standing() and not self.ws.wallpaper.held()
-                and (self.mode == 1 or self.wm.root_canvas.strokes_idle()))
+        t = _ticks_ms()
+        self._alone = (self.mode != 0 and _ticks_diff(t, self.at) >= self._period()
+                       and _ticks_diff(t, self.drew) >= QUIET_MS
+                       and not getattr(self.ws.pointer, "down", False)
+                       and not self.standing() and not self.ws.wallpaper.held()
+                       and (self.mode == 1 or self.wm.root_canvas.strokes_idle()))
+        return self._alone
 
     # -- the frame -------------------------------------------------------------
 
@@ -181,10 +194,12 @@ class DeskSurface:
 
     def cache_now(self):
         """The drag cache in the picture that stands: laid into it, with the
-        column over it. Before a drag's first restore; `False` where the
+        column over it. Before a restore while it stands still; `False` where the
         cache cannot take it."""
         lv = self._take()
-        if lv is None or self.cached == self.n:
+        if lv is None:
+            return True
+        if self.cached == self.n:
             return True
         cache = self.wm._backdrop
         pix = self.ws.wallpaper.picture_pixels(cache)
@@ -198,44 +213,91 @@ class DeskSurface:
 
     def frame(self):
         """The frame's last write, everything else drawn: the next picture
-        begun where its time has come, and the strokes this frame's buffer
-        owes. Nothing where the glass takes none."""
+        begun where the frame is one's alone, and the strokes this frame's
+        buffer owes. Nothing where the glass takes none."""
         lv = self._take()
         if lv is None or self.mode == 0:
             return
+        alone, self._alone = self._alone, False
+        if not alone:
+            self.drew = _ticks_ms()
+        wm = self.wm
         ws = self.ws
-        if self.standing():
-            if self.wm._drag is None and self.wm._resize is None:
-                for i in range(len(self.held)):
-                    self.held[i] = -1
-            return
-        rc = self.wm.root_canvas
-        now = _ticks_ms()
-        gone = _ticks_diff(now, self.at)
-        idle = self.mode == 1 or rc.strokes_idle()
-        if gone >= self._period() and idle and not ws.wallpaper.held():
-            self.at = now - (gone - self._period() if gone < 2 * self._period() else 0)
+        rc = wm.root_canvas
+        if wm.quiet_paint and wm.cache_sig == self._asked and not ws.deferred:
+            # a frame of a game's window alone: what was asked here still holds
+            if not self._clear:
+                return
+        else:
+            self._clear = False
+            self._asked = -1 if ws.deferred else wm.cache_sig
+            if self.standing():
+                if wm._drag is None and wm._resize is None:
+                    for i in range(len(self.held)):
+                        self.held[i] = -1
+                return
+            if self._col is None:
+                ws.mark_dirty()     # (the column is read as the desk draws live)
+                return
+            self._pix = ws.wallpaper.picture_pixels(rc)
+            if self._pix is None or not self._plan():
+                return
+            self._clear = True
+        if alone:
+            t = _ticks_ms()
+            gone = _ticks_diff(t, self.at)
+            every = self._period()
+            self.at = t - (gone - every if gone < 2 * every else 0)
             ws.wallpaper.picture_now(min(gone, 1000) / 1000)
             self.n += 1
             self.fresh = True
         b = self._back()
         if self.held[b] == self.n:
             return
-        if self._col is None:
-            ws.mark_dirty()         # (the column is read as the desk draws live)
-            return
-        pix = ws.wallpaper.picture_pixels(rc)
-        if pix is None or not self._plan():
-            return
+        self.held[b] = self.n
         if self.count:
-            if self.mode == 1:
-                rc.strokes(pix, lv.words, self.rows, self.count, self._col, self._edge)
-            elif not rc.strokes_later(pix, lv.words, self.rows, self.count, self._col,
-                                      self._edge, self.fresh):
-                rc.strokes(pix, lv.words, self.rows, self.count, self._col, self._edge)
+            if self.mode == 1 or not rc.strokes_later(self._pix, lv.words, self.rows, self.count,
+                                                      self._col, self._edge, self.fresh):
+                rc.strokes(self._pix, lv.words, self.rows, self.count, self._col, self._edge)
             self.fresh = False
             self.laid += 1
+        if alone:
+            self.refill()               # the buffer after this one, off the glass too
+
+    def refill(self):
+        """Beside a window at rest: the picture that stands into the next
+        buffer behind it, with the picture's own frame and on the idle ones
+        after it, so the first frames of a gesture owe the glass nothing.
+        Whether one went."""
+        wm = self.wm
+        rc = wm.root_canvas
+        into = getattr(rc, "strokes_into", None)
+        if (into is None or self.lv is None or self.fresh
+                or not self._clear or wm.cache_sig != self._asked):
+            return False
+        n = len(self.held)
+        b = self._back()
+        for _ in range(n):
+            if self.held[b] != self.n:
+                break
+            b = (b + 1) % n
+        else:
+            return False
+        if (self._period() != BESIDE_MS or rc._comp._pend3
+                or (self.flies and not rc.strokes_idle())
+                or self.standing() or self.ws.wallpaper.held()):
+            return False
+        if self.count and not into(b, self._pix, self.lv.words, self.rows, self.count, self._col,
+                                   self._edge):
+            return False
+        self.flies = True
         self.held[b] = self.n
+        return True
+
+    def land(self):
+        """A frame is about to be drawn: into a buffer no `refill` writes."""
+        self.flies = False
+        self.wm.root_canvas.strokes_fence(False)
 
     # -- the planes ------------------------------------------------------------
 
@@ -263,6 +325,7 @@ class DeskSurface:
             rc.flush_batch()
             for r in rects:
                 gfx.plane_take(plane, rc._buf, rc.w, rc.h, r[0], r[1], r[2], r[3], second)
+        rc.strokes_source(plane[0])
 
     def column(self, rect, draw):
         """The icon column stands in `rect` and `draw()` draws it: its plane

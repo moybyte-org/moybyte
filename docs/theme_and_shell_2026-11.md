@@ -1250,7 +1250,8 @@ host runs instead).
   and the cart's settings say how much. No code of the cart runs and nothing
   of the desk is drawn for it: the console lays the picture through the new
   colours where the desk shows (docs/surface_model_v1.md §14.8), about 15
-  times a second on the desk alone and 6 beside a window. A setting changed in
+  times a second on the desk alone and 6 beside a window at rest; beside a
+  running game it stands still. A setting changed in
   the Editor shows at the next picture, before it is saved.
 - **A wallpaper cart runs on its own runtime.** A Python cart's code runs in
   the namespace `make_api` builds for it; a Lua or compiled (`"runtime":

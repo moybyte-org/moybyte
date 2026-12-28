@@ -706,6 +706,18 @@ class P4SystemCanvas(SystemCanvas):
                                        edge)
         return True
 
+    def strokes_into(self, i, pix, words, rows, n, over, edge):
+        """...and into the glass's buffer `i`, which no frame draws in now:
+        on their way when it returns True. `strokes_fence` before one does."""
+        return self._ppa.strokes(self._comp._fbs[i], self.w, self.h, pix, words, rows, n, over,
+                                 edge)
+
+    def strokes_source(self, buf):
+        """`buf`, a picture's or a plane's pixels, was written: strokes read
+        the memory, not the CPU's cache."""
+        if hasattr(self._ppa, "table_source"):
+            self._ppa.table_source(buf)
+
     def strokes_fence(self, gone):
         """No stroke reads a picture or a plane any more; `gone`: none will
         for a while, and the engine's client is given back."""

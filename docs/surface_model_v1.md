@@ -1256,8 +1256,13 @@ waits for it. Each move of the table is a PICTURE with a number, and
 behind the picture that stands lays that picture first, as the frame's last
 write, only where the desk shows it: the desk's rect less the windows, cut
 into blocks once per window shape. A desk with nothing else to draw paints a
-frame for a picture whose time has come (`WM.picture_due`), and an app that
-draws every frame carries it into each buffer once.
+frame for a picture whose time has come (`WM.picture_due`); one that draws for
+anything else begins none, and only brings its buffer to the picture that
+stands. Beside a window at rest the picture's own frame and the idle ones after
+it bring the other buffers level (`DeskSurface.refill`): the first frames of a gesture owe the
+glass nothing. On a frame that paints a running game's window alone nothing
+that could hold a stroke has changed, and none of it is asked again
+(`WM.quiet_paint`).
 
 **It is never waited for.** A picture is begun only where the strokes of the
 last have landed; where they have not, the one that stands stays. On the
@@ -1266,7 +1271,10 @@ pixels through a table of its own, beside the scaler the windows use and
 counted apart from it (`moy_ppa.strokes`, `table_sync`): the DSI compositor
 kicks them at its flush behind the frame's own copies
 (`_strokes_pending`), and the frame shows once they have landed, as one with
-a stamp does.
+a stamp does. The CPU's cache gives up the rows they write once, for all of a
+frame's blocks, and the pixels they read when those are written
+(`table_source`): the driver's own sync, over whole rows for each block, is
+left out (`patches/p4_ppa_blend_l8.patch`).
 
 **What lies over the picture is a plane.** The icon column with its labels,
 and the windows' shadows with their outlines' partly covered pixels, are laid
@@ -1275,11 +1283,14 @@ same draws over black and over white, whose difference is what shows through
 (`moy_table.h`, `mg_plane_take`). The shell has no second way to draw either.
 A plane is made again when what it shows moved.
 
-**It stands still** while a window is dragged or resized, a page scrolls or
-coasts, or anything but windows is on the desk, and under a full screen. A
+**It stands still** beside anything that draws, a running game first: each
+buffer the game draws in would need every picture, which the game's frames
+pay for, laid whole or a band a frame (`docs/perf/levers.md`). And it stands
+under a finger, while a window is dragged or a page coasts, while anything but
+windows is on the desk, and under a full screen. A
 drag's restores read the desk's cache (§14.4), so the cache takes the picture
 that stands before the first of them, and a buffer behind it takes the cache
-whole.
+whole. A menu's coming and going restores from it the same way.
 
 A canvas says how it takes a moving picture (`PICTURES_MOVE`): behind its
 frame on an engine, at once on the CPU (the host's), or not at all, where the

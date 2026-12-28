@@ -1,3 +1,14 @@
+diff -ru a/components/esp_driver_ppa/include/driver/ppa.h b/components/esp_driver_ppa/include/driver/ppa.h
+--- a/components/esp_driver_ppa/include/driver/ppa.h
++++ b/components/esp_driver_ppa/include/driver/ppa.h
+@@ -252,6 +252,7 @@
+ 
+     ppa_trans_mode_t mode;                         /*!< Determines whether to block inside the operation functions, see `ppa_trans_mode_t` */
+     void *user_data;                               /*!< User registered data to be passed into `done_cb` callback function */
++    bool caches_synced;                            /*!< Moybyte: the pictures are in memory and no cache holds a line of the output's rows. The caller has seen to it */
+ } ppa_blend_oper_config_t;
+ 
+ /**
 diff -ru a/components/esp_driver_ppa/src/ppa_blend.c b/components/esp_driver_ppa/src/ppa_blend.c
 --- a/components/esp_driver_ppa/src/ppa_blend.c
 +++ b/components/esp_driver_ppa/src/ppa_blend.c
@@ -26,6 +37,37 @@ diff -ru a/components/esp_driver_ppa/src/ppa_blend.c b/components/esp_driver_ppa
  
      // No need to yield
      return false;
+@@ -298,7 +305,10 @@
+     uint32_t in_bg_ext_window = (uint32_t)config->in_bg.buffer + (uint32_t)((uint64_t)config->in_bg.block_offset_y * config->in_bg.pic_w * in_bg_pixel_depth / 8);
+     uint32_t in_bg_ext_window_aligned = PPA_ALIGN_DOWN(in_bg_ext_window, buf_alignment_size);
+     uint32_t in_bg_ext_window_len = (uint32_t)((uint64_t)config->in_bg.pic_w * config->in_bg.block_h * in_bg_pixel_depth / 8);
+-    esp_cache_msync((void *)in_bg_ext_window_aligned, PPA_ALIGN_UP(in_bg_ext_window_len + (in_bg_ext_window - in_bg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    // Moybyte P4: a caller that lays many blocks of the same pictures syncs their caches once
++    if (!config->caches_synced) {
++        esp_cache_msync((void *)in_bg_ext_window_aligned, PPA_ALIGN_UP(in_bg_ext_window_len + (in_bg_ext_window - in_bg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    }
+     color_space_pixel_format_t in_fg_pixel_format = {
+         .color_type_id = config->in_fg.blend_cm,
+     };
+@@ -307,12 +317,16 @@
+     // Same for fg_buffer msync, do manual alignment
+     uint32_t in_fg_ext_window_aligned = PPA_ALIGN_DOWN(in_fg_ext_window, buf_alignment_size);
+     uint32_t in_fg_ext_window_len = (uint32_t)((uint64_t)config->in_fg.pic_w * config->in_fg.block_h * in_fg_pixel_depth / 8);
+-    esp_cache_msync((void *)in_fg_ext_window_aligned, PPA_ALIGN_UP(in_fg_ext_window_len + (in_fg_ext_window - in_fg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    if (!config->caches_synced) {
++        esp_cache_msync((void *)in_fg_ext_window_aligned, PPA_ALIGN_UP(in_fg_ext_window_len + (in_fg_ext_window - in_fg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    }
+     // Invalidate out_buffer extended window (alignment strict on M2C direction)
+     uint32_t out_ext_window = (uint32_t)config->out.buffer + (uint32_t)((uint64_t)config->out.block_offset_y * config->out.pic_w * out_pixel_depth / 8);
+     uint32_t out_ext_window_aligned = PPA_ALIGN_DOWN(out_ext_window, buf_alignment_size);
+     uint32_t out_ext_window_len = (uint32_t)((uint64_t)config->out.pic_w * config->in_bg.block_h * out_pixel_depth / 8);
+-    esp_cache_msync((void *)out_ext_window_aligned, PPA_ALIGN_UP(out_ext_window_len + (out_ext_window - out_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_M2C);
++    if (!config->caches_synced) {
++        esp_cache_msync((void *)out_ext_window_aligned, PPA_ALIGN_UP(out_ext_window_len + (out_ext_window - out_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_M2C);
++    }
+ 
+     esp_err_t ret = ESP_OK;
+     ppa_trans_t *trans_elm = NULL;
 diff -ru a/components/hal/esp32p4/include/hal/ppa_ll.h b/components/hal/esp32p4/include/hal/ppa_ll.h
 --- a/components/hal/esp32p4/include/hal/ppa_ll.h
 +++ b/components/hal/esp32p4/include/hal/ppa_ll.h

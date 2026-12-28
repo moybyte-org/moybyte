@@ -27,6 +27,12 @@
 int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t *mix,
              int n_mix, const int16_t *moves, int n_moves);
 
+// The moves `dt` seconds on: `spins` holds three floats a move, its turn in
+// entries, its rate in entries a second and its sway in entries (0: it only
+// turns). Each turn goes on, and `moves` takes where it stands.
+#define MOY_TABLE_SPIN 3
+int mg_spin(int16_t *moves, float *spins, int n_moves, float dt);
+
 // A plane over the picture: ARGB8888 words (0xAARRGGBB, not premultiplied),
 // w wide and h high, with its (0, 0) at (x, y) of the destination.
 typedef struct {

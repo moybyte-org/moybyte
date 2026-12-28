@@ -10,7 +10,7 @@ import pytest
 
 from runtime import desk_surface, living, moy_carts
 from runtime import widgets
-from ws_helpers import build_desktop_ws, make_drv, quiesce
+from ws_helpers import build_desktop_ws, make_drv, open_cart, quiesce
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GORGE = os.path.join(ROOT, "system_carts", "moybyte.emerald_gorge.moy")
@@ -131,58 +131,104 @@ def test_the_picture_stands_while_a_window_moves(desk):
     at = s.n
     drv.touch_up()
     _later(ws, drv, 10, 3)
-    assert s.n == at + 1                # its time had long come: at once, the drag over
+    assert s.n == at                    # ...and for a moment after
+    _later(ws, drv, 200, 5)
+    assert s.n > at
     got = _off(_glass(ws), _whole(ws, drv))
     assert got[0] < 30 and got[1] < 40, got
 
 
-def _bare(ws):
-    """Every 7th pixel of the desk nothing lies over: (x, y)s."""
-    wm = ws.wm
-    x0, y0, w, h = wm.desk_rect()
-    boxes = [tuple(wm._win_extent(v)) for v in wm.windows.values() if not v.minimized]
-    boxes.append(tuple(wm.surface._col[1:]))
-    return [(x, y) for y in range(y0, y0 + h, 7) for x in range(x0, x0 + w, 7)
-            if not any(b[0] <= x < b[0] + b[2] and b[1] <= y < b[1] + b[3] for b in boxes)]
+class _Ring:
+    """A glass of three buffers, as a Waveshare P4's turns through them, over `desk`: `frame`
+    paints into the next one and reads which picture each row of the desk shows. No row ever
+    shows an older one than the frame before, whichever buffer went out."""
+
+    def __init__(self, ws, drv):
+        self.ws, self.drv = ws, drv
+        self.root = root = ws.wm.root_canvas
+        root.RETAINED_FRAMES = 3
+        root._comp._fbs, root._comp._back = [0, 1, 2], 0
+        self.ring = [bytes(root._buf)] * 3
+        ws.wm.surface.lv = None         # it takes the glass as it is now, in a live desk
+        self.words, self.rows, self.frames = {}, {}, 0
+        self.held = []                  # the picture of each frame that laid
+        self.washed = None
+        make = ws.wallpaper.living.make
+
+        def made(gfx):
+            out = make(gfx)
+            self.words[ws.wm.surface.n + 1] = array("I", out)
+            return out
+        ws.wallpaper.living.make = made
+        self.words[0] = array("I", ws.wallpaper.living.words)
+        root._comp._pend3 = []
+        root.strokes_idle, root.strokes_fence = (lambda: True), (lambda gone: None)
+        root.strokes_into = self._into
+
+    def _into(self, i, *a):
+        from moy_gfx import strokes
+        root = self.root
+        buf = root._buf if i == root._comp._back else bytearray(self.ring[i])
+        assert strokes(buf, root.w, root.h, *a)
+        if buf is not root._buf:
+            self.ring[i] = bytes(buf)
+        return True
+
+    def _bare(self):
+        """{row: the places on it nothing lies over}, every 7th."""
+        ws, wm = self.ws, self.ws.wm
+        x0, y0, w, h = wm.desk_rect()
+        boxes = [tuple(wm._win_extent(v)) for v in wm.windows.values() if not v.minimized]
+        boxes.append((0, 0, 420, 600))          # the column, and a menu over it
+        return {y: [y * self.root.w + x for x in range(x0, x0 + w, 7)
+                    if not any(b[0] <= x < b[0] + b[2] and b[1] <= y < b[1] + b[3]
+                               for b in boxes)] for y in range(y0, y0 + h, 7)}
+
+    def frame(self, ms=20, n=1):
+        from moy_gfx import strokes
+        ws, root, s = self.ws, self.root, self.ws.wm.surface
+        for _ in range(n):
+            self.drv.clock.ms += ms
+            k, laid = ws.frame_state.frames_drawn, s.laid
+            self.drv.frame(1 / 30)
+            if ws.frame_state.frames_drawn == k:
+                continue
+            buf = memoryview(root._buf).cast("H")
+            pix = memoryview(ws.wallpaper.picture_pixels(root))
+            last = {}
+            for p in sorted(self.words)[-4:]:
+                want = bytearray(2 * root.w * root.h)
+                strokes(want, root.w, root.h, pix, self.words[p],
+                        array("h", [0, 0, 0, root.w, root.h]), 1, None, None)
+                last[p] = memoryview(want).cast("H")
+            bare = self._bare()
+            if ws.wm._scrim_up():           # washed: the same from every buffer
+                under = [buf[i] for at in bare.values() for i in at]
+                assert self.washed in (None, under), (self.frames, s.n)
+                self.washed, bare = under, {}
+            else:
+                self.washed = None
+            for y, at in bare.items():
+                shows = [p for p in last if all(buf[i] == last[p][i] for i in at)]
+                assert shows, (self.frames, y, s.n, s.held)
+                was = self.rows.get(y, 0)
+                assert shows[-1] >= was, (self.frames, y, shows, was, s.n, s.held)
+                self.rows[y] = max([p for p in shows if p <= s.n] or [shows[0]]) if at else was
+            self.frames += 1
+            if s.laid != laid:
+                self.held.append(s.n)
+            b = root._comp._back
+            self.ring[b] = root._comp.last = bytes(root._buf)
+            root._comp._back = b = (b + 1) % 3
+            root._buf[:] = self.ring[b]
 
 
 def test_no_frame_shows_an_older_picture(desk):
-    """Three buffers, as a Waveshare P4's glass turns through them, over a desk that turns its
-    picture beside a window that opens, scrolls and is dragged: every frame that goes out holds
-    the picture that stands, whichever buffer it goes out in."""
+    """...beside a window that opens, scrolls and is dragged."""
     ws, drv = desk
-    root, wm = ws.wm.root_canvas, ws.wm
-    s = wm.surface
-    root.RETAINED_FRAMES = 3
-    root._comp._fbs, root._comp._back = [0, 1, 2], 0
-    ring = [bytes(root._buf)] * 3
-    s.lv = None                         # it takes the glass as it is now, in a live desk
-    _later(ws, drv, 70, 3)
-    seen, order = [0], []
-
-    def frame(ms=20, n=1):
-        for _ in range(n):
-            drv.clock.ms += ms
-            k = ws.frame_state.frames_drawn
-            drv.frame(1 / 30)
-            if ws.frame_state.frames_drawn == k:
-                continue
-            gfx, buf = root._gfx, memoryview(root._buf).cast("H")
-            pix = memoryview(ws.wallpaper.picture_pixels(root))
-            want = bytearray(2 * root.w * root.h)
-            gfx.strokes(want, root.w, root.h, pix, s.lv.words,
-                        array("h", [0, 0, 0, root.w, root.h]), 1, None, None)
-            want = memoryview(want).cast("H")
-            at = [y * root.w + x for x, y in _bare(ws)]
-            off = sum(1 for i in at if buf[i] != want[i])
-            seen[0] += 1
-            order.append(s.n)
-            assert off == 0, (seen[0], s.n, s.held, off, len(at))
-            b = root._comp._back
-            ring[b] = bytes(root._buf)
-            root._comp._back = b = (b + 1) % 3
-            root._buf[:] = ring[b]
-
+    wm = ws.wm
+    ring = _Ring(ws, drv)
+    frame = ring.frame
     frame(70, 9)
     ws.open_settings()
     quiesce(ws)
@@ -193,10 +239,14 @@ def test_no_frame_shows_an_older_picture(desk):
     win = wm._focus_win()
     x, y, w, h = win.content_rect()
     drv.touch(x + w // 2, y + h - 40)
+    while wm.surface.held != [wm.surface.n] * 3:
+        frame(1)                        # (idle ones brought every buffer level)
+    ring.held = []
     frame()
     for k in range(1, 9):
         drv.touch_drag(x + w // 2, y + h - 40 - 14 * k)
         frame()
+    assert ring.held == []              # the scroll owes the glass nothing
     drv.touch_up()
     frame(20, 20)
     gx, gy = win.x + win.w // 3, win.y + 6
@@ -208,7 +258,36 @@ def test_no_frame_shows_an_older_picture(desk):
     assert wm._drag is not None
     drv.touch_up()
     frame(20, 30)
-    assert order == sorted(order) and order[-1] > 12 and seen[0] > 60
+    assert wm.surface.n > 12 and ring.frames > 60
+
+
+def test_beside_a_running_game_the_picture_stands(desk):
+    """...once every buffer holds it, through the system menu too, and it goes on when the game
+    has gone."""
+    ws, drv = desk
+    wm, s = ws.wm, ws.wm.surface
+    ring = _Ring(ws, drv)
+    ring.frame(70, 5)
+    open_cart(ws, "Star Catcher")
+    ring.frame(20, 6)
+    if wm._focus_win().full():
+        wm.full_key()
+    ring.frame(20, 20)
+    assert wm.quiet_paint
+    n, ring.held = s.n, []
+    ring.frame(20, 45)
+    assert s.n == n and ring.held == []
+    x, y, w, h = ws.bar_layer.bar_rects("desk")[0]
+    for _ in range(2):                  # the menu opened and closed
+        drv.touch(12, y + h // 2)
+        ring.frame()
+        drv.touch_up()
+        ring.frame(20, 7)
+    assert s.n == n
+    wm.close_window_kind("desktop")
+    quiesce(ws)
+    ring.frame(20, 40)
+    assert s.n > n
 
 
 def test_nothing_goes_over_a_menu(desk):

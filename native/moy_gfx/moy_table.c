@@ -2,6 +2,7 @@
 
 #include "moy_table.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "moy_gfx_base.h"
@@ -54,6 +55,23 @@ int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t
         const uint8_t *p = tab + i * 3;
         out[i] = 0xFF000000u | (uint32_t)widen5(p[0] >> 3) << 16
                  | (uint32_t)widen6(p[1] >> 2) << 8 | (uint32_t)widen5(p[2] >> 3);
+    }
+    return 0;
+}
+
+int mg_spin(int16_t *moves, float *spins, int n_moves, float dt) {
+    for (int k = 0; k < n_moves; k++) {
+        int16_t *m = moves + k * MOY_TABLE_MOVE;
+        float *s = spins + k * MOY_TABLE_SPIN, c = m[1];
+        if (m[1] < 1) {
+            return -1;
+        }
+        // (whole rounds dropped, but a sway's, which its phase counts)
+        float t = s[0] + s[1] * dt;
+        s[0] = t - floorf(t / (c * 64)) * (c * 64);
+        float o = s[0] + (s[2] != 0 ? s[2] * sinf(s[0] / 3) : 0);
+        int at = (int)((o - floorf(o / c) * c) * 256);
+        m[2] = (int16_t)(at < 0 || at >= m[1] * 256 ? 0 : at);
     }
     return 0;
 }

@@ -97,6 +97,7 @@ _SIGS = (
     ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _I, _I, _I, _I], _I),
     ("mg_drawing_moved", [_P, _Z, _P, _Z, _I, _I, _P], _I),
     ("mg_table", [_P, _P, _Z, _P, _I, _P, _I], _I),
+    ("mg_spin", [_P, _P, _I, ctypes.c_float], _I),
     ("mg_strokes_ok", [_P, _I, _I, _I, _P, _P, _P], _I),
     ("mg_stroke", [_P, _I, _P, _P, _P, _P, _P], None),
     ("mg_plane_take", [_P, _P, _P, _I, _I, _I, _I, _I, _I, _I], None),
@@ -323,6 +324,15 @@ def table(words, lights, mix, moves):
     return n >= 1024 and _lib().mg_table(ctypes.cast(out, _P), ctypes.cast(a, _P), an,
                                          ctypes.cast(b, _P), bn // 4, ctypes.cast(c, _P),
                                          cn // 8) == 0
+
+
+def spin(moves, spins, dt):
+    """`table`'s moves, dt seconds on (moy_table.h)."""
+    m, mn = _bytes_at(moves)
+    s, sn = _bytes_at(spins)
+    n = mn // 8
+    return sn // 12 >= n and _lib().mg_spin(ctypes.cast(m, _P), ctypes.cast(s, _P), n,
+                                            float(dt)) == 0
 
 
 def strokes(dst, dw, dh, pix, words, rows, n, over, edge):

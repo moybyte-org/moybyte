@@ -3264,6 +3264,10 @@ class SystemCanvas(DeviceCanvas):
     # frame, on an engine (`strokes_later`).
     PICTURES_MOVE = 0
 
+    def strokes_source(self, buf):
+        """`buf`, a picture's or a plane's pixels, was written; the CPU's
+        strokes read it as it is."""
+
     def strokes(self, pix, words, rows, n, over, edge):
         """`n` blocks of a picture of this surface's size, one byte a pixel,
         through the 256 colours `words` (native/moy_gfx/moy_table.h): each of
