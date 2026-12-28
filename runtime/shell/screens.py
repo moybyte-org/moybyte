@@ -48,9 +48,6 @@ from ticks import _ticks_ms, _ticks_diff
 import ui_draw as _ui_draw
 import shell_layout as _SL
 
-# A swipe along the bar: this many px of the font scale sideways, at least
-# twice its travel across, takes the press.
-SWIPE_FS = 40
 # A page at rest this many quiet frames is copied for the slide that brings it in.
 PAGE_QUIET = 20
 _RESERVE, _STEP = 19, 20        # their places in moy_mem.stats()
@@ -475,9 +472,9 @@ class Screens:
 
     def swipe(self):
         """A sideways swipe along the top bar steps the screens: a press on
-        the bar (`bar_band`) that travels SWIPE_FS sideways, at least twice
-        as far as across, is taken from the surfaces (released where it is,
-        tapping nothing, as two fingers take one) and steps once, toward
+        the bar (`bar_band`) that swipes to a side (`moy_ui_swipe`) is taken
+        from the surfaces (released where it is, tapping nothing, as two
+        fingers take one) and steps once, toward
         where the screen it reveals comes from; the pointer reads up to the
         lift. Before any surface reads the frame's pointer; asked only on a
         frame with a press or while `swiping`."""
@@ -502,7 +499,7 @@ class Screens:
             return
         dx = p.x - self._sx
         dy = p.y - self._sy
-        if abs(dx) < SWIPE_FS * ws.layout.fs or abs(dx) < 2 * abs(dy):
+        if not _ui_draw._C.swipe(dx, dy, ws.layout.fs):
             return
         self.swiping = 2
         _ui_draw.TAKEN[0] = True

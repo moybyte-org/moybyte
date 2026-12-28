@@ -38,7 +38,7 @@ int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]) {
 }
 
 int mua_pan_can(const moy_ui_ctx_t *c, int dx) {
-    return c->pan.on && !c->modal && (c->swipes & (dx < 0 ? 1 : 2));
+    return c->pan.on && !c->modal && (c->swipes & (dx < 0 ? 1 : 2)) && c->pan.at[dx < 0 ? 2 : 1];
 }
 
 void mua_pan_take(moy_ui_ctx_t *c, int x) {
@@ -55,7 +55,7 @@ void mua_pan_take(moy_ui_ctx_t *c, int x) {
 void mua_pan_move(moy_ui_ctx_t *c, int x, int dt) {
     moy_ui_pan_t *p = &c->pan;
     int off = p->x - x, was = p->off;
-    int lo = c->swipes & 2 ? -p->w : 0, hi = c->swipes & 1 ? p->w : 0;
+    int lo = (c->swipes & 2) && p->page[1] ? -p->w : 0, hi = (c->swipes & 1) && p->page[2] ? p->w : 0;
     off = off < lo ? lo : off > hi ? hi : off;
     p->off = (int16_t)off;
     if (dt > 0) {

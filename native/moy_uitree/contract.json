@@ -1140,7 +1140,8 @@
     },
     "beside": {
      "type": "list",
-     "level": 2
+     "level": 2,
+     "compiled": false
     },
     "bar": {
      "type": "bool",

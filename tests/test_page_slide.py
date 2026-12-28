@@ -4,6 +4,7 @@ page that lands is the app's own, drawn whole."""
 
 import json
 import os
+import re
 
 import pytest
 
@@ -74,9 +75,8 @@ def third():
 '''
 
 
-@pytest.fixture(params=["lua", "python", "lua-console", "python-console"])
-def app(tmp_path, request):
-    front, _, console = request.param.partition("-")
+def _rooms(tmp_path, kind, text=None):
+    front, _, console = kind.partition("-")
     from runtime import host_app
     from ws_helpers import open_cart, quiesce
     carts = str(tmp_path / "carts")
@@ -87,7 +87,7 @@ def app(tmp_path, request):
         json.dump({"format": "moy-1", "id": "local.rooms", "title": "Rooms", "runtime": front, "main": MAIN[front],
                    "extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": []}}, f)
     with open(os.path.join(folder, MAIN[front]), "w") as f:
-        f.write(LUA if front == "lua" else PY)
+        f.write(text or (LUA if front == "lua" else PY))
     ws = host_app.build_workstation(carts, sys_size=(1024, 600), windowed=not console, panel_diagonal_in=7.0)
     ws.bar_layer.clock_text = lambda: "10:30"
     drv = host_app.ConsoleDriver(ws)
@@ -103,6 +103,19 @@ def app(tmp_path, request):
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     yield ws, drv
     ws.spine.exit()
+
+
+@pytest.fixture(params=["lua", "python", "lua-console", "python-console"])
+def app(tmp_path, request):
+    yield from _rooms(tmp_path, request.param)
+
+
+@pytest.fixture(params=["lua", "python", "lua-console", "python-console"])
+def alone(tmp_path, request):
+    """The same app, no page naming what stands beside it."""
+    text = re.sub(r", beside = \{[^}]*\}|, beside=\([^)]*\)", "", LUA if "lua" in request.param else PY)
+    assert "beside" not in text
+    yield from _rooms(tmp_path, request.param, text)
 
 
 def _glass(drv):
@@ -182,6 +195,18 @@ def test_a_short_slow_drag_springs_back_and_taps_nothing(app):
     assert ws.screens.slide.phase == 3 and _glass(drv) != home
     _let(ws, drv)
     assert ws.screens.slide.phase == 0 and _page(ws) == "Home" and _whole(ws, drv) == home
+
+
+def test_a_page_that_names_none_beside_it_changes_at_once(alone):
+    ws, drv = alone
+    for x, way, page in ((900, -500, "Right"), (200, 500, "Home")):
+        _drag(ws, drv, x, way)
+        assert ws.screens.slide.phase == 0 and not ws.run.player.face.pan[0]     # nothing goes along
+        drv.touch_up()
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+        assert _page(ws) == page
+        _let(ws, drv)
 
 
 def test_a_side_with_no_page_stays(app):

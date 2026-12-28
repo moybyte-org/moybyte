@@ -1965,6 +1965,12 @@ static mp_obj_t ui_month_h(mp_obj_t weeks, mp_obj_t fs, mp_obj_t desk) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(ui_month_h_obj, ui_month_h);
 
+// swipe(dx, dy, fs) -> whether a finger that went so far swiped to a side (moy_ui_swipe)
+static mp_obj_t ui_swipe(mp_obj_t dx, mp_obj_t dy, mp_obj_t fs) {
+    return mp_obj_new_bool(moy_ui_swipe(num(dx), num(dy), num(fs)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(ui_swipe_obj, ui_swipe);
+
 // modal_band(fs, desk) -> the rows a modal card's body keeps clear of its
 // top and foot (moy_ui_modal_band)
 static mp_obj_t ui_modal_band(mp_obj_t fs, mp_obj_t desk) {
@@ -3129,6 +3135,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_key_banner), MP_ROM_PTR(&ui_key_banner_obj) },
     { MP_ROM_QSTR(MP_QSTR_modal), MP_ROM_PTR(&ui_modal_obj) },
     { MP_ROM_QSTR(MP_QSTR_month_h), MP_ROM_PTR(&ui_month_h_obj) },
+    { MP_ROM_QSTR(MP_QSTR_swipe), MP_ROM_PTR(&ui_swipe_obj) },
     { MP_ROM_QSTR(MP_QSTR_modal_band), MP_ROM_PTR(&ui_modal_band_obj) },
     { MP_ROM_QSTR(MP_QSTR_modal_drop), MP_ROM_PTR(&ui_modal_drop_obj) },
     { MP_ROM_QSTR(MP_QSTR_perf), MP_ROM_PTR(&ui_perf_obj) },

@@ -122,8 +122,8 @@ def test_the_api_is_frozen_at_level_29_with_the_image_verbs():
     every front (format level 6), cfg("wide_frames") and the names that went; level 25 pictures on buttons, toggles and
     wordless tabs, cells' colors= and h=, and cards' cols= and most=; level 26
     a module's "start"; level 27 the OS row moy_rows_convert; level 28 the OS
-    row moy_present_hold; level 29 http.request, and an app's secrets; a group's size="large", pad= and align=, a label's
-    face="display", the swipe roles, a page's beside= and bar=, moybyte.lit and a look of the app's own."""
+    row moy_present_hold; level 29 http.request, and an app's secrets; a group's size="large", pad= and align=, the
+    swipe roles, a page's beside= and bar=, moybyte.lit and a look of the app's own."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (29, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS

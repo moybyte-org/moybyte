@@ -192,7 +192,9 @@ def render_sdk(contract, kinds):
             out += ['#define UT_%s_%s "%s"' % (p.upper(), w.upper(), w) for w in words]
     out += ["", "// Each prop of the node made last, by its contract type: an int, a bool, else its",
             "// source (a list prop's items one call each). A prop a kind lacks is refused at its call."]
-    for p in sorted(props):
+    # A prop whose `"compiled"` is false has no call: the C front does not do it.
+    held = {p for d in contract["kinds"].values() for p, pd in d["props"].items() if pd.get("compiled") is False}
+    for p in sorted(set(props) - held):
         ts = set(props[p])
         if ts == {"int"}:
             out.append("static inline int32_t ut_p_%s(int32_t v) { return ut_prop_int_(%s, v); }" % (p, _c(p)))

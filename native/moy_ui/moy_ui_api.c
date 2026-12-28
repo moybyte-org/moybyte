@@ -2208,8 +2208,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             int h = c->press ? mua_find(v, n, c->press) : -1;
             int own = h >= 0 && ((v[h].flags & (STOP_HOLD | STOP_KEEP_LR))
                                  || (v[h].part && v[h].page == NO_PAGE));
-            int dx = x - c->press_x, dy = y - c->press_y, far = dx < 0 ? -dx : dx;
-            if (!own && far >= MOY_UI_SWIPE * c->fs && far > 2 * (dy < 0 ? -dy : dy)) {
+            int dx = x - c->press_x;
+            if (!own && moy_ui_swipe(dx, y - c->press_y, c->fs)) {
                 c->swiped = dx < 0 ? 1 : 2;
                 c->press = 0;
                 c->twin_at.w = 0;
@@ -4822,6 +4822,11 @@ static int twin_put(moy_ui_ctx_t *c, moy_ui_box_t b, int st) {
 
 void moy_ui_api_twin(moy_ui_ctx_t *c) {
     c->twin_next = 1;
+}
+
+int moy_ui_swipe(int dx, int dy, int fs) {
+    dx = dx < 0 ? -dx : dx;
+    return dx >= 40 * fs && dx >= 2 * (dy < 0 ? -dy : dy);
 }
 
 void moy_ui_api_swipes(moy_ui_ctx_t *c, int on) {

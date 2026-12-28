@@ -386,7 +386,8 @@ page as its first prop (`ut_p_shown("name")` after `ut_page`).
 **The pages' slide.** A page may name the pages at its two sides, `beside=`
 (level 29): Python's page functions, `ui.page("Home", beside=(apps, house))`
 with `None` for a side that has none, Lua's page names, `ui.page("home",
-build, { beside = { "apps", "house" } })` with `""`. A console that can show
+build, { beside = { "apps", "house" } })` with `""`. A compiled page has none:
+its next page has no name before it is built. A console that can show
 two pages at once then moves them: a finger across the page takes it along
 where an action of the page's answers that way (`role:swipe_left` brings the
 right one in, `role:swipe_right` the left), and letting go runs that action,

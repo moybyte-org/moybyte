@@ -1237,17 +1237,19 @@ void moy_ui_api_twin(moy_ui_ctx_t *c);
 // Whether a tap came up this frame on the menu button the last frame drew where it went down
 // (the menu of the row or card it is on opens), once.
 int moy_ui_api_twin_taken(moy_ui_ctx_t *c);
-// Whether the page answers swipes: a press let go MOY_UI_SWIPE units to a side, more across
-// than down, on nothing that moves sideways itself (a slider, rows side by side, a part that
+// Whether a finger that went (dx, dy) at font scale `fs` swiped to a side: 40 units of it across,
+// and twice as far as down.
+int moy_ui_swipe(int dx, int dy, int fs);
+// Whether the page answers swipes: a press let go a swipe (moy_ui_swipe) to a side, on nothing that moves sideways itself (a slider, rows side by side, a part that
 // holds the pointer), is then one, and taps nothing. moy_ui_api_swiped answers the last
 // release's, once: -1 to the left, 1 to the right, 0 none.
 // `on` is the sides it answers: 1 a swipe to the left, 2 to the right.
-#define MOY_UI_SWIPE 40
 void moy_ui_api_swipes(moy_ui_ctx_t *c, int on);
 int moy_ui_api_swiped(moy_ui_ctx_t *c);
 
 // THE PAGES' SLIDE. Where the host can show two pages side by side (moy_ui_api_pans), a finger
-// that crosses a page that answers its swipe takes the page along: from there the frames begun
+// that crosses a page that answers its swipe, toward a side that has a page (moy_ui_api_pan_pages),
+// takes the page along: from there the frames begun
 // draw no page (a front asks moy_ui_api_pan and lets the frame rest), and the host shows the
 // page's picture and its neighbour's `off` px over (above 0: the right one comes in from the
 // right). Let go, the page goes on at the finger's speed, or past the middle of its way, and
