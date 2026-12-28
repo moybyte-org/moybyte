@@ -1012,6 +1012,16 @@ class ElfGame(RunInput):
             self._e.game_snd(self.pid, 0)
             snd[0].snd_close(snd[1])
 
+    def pmem_off(self):
+        """Its cart was deleted: the kernel's front saves it nowhere from here
+        on (the console's own save asks `CartManager.writable`)."""
+        off = getattr(_moy_play, "pmem_off", None)
+        if off is not None and self._run:
+            try:
+                off(self._run)
+            except RuntimeError:
+                pass                    # the run is over
+
     def flush_pmem(self, whole=False):
         """The game's pmem image into the console's Pmem, if it moved, as a
         wasm run's (moycore_glue.MoycoreRun.flush_pmem); `whole`, as it

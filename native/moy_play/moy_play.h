@@ -597,6 +597,8 @@ int  moy_play_end(uint32_t run, int why);
 // the next VM's console shows it on the Player's panel
 // (runtime/run/player_pace.py's `reopen_failed`). STALE with no such run.
 int  moy_play_fail(uint32_t run, int say, const char *text);
+// A run whose cart was deleted saves its pmem nowhere while it plays on.
+int  moy_play_pmem_off(uint32_t run);
 // A run held aside reads no input (`on`): its snapshot's buttons, key and
 // pointer read nothing until it is given back. STALE with no such run.
 int  moy_play_mute(uint32_t run, bool on);

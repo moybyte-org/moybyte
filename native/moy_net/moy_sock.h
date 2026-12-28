@@ -103,6 +103,7 @@ typedef struct {
     uint8_t mop;                        // the message under way: its opcode, 0 none
     uint64_t total;                     // its bytes so far
     uint32_t room;
+    uint8_t wipe;                       // its messages may hold a secret: wiped as they go
     moy_sock_msg_t *m;                  // NULL where it has none, or is past cap
     uint8_t ctl[125], cn;               // a control frame's payload
 } moy_sock_in_t;

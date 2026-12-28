@@ -14,6 +14,8 @@
 //      native/moy_spine/moy_json.c -o fuzz_net
 //   ./fuzz_net SEED ROUNDS
 
+#include <malloc.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +36,18 @@ void *moy_net_alloc_lasting(size_t n) {
     return calloc(1, n ? n : 1);
 }
 
+static int wiped;               // the walk's messages may hold a secret
+
 void moy_net_free(void *p) {
+    if (wiped && p != NULL) {
+        size_t n = malloc_usable_size(p);
+        for (size_t i = offsetof(moy_sock_msg_t, data); i < n; i++) {
+            if (((uint8_t *)p)[i] != 0) {
+                fprintf(stderr, "a piece freed with its bytes\n");
+                abort();
+            }
+        }
+    }
     free(p);
 }
 
@@ -435,7 +448,8 @@ static void ring_walk(long rounds) {
 // p[0, n) read in pieces of at most `piece` bytes: a digest of what came of
 // it, how it ended among it.
 static uint32_t frames(const uint8_t *p, size_t n, size_t piece, uint32_t cap) {
-    moy_sock_in_t in = { .cap = cap };
+    moy_sock_in_t in = { .cap = cap, .wipe = 1 };
+    wiped = 1;
     uint32_t d = 17;
     size_t at = 0;
     while (at < n) {
@@ -469,6 +483,7 @@ static uint32_t frames(const uint8_t *p, size_t n, size_t piece, uint32_t cap) {
         }
     }
     moy_sock_in_free(&in);
+    wiped = 0;
     return d;
 }
 

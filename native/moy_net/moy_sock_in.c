@@ -13,6 +13,9 @@
 #define NOT_TEXT (-1007)
 
 void moy_sock_in_free(moy_sock_in_t *in) {
+    if (in->wipe && in->m != NULL) {
+        memset(in->m->data, 0, in->room);
+    }
     moy_net_free(in->m);
     in->m = NULL;
 }
@@ -31,7 +34,7 @@ static int grow(moy_sock_in_t *in, uint32_t need) {
     }
     if (in->m != NULL) {
         memcpy(m->data, in->m->data, (size_t)in->total);
-        moy_net_free(in->m);
+        moy_sock_in_free(in);
     }
     in->m = m;
     in->room = room;
@@ -127,6 +130,7 @@ int moy_sock_in(moy_sock_in_t *in, const uint8_t *p, size_t n, size_t *used) {
             if (in->m == NULL) {
                 return -MOY_SOCK_ENOMEM;
             }
+            in->room = 0;
             in->m->kind = MOY_SOCK_LONG;
             in->m->n = in->total > UINT32_MAX ? UINT32_MAX : (uint32_t)in->total;
             return op;

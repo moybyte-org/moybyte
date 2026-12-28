@@ -143,6 +143,17 @@ int moy_pmem_read(const char *path, int32_t cells[MOY_PMEM_CELLS]) {
     return got;
 }
 
+// Whether the folder of `key` is there: the log would keep a save for none.
+static int housed(const moy_vol_t *v, const char *key) {
+    char dir[MOY_PLOG_KEY + 1];
+    const char *end = strrchr(key, '/');
+    size_t n = end != NULL ? (size_t)(end - key) : 0;
+    moy_vol_stat_t st;
+    memcpy(dir, key, n);
+    dir[n] = 0;
+    return n == 0 || moy_vol_stat(v, dir, &st) != MOY_ENOENT;
+}
+
 int moy_pmem_write(const char *path, const int32_t cells[MOY_PMEM_CELLS]) {
     moy_vol_t v;
     const char *rest, *key = NULL;
@@ -151,9 +162,12 @@ int moy_pmem_write(const char *path, const int32_t cells[MOY_PMEM_CELLS]) {
         return rc;
     }
     moy_store_lock();
-    if (moy_plog_owns(&v) && (key = keyof(rest)) != NULL && moy_plog_append(key, cells) == 0) {
-        moy_store_unlock();
-        return 0;
+    if (moy_plog_owns(&v) && (key = keyof(rest)) != NULL) {
+        rc = !housed(&v, key) ? MOY_ENOENT : moy_plog_append(key, cells);
+        if (rc == 0 || rc == MOY_ENOENT) {
+            moy_store_unlock();
+            return rc;
+        }
     }
     rc = file_write(&v, rest, cells);
     if (rc == 0 && key != NULL) {

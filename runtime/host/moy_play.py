@@ -1024,6 +1024,14 @@ def cart_mask(bits, buttons):
     return d.moy_play_cart_mask(int(bits), int(buttons))
 
 
+def pmem_off(run):
+    """A run whose cart was deleted saves its pmem nowhere (moy_play.h)."""
+    d, _ = _play()
+    d.moy_play_pmem_off.argtypes = [_U32]
+    d.moy_play_pmem_off.restype = ctypes.c_int
+    _rc(d.moy_play_pmem_off(int(run)))
+
+
 def mute(run, on):
     """A run held aside reads no input while `on` (moy_play.h)."""
     d, _ = _play()
