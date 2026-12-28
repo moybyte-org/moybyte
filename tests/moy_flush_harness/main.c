@@ -1738,6 +1738,27 @@ static void sc_fold_marks_over_a_whole_frame(void) {
 
 static uint16_t f_panel[FOLD_LW * FOLD_LH];
 
+// moy_fold_last_into: the last flush out of its buffer `fb` (W x H), whole and
+// a part of it, is `shown`, what the glass shows of it, and `fb` stays as it was.
+static void last_into_check(const uint16_t *fb, const uint16_t *shown, int W, int H) {
+    static uint16_t pic[FOLD_LW * FOLD_LH], was[FOLD_LW * FOLD_LH];
+    const int blocks[2][6] = { { 0, 0, 0, 0, W, H }, { 3, 5, 71, 33, 190, H - 60 } };
+    memcpy(was, fb, (size_t)W * (size_t)H * 2u);
+    for (int k = 0; k < 2; k++) {
+        const int *b = blocks[k], stride = k ? 200 : W;
+        for (int r = 0; r < b[5]; r++) {
+            memcpy(pic + (size_t)(b[1] + r) * (size_t)stride + b[0],
+                   fb + (size_t)(b[3] + r) * (size_t)W + b[2], (size_t)b[4] * 2u);
+        }
+        moy_fold_last_into(pic, stride, fb, W, b, true);
+        for (int r = 0; r < b[5]; r++) {
+            CHECK(memcmp(pic + (size_t)(b[1] + r) * (size_t)stride + b[0],
+                         shown + (size_t)(b[3] + r) * (size_t)W + b[2], (size_t)b[4] * 2u) == 0);
+        }
+    }
+    CHECK(memcmp(was, fb, (size_t)W * (size_t)H * 2u) == 0);
+}
+
 // THE FOOT: one flush of `f_ref` with `foot` under it from row `y` (NULL: none)
 // onto a panel that keeps its pixels, which then shows both. The rows shipped.
 static int foot_flush(moy_fold_glass_t *glass, const uint16_t *foot, int y, bool changed) {
@@ -1760,6 +1781,7 @@ static int foot_flush(moy_fold_glass_t *glass, const uint16_t *foot, int y, bool
         CHECK(foot == NULL || memcmp(f_panel + (size_t)cut * FOLD_W, foot,
                                      (size_t)(FOLD_H - cut) * FOLD_W * 2u) == 0);
     }
+    last_into_check(f_ref, f_panel, FOLD_W, FOLD_H);
     for (int i = 0; i < FOLD_W * FOLD_H; i++) {
         f_ref[i] = (uint16_t)(f_ref[i] * 31u + 7u);         // the game's next frame
     }
@@ -1834,6 +1856,7 @@ static bool stick_flush(moy_fold_glass_t *glass, int rot, bool changed, const ch
         }
     }
     moy_fold_end();
+    last_into_check(f_keep, f_ref, FOLD_LW, FOLD_LH);
     const uint16_t *want = f_ref;
     if (!straight) {
         ref_rotate(f_rot, f_ref, pw, ph, rot);

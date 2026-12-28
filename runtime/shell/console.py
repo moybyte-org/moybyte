@@ -1431,7 +1431,6 @@ class Workstation:
         self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
-        self.foot = None            # the keyboard's face, where the panel takes it apart (_keys_apart)
         self._keys_in = False       # the keyboard was over the front game, and its rows may be in the picture
         self._ptr_in = None         # the buffer of a game's picture the pointer is stamped in
         self._chip_under = _pointers.Under()    # the same of the FPS chip over such a picture
@@ -3660,7 +3659,7 @@ class Workstation:
         if (foot is None or self.run.cart_frame is not None or self.show_fps or self.perf_hud
                 or p is not None and p.visible or self.deferred and self.toast_owed()):
             return False
-        self.foot = face = self.osk.strip(sc)
+        face = self.osk.strip(sc)
         if face is None:
             return False
         foot(face._buf, self.osk.rect[1], self.osk.moved)
@@ -4528,7 +4527,6 @@ class Workstation:
         # The pointer is stamped on that picture, and taken off its copy.
         _own = False
         _at = None
-        self.foot = None
         if self._probe_ground:
             _own = (_sc is run.canvas and self.wm.top_is_player() and player.on_ground()
                     and not self.play_sheet.open and not procs.front_minimised()
