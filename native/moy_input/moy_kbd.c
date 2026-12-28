@@ -440,8 +440,7 @@ size_t moy_kbd_sizeof(void) {
 }
 
 // The matrix table, entry by entry, for the host's tests: 0 past the end.
-int moy_kbd_raw_key(size_t i, uint8_t *byte, uint8_t *bit, uint8_t *key, uint8_t *sym,
-                    uint8_t *fn) {
+int moy_kbd_raw_key(size_t i, uint8_t *byte, uint8_t *bit, uint8_t *key, uint8_t *sym) {
     if (i >= sizeof(RAW_KEYS) / sizeof(RAW_KEYS[0])) {
         return 0;
     }
@@ -449,6 +448,5 @@ int moy_kbd_raw_key(size_t i, uint8_t *byte, uint8_t *bit, uint8_t *key, uint8_t
     *bit = RAW_KEYS[i][1];
     *key = RAW_KEYS[i][2];
     *sym = RAW_KEYS[i][3];
-    *fn = RAW_KEYS[i][4];
     return 1;
 }

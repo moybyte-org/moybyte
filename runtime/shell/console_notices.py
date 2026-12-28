@@ -265,7 +265,9 @@ class Notices:
             return
         ws.pause_hint = False
         ws.system.delete("pause_hint")
-        self.notice(hint.replace("Mic", _ui_draw.start_key()), "", "back", PAUSE_HINT_MS)
+        if _ui_draw.input_kind() == "tdeck":
+            hint = _ui_draw.start_key() + hint[3:]
+        self.notice(hint, "", "back", PAUSE_HINT_MS)
 
     def pause_found(self):
         """The pause card opens: a notice naming its key goes from over it."""

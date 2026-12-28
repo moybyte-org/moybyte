@@ -401,7 +401,7 @@ class Kbd:
 
 def _matrix(*keys, mic=False):
     d = bytearray(5)
-    for at, bit, code, _sym, _fn in mi.raw_keys():
+    for at, bit, code, _sym in mi.raw_keys():
         if chr(code) in keys:
             d[at] |= bit
     if mic:

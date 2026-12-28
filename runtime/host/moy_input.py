@@ -1025,7 +1025,7 @@ _DRV_SIGS = (
     ("moy_kbd_pass", [_PKBD, _POPS], None),
     ("moy_kbd_sizeof", [], ctypes.c_size_t),
     ("moy_kbd_raw_key", [ctypes.c_size_t, ctypes.POINTER(_U8), ctypes.POINTER(_U8),
-                         ctypes.POINTER(_U8), ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
+                         ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
     ("moy_pad3_buttons", [_U8], _U32),
     ("moy_pad3_held", [_U8, _B, ctypes.POINTER(_U8)], _U32),
     ("moy_face_init", [ctypes.POINTER(_Face), _P, _U32, _U32], None),
@@ -1081,12 +1081,10 @@ def decode_raw(data):
 
 
 def raw_keys():
-    """The matrix table, (byte, bit, key, sym, fn) in the order the decoder
-    tests them: sym is the byte the key types with Sym held and fn a
-    Keyboard3's with FN (from 0x80 a key that types none), 0 for the plain
-    key's."""
+    """The matrix table, (byte, bit, key, sym) in the order the decoder tests
+    them: sym is the byte the key types with Sym held, 0 for the plain key's."""
     out = []
-    got = [_U8() for _ in range(5)]
+    got = [_U8() for _ in range(4)]
     while _lib().moy_kbd_raw_key(len(out), *(ctypes.byref(g) for g in got)):
         out.append(tuple(g.value for g in got))
     return tuple(out)

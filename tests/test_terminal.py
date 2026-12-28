@@ -686,16 +686,17 @@ SHELL_SYMBOLS = "|><&;$~/-*\"'\\{}[]()=!#?:"
 
 def _tdeck_types():
     """The bytes the T-Deck's keyboard types, plain and with Sym (its matrix
-    as native/moy_input/moy_kbd.c's RAW_KEYS decodes it)."""
+    as native/moy_input/moy_kbd.c's RAW_KEYS decodes it; its fifth column is
+    the Faces Keyboard3's FN layer)."""
     import os
     import re
     src = open(os.path.join(os.path.dirname(__file__), "..", "native", "moy_input",
                             "moy_kbd.c")).read()
-    table = src[src.index("RAW_KEYS[][4] = {"):]
+    table = src[src.index("RAW_KEYS[][5] = {"):]
     table = table[:table.index("};")]
     out = set()
     for m in re.finditer(r"\{\d+, 0x[0-9a-fA-F]+, ('(?:\\.|[^'])'|0x[0-9A-Fa-f]+|\d+), "
-                         r"('(?:\\.|[^'])'|0x[0-9A-Fa-f]+|\d+)\}", table):
+                         r"('(?:\\.|[^'])'|0x[0-9A-Fa-f]+|\d+), [^}]*\}", table):
         for v in m.groups():
             if v.startswith("'"):
                 out.add(v[1:-1].replace("\\'", "'").replace("\\\\", "\\"))

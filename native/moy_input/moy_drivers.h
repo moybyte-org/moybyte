@@ -126,8 +126,7 @@ void moy_kbd_pass(moy_kbd_t *k, const moy_i2c_t *bus);
 void moy_kbd_matrix(moy_kbd_t *k, const uint8_t *d);
 // For the host's binding: the struct's size, and the matrix table by entry.
 size_t moy_kbd_sizeof(void);
-int moy_kbd_raw_key(size_t i, uint8_t *byte, uint8_t *bit, uint8_t *key, uint8_t *sym,
-                    uint8_t *fn);
+int moy_kbd_raw_key(size_t i, uint8_t *byte, uint8_t *bit, uint8_t *key, uint8_t *sym);
 
 // -- touch controllers -----------------------------------------------------------
 
