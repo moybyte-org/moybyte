@@ -106,6 +106,8 @@ enum {
     X("cover") \
     X("idle") \
     X("front") \
+    X("sign_in") \
+    X("signed_in") \
     X("clock") \
     X("lobby") \
     X("match_digest") \

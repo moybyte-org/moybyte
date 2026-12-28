@@ -98,7 +98,7 @@ def _ask(head, say):
     ui.label("Let {app} control your home?", wrap="word", **head)
     ui.label("It can control everything in Home Assistant, including locks and garage doors.", wrap="word", **say)
     ui.label("Home Assistant account: {user}", tone="dim", wrap="word", **say)
-    ui.label("This app didn't come from Get Carts. Nobody has checked it.", tone="danger", wrap="word",
+    ui.label("Nobody has checked this version of the app. Go on only if you know who made it.", tone="danger", wrap="word",
              shown="pushed", **say)
 
 

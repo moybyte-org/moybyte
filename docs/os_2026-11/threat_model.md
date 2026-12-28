@@ -231,6 +231,18 @@ itself; and the home itself lets any of its users control every device, and an
 app make a long-lived token of its own there, which signing out here does not
 end.
 
+Whose sign-in it is hangs on the scripts a process loads
+(`native/moy_net/moy_proof.h`): the loaders hash the bytes they run, and the
+token is sent for a process alone whose every script is in its app's row, in
+the board's flash. A signed index's hashes are written there by the install,
+before the files land; a cart nobody checked has the hashes of what ran at the
+yes, and counts only while Developer access is on. A changed, added or swapped
+script, on the card or over the web sync, has no sign-in from its next start,
+and a version its index withdrew loses it. Not covered: the manifest, which can
+leave a script out or reorder them; the config, saves and pictures an app reads;
+what a checked app does with the home; and a Python cart (§2), which reaches the
+rows themselves.
+
 Every random byte the console makes (the sign-in's, the SSH server's, the TLS
 client's, a WASI program's `random_get`, LoRaWAN's and these rows') comes
 from `moy_seal_random` (`native/moy_net/moy_seal.c`), an HMAC-DRBG over

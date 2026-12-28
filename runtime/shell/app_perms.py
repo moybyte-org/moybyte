@@ -152,6 +152,7 @@ TABLE = (
      "Show notifications", None, ()),
     ("installed", "api:installed", ("python", "lua", "wasm", "elf"),
      "See what is installed", None, ()),
+    ("signin", "api:signin", ("python", "lua"), "Ask you to sign in to Home Assistant", None, ()),
     ("front", "api:front", ("python", "lua", "wasm", "elf"),
      "Take over the screen from the background", None, ()),
     ("autostart", "boot", ("python", "lua", "wasm", "elf"),
@@ -731,6 +732,15 @@ def manifest_cart(man, folder, root=None):
             "required": req if isinstance(req, list) else [],
             "native": chips if isinstance(chips, list) else None,
             "entries": ven.get("entries"), "api": api_of(man)}
+
+
+def signin_of(cart):
+    """The shell's half of an app's sign-in (runtime/system/signin.py) where
+    `cart` may ask for one, else None."""
+    if "signin" not in ((cart.get("permissions") if cart else None) or ()):
+        return None
+    import signin
+    return signin
 
 
 def app_id(cart):

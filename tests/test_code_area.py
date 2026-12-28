@@ -1120,6 +1120,72 @@ for bad in (got[0][0] + 4096, 12345):
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 2
 
 
+def test_what_a_process_runs_is_known_by_its_files(tmp_path):
+    """The loaders add up the bytes they run (native/moy_net/moy_proof.h): a
+    script's text as its folder has it, and a chunk of the code area as its
+    file, signature and all, for a window's run and for a service's. Text a
+    caller hands a window is no file's: nothing of that process is known."""
+    import base64
+    import hashlib
+
+    from test_lua_fixed import build
+    exe = build()
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "part.lua").write_text("BASE = 40\n" + "-- long\n" * 900)          # more than one piece
+    (app / "main.lua").write_text("G = BASE + 2 function _update() end function _draw() end\n")
+    (app / "manifest.json").write_text(json.dumps({"id": "t.known", "title": "K", "runtime": "lua", "main": "main.lua",
+                                                   "sources": ["part.lua", "main.lua"]}))
+    raw = tmp_path / "main.raw"
+    subprocess.run([exe, "dump", str(app / "main.lua"), str(raw)], check=True)
+    (app / "main.luac").write_bytes(_signed(raw.read_bytes()))
+
+    def known(*names):
+        return "".join(base64.b64encode(hashlib.sha256((app / n).read_bytes()).digest()[:12]).decode() for n in names)
+    out = _run(tmp_path, '''
+import moy_store, moy_code, moycore, moy_http, vfs, os, sys
+from array import array
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/app")
+for name in %r:
+    with open(%r + "/" + name, "rb") as f:
+        data = f.read()
+    with open("/kv/app/" + name, "wb") as f:
+        f.write(data)
+def window(pid, chunks, folder):
+    fb = bytearray(16 * 16 * 2)
+    snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+    aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+    r = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, folder)
+    moycore.own(pid)
+    moycore.exec("local prelude = 1", "prelude")
+    err = moycore.load(chunks)
+    got = err or moycore.get_global("G")
+    moycore.close()
+    return got
+print("UNSEEN", window(7, [], "/kv/app"), moy_http.proof_sums(7) == "")
+moy_http.proof_watch(7)
+print("RAN", window(7, [], "/kv/app"))
+print("WINDOW", moy_http.proof_sums(7))
+print("AREA", [e[3] for e in moy_code.entries()])
+moy_http.proof_watch(7)
+print("HANDED", window(7, [("G = 1", "@cart")], None), moy_http.proof_sums(7) == "")
+sys.path.insert(0, %r)
+import zero_svc
+src = zero_svc.chunks("/kv/app", {"id": "t.known", "main": "main.lua", "sources": ["part.lua"]}, "main.lua")
+moy_http.proof_watch(9)
+h = moycore.svc_start(9, "t.known", src)
+print("SERVICE", moy_http.proof_sums(9))
+moycore.svc_stop(h)
+''' % (sorted(p.name for p in app.iterdir()), str(app), str(ROOT / "device")))
+    got = dict(ln.split(" ", 1) for ln in out if " " in ln)
+    assert got["UNSEEN"] == "42 True" and got["RAN"] == "42" and got["HANDED"] == "1 True"
+    assert got["AREA"] == "['t.known/main.lua']", "its chunk ran in place"
+    assert got["WINDOW"] == known("part.lua", "main.luac")
+    assert got["SERVICE"] == known("part.lua", "main.luac")
+
+
 def test_a_services_images_share_strings_and_hold_only_beside_the_ones_before(tmp_path):
     """A service's scripts' images are built in its load order, each after
     the images before it (zero_svc's `after`), and refer to their copy of a

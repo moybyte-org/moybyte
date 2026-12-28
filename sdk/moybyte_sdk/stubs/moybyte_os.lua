@@ -164,6 +164,10 @@ function moybyte.cover(...) end
 function moybyte.idle(...) end
 --- moybyte.front(): the row moybyte.front; needs front
 function moybyte.front(...) end
+--- moybyte.sign_in(name: str, address: str): the row moybyte.sign_in; needs signin
+function moybyte.sign_in(...) end
+--- moybyte.signed_in(name: str): the row moybyte.signed_in; needs signin
+function moybyte.signed_in(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby

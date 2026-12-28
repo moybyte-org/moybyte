@@ -84,4 +84,19 @@ int moycore_mb_global(lua_State *L, const char *fn, const char *json, size_t n, 
 // returns. The `console` an app run opens with.
 int moycore_mb_call(lua_State *L);
 
+// Which bytes an app's process loads, where the shell has it watched: its
+// cart's own scripts', never the image's (native/moy_net/moy_proof.h, in an
+// image that has it). A chunk of the code area is read with the signature
+// behind it (moy_code.h's MOY_CODE_SIG_N): its file is both.
+#define MOYCORE_CHUNK_SIG 64
+struct moy_proof_read;
+struct moy_proof_read *moy_proof_open(uint32_t pid);
+void moy_proof_add(struct moy_proof_read *r, const void *p, size_t n);
+void moy_proof_close(struct moy_proof_read *r);
+void moy_proof_lost(uint32_t pid);
+#pragma weak moy_proof_open
+#pragma weak moy_proof_add
+#pragma weak moy_proof_close
+#pragma weak moy_proof_lost
+
 #endif // MOYCORE_MOYBYTE_H

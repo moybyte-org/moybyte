@@ -1068,6 +1068,8 @@ DOOR_ARGS = {
     "moybyte.cover": "si",
     "moybyte.idle": "",
     "moybyte.front": "",
+    "moybyte.sign_in": "ss",
+    "moybyte.signed_in": "s",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",

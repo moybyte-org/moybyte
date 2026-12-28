@@ -1,11 +1,13 @@
 # Map (grep -n a name to jump there):
 #   SignIn                 a person signs an app in to their home: the page's steps
+#   ask, state             what an app asks for (moybyte.sign_in, signed_in)
+#   watch, started         whether what runs is what was signed in (moy_proof.h)
 #   start                  the kernel's half kept going, from the console's first frame
 #   rows, sign_out, forget Settings' list of the sign-ins (perms_ui.py)
 """Signing an app in to a person's Home Assistant, on their phone.
 
-The console asks, never the app: the app names itself and its address
-(`moybyte.home_signin`), and from there on this page has the glass
+The console asks, never the app: the app in front hands over an address
+(`moybyte.sign_in`), and from there on this page has the glass
 (signin_ui.py), the kernel the tokens (native/moy_net/moy_token.h) and the
 phone the password. The steps, `SignIn.step`:
 
@@ -24,6 +26,15 @@ What is on the console's own USB port stays: whoever holds the cable holds
 the console. Neither does it keep out what runs in this Python already: a
 program somebody left running from a terminal, a cart with full access
 (docs/os_2026-11/threat_model.md).
+
+WHOSE SIGN-IN IT IS (native/moy_net/moy_proof.h): only a Lua app has one, and
+only while every script it runs is one the console holds for it. The shell has
+an app with the permission watched before it loads (`watch`). An install from a
+signed index vouches for its scripts (`vouch`), and any other app needs
+Developer access and a page that says nobody has checked it, whose yes holds
+the scripts that run right then: changed ones need a new yes, and a service
+its app starts later has none. An app that finds its sign-in off for that says
+so at its start (`started`), in the console's words.
 
 Until it is over the glass stays lit (`IdleLadder.stay`), as if touched; every
 step but the last has its own time.
@@ -58,13 +69,16 @@ IDLE_MS = 1000
 GIVE_BACK = 15                          # beats of it the radio is held for to give one back
 FOR_THE_PAGE = 1 << 29
 GRANTS = 2                              # moy_vault.h's MOY_VAULT_GRANTS
-TAG = "signin"
+TAG = PERM = "signin"
+AFTER_NO = 15000                        # ms after the page before its app may open it again
 
 # native/moy_net/moy_token.h's and moy_signin.h's.
 BUSY, HOME, SILENT, CERT, TLS, MOVED, OTHER, NEW = range(1, 9)
 T_NONE, T_CODE, T_WHO, T_ASK, T_DONE, T_FAILED = range(6)
 W_NETWORK, W_CODE, W_ANSWER, W_KEEP, W_NO, W_ADMIN = range(1, 7)
 OFF, SHOWN, CLAIMED, BACK, ENDED = range(5)
+P_NONE, P_OTHER, P_YES, P_CHECKED = range(4)        # moy_proof.h's
+CODE_YES, CODE_CHECKED = 1, 2                       # moy_vault.h's MOY_VAULT_SAID_YES, _CHECKED
 E_TIME, E_DENIED = 1, 2
 TEXT_HOME, TEXT_URL, TEXT_USER, TEXT_LEFT = range(4)
 
@@ -102,6 +116,9 @@ _ENDED = {
     E_TIME: ("That took too long", "A code only works for a few minutes.", "Try again for a new one."),
     E_DENIED: ("Not connected", "The sign-in was stopped in Home Assistant.", "Try again."),
 }
+_UNKNOWN = ("This console can't check this app", "It wasn't installed here from Get Carts, or it was changed since.",
+            "Install it from Get Carts again. If you made it yourself, turn on Developer access in Settings, "
+            "Computers.")
 _NO_WIFI = "No Wi-Fi", "This console isn't in a network yet.", "Connect it in Settings, then try again."
 _NO_START = "That didn't work", "This console can't answer your phone right now.", "Try again."
 
@@ -112,8 +129,161 @@ _shown = [None, ()]                     # the console, the sign-ins at the last 
 _radio = [None, 0]                      # (the console that holds it, the beats left)
 
 
+_wants = {}                             # (app id, name) -> the processes that use it
+_left = {}                              # app id -> when its page went, no answer or a no
+
+
 def available():
     return _N is not None
+
+
+def _ticks():
+    from ticks import _ticks_ms
+    return _ticks_ms()
+
+
+# -- whether what runs is what was signed in ------------------------------------------
+
+
+def dev(on):
+    """Developer access, as Settings has it."""
+    if _N is not None:
+        _N.proof_dev(1 if on else 0)
+
+
+def _dev(ws):
+    import ssh_computers
+    on = ssh_computers.dev_on(ws)
+    dev(on)
+    return on
+
+
+def watch(ws, pid, cart):
+    """What process `pid` of `cart` loads next is remembered, where its app
+    has the permission."""
+    if _N is not None and pid and PERM in (cart.get("permissions") or ()):
+        _dev(ws)
+        _N.proof_watch(pid)
+
+
+def started(ws, pid, cart):
+    """An app that has a sign-in its scripts may not use: the person is told."""
+    if _N is None or not pid or PERM not in (cart.get("permissions") or ()):
+        return
+    import app_perms
+    app = app_perms.app_id(cart)
+    if not any(r[0] == app and r[3] for r in rows()):
+        return
+    kind = _N.proof_of(pid)
+    if kind == P_CHECKED or kind == P_YES and _dev(ws):
+        return
+    ws.notices.notice(cart.get("title") or app, "Developer access is off, so it isn't signed in"
+                      if kind == P_YES else "It was changed, so it isn't signed in", "warn")
+
+
+def vouch(app, files):
+    """The scripts among `files` ({name: sha256, hex}), of the version of
+    `app` a signed index lists, are the ones that may use its sign-in, beside
+    those of the version they replace until `vouched`."""
+    if _N is None:
+        return
+    from binascii import b2a_base64, unhexlify
+    sums = "".join(str(b2a_base64(unhexlify(sha[:24])), "utf-8").strip()
+                   for name, sha in sorted(files.items()) if name.endswith((".lua", ".luac")))
+    rc = _N.code_put(app, CODE_CHECKED, sums)
+    if rc:
+        print("Moybyte sign-in: %s's scripts not kept: errno %d" % (app, -rc))
+
+
+def vouched(app):
+    if _N is not None:
+        _N.code_settle(app)
+
+
+def unvouched(app, out=False):
+    """Nothing `app` runs may use its sign-in; `out`: that is taken back too."""
+    if _N is None:
+        return
+    _N.code_drop(app)
+    ws = _shown[0]
+    for r in rows() if out else ():
+        if r[0] == app and r[3]:
+            _N.signin_out(app, r[1])
+            if ws is not None:
+                start(ws)
+
+
+# -- an app's own calls ----------------------------------------------------------------
+
+
+def _of(pid):
+    """(the console, app id, cart) of process `pid`."""
+    import scheduler
+    s = scheduler.SCHED
+    return s.ws, s.app_id(pid), s.cart_of(pid) if s.cart_of is not None else None
+
+
+def _name(name):
+    if not 0 < len(name) <= 32 or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_-" for c in name):
+        raise ValueError("a name of a-z, 0-9, '_' and '-'")
+    return name
+
+
+def ask(pid, name, address):
+    """`moybyte.sign_in` as process `pid`: 1 where the page comes up, 0 where
+    it can't, ValueError for no name or no address."""
+    from front import FRONT
+    ws, app, cart = _of(pid)
+    name, address = _name(str(name)), str(address)
+    if _N is None or ws is None or app is None or cart is None:
+        return 0
+    if FRONT.on_screen is None or FRONT.on_screen() != pid or "signin" in ws.wm.stack.kinds():
+        return 0                        # a service, an app behind another
+    from ticks import _ticks_diff
+    if app in _left and _ticks_diff(_ticks(), _left[app]) < AFTER_NO:
+        return 0
+    if _N.signin_look(address):
+        raise ValueError("an address such as http://192.168.1.5:8123")
+    title = cart.get("title") or app
+    FRONT.take(pid, "", lambda: ws.signin.open(app, title, name, address, pid=pid))
+    return 1
+
+
+def state(pid, name):
+    """`moybyte.signed_in` as process `pid`."""
+    ws, app, _cart = _of(pid)
+    name = _name(str(name))
+    if _N is None or ws is None or app is None:
+        return 0
+    kind = _N.proof_of(pid)
+    if kind != P_CHECKED and not (kind == P_YES and _dev(ws)):
+        return 0
+    st = _N.signin_want(app, name, 1)
+    if st:
+        _wants.setdefault((app, name), set()).add(pid)
+        _go(ws)
+    return (0, 1, 2, 2, 3)[st]
+
+
+def refused(pid, name):
+    """The home did not take the access token process `pid` sent it: the
+    console makes another."""
+    _ws, app, _cart = _of(pid)
+    if (app, name) in _wants:
+        _N.signin_want(app, name, 2)
+
+
+def _unwant():
+    """No access token is kept fresh for a program that is gone."""
+    import scheduler
+    for key in list(_wants):
+        pids = _wants[key]
+        for pid in list(pids):
+            if scheduler.SCHED.app_id(pid) != key[0]:
+                pids.discard(pid)
+        if not pids:
+            del _wants[key]
+            _N.signin_want(key[0], key[1], 0)
 
 
 def _as_shell(fn):
@@ -133,6 +303,10 @@ def start(ws):
     sign-out, and at the console's first frame where something is left of a
     sign-in the power cut short (`Workstation.boot_services`)."""
     _hold(ws, GIVE_BACK)
+    _go(ws)
+
+
+def _go(ws):
     _shown[0], _shown[1] = ws, rows()
     if _timer[0] is None:
         _timer[0] = _as_shell(lambda: _moybyte.WAKES.every(IDLE_MS, _tick))
@@ -171,6 +345,7 @@ def stop():
 
 
 def _tick():
+    _unwant()
     busy = _N.signin_tick()
     was, _shown[1] = _shown[1], rows()
     if was != _shown[1]:
@@ -213,20 +388,23 @@ class SignIn:
         self.app = self.title = self.name = self.typed = self.address = self.note = self.user = ""
         self.why = NOTHING
         self.pushed = self.good = self.shut = False
+        self.pid, self.sums = None, ""
         self._beat = None
         self.ui = SignInUI(ws.app_context("signin", SignInUI.NEEDS), self, names)
 
     # -- opened and left ---------------------------------------------------------
 
-    def open(self, app, title, name, address, pushed=False):
-        """The page for `app`'s sign-in `name` at `address`: True, or False
-        where this console has none, and ValueError for no address."""
+    def open(self, app, title, name, address, pushed=False, pid=None):
+        """The page for `app`'s sign-in `name` at `address`, asked for by its
+        process `pid` (None: no process, `pushed` says whether nobody checked
+        it): True, or False where this console has none, and ValueError for no
+        address."""
         if _N is None:
             return False
         self.leave()
         if _N.signin_look(address):
             raise ValueError("an address such as http://192.168.1.5:8123")
-        self.app, self.title, self.name, self.pushed = app, title, name, pushed
+        self.app, self.title, self.name, self.pushed, self.pid = app, title, name, pushed, pid
         self.typed = address
         _hold(self.ws, FOR_THE_PAGE)
         stop()                          # the page's own beat drives the kernel's half
@@ -240,6 +418,13 @@ class SignIn:
     def _start(self):
         self.step, self.why, self.note, self.user, self.good = "look", NOTHING, "", "", False
         self.address = self.typed
+        self.sums = ""
+        if self.pid is not None:
+            self.pushed = _N.proof_of(self.pid) != P_CHECKED
+            if self.pushed:
+                self.sums = _N.proof_sums(self.pid)
+                if not self.sums or not _dev(self.ws):
+                    self._over(_UNKNOWN)
 
     def again(self):
         """Try again, or a new code for another phone."""
@@ -255,6 +440,8 @@ class SignIn:
         ws = self.ws
         if self.step:
             self.step = ""
+            if not self.good:
+                _left[self.app] = _ticks()
             _N.signin_no()
             _N.signin_stop()
             beat, self._beat = self._beat, None
@@ -334,6 +521,10 @@ class SignIn:
         elif self.step == "phone":
             st, why = _N.signin_state()
             if st == BACK:
+                if any(r[:2] == (self.app, self.name) and r[3] for r in rows()) \
+                        and _N.signin_out(self.app, self.name):
+                    self._over(_WHY[W_KEEP])        # the one it has makes way
+                    return True
                 rc = _N.signin_begin(self.app, self.name)
                 if rc == 0:
                     self.step = "asking"
@@ -363,6 +554,9 @@ class SignIn:
         if not yes:
             _N.signin_no()
             return self._over(_WHY[W_NO])
+        if self.sums and _N.code_put(self.app, CODE_YES, self.sums):
+            _N.signin_no()
+            return self._over(_WHY[W_KEEP])
         rc = _N.signin_yes()
         if rc < 0:
             return self._over(_WHY[W_KEEP])

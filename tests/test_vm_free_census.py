@@ -239,6 +239,7 @@ def test_a_native_run_is_judged_as_the_launch_judges_it(tmp_path):
 OFF_FRONT = {
     "launch": "the app it opens opens in the console's own frame",
     "front": "it lets a launch through from the background: the same frame",
+    "signin": "a Lua app's page of the console's; no native row",
     "installed": "the list is the home's own, the console's Python",
     "appearance": "a theme is the console's; no native row",
     "console": "a script's print; no native row",

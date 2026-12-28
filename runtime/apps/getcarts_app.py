@@ -1626,7 +1626,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.job = _ci.Install(row["cart"], row["plan"], self._inst.net(),
                                self._inst.root(), self._inst.op, self.accepted,
                                archive=keep, supplied=self.supplied,
-                               keep=self._inst.keep(), ask=self._ask)
+                               keep=self._inst.keep(), ask=self._ask, vouch=_pkg.vouch)
         self._go("getting")
         self.armed = True
 

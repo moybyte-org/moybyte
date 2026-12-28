@@ -90,6 +90,24 @@ def test_a_person_signs_an_app_in(P, T, srv):  # noqa: F811
     assert P.ws.screen != "signin" and T.at(0)[0] == ACTIVE
 
 
+def test_signing_in_again_takes_the_place_of_the_last_one(P, T, srv):  # noqa: F811
+    """The one it has stands until the person is back with a new code, and
+    Home Assistant is told that it is over."""
+    for n in (1, 2):
+        P.open()
+        P.go()
+        assert n == 1 or T.at(0)[0] == ACTIVE, "a look at the page changes nothing"
+        P.phone()
+        P.back()
+        P.go()
+        assert P.p.step == "yes"
+        P.press("yes")
+        assert P.p.good and [r[3] for r in signin.rows()] == [True]
+        P.press("leave")
+        T.go()
+    assert [f for f in srv.asked if "/auth/revoke" in str(f)], srv.asked
+
+
 def test_nobody_else_gets_in_from_the_code_to_the_answer(P, T, srv):  # noqa: F811
     P.open()
     assert not shut() and " 200 " in P.get("/sync").split("\r\n")[0], "nothing to answer yet"

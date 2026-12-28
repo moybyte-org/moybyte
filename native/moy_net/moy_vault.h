@@ -46,6 +46,7 @@
 #define MOY_VAULT_ADDRESS 144       // scheme, host and port as a grant answers them: "http://host:port"
 #define MOY_VAULT_TOKEN 385         // a refresh token's room, an access token's
 #define MOY_VAULT_CLIENT 80
+#define MOY_VAULT_CODES 4           // apps whose scripts are known
 #define MOY_VAULT_FREE 126u         // the NVS entries (32 bytes each) a write leaves: a page
 
 // -errno, Linux's numbers.
@@ -71,9 +72,10 @@ int moy_vault_has(const char *app, const char *name);
 // -errno, all of them tried. A grant the flash will not keep as pending goes.
 int moy_vault_forget(const char *app);
 // The line of `app`'s secret `name`, ended by CRLF and a NUL, where `url` goes
-// to its address: its bytes, or 0 for none such. `out` holds
+// to its address: its bytes, or 0 for none such. A grant's goes to a process
+// whose scripts are `known` alone (moy_proof.h). `out` holds
 // MOY_VAULT_LINE_MAX + 3. For moy_fetch alone.
-size_t moy_vault_line(const char *app, const char *name, const char *url, char *out);
+size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out);
 // The grants, the console's calls alone, on the VM's task: they read the rows
 // they change without the lock. A new one, PENDING: 0, or -errno (EEXIST where
 // the app has an active one of that name, ENOSPC with MOY_VAULT_GRANTS kept).
@@ -105,6 +107,22 @@ int moy_vault_grant_at(int i, moy_vault_grant_t *out);
 // An ACTIVE one's access token, good for `ms` from now (at most a day): 0, or
 // -errno. "" takes it away.
 int moy_vault_access(const char *app, const char *name, const char *token, uint32_t ms);
+// THE SCRIPTS an app may use a grant with (moy_proof.h): `sums` theirs, one
+// after the other. CHECKED ones come from a signed index at the app's install,
+// before its files land, and stand beside the version's they replace until
+// moy_vault_code_settle, so a cut between the two signs nobody out; SAID_YES
+// ones are those of an app nobody checked, from a person's yes, alone. 0, or
+// -errno (ENOSPC with every row an app's that has a grant, or too little of
+// NVS left).
+enum { MOY_VAULT_SAID_YES = 1, MOY_VAULT_CHECKED };
+int moy_vault_code_put(const char *app, int kind, const char *sums);
+// The last ones put stand alone from here: 0, or -errno.
+int moy_vault_code_settle(const char *app);
+// The app's row gone: 0 (none too), or -errno.
+int moy_vault_code_drop(const char *app);
+// The kind of `app`'s row where every one of `sums` is in one version of it,
+// else 0.
+int moy_vault_code_of(const char *app, const char *sums);
 // The tables read from NVS; idempotent.
 void moy_vault_load(void);
 // The tables emptied, NVS left alone (a test).
@@ -122,8 +140,8 @@ static inline int moy_vault_forget(const char *app) {
     (void)app;
     return 0;
 }
-static inline size_t moy_vault_line(const char *app, const char *name, const char *url, char *out) {
-    (void)app, (void)name, (void)url, (void)out;
+static inline size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out) {
+    (void)app, (void)name, (void)url, (void)known, (void)out;
     return 0;
 }
 static inline void moy_vault_reset(void) {

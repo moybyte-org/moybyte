@@ -262,7 +262,7 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
-with its `secret`, `moybyte.socket`, and `open_app` on an installed game (29). A console
+with its `secret`, `moybyte.socket`, and `open_app` on an installed game (29); an app's sign-in (30). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1425,6 +1425,26 @@ it; over plain `http` it crosses your network in the clear, as any header
 does; and an app you gave it to can do with that server what the
 token allows. Ask for a token that may do little. The host simulator keeps
 secrets until it closes, the browser console keeps none.
+
+**A sign-in.** A Lua app that talks to a Home Assistant needs no typed token:
+under the `signin` permission `moybyte.sign_in("home", "http://192.168.1.5:8123")`
+asks the console to sign it in. A page of the console's own takes the glass:
+the person scans a code, signs in on their phone, and says yes on the console.
+From then on `"home"` is the name a request or a socket gives as its secret, as
+above, and `moybyte.signed_in("home")` says how it stands; the app never sees a
+token, a password or an account. Ask `signed_in` every few seconds while you
+use it, since the console renews the access only for an app that does, and
+show your own words for 0 (offer to sign in), 2 (wait) and 3 (sign in again).
+A new `sign_in` under the same name replaces the last once the person has
+signed in on their phone. The console takes no administrator's account.
+
+It belongs to the app's bytes. A version Get Carts installed from a signed
+index may use it, and an update keeps it. Any other app, one you made too,
+needs Developer access, and the page then says that nobody checked it; the yes
+holds for exactly the scripts running then, so a changed script asks anew, and
+a service of such an app that does not run yet at the yes has no sign-in. Load
+nothing that is not a script of your cart. What it does not stop is
+`docs/os_2026-11/threat_model.md` §6's.
 
 **A cart's own files** need no permission either: any cart, app or game,
 reads its own folder and writes the paths its manifest declares `writable`

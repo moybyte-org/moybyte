@@ -13,6 +13,7 @@
 
 #include "moy_net.h"
 #include "moy_ota.h"
+#include "moy_proof.h"
 #include "moy_vault.h"
 
 #if defined(__has_include)
@@ -499,7 +500,7 @@ int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **l
     if (b == NULL) {
         return -MOY_FETCH_ENOMEM;
     }
-    if (moy_vault_line(app, name, url, b) == 0) {
+    if (moy_vault_line(app, name, url, moy_proof_ok(owner), b) == 0) {
         moy_net_free(b);
         return -MOY_FETCH_EACCES;
     }

@@ -165,6 +165,12 @@ def idle(*args: Any, **kwargs: Any) -> Any:
 def front(*args: Any, **kwargs: Any) -> Any:
     """moybyte.front(): the row moybyte.front; needs front"""
 
+def sign_in(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.sign_in(name: str, address: str): the row moybyte.sign_in; needs signin"""
+
+def signed_in(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.signed_in(name: str): the row moybyte.signed_in; needs signin"""
+
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""
 

@@ -12,11 +12,12 @@ __all__ = (
     "signin_look", "signin_looked", "signin_s256", "signin_phone", "signin_state",
     "signin_begin", "signin_token", "signin_yes", "signin_no", "signin_stop", "signin_text",
     "signin_want", "signin_have", "signin_out", "signin_forget", "signin_line", "signin_tick",
-    "signin_reset", "sock_open", "sock_send", "sock_state", "sock_next", "sock_read",
-    "sock_close", "sock_sweep", "sock_count", "sock_source", "sock_run", "sock_present",
-    "sock_reset", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM",
-    "FILLING", "CAP_MAX", "ETLS", "ECERT", "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED",
-    "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
+    "proof_watch", "proof_of", "proof_dev", "proof_sums", "code_put", "code_settle",
+    "code_drop", "signin_reset", "sock_open", "sock_send", "sock_state", "sock_next",
+    "sock_read", "sock_close", "sock_sweep", "sock_count", "sock_source", "sock_run",
+    "sock_present", "sock_reset", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED",
+    "STREAM", "FILLING", "CAP_MAX", "ETLS", "ECERT", "SOCK_OPENING", "SOCK_OPEN",
+    "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
 )
 
 QUEUED = 1
@@ -72,6 +73,13 @@ _SIGS = (
     ("moy_token_forget", [_c.c_char_p, _c.c_char_p], _c.c_int),
     ("moy_token_line", [_c.c_int], _c.c_char_p),
     ("moy_token_tick", [], _c.c_int),
+    ("moy_proof_watch", [_c.c_uint32], _c.c_int),
+    ("moy_proof_of", [_c.c_uint32], _c.c_int),
+    ("moy_proof_dev", [_c.c_int], None),
+    ("moy_proof_text", [_c.c_uint32], _c.c_char_p),
+    ("moy_vault_code_put", [_c.c_char_p, _c.c_int, _c.c_char_p], _c.c_int),
+    ("moy_vault_code_settle", [_c.c_char_p], _c.c_int),
+    ("moy_vault_code_drop", [_c.c_char_p], _c.c_int),
     ("moy_token_reset", [], None),
     ("moy_sock_open", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
     ("moy_sock_send", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
@@ -251,6 +259,34 @@ def signin_line(i):
 
 def signin_tick():
     return _lib().moy_token_tick()
+
+
+def proof_watch(pid):
+    return _lib().moy_proof_watch(int(pid))
+
+
+def proof_of(pid):
+    return _lib().moy_proof_of(int(pid))
+
+
+def proof_dev(on):
+    _lib().moy_proof_dev(int(on))
+
+
+def proof_sums(pid):
+    return _f.text(_lib().moy_proof_text(int(pid)))
+
+
+def code_put(app, kind, sums):
+    return _lib().moy_vault_code_put(_f.cstr(app), int(kind), _f.cstr(sums))
+
+
+def code_settle(app):
+    return _lib().moy_vault_code_settle(_f.cstr(app))
+
+
+def code_drop(app):
+    return _lib().moy_vault_code_drop(_f.cstr(app))
 
 
 def signin_reset():

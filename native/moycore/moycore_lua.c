@@ -1757,6 +1757,7 @@ int moycore_lua_own(uint32_t pid, char *err, size_t n)
         put_err(err, n, "moycore: no VM");
         return -1;
     }
+    RUN.own = pid;
     lua_pushcfunction(RUN.L, l_own);
     lua_pushinteger(RUN.L, (lua_Integer)pid);
     if (lua_pcall(RUN.L, 1, 0, 0) != LUA_OK) {
@@ -1904,6 +1905,7 @@ typedef struct {
     size_t fn;
     uint32_t at;
     char *piece;
+    struct moy_proof_read *proof;
 } file_chunk_t;
 
 static const char *file_piece(lua_State *L, void *ud, size_t *size)
@@ -1913,12 +1915,14 @@ static const char *file_piece(lua_State *L, void *ud, size_t *size)
     int32_t got = moycore_files_read(z->s, z->file, z->fn, z->at, (uint8_t *)z->piece, FILE_PIECE);
     *size = got > 0 ? (size_t)got : 0;
     z->at += (uint32_t)*size;
+    if (z->proof != NULL) moy_proof_add(z->proof, z->piece, *size);
     return *size ? z->piece : NULL;
 }
 
-int moycore_lua_exec_file(const char *dir, const char *file, const char *name, char *err, size_t n)
+static int exec_file(const char *dir, const char *file, const char *name, struct moy_proof_read *proof,
+                     char *err, size_t n)
 {
-    file_chunk_t z = { NULL, file, strlen(file), 0, NULL };
+    file_chunk_t z = { NULL, file, strlen(file), 0, NULL, proof };
     if (RUN.pack == NULL) RUN.pack = moycore_files_open(dir, NULL, 0);
     z.s = RUN.pack;
     if (z.s == NULL || (z.piece = (char *)media_alloc(FILE_PIECE)) == NULL) {
@@ -1928,6 +1932,11 @@ int moycore_lua_exec_file(const char *dir, const char *file, const char *name, c
     int rc = moycore_lua_exec_from(file_piece, &z, name, err, n);
     media_free(z.piece);
     return rc;
+}
+
+int moycore_lua_exec_file(const char *dir, const char *file, const char *name, char *err, size_t n)
+{
+    return exec_file(dir, file, name, NULL, err, n);
 }
 
 int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const char *name,
@@ -1961,20 +1970,24 @@ int moycore_lua_scripts(const moy_play_scripts_t *s, char *err, size_t n)
         if (i == s->main) snprintf(name, sizeof name, "@cart");
         else snprintf(name, sizeof name, "@%s", s->name[i]);
         int rc;
+        struct moy_proof_read *proof = moy_proof_open != NULL ? moy_proof_open(RUN.own) : NULL;
         if (s->at[i] != 0u) {
             const uint8_t *chunk;
             size_t len;
             const void *img = NULL;
             if (moy_code_chunk == NULL || !moy_code_chunk(s->at[i], &chunk, &len, &RUN.code)) {
                 put_err(err, n, "moycore: no installed chunk there");
+                if (proof != NULL) moy_proof_close(proof);
                 return -1;
             }
             if (moy_code_image != NULL && moy_code_image(s->at[i], NULL, 0, &img, &RUN.code) != 0)
                 img = NULL;
+            if (proof != NULL) moy_proof_add(proof, chunk, len + MOYCORE_CHUNK_SIG);
             rc = moycore_lua_exec_fixed((const char *)chunk, len, img, name, err, n);
         } else {
-            rc = moycore_lua_exec_file(s->folder, s->name[i], name, err, n);
+            rc = exec_file(s->folder, s->name[i], name, proof, err, n);
         }
+        if (proof != NULL) moy_proof_close(proof);
         if (rc != 0) return -1;
     }
     return 0;

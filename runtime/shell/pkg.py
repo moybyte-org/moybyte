@@ -422,6 +422,9 @@ def landed(inst, path, consented):
     yield
     inst.rescan(path)
     cart = inst.find(folder)
+    signin = _perms.signin_of(cart)
+    if signin is not None:
+        signin.vouched(_perms.app_id(cart))
     if cart is not None and not _code.wants(cart) and _code.beside(cart):
         yield
         cart = inst.op(lambda p=cart["path"]: _store.load(p))
@@ -449,9 +452,28 @@ def consent_steps(inst, consented):
 # -- the store's trust ----------------------------------------------------------------
 
 
+def vouch(stage, entry, files):
+    """cart_index.Install's `vouch`: the app at `stage` that may ask to be
+    signed in is, from its landing on, what a reviewed index lists (signin.vouch),
+    or one nobody checked."""
+    try:
+        man = json.loads(moy_store.read(stage + "/manifest.json"))
+    except (OSError, ValueError):
+        return
+    cart = _perms.manifest_cart(man, entry["folder"], stage)
+    signin = _perms.signin_of(cart)
+    if signin is not None and _ci.is_reviewed(entry):
+        signin.vouch(_perms.app_id(cart), files)
+    elif signin is not None:
+        signin.unvouched(_perms.app_id(cart))
+
+
 def _mark(inst, folder, cid, on):
     cart = inst.find(folder)
     aid = _perms.app_id(cart if cart is not None else {"id": cid})
+    signin = _perms.signin_of(cart) if on else None
+    if signin is not None:
+        signin.unvouched(aid, out=True)     # a withdrawn version signs in nowhere
     return inst.consent().revoke(aid, on)
 
 
@@ -862,7 +884,7 @@ class Pkg:
             return got[2]
 
         job = _ci.Install(c, p, self.inst.net(), self.inst.root(), self.inst.op,
-                          accepted, archive=keep, keep=self.inst.keep(), ask=ask)
+                          accepted, archive=keep, keep=self.inst.keep(), ask=ask, vouch=vouch)
         self.out("Getting %s %d (%s)\n" % (c["id"], c["version"],
                                             size_text(p["download_bytes"])))
         return job, consented

@@ -34,7 +34,7 @@ class Vault:
 
     def line(self, app, name, url):
         out = ctypes.create_string_buffer(515)
-        n = nb._lib().moy_vault_line(app.encode(), name.encode(), url.encode(), out)
+        n = nb._lib().moy_vault_line(app.encode(), name.encode(), url.encode(), 1, out)
         assert len(out.value) == n
         return out.value.decode()
 
@@ -48,6 +48,17 @@ def _signed_in(V, app="t.one", name="home", address="http://192.168.1.5:8123"):
     assert V.grant(app, name, address, CLIENT, REFRESH) == 0
     assert V.grant_yes(app, name) == 0
     assert V.access(app, name, ACCESS, 1800000) == 0
+
+
+def _known(pid, app, script=b"n = 1"):
+    """Process `pid` ran `script`, which the console holds for `app` (moy_proof.h)."""
+    c = nb._lib()
+    c.moy_proof_open.restype = ctypes.c_void_p
+    assert N.proof_watch(pid) == 0
+    r = ctypes.c_void_p(c.moy_proof_open(pid))
+    c.moy_proof_add(r, script, ctypes.c_size_t(len(script)))
+    c.moy_proof_close(r)
+    assert N.code_put(app, 2, N.proof_sums(pid)) == 0
 
 
 def test_nothing_of_it_is_used_before_the_yes(V):
@@ -89,6 +100,9 @@ def test_an_app_asks_with_it_and_can_do_nothing_else_to_it(V, app, wire):  # noq
         _asks(one, wire.url + "/a", "home")
     assert e.value.args[0] == 13
     assert V.access("t.one", "home", ACCESS, 1000) == 0
+    with pytest.raises(OSError):
+        _asks(one, wire.url + "/b", "home")                     # its scripts are nobody's
+    _known(one.pid, "t.one")
     assert _asks(one, wire.url + "/b", "home")[0] == 200
     first, second = (head for head, _ in wire.asked)
     assert "Authorization: Bearer typed" in first and "Authorization: Bearer " + ACCESS in second

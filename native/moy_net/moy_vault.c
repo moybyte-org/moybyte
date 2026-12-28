@@ -3,6 +3,7 @@
 #include "moy_cold.h"
 #include "moy_platform.h"
 
+#include "moy_proof.h"
 #include "moy_vault.h"
 
 #include <stdio.h>
@@ -26,12 +27,17 @@ static row_t *(*s_row)[MOY_VAULT_MAX];      // made with the first secret (moy_s
 // A grant's texts: app, name, address and client as a secret's, the refresh
 // token, and "p" or "a", its state. Beside it its access token, in RAM alone.
 #define ROW_TEXTS 4
+#define MOY_VAULT_ROW 1536u     // the longest row kept: an app's scripts, twice
 #define GRANT_TEXTS 6
 static struct {
     row_t *r;
     row_t *access;
     uint32_t from, ms;
 } s_grant[MOY_VAULT_GRANTS];
+
+// An app's scripts (THE SCRIPTS): app, "c" or "y", the last ones put, those before them.
+#define CODE_TEXTS 4
+static row_t *s_code[MOY_VAULT_CODES];
 
 static row_t *row(int i) {
     row_t *(*t)[MOY_VAULT_MAX] = MOY_SYNC_AT(s_row);
@@ -65,7 +71,7 @@ static void wipe(row_t *r) {
     }
 }
 
-// -- NVS: a blob a row, "s0" to "s7" and a grant's "g0" and "g1", its text's bytes ---
+// -- NVS: a blob a row, "s0" to "s7", a grant's "g0" and "g1", scripts' "c0" to "c3" ---
 
 #ifdef MOY_ON_BOARD
 #include "moy_nvs.h"
@@ -116,7 +122,7 @@ static row_t *kept(nvs_handle_t h, char kind, int i, int texts) {
     char key[3];
     size_t n = 0;
     key_of(kind, i, key);
-    if (nvs_get_blob(h, key, NULL, &n) != ESP_OK || n == 0 || n > 1024u) {
+    if (nvs_get_blob(h, key, NULL, &n) != ESP_OK || n == 0 || n > MOY_VAULT_ROW) {
         return NULL;
     }
     row_t *r = moy_net_alloc_lasting(sizeof(row_t) + n);
@@ -151,6 +157,9 @@ void moy_vault_load(void) {
     }
     for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
         s_grant[i].r = kept(h, 'g', i, GRANT_TEXTS);
+    }
+    for (int i = 0; i < MOY_VAULT_CODES; i++) {
+        s_code[i] = kept(h, 'c', i, CODE_TEXTS);
     }
     nvs_close(h);
     shadowed();
@@ -520,10 +529,117 @@ int moy_vault_forget(const char *app) {
         }
         n++;
     }
-    return bad != 0 ? bad : n;
+    int rc = moy_vault_code_drop(app);
+    return bad != 0 ? bad : rc != 0 ? rc : n;
 }
 
-size_t moy_vault_line(const char *app, const char *name, const char *url, char *out) {
+// -- the scripts --------------------------------------------------------------------
+
+static int code_row(const char *app) {
+    for (int i = 0; i < MOY_VAULT_CODES; i++) {
+        if (s_code[i] != NULL && strcmp(s_code[i]->text, app) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Row `i` kept as `sums` and those `before` them (NULL: gone): 0, or -errno.
+static int code_put(int i, const char *app, const char *kind, const char *sums, const char *before) {
+    row_t *r = NULL;
+    if (sums != NULL) {
+        const char *part[CODE_TEXTS] = { app, kind, sums, before };
+        if ((r = made(part, CODE_TEXTS)) == NULL) {
+            return -MOY_VAULT_ENOMEM;
+        }
+        if (r->n > MOY_VAULT_ROW) {
+            wipe(r);
+            return -MOY_VAULT_ENOSPC;
+        }
+    }
+    int rc = keep('c', i, r);
+    if (rc != 0) {
+        wipe(r);
+        return rc;
+    }
+    lock();
+    row_t *was = s_code[i];
+    s_code[i] = r;
+    unlock();
+    wipe(was);
+    return 0;
+}
+
+int moy_vault_code_put(const char *app, int kind, const char *sums) {
+    moy_vault_load();
+    int i = code_row(app), had = i;
+    if (app[0] == '\0' || strlen(app) >= sizeof(((moy_vault_grant_t *)0)->app) || sums[0] == '\0') {
+        return -MOY_VAULT_EINVAL;
+    }
+    for (int k = 0; i < 0 && k < MOY_VAULT_CODES; k++) {
+        i = s_code[k] == NULL ? k : -1;
+    }
+    for (int k = 0; i < 0 && k < MOY_VAULT_CODES; k++) {
+        int used = 0;                   // an app that is signed in nowhere gives its row up
+        for (int g = 0; g < MOY_VAULT_GRANTS; g++) {
+            used |= s_grant[g].r != NULL && strcmp(s_grant[g].r->text, s_code[k]->text) == 0;
+        }
+        i = used ? -1 : k;
+    }
+    if (i < 0) {
+        return -MOY_VAULT_ENOSPC;
+    }
+    const char *before = "";
+    if (had >= 0 && kind == MOY_VAULT_CHECKED && next(s_code[i]->text)[0] == 'c') {
+        before = next(next(s_code[i]->text));
+        before = strcmp(before, sums) == 0 ? "" : before;
+    }
+    return code_put(i, app, kind == MOY_VAULT_CHECKED ? "c" : "y", sums, before);
+}
+
+int moy_vault_code_settle(const char *app) {
+    int i = code_row(app);
+    if (i < 0) {
+        return -MOY_VAULT_ENOENT;
+    }
+    const char *kind = next(s_code[i]->text), *sums = next(kind);
+    return next(sums)[0] == '\0' ? 0 : code_put(i, app, kind, sums, "");
+}
+
+int moy_vault_code_drop(const char *app) {
+    moy_vault_load();
+    int i = code_row(app);
+    return i < 0 ? 0 : code_put(i, NULL, NULL, NULL, NULL);
+}
+
+static int all_in(const char *sums, const char *known) {
+    size_t n = strlen(sums), k = strlen(known);
+    for (size_t i = 0; i < n; i += MOY_PROOF_SUM) {
+        size_t j = 0;
+        while (j + MOY_PROOF_SUM <= k && memcmp(sums + i, known + j, MOY_PROOF_SUM) != 0) {
+            j += MOY_PROOF_SUM;
+        }
+        if (j + MOY_PROOF_SUM > k) {
+            return 0;
+        }
+    }
+    return n > 0 && n % MOY_PROOF_SUM == 0;
+}
+
+int moy_vault_code_of(const char *app, const char *sums) {
+    lock();
+    int i = code_row(app), kind = 0;
+    if (i >= 0) {
+        const char *k = next(s_code[i]->text), *now = next(k);
+        if (all_in(sums, now) || all_in(sums, next(now))) {
+            kind = k[0] == 'c' ? MOY_VAULT_CHECKED : MOY_VAULT_SAID_YES;
+        }
+    }
+    unlock();
+    return kind;
+}
+
+size_t moy_vault_line(const char *app, const char *name, const char *url, int known, char *out) {
     char at[MOY_URL_HOST_MAX + 7];
     const char *path;
     size_t n = 0;
@@ -533,7 +649,7 @@ size_t moy_vault_line(const char *app, const char *name, const char *url, char *
     lock();
     int i = grant_of(app, name);
     if (i >= 0 && state_of(s_grant[i].r) == 'a') {
-        if (s_grant[i].access != NULL && moy_net_ms() - s_grant[i].from < s_grant[i].ms
+        if (known && s_grant[i].access != NULL && moy_net_ms() - s_grant[i].from < s_grant[i].ms
             && strcmp(next(next(s_grant[i].r->text)), at) == 0) {
             n = (size_t)snprintf(out, MOY_VAULT_LINE_MAX + 3u, "Authorization: Bearer %s\r\n", s_grant[i].access->text);
         }
@@ -559,6 +675,13 @@ void moy_vault_reset(void) {
         lock();
         row_t *was = s_grant[i].r;
         s_grant[i].r = NULL;
+        unlock();
+        wipe(was);
+    }
+    for (int i = 0; i < MOY_VAULT_CODES; i++) {
+        lock();
+        row_t *was = s_code[i];
+        s_code[i] = NULL;
         unlock();
         wipe(was);
     }
