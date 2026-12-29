@@ -2939,7 +2939,7 @@ def _ff_rect():
     if getattr(wm, 'mode', None) == 'desktop':
         ox, oy, scale = wm._player_view(wm.windows['desktop'])
     else:
-        ox, oy, scale = wm.play_viewport()
+        ox, oy, scale = wm.viewport()
     return ox * r, oy * r, scale * r
 
 def _front_frame_proof(kind, shift):

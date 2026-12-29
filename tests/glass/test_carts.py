@@ -427,7 +427,7 @@ def _front_proof(shift):
     comp = ws.comp
     gc = ws.run.canvas
     gw, gh = gc.w, gc.h
-    ox, oy, scale = ws.wm.play_viewport()
+    ox, oy, scale = ws.wm.viewport()
     assert scale == 1, scale
     fbw, fbh = comp.size()
     scr = ws.sys_canvas.front_scratch(gw, gh)
