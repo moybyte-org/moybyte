@@ -1561,6 +1561,9 @@ BUILT_IN = ("binascii", "deflate", "esp32", "gc", "hashlib", "io", "json", "mach
             "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles", "struct",
             "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log",
             "moy_code")
+# The letters a store's names are made of. The VM keeps each one a loop over a
+# name hands out, in a table that grows as sys.modules does.
+LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789_-."
 GC_STEP = 2048
 
 
@@ -1569,7 +1572,10 @@ def lasting():
     has: LASTING imported (SERVICE_MODULES aside: make_services'), and the
     release keys decoded (the kernel decodes them at the first signature it
     checks, and keeps them). And sys.modules with room for the modules a
-    backup loads and drops (Backup.MODULES), so that it never grows for them."""
+    backup loads and drops (Backup.MODULES), so that it never grows for them.
+    And the VM's names of LETTERS."""
+    for _ in LETTERS:
+        pass
     for name in LASTING + BUILT_IN:
         if name in SERVICE_MODULES:
             continue

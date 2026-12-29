@@ -59,6 +59,13 @@
 // (THE HEAP'S SHAPE), which tests/test_zero_heap.py holds.
 #define MICROPY_GC_INITIAL_HEAP_SIZE        (66 * 1024)
 
+// The text of the names the VM makes at run time (a letter a loop over a str
+// hands out, a header's name) is kept for good, so it is one block of the
+// start's (THE HEAP'S SHAPE, rule 1), with room for a session's: at the
+// port's 128 bytes the request that brings the next name makes a block in
+// the middle of its work.
+#define MICROPY_ALLOC_QSTR_CHUNK_INIT       (320)
+
 // The VM's task stack, made at boot and kept: 12 KB where the port's is 16,
 // near twice its high-water mark over the Zero suite's whole run on this
 // board, the console's https fetches and installs included (#276).

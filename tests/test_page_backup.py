@@ -526,3 +526,26 @@ def test_it_runs_on_the_boards_vm(ws):
               .replace("@BASE@", repr(str(Path(ws.carts_root).parent))))
     out = subprocess.run([exe, "-c", script], capture_output=True, text=True, timeout=120)
     assert out.stdout.splitlines() == ["200", "1", "True"], out.stdout + out.stderr
+
+
+LETTERS = r'''
+import sys
+sys.path.insert(0, @RUNTIME@)
+import micropython, moy_backup
+names = ["files/%c%c.txt" % (c, c + 1) for c in range(33, 126)] + \
+        ["carts/a%c.moy/main.py" % c for c in range(33, 127)] + ["files/a~%c.b" % c for c in range(33, 127)]
+moy_backup._held("files/a.txt")
+micropython.qstr_info()
+print(sum(moy_backup._held(n) for n in names))
+micropython.qstr_info()
+'''
+
+
+def test_a_file_s_name_leaves_no_letter_in_the_vm():
+    """A name a VM interns is kept for good, on the C3 in its one heap."""
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp("moy_store", why="what a name's check leaves in the VM a board runs")
+    out = subprocess.run([exe, "-c", LETTERS.replace("@RUNTIME@", repr(runtime_tree()))],
+                         capture_output=True, text=True, timeout=60)
+    before, held, after = out.stdout.splitlines()
+    assert int(held) > 200 and before == after, out.stdout + out.stderr
