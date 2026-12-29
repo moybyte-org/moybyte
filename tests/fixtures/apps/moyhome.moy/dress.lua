@@ -288,7 +288,7 @@ function DRESS.sky(pen, o, g)
             pen:r(x + (w * s[2] + n * s[3] * k) % (w + l) - l, y + h * s[4], l, t, t / 2, g.pen)
         end
     else
-        local v, hard, go = quick and n / 4 or n, sky == "pour" or sky == "storm", w + 170 * k
+        local v, hard, go = quick and n // 4 or n, sky == "pour" or sky == "storm", w + 170 * k
         for i, c in ipairs({ { 1.15, .26, .2 }, { 1.35, .42, .27 }, { 1, .2, .18 } }) do
             cloud(pen, g, x - 80 * k + ((i - 1) * go / 3 + v * 3 * k) % go, y + h * c[sky == "cloud" and 2 or 3],
                   c[1] * k * (small and 1.2 or 1), hard and g.pen or g.glass)
