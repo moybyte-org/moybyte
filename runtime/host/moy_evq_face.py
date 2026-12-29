@@ -8,14 +8,14 @@ import face_ctypes as _f
 
 __all__ = (
     "close", "has", "app", "listen", "hears", "post", "route", "queued", "screen_open",
-    "screen_close", "ready", "step", "held", "forget", "serve", "timer_cancel", "timer_set",
-    "clock", "woke", "termed", "items_hand", "items_end", "items_reset", "notes_id",
-    "notes_waiting", "notes_post", "notes_system", "notes_goal", "notes_award",
-    "notes_progress", "notes_end", "notes_reset", "status_add", "status_show", "status_remove",
-    "status_sweep", "status_reset", "timers", "fired", "wake_id", "drop", "vm_stop", "live",
-    "want", "asked", "wanted", "wants", "listening", "OK", "STALE", "FULL", "NOMEM", "DENIED",
-    "DEAF", "EMPTY", "RANGE", "FINE", "WARNED", "STRUCK", "SUSPENDED", "SLICE_US", "ABORT_US",
-    "STRIKES", "DEPTH", "SENDER", "BATCH", "WANT_MAIL", "WANT_POLL",
+    "screen_close", "ready", "step", "held", "pause", "tell", "forget", "serve",
+    "timer_cancel", "timer_set", "clock", "woke", "termed", "items_hand", "items_end",
+    "items_reset", "notes_id", "notes_waiting", "notes_post", "notes_system", "notes_goal",
+    "notes_award", "notes_progress", "notes_end", "notes_reset", "status_add", "status_show",
+    "status_remove", "status_sweep", "status_reset", "timers", "fired", "wake_id", "drop",
+    "vm_stop", "live", "want", "asked", "wanted", "wants", "listening", "OK", "STALE", "FULL",
+    "NOMEM", "DENIED", "DEAF", "EMPTY", "RANGE", "FINE", "WARNED", "STRUCK", "SUSPENDED",
+    "SLICE_US", "ABORT_US", "STRIKES", "DEPTH", "SENDER", "BATCH", "WANT_MAIL", "WANT_POLL",
 )
 
 OK = 0
@@ -86,6 +86,8 @@ _SIGS = (
     ("moy_evq_ready", [], _c.c_uint32),
     ("moy_evq_step", [_c.c_uint32], _c.c_uint32),
     ("moy_super_held", [_c.c_uint32], _c.c_bool),
+    ("moy_super_pause", [_c.c_uint32], _c.c_uint32),
+    ("moy_super_tell", [_c.c_uint32], _c.c_bool),
     ("moy_super_forget", [_c.c_uint32], None),
     ("moy_vmq_serve", [], _c.c_uint32),
     ("moy_evq_timer_cancel", [_c.c_uint32, _c.c_uint32], _c.c_bool),
@@ -180,6 +182,14 @@ def step(pid):
 
 def held(pid):
     return bool(_lib().moy_super_held(int(pid)))
+
+
+def pause(pid):
+    return _lib().moy_super_pause(int(pid))
+
+
+def tell(pid):
+    return bool(_lib().moy_super_tell(int(pid)))
 
 
 def forget(pid):

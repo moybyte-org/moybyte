@@ -115,11 +115,10 @@ class CompiledServices:
             p.cost_us = fig[1] & ALLOC_WRAP
             if fig[0] > p.held:
                 p.held = fig[0]
-            held = _E.held(p.pid)
-            if p.state == BACKGROUND and held:
-                p.state = SUSPENDED
-            elif p.state == SUSPENDED and not held:
-                p.state = BACKGROUND
+            if p.state == BACKGROUND and _E.held(p.pid):
+                self.sched.paused(p)
+            elif p.state == SUSPENDED:
+                self.sched.unpaused(p)
             p.overruns, p.strikes = _E.rungs(p.pid)
             return True
         if ends is None:

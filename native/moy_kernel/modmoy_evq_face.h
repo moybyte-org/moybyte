@@ -95,6 +95,18 @@ static mp_obj_t face_moy_evq_held(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_held_obj, face_moy_evq_held);
 
+static mp_obj_t face_moy_evq_pause(mp_obj_t a0) {
+    uint32_t pid = (uint32_t)mp_obj_get_int(a0);
+    return mp_obj_new_int_from_uint(moy_super_pause(pid));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_pause_obj, face_moy_evq_pause);
+
+static mp_obj_t face_moy_evq_tell(mp_obj_t a0) {
+    uint32_t pid = (uint32_t)mp_obj_get_int(a0);
+    return mp_obj_new_bool(moy_super_tell(pid));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_tell_obj, face_moy_evq_tell);
+
 static mp_obj_t face_moy_evq_forget(mp_obj_t a0) {
     uint32_t pid = (uint32_t)mp_obj_get_int(a0);
     moy_super_forget(pid);
@@ -341,6 +353,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_listening_obj, face_moy_evq_listen
     { MP_ROM_QSTR(MP_QSTR_ready), MP_ROM_PTR(&face_moy_evq_ready_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_step), MP_ROM_PTR(&face_moy_evq_step_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_held), MP_ROM_PTR(&face_moy_evq_held_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_pause), MP_ROM_PTR(&face_moy_evq_pause_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_tell), MP_ROM_PTR(&face_moy_evq_tell_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_forget), MP_ROM_PTR(&face_moy_evq_forget_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_serve), MP_ROM_PTR(&face_moy_evq_serve_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_timer_cancel), MP_ROM_PTR(&face_moy_evq_timer_cancel_obj) }, \

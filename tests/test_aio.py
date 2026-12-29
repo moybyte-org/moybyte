@@ -97,7 +97,7 @@ asyncio.run(main())
     _ticks(sched, 3)
     assert len(p.ns["seen"]) > n and p.state == S.BACKGROUND
     texts = [t for _s, _t, _l, q, t in os_log.records(since, 64) if q == pid]
-    assert "suspended" in texts and "resumed" in texts
+    assert "suspended for 1 min" in texts and "resumed" in texts
 
 
 def test_sleep_is_a_timer_no_earlier_than_asked(sched):

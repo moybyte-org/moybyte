@@ -476,12 +476,37 @@ class Scheduler:
 
     # -- the rungs --------------------------------------------------------
 
+    def paused(self, p):
+        """The supervisor suspended `p` (moy_super.h, A PAUSE ENDS BY
+        ITSELF): its row says so until the pause is over. Of a service the
+        person is told once a series, with nobody at its app maybe."""
+        p.state = SUSPENDED
+        p.pause = self._plain_wake(self.wakes.after, _E.pause(p.pid) + 10,
+                                   lambda: self.unpaused(p))
+        if p.kind == SERVICE and p.cart is not None and self.ws is not None and _E.tell(p.pid):
+            self.ws.notices.too_slow(p.cart.get("title") or p.name)
+
+    def unpaused(self, p):
+        """`p` served again where its pause is over, what waited meanwhile
+        first."""
+        if p.state == SUSPENDED and not _E.held(p.pid):
+            self._no_pause(p)
+            p.state = BACKGROUND if p.kind == SERVICE else RUNNING
+            p.overruns, p.strikes = _E.rungs(p.pid)
+            self.wakes.queued = 1
+
+    def _no_pause(self, p):
+        wid, p.pause = p.pause, 0
+        if wid:
+            self.plain_cancel(wid)
+
     def resume(self, pid):
-        """A suspended process served again, its rungs from the start."""
+        """A suspended process served again now, its rungs from the start."""
         p = self.procs.get(pid)
         if p is None or p.state != SUSPENDED:
             return False
         _E.resume(pid)
+        self._no_pause(p)
         p.state = BACKGROUND if p.kind == SERVICE else RUNNING
         p.overruns = p.strikes = 0
         self.wakes.queued = 1           # what waited on its queue meanwhile
@@ -779,6 +804,7 @@ class Scheduler:
         p.state = EXITED
         p.code = code
         p.ns = None
+        self._no_pause(p)
         _end_grant(p)
         if p.kind == SERVICE and not p.kernel:
             _serve_page(p.cart, False)
@@ -1023,6 +1049,7 @@ class Scheduler:
         """`moybyte.end(pid)`: a process the Player ran ended; its row goes."""
         p = self.procs.get(pid)
         if p is not None and p.kind != SERVICE:
+            self._no_pause(p)
             del self.procs[pid]
 
     def pause(self):
