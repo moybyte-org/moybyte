@@ -28,7 +28,8 @@
 // afresh, as a new start does. moy_super_tell is the person's side: once for
 // each such series, whoever asks first, and at most once in MOY_SUPER_CALM_S
 // for one app, whatever process it is by then: a Python service is a new one
-// after each VM stop. That memory is the kernel's until a reset.
+// after each VM stop. Within that time the series stays untold, for whoever
+// asks at a later pause of it. That memory is the kernel's until a reset.
 //
 // The system (pid 0 and 1) is never struck. A program whose screen the
 // console shows (moy_screen_slot.h: a WASI or native app in the Player) is

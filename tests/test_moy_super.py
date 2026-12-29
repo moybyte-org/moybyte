@@ -151,3 +151,34 @@ def test_a_resume_by_hand_starts_the_pauses_afresh(k):
     assert k.moy_super_resume(PID)
     _strike_out(k)
     assert k.moy_super_pause(PID) <= 60000
+
+
+def test_a_series_that_began_within_the_hour_is_told_at_a_later_pause():
+    """The app told of, then a new process of it (a VM stop, an update) that
+    is slow for good."""
+    import moy_evq
+    lib = moy_evq._lib()
+    ahead = ctypes.c_int64.in_dll(lib, "moy_super_ahead_us")
+    was = ahead.value
+
+    def paused(pid):
+        for _ in range(4):
+            moy_evq.charge(pid, OVER, False)
+        assert moy_evq.held(pid)
+        return moy_evq.tell(pid)
+    lib.moy_super_reset()
+    try:
+        moy_evq.open(PID, "local.slow", "", True)
+        assert paused(PID)
+        moy_evq.close(PID)
+        moy_evq.forget(PID)
+        moy_evq.open(PID + 1, "local.slow", "", True)
+        got = []
+        for s in (3000, 61, 301, 1801, 1801):
+            ahead.value += s * 1000000
+            got.append(paused(PID + 1))
+        assert got == [False, False, False, True, False]
+    finally:
+        ahead.value = was
+        moy_evq.close(PID + 1)
+        lib.moy_super_reset()
