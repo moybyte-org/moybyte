@@ -126,6 +126,12 @@ uint32_t moy_fetch_count(uint32_t owner);
 uint32_t moy_fetch_source(void);
 // Serve every queued request now (the host's worker; a board's task does it).
 void moy_fetch_run(void);
+// `fn(arg)` called once on the worker, between two requests, for a kernel
+// caller whose connect must not hold the VM (moy_ota.c's GOING ON): 0, or
+// -MOY_FETCH_EAGAIN while the one before it has not begun, -ENOMEM with no
+// worker to be had.
+#define MOY_FETCH_EAGAIN 11
+int moy_fetch_job(void (*fn)(void *), void *arg);
 // Whether this image has the worker (a board with the API, or the host).
 int moy_fetch_present(void);
 // Every slot freed and the source forgotten (a test).

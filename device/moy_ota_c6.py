@@ -141,6 +141,10 @@ class C6Updater:
     def dl_total(self):
         return self.updater.dl_total if self.updater else 0
 
+    @property
+    def slow(self):
+        return bool(self.updater and self.updater.slow)
+
     # The image went into the radio as it arrived: "flashing" is the commit.
     def begin_flash(self, path):
         self.error = None

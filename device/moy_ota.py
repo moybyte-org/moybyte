@@ -344,6 +344,11 @@ class OtaUpdater(SlotHealth):
         return self._state()[3]
 
     @property
+    def slow(self):
+        """The download waits for its connection, or opens it again."""
+        return bool(self._state()[7])
+
+    @property
     def done(self):
         return self._state()[4]
 

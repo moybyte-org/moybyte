@@ -22,6 +22,8 @@ lead: Children make games with picture blocks on every console, the touch contro
   try on: any console in the room furthest from the router
 - **Starting up is calmer.** The screen starts at the brightness you chose instead of flashing bright, and the T-Deck's opening animation stops less. A service or wallpaper that crashes the console twice at the start is turned off, and the console says which. Services in Settings shows what is running and the memory it uses. The T-Deck finds its card again after a restart, where it could get stuck.
   try on: T-Deck and CoreS3 with a card and a low brightness
+- **An update gets through on weak Wi-Fi.** When the connection breaks in the middle of an update, the console opens it again and goes on where it stopped, where it used to give up. It says that the connection is slow, and Cancel works the whole time. It gives up only after two minutes without anything new.
+  try on: any console in the room furthest from the router, with the update after this one
 - **Updates that go back.** When an update doesn't start, the console puts the version before it back. It now keeps that good version safe even if the next update fails as well, and it opens on its desk instead of the recovery screen. A T-Deck with a card in takes its updates over Wi-Fi; one on v0.26 stopped before the end and stayed on the old version.
   try on: T-Deck (done with test images: two bad updates in a row, and a restart in the middle)
 - **Updating over Wi-Fi works on every board again.** v0.26 could restart on the Guition S3 while it fetched an update, and on the T-Deck the installer could miss the SD card and leave the old version in place. This version reaches both without a cable.

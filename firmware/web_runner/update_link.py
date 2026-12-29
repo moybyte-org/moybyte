@@ -105,6 +105,7 @@ class RemoteUpdater:
         self.boot_verdict = None
         self.dl_done = 0
         self.dl_total = 0
+        self.slow = False
         self.done = 0
         self.total = 0
         self._verdict_seen = False
@@ -385,6 +386,7 @@ class RemoteUpdater:
         # thing it is about to install was.
         st = doc.get("state")
         p = doc.get("progress")
+        self.slow = isinstance(p, dict) and bool(p.get("slow"))
         if isinstance(p, dict):
             if st == "downloading":
                 self.dl_done = int(p.get("done") or 0)
