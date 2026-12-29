@@ -523,8 +523,7 @@ def rows_page():
         with ui.group("Front page", shown="has_front || has_start_in"):
             ui.seg("Start in", "front", text="{.word}", look="cycle", on="front_set",
                    shown="has_start_in")
-            ui.toggle("Hide the top bar", "front_bar", on="front_bar_set",
-                      hint="{front_bar?Turn off:Turn on}", shown="has_front")
+            _toggle_row("front_bar", "Hide the top bar")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):

@@ -57,6 +57,8 @@ class FrontPage:
         self._left = 0
         self._at = 0
         self._cid = None
+        self._gen = None
+        self._there = False
 
     # -- the choice ----------------------------------------------------------------
 
@@ -64,6 +66,15 @@ class FrontPage:
         """The installed carts that can be the front page, by title."""
         return sorted((c for c in self.ws.carts.all if c.get("front") and c.get("path")),
                       key=lambda c: str(c.get("title") or "").lower())
+
+    def there(self):
+        """Whether an installed cart can be it: asked by every pass over
+        Settings' rows, so the carts are looked at once a scan."""
+        gen = self.ws.carts.gen
+        if gen != self._gen:
+            self._gen = gen
+            self._there = bool(self.choices())
+        return self._there
 
     def offered(self):
         """Whether this console starts in anything: a browser's page is opened

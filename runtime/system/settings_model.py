@@ -75,6 +75,11 @@ def _gate_pad_top(ws):
     return ws.tpad.available()
 
 
+def _gate_front_bar(ws):
+    """HIDE THE TOP BAR where an installed app can be the front page."""
+    return ws.front_page.there()
+
+
 def _gate_usb_pad(ws):
     """USB GAMEPAD where the USB host's port is the dev channel's
     (`ws.usb_gamepad`, device/wire_input.py); a P4 reads its pads from the
@@ -120,7 +125,7 @@ SETTINGS_TOGGLES = (
     # runs in a start of its own, the console away until it ends.
     ("own_start", "FASTER GAMES", True, "set_own_start", _gate_own_start, None),
     # HIDE THE TOP BAR (runtime/shell/hidden_bar.py): over a front page at full screen.
-    ("front_bar", "HIDE THE TOP BAR", True, "set_front_bar", None, None),
+    ("front_bar", "HIDE THE TOP BAR", True, "set_front_bar", _gate_front_bar, None),
     # SHOW FPS: the in-game FPS chip (default OFF: it costs
     # about 1.6 ms a frame on the T-Deck, #249). It rides the GAME canvas and
     # its composite scale, so on a small-canvas cart (celeste) it draws 2x big
