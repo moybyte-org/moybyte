@@ -480,6 +480,22 @@ def test_the_wallpapers_page_is_tabs_over_cards_and_b_comes_back(tmp_path):
     assert _focused(app) == "wallpaper" and look.theme_name == "custom"
 
 
+def test_the_backdrops_card_is_drawn_while_a_cart_is_the_wallpaper(tmp_path, capsys):
+    ws = _ws(tmp_path)
+    ws.look.select_wallpaper("moybyte.space_desktop", persist=False)
+    app = _open(ws)
+    drawn = []
+    still = ws.wallpaper.backdrop_still
+    ws.wallpaper.backdrop_still = lambda cv, w, h: (drawn.append((w, h)), still(cv, w, h))
+    _focus(ws, app, "Wallpaper")
+    _press(ws, app, "a")
+    _focus(ws, app, "wtab")
+    _press(ws, app, "left")
+    assert _state(app, "wtab") == "pictures"
+    _frame(ws, 20)                                          # a picture an idle step
+    assert drawn and "idle work failed" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("kw", [{}, DESK], ids=["320x240", "desk"])
 def test_back_is_hinted_where_it_goes_back(tmp_path, kw):
     """The root hints Back, the bar's chevron (a window's X) that leaves the

@@ -112,9 +112,13 @@ class ThemeServer:
         d = "".join(n + "\0" for n in chrome.theme_names()).encode("utf-8")
         return _DOOR_FULL if len(d) > cap else d
 
-    def home(self, g, cap):
-        """What the theme says of a home's page (`Appearance.home_json`)."""
-        d = self.__ws.look.home_json().encode("utf-8")
+    def home(self, g, cap=None):
+        """What the theme says of a home's page (`Appearance.home_json`):
+        text, or for the door, which names its room, its bytes."""
+        d = self.__ws.look.home_json()
+        if cap is None:
+            return d
+        d = d.encode("utf-8")
         return _DOOR_FULL if len(d) > cap else d
 
     def set_chrome_scale(self, g, scale):
@@ -1080,8 +1084,6 @@ DOOR_ARGS = {
     "moybyte.cover": "si",
     "moybyte.idle": "",
     "moybyte.front": "",
-    "moybyte.sign_in": "ss",
-    "moybyte.signed_in": "s",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",
