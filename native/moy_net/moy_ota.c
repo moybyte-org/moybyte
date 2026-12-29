@@ -1001,6 +1001,9 @@ static int ask(client_t *c, const char *path, const char *agent, uint32_t flags,
                const char *range, const moy_httpc_req_t *q, moy_http_resp_t *r, size_t *n) {
     *n = 0;
     int k;
+    // A stream of no stated length ends with its connection, which a server
+    // asked to keep it may leave open (aiohttp, Home Assistant's, does).
+    int keep = MOY_HTTPC_POOL > 0 && !(flags & MOY_HTTPC_MEDIA);
     char len[40] = "";
     if (q != NULL && (q->body_n > 0 || strcmp(q->method, "GET") != 0)) {
         snprintf(len, sizeof(len), "Content-Length: %lu\r\n", (unsigned long)q->body_n);
@@ -1010,7 +1013,7 @@ static int ask(client_t *c, const char *path, const char *agent, uint32_t flags,
                      "%s %s HTTP/1.0\r\nHost: %s%s\r\nUser-Agent: %s\r\n%s%sConnection: %s\r\n%s%.*s%s\r\n",
                      q != NULL ? q->method : "GET", path, c->host, c->named,
                      agent, (flags & MOY_HTTPC_ICY) ? "Icy-MetaData: 1\r\n" : "",
-                     range, MOY_HTTPC_POOL > 0 ? "keep-alive" : "close", len,
+                     range, keep ? "keep-alive" : "close", len,
                      q != NULL ? (int)q->head_n : 0, q != NULL ? q->head : "",
                      q != NULL && q->more != NULL ? q->more : "");
         if (k <= 0 || k >= MOY_HTTPC_HEAD_MAX) {

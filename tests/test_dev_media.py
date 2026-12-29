@@ -116,6 +116,17 @@ class _H(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(MP3) - at))
             self.end_headers()
             self.wfile.write(MP3[at:])
+        elif self.path in ("/kept", "/held"):
+            # No length stated, and the connection left open after the last
+            # byte: where it was asked to be kept, as aiohttp does, or always.
+            self._send(BELL.read_bytes() if self.path == "/kept" else MP3, "audio/mpeg")
+            if self.path == "/held" or self.headers.get("Connection") == "keep-alive":
+                self.wfile.flush()
+                self.connection.settimeout(30)
+                try:
+                    self.connection.recv(1)
+                except OSError:
+                    pass
         elif self.path == "/listed":
             self._send(b"http://127.0.0.1/a.mp3\n", "audio/x-mpegurl")
         elif self.path.startswith("/half"):
@@ -907,6 +918,27 @@ def test_an_announcement_that_breaks_off_is_said_to_have(media, server):
     now = moybyte.media.now()
     assert (now["say_err"], now["err"], now["state"]) == (104, 0, "playing")
     assert [p for p, _ in _H.seen] == ["/half"]             # once: a bell is not rung again
+
+
+def test_an_announcement_ends_with_its_sound_on_a_server_that_keeps_connections(media, server):
+    """Home Assistant's own: a sound with no length, whose end is the connection's."""
+    pid = L.spawn("t.home")
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    t0 = time.monotonic()
+    _bell(pid, src=server + "/kept")
+    assert moybyte.media.now()["say_err"] == 0 and time.monotonic() - t0 < 8
+
+
+def test_an_announcement_whose_connection_falls_silent_ends(media, server):
+    pid = L.spawn("t.home")
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    _as(pid, lambda: moybyte.media.announce(server + "/held"))
+    _fetched(server + "/held")
+    assert moybyte.media.now()["saying"] and N.text(N.T_FEED) == server + "/held"
+    assert not _drive(lambda: time.sleep(0.002) or not moybyte.media.now()["saying"], rounds=60)      # played, and waited on
+    net_binding._skew_clock(16000)
+    assert _drive(lambda: time.sleep(0.01) or not (moybyte.media.now() or {}).get("saying"), 256, 80)
+    assert moybyte.media.now()["say_err"] == 116
 
 
 # -- an announcement ----------------------------------------------------------------
