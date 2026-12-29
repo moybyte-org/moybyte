@@ -170,4 +170,12 @@ static int ahead_run(float dt, int rate) {
     if (match) ahead_settle();
     return n;
 }
+
+// The same, and back with the picture being made: await(taken) sleeps until
+// there is another than `taken`, the last the console had.
+static int ahead_update(float dt, int rate, uint32_t taken, void (*await)(uint32_t)) {
+    const int n = ahead_run(dt, rate);
+    if (ahead_picture(taken)) await(taken);
+    return n;
+}
 #endif

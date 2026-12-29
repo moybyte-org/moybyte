@@ -39,6 +39,17 @@ static void cores_take(void) {
     g_cores_taken = 1;
 }
 
+// The thread that draws, before a line: core 0 is its own from the first one
+// it draws there, for beside the emulator it would take that one's time.
+static void cores_stay(void) {
+    static int on_0;
+    if (!on_0 && !cores_on_1()) {
+        volatile float f = 1.0f;
+        f = f + f;
+        on_0 = 1;
+    }
+}
+
 static void cores_hold(void) {
     int64_t end = cores_now() + CORES_US;
     while (!g_cores_taken && cores_now() < end) {
@@ -49,6 +60,9 @@ static void cores_take(void) {
 }
 
 static void cores_hold(void) {
+}
+
+static void cores_stay(void) {
 }
 #endif
 #endif

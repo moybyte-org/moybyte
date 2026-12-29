@@ -208,12 +208,7 @@ uint32_t gen_pictures(void) {
 
 void gen_picture_await(uint32_t seen) {
 #ifndef __wasm__
-    while (gen_pictures() == seen) {
-        bell_say(&g_picture);
-        if (gen_pictures() == seen) {
-            bell_sleep(&g_picture);
-        }
-    }
+    bell_await(&g_picture, gen_pictures, seen);
 #else
     (void)seen;                         // drawn as they are given
 #endif
