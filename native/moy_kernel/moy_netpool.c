@@ -8,9 +8,10 @@
 #include <string.h>
 
 #include "esp_private/wifi_os_adapter.h"
-#include "esp_log.h"
 #include "lwip/mem.h"
 #include "nvs.h"
+
+#include "moy_log.h"
 
 // The driver mallocs its frames and callocs its state (up to 4.5 KB).
 #define SMALL 1024u
@@ -97,8 +98,9 @@ void moy_netpool_frame(void) {
         return;
     }
     said = true;
-    ESP_LOGW("moy_netpool", "full at %u of %u bytes: the network's next small blocks lie in PSRAM's own heap",
-             (unsigned)high, (unsigned)size);
+    moy_log_say(MOY_LOG_WARNING, MOY_LOG_KERNEL,
+                "the net's pool is full (%u of %u bytes): the next small blocks lie in PSRAM's own heap",
+                (unsigned)high, (unsigned)size);
 }
 #endif
 
