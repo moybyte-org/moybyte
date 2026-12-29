@@ -394,8 +394,8 @@ void moy_ota_trust(const moy_ota_key_t *keys, int n);
 // MOY_OTA_WAIT_MS, and a new byte starts that over. MOY_OTA_QUIET_MS without one
 // ends the download, and so do MOY_OTA_WHOLE answers of 200 without one. The
 // try's connect is the fetch worker's (moy_fetch_job), and a step never waits
-// for the network longer than MOY_OTA_STEP_MS (a TLS record that has begun: half a
-// second), so the caller's loop turns meanwhile and a cancel is taken at once.
+// for the network longer than MOY_OTA_STEP_MS, so the caller's loop turns
+// meanwhile and a cancel is taken at once.
 //   While the station itself is down (THE NETWORK'S GATE) no try is made: the
 // driver joins again, and the first try follows the address at once. The
 // radio is the caller's to hold for the download's whole life (moy_lease.h,
