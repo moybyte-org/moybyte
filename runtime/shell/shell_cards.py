@@ -863,15 +863,13 @@ class PauseMenu:
         self._page.point(px, py, click)
 
     def surface(self):
-        """The rect the card centres on: `_ground`, or on a tap floor's
-        glass what the bar leaves of it, where the card would lie under
-        the bar."""
+        """The rect the card centres on: `_ground`, or what the bar leaves
+        of it, where the card would lie under the bar."""
         x, y, w, h = self._ground()
         if self.pics is not None and self._bar_over():
             cy = self.ws.layout.cy
             return (x, y + cy, w, h - cy)
-        if (_ui_draw.tap_floor() and not self.stopped and self.page != 1
-                and self._bar_over()):
+        if not self.stopped and self.page != 1 and self._bar_over():
             cy = self.ws.layout.cy
             if (h - self.card_h(len(self.rows))) // 2 < cy:
                 return (x, y + cy, w, h - cy)
