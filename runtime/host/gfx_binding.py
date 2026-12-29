@@ -46,7 +46,8 @@ import ctypes
 import os
 
 from . import host_native, native_build
-from moy_gfx_face import moy_shape_hole_t as _Hole, moy_shape_paint_t as _Paint
+from moy_gfx_face import (moy_shape_hole_t as _Hole, moy_shape_paint_t as _Paint,
+                          moy_table_plane_t as _Plane)
 
 # The native module's own directory, searched alongside the vendored libmoy one:
 # the compositor kernel is moy_gfx's, not libmoy's, and it lives with the
@@ -297,11 +298,6 @@ def drawing_moved(a, b, w, h):
     ok = _lib().mg_drawing_moved(bytes(a), len(a), bytes(b), len(b), int(w), int(h),
                                  ctypes.cast(box, _P))
     return tuple(box) if ok else None
-
-
-class _Plane(ctypes.Structure):
-    """moy_table.h's moy_table_plane_t."""
-    _fields_ = [("px", ctypes.c_void_p), ("x", _I), ("y", _I), ("w", _I), ("h", _I)]
 
 
 def _bytes_at(b):

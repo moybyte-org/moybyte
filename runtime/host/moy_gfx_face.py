@@ -37,3 +37,13 @@ class moy_text_line_t(_c.Structure):
         ("len", _c.c_uint16),
         ("collapse", _c.c_uint8),
     ]
+
+
+class moy_table_plane_t(_c.Structure):
+    _fields_ = [
+        ("px", _c.c_void_p),
+        ("x", _c.c_int),
+        ("y", _c.c_int),
+        ("w", _c.c_int),
+        ("h", _c.c_int),
+    ]
