@@ -1,8 +1,8 @@
 """A native game in a start of its own, with no Python and the P4's whole L2
 cache (native/moy_kernel/moy_game_boot.c). A module asks for it in its cart's
-manifest (`"start": "own"`, runtime/system/cart_modules.py) and the player's
-Faster games allows it: what ElfGame hands moy_elf.game goes into one launch
-file (native/moy_kernel/moy_game_file.h), and the console restarts. The
+manifest (`"start": "own"`, runtime/system/cart_modules.py): what ElfGame hands
+moy_elf.game goes into one launch file (native/moy_kernel/moy_game_file.h), and
+the console restarts; where that can't be, the game plays beside the console. The
 console's next start is a RETURN start (Pace.reopen_main, reopen_failed),
 which reads how the game ended."""
 
@@ -28,18 +28,15 @@ def able():
     return getattr(moy_kernel, "game", None) is not None
 
 
-def wanted(ws, cart, player):
-    """Whether `cart`'s run gets a start of its own: its module asks, the
-    player's setting allows it, and nobody plays along (a match's link is the
-    console's)."""
-    return (cart.get("start") == "own" and able() and bool(getattr(ws, "own_start", False))
-            and player.netplay is None)
+def wanted(cart, player):
+    """Whether `cart`'s run gets a start of its own: its module asks, and
+    nobody plays along (a match's link is the console's)."""
+    return cart.get("start") == "own" and able() and player.netplay is None
 
 
 ABOUT = ("This game runs faster when it has the console to itself.",
          "The screen goes quiet for a few seconds before and after.",
          "Wi-Fi, music and other apps stop until you quit.")
-SWITCH = "Settings, Faster games turns this off."
 PAUSED = "%s closes. What it has not saved is lost."
 DEAF = "While you play, notifications such as the doorbell or a warning won't reach you."
 OUTSIDE = ("http", "lora", "ble", "multiplayer")        # what news from elsewhere comes over
@@ -62,7 +59,7 @@ def asks_first(ws, cart, again, *args):
     could not be saved, which keeps it from starting; once a console, what
     the start does, and once that no news comes meanwhile where a service
     tells some; and each game held behind this one, which goes with the restart. `again(*args)` opens it once Open answers."""
-    if cart.get(OK) or not wanted(ws, cart, ws):
+    if cart.get(OK) or not wanted(cart, ws):
         return False
     left = ws.keep_everything()
     if left:
@@ -77,7 +74,7 @@ def asks_first(ws, cart, again, *args):
         return False
     lines = [(PAUSED % t, "plain") for t in held] + ([(DEAF, "plain")] if deaf else [])
     if not told:
-        lines = [(t, "plain") for t in ABOUT] + lines + [(SWITCH, "dim")]
+        lines = [(t, "plain") for t in ABOUT] + lines
 
     def then():
         ws.system.set("own_start_told", True)
@@ -153,8 +150,8 @@ def _resumes(text):
 
 def start(ws, cart, path, unsigned, w, h, data, writable, resume):
     """Write the launch file and restart into the game. Returns only when it
-    could not: why. `data` and `writable` are None for a game that opens
-    neither (elf_run.channels)."""
+    could not: why, and the run goes on beside the console. `data` and
+    `writable` are None for a game that opens neither (elf_run.channels)."""
     global test
     from binascii import crc32
     import moy_loop
@@ -197,7 +194,7 @@ def start(ws, cart, path, unsigned, w, h, data, writable, resume):
         return "its launch file: %s" % exc
     print("PLAY boot: %s gets a start of its own" % (title or "cart"))
     moy_kernel.game(moy_loop.light_top(), n, crc)
-    return "this update has not proved itself yet; try again in a moment"
+    return "this update has not proved itself yet"
 
 
 def settle(ws):
