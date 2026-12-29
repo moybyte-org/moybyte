@@ -1201,10 +1201,13 @@ void moy_ui_api_card_at(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     if (moy_ui_depth()->card_rules) {
         return;                         // ruled apart by its split (moy_ui.h's card_rules)
     }
-    if (moy_ui_depth()->card_cast) {
+    if (moy_ui_depth()->card_cast && c->win != 2 && !(c->n_nest && c->nest[c->n_nest - 1].kind >= 2)) {
         moy_ui_cast(s, b, MOY_UI_CAST_CARD, MOY_UI_UNDER_FULL);
     }
     int flags = mua_ground_of(c) | MOY_UI_CARDED;
+    if (moy_ui_depth()->card_cast) {
+        flags &= ~MOY_UI_DESK;          // a card that casts is paper on the desk too, no ring
+    }
     moy_ui_box_t rows = b, last = b;
     if (flags & MOY_UI_DESK) {
         // the ring's foot a pixel under its last row: that row ends a pixel

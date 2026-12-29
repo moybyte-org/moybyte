@@ -154,6 +154,14 @@ class _Damage:
         self.ws.mark_dirty()
 
 
+def _blank(buf, n):
+    """Whether no game has drawn into canvas `buf` of `n` bytes, by a few of its pixels."""
+    for k in range(0, n - 1, n // 97 & ~1):
+        if buf[k] or buf[k + 1]:
+            return False
+    return True
+
+
 class EditorDesk(Layer):
     """The desk Editor's content layer (the "menu" window's, while `active`)."""
 
@@ -2088,6 +2096,8 @@ class EditorDesk(Layer):
             cv.clip(x, y, w, h)
         elif live:
             cv.blit565_resize(gc._buf, gc.w, gc.h, gx, gy, gw, gh)
+        elif ui_draw.quiet() and _blank(gc._buf, 2 * gc.w * gc.h):
+            cv.rect(gx, gy, gw, gh, th["surface_alt"])
         elif s == 1:
             cv.tint565_at(gc._buf, gc.w, 0, 0, gw, gh, gx, gy, th["panel"], 140)
         else:

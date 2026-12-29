@@ -2243,6 +2243,7 @@ class Appearance:
         _ui_draw._C.theme_block(live.block, live.used)
         _ui_draw.text_tones(live.content)
         _ui_draw.use_buttons(live)
+        _ui_draw.LANES[0] = live.lanes
         self.live = live
         self.ws.theme_colors = live.tokens
 

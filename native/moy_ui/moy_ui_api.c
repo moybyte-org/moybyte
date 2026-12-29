@@ -2984,7 +2984,10 @@ moy_ui_box_t mua_card_of(const moy_ui_ctx_t *c) {
 }
 
 int mua_card_flags(const moy_ui_ctx_t *c) {
-    return mua_ground_of(c) | (c->grp_card ? MOY_UI_CARDED : 0);
+    if (!c->grp_card) {
+        return mua_ground_of(c);
+    }
+    return (mua_ground_of(c) | MOY_UI_CARDED) & ~(moy_ui_depth()->card_cast ? MOY_UI_DESK : 0);
 }
 
 // A stacked row b of an open group shows: its marks (MOY_UI_F_FOCUS,
@@ -3011,6 +3014,11 @@ void mua_band(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int stack
 }
 
 static int ring_reach(const moy_ui_ctx_t *c);
+
+// Whether the page is a popover's body, its own (`win`) or one opened in it.
+static int in_popover(const moy_ui_ctx_t *c) {
+    return c->win == 2 || (c->n_nest && c->nest[c->n_nest - 1].kind == 3);
+}
 
 // `b` less what the page scrolled off: what a group's end draws again stays in its view.
 static moy_ui_box_t view_cut(const moy_ui_ctx_t *c, moy_ui_box_t b) {
@@ -4492,8 +4500,10 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int kid = moy_ui_button_kind(kn, strlen(kn));
     int stacked;
     moy_ui_box_t b, rb = {0, 0, 0, 0};       // rb: the row it stands in, where not b
-    if (!c->has_at && c->grp_open && c->grp_n && c->grp_note) {
-        moy_ui_api_gap(c, s, (c->cls ? 8 : 6) * c->fs);     // a note over it
+    // a note over it; in a quiet look, whose rows have no plate, a row as well
+    if (!c->has_at && c->grp_open && c->grp_n
+        && (c->grp_note || (moy_ui_depth()->quiet && !in_popover(c)))) {
+        moy_ui_api_gap(c, s, (c->cls ? 8 : 6) * c->fs);
     }
     if (!c->has_at && c->n_nest > 0 && c->nest[c->n_nest - 1].kind == 3) {
         // in a popover's body the buttons that follow one another are one
@@ -4743,7 +4753,8 @@ void moy_ui_api_group_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     // a card under the page's rows keeps the group gap above it, as it keeps it
     // below; on the desk a card is a ring round its rows: its top's room above them
     int above = c->y != c->grp_end ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_GAP) : 0;
-    c->grp_card = (uint8_t)(c->cls != 0);
+    // in a quiet look's popover its rows stand on the popover's own card
+    c->grp_card = (uint8_t)(c->cls != 0 && !(moy_ui_depth()->quiet && in_popover(c)));
     c->y = (int16_t)(c->y + (above + c->grp_card) * c->fs);
     c->grp_top = c->y;
 }

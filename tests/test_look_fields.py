@@ -242,6 +242,53 @@ def test_the_hint_strip_names_the_button_enter_presses(tmp_path):
     assert seen[0] == seen[2] != seen[1]
 
 
+CARD = '''ui.app("Fig", { icon = "calc" })
+ui.page("p", function()
+  ui.split({ dir = "row", sizes = { "1*", "1*" }, gap = 20, pad = 40 }, function()
+    ui.group("", { look = "card" }, function() ui.label("A") end)
+    ui.group("", { look = "card" }, function() ui.label("B") end)
+  end)
+end)
+'''
+
+
+def test_a_look_that_casts_its_cards_fills_them_on_the_desk(tmp_path):
+    seen = {}
+    for cast in (False, True):
+        ws, _drv = _open(tmp_path / str(cast), CARD, size=(1024, 600), fs=1, desk=True,
+                         light={"card": {"cast": cast}, "shadow": ["soft", "#000000", 0.3, 14, 5]})
+        im = look_shots._image(ws).convert("RGB")
+        seen[cast] = im.getpixel((250, 400)), im.getpixel((10, 400))
+    assert seen[False][0] == seen[False][1] == seen[True][1] != seen[True][0]
+
+
+ROWS = '''ui.app("Fig", { icon = "calc" })
+local s = ui.state { on = %s, two = false }
+ui.page("p", function()
+  ui.group("Radio", function()
+    ui.toggle("on", { label = "Wi-Fi", icon = "wifi" })
+    ui.toggle("two", { label = "Other" })
+  end)
+end)
+'''
+
+
+def test_a_looks_rule_is_the_line_between_rows(tmp_path):
+    ws, _drv = _open(tmp_path, ROWS % "true", light={"rule": "#ff00ff"})
+    im = look_shots._image(ws).convert("RGB")
+    line = [y for y in range(60, 440) if im.getpixel((300, y))[1] < 40 and im.getpixel((300, y))[0] > 200]
+    assert 1 <= len(line) <= 4
+
+
+def test_a_quiet_looks_switch_is_its_outline_while_off(tmp_path):
+    """More of the row's own ground shows in its box."""
+    def ground(name, **look):
+        ws = _open(tmp_path / name, ROWS % "false", light=look)[0]
+        im = look_shots._image(ws).convert("RGB")
+        return sum(im.getpixel((x, 114)) == im.getpixel((300, 114)) for x in range(565, 603))
+    assert ground("a", quiet=True) > ground("b")
+
+
 def test_a_rule_between_cells_stands_still(tmp_path):
     """A frame drawn again reaches no further than the one before."""
     app = (APP % ('look = "open"', 'ui.label("A")')).replace("--over", "")
@@ -251,3 +298,23 @@ def test_a_rule_between_cells_stands_still(tmp_path):
         ws.mark_dirty()
         drv.frame(1 / 30)
     assert look_shots._image(ws).tobytes() == first
+
+
+def test_a_button_under_a_resting_pointer_keeps_its_line_in_a_quiet_look(tmp_path):
+    """Its field a shade darker, where the other looks ring it as if it had the keys."""
+    from runtime import ui_draw
+    seen = {}
+    for quiet in (False, True):
+        ws, _drv = _open(tmp_path / str(quiet), 'ui.app("Fig", {})\nui.page("p", function() ui.label("x") end)\n',
+                         quiet=quiet)
+        cv, th = ws.sys_canvas, ws.theme_colors
+        cv.cls(th["surface"])
+        for x, state in ((20, None), (220, ui_draw.HOVER)):
+            ui_draw.button(cv, th, (x, 100, 160, 60), "", state=state)
+        im = look_shots._image(ws).convert("RGB")
+        field, line = (im.getpixel((x + 80, 130)) for x in (20, 220)), (
+            [im.getpixel((x + 80, y)) for y in range(98, 106)] for x in (20, 220))
+        (f0, f1), (l0, l1) = field, line
+        seen[quiet] = f0 == f1, min(map(sum, l0)) - min(map(sum, l1))
+    assert not seen[True][0], "a quiet look shades the field"
+    assert seen[True][1] < 60 < seen[False][1], seen

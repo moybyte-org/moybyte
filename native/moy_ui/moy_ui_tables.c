@@ -1785,6 +1785,8 @@ const moy_theme_leaf_t moy_theme_leaves[MOY_THEME_LEAVES] = {
     {MOY_THEME_LK_BOOL, 0, 1, 0},  // caps
     {MOY_THEME_LK_NUM, 0, 100, 0},  // picture_dim
     {MOY_THEME_LK_ENUM, 124, 2, 0},  // dialogs
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // rule
+    {MOY_THEME_LK_BOOL, 0, 1, 0},  // quiet
 };
 
 const char *const moy_theme_leaf_names[MOY_THEME_LEAVES] = {
@@ -2086,6 +2088,8 @@ const char *const moy_theme_leaf_names[MOY_THEME_LEAVES] = {
     "caps",
     "picture_dim",
     "dialogs",
+    "rule",
+    "quiet",
 };
 
 const int32_t moy_theme_dark_defs[MOY_THEME_DARK_DEFS][2] = {
@@ -2327,6 +2331,8 @@ const moy_theme_field_t moy_theme_fields[MOY_THEME_LOOK_FIELDS] = {
     {"caps", MOY_THEME_FT_BOOL, 1, 295},
     {"picture_dim", MOY_THEME_FT_NUM, 1, 296},
     {"dialogs", MOY_THEME_FT_ENUM, 1, 297},
+    {"rule", MOY_THEME_FT_COLOUR, 1, 298},
+    {"quiet", MOY_THEME_FT_BOOL, 1, 299},
 };
 
 const uint16_t moy_theme_field_order[MOY_THEME_LOOK_FIELDS] = {
@@ -2341,10 +2347,10 @@ const uint16_t moy_theme_field_order[MOY_THEME_LOOK_FIELDS] = {
     53, 45, 48, 60, 56, 59, 57, 61, 55, 58, 43, 39, 42, 40, 44, 38,
     41, 29, 25, 28, 26, 30, 24, 27, 36, 32, 35, 33, 37, 31, 34, 22,
     18, 21, 19, 23, 17, 20, 8, 4, 7, 5, 9, 3, 6, 15, 11, 14,
-    12, 16, 10, 13, 82, 81, 83, 232, 151, 152, 153, 215, 2, 1, 0, 210,
-    229, 76, 77, 150, 225, 226, 227, 224, 221, 222, 223, 220, 135, 136, 134, 144,
-    147, 146, 145, 143, 219, 217, 218, 86, 97, 90, 93, 94, 95, 96, 91, 92,
-    85, 84, 99, 87, 88, 98, 89, 75, 70, 155,
+    12, 16, 10, 13, 82, 81, 83, 232, 151, 152, 153, 215, 235, 2, 1, 0,
+    234, 210, 229, 76, 77, 150, 225, 226, 227, 224, 221, 222, 223, 220, 135, 136,
+    134, 144, 147, 146, 145, 143, 219, 217, 218, 86, 97, 90, 93, 94, 95, 96,
+    91, 92, 85, 84, 99, 87, 88, 98, 89, 75, 70, 155,
 };
 
 const moy_theme_field_t moy_theme_btn_fields[8] = {

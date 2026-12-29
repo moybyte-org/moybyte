@@ -412,11 +412,15 @@ typedef struct {
     // and look colour.
     int16_t sys_line_w;
     int32_t sys_line_c;
+    int32_t rule_c;                 // the line between a page's rows (`rule`), MOY_THEME_NONE the border's
     // How a page's parts stand: a split's cards ruled apart with no plates (`cards`), or
     // casting the theme's shadow (`card.cast`); a seek slider's look (MOY_UI_SEEK_*); the
     // display face's figures (MOY_PATH_*); a button's, a tag's and a heading's words in capitals; how much
     // of a picture's light goes (0..255); a page's dialogs drawn as a large group is.
-    uint8_t card_rules, card_cast, seek, figures, caps, dim, large_dialogs;
+    // `quiet`: a switch that is off is its outline, a level is drawn in the ink but on the row
+    // in focus, a focus bar has round ends, a button's corners go with its height (10 at 36), and
+    // no rule parts a page from the buttons at its foot.
+    uint8_t card_rules, card_cast, seek, figures, caps, dim, large_dialogs, quiet;
 } moy_ui_depth_t;
 enum { MOY_UI_SEEK_KNOB = 0, MOY_UI_SEEK_SOLID = 1, MOY_UI_SEEK_RULER = 2 };
 // win.header's, win.controls' and the bars' styles, in style.json's order

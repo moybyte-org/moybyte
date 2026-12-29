@@ -4259,7 +4259,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         e->in_foot = 0;
         return;
     }
-    if (!desk)
+    if (!desk && !moy_ui_depth()->quiet)
         fill_token(s, x + m, y, w - 2 * m, 1, MOY_UI_T_BORDER);
     if (foot_stacked(e, k)) {
         int lead = desk ? m : MOY_UI_HINT_LEAD(0) * fs;
@@ -4288,7 +4288,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
                 bw[i] = 72 * (desk ? 1 : fs);   // a finger's from standing, "No" too
             bx -= bw[i] + (i ? gap : 0);
         }
-        if (nb && desk)
+        if (nb && desk && !moy_ui_depth()->quiet)
             fill_token(s, x + m, y, w - 2 * m, 1, MOY_UI_T_BORDER);
         int32_t lw = bx - (nb ? gap : 0) - x - 26;
         KIDS(k, g)

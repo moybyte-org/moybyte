@@ -144,6 +144,12 @@ static int32_t lum_w(uint16_t w) {           // a wire-order colour's WCAG lumin
     return moy_theme_lum_of(MOY_THEME_RGB | (r << 16) | (g << 8) | b);
 }
 
+// The line between a page's rows.
+static uint16_t rule_ink(const pd_t *d) {
+    int32_t c = moy_ui_depth()->rule_c;
+    return set(c) ? val(d, c) : pal(d, tok(d, MOY_UI_T_BORDER, MOY_UI_T_EDGE));
+}
+
 static uint16_t hold(uint16_t c, uint16_t g, uint16_t to) {
     int32_t lg = lum_w(g);
     for (int k = 0; k <= 255; k += 8) {
@@ -1059,7 +1065,7 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
         danger = lab;
     }
     int mf = 0, mr = 0;
-    moy_ui_box_t mb = on_card ? on_card_mark(&d, b, r->first, 0, &mf, &mr) : b;
+    moy_ui_box_t mb = on_card || d.desk ? on_card_mark(&d, b, r->first, 0, &mf, &mr) : b;
     int on = (flags & MOY_UI_F_ON) != 0;
     if (on && on_card && !r->first
         && (om->mark == MOY_UI_MK_INSET || om->mark == MOY_UI_MK_OUTLINE)) {
@@ -1331,6 +1337,11 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 int c = dim;
                 if (i == r->cur) {
                     int tr = (d.desk ? 6 : 4) * d.fs;
+                    int air = b.y + moy_ui_mark_reach(MOY_UI_ITEM_CELL) * d.fs - o.y;
+                    if (moy_ui_depth()->quiet && air > 0) {     // its focus ring inside the strip
+                        o.y = (int16_t)(o.y + air);
+                        o.h = (int16_t)(o.h - 2 * air);
+                    }
                     c = current(s, &d, o, tr, lab, MOY_UI_ITEM_CELL, 0);
                     if ((flags & MOY_UI_F_FOCUS) && !(flags & MOY_UI_F_DISABLED)) {
                         int mi = -1;
@@ -1410,9 +1421,10 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             }
             // Off in the On track's colour reads as On: then Off is the
             // track's outline and an ink knob
-            int hollow = !r->cur && !apart(on_c, off_c);
+            int hollow = !r->cur && (moy_ui_depth()->quiet || !apart(on_c, off_c));
             if (hollow) {
                 knob = cink;
+                track = moy_ui_depth()->quiet ? cdim : track;
             }
             if (rowfill >= 0) {     // on a filled row: On is a track in its ink, Off its outline
                 hollow = !r->cur;
@@ -1447,11 +1459,12 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             uint16_t line = pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE));
             uint16_t base = dk ? line : mix(line, pal(&d, tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_INK)),
                                             90);
-            uint16_t val_c = rowfill >= 0 ? cink : pal(&d, tok(&d, MOY_UI_T_VALUE, MOY_UI_T_ACCENT));
+            int still = moy_ui_depth()->quiet && !(flags & (MOY_UI_F_FOCUS | MOY_UI_F_PRESSED));
+            uint16_t val_c = rowfill >= 0 || still ? cink : pal(&d, tok(&d, MOY_UI_T_VALUE, MOY_UI_T_ACCENT));
             if (rowfill >= 0) {
                 base = cink;        // on a filled row the rest is the track's outline
             } else {
-                base = hold(base, rg, cdim);
+                base = hold(moy_ui_depth()->quiet ? rule_ink(&d) : base, rg, cdim);
             }
             // the rest of the track in the value's colour reads as filled:
             // then it is the track's outline
@@ -1466,7 +1479,8 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                     if (i < r->v - r->lo) {
                         fill(&d, x0 + i * pitch, sy, sw, sh, on);
                     } else if (r->steps == 2 && rowfill < 0) {
-                        fill(&d, x0 + i * pitch, sy, sw, sh, line);     // a meter's rest: the border
+                        fill(&d, x0 + i * pitch, sy, sw, sh,           // a meter's rest: the rules' line
+                             moy_ui_depth()->quiet ? base : line);
                     } else if (hollow) {
                         rrect(&d, x0 + i * pitch, sy, sw, sh, 0, 0, 0, d.fs, base);
                     } else {
@@ -1956,7 +1970,8 @@ int moy_ui_card_blank(const moy_ui_sink_t *s, moy_ui_box_t content, int slot, in
     int v = tok(&d, MOY_UI_T_VALUE, MOY_UI_T_ACCENT);
     uint16_t surf = pal(&d, tok(&d, MOY_UI_T_SURFACE, MOY_UI_T_PANEL));
     int solid = solid_marks();
-    uint16_t tile = mix(surf, pal(&d, v), dark(&d) ? 77 : 46);
+    // a look of rules has no plate: its glyph stands on the paper
+    uint16_t tile = moy_ui_depth()->card_rules ? surf : mix(surf, pal(&d, v), dark(&d) ? 77 : 46);
     if (tone == MOY_UI_TONE_LOCKED) {
         int dis = moy_ui_disabled();
         v = dis >= 0 ? dis : tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_INK);
@@ -2558,7 +2573,12 @@ int moy_ui_empty(const moy_ui_sink_t *s, moy_ui_box_t b, int slot, int glyph, mo
                             : mix(g, pal(&d, v), 26);
     if (disc) {
         moy_ui_box_t db = {(int16_t)(b.x + (b.w - dd) / 2), b.y, (int16_t)dd, (int16_t)dd};
-        rrect(&d, db.x, db.y, db.w, db.h, dd / 2, 1, ink, 0, 0);
+        if (moy_ui_depth()->card_rules) {
+            rrect(&d, db.x, db.y, db.w, db.h, dd / 2, 1, g, d.fs,
+                  pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE)));
+        } else {
+            rrect(&d, db.x, db.y, db.w, db.h, dd / 2, 1, ink, 0, 0);
+        }
         icon_d(&d, slot, glyph, db, v);
     }
     centred_cut(&d, &ft, title, b.x, b.w, tb - ft.ascent * sc, ft.line * sc, b.w,
@@ -3835,7 +3855,7 @@ int moy_ui_thumb(const moy_ui_sink_t *s, moy_ui_box_t v, int rows, int scroll, i
     int room = rows - v.h;
     scroll = scroll < 0 ? 0 : (scroll > room ? room : scroll);
     int ty = v.y + (int)((int32_t)(v.h - th) * scroll / room);
-    fill(&d, x, v.y, w, v.h, pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE)));
+    fill(&d, x, v.y, w, v.h, rule_ink(&d));
     fill(&d, x, ty, w, th, pal(&d, tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_DIM)));
     return MOY_UI_OK;
 }
@@ -3952,6 +3972,9 @@ int moy_ui_group_r(int fs) {
 // The card's ring: the look's `card.frame`, else a dark theme rings its cards.
 static int card_line(const pd_t *d) {
     const moy_ui_depth_t *dp = moy_ui_depth();
+    if (dp->quiet && d->win == 2) {
+        return 0;               // a popover's groups stand on its own card
+    }
     if (dp->card_line > 0) {
         return dp->card_line * d->fs;
     }
@@ -3987,6 +4010,14 @@ static moy_ui_box_t on_card_mark(const pd_t *d, moy_ui_box_t b, int first, int l
     *flags = 0;
     *r = 0;
     if (d->desk) {
+        if (moy_ui_depth()->quiet && moy_ui_depth()->key_r > 1) {
+            // a plate of its own, clear of the page's edges and of the row's rules
+            *r = 6 * d->fs;
+            b.x = (int16_t)(b.x + 4 * d->fs);
+            b.w = (int16_t)(b.w - 8 * d->fs);
+            b.y = (int16_t)(b.y + 2 * d->fs);
+            b.h = (int16_t)(b.h - 3 * d->fs);
+        }
         return b;
     }
     int f = card_line(d);
@@ -4021,7 +4052,8 @@ int moy_ui_group_band(const moy_ui_sink_t *s, moy_ui_box_t c, moy_ui_box_t row, 
             rrect(&k, c.x, c.y, c.w, row.y + row.h + r + 2 * d.fs - c.y, r, 0, 0, d.fs, line);
         }
         if (!first) {
-            fill(&d, c.x, row.y, c.w, d.fs, line);
+            int in = (desk & MOY_UI_CARDED) ? d.fs : 0;     // between the ring's sides
+            fill(&d, c.x + in, row.y, c.w - 2 * in, d.fs, rule_ink(&d));
         }
         return MOY_UI_OK;
     }
@@ -4030,7 +4062,7 @@ int moy_ui_group_band(const moy_ui_sink_t *s, moy_ui_box_t c, moy_ui_box_t row, 
     card(&k, c, row.y + row.h + moy_ui_group_r(fs) + 2 * d.fs);
     if (!first) {
         int pad = gm(MOY_UI_M_GROUP_PAD, fs);
-        fill(&d, c.x + pad, row.y, c.w - 2 * pad, d.fs, line);
+        fill(&d, c.x + pad, row.y, c.w - 2 * pad, d.fs, rule_ink(&d));
     }
     return MOY_UI_OK;
 }
@@ -4122,8 +4154,7 @@ int moy_ui_rule(const moy_ui_sink_t *s, moy_ui_box_t b, int fs, int desk) {
     pd_t d;
     open_pd(s, &d, fs, desk);
     int in = gm(MOY_UI_M_GROUP_PAD, fs);
-    fill(&d, b.x + in, b.y + (b.h - d.fs) / 2, b.w - 2 * in, d.fs,
-         pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE)));
+    fill(&d, b.x + in, b.y + (b.h - d.fs) / 2, b.w - 2 * in, d.fs, rule_ink(&d));
     return MOY_UI_OK;
 }
 
@@ -4785,18 +4816,24 @@ int moy_ui_table_row(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_tgeo_t
         lab = tok(&d, MOY_UI_T_VALUE, MOY_UI_T_ACCENT);   // the table's verb, in `value`
     }
     int r = (desk ? 7 : 4) * d.fs;
+    moy_ui_box_t mb = b;
+    if (d.desk) {
+        int mf, mr;
+        moy_ui_box_t own = on_card_mark(&d, b, 0, 0, &mf, &mr);
+        mb.y = own.y, mb.h = own.h;
+    }
     if (flags & MOY_UI_F_DISABLED) {
         lab = dim;
     } else {
         if (flags & MOY_UI_F_ON) {
-            int c = current(s, &d, b, r, ink, MOY_UI_ITEM_ROW, 0);
+            int c = current(s, &d, mb, r, ink, MOY_UI_ITEM_ROW, 0);
             if (c != ink) {
                 lab = meta = c;
             }
         }
         if (flags & MOY_UI_F_FOCUS) {
             int mi = -1;
-            moy_ui_focus_in(s, b, MOY_UI_ITEM_ROW, r, (flags & MOY_UI_F_ON) ? MOY_UI_MARK_BOTH : 0,
+            moy_ui_focus_in(s, mb, MOY_UI_ITEM_ROW, r, (flags & MOY_UI_F_ON) ? MOY_UI_MARK_BOTH : 0,
                             d.fs, NULL, &mi, 0);
             if (mi >= 0) {
                 lab = meta = mi;
@@ -5006,7 +5043,7 @@ int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, mo
     int mi = -1;
     if (focused && card) {
         int mf = 0, mr = 0;
-        moy_ui_box_t mb = on_card ? on_card_mark(&d, b, first, 0, &mf, &mr) : b;
+        moy_ui_box_t mb = on_card || d.desk ? on_card_mark(&d, b, first, 0, &mf, &mr) : b;
         moy_ui_focus_in(s, mb, MOY_UI_ITEM_ROW, mr, mf, d.fs, NULL, &mi, 0);
     }
     field_lay_t L;
@@ -5144,7 +5181,7 @@ int moy_ui_modal(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, in
     int r = moy_ui_modal_round(fs, desk);
     // flat: no soft shadow blended over what still reads under it, but a
     // hard drop MOY_UI_DROP pixels at the scale in an opaque shade of the
-    // ground, then the surface and its edge (Contrast's: no drop, the ink's
+    // ground (a look's hard shadow: its colour), then the surface and its edge (Contrast's: no drop, the ink's
     // ring two pixels at the scale); a game's skin: its panel
     uint16_t edge = pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE));
     uint16_t surf = pal(&d, tok(&d, MOY_UI_T_SURFACE, MOY_UI_T_PANEL));
@@ -5154,8 +5191,9 @@ int moy_ui_modal(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, in
               pal(&d, tok(&d, MOY_UI_T_INK, MOY_UI_T_INK)));
     } else {
         int dk = dark(&d);
-        rrect(&d, b.x, b.y + moy_ui_modal_drop(d.fs), b.w, b.h, r, 1, mix(ground(&d), 0, dk ? 115 : 31),
-              0, 0);
+        const moy_ui_depth_t *dp = moy_ui_depth();
+        rrect(&d, b.x, b.y + moy_ui_modal_drop(d.fs), b.w, b.h, r, 1,
+              dp->shadow == 2 ? moy_shape_wire(dp->shadow_565) : mix(ground(&d), 0, dk ? 115 : 31), 0, 0);
         edge = mix(edge, pal(&d, dk ? tok(&d, MOY_UI_T_INK, MOY_UI_T_INK)
                                     : tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_INK)), dk ? 77 : 51);
         rrect(&d, b.x, b.y, b.w, b.h, r, 1, surf, d.fs, edge);

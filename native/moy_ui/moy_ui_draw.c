@@ -1120,7 +1120,9 @@ int moy_ui_divider(const moy_ui_sink_t *s, moy_ui_box_t b, int across, int hw, i
         moy_shape_paint_t fillp;
         memset(&fillp, 0, sizeof(fillp));
         fillp.n = 1;
-        fillp.c[0] = d.row->pal[moy_ui_pidx(d.cart, moy_ui_token(d.look, MOY_UI_T_BORDER))];
+        int32_t rc = moy_ui_depth()->rule_c;            // the rules' own colour, else the border's
+        fillp.c[0] = rc >= 128 ? moy_shape_wire(moy_theme_rgb565(rc))
+                     : d.row->pal[moy_ui_pidx(d.cart, rc >= 0 ? rc : moy_ui_token(d.look, MOY_UI_T_BORDER))];
         moy_shape_rrect_t sr;
         memset(&sr, 0, sizeof(sr));
         int r = moy_ui_corner(hw / 2);
@@ -1375,6 +1377,9 @@ int moy_ui_button_ring(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int fla
     int state = moy_ui_state_of(mark_flags(flags & ~MOY_UI_F_HOT), interact);
     moy_ui_btn_style_t bs;
     moy_ui_button_style(d.look, kind, state, k->app, &bs);
+    if (moy_ui_depth()->quiet && 18 * bs.r > 5 * b.h) {
+        bs.r = (int8_t)(5 * b.h / 18);
+    }
     int shaped = (bs.shape != BTN_SQUARE && bs.r > 0) || bs.shape == BTN_CIRCLE || bs.bevel > 0;
     int br = !shaped ? 0 : bs.shape == BTN_CIRCLE ? (w < h ? w : h) / 2 : bs.r;
     int danger = kind == MOY_UI_K_BUTTON_DANGER;
@@ -1397,6 +1402,9 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     }
     moy_ui_btn_style_t bs;
     moy_ui_button_style(d.look, kind, state, k->app, &bs);
+    if (moy_ui_depth()->quiet && 18 * bs.r > 5 * b.h) {
+        bs.r = (int8_t)(5 * b.h / 18);
+    }
     for (int i = 0; i < 3; i++) {
         if (k->colors[i] != MOY_UI_FROM_STYLE) {
             bs.c[i] = k->colors[i];
@@ -1429,15 +1437,19 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     }
     if ((phase & MOY_UI_PHASE_FRAME) && (shaped || !surface(&d, b, kind, state, bg, edge))) {
         button_body(&d, b, &bs, button_iw(flags, fs) + t_w(&d.f, k->label.p, k->label.n, fs), &on, &ring);
-        if (state == MOY_UI_DISABLED && on >= 0 && k->colors[0] != MOY_UI_FROM_STYLE) {
+        int sunk = state == MOY_UI_PRESSED && moy_ui_depth()->quiet
+                   && (kind == MOY_UI_K_BUTTON_PRIMARY || kind == MOY_UI_K_BUTTON_TONAL);
+        int over = state == MOY_UI_HOVER && moy_ui_depth()->quiet;
+        if (on >= 0 && (sunk || over || (state == MOY_UI_DISABLED && k->colors[0] != MOY_UI_FROM_STYLE))) {
             // a disabled key's plate is faded too, half way to the surface
-            // under it, as its ink is the disabled ink
+            // under it, as its ink is the disabled ink; a sunk one an eighth to black,
+            // one under a resting pointer a shade to its ink
             int r = bs.shape == BTN_SQUARE || bs.r < 0 ? 0 : bs.r;
             moy_shape_shadow_t sh;
             memset(&sh, 0, sizeof(sh));
             sh.r = bs.shape == BTN_CIRCLE ? (w < h ? w : h) / 2 : r;
-            sh.col = d.row->pal[moy_ui_pidx(d.cart, moy_ui_token(d.look, MOY_UI_T_SURFACE))];
-            sh.alpha = 128;
+            sh.col = sunk ? 0 : d.row->pal[moy_ui_pidx(d.cart, over ? ink : moy_ui_token(d.look, MOY_UI_T_SURFACE))];
+            sh.alpha = sunk ? 32 : over ? 18 : 128;
             sh.stepped = moy_ui_depth()->stepped;
             moy_shape_hole_t none = {0, 0, 0, 0, 0};
             moy_shape_shadow(&d.t, x, y, w, h, &sh, &none);
@@ -1768,7 +1780,9 @@ int moy_ui_tab(const moy_ui_sink_t *s, moy_ui_box_t r, int active, int labels_on
     int16_t c[3];
     int state = MOY_UI_REST;                     // the current mark, not the ON look
     moy_ui_colors(d.look, MOY_UI_K_TAB, state, c);
-    int ink_i = ink == MOY_UI_FROM_STYLE ? c[1] : ink;
+    int quiet = moy_ui_depth()->quiet;
+    int ink_i = ink != MOY_UI_FROM_STYLE ? ink : !quiet ? c[1]
+                : moy_ui_token(d.look, active ? MOY_UI_T_CHROME_INK : MOY_UI_T_CHROME_INK_DIM);
     if ((phase & MOY_UI_PHASE_FRAME) && !surface(&d, r, MOY_UI_K_TAB, state, c[0], c[2])
         && c[0] >= 0) {
         fill(&d, r.x, r.y, r.w, r.h, c[0]);
@@ -1777,7 +1791,14 @@ int moy_ui_tab(const moy_ui_sink_t *s, moy_ui_box_t r, int active, int labels_on
         // the current tab's mark is a pill, as the home's and the bar's tabs
         // wear it (their plate's radius, 5 at the scale)
         int mi = -1, how = (phase & MOY_UI_PHASE_FRAME) ? 0 : MOY_UI_MARK_INK;
-        moy_ui_current_in(s, r, MOY_UI_ITEM_CELL, 5 * fs,
+        moy_ui_box_t m = r;
+        int rad = 5 * fs;
+        if (quiet && moy_ui_depth()->key_r > 1) {   // clear of the bar's two edges
+            m.y = (int16_t)(m.y + 2 * fs);
+            m.h = (int16_t)(m.h - 4 * fs);
+            rad = m.h / 3 < 8 * fs ? m.h / 3 : 8 * fs;
+        }
+        moy_ui_current_in(s, m, MOY_UI_ITEM_CELL, rad,
                           how | (s->shown ? 0 : MOY_UI_MARK_BACK),
                           fs, &mi, 0);
         ink_i = mi >= 0 ? mi : ink_i;

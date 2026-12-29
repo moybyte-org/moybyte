@@ -271,6 +271,8 @@ static void depth_of(moy_ui_depth_t *d, moy_theme_look_t *lk, const char *name, 
     d->figures = num(leaf(lk, "figures"), 0) == 1 ? MOY_PATH_FIGURES : MOY_PATH_SANS_BOLD;
     d->caps = num(leaf(lk, "caps"), 0) != 0;
     d->large_dialogs = num(leaf(lk, "dialogs"), 0) == 1;
+    d->rule_c = leaf(lk, "rule");
+    d->quiet = num(leaf(lk, "quiet"), 0) != 0;
     d->dim = (uint8_t)((num(leaf(lk, "picture_dim"), 0) * 255 + 50) / 100);
     d->line = whole(lk, "win.frame.w", 0);
     d->line_back = whole(lk, "win.frame_back.w", d->line);
@@ -900,7 +902,7 @@ static void km_draw(const dd_t *d, const moy_ui_mark_t *k, int x, int y, int w, 
         case MOY_UI_MK_BAR: {
             int in = h > 8 * f ? 2 * f : 0;
             bx = x + g, by = y + in, bw = t, bh = h - 2 * in, br = 0, inner = 0, cn = 15;
-            tint(d, bx, by, bw, bh, 0, c, alpha, NULL);
+            tint(d, bx, by, bw, bh, s_depth.quiet ? moy_ui_corner(bw / 2) : 0, c, alpha, NULL);
             break;
         }
         case MOY_UI_MK_RING: {

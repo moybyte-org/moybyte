@@ -1499,6 +1499,7 @@ UNDER_FULL, UNDER_SMALL, UNDER_NONE = 0, 1, 2
 UNDER_WASH = 4      # or'd into a mode: the window's body is washed (FRAME_WASH)
 CAST_WINDOW, CAST_CARD, CAST_KEY = 0, 1, 2
 _DEPTH = [(0,) * 15]
+LANES = [None]      # the look's own colours for a song's channels (chrome.py's `Live`)
 
 
 def use_depth(name, light):
@@ -1520,6 +1521,12 @@ def corner(r):
     `key_r` in a square one (moy_ui_corner)."""
     k = _DEPTH[0][2]
     return k if k <= 1 and r > k else r
+
+
+def quiet():
+    """Whether the look keeps its accent for the one main action and the focus
+    (its `quiet`)."""
+    return LANES[0] is not None
 
 
 def rim(w):
