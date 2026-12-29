@@ -47,9 +47,9 @@
 //
 // MEMORY. mmap's anonymous mappings (the SDK's malloc takes its arenas so)
 // are PSRAM on a board, each in its process's record and freed at its end.
-// A P4 that takes native/moy_exec lets a process publish a mapping as code
-// (moy_code_publish, moy_umode.h's THE CODE): a JIT's; elsewhere that row
-// answers ENOTSUP.
+// A board that takes native/moy_exec lets a process publish a mapping as code
+// (moy_code_publish; on a P4 moy_umode.h's THE CODE): a JIT's; elsewhere that
+// row answers ENOTSUP.
 //
 // SOCKETS (the `network` permission, MOY_OS_NET). The rows are BSD sockets
 // over the console's stack: lwIP's on a board, the host's own on the host,
