@@ -6540,7 +6540,8 @@ void mua_thumb(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t v, int rows
 
 void mua_foot_fade(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     moy_ui_keep_t *k = mua_page_keep(c);
-    if (k != NULL && !c->no_foot) {
+    // under a dialog the wash lies over the foot: a fade would be lit on it
+    if (k != NULL && !c->no_foot && (c->n_nest || c->dlg.id == 0)) {
         mua_edge_fades(c, s, c->page, k->rows, c->scroll, MOY_UI_DEFAULT, 0, FADE_H * c->fs);
     }
 }

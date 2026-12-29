@@ -45,8 +45,8 @@
     "osk_name": [[42, 12], [42, 12]],
     "osk_notes_new": [[10, 11], [10, 11]],
     "osk_numbers": [[42, 12], [42, 12]],
-    "osk_wifi": [[27, 15], [27, 15]],
-    "osk_wifi_shown": [[27, 15], [27, 15]]
+    "osk_wifi": [[26, 15], [26, 15]],
+    "osk_wifi_shown": [[26, 15], [26, 15]]
   },
   "cores3_320x240_fs1_twin": {
     "twin_files": [[3, 0], [3, 0]],
@@ -113,8 +113,8 @@
     "osk_name": [[44, 14], [44, 14]],
     "osk_notes_new": [[10, 12], [10, 12]],
     "osk_numbers": [[44, 14], [44, 14]],
-    "osk_wifi": [[36, 18], [36, 18]],
-    "osk_wifi_shown": [[36, 18], [36, 18]]
+    "osk_wifi": [[35, 18], [35, 18]],
+    "osk_wifi_shown": [[35, 18], [35, 18]]
   },
   "guition_320x480_tapfloor_touchpad": {
     "touchpad_handheld": [[6, 6], [6, 6]],
@@ -701,7 +701,7 @@
   "p4_1024x600_cs2_fs1_osk": {
     "osk_desk_code": [[36, 17], [36, 17]],
     "osk_desk_name": [[34, 14], [34, 14]],
-    "osk_desk_wifi": [[19, 18], [19, 18]]
+    "osk_desk_wifi": [[18, 18], [18, 18]]
   },
   "p4_1024x600_cs2_fs1_pad": {
     "pad_desk": [[0, 0], [0, 0]],
