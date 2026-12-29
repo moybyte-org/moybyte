@@ -932,12 +932,13 @@ def abroad(server):
     s.server_close()
 
 
-@pytest.mark.parametrize("way", ["%(home)s", "%(away)s/to/%(home)s", "%(away)s/names/%(home)s",
+@pytest.mark.parametrize("way", ["%(home)s", "%(name)s", "%(away)s/to/%(name)s", "%(away)s/to/%(home)s", "%(away)s/names/%(home)s",
                                  "%(away)s/to/%(away)s/to/%(home)s"])
 def test_a_sound_is_never_the_console_s_own_whichever_way_it_leads_there(media, server, abroad, way):
     pid = L.spawn("t.home")
     _H.seen.clear()
     at = {"home": server + "/bell", "away": abroad}
+    at["name"] = at["home"].replace("127.0.0.1", "localhost")        # a name the resolver leads here by
     _as(pid, lambda: moybyte.media.play(way % at))
     assert _drive(lambda: _state() == "failed")
     assert moybyte.media.last()["err"] == 13 and "/bell" not in [p for p, _ in _H.seen]
