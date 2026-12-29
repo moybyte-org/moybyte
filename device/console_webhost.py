@@ -208,7 +208,7 @@ class ConsoleBackup(PageBackup):
         "open" and what is; (None, None) where it can."""
         import open_guard
         import pkg
-        if self.ws.who.kids:
+        if not self.ws.who.restores:
             return "kids", None
         if pkg.safe_start():
             return "safe", None

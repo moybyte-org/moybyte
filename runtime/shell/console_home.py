@@ -92,6 +92,7 @@ class Everyone:
     new_kind = None             # what the "+ New" card makes (`NEW_ROWS`' kinds); None: it asks
     lesson = None               # the app that opens on Start here
     deletes_built_ins = True    # an optional one, which Get Carts brings back
+    restores = True             # it asks about a backup to take back, and says one stopped midway
 
 
 class Kids(Everyone):
@@ -106,6 +107,7 @@ class Kids(Everyone):
     new_kind = "junior"
     lesson = "handbook"
     deletes_built_ins = False
+    restores = False
 
 
 # The shipped apps (their folders) Apps offers Look inside on, as it offers
