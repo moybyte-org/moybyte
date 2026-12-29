@@ -89,7 +89,7 @@ local function clouds(pen, o, g, sx, sy)
         local heavy = WET[sky]
         local a = mix(g.top, night and 0x7e82aa or WHITE, heavy and .14 or .52)
         local b = mix(g.top, night and 0x080b1c or 0x2c3350, heavy and .42 or .24)
-        local v = QUICK[sky] and n / 4 or n
+        local v = QUICK[sky] and n // 4 or n         -- one step in four: they reach past the window
         pen:r(x, y, w, h * (heavy and .2 or .16), 0, mix(a, b, .6))
         local SIZES = { .2, .15, .23, .17, .18, .14, .21, .16 }
         for i = 0, small and 4 or 7 do
@@ -229,18 +229,19 @@ local function rain(pen, o, g, big)
     local k, n, small, night, base = g.k, o.slow, g.small, g.night, y + h
     local hard = o.sky ~= "rain"
     local ink, num, lean = night and 0x9fb0e6 or 0xe8effc, small and 7 or hard and 14 or 12, hard and .3 or .17
+    -- a shape is two streaks, one over the other: side by side its box is as wide as the window, and what
+    -- a shape costs is its box
     for i = 0, num - 1 do
         local near, R = i % 2 == 1, dice(i * 97 + 23 + n * 131)
         local l = h * (near and (hard and .52 or .3) or hard and .26 or .17)
         local wide = (near and (hard and 3.6 or 2.3) or hard and 2 or 1.4) * big
-        local X = x + ((i + .5) / num * .55 + R(-.03, .03)) * w
-        local Y = y - l * .3 + R(0, h * .94)
-        local D = w * R(.36, .5)
-        local u = min(1, (base + 6 - Y) / l)
-        local a, b = l * u, l * u * R(.6, 1)
-        local Z = X + D
+        local most = w - lean * l - wide
+        local X, Y = x + lean * l + clamp((i + .5) / num + R(-.03, .03), 0, 1) * most, y - l * .3 + R(0, h * .42)
+        local Z, V = clamp(X + R(-.08, .08) * w, x + lean * l, x + lean * l + most), Y + h * R(.46, .54)
+        local a = min(l, base + 6 - Y)
+        local b = min(l * R(.6, 1), base + 6 - V)
         pen:p({ X, Y, X - lean * a, Y + a, X - lean * a + wide, Y + a, X + wide, Y,
-                Z, Y, Z - lean * b, Y + b, Z - lean * b + wide, Y + b, Z + wide, Y }, ink, near and .6 or .42)
+                Z, V, Z - lean * b, V + b, Z - lean * b + wide, V + b, Z + wide, V }, ink, near and .6 or .42)
     end
     if hard then pen:r(x, y + h * .74, w, h * .26, 0, mix(g.low, night and 0x5a6690 or WHITE, .25), .42) end
     for i = 0, small and 0 or hard and 1 or 2 do

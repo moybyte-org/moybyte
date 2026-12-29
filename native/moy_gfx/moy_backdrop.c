@@ -6,6 +6,7 @@
 // vertical coverage over four sub-columns), quantised to 16 levels. It runs once per theme load and mode switch, so it
 // takes the build's optimisation, not the compositor's -O3.
 
+#include <math.h>
 #include <string.h>
 
 #include "moy_backdrop.h"
@@ -293,8 +294,39 @@ typedef struct {
     int32_t ax, ay, bx, by;                       // a pie's two edges, x16384
     int np;                                       // a polygon's corners
     int32_t px[MG_BD_POINTS], py[MG_BD_POINTS];
+    int ne;                                       // the edges row y crosses, by their second corner
+    uint8_t edge[MG_BD_POINTS];
     int pie;                                      // 0 none, 1 the wedge, 2 all but the wedge, 3 the circle
 } geo_t;
+
+// a * b / d towards zero, and floor(sqrt(r * r - y * y)), exact: a float's guess, put right. The chips
+// have a float unit and no 64-bit division, and a drawing asks these for every quarter of a row.
+static int32_t muldiv(int32_t a, int32_t b, int32_t d) {
+    int minus = ((a < 0) ^ (b < 0)) ^ (d < 0);
+    a = a < 0 ? -a : a;
+    b = b < 0 ? -b : b;
+    d = d < 0 ? -d : d;
+    int32_t q = (int32_t)((float)a * (float)b / (float)d);
+    int64_t left = (int64_t)a * b - (int64_t)q * d;
+    for (; left < 0; left += d) {
+        q--;
+    }
+    for (; left >= d; left -= d) {
+        q++;
+    }
+    return minus ? -q : q;
+}
+static int32_t leg(int32_t r, int32_t y) {
+    int64_t v = (int64_t)(r - y) * (r + y);
+    int32_t s = (int32_t)sqrtf((float)(r - y) * (float)(r + y));
+    while ((int64_t)s * s > v) {
+        s--;
+    }
+    while ((int64_t)(s + 1) * (s + 1) <= v) {
+        s++;
+    }
+    return s;
+}
 
 // The interval of the line y = cy + dy where cross((vx, vy), p) >= 0 (sign
 // `s` 1) or <= 0 (s -1), within [*l, *r).
@@ -312,6 +344,16 @@ static void half(const geo_t *g, int32_t dy, int32_t vx, int32_t vy, int s, int3
         *r = *r < b ? *r : b;
     } else {
         *l = *l > b ? *l : b;
+    }
+}
+
+static void row_edges(geo_t *g, int32_t top) {
+    g->ne = 0;
+    for (int i = 0, j = g->np - 1; i < g->np; j = i++) {
+        int32_t a = g->py[j], b = g->py[i], lo = a < b ? a : b, hi = a < b ? b : a;
+        if (lo < top + FX && hi > top && lo != hi) {
+            g->edge[g->ne++] = (uint8_t)i;
+        }
     }
 }
 
@@ -337,7 +379,7 @@ static int spans(const geo_t *g, int32_t yc, int32_t *l, int32_t *r) {
                 dy = yc - (g->y1 - g->r);
             }
             if (dy) {
-                in = g->r - (int32_t)mg_isqrt64((uint64_t)((int64_t)g->r * g->r - (int64_t)dy * dy));
+                in = g->r - leg(g->r, dy);
             }
             l[0] = g->x0 + in;
             r[0] = g->x1 - in;
@@ -346,12 +388,13 @@ static int spans(const geo_t *g, int32_t yc, int32_t *l, int32_t *r) {
         case MG_BD_POLY: {
             int32_t x[MG_BD_POINTS];
             int n = 0;
-            for (int i = 0, j = g->np - 1; i < g->np; j = i++) {
+            for (int e = 0; e < g->ne; e++) {
+                int i = g->edge[e], j = i ? i - 1 : g->np - 1;
                 int32_t y0 = g->py[j], y1 = g->py[i];
                 if ((yc < y0) == (yc < y1)) {
                     continue;
                 }
-                int32_t v = g->px[j] + (int32_t)((int64_t)(g->px[i] - g->px[j]) * (yc - y0) / (y1 - y0));
+                int32_t v = g->px[j] + muldiv(g->px[i] - g->px[j], yc - y0, y1 - y0);
                 int k = n++;
                 for (; k > 0 && x[k - 1] > v; k--) {
                     x[k] = x[k - 1];
@@ -370,8 +413,7 @@ static int spans(const geo_t *g, int32_t yc, int32_t *l, int32_t *r) {
             if (g->ry <= 0 || g->rx <= 0 || dy <= -g->ry || dy >= g->ry) {
                 return 0;
             }
-            uint32_t s = mg_isqrt64((uint64_t)((int64_t)g->ry * g->ry - (int64_t)dy * dy));
-            int32_t hw = (int32_t)((int64_t)g->rx * s / g->ry);
+            int32_t s = leg(g->ry, dy), hw = g->rx == g->ry ? s : muldiv(g->rx, s, g->ry);
             int32_t cl = g->cx - hw, cr = g->cx + hw;
             if (g->kind != MG_BD_PIE || g->pie == 3) {
                 l[0] = cl;
@@ -416,13 +458,16 @@ static int32_t over(int32_t a0, int32_t a1, int32_t b0, int32_t b1) {
 }
 
 // Rows ya .. yb of a span shape.
-static void draw_spans(const dst_t *d, const shape_t *s, const geo_t *g,
+static void draw_spans(const dst_t *d, const shape_t *s, geo_t *g,
                        int gy0, int gh, int ya, int yb) {
     ya = ya > d->y0 ? ya : d->y0;
     yb = yb < d->y1 ? yb : d->y1;
     for (int y = ya; y < yb; y++) {
         int32_t L[4][2], R[4][2];
         int cnt[4], one = 1;
+        if (g->kind == MG_BD_POLY) {
+            row_edges(g, y * FX);
+        }
         int32_t minl = INT32_MAX, maxr = INT32_MIN, inl = INT32_MIN, inr = INT32_MAX;
         for (int k = 0; k < 4; k++) {
             cnt[k] = spans(g, y * FX + (2 * k + 1) * FX / 8, L[k], R[k]);
@@ -665,6 +710,9 @@ static void draw_text(const dst_t *d, const shape_t *s) {
 }
 
 static void draw_shape(const dst_t *d, const shape_t *s) {
+    if (s->alpha == 0) {
+        return;
+    }
     if (s->kind == MG_BD_TEXT) {
         draw_text(d, s);
         return;
