@@ -326,7 +326,7 @@ def where(exc):
     try:
         import gc
         return "%s; %d bytes of heap free" % (text, gc.mem_free())
-    except (ImportError, AttributeError, MemoryError):
+    except Exception:  # noqa: BLE001 -- the same
         return text
 
 
