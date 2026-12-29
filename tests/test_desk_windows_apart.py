@@ -65,6 +65,18 @@ def test_each_window_strip_shows_its_own_title_icon_and_back(tmp_path):
     assert wm._chip_title(notes) == "Notes" and wm._chip_title(term) == "Terminal"
 
 
+def test_an_app_behind_another_keeps_its_own_icon(tmp_path):
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    for name in ("Calc", "Notes"):
+        open_cart(ws, name)
+        for _ in range(3):
+            _frame(drv)
+    icons = {w["title"]: w["icon"] for w in ws.wm.chip_model()}
+    assert icons == {"Calc": "calc", "Notes": "notes"}
+
+
 def _strip(ws, win):
     cv = ws.glass_canvas
     x0, y0 = max(0, win.x), max(0, win.y)

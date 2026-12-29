@@ -398,8 +398,10 @@ class WindowChrome:
         ws = self.ws
         if self._theme_doc(win) is not None:
             return "palette"
-        if win.kind == "desktop" and ws.run.app_window_canvas and ws.cart:
-            name = str(ws.cart.get("id") or "")
+        p = getattr(win, "proc", None)      # a running set's, not the front run's
+        run = p.run if p is not None else ws.run if win.kind == "desktop" else None
+        if run is not None and run.app_window_canvas and run.project is not None and run.project.cart:
+            name = str(run.project.cart.get("id") or "")
             name = name[name.rfind(".") + 1:]
             if name in _iconsets.SLOT:
                 return name
