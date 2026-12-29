@@ -97,8 +97,9 @@ class _H(http.server.BaseHTTPRequestHandler):
             say = _H.script.pop(0) if len(_H.script) > 1 else _H.script[0]
             if isinstance(say, int):
                 self.send_response(say)
-                self.send_header("Content-Length", "0")
+                self.send_header("Content-Length", "5")         # a page of its own, as servers send
                 self.end_headers()
+                self.wfile.write(b"later")
                 return
             self._send(MP3, "audio/mpeg", (("icy-name", "Moy FM"),) if say == "icy" else ())
             if say == "cut":
@@ -117,6 +118,20 @@ class _H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(MP3[at:])
         elif self.path == "/listed":
             self._send(b"http://127.0.0.1/a.mp3\n", "audio/x-mpegurl")
+        elif self.path.startswith("/half"):
+            # A file of a known length whose connection ends half way, each
+            # time "/half" is asked for or the first only ("/half_once"); a
+            # part of it sent, or the whole again ("/half_whole").
+            at = self.headers.get("Range")
+            at = int(at[6:].rstrip("-")) if at else 0
+            _H.seen[-1] = (self.path, at)
+            part = at and self.path != "/half_whole"
+            self.send_response(206 if part else 200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(MP3) - (at if part else 0)))
+            self.end_headers()
+            body = MP3[at if part else 0:]
+            self.wfile.write(body if at and self.path == "/half_once" else body[:len(body) // 2])
         elif self.path == "/bell":
             self._send(BELL.read_bytes(), "audio/mpeg")
         elif self.path == "/deaf":
@@ -129,6 +144,10 @@ class _H(http.server.BaseHTTPRequestHandler):
             text = ("[playlist]\nNumberOfEntries=2\nFile1=a.mp3\nTitle1=A side\n"
                     "File2=http://127.0.0.1:%d/b.mp3\nTitle2=B side\nVersion=2\n" % port)
             self._send(text.encode(), "audio/x-scpls")
+        elif self.path.startswith("/list/"):
+            # A list of the paths named, "/list/half,song.m3u".
+            names = self.path[6:-4].split(",")
+            self._send("".join("/%s\n" % n for n in names).encode(), "audio/x-mpegurl")
         else:
             self.send_response(404)
             self.send_header("Content-Length", "0")
@@ -839,6 +858,55 @@ def test_a_stream_with_no_length_that_breaks_is_asked_for_again(media, server, s
     assert _drive(lambda: _state() == "opening" and moybyte.media.now()["tries"] == 1)
     station._skew_clock(1100)
     assert _drive(lambda: _state() == "ended") and _asked() == 2
+
+
+def test_a_file_that_breaks_off_goes_on_from_there(media, server, station):
+    """Half of it came: asked for once more from the frame it stood before, it
+    plays to its end."""
+    pid = L.spawn("t.half")
+    station._link("10.0.0.7")
+    _H.seen.clear()
+    pcm = array("h")
+    _as(pid, lambda: moybyte.media.play(server + "/half_once"))
+    assert _drive(lambda: _state() == "opening" and moybyte.media.now()["tries"] == 1, out=pcm)
+    station._skew_clock(1100)
+    assert _drive(lambda: _state() == "ended", out=pcm)
+    assert moybyte.media.last()["err"] == 0
+    asked = [at for _, at in _H.seen]
+    assert len(asked) == 2 and asked[0] == 0 and 0.4 < asked[1] / len(MP3) <= 0.5, asked
+    whole = array("h")
+    _as(pid, lambda: moybyte.media.play(server + "/song"))
+    assert _drive(lambda: _state() == "ended", out=whole)
+
+    def sounds(a):
+        return sum(1 for i in range(0, len(a) - 256, 256) if _rms(a[i:i + 256]) > 500)
+    assert abs(sounds(pcm) - sounds(whole)) <= 0.05 * sounds(whole)
+
+
+@pytest.mark.parametrize("name", ["half", "half_whole"])
+def test_a_file_that_stays_broken_is_said_to_be_and_the_next_one_plays(media, server, station, name):
+    """A second break, or a server that sends no part of a file: given up, and
+    the list goes on."""
+    pid = L.spawn("t.broken")
+    station._link("10.0.0.7")
+    _H.seen.clear()
+    _as(pid, lambda: moybyte.media.play(server + "/list/%s,song.m3u" % name))
+    assert _drive(lambda: _state() == "opening" and moybyte.media.now()["tries"] == 1)
+    station._skew_clock(1100)
+    assert _drive(lambda: moybyte.media.now()["entry"] == 1 and _state() == "playing")
+    assert _drive(lambda: moybyte.media.now() is None)
+    assert moybyte.media.last()["state"] == "failed"        # as after a lost station
+    assert [p for p, _ in _H.seen][1:] == ["/" + name, "/" + name, "/song"]
+
+
+def test_an_announcement_that_breaks_off_is_said_to_have(media, server):
+    pid = L.spawn("t.bell")
+    _H.seen.clear()
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    _bell(pid, src=server + "/half")
+    now = moybyte.media.now()
+    assert (now["say_err"], now["err"], now["state"]) == (104, 0, "playing")
+    assert [p for p, _ in _H.seen] == ["/half"]             # once: a bell is not rung again
 
 
 # -- an announcement ----------------------------------------------------------------

@@ -81,6 +81,7 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
     if not desk:                        # the desk as a board has it, the app in a window
         ws.wm.enter_console()
     ws.use_inputs([("local", "touch")])
+    ws.system.set("front_bar_told", True)       # how the hidden bar comes back, said once
     ws.home.launch_named("Moy Home")
     return ws, home
 

@@ -258,6 +258,9 @@ static bool environment(unsigned cmd, void *data) {
 #include <pthread.h>
 
 #include "bell.h"
+#ifdef GBA_AHEAD
+#include "cores.h"
+#endif
 #include "video_line.h"
 
 #define LINES 256                       // a ring over a frame's 160
@@ -273,6 +276,8 @@ static uint32_t g_front, g_drawn;       // the thread's: the line it goes for, a
 static bell_t g_bell;
 
 #ifdef GBA_AHEAD
+static bell_t g_whole;                  // a picture may be whole: the drawing thread rings it, or with none the emulator's
+static int g_beside;                    // there is a drawing thread
 // THE PICTURE (an ESP32-S3). Its console scales a picture on a CPU and copies
 // the result once more, which is a quarter of a core at fifteen a second. So
 // a line is widened to the canvas as it is drawn, out of the cache, into one
@@ -324,12 +329,18 @@ static void *lines_thread(void *arg) {
         uint32_t start = SEE(g_start), i = PAST(start, g_front) ? start : g_front;
         SAY(g_front, i + 1);
         if (PAST(SEE(g_back), i) && !PAST(SEE(g_start), i)) {
+#ifdef GBA_AHEAD
+            cores_stay();
+#endif
             video_line_draw(&g_line[i % LINES]);
             SAY(g_drawn, i + 1);
             continue;
         }
         SAY(g_front, i);
         bell_say(&g_bell);
+#ifdef GBA_AHEAD
+        bell_ring(&g_whole);            // after it said it sleeps: a picture that ends from here on wakes it
+#endif
         start = SEE(g_start);
         if (!PAST(SEE(g_back), PAST(start, i) ? start : i)) {
             bell_sleep(&g_bell);
@@ -340,10 +351,14 @@ static void *lines_thread(void *arg) {
 
 // The emulator at a visible line's hblank, the frame one that is drawn.
 static void line_post(void) {
-    if (g_taken - g_start >= LINES) {
-        lines_settle();
-    }
     uint32_t drawn = SEE(g_drawn);
+    if (g_taken - g_start >= LINES) {   // the ring is full, unless the thread drew on since the last wait
+        if (PAST(drawn, g_start) && g_taken - drawn < LINES) {
+            SAY(g_start, drawn);
+        } else {
+            lines_settle();
+        }
+    }
     if (!PAST(g_taken, drawn)) {
         video_lines_behind = 0;         // video_line_take forgets the pages they read
     }
@@ -364,12 +379,16 @@ static void lines_start(void) {
     pthread_t thread;
     bell_init(&g_bell);
 #ifdef GBA_AHEAD
+    bell_init(&g_whole);
     video_line_drawn = line_drawn;
 #endif
     if (pthread_create(&thread, NULL, lines_thread, NULL) != 0) {
         return;
     }
     pthread_detach(thread);
+#ifdef GBA_AHEAD
+    g_beside = 1;
+#endif
     video_line_settle = lines_settle;
     video_line_post = line_post;
 }
@@ -696,7 +715,7 @@ static void play(int shown) {
         }
         SAY(g_end, g_taken);
         SAY(g_finished, g_asked);
-        bell_ring(&g_bell);             // for the last lines, too few to wake it
+        bell_ring(g_beside ? &g_bell : &g_whole);   // for the last lines, too few to wake it
     }
     sound();
 }
@@ -709,19 +728,26 @@ static int may_ask(void) {
 
 // The frames an update is worth.
 #ifdef GBA_AHEAD
+// The update's: the pictures that are whole, the last one once its last lines
+// are drawn too, by the thread or a wait since.
+static uint32_t pictures(void) {
+    const uint32_t finished = SEE(g_finished), end = SEE(g_end);
+    return PAST(end, SEE(g_drawn)) && PAST(end, SEE(g_start)) ? g_newest : finished;
+}
+
+static void picture_await(uint32_t taken) {
+    bell_await(&g_whole, pictures, taken);
+}
+
 static int run(float dt) {
-    int n = g_ahead ? ahead_run(dt, 60) : moy_rg_frames(dt, 60);
+    int n = g_ahead ? ahead_update(dt, 60, g_newest, picture_await) : moy_rg_frames(dt, 60);
     for (int i = 0; i < n && !g_ahead; i++) {
         play(i + 1 == n);               // no thread was to be had
     }
 #ifdef GBA_LATE
     lines_settle();
 #endif
-    // Once its last lines are drawn too, by the thread or a wait since.
-    uint32_t whole = SEE(g_finished), end = SEE(g_end);
-    if (PAST(end, SEE(g_drawn)) && PAST(end, SEE(g_start))) {
-        whole = g_newest;
-    }
+    const uint32_t whole = pictures();
     if (whole != 0) {
         g_own = g_pics[(whole - 1) % PICS];
     }

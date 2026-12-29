@@ -135,17 +135,17 @@ def test_upright_a_room_s_key_and_its_page_are_under_a_finger(tmp_path):
         _until(a, lambda: a.value("home_now().shown.l2") == "63%")
         beat = time.time() + 1                          # the page is laid out at the size it now has
         _until(a, lambda: time.time() > beat)
-        a.tap(400, 812)                                 # the kitchen's key
+        a.tap(400, 800)                                 # the kitchen's key
         _until(a, lambda: _on(a) == [])
-        a.tap(400, 812)
+        a.tap(400, 800)
         _until(a, lambda: _on(a) == KITCHEN)
-        a.tap(480, 812)                                 # the way to its page, beside it
+        a.tap(480, 800)                                 # the way to its page, beside it
         assert ui_draw.page_title(ui_draw.RUN_UI) == "Kitchen"
-        a.tap(713, 578)                                 # the window lamp's key, the last
+        a.tap(713, 538)                                 # the window lamp's key, the last
         _until(a, lambda: _on(a) == KITCHEN[:2])
-        a.swipe(560, 380, 378)                          # the ceiling's slider
+        a.swipe(560, 380, a.y(338))                          # the ceiling's slider
         _until(a, lambda: home.states[KITCHEN[0]]["attributes"]["brightness"] < 120)
-        a.tap(700, 1140)                                # Cool
+        a.tap(700, 1100)                                # Cool
         _until(a, lambda: home.states[KITCHEN[0]]["attributes"]["color_temp_kelvin"] == 5500)
     finally:
         ws.spine.exit()

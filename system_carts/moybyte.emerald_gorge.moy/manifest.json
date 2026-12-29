@@ -6,14 +6,18 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A waterfall, a rope bridge and a little cabin. A wallpaper on P4 boards, a screensaver on the T-Deck and CoreS3. It gets dark in the evening, and you can swap the water for lava.",
+  "description": "A waterfall, a rope bridge and a little cabin. A wallpaper on P4 boards, a screensaver on the small boards. It gets dark in the evening, and you can swap the water for lava.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,
     "order": 45,
     "seed": false,
     "screen": [1024, 600],
-    "saver": {"320x240": "gorge_saver"},
+    "saver": {
+      "320x240": "gorge_saver",
+      "320x480": "gorge_saver_up",
+      "480x320": "gorge_saver_wide"
+    },
     "permissions": [
       "graphics"
     ],

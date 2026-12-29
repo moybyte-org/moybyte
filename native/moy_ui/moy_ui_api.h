@@ -460,6 +460,7 @@ void moy_ui_inst_free(moy_ui_inst_t *I);
 typedef struct {
     uint8_t on, state;                  // moy_ui_api_pans' word; MOY_UI_PAN_*
     uint8_t old;                        // moy_ui_api_pan_old's sides
+    uint8_t peeked;                     // the last frame was a peek: its stops are the page's beside
     uint8_t swipe;                      // a finger's: its landing is the swipe
     uint8_t hold;                       // the frames LANDED still lasts
     uint8_t done;                       // the frame after a landing: the page beside is the page now
@@ -1271,7 +1272,7 @@ int moy_ui_api_swiped(moy_ui_ctx_t *c);
 // lands as the swipe (moy_ui_api_swiped), or springs back. moy_ui_api_pan_go is the same way by
 // the clock, for a tap that opens the page beside this one (1 the right one, -1 the left): 0
 // where the host shows none, and on the frame after a landing, whose page is that one. A press while it glides lands it.
-// A press before the page that landed has drawn waits for that frame's stops and is its press,
+// A press before the page that landed has drawn, or right after a peek, waits for that frame's stops and is its press,
 // so a tap acts on the page that stands and a second swipe goes on from there; one that caught
 // the glide taps nothing.
 //

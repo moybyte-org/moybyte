@@ -1229,6 +1229,14 @@
   {"test": "tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself", "board": "elecrow_p4", "target": "glass:tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself"},
   {"test": "tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync", "board": "p4", "target": "glass:tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync"},
   {"test": "tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync", "board": "guition_p4", "target": "glass:tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync"},
-  {"test": "tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync", "board": "elecrow_p4", "target": "glass:tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync"}
+  {"test": "tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync", "board": "elecrow_p4", "target": "glass:tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync"},
+  {"test": "tests/glass/boards/test_cores3.py::test_the_console_starts_in_the_app_picked", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_the_console_starts_in_the_app_picked"},
+  {"test": "tests/glass/boards/test_p4.py::test_the_console_starts_in_the_app_picked", "board": "p4", "target": "glass:tests/glass/boards/test_p4.py::test_the_console_starts_in_the_app_picked"},
+  {"test": "tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes", "board": "tdeck", "target": "glass:tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes"},
+  {"test": "tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes", "board": "guition_s3", "target": "glass:tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes"},
+  {"test": "tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes", "board": "cores3", "target": "glass:tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes"},
+  {"test": "tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes", "board": "p4", "target": "glass:tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes"},
+  {"test": "tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes", "board": "guition_p4", "target": "glass:tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes"},
+  {"test": "tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes", "board": "elecrow_p4", "target": "glass:tests/glass/test_hidden_bar.py::test_a_front_page_has_the_glass_and_the_bar_comes_and_goes"}
  ]
 }

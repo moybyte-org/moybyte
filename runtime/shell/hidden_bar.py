@@ -60,7 +60,7 @@ class HiddenBar:
         another. True where that changed, and the page is to be drawn again."""
         ws = self.ws
         run = ws.run
-        if not run.whole and not (run.player is not None and run.player._tool):
+        if not run.whole and not (run.player is not None and run.player.is_app()):
             return False
         whole = self.wants(run) and self._full(run)
         if whole != run.whole:
@@ -70,6 +70,7 @@ class HiddenBar:
                 ws.wm.row_moved("desktop")
             else:
                 ws.bar_layer.invalidate()
+                ws.surface_write()          # the app's content_rect()
             self._void()
             if whole:
                 self._tell()
@@ -174,7 +175,8 @@ class HiddenBar:
             self._spent = (p.x, p.y)
             return True
         if self._press is None:
-            if not self.covers() or ws.modal_layer() is not None:
+            # (a page over the first that wants no bar has the edge too: a night clock's first touch)
+            if not self.covers() or ws.run.page_over or ws.modal_layer() is not None:
                 return False
             lip = max(6, ws.sys_canvas.h // 40)
             if p.click and p.y < lip and not getattr(p, "hovers", False):

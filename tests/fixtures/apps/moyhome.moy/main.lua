@@ -399,14 +399,20 @@ end
 
 FS = 1                              -- what a pixel at 1x is on the glass: the text size
 local ui_layout = _layout
-local was, sized = nil, false       -- the surface as last told, and whether the pages shown are of another
+-- The surface as last told (`now`), the rooms the place [0] and the page over it [1] were built in, and
+-- the beats what shows has had another. A page over a place has the console's bar where the place
+-- hides it, and is built before the bar is there: in the room such a page had the last time (`less`).
+local fit = { beats = 0, less = {} }
+do
+    local rect = content_rect
+    function content_rect() if fit.as then return table.unpack(fit.as) end return rect() end
+    function fit.room() local _, _, w, h = content_rect() return w .. "x" .. h end
+    function fit.learn() fit.less[fit[1]] = { rect() } end
+end
 function _layout(w, h, fs)
     local now = w .. "x" .. h .. "x" .. (fs or 1)
-    if was and was ~= now then
-        if not sized then ui.post("sized") end
-        sized = true
-    end
-    was = now
+    if fit.now and fit.now ~= now then ui.post("sized") end
+    fit.now = now
     FS = fs or 1
     airy(w, h)
     ui_layout(w, h, fs)
@@ -770,10 +776,22 @@ end
 -- -- going round ----------------------------------------------------------------
 
 local here = "start"
-local restyled = false              -- the pages under this one are of another size, or in another theme
+local restyled = false              -- the pages under this one are in another theme
 local alone = false                 -- nothing is open over the page under them all
 local over = 0                      -- 1 while a page is open over the place
 local open_page = nil               -- which, where it is built by the room it has
+do
+    local page = ui.page
+    function ui.page(name, build, o)
+        return page(name, function(...)
+            local place = name == "home" or name == "house" or name == "apps"
+            fit.as = not place and name ~= "night" and fit.less[fit.room()] or nil
+            if place then fit[0] = fit.room() else fit[1] = name == open_page and fit.room() or nil end
+            build(...)
+            fit.as = nil
+        end, o)
+    end
+end
 local tree = nil                    -- Home's, while it is arranged
 
 -- The place shown, whether a page is open over it, and what asking has come to.
@@ -787,7 +805,7 @@ end
 
 -- A page over the place shown, and back from it.
 local function open(page)
-    over, open_page, s.roam = 1, page, false
+    over, open_page, s.roam, fit.fresh = 1, page, false, true
     ui.push(page)
 end
 local function shut() ui.pop() end
@@ -802,10 +820,17 @@ local function go(page)
     touched()
 end
 
--- The pages shown, built again for the surface they stand on now: the window made larger, or the
--- glass turned. What was being arranged is kept, and Home shows it.
+-- The page shown, built again for the surface it stands on now: the window made larger, the glass
+-- turned, or a page over a place, which has the console's bar where the place hides it. What was
+-- being arranged is kept, and Home shows it.
+function fit.ok()
+    local is, r = fit.room(), fit.less[fit.room()]
+    return fit[over] == nil or fit[over] == is or over == 1 and r ~= nil and fit[1] == r[3] .. "x" .. r[4]     -- (the bar comes)
+end
 local function fit_again()
-    sized = false
+    local fresh = fit.fresh
+    if fresh and over == 1 and open_page ~= "ask" then fit.learn() end      -- (its keyboard takes room as well)
+    fit.beats, fit.fresh, fit[over] = 0, false, fit.room()
     if here == "start" then return end
     if over == 0 then
         local place = here
@@ -813,17 +838,24 @@ local function fit_again()
         here = "start"
         return go(place)
     end
-    restyled = true                 -- the place under it, once this one is shut
-    if tree then return shut() end
+    if tree and not fresh then return shut() end
     if open_page then
         ui.pop()
         ui.push(open_page)
     end
 end
 
--- The page is built for the size it has once that stands still, or on the beat while it doesn't.
-ui.hook("sized", function() ui.after(60, "sized_still") end)
-ui.hook("sized_still", function() if sized then fit_again() end end)
+-- The page is built for the size it has once that stands still, or on a beat while it doesn't; one that
+-- has just come over a place, at once: that is the bar.
+ui.hook("sized", function()
+    if fit.fresh and over == 1 and not fit.ok() then return fit_again() end
+    ui.after(60, "sized_still")
+end)
+ui.hook("sized_still", function()
+    if not fit.ok() then fit_again() end
+    fit.look = (fit.look or 0) - 1          -- the first frames of a page over a place: the bar comes, then a keyboard
+    if over == 1 and fit.look > 0 then ui.after(1, "sized_still") else fit.fresh = false end
+end)
 
 local function beside(d)
     for i, p in ipairs(ROAD) do
@@ -834,11 +866,15 @@ end
 -- a place on top, and a page over one: pushed, or come back to, by the console's Back too
 ui.hook("place_shown", function()
     alone, over, s.roam = false, 0, true
-    if tree or restyled then ui.after(1, "arranged_out") end
+    if tree or restyled then ui.after(1, "arranged_out") elseif not fit.ok() then ui.post("sized") end
     touched()
 end)
 ui.hook("page_shown", function()
     alone, over, s.roam = false, 1, false
+    if fit.fresh then
+        fit.look = 10
+        ui.after(1, "sized_still")
+    end
     touched()
 end)
 -- The page under them all, which nobody sees: Back from Apps or House comes to it on the way
@@ -1561,7 +1597,10 @@ local function dress()
     for id, v in pairs(LOOK.shares or {}) do shape[#shape + 1] = id .. v end
     table.sort(shape)
     shape = table.concat(shape, " ")
-    if shape_was and shape ~= shape_was then fit_again() end
+    if shape_was and shape ~= shape_was then
+        restyled = over == 1        -- the place under it, once this one is shut
+        fit_again()
+    end
     shape_was = shape
 end
 ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
@@ -2390,7 +2429,8 @@ local TICK = 250
 local let_is                    -- the word for the link a sign-in has and the source can't know
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
-    if sized then fit_again() end
+    fit.beats = fit.ok() and 0 or fit.beats + 1
+    if fit.beats > (fit.fresh and 0 or 1) then fit_again() end
     if tree and over == 1 then cut_moved() end
     dress()
     if ring then ringing() end

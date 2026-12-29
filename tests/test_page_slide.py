@@ -431,6 +431,32 @@ def test_a_finger_ends_a_look_beside(tmp_path):
         assert gone in sl.kept
 
 
+def test_a_press_right_after_a_look_is_never_the_page_beside_s(tmp_path):
+    """The frame drawn last was the other page's, with a key where the finger lands."""
+    text = LUA.replace("n = 0,", "n = 0, wrong = 0,").replace(
+        'for i = 1, 9 do ui.label("Right " .. i) end', 'for i = 1, 9 do ui.button("other", { arg = i }) end').replace(
+        'ui.page("home"', 'ui.action("other", "Other", function() S.wrong = S.wrong + 1 end, { takes = "arg" })\nui.page("home"', 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, run = ws.screens.slide, ws.run.player
+        at = _count_at(ws, drv)
+        for after in range(4):
+            n = _n(ws)
+            _let(ws, drv)
+            sl.kept.pop(next(k for k in sl.kept if k != run.face.page_key()))[0].release()
+            sl.quiet(run)
+            for _ in range(200):
+                if sl.phase == 5:
+                    break
+                drv.frame(1 / 30)
+            assert sl.phase == 5
+            for _ in range(after):
+                drv.frame(1 / 30)
+            _tap(ws, drv, *at)
+            _let(ws, drv)
+            assert run.lua.exec("__W = S.wrong", "t") is None and run.lua.get_global("__W") == 0
+            assert _n(ws) == n + 1 and _page(ws) == "Home"
+
+
 def test_a_short_slow_drag_springs_back_and_taps_nothing(app):
     ws, drv = app
     x, y, w, h = ws.wm.page_rect()

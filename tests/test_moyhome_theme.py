@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from test_moyhome_pages import ARRANGE, GEAR, H_, Hand, _title
+from test_moyhome_pages import ARRANGE, GEAR, Hand, _title
 
-DONE = 1180, H_ - 40
+DONE = 1180, -40
 
 @pytest.fixture
 def hand(tmp_path):
@@ -40,8 +40,8 @@ def _reads(hand, scene=True):
     hand.ws.mark_dirty()
     hand.frames(3)
     im = look_shots._image(hand.ws).convert("RGB")
-    words = im.crop((40, 200, 440, 330)).convert("L").getdata()
-    ground = set(im.crop((1180, 365, 1280, 425)).getdata())
+    words = im.crop((40, hand.y(144), 440, hand.y(274))).convert("L").getdata()
+    ground = set(im.crop((1180, hand.y(325), 1280, hand.y(385))).getdata())
     return max(words) - min(words) > 120 and (len(ground) > 3) is scene
 
 
@@ -93,13 +93,16 @@ class Small(Hand):
         super().__init__(tmp_path, size=size, theme="window:light", font_scale=1)
         assert self.value("FS") == "1"
         self.w, self.h = map(int, size.split("x"))
-        self.top = self.h - int(self.value("select(4, content_rect())"))
         self.low = self.h < self.w
         self.frames(4)
 
+    @property
+    def top(self):
+        return self.y(0)
+
     def at(self, x, y):
-        """A tap at a part of the width, and at the page's `y`, one under 0 from its foot."""
-        self.tap(int(self.w * x), self.h + y if y < 0 else self.top + y)
+        """A tap at a part of the width."""
+        self.tap(int(self.w * x), y)
         self.frames(20)
 
     def glass(self):
@@ -158,7 +161,7 @@ def test_asking_and_a_recipe_are_a_finger_high_at_text_size_1(small):
     else:
         keys = small.keys(.1)
         _all_a_finger(keys[:2 + n] + small.keys(.9)[1 + n:2 + n], 3 + n)
-        try_ = keys[1]
+        try_ = keys[2 if small.low else 1]      # (under the page's keys where the keyboard stands)
     small.at(.12, try_[0] + 20)
     small.until(lambda w: w[2] == "ask")
     small.frames(10)
@@ -179,7 +182,7 @@ def test_asking_and_a_recipe_are_a_finger_high_at_text_size_1(small):
 
 
 def test_arranging_is_a_finger_high_at_text_size_1(small):
-    small.tap(small.w - 32, small.top + 34)
+    small.tap(small.w - 32, 34)
     small.frames(30)
     small.at(.5, 73)
     assert _title() == "Arrange"
@@ -195,7 +198,7 @@ def test_arranging_is_a_finger_high_at_text_size_1(small):
 
 
 def test_the_setup_is_a_finger_high_at_text_size_1(small):
-    small.tap(small.w - 32, small.top + 34)
+    small.tap(small.w - 32, 34)
     small.frames(30)
     small.at(.5, 213)
     assert _title() == "Moy Home"
@@ -227,10 +230,10 @@ def test_a_window_made_large_as_the_app_opens_has_the_large_page(tmp_path):
         for _ in range(8):
             drv.frame(1 / 30)
         room = ws.app_content_rect()
-        assert room[2:] == (800, 1240)
+        assert room[2:] == (800, 1280)
         lua = ws.run.player.lua
         assert lua.exec("local _, _, w, h = content_rect(); ROOM = w .. 'x' .. h", "ask") is None
-        assert lua.get_global("ROOM") == "800x1240"
+        assert lua.get_global("ROOM") == "800x1280"
     finally:
         ws.spine.exit()
         home.close()
@@ -254,8 +257,9 @@ def test_the_pages_are_built_again_for_a_larger_window(tmp_path):
         assert max(abs(p - q) for p, q in zip(im.getpixel((4, h - 4)), SAND)) <= 5
         ask = [y for y in range(h * 3 // 4, h) if im.getpixel((100, y))[0] > 160 > 120 > im.getpixel((100, y))[1]]
         assert len(ask) >= 35
-        a.tap(w - 32, 90)                               # the gear
-        a.tap(w // 2, 126)                              # Arrange Home; put back in a window, it is let go
+        a.tap(w - 32, 34)                               # the gear
+        a.tap(w // 2, 70)                              # Arrange Home; put back in a window, it is let go
+        a.frames(20)
         assert _title() == "Arrange"
         turned()
         assert a.where()[:2] == ("home", 0)

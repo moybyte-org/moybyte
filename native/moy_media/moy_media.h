@@ -107,7 +107,11 @@
 // end the state is FAILED. MOY_MEDIA_GOOD_MS of playing ends the loss. The
 // page's service has no clock for the pauses: it opens one MOY_MEDIA_RETRIES
 // times, at once. A command or a stop ends the
-// waiting at the task's next pass. seek(ms)
+// waiting at the task's next pass. A file whose connection ends before its
+// Content-Length is broken off: it is asked for once more, from the frame it
+// stood before, after the same first pause. A server that sends no part of a
+// file, or a second break within MOY_MEDIA_GOOD_MS, gives it up as a lost
+// station is, and the next entry plays. seek(ms)
 // starts the current file again at that place. stop() asks the task to let
 // go, and the frame's job ends the run once it has; close() ends it at once
 // where the task already has (-EAGAIN until then).
