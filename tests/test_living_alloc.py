@@ -19,16 +19,17 @@ folder = "system_carts/moybyte.%s.moy/" % sys.argv[1]
 lv = living.Living(living.read_living(open(folder + "living.json").read()), {"light": "clock"})
 W, H, SCALE = 1024, 600, 3
 pix, plan, n = bytearray(W * H), array("h", [0, 0, 0, W, H]), 0
-hour, over, sheet = 18.6, None, bytearray(128 * 128)
+SPRITES = {"harbour_town": (342, 200), "hour_town": (1024, 600)}
+hour, over, sheet = float(sys.argv[2]), None, bytearray(128 * 128)
 
 
 class Sheet:
     pix, w, h, gen = sheet, 128, 128, 0
 
 
-if sys.argv[1] == "harbour_town":
+if sys.argv[1] in SPRITES:
     import living_sprites
-    over = living_sprites.Sprites(342, 200, lv.data["depths"], lv.own([(i * 16, i * 8, 99) for i in range(16)]), print)
+    over = living_sprites.Sprites(SPRITES[sys.argv[1]][0], SPRITES[sys.argv[1]][1], lv.data["depths"], lv.own([(i * 16, i * 8, 99) for i in range(16)]), print)
     ns = {"spr": None, "pal": None}
     over.names(ns)
     over.hour = hour
@@ -59,21 +60,22 @@ for _ in range(20):
 gc.collect()
 gc.disable()
 was = gc.mem_alloc()
-for _ in range(300):
+for _ in range(600):
     picture()
 print("ALLOC", gc.mem_alloc() - was, 0 if over is None else over.n, over is not None and sorted(over.told))
 '''
 
 
-@pytest.mark.parametrize("cart", ["emerald_gorge", "firefly_meadow", "harbour_town"])
-def test_a_picture_allocates_nothing(tmp_path, cart):
+@pytest.mark.parametrize("cart, hour", [("emerald_gorge", 18.6), ("firefly_meadow", 18.6), ("harbour_town", 18.6),
+                                        ("hour_town", 9.5), ("hour_town", 21.2)])
+def test_a_picture_allocates_nothing(tmp_path, cart, hour):
     exe = unix_mp.require_unix_mp("moy_gfx", board_model=True, why="the boards' allocations")
     (tmp_path / "driver.py").write_text(DRIVER)
-    got = subprocess.run([str(exe), "-X", "heapsize=30M", str(tmp_path / "driver.py"), cart], cwd=ROOT,
+    got = subprocess.run([str(exe), "-X", "heapsize=30M", str(tmp_path / "driver.py"), cart, str(hour)], cwd=ROOT,
                          capture_output=True, text=True, timeout=120)
     said = [x for x in got.stdout.splitlines() if x.startswith("ALLOC")]
     assert said, got.stdout + got.stderr
     _word, bytes_, sprites, told = said[0].split(None, 3)
     assert int(bytes_) == 0, said
-    if cart == "harbour_town":
+    if cart.endswith("town"):
         assert int(sprites) >= 14 and told == "[]"

@@ -1,0 +1,45 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Hour Town",
+  "id": "moybyte.hour_town",
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "320x240",
+  "description": "A moving wallpaper: an old round town from straight above. Its square is a clock: the tower's shade is the hand by day, its lantern by night, and the stone of the hour shines. People, pigeons and the tram are in the Art tab.",
+  "moybyte": {
+    "type": "wallpaper",
+    "system": true,
+    "order": 48,
+    "seed": false,
+    "animates": true,
+    "permissions": [
+      "graphics"
+    ],
+    "pictures": {
+      "1024x600": "town_side",
+      "1280x800": "town_wide",
+      "800x1280": "town_tall",
+      "600x1024": "town_up"
+    },
+    "config": {
+      "light": "clock"
+    },
+    "edit": [
+      {
+        "key": "light",
+        "label": "LIGHT",
+        "type": "choice",
+        "choices": [
+          "clock",
+          "day",
+          "dawn",
+          "noon",
+          "dusk",
+          "night"
+        ],
+        "card": "THE LIGHT IS {value}"
+      }
+    ]
+  }
+}
