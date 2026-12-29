@@ -658,13 +658,18 @@ def test_a_write_takes_no_run_of_the_files_length_from_the_python_heap(sp):
     memory. On a board a write is the whole file, and a heap that cannot grow
     (a run holding PSRAM at the split reserve) may hold no free run that long.
     The rows' view is one object, which each file_view() points at the text
-    again, so a save late in a boot makes no block that lasts. Measured on the
+    again and the hook's end empties, its text let go: a save late in a boot
+    makes no block that lasts. Measured on the
     VM, the one with a heap to count; a host has no gc.mem_alloc."""
     import gc
     if not hasattr(gc, "mem_alloc"):
         return
-    seen = []
-    rows = sp.Settings(lambda: seen.append(rows.file_view()))
+    seen, long = [], []
+
+    def save():
+        seen.append(rows.file_view())
+        long.append(len(seen[0]))
+    rows = sp.Settings(save)
     for i in range(40):
         rows.set_text("k%02d" % i, '"' + "x" * 1000 + '"', False)
     gc.collect()
@@ -672,10 +677,12 @@ def test_a_write_takes_no_run_of_the_files_length_from_the_python_heap(sp):
     assert rows.flush() is True
     grew = gc.mem_alloc() - before
     view = seen[0]
-    n = len(view)
-    assert n > 40000 and grew < 2000, (n, grew)
+    n = long[0]
+    assert len(view) == 0 and n > 40000 and grew < 2000, (n, grew)
     rows.set_text("k00", '"y"', False)
-    assert rows.file_view() is view and len(view) < n   # the one view, read again
+    assert rows.file_view() is view and 0 < len(view) < n   # the one view, read again
+    rows.file_end()
+    assert len(view) == 0
 
 
 def test_the_settings_files_reader_passes_over_what_it_cannot_read(sp):

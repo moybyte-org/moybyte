@@ -158,7 +158,10 @@ size_t moy_proof_sums(uint32_t pid, char out[MOY_PROOF_TEXT]) {
 }
 
 const char *moy_proof_text(uint32_t pid) {
-    static char text[MOY_PROOF_TEXT];
+    static char *text;                      // made at the first call, kept
+    if (text == NULL && (text = moy_net_alloc_lasting(MOY_PROOF_TEXT)) == NULL) {
+        return "";                          // as for a program nothing was read of
+    }
     moy_proof_sums(pid, text);
     return text;
 }

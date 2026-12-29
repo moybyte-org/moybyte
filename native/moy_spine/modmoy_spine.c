@@ -50,7 +50,7 @@
 // -- the allocator -------------------------------------------------------------
 
 // The region (moy_kmem.h) whatever the size, zeroed: the components' tables,
-// the settings rows and their file view are the console's for the boot, and
+// the settings rows are the console's for the boot, and
 // made at any time in it (a row's table grows when a cart's install adds a
 // record). A board with no PSRAM at all takes the default heap; one whose
 // PSRAM is merely full refuses, rather than spend internal SRAM.
@@ -796,8 +796,7 @@ typedef struct {
     moy_settings_t *s;
     mp_obj_t save;          // the hook that writes the file, or None
     bool own;               // false: a view of the kernel's rows
-    char *file;             // file_view()'s text, spine_alloc's, or NULL
-    size_t file_cap;
+    char *file;             // file_view()'s text until file_end(), or NULL
     mp_obj_t file_view;     // the view over it, emptied when it is replaced
 } settings_obj_t;
 
@@ -817,8 +816,15 @@ static void c_view_end(mp_obj_t view) {
     }
 }
 
+// file_view()'s text let go, its view emptied.
+static void file_end(settings_obj_t *o) {
+    c_view_end(o->file_view);
+    moy_kfree(o->file);
+    o->file = NULL;
+}
+
 // The rows' saver (moy_settings_saver): the object's hook, called with
-// nothing: it writes file_view(), so no copy of the file is made for it. What
+// nothing: it writes file_view(), whose text goes when the hook ends. What
 // the hook raises is held and raised by settings_raise() once the C flush has
 // returned and let its lock go.
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_spine_save_exc);
@@ -832,8 +838,10 @@ static int settings_saver(void *ctx) {
     if (nlr_push(&nlr) == 0) {
         mp_obj_t r = mp_call_function_0(o->save);
         nlr_pop();
+        file_end(o);
         return r != mp_const_false;
     }
+    file_end(o);
     MP_STATE_VM(moy_spine_save_exc) = MP_OBJ_FROM_PTR(nlr.ret_val);
     return 0;
 }
@@ -866,7 +874,6 @@ static mp_obj_t settings_make_new(const mp_obj_type_t *type, size_t n_args,
     o->save = args[ARG_save].u_obj;
     o->own = true;
     o->file = NULL;
-    o->file_cap = 0;
     o->file_view = MP_OBJ_NULL;
     o->s = moy_settings_new(&spine_mem);
     if (o->s == NULL) {
@@ -1071,23 +1078,21 @@ static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_obj, settings_file);
 // file_view() -> file()'s text as a read-only memoryview over this object's
 // own C buffer (spine_alloc's: PSRAM on a board), never the Python heap: what
 // a save hook writes, so a write needs no free run of the file's length in a
-// heap that may have none. It is the rows' one view, made at the first call
-// and pointed at the text again at each one after, so a save late in a boot
-// makes no block that lasts (#456's gc walk found the one each save left).
+// heap that may have none. The text is the console's until file_end(), which
+// the save hook's end calls and anything else that reads a view calls itself.
+// It is the rows' one view, made at the first call and pointed at the text
+// again at each one after, so a save late in a boot makes no block that lasts
+// (#456's gc walk found the one each save left). With PSRAM full the text is
+// in the region (spine_alloc), whose room to spare no game takes: a person's
+// change is saved whatever runs.
 static mp_obj_t file_view_locked(void *ctx) {
     settings_obj_t *o = ctx;
     size_t n = moy_settings_file(o->s, NULL, 0);
-    if (o->file == NULL || n + 1u > o->file_cap) {
-        size_t cap = (n + 1u + 1023u) & ~(size_t)1023u;
-        char *buf = spine_alloc(cap);
-        if (buf == NULL) {
-            no_memory();
-        }
-        if (o->file != NULL) {
-            spine_release(o->file, o->file_cap);
-        }
-        o->file = buf;
-        o->file_cap = cap;
+    file_end(o);
+    o->file = moy_kalloc(n + 1u, MOY_LIFE_BRIEF,
+                         MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+    if (o->file == NULL && (o->file = spine_alloc(n + 1u)) == NULL) {
+        no_memory();
     }
     moy_settings_file(o->s, o->file, n);
     return mp_obj_new_int_from_uint(n);
@@ -1107,6 +1112,12 @@ static mp_obj_t settings_file_view(mp_obj_t self_in) {
     return o->file_view;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_view_obj, settings_file_view);
+
+static mp_obj_t settings_file_end(mp_obj_t self_in) {
+    file_end(MP_OBJ_TO_PTR(self_in));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_end_obj, settings_file_end);
 
 // The write hook, when the store is dirty: True when it is clean afterwards.
 static mp_obj_t settings_flush(mp_obj_t self_in) {
@@ -1247,12 +1258,8 @@ static mp_obj_t settings_del(mp_obj_t self_in) {
         moy_settings_saver(self->s, NULL, NULL);
     }
     self->s = NULL;
-    c_view_end(self->file_view);
+    file_end(self);
     self->file_view = MP_OBJ_NULL;
-    if (self->file != NULL) {
-        spine_release(self->file, self->file_cap);
-        self->file = NULL;
-    }
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_del_obj, settings_del);
@@ -1274,6 +1281,7 @@ static const mp_rom_map_elem_t settings_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_load_file), MP_ROM_PTR(&settings_load_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_file), MP_ROM_PTR(&settings_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_file_view), MP_ROM_PTR(&settings_file_view_obj) },
+    { MP_ROM_QSTR(MP_QSTR_file_end), MP_ROM_PTR(&settings_file_end_obj) },
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&settings_del_obj) },
 };
 static MP_DEFINE_CONST_DICT(settings_locals, settings_locals_table);
@@ -1373,7 +1381,6 @@ static mp_obj_t prefs_rows(size_t n_args, const mp_obj_t *args) {
     o->save = mp_const_none;
     o->own = false;
     o->file = NULL;
-    o->file_cap = 0;
     o->file_view = MP_OBJ_NULL;
     return MP_OBJ_FROM_PTR(o);
 }
@@ -1780,7 +1787,6 @@ static mp_obj_t mod_kernel_settings(mp_obj_t save, mp_obj_t fresh) {
     o->save = save;
     o->own = false;
     o->file = NULL;
-    o->file_cap = 0;
     o->file_view = MP_OBJ_NULL;
     moy_settings_saver(o->s, settings_saver, o);
     return MP_OBJ_FROM_PTR(o);

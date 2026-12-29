@@ -117,7 +117,7 @@ def test_the_cards_resolve_a_package_without_installing_it(tmp_path):
     (b'{"format": 2, "name": "dusk", ', "syntax"),
     (_src(colors={"dark": {"panel": 2}}, pad="x" * (appearance._THEME_BYTES + 1000)), "big"),
 ])
-def test_a_package_that_will_not_load_boots_the_default_with_one_note(
+def test_a_package_that_will_not_load_boots_the_default_and_says_why(
         tmp_path, src, why):
     ws = build_ws(tmp_path)
     _put(ws, src)
@@ -129,8 +129,10 @@ def test_a_package_that_will_not_load_boots_the_default_with_one_note(
     assert ws.notice_up is not None and ws.notice_up[2] == "warn"
     assert ws.notice_up[1] == moy_ui.s("theme.why_" + why)
     ws.notice_up = None
+    ws.look.set_theme(NAME, persist=False)
+    assert ws.notice_up is None, "a try nobody asked for is said once"
     ws.look.set_theme(NAME)
-    assert ws.notice_up is None, "the note is shown once"
+    assert ws.notice_up is not None and ws.notice_up[1] == moy_ui.s("theme.why_" + why)
     again = build_ws(tmp_path)
     assert again.look.theme_name == chrome.DEFAULT_THEME
 

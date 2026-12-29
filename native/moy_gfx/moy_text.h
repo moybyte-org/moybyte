@@ -31,7 +31,8 @@
 // runtime/toolkit/font.py's (SPEC.md §6 requires it, and the spec's text scenes hold
 // it). A theme font is another row: moy_font_load checks a font file
 // (docs/theme_and_shell_2026-11.md §3.7 has the format) and copies it into a buffer
-// the row owns, and its id names the slot and the slot's generation, so an id
+// the row owns, but for a file the image carries whole, which it reads there, and
+// its id names the slot and the slot's generation, so an id
 // outlives its font only as a refusal.
 
 #ifndef MOY_TEXT_H
