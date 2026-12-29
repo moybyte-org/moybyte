@@ -802,18 +802,20 @@ uint32_t moy_os_late(void) {
         if (!late) {
             continue;
         }
-        if (moy_os_live_threads(p) > 0) {
+        bool waits = moy_os_live_threads(p) > 0;
 #ifdef MOY_ON_BOARD
-            // One left in the module's own code is proc_end's to delete.
-            if (!in_row(p) && proc_end(p)) {
-                continue;
-            }
+        waits = waits && in_row(p);     // one left in the module's own code is proc_end's to delete
 #endif
+        uint32_t pid = p->pid;
+        int64_t from = moy_now_us();
+        if (waits || !proc_end(p)) {
             left++;
             continue;
         }
-        moy_os_log_line(p, MOY_LOG_INFO, "ended after all, its memory given back");
-        proc_end(p);
+        char line[80];
+        int n = snprintf(line, sizeof line, "ended after all, its memory given back in %d ms",
+                         (int)((moy_now_us() - from) / 1000));
+        moy_log_write(MOY_LOG_INFO, pid, line, (size_t)n);
     }
     return left;
 }
