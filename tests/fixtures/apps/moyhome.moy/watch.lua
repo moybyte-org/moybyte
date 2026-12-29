@@ -7,7 +7,8 @@
 --   the service sends   "yours", its answer to "take"; "who", is a window there; "look" and "rang",
 --                       what a window behind another app can do that a service can't
 --
--- "take", "gone", "here" and "yours" carry what Calls' `known` answers.
+-- "take", "gone", "here" and "yours" carry what Calls' `known` answers, and "yours" the warnings
+-- the service has told nobody of yet.
 
 ME = "moyhome"
 
@@ -19,7 +20,7 @@ end
 --   Calls(o)         o.raise(told), a warning stands, told already or not; o.calm(), none is left;
 --                    o.ring(it), somebody is at the door
 --   c.heard(it)      an item of the source
---   c.known()        what was told of, to hand over; c.knows(t) takes it
+--   c.known()        what was told of, to hand over; c.knows(t) takes it: a warning not in it is over
 --   c.warns          Warns
 function Calls(o)
     local C = { warns = Warns(o) }
@@ -36,7 +37,10 @@ function Calls(o)
     function C.known() return { warns = C.warns.known, bells = bells.last } end
     function C.knows(t)
         if type(t) ~= "table" then return end
-        for id, how in pairs(type(t.warns) == "table" and t.warns or {}) do C.warns.known[id] = how end
+        local stand, over = type(t.warns) == "table" and t.warns or {}, {}
+        for id in pairs(C.warns.known) do if not stand[id] then over[#over + 1] = id end end
+        for _, id in ipairs(over) do C.warns.heard({ id = id, there = true }) end       -- it ended meanwhile
+        for id, how in pairs(stand) do C.warns.known[id] = how end
         for id, is in pairs(type(t.bells) == "table" and t.bells or {}) do bells.last[id] = is end
     end
     return C

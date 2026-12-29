@@ -171,7 +171,7 @@ function HomeAssistant(o)
                           wait = 0 }, Src)
     self.all, self.held = o.all or {}, o.held
     if moybyte.socket then
-        self.line = HomeLine({ address = o.address, secret = o.secret, heard = function(e)
+        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, heard = function(e)
             local it = item_of(e)
             if it and it.kind ~= "sky" then return self.heard(it) end
             if it and self.told ~= it.id .. tostring(it.look) .. tostring(it.value) then    -- the weather comes with
@@ -471,6 +471,8 @@ function Src:next()
     if self.link == "refused" or self.now < self.wait then return end
     local j = table.remove(self.jobs, 1)
     if not j then
+        local line = self.line
+        if line and line.step and line.s and not line.up then return end    -- it is about to say it all
         local soon = self.now + 1
         for _, id in ipairs(self.ids) do
             local told = self.line and self.line.up and self.line.raw[id] and KINDS[id:match("^[^.]+")] ~= "sky"

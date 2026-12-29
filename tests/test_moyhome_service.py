@@ -24,13 +24,15 @@ def _iso(ago=0.0):
 class Room:
     """The console with Moy Home in front, and what it told anybody."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, leaks=()):
         import try_moyhome
         things = try_moyhome.things
 
         def more(home, *a):
             home.put(BELL, _iso(500), device_class="doorbell", event_types=["ring"], event_type="ring", friendly_name="Front door")
-            return things(home, *a) + [{"id": BELL, "name": "Front door", "kind": "bell", "off": False}]
+            for id_ in leaks:
+                home.put(id_, "off", device_class="moisture", friendly_name="Leak")
+            return things(home, *a) + [{"id": id_, "name": "Sink", "kind": "warns", "off": False} for id_ in leaks] + [{"id": BELL, "name": "Front door", "kind": "bell", "off": False}]
         try_moyhome.things = more
         try:
             self.ws, self.home = try_moyhome.console("1280x800", save_dir=str(tmp_path))
@@ -46,9 +48,9 @@ class Room:
     def frame(self):
         self.drv.frame(1 / 30)
         S.SCHED.poll()
-        svc = S.SCHED.find("moyhome")   # (a loaded PC takes the processor away in a call, which is charged)
-        if svc is not None and moy_evq.held(svc.pid):
-            moy_evq.resume(svc.pid)
+        svc = S.SCHED.find("moyhome")   # (a loaded PC takes the processor away in a call, which is charged:
+        if svc is not None:             # its strikes are none)
+            S.SCHED.resume(svc.pid) or moy_evq.resume(svc.pid)
         time.sleep(0.004)
 
     def until(self, true, most=20.0):
@@ -152,10 +154,21 @@ def test_smoke_brings_home_to_the_front_over_a_game_that_waits(room):
     assert room.told() == [] and room.lines() == 1
 
 
+def test_a_warning_that_ends_behind_a_game_leaves_no_page(room):
+    room.is_(SMOKE, "on")
+    room.until(lambda: _title() == "Warning")
+    room.aside()
+    room.rest(1.5)
+    room.is_(SMOKE, "off")
+    room.rest(1.5)
+    room.back()
+    room.until(lambda: _title() == "Home")
+
+
 def test_what_a_person_has_seen_comes_up_no_second_time(room):
     room.is_(ALARM, "triggered")
     room.until(lambda: _title() == "Warning" and room.lua("home_now().shown.warn1") == "House alarm")
-    room.drv.touch(640, FOOT)
+    room.drv.touch(640, 800 + FOOT)
     room.rest(0.1)
     room.drv.touch_up()
     room.until(lambda: _title() == "Home")
@@ -202,8 +215,72 @@ def test_nothing_chosen_keeps_no_service(tmp_path):
     a = Room(tmp_path)
     try:
         rows = a.ws.app_prefs.rows("moyhome")
-        rows.set("things", [t for t in rows.get("things") if t["kind"] not in ("warns", "bell", "guard")])
+        rows.set("calls", [])                               # (the window keeps what calls there)
         a.ws.notices.open_beside(next(c for c in a.ws.carts.all if c["title"] == "Star Catcher"))
         a.until(lambda: a.svc() is None)
     finally:
         a.close()
+
+
+def _seen(room):
+    room.drv.touch(640, 800 + FOOT)
+    room.rest(0.1)
+    room.drv.touch_up()
+    room.until(lambda: _title() == "Home")
+
+
+def test_smoke_that_comes_back_after_it_was_seen_is_told_again(room):
+    """Seen, over while a game was in front, and there again: a new one."""
+    room.is_(SMOKE, "on")
+    room.until(lambda: _title() == "Warning")
+    _seen(room)
+    room.aside()
+    room.rest(1.5)
+    room.is_(SMOKE, "off")
+    room.rest(2)
+    room.is_(SMOKE, "on")
+    room.until(lambda: room.ws.run.player is room.window and _title() == "Warning")
+
+
+def test_smoke_over_in_the_window_and_back_in_the_gap_is_told(room):
+    room.aside()
+    room.lua("(function() moybyte.front = function() return false end return 1 end)()")
+    room.is_(SMOKE, "on")
+    room.until(lambda: room.told() == ["Smoke: Hall"])
+    room.back()
+    room.rest(1.5)
+    room.until(lambda: "Smoke" in room.lua("home_now().shown.warned"))
+    room.is_(SMOKE, "off")
+    room.until(lambda: room.lua("home_now().shown.warned") == "")
+    room.rest(0.5)
+    room.ws.notices.open_beside(next(c for c in room.ws.carts.all if c["title"] == "Star Catcher"))
+    room.until(lambda: room.lua("home_now().src") == "nil")
+    room.is_(SMOKE, "on")
+    room.until(lambda: room.told() == ["Smoke: Hall"] * 2)
+
+
+def test_smoke_is_told_though_the_line_does_not_come_up_again(room):
+    """The window comes to the front for it and the home is gone."""
+    room.aside()
+    room.rest(1.5)
+    room.is_(SMOKE, "on")
+    room.until(lambda: room.ws.run.player is room.window)
+    room.home.close()
+    room.until(lambda: _title() == "Warning")
+
+
+def test_forty_at_once_are_one_notice(tmp_path):
+    """No timer each, and no notification each."""
+    ids = ["binary_sensor.leak_%d" % i for i in range(40)]
+    room = Room(tmp_path, ids)
+    try:
+        room.aside()
+        room.lua("(function() moybyte.front = function() return false end return 1 end)()")
+        for id_ in ids:
+            room.is_(id_, "on")
+        room.until(lambda: len(room.told()) == 1)
+        assert room.told()[0].startswith("Water: Sink and "), room.told()
+        room.rest(3)
+        assert len(room.told()) <= 2 and room.svc() is not None
+    finally:
+        room.close()

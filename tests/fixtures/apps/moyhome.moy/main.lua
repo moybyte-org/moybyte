@@ -1669,15 +1669,23 @@ local function connect()
                           talker = type(talker) == "string" and talker or nil, held = true })
     watch(here)
     -- its line waits for the service to have closed its own (watch.lua)
-    if #calling() > 0 then moybyte.service_start() end
+    local call = {}
+    for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
+    if JSON.text(call) ~= JSON.text(prefs.get("calls") or {}) then prefs.set("calls", call) end    -- the service's, short to read
+    if #call > 0 then moybyte.service_start() end
     if moybyte.send(ME, "take", callers.known()) > 0 then ui.after(1500, "line_free") else src:go() end
 end
+local passed_on = {}                    -- the warnings the service told nobody of yet
 ui.hook("line_free", function()
     ui.cancel("line_free")
+    local now = passed_on
+    passed_on = {}
+    for _, it in ipairs(now) do heard(it) end
     if src then src:go() end
 end)
-moybyte.on("yours", function(_, known)
+moybyte.on("yours", function(_, known, untold)
     callers.knows(known)
+    passed_on = type(untold) == "table" and untold or {}
     ui.post("line_free")
 end)
 local function hand_over()
@@ -2072,8 +2080,9 @@ ui.page("found", function()
         end)
         said("Locks, garage doors, alarms and doorbells aren't shown until you tap them.", { tone = "dim" })
         said("Moy Home only changes what is ticked here, and asks each time before it moves a lock, a door or an alarm.", { tone = "dim" })
-        said("Water, smoke, gas, the doorbell and an alarm that goes off are told over games too, and while Moy Home is "
-             .. "closed. The console's Settings, Services turns that off. It never replaces a real smoke alarm.", { tone = "dim" })
+        said("The doorbell rings over games too, and while Moy Home is closed. A leak, smoke, gas or an alarm that goes "
+             .. "off is told the same way. The console's Settings, Services turns that off.", { tone = "dim" })
+        said("Just an extra notice. For smoke, gas and fire you need real detectors.", { tone = "dim" })
         said("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
              { icon = "timer", shown = "no_zone" })
     end)
