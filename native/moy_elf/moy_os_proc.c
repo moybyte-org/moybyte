@@ -184,10 +184,20 @@ static void vm_over(moy_os_proc_t *p, bool on) {
 }
 #endif
 
+// Whether a live thread of `p` is inside a row.
+static bool in_row(const moy_os_proc_t *p) {
+    bool inside = false;
+    for (uint32_t k = 0; k < MOY_OS_THREADS; k++) {
+        inside |= p->thr[k].state == T_LIVE && p->thr[k].in_row > 0;
+    }
+    return inside;
+}
+
 // Every thread of `p` ended (a board deletes one in the module's own code
 // where it stands), every registration swept, the module unloaded and the
-// record freed. False when a thread would not end (a host): the record is
-// then left, `leaked`.
+// record freed. False when a thread would not end in time (a write a slow
+// card holds, or a host's): the record is then left, `leaked` and `late`, and
+// moy_os_late ends it once its last thread has gone.
 static bool proc_end(moy_os_proc_t *p) {
     moy_os_lock();
     p->ending = 1;
@@ -200,11 +210,7 @@ static bool proc_end(moy_os_proc_t *p) {
     moy_os_sem_give(&p->hop_done);
     int64_t end = moy_now_us() + MOY_OS_REAP_US;
     while (moy_os_live_threads(p) > 0) {
-        bool inside = false;
-        for (uint32_t k = 0; k < MOY_OS_THREADS; k++) {
-            inside |= p->thr[k].state == T_LIVE && p->thr[k].in_row > 0;
-        }
-        if (!inside) {
+        if (!in_row(p)) {
 #ifdef MOY_ON_BOARD
             // Every live thread is in the module's code: deleted there. Each
             // is held first and looked at again, held: one that has gone into
@@ -238,6 +244,10 @@ static bool proc_end(moy_os_proc_t *p) {
         }
         if (moy_now_us() >= end) {
             moy_os_g_stats.leaked++;
+            p->late = 1;
+            if (p->ch != NULL) {
+                p->ch->over = true;
+            }
             moy_os_log_line(p, MOY_LOG_ERR, "a native thread would not end; its process is left running");
             vm_over(p, false);
             return false;
@@ -316,6 +326,11 @@ static bool proc_end(moy_os_proc_t *p) {
     moy_os_free(p->argv);
     moy_os_free(p->env);
     moy_os_free(p->data);
+    if (p->late && p->ch != NULL && p->ch->refused) {
+        // moy_os_unsaved is of the game that stops now, not of this one.
+        moy_os_log_line(p, MOY_LOG_ERR, "its last write was not kept");
+        p->ch->refused = false;
+    }
     ch_free(p->ch);
 #ifdef MOY_OS_UMODE
     moy_rows565_free(p->pid);
@@ -777,6 +792,34 @@ bool moy_os_watch(void) {
     return live;
 }
 
+uint32_t moy_os_late(void) {
+    uint32_t left = 0;
+    for (uint32_t i = 0; i < MOY_OS_PROCS; i++) {
+        moy_os_lock();
+        moy_os_proc_t *p = moy_os_g_proc[i];
+        bool late = p != NULL && p->late;
+        moy_os_unlock();
+        if (!late) {
+            continue;
+        }
+        bool waits = moy_os_live_threads(p) > 0;
+#ifdef MOY_ON_BOARD
+        waits = waits && in_row(p);     // one left in the module's own code is proc_end's to delete
+#endif
+        uint32_t pid = p->pid;
+        int64_t from = moy_now_us();
+        if (waits || !proc_end(p)) {
+            left++;
+            continue;
+        }
+        char line[80];
+        int n = snprintf(line, sizeof line, "ended after all, its memory given back in %d ms",
+                         (int)((moy_now_us() - from) / 1000));
+        moy_log_write(MOY_LOG_INFO, pid, line, (size_t)n);
+    }
+    return left;
+}
+
 uint32_t moy_os_reap(uint32_t *ended, int32_t *codes, uint32_t n) {
     uint32_t got = 0;
     moy_os_proc_t *svc[MOY_OS_PROCS];
@@ -824,6 +867,9 @@ uint32_t moy_os_services_end(void) {
     }
     n = looped(svc, true);
     for (uint32_t i = 0; i < n; i++) {
+        if (svc[i]->late) {
+            continue;                   // its stop's time has run already
+        }
         moy_os_loop_stop(svc[i]);       // its run's end is the Player's to log
         got++;
     }
@@ -834,6 +880,7 @@ uint32_t moy_os_services_end(void) {
 int moy_os_loop_stop(moy_os_proc_t *p) {
     uint32_t pid = p->pid;
     p->hup = 1;
+    moy_os_write_hurry(p);
     if (p->game) {
         moy_screen_slot_close(pid);     // a present waiting answers EINTR
     }
@@ -848,7 +895,9 @@ int moy_os_loop_stop(moy_os_proc_t *p) {
     int code = p->main_done ? p->code : MOY_PROC_KILLED;
     if (p->row) {
         moy_proc_end(p->row, code);
+        p->row = 0;
     }
+    p->reaped = 1;                      // its end is this stop's to report, late or not
     proc_end(p);
     return code;
 }

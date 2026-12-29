@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "moy_files.h"
 #include "moy_fs.h"
 #include "moy_journal.h"
 #include "moy_pmem.h"
@@ -713,9 +714,13 @@ void moy_save_wait(const char *path) {
     moy_mutex_unlock(&s_mu);
     moy_store_vm_stands(0);
     #else
-    (void)path;
     write_steps();
     #endif
+    if (path == NULL) {
+        moy_store_lock();
+        moy_files_settle(NULL);
+        moy_store_unlock();
+    }
 }
 
 void moy_save_stats(moy_save_stats_t *out, int reset) {

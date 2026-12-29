@@ -58,7 +58,9 @@
 //
 // moy_save_wait blocks until no save of `path` (NULL: of any path) is queued
 // or being written: what an exit, a pause or a crash does before it reads the
-// file. Never call it while holding the store's lock: the saver needs it.
+// file. With NULL it waits for the games' own writes on their way too
+// (moy_files_settle): what a restart does. Never call it while holding the
+// store's lock: the saver needs it.
 
 #ifndef MOY_SAVE_H
 #define MOY_SAVE_H

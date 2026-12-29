@@ -66,9 +66,10 @@
 //
 // ENDING. A row's wait is sliced, so a thread inside a row notices the end
 // within MOY_OS_SLICE_US and leaves; a thread in the module's own code is
-// deleted (a board) where it stands. A host cannot delete a thread: one that
-// will not reach a row in MOY_OS_REAP_US is left running and its process
-// record with it (moy_os_stats' `leaked`).
+// deleted (a board) where it stands. A thread past MOY_OS_REAP_US, a write a
+// slow card still holds or a host's in the module's own code, is left running
+// and its process's memory with it (moy_os_stats' `leaked`); once it is gone
+// the console's frame ends the process (moy_os_late).
 
 #ifndef MOY_OS_H
 #define MOY_OS_H
@@ -384,6 +385,9 @@ bool moy_os_watch(void);
 // swept. Its exit status (137 when main ran out of time), or -1 for no such
 // service.
 int moy_os_stop(uint32_t pid);
+// The processes left running whose last thread has gone since, ended (the
+// VM's task's alone, as every end is); how many still run on.
+uint32_t moy_os_late(void);
 // Every service stopped as moy_os_stop stops one, its exit logged, and every
 // game: a soft reset, whose next VM has no record to take them back by (a VM
 // stop keeps them, docs/os_2026-11/processes.md section 5). How many it stopped.
@@ -416,7 +420,7 @@ typedef struct {
     uint32_t started;           // processes
     uint32_t swept;             // registrations swept at a process's end
     uint32_t killed;            // threads deleted where they stood
-    uint32_t leaked;            // processes left running (a host thread that would not end)
+    uint32_t leaked;            // processes left running for a thread that would not end in time
 } moy_os_stats_t;
 void moy_os_stats(moy_os_stats_t *out);
 // Whether a game that ended since the last call left a file its storage

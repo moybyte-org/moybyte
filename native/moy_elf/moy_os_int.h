@@ -126,6 +126,10 @@ typedef struct {
     uint8_t detached;
     uint8_t joined;
     volatile int in_row;
+#ifdef MOY_ON_BOARD
+    uint8_t calm;               // its write runs at the idle priority (moy_os.c, THE WRITE OFF THE FRAME)
+    UBaseType_t prio;           // what it goes back to
+#endif
     int err;
     int *errp;                  // where errno is: err, or a U-mode thread's own slot
 #ifdef MOY_OS_UMODE
@@ -184,6 +188,7 @@ typedef struct {
     moy_os_snd_fn snd;          // the stream's sink, NULL for none
     int snd_s;                  // the stream the sink writes (moy_audio_snd.h)
     struct moycore_files *files;
+    bool over;                  // its run is over (late): a hop still to come asks nothing of `files`
     bool refused;               // its last write: the storage took none of it
 } game_ch_t;
 
@@ -250,6 +255,7 @@ struct moy_os_proc {
     volatile uint8_t here;      // threads in a row answered here (the store's work)
     uint8_t struck;             // aborted strikes the watchdog charged the wake running
     uint8_t reaped;             // its end reported (moy_os_reap)
+    uint8_t late;               // left running past its end (moy_os_late)
     uint32_t cpu_us;            // its wakes' cost, summed (wrapping)
     sem_t_ stopped;
     // what it holds
@@ -335,6 +341,8 @@ thr_t *moy_os_enter(void);
 // Whether `p`'s event descriptor has hung up: its stop asked, or, a service's
 // or a game's, its queue closed under it (nothing will wake it again).
 bool moy_os_evq_over(const moy_os_proc_t *p);
+// Its writes on their way at their threads' own priority: `p` is being stopped (moy_os.c, THE WRITE OFF THE FRAME).
+void moy_os_write_hurry(moy_os_proc_t *p);
 long moy_os_evq_read(moy_os_proc_t *p, void *buf, size_t n);
 long moy_os_fcall(thr_t *t, fcall_t *c);
 int moy_os_fd_owned(moy_os_proc_t *p, int fd);
