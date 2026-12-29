@@ -1355,8 +1355,20 @@ def kmem_metrics(read):
                                  LOWER, n=1, gated=False),
             "kpool high": metric(None if pool is None else pool[0] / 1024.0, "KiB",
                                  LOWER, n=1, gated=False),
+            "kpool high less ring": metric(
+                pool[3] / 1024.0 if pool is not None and len(pool) > 3 else None, "KiB",
+                LOWER, n=1, gated=False),
             "kpool misses": metric(None if pool is None else pool[1], "count",
                                    LOWER, n=1, gated=False)}
+
+
+def kpool_spare(metrics):
+    """(peak, the most it may be) of the pool in KiB: its high water over the
+    session, less THE CABLE'S RING (native/moy_kernel/moy_kernel.h), and its
+    size with a fifth of the peak to spare; None where either was not read."""
+    peak, size = ((metrics.get(k) or {}).get("value")
+                  for k in ("kpool high less ring", "kpool size"))
+    return None if peak is None or size is None else (peak, size / 1.2)
 
 
 def census(sites, names):

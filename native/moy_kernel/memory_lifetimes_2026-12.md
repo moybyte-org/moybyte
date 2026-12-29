@@ -183,7 +183,9 @@ high end was the one shield against unowned blocks made during a run.
 **G3, on glass: three exact assertions, no band** (`tests/glass/test_perf.py`;
 the Zeros' in `tests/glass/test_web.py`):
 
-1. **The region takes every block**: `moy_kernel.kpool()`'s misses are 0.
+1. **The region takes every block**: `moy_kernel.kpool()`'s misses are 0, and
+   its high water less the cable's ring (`native/moy_kernel/moy_kernel.h`)
+   leaves a fifth to spare.
 2. **Nothing of a run survives it**: at a quiescent desk with no run alive,
    PROCS, ELF and LANES hold 0 bytes; from phase 1b, no `RUN` or `BRIEF` block
    made after the mark is alive either, listed by site.

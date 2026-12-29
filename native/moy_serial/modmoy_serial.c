@@ -42,6 +42,7 @@
 
 #if MOY_SERIAL_RING && defined(MOY_SERIAL_RING_BYTES)
 #include "esp_heap_caps.h"
+#include "moy_kernel.h"
 // A board that defines MOY_SERIAL_RING_BYTES gets a stdin ring that big, in
 // PSRAM, from its first `readinto` on. The port's ring is 260 bytes, so a USB
 // host whose next window is already on its way stalls at 260 bytes for as
@@ -59,9 +60,15 @@ static void moy_serial_grow(void) {
     if (stdin_ringbuf.size >= MOY_SERIAL_RING_BYTES) {
         return;
     }
+    size_t size, high;
+    uint32_t misses;
+    bool pool = moy_kpool_stats(&size, &high, &misses);
     uint8_t *ring = moy_kalloc(MOY_SERIAL_RING_BYTES, MOY_LIFE_BOARD, MOY_KMEM_PSRAM);
     if (ring == NULL) {
         return;
+    }
+    if (pool && moy_kpool_size(ring) != 0u) {
+        moy_kpool_ring(high, MOY_SERIAL_RING_BYTES);
     }
     // The RX ISR is installed on this core, so masking it here is enough to
     // move the ring under it, bytes already in it included.

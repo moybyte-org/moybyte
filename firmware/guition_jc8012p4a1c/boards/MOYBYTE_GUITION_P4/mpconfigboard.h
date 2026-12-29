@@ -230,5 +230,7 @@
 
 // THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
 // above the 512 KiB a full suite filled on the Waveshare P4, where the share
-// formula's size refused blocks (#456).
+// formula's size refused blocks (#456). A high water is read less the 32 KB
+// stdin ring the first push over the cable makes and keeps (moy_kernel.h, THE
+// CABLE'S RING).
 #define MOY_KPOOL_REGION                    (1024u * 1024u)
