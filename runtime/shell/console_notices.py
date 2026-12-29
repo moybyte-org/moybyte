@@ -20,6 +20,7 @@ import chrome_ops as _ch
 import ui_draw as _ui_draw
 import layout_base as _lb
 import app_perms as _perms
+import cart_uses as _uses
 from notifications import NOTES as _NOTES
 import devices as _devices
 import scheduler as _scheduler
@@ -740,7 +741,7 @@ class Notices:
 
     def open_beside(self, c):
         """Cart `c` opened with the run in front put aside, not replaced."""
-        if not self.ws.procs.front_runs(c):
+        if not _uses.used(c) and not self.ws.procs.front_runs(c):
             self.put_aside()
         self.ws.open(c)
 
