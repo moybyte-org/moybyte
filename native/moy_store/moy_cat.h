@@ -88,6 +88,7 @@ typedef struct {
     int graduated;
     int glass;                  // a per-glass wallpaper: moybyte.glass is JSON true
     int animates;               // an app drawn every frame: moybyte.animates is JSON true
+    int front;                  // an app that can be the console's front page: moybyte.front is JSON true
     int wasi;                   // a WASI app the Player runs: moybyte.wasi is JSON true
     int read_only;              // a shipped cart the Editor opens read-only: moybyte.read_only is JSON true
     int buttons;                // "buttons": a bit for each optional button the cart

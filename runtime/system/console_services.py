@@ -54,6 +54,7 @@ WEB_LINE = "The console's carts in a browser on your network."
 APP_LINE = "Keeps %s working with its window closed."
 BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 BOARD_UNASKED = "Nobody has said yes to it yet. Turn it on to let it run."
+APP_FAILED = "It is off: it failed twice at the start."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
 BOARD_SSH_LINE = "The board's shell from a computer on your network."
 CONSOLE_LINE = "Runs on the console, whose Settings turn it on and off."
@@ -169,7 +170,8 @@ def listed(ws):
                      "line": CONSOLE_LINE if fixed else (BOARD_LINE if board else APP_LINE) % title,
                      "need": (_sched.NO_MEMORY % title + "." if no
                               else "" if not unasked else APP_UNASKED if not board
-                              else BOARD_UNASKED if not on else ""),
+                              else BOARD_UNASKED if not on else "")
+                     or (APP_FAILED if not on and ws.autorun.failed(_sched.SERVICE, name) else ""),
                      "ram": "" if no else _ram(app) if board else _state(name),
                      "fixed": fixed, "on": bool(on) or fixed})
     return rows
@@ -202,6 +204,7 @@ def turn(ws, sid, on):
     _sched.attach(ws)
     S = _sched.SCHED
     S.set_choice(name, on)
+    ws.autorun.turned(_sched.SERVICE, name)
     S.forgive(name)
     p = S.find(name)
     if on:

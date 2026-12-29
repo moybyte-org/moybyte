@@ -420,6 +420,10 @@ class AppFace:
         if bare != run.barless:
             run.barless = bare
             self.owe()
+        over = ctx is not None and _ui_draw.page_over(ctx)
+        if over != run.page_over:
+            run.page_over = over
+            self.owe()
 
     def still(self):
         """Whether this painted frame may leave the app's page as its last

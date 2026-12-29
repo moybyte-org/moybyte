@@ -353,6 +353,7 @@ import moy_app as _moy_app
 # wallpaper, stops being run -- see runtime/shell/crash_guard.py for why an
 # in-process except cannot do this job.
 from crash_guard import Autorun, CrashGuard, WALLPAPER_KEY
+from front_page import FrontPage
 import app_perms as _app_perms
 import cart_uses as _uses
 import moy_carts as _carts
@@ -463,6 +464,7 @@ from console_input import InputRouter
 from console_home import Everyone, Home, place_of
 from console_text import Text
 from console_osk import Osk
+from hidden_bar import HiddenBar
 from touch_pad import TouchPad
 import game_boot as _game_boot
 from two_fingers import TwoFingers
@@ -703,6 +705,8 @@ class Workstation:
         self.saves = Saves(self)
         self.notices = Notices(self)
         self.osk = Osk(self)
+        self.hidden_bar = HiddenBar(self)
+        self.front_bar = True           # Settings: the bar hidden over a front page
         self.tpad = TouchPad(self)
         self.fingers = TwoFingers(self)
         self.screens = Screens(self)
@@ -1216,6 +1220,7 @@ class Workstation:
                                           changed=lambda aid: _app_perms.regrant(self, aid))
         self.wallpaper_guard = CrashGuard(self.system, key=WALLPAPER_KEY)
         self.autorun = Autorun(self.system)
+        self.front_page = FrontPage(self)     # the app the console starts in
         # Desktop wallpaper (#28): a chosen wallpaper-type cart compiled into its
         # own namespace and run (its _draw, optionally _update) as the BACKDROP each
         # home/settings frame -- the Picotron "wallpaper is a cart" model. The
@@ -1454,6 +1459,8 @@ class Workstation:
         self.play_sheet_layer = _PlaySheetLayer(self)
         self.about_layer = _AboutLayer(self)
         self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
+        self.hidden_bar_layer = L("hidden_bar", "system", draw=self.hidden_bar.draw,
+                                  ptr=self.hidden_bar.pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
         self._keys_in = False       # the keyboard was over the front game, and its rows may be in the picture
@@ -2901,6 +2908,8 @@ class Workstation:
         compact band on the glass (`BarLayer.tool_band`) the frame draws it
         after the composite instead (`_draw_tool_band`). Under a page that has
         the bar off, its rows take the page's ground."""
+        if self.run.whole:
+            return
         if self.run.barless:
             cv = self.sys_canvas
             if self.run.canvas is cv:
@@ -2916,6 +2925,7 @@ class Workstation:
         composited game's top rows: True where it drew."""
         p = self.run.player
         if not p.is_app() or p.cart_error is not None or self.run.app_window_canvas or self.run.barless \
+                or self.run.whole \
                 or not self.wm.top_is_player() or self.bar_layer.tool_band() is None:
             return False
         self.bar_layer.draw_status_strip("tool")
@@ -4182,6 +4192,9 @@ class Workstation:
             self._services_due = False
             self.boot_services()
             self.setup_if_due()
+            self.front_page.boot()
+        if self.front_page.state:
+            self.front_page.frame()
         sp = self.spine
         if sp.release_owed:
             sp.release_closed()       # an app a route left, shown by nothing now
@@ -4350,6 +4363,7 @@ class Workstation:
             if not self._idle_warned:
                 self._idle_warned = True
                 print("Moybyte idle work failed:", _err_text(exc))
+        self.hidden_bar.due()
         need = self._needs_redraw(dt)
         if not need and not self.wm.picture_due():
             # Nothing to paint. Spend the frame bringing a window's buffer up
@@ -4676,9 +4690,17 @@ class Workstation:
         # a queued run can never survive to the next frame's cls().
         self._flush_batches()
         self.wm.lay_picture()       # the moving wallpaper's part, the last write
-        if self._half is not None:
+        # A page that has just opened over a front page, or closed, has another
+        # room than it was drawn in: the glass keeps the page before it for the
+        # frame that lays it out right (hidden_bar.py).
+        held = self.hidden_bar.due()
+        if self._half is not None and not held:
             self._present_half()
-        if sl.phase == 1:
+        if held:
+            drop = getattr(self.sys_canvas, "drop_frame", None)
+            if drop is not None:
+                drop()
+        elif sl.phase == 1:
             sl.capture()                # the incoming screen's first frame: the slide's
         elif sl.phase >= 3 or player.face.pan[0]:
             sl.page(player, player.face.pan)    # an app's page and the one beside it
@@ -4689,7 +4711,9 @@ class Workstation:
         # is unconditional + identical either way; the timing is two cheap ticks
         # calls gated on perf_hud OR perf_capture (device diag sampling), so the
         # render path itself is unchanged.
-        if _perf:
+        if held:
+            self.request_frame()
+        elif _perf:
             self.perf._frame_perf_end(_frame_t0)
         else:
             self.comp.flush()

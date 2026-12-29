@@ -110,6 +110,10 @@ const moy_crash_rec_t *moy_kernel_take_crash(void);
 // The same record while nobody has taken it.
 const moy_crash_rec_t *moy_kernel_fresh_crash(void);
 
+// An update in its first starts, which has not confirmed itself: a restart is
+// the bootloader's word to go back.
+bool moy_kernel_unconfirmed(void);
+
 // Somebody opened a cart or an app: a crash from here on is not the boot's
 // own doing. And the wallpaper cart the desk runs, NULL for none (moy_crash.h,
 // WHAT THE BOOT STARTS BY ITSELF).

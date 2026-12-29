@@ -26,6 +26,8 @@ from chrome import _ticks_ms, _ticks_us, _ticks_diff
 from input_policy import LONG_PRESS_MS
 import ui_draw as _ui_draw
 
+_NOWHERE = (-1, -1, False, False)       # the game pointer of a press no page sees
+
 # the letters whose Ctrl chord the T-Deck's Mic makes inside text, and a board's Super anywhere
 _MIC_CTRL = tuple(ord(c) for c in "zyxcva")
 _SUPER_CTRL = tuple(ord(c) for c in "cvxzaf")
@@ -434,6 +436,14 @@ class InputRouter:
             if _perf:
                 ws._pf_ptr[0] = _ticks_diff(_ticks_us(), _pt0)
             return
+        # A press that began on the glass's top edge, over a page whose bar is hidden.
+        if ws.hidden_bar.edge(p):
+            ws.input.game_pointer = _NOWHERE
+            ws._ptr_was_down = p.down
+            ws._ptr_last_x = px
+            ws._ptr_last_y = py
+            return
+        click = p.click                 # (a drag that took the bar away begins on the page here)
         # A press held on a bar row's strip of tabs (`BarZone.strip`) is the
         # bar's to its release: its drag scrolls the tabs.
         if ws.bar_layer.zone_held(px, py, click, p.down):

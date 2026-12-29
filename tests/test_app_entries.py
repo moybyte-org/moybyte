@@ -531,6 +531,24 @@ def test_a_copy_of_a_junior_starter_opens_in_junior_with_its_challenges(tmp_path
     assert moy_carts.junior_of(dup["path"]) == moy_carts.junior_of(src) != {}
 
 
+def test_an_app_that_can_be_the_front_page_says_so_in_the_list_and_in_a_copy(tmp_path):
+    """`front` is the word itself, JSON true: anything else in its place is
+    no front page."""
+    from runtime import moy_carts
+    for i, (said, reads) in enumerate((("true", True), ("false", None), ("1", None),
+                                       ('"true"', None), (None, None))):
+        d = tmp_path / ("a.p%d.moy" % i)
+        d.mkdir()
+        (d / "main.py").write_text("def _draw():\n    cls(0)\n")
+        (d / "manifest.json").write_text('{"title": "P", "main": "main.py", "id": "a.p%d", '
+                                         '"moybyte": {"type": "app"%s}}'
+                                         % (i, "" if said is None else ', "front": ' + said))
+        cart = moy_carts.load(str(d))
+        assert cart.get("front") is reads, said
+        dup = moy_carts.duplicate(cart, str(tmp_path))
+        assert moy_carts.load(dup["path"]).get("front") is reads, said
+
+
 def test_a_copy_of_a_game_keeps_the_corner_its_touch_pause_stands_in(tmp_path):
     from runtime import moy_carts
     src = os.path.join(ROOT, "system_carts", "moybyte.letter_blitz.moy")

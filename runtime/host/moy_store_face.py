@@ -72,6 +72,7 @@ class moy_cat_entry_t(_c.Structure):
         ("graduated", _c.c_int),
         ("glass", _c.c_int),
         ("animates", _c.c_int),
+        ("front", _c.c_int),
         ("wasi", _c.c_int),
         ("read_only", _c.c_int),
         ("buttons", _c.c_int),

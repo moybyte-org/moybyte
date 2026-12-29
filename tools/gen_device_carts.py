@@ -423,6 +423,9 @@ def build_carts(system_carts_dir, fixtures=False, lua_key=None):
             cart["achievements"] = vendor(man)["achievements"]
         if vendor(man).get("glass") is True:   # a per-glass wallpaper
             cart["glass"] = True
+        for word in ("animates", "front"):      # drawn every frame; can be the front page
+            if vendor(man).get(word) is True:
+                cart[word] = True
         if vendor(man).get("read_only") is True:   # the Editor opens it read-only
             cart["read_only"] = True
         if "pictures" in vendor(man):           # a picture wallpaper

@@ -1081,6 +1081,9 @@ class BarLayer:
         if where == "tool" and self.ws.run.app_window_canvas:
             wh = self.ws.app_window_size()       # a window's: its title strip is the bar
             return self._kept_rect(0, 0, wh[0], wh[1])
+        if where == "tool" and self.ws.run.whole:
+            cv = self.ws.sys_canvas
+            return self._kept_rect(0, 0, cv.w, cv.h)
         if self.zone_is_game(where):
             cv = self._bar_canvas(where, True)
             of = bars_in_force()

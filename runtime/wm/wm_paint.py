@@ -426,8 +426,11 @@ class WindowPaint:
     def app_surface(self):
         """(w, h) of the canvas a window-bound app cart draws on
         (`CanvasBinding._bind_window_canvas`): the desk's work area, so its
-        window shows any size of it with no new pixels."""
+        window shows any size of it with no new pixels; a front page's
+        (hidden_bar.py) the bar's rows too."""
         _dx, _dy, dw, dh = self.desk_rect()
+        if self.ws.hidden_bar.may(self.ws.run):
+            dh = max(dh, self.root_canvas.h)
         return (dw, dh)
 
     def _served_key(self):

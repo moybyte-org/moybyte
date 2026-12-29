@@ -271,7 +271,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
-                 "modules", "world", "pause", "screen", "saver")
+                 "modules", "world", "pause", "front", "screen", "saver")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level

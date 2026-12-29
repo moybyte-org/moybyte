@@ -204,6 +204,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `permissions` | what the app may reach: §6's names | §6 |
 | `required` | permissions it cannot run without: absent, its launch is refused by name | §6 |
 | `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise. In a picture wallpaper that moves: its code draws sprites over the picture | §3; `docs/theme_and_shell_2026-11.md` §3.9 |
+| `front` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
@@ -412,6 +413,14 @@ the page's own top left corner. The page lies where it does under a bar
 the page under it, or with one that opens over it, and an app in a desk window
 keeps its title. The page says itself how a person leaves it, since the bar's
 own way is not in sight.
+
+**A front page.** An app a console can stand showing, a home panel or a clock,
+says so in its manifest: `"moybyte": {"front": true}` (level 30). At full screen
+its first page and the pages beside it then have the whole glass
+(`content_rect()` is the canvas), and the console's bar comes over them with a
+swipe down from the top edge (`docs/shell_ux_v1.md` §5). A page pushed over them
+is laid out under the bar. The person can keep the bar in Settings, so a page
+reads its room and never assumes it.
 
 **Pages built once.** A page is a function that describes nodes and reads
 no state. Python's root page is the function named `build`, and a page opens

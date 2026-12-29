@@ -722,6 +722,8 @@ SYSTEM_KEYS = {
     "crisp_pixels": _HERE,
     "pad_top": _HERE,
     "own_start": _HERE,
+    "front_bar": _HERE,
+    "front_bar_told": _HERE,    # it has said how the hidden bar comes back
     "diag_live": _HERE,
     "diag_sd": _HERE,
     "usb_pad": _HERE,       # this console's USB port; never kept, every start OFF
@@ -731,9 +733,11 @@ SYSTEM_KEYS = {
     "app_guard": _HERE,
     "wallpaper_guard": _HERE,
     "autorun_guard": _HERE,
+    "autorun_off": _HERE,
     "service_restart": _HERE,
     "scripts": _HERE,        # the scripts its person let run (app_perms.SCRIPTS)
     "win_full": _HERE,
+    "front_app": _HERE,      # what this console starts in (runtime/shell/front_page.py)
     "tz": _HERE,
     "ota_channel": _GUARD,
     "ntp_server": _GUARD,

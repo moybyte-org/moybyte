@@ -1,3 +1,10 @@
+# Map (grep -n a name to jump there):
+#   rows_read           what each row says, and which rows this console has
+#   _front              ...the front page's
+#   _kids               the kids desk's rows
+#   _act                what a row's answer calls
+#   rows_page           the rows themselves, by group
+#   RowsPage            the page's host in `SettingsLayer`
 """Settings' rows page as a `uitree` build, which `SettingsLayer` hosts on
 its rows' host (`RowsPage`): the captioned groups of rows, a row for each
 setting this board has, then About.
@@ -29,6 +36,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "pad_top", "own_start", "show_fps")
+FRONT = ("front_bar",)
 GENERAL = ("usb_pad", "boot_anim", "phone_keys", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
@@ -38,6 +46,7 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 # the rows a console adds or lacks, by the row key `_settings_rows()` names them with
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
         "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen", "computers")
+FRONT_FAILED = "%s is off: it failed twice at the start."
 SCREENS = ("portrait", "landscape")
 
 s = ui.state(
@@ -59,6 +68,10 @@ s = ui.state(
     layouts=ui.model(key="v", v="", word=""),
     layout_theme=ui.row_of("layouts"),
     home_style=ui.enum(*HOMES, init="theme"),
+    fronts=ui.model(key="v", v="", word=""),
+    front=ui.row_of("fronts"),
+    front_off="",               # why the page last picked is off
+    has_front=False, has_start_in=False,        # an app that can be the front page; what the console starts in
     screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
     pad_side=ui.enum("beside", "top", init="beside"),
     pad_over=ui.enum("off", "top", init="off"), pad_fills=False,    # where a game fills the glass
@@ -233,6 +246,7 @@ def rows_read(sl, page):
     # Projects window draws the console home's design whatever the style),
     # nor the kids desk's (its own arrangement, `Home.set_home_arrangement`)
     got["has_home_style"] = getattr(ws.wm, "mode", None) != "desktop" and not ws.who.arrangement
+    _front(ws, kept, got, last)
     got["screen_moved"] = False
     if got["has_screen"]:
         now, nxt = ws.toggles.screen()
@@ -271,6 +285,29 @@ def rows_read(sl, page):
     if kept.get("about") is not sl._about:
         kept["about"] = sl._about
         _model(got, last, "about", tuple((("label", k), ("value", v)) for k, v in sl._about))
+
+
+def _front(ws, kept, got, last):
+    """The front page's rows: the home, and each app that can be it."""
+    fp = ws.front_page
+    carts, pick = ws.carts, fp.picked()
+    key, off = kept.get("front"), ws.autorun.failed_front() if pick is None else None
+    if key is None or key[0] != carts.gen or key[1] != carts.titled or key[2] != pick or key[3] != off:
+        kept["front"] = (carts.gen, carts.titled, pick, off)
+        kept["front_off"] = "" if off is None else FRONT_FAILED % next(
+            (c.get("title") for c in fp.choices() if c["id"][:23] == off), off.split(".", 1)[-1])
+        vals = [("", "Desk" if hasattr(ws.wm, "windows") else "Home")]
+        vals += [(c["id"], str(c.get("title") or c["id"])) for c in fp.choices()]
+        kept["fronts"] = len(vals) > 1
+        if pick is not None and pick not in [v for v, _w in vals]:
+            vals.append((pick, pick.split(".", 1)[-1]))     # not here (any more)
+        _model(got, last, "fronts", tuple((("v", v), ("word", w)) for v, w in vals))
+        kept["front_pick"] = pick or ""
+        kept["starts"] = len(vals) > 1
+    got["has_front"] = kept["fronts"] and ws.who.front_page
+    got["has_start_in"] = kept["starts"] and ws.who.front_page and fp.offered()
+    got["front"] = kept["front_pick"]
+    got["front_off"] = kept["front_off"]
 
 
 def rows_opened():
@@ -332,6 +369,10 @@ def home_set():
     look = uitree_app.env().ws.look
     pick = look.home_style()
     look.cycle_home_style(HOMES.index(s.home_style) - (0 if pick is None else HOMES.index(pick)))
+
+
+def front_set():
+    uitree_app.env().ws.front_page.pick(s.front or None)
 
 
 def pad_side_set():
@@ -428,6 +469,7 @@ ui.hook("font_set", font_set)
 ui.hook("zoom_set", zoom_set)
 ui.hook("layout_set", layout_set)
 ui.hook("home_set", home_set)
+ui.hook("front_set", front_set)
 ui.hook("pad_side_set", pad_side_set)
 ui.hook("pad_over_set", pad_over_set)
 ui.hook("screen_set", screen_set)
@@ -499,6 +541,11 @@ def rows_page():
                         ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
                     if name == "use_card":
                         ui.info("", NEXT_START, shown="has_use_card")
+        with ui.group("Front page", shown="has_front || has_start_in"):
+            ui.seg("Start in", "front", text="{.word}", look="cycle", on="front_set",
+                   shown="has_start_in")
+            ui.info("", "{front_off}", shown="has_start_in && front_off")
+            _toggle_row("front_bar", "Hide the top bar")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):
@@ -535,7 +582,7 @@ def rows_page():
             ui.link("computers", "{pc_word}", shown="has_computers")
         with ui.group("Developer", shown="!kids"):
             for name, label, _verb in TOGGLES:
-                if name not in PLAY and name not in GENERAL:
+                if name not in PLAY + GENERAL + FRONT:
                     _toggle_row(name, label)
             ui.link("crash", "{crash_word}", shown="has_crash")
         with ui.group("About"):

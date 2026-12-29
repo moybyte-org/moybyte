@@ -45,7 +45,7 @@ _VR_HINTS = 16
 # what it does: goes back, pauses, or has Moy's hint
 # (runtime/editors/junior_way.py).
 KEY_KINDS = {"key_back": "back", "key_pause": "pause", "key_moy": "moy"}
-NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back"}
+NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back", "bar": "down"}
 NOTICE_ICONS.update(KEY_KINDS)
 
 
@@ -307,9 +307,13 @@ class Notices:
 
     def left_off(self, title, where):
         """What the console starts by itself, turned off after the crashes it
-        was in (`crash_guard.Autorun`): what, why, and where it is turned on."""
-        self.notice("%s is off after 2 crashes" % title, "Turn it on in %s" % where,
-                    "warn", 15000)
+        was in (`crash_guard.Autorun`): what, why, and where it is turned on. An
+        app that was both a service and the front page is said once, with both."""
+        what, up = "%s is off after 2 crashes" % title, self.ws.notice_up
+        where = "Turn it on in %s" % where
+        if up is not None and up[0] == what:
+            where = "See Settings: %s, %s" % (up[1].rsplit(", ", 1)[-1], where.rsplit(", ", 1)[-1])
+        self.notice(what, where, "warn", 15000)
 
     def announce_update(self):
         """Put the firmware-update verdict on the desktop (#53).
@@ -361,6 +365,7 @@ class Notices:
         leaves it. True when it said something."""
         if not left or not self.ws.who.restores:
             return False
+        self.ws.front_page.held = True
         self.notice("A restore stopped midway", "Go on in Settings, Backups.", "warn", 15000)
         return True
 
@@ -795,7 +800,7 @@ class Notices:
         desk = _desk_class()
         wm = ws.wm
         game = (wm.top_is_player() and getattr(wm, "mode", None) != "desktop"
-                and not ws.running_cart_shows_bar())
+                and not ws.running_cart_shows_bar()) or ws.hidden_bar.covers()
         return (8 if desk else 6 * lay.fs) if game else lay.cy + (12 if desk else 6 * lay.fs)
 
     def _draw_note(self):
@@ -821,7 +826,7 @@ class Notices:
     def bar_up(self):
         """Whether a bar stands on the glass, whose status items show."""
         ws = self.ws
-        return ws.router.bar_where() is not None or ws.running_cart_shows_bar()
+        return (ws.router.bar_where() is not None or ws.running_cart_shows_bar()) and not ws.hidden_bar.covers()
 
     def _draw_remote(self):
         """The remote mark while a computer is signed in over SSH and no bar

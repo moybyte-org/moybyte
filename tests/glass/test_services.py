@@ -8,6 +8,7 @@
 #   a_lease_runs_a_driver_and_a_crash_leaves_it_safe  a leased driver
 #   stale_handle_is_refused_loudly                a handle that outlived its thing
 #   a_service_that_faults_the_board_is_turned_off  the crash guard: two crashes, then off
+#   the_console_starts_in_the_app_picked          Settings' "Start in", and the ways out of it
 """Services and the scheduler, the kernel's leases and handles: the shell
 with the VM down, the event rings, a runaway service, Lua services and an
 app's every-tick beside Python's, an alarm, a GPIO lease and a leased
@@ -616,6 +617,130 @@ def a_service_that_faults_the_board_is_turned_off(board, tmp_path):
         board.pyval("[ws.system.%s, ws.system.delete('autorun_guard'), ws.prefs.write_now()] and 1"
                     % ("delete('service_run')" if was is None else "set('service_run', %r)" % was),
                     timeout=30)
+        board.pyexec(NO_CRASH, strict=True)
+        glass.reboot(board)
+
+
+PAGE = "local.glass_page"
+PAGE_SRC = """import moybyte
+seen = [0]
+
+
+def _update(dt):
+    seen[0] += 1
+
+
+def _draw():
+    cls(3)
+"""
+# Its fault comes past the ledger's three frames, once the check has the port.
+PAGE_FAULT = PAGE_SRC + """
+
+def fault():
+    __import__("moy_crash").panic("fault")
+
+
+moybyte.after(25000, fault)
+"""
+PAGE_HANG = PAGE_SRC + """
+
+def hang():
+    while True:
+        pass
+
+
+moybyte.after(8000, hang)
+"""
+
+
+def _page_up(board, timeout=60.0):
+    """The app of the check in front, by itself, at full screen."""
+    import time
+    end = time.monotonic() + timeout
+    while True:
+        got = board.pyval("((ws.cart or {}).get('id'), ws.wm.top_is('desktop'), "
+                          "ws.run.player.cart_error, getattr(ws.wm, 'windows', {}).get('desktop') is None "
+                          "or ws.wm.windows['desktop'].full())", strict=True)
+        if got[0] == PAGE and got[1]:
+            assert got[2] is None and got[3], got
+            return
+        assert time.monotonic() < end, got
+        time.sleep(0.5)
+
+
+def _at_home(board):
+    """What the home says after a start that opened nothing."""
+    import time
+    end = time.monotonic() + 30
+    while board.pyval("ws.front_page.state or ws._services_due", strict=True):
+        assert time.monotonic() < end, "the start never decided"
+        time.sleep(0.5)
+    assert board.pyval("ws.home.bare() and ws.cart is None", strict=True) is True
+    return board.pyval("ws.notice_up", strict=True)
+
+
+def the_console_starts_in_the_app_picked(board, tmp_path):
+    """Settings' "Start in" on glass (runtime/shell/front_page.py): the app
+    picked opens by itself after a restart, at full screen, and closing it
+    leads to the home. One that faults the board in its first minute, then
+    hangs it at the next start, is two strikes by the kernel's record: the
+    start after them stays in the home and says which app it was. Picked again
+    and then deleted, the home says that. Called from the file of one S3 and one P4
+    (tests/glass/boards)."""
+    import json
+    import time
+    d = tmp_path / PAGE
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({
+        "format": "moy-1", "title": "Glass Page", "id": PAGE, "runtime": "python",
+        "main": "main.py", "moybyte": {"type": "app", "front": True, "permissions": []}}))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    row = "ws.system.get('autorun_guard')"
+    strikes = "(%s or {}).get('front:%s')" % (row, PAGE[:23])
+    was = board.pyval("ws.system.get('front_app')", strict=True)
+
+    def push(src):
+        (d / "main.py").write_text(src)
+        _push_folder(board, board.board_dir, str(d), "%s/%s.moy" % (root, PAGE))
+        board.pyval(RESCAN, timeout=60)
+
+    def pick():
+        board.pyval("(ws.front_page.pick(%r), ws.prefs.write_now()) and 1" % PAGE, strict=True)
+
+    try:
+        push(PAGE_SRC)
+        assert board.pyval("[c['id'] for c in ws.front_page.choices()].count(%r)" % PAGE, strict=True) == 1
+        pick()
+        board.pyexec(NO_CRASH, strict=True)
+        glass.reboot(board, window=True)
+        _page_up(board)
+        assert board.pyval(row, strict=True) is None
+        board.pyval("ws.spine.exit_to_caller()", strict=True)
+        time.sleep(1.0)
+        assert board.pyval("ws.home.bare()", strict=True) is True
+
+        push(PAGE_FAULT)
+        glass.reboot(board, window=True)
+        _page_up(board)
+        push(PAGE_HANG)                         # what the next start finds
+        rec = _booted_again(board)
+        assert rec["id"] == PAGE and rec["alone"] and rec["kind"] == "fault", rec
+        assert board.pyval(strikes, strict=True) == 1
+        rec = _booted_again(board, rec)         # opened once more, and it hangs
+        assert rec["id"] == PAGE and rec["alone"] and rec["kind"] == "task_wdt", rec
+        up = _at_home(board)
+        assert up and up[0] == "Glass Page is off after 2 crashes" and "Start in" in up[1], up
+        assert board.pyval("(ws.front_page.picked(), %s)" % row, strict=True) == (None, None)
+
+        pick()
+        board.pyexec("_x = next(c for c in ws.carts.all if c.get('id') == %r)\n"
+                     "ws.carts.delete(_x)\n" % PAGE, strict=True)
+        glass.reboot(board)
+        up = _at_home(board)
+        assert up and "isn't on this console" in up[0] and "Start in" in up[1], up
+    finally:
+        board.pyval("[ws.front_page.pick(%r), ws.system.delete('autorun_guard'), ws.prefs.write_now()] and 1"
+                    % (was,), timeout=30)
         board.pyexec(NO_CRASH, strict=True)
         glass.reboot(board)
 
