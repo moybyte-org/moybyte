@@ -1211,6 +1211,9 @@
   {"test": "tests/glass/test_radio.py::test_a_request_gives_the_radios_memory_back", "board": "guition_s3", "target": "glass:tests/glass/test_radio.py::test_a_request_gives_the_radios_memory_back"},
   {"test": "tests/glass/test_radio.py::test_a_request_gives_the_radios_memory_back", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_a_request_gives_the_radios_memory_back"},
   {"test": "tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself", "board": "guition_p4", "target": "glass:tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself"},
-  {"test": "tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself", "board": "elecrow_p4", "target": "glass:tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself"}
+  {"test": "tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself", "board": "elecrow_p4", "target": "glass:tests/glass/test_radio.py::test_a_requests_radio_rests_and_goes_by_itself"},
+  {"test": "tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync", "board": "p4", "target": "glass:tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync"},
+  {"test": "tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync", "board": "guition_p4", "target": "glass:tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync"},
+  {"test": "tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync", "board": "elecrow_p4", "target": "glass:tests/glass/test_boot.py::test_a_restart_waits_for_the_other_core_s_cache_sync"}
  ]
 }

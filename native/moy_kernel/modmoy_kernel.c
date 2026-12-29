@@ -415,8 +415,12 @@ static mp_obj_t mod_test(mp_obj_t kind) {
         moy_kernel_test_restart(MOY_TEST_HANG);
     } else if (strcmp(k, "lock") == 0) {
         moy_kernel_lock();
+    #if CONFIG_IDF_TARGET_ESP32P4
+    } else if (strcmp(k, "sync") == 0) {
+        moy_kernel_test_sync();
+    #endif
     }
-    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap', 'wake', 'turn', 'hang' or 'lock'"));
+    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap', 'wake', 'turn', 'hang', 'lock' or 'sync'"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 

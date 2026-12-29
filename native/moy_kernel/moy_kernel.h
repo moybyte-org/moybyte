@@ -155,6 +155,8 @@ void moy_kernel_test_restart(int test);
 // second stage resets the chip (moy_crash.h, A RESET WITH NO RECORD).
 void moy_kernel_lock(void);
 void moy_kernel_test_crash(bool abort_not_fault, uint32_t after_us);
+// A P4's restart with the other core amid a cache sync: moy_kernel.test("sync").
+void moy_kernel_test_sync(void);
 
 // kstop: N soft resets of the VM service, counted (the dev channel's word),
 // heapcaps printed before and after each. Test-only, never in a kid's

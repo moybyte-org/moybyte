@@ -12,6 +12,7 @@ import pytest
 
 import board_config
 import glass
+import on_glass
 from glass import needs, check, chaos
 from on_glass import ROOT, _sh, rest_holders, station_up
 
@@ -396,6 +397,19 @@ def card_comes_back(name, there, path=CARDS_SEEN):
         return ("%s had a card on %s and this start found none. Where somebody took it out, "
                 "take `%s` out of %s" % (name, seen[name], name, path))
     return None
+
+
+@needs("console", "esp32p4")
+def test_a_restart_waits_for_the_other_core_s_cache_sync(board):
+    """A restart with the other core writing PSRAM back without a pause, three
+    times: reset inside a cache sync, that core left the restarting one a bus
+    error, a crash record, in five restarts of six
+    (patches/p4_restart_after_the_cache_sync.patch)."""
+    was = board.pyval(on_glass.CRASH, timeout=20)
+    for _ in range(3):
+        glass.reboot(board, by="__import__('moy_kernel').test('sync')")
+        wrong = on_glass.crash_left(was, board.pyval(on_glass.CRASH, timeout=20))
+        assert wrong is None, wrong
 
 
 @needs("console", "sd")

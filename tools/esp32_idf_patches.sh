@@ -80,11 +80,19 @@ moybyte_patch_p4_coredump_dram() {
 # deadlock recorded resets the chip through the LP watchdog. A whole-system
 # reset as the restart (esp_rom_software_reset_system) hung the Waveshare P4
 # silent until EN (2026-12-12).
+# A second patch to the same end of a restart: ESP-IDF resets the other core
+# wherever it stands, and one reset inside a cache sync leaves the cache's
+# registers answering the restarting core with a bus error, a panic. The core
+# is stopped first and the sync let finish (moy_kernel.test("sync") makes one).
 moybyte_patch_p4_restart_system() {
   local f="${IDF_DIR}/components/esp_system/port/soc/esp32p4/system_internal.c"
   if [ -f "${f}" ] && ! grep -q "Moybyte P4: the SDMMC host's internal DMA is an AXI master" "${f}"; then
     echo "== applying P4 restart patch (the SDMMC DMA idled before its reset)"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_restart_idles_the_sdmmc_dma.patch"
+  fi
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the other core stands still" "${f}"; then
+    echo "== applying P4 restart patch (the other core reset outside a cache sync)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_restart_after_the_cache_sync.patch"
   fi
 }
 
