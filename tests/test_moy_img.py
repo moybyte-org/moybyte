@@ -9,11 +9,13 @@ import glob
 import json
 import os
 import random
+import re
 import zlib
 
 import pytest
 
-from runtime import moyimg, native_build
+from runtime import moyimg, native_build, native_parts
+from tools import native_check
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -116,6 +118,21 @@ def test_what_is_not_a_picture_is_refused_as_the_reference_refuses_it():
     ]
     for text in cases:
         _same(text)
+
+
+def test_the_picture_fuzz_runs_clean_under_the_sanitizers():
+    """native/moy_store/fuzz_img.c's seeded texts through the whole reader and
+    the streamed one, built with ASan and UBSan: where both take one they read
+    the same pixels, whatever the stream's source does."""
+    got = native_check.fuzz_seeded("c", seed=1, runs=3000, comp=native_parts.IMG)
+    if got is None:
+        if os.environ.get("CI"):
+            pytest.fail("no C compiler with AddressSanitizer here")
+        pytest.skip("no C compiler with AddressSanitizer here")
+    ok, _secs, out = got
+    assert ok, out[-4000:]
+    m = re.search(r"(\d+) read by both, (\d+) with the size after", out)
+    assert m and int(m.group(1)) > 900 and int(m.group(2)) > 200, out
 
 
 def test_a_buffer_short_of_the_picture_is_named():

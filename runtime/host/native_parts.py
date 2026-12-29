@@ -125,7 +125,17 @@ THEME = Component(
     r"\((mod)?moy_theme\.c\.obj\)$|/(mod)?moy_theme\.c\.obj$",
     ["tests/test_theme_loader.py", "tests/test_theme_store.py"],
     "theme", "theme-", "c")
-COMPONENTS = {"index": INDEX, "spine": SPINE, "fs": FS, "theme": THEME}
+# The picture decoder's two readers (native/moy_store/moy_img.c), over the
+# desktop MicroPython tree's inflater: a fuzz driver and its suite, as the
+# theme loader's.
+IMG = Component(
+    "img", [NATIVE_STORE, NATIVE_SPINE, NATIVE_KERNEL, os.path.join(MPY, "lib", "uzlib")],
+    None, [],
+    ("fuzz_img.c", ["moy_img.c", "moy_json.c", "tinflate.c", "header.c", "adler32.c", "crc32.c"]),
+    r"\((mod)?moy_img\.c\.obj\)$|/(mod)?moy_img\.c\.obj$",
+    ["tests/test_moy_img.py", "tests/test_picture_stream.py"],
+    "img", "img-", "c")
+COMPONENTS = {"index": INDEX, "spine": SPINE, "fs": FS, "theme": THEME, "img": IMG}
 
 
 def host_library(impl="c", sanitize=False, comp=INDEX):
