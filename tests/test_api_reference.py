@@ -297,12 +297,17 @@ def met(self, coin): pass
     assert _wrong(_play(tmp_path, "Examples", 2)) == []
 
 
+# a moving wallpaper's names: tests/test_living_sprites.py runs their examples
+WALLPAPER = r"moybyte\.(depth|hour)\b"
+
+
 def test_an_app_s_examples_run(tmp_path):
     """Under every permission, on a radio with nobody near: a call refused
     by this console (OSError) is not the example's fault."""
     todo = [c for _n, c in _scripts("call", "own")
             if not re.match(r"(\w+ = )?moybyte\.(mic|lora|ble|usb|midi|camera|leds|media|http|lease)\b", c)
-            and "theme." not in c.split("(")[0] and "status_" not in c and "dev_xfer" not in c]
+            and "theme." not in c.split("(")[0] and "status_" not in c and "dev_xfer" not in c
+            and not re.search(WALLPAPER, c)]
     assert len(todo) > 55
     src = ("import moybyte\nfrom array import array\nTODO = %r\n" % (todo,) + RUN +
            "def _init():\n    h = None\n    for code in TODO:\n        _try(code, {'h': H})\n    "

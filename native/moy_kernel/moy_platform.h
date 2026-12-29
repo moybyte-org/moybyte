@@ -104,6 +104,18 @@ static inline int64_t moy_now_us(void) {
 #endif
 #endif
 
+#ifdef MOY_ON_BOARD
+// Whether the `n` bytes at `p` are the running image's own read-only data,
+// there until the reset. The address window it is in is no answer: a mapped
+// partition (a cart's pages, a program) is in it for as long as its map, and
+// on an S3 all of PSRAM is.
+extern const char _rodata_start[], _rodata_end[];
+static inline bool moy_in_image(const void *p, size_t n) {
+    uintptr_t at = (uintptr_t)p, end = (uintptr_t)_rodata_end;
+    return at >= (uintptr_t)_rodata_start && at <= end && n <= end - at;
+}
+#endif
+
 #if defined(MOY_ON_BOARD) || defined(CLOCK_MONOTONIC)
 static inline uint64_t moy_now_ms(void) {
     return (uint64_t)(moy_now_us() / 1000);

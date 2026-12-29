@@ -30,7 +30,7 @@ ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." })
 local STATE = {
     time = "", date = "", date_short = "", none = "",
-    sky_now = "", sky_look = "", sky_today = "", sky_icon = "",
+    sky_now = "", sky_look = "", sky_today = "", words = "", sky_icon = "",
     temps = ui.model { key = "id", id = "", name = "", now = "" },
     players = ui.model { key = "id", id = "", name = "", line = "", volume = "" },
     days = ui.model { key = "id", id = "", day = "", temps = "", line = "", icon = "" },
@@ -82,8 +82,7 @@ end
 STATE.the_room, STATE.the_level, STATE.white = "", "", ui.enum("none", "warm", "mid", "cool", { init = "none" })
 STATE.word = ""                         -- said over a place for a moment
 for i = 1, FIGURES do
-    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"], STATE["t" .. i .. "_brief"] = "", "", "", "", ""
-    STATE["t" .. i .. "_why"] = ""
+    STATE["t" .. i], STATE["t" .. i .. "_note"] = "", ""
     STATE["t" .. i .. "_at"] = ui.enum("here", "away", { init = "here" })
 end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
@@ -182,6 +181,7 @@ function show_scene()
     scene_is = is
     local data
     data, scene_step = scene:at(head_w, head_h, hour, sky_look, dark, clear)
+    s.words = scene.pale and "pale" or ""            -- on a sky too dark for the theme's own
     ui.pictures.put("scene", { data = data })
     s.scene = ui.image.own("scene")
 end
@@ -292,10 +292,7 @@ local function heard(it)
     if it.kind == "lamp" then return lights.heard(it) end
     for i, room in ipairs(have.rooms) do
         if i <= FIGURES and (room.temp == it.id or room.damp == it.id) then
-            local note = note_of(room)
-            s["t" .. i .. "_note"], s["t" .. i .. "_sub"] = note, note:find("%d") and "Humidity " .. note or note
-            s["t" .. i .. "_brief"] = note:find("%d") and "Damp " .. note or note
-            s["t" .. i .. "_why"] = note:find("%d") and "" or note
+            s["t" .. i .. "_note"] = note_of(room)
         end
         if room.temp == it.id then
             local now = degrees(it.value)
@@ -579,6 +576,7 @@ local function bar(here)
     local at = here == "apps" and 1 or here == "home" and 2 or 3
     local function key(id, props)
         props.kind = "bar"
+        if here == "home" then props.tone = "{words?#fff1e8:}" end
         ui.group("", { size = "large", pad = 0 }, function()
             ui.grid({ cols = 1, rows = 1, gap = 1 }, function() if id then ui.button(id, props) end end)
         end)
@@ -588,13 +586,15 @@ local function bar(here)
         ui.group("", { size = "large", pad = 0 }, function()
             if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
-                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = "value" })
+                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
                 end)
                 return
             end
             ui.split({ dir = "row", sizes = { "1*", 16, 16, 16, "1*" }, gap = 0, pad = 0 }, function()
                 ui.label("", { face = "caption", tag = true })
-                for i = 1, 3 do ui.label("\u{2022}", { align = "center", tone = i ~= at and "dim" or nil }) end
+                for i = 1, 3 do
+                    ui.label("\u{2022}", { align = "center", tone = i ~= at and "dim" or here == "home" and "{words}" or nil })
+                end
                 ui.label("", { face = "caption", tag = true })
             end)
         end)
@@ -1580,7 +1580,7 @@ local function begin(list)
     end
     -- every row in its place before the first answer
     for i, room in ipairs(have.rooms) do
-        if i <= FIGURES then s["t" .. i .. "_room"], s["t" .. i], s["t" .. i .. "_note"] = room.name, "", "" end
+        if i <= FIGURES then s["t" .. i], s["t" .. i .. "_note"] = "", "" end
         if room.temp then heard({ id = room.temp, kind = "temp" }) end
         for _, id in ipairs(room.lamps) do heard({ id = id, kind = "lamp" }) end
     end

@@ -14,7 +14,7 @@ import zlib
 
 import pytest
 
-from runtime import host_app, moyimg, moy_carts
+from runtime import host_app, moyimg, moy_carts, wallpaper
 from runtime.file_widgets import cover_indices
 from runtime.moy_image import load_picture_bake, save_picture_bake
 from runtime.wallpaper import Wallpaper, pick_picture, picture_sizes
@@ -263,7 +263,8 @@ def test_the_next_read_is_the_kept_screen(tmp_path, monkeypatch):
     real = ws.carts_store.cover_image
 
     def cover(*a):
-        calls.append(a)
+        if a[1] is not None:            # (None: its size alone)
+            calls.append(a)
         return real(*a)
     monkeypatch.setattr(ws.carts_store, "cover_image", cover, raising=False)
     wall = Wallpaper(ws, ws.wallpaper._NAMES)
@@ -297,6 +298,29 @@ def test_a_picture_past_the_largest_draws_the_fill(tmp_path, monkeypatch):
     assert ws.wallpaper._pic_pix is None
     # ...once: the answer is kept until the picture changes.
     assert ws.wallpaper._pic_key is not None
+
+
+@pytest.mark.parametrize("glass", [(320, 240), (1024, 600), (800, 1280)])
+@pytest.mark.parametrize("text", [
+    moyimg.encode_moyimg(1280, 1280, bytes(1280 * 1280)),               # larger than any glass
+    '{"format": "moyimg-v1", "w": 4000000000, "h": 2, "data": "eJw="}',
+    '{"format": "moyimg-v1", "w": 800, "h": -1280, "data": "eJw="}',
+    '{"format": "moyimg-v1", "w": 800,', ""])
+def test_no_memory_is_taken_for_what_is_refused(tmp_path, monkeypatch, glass, text):
+    ws, _pix, pkg = _desk(tmp_path, glass, monkeypatch)
+    (pkg / "desk.moyimg").write_text(text)
+    taken = []
+    monkeypatch.setattr(wallpaper._mem, "buf", taken.append)
+    assert not ws.wallpaper.draw_picture(ws.sys_canvas)
+    assert taken == [] and ws.wallpaper._pic_pix is None
+
+
+def test_a_picture_of_an_upright_glass_is_drawn_there_alone(tmp_path, monkeypatch):
+    for size, drawn in (((800, 1280), True), ((320, 240), False), ((1024, 600), False)):
+        ws, pix, _pkg = _desk(tmp_path / ("%dx%d" % size), size, monkeypatch, w=800, h=1280)
+        assert ws.wallpaper.draw_picture(ws.sys_canvas) == drawn
+        if drawn:
+            assert bytes(ws.wallpaper._pic_pix) == bytes(pix)
 
 
 def test_a_package_file_is_read_at_its_own_size(tmp_path):
@@ -363,6 +387,20 @@ def test_a_glass_takes_its_own_size_else_the_next_larger_else_the_largest():
     assert pick_picture(sizes, 1280, 720) == "xl"
     assert pick_picture(sizes, 1920, 1080) == "xl"
     assert pick_picture(sizes, 330, 100) == "m"
+
+
+def test_whole_squares_cover_where_they_lose_less_than_one():
+    """A picture a little too large for its scale keeps square pixels, and is picked for that; one
+    that lies goes on a screen that lies."""
+    sizes = picture_sizes({"342x200": "side", "320x200": "wide", "200x342": "up", "200x320": "tall"})
+    want = {(1024, 600): "side", (600, 1024): "up", (1280, 800): "wide", (800, 1280): "tall",
+            (320, 240): "side", (480, 320): "side", (320, 480): "up"}
+    assert {wh: pick_picture(sizes, *wh) for wh in want} == want
+    pix = _art(342, 200)
+    ok, got = _both(_blob(342, 200, pix), 1024, 600)
+    assert ok and bytes(got) == bytes(cover_indices(pix, 342, 200, 1024, 600))
+    for y in (0, 299, 599):
+        assert bytes(got[y * 1024:][:1024]) == bytes(pix[y // 3 * 342 + (x + 1) // 3] for x in range(1024))
 
 
 def _picture_cart(root, pictures, images):

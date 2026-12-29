@@ -210,6 +210,8 @@ def test_every_packed_icon_and_face_inflates_on_micropython(tmp_path):
     (tmp_path / "fonts_data.py").write_text(src)
     want = {n: fontset.icon_file(n) for n in ns["ICONS_Z"]}
     faces = {n + ".fnt": fontset.file(n + ".fnt") for n in ns["FACES"]}
+    whole = [n for n, b in ns["FACES"].items() if b[:4] == b"MFNT"]
+    assert whole and all(len(faces[n + ".fnt"]) >= make_font.WHOLE for n in whole)
     (tmp_path / "want_icons.py").write_text("W = %r\nF = %r\n" % (want, faces))
     script = tmp_path / "inflate.py"
     script.write_text(

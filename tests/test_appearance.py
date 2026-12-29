@@ -517,8 +517,10 @@ def test_a_change_that_finds_no_memory_leaves_the_look_and_says_so(tmp_path, mon
         ws.look.change("tint", "plum")
         ws.look.tick(0.1)
         assert dict(ws.look.live.tokens) == was
-    assert len(said) == 1 and ws.look.theme_note == (CUSTOM, 7)
-    ws.look.change("tint", "sand")
+        ws.look.change("tint", "sand")
+        ws.look.tick(0.1)
+    assert len(said) == 2 and ws.look.theme_note == (CUSTOM, 7)
+    ws.look.change("tint", "plum")
     _settle(ws)
     assert ws.look.theme_name == CUSTOM and dict(ws.look.live.tokens) != was
 
@@ -855,6 +857,39 @@ def test_a_file_over_the_cap_as_typed_is_written_minified(tmp_path):
     assert len(saved) <= _THEME_BYTES and json.loads(saved) == d
 
 
+@pytest.mark.parametrize("name", THEME_NAMES)
+def test_every_built_in_theme_opens_whole_saves_and_loads_again(tmp_path, name):
+    """However long its theme.json is laid out, no end of it is cut."""
+    import json
+    from runtime import text_modes as modes
+    ws = build_ws(tmp_path)
+    ws.look.set_theme(name)
+    ed = _edit(ws)
+    whole = _package(ws)
+    assert json.loads(ed.text()) == whole and len(ed.text()) <= ws.look.max_chars
+    mode = "dark" if "dark" in whole["colors"] else "light"
+    whole["colors"][mode]["accent"] = "#2468ac"
+    ed.set_text(modes.pretty(modes.JSON, json.dumps(whole), ws.look.max_chars))
+    ed.doc.ed.dirty = True
+    ws.editor_app.close_theme()                  # an exit's hard save
+    ws.frame(1 / 30)
+    assert _package(ws) == whole
+    again = build_ws(tmp_path)
+    assert again.look.theme_name == CUSTOM and ui_draw.theme_installed() == CUSTOM
+
+
+def test_a_layout_past_the_cap_is_tighter_and_never_cut():
+    import json
+    from runtime import text_modes as modes
+    doc = {"a": [[1, 2, 3]] * 40, "b": {"c": "d"}}
+    text = json.dumps(doc)
+    wide = modes.pretty(modes.JSON, text)
+    assert wide == json.dumps(doc, indent=2) == modes.pretty(modes.JSON, text, len(wide))
+    tight = modes.pretty(modes.JSON, text, len(wide) - 1)
+    assert json.loads(tight) == doc and "[1, 2, 3],\n" in tight
+    assert modes.pretty(modes.JSON, text, 50) == text
+
+
 def _big(d):
     d["notes"] = "x" * (_THEME_BYTES + 200)
     return d
@@ -877,9 +912,10 @@ def _renamed(d):
     (_renamed, "theme.why_name"),
 ], ids=["bad-json", "over-the-cap", "inherits", "bad-name"])
 def test_a_refused_save_shows_the_note_and_changes_nothing(tmp_path, edit, note):
-    """The soft save refuses and badges; the hard exit writes the text as
-    typed (#154) and still leaves the running look, its `custom` and the
-    manifest as they were."""
+    """The soft save refuses and badges; the hard exit keeps the text as
+    typed beside the last good theme.json, which stays: it is what the next
+    start shows, the next Edit theme… opens the text, and a good save of it
+    is the theme again."""
     import json
     ws = build_ws(tmp_path)
     ws.look.change("accent", _accent(4))
@@ -897,13 +933,57 @@ def test_a_refused_save_shows_the_note_and_changes_nothing(tmp_path, edit, note)
     assert ed.badge() == badge
     ws.frame(1 / 30)
     assert _custom_files(ws) == before
-    assert ed.save() == (True, badge)            # the hard exit writes it
+    assert ed.save() == (True, badge)            # the hard exit keeps it
+    assert ws.notice_up[0] == "Theme unfinished"
     ws.frame(1 / 30)
     after = _custom_files(ws)
-    assert after["theme.json"] == text.encode()
-    assert after["manifest.json"] == before["manifest.json"]
+    assert after.pop("theme.draft") == text.encode() and after == before
     assert ws.theme_colors == colors and ws.look.look_gen == gen
     assert ws.look._cust.theme == held and ui_draw.theme_installed() == CUSTOM
+    ws.editor_app.close_theme()
+
+    again = build_ws(tmp_path)
+    assert again.look.theme_name == CUSTOM and again.theme_colors == colors
+    ed = _edit(again)
+    typed = ed.text()
+    assert typed.strip() and "unfinished" in ed.doc.status()
+    assert typed == text if edit is None else json.loads(typed) == json.loads(text)
+    ed.set_text(held.decode())
+    assert ed.save(soft=True)[0]
+    assert "theme.draft" not in _custom_files(again)
+
+
+def test_an_empty_text_or_a_new_copy_leaves_no_draft(tmp_path):
+    ws = build_ws(tmp_path)
+    ed = _edit(ws)
+    good = _custom_files(ws)["theme.json"]
+    for text, there in (("{", True), (" \n", False), ("{", True)):
+        ed.set_text(text)
+        assert ed.save()[0]
+        files = _custom_files(ws)
+        assert ("theme.draft" in files) == there and files["theme.json"] == good
+    ws.editor_app.close_theme()
+    use_theme(ws, "mint", store=True)
+    _edit(ws)                                    # a copy of another theme
+    assert "theme.draft" not in _custom_files(ws)
+
+
+def test_a_draft_stays_on_its_console():
+    from runtime.carts import moy_pack
+    assert moy_pack.pack_skip("theme.draft", True) and not moy_pack.pack_skip("theme.json", True)
+
+
+def test_no_built_in_theme_is_near_its_limits():
+    """What stands in the image grows with the looks: a theme's file, and
+    what an app is told of its home (`theme.home()`, one block of internal
+    memory on an S3 where there is room)."""
+    import json
+    for name in THEME_NAMES:
+        src = Path(ROOT, "native", "moy_ui", "themes", name + ".json").read_bytes()
+        full = 100 * len(src) // _THEME_BYTES
+        assert full <= 87, "%s fills %d%% of a theme.json" % (name, full)
+        home = 100 * len(ui_draw.theme_home_json(name) or "") // appearance._HOME_BYTES
+        assert home <= 95, "%s fills %d%% of theme.home()'s answer" % (name, home)
 
 
 def test_an_unreadable_pair_is_saved_and_noted(tmp_path):

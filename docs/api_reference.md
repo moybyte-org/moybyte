@@ -336,6 +336,8 @@ What no compiled program has a row for:
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
 | `moybyte.clock_synced()` | whether the network has set the clock since power-on: elsewhere, `moybyte.clock(true)` answers no time until it has | Python | — | 1 | `moybyte.clock_synced()` |
+| `moybyte.hour()` | in a moving wallpaper, the hour its picture is lit for, 0 up to 24 with its part (18.5: half past six in the evening). A setting may hold it at noon or run a day in minutes, so draw by it, and ask `moybyte.clock` for the time itself. Anywhere else it is an error | Python | — | 30 | `dark = moybyte.hour() > 20` |
+| `moybyte.depth(name=None)` | in a moving wallpaper's `_draw`: the sprites after it stand behind whatever of the picture is nearer than `name`, one of its `living.json`'s `depths`; with none, before all of it. A name the picture doesn't have is said once, with those it has. Anywhere else it is an error | Python | — | 30 | `moybyte.depth("sea")` |
 | `moybyte.events(into)` | the input records waiting, into an `array('i')` of `EV_FIELDS` ints each: how many | Python | — | 1 | `moybyte.events(array("i", [0] * 7 * 8))` |
 | `moybyte.source(src)` | the name of the source whose records carry `src`, `None` once it has ended | Python | — | 1 | `moybyte.source(1)` |
 
@@ -756,7 +758,7 @@ app's, the words a word prop takes. In a type the `|` is written "or".
 <!-- names: kind -->
 | kind | is | its props | every prop | in | since | example |
 |---|---|---|---|---|---|---|
-| `label(text)` | a line of text | `face=`, `tone=`, `icon=`, `wrap="word"` with `lines=`, `size="fit"`, `size="text"` (in a placed row, as wide as its text and its icon, in the ui face), `align=`, `scale=`, `w=` | head tpl; `tone` tpl, `icon` tpl, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `size` `"fit"` `"text"`, `wrap` `"cut"` `"word"` `"char"`, `lines` int, `align` `"start"` `"center"` `"end"`, `scale` int, `w` int | all | 1 | `ui.label("{count\|plural press,presses}")` |
+| `label(text)` | a line of text | `face=`, `tone=` (`dim`, `value`, `danger`, or `pale`: white in every theme, over a dark picture), `icon=`, `wrap="word"` with `lines=`, `size="fit"`, `size="text"` (in a placed row, as wide as its text and its icon, in the ui face), `align=`, `scale=`, `w=` | head tpl; `tone` tpl, `icon` tpl, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `size` `"fit"` `"text"`, `wrap` `"cut"` `"word"` `"char"`, `lines` int, `align` `"start"` `"center"` `"end"`, `scale` int, `w` int | all | 1 | `ui.label("{count\|plural press,presses}")` |
 | `info(label, value)` | a label and its value on one row | `icon=`, `tag=` a pill, `signal=` 0 to 4 bars, `tone=` | head tpl; `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl | all | 1 | `ui.info("Version", "1.2")` |
 | `status(text)` | a status line, cut at its `" · "` fields | — | head tpl | all | 1 | `ui.status("WiFi · 80%")` |
 | `rule()` | a divider | — | — | all | 1 | `ui.rule()` |
@@ -894,7 +896,8 @@ console, which `sdk/include/moybyte/game.h` and `cart.h` use for it.
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
 | `moy_term_size(cols, rows)` | the terminal's size in cells | native | — | 1 | `int c, r; moy_term_size(&c, &r);` |
-| `moy_code_publish(code, n)` | makes the code a module wrote ready to run, on a P4 | native | — | 15 | `moy_code_publish(code, n);` |
+| `moy_code_publish(code, n)` | makes the code a module wrote ready to run, on a P4 and an ESP32-S3: `n` bytes from `code` inside one mapping of its own (`mmap`), again after every change. Anything else is -1, `EINVAL`; `ENOTSUP` where the console has none | native | — | 15 | `moy_code_publish(code, n);` |
+| `moy_code_entry(code)` | where code published at `code` runs: `code` itself on a P4, another address on an ESP32-S3, which reads and runs its memory at two. NULL, `EINVAL`, for an address in no mapping of the module's | native | — | 30 | `fn_t *f = (fn_t *)moy_code_entry(code);` |
 | `moy_screen(w, h)` | the size of the screen a game was given; -1, `ENODEV`, in a program without one | WASI, native | — | 1 | `int w, h; moy_screen(&w, &h);` |
 | `moy_present(px, n)` | a whole frame shown, `n` its bytes | WASI, native | — | 1 | `moy_present(frame, sizeof frame);` |
 | `moy_present_lut(px, n, lut, lut_n)` | a frame of indices shown through 256 RGB565 words, from the module's own memory | native | — | 3 | `moy_present_lut(frame, n, lut, sizeof lut);` |

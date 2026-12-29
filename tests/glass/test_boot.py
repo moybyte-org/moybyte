@@ -189,6 +189,8 @@ def an_early_wake_leaves_the_glass_to_the_animation(board, times=5):
                 anim = board.state(keys=("start",))["start"]["anim"]
             assert anim is None or anim["done"], (i, anim)
             played += anim is not None
+            # a band copy the engine never started costs 20 ms (moy_boot_play.c, TURN_LOST_US)
+            assert anim is None or anim["fails"] == 0, (i, anim)
         assert played, "no start of %d played the animation" % times
     finally:
         board.pyexec("__import__('moy_kernel').boot_anim(%r)" % bool(kept), strict=True)

@@ -1247,6 +1247,7 @@ ELSEWHERE = {
     **dict.fromkeys(("moybyte.http", "moybyte.socket", "moybyte.mic", "moybyte.lora", "moybyte.ble", "moybyte.usb",
                      "moybyte.midi", "moybyte.leds", "moybyte.media"), "test_device_objects"),
     "moy_term_size": "test_elf_commands", "moy_code_publish": "glass/test_compiled",
+    "moy_code_entry": "glass/test_compiled",
     "moy_screen": "test_elf_player", "moy_present": "test_elf_player",
     "moy_present_lut": "test_screen_slot", "moy_present_size": "test_sized_frame",
     "moy_rows_convert": "test_elf_commands",

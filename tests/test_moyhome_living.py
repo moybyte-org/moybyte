@@ -160,9 +160,9 @@ def test_the_pages_kept_picture_follows_it(home, monkeypatch):
         assert a[y * cv.w * 2:y * cv.w * 2 + row] == b[y * lay.w * 2:y * lay.w * 2 + row], y
 
 
-def test_rain_stands_still(home):
+def test_what_falls_moves_and_fog_stands_still(home):
     home.lua("SKY = Scene(JSON.read(theme.home()))")
-    for sky, lives in (("rainy", False), ("snowy", False), ("partlycloudy", True), ("cloudy", True)):
+    for sky, lives in (("rainy", True), ("snowy", True), ("partlycloudy", True), ("cloudy", True), ("fog", False)):
         assert home.value("select(2, SKY:at(800, 545, 14, '%s', false)) ~= nil" % sky) == str(lives).lower(), sky
 
 

@@ -1195,6 +1195,25 @@ def clock(local=False):
     return t + wallclock.offset(t) if wallclock.synced() else None
 
 
+# The moving wallpaper whose code runs now (living_sprites.Sprites), or None.
+LIVING = [None]
+
+
+def _living(verb):
+    s = LIVING[0]
+    if s is None:
+        raise RuntimeError("moybyte.%s() works in a moving wallpaper, on the desk" % verb)
+    return s
+
+
+def depth(name=None):
+    _living("depth").depth(name)
+
+
+def hour():
+    return _living("hour").hour
+
+
 def __getattr__(name):
     if not name.startswith("_"):
         try:

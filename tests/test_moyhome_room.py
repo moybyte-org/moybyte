@@ -1,5 +1,5 @@
-"""Moy's room behind Home's clock (tests/fixtures/apps/moyhome.moy/room.lua, weather.lua, moy.lua):
-at every hour and in every weather the wall behind the words is bare and they are read on it, a
+"""Moy's room behind Home's clock (tests/fixtures/apps/moyhome.moy/room.lua, weather.lua, moy.lua),
+as it is and in the dressings the themes bring (dress.lua, `home.dress` of a theme.json): at every hour and in every weather the wall behind the words is bare and they are read on it, a
 drawing is one the console takes with shapes to spare, and a step moves one place."""
 
 import json
@@ -18,9 +18,9 @@ CART = Path(ROOT) / "tests" / "fixtures" / "apps" / "moyhome.moy"
 # Home Assistant's own list (developers.home-assistant.io, "Weather entity", Recommended values).
 STATES = {"clear-night": "clear", "cloudy": "cloud", "exceptional": "cloud", "fog": "fog", "hail": "pour",
           "lightning": "storm", "lightning-rainy": "storm", "partlycloudy": "partly", "pouring": "pour",
-          "rainy": "rain", "snowy": "snow", "snowy-rainy": "snow", "sunny": "clear", "windy": "wind",
+          "rainy": "rain", "snowy": "snow", "snowy-rainy": "sleet", "sunny": "clear", "windy": "wind",
           "windy-variant": "wind"}
-SKIES = ("sunny", "partlycloudy", "cloudy", "fog", "windy", "rainy", "pouring", "lightning", "snowy")
+SKIES = ("sunny", "partlycloudy", "cloudy", "fog", "windy", "rainy", "pouring", "lightning", "snowy", "snowy-rainy")
 HOURS = (0, 5.5, 6.9, 7, 9, 11, 14, 16.5, 18.5, 19.9, 20, 22, 23)
 # A picture's size and where Home's words stand on it at their longest: left, right, foot.
 PLACES = {(800, 545): [(36, 239, 176), (36, 255, 318)], (800, 558): [(36, 440, 320), (36, 465, 472)],
@@ -28,7 +28,10 @@ PLACES = {(800, 545): [(36, 239, 176), (36, 255, 318)], (800, 558): [(36, 440, 3
           (1024, 269): [(36, 239, 176), (548, 767, 144)], (1024, 322): [(32, 436, 300), (544, 805, 290)],
           (480, 157): [(16, 196, 142), (256, 387, 137)], (320, 236): [(16, 213, 125), (16, 211, 196)],
           (320, 184): [(16, 213, 142)]}
-MOY = json.loads((Path(ROOT) / "native" / "moy_ui" / "themes" / "moy.json").read_text())
+THEMES = {name: json.loads((Path(ROOT) / "native" / "moy_ui" / "themes" / (name + ".json")).read_text())
+          for name in ("moy", "blocks", "contrast")}
+# What the words are written in, by day and by night; Blocks has no dark form.
+INKS = {"moy": (0x101418, 0xeeeeee), "blocks": (0x1a1530, None), "contrast": (0x000000, 0xffffff)}
 MOST = 246                              # of a drawing's 256
 
 
@@ -39,7 +42,7 @@ def run():
         pytest.skip("no Lua runtime on this host")
     run = lua_binding.HostLuaRun(bytearray(32 * 32 * 2), 32, 32)
     names = json.loads((CART / "manifest.json").read_text())["sources"]
-    for name in names[names.index("pen.lua"):names.index("parts.lua")]:
+    for name in ["json.lua"] + names[names.index("pen.lua"):names.index("parts.lua")]:
         assert run.exec((CART / name).read_text(), name) is None
     assert run.exec("""C = { surface = "#ffffff", panel = "#efeff7", ink = "#101418", ink_dim = "#5a657b", accent = "#4a3cd6" }
         function HEX(d) return (d:gsub(".", function(c) return ("%02x"):format(c:byte()) end)) end""", "ask") is None
@@ -48,8 +51,9 @@ def run():
 
 
 @pytest.fixture
-def room(run):
-    assert run.exec("R = Scene({ scene = 'room', colors = C })", "ask") is None
+def room(run, theme="moy"):
+    home = json.dumps(THEMES[theme]["home"])
+    assert run.exec("L = JSON.read([==[%s]==]) L.colors = C R = Scene(L)" % home, "ask") is None
 
     def text(src):
         assert (err := run.exec("__R = %s" % src, "ask")) is None, err
@@ -64,6 +68,12 @@ def room(run):
     at.text = text
     at.step = lambda: bytes.fromhex(text("HEX(GO() or '')"))
     return at
+
+
+@pytest.fixture(params=[(theme, size) for theme in THEMES for size in PLACES], ids=lambda p: "%s-%dx%d" % (p[0], *p[1]))
+def place(run, request):
+    theme, size = request.param
+    return theme, size, room.__wrapped__(run, theme)
 
 
 def shapes(data):
@@ -97,18 +107,20 @@ def test_every_weather_home_assistant_names_has_its_sky(room):
     assert room(size, 12, "of tomorrow") == room(size, 12, "sunny")
 
 
-@pytest.mark.parametrize("size", PLACES, ids=lambda s: "%dx%d" % s)
-def test_the_wall_behind_the_words_is_bare_and_they_are_read_on_it(room, size):
+def test_the_wall_behind_the_words_is_bare_and_they_are_read_on_it(place):
     """Bare: only light falls there, so two neighbours are alike. Read: 7 to 1 at least, by day in the
     day's ink and by night in the night's, and also where the theme is always the one or the other."""
+    theme, size, room = place
     w = size[0]
     plain = len(room(size, 12, "sunny", words=[(0, w, size[1])]))       # no place for a room
     for i, clock in enumerate(HOURS):
         for sky in SKIES[i % 3::3]:
-            for dark in (False, True):
-                data = room(size, clock, sky, dark)
+            for dark, ink in enumerate(INKS[theme]):
+                if ink is None:
+                    continue
+                data = room(size, clock, sky, bool(dark))
                 assert len(data) > plain, "no room is drawn"
-                px, ink = pixels(data, size), (0xee / 255,) * 3 if dark else (0x10 / 255, 0x14 / 255, 0x18 / 255)
+                px, ink = pixels(data, size), [(ink >> n & 255) / 255 for n in (16, 8, 0)]
                 for left, right, foot in PLACES[size]:
                     for y in range(4, foot, 5):
                         row = [rgb(px[y * w + x]) for x in range(left, right, 3)]
@@ -119,8 +131,8 @@ def test_the_wall_behind_the_words_is_bare_and_they_are_read_on_it(room, size):
                             assert (b + .05) / (a + .05) >= 7, (clock, sky, dark, y, c)
 
 
-@pytest.mark.parametrize("size", PLACES, ids=lambda s: "%dx%d" % s)
-def test_a_drawing_has_shapes_to_spare_and_a_step_moves_one_place(room, size):
+def test_a_drawing_has_shapes_to_spare_and_a_step_moves_one_place(place):
+    _theme, size, room = place
     whole = size[0] * size[1]
     for clock in HOURS:
         for sky in SKIES:
@@ -170,5 +182,32 @@ def test_where_the_words_leave_no_room_the_plain_picture_stands(room):
     assert room(size, 12, "sunny", words=[]) != room(size, 12, "sunny", words=[(0, 800, 500)])
 
 
-def test_moy_s_theme_asks_for_it():
-    assert MOY["home"] == {"scene": "room"}
+def test_a_theme_that_is_on_brings_its_own_dressing_and_no_other(run):
+    """The dressings are the themes' data, so the app's own code holds none of them."""
+    assert THEMES["moy"]["home"] == {"scene": "room"}
+    seen = set()
+    for theme in THEMES:
+        room_ = room.__wrapped__(run, theme)
+        assert THEMES[theme]["home"]["scene"] == "room"
+        seen.add(room_((800, 545), 12, "sunny"))
+    assert len(seen) == 3
+    assert room.__wrapped__(run, "moy")((800, 545), 12, "sunny") in seen
+
+
+def test_what_a_dressing_names_is_there(run):
+    """A colour its pieces and rules name is one of its own, and every piece that stands for a place is
+    drawn: a name mistyped in a theme.json would be black or missing on the picture, and nothing more."""
+    places = {"floor", "window", "bed", "desk", "rug", "lamp", "chair", "crate", "plant", "shelf", "picture1", "picture2",
+              "night", "town"}
+    for theme in ("blocks", "contrast"):
+        dress = THEMES[theme]["home"]["dress"]
+        own = set(dress["colors"]) | ({"s", "t"} if "line" in dress else set())
+        assert places <= set(dress["pieces"]), theme
+        for name, piece in dress["pieces"].items():
+            for shape in piece:
+                kind, colour, *numbers = shape.split()
+                assert kind in "rbdecphlfsoqEF" and set(colour.split("/")) <= own, (theme, name, shape)
+                when = numbers.pop() if numbers[-1].startswith(":") else ":"
+                assert set(when[1:]) <= set("zaLDlonwuB0123") and [float(n) for n in numbers], (theme, name, shape)
+        assert set(dress.get("recolor", {}).values()) <= set(dress["colors"]), theme
+        assert set(dress.get("dark", {})) <= set(dress["colors"]), theme

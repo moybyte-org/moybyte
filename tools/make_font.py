@@ -399,13 +399,19 @@ def _common_tail(texts):
     return texts[0][len(texts[0]) - n:]
 
 
+WHOLE = 16384            # the bytes from which a face stays whole in an image
+
+
 def render_module(tier):
     """A freezable fonts_data.py: the faces of tier `tier` (or of each tier a
     tuple names, for an image that lays out on more than one class) and their
     licences as bytes literals, which a frozen module keeps in flash, and its
     icon sets' files. Each face in FACES is a raw deflate stream of window
-    FACES_WBITS, which fontset inflates where a load reads it (a load copies
-    the face into its slot either way); the set packs to about three fifths.
+    FACES_WBITS, which fontset inflates where a load reads it, for the load to
+    copy into PSRAM; the set packs to about three fifths. A face of WHOLE
+    bytes or more (a handheld home's title) is its file as it is: a
+    board draws it from flash with no copy (moy_text.c), for the 8 KB the
+    deflate would have saved.
     A family's licence is its LICENCES head and the LICENCE_TAIL every
     family's shares (the OFL's text, once)."""
     import zlib
@@ -422,8 +428,12 @@ def render_module(tier):
            "FACES_WBITS = %d" % make_icons.MODULE_WBITS, "FACES = {"]
     for n in names:
         with open(os.path.join(OUT, n + ".fnt"), "rb") as f:
-            z = zlib.compressobj(9, zlib.DEFLATED, -make_icons.MODULE_WBITS, 9)
-            out.append("    %r: %r," % (n, z.compress(f.read()) + z.flush()))
+            data = f.read()
+        if len(data) >= WHOLE:
+            out.append("    %r: %r," % (n, data))
+            continue
+        z = zlib.compressobj(9, zlib.DEFLATED, -make_icons.MODULE_WBITS, 9)
+        out.append("    %r: %r," % (n, z.compress(data) + z.flush()))
     out.append("}")
     texts = {f: open(os.path.join(OUT, f + ".txt"), "rb").read() for f in fams}
     tail = _common_tail(list(texts.values())) if len(texts) > 1 else b""

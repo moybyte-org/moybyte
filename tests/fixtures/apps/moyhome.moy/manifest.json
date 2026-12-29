@@ -16,6 +16,7 @@
     "doors.lua",
     "pen.lua",
     "scene.lua",
+    "dress.lua",
     "weather.lua",
     "moy.lua",
     "room.lua",

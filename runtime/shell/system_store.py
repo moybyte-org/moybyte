@@ -32,14 +32,14 @@ A change applies at once and the file follows it: once the console's frame runs
 console's frame hands them on its next quiet frame or `BEHIND_MS` after the
 last change, whichever comes first (`tick`), to the store's saver
 (native/moy_store/moy_save.h's moy_save_file), whose task publishes the file
-where it writes the card, so a pick in Settings never waits for the medium
-(the atomic publish puts the whole file down twice); a failed write leaves the
-rows dirty for the next. Every way
-out writes them first and waits for the saver (`write_now`): Sleep, a reboot,
-an update's reset, a cart's launch. A power cut inside that window loses the last change, never the
-file. A write that must be on the medium before the caller's next line -- the
-crash guard's strike, armed before a cart's code runs (the Player, the
-wallpaper) -- calls `write_now` after its `set`.
+where it writes the card, so a pick in Settings never waits for the medium (the
+atomic publish puts the whole file down twice); a failed write leaves the rows
+dirty for the next. Every way out writes them first, a failed write's too, and
+waits for the saver (`write_now`): Sleep, a reboot, an update's reset, a cart's
+launch. A power cut inside that window loses the last change, never the file. A
+write that must be on the medium before the caller's next line -- the crash
+guard's strike, armed before a cart's code runs (the Player, the wallpaper) --
+calls `write_now` after its `set`.
 
 ## Reading the store through `ws`, per call
 
@@ -185,6 +185,7 @@ class SystemStore:
         self._landed = None           # the rows' gen save_steps just put down
         self._due = None              # the write-behind's deadline (ms), or None
         self._now = True              # the hook writes (False: it notes a write due)
+        self._owed = False            # a write that failed, made again at the way out
         self._sent = False            # a write the store's saver has not answered yet
 
     BEHIND_MS = 1000
@@ -225,7 +226,7 @@ class SystemStore:
         `set(..., False)` left dirty wait for the write they ride on, as
         before. Waits for the saver's write. True when the rows are on the
         medium."""
-        if self._due is None and not self._sent:
+        if self._due is None and not self._sent and not self._owed:
             return True
         return self._flush()
 
@@ -262,6 +263,7 @@ class SystemStore:
         self._sent = False
         if not ok:
             print("Moybyte system save failed: the saver's write")
+            self._owed = True
             rows = self.rows
             for k in rows.keys():
                 rows.set_text(k, rows.text(k), False)    # dirty again: the next write carries them
@@ -332,9 +334,9 @@ class SystemStore:
         if self.safe or not self.store.writable():
             return True
         ws = self.ws
-        body = self.apps.rows(ns).file_view()
+        rows = self.apps.rows(ns)
         try:
-            self.store.call(lambda: ws.carts_store.save_prefs_file(ns, body, ws.carts_root))
+            some = self.store.call(lambda: ws.carts_store.save_prefs_rows(ns, rows, ws.carts_root))
         except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
             print("Moybyte prefs save failed:", _err_text(exc))
             return False
@@ -345,7 +347,7 @@ class SystemStore:
             import cart_files
             folder = cart_files.key(ns.encode())
             name = ws.carts_store.PREFS_NAME
-            (keep.kept if len(body) else keep.erased)(folder, name)
+            (keep.kept if some else keep.erased)(folder, name)
         return True
 
     def _write(self):
@@ -363,18 +365,24 @@ class SystemStore:
             self._due = _ticks_add(_ticks_ms(), self.BEHIND_MS)
             return False
         ws = self.ws
-        body = rows.file_view()
         store = ws.carts_store
         behind = getattr(store, "save_system_behind", None)
         try:
-            if behind is None:
+            body = rows.file_view()
+            if not len(body):
+                if behind is not None:
+                    store.system_saved(ws.carts_root, True)
+                self.store.call(lambda: store.clear_system(ws.carts_root))
+            elif behind is None:
                 self.store.call(lambda: store.save_system_file(body, ws.carts_root))
             else:
                 self.store.call(lambda: behind(body, ws.carts_root))
                 self._sent = True
-        except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
+        except Exception as exc:  # noqa: BLE001 -- a failed write is the next one's
             print("Moybyte system save failed:", _err_text(exc))
+            self._owed = True
             return False
+        self._owed = False
         return True
 
     def save_steps(self):
@@ -404,3 +412,4 @@ class SystemStore:
             self._flush()
         finally:
             self._landed = None
+            rows.file_end()

@@ -3,6 +3,7 @@
 #   -- known WiFi networks  load_wifi, save_wifi, remember_wifi, forget_wifi
 #   -- system settings      parse_settings, settings_text, load_system, save_system(_steps),
 #                           save_system_file, save_system_behind, system_saved
+#   _whole, _cleared        what a rows file's save writes, and the one way a file goes
 """The console's own documents beside the carts folder: the known WiFi
 networks, a JSON file read back through `_load_store_json`, and the settings, the plain-text `system/settings`; each
 written atomically and read back through a reader that heals a truncated
@@ -241,9 +242,17 @@ def _load_rows(path):
     return text
 
 
+def _unread(path):
+    return path in _UNREAD or path.rsplit("/", 2)[0] in _UNREAD
+
+
 def _whole(path, text):
-    """What a save of `text` writes at `path`."""
-    if path not in _UNREAD and path.rsplit("/", 2)[0] not in _UNREAD:
+    """What a save of `text` writes at `path`. No text is no save: rows that
+    were cleared say so by a call of their own (`clear_system`,
+    `clear_prefs`), so a text lost on its way here leaves the file."""
+    if not len(text):
+        raise OSError(22, "no rows to save at " + path)
+    if not _unread(path):
         return text
     try:
         kept = _read_strict(path)
@@ -259,6 +268,21 @@ def _whole(path, text):
     return rows.file()
 
 
+def _cleared(path):
+    """The rows of `path` were cleared: the file goes. One that would not read
+    stays, or lets the read's error out: its rows were never here to clear."""
+    if _unread(path):
+        try:
+            _read_strict(path)
+        except OSError as exc:
+            if not missing(exc):
+                raise
+        return
+    for p in (_bak_path(path), path):       # the reader falls back to the first
+        if _exists(p):
+            _remove(p)
+
+
 def load_system(root=CARTS_DIR):
     """The settings rows, {key: value}; {} when the file was never written or
     will not read (a corrupt store must never crash boot)."""
@@ -268,7 +292,30 @@ def load_system(root=CARTS_DIR):
 
 def save_system(settings, root=CARTS_DIR):
     """Persist the settings, atomically. Ensures `system/` exists."""
-    save_system_file(settings_text(settings), root)
+    text = settings_text(settings)
+    if text:
+        save_system_file(text, root)
+    else:
+        clear_system(root)
+
+
+def clear_system(root=CARTS_DIR):
+    """The settings have no row left: their file goes. A write the saver may
+    still hold is waited for by the caller (`system_saved`), outside its store
+    op."""
+    _cleared(system_store_path(root))
+
+
+def save_system_rows(rows, root=CARTS_DIR):
+    """The settings store `rows` persisted now, from the C side's copy."""
+    try:
+        text = rows.file_view()
+        if len(text):
+            save_system_file(text, root)
+        else:
+            clear_system(root)
+    finally:
+        rows.file_end()
 
 
 def save_system_file(text, root=CARTS_DIR):
@@ -363,20 +410,34 @@ def prefs_whole():
 
 def save_prefs_file(ns, text, root=CARTS_DIR):
     """Persist namespace `ns`'s prefs file's own text, atomically (a str, or
-    a buffer as `Settings.file_view` gives it), its folder made; an empty
-    text removes the file."""
+    a buffer as `Settings.file_view` gives it), its folder made."""
     import cart_files
     path = prefs_path(ns, root)
     text = _whole(path, text)
-    if not len(text):
-        for p in (_bak_path(path), path):       # the reader falls back to the first
-            if _exists(p):
-                _remove(p)
-        return
     ensure_dirs(root)
     _mkdir(cart_files.written_root(root))
     _mkdir(path.rsplit("/", 1)[0])
     _write_atomic(path, text)
+
+
+def clear_prefs(ns, root=CARTS_DIR):
+    """Namespace `ns` has no prefs row left: its file goes."""
+    _cleared(prefs_path(ns, root))
+
+
+def save_prefs_rows(ns, rows, root=CARTS_DIR):
+    """Namespace `ns`'s store `rows` persisted, from the C side's copy.
+    Whether it has a file now."""
+    try:
+        text = rows.file_view()
+        some = len(text) > 0
+        if some:
+            save_prefs_file(ns, text, root)
+        else:
+            clear_prefs(ns, root)
+        return some
+    finally:
+        rows.file_end()
 
 
 def mark_setup(root=CARTS_DIR):

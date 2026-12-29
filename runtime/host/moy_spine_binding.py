@@ -565,6 +565,9 @@ def binding(sanitize=False):
         def file_view(self):
             return memoryview(self.file().encode("utf-8"))
 
+        def file_end(self):
+            pass
+
     def view(cls, p, **extra):
         # A view of a kernel table: its finaliser frees nothing.
         o = cls.__new__(cls)

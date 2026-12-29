@@ -11,7 +11,7 @@ static int issue(moy_cache_t *c) {
     int rc = 0;
     while (c->run_n > 0 && rc == 0) {
         uint32_t n = c->run_n < MOY_CACHE_RUN ? c->run_n : MOY_CACHE_RUN;
-        rc = c->io(c->ctx, c->run_at, (uint8_t *)c->zeros, n, 1);
+        rc = c->io(c->ctx, c->run_at, NULL, n, 1);
         c->run_at += n;
         c->run_n -= n;
         c->runs++;
@@ -41,7 +41,7 @@ static int zero(const uint8_t *b) {
 // held, 0 when the write goes on to the card (its io() issues any run first).
 // A full run that the write continues is issued here, its error in `*rc`.
 static int run_takes(moy_cache_t *c, const uint8_t *buf, uint32_t block, int *rc) {
-    if (c->zeros == NULL || c->every == 0 || !zero(buf)) {
+    if (c->every == 0 || !zero(buf)) {
         return 0;
     }
     if (c->run_n > 0 && block == c->run_at + c->run_n) {

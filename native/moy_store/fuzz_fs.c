@@ -168,7 +168,7 @@ static int ram_io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write
         return 1;
     }
     for (uint32_t i = 0; i < n; i++) {
-        const uint8_t *from = buf + (size_t)i * SECTOR;
+        const uint8_t *from = buf == NULL ? disk.px[0] : buf + (size_t)i * SECTOR;
         if (!write) {
             memcpy(buf + (size_t)i * SECTOR, disk.px[disk.at[start + i]], SECTOR);
         } else if (lands()) {
@@ -177,7 +177,7 @@ static int ram_io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write
             }
         } else if (torn != 0 && writes - 1 == cut_at && note != 0 && start + i == note) {
             size_t half = SECTOR / 16u;         // inside what the note says
-            memcpy(disk_at(start + i) + (torn == 2) * half, buf + (size_t)i * SECTOR + (torn == 2) * half,
+            memcpy(disk_at(start + i) + (torn == 2) * half, from + (torn == 2) * half,
                    torn == 2 ? SECTOR - half : half);
         }
     }
@@ -185,9 +185,7 @@ static int ram_io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write
 }
 
 static uint8_t cache_slots[MOY_CACHE_SLOTS * MOY_CACHE_SECTOR];
-static const uint8_t cache_zeros[MOY_CACHE_RUN * MOY_CACHE_SECTOR];
-static moy_cache_t cache = { .io = ram_io, .slots = cache_slots, .check = 1,
-                             .zeros = cache_zeros };
+static moy_cache_t cache = { .io = ram_io, .slots = cache_slots, .check = 1 };
 
 DRESULT disk_read(void *drv, BYTE *buff, DWORD sector, UINT count) {
     (void)drv;

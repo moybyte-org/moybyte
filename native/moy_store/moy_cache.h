@@ -11,8 +11,8 @@
 // FatFS clears a new directory's cluster one zero sector at a time (oofatfs'
 // dir_clear without FF_USE_LFN 3): 64 single-block writes for a 32 KB
 // cluster, 140 ms on the T-Deck's card and 270 ms on the Guition P4's. With
-// `zeros` (MOY_CACHE_RUN zero sectors) and the volume's clusters (`base`, the
-// first data sector, and `every`, its sectors per cluster), a one-sector zero
+// the volume's clusters known (`base`, the first data sector, and `every`,
+// its sectors per cluster; 0: no runs), a one-sector zero
 // write at a cluster's start is held as a RUN that the next contiguous zero
 // sectors extend, and the run goes to the card as one multi-block write before
 // any other read or write reaches it -- so the card sees the writes in the
@@ -31,6 +31,7 @@
 #define MOY_CACHE_ESTALE (-1)
 
 // The card's sectors moved: 0, or the driver's error (never MOY_CACHE_ESTALE).
+// A write of NULL is a run: `n` zero sectors.
 typedef int (*moy_cache_io_t)(void *ctx, uint32_t start, uint8_t *buf, uint32_t n,
                               int write);
 
@@ -43,7 +44,6 @@ typedef struct {
     int hand;
     int check;                      // every hit compared with the card (tests)
     int skip_drop;                  // a write that leaves its sectors cached (tests)
-    const uint8_t *zeros;           // MOY_CACHE_RUN zero sectors, the owner's; NULL: no runs
     uint32_t base, every;           // the volume's first data sector, sectors per cluster
     uint32_t run_at, run_n;         // the zero sectors held, not yet on the card
     uint32_t reads, hits, handed, stale, runs;

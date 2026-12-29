@@ -81,8 +81,7 @@ static uint8_t *s_ram;
 static uint32_t s_ram_sectors;
 #endif
 
-static int io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write) {
-    (void)ctx;
+static int move(uint32_t start, uint8_t *buf, uint32_t n, int write) {
     mp_obj_t drv = MP_STATE_VM(moy_store_card_driver);
     if (drv == MP_OBJ_NULL || drv == mp_const_none) {
         #if MOY_CARD_RAM
@@ -108,6 +107,32 @@ static int io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write) {
     mp_obj_t fn = mp_load_attr(drv, write ? MP_QSTR_write : MP_QSTR_read);
     mp_obj_t rc = mp_call_function_n_kw(fn, 3, 0, args);
     return rc == mp_const_none || rc == MP_OBJ_NEW_SMALL_INT(0) ? 0 : MP_EIO;
+}
+
+// A run's zero sectors in one buffer made for the write, one at a time from
+// flash where there is no memory for it. Neither needs a place or an
+// alignment the DMA takes: on SPI the driver copies each block that is not in
+// internal RAM into its own (sdspi_host.c), and on SDMMC every write goes
+// through the bounce (moy_sd.c).
+static int zeros(uint32_t start, uint32_t n) {
+    static const uint8_t one[SECTOR];
+    uint8_t *run = n > 1u ? moy_kalloc((size_t)n * SECTOR, MOY_LIFE_BRIEF,
+                                       MOY_KMEM_PSRAM | MOY_KMEM_ZERO) : NULL;
+    if (run != NULL) {
+        int rc = move(start, run, n, 1);
+        moy_kfree(run);
+        return rc;
+    }
+    int rc = 0;
+    for (uint32_t i = 0; i < n && rc == 0; i++) {
+        rc = move(start + i, (uint8_t *)one, 1, 1);
+    }
+    return rc;
+}
+
+static int io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write) {
+    (void)ctx;
+    return buf == NULL ? zeros(start, n) : move(start, buf, n, write);
 }
 
 static int need_card(void) {
@@ -187,12 +212,9 @@ static int card_mount(uint32_t sectors) {
     if (card.vfs == NULL) {
         card.vfs = moy_store_raw_alloc(sizeof(fs_user_mount_t));
         card.cache.slots = moy_store_raw_alloc((size_t)SLOTS * SECTOR);
-        uint8_t *zeros = moy_store_raw_alloc((size_t)MOY_CACHE_RUN * SECTOR);
-        if (card.vfs == NULL || card.cache.slots == NULL || zeros == NULL) {
+        if (card.vfs == NULL || card.cache.slots == NULL) {
             return MP_ENOMEM;
         }
-        memset(zeros, 0, (size_t)MOY_CACHE_RUN * SECTOR);
-        card.cache.zeros = zeros;
     }
     fs_user_mount_t *v = card.vfs;
     memset(v, 0, sizeof *v);

@@ -16,7 +16,8 @@ static inline int widen6(int v) {
 }
 
 int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t *mix,
-             int n_mix, const int16_t *tints, int n_tints, const int16_t *moves, int n_moves) {
+             int n_mix, const int16_t *tints, int n_tints, const int16_t *lamps, int n_lamps,
+             const int16_t *moves, int n_moves) {
     uint8_t base[MOY_TABLE_LIGHT], tab[MOY_TABLE_LIGHT];
     int n = (int)(len / MOY_TABLE_LIGHT);
     for (int k = 0; k < n_mix; k++) {
@@ -33,6 +34,12 @@ int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t
     for (int k = 0; k < n_tints; k++) {
         const int16_t *t = tints + k * MOY_TABLE_TINT;
         if (t[0] < 0 || t[1] < 1 || t[0] + t[1] > 256 || t[5] < 0 || t[5] > 256) {
+            return -1;
+        }
+    }
+    for (int k = 0; k < n_lamps; k++) {
+        const int16_t *l = lamps + k * MOY_TABLE_LAMP;
+        if (l[0] < 0 || l[1] < 1 || l[0] + l[1] > 256 || l[2] < 0 || l[2] >= n || l[3] < 0 || l[3] > 256) {
             return -1;
         }
     }
@@ -55,6 +62,12 @@ int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t
                 int v = y < 128 ? c * y / 128 : c + (255 - c) * (y - 128) / 127;
                 p[j] = (uint8_t)((p[j] * (256 - t[5]) + v * t[5] + 128) >> 8);
             }
+        }
+    }
+    for (int k = 0; k < n_lamps; k++) {
+        const int16_t *l = lamps + k * MOY_TABLE_LAMP;
+        for (int i = l[0] * 3; i < (l[0] + l[1]) * 3 && l[3] > 0; i++) {
+            base[i] = (uint8_t)((base[i] * (256 - l[3]) + lights[l[2] * MOY_TABLE_LIGHT + i] * l[3] + 128) >> 8);
         }
     }
     memcpy(tab, base, sizeof(tab));

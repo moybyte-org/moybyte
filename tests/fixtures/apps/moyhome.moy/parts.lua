@@ -40,8 +40,8 @@ PARTS.clock = {
     needs = function() return {} end,
     build = function(w, h, have)
         local function lines()
-            ui.label("{time}", { face = "display", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in deep
-            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tag = true, look = "light" })
+            ui.label("{time}", { face = "display", tone = "{words}", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in deep
+            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tone = "{words}", tag = true, look = "light" })
         end
         local high = PARTS.clock.deep(w, h, have)
         if not have.up or high + 8 > h then return lines() end
@@ -77,11 +77,11 @@ PARTS.weather = {
             local function beside()
             ui.split({ dir = "row", sizes = { n * (have.scene and 20 or 44) // FS + 20, "1*" }, gap = 4, pad = 0, align = "center" }, function()
                 ui.group("", { align = "center" }, function()    -- a look with a scene shows the sky itself
-                    ui.label("{sky_now}", { face = "display", icon = not have.scene and "{sky_icon}" or nil, scale = n })
+                    ui.label("{sky_now}", { face = "display", tone = "{words}", icon = not have.scene and "{sky_icon}" or nil, scale = n })
                 end)
                 ui.group("", { align = "center" }, function()
-                    ui.label("{sky_look}", { face = "title", tag = true })
-                    ui.label("{sky_today}", { face = "ui", tag = true, look = "light" })
+                    ui.label("{sky_look}", { face = "title", tone = "{words}", tag = true })
+                    ui.label("{sky_today}", { face = "ui", tone = "{words}", tag = true, look = "light" })
                 end)
             end)
             end
@@ -93,31 +93,74 @@ PARTS.weather = {
             return
         end
         local two = h >= 100
-        ui.label("{sky_now}", { face = "display", icon = "{sky_icon}",
+        ui.label("{sky_now}", { face = "display", tone = "{words}", icon = "{sky_icon}",
                                 scale = display_scale(w, h - (two and 56 or 30), 40, 9) })
-        ui.label("{sky_look}", { face = "title", tag = true })
-        if two then ui.label("{sky_today}", { face = "ui", tag = true, look = "light" }) end
+        ui.label("{sky_look}", { face = "title", tone = "{words}", tag = true })
+        if two then ui.label("{sky_today}", { face = "ui", tone = "{words}", tag = true, look = "light" }) end
     end,
 }
 
--- How the names of rooms stand under their figures in columns w x h, the same for all of them so
--- that they read as one row: { face, lines, the height a line takes }. Whole on a line, a step
--- smaller, on two lines, both; what a name is wider than after that, it is cut.
-local FACES = { { "caption", 7.5, 18 } }      -- a letter in the widest theme and a line, at 1x
-local function named(rooms, n, w, h)
-    local whole, word = 0, 0
-    for i = 1, n do
-        whole = math.max(whole, letters(rooms[i].name))
-        for part in rooms[i].name:gmatch("%S+") do word = math.max(word, letters(part)) end
+-- How wide `text` is as a caption at 1x, in the widest of the themes' faces: a page has to break a
+-- name itself. A look that writes its words loud writes them in capitals.
+local WIDE = {}
+for wide, of in pairs({ [4] = "ijl .", [5] = "r", [6] = "ftI-", [7] = "achknsuvxyzFJL\u{a0}", [9] = "ACDGHKNTUVXY",
+                        [10] = "wOQ", [11] = "mM", [12] = "W" }) do
+    for ch in of:gmatch("[^\x80-\xBF][\x80-\xBF]*") do WIDE[ch] = wide end
+end
+local function caption_wide(text, look)
+    local wide = 0
+    for ch in (look.loud and text:upper() or text):gmatch("[^\x80-\xBF][\x80-\xBF]*") do wide = wide + (WIDE[ch] or 8) end
+    return STEP == 2 and wide * 1.25 or wide        -- a desk's caption is a size larger
+end
+
+-- A name in two lines of `w`, for where one hasn't the room for it: at a space, before the word a
+-- compound ends on ("Kinderbade-", "zimmer"), at the end of a syllable, a vowel's first, else where
+-- the line ends, but never inside a sound of two or three letters. A space stands for the end.
+local ENDS = { "zimmer", "raum", "k\u{fc}che", "kammer", "keller", "boden", "garten", "terrasse", "stube", "halle",
+               "diele", "flur", "bad", "room" }
+local SOUNDS = { sc = true, ch = true, ck = true, ph = true, th = true, qu = true }
+local function in_two(name, w, look)
+    local function fits(text) return caption_wide(text, look) <= w + STEP end        -- (the table rounds up)
+    if fits(name) then return name end
+    if name:find(" ", 1, true) then
+        local whole = true
+        for word in name:gmatch("%S+") do whole = whole and fits(word) end
+        if whole then return name end
     end
-    for lines = 1, 2 do
-        for _, f in ipairs(FACES) do
-            if (lines == 1 and whole or word) * f[2] <= w - 16 and h >= 22 + lines * f[3] then
-                return { f[1], lines, f[3] }
+    for _, e in ipairs(ENDS) do
+        local head = name:sub(1, -#e - 1) .. "-"
+        if #name > #e + 2 and name:sub(-#e):lower() == e and fits(head) then return head .. " " .. e end
+    end
+    local at, best = 0, 0
+    for from in name:gmatch("()[^\x80-\xBF]") do
+        local before, rest = name:sub(1, from - 1):lower(), name:sub(from):lower()
+        local pair = before:sub(-1) .. rest:sub(1, 1)
+        if from > 3 and fits(name:sub(1, from - 1) .. "-") and not SOUNDS[pair] then
+            local good, sch = 0, rest:find("^sch")
+            if sch or rest:find("^[bcdfghjklmnpqrstvwxz][aeiouy\xC3]") then
+                good = (sch or before:find("[aeiouy]$") or before:find("\xC3[\xA4\xB6\xBC]$")) and 2 or 1
+                if fits(name:sub(from)) then good = good + 2 end
             end
+            if good >= best then at, best = from, good end
         end
     end
-    return { "caption", 1, 18 }
+    if at > 0 and not fits(name:sub(at)) then           -- more than two lines hold: what is left out is said
+        repeat name = name:sub(1, #name:match("^(.*)[^\x80-\xBF]")) until #name <= at or fits(name:sub(at) .. "...")
+        name = name .. "\u{2026}"
+    end
+    return at > 0 and name:sub(1, at - 1):gsub(" ", "\u{a0}") .. "- " .. name:sub(at) or name
+end
+
+-- How the names of rooms stand over their figures in columns w x h, the same for all of them so
+-- that they read as one row: how many lines, and in `two` each as it stands on two.
+local LINE = 18
+local function named(rooms, n, w, h, look)
+    local lines, two = 1, {}
+    for i = 1, n do
+        if caption_wide(rooms[i].name, look) > w - 16 and h >= 22 + 2 * LINE then lines = 2 end
+        two[i] = in_two(rooms[i].name, w - 16, look)
+    end
+    return { lines = lines, two = two }
 end
 
 -- A light's key, the look of `st`_is and the word of `st`: a room's or one lamp's.
@@ -150,38 +193,40 @@ end
 
 -- One temperature: its room, and the figure under it.
 local NOTE = 18                         -- its last line, where there is height for it
-local function room(i, w, h, most, how, note_is)
+local function name_of(i, r, how)
+    ui.label(how.lines == 2 and how.two[i] or r.name, { face = "caption", tag = true, wrap = "word", lines = how.lines })
+end
+local function room(i, w, h, most, how, note_is, r)
     local line = STEP == 2 and 30 or NOTE
-    local note = h >= how[2] * how[3] + line + 24 * STEP
-    ui.label("{t" .. i .. "_room}", { face = "caption", tag = true, wrap = "word", lines = how[2] })
+    local names = how.lines * LINE
+    local note = h >= names + line + 24 * STEP
+    name_of(i, r, how)
     ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
-                                  scale = display_scale(w + 4, h - how[2] * how[3] - (note and line or 0) - 14, 24, most) })
+                                  scale = display_scale(w + 4, h - names - (note and line or 0) - 14, 24, most) })
     if note then ui.label("{t" .. i .. "_note}", note_is) end
 end
 
--- A room with lights: its name the way to its page, the figure where it has one, and the lights' key.
-local function lit_room(i, w, h, r)
-    local under = h - KEY - ROW         -- what the figure has under the name; too little, and it stands beside it
-    local function name(sub) ui.link("room_open" .. i, { label = r.name, sub = sub }) end
-    -- how humid it is, in the words a line so wide holds in every theme; why there is no figure always
-    local function damp(wide) return "{t" .. i .. (wide >= 110 and "_sub}" or wide >= 75 and "_brief}" or "_why}") end
-    local function figure(high)
-        ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
-                                      scale = display_scale(w, high, 24, 5) })
-    end
-    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
-        if r.temp and under < 44 * STEP then
-            ui.split({ dir = "row", sizes = { "1*", 29 * STEP }, gap = 0, pad = 0, align = "center" }, function()
-                ui.group("", { align = "center", pad = 0 }, function() name(damp(w - 29 * STEP)) end)
-                figure(16.5 * STEP)
-            end)
-        else
-            ui.group("", { align = "center", pad = 0 }, function()
-                name(r.temp and damp(w) or "{l" .. i .. "_sub}")
-                if r.temp then figure(under - 10) end
+-- A room with lights: its name whole, on two lines where one hasn't the room; the figure, where it
+-- has one, with how humid it is beside it; then the lights' key and the way to its page.
+local DOOR = 28
+local function lit_room(i, w, h, r, how)
+    local names = (STEP == 2 and 25 or LINE) * how.lines + (h > 110 * STEP and 8 * STEP or 0)
+    local high = h - KEY - names - 4                    -- the figure's
+    ui.split({ dir = "col", sizes = r.temp and { names, "1*", KEY } or { "1*", KEY }, gap = 2, pad = 0, align = "center" }, function()
+        ui.group("", { align = "center", pad = 0 }, function() name_of(i, r, how) end)
+        if r.temp then
+            ui.split({ dir = "row", sizes = { 8 * STEP, "1*", 52 * STEP, 4 * STEP }, gap = 0, pad = 0, align = "center" }, function()
+                ui.group("", function() end)
+                ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
+                                              scale = display_scale(2 * w, high, 24, 5 - FS) })
+                ui.label("{t" .. i .. "_note}", { face = "caption", tone = "dim", tag = true, align = "end", wrap = "cut" })
+                ui.group("", function() end)
             end)
         end
-        light_key("l" .. i, "room_light", i)
+        ui.split({ dir = "row", sizes = { "1*", DOOR * STEP }, gap = 4, pad = 0 }, function()
+            light_key("l" .. i, "room_light", i)
+            ui.button("room_open" .. i, { label = "", icon = "forward" })
+        end)
     end)
 end
 
@@ -201,7 +246,7 @@ function rooms_shown(w, h, have)
         for i = 1, n do warm = warm + (have.rooms[i].temp and 1 or 0) end
         return warm > 0 and warm or n
     end
-    local cols, rows = (w + GAP) // (92 * STEP + GAP), (h + GAP) // (lit_height() + GAP)
+    local cols, rows = (w + GAP) // (108 * STEP + GAP), (h + GAP) // (lit_height() + GAP)
     return math.max(1, math.min(n, cols * math.max(1, rows)))
 end
 
@@ -241,16 +286,16 @@ PARTS.temps = {
             end)
             return
         end
-        local how = named(have.rooms, n, cw - 4, ch)
+        local how = named(have.rooms, n, cw - 4, ch, have.look)
         local function cell(i)
             local function body(look, note)
                 ui.group("", { look = look, size = "large", pad = pad, align = "center" }, function()
-                    room(i, cw, ch, 6, how, note)
+                    room(i, cw, ch, 6, how, note, have.rooms[i])
                 end)
             end
             local r = have.rooms[i]
             if #r.lamps > 0 and ch >= KEY + ROW + 20 * STEP then
-                return ui.group("", { look = "card", size = "large", pad = pad }, function() lit_room(i, cw, ch, r) end)
+                return ui.group("", { look = "card", size = "large", pad = pad }, function() lit_room(i, cw, ch, r, how) end)
             end
             ui.switch("t" .. i .. "_at", {
                 here = function()       -- how humid it is, by its drop

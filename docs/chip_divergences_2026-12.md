@@ -60,10 +60,12 @@ Each file outside the vendored trees that branches on the chip
   `native/moy_elf/moy_xip.h`: the loader's per-chip placement, the chip a
   module names, a module's core (the table's second row), and the RISC-V
   call that sets s11 for a module in place.
-- `native/moy_exec/micropython.cmake`: executable memory a native module
-  publishes (`moy_code_publish`, the header beside it) is a P4
-  board's take; the build stops on another chip, where no module runs in
-  U-mode under the PMP its rule rests on.
+- `native/moy_exec/moy_exec.c`, `native/moy_exec/moy_exec.h`,
+  `native/moy_exec/micropython.cmake`: code a native module publishes
+  (`moy_code_publish`) runs at its own address on a P4, writable or executable
+  and never both, and at the instruction bus's alias of the PSRAM on an S3,
+  where a module is unconfined and the code stays writable;
+  `moy_code_entry` answers the address. The C3 has no PSRAM to make it in.
 - `native/moy_wasm/micropython.cmake`, `native/moy_wasm/modmoy_wasm.c`: the
   WAMR target and its text placement, the provenance key's chip, a service's
   core.
@@ -79,6 +81,11 @@ Each file outside the vendored trees that branches on the chip
 - `native/moy_kernel/moy_kmem.h`: the P4's internal caps carry DMA.
 - `native/moy_kernel/moy_kmem_who.c`: how a block's maker is named, by the
   windowed frames on an S3, by the call sites left on the stack on RISC-V.
+- `native/moy_kernel/modmoy_kernel.c`: the test hook that restarts a P4 inside
+  a cache sync (`moy_kernel.test('sync')`); no other chip syncs its cache
+  across both cores that way.
+- `native/moy_ui/moy_ui_faces.h`: the outline faces an S3's image leaves out
+  (`tools/make_outline_faces.py` writes the file and says which).
 - `native/moy_audio/moy_aud_out.c`: an S3 makes the speaker's channel at the
   boot with its clocks off until the first sound, since a later start would
   split its internal SRAM; a P4 makes it at the first sound.

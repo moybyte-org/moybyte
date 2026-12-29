@@ -23,13 +23,19 @@
 // as it was, `share` 256ths of the way there.
 #define MOY_TABLE_TINT 6         // int16 each: first, count, r, g, b, share
 
+// A lamp: `count` entries from `first` as light `light` has them, `share` 256ths
+// of the way there.
+#define MOY_TABLE_LAMP 4         // int16 each: first, count, light, share
+
 // The table's 256 words (0xFFRRGGBB, each channel the value its RGB565 word
 // widens to, so an engine that cuts them back gives that word) into `out`:
 // `lights` (n of them) weighed by `mix`, n_mix pairs of (light, 256ths), the
-// n_tints in `tints` over that, and each of the n_moves in `moves` turned last.
+// n_tints in `tints` over that, the n_lamps in `lamps` lit, and each of the
+// n_moves in `moves` turned last.
 // 0, or -1 for an argument outside its table.
 int mg_table(uint32_t out[256], const uint8_t *lights, size_t len, const int16_t *mix,
-             int n_mix, const int16_t *tints, int n_tints, const int16_t *moves, int n_moves);
+             int n_mix, const int16_t *tints, int n_tints, const int16_t *lamps, int n_lamps,
+             const int16_t *moves, int n_moves);
 
 // The moves `dt` seconds on: `spins` holds three floats a move, its turn in
 // entries, its rate in entries a second and its sway in entries (0: it only

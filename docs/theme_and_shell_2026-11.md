@@ -543,16 +543,28 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   `"dots"` or `"name"`, how the bar says where one is; `chip` and `loud`, two
   small words of the music; and `scene`, the picture behind the clock: `size`,
   the width and height it is drawn on; `palettes`, `day`, `night`, `dusk`,
-  `dusk_dark` and `grey` (a grey sky), each colours by name, of which `day`
+  `dusk_dark`, a closed sky's `cloudy`, `rain`, `storm` (what it has other than
+  `rain`), `snow`, `sleet` (what it has other than `snow`) and `fog`, by night the same with `_dark`, and `grey` for one
+  of them that has none, each colours by name, of which `day`
   names every one the others change; and `layers` of shapes, as
   `scene.lua` of Moy Home reads them. A `scene` that is a
   word names a picture the app itself has and draws; a theme can't bring one
   that way, and for a name the app doesn't know (a newer theme, an older app)
   it draws the plain one. Moy Home's own is `room`, Moy's room by the hour and
-  the weather, which the default theme names. By night a shape with a `room` shows that
+  the weather, which the default theme, Blocks and Contrast name. Beside it,
+  `dress` is the room in the theme's own style: `colors` (and `dark`, those of
+  its dark form) by name; `pieces`, what stands at each of the room's places
+  and in its window, as lists of shapes that `dress.lua` of Moy Home reads;
+  `wall`, by the hour; `quilt`, `skin` (Moy's colours), `recolor` and `things`
+  (what Moy's things become); `line`, the width of the ink round everything,
+  for a room of ink on paper; `pencil` and `can`. The places, the hours, the
+  weather and Moy are the app's and the same in every dressing, and a theme's
+  dressing is in memory only while the theme is on. By night a shape with a `room` shows that
   room's light. A `home` without a `scene` has none; for a theme without a
   `home`, a person's own as well, the app draws a plain one from the theme's
-  colours: a wall, and the light of a window on it. It is never inherited, and `custom` keeps its source's.
+  colours: a wall, and the light of a window on it, and so it does for one
+  over 8 KB, which `theme.home()` leaves out: an app holds the answer in one
+  block, of internal memory first on an S3. It is never inherited, and `custom` keeps its source's.
 - **Reserved:** `sounds` and `editor` are accepted and not read. A key is
   defined, additively, by the first reader that reads it.
 - Any other key or role is ignored, a value of the wrong type is dropped and an
@@ -1236,8 +1248,10 @@ cart may be a picture: `"moybyte": {"pictures": {"320x240": "garden_small",
 "1024x600": "garden_desk", "1280x800": "garden_desk"}}` names one of its
 `images/` per glass size (any name; one image may serve several), and the desk
 draws the one made for its glass, else the smallest larger one shrunk once
-and kept, else the largest, running none of the cart's code (which another
-host runs instead).
+and kept, else one that covers it in whole squares and loses less than one of
+them at the edges, else the largest that lies or stands as the glass does,
+running none of the cart's code (which another host runs instead) but a moving
+one's that says so (below).
 
 - **Nothing executable rides in a theme.** Installing a cart is exactly what
   `system_api.py` never grants (`carts`, "the single most important entry"). A
@@ -1261,7 +1275,7 @@ host runs instead).
   beside its manifest names 256 colours of its own, by the hour, and which of
   them turn and how fast; the file's fields are `runtime/system/living.py`'s,
   and the cart's settings say how much, or in which colour a part of it is
-  dyed. No code of the cart runs and nothing
+  dyed. Its `lamps` burn from one hour to another. Nothing
   of the desk is drawn for it: the console lays the picture through the new
   colours where the desk shows (docs/surface_model_v1.md §14.8), about 15
   times a second on the desk alone and 6 beside a window at rest; beside a
@@ -1270,6 +1284,18 @@ host runs instead).
   small lights fly over the picture and gather into the cart's sprites 0 to 2
   and the two rows under them; how many, how fast and how long are the numbers
   its `main.py` starts with, read and not run.
+- **A moving picture's cart may draw over it** (owner, 2026-12-29). One that
+  says `"animates": true` has `_update(dt)` and `_draw()` run before each
+  picture, and nowhere else: not beside a game, under a full screen or on a
+  board that shows the picture still. It draws with `spr`, and `W` and `H` are
+  the picture's size. A sprite's colours show as the picture's nearest and
+  turn with the hour; `pal(c, n)` names one of its 256, `moybyte.depth(name)`
+  stands a sprite behind what is nearer, `moybyte.hour()` is the hour it
+  shows. What can't be done there (`cls`, a name no depth has, an error) is
+  said once, in the log and as the Editor's error where the cart is open. It
+  is written in Python, and because its code runs it asks before the first
+  time and is under the crash guard, as every wallpaper cart is
+  (`runtime/system/living_sprites.py`).
 - **A wallpaper cart runs on its own runtime.** A Python cart's code runs in
   the namespace `make_api` builds for it; a Lua or compiled (`"runtime":
   "wasm"`) cart, or a native one, is started by the factory `ws.runtimes`
@@ -1494,7 +1520,7 @@ Kids will trade themes, so a theme is untrusted input:
 
 - **Data only.** Parse, validate and clamp (`native/moy_ui/moy_theme.c`, a
   strict JSON reader of its own, built on every tier): a theme.json over
-  `theme.bytes` (16384) is refused, as is malformed JSON, nesting past eight
+  `theme.bytes` (24576) is refused by its size before it is read, as is malformed JSON, nesting past eight
   levels, a missing, non-integer or other `format`, a missing or ill-formed
   `name`, a seed's name, or an `inherits` that names no package, cycles or
   runs past the cap. An index is clamped to 0-63, a number of `look` to its
@@ -1522,8 +1548,11 @@ Kids will trade themes, so a theme is untrusted input:
   colour, a kind's ink as the style resolves it and the chrome parts' as the
   frame and the bar draw them; a part that paints no label is not checked.
   The derivation (§3.10) never writes a pair under the floor; a hand edit
-  through Edit theme… can, and its reader is Config's badge at the save
- . Every seed passes both checks in both variants
+  through Edit theme… can, and its reader is Config's badge at the save.
+  One white no theme moves is a label's `tone="pale"` (`MOY_UI_PALE_INK`,
+  MOY64's index 7), for words over a picture of the app's own that is dark in
+  a light theme too: the app answers for the contrast of what it draws under
+  it, as Moy Home's hill does in heavy rain (`tests/test_moyhome_scene.py`). Every seed passes both checks in both variants
   (`tests/test_theme_loader.py`), the code floor among them.
 - **The loader is the safety** (owner, 2026-10-14). A theme cannot run code,
   so the validation above, the readability report, the layout's required set
@@ -1559,7 +1588,7 @@ written in C against the toolkit, with no Python reference** (owner,
 cart-runtime reserve, and the biggest carts need most of it
 (`.claude/rules/boards.md`). So: **one loaded theme at a time** (the loader
 holds the seeds as flash constants and one installed package beside them),
-a hard byte cap (a theme.json is capped at 16384 bytes; owner, 2026-10-18:
+a hard byte cap (a theme.json is capped at 24576 bytes; owner, 2026-10-18:
 a theme may be big, the cap only has to exist), no per-tint bakes (§3.6),
 and the internal-SRAM gate of `docs/history/native_kernel_2026-09.md` §4.6. The
 loader allocates nothing at boot: the installed slot is allocated on the
@@ -1849,7 +1878,7 @@ key (§12.2) and no `mode` key (§8.1: PLAY is the switch).
 | `home` | `carousel`, `grid` or `icons` | absent or unknown is `carousel` (unknown noted); it rides the layout, which a package sets whole with its bars |
 
 The flattened package carries it in a few dozen bytes, well inside
-`theme.bytes` (16384). `style.json`'s `theme.layout` holds the edges, the
+`theme.bytes` (24576). `style.json`'s `theme.layout` holds the edges, the
 slots, the widget names, the required and repeatable sets and the caps (data,
 as `font_roles` is); `tests/test_theme_loader.py`'s fuzz corpus carries the
 cases (a string for `bars`, five bars, two on one edge, a size of 0 and of
@@ -2285,7 +2314,10 @@ step 14). The reader is strict: a name that is not installed reads as absent
 nothing else, which is why the pick survives a switch: it is stored beside
 the theme, not in it. A layout the user edits is the theme's own: it is
 edited through Appearance's Edit theme…, the Editor's theme mode
-(`docs/history/look_2026-10.md` step 33).
+(`docs/history/look_2026-10.md` step 33). A text left there that no theme can
+be is kept as `theme.draft` beside `theme.json`, which stays the last good one
+and in use; the next Edit theme… opens the draft, a good save or an empty text
+ends it, and it never leaves the console.
 
 **Precedence, in one function.** `Appearance.layout()` (`runtime/shell/appearance.py`,
 `ws.look`) resolves the picked package's `bars` if the row is set and
@@ -3026,8 +3058,9 @@ monospace source in `ui.text_view` (`runtime/editors/editor_handle.py`): Markdow
 and is coloured as syntax (285b5d1e), its checkboxes and `[[note]]` links still
 answering a tap; code (the per-runtime highlighter and parse gate), JSON (pretty-printed at indent 2 on
 open, saved as shown; soft save refuses an invalid document; a hard exit writes
-it with an INVALID badge and the loader re-validates on the next open), plain
-text.
+it with an INVALID badge and the loader re-validates on the next open; a
+`theme.json` past `theme.bytes` even minified is not written, and the exit says
+so), plain text.
 
 **WRAP is prose, PAN is structure.** Markdown and plain text soft-wrap, because
 a sentence that runs off a 320px screen is unreadable. Code and JSON do not:

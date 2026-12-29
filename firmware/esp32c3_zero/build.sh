@@ -161,6 +161,8 @@ moybyte_patch_uzlib_codes
 #    rev < v3 P4's low-SRAM heap priority. The C3 has no such region.
 # DECLINED moybyte_patch_p4_ppa_trans_context -- an ESP32-P4 driver patch: the
 #    PPA's transaction elements. No PPA.
+# DECLINED moybyte_patch_p4_ppa_idle -- an ESP32-P4 driver patch: when the PPA
+#    engine counts as free. This board has no PPA.
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. Not this chip.
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the

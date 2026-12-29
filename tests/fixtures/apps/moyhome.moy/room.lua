@@ -124,7 +124,7 @@ local function light_of(P, o)
     local function sky(name, i)
         local c = tone(name, h)
         if W.sky then c = mix(c, W.sky[(night and 2 or 0) + i], W.sky[5]) end
-        return g.flash > 0 and mix(c, 0xc9ccf4, g.flash * .6) or c
+        return c
     end
     g.wall, g.wall2 = under(tone("wall", h), W.wall), under(tone("wall2", h), W.wall, .92)
     g.top, g.low, g.far = sky("top", 1), sky("low", 2), under(tone("far", h), W.far)
@@ -147,6 +147,10 @@ local function light_of(P, o)
         return g.lamp > 0 and mix(v, 0x6a3f66, .1) or mix(v, 0x3a3f7c, .3)
     end
     g.sun = clamp((h - 6.4) / 13, 0, 1)
+    if o.D then
+        g.D = o.D
+        DRESS.light(g, o)
+    end
     return g
 end
 
@@ -162,6 +166,17 @@ local function walls(pen, o, g)
     pen:r(0, y, x, h + 1, 0, { wall(y), wall(y + h) })
     pen:r(x + w, y, W - x - w, h + 1, 0, { wall(y), wall(y + h) })
     pen:r(0, y + h, W, fy - y - h, 0, { wall(y + h), wall(fy) })
+    if g.D then
+        if g.lamp > 0 then
+            local a, d, t = table.unpack(P.lamp)
+            local q = g.small and .62 * k or k
+            local lo = d - t + 42 * q
+            local v, c, A = (fy - lo) * .5, 0xfff0b8, g.night and .75 or .55
+            pen:p({ a - 33 * q, lo, a + 33 * q, lo, a + 33 * q + v * (P.tight and .3 or 1), fy, a - 33 * q - v * (P.tight and .3 or g.small and .4 or .75), fy },
+                  g.shine or { mix(wall(lo), c, A), mix(wall(fy), c, A * .35) })
+        end
+        return DRESS.piece(pen, g, "floor", 0, fy, W, H - fy, k)
+    end
     if g.lamp > 0 then                          -- down in two cones, up in one; none of it on the glass
         local a, d, t = table.unpack(P.lamp)
         local q = g.small and .62 * k or k
@@ -187,8 +202,7 @@ end
 local function beam(pen, o, g)
     local P, c, a = g.P, nil, 0
     local free = 1 - WEATHER.veil(o) * .92
-    if o.sky == "storm" then c, a = 0xd5d9ff, g.flash * .5
-    elseif WEATHER.kinds[o.sky].wall then return
+    if WEATHER.kinds[o.sky].wall then return
     elseif not g.night then c, a = 0xffeeb0, (g.h > 16 and .6 or .78) * free
     elseif g.lamp == 0 and (g.h > 22 or g.h < 5) then c, a = 0x8fa0ee, .26 * free
     else return end
@@ -196,6 +210,7 @@ local function beam(pen, o, g)
     local from, to = P.win[1] + P.win[3] * .06, P.win[1] + P.win[3] * .94
     local m = (from + to) / 2
     for _, b in ipairs({ { from, m - 5 * g.k }, { m + 5 * g.k, to } }) do
+        if g.shine then c, a = g.shine, a > .35 and 1 or 0 end
         pen:p({ b[1] + d * .5, P.floor, b[2] + d * .5, P.floor, b[2] + d * 1.25, P.h, b[1] + d * 1.25, P.h }, c, a)
     end
 end
@@ -203,6 +218,7 @@ end
 -- The window's frame, small panes above, and its sill.
 local function frame(pen, o, g)
     local k, x, y, w, h = g.k, table.unpack(g.P.win)
+    if g.D then return DRESS.piece(pen, g, "window", x, y, w, h, k) end
     local c, f, bar = g.L(0xfff6ea, x + w / 2, y + h), 9 * k, y + h * .27
     pen:r(x - f, y - f, w + 2 * f, f, 2 * k, c)
     pen:r(x - f, y, f, h, 0, c)
@@ -216,20 +232,23 @@ end
 
 local BLOWN = { [0] = { 26, 10 }, { 40, 22 }, { 32, 15 }, { 46, 26 } }        -- the curtains in the wind
 local function curtains(pen, o, g)
+    if g.D and g.D.pieces.curtains then return DRESS.curtains(pen, o, g) end
     local k, x, y, w, h = g.k, table.unpack(g.P.win)
     local c, f = g.L(0xd9786a, x, y + 40 * k), 9 * k
     local rod, foot = y - f - 8 * k, y + h + 14 * k
-    pen:r(x - 32 * k, rod, w + 64 * k, 4 * k, 2 * k, g.L(C.WOOD3))
+    local ink = g.ink
+    pen:r(x - 32 * k, rod, w + 64 * k, 4 * k, 2 * k, ink or g.L(C.WOOD3))
     for i, s in ipairs({ -1, 1 }) do
         local edge = s < 0 and x - f or x + w + f
         local v = o.sky == "wind" and BLOWN[o.slow % 4][i] * (s < 0 and g.P.blow or 1) or 0
         local up = v > 0 and 13 + v * .3 or 0
         local function X(u) return edge + s * u * k end
-        pen:p({ X(-10), rod + 2 * k, X(20), rod + 2 * k, X(19 - s * v * .3), y + h * .6, X(18 - s * v), foot - up * k,
-                X(3 - s * v), foot - up * .6 * k, X(-1 - s * v * .3), y + h * .62 }, c)
+        local cloth = { X(-10), rod + 2 * k, X(20), rod + 2 * k, X(19 - s * v * .3), y + h * .6, X(18 - s * v), foot - up * k,
+                X(3 - s * v), foot - up * .6 * k, X(-1 - s * v * .3), y + h * .62 }
+        if ink then DRESS.sheet(pen, g, cloth) else pen:p(cloth, c) end
         if s > 0 and not g.small then
             pen:p({ X(12), rod + 2 * k, X(16), rod + 2 * k, X(15 - v), foot - up * k, X(12.5 - v), foot - up * k },
-                  g.L(0xc26459, x, y + 40 * k))
+                  ink or g.L(0xc26459, x, y + 40 * k))
         end
     end
 end
@@ -446,13 +465,34 @@ local function still(...)
     local parts = { ... }
     return function(pen, o, g) for _, part in ipairs(parts) do part(pen, o, g) end end
 end
+-- What stands in a theme's own dressing (dress.lua), each in the box of its place.
+local function dressed(pen, o, g)
+    local P, k = g.P, g.k
+    local function put(name, ...) DRESS.piece(pen, g, name, ...) end
+    local function span(name, at) if at then put(name, at[1], at[3], at[2] - at[1], (at[4] or at[3]) - at[3], k) end end
+    span("shelf", P.shelf)
+    for i, at in ipairs(P.pics) do put("picture" .. i, at[1], at[2], at[3], at[4], k) end
+    span("bed", P.bed)
+    span("desk", P.desk)
+    local a, b, w, h = table.unpack(P.rug)
+    put("rug", a - w, b - h, 2 * w, 2 * h, k)
+    put("lamp", P.lamp[1], P.lamp[2] - P.lamp[3], 0, P.lamp[3], k)
+    for _, name in ipairs({ "chair", "crate", "plant" }) do
+        if name == "plant" then put("night", P.win[1], P.win[2], P.win[3], P.win[4], k) end
+        if P[name] then put(name, P[name][1], P[name][2], 0, 0, P[name][3]) end
+    end
+    put("edge", 0, P.floor, P.w, P.h - P.floor, k)
+end
+local undressed = still(lights, shelf, pictures, bed, desk, rug, lamp, armchair, crate, plant)
+
 local TEXTS = { { WEATHER.draw, 1 }, { walls }, { beam, 2 }, { frame }, { curtains, 1 },
-                { still(lights, shelf, pictures, bed, desk, rug, lamp, armchair, crate, plant) } }
+                { function(pen, o, g) (g.D and dressed or undressed)(pen, o, g) end } }
 local ON_FLOOR = 3                  -- `beam` in it
 
 function PICTURES.room(look)
     local plain = PICTURES.plain(look)
     local ground = tonumber(look.colors.panel:sub(2), 16)
+    local D = DRESS.read(look.dress)
     local self, beat = { lamp = true, up = true }, 0    -- Home's lamps show by day too, its words stand high; his steps go on, whatever is drawn anew
     -- `clear`: `words`, where Home's words stand (plan_for); `lit`, whether the light is on in each
     -- of Home's rooms that has one: his lamp stays dark where all of them are; `clock`, the real hour.
@@ -461,10 +501,12 @@ function PICTURES.room(look)
         local P = plan_for(w, h, clear.words or {})
         if not P then return plain:at(w, h, hour, sky, dark, clear, whole) end
         local clock = clear.clock or hour
-        local o = { sky = WEATHER.of(sky) }
+        local o = { sky = WEATHER.of(sky), D = D, dark = dark }
         o.act = MOY.doing(clock, o.sky)
         -- the hour's light, or where the theme shows the other one, an evening's by the lamp or a late sun's
-        if dark then o.hour = (clock < DAWN or clock >= DUSK) and clock or 21
+        -- (a dressing says itself what the words stand on, so its window has the real one)
+        if D then o.hour = clock
+        elseif dark then o.hour = (clock < DAWN or clock >= DUSK) and clock or 21
         else o.hour = clamp(clock, DAWN, DUSK - .1) end
         local known, on = false, false
         for _, v in pairs(clear.lit or {}) do known, on = true, on or v end
@@ -493,7 +535,7 @@ function PICTURES.room(look)
         o.slow, o.step = WEATHER.clocks(o.sky, beat)
         room()
         him()
-        local swells = o.sky == "partly" or o.sky == "storm"        -- the light on the floor comes and goes
+        local swells = o.sky == "partly"        -- the light on the floor comes and goes
         return bytes(), function()
             beat = beat + 1
             local slow, step = WEATHER.clocks(o.sky, beat)

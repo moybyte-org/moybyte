@@ -158,6 +158,20 @@ moybyte_patch_p4_ppa_trans_context() {
   fi
 }
 
+# The PPA engine's idle state decided under its own lock (every P4 board): ESP-IDF's fix
+# c1cec26bbd1e, which v5.5.6 lacks. The driver's interrupt looked for a next
+# transaction and gave the engine free only after that, so one queued between
+# the two from the other core was started by nobody until the next one came:
+# the boot animation (core 0, the interrupt on core 1) lost 3 to 6 band copies
+# a start and waited 20 ms for each. Goes over the PPA patches above.
+moybyte_patch_p4_ppa_idle() {
+  local f="${IDF_DIR}/components/esp_driver_ppa/src/ppa_core.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: ESP-IDF's own fix (c1cec26bbd1e)" "${f}"; then
+    echo "== applying the P4 PPA idle-under-the-lock patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_ppa_idle_under_the_lock.patch" || exit 1
+  fi
+}
+
 # The ESP32-P4 CPU clock switch patch (both P4 boards, marker-guarded like the
 # ones above). ESP-IDF switches the CPU clock at startup with the external
 # memory cache suspended, in an IRAM_ATTR helper, but the helper is static
@@ -492,6 +506,7 @@ moybyte_idf_patches() {
   moybyte_patch_p4_ppa_srm_mb_order
   moybyte_patch_p4_ppa_blend_l8
   moybyte_patch_p4_ppa_trans_context
+  moybyte_patch_p4_ppa_idle
   moybyte_patch_p4_coredump_dram
   moybyte_patch_p4_heap_low_sram
   moybyte_patch_p4_one_sram_region
