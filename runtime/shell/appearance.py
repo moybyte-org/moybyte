@@ -453,6 +453,15 @@ class Appearance:
         asks = _perms.asks_first(cart, self.ws.consent.get(_perms.app_id(cart)))
         return ("%s asks first. Pick it in Appearance." if asks else "%s was withdrawn by its store.") % name
 
+    def wallpaper_next(self):
+        """The wallpaper in force once the next frame has taken the last pick
+        (`change` marks one, `tick` applies it)."""
+        c = self._cust
+        if c is None or not (c.dirty and c.wall_moved):
+            return self.wallpaper_id
+        cart, img = wall_keys(c.theme)[:2]
+        return self.PICTURE if img is not None else cart
+
     # -- the wallpaper CHOICE (the coordinator) ------------------------------
 
     def select_wallpaper(self, wp_id, persist=True):

@@ -11,7 +11,9 @@ store host. So every read of the RX FIFO goes through `moy_improv_usj`
 (native/moy_kernel/modmoy_improv.c), which keeps a frame's bytes and gives
 the rest back in place, and the poll the REPL's read loop runs also reads
 when the parser holds bytes, so a header held for its next byte is given
-back once it goes stale. `rx_buf` grows by the bytes a read may give back.
+back once it goes stale. `rx_buf` grows by the bytes a read may give back, and
+a read leaves that much of the REPL's ring free: a header's byte held from the
+read before comes on top of what this one takes, and a full ring drops it.
 
 Everything the patch adds is under `#if MOY_IMPROV`, which a board's
 mpconfigboard.h defines (the Zeros); a tree built without it compiles the
@@ -20,7 +22,7 @@ stock body.
 Applied by `moybyte_patch_usj_improv` in tools/esp32_build_lib.sh, to
 `ports/esp32/usb_serial_jtag.c`. All-or-nothing: every hunk must match
 exactly once or nothing is written and the exit is non-zero. A file already
-carrying the marker is left as it is.
+patched is left as it is.
 """
 
 from __future__ import annotations
@@ -46,10 +48,18 @@ HUNKS = (
      "#endif\n" % MARKER),
     ("static uint8_t rx_buf[USB_SERIAL_JTAG_PACKET_SZ_BYTES];\n",
      "static uint8_t rx_buf[USB_SERIAL_JTAG_PACKET_SZ_BYTES + MOY_IMPROV_SLACK];\n"),
+    ("    size_t req_len = ringbuf_free(&stdin_ringbuf);\n",
+     "    size_t req_len = ringbuf_free(&stdin_ringbuf);\n"
+     "    #if MOY_IMPROV\n"
+     "    // room for what the parser gives back beside what is read\n"
+     "    req_len = req_len > MOY_IMPROV_SLACK ? req_len - MOY_IMPROV_SLACK : 0;\n"
+     "    #endif\n"),
     ("    size_t len = usb_serial_jtag_ll_read_rxfifo(rx_buf, req_len);\n",
      "    size_t len = usb_serial_jtag_ll_read_rxfifo(rx_buf, req_len);\n"
      "    #if MOY_IMPROV\n"
-     "    len = moy_improv_usj(rx_buf, len, sizeof(rx_buf));\n"
+     "    if (req_len) {\n"
+     "        len = moy_improv_usj(rx_buf, len, sizeof(rx_buf));\n"
+     "    }\n"
      "    #endif\n"),
     ("    if (usb_serial_jtag_ll_rxfifo_data_available() && ringbuf_free(&stdin_ringbuf)) {\n",
      "    if ((usb_serial_jtag_ll_rxfifo_data_available() && ringbuf_free(&stdin_ringbuf))\n"
@@ -60,10 +70,18 @@ HUNKS = (
 )
 
 
-def patch_text(text):
+# A warm build tree that carries the patch from before a read left the ring
+# room: what the two hunks above put in place of this.
+WARM = ((HUNKS[2][0], HUNKS[2][1]),
+        ("    #if MOY_IMPROV\n"
+         "    len = moy_improv_usj(rx_buf, len, sizeof(rx_buf));\n"
+         "    #endif\n", HUNKS[3][1].split("\n", 1)[1]))
+
+
+def patch_text(text, hunks=HUNKS):
     """`text` with every hunk applied, or SystemExit naming the first that
     does not match exactly once."""
-    for stock, patched in HUNKS:
+    for stock, patched in hunks:
         n = text.count(stock)
         if n != 1:
             sys.exit("!! USB-Serial/JTAG Improv patch did not apply -- %s matches "
@@ -78,9 +96,9 @@ def apply(mpy_dir):
     path = os.path.join(mpy_dir, FILE)
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
-    if MARKER in text:
+    if all(patched in text for _stock, patched in HUNKS):
         return "already"
-    text = patch_text(text)
+    text = patch_text(text, WARM if MARKER in text else HUNKS)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     return "patched"

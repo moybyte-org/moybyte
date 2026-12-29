@@ -51,6 +51,7 @@ door copies back.
 """
 
 from app_context import NO_STORE
+import cart_uses as _uses
 from achievements import NotifyRole
 from front import FRONT as _FRONT
 from front import SHELL as _SHELL
@@ -390,12 +391,16 @@ class NavServer:
         grant's app on exit (home when the grant is no registered app). A
         cart a registered app claims opens that app, as the launcher's tap
         does (`Workstation.open`): its folder's main.py is the stub an older
-        console runs."""
+        console runs. A cart that is used and not run (runtime/shell/cart_uses.py)
+        is put in use, the calling app staying in front."""
         ws = self.__ws
         app = ws.spine.app_of(cart)
         if app is not None:
             return self._go(g, "Wants to open " + str(cart.get("title")),
                             lambda: bool(ws.spine.open_app(app, cart)))
+        if _uses.used(cart):
+            return self._go(g, "Wants to use " + str(cart.get("title") or "a cart"),
+                            lambda: _uses.use(ws, cart))
         caller = ws.app(ws.app_abi.grant_id(g))
         if caller is None:
             caller = ws.launcher_layer
@@ -433,6 +438,11 @@ class NavServer:
         cover landed, or the cache let one go."""
         covers = getattr(self.__ws, "covers", None)
         return 0 if covers is None else covers.gen
+
+    def in_use(self, g, cart):
+        """What `play` does with `cart`: None, it is run; False, it is put in
+        use; True, it is in use now."""
+        return _uses.in_use(self.__ws, cart)
 
 
 # -- the desktop backdrop ----------------------------------------------------------

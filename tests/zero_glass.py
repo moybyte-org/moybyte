@@ -30,6 +30,7 @@ under the board pass's protocol, which tools/perf_ledger.py sets in its
 Zeros table.
 """
 
+import base64
 import binascii
 import os
 import re
@@ -216,7 +217,7 @@ def bare(url):
 # -- the REPL ------------------------------------------------------------------
 
 RAW_PROMPT = b"raw REPL; CTRL-B to exit\r\n>"
-CHUNK = 1024              # bytes of a file a write carries in one exec
+CHUNK = 3072              # bytes of a file a write carries in one exec
 
 
 class ReplError(RuntimeError):
@@ -296,10 +297,14 @@ class Repl:
         return binascii.unhexlify("".join(out[:-1]))
 
     def write(self, path, data):
-        self.run("f=open(%r,'wb')\nf.close()" % path)
-        for at in range(0, len(data), CHUNK):
-            self.run("import binascii\nf=open(%r,'ab')\nf.write(binascii.unhexlify(%r))\n"
-                     "f.close()" % (path, binascii.hexlify(data[at:at + CHUNK]).decode()))
+        # one open for the whole file: a close and an append each time costs
+        # the flash the file's last block again
+        self.run("import binascii\n_f=open(%r,'wb')" % path)
+        try:
+            for at in range(0, len(data), CHUNK):
+                self.run("_f.write(binascii.a2b_base64(%r))" % base64.b64encode(data[at:at + CHUNK]))
+        finally:
+            self.run("_f.close()\ndel _f")
         size = self.eval("__import__('os').stat(%r)[6]" % path)
         if size != len(data):
             raise ReplError("%s: wrote %d bytes, the board holds %d" % (path, len(data), size))
@@ -614,8 +619,11 @@ METRICS = (
 # The metrics recorded and shown but never gated (perf_pass.INFO): the root's
 # whole transfer is the 2.4 GHz air's time, 2.5-7 ms a segment as busy as the
 # air is (c3_zero, 2026-12-12), so its baseline gates on `zero page first
-# byte`, the wait the board's loop controls.
-UNGATED = ("zero page root",)
+# byte`, the wait the board's loop controls. The live socket's echo is that air
+# too: 9 to 21 ms in the median with nobody else on it and 19 to 89 beside a
+# board that sends all it can, `ping` moving with it, the radio's power save
+# off in both (c3_zero, 2026-12-29); its test reads the mode itself.
+UNGATED = ("zero live rtt median", "zero live rtt p90", "zero page root")
 
 
 def zero_record(board, taken, errors, image, secs=None, leaks=None, conditions=None,

@@ -113,7 +113,10 @@ VERBS = (("WITH", "v_with"), ("NAME", "v_name"), ("MOVE", "v_move"), ("COPY", "v
 # true): the action's own name, but the three a drawing alone offers, which
 # share one (a model holds at most 16 fields, native/moy_uitree).
 FIELD = {"WALL": "v_pic", "GAME": "v_pic", "USE": "v_pic"}
-FIELDS = tuple(sorted({FIELD.get(v, a) for v, a in VERBS}))
+# A project's Play is a word of its own, `use`: "play", or for a cart that is
+# used and not run (nav.in_use) "use", and "on" while it is in use.
+FIELDS = tuple(sorted({FIELD.get(v, a) for v, a in VERBS} - {"v_play"}))
+USE = {None: "play", False: "use", True: "on"}
 
 
 def _cap(word):
@@ -161,7 +164,7 @@ def row_id(i):
 s = ui.state(
     places=ui.model(key="id", id="", label="", icon="", count=""),
     place=ui.row_of("places"),
-    files=ui.model(key="id", id="", name="", kind="", icon="", **{f: False for f in FIELDS}),
+    files=ui.model(key="id", id="", name="", kind="", icon="", use="", **{f: False for f in FIELDS}),
     cur=ui.row_of("files"),
     any=False,                      # the place lists a file
     trashed=False,                  # the Trash holds something: Empty
@@ -279,7 +282,8 @@ _LABELS = {"WITH": "Open with…", "NAME": "Rename", "MOVE": "Move to…", "COPY
            "RUN": "Run", "RESTORE": "Restore", "OPEN": "Open"}
 for _v, _act in VERBS:
     ui.action(_act, _LABELS[_v], _verb(_v), takes="row", row="cur",
-              when="cur." + FIELD.get(_v, _act), off="hide")
+              when="cur.use=play" if _v == "PLAY" else "cur." + FIELD.get(_v, _act), off="hide")
+ui.action("apply", "Use", _verb("PLAY"), takes="row", row="cur", when="cur.use=use", off="grey")
 ui.action("empty", "Empty", empty_trash, when="in_trash && trashed", off="hide")
 # The verbs' roles, where the files show: the console binds their keys per
 # input (Del, F2, Ctrl+D on a desk keyboard; the row's menu, M, elsewhere).
@@ -309,6 +313,8 @@ ui.action("move_it", "Move", move_it, takes="row", row="dest", off="hide")
 _ICONS = {"WITH": "app", "NAME": "pencil", "MOVE": "folder", "COPY": "dup", "WALL": "wallpaper", "GAME": "game",
           "USE": "search", "SEND": "export", "DEL": "del", "PLAY": "play", "RUN": "run",
           "RESTORE": "back", "OPEN": "folder_open"}
+# A wallpaper's Play: Use, and the state it is in once used.
+_USE_LABEL, _USED = "{cur.use=on?In use:Use}", "cur.use=use || cur.use=on"
 _KINDS = {"DEL": "danger", "RESTORE": "primary", "OPEN": "primary"}
 
 
@@ -344,12 +350,16 @@ def files_page():
                 if v == "OPEN":
                     ui.button("empty", "danger", icon="trash", alone=True)
                 ui.button(field, _KINDS.get(v, "normal"), icon=_ICONS[v], alone=True)
+                if v == "PLAY":
+                    ui.button("apply", label=_USE_LABEL, icon="wallpaper", shown=_USED, alone=True)
         with ui.popover("row_menu", anchor="files.cur", shown="menu", close="close_menu",
                         w="{@desk?260:186}", wash="page"):
             with ui.menu("{menu_title}"):
                 for v, field in VERBS:
                     if v != "DEL":
                         ui.item(field, icon=_ICONS[v])
+                    if v == "PLAY":
+                        ui.item("apply", label=_USE_LABEL, icon="wallpaper", shown=_USED)
             with ui.menu(""):
                 ui.item("v_del", icon=_ICONS["DEL"], kind="danger")
         with ui.dialog("Rename", ["cancel", "rename_it"], shown="asking=rename"):
@@ -423,6 +433,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self._carts = ctx.carts
         self._copies = PictureCopies(ctx)
         self.names = names
+        self._look = None             # the look's generation the rows were read under
         self.rows = ()                # (name, kind, kind label, icon, cart) per row
         self.counts = {}
         self.trash = ()
@@ -436,6 +447,14 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
 
     def handle_input(self, i):
         return self.engine.keys(i)
+
+    def draw(self, dt):
+        gen = self._theme.gen()
+        if gen != self._look:
+            if self._look is not None and self.engine.root is not None and self.place == PROJECTS:
+                self._in(self._refresh, self.sel_name())    # what is in use moved
+            self._look = gen
+        super().draw(dt)
 
     # -- the page's state, read and written from the console's side -------------
 
@@ -653,7 +672,9 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         for f in FIELDS:
             row[f] = False
         for v, act in VERBS:
-            if v in labels:
+            if v == "PLAY":
+                row["use"] = USE[self._nav.in_use(r[4])] if v in labels else ""
+            elif v in labels:
                 row[FIELD.get(v, act)] = True
         return row
 
@@ -913,6 +934,8 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
                 self.status = "No app opens it"
         elif verb == "PLAY":
             self._nav.play(row[4])
+            if self._nav.in_use(row[4]) is not None:
+                self._refresh(name)
         elif verb == "SEND":
             item = row[4] if kind == PROJECTS else _intents.item_of(kind, name)
             if item is None or not _intents.INTENTS.send(_intents.SHELL, item):

@@ -163,8 +163,9 @@ def test_the_raw_repl_runs_code_and_reads_its_output_and_errors():
     assert port.sent[-2:] == [b"\r\x02", b"\x04"]
 
 
-def test_a_file_round_trips_as_hex_and_a_missing_one_is_none():
-    store = {"/moy/wifi.json": b'{"networks": []}' * 100}
+def test_a_file_round_trips_and_a_missing_one_is_none():
+    store = {"/moy/wifi.json": b'{"networks": []}' * 400}       # past one CHUNK
+    opened = []
 
     def answer(code):
         import binascii
@@ -179,10 +180,13 @@ def test_a_file_round_trips_as_hex_and_a_missing_one_is_none():
         m = re.search(r"open\('([^']+)','wb'\)", code)
         if m:
             store[m.group(1)] = b""
+            opened.append(m.group(1))
             return b"", b""
-        m = re.search(r"open\('([^']+)','ab'\)\nf.write\(binascii.unhexlify\('([0-9a-f]*)'\)\)", code)
+        m = re.search(r"_f.write\(binascii.a2b_base64\(b'([^']*)'\)\)", code)
         if m:
-            store[m.group(1)] += binascii.unhexlify(m.group(2))
+            store[opened[-1]] += binascii.a2b_base64(m.group(1))
+            return b"", b""
+        if code.startswith("_f.close()"):
             return b"", b""
         m = re.search(r"stat\('([^']+)'\)\[6\]", code)
         if m:
@@ -244,7 +248,7 @@ def test_the_record_holds_every_metric_and_says_why_one_is_absent():
     assert rec["metrics"]["zero live rtt median"]["value"] == 6.2
     assert rec["metrics"]["zero improv join"]["value"] is None
     assert [n for n, m in rec["metrics"].items() if not perf_pass.gated(m)] \
-        == list(Z.UNGATED) == ["zero page root"]
+        == list(Z.UNGATED)
     assert "not taken" in rec["errors"]["zero improv join"]
     assert rec["commit"] == "c2d35a0c"
     assert perf_pass.protocol_key(rec["protocol"]) == (perf_pass.PASS, None)

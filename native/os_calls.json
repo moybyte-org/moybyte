@@ -160,6 +160,7 @@
     {"name": "nav.run_script", "server": "shell", "in": ["kind:str", "name:str"], "door": true, "perm": "front"},
     {"name": "nav.cover", "server": "shell"},
     {"name": "nav.cover_gen", "server": "shell"},
+    {"name": "nav.in_use", "server": "shell"},
     {"name": "prefs.get", "server": "c", "in": ["key:str", "json:out"], "ret": "len", "how": "here", "wasm": true, "elf": 70, "lua": ["prefs.get"], "py": ["prefs.get"], "wasi": true, "example": ["k"], "lua_ret": "json_or"},
     {"name": "prefs.set", "server": "c", "in": ["key:str", "json:str"], "ret": "int", "how": "here", "wasm": true, "elf": 71, "lua": ["prefs.set"], "py": ["prefs.set"], "wasi": true, "example": ["k", "[1,\"two\"]"], "lua_ret": "nil_absent", "lua_in": {"json": "json"}},
     {"name": "prefs.clear", "server": "c", "in": ["key:str"], "ret": "int", "how": "here", "wasm": true, "elf": 72, "lua": ["prefs.clear"], "py": ["prefs.clear"], "wasi": true, "example": ["k"], "lua_ret": "nil_absent"},
