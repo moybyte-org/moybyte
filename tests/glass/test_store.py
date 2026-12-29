@@ -215,6 +215,66 @@ def test_a_card_transfer_takes_no_memory_of_its_own(board):
         sd_card_io_allocates_nothing(board, SD_INTERNAL_DMA)
 
 
+# PSRAM taken to its last KB, then two folders made on the card and a setting
+# written; all of it one step, so nothing draws or asks for memory meanwhile.
+# ws._psf: PSRAM's largest free run then, each folder's ms and entries,
+# whether the setting was kept, and the ms of the same folders with room.
+PSRAM_FULL = """
+def _psf():
+    import os, time, esp32, moy_mem
+    sd = getattr(ws, 'with_sd', None) or (lambda fn: fn())
+    dirs = ['/sd/zz_full_%d' % i for i in range(2)]
+    def make():
+        out = []
+        for d in dirs:
+            t = time.ticks_us()
+            os.mkdir(d)
+            out.append((time.ticks_diff(time.ticks_us(), t) / 1000, len(os.listdir(d))))
+        for d in dirs:
+            os.rmdir(d)
+        return out
+    room = sd(make)
+    held, n = [], 262144
+    try:
+        while n >= 1024:
+            try:
+                held.append(moy_mem.buf(n))
+            except MemoryError:
+                n //= 2
+        run = max(r[2] for r in esp32.idf_heap_info(0x400))
+        full = sd(make)
+        ws.system.set('zz_full', 41)
+        kept = ws.prefs.write_now()
+    finally:
+        for b in held:
+            moy_mem.free(b)
+    ws._psf = (run, full, kept, room)
+_psf()
+del _psf
+"""
+
+
+@needs("console", "sd")
+def test_with_psram_full_a_folder_is_made_and_a_change_is_kept(board):
+    """A new folder clears its cluster in runs of zeros made for the write
+    (native/moy_store/moy_card.c), and the settings file's text is made for
+    each save (native/moy_spine/modmoy_spine.c): with no memory for either the
+    folder is cleared a sector at a time, and the text takes the kernel pool's
+    room to spare."""
+    try:
+        board.pyexec(PSRAM_FULL, timeout=90, strict=True)
+        run, full, kept, room = board.pyval("ws._psf", timeout=20, strict=True)
+        print("\nNEW FOLDER: %s ms with PSRAM full, %s with room"
+              % ([round(ms, 1) for ms, _n in full], [round(ms, 1) for ms, _n in room]))
+        assert run < 16384, "PSRAM was not full: a run of %d bytes was free" % run
+        assert [n for _ms, n in full + room] == [0] * 4, "a new folder is empty"
+        assert kept is True, "the change was not written"
+        assert board.pyval("__import__('moy_docs').load_system(ws.carts_root).get('zz_full')",
+                           timeout=20, strict=True) == 41
+    finally:
+        board.pyexec("ws._psf = None\nws.system.delete('zz_full')\nws.prefs.write_now()", timeout=20)
+
+
 @needs("console")
 def test_internal_flash_commits_under_a_running_cart(board):
     ms = internal_flash_commits_under_a_cart(board)
