@@ -67,6 +67,8 @@ def _lib():
         d.hl_elf_check.restype = _I
         d.moy_os_reap.argtypes = [ctypes.POINTER(_U32), ctypes.POINTER(ctypes.c_int32), _U32]
         d.moy_os_reap.restype = _U32
+        d.moy_os_late.argtypes = []
+        d.moy_os_late.restype = _U32
         d.moy_os_stop.argtypes = [_U32]
         d.moy_os_stop.restype = _I
         d.moy_os_services_end.argtypes = []
@@ -213,6 +215,12 @@ def on_net(fn):
     d = _lib()
     _NET[0] = None if fn is None else _NET_FN(lambda _ctx, pid, hold: fn(int(pid), int(hold)))
     d.moy_os_set_net(_NET[0] if fn is not None else ctypes.cast(None, _NET_FN), None)
+
+
+def late():
+    """The processes left running at their ends whose last thread has gone,
+    ended (moy_os_late), as a board's frame does; how many still run on."""
+    return _lib().moy_os_late()
 
 
 def stop(pid):

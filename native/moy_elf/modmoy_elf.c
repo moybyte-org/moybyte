@@ -1022,15 +1022,29 @@ static mp_obj_t mod_step(mp_obj_t pid, mp_obj_t max_ms) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_step_obj, mod_step);
 
+// The loop's job (moy_loop.h) while a process left running at its end still
+// runs (moy_os_late).
+#pragma weak moy_loop_job
+static bool late_job(void *arg) {
+    (void)arg;
+    return moy_os_late() > 0;
+}
+
+static void late_look(void) {
+    if (moy_loop_job != NULL && moy_os_late() > 0) {
+        (void)moy_loop_job(late_job, NULL);
+    }
+}
+
 static mp_obj_t mod_cancel(mp_obj_t pid) {
-    return mp_obj_new_int(moy_os_command_stop((uint32_t)mp_obj_get_int(pid)));
+    int code = moy_os_command_stop((uint32_t)mp_obj_get_int(pid));
+    late_look();
+    return mp_obj_new_int(code);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_cancel_obj, mod_cancel);
 
 // The loop's job (moy_loop.h) while a service lives: the watchdog once a
 // frame on the console's task (moy_os_watch), where no VM wake is due.
-#pragma weak moy_loop_job
-
 static bool watch_job(void *arg) {
     (void)arg;
     return moy_os_watch();
@@ -1255,7 +1269,9 @@ static mp_obj_t mod_lut(size_t n_args, const mp_obj_t *a) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_lut_obj, 4, 4, mod_lut);
 
 static mp_obj_t mod_game_stop(mp_obj_t pid) {
-    return mp_obj_new_int(moy_os_game_stop((uint32_t)mp_obj_get_int(pid)));
+    int code = moy_os_game_stop((uint32_t)mp_obj_get_int(pid));
+    late_look();
+    return mp_obj_new_int(code);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_game_stop_obj, mod_game_stop);
 
@@ -1268,6 +1284,7 @@ static mp_obj_t mod_reap(void) {
     uint32_t pids[MOY_OS_PROCS];
     int32_t codes[MOY_OS_PROCS];
     uint32_t n = moy_os_reap(pids, codes, MOY_OS_PROCS);
+    late_look();
     mp_obj_t out = mp_obj_new_list(0, NULL);
     for (uint32_t i = 0; i < n; i++) {
         mp_obj_t t[2] = { mp_obj_new_int_from_uint(pids[i]), mp_obj_new_int(codes[i]) };
@@ -1278,7 +1295,9 @@ static mp_obj_t mod_reap(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_reap_obj, mod_reap);
 
 static mp_obj_t mod_stop(mp_obj_t pid) {
-    return mp_obj_new_int(moy_os_stop((uint32_t)mp_obj_get_int(pid)));
+    int code = moy_os_stop((uint32_t)mp_obj_get_int(pid));
+    late_look();
+    return mp_obj_new_int(code);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_stop_obj, mod_stop);
 

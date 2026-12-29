@@ -141,10 +141,10 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
     frames go on until one needs the store. A stop cannot end that thread on
     a host: it gives the thread up with the file the one before, and when
     the medium lets go the thread ends its write (the staged file is the
-    file) and the lock is free."""
+    file), the lock is free, and the process ends with its memory given back."""
     import stat
     from runtime import elf_binding
-    _start(ws)
+    pid = _start(ws).lua.pid
     _frames(ws, 1, press="a")
     _until(ws, KEPT)
     save = os.path.join(ws.saver_kept, "saves%2fa.sav")
@@ -177,6 +177,7 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
     _quit(ws)                               # its frame's store read waits for the lock
     t.join(5)
     assert elf_binding.stats()["leaked"] == left + 1
+    assert elf_binding.info(pid) is not None
     assert old == [b"\x01" * N]
     assert ws.screen == "launcher", ws.screen
     for _ in range(500):
@@ -185,6 +186,10 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
         time.sleep(0.01)
     assert stat.S_ISFIFO(os.stat(save).st_mode) and not os.path.exists(part)
     assert _lock_is_free(ws)
+    end = time.monotonic() + 5
+    while elf_binding.late() > 0 and time.monotonic() < end:
+        time.sleep(0.01)
+    assert elf_binding.late() == 0 and elf_binding.info(pid) is None
 
 
 # A board that booted with no card, as the module's thread finds it: every

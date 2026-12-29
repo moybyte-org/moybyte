@@ -186,8 +186,9 @@ static void vm_over(moy_os_proc_t *p, bool on) {
 
 // Every thread of `p` ended (a board deletes one in the module's own code
 // where it stands), every registration swept, the module unloaded and the
-// record freed. False when a thread would not end (a host): the record is
-// then left, `leaked`.
+// record freed. False when a thread would not end in time (a write a slow
+// card holds, or a host's): the record is then left, `leaked` and `late`, and
+// moy_os_late ends it once its last thread has gone.
 static bool proc_end(moy_os_proc_t *p) {
     moy_os_lock();
     p->ending = 1;
@@ -238,6 +239,10 @@ static bool proc_end(moy_os_proc_t *p) {
         }
         if (moy_now_us() >= end) {
             moy_os_g_stats.leaked++;
+            p->late = 1;
+            if (p->ch != NULL) {
+                p->ch->files = NULL;    // its run is over: a hop still to come asks nothing of it
+            }
             moy_os_log_line(p, MOY_LOG_ERR, "a native thread would not end; its process is left running");
             vm_over(p, false);
             return false;
@@ -777,6 +782,26 @@ bool moy_os_watch(void) {
     return live;
 }
 
+uint32_t moy_os_late(void) {
+    uint32_t left = 0;
+    for (uint32_t i = 0; i < MOY_OS_PROCS; i++) {
+        moy_os_lock();
+        moy_os_proc_t *p = moy_os_g_proc[i];
+        bool late = p != NULL && p->late;
+        moy_os_unlock();
+        if (!late) {
+            continue;
+        }
+        if (moy_os_live_threads(p) > 0) {
+            left++;
+            continue;
+        }
+        moy_os_log_line(p, MOY_LOG_INFO, "ended after all, its memory given back");
+        proc_end(p);
+    }
+    return left;
+}
+
 uint32_t moy_os_reap(uint32_t *ended, int32_t *codes, uint32_t n) {
     uint32_t got = 0;
     moy_os_proc_t *svc[MOY_OS_PROCS];
@@ -834,6 +859,7 @@ uint32_t moy_os_services_end(void) {
 int moy_os_loop_stop(moy_os_proc_t *p) {
     uint32_t pid = p->pid;
     p->hup = 1;
+    moy_os_write_hurry(p);
     if (p->game) {
         moy_screen_slot_close(pid);     // a present waiting answers EINTR
     }
