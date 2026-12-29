@@ -124,7 +124,7 @@ local function light_of(P, o)
     local function sky(name, i)
         local c = tone(name, h)
         if W.sky then c = mix(c, W.sky[(night and 2 or 0) + i], W.sky[5]) end
-        return g.flash > 0 and mix(c, 0xc9ccf4, g.flash * .6) or c
+        return c
     end
     g.wall, g.wall2 = under(tone("wall", h), W.wall), under(tone("wall2", h), W.wall, .92)
     g.top, g.low, g.far = sky("top", 1), sky("low", 2), under(tone("far", h), W.far)
@@ -202,8 +202,7 @@ end
 local function beam(pen, o, g)
     local P, c, a = g.P, nil, 0
     local free = 1 - WEATHER.veil(o) * .92
-    if o.sky == "storm" then c, a = 0xd5d9ff, g.flash * .5
-    elseif WEATHER.kinds[o.sky].wall then return
+    if WEATHER.kinds[o.sky].wall then return
     elseif not g.night then c, a = 0xffeeb0, (g.h > 16 and .6 or .78) * free
     elseif g.lamp == 0 and (g.h > 22 or g.h < 5) then c, a = 0x8fa0ee, .26 * free
     else return end
@@ -536,7 +535,7 @@ function PICTURES.room(look)
         o.slow, o.step = WEATHER.clocks(o.sky, beat)
         room()
         him()
-        local swells = o.sky == "partly" or o.sky == "storm"        -- the light on the floor comes and goes
+        local swells = o.sky == "partly"        -- the light on the floor comes and goes
         return bytes(), function()
             beat = beat + 1
             local slow, step = WEATHER.clocks(o.sky, beat)

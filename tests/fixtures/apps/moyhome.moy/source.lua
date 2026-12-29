@@ -12,6 +12,8 @@
 --                          (one of its picks), join (another player's id), leave;
 --                          a lamp's, or a list of lamps' in one go: on, off,
 --                          level (1 to 100), white (in kelvin)
+--   src:guard(id, verb, code, done)   one lock, door or alarm told to move (doors.lua asks first):
+--                          done(true), or done(nil, why); the code goes with it and is kept nowhere
 --   src:say(text, done, lang)  a sentence to `src.talker`, the item the person
 --                          chose at the setup: done(answer), or done(nil, why);
 --                          `lang` its language, the home's own where none is said
@@ -40,14 +42,18 @@
 --
 --   warns   there, on, of ("Water", "Smoke", "Gas", "Carbon monoxide")
 --
--- KINDS is the whole of what is shown and VERBS of what is ever sent: a lock,
--- an alarm, a door, a valve and a heater are in neither, so no page and no
--- setting can reach one. A sentence is the one way past that: a talker does
--- what Home Assistant lets it, a garage door too, so none is asked before the
--- person chose it.
+--   guard   there, is (the home's word), of ("lock", "garage", "gate", "door", "alarm"), can (the
+--           home's bits), code ("digits" or "text": it wants one), arms (one to turn it on too)
+--
+-- KINDS is the whole of what is shown and VERBS, LAMP and MOVE of what is ever sent: a plug, a
+-- valve and a heater are in none, so no page and no setting can reach one. What MOVE has, a person
+-- is asked about each time (doors.lua: the owner, 26 December 2026, #476). A sentence is the one way
+-- past that: a talker does what Home Assistant lets it, a garage door too, so none is asked before
+-- the person chose it.
 
 local KINDS = { sensor = "temp", weather = "sky", media_player = "player", light = "lamp", conversation = "talker",
-                binary_sensor = "warns" }
+                binary_sensor = "warns", lock = "guard", cover = "guard", alarm_control_panel = "guard" }
+local DOORS = { garage = "garage", gate = "gate", door = "door" }       -- the covers among them, no blind
 local MEASURES = { temperature = "temp", humidity = "damp" }    -- the sensors among them
 -- Of the sensors that say yes or no, those that warn: no door, lock or movement is shown.
 local WARNS = { moisture = "Water", smoke = "Smoke", gas = "Gas", carbon_monoxide = "Carbon monoxide" }
@@ -66,7 +72,13 @@ local LAMP = {
     level = { "turn_on", "brightness_pct" },
     white = { "turn_on", "color_temp_kelvin" },
 }
-local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000 }     -- ms between two asks
+local MOVE = {
+    lock = { lock = "lock", unlock = "unlock" },
+    cover = { open = "open_cover", close = "close_cover" },
+    alarm_control_panel = { off = "alarm_disarm", home = "alarm_arm_home", away = "alarm_arm_away", night = "alarm_arm_night",
+                            vacation = "alarm_arm_vacation" },
+}
+local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
 
 local function number(v)
@@ -92,7 +104,8 @@ local function item_of(e)
     if type(id) ~= "string" then return nil end
     local kind = KINDS[id:match("^[^.]+")]
     if kind == "temp" then kind = MEASURES[a.device_class] end
-    if not kind or kind == "warns" and not WARNS[a.device_class] then return nil end
+    local domain = id:match("^[^.]+")
+    if not kind or domain == "cover" and not DOORS[a.device_class] or kind == "warns" and not WARNS[a.device_class] then return nil end
     local it = { id = id, kind = kind, name = a.friendly_name or id }
     local there = e.state ~= "unavailable" and e.state ~= "unknown"
     if kind == "temp" or kind == "damp" then
@@ -107,6 +120,13 @@ local function item_of(e)
         it.volume = number(a.volume_level) and math.floor(a.volume_level * 100 + 0.5)
         it.picks, it.group = a.source_list or {}, a.group_members or { id }
         it.picture = a.entity_picture ~= nil or it.title ~= nil
+    end
+    if kind == "guard" then
+        it.there, it.is, it.can = there, e.state, math.tointeger(number(a.supported_features) or 0) or 0
+        it.of = domain == "lock" and "lock" or domain == "cover" and DOORS[a.device_class] or "alarm"
+        local form = type(a.code_format) == "string" and a.code_format      -- a lock's is a pattern
+        it.code = form and ((form == "number" or not form:gsub("\\d", ""):find("%a")) and "digits" or "text") or nil
+        it.arms = a.code_arm_required ~= false
     end
     if kind == "warns" then it.there, it.on, it.of = there, e.state == "on", WARNS[a.device_class] end
     if kind == "lamp" then
@@ -138,7 +158,11 @@ function HomeAssistant(o)
     if moybyte.socket then
         self.line = HomeLine({ address = o.address, secret = o.secret, heard = function(e)
             local it = item_of(e)
-            if it and it.kind ~= "sky" then self.heard(it) end      -- the weather comes with its days, by request
+            if it and it.kind ~= "sky" then return self.heard(it) end
+            if it and self.told ~= it.id .. tostring(it.look) .. tostring(it.value) then    -- the weather comes with
+                self.told = it.id .. tostring(it.look) .. tostring(it.value)                -- its days, by request
+                if self.due[it.id] then self.due[it.id] = 0 end
+            end
         end, moved = function(is)
             if is == "refused" then self.link, self.jobs = "refused", {} end
             if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
@@ -228,6 +252,25 @@ function Src:act(id, verb, v)
     return true
 end
 
+function Src:guard(id, verb, code, done)
+    local domain = type(id) == "string" and id:match("^[^.]+")
+    local how = MOVE[domain or ""] and MOVE[domain][verb]
+    if not how then return false end
+    local body = { entity_id = id, code = code }
+    local function told(got, why)
+        if self.due[id] then self.due[id] = 0 end
+        done(got and true or nil, why)
+    end
+    if self.line and self.line.up then
+        self.line:ask({ type = "call_service", domain = domain, service = how, service_data = body }, told, nil, 40000)
+        return true
+    end
+    local j = post("/api/services/" .. domain .. "/" .. how, body)
+    j.once, j.guard, j.done = true, true, told
+    table.insert(self.jobs, 1, j)
+    return true
+end
+
 -- The built-in agent knows sentences and these two need nothing of the home;
 -- any other is a language model, which can talk with no device in its reach.
 -- "What's the weather?" is not among them: Assist sees no weather until the
@@ -303,6 +346,7 @@ function Src:poll(id)
     self.due[id] = self.now + math.max(EVERY[kind], kind == "lamp" and self.lamps * 750 or 0)
     return { path = "/api/states/" .. id, done = function(e)
         local it = e and item_of(e)
+        if kind == "sky" and not (it and it.look) and self.due[id] then self.due[id] = self.now + 20000 end    -- a home that starts
         if not it then return end
         if kind == "sky" then
             local f = self.sky[id] or {}
@@ -375,7 +419,7 @@ function Src:answer()
     end
     if status == 401 or status == 403 then
         self:over(j, nil, "refused")
-        if status == 401 then self.link, self.jobs = "refused", {} end
+        if status == 401 and not j.guard then self.link, self.jobs = "refused", {} end
         return
     end
     if self.tries > 0 then self:again() end

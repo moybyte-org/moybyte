@@ -435,9 +435,9 @@ class Wallpaper:
     # leaving hook drops the desktop's picture, and clear() drops a compiled
     # cart's images.
     PIC_OWNER = "wallpaper_bg"
-    # The largest picture drawn: the desk boards' drawings and wallpapers
-    # (owner, 2026-10-21), and half of an upright 800x1280 glass. Read by
-    # rows, its cost is one source row of memory.
+    # The largest picture drawn on a glass smaller than it: a larger one than
+    # this is drawn by the glass it was made for alone. Read by rows, its cost
+    # is one source row of memory.
     PIC_MAX_W = 1024
     PIC_MAX_H = 640
 
@@ -488,7 +488,6 @@ class Wallpaper:
         if ref is None:
             return None
         folder, file, blob = ref
-        self._pic_pix = pix = _mem.buf(cw * ch)
 
         def read():
             if blob is not None:
@@ -496,26 +495,30 @@ class Wallpaper:
                     import io as _io
                 except ImportError:  # pragma: no cover - every tier has io
                     import uio as _io
-                return self._read_picture(_io.BytesIO(blob), pix, cw, ch, folder)
+                return self._read_picture(_io.BytesIO(blob), cw, ch, folder)
             with open(folder + "/" + file, "rb") as f:
-                return self._read_picture(f, pix, cw, ch, folder)
+                return self._read_picture(f, cw, ch, folder)
 
         store = getattr(self.ws, "store", None)
         if not (store.call(read) if store is not None else read()):
             self.drop_picture()
             return None
-        self._pic_bitmap = Bitmap(cw, ch, pix, self.PIC_OWNER)
-        return (cw, ch, pix)
+        self._pic_bitmap = Bitmap(cw, ch, self._pic_pix, self.PIC_OWNER)
+        return (cw, ch, self._pic_pix)
 
-    def _read_picture(self, f, pix, cw, ch, folder):
-        """`pix` from the picture open as `f`: the screen kept beside it when
-        it is this picture's, else the picture read, resampled and kept."""
+    def _read_picture(self, f, cw, ch, folder):
+        """The screen's pixels from the picture open as `f`: the screen kept
+        beside it when it is this picture's, else the picture read, resampled
+        and kept. One that is no picture or too large takes no memory."""
+        cover = self.ws.carts_store.cover_image
+        most = max(self.PIC_MAX_W, cw), max(self.PIC_MAX_H, ch)
+        if cover(f, None, cw, ch, most[0], most[1]) is None:
+            return False
         sig = file_sig(f)
+        self._pic_pix = pix = _mem.buf(cw * ch)
         if folder and load_picture_bake(folder, cw, ch, sig, pix):
             return True
-        got = self.ws.carts_store.cover_image(f, pix, cw, ch, self.PIC_MAX_W,
-                                              self.PIC_MAX_H)
-        if got is None:
+        if cover(f, pix, cw, ch, most[0], most[1]) is None:
             return False
         if folder:
             save_picture_bake(folder, cw, ch, sig, pix)
@@ -918,7 +921,9 @@ class Wallpaper:
         ns = ws.make_api(canvas, ws.input, cfg,
                          # A wallpaper is silent: it holds no audio session.
                          sheet, None,
-                         tilemap, pmem, cart.get("images") or {},
+                         # A moving picture's cart holds none of its files'
+                         # texts: the picture is read from its file.
+                         tilemap, pmem, cart.get("images") or {} if names is None else {},
                          # A wallpaper is a cart, so it gets the fourth asset
                          # type too: sakura sheds its petals from a scene.
                          ws.build_scenes(cart),

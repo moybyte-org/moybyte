@@ -16,7 +16,7 @@ decisions the code rests on.
 | `moy_os_int.h` | what those four files share, and nothing else includes |
 | `moy_elf.h`, `moy_elf_check.c` | the verdict a module passes before it is relocated |
 | `moy_umode.h`, `moy_umode.c`, `moy_umode.S` | the P4s' isolation: the boot PMP layout, the trap side, the windows |
-| `../moy_exec/` | the P4s' take: a module's published code made visible to instruction fetch (Code a module makes) |
+| `../moy_exec/` | the P4s' and the S3 consoles' take: a module's published code made visible to instruction fetch (Code a module makes) |
 | `moy_os_check.c` | generated from `os_table.json`'s `u`: each row's argument rule, checked before a U-mode call runs |
 | `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation, or a P4's start in place |
 | `moy_xip.h`, `moy_xip.c`, `modmoy_xip.c` | a module run in place (`moy_xip`): its table, its block, its admission into the code area; the C3's part, the unix port's, and the P4s' table and admission |
@@ -371,16 +371,36 @@ traps; what the rest rests on:
   ending and the way back to the caller all run after one; the lazy FPU
   enable (IDF's illegal-instruction trap) is the exception that finds it.
 
-## Code a module makes (the P4s)
+## Code a module makes
 
 A JIT (the Retro cart's GBA and PlayStation recompilers, #467) writes code and
-runs it. How a U-mode module gets that: `moy_umode.h`'s
-THE CODE is the authority; what it rests on:
+runs it. The P4s and the S3 consoles let one (owner, 2026-12-29, for the S3s:
+who wants a cart kept in bounds has wasm, and native C is for speed). Who may
+start a native cart is the same on both: a signed one, or the person's yes.
 
-- **A board TAKES it** (`native/moy_exec`, board.toml): the three P4 boards
-  take it, and every board on another chip denies it with its reason. Its
-  switch, `MOY_OS_EXEC`, turns on the row and the store's turn; without it
-  `moy_code_publish` answers ENOTSUP, as it does on the host and the S3s.
+- **A board TAKES it** (`native/moy_exec`, board.toml): the three P4 boards,
+  the T-Deck, the Guition S3 and the CoreS3. The XIAO runs no native module
+  and the C3 has no PSRAM to make code in. Its switch, `MOY_OS_EXEC`, turns
+  on the rows and a P4's turn on a store; without it both rows answer
+  ENOTSUP, as they do on the host.
+- **Two rows.** `moy_code_publish(code, n)` makes a range of a mapping ready to
+  run, and `moy_code_entry(code)` answers where it runs: at `code` on a P4, and
+  on an S3 at the instruction bus's alias of the same PSRAM, since that chip
+  reads and runs its memory at two addresses. A module calls what the second
+  answers and works on both; one that calls `code` itself is a P4's.
+
+**On an S3** a module is unconfined, so nothing keeps published code from being
+written: a store changes the D-cache's copy alone, and what runs is the old
+code, or part of each, until the range is published again. A publish writes the
+range back and drops it from the I-cache, which the two cores share, through
+`esp_cache_msync` and so under ESP-IDF's sync lock, then fences the calling
+core's fetch: the thread that runs the code publishes it. A mapping that held
+code leaves the I-cache before its memory is freed, by `munmap` or at the
+process's end, a stop and a kill among them (`moy_os_map_free`). Code lies in
+PSRAM alone, and none of this takes internal SRAM.
+
+**On a P4** `moy_umode.h`'s THE CODE is the authority; what it rests on:
+
 - **Code is a mapping the process published.** `mmap` hands out RW memory as
   ever; `moy_code_publish(code, n)` takes a range inside one mapping,
   writes it back from the D-cache, drops it from both cores' I-caches under

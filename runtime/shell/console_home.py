@@ -31,7 +31,7 @@ import scheduler as _scheduler
 import cron as _cron
 import moy_carts as _moy_carts
 from cart_manager import STARTER
-from moy_store_base import needs_why as _needs_why
+from moy_store_base import needs_why as _needs_why, screen_why as _screen_why
 from player_fit import touches as _touches
 import layout_base as _lb
 
@@ -92,6 +92,7 @@ class Everyone:
     new_kind = None             # what the "+ New" card makes (`NEW_ROWS`' kinds); None: it asks
     lesson = None               # the app that opens on Start here
     deletes_built_ins = True    # an optional one, which Get Carts brings back
+    restores = True             # it asks about a backup to take back, and says one stopped midway
 
 
 class Kids(Everyone):
@@ -106,6 +107,7 @@ class Kids(Everyone):
     new_kind = "junior"
     lesson = "handbook"
     deletes_built_ins = False
+    restores = False
 
 
 # The shipped apps (their folders) Apps offers Look inside on, as it offers
@@ -814,10 +816,11 @@ class Home:
 
     def cannot_play(self, cart):
         """Why this console cannot play `cart`: a `needs` its touches cannot
-        meet, in the words Get Carts lists it with and the refusal's title
+        meet or a screen smaller than the least it is for, in the words Get Carts lists it with and the refusal's title
         (moy_store_base.needs_why); None when it can. A tap still opens it,
         onto that refusal (`Player.start`)."""
-        return _needs_why(cart, _touches(self.ws))
+        cv = self.ws.sys_canvas
+        return _needs_why(cart, _touches(self.ws)) or _screen_why(cart.get("screen"), (cv.w, cv.h))
 
     def set_home_arrangement(self, arrangement):
         """Show the home as `arrangement` -- "carousel", "grid" or "icons",

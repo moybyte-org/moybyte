@@ -646,14 +646,17 @@ static int stream_rd(void *ctx, uint8_t *buf, size_t n) {
 
 // cover_image(stream, dst, dw, dh, max_w, max_h): the picture `stream` reads,
 // cover-sampled into `dst`; (w, h), or None when it is not a picture or is
-// larger than max_w x max_h.
+// larger than max_w x max_h. `dst` None: its size alone, from its first bytes.
 static mp_obj_t mod_cover_image(size_t n_args, const mp_obj_t *args) {
     mp_get_stream_raise(args[0], MP_STREAM_OP_READ);
-    mp_buffer_info_t bi;
-    mp_get_buffer_raise(args[1], &bi, MP_BUFFER_WRITE);
+    mp_buffer_info_t bi = { NULL, 0, 0 };
+    if (args[1] != mp_const_none) {
+        mp_get_buffer_raise(args[1], &bi, MP_BUFFER_WRITE);
+    }
     mp_int_t dw = mp_obj_get_int(args[2]), dh = mp_obj_get_int(args[3]);
     mp_int_t mw = mp_obj_get_int(args[4]), mh = mp_obj_get_int(args[5]);
-    if (dw <= 0 || dh <= 0 || mw <= 0 || mh <= 0 || (uint64_t)dw * (uint64_t)dh > bi.len) {
+    if (dw <= 0 || dh <= 0 || mw <= 0 || mh <= 0
+        || (args[1] != mp_const_none && (uint64_t)dw * (uint64_t)dh > bi.len)) {
         face_raise_uf(MOY_UF_BAD);
     }
     uint32_t w = 0, h = 0;

@@ -14,7 +14,7 @@ import zlib
 
 import pytest
 
-from runtime import host_app, moyimg, moy_carts
+from runtime import host_app, moyimg, moy_carts, wallpaper
 from runtime.file_widgets import cover_indices
 from runtime.moy_image import load_picture_bake, save_picture_bake
 from runtime.wallpaper import Wallpaper, pick_picture, picture_sizes
@@ -263,7 +263,8 @@ def test_the_next_read_is_the_kept_screen(tmp_path, monkeypatch):
     real = ws.carts_store.cover_image
 
     def cover(*a):
-        calls.append(a)
+        if a[1] is not None:            # (None: its size alone)
+            calls.append(a)
         return real(*a)
     monkeypatch.setattr(ws.carts_store, "cover_image", cover, raising=False)
     wall = Wallpaper(ws, ws.wallpaper._NAMES)
@@ -297,6 +298,29 @@ def test_a_picture_past_the_largest_draws_the_fill(tmp_path, monkeypatch):
     assert ws.wallpaper._pic_pix is None
     # ...once: the answer is kept until the picture changes.
     assert ws.wallpaper._pic_key is not None
+
+
+@pytest.mark.parametrize("glass", [(320, 240), (1024, 600), (800, 1280)])
+@pytest.mark.parametrize("text", [
+    moyimg.encode_moyimg(1280, 1280, bytes(1280 * 1280)),               # larger than any glass
+    '{"format": "moyimg-v1", "w": 4000000000, "h": 2, "data": "eJw="}',
+    '{"format": "moyimg-v1", "w": 800, "h": -1280, "data": "eJw="}',
+    '{"format": "moyimg-v1", "w": 800,', ""])
+def test_no_memory_is_taken_for_what_is_refused(tmp_path, monkeypatch, glass, text):
+    ws, _pix, pkg = _desk(tmp_path, glass, monkeypatch)
+    (pkg / "desk.moyimg").write_text(text)
+    taken = []
+    monkeypatch.setattr(wallpaper._mem, "buf", taken.append)
+    assert not ws.wallpaper.draw_picture(ws.sys_canvas)
+    assert taken == [] and ws.wallpaper._pic_pix is None
+
+
+def test_a_picture_of_an_upright_glass_is_drawn_there_alone(tmp_path, monkeypatch):
+    for size, drawn in (((800, 1280), True), ((320, 240), False), ((1024, 600), False)):
+        ws, pix, _pkg = _desk(tmp_path / ("%dx%d" % size), size, monkeypatch, w=800, h=1280)
+        assert ws.wallpaper.draw_picture(ws.sys_canvas) == drawn
+        if drawn:
+            assert bytes(ws.wallpaper._pic_pix) == bytes(pix)
 
 
 def test_a_package_file_is_read_at_its_own_size(tmp_path):

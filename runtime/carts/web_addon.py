@@ -779,7 +779,8 @@ class OfficialCarts:
                fetch (`shelves`): their urls, its own release's (`own`), the
                keys it checks an index's signature with (`keys`,
                cart_index.index_keys), its install record (`record`), its
-               chip, format and ranged reads (`chip`, `fmt`, `ranges`), the
+               chip, format and ranged reads (`chip`, `fmt`, `ranges`), its
+               screen (`glass`, null: it has none), the
                store's room (`free`) and whether it has a password
                (`locked`). The page fetches each index and lists it by the
                VM's own rules (carts_link.BoardCheck), the board's heap
@@ -834,8 +835,9 @@ class OfficialCarts:
     the indexes (cart_index.load_indexes)."""
 
     def __init__(self, inst, index, busy=None, reserve=0, sources=None, locked=None,
-                 unlock=None, offline=None, held=None):
+                 unlock=None, offline=None, held=None, glass=None):
         self.inst = inst
+        self.glass = glass or (lambda: None)    # () -> this board's screen (w, h), None: it has none
         self.held = held              # (folder) -> whether the glass holds it open (open_guard)
         self.offline = offline        # the console's own copy, where it is a choice (`Offline`)
         self.locked = locked          # () -> whether this board has a password
@@ -959,7 +961,7 @@ class OfficialCarts:
         return json.dumps({
             "shelves": urls, "own": self._own(), "keys": _ci.index_keys(),
             "record": self.inst.op(lambda: _ci.load_record(root)),
-            "chip": chip, "fmt": fmt,
+            "chip": chip, "fmt": fmt, "glass": self.glass(),
             "ranges": bool(getattr(self.inst.net(), "ranges", False)),
             "free": self.inst.op(lambda: _room(root, self.reserve)),
             "locked": self._locked()})
@@ -1122,12 +1124,15 @@ class OfficialCarts:
         root = self.inst.root()
         chip, fmt = self.inst.chip()
         ranges = bool(getattr(self.inst.net(), "ranges", False))
+        glass = self.glass()
 
         def _scan():
             rec = _ci.load_record(root)
             out = []
             for c in carts:
                 entry = rec.get(c["folder"])
+                if entry is None and glass is not None and _ci.small_why(c, glass) is not None:
+                    continue            # for a larger screen than this board's
                 p = _ci.plan(c, chip, fmt, ranges, None, entry)
                 folder = _cart_path(root, c["folder"])
                 present = _exists(folder)
@@ -1171,6 +1176,10 @@ class OfficialCarts:
             return self._end("This console can't play this kind of cart.")
         if _ci.newer_why(cart) is not None:
             return self._end(_ci.newer_why(cart))
+        glass = self.glass()
+        small = None if glass is None else _ci.small_why(cart, glass)
+        if small is not None:
+            return self._end(small + ".")
         if _ci.is_revoked(cart):
             return self._end(_ci.REVOKED)
         if self.action == "licence":

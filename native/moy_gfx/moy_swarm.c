@@ -111,6 +111,7 @@ int mg_swarm_start(void *mem, int w, int h, int scale, const int16_t place[7], u
 static void call(swarm_t *s, int far) {
     const int n = MOY_SWARM_ART * MOY_SWARM_ART;
     int dots = 0, step = s->place[6], took = 0;
+    const int mid = step > 1 ? (step >> 1) - 1 : 0;     // a light's place in its dot's square
     uint8_t kept[(MOY_SWARM_ART * MOY_SWARM_ART + 7) / 8] = {0};
     for (int i = 0; i < n; i++) {
         dots += s->art[i] != MOY_SWARM_NO_DOT;
@@ -158,8 +159,8 @@ static void call(swarm_t *s, int far) {
         }
         light_t *f = &s->all[k];
         f->home = 1;
-        f->dot_x = (int16_t)(s->place[4] + i % MOY_SWARM_ART * step + (step >> 1) - 1);
-        f->dot_y = (int16_t)(s->place[5] + i / MOY_SWARM_ART * step + (step >> 1) - 1);
+        f->dot_x = (int16_t)(s->place[4] + i % MOY_SWARM_ART * step + mid);
+        f->dot_y = (int16_t)(s->place[5] + i / MOY_SWARM_ART * step + mid);
         f->dot_ink = s->art[i];
         f->gx = f->dot_x;
         f->gy = f->dot_y;

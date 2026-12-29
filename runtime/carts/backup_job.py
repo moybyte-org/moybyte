@@ -27,7 +27,8 @@ from moy_docs import PREFS_NAME
 from moy_fs import _exists, _mkdir, _read, _remove, _write
 from moy_fs import _native as _store
 from moy_store_base import (CART_EXT, CARTS_DIR, FILES_DIR, _gone, _is_dir, _names, _sibling_path,
-                            cart_path, id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
+                            cart_path, id_in_folder, is_builtin, builtin_ns, screen_why, vendor,
+                            USER_NS, VENDOR_KEY)
 from ticks import _ticks_ms, _ticks_diff
 
 
@@ -47,7 +48,7 @@ ENDS_MS = 5000                  # how long a service has to end
 OLDER = (1,)
 # What of a built-in's manifest a copy of it keeps (moy_carts.COPY_KEEPS and _kept).
 COPY_VENDOR = ("api", "permissions", "required", "handles", "receives", "achievements", "entries",
-               "animates", "front", "editor", "junior", "world", "pause")
+               "animates", "front", "screen", "editor", "junior", "world", "pause")
 NEW, DIFFERS, SAME = "new", "differs", "same"
 
 
@@ -64,6 +65,7 @@ class Unit:
         self.title = ""         # a cart's own, from its manifest
         self.id = None          # what its manifest calls it
         self.copy = False       # another's built-in, edited: a copy beside ours
+        self.large = False      # for a larger screen than this console's
         self.read = False       # its manifest reads: from elsewhere none goes back without
 
     def size(self):
@@ -99,8 +101,10 @@ class Restore:
     same and does the rest, and what the archive of the first one holds is not
     kept a second time: what fitted before the cut fits after it."""
 
-    def __init__(self, root, name, before, forget=None):
+    def __init__(self, root, name, before, forget=None, glass=None):
         self.root = root
+        self.glass = glass      # this console's screen (w, h), None: not asked
+        self.large = []         # the carts that go back though they are for a larger one
         self.base = root.rstrip("/").rsplit("/", 1)[0]
         self.path = _mb.backups_dir(root) + "/" + name
         self.before = before
@@ -366,6 +370,8 @@ class Restore:
                     continue
                 self.asks |= not self._keeps(u)
             yield from self._compare(u, buf)
+            if u.large and u.state != SAME:
+                self.large.append(u.title)
             if u.state == DIFFERS and u.rel in had:
                 there = yield from self._now(u)
                 if there is not None and _token(there) == had[u.rel]:
@@ -410,6 +416,7 @@ class Restore:
                 u.read = True
                 u.title = str(man.get("title") or u.title) + (" copy" if u.copy else "")
                 u.id = man.get("id")
+                u.large = self.glass is not None and screen_why(vendor(man).get("screen"), self.glass) is not None
 
     def _compare(self, u, buf):
         """`u.state`: whether the store has it, and the same."""

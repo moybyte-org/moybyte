@@ -617,6 +617,9 @@ class RowsPage:
         self._ws.request_frame()
 
     def open(self):
+        own = getattr(self._ws, "console_offline", None)
+        if own is not None:
+            own.look()
         self.engine.open(hook="rows_opened")
         self.poll()
 

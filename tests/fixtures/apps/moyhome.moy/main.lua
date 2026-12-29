@@ -15,8 +15,8 @@ local FIRST = {
              { "row", { 8, 6, 6 }, "ask", "app:artwork", "app:myart" } },
 }
 local TREES = {}
-local HOUSE = { "lights", "speakers", "music", "picks", "days", "warns" }
-local have = { rooms = {}, lamps = {}, players = {}, warns = {} }
+local HOUSE = { "doors", "lights", "speakers", "music", "picks", "days", "warns" }
+local have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {} }
 local names, off = {}, {}           -- a thing's name by its id; the things not to show
 local src
 IDLE = 60000                        -- without a touch, back to Home
@@ -30,7 +30,7 @@ ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." })
 local STATE = {
     time = "", date = "", date_short = "", none = "",
-    sky_now = "", sky_look = "", sky_today = "", sky_icon = "",
+    sky_now = "", sky_look = "", sky_today = "", words = "", sky_icon = "",
     temps = ui.model { key = "id", id = "", name = "", now = "" },
     players = ui.model { key = "id", id = "", name = "", line = "", volume = "" },
     days = ui.model { key = "id", id = "", day = "", temps = "", line = "", icon = "" },
@@ -49,6 +49,10 @@ local STATE = {
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
     warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
+    -- what is asked about first (doors.lua)
+    guards = ui.model { key = "id", id = "", name = "", word = "", icon = "" },
+    guard = "", guard_is = "", guard_acts = ui.model { key = "id", id = "", word = "" },
+    ask_first = "", ask_is = "", code = "", yes_on = false,
     comes = true,                   -- whether it comes back by itself
     -- the setup
     address = "http://", token = "", trouble = "", fresh = false,
@@ -76,8 +80,7 @@ end
 STATE.the_room, STATE.the_level, STATE.white = "", "", ui.enum("none", "warm", "mid", "cool", { init = "none" })
 STATE.word = ""                         -- said over a place for a moment
 for i = 1, FIGURES do
-    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"], STATE["t" .. i .. "_brief"] = "", "", "", "", ""
-    STATE["t" .. i .. "_why"] = ""
+    STATE["t" .. i], STATE["t" .. i .. "_note"] = "", ""
     STATE["t" .. i .. "_at"] = ui.enum("here", "away", { init = "here" })
 end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
@@ -136,7 +139,7 @@ local function show_room()
     if not it then return end
     s.room = it.name
     s.playing = it.on or false
-    s.song = it.title or (it.there and "Nothing playing" or "Not there now")
+    s.song = it.title or (it.on and "Playing" or it.there and "Nothing playing" or "Not there now")
     s.singer = it.artist or ""
     s.volume = it.volume or 0
     local rows = {}
@@ -176,6 +179,7 @@ function show_scene()
     scene_is = is
     local data
     data, scene_step = scene:at(head_w, head_h, hour, sky_look, dark, clear)
+    s.words = scene.pale and "pale" or ""            -- on a sky too dark for the theme's own
     ui.pictures.put("scene", { data = data })
     s.scene = ui.image.own("scene")
 end
@@ -268,8 +272,10 @@ function show_white(room)
 end
 
 local warns = Warns({ raise = function() ui.post("warn") end, calm = function() ui.post("warn_over") end })
+local doors, asks_for = nil, nil       -- the locks, doors and alarms; the one whose page is open
 local function heard(it)
     items[it.id] = it
+    if it.kind == "guard" then return doors.heard(it) end
     if it.kind == "warns" then
         warns.heard(it)
         s.warners:put({ id = it.id, name = it.name or names[it.id], word = warns.word(it) })
@@ -279,10 +285,7 @@ local function heard(it)
     if it.kind == "lamp" then return lights.heard(it) end
     for i, room in ipairs(have.rooms) do
         if i <= FIGURES and (room.temp == it.id or room.damp == it.id) then
-            local note = note_of(room)
-            s["t" .. i .. "_note"], s["t" .. i .. "_sub"] = note, note:find("%d") and "Humidity " .. note or note
-            s["t" .. i .. "_brief"] = note:find("%d") and "Damp " .. note or note
-            s["t" .. i .. "_why"] = note:find("%d") and "" or note
+            s["t" .. i .. "_note"] = note_of(room)
         end
         if room.temp == it.id then
             local now = degrees(it.value)
@@ -564,6 +567,7 @@ local function bar(here)
     local at = here == "apps" and 1 or here == "home" and 2 or 3
     local function key(id, props)
         props.kind = "bar"
+        if here == "home" then props.tone = "{words?#fff1e8:}" end
         ui.group("", { size = "large", pad = 0 }, function()
             ui.grid({ cols = 1, rows = 1, gap = 1 }, function() if id then ui.button(id, props) end end)
         end)
@@ -573,13 +577,15 @@ local function bar(here)
         ui.group("", { size = "large", pad = 0 }, function()
             if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
-                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = "value" })
+                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
                 end)
                 return
             end
             ui.split({ dir = "row", sizes = { "1*", 16, 16, 16, "1*" }, gap = 0, pad = 0 }, function()
                 ui.label("", { face = "caption", tag = true })
-                for i = 1, 3 do ui.label("\u{2022}", { align = "center", tone = i ~= at and "dim" or nil }) end
+                for i = 1, 3 do
+                    ui.label("\u{2022}", { align = "center", tone = i ~= at and "dim" or here == "home" and "{words}" or nil })
+                end
                 ui.label("", { face = "caption", tag = true })
             end)
         end)
@@ -592,10 +598,10 @@ end
 local function strip()
     ui.group("", { look = "card", size = "large", pad = 4, align = "center" }, function()
         ui.row("warned", { shown = "warned" }, function() ui.label("{warned}", { tone = "danger", icon = "warn" }) end)
-        ui.row("lost", { shown = "link!=ok && !warned" }, function()
+        ui.row("lost", { shown = "link!=ok && !word && !warned" }, function()
             ui.label("{link|map LINKS}", { tone = "danger", icon = "wifi_off" })
         end)
-        ui.row("word", { shown = "word && link=ok && !warned" }, function() ui.label("{word}", { icon = "warn" }) end)
+        ui.row("word", { shown = "word && !warned" }, function() ui.label("{word}", { icon = "warn" }) end)
         ui.row("timer", { shown = "timing && link=ok && !word && !warned", gap = 8 }, function()
             ui.label("{timer}  {timer_for}", { icon = "timer", tone = "value" })
             ui.button("timer_stop")
@@ -1505,7 +1511,7 @@ ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, said = s, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
+    have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, known = {}, said = s, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
         if type(it.id) == "string" and type(it.name) == "string" then
@@ -1518,6 +1524,9 @@ local function begin(list)
         if it.kind == "sky" then have.sky = have.sky or it.id
         elseif it.kind == "player" then have.players[#have.players + 1] = it.id
         elseif it.kind == "lamp" then have.lamps[#have.lamps + 1] = it.id
+        elseif it.kind == "guard" then
+            have.guards[#have.guards + 1] = it.id
+            s.guards:put({ id = it.id, name = it.name, word = "", icon = "lock" })
         elseif it.kind == "warns" then
             have.warns[#have.warns + 1] = it.id
             s.warners:put({ id = it.id, name = it.name, word = "" })
@@ -1525,7 +1534,7 @@ local function begin(list)
     end
     -- every row in its place before the first answer
     for i, room in ipairs(have.rooms) do
-        if i <= FIGURES then s["t" .. i .. "_room"], s["t" .. i], s["t" .. i .. "_note"] = room.name, "", "" end
+        if i <= FIGURES then s["t" .. i], s["t" .. i .. "_note"] = "", "" end
         if room.temp then heard({ id = room.temp, kind = "temp" }) end
         for _, id in ipairs(room.lamps) do heard({ id = id, kind = "lamp" }) end
     end
@@ -1558,13 +1567,15 @@ local function connect()
     end
     for _, id in ipairs(have.players) do all[#all + 1] = id end
     for _, id in ipairs(have.warns) do all[#all + 1] = id end
+    for _, id in ipairs(have.guards) do all[#all + 1] = id end
+    all[#all + 1] = have.sky
     if src then src:close() end
     signed = let_in() ~= OUT
     src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,
                           talker = type(talker) == "string" and talker or nil })
 end
 
-function home_now() return { rooms = have.rooms, lights = lights, word = s.word, sky = have.sky, shown = s } end     -- for the tests
+function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
     return ("%s, %s; %s, %s ms; %s"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0, s.offer)
@@ -1685,7 +1696,8 @@ local function admin_said()
     end
 end
 
-local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning" }
+local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning",
+               lock = "Lock", garage = "Garage door", gate = "Gate", door = "Door", alarm = "Alarm" }
 -- As the console asks at a sign-in: whoever isn't plainly said to be none is one.
 function is_admin(user) return user.is_admin ~= false or user.is_owner == true end
 local function looked(list, why, told)
@@ -1712,7 +1724,7 @@ local function looked(list, why, told)
     for i, it in ipairs(list) do                    -- what the person said the last time
         local t = before[it.id]
         if t then it.room, it.late = t.room or it.room, t.late else it.late = again or nil end
-        if not t and it.many then off[it.id] = true end
+        if not t and (it.many or it.kind == "guard") then off[it.id] = true end     -- (never picked for the person)
         it.n = t and t.n or 100000 + i
     end
     table.sort(list, function(a, b) return a.n < b.n end)       -- what is new after all that has its place
@@ -1729,7 +1741,7 @@ local function looked(list, why, told)
                 local fresh = again and not before[it.id] and not it.many
                 if fresh then top = top + 1 end     -- to be seen first
                 table.insert(rows, fresh and top or #rows + 1, { id = it.id, name = it.name, on = not off[it.id],
-                    what = (fresh and "New: " or "") .. (it.kind == "lamp" and "Light, " .. it.room or WHAT[it.kind]) })
+                    what = (fresh and "New: " or "") .. (it.kind == "lamp" and "Light, " .. it.room or WHAT[it.of] or WHAT[it.kind]) })
             end
         end
     end
@@ -1955,7 +1967,8 @@ ui.page("found", function()
             ui.link("found_moved", { label = "{.name}", value = "{.on?{.what}:Not shown}",
                                       icon = "{.on?check:minus}" })
         end)
-        said("Moy Home only changes the lights and speakers ticked here.", { tone = "dim" })
+        said("Locks, garage doors and alarms aren't shown until you tap them.", { tone = "dim" })
+        said("Moy Home only changes what is ticked here, and asks each time before it moves a lock, a door or an alarm.", { tone = "dim" })
         said("Its warnings of water, smoke and gas never replace a real alarm.", { tone = "dim" })
         said("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
              { icon = "timer", shown = "no_zone" })
@@ -1964,12 +1977,135 @@ ui.page("found", function()
         ui.rows("talkers", {}, function()
             ui.link("talker_is", { label = "{.name}", icon = "{.on?check:minus}" })
         end)
-        ui.label("Whoever you choose does what Home Assistant lets it, for a child too. Garage doors are often "
-                 .. "allowed: look first in its Settings, Voice assistants, Expose. For recipes alone, choose "
-                 .. "an assistant that has no device control.", { wrap = "word", lines = 6, tone = "dim" })
+        ui.label("Whoever you choose may do whatever Home Assistant lets it, locks and garage doors too, for a "
+                 .. "child as well, and this screen doesn't ask first. Look in its Settings, Voice assistants, Expose. For "
+                 .. "recipes alone, choose an assistant that has no device control.", { wrap = "word", lines = 7, tone = "dim" })
         ui.button("found_done", { kind = "primary" })
     end)
 end, { title = "Your home", shown = "page_shown" })
+
+-- -- locks, doors and alarms -------------------------------------------------------
+
+local function tell(line)
+    s.word = line
+    ui.cancel("word_gone")
+    if line ~= "" then ui.after(8000, "word_gone") end
+end
+local moved_on = nil                    -- its page is to go as soon as it stands on top
+local function ask_over()
+    s.code = ""
+    if over == 1 and open_page == "guard_ask" then
+        shut()
+        if asks_for then moved_on = true end
+    end
+end
+doors = Guards({
+    told = function(id)
+        s.guards:put({ id = id, name = names[id] or items[id].name, word = doors.word(id), icon = doors.icon(id) })
+        if asks_for == id then show_acts() end
+    end,
+    closed = function(line)
+        ask_over()
+        if line then tell(line) end
+    end,
+    said = function(line) tell(line) end,
+    send = function(id, verb, code, done)
+        if not (src and src:guard(id, verb, code, done)) then done(nil, "lost") end
+    end,
+})
+function show_acts()
+    local rows = {}
+    for i, a in ipairs(doors.acts(asks_for)) do rows[i] = { id = a[1], word = a[2] } end
+    s.guard, s.guard_is = names[asks_for] or items[asks_for].name, doors.word(asks_for)
+    s.guard_acts:set(rows)
+end
+-- Yes stands where no second tap of the finger that opened the page can meet it: away from the
+-- spot, and it counts only after a moment.
+local yes_first = false
+local function ask_about(id, verb)
+    if s.link ~= "ok" then return tell("Your home can't be reached now") end
+    if not doors.raise(id, verb) then return tell(doors.word(id)) end
+    local x, y = touch()
+    local x0, y0, w, h = content_rect()
+    yes_first = x ~= nil and x > x0 + w // 2 and y > y0 + h - (BAR + 3 * GAP) * FS
+    local q = doors.now()
+    s.ask_first, s.ask_is, s.code, s.yes_on = q.ask, q.is, "", false
+    open("guard_ask")
+end
+ui.action("guard_open", "Open", function(row)
+    touched()
+    asks_for = nil
+    local acts = doors.acts(row.id)
+    if #acts == 0 then return tell((names[row.id] or row.name) .. ": " .. doors.word(row.id)) end
+    if #acts == 1 then return ask_about(row.id, acts[1][1]) end
+    asks_for = row.id
+    show_acts()
+    open("guard")
+end, { takes = "row" })
+ui.action("guard_act", "Ask", function(row) if asks_for then ask_about(asks_for, row.id) end end, { takes = "row" })
+ui.action("guard_shut", "Close", function() asks_for = nil shut() end)
+ui.action("guard_no", "No", function() doors.drop() end)
+ui.action("guard_yes", "Yes", function() doors.yes(s.code) end, { when = "yes_on", off = "grey" })
+ui.hook("guard_shown", function()
+    touched()
+    alone, over, s.roam, open_page = false, 1, false, "guard"
+    if moved_on then ui.after(1, "guard_done") end
+    moved_on = nil
+end)
+ui.hook("guard_done", function() if open_page == "guard" and over == 1 then asks_for = nil shut() end end)
+ui.hook("ask_shown", function()
+    touched()
+    alone, over, s.roam, open_page = false, 1, false, "guard_ask"
+    if not doors.now() then return ui.after(1, "ask_done") end
+    ui.focus("guard_no")
+end)
+ui.hook("ask_done", function() if open_page == "guard_ask" and not doors.now() then shut() end end)
+-- The beat's: how long the question has stood, and whether Yes counts yet.
+local coded = ""
+local function guard_beat(ms)
+    doors.tick(ms)
+    local q = doors.now()
+    if not q then return end
+    if away or over ~= 1 or open_page ~= "guard_ask" then return doors.drop() end      -- (the console's Back, a warning)
+    if s.code ~= coded then coded = s.code doors.typed() end
+    local on = doors.ready() and (not q.code or s.code ~= "")
+    if s.yes_on ~= on then s.yes_on = on end
+end
+
+-- An alarm turned off has more than one thing to ask of it.
+ui.page("guard", function()
+    ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
+        ui.scroll("acts", function()
+            ui.group("", { size = LARGE and "large" or nil, gap = GAP }, function() said("Now: {guard_is}") end)
+            ui.group("", { size = "large", gap = GAP }, function()
+                ui.rows("guard_acts", {}, function() ui.link("guard_act", { label = "{.word}" }) end)
+            end)
+        end)
+        keys(1, function() ui.button("guard_shut") end)
+    end)
+end, { title = "{guard}", shown = "guard_shown" })
+ui.page("guard_ask", function()
+    local q = doors.now() or {}
+    ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
+        ui.scroll("question", function()
+            ui.group("", { size = LARGE and "large" or nil, gap = GAP }, function()
+                headed("{ask_first}")
+                said("{ask_is}", { tone = "dim" })
+                if q.code then said("Home Assistant wants its code for this. It is not kept here.") end
+            end)
+            if q.code then
+                ui.group("", { size = "large", gap = GAP }, function()
+                    ui.field("code", { max = 32, secret = true, hint = "Code", keys = q.code == "digits" and "number" or nil })
+                end)
+            end
+        end)
+        keys(2, function()
+            if yes_first then ui.button("guard_yes", { kind = "primary" }) end
+            ui.button("guard_no")
+            if not yes_first then ui.button("guard_yes", { kind = "primary" }) end
+        end)
+    end)
+end, { title = "Moy Home", shown = "ask_shown" })
 
 -- What is set, behind the bar's gear.
 local function setup_again()
@@ -2149,6 +2285,7 @@ ui.hook("beat", function()
     if tree and over == 1 then cut_moved() end
     dress()
     if ring then ringing() end
+    guard_beat(away and 1000 or TICK)
     beats = beats + 1
     if beats % (away and 5 or 20) == 0 then left_alone() end
     if beats % (away and 3 or 8) == 0 then let_is = let_in_again() end

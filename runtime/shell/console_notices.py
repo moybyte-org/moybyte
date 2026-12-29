@@ -358,7 +358,7 @@ class Notices:
         """Say on the desk, once a start, that a restore stopped midway (the
         boot's `restore_left`): Settings' Backups page goes on with it or
         leaves it. True when it said something."""
-        if not left or self.ws.who.kids:
+        if not left or not self.ws.who.restores:
             return False
         self.ws.front_page.held = True
         self.notice("A restore stopped midway", "Go on in Settings, Backups.", "warn", 15000)

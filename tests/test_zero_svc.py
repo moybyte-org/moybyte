@@ -12,6 +12,7 @@ keys, the budget's refusal and the page's hook (scheduler.on_board)."""
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 
@@ -19,6 +20,7 @@ import pytest
 
 import runtime  # noqa: F401 -- registers the twins' module names
 from runtime import moy_evq, moycore, scheduler as S
+from unix_mp import require_unix_mp, runtime_tree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "device"))
@@ -529,3 +531,46 @@ def test_an_end_for_any_other_reason_records_no_need(carts):
     host.boot()
     _crash(host)
     assert not host.rows.get(zero_svc.NEED_KEY, None)
+
+
+SAVES = r'''
+import gc, os, sys
+sys.path[:0] = [@TREE@, @DEVICE@]
+import moy_docs, zero_svc
+root = @ROOT@
+real = moy_docs.prefs_path
+
+
+def deep(n):
+    return [n] if n == 0 else deep(n - 1)
+
+
+def path(ns, root):
+    at = real(ns, root)
+    deep(20)                # what the calls before it left on the stack is gone
+    gc.collect()            # as any allocation on a full heap does
+    return at
+
+
+host = zero_svc.Services(root)
+host.prefs.rows("moymesh").set("log", "kept", False)
+moy_docs.prefs_path = path
+host.prefs.flush()
+moy_docs.prefs_path = real
+got = moy_docs.load_prefs(root)
+print("WROTE", [r[0] for r in got], *[r[1] for r in got])
+'''
+
+
+@pytest.mark.parametrize("board_model", (False, True))
+def test_a_service_s_prefs_are_whole_where_the_heap_is_collected_in_the_save(tmp_path, board_model):
+    """The file's text is the kernel's until its rows let it go: a save that
+    held the view alone lost them to a collect, and removed the file."""
+    root = tmp_path / "carts"
+    root.mkdir()
+    script = tmp_path / "saves.py"
+    script.write_text(SAVES.replace("@TREE@", repr(runtime_tree())).replace("@DEVICE@", repr(os.path.join(ROOT, "device")))
+                      .replace("@ROOT@", repr(str(root))))
+    run = subprocess.run([require_unix_mp(board_model=board_model), str(script)], capture_output=True, text=True,
+                         timeout=60)
+    assert "WROTE ['moymesh']" in run.stdout and 'log = "kept"' in run.stdout, run.stdout + run.stderr
