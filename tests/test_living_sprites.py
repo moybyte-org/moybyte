@@ -101,6 +101,19 @@ def _draw():
     assert moved > 10 and stood >= 3
 
 
+def test_a_slim_cart_s_code_goes_on(tmp_path, monkeypatch):
+    """The scan keeps no cart's text (#66): it runs on without, and on a glass that turned it is
+    read again."""
+    ws, drv, cart = _desk(tmp_path, monkeypatch)
+    sp = ws.wallpaper.living.over
+    del cart["src"]
+    _later(ws, drv, 66, 5)
+    assert ws.wallpaper.living.over is sp and sp.n >= 8
+    ws.wallpaper._spr_glass = (1, 1)
+    _later(ws, drv, 66, 5)
+    assert ws.wallpaper.living.over not in (None, sp) and ws.wallpaper.living.over.n >= 8
+
+
 def test_a_sprite_stands_behind_what_is_nearer(tmp_path, monkeypatch):
     """...at the depth named, and only there."""
     ws, drv, _cart = _desk(tmp_path, monkeypatch, src="""

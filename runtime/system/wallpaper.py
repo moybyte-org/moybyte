@@ -328,8 +328,7 @@ class Wallpaper:
         self._stroke = array("h", [0] * 5)
         # What its cart draws over it: the code and the glass it last ran for,
         # and whether it does at all.
-        self._spr_src = self
-        self._spr_glass = None
+        self._spr_src = self._spr_glass = None
         self._wp_draws = False
         self._wp_sheet = None       # a swarm's drawing, while the Editor has none open
         # A per-glass cart: it draws on the system canvas, reads QUIET and
@@ -400,7 +399,7 @@ class Wallpaper:
         if self.living is not None and self.living.over is not None:
             self.living.over.drop()
         self.living = self._wp_sheet = None
-        self._spr_src = self
+        self._spr_src = self._spr_glass = None
         self._wp_draws = False
         self._wp_restore_bg = None
         self._wp_glass = False
@@ -786,7 +785,8 @@ class Wallpaper:
             return
         guard = getattr(self.ws, "wallpaper_guard", None)
         try:
-            if src is not self._spr_src or self._spr_glass != (cv.w, cv.h):
+            # (None: the cart's own text, which the scan dropped again)
+            if self._spr_glass != (cv.w, cv.h) or (src is not None and src is not self._spr_src):
                 self._start_sprites(src, pix)
             sp = lv.over
             if sp is None:
@@ -823,8 +823,7 @@ class Wallpaper:
                                     self._say)
         sp.hour = self.living.hour
         _moybyte.LIVING[0] = sp
-        cart = self._wp_cart if src is self._wp_cart.get("src") else dict(self._wp_cart, src=src)
-        ns, _ = self._load(cart, cv, "wallpaper", "<wallpaper>", names=sp.names)
+        ns, _ = self._load(self._wp_cart, cv, "wallpaper", "<wallpaper>", names=sp.names, src=src)
         sp.update, sp.draw = ns.get("_update"), ns.get("_draw")
         if sp.draw is None:
             raise ValueError("A moving picture that animates needs a _draw()")
@@ -884,7 +883,7 @@ class Wallpaper:
         cv.strokes(pix, self.living.words, st, 1, None, None)
         return True
 
-    def _load(self, cart, canvas, owner, name, quiet=None, names=None):
+    def _load(self, cart, canvas, owner, name, quiet=None, names=None, src=None):
         """(namespace, hosted) of wallpaper `cart` loaded to draw on
         `canvas`, its `_init` run: the namespace make_api builds over the
         cart's own sheet, map, flags, images and scenes (silent: no audio
@@ -893,7 +892,8 @@ class Wallpaper:
         native cart) that namespace handed to the same `ws.runtimes` factory
         the Player starts it through, and `hosted` its `_Hosted`. `quiet`:
         a per-glass cart's QUIET, set before its `_init`. `names(namespace)`:
-        what else it finds there, before its code runs."""
+        what else it finds there, before its code runs. `src`: its text, where
+        it is not the cart's own."""
         ws = self.ws
         rt = _runtime_of(cart, self.ws)
         sheet = ws.build_sheet(cart)
@@ -914,8 +914,9 @@ class Wallpaper:
                                      _Project(cart, sheet, tilemap, flags, pmem, cfg))
         if names is not None:
             names(ns)
-        src = cart["src"]
-        if src is None:                 # a compiled copy's cart: its main's text
+        if src is None:
+            src = cart.get("src")
+        if src is None:                 # a compiled copy's cart, or a slim one
             import moy_carts
             src = moy_carts.source_text(cart)
         exec(compile(src, name, "exec"), ns)
