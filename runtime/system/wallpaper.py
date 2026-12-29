@@ -435,11 +435,10 @@ class Wallpaper:
     # leaving hook drops the desktop's picture, and clear() drops a compiled
     # cart's images.
     PIC_OWNER = "wallpaper_bg"
-    # The largest picture drawn: the desk boards' drawings and wallpapers
-    # (owner, 2026-10-21), and half of an upright 800x1280 glass. Read by
-    # rows, its cost is one source row of memory.
-    PIC_MAX_W = 1024
-    PIC_MAX_H = 640
+    # The largest picture drawn: one as large as the largest glass, lying or
+    # upright. Read by rows, its cost is one source row of memory.
+    PIC_MAX_W = 1280
+    PIC_MAX_H = 1280
 
     def _pic_id(self):
         """What the desk's picture is: a picture cart's, else the theme's as

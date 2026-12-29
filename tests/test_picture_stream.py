@@ -292,7 +292,7 @@ def test_a_kept_screen_that_does_not_read_is_absent(tmp_path):
 
 
 def test_a_picture_past_the_largest_draws_the_fill(tmp_path, monkeypatch):
-    ws, _pix, _pkg = _desk(tmp_path, (320, 240), monkeypatch, w=1025, h=600)
+    ws, _pix, _pkg = _desk(tmp_path, (320, 240), monkeypatch, w=1281, h=600)
     assert not ws.wallpaper.draw_picture(ws.sys_canvas)
     assert ws.wallpaper._pic_pix is None
     # ...once: the answer is kept until the picture changes.
