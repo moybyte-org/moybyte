@@ -73,6 +73,32 @@ def os_calls_table(text=None):
     return _public(json.loads(_read(OS_CALLS) if text is None else text))
 
 
+REFERENCE = os.path.join(ROOT, "docs", "api_reference.md")
+
+
+def _own_rows(text=None):
+    """(call, in, needs, since) of each row docs/api_reference.md marks `own`:
+    a name no compiled program has, which os_calls.json holds none of.
+    tests/test_api_reference.py holds the page to what the console has."""
+    out, own = [], False
+    for line in (_read(REFERENCE) if text is None else text).split("\n"):
+        m = re.match(r"<!-- names: (\w+) -->", line)
+        if m:
+            own = m.group(1) == "own"
+        elif own and line.startswith("| `"):
+            c = [x.strip().replace("\\|", "|") for x in re.split(r"(?<!\\)\|", line)[1:-1]]
+            out.append((c[0].strip("`"), c[2], c[3].strip("`"), int(c[4])))
+        elif not line.strip() and out:
+            own = False
+    return out
+
+
+def own_table(text=None):
+    """The names of Python and Lua alone: each call as it is written, the
+    languages that have it and the permission it needs."""
+    return sorted(list(r[:3]) for r in _own_rows(text))
+
+
 def manifest_table():
     """The manifest's Moybyte fields (moy_store_base.VENDOR_FIELDS), and a
     module's under `modules` (cart_modules.FIELDS) as `modules.<field>`."""
@@ -181,6 +207,7 @@ TABLES = (
     ("game", game_table),
     ("reserved", reserved_table),
     ("world", world_table),
+    ("own", own_table),
 )
 
 
@@ -350,7 +377,7 @@ def _texts(folder, suffixes):
 
 
 def source_level(folder):
-    """(the level the cart folder's files show it uses, why): 30 for a sign-in, 29 for an app's
+    """(the level the cart folder's files show it uses, why): a Python-only name's own (_own_rows), 30 for a sign-in, 29 for an app's
     secrets, the http device's request and a page's swipe, 24 for the world's
     after or within, or list_files outside Python, 21 for a source that calls the
     console's menuitem, 7 for a compiled cart's sfx_part (LEVEL_7_IMPORTS, moy_sfx_part in a native source), 2 for a level-2 surface (LEVEL_2_IMPORTS,
@@ -361,6 +388,11 @@ def source_level(folder):
             m = calls.search(text)
             if m:
                 return level, "%s uses %s" % (n, m.group(m.lastindex))
+    for call, _in, _needs, since in sorted(_own_rows(), key=lambda r: -r[3]):
+        name = re.match(r"[\w.]+", call).group()
+        for n, text in _texts(folder, _SOURCE) if since > 1 else ():
+            if re.search(r"(?<![\w.])%s\b" % re.escape(name), text):
+                return since, "%s uses %s" % (n, name)
     wasm = os.path.join(folder, "main.wasm")
     if os.path.isfile(wasm):
         with open(wasm, "rb") as f:

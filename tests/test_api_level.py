@@ -103,6 +103,28 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
+def test_a_name_of_python_alone_moves_the_fingerprint_and_stamps_its_cart(tmp_path, monkeypatch):
+    """The names no OS row holds are read from the reference's own tables: a new one, another
+    argument, language or permission is a change; what the page says of it is prose."""
+    page = api_level._read(api_level.REFERENCE)
+    base = api_level.own_table()
+    row = next(x for x in page.split("\n") if x.startswith("| `moybyte.clock_synced()` |"))
+    assert ["moybyte.clock_synced()", "Python", "\u2014"] in base and len(base) >= 16
+    new = row + "\n| `moybyte.tide(at=0)` | the sea | Python | \u2014 | 7 | `moybyte.tide()` |"
+    for change in (new, row.replace("synced()` |", "synced(x)` |"), row.replace("| Python |", "| Python, Lua |"),
+                   row.replace("| \u2014 |", "| `alarms` |")):
+        assert change != row
+        moved = api_level.own_table(page.replace(row, change))
+        assert api_level.fingerprint(_tables_with("own", moved)) != api_level.fingerprint()
+    assert api_level.own_table(page.replace(row, row.replace("whether", "if"))) == base
+    rows = api_level._own_rows(page.replace(row, new))
+    monkeypatch.setattr(api_level, "_own_rows", lambda: rows)
+    (tmp_path / "main.py").write_text("import moybyte\nh = moybyte.tide()\n")
+    assert api_level.source_level(str(tmp_path)) == (7, "main.py uses moybyte.tide")
+    (tmp_path / "main.py").write_text("tides = 1\n")
+    assert api_level.source_level(str(tmp_path)) == (1, None)
+
+
 def test_the_api_is_frozen_at_level_30_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
@@ -197,7 +219,7 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
 
 def test_the_tables_are_the_ones_the_level_names():
     names = [n for n, _ in api_level.TABLES]
-    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved", "world"]
+    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved", "world", "own"]
     from runtime import cart_modules
     assert api_level.manifest_table() == sorted(
         list(moy_store_base.VENDOR_FIELDS) + ["modules." + f for f in cart_modules.FIELDS])
