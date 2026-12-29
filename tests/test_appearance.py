@@ -968,9 +968,26 @@ def test_an_empty_text_or_a_new_copy_leaves_no_draft(tmp_path):
     assert "theme.draft" not in _custom_files(ws)
 
 
-def test_a_draft_stays_on_its_console():
+def test_a_draft_is_its_persons_alone_and_in_their_backup(tmp_path):
+    """No page is sent one and no package has one, but a backup does, and so
+    does a browser's own store, which a reload reads again: the text left was
+    said to be kept."""
+    import zipfile
+    from runtime import backup_job, moy_sync
     from runtime.carts import moy_pack
-    assert moy_pack.pack_skip("theme.draft", True) and not moy_pack.pack_skip("theme.json", True)
+    ws = build_ws(tmp_path)
+    ed = _edit(ws)
+    ed.set_text("{ not finished")
+    assert ed.save()[0]
+    ws.editor_app.close_theme()
+    job = backup_job.Backup(ws.carts_root, "all.zip")
+    for steps in (job.scan(), job.write()):
+        for _ in steps:
+            pass
+    with zipfile.ZipFile(job.path) as z:
+        assert [z.read(n) for n in z.namelist() if n.endswith("/theme.draft")] == [b"{ not finished"]
+    assert moy_pack.pack_skip("theme.draft") and not moy_pack.pack_skip("theme.json")
+    assert not moy_sync.skip_keep_journal("theme.draft")
 
 
 def test_no_built_in_theme_is_near_its_limits():
