@@ -211,6 +211,10 @@ int moy_net_link(uint32_t *ip) {
 }
 
 // No station dials on the host: a request never waits for one.
+int moy_wifi_link(void) {
+    return moy_net_open() ? MOY_WIFI_JOINED : MOY_WIFI_DOWN;
+}
+
 int moy_net_dialing(void) {
     return 0;
 }

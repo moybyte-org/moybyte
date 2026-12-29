@@ -96,15 +96,17 @@
 // replaces the list with its entries and plays the first. An entry that ends
 // (its connection closed, or its file read and drained) or fails moves to
 // the next; past the last the state is ENDED (FAILED when nothing played).
-// A live stream (a URL with no Content-Length) that has played and is lost is
+// A URL with no Content-Length says by its answer whether it has an end. A
+// station (its answer carries an icy- header) has none, so its closing is a
+// loss; any other's plain end is the end, however it was sent. A station
+// that has played and is lost, or a stream whose connection fails, is
 // opened again: OPENING, status()'s `tries` counting the openings, a pause
 // before each that doubles from MOY_MEDIA_PAUSE_MS to MOY_MEDIA_PAUSE_MAX_MS,
 // the connection closed meanwhile. MOY_MEDIA_LOST_MS after the loss, or at a
 // server's refusal (a 4xx, but 408 and 429), the list moves on, and past its
-// end the state is FAILED. MOY_MEDIA_GOOD_MS of playing ends the loss. A
-// station (its answer carries an icy- header) never ends by itself, so its
-// closing is a loss; any other URL's plain end is an end after
-// MOY_MEDIA_RETRIES more openings, at once. A command or a stop ends the
+// end the state is FAILED. MOY_MEDIA_GOOD_MS of playing ends the loss. The
+// page's service has no clock for the pauses: it opens one MOY_MEDIA_RETRIES
+// times, at once. A command or a stop ends the
 // waiting at the task's next pass. seek(ms)
 // starts the current file again at that place. stop() asks the task to let
 // go, and the frame's job ends the run once it has; close() ends it at once
@@ -154,13 +156,15 @@
 #define MOY_MEDIA_LIST_BYTES 8192u
 #define MOY_MEDIA_SRC_MAX 512
 #define MOY_MEDIA_TEXT_MAX 128
-#define MOY_MEDIA_RETRIES 2
+#define MOY_MEDIA_RETRIES 2                 // a lost station's openings in the page
 #define MOY_MEDIA_PAUSE_MS 1000u
 #define MOY_MEDIA_PAUSE_MAX_MS 30000u
 #define MOY_MEDIA_LOST_MS 240000u
 #define MOY_MEDIA_GOOD_MS 30000u
 #define MOY_MEDIA_DUCK_Q15 8192             // the stream under a sounding focused session
 #define MOY_MEDIA_VOLUME 70                 // a new stream's, 0..100
+#define MOY_MEDIA_SAY_MS 5000u              // an announcement not ready by then is given up
+#define MOY_MEDIA_JOIN_MS 2000u             // a radio still joining no network by then has none
 #define MOY_MEDIA_WAIT_MS 50                // one wait for the connection's bytes
 #define MOY_MEDIA_AGENT "moybyte-media"
 #define MOY_MEDIA_READ_MIN (4u * 1024u)    // a file is read once this much is free
@@ -206,6 +210,8 @@ enum {
 #define MOY_MEDIA_EINVAL 22
 #define MOY_MEDIA_ENOSPC 28
 #define MOY_MEDIA_ESPIPE 29
+#define MOY_MEDIA_ENET 101
+#define MOY_MEDIA_ETIMEDOUT 110
 
 typedef struct {
     int state;
@@ -230,6 +236,9 @@ typedef struct {
     uint32_t sram;                          // the run's bytes in internal SRAM, 0 all PSRAM
     uint32_t dec_us;                        // a frame's mean decode over the last window, µs; 0 none
     int tries;                              // openings since a live stream was lost, 0 none
+    int saying;                             // an announcement plays, the list's fields as they
+                                            // wait, or is on its way
+    int say_err;                            // why the last one did not sound or broke off, 0 none
 } moy_media_status_t;
 
 // What probe() reads of a file: its length in seconds (0 unknown) and its
@@ -299,6 +308,19 @@ int moy_media_stat(const char *path);
 // (native/moy_net's client, moy_fetch_tls), or the page's fetch does (the
 // browser).
 int moy_media_tls(void);
+// AN ANNOUNCEMENT: `src`, a file or a URL and no playlist, sounds once over
+// what plays, at `level` 0..100, by the run's one decoder. A URL is opened
+// beside the list, which plays on until the first bytes to decode are here;
+// not within MOY_MEDIA_SAY_MS, with no network to join, or a playlist after
+// all, it is given up and status() says why (`say_err`). (The page feeds one
+// as it does an entry: there the list waits from the start.) The cart's sound
+// goes down under it and comes back; the list waits and goes on where it was
+// heard (a stream with no length live, as it is by then), a pause kept. It is
+// no client's: the list, its texts and take()'s client stay, and status() says
+// `saying`. A second one replaces the first; a command that moves the list, or
+// a stop, ends it. With no list the run ends after it. The console at level 0
+// plays it in silence. 0, -ENOENT, or -EINVAL.
+int moy_media_announce(const char *src, int level);
 // The page holds songs the VFS does not: an entry that will not open is the
 // face's to feed rather than failed (the browser's face sets it at open).
 int moy_media_page(int on);
@@ -344,6 +366,7 @@ int32_t moy_media_stamp(void);
 enum {
     MOY_MEDIA_T_SRC = 0, MOY_MEDIA_T_TITLE, MOY_MEDIA_T_STATION, MOY_MEDIA_T_ENTRY,
     MOY_MEDIA_T_SONG, MOY_MEDIA_T_ARTIST, MOY_MEDIA_T_WHO, MOY_MEDIA_T_LABEL,
+    MOY_MEDIA_T_FEED,                       // the source whose bytes the face feeds
 };
 // A text into `out` (UTF-8, NUL-ended): the current entry's source (the
 // entry a go() made current, before the task has begun it too), the

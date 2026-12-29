@@ -2167,7 +2167,9 @@ playlist naming one, is DENIED whether it is
 there or not, so a refusal tells nothing of what a folder holds, and
 `dev_xfer`'s probe refuses the same files. `dev_set` controls it
 (`"volume=60"`, `"pause=1"`, `"pause=0"`, `"seek=30"`, `"skip=next"`,
-`"skip=prev"`, `"stop=1"`), `dev_get` reads its numbers (`"state"`,
+`"skip=prev"`, `"stop=1"`), and `"announce=<source> volume=80"` plays a
+short sound over what plays, under `dev_write`'s rules, a byte a word cannot
+hold written `%xx`; `dev_get` reads its numbers (`"state"`,
 `"paused"`, `"at"`, `"len"`, `"volume"`, `"stamp"`, which moves when they
 do, `"mine"`, 1 where this process's write set what plays, ...), `dev_read`
 its now-playing text as four lines (title, artist, station, source) and

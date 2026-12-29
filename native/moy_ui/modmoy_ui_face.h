@@ -908,7 +908,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_pans_obj, ui_api_pans);
 
 static mp_obj_t ui_api_pan(mp_obj_t a0, mp_obj_t a1) {
     moy_ui_ctx_t *c = ctx_of(a0);
-    int32_t *out = words_of(a1, MOY_UI_PAN_LEN, 1, MP_ERROR_TEXT("moy_ui: 8 words"));
+    int32_t *out = words_of(a1, 7, 1, MP_ERROR_TEXT("moy_ui: 7 words"));
     return mp_obj_new_int(moy_ui_api_pan(c, out));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_pan_obj, ui_api_pan);
@@ -926,7 +926,7 @@ static mp_obj_t ui_api_run_pans(mp_obj_t a0) {
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_run_pans_obj, ui_api_run_pans);
 
 static mp_obj_t ui_api_run_pan(mp_obj_t a0) {
-    int32_t *out = words_of(a0, MOY_UI_PAN_LEN, 1, MP_ERROR_TEXT("moy_ui: 8 words"));
+    int32_t *out = words_of(a0, 7, 1, MP_ERROR_TEXT("moy_ui: 7 words"));
     return mp_obj_new_int(moy_ui_run_pan(out));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_run_pan_obj, ui_api_run_pan);

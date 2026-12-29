@@ -1059,7 +1059,7 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     m.api_pans = api_pans
     def api_pan(ctx, out):
         p_, k_ = ctx_(ctx)
-        return int(lib.moy_ui_api_pan(p_, (c.c_int32 * 8).from_buffer(out)))
+        return int(lib.moy_ui_api_pan(p_, (c.c_int32 * 7).from_buffer(out)))
     m.api_pan = api_pan
     def api_pan_go(ctx, to):
         p_, k_ = ctx_(ctx)
@@ -1069,7 +1069,7 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         lib.moy_ui_run_pans(int(on))
     m.api_run_pans = api_run_pans
     def api_run_pan(out):
-        return int(lib.moy_ui_run_pan((c.c_int32 * 8).from_buffer(out)))
+        return int(lib.moy_ui_run_pan((c.c_int32 * 7).from_buffer(out)))
     m.api_run_pan = api_run_pan
     def api_keys_back(ctx):
         p_, k_ = ctx_(ctx)

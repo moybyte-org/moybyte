@@ -284,6 +284,7 @@ function moybyte.socket.open(url, first, cap, secret) end
 --- moybyte.media: the device, nil where the board has none; needs media or media:url
 moybyte.media = {}
 function moybyte.media.play(src) end
+function moybyte.media.announce(src, volume) end
 function moybyte.media.pause(...) end
 function moybyte.media.resume(...) end
 function moybyte.media.stop(...) end

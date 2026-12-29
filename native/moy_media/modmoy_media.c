@@ -8,7 +8,7 @@
 //   last() -> (runs, pid, client, state, err)
 //   take(client, who, label) -> the client taken over from, 0 none
 //   tell(was) -> bool  stamp() -> int | None
-//   play(src, held) -> entries  page(on)  seek(ms)
+//   play(src, held) -> entries  announce(src, level)  page(on)  seek(ms)
 //   clear() add(src, title) playlist(text, base)
 //   go(i) stop() pause(on) volume(v)
 //   feed(gen, buf) -> n  feed_end(gen)  feed_fail(gen, err)  feed_size(gen, size)
@@ -98,6 +98,11 @@ static mp_obj_t media_play(mp_obj_t src, mp_obj_t held) {
     return rc(moy_media_play(mp_obj_str_get_str(src), mp_obj_is_true(held)));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(media_play_obj, media_play);
+
+static mp_obj_t media_announce(mp_obj_t src, mp_obj_t level) {
+    return rc(moy_media_announce(mp_obj_str_get_str(src), mp_obj_get_int(level)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(media_announce_obj, media_announce);
 
 static mp_obj_t media_page(mp_obj_t on) {
     return rc(moy_media_page(mp_obj_is_true(on)));
@@ -200,7 +205,7 @@ static mp_obj_t media_status(void) {
     if (!moy_media_status(&s)) {
         return mp_const_none;
     }
-    mp_obj_t t[28] = {
+    mp_obj_t t[30] = {
         MP_OBJ_NEW_SMALL_INT(s.state), MP_OBJ_NEW_SMALL_INT(s.paused),
         mp_obj_new_int_from_uint(s.pid), mp_obj_new_int_from_uint(s.gen),
         MP_OBJ_NEW_SMALL_INT(s.entry), MP_OBJ_NEW_SMALL_INT(s.entries),
@@ -215,8 +220,9 @@ static mp_obj_t media_status(void) {
         mp_obj_new_int_from_uint(s.len_ms), mp_obj_new_int_from_uint(s.feed_at),
         mp_obj_new_int_from_uint(s.client), mp_obj_new_int_from_uint(s.sram),
         mp_obj_new_int_from_uint(s.dec_us), MP_OBJ_NEW_SMALL_INT(s.tries),
+        MP_OBJ_NEW_SMALL_INT(s.saying), MP_OBJ_NEW_SMALL_INT(s.say_err),
     };
-    return mp_obj_new_tuple(28, t);
+    return mp_obj_new_tuple(30, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(media_status_obj, media_status);
 
@@ -295,6 +301,7 @@ static const mp_rom_map_elem_t media_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_last), MP_ROM_PTR(&media_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&media_take_obj) },
     { MP_ROM_QSTR(MP_QSTR_play), MP_ROM_PTR(&media_play_obj) },
+    { MP_ROM_QSTR(MP_QSTR_announce), MP_ROM_PTR(&media_announce_obj) },
     { MP_ROM_QSTR(MP_QSTR_page), MP_ROM_PTR(&media_page_obj) },
     { MP_ROM_QSTR(MP_QSTR_seek), MP_ROM_PTR(&media_seek_obj) },
     { MP_ROM_QSTR(MP_QSTR_pump), MP_ROM_PTR(&media_pump_obj) },
@@ -336,6 +343,7 @@ static const mp_rom_map_elem_t media_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_T_ARTIST), MP_ROM_INT(MOY_MEDIA_T_ARTIST) },
     { MP_ROM_QSTR(MP_QSTR_T_WHO), MP_ROM_INT(MOY_MEDIA_T_WHO) },
     { MP_ROM_QSTR(MP_QSTR_T_LABEL), MP_ROM_INT(MOY_MEDIA_T_LABEL) },
+    { MP_ROM_QSTR(MP_QSTR_T_FEED), MP_ROM_INT(MOY_MEDIA_T_FEED) },
     { MP_ROM_QSTR(MP_QSTR_TASK), MP_ROM_INT(MEDIA_TASK) },
 };
 static MP_DEFINE_CONST_DICT(media_globals, media_globals_table);

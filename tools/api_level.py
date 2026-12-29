@@ -305,8 +305,10 @@ _LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(|"
                            r"\bmoybyte\s*\.\s*(mic|lora|ble|usb|midi|leds|http|media)\b")
 _LEVEL_24_PY = re.compile(r"\bmoybyte\s*\.\s*(dev_open)\s*\(")
 _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|world_within)\b")
-# Level 30, an app signed in by its person, and what the theme says of a home's page.
-_LEVEL_30 = re.compile(r"\bmoybyte\s*\.\s*(sign_in|signed_in)\b|\b(theme\s*\.\s*home)\s*\("
+# Level 30, an app signed in by its person, a sound over what plays, and what the theme says of
+# a home's page.
+_LEVEL_30 = re.compile(r"\bmoybyte\s*\.\s*(sign_in|signed_in|media\s*\.\s*announce)\b"
+                       r"|\b(theme\s*\.\s*home)\s*\("
                        r"|\btone\s*=\s*[\"'][^\"'\n]*\b(pale)\b")        # a label's white
 # Level 29, the http device's request and the socket: by its C name in a native source (a wasm
 # module imports moybyte_dev_* alone, so its cart names the level itself).
