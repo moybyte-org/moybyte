@@ -70,3 +70,27 @@ def test_a_warning_comes_over_a_game_which_waits(hand, line):
     _until(hand, lambda: hand.ws.run.player is home, 30.0)
     _until(hand, lambda: _title() == "Warning")
     assert "Star Catcher" in json.dumps([p.title() for p in hand.ws.procs.list])
+
+
+def test_a_second_warning_comes_up_over_the_page_the_first_lay_on(hand):
+    _until(hand, lambda: hand.value("home_now().shown.link") == "ok")
+    hand.lua("ui.post('bell')"); _until(hand, lambda: _title() == "Doorbell")
+    hand.home.states[SMOKE]["state"] = "on"
+    _until(hand, lambda: _title() == "Warning")
+    hand.tap(640, FOOT)
+    _until(hand, lambda: _title() != "Warning")
+    hand.home.states[SINK]["state"] = "on"
+    _until(hand, lambda: "1 more" in _says(hand, "warned"))
+    hand.frames(30)
+    assert _title() == "Warning"
+
+
+def test_the_doorbell_s_page_goes_though_a_warning_lay_over_its_end(hand):
+    _until(hand, lambda: hand.value("home_now().shown.link") == "ok")
+    hand.lua("local a = ui.after; ui.after = function(ms, n) return a(n == 'bell_over' and 1500 or ms, n) end ui.post('bell')")
+    _until(hand, lambda: _title() == "Doorbell")
+    hand.home.states[SMOKE]["state"] = "on"
+    _until(hand, lambda: _title() == "Warning")
+    hand.frames(80)
+    hand.tap(640, FOOT)
+    _until(hand, lambda: _title() == "Home")
