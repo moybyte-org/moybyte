@@ -283,6 +283,7 @@ class Scheduler:
         self.healed = set()         # the ids that ran an hour since the person was told
         self.pending = {}           # service id -> the wake of its restart
         self._retries = False       # a restart's start: nobody asked for it, so it asks for no room
+        self._pauses = False        # a process may stand a pause out (`pausing`)
         self._ends = 0              # the services' ends, each followed by its policy (`_again`)
         self._t0 = 0                # this tick's start and budget (left_us)
         self._budget = 0
@@ -494,6 +495,9 @@ class Scheduler:
         reads or runs it next finds (`unpaused`). Of a service the person is
         told once a series, with nobody at its app maybe."""
         p.state = SUSPENDED
+        self._pauses = True
+        if self.wakes.added is not None:
+            self.wakes.added()          # the board's loop asks `pausing` from here on
         if p.kind == SERVICE and p.cart is not None and self.ws is not None and _E.tell(p.pid):
             self.ws.notices.too_slow(p.cart.get("title") or p.name)
 
@@ -506,6 +510,17 @@ class Scheduler:
         p.overruns, p.strikes = _E.rungs(p.pid)
         self.wakes.queued = 1
         return True
+
+    def pausing(self):
+        """Whether a process stands a pause out, one whose pause is over
+        served again: a board's loop asks each frame while one does, for
+        nobody else may be there to notice (a game the kernel runs)."""
+        if self._pauses:
+            self._pauses = False
+            for pid in self.procs:
+                if self.held(pid):
+                    self._pauses = True
+        return self._pauses
 
     def resume(self, pid):
         """A suspended process served again now, its rungs from the start."""

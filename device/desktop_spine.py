@@ -369,7 +369,8 @@ def make_service(ws, loop):
             woken()
         if bits & SVC_SCHED or wakes.queued:
             tick(slack())
-        if wakes.list or wakes.queued:      # `woken` may have made the first: a restart's
+        # `woken` may have made the first wake: a restart's. And a pause ends by itself.
+        if sched.pausing() or wakes.list or wakes.queued:
             keep |= SVC_SCHED
         return keep
     return service

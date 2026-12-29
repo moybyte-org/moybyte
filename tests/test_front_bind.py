@@ -682,7 +682,7 @@ def test_a_wake_made_as_a_service_s_end_is_taken_keeps_the_scheduler_called(monk
     monkeypatch.setattr(d, "moybyte", types.SimpleNamespace(WAKES=made))
     monkeypatch.setattr(d, "scheduler", types.SimpleNamespace(SCHED=types.SimpleNamespace(
         tick=lambda us: ran.append(us), woken=lambda: made.list.append("restart"),
-        kernel_woken=lambda: None)))
+        kernel_woken=lambda: None, pausing=lambda: False)))
     service = d.make_service(types.SimpleNamespace(), types.SimpleNamespace(slack=lambda: 500))
     assert service(d.SVC_TASKS) == d.SVC_SCHED
     assert service(d.SVC_SCHED) == d.SVC_SCHED and ran == [500]

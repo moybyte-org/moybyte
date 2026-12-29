@@ -16,6 +16,7 @@ from runtime import moy_log, os_log
 from runtime import scheduler as S
 from runtime.host import face_ctypes
 from test_autorun import DT, board  # noqa: F401 -- a fixture
+from test_scheduler import _clear
 from test_zero_svc import carts, zero_svc  # noqa: F401 -- a fixture
 
 NAME = "local.well"
@@ -313,3 +314,55 @@ def test_a_zero_s_service_works_on_after_its_pause(carts, clock):  # noqa: F811
     assert host.running["slow"].pid == pid and host.down == {} and host.pending == {}
     host.stop("slow")
     served(20)
+
+
+def test_a_board_s_loop_brings_what_waited_on_a_paused_service(clock, monkeypatch):
+    """A game the kernel runs has the frames, so the console's own notice no
+    pause's end: a service that only listens hears what waited all the same."""
+    import types
+    import desktop_spine as d
+
+    class Loop:
+        bits = 0
+
+        def slack(self):
+            return 5000
+
+        def services(self, bits=None):
+            if bits is not None:
+                self.bits = bits
+            return self.bits
+    loop, got, wakes, console = Loop(), [], moybyte.WAKES, S.SCHED
+    _clear(wakes)
+    monkeypatch.setattr(S, "SCHED", S.Scheduler(wakes))
+    monkeypatch.setattr(wakes, "added", None)
+    monkeypatch.setattr(moybyte, "HEARD", got, raising=False)
+    s = S.SCHED
+    try:
+        d._want_sched(loop)
+        serve = d.make_service(types.SimpleNamespace(), loop)
+        pid = s.start({"id": "t.listens", "title": "Listens", "type": "service", "runtime": "python", "permissions": [],
+                       "src": "import moybyte\nmoybyte.on('hello', lambda who, n: moybyte.HEARD.append(n))\n"})
+
+        def frames(n):
+            called = 0
+            for _ in range(n):
+                bits = loop.bits | (d.SVC_TASKS if moy_evq.wants() else 0)
+                if bits:
+                    called += 1
+                    loop.bits = serve(bits)
+            return called
+        s.send(pid, "hello", (1,))
+        frames(5)
+        assert got == [1] and frames(5) == 0, "a loop with nothing to do is called no more"
+        _strike_out(pid)
+        s.send(pid, "hello", (2,))
+        frames(5)
+        assert got == [1]
+        clock.ahead(61)
+        frames(5)
+        assert got == [1, 2] and frames(5) == 0
+    finally:
+        s.reset()
+        _clear(wakes)
+        wakes.ended, wakes.opener = console._ended, console._open
