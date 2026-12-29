@@ -242,6 +242,7 @@ from sched_proc import APP, COMMAND, ALLOC_WRAP, allocated  # noqa: F401 -- the 
 from sched_python import PythonProcs
 from sched_lua import LuaServices, LUA_SVC_NEED, lua_chunks
 from sched_compiled import CompiledServices, COMPILED, compiled_run
+from crash_guard import service_starts
 
 MOY_BG_SLICE_US = 1000          # the background slice a frame always gets
 MOY_BG_SLICE_EVERY = 1          # ... every this many frames
@@ -542,6 +543,7 @@ class Scheduler:
         p = self.procs[pid] = Proc(pid, SERVICE, name, cart)
         p.granted = tuple(granted)
         p.started = _ticks_ms()
+        service_starts(pid)
         p.ws, p.origin, p.args = ws, origin, (rec, have, env)
         if refusal is not None:
             _log(ERR, pid, refusal)
@@ -1736,5 +1738,16 @@ def boot(ws):
                 out.append(pid)
     SCHED.resumed = ()
     if auto is not None and auto.owed():
-        SCHED._plain_wake(SCHED.wakes.after, auto.WINDOW_MS, auto.heal)
+        _heal_later(auto)
     return out
+
+
+def _heal_later(auto):
+    """The strikes forgotten (`Autorun.heal`) a minute from now, those of a
+    service that has just started, or waits to start again, a minute later."""
+    def heal():
+        now = _ticks_ms()
+        if auto.heal([p.name for p in SCHED.services() if p.name in SCHED.pending or (
+                p.state != EXITED and _ticks_diff(now, p.started) < auto.WINDOW_MS)]):
+            _heal_later(auto)
+    SCHED._plain_wake(SCHED.wakes.after, auto.WINDOW_MS, heal)

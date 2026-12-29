@@ -402,6 +402,10 @@ void moy_kernel_opened(void) {
     moy_k_kst.opened = 1;
 }
 
+void moy_kernel_service(uint32_t pid) {
+    moy_kstate_service(&moy_k_kst, pid, (uint32_t)(moy_now_us() / 1000));
+}
+
 void moy_kernel_backdrop(const char *id) {
     moy_crash_strcpy(moy_k_kst.backdrop, MOY_CRASH_ID_LEN, id);
 }

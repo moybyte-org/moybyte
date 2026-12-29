@@ -51,7 +51,7 @@ class Rec(ctypes.Structure):
     _fields_ = [("magic", u32), ("version", u16), ("size", u16), ("crc", u32),
                 ("boot", u32), ("uptime_ms", u32), ("build", u32), ("pc", u32),
                 ("cause", u32), ("addr", u32), ("bt", u32 * 4), ("kind", u8),
-                ("core", u8, 4), ("alone", u8, 4), ("role", u8), ("reset", u8), ("pid", u32),
+                ("core", u8, 4), ("alone", u8, 1), ("young", u8, 1), ("role", u8), ("reset", u8), ("pid", u32),
                 ("task", ctypes.c_char * 16), ("id", ctypes.c_char * 24),
                 ("what", ctypes.c_char * 28)]
 
@@ -65,7 +65,7 @@ class KState(ctypes.Structure):
                 ("reason", u8), ("test", u8), ("open_app", ctypes.c_char * 24),
                 ("open_wallpaper", ctypes.c_char * 24), ("open_game", ctypes.c_char * 24),
                 ("open_game_pid", u32), ("crashes", u8), ("crash_limit", u8), ("opened", u8),
-                ("backdrop", ctypes.c_char * 24), ("build", u32)]
+                ("backdrop", ctypes.c_char * 24), ("build", u32), ("svc_pid", u32), ("svc_ms", u32)]
 
 
 class Decision(ctypes.Structure):
@@ -155,7 +155,7 @@ def _record(**kw):
 # ---- the record -----------------------------------------------------------------
 
 def test_the_record_is_128_bytes_and_its_crc_is_zlibs(lib):
-    assert ctypes.sizeof(Rec) == 128 and ctypes.sizeof(KState) == 120
+    assert ctypes.sizeof(Rec) == 128 and ctypes.sizeof(KState) == 128
     r = _record()
     lib.moy_crash_seal(ctypes.byref(r))
     assert (r.magic, r.version, r.size) == (0x4D4F5943, 2, 128)
@@ -304,6 +304,27 @@ def test_a_crash_names_the_process_it_was_in_else_the_backdrop_of_a_boot_left_al
     assert name(vm=0)[0] == name(alone=0)[0] == 0, "another task's, or a person's console"
     lib.moy_kstate_open(ctypes.byref(st))
     assert name()[0] == 0 and st.opened == 0
+
+
+def test_a_record_says_that_its_service_had_just_started(lib):
+    """However long the console was up, and whoever had opened something: it
+    is the start that is to blame."""
+    st = _state(lib)
+    lib.moy_kstate_service(ctypes.byref(st), 7, 61000)
+
+    def young(pid, uptime, who=b"clock", role=0, build=9):
+        r = Rec()
+        r.role, r.uptime_ms, r.build = role, uptime, 9
+        lib.moy_crash_name(ctypes.byref(r), ctypes.byref(st), 0, pid, who)
+        lib.moy_kstate_intake(ctypes.byref(st), ctypes.byref(r), build)
+        return r.young
+    assert young(7, 61000) == young(7, 120999) == 1
+    assert young(7, 121000) == 0, "it ran its minute"
+    assert young(8, 62000) == 0, "another service"
+    assert young(0, 62000, None) == young(7, 62000, role=ROLE_APP) == 0
+    assert young(7, 62000, build=8) == 0, "another image's"
+    lib.moy_kstate_open(ctypes.byref(st))
+    assert young(7, 1000) == 0, "the next boot's process 7 is another"
 
 
 NOTE_MAGIC = 0x4D4F594E

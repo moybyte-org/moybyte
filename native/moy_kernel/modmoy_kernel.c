@@ -80,6 +80,7 @@
 //   moy_crash.take()               this boot's fresh record, once, or None
 //   moy_crash.fresh()              the same, and it stays to take
 //   moy_crash.opened()             somebody opened a cart or an app this boot
+//   moy_crash.service(pid)         service `pid` starts now
 //   moy_crash.backdrop(id)         the wallpaper cart the desk runs, or the
 //                                  front page in its first minute (None: none)
 //   moy_crash.armed()             (role, id, pid) a crash now would name, or None
@@ -983,6 +984,7 @@ static mp_obj_t rec_dict(const moy_crash_rec_t *r) {
     put(d, MP_QSTR_bt, mp_obj_new_list(4, bt));
     put(d, MP_QSTR_core, MP_OBJ_NEW_SMALL_INT(r->core));
     put(d, MP_QSTR_alone, mp_obj_new_bool(r->alone));
+    put(d, MP_QSTR_young, mp_obj_new_bool(r->young));
     put(d, MP_QSTR_boot, mp_obj_new_int_from_uint(r->boot));
     put(d, MP_QSTR_uptime_ms, mp_obj_new_int_from_uint(r->uptime_ms));
     put(d, MP_QSTR_build, mp_obj_new_int_from_uint(r->build));
@@ -1034,6 +1036,12 @@ static mp_obj_t mod_opened(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_opened_obj, mod_opened);
 
+static mp_obj_t mod_service(mp_obj_t pid) {
+    moy_kernel_service((uint32_t)mp_obj_get_int(pid));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_service_obj, mod_service);
+
 static mp_obj_t mod_backdrop(mp_obj_t id) {
     moy_kernel_backdrop(id == mp_const_none ? NULL : mp_obj_str_get_str(id));
     return mp_const_none;
@@ -1082,6 +1090,7 @@ static const mp_rom_map_elem_t moy_crash_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&mod_take_obj) },
     { MP_ROM_QSTR(MP_QSTR_fresh), MP_ROM_PTR(&mod_fresh_obj) },
     { MP_ROM_QSTR(MP_QSTR_opened), MP_ROM_PTR(&mod_opened_obj) },
+    { MP_ROM_QSTR(MP_QSTR_service), MP_ROM_PTR(&mod_service_obj) },
     { MP_ROM_QSTR(MP_QSTR_backdrop), MP_ROM_PTR(&mod_backdrop_obj) },
     { MP_ROM_QSTR(MP_QSTR_panic), MP_ROM_PTR(&mod_panic_obj) },
     { MP_ROM_QSTR(MP_QSTR_crash_limit), MP_ROM_PTR(&mod_limit_obj) },
