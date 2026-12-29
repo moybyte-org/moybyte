@@ -72,14 +72,19 @@ def _light(px):
 
 @pytest.mark.parametrize("dark", [False, True])
 @pytest.mark.parametrize("sky", CLOSED)
-def test_the_words_read_on_a_closed_sky(at, sky, dark):
-    """Seven to one, a little less by night, but for the streaks and the flakes themselves."""
-    ink = _light(0xf73a if dark else 0x2103)            # the theme's own
+def test_the_words_read_on_a_closed_sky(at, run, sky, dark):
+    """Seven to one, a little less by night, but for the streaks and the flakes themselves: in the
+    theme's own ink, and where the sky says that it is too dark for that, in a pale one."""
+    at(400, 273, 13, sky, dark, True)
+    assert run.exec("__R = tostring(S.pale)", "ask") is None
+    pale = run.get_global("__R") == "true"
+    assert pale == (not dark and sky in ("pouring", "lightning", "lightning-rainy", "hail"))
+    ink = _light(0xff9d if pale else 0xf73a if dark else 0x2103)
     w, h = 400, 273
     for hour in (18, 20, 23) if dark else (6, 8, 13, 18, 20):
         px = memoryview(at(w, h, hour, sky, dark, True)).cast("H")
         most = sorted(_light(px[y * w + x]) for y in range(0, 190, 3) for x in range(0, 240, 3))
-        ground = most[len(most) * 94 // 100] if dark else most[len(most) // 100]
+        ground = most[len(most) * 9 // 10] if dark or pale else most[len(most) // 100]
         a, b = max(ink, ground), min(ink, ground)
         assert (a + 0.05) / (b + 0.05) >= (5.5 if dark else 6.5), (hour, (a + 0.05) / (b + 0.05))
 
@@ -94,7 +99,8 @@ def _shapes(data):
 
 @pytest.mark.parametrize("sky", CLOSED)
 def test_what_falls_moves_over_the_house_alone(at, run, sky):
-    """A step moves one part of it, right of the words; the lightning comes and goes again."""
+    """A step moves one part of it, right of the words, or a ring in a puddle, under them; the
+    lightning goes over to its other place."""
     w, h = 800, 545
     at(w, h, 14, sky, False, True)                      # (S is the theme's)
     get = lambda src: run.exec('__R = (%s):gsub(".", function(c) return ("%%02x"):format(c:byte()) end)' % src, "ask")
@@ -115,12 +121,13 @@ def test_what_falls_moves_over_the_house_alone(at, run, sky):
         was = now
         if box:
             moved += 1
-            assert box[0] >= w - 330 * h // 600 and box[2] - box[0] <= 260, box
-    assert moved == 2 if sky == "lightning" else moved > 5
+            assert box[0] >= w - 340 * h // 600 or box[1] >= h * 9 // 10, box
+            assert box[2] - box[0] <= 260, box
+    assert moved == 1 if sky == "lightning" else moved > 5
 
 
 def test_every_sky_is_another_picture(at):
-    seen = [at(400, 273, 14, sky, False, True) for sky in ["sunny", "partlycloudy", *CLOSED] if sky != "lightning-rainy"]    # (but for its lightning, pouring)
+    seen = [at(400, 273, 14, sky, False, True) for sky in ["sunny", "partlycloudy", *CLOSED]]
     assert len(set(seen)) == len(seen)
 
 

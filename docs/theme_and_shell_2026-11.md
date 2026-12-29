@@ -544,7 +544,7 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   small words of the music; and `scene`, the picture behind the clock: `size`,
   the width and height it is drawn on; `palettes`, `day`, `night`, `dusk`,
   `dusk_dark`, a closed sky's `cloudy`, `rain`, `storm` (what it has other than
-  `rain`), `snow` and `fog`, by night the same with `_dark`, and `grey` for one
+  `rain`), `snow`, `sleet` (what it has other than `snow`) and `fog`, by night the same with `_dark`, and `grey` for one
   of them that has none, each colours by name, of which `day`
   names every one the others change; and `layers` of shapes, as
   `scene.lua` of Moy Home reads them. A `scene` that is a
@@ -1549,6 +1549,11 @@ Kids will trade themes, so a theme is untrusted input:
   frame and the bar draw them; a part that paints no label is not checked.
   The derivation (§3.10) never writes a pair under the floor; a hand edit
   through Edit theme… can, and its reader is Config's badge at the save.
+  One white no theme moves is a label's `tone="pale"` (`MOY_UI_PALE_INK`,
+  MOY64's index 7), for words over a picture of the app's own that is dark in
+  a light theme too: the app answers for the contrast of what it draws under
+  it, as Moy Home's hill does in heavy rain (`tests/test_moyhome_scene.py`). Every seed passes both checks in both variants
+  (`tests/test_theme_loader.py`), the code floor among them.
 - **The loader is the safety** (owner, 2026-10-14). A theme cannot run code,
   so the validation above, the readability report, the layout's required set
   (§8.7) and the fuzz gates on the host and on

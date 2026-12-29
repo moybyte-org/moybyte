@@ -1772,7 +1772,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             return r;
     }
     if (!strcmp(name, "tone") && kind == UIT_LABEL && strchr(src, '{')) {
-        // a templated tone: its word drawn each frame (ink, dim, value, danger; another is ink)
+        // a templated tone: its word drawn each frame (ink, dim, value, danger, pale; another is ink)
         int t = uit_tmpl_compile(e, src, model);
         if (t < 0)
             return t;
@@ -1782,7 +1782,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         return add_prop(e, node, name, src, repr, PK_TMPL, t);
     }
     if (!strcmp(name, "tone") && kind == UIT_LABEL) {
-        int i = lit_index(src, TONES, 4);
+        int i = !strcmp(src, "pale") ? MOY_UI_TONE_PALE : lit_index(src, TONES, 4);
         if (i <= 0)
             return uit_fail(e, UIT_E_KIND, UIT_MSG("label tone=%s: an ink role this engine does not draw yet", "label tone=%s"), src);
         N->lit = (uint8_t)i;

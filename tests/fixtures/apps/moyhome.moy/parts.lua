@@ -40,8 +40,8 @@ PARTS.clock = {
     needs = function() return {} end,
     build = function(w, h, have)
         local function lines()
-            ui.label("{time}", { face = "display", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in deep
-            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tag = true, look = "light" })
+            ui.label("{time}", { face = "display", tone = "{words}", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in deep
+            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tone = "{words}", tag = true, look = "light" })
         end
         local high = PARTS.clock.deep(w, h, have)
         if not have.up or high + 8 > h then return lines() end
@@ -77,11 +77,11 @@ PARTS.weather = {
             local function beside()
             ui.split({ dir = "row", sizes = { n * (have.scene and 20 or 44) // FS + 20, "1*" }, gap = 4, pad = 0, align = "center" }, function()
                 ui.group("", { align = "center" }, function()    -- a look with a scene shows the sky itself
-                    ui.label("{sky_now}", { face = "display", icon = not have.scene and "{sky_icon}" or nil, scale = n })
+                    ui.label("{sky_now}", { face = "display", tone = "{words}", icon = not have.scene and "{sky_icon}" or nil, scale = n })
                 end)
                 ui.group("", { align = "center" }, function()
-                    ui.label("{sky_look}", { face = "title", tag = true })
-                    ui.label("{sky_today}", { face = "ui", tag = true, look = "light" })
+                    ui.label("{sky_look}", { face = "title", tone = "{words}", tag = true })
+                    ui.label("{sky_today}", { face = "ui", tone = "{words}", tag = true, look = "light" })
                 end)
             end)
             end
@@ -93,10 +93,10 @@ PARTS.weather = {
             return
         end
         local two = h >= 100
-        ui.label("{sky_now}", { face = "display", icon = "{sky_icon}",
+        ui.label("{sky_now}", { face = "display", tone = "{words}", icon = "{sky_icon}",
                                 scale = display_scale(w, h - (two and 56 or 30), 40, 9) })
-        ui.label("{sky_look}", { face = "title", tag = true })
-        if two then ui.label("{sky_today}", { face = "ui", tag = true, look = "light" }) end
+        ui.label("{sky_look}", { face = "title", tone = "{words}", tag = true })
+        if two then ui.label("{sky_today}", { face = "ui", tone = "{words}", tag = true, look = "light" }) end
     end,
 }
 

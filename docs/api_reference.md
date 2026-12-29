@@ -758,7 +758,7 @@ app's, the words a word prop takes. In a type the `|` is written "or".
 <!-- names: kind -->
 | kind | is | its props | every prop | in | since | example |
 |---|---|---|---|---|---|---|
-| `label(text)` | a line of text | `face=`, `tone=`, `icon=`, `wrap="word"` with `lines=`, `size="fit"`, `size="text"` (in a placed row, as wide as its text and its icon, in the ui face), `align=`, `scale=`, `w=` | head tpl; `tone` tpl, `icon` tpl, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `size` `"fit"` `"text"`, `wrap` `"cut"` `"word"` `"char"`, `lines` int, `align` `"start"` `"center"` `"end"`, `scale` int, `w` int | all | 1 | `ui.label("{count\|plural press,presses}")` |
+| `label(text)` | a line of text | `face=`, `tone=` (`dim`, `value`, `danger`, or `pale`: white in every theme, over a dark picture), `icon=`, `wrap="word"` with `lines=`, `size="fit"`, `size="text"` (in a placed row, as wide as its text and its icon, in the ui face), `align=`, `scale=`, `w=` | head tpl; `tone` tpl, `icon` tpl, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `size` `"fit"` `"text"`, `wrap` `"cut"` `"word"` `"char"`, `lines` int, `align` `"start"` `"center"` `"end"`, `scale` int, `w` int | all | 1 | `ui.label("{count\|plural press,presses}")` |
 | `info(label, value)` | a label and its value on one row | `icon=`, `tag=` a pill, `signal=` 0 to 4 bars, `tone=` | head tpl; `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl | all | 1 | `ui.info("Version", "1.2")` |
 | `status(text)` | a status line, cut at its `" · "` fields | — | head tpl | all | 1 | `ui.status("WiFi · 80%")` |
 | `rule()` | a divider | — | — | all | 1 | `ui.rule()` |

@@ -1626,7 +1626,7 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
         if (n)
             moy_ui_api_icon(c, sspan(e, at, n));
     }
-    // tone=: a literal's index, or a template's word (dim, value, danger; another is ink)
+    // tone=: a literal's index, or a template's word (dim, value, danger, pale; another is ink)
     int tone = N->lit;
     if (!tone) {
         uint32_t nt, mark = e->scratch.n, at = prop_text(e, k, "tone", model, row, &nt);
@@ -1634,6 +1634,8 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
         for (int i = 0; i < 3 && !tone; i++)
             if (nt == strlen(TONES[i]) && !memcmp(e->scratch.p + at, TONES[i], nt))
                 tone = i + 1;
+        if (nt == 4 && !memcmp(e->scratch.p + at, "pale", 4))
+            tone = MOY_UI_TONE_PALE;
         e->scratch.n = mark;
     }
     a1 = text(e, k, 0, model, row, &n1);
