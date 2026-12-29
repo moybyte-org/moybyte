@@ -66,6 +66,11 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
             raise SystemExit("the theme %s is refused: %d" % (name, rc))
         chrome.forget_themes()
     ws.look.set_theme(name, persist=False, variant=variant or "light")
+    from runtime.scheduler import SCHED
+    svc = SCHED.find("moyhome")         # another start of this process may have left its service
+    if svc is not None:
+        SCHED.stop(svc.pid)
+        SCHED.poll()
     dst = sim._stage_named_cart(CART, save)
     ws.carts.rescan()
     app = app_perms.app_id(next(c for c in ws.carts.all if c["path"] == dst))
