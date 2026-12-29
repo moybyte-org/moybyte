@@ -7,6 +7,7 @@
 #   Wallpaper._load           a cart's namespace: its Python run there, else its runtime started
 #   _Hosted                   a wallpaper cart on another runtime (Lua, wasm, native)
 #   Wallpaper.picture_now     a moving picture's colours for now
+#   Wallpaper._sprites_now    ...and the sprites its cart draws over it
 #   Wallpaper.lay             a moving picture laid whole, or a rect of it
 #   Wallpaper.bars            the bars' quiet rectangles, for a per-glass wallpaper
 #   Wallpaper._glass_paint    a per-glass wallpaper's frame: QUIET in, SUBJECT out
@@ -44,7 +45,9 @@ placement keeps clear of. Any other wallpaper draws its 320x240 frame on the
 game canvas and is cover-cropped onto a bigger glass. A PICTURE cart
 (`"moybyte": {"pictures": {"WxH": image}}`) runs none of its code here: the
 desk draws the image listed for its glass's size, else the smallest larger
-one shrunk, else the largest, read and kept like the theme's picture.
+one shrunk, else the largest, read and kept like the theme's picture. A moving
+one that says `"animates": true` has its cart draw sprites over it
+(runtime/system/living_sprites.py), where the glass takes a moving picture.
 
 A LIVE wallpaper (one with `_update`) advances every frame at the console's
 rate, and holds its frame still while a gesture is live (`held`): it is then
@@ -67,6 +70,7 @@ from array import array
 
 from crash_guard import cart_proof as _cart_proof
 import living as _living
+import moybyte as _moybyte
 from ui_draw import cart_text as _cart_text
 from widgets import Pmem, _Blit, _err_text
 from file_widgets import Bitmap, cover_indices
@@ -119,24 +123,43 @@ def picture_sizes(value):
     return out
 
 
+def cart_draws(cart):
+    """Whether a picture cart's code runs, to draw sprites over its picture."""
+    return cart.get("animates") is True
+
+
 def pick_picture(sizes, w, h):
-    """The name of the picture `sizes` lists for a w x h screen: the one made
-    for it, else the smallest that covers it (shrunk once and kept), else one
-    whose every pixel is a whole square of it, else the largest."""
-    best = None
+    """The name of the picture `picked` for a w x h screen."""
+    return picked(sizes, w, h)[2]
+
+
+def _squares(s, w, h):
+    """Whether whole squares of picture `s` cover the screen and lose less
+    than one at its edges."""
+    k = max((w + s[0] - 1) // s[0], (h + s[1] - 1) // s[1])
+    return s[0] * k - w < k and s[1] * k - h < k
+
+
+def picked(sizes, w, h):
+    """The (w, h, name) `sizes` lists for a w x h screen: the one made for it,
+    else the smallest that covers it (shrunk once and kept), else one whose
+    every pixel is a whole square of it, else the largest that lies or stands
+    as the screen does."""
+    best = top = None
     for s in sizes:
         if s[0] == w and s[1] == h:
-            return s[2]
+            return s
         if s[0] >= w and s[1] >= h and (best is None
                                         or (s[0] * s[1], s[2]) < (best[0] * best[1], best[2])):
             best = s
     if best is None:
         for s in sizes:
-            if w % s[0] == 0 and h == s[1] * (w // s[0]):
-                return s[2]
-            if best is None or (s[0] * s[1], s[2]) > (best[0] * best[1], best[2]):
-                best = s
-    return best[2]
+            if _squares(s, w, h):
+                return s
+            rank = ((s[0] > s[1]) == (w > h), s[0] * s[1], s[2])
+            if best is None or rank > top:
+                best, top = s, rank
+    return best
 
 
 class _Strip:
@@ -303,6 +326,10 @@ class Wallpaper:
         # the canvas: one stroke, and the plane the desk lays over a part.
         self.living = None
         self._stroke = array("h", [0] * 5)
+        # What its cart draws over it: the code and the glass it last ran for,
+        # and whether it does at all.
+        self._spr_src = self._spr_glass = None
+        self._wp_draws = False
         self._wp_sheet = None       # a swarm's drawing, while the Editor has none open
         # A per-glass cart: it draws on the system canvas, reads QUIET and
         # declares SUBJECT (see the module docstring).
@@ -369,9 +396,12 @@ class Wallpaper:
         self._wp_cart = None
         self._wp_pics = None
         self._strokes_landed()
-        if self.living is not None and self.living.swarm is not None:
-            self.living.swarm.drop()
+        if self.living is not None and self.living.over is not None:
+            self.living.over.drop()
+            self.drop_picture()         # (its pixels have what stood over it)
         self.living = self._wp_sheet = None
+        self._spr_src = self._spr_glass = None
+        self._wp_draws = False
         self._wp_restore_bg = None
         self._wp_glass = False
         self.subject = None
@@ -419,6 +449,12 @@ class Wallpaper:
             return ("cart", self._wp_cart.get("path"))
         return ("theme", self.ws.look.picture_gen)
 
+    def _pic_is(self, was):
+        """Whether `_pic_id` still answers `was`, asked with nothing made."""
+        if self._wp_pics is not None:
+            return was[0] == "cart" and was[1] == self._wp_cart.get("path")
+        return was[0] == "theme" and was[1] == self.ws.look.picture_gen
+
     def _pic_ref(self, cw, ch):
         """(folder, file, bytes or None) of the picture for a cw x ch
         screen, or None."""
@@ -433,8 +469,9 @@ class Wallpaper:
     def _picture(self, cw, ch):
         """The picture resampled to a cw x ch screen, (cw, ch, indices), or
         None: made once per picture and screen size."""
-        key = (self._pic_id(), cw, ch)
-        if key != self._pic_key:
+        k = self._pic_key
+        if k is None or k[1] != cw or k[2] != ch or not self._pic_is(k[0]):
+            key = (self._pic_id(), cw, ch)
             self.drop_picture()
             try:
                 data = self._make_picture(cw, ch)
@@ -610,7 +647,11 @@ class Wallpaper:
         wallpaper the crash guard has struck out never runs at all."""
         ws = self.ws
         pics = picture_sizes(cart.get("pictures"))
-        if pics is not None:        # a picture cart: nothing of it runs
+        draws = pics is not None and cart_draws(cart)
+        if draws and _runtime_of(cart, ws) != "python":
+            print("Moybyte wallpaper:", "A moving picture's sprites are drawn in Python")
+            draws = False
+        if pics is not None and not draws:      # a picture cart: nothing of it runs
             self._wp_cart = cart
             self._wp_pics = pics
             self._read_living(cart)
@@ -635,6 +676,16 @@ class Wallpaper:
             self._refused = "%s couldn't start" % (cart.get("title") or "Wallpaper")
             if auto is not None:
                 auto.backdrop(None)
+            return
+        if draws:
+            self._wp_cart = cart
+            self._wp_pics = pics
+            self._read_living(cart)
+            if self.living is not None and ws.sys_canvas.PICTURES_MOVE:
+                self._wp_draws = True
+                self._sprites_now(0.0)
+            elif guard is not None:
+                guard.heal()        # the picture stands: nothing of the cart ran
             return
         try:
             # (a per-glass wallpaper is a Python cart's: its QUIET and SUBJECT
@@ -699,36 +750,123 @@ class Wallpaper:
         its workspace is open."""
         ws = self.ws
         lv = self.living
-        cart = self._wp_cart
-        p = ws.run.project
-        lv.cfg = p.config if p.cart is not None and p.config is not None \
-            and p.cart.get("path") == cart.get("path") else cart.get("cfg") or {}
+        p = self._opened()
+        lv.cfg = p.config if p is not None and p.config is not None else self._wp_cart.get("cfg") or {}
         hm = ws.bar_layer.clock_hm()
         lv.advance(dt, None if hm is None else hm[0] + hm[1] / 60)
         if lv.swarm is not None and dt:
             self._swarm_now(lv.swarm, dt)
+        if self._wp_draws:
+            self._sprites_now(dt)
         return lv.make(ws.sys_canvas._gfx)
+
+    def _opened(self):
+        """The Editor's project where this wallpaper is what it has open."""
+        p = self.ws.run.project
+        return p if p.cart is not None and p.cart.get("path") == self._wp_cart.get("path") else None
+
+    def _source(self):
+        """The script as it stands, the Editor's where it is open."""
+        p = self._opened()
+        return (self._wp_cart if p is None else p.cart).get("src")
+
+    def _sheet(self):
+        """...and the sheet."""
+        p = self._opened()
+        if p is not None:
+            return p.sheet
+        if self._wp_sheet is None:
+            self._wp_sheet = self.ws.build_sheet(self._wp_cart)
+        return self._wp_sheet
+
+    def _say(self, text):
+        """What a moving picture's cart asked that can't be done: a line of
+        the log, and the Editor's error where the cart is open there."""
+        print("Moybyte wallpaper:", text)
+        if self._opened() is not None:
+            self.ws.cart_error = text
+
+    def _sprites_now(self, dt):
+        """The cart's sprites `dt` seconds on, in the picture's pixels. A new
+        script starts anew; one that fails leaves the picture alone until it
+        is changed."""
+        lv = self.living
+        cv = self.ws.sys_canvas
+        src = self._source()
+        pix = self.picture_pixels(cv, False)
+        if pix is None:
+            return
+        guard = getattr(self.ws, "wallpaper_guard", None)
+        try:
+            # (None: the cart's own text, which the scan dropped again)
+            g = self._spr_glass
+            if g is None or g[0] != cv.w or g[1] != cv.h or (src is not None and src is not self._spr_src):
+                self._start_sprites(src, pix)
+            sp = lv.over
+            if sp is None:
+                return
+            _moybyte.LIVING[0] = sp
+            sp.hour = lv.hour
+            sp.asks(dt)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            self._end_sprites(pix)
+            self._say(_err_text(exc))
+            if guard is not None:
+                guard.release()         # its strike stands
+            return
+        finally:
+            _moybyte.LIVING[0] = None
+        if sp.lay(cv._gfx, pix, cv.w, cv.h, self._sheet()):
+            self._painted(True)
+        else:
+            self._say("This wallpaper has no picture for a screen of %d x %d" % (cv.w, cv.h))
+            self._end_sprites(pix)
+
+    def _start_sprites(self, src, pix):
+        """The cart's code run from its first line, for this glass."""
+        ws = self.ws
+        cv = ws.sys_canvas
+        self._end_sprites(pix)
+        self._spr_src = src
+        self._spr_glass = (cv.w, cv.h)
+        import living_sprites
+        if self.living.swarm is not None:
+            raise ValueError("A picture has a swarm or sprites, not both")
+        w, h, _name = picked(self._wp_pics, cv.w, cv.h)
+        sp = living_sprites.Sprites(w, h, self.living.data["depths"], self.living.own(cv.palette),
+                                    self._say)
+        sp.hour = self.living.hour
+        _moybyte.LIVING[0] = sp
+        ns, _ = self._load(self._wp_cart, cv, "wallpaper", "<wallpaper>", names=sp.names, src=src)
+        sp.update, sp.draw = ns.get("_update"), ns.get("_draw")
+        if sp.draw is None:
+            raise ValueError("A moving picture that animates needs a _draw()")
+        self.living.over = sp
+
+    def _end_sprites(self, pix):
+        """The cart's sprites off the picture's pixels, and its code let go."""
+        sp = self.living.over
+        if sp is None or sp is self.living.swarm:
+            return
+        if sp.pix is pix and sp.scale:
+            sp.n = 0
+            sp.lay(self.ws.sys_canvas._gfx, pix, self.ws.sys_canvas.w, self.ws.sys_canvas.h, sp.sheet)
+            self._pic_lit = None        # (an engine's memory has them yet)
+            self.living.gen += 1        # every buffer owes the picture whole
+        sp.drop()
+        self.living.over = None
 
     def _swarm_now(self, sw, dt):
         """The lights `dt` seconds on, by the numbers main.py starts with and
         the drawing in the sheet: the Editor's where its workspace is open."""
-        ws = self.ws
-        cart = self._wp_cart
-        p = ws.run.project
-        if p.cart is not None and p.cart.get("path") == cart.get("path"):
-            src, sheet = p.cart.get("src"), p.sheet
-        else:
-            src = cart.get("src")
-            if self._wp_sheet is None:
-                self._wp_sheet = ws.build_sheet(cart)
-            sheet = self._wp_sheet
+        src, sheet = self._source(), self._sheet()
         if src is None:
             if sw.src is sw:
                 import moy_carts
-                sw.read(moy_carts.source_text(cart))
+                sw.read(moy_carts.source_text(self._wp_cart))
         else:
             sw.read(src)
-        cv = ws.sys_canvas
+        cv = self.ws.sys_canvas
         pix = self.picture_pixels(cv, False)
         if pix is not None:
             sw.step(cv._gfx, pix, cv.w, cv.h, sheet.pix, sheet.w, dt)
@@ -742,10 +880,10 @@ class Wallpaper:
         if self._pic_lit is not data[2]:
             self._pic_lit = data[2]
             self.ws.sys_canvas.strokes_source(data[2])
-        sw = self.living.swarm
-        if whole and sw is not None and sw.owed:
+        over = self.living.over
+        if whole and over is not None and over.owed:
             self.ws.sys_canvas.strokes_source(data[2])
-            sw.owed = False
+            over.owed = False
         return data[2]
 
     def lay(self, cv, r=None):
@@ -759,7 +897,7 @@ class Wallpaper:
         cv.strokes(pix, self.living.words, st, 1, None, None)
         return True
 
-    def _load(self, cart, canvas, owner, name, quiet=None):
+    def _load(self, cart, canvas, owner, name, quiet=None, names=None, src=None):
         """(namespace, hosted) of wallpaper `cart` loaded to draw on
         `canvas`, its `_init` run: the namespace make_api builds over the
         cart's own sheet, map, flags, images and scenes (silent: no audio
@@ -767,7 +905,9 @@ class Wallpaper:
         for a cart on another runtime (`"runtime": "lua"` or `"wasm"`, a
         native cart) that namespace handed to the same `ws.runtimes` factory
         the Player starts it through, and `hosted` its `_Hosted`. `quiet`:
-        a per-glass cart's QUIET, set before its `_init`."""
+        a per-glass cart's QUIET, set before its `_init`. `names(namespace)`:
+        what else it finds there, before its code runs. `src`: its text, where
+        it is not the cart's own."""
         ws = self.ws
         rt = _runtime_of(cart, self.ws)
         sheet = ws.build_sheet(cart)
@@ -786,8 +926,11 @@ class Wallpaper:
         if rt != "python":
             return ns, _Hosted.start(ws, rt, ns, cart, canvas,
                                      _Project(cart, sheet, tilemap, flags, pmem, cfg))
-        src = cart["src"]
-        if src is None:                 # a compiled copy's cart: its main's text
+        if names is not None:
+            names(ns)
+        if src is None:
+            src = cart.get("src")
+        if src is None:                 # a compiled copy's cart, or a slim one
             import moy_carts
             src = moy_carts.source_text(cart)
         exec(compile(src, name, "exec"), ns)

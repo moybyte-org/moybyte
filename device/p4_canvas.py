@@ -78,6 +78,7 @@ class P4SystemCanvas(SystemCanvas):
         return False
 
     def __init__(self, comp, font_scale=1):
+        self._later = [None] * 9        # strokes_later's
         SystemCanvas.__init__(self, comp, font_scale=font_scale)
         # The games' canvases', which the spine makes with it: a background
         # layer comes by the GDMA while the update runs (moy_ppa_k_layer).
@@ -702,8 +703,10 @@ class P4SystemCanvas(SystemCanvas):
             self.flush_batch()
         if fresh and not self._ppa.table(words):
             return False
-        self._comp._strokes_pending = (self._buf, self.w, self.h, pix, words, rows, n, over,
-                                       edge)
+        st = self._later            # (the same list each frame: nothing is allocated)
+        st[0], st[1], st[2], st[3], st[4] = self._buf, self.w, self.h, pix, words
+        st[5], st[6], st[7], st[8] = rows, n, over, edge
+        self._comp._strokes_pending = st
         return True
 
     def strokes_into(self, i, pix, words, rows, n, over, edge, fresh):

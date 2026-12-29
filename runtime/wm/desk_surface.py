@@ -109,9 +109,9 @@ class DeskSurface:
         """The wallpaper as it is now: a new one drops what the last kept."""
         lv = self.ws.wallpaper.living
         if lv is self.lv:
-            for p in (self._col, self._edge):
-                if p is not None and not p[0].live:
-                    self._lost()
+            c, e = self._col, self._edge
+            if (c is not None and not c[0].live) or (e is not None and not e[0].live):
+                self._lost()
             return lv
         rc = self.wm.root_canvas
         if self.mode == 2:
@@ -148,16 +148,18 @@ class DeskSurface:
         """The planes stay until the strokes that read them have landed."""
         if not self._held:
             self._held = True
-            for p in (self._col, self._edge):
-                if p is not None:
-                    p[0].hold()
+            if self._col is not None:
+                self._col[0].hold()
+            if self._edge is not None:
+                self._edge[0].hold()
 
     def _unhold(self):
         if self._held and (self.mode != 2 or self.wm.root_canvas.strokes_idle()):
             self._held = False
-            for p in (self._col, self._edge):
-                if p is not None:
-                    p[0].unhold()
+            if self._col is not None:
+                self._col[0].unhold()
+            if self._edge is not None:
+                self._edge[0].unhold()
 
     def _back(self):
         b = getattr(self.wm.root_canvas._comp, "_back", 0)
@@ -221,8 +223,8 @@ class DeskSurface:
 
     def _few(self):
         """Whether a new picture is a few small places of the last one
-        (living.Swarm), which the CPU lays as the frame goes."""
-        return self.lv.swarm is not None and not self.lv.data["moves"]
+        (living.Places), which the CPU lays as the frame goes."""
+        return self.lv.places() is not None
 
     def _next(self):
         """The next picture's colours."""
@@ -232,8 +234,9 @@ class DeskSurface:
         self.at = t - (gone - every if gone < 2 * every else 0)
         self.ws.wallpaper.picture_now(min(gone, 1000) / 1000)
         self.n += 1
-        if self.lv.swarm is not None:
-            self.lv.swarm.mark(self.n)
+        places = self.lv.places()
+        if places is not None:
+            places.mark(self.n)
             if self.lv.gen != self.lit[1]:
                 self.lit = (self.n, self.lv.gen)
         self.fresh = True
@@ -330,13 +333,13 @@ class DeskSurface:
         self._hold()
         few = -1
         if self._few() and self.held[b] >= self.lit[0]:
-            few = lv.swarm.strokes(rc._gfx, self.held[b], self.n, self.rows, self.count)
+            few = lv.places().strokes(rc._gfx, self.held[b], self.n, self.rows, self.count)
         self.held[b] = self.shown = self.n
         if few >= 0:
-            rc.strokes_few(self._pix, lv.words, lv.swarm.rows, few, self._col, self._edge)
+            rc.strokes_few(self._pix, lv.words, lv.places().rows, few, self._col, self._edge)
             self.laid += 1
         elif self.count:
-            ws.wallpaper.picture_pixels(rc)     # (the lights in an engine's memory)
+            ws.wallpaper.picture_pixels(rc)     # (what is over it in an engine's memory)
             if self.mode == 1 or not rc.strokes_later(self._pix, lv.words, self.rows, self.count,
                                                       self._col, self._edge, self.fresh):
                 rc.strokes(self._pix, lv.words, self.rows, self.count, self._col, self._edge)
@@ -365,6 +368,8 @@ class DeskSurface:
             return False
         if self.held[b] == self.n:
             self._next()
+        if self.count and self.lv.over is not None:
+            self.ws.wallpaper.picture_pixels(rc)        # (what is over it in an engine's memory)
         self._hold()
         if self.count and not rc.strokes_into(b, self._pix, self.lv.words, self.rows, self.count,
                                               self._col, self._edge, self.fresh):
@@ -442,8 +447,8 @@ class DeskSurface:
         wm = self.wm
         rc = wm.root_canvas
         desk = wm.desk_rect()
-        sig = (wm._shape_sig(), self.ws.look.look_gen, desk, rc.w, rc.h)
-        if sig == self._sig:
+        shape, gen, s = wm._shape_sig(), self.ws.look.look_gen, self._sig
+        if s is not None and s[0] == shape and s[1] == gen and s[2] is desk and s[3] == rc.w and s[4] == rc.h:
             return True
         frames = _ui_draw.depth()[12]
         bodies, reach, corners = [], [], []
@@ -490,7 +495,7 @@ class DeskSurface:
             self._read(self._edge, near, wm.draw_unders)
         self.rows = self._split([(0, r) for r in far] + [(_EDGE, r) for r in near], self._col)
         self.count = len(self.rows) // 5
-        self._sig = sig
+        self._sig = (shape, gen, desk, rc.w, rc.h)
         return True
 
     @staticmethod

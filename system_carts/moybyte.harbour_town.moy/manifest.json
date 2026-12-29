@@ -1,0 +1,45 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Harbour Town",
+  "id": "moybyte.harbour_town",
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "320x240",
+  "description": "A moving wallpaper: a small harbour goes through its day. The tram runs, boats come in, the windows light up one by one. The tram is in the Art tab: draw it anew, and yours drives.",
+  "moybyte": {
+    "type": "wallpaper",
+    "system": true,
+    "order": 47,
+    "seed": false,
+    "animates": true,
+    "permissions": [
+      "graphics"
+    ],
+    "pictures": {
+      "342x200": "harbour_side",
+      "320x200": "harbour_wide",
+      "200x342": "harbour_up",
+      "200x320": "harbour_tall"
+    },
+    "config": {
+      "light": "clock"
+    },
+    "edit": [
+      {
+        "key": "light",
+        "label": "LIGHT",
+        "type": "choice",
+        "choices": [
+          "clock",
+          "day",
+          "dawn",
+          "noon",
+          "dusk",
+          "night"
+        ],
+        "card": "THE LIGHT IS {value}"
+      }
+    ]
+  }
+}

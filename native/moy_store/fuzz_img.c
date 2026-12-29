@@ -365,6 +365,16 @@ static void same(const got_t *a, const got_t *b) {
 // The formula runtime/toolkit/file_widgets.py's cover_indices is.
 static void covered(const got_t *g, const uint8_t *pix) {
     uint32_t w = g->w, h = g->h, cw = w, ch = h;
+    uint32_t sx = (g->dw + w - 1u) / w, sy = (g->dh + h - 1u) / h, sc = sx > sy ? sx : sy;
+    uint32_t ox = w * sc - g->dw, oy = h * sc - g->dh;
+    if (g->dw > w && ox < sc && oy < sc) {      // whole squares
+        for (uint32_t y = 0; y < g->dh; y++) {
+            for (uint32_t x = 0; x < g->dw; x++) {
+                CHECK(g->dst[(size_t)y * g->dw + x] == pix[(size_t)((y + oy / 2u) / sc) * w + (x + ox / 2u) / sc]);
+            }
+        }
+        return;
+    }
     if ((uint64_t)w * g->dh > (uint64_t)h * g->dw) {
         cw = (uint32_t)((uint64_t)h * g->dw / g->dh);
         cw = cw ? cw : 1u;

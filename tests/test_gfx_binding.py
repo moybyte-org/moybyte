@@ -165,12 +165,12 @@ text(buf, 16, 8, msg, 2, 1, 0x9cd3, font, 65, 3, 0, 0, 1, 1, 15, 7)
 # Comments are allowed from here on; both sides skip them (`_op_lines`).
 CLAMP_OPS = """
 # -- backdrop: the whole surface, an origin with a clip, a refusal, an overhang
-table(twords, tlights, tmix, tints, tmoves)
+table(twords, tlights, tmix, tints, tlamps, tmoves)
 spin(tmoves, tspins, 0.25)
-table(twords, tlights, tmix, tnone, tmoves)
+table(twords, tlights, tmix, tnone, tnone, tmoves)
 strokes(buf, 16, 8, tpix, twords, tstrokes, 4, (tplane, 3, 2, 10, 6), (tplane, 1, 1, 10, 6))
 strokes(buf, 16, 8, tpix, twords, tstrokes, 4, (tplane, 6, 2, 10, 6), None)
-spots(tspot, tstrokes, 4, tplaces, 3, 2)
+spots(tspot, tstrokes, 4, tplaces, 3, 2, 1)
 strokes(buf, 16, 8, tpix, twords, tspot, 7, (tplane, 3, 2, 10, 6), (tplane, 1, 1, 10, 6))
 plane_take((ttook, 2, 1, 10, 6), buf, 16, 8, -3, 0, 14, 20, False)
 fill(buf, 128, 0x9A5F)
@@ -506,6 +506,7 @@ tmoves = array.array("h", [10, 24, 300, 1, 40, 7, -2000, 0])
 tspins = array.array("f", [0, 14.5, 0, 190, -3.25, 1.5])
 tints = array.array("h", [12, 30, 255, 96, 3, 256, 60, 9, 10, 200, 90, 77])
 tnone = array.array("h")
+tlamps = array.array("h", [20, 6, 1, 256, 100, 40, 0, 90])
 twords = array.array("I", [0] * 256)
 tpix = bytes([(_i * 5) & 255 for _i in range(16 * 8)])
 tplane = array.array("I", [((_i * 43) & 255) << 24 | (_i * 70001) & 0xFFFFFF
@@ -594,7 +595,7 @@ nostack = bytearray(0)
 
 _FIXTURE_NAMES = ("sheet", "lut", "palt", "quads", "cells", "idx", "pal565", "spans",
                   "font", "msg", "empty", "long", "big", "pal8", "idx8",
-                  "no_quads", "over_quads", "tlights", "tmix", "tmoves", "tspins", "tints", "tnone", "twords", "tpix", "tplane", "tstrokes", "tplaces", "tspot", "tover", "ttook", "lr", "bdrec", "bdbad", "ptri", "ptri_ends",
+                  "no_quads", "over_quads", "tlights", "tmix", "tmoves", "tspins", "tints", "tnone", "tlamps", "twords", "tpix", "tplane", "tstrokes", "tplaces", "tspot", "tover", "ttook", "lr", "bdrec", "bdbad", "ptri", "ptri_ends",
                   "bad_ends", "ring", "ring_ends", "word", "spal", "marks", "stack", "nostack",
                   "fface", "fquads")
 

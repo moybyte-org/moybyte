@@ -633,3 +633,32 @@ def test_a_plane_the_ledger_drops_is_made_again(desk):
     assert s.n > n and s._col[0].live and s._edge[0].live
     got = _off(_glass(ws), _whole(ws, drv))
     assert got[0] < 30 and got[1] < 40, got
+
+
+@pytest.mark.parametrize("cart", ["moybyte.firefly_meadow", "moybyte.harbour_town"])
+def test_a_wallpaper_picked_again_has_nothing_left_of_the_last_time(tmp_path, monkeypatch, cart):
+    """What stood over the picture is in its pixels, so the same picture is read anew."""
+    clock = _Clock()
+    monkeypatch.setattr(desk_surface, "_ticks_ms", clock)
+    ws = build_desktop_ws(tmp_path, sys_size=(1024, 600))
+    drv = make_drv(ws)
+    dst = tmp_path / (cart + ".moy")
+    shutil.copytree(os.path.join(os.path.dirname(MEADOW), cart + ".moy"), dst)
+    ws.carts.all.append(moy_carts.load(str(dst)))
+    quiesce(ws)
+    drv.clock = clock
+    ws.look.select_wallpaper(cart, persist=False)
+    _later(ws, drv, 200, 20)
+    w = ws.wallpaper
+    over = w.living.over
+    clean = bytes(over.pix)
+    ws.look.select_wallpaper(None, persist=False)
+    _later(ws, drv, 200, 2)
+    monkeypatch.setattr(type(over), "step" if cart.endswith("meadow") else "lay", lambda *a: True)
+    ws.look.select_wallpaper(cart, persist=False)
+    _later(ws, drv, 200, 2)
+    now = bytes(w.picture_pixels(ws.sys_canvas, False))
+    assert now != clean                                     # (it stood there)
+    made = w._pic_pix
+    assert now == bytes(w._make_picture(1024, 600)[2])
+    w._pic_pix = made

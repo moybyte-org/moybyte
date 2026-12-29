@@ -14,12 +14,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_stamp.h"
+
 #define MOY_SWARM_MOST 600       // lights
 #define MOY_SWARM_ART 24         // the drawing is 24 x 24 dots
 #define MOY_SWARM_INKS 6         // a light's colours
 #define MOY_SWARM_GLOW (MOY_SWARM_INKS * 4 * 256) // [ink][level][colour under it] -> colour
 #define MOY_SWARM_NO_DOT 255     // an ink map's word for a colour that is no dot
-#define MOY_SWARM_SPOT 4         // int16 each: x, y, w, h, in the picture's pixels
 
 // What a step goes by, int16 each.
 enum {
@@ -40,7 +41,7 @@ int mg_swarm_start(void *mem, int w, int h, int scale, const int16_t place[7], u
 
 // `dt` seconds on. `pix` is the buffer (w * scale wide), `art` the drawing in
 // a sheet `stride` wide, each of its colours an ink by `inks` (16 of them). The
-// places that changed go into `spots`, `cap` of them at the most, and their count
+// places that changed go into `spots` (MOY_STAMP_SPOT), `cap` of them at the most, and their count
 // is the answer: -1 where there were more, and the picture changed all over.
 int mg_swarm_step(void *mem, uint8_t *pix, const uint8_t *glow, const uint8_t *art, int stride,
                   const uint8_t *inks, const int16_t *nums, float dt, int16_t *spots, int cap);

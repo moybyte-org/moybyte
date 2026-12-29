@@ -146,7 +146,8 @@ def test_the_api_is_frozen_at_level_30_with_the_image_verbs():
     a module's "start"; level 27 the OS row moy_rows_convert; level 28 the OS
     row moy_present_hold; level 29 http.request, and an app's secrets; a group's size="large", pad= and align=, the
     swipe roles, a page's beside= and bar=, moybyte.lit and a look of the app's own; level 30
-    moybyte.sign_in and signed_in."""
+    moybyte.sign_in and signed_in, and moybyte.depth and hour in a
+    moving wallpaper."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (30, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
@@ -442,7 +443,7 @@ def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
             levels[d] = api_level.cart_level(os.path.join(seeds, d), json.load(f))
     assert levels.pop("moybyte.moybyte_island.moy") == 7
     assert levels.pop("moybyte.harpoon_pop.moy") == 24
-    assert levels.pop("moybyte.emerald_gorge.moy") == levels.pop("moybyte.firefly_meadow.moy") == 30
+    assert {levels.pop("moybyte.%s.moy" % n) for n in ("emerald_gorge", "firefly_meadow", "harbour_town")} == {30}
     world = {d for d, n in levels.items() if n == 21}
     assert world >= {"moybyte.star_catcher.moy", "moybyte.coin_quest.moy", "moybyte.moys_jump.moy"}
     assert {n for d, n in levels.items() if d not in world} == {1}, levels

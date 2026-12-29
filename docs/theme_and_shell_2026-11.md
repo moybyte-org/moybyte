@@ -1235,8 +1235,10 @@ cart may be a picture: `"moybyte": {"pictures": {"320x240": "garden_small",
 "1024x600": "garden_desk", "1280x800": "garden_desk"}}` names one of its
 `images/` per glass size (any name; one image may serve several), and the desk
 draws the one made for its glass, else the smallest larger one shrunk once
-and kept, else the largest, running none of the cart's code (which another
-host runs instead).
+and kept, else one that covers it in whole squares and loses less than one of
+them at the edges, else the largest that lies or stands as the glass does,
+running none of the cart's code (which another host runs instead) but a moving
+one's that says so (below).
 
 - **Nothing executable rides in a theme.** Installing a cart is exactly what
   `system_api.py` never grants (`carts`, "the single most important entry"). A
@@ -1260,7 +1262,7 @@ host runs instead).
   beside its manifest names 256 colours of its own, by the hour, and which of
   them turn and how fast; the file's fields are `runtime/system/living.py`'s,
   and the cart's settings say how much, or in which colour a part of it is
-  dyed. No code of the cart runs and nothing
+  dyed. Its `lamps` burn from one hour to another. Nothing
   of the desk is drawn for it: the console lays the picture through the new
   colours where the desk shows (docs/surface_model_v1.md §14.8), about 15
   times a second on the desk alone and 6 beside a window at rest; beside a
@@ -1269,6 +1271,18 @@ host runs instead).
   small lights fly over the picture and gather into the cart's sprites 0 to 2
   and the two rows under them; how many, how fast and how long are the numbers
   its `main.py` starts with, read and not run.
+- **A moving picture's cart may draw over it** (owner, 2026-12-29). One that
+  says `"animates": true` has `_update(dt)` and `_draw()` run before each
+  picture, and nowhere else: not beside a game, under a full screen or on a
+  board that shows the picture still. It draws with `spr`, and `W` and `H` are
+  the picture's size. A sprite's colours show as the picture's nearest and
+  turn with the hour; `pal(c, n)` names one of its 256, `moybyte.depth(name)`
+  stands a sprite behind what is nearer, `moybyte.hour()` is the hour it
+  shows. What can't be done there (`cls`, a name no depth has, an error) is
+  said once, in the log and as the Editor's error where the cart is open. It
+  is written in Python, and because its code runs it asks before the first
+  time and is under the crash guard, as every wallpaper cart is
+  (`runtime/system/living_sprites.py`).
 - **A wallpaper cart runs on its own runtime.** A Python cart's code runs in
   the namespace `make_api` builds for it; a Lua or compiled (`"runtime":
   "wasm"`) cart, or a native one, is started by the factory `ws.runtimes`
