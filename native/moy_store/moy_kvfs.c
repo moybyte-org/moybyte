@@ -99,8 +99,14 @@ typedef struct {
 // (moy_save.c, THE LAST JOB), and littlefs's own erase of one is passed over.
 // They stay littlefs's free blocks: nothing is held back from a full store.
 // Only a block this boot erased and nothing has programmed since counts, never
-// one that reads blank, as one does whose erase the power cut: what a boot
-// leaves ready is erased again.
+// one that reads blank, as one does whose erase the power cut.
+//
+// THE WEAR: what a boot leaves ready the next one erases again, so a boot that
+// saved costs the flash at most one save's erases more, KV_AHEAD of them, over
+// all of littlefs's free blocks in turn; one that did not save costs none. A
+// note of the ready blocks kept across the power would save those, and an
+// image that does not know it would write past it: a block trusted wrongly is
+// a file's bytes lost (declined 2026-12-29).
 #if !MOY_KVFS_FLASH || CONFIG_SPIRAM
 #define KV_AHEAD 96                     // a 128 KB file's save takes some 80
 static uint32_t s_took;                 // blocks taken since the last were made ready
