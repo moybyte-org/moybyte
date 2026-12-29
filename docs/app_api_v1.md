@@ -1551,7 +1551,9 @@ home shows but your own, its id, `app` or `game` and its name with a tab
 between them, all apps before any game and what a finger plays before what
 needs buttons; `moybyte.cover(id)` is its cover, for `ui.pictures.put`. `open_app(id)`, the `launch`
 permission's, opens any of them; your app is put aside and kept, as another
-app's is when you open a second. The list has no other cart's files, settings
+app's is when you open a second, and shows again when what it opened has
+ended. On a handheld a game that needs your app's memory ends it first (its
+edits written), and it opens anew after the game. The list has no other cart's files, settings
 or records in it.
 
 **From the background** (a service, or an app the player left) these verbs

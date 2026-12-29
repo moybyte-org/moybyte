@@ -370,7 +370,10 @@ class Spine:
             return
         if route == ROUTE_APP and self._return_to_app(caller):
             return
+        to = ws.procs.back                      # (the home lets go of it)
         self._go_home_or_back()
+        if to is not None:
+            ws.procs.go_back(to)
 
     def end_run(self):
         """The front run ends by its own door: the pause card's Quit, the

@@ -648,6 +648,7 @@ class Home:
         ws.returns.take_back()
         ws._script_return = None
         ws._project_return = None    # the project-file edit it guarded is over too
+        ws.procs.back = None         # nor does a later game end to the app this one was opened from
         # (#111) autosave-only: going home is an exit path for every persistent
         # system app + the Editor, so each is persisted BEFORE the state below is
         # torn down (self.editor/self.run.project etc.) -- a HOME-key tap reaches

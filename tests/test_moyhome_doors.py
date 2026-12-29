@@ -74,6 +74,8 @@ def test_it_tells_what_became_of_it(ask):
     assert asked("G.heard(%s) G.heard(%s)" % (LOCK % "unlocking", LOCK % "jammed")) == "Front door is jammed"
     assert asked("G.heard(%s) G.heard(%s)" % (LOCK % "unlocking", LOCK % "locked")) == "It went back. Front door: Locked"
     assert asked("DONE(true) for i = 1, 180 do G.tick(250) end") == "Nothing moved. Front door: Locked"
+    # Asked again before the news of the first: the question that news ends says why it went.
+    assert asked("G.raise('lock.a', 'unlock') G.heard(%s)" % (LOCK % "unlocked")) == "It moved meanwhile. Front door: Unlocked"
 
 
 def test_the_home_s_code_goes_with_the_one_command(ask):
@@ -188,6 +190,25 @@ def test_no_and_back_and_somebody_else_s_hand_send_nothing(glass):
     assert not glass.asked()
 
 
+@pytest.mark.parametrize("place", ["house", "home"])
+def test_news_in_the_moment_a_question_opens_takes_the_question_alone(glass, place):
+    _run(glass, "ACTS.to_%s()" % place)
+    glass.frames(30)
+    # The question and the news of its thing, one handler after the other in one frame.
+    glass.lua("""SPY = function()
+                     SPY = function()
+                         home_now().doors.heard({ id = 'lock.front_door', kind = 'guard', name = 'Front door', there = true,
+                                                  of = 'lock', is = 'unlocked', can = 0 })
+                     end
+                     ACTS.guard_open({ id = 'lock.front_door', name = '' })
+                 end
+                 ui.post('spy') ui.post('spy')""")
+    glass.frames(30)
+    assert glass.where()[:2] == (place, 0)
+    assert glass.value(SHOWN + "ask_first") == "Unlock Front door?"
+    assert glass.value(SHOWN + "word") == "It moved meanwhile. Front door: Unlocked"
+
+
 def test_an_alarm_takes_the_home_s_code_and_nothing_keeps_it(glass):
     def off(code):
         _open(glass, "alarm_control_panel.house")
@@ -203,7 +224,8 @@ def test_an_alarm_takes_the_home_s_code_and_nothing_keeps_it(glass):
     _until(glass, lambda: glass.home.states["alarm_control_panel.house"]["state"] == "disarmed")
     kept = [p for p in glass.dir.rglob("*") if p.is_file() and CODE.encode() in p.read_bytes()]
     assert not [p for p in kept if p.parent.name != "moyhome.moy"], kept
-    _until(glass, lambda: glass.where()[1] == 0)                # (the question is gone by itself)
+    _until(glass, lambda: glass.value("home_now().doors.word('alarm_control_panel.house')") == "Off")    # (heard of)
+    assert glass.where()[:2] == ("house", 0)                    # (the question is gone by itself)
     _open(glass, "alarm_control_panel.house")                   # off: more than one way to turn it on
     assert glass.value(SHOWN + "guard") == "House alarm" and glass.value(SHOWN + "guard_is") == "Off"
     _run(glass, "ACTS.guard_act({ id = 'away' })")

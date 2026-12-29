@@ -134,6 +134,9 @@ class _Updater(object):
     def slot(self):
         return "ota_0"
 
+    def board(self):
+        return "tdeck"
+
     def version(self):
         return 7
 
