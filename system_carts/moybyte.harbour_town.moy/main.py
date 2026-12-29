@@ -10,7 +10,7 @@ LESS = 342 - H                  # rows of sky a shorter one is without
 TOWN_X, TOWN_Y = (-114, 66 - LESS) if UPRIGHT else (0, 20)
 SEA = 120 - LESS if UPRIGHT else 74     # where the sea begins
 SUN_X = 178 if UPRIGHT else 299
-DAWN_X = 16 if UPRIGHT else 157
+DAWN_X = 46 if UPRIGHT else 157
 BOAT_X, BOAT_Y = (122, 262 - LESS) if UPRIGHT else (178, 177)
 
 # The tram's track, and its timetable: at this second, there. Twice the same
