@@ -176,7 +176,7 @@ Super+Left and Super+Right go to the screen before or after, the console's
 key held with a pad's L or R does too (each L or R while it stays held steps
 again, and the key then opens neither the task manager nor the system menu),
 a sideways swipe along the top bar does (never on a game playing full
-screen, which shows no bar), and so does a tap on the bar's indicator, an
+screen, nor under a hidden bar, which shows none), and so does a tap on the bar's indicator, an
 icon a screen with the one that shows marked, which the bar shows with two
 screens or more ahead of its status cluster (a full-screen window's row
 before its buttons) and which is the first to give its room to a zone that

@@ -27,7 +27,7 @@ def build():
         with ui.group(""):
             ui.button("open")
             ui.link("count", label="Count", value="{n}")
-            for i in range(40):
+            for i in range(90):
                 ui.label("row")
 '''
 
@@ -37,7 +37,7 @@ ui.action("open", "Open", function() ui.push("more") end)
 ui.page("wall", function()
   ui.group("", function()
     ui.button("open")
-    for i = 1, 40 do ui.label("row") end
+    for i = 1, 90 do ui.label("row") end
   end)
 end, { title = "Wall" })
 ui.page("more", function() ui.group("", function() ui.label("more") end) end, { title = "More" })
@@ -161,14 +161,13 @@ def test_the_glass_never_shows_a_page_in_the_other_s_room(opened, size, windowed
 @pytest.mark.parametrize("size,windowed", SIZES)
 def test_a_swipe_from_the_edge_moves_no_list(opened, size, windowed):
     ws, drv = opened(size, windowed)
-    _tap(ws, drv, size[0] - 3, size[1] - 3)                # a finger is the input: no focus shows
     first = bytes(drv.rgb888())
     _drag(ws, drv, [(size[0] // 2 + i * 20, 1) for i in range(6)])     # sideways: neither the bar nor the page
     _painted(ws, drv, 6)
     assert not ws.hidden_bar.up and bytes(drv.rgb888()) == first
     top = size[1] * 3 // 4                                  # a drag inside the page is the page's
     _drag(ws, drv, [(size[0] // 2, top - i * size[1] // 10) for i in range(6)])
-    _painted(ws, drv, 6)
+    _painted(ws, drv, 120)                                  # (a fling comes to rest, its thumb goes)
     assert not ws.hidden_bar.up and bytes(drv.rgb888()) != first
     moved = bytes(drv.rgb888())
     _swipe(ws, drv)                                         # and one from the edge moves no list that has scrolled
@@ -199,6 +198,25 @@ def test_an_app_that_says_nothing_keeps_its_bar(opened, size, windowed):
     assert not ws.run.whole and ws.app_content_rect()[3] < size[1]
     _swipe(ws, drv)
     assert not ws.hidden_bar.up
+
+
+@pytest.mark.parametrize("size,windowed", SIZES)
+def test_a_sideways_swipe_at_the_top_is_the_page_s(opened, size, windowed, monkeypatch):
+    """...and steps the screens again along the bar laid over."""
+    ws, drv = opened(size, windowed)
+    steps = []
+    monkeypatch.setattr(ws.screens, "step", steps.append)
+    monkeypatch.setattr(ws.screens, "count", lambda: 2)
+    y = max(8, ws.hidden_bar.rect()[3] - 4)
+    _drag(ws, drv, [(size[0] // 2 + i * size[0] // 14, y) for i in range(6)])
+    _painted(ws, drv, 3)
+    assert steps == []
+    if ws.run.player.face.back():                           # (it ended on the button there)
+        _painted(ws, drv, 6)
+    ws.hidden_bar.show()
+    _painted(ws, drv, 2)
+    _drag(ws, drv, [(size[0] // 2 + i * size[0] // 14, y) for i in range(6)])
+    assert steps == [-1]
 
 
 def test_the_close_button_of_the_bar_laid_over_closes(opened):
