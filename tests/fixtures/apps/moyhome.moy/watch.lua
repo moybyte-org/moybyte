@@ -49,6 +49,16 @@ function Calls(o)
     return C
 end
 
+-- The screen lit for a call, by an alarm (which lights it): one at a time, for a process has 16 timers
+-- and a home may say forty things in a second.
+local lit = 0
+function light()
+    local now = moybyte.clock()
+    if now < lit and lit - now <= 1 then return end
+    lit = now + 1
+    moybyte.at(lit, function() end)
+end
+
 -- How this screen is let in: by a sign-in the console keeps (moybyte.sign_in), or by a token that
 -- was typed in. A sign-in stands as moybyte.signed_in says, and the console renews it only while it
 -- is asked how.

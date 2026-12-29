@@ -2457,7 +2457,7 @@ moybyte.on("rang", function(_, at) if away and moybyte.clock() - at < 3 then ui.
 -- where what is in front can't be put aside, and sound `n` comes again while page `on` stands, for `secs`.
 local AGAIN, ring = 4, nil
 local function call(n, on, secs, title, says)
-    moybyte.at(moybyte.clock() + 1, function() end)
+    light()
     if away and not moybyte.front() then moybyte.notify(title, says) end
     ring = { n = n, on = on, till = moybyte.clock() + secs, at = 0 }
 end
@@ -2495,7 +2495,7 @@ end
 ui.hook("chime", chime)
 local rings = false                     -- the doorbell's page has its half minute yet
 ui.hook("bell", function()
-    moybyte.at(moybyte.clock() + 1, function() end)
+    light()
     chime()
     ui.cancel("bell_over")
     if over == 1 and open_page == "night" and not away then ui.pop() over = 0 end
