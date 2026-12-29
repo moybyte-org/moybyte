@@ -28,7 +28,7 @@ static int grow(moy_sock_in_t *in, uint32_t need) {
     }
     uint32_t room = in->m == NULL || in->room > in->cap / 2u ? need : in->room * 2u;
     room = room > need ? room : need;
-    moy_sock_msg_t *m = moy_net_alloc(sizeof *m + room);
+    moy_sock_msg_t *m = moy_net_alloc_run(sizeof *m + room);
     if (m == NULL) {
         return -MOY_SOCK_ENOMEM;
     }
@@ -126,7 +126,7 @@ int moy_sock_in(moy_sock_in_t *in, const uint8_t *p, size_t n, size_t *used) {
         int op = in->mop;
         in->mop = 0;
         if (in->m == NULL) {
-            in->m = moy_net_alloc(sizeof *in->m);
+            in->m = moy_net_alloc_run(sizeof *in->m);
             if (in->m == NULL) {
                 return -MOY_SOCK_ENOMEM;
             }

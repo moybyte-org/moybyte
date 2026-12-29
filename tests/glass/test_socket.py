@@ -35,14 +35,19 @@ HELD = ("(__import__('moy_http').sock_count(0), "
         "[h for h in __import__('moy_lease').Wifi().holders() if h.startswith('socket')])")
 SRAM = "(__import__('gc').collect(), __import__('dev_channel').sram_here()['free'])[1]"
 SIGN_IN = '{"type":"auth","access_token":"glass token"}'
+# the kernel's small-block pool (native/moy_kernel/moy_kernel.h): (its most
+# bytes in use, blocks it had no room for), zeros on a board that keeps none
+POOL = "(__import__('moy_kernel').kpool() or (0, 0))[:2]"
+POOL_KEEPS = 24 * 1024  # the app's own lasting blocks, less than the 64 KB of messages that wait
 OPEN_SRAM = 4096        # a socket's task's control block, its connection and its wake
 
 
 @needs("console", "http")
 def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
     """The console signs in, 200 messages come back in order, the server hears
-    1000 when the app is left and when it stops on an error, and the internal
-    memory is what it was."""
+    1000 when the app is left and when it stops on an error, the internal
+    memory is what it was, and the messages that waited for the app took
+    nothing of the pool the console's lasting blocks live in."""
     heard = []
 
     def talk(c):
@@ -81,11 +86,15 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
     try:
         board.pyexec("ws.carts.rescan()\nws.consent.made(%r)" % APP, strict=True)
         run()
+        pool = board.pyval(POOL, strict=True)
         for i in range(200):
             conns[-1].text("%05d;" % i + "x" * 994)
         assert upto(201)[1:] == ["1000%05d;" % i for i in range(200)]
         conns[-1].text("y" * 66000)
         assert upto(202)[-1] == "66000yyyyyy"
+        high, misses = board.pyval(POOL, strict=True)
+        print("\nSOCKET pool: high water %d -> %d" % (pool[0], high))
+        assert misses == pool[1] and high - pool[0] < POOL_KEEPS, (pool, high, misses)
         board.leave_cart()
         assert upto(203)[-1] == 1000, "the server was not told"
         run()

@@ -51,6 +51,11 @@ void *moy_net_alloc_lasting(size_t n) {
     return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
+// An open WebSocket's: over when it closes.
+void *moy_net_alloc_run(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+}
+
 void moy_net_free(void *p) {
     moy_kfree(p);
 }
@@ -92,6 +97,10 @@ void *moy_net_alloc(size_t n) {
 
 void *moy_net_alloc_lasting(size_t n) {
     return counted(moy_kalloc(n ? n : 1, MOY_LIFE_BOARD, MOY_KMEM_ZERO));
+}
+
+void *moy_net_alloc_run(size_t n) {
+    return counted(moy_kalloc(n ? n : 1, MOY_LIFE_RUN, MOY_KMEM_ZERO));
 }
 
 void moy_net_free(void *p) {
