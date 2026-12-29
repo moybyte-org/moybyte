@@ -56,7 +56,12 @@ import shell_layout as _SL
 
 # A page at rest this many quiet frames is copied for the slide that brings it in.
 PAGE_QUIET = 20
+PEEK_QUIET = 2                  # ...and this many where a page beside it has no picture yet
 PEEK_MOST = 40                  # the frames a peek may take
+# A picture of a page beside is made again once it is this old, the shown page at rest AGAIN_QUIET
+# frames: the first soon, for one made before the app's first values came.
+PEEK_SOON, PEEK_AGAIN = 3000, 120000
+AGAIN_QUIET = 60
 _RESERVE, _STEP = 19, 20        # their places in moy_mem.stats()
 
 
@@ -92,6 +97,7 @@ class Slide:
         self._full = 0          # the page whose picture the ledger had no room for
         self._want = [0, 0, 0, 0]       # a peek: the page's key, moy_ui_api_pans' bit, its frames, the shown page's key
         self._missed = []       # the pages no peek had room for, until the look or the size moves
+        self._made = {}         # when each page beside was looked at last, and how old it may get
 
     def _release(self):
         for lay in (self.out, self.inc):
@@ -228,8 +234,7 @@ class Slide:
             return
         for side in (0, 1):
             key = pan[5 + side]
-            now = [key] + self._stamp()
-            if not key or now in self._missed or self._of(player, key) is not None:
+            if not self._lacks(player, key) and not (self.calm >= AGAIN_QUIET and self._old(key)):
                 continue
             lay = self._of(player, pan[4])
             if lay is None:
@@ -245,6 +250,14 @@ class Slide:
             ws.mark_dirty()
             return
 
+    def _lacks(self, player, key):
+        """Whether page `key` beside the shown one has no picture and may have one."""
+        return key != 0 and self._of(player, key) is None and [key] + self._stamp() not in self._missed
+
+    def _old(self, key):
+        got = self._made.get(key)
+        return got is not None and _ticks_diff(_ticks_ms(), got[0]) >= got[1]
+
     def _peeked(self, player, pan):
         """The tail of a peek's frame: the page it drew copied, the picture of
         the one that shows over it on the glass."""
@@ -258,6 +271,7 @@ class Slide:
             return
         if not there or self._picture(player, w[0], True) is None:
             self._missed.append([w[0]] + self._stamp())
+        self._made[w[0]] = (_ticks_ms(), PEEK_AGAIN if w[0] in self._made else PEEK_SOON)
         self._compose(0)
         self._void()
         self.phase = 5
@@ -271,8 +285,9 @@ class Slide:
         if self.phase == 4:
             self._peeked(player, pan)
             return
-        if self.phase == 5:                 # the page's own frame again
+        if self.phase == 5:                 # the page's own frame again, as its picture has it
             self._drop()
+            self.due = 0
         if self.phase != 3:
             rect = self.ws.wm.page_rect()
             if state == 0 or self.phase or rect is None:
@@ -347,12 +362,15 @@ class Slide:
     def quiet(self, player):
         """A frame nothing drew in: a page at rest this long is copied (`keep`),
         then the pages beside it that have no picture (`_peek`)."""
+        self.calm += 1
         if not self.due:
             self._peek(player)
-        else:
-            self.calm += 1
-            if self.calm >= PAGE_QUIET:
-                self.keep(player, player.face.page_key())
+            return
+        pan, most = player.face.pan, PAGE_QUIET
+        if player.face.peeks() and (self._lacks(player, pan[5]) or self._lacks(player, pan[6])):
+            most = PEEK_QUIET
+        if self.calm >= most:
+            self.keep(player, player.face.page_key())
 
     def _stamp(self):
         r = self.rect
@@ -436,6 +454,14 @@ class Slide:
         self._full = 0
         self._asked = []
         self._missed = []
+        self._made = {}
+
+    def leave(self, player):
+        """`player`'s run is the front one no more: its pages' pictures are given back, for what
+        comes in front."""
+        if player is self.whose:
+            self.end()
+            self.forget()
 
 
 class Screens:

@@ -245,6 +245,45 @@ def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
         assert gone in sl.kept and _whole(ws, drv) == before and _n(ws) == 0
 
 
+def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monkeypatch):
+    import screens
+    now = [None]
+    real = screens._ticks_ms
+    monkeypatch.setattr(screens, "_ticks_ms", lambda: real() if now[0] is None else now[0])
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        sl.forget()
+        ws.run.player.face.owe()
+        ws.mark_dirty()
+        n = 0
+        while len(sl.kept) < 2:
+            drv.frame(1 / 30)
+            n += 1
+            assert n < 12, "within a third of a second"
+        _let(ws, drv)
+        beside = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        at = sl._made[beside][0]
+        now[0] = at + screens.PEEK_SOON - 1
+        _let(ws, drv, 90)
+        assert sl._made[beside][0] == at
+        now[0] = at + screens.PEEK_SOON
+        _let(ws, drv, 90)
+        assert sl._made[beside] == (now[0], screens.PEEK_AGAIN) and _page(ws) == "Home"
+        now[0] += screens.PEEK_AGAIN - 1
+        _let(ws, drv, 90)
+        assert sl._made[beside][0] < now[0]
+
+
+def test_a_run_that_leaves_the_front_gives_its_pictures_back(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        _let(ws, drv)
+        held = [k[0] for k in sl.kept.values()]
+        assert len(held) == 2 and all(h.live for h in held)
+        assert ws.procs.detach()
+        assert not sl.kept and not any(h.live for h in held)
+
+
 def test_a_finger_ends_a_look_beside(tmp_path):
     for ws, drv in _rooms(tmp_path, "lua"):
         sl = ws.screens.slide
