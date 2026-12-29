@@ -66,6 +66,8 @@
 //                                  scheduler holds of them runs nothing; how
 //                                  many ended
 //   moy_kernel.threads()           whether a `_thread` lives
+//   moy_kernel.unconfirmed()       whether this image is an update that has not
+//                                  confirmed itself: a restart now goes back
 //   moy_kernel.time_imports(rows)  DEV: the memory census's import timer
 //                                  (device/mem_census.py), installed as
 //                                  builtins.__import__ by the census
@@ -75,7 +77,8 @@
 //   moy_crash.take()               this boot's fresh record, once, or None
 //   moy_crash.fresh()              the same, and it stays to take
 //   moy_crash.opened()             somebody opened a cart or an app this boot
-//   moy_crash.backdrop(id)         the wallpaper cart the desk runs (None: none)
+//   moy_crash.backdrop(id)         the wallpaper cart the desk runs, or the
+//                                  front page in its first minute (None: none)
 //   moy_crash.armed()             (role, id, pid) a crash now would name, or None
 //   moy_crash.crash_limit([n])     (limit, crashes): the console's crashes in a
 //                                  row that open the recovery console, set first
@@ -884,6 +887,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_trial_keep), MP_ROM_PTR(&mod_trial_keep_obj) },
     { MP_ROM_QSTR(MP_QSTR_trial_end), MP_ROM_PTR(&mod_trial_end_obj) },
     #endif
+    { MP_ROM_QSTR(MP_QSTR_unconfirmed), MP_ROM_PTR(&mod_unconfirmed_obj) },
     { MP_ROM_QSTR(MP_QSTR_kstop), MP_ROM_PTR(&mod_kstop_obj) },
     { MP_ROM_QSTR(MP_QSTR_lit), MP_ROM_PTR(&mod_lit_obj) },
     { MP_ROM_QSTR(MP_QSTR_light), MP_ROM_PTR(&mod_light_obj) },
@@ -997,6 +1001,11 @@ static mp_obj_t mod_fresh(void) {
     return rec_dict(moy_kernel_fresh_crash());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_fresh_obj, mod_fresh);
+
+static mp_obj_t mod_unconfirmed(void) {
+    return mp_obj_new_bool(moy_kernel_unconfirmed());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_unconfirmed_obj, mod_unconfirmed);
 
 static mp_obj_t mod_opened(void) {
     moy_kernel_opened();

@@ -353,6 +353,7 @@ import moy_app as _moy_app
 # wallpaper, stops being run -- see runtime/shell/crash_guard.py for why an
 # in-process except cannot do this job.
 from crash_guard import Autorun, CrashGuard, WALLPAPER_KEY
+from front_page import FrontPage
 import app_perms as _app_perms
 import moy_carts as _carts
 
@@ -1218,6 +1219,7 @@ class Workstation:
                                           changed=lambda aid: _app_perms.regrant(self, aid))
         self.wallpaper_guard = CrashGuard(self.system, key=WALLPAPER_KEY)
         self.autorun = Autorun(self.system)
+        self.front_page = FrontPage(self)     # the app the console starts in
         # Desktop wallpaper (#28): a chosen wallpaper-type cart compiled into its
         # own namespace and run (its _draw, optionally _update) as the BACKDROP each
         # home/settings frame -- the Picotron "wallpaper is a cart" model. The
@@ -4185,6 +4187,9 @@ class Workstation:
             self._services_due = False
             self.boot_services()
             self.setup_if_due()
+            self.front_page.boot()
+        if self.front_page.state:
+            self.front_page.frame()
         sp = self.spine
         if sp.release_owed:
             sp.release_closed()       # an app a route left, shown by nothing now

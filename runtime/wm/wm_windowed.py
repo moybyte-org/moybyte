@@ -819,11 +819,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         minimise every window to its chip, kept with its stamp; when every
         window already is, restore them and the focus they had. A running
         game's window stays up: the desk is shown beside the game, never by
-        holding it. The Editor's playtest is part of the Editor
+        holding it. An app's own that covers the glass goes as any window
+        (`_covers`), or nothing of the desk would show. The Editor's playtest is part of the Editor
         (`playtest`): it waits, held, with the Editor (`_undock_orphans`)."""
         play = self.playtest()
         wins = [self.windows[g] for g in self.z_order
-                if self.windows[g].kind != "desktop"]
+                if self.windows[g].kind != "desktop" or self._covers(g)]
         if not wins:
             return
         if all(w.minimized for w in wins):
@@ -837,7 +838,16 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             w.minimized = True
         if self.focus_key is not None and self.windows[self.focus_key].minimized \
                 or self.focus_key == "desktop" and play is not None:
-            self.move_focus("desktop" if "desktop" in self.windows and play is None else None)
+            run = self.windows.get("desktop")
+            self.move_focus("desktop" if run is not None and not run.minimized
+                            and play is None else None)
+
+    def _covers(self, key):
+        """Whether run window `key` is an app's at full screen, up or
+        minimised so."""
+        p = self.ws.procs.by_key.get(key)
+        app = p.app if p is not None else (self.ws.cart or {}).get("type") == "app"
+        return app and self.windows[key].saved is not None
 
     def hold_caches(self):
         """The ledger's holds on the WM's caches (moy_mem.h, THE CACHES), set
@@ -1703,9 +1713,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def _opens_full(self, kind):
         """Whether a window of `kind` opens full screen: over an app that
-        lends it the glass (`_lends`), else as it was last left on this
-        board, and the Editor so the first time, on a desk (E-04)."""
-        if self._lends(kind) is not None:
+        lends it the glass (`_lends`) and as the console's front page
+        starting, else as it was last left on this board, and the Editor so
+        the first time, on a desk (E-04)."""
+        if self._lends(kind) is not None or self.ws.front_page.starting:
             return True
         if kind == "desktop":
             # Play is full screen on the desk (owner, 2026-10-31): a desk

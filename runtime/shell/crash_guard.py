@@ -72,6 +72,13 @@ switch. A crash later than a minute into every boot is not counted here: there i
 time to turn the thing off. A healthy boot asks the kernel once, reads one
 row and writes nothing.
 
+The front page (runtime/shell/front_page.py) is started by itself too, with
+nobody there: it is no opening (`start_front`), it is what the kernel names in
+the wallpaper's place while its first minute lasts, and its strikes are
+`FRONT`'s. An app can fail without taking the board with it, so its own error
+or a hang that ends its run is a strike as well (`strike`), which that boot's
+minute does not forget. The second one turns "Start in" back to the home.
+
 ## What it costs, stated plainly
 
 An armed run costs two small `system/settings` writes: one at `arm`, one at the
@@ -233,10 +240,14 @@ def clear_core_dump():
     return _native is not None and bool(_native.clear_dump())
 
 
+FRONT = "front"
+_BY_ITSELF = [False]        # what opens now is the console's own start (`Autorun.start_front`)
+
+
 def opened():
     """Somebody opened a cart or an app: a crash after this is not the boot's
     own doing (`Autorun`)."""
-    if _native is not None:
+    if _native is not None and not _BY_ITSELF[0]:
         _native.opened()
 
 
@@ -482,11 +493,14 @@ class Autorun:
     KEY = "autorun_guard"
     STRIKES = 2                 # one under the crash count's three
     WINDOW_MS = 60000
-    ROLES = ("service", "wallpaper")
+    ROLES = ("service", "wallpaper", FRONT)
 
     def __init__(self, store):
         self._store = store
         self._read = False
+        self._wall = None       # the wallpaper cart the desk runs
+        self._front = None      # the front page in its first minute, named in its place
+        self._struck = False    # a strike of this boot's own: its minute forgets nothing
         self.left = None        # (title, where it is turned on) of a wallpaper left off
 
     def read(self):
@@ -497,14 +511,27 @@ class Autorun:
             return False
         self._read = True
         rec = _native.fresh()
-        if (not rec or not rec["alone"] or rec["role"] not in self.ROLES or not rec["id"]
+        if (not rec or not rec["alone"] or not rec["id"]
                 or not 0 < rec["uptime_ms"] < self.WINDOW_MS):
             return False
+        # Whichever way it ran (the ledger's app, a run of the kernel's, the
+        # name `start_front` left), the front page is the front page.
+        role = FRONT if rec["id"] == str(self._store.get("front_app"))[:23] else rec["role"]
+        if role not in self.ROLES:
+            return False
+        self._strike(role, rec["id"])
+        return True
+
+    def _strike(self, role, cid):
         row = self._rows()
-        k = self._name(rec["role"], rec["id"])
+        k = self._name(role, cid)
         row[k] = row.get(k, 0) + 1
         self._store.set(self.KEY, row)
-        return True
+
+    def strike(self, role, cid):
+        """`cid` failed in this boot, and the board stands."""
+        self._struck = True
+        self._strike(role, cid)
 
     def _rows(self):
         row = self._store.get(self.KEY)
@@ -526,7 +553,7 @@ class Autorun:
         if row:
             self._store.set(self.KEY, row)
         else:
-            self.heal()
+            self._store.delete(self.KEY)
         return True
 
     def owed(self):
@@ -534,12 +561,39 @@ class Autorun:
         return self._store.get(self.KEY) is not None
 
     def heal(self):
-        self._store.delete(self.KEY)
+        """The boot stood its minute."""
+        if not self._struck:
+            self._store.delete(self.KEY)
+
+    def forgive(self, cid):
+        """The person picks `cid` for the front page again."""
+        row = self._rows()
+        if row.pop(self._name(FRONT, cid), None) is not None:
+            if row:
+                self._store.set(self.KEY, row)
+            else:
+                self._store.delete(self.KEY)
 
     def backdrop(self, cid):
         """The wallpaper cart the desk runs from here on, None for none."""
+        self._wall = cid
+        self._named()
+
+    def start_front(self, cid, start=None):
+        """The front page `cid` from here on, None for none any more, and
+        `start()`, which opens it: nobody did (`opened`)."""
+        self._front = cid
+        self._named()
+        if start is not None:
+            _BY_ITSELF[0] = True
+            try:
+                start()
+            finally:
+                _BY_ITSELF[0] = False
+
+    def _named(self):
         if _native is not None:
-            _native.backdrop(cid)
+            _native.backdrop(self._wall if self._front is None else self._front)
 
 
 # The native spine carries this ledger too (native/moy_spine/moy_ledger.c): the
