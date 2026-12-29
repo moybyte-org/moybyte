@@ -50,7 +50,7 @@ local PLANS = {
       can = { 446, 268 }, rug = { 398, 255, 116, 13 }, floorMoy = { 392, 265 }, crate = { 256, 263, .74 },
       chair = { 880, 264, .8 }, lamp = { 850, 254, 146 }, shelf = { 884, 1012, 104 }, pics = { { 770, 72, 42, 50 } },
       rest = .38, goes = { desk = .6, sitDesk = .6, chair = 1, lamp = 1, shelf = 1, pics = 1 },
-      free = { { 0, 203, 222, 0, .38 }, { 533, 764, 158, .38, 1 } } },
+      free = { { 0, 203, 222, 0, .38 }, { 550, 764, 158, .38, 1 } } },
     -- the window's corner, for narrow places: no desk there, he draws at a low table of his own
     { name = "corner", w = 800, h = 558, k = .96, m = 118, floor = 481, blow = .3, win = { 474, 99, 222, 214 }, bed = { 458, 712, 400, 502 },
       plant = { 732, 552, .8 }, can = { 611, 553 }, rug = { 572, 535, 136, 19 },

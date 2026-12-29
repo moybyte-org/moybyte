@@ -64,9 +64,10 @@ PARTS.weather = {
         return display_scale(w, h - under, 40, 9) * 16.5 // FS + under
     end,
     reach = function(w, h, have)
-        local words = math.max(letters(have.said.sky_look) * 8, letters(have.said.sky_today) * 7.9)
-        if beside_it(w, h, have) then return display_scale(w // 2, h, 40, 6) * 20 // FS + 24 + words end
-        return math.max(display_scale(w, h - (h >= 100 and 56 or 30), 40, 9) * 48 // FS, words)
+        local beside, two = beside_it(w, h, have), h >= 100
+        local words = math.max(letters(have.said.sky_look) * 8, (beside or two) and letters(have.said.sky_today) * 7.9 or 0)
+        if beside then return display_scale(w // 2, h, 40, 6) * 20 // FS + 24 + words end
+        return math.max(display_scale(w, h - (two and 56 or 30), 40, 9) * 48 // FS, words)
     end,
     fits = function(have) return have.sky ~= nil end,
     needs = function(have) return { have.sky } end,
