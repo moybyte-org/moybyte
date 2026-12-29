@@ -30,7 +30,7 @@ def _kernel_host():
     nb._bake({})
     yield
     nb.web_stop()
-    nb.web_events()
+    nb.web_forget()
 
 
 def _cart(carts, name, text="x = 0\n"):
