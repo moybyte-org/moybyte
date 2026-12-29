@@ -1006,10 +1006,7 @@ enum { g_ahead = 0 };
 static int run(float dt) {
 #if defined GEN_AHEAD && !defined __wasm__
     if (g_ahead) {
-        int n = ahead_run(dt, g_rate);
-        if (ahead_picture(g_newest)) {
-            gen_picture_await(g_newest);
-        }
+        int n = ahead_update(dt, g_rate, g_newest, gen_picture_await);
         newest();
         return n;
     }

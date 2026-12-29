@@ -315,7 +315,9 @@ class Moving:
     its colours moving as the cart's living.json says (runtime/system/living.py)
     and the hour on it. The picture leaves the glass's top left to the clock."""
 
-    PERIOD_MS = 125
+    # Every fourth of the console's looks, 16 ms apart: 15.6 pictures a second,
+    # about a P4's desk's (owner, 2026-12-29).
+    PERIOD_MS = 60
     TOP = 56                        # the rows of 240 the clock stands in
     FACE = 5                        # Inter's book weight (native/moy_gfx/moy_path.h)
 

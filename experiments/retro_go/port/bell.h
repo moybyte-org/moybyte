@@ -40,5 +40,12 @@ static inline void bell_sleep(bell_t *b) {
     pthread_mutex_lock(&b->m);
     b->open = 0;
 }
+// Until count() is another than `seen`; who changes it rings after.
+static inline void bell_await(bell_t *b, uint32_t (*count)(void), uint32_t seen) {
+    while (count() == seen) {
+        bell_say(b);
+        if (count() == seen) bell_sleep(b);
+    }
+}
 #endif
 #endif

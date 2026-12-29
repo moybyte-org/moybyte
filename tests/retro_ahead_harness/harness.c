@@ -49,6 +49,12 @@ static void play(int shown) {
     }
 }
 
+static int g_awaited;
+static void await_picture(uint32_t taken) {
+    g_awaited++;
+    bell_await(&g_pic, finished, taken);
+}
+
 static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -70,16 +76,10 @@ int main(int argc, char **argv) {
     for (int i = 0; i < updates; i++) {
         usleep((useconds_t)console);
         double at = now();
-        n += ahead_run((float)(at - last), 60);
+        const int before = g_awaited;
+        n += ahead_update((float)(at - last), 60, g_newest, await_picture);
         last = at;
-        const int coming = ahead_picture(g_newest);
-        told += coming;
-        if (coming) {
-            while (finished() == g_newest) {
-                bell_say(&g_pic);
-                if (finished() == g_newest) bell_sleep(&g_pic);
-            }
-        }
+        told += g_awaited - before;
         const uint32_t got = finished();
         if (got - g_newest > 1) return puts("a picture drawn was never taken"), 1;
         with += got != g_newest;

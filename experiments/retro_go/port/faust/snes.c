@@ -371,8 +371,7 @@ static int may_ask(void) {
 static int run(float dt) {
 #ifdef FAUST_AHEAD
     if (g_ahead) {
-        const int n = ahead_run(dt, g_rate);
-        if (ahead_picture(g_newest)) faust_await(g_newest);
+        const int n = ahead_update(dt, g_rate, g_newest, faust_await);
         newest();
         return n;
     }

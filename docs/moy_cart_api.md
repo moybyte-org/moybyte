@@ -694,7 +694,7 @@ beside `screen` names an image of the cart's `images/` for the screen of exactly
 with that screen lists the cart though it is too small for its desk picture; Use there makes it the
 screensaver, and Settings' Power names it. It is a moving picture as the desk's
 (`runtime/system/living.py`): it takes the cart's `living.json` and settings, and none of the cart's
-code runs. The console turns its colours eight times a second and writes the hour, white, in the top
+code runs. The console turns its colours some fifteen times a second and writes the hour, white, in the top
 left quarter, so the picture leaves that calm. Choosing it sets "Saver after" where that was off, and
 "Screen off after" ends it. Where the picture does not read, the covers of the games show
 (`runtime/shell/idle_ladder.py`, `savers`, `Moving`). `system_carts/moybyte.emerald_gorge.moy` is the

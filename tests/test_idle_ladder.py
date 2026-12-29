@@ -246,6 +246,17 @@ def test_opening_a_wallpaper_too_large_here_chooses_it_and_shows_where(tmp_path,
     assert ws.system.get("saver") == "moybyte.emerald_gorge" and ws.idle_ladder.value("idle_saver") == 60
 
 
+@pytest.mark.parametrize("size", [(320, 240), (320, 480), (480, 320)])
+def test_the_gorge_moves_on_each_small_screen_with_a_still_sky(tmp_path, monkeypatch, size):
+    ws = build_ws(tmp_path, sys_size=size)
+    folder, _now = _gorge(ws, monkeypatch, tmp_path)
+    cart = ws.carts.all[-1]
+    cart["saver"] = moy_carts.load(str(folder))["saver"]
+    ws.saver_state(True)
+    assert ws.saver.moving is not None and ws.saver.moving._under is not None
+    ws.saver_state(False)
+
+
 def test_a_wallpaper_with_no_saver_for_the_glass_is_none(tmp_path, monkeypatch):
     ws = build_ws(tmp_path)
     _gorge(ws, monkeypatch, tmp_path)
@@ -259,8 +270,9 @@ def test_a_wallpaper_with_no_saver_for_the_glass_is_none(tmp_path, monkeypatch):
 def test_the_savers_moon_has_colours_no_other_picture_of_the_gorge_has():
     from runtime import moyimg
     images = ROOT / "system_carts" / "moybyte.emerald_gorge.moy" / "images"
+    small = {"gorge_saver", "gorge_saver_up", "gorge_saver_wide"}
     has = {p.stem: {11, 12, 13, 42} & set(moyimg.decode_moyimg(p.read_text())[2]) for p in images.iterdir()}
-    assert has.pop("gorge_saver") == {11, 12, 13, 42} and len(has) == 3 and not any(has.values())
+    assert len(has) == 6 and all(v == ({11, 12, 13, 42} if k in small else set()) for k, v in has.items())
 
 
 def test_colours_that_make_no_table_leave_the_covers(tmp_path, monkeypatch):
