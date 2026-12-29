@@ -56,6 +56,7 @@ BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 BOARD_UNASKED = "Nobody has said yes to it yet. Turn it on to let it run."
 APP_FAILED = "It is off: it failed twice at the start."
 APP_PAUSED = "Paused: it was too slow. The console tries it again by itself."
+APP_DOWN = "It stopped by itself. The console tries it again."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
 BOARD_SSH_LINE = "The board's shell from a computer on your network."
 CONSOLE_LINE = "Runs on the console, whose Settings turn it on and off."
@@ -127,6 +128,7 @@ def live(ws):
         if p.kind == _sched.SERVICE and p.state not in (_sched.EXITED, _sched.STOPPING):
             n += 1
             paused += p.state == _sched.SUSPENDED
+    paused += len(_sched.SCHED.pending)
     return 1024 * paused + 4 * n + 2 * bool(_ssh.available() and _ssh.serving()) \
         + bool(web is not None and web.serving())
 
@@ -163,7 +165,7 @@ def listed(ws):
     for name, cart in _app_carts(ws):
         on = _sched.SCHED.choice(name)
         if on is None:
-            on = _running(name, cart) or _sched.wants_autostart(ws, cart)
+            on = _running(name, cart) or name in _sched.SCHED.pending or _sched.wants_autostart(ws, cart)
         title = cart.get("title") or name
         app = app_perms.app_id(cart)
         no = _sched.board_refused(app)
@@ -178,7 +180,8 @@ def listed(ws):
                      "need": (_sched.NO_MEMORY % title + "." if no
                               else "" if not unasked else APP_UNASKED if not board
                               else BOARD_UNASKED if not on else "")
-                     or (APP_PAUSED if _paused(name) else APP_FAILED
+                     or (APP_PAUSED if _paused(name)
+                         else APP_DOWN if _sched.SCHED.crashed(name) else APP_FAILED
                          if not on and ws.autorun.failed(_sched.SERVICE, name) else ""),
                      "ram": "" if no else _ram(app) if board else _state(name),
                      "fixed": fixed, "on": bool(on) or fixed})

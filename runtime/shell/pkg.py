@@ -435,6 +435,7 @@ def _stop_service(cart):
     ended: a Lua one's `moy_stop` runs on."""
     import scheduler
     name = scheduler.service_name(cart)
+    scheduler.SCHED.forgive(name)       # one that crashed waits to start again
     p = scheduler.SCHED.find(name)
     if p is not None and p.state != scheduler.STOPPING:
         scheduler.SCHED.stop(p.pid)
@@ -451,7 +452,14 @@ def _again_service(cart):
     between (`land_now`), and gives up on one that does not end."""
     import scheduler
     from ticks import _ticks_diff, _ticks_ms
-    p = scheduler.SCHED.find(scheduler.service_name(cart))
+    name = scheduler.service_name(cart)
+    p = scheduler.SCHED.find(name)
+    if p is None and name in scheduler.SCHED.pending:
+        ws = scheduler.SCHED.ws         # it crashed and waits: what landed may be its cure
+        scheduler.SCHED.forgive(name)
+        if ws is not None:
+            scheduler.start_cart(ws, cart)
+        return
     if p is None or p.ws is None:
         return
     t = _ticks_ms()

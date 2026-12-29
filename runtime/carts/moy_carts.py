@@ -492,6 +492,20 @@ def pause_of(cart_dir):
     return got if got in PAUSE else ""
 
 
+RESTART = ("on-crash", "always")        # what `moybyte.restart` may ask (scheduler.py's RESTART POLICIES)
+
+
+def restart_of(cart_dir):
+    """The manifest's `moybyte.restart`, whether its service starts again
+    after an end nobody asked for: "" where it names none of RESTART."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return ""
+    got = vendor(man).get("restart")
+    return got if got in RESTART else ""
+
+
 JUNIOR_FPS = 60                 # what the blocks behind Junior's tiles count in
 JUNIOR_HERO = "hero"            # a new Junior game's hero, the first thing its child draws
 
@@ -1374,9 +1388,9 @@ def _copy_cart_files(src, dst, main):
 # least screen it is for and its screensaver's pictures; and, read from its
 # manifest, the
 # Editor it opens in, Junior's hero and challenges, the event world's
-# settings and where its touch pause stands (`editor_of`, `junior_of`,
-# `world_of`, `pause_of`), so a copy of a Junior starter opens in Junior with
-# its hints.
+# settings, where its touch pause stands and whether its service starts again
+# (`editor_of`, `junior_of`, `world_of`, `pause_of`, `restart_of`), so a copy
+# of a Junior starter opens in Junior with its hints.
 # A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
 # a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
@@ -1391,6 +1405,9 @@ def _kept(cart):
         pause = pause_of(path)
         if pause:
             kept["pause"] = pause
+        restart = restart_of(path)
+        if restart:
+            kept["restart"] = restart
         if editor:
             kept["editor"] = editor
         if junior:

@@ -257,6 +257,10 @@ class _Updater:
     def __init__(self, offered=None):
         self.offered = offered
 
+    def board(self):
+        import moy_ota
+        return moy_ota.BOARD
+
     def version_label(self):
         return "0.8"
 

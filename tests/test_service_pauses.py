@@ -16,6 +16,7 @@ from runtime import moy_log, os_log
 from runtime import scheduler as S
 from runtime.host import face_ctypes
 from test_autorun import DT, board  # noqa: F401 -- a fixture
+from test_scheduler import _clear
 from test_zero_svc import carts, zero_svc  # noqa: F401 -- a fixture
 
 NAME = "local.well"
@@ -219,6 +220,58 @@ def test_a_paused_service_switched_off_stays_off(desk, clock):
     assert _need(ws) == ""
 
 
+@pytest.fixture
+def crashed(desk):
+    """The desk's service crashed twice in a row, so the second wait runs."""
+    ws, p = desk
+    S.SCHED.set_policy(NAME, S.ON_CRASH)
+    S.SCHED.down[NAME] = 1
+    was = CS.live(ws)
+    S.SCHED._exit(p, S.EXIT_CRASHED)
+    assert CS.live(ws) != was, "the open page is drawn again"
+    return ws
+
+
+def test_a_crashed_service_is_told_shown_and_comes_back(crashed, clock):
+    ws = crashed
+    _frames(ws)
+    assert ws.notice_up[0] == "Well stopped by itself"
+    assert _need(ws) == CS.APP_DOWN
+    clock.ahead(50)
+    _frames(ws)
+    assert S.SCHED.find(NAME) is None
+    clock.ahead(11)
+    _frames(ws)
+    assert S.SCHED.find(NAME) is not None and _need(ws) == ""
+
+
+def test_a_crashed_service_s_switch_stands_on_while_it_waits(desk):
+    """Nobody chose and it has no autostart: one press turns it off for good, as it would one that runs."""
+    ws, p = desk
+    S.SCHED.set_policy(NAME, S.ON_CRASH)
+    rows = ws.system.get(S.RUN_KEY) or {}
+    ws.system.set(S.RUN_KEY, {k: v for k, v in rows.items() if k != NAME})
+    p.cart["permissions"] = [q for q in p.cart.get("permissions") or () if q != "autostart"]
+    cart = next(c for c in ws.carts.all if S.service_name(c) == NAME)
+    cart["permissions"] = [q for q in cart.get("permissions") or () if q != "autostart"]
+
+    def on():
+        return {r["id"]: r["on"] for r in CS.listed(ws)}["app:" + NAME]
+    assert on()
+    S.SCHED._exit(p, S.EXIT_CRASHED)
+    assert NAME in S.SCHED.pending and on()
+
+
+def test_a_crashed_service_switched_off_stays_off(crashed, clock):
+    ws = crashed
+    CS.turn(ws, "app:" + NAME, False)
+    for s in (61, 301, 1801):
+        clock.ahead(s)
+        _frames(ws)
+        assert S.SCHED.find(NAME) is None
+    assert _need(ws) == ""
+
+
 def test_the_services_page_is_drawn_again_when_a_pause_begins_and_ends(desk, clock):
     ws, p = desk
     was = CS.live(ws)
@@ -261,3 +314,55 @@ def test_a_zero_s_service_works_on_after_its_pause(carts, clock):  # noqa: F811
     assert host.running["slow"].pid == pid and host.down == {} and host.pending == {}
     host.stop("slow")
     served(20)
+
+
+def test_a_board_s_loop_brings_what_waited_on_a_paused_service(clock, monkeypatch):
+    """A game the kernel runs has the frames, so the console's own notice no
+    pause's end: a service that only listens hears what waited all the same."""
+    import types
+    import desktop_spine as d
+
+    class Loop:
+        bits = 0
+
+        def slack(self):
+            return 5000
+
+        def services(self, bits=None):
+            if bits is not None:
+                self.bits = bits
+            return self.bits
+    loop, got, wakes, console = Loop(), [], moybyte.WAKES, S.SCHED
+    _clear(wakes)
+    monkeypatch.setattr(S, "SCHED", S.Scheduler(wakes))
+    monkeypatch.setattr(wakes, "added", None)
+    monkeypatch.setattr(moybyte, "HEARD", got, raising=False)
+    s = S.SCHED
+    try:
+        d._want_sched(loop)
+        serve = d.make_service(types.SimpleNamespace(), loop)
+        pid = s.start({"id": "t.listens", "title": "Listens", "type": "service", "runtime": "python", "permissions": [],
+                       "src": "import moybyte\nmoybyte.on('hello', lambda who, n: moybyte.HEARD.append(n))\n"})
+
+        def frames(n):
+            called = 0
+            for _ in range(n):
+                bits = loop.bits | (d.SVC_TASKS if moy_evq.wants() else 0)
+                if bits:
+                    called += 1
+                    loop.bits = serve(bits)
+            return called
+        s.send(pid, "hello", (1,))
+        frames(5)
+        assert got == [1] and frames(5) == 0, "a loop with nothing to do is called no more"
+        _strike_out(pid)
+        s.send(pid, "hello", (2,))
+        frames(5)
+        assert got == [1]
+        clock.ahead(61)
+        frames(5)
+        assert got == [1, 2] and frames(5) == 0
+    finally:
+        s.reset()
+        _clear(wakes)
+        wakes.ended, wakes.opener = console._ended, console._open

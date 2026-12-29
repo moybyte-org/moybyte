@@ -133,8 +133,8 @@ static void drop(house_t *s) {
     s->dial_at = moy_net_ms() + s->retry;
 }
 
-static int send_(house_t *s, const moy_house_out_t *o) {
-    int rc = o->over ? -EMSGSIZE : o->n > 0 ? moy_conn_write(s->conn, o->p, o->n) : 0;
+static int send_(house_t *s, const moy_sb_t *o) {
+    int rc = !moy_house_fits(o) ? -EMSGSIZE : o->n > 0 ? moy_conn_write(s->conn, o->p, o->n) : 0;
     if (rc < 0) {
         drop(s);
     }
@@ -294,7 +294,7 @@ static void took(house_t *s, uint8_t *body, size_t n) {
     s->heard = moy_net_ms();
     char version[MOY_HOUSE_NAME] = "";
     uint32_t seen = s->wants, was = seen;
-    moy_house_out_t o = { s->tx, 0, sizeof s->tx, false };
+    moy_sb_t o = moy_sb_fixed(s->tx, sizeof s->tx);
     if (!moy_house_answer(&s->k, &o, &s->now, type, m, mn, &seen, version)) {
         moy_house_wish_t *w = moy_net_alloc_run(MOY_HOUSE_WISHES * sizeof *w);
         int got = w != NULL ? moy_house_wishes(&s->now, type, m, mn, w) : 0;
@@ -408,7 +408,7 @@ static uint32_t keeps(house_t *s) {
     s->told = 0;
     s->now = s->is;
     unlock();
-    moy_house_out_t o = { s->tx, 0, sizeof s->tx, false };
+    moy_sb_t o = moy_sb_fixed(s->tx, sizeof s->tx);
     if (told) {
         moy_house_states(&s->k, &o, &s->now);
     }
@@ -503,7 +503,7 @@ static bool pass(house_t *s, uint32_t ms) {
     unlock();
     if (!on || forgot || (page && s->conn != NULL && s->phase == UP && s->dialled)) {
         if (s->conn != NULL && s->phase == UP) {
-            moy_house_out_t o = { s->tx, 0, sizeof s->tx, false };
+            moy_sb_t o = moy_sb_fixed(s->tx, sizeof s->tx);
             moy_house_bye(&s->k, &o);
             send_(s, &o);
         }

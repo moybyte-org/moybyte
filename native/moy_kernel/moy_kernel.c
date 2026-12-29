@@ -56,6 +56,7 @@
 #include "moy_board.h"
 #include "moy_screen.h"
 #include "moy_trial.h"
+#include "moy_netpool.h"
 #if CONFIG_IDF_TARGET_ESP32P4
 #include "esp_cache.h"
 #include "esp_cpu.h"
@@ -399,6 +400,10 @@ const moy_crash_rec_t *moy_kernel_fresh_crash(void) {
 
 void moy_kernel_opened(void) {
     moy_k_kst.opened = 1;
+}
+
+void moy_kernel_service(uint32_t pid) {
+    moy_kstate_service(&moy_k_kst, pid, (uint32_t)(moy_now_us() / 1000));
 }
 
 void moy_kernel_backdrop(const char *id) {
@@ -1211,6 +1216,9 @@ static void moy_kernel_reserve(void) {
         #else
         size_t share = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_KPOOL_SHARE;
         s_kpool_bytes = share > MOY_KPOOL_BYTES ? share & ~(size_t)4095u : MOY_KPOOL_BYTES;
+        #endif
+        #ifdef MOY_NETPOOL
+        moy_netpool_reserve();
         #endif
         s_kpool = moy_kalloc(s_kpool_bytes, MOY_LIFE_BOARD, MOY_KMEM_PSRAM);
         s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, s_kpool_bytes) : NULL;

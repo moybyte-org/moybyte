@@ -266,8 +266,6 @@ def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path, monkeypatch):
     ws.toggles.card_keep = lambda: _Kept()
     ws.page = _FingersPage()
     ws.use_inputs((("touch", "touch"),))
-    import game_boot
-    monkeypatch.setattr(game_boot, "able", lambda: True)
     monkeypatch.setattr(ws.front_page, "there", lambda: True)
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]

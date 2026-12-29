@@ -208,10 +208,11 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
+| `restart` | `"on-crash"` or `"always"`: its service starts again after an end nobody asked for, unless the person set another policy | §7 |
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
 | `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`); one that uses an ESP32-P4's vector unit asks `cfg("vectors")` first, 1 where the console keeps its registers for a module's threads (`native/moy_elf/moy_umode.h`, THE VECTOR UNIT), and one whose picture is larger than its screen asks `cfg("wide_frames")`, 1 where the console scales such a frame (`moy_present_size`) onto the glass by itself | §10 |
-| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads; `"match": "<8 hex digits>"` is the module's number, equal for all its builds, and two consoles play a match only where theirs agree (`docs/netplay_v1.md` §2); `"heap": [KB, KB]` is what its native build takes beside its file once it runs, in all and its largest block (a third number: the most of the opened file it holds; a fourth, where it plays with less of it, the least, its run then told how much there is room for as `cfg("opened_kib")`; a fifth, what more it plays better with, which its run reads as `cfg("room_kib")` where the console holds it, else 0), and a console with less free refuses the start with both amounts; `"heaps": {"esp32s3": [KB, KB]}` is a chip's own, in place of `heap` there; `"start": "own"` asks for a start of its own, with no console beside it and a P4's whole L2 cache (`native/moy_kernel/README.md`, A game's start), given where the console has one, Settings' Faster games is on and nobody plays along, and the module reads and does the same either way | §5 |
+| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads; `"match": "<8 hex digits>"` is the module's number, equal for all its builds, and two consoles play a match only where theirs agree (`docs/netplay_v1.md` §2); `"heap": [KB, KB]` is what its native build takes beside its file once it runs, in all and its largest block (a third number: the most of the opened file it holds; a fourth, where it plays with less of it, the least, its run then told how much there is room for as `cfg("opened_kib")`; a fifth, what more it plays better with, which its run reads as `cfg("room_kib")` where the console holds it, else 0), and a console with less free refuses the start with both amounts; `"heaps": {"esp32s3": [KB, KB]}` is a chip's own, in place of `heap` there; `"start": "own"` asks for a start of its own, with no console beside it and a P4's whole L2 cache (`native/moy_kernel/README.md`, A game's start), given where the console has one and nobody plays along, and the module reads and does the same either way | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
 | `world` | the 2D event world's settings, an object: a game that requires the extension `moybyte.world` | `docs/moy_cart_api.md`, The event world |
@@ -1787,10 +1788,12 @@ exits, crashes, or strikes out. It starts by `autostart` (the permission: at
 the console's first drawn frame, which the user can turn off), by its app's
 `service_start()`, from the terminal (`service start NAME`, `stop`, `restart`, `status`) or the task
 manager. A stop runs `moy_stop()` (a compiled service: end of file) and
-kills what is still running after `MOY_SERVICE_STOP_MS` (2 s). The restart
-policy is the user's, never the manifest's: `never` (the default),
-`on-crash`, `always`, set with `service policy NAME POLICY`, with a back-off
-that doubles from 1 s and a cap of 3 ends in a row
+kills what is still running after `MOY_SERVICE_STOP_MS` (2 s). What follows
+an end nobody asked for is its restart policy, `never` (the default),
+`on-crash` or `always`: the manifest may ask for one (`"moybyte":
+{"restart": "on-crash"}`, for an app whose person counts on its service),
+and what the person set with `service policy NAME POLICY` stands before it.
+It starts again after a second, then a minute, five, and every half hour
 (`docs/os_2026-11/processes.md` §5).
 
 **Which boards.** Python services run on every console board, in the

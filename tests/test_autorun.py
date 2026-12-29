@@ -26,9 +26,9 @@ class Kernel:
         self.name = self.asked = None
         self.open = False
 
-    def crashed(self, role, cid, uptime_ms=9000, alone=True):
+    def crashed(self, role, cid, uptime_ms=9000, alone=True, young=False):
         self.rec = {"role": role, "id": cid and cid[:23], "uptime_ms": uptime_ms,
-                    "alone": alone, "kind": "fault", "what": "", "task": "mp_task"}
+                    "alone": alone, "young": young, "kind": "fault", "what": "", "task": "mp_task"}
 
     def fresh(self):
         self.asked = (self.asked or 0) + 1
@@ -46,6 +46,9 @@ class Kernel:
 
     def opened(self):
         self.open = True
+
+    def service(self, pid):
+        self.started = pid
 
     def backdrop(self, cid):
         self.name = cid
@@ -172,6 +175,64 @@ def test_a_boot_that_stands_its_minute_forgets_the_strike(board, monkeypatch):
     board.kernel.crashed("service", LONG)
     board()
     assert _row(board) == {"service:" + LONG[:23]: 1} and LONG in _running()
+
+
+def test_a_service_that_takes_the_console_down_at_a_later_start_is_turned_off(board, monkeypatch):
+    """It crashes softly twice, so its third start comes past the boot's
+    minute: that boot stands, and the start is what counts."""
+    from runtime import moybyte
+    ms, wakes, rows = [0], moybyte._ticks_ms, S._ticks_ms
+    monkeypatch.setattr(moybyte, "_ticks_ms", lambda: wakes() + ms[0])
+    monkeypatch.setattr(S, "_ticks_ms", lambda: rows() + ms[0])
+
+    def third_start(ws):
+        for wait in (2000, 61000):
+            S.SCHED._exit(S.SCHED.find(LONG), S.EXIT_CRASHED)
+            before = S.SCHED.pending[LONG]
+            ms[0] += wait - 1500
+            for _ in range(3):
+                ws.drv.frame(DT)
+            assert S.SCHED.pending.get(LONG) == before
+            ms[0] += 1500
+            for _ in range(3):
+                ws.drv.frame(DT)
+        p = S.SCHED.find(LONG)
+        assert p is not None and board.kernel.started == p.pid
+        ws.prefs.write_now()
+        board.kernel.crashed("service", LONG, uptime_ms=63000, alone=False, young=True)
+    ws = board()
+    S.SCHED.set_policy(LONG, S.ON_CRASH)
+    third_start(ws)
+    ws = board()
+    assert _row(board) == {"service:" + LONG[:23]: 1} and LONG in _running()
+    third_start(ws)
+    assert _row(board) == {"service:" + LONG[:23]: 1}, "the boot's minute is not the service's"
+    ws = board()
+    assert _running() == {"local.well"} and _row(board) is None
+    assert ws.notice_up[0].endswith("is off after 2 crashes")
+
+
+def test_a_service_that_stands_its_own_minute_is_forgiven_then(board, monkeypatch):
+    from runtime import moybyte
+    ms, wakes, rows = [0], moybyte._ticks_ms, S._ticks_ms
+    monkeypatch.setattr(moybyte, "_ticks_ms", lambda: wakes() + ms[0])
+    monkeypatch.setattr(S, "_ticks_ms", lambda: rows() + ms[0])
+
+    def ahead(s):
+        ms[0] += s * 1000
+        for _ in range(3):
+            ws.drv.frame(DT)
+        ws.prefs.write_now()
+    board.kernel.crashed("service", LONG)
+    ws = board()
+    S.SCHED.set_policy(LONG, S.ON_CRASH)
+    ahead(30)
+    S.SCHED._exit(S.SCHED.find(LONG), S.EXIT_CRASHED)
+    ahead(2)
+    ahead(30)
+    assert _row(board), "it runs for half a minute"
+    ahead(61)
+    assert _row(board) is None and LONG in _running()
 
 
 def test_a_healthy_boot_asks_once_and_writes_nothing(board, monkeypatch):
