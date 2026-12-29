@@ -428,9 +428,11 @@ class DeviceWifi:
         can't be read now degrades to the remembered ssid / a null ip."""
         if self.wlan is None:
             # A start refused for memory comes up by itself once there is room
-            # (moy_net.h, moy_wifi_frame): this view is made then.
+            # (moy_net.h, moy_wifi_frame), and an app's or a service's own
+            # request brings the station up and joins with nothing asked here
+            # (JOINED, 3): this view is made then.
             k = _LINK[0]
-            if self.start_error is None or k is None or not k() \
+            if k is None or not k() or (self.start_error is None and k() != 3) \
                     or self._ensure_wlan() is None:
                 return (False, None, None)
         try:

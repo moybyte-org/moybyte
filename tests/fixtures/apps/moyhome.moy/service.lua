@@ -12,7 +12,6 @@ local C
 
 local WORST = { Smoke = 1, ["Carbon monoxide"] = 2, Gas = 3, Alarm = 4, Water = 5 }
 
-local function light() moybyte.at(moybyte.clock() + 1, function() end) end
 local function name(it) return names[it.id] or it.name or it.id end
 
 C = Calls({
