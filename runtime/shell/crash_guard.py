@@ -493,6 +493,7 @@ class Autorun:
     ledgers are. The row is `{"ROLE:ID": strikes}`, absent while all is well."""
 
     KEY = "autorun_guard"
+    OFF = "autorun_off"         # the names turned off, until a person turns each on: why, in Settings
     STRIKES = 2                 # one under the crash count's three
     WINDOW_MS = 60000
     ROLES = ("service", "wallpaper", FRONT)
@@ -563,7 +564,35 @@ class Autorun:
             self._store.set(self.KEY, row)
         else:
             self._store.delete(self.KEY)
+        self._store.set(self.OFF, self._off() + [self._name(role, cid)])
         return True
+
+    def _off(self):
+        row = self._store.get(self.OFF)
+        return list(row) if isinstance(row, list) else []
+
+    def failed(self, role, cid):
+        """Whether `cid` was turned off by its strikes and nobody has turned
+        it on since."""
+        return self._name(role, cid) in self._off()
+
+    def failed_front(self):
+        """The front page its strikes turned off: its id's first letters, or
+        None. A pick forgets it (`forgive`)."""
+        for k in self._off():
+            if k.startswith(FRONT + ":"):
+                return k[len(FRONT) + 1:]
+        return None
+
+    def turned(self, role, cid=None):
+        """A person set `cid`'s switch, or a role's one pick (no `cid`)."""
+        off = self._off()
+        keep = [k for k in off if k != self._name(role, cid) and (cid is not None or not k.startswith(role + ":"))]
+        if keep:
+            if keep != off:
+                self._store.set(self.OFF, keep)
+        elif off:
+            self._store.delete(self.OFF)
 
     def owed(self):
         """Whether a strike waits for its minute (`heal`)."""

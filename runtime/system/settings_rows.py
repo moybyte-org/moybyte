@@ -46,6 +46,7 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 # the rows a console adds or lacks, by the row key `_settings_rows()` names them with
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
         "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen", "computers")
+FRONT_FAILED = "%s is off: it failed twice at the start."
 SCREENS = ("portrait", "landscape")
 
 s = ui.state(
@@ -69,6 +70,7 @@ s = ui.state(
     home_style=ui.enum(*HOMES, init="theme"),
     fronts=ui.model(key="v", v="", word=""),
     front=ui.row_of("fronts"),
+    front_off="",               # why the page last picked is off
     has_front=False, has_start_in=False,        # an app that can be the front page; what the console starts in
     screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
     pad_side=ui.enum("beside", "top", init="beside"),
@@ -281,9 +283,11 @@ def _front(ws, kept, got, last):
     """The front page's rows: the home, and each app that can be it."""
     fp = ws.front_page
     carts, pick = ws.carts, fp.picked()
-    key = kept.get("front")
-    if key is None or key[0] != carts.gen or key[1] != carts.titled or key[2] != pick:
-        kept["front"] = (carts.gen, carts.titled, pick)
+    key, off = kept.get("front"), ws.autorun.failed_front() if pick is None else None
+    if key is None or key[0] != carts.gen or key[1] != carts.titled or key[2] != pick or key[3] != off:
+        kept["front"] = (carts.gen, carts.titled, pick, off)
+        kept["front_off"] = "" if off is None else FRONT_FAILED % next(
+            (c.get("title") for c in fp.choices() if c["id"][:23] == off), off.split(".", 1)[-1])
         vals = [("", "Desk" if hasattr(ws.wm, "windows") else "Home")]
         vals += [(c["id"], str(c.get("title") or c["id"])) for c in fp.choices()]
         kept["fronts"] = len(vals) > 1
@@ -295,6 +299,7 @@ def _front(ws, kept, got, last):
     got["has_front"] = kept["fronts"] and ws.who.front_page
     got["has_start_in"] = kept["starts"] and ws.who.front_page and fp.offered()
     got["front"] = kept["front_pick"]
+    got["front_off"] = kept["front_off"]
 
 
 def rows_opened():
@@ -530,6 +535,7 @@ def rows_page():
         with ui.group("Front page", shown="has_front || has_start_in"):
             ui.seg("Start in", "front", text="{.word}", look="cycle", on="front_set",
                    shown="has_start_in")
+            ui.info("", "{front_off}", shown="has_start_in && front_off")
             _toggle_row("front_bar", "Hide the top bar")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
