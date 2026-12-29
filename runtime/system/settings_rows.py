@@ -29,6 +29,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "pad_top", "own_start", "show_fps")
+FRONT = ("front_bar",)
 GENERAL = ("usb_pad", "boot_anim", "phone_keys", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
@@ -522,6 +523,8 @@ def rows_page():
         with ui.group("Front page", shown="has_front || has_start_in"):
             ui.seg("Start in", "front", text="{.word}", look="cycle", on="front_set",
                    shown="has_start_in")
+            ui.toggle("Hide the top bar", "front_bar", on="front_bar_set",
+                      hint="{front_bar?Turn off:Turn on}", shown="has_front")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):
@@ -557,7 +560,7 @@ def rows_page():
             ui.link("computers", "{pc_word}", shown="has_computers")
         with ui.group("Developer", shown="!kids"):
             for name, label, _verb in TOGGLES:
-                if name not in PLAY and name not in GENERAL:
+                if name not in PLAY + GENERAL + FRONT:
                     _toggle_row(name, label)
             ui.link("crash", "{crash_word}", shown="has_crash")
         with ui.group("About"):

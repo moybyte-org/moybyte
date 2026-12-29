@@ -295,3 +295,17 @@ def test_a_question_stands_over_it(opened):
     ws.notices.notice("A restore stopped midway", "Go on in Settings, Backups.", "warn")
     _painted(ws, drv, 3)
     assert ws.notice_layer in ws.wm.visible_stack() and ws.run.whole
+
+
+def test_settings_has_the_switch_where_an_app_can_be_the_front_page(opened):
+    from runtime.system import settings_rows
+    ws, drv = opened((1280, 800), True)
+    ws.open_settings()
+    _painted(ws, drv, 4)
+    assert settings_rows.s.has_front and settings_rows.s.front_bar
+    host = ws.settings_layer._host
+    host.focus("front_bar")
+    _painted(ws, drv, 2)
+    drv.press("a")
+    _painted(ws, drv, 4)
+    assert ws.front_bar is False and ws.system.get("front_bar") is False
