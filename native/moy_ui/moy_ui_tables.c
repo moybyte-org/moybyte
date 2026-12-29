@@ -2557,9 +2557,10 @@ const char *const moy_theme_bd_kinds[MOY_THEME_BD_KINDS] = {
     "rrect",
     "pie",
     "wave",
+    "poly",
 };
 
-const int8_t moy_theme_bd_at[MOY_THEME_BD_KINDS] = {0, 2, 3, 4, 5, 5, -1};
+const int8_t moy_theme_bd_at[MOY_THEME_BD_KINDS] = {0, 2, 3, 4, 5, 5, -2, -3};
 
 const uint32_t moy_theme_moy64[64] = {
     0x000000, 0x1d2b53, 0x7e2553, 0x008751, 0xab5236, 0x5f574f, 0xc2c3c7, 0xfff1e8,

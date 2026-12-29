@@ -453,13 +453,12 @@ extern const uint8_t moy_theme_dim_greys[MOY_THEME_DIM_GREYS];
 #define MOY_THEME_LOOK_TEXT_MAX 24
 #define MOY_THEME_PAINT_MODES 3
 // A backdrop (docs/media/look_2026-10/GAPS.md gap 9): per surface a list
-// of shapes, each kind's coordinate count (-1: [x, y] points).
+// of shapes, each kind's coordinate count (-n: [x, y] points, n at least).
 #define MOY_THEME_BD_SURFACES 2
-#define MOY_THEME_BD_KINDS 7
+#define MOY_THEME_BD_KINDS 8
 #define MOY_THEME_BD_SHAPES 16
 #define MOY_THEME_BD_STOPS 4
 #define MOY_THEME_BD_POOL 32
-#define MOY_THEME_BD_POINTS_MIN 2
 #define MOY_THEME_BD_POINTS 8
 #define MOY_THEME_BD_AT 16
 #define MOY_THEME_BD_LO (-1000)

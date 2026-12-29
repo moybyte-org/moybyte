@@ -1238,9 +1238,9 @@
       "text_max": 24,
       "backdrop": {
         "surfaces": ["home", "desk"],
-        "kinds": ["fill", "band", "circle", "ellipse", "rrect", "pie", "wave"],
-        "at": [0, 2, 3, 4, 5, 5, null],
-        "points": [2, 8],
+        "kinds": ["fill", "band", "circle", "ellipse", "rrect", "pie", "wave", "poly"],
+        "at": [0, 2, 3, 4, 5, 5, -2, -3],
+        "points": 8,
         "shapes": 16,
         "stops": 4,
         "pool": 32,

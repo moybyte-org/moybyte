@@ -796,6 +796,21 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
     for (size_t k = 0; k < n;) {
         shape_t s;
         k += bd_read(rec + k, n - k, &s);
+        if (s.kind == MG_BD_POLY && h > w) {
+            // upright a polygon keeps its shape: laid on a 5:3 surface half as wide again as
+            // this one, whose bottom right corner is this one's
+            dst_t v = d;
+            v.w = w * 3 / 2;
+            v.h = v.w * 3 / 5;
+            int dx = w - v.w, dy = h - v.h;
+            v.ox += dx, v.x0 -= dx, v.x1 -= dx;
+            v.oy += dy, v.y0 -= dy, v.y1 -= dy;
+            v.y0 = v.y0 > 0 ? v.y0 : 0;
+            if (v.y0 < v.y1) {
+                draw_shape(&v, &s);
+            }
+            continue;
+        }
         draw_shape(&d, &s);
     }
     return count;
