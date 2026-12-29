@@ -581,6 +581,7 @@ int moy_wifi_reserve(void) {
 // person switched on beside a game is up once the game is gone.
 static bool s_waits;                    // refused for memory, held still
 static uint32_t s_asked_ms;             // the last time moy_wifi_frame looked, or a start was asked
+static volatile bool s_dial_owed;       // asked on a stack in PSRAM, which may not read the kept network
 #define START_AGAIN_MS 1000u
 
 #pragma weak moy_sram_start
@@ -1082,6 +1083,14 @@ int moy_wifi_waits(void) {
 }
 
 void moy_wifi_frame(void) {
+    if (s_dial_owed) {
+        moy_lease_lock();
+        if (s_book != 0u && s_st.on && !s_join.want && !s_st.connected) {
+            moy_wifi_connect_kept();
+        }
+        s_dial_owed = false;
+        moy_lease_unlock();
+    }
     if (!(s_waits || s_end_owed) || moy_net_ms() - s_asked_ms < START_AGAIN_MS) {
         return;
     }
@@ -1168,6 +1177,11 @@ static int kept_read(kept_t *k) {
 
 int moy_wifi_connect_kept(void) {
     kept_t k;
+    if (!moy_nvs_here()) {
+        s_dial_owed = true;
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_dial_owed = false;
     if (!kept_read(&k)) {
         return ESP_ERR_NOT_FOUND;
     }

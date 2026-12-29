@@ -1043,7 +1043,9 @@ void moy_wifi_state(moy_wifi_state_t *out);
 // The network that last gave an address, kept by the driver across boots (no
 // VM or store needed): connect to it (ESP_ERR_NOT_FOUND when none is kept), or
 // forget it when it is `ssid`. A console that finds none kept hands over the
-// one its store joined last (device_wifi.keep_saved), at the boot.
+// one its store joined last (device_wifi.keep_saved), at the boot. Asked on a
+// stack in PSRAM (a Lua service's), which may not read flash, it is owed
+// (ESP_ERR_INVALID_STATE) and the next moy_wifi_frame dials.
 int moy_wifi_connect_kept(void);
 int moy_wifi_kept(void);
 void moy_wifi_keep(const char *ssid, const char *password);
