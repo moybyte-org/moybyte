@@ -6,6 +6,7 @@ import pytest
 
 import moybyte
 from runtime import devices
+from runtime.host import host_app
 from runtime import notifications as N
 from test_front import _as, _behind, _frames, _on_screen, _ws, _fresh  # noqa: F401
 
@@ -32,6 +33,24 @@ def test_the_ladder_counts_from_the_last_touch():
     for now, active, want in ((5000, True, 0), (6500, False, 1), (605000, False, 600), (605100, True, 0)):
         tick(ctypes.byref(d), now, active, out)
         assert secs(ctypes.byref(d)) == want
+
+
+def test_a_harness_s_console_is_touched_by_what_it_is_fed(tmp_path):
+    """The loop is one a process, and so is its clock: a console begins as one
+    just touched, however long the ones before it stood."""
+    ws, drv = _ws(tmp_path, ["front"])
+    for feed in (lambda: drv.touch(5, 5), lambda: drv.press("a"), lambda: drv.type_char(ord("x"))):
+        drv.frame(700)
+        drv.frame(700)
+        assert moybyte.idle() >= 700
+        feed()
+        drv.frame(0.1)
+        assert moybyte.idle() == 0
+        drv.touch_up()
+        drv.frame(0.1)
+    drv.frame(700)
+    host_app.ConsoleDriver(ws).frame(0.1)
+    assert moybyte.idle() == 0
 
 
 def test_a_program_comes_back_over_a_game_which_waits_as_it_is(tmp_path):
