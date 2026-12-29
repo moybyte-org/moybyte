@@ -1761,6 +1761,7 @@ SERVED(nav, NAV, play)
 SERVED(nav, NAV, run_script)
 SERVED(nav, NAV, cover)
 SERVED(nav, NAV, cover_gen)
+SERVED(nav, NAV, in_use)
 
 static const mp_rom_map_elem_t nav_locals_table[] = {
     ROW(nav, open_app)
@@ -1774,6 +1775,7 @@ static const mp_rom_map_elem_t nav_locals_table[] = {
     ROW(nav, run_script)
     ROW(nav, cover)
     ROW(nav, cover_gen)
+    ROW(nav, in_use)
 };
 SERVED_ROLE(nav, Nav)
 
@@ -1856,6 +1858,7 @@ SERVED(install, INSTALL, memory)
 SERVED(install, INSTALL, chip)
 SERVED(install, INSTALL, runtimes)
 SERVED(install, INSTALL, touches)
+SERVED(install, INSTALL, screen)
 SERVED(install, INSTALL, home)
 SERVED(install, INSTALL, can_pick)
 SERVED(install, INSTALL, pick)
@@ -1883,6 +1886,7 @@ static const mp_rom_map_elem_t install_locals_table[] = {
     ROW(install, chip)
     ROW(install, runtimes)
     ROW(install, touches)
+    ROW(install, screen)
     ROW(install, home)
     ROW(install, can_pick)
     ROW(install, pick)

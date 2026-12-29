@@ -355,6 +355,7 @@ import moy_app as _moy_app
 from crash_guard import Autorun, CrashGuard, WALLPAPER_KEY
 from front_page import FrontPage
 import app_perms as _app_perms
+import cart_uses as _uses
 import moy_carts as _carts
 
 # Appearance (appearance.py): `ws.look`, the LOOK collaborator (#209 landing D)
@@ -3225,7 +3226,7 @@ class Workstation:
         self.heap_tidy()
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
-        if not counted:
+        if not counted and not _uses.used(selected):
             self.carts.note_recent(selected)   # every launcher-tap run counts
         self.search_typing = False     # a RUN always ends any in-progress query typing
         # SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
@@ -3240,6 +3241,8 @@ class Workstation:
             # it is turning it on, and its screen is the console's own.
             self.web.open_addon()
             return
+        if not (selected or {}).get("broken") and _uses.use(self, selected):
+            return                      # a wallpaper or a theme: put on, never run
         if (selected or {}).get("broken"):
             # A cart whose manifest will not parse cannot be RUN -- it has no
             # main, no fps and no permissions. A tap opens it where it can be

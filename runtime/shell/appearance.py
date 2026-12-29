@@ -129,6 +129,12 @@ _FONT_FULL = 6          # moy_font_load's MOY_FONT_FULL: every slot holds a font
 _FONT_BYTES = 65536     # moy_text.h's MOY_FONT_BYTES: the largest font file
 
 
+def text_sum(src):
+    """A theme.json's checksum, eight hex digits, by which a text left
+    unfinished knows the theme it began from."""
+    return "%08x" % (_crc32(src) & 0xFFFFFFFF) if src else ""
+
+
 def font_file(name):
     """A font file the image carries, by name, as bytes, or None: a seed
     package's (ui.font_file), else a face of the font set (runtime/toolkit/fontset.py);
@@ -236,6 +242,10 @@ class Appearance:
     # layout past it is a tighter one (`text_modes.pretty`), never a cut file.
     max_chars = 2 * _THEME_BYTES
     file_max = _THEME_BYTES
+
+    @staticmethod
+    def text_sum(text):
+        return text_sum(text.encode() if isinstance(text, str) else text)
 
     # -- the wallpaper: the theme's (D6, docs/theme_and_shell_2026-11.md §3.9) --------
     #
@@ -442,6 +452,15 @@ class Appearance:
         name = str(cart.get("title") or "It")[:18]
         asks = _perms.asks_first(cart, self.ws.consent.get(_perms.app_id(cart)))
         return ("%s asks first. Pick it in Appearance." if asks else "%s was withdrawn by its store.") % name
+
+    def wallpaper_next(self):
+        """The wallpaper in force once the next frame has taken the last pick
+        (`change` marks one, `tick` applies it)."""
+        c = self._cust
+        if c is None or not (c.dirty and c.wall_moved):
+            return self.wallpaper_id
+        cart, img = wall_keys(c.theme)[:2]
+        return self.PICTURE if img is not None else cart
 
     # -- the wallpaper CHOICE (the coordinator) ------------------------------
 
@@ -1025,9 +1044,10 @@ class Appearance:
         `file_check`, `file_write` and `file_saved`. False when there is no
         store or `custom` cannot be made."""
         ws = self.ws
-        made = None
+        made = left = None
         if self.theme_name != CUSTOM:
             made = self.theme_name
+            left = self.file_draft(made)
             c = Custom({"from": self.theme_name}, fresh=True)
             if self._take(c, dict(c.look), {}, None, None) != 0:
                 return False
@@ -1040,7 +1060,23 @@ class Appearance:
         store = getattr(ws, "store", None)
         if store is None or not store.writable() or not self.commit():
             return False
+        if left is not None:
+            self._carry_draft(made, left)
         return bool(ws.text.edit_theme(made))
+
+    def _carry_draft(self, name, left):
+        """The text `left` in theme `name`'s folder goes with the copy just
+        made of it to edit, and out of there once it is written."""
+        base = left[0]
+        if base == text_sum(self._theme_src(name)):
+            base = text_sum(self._cust.theme)
+        if self.file_write(left[1], draft=True, base=base) is None:
+            path = self._pkg_paths.get(name)
+            save = self.ws.carts_store.save_package
+            try:
+                self.ws.store.call(lambda: save(path, {}, (_THEME_DRAFT,), False))
+            except Exception as exc:  # noqa: BLE001 -- it is offered once more
+                print("Moybyte draft not moved:", _err_text(exc))
 
     def file_text(self):
         """custom's theme.json as the look holds it, unwritten change and
@@ -1051,17 +1087,26 @@ class Appearance:
             return None
         return c.theme.decode()
 
-    def file_draft(self):
-        """The text the theme mode was left with that no theme can be, or
-        None: theme.json beside it is the last good one."""
-        got = self._package_file(CUSTOM, _THEME_DRAFT, self.max_chars, True)
-        return got.decode() if got else None
+    def file_draft(self, name=CUSTOM):
+        """(base, text): what the theme mode was left with in theme `name`'s
+        folder, theme.json beside it the last good one, and the `text_sum` of
+        the theme.json it began from; None where there is none."""
+        if name in THEME_NAMES:
+            return None
+        self._packages()
+        got = self._package_file(name, _THEME_DRAFT, 4 * self.max_chars, True)
+        if not got:
+            return None
+        base, _nl, text = got.decode().partition("\n")
+        return base, text
 
-    def file_write(self, text, sheets=None, draft=False):
+    def file_write(self, text, sheets=None, draft=False, base=""):
         """Write custom's theme.json as `text`, the theme mode's save whether
         its gate passed it, and its `sheets` (file -> bytes, the pixel
         tiles) beside it, or as a `draft` the text it refused, which leaves
-        theme.json as it was (an empty one is no draft): into the package's folder, as a change's commit
+        theme.json as it was (an empty one is no draft), under a line with
+        `base`, the `text_sum` of the theme.json it began from: into the
+        package's folder, as a change's commit
         writes it. Never the project-file save, whose journal a package must
         not carry -- a theme package is flat data (the carts repository
         refuses any other file, and the browser's export zips the folder).
@@ -1076,6 +1121,8 @@ class Appearance:
         gone = () if draft else (_THEME_DRAFT,)
         if draft and not text.strip():
             files, gone = {}, (_THEME_DRAFT,)
+        elif draft:
+            files[_THEME_DRAFT] = base.encode() + b"\n" + text
         if sheets:
             files.update(sheets)
             self._sheet_epoch += 1
@@ -1188,6 +1235,9 @@ class Appearance:
         if _ui_draw.theme_resolve(theme)[0] != 0:
             return "grammar"
         files = {_THEME_MAIN: theme, MANIFEST: manifest(c.look, name)}
+        left = self.file_draft()               # it goes along, and is opened with the next copy
+        if left is not None and left[0] == text_sum(c.theme):
+            files[_THEME_DRAFT] = (text_sum(theme) + "\n" + left[1]).encode()
         src = self._custom_path()
         dest = cart_path(ws.carts_root, name + ".moy")
         try:

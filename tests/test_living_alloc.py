@@ -19,7 +19,7 @@ folder = "system_carts/moybyte.%s.moy/" % sys.argv[1]
 lv = living.Living(living.read_living(open(folder + "living.json").read()), {"light": "clock"})
 W, H, SCALE = 1024, 600, 3
 pix, plan, n = bytearray(W * H), array("h", [0, 0, 0, W, H]), 0
-SPRITES = {"harbour_town": (342, 200), "hour_town": (1024, 600)}
+SPRITES = {"harbour_town": (342, 200), "the_hour_town": (1024, 600)}
 hour, over, sheet = float(sys.argv[2]), None, bytearray(128 * 128)
 
 
@@ -67,7 +67,7 @@ print("ALLOC", gc.mem_alloc() - was, 0 if over is None else over.n, over is not 
 
 
 @pytest.mark.parametrize("cart, hour", [("emerald_gorge", 18.6), ("firefly_meadow", 18.6), ("harbour_town", 18.6),
-                                        ("hour_town", 9.5), ("hour_town", 21.2)])
+                                        ("the_hour_town", 9.5), ("the_hour_town", 21.2)])
 def test_a_picture_allocates_nothing(tmp_path, cart, hour):
     exe = unix_mp.require_unix_mp("moy_gfx", board_model=True, why="the boards' allocations")
     (tmp_path / "driver.py").write_text(DRIVER)

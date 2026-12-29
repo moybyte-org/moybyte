@@ -54,7 +54,7 @@ FIXTURES = {"moybyte.bench", "moybyte.bench_lua", "moybyte.brick_siege_lua",
 UNSEEDED = {"moybyte.bullet_storm", "moybyte.sakura_c",
             "moybyte.two_paddles", "moybyte.catch_the_stars", "moybyte.moybyte_island",
             "moybyte.emerald_gorge", "moybyte.firefly_meadow", "moybyte.harbour_town",
-            "moybyte.hour_town"}
+            "moybyte.the_hour_town"}
 
 
 def _official():
