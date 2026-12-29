@@ -104,14 +104,14 @@ def test_added_once_the_service_holds_it_and_does_what_the_home_wants(room, port
     room.until(lambda: H.N.house_state(room.svc().pid) == H.HERE)
     room.until(lambda: room.says() == "Connected.")
     h.send(42, H.key(3) + H.field(2, H.field(4, "Door")) + H.field(2, H.field(4, "Somebody is there")))
-    room.until(lambda: "Door" in room.told())
+    room.until(lambda: "Door: Somebody is there" in room.told())          # all of it in a popup
     h.send(32, H.key(2) + H.field(2, 1) + H.field(3, 1) + H.field(4, 1) + H.field(5, 0.5))
     room.until(lambda: settings_model.level(room.ws, "brightness")[0] == 3)
     h.send(32, H.key(2) + H.field(2, 1) + H.field(3, 0))
     room.until(lambda: dark)
     room.aside()
     h.send(42, H.key(3) + H.field(2, H.field(4, "Post")) + H.field(2, H.field(4, "A parcel")))
-    room.until(lambda: "Post" in room.told())
+    room.until(lambda: "Post: A parcel" in room.told())
     assert room.svc().strikes == 0
 
 
@@ -174,7 +174,7 @@ def test_messages_without_end_do_not_push_a_ring_off_the_list(room, ports):  # n
         if i % 8 == 7:
             room.frame()
     room.until(lambda: "Someone is at the door" in room.told(), 5)
-    room.until(lambda: room.told()[-1] == "Wash 399")   # the last is not lost
+    room.until(lambda: room.told()[-1].startswith("Wash 399: x"))   # the last is not lost
     assert len(room.told()) <= 5 and "Someone is at the door" in room.told()
 
 

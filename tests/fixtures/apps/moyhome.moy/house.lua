@@ -19,7 +19,8 @@ function Housing()
         last = w or last
         if not last or wait > 0 then return end
         w, wait, last = last, APART, nil
-        moybyte.notify(w.title ~= nil and w.title ~= "" and w.title or "Home Assistant", w.text or "")
+        local title, text = w.title or "", w.text or ""         -- a popup shows the first line alone: all of it there
+        moybyte.notify(title ~= "" and text ~= "" and title .. ": " .. text or title .. text, text)
     end
     local DO = {
         play = function(w) if w.announce then media.announce(w.url) else media.play(w.url) end end,
