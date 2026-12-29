@@ -472,7 +472,7 @@ uint32_t moy_sock_host_bye;             // a test's: the host has no task to wai
 static void farewell(sock_t *s) {
     uint32_t t0 = moy_net_ms();
     s->in.cap = 0;
-    while (moy_net_online() && moy_net_ms() - t0 < bye_wait()) {
+    while (moy_net_open() && moy_net_ms() - t0 < bye_wait()) {
         if (s->rx_at == s->rx_n) {
             #ifdef SOCK_TASK
             int k = moy_conn_read_now(s->conn, s->rx, RX);

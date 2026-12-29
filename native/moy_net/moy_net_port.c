@@ -144,6 +144,10 @@ static int offline(void) {
     return moy_net_online != NULL && !moy_net_online();
 }
 
+int moy_net_open(void) {
+    return !offline();
+}
+
 int moy_net_await(uint32_t *since) {
     if (!offline()) {
         return 1;
