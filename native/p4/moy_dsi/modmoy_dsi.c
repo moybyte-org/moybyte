@@ -65,6 +65,12 @@ static volatile uint32_t s_underruns;
 // moved is the proof a scan-out switch (show) has TAKEN EFFECT, and the buffer
 // it left is off glass. The rotated compositor picks its paint target by it.
 static volatile uint32_t s_refreshes;
+// Refreshes that never started: the ISR that restarts the frame came past the
+// vertical blanking, behind something that held the interrupts off, and the
+// panel shows one frame of its own colour. The bridge counts no underrun.
+static volatile uint32_t s_lost;
+static uint32_t s_frame_us;     // a refresh's time
+static int64_t s_refreshed;     // when the last was done
 
 // A task asleep until the next refresh (moy_dsi_kshow), woken by it.
 static TaskHandle_t volatile s_show_waiter;
@@ -74,6 +80,12 @@ IRAM_ATTR static bool moy_dsi_on_refresh_done(esp_lcd_panel_handle_t panel,
                                               void *user_ctx) {
     (void)panel; (void)edata; (void)user_ctx;
     s_refreshes++;
+    const int64_t now = esp_timer_get_time();
+    const uint32_t since = s_refreshed != 0 ? (uint32_t)(now - s_refreshed) : 0u;
+    if (since > s_frame_us + s_frame_us / 2) {
+        s_lost += (since + s_frame_us / 2) / s_frame_us - 1u;
+    }
+    s_refreshed = now;
     TaskHandle_t t = s_show_waiter;
     if (t == NULL) {
         return false;
@@ -108,7 +120,8 @@ static esp_err_t moy_dsi_bringup(const char **what) {
     }
 
     s_underruns = 0;
-    s_refreshes = 0;
+    s_refreshes = s_lost = 0;
+    s_refreshed = 0;
 
     esp_ldo_channel_config_t ldo_cfg = {
         .chan_id = MOY_DSI_PHY_LDO_CHAN,
@@ -153,6 +166,9 @@ static esp_err_t moy_dsi_bringup(const char **what) {
     if (moy_l2_is_game()) {
         dpi_cfg.video_timing.hsync_front_porch += moy_dsi_line_more(&dpi_cfg.video_timing, MOY_DSI_DPI_MHZ * 1000000u);
     }
+    const esp_lcd_video_timing_t *vt = &dpi_cfg.video_timing;
+    s_frame_us = (vt->h_size + vt->hsync_pulse_width + vt->hsync_back_porch + vt->hsync_front_porch)
+                 * (vt->v_size + vt->vsync_pulse_width + vt->vsync_back_porch + vt->vsync_front_porch) / MOY_DSI_DPI_MHZ;
     moy_dsi_vendor_config_t vendor_cfg = {
         .mipi_config = {
             .dsi_bus = s_bus,
@@ -362,6 +378,12 @@ static mp_obj_t moy_dsi_nfbs(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_dsi_nfbs_obj, moy_dsi_nfbs);
 
+// lost() -> the refreshes that never started since the panel came up.
+static mp_obj_t moy_dsi_lost(void) {
+    return mp_obj_new_int_from_uint(s_lost);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(moy_dsi_lost_obj, moy_dsi_lost);
+
 static mp_obj_t moy_dsi_underruns(void) {
     return mp_obj_new_int_from_uint(s_underruns);
 }
@@ -441,6 +463,7 @@ static const mp_rom_map_elem_t moy_dsi_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_fb), MP_ROM_PTR(&moy_dsi_fb_obj) },
     { MP_ROM_QSTR(MP_QSTR_nfbs), MP_ROM_PTR(&moy_dsi_nfbs_obj) },
     { MP_ROM_QSTR(MP_QSTR_underruns), MP_ROM_PTR(&moy_dsi_underruns_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lost), MP_ROM_PTR(&moy_dsi_lost_obj) },
     { MP_ROM_QSTR(MP_QSTR_refreshes), MP_ROM_PTR(&moy_dsi_refreshes_obj) },
     { MP_ROM_QSTR(MP_QSTR_show), MP_ROM_PTR(&moy_dsi_show_obj) },
     { MP_ROM_QSTR(MP_QSTR_flush), MP_ROM_PTR(&moy_dsi_flush_obj) },

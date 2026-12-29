@@ -1,0 +1,133 @@
+--- a/components/heap/heap_caps.c
++++ b/components/heap/heap_caps.c
+@@ -300,9 +300,24 @@
+ 
+ size_t heap_caps_get_largest_free_block( uint32_t caps )
+ {
++#ifdef HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP
++    /* Moybyte: no walk of the heaps (multi_heap_largest_free_block) */
++    size_t most = 0;
++    heap_t *heap;
++    SLIST_FOREACH(heap, &registered_heaps, next) {
++        if (heap->heap != NULL && heap_caps_match(heap, caps)) {
++            const size_t n = multi_heap_largest_free_block(heap->heap);
++            if (n > most) {
++                most = n;
++            }
++        }
++    }
++    return most;
++#else
+     multi_heap_info_t info;
+     heap_caps_get_info(&info, caps);
+     return info.largest_free_block;
++#endif
+ }
+ 
+ static struct {
+@@ -629,6 +644,19 @@
+     }
+ }
+ 
++#ifdef HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP
++/* Moybyte: see esp_heap_caps.h */
++void heap_caps_walk_free(uint32_t caps, size_t least, void (*each)(void *ptr, size_t size, void *user), void *user)
++{
++    heap_t *heap;
++    SLIST_FOREACH(heap, &registered_heaps, next) {
++        if (heap->heap != NULL && (get_all_caps(heap) & caps) == caps) {
++            multi_heap_walk_free(heap->heap, least, each, user);
++        }
++    }
++}
++#endif
++
+ void heap_caps_walk_all(heap_caps_walker_cb_t walker_func, void *user_data)
+ {
+     heap_caps_walk(MALLOC_CAP_INVALID, walker_func, user_data);
+--- a/components/heap/include/esp_heap_caps.h
++++ b/components/heap/include/esp_heap_caps.h
+@@ -154,6 +154,10 @@
+  * answers NULL and calls no failure callback. */
+ #define HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP 1
+ void *heap_caps_aligned_alloc_top(size_t alignment, size_t size, uint32_t caps);
++
++/* Moybyte: each free block of `least` bytes and up, off the free lists: no used
++ * block visited (multi_heap_walk_free). `each` runs with the interrupts off. */
++void heap_caps_walk_free(uint32_t caps, size_t least, void (*each)(void *ptr, size_t size, void *user), void *user);
+ #endif
+ 
+ /**
+--- a/components/heap/include/multi_heap.h
++++ b/components/heap/include/multi_heap.h
+@@ -193,6 +193,11 @@
+ /* Moybyte: an aligned block cut from the high end of a free block (multi_heap.c) */
+ void *multi_heap_aligned_alloc_top(multi_heap_handle_t heap, size_t size, size_t alignment);
+ 
++/* Moybyte: read from the free lists, no other block visited (multi_heap.c) */
++size_t multi_heap_largest_free_block(multi_heap_handle_t heap);
++typedef void (*multi_heap_free_cb_t)(void *ptr, size_t size, void *user);
++void multi_heap_walk_free(multi_heap_handle_t heap, size_t least, multi_heap_free_cb_t each, void *user);
++
+ /**
+  * @brief Reset the minimum_free_bytes value (setting it to free_bytes) and return the former value
+  *
+--- a/components/heap/multi_heap.c
++++ b/components/heap/multi_heap.c
+@@ -369,6 +369,56 @@
+     return result;
+ }
+ 
++/* Moybyte: the free lists hold what a walk of the heap is mostly asked for.
++ * multi_heap_get_info and multi_heap_walk visit every block with the interrupts
++ * off: over PSRAM's thousands that is longer than a DSI panel's blanking, and the
++ * refresh due meanwhile never starts. */
++
++/* The largest free block, as multi_heap_get_info names it. */
++size_t multi_heap_largest_free_block(multi_heap_handle_t heap)
++{
++    if (heap == NULL) {
++        return 0;
++    }
++    control_t *control = (control_t *)heap->heap_data;
++    size_t most = 0;
++    multi_heap_internal_lock(heap);
++    if (control->fl_bitmap != 0) {
++        const int fl = tlsf_fls(control->fl_bitmap), sl = tlsf_fls(control->sl_bitmap[fl]);
++        for (const block_header_t *b = control->blocks[fl * control->sl_index_count + sl];
++             b != NULL && b != &control->block_null; b = b->next_free) {
++            if (block_size(b) > most) {
++                most = block_size(b);
++            }
++        }
++    }
++    multi_heap_internal_unlock(heap);
++    return tlsf_fit_size(heap->heap_data, most);
++}
++
++/* Each free block of `least` bytes and up, in no order. */
++void multi_heap_walk_free(multi_heap_handle_t heap, size_t least, multi_heap_free_cb_t each, void *user)
++{
++    if (heap == NULL) {
++        return;
++    }
++    control_t *control = (control_t *)heap->heap_data;
++    int fl = 0, sl = 0;
++    multi_heap_internal_lock(heap);
++    mapping_insert(control, least, &fl, &sl);
++    for (; fl < (int)control->fl_index_count; fl++, sl = 0) {
++        for (unsigned map = control->sl_bitmap[fl] & (~0U << sl); map != 0; map &= map - 1) {
++            for (block_header_t *b = control->blocks[fl * control->sl_index_count + tlsf_ffs(map)];
++                 b != NULL && b != &control->block_null; b = b->next_free) {
++                if (block_size(b) >= least) {
++                    each(block_to_ptr(b), block_size(b), user);
++                }
++            }
++        }
++    }
++    multi_heap_internal_unlock(heap);
++}
++
+ #ifdef MULTI_HEAP_POISONING
+ /*!
+  * @brief Global definition of print_errors set in multi_heap_check() when

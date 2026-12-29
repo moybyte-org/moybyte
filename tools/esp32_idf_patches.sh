@@ -407,12 +407,20 @@ moybyte_patch_esp_lcd_tx_color() {
 # the low end, so the layers and gc areas moy_pages takes (2 MB each on a P4)
 # stood among the small blocks that last and left PSRAM in pieces when they
 # went (native/moy_pages/moy_pages_esp.c, which does not build without it).
+# Over it, the largest free block and the free blocks of a size read from the
+# free lists (patches/esp_heap_free_lists.patch): ESP-IDF walks every block of
+# the heap with the interrupts off, over PSRAM's thousands long enough that a
+# DSI panel's next refresh did not start.
 # Reads IDF_DIR, REPO_ROOT.
 moybyte_patch_heap_alloc_top() {
   local f="${IDF_DIR}/components/heap/multi_heap.c"
   if [ -f "${f}" ] && ! grep -q "multi_heap_aligned_alloc_top" "${f}"; then
     echo "== applying the heap's high-end allocation patch"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_heap_aligned_alloc_top.patch" || exit 1
+  fi
+  if [ -f "${f}" ] && ! grep -q "multi_heap_largest_free_block" "${f}"; then
+    echo "== applying the heap's free lists patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_heap_free_lists.patch" || exit 1
   fi
 }
 
