@@ -43,17 +43,61 @@ end, { title = "Wall" })
 ui.page("more", function() ui.group("", function() ui.label("more") end) end, { title = "More" })
 '''
 
+PY_BESIDE = '''s = ui.state(n=0)
+ui.app("Wall", icon="home")
+
+
+def on():
+    s.n += 1
+    ui.push((left, right, more)[s.n - 1])
+
+
+ui.action("on", "On", on)
+
+
+def more():
+    with ui.page("More"):
+        ui.button("on")
+
+
+def left():
+    with ui.page("Left", beside=(None, right)):
+        ui.button("on")
+
+
+def right():
+    with ui.page("Right", beside=(left, None)):
+        ui.button("on")
+
+
+def build():
+    with ui.page("Wall"):
+        ui.button("on")
+'''
+
+LUA_BESIDE = '''ui.app("Wall", { icon = "home" })
+s = ui.state({ n = 0 })
+ui.action("on", "On", function()
+  s.n = s.n + 1
+  ui.push(({ "left", "right", "more" })[s.n])
+end)
+ui.page("wall", function() ui.button("on") end, { title = "Wall" })
+ui.page("left", function() ui.button("on") end, { title = "Left", beside = { "", "right" } })
+ui.page("right", function() ui.button("on") end, { title = "Right", beside = { "left", "" } })
+ui.page("more", function() ui.button("on") end, { title = "More" })
+'''
+
 SIZES = [((1280, 800), True), ((800, 1280), True), ((480, 320), False), ((320, 240), False)]
 
 
 @pytest.fixture(params=["python", "lua"])
 def opened(request, tmp_path):
-    def go(size, windowed, front=True):
+    def go(size, windowed, front=True, py=PY, lua=LUA):
         from runtime import host_app
         from ws_helpers import open_cart, quiesce
         carts = str(tmp_path / "carts")
         host_app.moy_carts.ensure_dirs(carts)
-        title = _install(carts, tmp_path, request.param, False, False, PY if request.param == "python" else LUA)
+        title = _install(carts, tmp_path, request.param, False, False, py if request.param == "python" else lua)
         path = os.path.join(carts, "local.keys.moy", "manifest.json")
         with open(path) as f:
             man = json.load(f)
@@ -123,6 +167,17 @@ def test_the_bar_goes_by_itself(opened, size, windowed, monkeypatch):
     _swipe(ws, drv)
     _painted(ws, drv, 6)
     assert not ws.hidden_bar.up and bytes(drv.rgb888()) == before
+
+
+@pytest.mark.parametrize("size,windowed", SIZES)
+def test_the_pages_beside_one_another_have_the_whole_glass(opened, size, windowed):
+    """A page that lies over the first but stands beside others is a place of its own."""
+    ws, drv = opened(size, windowed, py=PY_BESIDE, lua=LUA_BESIDE)
+    for name, whole in (("left", True), ("right", True), ("more", False)):
+        drv.press("a")
+        _painted(ws, drv, 30)
+        assert ws.bar_layer.page_named("tool").lower() == name
+        assert ws.hidden_bar.covers() == whole, name
 
 
 @pytest.mark.parametrize("size,windowed", SIZES)

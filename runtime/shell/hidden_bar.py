@@ -13,8 +13,8 @@ from chrome import _ticks_diff, _ticks_ms
 
 SHOW_MS = 5000
 HINT_MS = 8000
-HINT = {"touch": "Swipe down from the top for the bar",
-        "mouse": "Point at the top edge for the bar"}
+HINT = {"touch": "Swipe down from the top edge",
+        "mouse": "Point at the top edge"}
 
 
 class HiddenBar:
@@ -93,7 +93,7 @@ class HiddenBar:
         if hint is None or ws.system.get("front_bar_told"):
             return
         ws.system.set("front_bar_told", True)
-        ws.notices.notice(hint, "", "bar", HINT_MS)
+        ws.notices.notice("The bar is hidden", hint, "bar", HINT_MS)
 
     # -- the bar over the page ----------------------------------------------
 
