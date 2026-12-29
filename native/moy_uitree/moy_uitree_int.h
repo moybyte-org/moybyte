@@ -469,12 +469,6 @@ struct uit {
     int ndrafts, cdrafts;
     uint32_t edits;             // drafts' edits: the page's gen moves with them
     uint8_t gen_safe;           // the page may carry a gen: not too many states
-    // Each page that lies beside another, as it was drawn last (beside_note): the states it reads, and
-    // the sum of their versions and its pictures'. Made at the first such page.
-    struct uit_beside {
-        uint32_t page, sum;
-        uint8_t reads[UIT_GEN_BYTES];
-    } *besides;
     uint8_t canvas_now, canvas_last;    // a canvas drew in this frame, in the last (`gen_ok`)
     uint8_t gen_vals;           // the engine values its text names, which its gens count (GV_*)
     // a node that would draw under it (NULL: unchecked, the host's) is not drawn, and `deep`
@@ -583,7 +577,19 @@ enum { GV_FOCUS = 1, GV_INPUT = 2 };
 #define UIT_IS_LIST(kind) ((kind) == UIT_ROWS || (kind) == UIT_TABLE || (kind) == UIT_CARDS)
 // The two-way controls that take when= and off=: greyed (or hidden) while the condition fails.
 #define UIT_IS_TWO_WAY_OFF(kind) ((kind) == UIT_FIELD || (kind) == UIT_TOGGLE || (kind) == UIT_SLIDER)
-#define UIT_BESIDES 4                           // the pages beside one another a uit_t keeps note of
+// The pages that lie beside another, each as it was drawn last (beside_note): the states it reads, and
+// the sum of their versions and its pictures'. Held with the pictures, made at the first such page
+// (uit_besides: NULL where there is none yet, or no memory).
+#define UIT_BESIDES 4
+typedef struct {
+    uint32_t page, sum;
+    uint8_t reads[UIT_GEN_BYTES];
+} uit_beside_t;
+typedef struct {
+    uint32_t shown;                             // the page the last frame but a peek showed
+    uit_beside_t at[UIT_BESIDES];
+} uit_besides_t;
+uit_besides_t *uit_besides(uit_t *e, int make);
 void uit_pics_note(uit_t *e, int k);            // the pictures the frame drew are page k's
 uint32_t uit_pics_sum(const uit_t *e, int k);   // their versions
 // A region's gen (a cards list's, a scroll region's, a split group's) (`_cell_gens`): the builds and edits, and the versions of what its

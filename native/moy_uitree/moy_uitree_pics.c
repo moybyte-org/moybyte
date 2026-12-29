@@ -90,6 +90,7 @@ typedef struct uit_pics {
     uint32_t seq, tick;
     uint32_t refused_view;      // the view the refusals were made in
     int beside;                 // the last frame was a peek (UIT_F_PEEK)
+    uit_besides_t *besides;
     int32_t stats[4];
     job_t job;
 } pics_t;
@@ -916,6 +917,7 @@ void uit_pics_free(uit_t *e)
     UIT_FREE(P->ents);
     UIT_FREE(P->pics);
     UIT_FREE(P->wh);
+    UIT_FREE(P->besides);
     UIT_FREE(P);
     e->pics = NULL;
 }
@@ -947,6 +949,16 @@ void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in)
         if (E->moved && !E->seen && !E->stays)
             let_go(P, E);               // a picture of before, which nothing shows now
     }
+}
+
+uit_besides_t *uit_besides(uit_t *e, int make)
+{
+    if (!e->pics && (!make || !made(e)))
+        return NULL;
+    pics_t *P = e->pics;
+    if (!P->besides && make && (P->besides = UIT_MALLOC(sizeof *P->besides)))
+        memset(P->besides, 0, sizeof *P->besides);
+    return P->besides;
 }
 
 void uit_pics_note(uit_t *e, int k)

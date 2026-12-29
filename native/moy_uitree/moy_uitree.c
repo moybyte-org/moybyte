@@ -482,7 +482,6 @@ void uit_free(uit_t *e)
         return;
     uit_run_forget(e);
     uit_pics_free(e);
-    UIT_FREE(e->besides);
     intern_drop(e);
     for (int i = 0; i < e->nslots; i++) {
         UIT_FREE(e->slots[i].s);
