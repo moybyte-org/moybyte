@@ -1644,6 +1644,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->n_cap_cur = 0;
     c->surface = surface;
     c->page = surface;
+    c->wide_x = surface.x;
+    c->wide_w = surface.w;
     c->page_new = 0;
     c->cls = (uint8_t)((flags & MOY_UI_DESK) ? 1 : 0);
     c->win = (uint8_t)((flags & MOY_UI_WINDOW) ? 1 : (flags & MOY_UI_PANEL) ? 2 : 0);
@@ -3959,6 +3961,8 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
     c->page_new = (uint8_t)(mua_keep_of(c, id) == NULL);
     moy_ui_keep_t *k = mua_keep(c, id, MOY_UI_KEEP_PAGE);
     c->page = ct;
+    c->wide_x = ct.x;
+    c->wide_w = ct.w;
     c->y = c->grp_end = 0;
     c->scroll = 0;
     c->page_keep = -1;
@@ -4111,6 +4115,12 @@ void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     }
 }
 
+// What the open page (or region) shows, across: a page whose rows stand in a column scrolls
+// under its whole width, which its fade and its thumb are drawn in.
+moy_ui_box_t mua_page_view(const moy_ui_ctx_t *c) {
+    return (moy_ui_box_t){c->wide_x, c->page.y, c->wide_w, c->page.h};
+}
+
 void moy_ui_api_page(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t title,
                      const moy_ui_over_t *o, moy_ui_box_t *content) {
     o = mua_over(o);
@@ -4171,8 +4181,12 @@ void moy_ui_api_page(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t titl
         memcpy(&row->st[MOY_ST_CX0], saved, sizeof(saved));
     }
     open_page(c, page_id, ct, o->nav == 0 ? STOP_NAV_OFF : 0, o, ct);
+    if (c->n_nest == 0 && c->column && ct.w >= MOY_UI_COLUMN_FROM * c->fs) {
+        c->page.w = (int16_t)(MOY_UI_COLUMN * c->fs);
+        c->page.x = (int16_t)(ct.x + (ct.w - c->page.w) / 2);
+    }
     if (content != NULL) {
-        *content = ct;
+        *content = c->page;
     }
 }
 
@@ -6449,14 +6463,24 @@ void mua_nest_open(moy_ui_ctx_t *c, int kind, uint32_t id, moy_ui_box_t b, int u
     moy_ui_box_t outer = c->page;
     moy_ui_nest_t *n = &c->nest[c->n_nest++];
     n->page = c->page;
+    n->wide_x = c->wide_x;
+    n->wide_w = c->wide_w;
     n->y = c->y;
     n->scroll = c->scroll;
     n->keep = c->page_keep;
     n->stop = c->page_stop;
     n->kind = (uint8_t)kind;
     n->used = (int16_t)used;
+    // a region as wide as the column scrolls under the page's whole width, as the page does
+    moy_ui_box_t rows = b;
+    if (kind == 1 && b.x == outer.x && b.w == outer.w) {
+        b.x = c->wide_x;
+        b.w = c->wide_w;
+    }
     open_page(c, id, b, flags | (kind >= 2 || mua_in_dialog(c) ? STOP_MODAL : 0)
                         | (kind >= 2 ? STOP_CARD : 0), o, outer);
+    c->page.x = rows.x;
+    c->page.w = rows.w;
 }
 
 // A list's edges in view `v`: where rows `rows` high scrolled by `scroll`
@@ -6560,7 +6584,7 @@ void mua_foot_fade(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     moy_ui_keep_t *k = mua_page_keep(c);
     // under a dialog the wash lies over the foot: a fade would be lit on it
     if (k != NULL && !c->no_foot && (c->n_nest || c->dlg.id == 0)) {
-        mua_edge_fades(c, s, c->page, k->rows, c->scroll, MOY_UI_DEFAULT, 0, FADE_H * c->fs);
+        mua_edge_fades(c, s, mua_page_view(c), k->rows, c->scroll, MOY_UI_DEFAULT, 0, FADE_H * c->fs);
     }
 }
 
@@ -6575,8 +6599,8 @@ int mua_nest_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind) {
         mua_foot_fade(c, s);
         moy_ui_keep_t *kk = mua_page_keep(c);
         if (kk != NULL && !c->no_foot) {
-            mua_thumb_track(c, kk, c->page, kk->rows, c->scroll);
-            mua_thumb(c, s, c->page, kk->rows, c->scroll);
+            mua_thumb_track(c, kk, mua_page_view(c), kk->rows, c->scroll);
+            mua_thumb(c, s, mua_page_view(c), kk->rows, c->scroll);
         }
     } else if (((kind == 3 && !c->pop.hide) || kind == 2) && mua_page_keep(c) != NULL) {
         // a popover's or a dialog's body cut to its room: a fade toward the
@@ -6596,6 +6620,8 @@ int mua_nest_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind) {
     int took = c->y;
     moy_ui_nest_t *n = &c->nest[--c->n_nest];
     c->page = n->page;
+    c->wide_x = n->wide_x;
+    c->wide_w = n->wide_w;
     c->y = (int16_t)(n->y + (kind == 1 ? n->used : 0));
     c->scroll = n->scroll;
     c->page_keep = n->keep;

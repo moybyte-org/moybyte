@@ -359,6 +359,21 @@ class Swarm:
                 name, n = self.NUMBERS[i]
                 self.nums[i] = max(0, min(32767, had.get(name, n)))
 
+    def _room(self, n):
+        """The lights' `n` bytes and the lists, one ledger cache held for as
+        long as they fly. Whether there was room: a picture without them
+        stands."""
+        n = (n + 7) & ~7
+        most = 8 * self.MOST            # a list: four int16 a place
+        b = _mem.cache(n + self.KEEP * most + 20 * self.MOST, _mem.BACKDROP)    # (two strokes of five a place)
+        if not b.live:
+            return False
+        self.mem = b.hold()
+        m = memoryview(b)
+        self.lists = [m[n + k * most:n + (k + 1) * most] for k in range(self.KEEP)]
+        self.rows = m[n + self.KEEP * most:]
+        return True
+
     def step(self, gfx, pix, w, h, art, stride, dt):
         """`dt` seconds on in `pix`, w x h of the glass. False: the cart has no
         place for a glass that size."""
@@ -368,10 +383,9 @@ class Swarm:
             for (pw, ph), place in self.places.items():
                 sc = w // pw
                 if sc >= 1 and w == pw * sc and h == ph * sc:
-                    if self.mem is None:
-                        self.mem = _mem.buf(gfx.swarm_start())
-                        self.lists = [array("h", bytes(8 * self.MOST)) for _ in range(self.KEEP)]
-                        self.rows = array("h", bytes(10 * 2 * self.MOST))
+                    if self.mem is None and not self._room(gfx.swarm_start()):
+                        self.pix = None         # (asked again with the next picture)
+                        return False
                     if gfx.swarm_start(self.mem, pw, ph, sc, array("h", place), _ticks_ms()):
                         self.scale = sc
                     break
@@ -400,7 +414,7 @@ class Swarm:
             i = self.of.index(k)
             if self.count[i] < 0:
                 return -1
-            got = gfx.spots(memoryview(self.rows)[5 * c:], plan, count, self.lists[i],
+            got = gfx.spots(self.rows[10 * c:], plan, count, self.lists[i],
                             self.count[i], self.scale)
             if got < 0:
                 return -1

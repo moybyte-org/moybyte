@@ -241,7 +241,8 @@ verbs' names, a layer's methods, the verbs that also draw an Image and each
 `moybyte.*` extension a compiled cart imports, `tools/api_level.py`'s
 `game_table`), or the names reserved for a later level (its
 `reserved_table`), or the 2D event world's (its `world_table`: a world
-cart's names, a kind's props, an actor's fields and the events). `tools/api_level.py` pins a
+cart's names, a kind's props, an actor's fields and the events), or the names
+of Python and Lua alone (its `own_table`, read from the reference's rows). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.

@@ -332,3 +332,80 @@ def test_in_a_desk_window_the_page_starts_under_the_title_strip(tmp_path):
     seen = {buf[2 * (y * cv.w + x):2 * (y * cv.w + x) + 2]
             for y in range(cy, cy + band) for x in range(cx, cx + cw)}
     assert len(seen) > 2, "the window's top %d rows are one flat fill" % band
+
+
+# -- the column on a wide page (moy_ui.h's MOY_UI_COLUMN) ---------------------------
+
+def _wide(tmp_path, size=(1280, 800), inch=10.1, fs=1, full=True):
+    """Settings over the whole of a P4's glass, or in the window it opens in."""
+    ws = _ws(tmp_path, ota=True, sys_size=size, font_scale=fs, windowed=True, panel_diagonal_in=inch)
+    drv = _drv(ws)
+    if full and ws.windowed_chrome:
+        ws.wm.toggle_max(ws.wm.windows["settings"])
+        for _ in range(3):
+            drv.frame(_DT)
+    return ws, drv
+
+
+def test_a_wide_page_stands_in_a_column_and_no_other_does(tmp_path):
+    """The rows of a page wider than one eye's width across stand in a column
+    in its middle; an upright glass's page, a window's and large text's, all
+    narrower at their own text size, are as wide as ever."""
+    for i, (size, inch, fs, full, x, w) in enumerate((
+            ((1280, 800), 10.1, 1, True, 320, 640),
+            ((1024, 600), 7.0, 1, True, 192, 640),
+            ((800, 1280), 10.1, 1, True, 0, 800),
+            ((1024, 600), 7.0, 2, True, None, None),
+            ((1280, 800), 10.1, 1, False, None, None))):
+        ws, _drv_ = _wide(tmp_path / str(i), size, inch, fs, full)
+        bx, _y, bw, _h = ws.settings_layer._host.box("wifi")
+        if x is None:                       # its own page's width, but for the row's margins
+            room = size[0] if full else ws.wm.windows["settings"].w
+            assert bx < 32 * fs and bw > room - 64 * fs, (size, fs, bx, bw)
+        else:
+            assert (bx, bw) == (x, w), (size, fs)
+
+
+def _on_glass(ws, x, y):
+    """A point of the page's canvas, on the glass."""
+    r = ws.wm.windows["settings"].content_rect()
+    return r[0] + x, r[1] + y
+
+
+def test_the_page_scrolls_beside_its_column_and_a_tap_there_opens_nothing(tmp_path):
+    ws, drv = _wide(tmp_path)
+    sl = ws.settings_layer
+    top = sl._host.box("wifi")
+    for x in (60, 1200):
+        _drag(ws, drv, *_on_glass(ws, x, 600), -300, still=4)
+        _settle(ws, drv)
+        assert sl._host.box("wifi") != top, "a drag beside the column scrolls the page"
+        assert sl.page is None
+        _drag(ws, drv, *_on_glass(ws, x, 200), 400, still=4)
+        _settle(ws, drv)
+        assert sl._host.box("wifi") == top
+        focus = sl._focused
+        _feed(ws, drv, *_on_glass(ws, x, top[1] + 8), press=True)
+        _feed(ws, drv, *_on_glass(ws, x, top[1] + 8), down=False)
+        for _ in range(3):
+            drv.frame(_DT)
+        assert sl.page is None and sl._focused == focus, "a tap level with a row is no tap on it"
+    _feed(ws, drv, *_on_glass(ws, 400, top[1] + 8), press=True)
+    _feed(ws, drv, *_on_glass(ws, 400, top[1] + 8), down=False)
+    for _ in range(3):
+        drv.frame(_DT)
+    assert sl.page == "wifi", "the row itself takes one"
+
+
+def test_a_region_as_wide_as_the_column_scrolls_beside_it_too(tmp_path):
+    """The Achievements page's cards scroll in a region of their own."""
+    ws, drv = _wide(tmp_path)
+    sl = ws.settings_layer
+    sl.open_page("achievements")
+    for _ in range(3):
+        drv.frame(_DT)
+    top = _band(ws)
+    _drag(ws, drv, *_on_glass(ws, 60, 600), -300, still=4)
+    for _ in range(30):
+        drv.frame(_DT)
+    assert _band(ws) != top

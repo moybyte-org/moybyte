@@ -720,11 +720,10 @@ class P4SystemCanvas(SystemCanvas):
         if hasattr(self._ppa, "table_source"):
             self._ppa.table_source(buf)
 
-    def strokes_fence(self, gone):
-        """No stroke reads a picture or a plane any more; `gone`: none will
-        for a while, and the engine's client is given back."""
+    def strokes_fence(self):
+        """No stroke reads a picture or a plane any more."""
         if hasattr(self._ppa, "table_sync"):
-            self._ppa.table_end() if gone else self._ppa.table_sync()
+            self._ppa.table_sync()
 
     def strokes_idle(self):
         """Whether the last strokes have landed: the colours can move and
