@@ -348,6 +348,72 @@ def test_it_goes_with_its_program_and_leaves_nothing(serve, one, app):  # noqa: 
     assert N.sock_count(0) == 0
 
 
+@pytest.fixture
+def bye():
+    """The host's socket waits for the goodbye's answer, as a board's task."""
+    ms = ctypes.c_uint32.in_dll(nb._lib(), "moy_sock_host_bye")
+    ms.value = 1000
+    yield
+    ms.value = 0
+
+
+@pytest.mark.parametrize("how, least, most", (("late", 0.3, 0.9), ("never", 1.0, 1.3), ("drops", 0.1, 0.9)))
+def test_a_goodbye_waits_for_its_answer_a_second_at_most(serve, one, bye, how, least, most):
+    """What the server still sends is read past, and nothing of it is kept."""
+    heard, done = [], threading.Event()
+
+    def talk(c):
+        heard.append(c.recv())
+        while c.recv() is not None:
+            pass
+        heard.append(c.closed)
+        if how == "never":
+            done.wait(5)
+            return
+        for _ in range(3):
+            c.text("z" * 30000)
+            time.sleep(0.1 if how == "late" else 0.05)
+        if how == "drops":
+            return c.drop()
+        c.close(1000)
+    srv = serve(talk)
+    one(moybyte.socket.open, serve(lambda c: c.close(1000)).url).close()
+    before = _out()
+    s = one(moybyte.socket.open, srv.url, "hi")
+    _until(lambda: heard)
+    t = time.monotonic()
+    s.close()
+    took = time.monotonic() - t
+    done.set()
+    assert heard[-1] == 1000 and least <= took < most, (heard, took)
+    assert N.sock_count(0) == 0 and _out() == before
+
+
+def test_a_goodbye_waits_for_nobody_with_no_link_or_no_need(serve, one, bye):
+    """A close the server began, and one with the link gone."""
+    ended = one(moybyte.socket.open, serve(lambda c: c.close(1000)).url)
+    _closed(ended)
+    done = threading.Event()
+
+    def silent(c):
+        c.recv()
+        done.wait(5)
+    s = one(moybyte.socket.open, serve(silent).url)
+    lib = nb._lib()
+    station = ctypes.c_int.in_dll(lib, "moy_net_host_station")
+    ip = ctypes.c_uint32.in_dll(lib, "moy_net_host_link_ip")
+    was = station.value, ip.value
+    t = time.monotonic()
+    ended.close()
+    try:
+        station.value, ip.value = 1, 0
+        s.close()
+    finally:
+        station.value, ip.value = was
+    done.set()
+    assert time.monotonic() - t < 0.2
+
+
 def test_four_at_once_and_no_more(serve, one):
     srv = serve(lambda c: c.recv())
     held = [one(moybyte.socket.open, srv.url) for _ in range(4)]
