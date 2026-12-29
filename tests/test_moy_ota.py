@@ -2104,7 +2104,18 @@ def test_the_screen_says_that_it_fetches_the_installer_again(inst_part, tmp_path
         while b.u.mends:
             assert b.u.download_step()
         assert u._screen()[1][0] == "DOWNLOADING..."
-    b.u.download_cancel()
+        b.u.download_cancel()
+        # with no card the installer fetches the image: its size is said all the same
+        _gone()
+        b.card_in = False
+        got = _checked_inst(b, srv, app_image(300000), installer_image(NEW_INST, payload=60000))
+        u._online_manifest = got
+        b.u.begin_download(got)
+        while u._upd_phase == "downloading":
+            u._pump_update(0.0)
+        assert u._upd_phase == "confirm", u._upd_msg
+        assert "%d KB" % (got["size"] // 1024) in u._screen()[1]
+    nb.ota_installer_forget()
 
 
 def test_an_unsigned_installer_block_is_never_written(inst_part):

@@ -564,7 +564,10 @@ class UpdateUI:
                     self._upd_phase = "error"
                     self._upd_msg = u.error or "verify failed"
                     return
-                self._upd_bin = (path, u.dl_total or u.dl_done)
+                # The offer's size: what came last may have been the
+                # installer alone, which fetches the image itself.
+                size = int((self._online_manifest or {}).get("size") or 0)
+                self._upd_bin = (path, size or u.dl_total or u.dl_done)
                 self._upd_phase = "confirm"    # the second consent: A = INSTALL
         elif ph == "install":
             if u is None:
