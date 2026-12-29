@@ -511,6 +511,12 @@ static int header_paint(const dd_t *d, int active, moy_shape_paint_t *p) {
 static void tint(const dd_t *d, int x, int y, int w, int h, int r, uint16_t c, int alpha,
                  const moy_shape_hole_t *hole);
 
+// The scrim over a colour of the frame.
+static uint16_t washed(const dd_t *d, uint16_t c) {
+    uint16_t sc = is_set(s_scrim_c) ? val(d, s_scrim_c) : moy_shape_wire(0);
+    return moy_shape_wire(moy_shape_over(moy_shape_wire(sc), moy_shape_wire(c), s_scrim_a));
+}
+
 static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int mask,
                        int matte, int wash) {
     const moy_ui_depth_t *dp = &s_depth;
@@ -530,26 +536,30 @@ static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int ma
         line = 0;
     }
     if (line == 0 || mask != MOY_SHAPE_FRINGE) {
-        uint16_t bc = is_set(dp->body) ? val(d, dp->body) : tok(d, MOY_UI_T_SURFACE);
+        uint16_t bc = is_set(dp->body) ? val(d, dp->body) : tok(d, MOY_UI_T_SURFACE), hc = bc;
         if (wash) {
             // the scrim over the body as over the content, in the body's own
             // colour: the inner mask repeats to the same pixels, and the
             // fringe stays the desk's (moy_shape.h, MASKS), where a tint over
             // the foot's corners blended again at every repaint of the frame
-            uint16_t sc = is_set(s_scrim_c) ? val(d, s_scrim_c) : moy_shape_wire(0);
-            bc = moy_shape_wire(moy_shape_over(moy_shape_wire(sc), moy_shape_wire(bc),
-                                               s_scrim_a));
+            bc = washed(d, bc);
+            hc = active ? bc : hc;      // behind another its title band is the back one's
         }
         moy_shape_paint_t body = solid(bc);
         moy_shape_paint_t head;
         if (!header_paint(d, active, &head)) {
-            head = body;
+            head = solid(hc);
+        } else if (wash && active) {
+            for (int i = 0; i < head.n; i++) {
+                head.c[i] = washed(d, head.c[i]);
+            }
         }
         int top = cn & (MOY_SHAPE_TL | MOY_SHAPE_TR);
         int band = dp->header == MOY_UI_HEAD_BAR && active ? MOY_UI_HEAD_BAR_H : 0;
         band = band < th ? band : 0;
         if (band) {
-            moy_shape_paint_t value = solid(tok(d, MOY_UI_T_VALUE));
+            uint16_t vc = tok(d, MOY_UI_T_VALUE);
+            moy_shape_paint_t value = solid(wash ? washed(d, vc) : vc);
             dd_t bar = rows_of(d, w.y, w.y + band);
             rrect(&bar, w.x, w.y, w.w, th + 1, r, top, st, mask, &value, 0, 0, -1, NULL);
         }
