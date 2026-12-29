@@ -4,8 +4,10 @@ and what a reap and a soft reset do while it still runs.
 """
 
 import ctypes
+import fcntl
 import os
 import shutil
+import stat
 import threading
 import time
 
@@ -145,6 +147,35 @@ def test_a_soft_reset_does_not_wait_again_for_one_given_up(ws):
     _quit(ws)
     assert took < 1.0, "%.1f s" % took
     assert elf_binding.stats()["leaked"] == left
+
+
+def _slowly(m, done):
+    """The storage takes the bytes a little at a time, for about a second."""
+    with open(m.part, "rb", buffering=0) as f:
+        fcntl.fcntl(f, 1031, 4096)              # F_SETPIPE_SZ
+        while f.read(4096):
+            time.sleep(0.06)
+    done.set()
+
+
+def test_a_restart_waits_for_a_save_on_its_way(ws):
+    """The console goes away (Restart, an update's reset) while a given-up
+    game's write is still running: that save is the file first."""
+    pid, m = _given_up(ws)
+    save = m.part[:-len("~part")]
+    done = threading.Event()
+    t = threading.Thread(target=_slowly, args=(m, done), daemon=True)
+    t.start()
+    time.sleep(0.1)
+    went = []
+    ws.go_away(lambda: went.append((sorted(os.listdir(ws.saver_kept)),
+                                    stat.S_ISFIFO(os.stat(save).st_mode))))
+    assert done.wait(10)
+    t.join(5)
+    _late_end(pid)
+    os.unlink(save)
+    _quit(ws)
+    assert went == [(["saves%2fa.sav"], True)], "restarted in the middle of the save"
 
 
 @pytest.fixture(scope="module")
