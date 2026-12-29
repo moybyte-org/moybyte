@@ -870,3 +870,22 @@ def test_consent_records_a_console_could_not_read_are_never_given_back():
     with pytest.warns(UserWarning):
         assert push_cart.consent_take(Board()) is None
     assert push_cart.consent_give_back(Board(), None) is None
+
+
+def test_a_suite_leaves_the_folders_somebody_elses_script_pushed(tmp_path, monkeypatch):
+    """Two at one board in turn: a suite takes off what a killed suite left
+    and nothing a colleague's script pushed for its own next run, which that
+    script still takes off by name."""
+    monkeypatch.delenv(push_cart.SUITE, raising=False)
+    store = tmp_path / "carts"
+    store.mkdir()
+    g, gone = _console(store, monkeypatch)
+    g["_make"](str(store / "trial.moy"), push_cart._own_mark())
+    monkeypatch.setenv(push_cart.SUITE, "1")
+    g["_make"](str(store / "fixture.moy"), push_cart._own_mark())
+    assert g["_folders"](push_cart.MARK) == [["fixture.moy", True], ["trial.moy", False]]
+    g["_remove"](["fixture.moy", "trial.moy"], push_cart._may_take())
+    assert gone == ["fixture.moy"] and os.listdir(store) == ["trial.moy"]
+    monkeypatch.delenv(push_cart.SUITE)
+    g["_remove"](["trial.moy"], push_cart._may_take())
+    assert os.listdir(store) == []
