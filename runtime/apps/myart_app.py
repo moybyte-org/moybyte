@@ -144,6 +144,7 @@ def fill(lay):
     if f is not None:
         lay._focus = None
         if n:
+            s.cur = f                   # the row named with the focus: its landing moves nothing
             ui.focus(f + "/open")
 
 
