@@ -626,6 +626,33 @@ def test_a_ctrl_c_ends_a_run_in_front_and_reaches_the_repl(board):
     a_ctrl_c_ends_a_front_run(board, clear=_door()["clear"])
 
 
+LUA_POOL = ("(lambda a: (sum(r[2] for r in __import__('moy_kernel').kalloc_sites(True)), a[6], a[5]))"
+            "(__import__('moycore').alloc_stats())")
+
+
+@needs("console", "lua")
+def test_a_lua_heap_grows_by_a_few_blocks_of_psram(board):
+    """Lua's chunks come side by side in slabs (native/moycore/moycore_lua.c):
+    one block of the ledger's a chunk left an 8 KB hole beside each, and an
+    app with a megabyte of Lua had no larger piece of PSRAM than 23 KB."""
+    title = "Brick Siege Lua"
+    push_fixture(board, title)
+    _clear_to_console(board, _door()["clear"])
+    board.cmd("run brick siege lua", wait_for="REMOTE run")
+    assert cart_up(board, title).get("cart") == title
+    try:
+        blocks, chunks, cap = board.pyval(LUA_POOL, strict=True)
+        err = board.pyval("ws.run.player.lua.exec('KEEP = {} for i = 1, 9000 do KEEP[i] = "
+                          "{ i } end', 'grow')", timeout=20, strict=True)
+        assert err is None, err
+        blocks2, chunks2, cap2 = board.pyval(LUA_POOL, strict=True)
+    finally:
+        board.leave_cart()
+    assert cap2 - cap > 400 * 1024 and chunks2 - chunks > 40
+    assert blocks2 - blocks <= (chunks2 - chunks) // 3, \
+        "%d chunks took %d blocks" % (chunks2 - chunks, blocks2 - blocks)
+
+
 # The VM stop (docs/history/kernel_cartpath_2026-10.md section 5): the kernel stops the
 # VM and starts it again with no cart, the route and the lease set before each
 # stop read back after it, PSRAM flat while it is down; Doom runs with no VM
