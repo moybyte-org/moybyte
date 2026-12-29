@@ -540,7 +540,10 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   the width and height it is drawn on; `palettes`, `day`, `night`, `dusk`,
   `dusk_dark` and `grey` (a grey sky), each colours by name, of which `day`
   names every one the others change; and `layers` of shapes, as
-  `scene.lua` of Moy Home reads them. By night a shape with a `room` shows that
+  `scene.lua` of Moy Home reads them. A `scene` that is a
+  word names a picture the app itself has and draws; a theme can't bring one
+  that way, and for a name the app doesn't know (a newer theme, an older app)
+  it draws the plain one. By night a shape with a `room` shows that
   room's light. A `home` without a `scene` has none; for a theme without a
   `home`, a person's own as well, the app draws a plain one from the theme's
   colours. It is never inherited, and `custom` keeps its source's.

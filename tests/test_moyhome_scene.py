@@ -103,3 +103,17 @@ def test_layers_come_with_the_hour_and_the_weather_and_frames_move_alone(run):
     assert (a(75, 72), a(87, 77)) == ("up", "wall") and (b(75, 72), b(87, 77)) == ("wall", "up")
     box = g.drawing_moved(first, steps[1], 100, 100)
     assert box[0] >= 68 and box[1] >= 68 and box[2] <= 92 and box[3] <= 87, box
+
+
+def test_a_scene_may_be_a_picture_the_app_draws_itself(run):
+    src = """PICTURES.room = function(look) return { name = look.colors.panel } end
+    C = { surface = "#102030", panel = "#102030", accent = "#ff8000", ink = "#ffffff" }
+    __R = tostring(Scene({ scene = "room", colors = C }).name) .. " " .. type(Scene({ scene = "other", colors = C }).at)
+        .. " " .. tostring(Scene({ edge = 10, colors = C })) .. " " .. type(Scene({ colors = C }).at)
+    PICTURES.room = nil"""
+    assert run.exec(src, "ask") is None
+    assert run.get_global("__R") == "#102030 function nil function"
+    # a newer theme's word in an older app: the plain picture, as it stands without one
+    assert run.exec("""local A = Scene({ scene = "of tomorrow", colors = C }):at(320, 200, 12, "sunny", false)
+    __R = tostring(#A > 200 and A == Scene({ colors = C }):at(320, 200, 12, "sunny", false))""", "ask") is None
+    assert run.get_global("__R") == "true"

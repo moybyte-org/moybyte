@@ -77,11 +77,16 @@ end
 local STEP_PX = 0.75                -- how far the clouds go in a step, together
 local STAR, ROOM = 7, 75            -- the steps from one star to the next, and from one window to the next
 
+-- The pictures that are drawn rather than listed: a theme's `scene` may be the name of one, a
+-- function of `look` whose answer has `at` and `keeps` as this file's scenes do.
+PICTURES = {}
+
 function Scene(look)
-    local art, own = look.scene, false
-    for k in pairs(look) do own = own or k ~= "colors" end
-    if not art and own then return nil end
-    art = art or plain(look.colors)
+    if type(look.scene) == "string" and PICTURES[look.scene] then return PICTURES[look.scene](look) end
+    if not look.scene then              -- none where the theme says other things of the page alone
+        for k in pairs(look) do if k ~= "colors" then return nil end end
+    end
+    local art = type(look.scene) == "table" and look.scene or plain(look.colors)
     local W0, H0 = art.size[1], art.size[2]
     local pal = {}
     for name, colours in pairs(art.palettes) do

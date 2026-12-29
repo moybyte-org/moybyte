@@ -1011,7 +1011,7 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "    \"dusk\":{\"sky\":\"#cdb8f5\",\"horizon\":\"#ffdcae\",\"sun\":\"#ff9d4a\",\"pane\":\"#fff0a8\"},\012"
     "    \"grey\":{\"sky\":\"#c9c4d8\",\"horizon\":\"#ece6dc\",\"cloud\":\"#e4e0ea\",\"cloud_foot\":\"#d6d1e0\"}},\012"
     "    \"layers\":[\012"
-    "    {\"stand\":\"wide\",\"shapes\":[[\"far\",\"rrect\",380,520,80,90,10],[\"far\",\"rrect\",450,470,80,140,10],[\"far\",\"rrect\",700,440,120,170,10]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[\"far\",\"rrect\",478,486,66,124,10],[\"far\",\"rrect\",700,440,120,170,10]]},\012"
     "    {\"stand\":\"left\",\"shapes\":[[\"coral\",\"rrect\",21.2,513,18.6,10,3],[\"coral\",\"rrect\",50.2,513,18.6,10,3],[\"coral\",\"rrect\",16,520,58,44,6],[\"corald\",\"rrect\",16,555,58,9,4],[\"yellow\",\"rrect\",87.2,513,18.6,10,3],[\"yellow\",\"rrect\",116.2,513,18.6,10,3],[\"yellow\",\"rrect\",82,520,58,44,6],[\"yellowd\",\"rrect\",82,555,58,9,4]]},\012"
     "    {\"stand\":\"right\",\"shapes\":[[\"mint\",\"rrect\",475.6,513,19.8,10,3],[\"mint\",\"rrect\",506.6,513,19.8,10,3],[\"mint\",\"rrect\",470,520,62,44,6],[\"mintd\",\"rrect\",470,555,62,9,4],[\"lilac\",\"rrect\",546.7,469,23.7,10,3],[\"lilac\",\"rrect\",583.7,469,23.7,10,3],[\"lilac\",\"rrect\",540,476,74,44,6],[\"lilacd\",\"rrect\",540,511,74,9,4],[\"coral\",\"rrect\",546.7,513,23.7,10,3],[\"coral\",\"rrect\",583.7,513,23.7,10,3],[\"coral\",\"rrect\",540,520,74,44,6],[\"corald\",\"rrect\",540,555,74,9,4],[\"yellow\",\"rrect\",622.7,469,23.7,10,3],[\"yellow\",\"rrect\",659.7,469,23.7,10,3],[\"yellow\",\"rrect\",616,476,74,44,6],[\"yellowd\",\"rrect\",616,511,74,9,4],[\"lilac\",\"rrect\",622.7,513,23.7,10,3],[\"lilac\",\"rrect\",659.7,513,23.7,10,3],[\"lilac\",\"rrect\",616,520,74,44,6],[\"lilacd\",\"rrect\",616,555,74,9,4],[\"coral\",\"rrect\",711.6,513,19.8,10,3],[\"coral\",\"rrect\",742.6,513,19.8,10,3],[\"coral\",\"rrect\",706,520,62,44,6],[\"corald\",\"rrect\",706,555,62,9,4],[\"coral\",\"poly\",534,470,615,408,696,470],[\"corald\",\"rrect\",534,462,162,9,3],[\"pane\",\"rrect\",560,486,34,24,3,{\"room\":1}],[\"pane\",\"rrect\",636,486,34,24,3,{\"room\":2}],[\"door\",\"rrect\",640,532,26,32,4]]},\012"
     "    {\"stand\":\"wide\",\"shapes\":[[\"slab\",\"rrect\",-20,560,840,60,0],[\"slab\",\"rrect\",10,554,28,10,3],[\"slab\",\"rrect\",60,554,28,10,3],[\"slab\",\"rrect\",110,554,28,10,3],[\"slab\",\"rrect\",160,554,28,10,3],[\"slab\",\"rrect\",210,554,28,10,3],[\"slab\",\"rrect\",260,554,28,10,3],[\"slab\",\"rrect\",310,554,28,10,3],[\"slab\",\"rrect\",360,554,28,10,3],[\"slab\",\"rrect\",410,554,28,10,3],[\"slab\",\"rrect\",460,554,28,10,3],[\"slab\",\"rrect\",510,554,28,10,3],[\"slab\",\"rrect\",560,554,28,10,3],[\"slab\",\"rrect\",610,554,28,10,3],[\"slab\",\"rrect\",660,554,28,10,3],[\"slab\",\"rrect\",710,554,28,10,3],[\"slab\",\"rrect\",760,554,28,10,3],[[\"slab\",\"slabd\"],\"rrect\",-20,566,840,60,0]]}]}}\012"
@@ -1130,9 +1130,9 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "    \"day\":{\"unlit\":\"#ffffff\",\"sky\":\"#ffffff\",\"horizon\":\"#ffffff\",\"ground\":\"#ffffff\",\"star\":\"#000000\",\"sun\":\"#ffe600\",\"cloud\":\"#d6d6d6\",\"cloud_foot\":\"#c2c2c2\",\"fall\":\"#000000\",\"line\":\"#000000\",\"land\":\"#ffffff\",\"near\":\"#ffffff\",\"wall\":\"#ffffff\",\"roof\":\"#000000\",\"pane\":\"#ffe600\"},\012"
     "    \"night\":{\"unlit\":\"#000000\",\"sky\":\"#000000\",\"horizon\":\"#000000\",\"ground\":\"#000000\",\"star\":\"#ffffff\",\"sun\":\"#ffe600\",\"cloud\":\"#3a3a3a\",\"cloud_foot\":\"#2a2a2a\",\"fall\":\"#ffffff\",\"line\":\"#ffffff\",\"land\":\"#000000\",\"near\":\"#000000\",\"wall\":\"#000000\",\"roof\":\"#ffffff\",\"pane\":\"#ffe600\"}},\012"
     "    \"layers\":[\012"
-    "    {\"stand\":\"wide\",\"shapes\":[[\"line\",\"wave\",0,560,180,552,360,540,520,486,660,440,800,470],[\"land\",\"wave\",0,565,180,557,360,545,520,491,660,445,800,475]]},\012"
-    "    {\"stand\":\"right\",\"shapes\":[[\"line\",\"rrect\",560,420,96,76,0],[\"wall\",\"rrect\",565,425,86,76,0],[\"roof\",\"poly\",546,424,608,372,670,424],[\"line\",\"rrect\",577,440,26,26,0],[\"pane\",\"rrect\",581,444,18,18,0,{\"room\":1}],[\"line\",\"rrect\",614,440,26,60,0],[\"wall\",\"rrect\",618,444,18,60,0],[\"line\",\"rrect\",716,398,5,80,0],[\"line\",\"circle\",718,384,30],[\"wall\",\"circle\",718,384,25]]},\012"
-    "    {\"stand\":\"wide\",\"shapes\":[[\"line\",\"wave\",0,584,220,580,430,560,580,516,700,506,800,520],[\"near\",\"wave\",0,589,220,585,430,565,580,521,700,511,800,525]]}]}}\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[\"line\",\"rrect\",0,566,800,5,0]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[\"line\",\"wave\",440,568,500,556,570,500,660,440,740,446,800,470],[\"land\",\"wave\",440,573,500,561,570,505,660,445,740,451,800,475],[\"line\",\"rrect\",560,420,96,76,0],[\"wall\",\"rrect\",565,425,86,76,0],[\"roof\",\"poly\",546,424,608,372,670,424],[\"line\",\"rrect\",577,440,26,26,0],[\"pane\",\"rrect\",581,444,18,18,0,{\"room\":1}],[\"line\",\"rrect\",614,440,26,60,0],[\"wall\",\"rrect\",618,444,18,60,0],[\"line\",\"rrect\",716,398,5,80,0],[\"line\",\"circle\",718,384,30],[\"wall\",\"circle\",718,384,25]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[\"line\",\"wave\",560,572,620,546,700,524,800,526],[\"near\",\"wave\",560,577,620,551,700,529,800,531]]}]}}\012"
     "}\012",
     // themes/window.json
     "{\012"
@@ -1307,7 +1307,7 @@ const int moy_theme_n_parts = MOY_THEME_PARTS;
 const int moy_theme_n_states = MOY_THEME_STATES;
 const int moy_theme_n_font_roles = MOY_THEME_FONT_ROLES;
 const int moy_theme_n_homes = MOY_THEME_HOMES;
-const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 8135, 7398, 9295, 4210};
+const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 8103, 7406, 9295, 4210};
 
 // themes/tiny5.fnt
 static const uint8_t font_0[682] = {
