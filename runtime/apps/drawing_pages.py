@@ -93,10 +93,25 @@ ui.hook("put", put, takes="row")
 ui.action("put_story", "Add", put, takes="row")
 
 
+def caption_row(text, end=None, shown="", end_shown=None):
+    """A page's first line, `end` at its far side: on the desk with as much
+    room over it as the cards under it have at their sides."""
+    also = shown + " && " if shown else ""
+    with ui.row("caption", pad=16, shown=also + "!@desk"):
+        ui.label(text, tone="dim", face="caption")
+        if end:
+            ui.label(end, tone="dim", face="caption", align="end", shown=end_shown)
+    with ui.row("desk_caption", pad=8, shown=also + "@desk"):
+        with ui.group("", pad=8):
+            ui.label(text, tone="dim", face="caption")
+        if end:
+            with ui.group("", pad=8, shown=end_shown):
+                ui.label(end, tone="dim", face="caption", align="end")
+
+
 def game_page():
     with ui.page(""):
-        with ui.row("caption", pad=16):
-            ui.label("{caption}", tone="dim", face="caption")
+        caption_row("{caption}")
         with ui.scroll("games_view"):
             with ui.group("", look="card"):
                 with ui.rows("games", cur="game", changed="game_moved",
@@ -107,8 +122,7 @@ def game_page():
 
 def story_page():
     with ui.page(""):
-        with ui.row("caption", pad=16):
-            ui.label("{caption}", tone="dim", face="caption")
+        caption_row("{caption}")
         with ui.cards("stories", cur="story", w="{@desk?256:128}", h="{@desk?150:75}",
                       shown="!none"):
             ui.card("put_story", label="{.title}", sub="{.sub}", icon="storybook")
