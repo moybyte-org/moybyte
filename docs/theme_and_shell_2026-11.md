@@ -549,7 +549,7 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   it draws the plain one. By night a shape with a `room` shows that
   room's light. A `home` without a `scene` has none; for a theme without a
   `home`, a person's own as well, the app draws a plain one from the theme's
-  colours. It is never inherited, and `custom` keeps its source's.
+  colours: a wall, and the light of a window on it. It is never inherited, and `custom` keeps its source's.
 - **Reserved:** `sounds` and `editor` are accepted and not read. A key is
   defined, additively, by the first reader that reads it.
 - Any other key or role is ignored, a value of the wrong type is dropped and an

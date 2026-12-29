@@ -117,3 +117,30 @@ def test_a_scene_may_be_a_picture_the_app_draws_itself(run):
     assert run.exec("""local A = Scene({ scene = "of tomorrow", colors = C }):at(320, 200, 12, "sunny", false)
     __R = tostring(#A > 200 and A == Scene({ colors = C }):at(320, 200, 12, "sunny", false))""", "ask") is None
     assert run.get_global("__R") == "true"
+
+
+@pytest.mark.parametrize("w,h", [(400, 286), (640, 193)])
+@pytest.mark.parametrize("panel,ink,accent", [("#f2efe6", "#1a1a1a", "#d23b2f"), ("#000000", "#ffffff", "#00ffff")])
+def test_the_plain_picture_is_a_light_beside_the_words(run, w, h, panel, ink, accent):
+    """It goes over the wall with the hour, keeps to its place at the right, and stands still."""
+    def draw(hour, sky="sunny", right="true"):
+        err = run.exec("""local P = Scene({ colors = { panel = "%s", ink = "%s", accent = "%s" } })
+            local d, step = P:at(%d, %d, %f, "%s", %s, { left = true, right = %s })
+            __K, __STEP = P:keeps(%d), tostring(step)
+            __R = d:gsub(".", function(c) return ("%%02x"):format(c:byte()) end)"""
+                       % (panel, ink, accent, w, h, hour, sky, str(panel == "#000000").lower(), right, h), "ask")
+        assert err is None and run.get_global("__STEP") == "nil", err
+        buf = bytearray(w * h * 2)
+        assert g.drawing(buf, w, h, bytes.fromhex(run.get_global("__R")), 0, 0, 0, w, h) >= 0
+        return bytes(buf), w - int(run.get_global("__K"))
+    wall, words = draw(12, right="false")
+    seen = set()
+    for hour in range(24):
+        for sky in ("sunny", "rainy"):
+            px, _ = draw(hour, sky)
+            seen.add(px)
+            assert px != wall
+            for y in range(h):
+                row = y * w * 2
+                assert px[row:row + words * 2] == wall[row:row + words * 2], (hour, sky, y)
+    assert len(seen) > 20
