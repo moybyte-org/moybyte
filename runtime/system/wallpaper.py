@@ -448,6 +448,12 @@ class Wallpaper:
             return ("cart", self._wp_cart.get("path"))
         return ("theme", self.ws.look.picture_gen)
 
+    def _pic_is(self, was):
+        """Whether `_pic_id` still answers `was`, asked with nothing made."""
+        if self._wp_pics is not None:
+            return was[0] == "cart" and was[1] == self._wp_cart.get("path")
+        return was[0] == "theme" and was[1] == self.ws.look.picture_gen
+
     def _pic_ref(self, cw, ch):
         """(folder, file, bytes or None) of the picture for a cw x ch
         screen, or None."""
@@ -462,8 +468,9 @@ class Wallpaper:
     def _picture(self, cw, ch):
         """The picture resampled to a cw x ch screen, (cw, ch, indices), or
         None: made once per picture and screen size."""
-        key = (self._pic_id(), cw, ch)
-        if key != self._pic_key:
+        k = self._pic_key
+        if k is None or k[1] != cw or k[2] != ch or not self._pic_is(k[0]):
+            key = (self._pic_id(), cw, ch)
             self.drop_picture()
             try:
                 data = self._make_picture(cw, ch)
@@ -758,13 +765,18 @@ class Wallpaper:
         return p if p.cart is not None and p.cart.get("path") == self._wp_cart.get("path") else None
 
     def _source(self):
-        """(script, sheet) as they stand: the Editor's where it is open."""
+        """The script as it stands, the Editor's where it is open."""
+        p = self._opened()
+        return (self._wp_cart if p is None else p.cart).get("src")
+
+    def _sheet(self):
+        """...and the sheet."""
         p = self._opened()
         if p is not None:
-            return p.cart.get("src"), p.sheet
+            return p.sheet
         if self._wp_sheet is None:
             self._wp_sheet = self.ws.build_sheet(self._wp_cart)
-        return self._wp_cart.get("src"), self._wp_sheet
+        return self._wp_sheet
 
     def _say(self, text):
         """What a moving picture's cart asked that can't be done: a line of
@@ -779,14 +791,15 @@ class Wallpaper:
         is changed."""
         lv = self.living
         cv = self.ws.sys_canvas
-        src, sheet = self._source()
+        src = self._source()
         pix = self.picture_pixels(cv, False)
         if pix is None:
             return
         guard = getattr(self.ws, "wallpaper_guard", None)
         try:
             # (None: the cart's own text, which the scan dropped again)
-            if self._spr_glass != (cv.w, cv.h) or (src is not None and src is not self._spr_src):
+            g = self._spr_glass
+            if g is None or g[0] != cv.w or g[1] != cv.h or (src is not None and src is not self._spr_src):
                 self._start_sprites(src, pix)
             sp = lv.over
             if sp is None:
@@ -802,7 +815,7 @@ class Wallpaper:
             return
         finally:
             _moybyte.LIVING[0] = None
-        if sp.lay(cv._gfx, pix, cv.w, cv.h, sheet):
+        if sp.lay(cv._gfx, pix, cv.w, cv.h, self._sheet()):
             self._painted(True)
         else:
             self._say("This wallpaper has no picture for a screen of %d x %d" % (cv.w, cv.h))
@@ -845,7 +858,7 @@ class Wallpaper:
     def _swarm_now(self, sw, dt):
         """The lights `dt` seconds on, by the numbers main.py starts with and
         the drawing in the sheet: the Editor's where its workspace is open."""
-        src, sheet = self._source()
+        src, sheet = self._source(), self._sheet()
         if src is None:
             if sw.src is sw:
                 import moy_carts

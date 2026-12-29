@@ -70,6 +70,14 @@ def _b64(text):
     return b.a2b_base64(text)
 
 
+class _Slice:
+    def __getitem__(self, at):
+        return at
+
+
+_ALL = _Slice()[:]          # one slice for good: `[:]` makes one each time
+
+
 def _rgb(v):
     """(r, g, b) of a "#rrggbb", or None."""
     if type(v) is not str or len(v) != 7 or v[0] != "#":
@@ -277,7 +285,7 @@ class Living:
 
     def _number(self, key, default):
         v = self.cfg.get(key, default)
-        return v if type(v) in (int, float) else default
+        return v if type(v) is int or type(v) is float else default
 
     def advance(self, dt, now=None):
         """`dt` seconds on; `now` the console's hour (0..24), None while it
@@ -330,7 +338,7 @@ class Living:
                          self._lamps, self._moves):
             raise ValueError("living table")
         if self.words != self._was:
-            self._was[:] = self.words
+            self._was[_ALL] = self.words
             self.gen += 1
         return self.words
 
@@ -442,8 +450,7 @@ class Places:
             i = self.of.index(k)
             if self.count[i] < 0:
                 return -1
-            got = gfx.spots(self.rows[10 * c:], plan, count, self.lists[i],
-                            self.count[i], self.scale)
+            got = gfx.spots(self.rows, plan, count, self.lists[i], self.count[i], self.scale, c)
             if got < 0:
                 return -1
             c += got

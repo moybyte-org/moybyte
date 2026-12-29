@@ -325,7 +325,7 @@ static mp_obj_t moy_gfx_sprites(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sprites_obj, 0, 11, moy_gfx_sprites);
 
-// spots(rows, plan, n, spots, m, scale) -> how many strokes: each of the m places,
+// spots(rows, plan, n, spots, m, scale, at) -> how many strokes, from `rows`' stroke `at`: each of the m places,
 // `scale` times as large, cut by each of the plan's n strokes it meets
 // (moy_table.h). -1: `rows` holds fewer.
 static mp_obj_t moy_gfx_spots(size_t n_args, const mp_obj_t *a) {
@@ -333,16 +333,17 @@ static mp_obj_t moy_gfx_spots(size_t n_args, const mp_obj_t *a) {
     mp_buffer_info_t rows, plan, spots;
     mp_get_buffer_raise(a[0], &rows, MP_BUFFER_WRITE);
     mp_get_buffer_raise(a[1], &plan, MP_BUFFER_READ);
-    int n = mp_obj_get_int(a[2]), m = mp_obj_get_int(a[4]);
+    int n = mp_obj_get_int(a[2]), m = mp_obj_get_int(a[4]), at = mp_obj_get_int(a[6]);
+    int room = (int)(rows.len / (2 * MOY_TABLE_STROKE));
     mp_get_buffer_raise(a[3], &spots, MP_BUFFER_READ);
-    if (n < 0 || m < 0 || plan.len / (2 * MOY_TABLE_STROKE) < (size_t)n
+    if (n < 0 || m < 0 || at < 0 || at > room || plan.len / (2 * MOY_TABLE_STROKE) < (size_t)n
         || spots.len / (2 * MOY_STAMP_SPOT) < (size_t)m) {
         mp_raise_ValueError(MP_ERROR_TEXT("spots"));
     }
-    return MP_OBJ_NEW_SMALL_INT(mg_spots(rows.buf, (int)(rows.len / (2 * MOY_TABLE_STROKE)), plan.buf,
+    return MP_OBJ_NEW_SMALL_INT(mg_spots((int16_t *)rows.buf + at * MOY_TABLE_STROKE, room - at, plan.buf,
                                          n, spots.buf, m, mp_obj_get_int(a[5])));
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_spots_obj, 6, 6, moy_gfx_spots);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_spots_obj, 7, 7, moy_gfx_spots);
 
 // plane_take(plane, src, dw, dh, x, y, w, h, second): a plane's block read
 // out of what was drawn over black, then over white (moy_table.h).

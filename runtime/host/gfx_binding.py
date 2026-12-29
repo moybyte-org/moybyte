@@ -416,14 +416,14 @@ def sprites(mem=None, *a):
                           int(n), ctypes.cast(k, _P), int(bool(anew)), ctypes.cast(s, _P), sn // 8)
 
 
-def spots(rows, plan, n, places, m, scale):
+def spots(rows, plan, n, places, m, scale, at):
     """The strokes that lay changed places again (moy_swarm.h)."""
     r, rn = _bytes_at(rows)
     p, pn = _bytes_at(plan)
     s, sn = _bytes_at(places)
-    if n < 0 or m < 0 or pn // 10 < n or sn // 8 < m:
+    if n < 0 or m < 0 or pn // 10 < n or sn // 8 < m or not 0 <= at <= rn // 10:
         raise ValueError("spots")
-    return _lib().mg_spots(ctypes.cast(r, _P), rn // 10, ctypes.cast(p, _P), int(n),
+    return _lib().mg_spots(ctypes.c_void_p(ctypes.addressof(r) + 10 * at), rn // 10 - at, ctypes.cast(p, _P), int(n),
                            ctypes.cast(s, _P), int(m), int(scale))
 
 
