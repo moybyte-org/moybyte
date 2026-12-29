@@ -224,7 +224,8 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
         p.run("ACTS.ask()")
         p.page("ask")
         # nothing is asked yet: an answer that came during the look would be scrolled by its wheel
-        p.run("%sasked, home_now().shown.waiting, home_now().shown.said = 'What can I cook?', thinking(9), 'wait'" % shown)
+        p.run("%sasked, home_now().shown.waiting, home_now().shown.said = 'What can I cook?', thinking(9), 'wait'; "
+              "ui.focus('ask_close')" % shown)
         p.page("ask, waiting")
         assert p.value(shown + "said") == "wait"
         p.run("ACTS.ask_try(1)")
