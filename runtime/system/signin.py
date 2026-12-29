@@ -64,7 +64,11 @@ except ImportError:  # pragma: no cover -- the same
     _L = None
 
 import devices as _D
-from dev_http import dial as _dial
+
+try:
+    from dev_http import dial as _dial
+except ImportError:                     # the browser: no network of its own, and no sign-in (`_N`)
+    _dial = None
 
 PAGE_MS = 200
 IDLE_MS = 1000
