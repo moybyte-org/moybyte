@@ -178,6 +178,31 @@ def test_a_look_s_private_fields_are_in_no_document():
     assert not [p for p in look["private"] for r in rows if "`%s`" % p in r]
 
 
+def test_the_terminals_typed_line_reads_on_a_light_ground(tmp_path):
+    """The shell types in the palette's blue: that blue on a dark ground, a darker shade of it on a
+    light one (style.json's theme.code contrast)."""
+    from runtime import host_app, moy_ui
+    ws = no_unlock_banner(host_app.build_workstation(str(tmp_path / "carts"), sys_size=(640, 480), font_scale=2))
+    drv = host_app.ConsoleDriver(ws)
+    quiesce(ws)
+    app = ws.app("terminal")
+    ws.spine.open_app(app)
+    blue = moy_ui.theme_rgb(12)[0]
+    seen = {}
+    for mode in ("dark", "light"):
+        ws.look.set_theme("moy", persist=False, variant=mode)
+        app.face.set_line("ls MMMM")
+        app._damage.all()
+        for _ in range(4):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+        im = look_shots._image(ws).convert("RGB")
+        seen[mode] = [c for n, c in im.getcolors(1 << 20) if n > 20 and c[2] > c[0] + 90 and c[1] > c[0] + 40]
+    r, g, b = (blue >> 11) * 255 // 31, (blue >> 5 & 63) * 255 // 63, (blue & 31) * 255 // 31
+    near = {m: any(abs(c[0] - r) + abs(c[1] - g) + abs(c[2] - b) < 24 for c in cs) for m, cs in seen.items()}
+    assert near == {"dark": True, "light": False} and seen["light"], seen
+
+
 ASK = '''ui.app("Fig", { icon = "calc" })
 local s = ui.state { open = true }
 ui.action("yes", "Install", function() end)
