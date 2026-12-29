@@ -14,7 +14,8 @@ room) and Inter and Day Sans at 600 and 400 (`inter`, `inter_book`, `day`,
 moy_font_named). Those from the figures on go into a header of their own,
 native/moy_ui/moy_ui_faces.h, so an image without the toolkit carries none of
 them, and Day Sans's into no S3's (`BIG`): what such a board draws at twice its
-size in that family is its bitmap face's letters. A glyph a byte, Latin-1 (0x20-0x7E, 0xA0-0xFF; a codepoint past it draws as `?`): its
+size in that family is its bitmap face's letters. A glyph a byte, Latin-1 (0x20-0x7E, 0xA0-0xFF; MOY_FONT_BYTE_MAP's marks and letters at
+0x80 up; a codepoint past them draws as `?`): its
 advance and its outline as a program of bytes (`_program`), and the kerning
 pairs between ASCII's inked glyphs, HarfBuzz's (Pillow's raqm layout) at the
 em, as make_font asks at its sizes. The program is TrueType's own glyph
@@ -123,8 +124,10 @@ def face(name, fam, weight, chars=None):
     glyphs, data = [], bytearray()
     inked = []
     most_pts = most_ends = 0
+    at_byte = {0x80 + i: cp for i, cp in enumerate(make_font.byte_map())}
     for c in range(0x20, 0x100):
-        gname = cmap.get(c) if c in CHARS and (chars is None or chr(c) in chars) else None
+        cp = at_byte.get(c, c)
+        gname = cmap.get(cp) if (c in CHARS or c in at_byte) and (chars is None or chr(cp) in chars) else None
         if gname is None:
             glyphs.append(None)
             continue
