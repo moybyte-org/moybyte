@@ -64,3 +64,21 @@ def test_a_late_game_draws_every_third_frame_at_the_most(harness):
                          capture_output=True, text=True, timeout=60)
     _updates, _due, ran, _told, with_picture = map(int, got.stdout.split())
     assert ran // 3 - 3 <= with_picture <= ran // 3 + 3
+
+
+def test_the_emulator_s_thread_reads_its_core_at_every_look(tmp_path):
+    """port/cores.h's wait for core 1, as the S3's compiler makes it: the core's
+    number is read inside the loop. Read once before it, the thread waits the
+    whole time out and stays on whichever core it is on then."""
+    from tools import elf_cart
+    if not elf_cart.available("esp32s3"):
+        pytest.skip("no esp32s3 toolchain")
+    src = tmp_path / "c.c"
+    src.write_text('#include "cores.h"\nvoid take(void) { cores_take(); }\nvoid hold(void) { cores_hold(); }\n')
+    out = subprocess.run([elf_cart.toolchain("esp32s3")[0], "-O2", "-S", "-o", "-", "-I" + PORT, str(src)],
+                         capture_output=True, text=True, check=True).stdout
+    lines = [ln.split() for ln in out[out.index("\ntake:"):out.index("\nhold:")].splitlines() if ln.strip()]
+    at = {ln[0][:-1]: i for i, ln in enumerate(lines) if ln[0].endswith(":")}
+    loops = [(at[ln[-1]], i) for i, ln in enumerate(lines) if at.get(ln[-1], i) < i]
+    reads = [i for i, ln in enumerate(lines) if ln[0] == "rsr.prid"]
+    assert loops and any(a <= r <= b for a, b in loops for r in reads), out

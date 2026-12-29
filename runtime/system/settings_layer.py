@@ -1630,7 +1630,7 @@ class SettingsLayer(Layer):
                 self._sub.clear()
             if view is not None:
                 self._sub.reset()
-                self._sub.column = view != "log"      # (its lines are a sheet's, not rows)
+                self._sub.column = view not in ("log", "licences")   # (a sheet of lines; a list beside its text)
             else:
                 self._host.whole()    # the page drew over the rows' last frame
                 self.rows.due = True  # ...and may have moved what they show

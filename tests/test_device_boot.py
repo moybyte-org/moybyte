@@ -113,6 +113,12 @@ class FakeStore:
     def sweep_store(self, root, seed=None):
         self.calls.append(("sweep_store", root))
 
+    def settle_install(self, root):
+        self.calls.append(("settle_install", root))
+
+    def restore_left(self, root):
+        return False
+
     def seed(self, seed, root, shelf, progress=None):
         # The real store dispatches on the roster's FORM (moy_seed.seed_any);
         # what the boot spine has to get right is that it seeds AFTER the
@@ -343,7 +349,7 @@ def test_the_carts_load_through_the_boards_storage_session(capsys):
 
     assert (len(carts), root) == (2, store.CARTS_DIR)
     assert opened == ["in", "out"]
-    assert [c[0] for c in store.calls] == ["ensure_dirs", "sweep_store", "catalogue",
+    assert [c[0] for c in store.calls] == ["ensure_dirs", "sweep_store", "settle_install", "catalogue",
                                            "seed_builtins"]
     assert "Moybyte loaded 2 carts from SD" in capsys.readouterr().out
 
@@ -488,6 +494,24 @@ def test_a_seed_that_fails_for_another_reason_is_the_stores_failure():
     _carts, root = boot.load_carts(FakeStore(raise_on="seed_builtins"), [{"title": "s"}],
                                    root="/moy/carts", media="flash")
     assert root is None and boot.card_trouble == "builtins" and boot.seed_full is None
+
+
+def test_a_cut_is_settled_before_the_scan_and_a_stopped_restore_is_told(capsys):
+    """A cart the power left aside is back before the shelf is read; what a
+    cut left that will not settle never costs the store."""
+    boot, _, _ = _boot()
+    store = FakeStore()
+    store.restore_left = lambda root: True
+    _carts, root = boot.load_carts(store, [{"title": "s"}], root="/moy/carts", media="flash")
+    calls = [c[0] for c in store.calls]
+    assert calls.index("settle_install") < calls.index("catalogue") and boot.restore_left is True
+
+    def bad(root):
+        raise OSError(5)
+    store.settle_install = bad
+    carts, root = boot.load_carts(store, [{"title": "s"}], root="/moy/carts", media="flash")
+    assert carts and root == "/moy/carts" and boot.card_trouble is None and boot.restore_left is False
+    assert "not settled" in capsys.readouterr().out
 
 
 def test_a_full_card_that_is_then_left_says_nothing_of_its_room():
@@ -1277,4 +1301,5 @@ def test_a_fresh_boot_tells_the_desk_what_the_card_store_did():
     src = SPINE.read_text(encoding="utf-8")
     tail = src.split("report_update(ws, lambda m: log(\"OTA\", m))", 1)[1]
     assert tail.lstrip().startswith("ws.notices.card_trouble(boot.card_trouble, boot.card_why)\n"
-                                    "        ws.notices.seed_full(boot.seed_full)")
+                                    "        ws.notices.seed_full(boot.seed_full)\n"
+                                    "        ws.notices.restore_left(boot.restore_left)")

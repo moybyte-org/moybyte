@@ -2002,7 +2002,8 @@ page's own text size). Width alone decides: an upright glass, a window and large
 text are narrower and keep their page's. The hints follow the column; the
 ground, the scroll and the scroll bar are the whole page's, and a tap beside
 the column does nothing. A host asks for it for its pages (`AppHost.column`);
-the System log, a sheet of long lines, keeps the width.
+the System log, a sheet of long lines, and Licences, a list beside its text,
+keep the width.
 
 ### 8.6 Popovers and components
 

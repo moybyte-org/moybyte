@@ -53,6 +53,7 @@ class BootCarts:
     card_trouble = None
     card_why = None
     seed_full = None
+    restore_left = False    # a restore of the kept store stopped midway
 
     def seed_progress(self, done, total, title):
         """`seed_builtins`' progress callback: a repaint per cart at most every
@@ -146,6 +147,8 @@ class BootCarts:
         is not this one's to say (`seed_full` dropped)."""
         if getattr(self, "_full_at", None) != root:
             self.seed_full = None
+        if root is None:
+            self.restore_left = False
         return root
 
     def _short_of_room(self, store, seed, root, media, exc):
@@ -168,6 +171,17 @@ class BootCarts:
                 self.say("%s full: a core cart not written: %s" % (media, again))
         return shelf
 
+    def _after_a_cut(self, store, root):
+        """What the power going in the middle of a change left in the store: a
+        cart put aside is back before the scan, and a restore that stopped is
+        said on the desk."""
+        self.restore_left = False
+        try:
+            store.settle_install(root)
+            self.restore_left = store.restore_left(root)
+        except Exception as exc:  # noqa: BLE001 -- the store opens without it
+            self.say("what a cut left not settled: %s" % exc)
+
     def _try_store(self, store, seed, root, session, media, bring=None):
         """One store attempt: scan it, seed it, say what happened. [] on any
         failure OR an empty scan -- the caller decides whether another store is
@@ -186,6 +200,7 @@ class BootCarts:
                     except Exception as exc:  # noqa: BLE001 -- it stays where it was
                         self.say("browser console not moved: %s" % exc)
                 store.sweep_store(root, seed)
+                self._after_a_cut(store, root)
                 shelf = store.catalogue(root)  # the shelf; a cart's payloads at open
                 sram_census("scanned")
                 # A store with no cart is a new console's (the core carts
