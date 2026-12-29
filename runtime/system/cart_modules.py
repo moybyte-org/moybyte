@@ -53,10 +53,10 @@ has its own, `"heaps": {"esp32s3": [KB, KB]}`, read there in place of `heap`
 (API level 23; a console below it reads `heap`).
 
 A module that plays faster with the console away says `"start": "own"`: a
-P4 whose Faster games is on restarts into the one game, without Python and
-with the chip's whole cache, and back to where the player was
-(runtime/run/game_boot.py). Every other console plays it as any module (API
-level 26; one below it reads nothing).
+P4 restarts into the one game, without Python and with the chip's whole
+cache, and back to where the player was (runtime/run/game_boot.py). Every
+other console plays it as any module (API level 26; one below it reads
+nothing).
 """
 
 import json

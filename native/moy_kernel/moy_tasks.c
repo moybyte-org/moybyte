@@ -3,6 +3,7 @@
 #include "moy_tasks.h"
 
 #include "moy_behind.h"
+#include "moy_netpool.h"
 
 #ifdef MOY_ON_BOARD
 #include "freertos/idf_additions.h"
@@ -30,8 +31,20 @@ bool moy_task_spawn_as(moy_task_id_t id, const char *name, uint32_t stack, int p
     BaseType_t c = (BaseType_t)resolve(r->core, core, (int)xPortGetCoreID());
     #ifdef MOY_HAS_PSRAM
     if (r->psram) {
-        return xTaskCreatePinnedToCoreWithCaps(fn, n, depth, arg, p, out, c,
-                                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+        const uint32_t psram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+        uint32_t caps = psram;
+        #ifdef MOY_NETPOOL
+        if (r->psram == MOY_TASK_NETPOOL) {
+            caps = MOY_NETPOOL_CAP;     // PSRAM's own heap where the pool is full
+        }
+        #endif
+        while (xTaskCreatePinnedToCoreWithCaps(fn, n, depth, arg, p, out, c, caps) != pdPASS) {
+            if (caps == psram) {
+                return false;
+            }
+            caps = psram;
+        }
+        return true;
     }
     #endif
     return xTaskCreatePinnedToCore(fn, n, depth, arg, p, out, c) == pdPASS;

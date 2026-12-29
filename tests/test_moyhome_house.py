@@ -43,7 +43,16 @@ class Told(Room):
         self.tap(ADD)
         page = self.ws.pair_home
         self.until(lambda: self.ws.screen == "pairhome" and page.step == "shown" and len(page.key) == 44)
-        h = H.House(socket.create_connection(("127.0.0.1", port)), page.key)
+        door = []
+
+        def opens():                                    # (the page is there a moment before its door)
+            try:
+                door.append(socket.create_connection(("127.0.0.1", port)))
+            except ConnectionRefusedError:
+                return False
+            return True
+        self.until(opens)
+        h = H.House(door[0], page.key)
         h.hello()
         h.arrive()
         self.until(lambda: page.step == "over" and page.good)

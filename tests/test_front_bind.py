@@ -669,3 +669,22 @@ def test_the_keyboard_beside_a_small_canvas_in_the_front(tmp_path, mp, monkeypat
     assert not osk.shown and _until_front(ws, drv, 90).front
     assert glass.binds[-1][1][3:6] == ws.wm.viewport()
     _front_runs(ws, mp)
+
+
+def test_a_wake_made_as_a_service_s_end_is_taken_keeps_the_scheduler_called(monkeypatch):
+    """The board's loop asks for what the answer names. A crashed service's
+    restart is the first wake there is, made inside `woken`, after the bits
+    of this upcall were read."""
+    import types
+    import desktop_spine as d
+    made = types.SimpleNamespace(list=[], queued=0, added=None)
+    ran = []
+    monkeypatch.setattr(d, "moybyte", types.SimpleNamespace(WAKES=made))
+    monkeypatch.setattr(d, "scheduler", types.SimpleNamespace(SCHED=types.SimpleNamespace(
+        tick=lambda us: ran.append(us), woken=lambda: made.list.append("restart"),
+        kernel_woken=lambda: None, pausing=lambda: False)))
+    service = d.make_service(types.SimpleNamespace(), types.SimpleNamespace(slack=lambda: 500))
+    assert service(d.SVC_TASKS) == d.SVC_SCHED
+    assert service(d.SVC_SCHED) == d.SVC_SCHED and ran == [500]
+    del made.list[:]
+    assert service(d.SVC_SCHED) == 0

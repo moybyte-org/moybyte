@@ -264,6 +264,7 @@ class ConsoleDriver:
         self._dt = 0.0          # the frame's dt, for the loop's draw entry
         self._draw = self._draw_frame
         self._clock = 1.0       # the table's clock, ms: the frames' dt summed
+        _loop.power(True)       # the loop is one a process: this console was not left alone
 
     # -- input the sim feeds in ---------------------------------------------
     def press(self, name):
@@ -585,6 +586,9 @@ class ConsoleDriver:
             self._router = r
             self._entries = (r.handle_input, r.handle_pointer)
         self._dt = dt
+        if (nxt or self._down or self._click or bc or dx or dy or self._pending
+                or self._held_ext):
+            _loop.power(True)       # somebody is there (`moybyte.idle`)
         # The mix is pulled once a frame on this tier, which has no feeder
         # task: by the run's frame or a Music page's draw where one pulled it
         # (the sound it started this frame is in it), else here, after the

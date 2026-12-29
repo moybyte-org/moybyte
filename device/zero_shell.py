@@ -205,9 +205,10 @@ class Door:
         if svc is None:
             return NEEDS_VM
         if not a or a[0] == "status":
+            asks = {n: m for n, _f, m in svc.installed()}
             for app_id, pid, state, heap, why in svc.info():
                 self.out("%d %s %s %d %s\n" % (pid, app_id, "exited" if state == 4 else "running",
-                                                heap, svc.policy(app_id)))
+                                                heap, svc.policy(app_id, asks.get(app_id))))
             return 0
         if a[0] == "policy" and len(a) <= 3:
             if len(a) == 3:
@@ -217,9 +218,9 @@ class Door:
                     self.err("service", str(e))
                     return 2
                 return 0
-            names = [a[1]] if len(a) == 2 else [n for n, _f, _m in svc.installed()]
-            for n in names:
-                self.out("%s %s\n" % (n, svc.policy(n)))
+            for n, _f, m in svc.installed():
+                if len(a) == 1 or n == a[1]:
+                    self.out("%s %s\n" % (n, svc.policy(n, m)))
             return 0
         if a[0] not in ("start", "stop", "restart") or len(a) != 2:
             self.err("service", "usage: service [status] | start|stop|restart APP"

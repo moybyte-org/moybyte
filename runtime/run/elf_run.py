@@ -797,14 +797,14 @@ class ElfGame(RunInput):
         # cut while the scratch's high hold has PSRAM's largest block.
         self.frame = None
         # A game that asks for a start of its own (cart_modules): the console
-        # goes, and comes back to its library.
+        # goes, and comes back to its library. Without one it plays here.
         if cart.get("start") and depth != 2 and not self._own:
             import game_boot
-            if game_boot.wanted(ws, cart, player):
+            if game_boot.wanted(cart, player):
                 why = game_boot.start(ws, cart, path, rt._flags(cart, False) & 2, self._w,
                                       self._h, data, run_writable(cart),
                                       player.pace.resume_text(cart))
-                raise RuntimeError(why)
+                print("PLAY boot: it plays beside the console: %s" % why)
         sc = getattr(ws, "sys_canvas", None)
         if depth == MIXED and not self._own and getattr(sc, "presents_frames", False):
             self.frame = _slot_frame(self._e, canvas, ws)

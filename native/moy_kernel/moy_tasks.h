@@ -4,7 +4,8 @@
 // through which lock, is native/moy_kernel/README.md's.
 //
 // THE TABLE (MOY_TASKS, board only): X(id, name, stack bytes, priority, core,
-// stack in PSRAM, on a board that has it: moy_platform.h). A value the table leaves to the spawner is MOY_TASK_GIVEN
+// stack in PSRAM, on a board that has it: moy_platform.h; MOY_TASK_NETPOOL is
+// PSRAM too, from the net's pool where the board has one, moy_netpool.h). A value the table leaves to the spawner is MOY_TASK_GIVEN
 // (moy_task_spawn_as passes it: a name, a stack, a priority or a core);
 // MOY_TASK_CALLER takes the spawning task's core. A row whose stack the
 // spawner hands in whole is moy_task_spawn_static's.
@@ -178,9 +179,9 @@
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \
-    X(FETCH, "moy_fetch", 6144, 5, 0, 1) \
-    X(SOCK, "moy_sock", 6144, 5, 0, 1) \
-    X(HOUSE, "moy_house", 5120, 5, 0, 1) \
+    X(FETCH, "moy_fetch", 6144, 5, 0, MOY_TASK_NETPOOL) \
+    X(SOCK, "moy_sock", 6144, 5, 0, MOY_TASK_NETPOOL) \
+    X(HOUSE, "moy_house", 5120, 5, 0, MOY_TASK_NETPOOL) \
     X(LORA, "moy_lora", 4096, 10, 0, 1) \
     X(RADIO, "moy_radio", 3072, ESP_TASK_TCPIP_PRIO + 1, 0, 1) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \
@@ -201,6 +202,8 @@
     X(GAME, "moy_game", MOY_GAME_STACK, MOY_VM_PRIO, 1, 0) \
     X(GAMEPLUG, "moy_plug", 3072, MOY_VM_PRIO, 1, 0)
 
+#define MOY_TASK_NETPOOL 2
+
 typedef enum {
     #define MOY_TASK_ID(id, name, stack, prio, core, psram) MOY_TASK_##id,
     MOY_TASKS(MOY_TASK_ID)
@@ -213,7 +216,7 @@ typedef struct {
     int32_t stack;
     int prio;
     int core;
-    bool psram;
+    int psram;
 } moy_task_row_t;
 
 const moy_task_row_t *moy_task_row(moy_task_id_t id);

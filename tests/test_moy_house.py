@@ -415,6 +415,7 @@ def test_the_fuzz_walk_holds_under_the_sanitizers(tmp_path):
     build = subprocess.run(
         [cc, "-std=c99", "-g", "-O1", "-fsanitize=address,undefined",
          "-fno-sanitize-recover=all", "-I", NET, "-I", SPINE, "-I", os.path.join(NET, "monocypher"),
+         "-I", os.path.join(NET, "..", "moy_kernel"),
          os.path.join(NET, "fuzz_house.c"), os.path.join(NET, "moy_house_wire.c"),
          os.path.join(NET, "monocypher", "monocypher.c"), os.path.join(SPINE, "moy_sha256.c"),
          "-o", exe], capture_output=True, text=True)

@@ -331,7 +331,23 @@ def install(b, src):
 # internal store, so a list taken then lacks every cart of the owner's once
 # the card is back. A folder in the install record is somebody's install, its
 # mark or not.
+#
+# The mark also says whose the folder is: an on-glass suite's (MARK), which the
+# suite after it takes off when the first was killed, or a script's of
+# somebody's own at the same board (HAND), which no suite takes off.
 MARK = ".on_glass"
+HAND = ".pushed"
+SUITE = "MOYBYTE_SUITE"         # set while a suite runs (tests/on_glass.py's `session`)
+
+
+def _own_mark():
+    return MARK if os.environ.get(SUITE) else HAND
+
+
+def _may_take():
+    """The marks this process may take a folder off by: a suite its own, a
+    script, whose folders its caller names, either."""
+    return (MARK,) if os.environ.get(SUITE) else (HAND, MARK)
 
 
 def make_folder(b, dest):
@@ -340,7 +356,7 @@ def make_folder(b, dest):
     board cannot list the parent."""
     if not install(b, HELPERS):
         raise RuntimeError("could not install the upload helpers")
-    return bool(b.pyval("ws._g['_make'](%r, %r)" % (dest.rstrip("/"), MARK), timeout=30,
+    return bool(b.pyval("ws._g['_make'](%r, %r)" % (dest.rstrip("/"), _own_mark()), timeout=30,
                         strict=True))
 
 
@@ -365,14 +381,16 @@ def store_id(b):
 # loads by path) goes the same way, and a built-in's removal record is not
 # left behind: a tool's cleanup is no kid's removal, so the seed brings the
 # cart back at the next boot. `_folders(mark)` is the carts folder's
-# names, each with whether it holds the file `mark`; `_mark(p)` writes one.
+# names, each with whether it holds the file `mark` (or one of a tuple of
+# them); `_mark(p)` writes one.
 # `_remove(folders, mark)` takes only those that hold `mark` and that the
 # install record lacks, judged there and then; every one with no `mark`.
 STORE = """
 def _folders(mark=None):
     r = str(ws.carts_root).rstrip('/')
+    ms = (mark,) if isinstance(mark, str) else mark or ()
     def go():
-        return sorted([f, bool(mark) and _size(r + '/' + f + '/' + mark) > 0]
+        return sorted([f, any([_size(r + '/' + f + '/' + m) > 0 for m in ms])]
                       for f in os.listdir(r))
     return _gated(go)
 def _mark(p):
@@ -432,9 +450,9 @@ def remove_folders(b, folders, named=False, batch=REMOVE_BATCH):
     if not install(b, HELPERS + STORE):
         return None
     for i in range(0, len(folders), batch):
-        b.pyval("ws._g['_remove'](%r, %r)" % (folders[i:i + batch], None if named else MARK),
+        b.pyval("ws._g['_remove'](%r, %r)" % (folders[i:i + batch], None if named else _may_take()),
                 timeout=REMOVE_S)
-    now = store_folders(b, MARK)
+    now = store_folders(b, _may_take())
     if now is None:
         return None
     there = dict(now)
@@ -1257,7 +1275,8 @@ def _push(a, cart, names, local, work):
             check_room(b, local, names, dest)
             wrote = push_files(b, local, names, dest, link, force=a.force,
                                verbose=a.verbose)
-            b.pyval("ws._g['_drop'](%r)" % (dest + "/" + MARK), timeout=30)   # now a person's
+            for mark in (HAND, MARK):       # now a person's
+                b.pyval("ws._g['_drop'](%r)" % (dest + "/" + mark), timeout=30)
         except StoreFull as exc:
             sys.exit("STORE FULL: %s. Nothing more was written; free some room "
                      "on the board and push again." % exc)

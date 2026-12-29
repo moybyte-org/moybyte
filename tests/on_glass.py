@@ -75,6 +75,7 @@ def session(port, board_dir):
         signing_ready(b, board_dir)
         import push_cart
         b.store_id = push_cart.store_id(b)
+        os.environ[push_cart.SUITE] = "1"       # its pushes are a suite's, the tools' it runs too
         before = b.store_before = take_store(b)
         consent, files = take_consent(b), take_files(b)
         try:
@@ -90,6 +91,7 @@ def session(port, board_dir):
             "the suite turned App permissions switches of %r and left them "
             "(given back)" % (turned,))
     finally:
+        os.environ.pop("MOYBYTE_SUITE", None)
         b.close()
 
 
@@ -231,7 +233,8 @@ def at_the_start(board, window=False):
 # next one removes those folders when it opens, and a cart of a name only a
 # suite gives (glass_leftovers.BENCH). A push only marks a folder it made, so
 # one that was there -- the owner's own carts, an installed Doom a test pushes
-# over -- survives a pass. A folder with no mark is never taken off, listed at
+# over -- survives a pass, and so does one a script of somebody's own made
+# (push_cart.HAND). A folder with no mark is never taken off, listed at
 # the start or not (push_cart.py, WHAT A TOOL MAY TAKE OFF A STORE): the
 # session names what appeared, and a check that makes a cart on the console
 # marks it itself (`mark_pushed`).

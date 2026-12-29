@@ -103,8 +103,6 @@ CROSSINGS = {
     "cover_cache": ("a cart's cover as the home decoded it: Set up's last step shows one (`image.cart`), "
                     "and a game's own start stands under its",
                     ("setup_ui", "game_boot")),
-    "game_boot": ("whether the chip has a start for one game, which Settings' row asks",
-                  ("settings_model",)),
     "chrome_ops": ("the kernel's chrome as the shell draws it, over a cart too, and its glyphs",
                    ("player", "player_fit", "cards_layer")),
     "system_api": ("the globals a user app cart gets, which the Player and the scheduler hand it",

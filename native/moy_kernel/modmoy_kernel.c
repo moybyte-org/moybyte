@@ -27,6 +27,9 @@
 //                                  water less THE CABLE'S RING, moy_kernel.h)
 //                                  of the kernel's small-block pool, THE REGION
 //                                  (moy_kmem.h), None on a board that keeps none
+//   moy_kernel.netpool()           (high-water bytes, misses, bytes, bytes in
+//                                  use) of the net's
+//                                  pool (moy_netpool.h), None without one
 //   moy_kernel.kmem_mark()         THE MARK (moy_kmem.h): a board's start ends
 //                                  here (the consoles' first frame marks it)
 //   moy_kernel.kalloc_late()       (lost, [(ra, bytes, life), ...]): the RUN,
@@ -77,6 +80,7 @@
 //   moy_crash.take()               this boot's fresh record, once, or None
 //   moy_crash.fresh()              the same, and it stays to take
 //   moy_crash.opened()             somebody opened a cart or an app this boot
+//   moy_crash.service(pid)         service `pid` starts now
 //   moy_crash.backdrop(id)         the wallpaper cart the desk runs, or the
 //                                  front page in its first minute (None: none)
 //   moy_crash.armed()             (role, id, pid) a crash now would name, or None
@@ -111,6 +115,7 @@
 #include "moy_crash.h"
 #include "moy_game_back.h"
 #include "moy_kernel.h"
+#include "moy_netpool.h"
 #include "moy_kmem.h"
 #include "moy_trial.h"
 
@@ -535,6 +540,22 @@ static mp_obj_t mod_kpool(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 
+// netpool() -> (high-water bytes, misses, bytes, bytes in use), or None
+// (moy_netpool.h).
+static mp_obj_t mod_netpool(void) {
+    #ifdef MOY_NETPOOL
+    size_t size, used, high;
+    uint32_t misses;
+    if (moy_netpool_stats(&size, &used, &high, &misses)) {
+        mp_obj_t t[4] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
+                          mp_obj_new_int_from_uint(size), mp_obj_new_int_from_uint(used) };
+        return mp_obj_new_tuple(4, t);
+    }
+    #endif
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_netpool_obj, mod_netpool);
+
 // landing() -> the bytes of the hole cut at the internal heap's free run's
 // foot, or 0 (moy_kmem.h, THE LANDING).
 static mp_obj_t mod_landing(void) {
@@ -881,6 +902,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sram_dip), MP_ROM_PTR(&mod_sram_dip_obj) },
     { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
+    { MP_ROM_QSTR(MP_QSTR_netpool), MP_ROM_PTR(&mod_netpool_obj) },
     { MP_ROM_QSTR(MP_QSTR_landing), MP_ROM_PTR(&mod_landing_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_pool), MP_ROM_PTR(&mod_svc_pool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
@@ -962,6 +984,7 @@ static mp_obj_t rec_dict(const moy_crash_rec_t *r) {
     put(d, MP_QSTR_bt, mp_obj_new_list(4, bt));
     put(d, MP_QSTR_core, MP_OBJ_NEW_SMALL_INT(r->core));
     put(d, MP_QSTR_alone, mp_obj_new_bool(r->alone));
+    put(d, MP_QSTR_young, mp_obj_new_bool(r->young));
     put(d, MP_QSTR_boot, mp_obj_new_int_from_uint(r->boot));
     put(d, MP_QSTR_uptime_ms, mp_obj_new_int_from_uint(r->uptime_ms));
     put(d, MP_QSTR_build, mp_obj_new_int_from_uint(r->build));
@@ -1013,6 +1036,12 @@ static mp_obj_t mod_opened(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_opened_obj, mod_opened);
 
+static mp_obj_t mod_service(mp_obj_t pid) {
+    moy_kernel_service((uint32_t)mp_obj_get_int(pid));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_service_obj, mod_service);
+
 static mp_obj_t mod_backdrop(mp_obj_t id) {
     moy_kernel_backdrop(id == mp_const_none ? NULL : mp_obj_str_get_str(id));
     return mp_const_none;
@@ -1061,6 +1090,7 @@ static const mp_rom_map_elem_t moy_crash_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&mod_take_obj) },
     { MP_ROM_QSTR(MP_QSTR_fresh), MP_ROM_PTR(&mod_fresh_obj) },
     { MP_ROM_QSTR(MP_QSTR_opened), MP_ROM_PTR(&mod_opened_obj) },
+    { MP_ROM_QSTR(MP_QSTR_service), MP_ROM_PTR(&mod_service_obj) },
     { MP_ROM_QSTR(MP_QSTR_backdrop), MP_ROM_PTR(&mod_backdrop_obj) },
     { MP_ROM_QSTR(MP_QSTR_panic), MP_ROM_PTR(&mod_panic_obj) },
     { MP_ROM_QSTR(MP_QSTR_crash_limit), MP_ROM_PTR(&mod_limit_obj) },

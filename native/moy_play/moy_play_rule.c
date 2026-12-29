@@ -17,6 +17,7 @@ static const char *const NATIVE_PERMS[] = { "graphics", "input", "audio", "multi
 static const char *const ELF_PERMS[] = {
     "files", "prefs", "clipboard", "notifications", "alarms", "network", "http",
     "pins", "mic", "lora", "ble", "usb", "midi", "camera", "media", "media:url", "leds",
+    "house",
 };
 
 static const char *const WHY[MOY_PLAY_WHY_COUNT] = {

@@ -119,6 +119,8 @@ bool moy_kernel_unconfirmed(void);
 // WHAT THE BOOT STARTS BY ITSELF).
 void moy_kernel_opened(void);
 void moy_kernel_backdrop(const char *id);
+// Service `pid` starts (moy_crash.h, a record's `young`).
+void moy_kernel_service(uint32_t pid);
 
 // The core dump the last panic wrote to flash: its size, 0 for none (no
 // partition on this board's table, or a dump whose checksum fails). Clearing

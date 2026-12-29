@@ -1253,10 +1253,11 @@ class Player(PlayerDiag):
         try:
             ok = self._make_run(ws, project, cart, _rt, run, plan, chooser, over, t0, h0)
         except Exception as exc:  # noqa: BLE001 -- raised again but for want of room
-            if not (_out_of_memory(exc) and self.pace.stop_makes_room(run)):
+            if _out_of_memory(exc) and self.pace.stop_makes_room(run):
+                self._stop_again = True
+            elif not self._aside_makes_room(exc):
                 _moy_play.end(run, _moy_play.END_CRASH)
                 raise
-            self._stop_again = True
             ok = False
         if ok:
             return True
@@ -1275,6 +1276,14 @@ class Player(PlayerDiag):
             return False
         _moy_play.end(run, _moy_play.END_CRASH)
         return False
+
+    def _aside_makes_room(self, exc):
+        """Whether a start that ended in `exc` found no memory beside runs put
+        aside: `Workstation.open` then makes room, and opens it again."""
+        ws = self.ws
+        self.aside_holds = bool((isinstance(exc, _NoRoom) or _out_of_memory(exc))
+                                and self._run_handle and ws.home_launch and ws.procs.list)
+        return self.aside_holds
 
     def _make_run(self, ws, project, cart, _rt, run, plan, chooser, over, t0, h0):
         """The run itself, once the kernel keeps the VM up for it (`run` its
@@ -2379,8 +2388,7 @@ class Player(PlayerDiag):
                     and self.pace.stop_makes_room(self._run_handle)):
                 self._stop_again = True     # `start` stops the VM for it
                 return False
-            if (isinstance(exc, _NoRoom) and self._run_handle and ws.home_launch and ws.procs.list):
-                self.aside_holds = True     # `Workstation.open` makes room, and opens it again
+            if self._aside_makes_room(exc):
                 return False
             self.cart_error = _lua_err_text(exc)
             # a load/syntax or _init error carries its `cart:N:` position, so

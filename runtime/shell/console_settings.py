@@ -188,11 +188,6 @@ class SettingsToggles:
         if hook is not None:
             hook(on)
 
-    def set_own_start(self, on, persist=True):
-        """Settings -> Faster games: a cart that asks for it plays in a start
-        of its own (runtime/run/game_boot.py)."""
-        self._set_toggle("own_start", bool(on), persist)
-
     def set_front_bar(self, on, persist=True):
         """Settings -> Hide the top bar: over an app that is a front page
         (runtime/shell/hidden_bar.py)."""

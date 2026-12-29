@@ -126,8 +126,9 @@ store and `remove` undoes it (`pkg.removed`: the record, the folder, the files
 the cart wrote, its consent), `shot`/`pmem`/`state`/`mem` change nothing, and `desk` returns a board
 to where it boots (no cart, launcher on top, the desk
 open on a windowed tier). **A tool takes off only what a push made**: a folder a push makes holds the
-mark `.on_glass`, and a session, a perf run or `remove --pushed` removes a
-marked folder and no other; "it was not there when I started" proves nothing,
+mark `.on_glass` where a suite made it and `.pushed` where a script of yours did;
+a suite takes off only the first, a script or `remove --pushed` the marked
+folders it names, and no other; "it was not there when I started" proves nothing,
 since a card that misses one start leaves the console on its internal store
 (push_cart.py, WHAT A TOOL MAY TAKE OFF A STORE). A script that makes a cart on
 the console marks it itself (`on_glass.mark_pushed`), and restarts a board
