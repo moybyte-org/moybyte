@@ -686,3 +686,39 @@ def test_a_page_whose_picture_was_pressed_rests(front, look, tmp_path):
         _press(ws, drv, "a")            # its press is its on=
         _painted(ws, drv, 10)
         assert _painted(ws, drv, 60) == 0
+
+
+TICKS = """s = ui.state(n=0)
+ui.app("Keys", icon="calc")
+
+
+def tick():
+    s.n += 1
+    ui.after(20, "tick")
+
+
+ui.hook("tick", tick)
+ui.hook("opened", tick)
+
+
+def build():
+    with ui.page("Keys"):
+        ui.label("{n}")
+"""
+
+
+def test_what_an_app_under_a_full_screen_window_owes_is_no_frame(tmp_path):
+    """...and it is drawn as soon as the glass shows the app again."""
+    from ws_helpers import quiesce
+    for ws, drv in _open(tmp_path, "python", False, text=TICKS):
+        assert _painted(ws, drv, 60) > 20
+        ws.open_settings()
+        quiesce(ws)
+        _painted(ws, drv, 2)
+        kind = ws.wm.top_kind()
+        if not ws.wm.windows[kind].full():
+            ws.wm.toggle_max(ws.wm.windows[kind])
+        _painted(ws, drv, 30)
+        assert kind != "desktop" and _painted(ws, drv, 60) <= 2
+        ws.wm.toggle_max(ws.wm.windows[kind])
+        assert _painted(ws, drv, 60) > 20

@@ -2585,6 +2585,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 and not ws.run.player.pace.paused
                 and (ws.run.player.update is not None or ws.run.player.draw is not None)
                 and (pages or not ws.run.player.face.on_change)
+                # (what an app under a full-screen window owes is drawn once the glass shows it)
+                and (not ws.run.player.face.on_change or self.glass_shows("desktop"))
                 and ws.run.player.face.animates())
 
     def content_for(self, kind):
