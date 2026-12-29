@@ -2344,6 +2344,7 @@ if moybyte.house then
         ui.pop()
         if not ours then moybyte.send(ME, "house", "how") end
         open("house_in")
+        if select(4, content_rect()) // FS < 340 * STEP then ui.focus("housed") end      -- it scrolls there: from its top
     end)
     ui.hook("housed_is", function()
         prefs.set("housed", s.housed)
@@ -2353,7 +2354,7 @@ if moybyte.house then
     end)
     ui.page("house_in", function()
         ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
-            ui.group("", { look = "card", size = "large", pad = PAD }, function() ui.scroll("housing", function() ui.group("", { gap = GAP }, function()
+            ui.group("", { look = "card", size = "large", pad = PAD, gap = GAP }, function()
                 ui.toggle("housed", { label = "Show this console", icon = "home", on = "housed_is" })
                 said("Home Assistant can then play a sound here, show a message, and turn the screen on, off or brighter.", { tone = "dim" })
                 said("It keeps Wi-Fi on, and a battery empties sooner.", { tone = "dim" })
@@ -2362,7 +2363,7 @@ if moybyte.house then
                     ui.button("house_add")
                     ui.button("house_end")
                 end)
-            end) end) end)
+            end)
             keys(1, function() ui.button("more_close") end)
         end)
     end, { title = "In Home Assistant", shown = "page_shown" })
