@@ -418,6 +418,7 @@
     {"name": "media", "open": "", "calls": [
       {"name": "open", "op": "O", "only": "c"},
       {"name": "play", "op": "W", "words": "%T", "in": ["src"]},
+      {"name": "announce", "op": "S", "words": "announce=%e volume=%i{-1}", "in": ["src", "volume"]},
       {"name": "pause", "op": "P", "words": "pause=1"},
       {"name": "resume", "op": "P", "words": "pause=0"},
       {"name": "stop", "op": "S", "words": "stop=1"},

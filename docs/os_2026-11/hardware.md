@@ -721,7 +721,8 @@ midi  open: uart=<row> [baud=<n>] | usb=<addr> | ble=<addr>, one port a handle
       dev_write: whole MIDI messages; dev_read: its messages, 3 bytes each
       (status, data1, data2); dev_get: port, state (0 connecting, 1 ready, 2 failed)
 camera dev_read: the latest frame, whole, w*h RGB565 big-endian; dev_get: w, h
-media dev_write: play the source the bytes name; volume=<0..100> pause=1|0 seek=<s>
+media dev_write: play the source the bytes name; announce=<src> volume=<0..100>, a
+      sound over it; volume=<0..100> pause=1|0 seek=<s>
       skip=next|prev stop=1; dev_get: state, paused, entry, entries, at, len, volume,
       stamp, mine, ...; dev_read: title, artist, station, src (four lines);
       dev_xfer: a file's probe (seconds u32, then title and artist)

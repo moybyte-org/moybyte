@@ -232,6 +232,7 @@ typedef struct {
     uint32_t sram;                          // the run's bytes in internal SRAM, 0 all PSRAM
     uint32_t dec_us;                        // a frame's mean decode over the last window, µs; 0 none
     int tries;                              // openings since a live stream was lost, 0 none
+    int saying;                             // an announcement plays, the list's fields as they wait
 } moy_media_status_t;
 
 // What probe() reads of a file: its length in seconds (0 unknown) and its
@@ -301,6 +302,15 @@ int moy_media_stat(const char *path);
 // (native/moy_net's client, moy_fetch_tls), or the page's fetch does (the
 // browser).
 int moy_media_tls(void);
+// AN ANNOUNCEMENT: `src`, a file or a URL and no playlist, sounds once over
+// what plays, at `level` 0..100, by the run's one decoder. The cart's sound
+// goes down under it and comes back; the list waits and goes on where it was
+// heard (a stream with no length live, as it is by then), a pause kept. It is
+// no client's: the list, its texts and take()'s client stay, and status() says
+// `saying`. A second one replaces the first; a command that moves the list, or
+// a stop, ends it. With no list the run ends after it. The console at level 0
+// plays it in silence. 0, -ENOENT, or -EINVAL.
+int moy_media_announce(const char *src, int level);
 // The page holds songs the VFS does not: an entry that will not open is the
 // face's to feed rather than failed (the browser's face sets it at open).
 int moy_media_page(int on);
@@ -346,6 +356,7 @@ int32_t moy_media_stamp(void);
 enum {
     MOY_MEDIA_T_SRC = 0, MOY_MEDIA_T_TITLE, MOY_MEDIA_T_STATION, MOY_MEDIA_T_ENTRY,
     MOY_MEDIA_T_SONG, MOY_MEDIA_T_ARTIST, MOY_MEDIA_T_WHO, MOY_MEDIA_T_LABEL,
+    MOY_MEDIA_T_FEED,                       // the source whose bytes the face feeds
 };
 // A text into `out` (UTF-8, NUL-ended): the current entry's source (the
 // entry a go() made current, before the task has begun it too), the

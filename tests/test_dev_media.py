@@ -31,6 +31,7 @@ from runtime import moy_play as mp
 
 TONE = Path(__file__).resolve().parent / "fixtures" / "media" / "tone_1k.mp3"
 MP3 = TONE.read_bytes()
+BELL = TONE.with_name("bell_2k5.mp3")               # 0.6 s at 2500 Hz
 METAINT = 4096
 TITLES = ("First Song", "Caf\xe9 Song")       # the second sent as Latin-1
 AUDIO = audio_binding.get()
@@ -103,6 +104,18 @@ class _H(http.server.BaseHTTPRequestHandler):
                 time.sleep(0.4)                     # what it sent read first
                 self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
                 self.connection.close()
+        elif self.path == "/song":
+            # A file of a known length, from the byte asked for.
+            at = self.headers.get("Range")
+            at = int(at[6:].rstrip("-")) if at else 0
+            _H.seen[-1] = (self.path, at)
+            self.send_response(206 if at else 200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(MP3) - at))
+            self.end_headers()
+            self.wfile.write(MP3[at:])
+        elif self.path == "/bell":
+            self._send(BELL.read_bytes(), "audio/mpeg")
         elif self.path in ("/a.mp3", "/b.mp3"):
             self._send(MP3, "audio/mpeg")
         elif self.path == "/list.pls":
@@ -193,6 +206,17 @@ def _freq(pcm, rate):
     pcm = [v for v in pcm if v]
     crossings = sum(1 for a, b in zip(pcm, pcm[1:]) if (a < 0) != (b < 0))
     return crossings / 2 / (len(pcm) / rate)
+
+
+def _is_tone(pcm, hz):
+    """Whether what sounded is the tone `hz`: its share of the power."""
+    pcm = [v for v in pcm if v]
+    w = 2 * math.pi * hz / AUDIO.rate()
+    n = min(2048, len(pcm))
+    pcm = pcm[(len(pcm) - n) // 2:][:n]
+    re = sum(v * math.cos(w * i) for i, v in enumerate(pcm))
+    im = sum(v * math.sin(w * i) for i, v in enumerate(pcm))
+    return 2 * (re * re + im * im) / max(1, n * sum(v * v for v in pcm)) > 0.8
 
 
 def _rms(pcm):
@@ -808,6 +832,150 @@ def test_a_stream_with_no_length_that_breaks_is_asked_for_again(media, server, s
     assert _drive(lambda: _state() == "opening" and moybyte.media.now()["tries"] == 1)
     station._skew_clock(1100)
     assert _drive(lambda: _state() == "ended") and _asked() == 2
+
+
+# -- an announcement ----------------------------------------------------------------
+
+
+def _bell(pid, src=BELL, out=None, **kw):
+    """`src` announced, and driven until it is over."""
+    _as(pid, lambda: moybyte.media.announce(str(src), **kw))
+    now = moybyte.media.now()
+    assert now["saying"] and N.status()[28]
+    assert _drive(lambda: not (moybyte.media.now() or {}).get("saying"), out=out), "never over"
+
+
+def test_an_announcement_sounds_over_a_song_which_goes_on_where_it_was(media):
+    pid, home = L.spawn("t.song"), L.spawn("t.home")
+    _as(pid, lambda: moybyte.media.play(str(TONE), label="mine"))
+    pcm = array("h")
+    rate = AUDIO.rate()
+    assert _drive(lambda: len(pcm) > rate * 0.7, out=pcm)
+    was = moybyte.media.now()
+    said = array("h")
+    _bell(home, out=said)
+    now = moybyte.media.now()
+    assert [now[k] for k in ("state", "src", "title", "client", "label", "entry", "entries", "paused")] \
+        == [was[k] for k in ("state", "src", "title", "client", "label", "entry", "entries", "paused")]
+    whole = [v for v in said if v]
+    assert _is_tone(said[:int(rate * 0.55)], 2500), "the bell did not sound"
+    assert len(whole) > rate * 0.5
+    rest = array("h")
+    assert _drive(lambda: N.pid() == 0, out=rest)
+    assert _is_tone(rest, 1000)
+    heard = sum(1 for v in pcm + said + rest if v) / rate
+    assert abs(heard - 2.6) < 0.1, "%.2f s heard of the song and the bell" % heard
+
+
+def test_an_announcement_with_nothing_playing_is_a_run_of_its_own(media, server):
+    pid = L.spawn("t.alone")
+    for src in (str(BELL), server + "/bell"):
+        _H.seen.clear()
+        said = array("h")
+        _as(pid, lambda: moybyte.media.announce(src))
+        assert _drive(lambda: N.pid() == 0, out=said), "the run did not end by itself"
+        assert _is_tone(said, 2500)
+        assert moybyte.media.last()["state"] == "ended" and len(_H.seen) == (src != str(BELL))
+
+
+def test_paused_music_stays_paused_through_an_announcement(media):
+    pid = L.spawn("t.pause")
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    pcm = array("h")
+    assert _drive(lambda: len(pcm) > 12000, out=pcm)
+    _as(pid, moybyte.media.pause)
+    said = array("h")
+    _bell(pid, out=said)
+    assert _is_tone(said, 2500)
+    still = array("h")
+    _drive(lambda: len(still) > 8000, out=still)
+    assert moybyte.media.now()["paused"] and not any(still[2048:])
+    _as(pid, moybyte.media.resume)
+    rest = array("h")
+    assert _drive(lambda: _state() == "ended", out=rest) and abs(_freq(rest, AUDIO.rate()) - 1000) < 20
+
+
+def test_a_song_of_a_server_goes_on_from_its_byte(media, server):
+    pid = L.spawn("t.range")
+    _H.seen.clear()
+    _as(pid, lambda: moybyte.media.play(server + "/song"))
+    pcm = array("h")
+    assert _drive(lambda: len(pcm) > AUDIO.rate(), out=pcm)
+    _bell(pid)
+    assert _drive(lambda: _state() == "ended")
+    asked = [at for p, at in _H.seen if p == "/song"]
+    assert len(asked) == 2 and asked[0] == 0 and 0.3 < asked[1] / len(MP3) < 0.6, asked
+
+
+def test_a_station_comes_back_after_an_announcement(media, server, station):
+    pid = L.spawn("t.live")
+    station._link("10.0.0.7")
+    _H.seen.clear()
+    _as(pid, lambda: moybyte.media.play(server + "/radio"))
+    assert _drive(lambda: _state() == "playing" and moybyte.media.now()["station"] == "Moy FM")
+    _bell(pid)
+    assert _drive(lambda: _state() == "playing" and _H.seen and len(_H.seen) == 2)
+    assert moybyte.media.now()["station"] == "Moy FM" and moybyte.media.now()["tries"] == 0
+    _as(pid, moybyte.media.stop)
+
+
+def test_a_game_is_lowered_under_an_announcement_and_comes_back(media):
+    pid = L.spawn("t.game")
+    loud, low, back = array("h"), array("h"), array("h")
+    h = AUDIO.open(9002)
+    try:
+        AUDIO.focus(h)
+        AUDIO.beep(h, 440.0, 8.0)
+        _drive(lambda: len(loud) > 8192, out=loud)
+        _bell(pid, out=low, volume=0)               # the game's own sound alone is heard
+        _drive(lambda: len(back) > 16384, out=back)
+    finally:
+        AUDIO.focus(0)
+        AUDIO.close(h)
+    full = _rms(loud[-4096:])
+    assert abs(_rms(low[4096:8192]) / full - 0.25) < 0.05
+    assert abs(_rms(back[-4096:]) / full - 1.0) < 0.05
+
+
+def test_a_second_announcement_replaces_the_first_and_a_play_ends_it(media):
+    pid = L.spawn("t.twice")
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    pcm = array("h")
+    assert _drive(lambda: len(pcm) > AUDIO.rate(), out=pcm)
+    at = N.status()[21]
+    _as(pid, lambda: moybyte.media.announce(str(BELL)))
+    n = array("h")
+    _drive(lambda: len(n) > 4000, out=n)
+    _bell(pid)
+    assert abs(N.status()[21] - at) < 400 and moybyte.media.now()["src"] == str(TONE)
+    _as(pid, lambda: moybyte.media.announce(str(BELL)))
+    _drive(lambda: len(n) > 8000, out=n)
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    heard = array("h")
+    assert _drive(lambda: _state() == "ended", out=heard)
+    assert abs(_freq(heard, AUDIO.rate()) - 1000) < 20
+
+
+def test_an_announcement_that_will_not_play_leaves_the_music(media, server):
+    pid = L.spawn("t.none")
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    pcm = array("h")
+    assert _drive(lambda: len(pcm) > 8000, out=pcm)
+    for src, no in (("/no/such.mp3", errno.ENOENT), ("/a/list.m3u", errno.EINVAL)):
+        with pytest.raises(OSError) as e:
+            _as(pid, lambda: moybyte.media.announce(src))
+        assert e.value.errno == no and not moybyte.media.now()["saying"]
+    _bell(pid, server + "/gone")                    # a 404 is found out as it opens
+    assert _state() == "playing"
+    assert _drive(lambda: _state() == "ended")
+
+
+def test_an_announcement_is_silent_on_a_console_at_volume_0(media):
+    pid = L.spawn("t.mute")
+    AUDIO.volume(0)
+    said = array("h")
+    _as(pid, lambda: moybyte.media.announce(str(BELL), volume=100))
+    assert _drive(lambda: N.pid() == 0, out=said) and not any(said)
 
 
 def test_the_media_keys_answer_the_stream_from_a_game_that_owns_the_keys(media, tmp_path):

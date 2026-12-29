@@ -1152,6 +1152,12 @@ def test_a_media_handle_plays_a_file_and_reads_what_plays(media):
     assert _kget(pid, h, "paused") == 1 and _kget(pid, h, "volume") == 40
     assert _kset(pid, h, "pause=0") == 0 and _kget(pid, h, "paused") == 0
     assert _kset(pid, h, "skip=next") == H.ABSENT                      # the list's end
+    assert _kset(pid, h, "announce=bell%5f2k5.mp3 volume=20") == 0     # over it, the list as it was
+    assert _kget(pid, h, "mine") == 1 and _kget(pid, h, "volume") == 40 and _ktext(pid, h)[3] == str(TONE)
+    assert _kset(pid, h, "announce=nope.mp3") == H.ABSENT
+    assert _kset(pid, h, "announce=/etc/hostname") == H.DENIED         # not one of its folders
+    assert _kset(pid, h, "announce=http://x/a.mp3") == H.DENIED        # media:url's
+    assert _kset(pid, h, "announce=a%2") == _kset(pid, h, "announce=") == H.BAD
     assert _kread(pid, h, 4) == H.FULL
     for bad in ("volume=101", "pause=2", "skip=up", "stop=0", "warp=1", "volume"):
         assert _kset(pid, h, bad) == H.BAD, bad

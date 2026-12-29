@@ -104,6 +104,17 @@ static uint32_t mp3_ms(const mp3_head_t *h, uint32_t body) {
     return (uint32_t)((uint64_t)h->frames * h->spf * 1000u / h->hz);
 }
 
+// Where the list was when an announcement interrupted it.
+typedef struct {
+    int entry;                      // to go on with, -1 none
+    uint32_t byte, dec;             // its place: the byte, the frames before it; NO_SEEK from its start
+    int live, endless, ever;
+    uint32_t head, size, used;
+    mp3_head_t x;
+    int x_seen, state;
+    uint32_t at_ms, len_ms;
+} place_t;
+
 typedef struct {
     uint32_t pid;                   // the service's own, spawned at its start
     int out_rate, out_ch;
@@ -127,6 +138,10 @@ typedef struct {
     char title[MOY_MEDIA_TEXT_MAX], station[MOY_MEDIA_TEXT_MAX];
     uint32_t text_gen;
     int list_played;                // an entry of this list decoded a frame
+    // AN ANNOUNCEMENT (moy_media.h): `entry` SAY names it, `back` what it interrupts
+    char say[MOY_MEDIA_SRC_MAX];
+    volatile int say_level;
+    place_t back;
     int page;                       // the page holds songs the VFS does not
     uint32_t face_gen;              // the armed generation the face feeds, 0 none
     uint32_t armed_at;              // the byte the armed generation starts at
@@ -207,6 +222,8 @@ typedef struct {
 
     // the pull's
     volatile int volume, paused, muted;
+    volatile uint32_t say_on, say_end;  // SAY_ON sounds, SAY_TAIL up to say_end of the ring
+    int32_t under;                  // what is cut of the mix it is added to, 0 none
     int32_t gain, ramp;
     int started;
     volatile uint32_t decoded, pulled, starved;
@@ -604,6 +621,14 @@ static int add_locked(media_t *m, const char *src, size_t sn, const char *title,
     return m->n++;
 }
 
+// Entry `e`'s source, or the announcement's (SAY); NULL for none. Under the lock.
+#define SAY MOY_MEDIA_ENTRIES
+enum { SAY_OFF = 0, SAY_ON, SAY_TAIL };
+
+static const char *src_of(const media_t *m, int e) {
+    return e == SAY ? m->say : e >= 0 && e < m->n ? m->pool + m->e_src[e] : NULL;
+}
+
 static int has_scheme(const char *s, size_t n) {
     for (size_t i = 0; i + 2 < n && s[i] != '/'; i++) {
         if (s[i] == ':' && s[i + 1] == '/' && s[i + 2] == '/') {
@@ -827,6 +852,78 @@ int moy_media_go(int i) {
     m->idle = 0;
     m->muted = 0;
     m->err = 0;
+    UNLOCK(m);
+    WAKE(m);
+    return 0;
+}
+
+static uint32_t url_len(const media_t *m);
+
+// Where the list goes on after an announcement: the entry it is on, from what
+// has been heard of it. A stream with no length goes on live, one no frame of
+// which was decoded from its start. Under the lock.
+static void place_locked(media_t *m) {
+    place_t *b = &m->back;
+    memset(b, 0, sizeof(*b));
+    b->entry = -1;
+    b->byte = NO_SEEK;
+    b->state = m->state;
+    if (m->stop || m->entry < 0 || m->entry >= m->n) {
+        return;
+    }
+    b->entry = m->entry;
+    if (m->gen != m->seen) {
+        if (m->seek_req != NO_SEEK) {   // a seek the task has not begun
+            b->byte = m->seek_req;
+            b->dec = m->seek_dec;
+        }
+    } else {
+        b->live = m->live;
+        b->endless = m->endless;
+        b->ever = m->ever;
+        uint32_t size = m->kind == MOY_MEDIA_URL ? url_len(m) : m->e_size;
+        uint32_t dec = m->e_dec, held = LOAD(&m->out_w) - LOAD(&m->out_r);
+        if (size > 0 && dec > held && m->e_used > 0) {
+            b->dec = dec - held;
+            b->byte = m->e_head + (uint32_t)((uint64_t)m->e_used * b->dec / dec);
+        }
+    }
+    b->head = m->e_head;
+    b->size = m->e_size;
+    b->x = m->x;
+    b->x_seen = m->x_seen;
+}
+
+int moy_media_announce(const char *src, int level) {
+    media_t *m = s_m;
+    if (m == NULL) {
+        return -MOY_MEDIA_EBADF;
+    }
+    size_t sn = strlen(src);
+    if (sn == 0 || sn >= MOY_MEDIA_SRC_MAX || moy_media_list_kind(NULL, src, NULL, 0) != 0) {
+        return -MOY_MEDIA_EINVAL;
+    }
+    int e = is_url(src) ? 0 : moy_media_stat(src);
+    if (e != 0) {
+        return -e;
+    }
+    moy_media_status_t st;
+    moy_media_status(&st);
+    LOCK(m);
+    if (m->entry != SAY) {              // one over another keeps the list's place
+        place_locked(m);
+        m->back.at_ms = st.at_ms;
+        m->back.len_ms = st.len_ms;
+    }
+    copy_text(src, m->say, sizeof(m->say));
+    m->say_level = level < 0 ? 0 : level > 100 ? 100 : level;
+    m->entry = SAY;
+    m->gen++;
+    m->soft = 0;
+    m->seek_req = NO_SEEK;
+    m->stop = 0;
+    m->idle = 0;
+    m->muted = 0;
     UNLOCK(m);
     WAKE(m);
     return 0;
@@ -1124,7 +1221,7 @@ static void set_text(media_t *m, char *dst, const char *s, size_t n) {
     char t[MOY_MEDIA_TEXT_MAX];
     to_utf8(s, n, t, sizeof(t));
     LOCK(m);
-    if (strcmp(dst, t) != 0) {
+    if (m->cur != SAY && strcmp(dst, t) != 0) {
         strcpy(dst, t);
         m->text_gen++;
     }
@@ -1283,6 +1380,11 @@ int moy_media_status(moy_media_status_t *st) {
     st->sram = m->sram;
     st->dec_us = LOAD(&m->dec_us);
     st->tries = m->tries;
+    st->saying = m->entry == SAY || m->cur == SAY || LOAD(&m->say_on) == SAY_TAIL;
+    if (st->saying) {                   // the list as it stands while it waits
+        st->entry = m->back.entry;
+        st->state = m->back.entry >= 0 ? m->back.state : m->state;
+    }
     uint32_t size = m->e_size;
     UNLOCK(m);
     uint32_t dec = m->e_dec, used = m->e_used;
@@ -1309,6 +1411,10 @@ int moy_media_status(moy_media_status_t *st) {
             }
         }
     }
+    if (st->saying) {
+        st->at_ms = m->back.at_ms;
+        st->len_ms = m->back.len_ms;
+    }
     st->in_bytes = LOAD(&m->in_w) - LOAD(&m->in_r);
     st->in_room = MOY_MEDIA_IN_BYTES - st->in_bytes;
     st->pcm_frames = LOAD(&m->out_w) - LOAD(&m->out_r);
@@ -1327,7 +1433,7 @@ int32_t moy_media_stamp(void) {
     h = h * 31u + (uint32_t)s.entry;
     h = h * 31u + (uint32_t)s.volume;
     h = h * 31u + (uint32_t)s.err;
-    h = h * 31u + (uint32_t)s.tries;
+    h = h * 31u + (uint32_t)s.tries * 2u + (uint32_t)s.saying;
     h = h * 31u + s.text_gen;
     h = h * 31u + s.at_ms / 1000u;
     h = h * 31u + s.len_ms / 1000u;
@@ -1396,6 +1502,7 @@ int moy_media_text(int which, char *out, size_t cap) {
     int n = 0;
     LOCK(m);
     int i = m->gen != m->seen ? m->entry : m->cur;     // a go() the task has not begun
+    i = i == SAY ? m->back.entry : i;
     if (which == MOY_MEDIA_T_TITLE) {
         n = copy_text(m->title, out, cap);
     } else if (which == MOY_MEDIA_T_STATION) {
@@ -1408,6 +1515,8 @@ int moy_media_text(int which, char *out, size_t cap) {
         n = copy_text(m->who, out, cap);
     } else if (which == MOY_MEDIA_T_LABEL) {
         n = copy_text(m->label, out, cap);
+    } else if (which == MOY_MEDIA_T_FEED) {
+        n = src_of(m, m->cur) != NULL ? copy_text(src_of(m, m->cur), out, cap) : 0;
     } else if (i >= 0 && i < m->n) {
         if (which == MOY_MEDIA_T_SRC) {
             n = copy_text(m->pool + m->e_src[i], out, cap);
@@ -1467,7 +1576,7 @@ static uint32_t clock_ms(void) {
 // Whether the entry that ended with `err` (0: its bytes ended) is opened
 // again, and the pause before it (moy_media.h, A STREAM'S LIFE).
 static int opens_again(media_t *m, int err) {
-    if (m->kind != MOY_MEDIA_URL || !m->live || !m->ever || m->refused
+    if (m->cur == SAY || m->kind != MOY_MEDIA_URL || !m->live || !m->ever || m->refused
         || (err == 0 && !m->endless)) {
         return 0;
     }
@@ -1494,14 +1603,20 @@ static void advance(media_t *m, int err) {
     conn_close(m);
     int again = opens_again(m, err);
     int whole = err == 0 && !m->endless;
-    if (!again && m->ever && ((m->lost_ms != 0 && !whole) || m->refused)) {
+    if (!again && m->cur != SAY && m->ever && ((m->lost_ms != 0 && !whole) || m->refused)) {
         m->lost = 1;
         err = err != 0 ? err : MOY_MEDIA_ECONNRESET;
     }
     m->err = err;
     m->reopen = again;
     LOCK(m);
-    if (m->gen == m->seen && !m->stop) {
+    if (m->gen == m->seen && !m->stop && m->cur == SAY) {
+        m->entry = m->back.entry;
+        m->seek_req = m->back.byte;
+        m->seek_dec = m->back.dec;
+        m->gen++;
+        m->soft = 1;
+    } else if (m->gen == m->seen && !m->stop) {
         m->entry = again ? m->cur : m->cur + 1;
         m->gen++;
         m->soft = 1;
@@ -1523,12 +1638,23 @@ static void begin(media_t *m) {
     m->fed_end = 0;
     m->fed_err = 0;
     STORE(&m->in_r, LOAD(&m->in_w));
-    int kind = e >= 0 && e < m->n ? (is_url(m->pool + m->e_src[e]) ? MOY_MEDIA_URL : MOY_MEDIA_FILE) : 0;
-    if (kind != MOY_MEDIA_FILE) {
-        seek = NO_SEEK;
+    const char *src = src_of(m, e);
+    int kind = src == NULL ? 0 : is_url(src) ? MOY_MEDIA_URL : MOY_MEDIA_FILE;
+    int back = m->cur == SAY && soft && e == m->back.entry;    // the announcement over
+    int again = e == SAY || back || (e == m->cur && (soft || seek != NO_SEEK));
+    if (e == SAY) {
+        m->say_on = SAY_ON;
+    } else if (m->cur == SAY) {
+        m->say_end = m->out_w;
+        STORE(&m->say_on, soft ? SAY_TAIL : SAY_OFF);
     }
-    int again = e == m->cur && (soft || seek != NO_SEEK);
     m->cur = e;
+    if (back && seek != NO_SEEK) {
+        m->e_size = m->back.size;
+        m->e_head = m->back.head;
+        m->x = m->back.x;
+        m->x_seen = m->back.x_seen;
+    }
     if (seek != NO_SEEK) {
         m->e_dec = m->seek_dec;
         m->e_used = seek > m->e_head ? seek - m->e_head : 0;
@@ -1545,7 +1671,7 @@ static void begin(media_t *m) {
     if (kind == MOY_MEDIA_FILE || (kind == MOY_MEDIA_URL && !MOY_MEDIA_CLIENT)) {
         m->armed = m->seen;
     }
-    if (e < 0) {
+    if (e < 0 && !back) {
         m->state = MOY_MEDIA_IDLE;
     } else if (kind == 0) {
         m->state = m->list_played && !m->lost ? MOY_MEDIA_ENDED : MOY_MEDIA_FAILED;
@@ -1571,6 +1697,11 @@ static void begin(media_t *m) {
         if (!soft) {
             m->lost = 0;
         }
+    }
+    if (back) {
+        m->live = m->back.live;         // a station that will not open again is a lost one
+        m->endless = m->back.endless;
+        m->ever = m->back.ever;
     }
     m->reopen = 0;
     m->refused = 0;
@@ -1656,19 +1787,25 @@ static int open_url(media_t *m) {
         return 1;
     }
     LOCK(m);
-    copy_text(m->pool + m->e_src[m->cur], m->url, sizeof(m->url));
+    copy_text(src_of(m, m->cur), m->url, sizeof(m->url));
     UNLOCK(m);
     int status = 0;
     uint32_t clen = 0;
-    int h = moy_httpc_open_ex(m->url, MOY_MEDIA_AGENT, MOY_HTTPC_MEDIA | MOY_HTTPC_ICY,
-                              &status, &clen);
+    uint32_t at = m->armed_at;          // where an announcement interrupted it
+    int h = moy_httpc_open_from(m->url, MOY_MEDIA_AGENT, MOY_HTTPC_MEDIA | MOY_HTTPC_ICY, at,
+                                &status, &clen);
     if (h < 0) {
         advance(m, -h);
         return 1;
     }
     m->h = h;
-    m->clen = clen;
-    if (status != 200) {
+    if (at > 0 && status == 200) {      // whole again: from its start
+        at = m->armed_at = 0;
+        m->e_dec = m->e_used = m->e_head = 0;
+        m->x_seen = m->head_seen = 0;
+    }
+    m->clen = clen > 0 ? at + clen : 0;
+    if (status != (at > 0 ? 206 : 200)) {
         m->refused = status >= 400 && status < 500 && status != 408 && status != 429;
         advance(m, 5);                  // EIO: no stream behind it
         return 1;
@@ -1865,9 +2002,11 @@ static int decode_one(media_t *m) {
             char title[MOY_MEDIA_TEXT_MAX], artist[MOY_MEDIA_TEXT_MAX];
             moy_media_id3(w, m->win_n, title, artist, sizeof(title));
             LOCK(m);
-            memcpy(m->song, title, sizeof(title));
-            memcpy(m->artist, artist, sizeof(artist));
-            m->text_gen++;
+            if (m->cur != SAY) {
+                memcpy(m->song, title, sizeof(title));
+                memcpy(m->artist, artist, sizeof(artist));
+                m->text_gen++;
+            }
             UNLOCK(m);
             m->skip = total;
             m->e_head = total;
@@ -2038,8 +2177,8 @@ static void file_pump(media_t *m) {
     uint32_t at = m->armed_at;
     int page = m->page;
     if (gen != m->f_gen && ours) {
-        if (m->cur >= 0 && m->cur < m->n) {
-            copy_text(m->pool + m->e_src[m->cur], m->path, sizeof(m->path));
+        if (src_of(m, m->cur) != NULL) {
+            copy_text(src_of(m, m->cur), m->path, sizeof(m->path));
         } else {
             ours = 0;
         }
@@ -2668,6 +2807,24 @@ static bool end_check(media_t *m) {
 
 // -- the pull ------------------------------------------------------------------------------
 
+// What it is added to, the cart's sound, lowered while an announcement
+// sounds and brought back after it, both on the ramp.
+static void under(media_t *m, int16_t *out, int n, bool on) {
+    int32_t to = on ? 32767 - MOY_MEDIA_DUCK_Q15 : 0, cut = m->under;
+    if (cut == 0 && to == 0) {
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        cut = cut < to ? (cut + m->ramp < to ? cut + m->ramp : to)
+                       : (cut - m->ramp > to ? cut - m->ramp : to);
+        for (int c = 0; c < m->out_ch; c++) {
+            int16_t *p = &out[i * m->out_ch + c];
+            *p = (int16_t)((*p * (32767 - cut)) >> 15);
+        }
+    }
+    m->under = cut;
+}
+
 void moy_media_mix(int16_t *out, int n, int console, int duck) {
     media_t *m = s_m;
     if (m == NULL) {
@@ -2679,12 +2836,19 @@ void moy_media_mix(int16_t *out, int n, int console, int duck) {
         STORE(&m->out_r, LOAD(&m->flush_at));
         m->started = 0;
     }
-    if (m->paused || m->muted) {
+    uint32_t say = LOAD(&m->say_on);
+    if (say == SAY_TAIL && (int32_t)(m->out_r - m->say_end) >= 0) {
+        __atomic_compare_exchange_n(&m->say_on, &say, SAY_OFF, false, __ATOMIC_ACQ_REL,
+                                    __ATOMIC_RELAXED);
+        say = SAY_OFF;
+    }
+    under(m, out, n, say != SAY_OFF && !m->muted && m->out_r != LOAD(&m->out_w));
+    if ((m->paused && say == SAY_OFF) || m->muted) {
         return;
     }
-    int32_t target = m->volume * 32767 / 100;
+    int32_t target = (say != SAY_OFF ? m->say_level : m->volume) * 32767 / 100;
     target = target * (console < 0 ? 0 : console > 7 ? 7 : console) / 7;
-    if (duck) {
+    if (duck && say == SAY_OFF) {
         target = (target * MOY_MEDIA_DUCK_Q15) >> 15;
     }
     const int32_t ramp = m->ramp;       // about 23 ms from silence to full

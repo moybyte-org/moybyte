@@ -121,6 +121,7 @@ static const call_t socket_CALLS[] = {
 #if __has_include("moy_media.h")
 static const call_t media_CALLS[] = {
     { "play", 'W', "%T", NULL, NULL },
+    { "announce", 'S', "announce=%e volume=%i{-1}", NULL, NULL },
     { "pause", 'P', "pause=1", NULL, NULL },
     { "resume", 'P', "pause=0", NULL, NULL },
     { "stop", 'S', "stop=1", NULL, NULL },

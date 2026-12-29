@@ -186,6 +186,9 @@
 //            started), BAD for https where nothing verifies it (moy_media_tls),
 //            FULL where THE SHARES' MEDIA row is; a play that takes over
 //            another process's list tells the person (moy_media_tell). set
+//            announce=<src, %xx a byte the word cannot hold> volume=0..100, a
+//            sound over what plays (moy_media_announce) under a write's rules,
+//            the music's level unless said; or
 //            volume=0..100 pause=1|0 seek=<seconds> skip=next|prev stop=1,
 //            applied in that order (every word checked first; ABSENT with no
 //            stream but for a stop, which then does nothing, for a seek a

@@ -578,6 +578,14 @@ MOYBYTE_WEAK int32_t moy_media_play(const char *src) {
     int32_t r = moybyte_dev(8, "media", "");
     return r < 0 ? r : MOYBYTE_DEV_RC(moy_dev_write(moybyte_dev_h[8], src, (uint32_t)__builtin_strlen(src)));
 }
+MOYBYTE_WEAK int32_t moy_media_announce(const char *src, int32_t volume) {
+    moybyte_words_t w = { .n = 0 };
+    moybyte_word(&w, "announce=");
+    moybyte_word_s(&w, src, 1);
+    moybyte_word(&w, " volume=");
+    moybyte_word_i(&w, volume);
+    return moybyte_dev_words(8, "media", "", &w);
+}
 MOYBYTE_WEAK int32_t moy_media_pause(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "pause=1");

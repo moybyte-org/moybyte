@@ -35,6 +35,11 @@ docs/api_reference.md has its calls. What it leaves to this file:
                      `tries` while "opening": how many times a stream that
                      played and was lost has been asked for again, 0 for a
                      first connection
+                     `saying` while an announcement sounds
+  announce(src, volume=None)
+                     a file or a URL sounds once over what plays
+                     (moy_media.h, AN ANNOUNCEMENT), play()'s permissions
+                     and refusals; at the music's level, or `volume`
   last() -> dict | None  state ("idle" stopped, "ended", "failed"), err, pid,
                      client
   listen(fn)         the console's own, below
@@ -117,7 +122,7 @@ _HOST = _N is not None and hasattr(_N, "PART")
 _STEP = _N is not None and getattr(_N, "TASK", 1) == 0     # no task: the C's job runs the loop
 (_STATE, _PAUSED, _PID, _GEN, _ENTRY, _ENTRIES, _KIND, _ARMED, _RATE, _CH, _KBPS,
  _VOL, _INB, _INR, _PCM, _DEC, _PLAYED, _STARVED, _ERR, _TGEN, _IDLE, _AT_MS,
- _LEN_MS, _FEED_AT, _CLIENT, _SRAM, _DEC_US, _TRIES) = range(28)
+ _LEN_MS, _FEED_AT, _CLIENT, _SRAM, _DEC_US, _TRIES, _SAYING) = range(29)
 
 # The run the face follows and what the face's wake holds for it.
 _s = {"pid": 0, "wake": None, "every": 0, "file": None, "gen": 0, "eof": False,
@@ -435,7 +440,7 @@ def _feed(gen, room, at):
         _s["sized"] = False
         _s["fed"] = False
         net = _net()
-        src = _N.text(_N.T_SRC)
+        src = _N.text(_N.T_FEED)
         if net is None or not (_is_url(src) or net.holds(src)):
             _s["eof"] = True
             _N.feed_fail(gen, ENOENT)
@@ -567,6 +572,33 @@ def play(src, allow=None, label=None, then=()):
         _tell()
 
 
+def announce(src, volume=None):
+    """`src`, a file or a URL, sounds once over what plays, the cart's sound
+    down under it; the music goes on where it was. `volume` 0 to 100, else
+    the music's level."""
+    src = str(src)
+    url = _is_url(src)
+    _need(("media:url", "http") if url else ("media",))
+    if url and src[:8].lower() == "https://" and not tls():
+        raise OSError(EPROTONOSUPPORT, "https is refused")
+    new = not _live()
+    if new:
+        _D.check(_N.open(_rate()))
+        _live()
+    src = _abs(src)
+    n = _N.announce(src, _N.status()[_VOL] if volume is None else int(volume))
+    if n < 0:
+        if new:
+            _N.stop()
+            _settle()
+        raise OSError(-n, src)
+    if url:
+        _hold()
+    if _STEP:
+        _N.run()
+    _watch()
+
+
 def stop():
     if _client() is None:
         return
@@ -650,6 +682,7 @@ def now():
         "at": st[_AT_MS] // 1000 if fed else 0, "len": st[_LEN_MS] // 1000 if fed else 0,
         "sram": st[_SRAM], "dec_us": st[_DEC_US],
         "decoded": st[_DEC], "pulled": st[_PLAYED], "starved": st[_STARVED],
+        "saying": bool(st[_SAYING]),
         "tries": st[_TRIES] if STATES[st[_STATE]] == "opening" else 0,
     }
 

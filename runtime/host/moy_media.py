@@ -32,11 +32,11 @@ PART = native_build.Part("media", ("moy_media.h", "moy_media.c", "moy_mp3.c", "m
 IDLE, OPENING, PLAYING, ENDED, FAILED = range(5)
 TASK = 0                                # no task: the frame's job runs the loop
 URL, FEED, FILE = 1, 2, 3
-T_SRC, T_TITLE, T_STATION, T_ENTRY, T_SONG, T_ARTIST, T_WHO, T_LABEL = range(8)
+T_SRC, T_TITLE, T_STATION, T_ENTRY, T_SONG, T_ARTIST, T_WHO, T_LABEL, T_FEED = range(9)
 FIELDS = ("state", "paused", "pid", "gen", "entry", "entries", "kind", "armed", "rate",
           "channels", "kbps", "volume", "in_bytes", "in_room", "pcm_frames", "decoded",
           "played", "starved", "err", "text_gen", "idle", "at_ms", "len_ms", "feed_at", "client",
-          "sram", "dec_us", "tries")
+          "sram", "dec_us", "tries", "saying")
 
 _U32, _I, _P, _SZ = ctypes.c_uint32, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t
 
@@ -50,6 +50,7 @@ _SIGS = (
     ("moy_media_last", [ctypes.POINTER(_End)], None),
     ("moy_media_take", [_U32, ctypes.c_char_p, ctypes.c_char_p], _U32),
     ("moy_media_play", [ctypes.c_char_p, _I], _I),
+    ("moy_media_announce", [ctypes.c_char_p, _I], _I),
     ("moy_media_page", [_I], _I),
     ("moy_media_seek", [_U32], _I),
     ("moy_media_pump", [], None),
@@ -132,6 +133,10 @@ def take(client, who=None, label=None):
 
 def play(src, held=False):
     return _lib().moy_media_play(_b(src), 1 if held else 0)
+
+
+def announce(src, level):
+    return _lib().moy_media_announce(_b(src), level)
 
 
 def page(on):
