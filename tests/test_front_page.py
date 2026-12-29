@@ -253,16 +253,20 @@ SVC = "import moybyte\nmoybyte.every(20, lambda: None)\n"
 
 
 @pytest.mark.parametrize("why", ["starts", "kids"])
-def test_the_front_pages_own_service_is_left_off_when_it_is_what_crashes(board, why):
+@pytest.mark.parametrize("roles", [("service", "service"), ("service", "app"), ("app", "app")])
+def test_the_front_pages_own_service_is_left_off_when_it_is_what_crashes(board, why, roles):
     """An app that is the front page and has a service of its own: the board
-    goes down in the service, before or after the page is up."""
+    goes down in the service. The kernel names it by the app's id, as the app
+    while that is in front."""
     _app(board.root, WALLBOARD, GOOD, entries={"service": "svc.py"}, permissions=["autostart"])
     (board.root / (WALLBOARD + ".moy") / "svc.py").write_text(SVC)
     board.pick(WALLBOARD)
     before = (lambda ws: ws.toggles.set_kids_desk(True)) if why == "kids" else None
     ws = board(before=before)
     assert _serves(board), "it runs"
-    for n in (1, 2):
-        board.kernel.crashed("service", WALLBOARD)
+    for role in roles:
+        board.kernel.crashed(role, WALLBOARD)
         ws = board(before=before)
     assert not _serves(board), "off after the second crash"
+    if why == "starts":
+        assert ws.front_page.picked() is None and ws.system.get("autorun_guard") is None
