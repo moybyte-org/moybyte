@@ -63,6 +63,7 @@
 #include "moy_text.h"
 #include "moy_backdrop.h"
 #include "moy_table.h"
+#include "moy_stamp.h"
 #include "moy_swarm.h"
 #include "moy_shape.h"
 #include "moy_path.h"
@@ -168,19 +169,21 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_backdrop_obj, 13, 13, moy_gfx
 // 256 colours as 0xFFRRGGBB words (moy_table.h).
 static mp_obj_t moy_gfx_table(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
-    mp_buffer_info_t out, lights, mix, tints, moves;
+    mp_buffer_info_t out, lights, mix, tints, moves, lamps;
     mp_get_buffer_raise(a[0], &out, MP_BUFFER_WRITE);
     mp_get_buffer_raise(a[1], &lights, MP_BUFFER_READ);
     mp_get_buffer_raise(a[2], &mix, MP_BUFFER_READ);
     mp_get_buffer_raise(a[3], &tints, MP_BUFFER_READ);
-    mp_get_buffer_raise(a[4], &moves, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[4], &lamps, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[5], &moves, MP_BUFFER_READ);
     return mp_obj_new_bool(out.len >= 1024
                            && mg_table(out.buf, lights.buf, lights.len, mix.buf,
                                        (int)(mix.len / 4), tints.buf,
-                                       (int)(tints.len / (2 * MOY_TABLE_TINT)), moves.buf,
+                                       (int)(tints.len / (2 * MOY_TABLE_TINT)), lamps.buf,
+                                       (int)(lamps.len / (2 * MOY_TABLE_LAMP)), moves.buf,
                                        (int)(moves.len / (2 * MOY_TABLE_MOVE))) == 0);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_table_obj, 5, 5, moy_gfx_table);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_table_obj, 6, 6, moy_gfx_table);
 
 // spin(moves, spins, dt) -> whether they turned: table()'s `moves`, dt seconds
 // on (moy_table.h).
@@ -280,9 +283,47 @@ static mp_obj_t moy_gfx_swarm_step(size_t n_args, const mp_obj_t *a) {
     }
     return MP_OBJ_NEW_SMALL_INT(mg_swarm_step(mem.buf, pix.buf, glow.buf, art.buf, stride, inks.buf,
                                               nums.buf, mp_obj_get_float_to_f(a[8]), spots.buf,
-                                              (int)(spots.len / (2 * MOY_SWARM_SPOT))));
+                                              (int)(spots.len / (2 * MOY_STAMP_SPOT))));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_swarm_step_obj, 10, 10, moy_gfx_swarm_step);
+
+// sprites() -> the bytes `mem` holds; sprites(mem) empties it, for a new
+// picture; sprites(mem, pix, geo, sheet, sw, sh, list, n, looks, anew, spots)
+// -> how many places changed (moy_stamp.h's mg_sprites, whose -1 and -2 it
+// answers too, and -3 for a sprite outside its sheet). `geo`: int16 each, the
+// buffer's width and height, the picture's scale, ox, oy, width and height.
+static mp_obj_t moy_gfx_sprites(size_t n_args, const mp_obj_t *a) {
+    if (n_args == 0) {
+        return MP_OBJ_NEW_SMALL_INT(mg_sprites_bytes());
+    }
+    mp_buffer_info_t mem, pix, geo, sheet, list, looks, spots;
+    mp_get_buffer_raise(a[0], &mem, MP_BUFFER_RW);
+    if (mem.len < mg_sprites_bytes() || ((uintptr_t)mem.buf & 7) != 0 || (n_args > 1 && n_args < 11)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("sprites"));
+    }
+    if (n_args == 1) {
+        memset(mem.buf, 0, mg_sprites_bytes());
+        return MP_OBJ_NEW_SMALL_INT(0);
+    }
+    mp_get_buffer_raise(a[1], &pix, MP_BUFFER_RW);
+    mp_get_buffer_raise(a[2], &geo, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[3], &sheet, MP_BUFFER_READ);
+    int sw = mp_obj_get_int(a[4]), sh = mp_obj_get_int(a[5]), n = mp_obj_get_int(a[7]);
+    mp_get_buffer_raise(a[6], &list, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[8], &looks, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[10], &spots, MP_BUFFER_WRITE);
+    const int16_t *g = geo.buf;
+    moy_stamp_pic_t pic;
+    if (geo.len < 14 || n < 0 || n > MOY_SPRITES_MOST || list.len < (size_t)n * 2 * MOY_SPRITE
+        || looks.len < MOY_SPRITES_LOOKS * 16 || sw < 1 || sh < 1 || sheet.len < (size_t)sw * (size_t)sh
+        || !mg_stamp_pic(&pic, pix.buf, pix.len, g)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("sprites"));
+    }
+    return MP_OBJ_NEW_SMALL_INT(mg_sprites(mem.buf, &pic, sheet.buf, sw, sh, list.buf, n, looks.buf,
+                                           mp_obj_is_true(a[9]), spots.buf,
+                                           (int)(spots.len / (2 * MOY_STAMP_SPOT))));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sprites_obj, 0, 11, moy_gfx_sprites);
 
 // spots(rows, plan, n, spots, m, scale) -> how many strokes: each of the m places,
 // `scale` times as large, cut by each of the plan's n strokes it meets
@@ -295,7 +336,7 @@ static mp_obj_t moy_gfx_spots(size_t n_args, const mp_obj_t *a) {
     int n = mp_obj_get_int(a[2]), m = mp_obj_get_int(a[4]);
     mp_get_buffer_raise(a[3], &spots, MP_BUFFER_READ);
     if (n < 0 || m < 0 || plan.len / (2 * MOY_TABLE_STROKE) < (size_t)n
-        || spots.len / (2 * MOY_SWARM_SPOT) < (size_t)m) {
+        || spots.len / (2 * MOY_STAMP_SPOT) < (size_t)m) {
         mp_raise_ValueError(MP_ERROR_TEXT("spots"));
     }
     return MP_OBJ_NEW_SMALL_INT(mg_spots(rows.buf, (int)(rows.len / (2 * MOY_TABLE_STROKE)), plan.buf,
@@ -2690,6 +2731,7 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_strokes), MP_ROM_PTR(&moy_gfx_strokes_obj) },
     { MP_ROM_QSTR(MP_QSTR_swarm_start), MP_ROM_PTR(&moy_gfx_swarm_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_swarm_step), MP_ROM_PTR(&moy_gfx_swarm_step_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sprites), MP_ROM_PTR(&moy_gfx_sprites_obj) },
     { MP_ROM_QSTR(MP_QSTR_spots), MP_ROM_PTR(&moy_gfx_spots_obj) },
     { MP_ROM_QSTR(MP_QSTR_plane_take), MP_ROM_PTR(&moy_gfx_plane_take_obj) },
     #endif

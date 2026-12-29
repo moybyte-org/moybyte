@@ -203,7 +203,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `type` | `game` (the default), `app`, `service` or `command` | §3, §7, §10 |
 | `permissions` | what the app may reach: §6's names | §6 |
 | `required` | permissions it cannot run without: absent, its launch is refused by name | §6 |
-| `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise | §3 |
+| `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise. In a picture wallpaper that moves: its code draws sprites over the picture | §3; `docs/theme_and_shell_2026-11.md` §3.9 |
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |

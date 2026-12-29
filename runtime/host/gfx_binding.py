@@ -64,7 +64,7 @@ _LIBMOY = ("moy.h", "moy_pixel.h", "moy_canvas.c", "moy_sprite.c", "moy_data.c",
            "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
            "moy_text.h", "moy_text.c",
            "moy_backdrop.h", "moy_backdrop.c", "moy_table.h", "moy_table.c",
-           "moy_swarm.h", "moy_swarm.c", "moy_shape.h", "moy_shape.c",
+           "moy_stamp.h", "moy_stamp.c", "moy_swarm.h", "moy_swarm.c", "moy_shape.h", "moy_shape.c",
            "moy_path.h", "moy_path.c", "moy_path_faces.h", "moy_scr.h", "moy_scr.c")
 
 # ...and where to find them. One tuple rather than a literal at the call site,
@@ -97,13 +97,16 @@ _SIGS = (
                      _I, _I, _I, _I], _I),
     ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _I, _I, _I, _I], _I),
     ("mg_drawing_moved", [_P, _Z, _P, _Z, _I, _I, _P], _I),
-    ("mg_table", [_P, _P, _Z, _P, _I, _P, _I, _P, _I], _I),
+    ("mg_table", [_P, _P, _Z, _P, _I, _P, _I, _P, _I, _P, _I], _I),
     ("mg_spin", [_P, _P, _I, ctypes.c_float], _I),
     ("mg_strokes_ok", [_P, _I, _I, _I, _P, _P, _P], _I),
     ("mg_stroke", [_P, _I, _P, _P, _P, _P, _P], None),
     ("mg_swarm_bytes", [], _Z),
     ("mg_swarm_start", [_P, _I, _I, _I, _P, ctypes.c_uint32], _I),
     ("mg_swarm_step", [_P, _P, _P, _P, _I, _P, _P, ctypes.c_float, _P, _I], _I),
+    ("mg_sprites_bytes", [], _Z),
+    ("mg_stamp_pic", [_P, _P, _Z, _P], _I),
+    ("mg_sprites", [_P, _P, _P, _I, _I, _P, _I, _P, _I, _P, _I], _I),
     ("mg_spots", [_P, _I, _P, _I, _P, _I, _I], _I),
     ("mg_plane_take", [_P, _P, _P, _I, _I, _I, _I, _I, _I, _I], None),
     ("mg_fill_spans", [_P, _Z, _I, _P, _I, _I, _I, _I, _P,
@@ -320,16 +323,18 @@ def _plane(p):
     return _Plane(ctypes.addressof(arr), *(int(v) for v in p[1:5])), arr
 
 
-def table(words, lights, mix, tints, moves):
+def table(words, lights, mix, tints, lamps, moves):
     """A moving picture's 256 colours (native/moy_gfx/moy_table.h)."""
     out, n = _bytes_at(words)
     a, an = _bytes_at(lights)
     b, bn = _bytes_at(mix)
     t, tn = _bytes_at(tints) if len(tints) else (None, 0)
+    p, pn = _bytes_at(lamps) if len(lamps) else (None, 0)
     c, cn = _bytes_at(moves)
     return n >= 1024 and _lib().mg_table(ctypes.cast(out, _P), ctypes.cast(a, _P), an,
                                          ctypes.cast(b, _P), bn // 4,
                                          None if t is None else ctypes.cast(t, _P), tn // 12,
+                                         None if p is None else ctypes.cast(p, _P), pn // 8,
                                          ctypes.cast(c, _P), cn // 8) == 0
 
 
@@ -386,6 +391,29 @@ def swarm_step(mem, pix, size, glow, art, stride, inks, nums, dt, spots):
         raise ValueError("swarm")
     m, p, g, a, i, n, s = (ctypes.cast(b[0], _P) for b in bufs)
     return lib.mg_swarm_step(m, p, g, a, int(stride), i, n, float(dt), s, bufs[6][1] // 8)
+
+
+def sprites(mem=None, *a):
+    """A cart's sprites laid into its picture (native/moy_gfx/moy_stamp.h):
+    with no arguments the bytes `mem` holds, with `mem` alone it is emptied."""
+    lib = _lib()
+    if mem is None:
+        return lib.mg_sprites_bytes()
+    m, mn = _bytes_at(mem)
+    if mn < lib.mg_sprites_bytes():
+        raise ValueError("sprites")
+    if not a:
+        ctypes.memset(ctypes.cast(m, _P), 0, lib.mg_sprites_bytes())
+        return 0
+    pix, geo, sheet, sw, sh, rows, n, looks, anew, places = a
+    (p, pn), (g, gn), (t, tn), (r, rn), (k, kn), (s, sn) = [
+        _bytes_at(b) for b in (pix, geo, sheet, rows, looks, places)]
+    pic = ctypes.create_string_buffer(64)
+    if gn < 14 or not 0 <= n <= 64 or rn < 22 * n or kn < 512 or sw < 1 or sh < 1 or tn < sw * sh \
+            or not lib.mg_stamp_pic(pic, ctypes.cast(p, _P), pn, ctypes.cast(g, _P)):
+        raise ValueError("sprites")
+    return lib.mg_sprites(ctypes.cast(m, _P), pic, ctypes.cast(t, _P), int(sw), int(sh), ctypes.cast(r, _P),
+                          int(n), ctypes.cast(k, _P), int(bool(anew)), ctypes.cast(s, _P), sn // 8)
 
 
 def spots(rows, plan, n, places, m, scale):

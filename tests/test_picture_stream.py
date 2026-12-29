@@ -365,6 +365,20 @@ def test_a_glass_takes_its_own_size_else_the_next_larger_else_the_largest():
     assert pick_picture(sizes, 330, 100) == "m"
 
 
+def test_whole_squares_cover_where_they_lose_less_than_one():
+    """A picture a little too large for its scale keeps square pixels, and is picked for that; one
+    that lies goes on a screen that lies."""
+    sizes = picture_sizes({"342x200": "side", "320x200": "wide", "200x342": "up", "200x320": "tall"})
+    want = {(1024, 600): "side", (600, 1024): "up", (1280, 800): "wide", (800, 1280): "tall",
+            (320, 240): "side", (480, 320): "side", (320, 480): "up"}
+    assert {wh: pick_picture(sizes, *wh) for wh in want} == want
+    pix = _art(342, 200)
+    ok, got = _both(_blob(342, 200, pix), 1024, 600)
+    assert ok and bytes(got) == bytes(cover_indices(pix, 342, 200, 1024, 600))
+    for y in (0, 299, 599):
+        assert bytes(got[y * 1024:][:1024]) == bytes(pix[y // 3 * 342 + (x + 1) // 3] for x in range(1024))
+
+
 def _picture_cart(root, pictures, images):
     d = os.path.join(root, "local.pics.moy")
     os.makedirs(os.path.join(d, "images"))

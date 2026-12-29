@@ -242,71 +242,38 @@ static int fly(swarm_t *s, light_t *f, float top, float slow) {
 #define SEEN(size, level) (uint8_t)((size) * 2 + (level))     // level 1 dim, 2 bright
 #define SIZE_OF(seen) (((seen) - 1) / 2)
 
-static void block(const swarm_t *s, uint8_t *pix, int x, int y, uint8_t c) {
-    int sc = s->scale, pitch = s->w * sc;
-    uint8_t *to = pix + (size_t)y * sc * pitch + (size_t)x * sc;
-    for (int j = 0; j < sc; j++, to += pitch) {
-        for (int i = 0; i < sc; i++) {
-            to[i] = c;
-        }
+static moy_stamp_pic_t picture(const swarm_t *s, uint8_t *pix) {
+    return (moy_stamp_pic_t){pix, s->w * s->scale, s->h * s->scale, s->scale, 0, 0, s->w, s->h};
+}
+
+static void put_back(const moy_stamp_pic_t *p, const light_t *f) {
+    if (f->seen != 0) {
+        int z = SIZE_OF(f->seen), n = SIZES[z].side;
+        mg_stamp_back(p, f->seen_x - SIZES[z].mid, f->seen_y - SIZES[z].mid, n, n, f->under);
     }
 }
 
-static void put_back(const swarm_t *s, uint8_t *pix, const light_t *f) {
+static void put(const moy_stamp_pic_t *p, const uint8_t *glow, light_t *f) {
     if (f->seen == 0) {
         return;
     }
-    int z = SIZE_OF(f->seen), n = SIZES[z].side, x0 = f->seen_x - SIZES[z].mid,
-        y0 = f->seen_y - SIZES[z].mid;
-    for (int j = 0; j < n; j++) {
-        for (int i = 0; i < n; i++) {
-            int x = x0 + i, y = y0 + j;
-            if (SIZES[z].level[j * n + i] && x >= 0 && y >= 0 && x < s->w && y < s->h) {
-                block(s, pix, x, y, f->under[j * n + i]);
-            }
+    int z = SIZE_OF(f->seen), n = SIZES[z].side;
+    uint8_t dim[SIDE * SIDE];
+    const uint8_t *level = SIZES[z].level;
+    if (f->seen & 1) {
+        for (int i = 0; i < n * n; i++) {
+            dim[i] = DIM[level[i]];
         }
+        level = dim;
     }
-}
-
-static void put(const swarm_t *s, uint8_t *pix, const uint8_t *glow, light_t *f) {
-    if (f->seen == 0) {
-        return;
-    }
-    int z = SIZE_OF(f->seen), dim = f->seen & 1, n = SIZES[z].side, x0 = f->seen_x - SIZES[z].mid,
-        y0 = f->seen_y - SIZES[z].mid, sc = s->scale;
-    size_t pitch = (size_t)s->w * sc;
-    for (int j = 0; j < n; j++) {
-        for (int i = 0; i < n; i++) {
-            int x = x0 + i, y = y0 + j, l = SIZES[z].level[j * n + i];
-            if (l == 0 || x < 0 || y < 0 || x >= s->w || y >= s->h) {
-                continue;
-            }
-            l = dim ? DIM[l] : l;
-            uint8_t was = pix[(size_t)y * sc * pitch + (size_t)x * sc];
-            f->under[j * n + i] = was;
-            block(s, pix, x, y, glow[(f->seen_ink * 4 + l - 1) * 256 + was]);
-        }
-    }
-}
-
-static int spot(const swarm_t *s, int16_t *to, int x0, int y0, int x1, int y1) {
-    x0 = x0 > 0 ? x0 : 0;
-    y0 = y0 > 0 ? y0 : 0;
-    x1 = x1 < s->w ? x1 : s->w;
-    y1 = y1 < s->h ? y1 : s->h;
-    if (x1 <= x0 || y1 <= y0) {
-        return 0;
-    }
-    to[0] = (int16_t)x0;
-    to[1] = (int16_t)y0;
-    to[2] = (int16_t)(x1 - x0);
-    to[3] = (int16_t)(y1 - y0);
-    return 1;
+    moy_stamp_t one = {level, n, n, n, 1, 0, -1, 0, NULL, glow + f->seen_ink * 4 * 256};
+    mg_stamp_put(p, &one, f->seen_x - SIZES[z].mid, f->seen_y - SIZES[z].mid, f->under);
 }
 
 int mg_swarm_step(void *mem, uint8_t *pix, const uint8_t *glow, const uint8_t *art, int stride,
                   const uint8_t *inks, const int16_t *nums, float dt, int16_t *spots, int cap) {
     swarm_t *s = mem;
+    const moy_stamp_pic_t pic = picture(s, pix);
     int many = nums[MOY_SWARM_MANY], was = s->many, moved = 0;
     many = many < 1 ? 1 : many > MOY_SWARM_MOST ? MOY_SWARM_MOST : many;
     float slow = dt / PIC_S;
@@ -316,7 +283,7 @@ int mg_swarm_step(void *mem, uint8_t *pix, const uint8_t *glow, const uint8_t *a
     // everything put back, the last first: where two lie on each other, the
     // first of them covers the picture
     for (int i = was - 1; i >= 0; i--) {
-        put_back(s, pix, &s->all[i]);
+        put_back(&pic, &s->all[i]);
     }
     int n = 0, full = 0;
     for (int i = many; i < was; i++) {      // (a light that is gone leaves its place)
@@ -324,7 +291,7 @@ int mg_swarm_step(void *mem, uint8_t *pix, const uint8_t *glow, const uint8_t *a
         if (f->seen) {
             int z = SIZE_OF(f->seen), x = f->seen_x - SIZES[z].mid, y = f->seen_y - SIZES[z].mid;
             full |= n >= cap;
-            n += !full && spot(s, spots + n * MOY_SWARM_SPOT, x, y, x + SIZES[z].side, y + SIZES[z].side);
+            n += !full && mg_stamp_spot(&pic, spots + n * MOY_STAMP_SPOT, x, y, x + SIZES[z].side, y + SIZES[z].side);
         }
     }
     for (int i = was; i < many; i++) {
@@ -402,14 +369,14 @@ int mg_swarm_step(void *mem, uint8_t *pix, const uint8_t *glow, const uint8_t *a
             }
             for (int j = 0; j < k; j++) {
                 full |= n >= cap;
-                n += !full && spot(s, spots + n * MOY_SWARM_SPOT, o[j][0], o[j][1], o[j][2], o[j][3]);
+                n += !full && mg_stamp_spot(&pic, spots + n * MOY_STAMP_SPOT, o[j][0], o[j][1], o[j][2], o[j][3]);
             }
             f->seen = seen;
             f->seen_x = x;
             f->seen_y = y;
             f->seen_ink = f->ink;
         }
-        put(s, pix, glow, f);
+        put(&pic, glow, f);
     }
     return full ? -1 : n;
 }
@@ -417,7 +384,7 @@ int mg_swarm_step(void *mem, uint8_t *pix, const uint8_t *glow, const uint8_t *a
 int mg_spots(int16_t *rows, int cap, const int16_t *plan, int n, const int16_t *spots, int m,
              int scale) {
     int c = 0;
-    for (int i = 0; i < m; i++, spots += MOY_SWARM_SPOT) {
+    for (int i = 0; i < m; i++, spots += MOY_STAMP_SPOT) {
         int x0 = spots[0] * scale, y0 = spots[1] * scale;
         int x1 = x0 + spots[2] * scale, y1 = y0 + spots[3] * scale;
         const int16_t *p = plan;

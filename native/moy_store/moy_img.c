@@ -271,6 +271,7 @@ typedef struct {
     void *ctx;
     uint32_t w, h;
     uint32_t dw, dh, cw, ch;    // the picture made, and the crop it is made of
+    uint32_t sc, ox, oy;        // ...or its pixels' squares and what of the first is lost
     uint32_t sy, next;          // the source's next row, and the made picture's
     int rc;                     // the inflater's last status
     size_t in_at, in_n;
@@ -510,6 +511,12 @@ int moy_img_stream_cover_begin(void *state, uint32_t dw, uint32_t dh) {
         st->ch = (uint32_t)((uint64_t)w * dh / dw);
         st->ch = st->ch ? st->ch : 1u;
     }
+    // squares of whole pixels where the screen's edges cut less than one off
+    uint32_t sx = (dw + w - 1u) / w, sy = (dh + h - 1u) / h;
+    st->sc = sx > sy ? sx : sy;
+    st->ox = w * st->sc - dw, st->oy = h * st->sc - dh;
+    st->sc = dw > w && st->ox < st->sc && st->oy < st->sc ? st->sc : 0u;
+    st->ox /= 2u, st->oy /= 2u;
     st->dw = dw, st->dh = dh;
     st->sy = st->next = 0;
     st->rc = UZLIB_OK;
@@ -536,12 +543,13 @@ int moy_img_stream_cover_rows(void *state, uint8_t *row, uint8_t *dst, uint32_t 
             return verdict(st);
         }
         bool first = true;
-        while (st->next < dh && sy0 + (uint32_t)((uint64_t)st->next * st->ch / dh) == st->sy) {
+        while (st->next < dh && (st->sc ? (st->next + st->oy) / st->sc
+                                        : sy0 + (uint32_t)((uint64_t)st->next * st->ch / dh)) == st->sy) {
             uint8_t *o = dst + (size_t)st->next * dw;
             if (first) {
                 const uint8_t *r = row + sx0;
                 for (uint32_t x = 0; x < dw; x++) {
-                    o[x] = r[(uint64_t)x * st->cw / dw];
+                    o[x] = st->sc ? row[(x + st->ox) / st->sc] : r[(uint64_t)x * st->cw / dw];
                 }
                 first = false;
             } else {

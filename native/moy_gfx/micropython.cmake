@@ -17,7 +17,7 @@ add_library(usermod_moy_gfx INTERFACE)
 # moy_gfx_kernels.c is the COMPOSITOR and the libmoy bridge (the host's
 # runtime/host/gfx_binding.py links the same file); it carries its own -O3 pragma. moy_text.c is
 # the one UI text path, over its rasterizer; moy_backdrop.c a theme's
-# backdrop; moy_table.c a picture whose 256 colours move, moy_swarm.c one that small lights fly over; moy_shape.c the 2026-10 look's shapes and shadows; moy_scr.c a
+# backdrop; moy_table.c a picture whose 256 colours move, moy_stamp.c what is laid into one and taken off again, moy_swarm.c the small lights that fly over it; moy_shape.c the 2026-10 look's shapes and shadows; moy_scr.c a
 # whole screen with no canvas (the boot splash, the kernel's screens); moy_path.c
 # filled paths and the outline faces; moy_gfx_dma.c the S3's copies and
 # fills by DMA; moy_gfx_base.c the wire order they all
@@ -44,6 +44,7 @@ if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_ui)
     target_sources(usermod_moy_gfx INTERFACE
         ${CMAKE_CURRENT_LIST_DIR}/moy_backdrop.c
         ${CMAKE_CURRENT_LIST_DIR}/moy_table.c
+        ${CMAKE_CURRENT_LIST_DIR}/moy_stamp.c
         ${CMAKE_CURRENT_LIST_DIR}/moy_swarm.c)
 else()
     target_compile_definitions(usermod_moy_gfx INTERFACE MOY_GFX_NO_TOOLKIT=1)

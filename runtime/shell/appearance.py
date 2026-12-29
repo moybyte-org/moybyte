@@ -111,7 +111,7 @@ import layout_base as _layout_base
 import iconsets as _iconsets
 import pointers as _pointers
 import wallclock as _wc
-from wallpaper import picture_sizes
+from wallpaper import cart_draws, picture_sizes
 _ui_is_light = _ui_draw.is_light
 
 def _ui_text_w(t):
@@ -424,10 +424,10 @@ class Appearance:
         """Whether wallpaper `cart` may not run: a launch would ask before it
         (it arrived as files, `app_perms.asks_first`) and nobody said yes yet,
         or its version was revoked. Its pick asks (`change`); until then the
-        desk shows what it does with no wallpaper. A picture cart runs
-        nothing and waits for nobody."""
+        desk shows what it does with no wallpaper. A picture cart
+        that draws nothing over its picture runs nothing and waits for nobody."""
         consent = getattr(self.ws, "consent", None)
-        if consent is None or picture_sizes(cart.get("pictures")) is not None:
+        if consent is None or (picture_sizes(cart.get("pictures")) is not None and not cart_draws(cart)):
             return False
         rec = consent.get(_perms.app_id(cart))
         return _perms.asks_first(cart, rec) or bool(rec is not None and rec.get("revoked"))

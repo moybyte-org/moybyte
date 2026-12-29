@@ -330,6 +330,8 @@ def file_sig(f):
 def cover_indices(src, sw, sh, dw, dh, out=None):
     """Nearest-neighbor cover crop: source cropped centered to the target
     aspect, then sampled to exactly dw x dh (the backdrop's and a copy's formula).
+    Where whole squares cover it and lose less than one at the edges, each of
+    its pixels is one of those.
 
     `out` is a caller-supplied dw*dh buffer; None makes a bytearray. The
     formula is native/moy_store/moy_img.h's streamed reader's
@@ -344,6 +346,15 @@ def cover_indices(src, sw, sh, dw, dh, out=None):
         sx0, sy0 = 0, (sh - crop_h) // 2
     if out is None:
         out = bytearray(dw * dh)
+    sc = max((dw + sw - 1) // sw, (dh + sh - 1) // sh)
+    ox, oy = sw * sc - dw, sh * sc - dh
+    if dw > sw and ox < sc and oy < sc:
+        for y in range(dh):
+            so = (y + oy // 2) // sc * sw
+            do = y * dw
+            for x in range(dw):
+                out[do + x] = src[so + (x + ox // 2) // sc]
+        return out
     for y in range(dh):
         sy = sy0 + y * crop_h // dh
         so = sy * sw

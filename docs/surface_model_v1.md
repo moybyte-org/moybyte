@@ -1301,6 +1301,13 @@ ahead for them, and everything that lays the picture whole finds the lights
 where they are. A new light on the picture (its hour) is owed by every buffer
 whole, once.
 
+**So are the sprites a cart draws over it** (`living_sprites.Sprites`,
+`native/moy_gfx/moy_stamp.h`): one C body lays a light or a sprite, keeps what
+it covers and puts it back, and names the places that changed. The picture's
+256 colours are ordered by depth, the farthest first, so that a sprite stands
+behind what is nearer by one comparison a pixel and no mask. Where the
+picture's colours move too, the next one is laid whole as it is without them.
+
 A canvas says how it takes a moving picture (`PICTURES_MOVE`): behind its
 frame on an engine, at once on the CPU (the host's), or not at all, where the
 picture stands still.

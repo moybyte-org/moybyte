@@ -183,8 +183,8 @@ class DeskSurface:
 
     def _few(self):
         """Whether a new picture is a few small places of the last one
-        (living.Swarm), which the CPU lays as the frame goes."""
-        return self.lv.swarm is not None and not self.lv.data["moves"]
+        (living.Places), which the CPU lays as the frame goes."""
+        return self.lv.places() is not None
 
     def _next(self):
         """The next picture's colours."""
@@ -194,8 +194,9 @@ class DeskSurface:
         self.at = t - (gone - every if gone < 2 * every else 0)
         self.ws.wallpaper.picture_now(min(gone, 1000) / 1000)
         self.n += 1
-        if self.lv.swarm is not None:
-            self.lv.swarm.mark(self.n)
+        places = self.lv.places()
+        if places is not None:
+            places.mark(self.n)
             if self.lv.gen != self.lit[1]:
                 self.lit = (self.n, self.lv.gen)
         self.fresh = True
@@ -286,13 +287,13 @@ class DeskSurface:
             return
         few = -1
         if self._few() and self.held[b] >= self.lit[0]:
-            few = lv.swarm.strokes(rc._gfx, self.held[b], self.n, self.rows, self.count)
+            few = lv.places().strokes(rc._gfx, self.held[b], self.n, self.rows, self.count)
         self.held[b] = self.shown = self.n
         if few >= 0:
-            rc.strokes_few(self._pix, lv.words, lv.swarm.rows, few, self._col, self._edge)
+            rc.strokes_few(self._pix, lv.words, lv.places().rows, few, self._col, self._edge)
             self.laid += 1
         elif self.count:
-            ws.wallpaper.picture_pixels(rc)     # (the lights in an engine's memory)
+            ws.wallpaper.picture_pixels(rc)     # (what is over it in an engine's memory)
             if self.mode == 1 or not rc.strokes_later(self._pix, lv.words, self.rows, self.count,
                                                       self._col, self._edge, self.fresh):
                 rc.strokes(self._pix, lv.words, self.rows, self.count, self._col, self._edge)
@@ -321,6 +322,8 @@ class DeskSurface:
             return False
         if self.held[b] == self.n:
             self._next()
+        if self.count and self.lv.over is not None:
+            self.ws.wallpaper.picture_pixels(rc)        # (what is over it in an engine's memory)
         if self.count and not rc.strokes_into(b, self._pix, self.lv.words, self.rows, self.count,
                                               self._col, self._edge, self.fresh):
             return False

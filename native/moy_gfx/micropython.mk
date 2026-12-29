@@ -17,7 +17,8 @@
 # own -O3 pragma for the same reason libmoy_kernels.c does. moy_text.c is the
 # one UI text path (its header), over that compositor's rasterizer.
 # moy_backdrop.c rasterises a theme's backdrop (its header); moy_table.c a
-# picture whose 256 colours move, moy_swarm.c one that small lights fly over
+# picture whose 256 colours move, moy_stamp.c what is laid
+# into one and taken off again, moy_swarm.c the small lights that fly over it
 # (their headers); moy_shape.c the
 # 2026-10 look's shapes and shadows (its header); moy_path.c filled paths and the
 # outline faces at any size (its header); moy_scr.c a whole screen with no
@@ -33,6 +34,7 @@ SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_gfx_base.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_text.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_backdrop.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_table.c
+SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_stamp.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_swarm.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_shape.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_path.c
