@@ -731,6 +731,8 @@ class UpdateUI:
                 say("%d / %d KB" % (done // 1024, total // 1024))
             else:
                 say("%d KB" % (done // 1024))
+            if self._addon is None and getattr(u, "slow", False):
+                say(SLOW)
             leave = "Cancel"
         elif phase == "confirm" and self._upd_bin:
             path, size = self._upd_bin
@@ -796,6 +798,8 @@ class UpdateUI:
             say(BAR)
             say((done / total) if total else 0.0)
             say("%d / %d KB" % (done // 1024, total // 1024))
+            if getattr(cu, "slow", False):
+                say(SLOW)
             leave = "Cancel"
         elif phase == "c6_flashing":
             cu = getattr(self.ws, "c6_updater", None)
@@ -910,6 +914,7 @@ class _Damage:
 
 # -- the page -------------------------------------------------------------------
 
+SLOW = "The connection is slow, going on..."
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
 CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
 MISHAP = ("mishap",)            # a screen's first line: what happened, what it means, the cause exact

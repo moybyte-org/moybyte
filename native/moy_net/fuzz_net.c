@@ -82,6 +82,15 @@ int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms) {
     return -5;
 }
 
+int moy_conn_read_now(void *conn, void *p, size_t n) {
+    (void)conn, (void)p, (void)n;
+    return -5;
+}
+
+void moy_net_sleep_ms(uint32_t ms) {
+    (void)ms;
+}
+
 int moy_conn_write(void *conn, const void *p, size_t n) {
     (void)conn, (void)p, (void)n;
     return -5;

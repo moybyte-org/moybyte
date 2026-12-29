@@ -319,6 +319,17 @@ def test_the_download_stops_and_waits_for_the_second_consent():
     assert task.status()["progress"]["total"] == MANIFEST["size"]
 
 
+def test_the_page_is_told_a_download_waits_for_its_connection():
+    ota = _FakeOta(MANIFEST)
+    task = zero_host.ZeroUpdate(ota)
+    _to_offer(task)
+    task.request("download")
+    task.state = "downloading"
+    assert "slow" not in task.status()["progress"]
+    ota.slow = True
+    assert task.status()["progress"]["slow"] is True
+
+
 def test_installing_without_a_download_is_refused_by_name():
     """The second act cannot be taken first. A caller that asks to flash with
     nothing staged is told what is missing, not silently handed a check."""

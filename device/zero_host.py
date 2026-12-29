@@ -925,6 +925,8 @@ class ZeroUpdate:
             # screen's second confirm prints how big the thing it is about to
             # install is, and that number is this one.
             progress = {"done": ota.dl_done, "total": ota.dl_total}
+            if self.state == "downloading" and getattr(ota, "slow", False):
+                progress["slow"] = True
         elif self.state in ("installing", "reboot"):
             progress = {"done": ota.done, "total": ota.total}
         return update_status(ota, self.state, False, error=self.error,

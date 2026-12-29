@@ -187,6 +187,7 @@ int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
 #define MOY_HTTPC_ETLS 93           // https this build cannot verify: EPROTONOSUPPORT
 #define MOY_HTTPC_ECERT 129         // a certificate that does not verify: EKEYREJECTED
 #define MOY_HTTPC_EAGAIN 11         // moy_httpc_read_wait: nothing came in time
+#define MOY_HTTPC_ETIMEDOUT 116     // lwIP's number: nothing for MOY_HTTPC_IO_MS
 
 // GET `url` with redirects followed: a handle (> 0), or -errno (EINVAL for a
 // URL that does not parse, EIO for a head that never ends). `*status` and
@@ -199,6 +200,8 @@ int moy_httpc_read(int h, void *buf, size_t n);
 // The same, waiting at most `ms` for a first byte: -MOY_HTTPC_EAGAIN when
 // none came, so a task that reads a stream can be told to stop between waits.
 int moy_httpc_read_wait(int h, void *buf, size_t n, uint32_t ms);
+// The same, one look: -MOY_HTTPC_EAGAIN for nothing there now.
+int moy_httpc_read_now(int h, void *buf, size_t n);
 // The final response's header `name` (lower case; the head's in any case)
 // into `out`, trimmed and NUL-ended: its length (cut to cap - 1), or -1 when
 // the head has none.
@@ -350,6 +353,7 @@ typedef struct {
     uint32_t dl_done, dl_total;     // bytes the download has taken, and its size
     uint32_t done, total;           // bytes in the sink, and the image's size
     char err[MOY_OTA_ERR_MAX];      // the last failure, "" when none
+    uint8_t slow;                   // the download waits for its connection, or opens it again
 } moy_ota_state_t;
 
 void moy_ota_state(moy_ota_state_t *out);
@@ -378,12 +382,33 @@ int moy_ota_check(const char *url, const char *board, int require_sig,
 // when `keys` is NULL (the default). The host's tests sign with their own.
 void moy_ota_trust(const moy_ota_key_t *keys, int n);
 
+// GOING ON. A download whose connection fails, ends early or brings nothing
+// for MOY_HTTPC_IO_MS is opened again from its next byte (a Range), into the
+// same sink and the same running sha256, so the digest and the image's own
+// check stay the last word on every byte. The server's answer decides: 206
+// from that byte of a file of the same length goes on; 200 is the whole file,
+// read past what is already here; another length, another ETag or any other
+// refusal ends the download. It goes on only where the size is known and
+// something can tell the parts are one file's: a sha256, or an ETag on both.
+//   A try follows the loss at once, the next after 1, 2, 4 and so on up to
+// MOY_OTA_WAIT_MS, and a new byte starts that over. MOY_OTA_QUIET_MS without one
+// ends the download, and so do MOY_OTA_WHOLE answers of 200 without one. The
+// try's connect is the fetch worker's (moy_fetch_job), and a step never waits
+// for the network longer than MOY_OTA_STEP_MS (a TLS record that has begun: half a
+// second), so the caller's loop turns meanwhile and a cancel is taken at once.
+#define MOY_OTA_WAIT_MS 16000u
+#define MOY_OTA_QUIET_MS 120000u
+#define MOY_OTA_SLOW_MS 4000u       // nothing for this long, and the state says `slow`
+#define MOY_OTA_STEP_MS 100u
+#define MOY_OTA_WHOLE 4
+
 // Open the image's stream and the sink. 0, or -1 with the reason. A size of 0
 // takes the response's Content-Length; a sha256 of "" checks none.
 int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
                      int sink);
-// Up to `max` bytes stream -> sink: 1 while more remains, 0 at the end, -1 on
-// a failure (the sink is dropped: nothing can activate it).
+// Up to `max` bytes stream -> sink: 1 while more remains (the sink may have
+// taken none yet: GOING ON), 0 at the end, -1 on a failure (the sink is
+// dropped: nothing can activate it).
 int moy_ota_dl_step(uint32_t max);
 // The tail written and the size and sha256 checked: 0 (VERIFIED), or -1.
 int moy_ota_dl_finish(void);

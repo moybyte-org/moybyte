@@ -216,7 +216,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_ota_c6_commit_obj, face_moy_net_ot
 static mp_obj_t face_moy_net_ota_state(void) {
     moy_ota_state_t out;
     moy_ota_state(&out);
-    mp_obj_t t_[7] = {
+    mp_obj_t t_[8] = {
         MP_OBJ_NEW_SMALL_INT(out.phase),
         MP_OBJ_NEW_SMALL_INT(out.sink),
         mp_obj_new_int_from_uint(out.dl_done),
@@ -224,8 +224,9 @@ static mp_obj_t face_moy_net_ota_state(void) {
         mp_obj_new_int_from_uint(out.done),
         mp_obj_new_int_from_uint(out.total),
         mp_obj_new_str(out.err, strlen(out.err)),
+        MP_OBJ_NEW_SMALL_INT(out.slow),
     };
-    return mp_obj_new_tuple(7, t_);
+    return mp_obj_new_tuple(8, t_);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_ota_state_obj, face_moy_net_ota_state);
 

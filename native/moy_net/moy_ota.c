@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "moy_codec.h"
+#include "moy_fetch.h"
 #include "moy_json.h"
 #include "moy_net.h"
 #include "moy_ota.h"
@@ -1179,19 +1180,26 @@ static int client_take(uint32_t flags, int *at) {
     int i = (flags & MOY_HTTPC_MEDIA) ? MOY_HTTPC_SLOTS - 1
             : (flags & MOY_HTTPC_WORKER) ? MOY_HTTPC_SLOTS - 2 : 0;
     int end = i + ((flags & (MOY_HTTPC_MEDIA | MOY_HTTPC_WORKER)) ? 1 : MOY_HTTPC_SLOTS - 2);
+    char *head = moy_net_alloc(MOY_HTTPC_HEAD_FIRST);
+    if (head == NULL) {
+        return -ENOMEM_;
+    }
+    // The VM's two are taken on the fetch worker's task too (GOING ON).
+    pool_lock();
     while (i < end && s_cl[i].open) {
         i++;
     }
+    if (i < end) {
+        s_cl[i].open = 1;
+    }
+    pool_unlock();
     if (i == end) {
+        moy_net_free(head);
         return -EBADF_;
     }
     client_t *c = &s_cl[i];
-    c->head = moy_net_alloc(MOY_HTTPC_HEAD_FIRST);
-    if (c->head == NULL) {
-        return -ENOMEM_;
-    }
+    c->head = head;
     c->cap = MOY_HTTPC_HEAD_FIRST;
-    c->open = 1;
     *at = i;
     return 0;
 }
@@ -1322,6 +1330,21 @@ int moy_httpc_read_wait(int h, void *buf, size_t n, uint32_t ms) {
         n = 0x7fffffffu;
     }
     int k = moy_conn_read_wait(c->conn, buf, n, ms);
+    return k == -MOY_HTTPC_EAGAIN ? k : body_read(c, k);
+}
+
+int moy_httpc_read_now(int h, void *buf, size_t n) {
+    client_t *c = client_at(h);
+    if (c == NULL) {
+        return -EBADF_;
+    }
+    if (c->rest_n > 0 || n == 0 || (c->sized && c->left == 0)) {
+        return moy_httpc_read(h, buf, n);
+    }
+    if (c->sized && n > c->left) {
+        n = c->left;
+    }
+    int k = moy_conn_read_now(c->conn, buf, n < 0x7fffffffu ? n : 0x7fffffffu);
     return k == -MOY_HTTPC_EAGAIN ? k : body_read(c, k);
 }
 
@@ -1476,6 +1499,14 @@ int moy_httpc_request(const char *url, const char *agent, uint32_t flags,
 #define DL_BUF 16384
 #define AGENT "moybyte-ota"
 #define MOY_OTA_PATH_MAX 96
+#define MOY_OTA_NAP_MS 20           // a step's turn while a try waits or runs
+#define MOY_OTA_POLL_MS 5           // ...and between two looks at a quiet connection
+#define TOO_WEAK "The connection is too weak. Try again later."
+
+// The fetch worker, which opens a download again: weak, for an image without
+// it (the installer, a fuzzer), whose try is made by the step.
+#pragma weak moy_fetch_job
+#pragma weak moy_fetch_run
 
 // The file sink's volumes are the store's (moy_vol.h), taken weak: a build
 // without the store (the installer, a fuzzer) has no file sink.
@@ -1487,9 +1518,32 @@ int moy_httpc_request(const char *url, const char *agent, uint32_t flags,
 #pragma weak moy_vol_remove
 #endif
 
+// One try to open the download again (moy_ota.h, GOING ON), made by the VM and
+// run on the fetch worker. Whichever of the two comes last to `state` frees it.
+typedef struct {
+    uint8_t state;                  // TRY_*
+    char *url;
+    uint32_t from;
+    int h, status;
+    uint32_t clen;
+} try_t;
+enum { TRY_RUNS, TRY_DONE, TRY_DROPPED };
+
+#define ETAG_MAX 72
+
 typedef struct {
     moy_ota_state_t st;
     int h;                          // the download's client handle, 0 when none
+    char *url;                      // the image's, while its download is open
+    char etag[ETAG_MAX];            // its first answer's, "" for none
+    uint32_t whole;                 // the served file's length, 0 where it was not said
+    uint32_t have;                  // bytes in `buf` that wait for the sink
+    uint32_t skip;                  // bytes of a whole file to read past
+    uint32_t came;                  // moy_net_ms of the connection's last bytes, or its opening
+    uint32_t fresh;                 // ...of the download's last new byte
+    uint32_t due;                   // ...of its next try
+    uint8_t tries, repeats;         // since the last new byte: tries, answers of 200
+    try_t *again;                   // the try under way
     moy_sha256_t sha;
     uint8_t want[32];
     uint8_t check_sha;
@@ -1589,13 +1643,44 @@ static void drop_sink(void) {
     s_u.carry_n = 0;
 }
 
-// The download's connection and its buffer given back: every way out of one
-// ends here. The reads and the sinks are done with the buffer when they return.
-static void close_stream(void) {
+static void try_free(try_t *t) {
+    if (t->h > 0) {
+        moy_httpc_close(t->h);
+    }
+    moy_net_free(t->url);
+    moy_net_free(t);
+}
+
+static void try_run(void *arg) {
+    try_t *t = arg;
+    int h = moy_httpc_open_from(t->url, AGENT, MOY_HTTPC_SIGNED, t->from, &t->status, &t->clen);
+    t->h = h;
+    if (__atomic_exchange_n(&t->state, TRY_DONE, __ATOMIC_ACQ_REL) == TRY_DROPPED) {
+        try_free(t);
+    }
+}
+
+static void conn_close(void) {
     if (s_u.h > 0) {
         moy_httpc_close(s_u.h);
         s_u.h = 0;
     }
+}
+
+// The download's connection, the try for another and its buffer given back:
+// every way out of one ends here. The reads and the sinks are done with the
+// buffer when they return.
+static void close_stream(void) {
+    conn_close();
+    try_t *t = s_u.again;
+    s_u.again = NULL;
+    if (t != NULL && __atomic_exchange_n(&t->state, TRY_DROPPED, __ATOMIC_ACQ_REL) == TRY_DONE) {
+        try_free(t);
+    }
+    moy_net_free(s_u.url);
+    s_u.url = NULL;
+    s_u.have = 0;
+    s_u.st.slow = 0;
     moy_net_free(s_u.buf);
     s_u.buf = NULL;
 }
@@ -1662,6 +1747,17 @@ int moy_ota_check(const char *url, const char *board, int require_sig,
     return needs;
 }
 
+// An answer's ETag, a weak one's mark left off (a cache may weaken it): "" for
+// none, or one too long to compare whole.
+static void etag_of(int h, char out[ETAG_MAX]) {
+    char v[ETAG_MAX];
+    int n = moy_httpc_header(h, "etag", v, sizeof(v));
+    out[0] = '\0';
+    if (n > 0 && n < ETAG_MAX - 1) {
+        snprintf(out, ETAG_MAX, "%s", strncmp(v, "W/", 2) == 0 ? v + 2 : v);
+    }
+}
+
 int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
                      int sink) {
     if (!ota_ready()) {
@@ -1702,6 +1798,18 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
         close_stream();
         return fail("http %d", status);
     }
+    size_t un = strlen(url) + 1u;
+    s_u.url = moy_net_alloc(un);
+    if (s_u.url == NULL) {
+        close_stream();
+        return fail("no memory");
+    }
+    memcpy(s_u.url, url, un);
+    etag_of(h, s_u.etag);
+    s_u.whole = clen;
+    s_u.have = s_u.skip = 0;
+    s_u.tries = s_u.repeats = 0;
+    s_u.came = s_u.fresh = moy_net_ms();
     s_u.st.dl_total = size ? size : clen;
     s_u.st.total = s_u.st.dl_total;
     if (sink == MOY_OTA_SINK_SLOT || sink == MOY_OTA_SINK_INSTALLER) {
@@ -1818,11 +1926,185 @@ static int sink_put(const uint8_t *p, size_t n) {
     return 0;
 }
 
+// -- GOING ON (moy_ota.h) --
+
+static int can_go_on(void) {
+    return s_u.st.dl_total != 0 && (s_u.check_sha || s_u.etag[0] != '\0');
+}
+
+// The connection is no good: closed, and the next try's time set.
+static void lost(void) {
+    conn_close();
+    s_u.st.slow = 1;
+    uint32_t wait = 0;
+    if (s_u.tries > 0) {
+        wait = s_u.tries > 5 ? MOY_OTA_WAIT_MS : 1000u << (s_u.tries - 1u);
+        wait = wait < MOY_OTA_WAIT_MS ? wait : MOY_OTA_WAIT_MS;
+    }
+    s_u.due = moy_net_ms() + wait;
+}
+
+static int all_digits(const char **p, uint32_t *v) {
+    uint64_t x = 0;
+    const char *s = *p;
+    while (**p >= '0' && **p <= '9' && x <= 0xffffffffu) {
+        x = x * 10u + (uint32_t)(*(*p)++ - '0');
+    }
+    *v = (uint32_t)x;
+    return *p > s && x <= 0xffffffffu;
+}
+
+// Whether the 206 on `h` is the file's bytes from `from` to its end:
+// `bytes <from>-<last>/<length>`.
+static int rest_of_it(int h, uint32_t from, uint32_t file) {
+    char v[64];
+    const char *p = v;
+    uint32_t a, b, n;
+    return moy_httpc_header(h, "content-range", v, sizeof(v)) > 0
+           && strncmp(p, "bytes ", 6) == 0 && (p += 6, all_digits(&p, &a)) && *p++ == '-'
+           && all_digits(&p, &b) && *p++ == '/' && all_digits(&p, &n) && *p == '\0'
+           && a == from && n == file && b == n - 1u;
+}
+
+// The answer to a try from byte `from`, taken: 1 for one the download goes on
+// from, 0 for one worth another try, -1 with the reason.
+static int take_answer(int h, int status, uint32_t clen, uint32_t from) {
+    if (h <= 0 || status == 408 || status == 429 || status >= 500) {
+        if (h > 0) {
+            moy_httpc_close(h);
+        }
+        return 0;
+    }
+    s_u.h = h;                      // close_stream's from here
+    if (status != 206 && status != 200) {
+        return fail("http %d", status);
+    }
+    char tag[ETAG_MAX];
+    etag_of(h, tag);
+    uint32_t file = s_u.whole ? s_u.whole : s_u.st.dl_total;
+    int same = tag[0] != '\0' && s_u.etag[0] != '\0' ? strcmp(tag, s_u.etag) == 0
+                                                     : s_u.check_sha;
+    if (!same || (status == 206 ? !rest_of_it(h, from, file) : clen != file)) {
+        return fail("The update changed. Check again.");
+    }
+    if (status == 200 && ++s_u.repeats > MOY_OTA_WHOLE) {
+        return fail(TOO_WEAK);
+    }
+    s_u.skip = status == 200 ? from : 0;
+    s_u.came = moy_net_ms();
+    return 1;
+}
+
+// A step with no connection: 1 once there is one, 0 while there is none, -1
+// with the reason when the download gives up.
+static int go_on(void) {
+    uint32_t now = moy_net_ms();
+    if (now - s_u.fresh >= MOY_OTA_QUIET_MS) {
+        return fail(TOO_WEAK);
+    }
+    try_t *t = s_u.again;
+    if (t == NULL) {
+        if ((int32_t)(now - s_u.due) < 0) {
+            moy_net_sleep_ms(MOY_OTA_NAP_MS);
+            return 0;
+        }
+        size_t un = strlen(s_u.url) + 1u;
+        t = moy_net_alloc(sizeof(*t));
+        if (t == NULL) {
+            return fail("no memory");
+        }
+        memset(t, 0, sizeof(*t));
+        t->url = moy_net_alloc(un);
+        if (t->url == NULL) {
+            moy_net_free(t);
+            return fail("no memory");
+        }
+        memcpy(t->url, s_u.url, un);
+        t->from = s_u.st.dl_done + s_u.have;
+        if (s_u.tries < 255) {
+            s_u.tries++;
+        }
+        int rc = moy_fetch_job != NULL ? moy_fetch_job(try_run, t) : 1;
+        if (rc < 0) {
+            try_free(t);
+            lost();
+            return 0;
+        }
+        s_u.again = t;
+        if (rc > 0) {
+            try_run(t);             // no worker in this image: here
+        }
+        return 0;
+    }
+    #if !defined(MOY_ON_BOARD)
+    if (moy_fetch_run != NULL) {
+        moy_fetch_run();
+    }
+    #endif
+    if (__atomic_load_n(&t->state, __ATOMIC_ACQUIRE) != TRY_DONE) {
+        moy_net_sleep_ms(MOY_OTA_NAP_MS);
+        return 0;
+    }
+    int h = t->h;
+    int r = take_answer(h, t->status, t->clen, t->from);
+    t->h = 0;
+    try_free(t);
+    s_u.again = NULL;
+    if (r == 0) {
+        lost();
+    }
+    return r;
+}
+
+// `max` bytes, or the last ones, gathered in the buffer over as many calls as
+// they take: 1 once they are there, 0 while they are not, -1 for a connection
+// that failed with `*err` (0: it ended before the download did).
+static int gather(uint32_t want, int *err) {
+    uint32_t t0 = moy_net_ms();
+    while (s_u.have < want) {
+        size_t n = s_u.skip ? (s_u.skip < DL_BUF - s_u.have ? s_u.skip : DL_BUF - s_u.have)
+                            : want - s_u.have;
+        int k = moy_httpc_read_now(s_u.h, s_u.buf + s_u.have, n);
+        uint32_t now = moy_net_ms();
+        if (k > 0) {
+            s_u.came = now;
+            if (s_u.skip) {
+                s_u.skip -= (uint32_t)k;
+            } else {
+                s_u.have += (uint32_t)k;
+                s_u.fresh = now;
+                s_u.tries = s_u.repeats = 0;
+                s_u.st.slow = 0;
+            }
+            if (now - t0 >= MOY_OTA_STEP_MS) {
+                break;              // a connection that trickles holds no step
+            }
+            continue;
+        }
+        if (k != -MOY_HTTPC_EAGAIN) {
+            *err = -k;
+            return -1;
+        }
+        if (now - s_u.came >= MOY_HTTPC_IO_MS) {
+            *err = MOY_HTTPC_ETIMEDOUT;
+            return -1;
+        }
+        if (now - s_u.came >= MOY_OTA_SLOW_MS) {
+            s_u.st.slow = 1;
+        }
+        if (now - t0 >= MOY_OTA_STEP_MS) {
+            return 0;
+        }
+        moy_net_sleep_ms(MOY_OTA_POLL_MS);
+    }
+    return s_u.have >= want;
+}
+
 int moy_ota_dl_step(uint32_t max) {
     if (!ota_ready()) {
         return -1;
     }
-    if (s_u.st.phase != MOY_OTA_FETCHING || s_u.h <= 0) {
+    if (s_u.st.phase != MOY_OTA_FETCHING || s_u.url == NULL) {
         return 0;
     }
     if (max == 0 || max > DL_BUF) {
@@ -1841,26 +2123,39 @@ int moy_ota_dl_step(uint32_t max) {
             max = left;
         }
     }
-    size_t got = 0;
-    while (got < max) {
-        int k = moy_httpc_read(s_u.h, s_u.buf + got, max - got);
-        if (k < 0) {
-            fail("read failed (errno %d)", -k);
+    if (s_u.h <= 0) {
+        int r = go_on();
+        return r < 0 ? dl_failed() : 1;
+    }
+    int err = 0;
+    int r = gather(max, &err);
+    if (r == 0) {
+        return 1;
+    }
+    if (r < 0) {
+        // A file served whole and shorter than the update said is no broken
+        // connection.
+        int short_file = err == 0 && s_u.whole != 0
+                         && s_u.st.dl_done + s_u.have >= s_u.whole;
+        if (can_go_on() && !short_file) {
+            lost();
+            return 1;
+        }
+        if (err != 0) {
+            fail("read failed (errno %d)", err);
             return dl_failed();
         }
-        if (k == 0) {
-            break;
+        if (s_u.have == 0) {
+            return 0;
         }
-        got += (size_t)k;
     }
-    if (got == 0) {
-        return 0;
-    }
+    uint32_t got = s_u.have;
+    s_u.have = 0;
     moy_sha256_update(&s_u.sha, s_u.buf, got);
     if (sink_put((const uint8_t *)s_u.buf, got) != 0) {
         return dl_failed();
     }
-    s_u.st.dl_done += (uint32_t)got;
+    s_u.st.dl_done += got;
     return 1;
 }
 
