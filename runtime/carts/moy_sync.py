@@ -733,6 +733,7 @@ SYSTEM_KEYS = {
     "service_restart": _HERE,
     "scripts": _HERE,        # the scripts its person let run (app_perms.SCRIPTS)
     "win_full": _HERE,
+    "front_app": _HERE,      # what this console starts in (runtime/shell/front_page.py)
     "tz": _HERE,
     "ota_channel": _GUARD,
     "ntp_server": _GUARD,
