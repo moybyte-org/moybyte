@@ -142,7 +142,7 @@ end
 local function lit_room(i, w, h, r)
     local under = h - KEY - ROW         -- what the figure has under the name; too little, and it stands beside it
     local function name(sub) ui.link("room_open" .. i, { label = r.name, sub = sub }) end
-    local function damp(wide) return "{t" .. i .. (wide < 110 * STEP and "_brief}" or "_sub}") end      -- how humid it is
+    local function damp(wide) return "{t" .. i .. (wide < 110 and "_brief}" or "_sub}") end      -- how humid it is
     local function figure(high)
         ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
                                       scale = display_scale(w, high, 24, 5) })
