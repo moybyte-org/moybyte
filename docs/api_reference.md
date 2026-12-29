@@ -336,8 +336,8 @@ What no compiled program has a row for:
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
 | `moybyte.clock_synced()` | whether the network has set the clock since power-on: elsewhere, `moybyte.clock(true)` answers no time until it has | Python | — | 1 | `moybyte.clock_synced()` |
-| `moybyte.hour()` | in a moving wallpaper, the hour its picture is lit for, 0 up to 24 with its part (18.5: half past six in the evening). A setting may hold it at noon or run a day in minutes, so draw by it, and ask `moybyte.clock` for the time itself. Anywhere else it is an error | Python | — | 31 | `dark = moybyte.hour() > 20` |
-| `moybyte.depth(name=None)` | in a moving wallpaper's `_draw`: the sprites after it stand behind whatever of the picture is nearer than `name`, one of its `living.json`'s `depths`; with none, before all of it. A name the picture doesn't have is said once, with those it has. Anywhere else it is an error | Python | — | 31 | `moybyte.depth("sea")` |
+| `moybyte.hour()` | in a moving wallpaper, the hour its picture is lit for, 0 up to 24 with its part (18.5: half past six in the evening). A setting may hold it at noon or run a day in minutes, so draw by it, and ask `moybyte.clock` for the time itself. Anywhere else it is an error | Python | — | 30 | `dark = moybyte.hour() > 20` |
+| `moybyte.depth(name=None)` | in a moving wallpaper's `_draw`: the sprites after it stand behind whatever of the picture is nearer than `name`, one of its `living.json`'s `depths`; with none, before all of it. A name the picture doesn't have is said once, with those it has. Anywhere else it is an error | Python | — | 30 | `moybyte.depth("sea")` |
 | `moybyte.events(into)` | the input records waiting, into an `array('i')` of `EV_FIELDS` ints each: how many | Python | — | 1 | `moybyte.events(array("i", [0] * 7 * 8))` |
 | `moybyte.source(src)` | the name of the source whose records carry `src`, `None` once it has ended | Python | — | 1 | `moybyte.source(1)` |
 
