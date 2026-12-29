@@ -116,13 +116,17 @@ void moy_http_close(int fd);
 // a table kept for the board's life from its first use (the region on a
 // board, moy_kmem.h), moy_net_alloc_run's for what a server may pile up while
 // an app reads slowly (a WebSocket's messages, never the region), each zeroed
-// and freed with moy_net_free.
+// and freed with moy_net_free. moy_net_alloc_body's is a reply's whole body, one
+// block as big as the asker allows: where PSRAM has none the ledger drops caches
+// for it (moy_mem.h, THE SHORTFALL), so its caller, a worker's task, holds no
+// lock the VM's task may want.
 uint64_t moy_net_ms64(void);
 uint32_t moy_net_ms(void);
 void moy_net_sleep_ms(uint32_t ms);
 void *moy_net_alloc(size_t n);
 void *moy_net_alloc_lasting(size_t n);
 void *moy_net_alloc_run(size_t n);
+void *moy_net_alloc_body(size_t n);
 void moy_net_free(void *p);
 // The SHA-256 of `n` bytes at `p`, at the platform's speed: the board's SHA
 // engine (mbedtls) on a board, moy_ota.h's software digest elsewhere. A

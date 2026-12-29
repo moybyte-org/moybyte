@@ -70,6 +70,10 @@ void *moy_net_alloc_lasting(size_t n) {
     return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
+void *moy_net_alloc_body(size_t n) {
+    return moy_net_alloc(n);
+}
+
 void moy_net_free(void *p) {
     moy_kfree(p);
 }
