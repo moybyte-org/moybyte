@@ -2641,6 +2641,16 @@ int uit_carousel_geom(uit_t *e, const int32_t b[4], int fs, int desk, int32_t ou
 
 static void put_rect(uit_t *e, int k, const int32_t r[4]);
 
+// The name of a picture's stop: its key, or where it has none its node, as every stop has one the
+// page knows.
+static void pic_id(uit_t *e, int k, int model, int row, char id[UIT_ID_MAX + 1])
+{
+    node_id(e, k, model, row, id);
+    if (!uit_str(e, NODE(k)->key)[0])
+        snprintf(id, UIT_ID_MAX + 1, row < 0 ? "pic %d" : "pic %d/%d", k, row);
+    id_put(e, k, model, row, id);
+}
+
 // A picture of look="tile": a carousel's tile of its own at its place (its part, a stop where it
 // has on=): its shadow round it, its picture the front end's over the tile at the radius of a
 // carousel's centre card (pic_fn's flags 4), else its icon on a blank tile, the focus mark round
@@ -2649,7 +2659,10 @@ static void draw_tile_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
                               int row, int32_t side, int on)
 {
     char key[UIT_ID_MAX + 1];
-    node_id(e, k, model, row, key);
+    if (on)
+        pic_id(e, k, model, row, key);
+    else
+        node_id(e, k, model, row, key);
     int32_t one = 1, zero = 0, r[5];
     moy_ui_over_t o;
     moy_ui_over_none(&o);
@@ -2687,8 +2700,7 @@ static void draw_tile_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
 
 // One picture at its own place (`_r_picture`): a card with no words, its icon on a tinted tile;
 // look="tile" a carousel's tile (draw_tile_picture). With on= it is a stop a tap or Enter fires
-// on= from, else no stop. That stop has a name of its own, as every one the page draws: its key,
-// or where it has none its node.
+// on= from, else no stop.
 static void draw_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
     const uit_node_t *N = NODE(k);
@@ -2702,10 +2714,7 @@ static void draw_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
     char id[UIT_ID_MAX + 1];
     moy_ui_over_none(&o);
     if (on) {
-        node_id(e, k, model, row, id);
-        if (!uit_str(e, N->key)[0])
-            snprintf(id, sizeof id, row < 0 ? "pic %d" : "pic %d/%d", k, row);
-        id_put(e, k, model, row, id);
+        pic_id(e, k, model, row, id);
         moy_ui_over_text(&o, MOY_UI_OV_ID, span_of(id, strlen(id)));
     } else {
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &one);
@@ -6257,7 +6266,6 @@ static void focus_after(uit_t *e, moy_ui_ctx_t *c, int moved, const char *ahead,
     int fl = moy_ui_api_focus(c, span_of(NULL, 0), f, sizeof f);
     const uit_id_t *I = fl >= 0 ? id_find(e->ids, e->nids, f) : NULL;
     e->has_focused = I != NULL;
-    e->focus_own = I || fl < 0 ? 0 : c->focus;
     if (I)
         e->focused = *I;
     snprintf(e->focus_key, sizeof e->focus_key, "%s", fl > 0 ? f : "");
@@ -9249,8 +9257,7 @@ again:;
             UIT_FREE(st.s);
         }
     }
-    // (none: the first stop drawn takes it. One the page has no name for keeps it)
-    if (!e->has_focused && !e->want && !(e->focus_own && e->focus_own == c->focus)) {
+    if (!e->has_focused && !e->want) {
         stops_t st = {0};
         stops_of(e, 0, -1, -1, &st);
         if (st.n) {
