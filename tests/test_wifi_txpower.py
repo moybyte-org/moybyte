@@ -1,16 +1,24 @@
-"""The station's transmit-power walk (moy_net.h, the station's transmit power):
-full power first, a lower power only after a garbled handshake, remembered per
-network, and a remembered power that fails walks back up to full."""
+"""The station's transmit power (moy_net.h): every attempt of a join asks for
+the board's cap, which is full power but where a board names less, whatever
+refused the last one and whatever an older version remembered; and what the
+driver says of a loss and of a scan."""
 
 import ctypes
+import os
+import re
+import shutil
+import subprocess
 
 import pytest
 
 from runtime import net_binding as moy_net
 
-FULL, MID, FLOOR = 80, 44, 34
-AUTH_EXPIRE, HANDSHAKE_4WAY, BEACON, NO_AP, HANDSHAKE, CONN_FAIL = 2, 15, 200, 201, 204, 205
-AUTH_FAIL, ASSOC_LEAVE = 202, 8
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NET = os.path.join(ROOT, "native", "moy_net")
+PLATFORM = os.path.join(ROOT, "native", "moy_kernel")
+C3 = os.path.join(ROOT, "firmware", "esp32c3_zero", "boards", "MOYBYTE_C3_ZERO",
+                  "mpconfigboard.cmake")
+BEACON, NO_AP = 200, 201
 
 
 @pytest.fixture(scope="module")
@@ -19,36 +27,6 @@ def lib():
         return moy_net._lib()
     except ImportError as e:
         pytest.skip(str(e))
-
-
-def _table(lib):
-    return ctypes.create_string_buffer(lib.moy_net_host_txp_table_size())
-
-
-def _learn(lib, t, ssid, txp):
-    return lib.moy_net_host_txp_learn(t, ssid.encode(), txp)
-
-
-def _recall(lib, t, ssid):
-    return lib.moy_net_host_txp_recall(t, ssid.encode())
-
-
-GARBLED = (AUTH_EXPIRE, HANDSHAKE_4WAY, HANDSHAKE, CONN_FAIL)
-
-
-def _walk(lib, start, reasons):
-    """The powers a join's attempts ask for, each refused with the next
-    reason, the way moy_wifi.c carries its flags: a join from a remembered
-    power is searching and its first refusal is at a known power, and a
-    garbled refusal starts a search."""
-    cur, seen = start, [start]
-    first = search = int(start != FULL)
-    for r in reasons:
-        search |= int(r in GARBLED)
-        cur = lib.moy_net_host_txp_next(r, cur, first, search)
-        first = 0
-        seen.append(cur)
-    return seen
 
 
 def test_the_log_says_a_loss_its_signal_and_an_absence_ever_more_rarely(lib):
@@ -82,68 +60,66 @@ def test_a_scan_that_did_not_run_is_no_empty_street(lib):
     assert errno_(-1) == 100 and errno_(-4) == 5        # ENETDOWN, EIO
 
 
-def test_full_power_is_the_first_try_with_nothing_remembered(lib):
-    t = _table(lib)
-    assert _recall(lib, t, "home") == 0
-    assert lib.moy_net_host_txp_start(_recall(lib, t, "home")) == FULL
+def _wifi_c():
+    with open(os.path.join(NET, "moy_wifi.c"), encoding="utf-8") as f:
+        return f.read()
 
 
-def test_a_garbled_handshake_steps_down_to_the_floor_and_round_to_full(lib):
-    for r in GARBLED:
-        assert _walk(lib, FULL, [r] * 4) == [FULL, MID, FLOOR, FULL, MID]
+# moy_wifi.c's connect_now() over a radio that only writes down what it is
+# asked: six attempts, the driver stopped and started, six more.
+HARNESS = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stddef.h>
+#include "moy_net.h"
+#define ESP_OK 0
+#define STALL_MS 1
+static uint8_t s_txp_set, s_txp_capped;
+static volatile uint8_t s_stall;
+static void *s_retry = NULL;
+static int esp_wifi_set_max_tx_power(int8_t q) { printf("ask %%d\n", q); return ESP_OK; }
+static int esp_wifi_connect(void) { printf("connect\n"); return ESP_OK; }
+static void schedule_retry(void) {}
+static void esp_timer_stop(void *t) { (void)t; }
+static void esp_timer_start_once(void *t, uint64_t us) { (void)t; (void)us; }
+%(connect_now)s
+int main(void) {
+    for (int i = 0; i < 6; i++) connect_now();
+    s_txp_set = 0;
+    printf("started again\n");
+    for (int i = 0; i < 6; i++) connect_now();
+    printf("capped %%d\n", s_txp_capped);
+    return 0;
+}
+"""
 
 
-def test_a_board_that_never_needed_less_stays_at_full(lib):
-    for r in (NO_AP, BEACON, AUTH_FAIL, ASSOC_LEAVE, 0):
-        assert _walk(lib, FULL, [r] * 3) == [FULL] * 4
+@pytest.mark.skipif(shutil.which("cc") is None, reason="needs a C compiler")
+@pytest.mark.parametrize("board", ["a board with a cap", "every other board"])
+def test_every_attempt_goes_out_at_the_boards_cap(board, tmp_path):
+    """The SuperMini's image asks its 8.5 dBm at the first attempt of each
+    start and holds it; a board that names no cap never asks the driver, which
+    stays at its own maximum."""
+    fn = re.search(r"^static void connect_now\(void\) \{\n.*?^\}\n", _wifi_c(), re.M | re.S)
+    (tmp_path / "t.c").write_text(HARNESS % {"connect_now": fn.group(0)})
+    flags = []
+    if board == "a board with a cap":
+        with open(C3, encoding="utf-8") as f:
+            flags = ["-D" + re.search(r"MOY_WIFI_TXP_CAP=\w+", f.read()).group(0)]
+    subprocess.run(["cc", "-Wall", "-Werror", "-Wno-unused", "-I", NET, "-I", PLATFORM, *flags,
+                    "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    got = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True,
+                         check=True).stdout.splitlines()
+    ask = ["ask 34"] if flags else []
+    want = ask + ["connect"] * 6
+    assert got == want + ["started again"] + want + ["capped %d" % bool(flags)]
 
 
-def test_a_search_steps_past_a_network_lost_at_full(lib):
-    # the SuperMini at full power: the handshake garbled, then the probe
-    # answers lost (201), walked round twice
-    assert _walk(lib, FULL, [AUTH_EXPIRE, NO_AP, BEACON, NO_AP, NO_AP, NO_AP]) == [
-        FULL, MID, FLOOR, FULL, MID, FLOOR, FULL]
-    assert lib.moy_net_host_txp_next(AUTH_FAIL, MID, 0, 1) == MID
-
-
-def test_the_remembered_power_is_per_network(lib):
-    t = _table(lib)
-    assert _learn(lib, t, "home", FLOOR)
-    assert _recall(lib, t, "home") == FLOOR
-    assert _recall(lib, t, "office") == 0
-    assert lib.moy_net_host_txp_start(_recall(lib, t, "office")) == FULL
-    assert _learn(lib, t, "office", MID)
-    assert (_recall(lib, t, "home"), _recall(lib, t, "office")) == (FLOOR, MID)
-    assert not _learn(lib, t, "office", MID)        # nothing new, nothing written
-    assert not _learn(lib, t, "cafe", FULL)         # full power takes no slot
-    for i in range(4):
-        _learn(lib, t, "n%d" % i, FLOOR)
-    assert _recall(lib, t, "home") == 0             # the oldest goes
-    assert _recall(lib, t, "n3") == FLOOR
-
-
-def test_a_remembered_power_that_fails_walks_back_up_and_is_replaced(lib):
-    t = _table(lib)
-    _learn(lib, t, "home", FLOOR)
-    start = lib.moy_net_host_txp_start(_recall(lib, t, "home"))
-    assert start == FLOOR
-    for r in (AUTH_EXPIRE, NO_AP, BEACON, HANDSHAKE):
-        assert _walk(lib, start, [r]) == [FLOOR, FULL]
-    # from full the walk goes on down, past the remembered power and round,
-    # whatever the refusals: a network that needed less is a search
-    assert _walk(lib, MID, [NO_AP, NO_AP, NO_AP, BEACON, NO_AP]) == [
-        MID, FULL, MID, FLOOR, FULL, MID]
-    assert _learn(lib, t, "home", FULL)             # full worked: forgotten
-    assert _recall(lib, t, "home") == 0
-    _learn(lib, t, "home", FLOOR)
-    assert _learn(lib, t, "home", MID)
-    assert _recall(lib, t, "home") == MID
-
-
-def test_a_power_remembered_above_the_middle_step_starts_at_it(lib):
-    # 15 dBm, learned when it was the middle step: the bench SuperMini's
-    # relayed frames reached a console there one time in ten
-    assert lib.moy_net_host_txp_start(60) == MID
-    assert lib.moy_net_host_txp_start(MID) == MID
-    assert lib.moy_net_host_txp_start(FLOOR) == FLOOR
-    assert lib.moy_net_host_txp_start(FULL) == FULL
+def test_nothing_else_sets_the_stations_power_and_nothing_remembers_one():
+    """An older version kept a lowered power per network in NVS
+    (`moy_wifi`/`txp`): a board that holds one joins at its cap."""
+    src = _wifi_c()
+    assert src.count("esp_wifi_set_max_tx_power(") == 1
+    keys = set(re.findall(r'nvs_\w+\(\w+, (\w+|"[^"]*")', src))
+    names = dict(re.findall(r'#define (\w+_KEY) "(\w+)"', src))
+    assert keys and "txp" not in {names.get(k, k.strip('"')) for k in keys}

@@ -486,16 +486,15 @@ either field, and the kernel's loop writes both from its own match
   a loss the inputs' redundancy heals, and between a CoreS3 and a Waveshare
   P4 no PHY rate from 1M to 54M and no transmit ceiling from 8.5 to 20 dBm
   moved delivery past the bench's spread (2026-12-16, #350's table,
-  `tools/link_bench.py`). **A station whose join lowered its
-  transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
+  `tools/link_bench.py`). **A station at its board's cap
+  sends at 1M** whatever either asks (2026-11-30, on glass,
   `moy_link_rate`): a C3 Super Mini that had joined below full power sent
   24M and 12M frames a T-Deck on its channel all but never heard while its
   1M frames arrived, so the page its relay serves could not be heard by a
   console. Its power garbles them too: at 15 dBm most of its 1M frames never
-  reached the T-Deck, at 11 dBm they all did, so a join's step below full is
-  11 dBm (2026-12-03, `moy_net.h`'s station's transmit power). The C3 Zero's
-  image caps its station at 8.5 dBm (2026-12-11, THE BOARD'S CAP there),
-  where nearly all its 1M frames reached the T-Deck too. **The XIAO
+  reached the T-Deck, at 11 dBm they all did (2026-12-03). The C3 Zero's
+  image caps its station at 8.5 dBm (2026-12-11, `moy_net.h`'s THE BOARD'S
+  CAP), where nearly all its 1M frames reached the T-Deck too. **The XIAO
   ESP32-S3 Zero sends at 1M at its full power** (2026-12-17, on glass,
   `MOY_LINK_DSSS` in its `mpconfigboard.cmake`, THE BOARD'S RATE in
   `native/moy_net/moy_link.c`): from the bench XIAO on its router's channel,
