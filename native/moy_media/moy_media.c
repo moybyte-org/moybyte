@@ -194,6 +194,8 @@ typedef struct {
     int eof;                        // the entry's source has no more bytes
     int h;                          // the URL's client, 0 for none
     uint32_t clen;                  // its Content-Length: 0 for a stream with no end
+    uint32_t got;                   // the byte of it the next one read is
+    int mend;                       // opened again where its connection broke
     uint32_t icy_int, icy_left;
     int in_meta;
     uint32_t meta_need, meta_got;
@@ -1767,14 +1769,26 @@ static uint32_t clock_ms(void) {
 }
 #endif
 
+// Whether the bytes of a file of known length stopped before its end.
+static int cut_short(const media_t *m) {
+#if MOY_MEDIA_CLIENT
+    return m->kind == MOY_MEDIA_URL && m->got < m->clen;
+#else
+    (void)m;
+    return 0;
+#endif
+}
+
 // Whether the entry that ended with `err` (0: its bytes ended) is opened
 // again, and the pause before it (moy_media.h, A STREAM'S LIFE).
 static int opens_again(media_t *m, int err) {
-    if (m->cur == SAY || m->kind != MOY_MEDIA_URL || !m->live || !m->ever || m->refused
-        || (err == 0 && !m->endless)) {
+    int cut = cut_short(m);
+    if (m->cur == SAY || m->kind != MOY_MEDIA_URL || !m->ever || m->refused
+        || (cut ? m->tries > 0 : !m->live || (err == 0 && !m->endless))) {
         return 0;
     }
 #if MOY_MEDIA_CLIENT
+    m->mend = cut;
     uint32_t now = clock_ms();
     if (m->lost_ms == 0) {
         m->lost_ms = now;
@@ -1795,8 +1809,9 @@ static int opens_again(media_t *m, int err) {
 // The entry moves on by itself: again, or the next. A command since wins.
 static void advance(media_t *m, int err) {
     conn_close(m);
-    int again = opens_again(m, err);
-    int whole = err == 0 && !m->endless;
+    int cut = cut_short(m), again = opens_again(m, err);
+    int whole = err == 0 && !m->endless && !cut;
+    err = cut && err == 0 ? MOY_MEDIA_ECONNRESET : err;
     if (!again && m->cur != SAY && m->ever && ((m->lost_ms != 0 && !whole) || m->refused)) {
         m->lost = 1;
         err = err != 0 ? err : MOY_MEDIA_ECONNRESET;
@@ -1815,6 +1830,10 @@ static void advance(media_t *m, int err) {
         m->soft = 1;
     } else if (m->gen == m->seen && !m->stop) {
         m->entry = again ? m->cur : m->cur + 1;
+        if (again && cut) {
+            m->seek_req = m->e_head + m->e_used;    // the frame it stands before
+            m->seek_dec = m->e_dec;
+        }
         m->gen++;
         m->soft = 1;
     }
@@ -1886,6 +1905,11 @@ static void begin(media_t *m) {
         m->live = 0;
         m->endless = 0;
         m->ever = 0;
+#if MOY_MEDIA_CLIENT
+        m->clen = 0;
+        m->got = 0;
+        m->mend = 0;
+#endif
         m->tries = 0;
         m->lost_ms = 0;
         m->wait_ms = 0;
@@ -1925,6 +1949,7 @@ static void begin(media_t *m) {
         m->h = l->h;
         l->h = 0;
         m->clen = l->clen;
+        m->got = l->n;
         m->live = l->clen == 0;
         demux(m, l->buf, l->n, NULL, 0);
         m->state = MOY_MEDIA_PLAYING;
@@ -2010,17 +2035,24 @@ static int open_url(media_t *m) {
         return 1;
     }
     m->h = h;
+    if (at > 0 && status == 200 && m->mend) {
+        advance(m, MOY_MEDIA_ECONNRESET);   // the server sends no part of it
+        return 1;
+    }
     if (at > 0 && status == 200) {      // whole again: from its start
         at = m->armed_at = 0;
         m->e_dec = m->e_used = m->e_head = 0;
         m->x_seen = m->head_seen = 0;
     }
-    m->clen = clen > 0 ? at + clen : 0;
+    m->mend = 0;
     if (status != (at > 0 ? 206 : 200)) {
+        m->clen = 0;                    // its page's length is not the file's
         m->refused = status >= 400 && status < 500 && status != 408 && status != 429;
         advance(m, 5);                  // EIO: no stream behind it
         return 1;
     }
+    m->clen = clen > 0 ? at + clen : 0;
+    m->got = at;
     char ctype[64] = "";
     moy_httpc_header(h, "content-type", ctype, sizeof(ctype));
     const char *path = strstr(m->url, "://");
@@ -2061,6 +2093,7 @@ static int read_url(media_t *m) {
         conn_close(m);
         return 1;
     }
+    m->got += (uint32_t)k;
     char title[MOY_MEDIA_TEXT_MAX];
     int tn = demux(m, m->rd, (uint32_t)k, title, sizeof(title));
     if (tn >= 0) {
