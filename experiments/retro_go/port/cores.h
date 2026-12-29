@@ -23,9 +23,10 @@ static int64_t cores_now(void) {
     return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
 
+// Read again at each look: the thread moves under it.
 static int cores_on_1(void) {
     unsigned id;
-    __asm__("rsr.prid %0" : "=r"(id));
+    __asm__ volatile("rsr.prid %0" : "=r"(id));
     return (id >> 13) & 1;
 }
 
