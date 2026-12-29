@@ -29,6 +29,10 @@ bool moy_dev_number(const char *v, size_t n, int64_t *out);
 // A value as a number in [lo, hi]: false for none or one outside.
 bool moy_dev_in_range(const word_t *w, int64_t lo, int64_t hi, int64_t *out);
 
+// A value's text into `out`, each %xx its byte: how many bytes, -1 for one that
+// does not read or has no room.
+int moy_dev_text(const word_t *w, char *out, size_t cap);
+
 // A driver's -errno as the table's answer (moy_dev.h's THE ANSWERS).
 int32_t moy_dev_errno(int rc);
 // `v` (n chars, a 0x.. prefix or not) as exactly `len` bytes: false for
@@ -86,6 +90,7 @@ extern const moy_dev_ops_t moy_dev_mic;
 extern const moy_dev_ops_t moy_dev_midi;
 extern const moy_dev_ops_t moy_dev_http;
 extern const moy_dev_ops_t moy_dev_socket;
+extern const moy_dev_ops_t moy_dev_house;
 extern const moy_dev_ops_t moy_dev_usb;
 extern const moy_dev_ops_t moy_dev_ble;
 extern const moy_dev_ops_t moy_dev_media;

@@ -435,6 +435,8 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.secret_has(name)` | 1 where your app keeps a secret of that name, else 0 | all | — | 29 | `moybyte.secret_has("home")` |
 | `moybyte.sign_in(name, address)` | asks the person to sign your app in to the Home Assistant at `address`, on their phone and on a page of the console's own (`docs/app_api_v1.md` §5, A sign-in); the sign-in is `name` for the `secret` of a request or a socket. 1 where the page comes up; 0 where your app isn't in front, or its page closed less than 15 seconds ago without a yes. A Lua app's | Python, Lua | `signin` | 30 | `moybyte.sign_in("home", "http://192.168.1.5:8123")` |
 | `moybyte.signed_in(name)` | how that sign-in stands: 0 there is none your app may use, 1 it works, 2 the console is renewing it, 3 Home Assistant ended it (ask again). Ask now and then while you use it: that keeps it fresh | Python, Lua | `signin` | 30 | `moybyte.signed_in("home")` |
+| `moybyte.pair_home()` | asks the person to add the console to their Home Assistant, as the device `moybyte.house` offers, on a page of the console's own that shows the key to type there. A paired console's page says so and can disconnect. 1 where it comes up; 0 where your program isn't in front or has not called `moybyte.house.open` | Python, Lua | `house` | 31 | `moybyte.pair_home()` |
+| `moybyte.screen(on=-1, level=-1)` | the screen as the house has it: `on` 1 lights it, 0 puts it out until somebody touches the console or an alarm lights it, and that touch does nothing else; `level` 1 to 100 its brightness, which Settings then shows; -1 leaves either as it is. The level now, 0 while the screen is out | Python, Lua | `house` | 31 | `moybyte.screen(1, 80)` |
 | `moybyte.lit()` | 1 while the screen is on at its full light (while it is on, where the light has no levels), 0 while it is dimmed, under the screensaver or off, and on a board with no screen: a picture that moves by itself moves while it is 1 | all | — | 29 | `moybyte.lit()` |
 | `moybyte.idle()` | the seconds since anybody touched the console, a key or a pad counted; 0 while it plays music in the background | all | — | 29 | `moybyte.idle()` |
 | `moybyte.front()` | your program comes to the front, the game or app there put aside as it is: 0 where that one could not be picked up again | all | `front` from the background | 29 | `moybyte.front()` |
@@ -526,6 +528,7 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 | `moybyte.midi` | MIDI over a UART, USB or Bluetooth | all | `midi` | 1; Lua, C 24 | `moybyte.midi.ports()` |
 | `moybyte.camera` | a camera, which no console here has yet: `None` on every board | Python | `camera` | 1 | `moybyte.camera.size()` |
 | `moybyte.leds` | the board's RGB lights, one program's at a time, dark when it ends. A colour is `0xRRGGBB` | all | `leds` | 1; Lua, C 24 | `moybyte.leds.fill(0x204060)` |
+| `moybyte.house` | the console as a device in the house's Home Assistant: a speaker, a screen, a place for a message. One program's at a time. `None` on a console with no screen of its own and in the browser | all | `house` | 31 | `moybyte.house.open()` |
 | `moybyte.media` | the console's music player, one stream every app shares | all | `media` or `media:url` | 1; Lua, C 24 | `moybyte.media.now()` |
 
 ### `moybyte.http`
@@ -678,6 +681,20 @@ are lost.
 | `show([rgb, ...])` | a frame, a colour a light from the first, the rest dark |
 | `brightness(level)` | 0 to 255 over every colour, 255 at the first take |
 | `open()`, `close()` | takes them before the first call; lets them go dark |
+
+### `moybyte.house`
+
+What the house wants done comes as a wish, which your program carries out with
+its own permissions; what is so you say with `set`. The pairing's key is the
+console's: no program sees it.
+
+| call | does |
+|---|---|
+| `open(speaker=True, screen=True, message=True)` | offers those of the three that are `True` |
+| `state()`† | `"unpaired"`, `"away"` (paired, not connected), `"here"`, `"old"` (paired with a Home Assistant older than 2026.10, which the console can't call), `"closed"` |
+| `read()`† | the next wish, a dict, `None` for none: `want` is `"play"` (`url`, and `announce` for one over what plays), `"pause"`, `"resume"`, `"stop"`, `"volume"` (`to`), `"mute"` (`on`), `"screen"` (`on`, `level`, one or both) or `"message"` (`title`, `text`). Levels are 0 to 100. `moybyte.on("house", fn)` tells you there is one |
+| `set(play=None, volume=None, muted=None, lit=None, light=None)` | what is so now: `play` `"idle"`, `"playing"` or `"paused"`; one left out stays as it was |
+| `close()` | says goodbye, and the console is away |
 
 ### `moybyte.media`
 
@@ -856,7 +873,7 @@ text file from Files with (Notes).
 | `autostart` | a service starts with the console (§7) | python, lua, wasm, elf |
 | `lease:<resource>` | `moybyte.lease(name)`: a board resource (a UART, a pin) as MicroPython's own object (`docs/os_2026-11/hardware.md` §1); by handle on the compiled tiers (§10) | python, lua, wasm, elf |
 | `full_access` | what a native (ELF) cart must ask for, and what admits an unsigned compiled module (§10) | wasm, elf |
-| `http`, `mic`, `lora`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds` | `moybyte.http` and the other device APIs (Python, `runtime/system/devices.py`); by handle on the compiled tiers too, `lora` with LoRaWAN (§10, Devices by handle) | python, lua, wasm, elf |
+| `http`, `mic`, `lora`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `house` | `moybyte.http` and the other device APIs (Python, `runtime/system/devices.py`); by handle on the compiled tiers too, `lora` with LoRaWAN (§10, Devices by handle) | python, lua, wasm, elf |
 | `alarms` | `moybyte.at` (§9) | python, lua, wasm, elf |
 | `editor`, `calc`, `terminal`, `getcarts`, `storybook`, `myart`, `artwork`, `music` | nothing: a marker, a shipped app's claim on its own cart (§13) | python |
 <!-- END GENERATED -->

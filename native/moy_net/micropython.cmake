@@ -87,8 +87,11 @@ if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_ui)
     # An app's open WebSocket too: a board with no window runs none that would hold one.
     target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_sock.c
         ${CMAKE_CURRENT_LIST_DIR}/moy_sock_in.c ${CMAKE_CURRENT_LIST_DIR}/moy_sock_dev.c)
+    # And the console as a device in the house.
+    target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_house.c
+        ${CMAKE_CURRENT_LIST_DIR}/moy_house_wire.c ${CMAKE_CURRENT_LIST_DIR}/moy_house_dev.c)
 else()
-    target_compile_definitions(usermod_moy_net INTERFACE MOY_NO_VAULT=1 MOY_NO_SOCK=1 MOY_NO_SIGNIN=1)
+    target_compile_definitions(usermod_moy_net INTERFACE MOY_NO_VAULT=1 MOY_NO_SOCK=1 MOY_NO_SIGNIN=1 MOY_NO_HOUSE=1)
 endif()
 
 # The ring sources the device APIs post to (moy_fetch.c, moy_lora.c), where

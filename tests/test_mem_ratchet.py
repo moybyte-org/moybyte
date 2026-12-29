@@ -548,6 +548,7 @@ TASKS = {
     "FETCH": ("moy_net/moy_fetch.c", "ends MOY_FETCH_IDLE_MS after the last request"),
     "GAME": ("moy_kernel/moy_game_boot.c", BOOT, "moy_game_boot"),      # a game's start, in the VM's place
     "GAMEPLUG": ("moy_kernel/moy_game_boot.c", "a game's start's drivers', over once they are up"),
+    "HOUSE": ("moy_net/moy_house.c", "ends once no program has the house open"),
     "INPUT": ("moy_input/moy_input_task.c", BOOT, "task_up"),
     "LIVE": ("moy_net/moy_live.c", "a page's live socket's, over with it"),
     "LOOP": ("moy_kernel/moy_loop_board.c", "stands in for a stopped VM, over with the next one"),

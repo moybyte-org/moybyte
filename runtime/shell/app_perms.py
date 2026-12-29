@@ -176,6 +176,8 @@ TABLE = (
     ("media:url", "api:media", ("python", "lua", "wasm", "elf"),
      "Play radio streams from the internet", "wifi", ()),
     ("leds", "api:leds", ("python", "lua", "wasm", "elf"), "Light the console's LEDs", "leds", ()),
+    ("house", "api:house", ("python", "lua", "wasm", "elf"),
+     "Show this console in Home Assistant", "wifi", ()),
     ("alarms", "api:alarms", ("python", "lua", "wasm", "elf"),
      "Wake the console at set times", None, ()),
     ("editor", "marker", ("python",), None, None, ()),

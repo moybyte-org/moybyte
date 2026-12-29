@@ -320,13 +320,16 @@ int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms);
 // begun and not whole among it.
 int moy_conn_read_now(void *conn, void *p, size_t n);
 int moy_conn_write(void *conn, const void *p, size_t n);
-// Boards only. THE WAKE: a socket another task's moy_wake_give ends a
+// THE WAKE: a socket another task's moy_wake_give ends a
 // moy_conn_wait by, which waits at most `ms` for bytes on `conn` (NULL: for
 // the wake alone) and takes the wakes given. -errno where there is no socket.
 int moy_wake_open(void);
 void moy_wake_give(int wake);
 void moy_wake_close(int wake);
 void moy_conn_wait(void *conn, int wake, uint32_t ms);
+// A socket that is open already, as a plain connection: 0 and it is the
+// connection's, or -errno and it is closed.
+int moy_conn_from(int fd, void **conn);
 void moy_conn_close(void *conn);
 // 1 when a kept connection may carry a request: the network's gate is open and
 // nothing waits to be read on it (a server's close, or bytes no request asked for).

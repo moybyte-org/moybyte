@@ -80,7 +80,7 @@ bool moy_dev_is(const char *p, size_t n, const char *s) {
 
 uint32_t moy_dev_perm_bit(const char *perm, size_t n) {
     static const char *const named[] = { "lease:gpio", "pins", "mic", "lora", "ble", "usb",
-                                         "midi", "camera", "media", "media:url", "http", "leds" };
+                                         "midi", "camera", "media", "media:url", "http", "leds", "house" };
     for (uint32_t i = 0; i < sizeof named / sizeof named[0]; i++) {
         if (moy_dev_is(perm, n, named[i])) {
             return 1u << i;
@@ -486,6 +486,26 @@ static int32_t pins_open(uint32_t pid, uint32_t perms, const char *cfg, size_t c
 }
 
 // -- the buses -----------------------------------------------------------------------
+
+int moy_dev_text(const word_t *w, char *out, size_t cap) {
+    int k = 0;
+    for (size_t i = 0; i < w->vn; i++, k++) {
+        int c = (uint8_t)w->v[i];
+        if ((size_t)k >= cap) {
+            return -1;
+        }
+        if (c == '%') {
+            uint8_t b;
+            if (w->vn - i < 3u || !moy_dev_hex(w->v + i + 1, 2, &b, 1)) {
+                return -1;
+            }
+            c = b;
+            i += 2;
+        }
+        out[k] = (char)c;
+    }
+    return k;
+}
 
 bool moy_dev_in_range(const word_t *w, int64_t lo, int64_t hi, int64_t *out) {
     return moy_dev_number(w->v, w->vn, out) && *out >= lo && *out <= hi;

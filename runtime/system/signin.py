@@ -319,17 +319,6 @@ def _unwant():
             _N.signin_want(key[0], key[1], 0)
 
 
-def _as_shell(fn):
-    if _L is None:
-        return fn()
-    was = _L.current()
-    _L.current(_D.SHELL)
-    try:
-        return fn()
-    finally:
-        _L.current(was)
-
-
 def start(ws):
     """The kernel's half kept going until it has nothing left to do, the radio
     held for the first GIVE_BACK beats of it: after the page, after a
@@ -342,7 +331,7 @@ def start(ws):
 def _go(ws):
     _shown[0], _shown[1] = ws, rows()
     if _timer[0] is None:
-        _timer[0] = _as_shell(lambda: _moybyte.WAKES.every(IDLE_MS, _tick))
+        _timer[0] = _D.as_shell(lambda: _moybyte.WAKES.every(IDLE_MS, _tick))
 
 
 def rows():
@@ -374,7 +363,7 @@ def forget(app, name):
 def stop():
     t, _timer[0] = _timer[0], None
     if t is not None:
-        _as_shell(lambda: _moybyte.WAKES.cancel(t))
+        _D.as_shell(lambda: _moybyte.WAKES.cancel(t))
 
 
 def _tick():
@@ -447,7 +436,7 @@ class SignIn:
         self.typed = address
         _hold(self.ws, FOR_THE_PAGE)
         stop()                          # the page's own beat drives the kernel's half
-        self._beat = _as_shell(lambda: _moybyte.WAKES.every(PAGE_MS, self._on_beat))
+        self._beat = _D.as_shell(lambda: _moybyte.WAKES.every(PAGE_MS, self._on_beat))
         self._start()
         self.ui.on_enter()
         self.ws.wm.goto("signin")
@@ -485,7 +474,7 @@ class SignIn:
             _N.signin_no()
             _N.signin_stop()
             beat, self._beat = self._beat, None
-            _as_shell(lambda: _moybyte.WAKES.cancel(beat))
+            _D.as_shell(lambda: _moybyte.WAKES.cancel(beat))
             self.ui.close()
             self._shut(False)
             start(ws)

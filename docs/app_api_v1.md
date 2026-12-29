@@ -1441,6 +1441,18 @@ does; and an app you gave it to can do with that server what the
 token allows. Ask for a token that may do little. The host simulator keeps
 secrets until it closes, the browser console keeps none.
 
+**The console in the house.** Under the `house` permission a program, a
+service most of all, makes the console a device in the person's Home
+Assistant: a speaker, a screen, a place for a message (`moybyte.house`).
+`open()` says which of them it takes care of, `moybyte.pair_home()` brings up
+the console's page with the key to type in Home Assistant, once. After that the
+console connects by itself whenever your program holds it open, and what the
+house wants comes to `read()`: play this address, louder, screen off, say
+this. Your program does it with the permissions it has (`media` and
+`media:url`, `notify`), and tells the house with `set` what is so now. A sound
+that announces something goes to `moybyte.media.announce`. The console talks to
+Home Assistant 2026.10 or newer.
+
 **A sign-in.** A Lua app that talks to a Home Assistant needs no typed token:
 under the `signin` permission `moybyte.sign_in("home", "http://192.168.1.5:8123")`
 asks the console to sign it in. A page of the console's own takes the glass:

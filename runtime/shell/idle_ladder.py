@@ -154,6 +154,10 @@ class IdleLadder:
         self.loop.power(True)
         return was != 0
 
+    def out(self):
+        """Whether the light is off."""
+        return self.loop.idle_state() >= BLANK
+
     def set(self, key, secs):
         """Rung `key` at `secs`, persisted and live."""
         for k, rung, _t, _d in ROWS:

@@ -41,6 +41,9 @@ static struct {
 #define CODE_TEXTS (2 + MOY_VAULT_VERSIONS)
 static row_t *s_code[MOY_VAULT_CODES];
 
+#define HOUSE_TEXTS 2                   // the key as it is typed, the address
+static row_t *s_house;
+
 static row_t *row(int i) {
     row_t *(*t)[MOY_VAULT_MAX] = MOY_SYNC_AT(s_row);
     return t != NULL ? (*t)[i] : NULL;
@@ -73,7 +76,7 @@ static void wipe(row_t *r) {
     }
 }
 
-// -- NVS: a blob a row, "s0" to "s7", a grant's "g0" and "g1", scripts' "c0" to "c3" ---
+// -- NVS: a blob a row, "s0" to "s7", a grant's "g0" and "g1", scripts' "c0" to "c3", the house "h0" ---
 
 #ifdef MOY_ON_BOARD
 #include "moy_nvs.h"
@@ -163,6 +166,7 @@ void moy_vault_load(void) {
     for (int i = 0; i < MOY_VAULT_CODES; i++) {
         s_code[i] = kept(h, 'c', i, CODE_TEXTS);
     }
+    s_house = kept(h, 'h', 0, HOUSE_TEXTS);
     nvs_close(h);
     shadowed();
 }
@@ -724,6 +728,37 @@ int moy_vault_was_refused(int i) {
     return is;
 }
 
+void moy_vault_house(char *key, size_t kn, char *at, size_t an) {
+    key[0] = at[0] = '\0';
+    lock();
+    if (s_house != NULL && strlen(s_house->text) < kn && strlen(next(s_house->text)) < an) {
+        strcpy(key, s_house->text);
+        strcpy(at, next(s_house->text));
+    }
+    unlock();
+}
+
+int moy_vault_house_set(const char *key, const char *at) {
+    row_t *r = NULL;
+    if (key[0] != '\0') {
+        r = made((const char *const[]){ key, at }, HOUSE_TEXTS);
+        if (r == NULL) {
+            return -MOY_VAULT_ENOMEM;
+        }
+    }
+    int rc = keep('h', 0, r);
+    if (rc != 0) {
+        wipe(r);
+        return rc;
+    }
+    lock();
+    row_t *was = s_house;
+    s_house = r;
+    unlock();
+    wipe(was);
+    return 0;
+}
+
 void moy_vault_reset(void) {
     for (int i = 0; i < MOY_VAULT_MAX; i++) {
         swap(i, NULL);
@@ -743,4 +778,9 @@ void moy_vault_reset(void) {
         unlock();
         wipe(was);
     }
+    lock();
+    row_t *was = s_house;
+    s_house = NULL;
+    unlock();
+    wipe(was);
 }

@@ -180,6 +180,12 @@ PROGRAMS = {
         ("announce", ("tone.mp3", 30), OK), ("announce", ("none.mp3", 30), CODE("ABSENT")),
         ("volume", (40,), 40), ("pause", (), OK), ("next", (), False), ("stop", (), OK), _played,
         ("now", (), None), ("last", (), {"state": "idle", "err": 0})],
+    "house": [
+        ("state", (), "closed"), ("read", (), CODE("BAD")), ("open", (True, False, True), OK),
+        ("state", (), "unpaired"), ("read", (), None), ("set", ("playing", 40, None, None, None), OK),
+        ("set", ("loud", None, None, None, None), CODE("BAD")),
+        ("set", (None, 101, None, None, None), CODE("BAD")),
+        ("close", (), OK), ("state", (), "closed")],
 }
 
 # A program's permissions beside its device's own.

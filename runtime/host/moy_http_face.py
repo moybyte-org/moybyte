@@ -15,7 +15,9 @@ __all__ = (
     "proof_watch", "proof_of", "proof_dev", "proof_sums", "code_put", "code_newest",
     "code_settle", "code_kind", "code_drop", "signin_reset", "sock_open", "sock_send",
     "sock_state", "sock_next", "sock_read", "sock_close", "sock_sweep", "sock_count",
-    "sock_source", "sock_run", "sock_present", "sock_reset", "present", "reset", "QUEUED",
+    "sock_source", "sock_run", "sock_present", "sock_reset", "house_as", "house_open",
+    "house_close", "house_state", "house_read", "house_say", "house_pair", "house_met",
+    "house_pairing", "house_pair_stop", "house_forget", "present", "reset", "QUEUED",
     "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX", "ETLS", "ECERT",
     "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
 )
@@ -95,6 +97,17 @@ _SIGS = (
     ("moy_sock_run", [], None),
     ("moy_sock_present", [], _c.c_int),
     ("moy_sock_reset", [], None),
+    ("moy_house_as", [_c.c_char_p, _c.c_char_p, _c.c_char_p, _c.c_char_p], None),
+    ("moy_house_open", [_c.c_uint32, _c.c_uint32], _c.c_int),
+    ("moy_house_close", [_c.c_uint32], _c.c_int),
+    ("moy_house_state", [_c.c_uint32], _c.c_int),
+    ("moy_house_read", [_c.c_uint32, _c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_house_say", [_c.c_uint32, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int], _c.c_int),
+    ("moy_house_pair", [], _c.c_char_p),
+    ("moy_house_met", [], _c.c_char_p),
+    ("moy_house_pairing", [], _c.c_int),
+    ("moy_house_pair_stop", [], None),
+    ("moy_house_forget", [], _c.c_int),
     ("moy_fetch_present", [], _c.c_int),
     ("moy_fetch_reset", [], None),
 )
@@ -358,6 +371,51 @@ def sock_present():
 
 def sock_reset():
     _lib().moy_sock_reset()
+
+
+def house_as(name, title, board, version):
+    _lib().moy_house_as(_f.cstr(name), _f.cstr(title), _f.cstr(board), _f.cstr(version))
+
+
+def house_open(owner, things):
+    return _lib().moy_house_open(int(owner), int(things))
+
+
+def house_close(owner):
+    return _lib().moy_house_close(int(owner))
+
+
+def house_state(owner):
+    return _lib().moy_house_state(int(owner))
+
+
+def house_read(owner, buf):
+    buf_b = _f.wbuf(buf)
+    return _lib().moy_house_read(int(owner), buf_b, len(buf_b))
+
+
+def house_say(owner, play, volume, muted, lit, light):
+    return _lib().moy_house_say(int(owner), int(play), int(volume), int(muted), int(lit), int(light))
+
+
+def house_pair():
+    return _f.text(_lib().moy_house_pair())
+
+
+def house_met():
+    return _f.text(_lib().moy_house_met())
+
+
+def house_pairing():
+    return _lib().moy_house_pairing()
+
+
+def house_pair_stop():
+    _lib().moy_house_pair_stop()
+
+
+def house_forget():
+    return _lib().moy_house_forget()
 
 
 def present():

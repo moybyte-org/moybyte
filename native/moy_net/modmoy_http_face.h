@@ -475,6 +475,101 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_reset_obj, face_moy_http_s
 #define MOY_FACE_MOY_HTTP_ROWS_SIGNIN
 #endif
 
+#if !defined(MOY_NO_HOUSE)
+
+static mp_obj_t face_moy_http_house_as(size_t n_args, const mp_obj_t *argv) {
+    const char *name = mp_obj_str_get_str(argv[0]);
+    const char *title = mp_obj_str_get_str(argv[1]);
+    const char *board = mp_obj_str_get_str(argv[2]);
+    const char *version = mp_obj_str_get_str(argv[3]);
+    moy_house_as(name, title, board, version);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_house_as_obj, 4, 4, face_moy_http_house_as);
+
+static mp_obj_t face_moy_http_house_open(mp_obj_t a0, mp_obj_t a1) {
+    uint32_t owner = (uint32_t)mp_obj_get_int(a0);
+    uint32_t things = (uint32_t)mp_obj_get_int(a1);
+    return mp_obj_new_int(moy_house_open(owner, things));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_house_open_obj, face_moy_http_house_open);
+
+static mp_obj_t face_moy_http_house_close(mp_obj_t a0) {
+    uint32_t owner = (uint32_t)mp_obj_get_int(a0);
+    return mp_obj_new_int(moy_house_close(owner));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_house_close_obj, face_moy_http_house_close);
+
+static mp_obj_t face_moy_http_house_state(mp_obj_t a0) {
+    uint32_t owner = (uint32_t)mp_obj_get_int(a0);
+    return mp_obj_new_int(moy_house_state(owner));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_house_state_obj, face_moy_http_house_state);
+
+static mp_obj_t face_moy_http_house_read(mp_obj_t a0, mp_obj_t a1) {
+    uint32_t owner = (uint32_t)mp_obj_get_int(a0);
+    mp_buffer_info_t buf_b;
+    mp_get_buffer_raise(a1, &buf_b, MP_BUFFER_WRITE);
+    size_t buf_n = buf_b.len;
+    return mp_obj_new_int(moy_house_read(owner, (void *)buf_b.buf, (size_t)buf_n));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_house_read_obj, face_moy_http_house_read);
+
+static mp_obj_t face_moy_http_house_say(size_t n_args, const mp_obj_t *argv) {
+    uint32_t owner = (uint32_t)mp_obj_get_int(argv[0]);
+    int play = (int)mp_obj_get_int(argv[1]);
+    int volume = (int)mp_obj_get_int(argv[2]);
+    int muted = (int)mp_obj_get_int(argv[3]);
+    int lit = (int)mp_obj_get_int(argv[4]);
+    int light = (int)mp_obj_get_int(argv[5]);
+    return mp_obj_new_int(moy_house_say(owner, play, volume, muted, lit, light));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_house_say_obj, 6, 6, face_moy_http_house_say);
+
+static mp_obj_t face_moy_http_house_pair(void) {
+    const char *r_ = moy_house_pair();
+    return r_ ? mp_obj_new_str_from_cstr(r_) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_pair_obj, face_moy_http_house_pair);
+
+static mp_obj_t face_moy_http_house_met(void) {
+    const char *r_ = moy_house_met();
+    return r_ ? mp_obj_new_str_from_cstr(r_) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_met_obj, face_moy_http_house_met);
+
+static mp_obj_t face_moy_http_house_pairing(void) {
+    return mp_obj_new_int(moy_house_pairing());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_pairing_obj, face_moy_http_house_pairing);
+
+static mp_obj_t face_moy_http_house_pair_stop(void) {
+    moy_house_pair_stop();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_pair_stop_obj, face_moy_http_house_pair_stop);
+
+static mp_obj_t face_moy_http_house_forget(void) {
+    return mp_obj_new_int(moy_house_forget());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_forget_obj, face_moy_http_house_forget);
+
+#define MOY_FACE_MOY_HTTP_ROWS_HOUSE \
+    { MP_ROM_QSTR(MP_QSTR_house_as), MP_ROM_PTR(&face_moy_http_house_as_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_open), MP_ROM_PTR(&face_moy_http_house_open_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_close), MP_ROM_PTR(&face_moy_http_house_close_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_state), MP_ROM_PTR(&face_moy_http_house_state_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_read), MP_ROM_PTR(&face_moy_http_house_read_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_say), MP_ROM_PTR(&face_moy_http_house_say_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_pair), MP_ROM_PTR(&face_moy_http_house_pair_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_met), MP_ROM_PTR(&face_moy_http_house_met_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_pairing), MP_ROM_PTR(&face_moy_http_house_pairing_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_pair_stop), MP_ROM_PTR(&face_moy_http_house_pair_stop_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_forget), MP_ROM_PTR(&face_moy_http_house_forget_obj) },
+#else
+#define MOY_FACE_MOY_HTTP_ROWS_HOUSE
+#endif
+
 #define MOY_FACE_MOY_HTTP_ROWS \
     { MP_ROM_QSTR(MP_QSTR_open), MP_ROM_PTR(&face_moy_http_open_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_state), MP_ROM_PTR(&face_moy_http_state_obj) }, \
@@ -523,4 +618,5 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_signin_reset_obj, face_moy_http_s
     { MP_ROM_QSTR(MP_QSTR_SOCK_NONE), MP_ROM_INT(MOY_SOCK_NONE) }, \
     { MP_ROM_QSTR(MP_QSTR_SOCK_BINARY), MP_ROM_INT(MOY_SOCK_BINARY) }, \
     { MP_ROM_QSTR(MP_QSTR_SOCK_LONG), MP_ROM_INT(MOY_SOCK_LONG) }, \
-    MOY_FACE_MOY_HTTP_ROWS_SIGNIN
+    MOY_FACE_MOY_HTTP_ROWS_SIGNIN \
+    MOY_FACE_MOY_HTTP_ROWS_HOUSE

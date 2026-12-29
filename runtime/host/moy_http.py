@@ -16,5 +16,7 @@ _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 PART = native_build.Part("http", ("moy_fetch.h", "moy_fetch.c", "moy_fetch_dev.c", "moy_vault.h", "moy_vault.c",
                                   "moy_proof.h", "moy_proof.c",
                                   "moy_signin.h", "moy_signin.c", "moy_token.h", "moy_token.c",
-                                  "moy_sock.h", "moy_sock.c", "moy_sock_in.c", "moy_sock_dev.c"), (_NET, _INPUT))
+                                  "moy_sock.h", "moy_sock.c", "moy_sock_in.c", "moy_sock_dev.c",
+                                  "moy_house.h", "moy_house.c", "moy_house_dev.c", "moy_house_wire.h", "moy_house_wire.c", "monocypher.h"),
+                         (_NET, _INPUT, os.path.join(_NET, "monocypher")))
 

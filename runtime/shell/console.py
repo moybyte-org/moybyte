@@ -77,6 +77,7 @@ _LAZY_MODULES = {
     "update_ui": ("UpdateUI",),
     "web_console": ("WebConsole",),
     "signin": ("SignIn",),
+    "pair_home": ("PairHome",),
     "cards_layer": ("CardsLayer",),
     "code_layer": ("CodeLayer",),
     "editors_code": ("CodeEditor",),
@@ -132,6 +133,10 @@ def _signin_owed():
     except ImportError:             # an image without the vault
         return False
     return bool(signin_tick())
+
+
+def _build_pair_home(ws):
+    return _lazy_module("pair_home").PairHome(ws)
 
 
 def _build_signin(ws):
@@ -309,7 +314,7 @@ from achievements import Link as _AchLink, Eggs as _Eggs
 # is no circular import back into console. Same bare-or-package fallback as above.
 from layers import (_LegacyLayer, _PlayerLayer, _BlocksLayer, _UpdateLayer,
                     _MapLayer, _MusicLayer, _SceneLayer, _PerfLayer,
-                    _SysMenuLayer, _AboutLayer, _WebConsoleLayer, _SignInLayer,
+                    _SysMenuLayer, _AboutLayer, _WebConsoleLayer, _SignInLayer, _PairHomeLayer,
                     _PauseLayer, _ConfirmLayer, _PlaySheetLayer)
 
 # The unified top bar surface (#46 -- see bar_layer.py). bar_layer.py is the
@@ -635,6 +640,7 @@ class Workstation:
     update_ui = _first_use("update_ui", _build_update_ui)
     web = _first_use("web", _build_web)
     signin = _first_use("signin", _build_signin)
+    pair_home = _first_use("pair_home", _build_pair_home)
     block_ui = _first_use("block_ui", _build_block_ui)
     map_ui = _first_use("map_ui", _build_map_ui)
     scene_ui = _first_use("scene_ui", _build_scene_ui)
@@ -1037,6 +1043,7 @@ class Workstation:
         # through `self`. Built at its first use (`web`).
         self._web = None
         self._signin = None
+        self._pair_home = None
         # The shelf's cover + icon pipeline (#209 landing C, cover_cache.py): the
         # bounded caches, the per-frame build budget, the idle warmers and the
         # #186 off-heap frees, all on one object. FRAME-HOT -- the grids below
@@ -1421,6 +1428,7 @@ class Workstation:
             "update": _UpdateLayer(self),
             "webconsole": _WebConsoleLayer(self),   # #197: the parked wasm mode
             "signin": _SignInLayer(self),
+            "pairhome": _PairHomeLayer(self),
             "desktop": _PlayerLayer(self),   # Stage 2: the run loop is ws.run.player
 
             "blocks": _BlocksLayer(self),
@@ -4105,6 +4113,7 @@ class Workstation:
         except Exception as exc:  # noqa: BLE001 -- a service never stops the desk
             print("Moybyte services: %s" % (exc,))
         _ssh.boot(self)
+        _ssh.house_names(self)
         if self.webhost is not None and _lazy_module("web_console").wanted(self):
             try:
                 self.web.boot()

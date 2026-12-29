@@ -110,19 +110,19 @@ function moybyte.aes_gcm_seal(...) end
 function moybyte.aes_gcm_open(...) end
 --- moybyte.x25519(secret: bytes, peer: bytes): the row moybyte.x25519
 function moybyte.x25519(...) end
---- moybyte.dev_open(name: str, cfg: str?): the row moybyte.dev_open; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer
+--- moybyte.dev_open(name: str, cfg: str?): the row moybyte.dev_open; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or house or pins or multiplayer
 function moybyte.dev_open(...) end
---- moybyte.dev_close(h: int): the row moybyte.dev_close; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer
+--- moybyte.dev_close(h: int): the row moybyte.dev_close; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or house or pins or multiplayer
 function moybyte.dev_close(...) end
---- moybyte.dev_read(h: int): the row moybyte.dev_read; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer
+--- moybyte.dev_read(h: int): the row moybyte.dev_read; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or house or pins or multiplayer
 function moybyte.dev_read(...) end
---- moybyte.dev_write(h: int, data: bytes): the row moybyte.dev_write; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer
+--- moybyte.dev_write(h: int, data: bytes): the row moybyte.dev_write; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or house or pins or multiplayer
 function moybyte.dev_write(...) end
---- moybyte.dev_xfer(h: int, data: bytes): the row moybyte.dev_xfer; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer
+--- moybyte.dev_xfer(h: int, data: bytes): the row moybyte.dev_xfer; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or house or pins or multiplayer
 function moybyte.dev_xfer(...) end
---- moybyte.dev_set(h: int, cfg: str): the row moybyte.dev_set; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer
+--- moybyte.dev_set(h: int, cfg: str): the row moybyte.dev_set; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or house or pins or multiplayer
 function moybyte.dev_set(...) end
---- moybyte.dev_get(h: int, what: str): the row moybyte.dev_get; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer
+--- moybyte.dev_get(h: int, what: str): the row moybyte.dev_get; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or house or pins or multiplayer
 function moybyte.dev_get(...) end
 --- moybyte.ed25519_public(secret: bytes): the row moybyte.ed25519_public
 function moybyte.ed25519_public(...) end
@@ -170,6 +170,10 @@ function moybyte.front(...) end
 function moybyte.sign_in(...) end
 --- moybyte.signed_in(name: str): the row moybyte.signed_in; needs signin
 function moybyte.signed_in(...) end
+--- moybyte.pair_home(): the row moybyte.pair_home; needs house
+function moybyte.pair_home(...) end
+--- moybyte.screen(on: int, level: int): the row moybyte.screen; needs house
+function moybyte.screen(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby
@@ -263,6 +267,13 @@ function moybyte.midi.on(...) end
 function moybyte.midi.ports(...) end
 function moybyte.midi.state(...) end
 function moybyte.midi.close(...) end
+--- moybyte.house: the device, nil where the board has none; needs house
+moybyte.house = {}
+function moybyte.house.open(speaker, screen, message) end
+function moybyte.house.close(...) end
+function moybyte.house.state(...) end
+function moybyte.house.read(...) end
+function moybyte.house.set(play, volume, muted, lit, light) end
 --- moybyte.leds: the device, nil where the board has none; needs leds
 moybyte.leds = {}
 function moybyte.leds.open(...) end
