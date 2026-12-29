@@ -5003,14 +5003,14 @@ SAVES = (
 @needs("console", "http")
 def test_a_page_s_save_leaves_the_console_its_frames(board):
     """While a page saves into the console's internal flash, a game on its
-    glass draws on: the longest frame of a save beside the longest with none
-    (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
+    glass draws on: the longest frame of a save, and how many ran past 33 ms,
+    beside those with none (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
     sock = BoardPage(_served(board), "zbench")
-    was, page, longest = board.state()["diag"], sock.browser, {}
+    was, page, longest, slow = board.state()["diag"], sock.browser, {}, {}
 
     def worst(secs, work=None):
-        """The longest frame (ms) of the next `secs`, `work` on a thread
-        beside them, and to its end."""
+        """The longest frame (ms) of the next `secs` and the frames past 33 ms,
+        `work` on a thread beside them, and to its end."""
         t = threading.Thread(target=work or (lambda: None), daemon=True)
         board.drain(0.1)
         n0, end = len(board.lines), time.monotonic() + secs
@@ -5018,11 +5018,12 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         while (t.is_alive() or time.monotonic() < end) and time.monotonic() < end + 120:
             board.drain(0.2)
         assert not t.is_alive(), "the save did not end"
+        board.wait_line("LOOP n=", 5.0)     # the period its last frames fell in
         said = "\n".join(board.lines[n0:])
         got = [int(v) for v in re.findall(r"LOOP n=.* max=(\d+)", said)]
         got += [int(v) for v in re.findall(r"HITCH ms=(\d+)", said)]
         assert got, "no LOOP line under PERF DIAG"
-        return max(got)
+        return max(got), sum(int(v) for v in re.findall(r"LOOP n=.* slow=(\d+)", said))
 
     try:
         board.pyexec(WEB_BENCH, strict=True)
@@ -5033,7 +5034,7 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         board.cmd("run coin quest", wait_for="REMOTE run")
         board.cmd("diag 1", wait_for="REMOTE diag")
         board.drain(6)                      # the launch's own frames
-        longest["no save"] = worst(12)
+        longest["no save"], slow["no save"] = worst(12)
         for name, batches in SAVES:
             took = []
 
@@ -5044,10 +5045,10 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
                     took.append(got == (200, {"ok": len(ops), "err": []}) or got)
                 took.append(time.monotonic() - t0)
 
-            longest[name] = worst(12, save)
+            longest[name], slow[name] = worst(12, save)
             assert took[:-1] == [True] * len(batches), took
             print("%s saved in %.1f s" % (name, took[-1]))
-        print("the longest frame, ms: %s" % longest)
+        print("the longest frame, ms: %s; frames past 33 ms: %s" % (longest, slow))
         assert max(longest.values()) <= SAVE_FRAME_MS, longest
     finally:
         if sock.c is not None:
