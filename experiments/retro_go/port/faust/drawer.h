@@ -118,14 +118,13 @@ void MTIF_Picture(uint16* pic)
  Asked++;
 }
 // The picture after the first `seen` is drawn: one asked for, or about to be.
+#ifndef __wasm__
+static uint32_t Whole(void) { return Drawn.load(std::memory_order_seq_cst); }
+#endif
 void MTIF_Await(uint32 seen)
 {
 #ifndef __wasm__
- while(Beside && Drawn.load(std::memory_order_seq_cst) == seen)
- {
-  bell_say(&Pic);
-  if(Drawn.load(std::memory_order_seq_cst) == seen) bell_sleep(&Pic);
- }
+ if(Beside) bell_await(&Pic, Whole, seen);
 #endif
 }
 uint32 MTIF_Asked(void) { return Asked; }
