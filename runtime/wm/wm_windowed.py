@@ -1060,7 +1060,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if key in ("artwork", "appearance"):
             return (full.w - full.w // 8, full.h - full.h // 10)
         if key == "update":
-            return (full.w // 2, full.h // 2)
+            return (full.w // 2, full.h // 2 + 20 * fs)
         # Settings + default: a compact floating panel (the Picotron proportion),
         # never a near-fullscreen sheet.
         return (max(340 * fs, full.w * 2 // 5), max(300 * fs, full.h * 3 // 5))
