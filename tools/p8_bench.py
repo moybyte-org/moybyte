@@ -32,7 +32,8 @@ as PICO-8's frame clock does, never the wall clock. The logic a scenario
 reaches is then the same run to run and board to board. A step is one Lua
 statement against the cart's own globals, where a timeline of buttons alone
 would not hold a scene: the cart's AI driving the player's car, a survivor
-game's player unhurt, its wave clock moved on. The pass reads `p8bench_tick`
+game's player unhurt, its wave clock moved on, and what the cart's own `_draw`
+decides of its logic taken out of the pace's hands. The pass reads `p8bench_tick`
 to start measuring once the scene is reached (perf_pass's `_p8_play`), and the
 scenario holds past anything a measurement can take.
 
@@ -73,6 +74,8 @@ TICK_READ = ("(lambda p: (p.lua.get_global('p8bench_tick') if p.lua else None, "
 # steps: [(tick, Lua)]: a statement run before that tick's update, against the
 #   cart's own globals (its autopilot, its god mode, its wave clock).
 # play: the tick the measured scene has begun by.
+# scene: counted up from 2 when a cart's scenario changes what is measured
+#   (`label`).
 # why: what the cart loads that the roster does not, and its scene.
 BENCH = (
     {"lid": "mossmoss-17",
@@ -99,14 +102,27 @@ BENCH = (
      "hold": [("down", 30, 6, 0), ("x", 40, 110, 0),
               ("right", 300, 60, 240), ("down", 360, 60, 240),
               ("left", 420, 60, 240), ("up", 480, 60, 240)],
-     "steps": [(1, "damage_player = function() end level_up = function() end"),
-               (200, "timer = 300"), (420, "wave_update = function() end")],
-     "play": 500,
+     # its _draw ends the start screen and ages the gems and items, so each
+     # would end on a tick the board's pace picks: a step does the first (the
+     # map at the size its 26 draws give it), the last stops the rest
+     "steps": [(1, "damage_player = function() end level_up = function() end "
+                   "draw_manual = function() end"),
+               (200, "start = false map_size = 268 setup_enemy_waves() "
+                     "timer = 300"),
+               (420, "wave_update = function() end"),
+               (510, "while #bugs > 64 do remove_enemy(bugs[#bugs]) end "
+                     "deal_damage = function() end "
+                     "for e in all(bugs) do e.life_time = 1000000 end "
+                     "for g in all(gems) do g.time = 1000000 end "
+                     "for i in all(items) do i.time = 1000000 end")],
+     "play": 520,
+     "scene": 2,
      "why": "Lua: a 60 fps survivor wave, its actors' update the frame; the "
             "start skull shot, the wave clock moved to the first big bat "
-            "wave's and its spawning stopped once that crowd is out, the "
-            "player unhurt and circling; its level-up off, whose upgrade "
-            "menu pauses the game and made the scene unsteady"},
+            "wave's and its spawning stopped once that crowd is out, "
+            "64 of it held alive, the player unhurt and circling; its "
+            "level-up off, whose upgrade menu pauses the game and made the "
+            "scene unsteady"},
     {"lid": "crimson_night-5",
      "hold": [("x", 30, 2, 30)],
      "steps": [(150, "player_health = 100000 enemy_spawn_delay = 2")],
@@ -143,8 +159,11 @@ def folder(lid):
 
 
 def label(lid):
-    """The perf metrics' prefix: `p8 <lid> fps`, `p8 <lid> frame`."""
-    return "p8 %s" % lid
+    """The perf metrics' prefix: `p8 <lid> fps`, `p8 <lid> frame`, and
+    `p8 <lid> scene N fps` for a cart whose scenario was changed: another
+    scene is another metric, with a history of its own."""
+    scene = next((e["scene"] for e in BENCH if e["lid"] == lid and "scene" in e), None)
+    return "p8 %s" % lid + (" scene %d" % scene if scene else "")
 
 
 def driver_lua(hold, steps=(), seed=SEED):

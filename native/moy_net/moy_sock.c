@@ -40,6 +40,8 @@
 #define RX 4096u                        // read at once, a handshake's answer whole
 #define BYE 1000                        // our own close's code
 #define BYE_MS 50u
+#define BYE_WAIT_MS 1000u               // for the server's answer to it
+#define BYE_LOOK_MS 100u                // and whether the link is still up
 
 // A frame ready for the wire.
 typedef struct frame {
@@ -54,7 +56,7 @@ typedef struct {
     uint8_t state, why, closing, pinged;
     uint8_t live;                       // its task runs: it alone frees the slot
     uint8_t let;                        // closed, and the radio's hold settled
-    uint8_t bye;                        // closed by its app, its goodbye not out yet
+    uint8_t bye;                        // closed by its app, its goodbye not answered yet
     uint8_t signin;                     // OPEN here, and not signed in: OPENING to the app
     uint32_t cap;                       // the app's, from the sign-in on
     int number;
@@ -454,6 +456,50 @@ static int pass(sock_t *s) {
     return 1;
 }
 
+#ifdef SOCK_TASK
+#define bye_wait() BYE_WAIT_MS
+#else
+uint32_t moy_sock_host_bye;             // a test's: the host has no task to wait on
+#define bye_wait() moy_sock_host_bye
+#endif
+
+// Our own close is out: the server's answer awaited, so that one the radio
+// lost is sent again before the radio goes. What else comes is read past.
+static void farewell(sock_t *s) {
+    uint32_t t0 = moy_net_ms();
+    s->in.cap = 0;
+    while (moy_net_online() && moy_net_ms() - t0 < bye_wait()) {
+        if (s->rx_at == s->rx_n) {
+            #ifdef SOCK_TASK
+            int k = moy_conn_read_now(s->conn, s->rx, RX);
+            if (k == -MOY_HTTPC_EAGAIN) {
+                moy_conn_wait(s->conn, s->wake, BYE_LOOK_MS);
+                continue;
+            }
+            #else
+            int k = moy_conn_read_wait(s->conn, s->rx, RX, BYE_LOOK_MS);
+            if (k == -MOY_HTTPC_EAGAIN) {
+                continue;
+            }
+            #endif
+            if (k <= 0) {
+                return;
+            }
+            s->rx_at = 0;
+            s->rx_n = (uint32_t)k;
+        }
+        size_t used = 0;
+        int op = moy_sock_in(&s->in, s->rx + s->rx_at, s->rx_n - s->rx_at, &used);
+        s->rx_at += (uint32_t)used;
+        if (op < 0 || op == MOY_WS_CLOSE) {
+            return;
+        }
+        if (op == MOY_WS_TEXT || op == MOY_WS_BINARY) {
+            moy_sock_in_free(&s->in);
+        }
+    }
+}
+
 // Its connection made, served and ended: a board's task's whole life; on the
 // host as far as it goes without waiting.
 static void serve(sock_t *s) {
@@ -472,6 +518,9 @@ static void serve(sock_t *s) {
     }
     if (s->state == MOY_SOCK_OPEN) {
         say_close(s, BYE);
+        if (s->bye) {
+            farewell(s);
+        }
         end(s, MOY_SOCK_WNONE, 0);
     }
 }
@@ -753,6 +802,7 @@ static void close_at(int i) {
     sock_t *s = s_sock[i];
     uint32_t owner = s->owner;
     #ifndef SOCK_TASK
+    s->bye = s->state == MOY_SOCK_OPEN;
     s->closing = 1;
     serve(s);
     s->live = 0;

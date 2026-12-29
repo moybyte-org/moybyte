@@ -411,7 +411,7 @@ static int start(void) {
     }
     if (s_slots == NULL) {
         size_t n = sizeof(file_t) + (MOY_SAVE_SLOTS + 1) * sizeof(slot_t);
-        file_t *f = moy_store_keep(n);
+        file_t *f = moy_store_raw_alloc(n);     // made at the first save, never freed
         if (f == NULL) {
             return 0;
         }

@@ -33,7 +33,9 @@
 // (moy_lease.h's THE RADIO, "socket"); moy_sock_sweep(owner) closes what it
 // left. Each arrival and change posts a NET record on the ring source "socket"
 // (`a` the handle, `id` the state) and the message "socket" to a listening
-// owner. Every call takes the lease table's lock, and so does the task for
+// owner. A close of the app's, or its end's, returns at once: the slot and the
+// radio stay until the server has answered the goodbye, a second at most.
+// Every call takes the lease table's lock, and so does the task for
 // each change it makes: a slot has one lock.
 //
 // wss:// verifies as the http client does (moy_ota.h), and is refused with

@@ -132,8 +132,8 @@ and a P4's suite runs under the diag):
                     tools/p8_bench.py's BENCH this machine's corpus holds:
                     each imported with its driver, pushed, run uncapped,
                     measured as a roster cart once its scripted scenario has
-                    reached play (`p8 <lid> fps`, `p8 <lid> frame`) and
-                    removed; a cart the corpus lacks is ABSENT, its metrics
+                    reached play (p8_bench.label: `p8 <lid> fps`, `p8 <lid>
+                    frame`) and removed; a cart the corpus lacks is ABSENT, its metrics
                     None and information only (the condition `p8_absent`)
     Retro bench     where the board runs native modules, one homebrew ROM a
                     system of tools/retro_bench.py's BENCH: Retro pushed

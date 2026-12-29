@@ -1179,6 +1179,7 @@ static void moy_kernel_reserve(void) {
             multi_heap_set_lock(s_kpool_heap, &s_kpool_mux);
         }
     }
+    moy_kmem_reserve();
     #endif
     moy_play_reserve(kernel_psram);
     if (moycore_svc_reserve != NULL) {
