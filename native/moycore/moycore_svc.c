@@ -93,6 +93,21 @@ int moy_app_lua_open_hop(lua_State *L, const struct moy_app_run *run, moy_app_lu
 
 #define HOOK_COUNT 1000         // instructions between the hook's looks at the clock
 
+// The clock a call's time is read by: the services' own (moy_behind.h). On a
+// computer, where the calls are stepped on the caller's thread, it is that
+// thread's processor time: another program that takes the processor away in a
+// call of a millisecond is no overrun of the service's, and the supervisor
+// paused one for it, its messages unserved.
+static inline int64_t svc_now_us(void) {
+    #if !defined(MOY_ON_BOARD) && !defined(__EMSCRIPTEN__) && defined(CLOCK_THREAD_CPUTIME_ID)
+    struct timespec ts;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
+        return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+    }
+    #endif
+    return moy_behind_now_us();
+}
+
 enum { CALL_OK, CALL_ERR, CALL_ABORT, CALL_EXIT, CALL_WAIT };
 // What follows a call's end.
 enum { THEN_CHUNK, THEN_START, THEN_STOP, THEN_CB };
@@ -349,7 +364,7 @@ static svc_t *of_state(lua_State *L) {
 static void hook(lua_State *L, lua_Debug *ar) {
     (void)ar;
     svc_t *s = of_state(L);
-    if (!s->aborted && !s->exiting && (uint32_t)(moy_behind_now_us() - s->t0) <= s->budget) {
+    if (!s->aborted && !s->exiting && (uint32_t)(svc_now_us() - s->t0) <= s->budget) {
         return;
     }
     s->aborted = s->aborted || !s->exiting;
@@ -364,11 +379,11 @@ static void hook(lua_State *L, lua_Debug *ar) {
 // stopped. A call that waits on a console call keeps its coroutine.
 static int resume(svc_t *s, int nargs) {
     lua_State *co = s->co;
-    s->seg = moy_behind_now_us();
+    s->seg = svc_now_us();
     s->t0 = s->seg - s->spent;
     int nres = 0;
     int rc = lua_resume(co, s->L, nargs, &nres);
-    int64_t t = moy_behind_now_us();
+    int64_t t = svc_now_us();
     s->cpu_us += (uint32_t)(t - s->seg);
     s->spent = t - s->t0;
     int out;
@@ -451,7 +466,7 @@ static int l_time(lua_State *L) {
 
 static int l_clock(lua_State *L) {
     svc_t *s = of_state(L);
-    lua_pushnumber(L, (lua_Number)(s->cpu_us + (uint32_t)(moy_behind_now_us() - s->seg)) / 1e6f);
+    lua_pushnumber(L, (lua_Number)(s->cpu_us + (uint32_t)(svc_now_us() - s->seg)) / 1e6f);
     return 1;
 }
 
@@ -579,19 +594,19 @@ static int vm_hop(lua_State *L, void (*fn)(void *), void *arg, int here) {
     #ifdef SVC_TASKS
     svc_t *s = of_state(L);
     if (here && xTaskGetCurrentTaskHandle() == s->task) {
-        int64_t t0 = moy_behind_now_us();
+        int64_t t0 = svc_now_us();
         fn(arg);
-        uint32_t took = (uint32_t)(moy_behind_now_us() - t0);
+        uint32_t took = (uint32_t)(svc_now_us() - t0);
         s->t0 += took;
         s->seg += took;
         return 0;
     }
     if (!here && xTaskGetCurrentTaskHandle() == s->task) {
-        int64_t t0 = moy_behind_now_us();
+        int64_t t0 = svc_now_us();
         if (moy_vmq_hop(s->pid, fn, arg, NULL) != MOY_VMQ_OK) {
             return luaL_error(L, "the console's queue is full");
         }
-        uint32_t waited = (uint32_t)(moy_behind_now_us() - t0);
+        uint32_t waited = (uint32_t)(svc_now_us() - t0);
         s->t0 += waited;
         s->seg += waited;
         return 0;
