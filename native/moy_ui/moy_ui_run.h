@@ -102,6 +102,8 @@ int moy_ui_run_way_taken(void);
 const char *moy_ui_run_page_title(void);
 // Whether that page stands without the host's bar (moy_ui_api_page_barless), 0 with no run open.
 int moy_ui_run_page_barless(void);
+// Whether that page lies over another of its app's (moy_ui_api_page_over), 0 with no run open.
+int moy_ui_run_page_over(void);
 // The engine whose page the run's frame drew, and how it answers its band's
 // hints (uit_hints' shape): the UI tree's run frame names it each frame
 // (moy_uitree_run.c), and moy_ui_run_hints asks it only when called.

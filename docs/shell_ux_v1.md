@@ -302,6 +302,17 @@ hardcoded strip of mode buttons.
   320×240 and every input but Super, which pauses it (§9). The bar is authoring/system chrome; play is sacred.
   (A running *tool/app* cart is the exception: it keeps a minimal bar — the
   back chevron, its title and the status — so it is always exitable by tap, §9.)
+- **Over a front page the bar is out of sight, and one swipe away.** An app whose
+  manifest says `"front": true` (a home panel, a clock: what a console can stand
+  showing) has the whole glass at full screen, on its first page and the pages
+  beside it. A swipe down from the top edge, or a mouse at it, lays the bar over
+  the page, which stays as it is; the bar goes after five seconds or with a press on
+  the page. A press that begins on that edge is no page's and scrolls no list. A
+  page opened over the first has the bar, for its title and its way back. The
+  shell does this, not the app, so the bar is back when the app closes, fails or
+  leaves full screen, and Settings turns it off (Hide the top bar). Questions, the system
+  menu, notices and the recording mark stand over the page as over any other, and
+  Esc, Start and Super do what they do under a bar (`runtime/shell/hidden_bar.py`).
 
 This is exactly the macOS menu-bar deal: one bar, always in the same place, whose left
 half belongs to whoever is frontmost and whose right half is the system's — except

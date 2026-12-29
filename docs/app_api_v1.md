@@ -409,6 +409,14 @@ the page under it, or with one that opens over it, and an app in a desk window
 keeps its title. The page says itself how a person leaves it, since the bar's
 own way is not in sight.
 
+**A front page.** An app a console can stand showing, a home panel or a clock,
+says so in its manifest: `"moybyte": {"front": true}` (level 30). At full screen
+its first page and the pages beside it then have the whole glass
+(`content_rect()` is the canvas), and the console's bar comes over them with a
+swipe down from the top edge (`docs/shell_ux_v1.md` §5). A page pushed over them
+is laid out under the bar. The person can keep the bar in Settings, so a page
+reads its room and never assumes it.
+
 **Pages built once.** A page is a function that describes nodes and reads
 no state. Python's root page is the function named `build`, and a page opens
 `with ui.page(title):`, its containers `with` blocks. Lua registers each

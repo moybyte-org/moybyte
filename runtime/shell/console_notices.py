@@ -44,7 +44,7 @@ _VR_HINTS = 16
 # what it does: goes back, pauses, or has Moy's hint
 # (runtime/editors/junior_way.py).
 KEY_KINDS = {"key_back": "back", "key_pause": "pause", "key_moy": "moy"}
-NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back"}
+NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back", "bar": "down"}
 NOTICE_ICONS.update(KEY_KINDS)
 
 
@@ -794,7 +794,7 @@ class Notices:
         desk = _desk_class()
         wm = ws.wm
         game = (wm.top_is_player() and getattr(wm, "mode", None) != "desktop"
-                and not ws.running_cart_shows_bar())
+                and not ws.running_cart_shows_bar()) or ws.hidden_bar.covers()
         return (8 if desk else 6 * lay.fs) if game else lay.cy + (12 if desk else 6 * lay.fs)
 
     def _draw_note(self):
@@ -820,7 +820,7 @@ class Notices:
     def bar_up(self):
         """Whether a bar stands on the glass, whose status items show."""
         ws = self.ws
-        return ws.router.bar_where() is not None or ws.running_cart_shows_bar()
+        return (ws.router.bar_where() is not None or ws.running_cart_shows_bar()) and not ws.hidden_bar.covers()
 
     def _draw_remote(self):
         """The remote mark while a computer is signed in over SSH and no bar

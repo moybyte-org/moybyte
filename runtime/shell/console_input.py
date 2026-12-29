@@ -434,6 +434,12 @@ class InputRouter:
             if _perf:
                 ws._pf_ptr[0] = _ticks_diff(_ticks_us(), _pt0)
             return
+        # A press that began on the glass's top edge, over a page whose bar is hidden.
+        if ws.hidden_bar.edge(p):
+            ws._ptr_was_down = p.down
+            ws._ptr_last_x = px
+            ws._ptr_last_y = py
+            return
         # A press held on a bar row's strip of tabs (`BarZone.strip`) is the
         # bar's to its release: its drag scrolls the tabs.
         if ws.bar_layer.zone_held(px, py, click, p.down):

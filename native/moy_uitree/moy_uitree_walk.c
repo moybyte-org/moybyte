@@ -8995,7 +8995,7 @@ int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next)
 }
 
 // The page's swipes: the sides its actions answer now, and the one just made.
-static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c)
+static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c, int flags)
 {
     int swipes = 0, swiped = moy_ui_api_swiped(c);
     for (int a = 0; a < e->nacts; a++)
@@ -9008,7 +9008,7 @@ static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c)
     int bar = 1;
     for (int p = e->nnodes ? e->nodes[0].props : (int)UIT_NONE; p != (int)UIT_NONE; p = e->props[p].next)
         bar &= strcmp(uit_str(e, e->props[p].name), "bar") || strcmp(uit_str(e, e->props[p].src), "False");
-    moy_ui_api_page_bar(c, bar);
+    moy_ui_api_page_bar(c, bar, (flags >> 8 & 0xff) > 1);
     uint32_t by[3];
     beside_of(e, by);
     moy_ui_api_pan_pages(c, by[0], by[1], by[2]);
@@ -9056,7 +9056,7 @@ static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c
     e->tap = c->tap;
     if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
-    page_swipes(e, c);
+    page_swipes(e, c, flags);
     e->sink = s;
     uit_pics_frame(e);
     e->spotted = 0;
@@ -9502,7 +9502,7 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
     int pan = moy_ui_api_pan(c, NULL);
     if (pan && e->nnodes) {             // the page is under way: its picture is the host's
         if (pan == MOY_UI_PAN_LANDED)
-            page_swipes(e, c);
+            page_swipes(e, c, flags);
         moy_ui_api_host_rest(c);
         return CUT_NONE;
     }

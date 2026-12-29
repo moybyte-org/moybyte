@@ -1564,7 +1564,39 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         full = self.root_canvas
         win.x, win.y, win.w, win.h = 0, 0, full.w, full.h
         win.row = (0 if self._is_game(win) or self._band_is_row(win.kind)
+                   or (win.kind == "desktop" and self.ws.hidden_bar.wants(self._run_of(win)))
                    else self._row_h())
+
+    def row_moved(self, kind):
+        """`kind`'s full-screen window has its row or gives it to its content
+        (hidden_bar.py): the content laid out again in what is left."""
+        win = self.windows.get(kind)
+        if win is None or win.saved is None:
+            return
+        self._set_full(win)
+        win._chrome_sig = None
+        self._build_content(win)
+
+    def over_row(self, kind):
+        """The rows `kind`'s bar lies on over its page (hidden_bar.py)."""
+        win = self.windows.get(kind)
+        return (0, 0, 0, 0) if win is None else self._row_rect(win)
+
+    def draw_over_row(self, kind):
+        win = self.windows.get(kind)
+        if win is not None:
+            cv = self.root_canvas
+            self.ws.bar_layer.paint_band(cv, self._row_rect(win))
+            self._paint_row(win, cv)
+
+    def tap_over_row(self, kind, px, py):
+        """A press on that bar: the button there, if any."""
+        win = self.windows.get(kind)
+        name = None if win is None else self._strip_button_hit(win, px, py)
+        if name is not None:
+            self._grab = 1
+            self.ws.mark_dirty()
+            self.strip_run(win, name, kind == self.focus_key)
 
     def _on_row_head(self, win, px, py):
         """Whether (px, py) is on a full-screen app window's row where the

@@ -591,6 +591,12 @@ static mp_obj_t ui_api_page_barless(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_page_barless_obj, ui_api_page_barless);
 
+static mp_obj_t ui_api_page_over(mp_obj_t a0) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    return mp_obj_new_bool(moy_ui_api_page_over(c));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_page_over_obj, ui_api_page_over);
+
 static mp_obj_t ui_api_back(mp_obj_t a0, mp_obj_t a1) {
     moy_ui_ctx_t *c = ctx_of(a0);
     return mp_obj_new_bool(moy_ui_api_back(c, mp_obj_is_true(a1)));
@@ -624,6 +630,11 @@ static mp_obj_t ui_api_run_page_barless(void) {
     return mp_obj_new_bool(moy_ui_run_page_barless());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_page_barless_obj, ui_api_run_page_barless);
+
+static mp_obj_t ui_api_run_page_over(void) {
+    return mp_obj_new_bool(moy_ui_run_page_over());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_page_over_obj, ui_api_run_page_over);
 
 static mp_obj_t ui_api_run_hints(void) {
     const char *r_ = moy_ui_run_hints();
@@ -1144,12 +1155,14 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_tool), MP_ROM_PTR(&ui_api_tool_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_page_title), MP_ROM_PTR(&ui_api_page_title_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_page_barless), MP_ROM_PTR(&ui_api_page_barless_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_page_over), MP_ROM_PTR(&ui_api_page_over_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_back), MP_ROM_PTR(&ui_api_back_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_cancel), MP_ROM_PTR(&ui_api_cancel_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_edit_cancel), MP_ROM_PTR(&ui_api_edit_cancel_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_back), MP_ROM_PTR(&ui_api_run_back_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_page_title), MP_ROM_PTR(&ui_api_run_page_title_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_page_barless), MP_ROM_PTR(&ui_api_run_page_barless_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_page_over), MP_ROM_PTR(&ui_api_run_page_over_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_hints), MP_ROM_PTR(&ui_api_run_hints_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_paste), MP_ROM_PTR(&ui_api_paste_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_paste), MP_ROM_PTR(&ui_api_run_paste_obj) }, \

@@ -721,6 +721,8 @@ SYSTEM_KEYS = {
     "crisp_pixels": _HERE,
     "pad_top": _HERE,
     "own_start": _HERE,
+    "front_bar": _HERE,
+    "front_bar_told": _HERE,    # it has said how the hidden bar comes back
     "diag_live": _HERE,
     "diag_sd": _HERE,
     "usb_pad": _HERE,       # this console's USB port; never kept, every start OFF

@@ -163,6 +163,10 @@ class Run:
         # Whether the page its app shows has the console's bar off
         # (`ui.page(bar=False)`): the bar's rows take the page's ground.
         self.barless = False
+        # Whether that page lies over another of the app's, and whether the app has the
+        # whole glass, the bar hidden (hidden_bar.py).
+        self.page_over = False
+        self.whole = False
         self.fat_cart = None        # #66 live-set diet: the one rehydrated cart
         # Its Python cart's verbs, bound at its first launch and pointed at
         # each launch's world (cart_api.make_api); None before one.

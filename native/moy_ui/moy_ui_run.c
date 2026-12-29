@@ -493,6 +493,11 @@ int moy_ui_run_page_barless(void) {
     return c != NULL && moy_ui_api_page_barless(c);
 }
 
+int moy_ui_run_page_over(void) {
+    moy_ui_ctx_t *c = moy_ui_run_now();
+    return c != NULL && moy_ui_api_page_over(c);
+}
+
 void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e) {
     s_hint_fn = fn;
     s_hint_e = e;
