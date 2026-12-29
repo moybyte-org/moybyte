@@ -1082,14 +1082,16 @@ static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_obj, settings_file);
 // the save hook's end calls and anything else that reads a view calls itself.
 // It is the rows' one view, made at the first call and pointed at the text
 // again at each one after, so a save late in a boot makes no block that lasts
-// (#456's gc walk found the one each save left).
+// (#456's gc walk found the one each save left). With PSRAM full the text is
+// in the region (spine_alloc), whose room to spare no game takes: a person's
+// change is saved whatever runs.
 static mp_obj_t file_view_locked(void *ctx) {
     settings_obj_t *o = ctx;
     size_t n = moy_settings_file(o->s, NULL, 0);
     file_end(o);
     o->file = moy_kalloc(n + 1u, MOY_LIFE_BRIEF,
                          MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
-    if (o->file == NULL) {
+    if (o->file == NULL && (o->file = spine_alloc(n + 1u)) == NULL) {
         no_memory();
     }
     moy_settings_file(o->s, o->file, n);
