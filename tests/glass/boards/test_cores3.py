@@ -219,5 +219,10 @@ def test_a_service_that_faults_the_board_is_turned_off(board, tmp_path):
     a_service_that_faults_the_board_is_turned_off(board, tmp_path)
 
 
+@pytest.mark.crashes_the_console
+def test_a_service_that_faults_the_board_at_a_later_start_is_turned_off(board, tmp_path):
+    a_service_that_faults_the_board_is_turned_off(board, tmp_path, late=True)
+
+
 def test_the_console_starts_in_the_app_picked(board, tmp_path):
     the_console_starts_in_the_app_picked(board, tmp_path)
