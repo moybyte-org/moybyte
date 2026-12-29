@@ -540,7 +540,7 @@ def landed(inst, path, consented):
     yield
     inst.rescan(path)
     cart = inst.find(folder)
-    if _perms.signin_of(cart) is not None:
+    if cart is not None:
         yield from _again_service(cart)
     if cart is not None and not _code.wants(cart) and _code.beside(cart):
         yield

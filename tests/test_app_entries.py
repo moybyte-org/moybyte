@@ -778,6 +778,23 @@ def test_an_updated_apps_service_starts_again_from_what_landed(tmp_path, tier, o
     assert now is not None and now.pid != was
 
 
+def test_every_landing_starts_a_running_service_again(tmp_path, tier):
+    """An update of any app, one that signs in or not: no new window over the old service."""
+    from types import SimpleNamespace
+    from runtime import pkg
+    ws = _ws(tmp_path, tier)
+    cart = _shelf(ws)
+    assert "signin" not in cart["permissions"]
+    inst = SimpleNamespace(op=lambda f: f(), root=lambda: str(tmp_path), rescan=lambda path: None, find=lambda folder: cart)
+    was = S.start_cart(ws, cart)
+    list(pkg.landed(inst, cart["path"], None))
+    now = S.SCHED.find(S.service_name(cart))
+    assert now is not None and now.pid != was
+    S.SCHED.stop(now.pid)
+    list(pkg.landed(inst, cart["path"], None))
+    assert S.SCHED.find(S.service_name(cart)) is None, "one that does not run stays off"
+
+
 def test_a_service_that_does_not_end_holds_no_landing(tmp_path, monkeypatch):
     from runtime import pkg
     ws = _ws(tmp_path, "python")
