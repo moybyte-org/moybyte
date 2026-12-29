@@ -394,7 +394,7 @@ def test_the_keys_reach_every_row_and_the_view_follows(tmp_path):
     x, y, w, h = app.page_host().box(files_app.row_id(n - 1) + "/open")
     assert vy <= y and y + h <= vy + vh, "the view followed the current row"
     _key(ws, app, "down")
-    assert app.engine.focus_key.startswith("v_"), "past the last row, down reaches the verbs"
+    assert app.engine.focus_key == "apply", "past the last row, down reaches the verbs"
 
 
 # -- a cart's own image is a PICTURE ------------------------------------------

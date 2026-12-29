@@ -243,6 +243,7 @@ STRIP_SELF = {
     "editor_desk.py": "the dock draws over the bar",
     "launcher_layer.py": ("the home's retained frame draws the strip only where its"
                           " buffer lacks it, and the back tip over it"),
+    "hidden_bar.py": "the bar an app hides comes over the app while a person has it out",
     "home_band.py": "the band frame draws the strip between the band and the damage it hands",
     "wm_desk.py": "the windows paint over the desk's bar",
     "console.py": ("a running tool's strip is on the game canvas inside the Player's"
