@@ -221,6 +221,16 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
                 p.run("ACTS.room_open%d()" % i)
                 p.page("room %d" % i)
                 p.run("ui.pop()")
+        p.run("home_now().doors.tick = function() end")         # its questions stand as long as they are looked at
+        for name, id_ in (("a garage door's question", "cover.garage"), ("an alarm's question", "alarm_control_panel.house")):
+            p.run("ACTS.guard_open({ id = '%s', name = '' })" % id_)
+            p.page(name)
+            p.run("ACTS.guard_no()")
+        p.home.states["alarm_control_panel.house"]["state"] = "disarmed"
+        p.until("#home_now().doors.acts('alarm_control_panel.house') == 2")
+        p.run("ACTS.guard_open({ id = 'alarm_control_panel.house', name = '' })")
+        p.page("an alarm's ways")
+        p.run("ACTS.guard_shut()")
         p.run("ACTS.ask()")
         p.page("ask")
         # nothing is asked yet: an answer that came during the look would be scrolled by its wheel

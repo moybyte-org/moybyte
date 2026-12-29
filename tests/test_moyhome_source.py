@@ -140,13 +140,14 @@ def test_it_finds_what_it_can_show_in_a_large_house_and_nothing_else(app):
     app.lua("A:look(function(list, why) LIST = list; WHY = why end)")
     app.tick(until="LIST ~= nil or WHY ~= nil")
     kinds = json.loads(app.lua("local t = {}; for i, it in ipairs(LIST) do t[i] = it.id end; __R = JSON.text(t)", "__R"))
-    assert kinds == ["binary_sensor.hall_smoke", "binary_sensor.kitchen_sink", "conversation.home_assistant", "conversation.kitchen_helper",
+    assert kinds == ["alarm_control_panel.house", "binary_sensor.hall_smoke", "binary_sensor.kitchen_sink", "conversation.home_assistant", "conversation.kitchen_helper",
+                     "cover.garage",
                      "light.all_lights", "light.bedroom_lamp", "light.hall_light", "light.kitchen_ceiling",
                      "light.kitchen_island", "light.kitchen_window", "light.living_room_floor_lamp",
-                     "light.living_room_shelf", "light.porch", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
+                     "light.living_room_shelf", "light.porch", "lock.front_door", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
                      "sensor.kitchen_humidity", "sensor.kitchen_temperature", "sensor.living_room_humidity",
                      "sensor.living_room_temperature", "weather.home"]
-    assert any(k.startswith("lock.") for k in app.home.states), "the pretend house has no lock to leave out"
+    assert {"cover.bedroom_blind", "valve.water", "switch.heater"} <= set(app.home.states), "nothing to leave out"
 
 
 def test_it_asks_for_the_watched_things_alone(app):
@@ -157,6 +158,27 @@ def test_it_asks_for_the_watched_things_alone(app):
     assert app.value("H['sensor.kitchen_temperature'].value") == str(
         float(app.home.states["sensor.kitchen_temperature"]["state"]))
     assert int(app.value("#H['weather.home'].days")) >= 5
+
+
+def test_the_weather_is_asked_anew_as_it_changes_and_soon_from_a_home_that_starts(app):
+    sky = app.home.states.pop("weather.home")
+    new = ("H = {}; A = HomeAssistant({ address = %r, secret = 'home', all = { 'weather.home' },"
+           " heard = function(it) H[it.id] = it end }); A:watch({ 'weather.home' })" % app.home.url)
+    app.lua(new)
+    asked = lambda: len([a for a in app.home.asked if a[1] == "/api/states/weather.home"])  # noqa: E731
+    app.tick(until="A.line.up and A.due['weather.home'] > 0 and not A.r")
+    assert app.value("A.due['weather.home'] - A.now <= 20000") == "true" and asked()        # it said it has none
+    app.home.states["weather.home"] = sky
+    app.tick(until="H['weather.home'] and H['weather.home'].days")
+    app.lua("A:close() " + new)
+    app.tick(until="A.line.up and H['weather.home'] and H['weather.home'].days")
+    app.tick(most=10)
+    before = asked()
+    sky["state"] = "pouring"
+    app.tick(until="H['weather.home'].look == 'pouring'")
+    sky["attributes"]["humidity"] = 71                  # what the page has no use for
+    app.tick(most=20)
+    assert asked() == before + 1
 
 
 def test_a_thing_of_a_kind_it_does_not_know_is_asked_for_by_nobody(app):
@@ -170,8 +192,11 @@ def test_a_thing_of_a_kind_it_does_not_know_is_asked_for_by_nobody(app):
     "A:act('lock.front_door', 'play')", "A:act('media_player.kitchen', 'unlock')",
     "A:act('alarm_control_panel.home', 'volume', 3)", "A:act('cover.garage', 'join', 'x')",
     "A:act({ 'light.hall_light', 'lock.front_door' }, 'on')", "A:act({ 'switch.heater' }, 'on')",
-    "A:act({ 'light.hall_light' }, 'toggle')", "A:act('light.hall_light', 'play')", "A:act({}, 'off')"])
-def test_nothing_but_a_player_s_and_a_lamp_s_verbs_is_ever_sent(app, call):
+    "A:act({ 'light.hall_light' }, 'toggle')", "A:act('lock.front_door', 'unlock')", "A:act({ 'lock.front_door' }, 'off')",
+    "A:guard('switch.heater', 'open', nil, print)", "A:guard('valve.water', 'close', nil, print)",
+    "A:guard('lock.front_door', 'open', nil, print)", "A:guard('light.hall_light', 'on', nil, print)",
+    "A:guard({ 'lock.front_door' }, 'unlock', nil, print)", "A:act('light.hall_light', 'play')", "A:act({}, 'off')"])
+def test_nothing_but_the_verbs_of_its_own_kind_is_ever_sent(app, call):
     app.home.asked.clear()
     assert app.value(call) == "false"
     app.tick(most=10)
