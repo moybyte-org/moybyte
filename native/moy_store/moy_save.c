@@ -310,6 +310,12 @@ static void text_free(char **p, size_t *cap) {
 // finds a slot queued stays for the notification that follows.
 #define SAVE_IDLE_MS 2000
 
+// The file's texts given back. Under s_mu, none queued and none being written.
+static void texts_end(void) {
+    text_free(&s_file->next, &s_file->next_cap);
+    text_free(&s_file->cur, &s_file->cur_cap);
+}
+
 static bool idle_end(void) {
     bool idle = true;
     moy_mutex_lock(&s_mu);
@@ -322,8 +328,7 @@ static bool idle_end(void) {
         idle = false;
     }
     if (idle) {
-        text_free(&s_file->next, &s_file->next_cap);
-        text_free(&s_file->cur, &s_file->cur_cap);
+        texts_end();
         moy_store_saver(0);
         s_task = NULL;
     }
@@ -382,7 +387,15 @@ static void write_file(void) {
 #define AHEAD_REST_MS 50
 
 static bool ahead(void) {
-    return moy_loop_spare != NULL && moy_loop_spare() && moy_kvol_ahead() > 0;
+    if (moy_loop_spare == NULL || !moy_loop_spare() || moy_kvol_ahead() <= 0) {
+        return false;
+    }
+    moy_mutex_lock(&s_mu);
+    if (!s_file->queued && !s_file->writing) {
+        texts_end();                    // the erasing outlasts the save: it holds no text
+    }
+    moy_mutex_unlock(&s_mu);
+    return true;
 }
 
 static void saver(void *arg) {
