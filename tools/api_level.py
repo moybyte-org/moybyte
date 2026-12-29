@@ -377,7 +377,7 @@ def _texts(folder, suffixes):
 
 
 def source_level(folder):
-    """(the level the cart folder's files show it uses, why): a Python-only name's own (_own_rows), 30 for a sign-in, 29 for an app's
+    """(the level the cart folder's files show it uses, why): a Python-only name's own (_own_rows), 30 for a sign-in or a moving picture, 29 for an app's
     secrets, the http device's request and a page's swipe, 24 for the world's
     after or within, or list_files outside Python, 21 for a source that calls the
     console's menuitem, 7 for a compiled cart's sfx_part (LEVEL_7_IMPORTS, moy_sfx_part in a native source), 2 for a level-2 surface (LEVEL_2_IMPORTS,
@@ -393,6 +393,8 @@ def source_level(folder):
         for n, text in _texts(folder, _SOURCE) if since > 1 else ():
             if re.search(r"(?<![\w.])%s\b" % re.escape(name), text):
                 return since, "%s uses %s" % (n, name)
+    if os.path.isfile(os.path.join(folder, "living.json")):
+        return 30, "its picture moves (living.json)"        # its bytes name colours an older console hasn't
     wasm = os.path.join(folder, "main.wasm")
     if os.path.isfile(wasm):
         with open(wasm, "rb") as f:
