@@ -386,7 +386,7 @@ static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
         return LFS2_ERR_CORRUPT;            // the give-back's ceiling (moy_kvol_ceiling)
     }
     #ifdef KV_AHEAD
-    s_took += s_took < KV_AHEAD;
+    s_took += k->ahead != NULL && s_took < KV_AHEAD;
     if (ahead_has(k, b)) {
         return 0;
     }
@@ -414,6 +414,18 @@ static bool ahead_next(const kvol_t *k, uint32_t most, lfs2_block_t *b, uint32_t
     return false;
 }
 
+// Whether a file is open to be read alone. littlefs counts the blocks of one
+// replaced or removed since as free, and its reader reads on in them until
+// they are taken: none is erased under it.
+static bool ahead_read(const kvol_t *k) {
+    for (const lfs2_file_t *f = (const lfs2_file_t *)k->lfs.mlist; f != NULL; f = f->next) {
+        if (f->type == LFS2_TYPE_REG && (f->flags & LFS2_O_WRONLY) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // littlefs's scan made anew from where it stands: of the free blocks the last
 // one found, fewer can be left than are wanted.
 // lfs2_fs_gc without its compaction, which writes.
@@ -435,7 +447,7 @@ int moy_kvol_ahead(void) {
     lfs2_block_t b;
     moy_store_lock();
     kvol_t *k = s_kv;
-    if (s_took != 0u && k != NULL && k->ahead != NULL && k->err == 0) {
+    if (s_took != 0u && k != NULL && k->ahead != NULL && k->err == 0 && !ahead_read(k)) {
         bool found = ahead_next(k, s_took, &b, &ready);
         if (!found && ready < s_took && ahead_scan(k)) {
             found = ahead_next(k, s_took, &b, &ready);
@@ -445,6 +457,8 @@ int moy_kvol_ahead(void) {
         } else if (block_erase(k, b) == 0) {
             k->ahead[b / 8u] |= (uint8_t)(1u << (b % 8u));
             rc = 1;
+        } else {
+            s_took = 0;                 // flash that does not erase: the next save asks again
         }
     }
     moy_store_unlock();

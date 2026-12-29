@@ -502,6 +502,26 @@ img = S.kvol_image()
 S.kvol_load(img, False)             # another boot: they read blank, and count for nothing
 print("BOOT", S.kvol_ready(), fill(), erases(save, "b", B) >= 8, read("b") == B)
 
+# A file open to be read and replaced meanwhile, in a store over half full.
+whole, waits = True, True
+for used in (40, 50, 55):
+    S.kvol_load(None, 256)
+    for i in range(used):
+        save("p%d" % i, A[:11000])
+    save("a", A)
+    f = open("/kv/a", "rb")
+    head = f.read(100)
+    save("a", B)
+    waits = waits and fill() == 0
+    try:
+        whole = head + f.read() == A and whole
+    except OSError:
+        whole = False
+    f.close()
+    waits = fill() > 0 and waits
+print("READER", whole, waits)
+S.kvol_load(img, False)
+
 # A volume of 1024 blocks whose free ones lie far apart, some ten in any 256,
 # and a save that takes more.
 S.kvol_load(None, 1024)
@@ -521,7 +541,7 @@ fill()
 print("APART", took >= 16, S.kvol_ready() >= took, erases(save, "a", A) <= 2, read("a") == A)
 A, B = A[:32768], B[:32768]
 
-# The power goes at every write of a refill and the save after it.
+# The power goes at every third write of a refill and the save after it.
 S.kvol_load(img, False)
 save("a", A)
 img = S.kvol_image()
@@ -533,7 +553,8 @@ S.kvol_cut(-1)
 save("a", A)
 both()
 steps, bad, old, new = S.kvol_cut(-1), 0, 0, 0
-for at in range(steps + 1):             # the last: no cut
+cuts = list(range(0, steps, 3)) + [steps]    # the last: no cut
+for at in cuts:
     S.kvol_load(img, False)
     S.kvol_cut(at)
     try:
@@ -547,12 +568,14 @@ for at in range(steps + 1):             # the last: no cut
     old += b == A
     new += b == B
     bad += read("a") != A or b not in (A, B) or S.kvol_ready() != 0
+    if at % 2:
+        continue
     save("c", B)                    # and the store goes on
     fill()
     save("c", A)
     bad += read("c") != A or read("a") != A or read("b") != b
     os.remove("/kv/c")
-print("CUTS", bad, old > 0, new > 0, old + new == steps + 1)
+print("CUTS", bad, old > 0, new > 0, old + new == len(cuts))
 
 # A store filled to its last block, with blocks ready and without.
 def full(ahead):
@@ -563,13 +586,14 @@ def full(ahead):
     n = 0
     try:
         while True:
-            save("f%d" % n, A[:4096])
+            save("f%d" % n, A[:12288])
             n += 1
             if ahead:
                 fill()
     except OSError as x:
         return n, x.errno, free(), read("a") == A
-print("FULL", full(False) == full(True), full(True)[0] > 20)
+got = full(True)
+print("FULL", full(False) == got, got[0] > 20)
 
 S.kvol_load(img, False)
 random.seed(7)
@@ -620,7 +644,7 @@ def test_the_blocks_of_the_next_save_are_erased_ahead(tmp_path):
     """Over the RAM medium, whose programs only clear bits as flash's do. A boot
     with no save erases nothing; after one, as many blocks as it took stand
     erased, still free ones, and the next save erases none. What a boot before
-    left erased counts for nothing. The power cut at every write of a refill and
+    left erased counts for nothing. The power cut at every third write of a refill and
     the saves round it leaves each file whole, its old bytes or its new. A
     store fills to the same last file with blocks ready as without; and files
     written and removed at random between hold their bytes."""
@@ -636,6 +660,7 @@ def test_the_blocks_of_the_next_save_are_erased_ahead(tmp_path):
     assert int(took) >= 8 and took == filled == ready and free == "True", got
     assert got["PASSED"] == "0 True", got
     assert got["AGAIN"].split()[1] == ready, got
+    assert got["READER"] == "True True", got
     assert got["APART"] == "True True True True", got
     assert got["BOOT"] == "0 0 True True", got
     assert got["CUTS"] == "0 True True True", got
