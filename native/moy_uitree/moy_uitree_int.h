@@ -248,6 +248,17 @@ typedef struct {
 } uit_pa_t;
 
 #define UIT_MCELLS 32           // the model row cells a pass records at most
+// The heights cells with an align= were drawn at last, kept past their page: a page come back to, or
+// drawn for its picture before it shows, lies where it will from its first frame.
+#define UIT_LIES 24
+typedef struct {
+    struct {
+        uint32_t cell;          // its region's name on its page, at its cell's size
+        int32_t rows;
+    } of[UIT_LIES];
+    uint8_t next;               // the one the next new cell takes
+} uit_lies_t;
+
 #define CUTS(e) ((size_t)(e)->crects + UIT_MCELLS)
 typedef struct {
     int16_t node, model, row, r[4];
@@ -474,6 +485,7 @@ struct uit {
     // a node that would draw under it (NULL: unchecked, the host's) is not drawn, and `deep`
     // is set, which the binding raises (`uit_stack_floor`)
     const char *stack_floor;
+    int crects;                 // how many `rects` holds
     uint32_t gv;                // what they are this frame, hashed (the focus at the frame's begin, the input)
     // a text view's lines: where each line of text slot `tvl_slot` starts, as its version `tvl_ver` held
     uint32_t *tvl;
@@ -488,7 +500,6 @@ struct uit {
     uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
     uint8_t on_plate;           // what draws now lies on a plate no region's ground is (`gen_ok`)
     int16_t rule_lo, rule_hi;   // how far a rule across the split drawn now runs past it (`draw_split`)
-    uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;
     struct uit_pics *pics;      // the picture body's pictures (moy_uitree_pics.c), made at the first asked
@@ -541,10 +552,11 @@ struct uit {
     uint8_t want_miss;          // ...and found nothing shown to focus (N08, `uit_focus_missed`)
     uint8_t want_tried;         // a frame looked for `want` and drew no such stop: it owes none for it, and one
                                 // that is drawn for another reason looks again
+    uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     int16_t (*rects)[4];
     int16_t (*cuts)[4];         // what the view shows of each canvas's rect, then of each of `mcells`, w -1
                                 // the whole: CUTS of them, made as one is drawn in a view
-    int crects;
+    uit_lies_t *lies;           // how high the cells with an align= were drawn, whichever page shows (`lies_of`)
     uit_mc_t *mcells;           // a pass's model row cells (`put_cell`): UIT_MCELLS, made at the first
     uit_arr_t *arr;             // the panes' answers (a page with panes or a hosted body)
     int16_t du;                 // the desk unit the host hands (`uit_panes_set`), a run's frame its own

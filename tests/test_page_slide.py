@@ -442,7 +442,7 @@ def test_a_press_right_after_a_look_is_never_the_page_beside_s(tmp_path):
     """The frame drawn last was the other page's, with a key where the finger lands."""
     text = LUA.replace("n = 0,", "n = 0, wrong = 0,").replace(
         'for i = 1, 9 do ui.label("Right " .. i) end', 'for i = 1, 9 do ui.button("other", { arg = i }) end').replace(
-        'ui.page("home"', 'ui.action("other", "Other", function() S.wrong = S.wrong + 1 end, { takes = "arg" })\nui.page("home"', 1)
+        'ui.page("home"', 'ui.action("other", "Other", function() S.wrong = S.wrong + 1 end, { takes = "arg" })\n' + more + 'ui.page("home"', 1)
     for ws, drv in _rooms(tmp_path, "lua", text):
         sl, run = ws.screens.slide, ws.run.player
         at = _count_at(ws, drv)
@@ -887,3 +887,58 @@ def test_an_app_that_fails_as_its_page_lands_shows_that_it_stopped(tmp_path):
         ws.mark_dirty()
         drv.frame(1 / 30)
         assert _glass(drv) == stopped
+
+
+# -- a page come to by a finger lands once ------------------------------------------------------
+
+def _pressed(tmp_path, right, more=""):
+    """Home's button at its foot pressed by a finger, back again, and pressed once more: the glass
+    of each frame of that second landing, and how many frames it drew once the page's picture stood."""
+    import ui_draw
+    text = LUA.replace('ui.group("Home", function() ui.link("over") ui.link("count") ui.label("{n} taps") end)',
+                       'ui.split({ dir = "col", sizes = { "1*", 60 } }, function()\n'
+                       '    ui.group("Home", function() ui.label("{n} taps") end)\n'
+                       '    ui.group("", function() ui.button("over") end)\n  end)')
+    text = text.replace('ui.page("home"', 'ui.action("pick", "Pick", function(i) end, { takes = "arg" })\n' + more + 'ui.page("home"', 1)
+    at = text.index('  ui.group("", { look = "card" }')
+    text = text[:at] + right + text[text.index('\nend, { title = "Right"'):]
+    was = ui_draw.input_kind()
+    try:
+        for ws, drv in _rooms(tmp_path, "lua", text):
+            x, y, w, h = ws.wm.page_rect()
+            ui_draw.input_kind("touch")
+            ws.wm.glass_void()
+            ws.run.player.face.owe()
+            ws.mark_dirty()                     # the keys' hints and ring go
+            for turn in range(2):
+                _let(ws, drv)
+                drv.touch(x + 56, y + h - 58)
+                drv.frame(1 / 30)
+                drv.frame(1 / 30)
+                drv.touch_up()
+                seen, drawn = [], []
+                for _ in range(60):
+                    n = ws.frame_state.frames_drawn
+                    drv.frame(1 / 30)
+                    if _page(ws) == "Right" and ws.screens.slide.phase == 0:
+                        seen.append(_glass(drv)[3 * 1024 * y:])     # (the bar names the page a frame later)
+                        drawn.append(ws.frame_state.frames_drawn - n)
+                assert _page(ws) == "Right" and ws.run.player.cart_error is None
+                if not turn:
+                    _half(ws, drv, w * 7 // 10)
+                    _let(ws, drv)
+                    assert _page(ws) == "Home"
+            yield ws, drv, seen, drawn
+    finally:
+        ui_draw.input_kind(was)
+
+
+def test_a_page_in_the_middle_of_its_cells_lands_where_it_stays(tmp_path):
+    """A cell lies by the height it drew before: a page come to again drew at its cells' tops, and
+    a frame later in its place."""
+    right = '''  ui.split({ dir = "row", sizes = { "1*", "1*" } }, function()
+    ui.group("a", { align = "center" }, function() ui.label("One") ui.label("Two") end)
+    ui.group("b", { align = "end" }, function() ui.label("{n} taps") end)
+  end)'''
+    for ws, drv, seen, drawn in _pressed(tmp_path, right):
+        assert all(f == seen[-1] for f in seen)

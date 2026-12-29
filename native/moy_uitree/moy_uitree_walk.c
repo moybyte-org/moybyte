@@ -3485,6 +3485,28 @@ static void split_id(const uit_t *e, char *out, size_t n, int k, int i, int own)
         snprintf(out + at, n - (size_t)at, own ? " %d.%d" : " %d", i, own);
 }
 
+// Where `e` keeps the height the aligned cell of region `sid`, `w` by `h`, was drawn at last: NULL with
+// no memory for it. A cell not met before reads 0.
+static int32_t *lies_of(uit_t *e, const char *sid, int32_t w, int32_t h)
+{
+    if (!e->lies) {
+        if (!(e->lies = UIT_MALLOC(sizeof *e->lies)))
+            return NULL;
+        memset(e->lies, 0, sizeof *e->lies);
+    }
+    uint32_t cell = ((uint32_t)w << 16 ^ (uint32_t)h) + 2166136261u * (uint32_t)e->nnodes;
+    for (; *sid; sid++)
+        cell = (cell ^ (uint8_t)*sid) * 16777619u;
+    for (int i = 0; i < UIT_LIES; i++)
+        if (e->lies->of[i].cell == cell)
+            return &e->lies->of[i].rows;
+    int at = e->lies->next;
+    e->lies->next = (uint8_t)((at + 1) % UIT_LIES);
+    e->lies->of[at].cell = cell;
+    e->lies->of[at].rows = 0;
+    return &e->lies->of[at].rows;
+}
+
 // Whether cell `g` ends in a line where a theme rules its cards apart: a card, a slot, an open cell, or a
 // split or a switch that holds one.
 static int bounds(const uit_t *e, int g)
@@ -3660,7 +3682,11 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         moy_ui_inset32(cell, in, in, box);
         int32_t high = box[3], drew = 0;
         int lies = NODE(g)->nbtn & GR_ALIGN;
-        if (lies && (drew = moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)))) > 0 && drew < high) {
+        if (lies) {                     // (the region of that name may be another page's)
+            const int32_t *was = lies_of(e, sid, box[2], high);
+            drew = was && *was ? *was : moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)));
+        }
+        if (drew > 0 && drew < high) {
             box[1] += lies == 1 ? (high - drew) / 2 : high - drew;
             box[3] -= box[1] - cell[1] - in;
         }
@@ -3696,8 +3722,14 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         memcpy(e->rect, room, sizeof room);
         moy_ui_api_end(c, s);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
-        if (lies && moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid))) != drew)
-            c->owe = 1;                 // it lies where its new height sets it next frame
+        if (lies) {
+            int32_t rows = moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)));
+            int32_t *keep = lies_of(e, sid, box[2], high);
+            if (keep)
+                *keep = rows;
+            if (rows != drew)
+                c->owe = 1;             // it lies where its new height sets it next frame
+        }
         moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
     }
     if (over > 0) {
