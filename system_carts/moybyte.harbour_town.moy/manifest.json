@@ -6,7 +6,7 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A moving wallpaper: a small harbour goes through its day. The tram runs, boats come in, the windows light up one by one. The tram is in the Art tab: draw it anew, and yours drives.",
+  "description": "Boats, a tram, and houses that light up when it gets dark. Redraw the tram and yours drives around instead. For P4 boards.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,

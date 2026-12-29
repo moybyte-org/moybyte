@@ -6,7 +6,7 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A moving wallpaper: fireflies wander over a meadow, gather into your drawing, hold it and let go; by day they are dandelion seeds. Change the drawing, or how many there are, and look at the desk.",
+  "description": "Draw something small and the fireflies copy it in the sky, then fly off again. During the day they're dandelion seeds. For P4 boards.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,
