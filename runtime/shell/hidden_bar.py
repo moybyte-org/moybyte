@@ -69,7 +69,7 @@ class HiddenBar:
                 self._tell()
             return True
         if self.up:
-            if not whole:
+            if not whole or not self._front():
                 self.hide()
             elif self._held():
                 self._until = _ticks_ms() + SHOW_MS
@@ -77,9 +77,16 @@ class HiddenBar:
                 self.hide()
         return False
 
+    def _front(self):
+        """Whether that app is what shows: on a desk its window keeps the room
+        it has while it is put away or another stands over it."""
+        wm = self.ws.wm
+        win = wm.windows.get("desktop") if self.ws.windowed_chrome else None
+        return wm.top_is("desktop") and not (win is not None and win.minimized)
+
     def covers(self):
         """Whether the front app has the glass with no bar over it."""
-        return self.ws.run.whole and not self.up
+        return self.ws.run.whole and not self.up and self._front()
 
     def _held(self):
         """A press on the bar, or a menu that hangs from it, keeps it."""
@@ -98,7 +105,7 @@ class HiddenBar:
     # -- the bar over the page ----------------------------------------------
 
     def show(self):
-        if self.ws.run.whole and not self.up:
+        if self.covers():
             self.up = True
             self._until = _ticks_ms() + SHOW_MS
             self.ws.mark_dirty()

@@ -309,3 +309,28 @@ def test_settings_has_the_switch_where_an_app_can_be_the_front_page(opened):
     drv.press("a")
     _painted(ws, drv, 4)
     assert ws.front_bar is False and ws.system.get("front_bar") is False
+
+
+@pytest.mark.parametrize("over", ["desk", "settings"])
+@pytest.mark.parametrize("shown", [False, True])
+def test_nothing_of_it_is_left_over_what_comes_in_front(opened, over, shown):
+    """The HOME key puts the app's window away and shows the desk, or Settings opens over it: the
+    glass's top edge is theirs, and no bar of the app lies there."""
+    ws, drv = opened((1280, 800), True)
+    if shown:
+        ws.hidden_bar.show()
+        _painted(ws, drv, 2)
+    if over == "desk":
+        ws.home.home_key()
+        _painted(ws, drv, 8)
+        assert ws.wm.windows["desktop"].minimized
+    else:
+        ws.open_settings()
+        _painted(ws, drv, 8)
+        assert ws.wm.top_is("settings")
+    assert not ws.hidden_bar.covers() and not ws.hidden_bar.up
+    assert ws.hidden_bar_layer not in ws.wm.visible_stack()
+    drv.touch(ws.sys_canvas.w // 2, 3)
+    drv.frame(1 / 30)
+    assert ws.hidden_bar._press is None, "the press on the top edge is what is in front's"
+    drv.touch_up()
