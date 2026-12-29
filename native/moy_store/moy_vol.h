@@ -355,6 +355,9 @@ int moy_vol_mounts(int (*fn)(void *arg, const char *name), void *arg);
 void moy_store_tick(void);
 void *moy_store_alloc(size_t n);
 void *moy_store_keep(size_t n);
+// A zeroed block that is never freed: on a board in the kernel's region
+// (moy_kmem.h), where it parts no free run.
+void *moy_store_raw_alloc(size_t n);
 void moy_store_free(void *p, size_t n);
 
 // The card volume (moy_card.c): brought up from C (the recovery floor's,

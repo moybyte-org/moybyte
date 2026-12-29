@@ -48,6 +48,10 @@ void *moy_store_keep(size_t n) {
     return moy_store_alloc(n);
 }
 
+void *moy_store_raw_alloc(size_t n) {
+    return moy_store_alloc(n);
+}
+
 void moy_store_free(void *p, size_t n) {
     if (p != NULL) {
         live -= (long)n;

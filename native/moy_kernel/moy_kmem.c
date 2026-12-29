@@ -357,16 +357,28 @@ uint32_t moy_kmem_refused(uint32_t *size, uint32_t *caps) {
     return __atomic_load_n(&s_refused, __ATOMIC_RELAXED);
 }
 
+#ifdef MOY_HAS_PSRAM
+static late_table_t *s_late_room;       // the table before the mark
+#endif
+
+void moy_kmem_reserve(void) {
+    #ifdef MOY_HAS_PSRAM
+    if (s_late_room == NULL) {
+        s_late_room = kalloc(late_bytes(LATE_SLOTS), MOY_KMEM_PSRAM);
+    }
+    #endif
+}
+
 void moy_kmem_mark(void) {
     (void)heap_caps_register_failed_alloc_callback(refused);
     #ifdef MOY_HAS_PSRAM
     if (s_late != NULL) {
         return;
     }
-    late_table_t *t = kalloc(late_bytes(LATE_SLOTS), MOY_KMEM_PSRAM);
-    if (t != NULL) {
-        late_init(t, LATE_SLOTS);
-        s_late = t;
+    moy_kmem_reserve();                 // a board whose start did not
+    if (s_late_room != NULL) {
+        late_init(s_late_room, LATE_SLOTS);
+        s_late = s_late_room;
     }
     #endif
 }

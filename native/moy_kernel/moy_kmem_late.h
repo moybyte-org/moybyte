@@ -137,6 +137,8 @@ static const char *const MOY_KMEM_LATE_SITES[] = {
     "moy_loop_board.c:b_alloc",
     // a task's table made at its first use, never freed
     "moy_sync.h:moy_sync_table",
+    // the saver's table of waiting saves, made at the first save, never freed
+    "modmoy_store.c:moy_store_raw_alloc",
     // the net's decoded keys and the web sign-in's state, from first use
     "moy_net_port.c:moy_net_alloc_lasting",
     // the editor's word table and the main text view's scratch, from first use
