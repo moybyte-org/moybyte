@@ -114,8 +114,9 @@ void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned place);
   `BOARD` block to THE LATE CHECK (G5, section 6).
 - The boot mark is `moy_kmem_mark()`, called at the end of every board's
   start: a console's first frame (`moy_kernel_boot_ok`), a Zero's serving
-  line (`device/zero_host.py`). It makes THE MARK's table
-  (`native/moy_kernel/moy_kmem_late.h`): the `RUN`, `BRIEF` and `BOARD`
+  line (`device/zero_host.py`). It starts THE MARK's table
+  (`native/moy_kernel/moy_kmem_late.h`), whose 16 KB the kernel makes at its
+  own start (`moy_kmem_reserve`): the `RUN`, `BRIEF` and `BOARD`
   blocks made after it that are alive, by call, read as
   `moy_kernel.kalloc_late()`.
 

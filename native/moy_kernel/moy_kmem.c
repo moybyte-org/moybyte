@@ -219,7 +219,7 @@ const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 }
 
 
-// THE MARK's table (moy_kmem_late.h), made by moy_kmem_mark: NULL before it.
+// THE MARK's table (moy_kmem_late.h), set by moy_kmem_mark: NULL before it.
 static late_table_t *s_late;
 
 // The block of `n` for `life` (moy_kmem.h, THE REGION), booked and, after the
