@@ -142,13 +142,14 @@ end
 local function lit_room(i, w, h, r)
     local under = h - KEY - ROW         -- what the figure has under the name; too little, and it stands beside it
     local function name(sub) ui.link("room_open" .. i, { label = r.name, sub = sub }) end
-    local function damp(wide) return "{t" .. i .. (wide < 110 and "_brief}" or "_sub}") end      -- how humid it is
+    -- how humid it is, in the words a line so wide holds in every theme; why there is no figure always
+    local function damp(wide) return "{t" .. i .. (wide >= 110 and "_sub}" or wide >= 75 and "_brief}" or "_why}") end
     local function figure(high)
         ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
                                       scale = display_scale(w, high, 24, 5) })
     end
     ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
-        if r.temp and under < 30 * STEP then
+        if r.temp and under < 44 * STEP then
             ui.split({ dir = "row", sizes = { "1*", 29 * STEP }, gap = 0, pad = 0, align = "center" }, function()
                 ui.group("", { align = "center", pad = 0 }, function() name(damp(w - 29 * STEP)) end)
                 figure(16.5 * STEP)

@@ -19,7 +19,7 @@ from ws_helpers import no_unlock_banner
 GLASS = (("320x240", 2.8), ("480x320", 3.5), ("320x480", 3.5), ("1024x600", 7.0), ("800x1280", 10.1), ("1280x800", 10.1))
 RUNS = [(size, inches, fs, theme) for size, inches in GLASS
         for fs in layout_base.font_scales(*map(int, size.split("x")))
-        for theme in ("moy:light", "printed:light")]           # Printed's words are capitals, the widest
+        for theme in ("moy:light", "window:light", "printed:light")]       # Printed's words are capitals, the widest
 
 WHOLE, ELLIPSIS, CUT = 0, 1, 2          # moy_ui.h's MOY_UI_FIT_*
 TAP = c.CFUNCTYPE(None, c.c_void_p, c.c_void_p, c.c_size_t, c.c_int, c.c_int, c.c_int, c.c_int,
@@ -37,6 +37,7 @@ ui.hook("spy", function() SPY() end)
 # What the home or the person named: it may give way, as long as some of it is left.
 NAMES = {"Paper Boats", "The Pretend Band", "Pancakes for four", "The Pretend Band \u00b7 Living room"}
 LEFT = 4                                # letters
+CARD = 150                              # pixels at text size 1
 
 
 class Pages(App):
@@ -59,6 +60,7 @@ class Pages(App):
         monkeypatch.setattr(sim, "_stage_named_cart", staged)
         super().__init__(tmp_path, size=size, font_scale=fs, theme=theme, inches=inches)
         no_unlock_banner(self.ws)
+        self.fs = fs
         self.w, self.h = map(int, size.split("x"))
         self.names = NAMES | {e["attributes"]["friendly_name"] for e in self.home.states.values()}
         rooms = "Living room", "Kitchen", "Bedroom", "Hall", "Porch"
@@ -136,11 +138,11 @@ class Pages(App):
             for t in texts:
                 self._cut(t)
                 text, x, y, w, h, clip, _room, how = t
-                if clip is None or how != WHOLE or y + h // 5 >= clip[3] or y + h - h // 5 <= clip[1]:
+                if clip is None or how != WHOLE or y + h // 8 >= clip[3] or y + h - h // 8 <= clip[1]:
                     continue
                 if x < clip[0] or x + w > clip[2]:
                     self._say("%r is cut at its container's side: %r" % (text, t))
-                if (y + h // 5 < clip[1] or y + h - h // 5 > clip[3]) and t[:3] not in there:
+                if (y + h // 8 < clip[1] or y + h - h // 8 > clip[3]) and t[:3] not in there:
                     partly[text, clip] = t
             self._over(texts)
             if not down:
@@ -155,7 +157,8 @@ class Pages(App):
         self.frames(30)                 # a notch glides
         self.ws.use_inputs([("local", "touch")])
         for (text, clip), t in () if still else partly.items():
-            if len(under[clip]) == 1:           # nothing in it moved: it doesn't scroll
+            # nothing in it moved: it doesn't scroll; and what is as narrow as a card is no list
+            if len(under[clip]) == 1 or clip[2] - clip[0] < CARD * self.fs:
                 self._say("%r is cut by its container: %r" % (text, t))
 
     def _say(self, what):

@@ -77,6 +77,7 @@ STATE.the_room, STATE.the_level, STATE.white = "", "", ui.enum("none", "warm", "
 STATE.word = ""                         -- said over a place for a moment
 for i = 1, FIGURES do
     STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"], STATE["t" .. i .. "_brief"] = "", "", "", "", ""
+    STATE["t" .. i .. "_why"] = ""
     STATE["t" .. i .. "_at"] = ui.enum("here", "away", { init = "here" })
 end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
@@ -273,6 +274,7 @@ local function heard(it)
             local note = note_of(room)
             s["t" .. i .. "_note"], s["t" .. i .. "_sub"] = note, note:find("%d") and "Humidity " .. note or note
             s["t" .. i .. "_brief"] = note:find("%d") and "Damp " .. note or note
+            s["t" .. i .. "_why"] = note:find("%d") and "" or note
         end
         if room.temp == it.id then
             local now = degrees(it.value)
