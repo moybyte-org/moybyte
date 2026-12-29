@@ -65,7 +65,7 @@
 
 #define KV_READ 32
 #define KV_PROG 32
-#define KV_LOOKAHEAD 32
+#define KV_LOOKAHEAD 32                 // where there is no map of the whole volume (kvol_new)
 #define KV_CACHE 128                    // MIN(block, 4 * MAX(read, prog)), VfsLfs2's
 #define KV_ATTR_MTIME 1
 
@@ -414,8 +414,8 @@ static bool ahead_next(const kvol_t *k, uint32_t most, lfs2_block_t *b, uint32_t
     return false;
 }
 
-// littlefs's scan made anew from where it stands: it knows the free blocks of
-// KV_LOOKAHEAD bytes at a time, and the rest of them can be fewer than wanted.
+// littlefs's scan made anew from where it stands: of the free blocks the last
+// one found, fewer can be left than are wanted.
 // lfs2_fs_gc without its compaction, which writes.
 static bool ahead_scan(kvol_t *k) {
     if (k->lfs.lookahead.next == 0u && k->lfs.lookahead.size != 0u) {
@@ -583,7 +583,15 @@ static kvol_t *kvol_new(void) {
     c->prog_buffer = k->prog;
     c->lookahead_buffer = k->look;
     #ifdef KV_AHEAD
-    k->ahead = moy_kalloc((blocks + 7u) / 8u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    // littlefs's map of the free blocks beside it, over the whole volume: with
+    // a part of one, where that part is nearly full, a save looks through every
+    // file again for a few blocks, and as few could be erased ahead.
+    uint32_t whole = (blocks + 63u) / 64u * 8u;
+    k->ahead = moy_kalloc(2u * whole, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    if (k->ahead != NULL) {
+        c->lookahead_size = whole;
+        c->lookahead_buffer = k->ahead + whole;
+    }
     #endif
     return k;
 }

@@ -502,6 +502,25 @@ img = S.kvol_image()
 S.kvol_load(img, False)             # another boot: they read blank, and count for nothing
 print("BOOT", S.kvol_ready(), fill(), erases(save, "b", B) >= 8, read("b") == B)
 
+# A volume of 1024 blocks whose free ones lie far apart, some ten in any 256,
+# and a save that takes more.
+S.kvol_load(None, 1024)
+os.mkdir("/kv/d")
+n = 0
+while free() > 9:
+    for size in (7 * 4096, 2048):
+        with open("/kv/d/%d_%d" % (n, size), "wb") as f:
+            f.write(A[:size])
+    n += 1
+for i in range(0, n, 3):
+    os.remove("/kv/d/%d_2048" % i)
+A, B = A * 2, B * 2
+save("a", A)
+took = erases(save, "a", B)
+fill()
+print("APART", took >= 16, S.kvol_ready() >= took, erases(save, "a", A) <= 2, read("a") == A)
+A, B = A[:32768], B[:32768]
+
 # The power goes at every write of a refill and the save after it.
 S.kvol_load(img, False)
 save("a", A)
@@ -617,6 +636,7 @@ def test_the_blocks_of_the_next_save_are_erased_ahead(tmp_path):
     assert int(took) >= 8 and took == filled == ready and free == "True", got
     assert got["PASSED"] == "0 True", got
     assert got["AGAIN"].split()[1] == ready, got
+    assert got["APART"] == "True True True True", got
     assert got["BOOT"] == "0 0 True True", got
     assert got["CUTS"] == "0 True True True", got
     assert got["FULL"] == "True True", got
