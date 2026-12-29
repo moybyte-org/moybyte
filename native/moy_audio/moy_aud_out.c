@@ -213,6 +213,10 @@ void moy_aud_out_shallow(int on) {
     s_shallow_want = on;
 }
 
+int moy_aud_out_is_shallow(void) {
+    return s_shallow_want;
+}
+
 // In IRAM: a board with CONFIG_I2S_ISR_IRAM_SAFE runs it with the cache off.
 static bool IRAM_ATTR on_ovf(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx) {
     (void)h;
@@ -682,6 +686,10 @@ int moy_aud_out_plays(void) {
 
 void moy_aud_out_shallow(int on) {
     (void)on;
+}
+
+int moy_aud_out_is_shallow(void) {
+    return 0;
 }
 
 int moy_aud_out_rx_enable(int on) {

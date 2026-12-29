@@ -895,25 +895,29 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us);
 
 // A MOMENT TO SPARE: a job that stands both cores still a few frames long is
 // felt by nobody. No game is in front, the glass is still at its full light,
-// the store's other tasks have been quiet for `quiet_ms` and no update is on its
-// way. Any task may ask.
+// the store's other tasks have been quiet for `quiet_ms`, no update is on its way
+// and no program plays a stream of its own, whose short ring holds less than one
+// erase takes (music's holds three). Any task may ask.
 #ifdef SPARE
-bool moy_loop_spare_at(uint32_t quiet_ms, bool updating) {
+bool moy_loop_spare_at(uint32_t quiet_ms, bool busy) {
     return moy_loop_glass_still() && !L.game
            && (moy_play_front_live == NULL || !moy_play_front_live())
-           && L.idle.state == MOY_IDLE_AWAKE && quiet_ms >= 500u && !updating;
+           && L.idle.state == MOY_IDLE_AWAKE && quiet_ms >= 500u && !busy;
 }
 
 uint32_t moy_store_quiet_ms(void);
 int moy_ota_busy(void);
+int moy_aud_out_is_shallow(void);
 void moy_save_ahead(void);
 #pragma weak moy_store_quiet_ms
 #pragma weak moy_ota_busy
+#pragma weak moy_aud_out_is_shallow
 #pragma weak moy_save_ahead
 
 bool moy_loop_spare(void) {
     return moy_loop_spare_at(moy_store_quiet_ms != NULL ? moy_store_quiet_ms() : 0u,
-                             moy_ota_busy != NULL && moy_ota_busy());
+                             (moy_ota_busy != NULL && moy_ota_busy())
+                             || (moy_aud_out_is_shallow != NULL && moy_aud_out_is_shallow()));
 }
 #endif
 
