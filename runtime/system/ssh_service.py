@@ -35,6 +35,8 @@ PARK_MS. A start before then cancels the wake and keeps both.
   switch(ws, on)           the switch kept, and the server started or stopped
   start(ws)                serve now: also when a browser's claim set the
                            password behind the VM (moy_webhost's `on_password`)
+  shut(ws, on)             no session while `on`, whatever the switch says
+  gone()                   whether the last one has ended
   set_password(ws, pw)     store the password's record (None: remove it), sign
                            every browser out (its key kept), and serve or
                            stop to match; False for one under MIN_PASSWORD
@@ -103,7 +105,7 @@ SWITCH = "ssh"                  # system/settings: False while Settings' Service
 NOT_RUN = 126                   # moy_proc_exit.h: a question asked, the line runs again
 PW_LINE = 256                   # the most of stdin a password is read from
 
-_state = {"serving": False, "name": None, "default": None, "park": None}
+_state = {"serving": False, "name": None, "default": None, "park": None, "shut": False}
 
 
 def system_dir(ws):
@@ -271,7 +273,7 @@ def start(ws):
     """Serve: the radio held for "ssh", the server listening, the name on
     the network. False with no server in the image, no password set or the
     switch off."""
-    if _N is None or not is_set(ws) or not switched_on(ws):
+    if _N is None or _state.get("shut") or not is_set(ws) or not switched_on(ws):
         return False
     if _state["serving"]:
         return True
@@ -347,6 +349,22 @@ def stop(ws):
                 _let_go(ws)
             else:
                 _await_park(ws)
+
+
+def shut(ws, on):
+    """Nobody in while the console asks its person something a session could
+    answer (signin.py): the sessions end and none starts until it is over.
+    One that ran a command of its own may take a moment to go: `gone`."""
+    _state["shut"] = on
+    if on:
+        stop(ws)
+    else:
+        boot(ws)
+
+
+def gone():
+    """Whether no session is left."""
+    return _N is None or bool(_N.parked())
 
 
 def boot(ws):

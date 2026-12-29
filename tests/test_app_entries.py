@@ -736,3 +736,36 @@ def test_a_copy_keeps_its_scripts_load_order(tmp_path):
     assert moy_carts.cart_sources(dup) == want
     man = json.loads(open(dup["path"] + "/manifest.json").read())
     assert man["sources"] == want
+
+
+@pytest.mark.parametrize("own_task", (False, True))
+def test_an_updated_apps_service_starts_again_from_what_landed(tmp_path, tier, own_task, monkeypatch):
+    """`pkg.landed`'s step for an app that signs in: the version before runs
+    nowhere any longer. Stepped with no frame between, as a page that is closed
+    does (`pkg.land_now`); a board's service ends on its own task, its row at
+    the next poll."""
+    from runtime import pkg
+    if own_task:
+        if tier != "lua":
+            pytest.skip("a Python service has no task of its own")
+        monkeypatch.setattr(sched_lua.LuaServices, "stop", lambda self, p: sched_lua.runtime().svc_stop(p.native))
+    ws = _ws(tmp_path, tier)
+    cart = _shelf(ws)
+    list(pkg._again_service(cart))
+    assert S.SCHED.find(S.service_name(cart)) is None, "one that does not run stays off"
+    was = S.start_cart(ws, cart)
+    assert was is not None
+    assert sum(1 for _ in pkg._again_service(cart)) < 5
+    now = S.SCHED.find(S.service_name(cart))
+    assert now is not None and now.pid != was
+
+
+def test_a_service_that_does_not_end_holds_no_landing(tmp_path, monkeypatch):
+    from runtime import pkg
+    ws = _ws(tmp_path, "python")
+    cart = _shelf(ws)
+    was = S.start_cart(ws, cart)
+    monkeypatch.setattr(pkg, "_stop_service", lambda cart: False)
+    monkeypatch.setattr(pkg, "SERVICE_END_MS", 50)
+    list(pkg._again_service(cart))
+    assert S.SCHED.find(S.service_name(cart)).pid == was

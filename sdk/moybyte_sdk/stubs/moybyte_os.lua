@@ -14,6 +14,8 @@ function theme.light(...) end
 function theme.name(...) end
 --- theme.variant(): the row theme.variant
 function theme.variant(...) end
+--- theme.home(): the row theme.home
+function theme.home(...) end
 --- set_theme(name: str, variant: str?): the row theme.set; needs appearance
 function set_theme(...) end
 --- themes(): the row theme.names; needs appearance
@@ -164,6 +166,10 @@ function moybyte.cover(...) end
 function moybyte.idle(...) end
 --- moybyte.front(): the row moybyte.front; needs front
 function moybyte.front(...) end
+--- moybyte.sign_in(name: str, address: str): the row moybyte.sign_in; needs signin
+function moybyte.sign_in(...) end
+--- moybyte.signed_in(name: str): the row moybyte.signed_in; needs signin
+function moybyte.signed_in(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby

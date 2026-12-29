@@ -570,13 +570,20 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
                   enumerate(_names(lib, "moy_theme_tint_names", rdims[1])))
     seed_src = (c.c_char_p * len(seeds)).in_dll(lib, "moy_theme_seed_src")
 
+    def theme_src(source):
+        if not isinstance(source, str):
+            return bytes(source)
+        return seed_src[seeds.index(source)] if source in seeds else None
+
+    def theme_home_json(source):
+        b, v = theme_src(source), c.c_void_p()
+        n = lib.moy_theme_home_json(b, len(b), c.byref(v)) if b is not None else 0
+        return c.string_at(v, n).decode("utf-8") if n else None
+
     def theme_custom(source, accent, tint):
-        if isinstance(source, str):
-            if source not in seeds:
-                return 6, None
-            b = seed_src[seeds.index(source)]
-        else:
-            b = bytes(source)
+        b = theme_src(source)
+        if b is None:
+            return 6, None
         ai = -1 if accent is None else next(
             (i for i, a in enumerate(accents + presets) if a[1] == accent), None)
         ti = -1 if tint is None else next(
@@ -652,6 +659,7 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
     m.theme_block = theme_block
     m.theme_rgb = theme_rgb
     m.theme_custom = theme_custom
+    m.theme_home_json = theme_home_json
     m.theme_accents = lambda: accents
     m.theme_presets = lambda: presets
     m.theme_tints = lambda: tints

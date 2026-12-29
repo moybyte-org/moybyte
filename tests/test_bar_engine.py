@@ -74,3 +74,10 @@ def test_a_layout_the_page_does_not_hold_is_its_shaped_page_s():
     xs = [c[1][0] for c in got if c[1][2]]
     assert xs == sorted(xs) and all(0 <= c[1][0] and c[1][0] + c[1][2] <= rect[2] for c in got)
     assert not bar_engine.placed(LB.DEFAULT_BARS[0]) and bar_engine.placed(THEMES[0])
+
+
+def test_the_windows_names_have_the_room_nothing_is_lent():
+    import bar_engine
+    (_e, rect, _dy, got), = bar_engine.pack(1024, 600, 40, 1, 1, 40, of=THEMES[:1], cluster=False, items=0)
+    w = {c[0]: c[1][2] for c in got}
+    assert w["zone"] <= 40 and w["chips"] > rect[2] * 2 // 3

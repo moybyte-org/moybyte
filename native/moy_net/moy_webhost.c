@@ -147,6 +147,13 @@
 // holds the console's frame; the VM takes and answers what is parked for
 // it and reads the events and the shelf, under the webhost's own lock.
 //
+// THE SIGN-IN'S PHONE (moy_signin.h): while a person signs the console in to
+// their Home Assistant, every connection is that sign-in's, ahead of each
+// route, the goodbye and the setup form's host: its address, for the Host the
+// QR code names, and nothing else, with its own headers (no CORS). It signs
+// every browser out as it begins: a terminal or a live socket could press Yes
+// for the person. Their keys stay, so they sign in again once it is over.
+//
 // THE GOODBYE: a stop with a reason answers every request, ahead of the sign-in,
 // with {"error":"closing","why":...} for MOY_WEB_CLOSING_MS before the socket
 // closes, so the page can tell a console switched off from one unplugged.
@@ -185,6 +192,7 @@
 #pragma weak moy_gpio_pins
 #include "moy_ufiles.h"
 #include "moy_vol.h"
+#include "moy_signin.h"
 #include "moy_webauth.h"
 #include "moy_ws.h"
 
@@ -308,6 +316,7 @@ typedef struct {
     uint16_t aid;                   // ...and its request's id
     signin_t si[SIGNINS];           // live sockets signing in
     uint8_t closing, taken;
+    uint8_t lent;                   // it listens for the sign-in's phone alone
     uint16_t port;
     uint32_t closing_at, parked_at, requests, events;
     int err;
@@ -558,6 +567,9 @@ static int start(const moy_web_cfg_t *cfg) {
         W->port = bound;            // a configure-only start keeps the socket's port
     }
     W->closing = 0;
+    if (cfg->port != 0) {
+        W->lent = 0;                // a configure-only start serves nobody
+    }
     W->err = 0;
     if (W->lfd < 0 && cfg->port != 0) {
         int fd = moy_http_listen(cfg->port);
@@ -580,6 +592,31 @@ int moy_web_bind(uint16_t port) {
     }
     hold();
     int rc = bufs() ? bind_at(port) : MOY_ENOMEM;
+    W->lent = 0;
+    task_spawn();
+    unhold();
+    return rc;
+}
+
+static void signin_drop(int i, int code, const char *why);
+
+int moy_web_signin(uint16_t port) {
+    if (!ensure()) {
+        return MOY_ENOMEM;
+    }
+    hold();
+    int served = W->lfd >= 0 && !W->closing && !W->lent;
+    int rc = served ? 0 : bufs() ? bind_at(port) : MOY_ENOMEM;
+    W->lent = rc == 0 && !served;
+    if (W->lent) {
+        W->closing = 0;             // a goodbye under way would stop it
+    }
+    if (rc == 0) {
+        moy_wa_signout();           // with their live sockets and terminals
+        for (int i = 0; i < SIGNINS; i++) {
+            signin_drop(i, 1001, "stopped");
+        }
+    }
     task_spawn();
     unhold();
     return rc;
@@ -606,8 +643,6 @@ static int bind_at(uint16_t port) {
     return 0;
 }
 
-static void signin_drop(int i, int code, const char *why);
-
 static void stop_now(void) {
     moy_gpio_release();
     close_conn(&W->lfd);
@@ -625,7 +660,7 @@ static void stop_now(void) {
     if (W->cur < 0) {
         req_done();                 // a stop from inside a route leaves serve() its request
     }
-    W->closing = 0;
+    W->closing = W->lent = 0;
     __atomic_fetch_or(&W->events, MOY_WEB_EV_STOPPED, __ATOMIC_RELAXED);
 }
 
@@ -2992,11 +3027,22 @@ static void serve(int fd) {
         moy_http_close(fd);
         return;
     }
+    out_t o = {.fd = fd};
+    #ifndef MOY_NO_SIGNIN
+    if (W->lent || moy_signin_on()) {
+        size_t n = moy_signin_answer(W->req, r.head_end, W->chunk);
+        raw(&o, W->chunk, n);
+        memset(W->chunk, 0, n);
+        memset(W->req, 0, got);
+        req_done();
+        moy_http_close(fd);
+        return;
+    }
+    #endif
     size_t bn = got > r.head_end ? got - r.head_end : 0;
     if (bn > r.clen) {
         bn = r.clen;
     }
-    out_t o = {.fd = fd};
     unprefix(&o, &r.target, &r.target_n);
     const char *q = memchr(r.target, '?', r.target_n);
     size_t pn = q ? (size_t)(q - r.target) : r.target_n;
@@ -3218,6 +3264,10 @@ static int serve_waiting(int max) {
 static int pass(int max) {
     later();
     moy_wa_poll();
+    if (W->lent && !moy_signin_on()) {
+        stop_now();
+        return 0;
+    }
     if (W->closing
         && (uint32_t)(moy_net_ms() - W->closing_at) >= MOY_WEB_CLOSING_MS) {
         stop_now();

@@ -221,6 +221,38 @@ stop who holds the board and a cable (NVS is not encrypted) nor a Python app
 (§2). Any other key an app keeps is in its prefs or files, in the clear on the
 card.
 
+A sign-in with a home on a phone (`runtime/system/signin.py`,
+`native/moy_net/moy_signin.h`, `moy_token.h`) puts its token in the same vault,
+in a row only the console reads: one phone claims the page, and the token
+counts only after a yes on the console's own glass or keys. No SSH session is
+let in while the page asks, and no code is shown before the last one has
+ended. What it does not stop: whatever already runs in the shell's Python, a
+program left running from a terminal or a Python cart (§2), can call that yes
+itself; and the home itself lets any of its users control every device, and an
+app make a long-lived token of its own there, which signing out here does not
+end. The console takes no administrator's account; a token somebody types is an
+app's own business. Moy Home asks the home whose it is, at once or, where the
+home's WebSocket doesn't answer, as soon as it does, and refuses an
+administrator's; of one it was given before it asked it says so once. It can
+end no typed token at the home, and tells the person to.
+
+Whose sign-in it is hangs on the scripts a process loads
+(`native/moy_net/moy_proof.h`): the loaders hash the bytes they run, and the
+token is sent for a process alone whose every script is in its app's row, in
+the board's flash. A signed index's hashes are written there by the install,
+before the files land; a cart nobody checked has the hashes of what ran at the
+yes, and counts only while Developer access is on. A changed, added or swapped
+script, on the card or over the web sync, has no sign-in from its next start,
+and a version its index withdrew loses it. A row holds up to three versions of
+an app, about 90 scripts in all, until a start finds the newest alone, so an
+update cut or tried again signs nobody out; until then a card with the version
+before on it is signed in too. A hash is cut to 96 bits: two scripts with one
+hash cost their author 2^48 tries, and the card to swap them on. A cart that
+came with the console stands in no index and counts as one nobody checked. Not covered: the manifest, which can
+leave a script out or reorder them; the config, saves and pictures an app reads;
+what a checked app does with the home; and a Python cart (§2), which reaches the
+rows themselves.
+
 Every random byte the console makes (the sign-in's, the SSH server's, the TLS
 client's, a WASI program's `random_get`, LoRaWAN's and these rows') comes
 from `moy_seal_random` (`native/moy_net/moy_seal.c`), an HMAC-DRBG over

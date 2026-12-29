@@ -271,6 +271,8 @@ static void depth_of(moy_ui_depth_t *d, moy_theme_look_t *lk, const char *name, 
     d->figures = num(leaf(lk, "figures"), 0) == 1 ? MOY_PATH_FIGURES : MOY_PATH_SANS_BOLD;
     d->caps = num(leaf(lk, "caps"), 0) != 0;
     d->large_dialogs = num(leaf(lk, "dialogs"), 0) == 1;
+    d->rule_c = leaf(lk, "rule");
+    d->quiet = num(leaf(lk, "quiet"), 0) != 0;
     d->dim = (uint8_t)((num(leaf(lk, "picture_dim"), 0) * 255 + 50) / 100);
     d->line = whole(lk, "win.frame.w", 0);
     d->line_back = whole(lk, "win.frame_back.w", d->line);
@@ -417,11 +419,16 @@ static uint16_t val(const dd_t *d, int32_t v) {
     return moy_shape_wire(moy_theme_rgb565(v));
 }
 
+int moy_ui_corner(int r) {
+    return s_depth.key_r <= 1 && r > s_depth.key_r ? s_depth.key_r : r;
+}
+
 static int rrect(const dd_t *d, int x, int y, int w, int h, int r, int corners, int stepped,
                  int mask, const moy_shape_paint_t *fill, int line, int32_t hi, int32_t lo,
                  const moy_shape_hole_t *hole) {
     moy_shape_rrect_t s;
     memset(&s, 0, sizeof(s));
+    r = moy_ui_corner(r);
     for (int k = 0; k < 4; k++) {
         s.r[k] = (uint8_t)((corners >> k) & 1 ? r : 0);
     }
@@ -511,6 +518,12 @@ static int header_paint(const dd_t *d, int active, moy_shape_paint_t *p) {
 static void tint(const dd_t *d, int x, int y, int w, int h, int r, uint16_t c, int alpha,
                  const moy_shape_hole_t *hole);
 
+// The scrim over a colour of the frame.
+static uint16_t washed(const dd_t *d, uint16_t c) {
+    uint16_t sc = is_set(s_scrim_c) ? val(d, s_scrim_c) : moy_shape_wire(0);
+    return moy_shape_wire(moy_shape_over(moy_shape_wire(sc), moy_shape_wire(c), s_scrim_a));
+}
+
 static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int mask,
                        int matte, int wash) {
     const moy_ui_depth_t *dp = &s_depth;
@@ -530,26 +543,30 @@ static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int ma
         line = 0;
     }
     if (line == 0 || mask != MOY_SHAPE_FRINGE) {
-        uint16_t bc = is_set(dp->body) ? val(d, dp->body) : tok(d, MOY_UI_T_SURFACE);
+        uint16_t bc = is_set(dp->body) ? val(d, dp->body) : tok(d, MOY_UI_T_SURFACE), hc = bc;
         if (wash) {
             // the scrim over the body as over the content, in the body's own
             // colour: the inner mask repeats to the same pixels, and the
             // fringe stays the desk's (moy_shape.h, MASKS), where a tint over
             // the foot's corners blended again at every repaint of the frame
-            uint16_t sc = is_set(s_scrim_c) ? val(d, s_scrim_c) : moy_shape_wire(0);
-            bc = moy_shape_wire(moy_shape_over(moy_shape_wire(sc), moy_shape_wire(bc),
-                                               s_scrim_a));
+            bc = washed(d, bc);
+            hc = active ? bc : hc;      // behind another its title band is the back one's
         }
         moy_shape_paint_t body = solid(bc);
         moy_shape_paint_t head;
         if (!header_paint(d, active, &head)) {
-            head = body;
+            head = solid(hc);
+        } else if (wash && active) {
+            for (int i = 0; i < head.n; i++) {
+                head.c[i] = washed(d, head.c[i]);
+            }
         }
         int top = cn & (MOY_SHAPE_TL | MOY_SHAPE_TR);
         int band = dp->header == MOY_UI_HEAD_BAR && active ? MOY_UI_HEAD_BAR_H : 0;
         band = band < th ? band : 0;
         if (band) {
-            moy_shape_paint_t value = solid(tok(d, MOY_UI_T_VALUE));
+            uint16_t vc = tok(d, MOY_UI_T_VALUE);
+            moy_shape_paint_t value = solid(wash ? washed(d, vc) : vc);
             dd_t bar = rows_of(d, w.y, w.y + band);
             rrect(&bar, w.x, w.y, w.w, th + 1, r, top, st, mask, &value, 0, 0, -1, NULL);
         }
@@ -714,6 +731,7 @@ int moy_ui_soft(const moy_ui_sink_t *s, moy_ui_box_t b, int r, int k) {
     dd_t d;
     open_dd(s, &d, 1);
     moy_shape_shadow_t sh;
+    r = moy_ui_corner(r);
     if (!shadow_of(&s_depth, r, 1, MOY_UI_UNDER_FULL, &sh)) {
         return 0;
     }
@@ -735,6 +753,7 @@ static int set(int32_t v) {
 // A rounded rect filled at `alpha` (0..255): a hard shadow with no offset.
 static void tint(const dd_t *d, int x, int y, int w, int h, int r, uint16_t c, int alpha,
                  const moy_shape_hole_t *hole) {
+    r = moy_ui_corner(r);
     if (w <= 0 || h <= 0 || alpha <= 0) {
         return;
     }
@@ -883,7 +902,7 @@ static void km_draw(const dd_t *d, const moy_ui_mark_t *k, int x, int y, int w, 
         case MOY_UI_MK_BAR: {
             int in = h > 8 * f ? 2 * f : 0;
             bx = x + g, by = y + in, bw = t, bh = h - 2 * in, br = 0, inner = 0, cn = 15;
-            tint(d, bx, by, bw, bh, 0, c, alpha, NULL);
+            tint(d, bx, by, bw, bh, s_depth.quiet ? moy_ui_corner(bw / 2) : 0, c, alpha, NULL);
             break;
         }
         case MOY_UI_MK_RING: {
@@ -1295,13 +1314,23 @@ int moy_ui_scrim_io(const moy_ui_sink_t *s, moy_ui_box_t b, const void *src, voi
     return MOY_UI_OK;
 }
 
+// tile_r on the desk's 44-pixel tile, in proportion on another.
+static int tile_round(moy_ui_box_t b) {
+    int r = moy_ui_fdiv(s_depth.tile_r * b.h + 22, 44);
+    return r < b.h / 2 ? r : b.h / 2;
+}
+
+void moy_ui_tile_pressed(const moy_ui_sink_t *s, moy_ui_box_t b) {
+    dd_t d;
+    open_dd(s, &d, 1);
+    tint(&d, b.x, b.y, b.w, b.h, tile_round(b), tok(&d, MOY_UI_T_INK), 72, NULL);
+}
+
 int moy_ui_bar_tile(const moy_ui_sink_t *s, moy_ui_box_t b, int32_t fill) {
     dd_t d;
     open_dd(s, &d, 1);
     const moy_ui_depth_t *dp = &s_depth;
-    // tile_r on the desk's 44-pixel tile, in proportion on another
-    int r = moy_ui_fdiv(dp->tile_r * b.h + 22, 44);
-    r = r < b.h / 2 ? r : b.h / 2;
+    int r = tile_round(b);
     int ring = dp->tile_line_w > 0 && is_set(dp->tile_line_c);
     moy_shape_shadow_t sh;
     if (!ring && shadow_of(dp, r, 1, MOY_UI_UNDER_FULL, &sh)) {

@@ -2322,6 +2322,9 @@ class Player(PlayerDiag):
                 # (native/moycore/moycore_moybyte.h).
                 _moybyte.own_queue(self.pid)
                 ns["_moy_pid"] = self.pid
+            signin = _perms.signin_of(ws.cart) if runtime == "lua" else None
+            if signin is not None:
+                signin.watch(ws, self.pid, ws.cart)
             # The cart's code loads and inits inside the app-cart boundary, as
             # a Python cart's exec and _init do (docs/theme_and_shell_2026-11.md §3.7).
             _was = _cart_text(True)
@@ -2329,6 +2332,8 @@ class Player(PlayerDiag):
                 lua = make(ns, src)
             finally:
                 _cart_text(_was)
+            if signin is not None:
+                signin.started(ws, self.pid, ws.cart)
             if (runtime == "wasm" or runtime == "elf") and not getattr(lua, "takes", False):
                 _mem.need(0, 0)            # the load is answered: its need is met
             if runtime == "wasm" and getattr(lua, "interp", False):

@@ -26,8 +26,8 @@ ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      lost = "No connection to your home. Trying again.",
                      wifi = "This console has no Wi-Fi. Trying again.",
-                     refused = "Your home no longer takes this screen's token." })
-ui.labels("LIGHT", { day = "Day", night = "Night", hour = "By hour" })
+                     refused = "Your home no longer takes this screen's token. Open Setup and sign in.",
+                     out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." })
 local STATE = {
     time = "", date = "", date_short = "", none = "",
     sky_now = "", sky_look = "", sky_today = "", sky_icon = "",
@@ -36,22 +36,23 @@ local STATE = {
     days = ui.model { key = "id", id = "", day = "", temps = "", line = "", icon = "" },
     picks = ui.model { key = "id", id = "", name = "" },
     room_k = "", room = "", song = "", singer = "", playing = false, volume = 0, cover = ui.IMAGE,
-    scene = ui.IMAGE,               -- a look's sky and hills (scene.lua), behind the clock
-    moving = true, painted = false, -- whether it moves, and whether the look has one
-    looks = ui.model { key = "id", id = "", name = "", says = "", pic = ui.IMAGE }, worn = "",
-    light = ui.enum("day", "night", "hour", { init = "hour" }),
-    link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", { init = "setup" }),
+    scene = ui.IMAGE,               -- the theme's sky and hills (scene.lua), behind the clock
+    moving = true,                  -- whether it moves, where it can
+    behind = "",                    -- a token that still works at the home, told once
+    link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", "out", { init = "setup" }),
     roam = false,                   -- on one of the three places, nothing over it
     -- asking
     question = "", asked = "", answer = "", waiting = "", said = ui.enum("ask", "wait", "told", { init = "ask" }),
     dish = "", needs = "", step = "", step_size = 4, needs_size = 3, low = false, step_no = 0, steps = 0, step_min = 0,
+    step_at = ui.enum("s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", { init = "s1" }),
     first_step = true, last_step = true,
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
     warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
     comes = true,                   -- whether it comes back by itself
     -- the setup
-    address = "http://", token = "", trouble = "",
+    address = "http://", token = "", trouble = "", fresh = false,
+    offer = ui.enum("sign", "signed", "typed", "typing", { init = "sign" }),   -- what Setup has a key for
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
     talkers = ui.model { key = "id", id = "", name = "", on = false }, talker = "-",
@@ -75,7 +76,8 @@ end
 STATE.the_room, STATE.the_level, STATE.white = "", "", ui.enum("none", "warm", "mid", "cool", { init = "none" })
 STATE.word = ""                         -- said over a place for a moment
 for i = 1, FIGURES do
-    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"] = "", "", "", ""
+    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"], STATE["t" .. i .. "_brief"] = "", "", "", "", ""
+    STATE["t" .. i .. "_why"] = ""
     STATE["t" .. i .. "_at"] = ui.enum("here", "away", { init = "here" })
 end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
@@ -141,48 +143,37 @@ local function show_room()
     s.picks:set(rows)
 end
 
--- The look the console wears for this page (looks/NAME.json, a theme the console draws by), of
--- which the page itself reads its margins and its scene. Without the console's leave to wear one
--- the page has the console's own theme, and none to choose.
-local OWN = { { "printed", "Printed page", "Lines and big figures" }, { "window", "Window", "The weather outside" } }
-local LOOK, scene = { home = {} }, nil
-local files = {}                    -- the looks read so far
-local function look_of(name)
-    if not files[name] then
-        local text = read("looks/" .. name .. ".json")
-        local look = text and JSON.read(text)
-        if not look then return nil end
-        look.home, look.scenery = look.home or {}, Scene(look)
-        files[name] = look
-    end
-    return files[name]
-end
-local DAWN, DUSK = 7, 20                        -- the day, where the look goes by the hour
-local function is_dark()
-    if s.light ~= "hour" then return s.light == "night" end
-    local now = moybyte.clock(1)
-    local hour = now and now // 3600 % 24 or 12
-    return hour < DAWN or hour >= DUSK
-end
+-- What the console's theme says of this page, read again whenever the theme moves (`dress`): its
+-- margins and its scene, which is behind the clock, and its colours (docs/theme_and_shell_2026-11.md §2).
+local LOOK, scene = {}, nil
 local sky_look, scene_is = nil, ""
 local scene_step = nil              -- moves one thing in the scene that shows
-local worn_dark = false             -- its night colours
+local dark = false                  -- the theme's night
+local lights                        -- the lamps (rooms.lua)
 local head_w, head_h = 0, 0         -- what the scene stands on, in pixels
-local clear = {}                    -- which sides of it the words leave free
+local clear = {}                    -- which sides of it the words leave free, and the rooms that are lit
 function show_scene()
     if not scene or head_h == 0 then return end
-    local hour = sky_hour(worn_dark)
-    local is = table.concat({ head_w, head_h, hour, sky_look or "", tostring(worn_dark), tostring(clear.left), tostring(clear.right) }, " ")
+    local hour = sky_hour()
+    local lit = {}                  -- a room whose lamps have said nothing yet is as one without
+    for i, room in ipairs(have.rooms) do
+        local sum = #room.lamps > 0 and lights.sum(room.lamps)
+        if sum and sum.on + sum.dark > 0 then lit[i] = sum.on > 0 end
+    end
+    clear.lit, clear.clock = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6
+    local rooms = ""
+    for i = 1, dark and #have.rooms or 0 do rooms = rooms .. (lit[i] == nil and "-" or lit[i] and "1" or "0") end
+    local is = table.concat({ rooms, clear.clock, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
     if is == scene_is then return end
     scene_is = is
     local data
-    data, scene_step = scene:at(head_w, head_h, hour, sky_look, worn_dark, clear)
+    data, scene_step = scene:at(head_w, head_h, hour, sky_look, dark, clear)
     ui.pictures.put("scene", { data = data })
     s.scene = ui.image.own("scene")
 end
 
--- The hour in the sky: the clock's, but where the other light is chosen, its own middle.
-function sky_hour(dark)
+-- The hour in the sky: the clock's, but where the theme shows the other light, its own middle.
+function sky_hour()
     local now = moybyte.clock(1) or 43200
     local hour = (now // 600 % 144) / 6             -- the sky moves every ten minutes
     if dark and hour >= 8 and hour < 17.5 then return 23 end
@@ -222,7 +213,6 @@ end
 
 local the_room = nil                    -- whose page is open, its place in have.rooms
 local WHITES = { warm = 2700, mid = 4000, cool = 5500 }
-local lights
 lights = Lights({
     now = function() return src and src.now or 0 end,
     say = function(verb, ids, v) if src then src:act(ids, verb, v) end end,
@@ -283,6 +273,8 @@ local function heard(it)
         if i <= FIGURES and (room.temp == it.id or room.damp == it.id) then
             local note = note_of(room)
             s["t" .. i .. "_note"], s["t" .. i .. "_sub"] = note, note:find("%d") and "Humidity " .. note or note
+            s["t" .. i .. "_brief"] = note:find("%d") and "Damp " .. note or note
+            s["t" .. i .. "_why"] = note:find("%d") and "" or note
         end
         if room.temp == it.id then
             local now = degrees(it.value)
@@ -303,7 +295,7 @@ local function heard(it)
             local z = y and days_of(tonumber(y), tonumber(m), tonumber(dd))
             local temps = degrees(d.hi) .. " / " .. degrees(d.lo)
             local line = temps
-            if d.rain and d.rain >= 30 then line = line .. " \u{b7} rain " .. d.rain .. "%" end
+            if d.rain and d.rain >= 30 then line = line .. (WORDY and " \u{b7} rain " or " \u{b7} ") .. d.rain .. "%" end
             if i == 1 then
                 s.sky_today = "High " .. degrees(d.hi) .. "  Low " .. degrees(d.lo)
             elseif i <= 5 then
@@ -345,22 +337,25 @@ NAV, EDGE, KEYS = 40, 8, 0                   -- the bar with its air, the page's
 
 -- A wall's screen has room round its parts, a small one none to give.
 local function airy(w, h)
+    LARGE = not ui.sys.desk and math.min(w, h) >= 700
     local much = math.min(w, h) // FS >= 340
     GAP, PAD = much and 12 or 8, much and 16 or 8
     local two = ui.sys.desk and FS == 1     -- a finger's size there is twice, the text is not
-    BAR, KEY, ROW = two and 56 or 40, two and 72 or 40, two and 70 or 36
-    local own = LOOK.home
+    BAR, KEY, ROW, STRIP = two and 56 or 40, two and 72 or 40, two and 70 or 36, two and 72 or 40
     OPEN = much and 10 or 8           -- so that its words stand over the plates' edge
-    EDGE, GAP, PAD = much and own.edge or GAP, much and own.gap or GAP, much and own.pad or PAD
-    KEYS = much and own.keys or 0
+    EDGE, GAP, PAD = much and (LOOK.edge or 20) or GAP, much and LOOK.gap or GAP, much and (LOOK.pad or 6) or PAD
+    KEYS = much and LOOK.keys or 0
     NAV = BAR + (much and 10 or 0)
     STEP, UPRIGHT = two and 2 or 1, h > w
+    WORDY = (h > w and w or w // 2) // FS >= 290    -- what House's lists have across
     EDGE, GAP, PAD, OPEN, KEYS, LEAN = EDGE * STEP, GAP * STEP, PAD * STEP, OPEN * STEP, KEYS * STEP, 8 * STEP
 end
 
 -- All spacing here is in pixels at 1x. The toolkit's is on a desk two pixels a step, whatever the
 -- text size.
 STEP = 1
+WORDY = false                       -- a list has room for more than its figures
+LARGE = false                       -- a ten-inch panel's glass, read from standing
 for _, kind in ipairs({ "split", "grid", "group", "row", "panes" }) do
     local made = ui[kind]
     ui[kind] = function(...)
@@ -412,7 +407,7 @@ end
 -- Home's tree in w x h: what this home has something for, and as many parts, in reading order, as
 -- have room; what is over, House shows.
 local function first_tree()
-    local tree, own = tree_copy(FIRST[way()]), LOOK.home.shares or {}       -- a look's own shares of its height
+    local tree, own = tree_copy(FIRST[way()]), LOOK.shares or {}       -- a theme's own shares of its height
     for i = 3, #tree do tree[2][i - 2] = own[tree[i]] or tree[2][i - 2] end
     return tree
 end
@@ -484,7 +479,8 @@ end
 
 -- House: what plays and what else is no list keeps its place, in reach, and the
 -- lists scroll as one page, each shown to its last row: under it, or on a wide
--- screen beside it.
+-- screen beside it. Where they would take the lists' room, those that a list's
+-- row can say (`row`) are a last list there.
 local function house(taken)
     local w, h = room_of(taken)
     local stay, lists = {}, {}
@@ -497,13 +493,29 @@ local function house(taken)
     end
     local wide = #lists > 0 and w >= 460 and w > h
     local cw = (wide and (w - GAP) // 2 or w) - GAP
+    local high, more = 0, {}
+    for _, id in ipairs(stay) do
+        local _, least = least_of(id)
+        high = high + least + GAP
+    end
+    if #lists > 0 and high > (wide and h or h * 3 // 5) then
+        local kept = {}
+        for _, id in ipairs(stay) do
+            local to = PARTS[id].row and more or kept
+            to[#to + 1] = id
+        end
+        stay = kept
+    end
     local function page()
         ui.scroll("lists", function()
             for i, id in ipairs(lists) do
                 if i > 1 then ui.row("air" .. i, { pad = 4 }, function() ui.label("", { face = "caption" }) end) end
                 ui.group("", { size = "large", pad = 4 }, function() ui.label(PARTS[id].name, { face = "caption", tag = true, tone = "dim" }) end)
-                ui.group("", { look = "card", size = "large" }, function() PARTS[id].build(w, h, have) end)
+                ui.group("", { look = "card", size = "large" }, function() PARTS[id].build(cw, h, have) end)
             end
+            if #more == 0 then return end
+            ui.row("air0", { pad = 4 }, function() ui.label("", { face = "caption" }) end)
+            ui.group("", { look = "card", size = "large" }, function() for _, id in ipairs(more) do PARTS[id].row() end end)
         end)
     end
     if #stay == 0 then return page() end
@@ -550,7 +562,7 @@ local function bar(here)
     ui.split({ dir = "row", sizes = { 88, "1*", 88, BAR }, gap = 0, pad = 4, align = "center" }, function()
         key(at > 1 and "to_" .. ROAD[at - 1], { icon = "back" })
         ui.group("", { size = "large", pad = 0 }, function()
-            if LOOK.home.here == "name" then    -- a look says how: the place's name, or a dot each
+            if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
                     ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = "value" })
                 end)
@@ -646,7 +658,7 @@ local function home_plan()
     return pw // FS, ph // FS, head, rest, #rest == 2 and ph // FS or NAV + up
 end
 
--- Home: the bar and what stands on the page itself on the look's scene, the rest under it.
+-- Home: the bar and what stands on the page itself on the theme's scene, the rest under it.
 local function home_body(taken)
     local _, _, pw, ph = content_rect()
     local w, h, head, rest, tall = home_plan()
@@ -691,7 +703,7 @@ end
 -- -- going round ----------------------------------------------------------------
 
 local here = "start"
-local restyled = false              -- the pages under this one are in another look
+local restyled = false              -- the pages under this one are of another size, or in another theme
 local alone = false                 -- nothing is open over the page under them all
 local over = 0                      -- 1 while a page is open over the place
 local open_page = nil               -- which, where it is built by the room it has
@@ -855,27 +867,47 @@ ui.page("room", function()
     local whites = false
     for _, id in ipairs(room.lamps) do whites = whites or lights.at[id] and lights.at[id].lo end
     local side = w > h
+    local tall = 120 * STEP
+    local high = side and math.min(tall * 3 // 2, h // FS - 3 * GAP) or tall
+    local small = side and w // FS < 400                -- its lamps need more of it than its own light
+    local both = w // FS - 3 * GAP
+    local wide = not side and both + GAP or small and both * 3 // 5 or both // 2        -- the lamps' column
+    local function key() light_key("l" .. the_room, "room_light", the_room, "{l" .. the_room .. "_is=on?All off:On}") end
+    local function level()
+        ui.group("", { align = "center" }, function()
+            ui.slider("lev" .. the_room, { label = "", look = "seek", lo = 0, hi = 100, on = "lev_moved" .. the_room })
+        end)
+    end
     local function head()
+        if small then                       -- one under the other; its name is the page's
+            return ui.group("", { look = "card", size = "large", pad = PAD }, function()
+                ui.split({ dir = "col", sizes = { "1*", "1*", KEY }, gap = 4, pad = 0, align = "center" }, function()
+                    ui.group("", { align = "center" }, function()
+                        ui.label("{the_level}", { face = "display", scale = display_scale(90, 40, 40, 6), align = "center" })
+                    end)
+                    level()
+                    key()
+                end)
+            end)
+        end
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
             ui.split({ dir = "row", sizes = { "1*", 110 * STEP }, gap = GAP, pad = 4 }, function()
                 ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
                     ui.group("", { align = "center" }, function()
                         ui.label("{the_room}", { face = "title" })
-                        ui.label("{the_level}", { face = "display", scale = display_scale(180 * STEP, 60 * STEP, 40, 6) })
+                        ui.label("{the_level}", { face = "display", scale = display_scale(180 * STEP, high - 2 * PAD - KEY - 36 * STEP, 40, 6) })
                     end)
-                    ui.group("", { align = "center" }, function()
-                        ui.slider("lev" .. the_room, { label = "", look = "seek", lo = 0, hi = 100, on = "lev_moved" .. the_room })
-                    end)
+                    level()
                 end)
-                light_key("l" .. the_room, "room_light", the_room, "{l" .. the_room .. "_is=on?All off:On}")
+                key()
             end)
         end)
     end
     local n = math.min(#room.lamps, LAMPS)
     local function row(k)
         light_row("b" .. k, "lamp", k, "blev" .. k, "blev_moved" .. k, function()
-            ui.label(lamp_name(names[room.lamps[k]], room.name), { face = "ui", icon = "bulb" })
-        end)
+            ui.label(lamp_name(names[room.lamps[k]], room.name), { face = "ui", icon = wide >= 250 * STEP and "bulb" or nil })
+        end, wide)
     end
     local function lamps(room_h)
         local each = math.min(room_h // n, KEY + 14 * STEP)
@@ -897,7 +929,7 @@ ui.page("room", function()
         ui.group("", { size = "large", pad = 0 }, function()
             ui.grid({ cols = 3, rows = 1, gap = GAP }, function()
                 for _, x in ipairs({ { "warm", "Warm" }, { "mid", "Neutral" }, { "cool", "Cool" } }) do
-                    ui.button("white_is", { arg = x[1], label = x[2], marked = "white=" .. x[1] })
+                    ui.button("white_is", { arg = x[1], label = x[1] == "mid" and wide < 230 * STEP and "Mid" or x[2], marked = "white=" .. x[1] })
                 end
             end)
         end)
@@ -905,7 +937,6 @@ ui.page("room", function()
     local sizes = { "1*" }
     if whites then sizes[#sizes + 1] = KEY end
     sizes[#sizes + 1] = BAR
-    local tall = 120 * STEP
     if not side then table.insert(sizes, 1, tall) end
     local low = BAR + (whites and KEY + GAP or 0) + (side and 0 or tall + GAP) + 3 * GAP
     local function rest()
@@ -914,8 +945,8 @@ ui.page("room", function()
         keys(1, function() ui.button("room_shut") end)
     end
     if side then
-        return ui.split({ dir = "row", sizes = { "1*", "1*" }, gap = GAP, pad = GAP }, function()
-            ui.split({ dir = "col", sizes = { math.min(tall * 3 // 2, h // FS - 3 * GAP), "1*" }, gap = GAP, pad = 0 }, function()
+        return ui.split({ dir = "row", sizes = small and { "2*", "3*" } or { "1*", "1*" }, gap = GAP, pad = GAP }, function()
+            ui.split({ dir = "col", sizes = { high, "1*" }, gap = GAP, pad = 0 }, function()
                 head()
                 ui.label("")
             end)
@@ -981,12 +1012,19 @@ local function tall_at(text, n, w)
     return rows * 20 * n
 end
 
+-- The least display scale words are read at: a panel's from the counter, a small console's in the hand.
+local function least_scale()
+    local _, _, w, h = content_rect()
+    return math.min(w, h) >= 500 and 3 or 2
+end
+
 -- The largest display scale at which `text` fits w x h pixels.
 local function fitting(text, w, h)
-    for n = 8, 3, -1 do
+    local low = least_scale()
+    for n = 8, low, -1 do
         if tall_at(text, n, w) <= h then return n end
     end
-    return 2
+    return low
 end
 
 -- A number stays on its unit's line.
@@ -1015,9 +1053,10 @@ local function recipe_sizes()
         end
         return true
     end
-    s.step_size, s.needs_size = 3, 2
-    for n = 6, 4, -1 do
-        for needs = 3, 2, -1 do
+    local low = least_scale()
+    s.step_size, s.needs_size = low, low - 1
+    for n = 6, low, -1 do
+        for needs = 3, low - 1, -1 do
             if fits(n, needs) then
                 s.step_size, s.needs_size = n, needs
                 return
@@ -1027,7 +1066,7 @@ local function recipe_sizes()
 end
 
 local function show_step(n)
-    s.step_no, s.first_step, s.last_step = n, n == 1, n == #recipe
+    s.step_no, s.first_step, s.last_step, s.step_at = n, n == 1, n == #recipe, "s" .. (n - 1) % 9 + 1
     s.step = kept(recipe[n])
     s.step_min = tonumber(recipe[n]:match("(%d+) minute")) or 0
 end
@@ -1116,8 +1155,9 @@ end
 local function told(body)
     return function()
         asked_page({ "1*" }, function()
-            ui.group("", { look = "card", size = "large", pad = 2 * GAP, gap = 8, align = "center" }, function()
-                ui.label("{asked}", { align = "center", tone = "dim" })
+            local small = select(4, content_rect()) // FS < 240         -- the answer needs all of it
+            ui.group("", { look = "card", size = "large", pad = small and 4 or 2 * GAP, gap = 8, align = "center" }, function()
+                if not small then ui.label("{asked}", { align = "center", tone = "dim" }) end
                 body()
             end)
         end)
@@ -1129,12 +1169,20 @@ ui.page("ask", function()
     local across, tall = w // FS >= 640, h // FS >= 300 and 56 or 40
     local try = src and src:examples() or { "" }
     local n = #try
+    local function tries(cols, rows)
+        keys(cols, function()
+            for i, q in ipairs(try) do ui.button("ask_try", { arg = i, label = q }) end
+        end, rows)
+    end
     ui.switch("said", {
         ask = function()
-            asked_page({ across and tall or (tall + GAP) * n - GAP, "1*" }, function()
-                keys(across and n or 1, function()
+            if not across and h // FS < KEY + 20 + BAR + n * (tall + GAP) + 2 * GAP then
+                return asked_page({ "1*" }, function() ui.group("", { size = "large", pad = 0, gap = GAP }, function()
                     for i, q in ipairs(try) do ui.button("ask_try", { arg = i, label = q }) end
-                end, across and 1 or n)
+                end) end, true)
+            end
+            asked_page({ across and tall or (tall + GAP) * n - GAP, "1*" }, function()
+                tries(across and n or 1, across and 1 or n)
                 ui.group("", function() ui.label("") end)
             end, h // FS < 340 * STEP)
         end,
@@ -1151,7 +1199,7 @@ ui.page("recipe", function()
         return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", tag = true, shown = shown }
     end
     local gap, pad = airs()
-    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
+    local function card()
         ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
             ui.label("Step {step_no} of {steps}", heading())
             ui.label("{step}", { face = "display", scale = "{step_size}", wrap = "word", lines = 8 })
@@ -1160,11 +1208,17 @@ ui.page("recipe", function()
             ui.label("{needs}", { face = "display", scale = "{needs_size}", wrap = "word", lines = 5, tone = "dim",
                                   shown = "needed" })
         end)
+    end
+    local each = { _ = card }       -- a step starts at its head, however far down the last one stood
+    for i = 1, math.min(#recipe, 8) do each["s" .. i] = card end
+    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
+        ui.switch("step_at", each)
         keys(4, function()
+            local plain = select(3, content_rect()) // FS < 400 and "" or nil       -- the words alone where it is narrow
             ui.button("recipe_done")
-            ui.button("timer_start", { label = "{step_min} min", icon = "timer", kind = "tonal" })
-            ui.button("step_prev")
-            ui.button("step_next", { kind = "primary" })
+            ui.button("timer_start", { label = "{step_min} min", icon = plain or "timer", kind = "tonal" })
+            ui.button("step_prev", { icon = plain })
+            ui.button("step_next", { icon = plain, kind = "primary" })
         end)
     end)
 end, { title = "{dish}", shown = "page_shown" })
@@ -1194,7 +1248,8 @@ local function arrange_room()
     local _, _, w, h = content_rect()
     w, h = w // FS, h // FS
     CUT = math.min(12 * STEP, GAP)
-    return w - 2 * CUT, h - (h > w and 2 or 1) * (BAR + CUT) - 2 * CUT, h > w
+    local two = h > w or w < 440
+    return w - 2 * CUT, h - (two and 2 or 1) * (BAR + CUT) - 2 * CUT, two
 end
 local function fits_in(t)
     local lw, lh = tree_least(t, least_of, GAP)
@@ -1312,12 +1367,15 @@ ui.page("arrange", function()
     local w, h, two = arrange_room()
     cells, cuts = {}, {}
     local npane, ncut = 0, 0
+    -- its keys take room Home has: all the parts are there all the same, each a little smaller
+    local mw, mh = tree_least(tree, least_of, CUT)
+    mw, mh = math.min(1, w * 0.9 / mw), math.min(1, h * 0.9 / mh)
     local function pane(node, pw, ph, props)
         local lw, lh = tree_least(node, least_of, CUT)
         if type(node) == "string" then
             npane = npane + 1
             cells["c" .. npane] = node
-            props.min, props.head, props.still = { lw, lh }, false, true
+            props.min, props.head, props.still = { lw * mw // 1 | 0, lh * mh // 1 | 0 }, false, true
             return ui.pane("c" .. npane, props, function()
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function() part_cell(node, pw, ph) end)
             end)
@@ -1340,7 +1398,7 @@ ui.page("arrange", function()
         ui.group("", { size = "large", pad = 0 }, function() ui.grid({ cols = n, rows = 1, gap = 6 }, body) end)
     end
     local function key(act, kind)
-        ui.button(act, { kind = kind, icon = not two and w < 560 and "" or nil })     -- the words alone where it is narrow
+        ui.button(act, { kind = kind, icon = (w < 440 or not two and w < 560) and "" or nil })     -- the words alone where it is narrow
     end
     local function four()
         for _, act in ipairs({ "cut_beside", "cut_under", "cell_swap", "cell_away" }) do key(act) end
@@ -1348,13 +1406,17 @@ ui.page("arrange", function()
     local function done() key("arranged", "primary") end
     ui.split({ dir = "col", sizes = two and { BAR, "1*", BAR } or { "1*", BAR }, gap = CUT, pad = CUT }, function()
         if two then
-            ui.split({ dir = "row", sizes = { 104, "1*", 104 }, gap = 6, pad = 0, align = "center" }, function()
+            ui.split({ dir = "row", sizes = { 96, "1*", 96 }, gap = 6, pad = 0, align = "center" }, function()
                 row(1, function() key("arrange_undo") end)
                 ui.group("", { size = "large", pad = 0, align = "center" }, function() ui.label("Arrange", { align = "center", tag = true }) end)
                 row(1, done)
             end)
         end
-        pane(tree, w, h, { focused = "at" })
+        if type(tree) == "string" then          -- a part alone is a cell to hold, too
+            ui.panes("row", "s0", { focused = "at", gap = CUT }, function() pane(tree, w, h, { grow = true }) end)
+        else
+            pane(tree, w, h, { focused = "at" })
+        end
         if two then return row(4, four) end
         row(6, function()
             key("arrange_undo")
@@ -1372,176 +1434,39 @@ ui.page("arrange", function()
     end)
 end, { title = "Arrange", shown = "page_shown" })
 
--- -- a look ---------------------------------------------------------------------
---
--- Both looks as small live pictures of this home, day, night or by the hour, and the page itself
--- in the one that is chosen.
+-- -- the theme ------------------------------------------------------------------
 
 -- Whether the page has a surface of its own (a window on the desk), which a picture that moves
 -- draws its place in: on the glass itself, under the bar, the whole page would be drawn for it.
-function own_surface() return select(2, content_rect()) == 0 end
+local function own_surface() return select(2, content_rect()) == 0 end
 
--- The console in the look that is kept, by the light that is kept.
-local function wear()
-    local look = set_theme and look_of(s.worn)
-    if not look then return end
-    local dark = is_dark()
-    if look == LOOK and dark == worn_dark then return end
-    if look ~= LOOK then restyled = true end
-    LOOK, scene, worn_dark, scene_is = look, look.scenery, dark, ""
-    have.look, have.scene = look.home, scene ~= nil
-    s.painted = have.scene and own_surface()
+-- The page in the console's theme, whenever that moves. It is built again only for other margins.
+local theme_was, shape_was = nil, nil
+local function dress()
+    local is = theme.gen()
+    if is == theme_was then return end
+    theme_was = is
+    LOOK, dark = JSON.read(theme.home()) or {}, not theme.light()
+    scene, scene_is = Scene(LOOK), ""
+    have.look, have.scene = LOOK, scene ~= nil
     if not scene then s.scene, scene_step = nil, nil end
     local _, _, w, h = content_rect()
     airy(w, h)
-    set_theme("looks/" .. s.worn .. ".json", dark and "dark" or "light")
+    local shape = { tostring(have.scene) }
+    for _, k in ipairs({ "here", "chip", "loud", "edge", "gap", "pad", "keys" }) do shape[#shape + 1] = tostring(LOOK[k]) end
+    for id, v in pairs(LOOK.shares or {}) do shape[#shape + 1] = id .. v end
+    table.sort(shape)
+    shape = table.concat(shape, " ")
+    if shape_was and shape ~= shape_was then fit_again() end
+    shape_was = shape
 end
-
--- The Look page's rows in w x h pixels at 1x, and how high its pictures are.
-local function looks_rows(w, h)
-    local wide = w > h                  -- the light beside Done, where height is dear
-    local rows = wide and { BAR, 40 * STEP, "1*", KEY + 18 } or { BAR, 56 * STEP + 8, "1*", KEY + 8, KEY + 8 }
-    local tall = h - (#rows + 1) * GAP - (wide and 12 or 24)     -- what the rest leaves the pictures, at most a home's own shape
-    for _, r in ipairs(rows) do tall = tall - (r == "1*" and 0 or r) end
-    tall = math.min(tall, (w // 2 - GAP) * h // w)
-    rows[2] = tall + rows[2]
-    return rows, tall
-end
-
--- Home in look `name` as it stands now, drawn small.
-local function small_home(name, dark)
-    local look, is, was, looked, art_is = look_of(name), LOOK, have, {}, nil
-    local _, _, pw, ph = content_rect()
-    for k, v in pairs(have) do looked[k] = v end
-    looked.look, looked.scene = look.home, look.scenery ~= nil
-    LOOK, have = look, looked
-    airy(pw, ph)
-    local w, h, head, rest, tall = home_plan()
-    local _, small = looks_rows(pw // FS, ph // FS)
-    local m = Mini(look, dark, w, h, pw // 2 - GAP * FS, small * FS)
-    local function line(y) if m.rules then m:box(0, y - 0.4, w, 0.8, 0, "edge") end end
-    local function stands(node, x, y, nw, nh, gap)
-        if type(node) == "string" then return m:part(node, x, y, nw, nh, s, have) end
-        local row = node[1] == "row"
-        for i, v in ipairs(tree_sizes(node, row and nw or nh, least_of, gap)) do
-            stands(node[i + 2], x, y, row and v or nw, row and nh or v, gap)
-            if row then x = x + v + gap else
-                y = y + v + gap
-                if i < #node - 2 then line(y - gap / 2) end
-            end
-        end
-    end
-    if look.scenery and #head > 2 then
-        local free = { left = tall >= 230, right = room_right(head, w, tall - NAV) >= look.scenery:keeps(tall) }
-        m:lay(look.scenery:at(w * FS, tall * FS, sky_hour(dark), sky_look, dark, free, h * FS))
-        m:box(0, tall, w, h - tall, 0, "panel")
-    end
-    m:say(EDGE + 8, NAV / 2 + 5, 13, 0, "ink", "Apps", "bold")
-    m:say(w - EDGE - 8, NAV / 2 + 5, 13, 2, "ink", "House", "bold")
-    if look.home.here == "name" then m:say(w / 2, NAV / 2 + 5, 12, 1, "value", "Home", "book") else
-        for i = -1, 1 do m:disc(w / 2 + i * 12, NAV / 2, i == 0 and 2.6 or 2, i == 0 and "ink" or "ink_dim") end
-    end
-    line(NAV)
-    if #head > 2 then stands(#head > 3 and head or head[3], 0, NAV, w, tall - NAV, 0) end
-    if #rest > 2 then
-        line(tall)
-        stands(#rest > 3 and rest or rest[3], EDGE, tall + EDGE, w - 2 * EDGE, h - tall - 2 * EDGE, GAP)
-    end
-    LOOK, have = is, was
-    airy(pw, ph)
-    return m:bytes()
-end
-
-local looking, looks_are = false, ""
-local function show_looks()
-    local dark = is_dark()
-    local is = { tostring(dark), s.time, s.sky_now, s.sky_look, s.sky_today, s.song, s.room, tostring(s.volume) }
-    for i = 1, FIGURES do is[#is + 1] = s["t" .. i] .. s["t" .. i .. "_note"] end
-    is = table.concat(is, "\n")
-    if is == looks_are then return end
-    looks_are = is
-    for _, l in ipairs(OWN) do
-        ui.pictures.put("look:" .. l[1], { data = small_home(l[1], dark) })
-        s.looks:update(l[1], { pic = ui.image.own("look:" .. l[1]) })
-    end
-end
-ui.action("dress", "Look", function()
-    if over == 1 then ui.pop() end
-    open("looks")
-end, { icon = "brush" })
-ui.hook("looks_shown", function()
-    alone, over, s.roam, looking, looks_are = false, 1, false, true, ""
-    s.painted = have.scene and own_surface()
-    show_looks()
-    touched()
-end)
-ui.action("look_is", "Wear it", function(row)
-    s.worn = row.id
-    prefs.set("look", row.id)
-    wear()
-    ui.pop()                            -- this page by the look's own margins
-    ui.push("looks")
-end, { takes = "row" })
-local function lit()
-    prefs.set("light", s.light)
-    wear()
-    show_looks()
-end
-ui.hook("light_is", lit)
-ui.action("light_to", "Light", function(light)
-    s.light = light
-    lit()
-end, { takes = "arg" })
 ui.hook("comes_is", function() prefs.set("stays", not s.comes) end)
 ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
-ui.action("dressed", "Done", function() shut() end, { icon = "check" })
-ui.page("looks", function()
-    local _, _, w, h = content_rect()
-    w, h = w // FS, h // FS
-    local wide, rows, tall = w > h, looks_rows(w, h)
-    local function light()
-        if not wide then
-            return keys(3, function()
-                for _, l in ipairs({ { "day", "Day", "sun" }, { "night", "Night", "moon" }, { "hour", "By hour", "timer" } }) do
-                    ui.button("light_to", { arg = l[1], label = l[2], icon = l[3], marked = "light=" .. l[1] })
-                end
-            end)
-        end
-        ui.group("", { size = "large", pad = 0, align = "center" }, function()
-            ui.seg("light", { label = "Light", labels = "LIGHT", on = "light_is" })
-        end)
-    end
-    local function done() keys(1, function() ui.button("dressed", { kind = "primary" }) end) end
-    ui.split({ dir = "col", sizes = rows, gap = GAP, pad = GAP }, function()
-        ui.group("", { size = "large", pad = 4, align = "center" }, function() ui.label("How your home looks", { face = "title", tag = true }) end)
-        ui.group("", { size = "large", pad = 0 }, function()
-            ui.cards("looks", { current = "worn", cols = 2, h = tall }, function()
-                ui.card("look_is", { label = "{.name}", sub = not wide and "{.says}" or nil, image = ".pic", icon = "brush" })
-            end)
-        end)
-        local function moving()
-            ui.group("", { size = "large", pad = 0, align = "center" }, function()
-                ui.toggle("moving", { label = "Moving picture", on = "moving_is", shown = "painted" })
-            end)
-        end
-        if not wide then
-            moving()
-            light()
-            return done()
-        end
-        ui.label("")
-        ui.split({ dir = "row", sizes = { "1*", "1*", 130 * STEP }, gap = GAP, pad = 0, align = "center" }, function()
-            light()
-            moving()
-            done()
-        end)
-    end)
-end, { title = "Look", shown = "looks_shown" })
 
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK.home, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
+    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
         if type(it.id) == "string" and type(it.name) == "string" then
@@ -1580,6 +1505,12 @@ local function keep_things()
     prefs.set("things", out)
 end
 
+-- How this screen is let in: by a sign-in the console keeps (moybyte.sign_in), or by a token that
+-- was typed in. A sign-in stands as moybyte.signed_in says, and the console renews it only while it
+-- is asked how.
+local OUT, WORKS, RENEWED, ENDED = 0, 1, 2, 3
+local signed = false                    -- the source stands on a sign-in
+local function let_in() return moybyte.signed_in("home") or OUT end      -- (nil where the person forbade it)
 local function connect()
     local talker, all = prefs.get("talker"), { table.unpack(have.lamps) }
     for _, room in ipairs(have.rooms) do
@@ -1589,6 +1520,7 @@ local function connect()
     for _, id in ipairs(have.players) do all[#all + 1] = id end
     for _, id in ipairs(have.warns) do all[#all + 1] = id end
     if src then src:close() end
+    signed = let_in() ~= OUT
     src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,
                           talker = type(talker) == "string" and talker or nil })
 end
@@ -1596,7 +1528,7 @@ end
 function home_now() return { rooms = have.rooms, lights = lights, word = s.word, sky = have.sky, shown = s } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
-    return ("%s, %s; %s, %s ms"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0)
+    return ("%s, %s; %s, %s ms; %s"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0, s.offer)
 end
 
 -- What was chosen the last time, by its id, `n` its place.
@@ -1626,11 +1558,111 @@ local function ask_news()
     end)
 end
 
+local waits, was_let                    -- a sign-in the person was sent to; how it stood
+local shut_out, tried, renews           -- since when the home refused one; tried again since; the console makes it new
+local let_was                           -- how the sign-in stood when last looked at
+local admin, asked_at = "ask", 0        -- whether a typed token is an administrator's: "ask", "asked", "tell"
+local NOT_SIGNED = "This screen isn't signed in. Sign in again."
+local had_typed = false                 -- a typed token was in use as the sign-in began
+local ADMIN = "That's an admin account. This screen needs a normal one. In Home Assistant, open Settings, then "
+    .. "People, and add a person for this screen who can log in, with Administrator turned off."
+local function offered()
+    local is = let_in()
+    s.offer = (is == WORKS or is == RENEWED) and "signed" or moybyte.secret_has("home") == 1 and "typed" or "sign"
+end
+-- A typed token stays good at the home when this screen has no more use for it.
+local OLD = "The token you typed before still works in Home Assistant. Delete it there: your profile, then Security."
+-- `unasked` in the prefs is a typed token nobody was asked about yet: it stands from before the token
+-- is kept until the home has said whose it is, over a line that comes late and a start in between.
+local function turned_away()
+    local gone = moybyte.secret_set("home", s.address, "")
+    if gone then prefs.set("unasked", false) end
+    if src then src:close() end
+    src, s.link, s.trouble = nil, "setup", ADMIN
+    s.behind = gone and OLD or "This console couldn't forget the token you typed. Delete it in Home Assistant: your "
+        .. "profile, then Security."
+    offered()
+end
+-- The console makes a sign-in new that the home's line refused. The home counts what it refused and
+-- shuts an address out, so one that isn't new is tried a second time after five minutes.
+local function let_in_again()
+    local is = let_in()
+    if let_was and is ~= let_was and s.offer ~= "typing" then
+        local had = s.offer
+        offered()
+        if had == "signed" and s.offer == "sign" then s.trouble = NOT_SIGNED end
+    end
+    let_was = is
+    if waits then
+        if is == WORKS and was_let ~= WORKS then
+            waits = nil
+            prefs.set("unasked", false)
+            offered()
+            if had_typed then s.behind, had_typed = OLD, false end
+            find_home()
+        elseif is ~= WORKS then
+            was_let = is
+        end
+    end
+    if not signed or not src then return end
+    if is ~= WORKS then renews, tried = true, false end
+    if src.link == "ok" then
+        shut_out, tried = nil, false
+    elseif src.link == "refused" then
+        shut_out = shut_out or moybyte.clock()
+    end
+    if is == WORKS and src.link ~= "ok"
+        and (renews or shut_out and moybyte.clock() - shut_out >= (tried and 300 or 5)) then
+        shut_out, tried = nil, not renews
+        connect()
+    end
+    if is == WORKS then renews = false end
+    return (is == OUT or is == ENDED) and "out" or src.link == "refused" and "lost" or nil
+end
+-- Whose a typed token is, asked once the home's line is up. One typed before anybody asked is told
+-- once and stays; an administrator's that Setup couldn't ask about goes.
+local function admin_said()
+    if s.link ~= "ok" or not s.roam or s.offer ~= "typed" and admin ~= "tell" then return end      -- (Setup asks for itself)
+    if prefs.get("unasked") then
+        local now = moybyte.clock()
+        if not (src and src.line and src.line.up) or now - asked_at < 60 and asked_at > 0 then return end
+        asked_at = now
+        src:who(function(user)
+            if not user or not prefs.get("unasked") then return end
+            if not is_admin(user) then return prefs.set("unasked", false) end
+            turned_away()
+            open_page = nil
+            go("home")
+            ui.push("setup")
+        end)
+    elseif admin == "ask" then
+        admin = "asked"
+        if prefs.get("admin_told") then return end
+        src:who(function(user) if user and is_admin(user) then admin = "tell" end end)
+    elseif admin == "tell" then
+        admin = "asked"
+        prefs.set("admin_told", true)
+        open("admin")
+    end
+end
+
 local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning" }
-local function looked(list, why)
+-- As the console asks at a sign-in: whoever isn't plainly said to be none is one.
+function is_admin(user) return user.is_admin ~= false or user.is_owner == true end
+local function looked(list, why, told)
+    if list and not told and not signed and prefs.get("unasked") then       -- it works; whose is it?
+        return src:who(function(user)
+            if user and is_admin(user) then return turned_away() end
+            if user then prefs.set("unasked", false) end
+            looked(list, nil, true)
+        end)
+    end
     if not list then
         s.link = "setup"
-        s.trouble = why == "refused" and "Your home did not take this token."
+        s.trouble = why == "refused" and (signed and "Home Assistant didn't take this sign-in. Sign in again."
+                                          or "Your home did not take this token.")
+            or why == "DENIED" and (signed and "You signed in at another address. Sign in again for this one."
+                                    or "This token was typed for another address. Type it again.")
             or why == "ABSENT" and "This console has no Wi-Fi. Choose your network in the console's Settings, then come back and connect."
             or "No answer from " .. s.address
         return
@@ -1667,25 +1699,83 @@ local function looked(list, why)
     s.talkers:set(talkers)
     s.trouble = ""
     prefs.set("address", s.address)
+    offered()
     ui.push("found")
 end
 
-ui.action("connect", "Connect", function()
-    local address = s.address:gsub("%s", ""):gsub("/+$", "")
-    s.address, s.trouble = address, ""
-    if s.token ~= "" then
-        local ok, why = pcall(moybyte.secret_set, "home", address, "Authorization: Bearer " .. s.token)
-        s.token = ""
-        if not ok or not why then
-            s.trouble = "That address or token can't be used: " .. tostring(why)
-            return
-        end
-    end
-    if prefs.get("things") == nil then prefs.set("address", address) end     -- there again if this place is left to choose a network
+local function tidy()
+    s.address, s.trouble = s.address:gsub("%s", ""):gsub("/+$", ""), ""
+    s.fresh = false
+    if prefs.get("things") == nil then prefs.set("address", s.address) end   -- there again if this place is left to choose a network
+end
+function find_home()
     connect()
     s.link = "start"
     src:look(looked)
-end, { icon = "check", when = "address", off = "grey" })
+end
+local function look_again()
+    waits = nil
+    tidy()
+    if s.offer ~= "typing" then
+        offered()
+        if s.offer == "sign" then
+            s.trouble = NOT_SIGNED
+            return
+        end
+    else
+        if s.token == "" then
+            s.trouble = "Type the token first."
+            return
+        end
+        local was = prefs.get("unasked")
+        prefs.set("unasked", true)
+        local kept, why = moybyte.secret_set("home", s.address, "Authorization: Bearer " .. s.token)
+        s.token = ""
+        if not kept then
+            prefs.set("unasked", was)
+            s.trouble = why == "BAD" and "That address or token can't be used."
+                or why == "DENIED" and "This screen has a sign-in. End it first in the console's Settings, under App permissions."
+                or "This console can't keep the token."
+            return
+        end
+        prefs.set("admin_told", false)
+        admin, asked_at, s.behind = "ask", 0, ""
+    end
+    find_home()
+end
+ui.action("connect", "Connect", look_again, { icon = "check", when = "address", off = "grey" })
+ui.action("look_again", "Look for my things again", look_again, { icon = "check", when = "address", off = "grey" })
+-- The console's own page takes the glass, and `let_in_again` sees what became of it.
+local function sign_in()
+    tidy()
+    was_let = let_in()
+    local typed = s.offer == "typed" and not (src and src.link == "refused")
+        or s.offer == "typing" and was_let == OUT and moybyte.secret_has("home") == 1
+    local up, why = moybyte.sign_in("home", s.address)
+    waits = up == 1
+    if waits then
+        had_typed = typed
+    elseif why == "DENIED" then
+        s.trouble = "Moy Home may not ask you to sign in. Allow it in the console's Settings, under App permissions."
+    elseif why == "BAD" then
+        s.trouble = "Type the address you use for Home Assistant in a browser, such as http://192.168.1.5:8123."
+    else
+        s.trouble = "The console can't sign you in right now. Try again in a moment."
+    end
+end
+ui.action("sign_in", "Sign in to Home Assistant", sign_in, { icon = "home", when = "address", off = "grey" })
+ui.action("sign_again", "Sign in again", sign_in, { when = "address", off = "grey" })
+ui.action("sign_instead", "Sign in with your phone instead", sign_in, { when = "address", off = "grey" })
+local function type_one()
+    s.offer, s.trouble, s.behind = "typing", "", ""
+    ui.focus("token")
+end
+ui.action("type_token", "I have an access token", type_one)
+ui.action("type_another", "Type another token", type_one)
+ui.action("no_token", "Sign in with your phone instead", function()
+    s.token, s.trouble = "", ""
+    offered()
+end)
 local function found(id)
     for _, it in ipairs(FOUND) do if it.id == id then return it end end
 end
@@ -1727,6 +1817,7 @@ ui.action("talker_is", "Choose", function(row)
     s.talker = row.id
 end, { takes = "row" })
 ui.action("found_done", "Make my home", function()
+    s.behind = ""
     prefs.set("talker", s.talker ~= "-" and s.talker or false)
     keep_things()
     news, s.news = nil, ""
@@ -1738,32 +1829,74 @@ ui.action("found_done", "Make my home", function()
     if here ~= "start" then ui.pop() end    -- the place it was opened from
     here = "start"
     go("home")
-    if set_theme and s.worn == "" then
-        s.worn = "window"               -- one to begin with, and the other beside it
-        prefs.set("look", s.worn)
-        wear()
-        open("looks")
-    end
 end, { icon = "home" })
 
--- Both pages' things stand a finger high, and their words can be read from standing.
+-- The setup's things stand a finger high. On a big glass its words are read from standing, as the
+-- console's own sign-in pages are: a bold title, and the rest plain.
+local function asked(...)           -- a step of the setup: what to read and what to press, in turn
+    local parts = { ... }
+    ui.group("", { pad = GAP, gap = LARGE and GAP or GAP // 2 }, function() for _, part in ipairs(parts) do part() end end)
+end
+local function to_read(build, shown)
+    return function() ui.group("", { size = LARGE and "large" or nil, gap = GAP, shown = shown }, build) end
+end
+local function to_press(build, shown)
+    return function() ui.group("", { size = "large", gap = GAP, shown = shown }, build) end
+end
+local function headed(text)
+    ui.label(text, LARGE and { face = "display", scale = 4, wrap = "word", lines = 3 }
+                   or { face = "title", wrap = "word", lines = 3 })
+end
+local function said(text, p)
+    p = p or {}
+    p.wrap, p.lines = "word", 8
+    if LARGE then p.face, p.scale = "caption", 3 end
+    ui.label(text, p)
+end
+
 ui.page("setup", function()
-    ui.group("Your Home Assistant", { look = "card", size = "large", pad = GAP }, function()
-        ui.field("address", { label = "Address", max = 96, hint = "http://192.168.1.5:8123" })
-        ui.field("token", { label = "Token", max = 400, secret = true, hint = "Long-lived access token" })
-    end)
-    ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
-        ui.label("This token lets the app reach your whole home, locks and garage doors too.",
-                 { wrap = "word", lines = 3, icon = "warn" })
-        ui.label("{trouble}", { wrap = "word", lines = 3, tone = "danger", shown = "trouble" })
-        ui.button("connect", { kind = "primary" })
-        ui.label("Looking for your things\u{2026}", { shown = "link=start" })
-        ui.label("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
-                 { wrap = "word", lines = 3, icon = "timer", shown = "no_zone" })
-        ui.label("It shows temperatures, the weather, lights and speakers, and moves only the lights and speakers you pick. It tells of water, smoke and gas where a sensor does, beside a real alarm and never instead of one. In Home Assistant, make a "
-                 .. "user for this screen alone, no administrator; its profile makes the token, under Security. The token "
-                 .. "stays in this console and is never shown again.", { wrap = "word", lines = 11, tone = "dim" })
-    end)
+    asked(to_read(function()
+        headed("Connect to Home Assistant")
+        said("Moy Home shows and controls your smart home. It needs Home Assistant, a free program that runs on a "
+             .. "small computer in your house.", { shown = "fresh && offer!=typing" })
+        said("Don't have it? home-assistant.io says how to start.", { tone = "dim", shown = "fresh && offer!=typing" })
+        said("Address of your Home Assistant")
+    end),
+    to_press(function()
+        ui.field("address", { max = 96, hint = "http://192.168.1.5:8123" })
+    end),
+    to_read(function()
+        said("The address you type in a browser to open Home Assistant.", { tone = "dim" })
+    end, "offer=sign"),
+    to_read(function()
+        said("Token")
+    end, "offer=typing"),
+    to_press(function()
+        ui.field("token", { max = 400, secret = true, hint = "Long-lived access token" })
+    end, "offer=typing"),
+    to_read(function()
+        said("With this token the app can reach everything in Home Assistant, locks and garage doors too.",
+             { icon = "warn", shown = "offer=typing && !trouble" })
+        said("{trouble}", { tone = "danger", shown = "trouble" })
+        said("{behind}", { tone = "dim", shown = "behind" })
+    end, "offer=typing || trouble || behind"),
+    to_press(function()
+        ui.button("sign_in", { kind = "primary", shown = "offer=sign" })
+        ui.button("look_again", { kind = "primary", shown = "offer=signed" })
+        ui.button("connect", { kind = "primary", shown = "offer=typed || offer=typing" })
+        ui.button("sign_again", { shown = "offer=signed" })
+        ui.button("sign_instead", { shown = "offer=typed" })
+        ui.button("type_another", { shown = "offer=typed" })
+        ui.button("no_token", { shown = "offer=typing" })
+    end),
+    to_read(function()
+        said("Looking for your things\u{2026}", { shown = "link=start" })
+        said("First make an account for this screen: in Home Assistant, open Settings, then People, leave "
+             .. "Administrator off, and let that person log in.", { tone = "dim", shown = "offer=typing" })
+        said("Then sign in as that person in a browser, open the profile, then Security, and make a token. It stays "
+             .. "on this console and is never shown again.", { tone = "dim", shown = "offer=typing" })
+        ui.row("other", { shown = "offer=sign" }, function() ui.button("type_token") end)
+    end))
 end, { title = "Moy Home", shown = "page_shown" })
 
 ui.page("place", function()
@@ -1776,11 +1909,17 @@ end, { title = "{lamp_at}", shown = "page_shown" })
 
 ui.page("found", function()
     ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
-        ui.label("This is what I found. Tap away what shouldn't show here. A light's room is my guess: tap it to change it.", { wrap = "word", lines = 3 })
+        said("{behind}", { icon = "warn", shown = "behind" })
+        said("This is what I found. Tap away what shouldn't show here.")
+        said("A light's room is my guess: tap it to change it.", { tone = "dim" })
         ui.rows("found", { empty = "No temperature, weather, light, speaker or warning in this home yet" }, function()
             ui.link("found_moved", { label = "{.name}", value = "{.on?{.what}:Not shown}",
                                       icon = "{.on?check:minus}" })
         end)
+        said("Moy Home only changes the lights and speakers ticked here.", { tone = "dim" })
+        said("Its warnings of water, smoke and gas never replace a real alarm.", { tone = "dim" })
+        said("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
+             { icon = "timer", shown = "no_zone" })
     end)
     ui.group("Who answers when somebody asks?", { size = "large", pad = GAP, gap = GAP }, function()
         ui.rows("talkers", {}, function()
@@ -1794,25 +1933,46 @@ ui.page("found", function()
 end, { title = "Your home", shown = "page_shown" })
 
 -- What is set, behind the bar's gear.
-ui.action("again_open", "Setup", function()
-    s.trouble, open_page = "", nil
+local function setup_again()
+    s.trouble, s.behind, open_page = "", "", nil
+    offered()
     ui.pop()
     ui.push("setup")
+end
+ui.action("again_open", "Setup", function()
+    setup_again()
     if news then looked(news) end
 end, { icon = "settings" })
+ui.page("admin", function()
+    asked(to_read(function()
+        headed("This screen uses an admin account")
+        said("Whoever has this console could change everything in your Home Assistant.")
+        said("A normal account is safer. In Home Assistant, open Settings, then People, and add a person for this "
+             .. "screen who can log in, with Administrator turned off. Then sign in here as that person.")
+    end),
+    to_press(function()
+        ui.button("admin_setup", { kind = "primary" })
+        ui.button("admin_keep")
+    end))
+end, { title = "Your account", shown = "page_shown" })
+ui.action("admin_setup", "Open Setup", setup_again)
+ui.action("admin_keep", "Leave it as it is", function() shut() end)
 ui.action("more", "Settings", function()
     open("more")
     ask_news()
 end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
 ui.page("more", function()
-    ui.split({ dir = "col", sizes = { 5 * math.max(BAR, ROW) + 2 * PAD, BAR, "1*" }, gap = GAP, pad = GAP }, function()
+    local lives = scene and own_surface()
+    local rows = (lives and 5 or 4) * math.max(BAR, ROW) + 2 * PAD
+    rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
+    ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
-            if set_theme then ui.link("dress", { label = "Look", icon = "brush" }) end
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
             ui.toggle("comes", { label = "Come back after 10 minutes", icon = "home", on = "comes_is" })
+            if lives then ui.toggle("moving", { label = "Moving picture", icon = "art", on = "moving_is" }) end
         end)
         keys(1, function() ui.button("more_close") end)
         ui.label("")
@@ -1856,13 +2016,14 @@ end, { title = "", shown = "page_shown", bar = false })      -- (a dark room: no
 
 -- -- the start ------------------------------------------------------------------
 
--- The scene lives: every other beat moves one thing in it, of which the console draws the place and no more.
+local away, beats, unseen = false, 0, 0       -- another app is in front; `unseen`: the beats it has been so
+-- The scene lives: a beat moves one thing in it at most, of which the console draws the place and no more.
 -- It stands while a finger is down and a second after, under every other page and where the screen
 -- is dimmed or dark, and where the page has no surface of its own.
 local function drift()
     local _, _, _, held = touch()
     calm = (held or here ~= "home" or over ~= 0) and 0 or calm + 1
-    if calm < 5 or calm % 2 == 0 or not (s.moving and scene_step) or not own_surface() or moybyte.lit() == 0 then return end
+    if calm < 5 or away or not (s.moving and scene_step) or not own_surface() or moybyte.lit() == 0 then return end
     local data = scene_step()
     if data then ui.pictures.put("scene", { data = data }) end
 end
@@ -1886,7 +2047,6 @@ end)
 -- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
 local guards                            -- whether only the sensors that warn are watched
-local away, beats, unseen = false, 0, 0       -- `unseen`: the beats it has been away
 local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
     if s.comes and not s.timing and not cooks and moybyte.idle() >= AWAY then moybyte.front() end
@@ -1932,9 +2092,10 @@ ui.action("warn_seen", "I have seen it", function()
     shut()
 end)
 ui.page("warning", function()
+    local _, _, w, h = content_rect()               -- as large as four kinds on two lines leave it
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
         ui.group("", { size = "large", pad = 0, align = "center" }, function()
-            ui.label("{warning}", { face = "display", scale = 3 * STEP, tone = "danger", align = "center", wrap = "word", lines = 2 })
+            ui.label("{warning}", { face = "display", scale = math.max(2, math.min(w // 130, h // 90)), tone = "danger", align = "center", wrap = "word", lines = 2 })
             for i = 1, WARN_LINES do ui.label("{warn" .. i .. "}", { face = "title", align = "center", shown = "warn" .. i }) end
         end)
         keys(1, function() ui.button("warn_seen", { kind = "primary" }) end)
@@ -1942,17 +2103,17 @@ ui.page("warning", function()
 end, { title = "Warning", shown = "page_shown" })
 
 local TICK = 250
+local let_is                    -- the word for the link a sign-in has and the source can't know
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     if sized then fit_again() end
     if tree and over == 1 then cut_moved() end
-    wear()                              -- by the hour
-    if looking then
-        if over == 1 then show_looks() else looking = false end
-    end
+    dress()
     if ring then ringing() end
     beats = beats + 1
     if beats % (away and 5 or 20) == 0 then left_alone() end
+    if beats % (away and 3 or 8) == 0 then let_is = let_in_again() end
+    admin_said()
     if away then
         unseen = unseen + 1
         local line = src and src.line
@@ -1973,8 +2134,9 @@ ui.hook("beat", function()
         early = 0
         ui.cancel("soon")
         if src.r then ui.after(SOON, "soon") end
-        if s.link ~= "setup" and s.link ~= src.link then
-            s.link = src.link
+        local is = let_is or src.link
+        if s.link ~= "setup" and s.link ~= is then
+            s.link = is
             if s.link ~= "ok" and s.link ~= "start" then forget() end
         end
     end
@@ -1992,7 +2154,7 @@ ui.hook("beat", function()
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date
     end
-    local stands = (s.warned ~= "" or s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused") and "yes" or "no"
+    local stands = (s.warned ~= "" or s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused" or s.link == "out") and "yes" or "no"
     if s.over ~= stands then s.over = stands end
     if s.said == "wait" then
         local gone = moybyte.clock() - waited
@@ -2053,27 +2215,24 @@ for _, p in ipairs(PINS) do APPS[p.id] = { name = p.name, icon = p.icon } end
 ui.hook("opened", function()
     local _, _, w, h = content_rect()
     airy(w, h)                      -- the first time the console says whether it is a desk
-    local worn, light, rows = prefs.get("look"), prefs.get("light"), {}
-    for i, l in ipairs(OWN) do rows[i] = { id = l[1], name = l[2], says = l[3] } end
-    s.looks:set(rows)
-    if light == "day" or light == "night" then s.light = light end
-    if type(worn) == "string" then s.worn = worn end
     s.moving = prefs.get("still") ~= true
     s.comes = prefs.get("stays") ~= true
-    wear()
-    restyled = false
+    dress()
     show_shelf()
     ui.after(1, "beat")
     prefs.clear("pin")              -- a trial kept one; nothing asks for it
     local address, things = prefs.get("address"), prefs.get("things")
     if type(address) == "string" then s.address = address end
-    if type(things) == "table" and moybyte.secret_has("home") == 1 then
+    s.fresh = type(address) ~= "string"
+    offered()
+    if type(things) == "table" and (s.offer ~= "sign" or let_in() == ENDED) then
         for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
         begin(things)
         connect()
         s.link = "start"
         go("home")
     else
+        if type(things) == "table" then s.trouble = "This screen isn't signed in to Home Assistant." end
         ui.push("setup")
     end
 end)

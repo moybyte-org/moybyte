@@ -3,9 +3,8 @@ the cart (tests/fixtures/apps/moyhome.moy) connected to tests/fake_home.py.
 
   python tools/try_moyhome.py                       1280x800, landscape
   python tools/try_moyhome.py --size 800x1280       upright
-  python tools/try_moyhome.py --theme moy:dark      moy, blocks or contrast, or a
-                                                    theme of tests/fixtures/themes
-  python tools/try_moyhome.py --theme window:dark   a look of its own
+  python tools/try_moyhome.py --theme window:dark   a built-in theme, or one of
+                                                    tests/fixtures/themes
   python tools/try_moyhome.py --setup               from its first setup, whose
                                                     address and token it prints
 
@@ -43,7 +42,7 @@ def things(home):
     return sorted(out, key=lambda t: t["id"])
 
 
-def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, desk=False):
+def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, desk=False, inches=10.1):
     """(the workstation with the app open, the pretend home)."""
     import moy_http
     home = Home()
@@ -55,27 +54,24 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
     save = os.path.join(save_dir or tempfile.mkdtemp(prefix="moyhome_"), "carts")   # its settings beside it
     w, h = sim.parse_size(size)
     ws = host_app.build_workstation(save, sys_size=(w, h), font_scale=font_scale, windowed=True,
-                                    kernel_input=save_dir is None, panel_diagonal_in=10.1)
+                                    kernel_input=save_dir is None, panel_diagonal_in=inches)
     name, _, variant = theme.partition(":")
-    worn = os.path.exists(os.path.join(CART, "looks", name + ".json"))      # the app's own to wear
-    if not worn and name not in ("moy", "blocks", "contrast"):
+    if name not in chrome.THEME_NAMES:
         with open(os.path.join(ROOT, "tests", "fixtures", "themes", name + ".moy", "theme.json"), "rb") as f:
             rc, notes = moy_ui.theme_install(f.read())
         if rc:
             raise SystemExit("the theme %s is refused: %d" % (name, rc))
         chrome.forget_themes()
-    ws.look.set_theme("moy" if worn else name, persist=False, variant=variant or "light")
+    ws.look.set_theme(name, persist=False, variant=variant or "light")
     dst = sim._stage_named_cart(CART, save)
     ws.carts.rescan()
     app = app_perms.app_id(next(c for c in ws.carts.all if c["path"] == dst))
-    ws.consent.record(app, ["http", "prefs", "launch", "installed", "front", "alarms", "notifications", "appearance"])
+    ws.consent.record(app, ["http", "prefs", "signin", "launch", "installed", "front", "alarms", "notifications"])
+    moy_http.vault_reset()              # what another start of this process kept
     if not setup:
         assert moy_http.vault_set(app, "home", home.url, "Authorization: Bearer " + home.token) >= 0
         rows = ws.app_prefs.rows(app)
         rows.set("address", home.url)
-        if worn:
-            rows.set("look", name)
-        rows.set("light", "night" if variant == "dark" else "day")
         rows.set("things", things(home))
         rows.set("talker", "conversation.kitchen_helper")
     if not desk:                        # the desk as a board has it, the app in a window

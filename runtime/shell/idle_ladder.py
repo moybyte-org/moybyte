@@ -136,6 +136,12 @@ class IdleLadder:
             self.ws.notices.notice("Can't save " + " and ".join(left),
                                    "Your last change is still open", "warn")
 
+    def stay(self):
+        """The rungs count from now, as after an input: for a page that waits
+        for its person, who is busy elsewhere. A screen put out stays out."""
+        if self.loop.idle_state() < SAVER:
+            self.loop.power(True)
+
     def wake(self):
         """The ladder back to AWAKE now (an alarm, moybyte.at): the light
         comes on as an input would bring it. True when it was below AWAKE."""

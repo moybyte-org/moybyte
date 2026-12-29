@@ -381,7 +381,7 @@ void moy_theme_derive(const int32_t src[2][MOY_THEME_ROLES], int accent, int tin
 // flattened into the rest (its metrics, text effects, surfaces, frame, fonts
 // and layout, each from the nearest package that sets it, the default seed's
 // own only where it is the source, which every package resolves through
-// anyway), the source's own `wallpapers` and `images`, `name` custom, no
+// anyway), the source's own `wallpapers`, `images` and `home`, `name` custom, no
 // `inherits`, minified. Over MOY_THEME_BYTES, the roles whose value the
 // resolution (§5) gives back are left out. `scratch` holds two packages.
 // MOY_THEME_OK with *len bytes in `out`; a parse's refusal, MOY_THEME_TAKEN for
@@ -391,6 +391,10 @@ void moy_theme_derive(const int32_t src[2][MOY_THEME_ROLES], int accent, int tin
 // more text effects or surfaces than a package may.
 int moy_theme_custom(const uint8_t *src, size_t n, int accent, int tint,
                      moy_theme_pkg_t scratch[2], uint8_t *out, size_t cap, size_t *len);
+
+// What theme.json `src` says of a home's page: its own `home` object as it
+// stands (§2), at `*v`; its length, 0 where it says nothing. Never inherited.
+size_t moy_theme_home_json(const uint8_t *src, size_t n, const uint8_t **v);
 
 // Accents, tints, the longest ramp, MOY_THEME_BYTES, presets: the bindings' table check.
 extern const int moy_theme_custom_dims[5];

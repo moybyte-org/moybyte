@@ -11,6 +11,7 @@ APPS_RESTYLE.md), `uitree` pages each app hosts in its frame
 is chosen (`SendPage.draw`)."""
 
 import ui_cover as _ui_cover
+import ui_draw as _ui_draw
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
@@ -178,7 +179,7 @@ class GamePage(SendPage):
         fs = max(1, int(getattr(cv, "font_scale", 1)))
         th = ui.colors()
         if i + 1 < len(self.carts):
-            cv.rect(x + 8 * fs, y + h - 1, w - 16 * fs, 1, th["border"])
+            cv.rect(x + 8 * fs, y + h - 1, w - 16 * fs, 1, th["surface_alt" if _ui_draw.quiet() else "border"])
         if i == self.at:
             cv.rect(x + 2 * fs, y + 3 * fs, 3 * fs, h - 6 * fs, th["focus"])
         side = 16 * fs

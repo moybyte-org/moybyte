@@ -15,16 +15,12 @@ DT = 1 / 30
 SIZES = ((800, 1280, 10.1), (1024, 600, 7.0))
 APP = '''ui.app("%s", { icon = "calc" })
 ui.page("p", function() ui.label("Hello") end)
-ui.hook("look", function() set_theme("looks/a.json", "dark") end)
 '''
-LOOK = {"format": 2, "name": "figlook", "colors": {"dark": {"surface": "#203040"}, "light": {"surface": "#f0e0d0"}},
-        "look": {"fam": "inter"}}
 
 
 def _app(root, title, *permissions):
     d = root / (title.lower() + ".moy")
-    os.makedirs(d / "looks")
-    (d / "looks" / "a.json").write_text(json.dumps(LOOK))
+    os.makedirs(d)
     (d / "main.lua").write_text(APP % title)
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": title, "runtime": "lua", "main": "main.lua", "sources": ["main.lua"],

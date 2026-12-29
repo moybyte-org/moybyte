@@ -625,7 +625,7 @@ class Kinds:
         s = min(w, h) * 2 // 3 // 8 * 8 or 8
         px, py = x + (w - s) // 2, y + (h - s) // 2
         if key == SKY:
-            cv.rrect(px, py, s, s, 6 * u, self.sky_ink(), th["border"], u)
+            cv.rrect(px, py, s, s, _ui.corner(6 * u), self.sky_ink(), th["border"], u)
             return
         if key == PICTURE:
             self.j.paintview().backdrop_look(cv, th, x + w // 2, y + h // 2, s)
@@ -678,13 +678,13 @@ class Kinds:
         tw = TAB_W * u
         bg, fill = th["surface_alt"], th["surface"]
         strip = (x, y + th_, w, h - th_)
-        cv.rrect(strip[0], strip[1], strip[2], strip[3], 14 * u, fill, th["border"], 2 * u)
+        cv.rrect(strip[0], strip[1], strip[2], strip[3], _ui.corner(14 * u), fill, th["border"], _ui.rim(2 * u))
         tabs = []
         for i, kind in enumerate(DRAWERS):
             t = (x + 16 * u + i * (tw + gap), y, tw, th_ + 2 * u)
             on = kind == page.drawer
-            cv.rrect(t[0], t[1], t[2], t[3], 12 * u, fill if on else bg,
-                     th["value"] if on else th["border"], 2 * u)
+            cv.rrect(t[0], t[1], t[2], t[3], _ui.corner(12 * u), fill if on else bg,
+                     th["value"] if on else th["border"], 2 * u if on else _ui.rim(2 * u))
             if on:
                 cv.rect(t[0] + 2 * u, y + th_ - 2 * u, tw - 4 * u, 6 * u, fill)
             else:
@@ -719,7 +719,7 @@ class Kinds:
             on = key == page.picked()
             f, edge, _i = j.plate(on)
             f = f if on else bg
-            cv.rrect(k[0], k[1], S, S, 12 * u, f, edge, 2 * u)
+            cv.rrect(k[0], k[1], S, S, _ui.corner(12 * u), f, edge, 2 * u if on else _ui.rim(2 * u))
             self.look(cv, th, key, k, f)
             if j.words:             # a picture's number alone: the lit tab names its drawer
                 n = i + 1 - sum(f in keys for f in FIXED)

@@ -9,13 +9,15 @@
  *   n_stops x (t: int16 thousandths of the shape's rows, r, g, b)
  *   n_at x int16 coordinates, in thousandths of the surface: x and widths of
  *   its width; y, heights and radii of its height
- * kind is style.json's theme.look.backdrop.kinds in order, then poly and text
+ * kind is style.json's theme.look.backdrop.kinds in order, then text
  * (a drawing's alone, below), each with its coordinate count:
  *   fill 0 | band y0 y1 | circle cx cy r | ellipse cx cy rx ry |
  *   rrect x y w h r | pie cx cy r a0 a1 (degrees, clockwise from 3 o'clock) |
  *   wave x0 y0 .. xn yn (2..8 points; the area under the curve through them)
  *   poly x0 y0 .. xn yn (3..8 points; straight sides, a line across it in at
- *   most two pieces)
+ *   most two pieces; a backdrop's on an upright surface keeps its shape: its
+ *   coordinates are those of a 5:3 surface half as wide again as this one, the
+ *   bottom right corner theirs both)
  *   text x y size align face c0 .. cn (1..40 Latin-1 characters; y the
  *   baseline, size the em of the height, align 0 from x, 1 about it, 2 up to
  *   it; face a moy_path.h face; in its first stop, its alpha unread; an image

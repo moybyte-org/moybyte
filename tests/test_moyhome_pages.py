@@ -20,7 +20,7 @@ FOOT = H_ - 56                      # a page's own keys
 BAR = 106                           # the three places' bar
 APPS, HOUSE, GEAR = (120, BAR), (1105, BAR), (1232, BAR)
 ASK, PAINT, ART = (260, H_ - 67), (700, H_ - 67), (1080, H_ - 67)
-ARRANGE, LOOK, NIGHT, SETUP = (300, 158), (300, 230), (300, 304), (300, 376)      # behind the gear
+ARRANGE, NIGHT, SETUP = (300, 158), (300, 230), (300, 304)      # behind the gear
 
 
 class Hand(App):
@@ -206,11 +206,12 @@ def _connect(a):
             a.frames(2)
         a.drv.type_char(13)
         a.frames(4)
-    a.tap(W_ - 60, 135)
+    a.tap(W_ // 2, 435)
     typed(a.home.url[len("http://"):])
-    a.tap(W_ - 190, 203)
+    a.tap(W_ // 2, 676)                 # I have an access token
+    a.tap(W_ // 2, 398)
     typed(a.home.token)
-    a.tap(W_ // 2, 330)                 # Connect
+    a.tap(W_ // 2, 605)                 # Connect
 
 
 def _set_up(a):
@@ -237,8 +238,6 @@ def test_the_setup_asks_nobody_by_itself_and_opens_again(tmp_path):
     try:
         _set_up(a)
         assert a.value("(function() local v = prefs.get('talker'); return v end)()") == "false"
-        assert _title() == "Look" and a.ws.look.theme_name == "window"       # one to begin with
-        a.tap(1126, H_ - 60)
         assert a.where()[:2] == ("home", 0)
         a.tap(*GEAR)
         a.tap(*SETUP)
@@ -261,7 +260,7 @@ def test_a_console_with_no_wifi_says_so_and_goes_on_once_it_has_one(tmp_path):
         a.frames(3)
         a.ws.home.launch_named("Moy Home")
         a.frames(12)
-        a.tap(W_ // 2, 330)             # Connect, with the address and the token it kept
+        a.tap(W_ // 2, 325)             # Connect, with the address and the token it kept
         _until(a, lambda: _title() == "Your home")
     finally:
         nb._station(False)
@@ -294,7 +293,6 @@ def test_the_token_is_in_no_log_no_file_and_no_backup(tmp_path, capfd):
     a.home.token = token = "tok3nThatNobodyReads"
     try:
         _set_up(a)
-        a.tap(1126, H_ - 60)
         a.tap(*GEAR)
         a.tap(*SETUP)                       # and its page again
         a.ws.spine.exit_to_caller()
@@ -672,6 +670,39 @@ def test_home_comes_back_over_paint_on_a_small_console(tmp_path):
             _until(a, lambda: ws.run.player is home and ws.wm.top_is("desktop"))
             _exec(home, "moybyte.idle = function() return 0 end")
     finally:
+        a.home.close()
+
+
+def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
+    """What Home has no room for there stands under House's lists, as rows, and a room's light has a
+    row of its own height."""
+    import try_moyhome
+    from runtime import host_app
+    a = Hand.__new__(Hand)
+    a.ws, a.home = try_moyhome.console("320x240", font_scale=1, save_dir=str(tmp_path))
+    a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
+    try:
+        a.frames(60)
+        a.tap(230, 47)
+        a.frames(20)
+        assert _title() == "House"
+        a.tap(60, 208)
+        a.frames(20)
+        assert _title() == "Bedroom", "under what plays, which keeps its place"
+        a.tap(39, 14)
+        a.frames(20)
+        assert _title() == "House"
+        for _ in range(24):
+            for y in range(225, 165, -10):
+                (a.drv.touch if y == 225 else a.drv.touch_drag)(30, y)
+                a.frames()
+            a.drv.touch_up()
+            a.frames(4)
+        a.tap(160, 187)
+        a.frames(10)
+        assert ws.wm.top_kind() == "artwork"
+    finally:
+        ws.spine.exit()
         a.home.close()
 
 

@@ -1160,6 +1160,16 @@ class Wallpaper:
         finally:
             self._stock_unbracket(_b)
 
+    def backdrop_still(self, cv, w, h):
+        """The desk with no wallpaper on it, over the whole of `cv`, a card's
+        layer of w x h: the theme's backdrop, or its `desktop` alone."""
+        bg = self.ws.theme_colors["desktop"]
+        rec = self.ws.look.backdrop("desk")
+        if rec:
+            cv.backdrop(rec, bg)
+        else:
+            cv.rect(0, 0, w, h, bg)
+
     def _draw_preview(self, cv, rect, dt):
         NAMES = self._NAMES
         ws = self.ws
@@ -1182,7 +1192,7 @@ class Wallpaper:
             except Exception as exc:  # noqa: BLE001 -- fall through to the fill
                 print("Moybyte picture preview error:", _err_text(exc))
         if wp is None or wp == ws.look.PICTURE:
-            cv.rect(x, y, w, h, ws.theme_colors["desktop"])
+            self.backdrop_still(cv, w, h)
             return
         cv.rect(x, y, w, h, NAMES["black"])
         # A stable _Blit identity per cart+size lets a device canvas keep its

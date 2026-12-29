@@ -943,6 +943,7 @@ static mp_obj_t mod_menu(mp_obj_t index)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_menu_obj, mod_menu);
 
+
 // load(chunks, layout=None) -> None, or the error text. `chunks` is None or a
 // sequence of (src, chunkname) pairs run first, each src a text, a deflated
 // chunk (bytes), an installed extent's offset, or a (folder, file) pair whose
@@ -983,6 +984,8 @@ static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args)
     mp_obj_t *chunks = NULL;
     if (chunks_obj != mp_const_none) mp_obj_get_array(chunks_obj, &nchunks, &chunks);
     moycore_lua_load_begin();
+    if (s_scripts == NULL && moy_proof_lost != NULL)
+        moy_proof_lost(RUN.own);        // its text came from a caller, not its folder
     for (size_t i = 0; i < nchunks; i++) {
         size_t npair = 0;
         mp_obj_t *pair = NULL;

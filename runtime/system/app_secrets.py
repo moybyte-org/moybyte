@@ -34,5 +34,9 @@ def call(app, verb, *args):
 
 
 def forget(app):
-    """Every secret of `app` forgotten: how many, or the vault's -errno."""
-    return _N.vault_forget(app) if _N is not None else 0
+    """Every secret of `app` forgotten, what a sign-in gave it too: how many,
+    or the vault's -errno."""
+    rc = _N.vault_forget(app) if _N is not None else 0
+    if rc < 0:
+        print("Moybyte secrets not all forgotten:", app, "errno", -rc)
+    return rc

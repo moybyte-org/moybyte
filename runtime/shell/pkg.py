@@ -422,6 +422,37 @@ def _stop_service(cart):
     return scheduler.SCHED.find(name) is None
 
 
+SERVICE_END_MS = 3000                   # past the guard of a service's `moy_stop` (MOY_SERVICE_STOP_MS)
+
+
+def _again_service(cart):
+    """`yield from` it: the running service of an app just updated ends and
+    starts from what landed, so the version before runs nowhere any longer.
+    It polls the services itself, for a caller that steps it with no frame
+    between (`land_now`), and gives up on one that does not end."""
+    import scheduler
+    from ticks import _ticks_diff, _ticks_ms
+    p = scheduler.SCHED.find(scheduler.service_name(cart))
+    if p is None or p.ws is None:
+        return
+    t = _ticks_ms()
+    while not _stop_service(cart):
+        if _ticks_diff(_ticks_ms(), t) >= SERVICE_END_MS:
+            print("Moybyte pkg: the service of %s did not end, so it was not started again" % cart.get("title"))
+            return
+        scheduler.SCHED.poll()
+        yield
+    scheduler.start_cart(p.ws, cart)
+
+
+def again(inst, folder):
+    """Whether the installed app in `folder` has to be fetched again to be
+    signed in (signin.lost). Its saves stay, as at an update."""
+    cart = inst.find(folder)
+    signin = _perms.signin_of(cart)
+    return signin is not None and signin.lost(_perms.app_id(cart))
+
+
 def removed(inst, *folders):
     """`yield from` it, a step a frame: the cart in each of `folders` taken
     off the shelf, its own service stopped first, with what it wrote
@@ -487,6 +518,8 @@ def landed(inst, path, consented):
     yield
     inst.rescan(path)
     cart = inst.find(folder)
+    if _perms.signin_of(cart) is not None:
+        yield from _again_service(cart)
     if cart is not None and not _code.wants(cart) and _code.beside(cart):
         yield
         cart = inst.op(lambda p=cart["path"]: _store.load(p))
@@ -514,9 +547,29 @@ def consent_steps(inst, consented):
 # -- the store's trust ----------------------------------------------------------------
 
 
+def vouch(stage, entry, files):
+    """cart_index.Install's `vouch`: the app at `stage` that may ask to be
+    signed in is, from its landing on, what a reviewed index lists (signin.vouch),
+    or one nobody checked."""
+    try:
+        man = json.loads(moy_store.read(stage + "/manifest.json"))
+    except (OSError, ValueError):
+        return
+    cart = _perms.manifest_cart(man, entry["folder"], stage)
+    signin = _perms.signin_of(cart)
+    if signin is not None and _ci.is_reviewed(entry):
+        signin.vouch(_perms.app_id(cart), files)
+    elif signin is not None:
+        signin.unvouched(_perms.app_id(cart))
+
+
 def _mark(inst, folder, cid, on):
     cart = inst.find(folder)
     aid = _perms.app_id(cart if cart is not None else {"id": cid})
+    if on:                              # it signs in nowhere, whatever its folder says it asks for
+        import signin
+        for a in (aid, _perms.app_id({"id": cid})):
+            signin.unvouched(a, _console())
     return inst.consent().revoke(aid, on)
 
 
@@ -539,6 +592,12 @@ def revocations(inst, revoked):
         _mark(inst, folder, entry.get("id"), on)
         if on:
             out.append(folder)
+        elif gone.get(entry.get("id")):
+            import signin                   # a version before this one may be the one withdrawn
+            try:
+                signin.landed(_perms.app_id(inst.find(folder) or {"id": entry.get("id")}), entry.get("files") or {})
+            except (ValueError, TypeError, AttributeError) as e:        # a record somebody else wrote: the rest go on
+                print("Moybyte pkg: %s's install record can't be read: %r" % (folder, e))
     return out
 
 
@@ -811,7 +870,7 @@ class Pkg:
         for c in todo:
             yield
             _c, p, state = rows[c["id"]]
-            if state == "installed":
+            if state == "installed" and not (_ci.is_reviewed(c) and again(self.inst, c["folder"])):
                 self.out("%s %d is installed\n" % (c["id"], c["version"]))
                 continue
             if state == "taken":
@@ -918,7 +977,7 @@ class Pkg:
             return got[2]
 
         job = _ci.Install(c, p, self.inst.net(), self.inst.root(), self.inst.op,
-                          accepted, archive=keep, keep=self.inst.keep(), ask=ask)
+                          accepted, archive=keep, keep=self.inst.keep(), ask=ask, vouch=vouch)
         self.out("Getting %s %d (%s)\n" % (c["id"], c["version"],
                                             size_text(p["download_bytes"])))
         return job, consented

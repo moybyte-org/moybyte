@@ -1144,6 +1144,25 @@ def front():
     return FRONT.take(pid, "Wants to come to the front", lambda: FRONT.come(pid))
 
 
+def sign_in(name, address):
+    """Asks the person to sign your app in to the Home Assistant at `address` ("http://192.168.1.5:8123"), on a
+    page of the console's own, under `name`: 1 where the page comes up, else 0 (your app isn't in front, the
+    person said no a moment ago). What became of it is `signed_in`'s. A Lua app's, under the `signin` permission."""
+    import devices
+    pid = devices.need("signin")
+    import signin
+    return signin.ask(pid, name, address)
+
+
+def signed_in(name):
+    """How your app's sign-in `name` stands: 0 there is none your app may use, 1 it works (`secret` of a request
+    or a socket), 2 it is being renewed, 3 Home Assistant ended it. While you ask, it is kept fresh."""
+    import devices
+    pid = devices.need("signin")
+    import signin
+    return signin.state(pid, name)
+
+
 def installed():
     """The other apps and games installed here, as the home shows them: a line each, its id (`open_app`'s
     and `cover`'s), `app` or `game` and its name, a tab between them; games a finger plays first.

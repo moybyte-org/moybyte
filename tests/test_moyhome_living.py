@@ -160,8 +160,8 @@ def test_the_pages_kept_picture_follows_it(home, monkeypatch):
         assert a[y * cv.w * 2:y * cv.w * 2 + row] == b[y * lay.w * 2:y * lay.w * 2 + row], y
 
 
-def test_rain_and_a_look_without_a_scene_stand_still(home):
-    home.lua("SKY = Scene(JSON.read(read('looks/window.json')))")
+def test_rain_stands_still(home):
+    home.lua("SKY = Scene(JSON.read(theme.home()))")
     for sky, lives in (("rainy", False), ("snowy", False), ("partlycloudy", True), ("cloudy", True)):
         assert home.value("select(2, SKY:at(800, 545, 14, '%s', false)) ~= nil" % sky) == str(lives).lower(), sky
 
@@ -169,7 +169,7 @@ def test_rain_and_a_look_without_a_scene_stand_still(home):
 def test_no_step_moves_more_than_one_thing(home):
     """Over ten minutes of steps, by night too, the shapes that differ from the last are one cloud's,
     one star's or one window's, and the sky is still in its words' right."""
-    home.lua("SKY = Scene(JSON.read(read('looks/window.json'))); "
+    home.lua("SKY = Scene(JSON.read(theme.home())); "
              "function N(a, b) local n = 0; for i = 7, #a do if a:byte(i) ~= b:byte(i) then n = n + 1 end end return n end")
     for hour, sky, dark in ((14, "partlycloudy", "false"), (21, "partlycloudy", "true"), (23, "clear-night", "true")):
         home.lua("local a, go = SKY:at(800, 545, %d, '%s', %s); MOST, SAME = 0, 0; "
@@ -178,13 +178,12 @@ def test_no_step_moves_more_than_one_thing(home):
         assert 0 < int(home.value("MOST")) < 60, (hour, home.value("MOST"))
 
 
-def test_the_switch_on_the_look_page_stops_it_and_is_kept(home):
-    home.tap(760, 90)                   # the gear, Look
-    home.tap(400, 180)
+def test_the_switch_behind_the_gear_stops_it_and_is_kept(home):
+    home.tap(760, 90)                   # the gear: Moving picture is the last row
     home.frames(20)
-    home.tap(700, 957)
+    home.tap(400, 390)
     assert home.value("prefs.get('still')") == "true"
-    home.tap(400, 1190)                 # Done
+    home.tap(400, 480)                  # Close
     assert home.where()[:2] == ("home", 0)
     stands(home, 0.8)                   # (the scene whole, once)
     assert stands(home)

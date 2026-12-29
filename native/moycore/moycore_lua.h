@@ -69,6 +69,7 @@ typedef struct moycore_run {
     struct moycore_files *pack;  // its cart's folder, read: its packed images, its scripts' text
     uint32_t    owner;           // its OWNER row (moycore_lua_owner), or 0
     uint32_t    proc;            // its process row's handle (the binding's), or 0
+    uint32_t    own;             // an app's run: its process (moycore_lua_own), else 0
     moycore_mb_t mb;             // an app run's `moybyte` table (moycore_lua_own)
     uint8_t     mb_open;
     uint8_t     menu[2];         // rows of its own chosen on the pause card, one of a

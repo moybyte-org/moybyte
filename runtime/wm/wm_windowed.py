@@ -1060,7 +1060,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if key in ("artwork", "appearance"):
             return (full.w - full.w // 8, full.h - full.h // 10)
         if key == "update":
-            return (full.w // 2, full.h // 2)
+            return (full.w // 2, full.h // 2 + 20 * fs)
         # Settings + default: a compact floating panel (the Picotron proportion),
         # never a near-fullscreen sheet.
         return (max(340 * fs, full.w * 2 // 5), max(300 * fs, full.h * 3 // 5))
@@ -1665,21 +1665,6 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         p = self.ws.procs.by_key.get(key)
         return self.windows[key].lent, (p.player if p is not None else
                                         self.ws.run.player if key == "desktop" else None)
-
-    def front_kind(self):
-        if self.mode != "desktop":
-            return FullscreenStackWM.front_kind(self)
-        for key in reversed(self.z_order):
-            win = self.windows.get(key)
-            if win is not None and not win.minimized:
-                return win.kind
-        return None
-
-    def shows_from(self, pid):
-        if self.mode != "desktop":
-            return FullscreenStackWM.shows_from(self, pid)
-        lent, pl = self._cover()
-        return lent == pid or pl is not None and pl.pid == pid
 
     def _opens_full(self, kind):
         """Whether a window of `kind` opens full screen: over an app that

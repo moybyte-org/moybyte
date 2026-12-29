@@ -261,7 +261,7 @@ extern const uint16_t moy_ui_glyph_rows[MOY_UI_GLYPHS][MOY_UI_GLYPH_SIZE];
 #define MOY_THEME_CODE 6
 #define MOY_THEME_CODE_BG 9
 #define MOY_THEME_CODE_CONTRAST 45
-#define MOY_THEME_RESERVED 4
+#define MOY_THEME_RESERVED 5
 #define MOY_THEME_FONT_ROLES 7
 // The sheets a package may name (docs/theme_and_shell_2026-11.md §3.6), the
 // cart sheet's hex format: a line a row of up to MOY_THEME_SHEET_W nibbles,
@@ -437,8 +437,8 @@ extern const uint8_t moy_theme_dim_greys[MOY_THEME_DIM_GREYS];
 // The look (docs/history/look_2026-10.md step 5): the theme model's fields, each
 // one or more leaves; a leaf's kind, its range (an enum's first name and
 // count), its default (MOY_THEME_NONE: silent, the renderer derives it).
-#define MOY_THEME_LEAVES 298
-#define MOY_THEME_LOOK_FIELDS 234
+#define MOY_THEME_LEAVES 300
+#define MOY_THEME_LOOK_FIELDS 236
 #define MOY_THEME_LOOK_GROUPS 40
 #define MOY_THEME_ENUM_NAMES 126
 #define MOY_THEME_BTN_KINDS 5
@@ -453,13 +453,12 @@ extern const uint8_t moy_theme_dim_greys[MOY_THEME_DIM_GREYS];
 #define MOY_THEME_LOOK_TEXT_MAX 24
 #define MOY_THEME_PAINT_MODES 3
 // A backdrop (docs/media/look_2026-10/GAPS.md gap 9): per surface a list
-// of shapes, each kind's coordinate count (-1: [x, y] points).
+// of shapes, each kind's coordinate count (-n: [x, y] points, n at least).
 #define MOY_THEME_BD_SURFACES 2
-#define MOY_THEME_BD_KINDS 7
+#define MOY_THEME_BD_KINDS 8
 #define MOY_THEME_BD_SHAPES 16
 #define MOY_THEME_BD_STOPS 4
 #define MOY_THEME_BD_POOL 32
-#define MOY_THEME_BD_POINTS_MIN 2
 #define MOY_THEME_BD_POINTS 8
 #define MOY_THEME_BD_AT 16
 #define MOY_THEME_BD_LO (-1000)

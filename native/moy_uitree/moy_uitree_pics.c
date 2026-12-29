@@ -305,7 +305,7 @@ static void draw(uit_t *e, const ent_t *E, const uint16_t *src, const int32_t *r
                  0, 0, pw, ph, 0, 0, cam_x, cam_y, cx0, cy0, cx1, cy1);
         break;
     }
-    if (E->form != F_SHAPES) {
+    if (E->form == F_COVER || E->form == F_LENT) {   // a drawing keeps its colours
         const int32_t in[4] = {cx0 + cam_x, cy0 + cam_y, cx1 - cx0, cy1 - cy0};
         moy_ui_picture_dim(s, (moy_ui_box_t){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h}, rad, in);
     }

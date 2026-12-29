@@ -42,6 +42,7 @@ PARTS.clock = {
 local function beside_it(w, h, have) return w >= 300 and (have.scene or h < 140) end
 PARTS.weather = {
     name = "Weather", icon = "sun_cloud", open = true, high = true, least = { 150, 74 },
+    row = function() ui.info("{sky_look}", { value = "{sky_now}", icon = "{sky_icon}" }) end,
     reach = function(w, h, have)
         if beside_it(w, h, have) then return display_scale(w // 2, h, 40, 6) * 20 // FS + 140 end
         return math.max(display_scale(w, h - (h >= 100 and 56 or 30), 40, 9) * 48 // FS, 130)
@@ -108,9 +109,16 @@ function light_key(st, act, arg, label)
     end)
 end
 
--- A row of a list of lights: what it is, how bright, its key.
-function light_row(st, act, arg, level, moved, what)
-    ui.split({ dir = "row", sizes = { 86 * STEP, "1*", 58 * STEP }, gap = 6, pad = 4, align = "center" }, function()
+-- A row of a list of lights in `w` pixels at 1x: what it is, how bright, its key. A narrow one has
+-- no room for how bright, and its key says it.
+function light_row(st, act, arg, level, moved, what, w)
+    if w < 250 * STEP then
+        return ui.split({ dir = "row", sizes = { "1*", 70 * STEP }, gap = 6, pad = 4, align = "center" }, function()
+            ui.group("", { align = "center" }, what)
+            light_key(st, act, arg)
+        end)
+    end
+    ui.split({ dir = "row", sizes = { math.max(86 * STEP, w * 2 // 5), "1*", 70 * STEP }, gap = 6, pad = 4, align = "center" }, function()
         ui.group("", { align = "center" }, what)
         ui.group("", { align = "center" }, function()
             ui.slider(level, { label = "", look = "seek", lo = 0, hi = 100, on = moved })
@@ -134,19 +142,21 @@ end
 local function lit_room(i, w, h, r)
     local under = h - KEY - ROW         -- what the figure has under the name; too little, and it stands beside it
     local function name(sub) ui.link("room_open" .. i, { label = r.name, sub = sub }) end
+    -- how humid it is, in the words a line so wide holds in every theme; why there is no figure always
+    local function damp(wide) return "{t" .. i .. (wide >= 110 and "_sub}" or wide >= 75 and "_brief}" or "_why}") end
     local function figure(high)
         ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
                                       scale = display_scale(w, high, 24, 5) })
     end
     ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
-        if r.temp and under < 30 * STEP then
+        if r.temp and under < 44 * STEP then
             ui.split({ dir = "row", sizes = { "1*", 29 * STEP }, gap = 0, pad = 0, align = "center" }, function()
-                ui.group("", { align = "center", pad = 0 }, function() name("{t" .. i .. "_sub}") end)
+                ui.group("", { align = "center", pad = 0 }, function() name(damp(w - 29 * STEP)) end)
                 figure(16.5 * STEP)
             end)
         else
             ui.group("", { align = "center", pad = 0 }, function()
-                name(r.temp and "{t" .. i .. "_sub}" or "{l" .. i .. "_sub}")
+                name(r.temp and damp(w) or "{l" .. i .. "_sub}")
                 if r.temp then figure(under - 10) end
             end)
         end
@@ -185,6 +195,7 @@ function rooms_grid(w, h, n)            -- `n` rooms in w x h: columns, rows, a 
 end
 PARTS.temps = {
     name = "Rooms", icon = "home", cards = true,
+    row = function() ui.rows("temps", function() ui.info("{.name}", { value = "{.now}" }) end) end,
     -- a panel standing upright has room for the lights' keys in every arrangement, one made before them too
     least = function(have) return { 140, #have.lamps > 0 and UPRIGHT and STEP > 1 and lit_height() or 74 } end,
     fits = function(have) return #have.rooms > 0 end,
@@ -205,7 +216,7 @@ PARTS.temps = {
         cw, ch = cw - 2 * pad, ch - 2 * pad
         if ch < 58 then
             ui.group("", { look = "card", size = "large", pad = PAD // 2 }, function()
-                ui.rows("temps", function() ui.info("{.name}", { value = "{.now}" }) end)
+                PARTS.temps.row()
             end)
             return
         end
@@ -342,7 +353,8 @@ PARTS.ask = {
     name = "Ask", icon = "bubble", least = { 128, 32 },
     fits = function(have) return have.talks end,
     needs = function() return {} end,
-    build = function(w, h)
+    row = function() ui.button("ask") end,
+    build = function()
         ui.grid({ cols = 1, rows = 1, gap = 8 }, function()
             ui.button("ask", { kind = "tonal" })
         end)
@@ -353,14 +365,14 @@ PARTS.ask = {
 setmetatable(PARTS, { __index = function(_, id)
     local app = type(id) == "string" and APPS[id:match("^app:(.+)$")]
     if not app then return nil end
+    local about = { arg = id:sub(5), label = app.name, icon = app.icon }
     return {
         name = app.name, icon = app.icon, least = { 70, 32 },
+        row = function() ui.button("open_app", about) end,
         fits = function() return true end,
         needs = function() return {} end,
         build = function()
-            ui.grid({ cols = 1, rows = 1, gap = 8 }, function()
-                ui.button("open_app", { arg = id:sub(5), label = app.name, icon = app.icon })
-            end)
+            ui.grid({ cols = 1, rows = 1, gap = 8 }, function() ui.button("open_app", about) end)
         end,
     }
 end })
@@ -385,7 +397,7 @@ PARTS.lights = {
             if #r.lamps > 0 and i <= ROOMS then
                 light_row("l" .. i, "room_light", i, "lev" .. i, "lev_moved" .. i, function()
                     ui.link("room_open" .. i, { label = r.name, sub = "{l" .. i .. "_sub}" })
-                end)
+                end, w)
             end
         end
     end,

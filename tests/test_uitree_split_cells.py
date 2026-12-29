@@ -55,6 +55,22 @@ def test_the_last_cell_takes_the_rest_of_the_room_not_less(cells):
     assert last[0] + last[2] - first[0] >= 3 * first[2] + 2 * gap - 1, cells
 
 
+def test_a_link_of_two_lines_has_its_height_in_a_flowing_split_and_a_shorter_column_lies_beside_it(tmp_path):
+    import uitree_app
+    import uitree_split_cells as F
+    ws = build_ws(tmp_path)
+    host = ui_draw.AppHost()
+    pg = uitree_app.hosted_page(F.two_lines, host, _Damage())
+    pg.open()
+    for _ in range(2):
+        host.begin(ws.sys_canvas, ws.theme_colors, RECT, True, elsewhere=True)
+        pg.paint(0.0, ws.sys_canvas, ws.theme_colors, RECT, True)
+    alone, beside, mid, low = (host.box(k) for k in ("open", "beside", "press/short", "press/low"))
+    assert beside[3] == alone[3] > mid[3]
+    assert abs((mid[1] + mid[3] / 2) - (beside[1] + beside[3] / 2)) <= 1, "in the middle, the split's"
+    assert low[1] + low[3] == beside[1] + beside[3], "at the end, its own"
+
+
 def test_a_switch_s_one_node_is_the_cell_and_a_cell_s_canvases_keep_to_its_view(tmp_path):
     """The shown case's split fills the switch's cell; a canvas a list in a
     cell scrolls half out is clipped to what the cell shows of it."""

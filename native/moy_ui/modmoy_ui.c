@@ -707,6 +707,36 @@ static mp_obj_t ui_theme_resolve(mp_obj_t src) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_theme_resolve_obj, ui_theme_resolve);
 
+// The bytes of `source`, a seed's name or a theme.json's bytes; 0 for a name that is no seed.
+static int theme_src(mp_obj_t source, const uint8_t **src, size_t *n) {
+    if (!mp_obj_is_str(source)) {
+        mp_buffer_info_t b;
+        mp_get_buffer_raise(source, &b, MP_BUFFER_READ);
+        *src = b.buf;
+        *n = b.len;
+        return 1;
+    }
+    size_t sn;
+    const char *s = mp_obj_str_get_data(source, &sn);
+    for (int i = 0; i < MOY_THEME_SEEDS; i++) {
+        if (strlen(moy_theme_seed_names[i]) == sn && memcmp(moy_theme_seed_names[i], s, sn) == 0) {
+            *src = (const uint8_t *)moy_theme_seed_src[i];
+            *n = moy_theme_seed_len[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// theme_home_json(source) -> the `home` object of theme `source` as text
+// (moy_theme_home_json), or None.
+static mp_obj_t ui_theme_home_json(mp_obj_t source) {
+    const uint8_t *src, *v;
+    size_t n, len = theme_src(source, &src, &n) ? moy_theme_home_json(src, n, &v) : 0;
+    return len > 0 ? mp_obj_new_str((const char *)v, len) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_theme_home_json_obj, ui_theme_home_json);
+
 // theme_custom(source, accent, tint) -> (rc, bytes or None): the bytes of
 // `custom`'s theme.json (moy_theme_custom) derived from `source`, a seed's
 // name or a stored package's bytes; accent the A of a theme_accents() entry,
@@ -715,26 +745,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_theme_resolve_obj, ui_theme_resolve);
 static mp_obj_t ui_theme_custom(mp_obj_t source, mp_obj_t accent, mp_obj_t tint) {
     const uint8_t *src;
     size_t n;
-    if (mp_obj_is_str(source)) {
-        size_t sn;
-        const char *s = mp_obj_str_get_data(source, &sn);
-        int seed = -1;
-        for (int i = 0; i < MOY_THEME_SEEDS; i++) {
-            if (strlen(moy_theme_seed_names[i]) == sn && memcmp(moy_theme_seed_names[i], s, sn) == 0) {
-                seed = i;
-            }
-        }
-        if (seed < 0) {
-            mp_obj_t out[2] = {MP_OBJ_NEW_SMALL_INT(MOY_THEME_CHAIN), mp_const_none};
-            return mp_obj_new_tuple(2, out);
-        }
-        src = (const uint8_t *)moy_theme_seed_src[seed];
-        n = moy_theme_seed_len[seed];
-    } else {
-        mp_buffer_info_t b;
-        mp_get_buffer_raise(source, &b, MP_BUFFER_READ);
-        src = b.buf;
-        n = b.len;
+    if (!theme_src(source, &src, &n)) {
+        mp_obj_t out[2] = {MP_OBJ_NEW_SMALL_INT(MOY_THEME_CHAIN), mp_const_none};
+        return mp_obj_new_tuple(2, out);
     }
     int ai = -1, ti = -1;
     if (accent != mp_const_none) {
@@ -3042,6 +3055,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_theme_block), MP_ROM_PTR(&ui_theme_block_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_rgb), MP_ROM_PTR(&ui_theme_rgb_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_custom), MP_ROM_PTR(&ui_theme_custom_obj) },
+    { MP_ROM_QSTR(MP_QSTR_theme_home_json), MP_ROM_PTR(&ui_theme_home_json_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_accents), MP_ROM_PTR(&ui_theme_accents_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_presets), MP_ROM_PTR(&ui_theme_presets_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_tints), MP_ROM_PTR(&ui_theme_tints_obj) },

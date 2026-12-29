@@ -60,6 +60,7 @@ typedef struct {
     uint8_t signin;                     // OPEN here, and not signed in: OPENING to the app
     uint32_t cap;                       // the app's, from the sign-in on
     int number;
+    uint32_t lent;                      // the access token it signs in with (moy_vault.h)
     uint32_t heard;                     // moy_net_ms of the last bytes, or of our ping
     char *first;
     uint32_t first_n, first_at;
@@ -352,6 +353,9 @@ static void greeted(sock_t *s) {
         unlock();
         post(s, MOY_SOCK_OPEN);
     } else if (is != MOY_SOCK_ASKS) {
+        if (is == MOY_SOCK_REFUSED) {
+            moy_vault_refused(s->lent);
+        }
         say_close(s, is == MOY_SOCK_REFUSED ? BYE : 1002);
         end(s, is == MOY_SOCK_REFUSED ? MOY_SOCK_WSIGNIN : MOY_SOCK_WPROTOCOL, is == MOY_SOCK_REFUSED ? 0 : 1002);
     }
@@ -627,9 +631,10 @@ static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
     return 0;
 }
 
+// `as` the console's line, NULL for an app's `secret`.
 static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
-                  const char *secret, uint32_t *h) {
-    int tls, i = 0, named = secret[0] != '\0' && strcmp(secret, "-") != 0;
+                  const char *secret, const char *as, uint32_t *h) {
+    int tls, i = 0, named = as != NULL || (secret[0] != '\0' && strcmp(secret, "-") != 0);
     char host[MOY_URL_HOST_MAX];
     uint16_t port;
     const char *path;
@@ -666,7 +671,8 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     int rc = moy_url_parse(s->url, &tls, host, sizeof host, &port, &path) != 0
              || (named && strcmp(path, MOY_SOCK_HOME) != 0) ? -MOY_SOCK_EINVAL
              : tls && !moy_conn_verifies() ? -MOY_HTTPC_ETLS
-             : named ? moy_fetch_secret(owner, secret, s->url, &line) : 0;
+             : as != NULL ? queue(s, NULL, 0, as)
+             : named ? moy_fetch_secret(owner, secret, s->url, &line, &s->lent) : 0;
     if (line != NULL) {
         rc = queue(s, NULL, 0, line);
         memset(line, 0, MOY_VAULT_LINE_MAX + 3u);
@@ -698,7 +704,14 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
 int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
                   const char *secret, uint32_t *h) {
     lock();
-    int rc = opened(owner, url, first_n, cap, secret, h);
+    int rc = opened(owner, url, first_n, cap, secret, NULL, h);
+    unlock();
+    return rc;
+}
+
+int moy_sock_open_as(uint32_t owner, const char *url, uint32_t cap, const char *line, uint32_t *h) {
+    lock();
+    int rc = opened(owner, url, 0, cap, "", line, h);
     unlock();
     return rc;
 }

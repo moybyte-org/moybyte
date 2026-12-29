@@ -21,6 +21,8 @@ def strip_press(ev):
 ui.hook("opened", opened)
 ui.hook("strip_press", strip_press, takes="pointer")
 ui.action("press", "Press", press, takes="arg")
+ui.action("open", "Open", opened)
+ui.action("beside", "Open", opened)
 
 
 def flowing():
@@ -86,3 +88,17 @@ def cases():
         with ui.split("col", sizes=(40, "1*"), gap=0, pad=0):
             ui.switch("bar", {False: _bar, True: lambda: ui.button("press", arg="hid", label="Hidden", shown="wide")})
             ui.switch("wide", {False: _tall("a"), True: _tall("b")})
+
+
+def two_lines():
+    """A list of a link of two lines and the same one in a row beside a shorter column."""
+    with ui.page(""):
+        with ui.scroll("sc"):
+            ui.link("open", label="Kitchen", sub="All 3 on")
+            with ui.split("row", sizes="1* 1* 1*", gap=0, pad=0, align="center"):
+                with ui.group(""):
+                    ui.link("beside", label="Kitchen", sub="All 3 on")
+                with ui.group(""):
+                    ui.button("press", arg="short", label="Off")
+                with ui.group("", align="end"):
+                    ui.button("press", arg="low", label="Off")

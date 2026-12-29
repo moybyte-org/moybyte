@@ -956,7 +956,7 @@ static int bd_shape_ok(bd_shape_t *b) {
         return 0;
     }
     int want = moy_theme_bd_at[b->kind], n = b->s.n_at;
-    if (want < 0 ? b->pts != 1 || n < 2 * MOY_THEME_BD_POINTS_MIN || n > 2 * MOY_THEME_BD_POINTS
+    if (want < 0 ? b->pts != 1 || n < 2 * -want || n > 2 * MOY_THEME_BD_POINTS
                  : n != want || (n && b->pts != 0)) {
         return 0;
     }
@@ -3903,49 +3903,63 @@ static void put_layout(moy_sb_t *w, const moy_theme_layout_t *lay) {
     moy_sb_put(w, "}", 1);
 }
 
-// The source's own wallpaper keys (§4.9), each value minified.
-static void put_wallpaper_keys(moy_sb_t *w, const uint8_t *src, size_t n) {
-    static const char *const keys[] = {"wallpapers", "images"};
+// The top-level value of `key` in theme.json `src`, its bytes as they stand; 0 where there is none.
+static size_t raw_value(const uint8_t *src, size_t n, const char *key, const uint8_t **v) {
     rd_t r = {src, src + n, 1, 0};
     if (!eat(&r, '{') || eat(&r, '}')) {
-        return;
+        return 0;
     }
     for (;;) {
-        char key[16];
+        char k[16];
         int over;
         int32_t iv;
-        if (str(&r, key, sizeof(key), &over) < 0 || !eat(&r, ':')) {
-            return;
+        if (str(&r, k, sizeof(k), &over) < 0 || !eat(&r, ':')) {
+            return 0;
         }
         peek(&r);
-        const uint8_t *v0 = r.p;
+        *v = r.p;
         if (value(&r, &iv) < 0) {
-            return;
+            return 0;
         }
-        for (size_t k = 0; !over && k < sizeof(keys) / sizeof(keys[0]); k++) {
-            if (strcmp(key, keys[k]) != 0) {
-                continue;
-            }
-            moy_sb_put(w, ",", 1);
-            put_key(w, keys[k]);
-            int in = 0, esc = 0;
-            for (const uint8_t *p = v0; p < r.p; p++) {
-                char ch = (char)*p;
-                if (!in && (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r')) {
-                    continue;
-                }
-                moy_sb_put(w, &ch, 1);
-                if (esc) {
-                    esc = 0;
-                } else if (in && ch == '\\') {
-                    esc = 1;
-                } else if (ch == '"') {
-                    in = !in;
-                }
-            }
+        if (!over && strcmp(k, key) == 0) {
+            return (size_t)(r.p - *v);
         }
         if (!eat(&r, ',')) {
-            return;
+            return 0;
+        }
+    }
+}
+
+size_t moy_theme_home_json(const uint8_t *src, size_t n, const uint8_t **v) {
+    size_t len = n > MOY_THEME_BYTES ? 0 : raw_value(src, n, "home", v);
+    return len > 0 && **v == '{' ? len : 0;
+}
+
+// The keys of a theme.json the loader does not read and `custom` keeps (§4.9), each value minified.
+static void put_kept_keys(moy_sb_t *w, const uint8_t *src, size_t n) {
+    static const char *const keys[] = {"wallpapers", "images", "home"};
+    for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+        const uint8_t *v;
+        size_t len = raw_value(src, n, keys[k], &v);
+        if (len == 0) {
+            continue;
+        }
+        moy_sb_put(w, ",", 1);
+        put_key(w, keys[k]);
+        int in = 0, esc = 0;
+        for (const uint8_t *p = v; p < v + len; p++) {
+            char ch = (char)*p;
+            if (!in && (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r')) {
+                continue;
+            }
+            moy_sb_put(w, &ch, 1);
+            if (esc) {
+                esc = 0;
+            } else if (in && ch == '\\') {
+                esc = 1;
+            } else if (ch == '"') {
+                in = !in;
+            }
         }
     }
 }
@@ -4447,7 +4461,7 @@ static void put_custom(moy_sb_t *w, const moy_theme_pkg_t *f, const int32_t rows
     put_parts(w, f, 0);
     put_parts(w, f, 1);
     put_layout(w, &f->layout);
-    put_wallpaper_keys(w, src, n);
+    put_kept_keys(w, src, n);
     moy_sb_put(w, "}", 1);
 }
 

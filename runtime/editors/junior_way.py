@@ -93,13 +93,13 @@ def draw_pause(cv, x, y, w, ph, gap, ws, pics, card, at):
     d = 24
     for k in range(4):
         fill, edge, ink = tint(ws, CHOSEN if k == at else PLATE)
-        cv.rrect(x, y, w, ph, 8, fill, edge, 2)
+        cv.rrect(x, y, w, ph, _ui.corner(8), fill, edge, 2)
         px, py = x + (w - d) // 2, y + (ph - d) // 2
         if k == 0:
             sh = ws.sheet
             n = 1 if card is None or sh is None else 2
             px = x + (w - n * (d + 8) - d) // 2
-            cv.rrect(px - 6, py - 4, n * (d + 8) + 4, d + 8, 6, th["panel"])
+            cv.rrect(px - 6, py - 4, n * (d + 8) + 4, d + 8, _ui.corner(6), th["panel"])
             if n == 2:
                 ox, oy = sh.tile_origin(card)
                 cv.sspr(sh, ox, oy, 8, 8, px, py, d, d, 0)
@@ -185,7 +185,7 @@ class Way:
         for r, lit, edge in ((back, held == 1, th["value"]), (moy, held == 2, th["value"] if on else th["border"])):
             x, y, w, h = r
             cv.rect(x, y, w, h, bg)
-            cv.rrect(x, y, w, h, 8, tint(self.ws, CHOSEN if lit else PLATE)[0], edge, 2)
+            cv.rrect(x, y, w, h, _ui.corner(8), tint(self.ws, CHOSEN if lit else PLATE)[0], edge, 2)
         x, y, w, h = back
         x += (w - 50) // 2
         self.ws.draw_icon("back", (x, y, 24, h), th["ink"], cv)

@@ -250,3 +250,16 @@ def test_the_multiplayer_screen_a_game_opened_goes_with_it(paused, way):
         open_cart(ws, OTHER)
         ws.frames()
     _plays(ws, GAME if "gain" in way else OTHER)
+
+
+def test_the_card_stands_clear_of_the_bar(paused):
+    """Where the bar lies over the glass and the card, in its middle, would reach under it."""
+    ws = paused
+    if ws.shape != "hand":
+        return
+    ws.pause._bar_over = lambda: True
+    ws.pause.rows = ws.pause.rows + ("One more", "And one")
+    ws.frames(3)
+    y = ws.pause.surface()[1]
+    assert (y == ws.layout.cy) == ((ws.sys_canvas.h - ws.pause.card_h(len(ws.pause.rows))) // 2 < ws.layout.cy)
+    assert y == ws.layout.cy

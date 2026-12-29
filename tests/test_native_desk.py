@@ -226,3 +226,23 @@ def test_render_scale_2_is_a_desks_alone(tmp_path):
     finally:
         ui_draw._C.theme_uninstall()
 
+
+
+def test_a_held_tile_of_the_desk_shows_the_press(tmp_path):
+    from runtime import host_app
+    from ws_helpers import no_unlock_banner, quiesce
+    ws = no_unlock_banner(host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600), windowed=True,
+                                                     font_scale=1, panel_diagonal_in=7))
+    drv = host_app.ConsoleDriver(ws)
+    quiesce(ws)
+
+    def tile():                         # the column's second, its left edge
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+        cv = ws.glass_canvas
+        return [bytes(cv._buf[2 * (y * cv.w + 34):2 * (y * cv.w + 40)]) for y in range(150, 160)]
+    rest = tile()
+    drv.touch(54, 150)
+    held = tile()
+    drv.touch_drag(500, 400)            # off it: a tap no more
+    assert held != rest and tile() == rest

@@ -203,6 +203,8 @@ _CALLS = {
     "moybyte.cover": _moybyte.cover,
     "moybyte.idle": _moybyte.idle,
     "moybyte.front": _moybyte.front,
+    "moybyte.sign_in": _moybyte.sign_in,
+    "moybyte.signed_in": _moybyte.signed_in,
     "moybyte.clock": _moybyte.clock,
     "moybyte.lobby": _moybyte.lobby,
     "moybyte.match_digest": _moybyte.match_digest,
@@ -531,7 +533,13 @@ class Scheduler:
             p.state, p.code = EXITED, EXIT_CRASHED
             return None
         if tier == "lua":
-            return _serving(cart, self.lua.start(p, lua_chunks(cart), env, roles))
+            signin = app_perms.signin_of(cart)
+            if signin is not None:
+                signin.watch(ws, pid, cart)
+            got = _serving(cart, self.lua.start(p, lua_chunks(cart), env, roles))
+            if signin is not None:
+                signin.started(ws, pid, cart)
+            return got
         return _serving(cart, self.python.start(p, cart, rec, env, names, absent))
 
     def _grant(self, p, ws, cart):

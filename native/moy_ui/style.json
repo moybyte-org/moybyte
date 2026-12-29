@@ -1124,7 +1124,7 @@
     "sprite_nine": ["window", "button", "desk.icon"],
     "frame_button_names": ["close", "max", "min"],
     "sheet_rows": {"sprites": 256, "icons": 288},
-    "reserved": ["images", "wallpapers", "sounds", "editor"],
+    "reserved": ["images", "wallpapers", "home", "sounds", "editor"],
     "look": {
       "fields": [
         ["render.text", "enum", ["aa", "crisp"]],
@@ -1215,9 +1215,10 @@
         ["cards", "enum", ["plates", "rules"]],
         ["seek", "enum", ["knob", "solid", "ruler"]], ["figures", "enum", ["atkinson", "inter"]],
         ["caps", "bool", false], ["picture_dim", "num", 0, 1, 0],
-        ["dialogs", "enum", ["plain", "large"]]
+        ["dialogs", "enum", ["plain", "large"]],
+        ["rule", "colour"], ["quiet", "bool", false]
       ],
-      "private": ["card.cast", "cards", "seek", "figures", "caps", "picture_dim", "dialogs"],
+      "private": ["card.cast", "cards", "seek", "figures", "caps", "picture_dim", "dialogs", "rule", "quiet"],
       "button": [
         ["fill", "paint"], ["ink", "colour"], ["border", "line"],
         ["shape", "enum", ["round", "circle", "square"], null], ["r", "int", 0, 99, null],
@@ -1238,9 +1239,9 @@
       "text_max": 24,
       "backdrop": {
         "surfaces": ["home", "desk"],
-        "kinds": ["fill", "band", "circle", "ellipse", "rrect", "pie", "wave"],
-        "at": [0, 2, 3, 4, 5, 5, null],
-        "points": [2, 8],
+        "kinds": ["fill", "band", "circle", "ellipse", "rrect", "pie", "wave", "poly"],
+        "at": [0, 2, 3, 4, 5, 5, -2, -3],
+        "points": 8,
         "shapes": 16,
         "stops": 4,
         "pool": 32,

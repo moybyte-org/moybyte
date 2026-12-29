@@ -21,7 +21,8 @@ static int pop_body(moy_ui_ctx_t *c, const moy_ui_keep_t *kb, int body, int cap,
 
 // A popover's `wash` "view": the view its anchor lies in (a scroll's, else
 // the page), inside what a wash covers, but for the anchor grown by its
-// ring's reach, which stays as drawn: the four strips around it.
+// ring's reach, which stays as drawn: the four strips around it. An anchor of
+// no height is a line between rows: nothing of it stays.
 static void wash_view(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t a) {
     moy_ui_box_t v = c->pop.view, wb = moy_ui_api_wash_box(c);
     int x0 = v.x > wb.x ? v.x : wb.x, y0 = v.y > wb.y ? v.y : wb.y;
@@ -36,7 +37,7 @@ static void wash_view(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_
     if (x1 <= x0 || y1 <= y0) {
         return;
     }
-    if (hx1 <= hx0 || hy1 <= hy0) {
+    if (hx1 <= hx0 || hy1 <= hy0 || a.w <= 0 || a.h <= 0) {
         moy_ui_scrim(s, (moy_ui_box_t){(int16_t)x0, (int16_t)y0, (int16_t)(x1 - x0),
                                        (int16_t)(y1 - y0)});
         return;
@@ -1200,10 +1201,13 @@ void moy_ui_api_card_at(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     if (moy_ui_depth()->card_rules) {
         return;                         // ruled apart by its split (moy_ui.h's card_rules)
     }
-    if (moy_ui_depth()->card_cast) {
+    if (moy_ui_depth()->card_cast && c->win != 2 && !(c->n_nest && c->nest[c->n_nest - 1].kind >= 2)) {
         moy_ui_cast(s, b, MOY_UI_CAST_CARD, MOY_UI_UNDER_FULL);
     }
     int flags = mua_ground_of(c) | MOY_UI_CARDED;
+    if (moy_ui_depth()->card_cast) {
+        flags &= ~MOY_UI_DESK;          // a card that casts is paper on the desk too, no ring
+    }
     moy_ui_box_t rows = b, last = b;
     if (flags & MOY_UI_DESK) {
         // the ring's foot a pixel under its last row: that row ends a pixel
@@ -1998,6 +2002,24 @@ void moy_ui_api_cells_plate(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32
                     : fill >= MOY_UI_O_ROLE ? moy_ui_token(s->look, fill - MOY_UI_O_ROLE)
                                             : MOY_THEME_RGB | (fill & 0xffffff);
         moy_ui_bar_tile(s, (moy_ui_box_t){(int16_t)t[0], (int16_t)t[1], (int16_t)t[2], (int16_t)t[3]}, v);
+    }
+    mua_clip_out(&k);
+}
+
+void moy_ui_api_cells_press(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t g[MOY_UI_CELLS_G],
+                            const int32_t t[4], const int32_t clip[4]) {
+    moy_ui_box_t b = {(int16_t)t[0], (int16_t)t[1], (int16_t)t[2], (int16_t)t[3]};
+    // its cell, the title under the tile in it
+    moy_ui_box_t q = {(int16_t)(t[0] - (g[MOY_UI_CELLS_PX] - t[2]) / 2), (int16_t)(t[1] - 4 * c->fs),
+                      (int16_t)g[MOY_UI_CELLS_PX], (int16_t)g[MOY_UI_CELLS_PY]};
+    if (c->press == 0 || !(c->in[MOY_UI_IN_PTR] & MOY_UI_P_HELD) || !mua_inside(q, c->press_x, c->press_y)
+        || !mua_inside(q, c->in[MOY_UI_IN_X], c->in[MOY_UI_IN_Y])) {
+        return;
+    }
+    clip_t k;
+    q = (moy_ui_box_t){(int16_t)clip[0], (int16_t)clip[1], (int16_t)clip[2], (int16_t)clip[3]};
+    if (mua_clip_in(&k, s, q)) {
+        moy_ui_tile_pressed(s, b);
     }
     mua_clip_out(&k);
 }
