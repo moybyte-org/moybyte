@@ -24,12 +24,20 @@ def budget_for(w, h):
     return w * h * 4
 
 
+def stamp(blob):
+    """What tells a file's bytes from those of another save."""
+    if not isinstance(blob, (str, bytes)):
+        blob = bytes(blob)
+    return (len(blob), hash(blob))
+
+
 class PicEngine:
     """The front's half over engine `app`'s store `x`."""
 
     def __init__(self, app, x, files, covers=None):
         self.app, self.x, self.files, self.covers = app, x, files, covers
         self.carts = {}             # (pic, w, h) -> the cover cache's picture it lent
+        self.read = {}              # store path -> `stamp` of the bytes its picture was made of
         self._drawn = []            # the layers an app's drawers answered this step
         self._budget = None         # set once, from the first canvas a frame draws on
         x.pics_on(self._source, 0)
@@ -55,6 +63,7 @@ class PicEngine:
             blob, err = self.files.load(sk, name) if self.files is not None else (None, "no files")
             if err is not None or not blob:
                 return (NONE, "no file %s" % key, 0, 0, 0)
+            self.read[key] = stamp(blob)
             return (BYTES, blob, 0, 0, 0)
         src = S.pictures.source(self.app, key)
         if src is None:
@@ -104,7 +113,8 @@ class PicEngine:
         return self.x.pics_owed()
 
     def idle_step(self):
-        """One owed picture found and decoded: whether one landed."""
+        """One owed picture found and decoded, or a large drawing's next
+        slice: whether one landed."""
         self._lender()
         try:
             got = self.x.pics_step()
@@ -135,6 +145,7 @@ class PicEngine:
         and the layers its drawers answered go; the decoded pixels are the C
         body's and go with the engine it is part of (`uit_free`)."""
         self.carts.clear()
+        self.read.clear()
         self._drawn = []
 
     def forget_own(self, key):

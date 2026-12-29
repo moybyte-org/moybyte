@@ -4,6 +4,7 @@
 #   at_the_start                      what a session holds before its first test
 #   take_store                        the store as a session opens, given back as it closes
 #   take_consent                      the consent records, given back and checked as it closes
+#   take_files                        the user files, none of which a suite leaves behind
 #   store_room                        give the store back mid-suite on a small one
 #   -- the sprite lane                the corpora the host tests share: sprites, fonts
 #   perf_diag                         PERF DIAG on for a block, put back after
@@ -75,12 +76,16 @@ def session(port, board_dir):
         import push_cart
         b.store_id = push_cart.store_id(b)
         before = b.store_before = take_store(b)
-        consent = take_consent(b)
+        consent, files = take_consent(b), take_files(b)
         try:
             yield b
         finally:
             give_store_back(b, before, b.store_id)
             turned = give_consent_back(b, consent)
+            left = files_left(b, files)
+        assert not left, (
+            "the suite left files of its own on the store: %s (the last test it ran: %s)"
+            % (", ".join(left), os.environ.get("PYTEST_CURRENT_TEST", "none").split(" ")[0]))
         assert not turned, (
             "the suite turned App permissions switches of %r and left them "
             "(given back)" % (turned,))
@@ -289,6 +294,38 @@ def give_store_back(board, before, store=None):
                               "stay (tools/board.py BOARD remove): %r" % (new,))
     except Exception as exc:  # noqa: BLE001
         warnings.warn("could not give the store back: %r" % (exc,))
+
+
+# What a person makes -- drawings, notes, songs, stories -- a check may make too,
+# and takes away itself: nothing marks a file as a suite's, so the session
+# removes none. It fails naming what is there that was not.
+
+FILE_KINDS = ("drawings", "docs", "music", "stories")
+
+
+def take_files(board, page=16):
+    """The user files' names by kind as the session opens, None when the
+    board did not answer. Never raises. A reply's line is short: `page` names
+    each."""
+    try:
+        out = {}
+        for k in FILE_KINDS:
+            n = board.pyval("setattr(ws, '_fl', ws.carts_store.list_files(%r, ws.carts_root) "
+                            "or []) or len(ws._fl)" % k, timeout=30, strict=True)
+            out[k] = [f for i in range(0, n, page) for f in
+                      board.pyval("ws._fl[%d:%d]" % (i, i + page), strict=True)]
+        board.pyval("setattr(ws, '_fl', None)", strict=True)
+        return out
+    except Exception as exc:  # noqa: BLE001
+        warnings.warn("could not list the user files: %r" % (exc,))
+        return None
+
+
+def files_left(board, before):
+    """The user files, `kind/name`, that `before` lacks. Never raises."""
+    now = take_files(board) if before is not None else None
+    return ["%s/%s" % (k, n) for k in sorted(now or {}) for n in now[k]
+            if n not in before[k]]
 
 
 # The consent records go back too (`push_cart.consent_take`): Settings' App
