@@ -503,15 +503,6 @@ static void crypto_locks(void) {
     #endif
 }
 
-// The driver keeps nothing in flash (WIFI_STORAGE_RAM; the known networks are
-// moy_net.h's), so it opens no NVS handles, small PSRAM blocks it would hold
-// for as long as it is up.
-static wifi_init_config_t driver_config(void) {
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    cfg.nvs_enable = 0;
-    return cfg;
-}
-
 // THE RADIO'S OWN LOCKS, the same way, on a chip whose radio is its own: the
 // PHY's and the modem power domain's, each taken and given once with nothing
 // running (the domain is up a few microseconds, the RF never); the driver's,
@@ -531,7 +522,7 @@ static void radio_locks(void) {
     esp_wifi_bt_power_domain_off();
     esp_phy_modem_init(PHY_MODEM_WIFI);
     esp_phy_modem_deinit(PHY_MODEM_WIFI);
-    wifi_init_config_t cfg = driver_config();
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     if (esp_wifi_init(&cfg) == ESP_OK) {
         #if defined(MOY_NET_LINK) && MOY_NET_LINK && defined(MOY_HAS_PSRAM)
         moy_link_prime();
@@ -630,7 +621,7 @@ static int driver(void) {
     if (e != ESP_OK) {
         return e;
     }
-    wifi_init_config_t cfg = driver_config();
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     e = esp_wifi_init(&cfg);
     if (e != ESP_OK) {
         return e;

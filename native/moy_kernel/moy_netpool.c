@@ -5,9 +5,12 @@
 
 #if defined(MOY_ON_BOARD) && CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP
 
+#include <string.h>
+
 #include "esp_private/wifi_os_adapter.h"
 #include "esp_log.h"
 #include "lwip/mem.h"
+#include "nvs.h"
 
 // The driver mallocs its frames and callocs its state (up to 4.5 KB).
 #define SMALL 1024u
@@ -35,6 +38,44 @@ static void *wifi_zeroed(size_t n) {
     return wifi_state(1, n);
 }
 
+// The driver's NVS handles, each a small PSRAM block inside ESP-IDF's NVS, are
+// opened once, at the boot's first initialising (moy_wifi.c's radio_locks),
+// and kept for every later one.
+#define HANDLES 4u
+
+static struct {
+    char ns[NVS_NS_NAME_MAX_SIZE];
+    unsigned mode;
+    uint32_t h;
+} s_nvs[HANDLES];
+
+static int kept_open(const char *ns, unsigned mode, uint32_t *out) {
+    unsigned i = 0;
+    while (i < HANDLES && s_nvs[i].h != 0u && (s_nvs[i].mode != mode || strcmp(s_nvs[i].ns, ns) != 0)) {
+        i++;
+    }
+    if (i < HANDLES && s_nvs[i].h != 0u) {
+        *out = s_nvs[i].h;
+        return ESP_OK;
+    }
+    int e = nvs_open(ns, (nvs_open_mode_t)mode, out);
+    if (e == ESP_OK && i < HANDLES && strlen(ns) < sizeof(s_nvs[i].ns)) {
+        strcpy(s_nvs[i].ns, ns);
+        s_nvs[i].mode = mode;
+        s_nvs[i].h = *out;
+    }
+    return e;
+}
+
+static void kept_close(uint32_t h) {
+    for (unsigned i = 0; i < HANDLES; i++) {
+        if (s_nvs[i].h == h) {
+            return;
+        }
+    }
+    nvs_close(h);
+}
+
 void moy_netpool_wifi(void) {
     if (s_malloc != NULL) {
         return;
@@ -44,6 +85,8 @@ void moy_netpool_wifi(void) {
     g_wifi_osi_funcs._wifi_malloc = wifi_small;
     g_wifi_osi_funcs._wifi_calloc = wifi_state;
     g_wifi_osi_funcs._wifi_zalloc = wifi_zeroed;
+    g_wifi_osi_funcs._nvs_open = kept_open;
+    g_wifi_osi_funcs._nvs_close = kept_close;
 }
 
 void moy_netpool_frame(void) {
