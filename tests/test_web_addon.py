@@ -731,6 +731,36 @@ def test_a_console_s_old_copy_goes_by_its_owner_s_word_alone(tmp_path, monkeypat
     assert copy.word() == "Install (2.1 MB)"
 
 
+def test_the_row_reads_the_store_as_settings_opens_and_while_the_copy_is_made(
+        tmp_path, monkeypatch, board):
+    """Open Settings standing still reads nothing: the row's word is asked for
+    every second, and a console reads its card for it only where it can have
+    changed."""
+    import console_webhost as cw
+    _pages, routes, root = _shelved(tmp_path, monkeypatch, None, b"a")
+    step = web_addon.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json", absent=True)
+    ws, copy = _own_copy(tmp_path, monkeypatch, step, [{"ssid": "x"}])
+    now, reads, state = [0], [], copy.state
+    monkeypatch.setattr(cw, "_ticks_ms", lambda: now[0])
+    monkeypatch.setattr(copy, "state", lambda: reads.append(now[0]) or state())
+
+    def seconds(n):
+        for _ in range(n):
+            now[0] += 1000
+            copy.word()
+        got, reads[:] = len(reads), []
+        return got
+
+    assert seconds(5) == 1
+    copy.look()
+    assert seconds(5) == 1
+    assert copy.choose(True)[0] and step.busy()
+    assert seconds(3) == 3
+    _turned(ws)
+    seconds(1)
+    assert not step.busy() and seconds(5) == 0
+
+
 def test_not_now_holds_until_the_console_names_another_page(tmp_path, monkeypatch, board):
     """The answer is the console's, not a browser's: kept over a restart,
     the copy left whole and Works offline free to take it; an image with

@@ -435,10 +435,16 @@ class OwnCopy(console_copy.ConsoleCopy):
         reason, which no row's word has the width for, or the room left."""
         return self.said or console_copy.why(self._st)
 
+    def look(self):
+        """The page is opened: what the row says is read anew."""
+        self._st = None
+
     def word(self):
-        """The row's word, the store read once a second at most."""
+        """The row's word. The store is read for it as the page opens and
+        after a press, and once a second while the copy is made."""
         now = _ticks_ms()
-        if self._st is None or _ticks_diff(now, self._at) >= 1000:
+        if self._st is None or (self._st["busy"] or self.addon.busy()) \
+                and _ticks_diff(now, self._at) >= 1000:
             self._st, self._at = self.state(), now
         return console_copy.word(self._st)
 

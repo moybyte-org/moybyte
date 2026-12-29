@@ -62,6 +62,11 @@ class ConsoleOffline:
         elif (st is None or st.get("busy")) and _ticks_diff(_ticks_ms(), self._at) >= POLL_MS:
             self._ask()
 
+    def look(self):
+        """The page is opened: the board is asked again."""
+        if self._answer is None:
+            self._ask()
+
     def word(self):
         self.poll()
         return word(self.state)
