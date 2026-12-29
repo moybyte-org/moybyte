@@ -1506,6 +1506,7 @@ from moy_seed import (
     RETIRED, RETIRED_GEN, STORE_FORMAT, FORMAT_STEPS, store_version_path,
     load_store_version, load_retired_version, prune_retired, step_store, sweep_store,
     BOARD_STAMP_NAME, board_id, stamp_board, forget_device, keep_record,
+    settle_install, restore_left,
     CORE, REMOVED_NAME, is_core, removable, load_removed, note_removed, unremove,
     unremoved, put_back, ADDON_LINE, is_addon, recorded, addon_removed, bring_addon,
     seed_any,

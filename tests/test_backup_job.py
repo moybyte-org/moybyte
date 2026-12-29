@@ -441,6 +441,111 @@ def test_a_cut_anywhere_leaves_each_game_old_or_new_and_the_rest_can_follow(root
     assert cut > 10
 
 
+class _Off(BaseException):
+    """The power goes."""
+
+
+def _powered(monkeypatch, cut, card):
+    """The store's every change counted, and the power gone at the one numbered
+    `cut`: what the restore calls, and `adopt`'s two renames and its deleting.
+    On a card (FAT) a file written over is empty until its bytes are there; the
+    internal flash keeps the old one (littlefs)."""
+    left = [cut]
+
+    def op():
+        left[0] -= 1
+        if left[0] < 0:
+            raise _Off
+
+    def counted(fn):
+        def go(*a):
+            op()
+            return fn(*a)
+        return go
+    write, rename, rmtree = backup_job._write, os.rename, shutil.rmtree
+
+    def torn(path, text):
+        try:
+            op()
+        except _Off:
+            if card:
+                Path(path).write_text("")
+            raise
+        write(path, text)
+
+    def adopt(at, target):
+        aside = at + ".old"
+        if os.path.exists(target):
+            if os.path.exists(aside):
+                rmtree(aside)
+            os.rename(target, aside)
+            os.rename(at, target)
+            op()
+            rmtree(aside)
+        else:
+            os.rename(at, target)
+    for name in ("_remove", "_mkdir", "save_record"):
+        monkeypatch.setattr(backup_job, name, counted(getattr(backup_job, name)))
+    monkeypatch.setattr(backup_job, "_write", torn)
+    monkeypatch.setattr(os, "rename", counted(rename))
+    monkeypatch.setattr(backup_job._store, "adopt", adopt)
+    return left
+
+
+@pytest.mark.parametrize("card", [False, True])
+def test_the_power_gone_at_any_change_is_said_and_the_rest_follows(root, tmp_path, monkeypatch, card):
+    """At every change to the store in turn, the console started again: each
+    game is there, the old or the new one; where anything was put back the
+    console says that the restore stopped; and begun again it ends as one
+    never cut, in the room the first one had."""
+    name, was = _changed(root)
+    base, keep = Path(root).parent, tmp_path / "keep"
+    shutil.copytree(base, keep)
+    now, made = _tree(root), backup_job.made()
+    first = _looked(root, name)
+    room = first.need()
+    _drive(first.write())
+    first.drop()
+    end = _tree(root)
+    alone = lambda t: {k: v for k, v in t.items() if k.startswith(("carts/", "files/", "apps/"))}
+    cart = lambda t, n: {k: v for k, v in t.items() if k.startswith("carts/%s/" % n)}
+    cut = 0
+    while True:
+        backup_out._made[:] = made
+        shutil.rmtree(base)
+        shutil.copytree(keep, base)
+        r = _looked(root, name)
+        with monkeypatch.context() as m:
+            _powered(m, cut, card)
+            try:
+                _drive(r.write())
+                break
+            except _Off:
+                pass
+        r._shut(), r._f.close()
+        backup_out.WRITING[:] = []
+        moy_seed.settle_install(root)                 # as the console starts
+        got = _tree(root)
+        assert cart(got, "me.game.moy") in (cart(now, "me.game.moy"), cart(was, "me.game.moy")), cut
+        assert cart(got, "moybyte.star.moy") in ({}, cart(was, "moybyte.star.moy")), cut
+        assert backup_job.stopped(root) is not None or alone(got) in (alone(now), alone(end)), cut
+        backup_job.backups(root)
+        kept = sum(p.stat().st_size for p in (base / "files" / "Backups").glob("before-*"))
+        r = _looked(root, name, "before-restore-2.zip")
+        assert r.need() + kept <= room + 4096, (cut, r.need(), kept, room)
+        _drive(r.write())
+        r.drop()
+        assert _tree(root) == end, cut
+        undo = {}
+        for p in (base / "files" / "Backups").glob("before-*"):
+            with zipfile.ZipFile(p) as z:
+                undo.update((n, z.read(n)) for n in z.namelist())
+        assert undo["moybyte/carts/me.game.moy/main.py"] == b"x = 2", cut
+        assert undo["moybyte/files/Documents/a.txt"] == b"a longer note", cut
+        cut += 1
+    assert cut > 15
+
+
 @pytest.mark.parametrize("how, why", [("cut", "damaged"), ("bit", "damaged"), ("newer", "newer"),
                                       ("deflated", "strange"), ("other", "strange"), ("up", "strange")])
 def test_an_archive_that_cannot_go_back_is_refused_before_anything_changes(root, how, why, monkeypatch):
@@ -735,6 +840,40 @@ def test_a_cut_never_leaves_the_old_row_on_another_s_bytes(root):
             break
         cut += 1
     assert cut > 10
+
+
+def test_half_an_old_copy_never_comes_back(root):
+    """Its deleting cut, the game in its place: the start sets it aside for
+    good, so a game deleted later stays deleted."""
+    stage = Path(root).parent / "install"
+    (stage / "me.game.moy.old").mkdir(parents=True)
+    (stage / "me.game.moy.old" / "extra.py").write_text("half")
+    moy_seed.settle_install(root)
+    assert os.listdir(stage) == ["me.game.moy.gone"]
+    shutil.rmtree(Path(root) / "me.game.moy")
+    moy_seed.settle_install(root)
+    assert not (Path(root) / "me.game.moy").exists()
+
+
+def test_a_save_made_meanwhile_leaves_the_cart_its_row(root):
+    """The restore stops before the cart changes: it is the installed cart it
+    was, and goes on being offered its updates."""
+    from runtime import cart_index
+    row = {"me.game.moy": {"id": "me.game", "index": "https://a/i.json", "version": 3, "files": {"main.py": "0"}}}
+    name = _backup(root)
+    main = Path(root) / "me.game.moy" / "main.py"
+    main.write_text("newer")
+    cart_index.save_record(root, row)
+    r = _looked(root, name)
+    with pytest.raises(backup_job.Refused) as e:
+        for got in r.write():
+            if got is not None:
+                got()
+            if r.kept is not None:
+                main.write_text("saved now")
+    r.drop()
+    assert e.value.args[1] == "saved" and main.read_text() == "saved now"
+    assert cart_index.load_record(root) == row
 
 
 def test_a_cut_between_a_cart_s_place_and_its_row_is_made_good(root, monkeypatch):
