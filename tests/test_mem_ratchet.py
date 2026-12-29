@@ -477,7 +477,7 @@ MAKERS = {
     "p4/moy_dsi/modmoy_dsi.c": {
         "esp_lcd_new_dsi_bus": (1, BOOT), "esp_lcd_new_panel_io_dbi": (1, BOOT)},
     "p4/moy_ppa/modmoy_ppa.c": {
-        "ppa_register_client": (2, BOOT), "xSemaphoreCreateMutex": (1, BOOT),
+        "ppa_register_client": (3, BOOT), "xSemaphoreCreateMutex": (1, BOOT),
         "xSemaphoreCreateBinary": (1, BOOT), "xQueueCreateWithCaps": (1, "in PSRAM, once")},
 }
 
