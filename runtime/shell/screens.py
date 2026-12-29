@@ -56,9 +56,10 @@ import shell_layout as _SL
 # A page at rest this many quiet frames is copied for the slide that brings it in.
 PAGE_QUIET = 20
 PEEK_QUIET = 2                  # ...and this many where a page beside it has no picture yet
-PEEK_MOST = 40                  # the frames a peek may take
+PEEK_MOST = 8                   # the frames a peek may take
 # A picture of a page beside is made again once it is this old, the shown page at rest AGAIN_QUIET
-# frames: the first soon, for one made before the app's first values came.
+# frames: soon for the first, made before the app's first values came, and twice as late each time
+# for one some of whose pictures were still to come (a cart's cover is made while nothing draws).
 PEEK_SOON, PEEK_AGAIN = 3000, 120000
 AGAIN_QUIET = 60
 _RESERVE, _STEP = 19, 20        # their places in moy_mem.stats()
@@ -281,7 +282,8 @@ class Slide:
         w = self._want
         w[5] += 1
         there = pan[4] == w[3]
-        if there and player.face.owes_page() and w[5] < PEEK_MOST:
+        owes = there and player.face.owes_page()
+        if owes and w[5] < PEEK_MOST:
             self._compose(0)            # a picture of its own still to come
             player.face.owe()
             self.ws.mark_dirty()
@@ -290,7 +292,9 @@ class Slide:
             self._asked.remove(w[3])        # what the console keeps may be another by now
         if not there or self._picture(player, w[3], True) is None:
             self._missed[w[3]] = _ticks_ms()
-        self._made[w[3]] = (_ticks_ms(), PEEK_AGAIN if w[3] in self._made else PEEK_SOON)
+        was = self._made.get(w[3])
+        self._made[w[3]] = (_ticks_ms(), PEEK_SOON if was is None else min(PEEK_AGAIN, 2 * was[1]) if owes
+                            else PEEK_AGAIN)
         self._compose(0)
         self.due = 0
         player.face.owe()
