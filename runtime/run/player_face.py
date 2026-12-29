@@ -701,6 +701,10 @@ class AppFace:
                 return True
         return False
 
+    def hears(self, inp):
+        """Whether the frame about to be drawn has input for the app but the pointer's."""
+        return self._input_active(inp)
+
     def _input_active(self, inp):
         """A key, a button, the wheel or the middle button this frame: what
         an app's `_update` and its verbs read. The pointer's moves are the

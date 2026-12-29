@@ -1084,7 +1084,9 @@ local function peek(p, s)
   if not PEEKED or PEEKED.def.name ~= name then PEEKED = { def = PAGES[name] } end
   if LOWERED ~= PEEKED then p.refocus = R.focused end
   lowered(PEEKED)
-  if X:pics_owed() then X:pics_step() end
+  for _ = 1, 8 do                   -- nobody waits for this frame: several owed pictures in it
+    if X:pics_owed() then X:pics_step() end
+  end
   framed(X:frame(F_BAND | F_PEEK | math.min(255, #stack) * F_PAGES))
   return true
 end

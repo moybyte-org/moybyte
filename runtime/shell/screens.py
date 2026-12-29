@@ -215,8 +215,8 @@ class Slide:
             same = self.rect == ws.wm.page_rect() and self._look == ws.look.look_gen
             if self.phase == 3:
                 return 3 if same else 0
-            if not same or ws.pointer.down or player is not self.whose:
-                self.end()                  # a finger: the page itself, now
+            if not same or ws.pointer.down or player is not self.whose or player.face.hears(ws.input):
+                self.end()                  # a finger, a key, a button: the page itself, now
             return self._want[4] if self.phase == 4 else 0
         return 3 if self._alone(player) else 0
 

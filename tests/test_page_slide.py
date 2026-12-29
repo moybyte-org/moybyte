@@ -719,3 +719,30 @@ def test_a_press_that_becomes_a_slide_is_not_in_its_picture(app):
     drv.frame(1 / 30)
     _let(ws, drv)
     assert _page(ws) == "Home" and _n(ws) == 0 and _whole(ws, drv) == home
+
+
+@pytest.mark.parametrize("how", ["key", "button"])
+def test_a_key_in_a_look_beside_is_heard(tmp_path, how):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        if how == "button":
+            drv.press("down")
+            _let(ws, drv)
+        def go():
+            if how == "key":
+                drv.type_char(ord("c"))
+            else:
+                drv.press("a")
+            drv.frame(1 / 30)
+            drv.frame(1 / 30)
+        go()
+        _let(ws, drv)
+        n = _n(ws)
+        assert n == 1, "it counts with no look under way"
+        gone = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(gone)[0].release()
+        sl.quiet(ws.run.player)
+        assert sl.phase == 4
+        go()
+        _let(ws, drv)
+        assert _n(ws) == n + 1
