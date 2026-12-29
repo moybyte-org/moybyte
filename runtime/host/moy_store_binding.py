@@ -287,6 +287,8 @@ def _entry(at, e):
     d["tags"] = [e.tags[i].value.decode("utf-8", "surrogateescape") for i in range(e.tags_n)]
     if e.animates:
         d["animates"] = True
+    if e.front:
+        d["front"] = True
     if e.read_only:
         d["read_only"] = True
     if e.broken is not None:
