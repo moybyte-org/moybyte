@@ -13,8 +13,8 @@
 #include "moy_kmem.h"
 
 #define THEME_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM)
-// The scratch packages and the install's slot, kept from their first use,
-// often while a VM runs: the region (moy_kmem.h).
+// The chain's scratch package and the install's slot, kept from their first
+// use, often while a VM runs: the region (moy_kmem.h).
 #define THEME_LASTING(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM)
 
 #define JSON_DEPTH 8          // the deepest nesting the reader follows
@@ -2121,13 +2121,13 @@ int moy_theme_parse(const uint8_t *src, size_t n, moy_theme_pkg_t *out) {
 // -- the seeds and the one installed package ------------------------------------
 
 static moy_theme_pkg_t *s_slot;     // an install's, freed at its uninstall
-static moy_theme_pkg_t *s_scratch[3];   // a chain's walk, an install's parse, its undo
+static moy_theme_pkg_t *s_scratch;  // a chain's walk
 
-static moy_theme_pkg_t *scratch(int i) {
-    if (s_scratch[i] == NULL) {
-        s_scratch[i] = THEME_LASTING(sizeof(moy_theme_pkg_t));
+static moy_theme_pkg_t *scratch(void) {
+    if (s_scratch == NULL) {
+        s_scratch = THEME_LASTING(sizeof(moy_theme_pkg_t));
     }
-    return s_scratch[i];
+    return s_scratch;
 }
 static int s_have;
 static const moy_theme_pkg_t *s_probe;  // a package resolved from its bytes, between probe and probe_end
@@ -2209,7 +2209,7 @@ typedef void (*apply_fn)(const moy_theme_pkg_t *pkg, void *ctx);
 
 static int chain_walk(const char *name, size_t n, apply_fn apply, void *ctx, int implicit) {
     char seen[MOY_THEME_DEPTH + 1][MOY_THEME_NAME_MAX + 1];
-    moy_theme_pkg_t *walk = scratch(0);
+    moy_theme_pkg_t *walk = scratch();
     if (walk == NULL) {
         return MOY_THEME_NOMEM;
     }
@@ -2659,11 +2659,16 @@ int moy_theme_layout(const char *name, size_t n, moy_theme_layout_t *out) {
     return rc;
 }
 
-int moy_theme_install(const uint8_t *src, size_t n, uint8_t *notes) {
-    moy_theme_pkg_t *parsed = scratch(1), *undo = scratch(2);
-    if (parsed == NULL || undo == NULL) {
-        return MOY_THEME_NOMEM;
+static void trade(moy_theme_pkg_t *a, moy_theme_pkg_t *b) {
+    uint8_t *p = (uint8_t *)a, *q = (uint8_t *)b;
+    for (size_t i = 0; i < sizeof(*a); i++) {
+        uint8_t t = p[i];
+        p[i] = q[i];
+        q[i] = t;
     }
+}
+
+static int install(const uint8_t *src, size_t n, uint8_t *notes, moy_theme_pkg_t *parsed) {
     int rc = moy_theme_parse(src, n, parsed);
     if (notes != NULL) {
         *notes = parsed->notes;
@@ -2681,16 +2686,28 @@ int moy_theme_install(const uint8_t *src, size_t n, uint8_t *notes) {
         }
     }
     int had = s_have;
-    memcpy(undo, s_slot, sizeof(*undo));
-    memcpy(s_slot, parsed, sizeof(*parsed));
+    trade(s_slot, parsed);              // `parsed` holds what was installed
     s_have = 1;
     int32_t row[MOY_THEME_ROLES];
-    if (resolve_row(parsed->name, strlen(parsed->name), MOY_THEME_DARK, row) != MOY_THEME_OK) {
-        memcpy(s_slot, undo, sizeof(*undo));
+    rc = resolve_row(s_slot->name, strlen(s_slot->name), MOY_THEME_DARK, row);
+    if (rc != MOY_THEME_OK) {
+        trade(s_slot, parsed);
         s_have = had;
-        return MOY_THEME_CHAIN;
     }
-    return MOY_THEME_OK;
+    return rc == MOY_THEME_OK || rc == MOY_THEME_NOMEM ? rc : MOY_THEME_CHAIN;
+}
+
+// Its scratch is the call's own. With no memory for it, or for the slot,
+// nothing has changed: what was installed stays.
+int moy_theme_install(const uint8_t *src, size_t n, uint8_t *notes) {
+    moy_theme_pkg_t *parsed = moy_kalloc(sizeof(*parsed), MOY_LIFE_BRIEF,
+                                         MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (parsed == NULL) {
+        return MOY_THEME_NOMEM;
+    }
+    int rc = install(src, n, notes, parsed);
+    moy_kfree(parsed);
+    return rc;
 }
 
 int moy_theme_probe(const uint8_t *src, size_t n, moy_theme_pkg_t *buf, uint8_t *notes) {

@@ -115,8 +115,13 @@ class WornLook:
                 look.set_theme(self.own[0], persist=False, variant=self.own[1])
                 return
             if want[2] is not None and (was is None or was[2] != want[2]):
-                if _ui_draw.theme_install(want[2])[0] != 0:
+                rc = _ui_draw.theme_install(want[2])[0]
+                if rc != 0:
                     self.asked = self.on = None
+                    look._refuse(want[1], rc)
+                    if was is not None:         # the look before it comes off too
+                        look.slot_lent(False)
+                        look.set_theme(self.own[0], persist=False, variant=self.own[1])
                     return
                 look.slot_lent(True)
                 forget_themes()

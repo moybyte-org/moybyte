@@ -203,3 +203,22 @@ def test_on_a_desk_the_window_in_front_says_whose_look_stands(tmp_path):
         ws.frames()
         assert ws.look.theme_name == theme, front
         assert ws.wm.focus_key == front and ws.wm.z_order[-1] == ("files" if front == "files" else "desktop")
+
+
+def test_a_look_that_finds_no_memory_leaves_the_persons_theme_and_says_so(desk, monkeypatch):
+    """moy_theme_install's NOMEM (7), with no look worn and with one."""
+    from runtime import ui_draw
+    ws, said = desk, []
+    monkeypatch.setattr(ws.notices, "notice", lambda *a: said.append(a))
+    install, full = ui_draw.theme_install, []
+    monkeypatch.setattr(ui_draw, "theme_install", lambda src: (7, 0) if full else install(src))
+    full.append(1)
+    assert ws.lua("set_theme('looks/a.json', 'light')") == ("blocks", "light")
+    assert len(said) == 1 and ws.look.theme_note == ("figlook", 7)
+    full.clear()
+    assert ws.lua("set_theme('looks/a.json', 'light')") == ("figlook", "light")
+    with open(ws.carts.all[0]["path"] + "/../fig.moy/looks/b.json", "w") as f:
+        f.write(json.dumps(dict(LOOK, name="otherlook")))
+    full.append(1)
+    assert ws.lua("set_theme('looks/b.json', 'light')") == ("blocks", "light")
+    assert ws.look.theme_note == ("otherlook", 7) and len(said) == 2

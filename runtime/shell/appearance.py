@@ -1321,7 +1321,9 @@ class Appearance:
         the first time and on a FONT change (fonts, relayout, the layout),
         else the shape and the tokens alone."""
         c.dirty = False
-        if _ui_draw.theme_install(c.theme)[0] != 0:
+        rc = _ui_draw.theme_install(c.theme)[0]
+        if rc != 0:
+            self._refuse(CUSTOM, rc)
             return
         self._slot_src = c.theme
         self._slot_gen = self._pkg_gen
