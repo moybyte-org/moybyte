@@ -5,6 +5,7 @@
 -- service's box is too full for the window's "take", both lines stand and a warning is told twice.
 
 local BEAT, SILENT = 1000, 5000         -- ms: its step; how long a window may owe its answer
+local LENT = 420                        -- beats a window may keep the console's device to pair it
 local LOOK = 1500                       -- ms a window behind another app has to come forward
 local src, names, renewed, quiet, beats = nil, {}, nil, 0, 0
 local fresh, telling = {}, false        -- the warnings not told yet: a window may still show them itself
@@ -50,6 +51,28 @@ end
 -- anybody, or this screen isn't let in, there is nothing to stay for. In three parts: the console
 -- suspends a service whose calls are long.
 local opening                           -- the take under way
+local idle = false                      -- nothing here calls anybody: the service is the house's alone
+local house, housed, lent, stands = Housing(), false, 0, nil
+-- The console offered to the home or taken back, as the person has it.
+local function offer()
+    housed = house ~= nil and prefs.get("housed") == true
+    stands = nil
+    if house and lent == 0 then house.open(housed) end
+end
+-- What the home wants, a thing a call.
+local function wishes()
+    if housed and lent == 0 and house.wish() then moybyte.after(1, wishes) end
+end
+local function at_home()
+    if lent > 0 then
+        lent = lent - 1                 -- (a window that ended with it)
+        if lent == 0 then offer() end
+    elseif housed then
+        house.tell()
+        local is = house.is()
+        if is ~= stands and moybyte.send(ME, "house", is) >= 0 then stands = is end
+    end
+end
 local reads = false                     -- a look at the line's next message is due
 local function more()
     if reads then return end
@@ -61,6 +84,7 @@ local function more()
 end
 local function take()
     let_go()
+    idle = false
     local this = {}
     opening = this
     local address, call, ids = prefs.get("address"), prefs.get("calls"), {}
@@ -68,7 +92,11 @@ local function take()
     moybyte.after(1, function()
         if opening ~= this then return end
         local is = let_in()
-        if type(address) ~= "string" or #ids == 0 or is == OUT and moybyte.secret_has("home") ~= 1 then return exit() end
+        if type(address) ~= "string" or #ids == 0 or is == OUT and moybyte.secret_has("home") ~= 1 then
+            if not housed then return moybyte.exit() end
+            opening, idle = nil, true
+            return
+        end
         renewed = is ~= OUT and (renewed or Renewals()) or nil
         moybyte.after(1, function()
             if opening ~= this then return end
@@ -81,13 +109,14 @@ end
 
 local function beat()
     beats = beats + 1
+    if house then at_home() end
     if src then
         src:tick(BEAT)
         -- asked while the line stands too, now and then: that keeps the sign-in fresh
         if renewed and beats % (src.link == "ok" and 300 or 3) == 0 and renewed(let_in(), src.link) then take() end
         return
     end
-    if opening then return end
+    if opening or idle then return end
     quiet = quiet + BEAT
     if moybyte.send(ME, "who") == 0 or quiet > SILENT then take() end
 end
@@ -109,6 +138,19 @@ function moy_start()
         C.knows(known)
         take()
     end)
+    moybyte.on("house", function(from, what)
+        if from == "system" then return wishes() end
+        if what == "lend" then
+            if house then house.open(false) end
+            lent = LENT
+            moybyte.send(ME, "house", "lent")
+        elseif what == "on" or what == "off" then
+            lent = 0
+            offer()
+            if idle and not housed then moybyte.exit() end
+        end
+    end)
+    offer()
     moybyte.every(BEAT, beat)
     beat()
 end

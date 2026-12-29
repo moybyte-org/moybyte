@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir, "tools"))
 import moy_evq  # noqa: E402
 from runtime import host_app, notifications  # noqa: E402
-from runtime.system import scheduler as S  # noqa: E402
+from runtime.system import os_log, scheduler as S  # noqa: E402
 from test_moyhome_pages import FOOT, _title  # noqa: E402
 
 BELL, SMOKE, ALARM = "event.front_door", "binary_sensor.hall_smoke", "alarm_control_panel.house"
@@ -56,8 +56,14 @@ class Room:
     def until(self, true, most=20.0):
         t = time.time()
         while not true():
-            assert time.time() - t < most
+            assert time.time() - t < most, self.stands()
             self.frame()
+
+    def stands(self):
+        svc = self.svc()
+        return "%s; the window's line %s, in front %s; the service %s; told %s\n%s" % (
+            self.lines(), self.lua("home_now().src"), self.ws.run.player is self.window, svc and (svc.pid, svc.state, svc.strikes),
+            self.told(), "\n".join(str(r) for r in os_log.records(0, 600) if "[trace]" not in str(r))[-1500:])
 
     def rest(self, secs):
         t = time.time()

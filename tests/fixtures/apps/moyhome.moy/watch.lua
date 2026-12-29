@@ -6,6 +6,9 @@
 --   the window sends    "take" and "gone": the line is wanted, is given back; "here", the answer to "who"
 --   the service sends   "yours", its answer to "take"; "who", is a window there; "look" and "rang",
 --                       what a window behind another app can do that a service can't
+--   both send          "house": "on" and "off", the switch behind the gear; "lend", the window wants the
+--                       console's device to pair it, and "lent", the service has let go of it; a word of
+--                       h.is() (house.lua), how it stands
 --
 -- "take", "gone", "here" and "yours" carry what Calls' `known` answers, and "yours" the warnings
 -- the service has told nobody of yet.
