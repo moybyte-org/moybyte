@@ -993,28 +993,36 @@ def _is_password(password):
     return is_password(password, record)
 
 
-def drop_gone_code(root, folders=None):
-    """THE CODE AREA'S REMOVALS (#320): the extents of the carts no longer in
-    `root` dropped, the way a console's removal drops a cart's
-    (code_area.forget): an extent is filed under its cart's folder (a C
-    module, moy_code_key_of) or its id (an app's Lua chunks, lua_code), and a
-    cart's folder is its id and the extension (moy_store_base), so an extent
-    whose key's first part is neither a folder there nor one's id goes.
-    `folders` are the ones a page's batch or Get Carts changed (None: any),
-    and while each is still there nothing is walked. A dropped extent is
-    found by nobody, and its sectors go back at the reset (moy_code.h).
-    Answers the number dropped."""
+def drop_gone(root, folders=None):
+    """WHAT A CART THAT LEFT THIS STORE LEAVES BEHIND, dropped the way a
+    console's removal drops it: its code's extents (#320, code_area.forget)
+    and its service's settings (moy_settings.h, AN APP'S SERVICE). `folders`
+    are the ones a page's batch or Get Carts changed (None: any), and while
+    each is still there nothing is walked. A cart's folder is its id and the
+    extension (moy_store_base), but one from elsewhere may go by another id,
+    which the services read in it (zero_svc.Services.names). An extent is
+    filed under its cart's folder (a C module, moy_code_key_of) or its id (an
+    app's Lua chunks, lua_code), so one whose key's first part is neither a
+    folder in `root` nor one's id goes; it is found by nobody, and its
+    sectors go back at the reset (moy_code.h). Answers the extents dropped."""
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    if folders is not None:
+        folders = [f for f in [f.rstrip("/").rsplit("/", 1)[-1] for f in folders] if f not in names]
+        if not folders:
+            return 0
+        if SERVICES[1] is not None:
+            ids = [f[:-4] for f in folders]
+            for f in folders if SERVICES[0] is not None else ():
+                ids.extend(SERVICES[0].names.pop(f, ()))
+            SERVICES[1].forget_services(ids)
     try:
         import moy_code
     except ImportError:
         return 0
     if moy_code.area() is None:
-        return 0
-    try:
-        names = os.listdir(root)
-    except OSError:
-        return 0
-    if folders is not None and all(f.rstrip("/").rsplit("/", 1)[-1] in names for f in folders):
         return 0
     owners = set(names)
     owners.update(n[:-4] for n in names if n.endswith(".moy"))
@@ -1376,7 +1384,7 @@ class _ZeroInstall:
         pass
 
     def rescan(self, folder=None):
-        drop_gone_code(CARTS_DIR, None if folder is None else [folder])
+        drop_gone(CARTS_DIR, None if folder is None else [folder])
 
     def removed(self, folder):
         import web_addon
@@ -1650,8 +1658,9 @@ def start():
         name = board_name(me)
     _mkdir(SYSTEM_DIR)
     gc.collect()
-    host = host_class()(CARTS_DIR, auth=SYSTEM_DIR, system=make_system(services),
-                        on_sync=lambda folders: drop_gone_code(CARTS_DIR, folders))
+    SERVICES[1] = make_system(services)
+    host = host_class()(CARTS_DIR, auth=SYSTEM_DIR, system=SERVICES[1],
+                        on_sync=lambda folders: drop_gone(CARTS_DIR, folders))
     ota, task = make_updater(me)
     addon = make_addon(ota)
     official = make_official(ota, addon)
@@ -1778,7 +1787,7 @@ def start():
 
 
 _TURN = [None]                          # the turn `start` made, for `pump`
-SERVICES = [None]                       # the apps' services `start` made (zero_svc), for `ps`
+SERVICES = [None, None]                 # what `start` made: the apps' services (zero_svc), the settings served (make_system)
 
 
 def pump():

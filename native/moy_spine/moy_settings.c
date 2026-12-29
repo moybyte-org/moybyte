@@ -490,6 +490,94 @@ int moy_settings_load_file(moy_settings_t *s, const char *text, size_t len, uint
     return r;
 }
 
+// -- an app's service (moy_settings.h, AN APP'S SERVICE) ------------------------
+
+// The array `j` without the strings that say `name`, as json.dumps writes it,
+// into `out` up to `cap` (moy_json_canon's length); `*had` says one did.
+static size_t array_without(const char *j, const char *je, const char *name, char *out,
+                            size_t cap, int *had) {
+    moy_json_iter_t it;
+    const char *v, *ve;
+    size_t n = 1;
+    *had = 0;
+    if (cap > 0u) {
+        out[0] = '[';
+    }
+    moy_json_iter(&it, j, je);
+    while (moy_json_next(&it, NULL, NULL, &v, &ve)) {
+        if (*v == '"' && moy_json_str_is(v, ve, name, strlen(name))) {
+            *had = 1;
+            continue;
+        }
+        for (const char *sep = n > 1u ? ", " : ""; *sep; sep++, n++) {
+            if (n < cap) {
+                out[n] = *sep;
+            }
+        }
+        size_t w = moy_json_canon(v, ve, n < cap ? out + n : NULL, n < cap ? cap - n : 0u);
+        if (w == MOY_JSON_DEEP) {
+            return w;
+        }
+        n += w;
+    }
+    if (n < cap) {
+        out[n] = ']';
+    }
+    return it.bad ? MOY_JSON_DEEP : n + 1u;
+}
+
+int moy_settings_without(moy_settings_t *s, const char *key, const char *name, int keep) {
+    const char *j, *v, *ve;
+    size_t jn, n = 0, kn = strlen(key);
+    int had = 0, rc = 0;
+    moy_settings_lock();
+    if (!moy_settings_get(s, key, kn, &j, &jn)) {
+        moy_settings_unlock();
+        return 0;
+    }
+    int list = *j == '[';
+    if (list) {
+        n = array_without(j, j + jn, name, NULL, 0, &had);
+    } else if (*j == '{' && moy_json_get(j, j + jn, name, &v, &ve)) {
+        had = 1;
+        n = moy_json_canon_set(j, j + jn, name, NULL, NULL, 0);
+    }
+    if (had && n == 2u && !keep) {
+        rc = settings_delete(s, key, kn);
+    } else if (had) {
+        char *text = n == MOY_JSON_DEEP ? NULL : s->mem->alloc(n);
+        rc = -1;
+        if (text != NULL) {
+            if (list) {
+                array_without(j, j + jn, name, text, n, &had);
+            } else {
+                moy_json_canon_set(j, j + jn, name, NULL, text, n);
+            }
+            rc = settings_set(s, key, kn, text, n) == MOY_SETTINGS_OK ? 1 : -1;
+            s->mem->release(text, n);
+        }
+    }
+    moy_settings_unlock();
+    return rc;
+}
+
+int moy_settings_forget_service(moy_settings_t *s, const char *name) {
+    static const char *const ROWS[] = { "service_run", "service_restart", "service_need",
+                                        "autorun_guard", "autorun_off" };
+    char guard[8 + 24] = "service:";
+    size_t n = strlen(name);
+    memcpy(guard + 8, name, n < 23u ? n : 23u);         // MOY_CRASH_ID_LEN, its end included
+    int changed = 0;
+    for (size_t i = 0; i < sizeof ROWS / sizeof ROWS[0]; i++) {
+        int rc = moy_settings_without(s, ROWS[i], i < 3u ? name : guard, 0);
+        if (rc < 0) {
+            return rc;
+        }
+        changed |= rc;
+    }
+    return changed;
+}
+
 // -- the apps' prefs (moy_settings.h, THE APPS' PREFS) -----------------------
 
 typedef struct {

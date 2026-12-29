@@ -80,6 +80,19 @@ int moy_settings_set(moy_settings_t *s, const char *key, size_t key_len,
 // 1 when the key had a row, else 0; the store is dirty after a 1.
 int moy_settings_delete(moy_settings_t *s, const char *key, size_t key_len);
 
+// AN APP'S SERVICE: what the rows keep of one, by its cart's id: its switch
+// (`service_run`), its restart policy, the memory it asked for, and the crash
+// guard's strikes and that they turned it off (crash_guard.Autorun, by the
+// role and the id's first 23 bytes). An app's removal takes them, so the app
+// installed again starts as a new one; an update keeps them.
+//
+// Row `key`'s object without its member `name`, or its array without that
+// string: 1 when it had one, 0 when not, -1 with no memory for the new text.
+// A row left empty goes, unless `keep`.
+int moy_settings_without(moy_settings_t *s, const char *key, const char *name, int keep);
+// Every row of service `name` so: 1 when one changed, 0, or -1.
+int moy_settings_forget_service(moy_settings_t *s, const char *name);
+
 // THE SETTINGS LOCK. The kernel's rows are written by the VM's Python (its
 // Settings binding) and by a program's own task (native/moy_app's prefs rows),
 // so every reader and writer of a store that two tasks reach holds this lock,

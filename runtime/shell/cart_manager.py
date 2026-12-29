@@ -281,11 +281,15 @@ class CartManager:
         """A page deleted these cart folders, and may have made others of the
         same names since: whatever holds one open has the deleted one, which
         the roster alone could not tell (`_settle`). `more` than these, and the
-        store's own list has them (native/moy_store/moy_gone.h)."""
+        store's own list has them (native/moy_store/moy_gone.h). One the store
+        no longer has takes its service's settings with it."""
         if more:
             path = moy_carts._sibling_path(self.ws.carts_root, "deleted.json")
             folders = folders + list(moy_carts._load_store_json(path, lambda d: d["carts"]) or ())
         paths = [moy_catalogue.cart_path(self.ws.carts_root, f) for f in folders]
+        for cart in self.all:
+            if cart.get("path") in paths and self._no_folder(cart["path"]):
+                _removal()[0].forget_service(cart)
         shut = [c for c in self._open() if c.get("path") in paths and not c.get("gone")]
         for cart in shut:
             cart["gone"] = True

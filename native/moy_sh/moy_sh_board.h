@@ -44,8 +44,8 @@
 // system/settings through the settings rows' file reader and writer
 // (native/moy_spine/moy_settings.h) and the store's crash-safe write; `pkg
 // list` and `pkg remove` read and change the shelf's record through
-// native/moy_store/moy_shelf.h, the removal forgetting the cart's consent in
-// the settings rows. Every other role command, `settings reload` and the
+// native/moy_store/moy_shelf.h, the removal forgetting the cart's consent
+// and its service's rows in the settings. Every other role command, `settings reload` and the
 // other `pkg` verbs need the console, or behind ABSENT are not served here.
 //
 // THE SERIAL FACE is the dev channel's `sh` word (moy_devch.c): `sh LINE`
