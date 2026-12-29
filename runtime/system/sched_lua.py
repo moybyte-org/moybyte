@@ -185,7 +185,9 @@ class LuaServices:
         p.held = LUA_SVC_STACK + heap
         if state != SVC_EXITED or ends is None:
             if p.state == BACKGROUND and _E.held(p.pid):
-                p.state = SUSPENDED
+                self.sched.paused(p)
+            elif p.state == SUSPENDED:
+                self.sched.unpaused(p)
             p.overruns, p.strikes = _E.rungs(p.pid)
             return True
         h, p.native = p.native, 0

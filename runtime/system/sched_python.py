@@ -16,10 +16,12 @@ collections inside it. A callback over MOY_BG_CALLBACK_US is an OVERRUN:
   every later one, and
   every aborted callback     a strike, logged at err
   MOY_BG_STRIKES strikes     the process is SUSPENDED: its wakes stay
-                             registered and are not served until `resume`
+                             registered and are not served until its pause
+                             is over (a minute, then five, then thirty) or
+                             `resume`
 
 Each MOY_SUPER_HEAL_US (a minute) without an overrun takes one rung back, a
-strike before the warning; a suspended process stays so until `resume`.
+strike before the warning.
 The shell's own wakes (pid 1) are never struck. The rungs count over a run;
 a new start is a new process. An abort skips the callback's `finally` and
 `__exit__` (the guard's header says what it puts back).
@@ -89,7 +91,7 @@ class PythonProcs:
         s = self.sched
         pid = w[_OWNER]
         p = s.procs.get(pid)
-        if p is not None and (p.state == SUSPENDED or p.state == EXITED):
+        if p is not None and (p.state == EXITED or s.held(pid)):
             return
         self._wid = wid
         self._guarded(pid, self._one, w)
@@ -294,7 +296,7 @@ class PythonProcs:
             p = procs[pid] = Proc(pid, APP, name)
         p.overruns, p.strikes = _E.rungs(pid)
         if rung == _E.SUSPENDED and p.state != EXITED:
-            p.state = SUSPENDED
+            self.sched.paused(p)
 
     def _crash(self, pid, exc, w):
         s = self.sched

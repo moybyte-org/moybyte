@@ -75,7 +75,7 @@ def lib():
         os.path.join(KERNEL, "moy_boot_anim.c"),
         ["moy_boot_anim.h", "moy_boot.c", "moy_boot.h", "moy_libm.h",
          "moy_recovery.c", "moy_recovery.h", "moy_crash.c", "moy_crash.h",
-         "moy_scr.c", "moy_scr.h", "moy_path.c", "moy_path.h", "moy_path_faces.h",
+         "moy_scr.c", "moy_scr.h", "moy_path.c", "moy_path.h", "moy_path_faces.h", "moy_text.h",
          "moy_gfx_base.h", "moy_gfx_base.c",
          "moy_str.h", "moy_str.c", "moy_str_table.h", "moy_str_table.c",
          "moy.h", "moy_pixel.h", "moy_canvas.c", "moy_sprite.c", "moy_data.c"] + LIBM,

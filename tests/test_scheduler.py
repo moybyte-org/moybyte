@@ -216,7 +216,7 @@ def test_each_overrun_rung_warning_strike_suspend_and_resume(sched):
     step()                                      # strike 3: suspended
     assert p.state == S.SUSPENDED
     assert [t for _l, t in _lines(since, pid)][-2:] == ["strike 3 of 3: callback ran 25 ms",
-                                                        "suspended"]
+                                                        "suspended for 1 min"]
     n = len(calls)
     for _ in range(3):
         step()

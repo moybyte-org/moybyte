@@ -55,19 +55,24 @@ PARTS.clock = {
 -- Whether the weather's words stand beside its figure: on a scene wherever there is room for them,
 -- so that they stay up in the sky.
 local function beside_it(w, h, have) return w >= 300 and (have.scene or h < 140) end
+-- How large its figure is with the words under it: on Moy's wall it leaves him half the width.
+local function over_words(w, h, under, have)
+    local n = display_scale(w, h - under, 40, 9)
+    return have.up and math.max(FS, math.min(n, w * FS // 96)) or n
+end
 PARTS.weather = {
     name = "Weather", icon = "sun_cloud", open = true, high = true, least = { 150, 74 },
     row = function() ui.info("{sky_look}", { value = "{sky_now}", icon = "{sky_icon}" }) end,
     deep = function(w, h, have)
         if beside_it(w, h, have) then return KEY == 40 and 50 or 62 end
         local under = h >= 100 and 56 or 30
-        return display_scale(w, h - under, 40, 9) * 16.5 // FS + under
+        return over_words(w, h, under, have) * 16.5 // FS + under
     end,
     reach = function(w, h, have)
         local beside, two = beside_it(w, h, have), h >= 100
         local words = math.max(letters(have.said.sky_look) * 8, (beside or two) and letters(have.said.sky_today) * 7.9 or 0)
         if beside then return display_scale(w // 2, h, 40, 6) * 20 // FS + 24 + words end
-        return math.max(display_scale(w, h - (two and 56 or 30), 40, 9) * 48 // FS, words)
+        return math.max(over_words(w, h, two and 56 or 30, have) * 48 // FS, words)
     end,
     fits = function(have) return have.sky ~= nil end,
     needs = function(have) return { have.sky } end,
@@ -94,7 +99,7 @@ PARTS.weather = {
         end
         local two = h >= 100
         ui.label("{sky_now}", { face = "display", tone = "{words}", icon = "{sky_icon}",
-                                scale = display_scale(w, h - (two and 56 or 30), 40, 9) })
+                                scale = over_words(w, h, two and 56 or 30, have) })
         ui.label("{sky_look}", { face = "title", tone = "{words}", tag = true })
         if two then ui.label("{sky_today}", { face = "ui", tone = "{words}", tag = true, look = "light" }) end
     end,
