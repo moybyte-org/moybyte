@@ -94,11 +94,8 @@ static size_t gw_len(const mp_state_mem_area_t *a, size_t b) {
 // class the heap holds among it); any other word is no type, and is never
 // read through.
 #ifdef MOY_ON_BOARD
-extern int _rodata_start, _rodata_end;
-
 static bool gw_readable(const void *t) {
-    return ((uintptr_t)t >= (uintptr_t)&_rodata_start && (uintptr_t)t < (uintptr_t)&_rodata_end)
-           || esp_ptr_byte_accessible(t);
+    return moy_in_image(t, 1) || esp_ptr_byte_accessible(t);
 }
 #else
 // Off a board: the executable's own image, or a live block of the heap.

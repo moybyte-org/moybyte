@@ -21,6 +21,21 @@
 #define FONT_ALLOC(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM)
 #define FONT_FREE(p) moy_kfree(p)
 
+// Whether a font file is the image's own, which outlives the font: it is read
+// there, with no copy. A host has no image but the bytes a test names.
+#ifndef MOY_ON_BOARD
+static const uint8_t *s_image;
+static size_t s_image_n;
+void moy_font_host_image(const uint8_t *at, size_t n) {
+    s_image = at;
+    s_image_n = n;
+}
+static bool moy_in_image(const void *p, size_t n) {
+    uintptr_t at = (uintptr_t)p, start = (uintptr_t)s_image, end = start + s_image_n;
+    return at >= start && at <= end && n <= end - at;
+}
+#endif
+
 #define FONT_GLYPHS 96
 #define FONT_FIRST 32
 
@@ -51,12 +66,13 @@ static const row_t PETME128 = {{moy_font_data, NULL, MOY_TEXT_CELL, MOY_TEXT_CEL
                                 FONT_FIRST, FONT_GLYPHS},
                                {0}, 0, MOY_TEXT_CELL, MOY_TEXT_ASCENT, -1, 0};
 
-// A loaded font: the file, owned, and the row read out of it. An id is the
+// A loaded font: the file, and the row read out of it. An id is the
 // slot's number (1 up) in its low byte and the slot's generation above, which
 // moves on every free, so an id outlives its font only as a refusal.
 typedef struct {
     row_t r;
-    uint8_t *buf;
+    const uint8_t *buf;         // the file, `own`: a copy of it to free
+    bool own;
     uint32_t gen;
     uint32_t n;                 // the file's length
 } font_slot_t;
@@ -295,12 +311,17 @@ int moy_font_load(const uint8_t *src, size_t n, moy_font_when_t when, uint32_t *
         return MOY_FONT_FULL;
     }
     font_slot_t *sl = &s_fonts[k];
-    uint8_t *buf = when == MOY_FONT_CHANGED ? font_changed(n)
-                   : when == MOY_FONT_OPENED ? font_opened(n) : FONT_ALLOC(n);
-    if (buf == NULL) {
-        return MOY_FONT_NOMEM;
+    const uint8_t *buf = src;
+    sl->own = !moy_in_image(src, n);
+    if (sl->own) {
+        uint8_t *copy = when == MOY_FONT_CHANGED ? font_changed(n)
+                        : when == MOY_FONT_OPENED ? font_opened(n) : FONT_ALLOC(n);
+        if (copy == NULL) {
+            return MOY_FONT_NOMEM;
+        }
+        memcpy(copy, src, n);
+        buf = copy;
     }
-    memcpy(buf, src, n);
     sl->buf = buf;
     sl->n = (uint32_t)n;
     read_row(&sl->r, buf);
@@ -326,7 +347,9 @@ int moy_font_free(uint32_t font) {
     if (sl == NULL) {
         return 0;
     }
-    FONT_FREE(sl->buf);
+    if (sl->own) {
+        FONT_FREE((uint8_t *)sl->buf);
+    }
     sl->buf = NULL;
     memset(&sl->r, 0, sizeof(sl->r));
     if (s_print == font) {
