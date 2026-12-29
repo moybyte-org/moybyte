@@ -1370,7 +1370,7 @@ def _copy_cart_files(src, dst, main):
 # What a copy's program does, which the copy's regenerated manifest keeps:
 # the permissions it asks for (its consent is its own, under its new id), the
 # MIME types its app opens, the messages it takes, its badges, its entry
-# points and whether it draws every frame; and, read from its manifest, the
+# points, whether it draws every frame and the least screen it is for; and, read from its manifest, the
 # Editor it opens in, Junior's hero and challenges, the event world's
 # settings and where its touch pause stands (`editor_of`, `junior_of`,
 # `world_of`, `pause_of`), so a copy of a Junior starter opens in Junior with
@@ -1378,7 +1378,7 @@ def _copy_cart_files(src, dst, main):
 # A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
 # a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
-              "entries", "animates")
+              "entries", "animates", "screen")
 
 
 def _kept(cart):
@@ -1495,9 +1495,9 @@ from moy_docs import (_load_store_json, WIFI_STORE_NAME, wifi_store_path,
                       _wifi_networks, load_wifi, save_wifi, remember_wifi, forget_wifi,
                       SYSTEM_DIR, SETTINGS_NAME, system_store_path, parse_settings,
                       settings_text, load_system, save_system, save_system_file,
-                      save_system_behind, system_saved,
+                      save_system_behind, system_saved, clear_system, save_system_rows,
                       save_system_steps, mark_setup, PREFS_NAME, prefs_path, load_prefs,
-                      save_prefs_file, prefs_whole, saves_wait)
+                      save_prefs_file, clear_prefs, save_prefs_rows, prefs_whole, saves_wait)
 from moy_pack import (save_package, rename_package, pack_skip, pack, unpack, adopt,
                       import_archive, import_base, import_target, install_staged)
 from moy_seed import (

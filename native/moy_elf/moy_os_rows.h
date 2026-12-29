@@ -231,5 +231,6 @@ int32_t moy_os_moy_installed(void *list, size_t list_cap);
 int32_t moy_os_moy_cover(const char *id, void *png, size_t png_cap);
 int32_t moy_os_moy_idle(void);
 int32_t moy_os_moy_front(void);
+void *moy_os_moy_code_entry(const void *code);
 
 #endif // MOY_OS_ROWS_H

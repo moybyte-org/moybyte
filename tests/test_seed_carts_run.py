@@ -28,6 +28,8 @@ import shutil
 
 import pytest
 
+from runtime.moy_store_base import screen_why
+
 import host_app
 from ws_helpers import shelf  # noqa: E402
 
@@ -115,6 +117,10 @@ def test_a_seed_cart_survives_its_first_frames(console, folder):
         driver.frame(1.0 / 30)
     err = ws.cart_error
     ws.cart_error = None
+    cv = ws.sys_canvas
+    if screen_why(cart.get("screen"), (cv.w, cv.h)) is not None:    # for a larger screen: refused in words
+        assert err == "This console's has %d x %d." % (cv.w, cv.h) and ws.run.player.update is None
+        return
     assert err is None, "%s crashes on a real console: %s" % (folder, err)
 
 

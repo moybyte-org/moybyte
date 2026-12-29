@@ -40,7 +40,6 @@ from editors_code import CodeEditor
 
 TAB_CONFIG = "theme_config"
 INVALID = "INVALID"              # a refused save's badge (editor_handle's)
-THEME_BYTES = 16384              # style.json's theme.bytes: the cap the status line names
 
 
 def _dot():
@@ -66,8 +65,12 @@ class ThemeDoc:
             self.note = "%s %s: this is your copy, %s" % (
                 made[:1].upper() + made[1:], how, self.name)
         self.max_chars = look.max_chars
-        text = look.file_text() or ""
-        self.ed = CodeEditor(_modes.pretty(_modes.JSON, text)[:self.max_chars], 32, 12,
+        left = look.file_draft() if made is None else None
+        self.draft = left is not None   # Config holds a text no theme can be
+        if self.draft:
+            self.note = "Your unfinished text. The theme in use is the last good one."
+        text = left or look.file_text() or ""
+        self.ed = CodeEditor(_modes.pretty(_modes.JSON, text, self.max_chars), 32, 12,
                              clip=getattr(ws, "clipboard", None))
         self.badge = ""
         self.saved = True              # Config's text is the file's
@@ -106,11 +109,13 @@ class ThemeDoc:
     def save_config(self, soft=False):
         """Write Config's text: (ok, badge). `soft` (the idle save) refuses a
         text the loader would not take and badges it; every other caller is
-        an exit and writes it anyway, keeping the badge (a kid's text is
-        theirs; the loader refuses it the next time the theme loads)."""
+        an exit and keeps it as a draft beside the theme saved last, which
+        stays in use, and says so (a kid's text is theirs: the next Edit
+        theme… opens it). An empty one goes, and the last good one is
+        opened."""
         look = self.ws.look
         self.ws.history.close_code_burst()
-        body = self.ed.text()[:self.max_chars]
+        body = self.ed.text()
         good, why = _modes.check(_modes.JSON, body)
         out = body
         if good:
@@ -120,7 +125,7 @@ class ThemeDoc:
         self.badge = why if good else (INVALID + " " + why).rstrip()
         if not good and soft:
             return (False, self.badge)
-        err = look.file_write(out)
+        err = look.file_write(out, draft=not good)
         if err is not None:
             self.save_failed = True
             return (False, str(err))
@@ -129,8 +134,11 @@ class ThemeDoc:
         open_guard.wrote()
         self.note = None
         self._wgen = look.file_gen
+        self.draft = not good
         if good:
             look.file_saved(out)
+        elif body.strip():
+            self.ws.notices.notice("Theme unfinished", "Your text is kept. The last good theme stays.", "warn")
         self.ws.mark_dirty()
         return (True, self.badge)
 
@@ -151,11 +159,11 @@ class ThemeDoc:
         reads the file again."""
         ws = self.ws
         look = ws.look
-        if look.file_gen != self._wgen and self.clean():
+        if look.file_gen != self._wgen and self.clean() and not self.draft:
             self._wgen = look.file_gen
             text = look.file_text()
             if text is not None:
-                self.ed.set_text(_modes.pretty(_modes.JSON, text)[:self.max_chars])
+                self.ed.set_text(_modes.pretty(_modes.JSON, text, self.max_chars))
                 ws.history.drop_code_history()
 
     def status(self):
@@ -164,7 +172,7 @@ class ThemeDoc:
         if self.note is not None:
             return self.note
         n = len(self.ed.text())
-        kb = THEME_BYTES
+        kb = self.ws.look.file_max
         size = "%d.%d of %d KB" % (n // 1024, (n % 1024) * 10 // 1024, kb // 1024)
         tail = self.badge or (_saved() if self.clean() else "Edited")
         return "theme.json" + _dot() + size + _dot() + tail

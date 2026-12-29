@@ -1,4 +1,4 @@
-# Hour Town. The picture stands still, and its colours turn its shades with
+# The Hour Town. The picture stands still, and its colours turn its shades with
 # the hour; who walks, flies and sails there is drawn here, sprite by sprite.
 # The tram, the people and the pigeons are in the Art tab: draw them anew.
 from math import cos, sin, sqrt

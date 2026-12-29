@@ -16,7 +16,7 @@ local mix, clamp, slot, dice = PEN.mix, PEN.clamp, PEN.slot, PEN.dice
 local OF = {
     sunny = "clear", ["clear-night"] = "clear", partlycloudy = "partly", cloudy = "cloud", fog = "fog",
     windy = "wind", ["windy-variant"] = "wind", rainy = "rain", pouring = "pour", hail = "pour",
-    lightning = "storm", ["lightning-rainy"] = "storm", snowy = "snow", ["snowy-rainy"] = "snow",
+    lightning = "storm", ["lightning-rainy"] = "storm", snowy = "snow", ["snowy-rainy"] = "sleet",
     exceptional = "cloud",
 }
 local KINDS = {
@@ -26,20 +26,22 @@ local KINDS = {
               tint = { 0xd2d7e2, 0x565c86, .65 }, far = { 0x7f88a4, 0x23284a, .7 } },
     fog = { sky = { 0xcfd4db, 0xebebe8, 0x454b68, 0x666c86, .96 }, wall = { 0xe8e9ea, 0x2a2e4a, .8 },
             tint = { 0xe6e9ee, 0x5f6588, .6 }, far = { 0xc3c9d2, 0x565c78, .9 } },
-    rain = { sky = { 0x56627f, 0x8794ad, 0x10162c, 0x2b3553, .95 }, wall = { 0xbac3d4, 0x151d37, .88 },
-             tint = { 0xa6b1c8, 0x424d76, .75 }, far = { 0x6a7690, 0x1b2340, .85 }, dim = true },
-    pour = { sky = { 0x434e6a, 0x6d7a95, 0x0b1023, 0x222b47, .97 }, wall = { 0xaeb8cb, 0x111831, .92 },
-             tint = { 0x929eb8, 0x38426a, .82 }, far = { 0x58647f, 0x161d38, .92 }, dim = true },
-    storm = { sky = { 0x393b5c, 0x6b6d90, 0x0c0d22, 0x25264a, .97 }, wall = { 0xaeb1cb, 0x14152f, .92 },
-              tint = { 0x9093b5, 0x3a3c69, .84 }, far = { 0x50527a, 0x16173a, .92 }, dim = true },
+    rain = { sky = { 0x93a1b6, 0xc6ced6, 0x1b2342, 0x3a4668, .9 }, wall = { 0xd3dae4, 0x1b2341, .75 },
+             tint = { 0xccd3e0, 0x4f598a, .6 }, far = { 0x8b98ad, 0x232b50, .75 } },
+    sleet = { sky = { 0x76839b, 0xa9b4c3, 0x1c2546, 0x3d4a70, .94 }, wall = { 0xcbd3e0, 0x1b2341, .82 },
+              tint = { 0xbfc9da, 0x4f5a8c, .7 }, far = { 0x76849d, 0x242d55, .8 } },
+    pour = { sky = { 0x1f273c, 0x46526b, 0x060914, 0x151b32, .98 }, wall = { 0xaeb7c8, 0x0d142b, .95 },
+             tint = { 0x7782a2, 0x2c355c, .9 }, far = { 0x323c54, 0x0e142b, .95 }, dim = true },
+    storm = { sky = { 0x262341, 0x565074, 0x09081a, 0x1f1d3c, .98 }, wall = { 0xb3b3cb, 0x100f28, .97 },
+              tint = { 0x7a789f, 0x312f5c, .9 }, far = { 0x38355a, 0x100f2b, .95 }, dim = true },
     snow = { sky = { 0x7f95c0, 0xb7c6e0, 0x222c58, 0x4a5890, .94 }, wall = { 0xe0e9f9, 0x232c57, .85 },
              tint = { 0xdfe9fb, 0x7382ba, .8 }, far = { 0x8094bd, 0x2c3766, .7 } },
 }
-local WET = { rain = true, pour = true, storm = true }
-local QUICK = { rain = true, pour = true, storm = true, snow = true, wind = true }
+local HEAVY = { pour = true, storm = true }
+local QUICK = { rain = true, sleet = true, pour = true, storm = true, snow = true, wind = true }
 local WHITE, LIGHTNING = 0xffffff, 0xfdf6d0
 
-WEATHER = { kinds = KINDS, wet = WET, quick = QUICK }
+WEATHER = { kinds = KINDS, heavy = HEAVY, quick = QUICK }
 function WEATHER.of(word) return OF[word or ""] or "clear" end
 
 -- In quick weather the window and Moy take turns, else the window has one beat in eight.
@@ -86,10 +88,10 @@ local function clouds(pen, o, g, sx, sy)
             pen:e(cx + l * .16 * k, y + h * c[2] - 6 * k, l * .24 * k, 9 * k, cc, .9)
         end
     elseif sky ~= "fog" then                        -- a closed sky, its banks in two depths
-        local heavy = WET[sky]
+        local heavy = HEAVY[sky]
         local a = mix(g.top, night and 0x7e82aa or WHITE, heavy and .14 or .52)
         local b = mix(g.top, night and 0x080b1c or 0x2c3350, heavy and .42 or .24)
-        local v = QUICK[sky] and n // 4 or n         -- one step in four: they reach past the window
+        local v = heavy and 0 or QUICK[sky] and n // 4 or n      -- one step in four, or none: they reach past the window
         pen:r(x, y, w, h * (heavy and .2 or .16), 0, mix(a, b, .6))
         local SIZES = { .2, .15, .23, .17, .18, .14, .21, .16 }
         for i = 0, small and 4 or 7 do
@@ -120,7 +122,7 @@ local ROOFS = { { -.02, .22, 46 }, { .17, .19, 32 }, { .33, .24, 52 }, { .55, .1
 local function town(pen, o, g)
     local x, y, w, h = table.unpack(g.P.win)
     local k, hr, night, sky = g.k, g.h, g.night, o.sky
-    local wet, fog, snow, base = WET[sky], sky == "fog", sky == "snow", y + h
+    local wet, fog, snow, base = HEAVY[sky], sky == "fog", sky == "snow", y + h
     local one = mix(g.far, night and 0x0e1236 or wet and 0x39435f or snow and 0x5b6a9a or 0x6b4f8e, fog and .1 or .5)
     local two = mix(one, night and 0x0a0d2a or wet and 0x2c3450 or snow and 0x46548a or 0x4a3676, fog and .12 or .35)
     local white = night and 0xbcc6f0 or WHITE
@@ -156,13 +158,13 @@ local function tree(pen, o, g)
     local x, y, w, h = table.unpack(g.P.win)
     local night, sky, base = g.night, o.sky, y + h
     local function by_night(c) return night and mix(c, 0x1a2048, .62) or c end
-    local lean = sky == "wind" and LEAN[o.slow % 4] or WET[sky] and .05 or 0
+    local lean = sky == "wind" and LEAN[o.slow % 4] or HEAVY[sky] and .34 or 0
     local X, H, q = x + w * .87, h * .52, h / 214
     local function at(v) return X - lean * v * v * H * .9, base - v * H end
     local leaf
     if sky == "snow" then leaf = by_night(0x6d86a0)
     elseif sky == "fog" then leaf = mix(g.far, g.low, .35)
-    else leaf = mix(g.far, by_night(WET[sky] and 0x3f5f5c or g.h > 16.5 and not night and 0x8a7a5c or 0x5d9a7c), .7) end
+    else leaf = mix(g.far, by_night(HEAVY[sky] and 0x2f4d4c or g.h > 16.5 and not night and 0x8a7a5c or 0x5d9a7c), .7) end
     local deep = sky == "fog" and mix(g.far, g.low, .15) or mix(leaf, by_night(0x2a2d55), .35)
     local ax, ay = at(.62)
     local cx, cy = at(.84)
@@ -221,47 +223,72 @@ local function snow(pen, o, g, big)
     end
 end
 
--- Rain in two depths, a shape two streaks that begin at one height; drops on the pane, which take
--- the beads in their way and grow; and lightning.
-local BOLT = { 0, 30, 13, 30, 3, 74, 15, 74, -12, 132, -3, 86, -14, 86 }
-local function rain(pen, o, g, big)
+-- What moves in the rain moves in one half of the window at a time: a step costs the box round it.
+local function half(n, i) return i % 2, (n + i % 2) // 2 end        -- which half thing i is in, and its own step
+
+-- Rain: short thin streaks, few of them, darker than the grey light; in sleet flakes between them.
+local function drizzle(pen, o, g, big)
+    local x, y, w, h = table.unpack(g.P.win)
+    local n, small, sleet = o.slow, g.small, o.sky == "sleet"
+    local ink = g.night and 0x9fb0e6 or sleet and 0xf2f6fc or 0x4b5b76
+    local num = small and 6 or 16
+    for i = 0, num - 1 do
+        local side, m = half(n, i)
+        local R = dice(i * 97 + 23 + m * 131)
+        local l, lean = h * (sleet and .16 or .1) * R(.7, 1), sleet and .2 or .08
+        local X = x + w * (side + clamp((i // 2 + R(.1, .9)) / (num // 2), .08, .96)) / 2
+        local Y, wide = y + R(h * .12, h * .84 - l), (sleet and 1.9 or 2.2) * big
+        pen:p({ X, Y, X - lean * l, Y + l, X - lean * l + wide, Y + l, X + wide, Y }, ink, sleet and .6 or .7)
+    end
+    if not sleet then return end
+    for i = 0, small and 3 or 9 do
+        local side, m = half(n, i)
+        local R = dice(i * 41 + 7)
+        pen:c(x + w * (side + R(.06, .94)) / 2, y + (R(0, h) + m * (17 + i % 3 * 6) * g.k) % h * .94, (i % 3 * 1.1 + 2) * big, WHITE, .95)
+    end
+    pen:e(x + w * .24, y + h, w * .2, 7 * g.k, g.night and 0xbcc6f0 or WHITE, .9)
+end
+
+-- Heavy rain: long streaks close together, most of them still; water running down the pane, two drops of it
+-- on their way; and in a thunderstorm a cloud lit from within, and lightning.
+local BOLT = { 0, 24, 17, 24, 5, 78, 23, 78, -18, 160, -5, 98, -21, 98 }
+local function downpour(pen, o, g, big)
     local x, y, w, h = table.unpack(g.P.win)
     local k, n, small, night, base = g.k, o.slow, g.small, g.night, y + h
-    local hard = o.sky ~= "rain"
-    local ink, num, lean = night and 0x9fb0e6 or 0xe8effc, small and 7 or hard and 14 or 12, hard and .3 or .17
-    -- a shape is two streaks, one over the other: side by side its box is as wide as the window, and what
-    -- a shape costs is its box
-    for i = 0, num - 1 do
-        local near, R = i % 2 == 1, dice(i * 97 + 23 + n * 131)
-        local l = h * (near and (hard and .52 or .3) or hard and .26 or .17)
-        local wide = (near and (hard and 3.6 or 2.3) or hard and 2 or 1.4) * big
-        local most = w - lean * l - wide
-        local X, Y = x + lean * l + clamp((i + .5) / num + R(-.03, .03), 0, 1) * most, y - l * .3 + R(0, h * .42)
-        local Z, V = clamp(X + R(-.08, .08) * w, x + lean * l, x + lean * l + most), Y + h * R(.46, .54)
-        local a = min(l, base + 6 - Y)
-        local b = min(l * R(.6, 1), base + 6 - V)
-        pen:p({ X, Y, X - lean * a, Y + a, X - lean * a + wide, Y + a, X + wide, Y,
-                Z, V, Z - lean * b, V + b, Z - lean * b + wide, V + b, Z + wide, V }, ink, near and .6 or .42)
-    end
-    if hard then pen:r(x, y + h * .74, w, h * .26, 0, mix(g.low, night and 0x5a6690 or WHITE, .25), .42) end
-    for i = 0, small and 0 or hard and 1 or 2 do
-        local X, c = x + w * (i == 0 and .17 or i == 1 and .68 or .4), (n * (hard and 2 or 1) + i * 9) % 26
-        local Y, bead = y + h * (.06 + c / 26 * .9), y + h * (i == 0 and .52 or i == 1 and .4 or .66)
-        local ate = Y > bead
-        local r = (ate and 4.4 or 3.3) * big
-        pen:p({ X - r * .3, Y - 58 * k, X + r * .3, Y - 58 * k, X + r * .8, Y, X - r * .8, Y }, WHITE, .3)
-        pen:e(X, Y, r, r * 1.35, WHITE, .78)
-        pen:e(X + k, bead, ate and 0 or 3 * big, ate and 0 or 3.6 * big, WHITE, ate and 0 or .8)
-    end
-    for i = 0, small and 1 or 2 do                      -- where drops burst on the sill
-        local R = dice(i * 17 + n * 61)
-        local X, q, Y = x + w * (i + R(.1, .9)) / 3, (hard and 10 or 7.5) * big, base - 1
-        pen:p({ X - q * 1.1, Y - q * .9, X - q * .1, Y - q * .2, X + q * .9, Y - q * 1.25, X + q * .5, Y + 2, X - q * .5, Y + 2 }, ink, .8)
-    end
+    local ink, lean = night and 0x9fb0e6 or 0xdfe8f8, .36
     if o.sky == "storm" then
-        local f = g.flash
-        pen:p(from(x + w * (n % 88 < 44 and .3 or .62), y, h / 214, BOLT), LIGHTNING,
-              f <= .4 and 0 or (f > .5 or o.act == "sleep") and .95 or .4)
+        local X, f = x + w * (n % 88 < 44 and .3 or .7), g.flash
+        if not g.shine then
+            pen:e(X + 6 * k, y + h * .1, w * .21, h * .16, { 0xfff3c0, mix(g.top, 0xffe08a, .5) }, .8 + .2 * f)
+            pen:e(X - w * .13, y + h * .06, w * .15, h * .12, { 0xfff3c0, mix(g.top, 0xffe08a, .35) }, .7)
+        end
+        pen:p(from(X, y, h / 214, BOLT), LIGHTNING, .97)
+    end
+    local function streak(R, X, Y, l, wide, a)
+        X, l = clamp(X, x + lean * l, x + w - wide), min(l, base - Y)
+        pen:p({ X, Y, X - lean * l, Y + l, X - lean * l + wide, Y + l, X + wide, Y }, ink, a)
+    end
+    local num = small and 6 or 7
+    for i = 0, num - 1 do                               -- those that stand
+        local R = dice(i * 97 + 23)
+        streak(R, x + w * (i + R(.1, .9)) / num, y + h * R(-.05, .62), h * R(.26, .46), 1.6 * big, .38)
+    end
+    num = small and 4 or 6
+    for i = 0, num - 1 do                               -- and those that fall
+        local side, m = half(n, i)
+        local R = dice(i * 61 + 5 + m * 131)
+        streak(R, x + w * (side + (i // 2 + R(.2, .9)) / (num // 2)) / 2, y + h * R(0, .5), h * R(.4, .55), 3.4 * big, .62)
+    end
+    for i, d in ipairs(small and { { .2, .7 }, { .74, .5 } } or { { .1, .62 }, { .36, .86 }, { .6, .5 }, { .88, .78 } }) do
+        local X, l, q = x + w * d[1], h * d[2], 2.2 * big       -- the water's way, still
+        pen:p({ X - q * .5, y, X + q * .5, y, X + q * 1.6, y + l * .4, X, y + l * .7, X + q, y + l, X - q, y + l, X - q * 1.4, y + l * .7, X + q * .2, y + l * .4 }, WHITE, .37)
+        pen:e(X, y + l, q * 1.9, q * 2.5, WHITE, .85)
+    end
+    for i = 0, small and 0 or 1 do                      -- on their way
+        local side, m = half(n, i)
+        local X, Y = x + w * (side == 0 and .2 or .69), y + h * (.08 + (m * 3 + i * 7) % 22 / 22 * .84)
+        pen:p({ X - big, Y - 46 * k, X + big, Y - 46 * k, X + 3 * big, Y, X - 3 * big, Y }, WHITE, .37)
+        pen:e(X, Y, 4.4 * big, 6 * big, WHITE, .9)
     end
 end
 
@@ -300,7 +327,7 @@ function WEATHER.draw(pen, o, g)
     if D and D.line then DRESS.sky(pen, o, g) else open_sky(pen, o, g, big) end
     if D then DRESS.town(pen, o, g)
     else
-        if not WET[sky] and sky ~= "fog" then sea(pen, o, g, g.P.win[2] + g.P.win[4] * .7) end
+        if not HEAVY[sky] and sky ~= "fog" then sea(pen, o, g, g.P.win[2] + g.P.win[4] * .7) end
         town(pen, o, g)
         tree(pen, o, g)
     end
@@ -311,6 +338,7 @@ function WEATHER.draw(pen, o, g)
     if sky == "wind" then leaves(pen, o, g, big)
     elseif sky == "fog" then fog(pen, o, g)
     elseif sky == "snow" then snow(pen, o, g, big)
-    elseif WET[sky] then rain(pen, o, g, big) end
+    elseif HEAVY[sky] then downpour(pen, o, g, big)
+    elseif sky == "rain" or sky == "sleet" then drizzle(pen, o, g, big) end
     pen.square, pen.paint = nil, nil
 end

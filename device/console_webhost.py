@@ -208,7 +208,7 @@ class ConsoleBackup(PageBackup):
         "open" and what is; (None, None) where it can."""
         import open_guard
         import pkg
-        if self.ws.who.kids:
+        if not self.ws.who.restores:
             return "kids", None
         if pkg.safe_start():
             return "safe", None
@@ -435,10 +435,16 @@ class OwnCopy(console_copy.ConsoleCopy):
         reason, which no row's word has the width for, or the room left."""
         return self.said or console_copy.why(self._st)
 
+    def look(self):
+        """The page is opened: what the row says is read anew."""
+        self._st = None
+
     def word(self):
-        """The row's word, the store read once a second at most."""
+        """The row's word. The store is read for it as the page opens and
+        after a press, and once a second while the copy is made."""
         now = _ticks_ms()
-        if self._st is None or _ticks_diff(now, self._at) >= 1000:
+        if self._st is None or (self._st["busy"] or self.addon.busy()) \
+                and _ticks_diff(now, self._at) >= 1000:
             self._st, self._at = self.state(), now
         return console_copy.word(self._st)
 
@@ -480,7 +486,7 @@ def console_official(ws):
             locked=lambda: ssh_service.is_set(ws),
             unlock=lambda pw: ssh_service.is_password(ws, pw),
             offline=getattr(ws, "console_offline", None),
-            held=open_guard.held_here)
+            held=open_guard.held_here, glass=lambda: (ws.sys_canvas.w, ws.sys_canvas.h))
     except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
         print("official carts unavailable:", exc)
         return None

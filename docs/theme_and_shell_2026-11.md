@@ -543,7 +543,9 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   `"dots"` or `"name"`, how the bar says where one is; `chip` and `loud`, two
   small words of the music; and `scene`, the picture behind the clock: `size`,
   the width and height it is drawn on; `palettes`, `day`, `night`, `dusk`,
-  `dusk_dark` and `grey` (a grey sky), each colours by name, of which `day`
+  `dusk_dark`, a closed sky's `cloudy`, `rain`, `storm` (what it has other than
+  `rain`), `snow`, `sleet` (what it has other than `snow`) and `fog`, by night the same with `_dark`, and `grey` for one
+  of them that has none, each colours by name, of which `day`
   names every one the others change; and `layers` of shapes, as
   `scene.lua` of Moy Home reads them. A `scene` that is a
   word names a picture the app itself has and draws; a theme can't bring one
@@ -560,7 +562,9 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   dressing is in memory only while the theme is on. By night a shape with a `room` shows that
   room's light. A `home` without a `scene` has none; for a theme without a
   `home`, a person's own as well, the app draws a plain one from the theme's
-  colours: a wall, and the light of a window on it. It is never inherited, and `custom` keeps its source's.
+  colours: a wall, and the light of a window on it, and so it does for one
+  over 8 KB, which `theme.home()` leaves out: an app holds the answer in one
+  block, of internal memory first on an S3. It is never inherited, and `custom` keeps its source's.
 - **Reserved:** `sounds` and `editor` are accepted and not read. A key is
   defined, additively, by the first reader that reads it.
 - Any other key or role is ignored, a value of the wrong type is dropped and an
@@ -1233,8 +1237,9 @@ mode switch; an accent change keeps it, `Wallpaper._draw_backdrop`): the
 desk draws `backdrop.desk`, the home and the handheld's every screen
 `backdrop.home`.
 
-A picture is at most 1024x600, the desk boards' drawing and wallpaper size
-(owner, 2026-10-21), and is read from its file a row at a time straight into
+A picture is at most 1024x640, or as large as the glass it is drawn on where
+that is larger: its size is read from the file's first bytes, before memory is
+taken for it. It is read from its file a row at a time straight into
 one screen-sized buffer, cropped about its centre to the glass's aspect and
 sampled nearest as it comes: no raster of the picture and no copy of its file
 (`Wallpaper._read_picture`, `native/moy_store/moy_img.h`'s streamed reader).
@@ -1516,7 +1521,7 @@ Kids will trade themes, so a theme is untrusted input:
 
 - **Data only.** Parse, validate and clamp (`native/moy_ui/moy_theme.c`, a
   strict JSON reader of its own, built on every tier): a theme.json over
-  `theme.bytes` (16384) is refused, as is malformed JSON, nesting past eight
+  `theme.bytes` (24576) is refused by its size before it is read, as is malformed JSON, nesting past eight
   levels, a missing, non-integer or other `format`, a missing or ill-formed
   `name`, a seed's name, or an `inherits` that names no package, cycles or
   runs past the cap. An index is clamped to 0-63, a number of `look` to its
@@ -1544,8 +1549,11 @@ Kids will trade themes, so a theme is untrusted input:
   colour, a kind's ink as the style resolves it and the chrome parts' as the
   frame and the bar draw them; a part that paints no label is not checked.
   The derivation (§3.10) never writes a pair under the floor; a hand edit
-  through Edit theme… can, and its reader is Config's badge at the save
- . Every seed passes both checks in both variants
+  through Edit theme… can, and its reader is Config's badge at the save.
+  One white no theme moves is a label's `tone="pale"` (`MOY_UI_PALE_INK`,
+  MOY64's index 7), for words over a picture of the app's own that is dark in
+  a light theme too: the app answers for the contrast of what it draws under
+  it, as Moy Home's hill does in heavy rain (`tests/test_moyhome_scene.py`). Every seed passes both checks in both variants
   (`tests/test_theme_loader.py`), the code floor among them.
 - **The loader is the safety** (owner, 2026-10-14). A theme cannot run code,
   so the validation above, the readability report, the layout's required set
@@ -1581,7 +1589,7 @@ written in C against the toolkit, with no Python reference** (owner,
 cart-runtime reserve, and the biggest carts need most of it
 (`.claude/rules/boards.md`). So: **one loaded theme at a time** (the loader
 holds the seeds as flash constants and one installed package beside them),
-a hard byte cap (a theme.json is capped at 16384 bytes; owner, 2026-10-18:
+a hard byte cap (a theme.json is capped at 24576 bytes; owner, 2026-10-18:
 a theme may be big, the cap only has to exist), no per-tint bakes (§3.6),
 and the internal-SRAM gate of `docs/history/native_kernel_2026-09.md` §4.6. The
 loader allocates nothing at boot: the installed slot is allocated on the
@@ -1871,7 +1879,7 @@ key (§12.2) and no `mode` key (§8.1: PLAY is the switch).
 | `home` | `carousel`, `grid` or `icons` | absent or unknown is `carousel` (unknown noted); it rides the layout, which a package sets whole with its bars |
 
 The flattened package carries it in a few dozen bytes, well inside
-`theme.bytes` (16384). `style.json`'s `theme.layout` holds the edges, the
+`theme.bytes` (24576). `style.json`'s `theme.layout` holds the edges, the
 slots, the widget names, the required and repeatable sets and the caps (data,
 as `font_roles` is); `tests/test_theme_loader.py`'s fuzz corpus carries the
 cases (a string for `bars`, five bars, two on one edge, a size of 0 and of
@@ -2307,7 +2315,10 @@ step 14). The reader is strict: a name that is not installed reads as absent
 nothing else, which is why the pick survives a switch: it is stored beside
 the theme, not in it. A layout the user edits is the theme's own: it is
 edited through Appearance's Edit theme…, the Editor's theme mode
-(`docs/history/look_2026-10.md` step 33).
+(`docs/history/look_2026-10.md` step 33). A text left there that no theme can
+be is kept as `theme.draft` beside `theme.json`, which stays the last good one
+and in use; the next Edit theme… opens the draft, a good save or an empty text
+ends it, and it never leaves the console.
 
 **Precedence, in one function.** `Appearance.layout()` (`runtime/shell/appearance.py`,
 `ws.look`) resolves the picked package's `bars` if the row is set and
@@ -3048,8 +3059,9 @@ monospace source in `ui.text_view` (`runtime/editors/editor_handle.py`): Markdow
 and is coloured as syntax (285b5d1e), its checkboxes and `[[note]]` links still
 answering a tap; code (the per-runtime highlighter and parse gate), JSON (pretty-printed at indent 2 on
 open, saved as shown; soft save refuses an invalid document; a hard exit writes
-it with an INVALID badge and the loader re-validates on the next open), plain
-text.
+it with an INVALID badge and the loader re-validates on the next open; a
+`theme.json` past `theme.bytes` even minified is not written, and the exit says
+so), plain text.
 
 **WRAP is prose, PAN is structure.** Markdown and plain text soft-wrap, because
 a sentence that runs off a 320px screen is unreadable. Code and JSON do not:

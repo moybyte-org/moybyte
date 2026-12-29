@@ -613,11 +613,9 @@ runtime would be flash spent in both OTA slots for code nothing calls."""
 [[native.shared.deny]]
 module = "moy_exec"
 why = """
-Executable memory for a native module (native/moy_elf/README.md, Code a
-module makes) rests on the P4's U-mode and PMP: a module here runs at the
-kernel's own privilege, with nothing to keep writable apart from
-executable, and the recompilers that would use it emit RV32 (#467: an
-Xtensa GBA JIT is not planned). moy_code_publish answers ENOTSUP."""
+Code a native module makes (native/moy_elf/README.md, Code a module makes) is
+the native tier's: this board denies moy_elf, so no module runs here to make
+any."""
 
 [[native.shared.deny]]
 module = "moy_elf"

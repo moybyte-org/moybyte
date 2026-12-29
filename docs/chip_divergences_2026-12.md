@@ -60,10 +60,12 @@ Each file outside the vendored trees that branches on the chip
   `native/moy_elf/moy_xip.h`: the loader's per-chip placement, the chip a
   module names, a module's core (the table's second row), and the RISC-V
   call that sets s11 for a module in place.
-- `native/moy_exec/micropython.cmake`: executable memory a native module
-  publishes (`moy_code_publish`, the header beside it) is a P4
-  board's take; the build stops on another chip, where no module runs in
-  U-mode under the PMP its rule rests on.
+- `native/moy_exec/moy_exec.c`, `native/moy_exec/moy_exec.h`,
+  `native/moy_exec/micropython.cmake`: code a native module publishes
+  (`moy_code_publish`) runs at its own address on a P4, writable or executable
+  and never both, and at the instruction bus's alias of the PSRAM on an S3,
+  where a module is unconfined and the code stays writable;
+  `moy_code_entry` answers the address. The C3 has no PSRAM to make it in.
 - `native/moy_wasm/micropython.cmake`, `native/moy_wasm/modmoy_wasm.c`: the
   WAMR target and its text placement, the provenance key's chip, a service's
   core.

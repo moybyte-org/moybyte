@@ -349,7 +349,7 @@ def test_the_carts_load_through_the_boards_storage_session(capsys):
 
     assert (len(carts), root) == (2, store.CARTS_DIR)
     assert opened == ["in", "out"]
-    assert [c[0] for c in store.calls] == ["ensure_dirs", "sweep_store", "settle_install", "catalogue",
+    assert [c[0] for c in store.calls] == ["ensure_dirs", "settle_install", "sweep_store", "catalogue",
                                            "seed_builtins"]
     assert "Moybyte loaded 2 carts from SD" in capsys.readouterr().out
 
@@ -497,14 +497,15 @@ def test_a_seed_that_fails_for_another_reason_is_the_stores_failure():
 
 
 def test_a_cut_is_settled_before_the_scan_and_a_stopped_restore_is_told(capsys):
-    """A cart the power left aside is back before the shelf is read; what a
-    cut left that will not settle never costs the store."""
+    """A cart the power left aside is back before the store's door, whose
+    export and steps are to see it, and the scan; what a cut left that will
+    not settle never costs the store."""
     boot, _, _ = _boot()
     store = FakeStore()
     store.restore_left = lambda root: True
     _carts, root = boot.load_carts(store, [{"title": "s"}], root="/moy/carts", media="flash")
     calls = [c[0] for c in store.calls]
-    assert calls.index("settle_install") < calls.index("catalogue") and boot.restore_left is True
+    assert calls.index("settle_install") < calls.index("sweep_store") < calls.index("catalogue") and boot.restore_left is True
 
     def bad(root):
         raise OSError(5)

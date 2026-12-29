@@ -1648,6 +1648,9 @@ static int card_r(const pd_t *d) {
 
 // The colour index a tone's text takes on the page's ground (MOY_UI_TONE_*).
 static int tone_ink(const pd_t *d, int tone) {
+    if (d->s->night == 2) {
+        return MOY_UI_PALE_INK;
+    }
     if (d->s->night) {
         return tone == MOY_UI_TONE_DIM ? MOY_UI_NIGHT_DIM : MOY_UI_NIGHT_INK;
     }
@@ -2322,6 +2325,10 @@ int moy_ui_text_block(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, i
     moy_ui_sink_t light = *s;
     if (s->large && (tone & MOY_UI_TONE_LIGHT)) {
         light.large = MOY_UI_LARGE_LIGHT;
+        s = &light;
+    }
+    if (tone & MOY_UI_TONE_PALE) {
+        light.night = 2;
         s = &light;
     }
     open_pd(s, &d, fs, desk);

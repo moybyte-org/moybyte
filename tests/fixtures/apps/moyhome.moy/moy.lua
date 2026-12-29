@@ -13,7 +13,7 @@ local DAY = { { 0, "sleep" }, { 6, "mug" }, { 8, "water" }, { 10, "draw" }, { 13
               { 17.5, "read" }, { 20, "records" }, { 22.5, "sleep" } }
 MOY = {}
 function MOY.doing(hour, sky)
-    if WEATHER.wet[sky] and hour >= 13 and hour < 17.5 then return "watch" end
+    if (WEATHER.heavy[sky] or sky == "rain" or sky == "sleet") and hour >= 13 and hour < 17.5 then return "watch" end
     if sky == "snow" and hour >= 8 and hour < 10 then return "snow" end
     local act
     for _, d in ipairs(DAY) do if hour >= d[1] then act = d[2] end end

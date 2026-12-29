@@ -18,9 +18,9 @@ CART = Path(ROOT) / "tests" / "fixtures" / "apps" / "moyhome.moy"
 # Home Assistant's own list (developers.home-assistant.io, "Weather entity", Recommended values).
 STATES = {"clear-night": "clear", "cloudy": "cloud", "exceptional": "cloud", "fog": "fog", "hail": "pour",
           "lightning": "storm", "lightning-rainy": "storm", "partlycloudy": "partly", "pouring": "pour",
-          "rainy": "rain", "snowy": "snow", "snowy-rainy": "snow", "sunny": "clear", "windy": "wind",
+          "rainy": "rain", "snowy": "snow", "snowy-rainy": "sleet", "sunny": "clear", "windy": "wind",
           "windy-variant": "wind"}
-SKIES = ("sunny", "partlycloudy", "cloudy", "fog", "windy", "rainy", "pouring", "lightning", "snowy")
+SKIES = ("sunny", "partlycloudy", "cloudy", "fog", "windy", "rainy", "pouring", "lightning", "snowy", "snowy-rainy")
 HOURS = (0, 5.5, 6.9, 7, 9, 11, 14, 16.5, 18.5, 19.9, 20, 22, 23)
 # A picture's size and where Home's words stand on it at their longest: left, right, foot.
 PLACES = {(800, 545): [(36, 239, 176), (36, 255, 318)], (800, 558): [(36, 440, 320), (36, 465, 472)],

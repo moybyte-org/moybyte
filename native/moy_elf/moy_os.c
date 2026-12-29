@@ -1841,6 +1841,17 @@ void *moy_os_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off
     return out;
 }
 
+// A mapping's memory given back, no line of code it held left in the I-cache
+// for whoever takes the memory next.
+void moy_os_map_free(map_t *m) {
+#if defined(MOY_OS_EXEC) && !defined(MOY_OS_UMODE)
+    if (m->code) {
+        moy_exec_drop((uint32_t)((uintptr_t)m + MAP_HDR), m->len);
+    }
+#endif
+    moy_os_free(m);
+}
+
 int moy_os_munmap(void *addr, size_t len) {
     (void)len;
     thr_t *t = moy_os_enter();
@@ -1868,7 +1879,7 @@ int moy_os_munmap(void *addr, size_t len) {
         moy_os_unlock();
     }
     if (m != NULL) {
-        moy_os_free(m);
+        moy_os_map_free(m);
     } else {
         moy_os_errno_set(EINVAL);
     }
@@ -1878,46 +1889,94 @@ int moy_os_munmap(void *addr, size_t len) {
 
 // THE CODE (moy_umode.h; native/moy_exec, the boards that take it): the
 // mapping holding [code, code+n) whole, made visible to instruction fetch
-// over that range and turned RX. Anything else: EINVAL; a board without
-// moy_exec, or a process outside U-mode: ENOTSUP.
+// over that range, and in U-mode turned RX. On an ESP32-S3 it stays writable,
+// and its lines leave the I-cache before its memory is freed (moy_os_map_free).
+// Anything else: EINVAL; a board without moy_exec, or a process outside
+// U-mode on a chip that has it: ENOTSUP.
+#ifdef MOY_OS_EXEC
+#ifdef MOY_OS_UMODE
+#define CODE_IN(p) ((p)->u != NULL)
+#define MAP_AT(m) ((uintptr_t)(m)->mem)
+#else
+#define CODE_IN(p) true
+#define MAP_AT(m) ((uintptr_t)(m) + MAP_HDR)
+#endif
+
+// The process's mapping that holds [a, a+n), under the table's lock, or NULL.
+static map_t *map_holding(const moy_os_proc_t *p, uintptr_t a, size_t n) {
+    map_t *m = p->maps;
+    while (m != NULL && !(a >= MAP_AT(m) && a - MAP_AT(m) <= m->len && n <= m->len - (a - MAP_AT(m)))) {
+        m = m->next;
+    }
+    return m;
+}
+
+static int code_publish(thr_t *t, uintptr_t a, size_t n) {
+#ifdef MOY_OS_UMODE
+    // A JIT publishes each range it writes, a hundred a frame: a mapping
+    // that is code already is found without the table's lock.
+    if (moy_u_publish(t->u, (uint32_t)a, n, 0) != 0) {
+        moy_os_lock();
+        const map_t *m = map_holding(t->p, a, n);
+        const uint32_t lo = m != NULL ? (uint32_t)MAP_AT(m) : 0;
+        moy_os_unlock();
+        if (lo == 0 || moy_u_publish(t->u, (uint32_t)a, n, lo) != 0) {
+            return EINVAL;
+        }
+    }
+#else
+    moy_os_lock();
+    map_t *m = map_holding(t->p, a, n);
+    if (m != NULL) {
+        m->code = true;
+    }
+    moy_os_unlock();
+    if (m == NULL) {
+        return EINVAL;
+    }
+#endif
+    return moy_exec_sync((uint32_t)a, n) == 0 ? 0 : EIO;
+}
+#endif
+
 int moy_os_moy_code_publish(void *code, size_t n) {
     thr_t *t = moy_os_enter();
-    int r = -1;
-    if (t == NULL) {
-        moy_os_errno_set(EPERM);
-#if defined(MOY_OS_UMODE) && defined(MOY_OS_EXEC)
-    } else if (t->p->u != NULL) {
-        // A JIT publishes each range it writes, a hundred a frame: a mapping
-        // that is code already is found without the table's lock.
-        uint32_t a = (uint32_t)code, lo = 0;
-        int got = moy_u_publish(t->u, a, n, 0);
-        if (got != 0) {
-            moy_os_lock();
-            for (map_t *m = t->p->maps; m != NULL; m = m->next) {
-                uint32_t mlo = (uint32_t)m->mem;
-                if (a >= mlo && a - mlo <= m->len && n <= m->len - (a - mlo)) {
-                    lo = mlo;
-                    break;
-                }
-            }
-            moy_os_unlock();
-            got = lo != 0 ? moy_u_publish(t->u, a, n, lo) : -1;
-        }
-        if (got != 0) {
-            moy_os_errno_set(EINVAL);
-        } else if (moy_exec_sync(a, n) != 0) {
-            moy_os_errno_set(EIO);
-        } else {
-            r = 0;
-        }
+    int e = t == NULL ? EPERM : ENOTSUP;
+#ifdef MOY_OS_EXEC
+    if (t != NULL && CODE_IN(t->p)) {
+        e = code_publish(t, (uintptr_t)code, n);
+    }
 #endif
-    } else {
-        (void)code;
-        (void)n;
-        moy_os_errno_set(ENOTSUP);
+    (void)code;
+    (void)n;
+    if (e != 0) {
+        moy_os_errno_set(e);
     }
     moy_os_leave(t);
-    return r;
+    return e == 0 ? 0 : -1;
+}
+
+// Where code published at `code` runs: a mapping's own address on a P4, its
+// alias on the instruction bus on an ESP32-S3.
+void *moy_os_moy_code_entry(const void *code) {
+    thr_t *t = moy_os_enter();
+    int e = t == NULL ? EPERM : ENOTSUP;
+    uintptr_t at = 0;
+#ifdef MOY_OS_EXEC
+    if (t != NULL && CODE_IN(t->p)) {
+        moy_os_lock();
+        const map_t *m = map_holding(t->p, (uintptr_t)code, 1);
+        moy_os_unlock();
+        at = m != NULL ? moy_exec_at((uint32_t)(uintptr_t)code) : 0;
+        e = at != 0 ? 0 : EINVAL;
+    }
+#endif
+    (void)code;
+    if (e != 0) {
+        moy_os_errno_set(e);
+    }
+    moy_os_leave(t);
+    return (void *)at;
 }
 
 // -- a game -----------------------------------------------------------------------------

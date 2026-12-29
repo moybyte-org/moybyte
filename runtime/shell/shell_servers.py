@@ -688,6 +688,12 @@ class InstallServer:
         from player_fit import touches
         return touches(self.__ws)
 
+    def screen(self, g):
+        """This console's screen, (w, h) in pixels as it stands: what the
+        least screen a cart is for (`moybyte.screen`) is held to."""
+        cv = self.__ws.sys_canvas
+        return cv.w, cv.h
+
     def fit(self, g, runtime, pages, module_len, interp):
         """`(need, have)` for a cart of `runtime` declaring `pages` of memory
         whose module is `module_len` bytes, by the engine's own sizing and

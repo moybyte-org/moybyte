@@ -271,7 +271,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
-                 "modules", "world", "pause")
+                 "modules", "world", "pause", "screen")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -284,7 +284,7 @@ API_LEVEL = 30
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 30 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 30 sha256 78d57df7995a6374d8d757cc6ee51afb0b697ad0bf6c0d3ea794dea278cd0842
+# API fingerprint: level 30 sha256 fe8afe73f655c62a27247d41dd14a2e74355b55c17e3ba4d6baa307678e93f7f
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -380,6 +380,25 @@ def needs_text(c, touches):
         return "It is played on a touch screen, and this console has none."
     return ("It is played with %d fingers on the screen at once, and this "
             "console reads %d. It plays on a bigger touch screen." % (n, touches))
+
+
+def least_screen(value):
+    """The least screen a cart is for, its `"moybyte": {"screen": [w, h]}`,
+    as (long side, short side): either way up. None where it names none."""
+    if type(value) in (list, tuple) and len(value) == 2 \
+            and all([type(v) is int and v > 0 for v in value]):
+        return max(value), min(value)
+    return None
+
+
+def screen_why(value, glass):
+    """Why a cart whose `screen` is `value` is nothing for a console whose
+    screen is `glass` (w, h; None: no screen), as Get Carts and the refusals
+    say it; None when it is for it."""
+    least = least_screen(value)
+    if least is None or glass is not None and max(glass) >= least[0] and min(glass) >= least[1]:
+        return None
+    return "Needs a screen of %d x %d or larger" % least
 
 
 def unseeded(man):

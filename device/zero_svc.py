@@ -333,20 +333,17 @@ class Services:
 
     def _save_prefs(self, ns):
         import moy_docs
-        rows = self.prefs.rows(ns)      # (held: the view is its rows', and empty once they are collected)
         try:
-            moy_docs.save_prefs_file(ns, rows.file_view(), self.root)
+            moy_docs.save_prefs_rows(ns, self.prefs.rows(ns), self.root)
         except OSError as e:
             print("ZERO svc: the prefs of %s were not written:" % ns, e)
             return False
-        finally:
-            rows.file_end()
         return True
 
     def _save(self):
         import moy_docs
         try:
-            moy_docs.save_system_file(self.rows.file_view(), self.root)
+            moy_docs.save_system_rows(self.rows, self.root)
         except OSError as e:
             print("ZERO svc: the settings were not written:", e)
             return False
