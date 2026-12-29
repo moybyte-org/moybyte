@@ -45,6 +45,15 @@ px = py = 0.0                   # the place asked for last (kept here, so that
 look = 0                        # nothing is made anew for each), and the way
 
 
+ALL = CARS + PEOPLE + STROLLERS + 1 + PIGEONS
+XS = [0.0] * ALL                # where each stands in this picture: the cars
+YS = [0.0] * ALL                # first, then the people, then the pigeons,
+WAYS = [0] * ALL                # which way they look,
+HIGH = [0.0] * ALL              # and how high a pigeon flies: 0 on the ground
+MEN = CARS
+BIRDS = ALL - PIGEONS
+
+
 def _update(dt):
     global t
     t += int(dt * 1000)
@@ -95,16 +104,17 @@ def ring(far, turn):
     py = MID_Y + far * sin(turn)
 
 
-def tram(dx, dy):
+def tram():
     """It goes round for ever, and stops three times on the way."""
     now = t % 72000
-    lap, part = now // 24000, now % 24000
-    p = min(1.0, part / 19000)
-    p = p * p * (3 - 2 * p)
+    p = min(1.0, now % 24000 / 19000)
+    at = (now // 24000 + p * p * (3 - 2 * p)) * 85.333
     for i in range(CARS):
-        at = (lap + p) * 85.333 - i * 900 / RAILS
         ring(RAILS, at)
-        turned(CAR, int(at) + TILT + 64, px + dx, py + dy)
+        XS[i] = px
+        YS[i] = py
+        WAYS[i] = int(at) + TILT + 64
+        at -= 900 / RAILS
 
 
 def spot(who, nth):
@@ -140,7 +150,7 @@ def walk(i):
     ring(EDGE + 6 + 300 * p, BRIDGE)
 
 
-def flock(sun_x, sun_y, shade):
+def flock():
     """The pigeons peck about for a while, then fly a round and come down
     somewhere else."""
     now = t + 9000
@@ -150,40 +160,45 @@ def flock(sun_x, sun_y, shade):
     ring(70 + dice(nth + 1, 3, 60), 28 + dice(3, nth + 1, 72))
     nx, ny = px, py
     for i in range(PIGEONS):
-        if not shade:
-            coat = FEATHERS[i // 3]
-            if i % 3 == 0:
-                colours(coat[0], coat[1], STONE)
-        a = i * 2.4
-        far = 8 + dice(i, nth, 40)
-        x, y = hx + far * cos(a), hy + far * sin(a) * 0.8
+        k = BIRDS + i
         p = (now - 19000 - dice(i, 1, 1700)) / 11000
-        if p <= 0:
-            if not shade:
+        HIGH[k] = 0.0
+        if p < 1:
+            far = 8 + dice(i, nth, 40)
+            x = hx + far * cos(i * 2.4)
+            y = hy + far * sin(i * 2.4) * 0.8
+            if p <= 0:
                 step = (now + 700 * i) // 2300
-                turned(SITTING, dice(i, step, 256), x + dice(step, i, 6), y + dice(i, step + 9, 6))
-            continue
-        a += 1
+                XS[k] = x + dice(step, i, 6)
+                YS[k] = y + dice(i, step + 9, 6)
+                WAYS[k] = dice(i, step, 256)
+                continue
         far = 8 + dice(i, nth + 1, 40)
-        x1, y1 = nx + far * cos(a), ny + far * sin(a) * 0.8
+        x1 = nx + far * cos(i * 2.4 + 1)
+        y1 = ny + far * sin(i * 2.4 + 1) * 0.8
         if p >= 1:
-            if not shade:
-                turned(SITTING, dice(i, nth, 256), x1, y1)
+            XS[k] = x1
+            YS[k] = y1
+            WAYS[k] = dice(i, nth, 256)
             continue
         e = p * p * (3 - 2 * p)
         q = e * 9.425 + 1.2
         up = sin(e * 3.1416)
         wide = up * (1.0 if UPRIGHT else 0.9)
-        x += (x1 - x) * e + (cos(q) - 0.36) * 150 * wide + (dice(i, 7, 90) - 45) * up
-        y += (y1 - y) * e + (sin(q) - 0.93) * 84 * wide + (dice(7, i, 60) - 30) * up
-        way = heading(-sin(q) * 150, cos(q) * 84)
-        flap = (t // (45 if p < 0.2 or p > 0.85 else 80) + i) % 4
-        art = FLYING[flap if flap < 3 else 1]
-        if shade:
-            high = min(1.0, up * 1.6) * 90
-            turned(art, way, x + sun_x * high, y + sun_y * high)
-        else:
-            turned(art, way, x, y)
+        c, s = cos(q), sin(q)
+        XS[k] = x + (x1 - x) * e + (c - 0.36) * 150 * wide + (dice(i, 7, 90) - 45) * up
+        YS[k] = y + (y1 - y) * e + (s - 0.93) * 84 * wide + (dice(7, i, 60) - 30) * up
+        WAYS[k] = heading(-s * 150, c * 84)
+        HIGH[k] = max(0.01, min(1.0, up * 1.6) * 90)
+
+
+def pigeon(i, x, y):
+    k = BIRDS + i
+    if HIGH[k]:
+        flap = (t // 70 + i) % 4
+        turned(FLYING[flap if flap < 3 else 1], WAYS[k], x, y)
+    else:
+        turned(SITTING, WAYS[k], x, y)
 
 
 def smoke(k, hour):
@@ -219,27 +234,44 @@ def _draw():
     far = 0.62 + 0.4 * part * sqrt(sqrt(part))
     sun_x, sun_y = far * cos(turn * ROUND), far * sin(turn * ROUND)
     turn = int(turn)
-    colours(SHADE, SHADE, SHADE)
-    tram(sun_x * 10, sun_y * 10)
-    many = PEOPLE + STROLLERS + 1 if hour > 7 and hour < 22 else 3
-    if day:
-        for i in range(many):
-            walk(i)
-            turned(SHADOW, turn, px + sun_x * 6, py + sun_y * 6)
-    colours(RED, CREAM, STONE)
-    tram(0, 0)
+    birds = 6.3 < hour < 18
+    many = PEOPLE + STROLLERS + 1 if 7 < hour < 22 else 3
+    tram()
     for i in range(many):
+        walk(i)
+        XS[MEN + i] = px
+        YS[MEN + i] = py
+        WAYS[MEN + i] = look
+    # First every shade, then who throws it.
+    colours(SHADE, SHADE, SHADE)
+    for i in range(CARS):
+        turned(CAR, WAYS[i], XS[i] + sun_x * 10, YS[i] + sun_y * 10)
+    if day:
+        for i in range(MEN, MEN + many):
+            turned(SHADOW, turn, XS[i] + sun_x * 6, YS[i] + sun_y * 6)
+    colours(RED, CREAM, STONE)
+    for i in range(CARS):
+        turned(CAR, WAYS[i], XS[i], YS[i])
+    for i in range(MEN, MEN + many):
         coat = COATS[i % 5]
         pal(8, coat[0])
         pal(1, coat[1])
-        walk(i)
-        turned(MAN, look, px, py)
+        turned(MAN, WAYS[i], XS[i], YS[i])
     moybyte.depth()
     if hour < 10 or hour > 16:
         pal(6, CREAM if day else STONE)
         for k in range(len(CHIMNEYS)):
             smoke(k, hour)
-    if 6.3 < hour < 18:
-        colours(SHADE, SHADE, SHADE)
-        flock(sun_x, sun_y, True)
-        flock(0, 0, False)
+    if birds:
+        flock()
+        pal(1, SHADE)
+        pal(2, SHADE)
+        for i in range(PIGEONS):
+            high = HIGH[BIRDS + i]
+            if high:
+                pigeon(i, XS[BIRDS + i] + sun_x * high, YS[BIRDS + i] + sun_y * high)
+        for i in range(PIGEONS):
+            if i % 3 == 0:
+                pal(1, FEATHERS[i // 3][0])
+                pal(2, FEATHERS[i // 3][1])
+            pigeon(i, XS[BIRDS + i], YS[BIRDS + i])
