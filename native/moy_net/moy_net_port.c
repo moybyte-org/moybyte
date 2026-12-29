@@ -1020,7 +1020,7 @@ static uint32_t s_slot_off, s_slot_erased;
 static uint8_t s_slot_closed;
 
 int moy_slot_open(uint32_t size, uint32_t *cap) {
-    s_slot = esp_ota_get_next_update_partition(NULL);
+    s_slot = moy_slot_exists() ? esp_ota_get_next_update_partition(NULL) : NULL;
     s_slot_off = 0;
     s_slot_erased = 0;
     s_slot_closed = 0;
@@ -1139,6 +1139,15 @@ int moy_installer_speaks(void) {
 static const esp_partition_t *s_inst;
 static uint8_t *s_inst_head;
 static uint32_t s_inst_off, s_inst_erased;
+
+uint32_t moy_inst_room(void) {
+    const esp_partition_t *f = factory_part();
+    return f != NULL ? f->size : 0;
+}
+
+void *moy_inst_hold(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
+}
 
 int moy_inst_open(uint32_t size, uint32_t *cap) {
     moy_inst_abort();
@@ -1427,6 +1436,9 @@ static int s_open, s_closed;
 
 int moy_slot_open(uint32_t size, uint32_t *cap) {
     *cap = moy_slot_host_cap;
+    if (!moy_slot_exists()) {
+        return -ENODEV;
+    }
     moy_kfree(moy_slot_host_data);
     moy_slot_host_data = moy_kalloc(moy_slot_host_cap ? moy_slot_host_cap : 1, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     moy_slot_host_n = 0;
@@ -1503,8 +1515,17 @@ int moy_installer_speaks(void) {
 uint32_t moy_inst_host_cap = 1310720u;
 uint8_t *moy_inst_host_data;
 uint32_t moy_inst_host_n;
+int moy_inst_host_holds = 1;        // 0: no memory for an image held whole
 static uint8_t s_ih_head[4096];
 static int s_ih_open;
+
+uint32_t moy_inst_room(void) {
+    return moy_slot_exists() ? 0 : moy_inst_host_cap;
+}
+
+void *moy_inst_hold(size_t n) {
+    return moy_inst_host_holds ? moy_net_alloc(n) : NULL;
+}
 
 int moy_inst_open(uint32_t size, uint32_t *cap) {
     *cap = moy_slot_exists() ? 0 : moy_inst_host_cap;
@@ -1552,22 +1573,12 @@ int moy_inst_close(const char *speaks) {
     s_ih_open = 0;
     uint32_t head = moy_inst_host_n < sizeof(s_ih_head) ? moy_inst_host_n : sizeof(s_ih_head);
     memcpy(moy_inst_host_data, s_ih_head, head);
-    const uint8_t *d = moy_inst_host_data;
-    char version[33] = {0};
-    if (moy_inst_host_n >= 0x70) {
-        memcpy(version, d + 0x30, 32);
-    }
-    if (moy_inst_host_n < 0x70 || d[0] != 0xE9 || d[0x20] != 0x32 || d[0x21] != 0x54
-            || d[0x22] != 0xCD || d[0x23] != 0xAB
-            || strncmp((const char *)d + 0x50, "moy_installer", 32) != 0) {
+    int rc = moy_installer_says(moy_inst_host_data, moy_inst_host_n, speaks);
+    if (rc != 0) {
         memset(moy_inst_host_data, 0xff, head);
-        return -EINVAL;
+        return rc;
     }
-    if (strncmp(version, speaks, 32) != 0) {
-        memset(moy_inst_host_data, 0xff, head);
-        return -EBADMSG;
-    }
-    moy_installer_host = moy_installer_speaks_of(version);
+    moy_installer_host = moy_installer_speaks_of(speaks);
     return 0;
 }
 

@@ -108,6 +108,8 @@ ensure_dirs = moy_carts.ensure_dirs
 sweep_store = moy_carts.sweep_store
 bring_addon = moy_carts.bring_addon
 mark_setup = moy_carts.mark_setup
+settle_install = moy_carts.settle_install
+restore_left = moy_carts.restore_left
 embedded_floor = moy_carts.embedded_floor
 
 _index = Index()

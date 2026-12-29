@@ -624,6 +624,15 @@ int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
     return judge(text, n, CANON_INSTALLER, NULL, require_sig, keys, nkeys, why, why_cap);
 }
 
+int moy_installer_says(const uint8_t *image, size_t n, const char *speaks) {
+    static const uint8_t magic[4] = {0x32, 0x54, 0xCD, 0xAB};
+    if (n < 0x70 || image[0] != 0xE9 || memcmp(image + 0x20, magic, 4) != 0
+        || strncmp((const char *)image + 0x50, "moy_installer", 32) != 0) {
+        return -22;                     // EINVAL
+    }
+    return strncmp((const char *)image + 0x30, speaks, 32) == 0 ? 0 : -74;   // EBADMSG
+}
+
 int moy_installer_speaks_of(const char *version) {
     if (strncmp(version, "moyinst1", 8) != 0) {
         return 0;
@@ -1379,6 +1388,35 @@ int moy_httpc_header(int h, const char *name, char *out, size_t cap) {
     return -1;
 }
 
+void moy_httpc_etag(int h, char out[MOY_HTTPC_ETAG]) {
+    char v[MOY_HTTPC_ETAG];
+    int n = moy_httpc_header(h, "etag", v, sizeof(v));
+    out[0] = '\0';
+    if (n > 0 && n < MOY_HTTPC_ETAG - 1) {
+        snprintf(out, MOY_HTTPC_ETAG, "%s", strncmp(v, "W/", 2) == 0 ? v + 2 : v);
+    }
+}
+
+static int all_digits(const char **p, uint32_t *v) {
+    uint64_t x = 0;
+    const char *s = *p;
+    while (**p >= '0' && **p <= '9' && x <= 0xffffffffu) {
+        x = x * 10u + (uint32_t)(*(*p)++ - '0');
+    }
+    *v = (uint32_t)x;
+    return *p > s && x <= 0xffffffffu;
+}
+
+int moy_httpc_rest_of(int h, uint32_t from, uint32_t file) {
+    char v[64];
+    const char *p = v;
+    uint32_t a, b, n;
+    return moy_httpc_header(h, "content-range", v, sizeof(v)) > 0
+           && strncmp(p, "bytes ", 6) == 0 && (p += 6, all_digits(&p, &a)) && *p++ == '-'
+           && all_digits(&p, &b) && *p++ == '/' && all_digits(&p, &n) && *p == '\0'
+           && a == from && n == file && b == n - 1u;
+}
+
 void moy_httpc_close(int h) {
     client_t *c = client_at(h);
     if (c != NULL) {
@@ -1529,13 +1567,11 @@ typedef struct {
 } try_t;
 enum { TRY_RUNS, TRY_DONE, TRY_DROPPED };
 
-#define ETAG_MAX 72
-
 typedef struct {
     moy_ota_state_t st;
     int h;                          // the download's client handle, 0 when none
     char *url;                      // the image's, while its download is open
-    char etag[ETAG_MAX];            // its first answer's, "" for none
+    char etag[MOY_HTTPC_ETAG];            // its first answer's, "" for none
     uint32_t whole;                 // the served file's length, 0 where it was not said
     uint32_t have;                  // bytes in `buf` that wait for the sink
     uint32_t skip;                  // bytes of a whole file to read past
@@ -1544,6 +1580,8 @@ typedef struct {
     uint32_t due;                   // ...of its next try
     uint8_t tries, repeats;         // since the last new byte: tries, answers of 200
     try_t *again;                   // the try under way
+    uint8_t *hold;                  // the installer's image, whole before its partition is touched
+    uint32_t put;                   // ...of it, the bytes written since; 0 until it is judged
     moy_sha256_t sha;
     uint8_t want[32];
     uint8_t check_sha;
@@ -1640,6 +1678,8 @@ static void drop_sink(void) {
     if (s_u.st.sink == MOY_OTA_SINK_INSTALLER && s_u.st.phase == MOY_OTA_FETCHING) {
         moy_inst_abort();
     }
+    moy_net_free(s_u.hold);
+    s_u.hold = NULL;
     s_u.carry_n = 0;
 }
 
@@ -1709,6 +1749,21 @@ void moy_ota_trust(const moy_ota_key_t *keys, int n) {
     }
 }
 
+// Whether the manifest brings an installer this board can write into a
+// partition that holds none (THE INSTALLER'S UPDATE): it judges, and it fits.
+static int installer_comes(const char *text, size_t n, int require_sig) {
+    char why[64];
+    const char *te = text + n, *o = moy_json_ws(text, te), *oe = moy_json_value(o, te, 0);
+    const char *v, *ve;
+    int64_t size = 0;
+    return moy_inst_room() != 0
+           && moy_ota_judge_installer(text, n, require_sig, s_trust, s_ntrust, why,
+                                      sizeof(why)) == MOY_OTA_OK
+           && oe != NULL && moy_json_get(o, oe, "installer", &v, &ve)
+           && moy_json_kind(v, ve) == MOY_JSON_OBJ && moy_json_get(v, ve, "size", &v, &ve)
+           && moy_json_int(v, ve, &size) && size > 0 && size <= (int64_t)moy_inst_room();
+}
+
 int moy_ota_check(const char *url, const char *board, int require_sig,
                   char **text, size_t *n) {
     if (!ota_ready()) {
@@ -1741,21 +1796,11 @@ int moy_ota_check(const char *url, const char *board, int require_sig,
     }
     char running[MOY_OTA_LAYOUT_HEX + 1];
     int needs = moy_ota_needs(body, got, moy_ota_layout(running) == 0 ? running : NULL,
-                              moy_slot_exists() || moy_installer_speaks() != 0);
+                              moy_slot_exists() || moy_installer_speaks() != 0
+                              || installer_comes(body, got, require_sig));
     *text = body;
     *n = got;
     return needs;
-}
-
-// An answer's ETag, a weak one's mark left off (a cache may weaken it): "" for
-// none, or one too long to compare whole.
-static void etag_of(int h, char out[ETAG_MAX]) {
-    char v[ETAG_MAX];
-    int n = moy_httpc_header(h, "etag", v, sizeof(v));
-    out[0] = '\0';
-    if (n > 0 && n < ETAG_MAX - 1) {
-        snprintf(out, ETAG_MAX, "%s", strncmp(v, "W/", 2) == 0 ? v + 2 : v);
-    }
 }
 
 int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
@@ -1805,7 +1850,7 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
         return fail("no memory");
     }
     memcpy(s_u.url, url, un);
-    etag_of(h, s_u.etag);
+    moy_httpc_etag(h, s_u.etag);
     s_u.whole = clen;
     s_u.have = s_u.skip = 0;
     s_u.tries = s_u.repeats = 0;
@@ -1814,9 +1859,18 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
     s_u.st.total = s_u.st.dl_total;
     if (sink == MOY_OTA_SINK_SLOT || sink == MOY_OTA_SINK_INSTALLER) {
         uint32_t cap = 0;
-        int inst = sink == MOY_OTA_SINK_INSTALLER;
-        int rc = inst ? moy_inst_open(s_u.st.dl_total, &cap)
+        int inst = sink == MOY_OTA_SINK_INSTALLER, rc = 0;
+        s_u.put = 0;
+        if (inst && s_u.check_sha && s_u.st.dl_total != 0
+            && s_u.st.dl_total <= moy_inst_room()) {
+            s_u.hold = moy_inst_hold(s_u.st.dl_total);
+        }
+        if (s_u.hold != NULL) {
+            cap = moy_inst_room();
+        } else {
+            rc = inst ? moy_inst_open(s_u.st.dl_total, &cap)
                       : moy_slot_open(s_u.st.dl_total, &cap);
+        }
         if (rc == -27 || (rc == 0 && s_u.st.dl_total > cap)) {
             if (rc == 0) {
                 if (inst) {
@@ -1913,8 +1967,13 @@ static int sink_put(const uint8_t *p, size_t n) {
         if (s_u.first && n > 0 && p[0] != 0xE9) {
             return fail("not an app image");
         }
-        int rc = s_u.st.sink == MOY_OTA_SINK_INSTALLER ? moy_inst_write(p, n)
-                                                        : moy_slot_write(p, n);
+        int rc = 0;
+        if (s_u.hold != NULL) {
+            memcpy(s_u.hold + s_u.st.dl_done, p, n);
+        } else {
+            rc = s_u.st.sink == MOY_OTA_SINK_INSTALLER ? moy_inst_write(p, n)
+                                                       : moy_slot_write(p, n);
+        }
         if (rc != 0) {
             return sink_fail(rc);
         }
@@ -1944,28 +2003,6 @@ static void lost(void) {
     s_u.due = moy_net_ms() + wait;
 }
 
-static int all_digits(const char **p, uint32_t *v) {
-    uint64_t x = 0;
-    const char *s = *p;
-    while (**p >= '0' && **p <= '9' && x <= 0xffffffffu) {
-        x = x * 10u + (uint32_t)(*(*p)++ - '0');
-    }
-    *v = (uint32_t)x;
-    return *p > s && x <= 0xffffffffu;
-}
-
-// Whether the 206 on `h` is the file's bytes from `from` to its end:
-// `bytes <from>-<last>/<length>`.
-static int rest_of_it(int h, uint32_t from, uint32_t file) {
-    char v[64];
-    const char *p = v;
-    uint32_t a, b, n;
-    return moy_httpc_header(h, "content-range", v, sizeof(v)) > 0
-           && strncmp(p, "bytes ", 6) == 0 && (p += 6, all_digits(&p, &a)) && *p++ == '-'
-           && all_digits(&p, &b) && *p++ == '/' && all_digits(&p, &n) && *p == '\0'
-           && a == from && n == file && b == n - 1u;
-}
-
 // The answer to a try from byte `from`, taken: 1 for one the download goes on
 // from, 0 for one worth another try, -1 with the reason.
 static int take_answer(int h, int status, uint32_t clen, uint32_t from) {
@@ -1979,12 +2016,12 @@ static int take_answer(int h, int status, uint32_t clen, uint32_t from) {
     if (status != 206 && status != 200) {
         return fail("http %d", status);
     }
-    char tag[ETAG_MAX];
-    etag_of(h, tag);
+    char tag[MOY_HTTPC_ETAG];
+    moy_httpc_etag(h, tag);
     uint32_t file = s_u.whole ? s_u.whole : s_u.st.dl_total;
     int same = tag[0] != '\0' && s_u.etag[0] != '\0' ? strcmp(tag, s_u.etag) == 0
                                                      : s_u.check_sha;
-    if (!same || (status == 206 ? !rest_of_it(h, from, file) : clen != file)) {
+    if (!same || (status == 206 ? !moy_httpc_rest_of(h, from, file) : clen != file)) {
         return fail("The update changed. Check again.");
     }
     if (status == 200 && ++s_u.repeats > MOY_OTA_WHOLE) {
@@ -2104,6 +2141,54 @@ static int gather(uint32_t want, int *err) {
     return s_u.have >= want;
 }
 
+// The digest over all that came: 0, or -1 with the reason.
+static int digest(void) {
+    uint8_t got[32];
+    moy_sha256_final(&s_u.sha, got);
+    return memcmp(got, s_u.want, 32) == 0 ? 0 : fail("sha256 mismatch");
+}
+
+// The held installer (moy_ota.h, THE INSTALLER'S UPDATE): all of it judged,
+// then written a buffer a step. 1 while more remains, 0 once it is all
+// written, -1 with the reason.
+static int put_held(void) {
+    int rc;
+    if (s_u.put == 0) {
+        conn_close();
+        rc = digest();
+        if (rc == 0) {
+            rc = moy_installer_says(s_u.hold, s_u.st.dl_total, s_u.speaks);
+            if (rc != 0) {
+                fail("installer refused (errno %d)", -rc);
+            }
+        }
+        if (rc != 0) {
+            return dl_failed();
+        }
+        uint32_t cap;
+        rc = moy_inst_open(s_u.st.dl_total, &cap);
+        if (rc != 0) {
+            sink_fail(rc);
+            return dl_failed();
+        }
+    }
+    uint32_t n = s_u.st.dl_total - s_u.put;
+    n = n < DL_BUF ? n : DL_BUF;
+    rc = moy_inst_write(s_u.hold + s_u.put, n);
+    if (rc != 0) {
+        sink_fail(rc);
+        return dl_failed();
+    }
+    s_u.put += n;
+    if (s_u.put < s_u.st.dl_total) {
+        return 1;
+    }
+    moy_net_free(s_u.hold);
+    s_u.hold = NULL;
+    s_u.check_sha = 0;              // done above
+    return 0;
+}
+
 int moy_ota_dl_step(uint32_t max) {
     if (!ota_ready()) {
         return -1;
@@ -2121,7 +2206,7 @@ int moy_ota_dl_step(uint32_t max) {
         uint32_t left = s_u.st.dl_done < s_u.st.dl_total
                         ? s_u.st.dl_total - s_u.st.dl_done : 0;
         if (left == 0) {
-            return 0;
+            return s_u.hold != NULL ? put_held() : 0;
         }
         if (max > left) {
             max = left;
@@ -2175,15 +2260,12 @@ int moy_ota_dl_finish(void) {
         fail("c6 write refused");
         return dl_failed();
     }
-    if (s_u.st.dl_total && s_u.st.dl_done != s_u.st.dl_total) {
+    if ((s_u.st.dl_total && s_u.st.dl_done != s_u.st.dl_total) || s_u.hold != NULL) {
         fail("size %u/%u", (unsigned)s_u.st.dl_done, (unsigned)s_u.st.dl_total);
         return dl_failed();
     }
     if (s_u.check_sha) {
-        uint8_t got[32];
-        moy_sha256_final(&s_u.sha, got);
-        if (memcmp(got, s_u.want, 32) != 0) {
-            fail("sha256 mismatch");
+        if (digest() != 0) {
             return dl_failed();
         }
     }

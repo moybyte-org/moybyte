@@ -206,6 +206,13 @@ int moy_httpc_read_now(int h, void *buf, size_t n);
 // into `out`, trimmed and NUL-ended: its length (cut to cap - 1), or -1 when
 // the head has none.
 int moy_httpc_header(int h, const char *name, char *out, size_t cap);
+// Its ETag, a weak one's mark left off (a cache may weaken it): "" for none, or
+// one too long to compare whole.
+#define MOY_HTTPC_ETAG 72
+void moy_httpc_etag(int h, char out[MOY_HTTPC_ETAG]);
+// Whether a 206 is the bytes from `from` to the end of a file of `file` bytes
+// (`Content-Range: bytes <from>-<last>/<file>`).
+int moy_httpc_rest_of(int h, uint32_t from, uint32_t file);
 void moy_httpc_close(int h);
 // The bytes handle `h`'s head buffer holds (0 for a handle that is not open).
 size_t moy_httpc_head_room(int h);
@@ -487,6 +494,9 @@ int moy_table_read(uint32_t at, void *p, size_t n);
 int moy_installer_speaks(void);
 // What an installer whose version string is `version` reads: the same bits.
 int moy_installer_speaks_of(const char *version);
+// Whether an image's bytes are an installer's whose version string is
+// `speaks`: 0, -EINVAL for no installer, -EBADMSG for another version.
+int moy_installer_says(const uint8_t *image, size_t n, const char *speaks);
 int moy_installer_boot(const char *manifest, size_t n);
 void moy_installer_forget(void);
 
@@ -497,17 +507,27 @@ void moy_installer_forget(void);
 // where the partition does not hold it (moy_installer_current), and before a
 // C6 image whose ESP-Hosted major only the new installer speaks
 // (device/moy_ota_c6.py). The write has nothing beneath it -- the bootloader
-// falls back to this partition alone -- so its order keeps a cut or a bad
-// image from ever looking like an installer: the first sector (the image's
-// header and its version string) is erased at open, the rest written as it
-// streams, and the first sector written last, after the size and SHA-256
-// checked; then the partition is esp_image_verify'd and its version string
-// compared with `speaks`, and either failing erases the first sector again.
-// A partition with no first sector speaks nothing (moy_installer_speaks 0),
-// so the OS never restarts into it and offers an update as a cable install.
+// falls back to this partition alone. So the image is held whole in PSRAM
+// (moy_inst_hold) and its digest, its header and its version string checked
+// before the partition is touched: a download that breaks, is refused or is
+// cancelled leaves the installer that was there. Only where the memory does
+// not hold it is it written as it streams. The write's order keeps a cut or a
+// bad image from ever looking like an installer: the first sector (the
+// image's header and its version string) is erased at open and written last,
+// after the size and SHA-256 checked; then the partition is
+// esp_image_verify'd and its version string compared with `speaks`, and
+// either failing erases the first sector again.
+//   A partition with no first sector speaks nothing (moy_installer_speaks 0),
+// so the OS never restarts into it. The next check mends it: a manifest whose
+// `installer` block judges and fits the partition is offered over the air, and
+// its installer is written before anything else; one with none is a cable
+// install.
+//   room: the partition's size, 0 where the board has none (a second slot).
 // open: 0 and the partition's size, -ENODEV where the board has none (a
 // second slot); write: the next bytes; close: the order's end, 0 or -errno;
 // abort: a write dropped (its first sector stays erased).
+uint32_t moy_inst_room(void);
+void *moy_inst_hold(size_t n);       // PSRAM for an image, or NULL
 int moy_inst_open(uint32_t size, uint32_t *cap);
 int moy_inst_write(const void *p, size_t n);
 int moy_inst_close(const char *speaks);

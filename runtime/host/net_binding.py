@@ -826,6 +826,12 @@ def _installer(speaks):
         (ctypes.c_char * 8192).in_dll(d, "moy_installer_host_want")), n).decode("utf-8")
 
 
+def _inst_holds(on):
+    """Whether the host has the memory to hold an installer's image whole
+    before its partition is touched (moy_net_port.c's moy_inst_hold)."""
+    ctypes.c_int.in_dll(_lib(), "moy_inst_host_holds").value = 1 if on else 0
+
+
 def _inst_part(cap=None):
     """The host's installer partition: its bytes as the OS last wrote them
     (b"" when it never did); `cap` sets its size (0: the board has none) and

@@ -381,6 +381,14 @@ def test_a_store_full_at_boot_is_the_full_stores_notice(tmp_path):
     assert len(console_notices.SEED_FULL_TITLE) <= 26 and not ws.confirm.open
 
 
+def test_a_restore_that_stopped_is_said_at_the_start(tmp_path):
+    ws = build_ws(tmp_path)
+    assert ws.notices.restore_left(False) is False and ws.notice_up is None
+    assert ws.notices.restore_left(True)
+    title, line, kind = ws.notice_up
+    assert kind == "warn" and len(title) <= 26 and len(line) <= 33 and "Settings, Backups" in line
+
+
 def test_the_card_errors_name_what_the_user_must_know():
     """The facts the words keep (docs/os_voice_v1.md §5, a dead end): what
     happened, that the console is on its own memory and the carts are still

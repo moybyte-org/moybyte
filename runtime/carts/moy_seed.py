@@ -949,6 +949,32 @@ def bring_addon(src, root, want=None):
     return True
 
 
+def settle_install(root):
+    """What a cut left aside in `install/` (moy_store.adopt's `.old`), a rename
+    each: back where its place is empty, else a `.gone`, since half an old copy
+    must never come back. Before the boot's scan, so no game is off the shelf
+    until Get Carts next opens; the rest is cart_index.recover_steps'."""
+    import os
+    stage = _sibling_path(root, "install")
+    have = _listing(stage) or ()
+    for n in have:
+        if n.endswith(".old"):
+            place, gone = cart_path(root, n[:-4]), n[:-4] + ".gone"
+            if _gone(place):
+                os.rename(stage + "/" + n, place)
+            elif gone not in have:
+                os.rename(stage + "/" + n, stage + "/" + gone)
+
+
+def restore_left(root):
+    """Whether a restore that stopped midway waits for its person
+    (backup_job.stopped)."""
+    if not _exists(_sibling_path(root, "restore.json")):
+        return False
+    import backup_job
+    return backup_job.stopped(root) is not None
+
+
 def keep_record(root, folders):
     """The shelf's record (installed.json, native/moy_store/moy_shelf.h) held
     to the cart folders: an entry whose folder is not among `folders` (the

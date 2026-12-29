@@ -314,6 +314,29 @@ def test_one_that_comes_back_is_asked_about_on_the_console_and_nowhere_else(ws, 
     assert _s(ws, "said") == "Restored." and _main(ws, "me.game.moy") == "x = 1"
 
 
+@pytest.mark.parametrize("when", ["asked", "restoring"])
+def test_the_network_gone_after_it_came_is_nothing_to_the_restore(ws, host, monkeypatch, when):
+    """The archive is on the console by then, and so is the question."""
+    import backups_ui
+    raw, _doc = _take(host, _look(host))
+    (Path(ws.carts_root) / "me.game.moy" / "main.py").write_text("x = 2")
+    ws.carts.rescan()
+    _send(host, raw)
+    _until(ws, "found")
+    if when == "asked":
+        host._stopped()
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 0)
+    _press(ws, "all_of_it")
+    for _ in range(5):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert _s(ws, "view") == "busy"
+    if when == "restoring":
+        host._stopped()
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored." and _main(ws, "me.game.moy") == "x = 1"
+
+
 def test_one_a_browser_changed_is_a_file_from_anybody(ws, host):
     raw = bytearray(_take(host, _look(host))[0])
     with zipfile.ZipFile(io.BytesIO(bytes(raw))) as z:
