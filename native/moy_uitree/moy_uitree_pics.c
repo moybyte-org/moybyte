@@ -24,7 +24,7 @@
 
 #define DRAW_W_MAX 1024u        // the largest drawing a tile reads: the desk boards' (paint_doc.py)
 #define DRAW_H_MAX 600u
-#define STEP_WORK (512u * 1024u)    // a step's share of a drawing (moy_img.h's work): about 10 ms on a board
+#define STEP_WORK (512u * 1024u)    // a step's share of a drawing (moy_img.h's work): about 20 ms on a P4
 
 enum { F_NONE = 0, F_COVER, F_LAYER, F_CLEAR, F_BMP, F_LENT, F_SHAPES };
 
