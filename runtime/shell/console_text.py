@@ -102,6 +102,7 @@ class Text:
         from theme_editor import ThemeDoc
         doc = ThemeDoc(ws, made)
         ws.editor_app.open_theme(doc, ws.wm.top_kind())
+        doc.ask()
         return True
 
     def open_map(self):

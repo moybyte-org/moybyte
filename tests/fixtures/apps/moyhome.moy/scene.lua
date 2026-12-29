@@ -15,7 +15,8 @@
 -- on the scene's own size: a colour a name of the palettes, or two, the upper and the lower; the
 -- kinds of KINDS, a circle of more than three numbers being as many circles, and "trees", slender
 -- ones by their middles and half their sizes, each of the colour, the same with a "d" behind it for
--- its shaded side, and "trunk"; and in `more`, which may be left out, `a` how solid it is and `room` the place on
+-- its shaded side, and "trunk", and "window", a rectangle of `pane` over `window` in a frame of the
+-- colour, with a cross and a sill, whose light alone is the room's; and in `more`, which may be left out, `a` how solid it is and `room` the place on
 -- Home of the room whose light it shows. By night a room that is dark has the colour `off`
 -- ("unlit" where it names none, and false for a shape that is only there with the light), and one
 -- without a lamp goes dark now and then.
@@ -114,7 +115,7 @@ local function plain(c)
     return self
 end
 
-local GUSTS = 3                     -- how many parts what falls has over the house
+local GUSTS = 3                     -- how many parts what falls has over the house; a downpour's are half as high
 local BOLT_STAYS = 60               -- the steps until the lightning stands at its other place
 local STEP_PX = 0.75                -- how far the clouds go in a step, together
 local STAR, ROOM = 7, 75            -- the steps from one star to the next, and from one window to the next
@@ -160,6 +161,17 @@ function Scene(look)
                         one(c .. "d", "ellipse", x, y, rx, ry)
                         one(c, "ellipse", x - rx * 0.22, y + 1, rx * 0.72, ry - 3)
                     end
+                elseif k == "window" then           -- its light, and round it a frame, a cross and a sill
+                    local x, y, w, h = table.unpack(sh, 3)
+                    local lit = more.room
+                    more.room = nil
+                    one(c, "rrect", x - 1.6, y - 1.6, w + 3.2, h + 3.2, 0.5)
+                    more.room, off = lit, { "unlit", "sky" }
+                    one({ "pane", "window" }, "rrect", x, y, w, h, 0)
+                    more.room, off = nil, nil
+                    one(c, "rrect", x + w / 2 - 0.7, y, 1.4, h, 0)
+                    one(c, "rrect", x, y + h * 0.42, w, 1.4, 0)
+                    one(c, "rrect", x - 3, y + h + 1, w + 6, 2.4, 0.5)
                 elseif k == "circle" then
                     for i = 3, #sh, 3 do one(c, k, table.unpack(sh, i, i + 2)) end
                 else
@@ -377,20 +389,21 @@ function Scene(look)
             if falls == "rain" then streaks(R, 8, x1, 26, 26, 0.12, 1.6, 0.75, "wide", y0, 500)
             elseif falls == "pour" then
                 streaks(R, 30, x1, 30, 130, 0.42, 1.8, 0.24, "wide", y0, 570)
-                if clear.right then streaks(R, WORDS + 40, W0 + 60, 18, 150, 0.42, 2.2, 0.32, "right", 180, 590) end
-            elseif falls == "snow" then flakes(R, 8, x1, 46, 0.8, "wide", y0, 500, 0)
+                if clear.right then streaks(R, WORDS + 40, W0 + 60, 24, 150, 0.42, 2.4, 0.4, "right", 180, 590) end
+            elseif falls == "snow" then flakes(R, 8, x1, 40, 0.8, "wide", y0, 500, 0)
             elseif falls == "sleet" then
                 flakes(R, 8, x1, 10, 1, "wide", y0, 500, 0)
                 streaks(R, 8, x1, 24, 44, 0.24, 1.8, 0.7, "wide", y0, 500)
             else flakes(R, 8, x1, 26, 0.9, "wide", y0, 540, 0) end
-            for i = 1, clear.right and GUSTS or 0 do
-                local wide = (W0 - WORDS) / GUSTS
+            local gusts = falls == "pour" and 4 or GUSTS
+            for i = 1, clear.right and gusts or 0 do
+                local wide = (W0 - WORDS) / gusts
                 local xa, xb = WORDS + (i - 1) * wide + (i == 1 and 24 or 4), WORDS + i * wide - 4
                 alive(falling, function()
                     local way = blown[i] or i
                     local flies, anew = PEN.dice(i * 97), PEN.dice(i * 97 + way * 131)      -- the same flakes, further; streaks are others
                     if falls == "rain" then streaks(anew, xa, xb, 8, 28, 0.12, 1.7, 0.8, "right", 210, 560)
-                    elseif falls == "pour" then streaks(anew, xa + 30, xb + 30, 6, 170, 0.42, 3.6, 0.6, "right", 180, 590)
+                    elseif falls == "pour" then streaks(anew, xa + 30, xb + 30, 5, 130, 0.42, 3.6, 0.6, "right", i % 2 * 160 + 190, i % 2 * 160 + 420)
                     elseif falls == "snow" then flakes(flies, xa, xb, 16, 1.15, "right", 150, 560, way)
                     elseif falls == "sleet" then
                         flakes(flies, xa, xb, 4, 1.1, "right", 150, 560, way)

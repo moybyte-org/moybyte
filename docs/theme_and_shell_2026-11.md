@@ -1237,8 +1237,9 @@ mode switch; an accent change keeps it, `Wallpaper._draw_backdrop`): the
 desk draws `backdrop.desk`, the home and the handheld's every screen
 `backdrop.home`.
 
-A picture is at most 1024x600, the desk boards' drawing and wallpaper size
-(owner, 2026-10-21), and is read from its file a row at a time straight into
+A picture is at most 1024x640, or as large as the glass it is drawn on where
+that is larger: its size is read from the file's first bytes, before memory is
+taken for it. It is read from its file a row at a time straight into
 one screen-sized buffer, cropped about its centre to the glass's aspect and
 sampled nearest as it comes: no raster of the picture and no copy of its file
 (`Wallpaper._read_picture`, `native/moy_store/moy_img.h`'s streamed reader).
@@ -2317,7 +2318,12 @@ edited through Appearance's Edit theme…, the Editor's theme mode
 (`docs/history/look_2026-10.md` step 33). A text left there that no theme can
 be is kept as `theme.draft` beside `theme.json`, which stays the last good one
 and in use; the next Edit theme… opens the draft, a good save or an empty text
-ends it, and it never leaves the console.
+ends it. Its first line is the checksum of the theme.json it began from: where
+that is another now (an accent picked since), the console asks which of the two
+goes on, and writes nothing over the theme before the answer. NAME… takes the
+draft along, and the next Edit theme… on the named theme opens it in the copy
+it makes. It goes into the person's backup and stays in a browser's own store,
+as the journal does, and never to a page of a console or into a package.
 
 **Precedence, in one function.** `Appearance.layout()` (`runtime/shell/appearance.py`,
 `ws.look`) resolves the picked package's `bars` if the row is set and

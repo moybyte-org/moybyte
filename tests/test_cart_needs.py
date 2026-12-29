@@ -323,3 +323,74 @@ def test_two_paddles_follows_a_finger_on_each_half(tmp_path):
     assert right and min(right) <= 20 <= max(right), right
     _fingers(ws)
     _frames(ws, drv)
+
+
+# -- a cart for a large screen -----------------------------------------------------
+
+P4S = ((1024, 600), (600, 1024), (800, 1280), (1280, 800))      # p4, guition_p4, elecrow_p4, either way up
+SMALL = ((480, 320), (320, 480), (320, 240), (800, 480), None)
+FOR_LARGE = "Needs a screen of 1024 x 600 or larger"
+LARGE = ("emerald_gorge", "firefly_meadow", "harbour_town", "hour_town")
+
+
+def test_the_least_screen_holds_either_way_up():
+    why = moy_store_base.screen_why
+    assert [why([1024, 600], g) for g in P4S] == [None] * 4
+    assert [why([600, 1024], g) for g in P4S] == [None] * 4
+    assert [why([1024, 600], g) for g in SMALL] == [FOR_LARGE] * len(SMALL)
+    for none in (None, [], [1024], "1024x600", [1024, "600"], [0, 600], [True, 600]):
+        assert why(none, (320, 240)) is None, none
+
+
+def test_the_index_says_which_screen_the_moving_wallpapers_are_for(tmp_path):
+    """...and at an API level no console before them has, so one that does not
+    know the field lists them as needing an update and gets none of them."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import web_pack
+    (tmp_path / web_pack.LICENCE_NAME).write_text("licence")
+    for name in LARGE:
+        e = web_pack.seed_entry(str(ROOT / "system_carts" / ("moybyte.%s.moy" % name)), str(tmp_path))
+        assert e["moybyte"]["screen"] == [1024, 600] and e["moybyte"]["api"] == 30, name
+        assert ci.small_why(e, (320, 480)) == FOR_LARGE and ci.small_why(e, (800, 1280)) is None
+        assert ci.listing(e)["moybyte"] == {"api": 30, "screen": [1024, 600]}, "the page's list says so too"
+
+
+def test_an_install_from_anywhere_is_refused_in_words(tmp_path):
+    from test_pkg import Inst
+    e = {"id": "a.big", "name": "Big", "version": 1, "folder": "a.big.moy", "runtime": "lua",
+         "moybyte": {"screen": [1024, 600]}}
+    man = {"id": "a.big", "title": "Big", "runtime": "lua", "moybyte": {"screen": [1024, 600]}}
+    small, large = Inst(str(tmp_path), screen=(320, 240)), Inst(str(tmp_path))
+    assert pkg.blocker(small, e, None, None, True) == FOR_LARGE + "."
+    assert pkg.blocker(large, e, None, None, True) is None
+    with pytest.raises(ci.InstallError) as said:
+        pkg.manifest_check(small, man, "a.big.moy", ())
+    assert said.value.text == FOR_LARGE + "."
+    pkg.manifest_check(large, man, "a.big.moy", ())
+
+
+def _large(root, title="Big Sky", type="wallpaper"):
+    d = root / "me.big_sky.moy"
+    d.mkdir(parents=True)
+    (d / "manifest.json").write_text(json.dumps(
+        {"title": title, "main": "main.py", "moybyte": {"type": type, "screen": [1024, 600]}}))
+    (d / "main.py").write_text("def _draw():\n    cls(3)\n")
+
+
+@pytest.mark.parametrize("glass", [g for g in P4S + SMALL if g])
+def test_appearance_lists_it_where_the_screen_is_large_enough(tmp_path, glass):
+    from ws_helpers import build_ws
+    _large(tmp_path / "carts")
+    ws = build_ws(tmp_path, sys_size=glass)
+    wide = glass in P4S
+    assert ("me.big_sky" in ws.look.wallpaper_options()) == wide
+    ws.look.select_wallpaper("me.big_sky", persist=False)
+    assert (ws.look.wallpaper_id == "me.big_sky") == wide
+
+
+def test_a_game_for_a_larger_screen_says_so_and_does_not_start(tmp_path):
+    _large(tmp_path / "carts", type="game")
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(320, 240))
+    open_cart(ws, "Big Sky")
+    assert ws.run.player.notice_title == FOR_LARGE + "."
+    assert ws.run.player.update is None and ws.run.player.draw is None

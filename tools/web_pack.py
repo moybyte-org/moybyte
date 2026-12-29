@@ -105,7 +105,7 @@ import board_config  # noqa: E402
 import gen_device_carts  # noqa: E402
 import gen_web_blob as gwb  # noqa: E402
 from runtime.carts.cart_index import INDEX_LIMIT  # noqa: E402
-from runtime.moy_store_base import API_LEVEL, api_above  # noqa: E402
+from runtime.moy_store_base import API_LEVEL, api_above, vendor  # noqa: E402
 from tools import api_level, wasm_module  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -443,6 +443,8 @@ def seed_entry(src, folder, core=(), modules=None):
     for key in LISTING:
         if man.get(key):
             entry[key] = man[key]
+    if "screen" in vendor(man):             # ...and leaves out what is not for its screen
+        entry["moybyte"]["screen"] = vendor(man)["screen"]
     if isinstance(man.get("needs"), dict):
         entry["needs"] = man["needs"]       # Get Carts decides without the cart (needs_why)
     cover = files.get("cover.png")

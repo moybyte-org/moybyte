@@ -218,6 +218,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
+| `screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one is not offered it in Get Carts, its Appearance does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
 | `graduated` | written by the Editor when blocks become code; never by hand | `runtime/editors/blocks.py` |
 | `editor` | `"junior"`: the Editor opens the cart in Editor Junior; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again; a cart that opens read-only opens in the full Editor | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
 | `junior` | Editor Junior's field: the hero (the thing the player steers), the first open's card picture and the cart's challenges, a level each, which pick Moy's hints and earn the stars | `docs/junior_learning_2026-12.md` §8.3 |

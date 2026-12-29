@@ -123,7 +123,7 @@ NATIVE = {
                        "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                        "moy_spine", "moy_kernel", "moy_play", "moy_glass", "moy_input",
                        "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_world", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
-                       "moy_usbdisk", "moy_usb", "moy_pages"},
+                       "moy_usbdisk", "moy_usb", "moy_pages", "moy_exec"},
     # The P4 has no banded flush to feed -- DPI scans PSRAM continuously -- so
     # it denies moy_flush; moy_audio drives its ES8311 (#82). moy_sd brings its TF card up on
     # SDMMC slot 0 under the store's card volume.
@@ -155,7 +155,7 @@ NATIVE = {
                    "moy_flush", "moy_axs", "moy_prof", "moy_wasm", "moy_elf", "moy_serial",
                    "moy_png", "moy_index", "moy_store", "moy_spine", "moy_kernel", "moy_play",
                    "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_world",
-                   "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_pages"},
+                   "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_pages", "moy_exec"},
     # The Zero is HEADLESS (#41): no panel, no touch, no frame loop, no carts
     # running on it. Besides the store, the kernel's entry (a serial-only
     # floor), moy_net, the links its webhost serves, and the terminal over SSH

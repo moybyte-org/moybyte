@@ -1212,9 +1212,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         out = []
         owed = {}
         flying = {cart["cover"]["sha256"]: True for cart, _job in self._jobs}
+        glass = self._inst.screen()
         for c in carts:
             ref = c.get("cover")
-            if ref is None or c["folder"] in self._here:
+            if ref is None or c["folder"] in self._here or _ci.small_why(c, glass) is not None:
                 continue
             sha = ref["sha256"]
             if sha in owed or sha in flying:
@@ -1342,11 +1343,14 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                     free = inst.op(inst.free)
             rows = []
             t = _ticks_ms()
+            glass = inst.screen()
             for c in carts:                 # a store op a cart
                 if budget_ms is not None and _ticks_diff(_ticks_ms(), t) >= budget_ms:
                     yield
                     t = _ticks_ms()
-                rows.append(inst.op(lambda: _row(c, rec)))
+                row = inst.op(lambda: _row(c, rec))
+                if row["state"] != "get" or _ci.small_why(c, glass) is None:
+                    rows.append(row)        # (one for a larger screen is nothing to get)
             if budget_ms is not None:
                 yield                       # the fits, a frame of their own
         except Exception as exc:  # noqa: BLE001 -- an unreadable store lists everything as GET

@@ -12,6 +12,7 @@
     "system": true,
     "order": 45,
     "seed": false,
+    "screen": [1024, 600],
     "permissions": [
       "graphics"
     ],
