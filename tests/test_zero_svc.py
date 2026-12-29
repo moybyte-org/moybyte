@@ -280,6 +280,35 @@ def test_the_manifest_asks_and_the_person_decides(carts):
     assert host.policy("moymesh", m) == zero_svc.NEVER
 
 
+def test_what_waits_starts_as_it_is_then(carts, monkeypatch):
+    """The wait may be half an hour: a policy set to `never` ends it, and an app updated meanwhile
+    starts under the manifest it has now, never the permissions of the one before."""
+    _install(carts)
+    host = zero_svc.Services(carts)
+    now = [0]
+    monkeypatch.setattr(zero_svc, "_ticks", lambda: now[0])
+    host.set_policy("moymesh", zero_svc.ON_CRASH)
+    host.set_policy("moymesh", zero_svc.ALWAYS)
+    host.boot()
+    _crash(host)
+    host.set_policy("moymesh", zero_svc.NEVER)
+    assert host.pending == {}
+    host.set_policy("moymesh", zero_svc.ALWAYS)
+    host.start_by_hand("moymesh")
+    _crash(host)
+    folder = host.pending["moymesh"][1]
+    with open(folder + "/manifest.json") as f:
+        m = json.load(f)
+    m["moybyte"]["permissions"] = ["prefs"]
+    with open(folder + "/manifest.json", "w") as f:
+        json.dump(m, f)
+    got, start = [], host.start
+    monkeypatch.setattr(host, "start", lambda app_id, folder, m: got.append(m) or start(app_id, folder, m))
+    now[0] = 1000
+    host.turn()
+    assert [m["moybyte"]["permissions"] for m in got] == [["prefs"]]
+
+
 def test_an_asked_stop_does_not_restart(carts):
     _install(carts)
     host = zero_svc.Services(carts)

@@ -272,6 +272,55 @@ def test_a_start_that_is_refused_waits_its_next_turn(sched, tmp_path, monkeypatc
     _until(sched, lambda: set(sched.procs) - first)
 
 
+def test_a_no_while_it_waits_leaves_it_down(sched, tmp_path):
+    """The wait may be half an hour: it isn't started once more, nor again after that."""
+    sched.start(_asking(tmp_path, "on-crash"))
+    sched.tick(0)
+    assert "t.svc" in sched.pending
+    sched.set_policy("t.svc", S.NEVER)
+    assert not sched.pending
+    _run(sched, 40)
+    assert not sched.pending and [p.code for p in sched.procs.values()] == [S.EXIT_CRASHED]
+
+
+def test_one_that_ends_well_in_its_restart_is_done(sched, tmp_path, monkeypatch):
+    """`on-crash` starts it again after a crash alone, though the clean end comes in the start itself."""
+    monkeypatch.setattr(S, "ONCE", [1], raising=False)
+    src = """
+import moybyte, scheduler
+def boom():
+    raise ValueError("bad")
+if scheduler.ONCE:
+    scheduler.ONCE.pop()
+    moybyte.after(0, boom)
+"""
+    first = sched.start(_asking(tmp_path, "on-crash", src))
+    _until(sched, lambda: first not in sched.procs)
+    _run(sched, 40)
+    assert [p.code for p in sched.procs.values()] == [S.EXIT_OK] and not sched.pending
+
+
+def test_the_starts_that_are_refused_leave_one_row(sched, tmp_path, monkeypatch):
+    sched.start(_asking(tmp_path, "on-crash"))
+    sched.tick(0)
+    monkeypatch.setattr(S, "sram_room", lambda *a: False)
+    _until(sched, lambda: sched.down["t.svc"] > 5)
+    assert len(_starts(sched, "t.svc")) == 1
+
+
+def test_one_whose_source_does_not_read_keeps_its_place(sched, tmp_path):
+    """A card that is out for a moment: it waits its next turn, and a VM stop meanwhile knows it."""
+    cart = _asking(tmp_path, "on-crash")
+    ws = SimpleNamespace(system=sched.store, notices=SimpleNamespace(went_down=lambda title: None))
+    first = S.start_cart(ws, cart, sched)
+    sched.tick(0)
+    src, cart["src"] = cart["src"], None
+    _until(sched, lambda: sched.down["t.svc"] > 2)
+    assert sched.running_paths() == [cart["path"]]
+    cart["src"] = src
+    _until(sched, lambda: first not in sched.procs)
+
+
 def test_one_that_waits_at_a_vm_stop_is_in_the_record(sched, tmp_path):
     cart = _asking(tmp_path, "on-crash")
     sched.start(cart)

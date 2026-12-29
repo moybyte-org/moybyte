@@ -165,7 +165,7 @@ def listed(ws):
     for name, cart in _app_carts(ws):
         on = _sched.SCHED.choice(name)
         if on is None:
-            on = _running(name, cart) or _sched.wants_autostart(ws, cart)
+            on = _running(name, cart) or name in _sched.SCHED.pending or _sched.wants_autostart(ws, cart)
         title = cart.get("title") or name
         app = app_perms.app_id(cart)
         no = _sched.board_refused(app)

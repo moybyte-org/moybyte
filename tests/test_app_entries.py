@@ -796,6 +796,21 @@ def test_an_update_or_a_removal_ends_the_wait_of_a_crashed_service(tmp_path, mon
     assert not S.SCHED.pending and S.SCHED.find(APP) is None
 
 
+def test_its_apps_stop_ends_the_wait_of_a_crashed_service(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "MOY_RESTART_WAITS_MS", (4,))
+    ws = _ws(tmp_path, "python", src=PY_CRASH)
+    S.SCHED.set_policy(APP, S.ON_CRASH)
+    cart, pid = _shelf(ws), 4100
+    _claim(ws, {pid: cart})
+    S.start_cart(ws, cart)
+    _ticks(1)
+    assert APP in S.SCHED.pending
+    assert _as(pid, moybyte.service_stop) == 1
+    time.sleep(0.02)
+    _ticks()
+    assert S.SCHED.find(APP) is None and not S.SCHED.pending
+
+
 def test_a_copy_of_an_app_keeps_what_it_asks_for_after_a_crash(tmp_path):
     from runtime import moy_carts
     src = os.path.join(ROOT, "tests", "fixtures", "apps", "moyhome.moy")

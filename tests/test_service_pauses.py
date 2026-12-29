@@ -244,6 +244,23 @@ def test_a_crashed_service_is_told_shown_and_comes_back(crashed, clock):
     assert S.SCHED.find(NAME) is not None and _need(ws) == ""
 
 
+def test_a_crashed_service_s_switch_stands_on_while_it_waits(desk):
+    """Nobody chose and it has no autostart: one press turns it off for good, as it would one that runs."""
+    ws, p = desk
+    S.SCHED.set_policy(NAME, S.ON_CRASH)
+    rows = ws.system.get(S.RUN_KEY) or {}
+    ws.system.set(S.RUN_KEY, {k: v for k, v in rows.items() if k != NAME})
+    p.cart["permissions"] = [q for q in p.cart.get("permissions") or () if q != "autostart"]
+    cart = next(c for c in ws.carts.all if S.service_name(c) == NAME)
+    cart["permissions"] = [q for q in cart.get("permissions") or () if q != "autostart"]
+
+    def on():
+        return {r["id"]: r["on"] for r in CS.listed(ws)}["app:" + NAME]
+    assert on()
+    S.SCHED._exit(p, S.EXIT_CRASHED)
+    assert NAME in S.SCHED.pending and on()
+
+
 def test_a_crashed_service_switched_off_stays_off(crashed, clock):
     ws = crashed
     CS.turn(ws, "app:" + NAME, False)

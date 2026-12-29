@@ -282,6 +282,7 @@ class Scheduler:
         self.healed = set()         # the ids that ran an hour since the person was told
         self.pending = {}           # service id -> the wake of its restart
         self._retries = False       # a restart's start: nobody asked for it, so it asks for no room
+        self._ends = 0              # the services' ends, each followed by its policy (`_again`)
         self._t0 = 0                # this tick's start and budget (left_us)
         self._budget = 0
         self._poll = 0              # the services' poll, a wake of the shell's
@@ -816,6 +817,7 @@ class Scheduler:
         if p.kind == SERVICE and not p.kernel:
             _serve_page(p.cart, False)
         self.wakes.end(p.pid)
+        self._ends += p.kind == SERVICE
         if not p.kernel:
             _log(INFO, p.pid, "exit %d" % code)
         if asked or p.kind != SERVICE or p.kernel or not self._unasked(p, code):
@@ -887,7 +889,8 @@ class Scheduler:
         """moybyte's `service_<verb>` as process `pid` (AN APP'S OWN
         SERVICE): its app's service, from any process of the app. "start"
         answers its pid where it runs, else 0 with its start asked; "stop"
-        1 with its stop asked where it runs or its start was asked, else 0;
+        1 with its stop asked where it runs, waits to start again after a
+        crash, or its start was asked, else 0;
         "running" its pid while it lives and is served, else 0. A service
         the rungs suspended serves nothing, so "running" answers 0 for it,
         and its app's "start" resumes it (THE RUNGS). ABSENT where the
@@ -913,7 +916,7 @@ class Scheduler:
             if p is None or got is not None:
                 self._ask(name, "start", app)
             return p.pid if p is not None else 0
-        if p is None and (got is None or got[1] != "start"):
+        if p is None and name not in self.pending and (got is None or got[1] != "start"):
             return 0
         self._ask(name, "stop", app)
         return 1
@@ -955,6 +958,7 @@ class Scheduler:
         verb, app = got[1], got[2]
         p = self.find(name)
         if verb == "stop":
+            self.forgive(name)
             if p is not None and p.state != STOPPING:
                 self.stop(p.pid)
             return
@@ -990,6 +994,8 @@ class Scheduler:
         rows = dict(rows) if isinstance(rows, dict) else {}
         rows[name] = policy             # NEVER too: it stands before the manifest's
         self.store.set(RESTART_KEY, rows)
+        if policy == NEVER:
+            self.forgive(name)          # one that waits stays down
 
     # -- on and off (ON AND OFF) ---------------------------------------------
 
@@ -1053,13 +1059,17 @@ class Scheduler:
                                                 lambda: self._again(p))
 
     def _again(self, p):
-        """Service `p` launched again after its back-off."""
+        """Service `p` launched again after its back-off. A start that is
+        refused waits its next turn, one row for them all; one that ended in
+        its start has had its policy's answer, and one that crossed to a Zero
+        runs there."""
         self.pending.pop(p.name, None)
         if self.find(p.name) is not None:
             return
         if self.procs.get(p.pid) is p:
             del self.procs[p.pid]
         cart = p.origin if p.origin is not None else p.cart
+        ends = self._ends
         self._retries = True
         try:
             if p.ws is not None:
@@ -1069,10 +1079,13 @@ class Scheduler:
                 got = self.start(cart, rec, have, env)
         finally:
             self._retries = False
-        # refused: its next turn. (One that ended in its start has it, and one
-        # that crossed to a Zero runs there.)
-        if got is None and p.name not in self.pending and not board_takes(cart):
-            self._later(p, "not started")
+        if got is not None or self._ends != ends or board_takes(cart):
+            return
+        for q in list(self.procs.values()):     # the refused start's row, `p`'s in its place
+            if q.kind == SERVICE and q.name == p.name and q.state == EXITED:
+                del self.procs[q.pid]
+        self.procs[p.pid] = p
+        self._later(p, "not started")
 
     def crashed(self, name):
         """Whether service `name` crashed and waits to start again."""

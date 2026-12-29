@@ -633,6 +633,8 @@ class Services:
         rows = dict(rows) if isinstance(rows, dict) else {}
         rows[app_id] = policy           # NEVER too: it stands before the manifest's
         self.rows.set(RESTART_KEY, rows)
+        if policy == NEVER:
+            self.pending.pop(app_id, None)      # one that waits stays down
 
     def _unasked(self, s, code):
         """What follows service `s`'s end nobody asked for: True where a
@@ -656,10 +658,14 @@ class Services:
         return True
 
     def _restarts(self):
-        for app_id in list(self.pending):
-            due, folder, m = self.pending[app_id]
-            if app_id not in self.running and _ticks_diff(_ticks(), due) >= 0:
-                del self.pending[app_id]
+        due = [i for i in self.pending if i not in self.running
+               and _ticks_diff(_ticks(), self.pending[i][0]) >= 0]
+        if not due:
+            return
+        for app_id in due:
+            del self.pending[app_id]
+        for app_id, folder, m in self.installed():      # as it is now: updated meanwhile, or gone
+            if app_id in due:
                 self.start(app_id, folder, m)
 
     def _prefs_table(self):
