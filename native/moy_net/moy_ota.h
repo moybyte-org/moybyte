@@ -364,6 +364,7 @@ typedef struct {
 } moy_ota_state_t;
 
 void moy_ota_state(moy_ota_state_t *out);
+int moy_ota_busy(void);                 // any phase but MOY_OTA_IDLE
 const char *moy_ota_error(void);
 // The client table (moy_httpc_init) and the updater's state, each kept once
 // made, made now: the station's first start calls it, so neither is made at

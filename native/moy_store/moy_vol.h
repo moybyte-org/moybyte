@@ -186,6 +186,9 @@ int moy_store_vm_waits(void);
 void moy_store_saver(int on);
 int moy_store_is_saver(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
+// The ms since a task but the saver last let the lock go, 0 while one holds it
+// or waits for it. Not on a board without PSRAM, which has no saver.
+uint32_t moy_store_quiet_ms(void);
 int moy_store_on_vm(void);
 typedef struct {
     uint32_t holds;
@@ -373,6 +376,12 @@ void moy_kvol_state(int *mounted, int *err, uint32_t *blocks, uint32_t *bsize);
 // WRITE NEEDS AN INTERNAL STACK): 0 or -errno.
 int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n);
 void moy_kvfs_raw_gap_end(void);     // the feeder's gate a file's writes kept, given back
+// ERASED AHEAD (moy_kvfs.c). moy_kvol_wants: blocks were taken since the last
+// were made ready; moy_kvol_ahead erases one more, 1, or 0 with none to erase;
+// moy_kvol_ready: how many stand erased.
+bool moy_kvol_wants(void);
+int moy_kvol_ahead(void);
+int moy_kvol_ready(void);
 bool moy_kvol_tasks(void);           // whether a task on a PSRAM stack may read and write the volume
 
 #ifdef MICROPY_INCLUDED_PY_OBJ_H

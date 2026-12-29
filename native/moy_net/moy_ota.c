@@ -1612,6 +1612,10 @@ void moy_ota_reserve(void) {
     (void)ota_ready();
 }
 
+int moy_ota_busy(void) {
+    return s_up != NULL && s_u.st.phase != MOY_OTA_IDLE;
+}
+
 void moy_ota_state(moy_ota_state_t *out) {
     if (!ota_ready()) {
         memset(out, 0, sizeof(*out));

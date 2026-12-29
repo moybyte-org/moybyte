@@ -130,6 +130,10 @@ static uint32_t s_vm_stands;            // moy_store_vm_stands
 // so far: what moy_store_yield lets go for and waits on.
 static uint32_t s_waiting;
 static uint32_t s_takes;
+#if !defined(MOY_BROWSER) && (!defined(MOY_ON_BOARD) || defined(MOY_HAS_PSRAM))
+#define QUIET 1
+static uint32_t s_used_at;              // moy_store_quiet_ms's
+#endif
 
 void moy_store_lock(void) {
     uintptr_t me = moy_store_me();
@@ -177,6 +181,11 @@ void moy_store_unlock(void) {
     if (moy_kvfs_raw_gap_end != NULL) {
         moy_kvfs_raw_gap_end();         // the feeder's gate goes with the lock
     }
+    #ifdef QUIET
+    if (!moy_store_is_saver()) {
+        s_used_at = (uint32_t)moy_now_ms();
+    }
+    #endif
     uint32_t h = now_us() - s_held_at;
     s_stats.holds++;
     if (h > s_stats.hold_us) {
@@ -195,6 +204,17 @@ void moy_store_saver(int on) {
 int moy_store_is_saver(void) {
     return __atomic_load_n(&s_saver, __ATOMIC_ACQUIRE) == moy_store_me();
 }
+
+#ifdef QUIET
+uint32_t moy_store_quiet_ms(void) {
+    uintptr_t me = __atomic_load_n(&s_owner, __ATOMIC_RELAXED);
+    if ((me != 0u && me != moy_store_me()) || __atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) != 0u
+        || moy_store_vm_waits()) {
+        return 0u;
+    }
+    return (uint32_t)moy_now_ms() - __atomic_load_n(&s_used_at, __ATOMIC_RELAXED);
+}
+#endif
 
 void moy_store_vm_stands(int on) {
     if (moy_store_on_vm != NULL && moy_store_on_vm()) {

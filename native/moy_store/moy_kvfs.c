@@ -87,13 +87,40 @@ typedef struct {
     #endif
     struct lfs2_config cfg;
     uint32_t blocks;                    // the medium's; LittleFS's own is lfs.block_count
+    uint8_t *ahead;                     // a bit a block (ERASED AHEAD), or NULL
     lfs2_t lfs;
     uint8_t read[KV_CACHE], prog[KV_CACHE], look[KV_LOOKAHEAD];
     int err;                            // the mount's, 0 when it holds
 } kvol_t;
 
+// ERASED AHEAD. A save into this volume erases a block for nearly every 4 KB,
+// and an erase stands both cores still for frames. So after one, as many of the
+// blocks littlefs takes next as it took are erased while nobody would feel it
+// (moy_save.c, THE LAST JOB), and littlefs's own erase of one is passed over.
+// They stay littlefs's free blocks: nothing is held back from a full store.
+// Only a block this boot erased and nothing has programmed since counts, never
+// one that reads blank, as one does whose erase the power cut: what a boot
+// leaves ready is erased again.
+#if !MOY_KVFS_FLASH || CONFIG_SPIRAM
+#define KV_AHEAD 96                     // a 128 KB file's save takes some 80
+static uint32_t s_took;                 // blocks taken since the last were made ready
+#endif
+
 static kvol_t *s_kv;
 static uint32_t s_ceiling;              // moy_kvol_ceiling's block, 0 none
+
+#ifdef KV_AHEAD
+static bool ahead_has(const kvol_t *k, uint32_t b) {
+    return k->ahead != NULL && ((k->ahead[b / 8u] >> (b % 8u)) & 1u);
+}
+#endif
+
+// `n` blocks from `b` are programmed, or somebody else's.
+static void ahead_spent(const kvol_t *k, uint32_t b, uint32_t n) {
+    for (uint32_t e = b + n; k->ahead != NULL && b < e; b++) {
+        k->ahead[b / 8u] &= (uint8_t)~(1u << (b % 8u));
+    }
+}
 
 #if MOY_KVFS_FLASH
 // A read through the cache where the partition is mapped (kvol_new): an
@@ -288,17 +315,14 @@ int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n) {
 static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
                    const void *buf, lfs2_size_t n) {
     const kvol_t *k = c->context;
+    ahead_spent(k, b, 1u);
     moy_store_tick();
     return moy_kvfs_raw(k->part, b * c->block_size + off, buf, n) == 0 ? 0 : LFS2_ERR_IO;
 }
 
-static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
-    const kvol_t *k = c->context;
-    if (s_ceiling != 0u && b >= s_ceiling) {
-        return LFS2_ERR_CORRUPT;            // the give-back's ceiling (moy_kvol_ceiling)
-    }
+static int block_erase(const kvol_t *k, lfs2_block_t b) {
     moy_store_tick();
-    return moy_kvfs_raw(k->part, b * c->block_size, NULL, c->block_size) == 0 ? 0 : LFS2_ERR_IO;
+    return moy_kvfs_raw(k->part, b * 4096u, NULL, 4096u) == 0 ? 0 : LFS2_ERR_IO;
 }
 #else
 static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, void *buf,
@@ -308,10 +332,16 @@ static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, 
     return 0;
 }
 
+static void nor_prog(uint8_t *d, const uint8_t *s, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) {      // NOR: a program only clears bits
+        d[i] &= s[i];
+    }
+}
+
 // THE CUT: the host's power loss at a write (moy_kvol_ram_cut). The write
 // numbered `s_cut` goes down half, and none after it does.
 static int32_t s_cut = -1;
-static uint32_t s_writes;
+static uint32_t s_writes, s_erases;
 
 static bool kv_cut(uint32_t *n) {
     uint32_t at = s_writes++;
@@ -325,21 +355,118 @@ static bool kv_cut(uint32_t *n) {
 static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
                    const void *buf, lfs2_size_t n) {
     const kvol_t *k = c->context;
+    ahead_spent(k, b, 1u);
     uint32_t m = n;
     bool cut = kv_cut(&m);
-    memcpy(k->ram + b * c->block_size + off, buf, m);
+    nor_prog(k->ram + b * c->block_size + off, buf, m);
     return cut ? LFS2_ERR_IO : 0;
 }
+
+static int block_erase(const kvol_t *k, lfs2_block_t b) {
+    uint32_t m = 4096u;
+    s_erases++;
+    bool cut = kv_cut(&m);
+    memset(k->ram + b * 4096u, 0xff, m);
+    return cut ? LFS2_ERR_IO : 0;
+}
+#endif
 
 static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
     const kvol_t *k = c->context;
     if (s_ceiling != 0u && b >= s_ceiling) {
         return LFS2_ERR_CORRUPT;            // the give-back's ceiling (moy_kvol_ceiling)
     }
-    uint32_t m = c->block_size;
-    bool cut = kv_cut(&m);
-    memset(k->ram + b * c->block_size, 0xff, m);
-    return cut ? LFS2_ERR_IO : 0;
+    #ifdef KV_AHEAD
+    s_took += s_took < KV_AHEAD;
+    if (ahead_has(k, b)) {
+        return 0;
+    }
+    #endif
+    return block_erase(k, b);
+}
+
+#ifdef KV_AHEAD
+// The next of the `most` blocks littlefs takes from here on that is not erased
+// yet: free by its own scan (lfs2_alloc_scan), whose bits before `next` are
+// handed out. `ready` counts those that are. Under the lock.
+static bool ahead_next(const kvol_t *k, uint32_t most, lfs2_block_t *b, uint32_t *ready) {
+    const lfs2_t *l = &k->lfs;
+    *ready = 0;
+    for (lfs2_block_t i = l->lookahead.next; i < l->lookahead.size && *ready < most; i++) {
+        *b = (l->lookahead.start + i) % l->block_count;
+        if ((l->lookahead.buffer[i / 8u] >> (i % 8u)) & 1u || (s_ceiling != 0u && *b >= s_ceiling)) {
+            continue;
+        }
+        if (!ahead_has(k, *b)) {
+            return true;
+        }
+        ++*ready;
+    }
+    return false;
+}
+
+// littlefs's scan made anew from where it stands: it knows the free blocks of
+// KV_LOOKAHEAD bytes at a time, and the rest of them can be fewer than wanted.
+// lfs2_fs_gc without its compaction, which writes.
+static bool ahead_scan(kvol_t *k) {
+    if (k->lfs.lookahead.next == 0u && k->lfs.lookahead.size != 0u) {
+        return false;                   // nothing taken since the last
+    }
+    lfs2_size_t thresh = k->cfg.compact_thresh;
+    k->cfg.compact_thresh = k->cfg.block_size;
+    k->lfs.lookahead.size = 0;
+    int rc = lfs2_fs_gc(&k->lfs);
+    k->cfg.compact_thresh = thresh;
+    return rc == 0;
+}
+
+int moy_kvol_ahead(void) {
+    int rc = 0;
+    uint32_t ready;
+    lfs2_block_t b;
+    moy_store_lock();
+    kvol_t *k = s_kv;
+    if (s_took != 0u && k != NULL && k->ahead != NULL && k->err == 0) {
+        bool found = ahead_next(k, s_took, &b, &ready);
+        if (!found && ready < s_took && ahead_scan(k)) {
+            found = ahead_next(k, s_took, &b, &ready);
+        }
+        if (!found) {
+            s_took = 0;
+        } else if (block_erase(k, b) == 0) {
+            k->ahead[b / 8u] |= (uint8_t)(1u << (b % 8u));
+            rc = 1;
+        }
+    }
+    moy_store_unlock();
+    return rc;
+}
+
+bool moy_kvol_wants(void) {
+    return s_took != 0u;
+}
+
+int moy_kvol_ready(void) {
+    uint32_t ready = 0;
+    lfs2_block_t b;
+    moy_store_lock();
+    if (s_kv != NULL && s_kv->ahead != NULL && s_kv->err == 0) {
+        ahead_next(s_kv, KV_AHEAD, &b, &ready);
+    }
+    moy_store_unlock();
+    return (int)ready;
+}
+#else
+int moy_kvol_ahead(void) {
+    return 0;
+}
+
+bool moy_kvol_wants(void) {
+    return false;
+}
+
+int moy_kvol_ready(void) {
+    return 0;
 }
 #endif
 
@@ -446,6 +573,9 @@ static kvol_t *kvol_new(void) {
     c->read_buffer = k->read;
     c->prog_buffer = k->prog;
     c->lookahead_buffer = k->look;
+    #ifdef KV_AHEAD
+    k->ahead = moy_kalloc((blocks + 7u) / 8u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    #endif
     return k;
 }
 
@@ -543,6 +673,7 @@ static int ram_load(const uint8_t *img, size_t n, uint32_t count) {
     if (s_kv->err == 0) {
         KL(lfs2_unmount(&s_kv->lfs));
     }
+    ahead_spent(s_kv, 0u, s_kv->blocks);    // another boot's
     size_t cap = (size_t)MOY_KVFS_RAM_BLOCKS * 4096u;
     if (img != NULL) {
         if (n != cap) {
@@ -559,7 +690,12 @@ static int ram_load(const uint8_t *img, size_t n, uint32_t count) {
     if (s_kv->err == 0 && img != NULL && count == 0u) {
         KL((moy_code_give(&s_kv->lfs), 0)); // a boot's mount (moy_code.h, THE GIVE-BACK)
     }
+    s_took = 0;
     return s_kv->err;
+}
+
+uint32_t moy_kvol_ram_erases(void) {
+    return s_erases;
 }
 
 int32_t moy_kvol_ram_cut(int32_t at) {
@@ -1190,15 +1326,13 @@ int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
     if (part == NULL) {
         return -MP_EINVAL;
     }
+    ahead_spent(s_kv, at / 4096u, (at % 4096u + n + 4095u) / 4096u);
     #if MOY_KVFS_FLASH
     moy_store_tick();
     return moy_kvfs_raw(part, at, buf, n);
     #else
     bool cut = kv_cut(&n);
-    uint8_t *d = part + at;                 // NOR: a program only clears bits
-    for (uint32_t i = 0; i < n; i++) {
-        d[i] &= ((const uint8_t *)buf)[i];
-    }
+    nor_prog(part + at, buf, n);
     return cut ? -MP_EIO : 0;
     #endif
 }
@@ -1209,6 +1343,7 @@ int moy_kvol_erase(uint32_t at, uint32_t n) {
     if (part == NULL) {
         return -MP_EINVAL;
     }
+    ahead_spent(s_kv, at / 4096u, (at % 4096u + n + 4095u) / 4096u);
     #if MOY_KVFS_FLASH
     moy_store_tick();
     return moy_kvfs_raw(part, at, NULL, n);

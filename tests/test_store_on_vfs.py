@@ -460,6 +460,145 @@ def test_a_full_volume_refuses_a_batch_whole_and_keeps_no_piece_of_a_write(tmp_p
     assert got["GONE"] == "True", got
 
 
+AHEAD = '''
+import os, random, vfs, moy_store as S
+S.kvol_load(None, 256)
+vfs.mount(S.KVfs(), "/kv")
+A, B = bytes(range(256)) * 128, bytes(range(255, -1, -1)) * 128
+free = lambda: os.statvfs("/kv")[3]
+
+def fill():
+    n = 0
+    while S.kvol_ahead():
+        n += 1
+    return n
+
+def save(name, data):
+    """A save as the store makes one: beside, then over."""
+    with open("/kv/new", "wb") as f:
+        f.write(data)
+    os.rename("/kv/new", "/kv/" + name)
+
+def read(name):
+    try:
+        with open("/kv/" + name, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+def erases(fn, *a):
+    n = S.kvol_erases()
+    fn(*a)
+    return S.kvol_erases() - n
+
+e = S.kvol_erases()
+print("QUIET", fill(), S.kvol_ready(), S.kvol_erases() - e)
+took = erases(save, "a", A)
+room = free()
+print("TOOK", took, fill(), S.kvol_ready(), free() == room)
+print("PASSED", erases(save, "b", A), read("b") == A)
+print("AGAIN", fill(), S.kvol_ready())
+img = S.kvol_image()
+S.kvol_load(img, False)             # another boot: they read blank, and count for nothing
+print("BOOT", S.kvol_ready(), fill(), erases(save, "b", B) >= 8, read("b") == B)
+
+# The power goes at every write of a refill and the save after it.
+S.kvol_load(img, False)
+save("a", A)
+img = S.kvol_image()
+def both():
+    fill()
+    save("b", B)
+S.kvol_load(img, False)
+S.kvol_cut(-1)
+save("a", A)
+both()
+steps, bad, old, new = S.kvol_cut(-1), 0, 0, 0
+for at in range(steps + 1):             # the last: no cut
+    S.kvol_load(img, False)
+    S.kvol_cut(at)
+    try:
+        save("a", A)
+        both()
+    except OSError:
+        pass
+    S.kvol_cut(-1)
+    S.kvol_load(S.kvol_image(), False)
+    b = read("b")
+    old += b == A
+    new += b == B
+    bad += read("a") != A or b not in (A, B) or S.kvol_ready() != 0
+    save("c", B)                    # and the store goes on
+    fill()
+    save("c", A)
+    bad += read("c") != A or read("a") != A or read("b") != b
+    os.remove("/kv/c")
+print("CUTS", bad, old > 0, new > 0, old + new == steps + 1)
+
+# A store filled to its last block, with blocks ready and without.
+def full(ahead):
+    S.kvol_load(img, False)
+    save("a", A)
+    if ahead:
+        fill()
+    n = 0
+    try:
+        while True:
+            save("f%d" % n, A[:4096])
+            n += 1
+            if ahead:
+                fill()
+    except OSError as x:
+        return n, x.errno, free(), read("a") == A
+print("FULL", full(False) == full(True), full(True)[0] > 20)
+
+S.kvol_load(img, False)
+random.seed(7)
+have = {}
+for i in range(500):
+    k = "f%d" % random.randrange(16)
+    r = random.randrange(10)
+    if r < 2 and k in have:
+        os.remove("/kv/" + k)
+        del have[k]
+    elif r < 6:
+        have[k] = bytes([random.randrange(256)]) * random.randrange(1, 20000)
+        save(k, have[k])
+    else:
+        for _ in range(random.randrange(20)):
+            S.kvol_ahead()
+print("WHOLE", all(read(k) == v for k, v in have.items()), len(have) > 5)
+S.kvol_load(S.kvol_image(), False)
+print("MOUNTED", all(read(k) == v for k, v in have.items()))
+'''
+
+
+def test_the_blocks_of_the_next_save_are_erased_ahead(tmp_path):
+    """Over the RAM medium, whose programs only clear bits as flash's do. A boot
+    with no save erases nothing; after one, as many blocks as it took stand
+    erased, still free ones, and the next save erases none. What a boot before
+    left erased counts for nothing. The power cut at every write of a refill and
+    the saves round it leaves each file whole, its old bytes or its new. A
+    store fills to the same last file with blocks ready as without; and files
+    written and removed at random between hold their bytes."""
+    exe = require_unix_mp("moy_store", board_model=True, why="the kernel's littlefs")
+    script = tmp_path / "ahead.py"
+    script.write_text(AHEAD)
+    out = subprocess.run([exe, "-X", "heapsize=64m", str(script)],
+                         capture_output=True, text=True, timeout=300)
+    assert out.returncode == 0, out.stdout + out.stderr
+    got = dict(ln.split(" ", 1) for ln in out.stdout.splitlines())
+    assert got["QUIET"] == "0 0 0", got
+    took, filled, ready, free = got["TOOK"].split()
+    assert int(took) >= 8 and took == filled == ready and free == "True", got
+    assert got["PASSED"] == "0 True", got
+    assert got["AGAIN"].split()[1] == ready, got
+    assert got["BOOT"] == "0 0 True True", got
+    assert got["CUTS"] == "0 True True True", got
+    assert got["FULL"] == "True True", got
+    assert got["WHOLE"] == "True True" and got["MOUNTED"] == "True", got
+
+
 LISTING = '''
 import os, time, vfs, moy_store, moy_ufiles
 FS = "@FS@"

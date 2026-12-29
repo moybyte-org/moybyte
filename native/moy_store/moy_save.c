@@ -16,6 +16,8 @@
 #include "freertos/task.h"
 #include "moy_tasks.h"
 #pragma weak moy_task_spawn
+bool moy_loop_spare(void);
+#pragma weak moy_loop_spare
 #define SAVE_TASK 1
 #else
 #define SAVE_TASK 0
@@ -373,17 +375,32 @@ static void write_file(void) {
     }
 }
 
+// THE LAST JOB. Before it ends, the saver erases ahead for the next save into
+// the internal volume (moy_kvfs.c, ERASED AHEAD): a block at a time, the lock
+// let go and its own queue heard between, for as long as the moment lasts.
+#define AHEAD_REST_MS 50
+
+static bool ahead(void) {
+    return moy_loop_spare != NULL && moy_loop_spare() && moy_kvol_ahead() > 0;
+}
+
 static void saver(void *arg) {
     (void)arg;
     moy_store_saver(1);
+    uint32_t idle = SAVE_IDLE_MS;
     for (;;) {
         moy_mutex_lock(&s_mu);
         uint32_t rest = file_rests();
         moy_mutex_unlock(&s_mu);
-        uint32_t ms = rest != 0 && rest < SAVE_IDLE_MS ? rest : SAVE_IDLE_MS;
-        if (ulTaskNotifyTake(pdTRUE, moy_ticks_by(ms) + 1) == 0 && idle_end()) {
-            moy_task_delete(MOY_TASK_SAVE, NULL);
-            return;
+        uint32_t ms = rest != 0 && rest < idle ? rest : idle;
+        idle = SAVE_IDLE_MS;
+        if (ulTaskNotifyTake(pdTRUE, moy_ticks_by(ms) + 1) == 0) {
+            if (ahead()) {
+                idle = AHEAD_REST_MS;
+            } else if (idle_end()) {
+                moy_task_delete(MOY_TASK_SAVE, NULL);
+                return;
+            }
         }
         uint32_t at;
         slot_t *s;
@@ -420,6 +437,14 @@ static int start(void) {
         s_slots = (slot_t *)(f + 1);
     }
     return moy_task_spawn(MOY_TASK_SAVE, saver, NULL, &s_task) && s_task != NULL;
+}
+
+void moy_save_ahead(void) {
+    if (moy_kvol_wants()) {
+        moy_mutex_lock(&s_mu);
+        start();
+        moy_mutex_unlock(&s_mu);
+    }
 }
 
 // 0: queued; else the caller writes it.
@@ -543,6 +568,9 @@ void moy_save_hold(int on) {
     if (!on) {
         write_steps();
     }
+}
+
+void moy_save_ahead(void) {
 }
 
 static int queue(const char *path, const int32_t *cells) {
