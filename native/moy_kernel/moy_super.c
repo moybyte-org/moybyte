@@ -32,6 +32,12 @@ typedef struct {
 } row_t;
 
 static row_t (*s_row)[MOY_SUPER_ROWS];  // made at the first overrun (moy_sync.h's THE TABLE)
+typedef struct {
+    uint32_t app;               // its id's hash, 0: free
+    uint32_t at_s;
+} told_t;
+
+static told_t (*s_told)[MOY_SUPER_TOLD];  // made at the first telling: a board with no screen has none
 static uint32_t s_age;
 static MOY_SYNC_LOCK_T s_lock = MOY_SYNC_LOCK_INIT;
 
@@ -209,6 +215,34 @@ bool moy_super_tell(uint32_t pid) {
         r->tell = 0;
     }
     MOY_SYNC_UNLOCK(&s_lock);
+    const char *app = tell ? moy_evq_app(pid) : NULL;
+    if (app == NULL || MOY_SYNC_TABLE(s_told) == NULL) {
+        return tell;
+    }
+    uint32_t id = 2166136261u;
+    for (; *app != 0; app++) {
+        id = (id ^ (uint8_t)*app) * 16777619u;
+    }
+    id = id != 0u ? id : 1u;
+    uint32_t s = (uint32_t)(now_us() / 1000000);
+    MOY_SYNC_LOCK(&s_lock);
+    told_t *t = &(*s_told)[0];
+    for (uint32_t i = 0; i < MOY_SUPER_TOLD; i++) {
+        told_t *o = &(*s_told)[i];
+        if (o->app == id) {
+            t = o;
+            break;
+        }
+        if (t->app != 0u && (o->app == 0u || o->at_s < t->at_s)) {
+            t = o;
+        }
+    }
+    tell = t->app != id || s - t->at_s >= MOY_SUPER_CALM_S;
+    if (tell) {
+        t->app = id;
+        t->at_s = s;
+    }
+    MOY_SYNC_UNLOCK(&s_lock);
     return tell;
 }
 
@@ -253,6 +287,9 @@ void moy_super_reset(void) {
     MOY_SYNC_LOCK(&s_lock);
     if (s_row != NULL) {
         memset(s_row, 0, sizeof *s_row);
+    }
+    if (s_told != NULL) {
+        memset(s_told, 0, sizeof *s_told);
     }
     s_age = 0;
     MOY_SYNC_UNLOCK(&s_lock);

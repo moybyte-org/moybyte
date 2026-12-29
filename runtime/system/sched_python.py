@@ -91,7 +91,7 @@ class PythonProcs:
         s = self.sched
         pid = w[_OWNER]
         p = s.procs.get(pid)
-        if p is not None and (p.state == SUSPENDED or p.state == EXITED):
+        if p is not None and (p.state == EXITED or s.held(pid)):
             return
         self._wid = wid
         self._guarded(pid, self._one, w)

@@ -83,7 +83,6 @@ class Proc:
         self.held = 0           # PSRAM it holds beside the VM's heap (scheduler.py, THE SHARES)
         self.rt = None          # a compiled service's runtime (ws.runtimes), None: none
         self.ctx = None         # a service's context: its run grant over its app's roles
-        self.pause = 0          # the wake that ends its suspension (`Scheduler.paused`), 0: none
         self.kernel = False     # a kernel service's row (`adopt`): the kernel logs its
                                 # start and its end, and no policy restarts it
 

@@ -114,6 +114,97 @@ def test_a_paused_service_is_told_once_and_served_again_by_itself(desk, clock):
     assert p.state == S.BACKGROUND
 
 
+AGAIN = """import moybyte
+RAN = []
+def again():
+    RAN.append(1)
+    moybyte.after(20, again)
+moybyte.after(20, again)
+"""
+
+
+@pytest.fixture
+def again(board):  # noqa: F811
+    """A Python service that sets its own next wake, each time."""
+    with open(os.path.join(board.root, NAME + ".moy", "main.py"), "w") as f:
+        f.write(AGAIN)
+    ws = board()
+    p = S.SCHED.find(NAME)
+    time.sleep(0.03)
+    _frames(ws)
+    assert p.ns["RAN"]
+    return ws, p
+
+
+def test_a_wake_that_came_due_in_a_pause_runs_after_it(again, clock):
+    """Its row is spent as the kernel hands it out, so the first frame past
+    the pause's end runs it: skipped, the service would live and never wake."""
+    ws, p = again
+    _strike_out(p.pid)
+    time.sleep(0.03)
+    _frames(ws)
+    n = len(p.ns["RAN"])
+    clock.ahead(moy_evq.pause(p.pid) / 1000 + 0.001)
+    _frames(ws)
+    assert len(p.ns["RAN"]) > n and p.state == S.BACKGROUND
+
+
+def test_a_pause_needs_no_timer_of_the_shell_s(again, clock):
+    ws, p = again
+    with pytest.raises(OSError):
+        while True:
+            S.SCHED.plain_alarm(4e9, lambda: None)      # as `at`'s jobs hold them
+    _strike_out(p.pid)
+    assert p.state == S.SUSPENDED
+    clock.ahead(61)
+    _frames(ws)
+    assert p.state == S.BACKGROUND
+
+
+def test_a_service_started_over_is_told_of_at_most_once_an_hour(desk, clock):
+    """As after a VM stop: a new process, whose pauses begin anew."""
+    ws, p = desk
+    _strike_out(p.pid)
+    _frames(ws)
+    assert ws.notice_up[0] == "Well was paused: too slow"
+    for wait, told in ((61, False), (3000, False), (600, True)):
+        CS.turn(ws, "app:" + NAME, False)
+        _frames(ws, 8)
+        CS.turn(ws, "app:" + NAME, True)
+        _frames(ws, 8)
+        new = S.SCHED.find(NAME)
+        assert new.pid != p.pid and new.state == S.BACKGROUND
+        p = new
+        ws.notice_up = None
+        clock.ahead(wait)
+        _strike_out(p.pid)
+        _frames(ws)
+        assert p.state == S.SUSPENDED and _need(ws) == CS.APP_PAUSED
+        assert (ws.notice_up is not None) is told, wait
+
+
+HEARS = """import moybyte
+GOT = []
+moybyte.on("ping", lambda who, v: GOT.append(v))
+"""
+
+
+def test_a_message_that_came_in_a_pause_is_served_after_it(board, clock):  # noqa: F811
+    """A service with no timer: the accounting's look ends its pause."""
+    with open(os.path.join(board.root, NAME + ".moy", "main.py"), "w") as f:
+        f.write(HEARS)
+    ws = board()
+    p = S.SCHED.find(NAME)
+    _strike_out(p.pid)
+    assert moybyte.send(NAME, "ping", 7) is not False
+    _frames(ws)
+    assert p.state == S.SUSPENDED and p.ns["GOT"] == []
+    clock.ahead(61)
+    S.SCHED.figures()                   # Procs.account, each METER_MS
+    _frames(ws)
+    assert p.ns["GOT"] == [7] and p.state == S.BACKGROUND
+
+
 def test_a_paused_service_switched_off_stays_off(desk, clock):
     ws, p = desk
     _strike_out(p.pid)

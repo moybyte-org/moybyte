@@ -26,7 +26,9 @@
 // ends one, asked where a tier asks (moy_super_held): no timer, and it runs
 // through a VM stop. moy_super_resume ends it now, and starts the pauses
 // afresh, as a new start does. moy_super_tell is the person's side: once for
-// each such series, whoever asks first.
+// each such series, whoever asks first, and at most once in MOY_SUPER_CALM_S
+// for one app, whatever process it is by then: a Python service is a new one
+// after each VM stop. That memory is the kernel's until a reset.
 //
 // The system (pid 0 and 1) is never struck. A program whose screen the
 // console shows (moy_screen_slot.h: a WASI or native app in the Player) is
@@ -51,6 +53,7 @@
 #define MOY_SUPER_ROWS 24u
 #define MOY_SUPER_PAUSES { 60u, 300u, 1800u }   // seconds, the last repeated
 #define MOY_SUPER_CALM_S 3600u
+#define MOY_SUPER_TOLD 8u               // the apps last told of, the oldest forgotten
 #ifndef MOY_SUPER_HEAL_US
 #define MOY_SUPER_HEAL_US 60000000      // a clean stretch this long takes one rung back
 #endif
@@ -65,8 +68,8 @@ int moy_super_charge(uint32_t pid, uint32_t cost_us, bool aborted);
 bool moy_super_held(uint32_t pid);
 // How long `pid`'s pause still lasts, in ms; 0 where it is not suspended.
 uint32_t moy_super_pause(uint32_t pid);
-// Whether `pid` was suspended and nobody was told of this series of pauses:
-// true once, over or not.
+// Whether `pid` was suspended and nobody was told of this series of pauses,
+// nor of its app within the hour: true once, over or not.
 bool moy_super_tell(uint32_t pid);
 // A suspended `pid` served again, its rungs from the start: whether it was.
 bool moy_super_resume(uint32_t pid);
