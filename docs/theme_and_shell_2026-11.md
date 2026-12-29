@@ -502,7 +502,9 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   each of `when`, `move`, `sound`, `look`, `world`, `time`, `play` and `plate`
   (`docs/media/junior_colour_2026-12.md`); one it does not give whole is
   derived from the theme's own. A field nothing sets takes the model's default, which for
-  most colours is silent: the renderer derives it.
+  most colours is silent: the renderer derives it. A look whose `key_r` is
+  1 or less is a square one: no part the toolkit draws is rounder, but a
+  pill and a disc (`moy_ui_corner`).
 - **`metrics`**: `radius` (0-3), `press_dx` and `press_dy` (-3 to 3), each
   clamped to its range (§3.2); the default seed sets every one to 0.
 - **`text`**: part → state → `{"effect": "none" | "shadow" | "emboss",

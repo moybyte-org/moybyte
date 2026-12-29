@@ -398,8 +398,10 @@ class WindowChrome:
         ws = self.ws
         if self._theme_doc(win) is not None:
             return "palette"
-        if win.kind == "desktop" and ws.run.app_window_canvas and ws.cart:
-            name = str(ws.cart.get("id") or "")
+        p = getattr(win, "proc", None)      # a running set's, not the front run's
+        run = p.run if p is not None else ws.run if win.kind == "desktop" else None
+        if run is not None and run.app_window_canvas and run.project is not None and run.project.cart:
+            name = str(run.project.cart.get("id") or "")
             name = name[name.rfind(".") + 1:]
             if name in _iconsets.SLOT:
                 return name
@@ -632,7 +634,7 @@ class WindowChrome:
             if getattr(self, "play_intent", None) == "dev":
                 return _PLAY + _title_sep() + t       # a playtest from the Editor
             named = ws.bar_layer.page_named("tool") if ws.run.app_window_canvas else ""
-            if named:
+            if named and named != t:
                 return t + _title_sep() + named       # the page an app names ("Notes · Story ideas")
             return t
         named = self._page_named(win)

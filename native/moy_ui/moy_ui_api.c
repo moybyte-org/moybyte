@@ -73,7 +73,7 @@ int mua_vrow_h(const moy_ui_ctx_t *c) {
 int mua_ctl_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
     if (c->large) {
-        int least = MOY_UI_LARGE_CTL * large_unit(c);
+        int least = (c->dlg.ctl ? MOY_UI_LARGE_DLG : MOY_UI_LARGE_CTL) * large_unit(c);
         return h < least ? least : h;
     }
     return c->tap && !c->cls && h < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
@@ -1650,7 +1650,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->elsewhere = (uint8_t)((flags & MOY_UI_ELSEWHERE) ? 1 : 0);
     c->tap = (uint8_t)((flags & MOY_UI_TAP) ? 1 : 0);
     c->tap_row = 0;
-    c->large = c->still = 0;
+    c->large = c->still = c->dlg.ctl = 0;
     if (c->elsewhere) {
         // the keys another surface's (the shell's bar): no stop holds focus, and the one that
         // held it takes it back when they come back while it still draws
@@ -2508,6 +2508,7 @@ moy_ui_box_t mua_place_row(moy_ui_ctx_t *c, int h, int *stacked, int row) {
         }
         c->grp_last = b;
         c->grp_flags = 0;
+        c->grp_note = 0;
     }
     if (row) {
         peek_note(c, c->y, h);
@@ -2983,7 +2984,10 @@ moy_ui_box_t mua_card_of(const moy_ui_ctx_t *c) {
 }
 
 int mua_card_flags(const moy_ui_ctx_t *c) {
-    return mua_ground_of(c) | (c->grp_card ? MOY_UI_CARDED : 0);
+    if (!c->grp_card) {
+        return mua_ground_of(c);
+    }
+    return (mua_ground_of(c) | MOY_UI_CARDED) & ~(moy_ui_depth()->card_cast ? MOY_UI_DESK : 0);
 }
 
 // A stacked row b of an open group shows: its marks (MOY_UI_F_FOCUS,
@@ -3011,6 +3015,20 @@ void mua_band(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int stack
 
 static int ring_reach(const moy_ui_ctx_t *c);
 
+// Whether the page is a popover's body, its own (`win`) or one opened in it.
+static int in_popover(const moy_ui_ctx_t *c) {
+    return c->win == 2 || (c->n_nest && c->nest[c->n_nest - 1].kind == 3);
+}
+
+// `b` less what the page scrolled off: what a group's end draws again stays in its view.
+static moy_ui_box_t view_cut(const moy_ui_ctx_t *c, moy_ui_box_t b) {
+    int y0 = b.y > c->page.y ? b.y : c->page.y, y1 = b.y + b.h;
+    y1 = y1 < c->page.y + c->page.h ? y1 : c->page.y + c->page.h;
+    b.y = (int16_t)y0;
+    b.h = (int16_t)(y1 > y0 ? y1 - y0 : 0);
+    return b;
+}
+
 // The open group ends: its card's foot under its last row, and the gap the
 // next group's caption keeps.
 void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
@@ -3037,6 +3055,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
             }
             moy_ui_box_t in = {(int16_t)(fb.x - reach), (int16_t)(bottom - r), (int16_t)(fb.w + 2 * reach),
                                (int16_t)(r + reach)};
+            in = view_cut(c, in);
             EACH_ROW(c, k, s, in, 1, in) {
                 moy_ui_button(s, fb, c->foot.kind, c->foot.flags, c->foot.interact, &c->foot.bt,
                               MOY_UI_PHASE_ALL | MOY_UI_PHASE_AGAIN);
@@ -3052,6 +3071,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
         y1 = y1 < cut.y + cut.h ? y1 : cut.y + cut.h;
         if (y1 > y0) {
             moy_ui_box_t in = {(int16_t)(rb.x - reach), (int16_t)y0, (int16_t)(rb.w + 2 * reach), (int16_t)(y1 - y0)};
+            in = view_cut(c, in);
             clip_t k;
             EACH_ROW(c, k, s, in, 1, in) {
                 moy_ui_button_ring(s, rb, c->ring.kind, c->ring.flags, c->ring.interact, &c->ring.bt);
@@ -4276,11 +4296,25 @@ static int txt_ground(const moy_ui_ctx_t *c, const txt_plan_t *p) {
     return mua_ground_of(c) | (p->card ? MOY_UI_ON_CARD : 0);
 }
 
+// A wrapped label in an open group is a note: words about the row over it, or
+// a paragraph of its own. It has no rule above it, its last line stands clear
+// of what follows, and the group's first note clear of the card's top.
+static int is_note(const txt_plan_t *p) {
+    return p->card && !p->sunk && p->lines > 1;
+}
+
+static int note_top(const moy_ui_ctx_t *c) {
+    return c->grp_n ? 0 : (c->cls ? 6 : 4) * c->fs;
+}
+
 // The height of a planned label's text, `h` its block's: a sunk well's, a
-// one-line label's stacked row's at least.
+// one-line label's stacked row's at least, a note's with the room around it.
 static int txt_row_h(const moy_ui_ctx_t *c, const txt_plan_t *p, int h) {
     if (p->sunk) {
         return h + 2 * p->sunk - (c->cls ? 0 : 2 * c->fs);
+    }
+    if (is_note(p)) {
+        return h + note_top(c) + (c->cls ? 6 : 4) * c->fs;
     }
     return p->lines <= 1 && !c->has_at && h < mua_row_h(c) ? mua_row_h(c) : h;
 }
@@ -4323,8 +4357,9 @@ void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t tex
         moy_ui_box_t m = p.m, well = p.well;
         int h = moy_ui_text_block(&p.ts, m, text, p.role, p.tone, p.lines, p.align, c->icon_slot,
                                   c->icon_glyph, c->fs, gnd, 0);
-        int rh = txt_row_h(c, &p, h);
+        int rh = txt_row_h(c, &p, h), note = is_note(&p), top = note ? note_top(c) : 0;
         moy_ui_box_t rb = mua_place(c, rh, &stacked);
+        c->grp_note = (uint8_t)note;
         clip_t k;
         mua_band_mark(c, rb, stacked, 0);
         if (p.sunk) {
@@ -4349,11 +4384,15 @@ void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t tex
         b.w = m.w;
         int row = !stacked && p.lines <= 1 ? rb.h : rh;
         if (row > h) {
-            b.y = (int16_t)(b.y + (row - h) / 2);
+            b.y = (int16_t)(b.y + (note ? top : (row - h) / 2));
             b.h = (int16_t)h;
         }
         EACH_ROW(c, k, s, p.card ? rb : b, stacked, c->page) {
-            mua_band(c, s, rb, stacked);
+            if (note && !c->grp_first) {
+                moy_ui_group_band(s, mua_card_of(c), rb, 2, c->fs, mua_card_flags(c));
+            } else {
+                mua_band(c, s, rb, stacked);
+            }
             moy_ui_text_block(&p.ts, b, text, p.role, p.tone, p.lines, p.align, c->row_slot,
                               c->row_glyph, c->fs, gnd, 1);
             mua_clip_out(&k);
@@ -4461,6 +4500,11 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int kid = moy_ui_button_kind(kn, strlen(kn));
     int stacked;
     moy_ui_box_t b, rb = {0, 0, 0, 0};       // rb: the row it stands in, where not b
+    // a note over it; in a quiet look, whose rows have no plate, a row as well
+    if (!c->has_at && c->grp_open && c->grp_n
+        && (c->grp_note || (moy_ui_depth()->quiet && !in_popover(c)))) {
+        moy_ui_api_gap(c, s, (c->cls ? 8 : 6) * c->fs);
+    }
     if (!c->has_at && c->n_nest > 0 && c->nest[c->n_nest - 1].kind == 3) {
         // in a popover's body the buttons that follow one another are one
         // row, right-aligned inside the card's padding as a dialog's, a
@@ -4532,7 +4576,11 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     }
     clip_t k;
     mua_band_mark(c, rb, stacked, 0);   // no row's mark: a button marks itself (its ring, its plate)
-    EACH_ROW(c, k, s, rb, stacked, c->page) {
+    moy_ui_box_t view = c->page;
+    if (c->brow && !c->pop.cut) {
+        view.h = (int16_t)(view.h + ring_reach(c));     // a popover's last row: its ring in the card's band
+    }
+    EACH_ROW(c, k, s, rb, stacked, view) {
         mua_band(c, s, rb, stacked);
         moy_ui_button_t bt;
         bt.label = label;
@@ -4705,7 +4753,8 @@ void moy_ui_api_group_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     // a card under the page's rows keeps the group gap above it, as it keeps it
     // below; on the desk a card is a ring round its rows: its top's room above them
     int above = c->y != c->grp_end ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_GAP) : 0;
-    c->grp_card = (uint8_t)(c->cls != 0);
+    // in a quiet look's popover its rows stand on the popover's own card
+    c->grp_card = (uint8_t)(c->cls != 0 && !(moy_ui_depth()->quiet && in_popover(c)));
     c->y = (int16_t)(c->y + (above + c->grp_card) * c->fs);
     c->grp_top = c->y;
 }
@@ -6509,7 +6558,8 @@ void mua_thumb(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t v, int rows
 
 void mua_foot_fade(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     moy_ui_keep_t *k = mua_page_keep(c);
-    if (k != NULL && !c->no_foot) {
+    // under a dialog the wash lies over the foot: a fade would be lit on it
+    if (k != NULL && !c->no_foot && (c->n_nest || c->dlg.id == 0)) {
         mua_edge_fades(c, s, c->page, k->rows, c->scroll, MOY_UI_DEFAULT, 0, FADE_H * c->fs);
     }
 }
@@ -6530,8 +6580,13 @@ int mua_nest_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind) {
         }
     } else if (((kind == 3 && !c->pop.hide) || kind == 2) && mua_page_keep(c) != NULL) {
         // a popover's or a dialog's body cut to its room: a fade toward the
-        // card at each edge its rows run on past
-        mua_edge_fades(c, s, c->page, mua_page_keep(c)->rows, c->scroll, MOY_UI_FADE_CARD, 1,
+        // card at each edge its rows run on past, inside the card's own edge
+        int in = moy_ui_modal_band(c->fs, c->cls)
+                 - (c->cls ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_PAD)
+                           : mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD)) * c->fs;
+        in = in < c->fs ? c->fs - in : 0;
+        moy_ui_box_t v = {(int16_t)(c->page.x + in), c->page.y, (int16_t)(c->page.w - 2 * in), c->page.h};
+        mua_edge_fades(c, s, v, mua_page_keep(c)->rows, c->scroll, MOY_UI_FADE_CARD, 1,
                        FADE_H * c->fs);
     }
     mua_page_close(c, s);

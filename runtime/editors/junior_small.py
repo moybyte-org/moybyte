@@ -561,7 +561,7 @@ class Small(PageHost, Layer):
                 bare = self.ws.look.live.look[0]["buttons.normal.border.w"] == 0
                 lay.rect(0, 0, w, h, ground if ground is not None else self.junior.th[self.GROUND] if bare else fill)
                 if ground is None and (on or bare):
-                    lay.rrect(0, 0, w, h, 6, fill, edge, 2 if on else 1)
+                    lay.rrect(0, 0, w, h, _ui.corner(6), fill, edge, 2 if on else 1)
                 fn(lay, w, h)
                 return lay
             self._owed.append((key, draw))
@@ -731,7 +731,7 @@ class Small(PageHost, Layer):
 
     def _draw_play(self, cv, w, h):
         fill, edge, ink = self.junior.tint(W.PLAY)
-        cv.rrect(0, 0, w, h, 6, fill, edge, 2)
+        cv.rrect(0, 0, w, h, _ui.corner(6), fill, edge, 2)
         d = min(24, h // 3)
         x = w // 2 - d // 2
         cv.tri(x, h // 2 - d, x, h // 2 + d, x + d + d // 2, h // 2, ink)
@@ -1010,7 +1010,7 @@ class Small(PageHost, Layer):
             if rid == "new":
                 j._dashed(cv, (x + GAP, y, w - 2 * GAP, hh), th["border"], 1)
             else:
-                cv.rrect(x + GAP, y, w - 2 * GAP, hh, 8, th["surface"], th["border"], 1)
+                cv.rrect(x + GAP, y, w - 2 * GAP, hh, _ui.corner(8), th["surface"], th["border"], 1)
             top = y + (hh - self.T - (WORD_H if words else 0)) // 2
         at = min(self._at.get(rid, 0), len(row) - 1) if self._focus() == rid else -1
         st = None
@@ -1038,7 +1038,7 @@ class Small(PageHost, Layer):
         if most:
             j.slid_bar(cv, th, sv, x, y + h - 4, 1)
         if ring is not None:
-            _ui.focus(cv, th, ring, "cell", ring=True)
+            _ui.focus(cv, th, ring, "cell", _ui.corner(8), ring=True)
 
     def _tile(self, cv, j, t, r, st):
         """Target `t`'s tile in `r`, of strip `st`."""
@@ -1049,7 +1049,7 @@ class Small(PageHost, Layer):
             v = j._drawers()
             on = k != "pics" and t[1] == self._pictured(v)
             f = j.plate(on)[0]
-            cv.rrect(x, y, w, h, 8, f, th["value"] if on else th["border"], 1)
+            cv.rrect(x, y, w, h, _ui.corner(8), f, th["value"] if on else th["border"], 1)
             if k == "pics":
                 j.kinds().tab_look(cv, th, v.drawer, (x, y, w - 10, h))
                 for q in range(4):
@@ -1058,10 +1058,10 @@ class Small(PageHost, Layer):
                 j.kinds().look(cv, th, t[1], r, f)
         elif k == "page":
             on = t[1] == j._page()
-            cv.rrect(x, y, w, h, 8, j.plate(on)[0],
+            cv.rrect(x, y, w, h, _ui.corner(8), j.plate(on)[0],
                      j.plate(on)[1], 2 if on else 1)
             if on:
-                cv.rrect(x + 4, y + 4, w - 8, h - 8, 5, th["surface"])
+                cv.rrect(x + 4, y + 4, w - 8, h - 8, _ui.corner(5), th["surface"])
             if t[1] == R.LEVEL:
                 j.mark(cv, "level", r, th["ink"])
             else:
@@ -1073,7 +1073,7 @@ class Small(PageHost, Layer):
         elif k == "rule":
             f, e, _i = j.tint(R.WHEN)
             j.small(cv, "plus", (x + 8, y, 20, h), th["ink_dim"], 1)
-            cv.rrect(x + 34, y + h // 2 - 9, 18, 18, 4, f, e, 1)
+            cv.rrect(x + 34, y + h // 2 - 9, 18, 18, _ui.corner(4), f, e, 1)
             j.mark(cv, "then", (x + 54, y + (h - 24) // 2, 24, 24), th["ink_dim"])
         else:
             j.stop(cv, th, t, r, 1, st)
@@ -1340,7 +1340,7 @@ class Small(PageHost, Layer):
             def draw(cv, w, h, d=d):
                 j.kinds().tab_look(cv, j.th, d, (0, 0, w, h))
                 if d == on:
-                    cv.rrect(0, 0, w, h, 4, None, j.th["value"], 3)
+                    cv.rrect(0, 0, w, h, _ui.corner(4), None, j.th["value"], 3)
             self._put("%s%d" % (name, n), (d == on, gen), draw)
 
     def _new_pic(self, j, live=None, hand=False):
@@ -1381,7 +1381,7 @@ class Small(PageHost, Layer):
             m = 12 if h < 36 else 10            # the tile's picture never larger than h
             fn(cv, w + 2 * m, h + 2 * m, -m)
             if on:
-                cv.rrect(0, 0, w, h, 4, None, j.th["value"], 3)
+                cv.rrect(0, 0, w, h, _ui.corner(4), None, j.th["value"], 3)
         return draw
 
     def _face(self, j, t, cur):
@@ -1395,11 +1395,11 @@ class Small(PageHost, Layer):
             if k == "level":
                 self._level_face(cv, j, t[1], w, h, t == cur)
             elif k == "dropl":
-                cv.rrect(0, 0, w, h, 8, th["surface_alt"], th["danger"], 2)
+                cv.rrect(0, 0, w, h, _ui.corner(8), th["surface_alt"], th["danger"], 2)
                 j.pic(cv, "trash", r, th["danger"])
             elif k in ("pic", "stamp", "moveto"):
                 f = j.plate(t == cur)[0]
-                cv.rrect(0, 0, w, h, 8, f, th["value"] if t == cur else th["border"], 1)
+                cv.rrect(0, 0, w, h, _ui.corner(8), f, th["value"] if t == cur else th["border"], 1)
                 if k == "moveto":
                     j.kinds().tab_look(cv, th, t[1], r)
                 else:
@@ -1415,7 +1415,7 @@ class Small(PageHost, Layer):
         j = self.junior
         if self._says is None:
             return
-        cv.rrect(x + GAP, y, w - 2 * GAP, h - 2, 10, j.th["surface_alt"], j.th["value"], 2)
+        cv.rrect(x + GAP, y, w - 2 * GAP, h - 2, _ui.corner(10), j.th["surface_alt"], j.th["value"], 2)
         _icons.moy(cv, (x + 10, y + 9, 24, 24), self.ws.icon_spec())
         j.strip = (x + 32, y, w - 40, h - 2)
         j.say(cv, j.th, self._says, 0, 0, 1)
@@ -1461,12 +1461,12 @@ class Small(PageHost, Layer):
             m = j.mapview()
             most = m.most()
             for k in range(most) if most > 1 else ():      # its screens, as many lit as it is wide
-                cv.rrect(x + w // 2 - most * 11 + k * 22, y + h // 2 - 6, 18, 12, 3,
+                cv.rrect(x + w // 2 - most * 11 + k * 22, y + h // 2 - 6, 18, 12, _ui.corner(3),
                          th["value"] if k < m.screens(j.level) else th["surface_alt"], th["border"], 1)
             return
         if p is not None and p["kind"] == "move":
             r = (x + w // 2 - 50, y, h, h)
-            cv.rrect(r[0], r[1], h, h, 8, th["surface_alt"], th["border"], 1)
+            cv.rrect(r[0], r[1], h, h, _ui.corner(8), th["surface_alt"], th["border"], 1)
             j.kinds().look(cv, th, p["key"], r, th["surface_alt"])
             j.mark(cv, "then", (x + w // 2 + 10, y, h, h), th["ink_dim"])
             return
@@ -1478,7 +1478,7 @@ class Small(PageHost, Layer):
         self._tile(cv, j, t, (x + 2, y + 1, self.T, d), None if p["kind"] == "cnum" else self._strips()[p["strip"]])
         j.words = words
         fill, edge, ink = j.plate(True)
-        cv.rrect(x + self.T + 8, y + 1, 56, d, 8, fill, edge, 1)
+        cv.rrect(x + self.T + 8, y + 1, 56, d, _ui.corner(8), fill, edge, 1)
         text = str(p["cur"])
         _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 1 + (d - 24) // 2, 3, ink)
 
@@ -1486,7 +1486,7 @@ class Small(PageHost, Layer):
         """Level `n`'s card: its page small, its number and its star."""
         m = j.mapview()
         fill, edge, ink = j.plate(on)
-        cv.rrect(0, 0, w, h, 8, fill, edge, 1)
+        cv.rrect(0, 0, w, h, _ui.corner(8), fill, edge, 1)
         lw, lh = m.cols(n), m.size()[1]
         c = max(1, min((w - 8) // lw, (h - 22) // lh))
         m.draw_small(cv, n, (w - lw * c) // 2, 4, c)
@@ -1507,7 +1507,7 @@ class Small(PageHost, Layer):
             return
         n = j.pick["n"]
         r = (x + w // 2 - (60 if n else 32), my - 32, 64, 64)
-        cv.rrect(r[0], r[1], 64, 64, 10, th["surface_alt"], th["border"], 1)
+        cv.rrect(r[0], r[1], 64, 64, _ui.corner(10), th["surface_alt"], th["border"], 1)
         j.kinds().look(cv, th, j.pick["key"], r, th["surface_alt"])
         if n:
             _big_text(cv, "x%d" % n, x + w // 2 + 16, my - 12, 3, th["ink"])
@@ -1693,7 +1693,7 @@ class Small(PageHost, Layer):
         for c in range(len(Mu.CHORDS)):
             def chord(cv, w, h, c=c, lit=c == m.chord):
                 fill, edge, ink = m.chord_tint(c, "" if lit else "soft.")
-                cv.rrect(1, 1, w - 2, h - 2, 6, fill, edge, 3 if lit else 2)
+                cv.rrect(1, 1, w - 2, h - 2, _ui.corner(6), fill, edge, 3 if lit else 2)
                 _ui.label(cv, (0, 0, w, h), Mu.CHORDS[c][0], ink, 1)
             face("chord %d" % c, c == m.chord, chord)
         for i, (name, wave) in enumerate(Mu.INSTRUMENTS):
@@ -1705,7 +1705,7 @@ class Small(PageHost, Layer):
             live = bool(m.heard)
             fill, edge, ink = j.tint(W.PLAY if live else W.PLATE)
             if live:
-                cv.rrect(0, 0, w, h, 6, fill, edge, 2)
+                cv.rrect(0, 0, w, h, _ui.corner(6), fill, edge, 2)
                 for k in (-9, 3):
                     cv.rect(w // 2 + k, h // 2 - 10, 6, 20, ink)
             else:
@@ -1717,7 +1717,7 @@ class Small(PageHost, Layer):
                 x = max(0, (w - 68) // 2)
                 pic(cv, (x, 0, 26, h))
                 track, edge, knob = j.tint(W.LIT if lit else W.OFF)
-                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, track, edge, 2)
+                cv.rrect(x + 30, h // 2 - 11, 38, 22, _ui.corner(11), track, edge, 2)
                 cv.circ(x + (57 if lit else 41), h // 2, 8, knob)
             return draw
         self._put("drums", song["on"], switched(lambda cv, r: j.picture(cv, "drum", r, 3), song["on"]))
@@ -1741,7 +1741,7 @@ class Small(PageHost, Layer):
         got = m.draw_beats(cv, j.th, song, x + x0, y + top, pitch, 3, bh, 0, gap, dh, 1)
         if j.keys and self.page._focus_key() == "beats":
             r = got[self._beat[1]][self._beat[0]]
-            _ui.focus(cv, j.th, r, "cell", ring=True)
+            _ui.focus(cv, j.th, r, "cell", _ui.corner(4), ring=True)
 
     def beat_press(self, ev):
         """A tap on a beat or its drum."""
@@ -1787,7 +1787,7 @@ class Small(PageHost, Layer):
             red, _e, white = j.tint(W.REC)
             cv.circ(w // 2, h // 2, d, red)
             if on:
-                cv.rrect(w // 2 - d // 3, h // 2 - d // 3, d * 2 // 3, d * 2 // 3, 4, white)
+                cv.rrect(w // 2 - d // 3, h // 2 - d // 3, d * 2 // 3, d * 2 // 3, _ui.corner(4), white)
             else:
                 cv.circ(w // 2, h // 2, d // 3, white)
         self._put("rgo", on, go)
@@ -1805,9 +1805,9 @@ class Small(PageHost, Layer):
         r = m.recorder
         clip_record.draw_bars(cv, x, y + 8, w, h - 40, r.levels if r else (), clip_record.BARS, j.tint(W.REC)[0],
                               th["border"], 3)
-        cv.rrect(x, y + h - 24, w, 10, 5, th["surface_alt"])
+        cv.rrect(x, y + h - 24, w, 10, _ui.corner(5), th["surface_alt"])
         if at:
-            cv.rrect(x, y + h - 24, max(10, w * at // 100), 10, 5, j.tint(W.REC)[0])
+            cv.rrect(x, y + h - 24, max(10, w * at // 100), 10, _ui.corner(5), j.tint(W.REC)[0])
         if m.rec_error:
             _ui.label(cv, (x, y, w, 20), m.rec_error, th["danger"], 1)
 

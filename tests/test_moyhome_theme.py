@@ -119,7 +119,7 @@ class Small(Hand):
         for y in range(self.top, self.h + 1):
             p = im.getpixel((int(self.w * x), y)) if y < self.h else SAND
             if max(abs(a - b) for a, b in zip(p, SAND)) > 5:
-                run.append(min(p) >= 243 or p[0] > 180 and p[1] < 120 and p[2] < 90)
+                run.append(min(p) >= 243 or p[0] > 160 and p[1] < 120 and p[2] < 90)
                 continue
             if sum(run) > max(8, len(run) // 3):
                 out.append((y - len(run) - self.top, len(run)))
@@ -191,10 +191,10 @@ def test_arranging_is_a_finger_high_at_text_size_1(small):
         _all_a_finger(small.keys(.08)[:1] + small.keys(.9)[:1], 2)
     small.at(.12 if not small.low else .27, -45)            # Beside: what could stand there
     im = small.glass()
-    red = [y for y in range(small.top, small.h)
-           if any(p[0] > 180 and p[1] < 120 and p[2] < 90
-                  for p in (im.getpixel((x, y)) for x in range(int(small.w * .55), int(small.w * .8), 8)))]
-    assert len(red) >= FINGER
+    # Close, a white key in its outline: the two lines across the white card between its own edges
+    lines = [y for y in range(small.top, small.h)
+             if sum(100 < im.getpixel((x, y))[2] < 225 for x in range(small.w // 2 + 110, small.w // 2 + 150)) > 35]
+    assert lines[2] - lines[1] >= FINGER, lines
 
 
 def test_the_setup_is_a_finger_high_at_text_size_1(small):
@@ -255,7 +255,7 @@ def test_the_pages_are_built_again_for_a_larger_window(tmp_path):
         w, h = im.size
         # Home's own keys stand over the foot, and the page's ground is the theme's sand
         assert max(abs(p - q) for p, q in zip(im.getpixel((4, h - 4)), SAND)) <= 5
-        ask = [y for y in range(h * 3 // 4, h) if im.getpixel((100, y))[0] > 180 > 120 > im.getpixel((100, y))[1]]
+        ask = [y for y in range(h * 3 // 4, h) if im.getpixel((100, y))[0] > 160 > 120 > im.getpixel((100, y))[1]]
         assert len(ask) >= 35
         a.tap(w - 32, 90)                               # the gear
         a.tap(w // 2, 126)                              # Arrange Home; put back in a window, it is let go

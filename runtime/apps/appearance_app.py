@@ -681,7 +681,7 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
     def _draw_wall(self, cv, w, h, item):
         kind = item[2]
         if kind == "backdrop":
-            cv.rect(0, 0, w, h, self._theme.colors()["desktop"])
+            self._wall.backdrop(cv, w, h)
         elif kind == "art":
             pic = self._wall.thumbnail(w, h)
             if pic is not None:

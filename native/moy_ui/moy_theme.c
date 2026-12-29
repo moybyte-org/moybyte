@@ -956,7 +956,7 @@ static int bd_shape_ok(bd_shape_t *b) {
         return 0;
     }
     int want = moy_theme_bd_at[b->kind], n = b->s.n_at;
-    if (want < 0 ? b->pts != 1 || n < 2 * MOY_THEME_BD_POINTS_MIN || n > 2 * MOY_THEME_BD_POINTS
+    if (want < 0 ? b->pts != 1 || n < 2 * -want || n > 2 * MOY_THEME_BD_POINTS
                  : n != want || (n && b->pts != 0)) {
         return 0;
     }

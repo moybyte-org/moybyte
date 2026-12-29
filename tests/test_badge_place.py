@@ -135,3 +135,21 @@ def test_a_handhelds_editor_shows_no_banner_over_its_tools(tmp_path, clock, boar
     ws.home.go_home()
     _run(drv)
     assert _up(ws)
+
+
+@pytest.mark.parametrize("board", ["tdeck", "p4"])
+def test_a_badge_waits_while_the_app_in_front_has_a_message_up(tmp_path, clock, board):
+    ws, drv = _ws(tmp_path, board)
+    app = ws.app("artwork")
+    ws.spine.open_app(app)
+    _run(drv, 6)
+    ws.notices.badges.clear()
+    ws.toast_until = 0
+    assert ws.input_policy.holder() is app
+    app.toast = ("Drawing 1", "check", 1 << 29, None)
+    ws.notices.achievement_unlocked(BADGE)
+    _run(drv)
+    assert not _up(ws) and ws.notices.badges == [BADGE]
+    app.toast = None
+    _run(drv)
+    assert _up(ws)

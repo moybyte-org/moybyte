@@ -32,10 +32,14 @@ class WindowOverlays:
     """The popover, pause and wash overlays of `WindowedWM` (a later base)."""
 
     def _game_rect(self, win):
-        """The rect a quiet frame composites the game into, on the glass."""
+        """The rect a quiet frame composites the game into, on the glass; an
+        app's, whose canvas may be larger than its window, the window's content."""
         ox, oy, scale = self._player_view(win)
         gc = self.ws.run.canvas
-        view = None if self.ws.run.app_window_canvas else self._view_src()
+        if self.ws.run.app_window_canvas:
+            w, h = self.app_window_content()
+            return (ox, oy, min(w, gc.w), min(h, gc.h))
+        view = self._view_src()
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
         return (ox, oy, int(gw * scale), int(gh * scale))
 

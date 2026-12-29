@@ -1334,3 +1334,12 @@ def test_the_cluster_lays_out_again_only_when_a_glyph_comes_or_goes(tmp_path):
         names = [c[0] for b in ws.layout.bars for c in b[3]]
         assert [n for n in names if n in ("wifi", "battery", "control")] == list(cells), st
     assert len(laid) == 2, "the icon went and came back: two layouts, no more"
+
+
+def test_a_title_with_no_room_for_three_letters_is_left_out():
+    from runtime import ui_draw
+    whole = ui_draw.print_width("Paint", 1)
+    assert ui_draw.print_dots("Paint", whole, 1) == "Paint"
+    seen = [ui_draw.print_dots("Paint", w, 1) for w in range(whole)]
+    assert all(s == "" or (s.endswith("...") and len(s) >= 6) for s in seen)
+    assert "" in seen and all(ui_draw.print_width(s, 1) <= w for w, s in enumerate(seen))

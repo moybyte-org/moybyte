@@ -412,11 +412,15 @@ typedef struct {
     // and look colour.
     int16_t sys_line_w;
     int32_t sys_line_c;
+    int32_t rule_c;                 // the line between a page's rows (`rule`), MOY_THEME_NONE the border's
     // How a page's parts stand: a split's cards ruled apart with no plates (`cards`), or
     // casting the theme's shadow (`card.cast`); a seek slider's look (MOY_UI_SEEK_*); the
     // display face's figures (MOY_PATH_*); a button's, a tag's and a heading's words in capitals; how much
     // of a picture's light goes (0..255); a page's dialogs drawn as a large group is.
-    uint8_t card_rules, card_cast, seek, figures, caps, dim, large_dialogs;
+    // `quiet`: a switch that is off is its outline, a level is drawn in the ink but on the row
+    // in focus, a focus bar has round ends, a button's corners go with its height (10 at 36), and
+    // no rule parts a page from the buttons at its foot.
+    uint8_t card_rules, card_cast, seek, figures, caps, dim, large_dialogs, quiet;
 } moy_ui_depth_t;
 enum { MOY_UI_SEEK_KNOB = 0, MOY_UI_SEEK_SOLID = 1, MOY_UI_SEEK_RULER = 2 };
 // win.header's, win.controls' and the bars' styles, in style.json's order
@@ -848,6 +852,8 @@ int moy_ui_bar_part(const moy_ui_sink_t *s, int part, moy_ui_box_t b, int on);
 // app's colour of the look's `tiles` (step 26b), or with MOY_THEME_NONE the
 // tile's own fill.
 int moy_ui_bar_tile(const moy_ui_sink_t *s, moy_ui_box_t b, int32_t fill);
+// The tile at `b`, its picture on it, under a held press: a tint of the ink over both.
+void moy_ui_tile_pressed(const moy_ui_sink_t *s, moy_ui_box_t b);
 // What a modal dims under it (docs/history/look_2026-10.md, D-01): box `b` washed in
 // the look's `scrim` colour at its alpha (black at 70% where it is silent).
 int moy_ui_scrim(const moy_ui_sink_t *s, moy_ui_box_t b);
@@ -1003,6 +1009,8 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 #define MOY_UI_LARGE_ROW 34
 #define MOY_UI_LARGE_ROW2 46            // one of two lines
 #define MOY_UI_LARGE_CTL 30
+#define MOY_UI_LARGE_DLG 18             // in a desk's dialog, but on a surface MOY_UI_LARGE_WALL high: a wall panel's
+#define MOY_UI_LARGE_WALL 700
 // A night group (ui.group's look="night"): black in every theme, its words and its buttons'
 // two quiet inks of MOY64, for a glass that is on in a dark room.
 #define MOY_UI_NIGHT_INK 13
@@ -1012,6 +1020,9 @@ void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
 void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b);
 // The place taken hold of (a still pane's): a line round it in the theme's accent.
 void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b);
+// The radius a part drawn at r has under the theme: r, or the look's own `key_r` where that is 1 or
+// less, for a square look has no round corner, a pill's and a disc's neither.
+int moy_ui_corner(int r);
 // The theme's `picture_dim` over a picture in box b at radius r, within `clip` (x, y, w, h).
 void moy_ui_picture_dim(const moy_ui_sink_t *s, moy_ui_box_t b, int r, const int32_t *clip);
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's

@@ -333,7 +333,7 @@ def hello():
 def look():
     _head("Pick a look", "Colours for the whole console. Settings has more.")
     with ui.cards("themes", cur="card", current="theme", w="{@desk?112:66}",
-                  h="{@desk?70:50}", flow=True):
+                  h="{@desk?62:50}", flow=True):
         ui.card("use_theme", label="{.title}", image=".pic")
     with ui.group("", look="card", shown="two_modes"):
         ui.seg("Mode", "mode", text="{.word}", icons="{.icon}", on="mode_set")

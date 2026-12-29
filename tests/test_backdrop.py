@@ -121,6 +121,19 @@ def test_each_shape_draws_as_the_mockups_draw_it(case, size):
     assert sum(d) / len(d) <= 0.5, case
 
 
+def test_an_upright_surface_keeps_a_polygons_shape():
+    """Its coordinates are then a wide surface's, whose bottom right corner is this one's."""
+    rec = record({"k": "poly", "at": [[500, 500], [700, 500], [700, 800], [500, 800]], "p": "#ffffff"})
+
+    def box(w, h):
+        n, buf = draw(rec, w, h, bg=0)
+        lit = [i for i in range(w * h) if buf[2 * i] or buf[2 * i + 1]]
+        xs, ys = [i % w for i in lit], [i // w for i in lit]
+        return n, min(xs), min(ys), max(xs) + 1, max(ys) + 1
+    assert box(200, 120) == (1, 100, 60, 140, 96)
+    assert box(120, 200) == (1, 120 - 90, 200 - 54, 120 - 54, 200 - 21)
+
+
 def test_malformed_records_draw_the_fill_alone():
     good = record({"k": "circle", "at": [500, 500, 300], "p": "#ff0000"})
     bad = [good[:-1], bytes([7]) + good[1:], good[:4] + bytes([5]) + good[5:],
@@ -362,6 +375,7 @@ def _read(backdrop, surface="desk", light=False, **look):
     {"k": "wave", "at": [[0, 1]] * 9, "p": "#000000"},         # nine points
     {"k": "wave", "at": [0, 1, 2, 3], "p": "#000000"},         # numbers, not points
     {"k": "wave", "at": [[0, 1], [2]], "p": "#000000"},        # half a point
+    {"k": "poly", "at": [[0, 1], [2, 3]], "p": "#000000"},     # two corners
     "circle",
 ])
 def test_a_malformed_shape_makes_its_list_no_backdrop(shape):

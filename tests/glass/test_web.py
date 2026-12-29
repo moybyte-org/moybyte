@@ -2875,8 +2875,8 @@ def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, s
     steps = sign_in(zero) + web_e2e.menu_pick("Settings") + web_e2e.settings_row("appearance") + [
         {"waitFor": "window.__moyState().then(s => s.stack.includes('appearance'))",
          "timeout": 30000}, {"wait": 1000},
-        # From the theme cards: Mode, Accent, Tint.
-        ] + _appearance_change("TINT", DOWN, DOWN, DOWN, RIGHT) + \
+        # From the theme cards' first row: their second, Mode, Accent, Tint.
+        ] + _appearance_change("TINT", DOWN, DOWN, DOWN, DOWN, RIGHT) + \
         _appearance_change("FRAME", DOWN, DOWN, RIGHT) + \
         _appearance_change("FONT", DOWN, RIGHT) + \
         _appearance_change("CODE", DOWN, LEFT) + [

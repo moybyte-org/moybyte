@@ -167,7 +167,7 @@ class Notices:
             ws.mark_dirty()
         place = self.badge_room() if up or self.badges else None
         if up and place is None:
-            if _ticks_diff(now, ws.toast_at) < BADGE_READ_MS:
+            if ws.ach.toast is not None and _ticks_diff(now, ws.toast_at) < BADGE_READ_MS:
                 self.badges.insert(0, ws.ach.toast)
             ws.toast_until = 0
             ws.mark_dirty()
@@ -179,8 +179,8 @@ class Notices:
     def badge_room(self):
         """Where the badge banner stands over what is up, (x, y, w, h), its
         foot the banner's; None where it would cover a game in play or a
-        control: over a running game, under a pause card with no room below
-        it, and in an Editor whose bar has no free stretch. In one that has
+        control: over a running game, where the app in front has a message
+        of its own up, under a pause card with no room below it, and in an Editor whose bar has no free stretch. In one that has
         (Editor Junior's, `row_gap`) it is one line there (`_pill`)."""
         ws = self.ws
         wm = ws.wm
@@ -202,6 +202,8 @@ class Notices:
             return self.room(LOADING, r[0], r[1] + (r[3] - PILL_H) // 2, r[2], PILL_H)
         if wm.top_is_player() and not ws.run.player.is_app():
             return None
+        if getattr(ws.input_policy.holder(), "toast", None):
+            return None                 # what the app in front says stands there first
         top = self._note_top()
         return self.room(UNLOCK, 0, top, cv.w, self._toast_foot() - top)
 

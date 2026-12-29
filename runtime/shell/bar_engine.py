@@ -212,7 +212,8 @@ def _states(names, cs, fs, clock_w, sys_len, n_items, glyph=None, wins=None, clu
     _put("cluster", cl)
     tray = False
     for nm, st in _SHOWN:
-        _put(st, nm in names)
+        # beside the windows' names nothing is lent the zone: they have the room
+        _put(st, nm in names and (nm != "zone" or "chips" not in names))
     for nm in RIGHT:
         tray = tray or nm in names
     if glyph is not None:
@@ -267,6 +268,9 @@ def pack(w, h, rows, cs, fs, clock_w, text_w=None, of=None, sys_len=0, cluster=N
                 r = _items_span(page, n_items) if s._v["items"] else None
             else:
                 r = page.rect_of("battery_st" if name == "battery" and s._v["batt_glyph"] else name)
+                if name == "zone" and r is None and s._v["chips"]:
+                    x, _y, cw, _h = page.rect_of("chips")
+                    r = (x + cw, _y, 0, _h)
             if r is None or (name not in ("status", "screens") and name not in names):
                 continue
             x, _y, cw, _h = r

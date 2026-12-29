@@ -154,6 +154,14 @@ class _Damage:
         self.ws.mark_dirty()
 
 
+def _blank(buf, n):
+    """Whether no game has drawn into canvas `buf` of `n` bytes, by a few of its pixels."""
+    for k in range(0, n - 1, n // 97 & ~1):
+        if buf[k] or buf[k + 1]:
+            return False
+    return True
+
+
 class EditorDesk(Layer):
     """The desk Editor's content layer (the "menu" window's, while `active`)."""
 
@@ -1335,7 +1343,7 @@ class EditorDesk(Layer):
             # its page, then the desk's verbs run whole (focus rests on the
             # first pane's header), their pixels clipped to the pane
             th = ws.theme_colors
-            self._corners(cv, th["panel"], r[0], r[1], r[2], r[3], P.RADIUS * u)
+            self._corners(cv, th["panel"], r[0], r[1], r[2], r[3], ui_draw.corner(P.RADIUS * u))
             top = r[1] - ws.layout.cy
             if r[1] == self._area()[1] and top > 0:
                 # the margin over it, where its header's focus ring reaches,
@@ -1504,7 +1512,7 @@ class EditorDesk(Layer):
         cv.rect(cx, ay + ah, cw, cy + ch - ay - ah, col)
         cv.rect(cx, ay, ax - cx, ah, col)
         cv.rect(ax + aw, ay, cx + cw - ax - aw, ah, col)
-        rad = P.RADIUS * u
+        rad = ui_draw.corner(P.RADIUS * u)
         if alone is not None:
             self._corners(cv, col, ax, ay, aw, ah, rad)
             return
@@ -1675,7 +1683,7 @@ class EditorDesk(Layer):
         """Pane `r`'s card; with `filled`, the y its content's own fill
         starts at, the card above it alone."""
         x, y, w, h = r
-        rad = P.RADIUS * u
+        rad = ui_draw.corner(P.RADIUS * u)
         line = None if th.get("surface_light", False) else th["border"]
         if filled:
             if filled > y:
@@ -1725,7 +1733,7 @@ class EditorDesk(Layer):
             for _n, p, r in shown:
                 if p == pane:
                     cv.rrect(r[0] - 2 * u, r[1] - 2 * u, r[2] + 4 * u, r[3] + 4 * u,
-                             (P.RADIUS + 2) * u, None, th["value"])
+                             ui_draw.corner((P.RADIUS + 2) * u), None, th["value"])
                     _V.label(cv, (r[0] + 8 * u, r[1] + r[3] - 28 * u, r[2] - 16 * u, 24 * u),
                              why, th["value"])
 
@@ -2088,6 +2096,8 @@ class EditorDesk(Layer):
             cv.clip(x, y, w, h)
         elif live:
             cv.blit565_resize(gc._buf, gc.w, gc.h, gx, gy, gw, gh)
+        elif ui_draw.quiet() and _blank(gc._buf, 2 * gc.w * gc.h):
+            cv.rect(gx, gy, gw, gh, th["surface_alt"])
         elif s == 1:
             cv.tint565_at(gc._buf, gc.w, 0, 0, gw, gh, gx, gy, th["panel"], 140)
         else:
@@ -2099,8 +2109,10 @@ class EditorDesk(Layer):
             cv.blit565_resize(dim, gc.w, gc.h, gx, gy, gw, gh)
             moy_mem.free(dim)
         if not live:
-            d = 48 * u                  # Play over the still (a tap on the slot plays)
-            _V.glyph(cv, "run", (gx + (gw - d) // 2, gy + (gh - d) // 2, d, d), th["ink"], u)
+            d = 44 * u                  # Play over the still (a tap on the slot plays)
+            at = (gx + (gw - d) // 2, gy + (gh - d) // 2, d, d)
+            ui_draw.button(cv, th, at, "")
+            _V.glyph(cv, "run", at, th["ink"], u)
         cv.clip()
         self._still = None if live else (gx, gy, gw, gh)
         self._still_at = (gx, gy, gw, gh)
@@ -2172,7 +2184,7 @@ class EditorDesk(Layer):
         w, h = _V.text_w(word, self.ws.look.effective_font_scale()) + 24 * u, 24 * u
         x = max(0, min(cv.w - w, self._carry[4] - w // 2))
         y = max(0, self._carry[5] - h - 6 * u)
-        cv.rrect(x, y, w, h, 6 * u, th["selection"], th["value"])
+        cv.rrect(x, y, w, h, ui_draw.corner(6 * u), th["selection"], th["value"])
         _V.label(cv, (x, y, w, h), word, th["selection_ink"], _V.ALIGN_CENTER)
 
     def _cur_sprite(self):

@@ -225,6 +225,8 @@ static void upper(uint8_t *p, uint32_t n)
 static void capitals(uit_t *e, int k, int t, uint32_t at, uint32_t n)
 {
     const uit_node_t *N = NODE(k);
+    if (N->kind == UIT_BUTTON && !(e->flags & UIT_F_DESK))
+        return;                     // a handheld's button has no room for them
     if (t == N->t_main && (N->kind == UIT_BUTTON || N->kind == UIT_GROUP || (N->kind == UIT_LABEL && (N->nbtn & LT_TAG))))
         upper((uint8_t *)e->scratch.p + at, n);
 }
@@ -1304,8 +1306,9 @@ static void band_items(uit_t *e, uit_buf_t *b, int pages)
             hint_add(b, field ? "cancel" : "back", field ? 6 : 4);
             hint_button(e, b, d, 0);
         } else if (D->nbtn > 1) {
+            // Enter answers with the button in focus, and with the verb from anywhere else
             hint_add(b, "confirm", 7);
-            hint_button(e, b, d, D->nbtn - 1);
+            hint_button(e, b, d, e->dlg_btn && e->dlg_btn <= D->nbtn ? e->dlg_btn - 1 : D->nbtn - 1);
             hint_add(b, field ? "cancel" : "back", field ? 6 : 4);
             hint_button(e, b, d, 0);
         }
@@ -1767,11 +1770,18 @@ typedef struct {
     const moy_ui_sink_t *sink;
 } large_t;
 
+// Whether a page has the height for a large dialog: over a handheld's drawn keys it has not, and
+// its dialog is the plain one, whose field shows whole there.
+static int large_room(const uit_t *e)
+{
+    return e->rect[3] >= ((e->flags & UIT_F_DESK) ? 260 : 160 * e->fs);
+}
+
 static const moy_ui_sink_t *large_on(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, large_t *l)
 {
     l->was = -1;
     int want = NODE(k)->kind == UIT_GROUP    ? NODE(k)->nbtn & GR_LARGE
-               : NODE(k)->kind == UIT_DIALOG ? moy_ui_depth()->large_dialogs
+               : NODE(k)->kind == UIT_DIALOG ? moy_ui_depth()->large_dialogs && large_room(e)
                : NODE(k)->kind == UIT_FOOT   ? foot_large(e, k)
                                              : 0;
     if (!want || s->large)
@@ -2345,6 +2355,7 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
                     int32_t is = t[2] * 24 / 44;
                     int32_t it[4] = {t[0] + (t[2] - is) / 2, t[1] + (t[3] - is) / 2, is, is};
                     cells_pic(e, cd, m, r, it, V, 16 | on, 0, is);
+                    moy_ui_api_cells_press(c, s, g, t, V);
                 } else {
                     cells_pic(e, cd, m, r, pt, V, 16 | on, cr ? cr + gg : 0, side);
                 }
@@ -3138,8 +3149,9 @@ static void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const i
     }
     for (int i = 0; i < nk && i < nz; i++) {
         int32_t short_ = need[i] - spans[i];
-        for (int j = 0; j < nz && short_ > 0; j++) {
-            int32_t give = j != i ? spans[j] - floor[j] : 0;
+        for (int n = 0; n < 2 * nz && short_ > 0; n++) {   // the cells that need nothing first
+            int j = n % nz;
+            int32_t give = j != i && (n >= nz || !need[j]) ? spans[j] - floor[j] : 0;
             give = give < short_ ? give : short_;
             if (give > 0) {
                 spans[j] -= give;
@@ -3538,7 +3550,8 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int32_t at = 0;
     // a theme that rules its cards apart: a split under no other runs its rules through its pad
     int plates = moy_ui_depth()->card_rules;
-    int32_t rule_lo = e->rule_lo + pad, rule_hi = e->rule_hi + pad;
+    int16_t lo0 = e->rule_lo, hi0 = e->rule_hi;
+    int32_t rule_lo = lo0 + pad, rule_hi = hi0 + pad;
     for (int i = 0; i < nk && i < nz; i++) {
         int g = kids[i];
         int32_t sz = i < nk - 1 ? spans[i] : room - at, y = r[1] + at;   // the last: the rest
@@ -3674,6 +3687,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
         moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
     }
+    e->rule_lo = lo0, e->rule_hi = hi0;
 }
 
 // A grid (`_r_grid`): its room (the page's, or its cell of a split) in by its pad, cut into rows
@@ -4251,7 +4265,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         e->in_foot = 0;
         return;
     }
-    if (!desk)
+    if (!desk && !moy_ui_depth()->quiet)
         fill_token(s, x + m, y, w - 2 * m, 1, MOY_UI_T_BORDER);
     if (foot_stacked(e, k)) {
         int lead = desk ? m : MOY_UI_HINT_LEAD(0) * fs;
@@ -4280,7 +4294,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
                 bw[i] = 72 * (desk ? 1 : fs);   // a finger's from standing, "No" too
             bx -= bw[i] + (i ? gap : 0);
         }
-        if (nb && desk)
+        if (nb && desk && !moy_ui_depth()->quiet)
             fill_token(s, x + m, y, w - 2 * m, 1, MOY_UI_T_BORDER);
         int32_t lw = bx - (nb ? gap : 0) - x - 26;
         KIDS(k, g)
@@ -5453,6 +5467,25 @@ static UIT_OWN_FRAME void draw_empty(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     empty_controls(e, c, s, k, model, row, m[0], m[2], y);
 }
 
+// Whether what stands in `k` is there to be chosen from: a menu, or a model's rows of links.
+static int chosen_from(const uit_t *e, int k)
+{
+    KIDS(k, i)
+    {
+        int kind = NODE(i)->kind;
+        if (kind == UIT_MENU || (kind == UIT_GROUP && chosen_from(e, i))
+            || (kind == UIT_ROWS && NODE(i)->kid != UIT_NONE && NODE(NODE(i)->kid)->kind == UIT_LINK))
+            return 1;
+    }
+    return 0;
+}
+
+// Whether dialog k of nb buttons is answered by its rows: one button to leave them.
+static int rows_answer(const uit_t *e, int k, int nb)
+{
+    return nb == 1 && chosen_from(e, k);
+}
+
 // A dialog (`ui.dialog`): its body walked between its title and its buttons.
 static UIT_OWN_FRAME void draw_dialog(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                       int row)
@@ -5475,15 +5508,21 @@ static UIT_OWN_FRAME void draw_dialog(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
             uit_buf_printf(&b, "%s", uit_str(e, e->acts[e->btns[N->btn + i]].label));
         }
     }
-    if (b.p)
+    if (b.p && (e->flags & UIT_F_DESK))
         upper((uint8_t *)b.p, (uint32_t)b.n);
     // the labels joined by NULs: b.n counts them (uit_buf_printf of "%c", 0 adds one byte)
-    // the verb's kind, the toolkit's: primary (1), or with kind="danger" danger (3)
+    // the verb's kind, the toolkit's: primary (1), or with kind="danger" danger (3); normal (0)
+    // where the rows are the choice and the one button is the way out
+    c->dlg.big = 0;
+    KIDS(k, g)
+    if (NODE(g)->kind == UIT_GROUP && (NODE(g)->nbtn & GR_LARGE))
+        c->dlg.big = 1;                 // its rows are large, and its buttons with them
     int pick = moy_ui_api_dialog(c, s, sspan(e, a1, n1), (const uint8_t *)(b.p ? b.p : ""), b.n,
-                                 (N->lit & DL_DANGER) ? 3 : 1, NULL);
+                                 (N->lit & DL_DANGER) ? 3 : rows_answer(e, k, nb) ? 0 : 1, NULL);
     uit_buf_free(&b);
     walk(e, c, s, k, model, row);
     moy_ui_api_dialog(c, s, span_of("", 0), (const uint8_t *)"", 0, 0, NULL);
+    e->dlg_btn = nb > 1 ? c->dlg.sel : 0;
     if (pick >= 0 && pick < nb) {
         int a = e->btns[N->btn + pick];
         uit_buf_t t = {0};
@@ -8988,6 +9027,7 @@ static uint32_t words_sum(const uit_buf_t *b)
 static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
                                                        int x, int y, int w, int h, int flags, int fs, int input)
 {
+    uint8_t was_btn = e->dlg_btn;       // what the band's hints named
     e->deep = 0;
     if (!e->nnodes)
         return 0;
@@ -9313,6 +9353,7 @@ ids:;
     // owes no frame for them
     if ((!c->elsewhere || (flags & UIT_F_BAND)) &&
         (had != e->has_focused || was_editing != e->editing || was_passing != e->passing ||
+         was_btn != e->dlg_btn ||
          (had && (was.node != e->focused.node || was.gen != e->focused.gen)))) {
         uit_buf_t hb2 = {0};
         if (e->placed)

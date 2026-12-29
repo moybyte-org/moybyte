@@ -466,6 +466,11 @@ class WallpaperServer(_Store):
         """Composite the live backdrop into `rect` (the Appearance preview)."""
         self._ws.wallpaper.draw_preview(cv, rect, dt)
 
+    def backdrop(self, g, cv, w, h):
+        """The theme's backdrop over `cv`, a card's layer of w x h, whatever
+        wallpaper lies on the desk."""
+        self._ws.wallpaper.backdrop_still(cv, w, h)
+
     def thumbnail(self, g, w, h):
         """My Art's copy as a `w` x `h` bitmap, or None: the backdrop's
         decode, scaled once per size."""

@@ -350,13 +350,14 @@ class ZoneLook:
     def draw_icon(self, cv, r, icon, on, primary, marked=False):
         """A button as its icon: a plain one in the chrome ink (undo and redo
         in the disabled ink when off), a primary one (Play, Restart, Stop) in
-        `value`; `marked` wears the dot of a thing owed."""
+        `value`, Restart in the chrome ink in a quiet look; `marked` wears the
+        dot of a thing owed."""
         ws = self.ws
         th = ws.theme_colors
         box = _BAR_ICON * self.zone_scale()
         x = r[0] + (r[2] - box) // 2
         y = r[1] + (r[3] - box) // 2
-        if not primary:
+        if not primary or _ui_draw.quiet() and icon == "rotate":
             self._draw_history_icon(cv, icon, x, y, box, on) if icon in ("undo", "redo") \
                 else ws.icon(icon, x, y, cv)
         elif icon == "stop":
@@ -380,7 +381,8 @@ class ZoneLook:
         elif icon == "run":
             self._bare_play(cv, r)
         else:
-            x, y = self._bare_action(cv, r, label, None if icon == "stop" else icon)
+            x, y = self._bare_action(cv, r, label, None if icon == "stop" else icon,
+                                     "chrome_ink" if _ui_draw.quiet() and icon != "stop" else "value")
             if marked:
                 self._mark(cv, x, y)
 
@@ -513,12 +515,12 @@ class ZoneLook:
         line = _ui_draw.font("ui")[2] * fs
         cv.print("Play", x + box + gap, r[1] + (r[3] - line) // 2, ink, 1)
 
-    def _bare_action(self, cv, r, word, slot):
-        """A button's glyph and word in `value` with no plate, at the right
+    def _bare_action(self, cv, r, word, slot, tone="value"):
+        """A button's glyph and word in token `tone` with no plate, at the right
         of `r`, as Play is drawn; Stop's glyph (`slot` None) a square, ■ (no
         set draws one). Where its icon stands, (x, y)."""
         ws = self.ws
-        ink = ws.theme_colors["value"]
+        ink = ws.theme_colors[tone]
         fs = self.zone_scale()
         box = _BAR_ICON * fs
         gap = 4 * fs
@@ -2095,7 +2097,7 @@ class BarLayer:
         sc = 1 if game else max(fs, (16 * fs) // max(1, tf[2]))   # a heading, 16 rows
         was = _ui_draw.print_font(tf[0])
         tx = x + side + 6 * u
-        s = _ui_draw.print_cut(title, max(0, x + w - tx), sc)
+        s = _ui_draw.print_dots(title, max(0, x + w - tx), sc)
         if game:                       # the fixed 320x240 strip: the face's own size
             cv.print(s, tx, (thick - tf[2]) // 2, ink, 1)
         else:
@@ -2134,7 +2136,7 @@ class BarLayer:
         sc = 1 if game else max(fs, (16 * fs) // max(1, tf[2]))
         was = _ui_draw.print_font(tf[0])
         tx = zone[0] + 16 * u + 6 * u
-        s = _ui_draw.print_cut(self._title(where), max(0, zone[0] + zone[2] - tx), sc)
+        s = _ui_draw.print_dots(self._title(where), max(0, zone[0] + zone[2] - tx), sc)
         end = tx + _ui_draw.print_width(s, 1 if game else sc)
         if was is not None:
             _ui_draw.print_font(was)

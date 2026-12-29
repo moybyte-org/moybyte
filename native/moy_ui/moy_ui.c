@@ -394,6 +394,9 @@ static int8_t btn_small(int32_t v) {
 }
 
 int moy_ui_button_style(int look, int kind, int state, int app, moy_ui_btn_style_t *out) {
+    if (state == MOY_UI_HOVER && moy_ui_depth()->quiet) {
+        state = MOY_UI_REST;        // its line and ink stay, the field a shade darker (moy_ui_button)
+    }
     int rc = moy_ui_colors(look, kind, state, out->c);
     out->edge_w = out->shape = out->r = out->font = out->bevel = out->check = -1;
     ui_t *u = ui();
@@ -406,6 +409,10 @@ int moy_ui_button_style(int look, int kind, int state, int app, moy_ui_btn_style
         // A kind whose hot field is a cue of its own (a cell's danger) keeps it.
         int16_t rest[3];
         own = moy_ui_colors(look, kind, MOY_UI_REST, rest) == MOY_UI_OK && rest[0] == out->c[0];
+    }
+    if (state == MOY_UI_PRESSED && moy_ui_depth()->quiet
+        && (kind == MOY_UI_K_BUTTON_PRIMARY || kind == MOY_UI_K_BUTTON_TONAL)) {
+        own = 1;                    // its own colours, the field a shade darker (moy_ui_button)
     }
     int32_t v = btn_leaf(u, app, bk, BL_FILL);
     if (v != MOY_THEME_NONE && (own || state == MOY_UI_DISABLED)) {

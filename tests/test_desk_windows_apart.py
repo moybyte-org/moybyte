@@ -65,6 +65,18 @@ def test_each_window_strip_shows_its_own_title_icon_and_back(tmp_path):
     assert wm._chip_title(notes) == "Notes" and wm._chip_title(term) == "Terminal"
 
 
+def test_an_app_behind_another_keeps_its_own_icon(tmp_path):
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    for name in ("Calc", "Notes"):
+        open_cart(ws, name)
+        for _ in range(3):
+            _frame(drv)
+    icons = {w["title"]: w["icon"] for w in ws.wm.chip_model()}
+    assert icons == {"Calc": "calc", "Notes": "notes"}
+
+
 def _strip(ws, win):
     cv = ws.glass_canvas
     x0, y0 = max(0, win.x), max(0, win.y)
@@ -127,3 +139,60 @@ def test_opening_an_app_leaves_the_editors_project(tmp_path):
         _frame(drv)
     assert ws.editor_app.project.cart.get("title") == "Star Catcher"
     assert ws.wm._win_title(ws.wm.windows["menu"]) == "Editor · Star Catcher"
+
+
+def test_the_system_menu_dims_the_desk_beside_an_apps_window_once(tmp_path):
+    """The menu's wash goes over the app's own pixels again each frame, and over nothing beside them."""
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    open_cart(ws, "Calc")
+    for _ in range(8):
+        quiesce(ws)
+        drv.frame(DT)
+    win, cv = ws.wm.windows["desktop"], ws.sys_canvas
+    x, y, w, h = win.content_rect()
+    assert ws.run.canvas.w > w and x + w + 40 < cv.w
+    at = (y + h // 2) * cv.w + x + w + 30
+    bright = cv._buf[at]
+    drv.click(12, 12)
+    drv.frame(DT)
+    assert ws.sysmenu.open and cv._buf[at] != bright
+    dim = cv._buf[at]
+    for _ in range(6):
+        drv.frame(DT)
+        assert cv._buf[at] == dim
+
+
+def test_the_system_menu_heads_its_cart_group_with_the_window_in_front(tmp_path):
+    """An app of the shell's own in front of a cart: none of the cart's verbs."""
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    cart = next(c for c in ws.carts.all if c["title"] == "Calc")
+    ws.menu_ui._deletable = lambda c: c is cart
+    open_cart(ws, "Calc")
+    for _ in range(3):
+        _frame(drv)
+
+    def heads():
+        return [r[4] for r in ws.menu_ui._sysmenu_items() if r[0] == "header"]
+    assert heads()[0] == "Calc"
+    ws.spine.open_app(ws.app("terminal"))
+    for _ in range(3):
+        _frame(drv)
+    assert ws.wm.focus_key == "terminal" and "Calc" not in heads()
+
+
+def test_a_page_named_as_its_app_is_named_once(tmp_path, monkeypatch):
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    open_cart(ws, "Notes")
+    for _ in range(3):
+        _frame(drv)
+    win = ws.wm.windows["desktop"]
+    monkeypatch.setattr(ws.bar_layer, "page_named", lambda where: "Notes")
+    assert ws.wm._win_title(win) == "Notes"
+    monkeypatch.setattr(ws.bar_layer, "page_named", lambda where: "Story ideas")
+    assert ws.wm._win_title(win) == "Notes · Story ideas"

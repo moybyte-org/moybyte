@@ -209,6 +209,15 @@ def print_cut(s, maxw, scale=1):
     return got if got or not s else s[:1]
 
 
+def print_dots(s, maxw, scale=1):
+    """`print_cut`, and a cut one ends in dots with a letter's air after them; one with
+    no room for three letters is left out."""
+    if _C.text_width(s, scale, _C.print_font()) <= maxw:
+        return s
+    got = print_cut(s, maxw - _C.text_width("...", scale, _C.print_font()) - 6 * scale, scale).rstrip(" \u00b7-")
+    return got + "..." if len(got) > 2 else ""
+
+
 CART_OFF, CART_ON, CART_APP = 0, 1, 2      # moy_ui.h's MOY_UI_CART_*
 
 
@@ -1496,6 +1505,7 @@ UNDER_FULL, UNDER_SMALL, UNDER_NONE = 0, 1, 2
 UNDER_WASH = 4      # or'd into a mode: the window's body is washed (FRAME_WASH)
 CAST_WINDOW, CAST_CARD, CAST_KEY = 0, 1, 2
 _DEPTH = [(0,) * 15]
+LANES = [None]      # the look's own colours for a song's channels (chrome.py's `Live`)
 
 
 def use_depth(name, light):
@@ -1510,6 +1520,25 @@ def depth():
     1 soft, 2 hard; `frames` when the window frame is the depth's; the desk
     bar's and the handheld bar's heights."""
     return _DEPTH[0]
+
+
+def corner(r):
+    """The radius a part drawn at `r` has under the theme: `r`, or the look's
+    `key_r` in a square one (moy_ui_corner)."""
+    k = _DEPTH[0][2]
+    return k if k <= 1 and r > k else r
+
+
+def quiet():
+    """Whether the look keeps its accent for the one main action and the focus
+    (its `quiet`)."""
+    return LANES[0] is not None
+
+
+def rim(w):
+    """The width a plate's own line drawn at `w` has under the theme: `w`, or
+    half of it in a square look, which outlines in hairlines."""
+    return max(1, w // 2) if _DEPTH[0][2] <= 1 else w
 
 
 def frame_geom(w, h, title_h, active=True, mode=UNDER_FULL):

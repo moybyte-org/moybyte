@@ -532,6 +532,9 @@ typedef struct {
     moy_ui_box_t card;
     uint8_t held;
     uint8_t tight;              // a glass too short for its pads: their least (moy_ui_api_dialog)
+    uint8_t sel;                // the button in focus, or the one it opens on; 1 the first, 0 none
+    uint8_t big;                // its buttons as high as a large group's on every glass
+    uint8_t ctl;                // in it on a desk: its buttons and fields MOY_UI_LARGE_DLG
     int8_t pick;                // the dialog button activated this frame, -1 none
     int32_t gen;
     uint32_t btn;
@@ -798,6 +801,7 @@ typedef struct {
     uint16_t grp_flags;
     uint8_t grp_open, grp_n, grp_any, grp_first;
     uint8_t grp_card;               // the open group is a desk's card (ui.group's `card`)
+    uint8_t grp_note;               // its last row is a wrapped label (moy_ui_api.c's note_pads)
     moy_ui_box_t grp_last;
     // A focused button in the open group (due 1), and the row placed flush
     // under it (due 2, `cut`), which its ring's foot is drawn again over as the
@@ -1620,6 +1624,9 @@ void moy_ui_api_cells_grid(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_
 // `t` under `clip`, filled with `fill` (an override's colour, MOY_UI_O_NONE the tile's own).
 void moy_ui_api_cells_plate(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t t[4],
                             const int32_t clip[4], int32_t fill);
+// The press on it, over its picture: nothing where no pointer holds the tile at `t` or its title.
+void moy_ui_api_cells_press(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t g[MOY_UI_CELLS_G],
+                            const int32_t t[4], const int32_t clip[4]);
 void moy_ui_api_cells_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t g[MOY_UI_CELLS_G],
                            const int32_t t[4], const int32_t clip[4], int focus, moy_ui_span_t title,
                            int32_t ink);

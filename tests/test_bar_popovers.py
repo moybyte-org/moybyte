@@ -409,3 +409,34 @@ def test_the_clock_wears_the_open_mark_while_its_calendar_shows(tmp_path, where)
         drv.frame(1 / 30)
     assert ws.sysmenu.widget == "control"
     assert clock() == shut, "the control center marks its opener, not the clock"
+
+
+# -- the minute ---------------------------------------------------------------
+
+@pytest.mark.parametrize("make", [_desk, _handheld])
+def test_an_untouched_console_paints_the_minute_it_turns(tmp_path, monkeypatch, make):
+    """With no input at all the bar's clock follows: one minute, one paint
+    a buffer, and none between."""
+    import wallclock
+    from runtime.shell import bar_layer
+    start = 1793000000 // 60 * 60
+    at = [start]
+    monkeypatch.setattr(wallclock, "_now", lambda: at[0])
+    monkeypatch.setattr(bar_layer, "_ticks_ms", lambda: (at[0] - start) * 1000)
+    ws, drv = make(tmp_path)
+
+    def painted(n):
+        was = ws.frame_state.frames_drawn
+        for _ in range(n):
+            drv.frame(1 / 30)
+        return ws.frame_state.frames_drawn - was
+
+    for _ in range(300):
+        if not painted(10):
+            break
+    text, glass = ws.bar_layer.clock_text(), bytes(ws.glass_canvas._buf)
+    at[0] += 59
+    assert painted(5) == 0 and ws.bar_layer.clock_text() == text
+    at[0] += 1
+    assert 1 <= painted(10) <= 2
+    assert ws.bar_layer.clock_text() != text and bytes(ws.glass_canvas._buf) != glass
