@@ -20,8 +20,6 @@ breaks -- which is why they are pinned directly rather than left to the goldens:
 import sys
 import types
 
-import pytest
-
 from runtime import crash_guard, host_app, moy_carts, system_store
 from ws_helpers import build_ws, settle_badges
 
@@ -440,6 +438,28 @@ def test_ten_changes_are_one_write(tmp_path):
     for _ in range(6):
         drv.frame(DT)
     assert writes == [1] and _on_card(ws, "volume") == 9
+
+
+def test_a_write_that_failed_is_made_again_at_the_way_out(tmp_path, monkeypatch):
+    """With no other change to carry it: a reboot's write_now makes it, and
+    says so while it still fails."""
+    ws, drv = _behind(tmp_path)
+    full = [1]
+    view = type(ws.system).file_view
+
+    def file_view(self):
+        if full:
+            raise MemoryError()
+        return view(self)
+    monkeypatch.setattr(type(ws.system), "file_view", file_view)
+    ws.system.set("volume", 7)
+    for _ in range(6):
+        drv.frame(DT)
+    assert ws.system.dirty()
+    assert not ws.prefs.write_now(), "nothing says it is kept"
+    full.clear()
+    assert ws.prefs.write_now()
+    assert not ws.system.dirty() and _on_card(ws, "volume") == 7
 
 
 def test_a_busy_console_writes_within_the_second(tmp_path, monkeypatch):

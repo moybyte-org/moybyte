@@ -79,6 +79,9 @@ moybyte_patch_p4_one_sram_region
 #     The PPA transactions' internal-RAM share (the lib says why).
 moybyte_patch_p4_ppa_trans_context
 
+#     The PPA engine's idle state under its lock (the lib says why).
+moybyte_patch_p4_ppa_idle
+
 #     The CPU clock switch's suspended-cache window kept in IRAM (the lib says
 #     why).
 moybyte_patch_p4_clk_switch

@@ -25,7 +25,7 @@ def run():
     if not lua_binding.HostLuaRun.available():
         pytest.skip("no Lua runtime on this host")
     run = lua_binding.HostLuaRun(bytearray(32 * 32 * 2), 32, 32)
-    for name in ("json.lua", "scene.lua"):
+    for name in ("json.lua", "pen.lua", "scene.lua"):
         assert run.exec((CART / name).read_text(), name) is None
     yield run
     run.close()

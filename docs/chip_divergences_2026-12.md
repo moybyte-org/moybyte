@@ -79,6 +79,11 @@ Each file outside the vendored trees that branches on the chip
 - `native/moy_kernel/moy_kmem.h`: the P4's internal caps carry DMA.
 - `native/moy_kernel/moy_kmem_who.c`: how a block's maker is named, by the
   windowed frames on an S3, by the call sites left on the stack on RISC-V.
+- `native/moy_kernel/modmoy_kernel.c`: the test hook that restarts a P4 inside
+  a cache sync (`moy_kernel.test('sync')`); no other chip syncs its cache
+  across both cores that way.
+- `native/moy_ui/moy_ui_faces.h`: the outline faces an S3's image leaves out
+  (`tools/make_outline_faces.py` writes the file and says which).
 - `native/moy_audio/moy_aud_out.c`: an S3 makes the speaker's channel at the
   boot with its clocks off until the first sound, since a later start would
   split its internal SRAM; a P4 makes it at the first sound.

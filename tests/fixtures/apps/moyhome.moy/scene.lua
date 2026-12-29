@@ -27,19 +27,9 @@
 -- still is written the same every time, and a step moves one thing: a frame, a cloud, now and then
 -- a star or a window's light.
 
-local KINDS = { fill = 0, circle = 2, ellipse = 3, rrect = 4, pie = 5, wave = 6, poly = 7 }
-
 local function rgb(hex) return tonumber(hex:sub(2), 16) end
-local function mix(a, b, t)
-    local out = 0
-    for s = 16, 0, -8 do
-        local x, y = a >> s & 255, b >> s & 255
-        out = out << 8 | math.floor(x + (y - x) * t + 0.5)
-    end
-    return out
-end
-local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
-local function thousandth(v) return math.tointeger(math.floor(clamp(v, -2, 3) * 1000 + 0.5)) end
+local mix, clamp, shape = PEN.mix, PEN.clamp, PEN.shape
+local function drawing(ground, shapes) return PEN.drawing(ground, table.concat(shapes)) end
 
 -- What the weather makes of the sky: how much cloud, how grey, what falls.
 local SKIES = {
@@ -55,20 +45,6 @@ local CLOUDS = { { 120, 232, 0.8, 14 }, { 330, 306, 1.1, 10 }, { 60, 336, 0.55, 
                  { 90, 158, 1, 9 }, { 200, 268, 1.2, 10 }, { 20, 290, 0.9, 9 } }
 local STARS = { { 60, 60 }, { 150, 120 }, { 245, 46 }, { 330, 110 }, { 420, 70 }, { 500, 160 }, { 570, 60 },
                 { 700, 80 }, { 770, 170 }, { 400, 260 }, { 460, 330 }, { 120, 330 } }
-
--- A drawing's bytes: one shape, `numbers` in shares of the surface, from the colour `up` to `lo`;
--- and the whole, its shapes over the ground `g`.
-local function shape(kind, alpha, up, lo, numbers)
-    local two = up ~= lo
-    local out = { string.pack("<BBBBBB", KINDS[kind], two and 3 or 0, 0, math.floor(alpha * 255), two and 2 or 1, #numbers),
-                  string.pack("<i2BBB", 0, up >> 16, up >> 8 & 255, up & 255) }
-    if two then out[3] = string.pack("<i2BBB", 1000, lo >> 16, lo >> 8 & 255, lo & 255) end
-    for _, v in ipairs(numbers) do out[#out + 1] = string.pack("<i2", thousandth(v)) end
-    return table.concat(out)
-end
-local function drawing(g, shapes)
-    return "MSHP\1" .. string.char(g >> 16, g >> 8 & 255, g & 255) .. table.concat(shapes)
-end
 
 -- What stands for a theme that brings no scene: a wall in its own colours, and on it the light of
 -- a window, which goes over from the morning to the evening, longer the lower the sun, and fainter
@@ -128,7 +104,7 @@ local STAR, ROOM = 7, 75            -- the steps from one star to the next, and 
 
 -- The pictures that are drawn rather than listed: a theme's `scene` may be the name of one, a
 -- function of `look` whose answer has `at` and `keeps` as this file's scenes do.
-PICTURES = {}
+PICTURES = { plain = function(look) return plain(look.colors) end }
 
 function Scene(look)
     if type(look.scene) == "string" and PICTURES[look.scene] then return PICTURES[look.scene](look) end

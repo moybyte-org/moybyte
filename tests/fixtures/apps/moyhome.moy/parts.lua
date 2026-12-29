@@ -8,8 +8,9 @@
 --   list              its rows are a list: House shows it whole, in the part that scrolls
 --   fits(have)        whether this home has something for it
 --   needs(have)       the source's things it shows, while it is on the glass
---   reach(w, h, have) of an open part: how far right its words go, in pixels at 1x: a look's
---                     scene keeps its house and its sun out of them
+--   deep(w, h, have)  of an open part: how high its words are, in pixels at 1x, and
+--   reach(w, h, have) how far right they go now: a look's scene keeps what it shows out of them.
+--                     It reads what they say, so it is for a beat, never for a build
 --   build(w, h, have) its nodes, `w` and `h` the pixels at 1x it stands in, inside that margin
 --
 -- A new part is a new entry here, nothing else: a part never asks the source,
@@ -26,14 +27,28 @@ function display_scale(w, h, wide, most)
     return math.max(FS, math.tointeger(n) or FS)
 end
 
+local function letters(text) return #text:gsub("[\x80-\xBF]", "") end
+
 PARTS.clock = {
     name = "Clock", icon = "timer", open = true, least = { 150, 74 },
-    reach = function(w, h, have) return math.max(display_scale(w, h - 28, 40, have.scene and 9 or 10) * 44 // FS, 150) end,
+    deep = function(w, h, have) return display_scale(w, h - 28, 40, have.scene and 9 or 10) * 16.5 // FS + 28 end,
+    reach = function(w, h, have)
+        local n = display_scale(w, h - 28, 40, have.scene and 9 or 10)
+        return math.max(n * 44 // FS, letters(w < 260 and have.said.date_short or have.said.date) * (KEY == 40 and 8.4 or 9))
+    end,
     fits = function() return true end,
     needs = function() return {} end,
     build = function(w, h, have)
-        ui.label("{time}", { face = "display", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in reach
-        ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tag = true, look = "light" })
+        local function lines()
+            ui.label("{time}", { face = "display", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in deep
+            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tag = true, look = "light" })
+        end
+        local high = PARTS.clock.deep(w, h, have)
+        if not have.up or high + 8 > h then return lines() end
+        ui.split({ dir = "col", sizes = { math.tointeger(high // 1) + 8, "1*" }, gap = 0, pad = 0 }, function()     -- high on the wall
+            ui.group("", { align = "center" }, lines)
+            ui.label("")
+        end)
     end,
 }
 
@@ -43,9 +58,16 @@ local function beside_it(w, h, have) return w >= 300 and (have.scene or h < 140)
 PARTS.weather = {
     name = "Weather", icon = "sun_cloud", open = true, high = true, least = { 150, 74 },
     row = function() ui.info("{sky_look}", { value = "{sky_now}", icon = "{sky_icon}" }) end,
+    deep = function(w, h, have)
+        if beside_it(w, h, have) then return KEY == 40 and 50 or 62 end
+        local under = h >= 100 and 56 or 30
+        return display_scale(w, h - under, 40, 9) * 16.5 // FS + under
+    end,
     reach = function(w, h, have)
-        if beside_it(w, h, have) then return display_scale(w // 2, h, 40, 6) * 20 // FS + 140 end
-        return math.max(display_scale(w, h - (h >= 100 and 56 or 30), 40, 9) * 48 // FS, 130)
+        local beside, two = beside_it(w, h, have), h >= 100
+        local words = math.max(letters(have.said.sky_look) * 8, (beside or two) and letters(have.said.sky_today) * 7.9 or 0)
+        if beside then return display_scale(w // 2, h, 40, 6) * 20 // FS + 24 + words end
+        return math.max(display_scale(w, h - (two and 56 or 30), 40, 9) * 48 // FS, words)
     end,
     fits = function(have) return have.sky ~= nil end,
     needs = function(have) return { have.sky } end,
@@ -82,7 +104,6 @@ PARTS.weather = {
 -- that they read as one row: { face, lines, the height a line takes }. Whole on a line, a step
 -- smaller, on two lines, both; what a name is wider than after that, it is cut.
 local FACES = { { "caption", 7.5, 18 } }      -- a letter in the widest theme and a line, at 1x
-local function letters(text) return #text:gsub("[\x80-\xBF]", "") end
 local function named(rooms, n, w, h)
     local whole, word = 0, 0
     for i = 1, n do

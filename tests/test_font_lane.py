@@ -673,6 +673,35 @@ def test_the_mono_face_has_the_code_tabs_7px_cell():
         moy_ui.font_free(fid)
 
 
+def test_a_file_of_the_image_is_drawn_from_there_and_any_other_is_copied():
+    """moy_font_load reads a file where it lies only inside the image's own
+    read-only data (here the bytes moy_font_host_image names): one beside it,
+    as a mapped partition's is, or one that runs past its end is copied."""
+    lib = _lib()
+    lib.moy_font_bytes.restype = ctypes.c_void_p
+    data = _read(os.path.join(FONTS, "inter-19-700-4.fnt"))
+    size = len(data)
+    buf = ctypes.create_string_buffer(data + data, 2 * size)
+    at, fid, n = ctypes.addressof(buf), ctypes.c_uint32(), ctypes.c_size_t()
+
+    def load(src):
+        assert lib.moy_font_load(ctypes.c_void_p(src), ctypes.c_size_t(size), 0,
+                                 ctypes.byref(fid)) == OK
+        got = lib.moy_font_bytes(fid, ctypes.byref(n))
+        assert n.value == size and ctypes.string_at(got, size) == data
+        assert moy_ui.font_free(fid.value) and buf.raw == data + data
+        return got == src
+    try:
+        lib.moy_font_host_image(ctypes.c_void_p(at), ctypes.c_size_t(size))
+        assert load(at)
+        assert not load(at + size), "beside the image"
+        lib.moy_font_host_image(ctypes.c_void_p(at), ctypes.c_size_t(size - 1))
+        assert not load(at), "past its end"
+    finally:
+        lib.moy_font_host_image(None, ctypes.c_size_t(0))
+    assert not load(at)
+
+
 def test_every_slot_takes_a_face_at_once():
     moy_ui.font_reset()
     meta = _set()

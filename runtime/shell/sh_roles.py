@@ -507,7 +507,10 @@ def r_settings(d, a):
     if not a or a == ["list"]:
         # the file's text from the C side's copy: a session may list it
         # while an app runs, and a copy in the Python heap is the file's length
-        d.out(rows.file_view())
+        try:
+            d.out(rows.file_view())
+        finally:
+            rows.file_end()
         return 0
     verb = a[0]
     if verb == "get" and len(a) == 2:
