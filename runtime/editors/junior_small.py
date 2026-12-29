@@ -1038,7 +1038,7 @@ class Small(PageHost, Layer):
         if most:
             j.slid_bar(cv, th, sv, x, y + h - 4, 1)
         if ring is not None:
-            _ui.focus(cv, th, ring, "cell", ring=True)
+            _ui.focus(cv, th, ring, "cell", _ui.corner(8), ring=True)
 
     def _tile(self, cv, j, t, r, st):
         """Target `t`'s tile in `r`, of strip `st`."""
@@ -1741,7 +1741,7 @@ class Small(PageHost, Layer):
         got = m.draw_beats(cv, j.th, song, x + x0, y + top, pitch, 3, bh, 0, gap, dh, 1)
         if j.keys and self.page._focus_key() == "beats":
             r = got[self._beat[1]][self._beat[0]]
-            _ui.focus(cv, j.th, r, "cell", ring=True)
+            _ui.focus(cv, j.th, r, "cell", _ui.corner(4), ring=True)
 
     def beat_press(self, ev):
         """A tap on a beat or its drum."""
