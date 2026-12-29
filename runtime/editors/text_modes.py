@@ -183,7 +183,7 @@ def badge_for_kind(kind, name=""):
     return _EXT_BADGE.get(ext) or _BADGE[mode_for(whole)]
 
 
-def pretty(mode_name, text):
+def pretty(mode_name, text, most=None):
     """`text` laid out the way its MODE reads, or `text` unchanged.
 
     Only JSON has a layout: a document a program wrote is one long line, which
@@ -191,6 +191,10 @@ def pretty(mode_name, text):
     at 2 and the kid edits what they can see. A document that does not parse
     opens exactly as it is -- the reason to open it is to repair it, and
     re-flowing broken text would move the error.
+
+    Where the layout passes `most` characters, what fits one line of
+    PACKED stands on one, and past it even so the text stays as it is. It is
+    never cut.
 
     Hand-rolled because MicroPython's `json.dumps` takes no `indent`, and
     "every tier has json.loads" is the whole reason JSON is a mode."""
@@ -200,22 +204,34 @@ def pretty(mode_name, text):
         doc = _json.loads(text)
     except Exception:  # noqa: BLE001 -- MicroPython raises ValueError
         return text
-    return _indent(doc, 0)
+    laid = _indent(doc, 0)
+    if most is not None and len(laid) > most:
+        laid = _indent(doc, 0, PACKED)
+        if len(laid) > most:
+            return text
+    return laid
 
 
-def _indent(value, depth):
+PACKED = 72             # the columns a packed layout puts a list or an object in
+
+
+def _indent(value, depth, wide=0):
+    if wide and isinstance(value, (dict, list, tuple)):
+        line = _json.dumps(value)
+        if len(line) + 2 * depth <= wide:
+            return line
     pad = " " * (2 * (depth + 1))
     close = " " * (2 * depth)
     if isinstance(value, dict):
         if not value:
             return "{}"
-        body = [pad + _json.dumps(str(k)) + ": " + _indent(value[k], depth + 1)
+        body = [pad + _json.dumps(str(k)) + ": " + _indent(value[k], depth + 1, wide)
                 for k in value]
         return "{\n" + ",\n".join(body) + "\n" + close + "}"
     if isinstance(value, (list, tuple)):
         if not value:
             return "[]"
-        body = [pad + _indent(v, depth + 1) for v in value]
+        body = [pad + _indent(v, depth + 1, wide) for v in value]
         return "[\n" + ",\n".join(body) + "\n" + close + "]"
     return _json.dumps(value)
 

@@ -67,7 +67,7 @@ class ThemeDoc:
                 made[:1].upper() + made[1:], how, self.name)
         self.max_chars = look.max_chars
         text = look.file_text() or ""
-        self.ed = CodeEditor(_modes.pretty(_modes.JSON, text)[:self.max_chars], 32, 12,
+        self.ed = CodeEditor(_modes.pretty(_modes.JSON, text, self.max_chars), 32, 12,
                              clip=getattr(ws, "clipboard", None))
         self.badge = ""
         self.saved = True              # Config's text is the file's
@@ -107,10 +107,12 @@ class ThemeDoc:
         """Write Config's text: (ok, badge). `soft` (the idle save) refuses a
         text the loader would not take and badges it; every other caller is
         an exit and writes it anyway, keeping the badge (a kid's text is
-        theirs; the loader refuses it the next time the theme loads)."""
+        theirs; the loader refuses it the next time the theme loads). One
+        past `theme.bytes` even minified is written by neither: the theme
+        saved last stays, and an exit says so."""
         look = self.ws.look
         self.ws.history.close_code_burst()
-        body = self.ed.text()[:self.max_chars]
+        body = self.ed.text()
         good, why = _modes.check(_modes.JSON, body)
         out = body
         if good:
@@ -118,7 +120,9 @@ class ThemeDoc:
             if not good:
                 out = body
         self.badge = why if good else (INVALID + " " + why).rstrip()
-        if not good and soft:
+        if not good and (soft or why == _ui_draw.s("theme.why_big")):
+            if not soft:
+                self.ws.notices.notice("Not saved", why, "warn")
             return (False, self.badge)
         err = look.file_write(out)
         if err is not None:
@@ -155,7 +159,7 @@ class ThemeDoc:
             self._wgen = look.file_gen
             text = look.file_text()
             if text is not None:
-                self.ed.set_text(_modes.pretty(_modes.JSON, text)[:self.max_chars])
+                self.ed.set_text(_modes.pretty(_modes.JSON, text, self.max_chars))
                 ws.history.drop_code_history()
 
     def status(self):
