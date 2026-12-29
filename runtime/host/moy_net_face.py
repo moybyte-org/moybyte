@@ -106,6 +106,7 @@ class moy_ota_state_t(_c.Structure):
         ("done", _c.c_uint32),
         ("total", _c.c_uint32),
         ("err", _c.c_char * 48),
+        ("slow", _c.c_uint8),
     ]
 
 
@@ -313,7 +314,7 @@ def ota_state():
     out = moy_ota_state_t()
     _lib().moy_ota_state(_c.byref(out))
     return (out.phase, out.sink, out.dl_done, out.dl_total, out.done, out.total,
-            out.err.decode("utf-8"))
+            out.err.decode("utf-8"), out.slow)
 
 
 def http_close(h):

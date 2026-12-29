@@ -160,7 +160,8 @@ def update_status(ota, state, screen, error=None, offer=None, progress=None,
       last       the PREVIOUS install's verdict, when the boot found a marker.
       available  what the last check found, when it found anything.
       progress   {done, total} while bytes are moving, ABSENT otherwise: a
-                 frozen 0/0 is what a broken transfer looks like too.
+                 frozen 0/0 is what a broken transfer looks like too. `slow`
+                 while a download waits for its connection.
       absent     the channel has published nothing for this board yet.
       staged     where a downloaded image waits for the second confirm.
       cable      the offered image installs by cable, not over the air:

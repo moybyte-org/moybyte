@@ -52,7 +52,8 @@ FIXTURES = {"moybyte.bench", "moybyte.bench_lua", "moybyte.brick_siege_lua",
 # Junior's second starter, joined them on 2026-12-02 (docs/junior_learning_2026-12.md
 # §3.14): seeding it is the owner's call.
 UNSEEDED = {"moybyte.bullet_storm", "moybyte.sakura_c",
-            "moybyte.two_paddles", "moybyte.catch_the_stars", "moybyte.moybyte_island"}
+            "moybyte.two_paddles", "moybyte.catch_the_stars", "moybyte.moybyte_island",
+            "moybyte.emerald_gorge", "moybyte.firefly_meadow"}
 
 
 def _official():

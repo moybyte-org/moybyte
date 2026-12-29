@@ -477,6 +477,30 @@ def test_a_stamp_pending_never_blocks_and_is_no_game_fence(stepped):
             "the ~free done()-gated drain was billed as a blocking fence")
 
 
+def test_a_wallpaper_s_strokes_go_behind_the_frame_and_nobody_waits_for_them(stepped):
+    """moy_ppa.strokes, kicked at the flush behind the frame's own stamp: the
+    frame shows once both have landed, and no hook waits for either."""
+    dsi, ppa, ctx = build()
+    ppa.flies, order = True, []
+    ppa.strokes = lambda *a: order.append(a) or True
+    ppa.table_done = lambda: not ppa.flies
+    ppa.table_sync = lambda: order.append("sync")
+    ppa.blit_async = lambda *a: order.append("stamp")
+    with ctx as mod:
+        stepped(mod)
+        comp = mod.P4Compositor()
+        shown = list(dsi.shown)
+        comp._stamp_pending = (FB(9), 8, 8, 0, 0, FB(8), 8, 8)
+        comp._strokes_pending = ("dst", 8, 8)
+        comp.flush()
+        assert order == ["stamp", ("dst", 8, 8)] and comp._strokes_pending is None
+        comp.present_pending()
+        assert dsi.shown == shown and "sync" not in order
+        ppa.flies = False
+        comp.present_pending()
+        assert dsi.shown[-1] == 1 and order[-1] == "sync"
+
+
 def test_a_stamp_off_the_glass_kicks_the_block_on_it(stepped):
     """A window hanging off the glass hands the kick the block of it that
     lies on the glass, landing where that block sits; a whole one, the

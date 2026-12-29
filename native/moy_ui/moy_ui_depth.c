@@ -656,6 +656,27 @@ static int ring_of(int active) {
     return line > 0 && is_set(lc) ? line : 0;
 }
 
+int moy_ui_frame_rows(int w, int h, int th, int active, int *out) {
+    int g[MOY_UI_GEOM];
+    moy_ui_frame_geom(w, h, th, active, MOY_UI_UNDER_FULL, g);
+    int r[4];
+    for (int k = 0; k < 4; k++) {
+        r[k] = (s_depth.corners >> k) & 1 ? g[0] : 0;
+    }
+    for (int i = 0; i < 2 * g[0]; i++) {
+        int *o = &out[2 * i], a, b;
+        moy_shape_inner_row(w, h, r, s_depth.stepped, ring_of(active),
+                            i < g[0] ? i : h - 2 * g[0] + i, &o[0], &o[1]);
+        // a strip lower than two radii is rounded by less (frame_body's header)
+        moy_shape_inner_row(w, th + 1, r, s_depth.stepped, 0, i, &a, &b);
+        if (i < g[0] && b > a) {
+            o[0] = a < o[0] ? a : o[0];
+            o[1] = b > o[1] ? b : o[1];
+        }
+    }
+    return g[0];
+}
+
 int moy_ui_frame_under_onto(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int active,
                             int mode, moy_ui_box_t o, int oth, int oactive) {
     dd_t d;

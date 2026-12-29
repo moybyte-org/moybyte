@@ -6,6 +6,8 @@
 #   Wallpaper.is_animating    a live wallpaper is running
 #   Wallpaper._load           a cart's namespace: its Python run there, else its runtime started
 #   _Hosted                   a wallpaper cart on another runtime (Lua, wasm, native)
+#   Wallpaper.picture_now     a moving picture's colours for now
+#   Wallpaper.lay             a moving picture laid whole, or a rect of it
 #   Wallpaper.bars            the bars' quiet rectangles, for a per-glass wallpaper
 #   Wallpaper._glass_paint    a per-glass wallpaper's frame: QUIET in, SUBJECT out
 #   Wallpaper.draw_preview    the Appearance monitor's screen
@@ -50,13 +52,21 @@ a still picture to the home's band frame and retained stamp and to the
 desk's drag cache, and animates again the frame the gesture ends (owner,
 2026-11-18).
 
+A picture cart with a `living.json` is a MOVING PICTURE (runtime/system/
+living.py): its picture stays one byte a pixel and its 256 colours move. It
+is a still picture to everything here, and the windowed desk lays it again
+where it shows (runtime/wm/desk_surface.py), over no frame of its own.
+
 The compile is crash-guarded (#160): `ws.wallpaper_guard` arms before the cart's
 code runs and heals once the backdrop has painted, so a wallpaper that hangs or
 faults the board at every boot strikes out and the desk boots on the fill. A
 proven wallpaper (its source already healed on this firmware) arms for free --
 runtime/shell/crash_guard.py, "What it costs".
 """
+from array import array
+
 from crash_guard import cart_proof as _cart_proof
+import living as _living
 from ui_draw import cart_text as _cart_text
 from widgets import Pmem, _Blit, _err_text
 from file_widgets import Bitmap, cover_indices
@@ -111,8 +121,8 @@ def picture_sizes(value):
 
 def pick_picture(sizes, w, h):
     """The name of the picture `sizes` lists for a w x h screen: the one made
-    for it, else the smallest that covers it (shrunk once and kept), else the
-    largest."""
+    for it, else the smallest that covers it (shrunk once and kept), else one
+    whose every pixel is a whole square of it, else the largest."""
     best = None
     for s in sizes:
         if s[0] == w and s[1] == h:
@@ -122,6 +132,8 @@ def pick_picture(sizes, w, h):
             best = s
     if best is None:
         for s in sizes:
+            if w % s[0] == 0 and h == s[1] * (w // s[0]):
+                return s[2]
             if best is None or (s[0] * s[1], s[2]) > (best[0] * best[1], best[2]):
                 best = s
     return best[2]
@@ -287,6 +299,11 @@ class Wallpaper:
         # A picture cart: the sizes its `pictures` lists (picture_sizes); the
         # desk draws the one for its glass and runs none of its code.
         self._wp_pics = None
+        # A moving picture's colours (living.Living), and what `lay` hands
+        # the canvas: one stroke, and the plane the desk lays over a part.
+        self.living = None
+        self._stroke = array("h", [0] * 5)
+        self._wp_sheet = None       # a swarm's drawing, while the Editor has none open
         # A per-glass cart: it draws on the system canvas, reads QUIET and
         # declares SUBJECT (see the module docstring).
         self._wp_glass = False
@@ -321,6 +338,7 @@ class Wallpaper:
         self._pic_data = None
         self._pic_bitmap = None
         self._pic_key = None
+        self._pic_lit = None
         self._pic_pix = None
         self._pic_canvas = None
         self._pic_thumb = None
@@ -350,6 +368,10 @@ class Wallpaper:
         self._wp_ns = self._wp_update = self._wp_draw = None
         self._wp_cart = None
         self._wp_pics = None
+        self._strokes_landed()
+        if self.living is not None and self.living.swarm is not None:
+            self.living.swarm.drop()
+        self.living = self._wp_sheet = None
         self._wp_restore_bg = None
         self._wp_glass = False
         self.subject = None
@@ -384,9 +406,10 @@ class Wallpaper:
     # cart's images.
     PIC_OWNER = "wallpaper_bg"
     # The largest picture drawn: the desk boards' drawings and wallpapers
-    # (owner, 2026-10-21). Read by rows, its cost is one source row of memory.
+    # (owner, 2026-10-21), and half of an upright 800x1280 glass. Read by
+    # rows, its cost is one source row of memory.
     PIC_MAX_W = 1024
-    PIC_MAX_H = 600
+    PIC_MAX_H = 640
 
     def _pic_id(self):
         """What the desk's picture is: a picture cart's, else the theme's as
@@ -466,15 +489,24 @@ class Wallpaper:
         the picture is genuinely gone (a new one, or a canvas size the cache
         does not match). The canvas nulls the bake as it frees, so a draw that
         raced this would re-bake rather than read returned RAM."""
+        self._strokes_landed()
         self.release_picture_bake()
         if self._pic_pix is not None:
             _mem.free(self._pic_pix)
         self._pic_pix = None
+        self._pic_lit = None        # (what the strokes' memory holds)
         self._pic_data = None
         self._pic_bitmap = None
         self._pic_key = None
         self._pic_thumb = None
         self._pic_thumb_key = None
+
+    def _strokes_landed(self):
+        """No engine still reads a moving picture's pixels (`lay`'s, and the
+        desk surface's)."""
+        f = getattr(self.ws.sys_canvas, "strokes_fence", None)
+        if f is not None and self.living is not None:
+            f(False)
 
     def release_picture_bake(self):
         """Give back the picture's RGB565 bake, keeping the resampled indices:
@@ -492,6 +524,8 @@ class Wallpaper:
         and got MemoryError at an untouched launcher -- while 1:1 is the only
         placement that reaches the owner-lent bake. False when there is no
         picture."""
+        if self.living is not None:
+            return self.lay(canvas)
         if self._picture(canvas.w, canvas.h) is None:
             return False
         self._pic_canvas = canvas
@@ -505,7 +539,11 @@ class Wallpaper:
             return None
         key = (w, h)
         if self._pic_thumb_key != key:
-            self._pic_thumb = Bitmap(w, h, cover_indices(data[2], data[0], data[1], w, h))
+            pix = cover_indices(data[2], data[0], data[1], w, h)
+            if self.living is not None:
+                near = self.living.near(self.ws.sys_canvas.palette)
+                pix = bytearray(near[p] for p in pix)
+            self._pic_thumb = Bitmap(w, h, pix)
             self._pic_thumb_key = key
         return self._pic_thumb
 
@@ -575,6 +613,7 @@ class Wallpaper:
         if pics is not None:        # a picture cart: nothing of it runs
             self._wp_cart = cart
             self._wp_pics = pics
+            self._read_living(cart)
             return
         if ws.look.wallpaper_waits(cart):       # whoever showed it: nothing of it runs
             self.off(ws.look.why_off(cart))
@@ -627,6 +666,98 @@ class Wallpaper:
             self._wp_ns = self._wp_update = self._wp_draw = None
             if guard is not None:
                 guard.release()
+
+    def _read_living(self, cart):
+        """`living.json` beside a picture cart's manifest: its picture's
+        colours are the file's and move. One that does not read leaves the
+        desk its fill, since the picture's bytes name no other colours."""
+        folder = cart.get("path")
+        store = self.ws.store
+
+        def read():
+            try:
+                with open(folder + "/" + _living.FILE) as f:
+                    return f.read()
+            except OSError:
+                return None
+
+        if not folder:
+            return
+        text = store.call(read) if store is not None else read()
+        if text is None:
+            return
+        try:
+            self.living = _living.Living(_living.read_living(text), cart.get("cfg") or {})
+            self.picture_now(0.0)
+        except Exception as exc:  # noqa: BLE001 -- a wallpaper's file is a cart's data
+            print("Moybyte living wallpaper:", _err_text(exc))
+            self._wp_pics = self._wp_cart = self.living = None
+
+    def picture_now(self, dt):
+        """A moving picture's colours `dt` seconds after the last ones, made:
+        by its cart's settings as they stand, the Editor's unsaved ones where
+        its workspace is open."""
+        ws = self.ws
+        lv = self.living
+        cart = self._wp_cart
+        p = ws.run.project
+        lv.cfg = p.config if p.cart is not None and p.config is not None \
+            and p.cart.get("path") == cart.get("path") else cart.get("cfg") or {}
+        hm = ws.bar_layer.clock_hm()
+        lv.advance(dt, None if hm is None else hm[0] + hm[1] / 60)
+        if lv.swarm is not None and dt:
+            self._swarm_now(lv.swarm, dt)
+        return lv.make(ws.sys_canvas._gfx)
+
+    def _swarm_now(self, sw, dt):
+        """The lights `dt` seconds on, by the numbers main.py starts with and
+        the drawing in the sheet: the Editor's where its workspace is open."""
+        ws = self.ws
+        cart = self._wp_cart
+        p = ws.run.project
+        if p.cart is not None and p.cart.get("path") == cart.get("path"):
+            src, sheet = p.cart.get("src"), p.sheet
+        else:
+            src = cart.get("src")
+            if self._wp_sheet is None:
+                self._wp_sheet = ws.build_sheet(cart)
+            sheet = self._wp_sheet
+        if src is None:
+            if sw.src is sw:
+                import moy_carts
+                sw.read(moy_carts.source_text(cart))
+        else:
+            sw.read(src)
+        cv = ws.sys_canvas
+        pix = self.picture_pixels(cv, False)
+        if pix is not None:
+            sw.step(cv._gfx, pix, cv.w, cv.h, sheet.pix, sheet.w, dt)
+
+    def picture_pixels(self, cv, whole=True):
+        """A moving picture's pixels at `cv`'s size, or None: where strokes
+        read them. `whole` False: an engine will not, only the CPU."""
+        data = self._picture(cv.w, cv.h)
+        if data is None:
+            return None
+        if self._pic_lit is not data[2]:
+            self._pic_lit = data[2]
+            self.ws.sys_canvas.strokes_source(data[2])
+        sw = self.living.swarm
+        if whole and sw is not None and sw.owed:
+            self.ws.sys_canvas.strokes_source(data[2])
+            sw.owed = False
+        return data[2]
+
+    def lay(self, cv, r=None):
+        """A moving picture in its colours for now laid whole on `cv`, or its
+        rect `r`; done when it returns. False: there is no picture."""
+        pix = self.picture_pixels(cv)
+        if pix is None:
+            return False
+        st = self._stroke
+        st[1], st[2], st[3], st[4] = r if r is not None else (0, 0, cv.w, cv.h)
+        cv.strokes(pix, self.living.words, st, 1, None, None)
+        return True
 
     def _load(self, cart, canvas, owner, name, quiet=None):
         """(namespace, hosted) of wallpaper `cart` loaded to draw on
@@ -805,6 +936,8 @@ class Wallpaper:
         if kind == "bd":
             src = self._bd_src
             return lambda cv, r: cv.blit_strip_rect(src, 0, 0, r[0], r[1], r[2], r[3])
+        if self.living is not None:
+            return self.lay
         pic = self._pic_bitmap
 
         def fill(cv, r):

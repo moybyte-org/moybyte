@@ -3259,6 +3259,29 @@ class SystemCanvas(DeviceCanvas):
         # scaled desktop.
         return type(self)(comp, font_scale=self.font_scale)
 
+    # How this surface takes a moving picture (runtime/wm/desk_surface.py):
+    # 0 not at all (it stands still), 1 at once, on the CPU, 2 behind the
+    # frame, on an engine (`strokes_later`).
+    PICTURES_MOVE = 0
+
+    def strokes_source(self, buf):
+        """`buf`, a picture's or a plane's pixels, was written; the CPU's
+        strokes read it as it is."""
+
+    def strokes(self, pix, words, rows, n, over, edge):
+        """`n` blocks of a picture of this surface's size, one byte a pixel,
+        through the 256 colours `words` (native/moy_gfx/moy_table.h): each of
+        `rows`'s five (kind, x, y, w, h), under the planes its kind names,
+        (words, x, y, w, h) or None. Laid when it returns."""
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        return self._gfx.strokes(self._buf, self.w, self.h, pix, words, rows, n, over, edge)
+
+    def strokes_few(self, pix, words, rows, n, over, edge):
+        """`strokes` of small blocks, each less than an engine's start costs:
+        on the CPU, on every surface."""
+        return SystemCanvas.strokes(self, pix, words, rows, n, over, edge)
+
     def blit_cover(self, gc, frame=None):
         """wallpaper._backdrop_blit's raster path: the smallest integer upscale
         of the wallpaper's game-canvas frame that COVERS the whole surface,

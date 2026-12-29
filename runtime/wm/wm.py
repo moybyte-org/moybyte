@@ -235,6 +235,14 @@ class FullscreenStackWM:
         frame now would pay it; never here."""
         return False
 
+    def picture_due(self):
+        """Whether the glass owes a moving wallpaper its next picture: a
+        full-screen stack's stands still."""
+        return False
+
+    def lay_picture(self):
+        """The frame's last write: a moving wallpaper's part of it."""
+
     def keeps_animating(self, dt, pages=True, docked=True):
         """True while a window keeps frames flowing that the stack top would
         not; no windows here."""

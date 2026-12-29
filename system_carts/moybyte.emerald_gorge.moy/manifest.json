@@ -1,0 +1,73 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Emerald Gorge",
+  "id": "moybyte.emerald_gorge",
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "320x240",
+  "description": "A moving wallpaper: a river falls through a gorge, and its day is yours. Change how fast the river runs, or what runs in it, and look at the desk.",
+  "moybyte": {
+    "type": "wallpaper",
+    "system": true,
+    "order": 45,
+    "seed": false,
+    "permissions": [
+      "graphics"
+    ],
+    "pictures": {
+      "512x300": "gorge",
+      "300x512": "gorge_up",
+      "400x640": "gorge_tall"
+    },
+    "config": {
+      "light": "clock",
+      "speed": 100,
+      "river": "water"
+    },
+    "edit": [
+      {
+        "key": "light",
+        "label": "LIGHT",
+        "type": "choice",
+        "choices": [
+          "clock",
+          "day",
+          "dawn",
+          "noon",
+          "dusk",
+          "night"
+        ],
+        "card": "THE LIGHT IS {value}"
+      },
+      {
+        "key": "speed",
+        "label": "RIVER SPEED",
+        "type": "int",
+        "min": 0,
+        "max": 250,
+        "step": 25,
+        "display": "gauge",
+        "gauge": {
+          "low": "turtle",
+          "high": "rabbit"
+        },
+        "card": "THE RIVER RUNS AT {value}"
+      },
+      {
+        "key": "river",
+        "label": "RIVER",
+        "type": "choice",
+        "choices": [
+          "water",
+          "pink",
+          "gold",
+          "green",
+          "purple",
+          "lava"
+        ],
+        "card": "THE RIVER IS {value}"
+      }
+    ]
+  }
+}

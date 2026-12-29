@@ -58,8 +58,8 @@
 #include "moy_trial.h"
 #if CONFIG_IDF_TARGET_ESP32P4
 #include "esp_cache.h"
+#include "esp_cpu.h"
 #include "esp_ipc.h"
-#include "esp_random.h"
 #include "soc/ext_mem_defs.h"
 #endif
 
@@ -512,7 +512,7 @@ void moy_kernel_test_sync(void) {
     fflush(stdout);
     esp_ipc_call(!xPortGetCoreID(), test_sync_run, NULL);
     vTaskDelay(pdMS_TO_TICKS(20));
-    esp_rom_delay_us(esp_random() % 1000);
+    esp_rom_delay_us(esp_cpu_get_cycle_count() % 1000u);  // any moment of a sync
     esp_restart();
 }
 #endif

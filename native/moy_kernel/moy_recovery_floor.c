@@ -195,7 +195,7 @@ static void k_state(const k_floor_t *k) {
 #define K_INSTALL "os.moybyte.com"
 #define K_INSTALL_BETA "os.moybyte.com/dev"
 
-static void k_update(const char *args) {
+static void update_run(const char *args) {
     while (*args == ' ') {
         args++;
     }
@@ -216,7 +216,7 @@ static void k_update(const char *args) {
     moy_wifi_state_t st;
     moy_wifi_state(&st);
     if (!st.connected) {
-        int e = moy_wifi_connect_kept();
+        int e = moy_net_dialing() ? 0 : moy_wifi_connect_kept();    // the hold dials too
         if (e != 0) {
             moy_k_printf("KERNEL update wifi err=0x%x (no kept network)\r\n", e);
             return;
@@ -317,6 +317,15 @@ static void k_update(const char *args) {
     moy_k_printf("KERNEL update installed into %s; restarting\r\n", label);
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
+}
+
+// The radio held for the whole run: the fetch worker, which opens a broken
+// download again (moy_ota.h, GOING ON), closes the book when it ends, and a
+// station no row holds goes down with it.
+static void k_update(const char *args) {
+    moy_wifi_shell_hold(1);
+    update_run(args);
+    moy_wifi_shell_hold(0);
 }
 #endif
 

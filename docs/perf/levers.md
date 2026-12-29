@@ -341,9 +341,12 @@ miss; a method cache keyed by (type, name) is what would remove it.
 
 ## Open
 
-- **The launcher's live wallpaper** defeats the redraw-on-change gate, so the
-  tile grid re-renders at the wallpaper's rate. #73's per-surface compositing
-  is the architectural fix.
+- **A wallpaper that runs code** defeats the redraw-on-change gate, so the home
+  or the desk re-renders at the wallpaper's rate. A picture whose colours move
+  is the way round it on a windowed desk (docs/surface_model_v1.md §14.8, #482);
+  it stands still beside a running game, since on the Waveshare P4 (2026-12-28,
+  one run each) Star Catcher's window paid 2.5 ms on each third frame for whole
+  pictures, and 0.9 ms on every frame for a third of one.
 - **A logic-bound cart's interpreter time.** moss moss on the Guition P4 misses
   its declared tick by a few milliseconds of `_update`; nothing in the shell is
   big enough to hand it those. The lever is fewer opcodes

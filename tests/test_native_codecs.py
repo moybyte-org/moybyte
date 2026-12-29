@@ -52,6 +52,8 @@ ALLOWED = {
     ("moy_app/moy_app_lua.c", "buf_t"):
         "its bytes are a Lua userdata at a fixed stack slot, so a Lua error's "
         "unwind leaves them to the collector instead of leaking a heap block",
+    ("moy_store/fuzz_img.c", "buf_t"):
+        "the fuzzer's own texts, whole and broken, built apart from the code it tests",
     ("moy_media/moy_media.c", "to_utf8"):
         "a tag's text as UTF-8: kept when moy_utf8_valid says it is, else read as "
         "Latin-1 and re-encoded, cut on a character",

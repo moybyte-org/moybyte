@@ -418,7 +418,7 @@
   },
   "p4_1024x600_cs2_fs1_contrast_light": {
     "about": [[10, 6], [10, 6]],
-    "app_appearance": [[21, 29], [21, 24]],
+    "app_appearance": [[23, 29], [21, 24]],
     "app_artwork": [[566, 104], [2, 0]],
     "app_calc": [[47, 64], [0, 0]],
     "app_files": [[35, 68], [33, 64]],
@@ -776,7 +776,7 @@
   },
   "p4_1024x600_cs2_fs1_twobars": {
     "about": [[9, 6], [9, 6]],
-    "app_appearance": [[17, 27], [16, 22]],
+    "app_appearance": [[21, 27], [16, 22]],
     "app_artwork": [[563, 105], [2, 0]],
     "app_calc": [[43, 61], [0, 0]],
     "app_files": [[33, 65], [29, 61]],

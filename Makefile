@@ -365,6 +365,9 @@ host-mpy-cross:
 # A block grown in place to its area's end names its own last block, as on
 # every board (tools/patch_gc_last_block.py).
 	@$(PYTHON) tools/patch_gc_last_block.py $(UNIX_MP_SRC)
+# A deflate code that names nothing ends the stream, as on every board
+# (tools/patch_uzlib_codes.py).
+	@$(PYTHON) tools/patch_uzlib_codes.py $(UNIX_MP_SRC)
 # Each area keeps where its runs of free blocks start, as every board's does
 # (tools/patch_gc_run_hints.py): part of the header a growth pays for.
 	@$(PYTHON) tools/patch_gc_run_hints.py $(UNIX_MP_SRC)

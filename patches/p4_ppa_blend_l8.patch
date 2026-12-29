@@ -1,0 +1,121 @@
+diff -ru a/components/esp_driver_ppa/include/driver/ppa.h b/components/esp_driver_ppa/include/driver/ppa.h
+--- a/components/esp_driver_ppa/include/driver/ppa.h
++++ b/components/esp_driver_ppa/include/driver/ppa.h
+@@ -252,6 +252,7 @@
+ 
+     ppa_trans_mode_t mode;                         /*!< Determines whether to block inside the operation functions, see `ppa_trans_mode_t` */
+     void *user_data;                               /*!< User registered data to be passed into `done_cb` callback function */
++    bool caches_synced;                            /*!< Moybyte: the pictures are in memory and no cache holds a line of the output's rows. The caller has seen to it */
+ } ppa_blend_oper_config_t;
+ 
+ /**
+diff -ru a/components/esp_driver_ppa/src/ppa_blend.c b/components/esp_driver_ppa/src/ppa_blend.c
+--- a/components/esp_driver_ppa/src/ppa_blend.c
++++ b/components/esp_driver_ppa/src/ppa_blend.c
+@@ -136,7 +136,14 @@
+     dma2d_set_desc_addr(dma2d_tx_fg_chan, (intptr_t)blend_engine->dma_tx_fg_desc);
+     dma2d_set_desc_addr(dma2d_rx_chan, (intptr_t)blend_engine->dma_rx_desc);
+     dma2d_start(dma2d_tx_bg_chan);
+-    dma2d_start(dma2d_tx_fg_chan);
++    // Moybyte P4: an opaque background under a foreground of no weight is the
++    // background. It goes past the blender, and the foreground is not read.
++    bool bg_alone = blend_trans_desc->bg_alpha_update_mode == PPA_ALPHA_FIX_VALUE && blend_trans_desc->bg_alpha_value == 0xFF
++                    && blend_trans_desc->fg_alpha_update_mode == PPA_ALPHA_FIX_VALUE && blend_trans_desc->fg_alpha_value == 0
++                    && !blend_trans_desc->bg_ck_en && !blend_trans_desc->fg_ck_en;
++    if (!bg_alone) {
++        dma2d_start(dma2d_tx_fg_chan);
++    }
+     dma2d_start(dma2d_rx_chan);
+ 
+     // Configure PPA Blending engine
+@@ -177,7 +184,7 @@
+     ppa_ll_blend_set_ck_default_rgb(platform->hal.dev, (blend_trans_desc->bg_ck_en && blend_trans_desc->fg_ck_en) ? &blend_trans_desc->ck_rgb_default_val : &rgb888_min);
+     ppa_ll_blend_enable_ck_fg_bg_reverse(platform->hal.dev, blend_trans_desc->ck_reverse_bg2fg);
+ 
+-    ppa_ll_blend_start(platform->hal.dev, PPA_LL_BLEND_TRANS_MODE_BLEND);
++    ppa_ll_blend_start(platform->hal.dev, bg_alone ? PPA_LL_BLEND_TRANS_MODE_BYPASS_BLEND : PPA_LL_BLEND_TRANS_MODE_BLEND);
+ 
+     // No need to yield
+     return false;
+@@ -298,7 +305,10 @@
+     uint32_t in_bg_ext_window = (uint32_t)config->in_bg.buffer + (uint32_t)((uint64_t)config->in_bg.block_offset_y * config->in_bg.pic_w * in_bg_pixel_depth / 8);
+     uint32_t in_bg_ext_window_aligned = PPA_ALIGN_DOWN(in_bg_ext_window, buf_alignment_size);
+     uint32_t in_bg_ext_window_len = (uint32_t)((uint64_t)config->in_bg.pic_w * config->in_bg.block_h * in_bg_pixel_depth / 8);
+-    esp_cache_msync((void *)in_bg_ext_window_aligned, PPA_ALIGN_UP(in_bg_ext_window_len + (in_bg_ext_window - in_bg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    // Moybyte P4: a caller that lays many blocks of the same pictures syncs their caches once
++    if (!config->caches_synced) {
++        esp_cache_msync((void *)in_bg_ext_window_aligned, PPA_ALIGN_UP(in_bg_ext_window_len + (in_bg_ext_window - in_bg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    }
+     color_space_pixel_format_t in_fg_pixel_format = {
+         .color_type_id = config->in_fg.blend_cm,
+     };
+@@ -307,12 +317,16 @@
+     // Same for fg_buffer msync, do manual alignment
+     uint32_t in_fg_ext_window_aligned = PPA_ALIGN_DOWN(in_fg_ext_window, buf_alignment_size);
+     uint32_t in_fg_ext_window_len = (uint32_t)((uint64_t)config->in_fg.pic_w * config->in_fg.block_h * in_fg_pixel_depth / 8);
+-    esp_cache_msync((void *)in_fg_ext_window_aligned, PPA_ALIGN_UP(in_fg_ext_window_len + (in_fg_ext_window - in_fg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    if (!config->caches_synced) {
++        esp_cache_msync((void *)in_fg_ext_window_aligned, PPA_ALIGN_UP(in_fg_ext_window_len + (in_fg_ext_window - in_fg_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++    }
+     // Invalidate out_buffer extended window (alignment strict on M2C direction)
+     uint32_t out_ext_window = (uint32_t)config->out.buffer + (uint32_t)((uint64_t)config->out.block_offset_y * config->out.pic_w * out_pixel_depth / 8);
+     uint32_t out_ext_window_aligned = PPA_ALIGN_DOWN(out_ext_window, buf_alignment_size);
+     uint32_t out_ext_window_len = (uint32_t)((uint64_t)config->out.pic_w * config->in_bg.block_h * out_pixel_depth / 8);
+-    esp_cache_msync((void *)out_ext_window_aligned, PPA_ALIGN_UP(out_ext_window_len + (out_ext_window - out_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_M2C);
++    if (!config->caches_synced) {
++        esp_cache_msync((void *)out_ext_window_aligned, PPA_ALIGN_UP(out_ext_window_len + (out_ext_window - out_ext_window_aligned), buf_alignment_size), ESP_CACHE_MSYNC_FLAG_DIR_M2C);
++    }
+ 
+     esp_err_t ret = ESP_OK;
+     ppa_trans_t *trans_elm = NULL;
+diff -ru a/components/hal/esp32p4/include/hal/ppa_ll.h b/components/hal/esp32p4/include/hal/ppa_ll.h
+--- a/components/hal/esp32p4/include/hal/ppa_ll.h
++++ b/components/hal/esp32p4/include/hal/ppa_ll.h
+@@ -706,8 +706,7 @@
+     case PPA_BLEND_COLOR_MODE_RGB565:
+     case PPA_BLEND_COLOR_MODE_A8:
+     case PPA_BLEND_COLOR_MODE_A4:
+-    // case PPA_BLEND_COLOR_MODE_L8:
+-    // case PPA_BLEND_COLOR_MODE_L4:
++    case PPA_BLEND_COLOR_MODE_L8:
+ #if HAL_CONFIG(CHIP_SUPPORT_MIN_REV) >= 300
+     case PPA_BLEND_COLOR_MODE_YUV420:
+     case PPA_BLEND_COLOR_MODE_YUV422_UYVY:
+@@ -742,9 +741,9 @@
+     case PPA_BLEND_COLOR_MODE_RGB565:
+         val = 2;
+         break;
+-    // case PPA_BLEND_COLOR_MODE_L8:
+-    //     val = 4;
+-    //     break;
++    case PPA_BLEND_COLOR_MODE_L8:
++        val = 4;
++        break;
+     // case PPA_BLEND_COLOR_MODE_L4:
+     //     val = 5;
+     //     break;
+@@ -796,9 +795,9 @@
+     case PPA_BLEND_COLOR_MODE_RGB565:
+         val = 2;
+         break;
+-    // case PPA_BLEND_COLOR_MODE_L8:
+-    //     val = 4;
+-    //     break;
++    case PPA_BLEND_COLOR_MODE_L8:
++        val = 4;
++        break;
+     // case PPA_BLEND_COLOR_MODE_L4:
+     //     val = 5;
+     //     break;
+diff -ru a/components/hal/include/hal/ppa_types.h b/components/hal/include/hal/ppa_types.h
+--- a/components/hal/include/hal/ppa_types.h
++++ b/components/hal/include/hal/ppa_types.h
+@@ -65,7 +65,7 @@
+     PPA_BLEND_COLOR_MODE_YUV422_YVYU = COLOR_TYPE_ID(COLOR_SPACE_YUV, COLOR_PIXEL_YVYU422),  /*!< PPA blend color mode: YUV422, only available on blend background input */
+     PPA_BLEND_COLOR_MODE_GRAY8 = COLOR_TYPE_ID(COLOR_SPACE_GRAY, COLOR_PIXEL_GRAY8),         /*!< PPA blend color mode: GRAY8, only available on blend background input or on output */
+     // TODO: Support CLUT to support L4/L8 color mode
+-    // PPA_BLEND_COLOR_MODE_L8 = COLOR_TYPE_ID(COLOR_SPACE_CLUT, COLOR_PIXEL_L8),               /*!< PPA blend color mode: L8, only available on blend input */
++    PPA_BLEND_COLOR_MODE_L8 = COLOR_TYPE_ID(COLOR_SPACE_CLUT, COLOR_PIXEL_L8),               /*!< PPA blend color mode: L8, only available on blend input */
+     // PPA_BLEND_COLOR_MODE_L4 = COLOR_TYPE_ID(COLOR_SPACE_CLUT, COLOR_PIXEL_L4),               /*!< PPA blend color mode: L4, only available on blend input */
+ } ppa_blend_color_mode_t;
+ 

@@ -33,7 +33,7 @@ from layout_base import bar_rows, content_of, ground_round
 from artwork import picture_size
 from picture_copies import GAME_W, GAME_H
 from picture_copies import PictureCopies
-from drawing_pages import GamePage, shown, dot
+from drawing_pages import GamePage, caption_row, shown, dot
 from ticks import _ticks_ms, _ticks_diff
 import intents as _intents
 
@@ -214,9 +214,7 @@ ui.action("rename", "Rename", rename)
 
 
 def _grid():
-    with ui.row("caption", pad=16, shown="!none"):
-        ui.label("{count}", tone="dim", face="caption")
-        ui.label("{wall}", tone="dim", face="caption", align="end", shown="wall")
+    caption_row("{count}", "{wall}", "!none", "wall")
     with ui.cards("art", cur="cur", changed="moved", pick=True, w="{card_w}", h="{card_h}",
                   pad="{@desk?11:12}", shown="!none"):
         ui.card("open", label="{.label}", icon="{.icon}", tone="{.tone}", badge="{.badge}",

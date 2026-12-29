@@ -125,6 +125,9 @@ moybyte_patch_gc_empty_area
 # A block grown in place to its area's end sent a collect past the area.
 # Every board takes it (tools/patch_gc_last_block.py).
 moybyte_patch_gc_last_block
+
+# Every board takes it (tools/patch_uzlib_codes.py).
+moybyte_patch_uzlib_codes
 # DECLINED moybyte_patch_gc_stack_psram -- no PSRAM: the mark stack stays in
 #    the MP state, at mpconfigboard.h's depth.
 # DECLINED moybyte_patch_gc_meters -- the PERF line and `heapcaps` it feeds run
@@ -150,6 +153,7 @@ moybyte_patch_gc_last_block
 #    without PSRAM.
 # DECLINED moybyte_patch_p4_dsi_underrun -- an ESP32-P4 silicon patch.
 # DECLINED moybyte_patch_p4_ppa_srm_mb_order -- an ESP32-P4 silicon patch.
+# DECLINED moybyte_patch_p4_ppa_blend_l8 -- an ESP32-P4 silicon patch.
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 #    rev < v3 P4's high-SRAM data section. The C3's linker script has none.
 # DECLINED moybyte_patch_p4_one_sram_region -- an ESP32-P4 link option.

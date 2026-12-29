@@ -1025,6 +1025,11 @@ def block(rec, prev, verdicts=None):
 # -- the measurement -----------------------------------------------------------
 
 
+# The wallpaper's id where it moves on its own (its cart's code runs, or its
+# colours turn), else None.
+MOVING_WALLPAPER = ("ws.look.wallpaper_id if ws.wallpaper.is_animating(0.016) or "
+                    "getattr(ws.wallpaper, 'living', None) is not None else None")
+
 # One read between two frames: the board's clock at the top of this frame, the
 # frames drawn before it, and the collector's (collections, pause us, longest
 # us since the last read), None on a build without gc.pauses().
@@ -1681,14 +1686,35 @@ class Stage:
                 "frames", "played_ms", "gap_at_ms", "owed", "chime", "fails",
                 "lit_ms")}
 
+    @contextlib.contextmanager
+    def still_desk(self):
+        """The desk with a wallpaper that stands still: one that moves paints
+        an idle desk because it is meant to, so what an idle desk's reading
+        asks is asked under the theme's own, and the board's put back after."""
+        b = self.b
+        had = b.pyval(MOVING_WALLPAPER, timeout=10.0, strict=True)
+        if had is None:
+            yield
+            return
+        self.conditions["desk_idle_without"] = had
+        put = "ws.look.select_wallpaper(%r, persist=False)\nws.mark_dirty()"
+        b.pyexec(put % None, strict=True)
+        b.drain(2.0)
+        try:
+            yield
+        finally:
+            b.pyexec(put % had, strict=True)
+            b.drain(2.0)
+
     def desk_idle(self):
         b = self.b
-        b.pyexec("import gc\ngc.collect()", strict=True)
-        b.drain(1.0)
-        reads = [b.pyval(IDLE_READ, timeout=10.0, strict=True)]
-        for _ in range(int(round(IDLE_SECS / 2.0))):
-            b.drain(2.0)
-            reads.append(b.pyval(IDLE_READ, timeout=10.0, strict=True))
+        with self.still_desk():
+            b.pyexec("import gc\ngc.collect()", strict=True)
+            b.drain(1.0)
+            reads = [b.pyval(IDLE_READ, timeout=10.0, strict=True)]
+            for _ in range(int(round(IDLE_SECS / 2.0))):
+                b.drain(2.0)
+                reads.append(b.pyval(IDLE_READ, timeout=10.0, strict=True))
         self.metrics.update(idle_metrics(reads))
 
     def heap(self):
@@ -1937,13 +1963,14 @@ class Stage:
     def desk_loop(self):
         """The idle desk's loop frame: it may draw nothing, so its cost is
         the mean work of a loop frame, not of a drawn one."""
-        n0 = len(self.b.lines)
-        self.diag(True)
-        try:
-            ms = [v for v in map(loop_ms, self.perf_samples(None, since=n0))
-                  if v is not None]
-        finally:
-            self.diag(False)
+        with self.still_desk():
+            n0 = len(self.b.lines)
+            self.diag(True)
+            try:
+                ms = [v for v in map(loop_ms, self.perf_samples(None, since=n0))
+                      if v is not None]
+            finally:
+                self.diag(False)
         self.metrics["desk idle loop"] = metric(
             statistics.median(ms) if ms else None, "ms", LOWER, ms)
 

@@ -290,10 +290,9 @@ PACKAGES = {"tdeck-mainline": {"moybyte"}, "p4": {"moybyte"},
 for _table in (NATIVE, HOST_ONLY, GENERATED, PACKAGES):
     _table["c3-zero"] = _table["zero"]
 # The XIAO adds the Lua tier its apps' services run on (device/zero_svc.py,
-# #256), taken whole as the consoles take it (owner, 2026-11-26).
-NATIVE["zero"] = NATIVE["zero"] | {"moycore", "moy_lua", "moy_app", "moy_gfx", "moy_glass"}
-# The C3 adds the same services over moycore's services part, which needs
-# neither the raster nor the glass (owner, 2026-12-07, #320).
+# #256), over moycore's services part, which needs neither the raster nor the
+# glass; the C3 the same.
+NATIVE["zero"] = NATIVE["zero"] | {"moycore", "moy_lua", "moy_app"}
 NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moycore", "moy_lua", "moy_app"}
 # ...and moy_elf's in-place part: a C module run from the code area, without
 # the relocating loader or the process model (owner, 2026-12-09, #320).
@@ -855,7 +854,7 @@ def test_the_two_boards_differ_by_exactly_the_presentation_tier():
     tdeck = set(board_config.denials(TDECK))
     p4 = set(board_config.denials(P4))
     assert tdeck - p4 == {"wm_windowed.py", "wm_desk.py", "wm_chrome.py", "wm_parts.py", "wm_route.py", "wm_paint.py", "wm_overlays.py",
-                         "wm_strip.py", "wm_strip_ui.py", "desk_ui.py", "editor_desk.py"}, (
+                         "wm_strip.py", "wm_strip_ui.py", "desk_ui.py", "desk_surface.py", "editor_desk.py"}, (
         "the S3 denies these and the P4 does not: %s" % sorted(tdeck - p4))
     assert p4 - tdeck == set(), (
         "the P4 denies modules the S3 stages: %s" % sorted(p4 - tdeck))

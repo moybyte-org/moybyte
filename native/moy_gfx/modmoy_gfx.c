@@ -45,7 +45,7 @@
 // dispatch, not C compute); kept as the S3 experiment -- its slower PSRAM
 // (120MHz OCT vs 200MHz HEX) and smaller flash cache make the
 // compute/bandwidth split land differently there.
-#if defined(__GNUC__) && !defined(__clang__) && !defined(MOY_NO_FRAME)
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("O3")
 #endif
 
@@ -62,6 +62,8 @@
 #include "moy_canvas.h"
 #include "moy_text.h"
 #include "moy_backdrop.h"
+#include "moy_table.h"
+#include "moy_swarm.h"
 #include "moy_shape.h"
 #include "moy_path.h"
 #include "moy_scr.h"
@@ -161,6 +163,165 @@ static mp_obj_t moy_gfx_backdrop(size_t n_args, const mp_obj_t *a) {
     return MP_OBJ_NEW_SMALL_INT(got);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_backdrop_obj, 13, 13, moy_gfx_backdrop);
+
+// table(words, lights, mix, tints, moves) -> whether it was made: a moving picture's
+// 256 colours as 0xFFRRGGBB words (moy_table.h).
+static mp_obj_t moy_gfx_table(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t out, lights, mix, tints, moves;
+    mp_get_buffer_raise(a[0], &out, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[1], &lights, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[2], &mix, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[3], &tints, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[4], &moves, MP_BUFFER_READ);
+    return mp_obj_new_bool(out.len >= 1024
+                           && mg_table(out.buf, lights.buf, lights.len, mix.buf,
+                                       (int)(mix.len / 4), tints.buf,
+                                       (int)(tints.len / (2 * MOY_TABLE_TINT)), moves.buf,
+                                       (int)(moves.len / (2 * MOY_TABLE_MOVE))) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_table_obj, 5, 5, moy_gfx_table);
+
+// spin(moves, spins, dt) -> whether they turned: table()'s `moves`, dt seconds
+// on (moy_table.h).
+static mp_obj_t moy_gfx_spin(mp_obj_t moves_in, mp_obj_t spins_in, mp_obj_t dt_in) {
+    mp_buffer_info_t moves, spins;
+    mp_get_buffer_raise(moves_in, &moves, MP_BUFFER_RW);
+    mp_get_buffer_raise(spins_in, &spins, MP_BUFFER_RW);
+    int n = (int)(moves.len / (2 * MOY_TABLE_MOVE));
+    return mp_obj_new_bool(spins.len / (4 * MOY_TABLE_SPIN) >= (size_t)n
+                           && mg_spin(moves.buf, spins.buf, n, mp_obj_get_float_to_f(dt_in)) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(moy_gfx_spin_obj, moy_gfx_spin);
+
+// A plane: None, or (words, x, y, w, h).
+static moy_table_plane_t *plane_of(mp_obj_t o, moy_table_plane_t *p, mp_uint_t flags) {
+    if (o == mp_const_none) {
+        return NULL;
+    }
+    mp_obj_t *v;
+    mp_obj_get_array_fixed_n(o, 5, &v);
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(v[0], &b, flags);
+    p->px = b.buf;
+    p->x = mp_obj_get_int(v[1]);
+    p->y = mp_obj_get_int(v[2]);
+    p->w = mp_obj_get_int(v[3]);
+    p->h = mp_obj_get_int(v[4]);
+    if (p->w <= 0 || p->h <= 0 || b.len / 4 < (size_t)p->w * (size_t)p->h) {
+        mp_raise_ValueError(MP_ERROR_TEXT("plane"));
+    }
+    return p;
+}
+
+// strokes(dst, dw, dh, pix, words, strokes, n, over, edge) -> whether they
+// were laid: a picture's blocks through its colours onto a dw x dh RGB565
+// one, on the CPU (moy_table.h). moy_ppa.strokes is the P4's.
+static mp_obj_t moy_gfx_strokes(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t cap;
+    uint16_t *dst = moy_gfx_buf_w(a[0], &cap);
+    int dw = mp_obj_get_int(a[1]), dh = mp_obj_get_int(a[2]), n = mp_obj_get_int(a[6]);
+    mp_buffer_info_t pix, words, st;
+    mp_get_buffer_raise(a[3], &pix, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[4], &words, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[5], &st, MP_BUFFER_READ);
+    moy_table_plane_t po, pe, *over = plane_of(a[7], &po, MP_BUFFER_READ),
+                      *edge = plane_of(a[8], &pe, MP_BUFFER_READ);
+    if (words.len < 1024 || n < 0 || st.len / (2 * MOY_TABLE_STROKE) < (size_t)n || dw <= 0
+        || dh <= 0 || pix.len < (size_t)dw * (size_t)dh || cap < (size_t)dw * (size_t)dh
+        || !mg_strokes_ok(st.buf, n, dw, dh, pix.buf, over, edge)) {
+        return mp_const_false;
+    }
+    const int16_t *s = st.buf;
+    for (int k = 0; k < n; k++, s += MOY_TABLE_STROKE) {
+        mg_stroke(dst, dw, pix.buf, words.buf, over, edge, s);
+    }
+    return mp_const_true;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_strokes_obj, 9, 9, moy_gfx_strokes);
+
+// swarm_start(mem, w, h, scale, place, seed) -> whether it stands; swarm_start()
+// -> the bytes `mem` holds. Small lights over a moving picture (moy_swarm.h).
+static mp_obj_t moy_gfx_swarm_start(size_t n_args, const mp_obj_t *a) {
+    if (n_args < 6) {
+        return MP_OBJ_NEW_SMALL_INT(mg_swarm_bytes());
+    }
+    mp_buffer_info_t mem, place;
+    mp_get_buffer_raise(a[0], &mem, MP_BUFFER_RW);
+    mp_get_buffer_raise(a[4], &place, MP_BUFFER_READ);
+    return mp_obj_new_bool(mem.len >= mg_swarm_bytes() && ((uintptr_t)mem.buf & 7) == 0
+                           && place.len >= 14
+                           && mg_swarm_start(mem.buf, mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                             mp_obj_get_int(a[3]), place.buf,
+                                             (uint32_t)mp_obj_get_int_truncated(a[5])) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_swarm_start_obj, 0, 6, moy_gfx_swarm_start);
+
+// swarm_step(mem, pix, size, glow, art, stride, inks, nums, dt, spots) -> how
+// many places changed, -1 more than `spots` holds. `size` is the bytes of
+// the picture `mem` was started for.
+static mp_obj_t moy_gfx_swarm_step(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t mem, pix, glow, art, inks, nums, spots;
+    mp_get_buffer_raise(a[0], &mem, MP_BUFFER_RW);
+    mp_get_buffer_raise(a[1], &pix, MP_BUFFER_RW);
+    mp_get_buffer_raise(a[3], &glow, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[4], &art, MP_BUFFER_READ);
+    int stride = mp_obj_get_int(a[5]);
+    mp_get_buffer_raise(a[6], &inks, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[7], &nums, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[9], &spots, MP_BUFFER_WRITE);
+    if (mem.len < mg_swarm_bytes() || pix.len < (size_t)mp_obj_get_int(a[2])
+        || glow.len < MOY_SWARM_GLOW || stride < MOY_SWARM_ART
+        || art.len < (size_t)stride * MOY_SWARM_ART || inks.len < 16
+        || nums.len < 2 * MOY_SWARM_NUMS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("swarm"));
+    }
+    return MP_OBJ_NEW_SMALL_INT(mg_swarm_step(mem.buf, pix.buf, glow.buf, art.buf, stride, inks.buf,
+                                              nums.buf, mp_obj_get_float_to_f(a[8]), spots.buf,
+                                              (int)(spots.len / (2 * MOY_SWARM_SPOT))));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_swarm_step_obj, 10, 10, moy_gfx_swarm_step);
+
+// spots(rows, plan, n, spots, m, scale) -> how many strokes: each of the m places,
+// `scale` times as large, cut by each of the plan's n strokes it meets
+// (moy_table.h). -1: `rows` holds fewer.
+static mp_obj_t moy_gfx_spots(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t rows, plan, spots;
+    mp_get_buffer_raise(a[0], &rows, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[1], &plan, MP_BUFFER_READ);
+    int n = mp_obj_get_int(a[2]), m = mp_obj_get_int(a[4]);
+    mp_get_buffer_raise(a[3], &spots, MP_BUFFER_READ);
+    if (n < 0 || m < 0 || plan.len / (2 * MOY_TABLE_STROKE) < (size_t)n
+        || spots.len / (2 * MOY_SWARM_SPOT) < (size_t)m) {
+        mp_raise_ValueError(MP_ERROR_TEXT("spots"));
+    }
+    return MP_OBJ_NEW_SMALL_INT(mg_spots(rows.buf, (int)(rows.len / (2 * MOY_TABLE_STROKE)), plan.buf,
+                                         n, spots.buf, m, mp_obj_get_int(a[5])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_spots_obj, 6, 6, moy_gfx_spots);
+
+// plane_take(plane, src, dw, dh, x, y, w, h, second): a plane's block read
+// out of what was drawn over black, then over white (moy_table.h).
+static mp_obj_t moy_gfx_plane_take(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t cap;
+    moy_table_plane_t p;
+    if (plane_of(a[0], &p, MP_BUFFER_WRITE) == NULL) {
+        return mp_const_none;
+    }
+    const uint16_t *src = moy_gfx_buf_r(a[1], &cap);
+    int dw = mp_obj_get_int(a[2]), dh = mp_obj_get_int(a[3]);
+    if (dw <= 0 || dh <= 0 || cap < (size_t)dw * (size_t)dh) {
+        mp_raise_ValueError(MP_ERROR_TEXT("plane"));
+    }
+    mg_plane_take((uint32_t *)p.px, &p, src, dw, dh, mp_obj_get_int(a[4]), mp_obj_get_int(a[5]),
+                  mp_obj_get_int(a[6]), mp_obj_get_int(a[7]), mp_obj_is_true(a[8]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_plane_take_obj, 9, 9, moy_gfx_plane_take);
 #endif
 
 // blit565(dst, dw, dh, dx, dy, src, sw, sh, key[, cx0, cy0, cx1, cy1]) -- key=-1
@@ -2524,6 +2685,13 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_fill_rect),  MP_ROM_PTR(&moy_gfx_fill_rect_obj) },
     #ifndef MOY_GFX_NO_TOOLKIT
     { MP_ROM_QSTR(MP_QSTR_backdrop),  MP_ROM_PTR(&moy_gfx_backdrop_obj) },
+    { MP_ROM_QSTR(MP_QSTR_table), MP_ROM_PTR(&moy_gfx_table_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spin), MP_ROM_PTR(&moy_gfx_spin_obj) },
+    { MP_ROM_QSTR(MP_QSTR_strokes), MP_ROM_PTR(&moy_gfx_strokes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_swarm_start), MP_ROM_PTR(&moy_gfx_swarm_start_obj) },
+    { MP_ROM_QSTR(MP_QSTR_swarm_step), MP_ROM_PTR(&moy_gfx_swarm_step_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spots), MP_ROM_PTR(&moy_gfx_spots_obj) },
+    { MP_ROM_QSTR(MP_QSTR_plane_take), MP_ROM_PTR(&moy_gfx_plane_take_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_blit565),    MP_ROM_PTR(&moy_gfx_blit565_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit565_scale), MP_ROM_PTR(&moy_gfx_blit565_scale_obj) },

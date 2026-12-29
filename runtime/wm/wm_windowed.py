@@ -84,6 +84,7 @@ import moy_mem as _mem
 
 from wm import FullscreenStackWM, _COVERS
 from widgets import _err_text
+from desk_surface import DeskSurface
 from wm_desk import _BackdropLayer
 from wm_parts import (_LayoutCtx, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
                       _PlayerWindowLayer, _PopoverUnderLayer, _PopoverOverLayer,
@@ -278,6 +279,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # full stack's [.., perf, windows] order.
         _pw = _PlayerWindowLayer(self)
         self._quiet_stack = [_pw]
+        self.quiet_paint = False    # this frame paints a running game's window alone
         self._full_debt = 0
         # A debt frame of a still desk repeats the last painted frame: its
         # buffer copied, not the desk painted again (§14.6). `_painted_f` is
@@ -369,6 +371,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # dropped on relayout (the size can change with the font scale).
         self._backdrop_layer = _BackdropLayer(self)
         self._backdrop = None
+        self.surface = DeskSurface(self)    # a moving wallpaper, laid where the desk shows
         self._backdrop_valid = False
         self._paint_epoch = 0             # moy_mem.epoch() as the desk last painted
         # The caches the WM holds from the ledger's drops (`hold_caches`):
@@ -2476,6 +2479,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         return self.mode == "desktop" and (self._content_gesture
                                            or self._content_flinging())
 
+    def picture_due(self):
+        """Whether the desk owes its moving wallpaper's next picture
+        (runtime/wm/desk_surface.py)."""
+        return self.surface.due()
+
+    def lay_picture(self):
+        """...and lays it, everything else drawn."""
+        self.surface.frame()
+
     def keeps_animating(self, dt, pages=True, docked=True):
         """Console hook (the #44 redraw gate): keep frames flowing while a RUNNING
         cart's window is open anywhere on the desktop -- not just while it's the
@@ -2681,6 +2693,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         retained buffer carries the change before partial frames resume."""
         ws = self.ws
         self._ensure_stack()
+        self.quiet_paint = False
+        if self.surface.flies >= 0:
+            self.surface.land()
         f = ws.frame_state.frames_drawn
         # Something that moved on its own outside the windows on the last
         # painted frame (a live wallpaper, an unlock's banner, a notice) and
@@ -2758,6 +2773,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if quiet and self._full_debt <= 0:
             if pop:
                 return self._quiet_pop_stack
+            self.quiet_paint = True
             return self._quiet_stack        # the FPS chip rides the player window
         if (quiet and follows
                 and hasattr(self.root_canvas, "copy_last")):

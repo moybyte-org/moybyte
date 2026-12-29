@@ -121,9 +121,9 @@ int moy_live_svc_serves(const char *app, size_t n) {
     return 0;
 }
 
-// Where the image runs the apps' services (it takes moycore, whole on the
-// XIAO Zero or its services part on the C3), 'H' names their budget and the
-// served apps' prefs rows cross; a board that runs none carries none of it.
+// Where the image runs the apps' services (it takes moycore: both Zeros its
+// services part), 'H' names their budget and the served apps' prefs rows
+// cross; a board that runs none carries none of it.
 // The budget is moycore_svc.h's THE BUDGET.
 #if defined(__has_include) && __has_include("moycore_svc.h")
 #define SERVICES 1

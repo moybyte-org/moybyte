@@ -630,6 +630,12 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_encode_cover_obj, mod_encode_cover);
 static int stream_rd(void *ctx, uint8_t *buf, size_t n) {
     mp_obj_t o = ctx;
     int err;
+    if (buf == NULL) {                      // back to its start
+        struct mp_stream_seek_t at = { .offset = 0, .whence = MP_SEEK_SET };
+        const mp_stream_p_t *p = mp_get_stream(o);
+        return p->ioctl != NULL && p->ioctl(o, MP_STREAM_SEEK, (mp_uint_t)(uintptr_t)&at, &err) != MP_STREAM_ERROR
+               ? 0 : -1;
+    }
     mp_uint_t got = mp_get_stream(o)->read(o, buf, n, &err);
     if (got == MP_STREAM_ERROR) {
         mp_raise_OSError(err);

@@ -64,6 +64,10 @@ typedef struct {
 
 static slot_t *s_slot;                  // MOY_FETCH_SLOTS, kernel memory at the first open
 static uint32_t s_src;
+static struct {
+    void (*fn)(void *);                 // moy_fetch_job's, NULL once it began
+    void *arg;
+} s_job;
 
 static uint32_t handle_of(int i) {
     return (uint32_t)s_slot[i].gen << 8 | (uint32_t)(i + 1);
@@ -289,6 +293,14 @@ static void serve(int i) {
 // window is full or nothing more has come: 1 while a stream is open.
 static int run_once(void) {
     int streams = 0;
+    LOCK();
+    void (*job)(void *) = s_job.fn;
+    void *arg = s_job.arg;
+    s_job.fn = NULL;
+    UNLOCK();
+    if (job != NULL) {
+        job(arg);
+    }
     for (int i = 0; s_slot != NULL && i < MOY_FETCH_SLOTS; i++) {
         serve(i);
         slot_t *s = &s_slot[i];
@@ -312,12 +324,12 @@ void moy_fetch_run(void) {
 }
 
 #ifdef FETCH_TASK
-// Whether no slot needs the worker (none queued, served or streaming); when
+// Whether no slot needs the worker (none queued, served or streaming, no job); when
 // none does, the worker gives up its handle under the lock, so a request
 // queued after this check finds no worker and starts one.
 static int worker_ends(void) {
-    int busy = 0;
     LOCK();
+    int busy = s_job.fn != NULL;
     for (int i = 0; s_slot != NULL && i < MOY_FETCH_SLOTS; i++) {
         uint8_t st = s_slot[i].state;
         busy |= st == MOY_FETCH_QUEUED || st == MOY_FETCH_RUNNING
@@ -372,6 +384,36 @@ static int start(void) {
     xTaskNotifyGive(t);
     #endif
     return 0;
+}
+
+int moy_fetch_job(void (*fn)(void *), void *arg) {
+    #if defined(MOY_ON_BOARD) && !defined(FETCH_TASK)
+    fn(arg);                            // an image with no worker: here
+    return 0;
+    #endif
+    LOCK();
+    int waits = s_job.fn != NULL;
+    if (!waits) {
+        s_job.fn = fn;
+        s_job.arg = arg;
+    }
+    UNLOCK();
+    if (waits) {
+        return -MOY_FETCH_EAGAIN;
+    }
+    int rc = start();
+    if (rc != 0) {
+        // Taken back only while it is still here: a worker another task's
+        // request started meanwhile may have it, and then it runs.
+        LOCK();
+        if (s_job.fn == fn && s_job.arg == arg) {
+            s_job.fn = NULL;
+        } else {
+            rc = 0;
+        }
+        UNLOCK();
+    }
+    return rc;
 }
 
 int moy_fetch_present(void) {

@@ -8,7 +8,7 @@
  * 1.22 -> 1.19 us, S3 1.95 -> 1.95) and worth it on the bulk verbs (an 8K
  * memcpy P4 2.10 -> 1.63 ms, S3 4.3 -> 4.0), at no cost anywhere. The
  * numbers' home is #66. */
-#if defined(__GNUC__) && !defined(__clang__) && !defined(MOY_NO_FRAME)
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("O3")
 #endif
 

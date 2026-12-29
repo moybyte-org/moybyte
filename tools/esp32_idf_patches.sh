@@ -48,6 +48,22 @@ moybyte_patch_p4_ppa_srm_mb_order() {
   fi
 }
 
+# The PPA's blend engine reads 8-bit pictures through a 256-entry colour table
+# the hardware has and ESP-IDF 5.5.6 leaves commented out ("TODO: Support CLUT").
+# The patch names the format and its register value, and sends an opaque
+# background under a foreground of no weight past the blender without reading
+# the foreground: 10.4 ms a 1024x600 picture on a rev 1 P4, against 12.0 blended.
+# The table's words are native/p4/moy_ppa's to load. A caller that says it has
+# synced the caches itself (`caches_synced`) is not made to pay the driver's
+# sync, which goes over whole rows of each picture for every block.
+moybyte_patch_p4_ppa_blend_l8() {
+  local f="${IDF_DIR}/components/esp_driver_ppa/src/ppa_blend.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: an opaque background" "${f}"; then
+    echo "== applying the P4 PPA blend's 256-colour input"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_ppa_blend_l8.patch"
+  fi
+}
+
 # The ESP32-P4 core-dump DRAM patch (both P4 boards, marker-guarded like the
 # two above): ESP-IDF's linker template for a rev < v3 P4 maps dram0_data a
 # second time into the high SRAM's .dram1.data. That mapping places nothing
@@ -474,6 +490,7 @@ moybyte_idf_patches() {
   moybyte_patch_aes_dma_psram_bounce
   moybyte_patch_p4_dsi_underrun
   moybyte_patch_p4_ppa_srm_mb_order
+  moybyte_patch_p4_ppa_blend_l8
   moybyte_patch_p4_ppa_trans_context
   moybyte_patch_p4_coredump_dram
   moybyte_patch_p4_heap_low_sram

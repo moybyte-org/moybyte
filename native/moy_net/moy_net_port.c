@@ -507,7 +507,8 @@ static void tick(void) {
 
 typedef struct {
     int fd;
-    int tls;
+    uint8_t tls;
+    uint8_t now;                    // moy_conn_read_now's look: a record's missing bytes are not waited for
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config conf;
     int64_t seen;                   // the verified leaf's start date, Unix time
@@ -658,7 +659,8 @@ static int bio_send(void *ctx, const unsigned char *b, size_t n) {
 }
 
 static int bio_recv(void *ctx, unsigned char *b, size_t n) {
-    int k = recv(((conn_t *)ctx)->fd, b, n, 0);
+    conn_t *c = ctx;
+    int k = recv(c->fd, b, n, c->now ? MSG_DONTWAIT : 0);
     if (k < 0) {
         return errno == EAGAIN || errno == EWOULDBLOCK ? MBEDTLS_ERR_SSL_WANT_READ
                : MBEDTLS_ERR_NET_RECV_FAILED;
@@ -757,6 +759,7 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
     psa_crypto_init();
     #endif
     c->tls = 1;
+    c->now = 0;
     c->seen = 0;
     mbedtls_ssl_init(&c->ssl);
     mbedtls_ssl_config_init(&c->conf);
@@ -888,7 +891,13 @@ static int buffered(const conn_t *c) {
 
 int moy_conn_read_now(void *conn, void *p, size_t n) {
     conn_t *c = conn;
-    return buffered(c) || readable(c->fd, -1, 0) ? read_once(c, p, n) : -MOY_HTTPC_EAGAIN;
+    if (!buffered(c) && !readable(c->fd, -1, 0)) {
+        return -MOY_HTTPC_EAGAIN;
+    }
+    c->now = 1;
+    int k = read_once(c, p, n);
+    c->now = 0;
+    return k;
 }
 
 // THE WAKE is a UDP socket of the loopback's, connected to itself: lwIP's

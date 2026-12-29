@@ -14,7 +14,8 @@
 // a test's doubles on the desktop). The canvas's word that this frame's
 // composite flies is `_composite_pending`, and a window stamp it defers is
 // `_stamp_pending`: the arguments of moy_ppa.blit_async, kicked here, as the
-// frame's first op, at the next present.
+// frame's first op, at the next present. `_strokes_pending` is the moving
+// wallpaper's part of the frame, moy_ppa.strokes' arguments, kicked behind it.
 
 mp_obj_t glass_dsi_call0(mp_obj_t mod, qstr verb) {
     return mp_call_function_0(mp_load_attr(mod, verb));
@@ -64,21 +65,34 @@ static void dsi_msync(void *ctx) {
     glass_dsi_call0(((glass_dsi_obj_t *)ctx)->dsi, MP_QSTR_flush);
 }
 
+// The PPA's method `verb`, called; NULL where this one has none.
+static mp_obj_t dsi_ppa_ask(glass_dsi_obj_t *c, qstr verb) {
+    mp_obj_t dest[2];
+    if (c->ppa == mp_const_none) {
+        return MP_OBJ_NULL;
+    }
+    mp_load_method_maybe(c->ppa, verb, dest);
+    return dest[0] == MP_OBJ_NULL ? MP_OBJ_NULL : mp_call_method_n_kw(0, 0, dest);
+}
+
+// A buffer's writers are the scaler's and the block copy's (`sync`) and the
+// wallpaper's strokes (`table_sync`), which no fence of a frame's own waits for.
 static void dsi_ppa_sync(void *ctx) {
     glass_dsi_obj_t *c = ctx;
     if (c->ppa != mp_const_none) {
         glass_dsi_call0(c->ppa, MP_QSTR_sync);
+        dsi_ppa_ask(c, MP_QSTR_table_sync);
     }
 }
 
 static bool dsi_ppa_done(void *ctx) {
     glass_dsi_obj_t *c = ctx;
-    mp_obj_t dest[2];
-    if (c->ppa == mp_const_none) {
-        return true;
+    mp_obj_t r = dsi_ppa_ask(c, MP_QSTR_done);
+    if (r != MP_OBJ_NULL && !mp_obj_is_true(r)) {
+        return false;
     }
-    mp_load_method_maybe(c->ppa, MP_QSTR_done, dest);
-    return dest[0] == MP_OBJ_NULL || mp_obj_is_true(mp_call_method_n_kw(0, 0, dest));
+    r = dsi_ppa_ask(c, MP_QSTR_table_done);
+    return r == MP_OBJ_NULL || mp_obj_is_true(r);
 }
 
 static void dsi_snap_wait(void *ctx) {
@@ -121,6 +135,7 @@ static mp_obj_t dsi_make_new(const mp_obj_type_t *type, size_t n_args,
     c->dsi = dsi;
     c->ppa = n_args > 1 ? args[1] : mp_const_none;
     c->stamp = mp_const_none;
+    c->strokes = mp_const_none;
     // Dark until the first composed frame: a fresh panel scans noise. One the
     // kernel lit with the logo (moy_boot.h) scans the logo and stays lit.
     if (!glass_kernel_lit()) {
@@ -192,6 +207,27 @@ static mp_obj_t dsi_gfx(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(dsi_gfx_obj, dsi_gfx);
 
+// The wallpaper's strokes, kicked: whether any flies. The CPU lays what the
+// engine refuses.
+static bool dsi_strokes(glass_dsi_obj_t *c) {
+    mp_obj_t st = c->strokes;
+    c->strokes = mp_const_none;
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(st, &n, &items);
+    if (c->ppa != mp_const_none
+        && mp_obj_is_true(mp_call_function_n_kw(mp_load_attr(c->ppa, MP_QSTR_strokes), n, 0,
+                                                items))) {
+        return true;
+    }
+    mp_printf(&mp_plat_print, "Moybyte P4 strokes refused -> CPU\n");
+    dsi_ppa_ask(c, MP_QSTR_table_sync);
+    if (c->gfx != mp_const_none) {
+        mp_call_function_n_kw(mp_load_attr(c->gfx, MP_QSTR_strokes), n, 0, items);
+    }
+    return false;
+}
+
 // flush: show the queued frames whose composites have landed, kick the
 // deferred window stamp as the frame's first op -- the 2D-DMA's block copy,
 // else the PPA's (a refused kick draws it on the CPU instead -- worst case one
@@ -250,6 +286,9 @@ static mp_obj_t dsi_flush(mp_obj_t self_in) {
                 }
             }
         }
+    }
+    if (c->strokes != mp_const_none) {
+        kicked |= dsi_strokes(c);
     }
     moy_dsi_present(&c->d, kicked);
     return mp_const_none;
@@ -470,6 +509,9 @@ static void dsi_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         } else if (attr == MP_QSTR__stamp_pending) {
             c->stamp = dest[1];
             dest[0] = MP_OBJ_NULL;
+        } else if (attr == MP_QSTR__strokes_pending) {
+            c->strokes = dest[1];
+            dest[0] = MP_OBJ_NULL;
         }
         return;
     }
@@ -482,6 +524,9 @@ static void dsi_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             return;
         case MP_QSTR__stamp_pending:
             dest[0] = c->stamp;
+            return;
+        case MP_QSTR__strokes_pending:
+            dest[0] = c->strokes;
             return;
         case MP_QSTR__fbs:
             dest[0] = c->fbs;

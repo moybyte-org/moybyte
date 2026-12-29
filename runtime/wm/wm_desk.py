@@ -414,6 +414,8 @@ class _BackdropLayer(Layer):
         if col:
             wp = self.ws.wallpaper
             r = self._column_rect()
+            if wp.living is not None:
+                r = wm.surface.column(r, self._draw_desk_icons)
             wp.restorer(rc, wp.restore_key(False))(rc, r)
             self._fed_drawn = self._fed
             self._draw_desk_icons()
@@ -494,7 +496,11 @@ class _BackdropLayer(Layer):
 
     def _draw_desktop(self, dt):
         self.wm._paint_epoch = _mem.epoch()   # what the capture after it asks
+        surf = self.wm.surface
+        if self.ws.wallpaper.living is not None:
+            surf.column(self._column_rect(), self._draw_desk_icons)
         self.ws.wallpaper.draw(dt, quiet=self.quiet())
+        surf.drawn()
         self._draw_desk_icons()
         self.ws.bar_layer.draw_status_strip("desk")
 

@@ -812,6 +812,18 @@ def test_every_build_keeps_a_collect_inside_a_grown_blocks_area():
                    for line in text.splitlines()), path
 
 
+def test_every_build_ends_a_deflate_stream_at_a_code_that_names_nothing():
+    """uzlib took a broken distance code's error for an index
+    (tests/test_uzlib_codes.py): every board's build, the browser's and the
+    unix one take the patch."""
+    for build in _esp32_builds():
+        assert _opts_in(build, "moybyte_patch_uzlib_codes"), build
+    for path in ("firmware/web_runner/build.sh", "Makefile"):
+        text = Path(path).read_text(encoding="utf-8")
+        assert any("tools/patch_uzlib_codes.py" in line and not line.lstrip().startswith("#")
+                   for line in text.splitlines()), path
+
+
 # The gc mark stack (#363). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
 # entries deep, and sets no depth of its own; a board without PSRAM declines

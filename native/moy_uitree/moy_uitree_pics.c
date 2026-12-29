@@ -24,7 +24,7 @@
 
 #define DRAW_W_MAX 1024u        // the largest drawing a tile reads: the desk boards' (paint_doc.py)
 #define DRAW_H_MAX 600u
-#define STEP_WORK (512u * 1024u)    // a step's share of a drawing (moy_img.h's work): about 10 ms on a board
+#define STEP_WORK (512u * 1024u)    // a step's share of a drawing (moy_img.h's work): about 20 ms on a P4
 
 enum { F_NONE = 0, F_COVER, F_LAYER, F_CLEAR, F_BMP, F_LENT, F_SHAPES };
 
@@ -425,6 +425,10 @@ static int pics_fn(void *ud, int node, const char *pic, size_t n, const int32_t 
 static int mem_read(void *ctx, uint8_t *buf, size_t n)
 {
     mem_rd_t *m = (mem_rd_t *)ctx;
+    if (!buf) {
+        m->at = 0;
+        return 0;
+    }
     size_t k = m->n - m->at < n ? m->n - m->at : n;
     memcpy(buf, m->p + m->at, k);
     m->at += k;
