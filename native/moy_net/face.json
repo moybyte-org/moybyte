@@ -158,6 +158,7 @@
       {"py": "ota_dl_installer(url, size, sha256, speaks)", "hand": true},
       {"py": "ota_installer_current(size, sha256)", "hand": true},
       {"py": "ota_installer()", "hand": true},
+      {"py": "ota_installer_room()", "c": "moy_inst_room", "when": "SERVE"},
       {"py": "ota_installer_boot(manifest)", "hand": true},
       {"py": "ota_installer_forget()", "hand": true},
       {"py": "ota_dl_step(max_bytes)", "c": "moy_ota_dl_step", "when": "SERVE"},

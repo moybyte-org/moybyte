@@ -424,3 +424,26 @@ def test_a_scrolled_cards_picture_stays_inside_its_region(tmp_path):
     for y in range(top, top + 12):
         row = [b[2 * (y * cv.w + x)] << 8 | b[2 * (y * cv.w + x) + 1] for x in range(cv.w)]
         assert blue not in row, "a picture drawn over the caption at y=%d" % y
+
+
+def test_opening_lands_focus_on_the_first_card_and_runs_no_action(tmp_path, monkeypatch):
+    """The first card is named with the focus asked for it, so focus landing
+    there moves nothing: no `moved` runs, which would owe the whole page
+    another paint. A key's move still runs it."""
+    ws = _ws(tmp_path)
+    for i in range(3):
+        _draw(ws, "drawing %d" % i)
+    app = ws.app("myart")
+    ran, action = [], app.engine.run_action
+    monkeypatch.setattr(app.engine, "run_action", lambda act, *a: (ran.append(act.name), action(act, *a))[1])
+    settle_badges(ws)
+    assert ws.spine.open_app(app)
+    for _ in range(8):
+        ws.frame(_DT)
+    assert ran == []
+    assert app.engine._ui.focused() == app.drawings[0] + "/open" and app.cur == app.drawings[0]
+    drv = host_app.ConsoleDriver(ws)
+    drv.press("right")
+    drv.frame(_DT)
+    _frames(ws, 2)
+    assert ran == ["moved"] and app.cur == app.drawings[1]

@@ -14,6 +14,8 @@
     "small cart:moybyte.notes build link todo/open @p4_1024x600_fs1/default",
     "small runtime.about_ui card_page link licences @p4_1024x600_fs1/console",
     "small runtime.about_ui card_page link licences @p4_1024x600_fs1/default",
+    "small runtime.about_ui desk_page link Atkinson Hyperlegible/read @p4_1024x600_fs1/console",
+    "small runtime.about_ui desk_page link Atkinson Hyperlegible/read @p4_1024x600_fs1/default",
     "small runtime.about_ui desk_page link Berkeley DB/read @p4_1024x600_fs1/console",
     "small runtime.about_ui desk_page link Berkeley DB/read @p4_1024x600_fs1/default",
     "small runtime.about_ui desk_page link Cart format/read @p4_1024x600_fs1/console",

@@ -564,7 +564,10 @@ class UpdateUI:
                     self._upd_phase = "error"
                     self._upd_msg = u.error or "verify failed"
                     return
-                self._upd_bin = (path, u.dl_total or u.dl_done)
+                # The offer's size: what came last may have been the
+                # installer alone, which fetches the image itself.
+                size = int((self._online_manifest or {}).get("size") or 0)
+                self._upd_bin = (path, size or u.dl_total or u.dl_done)
                 self._upd_phase = "confirm"    # the second consent: A = INSTALL
         elif ph == "install":
             if u is None:
@@ -704,6 +707,8 @@ class UpdateUI:
             say(label[:22])
             if kb:
                 say("%d KB download" % kb)
+            if getattr(u, "mends", False):
+                say(MENDS)
             go, leave = "Download", "Not now"
         elif phase == "cable" and self._online_manifest:
             # Its own body on the page (`cable_body`): a heading, the words,
@@ -724,7 +729,7 @@ class UpdateUI:
             else:
                 done = u.dl_done if u is not None else 0
                 total = u.dl_total if (u is not None and u.dl_total) else 0
-                say("DOWNLOADING...")
+                say(MENDING if getattr(u, "mends", False) else "DOWNLOADING...")
             say(BAR)
             say((done / total) if total else 0.0)
             if total:
@@ -915,6 +920,10 @@ class _Damage:
 # -- the page -------------------------------------------------------------------
 
 SLOW = "The connection is slow, going on..."
+# A console whose installer is gone (a download of it that broke for good, on
+# an older version): moy_ota.OtaUpdater.mends.
+MENDS = "Fetches the installer again first."
+MENDING = "FETCHING THE INSTALLER AGAIN..."
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
 CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
 MISHAP = ("mishap",)            # a screen's first line: what happened, what it means, the cause exact

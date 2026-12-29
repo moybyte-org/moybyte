@@ -354,6 +354,15 @@ class Notices:
         self.notice(SEED_FULL_TITLE, _ui_draw.s("notice.store_full"), "warn")
         return True
 
+    def restore_left(self, left):
+        """Say on the desk, once a start, that a restore stopped midway (the
+        boot's `restore_left`): Settings' Backups page goes on with it or
+        leaves it. True when it said something."""
+        if not left or self.ws.who.kids:
+            return False
+        self.notice("A restore stopped midway", "Go on in Settings, Backups.", "warn", 15000)
+        return True
+
     def room(self, which, x, y, w, h):
         """Page `which`'s room (x, y, w, h), the tuple kept while it stands:
         a frame under a banner or an overlay allocates nothing."""

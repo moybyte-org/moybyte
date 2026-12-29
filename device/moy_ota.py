@@ -266,6 +266,7 @@ class OtaUpdater(SlotHealth):
         self.error = None         # the last failure (what the screen shows)
         self.absent = False       # the channel has nothing for this board yet
         self.cable = None         # CABLE_KEEP / CABLE_FRESH: the last manifest installs by cable
+        self.mends = False        # the installer's partition holds none: the manifest's is written first
         self.from_card = False    # where the last manifest url came from
         self._manifest_text = None
         self.joining = False      # the link is being dialled; check_online asks again
@@ -619,6 +620,7 @@ class OtaUpdater(SlotHealth):
             self.error = None
             self.absent = False
             self.cable = None
+            self.mends = False
             self._manifest_text = None
             self._relinked = False
             url, from_card = self._manifest_source(channel)
@@ -652,6 +654,7 @@ class OtaUpdater(SlotHealth):
             _log("manifest refused:", self.error)
             return None
         self.cable = cable
+        self.mends = rc == 0 and not self.installer() and moy_net.ota_installer_room() > 0
         import json
 
         try:
@@ -696,11 +699,12 @@ class OtaUpdater(SlotHealth):
     def installer_offer(self, manifest):
         """The checked manifest's `installer` block when this board's
         installer partition is to be written with it first (moy_ota.h's THE
-        INSTALLER'S UPDATE): the board runs one, the block judges under the
-        manifest's policy, and the partition does not already hold that
-        image. Else None."""
+        INSTALLER'S UPDATE): the board has the partition (one that holds no
+        installer is mended by it), the block judges under the manifest's
+        policy, and the partition does not already hold that image. Else
+        None."""
         blk = manifest.get("installer") if manifest else None
-        if not blk or not self._manifest_text or not self.installer():
+        if not blk or not self._manifest_text or not moy_net.ota_installer_room():
             return None
         why = moy_net.ota_judge_installer(self._manifest_text,
                                           self._require_signature(self.from_card),
@@ -720,7 +724,7 @@ class OtaUpdater(SlotHealth):
         """The bytes the manifest's image takes in the store while it waits
         for its install: its size where the installer reads it from the card
         the store is on, else 0 (the slot, or the installer fetching it)."""
-        if self.installer() and self._card_in():
+        if (self.installer() or self.mends) and self._card_in():
             return int(manifest.get("size") or 0)
         return 0
 
@@ -841,6 +845,7 @@ class OtaUpdater(SlotHealth):
             return False
         manifest, sink = self._then
         self._then = None
+        self.mends = False
         _log("installer written:", moy_net.ota_installer())
         try:
             self._begin_image(manifest, sink)

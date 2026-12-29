@@ -10,9 +10,9 @@ __all__ = (
     "sync_path", "sync_song", "web_stop", "web_cable", "web_key_drop", "web_signout",
     "web_poll", "web_task", "web_state", "web_events", "web_open", "web_signin", "web_page",
     "web_answer", "web_stamp", "page_at", "page_state", "page_why", "page_online", "page_say",
-    "page_asked", "wc_off", "wc_poll", "dns_port", "dns_poll", "dns_stop", "ota_dl_step",
-    "ota_dl_finish", "ota_cancel", "ota_slot_write", "ota_slot_close", "ota_c6_commit",
-    "ota_state", "http_close", "PW_ITER",
+    "page_asked", "wc_off", "wc_poll", "dns_port", "dns_poll", "dns_stop",
+    "ota_installer_room", "ota_dl_step", "ota_dl_finish", "ota_cancel", "ota_slot_write",
+    "ota_slot_close", "ota_c6_commit", "ota_state", "http_close", "PW_ITER",
 )
 
 PW_ITER = 32768
@@ -160,6 +160,7 @@ _SIGS = (
     ("moy_dns_port", [], _c.c_uint16),
     ("moy_dns_poll", [], _c.c_int),
     ("moy_dns_stop", [], None),
+    ("moy_inst_room", [], _c.c_uint32),
     ("moy_ota_dl_step", [_c.c_uint32], _c.c_int),
     ("moy_ota_dl_finish", [], _c.c_int),
     ("moy_ota_cancel", [], None),
@@ -283,6 +284,10 @@ def dns_poll():
 
 def dns_stop():
     _lib().moy_dns_stop()
+
+
+def ota_installer_room():
+    return _lib().moy_inst_room()
 
 
 def ota_dl_step(max_bytes):
