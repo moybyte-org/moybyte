@@ -223,8 +223,11 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
                 p.run("ui.pop()")
         p.run("ACTS.ask()")
         p.page("ask")
-        p.run("ACTS.ask_try(1)")
+        # nothing is asked yet: an answer that came during the look would be scrolled by its wheel
+        p.run("%sasked, home_now().shown.waiting, home_now().shown.said = 'What can I cook?', thinking(9), 'wait'" % shown)
         p.page("ask, waiting")
+        assert p.value(shown + "said") == "wait"
+        p.run("ACTS.ask_try(1)")
         p.until("%ssaid ~= 'wait'" % shown)
         steps = int(p.value(shown + "steps"))
         for i in range(1, steps + 1):
