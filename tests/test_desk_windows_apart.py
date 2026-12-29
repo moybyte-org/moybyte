@@ -127,3 +127,26 @@ def test_opening_an_app_leaves_the_editors_project(tmp_path):
         _frame(drv)
     assert ws.editor_app.project.cart.get("title") == "Star Catcher"
     assert ws.wm._win_title(ws.wm.windows["menu"]) == "Editor · Star Catcher"
+
+
+def test_the_system_menu_dims_the_desk_beside_an_apps_window_once(tmp_path):
+    """The menu's wash goes over the app's own pixels again each frame, and over nothing beside them."""
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    open_cart(ws, "Calc")
+    for _ in range(8):
+        quiesce(ws)
+        drv.frame(DT)
+    win, cv = ws.wm.windows["desktop"], ws.sys_canvas
+    x, y, w, h = win.content_rect()
+    assert ws.run.canvas.w > w and x + w + 40 < cv.w
+    at = (y + h // 2) * cv.w + x + w + 30
+    bright = cv._buf[at]
+    drv.click(12, 12)
+    drv.frame(DT)
+    assert ws.sysmenu.open and cv._buf[at] != bright
+    dim = cv._buf[at]
+    for _ in range(6):
+        drv.frame(DT)
+        assert cv._buf[at] == dim
