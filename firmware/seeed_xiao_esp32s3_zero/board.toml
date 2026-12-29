@@ -337,17 +337,19 @@ addon          = "/moy/carts"
 # blocks with the seed roster, gives up no more slot bytes; when the console's
 # scroll and text work crossed the floor (2026-10-28) the baked bundle was
 # trimmed (its cold C built for size, the VM's loader without comments) and
-# the floor stayed. The floor is DROPPED since 2026-11-03 (owner): the OS
-# work's shell code (#246) took the image under it step after step, and the
-# Zero's way out is a card-backed Zero or one without OTA, not a trim per
-# step. Only the slot-fit guard (#168) holds this image now. The slots grew by
+# the floor stayed. The owner dropped that floor on 2026-11-03: the OS
+# work's shell code (#246) took the image under it step after step. With none,
+# the image went from 63 KB free to 2 in three days of small landings
+# (2026-12-25 to 28) and no build failed, so since 2026-12-29 there is one
+# again, as an ALARM and not a budget: under it the build fails while there is
+# still room to look at what grew (`tools/image_ledger.py diff`). The slots grew by
 # 256 KiB each to 3.5 MiB (owner, 2026-11-07) for the C shell, the SSH server
 # and SFTP (the moy_sh, moy_tty and moy_ssh takes below). They are 2 MiB since
 # 2026-11-17, when the browser console left the image for its add-on cart
 # (native/moy_net/moy_page.h), and 2.4375 MiB since 2026-11-26 for the Lua
 # tier its apps' services run on, its console online (`[web]`); the
 # partition CSV carries the arithmetic.
-headroom_floor_kib = 0
+headroom_floor_kib = 64
 
 [serial]
 # USB-Serial/JTAG since 2026-08-30, like the console S3 boards -- so this board

@@ -163,7 +163,8 @@ them back on the next visit — but anything that existed *only* here is.
   the system folder (`/moy/system`: the password, the SSH host key, the
   browsers' keys) and a kid's carts always fit. The CSV carries the byte arithmetic and what would falsify it; the build prints the headroom on every run and fails on an
   overflow (#168); the board's headroom floor (`[image] headroom_floor_kib` in
-  `board.toml`) is 0 since 2026-11-03 (owner), and the board.toml says why.
+  `board.toml`) is an alarm that fails the build while there is still room, and
+  the board.toml says why.
   On 2026-11-17 the browser console left the image for its add-on cart and
   the slots became 2 MiB. Since 2026-11-26 (owner) they are **2,496 KiB**
   (`0x270000`, at `0x20000` and `0x290000`), for the Lua tier the apps'
