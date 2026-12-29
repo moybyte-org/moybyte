@@ -17,6 +17,10 @@ HINT = {"touch": "Swipe down from the top edge",
         "mouse": "Point at the top edge"}
 
 
+def _in(r, px, py):
+    return r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]
+
+
 class HiddenBar:
 
     def __init__(self, ws):
@@ -24,6 +28,8 @@ class HiddenBar:
         self.up = False                 # laid over the page now
         self._until = 0
         self._press = None              # (x, y) of a press that began on the edge
+        self._away = None               # and of one on the page that took the bar away
+        self._spent = None              # where the last of either was let go
         self._on_bar = False            # the press under way began on the bar
 
     # -- whether ------------------------------------------------------------
@@ -142,8 +148,31 @@ class HiddenBar:
         """The frame's pointer before any layer (`InputRouter._route_taps`):
         True while a press that began on the top edge is under way, which no
         page and no list sees. Its way down past the bar's height shows the
-        bar; one that goes another way does nothing."""
+        bar; one that goes another way does nothing. A press on the page while
+        the bar lies over it takes the bar away and no more: it is the page's
+        from where it becomes a drag. Nor does the page see the finger that
+        was lifted, whose place would light up what is under it."""
         ws = self.ws
+        if self._spent is not None:
+            if not (p.down or p.click or getattr(p, "hovers", False)) and self._spent == (p.x, p.y):
+                return True
+            self._spent = None
+        if self._away is None and self.up and p.click and ws.modal_layer() is None \
+                and not _in(self.rect(), p.x, p.y):
+            self._away = (p.x, p.y)
+            self.hide()
+            return True
+        if self._away is not None:
+            x, y = self._away
+            slop = 4 * ws.layout.fs + 2
+            if p.down and abs(p.x - x) <= slop and abs(p.y - y) <= slop:
+                return True
+            self._away = None
+            if p.down:
+                p.click = True
+                return False
+            self._spent = (p.x, p.y)
+            return True
         if self._press is None:
             if not self.covers() or ws.modal_layer() is not None:
                 return False
@@ -160,14 +189,13 @@ class HiddenBar:
             self.show()
         if not p.down:
             self._press = None
+            self._spent = (p.x, p.y)
         return True
 
     def pointer(self, px, py, click):
-        """The bar's own presses; one on the page takes the bar away and is
-        the page's as well."""
+        """The bar's own presses (one on the page never comes here: `edge`)."""
         ws = self.ws
-        x, y, w, h = self.rect()
-        inside = x <= px < x + w and y <= py < y + h
+        inside = _in(self.rect(), px, py)
         if click:
             self._on_bar = inside
             if not inside:

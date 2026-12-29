@@ -158,6 +158,52 @@ def test_a_front_page_has_the_whole_glass_and_a_swipe_brings_the_bar(opened, siz
     assert not ws.hidden_bar.up and bytes(drv.rgb888()) == before
 
 
+PY_ROWS = '''s = ui.state(n=0)
+ui.app("Wall", icon="home")
+
+
+def hit():
+    with ui.page("Hit"):
+        ui.label("hit")
+
+
+ui.action("on", "On", lambda i: ui.push(hit), takes="arg")
+
+
+def build():
+    with ui.page("Wall"):
+        with ui.group(""):
+            for i in range(60):
+                ui.button("on", arg=i)
+'''
+
+LUA_ROWS = '''ui.app("Wall", { icon = "home" })
+s = ui.state({ n = 0 })
+ui.action("on", "On", function(i) ui.push("hit") end, { takes = "arg" })
+ui.page("wall", function()
+  ui.group("", function() for i = 1, 60 do ui.button("on", { arg = i }) end end)
+end, { title = "Wall" })
+ui.page("hit", function() ui.label("hit") end, { title = "Hit" })
+'''
+
+
+@pytest.mark.parametrize("size,windowed", SIZES)
+def test_the_press_that_takes_the_bar_away_presses_nothing(opened, size, windowed):
+    """The next one does; and a drag that took the bar away scrolls the page."""
+    ws, drv = opened(size, windowed, py=PY_ROWS, lua=LUA_ROWS)
+    x, y = size[0] // 2, size[1] * 2 // 3
+    page, first = lambda: ws.bar_layer.page_named("tool"), bytes(drv.rgb888())
+    _swipe(ws, drv)
+    _tap(ws, drv, x, y)
+    assert not ws.hidden_bar.up and page() == "Wall" and bytes(drv.rgb888()) == first
+    _swipe(ws, drv)
+    _drag(ws, drv, [(x, y - i * size[1] // 12) for i in range(6)])
+    _painted(ws, drv, 120)
+    assert not ws.hidden_bar.up and page() == "Wall" and bytes(drv.rgb888()) != first
+    _tap(ws, drv, x, y)
+    assert page() == "Hit"
+
+
 @pytest.mark.parametrize("size,windowed", SIZES)
 def test_the_bar_goes_by_itself(opened, size, windowed, monkeypatch):
     import hidden_bar
