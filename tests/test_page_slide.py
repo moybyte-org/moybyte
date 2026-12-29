@@ -860,3 +860,23 @@ def test_a_key_in_a_look_beside_is_heard(tmp_path, how):
         go()
         _let(ws, drv)
         assert _n(ws) == n + 1
+
+
+def test_an_app_that_fails_as_its_page_lands_shows_that_it_stopped(tmp_path):
+    """The slide it was in ends with it: the glass is the console's again, and a press is answered."""
+    text = LUA.replace("S.away = true ui.push", 'S.away = true ui.after(1, "boom") ui.push').replace(
+        'ui.page("home"', 'ui.hook("boom", function() error("no more") end)\nui.page("home"')
+    assert text.count('"boom"') == 2
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        x, y, w, h = ws.wm.page_rect()
+        _drag(ws, drv, w * 3 // 4, -w // 2)
+        half = _glass(drv)
+        _let(ws, drv, 40)
+        assert "no more" in ws.run.player.cart_error
+        assert ws.screens.slide.phase == 0 and not ws.screens.slide.kept
+        stopped = _glass(drv)
+        assert stopped != half and ws.pause.open
+        ws.wm.glass_void()
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+        assert _glass(drv) == stopped
