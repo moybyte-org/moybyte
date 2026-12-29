@@ -150,7 +150,7 @@ static const char *const MOY_KMEM_LATE_SITES[] = {
     // an app's own font, made at its first opening and kept, in the region
     "moy_text.c:font_opened",
     // the installed theme's one slot, made at the first install
-    "moy_theme.c:moy_theme_install",
+    "moy_theme.c:install",
     // a ui instance's kept-paint rings, made at its first context that keeps
     "moy_ui_api_kept.c:kept_mem",
     // what a ui instance lends a context whose frames outgrow its own bytes: its stops'
