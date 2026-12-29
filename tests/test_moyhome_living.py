@@ -179,11 +179,11 @@ def test_no_step_moves_more_than_one_thing(home):
 
 
 def test_the_switch_behind_the_gear_stops_it_and_is_kept(home):
-    home.tap(760, 50)                   # the gear: Moving picture is the last row
+    home.tap(760, 50)                   # the gear: Moving picture is the last row but one
     stands(home, 0.3)
     home.tap(400, 400)
     assert home.value("prefs.get('still')") == "true"
-    home.tap(400, 530)                  # Close
+    home.tap(400, 600)                  # Close
     assert home.where()[:2] == ("home", 0)
     stands(home, 0.8)                   # (the scene whole, once)
     assert stands(home)

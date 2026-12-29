@@ -203,6 +203,7 @@ def test_an_alarm_takes_the_home_s_code_and_nothing_keeps_it(glass):
     _until(glass, lambda: glass.home.states["alarm_control_panel.house"]["state"] == "disarmed")
     kept = [p for p in glass.dir.rglob("*") if p.is_file() and CODE.encode() in p.read_bytes()]
     assert not [p for p in kept if p.parent.name != "moyhome.moy"], kept
+    _until(glass, lambda: glass.where()[1] == 0)                # (the question is gone by itself)
     _open(glass, "alarm_control_panel.house")                   # off: more than one way to turn it on
     assert glass.value(SHOWN + "guard") == "House alarm" and glass.value(SHOWN + "guard_is") == "Off"
     _run(glass, "ACTS.guard_act({ id = 'away' })")

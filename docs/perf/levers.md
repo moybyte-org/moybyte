@@ -223,18 +223,24 @@ miss; a method cache keyed by (type, name) is what would remove it.
   picture that is late for lack of time is not helped by who goes first. Two
   pictures under way at once were tried with it and alone, and gained nothing
   the held picture did not.
-- **More pictures from a Game Boy Advance game at its limit** (2026-12-27, #467):
-  an update that waits for the picture under way (what the Mega Drive's does),
-  and a second picture drawn while the first waits for the console, were tried
-  on two games: the one with time to spare gained little or nothing, and the
-  one without drew fewer, its emulator falling behind. One picture at a time
-  stays. A buffer of the picture's own under the console's scale, while that
-  scale was still there, was no steady gain either.
+- **A second Game Boy Advance picture drawn ahead** (2026-12-27, #467): one drawn
+  while the first waits for the console gained little or nothing on a game with
+  time to spare, and one without drew fewer, its emulator falling behind. One
+  picture at a time stays, and the update waits for it. A buffer of the
+  picture's own under the console's scale, while that scale was still there,
+  was no steady gain either.
 - **Every second frame of a late game drawn on an S3** (2026-12-28, #467): a game
   behind its clock drew more pictures so, but the heaviest one ran slower and
   went without about twice the sound. Every third is `port/ahead.h`'s step
   while the emulator is late; on time a frame is drawn whenever the console has
   the last picture.
+- **A translator for the Game Boy Advance on an S3** (2026-12-29, unmerged; the
+  figures and the profile are in #467's comment of that day): Thumb code made
+  into the chip's own, the interpreter's equal in qemu, ran a hard game slower
+  on the T-Deck and an easier one no faster. A line's events end made code
+  twice, so going in and out took most of what it won, and what else runs from
+  PSRAM got slower beside it. Making more code was slower still. The wait for
+  the picture under way is what gained that day.
 - **Overlapping the next logic tick with the frame's send** (declined unbuilt
   2026-12-13): the S3 flush is already asynchronous, so the next frame's tick
   runs while the panel takes the last one, and the p8 bench's split showed the

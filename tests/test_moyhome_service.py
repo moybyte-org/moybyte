@@ -49,9 +49,15 @@ class Room:
         self.drv.frame(1 / 30)
         S.SCHED.poll()
         svc = S.SCHED.find("moyhome")   # (a loaded PC takes the processor away in a call, which is charged:
-        if svc is not None:             # its strikes are none)
-            S.SCHED.resume(svc.pid) or moy_evq.resume(svc.pid)
+        if svc is not None and not S.SCHED.resume(svc.pid) and moy_evq.resume(svc.pid):     # its strikes are none)
+            S.SCHED.wakes.queued = 1    # as SCHED.resume does: its messages came while it was held
         time.sleep(0.004)
+
+    def stands(self):
+        svc = self.svc()
+        return "%s; the window's line %s, in front %s; the service %s; told %s\n%s" % (
+            self.lines(), self.lua("home_now().src"), self.ws.run.player is self.window, svc and (svc.pid, svc.state, svc.strikes),
+            self.told(), "\n".join(str(r) for r in os_log.records(0, 600) if "[trace]" not in str(r))[-1500:])
 
     def until(self, true, most=20.0):
         t = time.time()
