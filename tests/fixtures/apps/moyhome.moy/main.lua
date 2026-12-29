@@ -203,7 +203,7 @@ local art = ""
 local function show_cover()
     local it = items[s.room_k]
     local want = it and it.picture and (it.id .. (it.title or "")) or ""
-    if want == art then return end
+    if want == art or want ~= "" and not src then return end
     art = want
     if want == "" then
         s.cover = nil
@@ -1231,6 +1231,7 @@ function thinking(gone)
 end
 
 local function put_question(q, lang)
+    if not src then return end          -- (the line is on its way back from the service)
     asking, waited = asking + 1, moybyte.clock()
     local mine = asking
     s.asked, s.question, s.waiting, s.said = q, "", thinking(0), "wait"
@@ -1254,6 +1255,7 @@ ui.action("ask_go", "Ask", function()
     if s.question ~= "" then put_question(s.question) end
 end, { icon = "enter", when = "said!=wait", off = "grey" })
 ui.action("ask_try", "Ask this", function(i)
+    if not src then return end
     local try, lang = src:examples()
     put_question(try[i], lang)
 end, { takes = "arg" })
@@ -1794,7 +1796,7 @@ end
 -- Whose a typed token is, asked once the home's line is up. One typed before anybody asked is told
 -- once and stays; an administrator's that Setup couldn't ask about goes.
 local function admin_said()
-    if s.link ~= "ok" or not s.roam or s.offer ~= "typed" and admin ~= "tell" then return end      -- (Setup asks for itself)
+    if not src or away or s.link ~= "ok" or not s.roam or s.offer ~= "typed" and admin ~= "tell" then return end      -- (Setup asks for itself)
     if prefs.get("unasked") then
         local now = moybyte.clock()
         if not (src and src.line and src.line.up) or now - asked_at < 60 and asked_at > 0 then return end
