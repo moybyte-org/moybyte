@@ -937,7 +937,8 @@ def test_a_refused_save_shows_the_note_and_changes_nothing(tmp_path, edit, note)
     assert ws.notice_up[0] == "Theme unfinished"
     ws.frame(1 / 30)
     after = _custom_files(ws)
-    assert after.pop("theme.draft") == text.encode() and after == before
+    base = appearance.text_sum(before["theme.json"]).encode()
+    assert after.pop("theme.draft") == base + b"\n" + text.encode() and after == before
     assert ws.theme_colors == colors and ws.look.look_gen == gen
     assert ws.look._cust.theme == held and ui_draw.theme_installed() == CUSTOM
     ws.editor_app.close_theme()
@@ -946,7 +947,7 @@ def test_a_refused_save_shows_the_note_and_changes_nothing(tmp_path, edit, note)
     assert again.look.theme_name == CUSTOM and again.theme_colors == colors
     ed = _edit(again)
     typed = ed.text()
-    assert typed.strip() and "unfinished" in ed.doc.status()
+    assert typed.strip() and "Unfinished" in ed.doc.status()
     assert typed == text if edit is None else json.loads(typed) == json.loads(text)
     ed.set_text(held.decode())
     assert ed.save(soft=True)[0]
@@ -968,6 +969,98 @@ def test_an_empty_text_or_a_new_copy_leaves_no_draft(tmp_path):
     assert "theme.draft" not in _custom_files(ws)
 
 
+def _left_then_changed(tmp_path):
+    """A text left in Edit theme…, then another accent picked in Appearance,
+    and Edit theme… again: (ws, its Config, the package's files)."""
+    ws = build_ws(tmp_path)
+    ed = _edit(ws)
+    good = ed.text()
+    ed.set_text("{" + good)
+    assert ed.save()[0]
+    ws.editor_app.close_theme()
+    ws.look.change("accent", _accent(3))
+    _settle(ws)
+    files = _custom_files(ws)
+    assert "theme.draft" in files
+    ed = _edit(ws)
+    assert ed.text() == "{" + good and "has changed" in ed.doc.status()
+    assert ws.confirm.open and ws.confirm.verb == "choose"
+    return ws, ed, files, good
+
+
+def test_a_text_left_behind_by_its_theme_writes_nothing_over_it_unasked(tmp_path):
+    import json
+    ws, ed, files, good = _left_then_changed(tmp_path)
+    ws.confirm.cancel()                          # not answered
+    ws.frame(1 / 30)
+    ed.set_text(good)                            # and now it is a theme
+    assert ed.save(soft=True) == (False, "Not saved")
+    ws.editor_app.close_theme()
+    assert "has changed" in ws.notice_up[0]
+    after = _custom_files(ws)
+    assert after["theme.json"] == files["theme.json"]
+    assert after["theme.draft"].partition(b"\n")[2].decode() == good
+    assert after["theme.draft"].partition(b"\n")[0] == files["theme.draft"].partition(b"\n")[0]
+
+    ed = _edit(ws)                               # asked again: the text goes on
+    ws.confirm.picked(0)
+    ws.frame(1 / 30)
+    assert "replaces" in ed.doc.status()
+    ws.editor_app.close_theme()
+    ws.frame(1 / 30)
+    after = _custom_files(ws)
+    assert "theme.draft" not in after and json.loads(after["theme.json"]) == json.loads(good)
+
+
+def test_a_text_left_behind_by_its_theme_may_go(tmp_path):
+    import json
+    ws, ed, files, _good = _left_then_changed(tmp_path)
+    ws.confirm.picked(1)
+    ws.frame(1 / 30)
+    assert json.loads(ed.text()) == json.loads(files["theme.json"]) and ed.doc.clean()
+    files.pop("theme.draft")
+    assert _custom_files(ws) == files
+
+
+def test_a_draft_open_while_its_theme_changes_asks_before_it_is_written(tmp_path):
+    ws = build_ws(tmp_path)
+    ed = _edit(ws)
+    good = ed.text()
+    ed.set_text("{")
+    assert ed.save()[0]
+    ws.look.change("accent", _accent(3))
+    _settle(ws)
+    now = _custom_files(ws)["theme.json"]
+    ed.set_text(good)
+    assert ed.save()[1] == "Not saved" and _custom_files(ws)["theme.json"] == now
+    ws.frame(1 / 30)
+    assert ws.confirm.open and ws.confirm.verb == "choose"
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_a_text_left_unfinished_follows_its_theme_to_a_name_and_back(tmp_path, moved):
+    """NAME… takes the draft into the named theme's folder; the next Edit
+    theme… on that one opens it in the copy, and it is there once."""
+    ws = build_ws(tmp_path)
+    ws.look.change("accent", _accent(3))
+    _settle(ws)
+    ed = _edit(ws)
+    text = "{" + ed.text()
+    ed.set_text(text)
+    assert ed.save()[0]
+    ws.editor_app.close_theme()
+    assert ws.look.name_custom("mine") is None
+    mine = Path(ws.carts_root) / "mine.moy"
+    assert (mine / "theme.draft").is_file()
+    if moved:                                    # another theme.json, as an update brings one
+        (mine / "theme.json").write_bytes((mine / "theme.json").read_bytes() + b"\n")
+    ed = _edit(ws)
+    assert ws.look.theme_name == CUSTOM and ed.text() == text
+    assert "theme.draft" in _custom_files(ws) and not (mine / "theme.draft").exists()
+    assert ed.doc.stale == ws.confirm.open == moved
+    assert ("has changed" if moved else "Unfinished") in ed.doc.status()
+
+
 def test_a_draft_is_its_persons_alone_and_in_their_backup(tmp_path):
     """No page is sent one and no package has one, but a backup does, and so
     does a browser's own store, which a reload reads again: the text left was
@@ -985,7 +1078,8 @@ def test_a_draft_is_its_persons_alone_and_in_their_backup(tmp_path):
         for _ in steps:
             pass
     with zipfile.ZipFile(job.path) as z:
-        assert [z.read(n) for n in z.namelist() if n.endswith("/theme.draft")] == [b"{ not finished"]
+        assert [z.read(n) for n in z.namelist() if n.endswith("/theme.draft")] \
+            == [_custom_files(ws)["theme.draft"]] != []
     assert moy_pack.pack_skip("theme.draft") and not moy_pack.pack_skip("theme.json")
     assert not moy_sync.skip_keep_journal("theme.draft")
 

@@ -39,6 +39,7 @@ from chrome import CodeLayout
 from editors_code import CodeEditor
 
 TAB_CONFIG = "theme_config"
+CHANGED = "The theme has changed since you left this text"
 INVALID = "INVALID"              # a refused save's badge (editor_handle's)
 
 
@@ -65,16 +66,64 @@ class ThemeDoc:
             self.note = "%s %s: this is your copy, %s" % (
                 made[:1].upper() + made[1:], how, self.name)
         self.max_chars = look.max_chars
-        left = look.file_draft() if made is None else None
-        self.draft = left is not None   # Config holds a text no theme can be
+        theme = look.file_text() or ""
+        left = look.file_draft()
+        self.draft = left is not None   # Config holds a text beside theme.json, not its own
+        self.base = look.text_sum(theme)        # the theme.json Config's text began from
+        text = theme
         if self.draft:
-            self.note = "Your unfinished text. The theme in use is the last good one."
-        text = left or look.file_text() or ""
+            self.base, text = left
+            self.note = "Unfinished. The last good theme is in use."
+        # theme.json is another than that: nothing is written over it before `ask` is answered
+        self.stale = self.draft and self.base != look.text_sum(theme)
+        if self.stale:
+            self.note = CHANGED + "."
         self.ed = CodeEditor(_modes.pretty(_modes.JSON, text, self.max_chars), 32, 12,
                              clip=getattr(ws, "clipboard", None))
         self.badge = ""
         self.saved = True              # Config's text is the file's
         self._wgen = look.file_gen
+
+    # -- a theme that changed beside the text left ---------------------------------
+
+    def ask(self):
+        """Where the theme changed since the text was left: which of the two
+        goes on. Unanswered, the text stays a draft and the theme as it is."""
+        if self.stale and self.ws.editor_app.theme is self:
+            self.ws.confirm.choose("Which one?", CHANGED, ("Replace it with my text", "Keep the theme, drop my text"),
+                                   ("edit", "palette"), self._answered)
+
+    def _compare(self):
+        """A draft open while the theme changes beside it is left behind by it."""
+        look = self.ws.look
+        if self.draft and not self.stale and look.text_sum(look.file_text()) != self.base:
+            self.stale = True
+            self.note = CHANGED + "."
+            self.ws.defer(self.ask, toast=False)
+
+    def _answered(self, i):
+        ws = self.ws
+        look = ws.look
+        if i is None or not self.stale or ws.editor_app.theme is not self:
+            return
+        theme = look.file_text() or ""
+        if i == 0:
+            self.note = "Saving this replaces the newer theme."
+            self.saved = False           # it may be a theme already
+        else:
+            if look.file_write("", draft=True) is not None:
+                return
+            self.note = None
+            self.draft = False
+            self.ed.set_text(_modes.pretty(_modes.JSON, theme, self.max_chars))
+            self.ed.dirty = False
+            self.saved = True
+            self.badge = ""
+            self._wgen = look.file_gen
+            ws.history.drop_code_history()
+        self.base = look.text_sum(theme)
+        self.stale = False
+        ws.mark_dirty()
 
     # -- undo -------------------------------------------------------------------
 
@@ -123,9 +172,12 @@ class ThemeDoc:
             if not good:
                 out = body
         self.badge = why if good else (INVALID + " " + why).rstrip()
+        self._compare()
+        if good and self.stale:
+            good, out, self.badge = False, body, "Not saved"
         if not good and soft:
             return (False, self.badge)
-        err = look.file_write(out, draft=not good)
+        err = look.file_write(out, draft=not good, base=self.base)
         if err is not None:
             self.save_failed = True
             return (False, str(err))
@@ -136,9 +188,12 @@ class ThemeDoc:
         self._wgen = look.file_gen
         self.draft = not good
         if good:
+            self.base = look.text_sum(out)
             look.file_saved(out)
+        elif self.stale and body.strip():
+            self.ws.notices.notice(CHANGED, "Text kept. The theme stays as it is.", "warn")
         elif body.strip():
-            self.ws.notices.notice("Theme unfinished", "Your text is kept. The last good theme stays.", "warn")
+            self.ws.notices.notice("Theme unfinished", "Text kept. The last good theme stays.", "warn")
         self.ws.mark_dirty()
         return (True, self.badge)
 
@@ -156,14 +211,18 @@ class ThemeDoc:
 
     def follow(self):
         """A write made elsewhere (the Appearance rows): Config with no edits
-        reads the file again."""
+        reads the file again, and one that holds a draft asks (`ask`)."""
         ws = self.ws
         look = ws.look
+        if self.draft and not self.stale and look.file_gen != self._wgen:
+            self._wgen = look.file_gen
+            self._compare()
         if look.file_gen != self._wgen and self.clean() and not self.draft:
             self._wgen = look.file_gen
             text = look.file_text()
             if text is not None:
                 self.ed.set_text(_modes.pretty(_modes.JSON, text, self.max_chars))
+                self.base = look.text_sum(text)
                 ws.history.drop_code_history()
 
     def status(self):
