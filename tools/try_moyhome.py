@@ -42,7 +42,7 @@ def things(home):
     return sorted(out, key=lambda t: t["id"])
 
 
-def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, desk=False):
+def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, desk=False, inches=10.1):
     """(the workstation with the app open, the pretend home)."""
     import moy_http
     home = Home()
@@ -54,7 +54,7 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
     save = os.path.join(save_dir or tempfile.mkdtemp(prefix="moyhome_"), "carts")   # its settings beside it
     w, h = sim.parse_size(size)
     ws = host_app.build_workstation(save, sys_size=(w, h), font_scale=font_scale, windowed=True,
-                                    kernel_input=save_dir is None, panel_diagonal_in=10.1)
+                                    kernel_input=save_dir is None, panel_diagonal_in=inches)
     name, _, variant = theme.partition(":")
     if name not in chrome.THEME_NAMES:
         with open(os.path.join(ROOT, "tests", "fixtures", "themes", name + ".moy", "theme.json"), "rb") as f:

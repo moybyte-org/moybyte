@@ -44,6 +44,7 @@ local STATE = {
     -- asking
     question = "", asked = "", answer = "", waiting = "", said = ui.enum("ask", "wait", "told", { init = "ask" }),
     dish = "", needs = "", step = "", step_size = 4, needs_size = 3, low = false, step_no = 0, steps = 0, step_min = 0,
+    step_at = ui.enum("s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", { init = "s1" }),
     first_step = true, last_step = true,
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
@@ -75,7 +76,7 @@ end
 STATE.the_room, STATE.the_level, STATE.white = "", "", ui.enum("none", "warm", "mid", "cool", { init = "none" })
 STATE.word = ""                         -- said over a place for a moment
 for i = 1, FIGURES do
-    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"] = "", "", "", ""
+    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"], STATE["t" .. i .. "_brief"] = "", "", "", "", ""
     STATE["t" .. i .. "_at"] = ui.enum("here", "away", { init = "here" })
 end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
@@ -271,6 +272,7 @@ local function heard(it)
         if i <= FIGURES and (room.temp == it.id or room.damp == it.id) then
             local note = note_of(room)
             s["t" .. i .. "_note"], s["t" .. i .. "_sub"] = note, note:find("%d") and "Humidity " .. note or note
+            s["t" .. i .. "_brief"] = note:find("%d") and "Damp " .. note or note
         end
         if room.temp == it.id then
             local now = degrees(it.value)
@@ -291,7 +293,7 @@ local function heard(it)
             local z = y and days_of(tonumber(y), tonumber(m), tonumber(dd))
             local temps = degrees(d.hi) .. " / " .. degrees(d.lo)
             local line = temps
-            if d.rain and d.rain >= 30 then line = line .. " \u{b7} rain " .. d.rain .. "%" end
+            if d.rain and d.rain >= 30 then line = line .. (WORDY and " \u{b7} rain " or " \u{b7} ") .. d.rain .. "%" end
             if i == 1 then
                 s.sky_today = "High " .. degrees(d.hi) .. "  Low " .. degrees(d.lo)
             elseif i <= 5 then
@@ -337,18 +339,20 @@ local function airy(w, h)
     local much = math.min(w, h) // FS >= 340
     GAP, PAD = much and 12 or 8, much and 16 or 8
     local two = ui.sys.desk and FS == 1     -- a finger's size there is twice, the text is not
-    BAR, KEY, ROW = two and 56 or 40, two and 72 or 40, two and 70 or 36
+    BAR, KEY, ROW, STRIP = two and 56 or 40, two and 72 or 40, two and 70 or 36, two and 72 or 40
     OPEN = much and 10 or 8           -- so that its words stand over the plates' edge
     EDGE, GAP, PAD = much and (LOOK.edge or 20) or GAP, much and LOOK.gap or GAP, much and (LOOK.pad or 6) or PAD
     KEYS = much and LOOK.keys or 0
     NAV = BAR + (much and 10 or 0)
     STEP, UPRIGHT = two and 2 or 1, h > w
+    WORDY = (h > w and w or w // 2) // FS >= 290    -- what House's lists have across
     EDGE, GAP, PAD, OPEN, KEYS, LEAN = EDGE * STEP, GAP * STEP, PAD * STEP, OPEN * STEP, KEYS * STEP, 8 * STEP
 end
 
 -- All spacing here is in pixels at 1x. The toolkit's is on a desk two pixels a step, whatever the
 -- text size.
 STEP = 1
+WORDY = false                       -- a list has room for more than its figures
 LARGE = false                       -- a ten-inch panel's glass, read from standing
 for _, kind in ipairs({ "split", "grid", "group", "row", "panes" }) do
     local made = ui[kind]
@@ -861,27 +865,47 @@ ui.page("room", function()
     local whites = false
     for _, id in ipairs(room.lamps) do whites = whites or lights.at[id] and lights.at[id].lo end
     local side = w > h
+    local tall = 120 * STEP
+    local high = side and math.min(tall * 3 // 2, h // FS - 3 * GAP) or tall
+    local small = side and w // FS < 400                -- its lamps need more of it than its own light
+    local both = w // FS - 3 * GAP
+    local wide = not side and both + GAP or small and both * 3 // 5 or both // 2        -- the lamps' column
+    local function key() light_key("l" .. the_room, "room_light", the_room, "{l" .. the_room .. "_is=on?All off:On}") end
+    local function level()
+        ui.group("", { align = "center" }, function()
+            ui.slider("lev" .. the_room, { label = "", look = "seek", lo = 0, hi = 100, on = "lev_moved" .. the_room })
+        end)
+    end
     local function head()
+        if small then                       -- one under the other; its name is the page's
+            return ui.group("", { look = "card", size = "large", pad = PAD }, function()
+                ui.split({ dir = "col", sizes = { "1*", "1*", KEY }, gap = 4, pad = 0, align = "center" }, function()
+                    ui.group("", { align = "center" }, function()
+                        ui.label("{the_level}", { face = "display", scale = display_scale(90, 40, 40, 6), align = "center" })
+                    end)
+                    level()
+                    key()
+                end)
+            end)
+        end
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
             ui.split({ dir = "row", sizes = { "1*", 110 * STEP }, gap = GAP, pad = 4 }, function()
                 ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
                     ui.group("", { align = "center" }, function()
                         ui.label("{the_room}", { face = "title" })
-                        ui.label("{the_level}", { face = "display", scale = display_scale(180 * STEP, 60 * STEP, 40, 6) })
+                        ui.label("{the_level}", { face = "display", scale = display_scale(180 * STEP, high - 2 * PAD - KEY - 36 * STEP, 40, 6) })
                     end)
-                    ui.group("", { align = "center" }, function()
-                        ui.slider("lev" .. the_room, { label = "", look = "seek", lo = 0, hi = 100, on = "lev_moved" .. the_room })
-                    end)
+                    level()
                 end)
-                light_key("l" .. the_room, "room_light", the_room, "{l" .. the_room .. "_is=on?All off:On}")
+                key()
             end)
         end)
     end
     local n = math.min(#room.lamps, LAMPS)
     local function row(k)
         light_row("b" .. k, "lamp", k, "blev" .. k, "blev_moved" .. k, function()
-            ui.label(lamp_name(names[room.lamps[k]], room.name), { face = "ui", icon = "bulb" })
-        end)
+            ui.label(lamp_name(names[room.lamps[k]], room.name), { face = "ui", icon = wide >= 250 * STEP and "bulb" or nil })
+        end, wide)
     end
     local function lamps(room_h)
         local each = math.min(room_h // n, KEY + 14 * STEP)
@@ -903,7 +927,7 @@ ui.page("room", function()
         ui.group("", { size = "large", pad = 0 }, function()
             ui.grid({ cols = 3, rows = 1, gap = GAP }, function()
                 for _, x in ipairs({ { "warm", "Warm" }, { "mid", "Neutral" }, { "cool", "Cool" } }) do
-                    ui.button("white_is", { arg = x[1], label = x[2], marked = "white=" .. x[1] })
+                    ui.button("white_is", { arg = x[1], label = x[1] == "mid" and wide < 230 * STEP and "Mid" or x[2], marked = "white=" .. x[1] })
                 end
             end)
         end)
@@ -911,7 +935,6 @@ ui.page("room", function()
     local sizes = { "1*" }
     if whites then sizes[#sizes + 1] = KEY end
     sizes[#sizes + 1] = BAR
-    local tall = 120 * STEP
     if not side then table.insert(sizes, 1, tall) end
     local low = BAR + (whites and KEY + GAP or 0) + (side and 0 or tall + GAP) + 3 * GAP
     local function rest()
@@ -920,8 +943,8 @@ ui.page("room", function()
         keys(1, function() ui.button("room_shut") end)
     end
     if side then
-        return ui.split({ dir = "row", sizes = { "1*", "1*" }, gap = GAP, pad = GAP }, function()
-            ui.split({ dir = "col", sizes = { math.min(tall * 3 // 2, h // FS - 3 * GAP), "1*" }, gap = GAP, pad = 0 }, function()
+        return ui.split({ dir = "row", sizes = small and { "2*", "3*" } or { "1*", "1*" }, gap = GAP, pad = GAP }, function()
+            ui.split({ dir = "col", sizes = { high, "1*" }, gap = GAP, pad = 0 }, function()
                 head()
                 ui.label("")
             end)
@@ -987,12 +1010,19 @@ local function tall_at(text, n, w)
     return rows * 20 * n
 end
 
+-- The least display scale words are read at: a panel's from the counter, a small console's in the hand.
+local function least_scale()
+    local _, _, w, h = content_rect()
+    return math.min(w, h) >= 500 and 3 or 2
+end
+
 -- The largest display scale at which `text` fits w x h pixels.
 local function fitting(text, w, h)
-    for n = 8, 3, -1 do
+    local low = least_scale()
+    for n = 8, low, -1 do
         if tall_at(text, n, w) <= h then return n end
     end
-    return 2
+    return low
 end
 
 -- A number stays on its unit's line.
@@ -1021,9 +1051,10 @@ local function recipe_sizes()
         end
         return true
     end
-    s.step_size, s.needs_size = 3, 2
-    for n = 6, 4, -1 do
-        for needs = 3, 2, -1 do
+    local low = least_scale()
+    s.step_size, s.needs_size = low, low - 1
+    for n = 6, low, -1 do
+        for needs = 3, low - 1, -1 do
             if fits(n, needs) then
                 s.step_size, s.needs_size = n, needs
                 return
@@ -1033,7 +1064,7 @@ local function recipe_sizes()
 end
 
 local function show_step(n)
-    s.step_no, s.first_step, s.last_step = n, n == 1, n == #recipe
+    s.step_no, s.first_step, s.last_step, s.step_at = n, n == 1, n == #recipe, "s" .. (n - 1) % 9 + 1
     s.step = kept(recipe[n])
     s.step_min = tonumber(recipe[n]:match("(%d+) minute")) or 0
 end
@@ -1122,8 +1153,9 @@ end
 local function told(body)
     return function()
         asked_page({ "1*" }, function()
-            ui.group("", { look = "card", size = "large", pad = 2 * GAP, gap = 8, align = "center" }, function()
-                ui.label("{asked}", { align = "center", tone = "dim" })
+            local small = select(4, content_rect()) // FS < 240         -- the answer needs all of it
+            ui.group("", { look = "card", size = "large", pad = small and 4 or 2 * GAP, gap = 8, align = "center" }, function()
+                if not small then ui.label("{asked}", { align = "center", tone = "dim" }) end
                 body()
             end)
         end)
@@ -1135,12 +1167,20 @@ ui.page("ask", function()
     local across, tall = w // FS >= 640, h // FS >= 300 and 56 or 40
     local try = src and src:examples() or { "" }
     local n = #try
+    local function tries(cols, rows)
+        keys(cols, function()
+            for i, q in ipairs(try) do ui.button("ask_try", { arg = i, label = q }) end
+        end, rows)
+    end
     ui.switch("said", {
         ask = function()
-            asked_page({ across and tall or (tall + GAP) * n - GAP, "1*" }, function()
-                keys(across and n or 1, function()
+            if not across and h // FS < KEY + 20 + BAR + n * (tall + GAP) + 2 * GAP then
+                return asked_page({ "1*" }, function() ui.group("", { size = "large", pad = 0, gap = GAP }, function()
                     for i, q in ipairs(try) do ui.button("ask_try", { arg = i, label = q }) end
-                end, across and 1 or n)
+                end) end, true)
+            end
+            asked_page({ across and tall or (tall + GAP) * n - GAP, "1*" }, function()
+                tries(across and n or 1, across and 1 or n)
                 ui.group("", function() ui.label("") end)
             end, h // FS < 340 * STEP)
         end,
@@ -1157,7 +1197,7 @@ ui.page("recipe", function()
         return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", tag = true, shown = shown }
     end
     local gap, pad = airs()
-    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
+    local function card()
         ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
             ui.label("Step {step_no} of {steps}", heading())
             ui.label("{step}", { face = "display", scale = "{step_size}", wrap = "word", lines = 8 })
@@ -1166,11 +1206,17 @@ ui.page("recipe", function()
             ui.label("{needs}", { face = "display", scale = "{needs_size}", wrap = "word", lines = 5, tone = "dim",
                                   shown = "needed" })
         end)
+    end
+    local each = { _ = card }       -- a step starts at its head, however far down the last one stood
+    for i = 1, math.min(#recipe, 8) do each["s" .. i] = card end
+    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
+        ui.switch("step_at", each)
         keys(4, function()
+            local plain = select(3, content_rect()) // FS < 400 and "" or nil       -- the words alone where it is narrow
             ui.button("recipe_done")
-            ui.button("timer_start", { label = "{step_min} min", icon = "timer", kind = "tonal" })
-            ui.button("step_prev")
-            ui.button("step_next", { kind = "primary" })
+            ui.button("timer_start", { label = "{step_min} min", icon = plain or "timer", kind = "tonal" })
+            ui.button("step_prev", { icon = plain })
+            ui.button("step_next", { icon = plain, kind = "primary" })
         end)
     end)
 end, { title = "{dish}", shown = "page_shown" })
@@ -1200,7 +1246,8 @@ local function arrange_room()
     local _, _, w, h = content_rect()
     w, h = w // FS, h // FS
     CUT = math.min(12 * STEP, GAP)
-    return w - 2 * CUT, h - (h > w and 2 or 1) * (BAR + CUT) - 2 * CUT, h > w
+    local two = h > w or w < 440
+    return w - 2 * CUT, h - (two and 2 or 1) * (BAR + CUT) - 2 * CUT, two
 end
 local function fits_in(t)
     local lw, lh = tree_least(t, least_of, GAP)
@@ -1318,12 +1365,15 @@ ui.page("arrange", function()
     local w, h, two = arrange_room()
     cells, cuts = {}, {}
     local npane, ncut = 0, 0
+    -- its keys take room Home has: all the parts are there all the same, each a little smaller
+    local mw, mh = tree_least(tree, least_of, CUT)
+    mw, mh = math.min(1, w * 0.9 / mw), math.min(1, h * 0.9 / mh)
     local function pane(node, pw, ph, props)
         local lw, lh = tree_least(node, least_of, CUT)
         if type(node) == "string" then
             npane = npane + 1
             cells["c" .. npane] = node
-            props.min, props.head, props.still = { lw, lh }, false, true
+            props.min, props.head, props.still = { lw * mw // 1 | 0, lh * mh // 1 | 0 }, false, true
             return ui.pane("c" .. npane, props, function()
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function() part_cell(node, pw, ph) end)
             end)
@@ -1346,7 +1396,7 @@ ui.page("arrange", function()
         ui.group("", { size = "large", pad = 0 }, function() ui.grid({ cols = n, rows = 1, gap = 6 }, body) end)
     end
     local function key(act, kind)
-        ui.button(act, { kind = kind, icon = not two and w < 560 and "" or nil })     -- the words alone where it is narrow
+        ui.button(act, { kind = kind, icon = (w < 440 or not two and w < 560) and "" or nil })     -- the words alone where it is narrow
     end
     local function four()
         for _, act in ipairs({ "cut_beside", "cut_under", "cell_swap", "cell_away" }) do key(act) end
@@ -1354,13 +1404,17 @@ ui.page("arrange", function()
     local function done() key("arranged", "primary") end
     ui.split({ dir = "col", sizes = two and { BAR, "1*", BAR } or { "1*", BAR }, gap = CUT, pad = CUT }, function()
         if two then
-            ui.split({ dir = "row", sizes = { 104, "1*", 104 }, gap = 6, pad = 0, align = "center" }, function()
+            ui.split({ dir = "row", sizes = { 96, "1*", 96 }, gap = 6, pad = 0, align = "center" }, function()
                 row(1, function() key("arrange_undo") end)
                 ui.group("", { size = "large", pad = 0, align = "center" }, function() ui.label("Arrange", { align = "center", tag = true }) end)
                 row(1, done)
             end)
         end
-        pane(tree, w, h, { focused = "at" })
+        if type(tree) == "string" then          -- a part alone is a cell to hold, too
+            ui.panes("row", "s0", { focused = "at", gap = CUT }, function() pane(tree, w, h, { grow = true }) end)
+        else
+            pane(tree, w, h, { focused = "at" })
+        end
         if two then return row(4, four) end
         row(6, function()
             key("arrange_undo")
@@ -1908,7 +1962,9 @@ end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
 ui.page("more", function()
     local lives = scene and own_surface()
-    ui.split({ dir = "col", sizes = { (lives and 5 or 4) * math.max(BAR, ROW) + 2 * PAD, BAR, "1*" }, gap = GAP, pad = GAP }, function()
+    local rows = (lives and 5 or 4) * math.max(BAR, ROW) + 2 * PAD
+    rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
+    ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
@@ -2034,9 +2090,10 @@ ui.action("warn_seen", "I have seen it", function()
     shut()
 end)
 ui.page("warning", function()
+    local _, _, w, h = content_rect()               -- as large as four kinds on two lines leave it
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
         ui.group("", { size = "large", pad = 0, align = "center" }, function()
-            ui.label("{warning}", { face = "display", scale = 3 * STEP, tone = "danger", align = "center", wrap = "word", lines = 2 })
+            ui.label("{warning}", { face = "display", scale = math.max(2, math.min(w // 130, h // 90)), tone = "danger", align = "center", wrap = "word", lines = 2 })
             for i = 1, WARN_LINES do ui.label("{warn" .. i .. "}", { face = "title", align = "center", shown = "warn" .. i }) end
         end)
         keys(1, function() ui.button("warn_seen", { kind = "primary" }) end)

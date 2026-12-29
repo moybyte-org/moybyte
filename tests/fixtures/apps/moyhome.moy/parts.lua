@@ -109,16 +109,16 @@ function light_key(st, act, arg, label)
     end)
 end
 
--- A row of a list of lights: what it is, how bright, its key. `w` wide it has no room for how
--- bright: the room's own page does.
+-- A row of a list of lights in `w` pixels at 1x: what it is, how bright, its key. A narrow one has
+-- no room for how bright, and its key says it.
 function light_row(st, act, arg, level, moved, what, w)
-    if w and w < 250 * STEP then
+    if w < 250 * STEP then
         return ui.split({ dir = "row", sizes = { "1*", 70 * STEP }, gap = 6, pad = 4, align = "center" }, function()
             ui.group("", { align = "center" }, what)
             light_key(st, act, arg)
         end)
     end
-    ui.split({ dir = "row", sizes = { 86 * STEP, "1*", 70 * STEP }, gap = 6, pad = 4, align = "center" }, function()
+    ui.split({ dir = "row", sizes = { math.max(86 * STEP, w * 2 // 5), "1*", 70 * STEP }, gap = 6, pad = 4, align = "center" }, function()
         ui.group("", { align = "center" }, what)
         ui.group("", { align = "center" }, function()
             ui.slider(level, { label = "", look = "seek", lo = 0, hi = 100, on = moved })
@@ -142,6 +142,7 @@ end
 local function lit_room(i, w, h, r)
     local under = h - KEY - ROW         -- what the figure has under the name; too little, and it stands beside it
     local function name(sub) ui.link("room_open" .. i, { label = r.name, sub = sub }) end
+    local function damp(wide) return "{t" .. i .. (wide < 110 * STEP and "_brief}" or "_sub}") end      -- how humid it is
     local function figure(high)
         ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
                                       scale = display_scale(w, high, 24, 5) })
@@ -149,12 +150,12 @@ local function lit_room(i, w, h, r)
     ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
         if r.temp and under < 30 * STEP then
             ui.split({ dir = "row", sizes = { "1*", 29 * STEP }, gap = 0, pad = 0, align = "center" }, function()
-                ui.group("", { align = "center", pad = 0 }, function() name("{t" .. i .. "_sub}") end)
+                ui.group("", { align = "center", pad = 0 }, function() name(damp(w - 29 * STEP)) end)
                 figure(16.5 * STEP)
             end)
         else
             ui.group("", { align = "center", pad = 0 }, function()
-                name(r.temp and "{t" .. i .. "_sub}" or "{l" .. i .. "_sub}")
+                name(r.temp and damp(w) or "{l" .. i .. "_sub}")
                 if r.temp then figure(under - 10) end
             end)
         end
