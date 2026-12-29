@@ -162,8 +162,9 @@ function show_scene()
     end
     clear.lit, clear.clock = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6
     local rooms = ""
-    for i = 1, dark and #have.rooms or 0 do rooms = rooms .. (lit[i] == nil and "-" or lit[i] and "1" or "0") end
+    for i = 1, (dark or scene.lamp) and #have.rooms or 0 do rooms = rooms .. (lit[i] == nil and "-" or lit[i] and "1" or "0") end
     local is = table.concat({ rooms, clear.clock, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
+    for _, at in ipairs(clear.words or {}) do is = is .. " " .. table.concat(at, ",") end
     if is == scene_is then return end
     scene_is = is
     local data
@@ -620,15 +621,36 @@ local function open_all(node)
     return true
 end
 
--- The pixels at 1x right of the words of `node`, all of it open, in w x h: the least over its parts.
-local function room_right(node, w, h)
-    if type(node) == "string" then return w - OPEN - PARTS[node].reach(w - 2 * OPEN, h - 2 * LEAN, have) end
-    local sizes, room = tree_sizes(node, node[1] == "row" and w or h, least_of, 0), w
-    for i, v in ipairs(sizes) do
-        if node[1] == "col" then room = math.min(room, room_right(node[i + 2], w, v))
-        elseif i == #sizes then room = room_right(node[i + 2], v, h) end
+-- The sizes of `head` in w x h. Where the words stand high on a wall they follow each other from the
+-- top, the last with the room that is left.
+local function head_sizes(head, w, h)
+    local sizes = tree_sizes(head, head[1] == "row" and w or h, least_of, 0)
+    if not have.up or head[1] == "row" then return sizes end
+    for i = 1, #sizes - 1 do
+        local part = PARTS[head[i + 2]]
+        local _, high = 0, sizes[i]
+        if part then _, high = part.reach(w - 2 * OPEN, sizes[i] - 2 * LEAN, have) end
+        local much = math.min(sizes[i], math.tointeger(high // 1) + 5 * LEAN)
+        sizes[i], sizes[#sizes] = much, sizes[#sizes] + sizes[i] - much
     end
-    return room
+    return sizes
+end
+
+-- Where the words of `node` stand, all of it open, in w x h at (x, y): { left, right, foot } each, in
+-- pixels at 1x.
+local function words_of(node, x, y, w, h, out, sizes)
+    if type(node) == "string" then
+        local part = PARTS[node]
+        local far, high = part.reach(w - 2 * OPEN, h - 2 * LEAN, have)
+        out[#out + 1] = { x + OPEN, x + OPEN + far + 5 * STEP, y + ((have.up or part.high) and LEAN + high or (h + high) // 2) }
+        return out
+    end
+    local row = node[1] == "row"
+    for i, v in ipairs(sizes or tree_sizes(node, row and w or h, least_of, 0)) do
+        words_of(node[i + 2], x, y, row and v or w, row and h or v, out)
+        if row then x = x + v else y = y + v end
+    end
+    return out
 end
 
 -- `node` in w x h pixels at 1x: a split of its nodes, `sizes` theirs, or a part.
@@ -666,8 +688,13 @@ local function home_body(taken)
     if head_w ~= pw or head_h ~= tall * FS then
         head_w, head_h = pw, tall * FS      -- the beat draws it
     end
-    if scene and #head > 2 then
-        clear = { left = tall >= 230, right = room_right(head, w, tall - NAV) >= scene:keeps(tall) }
+    if scene and #head > 2 and not taken then
+        local far, words = 0, words_of(head, 0, NAV, w, tall - NAV, {}, head_sizes(head, w, tall - NAV))
+        for _, at in ipairs(words) do
+            far = math.max(far, at[2])
+            for i = 1, 3 do at[i] = at[i] * FS end
+        end
+        clear = { left = tall >= 230, right = w - far >= scene:keeps(tall), words = words }
     end
     local function top()
         ui.group("", { look = "open", image = "scene", pad = 0 }, function()
@@ -683,7 +710,9 @@ local function home_body(taken)
                         ui.label("")
                     end)
                 end
-                if #head > 2 then stand(#head > 3 and head or head[3], w, tall - NAV - (taken and STRIP or 0), 0) end
+                local under = tall - NAV - (taken and STRIP or 0)
+                if #head > 3 then stand(head, w, under, 0, 0, head_sizes(head, w, under))
+                elseif #head > 2 then stand(head[3], w, under, 0) end
             end)
         end)
     end
@@ -1448,11 +1477,11 @@ local function dress()
     theme_was = is
     LOOK, dark = JSON.read(theme.home()) or {}, not theme.light()
     scene, scene_is = Scene(LOOK), ""
-    have.look, have.scene = LOOK, scene ~= nil
+    have.look, have.scene, have.up = LOOK, scene ~= nil, scene and scene.up
     if not scene then s.scene, scene_step = nil, nil end
     local _, _, w, h = content_rect()
     airy(w, h)
-    local shape = { tostring(have.scene) }
+    local shape = { tostring(have.scene), tostring(have.up) }
     for _, k in ipairs({ "here", "chip", "loud", "edge", "gap", "pad", "keys" }) do shape[#shape + 1] = tostring(LOOK[k]) end
     for id, v in pairs(LOOK.shares or {}) do shape[#shape + 1] = id .. v end
     table.sort(shape)
@@ -1466,7 +1495,7 @@ ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
+    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
         if type(it.id) == "string" and type(it.name) == "string" then

@@ -8,8 +8,8 @@
 --   list              its rows are a list: House shows it whole, in the part that scrolls
 --   fits(have)        whether this home has something for it
 --   needs(have)       the source's things it shows, while it is on the glass
---   reach(w, h, have) of an open part: how far right its words go, in pixels at 1x: a look's
---                     scene keeps its house and its sun out of them
+--   reach(w, h, have) of an open part: how far right its words go and how high they are, in
+--                     pixels at 1x: a look's scene keeps what it shows out of them
 --   build(w, h, have) its nodes, `w` and `h` the pixels at 1x it stands in, inside that margin
 --
 -- A new part is a new entry here, nothing else: a part never asks the source,
@@ -28,12 +28,23 @@ end
 
 PARTS.clock = {
     name = "Clock", icon = "timer", open = true, least = { 150, 74 },
-    reach = function(w, h, have) return math.max(display_scale(w, h - 28, 40, have.scene and 9 or 10) * 44 // FS, 150) end,
+    reach = function(w, h, have)
+        local n = display_scale(w, h - 28, 40, have.scene and 9 or 10)
+        return math.max(n * 42 // FS, w < 260 and 90 or 160), n * 16.5 // FS + 28
+    end,
     fits = function() return true end,
     needs = function() return {} end,
     build = function(w, h, have)
-        ui.label("{time}", { face = "display", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in reach
-        ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tag = true, look = "light" })
+        local function lines()
+            ui.label("{time}", { face = "display", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in reach
+            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tag = true, look = "light" })
+        end
+        local _, high = PARTS.clock.reach(w, h, have)
+        if not have.up or high + 8 > h then return lines() end
+        ui.split({ dir = "col", sizes = { math.tointeger(high // 1) + 8, "1*" }, gap = 0, pad = 0 }, function()     -- high on the wall
+            ui.group("", { align = "center" }, lines)
+            ui.label("")
+        end)
     end,
 }
 
@@ -44,8 +55,10 @@ PARTS.weather = {
     name = "Weather", icon = "sun_cloud", open = true, high = true, least = { 150, 74 },
     row = function() ui.info("{sky_look}", { value = "{sky_now}", icon = "{sky_icon}" }) end,
     reach = function(w, h, have)
-        if beside_it(w, h, have) then return display_scale(w // 2, h, 40, 6) * 20 // FS + 140 end
-        return math.max(display_scale(w, h - (h >= 100 and 56 or 30), 40, 9) * 48 // FS, 130)
+        if beside_it(w, h, have) then return display_scale(w // 2, h, 40, 6) * 20 // FS + 140, KEY == 40 and 50 or 62 end
+        local under = h >= 100 and 56 or 30
+        local n = display_scale(w, h - under, 40, 9)
+        return math.max(n * 48 // FS, 130), n * 16.5 // FS + under
     end,
     fits = function(have) return have.sky ~= nil end,
     needs = function(have) return { have.sky } end,

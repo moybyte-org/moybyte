@@ -913,7 +913,8 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "    \"panel\": { \"rest\": \"border shade_dark\" },\012"
     "    \"desk.icon\": { \"rest\": \"fill panel, border shade_dark, shadow\" },\012"
     "    \"desk\": { \"rest\": \"fill bar\" }\012"
-    "  }\012"
+    "  },\012"
+    "  \"home\": { \"scene\": \"room\" }\012"
     "}\012",
     // themes/blocks.json
     "{\012"
@@ -1533,7 +1534,7 @@ const int moy_theme_n_parts = MOY_THEME_PARTS;
 const int moy_theme_n_states = MOY_THEME_STATES;
 const int moy_theme_n_font_roles = MOY_THEME_FONT_ROLES;
 const int moy_theme_n_homes = MOY_THEME_HOMES;
-const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 8103, 7406, 13907, 7761};
+const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7111, 8103, 7406, 13907, 7761};
 
 // themes/tiny5.fnt
 static const uint8_t font_0[682] = {
