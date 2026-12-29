@@ -409,6 +409,7 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
     def __init__(self, ctx, names=None):
         super().__init__(ctx, names)
         self.engine.env = self
+        ctx.ui.column = True        # Settings' rows open it: they stand where its own do
         self._wall = ctx.wallpaper
         self.names = names
         self.shown = {}             # each state as last written (`_set`)

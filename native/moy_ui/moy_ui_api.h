@@ -325,6 +325,7 @@ typedef struct {
 // while it is open.
 typedef struct {
     moy_ui_box_t page;
+    int16_t wide_x, wide_w;
     int16_t y, scroll;
     int8_t keep;
     uint8_t stop, kind;             // kind: 1 a scroll region, 2 a dialog, 3 a popover
@@ -943,6 +944,8 @@ typedef struct {
     // host's back through the toolkit (moy_ui_api_way), and whether the
     // host took it since (moy_ui_api_way_taken answers it once).
     uint8_t way_on, way_taken, way_was; // (way_was: the frame before's, which a frame that stands keeps)
+    uint8_t column;                     // the next page's rows stand in a column (moy_ui_api_page_column)
+    int16_t wide_x, wide_w;             // what the open page shows across: more than `page`'s where it does
     uint8_t barless;                    // the page drawn last stands without the host's bar (moy_ui_api_page_bar)
     char page_title[MOY_UI_API_TIP];    // the top page's title this frame ("" none)
     char title_was[MOY_UI_API_TIP];     // ...the frame before's, likewise
@@ -1880,6 +1883,11 @@ const char *moy_ui_api_page_title(const moy_ui_ctx_t *c);
 // off, the host paints the bar's rows in the page's ground.
 void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on);
 int moy_ui_api_page_barless(const moy_ui_ctx_t *c);
+// Whether the pages opened next read as rows, 0 until their front says other: one too wide to
+// read across (moy_ui.h's MOY_UI_COLUMN_FROM) then stacks its rows, its docks and its hints in a
+// column. The page's ground, its scroll, its foot's fade and its thumb stay the whole width's,
+// and nothing stands beside the column for a tap to take.
+void moy_ui_api_page_column(moy_ui_ctx_t *c, int on);
 // The host's back (the bar's chevron, a window's, Esc, B and the T-Deck's
 // K) over the frame drawn last: 1 where the app takes it -- a field's edit
 // is cancelled or a popover it drew dismissed (moy_ui_api_cancel), else the

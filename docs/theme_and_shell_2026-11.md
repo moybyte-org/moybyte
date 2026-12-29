@@ -1993,6 +1993,16 @@ strip — is declined (§12.2).
 | games | untouched: the Player surface is the cart's; no mode draws a bar over a game; on the desk a play opens full screen and the Editor's playtest docks (§8.1), and a game moved to a window keeps the size it opened at (#178) |
 | versioning | `docs/app_api_v1.md` stays v1: one additive verb; the role table's generation moves as any row addition does |
 
+**A wide page of rows stands in a column (owner, 2026-12-29).** A row's name
+and its value are read together, so on a page wider than one eye's width across
+the rows of Settings, of the pages it opens and of Appearance stack in a column
+in its middle (`moy_ui.h`'s `MOY_UI_COLUMN` and `MOY_UI_COLUMN_FROM`, at the
+page's own text size). Width alone decides: an upright glass, a window and large
+text are narrower and keep their page's. The hints follow the column; the
+ground, the scroll and the scroll bar are the whole page's, and a tap beside
+the column does nothing. A host asks for it for its pages (`AppHost.column`);
+the System log, a sheet of long lines, keeps the width.
+
 ### 8.6 Popovers and components
 
 **One mechanism, desktop mode.** `widgets.Popup` generalised: a panel

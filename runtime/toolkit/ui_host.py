@@ -96,6 +96,8 @@ class AppHost:
     # split_frame's answers (moy_ui_api.h's MOY_UI_SF_*)
     SPLIT_WHOLE, SPLIT_ALONE, SPLIT_LAGS = 0, 1, 2
 
+    column = False      # True: its pages read as rows, a wide one's in a column (moy_ui.h's MOY_UI_COLUMN)
+
     def __init__(self, app=None, surface=None):
         self._made = False              # whether it has a context
         self._spare = None              # ...and the spare it is, by its last begin's number

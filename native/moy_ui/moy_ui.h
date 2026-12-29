@@ -1002,6 +1002,12 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
        MOY_UI_ON_CARD = 128 };
 #define MOY_UI_TAP_ROW 36
 #define MOY_UI_TAP_CTL 30
+// How far the eye goes from a row's name to its value: a page of rows (moy_ui_api_page_column)
+// wider than MOY_UI_COLUMN_FROM stacks them in a column MOY_UI_COLUMN wide in its middle, both
+// in pixels at text size 1 (`fs` multiplies them). A page of a width between the two keeps its
+// own, so a window a little wider than the column has no thin strips beside it.
+#define MOY_UI_COLUMN 640
+#define MOY_UI_COLUMN_FROM 960
 // A seek bar's row (a slider's steps 3), at the scale: its 9 unit knob and room to aim
 // at it, lower than the value rows it stands among; a desk's slider's height, and a
 // finger's under the board's tap floor (moy_ui_api_seek_row).
