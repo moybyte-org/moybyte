@@ -1187,12 +1187,13 @@ int moy_fs_claim(const char *path, const char *dest, uint32_t chars,
 
 int moy_store_skip(const char *name, size_t n, int history) {
     // The browser console's pack (the web_console cart's, native/moy_net/moy_page.h)
-    // is fetched again by the digest its manifest names, never carried; nor is a
-    // theme's text that isn't finished (runtime/editors/theme_editor.py).
+    // is fetched again by the digest its manifest names, never carried. A theme's
+    // text that isn't finished (runtime/editors/theme_editor.py) is its
+    // person's as the journal is: in their backup, and in a browser's own store.
     static const char *const dirs[] = { "thumbs", "__pycache__", "moybyte_web.pack",
                                         "theme.draft", "journal", "journal.jsonl" };
     for (int i = 0; i < 6; i++) {
-        if ((i < 4 || !history) && strlen(dirs[i]) == n && memcmp(name, dirs[i], n) == 0) {
+        if ((i < 3 || !history) && strlen(dirs[i]) == n && memcmp(name, dirs[i], n) == 0) {
             return 1;
         }
     }
