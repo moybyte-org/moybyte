@@ -27,8 +27,16 @@ WHOLE, ELLIPSIS, CUT = 0, 1, 2          # moy_ui.h's MOY_UI_FIT_*
 TAP = c.CFUNCTYPE(None, c.c_void_p, c.c_void_p, c.c_size_t, c.c_int, c.c_int, c.c_int, c.c_int,
                   c.POINTER(c.c_int32), c.c_int, c.c_int)
 
-# An action by its name, as a press runs it.
-SPY = """ACTS = {}
+# An action by its name, as a press runs it, and how often a page or a part of one was built.
+SPY = """ACTS, BUILT = {}, 0
+local function told(build) return function(...) BUILT = BUILT + 1 return build(...) end end
+local page, switch = ui.page, ui.switch
+ui.page = function(name, build, ...) return page(name, told(build), ...) end
+ui.switch = function(name, ways, ...)
+    local all = {}
+    for k, build in pairs(ways) do all[k] = type(build) == "function" and told(build) or build end
+    return switch(name, all, ...)
+end
 local declare = ui.action
 ui.action = function(name, label, run, ...)
     ACTS[name] = run
@@ -119,8 +127,20 @@ class Pages(App):
     def page(self, name, over=None, xs=(1 / 12, 7 / 12), still=False):
         """The page in front, from its head to its end, wherever it scrolls under a wheel at `xs`;
         `over` the first words of a dialog, whose texts alone are looked at,
-        and `still` a page whose lists stand still and may go on under their cell."""
+        and `still` a page whose lists stand still and may go on under their cell. A page built anew
+        during the look (its room or its strip moved, on a beat of the wall clock's) is looked at again:
+        its lists are at their heads then, and moved under no wheel yet."""
         self.at = name
+        before = len(self.found)
+        for _ in range(6):
+            built = self.value("BUILT")
+            self._look(name, over, xs, still)
+            if self.value("BUILT") == built:
+                return
+            del self.found[before:]
+        raise AssertionError(name + " never comes to rest")
+
+    def _look(self, name, over, xs, still):
         under, partly, seen = {}, {}, None      # under each clip, what stood where
         down = True
         for turn in range(40):
@@ -311,6 +331,13 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
         p.run("ACTS.more()")
         p.run(shown + "news = '12 new things'")
         p.page("more")
+        p.run("ACTS.house_open()")
+        p.run(shown + "housed, home_now().shown.house_new, home_now().shown.house_is = true, true, 'Not added yet.'")
+        p.page("in Home Assistant, new")
+        p.run(shown + "house_new, home_now().shown.house_is = false, \"Added. Home Assistant isn't connected right now.\"")
+        p.page("in Home Assistant, away")
+        p.run("ACTS.more_close()")
+        p.run("ACTS.more()")
         p.run("ACTS.night()")
         p.page("night", xs=())
         p.run("home_now().shown.rang = 'Front door' ui.post('bell')")

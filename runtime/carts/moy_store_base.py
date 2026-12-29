@@ -279,12 +279,12 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 30
+API_LEVEL = 31
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
-# Level 30 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 30 sha256 c46ff809da8bd9315342c58be5e5a07ec12a6102a21647e22b8ccd30bb0d8963
+# Level 31 is unreleased, so a merge that moves a table pins it again in place.
+# API fingerprint: level 31 sha256 860d322ba3c3878896c17fd6347452e30f554db39097f09bf450d4ec49555275
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says

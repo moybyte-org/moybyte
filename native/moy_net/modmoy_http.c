@@ -30,6 +30,7 @@
 #include "moy_ota.h"
 #include "moy_proof.h"
 #include "moy_signin.h"
+#include "moy_house.h"
 #include "moy_sock.h"
 #include "moy_token.h"
 #include "moy_vault.h"

@@ -733,6 +733,7 @@ int moy_ota_needs(const char *text, size_t n, const char *running, int has_slot)
 #define URL_MAX 4096
 #define EIO_ 5
 #define EINVAL_ 22
+#define EACCES_ 13
 #define EBADF_ 9
 #define ENOMEM_ 12
 
@@ -1092,6 +1093,13 @@ static int get_once(client_t *c, const char *url, const char *agent, uint32_t fl
                 c->conn = NULL;
                 return rc;
             }
+        }
+        // An address a house, a list or a redirect gave, seen on the
+        // connection: a name says nothing of where it leads.
+        if ((flags & MOY_HTTPC_MEDIA) && moy_conn_mine(c->conn)) {
+            moy_conn_close(c->conn);
+            c->conn = NULL;
+            return -EACCES_;
         }
         int rc = ask(c, path, agent, flags, range, q, r, &n);
         if (rc == 0) {

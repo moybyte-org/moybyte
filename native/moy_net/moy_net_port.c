@@ -283,6 +283,24 @@ uint16_t moy_http_peer_port(int fd) {
     return ntohs(a.sin_port);
 }
 
+// Whether a connection ends where it began, on this console: 127.0.0.1, our
+// own address, or a name of either. A host test's servers all are, so there
+// the test says when it counts.
+#if !defined(ESP_PLATFORM)
+uint8_t moy_conn_host_mine;
+#endif
+static bool fd_mine(int fd) {
+    #if !defined(ESP_PLATFORM)
+    if (!moy_conn_host_mine) {
+        return false;
+    }
+    #endif
+    struct sockaddr_in us = {0}, them = {0};
+    socklen_t n = sizeof us, m = sizeof them;
+    return getsockname(fd, (struct sockaddr *)&us, &n) == 0 && getpeername(fd, (struct sockaddr *)&them, &m) == 0
+           && us.sin_family == AF_INET && us.sin_addr.s_addr == them.sin_addr.s_addr;
+}
+
 // The wait before the next recv: what is left to `end` (moy_net_ms), at most
 // MOY_HTTP_RECV_MS; 0 once it has passed.
 static uint32_t recv_wait(int fd, uint32_t end) {
@@ -404,6 +422,51 @@ int moy_udp_send(int fd, const void *buf, size_t n, const uint8_t to[MOY_UDP_ADD
     memset(&a, 0, sizeof(a));
     memcpy(&a, to, sizeof(a) < MOY_UDP_ADDR ? sizeof(a) : MOY_UDP_ADDR);
     return sendto(fd, buf, n, 0, (struct sockaddr *)&a, sizeof(a)) == (ssize_t)n ? 0 : -1;
+}
+
+// Whether fd or, where it is one, fd `b` has bytes within `ms`.
+static int readable(int a, int b, uint32_t ms) {
+    fd_set r;
+    FD_ZERO(&r);
+    if (a >= 0) {
+        FD_SET(a, &r);
+    }
+    if (b >= 0) {
+        FD_SET(b, &r);
+    }
+    struct timeval tv = {(long)(ms / 1000u), (long)(ms % 1000u) * 1000L};
+    return select((a > b ? a : b) + 1, &r, NULL, NULL, &tv) != 0;
+}
+
+// THE WAKE is a UDP socket of the loopback's, connected to itself: lwIP's
+// select() waits on sockets alone, and a second task's send() to one is safe.
+int moy_wake_open(void) {
+    struct sockaddr_in a;
+    socklen_t an = sizeof a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        return -errno;
+    }
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) != 0
+        || getsockname(fd, (struct sockaddr *)&a, &an) != 0
+        || connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
+        int e = errno;
+        close(fd);
+        return -(e ? e : 1);
+    }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    return fd;
+}
+
+void moy_wake_give(int wake) {
+    send(wake, "", 1, 0);               // one that finds no room finds one waiting
+}
+
+void moy_wake_close(int wake) {
+    close(wake);
 }
 #endif
 
@@ -882,20 +945,6 @@ int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms) {
     return errno == EAGAIN || errno == EWOULDBLOCK ? -MOY_HTTPC_EAGAIN : -errno;
 }
 
-// Whether fd or, where it is one, fd `b` has bytes within `ms`.
-static int readable(int a, int b, uint32_t ms) {
-    fd_set r;
-    FD_ZERO(&r);
-    if (a >= 0) {
-        FD_SET(a, &r);
-    }
-    if (b >= 0) {
-        FD_SET(b, &r);
-    }
-    struct timeval tv = {(long)(ms / 1000u), (long)(ms % 1000u) * 1000L};
-    return select((a > b ? a : b) + 1, &r, NULL, NULL, &tv) != 0;
-}
-
 static int buffered(const conn_t *c) {
     return c->tls && mbedtls_ssl_get_bytes_avail(&c->ssl) > 0;
 }
@@ -911,35 +960,14 @@ int moy_conn_read_now(void *conn, void *p, size_t n) {
     return k;
 }
 
-// THE WAKE is a UDP socket of the loopback's, connected to itself: lwIP's
-// select() waits on sockets alone, and a second task's send() to one is safe.
-int moy_wake_open(void) {
-    struct sockaddr_in a;
-    socklen_t an = sizeof a;
-    memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (fd < 0) {
-        return -errno;
-    }
-    if (bind(fd, (struct sockaddr *)&a, sizeof a) != 0
-        || getsockname(fd, (struct sockaddr *)&a, &an) != 0
-        || connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
-        int e = errno;
-        close(fd);
-        return -(e ? e : 1);
-    }
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
-    return fd;
+uint32_t moy_conn_here(void *conn) {
+    struct sockaddr_in a = {0};
+    socklen_t n = sizeof a;
+    return getsockname(((conn_t *)conn)->fd, (struct sockaddr *)&a, &n) == 0 ? a.sin_addr.s_addr : 0u;
 }
 
-void moy_wake_give(int wake) {
-    send(wake, "", 1, 0);               // one that finds no room finds one waiting
-}
-
-void moy_wake_close(int wake) {
-    close(wake);
+bool moy_conn_mine(void *conn) {
+    return fd_mine(((conn_t *)conn)->fd);
 }
 
 void moy_conn_wait(void *conn, int wake, uint32_t ms) {
@@ -980,6 +1008,17 @@ void moy_conn_close(void *conn) {
     if (conn != NULL) {
         conn_free(conn);
     }
+}
+
+int moy_conn_from(int fd, void **conn) {
+    conn_t *c = moy_net_alloc(sizeof(conn_t));
+    if (c == NULL) {
+        close(fd);
+        return -ENOMEM;
+    }
+    c->fd = fd;
+    *conn = c;
+    return 0;
 }
 
 int moy_conn_alive(void *conn) {
@@ -1424,6 +1463,30 @@ void moy_conn_close(void *conn) {
     if (conn != NULL) {
         close(((conn_t *)conn)->fd);
         moy_net_free(conn);
+    }
+}
+
+int moy_conn_from(int fd, void **conn) {
+    conn_t *c = moy_net_alloc(sizeof(conn_t));
+    c->fd = fd;
+    *conn = c;
+    return 0;
+}
+
+uint32_t moy_conn_here(void *conn) {
+    struct sockaddr_in a = {0};
+    socklen_t n = sizeof a;
+    return getsockname(((conn_t *)conn)->fd, (struct sockaddr *)&a, &n) == 0 ? a.sin_addr.s_addr : 0u;
+}
+
+bool moy_conn_mine(void *conn) {
+    return fd_mine(((conn_t *)conn)->fd);
+}
+
+void moy_conn_wait(void *conn, int wake, uint32_t ms) {
+    char b[4];
+    readable(conn != NULL ? ((conn_t *)conn)->fd : -1, wake, ms);
+    while (recv(wake, b, sizeof b, 0) > 0) {
     }
 }
 

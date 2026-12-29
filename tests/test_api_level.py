@@ -125,7 +125,7 @@ def test_a_name_of_python_alone_moves_the_fingerprint_and_stamps_its_cart(tmp_pa
     assert api_level.source_level(str(tmp_path)) == (1, None)
 
 
-def test_the_api_is_frozen_at_level_30_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_31_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -147,8 +147,9 @@ def test_the_api_is_frozen_at_level_30_with_the_image_verbs():
     row moy_present_hold; level 29 http.request, and an app's secrets; a group's size="large", pad= and align=, the
     swipe roles, a page's beside= and bar=, moybyte.lit and a look of the app's own; level 30
     moybyte.sign_in and signed_in, moybyte.depth and hour in a moving
-    wallpaper, and the OS row moy_code_entry."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (30, True)
+    wallpaper, moybyte.media.announce and the OS row moy_code_entry; level 31
+    moybyte.house, pair_home and screen."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (31, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 6
@@ -377,6 +378,7 @@ def _cart(tmp_path, files, api=None):
     ({"main.lua": "ui.label('A pale moon', { tone = 'dim' })\n"}, 1),
     ({"main.lua": "moybyte.sign_in('home', a)\nmoybyte.http.request(a)\n"}, 30),
     ({"main.lua": "moybyte.media.announce('bell.mp3', 80)\n"}, 30),
+    ({"main.lua": "moybyte.house.open(true)\n"}, 31),
     ({"main.lua": "ui.action('right', 'House', go, {keys={'role:swipe_left'}})\n"}, 29),
     ({"src/main.c": "void init(void) { moy_http_request(u, \"GET\", \"\", 0, 0, 9); }\n"}, 29),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),

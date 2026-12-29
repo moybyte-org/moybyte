@@ -2,8 +2,8 @@
   "moy_http": {
     "about": "the http device API's fetches, native/moy_net/moy_fetch.h",
     "host": "moy_http",
-    "headers": ["moy_fetch.h", "moy_ota.h", "moy_sock.h", "moy_vault.h", "moy_signin.h", "moy_token.h", "moy_proof.h"],
-    "when": {"SIGNIN": "!defined(MOY_NO_SIGNIN)"},
+    "headers": ["moy_fetch.h", "moy_ota.h", "moy_sock.h", "moy_vault.h", "moy_signin.h", "moy_token.h", "moy_proof.h", "moy_house.h"],
+    "when": {"SIGNIN": "!defined(MOY_NO_SIGNIN)", "HOUSE": "!defined(MOY_NO_HOUSE)"},
     "consts": [
       "MOY_FETCH_QUEUED as QUEUED", "MOY_FETCH_RUNNING as RUNNING", "MOY_FETCH_DONE as DONE",
       "MOY_FETCH_FAILED as FAILED", "MOY_FETCH_STREAM as STREAM", "MOY_FETCH_FILLING as FILLING",
@@ -69,6 +69,17 @@
       {"py": "sock_run()", "c": "moy_sock_run", "example": []},
       {"py": "sock_present()", "c": "moy_sock_present", "ret": "bool", "example": []},
       {"py": "sock_reset()", "c": "moy_sock_reset", "example": []},
+      {"py": "house_as(name, title, board, version)", "c": "moy_house_as", "when": "HOUSE", "example": ["m", "M", "b", "1"]},
+      {"py": "house_open(owner, things)", "c": "moy_house_open", "when": "HOUSE", "example": [3, 0]},
+      {"py": "house_close(owner)", "c": "moy_house_close", "when": "HOUSE", "example": [3]},
+      {"py": "house_state(owner)", "c": "moy_house_state", "when": "HOUSE", "example": [3]},
+      {"py": "house_read(owner, buf)", "c": "moy_house_read", "wbuf": ["buf"], "when": "HOUSE", "example": [3, {"bytearray": 8}]},
+      {"py": "house_say(owner, play, volume, muted, lit, light)", "c": "moy_house_say", "when": "HOUSE", "example": [3, -1, -1, -1, -1, -1]},
+      {"py": "house_pair()", "c": "moy_house_pair", "when": "HOUSE", "example": []},
+      {"py": "house_met()", "c": "moy_house_met", "when": "HOUSE", "example": []},
+      {"py": "house_pairing()", "c": "moy_house_pairing", "when": "HOUSE", "example": []},
+      {"py": "house_pair_stop()", "c": "moy_house_pair_stop", "when": "HOUSE", "example": []},
+      {"py": "house_forget()", "c": "moy_house_forget", "when": "HOUSE", "example": []},
       {"py": "present()", "c": "moy_fetch_present", "ret": "bool", "example": []},
       {"py": "reset()", "c": "moy_fetch_reset", "example": []}
     ]

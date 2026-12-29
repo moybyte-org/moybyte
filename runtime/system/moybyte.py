@@ -1163,6 +1163,41 @@ def signed_in(name):
     return signin.state(pid, name)
 
 
+def pair_home():
+    """Asks the person to add the console to their Home Assistant as the device your program offers
+    (`moybyte.house`), on a page of the console's own: 1 where it comes up, else 0 (your program isn't in front,
+    or offers nothing). A paired console's page says with whom, and can end it. What became of it is
+    `moybyte.house.state()`'s."""
+    import devices
+    pid = devices.need("house")
+    import pair_home
+    return pair_home.ask(pid)
+
+
+def screen(on=-1, level=-1):
+    """The console's screen as the house has it: `on` 1 lights it, 0 puts it out until somebody touches the
+    console or something lights it again, `level` 1 to 100 is its brightness, -1 leaves either as it is. The
+    level now, 0 while the screen is out. Under the `house` permission."""
+    import devices
+    import settings_model
+    devices.need("house")
+    ws = devices.console
+    lad = getattr(ws, "idle_ladder", None)
+    if lad is None:
+        return 0
+    v, lo, hi = settings_model.level(ws, "brightness")
+    steps = hi - lo + 1
+    if level > 0:
+        settings_model.set_level(ws, "brightness", lo + max(0, min(steps, (int(level) * steps + 99) // 100) - 1))
+        v = settings_model.level(ws, "brightness")[0]
+    out = lad.out() if on < 0 else on == 0      # the ladder takes a wish at its next step
+    if on == 1:
+        lad.wake()
+    elif on == 0:
+        lad.sleep()
+    return 0 if out else (v - lo + 1) * 100 // steps
+
+
 def installed():
     """The other apps and games installed here, as the home shows them: a line each, its id (`open_app`'s
     and `cover`'s), `app` or `game` and its name, a tab between them; games a finger plays first.

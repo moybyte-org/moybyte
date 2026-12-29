@@ -164,6 +164,8 @@
 // P4s: at their rank a busy one makes its passes a tick late each.
 // A WebSocket's (native/moy_net/moy_sock.c), one while it is open, has the
 // fetch's stack: its handshake over TLS is the same.
+// The house's device (native/moy_net/moy_house.c), while it is paired or its
+// page is open, has a PSRAM stack: its ciphers' and one frame's bytes, no flash.
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
@@ -179,6 +181,7 @@
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \
     X(FETCH, "moy_fetch", 6144, 5, 0, MOY_TASK_NETPOOL) \
     X(SOCK, "moy_sock", 6144, 5, 0, MOY_TASK_NETPOOL) \
+    X(HOUSE, "moy_house", 5120, 5, 0, MOY_TASK_NETPOOL) \
     X(LORA, "moy_lora", 4096, 10, 0, 1) \
     X(RADIO, "moy_radio", 3072, ESP_TASK_TCPIP_PRIO + 1, 0, 1) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \

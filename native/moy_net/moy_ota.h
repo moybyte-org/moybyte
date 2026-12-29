@@ -26,6 +26,7 @@
 #ifndef MOY_OTA_H
 #define MOY_OTA_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -182,7 +183,7 @@ int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
 #define MOY_HTTPC_SLOTS 5
 #define MOY_HTTPC_SIGNED 0x01       // the payload is signed: TLS checks no certificate
 #define MOY_HTTPC_WORKER 0x02       // the worker's slot
-#define MOY_HTTPC_MEDIA 0x04        // the media service's two slots
+#define MOY_HTTPC_MEDIA 0x04        // the media service's two slots; it fetches nothing of the console's own (EACCES)
 #define MOY_HTTPC_ICY 0x08          // ask for ICY metadata (Icy-MetaData: 1)
 #define MOY_HTTPC_ETLS 93           // https this build cannot verify: EPROTONOSUPPORT
 #define MOY_HTTPC_ECERT 129         // a certificate that does not verify: EKEYREJECTED
@@ -320,13 +321,18 @@ int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms);
 // begun and not whole among it.
 int moy_conn_read_now(void *conn, void *p, size_t n);
 int moy_conn_write(void *conn, const void *p, size_t n);
-// Boards only. THE WAKE: a socket another task's moy_wake_give ends a
+// THE WAKE: a socket another task's moy_wake_give ends a
 // moy_conn_wait by, which waits at most `ms` for bytes on `conn` (NULL: for
 // the wake alone) and takes the wakes given. -errno where there is no socket.
 int moy_wake_open(void);
 void moy_wake_give(int wake);
 void moy_wake_close(int wake);
 void moy_conn_wait(void *conn, int wake, uint32_t ms);
+// A socket that is open already, as a plain connection: 0 and it is the
+// connection's, or -errno and it is closed.
+int moy_conn_from(int fd, void **conn);
+uint32_t moy_conn_here(void *conn);     // our end's IPv4 address as the network orders it, 0 for none
+bool moy_conn_mine(void *conn);         // whether its other end is this console too
 void moy_conn_close(void *conn);
 // 1 when a kept connection may carry a request: the network's gate is open and
 // nothing waits to be read on it (a server's close, or bytes no request asked for).

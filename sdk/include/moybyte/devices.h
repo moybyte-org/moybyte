@@ -155,7 +155,7 @@ MOYBYTE_WEAK void moybyte_word_s(moybyte_words_t *w, const char *s, int esc) {
 }
 MOYBYTE_WEAK int moybyte_words_ok(const moybyte_words_t *w) { return w->n < sizeof w->s; }
 
-MOYBYTE_WEAK int32_t moybyte_dev_h[9];
+MOYBYTE_WEAK int32_t moybyte_dev_h[10];
 
 // Device `k`'s handle, opened by the first call that needs it.
 MOYBYTE_WEAK int32_t moybyte_dev(int k, const char *name, const char *cfg) {
@@ -473,16 +473,46 @@ MOYBYTE_WEAK int32_t moy_midi_ble(const char *addr) {
     return moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("midi", w.s)) : MOY_DEV_BAD;
 }
 
+// -- house ---------------------------------------------------------------------------
+
+MOYBYTE_WEAK int32_t moy_house_open(int32_t speaker, int32_t screen, int32_t message) {
+    moybyte_words_t w = { .n = 0 };
+    moybyte_word(&w, "speaker=");
+    moybyte_word_i(&w, speaker != 0);
+    moybyte_word(&w, " screen=");
+    moybyte_word_i(&w, screen != 0);
+    moybyte_word(&w, " message=");
+    moybyte_word_i(&w, message != 0);
+    return moybyte_dev_words(5, "house", "", &w);
+}
+MOYBYTE_WEAK int32_t moy_house_close(void) {
+    return moybyte_dev_let(5);
+}
+MOYBYTE_WEAK int32_t moy_house_set(const char *play, int32_t volume, int32_t muted, int32_t lit, int32_t light) {
+    moybyte_words_t w = { .n = 0 };
+    moybyte_word(&w, "play=");
+    moybyte_word_s(&w, play, 0);
+    moybyte_word(&w, " volume=");
+    moybyte_word_i(&w, volume);
+    moybyte_word(&w, " muted=");
+    moybyte_word_i(&w, muted);
+    moybyte_word(&w, " lit=");
+    moybyte_word_i(&w, lit);
+    moybyte_word(&w, " light=");
+    moybyte_word_i(&w, light);
+    return moybyte_dev_words(5, "house", "", &w);
+}
+
 // -- leds ----------------------------------------------------------------------------
 
 MOYBYTE_WEAK int32_t moy_leds_open(void) {
-    return moybyte_dev(5, "leds", "");
+    return moybyte_dev(6, "leds", "");
 }
 MOYBYTE_WEAK int32_t moy_leds_close(void) {
-    return moybyte_dev_let(5);
+    return moybyte_dev_let(6);
 }
 MOYBYTE_WEAK int32_t moy_leds_count(void) {
-    int32_t h = moybyte_dev(5, "leds", "");
+    int32_t h = moybyte_dev(6, "leds", "");
     return h > 0 ? moybyte_dev_number(h, "count") : h;
 }
 MOYBYTE_WEAK int32_t moy_leds_set(int32_t i, uint32_t rgb) {
@@ -491,23 +521,23 @@ MOYBYTE_WEAK int32_t moy_leds_set(int32_t i, uint32_t rgb) {
     moybyte_word_i(&w, i);
     moybyte_word(&w, " rgb=");
     moybyte_word_x(&w, rgb);
-    return moybyte_dev_words(5, "leds", "", &w);
+    return moybyte_dev_words(6, "leds", "", &w);
 }
 MOYBYTE_WEAK int32_t moy_leds_fill(uint32_t rgb) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "fill=");
     moybyte_word_x(&w, rgb);
-    return moybyte_dev_words(5, "leds", "", &w);
+    return moybyte_dev_words(6, "leds", "", &w);
 }
 MOYBYTE_WEAK int32_t moy_leds_show(const void *colours, uint32_t colours_n) {
-    int32_t r = moybyte_dev(5, "leds", "");
-    return r < 0 ? r : MOYBYTE_DEV_RC(moy_dev_write(moybyte_dev_h[5], colours, colours_n));
+    int32_t r = moybyte_dev(6, "leds", "");
+    return r < 0 ? r : MOYBYTE_DEV_RC(moy_dev_write(moybyte_dev_h[6], colours, colours_n));
 }
 MOYBYTE_WEAK int32_t moy_leds_brightness(int32_t level) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "brightness=");
     moybyte_word_i(&w, level);
-    return moybyte_dev_words(5, "leds", "", &w);
+    return moybyte_dev_words(6, "leds", "", &w);
 }
 
 // -- http ----------------------------------------------------------------------------
@@ -572,11 +602,11 @@ MOYBYTE_WEAK int32_t moy_socket_open(const char *url, const char *first, int32_t
 // -- media ---------------------------------------------------------------------------
 
 MOYBYTE_WEAK int32_t moy_media_open(void) {
-    return moybyte_dev(8, "media", "");
+    return moybyte_dev(9, "media", "");
 }
 MOYBYTE_WEAK int32_t moy_media_play(const char *src) {
-    int32_t r = moybyte_dev(8, "media", "");
-    return r < 0 ? r : MOYBYTE_DEV_RC(moy_dev_write(moybyte_dev_h[8], src, (uint32_t)__builtin_strlen(src)));
+    int32_t r = moybyte_dev(9, "media", "");
+    return r < 0 ? r : MOYBYTE_DEV_RC(moy_dev_write(moybyte_dev_h[9], src, (uint32_t)__builtin_strlen(src)));
 }
 MOYBYTE_WEAK int32_t moy_media_announce(const char *src, int32_t volume) {
     moybyte_words_t w = { .n = 0 };
@@ -584,59 +614,59 @@ MOYBYTE_WEAK int32_t moy_media_announce(const char *src, int32_t volume) {
     moybyte_word_s(&w, src, 1);
     moybyte_word(&w, " volume=");
     moybyte_word_i(&w, volume);
-    return moybyte_dev_words(8, "media", "", &w);
+    return moybyte_dev_words(9, "media", "", &w);
 }
 MOYBYTE_WEAK int32_t moy_media_pause(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "pause=1");
-    int32_t r = moybyte_dev_words(8, "media", "", &w);
+    int32_t r = moybyte_dev_words(9, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_resume(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "pause=0");
-    int32_t r = moybyte_dev_words(8, "media", "", &w);
+    int32_t r = moybyte_dev_words(9, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_stop(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "stop=1");
-    return moybyte_dev_words(8, "media", "", &w);
+    return moybyte_dev_words(9, "media", "", &w);
 }
 MOYBYTE_WEAK int32_t moy_media_next(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "skip=next");
-    int32_t r = moybyte_dev_words(8, "media", "", &w);
+    int32_t r = moybyte_dev_words(9, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_prev(void) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "skip=prev");
-    int32_t r = moybyte_dev_words(8, "media", "", &w);
+    int32_t r = moybyte_dev_words(9, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_seek(int32_t seconds) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "seek=");
     moybyte_word_i(&w, seconds);
-    int32_t r = moybyte_dev_words(8, "media", "", &w);
+    int32_t r = moybyte_dev_words(9, "media", "", &w);
     return r == MOY_DEV_ABSENT ? 0 : r < 0 ? r : 1;
 }
 MOYBYTE_WEAK int32_t moy_media_volume(int32_t v) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "volume=");
     moybyte_word_i(&w, v);
-    return moybyte_dev_words(8, "media", "", &w);
+    return moybyte_dev_words(9, "media", "", &w);
 }
 MOYBYTE_WEAK int32_t moy_media_stamp(void) {
-    int32_t h = moybyte_dev(8, "media", ""), r;
+    int32_t h = moybyte_dev(9, "media", ""), r;
     if (h <= 0 || (r = moybyte_dev_number(h, "stamp")) <= 0) {
         return h <= 0 ? h : r;
     }
     return r;
 }
 MOYBYTE_WEAK int32_t moy_media_tls(void) {
-    int32_t h = moybyte_dev(8, "media", "");
+    int32_t h = moybyte_dev(9, "media", "");
     return h > 0 ? moybyte_dev_number(h, "tls") : h;
 }
 
