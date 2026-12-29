@@ -30,7 +30,7 @@ local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 local OPTIONAL = 0x80
 local EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 1, 2, 3, 4, 5
 local LEFT, OWES = 0x100000, 0x200000    -- UIT_RUN_LEFT, UIT_RUN_OWES: a game's page left by B; another pass due
-local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
+local F_BAND, F_TRACE, F_PAGES, F_BACK, F_PEEK = 4, 16, 256, 65536, 524288
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
 local VERB_ROLES = { ["role:rename"] = 1024, ["role:new"] = 2048, ["role:duplicate"] = 4096,
@@ -1085,7 +1085,7 @@ local function peek(p, s)
   if LOWERED ~= PEEKED then p.refocus = R.focused end
   lowered(PEEKED)
   if X:pics_owed() then X:pics_step() end
-  framed(X:frame(F_BAND | math.min(255, #stack) * F_PAGES))
+  framed(X:frame(F_BAND | F_PEEK | math.min(255, #stack) * F_PAGES))
   return true
 end
 

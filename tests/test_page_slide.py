@@ -245,6 +245,37 @@ def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
         assert gone in sl.kept and _whole(ws, drv) == before and _n(ws) == 0
 
 
+def test_a_picture_that_moves_while_the_page_beside_is_looked_at_stands_on(tmp_path):
+    """The shown page keeps what it has decoded: no frame after the look shows it veiled."""
+    from test_picture_spot import _drawing
+    def text_of(b):
+        return '"' + "".join("\\%03d" % c for c in b) + '"'
+    text = LUA.replace('ui.link("count")', 'ui.picture("pic", { side = 200 }) ui.link("count")')
+    text = text.replace("ui.state {", "ui.state { pic = ui.IMAGE,", 1).replace('ui.page("home"', """
+PICS, GO = { %s, %s }, 0
+ui.hook("opened", function() S.pic = ui.image.own("sky") ui.pictures.put("sky", { data = PICS[1] }) ui.after(0, "poll") end)
+ui.action("poll", "Poll", function() ui.after(0, "poll") if GO > 0 then ui.pictures.put("sky", { data = PICS[GO] }) GO = 0 end end)
+ui.page("home\"""" % (text_of(_drawing(200)), text_of(_drawing(800))), 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, run = ws.screens.slide, ws.run.player
+        _let(ws, drv)
+        before = _whole(ws, drv)
+        for go in (2, 1):
+            beside = next(k for k in sl.kept if k != run.face.page_key())
+            sl.kept.pop(beside)[0].release()
+            sl.quiet(run)
+            assert sl.phase == 4
+            run.lua.exec("GO = %d" % go, "t")
+            shown = []
+            for _ in range(40):
+                drv.frame(1 / 30)
+                shown.append(_glass(drv))
+            after = _whole(ws, drv)
+            assert beside in sl.kept and after != before
+            assert not [i for i, g in enumerate(shown) if g != before and g != after]
+            before = after
+
+
 def test_a_page_with_no_picture_comes_in_as_the_outlines_of_one(tmp_path):
     for ws, drv in _rooms(tmp_path, "lua"):
         sl = ws.screens.slide

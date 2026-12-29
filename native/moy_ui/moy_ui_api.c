@@ -1600,7 +1600,9 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->way_was = c->way_on;
     c->way_on = 0;
     memcpy(c->title_was, c->page_title, sizeof(c->title_was));
-    c->page_title[0] = 0;
+    if (!moy_ui_api_peek(c)) {
+        c->page_title[0] = 0;
+    }
     c->kf.k = 0;                        // (a host's begin says what its canvas keeps)
     c->kf.n = c->kf.i = c->kf.copy = c->kf.took = c->kf.ci = 0;
     c->kf.held = MOY_UI_KF_HELD;
@@ -4153,7 +4155,7 @@ void moy_ui_api_page(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t titl
             c->fl.on = 0;
         }
     }
-    if (c->n_nest == 0) {
+    if (c->n_nest == 0 && !moy_ui_api_peek(c)) {
         // the title is the bar's, never drawn in the page (rows scroll under no head)
         size_t tn = title.n < MOY_UI_API_TIP - 1 ? title.n : MOY_UI_API_TIP - 1;
         if (tn) {

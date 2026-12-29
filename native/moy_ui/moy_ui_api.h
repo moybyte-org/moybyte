@@ -1283,7 +1283,8 @@ enum { MOY_UI_PAN_NONE = 0, MOY_UI_PAN_HELD, MOY_UI_PAN_GLIDE, MOY_UI_PAN_LANDED
 // moy_ui_api_pans' word, before a begin: the sides a page may slide in from, and at most one
 // side the host wants to have a picture of the page at. That frame is a PEEK (moy_ui_api_peek,
 // -1 the left, 1 the right, 0 none): it hears no input, and a front that can draws the page there in
-// place of the one that shows, for the host to copy and never to show, and its own again after it.
+// place of the one that shows, for the host to copy and never to show, and its own again after it. The
+// title and the bar are the shown page's meanwhile.
 enum { MOY_UI_PANS_LEFT = 1, MOY_UI_PANS_RIGHT = 2, MOY_UI_PANS = 3, MOY_UI_PEEK_LEFT = 4, MOY_UI_PEEK_RIGHT = 8,
        MOY_UI_PEEKS = 12 };
 void moy_ui_api_pans(moy_ui_ctx_t *c, int on);

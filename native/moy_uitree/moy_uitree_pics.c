@@ -13,6 +13,7 @@
 #include "moy_img.h"
 #include "moy_png.h"
 #include "moy_uitree_jpeg.h"
+#include "moy_mem.h"
 
 // The decoders are other modules': an image without one draws no picture of its kind.
 #pragma weak moy_png_begin
@@ -43,6 +44,8 @@ typedef struct {
     uint8_t form;               // F_NONE where none is held
     uint8_t seen;               // the frame drew it
     uint8_t refused;            // the pictures in view fill the budget
+    uint8_t tried;              // no memory for it once: the caches made room, or could not
+    uint8_t stays;              // the shown page's, while the frames are peeks at the one beside it
     uint32_t owed;              // 0, else its place in the owed order
     int16_t pw, ph;             // the pixels' size
     uint16_t *px;
@@ -85,9 +88,12 @@ typedef struct uit_pics {
     int nwh;
     uint32_t seq, tick;
     uint32_t refused_view;      // the view the refusals were made in
+    int beside;                 // the last frame was a peek (UIT_F_PEEK)
     int32_t stats[4];
     job_t job;
 } pics_t;
+
+#define PICS_BESIDE (128u * 1024u)      // what a decode holds beside its picture
 
 // MOY64 in the wire order, into pal.
 static void palette(uint16_t pal[64])
@@ -196,17 +202,21 @@ static const uint16_t *lent_px(uit_t *e, ent_t *E)
 
 // -- the frame's side -------------------------------------------------------------------
 
-// A frame begins: nothing seen or owed; a picture neither held nor refused forgotten.
-static void pics_begin(pics_t *P)
+// A frame begins: nothing seen or owed; a picture neither held nor refused forgotten. A peek's keeps
+// what the shown page has, which is drawn again after it.
+static void pics_begin(pics_t *P, int beside)
 {
     int k = 0;
     for (int i = 0; i < P->nents; i++) {
         ent_t *E = &P->ents[i];
+        if (!beside || !P->beside)
+            E->stays = beside && (E->seen || E->nat);
         E->seen = 0, E->owed = 0, E->fresh = 0;
         if (E->form != F_NONE || E->refused || E->nat)
             P->ents[k++] = *E;
     }
     P->nents = k;
+    P->beside = beside;
 }
 
 static void owe(pics_t *P, ent_t *E)
@@ -694,7 +704,7 @@ static int room(uit_t *e, uint32_t n)
         ent_t *old = NULL;
         for (int i = 0; i < P->nents; i++) {
             ent_t *E = &P->ents[i];
-            if (E->form != F_NONE && E->form != F_LENT && !E->seen && (!old || E->tick < old->tick))
+            if (E->form != F_NONE && E->form != F_LENT && !E->seen && !E->stays && (!old || E->tick < old->tick))
                 old = E;
         }
         if (!old)
@@ -738,7 +748,7 @@ int uit_pics_step(uit_t *e)
     uint32_t view = view_of(P);
     if (view != P->refused_view) {
         for (int i = 0; i < P->nents; i++)
-            P->ents[i].refused = 0;
+            P->ents[i].refused = P->ents[i].tried = 0;
         P->refused_view = view;
     }
     // the drawing under way, while the page still waits for it; else the first owed
@@ -836,6 +846,12 @@ done:
         return 1;
     }
     if (rc == D_ROOM) {
+        size_t n = (size_t)w * (size_t)h * 2u;
+        if (!E->tried && moy_mem_room(n + PICS_BESIDE, n)) {     // a cache goes before a picture that shows
+            E->tried = 1;
+            E->owed = turn;
+            return 0;
+        }
         refuse(e, E, "no memory for it");
         return 0;
     }
@@ -851,6 +867,7 @@ done:
     E = ent_find(P, pi, w, h);
     E->form = got.form, E->pw = got.pw, E->ph = got.ph, E->px = got.px, E->bytes = got.bytes;
     E->file = got.file, E->nfile = got.nfile;
+    E->tried = 0;
     E->tick = ++P->tick;
     P->used += got.bytes;
     P->stats[UIT_PICS_DECODED]++;
@@ -905,7 +922,7 @@ void uit_pics_free(uit_t *e)
 void uit_pics_frame(uit_t *e)
 {
     if (e->pics && e->pic_fn == pics_fn)
-        pics_begin(e->pics);
+        pics_begin(e->pics, (e->flags & UIT_F_PEEK) != 0);
 }
 
 void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in)
@@ -926,7 +943,7 @@ void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in)
         if (E->fresh)
             continue;
         E->nat = 0;
-        if (E->moved && !E->seen)
+        if (E->moved && !E->seen && !E->stays)
             let_go(P, E);               // a picture of before, which nothing shows now
     }
 }

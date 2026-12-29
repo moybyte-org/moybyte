@@ -1227,7 +1227,9 @@ const char *moy_ui_api_page_title(const moy_ui_ctx_t *c) {
 }
 
 void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on) {
-    c->barless = !on;
+    if (!moy_ui_api_peek(c)) {
+        c->barless = !on;
+    }
 }
 
 int moy_ui_api_page_barless(const moy_ui_ctx_t *c) {

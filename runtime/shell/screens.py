@@ -94,7 +94,9 @@ class Slide:
         self._look = 0          # the look an app's page slides in, and whether it has landed
         self._stood = False
         self._full = 0          # the page whose picture the ledger had no room for
-        self._want = [0, 0, 0, 0]       # a peek: the page's key, moy_ui_api_pans' bit, its frames, the shown page's key
+        # a peek: the keys of the pages at both sides and of the shown one; the page looked at, its
+        # bit in moy_ui_api_pans' word, its frames
+        self._want = [0, 0, 0, 0, 0, 0]
         self._missed = []       # the pages no peek had room for, until the look or the size moves
         self._made = {}         # when each page beside was looked at last, and how old it may get
 
@@ -215,7 +217,7 @@ class Slide:
                 return 3 if same else 0
             if not same or ws.pointer.down or player is not self.whose:
                 self.end()                  # a finger: the page itself, now
-            return self._want[1] if self.phase == 4 else 0
+            return self._want[4] if self.phase == 4 else 0
         return 3 if self._alone(player) else 0
 
     def _alone(self, player):
@@ -227,7 +229,7 @@ class Slide:
     def over(self, player):
         """Whether this frame's tail paints the page's rect itself (`page`),
         so a copy of the page there would be painted over."""
-        return self.phase == 4 or self.phase == 3 and player.face.pan[0] != 0
+        return self.phase in (4, 5) or self.phase == 3 and player.face.pan[0] != 0
 
     def _peek(self, player):
         """The page that shows rests, its picture kept: the frame begun next
@@ -237,51 +239,60 @@ class Slide:
         rect = ws.wm.page_rect()
         if ws.pointer.down or not self._alone(player) or not player.face.peeks():
             return
-        for side in (0, 1):
-            key = pan[5 + side]
-            if not self._lacks(player, key) and not (self.calm >= AGAIN_QUIET and self._old(key)):
-                continue
-            lay = self._of(player, pan[4])
-            if lay is None:
-                return
+        lay = self._of(player, pan[4])
+        if lay is None:
+            return
+        w = self._want
+        w[0], w[1], w[2] = pan[5], pan[6], pan[4]
+        if self._wants(player):
             self.cv = ws.glass_canvas
             self.rect = rect
             self.out = lay.hold()
             self._look = ws.look.look_gen
-            w = self._want
-            w[0], w[1], w[2], w[3] = key, 4 << side, 0, pan[4]
             self.phase = 4
             player.face.owe()
             ws.mark_dirty()
-            return
+
+    def _wants(self, player):
+        """The next side to look at, set in `_want`; False where both pages have their picture."""
+        w = self._want
+        for side in (0, 1):
+            key = w[side]
+            if self._lacks(player, key) or self.calm >= AGAIN_QUIET and self._old(player, key):
+                w[3], w[4], w[5] = key, 4 << side, 0
+                return True
+        return False
 
     def _lacks(self, player, key):
         """Whether page `key` beside the shown one has no picture and may have one."""
         return key != 0 and self._of(player, key) is None and [key] + self._stamp() not in self._missed
 
-    def _old(self, key):
-        got = self._made.get(key)
+    def _old(self, player, key):
+        got = self._made.get(key) if self._of(player, key) is not None else None
         return got is not None and _ticks_diff(_ticks_ms(), got[0]) >= got[1]
 
     def _peeked(self, player, pan):
         """The tail of a peek's frame: the page it drew copied, the picture of
         the one that shows over it on the glass."""
         w = self._want
-        w[2] += 1
-        there = pan[4] == w[0]
-        if there and player.face.owes_page() and w[2] < PEEK_MOST:
+        w[5] += 1
+        there = pan[4] == w[3]
+        if there and player.face.owes_page() and w[5] < PEEK_MOST:
             self._compose(0)            # a picture of its own still to come
             player.face.owe()
             self.ws.mark_dirty()
             return
-        if not there or self._picture(player, w[0], True) is None:
-            self._missed.append([w[0]] + self._stamp())
-        self._made[w[0]] = (_ticks_ms(), PEEK_AGAIN if w[0] in self._made else PEEK_SOON)
+        if not there or self._picture(player, w[3], True) is None:
+            self._missed.append([w[3]] + self._stamp())
+        self._made[w[3]] = (_ticks_ms(), PEEK_AGAIN if w[3] in self._made else PEEK_SOON)
         self._compose(0)
-        self._void()
-        self.phase = 5
         self.due = 0
         player.face.owe()
+        if self._wants(player):
+            self.ws.mark_dirty()
+            return
+        w[5] = 0
+        self.phase = 5
 
     def page(self, player, pan):
         """The tail of a frame over the running app's page, `pan` the engine's
@@ -290,9 +301,17 @@ class Slide:
         if self.phase == 4:
             self._peeked(player, pan)
             return
-        if self.phase == 5:                 # the page's own frame again, as its picture has it
+        if self.phase == 5:                 # the page's own frames again, the first with no focus yet
+            self._compose(0)
+            self._want[5] += 1
+            if self._want[5] > 1 and not (player.face.owes_page() and self._want[5] < PEEK_MOST):
+                self._void()
+                self.phase = 6
+            player.face.owe()
+            self.ws.mark_dirty()
+            return
+        if self.phase == 6:                 # ...and the one that shows
             self._drop()
-            self.due = 0
         if self.phase != 3:
             rect = self.ws.wm.page_rect()
             if state == 0 or self.phase or rect is None:
@@ -431,9 +450,9 @@ class Slide:
     def _spare(self, player, key, n):
         """The picture of a page that is neither the shown one nor beside it,
         given back: whether there was one."""
-        pan = player.face.pan
+        near = self._want[:3] if self.phase == 4 else player.face.pan[4:7]
         for far in self.kept:
-            if far != pan[4] and far != pan[5] and far != pan[6]:
+            if far not in near:
                 self.kept.pop(far)[0].release()
                 return True
         return False
