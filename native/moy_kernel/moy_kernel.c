@@ -56,6 +56,12 @@
 #include "moy_board.h"
 #include "moy_screen.h"
 #include "moy_trial.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+#include "esp_cache.h"
+#include "esp_ipc.h"
+#include "esp_random.h"
+#include "soc/ext_mem_defs.h"
+#endif
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
@@ -489,6 +495,27 @@ void moy_kernel_test_restart(int test) {
     fflush(stdout);
     esp_restart();
 }
+
+#if CONFIG_IDF_TARGET_ESP32P4
+// The other core writes PSRAM back without a pause, which is what a restart
+// meets when it cuts a drawing worker short
+// (patches/p4_restart_after_the_cache_sync.patch).
+static void test_sync_run(void *arg) {
+    (void)arg;
+    for (;;) {
+        esp_cache_msync((void *)SOC_EXTRAM_LOW, 512 * 1024, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    }
+}
+
+void moy_kernel_test_sync(void) {
+    printf("KERNEL test sync, restarting\n");
+    fflush(stdout);
+    esp_ipc_call(!xPortGetCoreID(), test_sync_run, NULL);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    esp_rom_delay_us(esp_random() % 1000);
+    esp_restart();
+}
+#endif
 
 static void test_crash_now(bool abort_not_fault) {
     if (abort_not_fault) {
