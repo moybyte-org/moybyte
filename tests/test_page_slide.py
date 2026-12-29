@@ -442,7 +442,7 @@ def test_a_press_right_after_a_look_is_never_the_page_beside_s(tmp_path):
     """The frame drawn last was the other page's, with a key where the finger lands."""
     text = LUA.replace("n = 0,", "n = 0, wrong = 0,").replace(
         'for i = 1, 9 do ui.label("Right " .. i) end', 'for i = 1, 9 do ui.button("other", { arg = i }) end').replace(
-        'ui.page("home"', 'ui.action("other", "Other", function() S.wrong = S.wrong + 1 end, { takes = "arg" })\n' + more + 'ui.page("home"', 1)
+        'ui.page("home"', 'ui.action("other", "Other", function() S.wrong = S.wrong + 1 end, { takes = "arg" })\nui.page("home"', 1)
     for ws, drv in _rooms(tmp_path, "lua", text):
         sl, run = ws.screens.slide, ws.run.player
         at = _count_at(ws, drv)
