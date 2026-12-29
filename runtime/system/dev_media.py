@@ -283,17 +283,6 @@ def _close_file():
             pass
 
 
-def _as_shell(fn):
-    if _L is None:
-        return fn()
-    was = _L.current()
-    _L.current(_D.SHELL)
-    try:
-        return fn()
-    finally:
-        _L.current(was)
-
-
 def _wake(ms):
     """The face's wake every `ms`, 0 for none."""
     if _s["every"] == ms:
@@ -304,7 +293,7 @@ def _wake(ms):
     if w is not None:
         _moybyte.WAKES.cancel(w)
     if ms:
-        _s["wake"] = _as_shell(lambda: _moybyte.WAKES.every(ms, _pump))
+        _s["wake"] = _D.as_shell(lambda: _moybyte.WAKES.every(ms, _pump))
         _s["every"] = ms
 
 

@@ -17,6 +17,7 @@
 #include "moy_app_lua_dev.h"
 #include "moy_app_rows.h"
 #include "moy_dev.h"
+#include "moy_dev_kinds.h"
 #include "moy_lora.h"           // MOY_LORA_STACK
 
 #pragma weak moy_dev_here
@@ -949,6 +950,51 @@ static int l_media_probe(lua_State *L) {
     lua_pushlstring(L, (const char *)p + 4, k);
     lua_pushlstring(L, (const char *)p + 5 + k, e != NULL ? (size_t)r - 5u - k : 0u);
     return 3;
+}
+
+// -- the house ---------------------------------------------------------------------------
+
+static int l_house_state(lua_State *L) {
+    static const char *const STATE[] = { "closed", "unpaired", "away", "here", "old" };
+    int32_t h = handle(L), v = 0, r = h < 0 ? h : number(L, h, "state", &v);
+    if (r < 0) {
+        return moy_app_lua_refuse(L, r);
+    }
+    lua_pushstring(L, STATE[v >= 0 && v < 5 ? v : 0]);
+    return 1;
+}
+
+// The next wish, its words a table; nil for none.
+static int l_house_read(lua_State *L) {
+    int32_t h = handle(L);
+    const uint8_t *p;
+    int32_t n = h < 0 ? h : moy_app_lua_dev(L, READ, h, NULL, 0, NULL, 0, 2048, &p);
+    if (n < 0) {
+        return moy_app_lua_refuse(L, n);
+    }
+    if (n == 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    words_t it = { (const char *)p, (const char *)p + n };
+    word_t w;
+    lua_newtable(L);
+    while (moy_dev_word(&it, &w) > 0) {
+        int64_t v = 0;
+        lua_pushlstring(L, w.k, w.kn);
+        if (moy_dev_is(w.k, w.kn, "on") || moy_dev_is(w.k, w.kn, "announce")) {
+            lua_pushboolean(L, moy_dev_in_range(&w, 0, 1, &v) && v);
+        } else if (moy_dev_is(w.k, w.kn, "to") || moy_dev_is(w.k, w.kn, "level")) {
+            moy_dev_in_range(&w, 0, 100, &v);
+            lua_pushinteger(L, (lua_Integer)v);
+        } else {
+            luaL_Buffer b;
+            int k = moy_dev_text(&w, luaL_buffinitsize(L, &b, w.vn + 1u), w.vn + 1u);
+            luaL_pushresultsize(&b, k > 0 ? (size_t)k : 0u);
+        }
+        lua_rawset(L, -3);
+    }
+    return 1;
 }
 
 // -- http: a request -------------------------------------------------------------------

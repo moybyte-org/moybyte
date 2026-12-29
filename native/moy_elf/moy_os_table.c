@@ -418,11 +418,11 @@ int32_t moy_os_moy_clock(int32_t local) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, local, MOY_OS_ARG_INT },
     };
-    return moy_os_call(187u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
+    return moy_os_call(189u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
 }
 
 int32_t moy_os_moy_lobby(void) {
-    return moy_os_call(188u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
+    return moy_os_call(190u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
 }
 
 int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap) {
@@ -438,7 +438,7 @@ int32_t moy_os_moy_menuitem(int32_t index, const char *label) {
         { NULL, 0u, index, MOY_OS_ARG_INT },
         { label, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(189u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
+    return moy_os_call(191u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
 }
 
 int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
@@ -446,7 +446,7 @@ int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
         { NULL, 0u, ticks, MOY_OS_ARG_INT },
         { NULL, 0u, digest, MOY_OS_ARG_INT },
     };
-    return moy_os_call(190u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
+    return moy_os_call(192u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
 }
 
 int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap) {

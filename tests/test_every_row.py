@@ -1022,6 +1022,10 @@ STORIES = {
         (("moybyte.signed_in", "Home"), "BAD"),
         (("moybyte.sign_in", "Home", "http://127.0.0.1:1"), "BAD"),
     )),
+    "the console in the house": (("python", "lua"), ("house",), (
+        (("moybyte.pair_home",), 0),
+        (("moybyte.screen", -1, -1), ANY),
+    )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),
         (("moybyte.service_start",), 0),
@@ -1245,7 +1249,7 @@ ELSEWHERE = {
     "pins": "test_verb_fronts", "console": "test_text_console",
     "moybyte.lease": "test_leases", "moybyte.camera": "test_dev_camera",
     **dict.fromkeys(("moybyte.http", "moybyte.socket", "moybyte.mic", "moybyte.lora", "moybyte.ble", "moybyte.usb",
-                     "moybyte.midi", "moybyte.leds", "moybyte.media"), "test_device_objects"),
+                     "moybyte.midi", "moybyte.leds", "moybyte.media", "moybyte.house"), "test_device_objects"),
     "moy_term_size": "test_elf_commands", "moy_code_publish": "glass/test_compiled",
     "moy_code_entry": "glass/test_compiled",
     "moy_screen": "test_elf_player", "moy_present": "test_elf_player",
@@ -1347,6 +1351,9 @@ def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):
         b = outcome(r, "python", board[r["name"]])
         if r["name"] == "moybyte.installed":        # the two stores hold other carts
             a, b = [(x[0], x[1][:x[1].index(b"\n")]) for x in (a, b)]
+        if r["name"] == "moybyte.screen":           # the host's console has no light of its own
+            assert a == (None, 0) and 0 <= b[1] <= 100
+            continue
         if not agree(r, a, b):
             differ["board " + r["name"]] = "cpython %r, board %r" % (a, b)
     assert not differ, "the board's Python differs:\n" + "\n".join(

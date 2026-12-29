@@ -54,6 +54,7 @@ separate question from what is committed.
 | T-Deck pin assignments | `firmware/lilygo_t_deck_plus_mainline/board.toml` | [Xinyuan-LilyGO/T-Deck](https://github.com/Xinyuan-LilyGO/T-Deck) | facts; source cited | Transcribed |
 | Guition JC3248W535 pin assignments | `firmware/guition_jc3248w535/board.toml` | the owner's own ESPHome definition for the board | facts; source cited | Transcribed |
 | Guition JC8012P4A1C pin assignments + DSI timing | `native/p4/moy_dsi/modmoy_dsi.c`, `firmware/guition_jc8012p4a1c/` | Guition's demo `pins_config.h` / BSP + the ESPHome community's board profile | facts; source cited | Transcribed |
+| Home Assistant's native device protocol: message numbers and field numbers | `native/moy_net/moy_house_wire.c` | [`esphome/esphome`](https://github.com/esphome/esphome), `esphome/components/api/api.proto` | MIT, © 2019 ESPHome (their C++ is GPLv3; nothing of it is here) | Transcribed; the code is Moybyte's own |
 
 Build-time upstreams that end up inside shipped binaries are in §5.
 Development and optional dependencies that are *not* redistributed are in §6.

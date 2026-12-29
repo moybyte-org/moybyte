@@ -302,30 +302,9 @@ static int32_t media_write(uint32_t slot, uint32_t pid, const uint8_t *data, siz
     return (int32_t)n;
 }
 
-// `%xx` back to its byte, into s_x->e: the length, 0 for one that does not read.
-static size_t unescape(const char *v, size_t n) {
-    char *out = s_x->e;
-    size_t k = 0;
-    for (size_t i = 0; i < n && k < PATH_MAX_ - 1; i++) {
-        int c = (uint8_t)v[i];
-        if (c == '%') {
-            c = 0;
-            for (int d = 0; d < 2; d++) {
-                int h = ++i < n ? (uint8_t)v[i] | 0x20 : 0;
-                if (!((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f'))) {
-                    return 0;
-                }
-                c = c * 16 + (h <= '9' ? h - '0' : h - 'a' + 10);
-            }
-        }
-        out[k++] = (char)c;
-    }
-    return k;
-}
-
 static int32_t announce(uint32_t slot, uint32_t pid, const word_t *w, int64_t vol) {
-    size_t n = unescape(w->v, w->vn);
-    int32_t no = source(slot, pid, (const uint8_t *)s_x->e, n);
+    int n = moy_dev_text(w, s_x->e, PATH_MAX_ - 1);
+    int32_t no = source(slot, pid, (const uint8_t *)s_x->e, n > 0 ? (size_t)n : 0u);
     if (no != 0) {
         return no;
     }

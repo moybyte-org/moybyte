@@ -347,3 +347,24 @@ def test_a_page_that_waits_for_its_person_keeps_the_glass_lit(tmp_path):
     for page.step in ("look", "phone", "asking", "yes", "over"):
         page._on_beat()
     assert asked == ["look", "phone", "asking", "yes"]
+
+
+def test_the_house_puts_the_screen_out_and_lights_it(tmp_path, monkeypatch):
+    """`moybyte.screen`: out until something lights it, the brightness Settings' own."""
+    from runtime import devices, moybyte
+    ws = build_ws(tmp_path)
+    monkeypatch.setattr(devices, "console", ws)
+    ws.idle_ladder = None
+    assert moybyte.screen() == 0                    # a console with no light of its own
+    lad = _ladder(ws, can_dim=True)
+    assert moybyte.screen() == 62                   # the default, the fifth of eight steps
+    assert moybyte.screen(level=100) == 100 and ws.system.get("brightness") == 7
+    assert moybyte.screen(level=1) == 12 and ws.system.get("brightness") == 0
+    L.register(lambda: None, lambda *a: None, lambda dt: 0)
+    assert moybyte.screen(0) == 0
+    L.step()
+    assert lad.out() and moybyte.lit() == 0 and moybyte.screen() == 0
+    assert moybyte.screen(level=50) == 0 and ws.system.get("brightness") == 3   # set in the dark
+    assert moybyte.screen(1) == 50
+    L.step()
+    assert not lad.out() and moybyte.lit() == 1 and moybyte.screen() == 50
