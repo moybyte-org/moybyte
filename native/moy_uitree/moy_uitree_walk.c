@@ -3534,7 +3534,8 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int32_t at = 0;
     // a theme that rules its cards apart: a split under no other runs its rules through its pad
     int plates = moy_ui_depth()->card_rules;
-    int32_t rule_lo = e->rule_lo + pad, rule_hi = e->rule_hi + pad;
+    int16_t lo0 = e->rule_lo, hi0 = e->rule_hi;
+    int32_t rule_lo = lo0 + pad, rule_hi = hi0 + pad;
     for (int i = 0; i < nk && i < nz; i++) {
         int g = kids[i];
         int32_t sz = i < nk - 1 ? spans[i] : room - at, y = r[1] + at;   // the last: the rest
@@ -3670,6 +3671,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
         moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
     }
+    e->rule_lo = lo0, e->rule_hi = hi0;
 }
 
 // A grid (`_r_grid`): its room (the page's, or its cell of a split) in by its pad, cut into rows

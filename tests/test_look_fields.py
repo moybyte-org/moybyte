@@ -29,16 +29,22 @@ LEFT = (30, 60, 300, 440)
 
 
 def _page(tmp_path, props, body, over="", **look):
+    ws = _open(tmp_path, (APP % (props, body)).replace("--over", over), **look)[0]
+    return look_shots._image(ws).convert("RGB")
+
+
+def _open(tmp_path, app, size=(640, 480), fs=2, desk=False, **look):
     from runtime import chrome, host_app, moy_ui
     root = tmp_path / "carts"
     host_app.moy_carts.ensure_dirs(str(root))
     d = root / "fig.moy"
     os.makedirs(d)
-    (d / "main.lua").write_text((APP % (props, body)).replace("--over", over))
+    (d / "main.lua").write_text(app)
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": "Fig", "runtime": "lua", "main": "main.lua", "sources": ["main.lua"],
         "extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": []}}))
-    ws = no_unlock_banner(host_app.build_workstation(str(root), sys_size=(640, 480), font_scale=2))
+    ws = no_unlock_banner(host_app.build_workstation(str(root), sys_size=size, font_scale=fs, windowed=desk,
+                                                      **({"panel_diagonal_in": 10.1} if desk else {})))
     rc, notes = moy_ui.theme_install(json.dumps(
         {"format": 2, "name": "figlook", "inherits": "moy", "look": dict({"fam": "inter"}, **look)}).encode())
     assert (rc, notes) == (0, 0)
@@ -46,12 +52,14 @@ def _page(tmp_path, props, body, over="", **look):
     ws.look.set_theme("figlook", persist=False, variant="light")
     drv = host_app.ConsoleDriver(ws)
     quiesce(ws)
+    if desk:
+        ws.wm.enter_console()
     open_cart(ws, "Fig")
     for _ in range(10):
         ws.mark_dirty()
         drv.frame(1 / 30)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    return look_shots._image(ws).convert("RGB")
+    return ws, drv
 
 
 def _ink(im, box=LEFT):
@@ -168,3 +176,14 @@ def test_a_look_s_private_fields_are_in_no_document():
         rows = [r.split("|")[2] for r in f if r.startswith("| ")]
     assert look["private"]
     assert not [p for p in look["private"] for r in rows if "`%s`" % p in r]
+
+
+def test_a_rule_between_cells_stands_still(tmp_path):
+    """A frame drawn again reaches no further than the one before."""
+    app = (APP % ('look = "open"', 'ui.label("A")')).replace("--over", "")
+    ws, drv = _open(tmp_path, app, cards="rules")
+    first = look_shots._image(ws).tobytes()
+    for _ in range(12):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    assert look_shots._image(ws).tobytes() == first
