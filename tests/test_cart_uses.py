@@ -107,7 +107,11 @@ def test_get_carts_says_use_and_then_in_use(ws):
     app.handle_input(_In("a"))
     _frames(ws)
     assert ws.look.wallpaper_id == SKY and ws.wm.top_kind() == "getcarts" and ws.cart.get("title") == "Get Carts"
-    assert st._v["in_use"] and st._v["v_use"] and host.box("use") is None, "it says the state and takes no press"
+    assert st._v["in_use"] and st._v["v_use"]
+    ws.notice_up = None
+    app.handle_input(_In("a"))
+    _frames(ws)
+    assert app.engine.focus_key == "use" and ws.notice_up is None and not app.asking, "Enter again does nothing"
     ws.look.select_wallpaper(None)
     _frames(ws)
     assert not st._v["in_use"], "another pick, and it is offered again"
