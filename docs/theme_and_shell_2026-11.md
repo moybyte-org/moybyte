@@ -471,7 +471,10 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
 - **`modes`**: the modes the theme has, of `"dark"` and `"light"`; the
   nearest package of its chain that names them decides, and a theme silent
   on them has both. Appearance shows a Mode row only for a theme with two
-  (Blocks declares `["light"]`), and `custom` carries its source's.
+  (Blocks declares `["light"]`), and `custom` carries its source's. The row's
+  third choice, By clock, is day from 7 to 20 and night else
+  (`Appearance.CLOCK`, stored as `theme_variant`'s `"clock"`); the change waits
+  while a game runs or somebody types.
 - **`inherits`**: one parent, by name (§4). A theme that names none inherits
   the default. A seed's key: a user package is a standalone copy and carries
   none (owner, 2026-10-14).

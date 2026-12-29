@@ -204,6 +204,9 @@ def test_every_row_changes_by_keys_alone(tmp_path, kw):
     assert look.theme_variant == "light" and look.theme_name == "night"
     _press(ws, app, "right")
     assert look.theme_variant == "dark" and _custom(tmp_path) is None
+    _press(ws, app, "right")
+    assert look.mode() == "clock" and _custom(tmp_path) is None
+    look.set_theme_variant("dark")
     # ACCENT: the theme's own first; the first change makes custom.
     _focus(ws, app, "Accent")
     _press(ws, app, "right")
@@ -497,7 +500,7 @@ def test_every_row_answers_a_tap(tmp_path, kw):
     use_theme(ws, "night", "dark", store=True)
     app = _open(ws)
     look = ws.look
-    _tap(ws, app, "Mode", dx=_box(app, "Mode")[2] - 90)    # the Day option
+    _tap(ws, app, "Mode", dx=_box(app, "Mode")[2] - (150 if kw == {} else 170))    # the Day option
     assert look.theme_variant == "light"
     _tap(ws, app, "Accent", dx=_box(app, "Accent")[2] - 12)   # the last dot
     assert look.custom_look()["accent"] == _accent(page.OFFERED[-1])

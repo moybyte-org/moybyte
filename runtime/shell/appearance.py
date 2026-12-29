@@ -93,7 +93,7 @@ from moy_store_base import BUILTIN_NS
 from chrome import (_default_icon_sheet, _err_text,
                     DEFAULT_THEME, DEFAULT_VARIANT, forget_themes,
                     theme_known, THEME_NAMES,
-                    THEME_VARIANTS, text_scale_floor, adopt_packages,
+                    THEME_VARIANTS, theme_modes, text_scale_floor, adopt_packages,
                     package, theme_names, forget_package, live_colors,
                     backdrop as _backdrop, _rgb24)
 from theme_custom import (Custom, CUSTOM, DROP, MANIFEST, PETME128,
@@ -110,6 +110,7 @@ import shell_layout as _shell_layout
 import layout_base as _layout_base
 import iconsets as _iconsets
 import pointers as _pointers
+import wallclock as _wc
 from wallpaper import picture_sizes
 _ui_is_light = _ui_draw.is_light
 
@@ -314,6 +315,8 @@ class Appearance:
         # persisted pick.
         self.theme_name = DEFAULT_THEME
         self.theme_variant = DEFAULT_VARIANT
+        self.by_clock = False       # ...which the hour picks (`CLOCK`)
+        self._hour_in = 0.0         # the seconds to the next look at it
         # The live token dict lives on the KERNEL, not here -- see the module
         # docstring. `set_theme` is its only author; this is the first write.
         self.live = None
@@ -780,8 +783,8 @@ class Appearance:
         return name
 
     def choices(self):
-        """What the Appearance page's rows show, a dict: `theme` and
-        `variant`; `store`, the active theme is an installed package;
+        """What the Appearance page's rows show, a dict: `theme`, its
+        `variant` and the `mode` that picks it; `store`, the active theme is an installed package;
         `from`, custom's source (None off custom, or once the file as saved
         is the source); `accent` an accent's A and `tint` a tint's name,
         each None for the theme's own; `frame`, the FRAMES style its windows
@@ -805,7 +808,7 @@ class Appearance:
             mine = c is not None and c.over.get("images", DROP) is not DROP
             pic = "mine" if mine else "theme"
         font, code = self._font_preset(), self._code_font_preset()
-        return {"theme": name, "variant": self.theme_variant,
+        return {"theme": name, "variant": self.theme_variant, "mode": self.mode(),
                 "store": name not in THEME_NAMES and name != CUSTOM,
                 "from": lk.get("from"), "accent": lk.get("accent"),
                 "tint": lk.get("tint"), "frame": self._frame_style(c, lk),
@@ -927,6 +930,11 @@ class Appearance:
         the latest change -- one install from bytes however many came since
         the last frame -- and write `custom` once the changes have settled
         AUTOSAVE_S. A frame with nothing changed costs one attribute read."""
+        if self.by_clock:
+            self._hour_in -= dt
+            if self._hour_in <= 0:
+                self._hour_in = self.HOUR_S
+                self._by_the_clock()
         c = self._cust
         if c is None:
             return
@@ -936,6 +944,27 @@ class Appearance:
             self._idle += dt
             if self._idle >= self.AUTOSAVE_S:
                 self.commit()
+
+    # The Mode "By clock": day from DAWN to DUSK, a look at the hour each HOUR_S.
+    CLOCK, DAWN, DUSK, HOUR_S = "clock", 7, 20, 5.0
+
+    def _hour_variant(self):
+        """The variant the hour asks for, day while the clock isn't set."""
+        t = _wc.localtime()
+        return "light" if t is None or self.DAWN <= t[3] < self.DUSK else "dark"
+
+    def _by_the_clock(self):
+        """The other light where the hour has come for it: never under a game
+        that runs nor under what somebody types, which it waits for."""
+        ws = self.ws
+        if self._hour_variant() == self.theme_variant or len(theme_modes(self.theme_name)) < 2 \
+                or ws.procs.playing() or ws.input_policy.typing():
+            return
+        self.set_theme(self.theme_name, persist=False, variant=self.CLOCK)
+
+    def mode(self):
+        """The Mode row's value: "light", "dark" or CLOCK, as it is stored."""
+        return self.CLOCK if self.by_clock else self.theme_variant
 
     def commit(self):
         """Write `custom` now if a change is unwritten: the debounce's write
@@ -975,9 +1004,9 @@ class Appearance:
         rows = ws.system
         if (self.theme_name == CUSTOM or c.dirty) and (
                 rows.get("theme") != CUSTOM
-                or rows.get("theme_variant") != self.theme_variant):
+                or rows.get("theme_variant") != self.mode()):
             rows.set("theme", CUSTOM, persist=False)
-            rows.set("theme_variant", self.theme_variant)
+            rows.set("theme_variant", self.mode())
         return True
 
     # -- Edit theme…: custom in the Editor's theme mode --------------------------
@@ -1621,8 +1650,9 @@ class Appearance:
         """Pick the panel THEME (Appearance app -> THEMES): swap the chrome token set
         (chrome.theme_colors) the panels/window chrome/selection accents read each draw,
         and persist the choice. An unknown name falls back to the default.
-        `variant` picks the theme's dark/light presentation (None keeps the
-        current variant, so existing name-only callers are untouched)."""
+        `variant` picks the theme's dark/light presentation, or CLOCK the one
+        of the hour (None keeps the current one, so existing name-only
+        callers are untouched)."""
         ws = self.ws
         if name != CUSTOM and self._cust is not None:
             self.commit()                      # leaving custom is an exit
@@ -1632,6 +1662,9 @@ class Appearance:
         if name not in THEME_NAMES:
             name = self._take_package(name)
         if variant is not None:
+            self.by_clock = variant == self.CLOCK
+            if self.by_clock:
+                variant = self._hour_variant()
             self.theme_variant = variant if variant in THEME_VARIANTS \
                 else DEFAULT_VARIANT
         self.theme_name = name
@@ -1655,7 +1688,7 @@ class Appearance:
         ws.mark_dirty()
         if persist:
             ws.system.set("theme", self.theme_name, persist=False)
-            ws.system.set("theme_variant", self.theme_variant)
+            ws.system.set("theme_variant", self.mode())
             _keep_splash(ws.theme_colors, getattr(ws, "page", None))
         self._layouts = {}
         self._choices = None

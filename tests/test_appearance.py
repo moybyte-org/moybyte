@@ -1160,3 +1160,58 @@ def test_an_archived_theme_imports_under_its_own_name(tmp_path):
     assert again.endswith("/bubblegum_2.moy")
     assert json.loads(Path(again, "theme.json").read_bytes())["name"] == "bubblegum_2"
     assert ui_draw.theme_resolve(Path(again, "theme.json").read_bytes())[0] == 0
+
+
+# -- the Mode "By clock" ---------------------------------------------------
+
+def _hour(monkeypatch, h):
+    monkeypatch.setattr(appearance._wc, "localtime", lambda t=None: None if h is None else (2026, 12, 29, h, 0, 0, 1, 363))
+
+
+def test_by_the_clock_night_comes_by_itself_and_is_kept_as_the_mode(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    look = ws.look
+    _hour(monkeypatch, 12)
+    look.set_theme_variant("clock")
+    assert (look.theme_variant, look.mode(), _stored(ws)["theme_variant"]) == ("light", "clock", "clock")
+    for h, variant in ((19, "light"), (20, "dark"), (3, "dark"), (6, "dark"), (7, "light"), (None, "light")):
+        _hour(monkeypatch, h)
+        look.tick(look.HOUR_S)
+        assert look.theme_variant == variant, h
+    _hour(monkeypatch, 23)
+    look.tick(look.HOUR_S / 2)
+    assert look.theme_variant == "light", "it looks at the hour every HOUR_S alone"
+    assert _stored(ws)["theme_variant"] == "clock"
+    again = build_ws(tmp_path).look
+    assert (again.theme_variant, again.mode()) == ("dark", "clock")
+    again.set_theme("window")
+    assert (again.theme_variant, again.mode()) == ("dark", "clock")
+    again.set_theme_variant("light")
+    again.tick(again.HOUR_S)
+    assert (again.theme_variant, again.mode()) == ("light", "light")
+
+
+def test_the_night_waits_for_a_game_and_for_somebody_who_types(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    look = ws.look
+    _hour(monkeypatch, 12)
+    look.set_theme_variant("clock")
+    _hour(monkeypatch, 22)
+    for busy, name in ((ws.procs, "playing"), (ws.input_policy, "typing")):
+        with monkeypatch.context() as m:
+            m.setattr(type(busy), name, lambda self: True)
+            look.tick(look.HOUR_S)
+            assert look.theme_variant == "light", name
+    look.tick(look.HOUR_S)
+    assert look.theme_variant == "dark"
+
+
+def test_a_theme_of_one_mode_stands_still_by_the_clock(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    look = ws.look
+    _hour(monkeypatch, 12)
+    look.set_theme("blocks", variant="clock")
+    gen = look.look_gen
+    _hour(monkeypatch, 22)
+    look.tick(look.HOUR_S)
+    assert look.look_gen == gen

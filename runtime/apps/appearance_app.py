@@ -11,8 +11,8 @@ page the C engine lays out and paints.
 The themes are cards (`ui.cards`), each picture the theme's own ground,
 bar, surface and accent, drawn when the engine asks (`ui.pictures.put`),
 the theme in use wearing the current mark; under them the rows: MODE (a
-seg, where the theme has two modes: Day by the sun, Night by the moon), ACCENT (eight swatches: the theme's
-own and `OFFERED`), TINT, WALLPAPER (a link to the wallpapers' page),
+seg, where the theme has two modes: Day, Night and By clock), ACCENT
+(eight swatches: the theme's own and `OFFERED`), TINT, WALLPAPER (a link to the wallpapers' page),
 WINDOW STYLE (where windows are), FONT, CODE FONT (where the image draws
 more than one), CHROME SIZE (where the panel takes more than one), POINTER
 and its SIZE (where the console has a pointer: the theme's own family or
@@ -94,8 +94,10 @@ ROWS = {"Mode": "mode", "Accent": "accent", "Tint": "tint", "Wallpaper": "wallpa
 # -- the pages ------------------------------------------------------------------------
 
 _PICKS = dict(key="v", v="", word="", icon="")
-# The Mode row's icons, light's and dark's: Day the sun, Night the moon.
-MODE_ICONS = ("sun", "moon")
+# The Mode row: Day the sun, Night the moon, and by the clock day or night as the hour is.
+MODES = ("light", "dark", "clock")
+MODE_WORDS = ("Day", "Night", "By clock")
+MODE_ICONS = ("sun", "moon", "timer")
 s = ui.state(
     status="",                  # the desk band's lead: the theme, its mode, where it comes from
     themes=ui.model(key="id", id="", title="", sub="", pic=ui.IMAGE),
@@ -333,7 +335,7 @@ def fill(lay):
     modes = lay.modes_of(name if name != "custom" else (ch["from"] or name))
     _set(lay, "two_modes", len(modes) > 1)
     if len(modes) > 1:
-        _picks(lay, "mode", ("light", "dark"), modes, variant, MODE_ICONS)
+        _picks(lay, "mode", MODES, MODE_WORDS, ch["mode"], MODE_ICONS)
     offered = lay.accents_offered(ch)
     _set(lay, "has_accents", offered)
     if offered:
