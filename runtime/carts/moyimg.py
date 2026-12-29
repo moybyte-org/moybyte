@@ -194,10 +194,10 @@ def encode_moyimg(width, height, indices):
         raise ValueError("bad artwork size")
     if not isinstance(indices, (bytes, bytearray, memoryview)):
         indices = bytes(bytearray(indices))   # a list of ints from a cart
-    return json.dumps({
-        "format": "moyimg-v1", "w": w, "h": h,
-        "data": _b64_encode(_deflate(indices)),
-    })
+    # In this order: the streamed reader takes `w` and `h` ahead of `data`
+    # (moy_img.h), and MicroPython's dict keeps no order for json.dumps.
+    return '{"format": "moyimg-v1", "w": %d, "h": %d, "data": "%s"}' % (
+        w, h, _b64_encode(_deflate(indices)))
 
 
 # --- a cart's images in one file ------------------------------------------
