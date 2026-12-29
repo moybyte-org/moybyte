@@ -16,10 +16,11 @@ local FIRST = {
 }
 local TREES = {}
 local HOUSE = { "doors", "lights", "speakers", "music", "picks", "days", "warns" }
-local have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {} }
+local have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, bells = {} }
 local names, off = {}, {}           -- a thing's name by its id; the things not to show
 local src
-IDLE = 180000                       -- ms without a touch or a key, back to Home, over another app too: BACK's
+IDLE = 180000                       -- ms without a touch or a key, back to Home: BACK's
+AWAY = 600000                       -- and at least as long over another app, whose person may only think
 
 ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
@@ -59,6 +60,8 @@ local STATE = {
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
     talkers = ui.model { key = "id", id = "", name = "", on = false }, talker = "-",
+    hushed = false,                 -- the doorbell only lights the screen at night
+    rang = "",                      -- what rang
     news = "",                      -- how much the home has that Setup was never asked about
     -- arranging
     at = ui.opt(""), undone = false, adding = "", few = false,
@@ -272,8 +275,13 @@ end
 
 local warns = Warns({ raise = function() ui.post("warn") end, calm = function() ui.post("warn_over") end })
 local doors, asks_for = nil, nil       -- the locks, doors and alarms; the one whose page is open
+local bells = Bells({ clock = moybyte.clock, ring = function(it)
+    s.rang = names[it.id] or it.name
+    ui.post("bell")
+end })
 local function heard(it)
     items[it.id] = it
+    if it.kind == "bell" then return bells.heard(it) end
     if it.kind == "guard" then return doors.heard(it) end
     if it.kind == "warns" then
         warns.heard(it)
@@ -454,9 +462,11 @@ local function house_parts()
     return out
 end
 
+-- What calls somebody, wherever they are.
+local function calling() return table.move(have.bells, 1, #have.bells, #have.warns + 1, { table.unpack(have.warns) }) end
 local function watch(place)
     if not src then return end
-    local ids, seen = { table.unpack(have.warns) }, {}      -- these on every place
+    local ids, seen = calling(), {}         -- these on every place
     for _, id in ipairs(ids) do seen[id] = true end
     for _, p in ipairs(place == "house" and house_parts() or tree_ids(home_tree(home_room()))) do
         for _, id in ipairs(PARTS[p].needs(have)) do
@@ -1516,12 +1526,14 @@ end, { title = "Arrange", shown = "page_shown" })
 -- -- the theme ------------------------------------------------------------------
 
 -- Whether the page has a surface of its own (a window on the desk), which a picture that moves
--- draws its place in: on the glass itself, under the bar, the whole page would be drawn for it.
-local function own_surface() return select(2, content_rect()) == 0 end
+-- draws its place in: on the glass itself the whole page would be drawn for it. DESK is the
+-- console's word, which a build can't ask for.
+local function own_surface() return DESK and select(2, content_rect()) == 0 end
 
 -- The page in the console's theme, whenever that moves. It is built again only for other margins.
 local theme_was, shape_was = nil, nil
 local function dress()
+    DESK = ui.sys.desk
     local is = theme.gen()
     if is == theme_was then return end
     theme_was = is
@@ -1544,7 +1556,7 @@ ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, known = {}, said = s, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
+    have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, bells = {}, known = {}, said = s, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
         if type(it.id) == "string" and type(it.name) == "string" then
@@ -1560,6 +1572,7 @@ local function begin(list)
         elseif it.kind == "guard" then
             have.guards[#have.guards + 1] = it.id
             s.guards:put({ id = it.id, name = it.name, word = "", icon = "lock" })
+        elseif it.kind == "bell" then have.bells[#have.bells + 1] = it.id
         elseif it.kind == "warns" then
             have.warns[#have.warns + 1] = it.id
             s.warners:put({ id = it.id, name = it.name, word = "" })
@@ -1601,6 +1614,7 @@ local function connect()
     for _, id in ipairs(have.players) do all[#all + 1] = id end
     for _, id in ipairs(have.warns) do all[#all + 1] = id end
     for _, id in ipairs(have.guards) do all[#all + 1] = id end
+    for _, id in ipairs(have.bells) do all[#all + 1] = id end
     all[#all + 1] = have.sky
     if src then src:close() end
     signed = let_in() ~= OUT
@@ -1634,7 +1648,7 @@ local function ask_news()
         if not list then return end
         local kept, fresh = kept_things(), {}
         for _, it in ipairs(list) do        -- (a group of lamps is offered with them, not for itself)
-            if not kept[it.id] and it.kind ~= "talker" and it.kind ~= "damp" and not it.many then fresh[#fresh + 1] = it end
+            if not kept[it.id] and it.kind ~= "talker" and it.kind ~= "damp" and not it.many and it.of ~= "Signal" then fresh[#fresh + 1] = it end
         end
         news = #fresh > 0 and list or nil
         s.news = #fresh == 0 and "" or #fresh == 1 and "1 new thing" or #fresh .. " new things"     -- (a longer word is left out of a small glass)
@@ -1730,7 +1744,8 @@ local function admin_said()
 end
 
 local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns = "Warning",
-               lock = "Lock", garage = "Garage door", gate = "Gate", door = "Door", alarm = "Alarm" }
+               lock = "Lock", garage = "Garage door", gate = "Gate", door = "Door", alarm = "Alarm",
+               Doorbell = "Doorbell", Button = "Button", Signal = "On or off" }
 -- As the console asks at a sign-in: whoever isn't plainly said to be none is one.
 function is_admin(user) return user.is_admin ~= false or user.is_owner == true end
 local function looked(list, why, told)
@@ -1757,7 +1772,7 @@ local function looked(list, why, told)
     for i, it in ipairs(list) do                    -- what the person said the last time
         local t = before[it.id]
         if t then it.room, it.late = t.room or it.room, t.late else it.late = again or nil end
-        if not t and (it.many or it.kind == "guard") then off[it.id] = true end     -- (never picked for the person)
+        if not t and (it.many or it.kind == "guard" or it.kind == "bell") then off[it.id] = true end     -- (never picked for the person)
         it.n = t and t.n or 100000 + i
     end
     table.sort(list, function(a, b) return a.n < b.n end)       -- what is new after all that has its place
@@ -1771,7 +1786,7 @@ local function looked(list, why, told)
             FOUND[#FOUND + 1] = it
             if it.kind == "lamp" then it.room = it.room or lamp_room(it.name, known) end
             if it.kind ~= "damp" then               -- a humidity comes with its room
-                local fresh = again and not before[it.id] and not it.many
+                local fresh = again and not before[it.id] and not it.many and it.of ~= "Signal"
                 if fresh then top = top + 1 end     -- to be seen first
                 table.insert(rows, fresh and top or #rows + 1, { id = it.id, name = it.name, on = not off[it.id],
                     what = (fresh and "New: " or "") .. (it.kind == "lamp" and "Light, " .. it.room or WHAT[it.of] or WHAT[it.kind]) })
@@ -2000,7 +2015,7 @@ ui.page("found", function()
             ui.link("found_moved", { label = "{.name}", value = "{.on?{.what}:Not shown}",
                                       icon = "{.on?check:minus}" })
         end)
-        said("Locks, garage doors and alarms aren't shown until you tap them.", { tone = "dim" })
+        said("Locks, garage doors, alarms and doorbells aren't shown until you tap them.", { tone = "dim" })
         said("Moy Home only changes what is ticked here, and asks each time before it moves a lock, a door or an alarm.", { tone = "dim" })
         said("Its warnings of water, smoke and gas never replace a real alarm.", { tone = "dim" })
         said("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
@@ -2172,7 +2187,7 @@ end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
 ui.page("more", function()
     local lives = scene and own_surface()
-    local rows = (lives and 5 or 4) * math.max(BAR, ROW) + 2 * PAD
+    local rows = ((lives and 5 or 4) + (#have.bells > 0 and 1 or 0)) * math.max(BAR, ROW) + 3 * PAD + ROW
     rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
@@ -2180,6 +2195,8 @@ ui.page("more", function()
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
             ui.link("back_after", { label = "Back to Home after", icon = "home", value = "{back_in}" })
+            said("Over another app or a game, not before 10 minutes.", { tone = "dim" })
+            if #have.bells > 0 then ui.toggle("hushed", { label = "Quiet doorbell at night", icon = "bell", on = "hushed_is" }) end
             if lives then ui.toggle("moving", { label = "Moving picture", icon = "art", on = "moving_is" }) end
         end)
         keys(1, function() ui.button("more_close") end)
@@ -2250,14 +2267,14 @@ ui.hook("soon", function()
     if src.r then ui.after(SOON, "soon") end
 end)
 
--- Another app or a game is in front: the home is only listened to, and after IDLE ms that
+-- Another app or a game is in front: the home is only listened to, and after AWAY ms that
 -- nobody touched the console Home comes back over it, which waits as it is. Not over music, which
 -- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
 local guards                            -- whether only the sensors that warn are watched
 local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
-    if IDLE and not s.timing and not cooks and moybyte.idle() * 1000 >= IDLE then moybyte.front() end
+    if IDLE and not s.timing and not cooks and moybyte.idle() * 1000 >= math.max(IDLE, AWAY) then moybyte.front() end
 end
 function _minimise() away, unseen = true, 0 end
 function _restore() away = false end
@@ -2294,6 +2311,32 @@ ui.hook("warn", function()
     if over == 1 and open_page == "night" then ui.pop() end
     open("warning")
 end)
+-- Somebody is at the door: a page for half a minute where Home shows, else a notification over what is
+-- in front, which goes on. One ring, one chime.
+ui.hook("bell", function()
+    moybyte.at(moybyte.clock() + 1, function() end)
+    local hour = (moybyte.clock(1) or 43200) // 3600 % 24
+    if not (s.hushed and (hour >= 22 or hour < 7)) then sfx(2) end
+    ui.cancel("bell_over")
+    if over == 1 and open_page == "night" and not away then ui.pop() over = 0 end
+    if away or over == 1 and open_page ~= "bell" then return moybyte.notify("Someone is at the door", s.rang) end
+    ui.after(30000, "bell_over")
+    if over == 0 then open("bell") end
+end)
+ui.hook("bell_over", function() if over == 1 and open_page == "bell" then shut() end end)
+ui.action("bell_seen", "OK", function() shut() end)
+ui.hook("hushed_is", function() prefs.set("hushed", s.hushed) end)
+ui.page("bell", function()
+    local _, _, w, h = content_rect()
+    ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
+        ui.group("", { size = "large", pad = 0, align = "center" }, function()
+            ui.label("Someone is at the door", { face = "display", scale = math.max(2, math.min(w // 130, h // 90)), align = "center", wrap = "word", lines = 3 })
+            ui.label("{rang}", { face = "title", align = "center" })
+        end)
+        keys(1, function() ui.button("bell_seen", { kind = "primary" }) end)
+    end)
+end, { title = "Doorbell", shown = "page_shown" })
+
 ui.hook("warn_over", function() if over == 1 and open_page == "warning" then shut() end end)
 ui.action("warn_seen", "I have seen it", function()
     warns.seen()
@@ -2327,8 +2370,8 @@ ui.hook("beat", function()
     if away then
         unseen = unseen + 1
         local line = src and src.line
-        if #have.warns > 0 and not (line and line.up) then      -- where nothing tells of them they are asked for
-            if unseen == 1 or not guards then guards = src and (src:watch(have.warns) or true) end
+        if #have.warns + #have.bells > 0 and not (line and line.up) then        -- where nothing tells of them they are asked for
+            if unseen == 1 or not guards then guards = src and (src:watch(calling()) or true) end
             if src then src:tick(1000) end
         elseif line then
             line:tick(1000)             -- it goes on telling
@@ -2425,7 +2468,7 @@ for _, p in ipairs(PINS) do APPS[p.id] = { name = p.name, icon = p.icon } end
 ui.hook("opened", function()
     local _, _, w, h = content_rect()
     airy(w, h)                      -- the first time the console says whether it is a desk
-    s.moving = prefs.get("still") ~= true
+    s.moving, s.hushed = prefs.get("still") ~= true, prefs.get("hushed") == true
     homing.is(math.tointeger(tonumber(prefs.get("back")) or 180) or 180)
     dress()
     show_shelf()

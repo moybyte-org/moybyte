@@ -42,6 +42,9 @@
 --
 --   warns   there, on, of ("Water", "Smoke", "Gas", "Carbon monoxide")
 --
+--   bell    there, at (when it last was pressed) or on, of ("Doorbell", "Button", "Signal"), silent (it told
+--           of something else than a ring)
+--
 --   guard   there, is (the home's word), of ("lock", "garage", "gate", "door", "alarm"), can (the
 --           home's bits), code ("digits" or "text": it wants one), arms (one to turn it on too)
 --
@@ -52,11 +55,12 @@
 -- the person chose it.
 
 local KINDS = { sensor = "temp", weather = "sky", media_player = "player", light = "lamp", conversation = "talker",
-                binary_sensor = "warns", lock = "guard", cover = "guard", alarm_control_panel = "guard" }
+                binary_sensor = "warns", event = "bell", lock = "guard", cover = "guard", alarm_control_panel = "guard" }
 local DOORS = { garage = "garage", gate = "gate", door = "door" }       -- the covers among them, no blind
 local MEASURES = { temperature = "temp", humidity = "damp" }    -- the sensors among them
 -- Of the sensors that say yes or no, those that warn: no door, lock or movement is shown.
 local WARNS = { moisture = "Water", smoke = "Smoke", gas = "Gas", carbon_monoxide = "Carbon monoxide" }
+local RINGS = { doorbell = "Doorbell", button = "Button" }      -- the events among what rings
 local VERBS = {
     play = { "media_play_pause" },
     next = { "media_next_track" },
@@ -78,7 +82,7 @@ local MOVE = {
     alarm_control_panel = { off = "alarm_disarm", home = "alarm_arm_home", away = "alarm_arm_away", night = "alarm_arm_night",
                             vacation = "alarm_arm_vacation" },
 }
-local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000 }     -- ms between two asks
+local EVERY = { temp = 30000, sky = 600000, player = 2000, lamp = 5000, warns = 10000, guard = 5000, bell = 5000 }     -- ms between two asks
 local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
 
 local function number(v)
@@ -105,6 +109,8 @@ local function item_of(e)
     local kind = KINDS[id:match("^[^.]+")]
     if kind == "temp" then kind = MEASURES[a.device_class] end
     local domain = id:match("^[^.]+")
+    if domain == "binary_sensor" and a.device_class == nil then kind = "bell" end
+    if domain == "event" and a.device_class and not RINGS[a.device_class] then return nil end
     if not kind or domain == "cover" and not DOORS[a.device_class] or kind == "warns" and not WARNS[a.device_class] then return nil end
     local it = { id = id, kind = kind, name = a.friendly_name or id }
     local there = e.state ~= "unavailable" and e.state ~= "unknown"
@@ -127,6 +133,14 @@ local function item_of(e)
         local form = type(a.code_format) == "string" and a.code_format      -- a lock's is a pattern
         it.code = form and ((form == "number" or not form:gsub("\\d", ""):find("%a")) and "digits" or "text") or nil
         it.arms = a.code_arm_required ~= false
+    end
+    if kind == "bell" then
+        it.there, it.of = there, domain == "event" and (RINGS[a.device_class] or "Button") or "Signal"
+        if domain == "event" then
+            it.at, it.silent = e.state, a.device_class == "doorbell" and a.event_type ~= nil and a.event_type ~= "ring"
+        else
+            it.on = e.state == "on"
+        end
     end
     if kind == "warns" then it.there, it.on, it.of = there, e.state == "on", WARNS[a.device_class] end
     if kind == "lamp" then

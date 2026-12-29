@@ -12,6 +12,7 @@
     "source.lua",
     "rooms.lua",
     "warns.lua",
+    "bell.lua",
     "doors.lua",
     "pen.lua",
     "scene.lua",
