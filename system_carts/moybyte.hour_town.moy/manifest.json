@@ -6,7 +6,7 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A moving wallpaper: an old round town from straight above. Its square is a clock: the tower's shade is the hand by day, its lantern by night, and the stone of the hour shines. People, pigeons and the tram are in the Art tab.",
+  "description": "A moving wallpaper: an old round town from straight above. Its square is a clock: the tower's shade is the hand by day, its lantern by night, and the stone of the hour shines. People, pigeons and the tram are in the Art tab. A large download: 750 KB.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,
