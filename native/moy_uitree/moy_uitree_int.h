@@ -443,6 +443,7 @@ struct uit {
     uit_id_t focused;
     int16_t err_node;           // the node uit_build_end's refusal names, -1 none (`uit_error_node`)
     int has_focused;
+    uint32_t focus_own;         // the stop the last frame left focus on that is no node's by name, 0 none
     uint8_t editing;            // the focused stop is a field whose edit is open (moy_ui_api_typing)
     char focus_key[UIT_ID_MAX + 1];
     char lost[UIT_ID_MAX + 1];      // the focus key a frame drew no stop for and owed the next for

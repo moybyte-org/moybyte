@@ -1337,8 +1337,8 @@ static void band_items(uit_t *e, uit_buf_t *b, int pages)
     if (e->has_focused) {
         const uit_id_t *F = &e->focused;
         int a = F->act;
-        if (a < 0 && (F->kind == UIT_BUBBLE || F->kind == UIT_FIELD) && F->gen == e->gen)
-            a = NODE(F->node)->on;      // a bubble's press is its on=, Enter in a field's edit its on=
+        if (a < 0 && (F->kind == UIT_BUBBLE || F->kind == UIT_PICTURE || F->kind == UIT_FIELD) && F->gen == e->gen)
+            a = NODE(F->node)->on;      // a bubble's and a picture's press is its on=, Enter in a field's edit its on=
         int on = a >= 0 && uit_act_can(e, a, -1, -1);
         if (F->kind == UIT_FIELD && F->gen == e->gen && !e->editing) {
             hint_add(b, "confirm", 7);  // a field is a stop until Enter opens its edit
@@ -2687,7 +2687,8 @@ static void draw_tile_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
 
 // One picture at its own place (`_r_picture`): a card with no words, its icon on a tinted tile;
 // look="tile" a carousel's tile (draw_tile_picture). With on= it is a stop a tap or Enter fires
-// on= from, else no stop.
+// on= from, else no stop. That stop has a name of its own, as every one the page draws: its key,
+// or where it has none its node.
 static void draw_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
     const uit_node_t *N = NODE(k);
@@ -2698,9 +2699,17 @@ static void draw_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
         return;
     }
     moy_ui_over_t o;
+    char id[UIT_ID_MAX + 1];
     moy_ui_over_none(&o);
-    if (!on)
+    if (on) {
+        node_id(e, k, model, row, id);
+        if (!uit_str(e, N->key)[0])
+            snprintf(id, sizeof id, row < 0 ? "pic %d" : "pic %d/%d", k, row);
+        id_put(e, k, model, row, id);
+        moy_ui_over_text(&o, MOY_UI_OV_ID, span_of(id, strlen(id)));
+    } else {
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &one);
+    }
     moy_ui_api_grid_spread(c, 1, -1, 4, (e->flags & UIT_F_DESK) ? 16 : 8, 0);
     moy_ui_api_grid(c, s, span_of("pic ", 4), side, side, NULL);
     uint32_t pa, pn;
@@ -6248,6 +6257,7 @@ static void focus_after(uit_t *e, moy_ui_ctx_t *c, int moved, const char *ahead,
     int fl = moy_ui_api_focus(c, span_of(NULL, 0), f, sizeof f);
     const uit_id_t *I = fl >= 0 ? id_find(e->ids, e->nids, f) : NULL;
     e->has_focused = I != NULL;
+    e->focus_own = I || fl < 0 ? 0 : c->focus;
     if (I)
         e->focused = *I;
     snprintf(e->focus_key, sizeof e->focus_key, "%s", fl > 0 ? f : "");
@@ -9239,7 +9249,8 @@ again:;
             UIT_FREE(st.s);
         }
     }
-    if (!e->has_focused && !e->want) {
+    // (none: the first stop drawn takes it. One the page has no name for keeps it)
+    if (!e->has_focused && !e->want && !(e->focus_own && e->focus_own == c->focus)) {
         stops_t st = {0};
         stops_of(e, 0, -1, -1, &st);
         if (st.n) {

@@ -644,3 +644,45 @@ def test_a_page_whose_app_asked_for_a_hidden_key_rests(closing):
     _press(ws, drv, "down", "down", "a")
     _painted(ws, drv, 10)
     assert ws.run.player.cart_error is None and _painted(ws, drv, 60) == 0
+
+
+PICTURE = {"python": """s = ui.state(n=0, pic=ui.IMAGE)
+ui.app("Keys", icon="calc")
+
+
+def tap():
+    s.n += 1
+
+
+ui.action("tap", "Tap", tap)
+
+
+def build():
+    with ui.page("Keys"):
+        ui.button("tap")
+        ui.picture("pic", side=96, icon="music", on="tap"LOOK)
+        ui.label("{n}")
+""", "lua": """local s = ui.state { n = 0, pic = ui.IMAGE }
+ui.app("Keys", { icon = "calc" })
+ui.action("tap", "Tap", function() s.n = s.n + 1 end)
+ui.page("keys", function()
+  ui.button("tap")
+  ui.picture("pic", { side = 96, icon = "music", on = "tap"LOOK })
+  ui.label("{n}")
+end, { title = "Keys" })
+"""}
+
+
+@pytest.mark.parametrize("look", ["", "tile"])
+@pytest.mark.parametrize("front", ["python", "lua"])
+def test_a_page_whose_picture_was_pressed_rests(front, look, tmp_path):
+    """A picture that takes a press takes the focus, and a page whose focus rests on one owes no
+    frame for it."""
+    say = "" if not look else ', look="tile"' if front == "python" else ', look = "tile"'
+    for ws, drv in _open(tmp_path, front, False, text=PICTURE[front].replace("LOOK", say)):
+        _press(ws, drv, "down")
+        _painted(ws, drv, 10)
+        assert _painted(ws, drv, 60) == 0
+        _press(ws, drv, "a")            # its press is its on=
+        _painted(ws, drv, 10)
+        assert _painted(ws, drv, 60) == 0
