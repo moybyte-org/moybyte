@@ -225,6 +225,8 @@ static void upper(uint8_t *p, uint32_t n)
 static void capitals(uit_t *e, int k, int t, uint32_t at, uint32_t n)
 {
     const uit_node_t *N = NODE(k);
+    if (N->kind == UIT_BUTTON && !(e->flags & UIT_F_DESK))
+        return;                     // a handheld's button has no room for them
     if (t == N->t_main && (N->kind == UIT_BUTTON || N->kind == UIT_GROUP || (N->kind == UIT_LABEL && (N->nbtn & LT_TAG))))
         upper((uint8_t *)e->scratch.p + at, n);
 }
@@ -1768,11 +1770,18 @@ typedef struct {
     const moy_ui_sink_t *sink;
 } large_t;
 
+// Whether a page has the height for a large dialog: over a handheld's drawn keys it has not, and
+// its dialog is the plain one, whose field shows whole there.
+static int large_room(const uit_t *e)
+{
+    return e->rect[3] >= ((e->flags & UIT_F_DESK) ? 260 : 160 * e->fs);
+}
+
 static const moy_ui_sink_t *large_on(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, large_t *l)
 {
     l->was = -1;
     int want = NODE(k)->kind == UIT_GROUP    ? NODE(k)->nbtn & GR_LARGE
-               : NODE(k)->kind == UIT_DIALOG ? moy_ui_depth()->large_dialogs
+               : NODE(k)->kind == UIT_DIALOG ? moy_ui_depth()->large_dialogs && large_room(e)
                : NODE(k)->kind == UIT_FOOT   ? foot_large(e, k)
                                              : 0;
     if (!want || s->large)
@@ -5487,11 +5496,15 @@ static UIT_OWN_FRAME void draw_dialog(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
             uit_buf_printf(&b, "%s", uit_str(e, e->acts[e->btns[N->btn + i]].label));
         }
     }
-    if (b.p)
+    if (b.p && (e->flags & UIT_F_DESK))
         upper((uint8_t *)b.p, (uint32_t)b.n);
     // the labels joined by NULs: b.n counts them (uit_buf_printf of "%c", 0 adds one byte)
     // the verb's kind, the toolkit's: primary (1), or with kind="danger" danger (3); normal (0)
     // where the rows are the choice and the one button is the way out
+    c->dlg.big = 0;
+    KIDS(k, g)
+    if (NODE(g)->kind == UIT_GROUP && (NODE(g)->nbtn & GR_LARGE))
+        c->dlg.big = 1;                 // its rows are large, and its buttons with them
     int pick = moy_ui_api_dialog(c, s, sspan(e, a1, n1), (const uint8_t *)(b.p ? b.p : ""), b.n,
                                  (N->lit & DL_DANGER) ? 3 : rows_answer(e, k, nb) ? 0 : 1, NULL);
     uit_buf_free(&b);

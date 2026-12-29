@@ -1654,6 +1654,7 @@ static void dlg_land(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int took) {
 int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t title,
                           const uint8_t *buttons, size_t len, int kind, const moy_ui_over_t *o) {
     o = mua_over(o);
+    c->dlg.ctl = (uint8_t)(title.n != 0 && !c->dlg.big && c->cls && c->surface.h < MOY_UI_LARGE_WALL);
     if (title.n == 0) {
         // the frame it opens in: focus lands in the next, on its first button
         // where its body holds no stop
@@ -1762,6 +1763,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     // the buttons at its foot, right-aligned, recorded left to right, a
     // focus ring's reach and 4 pixels clear between them
     int gap = (reach / fs + 4 > 8 ? reach / fs + 4 : 8) * fs, bpad = (c->cls ? 16 : 12) * fs, minw = (c->cls ? 72 : 56) * fs;
+    minw = minw > ch * 3 / 2 ? minw : ch * 3 / 2;      // a tall button stays wider than high
     int bw[8];
     int total = 0;
     if (nb > 8) {

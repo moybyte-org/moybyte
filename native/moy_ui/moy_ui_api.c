@@ -73,7 +73,7 @@ int mua_vrow_h(const moy_ui_ctx_t *c) {
 int mua_ctl_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
     if (c->large) {
-        int least = MOY_UI_LARGE_CTL * large_unit(c);
+        int least = (c->dlg.ctl ? MOY_UI_LARGE_DLG : MOY_UI_LARGE_CTL) * large_unit(c);
         return h < least ? least : h;
     }
     return c->tap && !c->cls && h < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
@@ -1650,7 +1650,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->elsewhere = (uint8_t)((flags & MOY_UI_ELSEWHERE) ? 1 : 0);
     c->tap = (uint8_t)((flags & MOY_UI_TAP) ? 1 : 0);
     c->tap_row = 0;
-    c->large = c->still = 0;
+    c->large = c->still = c->dlg.ctl = 0;
     if (c->elsewhere) {
         // the keys another surface's (the shell's bar): no stop holds focus, and the one that
         // held it takes it back when they come back while it still draws

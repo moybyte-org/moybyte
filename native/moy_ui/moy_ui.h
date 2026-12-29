@@ -1005,6 +1005,8 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 #define MOY_UI_LARGE_ROW 34
 #define MOY_UI_LARGE_ROW2 46            // one of two lines
 #define MOY_UI_LARGE_CTL 30
+#define MOY_UI_LARGE_DLG 18             // in a desk's dialog, but on a surface MOY_UI_LARGE_WALL high: a wall panel's
+#define MOY_UI_LARGE_WALL 700
 // A night group (ui.group's look="night"): black in every theme, its words and its buttons'
 // two quiet inks of MOY64, for a glass that is on in a dark room.
 #define MOY_UI_NIGHT_INK 13

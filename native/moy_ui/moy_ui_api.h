@@ -532,7 +532,9 @@ typedef struct {
     moy_ui_box_t card;
     uint8_t held;
     uint8_t tight;              // a glass too short for its pads: their least (moy_ui_api_dialog)
-    uint8_t sel;                // the button in focus, 1 the first; 0 none
+    uint8_t sel;                // the button in focus, or the one it opens on; 1 the first, 0 none
+    uint8_t big;                // its buttons as high as a large group's on every glass
+    uint8_t ctl;                // in it on a desk: its buttons and fields MOY_UI_LARGE_DLG
     int8_t pick;                // the dialog button activated this frame, -1 none
     int32_t gen;
     uint32_t btn;
