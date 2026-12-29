@@ -27,6 +27,9 @@
 //                                  water less THE CABLE'S RING, moy_kernel.h)
 //                                  of the kernel's small-block pool, THE REGION
 //                                  (moy_kmem.h), None on a board that keeps none
+//   moy_kernel.netpool()           (high-water bytes, misses, bytes, bytes in
+//                                  use) of the net's
+//                                  pool (moy_netpool.h), None without one
 //   moy_kernel.kmem_mark()         THE MARK (moy_kmem.h): a board's start ends
 //                                  here (the consoles' first frame marks it)
 //   moy_kernel.kalloc_late()       (lost, [(ra, bytes, life), ...]): the RUN,
@@ -111,6 +114,7 @@
 #include "moy_crash.h"
 #include "moy_game_back.h"
 #include "moy_kernel.h"
+#include "moy_netpool.h"
 #include "moy_kmem.h"
 #include "moy_trial.h"
 
@@ -535,6 +539,22 @@ static mp_obj_t mod_kpool(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 
+// netpool() -> (high-water bytes, misses, bytes, bytes in use), or None
+// (moy_netpool.h).
+static mp_obj_t mod_netpool(void) {
+    #ifdef MOY_NETPOOL
+    size_t size, used, high;
+    uint32_t misses;
+    if (moy_netpool_stats(&size, &used, &high, &misses)) {
+        mp_obj_t t[4] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
+                          mp_obj_new_int_from_uint(size), mp_obj_new_int_from_uint(used) };
+        return mp_obj_new_tuple(4, t);
+    }
+    #endif
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_netpool_obj, mod_netpool);
+
 // landing() -> the bytes of the hole cut at the internal heap's free run's
 // foot, or 0 (moy_kmem.h, THE LANDING).
 static mp_obj_t mod_landing(void) {
@@ -881,6 +901,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sram_dip), MP_ROM_PTR(&mod_sram_dip_obj) },
     { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
+    { MP_ROM_QSTR(MP_QSTR_netpool), MP_ROM_PTR(&mod_netpool_obj) },
     { MP_ROM_QSTR(MP_QSTR_landing), MP_ROM_PTR(&mod_landing_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_pool), MP_ROM_PTR(&mod_svc_pool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },

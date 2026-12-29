@@ -41,6 +41,7 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_game_view.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem_who.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_netpool.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_mem.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_mem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_platform.c
@@ -96,6 +97,11 @@ target_compile_definitions(usermod_moy_kernel INTERFACE
 
 target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler"
     "-Wl,--wrap=mp_hal_stdout_tx_strn")
+
+# lwIP's small blocks, from the net's pool (moy_netpool.h).
+if(CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP)
+    target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=mem_malloc")
+endif()
 
 # A P4's L2 cache, sized by each start and not by the image (moy_l2.c).
 if(CONFIG_IDF_TARGET_ESP32P4 AND CONFIG_CACHE_L2_CACHE_512KB)

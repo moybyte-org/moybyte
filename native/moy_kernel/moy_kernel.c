@@ -56,6 +56,7 @@
 #include "moy_board.h"
 #include "moy_screen.h"
 #include "moy_trial.h"
+#include "moy_netpool.h"
 #if CONFIG_IDF_TARGET_ESP32P4
 #include "esp_cache.h"
 #include "esp_cpu.h"
@@ -1211,6 +1212,9 @@ static void moy_kernel_reserve(void) {
         #else
         size_t share = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_KPOOL_SHARE;
         s_kpool_bytes = share > MOY_KPOOL_BYTES ? share & ~(size_t)4095u : MOY_KPOOL_BYTES;
+        #endif
+        #ifdef MOY_NETPOOL
+        moy_netpool_reserve();
         #endif
         s_kpool = moy_kalloc(s_kpool_bytes, MOY_LIFE_BOARD, MOY_KMEM_PSRAM);
         s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, s_kpool_bytes) : NULL;

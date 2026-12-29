@@ -4,6 +4,7 @@
 
 #include "moy_cold.h"
 #include "moy_kmem.h"
+#include "moy_netpool.h"
 #include "moy_rxref.h"
 
 #include <string.h>
@@ -501,6 +502,15 @@ static void crypto_locks(void) {
     #endif
 }
 
+// The driver keeps nothing in flash (WIFI_STORAGE_RAM; the known networks are
+// moy_net.h's), so it opens no NVS handles, small PSRAM blocks it would hold
+// for as long as it is up.
+static wifi_init_config_t driver_config(void) {
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    cfg.nvs_enable = 0;
+    return cfg;
+}
+
 // THE RADIO'S OWN LOCKS, the same way, on a chip whose radio is its own: the
 // PHY's and the modem power domain's, each taken and given once with nothing
 // running (the domain is up a few microseconds, the RF never); the driver's,
@@ -513,11 +523,14 @@ static void crypto_locks(void) {
 // first failed join they parted the internal heap's free run for good.
 static void radio_locks(void) {
     #if SOC_WIFI_SUPPORTED
+    #ifdef MOY_NETPOOL
+    moy_netpool_wifi();
+    #endif
     esp_wifi_bt_power_domain_on();
     esp_wifi_bt_power_domain_off();
     esp_phy_modem_init(PHY_MODEM_WIFI);
     esp_phy_modem_deinit(PHY_MODEM_WIFI);
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    wifi_init_config_t cfg = driver_config();
     if (esp_wifi_init(&cfg) == ESP_OK) {
         #if defined(MOY_NET_LINK) && MOY_NET_LINK && defined(MOY_HAS_PSRAM)
         moy_link_prime();
@@ -616,7 +629,7 @@ static int driver(void) {
     if (e != ESP_OK) {
         return e;
     }
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    wifi_init_config_t cfg = driver_config();
     e = esp_wifi_init(&cfg);
     if (e != ESP_OK) {
         return e;
@@ -995,6 +1008,9 @@ int moy_wifi_waits(void) {
 }
 
 void moy_wifi_frame(void) {
+    #ifdef MOY_NETPOOL
+    moy_netpool_frame();
+    #endif
     if (s_dial_owed) {
         moy_lease_lock();
         if (s_book != 0u && s_st.on && !s_join.want && !s_st.connected) {

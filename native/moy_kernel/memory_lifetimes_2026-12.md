@@ -25,6 +25,7 @@ site:
 | needed | already there |
 |---|---|
 | a region for blocks that last | the kernel's small-block pool, a private `multi_heap` (`native/moy_kernel/moy_kernel.c`, `moy_kpool_*`) |
+| the same for the blocks ESP-IDF makes, whose frees are not ours | the net's pool (`native/moy_kernel/moy_netpool.h`): a heap of ESP-IDF's with a capability of its own, for the Wi-Fi driver, lwIP and a connection's task (2026-12-29) |
 | growth placed at the top of PSRAM | the high-end cut (`patches/esp_heap_aligned_alloc_top.patch`, `native/moy_pages/moy_pages_esp.c`): every block of pages, a gc area or a layer, is the top of a free block |
 | a census that names who holds PSRAM, by call site | `tools/board.py BOARD psram` over the ledger's block table |
 | "lasting Python state is made at boot", with a test | `zero_host.LASTING` (`device/zero_host.py`) and `tests/test_zero_heap.py` |
@@ -185,7 +186,7 @@ the Zeros' in `tests/glass/test_web.py`):
 
 1. **The region takes every block**: `moy_kernel.kpool()`'s misses are 0, and
    its high water less the cable's ring (`native/moy_kernel/moy_kernel.h`)
-   leaves a fifth to spare.
+   leaves a fifth to spare; the net's pool missed none (`moy_kernel.netpool()`).
 2. **Nothing of a run survives it**: at a quiescent desk with no run alive,
    PROCS, ELF and LANES hold 0 bytes; from phase 1b, no `RUN` or `BRIEF` block
    made after the mark is alive either, listed by site.
