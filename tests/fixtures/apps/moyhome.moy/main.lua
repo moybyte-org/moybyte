@@ -43,7 +43,8 @@ local STATE = {
     roam = false,                   -- on one of the three places, nothing over it
     -- asking
     question = "", asked = "", answer = "", waiting = "", said = ui.enum("ask", "wait", "told", { init = "ask" }),
-    dish = "", needs = "", step = "", step_size = 4, needs_size = 3, low = false, step_no = 0, steps = 0, step_min = 0,
+    dish = "", needs = "", step = "", step_size = 4, needs_size = 3, low = false, step_no = 0, steps = 0,
+    step_secs = 0, step_wait = "", timer_step = 0, timer_does = "", timed_apart = false,
     step_at = ui.enum("s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", { init = "s1" }),
     first_step = true, last_step = true,
     -- a timer
@@ -1109,33 +1110,8 @@ ui.action("pick", "Play it", function(row) act("pick", row.name) end, { takes = 
 
 -- -- asking ---------------------------------------------------------------------
 
--- An answer in steps ("1. ..." lines) is a recipe: a page of its own, a step
--- at a time, what it needs ("- ..." lines before the first) under them.
+-- An answer in steps (steps.lua) is a page of its own, a step at a time, what it needs under them.
 local recipe = {}
-local function steps_of(text)
-    local out, needs = {}, {}
-    for line in (text .. "\n"):gmatch("(.-)\n") do
-        local step, need = line:match("^%s*%d+[.)]%s*(.+)"), line:match("^%s*[-*]%s+(.+)")
-        if step then
-            out[#out + 1] = step
-        elseif need and #out == 0 then
-            needs[#needs + 1] = need
-        end
-    end
-    return out, table.concat(needs, " \u{b7} ")
-end
-
--- How tall `text` stands at display scale `n`, its words wrapped at w pixels: a letter is about 8
--- pixels a scale, a line 20.
-local function tall_at(text, n, w)
-    local most, rows, at = math.max(1, w // (8 * n)), 1, 0
-    for word in text:gmatch("[^ ]+") do
-        local long = select(2, word:gsub("[^\x80-\xbf]", ""))
-        if at > 0 and at + 1 + long > most then rows, at = rows + 1, 0 end
-        at = at + long + (at > 0 and 1 or 0)
-    end
-    return rows * 20 * n
-end
 
 -- The least display scale words are read at: a panel's from the counter, a small console's in the hand.
 local function least_scale()
@@ -1147,13 +1123,10 @@ end
 local function fitting(text, w, h)
     local low = least_scale()
     for n = 8, low, -1 do
-        if tall_at(text, n, w) <= h then return n end
+        if STEPS.tall_at(text, n, w) <= h then return n end
     end
     return low
 end
-
--- A number stays on its unit's line.
-local function kept(text) return (text:gsub("(%d) (%a)", "%1\u{a0}%2")) end
 
 -- A recipe's gaps and its card's own margin, small on a low screen.
 local function airs()
@@ -1170,11 +1143,11 @@ local function recipe_sizes()
     w = w - 2 * (gap + pad + 12 * STEP) * FS
     h = h - (KEY + 3 * gap + 2 * pad + 86 * STEP) * FS          -- its keys, two headings and the air between
     local clock = false
-    for _, step in ipairs(recipe) do clock = clock or not s.low and step:find("%d minute") ~= nil end
+    for _, step in ipairs(recipe) do clock = clock or not s.low and step.secs > 0 end
     local function fits(n, needs)
-        local room = h - (clock and 20 * n or 0) - (s.needs == "" and 0 or tall_at(s.needs, needs, w))
+        local room = h - (clock and 20 * n + 28 * STEP * FS or 0) - (s.needs == "" and 0 or STEPS.tall_at(s.needs, needs, w))
         for _, step in ipairs(recipe) do
-            if tall_at(kept(step), n, w) > room then return false end
+            if STEPS.tall_at(STEPS.kept(step.text), n, w) > room then return false end
         end
         return true
     end
@@ -1190,10 +1163,11 @@ local function recipe_sizes()
     end
 end
 
+local timer_key
 local function show_step(n)
     s.step_no, s.first_step, s.last_step, s.step_at = n, n == 1, n == #recipe, "s" .. (n - 1) % 9 + 1
-    s.step = kept(recipe[n])
-    s.step_min = tonumber(recipe[n]:match("(%d+) minute")) or 0
+    s.step, s.step_secs, s.step_wait = STEPS.kept(recipe[n].text), recipe[n].secs, STEPS.span(recipe[n].secs)
+    timer_key()
 end
 
 local asking, waited = 0, 0         -- which question is out, and since when
@@ -1203,15 +1177,17 @@ local function answered(text)
         s.said, s.answer = "told", "No answer: the connection to your home was lost."
         return
     end
-    local steps, needs = steps_of(text)
-    if #steps < 2 then
+    local got = STEPS.read(text)
+    if not got then
+        text = STEPS.plain(text)
         local _, _, w, h = content_rect()
         s.step_size = math.min(3 * FS, fitting(text, w - 6 * GAP * FS, h - 200 * FS))
         s.said, s.answer = "told", text
         return
     end
-    recipe = steps
-    s.dish, s.needs, s.steps, s.said = text:match("^(.-)\n") or "", kept(needs), #recipe, "ask"
+    recipe = got.steps
+    s.dish = got.title ~= "" and got.title or s.asked
+    s.needs, s.steps, s.said = STEPS.kept(table.concat(got.needs, " \u{b7} ")), #recipe, "ask"
     shut()
     recipe_sizes()
     show_step(1)
@@ -1328,6 +1304,7 @@ ui.page("recipe", function()
         ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
             ui.label("Step {step_no} of {steps}", heading())
             ui.label("{step}", { face = "display", scale = "{step_size}", wrap = "word", lines = 8 })
+            ui.label("Timer of step {timer_step}", heading("timed_apart"))
             ui.label("{timer}", { face = "display", icon = "timer", scale = "{step_size}", tone = "value", shown = "timing" })
             ui.label("You need", heading("needed"))
             ui.label("{needs}", { face = "display", scale = "{needs_size}", wrap = "word", lines = 5, tone = "dim",
@@ -1341,21 +1318,40 @@ ui.page("recipe", function()
         keys(4, function()
             local plain = select(3, content_rect()) // FS < 400 and "" or nil       -- the words alone where it is narrow
             ui.button("recipe_done")
-            ui.button("timer_start", { label = "{step_min} min", icon = plain or "timer", kind = "tonal" })
+            ui.button("timer_key", { label = "{timer_does}", icon = plain or "timer", kind = "tonal" })
             ui.button("step_prev", { icon = plain })
             ui.button("step_next", { icon = plain, kind = "primary" })
         end)
     end)
-end, { title = "{dish}", shown = "page_shown" })
+end, { title = "{dish}", shown = "recipe_shown" })
+
+-- It is come back to from the timer that rang over it, too.
+ui.hook("recipe_shown", function()
+    alone, over, open_page, s.roam = false, 1, "recipe", false
+    touched()
+end)
 
 -- -- a timer --------------------------------------------------------------------
 
 local ends = 0
-ui.action("timer_start", "Start a timer", function()
-    ends = moybyte.clock() + s.step_min * 60
-    s.timer_for, s.timing = s.dish, true
-end, { when = "step_min && !timing", off = "hide" })
-ui.action("timer_stop", "Stop", function() s.timing = false end)
+-- A step's key: it starts the step's wait, and stops the one that runs, whichever step it is of.
+function timer_key()
+    s.timer_does = s.timing and "Stop" or s.step_wait
+    s.timed_apart = s.timing and s.timer_step ~= s.step_no
+end
+ui.action("timer_key", "Start a timer", function()
+    if s.timing then
+        s.timing = false
+    else
+        ends = moybyte.clock() + s.step_secs
+        s.timer, s.timer_for, s.timer_step, s.timing = s.step_wait, s.dish, s.step_no, true
+    end
+    timer_key()
+end, { when = "step_secs || timing", off = "hide" })
+ui.action("timer_stop", "Stop", function()
+    s.timing = false
+    timer_key()
+end)
 
 -- -- arranging ------------------------------------------------------------------
 --
@@ -2458,17 +2454,18 @@ ui.hook("beat", function()
         local left = ends - moybyte.clock()
         if left <= 0 then
             s.timing = false
+            timer_key()
             call(0, "rung", 60, "Time's up", s.timer_for)
             open("rung")
         else
-            s.timer = ("%d:%02d"):format(left // 60, left % 60)
+            s.timer = STEPS.span(left)
         end
     end
 end)
 
 ui.action("rung_ok", "OK", function() shut() end)
 ui.page("rung", function()
-    ui.empty("Time's up", { icon = "bell", lines = { "{timer_for}" } }, function()
+    ui.empty("Time's up", { icon = "bell", lines = { "{timer_for}", "Step {timer_step}" } }, function()
         ui.button("rung_ok", { kind = "primary" })
     end)
 end, { title = "Moy Home", shown = "page_shown" })

@@ -48,9 +48,22 @@ def test_the_figures_have_no_letters_and_every_figure_as_wide_as_the_next():
     assert min(one) > 0 and g.path_width(3, 64 * 64, b"a") == 0
 
 
-def test_a_codepoint_past_latin1_draws_as_a_question_mark():
+def _drawn(face, text):
+    cv = host_canvas.make_system_canvas(80, 60)
+    cv.cls(0)
+    cv.face_text(face, 32 * 64, 10 * 64, 45 * 64, text, 7)
+    return bytes(cv._buf)
+
+
+def test_a_letter_past_latin1_draws_as_itself_where_the_faces_have_it_and_else_as_a_question_mark():
+    for face in (0, 1, 2, 4, 5, 6, 7):
+        q = _drawn(face, "?")
+        for ch, near in zip("ČčĆćŠšŽžĐđ", "CcCcSsZzDd"):
+            assert _drawn(face, ch) not in (q, _drawn(face, near)), (face, ch)
+        assert q not in [_drawn(face, ch) for ch in "…•“”‘’–—"]
+        assert _drawn(face, "Ж") == _drawn(face, "語") == q
     q = g.path_width(0, 32 * 64, b"?")
-    assert g.path_width(0, 32 * 64, "…".encode()) == q
+    assert g.path_width(0, 32 * 64, "Ж".encode()) == q
     assert g.path_width(0, 32 * 64, "é".encode()) == g.path_width(0, 32 * 64, b"\xe9") \
         or g.path_width(0, 32 * 64, "é".encode()) > 0
 

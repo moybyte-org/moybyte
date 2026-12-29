@@ -9,6 +9,7 @@
     "json.lua",
     "tree.lua",
     "line.lua",
+    "steps.lua",
     "source.lua",
     "rooms.lua",
     "warns.lua",

@@ -11,6 +11,7 @@
 #include "moy_codec.h"
 #include "moy_path.h"
 #include "moy_gfx_base.h"
+#include "moy_text.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -363,7 +364,10 @@ static const moy_path_face_t *face_of(int face, int size) {
     return &PF_FACES[face];
 }
 
-// The next byte a glyph draws at: Latin-1 at its value, else `?`. *i moves
+static const uint16_t BYTE_MAP[] = MOY_FONT_BYTE_MAP;
+
+// The next byte a glyph draws at: Latin-1 at its value, moy_text.h's byte map at 0x80
+// up as a version 2 font has it, else `?`. *i moves
 // past the codepoint. The outline text keeps a rule of its own for what the
 // strict decoder refuses: a sequence whose continuation bytes are whole is
 // taken whole (an overlong form draws as what it spells), and anything else
@@ -389,7 +393,15 @@ static int next_byte(const uint8_t *s, size_t n, size_t *i) {
         }
         *i = at + len;
     }
-    return cp >= 0xA0 && cp <= 0xFF ? (int)cp : '?';
+    if (cp >= 0xA0 && cp <= 0xFF) {
+        return (int)cp;
+    }
+    for (size_t k = 0; k < sizeof(BYTE_MAP) / sizeof(BYTE_MAP[0]); k++) {
+        if (BYTE_MAP[k] == cp) {
+            return 0x80 + (int)k;
+        }
+    }
+    return '?';
 }
 
 static int kern(const moy_path_face_t *f, int a, int b) {
@@ -759,7 +771,8 @@ int mg_path_glyph(uint16_t *dst, size_t cap, int dw, int face, int size, int x, 
     if (f == NULL) {
         return -1;
     }
-    if (b < 0x20 || b > 0xff || (b > 0x7e && b < 0xa0) || f->glyphs[b - 0x20].adv == 0) {
+    if (b < 0x20 || b > 0xff || f->glyphs[b - 0x20].adv == 0
+            || (b != '?' && f->glyphs[b - 0x20].at == f->glyphs['?' - 0x20].at)) {     // none of its own
         return 0;
     }
     if (((x | y) & (ONE - 1)) == 0) {

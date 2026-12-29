@@ -287,6 +287,8 @@ end
 
 -- The built-in agent knows sentences and these two need nothing of the home;
 -- any other is a language model, which can talk with no device in its reach.
+-- What form an answer in steps should have is said with the question (steps.lua): the conversation
+-- API takes no other instruction, and to the built-in agent it would be part of the sentence.
 -- "What's the weather?" is not among them: Assist sees no weather until the
 -- person exposes it.
 local BUILT_IN = "conversation.home_assistant"
@@ -298,7 +300,7 @@ end
 function Src:say(text, done, lang)
     if not self.talker then return done(nil, "nobody") end
     local j = post("/api/conversation/process",
-                   { text = text, conversation_id = self.talk, agent_id = self.talker, language = lang })
+                   { text = text .. (self.talker ~= BUILT_IN and STEPS.FORM or ""), conversation_id = self.talk, agent_id = self.talker, language = lang })
     j.once, j.done = true, function(got, why)
         local r = got and got.response
         if not r then return done(nil, why) end
