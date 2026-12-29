@@ -33,6 +33,11 @@ static void between(void);              // the console's own calls, between two 
 
 uint32_t moy_net_ms(void) { return s_ms; }
 int moy_net_open(void) { return s_net; }
+int moy_url_parse(const char *url, int *tls, char *host, size_t cap, uint16_t *port, const char **path) {
+    *tls = 0, *port = 80, *path = "/";
+    return strncmp(url, "http://", 7) == 0 && snprintf(host, cap, "%.*s", (int)strcspn(url + 7, "/:"), url + 7) > 0
+           ? 0 : -1;
+}
 void moy_lease_lock(void) { s_locked++; }
 void moy_lease_unlock(void) { CHECK(s_locked > 0); s_locked--; }
 

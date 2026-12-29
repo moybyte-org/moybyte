@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "monocypher.h"
+#include "moy_codec.h"
 #include "moy_seal.h"
 #include "moy_sha256.h"
 
@@ -151,10 +152,6 @@ int moy_house_unseal(moy_house_keys_t *k, uint8_t *body, size_t n, uint8_t **m, 
     *m = body + 4;
     *mn = len;
     return body[0] << 8 | body[1];
-}
-
-void moy_house_skip(moy_house_keys_t *k) {
-    k->rn++;
 }
 
 // -- protocol buffers out ------------------------------------------------------------
@@ -451,7 +448,7 @@ static bool text_of(const field_t *f, char *out, size_t cap) {
         out[i] = (char)c;
     }
     out[f->n] = 0;
-    return true;
+    return moy_utf8_valid(out, f->n);
 }
 
 // A float field of 0..1 as hundredths, -1 for no such number.
@@ -578,7 +575,7 @@ static int light(span_t s, moy_house_wish_t *w) {
     return 1;
 }
 
-// One argument of an action, its text into `out`.
+// One argument of an action, its text into `out`, as much of it as fits.
 static bool argument(const field_t *a, char *out, size_t cap) {
     if (a->wire != 2u) {
         return false;
@@ -588,6 +585,9 @@ static bool argument(const field_t *a, char *out, size_t cap) {
     int rc;
     out[0] = 0;
     while ((rc = next(&s, &f)) > 0) {
+        if (f.f == 4u && f.wire == 2u && f.n >= cap) {
+            f.n = moy_utf8_whole(f.s, cap - 1u);
+        }
         if (f.f == 4u && !text_of(&f, out, cap)) {
             return false;
         }

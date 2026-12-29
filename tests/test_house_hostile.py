@@ -82,9 +82,9 @@ def test_a_message_taken_out_on_the_way_is_noticed(ports):  # noqa: F811
     states(h)
     h.n[0] += 1                                     # this one the man between kept
     h.raw(bytes(3000))                              # and wrote this, for the count
-    h.send(65, key(1) + field(4, 1) + field(5, 0.9))
-    h.send(7)
     try:
+        h.send(65, key(1) + field(4, 1) + field(5, 0.9))
+        h.send(7)
         h.next()
     except (OSError, AssertionError):
         pass
@@ -107,7 +107,10 @@ def test_a_key_that_does_not_read_opens_nothing(ports):  # noqa: F811
         except BlockingIOError:
             pass
     if c is not None:
-        got = H.House(c, base64.b64encode(bytes(32)).decode()).hello()
+        try:
+            got = H.House(c, base64.b64encode(bytes(32)).decode()).hello()
+        except OSError:
+            got = None
         assert not isinstance(got, list), "32 zeros are the key of a console whose own does not read"
 
 

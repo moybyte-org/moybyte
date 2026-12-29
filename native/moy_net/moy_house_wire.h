@@ -46,8 +46,6 @@ int moy_house_shake(const uint8_t psk[MOY_HOUSE_KEY], uint8_t eph[MOY_HOUSE_KEY]
 // A sealed body opened in place: its message's type, `*m` and `*mn` the
 // message; -1 for one that does not check, after which the session is over.
 int moy_house_unseal(moy_house_keys_t *k, uint8_t *body, size_t n, uint8_t **m, size_t *mn);
-// A sealed body longer than its reader holds, passed over.
-void moy_house_skip(moy_house_keys_t *k);
 
 // -- messages out --------------------------------------------------------------------
 

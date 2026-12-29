@@ -83,6 +83,10 @@ def pair_poll(me):
     s.key = " ".join([me.key[i:i + 4] for i in range(0, len(me.key), 4)])
 
 
+def _forget():
+    s.key = ""
+
+
 ui.action("leave", "Back", lambda: _me().leave(), keys=("role:back",))
 ui.action("done", "Done", lambda: _me().leave())
 ui.action("again", "New key", lambda: _me().start())
@@ -181,9 +185,10 @@ class PairHome:
 
     def disconnect(self):
         """The key gone; the entry in Home Assistant is its owner's to remove."""
-        _N.house_forget()
-        self.step, self.good, self.note = "over", True, ""
-        self.why = ("Disconnected", "You can now delete the console in Home Assistant, too.")
+        held = _N.house_forget() != 0
+        self.step, self.good, self.note = "over", not held, ""
+        self.why = (("That didn't work", "Home Assistant can connect again after a restart. Please try again.") if held else
+                    ("Disconnected", "You can now delete the console in Home Assistant, too."))
         self.ws.mark_dirty()
 
     def leave(self):
@@ -242,6 +247,7 @@ class PairUI:
     def close(self):
         self._qr = ("", None)
         if self._pg is not None:
+            self._pg.run(_forget, action="leave")
             self._pg.close()
 
     def handle_input(self, i):

@@ -21,7 +21,8 @@
 //
 // THE MEMORY is one block while there is a connection or a page
 // (MOY_NET's, PSRAM on a board), and one task's stack beside it. A message
-// longer than MOY_HOUSE_IN is passed over; none the console offers for is.
+// longer than MOY_HOUSE_IN ends the connection, which is dialled anew: none
+// the console offers for is, and its length alone is not sealed.
 
 #ifndef MOY_HOUSE_H
 #define MOY_HOUSE_H

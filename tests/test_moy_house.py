@@ -306,6 +306,26 @@ def test_wishes_come_as_words_and_states_go_back(ports):
     assert N.house_say(APP, 0, -1, -1, -1, -1) == -22 and N.house_say(APP + 1, 1, -1, -1, -1, -1) == -22
 
 
+def test_a_long_message_is_cut_to_whole_letters(ports):
+    h, _, _ = pair(ports[0])
+    states(h)
+    h.send(42, key(3) + field(2, field(4, "T" * 90)) + field(2, field(4, "x" + "č" * 300)))
+    h.send(7)
+    assert h.next() == (8, [])
+    assert words() == "want=message title=%s text=x%s" % ("T" * 63, "%c4%8d" * 127)
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1/a", "http://localhost:8080/a", "http://0x7f.1/a", "http://0/a",
+                                 "http://moybyte-c1d2e3.local/a", "http://moybyte-c1d2e3/a"])
+def test_an_address_of_the_console_is_no_wish(ports, url):
+    h, _, _ = pair(ports[0])
+    states(h)
+    h.send(65, key(1) + field(6, 1) + field(7, url))
+    h.send(65, key(1) + field(6, 1) + field(7, "http://moybyte-c1d2e3x/a"))
+    h.send(7)
+    assert h.next() == (8, []) and words() == "want=play announce=0 url=http://moybyte-c1d2e3x/a"
+
+
 def test_only_what_the_app_offers_is_listed_and_wished(ports):
     h, _, (_, listed) = pair(ports[0], MESSAGE)
     assert [k for k, _ in listed] == [41]
@@ -336,12 +356,11 @@ def test_the_wrong_key_and_the_plain_are_turned_away(ports):
     assert h.next()[0] == 64 and N.house_state(APP) == HERE
 
 
-def test_a_message_too_long_is_passed_over(ports):
+def test_a_message_too_long_ends_the_connection(ports):
     h, _, _ = pair(ports[0])
     states(h)
     h.send(70, bytes(9000))
-    h.send(7)
-    assert h.next() == (8, []) and N.house_state(APP) == HERE
+    assert h.frame() is None and N.house_state(APP) == AWAY
 
 
 def test_an_older_home_assistant_is_named(ports):

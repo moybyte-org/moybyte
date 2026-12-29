@@ -9,9 +9,11 @@
 
 #ifndef MOY_NO_HOUSE
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "moy_codec.h"
 #include "moy_evq.h"
@@ -27,6 +29,7 @@
 #define TAG "house"
 #define TAG_N 5u
 #define GREET_MS 10000u                 // a caller's time to prove the key
+#define YIELD_MS 2000u                  // and with another one waiting at the page's door
 #define RETRY_MS 2000u                  // the first wait before a dial, doubled
 #define SEEK_EVERY 5u                   // dials at an address that fails before mDNS is asked
 
@@ -47,9 +50,15 @@ int moy_wifi_mac(uint8_t mac[6]) {
     memset(mac, 2, 6);
     return 0;
 }
+void moy_wifi_state(moy_wifi_state_t *out) {
+    memset(out, 0, sizeof *out);
+}
 #endif
 
-enum { HELLO = 0, SHAKE, UP };          // what a connection waits for
+// What a connection waits for. A handshake proves nothing by itself, since a
+// recorded one is taken again: whoever sent it has the key once a sealed body
+// opens (UP).
+enum { HELLO = 0, SHAKE, SEALED, UP };
 
 typedef struct {
     // Under the lock.
@@ -75,10 +84,11 @@ typedef struct {
     uint8_t phase, dialled, pinged, wants, fails;
     uint32_t since, heard, dial_at, retry;
     char peer[MOY_URL_HOST_MAX];
+    char typed[MOY_HOUSE_TYPED];        // the key this connection goes by
     uint8_t psk[MOY_HOUSE_KEY];
     moy_house_keys_t k;
     moy_house_is_t now;                 // `is`, as this pass took it
-    uint32_t rx_n, skip;
+    uint32_t rx_n;
     uint8_t rx[MOY_HOUSE_HEAD + MOY_HOUSE_IN];
     uint8_t tx[MOY_HOUSE_OUT];
 } house_t;
@@ -113,6 +123,7 @@ static void drop(house_t *s) {
     s->conn = NULL;
     crypto_wipe(&s->k, sizeof s->k);
     crypto_wipe(s->psk, sizeof s->psk);
+    crypto_wipe(s->typed, sizeof s->typed);
     lock();
     uint8_t was = s->up;
     uint32_t owner = s->owner;
@@ -149,18 +160,32 @@ static int hello(house_t *s) {
     return plain(s, moy_house_hello(s->tx + MOY_HOUSE_HEAD, sizeof s->tx - MOY_HOUSE_HEAD, &s->now));
 }
 
+// The 32 bytes a typed key stands for: false for one that stands for none.
+static bool reads(const char *typed, uint8_t psk[MOY_HOUSE_KEY]) {
+    uint8_t raw[MOY_HOUSE_TYPED];
+    bool ok = strlen(typed) == MOY_HOUSE_TYPED - 1u
+              && moy_b64_decode(typed, MOY_HOUSE_TYPED - 1u, raw) == (long)MOY_HOUSE_KEY;
+    if (ok) {
+        memcpy(psk, raw, MOY_HOUSE_KEY);
+    }
+    crypto_wipe(raw, sizeof raw);
+    return ok;
+}
+
 static void met(house_t *s, void *conn, bool dialled) {
     s->conn = conn;
     s->phase = HELLO;
     s->dialled = dialled;
     s->pinged = s->wants = 0;
-    s->rx_n = s->skip = 0;
+    s->rx_n = 0;
     s->since = s->heard = moy_net_ms();
     lock();
     s->now = s->is;
-    moy_b64_decode(shown(s) ? s->fresh : s->key, MOY_HOUSE_TYPED - 1u, s->psk);
+    memcpy(s->typed, dialled ? s->key : s->fresh, sizeof s->typed);
     unlock();
-    if (dialled) {
+    if (!reads(s->typed, s->psk)) {
+        drop(s);
+    } else if (dialled) {
         hello(s);
     }
 }
@@ -184,24 +209,53 @@ static void shake(house_t *s, const uint8_t *p, size_t n) {
     }
     out[0] = 0;
     if (plain(s, 1u + MOY_HOUSE_ANSWER) >= 0) {
-        s->phase = UP;
-        s->fails = 0;
+        s->phase = SEALED;
     }
 }
 
+// Whether an address to play is one on the web or in the house's network: no
+// file, and nothing of the console's own.
+static bool plays(const house_t *s, const char *url) {
+    char host[MOY_URL_HOST_MAX];
+    const char *path;
+    int tls;
+    uint16_t port;
+    struct in_addr a;
+    if (moy_url_parse(url, &tls, host, sizeof host, &port, &path) != 0) {
+        return false;
+    }
+    if (inet_aton(host, &a)) {          // as the resolver reads it, 0x7f.1 too
+        moy_wifi_state_t st;
+        moy_wifi_state(&st);
+        uint32_t ip = ntohl(a.s_addr);
+        return ip >> 24 != 127u && ip >> 24 != 0u && a.s_addr != st.ip;
+    }
+    size_t n = strlen(s->now.name);
+    return strcasecmp(host, "localhost") != 0
+           && (strncasecmp(host, s->now.name, n) != 0
+               || (host[n] != 0 && strcasecmp(host + n, ".local") != 0));
+}
+
 static void wished(house_t *s, moy_house_wish_t w[MOY_HOUSE_WISHES], int n) {
+    bool some = false;
     lock();
     for (int i = 0; i < n; i++) {
+        if (w[i].kind == MOY_HOUSE_WPLAY && !plays(s, w[i].text)) {
+            continue;
+        }
         if (s->w_n == MOY_HOUSE_WAITING) {
             s->w_at = (uint8_t)((s->w_at + 1u) % MOY_HOUSE_WAITING);
             s->w_n--;
         }
         s->w[(s->w_at + s->w_n) % MOY_HOUSE_WAITING] = w[i];
         s->w_n++;
+        some = true;
     }
     uint32_t owner = s->owner;
     unlock();
-    tell(owner);
+    if (some) {
+        tell(owner);
+    }
 }
 
 // The house wants the states: the app's side of it is up, and on the page the
@@ -209,8 +263,13 @@ static void wished(house_t *s, moy_house_wish_t w[MOY_HOUSE_WISHES], int n) {
 static void arrived(house_t *s, uint32_t seen) {
     lock();
     bool pairs = shown(s) && !s->dialled;
+    if (strcmp(s->typed, pairs ? s->fresh : s->key) != 0) {
+        unlock();
+        drop(s);                        // its key is no longer the one
+        return;
+    }
     if (pairs) {
-        memcpy(s->key, s->fresh, sizeof s->key);
+        memcpy(s->key, s->typed, sizeof s->key);
         memcpy(s->at, s->peer, sizeof s->at);
         crypto_wipe(s->fresh, sizeof s->fresh);
         s->page = MOY_HOUSE_PPAIRED;
@@ -235,6 +294,9 @@ static void took(house_t *s, uint8_t *body, size_t n) {
         drop(s);
         return;
     }
+    s->phase = UP;
+    s->fails = s->pinged = 0;
+    s->heard = moy_net_ms();
     char version[MOY_HOUSE_NAME] = "";
     uint32_t seen = s->wants, was = seen;
     moy_house_out_t o = { s->tx, 0, sizeof s->tx, false };
@@ -286,14 +348,8 @@ static void frames(house_t *s) {
             refuse(s, "encrypted only");    // asked in the clear, where nobody typed a key yet
             return;
         }
-        if (f[0] != 1u || (n > MOY_HOUSE_IN && s->phase != UP)) {
-            drop(s);                    // not the protocol, or not sealed
-            return;
-        }
-        if (n > MOY_HOUSE_IN) {
-            moy_house_skip(&s->k);
-            s->skip = n - (s->rx_n - at - MOY_HOUSE_HEAD);  // rx holds less than all of it
-            s->rx_n = 0;
+        if (f[0] != 1u || n > MOY_HOUSE_IN) {
+            drop(s);                    // not the protocol, or nothing the console asked for
             return;
         }
         if (s->rx_n - at - MOY_HOUSE_HEAD < n) {
@@ -316,15 +372,25 @@ static bool hears(house_t *s) {
         drop(s);
         return true;
     }
-    s->heard = moy_net_ms();
-    s->pinged = 0;
-    uint32_t over = s->skip < (uint32_t)k ? s->skip : (uint32_t)k;
-    s->skip -= over;
-    if (over > 0) {
-        memmove(s->rx, s->rx + over, (uint32_t)k - over);    // rx was empty
-    }
-    s->rx_n += (uint32_t)k - over;
+    s->rx_n += (uint32_t)k;
     frames(s);
+    return true;
+}
+
+// The next caller at the page's door, taken: false where there is none.
+static bool called(house_t *s) {
+    uint32_t peer = 0;
+    int fd = moy_http_accept(s->door_fd, &peer);
+    if (fd < 0) {
+        return false;
+    }
+    void *conn;
+    if (moy_conn_from(fd, &conn) == 0) {
+        drop(s);
+        const uint8_t *a = (const uint8_t *)&peer;
+        snprintf(s->peer, sizeof s->peer, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+        met(s, conn, false);
+    }
     return true;
 }
 
@@ -337,7 +403,10 @@ static uint32_t keeps(house_t *s) {
             drop(s);
             return 0;
         }
-        return GREET_MS - gone;
+        if (s->door == NULL) {
+            return GREET_MS - gone;
+        }
+        return gone < YIELD_MS ? YIELD_MS - gone : called(s) ? 0u : 250u;
     }
     lock();
     bool told = s->told && s->up;
@@ -390,18 +459,7 @@ static uint32_t listens(house_t *s) {
         unlock();
         moy_wifi_mdns_house(&s->now);
     }
-    uint32_t peer = 0;
-    int fd = moy_http_accept(s->door_fd, &peer);
-    if (fd >= 0) {
-        void *conn;
-        if (moy_conn_from(fd, &conn) == 0) {
-            const uint8_t *a = (const uint8_t *)&peer;
-            snprintf(s->peer, sizeof s->peer, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
-            met(s, conn, false);
-        }
-        return 0;
-    }
-    return MOY_HOUSE_PAGE_MS - gone;
+    return called(s) ? 0u : MOY_HOUSE_PAGE_MS - gone;
 }
 
 static void shuts(house_t *s) {
@@ -610,6 +668,11 @@ int moy_house_open(uint32_t owner, uint32_t things) {
         s->w_n = 0;
         s->forgot = s->up;              // what is offered may be new: listed again
         rc = nudge(s);
+        if (rc != 0) {
+            s->owner = 0;
+            moy_lease_wifi_release(owner, TAG, TAG_N, &mask);
+            settle(s);
+        }
     }
     unlock();
     crypto_wipe(key, sizeof key);
@@ -766,6 +829,7 @@ const char *moy_house_pair(void) {
         memcpy(s->fresh, s_text, sizeof s->fresh);
         s->page = MOY_HOUSE_PSHOWN;
         s->page_at = moy_net_ms();
+        s->forgot = 1;                  // who came by the last key goes with it
         if (nudge(s) != 0) {
             s->page = MOY_HOUSE_PFAILED;
             s_text[0] = 0;
@@ -790,7 +854,16 @@ int moy_house_pairing(void) {
     }
     unlock();
     if (keep && moy_vault_house_set(key, at) != 0) {
-        page = MOY_HOUSE_PFAILED;       // it holds until the console is off
+        page = MOY_HOUSE_PFAILED;       // not kept: no pairing, and whoever is in goes
+        lock();
+        if (s_house == s && strcmp(s->key, key) == 0) {
+            crypto_wipe(s->key, sizeof s->key);
+            s->at[0] = 0;
+            s->page = MOY_HOUSE_PFAILED;
+            s->forgot = 1;
+            nudge(s);
+        }
+        unlock();
     }
     crypto_wipe(key, sizeof key);
     return page;

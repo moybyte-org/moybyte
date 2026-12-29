@@ -692,7 +692,7 @@ console's: no program sees it.
 |---|---|
 | `open(speaker=True, screen=True, message=True)` | offers those of the three that are `True` |
 | `state()`† | `"unpaired"`, `"away"` (paired, not connected), `"here"`, `"old"` (paired with a Home Assistant older than 2026.10, which the console can't call), `"closed"` |
-| `read()`† | the next wish, a dict, `None` for none: `want` is `"play"` (`url`, and `announce` for one over what plays), `"pause"`, `"resume"`, `"stop"`, `"volume"` (`to`), `"mute"` (`on`), `"screen"` (`on`, `level`, one or both) or `"message"` (`title`, `text`). Levels are 0 to 100. `moybyte.on("house", fn)` tells you there is one |
+| `read()`† | the next wish, a dict, `None` for none: `want` is `"play"` (`url`, and `announce` for one over what plays), `"pause"`, `"resume"`, `"stop"`, `"volume"` (`to`), `"mute"` (`on`), `"screen"` (`on`, `level`, one or both) or `"message"` (`title`, `text`). Levels are 0 to 100, and an address is `http://` or `https://`, never the console's own. A title is cut to 63 bytes and a text to 255; a message past 2 KB ends the connection, which comes back. `moybyte.on("house", fn)` tells you there is one |
 | `set(play=None, volume=None, muted=None, lit=None, light=None)` | what is so now: `play` `"idle"`, `"playing"` or `"paused"`; one left out stays as it was |
 | `close()` | says goodbye, and the console is away |
 
