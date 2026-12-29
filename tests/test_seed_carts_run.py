@@ -29,6 +29,7 @@ import shutil
 import pytest
 
 from runtime.moy_store_base import screen_why
+from runtime import cart_uses
 
 import host_app
 from ws_helpers import shelf  # noqa: E402
@@ -112,13 +113,17 @@ def test_a_seed_cart_survives_its_first_frames(console, folder):
         pytest.fail("%s is in system_carts/ but not on the launcher" % folder)
 
     ws.cart_error = None
-    ws.open()
+    if cart_uses.used(cart):            # a wallpaper goes on the desk: run as the Editor's Play runs it
+        ws.open_workspace(cart)
+        ws.spine.play(ws.launcher_layer)
+    else:
+        ws.open()
     for _ in range(FRAMES):
         driver.frame(1.0 / 30)
     err = ws.cart_error
     ws.cart_error = None
     cv = ws.sys_canvas
-    if screen_why(cart.get("screen"), (cv.w, cv.h)) is not None:    # for a larger screen: refused in words
+    if screen_why(cart, (cv.w, cv.h), True) is not None:    # for a larger screen: refused in words
         assert err == "This console's has %d x %d." % (cv.w, cv.h) and ws.run.player.update is None
         return
     assert err is None, "%s crashes on a real console: %s" % (folder, err)

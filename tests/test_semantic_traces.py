@@ -2309,7 +2309,7 @@ def roles_trace(ws):
         FRONT.run_due()
         return ws.wm.top_kind()
     nv = ctx.nav
-    say("nav", nv.is_system_app(cart), cart in nv.projects())
+    say("nav", nv.is_system_app(cart), cart in nv.projects(), nv.in_use(cart))
     say("open_app", nv.open_app("handbook"), nv.open_app("nope"), top())
     ws.home.go_home()
     say("edit", nv.edit(cart, "code"), top())
@@ -2404,6 +2404,7 @@ def roles_trace(ws):
     ws.run_deferred()       # the frame's tail: a board's station takes its lease there
     say("consent", i.consent() is ws.consent)
     say("own", i.own() == ws.cart_own)
+    say("screen", i.screen() == (ws.sys_canvas.w, ws.sys_canvas.h))
     say("board", i.board() is ws.cart_board)
     say("locked", i.locked(), i.unlock("not it"))
     ws.settings_layer.back()                # the panel goes back to where it was
@@ -2596,7 +2597,7 @@ create True None
 carts 1 True
 journal [2,None] [None,'NO CART']
 cart image {} None [None,None] [2,2,b4]
-nav False True
+nav False True None
 open_app True False handbook
 edit True menu
 edit_file True desktop
@@ -2628,6 +2629,7 @@ op 7
 wifi page False None True
 consent True
 own True
+screen True
 board True
 locked False False
 find None local.trace_cart.moy Trace Cart
