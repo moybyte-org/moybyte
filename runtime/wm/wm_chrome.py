@@ -634,7 +634,7 @@ class WindowChrome:
             if getattr(self, "play_intent", None) == "dev":
                 return _PLAY + _title_sep() + t       # a playtest from the Editor
             named = ws.bar_layer.page_named("tool") if ws.run.app_window_canvas else ""
-            if named:
+            if named and named != t:
                 return t + _title_sep() + named       # the page an app names ("Notes · Story ideas")
             return t
         named = self._page_named(win)

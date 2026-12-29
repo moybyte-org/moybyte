@@ -182,3 +182,17 @@ def test_the_system_menu_heads_its_cart_group_with_the_window_in_front(tmp_path)
     for _ in range(3):
         _frame(drv)
     assert ws.wm.focus_key == "terminal" and "Calc" not in heads()
+
+
+def test_a_page_named_as_its_app_is_named_once(tmp_path, monkeypatch):
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    open_cart(ws, "Notes")
+    for _ in range(3):
+        _frame(drv)
+    win = ws.wm.windows["desktop"]
+    monkeypatch.setattr(ws.bar_layer, "page_named", lambda where: "Notes")
+    assert ws.wm._win_title(win) == "Notes"
+    monkeypatch.setattr(ws.bar_layer, "page_named", lambda where: "Story ideas")
+    assert ws.wm._win_title(win) == "Notes · Story ideas"
