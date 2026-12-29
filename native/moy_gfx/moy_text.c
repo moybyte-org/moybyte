@@ -71,8 +71,7 @@ static const row_t PETME128 = {{moy_font_data, NULL, MOY_TEXT_CELL, MOY_TEXT_CEL
 // moves on every free, so an id outlives its font only as a refusal.
 typedef struct {
     row_t r;
-    const uint8_t *buf;         // the file, `own`: a copy of it to free
-    bool own;
+    const uint8_t *buf;         // the file: the image's, or a copy to free
     uint32_t gen;
     uint32_t n;                 // the file's length
 } font_slot_t;
@@ -312,8 +311,7 @@ int moy_font_load(const uint8_t *src, size_t n, moy_font_when_t when, uint32_t *
     }
     font_slot_t *sl = &s_fonts[k];
     const uint8_t *buf = src;
-    sl->own = !moy_in_image(src, n);
-    if (sl->own) {
+    if (!moy_in_image(src, n)) {
         uint8_t *copy = when == MOY_FONT_CHANGED ? font_changed(n)
                         : when == MOY_FONT_OPENED ? font_opened(n) : FONT_ALLOC(n);
         if (copy == NULL) {
@@ -347,7 +345,7 @@ int moy_font_free(uint32_t font) {
     if (sl == NULL) {
         return 0;
     }
-    if (sl->own) {
+    if (!moy_in_image(sl->buf, sl->n)) {
         FONT_FREE((uint8_t *)sl->buf);
     }
     sl->buf = NULL;
