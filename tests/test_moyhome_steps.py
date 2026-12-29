@@ -7,7 +7,7 @@ import pytest
 
 import fake_home
 from test_moyhome_doors import ask  # noqa: F401 -- a fixture
-from test_moyhome_pages import FOOT, W_, _recipe, _until, hand  # noqa: F401 -- a fixture
+from test_moyhome_pages import FOOT, W_, _recipe, _title, _until, hand  # noqa: F401 -- a fixture
 
 CART = Path(__file__).parent / "fixtures" / "apps" / "moyhome.moy"
 SHOWN = "home_now().shown."
@@ -160,3 +160,24 @@ def test_a_timer_is_stopped_on_its_page(hand):  # noqa: F811
     hand.tap(W_ * 75 // 100, FOOT)
     _until(hand, lambda: hand.where()[1] == 0)
     assert [hand.value(SHOWN + k) for k in ("timing", "bar_is")] == ["false", "dots"]
+
+
+def test_a_timer_that_ends_under_a_warning_waits_for_it(hand):  # noqa: F811
+    """The warning keeps the page and its sound until somebody saw it."""
+    _recipe(hand, 2)
+    hand.lua("SOUNDS = {}; sfx = function(n) SOUNDS[#SOUNDS + 1] = n end")
+    hand.tap(W_ * 37 // 100, FOOT)
+    hand.tap(W_ * 12 // 100, FOOT)
+    _until(hand, lambda: hand.where()[1] == 0)
+    hand.lua("SHIFT = SHIFT + 1100")
+    hand.home.states["binary_sensor.hall_smoke"]["state"] = "on"
+    _until(hand, lambda: _title() == "Warning")
+    _until(hand, lambda: hand.value("SOUNDS[1]") == "1")
+    hand.lua("SHIFT = SHIFT + 101")
+    hand.frames(40)
+    hand.lua("SOUNDS = {}; SHIFT = SHIFT + 5")
+    _until(hand, lambda: hand.value("SOUNDS[1]") == "1")
+    assert _title() == "Warning"
+    hand.tap(640, FOOT)
+    _until(hand, lambda: _title() == "Timer" and hand.value(SHOWN + "rung_is") == "up")
+    _until(hand, lambda: hand.value("SOUNDS[#SOUNDS]") == "0")

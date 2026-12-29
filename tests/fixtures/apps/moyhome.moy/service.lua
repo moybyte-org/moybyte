@@ -10,6 +10,8 @@ local src, names, renewed, quiet, beats = nil, {}, nil, 0, 0
 local fresh, telling = {}, false        -- the warnings not told yet: a window may still show them itself
 local C
 
+local WORST = { Smoke = 1, ["Carbon monoxide"] = 2, Gas = 3, Alarm = 4, Water = 5 }
+
 local function light() moybyte.at(moybyte.clock() + 1, function() end) end
 local function name(it) return names[it.id] or it.name or it.id end
 
@@ -20,18 +22,23 @@ C = Calls({
         local it = C.warns.on[#C.warns.on]
         fresh[#fresh + 1], C.warns.known[it.id] = it, nil
         if telling then return end
-        telling = true
         light()
         moybyte.after(moybyte.send(ME, "look", moybyte.clock()) > 0 and LOOK or 100, function()
-            local all, first = fresh, fresh[1]
+            local all, first, kinds, named = fresh, fresh[1], {}, {}
             fresh, telling = {}, false
             if not first then return end
             local on = {}
             for _, one in ipairs(C.warns.on) do on[one.id] = "told" end
             for _, one in ipairs(all) do C.warns.known[one.id] = on[one.id] end
-            moybyte.notify(first.of .. ": " .. name(first) .. (#all > 1 and (" and %d more"):format(#all - 1) or ""),
+            for _, one in ipairs(all) do                -- many are one notice, which names each kind
+                if WORST[one.of] < WORST[first.of] then first = one end
+                if not named[one.of] then named[one.of], kinds[#kinds + 1] = true, one.of end
+            end
+            table.sort(kinds, function(a, b) return WORST[a] < WORST[b] end)
+            moybyte.notify(table.concat(kinds, ", ") .. ": " .. name(first) .. (#all > 1 and (" and %d more"):format(#all - 1) or ""),
                            first.of == "Alarm" and "The alarm went off" or "Look there now")
         end)
+        telling = true                  -- (last: the console may cut a long call off anywhere before)
     end,
     ring = function(it)
         light()
@@ -62,7 +69,6 @@ end
 local function take()
     let_go()
     local this = {}
-    opening = this
     local address, call, ids = prefs.get("address"), prefs.get("calls"), {}
     for i, it in ipairs(type(call) == "table" and call or {}) do ids[i], names[it[1]] = it[1], it[2] end
     moybyte.after(1, function()
@@ -77,6 +83,7 @@ local function take()
             src:watch(ids)
         end)
     end)
+    opening = this                      -- (last, too: with no timer under it nothing would open)
 end
 
 local function beat()

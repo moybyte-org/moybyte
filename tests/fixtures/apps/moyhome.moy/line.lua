@@ -38,7 +38,7 @@ function Line:open(ids)
     self.over = false
     local url = self.address:gsub("^http", "ws") .. "/api/websocket"
     self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret)      -- the console signs in
-    self.inside, self.next_id = false, nil
+    self.inside, self.next_id, self.amid = false, nil, false
     self.till, self.n, self.waits, self.raw = self.now + WAIT, 0, {}, {}
     if not self.s then self:down() end
 end
@@ -132,8 +132,17 @@ function Line:take(text)
     end
 end
 
+-- A call the console cut off half way (a service's that ran too long) had taken a message and told
+-- nobody of it, a warning maybe: the line is opened anew, and says it all again.
 function Line:talk()
     if not self.s then return end
+    if self.amid then return self:down() end
+    self.amid = true
+    self:read_on()
+    self.amid = false
+end
+
+function Line:read_on()
     local is, why = self.s:state()
     if is == "open" and not self.inside then
         self.inside = true

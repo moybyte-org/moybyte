@@ -290,3 +290,45 @@ def test_forty_at_once_are_one_notice(tmp_path):
         assert len(room.told()) <= 2 and room.svc() is not None
     finally:
         room.close()
+
+
+def test_an_answer_that_comes_late_ends_no_warning(room):
+    """The service was paused with the window's "take" on its queue: what it knew then is old."""
+    room.aside()
+    room.rest(1.2)
+    room.lua("(function() moybyte.service_start = function() return 1 end return 1 end)()")     # (that ends a pause)
+    frame, svc = room.frame, room.svc()
+    for _ in range(4):
+        moy_evq.charge(svc.pid, 40000, False)
+    assert moy_evq.held(svc.pid)
+
+    def paused():
+        room.drv.frame(1 / 30)
+        S.SCHED.poll()
+        time.sleep(0.004)
+    room.frame = paused
+    room.ws.home.launch_named("Moy Home")
+    room.until(lambda: room.ws.run.player is room.window and room.lua("home_now().src") == "ok")
+    room.is_(SMOKE, "on")
+    room.until(lambda: _title() == "Warning")
+    room.rest(1)
+    room.frame = frame
+    room.rest(2.5)
+    assert _title() == "Warning" and room.lines() == 1
+
+
+def test_smoke_among_other_warnings_is_named(tmp_path):
+    ids = ["binary_sensor.leak_%d" % i for i in range(3)]
+    room = Room(tmp_path, ids)
+    try:
+        room.aside()
+        room.lua("(function() moybyte.front = function() return false end return 1 end)()")
+        room.rest(1.5)
+        for id_ in ids:
+            room.is_(id_, "on")
+        room.rest(0.3)
+        room.is_(SMOKE, "on")
+        room.until(lambda: room.told())
+        assert room.told() == ["Smoke, Water: Hall and 3 more"]
+    finally:
+        room.close()

@@ -357,3 +357,25 @@ def test_the_home_says_which_room_a_thing_is_in(app):
     app.tick(until="LIST ~= nil")
     assert [app.value("BY['light.%s'].room" % x) for x in ("hall_light", "porch", "all_lights")] == ["Hallway", "Garden", "nil"]
     assert app.value("rooms_of(LIST, {})[1].name") != "nil"
+
+
+def test_a_message_whose_reading_was_cut_off_is_told_anew(run):
+    """The console cuts a service's long call off where it is: the message it had taken is gone, and the
+    line looks well."""
+    assert run.exec((CART / "line.lua").read_text(), "line.lua") is None
+    assert (e := run.exec("""OPENED, HEARD, CUT, BOX = 0, {}, true, {}
+        moybyte = { socket = { open = function()
+            OPENED = OPENED + 1
+            BOX = { '{"id":1,"type":"result","success":true}',
+                    '{"id":1,"type":"event","event":{"a":{"binary_sensor.s":{"s":"on"}}}}' }
+            return { state = function() return "open" end, send = function() return true end, close = function() end,
+                     read = function() return table.remove(BOX, 1) end }
+        end } }
+        L = HomeLine({ address = "http://h", step = function() end, moved = function() end, heard = function(e)
+            if CUT then CUT = false coroutine.yield() end
+            HEARD[#HEARD + 1] = e.state
+        end })
+        L:open({ "binary_sensor.s" })
+        for i = 1, 12 do coroutine.wrap(function() L:tick(1000) end)() end
+        __R = OPENED .. " " .. tostring(L.up) .. " " .. table.concat(HEARD, ",")""", "ask")) is None, e
+    assert run.get_global("__R") == "2 true on"

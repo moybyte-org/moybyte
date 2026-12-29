@@ -795,9 +795,18 @@ local restyled = false              -- the pages under this one are in another t
 local alone = false                 -- nothing is open over the page under them all
 local over = 0                      -- 1 while a page is open over the place
 local open_page = nil               -- which, where it is built by the room it has
+local opened = {}                   -- the pages that came over a place
 do
     local page = ui.page
     function ui.page(name, build, o)
+        if o and o.shown == "page_shown" then       -- come to, or come back to from one over it
+            o.shown = "over_" .. name
+            ui.hook(o.shown, function()
+                open_page = opened[name] and name or nil
+                fit.over()
+                if name == "warning" or name == "bell" then ui.post(name .. "_stands") end
+            end)
+        end
         return page(name, function(...)
             local place = name == "home" or name == "house" or name == "apps"
             fit.as = not place and name ~= "night" and fit.less[fit.room()] or nil
@@ -820,7 +829,7 @@ end
 
 -- A page over the place shown, and back from it.
 local function open(page)
-    over, open_page, s.roam, fit.fresh = 1, page, false, true
+    over, open_page, s.roam, fit.fresh, opened[page] = 1, page, false, true, true
     ui.push(page)
 end
 local function shut() ui.pop() end
@@ -893,7 +902,6 @@ function fit.over(page)
     end
     touched()
 end
-ui.hook("page_shown", function() fit.over() end)
 -- The page under them all, which nobody sees: Back from Apps or House comes to it on the way
 -- home, and from Home or the first setup on the way out.
 ui.hook("start_shown", function()
@@ -1666,6 +1674,7 @@ local function keep_things()
 end
 
 local signed = false                    -- the source stands on a sign-in
+local awaits = false                    -- the service's "yours" is waited for
 local function connect()
     local talker, all = prefs.get("talker"), { table.unpack(have.lamps) }
     for _, room in ipairs(have.rooms) do
@@ -1687,18 +1696,26 @@ local function connect()
     for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
     if JSON.text(call) ~= JSON.text(prefs.get("calls") or {}) then prefs.set("calls", call) end    -- the service's, short to read
     if #call > 0 then moybyte.service_start() end
-    if moybyte.send(ME, "take", callers.known()) > 0 then ui.after(1500, "line_free") else src:go() end
+    awaits = moybyte.send(ME, "take", callers.known()) > 0
+    if awaits then ui.after(1500, "line_free") else src:go() end
 end
 local passed_on = {}                    -- the warnings the service told nobody of yet
 ui.hook("line_free", function()
     ui.cancel("line_free")
+    awaits = false
     local now = passed_on
     passed_on = {}
     for _, it in ipairs(now) do heard(it) end
     if src then src:go() end
 end)
+-- (One that comes late, from a service the console had paused, is of before this window's own line
+-- opened: what that said since holds, and only where it says nothing is what was told nobody taken.)
 moybyte.on("yours", function(_, known, untold)
-    callers.knows(known)
+    if awaits then
+        callers.knows(known)
+    elseif src and src.line and src.line.up then
+        return
+    end
     passed_on = type(untold) == "table" and untold or {}
     ui.post("line_free")
 end)
@@ -2409,6 +2426,7 @@ local function chime()
     if not (s.hushed and (hour >= 22 or hour < 7)) then sfx(2) end
 end
 ui.hook("chime", chime)
+local rings = false                     -- the doorbell's page has its half minute yet
 ui.hook("bell", function()
     moybyte.at(moybyte.clock() + 1, function() end)
     chime()
@@ -2416,9 +2434,14 @@ ui.hook("bell", function()
     if over == 1 and open_page == "night" and not away then ui.pop() over = 0 end
     if away or over == 1 and open_page ~= "bell" then return moybyte.notify("Someone is at the door", s.rang) end
     ui.after(30000, "bell_over")
+    rings = true
     if over == 0 then open("bell") end
 end)
-ui.hook("bell_over", function() if over == 1 and open_page == "bell" then shut() end end)
+ui.hook("bell_over", function()
+    rings = false
+    ui.post("bell_stands")
+end)
+ui.hook("bell_stands", function() if not rings and over == 1 and open_page == "bell" then shut() end end)
 ui.action("bell_seen", "OK", function() shut() end)
 ui.hook("hushed_is", function() prefs.set("hushed", s.hushed) end)
 ui.page("bell", function()
@@ -2433,6 +2456,7 @@ ui.page("bell", function()
 end, { title = "Doorbell", shown = "page_shown" })
 
 ui.hook("warn_over", function() if over == 1 and open_page == "warning" then shut() end end)
+ui.hook("warning_stands", function() if not warns.waits() then ui.post("warn_over") end end)
 ui.action("warn_seen", "I have seen it", function()
     warns.seen()
     shut()
@@ -2512,7 +2536,9 @@ ui.hook("beat", function()
     end
     if s.timing then
         local left = ends - moybyte.clock()
-        if left <= 0 then
+        if left <= 0 and not away and over == 1 and open_page == "warning" and warns.waits() then
+            s.timer = STEPS.span(0)     -- the warning first: its page and its sound stand until somebody saw it
+        elseif left <= 0 then
             s.timing = false
             timer_key()
             homing.timer("up", "Time's up")
