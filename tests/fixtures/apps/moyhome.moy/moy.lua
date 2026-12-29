@@ -39,7 +39,13 @@ local function lid(x, y, r, t, a, b)    -- a short bow in two halves: a closed e
     return arc(x, y, r - t, m + 3, a, 3, arc(x, y, r, a, m + 3, 3)), arc(x, y, r - t, b, m - 3, 3, arc(x, y, r, m - 3, b, 3))
 end
 
-local BLACK, BODY, STEP, WHITE = 0x000000, 0x83769c, 0x7e2553, 0xfff1e8
+-- His colours: his outline, his body, the hem and the boots, his eyes, the glint on his head, his
+-- mouth and lids, his pupils and the edge of what he wears. A theme's dressing may have its own: `beam`,
+-- light from below in one flat colour; `line`, a ring round his eyes and the glint, so thick, where
+-- his body is as white as they are. `moy_until`: how many shapes there are up to the end of him.
+local SKIN = { outline = 0x000000, body = 0x83769c, hem = 0x7e2553, boots = 0x7e2553, eyes = 0xfff1e8, glint = 0xc2c3c7,
+               face = 0x000000, pupils = 0x000000, worn = 0x000000 }
+local skin, moy_until = SKIN, 0
 
 -- x: his middle, y: where his soles are, h: his height standing. How he is, all of it optional:
 -- sit; lean, in degrees; tall, 1 as drawn; bow, how far his face sinks when he bends forward; eyes
@@ -48,6 +54,7 @@ local BLACK, BODY, STEP, WHITE = 0x000000, 0x83769c, 0x7e2553, 0xfff1e8
 -- round him; lift; step, a boot raised. Answers the way from his own numbers to the picture's.
 local function moy(pen, x, y, h, is)
     local k, a, tall, bow = h / 146, (is.lean or 0) * pi / 180, is.tall or 1, is.bow or 0
+    local BLACK, BODY, WHITE, line = skin.outline, skin.body, skin.eyes, skin.line
     local ca, sa, drop, wide, lift = cos(a), sin(a), is.sit and 13 or 0, 1 / sqrt(tall), is.lift or 0
     local function T(u, v)
         local X, Y = (u - 80) * k * wide, (v + drop - 156.5) * k * tall
@@ -71,7 +78,7 @@ local function moy(pen, x, y, h, is)
                 pen:r(x + (u - 80) * k, y - lift * k + (v - up - 156.5) * k, w * k, t * k, q * k, c)
             end
             boot(f - 3.5, 127.5, 41, 29, 12.5, BLACK)
-            boot(f + 3.5, 134.5, 27, 15, 5.5, STEP)
+            boot(f + 3.5, 134.5, 27, 15, 5.5, skin.boots)
         end
     end
     -- his outline and his body: straight sides as polygons, corners as ellipses
@@ -87,33 +94,41 @@ local function moy(pen, x, y, h, is)
     P({ 11, 116, 149, 116, 127, 139, 33, 139 }, BLACK)
     R(33, 117, 22, BLACK)
     R(127, 117, 22, BLACK)
-    P({ 19, 110, 141, 110, 141, 117, 127, 131, 33, 131, 19, 117 }, STEP)
-    R(33, 117, 14, STEP)
-    R(127, 117, 14, STEP)
+    P({ 19, 110, 141, 110, 141, 117, 127, 131, 33, 131, 19, 117 }, skin.hem)
+    R(33, 117, 14, skin.hem)
+    R(127, 117, 14, skin.hem)
     shell(-4, 118, BODY)
-    local white = WHITE
-    if is.glow then
+    local white, FACE = WHITE, skin.face
+    if is.glow and skin.beam then
+        P({ 34, 82, 98, 82, 104, 118, 28, 118 }, skin.beam)
+        FACE = skin.pupils
+    elseif is.glow then
         local tint, f = table.unpack(is.glow)
         P({ 19, 72, 141, 72, 141, 118, 19, 118 }, { BODY, mix(BODY, tint, f) })
         P({ 34, 80, 98, 80, 92, 118, 40, 118 }, { mix(BODY, tint, f * .2), mix(BODY, tint, f * 1.3) })
         white = mix(WHITE, tint, f * .7)
     end
-    P(eight(28, 28, 22, 10, 5), 0xc2c3c7)
+    if line then P(eight(28 - line, 28 - line, 22 + 2 * line, 10 + 2 * line, 5 + line * .6), BLACK) end
+    P(eight(28, 28, 22, 10, 5), skin.glint)
     local eyes, lx, ly = is.eyes or "open", is.lx or 1, is.ly or 1
     local q = eyes == "half" and 10 or 0
     for _, e in ipairs({ 40, 72 }) do
+        if line then                    -- a shape in every case, so that a blink changes no count
+            if eyes == "open" or eyes == "half" then face(eight(e - line, 58 + q - line, 21 + 2 * line, 22 - q + 2 * line, 5 + line * .6), BLACK)
+            else pen:hold(1, T(82, 68)) end
+        end
         if eyes == "closed" or eyes == "happy" then
             local one, two
             if eyes == "closed" then one, two = lid(e + 10.5, 64, 10.5, 4.5, 15, 165)
             else one, two = lid(e + 10.5, 76, 11, 4.5, 195, 345) end
-            face(one, BLACK)
-            face(two, BLACK)
+            face(one, skin.face)
+            face(two, skin.face)
         elseif eyes == "blink" then
-            face(eight(e, 68, 21, 5, 2.5), BLACK)
+            face(eight(e, 68, 21, 5, 2.5), skin.face)
             pen:hold(1, T(82, 68))
         else
             face(eight(e, 58 + q, 21, 22 - q, 5), white)
-            face(eight(e + 5.5 + 4.7 * lx, 63.5 + 4.5 * ly + (q > 0 and 1 or 0), 10, q > 0 and 9 or 11, 2), BLACK)
+            face(eight(e + 5.5 + 4.7 * lx, 63.5 + 4.5 * ly + (q > 0 and 1 or 0), 10, q > 0 and 9 or 11, 2), skin.pupils)
         end
     end
     local mouth = is.mouth or "smile"
@@ -127,32 +142,32 @@ local function moy(pen, x, y, h, is)
                 at[2 * i + 1], at[2 * i + 2] = px + d / n * 3.2, py - 3.2 / n
                 at[15 - 2 * i], at[16 - 2 * i] = px - d / n * 3.2, py + 3.2 / n
             end
-            face(at, BLACK)
+            face(at, FACE)
         end
     elseif mouth == "small" then
         local one, two = lid(66, 92, 11, 5.5, 15, 165)
-        face(one, BLACK)
-        face(two, BLACK)
+        face(one, FACE)
+        face(two, FACE)
     else
-        face(eight(58, 90, 16, 19, 8), BLACK)
-        face(eight(62, 95, 8, 10, 4), STEP)
+        face(eight(58, 90, 16, 19, 8), FACE)
+        face(eight(62, 95, 8, 10, 4), skin.hem)
     end
     if is.sit then boots() end
     local function worn(points, c) P(points, c, bow * .85) end      -- it sinks with his face
     if is.scarf then                        -- once round him under his chin, a knot at the side, one end free
         local w = (is.sway or 0) * 5
-        worn({ 13, 101, 46, 106.5, 108, 106.5, 147, 101, 147, 121, 108, 129, 46, 129, 13, 121 }, BLACK)
+        worn({ 13, 101, 46, 106.5, 108, 106.5, 147, 101, 147, 121, 108, 129, 46, 129, 13, 121 }, skin.worn)
         worn({ 18, 105.5, 46, 110.5, 108, 110.5, 142, 105.5, 142, 118, 108, 125, 46, 125, 18, 118 }, 0xd2553f)
         worn({ 18, 108, 46, 113, 108, 113, 142, 108, 142, 111, 108, 116.5, 46, 116.5, 18, 111 }, 0xf5d3a6)
         worn({ 18, 114, 46, 119.8, 108, 119.8, 142, 114, 142, 116, 108, 122.3, 46, 122.3, 18, 116 }, 0xa83c30)
-        worn({ 99, 118, 119, 118, 126 + w, 149, 120 + w, 153, 106 + w, 153, 102 + w, 149 }, BLACK)
+        worn({ 99, 118, 119, 118, 126 + w, 149, 120 + w, 153, 106 + w, 153, 102 + w, 149 }, skin.worn)
         worn({ 103, 120, 115.5, 120, 121.5 + w, 149, 106.5 + w, 149 }, 0xd2553f)
         worn({ 105 + w * .7, 138, 119 + w * .7, 137.5, 120 + w * .8, 141.5, 105.6 + w * .8, 142 }, 0xf5d3a6)
-        R(108, 116 + bow * .85, 12.5, BLACK)
+        R(108, 116 + bow * .85, 12.5, skin.worn)
         R(108, 116 + bow * .85, 8.7, 0xe0674e)
     end
     if is.rug then                          -- closed before him with a fold
-        for _, s in ipairs({ { 0, BLACK }, { 4, 0xc9705c } }) do
+        for _, s in ipairs({ { 0, skin.worn }, { 4, 0xc9705c } }) do
             local e, c = s[1], s[2]
             worn({ 14 + e, 100 + e, 46, 107 + e, 106, 107 + e, 146 - e, 100 + e, 154 - e, 113 + e * .4, 154 - e, 136, 6 + e, 136, 6 + e, 113 + e * .4 }, c)
             worn({ 6 + e, 134, 154 - e, 134, 134, 154 - e, 26, 154 - e }, c)
@@ -163,6 +178,7 @@ local function moy(pen, x, y, h, is)
         worn({ 10, 129, 46, 135, 106, 135, 150, 129, 150, 133, 106, 139, 46, 139, 10, 133 }, 0xe6a98a)
         worn({ 103, 111, 108, 111, 119, 150, 114, 150 }, 0x9c4f42)
     end
+    moy_until = pen:count()
     return T
 end
 
@@ -192,13 +208,15 @@ local function mug(pen, g, T, n, x, y, sip)
     pen:e(x, top + .8 * q, 12.5 * q, 3 * q, g.L(0x8a4b32, x, y))
 end
 
+local QUILT = { top = 0x5b55a4, edge = 0x837cc9, folds = 0x48428a }
 -- Propped on his pillow, under the blanket, breathing.
 function ACTS.sleep(pen, g, n)
     local k, m = g.k, g.P.m
     local a, e, t = table.unpack(g.P.bed)
     local b = sin(n // 4 / 3 * pi) * .5 + .5
     local T = moy(pen, a + 78 * k, t + 26 * k, m, { sit = true, lean = -12, eyes = "closed", mouth = "small", bare = true, tall = .985 + b * .02 })
-    local c, lift, low = 0x5b55a4, b * 2.4 * k, t + 32 * k
+    local quilt = g.D and g.D.quilt or QUILT
+    local c, lift, low = quilt.top, b * 2.4 * k, t + 32 * k
     local px, py = T(6, 116)
     local qx, qy = T(74, 108)
     local rx, ry = T(154, 106)
@@ -224,11 +242,11 @@ function ACTS.sleep(pen, g, n)
         pen:p(at, c)
     end
     for _, p in ipairs(edge) do p[2] = p[2] + 5 * k end
-    pen:way(edge, 13 * k, 13 * k, 0x837cc9, 1, 2)
+    pen:way(edge, 13 * k, 13 * k, quilt.edge, 1, 2)
     if g.small then return end
     for _, f in ipairs({ { rx + 24 * z, t - 18 * k, 6 }, { rx + 80 * z, t - 12 * k, -5 }, { qx - 4 * k, qy + 18 * k, -5 } }) do
         local X, Y, d = f[1], f[2], f[3] * k
-        pen:way({ { X, Y }, { X + d, (Y + t + 28 * k) / 2 }, { X - d * .4, t + 28 * k } }, 3 * k, 1.5 * k, 0x48428a, 1, 1)
+        pen:way({ { X, Y }, { X + d, (Y + t + 28 * k) / 2 }, { X - d * .4, t + 28 * k } }, 3 * k, 1.5 * k, quilt.folds, 1, 1)
     end
 end
 
@@ -247,6 +265,10 @@ function ACTS.mug(pen, g, n, eyes, act)
 end
 ACTS.watch, ACTS.snow = ACTS.mug, ACTS.mug
 
+-- The can: its handle, spout, rose and body, and a band on it.
+local CAN = { { 3, -15, 9, -33, 31, -33, 37, -15, 31, -15, 27, -27, 13, -27, 9, -15 }, { 36, 2, 68, -26, 73, -22, 40, 16 },
+              { 64, -31, 80, -20, 75, -14, 62, -25 }, { 0, -17, 40, -17, 44, 22, -4, 22 }, { 0, -17, 40, -17, 41, -10, -1, -10 } }
+local CAN_IN = { C.VIOLET2, C.VIOLET, 0x8f84f0, C.VIOLET, 0x8f84f0 }
 -- The can stands on a stool by the plant; he leans against it and it tips.
 function ACTS.water(pen, g, n, eyes)
     local u, c, x, y = g.P.m / 146, n % 40, table.unpack(g.P.can)
@@ -268,11 +290,7 @@ function ACTS.water(pen, g, n, eyes)
         for i = 1, #points, 2 do at[i], at[i + 1] = R(points[i], points[i + 1]) end
         pen:p(at, L(c0))
     end
-    P({ 3, -15, 9, -33, 31, -33, 37, -15, 31, -15, 27, -27, 13, -27, 9, -15 }, C.VIOLET2)
-    P({ 36, 2, 68, -26, 73, -22, 40, 16 }, C.VIOLET)
-    P({ 64, -31, 80, -20, 75, -14, 62, -25 }, 0x8f84f0)
-    P({ 0, -17, 40, -17, 44, 22, -4, 22 }, C.VIOLET)
-    P({ 0, -17, 40, -17, 41, -10, -1, -10 }, 0x8f84f0)
+    for i, part in ipairs(g.D and g.D.can or CAN) do P(part, CAN_IN[i]) end
     pen:hold(5, px + 60 * u, py, pour and function()
         local sx, sy = R(77, -16)
         local ey = g.P.plant[2] - 48 * g.P.plant[3]
@@ -298,6 +316,7 @@ do
         for j = 0, n - 1 do LINE[#LINE + 1] = { x + (dx - x) * j / n, y + (dy - y) * j / n } end
     end
 end
+local MOUTH = { 68, 100 }
 -- He sits behind his desk, or a low table of his own; the sheet lies before him and is his way up,
 -- the pencil is in his mouth.
 function ACTS.draw(pen, g, n, eyes)
@@ -344,7 +363,7 @@ function ACTS.draw(pen, g, n, eyes)
     pen:hold(1, cx, cy, e >= SUN_FROM and function() P({ table.unpack(HILL, 1, 16) }, 0xa9dcc4) end)
     pen:hold(6, cx, cy, function() stroke(0, min(e, SUN_FROM), 10, C.VIOLET) end)
     pen:hold(3, cx, cy, e > SUN_FROM + 3 and function() stroke(SUN_FROM + 3, e, 8, C.CORAL) end)
-    local hx, hy = T(68, 100)                       -- the pencil, up to his mouth, or laid down
+    local hx, hy = T(table.unpack(g.D and g.D.pencil or MOUTH))      -- the pencil, up to his mouth, or laid down
     if done then hx, hy = px + 30 * u, py - 12 * u end
     local l = sqrt((hx - px) ^ 2 + (hy - py) ^ 2)
     local ux, uy, long = (hx - px) / l, (hy - py) / l, l + (done and 12 or 3) * u
@@ -495,5 +514,9 @@ function MOY.draw(pen, o, g)
     local n = o.step
     local blink = n % 37 == 5 or n % 37 == 21 and n % 3 == 0
     local function eyes(e) return blink and (e or "open") == "open" and "blink" or e or "open" end
+    skin = g.skin or SKIN
+    local ink = g.D and g.D.line
+    if ink then pen:hold_back() end
     ACTS[o.act](pen, g, n, eyes, o.act)
+    if ink then DRESS.lined(pen, g, o.act, moy_until) end
 end

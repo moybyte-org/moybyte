@@ -37,7 +37,7 @@ local KINDS = {
 }
 local WET = { rain = true, pour = true, storm = true }
 local QUICK = { rain = true, pour = true, storm = true, snow = true, wind = true }
-local WHITE = 0xffffff
+local WHITE, LIGHTNING = 0xffffff, 0xfdf6d0
 
 WEATHER = { kinds = KINDS, wet = WET, quick = QUICK }
 function WEATHER.of(word) return OF[word or ""] or "clear" end
@@ -259,15 +259,14 @@ local function rain(pen, o, g, big)
     end
     if o.sky == "storm" then
         local f = g.flash
-        pen:p(from(x + w * (n % 88 < 44 and .3 or .62), y, h / 214, BOLT), 0xfdf6d0,
+        pen:p(from(x + w * (n % 88 < 44 and .3 or .62), y, h / 214, BOLT), LIGHTNING,
               f <= .4 and 0 or (f > .5 or o.act == "sleep") and .95 or .4)
     end
 end
 
-function WEATHER.draw(pen, o, g)
+local function open_sky(pen, o, g, big)
     local x, y, w, h = table.unpack(g.P.win)
-    local k, hr, n, sky, night = g.k, g.h, o.slow, o.sky, g.night
-    local hz, big, wet = y + h * .7, max(k, .55), WET[sky]
+    local hr, n, sky, night = g.h, o.slow, o.sky, g.night
     local open = not KINDS[sky].wall                    -- stars, the sun and the moon are seen
     pen:r(x, y, w, h, 0, { g.top, g.low })
     if night and open and (hr < 5.8 or hr > 20) then
@@ -290,11 +289,27 @@ function WEATHER.draw(pen, o, g)
         if moon then pen:c(sx - r * .42, sy - r * .2, r * .93, mix(g.top, g.low, (sy - y) / h)) end
     end
     clouds(pen, o, g, sx, sy)
-    if not wet and sky ~= "fog" then sea(pen, o, g, hz) end
-    town(pen, o, g)
-    tree(pen, o, g)
+end
+
+-- A theme's dressing (dress.lua) has its own town, and one in ink its own sky; what falls and flies
+-- before them is the same, in ink a shape seen or not.
+function WEATHER.draw(pen, o, g)
+    local sky, big, D = o.sky, max(g.k, .55), g.D
+    pen.square = D and not D.line
+    if D and D.line then DRESS.sky(pen, o, g) else open_sky(pen, o, g, big) end
+    if D then DRESS.town(pen, o, g)
+    else
+        if not WET[sky] and sky ~= "fog" then sea(pen, o, g, g.P.win[2] + g.P.win[4] * .7) end
+        town(pen, o, g)
+        tree(pen, o, g)
+    end
+    if D and D.line then
+        if sky == "fog" then return DRESS.fog(pen, o, g) end
+        pen.paint = function(kind, c, a) return c == LIGHTNING and g.shine or g.pen, a > .35 and kind ~= "r" and 1 or 0 end
+    end
     if sky == "wind" then leaves(pen, o, g, big)
     elseif sky == "fog" then fog(pen, o, g)
     elseif sky == "snow" then snow(pen, o, g, big)
-    elseif wet then rain(pen, o, g, big) end
+    elseif WET[sky] then rain(pen, o, g, big) end
+    pen.square, pen.paint = nil, nil
 end

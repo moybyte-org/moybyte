@@ -11,10 +11,13 @@
 --                    p(points, c, a)                 a polygon of 3 to 8, x and y in turn
 --                    line, way, leaf, cloud          made of polygons and pies
 --                    hold(n, x, y, f)                f's shapes and unseen ones at (x, y): n in all
---                  a colour is a number, or two of them, the upper and the lower; `a` how solid
+--                  a colour is a number, or two of them, the upper and the lower, and a third where
+--                  the one goes over into the other at once, 0 to 1; `a` how solid. `square`: its
+--                  ellipses and clouds are bricks
+--   PEN.leaf(x, y, ang, long, wide, bend) -> a leaf's points
 --   PEN.mix(a, b, t), PEN.clamp(v, lo, hi), PEN.dice(seed)
 
-local floor, sin, cos, sqrt, pack = math.floor, math.sin, math.cos, math.sqrt, string.pack
+local floor, min, sin, cos, sqrt, pack = math.floor, math.min, math.sin, math.cos, math.sqrt, string.pack
 
 PEN = {}
 local function clamp(v, lo, hi) return v < lo and lo or v > hi and hi or v end
@@ -52,15 +55,16 @@ for n = 0, 16 do
     TWO[n] = "<BBBBBBi2BBBi2BBB" .. ("i2"):rep(n)
 end
 
--- `at`: whole thousandths.
-local function record(kind, alpha, up, lo, at)
+-- `at`: whole thousandths. `step`: where the upper colour goes over into the lower at once, 0 to 1.
+local function record(kind, alpha, up, lo, at, step)
     local n = #at
     alpha = floor(alpha * 255)
     if up == lo then
         return pack(ONE[n], kind, 0, 0, alpha, 1, n, 0, up >> 16, up >> 8 & 255, up & 255, table.unpack(at))
     end
-    return pack(TWO[n], kind, 3, 0, alpha, 2, n, 0, up >> 16, up >> 8 & 255, up & 255,
-                1000, lo >> 16, lo >> 8 & 255, lo & 255, table.unpack(at))
+    step = step and floor(step * 1000)
+    return pack(TWO[n], kind, 3, 0, alpha, 2, n, step or 0, up >> 16, up >> 8 & 255, up & 255,
+                step or 1000, lo >> 16, lo >> 8 & 255, lo & 255, table.unpack(at))
 end
 
 function PEN.shape(kind, alpha, up, lo, numbers)
@@ -76,24 +80,45 @@ local Pen = {}
 Pen.__index = Pen
 function PEN.new(w, h) return setmetatable({ kx = 1000 / w, ky = 1000 / h }, Pen) end
 
-local function put(pen, kind, c, a, at)
-    for i = 1, #at do at[i] = floor(clamp(at[i], -2000, 3000) + 0.5) end
-    local up, lo = c, c
-    if type(c) == "table" then up, lo = c[1], c[2] end
-    pen[#pen + 1] = record(kind, a or 1, up, lo, at)
+-- Shape `kind`, its numbers in the surface's units. While the pen holds, it only keeps them (`let`
+-- gives them back and it writes again); `paint`, where it has one, says another colour for each.
+local CODE = { r = 4, c = 2, e = 3, pie = 5, p = 7 }
+local DOWN = { r = { false, true, false, true, true }, c = { false, true, true }, e = { false, true, false, true }, pie = { false, true, true } }
+function Pen:put(kind, c, a, at)
+    a = a or 1
+    if self.held then
+        self.held[#self.held + 1] = { kind = kind, c = c, a = a, at = at }
+        return
+    end
+    if self.paint then c, a = self.paint(kind, c, a) end
+    local kx, ky, down = self.kx, self.ky, DOWN[kind]
+    for i, v in ipairs(at) do
+        if kind ~= "pie" or i < 4 then
+            local across = not down and i % 2 == 1 or down and not down[i]
+            v = v * (across and kx or ky)
+        end
+        at[i] = floor(clamp(v, -2000, 3000) + 0.5)
+    end
+    local up, lo, step = c, c, nil
+    if type(c) == "table" then up, lo, step = c[1], c[2], c[3] end
+    self[#self + 1] = record(CODE[kind], a, up, lo, at, step)
 end
-function Pen:r(x, y, w, h, q, c, a)
-    local kx, ky = self.kx, self.ky
-    put(self, 4, c, a, { x * kx, y * ky, w * kx, h * ky, q * ky })
+function Pen:hold_back() self.held = {} end
+function Pen:let()
+    local held = self.held
+    self.held = nil
+    return held
 end
-function Pen:c(x, y, r, c, a) put(self, 2, c, a, { x * self.kx, y * self.ky, r * self.ky }) end
-function Pen:e(x, y, rx, ry, c, a) put(self, 3, c, a, { x * self.kx, y * self.ky, rx * self.kx, ry * self.ky }) end
-function Pen:pie(x, y, r, from, to, c, a) put(self, 5, c, a, { x * self.kx, y * self.ky, r * self.ky, from, to }) end
-function Pen:p(points, c, a)
-    local kx, ky, at = self.kx, self.ky, {}
-    for i = 1, #points, 2 do at[i], at[i + 1] = points[i] * kx, points[i + 1] * ky end
-    put(self, 7, c, a, at)
+function Pen:count() return self.held and #self.held or #self end
+
+function Pen:r(x, y, w, h, q, c, a) self:put("r", c, a, { x, y, w, h, q }) end
+function Pen:c(x, y, r, c, a) self:put("c", c, a, { x, y, r }) end
+function Pen:e(x, y, rx, ry, c, a)
+    if self.square then return self:put("r", c, a, { x - rx * .9, y - ry * .9, rx * 1.8, ry * 1.8, min(rx, ry) * .3 }) end
+    self:put("e", c, a, { x, y, rx, ry })
 end
+function Pen:pie(x, y, r, from, to, c, a) self:put("pie", c, a, { x, y, r, from, to }) end
+function Pen:p(points, c, a) self:put("p", c, a, table.move(points, 1, #points, 1, {})) end
 
 function Pen:line(x0, y0, x1, y1, w, c, a)
     local l = sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
@@ -104,7 +129,7 @@ end
 
 -- A leaf that grows from (x, y) at `ang`, `len` long, and bends.
 local ALONG = { 0, .2, .5, .8, 1 }
-function Pen:leaf(x, y, ang, len, wide, c, bend)
+function PEN.leaf(x, y, ang, len, wide, bend)
     local at = {}
     for i, t in ipairs(ALONG) do
         local a = ang + bend * t
@@ -113,8 +138,9 @@ function Pen:leaf(x, y, ang, len, wide, c, bend)
         at[2 * i - 1], at[2 * i] = cx - sin(a) * o, cy + cos(a) * o
         if o > 0 then at[19 - 2 * i], at[20 - 2 * i] = cx + sin(a) * o, cy - cos(a) * o end
     end
-    self:p(at, c)
+    return at
 end
+function Pen:leaf(x, y, ang, len, wide, c, bend) self:p(PEN.leaf(x, y, ang, len, wide, bend), c) end
 
 -- A band through `p`, points { x, y }, from w0 to w1 wide, `n` straight pieces between two of them;
 -- `a` may name how solid each three pieces are.
@@ -151,6 +177,14 @@ function Pen:way(p, w0, w1, c, a, n)
 end
 
 function Pen:cloud(x, y, k, c, foot)
+    if self.square then                         -- of bricks: two rows, their studs, a darker foot
+        self:r(x - 74 * k, y - 20 * k, 148 * k, 20 * k, 3 * k, { c, foot, .8 })
+        self:r(x - 46 * k, y - 42 * k, 84 * k, 24 * k, 3 * k, c)
+        for _, at in ipairs({ { -66, -26 }, { 46, -26 }, { -34, -48 }, { 8, -48 } }) do
+            self:r(x + at[1] * k, y + at[2] * k, 20 * k, 9 * k, 2 * k, c)
+        end
+        return
+    end
     self:pie(x - 58 * k, y, 24 * k, 180, 360, { c, foot })
     self:pie(x - 16 * k, y, 42 * k, 180, 360, { c, foot })
     self:pie(x + 34 * k, y, 32 * k, 180, 360, { c, foot })
@@ -159,9 +193,9 @@ function Pen:cloud(x, y, k, c, foot)
 end
 
 function Pen:hold(n, x, y, f)
-    local want = #self + n
+    local want = self:count() + n
     if f then f() end
-    while #self < want do self:c(x, y, 0, 0, 0) end
+    while self:count() < want do self:c(x, y, 0, 0, 0) end
 end
 
 -- Its shapes as one text, and the pen empty again.
