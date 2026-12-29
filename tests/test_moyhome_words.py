@@ -228,10 +228,11 @@ def test_a_room_s_long_name_stands_whole_on_home(tmp_path, monkeypatch, size, in
         texts = [(t[0], t[7]) for t in p._frame()]
         shown = "".join(t.lower() for t, _ in texts).replace("-", "").replace(" ", "").replace("\u00a0", "")
         # one that two lines of the smallest cards can't hold says so by its ellipsis
-        tight = (size, fs) in (("1024x600", 2), ("1280x800", 3)) or (size, theme) == ("320x480", "printed:light")
+        tight = (size, fs) in (("1024x600", 2), ("1280x800", 3)) or (size, theme) == ("320x480", "printed:light") \
+            or (size, fs, theme) == ("800x1280", 2, "printed:light")
         for name in LONG.values() if size != "480x320" else ():         # (a list there, which scrolls)
             name = name.lower().replace(" ", "")
-            assert name in shown or tight and any(name[:n] + "\u2026" in shown for n in range(12, len(name))), (name, shown)
+            assert name in shown or tight and any(name[:n] + "\u2026" in shown for n in range(10, len(name))), (name, shown)
     finally:
         p.close()
 

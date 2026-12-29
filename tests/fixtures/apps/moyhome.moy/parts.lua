@@ -100,23 +100,27 @@ PARTS.weather = {
     end,
 }
 
--- How wide `text` is as a caption at 1x, at least in every theme, as wide as a toolkit's page needs
--- it to break a name itself; a look that writes its words loud writes them in capitals.
+-- How wide `text` is as a caption at 1x, in the widest of the themes' faces: a page has to break a
+-- name itself. A look that writes its words loud writes them in capitals.
+local WIDE = {}
+for wide, of in pairs({ [4] = "ijl .", [5] = "r", [6] = "ftI-", [7] = "achknsuvxyzFJL\u{a0}", [9] = "ACDGHKNTUVXY",
+                        [10] = "wOQ", [11] = "mM", [12] = "W" }) do
+    for ch in of:gmatch("[^\x80-\xBF][\x80-\xBF]*") do WIDE[ch] = wide end
+end
 local function caption_wide(text, look)
     local wide = 0
-    for ch in text:gmatch("[^\x80-\xBF]") do
-        wide = wide + (ch:find(look.loud and "[iI .'-]" or "[iIljtfr .'-]") and 4 or not look.loud and ch:find("[A-Zmw\xC3]") and 9.5 or look.loud and 9 or 8.2)
-    end
+    for ch in (look.loud and text:upper() or text):gmatch("[^\x80-\xBF][\x80-\xBF]*") do wide = wide + (WIDE[ch] or 8) end
     return STEP == 2 and wide * 1.25 or wide        -- a desk's caption is a size larger
 end
 
 -- A name in two lines of `w`, for where one hasn't the room for it: at a space, before the word a
--- compound ends on ("Kinderbade-", "zimmer"), before a syllable, else where the line ends. A space
--- stands for the end.
+-- compound ends on ("Kinderbade-", "zimmer"), at the end of a syllable, a vowel's first, else where
+-- the line ends, but never inside a sound of two or three letters. A space stands for the end.
 local ENDS = { "zimmer", "raum", "k\u{fc}che", "kammer", "keller", "boden", "garten", "terrasse", "stube", "halle",
                "diele", "flur", "bad", "room" }
+local SOUNDS = { sc = true, ch = true, ck = true, ph = true, th = true, qu = true }
 local function in_two(name, w, look)
-    local function fits(text) return caption_wide(text, look) <= w end
+    local function fits(text) return caption_wide(text, look) <= w + STEP end        -- (the table rounds up)
     if fits(name) then return name end
     if name:find(" ", 1, true) then
         local whole = true
@@ -127,16 +131,19 @@ local function in_two(name, w, look)
         local head = name:sub(1, -#e - 1) .. "-"
         if #name > #e + 2 and name:sub(-#e):lower() == e and fits(head) then return head .. " " .. e end
     end
-    local at, syllable = 0, 0
+    local at, best = 0, 0
     for from in name:gmatch("()[^\x80-\xBF]") do
-        if from > 3 and fits(name:sub(1, from - 1) .. "-") then
-            at = from
-            local rest = name:sub(from):lower()
-            if (rest:find("^[bcdfghjklmnpqrstvwxz][aeiouy\xC3]") and not name:sub(from - 1):lower():find("^[cps]h") or rest:find("^sch"))
-                and fits(name:sub(from)) then syllable = from end
+        local before, rest = name:sub(1, from - 1):lower(), name:sub(from):lower()
+        local pair = before:sub(-1) .. rest:sub(1, 1)
+        if from > 3 and fits(name:sub(1, from - 1) .. "-") and not SOUNDS[pair] then
+            local good, sch = 0, rest:find("^sch")
+            if sch or rest:find("^[bcdfghjklmnpqrstvwxz][aeiouy\xC3]") then
+                good = (sch or before:find("[aeiouy]$") or before:find("\xC3[\xA4\xB6\xBC]$")) and 2 or 1
+                if fits(name:sub(from)) then good = good + 2 end
+            end
+            if good >= best then at, best = from, good end
         end
     end
-    if syllable > 0 then at = syllable end
     if at > 0 and not fits(name:sub(at)) then           -- more than two lines hold: what is left out is said
         repeat name = name:sub(1, #name:match("^(.*)[^\x80-\xBF]")) until #name <= at or fits(name:sub(at) .. "...")
         name = name .. "\u{2026}"

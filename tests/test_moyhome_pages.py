@@ -57,6 +57,18 @@ class Hand(App):
                 return
         raise AssertionError(self.where())
 
+    def tap_open(self, x, y):
+        """A tap that must open a page over the place: made again where it came while the place
+        was still sliding in, which a loaded PC draws out."""
+        for _ in range(4):
+            self.tap(x, y)
+            t = time.time()
+            while time.time() - t < 1:
+                if self.where()[1] == 1:
+                    return
+                self.frames()
+        raise AssertionError(self.where())
+
     def until(self, want, most=8.0):
         t = time.time()
         while time.time() - t < most:
@@ -93,10 +105,10 @@ def test_the_three_places_lie_in_a_row(hand):
 
 
 def _recipe(hand, step):
-    hand.tap(*ASK)
+    hand.tap_open(*ASK)
     assert hand.where() == ("home", 1, "ask")
     hand.tap(200, 264)                          # the first example, "A recipe for pancakes"
-    assert hand.where()[2] == "wait"
+    assert "pancakes" in hand.value("home_now().shown.asked")       # (a loaded PC may have its answer already)
     hand.until(lambda w: w[2] == "ask")
     hand.frames(10)
     for _ in range(step - 1):
