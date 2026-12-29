@@ -78,6 +78,7 @@ def live_exe(tmp_path_factory):
 def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
         live_exe, tmp_path, monkeypatch):
     import test_live_link as L
+    import test_web_live_e2e as V
     import test_web_term_e2e as W
     air = L.Air()
     monkeypatch.setenv("MOY_AIR", str(air.port))
@@ -87,12 +88,16 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
     server, base = W._serve(tmp_path, host.port)
     query = "?dev=1&desktop=1"
     got = {}
+    # each page is read before the other takes the board from it
+    cue = web_e2e.Host(cors=True)
+    V._on_cue(cue, lambda: cue.files.update({"/read": b"1"}), 600)
 
     def first():
         steps = [W._asks("p => p.shown === 'flex'"), W._password(PASSWORD),
                  {"waitFor": HELD % 1, "timeout": 30000}, _card("A_LIVE"), {"shot": "live"},
                  _taken(120000), _card("A_TAKEN"),
                  {"wait": 3000}, _card("A_STILL"),
+                 {"waitFor": "fetch('%s/read').then(r => r.ok, () => false)" % cue.base, "timeout": 60000},
                  {"js": "(document.getElementById('pinb').click(), 'clicked')"},
                  _shut(), {"waitFor": HELD % 2, "timeout": 30000}, _card("A_BACK")]
         got["a"] = web_e2e.run(tmp_path, "first", query, steps, base, tmp_path / "pa",
@@ -106,7 +111,7 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
         _shot(tmp_path / "shots_first" / "live.png", t)
         steps = [W._asks("p => p.shown === 'flex'"), W._password("wrong horse"),
                  W._asks("p => p.said.includes('did not work')"), W._password(PASSWORD),
-                 {"waitFor": HELD % 1, "timeout": 30000}, _card("B_LIVE"),
+                 {"waitFor": HELD % 1, "timeout": 30000}, _card("B_LIVE"), V._cue(cue),
                  _taken(120000), _card("B_TAKEN"), {"wait": 3000}, _card("B_STILL")]
         out, js = web_e2e.run(tmp_path, "second", query, steps, base, tmp_path / "pb",
                               boot_ms=30000)
@@ -132,6 +137,7 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
         server.terminate()
         host.end()
         air.close()
+        cue.stop()
         shutil.rmtree(root, ignore_errors=True)
 
 
