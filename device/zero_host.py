@@ -1558,7 +1558,7 @@ SERVICE_MODULES = ("zero_svc", "app_keys")
 # but its first import takes a slot of sys.modules, and that table grows by
 # a block made wherever the heap then stands.
 BUILT_IN = ("binascii", "deflate", "esp32", "gc", "hashlib", "io", "json", "machine",
-            "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles",
+            "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles", "struct",
             "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log",
             "moy_code")
 GC_STEP = 2048
@@ -1568,7 +1568,8 @@ def lasting():
     """Rule 1's modules and the kernel's own late blocks, those this build
     has: LASTING imported (SERVICE_MODULES aside: make_services'), and the
     release keys decoded (the kernel decodes them at the first signature it
-    checks, and keeps them)."""
+    checks, and keeps them). And sys.modules with room for the modules a
+    backup loads and drops (Backup.MODULES), so that it never grows for them."""
     for name in LASTING + BUILT_IN:
         if name in SERVICE_MODULES:
             continue
@@ -1576,6 +1577,11 @@ def lasting():
             __import__(name)
         except ImportError:
             pass
+    for name in Backup.MODULES:
+        sys.modules.setdefault(name, None)
+    for name in Backup.MODULES:
+        if sys.modules[name] is None:
+            del sys.modules[name]
     keys = getattr(moy_net, "ota_keys", None)
     if keys is not None:
         keys()

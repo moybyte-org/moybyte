@@ -159,13 +159,16 @@ NOT_ON_A_ZERO = {
 @pytest.mark.parametrize("board", ["esp32c3_zero", "seeed_xiao_esp32s3_zero"])
 def test_every_built_in_a_request_can_import_is_imported_at_the_start(board):
     """A built-in's first import grows sys.modules where the heap then
-    stands: each one a staged module imports inside a function is in
-    BUILT_IN, or in NOT_ON_A_ZERO with why."""
+    stands: each one a staged module imports inside a function, or as it loads
+    where a request loads it (zero_host.Backup.MODULES), is in BUILT_IN, or in
+    NOT_ON_A_ZERO with why."""
     staged = board_config.staged_modules(ROOT / "firmware" / board, ROOT)
     mods = {n[:-3] for n in staged}
     late = set()
     for name in staged:
         late |= _imports(_source(name))[1]
+    for name in zero_host.Backup.MODULES:
+        late |= _imports(_source(name + ".py"))[0]
     unknown = sorted(late - mods - set(zero_host.BUILT_IN) - set(NOT_ON_A_ZERO))
     assert unknown == [], (
         "%s: %s imported inside a function of a staged module: add it to "

@@ -2697,7 +2697,7 @@ def test_a_page_keeps_the_board_s_backup_and_no_secret_travels(zero, mirror, ssh
             assert rc == 0, err
         out = _browse(zero, zero.url, _backup_open(zero) + [
             {"key": "Enter"}, {"waitFor": BACKUP_PAGE % "p.view == 'ask' || p.said", "timeout": 60000},
-            {"page": "many"}, BACKUP_SAYS], tmp_path / "many")
+            {"page": "many"}, BACKUP_SAYS, {"key": "Escape"}, {"wait": 2000}], tmp_path / "many")
         said = _tagged(out, "BACKUP")
         print("%s: 320 files more: %s" % (zero.name, said))
         if zero.name == "c3_zero":
