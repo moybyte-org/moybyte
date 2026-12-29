@@ -276,13 +276,12 @@ class WindowOverlays:
     def _pop_washed_drop(self):
         """The scrim a closing popover stood on went with a whole repaint:
         the snapshot under the card holds that scrim, so no buffer gets it
-        back. The whole frame and the copies of it after bring the rect."""
+        back. The whole frame and the copies of it after bring the rect. The
+        slot stays owed, so those frames still pay the marks the popover
+        changed (`_pop_restore`)."""
         for i in range(2):
-            s = self._pop_slots[i]
             if i != self._pop_cur:
-                s[1] = None
-                s[2] = 0
-                s[3] = False
+                self._pop_slots[i][3] = False
 
     def _pop_reset(self):
         """Drop every overlay's snapshot and debt: what one put in a buffer

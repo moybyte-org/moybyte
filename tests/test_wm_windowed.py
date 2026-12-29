@@ -4729,6 +4729,7 @@ def test_the_system_menu_leaves_no_shade_beside_a_run_in_a_window(tmp_path, titl
         ws.toggle_sysmenu()
         ring.settle(drv)
         assert left() == was
+        assert not ws.wm._pop_live() and not ws.wm.popover_owed()    # its marks paid too
 
 
 def _bbox(px, w):
