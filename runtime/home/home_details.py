@@ -22,6 +22,7 @@ edge hands them on, up to the bar (the shell's, as any page's edge) and down
 to the shelf.
 """
 
+import cart_uses as _uses
 import ui_draw as _ui_draw
 from home_grid import button_kind, day_words, PSEUDO_TILE_TYPES, _VERB_HINT, CHANGES
 from widgets import rect_in as _in   # one hit-test
@@ -255,7 +256,8 @@ class HomeDetails:
         i = g.nearest()
         it = g.items[i]
         verbs = self._desk_verbs()
-        key = (it, g.tab, tuple(verbs), dk[5][0], dk[7], g.played(it), g.today(), dk[0][2], i)
+        key = (it, g.tab, tuple(verbs), dk[5][0], dk[7], g.played(it), g.today(), dk[0][2], i,
+               _uses.in_use(ws, it))
         if key != self._dkey:
             self._dkey = key
             self._dput = (it, verbs, dk, i)
@@ -307,12 +309,14 @@ class HomeDetails:
         for k in range(home_ui.FACTS):
             setattr(s, home_ui.FACT_KEYS[k], facts[k][0] if k < len(facts) else "")
             setattr(s, home_ui.FACT_VALUES[k], facts[k][1] if k < len(facts) else "")
+        on = self._dkey[-1]
         for k in range(home_ui.BUTTONS):
             v = verbs[k] if k < len(verbs) else None
             setattr(s, home_ui.SHOWN[k], v is not None)
             if v is not None:
-                setattr(s, home_ui.LABELS[k], _VERB_HINT[v][1])
-                setattr(s, home_ui.ICONS[k], "play" if v in _PLAYS else "")
+                used = v == "window" and on is not None
+                setattr(s, home_ui.LABELS[k], _VERB_HINT[v][1] if not used else _uses.WORD_ON if on else _uses.WORD)
+                setattr(s, home_ui.ICONS[k], "wallpaper" if used else "play" if v in _PLAYS else "")
                 setattr(s, home_ui.KINDS[k], button_kind(k, v))
 
     def details_press(self, k):

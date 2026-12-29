@@ -497,6 +497,7 @@ class App(AppLayer):
         self.engine = eng(S.decl_of(S.module_of(build)), build, ctx.ui, ctx.surface, ctx.damage,
                           getattr(ctx, "files", None), gen=not eng.PLACED, env=ctx)
         self.landed = 0         # the pictures that landed (a window behind draws again at a new one)
+        self._drawn_in = None      # the colours last drawn in: a dict made anew with each look
 
     @property
     def desk(self):
@@ -529,6 +530,9 @@ class App(AppLayer):
         cs = max(fs, self._surf.chrome_scale() or fs)
         return content_of(cv.w, cv.h, 0 if win else bar_rows(cs))
 
+    def look_moved(self):
+        """Another theme or wallpaper than the last frame's, before the page's pass."""
+
     def draw(self, dt):
         cv = self._surf.canvas()
         th = self._theme.colors()
@@ -537,6 +541,10 @@ class App(AppLayer):
         content = self.content(cv, win)
         ground_round(cv, content, th["panel"])
         self.engine.hosted(dt, cv, th, content, desk)
+        if th is not self._drawn_in:
+            was, self._drawn_in = self._drawn_in, th
+            if was is not None:
+                self.look_moved()
         self.engine._ui.begin(cv, th, content, desk, win)
         self.engine.paint(dt, cv, th, content, desk)
 

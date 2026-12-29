@@ -447,7 +447,7 @@ def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
     assert levels.pop("moybyte.moybyte_island.moy") == 7
     assert levels.pop("moybyte.harpoon_pop.moy") == 24
     assert {levels.pop("moybyte.%s.moy" % n) for n in ("emerald_gorge", "firefly_meadow", "harbour_town",
-                                                          "hour_town")} == {30}
+                                                          "the_hour_town")} == {30}
     world = {d for d, n in levels.items() if n == 21}
     assert world >= {"moybyte.star_catcher.moy", "moybyte.coin_quest.moy", "moybyte.moys_jump.moy"}
     assert {n for d, n in levels.items() if d not in world} == {1}, levels

@@ -330,7 +330,7 @@ def test_two_paddles_follows_a_finger_on_each_half(tmp_path):
 P4S = ((1024, 600), (600, 1024), (800, 1280), (1280, 800))      # p4, guition_p4, elecrow_p4, either way up
 SMALL = ((480, 320), (320, 480), (320, 240), (800, 480), None)
 FOR_LARGE = "Needs a screen of 1024 x 600 or larger"
-LARGE = ("emerald_gorge", "firefly_meadow", "harbour_town", "hour_town")
+LARGE = ("emerald_gorge", "firefly_meadow", "harbour_town", "the_hour_town")
 
 
 def test_the_least_screen_holds_either_way_up():

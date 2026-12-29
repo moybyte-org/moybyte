@@ -155,7 +155,7 @@ NO_ADDON = "no browser console for this build"
 # A verb's words, icon and action, by its name.
 VERB = {"GET": ("Get", "getcarts", "get"), "UPDATE": ("Update", "getcarts", "update"),
         "AGAIN": ("Get again", "getcarts", "again"),
-        "PLAY": ("Play", "play", "play"), "USE": ("Use", "palette", "use"),
+        "PLAY": ("Play", "play", "play"), "USE": ("Use", "wallpaper", "use"),
         "REMOVE": ("Remove", "trash", "remove"), "I AGREE": ("I agree", "", "agree"),
         "NO": ("No", "", "no"), "CANCEL": ("Cancel", "close", "cancel"), "OK": ("OK", "", "ok"),
         "TRY AGAIN": ("Try again", "rotate", "try_again"), "WIFI": ("Wi-Fi", "wifi", "wifi")}
@@ -291,6 +291,7 @@ s = ui.state(
     status="",                  # the desk's foot: the cart and where it stands
     get_ok=True,                # no blocker stops Get
     play_ok=True,               # the cart is on the console
+    in_use=False,               # ...and what it is for already: Use says so
     v_get=False, v_update=False, v_again=False, v_play=False, v_use=False, v_remove=False, v_agree=False,
     v_no=False, v_cancel=False, v_ok=False, v_try_again=False, v_wifi=False,
     words_icon="getcarts",
@@ -397,7 +398,9 @@ def _fill_cart(lay, row):
     _set(lay, "facts", [{"id": str(i), "label": f[0], "value": f[1]}
                         for i, f in enumerate(lay._info(row, lay.desk))])
     s.get_ok = lay.blocker(row) is None
-    s.play_ok = lay._inst.find(c["folder"]) is not None
+    here = lay._inst.find(c["folder"])
+    s.play_ok = here is not None
+    s.in_use = bool(here is not None and lay._nav.in_use(here))
     s.status = lay._status(row)
 
 
@@ -520,7 +523,7 @@ ui.action("get", "Get", _verb("GET"), when="get_ok", off="grey")
 ui.action("update", "Update", _verb("UPDATE"), when="get_ok", off="grey")
 ui.action("again", "Get again", _verb("AGAIN"), when="get_ok", off="grey")
 ui.action("play", "Play", _verb("PLAY"), when="play_ok", off="grey")
-ui.action("use", "Use", _verb("USE"), when="play_ok", off="grey")
+ui.action("use", "Use", _verb("USE"), when="play_ok", off="grey", hint="{in_use?In use:Use}")
 ui.action("remove", "Remove", remove)
 ui.action("agree", "I agree", _verb("I AGREE"))
 ui.action("no", "No", back)
@@ -554,7 +557,7 @@ def _verbs():
     ui.button("remove", "danger", icon="trash", shown="v_remove")
     ui.button("again", icon="getcarts", shown="v_again")
     ui.button("play", "{v_update?normal:primary}", icon="play", shown="v_play")
-    ui.button("use", "{v_update?normal:primary}", icon="palette", shown="v_use")
+    ui.button("use", "{v_update || in_use?normal:primary}", label="{in_use?In use:Use}", icon="wallpaper", shown="v_use")
     ui.button("update", "primary", icon="getcarts", shown="v_update")
     ui.button("get", "primary", icon="getcarts", shown="v_get")
 
@@ -1388,9 +1391,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             self._focus_go()
 
     def _go_verb(self):
-        """PLAY, or USE for a theme package: what an installed cart does."""
-        cur = self.cur
-        return "USE" if cur is not None and cur["cart"]["runtime"] == "theme" else "PLAY"
+        """PLAY, or USE for a wallpaper or a theme: what an installed cart
+        does (runtime/shell/cart_uses.py)."""
+        c = self._inst.find(self.cur["cart"]["folder"]) if self.cur is not None else None
+        return "USE" if c is not None and self._nav.in_use(c) is not None else "PLAY"
 
     def _again(self, row):
         """Whether an installed app has to be fetched again to be signed in
@@ -1750,15 +1754,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._nav.play(cart)
 
     def _use(self):
-        """Make the installed theme package the console's theme: its name is
-        its folder's stem."""
-        folder = self.cur["cart"]["folder"]
-        if self._inst.find(folder) is None:
-            return
-        name = folder[:-4] if folder.endswith(".moy") else folder
-        self._theme.set(name)
-        self._say("Using " + self.cur["cart"]["name"])
-        self._damage.all()
+        """Put the installed wallpaper or theme in use, this page staying."""
+        cart = self._inst.find(self.cur["cart"]["folder"])
+        if cart is not None:
+            self._nav.play(cart)
 
     def _answer(self, install):
         """The install prompt answered: Install puts the build on the shelf,
@@ -1950,6 +1949,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             ui.commit(self.engine)
         super().draw(dt)
         self.owed = self.fill_owed        # a press in the frame moved the page: the next frame shows it
+
+    def look_moved(self):
+        self._damage.all()                # what is in use moved: the next frame fills
 
     def moved(self):
         return self.owed or super().moved()

@@ -63,6 +63,7 @@ every frame through the row. The grid's own
 from array import array
 from moy_input import CTRL as _CTRL, ALT as _ALT, SHIFT as _SHIFT
 
+import cart_uses as _uses
 import home_band as _band
 import moy_mem as _mem
 import ui_draw as _ui_draw
@@ -1362,11 +1363,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
 
     def _play_window(self):
         """Make's Play on the desk: the selected cart run in a desk window
-        with its strip, not full screen (`WindowedWM.play_in_window`)."""
+        with its strip, not full screen (`WindowedWM.play_in_window`); a
+        wallpaper put on the desk (runtime/shell/cart_uses.py)."""
         sel = self.grid.selected()
         if sel is None:
             return
         self.ws.open(sel)
+        if _uses.used(sel):
+            return
         self.ws.wm.play_in_window()
 
 
