@@ -42,6 +42,8 @@
 //                        any other file, into its shared folder (a ROM into Roms)
 //   {t:"edit", cart, tab}  open a cart in the Editor (the import report's
 //                        action); `tab` optionally lands on paint/map/music
+//   {t:"backup", file}   the backup its person chose, a File, for the serving
+//                        console (THE BACKUP)
 //   {t:"open", cart}     play a cart the console holds, as ?cart= does at boot
 //   {t:"picked", id, name, buf}  the player's own copy of a file Get Carts
 //                        asked for ({t:"pick"}), TRANSFERRED; or
@@ -92,7 +94,8 @@
 //                        `s`, and "" (a push landed) takes it down
 //   {t:"pod", s}         the play-on-device link's text after {t:"pod"}
 //   {t:"carts", names}   the shelf's folder names
-//   {t:"exported", name, buf}  a .moy zip, TRANSFERRED
+//   {t:"exported", name, buf}  a .moy zip, TRANSFERRED, or a console's backup, a Blob
+//                        (`quiet`: its page says itself that it is saved)
 //   {t:"imported", s, ok, report, dir}  the result of an import, in the page's
 //                        words; `report` is the p8 compatibility summary (the
 //                        shared writer's own lines) when there was one
@@ -248,6 +251,8 @@ let wifiPoll = null, wifiWants = null, wifiAck = null, wifiMoved = null;
 let wifiBusy = false, lastWifiAt = 0, wifiMove = null;
 const WIFI_MS = 1000;
 let updateBusy = false, lastUpdateAt = 0;
+// Settings' Backups page on a page a console serves (backup_link.py): THE BACKUP, below.
+let backupPoll = null, backupEvent = null, backupRun = 0, backupJob = 0;
 const UPDATE_MS = 1000;
 // GET CARTS (#124), site mode: the console's carts_link queues what it needs
 // -- a fetch, a drop, an install to keep, a record, a file from the player --
@@ -1965,7 +1970,7 @@ async function sealed(method, path, body, bin) {
             const ms = authNeed ? authNeed.ms : -1;
             return { status: ms >= 0 ? 429 : 401, text: "", wait: ms };
         }
-        const raw = body === undefined ? null : utf8.encode(body);
+        const raw = body === undefined ? null : body instanceof Uint8Array ? body : utf8.encode(body);
         let r;
         try {
             if (reqPiece && !(await liveWait(false))) {
@@ -2181,6 +2186,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     const updateDoc = await probeUpdate();
     const official = mode === "board" && await probeOfficial();
     const wifiDoc = mode === "board" ? await probeWifi() : null;
+    const backupDoc = mode === "board" ? await backupAsk() : null;
     mp.runPython("import web_boot\n"
         // BEFORE boot(): the mode is what decides whether the carts watcher
         // sweeps the journal, and boot() is where that watcher is built.
@@ -2196,6 +2202,9 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + (gpioPins ? "web_boot.gpio_enable(" + JSON.stringify(JSON.stringify(gpioPins)) + ")\n" : "")
         // The board's Wi-Fi, BEFORE boot(), which wires it as the console's.
         + (wifiDoc ? "web_boot.wifi_enable(" + JSON.stringify(JSON.stringify(wifiDoc)) + ")\n" : "")
+        // A console whose backup this page can keep (it answers /backup):
+        // BEFORE boot(), which gives Settings its page.
+        + (backupDoc && backupDoc.state ? "web_boot.backup_enable(" + (backupDoc.restore ? "True" : "False") + ")\n" : "")
         // A console that installs carts into its own store when this page
         // asks (it answers /official): BEFORE boot(), which hands Get Carts the asking.
         + (official ? "web_boot.official_enable(" + (official.offline ? "True" : "False") + ")\n" : "")
@@ -2233,7 +2242,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
         + "wifi_poll_json, wifi_wants_poll, wifi_ack_json, wifi_moved, "
-        + "services_json, carts_poll_json, carts_event_json, "
+        + "services_json, carts_poll_json, carts_event_json, backup_poll_json, backup_event_json, "
         + "import_p8_json, p8_target_json, import_archive_json, export_cart, drop_kind, drop_file_json, "
         + "edit_cart, open_cart, state_json, pcm_addr, "
         + "term_enable, term_poll_json, term_feed, term_state, "
@@ -2308,6 +2317,10 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         wifiWants = mp.globals.get("wifi_wants_poll");
         wifiAck = mp.globals.get("wifi_ack_json");
         wifiMoved = mp.globals.get("wifi_moved");
+    }
+    if (backupDoc && backupDoc.state) {
+        backupPoll = mp.globals.get("backup_poll_json");
+        backupEvent = mp.globals.get("backup_event_json");
     }
     if (updateDoc) {
         updatePoll = mp.globals.get("update_poll_json");
@@ -2601,6 +2614,163 @@ function wifiSaid(t) {
         syncOk(performance.now());
         console.log("[moy] wifi: the move " + (d.ok ? "worked" : "failed") + " -- the console answers");
     }
+}
+
+// THE BACKUP (backup_link.py, device/page_backup.py). The page's Backups page
+// asks (`backupPoll`), this fetches the archive a piece at a time into Blobs,
+// which the browser keeps on its disk once they are big, and hands the page
+// one file; or it sends the file a person chose, a slice a request. One run
+// at a time: a newer one, or a stop, ends the one before at its next answer
+// (`backupRun`). A piece asked for again is the same piece (the socket went,
+// the console was short of memory), so nothing here is lost or doubled. The
+// console drops a job its page has no word for: a question that waits for its
+// person says one every BACKUP_ALIVE_MS.
+const BACKUP_ALIVE_MS = 5000, BACKUP_TRIES = 8, BACKUP_ROLL = 4 << 20;
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// One /backup request's document, with its status as `st`; null where the
+// console gave none.
+async function backupAsk(doc, path, bytes) {
+    for (let tries = 0; ; tries++) {
+        let r = null;
+        try {
+            r = await sealed(doc || bytes ? "POST" : "GET", path || "/backup", bytes || (doc ? JSON.stringify(doc) : undefined));
+        } catch (e) { }
+        if (r && r.status > 0 && r.status < 500) {
+            const d = r.clear ? null : sealedJson(r);
+            return d && Object.assign(d, { st: r.status });
+        }
+        if ((!doc && !path) || tries >= BACKUP_TRIES) return null;
+        await pause(250);
+    }
+}
+
+function backupSay(ev) {
+    try { backupEvent(JSON.stringify(ev)); }
+    catch (e) { console.log("[moy] backup: " + e); }
+}
+// Why it ended, off the console's document (null: it said nothing).
+function backupWhy(d) {
+    backupRun++;
+    const why = d && d.why !== "gone" && d.why || d && d.error || "gone";
+    backupSay(Object.assign({}, d, { on: "why", why: why }));
+}
+
+function backupPump() {
+    if (!backupPoll) return;
+    const t = backupPoll();
+    if (!t) return;
+    const ask = JSON.parse(t), run = ++backupRun;
+    if (ask.do === "look") backupLook(run);
+    else if (ask.do === "write") backupTake(run, ask.files);
+    else backupAsk({ action: "stop", job: backupJob });
+}
+
+async function backupLook(run) {
+    let d = await backupAsk({ action: "look" });
+    if (run !== backupRun) return;
+    if (!d || d.st !== 200) { backupWhy(d); return; }
+    backupJob = d.job;
+    while (d && d.state === "looking") {
+        await pause(200);
+        d = await backupAsk(null, "/backup?job=" + backupJob);
+        if (run !== backupRun) return;
+    }
+    if (!d || d.state !== "ready") { backupWhy(d); return; }
+    backupSay(Object.assign({ on: "ready" }, d));
+    for (;;) {
+        await pause(BACKUP_ALIVE_MS);
+        if (run !== backupRun) return;
+        d = await backupAsk(null, "/backup?job=" + backupJob);
+        if (run !== backupRun) return;
+        if (!d || d.state !== "ready" || d.job !== backupJob) { backupWhy(d); return; }
+    }
+}
+
+// The name a console gives an archive (backups_ui.new_name), by this computer's clock.
+function backupName(short) {
+    const t = new Date(), p = (n) => String(n).padStart(2, "0");
+    return "moybyte-" + t.getFullYear() + "-" + p(t.getMonth() + 1) + "-" + p(t.getDate()) + "-"
+        + p(t.getHours()) + p(t.getMinutes()) + (short ? "-partial.zip" : ".zip");
+}
+
+async function backupTake(run, files) {
+    let d = await backupAsk({ action: "write", job: backupJob, files: !!files });
+    if (run !== backupRun) return;
+    if (!d || d.st !== 200) { backupWhy(d); return; }
+    const of = files ? d.all : d.few, at = "/backup?job=" + backupJob;
+    let got = 0, parts = [], held = 0, said = 0, tries = 0;
+    for (;;) {
+        let r = null;
+        try { r = await sealed("GET", at + "&at=" + got, undefined, true); } catch (e) { }
+        if (run !== backupRun) return;
+        const n = r && r.status === 200 && r.bytes ? r.bytes.length : -1;
+        if (n > 0) {
+            parts.push(r.bytes);
+            got += n;
+            held += n;
+            tries = 0;
+            if (held >= BACKUP_ROLL) { parts = [new Blob(parts)]; held = 0; }
+            if (performance.now() - said > 200) {
+                said = performance.now();
+                backupSay({ on: "at", done: got, of: Math.max(got, of) });
+            }
+            continue;
+        }
+        // Nothing more yet, or nothing more at all, or it ended: the document says.
+        if (n < 0 && ++tries > BACKUP_TRIES) { backupWhy(null); return; }
+        d = await backupAsk(null, at);
+        if (run !== backupRun) return;
+        if (!d || d.job !== backupJob || (d.state !== "copying" && d.state !== "done")) { backupWhy(d); return; }
+        if (d.state === "done" && d.size === got) break;
+        await pause(n < 0 ? 250 : 20);
+    }
+    backupRun++;
+    backupAsk({ action: "stop", job: backupJob });
+    const name = backupName(d.short);
+    self.postMessage({ t: "exported", name: name, quiet: 1, buf: new Blob(parts, { type: "application/zip" }) });
+    backupSay({ on: "saved", name: name, size: got, short: d.short, lacks: d.lacks });
+}
+
+async function backupSend(file) {
+    const run = ++backupRun;
+    backupSay({ on: "sending", size: file.size });
+    let d = await backupAsk({ action: "restore", name: file.name, size: file.size });
+    if (run !== backupRun) {
+        if (d && d.st === 200) backupAsk({ action: "stop", job: d.job });
+        return;
+    }
+    if (!d || d.st !== 200) { backupWhy(d); return; }
+    backupJob = d.job;
+    let said = 0;
+    for (let at = 0; at < file.size;) {
+        let b;
+        try { b = new Uint8Array(await file.slice(at, at + d.piece).arrayBuffer()); }
+        catch (e) {                     // the file went, or changed, under us
+            backupAsk({ action: "stop", job: backupJob });
+            backupWhy({ why: "file" });
+            return;
+        }
+        if (run !== backupRun) return;
+        const a = await backupAsk(null, "/backup?job=" + backupJob + "&at=" + at, b);
+        if (run !== backupRun) return;
+        if (!a || a.st !== 200) { backupWhy(a); return; }
+        d = a;
+        at += b.length;
+        if (performance.now() - said > 200) {
+            said = performance.now();
+            backupSay({ on: "at", done: at, of: file.size });
+        }
+    }
+    // All of it is there: the console shows its own question, once it can.
+    while (d && d.state === "asking") {
+        await pause(300);
+        d = await backupAsk(null, "/backup?job=" + backupJob);
+        if (run !== backupRun) return;
+    }
+    if (!d || d.state !== "asked") { backupWhy(d); return; }
+    backupRun++;
+    backupSay({ on: "arrived" });
 }
 
 async function probeGpio() {
@@ -4250,6 +4420,7 @@ function loop() {
         wifiPump();
         pushPump();
         cartsPump();
+        backupPump();
     } catch (e) {
         self.postMessage(crashMessage(e));
         running = false;
@@ -4400,6 +4571,8 @@ self.onmessage = async (ev) => {
                 self.postMessage({ t: "imported", ok: false,
                     s: "import failed: " + ((e && e.message) || e) });
             }
+        } else if (m.t === "backup") {
+            if (backupPoll) backupSend(m.file);
         } else if (m.t === "picked") {
             cartsPicked(m);
         } else if (m.t === "open") {

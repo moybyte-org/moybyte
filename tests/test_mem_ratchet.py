@@ -40,6 +40,10 @@ VERDICTS = {
     ("device/moycore_glue.py", "_p8_pair"): "the PICO-8 launch's verdict",
     ("runtime/run/cart_api.py", "make_layer"): "the cart's None for a layer declined (SPEC.md 6)",
     ("runtime/toolkit/ui_host.py", "__getattr__"): "a page refused its context, on a spare",
+    ("device/page_backup.py", "request"): "a page's backup: \"not enough memory\" on the page",
+    ("device/zero_host.py", "_room"): "the same, said before the first piece of a backup",
+    ("device/console_webhost.py", "request"): "a backup sent to the console, refused on the page",
+    ("device/console_webhost.py", "put"): "the same, at a piece of it",
 }
 
 HANDLERS = {

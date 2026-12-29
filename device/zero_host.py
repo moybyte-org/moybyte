@@ -7,6 +7,7 @@
 #   ZeroUpdate                  the OTA flow, one slice per poll; make_updater builds it
 #   make_addon                  the release's add-on (and the XIAO's official carts) brought to the store; tend_addon runs it, way_back undoes a removal
 #   make_official               /official: the page's Get Carts, this board installing from its shelves
+#   Backup                      /backup: this board's store as an archive for the page
 #   make_wifi                   /wifi: the page's Wi-Fi panel, this board's networks (page_wifi)
 #   host_class                  the store host: the boards' WebHost
 #   ImprovBoard                 what Improv over the cable asks of this board; make_improv
@@ -72,6 +73,9 @@ back on them.
 `GET/POST /wifi` is the sixth (make_wifi, page_wifi.PageWifi): the browser
 console's Wi-Fi panel is this board's, its saved networks listed by name and
 a move to another network made with a way back to this one.
+
+`GET/POST /backup` is the seventh (Backup, page_backup.PageBackup): this
+store as the archive a console writes to its card, made as the page takes it.
 
 A browser signs in with a device key it got by pairing once with this board's
 password (the setup form sets it; native/moy_net/moy_webhost.c's header and
@@ -1247,6 +1251,66 @@ def make_wifi(name):
         return None
 
 
+class Backup:
+    """The backend of the webhost's `/backup` (page_backup.PageBackup): this
+    board's store as one archive, made as the page takes it. None comes back
+    here: a restore asks a person at the board's own screen, and there is
+    none.
+
+    Its modules are in the heap from the page's first question until its
+    backup is over, and in no session without one (THE HEAP'S SHAPE, rule 3)."""
+
+    MODULES = ("page_backup", "backup_out", "moy_backup")
+    ANSWER = 2048
+    ROOMY = 256 * 1024              # a heap with PSRAM behind it
+    IDLE = '{"state":"idle","job":0,"restore":false}'
+
+    def __init__(self):
+        self.it = None
+        self._id = 0                # the last job's, whose number no other gets
+
+    def start(self):
+        pass
+
+    def busy(self):
+        return self.it is not None
+
+    def reply(self, method, target, body, query):
+        if self.it is None:
+            if method != "POST" or b'"look"' not in (body or b""):
+                return (200 if method != "POST" and not query(target, "at") else 409), self.IDLE, "application/json"
+            import page_backup
+            self.it = page_backup.PageBackup(CARTS_DIR, piece=8192 if gc.mem_free() > self.ROOMY else 1024)
+            self.it.id = self._id
+        return self.it.reply(method, target, body, query)
+
+    def step(self):
+        it = self.it
+        was = it.state
+        did = it.step()
+        if was == "looking" and it.busy() and not self._room():
+            it.fail("memory")       # said now, not halfway through the file, and the board serves on
+        if not it.busy() and (it.error is None or it.quiet(5000)):
+            self.drop()             # over, or the page read why it failed
+        return did
+
+    def _room(self):
+        """Whether the names of the store's files leave what a piece and its
+        answer take."""
+        try:
+            return bytearray(self.ANSWER) is not None
+        except MemoryError:
+            return False
+
+    def drop(self):
+        it, self.it = self.it, None
+        if it is not None:
+            self._id = it.id
+            it.drop()
+            for name in self.MODULES:
+                sys.modules.pop(name, None)
+
+
 def make_improv():
     """Improv over the cable where the image takes it (MOY_IMPROV: the module
     `moy_improv`), else None."""
@@ -1494,9 +1558,12 @@ SERVICE_MODULES = ("zero_svc", "app_keys")
 # but its first import takes a slot of sys.modules, and that table grows by
 # a block made wherever the heap then stands.
 BUILT_IN = ("binascii", "deflate", "esp32", "gc", "hashlib", "io", "json", "machine",
-            "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles",
+            "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles", "struct",
             "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log",
             "moy_code")
+# The letters a store's names are made of. The VM keeps each one a loop over a
+# name hands out, in a table that grows as sys.modules does.
+LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789_-."
 GC_STEP = 2048
 
 
@@ -1504,7 +1571,11 @@ def lasting():
     """Rule 1's modules and the kernel's own late blocks, those this build
     has: LASTING imported (SERVICE_MODULES aside: make_services'), and the
     release keys decoded (the kernel decodes them at the first signature it
-    checks, and keeps them)."""
+    checks, and keeps them). And sys.modules with room for the modules a
+    backup loads and drops (Backup.MODULES), so that it never grows for them.
+    And the VM's names of LETTERS."""
+    for _ in LETTERS:
+        pass
     for name in LASTING + BUILT_IN:
         if name in SERVICE_MODULES:
             continue
@@ -1512,6 +1583,11 @@ def lasting():
             __import__(name)
         except ImportError:
             pass
+    for name in Backup.MODULES:
+        sys.modules.setdefault(name, None)
+    for name in Backup.MODULES:
+        if sys.modules[name] is None:
+            del sys.modules[name]
     keys = getattr(moy_net, "ota_keys", None)
     if keys is not None:
         keys()
@@ -1580,6 +1656,7 @@ def start():
     host.update = task
     host.official = official
     host.wifi = make_wifi(name)
+    host.backup = Backup()
     if task is not None:
         # BEFORE the first poll: the marker names the slot the last install
         # pointed the bootloader at, and reading it is how a rollback stops

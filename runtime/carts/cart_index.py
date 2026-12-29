@@ -319,14 +319,14 @@ def where(exc):
         else:
             import traceback
             traceback.print_exception(type(exc), exc, exc.__traceback__, file=out)
+        lines = [ln.strip() for ln in out.getvalue().splitlines()]
+        text = " | ".join(ln for ln in lines if ln.startswith("File "))
     except Exception:  # noqa: BLE001 -- a log line never stops an install
         return "?"
-    lines = [ln.strip() for ln in out.getvalue().splitlines()]
-    text = " | ".join(ln for ln in lines if ln.startswith("File "))
     try:
         import gc
         return "%s; %d bytes of heap free" % (text, gc.mem_free())
-    except (ImportError, AttributeError):
+    except Exception:  # noqa: BLE001 -- the same
         return text
 
 

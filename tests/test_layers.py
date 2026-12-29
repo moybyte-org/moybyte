@@ -51,7 +51,7 @@ LAYERS = (
 # module reached: (why it may be reached from below, the modules that may)
 CROSSINGS = {
     "ticks": ("the clock shim: it imports only `time`",
-              ("backup_job", "cart_index", "cart_unpack", "face_ctypes", "moy_input", "moy_usb")),
+              ("backup_job", "backup_out", "cart_index", "cart_unpack", "face_ctypes", "moy_input", "moy_usb")),
     "moy_index": ("the C index's host binding raises the Python twin's errors and keeps its limits",
                   ("native_parts",)),
     "elf_run": ("the simulator runs a native cart's ELF as a board does",

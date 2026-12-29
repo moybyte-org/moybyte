@@ -64,7 +64,7 @@ else if(m.t==="persist"){window.__moyPersist={mode:m.mode,s:m.s,d:m.d||"",n:m.n|
 pzMode(m.mode,m.s);if(m.mode==="board")linkState("signed-in",m.s);}
 else if(m.t==="keep"){pzKeep();}
 else if(m.t==="carts"){pzFill(m.names);}
-else if(m.t==="exported"){pzDownload(m.name,m.buf);}
+else if(m.t==="exported"){pzDownload(m.name,m.buf,m.quiet);}
 else if(m.t==="imported"){window.__moyImported=m.s;if(m.ok)pzAsk();
 if(m.report)p8Report(m.report,m.ok,m.dir);else pzSay(m.s,!m.ok);}
 else if(m.t==="update"){updBound(m);}
@@ -275,10 +275,10 @@ Promise.resolve().then(function(){return st.persist();})
 function pzFill(names){window.__moyCarts=names;}
 // A .moy zip is bytes the page never inspects -- the worker built it from the
 // live VFS, which is the same folder a board reads.
-function pzDownload(name,buf){var url=URL.createObjectURL(new Blob([buf],{type:"application/zip"}));
+function pzDownload(name,buf,quiet){var url=URL.createObjectURL(new Blob([buf],{type:"application/zip"}));
 var a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();
 document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},4000);
-window.__moySaved=name;pzSay("Saved "+name,false);}
+window.__moySaved=name;if(!quiet)pzSay("Saved "+name,false);}
 // An import is work going on: its notice's tile says so (a PICO-8 cart's
 // converter says its stages over it, worker.js THE CONVERTER). The File crosses
 // as itself: the worker reads the bytes it needs, a big one's in pieces.

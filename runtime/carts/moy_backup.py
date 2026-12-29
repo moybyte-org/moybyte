@@ -134,17 +134,18 @@ def member_steps(root, out):
 def held_name(raw):
     """The path under the store's folder that an archive's entry name says, or
     None for one no archive holds: what the store has no such place for, and
-    what a card or another console would take for another name or not at all."""
+    what a card or another console would take for another name or not at all.
+    Letters are read as bytes: a VM interns each one a str hands out, for good."""
     try:
         name = str(raw, "utf-8")
     except ValueError:
         return None
     if not name.startswith(TOP + "/") or len(raw) > PATH_MAX \
-            or any(ord(c) < 32 or ord(c) == 127 or c in '\\"*:<>?|' for c in name):
+            or any(b < 32 or b == 127 or b in b'\\"*:<>?|' for b in raw):
         return None
     rel = name[len(TOP) + 1:]
     parts = rel.split("/")
-    if not all(p and p[-1] not in ". " and not _skip(p, True) and len(p.encode()) <= 255
+    if not all(p and p[-1:] not in ". " and not _skip(p, True) and len(p.encode()) <= 255
                and not _short_name(p) for p in parts):
         return None
     if parts[-1] != "manifest.json" and parts[-1].lower() == "manifest.json":
@@ -154,7 +155,7 @@ def held_name(raw):
     elif parts[0] in (CARTS, APPS_DIR):
         # their folders are plain letters, as the store names them: FAT folds the others' case
         cart = parts[0] == CARTS
-        ok = 2 < len(parts) <= DEPTH + (3 if cart else 2) and all(ord(c) < 127 for c in parts[1]) \
+        ok = 2 < len(parts) <= DEPTH + (3 if cart else 2) and all(b < 127 for b in parts[1].encode()) \
             and (not cart or parts[1].endswith(CART_EXT) and len(parts[1]) > len(CART_EXT))
     else:
         ok = rel in (MANIFEST, RECORD, moy_seed.STORE_VER_NAME)
@@ -172,7 +173,7 @@ def _short_name(p):
     stem, _, ext = p.partition(".")
     at = stem.rfind("~")
     return at > 0 and len(stem) <= 8 and len(ext) <= 3 and "." not in ext and at + 1 < len(stem) \
-        and all(c in "0123456789abcdefABCDEF" for c in stem[at + 1:])
+        and all(b in b"0123456789abcdefABCDEF" for b in stem[at + 1:].encode())
 
 
 def _sizes(path):
@@ -228,7 +229,9 @@ class Look:
         tops = []
         yield from member_steps(self.root, tops)
         low = set()
-        for rel in tops:
+        tops.reverse()
+        while tops:                 # each goes once it is walked: a small heap holds no list twice
+            rel = tops.pop()
             yield
             if rel == MANIFEST or (not self.files and rel.startswith(FILES_DIR)):
                 continue

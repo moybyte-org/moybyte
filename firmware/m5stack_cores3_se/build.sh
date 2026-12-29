@@ -77,6 +77,7 @@ moybyte_patch_fatfs_loop
 # A folder that will not read to its end raises: every board takes it
 # (tools/patch_listing_error.py).
 moybyte_patch_listing_error
+# DECLINED moybyte_patch_no_native_emit -- the Player compiles a cart's functions with the native emitter.
 moybyte_patch_import_cache
 # The firmware's qstr pools are sorted by hash and searched by it: every board
 # takes it, and tools/patch_qstr_hash_order.py carries the measurement.

@@ -985,6 +985,8 @@
   {"test": "tests/glass/test_web.py::test_the_page_and_the_console_share_one_trash", "board": "guition_p4", "target": "glass:tests/glass/test_web.py::test_the_page_and_the_console_share_one_trash"},
   {"test": "tests/glass/test_web.py::test_the_page_and_the_console_share_one_trash", "board": "elecrow_p4", "target": "glass:tests/glass/test_web.py::test_the_page_and_the_console_share_one_trash"},
   {"test": "tests/glass/test_web.py::test_the_page_and_the_console_share_one_trash", "board": "cores3", "target": "glass:tests/glass/test_web.py::test_the_page_and_the_console_share_one_trash"},
+  {"test": "tests/glass/test_web.py::test_a_page_keeps_the_board_s_backup_and_no_secret_travels", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_a_page_keeps_the_board_s_backup_and_no_secret_travels"},
+  {"test": "tests/glass/test_web.py::test_a_page_keeps_the_board_s_backup_and_no_secret_travels", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_a_page_keeps_the_board_s_backup_and_no_secret_travels"},
   {"test": "tests/glass/test_web.py::test_a_delete_in_the_page_s_files_is_in_the_board_s_trash", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_a_delete_in_the_page_s_files_is_in_the_board_s_trash"},
   {"test": "tests/glass/test_web.py::test_a_delete_in_the_page_s_files_is_in_the_board_s_trash", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_a_delete_in_the_page_s_files_is_in_the_board_s_trash"},
   {"test": "tests/glass/test_world2d.py::test_world2d_digest_is_the_hosts", "board": "tdeck", "target": "glass:tests/glass/test_world2d.py::test_world2d_digest_is_the_hosts"},

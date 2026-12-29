@@ -23,7 +23,13 @@
 // the spec's goldens. The raster is integer throughout today, so there is
 // nothing for -Ofast to perturb -- the rule stands because "no float rewriting
 // in a conformance-checked raster" is the rule, not because of one call site.
+//
+// MOY_NO_FRAME: a board that links the raster and draws nothing (the XIAO
+// Zero, its mpconfigboard.cmake) leaves it, and every unit with this pragma, at
+// the image's own level.
+#ifndef MOY_NO_FRAME
 #pragma GCC optimize("O3")
+#endif
 
 #include "libmoy/moy_canvas.c"
 #include "libmoy/moy_sprite.c"

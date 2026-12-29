@@ -3321,6 +3321,7 @@ _KEYED = (
     ("patch_fatfs_move", lambda: _gc_stock_of("patch_fatfs_move"), ("MARKER",)),
     ("patch_fatfs_loop", lambda: _gc_stock_of("patch_fatfs_loop"), ("MARKER",)),
     ("patch_listing_error", lambda: _gc_stock_of("patch_listing_error"), ("MARKER",)),
+    ("patch_no_native_emit", lambda: _gc_stock_of("patch_no_native_emit"), ("MARKER",)),
     ("patch_socket_wait", lambda: _gc_stock_of("patch_socket_wait"), ("MARKER",)),
 )
 

@@ -542,6 +542,13 @@ def test_a_p4_image_is_linked_for_the_largest_cache_and_sized_at_its_start():
 CONSOLE_BOARDS = ("tdeck", "p4", "guition-s3", "guition-p4", "elecrow-p4")
 
 
+def test_a_zeros_floor_rings_before_its_slot_is_full():
+    """The two boards whose slot is tight keep a floor above 0: with none, the
+    XIAO's image grew to 2 KB short of its slot and every build passed."""
+    for name in ("seeed_xiao_esp32s3_zero", "esp32c3_zero"):
+        assert board_config.headroom_floor(ROOT / "firmware" / name)[1] > 0, name
+
+
 def test_every_board_with_an_ota_slot_carries_its_headroom_floor():
     """Globbed, not BOARDS: a board added without a floor would otherwise
     build with no floor at all. The size guard is handed the value through

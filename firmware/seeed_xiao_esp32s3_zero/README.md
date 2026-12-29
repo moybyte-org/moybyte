@@ -163,7 +163,8 @@ them back on the next visit — but anything that existed *only* here is.
   the system folder (`/moy/system`: the password, the SSH host key, the
   browsers' keys) and a kid's carts always fit. The CSV carries the byte arithmetic and what would falsify it; the build prints the headroom on every run and fails on an
   overflow (#168); the board's headroom floor (`[image] headroom_floor_kib` in
-  `board.toml`) is 0 since 2026-11-03 (owner), and the board.toml says why.
+  `board.toml`) is an alarm that fails the build while there is still room, and
+  the board.toml says why.
   On 2026-11-17 the browser console left the image for its add-on cart and
   the slots became 2 MiB. Since 2026-11-26 (owner) they are **2,496 KiB**
   (`0x270000`, at `0x20000` and `0x290000`), for the Lua tier the apps'
@@ -423,6 +424,14 @@ to 15 s and says why there. A move that worked leaves the page with no
 board: it says where the console went (`<name>.local` on the new network),
 its card's Open goes there, and its Wi-Fi reads "moved to" that network. A board that reaches neither network walks
 every saved one and resets into setup with none.
+
+## Its backup, from its page (2026-12-28)
+
+Settings, About, Backups on the page keeps this board's store on the
+computer: the archive a console writes to its card, made as the browser takes
+it (`device/page_backup.py` through `zero_host.Backup`, both Zeros), so the
+store needs no room for it. Nothing is put back here: a restore is confirmed
+at a console's own screen.
 
 ## The sign-in gates everything (2026-11-07)
 

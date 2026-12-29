@@ -136,6 +136,8 @@ SERVICES = {
                        "is online and on the page it serves: whether it keeps its "
                        "own copy of the browser console (device/console_webhost.py, "
                        "firmware/web_runner/offline_link.py)",
+    "backup_link": "Settings' Backups page on a page a console serves: that console's "
+                   "backup kept on the browser's computer (firmware/web_runner/backup_link.py)",
     "cart_own": "the index this console's own release publishes beside its "
                 "firmware, the browser console add-on's, which Get Carts reads last",
     "addon": "the browser console add-on an update installs with its image, "
@@ -190,6 +192,7 @@ WIRING = {
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
         "console_offline": INJECTED,
+        "backup_link": "a board's Backups page is its own store's (backups_ui.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -238,6 +241,7 @@ WIRING = {
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
         "console_offline": INJECTED,
+        "backup_link": "a board's Backups page is its own store's (backups_ui.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -285,6 +289,7 @@ WIRING = {
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
         "console_offline": INJECTED,
+        "backup_link": "a board's Backups page is its own store's (backups_ui.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -330,6 +335,7 @@ WIRING = {
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
         "console_offline": INJECTED,
+        "backup_link": "a board's Backups page is its own store's (backups_ui.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -384,6 +390,7 @@ WIRING = {
         "cart_home": "the simulator is a console of its own",
         "cart_board": "the simulator is a console of its own",
         "console_offline": "the simulator serves no page",
+        "backup_link": "the simulator's Backups page is its own store's",
         "cart_own": "the simulator has no release of its own to publish an add-on beside",
         "addon": "the simulator serves no browser console",
         "media_net": "the host's media service reads its own files and URLs; media_net exists because a browser's VM cannot reach the network or its store itself",
@@ -440,6 +447,7 @@ WIRING = {
         "cart_home": INJECTED,
         "cart_board": INJECTED,
         "console_offline": INJECTED,
+        "backup_link": INJECTED,
         "media_net": INJECTED,
         "cart_own": INJECTED,
         "addon": "a page is the browser console; it installs no add-on",

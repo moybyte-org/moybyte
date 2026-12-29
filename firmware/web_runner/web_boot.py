@@ -384,6 +384,9 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         if seams[4] is not None and _S.get("offline"):
             from offline_link import ConsoleOffline
             ws.console_offline = ConsoleOffline(seams[4], ws)
+        if _S.get("backup") is not None:
+            from backup_link import BackupLink
+            ws.backup_link = BackupLink(ws, _S["backup"])
         ws.cart_own = _S.get("cart_own") if seams[0] is not None else None
         ws.media_net = _media_net(ws, _S.get("store_mode"), carts_root)
         # The pin backend, if the worker's probe found one. Stashed by
@@ -1424,6 +1427,17 @@ def _wifi_panel(ws):
             "card": [c.verb, c.title] if c is not None else None}
 
 
+def _backup_page(ws):
+    """The Backups page of a page a console serves, while Settings shows it:
+    its view, its words and how far it is."""
+    link = ws.backup_link
+    if link is None or link.page is None or ws.settings_layer.page != "backups":
+        return None
+    v = link.page.s._v
+    return dict((k, v[k]) for k in ("view", "said", "title", "l0", "l1", "l2", "all_word", "games_word", "pct",
+                                    "back_ok"))
+
+
 def _card(ws):
     """The console's question once a key can answer it: a harness that
     presses on first sight of a card presses after the card's first frame,
@@ -1596,7 +1610,7 @@ def state_json():
     channel (`devs`, `_live_devs`), the desk's tiles (`tiles`, `_desk_tiles`;
     the shared state's `desk` says whether the desk is open), for a harness
     driving the page (`window.__moyState()`), and the Wi-Fi panel's
-    (`wifi_panel`, `_wifi_panel`)."""
+    (`wifi_panel`, `_wifi_panel`) and Backups' (`backup`)."""
     import dev_channel
     st = dev_channel._remote_state(_S["ws"])
     st["ach"] = sorted(_S["ws"].ach.doc().get("system", {}).get("found", {}))
@@ -1628,6 +1642,7 @@ def state_json():
     st["input"] = _input_state(_S["ws"])
     st["clock"] = _S["ws"].bar_layer.clock_text()
     st["wifi_panel"] = _wifi_panel(_S["ws"])
+    st["backup"] = _backup_page(_S["ws"])
     ws = _S["ws"]
     st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None
                        and ws.notices.notice_active() else None)
@@ -2124,6 +2139,7 @@ def services_json():
         "cart_keep": getattr(ws, "cart_keep", None) is not None,
         "cart_home": getattr(ws, "cart_home", None),
         "cart_board": getattr(ws, "cart_board", None) is not None,
+        "backup": ws.backup_link is not None,
     })
 
 
@@ -2220,6 +2236,28 @@ def official_enable(offline=False):
     never opens on a page that says the console gets its own."""
     _S["official"] = True
     _S["offline"] = bool(offline)
+    return ""
+
+
+def backup_enable(restores=False):
+    """The serving console answered the /backup probe: this page keeps its
+    backup, and with `restores` sends one back (Settings' Backups page,
+    backup_link.BackupLink). Called before `boot`."""
+    _S["backup"] = bool(restores)
+    return ""
+
+
+def backup_poll_json():
+    """What that page wants of the worker, or ""."""
+    link = _S["ws"].backup_link
+    return link.poll_json() if link is not None else ""
+
+
+def backup_event_json(text):
+    """...and what the worker has to say to it."""
+    link = _S["ws"].backup_link
+    if link is not None:
+        link.event_json(text)
     return ""
 
 

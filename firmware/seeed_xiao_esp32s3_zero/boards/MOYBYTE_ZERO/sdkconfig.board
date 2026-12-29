@@ -184,6 +184,9 @@ CONFIG_ETH_USE_SPI_ETHERNET=
 # home network a kid's browser is on, by passphrase, and raises its own setup
 # access point.
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=
+# No WPA3 half for an access point, as on the C3 Zero: the setup's is open
+# (native/moy_net/moy_wifi.c), and a station joins a WPA3 network without it.
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=n
 
 # --- Compiled for size -------------------------------------------------------
 # MicroPython's sdkconfig.base compiles every esp32 board for speed (-O2), and
@@ -233,6 +236,12 @@ CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+# And, as on the C3 Zero: a key exchange over a certificate's own ECDH key, GCM
+# over a cipher other than AES, and PEM written.
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDH_ECDSA=n
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDH_RSA=n
+CONFIG_MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER=n
+CONFIG_MBEDTLS_PEM_WRITE_C=n
 
 # A page behind the secure door holds three sockets a connection
 # (native/moy_net/moy_tls_srv.c), beside the web server's, SSH's and an app's.
