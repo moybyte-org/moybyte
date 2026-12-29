@@ -971,7 +971,10 @@ def restore_left(root):
     (backup_job.stopped)."""
     if not _exists(_sibling_path(root, "restore.json")):
         return False
-    import backup_job
+    try:
+        import backup_job
+    except ImportError:             # a board with no screen restores nothing
+        return False
     return backup_job.stopped(root) is not None
 
 
