@@ -23,6 +23,10 @@
 -- beside its shapes, lists of shapes shown in turn, each for `pace` steps. A scene whose `sky` is
 -- false has no sun, clouds, stars or rain of its own: its layers show the sky, as through a window.
 --
+-- The palettes: `day` names every colour; `night`, `dusk` and `dusk_dark` say what is other then;
+-- `cloudy`, `rain`, `storm` (what is other than in the rain), `snow` and `fog` under those skies,
+-- each by night with `_dark`, and `grey` for one of them that has none.
+--
 -- The console redraws only the place of the shapes that differ from the last ones, so what stands
 -- still is written the same every time, and a step moves one thing: a frame, a cloud, now and then
 -- a star or a window's light.
@@ -31,13 +35,21 @@ local function rgb(hex) return tonumber(hex:sub(2), 16) end
 local mix, clamp, shape = PEN.mix, PEN.clamp, PEN.shape
 local function drawing(ground, shapes) return PEN.drawing(ground, table.concat(shapes)) end
 
--- What the weather makes of the sky: how much cloud, how grey, what falls.
+-- What the weather makes of the sky: how many clouds, how grey, and then what the day is under a
+-- closed sky, which has no sun, moon or stars: a palette of the theme's own, and what the sky does.
 local SKIES = {
     sunny = { 1, 0 }, ["clear-night"] = { 0, 0 }, partlycloudy = { 4, 0 }, windy = { 4, 0.1 },
-    ["windy-variant"] = { 4, 0.2 }, cloudy = { 7, 0.55 }, fog = { 3, 0.7, "fog" }, rainy = { 7, 0.7, "rain" },
-    pouring = { 7, 0.85, "rain" }, lightning = { 7, 0.85 }, ["lightning-rainy"] = { 7, 0.85, "rain" },
-    snowy = { 6, 0.5, "snow" }, ["snowy-rainy"] = { 7, 0.6, "snow" }, hail = { 7, 0.7, "snow" },
+    ["windy-variant"] = { 4, 0.2 }, cloudy = { 7, 1, "cloudy" }, fog = { 0, 1, "fog" }, rainy = { 0, 1, "rain" },
+    pouring = { 0, 1, "storm" }, lightning = { 0, 1, "storm" }, ["lightning-rainy"] = { 0, 1, "storm" },
+    snowy = { 5, 1, "snow" }, ["snowy-rainy"] = { 5, 1, "snow" }, hail = { 0, 1, "rain" },
 }
+-- What falls: streaks, flakes, or both, and which skies have lightning.
+local FALLS = { rainy = "rain", pouring = "pour", ["lightning-rainy"] = "pour", snowy = "snow", ["snowy-rainy"] = "sleet", hail = "hail" }
+local BOLTS = { lightning = true, ["lightning-rainy"] = true }
+-- A cloud's place in the closed sky over the house: middle, height, half its width and its height.
+local BANK = { { 520, 92, 70, 34 }, { 590, 100, 80, 44 }, { 672, 96, 88, 40 }, { 764, 104, 92, 48 },
+               { 556, 132, 62, 30 }, { 636, 146, 84, 40 }, { 728, 142, 78, 36 }, { 800, 156, 70, 40 } }
+local BOLT = { 0, 0, 20, 0, 4, 74, 26, 74, -22, 176, -6, 98, -26, 98 }
 -- What stands in the sky keeps to its right, past x = WORDS: the clock and the weather are left of it.
 local WORDS = 500
 -- Clouds: how far on their way to and fro they are at midnight, foot, size, the pixels an hour they drift.
@@ -99,6 +111,8 @@ local function plain(c)
     return self
 end
 
+local GUSTS = 3                     -- how many parts what falls has over the house
+local BOLT_EVERY = 90               -- the steps from one lightning to the next
 local STEP_PX = 0.75                -- how far the clouds go in a step, together
 local STAR, ROOM = 7, 75            -- the steps from one star to the next, and from one window to the next
 
@@ -122,6 +136,10 @@ function Scene(look)
     -- a theme says of the other hours and of a grey sky what it likes
     pal.night = pal.night or pal.day
     pal.dusk, pal.dusk_dark, pal.grey = pal.dusk or {}, pal.dusk_dark or {}, pal.grey or {}
+    if pal.storm then                   -- which says what it has other than rain
+        for k, v in pairs(pal.rain or {}) do pal.storm[k] = pal.storm[k] or v end
+    end
+    pal.storm = pal.storm or pal.rain
     local layers = {}
     for i, layer in ipairs(art.layers) do
         local function read(list)
@@ -153,7 +171,7 @@ function Scene(look)
     end
     local self = {}
     -- the clouds' way so far, the steps, the star that is faint and the one before it, the room that is dark
-    local went, turn, faint, last, out = {}, 0, nil, 1, 0
+    local went, turn, faint, last, out, blown = {}, 0, nil, 1, 0, {}
 
     -- `clear`: whether the words leave the left hills' trees and the sky and house on the right
     -- free, `lit`: whether the light is on in each of Home's rooms that has one, and `clock`: the
@@ -166,6 +184,7 @@ function Scene(look)
         local open = art.sky ~= false           -- the sky is the scene's own
         -- the light: 0 the middle of the day, 1 the sun on the hills
         local low = clamp((math.abs(hour - 13) - 5) / 2.5, 0, 1)
+        local by_day, by_night = pal[much[3]] or {}, pal[(much[3] or "") .. "_dark"] or {}
         local p = {}
         for k, day in pairs(pal.day) do
             local c
@@ -174,7 +193,9 @@ function Scene(look)
             else
                 c = mix(day, pal.dusk[k] or day, low * 0.8)
             end
-            if pal.grey[k] then c = mix(c, mix(pal.grey[k], pal.night[k], dark and 0.85 or 0), much[2]) end
+            local own = dark and by_night[k]
+            local v = own or by_day[k] or pal.grey[k]
+            if v then c = mix(c, dark and not own and mix(v, pal.night[k], 0.85) or v, much[2] - (dark and 0 or low * 0.25)) end
             p[k] = c
         end
         local s = h / H0
@@ -200,7 +221,7 @@ function Scene(look)
             over = over and i + 1
         end
         -- what a step draws again: a drawer and where its shapes begin
-        local clouds, stars, windows, frames = {}, {}, {}, {}
+        local clouds, stars, windows, frames, falling, bolt = {}, {}, {}, {}, {}, {}
         local function alive(list, draw)
             list[#list + 1] = { #shapes + 1, draw }
             draw()
@@ -212,7 +233,9 @@ function Scene(look)
         end
 
         put(1, { "sky", "horizon" }, "wide", "rrect", { 0, 0, W0, H0 * 0.86 })
-        if open and dark and much[1] < 6 then
+        local kind, falls = open and much[3], open and FALLS[sky]
+        local wet = kind == "rain" or kind == "storm"
+        if open and dark and not kind then
             for i, st in ipairs(STARS) do
                 alive(stars, function()
                     put(i == faint and 0.2 or i % 3 == 0 and 0.9 or 0.55, "star", "wide", "circle", { st[1], st[2], i % 4 == 0 and 2.4 or 1.7 })
@@ -223,12 +246,39 @@ function Scene(look)
         local t = dark and ((hour - 18) % 24) / 13 or (hour - 5.5) / 15
         t = clamp(t, 0.02, 0.98)
         local x, y = WORDS + 48 + 222 * t, 400 - (dark and 270 or 250) * math.sin(math.pi * t)
-        if open and much[1] < 7 and clear.right then
+        if open and not kind and clear.right then
             put(dark and 1 or 1 - much[2] * 0.6, "sun", "right", "circle", { x, y, dark and 40 or 44 })
             if dark then            -- a crescent: the sky's own colours over the rest of it
                 local function sky_at(v) return mix(p.sky, p.horizon, clamp(v / (H0 * 0.86), 0, 1)) end
                 put(1, { sky_at(y - 50), sky_at(y + 34) }, "right", "circle", { x - 20, y - 9, 37 })
             end
+        end
+        -- a closed sky: one cover from side to side, and over the house, away from the words, its clouds
+        if kind and kind ~= "fog" then
+            local deep = p.deep or mix(p.cloud_foot, pal.night.sky, 0.5)
+            for i, y in ipairs({ 40, 128, 216 }) do
+                put(1, { mix(mix(p.sky, p.horizon, y / 520), i % 2 == 1 and p.cloud or p.sky, 0.3), "horizon" }, "wide", "wave",
+                    { 0, y, W0 * 0.2, y + 26, W0 * 0.45, y - 12, W0 * 0.7, y + 22, W0, y - 4 })
+            end
+            if clear.right and wet then         -- what falls darkens the air, more the further in
+                local most = kind == "storm" and 0.95 or 0.8
+                for i = 1, 9 do
+                    local t, x1 = most * (i / 9) ^ 1.4, i < 9 and 492 + i * 26 or W0 + 60
+                    put(1, { mix(p.sky, deep, t), mix(p.horizon, deep, t * 0.8) }, "right", "poly",
+                        { 464 + i * 26, 110, x1, 110, x1 - 54, 530, 410 + i * 26, 530 })
+                end
+                for i, b in ipairs(BANK) do
+                    put(1, { mix(p.sky, p.cloud, 0.1), mix(p.cloud_foot, deep, (kind == "storm" and 1 or 0.85) * (0.55 + 0.45 * i / #BANK)) },
+                        "right", "ellipse", b)
+                end
+            end
+        end
+        if open and clear.right and BOLTS[sky] then
+            alive(bolt, function()
+                local n = {}
+                for i, v in ipairs(BOLT) do n[i] = v + (i % 2 == 1 and 560 or 168) end
+                put(bolt.on and 1 or 0, 0xfff3c4, "right", "poly", n)
+            end)
         end
         for i = 1, open and clear.right and much[1] or 0 do
             alive(clouds, function()
@@ -264,19 +314,59 @@ function Scene(look)
                 frames[#frames].layer = layer
             end
         end
-        if not open then                -- what falls does so in the layers
-        elseif much[3] == "rain" or much[3] == "snow" then
-            for i = 0, 27 do
-                local fx, fy = (i * 311 + 40) % W0, (i * i * 47 + i * 89 + 30) % (H0 - 80)
-                if much[3] == "snow" then put(0.9, "fall", "wide", "circle", { fx, fy, 2 + i % 3 })
-                else put(0.55, "fall", "wide", "poly", { fx, fy, fx + 2, fy, fx - 5, fy + 26, fx - 7, fy + 26 }) end
+        if kind == "fog" then
+            for i, y in ipairs({ 335, 420, 490 }) do     -- thicker the lower
+                put(0.22 + i * 0.1, mix(p.cloud, p.horizon, i % 2 * 0.5), "wide", "wave",
+                    { 0, y, W0 * 0.25, y - 20, W0 * 0.55, y + 16, W0 * 0.8, y - 14, W0, y + 6 })
             end
-        elseif much[3] == "fog" then
-            put(0.45, "cloud", "wide", "rrect", { 0, 300, W0, 300 })
+        end
+        -- What falls: behind the words little of it, and still. Over the house it is in GUSTS parts one beside
+        -- the other, of which a step moves one: what moves costs its box.
+        local function streaks(R, x0, x1, n, near, hard, stand, y0, y1)
+            local l, lean = near and (hard and 120 or 74) or hard and 74 or 44, hard and 0.28 or 0.18
+            local wide = near and (hard and 3.6 or 2.6) or hard and 2.2 or 1.6
+            if stand == "wide" then lean, wide = lean * s * W0 / w, wide * s * W0 / w end
+            for i = 1, n do
+                local X, m = x0 + (x1 - x0) * clamp((i - R(0.1, 0.9)) / n, 0, 1), l * R(0.7, 1)
+                local Y = R(y0, y1 - m)
+                put(near and 0.62 or 0.42, "fall", stand, "poly",
+                    { X, Y, X + wide, Y, X + wide - m * lean, Y + m, X - m * lean, Y + m })
+            end
+        end
+        local function flakes(R, x0, x1, n, big, stand, y0, y1, way)
+            for i = 1, n do
+                local X, Y, r = R(x0, x1), (R(0, y1 - y0) + way * (2 + i % 3) * 9) % (y1 - y0), (i % 3 + 1) * 1.5 * big
+                put(0.95, "fall", stand, "circle", { X + math.sin(way * 0.6 + i) * 5, y0 + Y, r })
+            end
+        end
+        local function fall(R, x0, x1, stand, y0, y1, way, few)
+            local hard = falls == "pour"
+            if falls == "rain" or hard then
+                streaks(R, x0, x1, few and 32 or hard and 12 or 11, false, hard, stand, y0, y1)
+                if not few then streaks(R, x0, x1, hard and 9 or 7, true, hard, stand, y0, y1) end
+            elseif falls == "snow" then
+                flakes(R, x0, x1, few and 46 or 16, few and 0.8 or 1.15, stand, y0, y1, way)
+            elseif falls == "sleet" then
+                flakes(R, x0, x1, few and 24 or 9, 0.9, stand, y0, y1, way)
+                streaks(R, x0, x1, 7, false, false, stand, y0, y1)
+            elseif falls == "hail" then
+                flakes(R, x0, x1, few and 12 or 11, few and 0.7 or 0.9, stand, y0, y1, way * 5)
+            end
+        end
+        if falls then
+            fall(PEN.dice(3), 8, clear.right and W0 * 0.62 or W0 - 8, "wide", 40, 500, 0, true)
+            for i = 1, clear.right and GUSTS or 0 do
+                local wide = (W0 - WORDS) / GUSTS
+                alive(falling, function()
+                    local way = blown[i] or i
+                    local flies = falls == "snow" or falls == "hail"        -- the same flakes, further; streaks are others
+                    fall(PEN.dice(i * 97 + (flies and 0 or way * 131)), WORDS + (i - 1) * wide + (i == 1 and 24 or 4),
+                         WORDS + i * wide - 4, "right", 150, 560, way)
+                end)
+            end
         end
         local function bytes() return drawing(p.ground, shapes) end
-        local falls = open and (much[3] == "rain" or much[3] == "snow")
-        if #frames == 0 and (falls or #clouds + #stars + #windows == 0) then return bytes() end
+        if #frames + #falling + #bolt + #clouds + #stars + #windows == 0 then return bytes() end
         -- a step, four a second at most: the frames that are due, or on every other one the sky's
         local beat = 0
         return bytes(), function()
@@ -288,7 +378,18 @@ function Scene(look)
                     return bytes()
                 end
             end
-            if falls or beat % 2 == 0 then return nil end
+            if #bolt > 0 and beat >= BOLT_EVERY and beat % BOLT_EVERY < 2 then      -- there for a step
+                bolt.on = beat % BOLT_EVERY == 0
+                again(bolt[1])
+                return bytes()
+            end
+            if #falling > 0 then
+                local i = beat % #falling + 1
+                blown[i] = (blown[i] or i) + 1
+                again(falling[i])
+                return bytes()
+            end
+            if beat % 2 == 0 then return nil end
             turn = turn + 1
             if #windows > 0 and turn % ROOM == 0 then
                 out = (out + 1) % 4
