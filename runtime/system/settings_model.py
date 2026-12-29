@@ -64,12 +64,6 @@ def _gate_crisp_scale(ws):
     return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
 
 
-def _gate_own_start(ws):
-    """FASTER GAMES where the chip has a start for one game (a P4)."""
-    import game_boot
-    return game_boot.able()
-
-
 def _gate_pad_top(ws):
     """TOUCH CONTROLS where a finger plays."""
     return ws.tpad.available()
@@ -121,9 +115,6 @@ SETTINGS_TOGGLES = (
     # the game, or over its picture at full size. None stored is the board's
     # own (`SettingsToggles.pad_top_default`).
     ("pad_top", "TOUCH CONTROLS", False, "set_pad_top", _gate_pad_top, "padtop"),
-    # FASTER GAMES (runtime/run/game_boot.py): a game whose cart asks for it
-    # runs in a start of its own, the console away until it ends.
-    ("own_start", "FASTER GAMES", True, "set_own_start", _gate_own_start, None),
     # HIDE THE TOP BAR (runtime/shell/hidden_bar.py): over a front page at full screen.
     ("front_bar", "HIDE THE TOP BAR", True, "set_front_bar", _gate_front_bar, None),
     # SHOW FPS: the in-game FPS chip (default OFF: it costs

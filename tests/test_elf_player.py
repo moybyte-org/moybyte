@@ -794,6 +794,31 @@ def test_a_native_game_s_frame_allocates_nothing(tmp_path):
     assert "ALLOC 0\n" in done.stdout, done.stdout
 
 
+NO_START_SCRIPT = PLAYER_SCRIPT + r'''
+import game_boot
+ran = []
+Engine.game = lambda self, *args: ran.append(args[0])
+game_boot.able = lambda: True
+game_boot.start = lambda *args: "its launch file: no room"
+Player.pace = type("Pace", (), {"resume_text": lambda self, cart: ""})()
+g = elf_run.ElfGame(Runtime(), WS(), {"id": "elf.game", "start": "own"}, None)
+g.update(1 / 30)
+g.draw()
+print("RAN", ran, g._e.n > 0)
+'''
+
+
+def test_a_game_whose_own_start_cannot_be_made_plays_beside_the_console(tmp_path):
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(why="the native game's run")
+    script = tmp_path / "no_start.py"
+    script.write_text(NO_START_SCRIPT.replace("@TREE@", repr(runtime_tree())))
+    done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "PLAY boot: it plays beside the console: its launch file: no room\n" in done.stdout
+    assert "RAN ['main.host.elf'] True\n" in done.stdout, done.stdout
+
+
 CLOCK_SCRIPT = PLAYER_SCRIPT + r'''
 import editors_code
 import uitree_app
