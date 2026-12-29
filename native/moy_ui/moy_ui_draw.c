@@ -1598,9 +1598,10 @@ int moy_ui_stepper(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t value, 
 }
 
 // A bar item's ON mark: its plate BAR_MARK_X units out from the content along x and
-// BAR_MARK_Y half units across.
+// BAR_MARK_Y half units across, BAR_MARK_H pixels high at most.
 #define BAR_MARK_X 3
 #define BAR_MARK_Y 3
+#define BAR_MARK_H 26
 
 int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy_ui_button_t *k) {
     draw_t d;
@@ -1613,7 +1614,7 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
     }
     int icon = (flags & MOY_UI_F_ICON) && (k->icon >= 0 || k->glyph >= 0);
     int labelled = icon && k->label.n;
-    int side = bar_side(labelled || s->large, b.h, fs), u = side / 16;
+    int side = bar_side(labelled || s->large, b.h, fs), u = icon ? side / 16 : fs;
     int x0 = 0, x1 = side;
     if (icon) {
         moy_ui_icon_ink(k->icon, side, &x0, &x1);
@@ -1641,6 +1642,10 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
     if (flags & MOY_UI_F_ON) {
         moy_ui_box_t m = {(int16_t)(cx - BAR_MARK_X * u), (int16_t)(iy - BAR_MARK_Y * u / 2),
                           (int16_t)(cw + 2 * BAR_MARK_X * u), (int16_t)(side + BAR_MARK_Y * u)};
+        if (m.h > BAR_MARK_H * fs) {    // in a tall row a plate round the icon, not a column
+            m.y = (int16_t)(m.y + (m.h - BAR_MARK_H * fs) / 2);
+            m.h = (int16_t)(BAR_MARK_H * fs);
+        }
         moy_ui_current(s, m, MOY_UI_ITEM_CELL, 5 * fs, 0, fs, &mi);
         ink = mi >= 0 ? mi : ink;
     }
