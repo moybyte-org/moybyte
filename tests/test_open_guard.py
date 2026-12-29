@@ -31,7 +31,7 @@ def _fresh():
     open_guard._docs.clear()
     nb._skew_clock(20000)                    # the page's opens go quiet
     nb.web_stop()
-    nb.web_events()
+    nb.web_forget()
 
 
 def _ws(tmp_path):

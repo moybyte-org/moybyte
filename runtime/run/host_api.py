@@ -586,8 +586,8 @@ class ConsoleDriver:
             self._router = r
             self._entries = (r.handle_input, r.handle_pointer)
         self._dt = dt
-        if (nxt or self._down or self._click or bc or dx or dy or self._pending
-                or self._held_ext):
+        if (nxt or self._down or self._click or self._pb or bc or dx or dy
+                or self.input.any_held()):          # any source's: a gamepad at the page
             _loop.power(True)       # somebody is there (`moybyte.idle`)
         # The mix is pulled once a frame on this tier, which has no feeder
         # task: by the run's frame or a Music page's draw where one pulled it

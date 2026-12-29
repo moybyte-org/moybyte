@@ -522,6 +522,14 @@ def web_shelf():
     return tuple(x.decode("utf-8") for x in buf.raw[:n].split(b"\0") if x)
 
 
+def web_forget():
+    """What the kernel's webhost has for a host that reads no more: its
+    pending events, and the cart folders beside MOY_WEB_EV_SHELF. An event
+    taken without its names leaves them for the next host's."""
+    web_events()
+    web_shelf()
+
+
 def web_opens():
     """The paths the page holds open (moy_net.h, THE TWO WRITERS)."""
     cap = 8 * 128 + 1

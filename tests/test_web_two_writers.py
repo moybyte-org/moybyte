@@ -27,7 +27,7 @@ def _kernel_host():
         nb.web_open(p, False)
     nb._skew_clock(20000)                    # the page's opens go quiet
     nb.web_stop()
-    nb.web_events()
+    nb.web_forget()
 
 
 def _host(tmp_path):

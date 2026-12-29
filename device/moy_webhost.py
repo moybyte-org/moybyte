@@ -611,7 +611,8 @@ class WebHost:
         state = self._state()
         if why is None or state != self.SERVING:
             moy_net.wc_off()
-            moy_net.web_events()
+            if moy_net.web_events() & EV_SHELF:
+                moy_net.web_shelf()     # the names with their event: the next start's would name them
             self._seen = self.OFF
             self._stopped()
             return
