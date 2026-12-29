@@ -506,6 +506,23 @@ def test_theme_mode_and_chrome_size_are_no_change(tmp_path):
     assert ws.look._cust is None
 
 
+def test_a_change_that_finds_no_memory_leaves_the_look_and_says_so(tmp_path, monkeypatch):
+    """moy_theme_install's NOMEM (7): the theme worn stays, and a change once
+    there is memory is worn."""
+    ws, said = build_ws(tmp_path), []
+    was = dict(ws.look.live.tokens)
+    monkeypatch.setattr(ws.notices, "notice", lambda *a: said.append(a))
+    with monkeypatch.context() as m:
+        m.setattr(ui_draw, "theme_install", lambda src: (7, 0))
+        ws.look.change("tint", "plum")
+        ws.look.tick(0.1)
+        assert dict(ws.look.live.tokens) == was
+    assert len(said) == 1 and ws.look.theme_note == (CUSTOM, 7)
+    ws.look.change("tint", "sand")
+    _settle(ws)
+    assert ws.look.theme_name == CUSTOM and dict(ws.look.live.tokens) != was
+
+
 def test_a_change_on_custom_edits_it_in_place_from_its_source(tmp_path):
     """Each change re-derives from `from`'s rows, never from the last result:
     a tint quantises, and quantising a quantised row drifts."""
