@@ -2342,6 +2342,7 @@ if moybyte.house then
     ui.action("house_end", "Connection", pair, { icon = "settings", when = "house_is && !house_new", off = "hide" })
     ui.action("house_open", "This console in Home Assistant", function()
         ui.pop()
+        if not ours then moybyte.send(ME, "house", "how") end
         open("house_in")
     end)
     ui.hook("housed_is", function()

@@ -9,7 +9,7 @@ import pytest
 import test_moy_house as H
 from runtime import settings_model
 from test_moyhome_pages import _title
-from test_moyhome_service import Room
+from test_moyhome_service import BELL, Room, _iso
 from test_moy_house import ports  # noqa: F401 -- a fixture
 
 GEAR, ROW, SWITCH, ADD = (1232, 50), (500, 568), (1200, 130), (640, 473)
@@ -113,3 +113,78 @@ def test_added_once_the_service_holds_it_and_does_what_the_home_wants(room, port
     h.send(42, H.key(3) + H.field(2, H.field(4, "Post")) + H.field(2, H.field(4, "A parcel")))
     room.until(lambda: "Post" in room.told())
     assert room.svc().strikes == 0
+
+
+def _kept(room):
+    """The keys the console's page shows from here on."""
+    keys, start = [], room.ws.pair_home.start
+
+    def kept():
+        start()
+        keys.append(room.ws.pair_home.key)
+    room.ws.pair_home.start = kept
+    return keys
+
+
+def test_a_window_that_comes_later_hears_how_it_stands(room):
+    """The service has the device since the console started, and its word changed long ago."""
+    room.switch()
+    room.until(lambda: room.says() == "Not added yet.")
+    room.crash()
+    room.rest(1)
+    room.ws.home.launch_named("Moy Home")
+    room.until(lambda: room.ws.run.player.cart_error is None)
+    room.window = room.ws.run.player
+    room.until(lambda: room.link() == "ok")
+    room.rest(0.5)
+    room.tap(GEAR)
+    room.tap(ROW)
+    assert _title() == "In Home Assistant"
+    room.until(lambda: room.says() == "Not added yet.", 4)
+
+
+def test_the_house_s_service_listens_again_once_something_calls(room):
+    """It was there for the switch alone, and the window that took the line answers no more."""
+    room.switch()
+    room.until(lambda: room.says() == "Not added yet.")
+    rows = room.ws.app_prefs.rows("moyhome")
+    was = rows.get("calls")
+    rows.set("calls", [])
+    room.ws.notices.open_beside(next(c for c in room.ws.carts.all if c["title"] == "Star Catcher"))
+    room.until(lambda: room.lua("home_now().src") == "nil")
+    room.rest(3)
+    assert room.svc() is not None and room.lines() == 0
+    room.back()                                         # (the window keeps what calls again)
+    room.rest(2)
+    assert rows.get("calls") == was
+    room.lua("(function() moybyte.send = function() return 0 end return 1 end)()")
+    room.until(lambda: room.lines() == 2)
+
+
+def test_messages_without_end_do_not_push_a_ring_off_the_list(room, ports):  # noqa: F811
+    keys = _kept(room)
+    room.pair(ports[0])
+    h = room.met(ports[1], keys[0])
+    room.until(lambda: H.N.house_state(room.svc().pid) == H.HERE)
+    room.aside()
+    for i in range(400):
+        h.send(42, H.key(3) + H.field(2, H.field(4, "Wash %d" % i)) + H.field(2, H.field(4, "x" * 200)))
+        if i == 200:
+            room.is_(BELL, _iso())
+        if i % 8 == 7:
+            room.frame()
+    room.until(lambda: "Someone is at the door" in room.told(), 5)
+    room.until(lambda: room.told()[-1] == "Wash 399")   # the last is not lost
+    assert len(room.told()) <= 5 and "Someone is at the door" in room.told()
+
+
+def test_the_key_goes_with_the_last_app_that_can_use_it(room, ports):  # noqa: F811
+    from runtime import cart_manager
+    pkg, install = cart_manager._removal()
+    room.pair(ports[0])
+    room.until(lambda: H.N.house_state(room.svc().pid) not in (H.UNPAIRED, H.OFF))
+    met = H.N.house_met()
+    folder = next(c for c in room.ws.carts.all if c["title"] == "Moy Home")["path"].rsplit("/", 1)[-1]
+    for _ in pkg.removed(install(room.ws), folder):
+        room.drv.frame(1 / 30)
+    assert met and H.N.house_met() == ""

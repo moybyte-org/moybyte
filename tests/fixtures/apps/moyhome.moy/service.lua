@@ -75,7 +75,7 @@ local function at_home()
         lent = lent - 1                 -- (a window that ended with it)
         if lent == 0 then offer() end
     elseif housed then
-        house.tell()
+        house.tell(true)
         local is = house.is()
         if is ~= stands and moybyte.send(ME, "house", is) >= 0 then stands = is end
     end
@@ -131,7 +131,7 @@ end
 function moy_start()
     moybyte.on("socket", more)
     local function window(_, known)
-        quiet = 0
+        quiet, idle = 0, false          -- (what calls may be another by now)
         if src then let_go() else C.knows(known) end
         opening = nil
     end
@@ -151,6 +151,8 @@ function moy_start()
             if house then house.open(false) end
             lent = LENT
             moybyte.send(ME, "house", "lent")
+        elseif what == "how" then
+            stands = nil                -- said at the next beat, to a window that has come since
         elseif what == "on" or what == "off" then
             lent = 0
             offer()
