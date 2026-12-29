@@ -14,8 +14,6 @@
     "small cart:moybyte.notes build link todo/open @p4_1024x600_fs1/default",
     "small runtime.about_ui card_page link licences @p4_1024x600_fs1/console",
     "small runtime.about_ui card_page link licences @p4_1024x600_fs1/default",
-    "small runtime.about_ui desk_page link Atkinson Hyperlegible/read @p4_1024x600_fs1/console",
-    "small runtime.about_ui desk_page link Atkinson Hyperlegible/read @p4_1024x600_fs1/default",
     "small runtime.about_ui desk_page link Berkeley DB/read @p4_1024x600_fs1/console",
     "small runtime.about_ui desk_page link Berkeley DB/read @p4_1024x600_fs1/default",
     "small runtime.about_ui desk_page link Cart format/read @p4_1024x600_fs1/console",
@@ -74,8 +72,6 @@
     "small runtime.confirm_ui page item Jot @p4_1024x600_fs1/default",
     "small runtime.confirm_ui page item Notes @p4_1024x600_fs1/console",
     "small runtime.confirm_ui page item Notes @p4_1024x600_fs1/default",
-    "small runtime.confirm_ui page item drawing_1 @p4_1024x600_fs1/console",
-    "small runtime.confirm_ui page item drawing_1 @p4_1024x600_fs1/default",
     "small runtime.confirm_ui page item hero @p4_1024x600_fs1/console",
     "small runtime.confirm_ui page item hero @p4_1024x600_fs1/default",
     "small runtime.confirm_ui page item sky_0 @p4_1024x600_fs1/console",
@@ -429,7 +425,33 @@
     "small runtime.music_app build button quieter @p4_1024x600_fs1/music",
     "small runtime.music_app build slider pos @p4_1024x600_fs1/music",
     "small runtime.music_app build slider vol @p4_1024x600_fs1/music",
-    "small runtime.music_app build slider pos @p4_1024x600_fs1/desk_popovers"
+    "small runtime.music_app build slider pos @p4_1024x600_fs1/desk_popovers",
+    "small runtime.appearance_app build cycle frame @p4_1024x600_fs1/wide",
+    "small runtime.appearance_app build cycle tint @p4_1024x600_fs1/wide",
+    "small runtime.appearance_app build link wallpaper @p4_1024x600_fs1/wide",
+    "small runtime.appearance_app build seg accent @p4_1024x600_fs1/wide",
+    "small runtime.appearance_app build seg mode @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page cycle font_scale @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page cycle pad_side @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page field name @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link achievements @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link appearance @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link backups @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link licences @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link log @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link password @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link permissions @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link services @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link setup @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link tz @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page link wifi @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page slider brightness @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page slider volume @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page toggle boot_anim @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page toggle diag_live @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page toggle diag_sd @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page toggle show_fps @p4_1024x600_fs1/wide",
+    "small runtime.settings_rows rows_page toggle steady @p4_1024x600_fs1/wide"
    ]
   },
   {
@@ -449,8 +471,7 @@
   },
   {
    "why": "Labels stacked in a group on the handheld metric class stand at the face's line pitch, 13 px a line at fs 1 (26 at fs 2, 39 at fs 3), while the fit report's ink box of each is 15 rows (30, 45): a descender can meet the next line's capitals. The check finds them on Settings' Last crash (one label a crash line, `settings_ui.crash_page`) and USB drive (its sentences, `usb_page`); on the desk class the same pages draw clear. There the focused button's ring also draws over the last line above it. The pitch is the toolkit's label row in a card, which every card's label row shares.",
-   "keys": [
-   ]
+   "keys": []
   },
   {
    "why": "A long rule of Editor Junior slid between its two arrows: the tile at the view's edge is half out and its word is cut with it, as a card of a row that scrolls across (`ui_layout.ACROSS`). Junior slides the row on its list's canvas, so the check sees a canvas's text.",

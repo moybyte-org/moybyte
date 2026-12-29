@@ -9134,6 +9134,7 @@ again:;
         moy_ui_api_at(c, e->ground[0], e->ground[1], e->ground[2], e->ground[3]);
     uint32_t n, at = text(e, 0, 0, -1, -1, &n);
     moy_ui_box_t box;
+    moy_ui_api_page_column(c, (flags & UIT_F_COLUMN) != 0);
     moy_ui_api_page(c, s, sspan(e, at, n), &o, &box);
     e->pw = box.w;
     e->rect[0] = box.x, e->rect[1] = box.y, e->rect[2] = box.w, e->rect[3] = box.h;
