@@ -695,6 +695,9 @@ def binding(sanitize=False):
             return self._app._colors_at(gen.value,
                                         bool(lib.moy_app_theme_near(self._app._p, self._g)))
 
+        def home(self, *a, **kw):
+            return self._app._serve(self._g, "theme", "home")(self._g, *a, **kw)
+
         def set(self, *a, **kw):
             return self._app._serve(self._g, "theme", "set")(self._g, *a, **kw)
 

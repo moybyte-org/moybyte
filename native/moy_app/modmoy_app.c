@@ -981,6 +981,7 @@ static mp_obj_t theme_colors(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(theme_colors_obj, theme_colors);
 
+SERVED(theme, THEME, home)
 SERVED(theme, THEME, set)
 SERVED(theme, THEME, set_variant)
 SERVED(theme, THEME, change)
@@ -995,6 +996,7 @@ SERVED(theme, THEME, name_check)
 static const mp_rom_map_elem_t theme_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_colors), MP_ROM_PTR(&theme_colors_obj) },
     MOY_FACE_APP_THEME
+    { MP_ROM_QSTR(MP_QSTR_home), MP_ROM_PTR(&theme_home_obj) },
     { MP_ROM_QSTR(MP_QSTR_set), MP_ROM_PTR(&theme_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_variant), MP_ROM_PTR(&theme_set_variant_obj) },
     { MP_ROM_QSTR(MP_QSTR_change), MP_ROM_PTR(&theme_change_obj) },
@@ -1796,6 +1798,7 @@ SERVED(wallpaper, WALLPAPER, id_for)
 SERVED(wallpaper, WALLPAPER, title)
 SERVED(wallpaper, WALLPAPER, select)
 SERVED(wallpaper, WALLPAPER, preview)
+SERVED(wallpaper, WALLPAPER, backdrop)
 SERVED(wallpaper, WALLPAPER, thumbnail)
 
 // load_copy() -> (text or None, err); save_copy(text) -> (None, err): C rows.
@@ -1837,6 +1840,7 @@ static const mp_rom_map_elem_t wallpaper_locals_table[] = {
     ROW(wallpaper, title)
     ROW(wallpaper, select)
     ROW(wallpaper, preview)
+    ROW(wallpaper, backdrop)
     ROW(wallpaper, thumbnail)
     ROW(wallpaper, load_copy)
     ROW(wallpaper, save_copy)

@@ -2354,6 +2354,7 @@ def roles_trace(ws):
     ws.look.tick(0)
     say("selected", w.current(), ws.look.theme_name)
     w.preview(cv, (0, 0, 32, 24), 0)
+    w.backdrop(cv, 32, 24)
     say("copy", _n(w.load_copy()), _n(w.save_copy(px)),
         _n(f.decode_image(w.load_copy()[0])))
 
@@ -2434,6 +2435,7 @@ def roles_trace(ws):
     say("pointer back", repr(ch["pointer"]), ch["pointer_large"])
     say("edit file", t.edit_file())
     say("theme names", t.names()[0] == "moy")
+    say("theme home", '"colors":{"surface":"#' in t.home())
     say("name", t.name_check("moy"), t.name_custom("traced"), t.name(),
         t.choices()["store"])
 
@@ -2639,6 +2641,7 @@ pointer luna True luna
 pointer back '' False
 edit file True
 theme names True
+theme home True
 name seed None traced True
 uncalled -
 """
