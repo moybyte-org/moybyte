@@ -368,10 +368,16 @@ static int verdict(const stream_t *st) {
     return st->failed ? MOY_IMG_READ : MOY_IMG_NOT;
 }
 
+// The JSON on either side of the value is read in the window, where nothing
+// of the picture lies yet, or any more: the source under these reads may be a
+// file system's, on the caller's stack.
+#define HEAD_AT 0
+#define TAIL_AT (2u * MOY_IMG_HEAD + 2u)
+
 // The source's bytes up to and including the first `"data"` and the quote
 // that opens its value, into hb: the object ahead of it, closed, its length
 // in *len.
-static int read_head(stream_t *st, moy_img_read_t rd, void *ctx, char hb[MOY_IMG_HEAD + 1], size_t *len) {
+static int read_head(stream_t *st, moy_img_read_t rd, void *ctx, char *hb, size_t *len) {
     memset(st, 0, offsetof(stream_t, in));
     st->rd = rd;
     st->ctx = ctx;
@@ -403,7 +409,7 @@ static int read_head(stream_t *st, moy_img_read_t rd, void *ctx, char hb[MOY_IMG
 // What follows the value's closing quote, at most MOY_IMG_HEAD bytes: `}`, or
 // the object's other members and `}`. Those are an object of their own in
 // tb[0, *len), opened with `{` in their comma's place; *len 0 with none.
-static int read_tail(stream_t *st, char tb[MOY_IMG_HEAD + 1], size_t *len) {
+static int read_tail(stream_t *st, char *tb, size_t *len) {
     size_t n = 0;
     int c;
     *len = 0;
@@ -438,7 +444,7 @@ static int read_tail(stream_t *st, char tb[MOY_IMG_HEAD + 1], size_t *len) {
 
 int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, uint32_t *h) {
     stream_t *st = state;
-    char hb[2 * MOY_IMG_HEAD + 2], tb[MOY_IMG_HEAD + 1];
+    char *hb = (char *)st->window + HEAD_AT, *tb = (char *)st->window + TAIL_AT;
     const char *os, *oe;
     size_t n, tn;
     int rc = read_head(st, rd, ctx, hb, &n);
@@ -554,6 +560,13 @@ int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, u
     return rc == MOY_IMG_OK ? moy_img_stream_cover_rows(state, row, dst, UINT32_MAX) : rc;
 }
 
+// Whether the object's `key`, where it has one, is `want`.
+static bool tail_says(const char *o, const char *oe, const char *key, uint32_t want) {
+    const char *v, *ve;
+    int64_t got;
+    return !moy_json_get(o, oe, key, &v, &ve) || (moy_json_int(v, ve, &got) == 1 && got == (int64_t)want);
+}
+
 // The picture is whole: what follows its last pixel, checked.
 static int stream_end(stream_t *st) {
     if (st->rc != UZLIB_DONE) {
@@ -570,7 +583,15 @@ static int stream_end(stream_t *st) {
         || st->pads != (int)((4u - st->n64 % 4u) % 4u)) {
         return verdict(st);
     }
-    char tb[MOY_IMG_HEAD + 1];              // the object's other members (a copy's provenance)
+    // The object's other members (a copy's provenance): of a name twice the
+    // last counts, so one after the data may not say another size or picture.
+    char *tb = (char *)st->window + TAIL_AT;
     size_t n;
-    return read_tail(st, tb, &n);
+    int rc = read_tail(st, tb, &n);
+    const char *v, *ve;
+    if (rc == MOY_IMG_OK && n && (moy_json_get(tb, tb + n, "data", &v, &ve)
+                                  || !tail_says(tb, tb + n, "w", st->w) || !tail_says(tb, tb + n, "h", st->h))) {
+        return MOY_IMG_NOT;
+    }
+    return rc;
 }

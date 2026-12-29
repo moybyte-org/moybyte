@@ -162,6 +162,8 @@ def test_what_is_not_a_picture_in_the_streamed_form():
         good.replace('"w": 16', '"w": "x"'),
         good.replace('"h": 8, ', ""),                       # no h
         '{"data": "%s", "w": 16}' % data,                  # no h on either side
+        good[:-1] + ', "w": 8, "h": 16}',                   # a name twice: the last counts
+        good[:-1] + ', "data": "%s"}' % data,
         '{"data": "%s", "w": 16, "h": 9}' % data,          # another size, after its data
         '{"data": "%s", "w": 16, "h": 8, "pad": "%s"}' % (data, "y" * 250),
         '{"pad": "%s", "w": 16, "h": 8, "data": "%s"}' % ("y" * 250, data),

@@ -61,7 +61,7 @@ int moy_img_decode(const char *text, size_t n, uint8_t *pix, size_t cap,
 //   the rest    at most MOY_IMG_HEAD bytes: whitespace, `}`, whitespace, the
 //               end; or whitespace, `,` and members that, opened with `{` in
 //               the comma's place, are a JSON object with at least one member
-//               (a copy's provenance).
+//               (a copy's provenance), none of them another `data`, `w` or `h`.
 //   the stream  a ZLIB stream of exactly w*h indices, its checksum good; what
 //               follows its end inside the base64 is not read as pixels.
 //
