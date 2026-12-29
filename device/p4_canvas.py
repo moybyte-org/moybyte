@@ -675,6 +675,13 @@ class P4SystemCanvas(SystemCanvas):
         self._comp._stamp_pending = st
         return True
 
+    def drop_frame(self):
+        """The frame drawn is not flushed: nor is what it left to its flush,
+        which would lie over the next one's."""
+        self._comp._stamp_pending = None
+        if hasattr(self._comp, "_strokes_pending"):
+            self._comp._strokes_pending = None
+
     @property
     def PICTURES_MOVE(self):
         """2, on the blend engine, where the compositor kicks strokes behind

@@ -4,6 +4,7 @@ with its bar, and on a desk what HOME leaves behind."""
 
 from glass import needs
 from on_glass import RESCAN
+import board as tool
 
 MANIFEST = ('{"format":"moy-1","id":"local.fronttrial","title":"Front Trial","runtime":"lua","main":"main.lua",'
             '"extensions":["moybyte.uitree"],"moybyte":{"type":"app","permissions":[],"front":true}}')
@@ -37,11 +38,23 @@ SEEN = "(ws.hidden_bar.covers(), ws.hidden_bar.up, ws.bar_layer.page_named('tool
 @needs("console")
 def test_a_front_page_has_the_glass_and_the_bar_comes_and_goes(board):
     w, h = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h)", strict=True)
-    kept = board.pyval("(ws.system.get('front_bar'), ws.system.get('front_bar_told'))", strict=True)
+    kept = board.pyval("(ws.front_bar, bool(ws.system.get('front_bar_told')))", strict=True)
     x, y = w // 2, h * 2 // 3
 
     def seen():
         return tuple(board.pyval(SEEN, strict=True))
+
+    def top():
+        """The glass's upper rows, the bar's among them."""
+        px, _w, _h = tool.grab(board, rect=(0, 0, w, 60))
+        return px
+
+    def drawn_right():
+        """...are what a frame drawn whole leaves there."""
+        was = top()
+        board.pyexec("ws.wm.glass_void(); ws.run.player.face.owe(); ws.mark_dirty()", strict=True)
+        board.drain(1.0)
+        assert was == top(), "the glass's upper rows are another frame's"
 
     def swipe():
         board.swipe(x, 1, x, h // 5, frames=10)
@@ -50,7 +63,7 @@ def test_a_front_page_has_the_glass_and_the_bar_comes_and_goes(board):
     try:
         board.pyexec(PUT, strict=True)
         board.pyval(RESCAN, timeout=60)
-        board.pyexec("ws.system.set('front_bar', True); ws.system.set('front_bar_told', True)", strict=True)
+        board.pyexec("ws.toggles.set_front_bar(True); ws.system.set('front_bar_told', True)", strict=True)
         board.cmd("run front trial", wait_for="REMOTE run")
         board.drain(2.0)
         if board.pyval("ws.wm.has_desk and not ws.wm.windows['desktop'].full()", strict=True):
@@ -72,9 +85,11 @@ def test_a_front_page_has_the_glass_and_the_bar_comes_and_goes(board):
         board.tap(x, y)
         board.drain(0.5)
         assert seen() == (False, False, "Hit", None) and not board.pyval("ws.run.whole", strict=True)
+        drawn_right()                                       # (the page's first frame, laid out for no bar, is not shown)
         board.pyexec("ws.run.player.face.back()", strict=True)
         board.drain(0.5)
         assert seen() == (True, False, "Wall", None)
+        drawn_right()
         if board.pyval("ws.wm.has_desk", strict=True):
             swipe()
             board.pyexec("ws.home.home_key()", strict=True)
@@ -84,4 +99,4 @@ def test_a_front_page_has_the_glass_and_the_bar_comes_and_goes(board):
         board.leave_cart()
         board.pyexec(TAKE, strict=True)
         board.pyval(RESCAN, timeout=60)
-        board.pyexec("ws.system.set('front_bar', %r); ws.system.set('front_bar_told', %r)" % tuple(kept), strict=True)
+        board.pyexec("ws.toggles.set_front_bar(%r); ws.system.set('front_bar_told', %r)" % tuple(kept), strict=True)

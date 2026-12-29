@@ -4692,7 +4692,9 @@ class Workstation:
         if self._half is not None and not held:
             self._present_half()
         if held:
-            pass
+            drop = getattr(self.sys_canvas, "drop_frame", None)
+            if drop is not None:
+                drop()
         elif sl.phase == 1:
             sl.capture()                # the incoming screen's first frame: the slide's
         elif sl.phase == 3 or player.face.pan[0]:
