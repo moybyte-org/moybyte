@@ -39,7 +39,8 @@ def test_a_harness_s_console_is_touched_by_what_it_is_fed(tmp_path):
     """The loop is one a process, and so is its clock: a console begins as one
     just touched, however long the ones before it stood."""
     ws, drv = _ws(tmp_path, ["front"])
-    for feed in (lambda: drv.touch(5, 5), lambda: drv.press("a"), lambda: drv.type_char(ord("x"))):
+    for feed in (lambda: drv.touch(5, 5), lambda: drv.press("a"), lambda: drv.type_char(ord("x")),
+                 lambda: ws.input.source("pad").set_button("a", True)):
         drv.frame(700)
         drv.frame(700)
         assert moybyte.idle() >= 700

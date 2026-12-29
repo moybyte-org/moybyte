@@ -736,7 +736,7 @@ def _webhost_switched_off():
     nb.web_stop()
     nb.web_auth(None)            # the next folder starts its backoff afresh
     nb._LIB[0].moy_sw_reset()
-    nb.web_events()
+    nb.web_forget()
     nb.wc_poll()                 # a switch in its goodbye sees the host stopped
 
 

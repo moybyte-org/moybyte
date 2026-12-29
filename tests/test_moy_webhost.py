@@ -51,7 +51,7 @@ def _kernel_host():
     nb._bake({})
     yield
     nb.web_stop()
-    nb.web_events()
+    nb.web_forget()
     nb._bake({})
 
 

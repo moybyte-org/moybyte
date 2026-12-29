@@ -48,16 +48,7 @@ class Room:
     def frame(self):
         self.drv.frame(1 / 30)
         S.SCHED.poll()
-        svc = S.SCHED.find("moyhome")   # (a loaded PC takes the processor away in a call, which is charged:
-        if svc is not None and not S.SCHED.resume(svc.pid) and moy_evq.resume(svc.pid):     # its strikes are none)
-            S.SCHED.wakes.queued = 1    # as SCHED.resume does: its messages came while it was held
         time.sleep(0.004)
-
-    def stands(self):
-        svc = self.svc()
-        return "%s; the window's line %s, in front %s; the service %s; told %s\n%s" % (
-            self.lines(), self.lua("home_now().src"), self.ws.run.player is self.window, svc and (svc.pid, svc.state, svc.strikes),
-            self.told(), "\n".join(str(r) for r in os_log.records(0, 600) if "[trace]" not in str(r))[-1500:])
 
     def until(self, true, most=20.0):
         t = time.time()
@@ -205,7 +196,7 @@ def test_a_service_that_never_got_the_goodbye_is_told_what_was_seen(room):
     room.aside()
     game = room.ws.run.player
     room.rest(2.5)
-    assert room.ws.run.player is game and room.told() == []
+    assert room.ws.run.player is game and room.told() == [], room.stands()
     room.back()
     room.rest(1.5)
     assert _title() == "Home" and room.told() == [] and room.lines() == 1
@@ -354,22 +345,16 @@ def test_an_answer_that_comes_late_ends_no_warning(room):
     room.aside()
     room.rest(1.2)
     room.lua("(function() moybyte.service_start = function() return 1 end return 1 end)()")     # (that ends a pause)
-    frame, svc = room.frame, room.svc()
+    svc = room.svc()
     for _ in range(4):
         moy_evq.charge(svc.pid, 40000, False)
     assert moy_evq.held(svc.pid)
-
-    def paused():
-        room.drv.frame(1 / 30)
-        S.SCHED.poll()
-        time.sleep(0.004)
-    room.frame = paused
     room.ws.home.launch_named("Moy Home")
     room.until(lambda: room.ws.run.player is room.window and room.lua("home_now().src") == "ok")
     room.is_(SMOKE, "on")
     room.until(lambda: _title() == "Warning")
     room.rest(1)
-    room.frame = frame
+    assert S.SCHED.resume(svc.pid)
     room.rest(2.5)
     assert _title() == "Warning" and room.lines() == 1
 
