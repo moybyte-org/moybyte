@@ -208,6 +208,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
+| `restart` | `"on-crash"` or `"always"`: its service starts again after an end nobody asked for, unless the person set another policy | §7 |
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
 | `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`); one that uses an ESP32-P4's vector unit asks `cfg("vectors")` first, 1 where the console keeps its registers for a module's threads (`native/moy_elf/moy_umode.h`, THE VECTOR UNIT), and one whose picture is larger than its screen asks `cfg("wide_frames")`, 1 where the console scales such a frame (`moy_present_size`) onto the glass by itself | §10 |
@@ -1787,10 +1788,12 @@ exits, crashes, or strikes out. It starts by `autostart` (the permission: at
 the console's first drawn frame, which the user can turn off), by its app's
 `service_start()`, from the terminal (`service start NAME`, `stop`, `restart`, `status`) or the task
 manager. A stop runs `moy_stop()` (a compiled service: end of file) and
-kills what is still running after `MOY_SERVICE_STOP_MS` (2 s). The restart
-policy is the user's, never the manifest's: `never` (the default),
-`on-crash`, `always`, set with `service policy NAME POLICY`, with a back-off
-that doubles from 1 s and a cap of 3 ends in a row
+kills what is still running after `MOY_SERVICE_STOP_MS` (2 s). What follows
+an end nobody asked for is its restart policy, `never` (the default),
+`on-crash` or `always`: the manifest may ask for one (`"moybyte":
+{"restart": "on-crash"}`, for an app whose person counts on its service),
+and what the person set with `service policy NAME POLICY` stands before it.
+It starts again after a second, then a minute, five, and every half hour
 (`docs/os_2026-11/processes.md` §5).
 
 **Which boards.** Python services run on every console board, in the

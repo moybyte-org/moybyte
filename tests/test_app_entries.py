@@ -422,7 +422,7 @@ def test_autostart_and_a_vm_stop_start_it_from_the_app_cart(tmp_path):
 
 
 def test_its_restart_policy_is_the_cart_names(tmp_path, monkeypatch):
-    monkeypatch.setattr(S, "MOY_RESTART_BACKOFF_MS", 4)
+    monkeypatch.setattr(S, "MOY_RESTART_WAITS_MS", (4,))
     ws = _ws(tmp_path, "python", src=PY_CRASH)
     S.SCHED.set_policy(APP, S.ON_CRASH)
     try:
@@ -776,6 +776,31 @@ def test_an_updated_apps_service_starts_again_from_what_landed(tmp_path, tier, o
     assert sum(1 for _ in pkg._again_service(cart)) < 5
     now = S.SCHED.find(S.service_name(cart))
     assert now is not None and now.pid != was
+
+
+def test_an_update_or_a_removal_ends_the_wait_of_a_crashed_service(tmp_path, monkeypatch):
+    """What landed may be the crash's cure, so it starts at once; a removed app's never does."""
+    from runtime import pkg
+    ws = _ws(tmp_path, "python", src=PY_CRASH)
+    S.SCHED.set_policy(APP, S.ON_CRASH)
+    cart = _shelf(ws)
+    first = S.start_cart(ws, cart)
+    _ticks(1)
+    assert APP in S.SCHED.pending and S.SCHED.find(APP) is None
+    assert cart["path"] in S.SCHED.running_paths(), "a VM stop meanwhile starts it with the next VM"
+    list(pkg._again_service(cart))
+    assert S.SCHED.find(APP).pid != first and APP not in S.SCHED.pending and not S.SCHED.down
+    _ticks(1)
+    assert APP in S.SCHED.pending
+    assert pkg._stop_service(cart)
+    assert not S.SCHED.pending and S.SCHED.find(APP) is None
+
+
+def test_a_copy_of_an_app_keeps_what_it_asks_for_after_a_crash(tmp_path):
+    from runtime import moy_carts
+    src = os.path.join(ROOT, "tests", "fixtures", "apps", "moyhome.moy")
+    dup = moy_carts.duplicate(moy_carts.load(src), str(tmp_path))
+    assert moy_carts.restart_of(dup["path"]) == moy_carts.restart_of(src) == S.ON_CRASH
 
 
 def test_every_landing_starts_a_running_service_again(tmp_path, tier):

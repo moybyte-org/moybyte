@@ -134,18 +134,23 @@ the page it serves (device/zero_svc.py's ON AND OFF).
 
 RESTART POLICIES. A service's policy says what follows an end nobody asked
 for (an exit, a crash, a kill at its start; a `stop`, the pause before a VM
-stop and `reset` are asked): `never` (the default) leaves it down,
-`on-crash` starts it again after an end with a code other than 0, `always`
-after any. The restart waits a back-off, MOY_RESTART_BACKOFF_MS doubled for
-each end in a row, and the RESTART_CAP'th end in a row (the strike ledger's
-cap, CrashGuard.STRIKES) leaves it down; a run of MOY_RESTART_HEAL_MS or more
-before its end starts the count afresh, and so does a start by hand
-(`forgive`). The restart is the cart's launch again, under its consent as it
-stands then, as a new process whose start forgets the old row (its log
-stays). The policies are `system/settings`' RESTART_KEY, {service id:
-policy}, read at the end: `service policy` sets and shows them
-(runtime/shell/sh_roles.py), and every start, end, restart and the cap are
-lines of the OS log.
+stop and `reset` are asked): `never` leaves it down, `on-crash` starts it
+again after an end with a code other than 0, `always` after any. A person's
+choice stands before all (`system/settings`' RESTART_KEY, {service id:
+policy}; `service policy` sets and shows it, runtime/shell/sh_roles.py), then
+the manifest's `restart`, then `never`. A restart waits as long as its place
+in the row of ends says, MOY_RESTART_WAITS_MS: a second, then a pause's steps
+(native/moy_kernel/moy_super.h), the last for every later one. So a chance
+crash costs a second, and a service that always crashes a start each half
+hour. An hour's run before its end (MOY_RESTART_HEAL_MS) starts the row
+afresh, and so does a start by hand (`forgive`), or the console's own. From
+the second end on the person is told of a crash, once: again only after an
+hour's run between, or a day (MOY_RESTART_TOLD_S); Settings, Services says it
+all along. A clean end under `always` waits alike and is told nowhere. The
+restart is the cart's launch again,
+under its consent as it stands then, as a new process whose start forgets the
+old row (its log stays); one that is refused, for memory say, waits its next
+turn. One that waits at a VM stop starts with the next VM.
 
 ACROSS A VM STOP (the S3s). A service on a task of its own runs on through
 the stop, whoever wrote it; a Python one pauses. `pause()`, just before the
@@ -240,8 +245,9 @@ from sched_compiled import CompiledServices, COMPILED, compiled_run
 
 MOY_BG_SLICE_US = 1000          # the background slice a frame always gets
 MOY_BG_SLICE_EVERY = 1          # ... every this many frames
-MOY_RESTART_BACKOFF_MS = 1000  # the first restart's wait, doubled for each end in a row
-MOY_RESTART_HEAL_MS = 10000     # a run this long before its end starts the count afresh
+MOY_RESTART_WAITS_MS = (1000, 60000, 300000, 1800000)   # a restart's wait, by the ends in a row
+MOY_RESTART_HEAL_MS = 3600000   # a run this long before its end starts the count afresh
+MOY_RESTART_TOLD_S = 86400      # one series of crashes is told again after a day
 DUE_MAX = 16                    # wakes taken from the registry at a time
 POLL_MS = 20                    # the Lua services' poll (a stepped tier's timer grain)
 CALLS_MAX = 16                  # console calls answered a Lua service a poll
@@ -256,8 +262,6 @@ ENTRY = "service"                   # the entry `entries` names a service by
 ENTRY_TIERS = {"py": "python", "lua": "lua", "wasm": "wasm", "elf": "elf"}
 ABSENT = -8                         # `own`'s answer where the app has no service
 
-from crash_guard import CrashGuard as _CG
-RESTART_CAP = _CG.STRIKES           # ends in a row that leave a service down
 
 
 class Scheduler:
@@ -275,7 +279,9 @@ class Scheduler:
         self._plain = {}            # wid -> True: the shell's wakes run unguarded
         self.store = None           # the settings the restart policies are read from
         self.down = {}              # service id -> its ends in a row
+        self.healed = set()         # the ids that ran an hour since the person was told
         self.pending = {}           # service id -> the wake of its restart
+        self._retries = False       # a restart's start: nobody asked for it, so it asks for no room
         self._t0 = 0                # this tick's start and budget (left_us)
         self._budget = 0
         self._poll = 0              # the services' poll, a wake of the shell's
@@ -543,7 +549,8 @@ class Scheduler:
         if not sram_room(SRAM_SVCS):
             _log(ERR, pid, "its start: not enough internal memory")
             p.state, p.code = EXITED, EXIT_CRASHED
-            tell_no_room(ws, cart.get("title") or name)
+            if not self._retries:
+                tell_no_room(ws, cart.get("title") or name)
             return None
         _log(INFO, pid, "start", name)
         tier = app_perms.tier_of(cart, rec)
@@ -957,10 +964,20 @@ class Scheduler:
 
     # -- restart policies ---------------------------------------------------
 
-    def policy(self, name):
-        """Service `name`'s restart policy: NEVER where none is set."""
+    def policy(self, name, cart=None):
+        """Service `name`'s restart policy: the person's, else the one its
+        `cart`'s manifest asks for (a store op), else NEVER."""
         rows = self.store.get(RESTART_KEY) if self.store is not None else None
         got = rows.get(name) if isinstance(rows, dict) else None
+        if got in POLICIES:
+            return got
+        path = cart.get("path") if cart else None
+        if not path:
+            return NEVER
+        import moy_carts
+        fn = lambda: moy_carts.restart_of(path)  # noqa: E731
+        store = getattr(self.ws, "store", None)
+        got = store.call(fn) if store is not None else fn()
         return got if got in POLICIES else NEVER
 
     def set_policy(self, name, policy):
@@ -971,10 +988,7 @@ class Scheduler:
             raise OSError("no settings to keep it in")
         rows = self.store.get(RESTART_KEY)
         rows = dict(rows) if isinstance(rows, dict) else {}
-        if policy == NEVER:
-            rows.pop(name, None)
-        else:
-            rows[name] = policy
+        rows[name] = policy             # NEVER too: it stands before the manifest's
         self.store.set(RESTART_KEY, rows)
 
     # -- on and off (ON AND OFF) ---------------------------------------------
@@ -1010,26 +1024,33 @@ class Scheduler:
     def _unasked(self, p, code):
         """What follows service `p`'s end nobody asked for; True where it
         restarts."""
-        pol = self.policy(p.name)
+        pol = self.policy(p.name, p.origin if p.origin is not None else p.cart)
         if pol == NEVER or (pol == ON_CRASH and code == EXIT_OK):
             return False
-        n = self.down.get(p.name, 0)
         if _ticks_diff(_ticks_ms(), p.started) >= MOY_RESTART_HEAL_MS:
-            n = 0
-        n += 1
-        self.down[p.name] = n
-        if n >= RESTART_CAP:
-            _log(ERR, p.pid, "%s: %d ends in a row, it stays down" % (pol, n))
-            return False
-        ms = MOY_RESTART_BACKOFF_MS << (n - 1)
-        _log(WARNING, p.pid, "%s: restart in %d ms (end %d of %d)"
-             % (pol, ms, n, RESTART_CAP))
+            self.down.pop(p.name, None)
+            self.healed.add(p.name)
+        self._later(p, pol)
+        return True
+
+    def _later(self, p, why):
+        """Service `p` started again after the wait its ends in a row give
+        it, the person told of a crash where that is a pause's."""
+        n = self.down.get(p.name, 0)
+        self.down[p.name] = n + 1
+        ms = MOY_RESTART_WAITS_MS[min(n, len(MOY_RESTART_WAITS_MS) - 1)]
+        crash = p.code != EXIT_OK
+        _log(WARNING if crash else INFO, p.pid,
+             "%s: restart in %d s (end %d in a row)" % (why, ms // 1000, n + 1))
+        if n > 0 and crash and self.ws is not None and _E.tell_app(
+                "down:" + p.name, 0 if p.name in self.healed else MOY_RESTART_TOLD_S):
+            self.healed.discard(p.name)
+            self.ws.notices.went_down((p.cart or {}).get("title") or p.name)
         old = self.pending.pop(p.name, None)
         if old is not None:
             self.wakes.cancel(old)
         self.pending[p.name] = self._plain_wake(self.wakes.after, ms,
                                                 lambda: self._again(p))
-        return True
 
     def _again(self, p):
         """Service `p` launched again after its back-off."""
@@ -1039,11 +1060,29 @@ class Scheduler:
         if self.procs.get(p.pid) is p:
             del self.procs[p.pid]
         cart = p.origin if p.origin is not None else p.cart
-        if p.ws is not None:
-            start_cart(p.ws, cart, self)
-        else:
-            rec, have, env = p.args
-            self.start(cart, rec, have, env)
+        self._retries = True
+        try:
+            if p.ws is not None:
+                got = start_cart(p.ws, cart, self)
+            else:
+                rec, have, env = p.args
+                got = self.start(cart, rec, have, env)
+        finally:
+            self._retries = False
+        # refused: its next turn. (One that ended in its start has it, and one
+        # that crossed to a Zero runs there.)
+        if got is None and p.name not in self.pending and not board_takes(cart):
+            self._later(p, "not started")
+
+    def crashed(self, name):
+        """Whether service `name` crashed and waits to start again."""
+        return name in self.pending and any(
+            p.name == name and p.state == EXITED and p.code != EXIT_OK for p in self.procs.values())
+
+    def _waiting(self):
+        """The paths of the carts whose restart waits."""
+        return [p.cart["path"] for p in self.procs.values()
+                if p.name in self.pending and p.state == EXITED and p.cart and p.cart.get("path")]
 
     def _ended(self, pid):
         """`moybyte.end(pid)`: a process the Player ran ended; its row goes."""
@@ -1057,7 +1096,7 @@ class Scheduler:
         device handles it holds closed (they are the VM's, dev_handles.py).
         Answers the Python services' carts' paths, which the resume record
         carries for the next VM to start again."""
-        out = []
+        out = self._waiting()
         for p in list(self.procs.values()):
             if p.kind != SERVICE or p.state == EXITED:
                 continue
@@ -1071,9 +1110,9 @@ class Scheduler:
         return out
 
     def running_paths(self):
-        """The live Python services' carts' paths: the resume record's
-        services to start again after a stop."""
-        return [p.cart.get("path") for p in self.procs.values()
+        """The live Python services' carts' paths, and those of a restart
+        that waits: the resume record's services to start again after a stop."""
+        return self._waiting() + [p.cart.get("path") for p in self.procs.values()
                 if p.kind == SERVICE and p.state not in (EXITED, STOPPING)
                 and not _off_vm(p) and p.cart and p.cart.get("path")]
 
@@ -1187,6 +1226,7 @@ class Scheduler:
         self._radios(False)
         self.procs.clear()
         self.down.clear()
+        self.healed.clear()
         self.svc_mail = False
         self.store = None
         self.ws = None

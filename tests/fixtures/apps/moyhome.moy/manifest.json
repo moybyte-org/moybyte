@@ -56,6 +56,7 @@
     "entries": {
       "service": "service.lua"
     },
+    "restart": "on-crash",
     "config": {},
     "edit": []
   }

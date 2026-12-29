@@ -8,7 +8,7 @@ import face_ctypes as _f
 
 __all__ = (
     "close", "has", "app", "listen", "hears", "post", "route", "queued", "screen_open",
-    "screen_close", "ready", "step", "held", "pause", "tell", "forget", "serve",
+    "screen_close", "ready", "step", "held", "pause", "tell", "tell_app", "forget", "serve",
     "timer_cancel", "timer_set", "clock", "woke", "termed", "items_hand", "items_end",
     "items_reset", "notes_id", "notes_waiting", "notes_post", "notes_system", "notes_goal",
     "notes_award", "notes_progress", "notes_end", "notes_reset", "status_add", "status_show",
@@ -88,6 +88,7 @@ _SIGS = (
     ("moy_super_held", [_c.c_uint32], _c.c_bool),
     ("moy_super_pause", [_c.c_uint32], _c.c_uint32),
     ("moy_super_tell", [_c.c_uint32], _c.c_bool),
+    ("moy_super_tell_app", [_c.c_char_p, _c.c_uint32], _c.c_bool),
     ("moy_super_forget", [_c.c_uint32], None),
     ("moy_vmq_serve", [], _c.c_uint32),
     ("moy_evq_timer_cancel", [_c.c_uint32, _c.c_uint32], _c.c_bool),
@@ -190,6 +191,10 @@ def pause(pid):
 
 def tell(pid):
     return bool(_lib().moy_super_tell(int(pid)))
+
+
+def tell_app(app, again_s):
+    return bool(_lib().moy_super_tell_app(_f.cstr(app), int(again_s)))
 
 
 def forget(pid):

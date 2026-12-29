@@ -207,22 +207,19 @@ uint32_t moy_super_pause(uint32_t pid) {
     return (uint32_t)((left + 999) / 1000);
 }
 
-bool moy_super_tell(uint32_t pid) {
-    MOY_SYNC_LOCK(&s_lock);
-    row_t *r = row_of(pid, false);
-    bool tell = r != NULL && r->tell;
-    MOY_SYNC_UNLOCK(&s_lock);
-    const char *app = tell ? moy_evq_app(pid) : NULL;
-    bool keep = app != NULL && MOY_SYNC_TABLE(s_told) != NULL;
+bool moy_super_tell_app(const char *app, uint32_t again_s) {
+    if (MOY_SYNC_TABLE(s_told) == NULL) {
+        return true;                    // no memory for the table: told each time
+    }
     uint32_t id = 2166136261u;
-    for (; keep && *app != 0; app++) {
+    for (; *app != 0; app++) {
         id = (id ^ (uint8_t)*app) * 16777619u;
     }
     id = id != 0u ? id : 1u;
     uint32_t s = (uint32_t)(now_us() / 1000000);
     MOY_SYNC_LOCK(&s_lock);
-    told_t *t = keep ? &(*s_told)[0] : NULL;
-    for (uint32_t i = 0; keep && i < MOY_SUPER_TOLD; i++) {
+    told_t *t = &(*s_told)[0];
+    for (uint32_t i = 0; i < MOY_SUPER_TOLD; i++) {
         told_t *o = &(*s_told)[i];
         if (o->app == id) {
             t = o;
@@ -232,11 +229,23 @@ bool moy_super_tell(uint32_t pid) {
             t = o;
         }
     }
-    tell = tell && (!keep || t->app != id || s - t->at_s >= MOY_SUPER_CALM_S);
-    if (tell && keep) {
+    bool tell = t->app != id || s - t->at_s >= again_s;
+    if (tell) {
         t->app = id;
         t->at_s = s;
     }
+    MOY_SYNC_UNLOCK(&s_lock);
+    return tell;
+}
+
+bool moy_super_tell(uint32_t pid) {
+    MOY_SYNC_LOCK(&s_lock);
+    row_t *r = row_of(pid, false);
+    bool tell = r != NULL && r->tell;
+    MOY_SYNC_UNLOCK(&s_lock);
+    const char *app = tell ? moy_evq_app(pid) : NULL;
+    tell = tell && (app == NULL || moy_super_tell_app(app, MOY_SUPER_CALM_S));
+    MOY_SYNC_LOCK(&s_lock);
     r = row_of(pid, false);
     if (tell && r != NULL) {
         r->tell = 0;                    // within the hour it stays, for a later pause
