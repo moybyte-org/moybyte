@@ -68,7 +68,7 @@ local function take()
     moybyte.after(1, function()
         if opening ~= this then return end
         local is = let_in()
-        if type(address) ~= "string" or #ids == 0 or is == OUT and moybyte.secret_has("home") ~= 1 then return exit() end
+        if type(address) ~= "string" or #ids == 0 or is == OUT and moybyte.secret_has("home") ~= 1 then return moybyte.exit() end
         renewed = is ~= OUT and (renewed or Renewals()) or nil
         moybyte.after(1, function()
             if opening ~= this then return end
