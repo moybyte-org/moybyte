@@ -382,6 +382,67 @@ def test_nothing_of_it_is_left_over_what_comes_in_front(opened, over, shown):
     drv.touch_up()
 
 
+def _lending(opened, size=(800, 1280), **kw):
+    """The front page with leave to open others, as Moy Home has."""
+    ws, drv = opened(size, True, **kw)
+    ws.run.player.granted = ("launch",)
+    return ws, drv
+
+
+def _paint(ws, drv):
+    assert ws.spine.open_app(ws.app("artwork"))
+    _painted(ws, drv, 20)
+    assert ws.wm.top_kind() == "artwork"
+    return ws.wm.windows["artwork"]
+
+
+def test_an_app_opened_from_it_has_the_whole_glass_too(opened):
+    """...the bar a swipe away, its close with it, and the front page under it as it was."""
+    ws, drv = _lending(opened)
+    first = bytes(drv.rgb888())
+    win = _paint(ws, drv)
+    assert win.content_rect() == (0, 0, 800, 1280) and ws.hidden_bar.covers()
+    before = bytes(drv.rgb888())
+    _swipe(ws, drv)
+    assert ws.hidden_bar.up and win.content_rect() == (0, 0, 800, 1280)
+    h = ws.hidden_bar.rect()[3]
+    over = bytes(drv.rgb888())
+    assert over[:800 * h * 3] != before[:800 * h * 3] and over[800 * h * 3:] == before[800 * h * 3:]
+    r = dict((n, r) for n, r in ws.wm._strip_buttons(win))["close"]
+    _tap(ws, drv, r[0] + r[2] // 2, r[1] + r[3] // 2)
+    _painted(ws, drv, 10)
+    assert ws.wm.top_kind() == "desktop" and not ws.hidden_bar.up and ws.run.whole
+    assert bytes(drv.rgb888())[800 * h * 3:] == first[800 * h * 3:]     # (the finger was on the first button's row)
+
+
+def test_the_bar_over_an_app_opened_from_it_goes_by_itself(opened, monkeypatch):
+    import hidden_bar
+    monkeypatch.setattr(hidden_bar, "SHOW_MS", 1)
+    ws, drv = _lending(opened)
+    _paint(ws, drv)
+    before = bytes(drv.rgb888())
+    _swipe(ws, drv)
+    _painted(ws, drv, 6)
+    assert not ws.hidden_bar.up and bytes(drv.rgb888()) == before
+
+
+def test_that_app_has_its_bar_where_the_front_page_has_one(opened):
+    """The switch in Settings is both's; and an app opened from the desk keeps its own."""
+    ws, drv = _lending(opened)
+    win = _paint(ws, drv)
+    top = win.content_rect()[1]
+    ws.toggles.set_front_bar(False)
+    _painted(ws, drv, 6)
+    assert top == 0 and win.content_rect()[1] > 0 and not ws.hidden_bar.covers()
+    ws.toggles.set_front_bar(True)
+    _painted(ws, drv, 6)
+    assert win.content_rect()[1] == 0
+    ws.wm.toggle_max(win)                                   # a window of the person's own from here on
+    ws.wm.toggle_max(win)
+    _painted(ws, drv, 6)
+    assert win.content_rect()[1] > 0
+
+
 PY_TOP = '''s = ui.state(n=0)
 ui.app("Wall", icon="home")
 

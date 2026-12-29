@@ -1275,7 +1275,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         last draw left it, so where the row is as it was and the draw changed
         none of the row's band (`changed`), the row is the buffer's already
         (painted again, its controls would blend over themselves)."""
-        if win.saved is not None and not win.row and win.kind != "desktop":
+        if win.saved is not None and not win.row and not win.bare and win.kind != "desktop":
             t = self._full_title(win)
             if not held:
                 # painted over a whole draw: a held frame after it finds the
@@ -1573,9 +1573,21 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         is not the row (none for a game)."""
         full = self.root_canvas
         win.x, win.y, win.w, win.h = 0, 0, full.w, full.h
-        win.row = (0 if self._is_game(win) or self._band_is_row(win.kind)
+        win.bare = win.kind != "desktop" and not self._band_is_row(win.kind) and self.ws.hidden_bar.lent(win)
+        win.row = (0 if win.bare or self._is_game(win) or self._band_is_row(win.kind)
                    or (win.kind == "desktop" and self.ws.hidden_bar.wants(self._run_of(win)))
                    else self._row_h())
+
+    def bare_due(self, win):
+        """Full-screen app window `win` has its row, or has it no more, as the app that lent it the
+        glass has one now (hidden_bar.py): True where that changed, its content laid out again."""
+        was = win.bare
+        self._set_full(win)
+        if win.bare == was:
+            return False
+        win._chrome_sig = None
+        self._build_content(win)
+        return True
 
     def row_moved(self, kind):
         """`kind`'s full-screen window has its row or gives it to its content
@@ -1629,6 +1641,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             x, y, w, h = win.saved
             win.saved = None
             win.row = 0
+            win.bare = False
             win.x, win.y = x, y
             self.resize_window(win, w, h)
         win.lent = None                  # the person's own pick from here on
@@ -1796,7 +1809,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         slot (or the head's icon, `_row_start`) to the corner's controls.
         None anywhere else."""
         win = self._installed
-        if win is None or win.saved is None or win.row:
+        if win is None or win.saved is None or win.row or win.bare:
             return None
         return (self._row_start(win), self._row_end(win))
 
@@ -1805,7 +1818,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         from the last cell its app lends the band to the corner's controls;
         None where the window has no such row."""
         win = self.windows.get(kind)
-        if win is None or win.saved is None or win.row:
+        if win is None or win.saved is None or win.row or win.bare:
             return None
         r = self._row_rect(win)
         x0 = self._row_start(win)
