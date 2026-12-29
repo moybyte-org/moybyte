@@ -1281,7 +1281,10 @@ and the windows' shadows with their outlines' partly covered pixels, are laid
 in the same pass, each an ARGB plane read out of the shell's own drawing: the
 same draws over black and over white, whose difference is what shows through
 (`moy_table.h`, `mg_plane_take`). The shell has no second way to draw either.
-A plane is made again when what it shows moved.
+A plane is made again when what it shows moved. It is a ledger
+cache, held while a stroke may read it, so a run that needs its memory takes
+it; where there is no room for one the picture stands still, and asks again a
+few seconds on.
 
 **It stands still** beside anything that draws, a running game first: each
 buffer the game draws in would need every picture, which the game's frames
