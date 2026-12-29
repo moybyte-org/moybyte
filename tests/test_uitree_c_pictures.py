@@ -110,6 +110,35 @@ def test_the_pictures_a_page_shows_arrive_one_a_frame():
     assert not app.view_owed
 
 
+def test_pictures_that_land_together_share_a_paint(monkeypatch):
+    """A page's first picture is shown as it lands, those after it at most
+    every SHOW_MS, and the last with nothing left owed: a paint of the page
+    costs more than a picture does."""
+    import uitree_app as A
+    now = [1000]
+    monkeypatch.setattr(A, "_ticks_ms", lambda: now[0])
+
+    class Pics:
+        owed = 6
+        idle_owed = property(lambda self: self.owed > 0)
+
+        def idle_step(self):
+            self.owed -= 1
+            return True
+    app = A.Engine.__new__(A.Engine)
+    marks = []
+    app._damage = type("D", (), {"all": lambda self: marks.append(now[0])})()
+    app.pics = Pics()
+    shown = []
+    for _ in range(6):
+        shown.append(app.idle_step())
+        now[0] += A.SHOW_MS * 2 // 5
+    assert shown == [True, False, False, True, False, True]
+    assert len(marks) == 3
+    app.pics.idle_step = lambda: False
+    assert not app.idle_step(), "nothing landed: no paint is asked for"
+
+
 def test_a_drawing_stands_whole_in_its_tile_letterboxed():
     """A drawing of another aspect than its card's tile is decoded at its
     own aspect inside the tile, never cropped to fill it."""

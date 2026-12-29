@@ -116,6 +116,33 @@ def test_a_copy_carries_its_provenance_after_the_picture():
         assert (_both(_blob(64, 48, pix, tail=tail), 32, 24)[0] is not None) == ok, tail
 
 
+def test_a_picture_whose_size_follows_its_data_reads():
+    """A board before v0.15 wrote its drawings with json.dumps, in the order
+    of MicroPython's dict: the size after the data, or one number each side."""
+    from runtime.artwork import picture_size
+    pix = _art(200, 120)
+    good = _blob(200, 120, pix).decode()
+    data = good[good.index('"data": "') + 9:good.rindex('"')]
+    want = _both(good.encode(), 33, 25)
+    assert want[0] == (200, 120)
+    for text in ('{"data": "%s", "w": 200, "h": 120, "format": "moyimg-v1"}',
+                 '{"data": "%s", "h": 120, "w": 200}',
+                 '{ "data": "%s", "w": 200, "h": 120, "src": "drawings/a"}\n',
+                 '{"h": 120, "data": "%s", "format": "moyimg-v1", "w": 200}',
+                 '{"format": "moyimg-v1", "w": 200, "data": "%s", "h": 120}'):
+        blob = (text % data).encode()
+        assert _both(blob, 33, 25) == want, text
+        assert picture_size(blob) == picture_size(text % data) == (200, 120), text
+
+    class Once(io.BytesIO):
+        def seek(self, *a):
+            raise io.UnsupportedOperation("seek")
+    uf, out = _uf(), bytearray(33 * 25)
+    late = ('{"data": "%s", "w": 200, "h": 120}' % data).encode()
+    assert uf.cover_image(Once(good.encode()), out, 33, 25, 4096, 4096) == (200, 120)
+    assert uf.cover_image(Once(late), out, 33, 25, 4096, 4096) is None, "no way back: none, and no raise"
+
+
 def test_what_is_not_a_picture_in_the_streamed_form():
     pix = _art(16, 8)
     good = _blob(16, 8, pix).decode()
@@ -134,7 +161,11 @@ def test_what_is_not_a_picture_in_the_streamed_form():
         good.replace('"w": 16', '"w": 0'),
         good.replace('"w": 16', '"w": "x"'),
         good.replace('"h": 8, ', ""),                       # no h
-        '{"data": "%s", "w": 16, "h": 8}' % data,          # data before the size
+        '{"data": "%s", "w": 16}' % data,                  # no h on either side
+        good[:-1] + ', "w": 8, "h": 16}',                   # a name twice: the last counts
+        good[:-1] + ', "data": "%s"}' % data,
+        '{"data": "%s", "w": 16, "h": 9}' % data,          # another size, after its data
+        '{"data": "%s", "w": 16, "h": 8, "pad": "%s"}' % (data, "y" * 250),
         '{"pad": "%s", "w": 16, "h": 8, "data": "%s"}' % ("y" * 250, data),
         '{"w": 16 "h": 8, "data": "%s"}' % data,            # a head that is not JSON
         good.replace(data, binascii.b2a_base64(zlib.compress(bytes(pix) + b"\0"))
@@ -430,6 +461,7 @@ def test_the_boards_reader_is_the_hosts(tmp_path, board_model):
     pix = _art(1024, 600)
     good = _blob(1024, 600, pix)
     blobs = [good, _blob(512, 300, _art(512, 300), 15), _blob(1025, 600, _art(1025, 600)),
+             b'{"h": 600, "data": "' + good[good.index(b'"data": "') + 9:-1] + b', "w": 1024}',
              good[:-3], good.replace(b'"data": "', b'"data": "\\/')]
     jobs = []
     for i, b in enumerate(blobs):
@@ -450,3 +482,4 @@ def test_the_boards_reader_is_the_hosts(tmp_path, board_model):
         want = None if want is None else [want[0], want[1], hashlib.sha256(buf).hexdigest()]
         assert rows == [want, want], (path, dw, dh)
     assert got[0][0] is not None and got[-1][0] is None
+    assert got[6] == got[0], "its size after its data, the same picture"

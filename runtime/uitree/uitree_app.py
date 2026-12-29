@@ -20,7 +20,7 @@ import moy_ui as _C
 import ui_font as _ui_font
 from layers import AppLayer
 from layout_base import bar_rows, content_of, ground_round, metric_class, DESK
-from ticks import whole_ms
+from ticks import _ticks_diff, _ticks_ms, whole_ms
 
 import uitree as S
 from uitree import _NOW
@@ -29,6 +29,8 @@ EDGE_UP, EDGE_DOWN, EDGE_LEFT, EDGE_RIGHT = 1, 2, 4, 8   # moy_ui_api.h's MOY_UI
 
 _IN_REP = 10                    # the frame input's repeat word, a byte a direction (ui_draw._IN_REP)
 ID_MAX = 31            # bytes of a node id the host engine keeps (seen: a longer focus id comes back cut)
+
+SHOW_MS = 500           # the page's pictures arriving are painted this far apart (Engine.idle_step)
 
 
 class Engine(S.Builder):
@@ -39,6 +41,9 @@ class Engine(S.Builder):
     band = True         # False: the host draws the page's keys (a handheld popover's strip), the page none
     bare = False        # True: the host painted the page's ground (a popover's card), the page paints none
     bar = False         # True: the page is a bar, every icon alone in it at one size (the zone's)
+
+    _unshown = False        # a picture landed that no paint was asked for yet (idle_step)
+    _shown_at = None        # when one was last asked for
 
     close_root = None       # what ui.pop() on the first page does: a hosted page's host closes it
 
@@ -180,12 +185,24 @@ class Engine(S.Builder):
         return self.pics is not None and self.pics.idle_owed
 
     def idle_step(self):
-        """A frame with nothing to paint: one owed picture decoded, which the
-        next frame shows. Answers whether one landed."""
-        if self.pics is not None and self.pics.idle_step():
-            self._damage.all()
-            return True
-        return False
+        """A frame with nothing to paint: one owed picture decoded, or a
+        slice of one. What landed is shown at once where nothing more is
+        owed or the last was shown SHOW_MS ago, else with those that land
+        until then: a paint of the page costs more than a picture. Answers
+        whether the next frame shows one."""
+        pics = self.pics
+        if pics is None:
+            return False
+        if pics.idle_step():
+            self._unshown = True
+        if not self._unshown:
+            return False
+        now = _ticks_ms()
+        if pics.idle_owed and self._shown_at is not None and _ticks_diff(now, self._shown_at) < SHOW_MS:
+            return False
+        self._unshown, self._shown_at = False, now
+        self._damage.all()
+        return True
 
     def _posts(self):
         if not self.decl.posts:
