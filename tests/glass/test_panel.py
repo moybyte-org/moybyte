@@ -497,10 +497,11 @@ def test_a_wallpapers_saver_moves_and_gives_its_memory_back(board):
             board.pyexec("ws.saver_state(%r)" % yes)
         on(True)
         assert board.pyval("ws.saver.moving is not None", strict=True) is True
+        pace = board.pyval("ws.saver.moving.PERIOD_MS", strict=True)
         n = board.state()["frames"]
         board.drain(4.0)
-        shown = board.state()["frames"] - n
-        assert 24 <= shown <= 40, "%d pictures in 4 s and the reads round them" % shown
+        shown = board.state()["frames"] - n         # (each at the first look after its time, 16 ms apart)
+        assert 3600 // (pace + 16) <= shown <= 4600 // pace, "%d pictures in 4 s and the reads round them" % shown
         on(False)
 
         def starts():
