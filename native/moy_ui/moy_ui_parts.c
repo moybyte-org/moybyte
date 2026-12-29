@@ -2242,6 +2242,8 @@ static int display(const pd_t *d, moy_ui_box_t b, moy_ui_span_t t, int tone, int
                              pal(d, tone_ink(d, tone)), d->t.cam_x, d->t.cam_y, d->t.cx0,
                              d->t.cy0, d->t.cx1, d->t.cy1);
             }
+            moy_ui_fit_line(&d->t, t.p + at, len, x, y - cap, w, cap, b.w,
+                            more ? MOY_UI_FIT_ELLIPSIS : w > b.w ? MOY_UI_FIT_CUT : MOY_UI_FIT_WHOLE);
         }
         at = next;
         n++;

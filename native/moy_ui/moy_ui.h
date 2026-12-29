@@ -1564,6 +1564,10 @@ enum { MOY_UI_FIT_WHOLE = 0, MOY_UI_FIT_ELLIPSIS = 1, MOY_UI_FIT_CUT = 2 };
 typedef void (*moy_ui_fit_fn)(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int h,
                               const int32_t clip[4], int room, int how);
 void moy_ui_fit_tap(moy_ui_fit_fn fn, void *ud);
+// A line of the display face, whose outlines pass the text row by, told to the tap: `h` its
+// capitals' rows, and a line that ends in dots as its bytes before them.
+void moy_ui_fit_line(const moy_text_target_t *t, const uint8_t *s, size_t n, int x, int y, int w,
+                     int h, int room, int how);
 // The look's `keycap` fields (moy_ui_depth_use reads them): look colours,
 // MOY_THEME_NONE where silent; alpha 0..255.
 typedef struct {

@@ -257,6 +257,14 @@ static void fit_told(const moy_text_target_t *t, const uint8_t *s, size_t n, uin
     }
 }
 
+void moy_ui_fit_line(const moy_text_target_t *t, const uint8_t *s, size_t n, int x, int y, int w,
+                     int h, int room, int how) {
+    if (fit.fn != NULL) {
+        int32_t clip[4] = {t->cx0 + t->cam_x, t->cy0 + t->cam_y, t->cx1 + t->cam_x, t->cy1 + t->cam_y};
+        fit.fn(fit.ud, s, n, x, y, w, h, clip, room, how);
+    }
+}
+
 static void text_col(draw_t *d, int table, const uint8_t *s, size_t n, int x, int y,
                      uint16_t col, const moy_text_paint_t *p) {
     moy_text_paint(&d->t, d->f.id, source_of(table), s, n, x, y, col, d->tfs, MOY_TEXT_LEFT, -1,
