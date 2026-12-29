@@ -889,6 +889,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_wasi, mp_obj_new_bool(e->wasi));
     put(d, MP_QSTR_pictures, json_or(e->pictures, mp_const_none));
     put(d, MP_QSTR_screen, json_or(e->screen, mp_const_none));
+    put(d, MP_QSTR_saver, json_or(e->saver, mp_const_none));
     put(d, MP_QSTR_native, json_or(e->native, mp_const_none));
     put_run(d, e);
     put(d, MP_QSTR_palette, json_or(e->palette, mp_const_none));

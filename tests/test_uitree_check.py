@@ -24,6 +24,7 @@ PORTED = (
     "uitree_foot",
     "perms_ui",
     "settings_ui",
+    "saver_ui",
     "uitree_focus",
     "update_ui",
     "settings_rows",

@@ -6,13 +6,14 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A waterfall, a rope bridge and a little cabin. It gets dark in the evening. Speed the river up, slow it down or swap the water for lava. For P4 boards.",
+  "description": "A waterfall, a rope bridge and a little cabin. A wallpaper on P4 boards, a screensaver on the T-Deck and CoreS3. It gets dark in the evening, and you can swap the water for lava.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,
     "order": 45,
     "seed": false,
     "screen": [1024, 600],
+    "saver": {"320x240": "gorge_saver"},
     "permissions": [
       "graphics"
     ],

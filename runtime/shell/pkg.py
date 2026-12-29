@@ -266,7 +266,7 @@ def manifest_check(inst, man, folder, shelf, entry=None, stage=None):
     _g, _a, refusal = consent.check(cart, install=True)
     if refusal is not None:
         raise _ci.InstallError(_ci.NOT_HERE, refusal)
-    small = _screen_why(_perms.vendor(man).get("screen"), inst.screen())
+    small = _screen_why(_perms.vendor(man), inst.screen())
     if small is not None:
         raise _ci.InstallError(small + ".", "%s: %s" % (folder, small))
     if _perms.vendor(man).get("type") == "command":

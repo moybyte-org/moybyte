@@ -495,6 +495,11 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
         moy_sb_str(b, ", \"screen\": ");
         sb_canon(b, f.v, f.e);
     }
+    f = get(c, ce, "saver");                // a small screen's screensaver
+    if (f.v != NULL && *f.v != 'n') {
+        moy_sb_str(b, ", \"saver\": ");
+        sb_canon(b, f.v, f.e);
+    }
     f = get(c, ce, "editor");               // the editor it opens in ("junior")
     if (f.v != NULL && *f.v != 'n') {
         moy_sb_str(b, ", \"editor\": ");

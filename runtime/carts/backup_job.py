@@ -48,7 +48,7 @@ ENDS_MS = 5000                  # how long a service has to end
 OLDER = (1,)
 # What of a built-in's manifest a copy of it keeps (moy_carts.COPY_KEEPS and _kept).
 COPY_VENDOR = ("api", "permissions", "required", "handles", "receives", "achievements", "entries",
-               "animates", "screen", "editor", "junior", "world", "pause")
+               "animates", "screen", "saver", "editor", "junior", "world", "pause")
 NEW, DIFFERS, SAME = "new", "differs", "same"
 
 
@@ -416,7 +416,7 @@ class Restore:
                 u.read = True
                 u.title = str(man.get("title") or u.title) + (" copy" if u.copy else "")
                 u.id = man.get("id")
-                u.large = self.glass is not None and screen_why(vendor(man).get("screen"), self.glass) is not None
+                u.large = self.glass is not None and screen_why(vendor(man), self.glass) is not None
 
     def _compare(self, u, buf):
         """`u.state`: whether the store has it, and the same."""

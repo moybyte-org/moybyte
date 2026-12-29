@@ -375,7 +375,7 @@ def needs_notice(cart, have, glass=None):
     a larger screen than `glass` (w, h; None: not asked), else None."""
     title = _needs_why(cart or {}, have)
     if title is None:
-        small = None if glass is None else _screen_why((cart or {}).get("screen"), glass)
+        small = None if glass is None else _screen_why(cart or {}, glass, True)
         if small is None:
             return None
         return "This console's has %d x %d." % (max(glass), min(glass)), small + "."

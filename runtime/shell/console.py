@@ -2051,11 +2051,13 @@ class Workstation:
     def saver_state(self, on):
         """The kernel's ladder entered or left its SAVER rung. Never over a
         running cart: the game keeps the glass."""
+        saver, self.saver = self.saver, None
+        if saver is not None:
+            saver.close()
         if on and not self.wm.top_is_player():
             from idle_ladder import Saver
             self.saver = Saver(self)
         else:
-            self.saver = None
             self.frame_state.dirty = True
 
     # `updater` is a PROPERTY so that injecting one INVALIDATES the two cached

@@ -2,9 +2,16 @@
 over the kernel's ladder, and the saver its SAVER rung shows. The ladder's
 own decisions are tests/test_moy_loop.py's."""
 
-from runtime import idle_ladder
+import shutil
+from pathlib import Path
+
+import pytest
+
+from runtime import idle_ladder, moy_carts, moy_mem
 from runtime import moy_loop as L
 from ws_helpers import build_desktop_ws, build_ws, open_cart
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _ladder(ws, can_dim=False, blank=300):
@@ -88,6 +95,186 @@ def test_the_saver_cycles_covers_on_a_fullscreen_console(tmp_path):
     assert ws.saver is None and ws.frame_state.dirty
     ws.frame(1 / 30)
     assert ws.frame_state.frames_drawn == n + 2                      # the console repaints
+
+
+def _gorge(ws, monkeypatch, tmp_path, size=(320, 240)):
+    """Emerald Gorge in `ws`, a clock that says 13:24 and the ticks' hand."""
+    folder = tmp_path / "moybyte.emerald_gorge.moy"
+    shutil.copytree(ROOT / "system_carts" / "moybyte.emerald_gorge.moy", folder)
+    cart = moy_carts.load(str(folder))
+    cart["saver"] = {"%dx%d" % size: "gorge_saver"}
+    ws.carts.all.append(cart)
+    ws.carts.gen += 1
+    ws.system.set("saver", "moybyte.emerald_gorge")
+    monkeypatch.setattr(ws.bar_layer, "clock_hm", lambda: (13, 24))
+    monkeypatch.setattr(ws.bar_layer, "clock_text", lambda: "13:24")
+    now = [1000]
+    monkeypatch.setattr(idle_ladder, "_ticks_ms", lambda: now[0])
+    return folder, now
+
+
+def test_a_wallpapers_saver_moves_under_the_clock_and_gives_its_picture_back(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    _folder, now = _gorge(ws, monkeypatch, tmp_path)
+    for _ in range(3):
+        ws.frame(1 / 30)
+    cv = ws.sys_canvas
+    desk = bytes(cv._buf)
+    held = moy_mem.bufs()
+    ws.saver_state(True)
+    assert ws.saver.moving is not None
+    assert len(moy_mem.bufs()) == len(held) + 1
+    shots = []
+    for _ in range(3):
+        n = ws.frame_state.frames_drawn
+        ws.frame(1 / 30)
+        ws.frame(1 / 30)
+        assert ws.frame_state.frames_drawn == n + 1         # held until its time
+        shots.append(bytes(cv._buf))
+        now[0] += ws.saver.moving.PERIOD_MS
+    row = cv.w * 2
+    sky = 56 * row
+    assert len({s[:sky] for s in shots}) == 1 and len(set(shots)) == 3, "the water moves, the sky stands"
+    white = [i for i in range(0, 50 * row, 2) if shots[0][i:i + 2] == b"\xff\xff"]
+    assert min(i % row // 2 for i in white) >= 16 and max(i // row for i in white) <= 48
+    ws.saver_state(False)
+    assert moy_mem.bufs() == held
+    for _ in range(3):
+        ws.frame(1 / 30)
+    assert bytes(cv._buf) == desk
+
+
+@pytest.mark.parametrize("why", ["another size", "no file", "no colours", "no memory", "a game runs"])
+def test_without_its_picture_the_saver_is_the_covers(tmp_path, monkeypatch, why):
+    ws = build_ws(tmp_path)
+    ws.frame(1 / 30)
+    folder, _now = _gorge(ws, monkeypatch, tmp_path, (480, 320) if why == "another size" else (320, 240))
+    if why == "no file":
+        (folder / "images" / "gorge_saver.moyimg").unlink()
+    if why == "no colours":
+        (folder / "living.json").write_text("{}")
+    if why == "no memory":
+        def none(n):
+            raise MemoryError("moy_mem.buf(%d)" % n)
+        monkeypatch.setattr(idle_ladder._mem, "buf", none)
+    if why == "a game runs":
+        open_cart(ws, "Star Catcher")
+    held = moy_mem.bufs()
+    ws.saver_state(True)
+    if why == "a game runs":
+        assert ws.saver is None
+        return
+    assert ws.saver.moving is None and moy_mem.bufs() == held
+    n = ws.frame_state.frames_drawn
+    ws.frame(1 / 30)
+    assert ws.frame_state.frames_drawn == n + 1
+
+
+def _read(ws, name):
+    e = ws.settings_layer.rows.engine
+    e._bind()
+    return e.s._v[name]
+
+
+def test_settings_names_the_saver_and_the_covers_can_be_chosen(tmp_path, monkeypatch):
+    from runtime import saver_ui
+    ws = build_ws(tmp_path)
+    ws.idle_ladder = _ladder(ws)
+
+    def settle():
+        ws.settings_layer.rows.due = True       # (they are read once a second)
+        for _ in range(3):
+            ws.mark_dirty()
+            ws.frame(1 / 30)
+
+    ws.open_settings()
+    settle()
+    assert _read(ws, "has_savers") is False            # no wallpaper with a saver: no row
+    _gorge(ws, monkeypatch, tmp_path)
+    ws.system.set("saver", None)
+    settle()
+    assert _read(ws, "has_savers") is True and _read(ws, "saver_word") == "Game covers", "none is chosen by itself"
+    ws.saver_state(True)
+    assert ws.saver.moving is None, "the covers stay when a wallpaper with a saver is installed"
+    ws.saver_state(False)
+    ws.system.set("saver", "moybyte.emerald_gorge")
+    settle()
+    assert _read(ws, "saver_word") == "Emerald Gorge"
+    sl, lad = ws.settings_layer, ws.idle_ladder
+    off, late = saver_ui.OFF, saver_ui.LATE
+    gorge = "moybyte.emerald_gorge"
+    for pick, was, dark, before, secs, line in (
+            ("covers", 0, 300, off, 60, "Comes after 1 minute"),
+            (gorge, 0, 300, off, 60, "Comes after 1 minute"),
+            (gorge, 0, 0, off, 60, "Comes after 1 minute"),
+            (gorge, 0, 60, off, 30, "Comes after 30 seconds"),
+            ("covers", 120, 300, "Comes after 2 minutes", 120, "Comes after 2 minutes"),    # a time set is kept
+            (gorge, 30, 300, "Comes after 30 seconds", 30, "Comes after 30 seconds"),
+            (gorge, 300, 60, late, 300, late)):
+        lad.set("idle_saver", was)
+        lad.set("idle_blank", dark)
+        sl.open_page("saver")
+        settle()
+        page = sl.pages.pages["saver"]
+        page._bind()
+        assert [r.id for r in page.s._v["rows"]] == ["covers", gorge]
+        assert page.s._v["when"] == before
+        page.run(saver_ui.show_saver, type("Row", (), {"id": pick}))
+        settle()
+        page._bind()
+        assert sl.showing("saver") and page.s._v["when"] == line and page.s._v["now"] == pick
+        assert lad.value("idle_saver") == secs == ws.system.get("idle_saver")
+        assert sl.back()
+        settle()
+        assert _read(ws, "saver_word") == ("Game covers" if pick == "covers" else "Emerald Gorge")
+        ws.saver_state(True)
+        assert (ws.saver.moving is not None) is (pick == gorge)
+        ws.saver_state(False)
+
+
+def test_opening_a_wallpaper_too_large_here_chooses_it_and_shows_where(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    ws.idle_ladder = _ladder(ws)
+    _gorge(ws, monkeypatch, tmp_path)
+    ws.frame(1 / 30)
+    ws.system.set("saver", "covers")
+    ws.open(ws.carts.all[-1])
+    for _ in range(3):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert not ws.wm.top_is_player() and ws.settings_layer.showing("saver")
+    assert ws.system.get("saver") == "moybyte.emerald_gorge" and ws.idle_ladder.value("idle_saver") == 60
+
+
+def test_a_wallpaper_with_no_saver_for_the_glass_is_none(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    _gorge(ws, monkeypatch, tmp_path)
+    cart = ws.carts.all[-1]
+    assert [n for _c, n in idle_ladder.savers(ws)] == ["gorge_saver"]
+    for none in (None, {}, [], {"320x240": ""}, {"320x240": "../gorge"}, {"320x240": 3}, {"240x320": "gorge"}, "gorge"):
+        cart["saver"] = none
+        assert idle_ladder.savers(ws) == [], none
+
+
+def test_the_savers_moon_has_colours_no_other_picture_of_the_gorge_has():
+    from runtime import moyimg
+    images = ROOT / "system_carts" / "moybyte.emerald_gorge.moy" / "images"
+    has = {p.stem: {11, 12, 13, 42} & set(moyimg.decode_moyimg(p.read_text())[2]) for p in images.iterdir()}
+    assert has.pop("gorge_saver") == {11, 12, 13, 42} and len(has) == 3 and not any(has.values())
+
+
+def test_colours_that_make_no_table_leave_the_covers(tmp_path, monkeypatch):
+    from runtime import living
+    ws = build_ws(tmp_path)
+    ws.frame(1 / 30)
+    _gorge(ws, monkeypatch, tmp_path)
+
+    def none(self, gfx):
+        raise ValueError("living table")
+    monkeypatch.setattr(living.Living, "make", none)
+    held = moy_mem.bufs()
+    ws.saver_state(True)
+    assert ws.saver.moving is None and moy_mem.bufs() == held
 
 
 def test_the_saver_is_the_wallpaper_on_a_desk(tmp_path):

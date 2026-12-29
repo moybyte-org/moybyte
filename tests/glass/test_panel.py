@@ -4,9 +4,11 @@ drag, the PPA, and the idle ladder's blank, wake and saver."""
 
 import contextlib
 
+import pytest
+
 import glass
 from glass import needs, check, chaos
-from on_glass import display_underruns_are_zero, perf_diag
+from on_glass import ROOT, display_underruns_are_zero, perf_diag
 
 
 @contextlib.contextmanager
@@ -470,6 +472,53 @@ def test_idle_screen_blank_and_wake(board):
 @chaos
 def test_the_saver_comes_and_its_wake_repaints(board):
     idle_saver_and_wake(board)
+
+
+GORGE = "moybyte.emerald_gorge.moy"
+_BIG = "max(r[2] for r in __import__('esp32').idf_heap_info(0x400))"
+
+
+@needs("console")
+def test_a_wallpapers_saver_moves_and_gives_its_memory_back(board):
+    """Emerald Gorge on the glass its saver is drawn for (idle_ladder.Moving):
+    its pictures come at their pace, a wake ends it, and ten starts more
+    leave the largest piece of PSRAM what it was."""
+    if board.pyval("(ws.glass_canvas.w, ws.glass_canvas.h)", strict=True) != (320, 240):
+        pytest.skip("no wallpaper has a saver for this glass")
+    import push_cart
+    had = board.pyval("any((c.get('path') or '').endswith('/%s') for c in ws.carts.all)" % GORGE, strict=True)
+    if not had:
+        push_cart.push_folder(board, glass.BOARD_DIR, str(ROOT / "system_carts" / GORGE), GORGE)
+    pick = board.pyval("ws.system.get('saver')", strict=True)
+    try:
+        board.pyexec("ws.system.set('saver', %r)" % GORGE[:-4])
+
+        def on(yes):
+            board.pyexec("ws.saver_state(%r)" % yes)
+        on(True)
+        assert board.pyval("ws.saver.moving is not None", strict=True) is True
+        n = board.state()["frames"]
+        board.drain(4.0)
+        shown = board.state()["frames"] - n
+        assert 24 <= shown <= 40, "%d pictures in 4 s and the reads round them" % shown
+        on(False)
+
+        def starts():
+            for _ in range(10):
+                on(True)
+                board.drain(0.5)
+                on(False)
+            board.drain(0.5)
+            board.pyval("__import__('gc').collect()")
+            return board.pyval(_BIG, strict=True)
+        big = starts()                      # (the home between them fills its cover cache once)
+        assert starts() >= big - 4096
+        assert board.pyval("ws.saver is None", strict=True) is True
+    finally:
+        board.pyexec("ws.saver_state(False)")
+        board.pyexec("ws.system.set('saver', %r)" % (pick,))
+        if not had:
+            push_cart.remove_folders(board, [GORGE])
 
 
 # Each colour's clear of a layer begun and landed, then every row read, the

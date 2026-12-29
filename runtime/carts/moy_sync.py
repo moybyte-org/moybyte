@@ -710,6 +710,7 @@ SYSTEM_KEYS = {
     "brightness": _HERE,
     "idle_dim": _HERE,
     "idle_saver": _HERE,
+    "saver": _HERE,
     "idle_blank": _HERE,
     "font_scale": _HERE,
     "chrome_scale": _HERE,

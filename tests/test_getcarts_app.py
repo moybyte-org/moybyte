@@ -587,3 +587,9 @@ def test_a_cart_for_a_larger_screen_is_not_on_the_shelf(tmp_path):
             c["moybyte"] = {"screen": [cv.h, cv.w]}
     app._build_rows()
     assert "Zap" in [r["cart"]["name"] for r in app.rows]
+    for size, offered in ((cv.w, cv.h), True), ((cv.w + 1, cv.h), False):
+        for c in app.carts:
+            if c["name"] == "Zap":
+                c["moybyte"] = {"screen": [4000, 3000], "saver": {"%dx%d" % size: "small"}}
+        app._build_rows()
+        assert ("Zap" in [r["cart"]["name"] for r in app.rows]) is offered, "a screensaver here, a wallpaper elsewhere"
