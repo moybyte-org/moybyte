@@ -1360,7 +1360,8 @@ static void moy_kernel_kstop_line(const char *when) {
 // block moy_kalloc made names the code that asked (moy_kmem_site_of; 0 for
 // one it did not make or does not keep). Gathered
 // under the heap's lock into a table in PSRAM, printed after it; past
-// WALK_MAX rows the rest are counted as small.
+// WALK_MAX rows the rest are counted as small. `heapwalk all` lists every
+// block, used and free, up to WALK_ALL_MAX, in a table made for it alone.
 //
 // THE TRACE, in a debug image only (native/moy_kernel/sdkconfig.heaptrace,
 // built with MOYBYTE_SDKCONFIG_EXTRA naming it): `heapwalk trace` records
@@ -1370,14 +1371,16 @@ static void moy_kernel_kstop_line(const char *when) {
 // made it (xtensa-esp32s3-elf-addr2line -pfiaC -e micropython.elf); `heapwalk
 // made` prints every record held, a small block's too, which no walk lists.
 #define WALK_MAX 192
+#define WALK_ALL_MAX 1536
 #define WALK_USED 2048u
 #define WALK_FREE (128u * 1024u)
 #define WALK_INT_USED 512u
 #define WALK_INT_FREE 4096u
 typedef struct {
-    uint32_t n, skipped_used, skipped_bytes, used_min, free_min;
-    struct { uintptr_t at; uint32_t size, w0; bool used; } b[WALK_MAX];
+    uint32_t n, max, skipped_used, skipped_bytes, used_min, free_min;
+    struct { uintptr_t at; uint32_t size, w0; bool used; } b[];
 } walk_t;
+#define WALK_BYTES(rows) (sizeof(walk_t) + (rows) * sizeof(((walk_t *)0)->b[0]))
 static walk_t *s_walk;
 static bool s_walk_on;
 static uint32_t s_walk_used = WALK_USED;
@@ -1386,7 +1389,7 @@ static bool walk_block(walker_heap_into_t heap, walker_block_info_t blk, void *u
     (void)heap;
     walk_t *w = user;
     if ((blk.used && blk.size < w->used_min) || (!blk.used && blk.size < w->free_min)
-        || w->n >= WALK_MAX) {
+        || w->n >= w->max) {
         if (blk.used) {
             w->skipped_used++;
             w->skipped_bytes += (uint32_t)blk.size;
@@ -1458,30 +1461,52 @@ static void trace_print(const char *tag, const walk_t *w) {
 }
 #endif
 
+static void walk_print(const char *tag, walk_t *w, bool internal) {
+    heap_caps_walk(internal ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM, walk_block, w);
+    for (uint32_t k = 0; k < w->n; k++) {
+        printf("HEAPWALK %s %s 0x%08x %u 0x%08x 0x%08x\n", tag, w->b[k].used ? "used" : "free",
+               (unsigned)w->b[k].at, (unsigned)w->b[k].size, (unsigned)w->b[k].w0,
+               (unsigned)(w->b[k].used ? moy_kmem_site_of((const void *)w->b[k].at) : 0u));
+    }
+    #if CONFIG_HEAP_TRACING_STANDALONE
+    trace_print(tag, w);
+    #endif
+    printf("HEAPWALK %s small used=%u bytes=%u\n", tag, (unsigned)w->skipped_used,
+           (unsigned)w->skipped_bytes);
+    fflush(stdout);
+}
+
 static void heapwalk(const char *tag, bool internal) {
     if (s_walk == NULL) {
-        s_walk = moy_kalloc(sizeof(walk_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
+        s_walk = moy_kalloc(WALK_BYTES(WALK_MAX), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_walk == NULL) {
             printf("HEAPWALK %s: no memory\n", tag);
             return;
         }
     }
     memset(s_walk, 0, sizeof(walk_t));
+    s_walk->max = WALK_MAX;
     s_walk->used_min = internal ? WALK_INT_USED : s_walk_used;
     s_walk->free_min = internal ? WALK_INT_FREE : WALK_FREE;
-    heap_caps_walk(internal ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM, walk_block, s_walk);
-    for (uint32_t k = 0; k < s_walk->n; k++) {
-        printf("HEAPWALK %s %s 0x%08x %u 0x%08x 0x%08x\n", tag, s_walk->b[k].used ? "used" : "free",
-               (unsigned)s_walk->b[k].at, (unsigned)s_walk->b[k].size,
-               (unsigned)s_walk->b[k].w0,
-               (unsigned)(s_walk->b[k].used ? moy_kmem_site_of((const void *)s_walk->b[k].at) : 0u));
+    walk_print(tag, s_walk, internal);
+}
+
+void moy_kernel_heapwalk_all(const char *tag) {
+    uint32_t rows = WALK_ALL_MAX;
+    walk_t *w = NULL;
+    for (; rows >= WALK_MAX && w == NULL; rows /= 2u) {
+        w = moy_kalloc(WALK_BYTES(rows), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
+        if (w != NULL) {
+            memset(w, 0, sizeof(walk_t));
+            w->max = rows;
+        }
     }
-    #if CONFIG_HEAP_TRACING_STANDALONE
-    trace_print(tag, s_walk);
-    #endif
-    printf("HEAPWALK %s small used=%u bytes=%u\n", tag, (unsigned)s_walk->skipped_used,
-           (unsigned)s_walk->skipped_bytes);
-    fflush(stdout);
+    if (w == NULL) {
+        printf("HEAPWALK %s: no memory\n", tag);
+        return;
+    }
+    walk_print(tag, w, false);
+    moy_kfree(w);
 }
 
 void moy_kernel_heapwalk(const char *tag) {

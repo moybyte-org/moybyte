@@ -211,6 +211,7 @@ void moy_kernel_heaps(const char *tag, const char *when, const char *extra);
 // at its run's end; `all` lists every used block, not only the large.
 void moy_kernel_heapwalk(const char *tag);
 void moy_kernel_heapwalk_int(const char *tag);
+void moy_kernel_heapwalk_all(const char *tag);     // every block of PSRAM, free ones too
 void moy_kernel_heapwalk_at_stop(bool on, bool all);
 // THE GAPS (moy_kernel.c): PSRAM's free blocks that can hold a page, and the
 // used blocks that part them.
