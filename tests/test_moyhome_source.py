@@ -140,13 +140,14 @@ def test_it_finds_what_it_can_show_in_a_large_house_and_nothing_else(app):
     app.lua("A:look(function(list, why) LIST = list; WHY = why end)")
     app.tick(until="LIST ~= nil or WHY ~= nil")
     kinds = json.loads(app.lua("local t = {}; for i, it in ipairs(LIST) do t[i] = it.id end; __R = JSON.text(t)", "__R"))
-    assert kinds == ["binary_sensor.hall_smoke", "binary_sensor.kitchen_sink", "conversation.home_assistant", "conversation.kitchen_helper",
+    assert kinds == ["alarm_control_panel.house", "binary_sensor.hall_smoke", "binary_sensor.kitchen_sink", "conversation.home_assistant", "conversation.kitchen_helper",
+                     "cover.garage",
                      "light.all_lights", "light.bedroom_lamp", "light.hall_light", "light.kitchen_ceiling",
                      "light.kitchen_island", "light.kitchen_window", "light.living_room_floor_lamp",
-                     "light.living_room_shelf", "light.porch", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
+                     "light.living_room_shelf", "light.porch", "lock.front_door", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
                      "sensor.kitchen_humidity", "sensor.kitchen_temperature", "sensor.living_room_humidity",
                      "sensor.living_room_temperature", "weather.home"]
-    assert any(k.startswith("lock.") for k in app.home.states), "the pretend house has no lock to leave out"
+    assert {"cover.bedroom_blind", "valve.water", "switch.heater"} <= set(app.home.states), "nothing to leave out"
 
 
 def test_it_asks_for_the_watched_things_alone(app):
@@ -170,8 +171,11 @@ def test_a_thing_of_a_kind_it_does_not_know_is_asked_for_by_nobody(app):
     "A:act('lock.front_door', 'play')", "A:act('media_player.kitchen', 'unlock')",
     "A:act('alarm_control_panel.home', 'volume', 3)", "A:act('cover.garage', 'join', 'x')",
     "A:act({ 'light.hall_light', 'lock.front_door' }, 'on')", "A:act({ 'switch.heater' }, 'on')",
-    "A:act({ 'light.hall_light' }, 'toggle')", "A:act('light.hall_light', 'play')", "A:act({}, 'off')"])
-def test_nothing_but_a_player_s_and_a_lamp_s_verbs_is_ever_sent(app, call):
+    "A:act({ 'light.hall_light' }, 'toggle')", "A:act('lock.front_door', 'unlock')", "A:act({ 'lock.front_door' }, 'off')",
+    "A:guard('switch.heater', 'open', nil, print)", "A:guard('valve.water', 'close', nil, print)",
+    "A:guard('lock.front_door', 'open', nil, print)", "A:guard('light.hall_light', 'on', nil, print)",
+    "A:guard({ 'lock.front_door' }, 'unlock', nil, print)", "A:act('light.hall_light', 'play')", "A:act({}, 'off')"])
+def test_nothing_but_the_verbs_of_its_own_kind_is_ever_sent(app, call):
     app.home.asked.clear()
     assert app.value(call) == "false"
     app.tick(most=10)

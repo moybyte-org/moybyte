@@ -5,7 +5,8 @@
 --
 --   line:open(ids)         signs in, and hears of `ids` from then on
 --   line:talk()            reads what came; line:tick(ms), its pauses
---   line:ask(msg, done)    one command: done(result), or done(nil, why)
+--   line:ask(msg, done)    one command: done(result), or done(nil, why); a fourth argument how long an
+--                          answer may take, in ms
 --   line:rooms(ids, done)  the room each is in, by its id: done(rooms), or done()
 --   line.up                signed in, and every one of `ids` told
 --   o.heard(e)             a thing's state object, as a request answers one
@@ -55,11 +56,11 @@ function Line:down(why)
     for _, w in pairs(waits) do if w.done then w.done(nil, "lost") end end
 end
 
-function Line:ask(msg, done, event)
+function Line:ask(msg, done, event, wait)
     if not self.s then return done and done(nil, "lost") end
     self.n = self.n + 1
     msg.id = self.n
-    self.waits[self.n] = { done = done, event = event, till = self.now + WAIT }
+    self.waits[self.n] = { done = done, event = event, till = self.now + (wait or WAIT) }
     if not self.s:send(JSON.text(msg)) then
         self.waits[self.n] = nil
         if done then done(nil, "full") end

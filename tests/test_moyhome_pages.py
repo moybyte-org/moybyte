@@ -679,7 +679,7 @@ def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
     import try_moyhome
     from runtime import host_app
     a = Hand.__new__(Hand)
-    a.ws, a.home = try_moyhome.console("320x240", font_scale=1, save_dir=str(tmp_path))
+    a.ws, a.home = try_moyhome.console("320x240", font_scale=1, save_dir=str(tmp_path), guards=False)
     a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
     try:
         a.frames(60)
@@ -800,20 +800,21 @@ def test_what_came_into_the_home_is_offered_and_moves_nothing(hand):
     house.put("weather.aaa", "sunny", temperature=9.0, temperature_unit="\u00b0C", friendly_name="Another")
     house.put("lock.aaa", "locked", friendly_name="Back door")
     hand.tap(*GEAR)
-    _until(hand, lambda: hand.value("home_now().shown.news") == "3 new things")
+    _until(hand, lambda: hand.value("home_now().shown.news") == "4 new things")
     assert _rooms_now(hand) == was and "aaa" not in str(_things(hand).get("things")), \
         "nothing shows before it is chosen"
     hand.tap(*SETUP)
     _until(hand, lambda: _title() == "Your home")
     rows = json.loads(hand.lua("local t, m = {}, home_now().shown.found; for i = 1, m:count() do "
                                "local r = m:at(i); t[i] = { r.name, r.what } end; __R = JSON.text(t)", "__R"))
-    assert sorted(rows[:3]) == [["Another", "New: Weather"], ["Attic temperature", "New: Temperature"],
-                                ["Cellar lamp", "New: Light, Cellar"]]
-    assert not [r for r in rows[3:] if r[1].startswith("New: ")]
+    assert sorted(rows[:4]) == [["Another", "New: Weather"], ["Attic temperature", "New: Temperature"],
+                                ["Back door", "New: Lock"], ["Cellar lamp", "New: Light, Cellar"]]
+    assert not [r for r in rows[4:] if r[1].startswith("New: ")]
     _make_home(hand)
     _home_ok(hand)
     assert _rooms_now(hand) == was + ["Attic", "Cellar"]
     assert hand.value("home_now().sky") == sky, "the weather that was chosen stays"
+    assert [t["off"] for t in _things(hand).get("things") if t["id"] == "lock.aaa"] == [True], "nobody picked the lock"
     assert _things(hand).get("tree_side") == kept
     hand.tap(*GEAR)
     hand.frames(60)

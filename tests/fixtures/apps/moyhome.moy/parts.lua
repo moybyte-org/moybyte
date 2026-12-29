@@ -444,6 +444,17 @@ PARTS.warns = {
     end,
 }
 
+PARTS.doors = {
+    name = "Doors and alarm", icon = "lock", card = true, list = true, least = { 160, 76 },
+    fits = function(have) return #have.guards > 0 end,
+    needs = function(have) return have.guards end,
+    build = function(w, h)
+        ui.rows("guards", {}, function()
+            ui.link("guard_open", { label = "{.name}", value = "{.word}", icon = "{.icon}" })
+        end)
+    end,
+}
+
 PARTS.picks = {
     name = "Favourites", icon = "star", card = true, list = true, least = { 160, 76 },
     fits = function(have) return #have.players > 0 end,
