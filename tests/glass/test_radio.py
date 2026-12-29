@@ -310,12 +310,14 @@ def test_a_lua_service_that_wants_the_network_first_joins_it(board):
         pytest.skip("this console serves SSH: its radio stays")
     radio_memory_back(board)
     board.pyexec("import scheduler as S\n"
-                 "ws._ln = S.SCHED.start({'id': 't.lua_net', 'title': 'lua net', 'runtime': 'lua', "
-                 "'src': 'function moy_start() s = moybyte.socket.open(\"ws://192.0.2.1/x\", \"\", 1024) end\\n', "
-                 "'permissions': ['http']})", strict=True)
+                 "ws._ln = S.start_cart(ws, {'id': 't.lua_net', 'title': 'lua net', 'type': 'service', "
+                 "'runtime': 'lua', 'permissions': ['http'], 'src': 'function moy_start() "
+                 "moybyte.socket.open(\"ws://192.0.2.1/x\", \"\", 1024) moybyte.every(1000, function() end) end\\n'})",
+                 strict=True)
     try:
         t0 = time.monotonic()
         while not board.pyval("__import__('moy_net').wifi_status()[2]", strict=True):
+            assert board.pyval("__import__('scheduler').SCHED.procs[ws._ln].state", strict=True) == "background"
             assert time.monotonic() - t0 < 25.0, "nobody dialled the network"
             board.drain(0.5)
         print("\nJOINED for a Lua service in %.1f s" % (time.monotonic() - t0))
