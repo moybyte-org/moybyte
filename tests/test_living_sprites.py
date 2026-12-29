@@ -114,6 +114,21 @@ def test_a_slim_cart_s_code_goes_on(tmp_path, monkeypatch):
     assert ws.wallpaper.living.over not in (None, sp) and ws.wallpaper.living.over.n >= 8
 
 
+def test_the_pictures_files_are_not_held_as_text(tmp_path, monkeypatch):
+    """Four of them are most of a megabyte, and the picture is read from its file."""
+    ws, drv, _cart = _desk(tmp_path, monkeypatch)
+    given = []
+    real = ws.make_api
+
+    def make_api(*a, **k):
+        given.append((k.get("owner"), a[7]))
+        return real(*a, **k)
+    ws.make_api = make_api
+    ws.look.select_wallpaper(None, persist=False)
+    ws.look.select_wallpaper(ID, persist=False)
+    assert ws.wallpaper.living.over is not None and given == [("wallpaper", {})]
+
+
 def test_a_sprite_stands_behind_what_is_nearer(tmp_path, monkeypatch):
     """...at the depth named, and only there."""
     ws, drv, _cart = _desk(tmp_path, monkeypatch, src="""
