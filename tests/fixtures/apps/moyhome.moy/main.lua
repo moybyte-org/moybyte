@@ -80,8 +80,7 @@ end
 STATE.the_room, STATE.the_level, STATE.white = "", "", ui.enum("none", "warm", "mid", "cool", { init = "none" })
 STATE.word = ""                         -- said over a place for a moment
 for i = 1, FIGURES do
-    STATE["t" .. i], STATE["t" .. i .. "_room"], STATE["t" .. i .. "_note"], STATE["t" .. i .. "_sub"], STATE["t" .. i .. "_brief"] = "", "", "", "", ""
-    STATE["t" .. i .. "_why"] = ""
+    STATE["t" .. i], STATE["t" .. i .. "_note"] = "", ""
     STATE["t" .. i .. "_at"] = ui.enum("here", "away", { init = "here" })
 end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
@@ -285,10 +284,7 @@ local function heard(it)
     if it.kind == "lamp" then return lights.heard(it) end
     for i, room in ipairs(have.rooms) do
         if i <= FIGURES and (room.temp == it.id or room.damp == it.id) then
-            local note = note_of(room)
-            s["t" .. i .. "_note"], s["t" .. i .. "_sub"] = note, note:find("%d") and "Humidity " .. note or note
-            s["t" .. i .. "_brief"] = note:find("%d") and "Damp " .. note or note
-            s["t" .. i .. "_why"] = note:find("%d") and "" or note
+            s["t" .. i .. "_note"] = note_of(room)
         end
         if room.temp == it.id then
             local now = degrees(it.value)
@@ -1534,7 +1530,7 @@ local function begin(list)
     end
     -- every row in its place before the first answer
     for i, room in ipairs(have.rooms) do
-        if i <= FIGURES then s["t" .. i .. "_room"], s["t" .. i], s["t" .. i .. "_note"] = room.name, "", "" end
+        if i <= FIGURES then s["t" .. i], s["t" .. i .. "_note"] = "", "" end
         if room.temp then heard({ id = room.temp, kind = "temp" }) end
         for _, id in ipairs(room.lamps) do heard({ id = id, kind = "lamp" }) end
     end
