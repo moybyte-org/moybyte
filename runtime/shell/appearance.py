@@ -140,8 +140,10 @@ def font_file(name):
 def has_font(name):
     """Whether font_file(name) gives a file, without inflating a face."""
     return _ui_draw.font_file(name) is not None or _fontset.carried(name)
-_THEME_BYTES = 16384    # style.json's theme.bytes: the largest theme.json
+_THEME_BYTES = 24576    # style.json's theme.bytes: the largest theme.json
 _THEME_MAIN = "theme.json"
+_THEME_DRAFT = "theme.draft"    # beside it: a text left that the loader refuses
+_HOME_BYTES = 8192      # theme.home()'s room in an app: internal memory first on an S3
 _PICTURE_BYTES = 1048576  # a theme's picture: a 1024x600 moyimg, incompressible, fits
 # A sheet's caps (style.json's theme.sheet_rows): (width, sprite rows, icon
 # rows, sprite bytes, icon bytes).
@@ -233,6 +235,7 @@ class Appearance:
     # The most characters the theme mode lays custom's theme.json out in; a
     # layout past it is a tighter one (`text_modes.pretty`), never a cut file.
     max_chars = 2 * _THEME_BYTES
+    file_max = _THEME_BYTES
 
     # -- the wallpaper: the theme's (D6, docs/theme_and_shell_2026-11.md §3.9) --------
     #
@@ -1046,10 +1049,17 @@ class Appearance:
             return None
         return c.theme.decode()
 
-    def file_write(self, text, sheets=None):
+    def file_draft(self):
+        """The text the theme mode was left with that no theme can be, or
+        None: theme.json beside it is the last good one."""
+        got = self._package_file(CUSTOM, _THEME_DRAFT, self.max_chars, True)
+        return got.decode() if got else None
+
+    def file_write(self, text, sheets=None, draft=False):
         """Write custom's theme.json as `text`, the theme mode's save whether
-        its gate passed it or not, and its `sheets` (file -> bytes, the pixel
-        tiles) beside it: into the package's folder, as a change's commit
+        its gate passed it, and its `sheets` (file -> bytes, the pixel
+        tiles) beside it, or as a `draft` the text it refused, which leaves
+        theme.json as it was (an empty one is no draft): into the package's folder, as a change's commit
         writes it. Never the project-file save, whose journal a package must
         not carry -- a theme package is flat data (the carts repository
         refuses any other file, and the browser's export zips the folder).
@@ -1059,13 +1069,17 @@ class Appearance:
         save = getattr(ws.carts_store, "save_package", None)
         if store is None or save is None or not store.writable():
             return "no store"
-        files = {_THEME_MAIN: text.encode() if isinstance(text, str) else text}
+        text = text.encode() if isinstance(text, str) else text
+        files = {_THEME_DRAFT if draft else _THEME_MAIN: text}
+        gone = () if draft else (_THEME_DRAFT,)
+        if draft and not text.strip():
+            files, gone = {}, (_THEME_DRAFT,)
         if sheets:
             files.update(sheets)
             self._sheet_epoch += 1
         path = self._custom_path()
         try:
-            store.call(lambda: save(path, files, (), False))
+            store.call(lambda: save(path, files, gone, False))
         except Exception as exc:  # noqa: BLE001 -- the editor badges it
             return _err_text(exc)
         return None
@@ -1202,7 +1216,7 @@ class Appearance:
         if name in THEME_NAMES:
             return name
         if name != CUSTOM and name in self._packages():
-            return self._theme_src(name)
+            return self._theme_src(name) or None
         return None
 
     def _derive(self, c, look, over):
@@ -1285,7 +1299,7 @@ class Appearance:
         its theme.json cannot be read."""
         self._packages()
         src = self._theme_src(CUSTOM)
-        if src is None or len(src) > _THEME_BYTES:
+        if not src or len(src) > _THEME_BYTES:
             return None
         look = read_look(self._package_file(CUSTOM, MANIFEST, _THEME_BYTES))
         return self._custom_of(src, look)
@@ -1713,6 +1727,8 @@ class Appearance:
         own = src and _ui_draw.theme_home_json(src)
         rows = ['"%s":"#%06x"' % (k, _rgb24(live.tokens[k])) for k in self._HOME_ROLES]
         rows = '"colors":{' + ",".join(rows) + "}"
+        if own and len(own.encode()) + len(rows) + 2 > _HOME_BYTES:
+            own = None                          # an app draws its plain one
         return "{" + rows + ("," + own.strip()[1:] if own and own.strip()[1:].strip() != "}" else "}")
 
     def install_theme(self, src):
@@ -1817,10 +1833,11 @@ class Appearance:
             self._crcs[memo] = got
         return got
 
-    def _package_file(self, name, file, cap):
+    def _package_file(self, name, file, cap, whole=False):
         """Up to cap + 1 bytes of file `file` of store package `name` (one
         over the cap, so the loader refuses an oversized file as BIG), or
-        None when it cannot be read. `custom` while it is being changed reads
+        None when it cannot be read; with `whole` one over the cap is False,
+        and nothing of it is read. `custom` while it is being changed reads
         its unwritten files from memory."""
         c = self._cust
         if name == CUSTOM and c is not None:
@@ -1839,6 +1856,8 @@ class Appearance:
             # whatever the file holds -- a 262,145-byte ask for a 4 KB picture.
             with open(path + "/" + file, "rb") as f:
                 n = f.seek(0, 2)
+                if whole and n > cap:
+                    return False
                 f.seek(0)
                 return f.read(n if n <= cap else cap + 1)
 
@@ -1848,7 +1867,7 @@ class Appearance:
             return None
 
     def _theme_src(self, name):
-        return self._package_file(name, _THEME_MAIN, _THEME_BYTES)
+        return self._package_file(name, _THEME_MAIN, _THEME_BYTES, True)
 
     def store_moved(self):
         """The roster changed (`CartManager.apply`): re-read the packages and,

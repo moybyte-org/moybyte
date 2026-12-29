@@ -880,7 +880,7 @@ _RESOLVES = set()           # packages known to resolve, their answer unread
 
 def adopt_packages(names, read):
     """The store's theme packages are `names` now, each read through
-    `read(name)` (its theme.json's bytes, or None) the first time it is
+    `read(name)` (its theme.json's bytes, None, or False for one too large) the first time it is
     asked for: the look calls this at every store change."""
     _PACKAGES.clear()
     _RESOLVES.clear()
@@ -904,6 +904,8 @@ def package(name):
         src = read(name) if read is not None else None
         if src is None:
             got = (_ui_draw._C.theme_resolve(b"")[0], 0) + (None,) * 9
+        elif src is False:                     # over theme.bytes: the loader's BIG
+            got = (1, 0) + (None,) * 9
         else:
             got = _ui_draw._C.theme_resolve(src)
             if got[0] == 0 and got[2] != name:

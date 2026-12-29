@@ -11,6 +11,8 @@ import time
 
 import pytest
 
+import fake_home
+
 from runtime.toolkit import layout_base
 from test_moyhome_source import App
 from ws_helpers import no_unlock_banner
@@ -201,6 +203,40 @@ class Pages(App):
                 os.path.join(out, "%s_%s.png" % (self.tag, name.replace(" ", "_"))))
 
 
+LONG = {"Living room": "Wohnzimmer oben", "Kitchen": "Kinderbadezimmer", "Bedroom": "Hauswirtschaftsraum"}
+
+
+@pytest.mark.parametrize("size,inches,fs,theme", [r for r in RUNS if r[0] != "320x240"] + [
+    ("800x1280", 10.1, 2, "blocks:light"), ("320x480", 3.5, 1, "contrast:light"), ("480x800", 4.3, 1, "moy:light")],
+    ids=lambda v: str(v).split(":")[0])
+def test_a_room_s_long_name_stands_whole_on_home(tmp_path, monkeypatch, size, inches, fs, theme):
+    """German length: on two lines where one hasn't the room, a hyphen at the break, and none cut."""
+    begin = fake_home.Home.__init__
+
+    def named(self, *a, **k):
+        begin(self, *a, **k)
+        for e in self.states.values():
+            name = e["attributes"].get("friendly_name", "")
+            for short, long in LONG.items():
+                if name.startswith(short):
+                    e["attributes"]["friendly_name"] = long + name[len(short):]
+        self.areas = {id_: LONG.get(room, room) for id_, room in self.areas.items()}
+    monkeypatch.setattr(fake_home.Home, "__init__", named)
+    p = Pages(tmp_path, monkeypatch, size, inches, fs, theme)
+    try:
+        p.until("home_now().sky and home_now().shown.link == 'ok'")
+        texts = [(t[0], t[7]) for t in p._frame()]
+        shown = "".join(t.lower() for t, _ in texts).replace("-", "").replace(" ", "").replace("\u00a0", "")
+        # one that two lines of the smallest cards can't hold says so by its ellipsis
+        tight = (size, fs) in (("1024x600", 2), ("1280x800", 3)) or (size, theme) == ("320x480", "printed:light") \
+            or (size, fs, theme) == ("800x1280", 2, "printed:light")
+        for name in LONG.values() if size != "480x320" else ():         # (a list there, which scrolls)
+            name = name.lower().replace(" ", "")
+            assert name in shown or tight and any(name[:n] + "\u2026" in shown for n in range(10, len(name))), (name, shown)
+    finally:
+        p.close()
+
+
 @pytest.mark.parametrize("size,inches,fs,theme", RUNS, ids=["%s-%d-%s" % (r[0], r[2], r[3].split(":")[0]) for r in RUNS])
 def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, inches, fs, theme):
     p = Pages(tmp_path, monkeypatch, size, inches, fs, theme)
@@ -221,6 +257,16 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
                 p.run("ACTS.room_open%d()" % i)
                 p.page("room %d" % i)
                 p.run("ui.pop()")
+        p.run("home_now().doors.tick = function() end")         # its questions stand as long as they are looked at
+        for name, id_ in (("a garage door's question", "cover.garage"), ("an alarm's question", "alarm_control_panel.house")):
+            p.run("ACTS.guard_open({ id = '%s', name = '' })" % id_)
+            p.page(name)
+            p.run("ACTS.guard_no()")
+        p.home.states["alarm_control_panel.house"]["state"] = "disarmed"
+        p.until("#home_now().doors.acts('alarm_control_panel.house') == 2")
+        p.run("ACTS.guard_open({ id = 'alarm_control_panel.house', name = '' })")
+        p.page("an alarm's ways")
+        p.run("ACTS.guard_shut()")
         p.run("ACTS.ask()")
         p.page("ask")
         # nothing is asked yet: an answer that came during the look would be scrolled by its wheel

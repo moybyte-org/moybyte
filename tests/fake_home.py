@@ -56,6 +56,12 @@ PANCAKES = """Pancakes for four
 5. Keep them warm under a cloth, and eat them with sugar and lemon."""
 
 
+MOVES = {("lock", "lock"): "locked", ("lock", "unlock"): "unlocked", ("cover", "open_cover"): "open",
+         ("cover", "close_cover"): "closed", ("alarm_control_panel", "alarm_disarm"): "disarmed",
+         ("alarm_control_panel", "alarm_arm_home"): "armed_home", ("alarm_control_panel", "alarm_arm_away"): "armed_away"}
+CODE = "2580"           # the alarm's
+
+
 def _png(side, top, bottom):
     """A picture of two colours, `side` pixels square."""
     rows = b"".join(b"\0" + bytes(top if y < side // 2 else bottom) * side for y in range(side))
@@ -197,11 +203,14 @@ class Home:
                      media_album_name="Harbour", media_duration=214, media_position=61,
                      media_position_updated_at=_now())
         self._player("kitchen", "Kitchen")
+        # What it asks about each time.
+        self.put("lock.front_door", "locked", supported_features=0, friendly_name="Front door")
+        self.put("alarm_control_panel.house", "armed_home", code_format="number", code_arm_required=False,
+                 supported_features=3, friendly_name="House alarm")
+        self.put("cover.garage", "closed", device_class="garage", supported_features=3, friendly_name="Garage door")
         # What the app must never offer, and what it does not show yet.
         self.put("binary_sensor.front_door", "off", device_class="door", friendly_name="Front door")
-        self.put("lock.front_door", "locked", friendly_name="Front door")
-        self.put("alarm_control_panel.house", "armed_home", friendly_name="House alarm")
-        self.put("cover.garage", "closed", device_class="garage", friendly_name="Garage door")
+        self.put("cover.bedroom_blind", "closed", device_class="blind", supported_features=3, friendly_name="Bedroom blind")
         self.put("valve.water", "open", friendly_name="Water main")
         self.put("switch.heater", "off", friendly_name="Heater")
         for id_, kind, name in (("kitchen_sink", "moisture", "Kitchen sink"), ("hall_smoke", "smoke", "Hall")):
@@ -296,6 +305,13 @@ class Home:
                 a["group_members"] = [e["entity_id"]]
             else:
                 return None
+        elif domain in ("lock", "cover", "alarm_control_panel"):
+            to = MOVES.get((domain, name))
+            if to is None:
+                return None
+            if domain == "alarm_control_panel" and (name == "alarm_disarm" or a["code_arm_required"]) and data.get("code") != CODE:
+                return None
+            e["state"] = to
         elif name in ("turn_on", "turn_off"):
             e["state"] = name[5:]
             if domain == "light":
@@ -441,7 +457,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             data = msg.get("service_data") or {}
             home.asked.append(("LINE", "/api/services/%s/%s" % (msg["domain"], msg["service"]), data))
             status, _ = home.service(msg["domain"], msg["service"], data, False)
-            result(*((True, {"context": {}}) if status == 200 else (False, "home_assistant_error")))
+            result(*((True, {"context": {}}) if status == 200 else
+                     (False, "service_validation_error" if msg["domain"] == "alarm_control_panel" else "home_assistant_error")))
         elif kind == "render_template" and home.line == "whole":
             ids = json.loads(msg["template"].partition(" in ")[2].partition(" %}")[0])
             result(True)

@@ -108,7 +108,7 @@ function DRESS.light(g, o)
         if grey then c = mix(c, W.grey[night and 3 or g.dim and 2 or 1], (g.dim and .8 or .6) * (i == 2 and .8 or 1)) end
         g[name] = c
     end
-    local deep = night and (g.lamp > 0 and .16 or .4) or g.dim and .12 or 0
+    local deep = night and (g.lamp > 0 and .16 or .4) or g.dim and .34 or 0
     local lx, far = g.P.lamp[1], 330 * g.k
     function g.shade(c, x)
         if deep == 0 then return c end
@@ -288,30 +288,31 @@ function DRESS.sky(pen, o, g)
             pen:r(x + (w * s[2] + n * s[3] * k) % (w + l) - l, y + h * s[4], l, t, t / 2, g.pen)
         end
     else
-        local v, hard, go = quick and n // 4 or n, sky == "pour" or sky == "storm", w + 170 * k
+        local hard, go = WEATHER.heavy[sky], w + 170 * k
+        local v = hard and 0 or quick and n // 4 or n
         for i, c in ipairs({ { 1.15, .26, .2 }, { 1.35, .42, .27 }, { 1, .2, .18 } }) do
             cloud(pen, g, x - 80 * k + ((i - 1) * go / 3 + v * 3 * k) % go, y + h * c[sky == "cloud" and 2 or 3],
-                  c[1] * k * (small and 1.2 or 1), hard and g.pen or g.glass)
+                  c[1] * k * (small and 1.2 or 1), sky == "storm" and i ~= 2 and g.shine or hard and g.pen or g.glass)
         end
-        if sky ~= "cloud" then pen:r(x, y, w, h * .07, 0, g.pen) end
+        if hard then pen:r(x, y, w, h * .07, 0, g.pen) end
     end
 end
 
 local GUST, BLOWN = { [0] = 4, 9, 6, 11 }, { [0] = 6, 12, 9, 15 }       -- how far a step of a thing leans
 function DRESS.town(pen, o, g)
     local x, y, w, h = table.unpack(g.P.win)
-    local sky, night, hr, wet, dull = o.sky, g.night, g.h, WEATHER.wet[o.sky], WEATHER.kinds[o.sky].wall
+    local sky, night, hr, wet, dull = o.sky, g.night, g.h, WEATHER.heavy[o.sky], WEATHER.kinds[o.sky].wall
     g.town_lit = night and hr > 19 or hr > 17.3 or wet and hr > 6 and hr < 22.5 or false
     function g.town(c, back)
         if g.pen then return c end
         if night then c = mix(c, 0x1f1c58, back and .66 or .5)
-        elseif wet then c = mix(c, 0x4a5578, back and .5 or .32)
+        elseif wet then c = mix(c, 0x222b46, back and .72 or .5)
         elseif dull then c = mix(c, 0x8d97b4, .2)
         elseif back then c = mix(c, 0xcfd8fb, .45) end
         return sky == "fog" and mix(c, g.low, back and .78 or .45) or c
     end
     local u = min(g.k, h / 200)
-    local gust = sky == "wind" and GUST[o.slow % 4] * u or 0
+    local gust = sky == "wind" and GUST[o.slow % 4] * u or wet and 7 * u or 0
     DRESS.piece(pen, g, "town", x, y + h, w, w, u, function(step) return -gust * step end)
 end
 

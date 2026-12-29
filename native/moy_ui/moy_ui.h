@@ -295,7 +295,7 @@ typedef struct {
     uint8_t cart;
     uint8_t shown;
     uint8_t large;                  // a large group's: its text a type role up (moy_ui_large_role)
-    uint8_t night;                  // a night group's: its inks MOY_UI_NIGHT_*, whatever the theme
+    uint8_t night;                  // a night group's: its inks MOY_UI_NIGHT_*, whatever the theme; 2, a pale label's white
 } moy_ui_sink_t;
 enum { MOY_UI_LARGE_LIGHT = 2 };          // `large`: its text in its regular weight
 int moy_ui_sink_row(moy_ui_sink_t *s, uint32_t canvas, int look);
@@ -1025,6 +1025,7 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 // A night group (ui.group's look="night"): black in every theme, its words and its buttons'
 // two quiet inks of MOY64, for a glass that is on in a dark room.
 #define MOY_UI_NIGHT_INK 13
+#define MOY_UI_PALE_INK 7
 #define MOY_UI_NIGHT_DIM 5
 void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
 // A place with nothing in it now (ui.group's look="slot"): a card's outline in dashes.
@@ -1222,8 +1223,9 @@ int moy_ui_rec(const moy_ui_sink_t *s, int right, int top, int fs, int desk, moy
 // else the danger buttons' ink).
 enum { MOY_UI_TONE_INK = 0, MOY_UI_TONE_DIM = 1, MOY_UI_TONE_VALUE = 2, MOY_UI_TONE_DANGER = 3,
        MOY_UI_TONE_LOCKED = 4,
-       // a label's flags over its tone: ringed in that ink; in a large group, its regular weight
-       MOY_UI_TONE_CHIP = 16, MOY_UI_TONE_LIGHT = 32, MOY_UI_TONE_FLAGS = 48 };
+       // a label's flags over its tone: ringed in that ink; in a large group, its regular weight;
+       // white whatever the theme, for words over a dark picture
+       MOY_UI_TONE_CHIP = 16, MOY_UI_TONE_LIGHT = 32, MOY_UI_TONE_PALE = 64, MOY_UI_TONE_FLAGS = 112 };
 // Text in box b from its top (ui.label's `wrap`, `lines`, `align`, `tone`
 // and `face`): in font `role`, broken at word breaks in b.w into at most
 // `lines` lines (0: one), an ellipsis after the last where the text runs on;
