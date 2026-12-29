@@ -725,6 +725,10 @@ def test_a_station_that_started_by_itself_is_seen(tmp_path):
         assert dev.status() == (False, None, None) and len(asks) == 1
         room[0], link[0] = True, 3
         assert dev.status() == (True, "Home", "10.0.0.5")
+        dev.wlan, link[0] = None, 2             # a service's request: joining, then joined
+        assert dev.start_error is None and dev.status() == (False, None, None) and len(asks) == 2
+        link[0] = 3
+        assert dev.status() == (True, "Home", "10.0.0.5")
     finally:
         cell[0] = was
         sys.modules.pop("network", None)
