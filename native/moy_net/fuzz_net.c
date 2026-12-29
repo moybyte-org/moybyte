@@ -91,6 +91,10 @@ void moy_net_sleep_ms(uint32_t ms) {
     (void)ms;
 }
 
+int moy_net_open(void) {
+    return 1;
+}
+
 int moy_conn_write(void *conn, const void *p, size_t n) {
     (void)conn, (void)p, (void)n;
     return -5;

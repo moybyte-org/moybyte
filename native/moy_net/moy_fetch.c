@@ -403,8 +403,14 @@ int moy_fetch_job(void (*fn)(void *), void *arg) {
     }
     int rc = start();
     if (rc != 0) {
+        // Taken back only while it is still here: a worker another task's
+        // request started meanwhile may have it, and then it runs.
         LOCK();
-        s_job.fn = NULL;
+        if (s_job.fn == fn && s_job.arg == arg) {
+            s_job.fn = NULL;
+        } else {
+            rc = 0;
+        }
         UNLOCK();
     }
     return rc;

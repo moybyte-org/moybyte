@@ -396,6 +396,11 @@ void moy_ota_trust(const moy_ota_key_t *keys, int n);
 // try's connect is the fetch worker's (moy_fetch_job), and a step never waits
 // for the network longer than MOY_OTA_STEP_MS (a TLS record that has begun: half a
 // second), so the caller's loop turns meanwhile and a cancel is taken at once.
+//   While the station itself is down (THE NETWORK'S GATE) no try is made: the
+// driver joins again, and the first try follows the address at once. The
+// radio is the caller's to hold for the download's whole life (moy_lease.h,
+// THE RADIO): the update screen's "update", the recovery floor's "sh"; a
+// Zero's station is its own.
 #define MOY_OTA_WAIT_MS 16000u
 #define MOY_OTA_QUIET_MS 120000u
 #define MOY_OTA_SLOW_MS 4000u       // nothing for this long, and the state says `slow`

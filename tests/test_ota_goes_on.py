@@ -313,6 +313,59 @@ def test_the_waits_grow_and_two_quiet_minutes_end_it(way):
     assert gaps[0] <= 2 and 15 <= gaps[-1] <= 18, gaps
 
 
+def test_a_lost_join_is_waited_for_and_the_download_goes_on_at_once(way):
+    """The station itself down for the 58 s a weak board may take to join:
+    nothing is asked of the server meanwhile, and the first try follows the
+    address, not a wait that had grown."""
+    blob = image()
+    srv = way.serve(blob, part(20000), part())
+    clock = nb._lib().moy_net_ms
+    clock.restype = ctypes.c_uint32
+    nb._station(True)
+    nb._link("192.0.2.7")
+    try:
+        way.begin("slot", srv.url, len(blob), hashlib.sha256(blob).hexdigest())
+        while nb.ota_state()[2] < 16384:
+            assert nb.ota_dl_step(16384) == 1
+        nb._link(None)
+        t0 = clock()
+        while clock() - t0 < 58000:
+            assert nb.ota_dl_step(16384) == 1, nb._ota_err()
+            nb._skew_clock(500)
+        assert srv.starts == [0] and nb.ota_state()[7] == 1
+        nb._link("192.0.2.7")
+        t0 = clock()
+        while len(srv.starts) < 2:
+            assert nb.ota_dl_step(16384) == 1
+        assert clock() - t0 < 1000
+        assert drive()[0] == 0 and nb.ota_dl_finish(), nb._ota_err()
+        assert nb._slot()[0] == blob and srv.starts == [0, 20000]
+    finally:
+        nb._station(False)
+        nb._link(None)
+
+
+def test_a_join_that_never_comes_back_ends_it_after_two_minutes(way):
+    blob = image()
+    srv = way.serve(blob, part(20000), part())
+    clock = nb._lib().moy_net_ms
+    clock.restype = ctypes.c_uint32
+    nb._station(True)
+    nb._link("192.0.2.7")
+    try:
+        way.begin("slot", srv.url, len(blob), hashlib.sha256(blob).hexdigest())
+        while nb.ota_state()[2] < 16384:
+            assert nb.ota_dl_step(16384) == 1
+        nb._link(None)
+        t0 = clock()
+        assert drive(skip=500)[0] == -1
+        assert nb._ota_err() == TOO_WEAK and 119000 < clock() - t0 < 124000
+        assert srv.starts == [0]
+    finally:
+        nb._station(False)
+        nb._link(None)
+
+
 def test_a_new_byte_starts_the_waits_and_the_two_minutes_over(way):
     """Five minutes on a connection that brings a little and hangs."""
     blob = image(14000)

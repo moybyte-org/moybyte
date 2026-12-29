@@ -2004,7 +2004,11 @@ static int go_on(void) {
     }
     try_t *t = s_u.again;
     if (t == NULL) {
-        if ((int32_t)(now - s_u.due) < 0) {
+        if (!moy_net_open()) {      // the station is down: the driver's to join again
+            s_u.tries = 0;
+            s_u.due = now;
+        }
+        if (!moy_net_open() || (int32_t)(now - s_u.due) < 0) {
             moy_net_sleep_ms(MOY_OTA_NAP_MS);
             return 0;
         }
