@@ -605,6 +605,34 @@ def test_one_left_while_it_kept_the_old_says_so_and_can_go_on(played, monkeypatc
     assert _s(ws, "half") == "" and _main(ws, "me.game.moy") == ("x = 1" if on else "x = 2")
 
 
+def test_one_cut_by_a_restart_goes_on_in_the_room_it_had(played, monkeypatch):
+    """What the first one kept is not kept again: with the room the restore
+    fitted in, and what it wrote gone from it, going on asks nothing."""
+    import backup_job
+    import backups_ui
+    ws = played
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 0)
+    _open_first(ws)
+    _until(ws, "found")
+    page, used = _page(ws), lambda: sum(os.path.getsize(os.path.join(d, f)) for d, _s, fs in os.walk(
+        os.path.dirname(ws.carts_root)) for f in fs)
+    room = page.job.need() + used() + 2048
+    monkeypatch.setattr(type(page._ctx.install), "free", lambda self: (room - used(), 512, 0), raising=False)
+    _press(ws, "all_of_it")
+    while page.job.kept is None:
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    page.job._shut()                            # the power goes: nothing is tidied
+    page.job, page._steps, page._writes = None, None, 0
+    kept = [n for n in _files(ws) if n.startswith("before-")]
+    monkeypatch.setattr(backups_ui, "SLICE_MS", 10 ** 6)
+    assert backup_job.stopped(ws.carts_root) is not None
+    _press(ws, "go_on")
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored." and _main(ws, "me.game.moy") == "x = 1" and _s(ws, "half") == ""
+    assert [n for n in _files(ws) if n.startswith("before-")] == kept and len(kept) == 1
+
+
 def test_one_that_ends_by_itself_while_it_keeps_the_old_offers_no_going_on(played, monkeypatch):
     import backup_job
     ws = played

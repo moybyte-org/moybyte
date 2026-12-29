@@ -60,7 +60,7 @@ class Unit:
         self.items = []         # (path, size, crc, where in the archive, its number there)
         self.state = NEW
         self.old = 0            # the bytes of what it replaces
-        self.was = None         # what it replaces, as the before archive took it (`_now`)
+        self.was = None         # what it replaces, as a before archive took it (`_now`)
         self.title = ""         # a cart's own, from its manifest
         self.id = None          # what its manifest calls it
         self.copy = False       # another's built-in, edited: a copy beside ours
@@ -94,8 +94,10 @@ class Restore:
     `write` holds the bytes it unpacks to it: an archive changed in between
     is a damaged one.
 
-    A cut leaves each unit the old or the new one. The same restore begun
-    again finds the ones that are in place the same and does the rest."""
+    A cut leaves each unit the old or the new one, and the mark (`stopped`)
+    says so. The same restore begun again finds the ones that are in place the
+    same and does the rest, and what the archive of the first one holds is not
+    kept a second time: what fitted before the cut fits after it."""
 
     def __init__(self, root, name, before, forget=None):
         self.root = root
@@ -119,6 +121,7 @@ class Restore:
         self.others = 0         # the store's carts the archive has none of
         self.done = self.total = 0
         self.kept = None        # the before archive's path, once written
+        self._half = None       # the mark of the same one, begun before (`stopped`)
         self.rate = 0           # what a PIECE takes here, ms
         self._f = self._out = self._job = None
         self._saved = None      # the archive's record, where in it
@@ -344,6 +347,14 @@ class Restore:
         ours = set(u.rel.rsplit("/", 1)[-1] for u in self.units if u.cart)
         self.others = sum(1 for n in have if have[n] and n.endswith(CART_EXT) and n not in ours)
         done = self.done
+        was = stopped(self.root)
+        had = {}                                # what it replaces that an archive of its first time holds
+        if was is not None and was["name"] == self.path.rsplit("/", 1)[-1]:
+            self._half = was
+            folder = _mb.backups_dir(self.root) + "/"
+            if all([_exists(folder + n) for n in was.get("kept", ())]):
+                had = was.get("was", had)
+        yield from self._leftovers()
         for u in self.units:
             yield
             self._clash(u)
@@ -355,11 +366,25 @@ class Restore:
                     continue
                 self.asks |= not self._keeps(u)
             yield from self._compare(u, buf)
+            if u.state == DIFFERS and u.rel in had:
+                there = yield from self._now(u)
+                if there is not None and _token(there) == had[u.rel]:
+                    u.was = there
             done += u.size()
             self.done = done
         if self.left:
             self.units = [u for u in self.units if u.read or not u.cart]
         self.rate = yield from _piece_ms(_mb.backups_dir(self.root) + "/" + self.before + ".part")
+
+    def _leftovers(self):
+        """What a cut left of these units in the stage folder goes: it takes
+        room this one needs."""
+        moy_seed.settle_install(self.root)
+        stage = _sibling_path(self.root, STAGE_DIR)
+        mine = set([u.rel.rsplit("/", 1)[-1] for u in self.units])
+        for n in _names(stage):
+            if n in mine or n.endswith((".old", ".gone")) and n.rsplit(".", 1)[0] in mine:
+                yield from _taken_away(stage + "/" + n)
 
     def _clash(self, u):
         """Refuses `u` where the store has a folder at a file of it, or a
@@ -449,32 +474,32 @@ class Restore:
         of what that replaces."""
         todo = self._todo(only)
         size = sum(u.size() + EACH * len(u.items) for u in todo)
-        return size + sum(u.old for u in todo) + RESERVE
+        return size + sum(u.old for u in _unkept(todo)) + RESERVE
 
     def seconds(self, only=None):
         """About how long `write` takes; 0 where the look could not time it."""
         todo = self._todo(only)
         return _seconds([i for u in todo for i in u.items]
-                        + [(u.rel, u.old) for u in todo if u.state == DIFFERS], self.rate)
+                        + [(u.rel, u.old) for u in _unkept(todo)], self.rate)
 
     # -- the restore ----------------------------------------------------------
 
     def write(self, only=None):
         """All of it, or of the cart folders `only` alone."""
         todo = self._todo(only)
-        old = [u for u in todo if u.state == DIFFERS]
-        was = stopped(self.root)
+        old = _unkept(todo)
+        was = self._half
         self.done, self.total = 0, sum(u.size() for u in todo) or 1
-        mark = {"name": self.path.rsplit("/", 1)[-1], "only": only, "of": len(todo), "done": 0}
-        if was is not None and was["name"] == mark["name"] and was["only"] == only and was["of"] > len(todo):
-            mark["of"], mark["done"] = was["of"], was["of"] - len(todo)     # one gone on with
-        _write(_mark_path(self.root), json.dumps(mark))     # left from here on, it is said (`stopped`)
-        if old:
+        if was is None:                     # left from here on, it is said
+            self._mark({"only": only, "of": len(todo), "done": 0})
+        if old or was is not None and was["only"] != only:
             try:
-                yield from self._keep(old)
-            except OSError:
-                if was is None:                 # it ended by itself, and says why
-                    _remove(_mark_path(self.root))
+                yield from self._keep(old, only, len(todo))
+            except OSError:                     # it ended by itself, and says why
+                if was is None:
+                    forget(self.root)
+                else:
+                    self._mark(was)
                 raise
         self._job = None
         buf = bytearray(PIECE)
@@ -489,13 +514,10 @@ class Restore:
         _mkdir(stage)
         clear = {}                          # {cart: whether nobody said yes to it since}
         for u in todo:
-            _write(_mark_path(self.root), json.dumps(mark))
             yield
             at = self._at = stage + "/" + u.rel.rsplit("/", 1)[-1]
             if _exists(at):
-                yield from rmtree_steps(at)
-                if _exists(at):
-                    _remove(at)
+                yield from _taken_away(at)
             for item in u.items:
                 to = at + item[0][len(u.rel):]
                 self._folders(stage, to)
@@ -528,9 +550,6 @@ class Restore:
                     continue
                 clear[folder] = yield from self._let_go(it[0], self.base + "/" + it[0].rel)
                 yield
-            if u.cart:
-                self._listed(folder, None)      # a cut leaves no row that speaks of other bytes
-                yield
             there = yield from self._now(u)
             if there is not None and there != u.was:
                 raise Refused(22, SAVED)        # not in the before archive: saved since
@@ -539,6 +558,7 @@ class Restore:
             if folder in clear and not clear[folder]():
                 raise Refused(22, SAID)
             if u.cart:
+                self._listed(folder, None)      # a cut leaves no row that speaks of other bytes
                 _store.pmem_settle(target)      # a save of it kept aside goes with the old one
                 _store.adopt(at, target)
                 self.landed.append(folder)
@@ -554,17 +574,32 @@ class Restore:
                     self.prefs.append(u.rel.split("/")[1])
             self._at = None
             u.state = SAME
-            mark["done"] += 1
+            if u is not todo[-1]:
+                with open(_mark_path(self.root), "a") as f:
+                    f.write(".")
         _remove(_mark_path(self.root))
 
-    def _keep(self, old):
-        """The before archive: the units `old`, which will be replaced."""
+    def _keep(self, old, only, n):
+        """The before archive: the units `old`, which will be replaced. The
+        mark names it first: what it says of it holds once it has landed."""
+        for u in old:
+            yield
+            u.was = yield from self._now(u)
+        was, before = self._half, [u for u in self.units if u.was is not None]
+        kept = was.get("kept", []) if was is not None and len(before) > len(old) else []
+        mark = {"only": only, "of": n, "done": 0,
+                "kept": kept + ([self.before] if old else []),
+                "was": dict([(u.rel, _token(u.was)) for u in before])}
+        if was is not None and was["only"] == only and was["of"] > n:       # one gone on with
+            mark["of"], mark["done"] = was["of"], was["of"] - n
+        self._mark(mark)
+        if not old:
+            return
         b = self._job = Backup(self.root, self.before)
         if _exists(self.base + "/" + _mb.RECORD):
             b._add(_mb.RECORD, os.stat(self.base + "/" + _mb.RECORD)[6])
         for u in old:
             yield
-            u.was = yield from self._now(u)
             if u.cart:
                 yield from b._into(u.rel, 0)
             else:
@@ -573,6 +608,10 @@ class Restore:
             raise Refused(22, BIG)          # what it replaces could not go back
         yield from b.write()
         self.kept = b.path
+
+    def _mark(self, mark):
+        mark["name"] = self.path.rsplit("/", 1)[-1]
+        _write(_mark_path(self.root), json.dumps(mark) + "\n")
 
     def _now(self, u):
         """`yield from` it: what the store has in `u`'s place, as a hash of
@@ -708,11 +747,27 @@ class Restore:
         if f is not None:
             f.close()
         at, self._at = self._at, None
-        if at is not None and not _is_dir(at):
-            _remove(at)
-        elif at is not None:
-            for _ in rmtree_steps(at):
+        if at is not None:
+            for _ in _taken_away(at):
                 pass
+
+
+def _unkept(todo):
+    """The units of `todo` that replace something no before archive holds."""
+    return [u for u in todo if u.state == DIFFERS and u.was is None]
+
+
+def _taken_away(path):
+    """The file or the tree at `path` deleted, a store op a resume."""
+    if _is_dir(path):
+        yield from rmtree_steps(path)
+    else:
+        _remove(path)
+
+
+def _token(there):
+    """A `_now` as the mark has it."""
+    return hexlify(there[:6]).decode()
 
 
 def forget(root):
@@ -726,9 +781,14 @@ def _mark_path(root):
 
 def stopped(root=CARTS_DIR):
     """The restore a cut or its person ended midway: {"name", "only" (the
-    carts picked, or None), "of", "done"}, or None."""
+    carts picked, or None), "of", "done", "kept" (the archives of what it
+    replaces), "was" ({path: `_token` of what they hold of it})}, or None. A
+    line of JSON, and after it a "." for each unit since: a file added to is
+    never empty, as one written over is on a card for a moment."""
     try:
-        d = json.loads(_read(_mark_path(root)))
+        head, _, dots = _read(_mark_path(root)).partition("\n")
+        d = json.loads(head)
+        d["done"] += len(dots)
         return d if _exists(_mb.backups_dir(root) + "/" + d["name"]) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
