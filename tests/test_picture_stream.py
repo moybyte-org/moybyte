@@ -409,7 +409,8 @@ def _picture_cart(root, pictures, images):
     with open(os.path.join(d, "manifest.json"), "w") as f:
         json.dump({"format": "moybyte-cart-v1", "title": "Pics", "id": "local.pics",
                    "runtime": "python", "main": "main.py",
-                   "moybyte": {"type": "wallpaper", "edit": [], "pictures": pictures}}, f)
+                   "moybyte": {"type": "wallpaper", "edit": [], "pictures": pictures,
+                               "saver": {"320x240": "small"}}}, f)
     with open(os.path.join(d, "main.py"), "w") as f:
         f.write("RAN = 1\ndef _draw():\n    cls(3)\n")
     for name, (w, h, pix) in images.items():
@@ -441,7 +442,7 @@ def test_a_copy_of_a_picture_cart_is_one(tmp_path):
     cart = moy_carts.load(d)
     assert cart["pictures"] == {"320x240": "small"}
     dup = moy_carts.duplicate(cart, root)
-    assert dup["pictures"] == {"320x240": "small"}
+    assert dup["pictures"] == dup["saver"] == {"320x240": "small"}
     assert os.path.isfile(os.path.join(dup["path"], "images", "small.moyimg"))
 
 
@@ -463,7 +464,7 @@ def test_a_seeded_picture_cart_keeps_its_pictures(tmp_path):
     moy_carts.ensure_dirs(root)
     moy_carts.seed_any([(t, v, b) for t, v, b in packed], root, {})
     cart = moy_carts.load(os.path.join(root, "moybyte.pics.moy"))
-    assert cart["pictures"] == {"320x240": "small"}
+    assert cart["pictures"] == cart["saver"] == {"320x240": "small"}
 
 
 MP_DRIVER = r'''

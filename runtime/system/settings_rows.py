@@ -22,7 +22,7 @@ import uitree_app
 from ticks import _ticks_ms, _ticks_diff
 import ssh_service as _ssh
 import wallclock as _wc
-from idle_ladder import ROWS as IDLE_ROWS, STEPS as IDLE_STEPS, DIM
+from idle_ladder import ROWS as IDLE_ROWS, STEPS as IDLE_STEPS, DIM, saver_now, savers
 from settings_model import SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
 from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STABLE_BETA
 
@@ -41,7 +41,7 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
 SCREENS = ("portrait", "landscape")
 
 s = ui.state(
-    wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="", trial="",
+    wifi_word="", bt_word="", theme_title="", tz_place="", saver_word="", has_savers=False, crash_word="", web_word="", web_why="", trial="",
     web_on=False, web_live=False, has_browser=False,
     usb_pad_word="", usb_pad_said=False,
     offline_word="", offline_why="",
@@ -126,6 +126,14 @@ def _words(sl, kept, got):
         kept["zone"] = zone
         kept["tz_place"] = _wc.place(zone)
     got["tz_place"] = kept["tz_place"]
+    carts, gen = ws.carts, ws.system.gen()
+    if kept.get("saver_gen", -1) != gen or kept.get("saver_carts", -1) != carts.gen \
+            or kept.get("saver_titled", -1) != carts.titled:
+        kept["saver_gen"], kept["saver_carts"], kept["saver_titled"] = gen, carts.gen, carts.titled
+        now = saver_now(ws)
+        kept["has_savers"] = bool(savers(ws))
+        kept["saver_word"] = "Game covers" if now is None else str(now[0].get("title") or "?")
+    got["has_savers"], got["saver_word"] = kept["has_savers"], kept["saver_word"]
     if got["has_crash"]:
         got["crash_word"] = sl.crash_word()
     if got["has_usb_pad"]:
@@ -381,6 +389,7 @@ ui.hook("rows_opened", rows_opened)
 for _key, _label, _does in (
         ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH", _page("bt")),
         ("appearance", "APPEARANCE", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
+        ("saver", "SCREENSAVER", _page("saver")),
         ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "Pair a browser", web_pair),
         ("paired", "PAIRED BROWSERS", _page("paired")), ("update", "UPDATE FW", _act("update")),
         ("password", "Console password", _page("password")), ("services", "Services", _page("services")),
@@ -502,6 +511,7 @@ def rows_page():
                 elif name in PLAY:
                     _toggle_row(name, label)
         with ui.group("Power", shown="has_idle_blank"):
+            ui.link("saver", "{saver_word}", shown="has_savers")
             for key, label in IDLE:
                 ui.seg(label, key, labels="idle", look="cycle", on=key + "_set",
                        shown="has_idle_dim" if key == IDLE[0][0] and IDLE_ROWS[0][1] == DIM else None)

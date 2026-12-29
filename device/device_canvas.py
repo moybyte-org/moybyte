@@ -2061,13 +2061,14 @@ class DeviceCanvas:
                                    self._cam_x, self._cam_y, self._clip_x0, self._clip_y0,
                                    self._clip_x1, self._clip_y1)
 
-    def face_text(self, face, size, x, y, s, c):
+    def face_text(self, face, size, x, y, s, c, word=None):
         """`s` in outline face `face` at em `size`, its baseline's left end at
-        (x, y). The advance."""
+        (x, y), in colour `c`, or the RGB565 `word` in the wire's order
+        (fill565's). The advance."""
         if self._batch_arr[0] > 4:
             self.flush_batch()
         return self._gfx.path_text(self._buf, self._stride, int(face), int(size), int(x),
-                                   int(y), s, self._col(c), self._cam_x, self._cam_y,
+                                   int(y), s, self._col(c) if word is None else word, self._cam_x, self._cam_y,
                                    self._clip_x0, self._clip_y0, self._clip_x1,
                                    self._clip_y1)
 

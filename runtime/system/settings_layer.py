@@ -964,6 +964,12 @@ class SettingsLayer(Layer):
     def _tz_page(self):
         self._hosted("tz")
 
+    def _saver_open(self, _pid=None):
+        self.pages.open("saver")
+
+    def _saver_page(self):
+        self._hosted("saver")
+
     def _read_paired(self):
         """The Paired browsers row's count."""
         web = getattr(self.ws, "webhost", None)
@@ -1731,6 +1737,7 @@ _PAGES = {
     "bt": ("bt", _L._bt_open, _L._bt_leave, _L._bt_draw, "bluetooth", None),
     "crash": ("crash", _L._crash_open, None, _L._crash_draw, "crash", None),
     "tz": ("tz", _L._tz_open, None, _L._tz_page, "tz", None),
+    "saver": ("saver", _L._saver_open, None, _L._saver_page, "saver", None),
     "paired": ("paired", _L._paired_open, _L._paired_close, _L._paired_page,
                "paired", None),
     "computers": ("computers", _L._pc_open, _L._access_close, _L._pc_page, "computers", None),

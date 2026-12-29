@@ -170,3 +170,37 @@ def test_a_theme_package_becomes_the_theme(ws):
     ws.open(cart)
     _frames(ws)
     assert ws.look.theme_name == src.name[:-4] and cart_uses.in_use(ws, cart) is True and ws.cart is None
+
+
+def test_a_wallpaper_too_large_for_the_desk_is_the_saver_where_it_has_one(ws, tmp_path):
+    """Emerald Gorge: the wallpaper of a P4, the screensaver of a T-Deck, and
+    Harbour Town, which has no saver, nothing for one."""
+    from runtime import idle_ladder, moy_carts, moy_loop
+    from test_idle_ladder import ROOT
+    import shutil
+    moy_loop.trace_init(30, False, 1000)
+    ws.idle_ladder = idle_ladder.IdleLadder(ws, moy_loop, 300)
+    gorge, town = [moy_carts.load(shutil.copytree(ROOT / "system_carts" / n, str(tmp_path / n)))
+                   for n in ("moybyte.emerald_gorge.moy", "moybyte.harbour_town.moy")]
+    ws.carts.all += [gorge, town]
+    ws.carts.gen += 1
+    small = ws.sys_canvas.w == 320
+    assert ws.home.cannot_play(gorge) is None
+    assert (ws.home.cannot_play(town) is None) is not small
+    assert ("moybyte.emerald_gorge" in ws.look.wallpaper_options()) is not small
+    ws.idle_ladder.set("idle_saver", 60)
+    assert cart_uses.in_use(ws, gorge) is False, "the covers come until it is chosen"
+    ws.idle_ladder.set("idle_saver", 0)
+    ws.open(gorge)
+    assert cart_uses.in_use(ws, gorge) is True, "it says so before the next frame"
+    _frames(ws)
+    assert ws.cart is None and ws.settings_layer.showing("saver") is small
+    assert ws.system.get("saver") == ("moybyte.emerald_gorge" if small else None)
+    assert (ws.look.wallpaper_next() == "moybyte.emerald_gorge") is not small
+    if small:
+        assert ws.idle_ladder.value("idle_saver") == 60
+        ws.idle_ladder.set("idle_saver", 0)
+        assert cart_uses.in_use(ws, gorge) is False, "chosen, and never coming"
+        ws.open(town)
+        assert ws.notice_up[:2] == ("Can't use Harbour Town", "Needs a screen of 1024 x 600 or larger")
+        assert ws.system.get("saver") == "moybyte.emerald_gorge"

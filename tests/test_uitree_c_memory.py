@@ -45,6 +45,8 @@ DESK_MAX = 20 * 1024 - 256
 # that ends one and what to do after it, 2,206 B). Each page's engine
 # also keeps the buffer its band's last words are held in (`band_last`, 12 B a
 # page, the band kept through a focus in passage).
+# With the Screensaver row, 381 B, they keep 67,054 B: 18 B are left. Who adds a
+# row makes room for it first.
 KEPT_MAX = 65 * 1024 + 512
 ROUNDS = 20
 

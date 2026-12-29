@@ -429,6 +429,8 @@ def build_carts(system_carts_dir, fixtures=False, lua_key=None):
             cart["pictures"] = vendor(man)["pictures"]
         if "screen" in vendor(man):             # the least screen it is for
             cart["screen"] = vendor(man)["screen"]
+        if "saver" in vendor(man):              # its pictures as a small screen's screensaver
+            cart["saver"] = vendor(man)["saver"]
         if "editor" in vendor(man):             # the editor it opens in ("junior")
             cart["editor"] = vendor(man)["editor"]
         if "junior" in vendor(man):             # Editor Junior's hero and challenges
