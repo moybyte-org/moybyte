@@ -127,3 +127,28 @@ def test_a_game_opens_with_the_app_put_aside_and_kept(tmp_path, size):
     assert ws.notices._bring(app.pid)
     _frames(drv)
     assert ws.run.player is app and app.lua.get_global("n") > was
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["kept", "closed for its memory"])
+def test_a_game_opened_from_an_app_ends_to_it(tmp_path, closed):
+    """On a handheld the app shows again when the game it opened has ended,
+    where it still waits as it was; and the app's own end is the shelf."""
+    ws, drv = _ws(tmp_path, ["installed", "launch"])
+    app = ws.run.player
+    assert _ask(app.lua, "go", "moybyte.star_catcher.moy") == 1
+    _frames(drv)
+    assert ws.cart["title"] == "Star Catcher"
+    if closed:
+        assert ws.procs.make_room(ws.cart) and ws.procs.list == []
+    ws.spine.end_run()
+    _frames(drv)
+    assert ws.cart["title"] == "Shelf" and ws.screen == "desktop"
+    assert (ws.run.player is app) != closed
+    ws.spine.end_run()
+    _frames(drv)
+    assert ws.screen == "launcher"
+    open_cart(ws, "Star Catcher")
+    _frames(drv)
+    ws.spine.end_run()
+    _frames(drv)
+    assert ws.screen == "launcher", "a game the shelf opened ends there"

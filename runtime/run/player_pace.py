@@ -150,7 +150,14 @@ class Pace:
             info = _info(run)
         if info is None or len(info) < 13 or info[11] != "media":
             return False
-        ws = pl.ws
+        self.decline(run)
+        pl.ws.notices.ask_stop_music(cart)
+        return True
+
+    def decline(self, run):
+        """The launch of run `run` ends unrun: the shell has something to do
+        or to ask first, and opens the cart again after it."""
+        pl = self.pl
         try:
             _moy_play.end(run)
         except RuntimeError:
@@ -159,8 +166,6 @@ class Pace:
         pl.declined = True
         _moybyte.end(pl.pid, "declined")
         pl.pid = None
-        ws.notices.ask_stop_music(cart)
-        return True
 
     def stop_makes_room(self, run):
         """True when the load of run `run`, which found no room, is to follow

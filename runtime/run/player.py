@@ -384,6 +384,7 @@ class Player(PlayerDiag):
         self._front_want = False      # ...not yet, and the console's frames ask again
         self._stopping = False        # the kernel stops the VM for the run
         self._stop_again = False      # ...once its load here has found no room
+        self.aside_holds = False      # the last start found no room beside the runs put aside
         self.menu = None              # the run's own rows on the pause card,
                                       # {index: (label, fn)} (`menu_item`)
         self._menu_due = []           # ...the chosen ones a Python cart's next tick hears
@@ -1261,6 +1262,9 @@ class Player(PlayerDiag):
                 return False
             if self.pace.stop_for(run, cart, info):
                 return True
+        if self.aside_holds:
+            self.pace.decline(run)
+            return False
         _moy_play.end(run, _moy_play.END_CRASH)
         return False
 
@@ -2366,6 +2370,9 @@ class Player(PlayerDiag):
             if ((isinstance(exc, _NoRoom) or _out_of_memory(exc))
                     and self.pace.stop_makes_room(self._run_handle)):
                 self._stop_again = True     # `start` stops the VM for it
+                return False
+            if (isinstance(exc, _NoRoom) and self._run_handle and ws.home_launch and ws.procs.list):
+                self.aside_holds = True     # `Workstation.open` makes room, and opens it again
                 return False
             self.cart_error = _lua_err_text(exc)
             # a load/syntax or _init error carries its `cart:N:` position, so
