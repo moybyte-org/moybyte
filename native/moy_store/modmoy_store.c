@@ -922,6 +922,9 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     if (e->animates) {
         put(d, MP_QSTR_animates, mp_const_true);
     }
+    if (e->front) {
+        put(d, MP_QSTR_front, mp_const_true);
+    }
     if (e->read_only) {
         put(d, MP_QSTR_read_only, mp_const_true);
     }

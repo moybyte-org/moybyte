@@ -139,9 +139,9 @@ _KEYS = ("title", "author", "type", "runtime", "main", "format", "version",
          "memory", "writable", "graduated", "fps", "palette", "extensions",
          "icon", "edit", "permissions", "required", "input", "canvas", "assets", "id",
          "config", "sources", "description", "genre", "tags", "glass", "pictures",
-         "audio_ring", "handles", "animates", "api")
+         "audio_ring", "handles", "animates", "front", "api")
 _VENDOR = ("type", "graduated", "edit", "permissions", "required", "handles", "assets", "config",
-           "glass", "animates",
+           "glass", "animates", "front",
            "pictures", "audio_ring", "api")
 
 
@@ -204,7 +204,7 @@ def _manifest(rng):
         if key == "pictures" and rng.random() < 0.7:
             man[key] = rng.choice([{"320x240": "wall"}, {"1024x600": "sky", "320x240": "wall"},
                                    {}, "wall", [["320x240", "wall"]]])
-        if key in ("glass", "animates") and rng.random() < 0.7:
+        if key in ("glass", "animates", "front") and rng.random() < 0.7:
             man[key] = rng.choice([True, False, "true", 1])
         if key == "id" and rng.random() < 0.6:
             man[key] = rng.choice(["kenny.star", "local.a_1", "moybyte.x", "Kenny.star",

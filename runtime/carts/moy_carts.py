@@ -1370,7 +1370,7 @@ def _copy_cart_files(src, dst, main):
 # What a copy's program does, which the copy's regenerated manifest keeps:
 # the permissions it asks for (its consent is its own, under its new id), the
 # MIME types its app opens, the messages it takes, its badges, its entry
-# points and whether it draws every frame; and, read from its manifest, the
+# points, whether it draws every frame and whether it can be the front page; and, read from its manifest, the
 # Editor it opens in, Junior's hero and challenges, the event world's
 # settings and where its touch pause stands (`editor_of`, `junior_of`,
 # `world_of`, `pause_of`), so a copy of a Junior starter opens in Junior with
@@ -1378,7 +1378,7 @@ def _copy_cart_files(src, dst, main):
 # A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
 # a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
-              "entries", "animates")
+              "entries", "animates", "front")
 
 
 def _kept(cart):

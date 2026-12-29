@@ -271,7 +271,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
-                 "modules", "world", "pause")
+                 "modules", "world", "pause", "front")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -284,7 +284,7 @@ API_LEVEL = 30
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 30 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 30 sha256 78d57df7995a6374d8d757cc6ee51afb0b697ad0bf6c0d3ea794dea278cd0842
+# API fingerprint: level 30 sha256 503506119118092854f3f470cd7880ffc38a1be90355c2020943974d762d8858
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says

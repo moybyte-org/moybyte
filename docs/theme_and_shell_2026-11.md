@@ -2728,6 +2728,12 @@ ends in a Kids desk row that turns it on. It is every board's.
   finger's, as a board's tap floor makes them (`AppHost.finger`, moy_ui.h's
   `MOY_UI_TAP_ROW`), the page's alone.
 
+### 8.14 The front page (owner, 2026-12-29)
+
+An app can be what a console shows first: `"moybyte": {"front": true}` in its
+manifest says it is made for that (`docs/app_api_v1.md` §2), and Settings'
+"Start in" picks one, or the desk. The shell knows no app by name.
+
 ## 9. Scrolling: one scroll model
 
 In §9, L1-L10 are `docs/surface_model_v1.md`'s rules (written "surface-model
