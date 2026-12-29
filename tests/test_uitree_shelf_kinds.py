@@ -8,7 +8,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "uitree_fixtures")]
 
+import pytest  # noqa: E402
 import uitree_parity as P  # noqa: E402
+
+from runtime.chrome import THEME_NAMES  # noqa: E402
 
 TDECK = "tdeck_320x240_fs1_dark"
 DESK = "p4_1024x600_cs2_fs1_windowed"
@@ -603,3 +606,28 @@ def test_the_lua_front_keys_a_toast(tmp_path):
     for _ in range(4):
         frame()
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
+
+
+@pytest.mark.parametrize("theme", THEME_NAMES)
+def test_a_pale_label_is_white_in_every_theme(tmp_path, monkeypatch, theme):
+    """tone="pale", a literal or a template's word: MOY64's white, by day and by night, which no
+    theme says otherwise; words beside it keep the theme's ink."""
+    host = P.host
+    for mode in ("light", "dark"):
+        def themed(ws, cls, mode=mode):
+            ws.look.set_theme(theme, mode)
+            return host(ws, cls)
+        monkeypatch.setattr(P, "host", themed)
+        white = []
+        for n, tones in enumerate((('"pale"', '"{kind?pale:}"'), ('"value"', '"{toast?pale:}"'))):
+            build = '''
+def build():
+    with ui.page("Shelf"):
+        with ui.group("", look="night"):
+            ui.label("Rain", tone=%s, size="fit")
+            ui.label("Rain", tone=%s, size="fit")
+''' % tones
+            fs, _ = run(tmp_path, build, config=DESK, name="pale_%s_%d" % (mode, n))
+            px = memoryview(bytes(fs[0].buf)).cast("H")
+            white.append(sum(v in (0xff9d, 0x9dff) for v in px))
+        assert white[0] > white[1] + 100, (mode, white)

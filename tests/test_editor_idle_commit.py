@@ -553,7 +553,7 @@ def test_a_theme_the_store_refused_is_written_later(tmp_path, monkeypatch):
     doc.ed.set_text(doc.ed.text() + "\n")
     doc.ed.dirty = True
     with monkeypatch.context() as m:
-        m.setattr(ws.look, "file_write", lambda *a: "no space")
+        m.setattr(ws.look, "file_write", lambda *a, **k: "no space")
         _go_idle(ws)
     assert not doc.clean()
     now[0] += 1000

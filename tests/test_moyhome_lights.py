@@ -139,7 +139,7 @@ def test_upright_a_room_s_key_and_its_page_are_under_a_finger(tmp_path):
         _until(a, lambda: _on(a) == [])
         a.tap(400, 812)
         _until(a, lambda: _on(a) == KITCHEN)
-        a.tap(360, 690)                                 # its name
+        a.tap(480, 812)                                 # the way to its page, beside it
         assert ui_draw.page_title(ui_draw.RUN_UI) == "Kitchen"
         a.tap(713, 578)                                 # the window lamp's key, the last
         _until(a, lambda: _on(a) == KITCHEN[:2])

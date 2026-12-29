@@ -2616,7 +2616,7 @@ int moy_uf_cover_image(moy_img_read_t rd, void *ctx, uint8_t *dst, uint32_t dw, 
     if (rc == MOY_IMG_OK && (*w > max_w || *h > max_h)) {
         rc = MOY_IMG_NOT;
     }
-    if (rc == MOY_IMG_OK) {
+    if (rc == MOY_IMG_OK && dst != NULL) {
         row = moy_store_alloc(*w);
         rc = row == NULL ? MOY_ENOMEM : moy_img_stream_cover(st, row, dst, dw, dh);
     }

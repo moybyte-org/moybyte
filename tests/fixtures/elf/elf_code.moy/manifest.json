@@ -1,0 +1,10 @@
+{
+  "title": "Code Native",
+  "id": "elf.code",
+  "moybyte": {
+    "type": "command",
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

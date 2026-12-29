@@ -1539,3 +1539,13 @@ int32_t moy_front(void)
     return ((moy_os_fn_moy_front *)__moy_os->fn[155])();
 }
 #endif
+
+#if MOY_OS_ROW(156)
+#include "moybyte/os.h"
+typedef void *moy_os_fn_moy_code_entry(const void *code);
+MOY_OS_USED(156);
+void *moy_code_entry(const void *code)
+{
+    return ((moy_os_fn_moy_code_entry *)__moy_os->fn[156])(code);
+}
+#endif

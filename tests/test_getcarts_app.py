@@ -568,3 +568,22 @@ def test_an_app_that_lost_its_sign_in_is_got_again_and_keeps_its_saves(tmp_path)
         assert app._verbs() == ("REMOVE", "PLAY"), "nobody checked it, so another copy helps nothing"
     finally:
         moy_http.vault_reset()
+
+
+def test_a_cart_for_a_larger_screen_is_not_on_the_shelf(tmp_path):
+    """...but for one the console holds, which its page takes off again."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    for c in app.carts:
+        if c["name"] == "Zap":
+            c["moybyte"] = {"screen": [4000, 3000]}
+    app._build_rows()
+    assert "Zap" not in [r["cart"]["name"] for r in app.rows] and "Jet Pot" in [r["cart"]["name"] for r in app.rows]
+    assert "Zap" not in [c["name"] for c in app._covers_to_fetch(app.carts)]
+    cv = ws.sys_canvas
+    for c in app.carts:
+        if c["name"] == "Zap":
+            c["moybyte"] = {"screen": [cv.h, cv.w]}
+    app._build_rows()
+    assert "Zap" in [r["cart"]["name"] for r in app.rows]

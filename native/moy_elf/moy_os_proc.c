@@ -287,7 +287,7 @@ static bool proc_end(moy_os_proc_t *p) {
 #elif defined(MOY_ON_BOARD)
         (void)moy_mem_give(m->mem);
 #endif
-        moy_os_free(m);
+        moy_os_map_free(m);
     }
     if (p->net_held && moy_os_g_net != NULL) {
         moy_os_g_net(moy_os_g_net_ctx, p->pid, 0);

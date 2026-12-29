@@ -683,10 +683,10 @@ def test_an_editor_save_writes_no_journal_into_the_package(tmp_path):
     assert ok
     assert json.loads((folder / "theme.json").read_text())["colors"]["dark"]["panel"] == 3
     h.set_text("{ not json")
-    h.save()                                    # the hard exit writes anyway
+    h.save()                                    # the hard exit keeps it, as a draft
     names = sorted(p.name for p in folder.iterdir())
     assert "journal" not in names and "journal.jsonl" not in names, names
-    assert set(names) <= {"manifest.json", "theme.json", "desk.moyimg",
+    assert set(names) <= {"manifest.json", "theme.json", "theme.draft", "desk.moyimg",
                           "tiny5.fnt", "tiny5.txt",
                           "jbmono-11-400-2.fnt", "jbmono-11-400-2.txt"}, names
 

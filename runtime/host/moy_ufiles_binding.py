@@ -396,7 +396,7 @@ def binding():
 
     def cover_image(stream, dst, dw, dh, max_w, max_h):
         dw, dh, max_w, max_h = int(dw), int(dh), int(max_w), int(max_h)
-        if min(dw, dh, max_w, max_h) <= 0 or dw * dh > len(dst):
+        if min(dw, dh, max_w, max_h) <= 0 or (dst is not None and dw * dh > len(dst)):
             raise ValueError("an argument the store refuses")
         failed = []
 
@@ -417,9 +417,9 @@ def binding():
             c.memmove(buf, bytes(got), len(got))
             return len(got)
 
-        out = (c.c_ubyte * len(dst)).from_buffer(dst)
+        out = None if dst is None else (c.c_ubyte * len(dst)).from_buffer(dst)
         w, h = c.c_uint32(), c.c_uint32()
-        rc = lib().moy_uf_cover_image(_READ(rd), None, c.addressof(out), dw, dh, max_w, max_h,
+        rc = lib().moy_uf_cover_image(_READ(rd), None, None if out is None else c.addressof(out), dw, dh, max_w, max_h,
                                       c.byref(w), c.byref(h))
         del out
         if failed:

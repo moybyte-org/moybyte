@@ -141,6 +141,7 @@ def test_every_module_a_running_zero_can_import_is_made_at_its_start(board):
 # the import fails there, or its line is never reached.
 NOT_ON_A_ZERO = {
     "runtime": "the host's package",
+    "backup_job": "a console's restore (moy_seed.restore_left): a Zero has no screen to ask on",
     "blocks": "the block compiler: a console's editor",
     "cover_png": "a console's cover reader",
     "shell_servers": "a console's servers",

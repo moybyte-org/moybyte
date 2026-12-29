@@ -196,6 +196,29 @@ def test_a_restore_says_first_what_it_does_and_then_does_it(played):
     assert not _page(ws).busy()
 
 
+def test_a_cart_for_a_larger_screen_goes_back_and_is_said(played):
+    """A backup made on a large console: the whole restore goes on, and the
+    page says which of it this console does not list."""
+    ws = played
+    other = Path(ws.carts_root) / "me.other.moy"
+    other.mkdir()
+    (other / "main.py").write_text("y = 1")
+    (other / "manifest.json").write_text('{"title": "Big Sky", "main": "main.py", '
+                                         '"moybyte": {"type": "wallpaper", "screen": [4000, 3000]}}')
+    _press(ws, "now")
+    _until(ws, "ask")
+    _press(ws, "everything")
+    _until(ws, "list")
+    (other / "main.py").write_text("y = 2")
+    _open_first(ws)
+    _until(ws, "found")
+    assert _s(ws, "l3").endswith("Big Sky is for a larger screen: this console keeps it, but does not list it.")
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored." and _main(ws, "me.other.moy") == "y = 1"
+    assert "me.other" not in ws.look.wallpaper_options()
+
+
 def test_the_picked_games_alone(played):
     ws = played
     _open_first(ws)

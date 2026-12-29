@@ -173,8 +173,8 @@ class BootCarts:
 
     def _after_a_cut(self, store, root):
         """What the power going in the middle of a change left in the store: a
-        cart put aside is back before the scan, and a restore that stopped is
-        said on the desk."""
+        cart put aside is back before the store's door and the scan, and a
+        restore that stopped is said on the desk."""
         self.restore_left = False
         try:
             store.settle_install(root)
@@ -199,8 +199,8 @@ class BootCarts:
                             self.say("moved the browser console to %s" % media)
                     except Exception as exc:  # noqa: BLE001 -- it stays where it was
                         self.say("browser console not moved: %s" % exc)
+                self._after_a_cut(store, root)      # before the door: a format step sees every cart
                 store.sweep_store(root, seed)
-                self._after_a_cut(store, root)
                 shelf = store.catalogue(root)  # the shelf; a cart's payloads at open
                 sram_census("scanned")
                 # A store with no cart is a new console's (the core carts

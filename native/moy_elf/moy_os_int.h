@@ -33,11 +33,11 @@
 #include "moy_vmq.h"
 
 #include "moy_rows565.h"
-#ifdef MOY_OS_UMODE
-#include "moy_umode.h"
 #ifdef MOY_OS_EXEC
 #include "moy_exec.h"
 #endif
+#ifdef MOY_OS_UMODE
+#include "moy_umode.h"
 #include <dirent.h>
 #include <netdb.h>
 #endif
@@ -166,6 +166,7 @@ typedef struct map {
     struct map *next;
     size_t len;
     void *mem;                  // a U-mode process's: its own 128-aligned block, the record apart
+    bool code;                  // published as code, on a chip without U-mode
 } map_t;
 #define MAP_HDR ((sizeof(map_t) + 15u) & ~(size_t)15u)
 
@@ -365,6 +366,7 @@ size_t moy_os_text_len(thr_t *t, const char *p, size_t cap);
 void moy_os_thr_reap(thr_t *t);
 int moy_os_thr_spawn(thr_t *t);
 void moy_os_unlock(void);
+void moy_os_map_free(map_t *m);
 #ifdef MOY_OS_UMODE
 u_area_t *moy_os_u_area(const thr_t *t);
 void *moy_os_u_map(moy_os_proc_t *p, size_t len);

@@ -278,13 +278,13 @@ static void sync_note(uint32_t t_us, int64_t seen_us, uint32_t own_us) {
 
 #if MOY_BOOT_PLAY_SCAN
 // A band's copy lands in well under a millisecond, and behind the console's
-// own PPA work in at most ~14 ms (2026-12-09, the Waveshare's boots). Now and
-// then one never lands: its completion does not come, within 2 s as within
-// 100 ms (2026-12-09, a block of a 12-row band on the PPA, 1 to 4 a boot,
-// any band, any time), and the wait it cost, 6 of the frame's slots each, was
-// most of the boot's dropped frames. Past this the copy is the CPU's: the
-// block is copied from the band, which nothing has reused yet, and counted
-// as a failed band output (stats' fails).
+// own PPA work in at most ~14 ms (2026-12-09, the Waveshare's boots). Past
+// this it is taken for lost and the CPU makes it from the band, which nothing
+// has reused yet, counted as a failed band output (stats' fails): a frame more
+// than its own slot, not a play that hangs. None is lost on a driver that
+// decides under its lock whether the engine is free
+// (patches/p4_ppa_idle_under_the_lock.patch): this task queues on core 0, and
+// the engine's interrupt is on core 1.
 #define TURN_LOST_US 20000
 
 // Until band `k`'s copy or turn has landed.

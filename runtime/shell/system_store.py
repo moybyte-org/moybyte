@@ -336,14 +336,10 @@ class SystemStore:
         ws = self.ws
         rows = self.apps.rows(ns)
         try:
-            body = rows.file_view()
-            n = len(body)
-            self.store.call(lambda: ws.carts_store.save_prefs_file(ns, body, ws.carts_root))
+            some = self.store.call(lambda: ws.carts_store.save_prefs_rows(ns, rows, ws.carts_root))
         except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
             print("Moybyte prefs save failed:", _err_text(exc))
             return False
-        finally:
-            rows.file_end()
         keep = getattr(ws, "cart_keep", None)
         if keep is not None and hasattr(keep, "kept"):
             # The browser's OPFS is of record: it keeps the file as it keeps
@@ -351,7 +347,7 @@ class SystemStore:
             import cart_files
             folder = cart_files.key(ns.encode())
             name = ws.carts_store.PREFS_NAME
-            (keep.kept if n else keep.erased)(folder, name)
+            (keep.kept if some else keep.erased)(folder, name)
         return True
 
     def _write(self):
@@ -373,7 +369,11 @@ class SystemStore:
         behind = getattr(store, "save_system_behind", None)
         try:
             body = rows.file_view()
-            if behind is None:
+            if not len(body):
+                if behind is not None:
+                    store.system_saved(ws.carts_root, True)
+                self.store.call(lambda: store.clear_system(ws.carts_root))
+            elif behind is None:
                 self.store.call(lambda: store.save_system_file(body, ws.carts_root))
             else:
                 self.store.call(lambda: behind(body, ws.carts_root))

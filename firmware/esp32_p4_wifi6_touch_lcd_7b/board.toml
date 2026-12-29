@@ -602,8 +602,7 @@ why = """
 Code a native module makes (native/moy_elf/README.md, Code a module makes):
 a module publishes a mapping as code, writable or executable and never both,
 under the PMP its U-mode runs in. The Retro cart's GBA and PlayStation
-recompilers run on it (#467). It is the P4s': their U-mode keeps W apart
-from X, and the recompilers emit RV32."""
+recompilers run on it (#467); they emit RV32."""
 
 [[native.shared.take]]
 module = "moy_elf"
