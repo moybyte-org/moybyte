@@ -90,7 +90,7 @@ OPEN = ([web_e2e.DRAWN, {"wait": 2500}] + web_e2e.menu_pick("Settings") + web_e2
 
 @pytest.mark.parametrize("device", [None, {"width": 390, "height": 844, "dpr": 2, "mobile": True}])
 def test_a_backup_comes_to_this_computer_and_goes_back(tmp_path, device):
-    web_e2e.require("store")
+    web_e2e.require("store", "backup")
     carts = _store(tmp_path)
     b = backup_job.Backup(str(carts), "own.zip")
     for steps in (b.scan(), b.write()):
@@ -140,7 +140,7 @@ def test_a_backup_comes_to_this_computer_and_goes_back(tmp_path, device):
 
 
 def test_a_console_with_no_screen_gives_a_backup_and_takes_none(tmp_path):
-    web_e2e.require("store")
+    web_e2e.require("store", "backup")
     carts = _store(tmp_path)
     steps = (OPEN + [_say("OPEN"), {"page": "zero"}] + _press("Enter")
              + [_page("p.view == 'ask'"), {"wait": 400}] + _press("ArrowLeft", "Enter")
@@ -159,7 +159,7 @@ def test_a_console_with_no_screen_gives_a_backup_and_takes_none(tmp_path):
 
 def test_a_page_closed_midway_leaves_nothing(tmp_path):
     """Back during a sending, and the same page's next backup goes through."""
-    web_e2e.require("store")
+    web_e2e.require("store", "backup")
     carts = _store(tmp_path, 30_000_000)
     big = tmp_path / "moybyte-2026-12-28-1207.zip"
     b = backup_job.Backup(str(carts), "own.zip")
