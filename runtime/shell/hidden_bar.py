@@ -70,6 +70,7 @@ class HiddenBar:
                 ws.wm.row_moved("desktop")
             else:
                 ws.bar_layer.invalidate()
+                ws.surface_write()          # the app's content_rect()
             self._void()
             if whole:
                 self._tell()
@@ -174,7 +175,8 @@ class HiddenBar:
             self._spent = (p.x, p.y)
             return True
         if self._press is None:
-            if not self.covers() or ws.modal_layer() is not None:
+            # (a page over the first that wants no bar has the edge too: a night clock's first touch)
+            if not self.covers() or ws.run.page_over or ws.modal_layer() is not None:
                 return False
             lip = max(6, ws.sys_canvas.h // 40)
             if p.click and p.y < lip and not getattr(p, "hovers", False):
