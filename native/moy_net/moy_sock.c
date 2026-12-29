@@ -229,6 +229,13 @@ static void say_close(sock_t *s, int code) {
     control(s, MOY_WS_CLOSE, c, 2);
 }
 
+// How long a server has to answer the upgrade. The host has no task: the program's own frame waits.
+#ifdef SOCK_TASK
+#define HELLO_MS MOY_HTTPC_IO_MS
+#else
+#define HELLO_MS 1500u
+#endif
+
 // Whether the answer in rx[0, n) upgrades: its status, or 0 for a 101 that
 // does not answer `key`.
 static int upgraded(sock_t *s, const char *key, size_t kn, const moy_http_resp_t *r) {
@@ -290,7 +297,7 @@ static void connect_(sock_t *s) {
     uint32_t t0 = moy_net_ms();
     s->rx_n = 0;
     while (rc >= 0 && !s->closing) {
-        if (s->rx_n == RX || moy_net_ms() - t0 >= MOY_HTTPC_IO_MS) {
+        if (s->rx_n == RX || moy_net_ms() - t0 >= HELLO_MS) {
             rc = -ETIMEDOUT;
             break;
         }

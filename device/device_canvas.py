@@ -1524,6 +1524,13 @@ class DeviceCanvas:
         self._gate_state[_ST_N_FILL] += 1   # the gate's count, on every tier
         self._fill(int(x), int(y), int(w), int(h), self._col(c))
 
+    def rect_as(self, cv, sx, sy, x, y, w, h):
+        """A filled rect in the colour canvas `cv` has at sx, sy, a colour no index need name."""
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        i = (sy * cv._stride + sx) * 2
+        self._fill(x, y, w, h, cv._buf[i] | (cv._buf[i + 1] << 8))
+
     def rectb(self, x, y, w, h, c):
         if self._fillp:
             return self._shape(_MG_RECTB, x, y, w, h, 0, 0, c)

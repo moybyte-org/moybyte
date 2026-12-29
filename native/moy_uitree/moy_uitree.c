@@ -2476,7 +2476,6 @@ static int names_engine_value(const char *src)
 
 // A set of states, a bit each. One past what a page's gen can count is in none (the page
 // carries no gen then).
-enum { UIT_GEN_BYTES = UIT_GEN_SLOTS / 8 };
 
 static void mark(uint8_t *m, int slot)
 {
@@ -2665,7 +2664,7 @@ static void gen_of_build(uit_t *e)
     for (int c = e->m_conds; c < e->nconds; c++)
         e->gen_vals |= (uint8_t)names_engine_value(uit_str(e, e->conds[c].src));
     for (int i = 0; i < e->nslots; i++)
-        e->slots[i].in_gen = 1;
+        e->slots[i].in_gen = UIT_IN_GEN | UIT_READS;
     if (!e->gen_safe || !e->nnodes)
         return;
     uint8_t rest[UIT_GEN_BYTES] = {0}, mine[UIT_GEN_BYTES] = {0}, seen[UIT_GEN_BYTES] = {0},
@@ -2678,9 +2677,11 @@ static void gen_of_build(uit_t *e)
     mark_cells(e, 0, mine);
     mark_tree(e, 0, seen, 0, 0);
     mark_tree(e, 0, focus, 1, 0);
-    for (int i = 0; i < e->nslots; i++)
-        if (!marked(rest, i) && (marked(mine, i) || (marked(focus, i) && !marked(seen, i))))
-            e->slots[i].in_gen = 0;
+    for (int i = 0; i < e->nslots; i++) {
+        int alone = !marked(rest, i) && (marked(mine, i) || (marked(focus, i) && !marked(seen, i)));
+        int reads = marked(rest, i) || marked(mine, i) || marked(seen, i);
+        e->slots[i].in_gen = (uint8_t)((alone ? 0 : UIT_IN_GEN) | (reads ? UIT_READS : 0));
+    }
 }
 
 // Whether node `k` draws outside the cell it stands in, or away from where it stands.

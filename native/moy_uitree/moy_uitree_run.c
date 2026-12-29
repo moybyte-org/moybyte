@@ -227,7 +227,8 @@ void uit_run_over(const uit_t *e, void *target)
 int uit_run_slides(uit_t *e, const char *next)
 {
     moy_ui_ctx_t *c = moy_ui_run_now();
-    return c != NULL ? uit_slides(e, c, next) : 0;
+    int s = c != NULL ? uit_slides(e, c, next) : 0, peek = c != NULL && !s ? moy_ui_run_peek() : 0;
+    return peek ? (peek < 0 ? UIT_SLIDES_LEFT : UIT_SLIDES_RIGHT) : s;
 }
 
 void uit_run_moved(void)

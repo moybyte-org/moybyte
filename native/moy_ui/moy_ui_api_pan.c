@@ -8,8 +8,8 @@
 #define PAN_MS_MAX 240
 
 void moy_ui_api_pans(moy_ui_ctx_t *c, int on) {
-    c->pan.on = (uint8_t)(on != 0);
-    if (!on && c->pan.state) {
+    c->pan.on = (uint8_t)on;
+    if (!(on & MOY_UI_PANS) && c->pan.state) {
         if (c->pan.state != MOY_UI_PAN_LANDED) {
             mua_pan_land(c);
         }
@@ -23,7 +23,11 @@ void moy_ui_api_pan_pages(moy_ui_ctx_t *c, uint32_t here, uint32_t left, uint32_
     c->pan.at[2] = right;
 }
 
-int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]) {
+void moy_ui_api_pan_old(moy_ui_ctx_t *c, int sides) {
+    c->pan.old = (uint8_t)sides;
+}
+
+int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[MOY_UI_PAN_LEN]) {
     const moy_ui_pan_t *p = &c->pan;
     if (out != NULL) {
         out[0] = p->state;
@@ -33,12 +37,18 @@ int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]) {
         for (int i = 0; i < 3; i++) {
             out[4 + i] = (int32_t)(p->state ? p->page[i] : p->at[i]);
         }
+        out[7] = p->old;
     }
     return p->state;
 }
 
 int mua_pan_can(const moy_ui_ctx_t *c, int dx) {
-    return c->pan.on && !c->modal && (c->swipes & (dx < 0 ? 1 : 2)) && c->pan.at[dx < 0 ? 2 : 1];
+    return (c->pan.on & (dx < 0 ? MOY_UI_PANS_RIGHT : MOY_UI_PANS_LEFT)) && !c->modal
+           && (c->swipes & (dx < 0 ? 1 : 2)) && c->pan.at[dx < 0 ? 2 : 1];
+}
+
+int moy_ui_api_peek(const moy_ui_ctx_t *c) {
+    return c->pan.state ? 0 : c->pan.on & MOY_UI_PEEK_LEFT ? -1 : c->pan.on & MOY_UI_PEEK_RIGHT ? 1 : 0;
 }
 
 void mua_pan_take(moy_ui_ctx_t *c, int x) {
@@ -55,7 +65,8 @@ void mua_pan_take(moy_ui_ctx_t *c, int x) {
 void mua_pan_move(moy_ui_ctx_t *c, int x, int dt) {
     moy_ui_pan_t *p = &c->pan;
     int off = p->x - x, was = p->off;
-    int lo = (c->swipes & 2) && p->page[1] ? -p->w : 0, hi = (c->swipes & 1) && p->page[2] ? p->w : 0;
+    int lo = (c->swipes & 2) && (p->on & MOY_UI_PANS_LEFT) && p->page[1] ? -p->w : 0;
+    int hi = (c->swipes & 1) && (p->on & MOY_UI_PANS_RIGHT) && p->page[2] ? p->w : 0;
     off = off < lo ? lo : off > hi ? hi : off;
     p->off = (int16_t)off;
     if (dt > 0) {
@@ -89,7 +100,7 @@ void mua_pan_let(moy_ui_ctx_t *c) {
 }
 
 int moy_ui_api_pan_go(moy_ui_ctx_t *c, int to) {
-    if (!c->pan.on || c->pan.state || c->pan.done || to == 0) {
+    if (to == 0 || !(c->pan.on & (to > 0 ? MOY_UI_PANS_RIGHT : MOY_UI_PANS_LEFT)) || c->pan.state || c->pan.done) {
         return 0;
     }
     mua_pan_take(c, 0);

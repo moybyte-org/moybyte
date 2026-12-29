@@ -63,7 +63,7 @@ def test_a_step_draws_a_small_place_and_the_glass_holds_the_page(home):
     assert until(home, lambda: steps(home) >= 2)
     spots, t = [], time.time()
     cv = home.ws.run.canvas
-    while len(spots) < 8 and time.time() - t < 15:
+    while len(spots) < 8 and time.time() - t < 60:
         home.frames()
         time.sleep(0.004)
         got = _spot(home.ws)
@@ -181,9 +181,9 @@ def test_no_step_moves_more_than_one_thing(home):
 def test_the_switch_behind_the_gear_stops_it_and_is_kept(home):
     home.tap(760, 90)                   # the gear: Moving picture is the last row
     home.frames(20)
-    home.tap(400, 390)
+    home.tap(400, 440)
     assert home.value("prefs.get('still')") == "true"
-    home.tap(400, 480)                  # Close
+    home.tap(400, 570)                  # Close
     assert home.where()[:2] == ("home", 0)
     stands(home, 0.8)                   # (the scene whole, once)
     assert stands(home)

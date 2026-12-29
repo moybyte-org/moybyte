@@ -16,6 +16,10 @@ void uit_mfree(void *p);
 #define UIT_MALLOC uit_malloc
 #define UIT_REALLOC uit_realloc
 #define UIT_FREE uit_mfree
+// The states a page's gen can count, every page's of the app together (more: it carries none, and
+// a scroll or a changed word draws the page whole).
+#define UIT_GEN_SLOTS 512
+#define UIT_GEN_BYTES (UIT_GEN_SLOTS / 8)
 
 // A refusal's words: the prose on the host, whose checker prints it; on a
 // board (UIT_TERSE) the names involved alone, the code (the error's number,
@@ -81,12 +85,15 @@ typedef struct {
     // the list's cursor sync (_sync): the value focus last landed for this cur slot
     char *sync;
     uint8_t sync_set;
-    uint8_t in_gen;             // the page's gen counts it (all but a cur= nothing else reads)
+    uint8_t in_gen;             // UIT_IN_GEN: the page's gen counts it (all but a cur= nothing else reads);
+                                // UIT_READS: something the page draws reads it
     // a derive (uit_derive): its expression, whose value the engine computes into the slot
     // (`uit_derive_settle`), a condition of a bool's and a template of a text's; -1 for a state
     // (the fields are ordered into the 32-bit layout's padding: a slot is as long as before derives)
     int16_t dexpr;
 } uit_slot_t;
+
+enum { UIT_IN_GEN = 1, UIT_READS = 2 };
 
 #define UIT_DERIVE(S) ((S)->dexpr >= 0)
 
@@ -570,9 +577,21 @@ enum { GV_FOCUS = 1, GV_INPUT = 2 };
 #define UIT_IS_LIST(kind) ((kind) == UIT_ROWS || (kind) == UIT_TABLE || (kind) == UIT_CARDS)
 // The two-way controls that take when= and off=: greyed (or hidden) while the condition fails.
 #define UIT_IS_TWO_WAY_OFF(kind) ((kind) == UIT_FIELD || (kind) == UIT_TOGGLE || (kind) == UIT_SLIDER)
-// The states a page's gen can count, every page's of the app together (more: it carries none, and
-// a scroll or a changed word draws the page whole).
-#define UIT_GEN_SLOTS 512
+// The pages that lie beside another, each as it was drawn last (beside_note): the states it reads, and
+// the sum of their versions and its pictures'. Held with the pictures, made at the first such page
+// (uit_besides: NULL where there is none yet, or no memory).
+#define UIT_BESIDES 4
+typedef struct {
+    uint32_t page, sum;
+    uint8_t reads[UIT_GEN_BYTES];
+} uit_beside_t;
+typedef struct {
+    uint32_t shown;                             // the page the last frame but a peek showed
+    uit_beside_t at[UIT_BESIDES];
+} uit_besides_t;
+uit_besides_t *uit_besides(uit_t *e, int make);
+void uit_pics_note(uit_t *e, int k);            // the pictures the frame drew are page k's
+uint32_t uit_pics_sum(const uit_t *e, int k);   // their versions
 // A region's gen (a cards list's, a scroll region's, a split group's) (`_cell_gens`): the builds and edits, and the versions of what its
 // rows read; -1 past UIT_GEN_SLOTS.
 int32_t uit_cell_gen(uit_t *e, int k);

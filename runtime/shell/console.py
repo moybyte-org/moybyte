@@ -4678,7 +4678,7 @@ class Workstation:
             self._present_half()
         if sl.phase == 1:
             sl.capture()                # the incoming screen's first frame: the slide's
-        elif sl.phase == 3 or player.face.pan[0]:
+        elif sl.phase >= 3 or player.face.pan[0]:
             sl.page(player, player.face.pan)    # an app's page and the one beside it
         # Perf HUD (#43/#44): time the panel DMA flush in isolation, then back out
         # the draw span (everything before it this frame). On the host _NullComp the

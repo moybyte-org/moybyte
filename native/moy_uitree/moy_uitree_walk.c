@@ -8996,6 +8996,55 @@ int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next)
     return to && moy_ui_api_pan_go(c, to) ? UIT_SLIDES_ON : 0;
 }
 
+static uint32_t beside_sum(uit_t *e, const uit_besides_t *all, int k)
+{
+    uint32_t sum = uit_pics_sum(e, k);
+    for (int i = 0; i < e->nslots && i < UIT_GEN_SLOTS; i++)
+        if (all->at[k].reads[i >> 3] >> (i & 7) & 1)
+            sum += e->slots[i].ver;
+    return sum;
+}
+
+static int beside_at(const uit_besides_t *all, uint32_t page)
+{
+    for (int k = 0; all && page && k < UIT_BESIDES; k++)
+        if (all->at[k].page == page)
+            return k;
+    return -1;
+}
+
+// The frame drew a page that has one beside it: what it stood on; and, but in a peek, the sides
+// whose page shows another value than when it was drawn last. What moved with the way here (a
+// state that says which page shows) makes the page it came from no older.
+static UIT_OWN_FRAME void beside_note(uit_t *e, moy_ui_ctx_t *c)
+{
+    int32_t pan[MOY_UI_PAN_LEN];
+    uit_besides_t *all;
+    if (moy_ui_api_pan(c, pan) || !pan[4] || !(all = uit_besides(e, 1)))
+        return;
+    int k = beside_at(all, (uint32_t)pan[4]), was, old = 0;
+    for (int i = 0; k < 0 && i < UIT_BESIDES; i++)
+        if (!all->at[i].page || (all->at[i].page != (uint32_t)pan[5] && all->at[i].page != (uint32_t)pan[6]))
+            k = i;
+    uit_beside_t *B = &all->at[k];
+    B->page = (uint32_t)pan[4];
+    memset(B->reads, 0, sizeof B->reads);
+    for (int i = 0; i < e->nslots && i < UIT_GEN_SLOTS; i++)
+        if (e->slots[i].in_gen & UIT_READS)
+            B->reads[i >> 3] |= (uint8_t)(1u << (i & 7));
+    uit_pics_note(e, k);
+    B->sum = beside_sum(e, all, k);
+    if (e->flags & UIT_F_PEEK)
+        return;
+    if (all->shown != B->page && (was = beside_at(all, all->shown)) >= 0)
+        all->at[was].sum = beside_sum(e, all, was);
+    all->shown = B->page;
+    for (int i = 0; i < 2; i++)
+        if ((was = beside_at(all, (uint32_t)pan[5 + i])) >= 0 && all->at[was].sum != beside_sum(e, all, was))
+            old |= i ? MOY_UI_PANS_RIGHT : MOY_UI_PANS_LEFT;
+    moy_ui_api_pan_old(c, old);
+}
+
 // The page's swipes: the sides its actions answer now, and the one just made.
 static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c)
 {
@@ -9117,7 +9166,7 @@ static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c
     if ((flags & UIT_F_GEN) && gen_ok(e)) {
         uint32_t g = (uint32_t)e->gen + e->edits + e->gv;
         for (int i = 0; i < e->nslots; i++)
-            if (e->slots[i].in_gen)
+            if (e->slots[i].in_gen & UIT_IN_GEN)
                 g += e->slots[i].ver;
         int32_t gen = (int32_t)(g & 0x7fffffff);
         moy_ui_over_put(&o, MOY_UI_OV_GEN, &gen);
@@ -9373,6 +9422,7 @@ ids:;
     uit_pics_framed(e, !c->host.spot[2] && (!c->fl.on || !c->fl.stage || c->sh.plan == MOY_UI_SHIFT_NONE
                                             || c->sh.dy || c->sh.in_dy),
                     c->fl.on && c->fl.stage && c->sh.plan != MOY_UI_SHIFT_NONE ? &c->sh.r : NULL);
+    beside_note(e, c);
     uint32_t sum = still_sum(e);
     e->still_ok = !owe && sum == e->still_ver && !c->owed;
     e->still_ver = sum;

@@ -458,7 +458,8 @@ void moy_ui_inst_free(moy_ui_inst_t *I);
 // A page's slide to the one beside it (THE PAGES' SLIDE), `on` the host's word: moy_ui_ctx_t's
 // `pan`, owned by moy_ui_api_pan.c.
 typedef struct {
-    uint8_t on, state;                  // MOY_UI_PAN_*
+    uint8_t on, state;                  // moy_ui_api_pans' word; MOY_UI_PAN_*
+    uint8_t old;                        // moy_ui_api_pan_old's sides
     uint8_t swipe;                      // a finger's: its landing is the swipe
     uint8_t hold;                       // the frames LANDED still lasts
     uint8_t done;                       // the frame after a landing: the page beside is the page now
@@ -1274,14 +1275,26 @@ int moy_ui_api_swiped(moy_ui_ctx_t *c);
 // the glide taps nothing.
 //
 // moy_ui_api_pan answers the state and, at out, it, off, the width, where a glide goes and the
-// three pages' keys (moy_ui_api_pan_pages), as the slide's start had them while one is on. LANDED
+// three pages' keys (moy_ui_api_pan_pages), as the slide's start had them while one is on; and the
+// sides whose page shows another value than when it was drawn last, where its front knows
+// (moy_ui_api_pan_old: MOY_UI_PANS_LEFT, MOY_UI_PANS_RIGHT). LANDED
 // is the frame it comes to rest in and, where another page came in, MOY_UI_PAN_HOLD more, in
 // which the front makes that page a step a frame under its picture, which stays until the
 // page's first frame draws.
 enum { MOY_UI_PAN_NONE = 0, MOY_UI_PAN_HELD, MOY_UI_PAN_GLIDE, MOY_UI_PAN_LANDED };
+#define MOY_UI_PAN_LEN 8
 #define MOY_UI_PAN_HOLD 2               // a page is built, then lowered
+// moy_ui_api_pans' word, before a begin: the sides a page may slide in from, and at most one
+// side the host wants to have a picture of the page at. That frame is a PEEK (moy_ui_api_peek,
+// -1 the left, 1 the right, 0 none): it hears no input, and a front that can draws the page there in
+// place of the one that shows, for the host to copy and never to show, and its own again after it. The
+// title and the bar are the shown page's meanwhile.
+enum { MOY_UI_PANS_LEFT = 1, MOY_UI_PANS_RIGHT = 2, MOY_UI_PANS = 3, MOY_UI_PEEK_LEFT = 4, MOY_UI_PEEK_RIGHT = 8,
+       MOY_UI_PEEKS = 12 };
 void moy_ui_api_pans(moy_ui_ctx_t *c, int on);
-int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]);
+int moy_ui_api_peek(const moy_ui_ctx_t *c);
+int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[MOY_UI_PAN_LEN]);
+void moy_ui_api_pan_old(moy_ui_ctx_t *c, int sides);
 // The pages by name (a front's key for each, 0 none): the one that shows, the left and the right.
 void moy_ui_api_pan_pages(moy_ui_ctx_t *c, uint32_t here, uint32_t left, uint32_t right);
 int moy_ui_api_pan_go(moy_ui_ctx_t *c, int to);

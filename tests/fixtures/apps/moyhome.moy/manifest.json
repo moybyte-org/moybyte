@@ -12,6 +12,7 @@
     "source.lua",
     "rooms.lua",
     "warns.lua",
+    "bell.lua",
     "doors.lua",
     "pen.lua",
     "scene.lua",
@@ -25,9 +26,10 @@
   "extensions": [
     "moybyte.uitree"
   ],
-  "description": "The clock, the weather, your rooms and your music on one page, big enough to read from across the kitchen. Needs Home Assistant running in your home. Not an official Home Assistant app.",
+  "description": "Time, weather, lights and music from your Home Assistant on one page. Moy lives there too: he reads, watches the rain and goes to bed at night. You need your own Home Assistant. Not an official app.",
   "moybyte": {
     "type": "app",
+    "front": true,
     "api": 30,
     "permissions": [
       "http",

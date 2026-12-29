@@ -128,6 +128,28 @@ def test_home_comes_back_by_itself_and_never_out_of_a_recipe(hand):
     assert hand.where()[:2] == ("home", 1)
 
 
+def _wait(hand, n=80):
+    for _ in range(n):
+        hand.frames()
+        time.sleep(0.01)
+
+
+def test_a_key_or_a_pad_holds_home_back_and_the_time_is_the_person_s(hand):
+    assert hand.value("IDLE") == "180000"
+    hand.lua("AT = 9; moybyte.idle = function() return AT end; IDLE = 3000")
+    hand.swipe_to("house", 1000, 300)
+    for _ in range(3):
+        _wait(hand, 60)
+        hand.lua("AT = AT - 1")                 # touched since the last look
+    assert hand.where()[0] == "house"
+    hand.until(lambda w: w[0] == "home")
+    hand.lua("IDLE = 60000")
+    hand.tap(*GEAR)
+    for shown, ms in (("10 minutes", "600000"), ("Never", "nil"), ("1 minute", "60000"), ("3 minutes", "180000")):
+        hand.tap(300, 376)
+        assert (hand.value("home_now().shown.back_in"), hand.value("IDLE")) == (shown, ms)
+
+
 def test_a_timer_that_ends_says_so_until_it_is_answered(hand):
     _recipe(hand, 4)
     hand.tap(W_ * 37 // 100, FOOT)               # its minute
@@ -628,7 +650,7 @@ def test_home_comes_back_over_a_game_which_waits(hand):
 
 
 @pytest.mark.parametrize("phase", range(5))         # (Home asks whether to come back at every fifth beat)
-@pytest.mark.parametrize("why, over", [("s.comes = false", "s.comes = true"), ("s.timing = true", "s.timing = false")])
+@pytest.mark.parametrize("why, over", [("IDLE = nil", "IDLE = 180000"), ("s.timing = true", "s.timing = false")])
 def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why, over, phase):
     """On a clock the test moves: a beat is a second behind a game, a quarter of one in front."""
     home = hand.ws.run.player
@@ -831,3 +853,52 @@ def test_what_came_into_the_home_is_offered_and_moves_nothing(hand):
     hand.tap(*GEAR)
     hand.frames(60)
     assert hand.value("home_now().shown.news") == ""
+
+
+def _held(a, x0, x1):
+    """The glass with a finger held half way, slowly gone from x0 to x1."""
+    for i in range(13):
+        (a.drv.touch_drag if i else a.drv.touch)(x0 + (x1 - x0) * i // 12, 300)
+        a.frames(2)
+    for _ in range(20):
+        a.drv.touch_drag(x1, 300)
+        a.frames()
+    return bytes(a.drv.rgb888()), a.ws.run.player.face.pan[1]
+
+
+def _same(a, held, off, page):
+    """How much of the part of `page` that a held drag showed is as it stands itself."""
+    x, y, w, h = a.ws.wm.page_rect()
+    wide = a.ws.sys_canvas.w
+    n = same = 0
+    for yy in range(y, y + h, 3):
+        for k in range(0, abs(off), 3):
+            at = x + w - off + k if off > 0 else x + k
+            i, j = 3 * (yy * wide + at), 3 * (yy * wide + (x + k if off > 0 else x + w + off + k))
+            n += 1
+            same += held[i:i + 3] == page[j:j + 3]
+    return same / n
+
+
+def test_the_place_beside_is_under_a_slow_finger_the_first_time_too(tmp_path):
+    """On a console that slides pages (the 10.1" Guition), upright."""
+    import try_moyhome
+    from runtime import host_app
+    a = Hand.__new__(Hand)
+    a.ws, a.home = try_moyhome.console("800x1280", font_scale=1, save_dir=str(tmp_path), desk=True)
+    a.drv = host_app.ConsoleDriver(no_unlock_banner(a.ws))
+    try:
+        a.ws.glass_canvas.PAGE_SLIDE = True
+        a.frames(60)
+        assert a.ws.wm.full_key()
+        _until(a, lambda: len(a.ws.screens.slide.kept) == 3)        # each place's picture, none of them seen but one
+        for x0, x1, place in ((700, 100, "house"), (100, 700, "home"), (100, 700, "apps"), (700, 100, "home")):
+            held, off = _held(a, x0, x1)
+            assert abs(off) > 400, "the page goes along"
+            a.drv.touch_up()
+            a.frames(60)
+            assert a.where()[0] == place
+            assert _same(a, held, off, bytes(a.drv.rgb888())) > 0.97, place
+    finally:
+        a.ws.spine.exit()
+        a.home.close()

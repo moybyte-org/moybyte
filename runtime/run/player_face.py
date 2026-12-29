@@ -76,7 +76,7 @@ class AppFace:
         self._way = False           # ...and whether it had a way back
         # The pages' slide (moy_ui_api.h's THE PAGES' SLIDE) as the run's last frame has it: its
         # state, how far, the width, where a glide goes, and the three pages' keys.
-        self.pan = _array("i", [0] * 7)
+        self.pan = _array("i", [0] * 8)
         self._kept = False            # whether its canvas kept the page for the frame begun last
         self._owe = 0                 # drawn frames it still owes after the last change
         # An app on the verbs draws through its app host (`begin`):
@@ -334,7 +334,7 @@ class AppFace:
         self._kept = own and kept and not self._bg_on
         if own:
             _ui_draw.window_frame(2)
-        _ui_draw._C.api_pans(ctx, 1 if ws.screens.slide.pages(pl) else 0)
+        _ui_draw._C.api_pans(ctx, ws.screens.slide.pages(pl))
         away = fed is not None or (tree is not None and tree.typing())
         try:
             settled = host.run(cv, ws.theme_colors, self.ui_room(), a, desk, ws.windowed_chrome,
@@ -364,6 +364,15 @@ class AppFace:
             slide.spot(self.pl, self.pan[4], ch)
         else:
             slide.drew(self.pl.ws.pointer.down)
+
+    def peeks(self):
+        """Whether the app's front draws the page beside the shown one when it is asked
+        (native/moy_ui/moy_ui_api.h's PEEK): a Lua app's."""
+        return self.rests and getattr(self.pl, "lua", None) is not None
+
+    def owes_page(self):
+        """Whether the page the run drew last has more to show with no input, a picture still to come."""
+        return bool(_run_due())
 
     def page_key(self):
         """The key of the page that shows, 0 where none is beside it."""
@@ -466,8 +475,9 @@ class AppFace:
         cv = pl.run.canvas
         self._kept = self.holds(cv) and not self._over[2]
         self._over[2] = 0
-        if pl.ws.screens.slide.pages(pl):
-            _ui_draw._C.api_run_pans(1)
+        sides = pl.ws.screens.slide.pages(pl)
+        if sides:
+            _ui_draw._C.api_run_pans(sides)
         if self._kept:
             cost = getattr(cv, "SHIFT_COST", None)
             _ui_draw._C.api_run_keeps(_ui_draw._PF, -1 if cost is None else cost)
@@ -493,6 +503,7 @@ class AppFace:
         due = _run_due()
         st = _pointer_state(ws.input, _UI_POINTER)
         if not drew:
+            _run_pan(self.pan)          # a value of the page beside may have moved
             if (due or st[2] != self._saw[2]) and self._owe < 1:    # (a pointer gone takes its mark along)
                 self._owe = 1           # its own frame (`animates`): the desk about it owes none
             return
@@ -690,6 +701,10 @@ class AppFace:
             if ed.owes():
                 return True
         return False
+
+    def hears(self, inp):
+        """Whether the frame about to be drawn has input for the app but the pointer's."""
+        return self._input_active(inp)
 
     def _input_active(self, inp):
         """A key, a button, the wheel or the middle button this frame: what

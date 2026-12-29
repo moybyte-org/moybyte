@@ -30,7 +30,7 @@ local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 local OPTIONAL = 0x80
 local EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 1, 2, 3, 4, 5
 local LEFT, OWES = 0x100000, 0x200000    -- UIT_RUN_LEFT, UIT_RUN_OWES: a game's page left by B; another pass due
-local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
+local F_BAND, F_TRACE, F_PAGES, F_BACK, F_PEEK = 4, 16, 256, 65536, 524288
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
 local VERB_ROLES = { ["role:rename"] = 1024, ["role:new"] = 2048, ["role:duplicate"] = 4096,
@@ -1070,13 +1070,36 @@ end
 -- where the page's slide to the one beside it stands (uit_slides), by the finger or because
 -- `p`, which the app shows now, is its neighbour: 0 none, 1 under way, SLIDES_IN landed, `p`
 -- then made under the picture that stands, a step a frame
-local SLIDES_IN = 2
+local SLIDES_IN, SLIDES_LEFT = 2, 3
 local function sliding(p)
   return LOWERED ~= nil and X:slides(p ~= LOWERED and p.def.name or nil) or 0
 end
 
+-- the page at side `s` of `p` (1 the left) drawn in its place, for the console to copy: no handler of
+-- it runs, its shown= neither, and p's own frame comes after, its focus where it was
+local PEEKED
+local function peek(p, s)
+  local name = p.def.beside and p.def.beside[s]
+  if not PAGES[name] then return false end
+  if not PEEKED or PEEKED.def.name ~= name then PEEKED = { def = PAGES[name] } end
+  local first = LOWERED ~= PEEKED
+  if first then p.refocus = R.focused end
+  lowered(PEEKED)
+  for _ = 1, first and 0 or 4 do    -- several owed pictures, in a frame that builds no page
+    if X:pics_owed() then X:pics_step() end
+  end
+  framed(X:frame(F_BAND | F_PEEK | math.min(255, #stack) * F_PAGES))
+  return true
+end
+
 I.BACK.frame = function(p)
   local s = sliding(p)
+  if s >= SLIDES_LEFT then
+    committed()
+    if peek(p, s - SLIDES_LEFT + 1) then return end
+    s = 0
+  end
+  PEEKED = nil
   if s ~= 0 then                    -- the page's picture is under way: its keys are the app's still
     if s == SLIDES_IN then lowered(p, true) end
     letters()

@@ -703,6 +703,7 @@ class Procs:
         key = RUN + str(self._seq)
         self._seq += 1
         pl = ws.run.player
+        ws.screens.slide.leave(pl)          # its pages' pictures: the room is the next run's
         if hand:
             ws.pause.dismiss()              # held as a minimised run, not by its card
             ws.keep_picture()

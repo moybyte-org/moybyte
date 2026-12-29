@@ -128,6 +128,10 @@ def _page(ws):
     return ui_draw.page_title(ui_draw.RUN_UI if pl.ui is None else pl.ui[0])
 
 
+def w0(ws):
+    return ws.wm.page_rect()[2]
+
+
 def _whole(ws, drv):
     """The glass, which a frame drawn whole leaves as it is."""
     held = _glass(drv)
@@ -163,7 +167,7 @@ def test_the_page_goes_with_the_finger_and_lands_on_the_one_beside(app):
     x, y, w, h = ws.wm.page_rect()
     home = _whole(ws, drv)
     sl = ws.screens.slide
-    assert len(sl.kept) == 1                     # home at rest, kept
+    assert len(sl.kept) == (2 if ws.run.player.face.peeks() else 1)     # home at rest, and the page beside it
     _drag(ws, drv, w * 3 // 4, -w // 2)
     assert sl.phase == 3 and _page(ws) == "Home"
     got = _glass(drv)
@@ -185,6 +189,246 @@ def test_the_page_goes_with_the_finger_and_lands_on_the_one_beside(app):
         assert row(got, yy, x, x + off) == row(home, yy, x + w - off, x + w), yy
     _let(ws, drv)
     assert _page(ws) == "Home" and _whole(ws, drv) == home
+
+
+def _half(ws, drv, dx):
+    """A drag held half way: the part of the glass the page beside covers, its rows and columns."""
+    x, y, w, h = ws.wm.page_rect()
+    _drag(ws, drv, w * 3 // 4 if dx < 0 else w // 4, dx, hold=20)
+    off = ws.run.player.face.pan[1]
+    im = _glass(drv)
+    a, b = (x + w - off, x + w) if off > 0 else (x, x - off)
+    return [im[3 * (yy * 1024 + a):3 * (yy * 1024 + b)] for yy in range(y, y + h)], (a, b, x, y, w, h)
+
+
+def test_a_page_nobody_saw_yet_is_under_the_finger(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        home = _whole(ws, drv)
+        sl = ws.screens.slide
+        assert len(sl.kept) == 2 and _page(ws) == "Home"
+        part, (a, b, x, y, w, h) = _half(ws, drv, -w0(ws) * 7 // 10)
+        assert sl.phase == 3 and _page(ws) == "Home"
+        _let(ws, drv)
+        assert _page(ws) == "Right"
+        right = _whole(ws, drv)
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == right[3 * (yy * 1024 + x):3 * (yy * 1024 + x + b - a)], yy
+        # and at once the way back, before anything rested
+        part, (a, b, x, y, w, h) = _half(ws, drv, w0(ws) * 7 // 10)
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == home[3 * (yy * 1024 + x + w - (b - a)):3 * (yy * 1024 + x + w)], yy
+        _let(ws, drv)
+        assert _page(ws) == "Home" and _whole(ws, drv) == home
+
+
+def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
+    """Its scroll and its focus stand, and nothing of the page looked at ran."""
+    text = LUA.replace('ui.link("count") ui.label("{n} taps") end)', 'ui.link("count") for i = 1, 60 do ui.link("r" .. i) end end)')
+    text = text.replace('ui.page("home"', 'for i = 1, 60 do ui.action("r" .. i, "Row " .. i, function() end) end\nui.page("home"', 1)
+    text = text.replace('{ title = "Right", beside', '{ title = "Right", shown = "seen", beside')
+    text = text.replace('ui.page("third"', 'ui.hook("seen", function() S.n = S.n + 100 end)\nui.page("third"', 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, top = ws.screens.slide, _whole(ws, drv)
+        for _ in range(30):
+            drv.press("down")
+            drv.frame(1 / 30)
+            drv.frame(1 / 30)
+        _let(ws, drv)
+        before, n = _whole(ws, drv), len(sl.kept)
+        row = 3 * 1024 * (ws.wm.page_rect()[1] + 20)
+        assert n == 2 and before[row:row + 3 * 1024 * 60] != top[row:row + 3 * 1024 * 60], "it scrolled"
+        gone = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(gone)[0].release()
+        ws.run.player.face.owe()
+        ws.mark_dirty()
+        _let(ws, drv)
+        assert gone in sl.kept and _whole(ws, drv) == before and _n(ws) == 0
+
+
+def test_a_picture_that_moves_while_the_page_beside_is_looked_at_stands_on(tmp_path):
+    """The shown page keeps what it has decoded: no frame after the look shows it veiled."""
+    from test_picture_spot import _drawing
+    def text_of(b):
+        return '"' + "".join("\\%03d" % c for c in b) + '"'
+    text = LUA.replace('ui.link("count")', 'ui.picture("pic", { side = 200 }) ui.link("count")')
+    text = text.replace("ui.state {", "ui.state { pic = ui.IMAGE,", 1).replace('ui.page("home"', """
+PICS, GO = { %s, %s }, 0
+ui.hook("opened", function() S.pic = ui.image.own("sky") ui.pictures.put("sky", { data = PICS[1] }) ui.after(0, "poll") end)
+ui.action("poll", "Poll", function() ui.after(0, "poll") if GO > 0 then ui.pictures.put("sky", { data = PICS[GO] }) GO = 0 end end)
+ui.page("home\"""" % (text_of(_drawing(200)), text_of(_drawing(800))), 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, run = ws.screens.slide, ws.run.player
+        _let(ws, drv)
+        before = _whole(ws, drv)
+        for go in (2, 1):
+            beside = next(k for k in sl.kept if k != run.face.page_key())
+            sl.kept.pop(beside)[0].release()
+            sl.quiet(run)
+            assert sl.phase == 4
+            run.lua.exec("GO = %d" % go, "t")
+            shown = []
+            for _ in range(40):
+                drv.frame(1 / 30)
+                shown.append(_glass(drv))
+            after = _whole(ws, drv)
+            assert beside in sl.kept and after != before
+            assert not [i for i, g in enumerate(shown) if g != before and g != after]
+            before = after
+
+
+def test_a_page_with_no_picture_comes_in_as_the_outlines_of_one(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        beside = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(beside)[0].release()
+        rect = ws.wm.page_rect()
+        at = 3 * ((rect[1] + rect[3] - 3) * 1024 + rect[0] + 2)
+        ground = _whole(ws, drv)[at:at + 3]
+        part, (a, b, x, y, w, h) = _half(ws, drv, -w0(ws) * 7 // 10)
+        assert b - a > w // 2 and sl.inc is None
+        assert len({bytes(row) for row in part}) >= 4, "a title's place and boxes on its ground"
+        assert part[-3][:3] == ground, "the same ground as the page it goes over"
+        _let(ws, drv)
+        assert _page(ws) == "Right" and beside in sl.kept
+
+
+def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monkeypatch):
+    import screens
+    now = [None]
+    real = screens._ticks_ms
+    monkeypatch.setattr(screens, "_ticks_ms", lambda: real() if now[0] is None else now[0])
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        sl.forget()
+        ws.run.player.face.owe()
+        ws.mark_dirty()
+        n = 0
+        while len(sl.kept) < 2:
+            drv.frame(1 / 30)
+            n += 1
+            assert n < 12, "within a third of a second"
+        _let(ws, drv)
+        beside = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        at = sl._made[beside][0]
+        now[0] = at + screens.PEEK_SOON - 1
+        _let(ws, drv, 90)
+        assert sl._made[beside][0] == at
+        now[0] = at + screens.PEEK_SOON
+        _let(ws, drv, 90)
+        assert sl._made[beside][:2] == (now[0], screens.PEEK_AGAIN) and _page(ws) == "Home"
+        now[0] += screens.PEEK_AGAIN - 1
+        _let(ws, drv, 90)
+        assert sl._made[beside][0] < now[0]
+
+
+def test_another_look_makes_every_picture_again(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        _let(ws, drv)
+        old = [k[0] for k in sl.kept.values()]
+        sl._asked.append(1)
+        ws.look.set_theme("night", persist=False)
+        _let(ws, drv, 90)
+        assert len(sl.kept) == 2 and not any(k.live for k in old)
+        assert 1 not in sl._asked and not sl._missed
+
+
+def test_a_page_there_was_no_room_for_is_tried_again_later(tmp_path, monkeypatch):
+    import moy_mem as mm
+    import screens
+    now = [None]
+    real = screens._ticks_ms
+    monkeypatch.setattr(screens, "_ticks_ms", lambda: real() if now[0] is None else now[0])
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl, here = ws.screens.slide, ws.run.player.face.page_key()
+        _let(ws, drv)
+        beside = next(k for k in sl.kept if k != here)
+        sl.kept.pop(beside)[0].release()
+        mm.chaos(mm.CHAOS_REFUSE)
+        try:
+            _let(ws, drv)
+            assert beside in sl._missed and here in sl.kept
+        finally:
+            mm.chaos(mm.CHAOS_OFF)
+        now[0] = sl._missed[beside] + screens.PEEK_AGAIN - 1
+        _let(ws, drv)
+        assert beside not in sl.kept
+        now[0] += 1
+        _let(ws, drv)
+        assert beside in sl.kept and not sl._missed
+
+
+def test_a_value_that_moves_on_the_page_beside_is_in_its_picture(tmp_path, monkeypatch):
+    """The page that shows says nothing of it: only the picture is made again, and only for what
+    the page beside reads."""
+    import screens
+    now = [0]
+    real = screens._ticks_ms
+    monkeypatch.setattr(screens, "_ticks_ms", lambda: real() + now[0])
+    text = LUA.replace("n = 0,", "n = 0, far = 0, none = 0,").replace('ui.label("Right "', 'ui.label("{far} Right "')
+    text = text.replace(', when = "!away", off = "hide"', '')     # home looks the same from everywhere
+    text = text.replace('ui.page("home"', 'ui.hook("move", function() S[MOVE] = S[MOVE] + 1 end)\nui.page("home"', 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, run = ws.screens.slide, ws.run.player
+        _let(ws, drv)
+        beside = next(k for k in sl.kept if k != run.face.page_key())
+        looks = []
+        real_peeked = sl._peeked
+        monkeypatch.setattr(sl, "_peeked", lambda p, pan: (looks.append(1), real_peeked(p, pan)))
+        now[0] += 4000
+        _let(ws, drv, 90)               # the first look's second, soon after
+        home, n = _whole(ws, drv), len(looks)
+        now[0] += 5000
+        run.lua.exec('MOVE = "none" ui.post("move")', "t")
+        _let(ws, drv)
+        assert len(looks) == n, "nothing there reads it"
+        run.lua.exec('MOVE = "far" ui.post("move")', "t")
+        _let(ws, drv)
+        assert len(looks) > n and _whole(ws, drv) == home
+        n = len(looks)
+        _let(ws, drv)
+        assert len(looks) == n, "once"
+        part, (a, b, x, y, w, h) = _half(ws, drv, -w0(ws) * 7 // 10)
+        _let(ws, drv)
+        right = _whole(ws, drv)
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == right[3 * (yy * 1024 + x):3 * (yy * 1024 + x + b - a)], yy
+        # and the one that was shown, whose value moves behind its back
+        run.lua.exec('MOVE = "n" ui.post("move")', "t")
+        now[0] += 5000
+        _let(ws, drv, 90)
+        part, (a, b, x, y, w, h) = _half(ws, drv, w0(ws) * 7 // 10)
+        _let(ws, drv)
+        back = _whole(ws, drv)
+        assert back != home
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == back[3 * (yy * 1024 + x + w - (b - a)):3 * (yy * 1024 + x + w)], yy
+
+
+def test_a_run_that_leaves_the_front_gives_its_pictures_back(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        _let(ws, drv)
+        held = [k[0] for k in sl.kept.values()]
+        assert len(held) == 2 and all(h.live for h in held)
+        assert ws.procs.detach()
+        assert not sl.kept and not any(h.live for h in held)
+
+
+def test_a_finger_ends_a_look_beside(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        at = _count_at(ws, drv)
+        n = _n(ws)
+        _let(ws, drv)
+        gone = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(gone)[0].release()
+        sl.quiet(ws.run.player)
+        assert sl.phase == 4
+        _tap(ws, drv, *at)
+        assert _n(ws) == n + 1 and _page(ws) == "Home"
+        _let(ws, drv)
+        assert gone in sl.kept
 
 
 def test_a_short_slow_drag_springs_back_and_taps_nothing(app):
@@ -471,7 +715,7 @@ def test_a_page_that_is_given_room_slides(app, monkeypatch):
         ws.run.player.face.owe()
         ws.mark_dirty()
         _let(ws, drv)
-        assert len(asked) == 1 and len(sl.kept) == 1
+        assert len(asked) == 1 and len(sl.kept) == (2 if ws.run.player.face.peeks() else 1)
         held = sl.kept[ws.run.player.face.page_key()][0]
         assert held.live
         for _ in range(40):                         # let go again: it is a cache like any other
@@ -563,3 +807,30 @@ def test_a_press_that_becomes_a_slide_is_not_in_its_picture(app):
     drv.frame(1 / 30)
     _let(ws, drv)
     assert _page(ws) == "Home" and _n(ws) == 0 and _whole(ws, drv) == home
+
+
+@pytest.mark.parametrize("how", ["key", "button"])
+def test_a_key_in_a_look_beside_is_heard(tmp_path, how):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        if how == "button":
+            drv.press("down")
+            _let(ws, drv)
+        def go():
+            if how == "key":
+                drv.type_char(ord("c"))
+            else:
+                drv.press("a")
+            drv.frame(1 / 30)
+            drv.frame(1 / 30)
+        go()
+        _let(ws, drv)
+        n = _n(ws)
+        assert n == 1, "it counts with no look under way"
+        gone = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(gone)[0].release()
+        sl.quiet(ws.run.player)
+        assert sl.phase == 4
+        go()
+        _let(ws, drv)
+        assert _n(ws) == n + 1
