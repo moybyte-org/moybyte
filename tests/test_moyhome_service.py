@@ -292,6 +292,23 @@ def test_forty_at_once_are_one_notice(tmp_path):
         room.close()
 
 
+def test_forty_one_after_another_end_nothing(tmp_path):
+    """A process has 16 timers; a call takes one to light the screen, whoever makes it."""
+    many = ["binary_sensor.leak_%d" % i for i in range(40)]
+    room = Room(tmp_path, many)
+    for aside in (False, True):
+        if aside:
+            room.aside()
+        pid = room.svc().pid
+        for value in ("on", "off", "on", "off"):
+            for id_ in many:
+                room.is_(id_, value)
+                room.rest(0.02)
+        room.rest(2)
+        assert room.window.cart_error is None and room.svc().pid == pid and room.svc().state != "exited"
+        assert not [r for r in os_log.records(0, 600) if "every timer" in str(r)]
+
+
 def test_an_answer_that_comes_late_ends_no_warning(room):
     """The service was paused with the window's "take" on its queue: what it knew then is old."""
     room.aside()
