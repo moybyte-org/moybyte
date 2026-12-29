@@ -243,3 +243,26 @@ def test_settings_offers_the_apps_that_can_be_it(board):
         ws.drv.hold("right", down)
         ws.drv.frame(DT)
     assert ws.front_page.picked() == WALLBOARD
+
+
+def _serves(board):
+    return any(WALLBOARD in str(p) for p in S.SCHED.running_paths())
+
+
+SVC = "import moybyte\nmoybyte.every(20, lambda: None)\n"
+
+
+@pytest.mark.parametrize("why", ["starts", "kids"])
+def test_the_front_pages_own_service_is_left_off_when_it_is_what_crashes(board, why):
+    """An app that is the front page and has a service of its own: the board
+    goes down in the service, before or after the page is up."""
+    _app(board.root, WALLBOARD, GOOD, entries={"service": "svc.py"}, permissions=["autostart"])
+    (board.root / (WALLBOARD + ".moy") / "svc.py").write_text(SVC)
+    board.pick(WALLBOARD)
+    before = (lambda ws: ws.toggles.set_kids_desk(True)) if why == "kids" else None
+    ws = board(before=before)
+    assert _serves(board), "it runs"
+    for n in (1, 2):
+        board.kernel.crashed("service", WALLBOARD)
+        ws = board(before=before)
+    assert not _serves(board), "off after the second crash"

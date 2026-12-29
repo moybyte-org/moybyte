@@ -516,9 +516,13 @@ class Autorun:
             return False
         # Whichever way it ran (the ledger's app, a run of the kernel's, the
         # name `start_front` left), the front page is the front page.
-        role = FRONT if rec["id"] == str(self._store.get("front_app"))[:23] else rec["role"]
-        if role not in self.ROLES:
-            return False
+        # Its own service is recorded as its callback in the kernel is, by the
+        # same id: such a crash is both's, or the service would never be left off.
+        role, front = rec["role"], rec["id"] == str(self._store.get("front_app"))[:23]
+        if front:
+            self._strike(FRONT, rec["id"])
+        if role not in self.ROLES or front and role != "service":
+            return front
         self._strike(role, rec["id"])
         return True
 
