@@ -76,6 +76,23 @@ def the_clock_syncs_when_the_network_comes_up(board, tz="JST-9", east=9 * 3600):
             board.pyval("ws.system.delete('tz') or 1", strict=True)
 
 
+RADIO_ENDS_S = 25.0         # the fetch worker's MOY_FETCH_IDLE_MS (moy_fetch.h) and the frame after it
+
+
+def radio_memory_back(board):
+    """Seconds until the station's driver, whose task the `sram` line names,
+    has given its internal memory back. Nothing here asks for the station's
+    state, which ends a driver too."""
+    t0 = time.monotonic()
+    while True:
+        line = board.cmd("sram", wait_for="SRAM", timeout=20)
+        assert line is not None and "tasks=" in line, line
+        if ",wifi:" not in "," + line.partition("tasks=")[2]:
+            return time.monotonic() - t0
+        assert time.monotonic() - t0 < RADIO_ENDS_S, "the station's driver stayed: %s" % line
+        board.drain(0.5)
+
+
 def _ble_up_and_working(board, ble, timeout=15.0):
     """The host synced (`available`) and the machine left `off` without an
     error: scanning, idle, a pad connected, or switched off in Settings."""
@@ -261,6 +278,25 @@ def test_the_clock_syncs_when_the_network_comes_up(board):
     the_clock_syncs_when_the_network_comes_up(board)
 
 
+@needs("console", "http", "esp32s3")
+def test_a_request_gives_the_radios_memory_back(board):
+    """The station goes down with a request's hold and its driver, which holds
+    about 38 KB of internal memory, once the fetch worker has ended. The
+    console at rest asks nothing of the radio, and the memory is back."""
+    if rest_holders(board):
+        pytest.skip("this console serves SSH: its radio stays")
+    radio_memory_back(board)
+    free = board.pyval(DMA_FREE, strict=True)
+    st, out = _sh(board, "pkg update", timeout=120)
+    if st != 0 and any("WiFi" in l or "reach" in l or "memory" in l for l in out):
+        pytest.skip("no network: %r" % out)
+    assert st == 0, out
+    after = radio_memory_back(board)
+    left = board.pyval(DMA_FREE, strict=True)
+    print("RADIO MEMORY %d free before a request, %d after, back in %.1f s" % (free, left, after))
+    assert free - left < LOBBY_CYCLE_SRAM_DRIFT, (free, left)
+
+
 @needs("console", "ble")
 @check("radio")
 def test_bluetooth_stops_and_starts_again(board):
@@ -379,6 +415,7 @@ def test_wifi_waits_for_a_games_memory(board, sram_grow):
 
     if link():
         pytest.skip("something holds this board's radio")
+    radio_memory_back(board)        # a driver still up starts in the memory it has
     line = board.pyval("__import__('moy_play').sram()", strict=True)
     need = line[0] + line[1 + board.pyval("__import__('moy_play').SRAM_RADIO", strict=True)]
     hold = "__import__('moy_play').sram_hold(%d)"
