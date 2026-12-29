@@ -43,11 +43,14 @@ local STATE = {
     roam = false,                   -- on one of the three places, nothing over it
     -- asking
     question = "", asked = "", answer = "", waiting = "", said = ui.enum("ask", "wait", "told", { init = "ask" }),
-    dish = "", needs = "", step = "", step_size = 4, needs_size = 3, low = false, step_no = 0, steps = 0, step_min = 0,
+    dish = "", needs = "", step = "", step_size = 4, needs_size = 3, low = false, step_no = 0, steps = 0,
+    step_secs = 0, step_wait = "", timer_step = 0, timer_does = "", timed_apart = false,
     step_at = ui.enum("s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", { init = "s1" }),
     first_step = true, last_step = true,
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
+    bar_is = ui.enum("dots", "timer", { init = "dots" }), rung_is = ui.enum("left", "up", { init = "up" }),
+    timer_says = "", timer_text = "", rung_size = 4, rung_under = 3,
     warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
     -- what is asked about first (doors.lua)
     guards = ui.model { key = "id", id = "", name = "", word = "", icon = "" },
@@ -156,6 +159,7 @@ local sky_look, scene_is = nil, ""
 local scene_step = nil              -- moves one thing in the scene that shows
 local dark = false                  -- the theme's night
 local lights                        -- the lamps (rooms.lua)
+local away = false                  -- another app is in front
 local head_w, head_h = 0, 0         -- what the scene stands on, in pixels
 local clear = {}                    -- which sides of it the words leave free, and the rooms that are lit
 local stood, said_was = nil, nil    -- measures `clear` for the page that stands, and the words it was measured for
@@ -273,19 +277,27 @@ function show_white(room)
     s.white = not k and "none" or k < 3350 and "warm" or k < 4750 and "mid" or "cool"
 end
 
-local warns = Warns({ raise = function() ui.post("warn") end, calm = function() ui.post("warn_over") end })
 local doors, asks_for = nil, nil       -- the locks, doors and alarms; the one whose page is open
-local bells = Bells({ clock = moybyte.clock, ring = function(it)
-    s.rang = names[it.id] or it.name
-    ui.post("bell")
-end })
+local untold = false                   -- a warning stands that nobody was told of
+local callers = Calls({
+    raise = function(told)
+        untold = untold or not told
+        ui.post("warn")
+    end,
+    calm = function() ui.post("warn_over") end,
+    ring = function(it)
+        s.rang = names[it.id] or it.name
+        ui.post("bell")
+    end,
+})
+local warns = callers.warns
 local function heard(it)
     items[it.id] = it
-    if it.kind == "bell" then return bells.heard(it) end
-    if it.kind == "guard" then return doors.heard(it) end
-    if it.kind == "warns" then
-        warns.heard(it)
-        s.warners:put({ id = it.id, name = it.name or names[it.id], word = warns.word(it) })
+    callers.heard(it)
+    if it.kind == "bell" then return end
+    if it.kind == "guard" then doors.heard(it) end
+    if it.kind == "warns" or it.kind == "guard" then
+        if it.kind == "warns" then s.warners:put({ id = it.id, name = it.name or names[it.id], word = warns.word(it) }) end
         s.warned = #warns.on > 0 and warns.line(warns.on[1]) .. (#warns.on > 1 and (" and %d more"):format(#warns.on - 1) or "") or ""
         return
     end
@@ -466,7 +478,11 @@ local function house_parts()
 end
 
 -- What calls somebody, wherever they are.
-local function calling() return table.move(have.bells, 1, #have.bells, #have.warns + 1, { table.unpack(have.warns) }) end
+local function calling()
+    local out = table.move(have.bells, 1, #have.bells, #have.warns + 1, { table.unpack(have.warns) })
+    for _, id in ipairs(have.guards) do if calls(id, "guard") then out[#out + 1] = id end end
+    return out
+end
 local function watch(place)
     if not src then return end
     local ids, seen = calling(), {}         -- these on every place
@@ -589,7 +605,7 @@ local function bar(here)
     end
     ui.split({ dir = "row", sizes = { 88, "1*", 88, BAR }, gap = 0, pad = 4, align = "center" }, function()
         key(at > 1 and "to_" .. ROAD[at - 1], { icon = "back" })
-        ui.group("", { size = "large", pad = 0 }, function()
+        local function dots() ui.group("", { size = "large", pad = 0, align = "center" }, function()
             if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
                     ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
@@ -603,13 +619,29 @@ local function bar(here)
                 end
                 ui.label("", { face = "caption", tag = true })
             end)
-        end)
+        end) end
+        local w = select(3, content_rect()) // FS
+        ui.switch("bar_is", { dots = dots, timer = function()
+            local function pill()
+                ui.group("", { size = "large", pad = 0 }, function()
+                    ui.grid({ cols = 1, rows = 1, gap = 1 }, function()     -- what it is of, where there is room
+                        ui.button("timer_open", { label = w >= 440 and "{timer}  {timer_for}" or "{timer}", icon = "timer", kind = "tonal" })
+                    end)
+                end)
+            end
+            if w < 700 then return pill() end
+            ui.split({ dir = "row", sizes = { "1*", 320, "1*" }, gap = 0, pad = 0 }, function()
+                ui.label("")
+                pill()
+                ui.label("")
+            end)
+        end })
         key(at < 3 and "to_" .. ROAD[at + 1], { icon = "forward", look = "trail" })
         key("more", { alone = true })
     end)
 end
 
--- What stands over a place: a lost link, a running timer.
+-- What stands over a place: a warning, a lost link. (A running timer is in its bar.)
 local function strip()
     ui.group("", { look = "card", size = "large", pad = 4, align = "center" }, function()
         ui.row("warned", { shown = "warned" }, function() ui.label("{warned}", { tone = "danger", icon = "warn" }) end)
@@ -617,10 +649,6 @@ local function strip()
             ui.label("{link|map LINKS}", { tone = "danger", icon = "wifi_off" })
         end)
         ui.row("word", { shown = "word && !warned" }, function() ui.label("{word}", { icon = "warn" }) end)
-        ui.row("timer", { shown = "timing && link=ok && !word && !warned", gap = 8 }, function()
-            ui.label("{timer}  {timer_for}", { icon = "timer", tone = "value" })
-            ui.button("timer_stop")
-        end)
     end)
 end
 
@@ -826,9 +854,10 @@ local function fit_again()
         return go(place)
     end
     if tree and not fresh then return shut() end
-    if open_page then
+    local page = open_page
+    if page then
         ui.pop()
-        ui.push(open_page)
+        ui.push(page)
     end
 end
 
@@ -856,14 +885,15 @@ ui.hook("place_shown", function()
     if tree or restyled then ui.after(1, "arranged_out") elseif not fit.ok() then ui.post("sized") end
     touched()
 end)
-ui.hook("page_shown", function()
-    alone, over, s.roam = false, 1, false
+function fit.over(page)
+    alone, over, s.roam, open_page = false, 1, false, page or open_page
     if fit.fresh then
         fit.look = 10
         ui.after(1, "sized_still")
     end
     touched()
-end)
+end
+ui.hook("page_shown", function() fit.over() end)
 -- The page under them all, which nobody sees: Back from Apps or House comes to it on the way
 -- home, and from Home or the first setup on the way out.
 ui.hook("start_shown", function()
@@ -881,7 +911,7 @@ ui.page("start", function() ui.label("") end, { title = "Moy Home", shown = "sta
 -- middle of: a recipe, a timer that rings, a warning, the night clock, arranging, the setup, words
 -- half typed or a question on its way. A question of doors.lua ends by itself.
 do
-    local LEAVES = { room = true, more = true, guard = true,
+    local LEAVES = { room = true, more = true, guard = true, rung = function() return s.timing end,
                      ask = function() return s.said == "told" or s.said == "ask" and s.question == "" end }
     function homing.tick(ms)
         local _, _, _, held = touch()
@@ -1109,33 +1139,8 @@ ui.action("pick", "Play it", function(row) act("pick", row.name) end, { takes = 
 
 -- -- asking ---------------------------------------------------------------------
 
--- An answer in steps ("1. ..." lines) is a recipe: a page of its own, a step
--- at a time, what it needs ("- ..." lines before the first) under them.
+-- An answer in steps (steps.lua) is a page of its own, a step at a time, what it needs under them.
 local recipe = {}
-local function steps_of(text)
-    local out, needs = {}, {}
-    for line in (text .. "\n"):gmatch("(.-)\n") do
-        local step, need = line:match("^%s*%d+[.)]%s*(.+)"), line:match("^%s*[-*]%s+(.+)")
-        if step then
-            out[#out + 1] = step
-        elseif need and #out == 0 then
-            needs[#needs + 1] = need
-        end
-    end
-    return out, table.concat(needs, " \u{b7} ")
-end
-
--- How tall `text` stands at display scale `n`, its words wrapped at w pixels: a letter is about 8
--- pixels a scale, a line 20.
-local function tall_at(text, n, w)
-    local most, rows, at = math.max(1, w // (8 * n)), 1, 0
-    for word in text:gmatch("[^ ]+") do
-        local long = select(2, word:gsub("[^\x80-\xbf]", ""))
-        if at > 0 and at + 1 + long > most then rows, at = rows + 1, 0 end
-        at = at + long + (at > 0 and 1 or 0)
-    end
-    return rows * 20 * n
-end
 
 -- The least display scale words are read at: a panel's from the counter, a small console's in the hand.
 local function least_scale()
@@ -1147,13 +1152,10 @@ end
 local function fitting(text, w, h)
     local low = least_scale()
     for n = 8, low, -1 do
-        if tall_at(text, n, w) <= h then return n end
+        if STEPS.tall_at(text, n, w) <= h then return n end
     end
     return low
 end
-
--- A number stays on its unit's line.
-local function kept(text) return (text:gsub("(%d) (%a)", "%1\u{a0}%2")) end
 
 -- A recipe's gaps and its card's own margin, small on a low screen.
 local function airs()
@@ -1170,11 +1172,11 @@ local function recipe_sizes()
     w = w - 2 * (gap + pad + 12 * STEP) * FS
     h = h - (KEY + 3 * gap + 2 * pad + 86 * STEP) * FS          -- its keys, two headings and the air between
     local clock = false
-    for _, step in ipairs(recipe) do clock = clock or not s.low and step:find("%d minute") ~= nil end
+    for _, step in ipairs(recipe) do clock = clock or not s.low and step.secs > 0 end
     local function fits(n, needs)
-        local room = h - (clock and 20 * n or 0) - (s.needs == "" and 0 or tall_at(s.needs, needs, w))
+        local room = h - (clock and 20 * n + 28 * STEP * FS or 0) - (s.needs == "" and 0 or STEPS.tall_at(s.needs, needs, w))
         for _, step in ipairs(recipe) do
-            if tall_at(kept(step), n, w) > room then return false end
+            if STEPS.tall_at(STEPS.kept(step.text), n, w) > room then return false end
         end
         return true
     end
@@ -1190,10 +1192,11 @@ local function recipe_sizes()
     end
 end
 
+local timer_key
 local function show_step(n)
     s.step_no, s.first_step, s.last_step, s.step_at = n, n == 1, n == #recipe, "s" .. (n - 1) % 9 + 1
-    s.step = kept(recipe[n])
-    s.step_min = tonumber(recipe[n]:match("(%d+) minute")) or 0
+    s.step, s.step_secs, s.step_wait = STEPS.kept(recipe[n].text), recipe[n].secs, STEPS.span(recipe[n].secs)
+    timer_key()
 end
 
 local asking, waited = 0, 0         -- which question is out, and since when
@@ -1203,15 +1206,17 @@ local function answered(text)
         s.said, s.answer = "told", "No answer: the connection to your home was lost."
         return
     end
-    local steps, needs = steps_of(text)
-    if #steps < 2 then
+    local got = STEPS.read(text)
+    if not got then
+        text = STEPS.plain(text)
         local _, _, w, h = content_rect()
         s.step_size = math.min(3 * FS, fitting(text, w - 6 * GAP * FS, h - 200 * FS))
         s.said, s.answer = "told", text
         return
     end
-    recipe = steps
-    s.dish, s.needs, s.steps, s.said = text:match("^(.-)\n") or "", kept(needs), #recipe, "ask"
+    recipe = got.steps
+    s.dish = got.title ~= "" and got.title or s.asked
+    s.needs, s.steps, s.said = STEPS.kept(table.concat(got.needs, " \u{b7} ")), #recipe, "ask"
     shut()
     recipe_sizes()
     show_step(1)
@@ -1328,6 +1333,7 @@ ui.page("recipe", function()
         ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
             ui.label("Step {step_no} of {steps}", heading())
             ui.label("{step}", { face = "display", scale = "{step_size}", wrap = "word", lines = 8 })
+            ui.label("Timer of step {timer_step}", heading("timed_apart"))
             ui.label("{timer}", { face = "display", icon = "timer", scale = "{step_size}", tone = "value", shown = "timing" })
             ui.label("You need", heading("needed"))
             ui.label("{needs}", { face = "display", scale = "{needs_size}", wrap = "word", lines = 5, tone = "dim",
@@ -1341,21 +1347,40 @@ ui.page("recipe", function()
         keys(4, function()
             local plain = select(3, content_rect()) // FS < 400 and "" or nil       -- the words alone where it is narrow
             ui.button("recipe_done")
-            ui.button("timer_start", { label = "{step_min} min", icon = plain or "timer", kind = "tonal" })
+            ui.button("timer_key", { label = "{timer_does}", icon = plain or "timer", kind = "tonal" })
             ui.button("step_prev", { icon = plain })
             ui.button("step_next", { icon = plain, kind = "primary" })
         end)
     end)
-end, { title = "{dish}", shown = "page_shown" })
+end, { title = "{dish}", shown = "recipe_shown" })
+
+-- It is come back to from the timer over it, too.
+ui.hook("recipe_shown", function() fit.over("recipe") end)
 
 -- -- a timer --------------------------------------------------------------------
 
 local ends = 0
-ui.action("timer_start", "Start a timer", function()
-    ends = moybyte.clock() + s.step_min * 60
-    s.timer_for, s.timing = s.dish, true
-end, { when = "step_min && !timing", off = "hide" })
-ui.action("timer_stop", "Stop", function() s.timing = false end)
+-- A step's key: it starts the step's wait, and stops the one that runs, whichever step it is of.
+function timer_key()
+    s.timer_does = s.timing and "Stop" or s.step_wait
+    s.timed_apart = s.timing and s.timer_step ~= s.step_no
+    s.bar_is = s.timing and "timer" or "dots"
+end
+ui.action("timer_key", "Start a timer", function()
+    if s.timing then
+        s.timing = false
+    else
+        ends = moybyte.clock() + s.step_secs
+        s.timer, s.timer_for, s.timer_step, s.timing = s.step_wait, s.dish, s.step_no, true
+        s.timer_text = s.step
+    end
+    timer_key()
+end, { when = "step_secs || timing", off = "hide" })
+ui.action("timer_stop", "Stop", function()
+    s.timing = false
+    timer_key()
+    shut()
+end, { icon = "timer" })
 
 -- -- arranging ------------------------------------------------------------------
 --
@@ -1638,12 +1663,7 @@ local function keep_things()
     prefs.set("things", out)
 end
 
--- How this screen is let in: by a sign-in the console keeps (moybyte.sign_in), or by a token that
--- was typed in. A sign-in stands as moybyte.signed_in says, and the console renews it only while it
--- is asked how.
-local OUT, WORKS, RENEWED, ENDED = 0, 1, 2, 3
 local signed = false                    -- the source stands on a sign-in
-local function let_in() return moybyte.signed_in("home") or OUT end      -- (nil where the person forbade it)
 local function connect()
     local talker, all = prefs.get("talker"), { table.unpack(have.lamps) }
     for _, room in ipairs(have.rooms) do
@@ -1658,10 +1678,39 @@ local function connect()
     if src then src:close() end
     signed = let_in() ~= OUT
     src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,
-                          talker = type(talker) == "string" and talker or nil })
+                          talker = type(talker) == "string" and talker or nil, held = true })
+    watch(here)
+    -- its line waits for the service to have closed its own (watch.lua)
+    local call = {}
+    for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
+    if JSON.text(call) ~= JSON.text(prefs.get("calls") or {}) then prefs.set("calls", call) end    -- the service's, short to read
+    if #call > 0 then moybyte.service_start() end
+    if moybyte.send(ME, "take", callers.known()) > 0 then ui.after(1500, "line_free") else src:go() end
 end
+local passed_on = {}                    -- the warnings the service told nobody of yet
+ui.hook("line_free", function()
+    ui.cancel("line_free")
+    local now = passed_on
+    passed_on = {}
+    for _, it in ipairs(now) do heard(it) end
+    if src then src:go() end
+end)
+moybyte.on("yours", function(_, known, untold)
+    callers.knows(known)
+    passed_on = type(untold) == "table" and untold or {}
+    ui.post("line_free")
+end)
+local function hand_over()
+    if src and moybyte.send(ME, "gone", callers.known()) > 0 then
+        src:close()
+        src = nil
+    end
+end
+moybyte.on("who", function()
+    if away then hand_over() elseif src then moybyte.send(ME, "here", callers.known()) end
+end)
 
-function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s } end     -- for the tests
+function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, src = src and src.link } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
     return ("%s, %s; %s, %s ms; %s"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0, s.offer)
@@ -1695,7 +1744,7 @@ local function ask_news()
 end
 
 local waits, was_let                    -- a sign-in the person was sent to; how it stood
-local shut_out, tried, renews           -- since when the home refused one; tried again since; the console makes it new
+local renewed = Renewals()
 local let_was                           -- how the sign-in stood when last looked at
 local admin, asked_at = "ask", 0        -- whether a typed token is an administrator's: "ask", "asked", "tell"
 local NOT_SIGNED = "This screen isn't signed in. Sign in again."
@@ -1719,8 +1768,6 @@ local function turned_away()
         .. "profile, then Security."
     offered()
 end
--- The console makes a sign-in new that the home's line refused. The home counts what it refused and
--- shuts an address out, so one that isn't new is tried a second time after five minutes.
 local function let_in_again()
     local is = let_in()
     if let_was and is ~= let_was and s.offer ~= "typing" then
@@ -1741,18 +1788,7 @@ local function let_in_again()
         end
     end
     if not signed or not src then return end
-    if is ~= WORKS then renews, tried = true, false end
-    if src.link == "ok" then
-        shut_out, tried = nil, false
-    elseif src.link == "refused" then
-        shut_out = shut_out or moybyte.clock()
-    end
-    if is == WORKS and src.link ~= "ok"
-        and (renews or shut_out and moybyte.clock() - shut_out >= (tried and 300 or 5)) then
-        shut_out, tried = nil, not renews
-        connect()
-    end
-    if is == WORKS then renews = false end
+    if renewed(is, src.link) then connect() end
     return (is == OUT or is == ENDED) and "out" or src.link == "refused" and "lost" or nil
 end
 -- Whose a typed token is, asked once the home's line is up. One typed before anybody asked is told
@@ -2056,7 +2092,9 @@ ui.page("found", function()
         end)
         said("Locks, garage doors, alarms and doorbells aren't shown until you tap them.", { tone = "dim" })
         said("Moy Home only changes what is ticked here, and asks each time before it moves a lock, a door or an alarm.", { tone = "dim" })
-        said("Its warnings of water, smoke and gas never replace a real alarm.", { tone = "dim" })
+        said("The doorbell rings over games too, and while Moy Home is closed. A leak, smoke, gas or an alarm that goes "
+             .. "off is told the same way. The console's Settings, Services turns that off.", { tone = "dim" })
+        said("Just an extra notice. For smoke, gas and fire you need real detectors.", { tone = "dim" })
         said("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
              { icon = "timer", shown = "no_zone" })
     end)
@@ -2281,7 +2319,7 @@ end, { title = "", shown = "page_shown", bar = false })      -- (a dark room: no
 
 -- -- the start ------------------------------------------------------------------
 
-local away, beats, unseen = false, 0, 0       -- another app is in front; `unseen`: the beats it has been so
+local beats, unseen = 0, 0              -- `unseen`: the beats another app has been in front
 -- The scene lives: a beat moves one thing in it at most, of which the console draws the place and no more.
 -- It stands while a finger is down and a second after, under every other page and where the screen
 -- is dimmed or dark, and where the page has no surface of its own.
@@ -2316,8 +2354,18 @@ local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
     if IDLE and not s.timing and not cooks and moybyte.idle() * 1000 >= math.max(IDLE, AWAY) then moybyte.front() end
 end
-function _minimise() away, unseen = true, 0 end
-function _restore() away = false end
+-- (the line goes to the service meanwhile, where one runs)
+function _minimise()
+    away, unseen = true, 0
+    hand_over()
+end
+function _restore()
+    away = false
+    if not src and s.link ~= "setup" and s.address ~= "" then ui.post("line_back") end
+end
+ui.hook("line_back", function() if not src then connect() end end)
+moybyte.on("look", function(_, at) if away and moybyte.clock() - at < 3 then moybyte.front() end end)
+moybyte.on("rang", function(_, at) if away and moybyte.clock() - at < 3 then ui.post("chime") end end)
 
 -- Somebody is called wherever they are: the screen lights, Home comes to the front, or a notification
 -- where what is in front can't be put aside, and sound `n` comes again while page `on` stands, for `secs`.
@@ -2346,17 +2394,22 @@ ui.hook("warn", function()
         local it = warns.on[i]
         s["warn" .. i] = it and (#kinds > 1 and warns.line(it) or it.name) or ""
     end
-    call(1, "warning", 600, s.warning, s.warned)
+    if untold then call(1, "warning", 600, s.warning, s.warned) end
+    untold = false
     if over == 1 and open_page == "warning" then return end
     if over == 1 and open_page == "night" then ui.pop() end
     open("warning")
 end)
 -- Somebody is at the door: a page for half a minute where Home shows, else a notification over what is
 -- in front, which goes on. One ring, one chime.
-ui.hook("bell", function()
-    moybyte.at(moybyte.clock() + 1, function() end)
+local function chime()
     local hour = (moybyte.clock(1) or 43200) // 3600 % 24
     if not (s.hushed and (hour >= 22 or hour < 7)) then sfx(2) end
+end
+ui.hook("chime", chime)
+ui.hook("bell", function()
+    moybyte.at(moybyte.clock() + 1, function() end)
+    chime()
     ui.cancel("bell_over")
     if over == 1 and open_page == "night" and not away then ui.pop() over = 0 end
     if away or over == 1 and open_page ~= "bell" then return moybyte.notify("Someone is at the door", s.rang) end
@@ -2410,8 +2463,9 @@ ui.hook("beat", function()
     admin_said()
     if away then
         unseen = unseen + 1
+        if not src and s.link ~= "setup" and moybyte.service_running() == 0 then connect() end      -- it was stopped
         local line = src and src.line
-        if #have.warns + #have.bells > 0 and not (line and line.up) then        -- where nothing tells of them they are asked for
+        if src and #calling() > 0 and not (line and line.up) then        -- where nothing tells of them they are asked for
             if unseen == 1 or not guards then guards = src and (src:watch(calling()) or true) end
             if src then src:tick(1000) end
         elseif line then
@@ -2429,7 +2483,7 @@ ui.hook("beat", function()
         ui.cancel("soon")
         if src.r then ui.after(SOON, "soon") end
         local is = let_is or src.link
-        if s.link ~= "setup" and s.link ~= is then
+        if s.link ~= "setup" and s.link ~= is and not (is == "start" and s.link == "ok") then
             s.link = is
             if s.link ~= "ok" and s.link ~= "start" then forget() end
         end
@@ -2448,7 +2502,7 @@ ui.hook("beat", function()
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date
     end
-    local stands = (s.warned ~= "" or s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused" or s.link == "out") and "yes" or "no"
+    local stands = (s.warned ~= "" or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused" or s.link == "out") and "yes" or "no"
     if s.over ~= stands then s.over = stands end
     if s.said == "wait" then
         local gone = moybyte.clock() - waited
@@ -2458,20 +2512,50 @@ ui.hook("beat", function()
         local left = ends - moybyte.clock()
         if left <= 0 then
             s.timing = false
+            timer_key()
+            homing.timer("up", "Time's up")
             call(0, "rung", 60, "Time's up", s.timer_for)
-            open("rung")
         else
-            s.timer = ("%d:%02d"):format(left // 60, left % 60)
+            s.timer = STEPS.span(left)
+            if s.rung_is == "left" then s.timer_says = s.timer end
         end
     end
 end)
 
+-- The timer's page, as large as a step: how long there is left, and then that it is up.
+function homing.timer(is, says)
+    s.rung_is, s.timer_says = is, says
+    local _, _, w, h = content_rect()
+    local gap, pad = airs()
+    w, h = w - 2 * (gap + pad + 12 * STEP) * FS, h - (KEY + 3 * gap + 2 * pad + 40 * STEP) * FS
+    for n = 6, least_scale(), -1 do
+        s.rung_size = n
+        if STEPS.tall_at("Time's up", n, w) + STEPS.tall_at(s.timer_for, n - 1, w) + STEPS.tall_at(s.timer_text, n, w) <= h then break end
+    end
+    s.rung_under = s.rung_size - 1
+    if over == 0 or open_page ~= "rung" then open("rung") end
+end
+ui.action("timer_open", "The timer", function() homing.timer("left", s.timer) end)
 ui.action("rung_ok", "OK", function() shut() end)
+ui.action("rung_shut", "Close", function() shut() end)
+ui.hook("rung_shown", function() fit.over("rung") end)
 ui.page("rung", function()
-    ui.empty("Time's up", { icon = "bell", lines = { "{timer_for}" } }, function()
-        ui.button("rung_ok", { kind = "primary" })
+    local gap, pad = airs()
+    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
+        ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
+            ui.label("{timer_says}", { face = "display", icon = "timer", scale = "{rung_size}", tone = "value" })
+            ui.label("{timer_for}", { face = "display", scale = "{rung_under}", wrap = "word", lines = 3, tone = "dim" })
+            ui.label("{timer_text}", { face = "display", scale = "{rung_size}", wrap = "word", lines = 8 })
+        end)
+        ui.switch("rung_is", {
+            left = function() keys(2, function()
+                ui.button("rung_shut")
+                ui.button("timer_stop", { kind = "tonal" })
+            end) end,
+            up = function() keys(1, function() ui.button("rung_ok", { kind = "primary" }) end) end,
+        })
     end)
-end, { title = "Moy Home", shown = "page_shown" })
+end, { title = "Timer", shown = "rung_shown" })
 
 -- Apps: what is installed here, the apps and then the games (moybyte.installed), each by its
 -- cover. Without the console's leave to see that the place says where they are.

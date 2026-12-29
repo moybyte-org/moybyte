@@ -14,6 +14,9 @@
 --                          (the token is wrong, and it never asks again: the
 --                          home counts wrong ones and shuts the address out)
 --
+-- With o.step a call asks for one thing or reads one message, a thing's own, and o.step() asks for
+-- the next call: a service's has to be short. Without it a call does all there is.
+--
 -- `subscribe_entities` and `render_template` are the ones Home Assistant's own
 -- page lives by, and stand in no manual: a home that has them no longer is a
 -- line that never comes up.
@@ -25,7 +28,7 @@ local Line = {}
 Line.__index = Line
 
 function HomeLine(o)
-    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, moved = o.moved, up = false,
+    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, moved = o.moved, step = o.step, up = false,
                           now = 0, tries = 0, at = 0, n = 0, waits = {}, raw = {}, ids = {} }, Line)
 end
 
@@ -35,7 +38,7 @@ function Line:open(ids)
     self.over = false
     local url = self.address:gsub("^http", "ws") .. "/api/websocket"
     self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret)      -- the console signs in
-    self.inside = false
+    self.inside, self.next_id = false, nil
     self.till, self.n, self.waits, self.raw = self.now + WAIT, 0, {}, {}
     if not self.s then self:down() end
 end
@@ -100,12 +103,20 @@ function Line:signed_in()
         self.moved("up")
     end
     if #self.ids == 0 then return up() end
-    self:ask({ type = "subscribe_entities", entity_ids = self.ids }, function(_, why)
-        if why then self:down() end
-    end, function(ev)
-        self:entities(ev)
-        if not self.up then up() end
-    end)
+    local wait = self.step and #self.ids or 1
+    self.asks = function(ids)
+        local first = 1
+        self:ask({ type = "subscribe_entities", entity_ids = ids }, function(_, why)
+            if why and self.s then self:down() end
+        end, function(ev)
+            self:entities(ev)
+            wait, first = wait - first, 0
+            if not self.up and wait <= 0 then up() end
+        end)
+    end
+    if not self.step then return self.asks(self.ids) end
+    self.next_id = 1
+    self.step()
 end
 
 function Line:take(text)
@@ -128,10 +139,17 @@ function Line:talk()
         self.inside = true
         self:signed_in()
     end
+    local id = self.next_id and self.ids[self.next_id]
+    if id and self.s then
+        self.next_id, self.till = self.next_id + 1, self.now + WAIT
+        self.asks({ id })
+        return self.step()
+    end
     while self.s do
         local text, how = self.s:read()
         if text then
             self:take(text)
+            if self.step then return self.step() end
         elseif how ~= "long" then
             break
         end

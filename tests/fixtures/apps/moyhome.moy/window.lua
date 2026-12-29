@@ -1,0 +1,2 @@
+-- The window's scripts begin here: what the manifest's `sources` names before this one its service
+-- (service.lua) runs too.

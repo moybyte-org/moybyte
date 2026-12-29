@@ -43,16 +43,16 @@ DEG = "\u00b0C"
 FAVOURITES = ["Morning Calm", "Kitchen Jazz", "Kids Party", "News"]
 
 
-# An answer in steps, as an assistant asked for a recipe writes one.
-PANCAKES = """Pancakes for four
+# An answer in steps, in the form a language model is asked for (moyhome.moy/steps.lua).
+PANCAKES = """# Pancakes for four
 - 200 g flour
 - 2 eggs
 - 300 ml milk
 - salt, butter, sugar and a lemon
 1. Whisk 200 g of flour, 2 eggs, 300 ml of milk and a pinch of salt until nothing is lumpy.
-2. Leave the batter alone for 20 minutes.
+2. Leave the batter alone for 20 minutes. [20:00]
 3. Melt a little butter in a pan, and pour in just enough batter to cover it.
-4. Turn it when the edge is brown, about 1 minute a side.
+4. Turn it when the edge is brown, about 1 minute a side. [1:00]
 5. Keep them warm under a cloth, and eat them with sugar and lemon."""
 
 
@@ -102,6 +102,7 @@ class Home:
         self.states, self.asked = {}, []
         self.up, self.slow = True, 0
         self.line, self.lines, self.errors = "whole", [], []
+        self.on = []                    # the lines that are up
         self.areas = {}
         self.talks = {}                 # conversation id -> the sentences said
         self.answered_by = []           # each sentence's agent, the built-in one where none was named
@@ -336,7 +337,7 @@ class Home:
             self.talks[talk] = []
         self.talks[talk].append(text)
         kind, more = "query_answer", {"success": [], "failed": []}
-        low = text.lower()
+        low = text.partition("\n\n")[0].lower()         # the rest says how to answer
         agent = data.get("agent_id") or "conversation.home_assistant"
         self.answered_by.append(agent)
         built_in = agent == "conversation.home_assistant"
@@ -430,6 +431,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             if sent_.get("type") != "auth" or not home.knows(sent_.get("access_token")):
                 say(type="auth_invalid", message="Invalid access token or password")
                 return c.close(1000)
+            home.on.append(c)
             say(type="auth_ok", ha_version="2026.12.3")
             while True:
                 got = c.recv()
@@ -440,6 +442,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass
         finally:
+            if c in home.on:
+                home.on.remove(c)
             with lock:
                 gone_.append(True)
 

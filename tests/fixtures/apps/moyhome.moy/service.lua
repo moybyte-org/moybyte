@@ -1,0 +1,114 @@
+-- Moy Home with no window in front: who is at the door, smoke, gas, water and an alarm that went off
+-- are told over whatever is there. watch.lua says how the line goes from the window to here and back.
+-- An extra notice, never a detector's stand-in. Two rare gaps stay: a window that goes in the very
+-- step a warning came to it passes it on as told, though its page never opened; and where the
+-- service's box is too full for the window's "take", both lines stand and a warning is told twice.
+
+local BEAT, SILENT = 1000, 5000         -- ms: its step; how long a window may owe its answer
+local LOOK = 1500                       -- ms a window behind another app has to come forward
+local src, names, renewed, quiet, beats = nil, {}, nil, 0, 0
+local fresh, telling = {}, false        -- the warnings not told yet: a window may still show them itself
+local C
+
+local function light() moybyte.at(moybyte.clock() + 1, function() end) end
+local function name(it) return names[it.id] or it.name or it.id end
+
+C = Calls({
+    calm = function() end,
+    raise = function(told)
+        if told then return end
+        local it = C.warns.on[#C.warns.on]
+        fresh[#fresh + 1], C.warns.known[it.id] = it, nil
+        if telling then return end
+        telling = true
+        light()
+        moybyte.after(moybyte.send(ME, "look", moybyte.clock()) > 0 and LOOK or 100, function()
+            local all, first = fresh, fresh[1]
+            fresh, telling = {}, false
+            if not first then return end
+            local on = {}
+            for _, one in ipairs(C.warns.on) do on[one.id] = "told" end
+            for _, one in ipairs(all) do C.warns.known[one.id] = on[one.id] end
+            moybyte.notify(first.of .. ": " .. name(first) .. (#all > 1 and (" and %d more"):format(#all - 1) or ""),
+                           first.of == "Alarm" and "The alarm went off" or "Look there now")
+        end)
+    end,
+    ring = function(it)
+        light()
+        moybyte.send(ME, "rang", moybyte.clock())
+        moybyte.notify("Someone is at the door", name(it))
+    end,
+})
+
+local function let_go()
+    if src then src:close() end
+    src, fresh = nil, {}
+    C.warns.on = {}                     -- the next line says again what stands
+end
+
+-- The line is the service's: with what the person has chosen by now. Where none of it calls
+-- anybody, or this screen isn't let in, there is nothing to stay for. In three parts: the console
+-- suspends a service whose calls are long.
+local opening                           -- the take under way
+local reads = false                     -- a look at the line's next message is due
+local function more()
+    if reads then return end
+    reads = true
+    moybyte.after(1, function()
+        reads = false
+        if src and src.line then src.line:talk() end
+    end)
+end
+local function take()
+    let_go()
+    local this = {}
+    opening = this
+    local address, call, ids = prefs.get("address"), prefs.get("calls"), {}
+    for i, it in ipairs(type(call) == "table" and call or {}) do ids[i], names[it[1]] = it[1], it[2] end
+    moybyte.after(1, function()
+        if opening ~= this then return end
+        local is = let_in()
+        if type(address) ~= "string" or #ids == 0 or is == OUT and moybyte.secret_has("home") ~= 1 then return exit() end
+        renewed = is ~= OUT and (renewed or Renewals()) or nil
+        moybyte.after(1, function()
+            if opening ~= this then return end
+            opening = nil
+            src = HomeAssistant({ address = address, secret = "home", all = ids, heard = C.heard, step = more })
+            src:watch(ids)
+        end)
+    end)
+end
+
+local function beat()
+    beats = beats + 1
+    if src then
+        src:tick(BEAT)
+        -- asked while the line stands too, now and then: that keeps the sign-in fresh
+        if renewed and beats % (src.link == "ok" and 300 or 3) == 0 and renewed(let_in(), src.link) then take() end
+        return
+    end
+    if opening then return end
+    quiet = quiet + BEAT
+    if moybyte.send(ME, "who") == 0 or quiet > SILENT then take() end
+end
+
+function moy_start()
+    moybyte.on("socket", more)
+    local function window(_, known)
+        quiet = 0
+        if src then let_go() else C.knows(known) end
+        opening = nil
+    end
+    moybyte.on("take", function(...)
+        local untold = { table.unpack(fresh, 1, 4) }            -- (a message holds no more)
+        window(...)
+        moybyte.send(ME, "yours", C.known(), untold)
+    end)
+    moybyte.on("here", window)
+    moybyte.on("gone", function(_, known)
+        C.knows(known)
+        take()
+    end)
+    moybyte.every(BEAT, beat)
+    beat()
+end

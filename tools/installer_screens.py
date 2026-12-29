@@ -104,7 +104,7 @@ def library(geom):
             "-DMOY_KERNEL_PANEL_ROT=%d" % rot, "-DMOY_KERNEL_PANEL_SWAP=%d" % swap]
     so = native_build.build(
         "installer_screen_%dx%d_%d_%d" % (w, h, rot, swap), str(MAIN / "installer_screen.c"),
-        ["moy_scr.c", "moy_scr.h", "moy_path.c", "moy_path.h", "moy_path_faces.h",
+        ["moy_scr.c", "moy_scr.h", "moy_path.c", "moy_path.h", "moy_path_faces.h", "moy_text.h",
          "moy_gfx_base.h", "moy_gfx_base.c"],
         str(ROOT / ".build" / "host_installer_screen"),
         cflags=native_build.BASE_CFLAGS + ["-Wall", "-Werror"] + defs,

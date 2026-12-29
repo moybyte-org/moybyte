@@ -281,20 +281,22 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
             head = [t for t in p._frame() if t[0].lower() == "step %d of %d" % (i, steps)]
             assert head and head[0][2] >= head[0][5][1], ("a step starts at its head", p.drew)
             p.page("recipe %d" % i)
-            if p.value(shown + "step_min") != "0":
-                p.run("ACTS.timer_start()")
+            if p.value(shown + "step_secs") != "0":
+                p.run("ACTS.timer_key()")
                 p.page("recipe %d, timed" % i)
             p.run("ACTS.step_next()" if i < steps else "ui.pop()")
         p.page("home, timed")
+        p.run("ACTS.timer_open()")
+        p.page("timer")
         p.run("ACTS.timer_stop()")
         p.run("ACTS.ask()")
         p.run("ACTS.ask_try(2)")
         p.until("%ssaid ~= 'wait'" % shown)
         p.page("ask, answered")
         p.run("ui.pop()")
-        p.run("ui.push('rung')")
+        p.run("ACTS.timer_open(); home_now().shown.rung_is, home_now().shown.timer_says = 'up', \"Time's up\"")
         p.page("rung")
-        p.run("ui.pop()")
+        p.run("ACTS.rung_ok()")
         p.run("ACTS.more()")                # behind the gear
         p.run("ACTS.arrange()")
         p.page("arrange", still=True)

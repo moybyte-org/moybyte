@@ -111,6 +111,12 @@ FEATURES = {
                        and b"media_link" in (DIST / "micropython.wasm").read_bytes()),
               "dist/ predates Music in the browser (no media reads, or no media_link "
               "frozen in the wasm)"),
+    # A backup kept on this computer (#480): the worker's end of it, and the
+    # Backups page's browser half frozen into the wasm.
+    "backup": (lambda: ("backupPoll" in (DIST / "worker.js").read_text()
+                        and b"backup_link" in (DIST / "micropython.wasm").read_bytes()),
+               "dist/ predates backups in the browser (no backup in the worker, or no "
+               "backup_link frozen in the wasm)"),
     # The browser's microphone: the page's probe and stream, and the frozen
     # page link that makes it the driver's producer.
     "mic": (lambda: ("micProbe" in (DIST / "index.html").read_text()
