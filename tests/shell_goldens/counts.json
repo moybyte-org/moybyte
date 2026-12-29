@@ -742,7 +742,7 @@
   "p4_1024x600_cs2_fs1_setup": {
     "setup_hello": [[9, 29], [9, 8]],
     "setup_kids": [[10, 10], [10, 10]],
-    "setup_look": [[17, 15], [17, 15]],
+    "setup_look": [[14, 15], [14, 15]],
     "setup_make": [[9, 8], [9, 8]],
     "setup_name": [[10, 9], [8, 8]],
     "setup_password": [[11, 12], [11, 12]],
