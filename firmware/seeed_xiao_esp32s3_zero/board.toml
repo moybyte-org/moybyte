@@ -248,8 +248,7 @@ why = """
 The apps' services this board runs (#256): an installed app's Lua service
 on moycore's service tier, under its grant (moy_app), its window in the
 browser this board serves and reaching it over the live socket's channel
-'m' (`moy_net.live_serve`). zero_host starts it and turns its loop; the C3
-takes the same host over moycore's services part."""
+'m' (`moy_net.live_serve`). zero_host starts it and turns its loop."""
 
 [services]
 # The RAM this board gives the apps' services that run on it, every
@@ -348,7 +347,7 @@ addon          = "/moy/carts"
 # 2026-11-17, when the browser console left the image for its add-on cart
 # (native/moy_net/moy_page.h), and 2.4375 MiB since 2026-11-26 for the Lua
 # tier its apps' services run on, its console online (`[web]`); the
-# partition CSV carries the arithmetic.
+# partition CSV carries the arithmetic. The floor is the owner's, 2026-12-29.
 headroom_floor_kib = 64
 
 [serial]
@@ -531,13 +530,9 @@ runs no apps."""
 module = "moy_world"
 why = "The 2D event world of a running game: this board runs no carts."
 
-[[native.shared.take]]
+[[native.shared.deny]]
 module = "moy_gfx"
-why = """
-The RGB565 draw kernel and libmoy's raster, which moycore links whole
-(native/moycore/micropython.cmake: it compiles neither a raster nor a VM of
-its own). Nothing draws on this board: it is the price of taking moycore as
-the consoles do (owner, 2026-11-26)."""
+why = "No canvas: nothing dispatches into the draw kernel, and moycore's services part compiles none of the raster."
 
 [[native.shared.deny]]
 module = "moy_alloc"
@@ -585,13 +580,14 @@ The vendored Lua 5.4 VM, which moycore's services run an app's service on
 
 [[native.shared.take]]
 module = "moycore"
+part = "services"
 why = """
-The vendored moy-spec core, whole, as the consoles take it: its Lua tier's
-services (moycore_svc.h) run an installed app's service on this board while
-the app's window runs in the browser it serves (device/zero_svc.py, #256:
-Moy Mesh's base station). No cart runs here; the cart runtime comes with
-the module rather than a second configuration of it (owner, 2026-11-26),
-and the app slots grew for it (the partition CSV)."""
+The Lua tier's services alone (native/moycore/micropython.cmake, THE SERVICES
+PART), as the C3 Zero takes it: they run an installed app's service on this
+board while the app's window runs in the browser it serves (device/zero_svc.py,
+#256: Moy Mesh's base station). No cart runs here, so the cart runtime, the
+PICO-8 machine, the raster and the glass would never run (owner,
+2026-12-29)."""
 
 [[native.shared.deny]]
 module = "moy_prof"
@@ -640,12 +636,9 @@ section 6.5). This board has no panel, so its floor is serial only -- `retry`,
 MOY_KERNEL_IDLE_SAFE_MS (mpconfigboard.h). main.py proves the boot as soon as the
 VM reaches it, so a Ctrl-C at any point lands at the REPL, as before."""
 
-[[native.shared.take]]
+[[native.shared.deny]]
 module = "moy_glass"
-why = """
-The glass's buffer table and canvas rows, which moycore and moy_gfx link
-(moy_buf.h, moy_canvas.h). There is no panel here and nothing presents: it
-is the price of taking moycore as the consoles do (owner, 2026-11-26)."""
+why = "No glass, and moycore's services part includes none of it."
 
 [[native.shared.deny]]
 module = "moy_input"

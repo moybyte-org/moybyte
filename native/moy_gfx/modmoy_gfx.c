@@ -45,7 +45,7 @@
 // dispatch, not C compute); kept as the S3 experiment -- its slower PSRAM
 // (120MHz OCT vs 200MHz HEX) and smaller flash cache make the
 // compute/bandwidth split land differently there.
-#if defined(__GNUC__) && !defined(__clang__) && !defined(MOY_NO_FRAME)
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("O3")
 #endif
 
