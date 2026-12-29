@@ -901,7 +901,7 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us);
 bool moy_loop_spare_at(uint32_t quiet_ms, bool updating) {
     return moy_loop_glass_still() && !L.game
            && (moy_play_front_live == NULL || !moy_play_front_live())
-           && L.idle.state == MOY_IDLE_AWAKE && quiet_ms >= 2000u && !updating;
+           && L.idle.state == MOY_IDLE_AWAKE && quiet_ms >= 500u && !updating;
 }
 
 uint32_t moy_store_quiet_ms(void);

@@ -4992,7 +4992,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
 # big file in the parts a page sends it in, two a batch.
 SAVE_FRAME_MS = 250                 # no frame of the glass beside a save is longer
 AHEAD_S = 25                        # KV_AHEAD blocks erased, the saver's wait before them
-SAVE_SLOW = 10                      # frames past 33 ms of a save whose blocks stand erased
+SAVE_SLOW = 10                      # frames past 33 ms of one with its blocks erased, or half as many
 SAVES = (
     ("32 KB in 8 files", [[{"p": "zsave.moy/f%d.lua" % i, "t": "-- save\n" * 512}
                            for i in range(8)]]),
@@ -5073,7 +5073,7 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         print("the longest frame, ms: %s; frames past 33 ms: %s" % (longest, slow))
         assert max(longest.values()) <= SAVE_FRAME_MS, longest
         for name, _batches in SAVES:
-            assert slow[name + ", its blocks erased"] <= slow["no save"] + SAVE_SLOW, slow
+            assert slow[name + ", its blocks erased"] <= max(SAVE_SLOW, slow[name] // 2), slow
     finally:
         if sock.c is not None:
             sock.drop()

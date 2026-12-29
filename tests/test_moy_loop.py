@@ -358,8 +358,8 @@ def test_the_station_rests_only_while_the_ladder_has_the_panel_dark():
 
 
 @pytest.mark.parametrize("why,quiet,updating,blank,draws,game,spare", (
-    ("nobody feels it", 2000, False, 0, False, False, True),
-    ("another task was at the store", 1999, False, 0, False, False, False),
+    ("nobody feels it", 500, False, 0, False, False, True),
+    ("another task was at the store", 499, False, 0, False, False, False),
     ("an update is on its way", 9000, True, 0, False, False, False),
     ("the panel is dark", 9000, False, 1, False, False, False),
     ("the glass moves", 9000, False, 0, True, False, False),

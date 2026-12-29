@@ -377,7 +377,8 @@ static void write_file(void) {
 
 // THE LAST JOB. Before it ends, the saver erases ahead for the next save into
 // the internal volume (moy_kvfs.c, ERASED AHEAD): a block at a time, the lock
-// let go and its own queue heard between, for as long as the moment lasts.
+// let go and its own queue heard between, for as long as the moment lasts;
+// the kernel's loop asks again in the next one (moy_save_ahead).
 #define AHEAD_REST_MS 50
 
 static bool ahead(void) {
@@ -387,20 +388,16 @@ static bool ahead(void) {
 static void saver(void *arg) {
     (void)arg;
     moy_store_saver(1);
-    uint32_t idle = SAVE_IDLE_MS;
+    bool more = false;
     for (;;) {
         moy_mutex_lock(&s_mu);
         uint32_t rest = file_rests();
         moy_mutex_unlock(&s_mu);
+        uint32_t idle = more ? AHEAD_REST_MS : SAVE_IDLE_MS;
         uint32_t ms = rest != 0 && rest < idle ? rest : idle;
-        idle = SAVE_IDLE_MS;
-        if (ulTaskNotifyTake(pdTRUE, moy_ticks_by(ms) + 1) == 0) {
-            if (ahead()) {
-                idle = AHEAD_REST_MS;
-            } else if (idle_end()) {
-                moy_task_delete(MOY_TASK_SAVE, NULL);
-                return;
-            }
+        if (ulTaskNotifyTake(pdTRUE, moy_ticks_by(ms) + 1) == 0 && !more && idle_end()) {
+            moy_task_delete(MOY_TASK_SAVE, NULL);
+            return;
         }
         uint32_t at;
         slot_t *s;
@@ -416,6 +413,7 @@ static void saver(void *arg) {
         }
         write_file();
         write_steps();
+        more = ahead();
     }
 }
 
@@ -442,7 +440,9 @@ static int start(void) {
 void moy_save_ahead(void) {
     if (moy_kvol_wants()) {
         moy_mutex_lock(&s_mu);
-        start();
+        if (start()) {
+            xTaskNotifyGive(s_task);
+        }
         moy_mutex_unlock(&s_mu);
     }
 }
