@@ -154,6 +154,8 @@ NOT_ON_A_ZERO = {
     "zero_offline": "Works offline, staged where the image has an updater (the XIAO)",
     "card_store": "a console's card: moy_ota asks it only where the board has an installer "
                   "(OtaUpdater.installer(), #385), which no Zero has",
+    "backup_job": "a console's restore: moy_seed asks it only of a store with a restore's own "
+                  "folder in it, and a Zero takes none back (runtime/carts/moy_seed.py)",
 }
 
 

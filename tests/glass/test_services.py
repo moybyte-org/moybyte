@@ -675,7 +675,7 @@ def _at_home(board):
     while board.pyval("ws.front_page.state or ws._services_due", strict=True):
         assert time.monotonic() < end, "the start never decided"
         time.sleep(0.5)
-    assert board.pyval("ws.wm.top_is(ws.wm.root_kind()) and ws.cart is None", strict=True) is True
+    assert board.pyval("ws.home.bare() and ws.cart is None", strict=True) is True
     return board.pyval("ws.notice_up", strict=True)
 
 
@@ -717,7 +717,7 @@ def the_console_starts_in_the_app_picked(board, tmp_path):
         assert board.pyval(row, strict=True) is None
         board.pyval("ws.spine.exit_to_caller()", strict=True)
         time.sleep(1.0)
-        assert board.pyval("ws.wm.top_is(ws.wm.root_kind())", strict=True) is True
+        assert board.pyval("ws.home.bare()", strict=True) is True
 
         push(PAGE_FAULT)
         glass.reboot(board, window=True)
