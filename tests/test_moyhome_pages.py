@@ -15,12 +15,13 @@ from test_moyhome_source import App
 from ws_helpers import no_unlock_banner
 
 W_, H_ = 1280, 800
-COVER = (820, 500), (820, 590), (850, 545)
-FOOT = H_ - 56                      # a page's own keys
-BAR = 106                           # the three places' bar
+# Every y is the page's own (Hand.y): from its top, under the console's bar or with none, or under 0 from its foot.
+COVER = (820, 450), (820, 560), (840, 505)
+FOOT = -56                          # a page's own keys
+BAR = 50                            # the three places' bar
 APPS, HOUSE, GEAR = (120, BAR), (1105, BAR), (1232, BAR)
-ASK, PAINT, ART = (260, H_ - 67), (700, H_ - 67), (1080, H_ - 67)
-ARRANGE, NIGHT, SETUP = (300, 158), (300, 230), (300, 304)      # behind the gear
+ASK, PAINT, ART = (260, -67), (700, -67), (1080, -67)
+ARRANGE, NIGHT, SETUP = (300, 102), (300, 174), (300, 248)      # behind the gear
 
 
 class Hand(App):
@@ -35,8 +36,14 @@ class Hand(App):
         place, over, said = self.value("where_now()").split()
         return place, int(over), said
 
+    def y(self, y):
+        """The glass's row of the page's `y`, one under 0 from its foot."""
+        ws = self.ws
+        _, top, _, h = ws.wm.windows["desktop"].content_rect() if ws.windowed_chrome else ws.app_content_rect()
+        return top + (h + y if y < 0 else y)
+
     def tap(self, x, y):
-        self.drv.touch(x, y)
+        self.drv.touch(x, self.y(y))
         self.frames(2)
         self.drv.touch_up()
         self.frames(6)
@@ -87,7 +94,20 @@ def hand(tmp_path):
     a.home.close()
 
 
-def test_the_three_places_lie_in_a_row(hand):
+@pytest.fixture(params=["whole", "bar"])
+def either(request, hand):
+    """With the console's bar hidden over the places, as it is, and with "Hide the top bar" off."""
+    if request.param == "bar":
+        hand.ws.toggles.set_front_bar(False)
+        for _ in range(20):                     # its page is built for the room that is left
+            hand.frames()
+            time.sleep(0.01)
+    assert hand.ws.run.whole is (request.param == "whole") and (hand.y(0) == 0) is hand.ws.run.whole
+    return hand
+
+
+def test_the_three_places_lie_in_a_row(either):
+    hand = either
     assert hand.where()[0] == "home"
     hand.swipe_to("house", 1000, 300)
     hand.swipe(1000, 300)                       # nothing to the right of it
@@ -107,7 +127,8 @@ def test_the_three_places_lie_in_a_row(hand):
 def _recipe(hand, step):
     hand.tap_open(*ASK)
     assert hand.where() == ("home", 1, "ask")
-    hand.tap(200, 264)                          # the first example, "A recipe for pancakes"
+    hand.frames(12)                             # (the keyboard stands, the page's keys over the examples)
+    hand.tap(200, 314)                          # the first example, "A recipe for pancakes"
     assert "pancakes" in hand.value("home_now().shown.asked")       # (a loaded PC may have its answer already)
     hand.until(lambda w: w[2] == "ask")
     hand.frames(10)
@@ -146,7 +167,7 @@ def test_a_key_or_a_pad_holds_home_back_and_the_time_is_the_person_s(hand):
     hand.lua("IDLE = 60000")
     hand.tap(*GEAR)
     for shown, ms in (("10 minutes", "600000"), ("Never", "nil"), ("1 minute", "60000"), ("3 minutes", "180000")):
-        hand.tap(300, 376)
+        hand.tap(300, 320)
         assert (hand.value("home_now().shown.back_in"), hand.value("IDLE")) == (shown, ms)
 
 
@@ -169,7 +190,8 @@ def test_a_timer_that_ends_says_so_until_it_is_answered(hand):
 def test_an_answer_that_never_comes_is_said(hand):
     hand.tap(*ASK)
     hand.home.up = False
-    hand.tap(200, 264)
+    hand.frames(12)
+    hand.tap(200, 314)
     hand.until(lambda w: w[2] == "told", 20)
     assert hand.where()[1] == 1
 
@@ -240,12 +262,12 @@ def _connect(a):
             a.frames(2)
         a.drv.type_char(13)
         a.frames(4)
-    a.tap(W_ // 2, 435)
+    a.tap(W_ // 2, 379)
     typed(a.home.url[len("http://"):])
-    a.tap(W_ // 2, 676)                 # I have an access token
-    a.tap(W_ // 2, 398)
+    a.tap(W_ // 2, 620)                 # I have an access token
+    a.tap(W_ // 2, 342)
     typed(a.home.token)
-    a.tap(W_ // 2, 605)                 # Connect
+    a.tap(W_ // 2, 549)                 # Connect
 
 
 def _set_up(a):
@@ -263,7 +285,7 @@ def _make_home(a):
             a.frames()
         a.drv.touch_up()
         a.frames(30)
-    a.tap(W_ // 2, H_ - 40)
+    a.tap(W_ // 2, -40)
     a.until(lambda w: w[0] == "home")
 
 
@@ -294,7 +316,7 @@ def test_a_console_with_no_wifi_says_so_and_goes_on_once_it_has_one(tmp_path):
         a.frames(3)
         a.ws.home.launch_named("Moy Home")
         a.frames(12)
-        a.tap(W_ // 2, 325)             # Connect, with the address and the token it kept
+        a.tap(W_ // 2, 269)             # Connect, with the address and the token it kept
         _until(a, lambda: _title() == "Your home")
     finally:
         nb._station(False)
@@ -383,7 +405,8 @@ def test_a_pin_a_trial_kept_is_gone_and_asked_by_nothing(hand):
 
 
 @pytest.mark.parametrize("at,app", [(PAINT, "artwork"), (ART, "myart")])
-def test_a_shortcut_opens_its_app(hand, at, app):
+def test_a_shortcut_opens_its_app(either, at, app):
+    hand = either
     opened = []
     open_app = hand.ws.spine.open_app
     hand.ws.spine.open_app = lambda a, *more: (opened.append(a), open_app(a, *more))[1]
@@ -396,11 +419,11 @@ def test_apps_shows_what_is_installed_and_opens_it(hand):
     hand.tap(*APPS)
     _until(hand, lambda: hand.value("(function() local n = 0; for _ in pairs(APPS) do n = n + 1 end; return n end)()") > "2")
     yellow = (255, 238, 32)                     # Paint's own: apps first, its cover on its card
-    _until(hand, lambda: look_shots._image(hand.ws).convert("RGB").getpixel((60, 260)) == yellow)
+    _until(hand, lambda: look_shots._image(hand.ws).convert("RGB").getpixel((60, hand.y(204))) == yellow)
     opened = []
     open_app = hand.ws.spine.open_app
     hand.ws.spine.open_app = lambda a, *more: (opened.append(a), open_app(a, *more))[1]
-    hand.tap(130, 300)
+    hand.tap(130, 244)
     assert opened == [hand.ws.app("artwork")]
 
 
@@ -423,23 +446,25 @@ def test_a_room_says_why_it_has_no_figure_and_how_humid_it_is(hand):
     _until(hand, lambda: notes() == ["Offline", "52%", "48%"])
 
 
-def test_house_is_one_page_that_scrolls_and_what_plays_stays(hand):
+def test_house_is_one_page_that_scrolls_and_what_plays_stays(either):
     import look_shots
+    hand = either
 
     def shown(box):
-        return look_shots._image(hand.ws).crop(box).tobytes()
+        x0, y0, x1, y1 = box
+        return look_shots._image(hand.ws).crop((x0, hand.y(y0), x1, hand.y(y1))).tobytes()
     hand.tap(*HOUSE)
     until, last = time.monotonic() + 20, None
     while time.monotonic() < until:             # until what plays, its cover and the lists are in
         for _ in range(120):
             hand.frames(1)
             time.sleep(0.005)
-        now = shown((0, 140, W_, FOOT))
+        now = shown((0, 84, W_, FOOT))
         if now == last:
             break
         last = now
     assert hand.where()[:2] == ("house", 0)
-    plays, lists = (30, 150, W_ // 2 - 20, FOOT - 60), (W_ // 2 + 10, 150, W_ - 20, FOOT - 60)
+    plays, lists = (30, 94, W_ // 2 - 20, FOOT - 60), (W_ // 2 + 10, 94, W_ - 20, FOOT - 60)
     before = shown(plays), shown(lists)
     hand.drv.touch(900, 600)
     hand.frames(2)
@@ -451,6 +476,20 @@ def test_house_is_one_page_that_scrolls_and_what_plays_stays(hand):
     assert hand.where()[:2] == ("house", 0)
     after = shown(plays), shown(lists)
     assert after[0] == before[0] and after[1] != before[1]
+
+
+def test_a_page_over_a_place_is_built_once_for_its_bar_and_the_place_not_again(hand):
+    hand.lua("BUILT = ''; local push = ui.push; ui.push = function(p, ...) BUILT = BUILT .. p .. ' ' return push(p, ...) end")
+    hand.tap(*GEAR)
+    for _ in range(30):
+        hand.frames()
+        time.sleep(0.01)
+    assert hand.y(0) > 0 and hand.value("BUILT") == "more more "
+    assert hand.ws.run.player.face.back()
+    for _ in range(30):
+        hand.frames()
+        time.sleep(0.01)
+    assert hand.y(0) == 0 and hand.where()[:2] == ("home", 0) and hand.value("BUILT") == "more more "
 
 
 # -- arranging ---------------------------------------------------------------------
@@ -486,7 +525,7 @@ KEYS = ["undo", "beside", "below", "swap", "remove", "done"]
 
 
 def _key(hand, name):
-    hand.tap(125 + 206 * KEYS.index(name), H_ - 60)
+    hand.tap(125 + 206 * KEYS.index(name), -60)
     hand.settle()
 
 
@@ -521,16 +560,16 @@ def test_a_divider_gives_one_part_room_and_stops_at_the_other_s_least(arranging)
 
 def test_a_part_comes_beside_another_changes_places_and_goes(arranging):
     hand = arranging
-    hand.tap(1080, 180)                         # the weather, no key of it pressed
+    hand.tap(1080, 124)                         # the weather, no key of it pressed
     _key(hand, "remove")
     assert "weather" not in _ids(_tree(hand))
-    hand.tap(300, 180)                          # the clock
+    hand.tap(300, 124)                          # the clock
     _key(hand, "beside")
-    hand.tap(W_ // 2, 300)                      # one of the list
+    hand.tap(W_ // 2, 244)                      # one of the list
     hand.settle()
     after = _tree(hand)
     assert after[2][0] == "row" and after[2][2] == "clock" and len(_ids(after)) == 7
-    hand.tap(1080, 180)
+    hand.tap(1080, 124)
     _key(hand, "remove")
     assert _ids(_tree(hand))[0] == "clock" and len(_ids(_tree(hand))) == 6
     _key(hand, "done")
@@ -540,7 +579,7 @@ def test_a_part_comes_beside_another_changes_places_and_goes(arranging):
 
 def test_what_was_arranged_is_there_the_next_time(arranging):
     hand = arranging
-    hand.tap(1080, 180)
+    hand.tap(1080, 124)
     _key(hand, "remove")
     kept = _tree(hand)
     assert hand.ws.run.player.face.back()       # the console's Back is Done
@@ -557,7 +596,7 @@ def test_a_press_on_a_still_part_is_no_press_of_its_keys(arranging):
     hand = arranging
     opened = []
     hand.ws.spine.open_app = lambda a, *more: opened.append(a)
-    hand.tap(700, H_ - 135)                     # Paint's own key, standing still
+    hand.tap(700, -135)                     # Paint's own key, standing still
     assert not opened and hand.where()[:2] == ("home", 1)
 
 
@@ -583,7 +622,7 @@ def test_a_cover_is_shown_as_a_png_or_a_jpeg_and_any_other_is_the_drawn_place(ha
         hand.ws.mark_dirty()
         hand.frames(2)
         im = look_shots._image(hand.ws).convert("RGB")
-        return [im.getpixel(at) for at in COVER]
+        return [im.getpixel((x, hand.y(y))) for x, y in COVER]
     png, jpeg = shown(cover()), shown(cover("jpeg"))
     assert all(max(abs(a - b) for a, b in zip(p, q)) < 14 for p, q in zip(png[:2], jpeg[:2])), (png, jpeg)
     assert shown(cover("progressive")) == shown(b"no picture") != jpeg
@@ -593,8 +632,8 @@ def test_upright_every_divider_moves(tmp_path):
     """The upright page's two rows of keys, its seven parts and its two splits: the last split's
     dividers keep what a press took like the first's."""
     hand = Hand(tmp_path, size="800x1280")
-    hand.tap(752, 106)
-    hand.tap(300, 158)
+    hand.tap(752, 50)
+    hand.tap(300, 102)
     hand.frames(20)
     assert ui_draw.page_title("run") == "Arrange"
 
@@ -717,13 +756,13 @@ def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
     a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
     try:
         a.frames(60)
-        a.tap(230, 47)
+        a.tap(230, 19)
         a.frames(20)
         assert _title() == "House"
-        a.tap(60, 208)
+        a.tap(60, -32)
         a.frames(20)
         assert _title() == "Bedroom", "under what plays, which keeps its place"
-        a.tap(39, 14)
+        a.ws.run.player.face.back()
         a.frames(20)
         assert _title() == "House"
         for _ in range(24):
@@ -732,7 +771,7 @@ def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
                 a.frames()
             a.drv.touch_up()
             a.frames(4)
-        a.tap(160, 187)
+        a.tap(160, -53)
         a.frames(10)
         assert ws.wm.top_kind() == "artwork"
     finally:
@@ -761,8 +800,9 @@ def test_home_comes_back_over_paint_whose_window_stays(tmp_path):
 
 
 @pytest.mark.parametrize("frames", [1, 10])         # the shortest touch there is, and a finger's tap
-@pytest.mark.parametrize("at", [PAINT, (640, 4)])   # on a key of the place under it, and where the bar was
-def test_the_first_touch_on_the_night_clock_only_wakes(hand, at, frames):
+@pytest.mark.parametrize("at", [PAINT, (640, 4)])   # on a key of the place under it, and at the glass's edge
+def test_the_first_touch_on_the_night_clock_only_wakes(either, at, frames):
+    hand = either
     hand.tap(*GEAR)
     hand.tap(*NIGHT)
     assert hand.where()[1] == 1
@@ -770,7 +810,7 @@ def test_the_first_touch_on_the_night_clock_only_wakes(hand, at, frames):
         hand.frames()
         time.sleep(0.03)
     on = {k: v["state"] for k, v in hand.home.states.items()}
-    hand.drv.touch(*at)
+    hand.drv.touch(at[0], hand.y(at[1]))
     for _ in range(frames):
         hand.frames()
         time.sleep(0.01)
@@ -891,6 +931,9 @@ def test_the_place_beside_is_under_a_slow_finger_the_first_time_too(tmp_path):
         a.ws.glass_canvas.PAGE_SLIDE = True
         a.frames(60)
         assert a.ws.wm.full_key()
+        for _ in range(30):                     # its page is built for the glass
+            a.frames()
+            time.sleep(0.01)
         _until(a, lambda: len(a.ws.screens.slide.kept) == 3)        # each place's picture, none of them seen but one
         for x0, x1, place in ((700, 100, "house"), (100, 700, "home"), (100, 700, "apps"), (700, 100, "home")):
             held, off = _held(a, x0, x1)

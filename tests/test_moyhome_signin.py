@@ -16,11 +16,11 @@ import pytest
 from runtime import app_perms, moy_http, signin, signin_ui
 from runtime.host import net_binding as nb
 from test_moy_webhost import _store, free_port, wh
-from test_moyhome_pages import GEAR, H_, SETUP, W_, Hand, _make_home, _title, _until
+from test_moyhome_pages import GEAR, SETUP, W_, Hand, _make_home, _title, _until
 from ws_helpers import no_unlock_banner  # noqa: F401 -- a fixture
 
 CART = Path(__file__).parent / "fixtures" / "apps" / "moyhome.moy"
-ADDRESS, TOKEN = (W_ // 2, 435), (W_ // 2, 398)
+ADDRESS, TOKEN = (W_ // 2, 379), (W_ // 2, 342)
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
@@ -95,7 +95,7 @@ class Signing(Hand):
 
     def to_the_code(self):
         self.typed(ADDRESS, self.home.url[len("http://"):])
-        self.tap(W_ // 2, 592)              # Sign in to Home Assistant
+        self.tap(W_ // 2, 536)              # Sign in to Home Assistant
         self.step("phone")
 
     def by_phone(self, yes=True):
@@ -108,9 +108,9 @@ class Signing(Hand):
 
     def by_token(self):
         self.typed(ADDRESS, self.home.url[len("http://"):])
-        self.tap(W_ // 2, 676)              # I have an access token
+        self.tap(W_ // 2, 620)              # I have an access token
         self.typed(TOKEN, self.home.token)
-        self.tap(W_ // 2, 605)              # Connect
+        self.tap(W_ // 2, 549)              # Connect
 
 
 @pytest.fixture
@@ -153,7 +153,7 @@ def test_a_no_on_the_glass_leaves_the_setup_as_it_was(a):
     _until(a, lambda: not a.home.kept)      # taken back
     a.frames(60)
     assert _title() == "Moy Home" and a.says().endswith("sign") and not _asked(a, "/api")
-    a.tap(W_ // 2, 403)                     # again at once
+    a.tap(W_ // 2, 347)                     # again at once
     a.frames(5)
     assert "can't sign you in right now" in a.says()
 
@@ -205,9 +205,9 @@ def test_an_administrators_token_is_refused_with_the_reason(a):
     assert "still works in Home Assistant" in a.value("home_now().shown.behind")
     a.home.user["is_admin"] = False
     a.frames(200)                           # a badge stands over it
-    a.tap(W_ // 2, 768)                     # I have an access token, below what it was told
+    a.tap(W_ // 2, 712)                     # I have an access token, below what it was told
     a.typed(TOKEN, a.home.token)
-    a.tap(W_ // 2, 605)
+    a.tap(W_ // 2, 549)
     _until(a, lambda: _title() == "Your home")
     assert _kept(a) and a.value("home_now().shown.behind") == ""
 
@@ -236,7 +236,8 @@ def test_an_administrators_token_is_asked_about_after_the_app_was_left(a):
     a.frames(5)
     a.ws.home.launch_named("Moy Home")
     _until(a, lambda: a.says().endswith("typed"))
-    a.tap(W_ // 2, 325)                     # Connect
+    a.frames(5)                             # (the bar comes over its page)
+    a.tap(W_ // 2, 269)                     # Connect
     _until(a, lambda: "admin account" in a.says(), 30)
     assert _title() == "Moy Home" and not _kept(a)
 
@@ -255,7 +256,7 @@ def test_a_sign_in_over_a_typed_token_says_the_token_still_works(a):
     _until(a, lambda: _title() == "Your home")
     a.ws.run.player.face.back()
     a.frames(10)
-    a.tap(W_ // 2, 409)                     # Sign in with your phone instead
+    a.tap(W_ // 2, 353)                     # Sign in with your phone instead
     a.step("phone")
     a.beside(Phone().sign_in, a.ws.signin.url())
     a.step("yes")
@@ -273,7 +274,7 @@ def test_a_no_after_sign_in_again_says_this_screen_is_not_signed_in(a):
     a.tap(*GEAR)
     a.tap(*SETUP)
     assert a.says().endswith("signed")
-    a.tap(W_ // 2, 409)                     # Sign in again
+    a.tap(W_ // 2, 353)                     # Sign in again
     a.step("phone")
     a.beside(Phone().sign_in, a.ws.signin.url())
     a.step("yes")
