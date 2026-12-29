@@ -60,6 +60,70 @@ def test_what_moves_in_the_sky_keeps_to_its_right(at, w, h, sky):
         assert full != bare
 
 
+CLOSED = ["cloudy", "fog", "rainy", "pouring", "lightning", "lightning-rainy", "snowy", "snowy-rainy", "hail"]
+
+
+def _light(px):
+    """A pixel's luminance, 0 to 1."""
+    def linear(v):
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * linear((px >> 11) / 31) + 0.7152 * linear((px >> 5 & 63) / 63) + 0.0722 * linear((px & 31) / 31)
+
+
+@pytest.mark.parametrize("dark", [False, True])
+@pytest.mark.parametrize("sky", CLOSED)
+def test_the_words_read_on_a_closed_sky(at, sky, dark):
+    """Seven to one, a little less by night, but for the streaks and the flakes themselves."""
+    ink = _light(0xf73a if dark else 0x2103)            # the theme's own
+    w, h = 400, 273
+    for hour in (18, 20, 23) if dark else (6, 8, 13, 18, 20):
+        px = memoryview(at(w, h, hour, sky, dark, True)).cast("H")
+        most = sorted(_light(px[y * w + x]) for y in range(0, 190, 3) for x in range(0, 240, 3))
+        ground = most[len(most) * 94 // 100] if dark else most[len(most) // 100]
+        a, b = max(ink, ground), min(ink, ground)
+        assert (a + 0.05) / (b + 0.05) >= (5.5 if dark else 6.5), (hour, (a + 0.05) / (b + 0.05))
+
+
+def _shapes(data):
+    n, i = 0, 8
+    while i < len(data):
+        i += 6 + 5 * data[i + 4] + 2 * data[i + 5]
+        n += 1
+    return n
+
+
+@pytest.mark.parametrize("sky", CLOSED)
+def test_what_falls_moves_over_the_house_alone(at, run, sky):
+    """A step moves one part of it, right of the words; the lightning comes and goes again."""
+    w, h = 800, 545
+    at(w, h, 14, sky, False, True)                      # (S is the theme's)
+    get = lambda src: run.exec('__R = (%s):gsub(".", function(c) return ("%%02x"):format(c:byte()) end)' % src, "ask")
+    assert get("(function() local d; d, GO = S:at(%d, %d, 14, '%s', false); return d end)()" % (w, h, sky)) is None
+    first = was = bytes.fromhex(run.get_global("__R"))
+    assert _shapes(first) <= 246
+    if sky == "fog":
+        assert run.exec("__R = tostring(GO)", "ask") is None and run.get_global("__R") == "nil"
+        return
+    moved = 0
+    for _ in range(94 if "lightning" in sky else 24):
+        assert get("GO() or ''") is None
+        now = bytes.fromhex(run.get_global("__R"))
+        if not now:
+            continue
+        assert len(now) == len(was)
+        box = g.drawing_moved(was, now, w, h)
+        was = now
+        if box:
+            moved += 1
+            assert box[0] >= w - 330 * h // 600 and box[2] - box[0] <= 260, box
+    assert moved == 2 if sky == "lightning" else moved > 5
+
+
+def test_every_sky_is_another_picture(at):
+    seen = [at(400, 273, 14, sky, False, True) for sky in ["sunny", "partlycloudy", *CLOSED] if sky != "lightning-rainy"]    # (but for its lightning, pouring)
+    assert len(set(seen)) == len(seen)
+
+
 def test_a_room_s_window_shows_its_light_by_night_alone(at):
     w, h = 640, 480
     on, off, half = (at(w, h, 22, "sunny", True, True, lit) for lit in ("true, true, true", "false, false, false",

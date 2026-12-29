@@ -543,7 +543,9 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   `"dots"` or `"name"`, how the bar says where one is; `chip` and `loud`, two
   small words of the music; and `scene`, the picture behind the clock: `size`,
   the width and height it is drawn on; `palettes`, `day`, `night`, `dusk`,
-  `dusk_dark` and `grey` (a grey sky), each colours by name, of which `day`
+  `dusk_dark`, a closed sky's `cloudy`, `rain`, `storm` (what it has other than
+  `rain`), `snow` and `fog`, by night the same with `_dark`, and `grey` for one
+  of them that has none, each colours by name, of which `day`
   names every one the others change; and `layers` of shapes, as
   `scene.lua` of Moy Home reads them. A `scene` that is a
   word names a picture the app itself has and draws; a theme can't bring one
