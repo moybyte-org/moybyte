@@ -162,3 +162,23 @@ def test_the_system_menu_dims_the_desk_beside_an_apps_window_once(tmp_path):
     for _ in range(6):
         drv.frame(DT)
         assert cv._buf[at] == dim
+
+
+def test_the_system_menu_heads_its_cart_group_with_the_window_in_front(tmp_path):
+    """An app of the shell's own in front of a cart: none of the cart's verbs."""
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+    cart = next(c for c in ws.carts.all if c["title"] == "Calc")
+    ws.menu_ui._deletable = lambda c: c is cart
+    open_cart(ws, "Calc")
+    for _ in range(3):
+        _frame(drv)
+
+    def heads():
+        return [r[4] for r in ws.menu_ui._sysmenu_items() if r[0] == "header"]
+    assert heads()[0] == "Calc"
+    ws.spine.open_app(ws.app("terminal"))
+    for _ in range(3):
+        _frame(drv)
+    assert ws.wm.focus_key == "terminal" and "Calc" not in heads()

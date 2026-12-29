@@ -1362,6 +1362,8 @@ class SystemMenuUI:
         The cart group is OMITTED entirely (not greyed) when it has no row."""
         rows = []
         cart = self.ws.cart
+        if cart is not None and self.ws.app(getattr(self.ws.wm, "focus_key", None)) is not None:
+            cart = None                 # an app of the shell's own is in front, the cart's window behind it
         page = self.ws.page
         # What only a pad's X, Y or shoulders reach on the surface holding
         # the keys (`Layer.pad_roles`), in the open cart's group or a group
