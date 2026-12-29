@@ -1059,8 +1059,8 @@ void moy_ui_api_page_done(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
         moy_ui_keep_t *k = mua_page_keep(c);
         if (k != NULL && !c->no_foot) {
             // a page whose rows run past it: its thumb, as a scroll region's (mua_nest_close)
-            mua_thumb_track(c, k, c->page, k->rows, c->scroll);
-            mua_thumb(c, s, c->page, k->rows, c->scroll);
+            mua_thumb_track(c, k, mua_page_view(c), k->rows, c->scroll);
+            mua_thumb(c, s, mua_page_view(c), k->rows, c->scroll);
         }
         mua_page_close(c, s);
         tip_draw(c, s);
@@ -1232,6 +1232,10 @@ void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on) {
 
 int moy_ui_api_page_barless(const moy_ui_ctx_t *c) {
     return c->barless;
+}
+
+void moy_ui_api_page_column(moy_ui_ctx_t *c, int on) {
+    c->column = on != 0;
 }
 
 int moy_ui_api_back(moy_ui_ctx_t *c, int take) {

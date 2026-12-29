@@ -163,6 +163,7 @@ EV_NONE, EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 0, 1, 2, 3, 4, 5
 F_DESK, F_ON_BAR, F_BAND, F_BARE, F_TRACE, F_UP, F_DOWN, F_GEN = 1, 2, 4, 8, 16, 32, 64, 128
 F_PAGES_SHIFT = 8
 F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across it
+F_COLUMN = 1 << 18       # the host's pages read as rows (`AppHost.column`): a wide one's stand in a column
 OWE = 1 << 16
 A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_SHIFT_ENTER, A_ARROWS_V, A_ARROWS_H, A_APP_BACK = 1, 2, 4, 16, 64, 128, 256
 A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X, the M key
@@ -1212,7 +1213,7 @@ class CEngine(Engine):
         return ((F_DESK if desk else 0) | (F_ON_BAR if _D._ON_BAR[0] else 0)
                 | (F_BAND if self.band and not _D._KEYS_DOCKED[0] else 0) | (F_BARE if self.bare else 0) | (F_GEN if self._gen_on else 0)
                 | (F_TRACE if S.TRACING else 0) | (F_UP if b & 4 else 0) | (F_DOWN if b & 8 else 0)
-                | (F_BAR if self.bar else 0)
+                | (F_BAR if self.bar else 0) | (F_COLUMN if getattr(self._ui, "column", False) else 0)
                 | (min(255, len(self.pages)) << F_PAGES_SHIFT))
 
     def still(self, content, desk):

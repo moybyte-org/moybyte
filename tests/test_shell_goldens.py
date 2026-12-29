@@ -171,6 +171,9 @@ keeps the matrix a clean product instead of a pile of special cases.
                            and the desk, a window and the home on the P4. One
                            axis (the layout) from the T-Deck row and the
                            as-shipped P4 row.
+  p4_1024x600_wide_*, guition_p4_1280x800_wide_*
+                           Settings and Appearance over the whole of a wide
+                           glass, their rows in a column, in every theme.
   tdeck_320x240_fs1_homegrid, p4_1024x600_cs2_fs1_homegrid
                            the home in its GRID arrangement (the layout's
                            `home`, docs/theme_and_shell_2026-11.md §8.10), one
@@ -672,6 +675,12 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_kids": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="kids"),
+    # Settings over the whole of a wide glass, its rows in a column (`_wide_plan`)
+    **{"%s_wide_%s" % (glass, theme): dict(
+        sys_size=size, font_scale=1, windowed=True, variant="light",
+        diagonal_in=inch, theme=theme, plan="wide")
+       for glass, size, inch in (("p4_1024x600", (1024, 600), 7.0), ("guition_p4_1280x800", (1280, 800), 10.1))
+       for theme in ("moy", "blocks", "contrast", "window", "printed")},
     # The pages only a device, a record or a moment shows (`PAGES_*`)
     "tdeck_320x240_fs1_pages": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
@@ -964,6 +973,8 @@ def _surface_plan(ws, cfg):
         return _touchpad_plan(ws, cfg)
     if cfg.get("plan") == "upright":
         return _upright_plan(ws)
+    if cfg.get("plan") == "wide":
+        return _wide_plan(ws, cfg)
     if cfg.get("plan") == "setup":
         return _setup_plan(ws, cfg)
     if cfg.get("plan") == "kids":
@@ -1871,6 +1882,50 @@ def _upright_plan(ws):
 
     return [("upright_paint", full("artwork")), ("upright_paint_shape", shape),
             ("upright_myart", full("myart"))]
+
+
+WIDE_PAGES = ("wifi", "tz", "achievements", "licences", "permissions", "password")
+
+
+def _wide_plan(ws, cfg):
+    """Settings and Appearance over the whole of a wide glass
+    (moy_ui.h's MOY_UI_COLUMN): the rows at the page's top and at its foot,
+    and Appearance; in one theme the pages the rows open too."""
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+
+    def frames(n=4):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def full(name, start):
+        def enter():
+            ws.home.open_desk()
+            start()
+            frames(2)
+            ws.wm.toggle_max(ws.wm.windows[name])
+            frames()
+        return enter
+
+    def foot():
+        ws.settings_layer._want = "setup"       # the page's last rows
+        frames(30)
+
+    def page(name):
+        def enter():
+            sl = ws.settings_layer
+            while sl.page is not None:
+                sl.close_page()
+            sl.open_page(name)
+            frames()
+        return enter
+
+    plan = [("wide_settings", full("settings", ws.open_settings)), ("wide_settings_foot", foot)]
+    if cfg.get("theme") == "window":
+        plan += [("wide_" + p, page(p)) for p in WIDE_PAGES]
+    return plan + [("wide_appearance", full("appearance", lambda: ws.spine.open_app(ws.app("appearance"))))]
 
 
 def _pad_plan(ws, cfg):
@@ -3514,6 +3569,9 @@ def surface_names(config_name):
         return list(JUNIOR_SMALL_SURFACES)
     if cfg.get("plan") == "upright":
         return list(UPRIGHT_SURFACES)
+    if cfg.get("plan") == "wide":
+        return ["wide_settings", "wide_settings_foot"] + (
+            ["wide_" + p for p in WIDE_PAGES] if cfg["theme"] == "window" else []) + ["wide_appearance"]
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
     if cfg.get("plan") == "setup":

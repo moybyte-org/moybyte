@@ -180,6 +180,7 @@ class SettingsLayer(Layer):
         self._usb = ctx.usb
         self._host = host()           # the rows page's UI context (an AppHost)
         self._sub = host()            # a panel's, fresh each time one opens
+        self._host.column = True      # one eye's width across, the rows and the pages over them
         self._view = None             # the page drawn last
         self._want = None             # the row key focus moves to next frame
         self._focused = None          # the focused row's key after the last frame
@@ -1629,6 +1630,7 @@ class SettingsLayer(Layer):
                 self._sub.clear()
             if view is not None:
                 self._sub.reset()
+                self._sub.column = view != "log"      # (its lines are a sheet's, not rows)
             else:
                 self._host.whole()    # the page drew over the rows' last frame
                 self.rows.due = True  # ...and may have moved what they show

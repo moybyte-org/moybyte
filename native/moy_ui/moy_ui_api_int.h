@@ -133,6 +133,7 @@ moy_ui_keep_t *mua_page_keep(moy_ui_ctx_t *c);
 // than the gap a stacked row leaves under it: its view's height, so a page
 // that holds its rows neither scrolls nor draws a thumb.
 void mua_page_fit(moy_ui_ctx_t *c);
+moy_ui_box_t mua_page_view(const moy_ui_ctx_t *c);
 moy_ui_box_t mua_place_row(moy_ui_ctx_t *c, int h, int *stacked, int row);
 moy_ui_box_t mua_place(moy_ui_ctx_t *c, int h, int *stacked);
 rc_t mua_rc_of(moy_ui_box_t b);
