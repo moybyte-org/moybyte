@@ -317,6 +317,43 @@ def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monk
         assert sl._made[beside][0] < now[0]
 
 
+def test_another_look_makes_every_picture_again(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        _let(ws, drv)
+        old = [k[0] for k in sl.kept.values()]
+        sl._asked.append(1)
+        ws.look.set_theme("night", persist=False)
+        _let(ws, drv, 90)
+        assert len(sl.kept) == 2 and not any(k.live for k in old)
+        assert 1 not in sl._asked and not sl._missed
+
+
+def test_a_page_there_was_no_room_for_is_tried_again_later(tmp_path, monkeypatch):
+    import moy_mem as mm
+    import screens
+    now = [None]
+    real = screens._ticks_ms
+    monkeypatch.setattr(screens, "_ticks_ms", lambda: real() if now[0] is None else now[0])
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl, here = ws.screens.slide, ws.run.player.face.page_key()
+        _let(ws, drv)
+        beside = next(k for k in sl.kept if k != here)
+        sl.kept.pop(beside)[0].release()
+        mm.chaos(mm.CHAOS_REFUSE)
+        try:
+            _let(ws, drv)
+            assert beside in sl._missed and here in sl.kept
+        finally:
+            mm.chaos(mm.CHAOS_OFF)
+        now[0] = sl._missed[beside] + screens.PEEK_AGAIN - 1
+        _let(ws, drv)
+        assert beside not in sl.kept
+        now[0] += 1
+        _let(ws, drv)
+        assert beside in sl.kept and not sl._missed
+
+
 def test_a_run_that_leaves_the_front_gives_its_pictures_back(tmp_path):
     for ws, drv in _rooms(tmp_path, "lua"):
         sl = ws.screens.slide

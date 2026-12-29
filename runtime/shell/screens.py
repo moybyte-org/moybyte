@@ -97,7 +97,8 @@ class Slide:
         # a peek: the keys of the pages at both sides and of the shown one; the page looked at, its
         # bit in moy_ui_api_pans' word, its frames
         self._want = [0, 0, 0, 0, 0, 0]
-        self._missed = []       # the pages no peek had room for, until the look or the size moves
+        self._missed = {}       # when a peek had no room for a page, which it asks again PEEK_AGAIN after
+        self._for = None        # the look and the size the pictures are of (`_stamp`)
         self._made = {}         # when each page beside was looked at last, and how old it may get
 
     def _release(self):
@@ -265,7 +266,10 @@ class Slide:
 
     def _lacks(self, player, key):
         """Whether page `key` beside the shown one has no picture and may have one."""
-        return key != 0 and self._of(player, key) is None and [key] + self._stamp() not in self._missed
+        if key == 0 or self._of(player, key) is not None:
+            return False
+        got = self._missed.get(key)
+        return got is None or _ticks_diff(_ticks_ms(), got) >= PEEK_AGAIN
 
     def _old(self, player, key):
         got = self._made.get(key) if self._of(player, key) is not None else None
@@ -282,8 +286,10 @@ class Slide:
             player.face.owe()
             self.ws.mark_dirty()
             return
+        if self._missed.pop(w[3], None) is not None and w[3] in self._asked:
+            self._asked.remove(w[3])        # what the console keeps may be another by now
         if not there or self._picture(player, w[3], True) is None:
-            self._missed.append([w[3]] + self._stamp())
+            self._missed[w[3]] = _ticks_ms()
         self._made[w[3]] = (_ticks_ms(), PEEK_AGAIN if w[3] in self._made else PEEK_SOON)
         self._compose(0)
         self.due = 0
@@ -387,6 +393,14 @@ class Slide:
         """A frame nothing drew in: a page at rest this long is copied (`keep`),
         then the pages beside it that have no picture (`_peek`)."""
         self.calm += 1
+        rect = self.ws.wm.page_rect() if self._alone(player) else None
+        if rect is not None:
+            self.rect = rect
+            now = self._stamp()
+            if now != self._for:            # another look or size: none of them holds
+                self.forget()
+                self._for = now
+                self.due = 2
         if not self.due:
             self._peek(player)
             return
@@ -477,7 +491,7 @@ class Slide:
         self.whose = None
         self._full = 0
         self._asked = []
-        self._missed = []
+        self._missed = {}
         self._made = {}
 
     def leave(self, player):
