@@ -11,6 +11,7 @@ against a local server. The
 rows reached from each compiled tier are tests/test_wasm_app.py's,
 tests/test_wasi_services.py's and tests/test_elf_commands.py's."""
 
+import shutil
 import ctypes
 import errno
 import http.server
@@ -1291,3 +1292,18 @@ def test_a_media_handle_plays_only_from_its_own_folders(media, tmp_path):
     src = str(music / "song.mp3")
     assert _kwrite(pid, h, src.encode()) == len(src)
     assert _kclose(pid, h) == 0
+
+
+
+def test_a_refused_announcement_leaves_the_one_that_sounds(media, tmp_path):
+    from runtime import moy_media
+    shutil.copy(TONE.with_name("bell_2k5.mp3"), tmp_path / "bell.mp3")
+    (tmp_path / "a.m3u").write_text("bell.mp3\n")
+    pid = L.spawn("t.twice")
+    media(pid, ("media",), tmp_path)
+    h = _kopen(pid, "media", "", MEDIA)
+    assert _kset(pid, h, "announce=bell.mp3") == 0
+    moy_media.run()
+    assert _kset(pid, h, "announce=a.m3u") < 0
+    moy_media.run()
+    assert moy_media.status()[0] == moy_media.PLAYING

@@ -337,7 +337,7 @@ static int32_t announce(uint32_t slot, uint32_t pid, const word_t *w, int64_t vo
         if (rc == 0 && any_url(s_x->src)) {
             hold_radio();
         }
-        if (rc != 0 && st.entries == 0) {
+        if (rc != 0 && st.entries == 0 && !st.saying) {
             moy_media_stop();
         }
     }

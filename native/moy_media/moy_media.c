@@ -864,6 +864,9 @@ static uint32_t url_len(const media_t *m);
 // which was decoded from its start. Under the lock.
 static void place_locked(media_t *m) {
     place_t *b = &m->back;
+    if (m->cur == SAY && m->gen != m->seen && m->soft) {
+        return;                     // an announcement's end the task has not begun: it stands
+    }
     memset(b, 0, sizeof(*b));
     b->entry = -1;
     b->byte = NO_SEEK;
@@ -882,7 +885,11 @@ static void place_locked(media_t *m) {
         b->endless = m->endless;
         b->ever = m->ever;
         uint32_t size = m->kind == MOY_MEDIA_URL ? url_len(m) : m->e_size;
-        uint32_t dec = m->e_dec, held = LOAD(&m->out_w) - LOAD(&m->out_r);
+        uint32_t from = LOAD(&m->out_r);
+        if (LOAD(&m->say_on) == SAY_TAIL && (int32_t)(m->say_end - from) > 0) {
+            from = m->say_end;      // the last announcement's tail is none of its frames
+        }
+        uint32_t dec = m->e_dec, held = LOAD(&m->out_w) - from;
         if (size > 0 && dec > held && m->e_used > 0) {
             b->dec = dec - held;
             b->byte = m->e_head + (uint32_t)((uint64_t)m->e_used * b->dec / dec);
@@ -1607,7 +1614,7 @@ static void advance(media_t *m, int err) {
         m->lost = 1;
         err = err != 0 ? err : MOY_MEDIA_ECONNRESET;
     }
-    m->err = err;
+    m->err = m->cur == SAY && m->back.entry >= 0 ? 0 : err;     // the list's, not its
     m->reopen = again;
     LOCK(m);
     if (m->gen == m->seen && !m->stop && m->cur == SAY) {
@@ -1642,9 +1649,7 @@ static void begin(media_t *m) {
     int kind = src == NULL ? 0 : is_url(src) ? MOY_MEDIA_URL : MOY_MEDIA_FILE;
     int back = m->cur == SAY && soft && e == m->back.entry;    // the announcement over
     int again = e == SAY || back || (e == m->cur && (soft || seek != NO_SEEK));
-    if (e == SAY) {
-        m->say_on = SAY_ON;
-    } else if (m->cur == SAY) {
+    if (e != SAY && m->cur == SAY) {
         m->say_end = m->out_w;
         STORE(&m->say_on, soft ? SAY_TAIL : SAY_OFF);
     }
@@ -1719,6 +1724,9 @@ static void begin(media_t *m) {
     if (!soft) {
         STORE(&m->flush_at, LOAD(&m->out_w));
         STORE(&m->flush_gen, m->flush_gen + 1u);
+    }
+    if (e == SAY) {
+        STORE(&m->say_on, SAY_ON);      // after the flush: nothing of the list at its level
     }
 }
 
@@ -1815,6 +1823,10 @@ static int open_url(media_t *m) {
     const char *path = strstr(m->url, "://");
     path = path != NULL ? strchr(path + 3, '/') : NULL;
     if (moy_media_list_kind(ctype, path, NULL, 0) != 0) {
+        if (m->cur == SAY) {
+            advance(m, MOY_MEDIA_EINVAL);
+            return 1;
+        }
         take_list(m);
         return 1;
     }
@@ -2830,13 +2842,21 @@ void moy_media_mix(int16_t *out, int n, int console, int duck) {
     if (m == NULL) {
         return;
     }
+    uint32_t say = LOAD(&m->say_on);    // before the flush that comes with it
     uint32_t fg = LOAD(&m->flush_gen);
     if (fg != m->flush_seen) {
         m->flush_seen = fg;
         STORE(&m->out_r, LOAD(&m->flush_at));
         m->started = 0;
+        m->gain = 0;
     }
-    uint32_t say = LOAD(&m->say_on);
+    uint32_t left = m->say_end - m->out_r;
+    if (say == SAY_TAIL && left > 0 && left < (uint32_t)n) {
+        moy_media_mix(out, (int)left, console, duck);
+        m->gain = 0;                    // what follows starts from silence, at its own level
+        moy_media_mix(out + left * (uint32_t)m->out_ch, n - (int)left, console, duck);
+        return;
+    }
     if (say == SAY_TAIL && (int32_t)(m->out_r - m->say_end) >= 0) {
         __atomic_compare_exchange_n(&m->say_on, &say, SAY_OFF, false, __ATOMIC_ACQ_REL,
                                     __ATOMIC_RELAXED);
