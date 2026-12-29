@@ -116,7 +116,7 @@ def _words(sl, kept, got):
             kept["bt_on"], kept["bt_state"], kept["bt_name"] = enabled, state, name
             kept["bt_word"] = (str(name)[:12] if name else state[:1].upper() + state[1:]) if enabled else "Off"
         got["bt_word"] = kept["bt_word"]
-    name, variant = ws.look.chosen()
+    name, variant = ws.look.theme_name, ws.look.theme_variant
     if kept.get("theme") != name or kept.get("variant") != variant:
         kept["theme"], kept["variant"] = name, variant
         kept["theme_title"] = sl._theme_title()

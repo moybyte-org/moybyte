@@ -530,6 +530,20 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   cart it names, one slot each, `desk` (D6). The C loader passes them by
   (style.json's `theme.reserved`); the look reads them at every switch
   (§3.9).
+- **`home`**: how a page that is a home of its own (Moy Home) stands in the
+  theme, which the C loader passes by too: an app reads it with
+  `theme.home()`. All of it may be left out: `edge`, `gap` and `pad`, the
+  page's margins on a large glass, in pixels at 1x; `keys`, the round of a key
+  on no card; `shares`, the parts' heights by name (`{"clock": 18}`); `here`,
+  `"dots"` or `"name"`, how the bar says where one is; `chip` and `loud`, two
+  small words of the music; and `scene`, the picture behind the clock: `size`,
+  the width and height it is drawn on; `palettes`, `day`, `night`, `dusk`,
+  `dusk_dark` and `grey` (a grey sky), each colours by name, of which `day`
+  names every one the others change; and `layers` of shapes, as
+  `scene.lua` of Moy Home reads them. By night a shape with a `room` shows that
+  room's light. A `home` without a `scene` has none; for a theme without a
+  `home`, a person's own as well, the app draws a plain one from the theme's
+  colours. It is never inherited, and `custom` keeps its source's.
 - **Reserved:** `sounds` and `editor` are accepted and not read. A key is
   defined, additively, by the first reader that reads it.
 - Any other key or role is ignored, a value of the wrong type is dropped and an
@@ -615,8 +629,7 @@ itself where its look needs them. An `_ink` for a fill role that lacks one
 comes when a surface first paints text on it.
 
 **The seeds.** The shipped themes are the three seed packages of §1.3
-(`moy`, the default, `blocks` and `contrast`) and Moy Home's two looks
-(`window` and `printed`), `native/moy_ui/themes/*.json` in format 2, each with its modes' tables, embedded in every image by
+(`moy`, the default, `blocks` and `contrast`), `window` and `printed`, `native/moy_ui/themes/*.json` in format 2, each with its modes' tables, embedded in every image by
 `tools/gen_os_table.py`; `native/moy_ui/moy_theme.c` loads them and
 `runtime/shell/chrome.py`'s `theme_colors(name, variant)` is its Python face.
 `runtime/shell/appearance.py`'s `set_theme` installs a set and writes it into
@@ -628,15 +641,6 @@ package provides (a seed `docs/history/look_2026-10.md` step 27 deleted: `night`
 `outline`) reads as absent and resolves to the default in its default mode,
 and a stored `skin` is not read at all. The skin axis is gone: its rows, its
 verbs in the app ABI and its persisted setting.
-
-**A look an app wears.** `set_theme("looks/window.json", variant)` dresses the
-console in a theme.json of the app's own (`runtime/shell/worn_look.py`) while
-the app shows and over whatever is opened from it, until the desk or the home
-is back: a page opened from Moy Home stands in Home's look. Where the file
-names a built-in theme, the console's own copy is worn. The person's theme is
-never written by it. The Appearance page stands in the person's own theme, and
-what a page changes meanwhile (a wallpaper from Paint) changes that one;
-`Appearance.chosen()` names it.
 
 ### 3.2 Metrics
 

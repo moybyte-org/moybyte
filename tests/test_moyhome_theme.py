@@ -1,19 +1,15 @@
-"""Moy Home's looks (tests/fixtures/apps/moyhome.moy, printed.json and window.json): the page that
-shows both as small pictures of this home, what it keeps, the night by the
-hour, and a console that lets no app wear one."""
+"""Moy Home in the console's theme (tests/fixtures/apps/moyhome.moy): its margins and the scene
+behind its clock are the theme's, and every key is a finger high at each size of glass."""
 
+import json
 import time
 from pathlib import Path
 
 import pytest
 
-from runtime import app_perms
-from runtime.toolkit import ui_draw
-from test_moyhome_pages import ARRANGE, GEAR, H_, LOOK, Hand, _title
+from test_moyhome_pages import ARRANGE, GEAR, H_, Hand, _title
 
-PRINTED, WINDOW = (330, 400), (950, 400)
-DAY, NIGHT, HOUR, DONE = (222, H_ - 60), (305, H_ - 60), (408, H_ - 60), (1126, H_ - 60)
-
+DONE = 1180, H_ - 40
 
 @pytest.fixture
 def hand(tmp_path):
@@ -24,10 +20,6 @@ def hand(tmp_path):
     yield a
     a.ws.spine.exit()
     a.home.close()
-
-
-def worn(hand):
-    return hand.ws.look.theme_name, hand.ws.look.theme_variant
 
 
 def until(hand, true, most=5.0):
@@ -41,107 +33,44 @@ def until(hand, true, most=5.0):
     return True
 
 
-def test_a_look_is_picked_from_its_picture_and_kept(hand):
-    assert worn(hand) == ("window", "light")
-    hand.tap(*GEAR)
-    hand.tap(*LOOK)
-    hand.tap(*PRINTED)
-    assert worn(hand) == ("printed", "light") and hand.value("(prefs.get('look'))") == "printed"
-    hand.tap(*NIGHT)
-    assert worn(hand) == ("printed", "dark") and hand.value("(prefs.get('light'))") == "night"
-    hand.tap(*WINDOW)
-    hand.tap(*DONE)
-    assert worn(hand) == ("window", "dark") and hand.where()[:2] == ("home", 0)
-    assert hand.ws.system.get("theme") not in ("window", "printed")
-    hand.ws.spine.exit_to_caller()
-    hand.frames(3)
-    assert worn(hand)[0] == "moy"
-    hand.ws.home.launch_named("Moy Home")
-    hand.frames(12)
-    assert worn(hand) == ("window", "dark")
-
-
-def test_by_the_hour_night_comes_by_itself(hand):
-    hand.tap(*GEAR)
-    hand.tap(*LOOK)
-    hand.tap(*HOUR)
-    hand.tap(*DONE)
-    assert worn(hand) == ("window", "light")
-    for hour, variant in ((19.9, "light"), (20.1, "dark"), (30.9, "dark"), (31.1, "light")):
-        hand.lua("NOW = NOON + %d" % ((hour - 12) * 3600))
-        if variant == "light":
-            hand.lua("TICKS = 0; local b = moybyte.clock; moybyte.clock = function(z) if z then TICKS = TICKS + 1 end return b(z) end")
-            assert until(hand, lambda: int(hand.value("TICKS")) > 6)
-        assert until(hand, lambda: worn(hand) == ("window", variant)), hour
-
-
-def test_the_small_pictures_show_the_home_as_it_is_now(hand):
+def _reads(hand, scene=True):
+    """Whether Home's clock reads on what it stands on, a scene or the page's bare ground."""
     import look_shots
-    hand.tap(*GEAR)
-    hand.tap(*LOOK)
-    hand.frames(30)
     hand.ws.pointer.visible = False
-
-    def shot():
-        hand.ws.mark_dirty()
-        hand.frames(2)
-        return look_shots._image(hand.ws).crop((0, 120, 1280, 620)).tobytes()
-    seen = [shot()]
-
-    def still():
-        hand.frames(8)
-        seen.append(shot())
-        return seen[-1] == seen[-2]
-    assert until(hand, still, 20.0)
-    a = seen[-1]
-    hand.lua("NOW = NOW + 60")
-    assert until(hand, lambda: shot() != a)
+    hand.ws.mark_dirty()
+    hand.frames(3)
+    im = look_shots._image(hand.ws).convert("RGB")
+    words = im.crop((40, 200, 440, 330)).convert("L").getdata()
+    ground = set(im.crop((1180, 365, 1280, 425)).getdata())
+    return max(words) - min(words) > 120 and (len(ground) > 3) is scene
 
 
-@pytest.mark.parametrize("size", ["1024x600", "1280x800", "800x1280"])
-def test_no_line_of_a_small_picture_is_lost(tmp_path, size):
-    """The rules of the printed page, and the dashes round a room that is offline: a pixel wide at least."""
-    import look_shots
-    w, h = map(int, size.split("x"))
-    a = Hand(tmp_path, theme="window:light", size=size)
+@pytest.mark.parametrize("name", ["moy", "blocks", "contrast", "window", "printed"])
+def test_home_stands_in_the_console_s_theme_and_its_words_read(hand, name):
+    for variant in ("light", "dark"):
+        hand.ws.look.set_theme(name, variant=variant)
+        edge = "20" if name != "printed" else "10"
+        assert until(hand, lambda: hand.value("EDGE") == edge and _reads(hand, name != "printed")), variant
+        assert hand.where()[:2] == ("home", 0)
+    assert hand.ws.look.theme_name == name
+
+
+def test_a_theme_that_comes_while_a_page_is_open_reaches_the_page_under_it(hand):
+    hand.tap(*GEAR)
+    hand.ws.look.set_theme("printed", variant="light")
+    assert until(hand, lambda: hand.value("EDGE") == "10")
+    assert _title() == "Moy Home" and hand.where()[:2] == ("home", 1)
+    hand.tap(*ARRANGE)
+    assert _title() == "Arrange"
+    hand.tap(*DONE)
+    assert hand.where()[:2] == ("home", 0) and until(hand, lambda: _reads(hand, False))
+
+
+def test_a_theme_of_one_s_own_has_a_scene_in_its_colours(tmp_path):
+    a = Hand(tmp_path, theme="night:dark")
     try:
-        assert until(a, lambda: a.value("setup_now()").startswith("ok"))
-        a.tap(w - 48, 106)
-        a.tap(300, 230)
-        assert _title() == "Look"
-        a.frames(20)
-        a.ws.pointer.visible = False
-
-        def lines():
-            """The rows and the columns that a line begins on: the printed page's rules, the dashes' sides."""
-            a.ws.mark_dirty()
-            a.frames(2)
-            px = look_shots._image(a.ws).convert("L").load()
-            dark = [y for y in range(150, h - 120) if all(px[x, y] < 90 for x in range(60, w // 2 - 60))]
-            rows = [y for y in dark if y - 1 not in dark]
-            return rows, [x for x in range(w // 2, w // 2 + 60)
-                          if rows and 6 < sum(px[x, y] < 130 for y in range(rows[-1], h - 150))]
-        # one rule under the bar and one under the clock; what is offline comes with the house's answers
-        assert until(a, lambda: len(lines()[0]) >= 2 and lines()[1]), lines()
-    finally:
-        a.ws.spine.exit()
-        a.home.close()
-
-
-def test_a_console_that_lets_it_wear_none_offers_none(tmp_path):
-    a = Hand(tmp_path)
-    try:
-        app = app_perms.app_id(a.ws.run.project.cart)
-        a.ws.spine.exit_to_caller()
-        a.frames(3)
-        a.ws.consent.record(app, ["http", "prefs", "launch"])
-        a.ws.home.launch_named("Moy Home")
-        a.frames(12)
-        assert worn(a) == ("moy", "light")
-        a.tap(*GEAR)
-        a.tap(*LOOK)                    # Night stands there
-        assert ui_draw.page_title(ui_draw.RUN_UI) != "Look" and a.where()[:2] == ("home", 1)
-        assert ARRANGE[1] < LOOK[1]
+        assert set(json.loads(a.value("theme.home()"))) == {"colors"}
+        assert until(a, lambda: _reads(a))
     finally:
         a.ws.spine.exit()
         a.home.close()
@@ -161,7 +90,7 @@ def test_its_cover_is_its_icon_as_the_console_covers_its_own_apps():
 
 
 class Small(Hand):
-    """Moy Home at text size 1 in the window look, whose keys are white or red on the page's sand."""
+    """Moy Home at text size 1 in the theme Window, whose keys are white or red on the page's sand."""
 
     def __init__(self, tmp_path, size):
         super().__init__(tmp_path, size=size, theme="window:light", font_scale=1)
@@ -271,7 +200,7 @@ def test_arranging_is_a_finger_high_at_text_size_1(small):
 def test_the_setup_is_a_finger_high_at_text_size_1(small):
     small.tap(small.w - 32, small.top + 34)
     small.frames(30)
-    small.at(.5, 284)
+    small.at(.5, 213)
     assert _title() == "Moy Home"
     print(small.keys(.1), small.keys(1 - 34 / small.w))
     connect, *others = small.keys(.1)[-3:]              # and the phone, and another token
@@ -290,7 +219,7 @@ def test_the_setup_is_a_finger_high_at_text_size_1(small):
 
 
 def test_a_window_made_large_as_the_app_opens_has_the_large_page(tmp_path):
-    """The look it wears as it opens has the desk make its window again, at the size it had."""
+    """The window made large as the app opens."""
     import try_moyhome
     from runtime import host_app
     ws, home = try_moyhome.console("800x1280", theme="window:light", font_scale=1, save_dir=str(tmp_path), desk=True)
@@ -324,7 +253,7 @@ def test_the_pages_are_built_again_for_a_larger_window(tmp_path):
         assert int(a.value("select(3, content_rect())")) >= 800
         im = Small.glass(a)
         w, h = im.size
-        # Home's own keys stand over the foot, and the page's ground is the look's sand
+        # Home's own keys stand over the foot, and the page's ground is the theme's sand
         assert max(abs(p - q) for p, q in zip(im.getpixel((4, h - 4)), SAND)) <= 5
         ask = [y for y in range(h * 3 // 4, h) if im.getpixel((100, y))[0] > 180 > 120 > im.getpixel((100, y))[1]]
         assert len(ask) >= 35

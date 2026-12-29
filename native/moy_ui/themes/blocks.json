@@ -87,5 +87,14 @@
                { "k": "circle", "at": [889, 900, 350], "p": "#ff8a6b" },
                { "k": "circle", "at": [20, 1000, 283], "p": "#7be0b4" }]
     }
-  }
+  },
+  "home": {"scene":{"size":[800,600],"palettes":{
+    "day":{"unlit":"#7a5cc8","sky":"#ddd0ff","horizon":"#fff3dc","ground":"#fff3dc","star":"#ffffff","sun":"#ffd23f","cloud":"#ffffff","cloud_foot":"#f3ecff","fall":"#8f7ad0","far":"#cbbcf5","coral":"#ff6b4a","corald":"#e2543a","lilac":"#9a78f5","lilacd":"#7f5fe0","yellow":"#ffd23f","yellowd":"#eab722","mint":"#58c98b","mintd":"#3fae72","slab":"#8fdcae","slabd":"#6fc794","pane":"#fff3dc","door":"#1a1530"},
+    "dusk":{"sky":"#cdb8f5","horizon":"#ffdcae","sun":"#ff9d4a","pane":"#fff0a8"},
+    "grey":{"sky":"#c9c4d8","horizon":"#ece6dc","cloud":"#e4e0ea","cloud_foot":"#d6d1e0"}},
+    "layers":[
+    {"stand":"wide","shapes":[["far","rrect",380,520,80,90,10],["far","rrect",450,470,80,140,10],["far","rrect",700,440,120,170,10]]},
+    {"stand":"left","shapes":[["coral","rrect",21.2,513,18.6,10,3],["coral","rrect",50.2,513,18.6,10,3],["coral","rrect",16,520,58,44,6],["corald","rrect",16,555,58,9,4],["yellow","rrect",87.2,513,18.6,10,3],["yellow","rrect",116.2,513,18.6,10,3],["yellow","rrect",82,520,58,44,6],["yellowd","rrect",82,555,58,9,4]]},
+    {"stand":"right","shapes":[["mint","rrect",475.6,513,19.8,10,3],["mint","rrect",506.6,513,19.8,10,3],["mint","rrect",470,520,62,44,6],["mintd","rrect",470,555,62,9,4],["lilac","rrect",546.7,469,23.7,10,3],["lilac","rrect",583.7,469,23.7,10,3],["lilac","rrect",540,476,74,44,6],["lilacd","rrect",540,511,74,9,4],["coral","rrect",546.7,513,23.7,10,3],["coral","rrect",583.7,513,23.7,10,3],["coral","rrect",540,520,74,44,6],["corald","rrect",540,555,74,9,4],["yellow","rrect",622.7,469,23.7,10,3],["yellow","rrect",659.7,469,23.7,10,3],["yellow","rrect",616,476,74,44,6],["yellowd","rrect",616,511,74,9,4],["lilac","rrect",622.7,513,23.7,10,3],["lilac","rrect",659.7,513,23.7,10,3],["lilac","rrect",616,520,74,44,6],["lilacd","rrect",616,555,74,9,4],["coral","rrect",711.6,513,19.8,10,3],["coral","rrect",742.6,513,19.8,10,3],["coral","rrect",706,520,62,44,6],["corald","rrect",706,555,62,9,4],["coral","poly",534,470,615,408,696,470],["corald","rrect",534,462,162,9,3],["pane","rrect",560,486,34,24,3,{"room":1}],["pane","rrect",636,486,34,24,3,{"room":2}],["door","rrect",640,532,26,32,4]]},
+    {"stand":"wide","shapes":[["slab","rrect",-20,560,840,60,0],["slab","rrect",10,554,28,10,3],["slab","rrect",60,554,28,10,3],["slab","rrect",110,554,28,10,3],["slab","rrect",160,554,28,10,3],["slab","rrect",210,554,28,10,3],["slab","rrect",260,554,28,10,3],["slab","rrect",310,554,28,10,3],["slab","rrect",360,554,28,10,3],["slab","rrect",410,554,28,10,3],["slab","rrect",460,554,28,10,3],["slab","rrect",510,554,28,10,3],["slab","rrect",560,554,28,10,3],["slab","rrect",610,554,28,10,3],["slab","rrect",660,554,28,10,3],["slab","rrect",710,554,28,10,3],["slab","rrect",760,554,28,10,3],[["slab","slabd"],"rrect",-20,566,840,60,0]]}]}}
 }

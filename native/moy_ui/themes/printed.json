@@ -68,5 +68,6 @@
       "picture_dim": 0.4,
       "buttons": {"primary": {"fill": "#8f3527", "ink": "#d8c9ac", "border": [0, "#d8c9ac"]}, "normal": {"fill": "#101010", "ink": "#c3b498", "border": [1, "#5c5446"]}, "tonal": {"fill": "#101010", "ink": "#c3b498", "border": [3, "#8f3527"]}}
     }
-  }
+  },
+  "home": {"here":"name","chip":true,"loud":true,"edge":10,"gap":20,"pad":0,"keys":5}
 }

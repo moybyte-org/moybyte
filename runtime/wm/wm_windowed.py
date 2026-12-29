@@ -1666,21 +1666,6 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         return self.windows[key].lent, (p.player if p is not None else
                                         self.ws.run.player if key == "desktop" else None)
 
-    def front_kind(self):
-        if self.mode != "desktop":
-            return FullscreenStackWM.front_kind(self)
-        for key in reversed(self.z_order):
-            win = self.windows.get(key)
-            if win is not None and not win.minimized:
-                return win.kind
-        return None
-
-    def shows_from(self, pid):
-        if self.mode != "desktop":
-            return FullscreenStackWM.shows_from(self, pid)
-        lent, pl = self._cover()
-        return lent == pid or pl is not None and pl.pid == pid
-
     def _opens_full(self, kind):
         """Whether a window of `kind` opens full screen: over an app that
         lends it the glass (`_lends`), else as it was last left on this

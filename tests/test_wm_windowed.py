@@ -5654,3 +5654,42 @@ def test_a_window_the_glass_does_not_show_keeps_no_frame_going(tmp_path):
     lay.engine.owes = True
     assert not wm.glass_shows("appearance")
     assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)
+
+
+def _in_another_theme(tmp_path):
+    """A desk with a program's window and Files over it, and `other(name)`,
+    which sets a theme of other letters: every window is made again."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items) if it.get("path"))
+    ws.home.launch_selected()
+    drv.frame(1 / 30)
+    ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+
+    def other(name):
+        was = ws.wm.windows["desktop"]
+        ws.look.set_theme(name, variant="light")
+        for _ in range(3):
+            drv.frame(1 / 30)
+        assert ws.wm.windows["desktop"] is not was
+    return ws, other
+
+
+def test_a_minimised_window_stays_minimised_through_a_change_of_theme(tmp_path):
+    ws, other = _in_another_theme(tmp_path)
+    ws.wm.minimize(ws.wm.windows["desktop"], True)
+    for name in ("window", "blocks"):
+        other(name)
+        assert ws.wm.windows["desktop"].minimized and not ws.wm.windows["files"].minimized
+
+
+def test_the_windows_keep_their_order_and_the_focus_through_a_change_of_theme(tmp_path):
+    ws, other = _in_another_theme(tmp_path)
+    wm = ws.wm
+    wm.move_focus("desktop")                        # the first one opened, in front again
+    order = list(wm.z_order)
+    assert order[-1] == "desktop"
+    for name in ("window", "blocks"):
+        other(name)
+        assert (wm.z_order, wm.focus_key) == (order, "desktop")

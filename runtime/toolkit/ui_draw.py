@@ -332,6 +332,12 @@ def theme_custom(source, accent, tint):
     return _C.theme_custom(source, accent, tint)
 
 
+def theme_home_json(source):
+    """The `home` object of `source` (a seed's name or a theme.json's bytes)
+    as its text, or None (docs/theme_and_shell_2026-11.md §2)."""
+    return _C.theme_home_json(source)
+
+
 def theme_accents():
     """((name, A, deep), ...): the sixteen accents, style.json's."""
     return _C.theme_accents()

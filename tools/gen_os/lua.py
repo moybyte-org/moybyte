@@ -2,7 +2,7 @@
 
 
 from . import TableError
-from .table import cap_packed, door_rows, ident, params, py_twin, role_of, upper, verb_of
+from .table import FLOOR_ROLE, cap_packed, door_rows, ident, params, py_twin, role_of, upper, verb_of
 from .cproto import HEAD
 
 # What a Lua name answers (native/os_calls.json's lua_ret), each an LR_* the
@@ -71,7 +71,7 @@ def check_lua(src):
 def lua_names(src):
     """[(role, table or None, name, C function, row, read)] of the names a Lua
     run's role binding holds, in the source's order; `read` where the row is
-    a read under the seqlock, held where the run's grant holds its role. A
+    a read every app is given, held where the run's grant holds its role. A
     moybyte row served in C is a function of the run's `moybyte` table."""
     out = []
     for r in door_rows(src):
@@ -81,7 +81,7 @@ def lua_names(src):
         for n in r.get("lua") or ():
             tbl, _, fn = n.rpartition(".")
             out.append((role, tbl or None, fn, "l_" + ident(n), r["name"],
-                        r.get("how") == "seq"))
+                        r.get("how") == "seq" or r.get("grant") == FLOOR_ROLE))
     return out
 
 

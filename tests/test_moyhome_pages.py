@@ -20,7 +20,7 @@ FOOT = H_ - 56                      # a page's own keys
 BAR = 106                           # the three places' bar
 APPS, HOUSE, GEAR = (120, BAR), (1105, BAR), (1232, BAR)
 ASK, PAINT, ART = (260, H_ - 67), (700, H_ - 67), (1080, H_ - 67)
-ARRANGE, LOOK, NIGHT, SETUP = (300, 158), (300, 230), (300, 304), (300, 376)      # behind the gear
+ARRANGE, NIGHT, SETUP = (300, 158), (300, 230), (300, 304)      # behind the gear
 
 
 class Hand(App):
@@ -238,8 +238,6 @@ def test_the_setup_asks_nobody_by_itself_and_opens_again(tmp_path):
     try:
         _set_up(a)
         assert a.value("(function() local v = prefs.get('talker'); return v end)()") == "false"
-        assert _title() == "Look" and a.ws.look.theme_name == "window"       # one to begin with
-        a.tap(1126, H_ - 60)
         assert a.where()[:2] == ("home", 0)
         a.tap(*GEAR)
         a.tap(*SETUP)
@@ -295,7 +293,6 @@ def test_the_token_is_in_no_log_no_file_and_no_backup(tmp_path, capfd):
     a.home.token = token = "tok3nThatNobodyReads"
     try:
         _set_up(a)
-        a.tap(1126, H_ - 60)
         a.tap(*GEAR)
         a.tap(*SETUP)                       # and its page again
         a.ws.spine.exit_to_caller()

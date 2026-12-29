@@ -605,6 +605,7 @@ LUA = {
     'prefs.set': ('prefs',),
     'set_theme': ('appearance',),
     'theme.gen': (),
+    'theme.home': (),
     'theme.light': (),
     'theme.name': (),
     'theme.token': (),

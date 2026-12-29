@@ -141,7 +141,6 @@ def test_a_person_signs_in_with_their_phone(a):
     a.press("leave")
     _until(a, lambda: _title() == "Your home")
     _make_home(a)
-    a.tap(1126, H_ - 60)                    # the look it begins with
     _until(a, lambda: a.says().startswith("ok"))
     assert a.where()[0] == "home" and a.home.lines[-1:]
     assert a.says().endswith("signed") and not _kept(a)
@@ -164,7 +163,6 @@ def _home_by_phone(a):
     a.press("leave")
     _until(a, lambda: _title() == "Your home")
     _make_home(a)
-    a.tap(1126, H_ - 60)
     _until(a, lambda: a.says().startswith("ok") and a.home.lines)
 
 
@@ -221,7 +219,6 @@ def test_an_administrators_token_is_refused_once_the_home_can_be_asked(a):
     a.by_token()
     _until(a, lambda: _title() == "Your home", 40)
     _make_home(a)
-    a.tap(1126, H_ - 60)
     _until(a, lambda: a.says().startswith("ok"), 30)
     a.frames(60)
     assert _title() == "Home" and _kept(a)

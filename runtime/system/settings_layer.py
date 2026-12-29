@@ -1501,7 +1501,7 @@ class SettingsLayer(Layer):
         return v[:1].upper() + v[1:]
 
     def _theme_title(self):
-        name, variant = self.ws.look.chosen()
+        name, variant = self.ws.look.theme_name, self.ws.look.theme_variant
         title = _capital(name.replace("_", " ").replace("-", " "))
         return title + (" Day" if variant == "light" else " Night")
 

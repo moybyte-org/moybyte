@@ -97,6 +97,7 @@
     {"name": "theme.light", "server": "c", "grant": "floor", "in": [], "ret": "int", "how": "seq", "wasm": true, "lua": ["theme.light"], "example": [], "lua_ret": "bool"},
     {"name": "theme.name", "server": "c", "grant": "floor", "in": ["name:out"], "ret": "len", "how": "seq", "wasm": true, "lua": ["theme.name"], "example": []},
     {"name": "theme.variant", "server": "c", "grant": "floor", "in": ["variant:out"], "ret": "len", "how": "seq", "wasm": true, "lua": ["theme.variant"], "example": []},
+    {"name": "theme.home", "server": "shell", "grant": "floor", "in": ["home:out"], "ret": "len", "how": "hop", "door": true, "lua": ["theme.home"], "lua_in": {"home": 8192}, "example": []},
     {"name": "theme.set", "server": "shell", "in": ["name:str", "variant:str?"], "ret": "int", "how": "hop", "wasm": true, "door": true, "lua": ["set_theme"], "py": ["set_theme"], "example": ["moy", "dark"], "lua_ret": "nil"},
     {"name": "theme.set_variant", "server": "shell", "in": ["variant:str"], "ret": "int", "how": "hop", "wasm": true, "door": true, "example": ["light"]},
     {"name": "theme.change", "server": "shell"},

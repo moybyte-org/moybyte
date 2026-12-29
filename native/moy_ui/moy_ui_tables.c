@@ -756,6 +756,7 @@ const uint16_t moy_theme_lum[64] = {
 const char *const moy_theme_reserved[MOY_THEME_RESERVED] = {
     "images",
     "wallpapers",
+    "home",
     "sounds",
     "editor",
 };
@@ -1004,7 +1005,16 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "               { \"k\": \"circle\", \"at\": [889, 900, 350], \"p\": \"#ff8a6b\" },\012"
     "               { \"k\": \"circle\", \"at\": [20, 1000, 283], \"p\": \"#7be0b4\" }]\012"
     "    }\012"
-    "  }\012"
+    "  },\012"
+    "  \"home\": {\"scene\":{\"size\":[800,600],\"palettes\":{\012"
+    "    \"day\":{\"unlit\":\"#7a5cc8\",\"sky\":\"#ddd0ff\",\"horizon\":\"#fff3dc\",\"ground\":\"#fff3dc\",\"star\":\"#ffffff\",\"sun\":\"#ffd23f\",\"cloud\":\"#ffffff\",\"cloud_foot\":\"#f3ecff\",\"fall\":\"#8f7ad0\",\"far\":\"#cbbcf5\",\"coral\":\"#ff6b4a\",\"corald\":\"#e2543a\",\"lilac\":\"#9a78f5\",\"lilacd\":\"#7f5fe0\",\"yellow\":\"#ffd23f\",\"yellowd\":\"#eab722\",\"mint\":\"#58c98b\",\"mintd\":\"#3fae72\",\"slab\":\"#8fdcae\",\"slabd\":\"#6fc794\",\"pane\":\"#fff3dc\",\"door\":\"#1a1530\"},\012"
+    "    \"dusk\":{\"sky\":\"#cdb8f5\",\"horizon\":\"#ffdcae\",\"sun\":\"#ff9d4a\",\"pane\":\"#fff0a8\"},\012"
+    "    \"grey\":{\"sky\":\"#c9c4d8\",\"horizon\":\"#ece6dc\",\"cloud\":\"#e4e0ea\",\"cloud_foot\":\"#d6d1e0\"}},\012"
+    "    \"layers\":[\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[\"far\",\"rrect\",380,520,80,90,10],[\"far\",\"rrect\",450,470,80,140,10],[\"far\",\"rrect\",700,440,120,170,10]]},\012"
+    "    {\"stand\":\"left\",\"shapes\":[[\"coral\",\"rrect\",21.2,513,18.6,10,3],[\"coral\",\"rrect\",50.2,513,18.6,10,3],[\"coral\",\"rrect\",16,520,58,44,6],[\"corald\",\"rrect\",16,555,58,9,4],[\"yellow\",\"rrect\",87.2,513,18.6,10,3],[\"yellow\",\"rrect\",116.2,513,18.6,10,3],[\"yellow\",\"rrect\",82,520,58,44,6],[\"yellowd\",\"rrect\",82,555,58,9,4]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[\"mint\",\"rrect\",475.6,513,19.8,10,3],[\"mint\",\"rrect\",506.6,513,19.8,10,3],[\"mint\",\"rrect\",470,520,62,44,6],[\"mintd\",\"rrect\",470,555,62,9,4],[\"lilac\",\"rrect\",546.7,469,23.7,10,3],[\"lilac\",\"rrect\",583.7,469,23.7,10,3],[\"lilac\",\"rrect\",540,476,74,44,6],[\"lilacd\",\"rrect\",540,511,74,9,4],[\"coral\",\"rrect\",546.7,513,23.7,10,3],[\"coral\",\"rrect\",583.7,513,23.7,10,3],[\"coral\",\"rrect\",540,520,74,44,6],[\"corald\",\"rrect\",540,555,74,9,4],[\"yellow\",\"rrect\",622.7,469,23.7,10,3],[\"yellow\",\"rrect\",659.7,469,23.7,10,3],[\"yellow\",\"rrect\",616,476,74,44,6],[\"yellowd\",\"rrect\",616,511,74,9,4],[\"lilac\",\"rrect\",622.7,513,23.7,10,3],[\"lilac\",\"rrect\",659.7,513,23.7,10,3],[\"lilac\",\"rrect\",616,520,74,44,6],[\"lilacd\",\"rrect\",616,555,74,9,4],[\"coral\",\"rrect\",711.6,513,19.8,10,3],[\"coral\",\"rrect\",742.6,513,19.8,10,3],[\"coral\",\"rrect\",706,520,62,44,6],[\"corald\",\"rrect\",706,555,62,9,4],[\"coral\",\"poly\",534,470,615,408,696,470],[\"corald\",\"rrect\",534,462,162,9,3],[\"pane\",\"rrect\",560,486,34,24,3,{\"room\":1}],[\"pane\",\"rrect\",636,486,34,24,3,{\"room\":2}],[\"door\",\"rrect\",640,532,26,32,4]]},\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[\"slab\",\"rrect\",-20,560,840,60,0],[\"slab\",\"rrect\",10,554,28,10,3],[\"slab\",\"rrect\",60,554,28,10,3],[\"slab\",\"rrect\",110,554,28,10,3],[\"slab\",\"rrect\",160,554,28,10,3],[\"slab\",\"rrect\",210,554,28,10,3],[\"slab\",\"rrect\",260,554,28,10,3],[\"slab\",\"rrect\",310,554,28,10,3],[\"slab\",\"rrect\",360,554,28,10,3],[\"slab\",\"rrect\",410,554,28,10,3],[\"slab\",\"rrect\",460,554,28,10,3],[\"slab\",\"rrect\",510,554,28,10,3],[\"slab\",\"rrect\",560,554,28,10,3],[\"slab\",\"rrect\",610,554,28,10,3],[\"slab\",\"rrect\",660,554,28,10,3],[\"slab\",\"rrect\",710,554,28,10,3],[\"slab\",\"rrect\",760,554,28,10,3],[[\"slab\",\"slabd\"],\"rrect\",-20,566,840,60,0]]}]}}\012"
     "}\012",
     // themes/contrast.json
     "{\012"
@@ -1115,7 +1125,14 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "      \"lcd_border\": [2, \"#000000\"],\012"
     "      \"keycap\": { \"border\": [1.25, \"#000000\"] }\012"
     "    }\012"
-    "  }\012"
+    "  },\012"
+    "  \"home\": {\"scene\":{\"size\":[800,600],\"palettes\":{\012"
+    "    \"day\":{\"unlit\":\"#ffffff\",\"sky\":\"#ffffff\",\"horizon\":\"#ffffff\",\"ground\":\"#ffffff\",\"star\":\"#000000\",\"sun\":\"#ffe600\",\"cloud\":\"#d6d6d6\",\"cloud_foot\":\"#c2c2c2\",\"fall\":\"#000000\",\"line\":\"#000000\",\"land\":\"#ffffff\",\"near\":\"#ffffff\",\"wall\":\"#ffffff\",\"roof\":\"#000000\",\"pane\":\"#ffe600\"},\012"
+    "    \"night\":{\"unlit\":\"#000000\",\"sky\":\"#000000\",\"horizon\":\"#000000\",\"ground\":\"#000000\",\"star\":\"#ffffff\",\"sun\":\"#ffe600\",\"cloud\":\"#3a3a3a\",\"cloud_foot\":\"#2a2a2a\",\"fall\":\"#ffffff\",\"line\":\"#ffffff\",\"land\":\"#000000\",\"near\":\"#000000\",\"wall\":\"#000000\",\"roof\":\"#ffffff\",\"pane\":\"#ffe600\"}},\012"
+    "    \"layers\":[\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[\"line\",\"wave\",0,560,180,552,360,540,520,486,660,440,800,470],[\"land\",\"wave\",0,565,180,557,360,545,520,491,660,445,800,475]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[\"line\",\"rrect\",560,420,96,76,0],[\"wall\",\"rrect\",565,425,86,76,0],[\"roof\",\"poly\",546,424,608,372,670,424],[\"line\",\"rrect\",577,440,26,26,0],[\"pane\",\"rrect\",581,444,18,18,0,{\"room\":1}],[\"line\",\"rrect\",614,440,26,60,0],[\"wall\",\"rrect\",618,444,18,60,0],[\"line\",\"rrect\",716,398,5,80,0],[\"line\",\"circle\",718,384,30],[\"wall\",\"circle\",718,384,25]]},\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[\"line\",\"wave\",0,584,220,580,430,560,580,516,700,506,800,520],[\"near\",\"wave\",0,589,220,585,430,565,580,521,700,511,800,525]]}]}}\012"
     "}\012",
     // themes/window.json
     "{\012"
@@ -1189,7 +1206,22 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "      \"win\": {\"body\": \"#101418\"}, \"shadow\": null, \"picture_dim\": 0.2,\012"
     "      \"buttons\": {\"primary\": {\"fill\": \"#a05038\", \"ink\": \"#efe0ca\", \"border\": [0, \"#efe0ca\"]}, \"normal\": {\"fill\": \"#1c2028\", \"ink\": \"#cdbfa9\", \"border\": [0, \"#cdbfa9\"]}, \"tonal\": {\"fill\": \"#a05038\", \"ink\": \"#efe0ca\", \"border\": [0, \"#efe0ca\"]}}\012"
     "    }\012"
-    "  }\012"
+    "  },\012"
+    "  \"home\": {\"shares\":{\"clock\":18,\"weather\":21},\"scene\":{\"size\":[800,600],\"palettes\":{\012"
+    "    \"day\":{\"unlit\":\"#52768a\",\"sky\":\"#a4c4d2\",\"horizon\":\"#dbe7e2\",\"ground\":\"#efe8dc\",\"star\":\"#ffffff\",\"sun\":\"#f4ca8a\",\"cloud\":\"#f6f0e4\",\"cloud_foot\":\"#efe9dd\",\"fall\":\"#f4f8f8\",\"hill1\":\"#a3c2b4\",\"hill1b\":\"#8fb3a3\",\"hill2\":\"#86ab98\",\"hill2b\":\"#76a08a\",\"field\":\"#b3bf83\",\"fieldb\":\"#98a865\",\"near\":\"#a9b670\",\"nearb\":\"#8b9d58\",\"fold\":\"#93a45e\",\"bush\":\"#5c8168\",\"bushd\":\"#3f6652\",\"tree\":\"#3b6152\",\"treed\":\"#2f5044\",\"trunk\":\"#5b4b3a\",\"wall\":\"#fbe6cc\",\"wallside\":\"#f0c8a4\",\"roof\":\"#cb6241\",\"roofd\":\"#b04f33\",\"terrace\":\"#e2a27a\",\"window\":\"#52768a\",\"pane\":\"#83a7b5\",\"door\":\"#b5603f\"},\012"
+    "    \"dusk\":{\"sky\":\"#9db4cc\",\"horizon\":\"#f3cfa9\",\"sun\":\"#f2a765\",\"cloud\":\"#f7dcc4\",\"cloud_foot\":\"#f0cbb0\",\"hill1\":\"#b5b3ab\",\"hill2\":\"#8ea394\",\"field\":\"#b9b27a\",\"near\":\"#a8a467\",\"window\":\"#f4c274\",\"pane\":\"#f4c274\"},\012"
+    "    \"night\":{\"unlit\":\"#262b36\",\"sky\":\"#0c1526\",\"horizon\":\"#223658\",\"ground\":\"#101418\",\"star\":\"#c8d4e8\",\"sun\":\"#ecc991\",\"cloud\":\"#2b3f66\",\"cloud_foot\":\"#25385c\",\"fall\":\"#8fa3c0\",\"hill1\":\"#1e2f49\",\"hill1b\":\"#1a2a40\",\"hill2\":\"#1a2a3e\",\"hill2b\":\"#172636\",\"field\":\"#1b2e38\",\"fieldb\":\"#16262e\",\"near\":\"#182a32\",\"nearb\":\"#122027\",\"fold\":\"#132229\",\"bush\":\"#122229\",\"bushd\":\"#0e1b21\",\"tree\":\"#0f1d25\",\"treed\":\"#0b161c\",\"trunk\":\"#0c1418\",\"wall\":\"#4c515c\",\"wallside\":\"#3a3f4a\",\"roof\":\"#23262e\",\"roofd\":\"#1b1e25\",\"terrace\":\"#33333a\",\"window\":\"#f0a35c\",\"pane\":\"#ffc37d\",\"door\":\"#1d2027\"},\012"
+    "    \"dusk_dark\":{\"unlit\":\"#2a2f3b\",\"sky\":\"#1b2a48\",\"horizon\":\"#5a5272\",\"cloud\":\"#45507a\",\"cloud_foot\":\"#3d4569\",\"hill1\":\"#31405c\",\"hill2\":\"#263850\",\"field\":\"#273e48\",\"near\":\"#20353e\"},\012"
+    "    \"grey\":{\"sky\":\"#aeb9bd\",\"horizon\":\"#d3d8d6\",\"cloud\":\"#dfe0dc\",\"cloud_foot\":\"#cfd1ce\",\"hill1\":\"#a3b3ae\",\"hill2\":\"#8aa096\",\"sun\":\"#e6dcc4\"}},\012"
+    "    \"layers\":[\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[[\"hill1\",\"hill1b\"],\"wave\",0,474,140,450,270,462,420,505,560,520],[[\"hill2\",\"hill2b\"],\"wave\",200,520,300,480,430,447,560,468,700,505,800,512]]},\012"
+    "    {\"stand\":\"left\",\"shapes\":[[\"trunk\",\"rrect\",237.4,528,3.2,14,1],[\"treed\",\"ellipse\",239,512.0,6,22.0],[\"tree\",\"ellipse\",237.7,513.0,4.3,19.0],[\"trunk\",\"rrect\",254.4,532,3.2,14,1],[\"treed\",\"ellipse\",256,520.0,5,18.0],[\"tree\",\"ellipse\",254.9,521.0,3.6,15.0],[[\"bush\",\"bushd\"],\"circle\",160,528,12],[[\"bush\",\"bushd\"],\"circle\",182,526,15],[[\"bush\",\"bushd\"],\"circle\",206,530,14],[[\"bush\",\"bushd\"],\"circle\",232,532,16],[[\"bush\",\"bushd\"],\"circle\",254,538,13],[[\"bush\",\"bushd\"],\"circle\",274,543,9]]},\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[[\"field\",\"fieldb\"],\"wave\",0,513,110,516,240,540,360,566,480,596,620,606]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[\"trunk\",\"rrect\",489.4,482,3.2,14,1],[\"treed\",\"ellipse\",491,455.0,9,33.0],[\"tree\",\"ellipse\",489.0,456.0,6.5,30.0],[\"trunk\",\"rrect\",511.4,480,3.2,14,1],[\"treed\",\"ellipse\",513,441.0,11,45.0],[\"tree\",\"ellipse\",510.6,442.0,7.9,42.0],[[\"bush\",\"bushd\"],\"circle\",452,494,15],[[\"bush\",\"bushd\"],\"circle\",478,488,16],[[\"bush\",\"bushd\"],\"circle\",700,470,22],[[\"bush\",\"bushd\"],\"circle\",728,452,27],[[\"bush\",\"bushd\"],\"circle\",760,440,34],[[\"bush\",\"bushd\"],\"circle\",794,432,36],[[\"bush\",\"bushd\"],\"circle\",828,440,34],[[\"bush\",\"bushd\"],\"circle\",744,478,24],[[\"bush\",\"bushd\"],\"circle\",786,474,30],[\"trunk\",\"rrect\",719.4,456,3.2,14,1],[\"treed\",\"ellipse\",721,410.0,16,52.0],[\"tree\",\"ellipse\",717.5,411.0,11.5,49.0]]},\012"
+    "    {\"stand\":\"wide\",\"shapes\":[[[\"near\",\"nearb\"],\"wave\",0,612,200,574,360,528,500,494,620,477,720,474,800,484],[\"fold\",\"wave\",250,620,420,583,560,560,660,561,740,585,800,612,{\"a\":0.6}]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[\"wall\",\"poly\",567,420,602,402,632,420,632,480,567,480],[\"wallside\",\"poly\",632,420,690,412,692,478,632,480],[\"roof\",\"poly\",560,418,602,394,690,400,700,420,634,424,604,404,566,424],[\"roofd\",\"poly\",690,400,700,420,634,424,632,418],[\"roof\",\"rrect\",651,393,13,17,1],[\"roofd\",\"rrect\",649,391,17,4,1],[\"wall\",\"rrect\",537,442,80,38,0],[\"wallside\",\"rrect\",537,442,80,5,0],[\"roof\",\"poly\",530,436,620,438,622,444,532,443],[\"terrace\",\"rrect\",513,473,60,14,1],[\"terrace\",\"rrect\",600,476,40,8,1],[\"door\",\"rrect\",631,454,12,26,1],[\"window\",\"rrect\",544,450,43,24,1,{\"room\":1}],[\"pane\",\"rrect\",545.5,451.5,12.3,10.1,0,{\"room\":1}],[\"pane\",\"rrect\",559.3,451.5,12.3,10.1,0,{\"room\":1}],[\"pane\",\"rrect\",573.2,451.5,12.3,10.1,0,{\"room\":1}],[\"window\",\"rrect\",586,421,22,16,1,{\"room\":2}],[\"pane\",\"rrect\",587.5,422.5,8.8,6.7,0,{\"room\":2}],[\"pane\",\"rrect\",597.8,422.5,8.8,6.7,0,{\"room\":2}],[\"window\",\"rrect\",671,432,9,14,1,{\"room\":3}],[\"pane\",\"rrect\",672.5,433.5,6.0,5.9,0,{\"room\":3}]]},\012"
+    "    {\"stand\":\"left\",\"shapes\":[[\"trunk\",\"rrect\",60.4,574,3.2,14,1],[\"treed\",\"ellipse\",62,522.0,17,58.0],[\"tree\",\"ellipse\",58.3,523.0,12.2,55.0],[\"trunk\",\"rrect\",102.4,578,3.2,14,1],[\"treed\",\"ellipse\",104,542.0,13,42.0],[\"tree\",\"ellipse\",101.1,543.0,9.4,39.0],[[\"bush\",\"bushd\"],\"circle\",-6,582,34],[[\"bush\",\"bushd\"],\"circle\",28,580,28],[[\"bush\",\"bushd\"],\"circle\",58,590,26],[[\"bush\",\"bushd\"],\"circle\",88,596,20]]},\012"
+    "    {\"stand\":\"right\",\"shapes\":[[[\"bush\",\"bushd\"],\"circle\",632,598,22],[[\"bush\",\"bushd\"],\"circle\",664,588,28],[[\"bush\",\"bushd\"],\"circle\",700,574,34],[[\"bush\",\"bushd\"],\"circle\",742,560,40],[[\"bush\",\"bushd\"],\"circle\",790,556,44],[[\"bush\",\"bushd\"],\"circle\",840,560,46]]}]}}\012"
     "}\012",
     // themes/printed.json
     "{\012"
@@ -1262,7 +1294,8 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "      \"picture_dim\": 0.4,\012"
     "      \"buttons\": {\"primary\": {\"fill\": \"#8f3527\", \"ink\": \"#d8c9ac\", \"border\": [0, \"#d8c9ac\"]}, \"normal\": {\"fill\": \"#101010\", \"ink\": \"#c3b498\", \"border\": [1, \"#5c5446\"]}, \"tonal\": {\"fill\": \"#101010\", \"ink\": \"#c3b498\", \"border\": [3, \"#8f3527\"]}}\012"
     "    }\012"
-    "  }\012"
+    "  },\012"
+    "  \"home\": {\"here\":\"name\",\"chip\":true,\"loud\":true,\"edge\":10,\"gap\":20,\"pad\":0,\"keys\":5}\012"
     "}\012",
 };
 
@@ -1274,7 +1307,7 @@ const int moy_theme_n_parts = MOY_THEME_PARTS;
 const int moy_theme_n_states = MOY_THEME_STATES;
 const int moy_theme_n_font_roles = MOY_THEME_FONT_ROLES;
 const int moy_theme_n_homes = MOY_THEME_HOMES;
-const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 5297, 6082, 4132, 4123};
+const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 8135, 7398, 9295, 4210};
 
 // themes/tiny5.fnt
 static const uint8_t font_0[682] = {

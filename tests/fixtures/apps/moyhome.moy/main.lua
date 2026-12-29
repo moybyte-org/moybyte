@@ -28,7 +28,6 @@ ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      wifi = "This console has no Wi-Fi. Trying again.",
                      refused = "Your home no longer takes this screen's token. Open Setup and sign in.",
                      out = "This screen isn't signed in to Home Assistant. Sign in again in Setup." })
-ui.labels("LIGHT", { day = "Day", night = "Night", hour = "By hour" })
 local STATE = {
     time = "", date = "", date_short = "", none = "",
     sky_now = "", sky_look = "", sky_today = "", sky_icon = "",
@@ -37,10 +36,8 @@ local STATE = {
     days = ui.model { key = "id", id = "", day = "", temps = "", line = "", icon = "" },
     picks = ui.model { key = "id", id = "", name = "" },
     room_k = "", room = "", song = "", singer = "", playing = false, volume = 0, cover = ui.IMAGE,
-    scene = ui.IMAGE,               -- a look's sky and hills (scene.lua), behind the clock
-    moving = true, painted = false, -- whether it moves, and whether the look has one
-    looks = ui.model { key = "id", id = "", name = "", says = "", pic = ui.IMAGE }, worn = "",
-    light = ui.enum("day", "night", "hour", { init = "hour" }),
+    scene = ui.IMAGE,               -- the theme's sky and hills (scene.lua), behind the clock
+    moving = true,                  -- whether it moves, where it can
     behind = "",                    -- a token that still works at the home, told once
     link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", "out", { init = "setup" }),
     roam = false,                   -- on one of the three places, nothing over it
@@ -144,48 +141,37 @@ local function show_room()
     s.picks:set(rows)
 end
 
--- The look the console wears for this page (NAME.json, a theme the console draws by), of
--- which the page itself reads its margins and its scene. Without the console's leave to wear one
--- the page has the console's own theme, and none to choose.
-local OWN = { { "printed", "Printed page", "Lines and big figures" }, { "window", "Window", "The weather outside" } }
-local LOOK, scene = { home = {} }, nil
-local files = {}                    -- the looks read so far
-local function look_of(name)
-    if not files[name] then
-        local text = read(name .. ".json")
-        local look = text and JSON.read(text)
-        if not look then return nil end
-        look.home, look.scenery = look.home or {}, Scene(look)
-        files[name] = look
-    end
-    return files[name]
-end
-local DAWN, DUSK = 7, 20                        -- the day, where the look goes by the hour
-local function is_dark()
-    if s.light ~= "hour" then return s.light == "night" end
-    local now = moybyte.clock(1)
-    local hour = now and now // 3600 % 24 or 12
-    return hour < DAWN or hour >= DUSK
-end
+-- What the console's theme says of this page, read again whenever the theme moves (`dress`): its
+-- margins and its scene, which is behind the clock, and its colours (docs/theme_and_shell_2026-11.md §2).
+local LOOK, scene = {}, nil
 local sky_look, scene_is = nil, ""
 local scene_step = nil              -- moves one thing in the scene that shows
-local worn_dark = false             -- its night colours
+local dark = false                  -- the theme's night
+local lights                        -- the lamps (rooms.lua)
 local head_w, head_h = 0, 0         -- what the scene stands on, in pixels
-local clear = {}                    -- which sides of it the words leave free
+local clear = {}                    -- which sides of it the words leave free, and the rooms that are lit
 function show_scene()
     if not scene or head_h == 0 then return end
-    local hour = sky_hour(worn_dark)
-    local is = table.concat({ head_w, head_h, hour, sky_look or "", tostring(worn_dark), tostring(clear.left), tostring(clear.right) }, " ")
+    local hour = sky_hour()
+    local lit = {}                  -- a room whose lamps have said nothing yet is as one without
+    for i, room in ipairs(have.rooms) do
+        local sum = #room.lamps > 0 and lights.sum(room.lamps)
+        if sum and sum.on + sum.dark > 0 then lit[i] = sum.on > 0 end
+    end
+    clear.lit, clear.clock = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6
+    local rooms = ""
+    for i = 1, dark and #have.rooms or 0 do rooms = rooms .. (lit[i] == nil and "-" or lit[i] and "1" or "0") end
+    local is = table.concat({ rooms, clear.clock, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
     if is == scene_is then return end
     scene_is = is
     local data
-    data, scene_step = scene:at(head_w, head_h, hour, sky_look, worn_dark, clear)
+    data, scene_step = scene:at(head_w, head_h, hour, sky_look, dark, clear)
     ui.pictures.put("scene", { data = data })
     s.scene = ui.image.own("scene")
 end
 
--- The hour in the sky: the clock's, but where the other light is chosen, its own middle.
-function sky_hour(dark)
+-- The hour in the sky: the clock's, but where the theme shows the other light, its own middle.
+function sky_hour()
     local now = moybyte.clock(1) or 43200
     local hour = (now // 600 % 144) / 6             -- the sky moves every ten minutes
     if dark and hour >= 8 and hour < 17.5 then return 23 end
@@ -225,7 +211,6 @@ end
 
 local the_room = nil                    -- whose page is open, its place in have.rooms
 local WHITES = { warm = 2700, mid = 4000, cool = 5500 }
-local lights
 lights = Lights({
     now = function() return src and src.now or 0 end,
     say = function(verb, ids, v) if src then src:act(ids, verb, v) end end,
@@ -353,10 +338,9 @@ local function airy(w, h)
     GAP, PAD = much and 12 or 8, much and 16 or 8
     local two = ui.sys.desk and FS == 1     -- a finger's size there is twice, the text is not
     BAR, KEY, ROW = two and 56 or 40, two and 72 or 40, two and 70 or 36
-    local own = LOOK.home
     OPEN = much and 10 or 8           -- so that its words stand over the plates' edge
-    EDGE, GAP, PAD = much and own.edge or GAP, much and own.gap or GAP, much and own.pad or PAD
-    KEYS = much and own.keys or 0
+    EDGE, GAP, PAD = much and (LOOK.edge or 20) or GAP, much and LOOK.gap or GAP, much and (LOOK.pad or 6) or PAD
+    KEYS = much and LOOK.keys or 0
     NAV = BAR + (much and 10 or 0)
     STEP, UPRIGHT = two and 2 or 1, h > w
     EDGE, GAP, PAD, OPEN, KEYS, LEAN = EDGE * STEP, GAP * STEP, PAD * STEP, OPEN * STEP, KEYS * STEP, 8 * STEP
@@ -417,7 +401,7 @@ end
 -- Home's tree in w x h: what this home has something for, and as many parts, in reading order, as
 -- have room; what is over, House shows.
 local function first_tree()
-    local tree, own = tree_copy(FIRST[way()]), LOOK.home.shares or {}       -- a look's own shares of its height
+    local tree, own = tree_copy(FIRST[way()]), LOOK.shares or {}       -- a theme's own shares of its height
     for i = 3, #tree do tree[2][i - 2] = own[tree[i]] or tree[2][i - 2] end
     return tree
 end
@@ -572,7 +556,7 @@ local function bar(here)
     ui.split({ dir = "row", sizes = { 88, "1*", 88, BAR }, gap = 0, pad = 4, align = "center" }, function()
         key(at > 1 and "to_" .. ROAD[at - 1], { icon = "back" })
         ui.group("", { size = "large", pad = 0 }, function()
-            if LOOK.home.here == "name" then    -- a look says how: the place's name, or a dot each
+            if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
                     ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = "value" })
                 end)
@@ -668,7 +652,7 @@ local function home_plan()
     return pw // FS, ph // FS, head, rest, #rest == 2 and ph // FS or NAV + up
 end
 
--- Home: the bar and what stands on the page itself on the look's scene, the rest under it.
+-- Home: the bar and what stands on the page itself on the theme's scene, the rest under it.
 local function home_body(taken)
     local _, _, pw, ph = content_rect()
     local w, h, head, rest, tall = home_plan()
@@ -713,7 +697,7 @@ end
 -- -- going round ----------------------------------------------------------------
 
 local here = "start"
-local restyled = false              -- the pages under this one are in another look
+local restyled = false              -- the pages under this one are of another size, or in another theme
 local alone = false                 -- nothing is open over the page under them all
 local over = 0                      -- 1 while a page is open over the place
 local open_page = nil               -- which, where it is built by the room it has
@@ -1394,176 +1378,39 @@ ui.page("arrange", function()
     end)
 end, { title = "Arrange", shown = "page_shown" })
 
--- -- a look ---------------------------------------------------------------------
---
--- Both looks as small live pictures of this home, day, night or by the hour, and the page itself
--- in the one that is chosen.
+-- -- the theme ------------------------------------------------------------------
 
 -- Whether the page has a surface of its own (a window on the desk), which a picture that moves
 -- draws its place in: on the glass itself, under the bar, the whole page would be drawn for it.
-function own_surface() return select(2, content_rect()) == 0 end
+local function own_surface() return select(2, content_rect()) == 0 end
 
--- The console in the look that is kept, by the light that is kept.
-local function wear()
-    local look = set_theme and look_of(s.worn)
-    if not look then return end
-    local dark = is_dark()
-    if look == LOOK and dark == worn_dark then return end
-    if look ~= LOOK then restyled = true end
-    LOOK, scene, worn_dark, scene_is = look, look.scenery, dark, ""
-    have.look, have.scene = look.home, scene ~= nil
-    s.painted = have.scene and own_surface()
+-- The page in the console's theme, whenever that moves. It is built again only for other margins.
+local theme_was, shape_was = nil, nil
+local function dress()
+    local is = theme.gen()
+    if is == theme_was then return end
+    theme_was = is
+    LOOK, dark = JSON.read(theme.home()) or {}, not theme.light()
+    scene, scene_is = Scene(LOOK), ""
+    have.look, have.scene = LOOK, scene ~= nil
     if not scene then s.scene, scene_step = nil, nil end
     local _, _, w, h = content_rect()
     airy(w, h)
-    set_theme(s.worn .. ".json", dark and "dark" or "light")
+    local shape = { tostring(have.scene) }
+    for _, k in ipairs({ "here", "chip", "loud", "edge", "gap", "pad", "keys" }) do shape[#shape + 1] = tostring(LOOK[k]) end
+    for id, v in pairs(LOOK.shares or {}) do shape[#shape + 1] = id .. v end
+    table.sort(shape)
+    shape = table.concat(shape, " ")
+    if shape_was and shape ~= shape_was then fit_again() end
+    shape_was = shape
 end
-
--- The Look page's rows in w x h pixels at 1x, and how high its pictures are.
-local function looks_rows(w, h)
-    local wide = w > h                  -- the light beside Done, where height is dear
-    local rows = wide and { BAR, 40 * STEP, "1*", KEY + 18 } or { BAR, 56 * STEP + 8, "1*", KEY + 8, KEY + 8 }
-    local tall = h - (#rows + 1) * GAP - (wide and 12 or 24)     -- what the rest leaves the pictures, at most a home's own shape
-    for _, r in ipairs(rows) do tall = tall - (r == "1*" and 0 or r) end
-    tall = math.min(tall, (w // 2 - GAP) * h // w)
-    rows[2] = tall + rows[2]
-    return rows, tall
-end
-
--- Home in look `name` as it stands now, drawn small.
-local function small_home(name, dark)
-    local look, is, was, looked, art_is = look_of(name), LOOK, have, {}, nil
-    local _, _, pw, ph = content_rect()
-    for k, v in pairs(have) do looked[k] = v end
-    looked.look, looked.scene = look.home, look.scenery ~= nil
-    LOOK, have = look, looked
-    airy(pw, ph)
-    local w, h, head, rest, tall = home_plan()
-    local _, small = looks_rows(pw // FS, ph // FS)
-    local m = Mini(look, dark, w, h, pw // 2 - GAP * FS, small * FS)
-    local function line(y) if m.rules then m:box(0, y - 0.4, w, 0.8, 0, "edge") end end
-    local function stands(node, x, y, nw, nh, gap)
-        if type(node) == "string" then return m:part(node, x, y, nw, nh, s, have) end
-        local row = node[1] == "row"
-        for i, v in ipairs(tree_sizes(node, row and nw or nh, least_of, gap)) do
-            stands(node[i + 2], x, y, row and v or nw, row and nh or v, gap)
-            if row then x = x + v + gap else
-                y = y + v + gap
-                if i < #node - 2 then line(y - gap / 2) end
-            end
-        end
-    end
-    if look.scenery and #head > 2 then
-        local free = { left = tall >= 230, right = room_right(head, w, tall - NAV) >= look.scenery:keeps(tall) }
-        m:lay(look.scenery:at(w * FS, tall * FS, sky_hour(dark), sky_look, dark, free, h * FS))
-        m:box(0, tall, w, h - tall, 0, "panel")
-    end
-    m:say(EDGE + 8, NAV / 2 + 5, 13, 0, "ink", "Apps", "bold")
-    m:say(w - EDGE - 8, NAV / 2 + 5, 13, 2, "ink", "House", "bold")
-    if look.home.here == "name" then m:say(w / 2, NAV / 2 + 5, 12, 1, "value", "Home", "book") else
-        for i = -1, 1 do m:disc(w / 2 + i * 12, NAV / 2, i == 0 and 2.6 or 2, i == 0 and "ink" or "ink_dim") end
-    end
-    line(NAV)
-    if #head > 2 then stands(#head > 3 and head or head[3], 0, NAV, w, tall - NAV, 0) end
-    if #rest > 2 then
-        line(tall)
-        stands(#rest > 3 and rest or rest[3], EDGE, tall + EDGE, w - 2 * EDGE, h - tall - 2 * EDGE, GAP)
-    end
-    LOOK, have = is, was
-    airy(pw, ph)
-    return m:bytes()
-end
-
-local looking, looks_are = false, ""
-local function show_looks()
-    local dark = is_dark()
-    local is = { tostring(dark), s.time, s.sky_now, s.sky_look, s.sky_today, s.song, s.room, tostring(s.volume) }
-    for i = 1, FIGURES do is[#is + 1] = s["t" .. i] .. s["t" .. i .. "_note"] end
-    is = table.concat(is, "\n")
-    if is == looks_are then return end
-    looks_are = is
-    for _, l in ipairs(OWN) do
-        ui.pictures.put("look:" .. l[1], { data = small_home(l[1], dark) })
-        s.looks:update(l[1], { pic = ui.image.own("look:" .. l[1]) })
-    end
-end
-ui.action("dress", "Look", function()
-    if over == 1 then ui.pop() end
-    open("looks")
-end, { icon = "brush" })
-ui.hook("looks_shown", function()
-    alone, over, s.roam, looking, looks_are = false, 1, false, true, ""
-    s.painted = have.scene and own_surface()
-    show_looks()
-    touched()
-end)
-ui.action("look_is", "Wear it", function(row)
-    s.worn = row.id
-    prefs.set("look", row.id)
-    wear()
-    ui.pop()                            -- this page by the look's own margins
-    ui.push("looks")
-end, { takes = "row" })
-local function lit()
-    prefs.set("light", s.light)
-    wear()
-    show_looks()
-end
-ui.hook("light_is", lit)
-ui.action("light_to", "Light", function(light)
-    s.light = light
-    lit()
-end, { takes = "arg" })
 ui.hook("comes_is", function() prefs.set("stays", not s.comes) end)
 ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
-ui.action("dressed", "Done", function() shut() end, { icon = "check" })
-ui.page("looks", function()
-    local _, _, w, h = content_rect()
-    w, h = w // FS, h // FS
-    local wide, rows, tall = w > h, looks_rows(w, h)
-    local function light()
-        if not wide then
-            return keys(3, function()
-                for _, l in ipairs({ { "day", "Day", "sun" }, { "night", "Night", "moon" }, { "hour", "By hour", "timer" } }) do
-                    ui.button("light_to", { arg = l[1], label = l[2], icon = l[3], marked = "light=" .. l[1] })
-                end
-            end)
-        end
-        ui.group("", { size = "large", pad = 0, align = "center" }, function()
-            ui.seg("light", { label = "Light", labels = "LIGHT", on = "light_is" })
-        end)
-    end
-    local function done() keys(1, function() ui.button("dressed", { kind = "primary" }) end) end
-    ui.split({ dir = "col", sizes = rows, gap = GAP, pad = GAP }, function()
-        ui.group("", { size = "large", pad = 4, align = "center" }, function() ui.label("How your home looks", { face = "title", tag = true }) end)
-        ui.group("", { size = "large", pad = 0 }, function()
-            ui.cards("looks", { current = "worn", cols = 2, h = tall }, function()
-                ui.card("look_is", { label = "{.name}", sub = not wide and "{.says}" or nil, image = ".pic", icon = "brush" })
-            end)
-        end)
-        local function moving()
-            ui.group("", { size = "large", pad = 0, align = "center" }, function()
-                ui.toggle("moving", { label = "Moving picture", on = "moving_is", shown = "painted" })
-            end)
-        end
-        if not wide then
-            moving()
-            light()
-            return done()
-        end
-        ui.label("")
-        ui.split({ dir = "row", sizes = { "1*", "1*", 130 * STEP }, gap = GAP, pad = 0, align = "center" }, function()
-            light()
-            moving()
-            done()
-        end)
-    end)
-end, { title = "Look", shown = "looks_shown" })
 
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK.home, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
+    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK, scene = scene ~= nil, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
         if type(it.id) == "string" and type(it.name) == "string" then
@@ -1926,12 +1773,6 @@ ui.action("found_done", "Make my home", function()
     if here ~= "start" then ui.pop() end    -- the place it was opened from
     here = "start"
     go("home")
-    if set_theme and s.worn == "" then
-        s.worn = "window"               -- one to begin with, and the other beside it
-        prefs.set("look", s.worn)
-        wear()
-        open("looks")
-    end
 end, { icon = "home" })
 
 -- The setup's things stand a finger high. On a big glass its words are read from standing, as the
@@ -2066,13 +1907,14 @@ ui.action("more", "Settings", function()
 end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
 ui.page("more", function()
-    ui.split({ dir = "col", sizes = { 5 * math.max(BAR, ROW) + 2 * PAD, BAR, "1*" }, gap = GAP, pad = GAP }, function()
+    local lives = scene and own_surface()
+    ui.split({ dir = "col", sizes = { (lives and 5 or 4) * math.max(BAR, ROW) + 2 * PAD, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
-            if set_theme then ui.link("dress", { label = "Look", icon = "brush" }) end
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
             ui.toggle("comes", { label = "Come back after 10 minutes", icon = "home", on = "comes_is" })
+            if lives then ui.toggle("moving", { label = "Moving picture", icon = "art", on = "moving_is" }) end
         end)
         keys(1, function() ui.button("more_close") end)
         ui.label("")
@@ -2116,13 +1958,14 @@ end, { title = "", shown = "page_shown", bar = false })      -- (a dark room: no
 
 -- -- the start ------------------------------------------------------------------
 
--- The scene lives: every other beat moves one thing in it, of which the console draws the place and no more.
+local away, beats, unseen = false, 0, 0       -- another app is in front; `unseen`: the beats it has been so
+-- The scene lives: a beat moves one thing in it at most, of which the console draws the place and no more.
 -- It stands while a finger is down and a second after, under every other page and where the screen
 -- is dimmed or dark, and where the page has no surface of its own.
 local function drift()
     local _, _, _, held = touch()
     calm = (held or here ~= "home" or over ~= 0) and 0 or calm + 1
-    if calm < 5 or calm % 2 == 0 or not (s.moving and scene_step) or not own_surface() or moybyte.lit() == 0 then return end
+    if calm < 5 or away or not (s.moving and scene_step) or not own_surface() or moybyte.lit() == 0 then return end
     local data = scene_step()
     if data then ui.pictures.put("scene", { data = data }) end
 end
@@ -2146,7 +1989,6 @@ end)
 -- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
 local guards                            -- whether only the sensors that warn are watched
-local away, beats, unseen = false, 0, 0       -- `unseen`: the beats it has been away
 local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
     if s.comes and not s.timing and not cooks and moybyte.idle() >= AWAY then moybyte.front() end
@@ -2207,10 +2049,7 @@ ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     if sized then fit_again() end
     if tree and over == 1 then cut_moved() end
-    wear()                              -- by the hour
-    if looking then
-        if over == 1 then show_looks() else looking = false end
-    end
+    dress()
     if ring then ringing() end
     beats = beats + 1
     if beats % (away and 5 or 20) == 0 then left_alone() end
@@ -2317,15 +2156,9 @@ for _, p in ipairs(PINS) do APPS[p.id] = { name = p.name, icon = p.icon } end
 ui.hook("opened", function()
     local _, _, w, h = content_rect()
     airy(w, h)                      -- the first time the console says whether it is a desk
-    local worn, light, rows = prefs.get("look"), prefs.get("light"), {}
-    for i, l in ipairs(OWN) do rows[i] = { id = l[1], name = l[2], says = l[3] } end
-    s.looks:set(rows)
-    if light == "day" or light == "night" then s.light = light end
-    if type(worn) == "string" then s.worn = worn end
     s.moving = prefs.get("still") ~= true
     s.comes = prefs.get("stays") ~= true
-    wear()
-    restyled = false
+    dress()
     show_shelf()
     ui.after(1, "beat")
     prefs.clear("pin")              -- a trial kept one; nothing asks for it

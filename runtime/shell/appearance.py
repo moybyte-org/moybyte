@@ -95,7 +95,7 @@ from chrome import (_default_icon_sheet, _err_text,
                     theme_known, THEME_NAMES,
                     THEME_VARIANTS, text_scale_floor, adopt_packages,
                     package, theme_names, forget_package, live_colors,
-                    backdrop as _backdrop)
+                    backdrop as _backdrop, _rgb24)
 from theme_custom import (Custom, CUSTOM, DROP, MANIFEST, PETME128,
                           PICTURE_FILE, derived_of, font_files, keys_of,
                           manifest, minified, name_ok, named, overlay,
@@ -111,7 +111,6 @@ import layout_base as _layout_base
 import iconsets as _iconsets
 import pointers as _pointers
 from wallpaper import picture_sizes
-from worn_look import WornLook
 _ui_is_light = _ui_draw.is_light
 
 def _ui_text_w(t):
@@ -333,7 +332,6 @@ class Appearance:
         self._pic_last = None
         self._pic_epoch = 0
         self._wall_force = False
-        self.worn = WornLook(self)      # an app's own look, while it shows
         # `custom` while it is the theme being changed (theme_custom.Custom),
         # whether its last change is unwritten, and the debounce's clock.
         self._cust = None
@@ -619,12 +617,6 @@ class Appearance:
         loader's refusal or NO_FILE, the theme as it was."""
         if kind not in _CHANGES:
             raise ValueError(kind)
-        if self.worn.off():                    # an app's look is no theme to change
-            rc = self.change(kind, value)
-            if self._cust is not None and self._cust.dirty:
-                self._apply_custom(self._cust)
-            self.worn.tick()                   # over it again, before a frame shows it
-            return rc
         if kind == "wallpaper" and value not in (None, self.PICTURE, self.THEIRS):
             cart = self.wp_cart_by_id(value)
             if cart is not None and self.wallpaper_waits(cart):
@@ -934,14 +926,12 @@ class Appearance:
         """Once per frame, before the redraw gate (`Workstation.frame`): apply
         the latest change -- one install from bytes however many came since
         the last frame -- and write `custom` once the changes have settled
-        AUTOSAVE_S. A frame with nothing changed costs an attribute read or two."""
-        worn, c = self.worn, self._cust
-        if c is not None and c.dirty:
-            self._apply_custom(c)
-        if worn.asked is not None or worn.on is not None:
-            worn.tick()
+        AUTOSAVE_S. A frame with nothing changed costs one attribute read."""
+        c = self._cust
         if c is None:
             return
+        if c.dirty:
+            self._apply_custom(c)
         if self._unsaved:
             self._idle += dt
             if self._idle >= self.AUTOSAVE_S:
@@ -1634,12 +1624,6 @@ class Appearance:
         `variant` picks the theme's dark/light presentation (None keeps the
         current variant, so existing name-only callers are untouched)."""
         ws = self.ws
-        own = self.worn.held(name, variant)
-        if own is not None:
-            if persist:
-                ws.system.set("theme", own[0], persist=False)
-                ws.system.set("theme_variant", own[1])
-            return
         if name != CUSTOM and self._cust is not None:
             self.commit()                      # leaving custom is an exit
             self._cust = None
@@ -1682,10 +1666,19 @@ class Appearance:
         self._bars_moved = False
         self._apply_wallpaper()
 
-    def chosen(self):
-        """(theme, variant) the person chose: what the console draws by, but
-        for an app's look it wears (`worn`)."""
-        return self.worn.own if self.worn.on is not None else (self.theme_name, self.theme_variant)
+    # What a home's page draws by where the theme has no picture for it.
+    _HOME_ROLES = ("surface", "panel", "ink", "ink_dim", "accent", "hilite")
+
+    def home_json(self):
+        """What the live theme says of a home's page, as JSON: its own `home`
+        object (docs/theme_and_shell_2026-11.md §2), and under `colors` the
+        colours in force, `#rrggbb` by role."""
+        name, live = self.theme_name, self.live
+        src = name if name in THEME_NAMES else self._theme_src(name)
+        own = src and _ui_draw.theme_home_json(src)
+        rows = ['"%s":"#%06x"' % (k, _rgb24(live.tokens[k])) for k in self._HOME_ROLES]
+        rows = '"colors":{' + ",".join(rows) + "}"
+        return "{" + rows + ("," + own.strip()[1:] if own and own.strip()[1:].strip() != "}" else "}")
 
     def install_theme(self, src):
         """Install theme package `src` (a theme.json's bytes) as the one
@@ -1697,12 +1690,6 @@ class Appearance:
             self._slot_src = None
             self._packages_moved()
         return rc, notes
-
-    def slot_lent(self, on):
-        """The install slot holds an app's look (`on`), or nothing a theme of
-        the same name may be read from any more."""
-        self._slot_src = None if on else b""
-        self._slot_gen = None
 
     def uninstall_theme(self):
         """Drop the installed theme package: only the seeds remain."""

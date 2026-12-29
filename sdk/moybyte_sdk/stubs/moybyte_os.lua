@@ -14,6 +14,8 @@ function theme.light(...) end
 function theme.name(...) end
 --- theme.variant(): the row theme.variant
 function theme.variant(...) end
+--- theme.home(): the row theme.home
+function theme.home(...) end
 --- set_theme(name: str, variant: str?): the row theme.set; needs appearance
 function set_theme(...) end
 --- themes(): the row theme.names; needs appearance

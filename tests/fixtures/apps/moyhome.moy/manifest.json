@@ -14,7 +14,6 @@
     "warns.lua",
     "scene.lua",
     "parts.lua",
-    "mini.lua",
     "main.lua"
   ],
   "extensions": [
@@ -32,8 +31,7 @@
       "installed",
       "front",
       "alarms",
-      "notifications",
-      "appearance"
+      "notifications"
     ],
     "required": [
       "http",

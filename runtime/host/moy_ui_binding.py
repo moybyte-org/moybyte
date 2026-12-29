@@ -70,6 +70,7 @@ _SIGS = (
     ("moy_theme_sheet_cell", [_I, _I, _I], _I),
     ("moy_theme_uninstall", [], None),
     ("moy_theme_custom", [_P, _Z, _I, _I, c.c_void_p, c.c_void_p, _Z, c.POINTER(_Z)], _I),
+    ("moy_theme_home_json", [_P, _Z, c.POINTER(c.c_void_p)], _Z),
     ("moy_ui_look_set", [_I, c.c_void_p], _I),
     ("moy_ui_colors", [_I, _I, _I, c.POINTER(c.c_int16)], _I),
     ("moy_ui_button_style", [_I, _I, _I, _I, c.c_void_p], _I),
