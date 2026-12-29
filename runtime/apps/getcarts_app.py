@@ -569,7 +569,7 @@ def _shelf():
 
 
 def _desk():
-    with ui.split("row", sizes=("1*", 274), pad=0, gap=8, rule=True):
+    with ui.split("row", sizes=("1*", 274), pad=8, gap=8, rule=True):
         with ui.group(""):
             with ui.row("counted", pad=8, shown="tight"):
                 ui.label("{caption}", tone="dim", face="caption")
