@@ -700,7 +700,7 @@ local function home_body(taken)
         function stood()
             local far, words = 0, words_of(head, 0, NAV, w, tall - NAV, {}, head_sizes(head, w, tall - NAV))
             for _, at in ipairs(words) do
-                far = math.max(far, at[2])
+                far = math.max(far, at[2] - 12 * STEP)      -- the words alone, without the air round them
                 for i = 1, 3 do at[i] = at[i] * FS end
             end
             clear = { left = tall >= 230, right = w - far >= scene:keeps(tall), words = words }
