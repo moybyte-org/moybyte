@@ -1568,6 +1568,7 @@ local function connect()
     for _, id in ipairs(have.players) do all[#all + 1] = id end
     for _, id in ipairs(have.warns) do all[#all + 1] = id end
     for _, id in ipairs(have.guards) do all[#all + 1] = id end
+    all[#all + 1] = have.sky
     if src then src:close() end
     signed = let_in() ~= OUT
     src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,

@@ -158,7 +158,11 @@ function HomeAssistant(o)
     if moybyte.socket then
         self.line = HomeLine({ address = o.address, secret = o.secret, heard = function(e)
             local it = item_of(e)
-            if it and it.kind ~= "sky" then self.heard(it) end      -- the weather comes with its days, by request
+            if it and it.kind ~= "sky" then return self.heard(it) end
+            if it and self.told ~= it.id .. tostring(it.look) .. tostring(it.value) then    -- the weather comes with
+                self.told = it.id .. tostring(it.look) .. tostring(it.value)                -- its days, by request
+                if self.due[it.id] then self.due[it.id] = 0 end
+            end
         end, moved = function(is)
             if is == "refused" then self.link, self.jobs = "refused", {} end
             if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
@@ -342,6 +346,7 @@ function Src:poll(id)
     self.due[id] = self.now + math.max(EVERY[kind], kind == "lamp" and self.lamps * 750 or 0)
     return { path = "/api/states/" .. id, done = function(e)
         local it = e and item_of(e)
+        if kind == "sky" and not (it and it.look) and self.due[id] then self.due[id] = self.now + 20000 end    -- a home that starts
         if not it then return end
         if kind == "sky" then
             local f = self.sky[id] or {}

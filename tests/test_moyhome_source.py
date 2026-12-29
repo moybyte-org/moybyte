@@ -160,6 +160,27 @@ def test_it_asks_for_the_watched_things_alone(app):
     assert int(app.value("#H['weather.home'].days")) >= 5
 
 
+def test_the_weather_is_asked_anew_as_it_changes_and_soon_from_a_home_that_starts(app):
+    sky = app.home.states.pop("weather.home")
+    new = ("H = {}; A = HomeAssistant({ address = %r, secret = 'home', all = { 'weather.home' },"
+           " heard = function(it) H[it.id] = it end }); A:watch({ 'weather.home' })" % app.home.url)
+    app.lua(new)
+    asked = lambda: len([a for a in app.home.asked if a[1] == "/api/states/weather.home"])  # noqa: E731
+    app.tick(until="A.line.up and A.due['weather.home'] > 0 and not A.r")
+    assert app.value("A.due['weather.home'] - A.now <= 20000") == "true" and asked()        # it said it has none
+    app.home.states["weather.home"] = sky
+    app.tick(until="H['weather.home'] and H['weather.home'].days")
+    app.lua("A:close() " + new)
+    app.tick(until="A.line.up and H['weather.home'] and H['weather.home'].days")
+    app.tick(most=10)
+    before = asked()
+    sky["state"] = "pouring"
+    app.tick(until="H['weather.home'].look == 'pouring'")
+    sky["attributes"]["humidity"] = 71                  # what the page has no use for
+    app.tick(most=20)
+    assert asked() == before + 1
+
+
 def test_a_thing_of_a_kind_it_does_not_know_is_asked_for_by_nobody(app):
     app.lua("A:watch({ 'vacuum.robot', 'conversation.other', 'nothing', 'sensor.kitchen_temperature' })")
     app.tick(until="H['sensor.kitchen_temperature']")
