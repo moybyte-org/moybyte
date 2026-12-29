@@ -218,10 +218,32 @@ def _aside(ws, tmp_path, titles, monkeypatch):
                         lambda cart=None: (1024, 1024) if ws.procs.list else (much, much))
 
 
-def test_an_app_put_aside_gives_a_game_its_memory(ws, tmp_path, monkeypatch):
+class _Tight:
+    """Runtime `rt`, whose load, the check behind it, finds no memory while
+    anything is put aside."""
+
+    def __init__(self, ws, rt):
+        self.ws, self.rt = ws, rt
+
+    def __getattr__(self, name):
+        return getattr(self.rt, name)
+
+    def __call__(self, *a, **k):
+        if self.ws.procs.list:
+            raise RuntimeError("out of memory")
+        return self.rt(*a, **k)
+
+
+@pytest.mark.parametrize("found", ["check", "load"])
+def test_an_app_put_aside_gives_a_game_its_memory(ws, tmp_path, monkeypatch, found):
     """A game that finds no room beside an app nobody sees (Moy Home, a game
-    opened from it) starts once the app has ended, with nothing asked."""
+    opened from it) starts once the app has ended, with nothing asked,
+    whether the check before its load found that or the load itself."""
     _aside(ws, tmp_path, [("Room", "app")], monkeypatch)
+    if found == "load":
+        rt = ws.runtimes["elf"]
+        monkeypatch.setattr(rt, "memory", lambda cart=None: (32 << 20, 32 << 20))
+        monkeypatch.setitem(ws.runtimes, "elf", _Tight(ws, rt))
     room = ws.procs.list[0].player
     ws.home.launch_named("Game Native")
     _frames(ws, 3)
