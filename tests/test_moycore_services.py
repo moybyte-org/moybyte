@@ -1,7 +1,7 @@
 """moycore's services part (native/moycore/micropython.cmake, THE SERVICES
 PART): the Lua tier's services without the cart runtime, which a board takes
-with `part = "services"` on its moycore take (the C3 Zero, owner 2026-12-07,
-#320).
+with `part = "services"` on its moycore take: the Zeros, which run no carts
+(owner, 2026-12-07, #320, the C3; 2026-12-29, the XIAO).
 
 The part's sources are read from the cmake's own services block and compiled
 here as the board compiles them: with the include dirs of the native modules
@@ -27,6 +27,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import board_config  # noqa: E402
 
 C3 = os.path.join(ROOT, "firmware", "esp32c3_zero")
+XIAO = os.path.join(ROOT, "firmware", "seeed_xiao_esp32s3_zero")
+ZEROS = pytest.mark.parametrize("board", [C3, XIAO], ids=["c3_zero", "xiao_zero"])
 CC = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
 
 
@@ -47,20 +49,21 @@ def _sources():
     return _block_paths(_services_block(), "target_sources")
 
 
-def _include_dirs():
-    """The services block's own dirs, then every other module the C3 stages:
+def _include_dirs(board=C3):
+    """The services block's own dirs, then every other module `board` stages:
     a board's usermods share their include dirs."""
     dirs = _block_paths(_services_block(), "target_include_directories")
-    for m in board_config.native_modules(C3):
+    for m in board_config.native_modules(board):
         d = os.path.join(NATIVE, m)
         if d not in dirs:
             dirs.append(d)
     return dirs
 
 
-def test_the_c3_takes_moycore_as_its_services_part():
-    assert board_config.native_parts(C3)["moycore"] == "services"
-    mods = board_config.native_modules(C3)
+@ZEROS
+def test_a_zero_takes_moycore_as_its_services_part(board):
+    assert board_config.native_parts(board)["moycore"] == "services"
+    mods = board_config.native_modules(board)
     assert {"moycore", "moy_lua", "moy_app"} <= set(mods)
     assert not {"moy_gfx", "moy_glass", "moy_ui"} & set(mods), "the services part needs no raster"
 
@@ -117,6 +120,35 @@ def test_the_services_module_has_every_svc_row_the_whole_one_has():
     assert whole and whole == alone
 
 
+def test_a_service_runs_on_the_same_sources_in_the_whole_module():
+    """A service that ran under a board's whole moycore runs under its services
+    part: the state, the `moybyte` table and the sandbox are the same files,
+    and none of them asks which of the two it is in."""
+    text = open(os.path.join(MOYCORE, "micropython.cmake")).read()
+    whole = text[text.index("\nelseif", text.index('STREQUAL "services"')):]
+    for src in _sources():
+        name = os.path.basename(src)
+        if name != "modmoycore_services.c":
+            assert "/" + name in whole, name
+            assert "MOYCORE_PART" not in open(src).read(), name
+
+
+@ZEROS
+def test_a_zero_asks_of_moycore_only_its_services(board):
+    """No cart runs on a Zero, in either form of the module, so nothing it
+    could run before is missing: its own code names the svc_* rows alone."""
+    asked = set()
+    for name in board_config.staged_modules(board, ROOT):
+        for top in ("device", "runtime"):
+            for at, _dirs, files in os.walk(os.path.join(ROOT, top)):
+                if name in files:
+                    text = open(os.path.join(at, name), encoding="utf-8").read()
+                    if re.search(r"^\s*import moycore\b", text, re.M):
+                        asked |= set(re.findall(r"\bmoycore\.(\w+)\(", text))
+                    assert not re.search(r"import (moycore_glue|moy_gfx|moy_glass)\b", text), name
+    assert "svc_room" in asked and all(n.startswith("svc_") for n in asked), asked
+
+
 def _definers(symbol):
     """The .c files under native/ that define `symbol` at file scope."""
     head = re.compile(r"^[A-Za-z_][\w \*]*\b%s\s*\([^;]*$" % re.escape(symbol))
@@ -135,8 +167,9 @@ def _definers(symbol):
 
 
 @pytest.mark.skipif(not CC, reason="no C compiler")
-def test_the_services_sources_compile_and_link_as_the_c3_builds_them(tmp_path):
-    flags = ["-I" + d for d in _include_dirs()]
+@ZEROS
+def test_the_services_sources_compile_and_link_as_a_zero_builds_them(tmp_path, board):
+    flags = ["-I" + d for d in _include_dirs(board)]
     objs = []
     for src in _sources():
         if _binds_python(src):
@@ -157,11 +190,11 @@ def test_the_services_sources_compile_and_link_as_the_c3_builds_them(tmp_path):
         if line.strip() and not line.endswith(":")}
     ours = sorted(s for s in undefined - defined if s.startswith("moy"))
     assert ours, "the services sources call the kernel's queues and moy_app's tables"
-    staged = {os.path.join(NATIVE, m) for m in board_config.native_modules(C3)} - {MOYCORE}
+    staged = {os.path.join(NATIVE, m) for m in board_config.native_modules(board)} - {MOYCORE}
     services = set(_sources())
     missing = {}
     for s in ours:
         where = _definers(s)
         if not any(p in services or os.path.dirname(p) in staged for p in where):
             missing[s] = [os.path.relpath(p, ROOT) for p in where]
-    assert not missing, "the services part calls what the C3 does not compile: %s" % missing
+    assert not missing, "the services part calls what the board does not compile: %s" % missing

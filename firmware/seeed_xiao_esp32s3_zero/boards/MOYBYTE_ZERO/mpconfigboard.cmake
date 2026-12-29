@@ -42,9 +42,6 @@ list(APPEND MICROPY_DEF_BOARD
     # 12M beam chunks at full power (native/moy_net/moy_link.c, THE BOARD'S
     # RATE; docs/netplay_v1.md section 4).
     MOY_LINK_DSSS=1
-    # It draws nothing, so the raster moycore links is built for size
-    # (native/moy_gfx/libmoy_kernels.c).
-    MOY_NO_FRAME=1
 )
 
 # No `btree`: the store is files on the board's LittleFS, and nothing on this

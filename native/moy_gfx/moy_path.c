@@ -2,7 +2,7 @@
  * throughout. The -O3 pragma comes before the includes for
  * moy_gfx_kernels.c's reason. */
 
-#if defined(__GNUC__) && !defined(__clang__) && !defined(MOY_NO_FRAME)
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("O3")
 #endif
 
