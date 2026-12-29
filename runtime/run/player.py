@@ -2826,6 +2826,7 @@ class Player(PlayerDiag):
             self.crash_line = self._python_crash_line(exc, _carts.source_text(ws.cart))
             self.crash_file = None
         self._crashed(exc if self.lua is None else None, self.cart_error)
+        ws.screens.slide.leave(self)    # a page of its own under way ends with it
         self._app_drawn = False     # a run that stopped keeps its strike
         self.update = None
         self.draw = None

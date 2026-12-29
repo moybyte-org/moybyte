@@ -61,6 +61,7 @@ PEEK_MOST = 8                   # the frames a peek may take
 # frames: soon for the first, made before the app's first values came, and twice as late each time
 # for one some of whose pictures were still to come (a cart's cover is made while nothing draws).
 PEEK_SOON, PEEK_AGAIN = 3000, 120000
+PEEK_ROOM = 500                 # a page there was no room for is asked again this soon, once there is
 # A page beside that shows another value now (moy_ui_api_pan's `old`) is looked at PEEK_MOVED ms after
 # its last look at the soonest, up to PEEK_MOVES where its values move on and on.
 PEEK_MOVED, PEEK_MOVES = 1000, 8000
@@ -230,7 +231,8 @@ class Slide:
         """Whether the running app's page stands where one may slide, with room for its picture."""
         ws = self.ws
         return (self.phase == 0 and getattr(ws.glass_canvas, "PAGE_SLIDE", False) and player.is_app()
-                and not (self._full and self._full == player.face.page_key()) and ws.wm.page_rect() is not None)
+                and not (self._full and self._full == player.face.page_key() and not self._fits())
+                and ws.wm.page_rect() is not None)
 
     def over(self, player):
         """Whether this frame's tail paints the page's rect itself (`page`),
@@ -264,9 +266,14 @@ class Slide:
         w = self._want
         for side in (0, 1):
             key = w[side]
-            if self._lacks(player, key) or self._old(player, key, w[6] >> side & 1):
-                w[3], w[4], w[5] = key, 4 << side, 0
-                return True
+            if self._lacks(player, key):
+                if not self._fits() and (key in self._asked or not self._room(player, key, self._size())):
+                    self._missed[key] = _ticks_ms()     # (not drawn for a picture nobody could keep)
+                    continue
+            elif not self._old(player, key, w[6] >> side & 1):
+                continue
+            w[3], w[4], w[5] = key, 4 << side, 0
+            return True
         return False
 
     def _lacks(self, player, key):
@@ -274,7 +281,14 @@ class Slide:
         if key == 0 or self._of(player, key) is not None:
             return False
         got = self._missed.get(key)
-        return got is None or _ticks_diff(_ticks_ms(), got) >= PEEK_AGAIN
+        return got is None or _ticks_diff(_ticks_ms(), got) >= PEEK_ROOM and self._fits()
+
+    def _size(self):
+        return self.rect[2] * self.rect[3] * 2
+
+    def _fits(self):
+        """Whether the ledger has room for one more picture now."""
+        return _mem.cache_fits(self._size())
 
     def _old(self, player, key, moved):
         if self._of(player, key) is None:

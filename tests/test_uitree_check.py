@@ -27,6 +27,7 @@ PORTED = (
     "saver_ui",
     "uitree_focus",
     "update_ui",
+    "pair_home",
     "settings_rows",
     "backups_ui",
     "log_ui",

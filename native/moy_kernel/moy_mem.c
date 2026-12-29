@@ -822,22 +822,30 @@ static void drop_at(uint32_t c) {
     lock();
 }
 
+// The longest piece a cache's drop is sure to leave free: all of it, or for
+// one that is pages the longest of its runs, which are whole 64 KB pages, 16
+// at most (native/moy_pages/moy_pages.h, MOY_PAGE and MOY_PAGES_RUNS).
+static size_t piece(const cache_t *k) {
+    size_t whole = k->n / (64u * 1024u);
+    return !k->paged ? k->n : (whole + 15u) / 16u * (64u * 1024u);
+}
+
 // One cache dropped toward `need` bytes with `keep` left free beside them
 // (the reserve, for a growth): false where none can help -- the unheld ones
 // hold less than the shortfall, or only contiguity is short and each left is
-// pages, which a take that is no pages cannot use.
+// pages in pieces too small for a take that is no pages.
 static bool drop_one(size_t need, size_t keep, bool pages) {
     size_t free = psram_free();
     lock();
     uint32_t c = victim();
     if (c != UINT32_MAX && free != SIZE_MAX) {
         size_t unheld = 0u;
-        bool flat = false;
+        bool flat = false;          // one's drop leaves a block a take can use
         for (uint32_t i = 0u; i < MOY_MEM_CACHES; i++) {
             const cache_t *k = &M.caches[i];
             if (k->p != 0u && k->holds == 0u) {
                 unheld += k->n;
-                flat = flat || !k->paged;
+                flat = flat || !k->paged || piece(k) >= need;
             }
         }
         size_t want = need + keep;

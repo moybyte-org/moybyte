@@ -275,7 +275,7 @@ class WindowChrome:
         or an app's whose page has the bar off (`ui.page(bar=False)`) until
         the app fails."""
         if win.kind != "desktop":
-            return False
+            return win.bare and not self.ws.hidden_bar.up
         run = self._run_of(win)
         return (self._is_game(win) or (run.barless and run.player.cart_error is None and not self.ws.hidden_bar.up)
                 or (run.whole and not self.ws.hidden_bar.up))
@@ -374,7 +374,7 @@ class WindowChrome:
             t = str(cart)
         else:
             t = self._win_title(win)
-        if win.kind == "desktop" or win.row:
+        if win.kind == "desktop" or win.row or win.bare:
             return t
         head = self._row_head(win)              # placed once: a placement is a layout pass
         if self._row_tight(win, head):

@@ -333,7 +333,7 @@ def test_another_look_makes_every_picture_again(tmp_path):
         assert 1 not in sl._asked and not sl._missed
 
 
-def test_a_page_there_was_no_room_for_is_tried_again_later(tmp_path, monkeypatch):
+def test_a_page_there_was_no_room_for_is_tried_again_once_there_is(tmp_path, monkeypatch):
     import moy_mem as mm
     import screens
     now = [None]
@@ -348,9 +348,16 @@ def test_a_page_there_was_no_room_for_is_tried_again_later(tmp_path, monkeypatch
         try:
             _let(ws, drv)
             assert beside in sl._missed and here in sl.kept
+            looks = []
+            monkeypatch.setattr(sl, "_peeked", lambda *a: looks.append(a))
+            now[0] = sl._missed[beside] + 10 * screens.PEEK_AGAIN
+            _let(ws, drv)
+            assert not looks                        # the page is not drawn for a picture nobody keeps
+            monkeypatch.undo()
+            monkeypatch.setattr(screens, "_ticks_ms", lambda: real() if now[0] is None else now[0])
         finally:
             mm.chaos(mm.CHAOS_OFF)
-        now[0] = sl._missed[beside] + screens.PEEK_AGAIN - 1
+        now[0] = sl._missed[beside] + screens.PEEK_ROOM - 1
         _let(ws, drv)
         assert beside not in sl.kept
         now[0] += 1
@@ -860,3 +867,113 @@ def test_a_key_in_a_look_beside_is_heard(tmp_path, how):
         go()
         _let(ws, drv)
         assert _n(ws) == n + 1
+
+
+def test_an_app_that_fails_as_its_page_lands_shows_that_it_stopped(tmp_path):
+    """The slide it was in ends with it: the glass is the console's again, and a press is answered."""
+    text = LUA.replace("S.away = true ui.push", 'S.away = true ui.after(1, "boom") ui.push').replace(
+        'ui.page("home"', 'ui.hook("boom", function() error("no more") end)\nui.page("home"')
+    assert text.count('"boom"') == 2
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        x, y, w, h = ws.wm.page_rect()
+        _drag(ws, drv, w * 3 // 4, -w // 2)
+        half = _glass(drv)
+        _let(ws, drv, 40)
+        assert "no more" in ws.run.player.cart_error
+        assert ws.screens.slide.phase == 0 and not ws.screens.slide.kept
+        stopped = _glass(drv)
+        assert stopped != half and ws.pause.open
+        ws.wm.glass_void()
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+        assert _glass(drv) == stopped
+
+
+# -- a page come to by a finger lands once ------------------------------------------------------
+
+def _pressed(tmp_path, right, more=""):
+    """Home's button at its foot pressed by a finger, back again, and pressed once more: the glass
+    of each frame of that second landing, and how many frames it drew once the page's picture stood."""
+    import ui_draw
+    text = LUA.replace('ui.group("Home", function() ui.link("over") ui.link("count") ui.label("{n} taps") end)',
+                       'ui.split({ dir = "col", sizes = { "1*", 60 } }, function()\n'
+                       '    ui.group("Home", function() ui.label("{n} taps") end)\n'
+                       '    ui.group("", function() ui.button("over") end)\n  end)')
+    text = text.replace('ui.page("home"', 'ui.action("pick", "Pick", function(i) end, { takes = "arg" })\n' + more + 'ui.page("home"', 1)
+    at = text.index('  ui.group("", { look = "card" }')
+    text = text[:at] + right + text[text.index('\nend, { title = "Right"'):]
+    was = ui_draw.input_kind()
+    try:
+        for ws, drv in _rooms(tmp_path, "lua", text):
+            x, y, w, h = ws.wm.page_rect()
+            ui_draw.input_kind("touch")
+            ws.wm.glass_void()
+            ws.run.player.face.owe()
+            ws.mark_dirty()                     # the keys' hints and ring go
+            for turn in range(2):
+                _let(ws, drv)
+                drv.touch(x + 56, y + h - 58)
+                drv.frame(1 / 30)
+                drv.frame(1 / 30)
+                drv.touch_up()
+                seen, drawn = [], []
+                for _ in range(60):
+                    n = ws.frame_state.frames_drawn
+                    drv.frame(1 / 30)
+                    if _page(ws) == "Right" and ws.screens.slide.phase == 0:
+                        seen.append(_glass(drv)[3 * 1024 * y:])     # (the bar names the page a frame later)
+                        drawn.append(ws.frame_state.frames_drawn - n)
+                assert _page(ws) == "Right" and ws.run.player.cart_error is None
+                if not turn:
+                    _half(ws, drv, w * 7 // 10)
+                    _let(ws, drv)
+                    assert _page(ws) == "Home"
+            yield ws, drv, seen, drawn
+    finally:
+        ui_draw.input_kind(was)
+
+
+def test_a_page_in_the_middle_of_its_cells_lands_where_it_stays(tmp_path):
+    """A cell lies by the height it drew before: a page come to again drew at its cells' tops, and
+    a frame later in its place."""
+    right = '''  ui.split({ dir = "row", sizes = { "1*", "1*" } }, function()
+    ui.group("a", { align = "center" }, function() ui.label("One") ui.label("Two") end)
+    ui.group("b", { align = "end" }, function() ui.label("{n} taps") end)
+  end)'''
+    for ws, drv, seen, drawn in _pressed(tmp_path, right):
+        assert all(f == seen[-1] for f in seen)
+
+
+def test_a_finger_s_page_draws_no_frame_for_a_focus_nobody_sees(tmp_path):
+    right = '  ui.group("", { look = "card" }, function() ui.link("home") ui.link("count") ui.label("Right") end)'
+    for ws, drv, seen, drawn in _pressed(tmp_path, right):
+        assert sum(drawn[:4]) <= 2, drawn       # (one more comes as the finger's pointer runs out)
+
+
+@pytest.mark.parametrize("rows", [0, 2, 4, 6])
+def test_a_finger_s_page_is_not_scrolled_to_a_focus_nobody_sees(tmp_path, rows):
+    """The focus the button at the foot had passes to the card nearest there, which the page's edge
+    cuts: brought into view, it moved the page up as it landed."""
+    right = '''  ui.scroll("all", function()
+    for i = 1, %d do ui.label("Row " .. i) end
+    ui.cards("shelf", { cur = "at", cols = 4 }, function() ui.card("open", { label = "{.name}", icon = "calc" }) end)
+  end)''' % rows
+    more = '''more = ui.state { shelf = ui.model { key = "id", id = "", name = "" }, at = ui.row_of("shelf") }
+ui.action("open", "Open", function(row) end, { takes = "row" })
+ui.hook("opened", function()
+  local t = {}
+  for i = 1, 40 do t[i] = { id = "c" .. i, name = "Card " .. i } end
+  more.shelf:set(t)
+end)
+'''
+    for ws, drv, seen, drawn in _pressed(tmp_path, right, more):
+        assert all(f == seen[-1] for f in seen)
+
+
+def test_a_finger_that_is_up_frames_nothing(tmp_path):
+    """Its pointer lingers where it let go: a row of the page that landed there had a mouse's frame."""
+    right = '''  ui.scroll("all", function()
+    for i = 1, 40 do ui.button("pick", { arg = i }) end
+  end)'''
+    for ws, drv, seen, drawn in _pressed(tmp_path, right):
+        assert all(f == seen[-1] for f in seen)

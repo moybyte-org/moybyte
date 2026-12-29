@@ -1510,7 +1510,7 @@ static void enter_land(moy_ui_ctx_t *c) {
 }
 
 // Focus on an id stops `v` (n of them) do not hold passes to the one of them nearest where it
-// drew, which the next begin keeps in view, else to none: the index it lands on, -1 none.
+// drew, which the next begin keeps in view for keys, else to none: the index it lands on, -1 none.
 static int focus_pass(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n) {
     int best = -1;
     int32_t bd = INT32_MAX;
@@ -1534,7 +1534,9 @@ static int focus_pass(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n) {
     c->focus = v[best].id;
     c->focus_box = v[best].b;
     c->focus_name[0] = 0;
-    c->reveal = 1;
+    if (moy_ui_input() != MOY_UI_INPUT_TOUCH) {
+        c->reveal = 1;              // (a finger shows no focus: the page stays where it is)
+    }
     return best;
 }
 
@@ -2300,14 +2302,17 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     } else {
         c->mid_page = 0;
     }
-    // A page coasting after a finger's lift is hovered by nothing: its rows
-    // slide by under where the finger was, and move with no mark among them.
-    for (int i = 0; live && !held && i < mua_kept_n(c); i++) {
-        if (mua_kept(c, i)->id && (mua_kept(c, i)->sc.flags & MOY_UI_SCROLL_FLING)) {
-            live = 0;
-            p &= ~MOY_UI_P_LIVE;
-            c->in[MOY_UI_IN_PTR] &= ~MOY_UI_P_LIVE;
-        }
+    // A finger that is up hovers over nothing, though its pointer lingers: what
+    // lies there now may be another page's. Nor does anything where a page
+    // coasts: its rows slide by, and move with no mark among them.
+    int bare = live && !held && !(p & MOY_UI_P_EDGE) && moy_ui_input() == MOY_UI_INPUT_TOUCH;
+    for (int i = 0; live && !held && !bare && i < mua_kept_n(c); i++) {
+        bare = mua_kept(c, i)->id && (mua_kept(c, i)->sc.flags & MOY_UI_SCROLL_FLING);
+    }
+    if (bare) {
+        live = 0;
+        p &= ~MOY_UI_P_LIVE;
+        c->in[MOY_UI_IN_PTR] &= ~MOY_UI_P_LIVE;
     }
     // A hover that moved, came or went owes a frame only where what it marks
     // changed (hover_key): a stop's hover mark, a list's row, a greyed

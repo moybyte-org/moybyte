@@ -120,6 +120,8 @@ class _Win:
         self.row = 0                  # full screen: the rows the WM's row takes
                                       # above the content (0 where the app's
                                       # own band is the row)
+        self.bare = False             # ...none, as the app that lent it the
+                                      # glass has none (hidden_bar.py)
         self._buf_stale = True        # buf is behind the content's truth (fresh
                                       # buffer, or a gesture's _direct_render
                                       # painted past it) -> the next paint must

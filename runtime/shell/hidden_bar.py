@@ -1,6 +1,8 @@
 """The bar hidden over a front page (docs/shell_ux_v1.md section 5): an app whose manifest says
 `"front": true` has the whole glass while it is in front at full screen, on its first page and the
-pages beside it. A page over those has the bar, which holds its title and its way back.
+pages beside it. A page over those has the bar, which holds its title and its way back. On a desk
+the full-screen window it opened (`_Win.lent`: Paint from Moy Home) goes the same way: the app that
+lent it the glass is what the person left the bar off for.
 
 The shell decides, never the app: `due` looks once a frame, so the bar is back in the frame after
 the app closed, crashed, left full screen or the person turned it off (Settings, `front_bar`).
@@ -31,6 +33,8 @@ class HiddenBar:
         self._away = None               # and of one on the page that took the bar away
         self._spent = None              # where the last of either was let go
         self._on_bar = False            # the press under way began on the bar
+        self._of = "desktop"            # the window whose bar that is
+        self._lift = False              # a tap let go on the edge: its release next
 
     # -- whether ------------------------------------------------------------
 
@@ -39,6 +43,28 @@ class HiddenBar:
         made large enough for."""
         cart = run.project.cart if run.project is not None else None
         return bool(cart and cart.get("front")) and run.player is not None and run.player.is_app()
+
+    def lent(self, win):
+        """Whether desk window `win` stands full screen over a front app that lent it the glass."""
+        if win.lent is None or not self.ws.front_bar:
+            return False
+        run = self.ws.run
+        if run.player.pid == win.lent:
+            return self.may(run)
+        for p in self.ws.procs.list:
+            if p.player.pid == win.lent:
+                return self.may(p.run)
+        return False
+
+    def _over(self):
+        """The full-screen window in front that has a row of the desk's or was lent the glass, else
+        None."""
+        ws = self.ws
+        if not ws.windowed_chrome:
+            return None
+        key = ws.wm.top_kind()
+        win = ws.wm.windows.get(key) if key != "desktop" else None
+        return win if win is not None and win.lent is not None and win.full() and not win.minimized else None
 
     def wants(self, run):
         """Whether the bar is off over `run`, were it in front at full screen."""
@@ -60,6 +86,16 @@ class HiddenBar:
         another. True where that changed, and the page is to be drawn again."""
         ws = self.ws
         run = ws.run
+        win = self._over()
+        if win is not None and ws.wm.bare_due(win):
+            self.hide()
+            self._void()
+            return True
+        if self.up and self._of != self._key():
+            self.hide()
+        if win is not None:
+            self._time()
+            return False
         if not run.whole and not (run.player is not None and run.player.is_app()):
             return False
         whole = self.wants(run) and self._full(run)
@@ -75,14 +111,23 @@ class HiddenBar:
             if whole:
                 self._tell()
             return True
-        if self.up:
-            if not whole or not self._front():
-                self.hide()
-            elif self._held():
-                self._until = _ticks_ms() + SHOW_MS
-            elif _ticks_diff(self._until, _ticks_ms()) <= 0:
-                self.hide()
+        if self.up and (not whole or not self._front()):
+            self.hide()
+        self._time()
         return False
+
+    def _time(self):
+        """The bar laid over the page goes by itself."""
+        if not self.up:
+            return
+        if self._held():
+            self._until = _ticks_ms() + SHOW_MS
+        elif _ticks_diff(self._until, _ticks_ms()) <= 0:
+            self.hide()
+
+    def _key(self):
+        win = self._over()
+        return "desktop" if win is None else self.ws.wm.top_kind()
 
     def _front(self):
         """Whether that app is what shows: on a desk its window keeps the room
@@ -92,8 +137,11 @@ class HiddenBar:
         return wm.top_is("desktop") and not (win is not None and win.minimized)
 
     def covers(self):
-        """Whether the front app has the glass with no bar over it."""
-        return self.ws.run.whole and not self.up and self._front()
+        """Whether the front app, or a window it lent the glass, has it with no bar over it."""
+        if self.up:
+            return False
+        win = self._over()
+        return win.bare if win is not None else self.ws.run.whole and self._front()
 
     def _held(self):
         """A press on the bar, or a menu that hangs from it, keeps it."""
@@ -114,6 +162,7 @@ class HiddenBar:
     def show(self):
         if self.covers():
             self.up = True
+            self._of = self._key()
             self._until = _ticks_ms() + SHOW_MS
             self.ws.mark_dirty()
 
@@ -134,14 +183,14 @@ class HiddenBar:
         """The bar's rows on the glass."""
         ws = self.ws
         if ws.windowed_chrome:
-            return ws.wm.over_row("desktop")
+            return ws.wm.over_row(self._of)
         r = ws.bar_layer.bar_rects("tool")
         return r[0] if r else (0, 0, 0, 0)
 
     def draw(self, dt):
         ws = self.ws
         if ws.windowed_chrome:
-            ws.wm.draw_over_row("desktop")
+            ws.wm.draw_over_row(self._of)
         else:
             ws.bar_layer.draw_status_strip("tool")
 
@@ -149,11 +198,15 @@ class HiddenBar:
         """The frame's pointer before any layer (`InputRouter._route_taps`):
         True while a press that began on the top edge is under way, which no
         page and no list sees. Its way down past the bar's height shows the
-        bar; one that goes another way does nothing. A press on the page while
+        bar; one that goes another way does nothing, and one let go where it
+        began is the page's tap: a button may stand as high. A press on the page while
         the bar lies over it takes the bar away and no more: it is the page's
         from where it becomes a drag. Nor does the page see the finger that
         was lifted, whose place would light up what is under it."""
         ws = self.ws
+        if self._lift:
+            self._lift = False
+            p.down = False
         if self._spent is not None:
             if not (p.down or p.click or getattr(p, "hovers", False)) and self._spent == (p.x, p.y):
                 return True
@@ -176,7 +229,7 @@ class HiddenBar:
             return True
         if self._press is None:
             # (a page over the first that wants no bar has the edge too: a night clock's first touch)
-            if not self.covers() or ws.run.page_over or ws.modal_layer() is not None:
+            if not self.covers() or (ws.run.page_over and self._over() is None) or ws.modal_layer() is not None:
                 return False
             lip = max(6, ws.sys_canvas.h // 40)
             if p.click and p.y < lip and not getattr(p, "hovers", False):
@@ -191,6 +244,12 @@ class HiddenBar:
             self.show()
         if not p.down:
             self._press = None
+            slop = 4 * ws.layout.fs + 2
+            if not self.up and abs(dy) <= slop and abs(p.x - x) <= slop:
+                p.x, p.y = x, y
+                p.click = p.down = self._lift = True
+                ws.mark_dirty()         # (a frame with no input of its own yet: the page draws)
+                return False
             self._spent = (p.x, p.y)
         return True
 
@@ -205,7 +264,7 @@ class HiddenBar:
                 return False
             self._until = _ticks_ms() + SHOW_MS
             if ws.windowed_chrome:
-                ws.wm.tap_over_row("desktop", px, py)
+                ws.wm.tap_over_row(self._of, px, py)
             else:
                 gx, gy = ws.game_xy(px, py)
                 ws.tool_bar_tap(gx, gy, px, py)

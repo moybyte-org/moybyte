@@ -363,7 +363,7 @@ static mc_chunk *chunk_new(size_t sz)
 #ifdef MOY_ON_BOARD
     uint32_t row = moy_mem_kind_row(MOY_MEM_PROCS);
     raw = moy_mem_try(row, sz, sz, MOY_KMEM_PSRAM);
-    if (raw == NULL && moy_mem_post(sz, sz)) {
+    if (raw == NULL && moy_mem_post(sz, 2u * sz)) {    // (an aligned block is found in twice its size)
         raw = moy_mem_try(row, sz, sz, MOY_KMEM_PSRAM);
     }
     if (raw == NULL) return NULL;

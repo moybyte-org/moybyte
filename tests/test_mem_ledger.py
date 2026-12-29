@@ -675,6 +675,19 @@ def test_a_fit_check_drops_one_cache_a_step_in_order_and_only_on_the_vms_task(s3
         mm.give(q)
 
 
+def test_a_cache_of_pages_is_dropped_for_a_block_one_of_its_pages_holds(s3_line):
+    """PSRAM in small pieces, 2 MB of it free: a Lua table of 64 KB found no block while three pages'
+    pictures stood, each made of whole 64 KB pages, and the app ended for want of memory."""
+    mm.fake_pages(256 * KIB)
+    small, large = (mm.cache_raw(mm.SNAPSHOT, n * KIB, flags=mm.KMEM_PSRAM | mm.KMEM_PAGES) for n in (600, 2000))
+    mm.fake_largest(40 * KIB)
+    assert not mm.drop(256 * KIB) and mm.cached(small), "its runs may be 64 KB each"
+    assert mm.drop(64 * KIB) and not mm.cached(small) and mm.cached(large)
+    assert mm.drop(128 * KIB) and not mm.cached(large), "31 whole pages in 16 runs: one run has two"
+    mm.fake_largest(0)
+    mm.fake_pages(0)
+
+
 def test_the_home_s_retained_frame_drops_before_a_shelf_cover(s3_line):
     """memory_budget.md 4.4: a cover goes last, after the retained frame,
     however old it is."""

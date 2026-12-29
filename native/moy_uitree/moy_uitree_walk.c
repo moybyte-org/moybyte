@@ -1337,8 +1337,8 @@ static void band_items(uit_t *e, uit_buf_t *b, int pages)
     if (e->has_focused) {
         const uit_id_t *F = &e->focused;
         int a = F->act;
-        if (a < 0 && (F->kind == UIT_BUBBLE || F->kind == UIT_FIELD) && F->gen == e->gen)
-            a = NODE(F->node)->on;      // a bubble's press is its on=, Enter in a field's edit its on=
+        if (a < 0 && (F->kind == UIT_BUBBLE || F->kind == UIT_PICTURE || F->kind == UIT_FIELD) && F->gen == e->gen)
+            a = NODE(F->node)->on;      // a bubble's and a picture's press is its on=, Enter in a field's edit its on=
         int on = a >= 0 && uit_act_can(e, a, -1, -1);
         if (F->kind == UIT_FIELD && F->gen == e->gen && !e->editing) {
             hint_add(b, "confirm", 7);  // a field is a stop until Enter opens its edit
@@ -2641,6 +2641,16 @@ int uit_carousel_geom(uit_t *e, const int32_t b[4], int fs, int desk, int32_t ou
 
 static void put_rect(uit_t *e, int k, const int32_t r[4]);
 
+// The name of a picture's stop: its key, or where it has none its node, as every stop has one the
+// page knows.
+static void pic_id(uit_t *e, int k, int model, int row, char id[UIT_ID_MAX + 1])
+{
+    node_id(e, k, model, row, id);
+    if (!uit_str(e, NODE(k)->key)[0])
+        snprintf(id, UIT_ID_MAX + 1, row < 0 ? "pic %d" : "pic %d/%d", k, row);
+    id_put(e, k, model, row, id);
+}
+
 // A picture of look="tile": a carousel's tile of its own at its place (its part, a stop where it
 // has on=): its shadow round it, its picture the front end's over the tile at the radius of a
 // carousel's centre card (pic_fn's flags 4), else its icon on a blank tile, the focus mark round
@@ -2649,7 +2659,10 @@ static void draw_tile_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
                               int row, int32_t side, int on)
 {
     char key[UIT_ID_MAX + 1];
-    node_id(e, k, model, row, key);
+    if (on)
+        pic_id(e, k, model, row, key);
+    else
+        node_id(e, k, model, row, key);
     int32_t one = 1, zero = 0, r[5];
     moy_ui_over_t o;
     moy_ui_over_none(&o);
@@ -2698,9 +2711,14 @@ static void draw_picture(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
         return;
     }
     moy_ui_over_t o;
+    char id[UIT_ID_MAX + 1];
     moy_ui_over_none(&o);
-    if (!on)
+    if (on) {
+        pic_id(e, k, model, row, id);
+        moy_ui_over_text(&o, MOY_UI_OV_ID, span_of(id, strlen(id)));
+    } else {
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &one);
+    }
     moy_ui_api_grid_spread(c, 1, -1, 4, (e->flags & UIT_F_DESK) ? 16 : 8, 0);
     moy_ui_api_grid(c, s, span_of("pic ", 4), side, side, NULL);
     uint32_t pa, pn;
@@ -3467,6 +3485,28 @@ static void split_id(const uit_t *e, char *out, size_t n, int k, int i, int own)
         snprintf(out + at, n - (size_t)at, own ? " %d.%d" : " %d", i, own);
 }
 
+// Where `e` keeps the height the aligned cell of region `sid`, `w` by `h`, was drawn at last: NULL with
+// no memory for it. A cell not met before reads 0.
+static int32_t *lies_of(uit_t *e, const char *sid, int32_t w, int32_t h)
+{
+    if (!e->lies) {
+        if (!(e->lies = UIT_MALLOC(sizeof *e->lies)))
+            return NULL;
+        memset(e->lies, 0, sizeof *e->lies);
+    }
+    uint32_t cell = ((uint32_t)w << 16 ^ (uint32_t)h) + 2166136261u * (uint32_t)e->nnodes;
+    for (; *sid; sid++)
+        cell = (cell ^ (uint8_t)*sid) * 16777619u;
+    for (int i = 0; i < UIT_LIES; i++)
+        if (e->lies->of[i].cell == cell)
+            return &e->lies->of[i].rows;
+    int at = e->lies->next;
+    e->lies->next = (uint8_t)((at + 1) % UIT_LIES);
+    e->lies->of[at].cell = cell;
+    e->lies->of[at].rows = 0;
+    return &e->lies->of[at].rows;
+}
+
 // Whether cell `g` ends in a line where a theme rules its cards apart: a card, a slot, an open cell, or a
 // split or a switch that holds one.
 static int bounds(const uit_t *e, int g)
@@ -3642,7 +3682,11 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         moy_ui_inset32(cell, in, in, box);
         int32_t high = box[3], drew = 0;
         int lies = NODE(g)->nbtn & GR_ALIGN;
-        if (lies && (drew = moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)))) > 0 && drew < high) {
+        if (lies) {                     // (the region of that name may be another page's)
+            const int32_t *was = lies_of(e, sid, box[2], high);
+            drew = was && *was ? *was : moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)));
+        }
+        if (drew > 0 && drew < high) {
             box[1] += lies == 1 ? (high - drew) / 2 : high - drew;
             box[3] -= box[1] - cell[1] - in;
         }
@@ -3678,8 +3722,14 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         memcpy(e->rect, room, sizeof room);
         moy_ui_api_end(c, s);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
-        if (lies && moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid))) != drew)
-            c->owe = 1;                 // it lies where its new height sets it next frame
+        if (lies) {
+            int32_t rows = moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)));
+            int32_t *keep = lies_of(e, sid, box[2], high);
+            if (keep)
+                *keep = rows;
+            if (rows != drew)
+                c->owe = 1;             // it lies where its new height sets it next frame
+        }
         moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
     }
     if (over > 0) {
@@ -9386,11 +9436,12 @@ ids:;
     focus_after(e, c, moved, ahead, had_last ? &last : NULL);
     edit_sync(e, c);
     int owe = !redone && relaid, unseen = 0;
+    int finger = moy_ui_input() == MOY_UI_INPUT_TOUCH;  // no focus shows, so none that moves owes a frame
     if (e->arr && e->arr->owe)
         owe = 1, e->arr->owe = 0;       // a divider's let-go wrote held sizes
     int32_t fb[4];
     if (e->focus_key[0] && !moy_ui_api_hit_box(c, span_of(e->focus_key, strlen(e->focus_key)), fb)) {
-        if (strcmp(e->lost, e->focus_key))      // focus on a stop the frame drew none of: the
+        if (!finger && strcmp(e->lost, e->focus_key))   // focus on a stop the frame drew none of: the
             owe = 1;                            // next begin passes it on (once for each)
         snprintf(e->lost, sizeof e->lost, "%s", e->focus_key);
     } else
@@ -9415,7 +9466,7 @@ ids:;
             hints(e, &hb2, pages ? pages : 1);
         int other = hb2.n != hb.n || (hb.n && memcmp(hb.p, hb2.p, hb.n));
         unseen = other && !owe && !e->band[3] && hb.n;  // hints to name, and no band shows them
-        owe |= other;
+        owe |= other && !(unseen && finger);
         uit_buf_free(&hb2);
     }
     uit_buf_free(&hb);
