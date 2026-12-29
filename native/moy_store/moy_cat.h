@@ -77,6 +77,7 @@ typedef struct {
     moy_cat_json_t title, author, type, runtime, format, fps, palette,
         extensions, edit, permissions, required, handles, receives, achievements, writable,
         pictures, entries,
+        screen,                 // moybyte.screen: the least screen it is for, [w, h]
         native,                 // moybyte.native: a native cart's chips, when a list
         needs;                  // "needs", an object: what it cannot be played without (SPEC.md 7.3)
     int writable_ok;            // the cart's "writable" is a list of strings

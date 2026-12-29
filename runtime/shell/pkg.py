@@ -69,7 +69,7 @@ import os
 
 import cart_index as _ci
 import moy_carts as _store
-from moy_store_base import _sibling_path, cart_path as _cart_path
+from moy_store_base import _sibling_path, cart_path as _cart_path, screen_why as _screen_why
 import moy_store
 import app_keys as _keys
 import app_secrets as _secrets
@@ -197,6 +197,8 @@ def blocker(inst, cart, plan, free, runs, fit=None):
     if newer is not None:
         return newer
     need = _ci.needs_why(cart, inst.touches())
+    if need is None:
+        need = _ci.small_why(cart, inst.screen())
     if need is not None:
         return need + "."
     if not runs:
@@ -264,6 +266,9 @@ def manifest_check(inst, man, folder, shelf, entry=None, stage=None):
     _g, _a, refusal = consent.check(cart, install=True)
     if refusal is not None:
         raise _ci.InstallError(_ci.NOT_HERE, refusal)
+    small = _screen_why(_perms.vendor(man).get("screen"), inst.screen())
+    if small is not None:
+        raise _ci.InstallError(small + ".", "%s: %s" % (folder, small))
     if _perms.vendor(man).get("type") == "command":
         name = _command_name(cart["id"])
         why = None

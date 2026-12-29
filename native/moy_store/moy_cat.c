@@ -1155,6 +1155,7 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     e->entries = vfield(man, mend, "entries");
     e->achievements = vfield(man, mend, "achievements");
     e->pictures = vfield(man, mend, "pictures");
+    e->screen = vfield(man, mend, "screen");
     moy_cat_json_t v = field(man, mend, "version");
     if (v.v != NULL) {
         e->version.kind = moy_json_int(v.v, v.e, &e->version.value);

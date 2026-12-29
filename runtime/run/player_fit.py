@@ -34,7 +34,7 @@ import chrome_ops as _ch
 from widgets import _err_text
 import moy_carts as _carts
 import moy_fs
-from moy_store_base import api_above as _api_above, needs_why as _needs_why, needs_text as _needs_text
+from moy_store_base import api_above as _api_above, needs_why as _needs_why, needs_text as _needs_text, screen_why as _screen_why
 import moy_play as _moy_play
 
 
@@ -369,12 +369,16 @@ def touches(ws):
     return 1 if getattr(ws, "pointer", None) is not None else None
 
 
-def needs_notice(cart, have):
+def needs_notice(cart, have, glass=None):
     """(text, title) of the notice for a cart whose `needs` (moy-spec SPEC.md
-    7.3) a console reading `have` touches at once cannot meet, else None."""
+    7.3) a console reading `have` touches at once cannot meet, or that is for
+    a larger screen than `glass` (w, h; None: not asked), else None."""
     title = _needs_why(cart or {}, have)
     if title is None:
-        return None
+        small = None if glass is None else _screen_why((cart or {}).get("screen"), glass)
+        if small is None:
+            return None
+        return "This console's has %d x %d." % (max(glass), min(glass)), small + "."
     return _needs_text(cart, have), title + "."
 
 

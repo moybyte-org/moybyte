@@ -193,7 +193,7 @@ except ImportError:  # pragma: no cover
 from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_gone, _sibling_path, _is_dir, COVER_MAX_BYTES,
                             builtin_ns, cart_path, api_above, api_text,
-                            needs_why)  # noqa: F401 -- Get Carts' line, beside newer_why
+                            needs_why, screen_why)  # noqa: F401 -- Get Carts' lines, beside newer_why
 from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
                     store_full)
 from moy_store_base import _write_sibling
@@ -816,6 +816,13 @@ def api_level(c):
     return m.get("api") if isinstance(m, dict) else None
 
 
+def small_why(c, glass):
+    """Why index entry `c` is nothing for a screen of `glass` (w, h), None
+    when it is for it (`moybyte.screen`, `screen_why`)."""
+    m = c.get("moybyte")
+    return screen_why(m.get("screen") if isinstance(m, dict) else None, glass)
+
+
 def newer_why(c):
     """Why index entry `c` waits for a newer firmware (its API level is above
     this console's: moy_store_base.API_LEVEL), or None."""
@@ -1246,8 +1253,9 @@ def listing(c, state=None, had=None):
     only the board's install reads (its cover's url stays: the page fetches
     the cover of a cart the board does not hold); with `state` (cart_index.cart_state's
     word, as the board's own store has it) and `had` (the version its record
-    holds). Its `moybyte.api` stays, so the page says when it needs a newer
-    firmware."""
+    holds). Its `moybyte.api` and `moybyte.screen` stay, so the page says
+    when it needs a newer firmware and leaves out what its screen is too
+    small for."""
     out = {}
     for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
                 "tags", "memory", "depends", "index", "shelf", "external", "revoked",
@@ -1259,8 +1267,9 @@ def listing(c, state=None, had=None):
     out["official"] = is_official(c)
     out["reviewed"] = is_reviewed(c)
     out["core"] = bool((c.get("moybyte") or {}).get("core"))
-    if api_level(c) is not None:
-        out["moybyte"] = {"api": api_level(c)}
+    m = c.get("moybyte")
+    if isinstance(m, dict):
+        out["moybyte"] = {k: m[k] for k in ("api", "screen") if k in m}
     out["assets"] = [{"size": a["size"],
                       "files": dict((fn, {"size": m["size"]}) for fn, m in a["files"].items())}
                      for a in c["assets"]]

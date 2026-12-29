@@ -60,6 +60,7 @@ class moy_cat_entry_t(_c.Structure):
         ("writable", moy_cat_json_t),
         ("pictures", moy_cat_json_t),
         ("entries", moy_cat_json_t),
+        ("screen", moy_cat_json_t),
         ("native", moy_cat_json_t),
         ("needs", moy_cat_json_t),
         ("writable_ok", _c.c_int),
