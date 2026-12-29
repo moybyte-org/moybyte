@@ -178,6 +178,11 @@ static mp_obj_t face_moy_net_dns_stop(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_dns_stop_obj, face_moy_net_dns_stop);
 
+static mp_obj_t face_moy_net_ota_installer_room(void) {
+    return mp_obj_new_int_from_uint(moy_inst_room());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_ota_installer_room_obj, face_moy_net_ota_installer_room);
+
 static mp_obj_t face_moy_net_ota_dl_step(mp_obj_t a0) {
     uint32_t max = (uint32_t)mp_obj_get_int(a0);
     return mp_obj_new_int(moy_ota_dl_step(max));
@@ -262,6 +267,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_http_close_obj, face_moy_net_http_
     { MP_ROM_QSTR(MP_QSTR_dns_port), MP_ROM_PTR(&face_moy_net_dns_port_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_dns_poll), MP_ROM_PTR(&face_moy_net_dns_poll_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_dns_stop), MP_ROM_PTR(&face_moy_net_dns_stop_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_ota_installer_room), MP_ROM_PTR(&face_moy_net_ota_installer_room_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_ota_dl_step), MP_ROM_PTR(&face_moy_net_ota_dl_step_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_ota_dl_finish), MP_ROM_PTR(&face_moy_net_ota_dl_finish_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_ota_cancel), MP_ROM_PTR(&face_moy_net_ota_cancel_obj) }, \

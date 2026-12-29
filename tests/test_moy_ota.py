@@ -1810,6 +1810,15 @@ def inst_part(one_slot):
     nb._inst_part(cap=1310720)
 
 
+@pytest.fixture(params=[True, False], ids=["held", "streamed"])
+def holds(request, inst_part):
+    """Whether the board's memory holds the installer's image whole before its
+    partition is touched; where it doesn't, the image is written as it comes."""
+    nb._inst_holds(request.param)
+    yield request.param
+    nb._inst_holds(True)
+
+
 def _held():
     """The bytes the network module's allocator has out now."""
     return ctypes.c_uint64.in_dll(nb._lib(), "moy_net_host_out").value
@@ -1909,10 +1918,11 @@ def test_an_update_writes_the_installer_first_then_stages_through_it(inst_part):
         assert b.u.installer_offer(got) is None, "the partition holds it: nothing to write"
 
 
-def test_a_corrupt_installer_download_is_refused_and_leaves_no_installer(inst_part):
-    """Bytes that are not the block's: refused at the close, the partition's
-    first sector left erased, so the OS never restarts into it and its next
-    offer is a cable install."""
+def test_a_corrupt_installer_download_is_refused(inst_part, holds):
+    """Bytes that are not the block's: refused. Held whole, they never reach
+    the partition, whose installer stays; streamed, its first sector is left
+    erased, so the OS never restarts into it. Either way the next check offers
+    the update again, and where the installer is gone it is written first."""
     b, m = inst_part, inst_part.mod
     blob, inst = app_image(20000), installer_image(NEW_INST)
     with Server() as srv:
@@ -1922,21 +1932,27 @@ def test_a_corrupt_installer_download_is_refused_and_leaves_no_installer(inst_pa
         assert _pump(b.u) is None
         assert b.u.error == "installer: sha256 mismatch"
         assert [p for p, _h in srv.seen if p == "/fw.bin"] == [], "the update stops there"
-        assert m.moy_net.ota_installer() == 0
-        assert set(nb._inst_part()[:4096]) == {0xFF}
+        assert m.moy_net.ota_installer() == (3 if holds else 0)
+        assert holds or set(nb._inst_part()[:4096]) == {0xFF}
         assert not (b.sd / "update" / "new.json").exists()
+        if not holds:
+            with pytest.raises(OSError):
+                m.moy_net.ota_installer_boot(None)
         again = _checked_inst(b, srv, blob, inst)
-    assert again is not None and b.u.cable == m.CABLE_KEEP
-    with pytest.raises(OSError):
-        m.moy_net.ota_installer_boot(None)
+        assert again is not None and b.u.cable is None and b.u.mends is not holds
+        b.u.begin_download(again)
+        assert _pump(b.u) == m.INSTALLER_STAGED
+    assert nb._inst_part() == inst and b.u.mends is False
 
 
-def test_a_write_cut_short_leaves_no_installer_and_its_header_last(inst_part):
+def test_a_write_cut_short_leaves_no_installer_and_its_header_last(inst_part, request):
     """The write's order: the first sector erased at open and written only
     at the close, so an installer write a reset cuts short (here a cancel
     after the image's first slices) leaves a partition that speaks nothing
     rather than a header over half an image."""
     b, m = inst_part, inst_part.mod
+    nb._inst_holds(False)
+    request.addfinalizer(lambda: nb._inst_holds(True))
     inst = installer_image(NEW_INST, payload=60000)
     with Server() as srv:
         got = _checked_inst(b, srv, app_image(5000), inst)
@@ -1955,17 +1971,140 @@ def test_a_write_cut_short_leaves_no_installer_and_its_header_last(inst_part):
     (installer_image("moyinst1 card"), "errno 74"),
     (installer_image(NEW_INST, project="something_else"), "errno 22"),
     (app_image(9000), "errno 22")], ids=["other_version", "other_project", "an_app"])
-def test_an_installer_that_is_not_the_blocks_is_refused_after_the_write(inst_part, image, why):
+def test_an_installer_that_is_not_the_blocks_is_refused(inst_part, holds, image, why):
     """The bytes hash as the block says (it was signed over them), but the
-    image they make is not an installer saying the block's version string:
-    the close refuses it and the partition speaks nothing."""
+    image they make is not an installer saying the block's version string.
+    Held whole, it is refused before the partition is touched; streamed, the
+    close refuses it and the partition speaks nothing."""
     b, m = inst_part, inst_part.mod
     with Server() as srv:
         got = _checked_inst(b, srv, app_image(5000), image)
         b.u.begin_download(got)
         assert _pump(b.u) is None
     assert b.u.error.startswith("installer: installer refused") and why in b.u.error
-    assert m.moy_net.ota_installer() == 0
+    assert m.moy_net.ota_installer() == (3 if holds else 0)
+
+
+# -- a partition that holds no installer (an installer write that broke for good)
+
+def _gone():
+    """The installer's partition as a broken write leaves it."""
+    nb._inst_part(cap=1310720)
+    nb._installer(0)
+
+
+@pytest.mark.parametrize("card", [True, False], ids=["card", "no_card"])
+def test_a_board_whose_installer_is_gone_updates_over_the_air_all_the_same(inst_part, holds, card):
+    """The check sees it and offers the update, not the cable; the installer
+    is written first, then the update goes the way it always does."""
+    b, m = inst_part, inst_part.mod
+    blob, inst = app_image(20000), installer_image(NEW_INST, payload=60000)
+    _gone()
+    b.card_in = card
+    with Server() as srv:
+        got = _checked_inst(b, srv, blob, inst)
+        assert got is not None and b.u.cable is None and b.u.mends is True
+        assert b.u.store_bytes(got) == (len(blob) if card else 0)
+        b.u.begin_download(got)
+        assert _pump(b.u) == m.INSTALLER_STAGED, b.u.error
+        assert [p for p, _h in srv.seen if p in ("/inst.bin", "/fw.bin")] == (
+            ["/inst.bin", "/fw.bin"] if card else ["/inst.bin"])
+        assert b.u.mends is False and nb._inst_part() == inst
+        assert b.u.finish() is True
+        _checked_inst(b, srv, blob, inst)
+        assert b.u.mends is False and b.u.cable is None
+
+
+def test_a_mend_cut_at_any_step_begins_again_and_costs_no_good_installer(inst_part, holds):
+    """A cancel or a reset after each step in turn, with an installer there
+    and with none: the partition holds the old one whole, or none, or the new
+    one whole, never a header over a part; no memory stays out; and the next
+    check goes through."""
+    b, m = inst_part, inst_part.mod
+    blob, inst = app_image(3000), installer_image(NEW_INST, payload=60000)
+    speaks_new = m.moy_net.ota_installer
+    with Server() as srv:
+        for had in (3, 0):
+            for cut in range(1, 14):
+                nb._inst_part(cap=1310720)
+                nb._installer(had)
+                got = _checked_inst(b, srv, blob, inst)
+                b.u.download_cancel()
+                rest = _held()
+                assert b.u.mends is (had == 0)
+                b.u.begin_download(got)
+                ended = False
+                for _ in range(cut):
+                    if not b.u.download_step():
+                        ended = True
+                        break
+                b.u.download_cancel()
+                assert _held() - rest < 4096, (had, cut)
+                now = speaks_new()
+                new = 1 | 2 | (3 << 8)
+                assert now in (had, 0, new), (had, cut, now)
+                if holds and cut <= 4:          # 60,112 bytes come in four steps
+                    assert now == had, (had, cut)
+                if now == new:
+                    assert nb._inst_part() == inst
+                elif now == 0 and nb._inst_part():
+                    assert set(nb._inst_part()[:4096]) == {0xFF}
+                got = _checked_inst(b, srv, blob, inst)
+                assert got is not None and b.u.cable is None, (had, cut)
+                b.u.begin_download(got)
+                assert _pump(b.u) == m.INSTALLER_STAGED, (had, cut, b.u.error)
+                assert speaks_new() == new and nb._inst_part() == inst
+                assert not ended or cut > 5
+
+
+def test_an_installer_no_manifest_brings_is_the_cables(inst_part):
+    """Gone, and the manifest's block is missing, unsigned or larger than the
+    partition: nothing over the air can mend it, so the offer is the cable's.
+    A slot the board doesn't have is refused by name."""
+    b, m = inst_part, inst_part.mod
+    blob, inst = app_image(5000), installer_image(NEW_INST)
+    with Server() as srv:
+        _gone()
+        assert _checked_inst(b, srv, blob, inst, sign_inst=False) is not None
+        assert b.u.cable == m.CABLE_KEEP and b.u.mends is False
+        nb._inst_part(cap=len(inst) - 1)
+        assert _checked_inst(b, srv, blob, inst) is not None
+        assert b.u.cable == m.CABLE_KEEP and b.u.mends is False
+        _gone()
+        assert _checked(b, srv, blob) is not None and b.u.cable == m.CABLE_KEEP
+
+
+def test_a_board_without_a_second_slot_writes_none(one_slot):
+    """The one slot is the running image's: refused, never opened."""
+    m, before = one_slot.mod, nb._slot()
+    blob = app_image(5000)
+    with Server() as srv:
+        srv.routes["/fw.bin"] = (200, {}, blob)
+        with pytest.raises(ValueError):
+            m.moy_net.ota_dl_begin(srv.url("/fw.bin"), len(blob), "", m.SINK_SLOT)
+    with pytest.raises(ValueError):
+        m.moy_net.ota_slot_begin(len(blob))
+    assert nb._slot() == before
+
+
+def test_the_screen_says_that_it_fetches_the_installer_again(inst_part, tmp_path):
+    import test_settings_layer_pixels as shots
+    import update_ui
+    b = inst_part
+    ws = shots._build(shots.CONFIGS["tdeck_320x240_fs1_dark"], tmp_path / "carts")
+    ws.updater, u = b.u, ws.update_ui
+    _gone()
+    with Server() as srv:
+        got = _checked_inst(b, srv, app_image(3000), installer_image(NEW_INST, payload=60000))
+        u._online_manifest, u._upd_phase = got, "confirm_online"
+        assert update_ui.MENDS in u._screen()[1]
+        b.u.begin_download(got)
+        u._upd_phase = "downloading"
+        assert u._screen()[1][0] == update_ui.MENDING
+        while b.u.mends:
+            assert b.u.download_step()
+        assert u._screen()[1][0] == "DOWNLOADING..."
+    b.u.download_cancel()
 
 
 def test_an_unsigned_installer_block_is_never_written(inst_part):

@@ -295,6 +295,12 @@ static void update_run(const char *args) {
         esp_restart();
     }
     moy_net_free(text);
+    if (!moy_slot_exists()) {       // its installer is gone: the console writes it again
+        moy_k_printf("KERNEL update: the installer is gone; start the console and update there, "
+                     "or by cable at %s\r\n",
+                     strcmp(chan, "unstable") == 0 ? K_INSTALL_BETA : K_INSTALL);
+        return;
+    }
     if (moy_ota_dl_begin(murl, (uint32_t)size, sha, MOY_OTA_SINK_SLOT) != 0) {
         moy_k_printf("KERNEL update refused: %s\r\n", moy_ota_error());
         return;

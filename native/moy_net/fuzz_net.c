@@ -140,6 +140,15 @@ int moy_slot_boot(char *label, size_t cap) {
 void moy_slot_abort(void) {
 }
 
+uint32_t moy_inst_room(void) {
+    return 0;
+}
+
+void *moy_inst_hold(size_t n) {
+    (void)n;
+    return NULL;
+}
+
 int moy_inst_open(uint32_t size, uint32_t *cap) {
     (void)size;
     *cap = 0;
