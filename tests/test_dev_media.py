@@ -13,6 +13,8 @@ import math
 import os
 import random
 import shutil
+import socket
+import struct
 import threading
 import time
 from array import array
@@ -88,7 +90,8 @@ class _H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body[cut:])
         elif self.path.startswith("/drop"):
             # A station that plays a moment: its answers in _H.script, one a
-            # request (an HTTP status, "icy" or "plain"), the last repeated.
+            # request (an HTTP status, "icy", "plain", or "cut", its
+            # connection reset), the last repeated.
             say = _H.script.pop(0) if len(_H.script) > 1 else _H.script[0]
             if isinstance(say, int):
                 self.send_response(say)
@@ -96,6 +99,10 @@ class _H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             self._send(MP3, "audio/mpeg", (("icy-name", "Moy FM"),) if say == "icy" else ())
+            if say == "cut":
+                time.sleep(0.4)                     # what it sent read first
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                self.connection.close()
         elif self.path in ("/a.mp3", "/b.mp3"):
             self._send(MP3, "audio/mpeg")
         elif self.path == "/list.pls":
@@ -779,14 +786,28 @@ def test_a_stop_or_another_song_ends_the_waiting_at_once(media, server, station)
     assert now["state"] == "playing" and now["tries"] == 0 and _asked() == 1
 
 
-def test_a_plain_urls_end_is_an_end_after_two_more_openings(media, server, station):
-    """With no icy- header and no length nothing says it is a station."""
+def test_a_stream_with_no_length_that_ends_is_over(media, server, station):
+    """Nothing in its answer says it is a station: played once, never asked
+    for again."""
     pid = L.spawn("t.plain")
     station._link("10.0.0.7")
     _H.seen.clear()
     _H.script = ["plain"]
     _as(pid, lambda: moybyte.media.play(server + "/drop"))
-    assert _drive(lambda: _state() == "ended") and _asked() == 3
+    assert _drive(lambda: _state() == "ended") and _asked() == 1
+
+
+def test_a_stream_with_no_length_that_breaks_is_asked_for_again(media, server, station):
+    """Its connection broken, it did not end: it comes back after a pause, and
+    is over once it has come whole."""
+    pid = L.spawn("t.cut")
+    station._link("10.0.0.7")
+    _H.seen.clear()
+    _H.script = ["cut", "plain"]
+    _as(pid, lambda: moybyte.media.play(server + "/drop"))
+    assert _drive(lambda: _state() == "opening" and moybyte.media.now()["tries"] == 1)
+    station._skew_clock(1100)
+    assert _drive(lambda: _state() == "ended") and _asked() == 2
 
 
 def test_the_media_keys_answer_the_stream_from_a_game_that_owns_the_keys(media, tmp_path):

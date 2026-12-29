@@ -149,10 +149,9 @@ typedef struct {
     int err;
     int played;                     // the entry decoded a frame
     // A LOST STREAM (moy_media.h, A STREAM'S LIFE), kept through its openings
-    int live, icy, ever;            // no length; an icy- answer; it has played
+    int live, endless, ever;        // no length; a station (A STREAM'S LIFE); it has played
     int reopen;                     // the task's own move opens the same entry again
     int refused;                    // the server said no such stream
-    int ends;                       // plain ends opened again
     volatile int tries;
     int lost;                       // an entry was given up after playing
     uint32_t lost_ms;               // since when, 0 none
@@ -1212,6 +1211,7 @@ int moy_media_feed_icy(uint32_t gen, uint32_t metaint, const char *station) {
     LOCK(m);
     int ours = gen != 0 && m->armed == gen && m->face_gen == gen && !m->fed_end;
     if (ours) {
+        m->endless = 1;
         m->icy_int = metaint <= ICY_INT_MAX ? metaint : 0;
         m->icy_left = m->icy_int;
         m->in_meta = 0;
@@ -1467,35 +1467,34 @@ static uint32_t clock_ms(void) {
 // Whether the entry that ended with `err` (0: its bytes ended) is opened
 // again, and the pause before it (moy_media.h, A STREAM'S LIFE).
 static int opens_again(media_t *m, int err) {
-    if (m->kind != MOY_MEDIA_URL || !m->live || !m->ever || m->refused) {
+    if (m->kind != MOY_MEDIA_URL || !m->live || !m->ever || m->refused
+        || (err == 0 && !m->endless)) {
         return 0;
     }
 #if MOY_MEDIA_CLIENT
-    if (m->icy || err != 0) {
-        uint32_t now = clock_ms();
-        if (m->lost_ms == 0) {
-            m->lost_ms = now;
-        }
-        if (now - m->lost_ms >= MOY_MEDIA_LOST_MS) {
-            return 0;
-        }
-        uint32_t w = MOY_MEDIA_PAUSE_MS << (m->tries < 5 ? m->tries : 5);
-        m->wait_ms = w < MOY_MEDIA_PAUSE_MAX_MS ? w : MOY_MEDIA_PAUSE_MAX_MS;
-        m->wait_from = now;
-        m->tries++;
-        return 1;
+    uint32_t now = clock_ms();
+    if (m->lost_ms == 0) {
+        m->lost_ms = now;
     }
+    if (now - m->lost_ms >= MOY_MEDIA_LOST_MS) {
+        return 0;
+    }
+    uint32_t w = MOY_MEDIA_PAUSE_MS << (m->tries < 5 ? m->tries : 5);
+    m->wait_ms = w < MOY_MEDIA_PAUSE_MAX_MS ? w : MOY_MEDIA_PAUSE_MAX_MS;
+    m->wait_from = now;
+    m->tries++;
+    return 1;
 #else
-    (void)err;
+    return m->tries++ < MOY_MEDIA_RETRIES;
 #endif
-    return m->ends++ < MOY_MEDIA_RETRIES;
 }
 
 // The entry moves on by itself: again, or the next. A command since wins.
 static void advance(media_t *m, int err) {
     conn_close(m);
     int again = opens_again(m, err);
-    if (!again && m->ever && (m->lost_ms != 0 || m->refused)) {
+    int whole = err == 0 && !m->endless;
+    if (!again && m->ever && ((m->lost_ms != 0 && !whole) || m->refused)) {
         m->lost = 1;
         err = err != 0 ? err : MOY_MEDIA_ECONNRESET;
     }
@@ -1564,9 +1563,8 @@ static void begin(media_t *m) {
     m->kind = kind;
     if (!(soft && m->reopen)) {
         m->live = 0;
-        m->icy = 0;
+        m->endless = 0;
         m->ever = 0;
-        m->ends = 0;
         m->tries = 0;
         m->lost_ms = 0;
         m->wait_ms = 0;
@@ -1690,7 +1688,7 @@ static int open_url(media_t *m) {
     }
     m->icy_int = (uint32_t)header_int(h, "icy-metaint");
     m->live = clen == 0;
-    m->icy = nn >= 0 || m->icy_int > 0;
+    m->endless = nn >= 0 || m->icy_int > 0;
     m->icy_left = m->icy_int;
     m->state = MOY_MEDIA_PLAYING;
     return 1;

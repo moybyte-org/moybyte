@@ -96,15 +96,17 @@
 // replaces the list with its entries and plays the first. An entry that ends
 // (its connection closed, or its file read and drained) or fails moves to
 // the next; past the last the state is ENDED (FAILED when nothing played).
-// A live stream (a URL with no Content-Length) that has played and is lost is
+// A URL with no Content-Length says by its answer whether it has an end. A
+// station (its answer carries an icy- header) has none, so its closing is a
+// loss; any other's plain end is the end, however it was sent. A station
+// that has played and is lost, or a stream whose connection fails, is
 // opened again: OPENING, status()'s `tries` counting the openings, a pause
 // before each that doubles from MOY_MEDIA_PAUSE_MS to MOY_MEDIA_PAUSE_MAX_MS,
 // the connection closed meanwhile. MOY_MEDIA_LOST_MS after the loss, or at a
 // server's refusal (a 4xx, but 408 and 429), the list moves on, and past its
-// end the state is FAILED. MOY_MEDIA_GOOD_MS of playing ends the loss. A
-// station (its answer carries an icy- header) never ends by itself, so its
-// closing is a loss; any other URL's plain end is an end after
-// MOY_MEDIA_RETRIES more openings, at once. A command or a stop ends the
+// end the state is FAILED. MOY_MEDIA_GOOD_MS of playing ends the loss. The
+// page's service has no clock for the pauses: it opens one MOY_MEDIA_RETRIES
+// times, at once. A command or a stop ends the
 // waiting at the task's next pass. seek(ms)
 // starts the current file again at that place. stop() asks the task to let
 // go, and the frame's job ends the run once it has; close() ends it at once
@@ -154,7 +156,7 @@
 #define MOY_MEDIA_LIST_BYTES 8192u
 #define MOY_MEDIA_SRC_MAX 512
 #define MOY_MEDIA_TEXT_MAX 128
-#define MOY_MEDIA_RETRIES 2
+#define MOY_MEDIA_RETRIES 2                 // a lost station's openings in the page
 #define MOY_MEDIA_PAUSE_MS 1000u
 #define MOY_MEDIA_PAUSE_MAX_MS 30000u
 #define MOY_MEDIA_LOST_MS 240000u
