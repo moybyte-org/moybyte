@@ -107,7 +107,8 @@ typedef struct {
     uint32_t came;
 } peer_t;
 
-static peer_t s_p, s_door;
+static peer_t s_peer[2], *s_now = s_peer, s_door;  // the caller let go and the next one
+#define s_p (*s_now)
 static bool s_calling;                  // one waits at the door
 static char s_typed[3][MOY_HOUSE_TYPED];    // the pages' keys, the newest first
 
@@ -127,6 +128,8 @@ int moy_http_listen(uint16_t port) {
 }
 
 static void arrives(bool dialled) {
+    s_now = &s_peer[s_peer[0].here];
+    CHECK(!s_p.here);
     memset(&s_p, 0, sizeof s_p);
     s_p.here = true;
     s_p.came = s_ms;
@@ -148,7 +151,7 @@ static void arrives(bool dialled) {
 
 int moy_http_accept(int fd, uint32_t *peer) {
     CHECK(fd == 5 && s_door.here);
-    if (!s_calling || s_p.here) {
+    if (!s_calling) {
         return -1;
     }
     s_calling = false;
@@ -175,7 +178,7 @@ int moy_conn_from(int fd, void **conn) {
 
 int moy_conn_open(const char *host, uint16_t port, int how, void **conn) {
     CHECK(port == moy_house_host_port + 1 && how == MOY_CONN_PLAIN && strlen(host) < MOY_URL_HOST_MAX);
-    CHECK(!s_p.here && s_locked == 0);
+    CHECK(s_conns == 0 && s_locked == 0);
     s_ms += rnd(8000);
     between();
     if (rnd(3) == 0) {
@@ -374,6 +377,9 @@ static void held(void) {
     if (s->conn != NULL && s->phase == UP) {
         CHECK(s_p.at > 0);              // who it is answered under the key it was asked for
     }
+    if (s->key[0] != 0 && !s->keep) {
+        CHECK(strcmp(s->key, s_vkey) == 0);     // what counts here is what the flash holds
+    }
     if (s->up) {
         CHECK(s->conn != NULL && s_p.proven);
     }
@@ -389,10 +395,33 @@ static void held(void) {
     #endif
 }
 
+// Strangers one after another at the page's door: it closes all the same.
+static void besieged(void) {
+    uint32_t from = s_ms;
+    s_inside = true;
+    s_vkey[0] = s_vat[0] = 0;
+    s_net = 1;
+    while (moy_house_open(2, 7) != 0 || moy_house_pair()[0] == 0) {
+    }
+    while (moy_house_pairing() == MOY_HOUSE_PSHOWN) {
+        CHECK(s_ms - from < 2 * MOY_HOUSE_PAGE_MS);
+        s_calling = true;
+        s_ms += 700;
+        moy_house_host_pass(100);
+    }
+    moy_house_pair_stop();
+    moy_house_close(2);
+    while (moy_house_host_pass(1)) {
+    }
+    s_inside = false;
+    CHECK(s_house == NULL && s_conns == 0 && s_doors == 0);
+}
+
 int main(int argc, char **argv) {
     s_rnd = argc > 1 ? (uint32_t)atoi(argv[1]) : 1;
     int rounds = argc > 2 ? atoi(argv[2]) : 2000;
     uint32_t paired = 0, ups = 0;
+    besieged();
     for (int r = 0; r < rounds; r++) {
         s_vkey[0] = s_vat[0] = 0;
         s_net = 1;
