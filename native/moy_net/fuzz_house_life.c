@@ -227,6 +227,11 @@ void moy_conn_close(void *conn) {
     c->door ? s_doors-- : s_conns--;
 }
 
+uint32_t moy_conn_here(void *conn) {
+    CHECK(((peer_t *)conn)->here);
+    return 0;
+}
+
 void moy_conn_wait(void *conn, int wake, uint32_t ms) {
     CHECK(wake == 99 && s_locked == 0 && (conn == NULL || ((peer_t *)conn)->here));
     s_ms += rnd(3) ? 0 : ms < 9000 ? ms : 9000;

@@ -50,9 +50,6 @@ int moy_wifi_mac(uint8_t mac[6]) {
     memset(mac, 2, 6);
     return 0;
 }
-void moy_wifi_state(moy_wifi_state_t *out) {
-    memset(out, 0, sizeof *out);
-}
 #endif
 
 // What a connection waits for. A handshake proves nothing by itself, since a
@@ -225,10 +222,8 @@ static bool plays(const house_t *s, const char *url) {
         return false;
     }
     if (inet_aton(host, &a)) {          // as the resolver reads it, 0x7f.1 too
-        moy_wifi_state_t st;
-        moy_wifi_state(&st);
         uint32_t ip = ntohl(a.s_addr);
-        return ip >> 24 != 127u && ip >> 24 != 0u && a.s_addr != st.ip;
+        return ip >> 24 != 127u && ip >> 24 != 0u && a.s_addr != moy_conn_here(s->conn);
     }
     size_t n = strlen(s->now.name);
     return strcasecmp(host, "localhost") != 0
@@ -432,16 +427,6 @@ static uint32_t keeps(house_t *s) {
 
 // The page's listener: opened, asked, and closed with the page.
 static uint32_t listens(house_t *s) {
-    uint32_t gone = moy_net_ms() - s->page_at;
-    if (gone >= MOY_HOUSE_PAGE_MS) {
-        lock();
-        if (shown(s)) {
-            s->page = MOY_HOUSE_PTIME;
-            crypto_wipe(s->fresh, sizeof s->fresh);
-        }
-        unlock();
-        return 0;
-    }
     if (s->door == NULL) {
         if (!moy_net_open()) {
             return 500;                 // the station is on its way
@@ -459,7 +444,7 @@ static uint32_t listens(house_t *s) {
         unlock();
         moy_wifi_mdns_house(&s->now);
     }
-    return called(s) ? 0u : MOY_HOUSE_PAGE_MS - gone;
+    return called(s) ? 0u : MOY_HOUSE_PAGE_MS;
 }
 
 static void shuts(house_t *s) {
@@ -503,6 +488,16 @@ static bool wanted(const house_t *s) {
 // One pass, waiting at most `ms` in it: false where there is nothing to keep.
 static bool pass(house_t *s, uint32_t ms) {
     lock();
+    uint32_t left = MOY_HOUSE_PAGE_MS;
+    if (shown(s)) {
+        uint32_t gone = moy_net_ms() - s->page_at;
+        left = gone < MOY_HOUSE_PAGE_MS ? MOY_HOUSE_PAGE_MS - gone : 0u;
+        if (left == 0u) {
+            s->page = MOY_HOUSE_PTIME;
+            crypto_wipe(s->fresh, sizeof s->fresh);
+            s->forgot = 1;              // and who came by its key, proven or not
+        }
+    }
     bool on = wanted(s), page = shown(s), forgot = s->forgot;
     s->forgot = 0;
     unlock();
@@ -525,6 +520,7 @@ static bool pass(house_t *s, uint32_t ms) {
         return true;
     }
     wait = wait < ms ? wait : ms;
+    wait = page && left < wait ? left : wait;
     if (wait > 0) {
         moy_conn_wait(s->conn != NULL ? s->conn : s->door, s->wake, wait);
     }

@@ -942,6 +942,12 @@ int moy_conn_read_now(void *conn, void *p, size_t n) {
     return k;
 }
 
+uint32_t moy_conn_here(void *conn) {
+    struct sockaddr_in a = {0};
+    socklen_t n = sizeof a;
+    return getsockname(((conn_t *)conn)->fd, (struct sockaddr *)&a, &n) == 0 ? a.sin_addr.s_addr : 0u;
+}
+
 void moy_conn_wait(void *conn, int wake, uint32_t ms) {
     char b[4];
     if (conn == NULL || !buffered(conn)) {
@@ -1443,6 +1449,12 @@ int moy_conn_from(int fd, void **conn) {
     c->fd = fd;
     *conn = c;
     return 0;
+}
+
+uint32_t moy_conn_here(void *conn) {
+    struct sockaddr_in a = {0};
+    socklen_t n = sizeof a;
+    return getsockname(((conn_t *)conn)->fd, (struct sockaddr *)&a, &n) == 0 ? a.sin_addr.s_addr : 0u;
 }
 
 void moy_conn_wait(void *conn, int wake, uint32_t ms) {
