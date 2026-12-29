@@ -116,6 +116,28 @@ def test_home_comes_back_by_itself_and_never_out_of_a_recipe(hand):
     assert hand.where()[:2] == ("home", 1)
 
 
+def _wait(hand, n=80):
+    for _ in range(n):
+        hand.frames()
+        time.sleep(0.01)
+
+
+def test_a_key_or_a_pad_holds_home_back_and_the_time_is_the_person_s(hand):
+    assert hand.value("IDLE") == "180000"
+    hand.lua("AT = 9; moybyte.idle = function() return AT end; IDLE = 3000")
+    hand.swipe_to("house", 1000, 300)
+    for _ in range(3):
+        _wait(hand, 60)
+        hand.lua("AT = AT - 1")                 # touched since the last look
+    assert hand.where()[0] == "house"
+    hand.until(lambda w: w[0] == "home")
+    hand.lua("IDLE = 60000")
+    hand.tap(*GEAR)
+    for shown, ms in (("10 minutes", "600000"), ("Never", "nil"), ("1 minute", "60000"), ("3 minutes", "180000")):
+        hand.tap(300, 376)
+        assert (hand.value("home_now().shown.back_in"), hand.value("IDLE")) == (shown, ms)
+
+
 def test_a_timer_that_ends_says_so_until_it_is_answered(hand):
     _recipe(hand, 4)
     hand.tap(W_ * 37 // 100, FOOT)               # its minute
@@ -599,7 +621,7 @@ def _exec(home, src):
 
 def test_home_comes_back_over_a_game_which_waits(hand):
     hand.tap(*HOUSE)
-    _left(hand, 599)
+    _left(hand, 179)
     home = _in_a_game(hand)
     game = hand.ws.run.player
     t = time.time()
@@ -607,7 +629,7 @@ def test_home_comes_back_over_a_game_which_waits(hand):
         hand.drv.frame(1 / 30)
         time.sleep(0.01)
     assert hand.ws.run.player is game, "not before its time"
-    _exec(home, "moybyte.idle = function() return 600 end")
+    _exec(home, "moybyte.idle = function() return 180 end")
     _until(hand, lambda: hand.ws.run.player is home)
     assert game in [p.player for p in hand.ws.procs.list] and game.pace.paused
     hand.ws.notices._bring(game.pid)
@@ -616,7 +638,7 @@ def test_home_comes_back_over_a_game_which_waits(hand):
 
 
 @pytest.mark.parametrize("phase", range(5))         # (Home asks whether to come back at every fifth beat)
-@pytest.mark.parametrize("why, over", [("s.comes = false", "s.comes = true"), ("s.timing = true", "s.timing = false")])
+@pytest.mark.parametrize("why, over", [("IDLE = nil", "IDLE = 180000"), ("s.timing = true", "s.timing = false")])
 def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why, over, phase):
     """On a clock the test moves: a beat is a second behind a game, a quarter of one in front."""
     home = hand.ws.run.player

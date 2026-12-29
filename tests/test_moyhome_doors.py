@@ -2,6 +2,7 @@
 itself, and on the glass against a pretend home (tests/fake_home.py)."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -210,6 +211,28 @@ def test_an_alarm_takes_the_home_s_code_and_nothing_keeps_it(glass):
     _until(glass, lambda: glass.home.states["alarm_control_panel.house"]["state"] == "armed_away")
     glass.frames(10)
     assert glass.where()[:2] == ("house", 0)
+
+
+def test_home_comes_back_from_a_page_over_a_place_but_not_from_half_typed_words(glass):
+    def home():
+        _until(glass, lambda: glass.where()[:2] == ("home", 0))
+    glass.lua("IDLE = 300")
+    home()
+    for page in ("more", "room_open1", "ask"):
+        glass.lua("IDLE = nil")
+        _run(glass, "ACTS.%s()" % page)
+        assert glass.where()[1] == 1, page
+        glass.lua("IDLE = 300")
+        home()
+    glass.lua("IDLE = nil")
+    _run(glass, "ACTS.ask() home_now().shown.question = 'Turn on the'")
+    glass.lua("IDLE = 300")
+    for _ in range(80):
+        glass.frames()
+        time.sleep(0.01)
+    assert glass.where()[:2] == ("home", 1)
+    _run(glass, "home_now().shown.question = ''")
+    home()
 
 
 def test_the_setup_picks_none_by_itself(tmp_path):

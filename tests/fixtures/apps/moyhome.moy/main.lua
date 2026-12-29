@@ -19,8 +19,7 @@ local HOUSE = { "doors", "lights", "speakers", "music", "picks", "days", "warns"
 local have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {} }
 local names, off = {}, {}           -- a thing's name by its id; the things not to show
 local src
-IDLE = 60000                        -- without a touch, back to Home
-AWAY = 600                          -- the seconds without one after which Home comes back over another app
+IDLE = 180000                       -- ms without a touch or a key, back to Home, over another app too: BACK's
 
 ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
@@ -53,7 +52,7 @@ local STATE = {
     guards = ui.model { key = "id", id = "", name = "", word = "", icon = "" },
     guard = "", guard_is = "", guard_acts = ui.model { key = "id", id = "", word = "" },
     ask_first = "", ask_is = "", code = "", yes_on = false,
-    comes = true,                   -- whether it comes back by itself
+    back_in = "",                   -- after how long it comes back by itself
     -- the setup
     address = "http://", token = "", trouble = "", fresh = false,
     offer = ui.enum("sign", "signed", "typed", "typing", { init = "sign" }),   -- what Setup has a key for
@@ -758,10 +757,9 @@ local tree = nil                    -- Home's, while it is arranged
 function where_now() return ("%s %d %s"):format(here, over, s.said) end
 
 local calm = 0                      -- the beats Home has shown with nobody touching it
+local homing = { quiet = 0, idle = 0 }        -- the ms nobody touched the console, and the seconds it says so
 local function touched()
-    calm = 0
-    ui.cancel("rest")
-    if over == 0 and here ~= "home" and here ~= "start" then ui.after(IDLE, "rest") end
+    calm, homing.quiet = 0, 0
 end
 
 -- A page over the place shown, and back from it.
@@ -833,7 +831,43 @@ ui.hook("way_out", function()
     go("home")
 end)
 ui.page("start", function() ui.label("") end, { title = "Moy Home", shown = "start_shown" })
-ui.hook("rest", function() go("home") end)
+-- Home again after a while from a place and from a page over one, but not from what somebody is in the
+-- middle of: a recipe, a timer that rings, a warning, the night clock, arranging, the setup, words
+-- half typed or a question on its way. A question of doors.lua ends by itself.
+do
+    local LEAVES = { room = true, more = true, guard = true,
+                     ask = function() return s.said == "told" or s.said == "ask" and s.question == "" end }
+    function homing.tick(ms)
+        local _, _, _, held = touch()
+        local idle = moybyte.idle and moybyte.idle() or 0       -- (whole seconds, and 0 while the console plays music)
+        local moved = held or idle < homing.idle                      -- a finger, a key or a pad
+        homing.quiet, homing.idle = moved and 0 or homing.quiet + ms, idle
+        if not IDLE or homing.quiet < IDLE or here == "start" then return end
+        if over == 1 then
+            local leaves = LEAVES[open_page]
+            if not leaves or leaves ~= true and not leaves() then return end
+            asks_for = nil
+            shut()
+            over = 0
+        elseif here == "home" then
+            return
+        end
+        homing.quiet = 0
+        go("home")
+    end
+    local BACK = { 60, 180, 600, 0 }                            -- seconds; 0 never
+    function homing.is(secs)
+        IDLE = secs > 0 and secs * 1000 or nil
+        s.back_in = secs == 0 and "Never" or secs == 60 and "1 minute" or secs // 60 .. " minutes"
+    end
+    ui.action("back_after", "Back to Home after", function()
+        local at = prefs.get("back") or BACK[2]
+        local n = BACK[1]
+        for i, secs in ipairs(BACK) do if secs == at then n = BACK[i % #BACK + 1] end end
+        prefs.set("back", n)
+        homing.is(n)
+    end)
+end
 ui.action("right", "The place to the right", function() beside(1) end,
           { keys = { "role:swipe_left" }, hint = "", when = "roam", off = "hide" })
 ui.action("left", "The place to the left", function() beside(-1) end,
@@ -1505,7 +1539,6 @@ local function dress()
     if shape_was and shape ~= shape_was then fit_again() end
     shape_was = shape
 end
-ui.hook("comes_is", function() prefs.set("stays", not s.comes) end)
 ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
 
 -- -- the first setup ------------------------------------------------------------
@@ -2146,7 +2179,7 @@ ui.page("more", function()
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
-            ui.toggle("comes", { label = "Come back after 10 minutes", icon = "home", on = "comes_is" })
+            ui.link("back_after", { label = "Back to Home after", icon = "home", value = "{back_in}" })
             if lives then ui.toggle("moving", { label = "Moving picture", icon = "art", on = "moving_is" }) end
         end)
         keys(1, function() ui.button("more_close") end)
@@ -2217,14 +2250,14 @@ ui.hook("soon", function()
     if src.r then ui.after(SOON, "soon") end
 end)
 
--- Another app or a game is in front: the home is only listened to, and after AWAY seconds that
+-- Another app or a game is in front: the home is only listened to, and after IDLE ms that
 -- nobody touched the console Home comes back over it, which waits as it is. Not over music, which
 -- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
 local guards                            -- whether only the sensors that warn are watched
 local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
-    if s.comes and not s.timing and not cooks and moybyte.idle() >= AWAY then moybyte.front() end
+    if IDLE and not s.timing and not cooks and moybyte.idle() * 1000 >= IDLE then moybyte.front() end
 end
 function _minimise() away, unseen = true, 0 end
 function _restore() away = false end
@@ -2286,6 +2319,7 @@ ui.hook("beat", function()
     dress()
     if ring then ringing() end
     guard_beat(away and 1000 or TICK)
+    if not away then homing.tick(TICK) end
     beats = beats + 1
     if beats % (away and 5 or 20) == 0 then left_alone() end
     if beats % (away and 3 or 8) == 0 then let_is = let_in_again() end
@@ -2392,7 +2426,7 @@ ui.hook("opened", function()
     local _, _, w, h = content_rect()
     airy(w, h)                      -- the first time the console says whether it is a desk
     s.moving = prefs.get("still") ~= true
-    s.comes = prefs.get("stays") ~= true
+    homing.is(math.tointeger(tonumber(prefs.get("back")) or 180) or 180)
     dress()
     show_shelf()
     ui.after(1, "beat")
