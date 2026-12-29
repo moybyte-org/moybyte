@@ -140,6 +140,7 @@ def test_every_module_a_running_zero_can_import_is_made_at_its_start(board):
 # The modules a staged module imports inside a function that no Zero has:
 # the import fails there, or its line is never reached.
 NOT_ON_A_ZERO = {
+    "backup_job": "a restore, which a board with no screen has none of: moy_seed.restore_left",
     "runtime": "the host's package",
     "blocks": "the block compiler: a console's editor",
     "cover_png": "a console's cover reader",
