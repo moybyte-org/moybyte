@@ -330,6 +330,10 @@ uint32_t moy_loop_drawn(void);          // the console's frames drawn, last answ
 // The glass stands still: frames were drawn, and none for a while. Work beside
 // it (a page's, a file's) has no frame to give way to. Any task may ask.
 bool moy_loop_glass_still(void);
+// A MOMENT TO SPARE (moy_loop.c), and its rule with the store's quiet and the
+// updater's word given; a board without PSRAM has neither.
+bool moy_loop_spare(void);
+bool moy_loop_spare_at(uint32_t quiet_ms, bool busy);
 
 typedef struct {
     int32_t budget_us;                  // -1: no deadline

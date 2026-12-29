@@ -67,6 +67,11 @@ typedef struct {
     uint32_t mask, n, frame_ms, max_ms, slow, sleep_ms;
 } window_t;
 
+// A board without PSRAM has no saver to ask (moy_loop_spare).
+#if !defined(MOY_ON_BOARD) || defined(MOY_HAS_PSRAM)
+#define SPARE 1
+#endif
+
 #define DIAG_HITCH 1u
 #define DIAG_LOOP 2u
 
@@ -103,6 +108,9 @@ static struct {
     uint32_t frames, drawn, started_at;
     uint32_t front_drawn;           // frames a kernel run in front drew
     uint32_t drew_at;               // when the last frame of either was drawn (ms)
+    #ifdef SPARE
+    uint32_t spared_at;             // when the saver was last asked (moy_save_ahead)
+    #endif
     uint32_t services, once;
     uint32_t last_elapsed, last_sleep;
     int end;                    // an upcall asked the loop to end (MOY_LOOP_*)
@@ -885,6 +893,38 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us);
 #pragma weak moy_play_front_live
 #pragma weak moy_play_front_frame
 
+// A MOMENT TO SPARE: a job that stands both cores still a few frames long is
+// felt by nobody. No game is in front, the glass is still at its full light,
+// the store's other tasks have been quiet for `quiet_ms`, no update is on its way
+// and no program plays a stream of its own, whose short ring holds less than one
+// erase takes (music's holds three), nor holds the microphone, whose DMA ring
+// is as short. Any task may ask.
+#ifdef SPARE
+bool moy_loop_spare_at(uint32_t quiet_ms, bool busy) {
+    return moy_loop_glass_still() && !L.game
+           && (moy_play_front_live == NULL || !moy_play_front_live())
+           && L.idle.state == MOY_IDLE_AWAKE && quiet_ms >= 500u && !busy;
+}
+
+uint32_t moy_store_quiet_ms(void);
+int moy_ota_busy(void);
+int moy_aud_out_is_shallow(void);
+uint32_t moy_mic_owner(void);
+void moy_save_ahead(void);
+#pragma weak moy_store_quiet_ms
+#pragma weak moy_ota_busy
+#pragma weak moy_aud_out_is_shallow
+#pragma weak moy_mic_owner
+#pragma weak moy_save_ahead
+
+bool moy_loop_spare(void) {
+    return moy_loop_spare_at(moy_store_quiet_ms != NULL ? moy_store_quiet_ms() : 0u,
+                             (moy_ota_busy != NULL && moy_ota_busy())
+                             || (moy_aud_out_is_shallow != NULL && moy_aud_out_is_shallow())
+                             || (moy_mic_owner != NULL && moy_mic_owner() != 0u));
+}
+#endif
+
 int moy_loop_step(void) {
     const moy_loop_ops_t *ops = L.ops;
     if (ops == NULL || (L.vm && (L.up == NULL || (L.registered & 7u) != 7u))
@@ -940,6 +980,12 @@ int moy_loop_step(void) {
         moy_wifi_rest(rest);
     }
     L.rest = rest;
+    #ifdef SPARE
+    if (moy_save_ahead != NULL && now - L.spared_at >= 1000u && moy_loop_spare()) {
+        L.spared_at = now;
+        moy_save_ahead();
+    }
+    #endif
     mark(MOY_ST_IDLE);
     if (ops->pointer != NULL) {
         ops->pointer(now, click, io.swallow);
