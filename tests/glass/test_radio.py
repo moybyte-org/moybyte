@@ -79,21 +79,27 @@ def the_clock_syncs_when_the_network_comes_up(board, tz="JST-9", east=9 * 3600):
 RADIO_ENDS_S = 25.0         # the fetch worker's MOY_FETCH_IDLE_MS (moy_fetch.h) and the frame after it
 
 
-def radio_memory_back(board):
-    """Seconds until the station's driver, whose task the `sram` line names,
-    has given its internal memory back. Nothing here asks for the station's
-    state, which ends a driver too. Two lines in a row without it: the task
-    list is read while the other core runs, and a task that core moves from
-    one queue to another meanwhile is missing from it."""
+def task_ends(board, name, seconds):
+    """Seconds until the `sram` line names task `name` no more, `seconds` at
+    most. Two lines in a row without it: the task list is read while the
+    other core runs, and a task that core moves from one queue to another
+    meanwhile is missing from it."""
     t0 = time.monotonic()
     missing = 0
     while missing < 2:
         line = board.cmd("sram", wait_for="SRAM", timeout=20)
         assert line is not None and "tasks=" in line, line
-        missing = 0 if ",wifi:" in "," + line.partition("tasks=")[2] else missing + 1
-        assert missing or time.monotonic() - t0 < RADIO_ENDS_S, "the station's driver stayed: %s" % line
+        missing = 0 if ",%s:" % name in "," + line.partition("tasks=")[2] else missing + 1
+        assert missing or time.monotonic() - t0 < seconds, "task %s stayed: %s" % (name, line)
         board.drain(0.5)
     return time.monotonic() - t0
+
+
+def radio_memory_back(board):
+    """Seconds until the station's driver, whose task the `sram` line names,
+    has given its internal memory back. Nothing here asks for the station's
+    state, which ends a driver too."""
+    return task_ends(board, "wifi", RADIO_ENDS_S)
 
 
 def _ble_up_and_working(board, ble, timeout=15.0):
@@ -288,10 +294,7 @@ def test_a_requests_radio_rests_and_goes_by_itself(board):
     if rest_holders(board):
         pytest.skip("this console serves SSH: its radio stays")
     rest = board_config.load(glass.BOARD_DIR)["net"]["radio_rest_ms"] / 1000.0
-    t0 = time.monotonic()               # a fetch worker that lives has had its rest ended
-    while ",moy_fetch:" in "," + board.cmd("sram", wait_for="SRAM", timeout=20).partition("tasks=")[2]:
-        assert time.monotonic() - t0 < rest + 5.0, "the fetch worker stayed"
-        board.drain(1.0)
+    task_ends(board, "moy_fetch", rest + 5.0)       # one that lives has had its rest ended
     pkg_update(board)
     t0 = time.monotonic()
     while board.pyval("sorted(ws.leases.holders())", strict=True) == ["http"]:

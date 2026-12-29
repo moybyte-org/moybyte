@@ -748,8 +748,9 @@ a keeper before anything is deleted), the folder's rename out of the carts
 folder and delete, and the cart's written files. `cart_index`'s
 `load_record`, `find_installed` and `remove_steps` call it on every tier, and
 with the VM stopped the C shell's `pkg list` and `pkg remove` serve it, the
-removal forgetting the cart's consent through the settings rows. The removal
-record of the optional built-ins (`system/removed`) is the same store's
+removal forgetting the cart's consent and its service's rows in the settings,
+which every removal takes and an update keeps (`native/moy_spine/moy_settings.h`, AN APP'S SERVICE). The
+removal record of the optional built-ins (`system/removed`) is the same store's
 (`native/moy_store/moy_removed.h`): `pkg`'s and Get Carts' removal, the C
 shell's `pkg remove` and a page's cart delete over the sync wire all write
 it, and its core set is generated from `moy_seed.CORE`.

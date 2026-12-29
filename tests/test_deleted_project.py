@@ -346,3 +346,29 @@ def test_the_kernels_list_keeps_the_deleted_when_it_is_full(tmp_path):
     names = nb.web_shelf()
     assert "/" in names and "//" in names and len(names) > 8
     assert sum(len(n) + 1 for n in names) + 1 <= 256
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_a_page_s_delete_takes_the_apps_services_settings(tmp_path, again):
+    """Written whole again in the same batch, it is the app still, and what
+    was chosen for its service stays."""
+    from runtime import host_app
+    from test_moy_webhost import wh
+    carts = tmp_path / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    path = carts / "local.table.moy"
+    _game(path, "Table", PLAYS)
+    ws = host_app.build_workstation(str(carts))
+    cid = next(c["id"] for c in ws.carts.all if c["path"] == str(path))
+    ws.system.set("service_run", {cid: False, "other": True})
+    ws.system.set("autorun_off", ["service:" + cid[:23]])
+    h = wh.WebHost(str(carts), port=0, on_sync=ws.carts.synced, on_died=ws.carts.died)
+    h.handle_http("GET", "/carts.json", b"")
+    ops = [{"p": path.name, "dc": 1}]
+    if again:
+        ops += [{"p": path.name + "/" + n, "t": (path / n).read_text()} for n in ("manifest.json", "main.lua")]
+    r = h.handle_http("POST", "/sync", json.dumps({"v": 1, "ops": ops}).encode())
+    assert json.loads(r.partition(b"\r\n\r\n")[2])["ok"] == len(ops), r
+    h.poll()
+    assert ws.system.get("service_run") == ({cid: False, "other": True} if again else {"other": True})
+    assert (ws.system.get("autorun_off") is not None) is again

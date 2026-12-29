@@ -428,6 +428,15 @@ def _forget_stars(cart):
         junior_hints.forget(ws.system, path)
 
 
+def forget_service(cart):
+    """What the settings keep of removed app `cart`'s own service gone with
+    it (native/moy_spine/moy_settings.h, AN APP'S SERVICE)."""
+    import scheduler
+    ws = _console()
+    if ws is not None:
+        ws.system.forget_service(scheduler.service_name(cart))
+
+
 def _stop_service(cart):
     """App `cart`'s own service, where one runs, told to stop (asked: no
     restart follows): left running, a removed app's service would hold its
@@ -485,7 +494,8 @@ def removed(inst, *folders):
     off the shelf, its own service stopped first, with what it wrote
     (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
     the records, their keys, secrets and prefs deleted (app_keys.forget, app_secrets.forget,
-    `_forget_prefs`), its Editor Junior stars forgotten (`_forget_stars`),
+    `_forget_prefs`), its Editor Junior stars and its service's settings
+    forgotten (`_forget_stars`, `forget_service`),
     and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
     again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
@@ -498,6 +508,7 @@ def removed(inst, *folders):
         if cart is not None:
             housed = housed or "house" in _perms.perms_of(cart)
             _stop_service(cart)
+            forget_service(cart)
             _code.forget(cart)
             _forget_stars(cart)
         if _store.recorded(folder):

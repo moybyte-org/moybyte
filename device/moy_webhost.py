@@ -251,6 +251,16 @@ class StoreSystem:
         finally:
             self._done(rows)
 
+    def forget_services(self, names):
+        """The settings of the services `names`, whose apps left the store."""
+        rows = self._rows()
+        try:
+            changed = [n for n in names if rows.forget_service(n)]
+        finally:
+            self._done(rows)
+        if changed and self.on_keys is not None:
+            self.on_keys(["service_run"])
+
     def apply(self, ops):
         """(applied, [(index, reason)]) of one batch's ops."""
         rows = self._rows()

@@ -284,9 +284,10 @@ static int app_id_of(void *ctx, const moy_cat_entry_t *e) {
     return 0;
 }
 
-// The consent `aid` was installed with forgotten (app_perms' Consent.forget):
-// the settings row `consent` without its member, written when it had one.
-static int forget_consent(moy_sh_t *s, const char *root, const char *aid) {
+// What the settings keep of removed app `aid` forgotten, written once where
+// they kept anything: the consent it was installed with (app_perms'
+// Consent.forget) and its service's rows.
+static int forget_kept(moy_sh_t *s, const char *root, const char *aid) {
     char path[MOY_SH_STORE_PATH];
     if (!settings_path(root, path, sizeof path, 0)) {
         return 1;
@@ -295,22 +296,14 @@ static int forget_consent(moy_sh_t *s, const char *root, const char *aid) {
     if (rows == NULL) {
         return 1;
     }
-    const char *j, *v, *ve;
-    size_t jn;
+    int consent = moy_settings_without(rows, "consent", aid, 1);
+    int service = moy_settings_forget_service(rows, aid);
     int code = 0;
-    if (moy_settings_get(rows, "consent", 7, &j, &jn) && *j == '{'
-            && moy_json_get(j, j + jn, aid, &v, &ve)) {
-        size_t n = moy_json_canon_set(j, j + jn, aid, NULL, NULL, 0);
-        char *text = n == MOY_JSON_DEEP ? NULL : m_alloc(n + 1u);
-        if (text == NULL) {
-            say(s, 2, "pkg: out of memory\n", 19);
-            code = 1;
-        } else {
-            moy_json_canon_set(j, j + jn, aid, NULL, text, n);
-            code = moy_settings_set(rows, "consent", 7, text, n) != MOY_SETTINGS_OK
-                   || settings_write(s, root, rows);
-            m_release(text, n + 1u);
-        }
+    if (consent < 0 || service < 0) {
+        say(s, 2, "pkg: out of memory\n", 19);
+        code = 1;
+    } else if (consent || service) {
+        code = settings_write(s, root, rows);
     }
     moy_settings_free(rows);
     return code;
@@ -334,7 +327,7 @@ static int official_here(const char *carts, const char *ident, char *folder, siz
 // pkg remove: pkg's Pkg.remove and removed() with no console -- the cart
 // found in the record, or an optional built-in in the store; its removal
 // recorded (moy_removed.h), the cart taken off the shelf through moy_shelf.h,
-// its consent forgotten. A core cart is not found. The console rescans at
+// what the settings keep of it forgotten. A core cart is not found. The console rescans at
 // its next start.
 static int pkg_remove(moy_sh_t *s, const char *root, int argc, char **argv) {
     char carts[MOY_SH_STORE_PATH], folder[MOY_SH_STORE_PATH], cart[MOY_SH_STORE_PATH];
@@ -382,7 +375,7 @@ static int pkg_remove(moy_sh_t *s, const char *root, int argc, char **argv) {
             code = 1;
             continue;
         }
-        if (aid.id[0] && forget_consent(s, root, aid.id) != 0) {
+        if (aid.id[0] && forget_kept(s, root, aid.id) != 0) {
             code = 1;
         }
         sayf(s, 1, "%s removed\n", ident, "");

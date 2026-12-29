@@ -457,9 +457,9 @@ def test_a_removal_drops_the_extents_of_the_cart_it_took(carts, monkeypatch):
     code = _CodeArea(["moymesh/service.lua", "moymesh/mesh.lua", "pinlight/service.lua",
                       "pinlight.moy/main.esp32c3.elf", "elf.xip/main.esp32c3.elf"])
     monkeypatch.setitem(sys.modules, "moy_code", code)
-    assert zero_host.drop_gone_code(carts, ["moymesh.moy"]) == 0
+    assert zero_host.drop_gone(carts, ["moymesh.moy"]) == 0
     assert code.dropped == [], "a batch that left its folders walked the area"
-    assert zero_host.drop_gone_code(carts, ["pinlight.moy"]) == 2
+    assert zero_host.drop_gone(carts, ["pinlight.moy"]) == 2
     assert code.dropped == [3, 4]
     shutil.rmtree(os.path.join(carts, "moymesh.moy"))
     zero_host._ZeroInstall(None).rescan(carts + "/moymesh.moy")
@@ -610,3 +610,44 @@ def test_a_service_s_prefs_are_whole_where_the_heap_is_collected_in_the_save(tmp
     run = subprocess.run([require_unix_mp(board_model=board_model), str(script)], capture_output=True, text=True,
                          timeout=60)
     assert "WROTE ['moymesh']" in run.stdout and 'log = "kept"' in run.stdout, run.stdout + run.stderr
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_a_removal_takes_the_services_settings_and_an_update_keeps_them(carts, monkeypatch, running):
+    """By a page's delete and by Get Carts' (`_ZeroInstall`), over the
+    services' own rows or, where this start made no services, the file."""
+    import moy_webhost
+    import zero_host
+    from runtime import moy_docs
+    _install(carts, autostart=False)
+    rows = {"theme": "dusk", "service_run": {"moymesh": True, "other": True},
+            "service_restart": {"moymesh": "always"}, "service_need": {"moymesh": [1, "x"]},
+            "autorun_off": ["service:moymesh", "service:other"]}
+    moy_docs.save_system(rows, carts)
+    host = zero_svc.Services(carts) if running else None
+    heard = []
+    system = moy_webhost.StoreSystem(carts, host.rows if running else None, heard.append)
+    monkeypatch.setattr(zero_host, "CARTS_DIR", carts)
+    monkeypatch.setattr(zero_host, "SERVICES", [host, system])
+    zero_host.drop_gone(carts, ["moymesh.moy"])
+    zero_host.drop_gone(carts, None)
+    assert moy_docs.load_system(carts) == rows and not heard, "a cart written again is an update"
+    shutil.rmtree(os.path.join(carts, "moymesh.moy"))
+    zero_host._ZeroInstall(None).rescan(carts + "/moymesh.moy")
+    assert moy_docs.load_system(carts) == {"theme": "dusk", "service_run": {"other": True},
+                                           "autorun_off": ["service:other"]}
+    assert heard == [["service_run"]]
+
+
+def test_a_removal_takes_the_settings_of_an_app_whose_folder_has_another_name(carts, monkeypatch):
+    import moy_webhost
+    import zero_host
+    os.rename(_install(carts, autostart=False), os.path.join(carts, "radio.moy"))
+    host = zero_svc.Services(carts)
+    host.rows.set("service_run", {"moymesh": False})
+    assert host.boot() == []
+    system = moy_webhost.StoreSystem(carts, host.rows, host.keys_changed)
+    monkeypatch.setattr(zero_host, "SERVICES", [host, system])
+    shutil.rmtree(os.path.join(carts, "radio.moy"))
+    zero_host.drop_gone(carts, ["radio.moy"])
+    assert host.rows.get("service_run", None) is None
