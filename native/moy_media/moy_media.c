@@ -191,6 +191,7 @@ typedef struct {
     uint32_t wait_from, wait_ms;    // the pause before the next opening, 0 none
     uint32_t good_ms;               // since when it plays
     uint32_t dial_ms;               // since when an opening URL waits for the link, 0 none
+    uint32_t heard_ms;              // since when its connection is silent
     int eof;                        // the entry's source has no more bytes
     int h;                          // the URL's client, 0 for none
     uint32_t clen;                  // its Content-Length: 0 for a stream with no end
@@ -1948,6 +1949,7 @@ static void begin(media_t *m) {
     if (l != NULL && e == SAY && strcmp(l->url, src) == 0) {     // no file announced since
         m->h = l->h;
         l->h = 0;
+        m->heard_ms = clock_ms();
         m->clen = l->clen;
         m->got = l->n;
         m->live = l->clen == 0;
@@ -2085,8 +2087,14 @@ static int read_url(media_t *m) {
     }
     int k = moy_httpc_read_wait(m->h, m->rd, RD_BYTES, MOY_MEDIA_WAIT_MS);
     if (k == -MOY_HTTPC_EAGAIN) {
-        return 0;
+        // An announcement is short, and what plays waits under it: one whose
+        // connection falls silent ends. A station may be quiet, and goes on.
+        if (m->cur != SAY || clock_ms() - m->heard_ms < MOY_HTTPC_IO_MS) {
+            return 0;
+        }
+        k = -MOY_HTTPC_ETIMEDOUT;
     }
+    m->heard_ms = clock_ms();
     if (k <= 0) {
         m->eof = 1;
         m->err = k < 0 ? -k : 0;
