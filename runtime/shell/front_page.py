@@ -87,6 +87,7 @@ class FrontPage:
         """Settings' answer, from the next start on; None is the home. A pick
         is "try again" for an app its crashes turned off."""
         ws = self.ws
+        ws.autorun.turned(_cg.FRONT)
         if cid:
             ws.system.set(KEY, cid)
             ws.app_guard.forgive(cid)
@@ -141,7 +142,7 @@ class FrontPage:
         cart = self.app()
         title = (cart or {}).get("title") or cid.split(".", 1)[-1]
         if ws.autorun.out(_cg.FRONT, cid):
-            self.pick(None)
+            ws.system.delete(KEY)
             ws.notices.left_off(title, "Settings, Start in")
         elif cart is None:
             ws.notices.notice(_ui_draw.s("front.gone") % title, _ui_draw.s("front.pick"), "warn", 15000)

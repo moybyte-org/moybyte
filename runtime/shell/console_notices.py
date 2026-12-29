@@ -306,9 +306,13 @@ class Notices:
 
     def left_off(self, title, where):
         """What the console starts by itself, turned off after the crashes it
-        was in (`crash_guard.Autorun`): what, why, and where it is turned on."""
-        self.notice("%s is off after 2 crashes" % title, "Turn it on in %s" % where,
-                    "warn", 15000)
+        was in (`crash_guard.Autorun`): what, why, and where it is turned on. An
+        app that was both a service and the front page is said once, with both."""
+        what, up = "%s is off after 2 crashes" % title, self.ws.notice_up
+        where = "Turn it on in %s" % where
+        if up is not None and up[0] == what:
+            where = "See Settings: %s, %s" % (up[1].rsplit(", ", 1)[-1], where.rsplit(", ", 1)[-1])
+        self.notice(what, where, "warn", 15000)
 
     def announce_update(self):
         """Put the firmware-update verdict on the desktop (#53).

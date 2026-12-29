@@ -2763,7 +2763,11 @@ It can lock nobody out:
 - **Failing**: an app that takes the board down in its first minute, or ends
   on an error there, is a strike (`crash_guard.Autorun`); the second turns
   "Start in" back to the home and the notice names the app. Picking it again
-  tries it again.
+  tries it again. The kernel's record names an app and its service alike, so a
+  crash of the board under that name is a strike against both and two turn
+  both off: the app's service stays off until a person turns it on, though it
+  may not have been the one. Settings says why under "Start in" and in
+  Services until then (`Autorun.failed`).
 - **Gone, or not permitted yet**: the home, with a line. The pick stands: a
   card put back brings its app back.
 - **An update** confirms itself on the home's frames, as on every console; the

@@ -8,7 +8,7 @@ import json
 import pytest
 
 import moy_carts
-from runtime import crash_guard, front_page, scheduler as S
+from runtime import console_services, crash_guard, front_page, scheduler as S, settings_rows
 from runtime.boot import device_boot
 from test_autorun import Kernel
 
@@ -270,3 +270,19 @@ def test_the_front_pages_own_service_is_left_off_when_it_is_what_crashes(board, 
     assert not _serves(board), "off after the second crash"
     if why == "starts":
         assert ws.front_page.picked() is None and ws.system.get("autorun_guard") is None
+        assert ws.notice_up[:2] == (ws.front_page.choices()[0]["title"] + " is off after 2 crashes",
+                                    "See Settings: Services, Start in"), ws.notice_up
+        assert _why_off(ws) == (True, "It is off: it failed twice at the start.")
+        ws = board()                    # the notice is gone, the reason is not
+        assert ws.notice_up is None and all(_why_off(ws))
+        ws.front_page.pick(WALLBOARD)
+        console_services.turn(ws, "app:" + WALLBOARD, True)
+        assert ws.system.get("autorun_off") is None and _why_off(ws) == (False, "")
+
+
+def _why_off(ws):
+    """(whether Settings says why no page is picked, the service's line)."""
+    ws.open_settings()
+    ws.drv.frame(DT)
+    row, = [r for r in console_services.listed(ws) if r["id"] == "app:" + WALLBOARD]
+    return "failed twice" in settings_rows.s.front_off, row["need"]
