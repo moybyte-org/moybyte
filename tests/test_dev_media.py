@@ -7,6 +7,7 @@ duck under a sounding session, the MEDIA row of THE SHARES taken, given back
 and absent, the page's bytes in the browser's shape, and the permissions, the
 one owner and the end of its process."""
 
+import ctypes
 import errno
 import http.server
 import math
@@ -116,6 +117,13 @@ class _H(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(MP3) - at))
             self.end_headers()
             self.wfile.write(MP3[at:])
+        elif self.path.startswith("/to/"):
+            self.send_response(302)
+            self.send_header("Location", self.path[4:])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif self.path.startswith("/names/"):
+            self._send(self.path[7:].encode() + b"\n", "audio/x-mpegurl")
         elif self.path == "/listed":
             self._send(b"http://127.0.0.1/a.mp3\n", "audio/x-mpegurl")
         elif self.path.startswith("/half"):
@@ -907,6 +915,44 @@ def test_an_announcement_that_breaks_off_is_said_to_have(media, server):
     now = moybyte.media.now()
     assert (now["say_err"], now["err"], now["state"]) == (104, 0, "playing")
     assert [p for p, _ in _H.seen] == ["/half"]             # once: a bell is not rung again
+
+
+# -- nothing of the console's own ---------------------------------------------------
+
+@pytest.fixture
+def abroad(server):
+    """The same server as another machine's, at 127.0.0.2; what ends at 127.0.0.1 is this console's."""
+    s = http.server.ThreadingHTTPServer(("127.0.0.2", 0), _H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    own = ctypes.c_uint8.in_dll(N._lib(), "moy_conn_host_mine")
+    own.value = 1
+    yield "http://127.0.0.2:%d" % s.server_address[1]
+    own.value = 0
+    s.shutdown()
+    s.server_close()
+
+
+@pytest.mark.parametrize("way", ["%(home)s", "%(away)s/to/%(home)s", "%(away)s/names/%(home)s",
+                                 "%(away)s/to/%(away)s/to/%(home)s"])
+def test_a_sound_is_never_the_console_s_own_whichever_way_it_leads_there(media, server, abroad, way):
+    pid = L.spawn("t.home")
+    _H.seen.clear()
+    at = {"home": server + "/bell", "away": abroad}
+    _as(pid, lambda: moybyte.media.play(way % at))
+    assert _drive(lambda: _state() == "failed")
+    assert moybyte.media.last()["err"] == 13 and "/bell" not in [p for p, _ in _H.seen]
+    if "names" not in way:                                  # (an announcement takes no list)
+        _as(pid, lambda: moybyte.media.play(str(TONE)))
+        _bell(pid, src=way % at)
+        assert moybyte.media.now()["say_err"] == 13 and "/bell" not in [p for p, _ in _H.seen]
+
+
+def test_a_redirect_is_followed_on_the_web_and_never_to_a_file(media, server, abroad):
+    pid = L.spawn("t.home")
+    _as(pid, lambda: moybyte.media.play(abroad + "/to/" + abroad + "/a.mp3"))
+    assert _drive(lambda: _state() == "playing")
+    _as(pid, lambda: moybyte.media.play(abroad + "/to/file://" + str(TONE)))
+    assert _drive(lambda: _state() == "failed")
 
 
 # -- an announcement ----------------------------------------------------------------

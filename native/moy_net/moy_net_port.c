@@ -283,6 +283,24 @@ uint16_t moy_http_peer_port(int fd) {
     return ntohs(a.sin_port);
 }
 
+// Whether a connection ends where it began, on this console: 127.0.0.1, our
+// own address, or a name of either. A host test's servers all are, so there
+// the test says when it counts.
+#if !defined(ESP_PLATFORM)
+uint8_t moy_conn_host_mine;
+#endif
+static bool fd_mine(int fd) {
+    #if !defined(ESP_PLATFORM)
+    if (!moy_conn_host_mine) {
+        return false;
+    }
+    #endif
+    struct sockaddr_in us = {0}, them = {0};
+    socklen_t n = sizeof us, m = sizeof them;
+    return getsockname(fd, (struct sockaddr *)&us, &n) == 0 && getpeername(fd, (struct sockaddr *)&them, &m) == 0
+           && us.sin_family == AF_INET && us.sin_addr.s_addr == them.sin_addr.s_addr;
+}
+
 // The wait before the next recv: what is left to `end` (moy_net_ms), at most
 // MOY_HTTP_RECV_MS; 0 once it has passed.
 static uint32_t recv_wait(int fd, uint32_t end) {
@@ -948,6 +966,10 @@ uint32_t moy_conn_here(void *conn) {
     return getsockname(((conn_t *)conn)->fd, (struct sockaddr *)&a, &n) == 0 ? a.sin_addr.s_addr : 0u;
 }
 
+bool moy_conn_mine(void *conn) {
+    return fd_mine(((conn_t *)conn)->fd);
+}
+
 void moy_conn_wait(void *conn, int wake, uint32_t ms) {
     char b[4];
     if (conn == NULL || !buffered(conn)) {
@@ -1455,6 +1477,10 @@ uint32_t moy_conn_here(void *conn) {
     struct sockaddr_in a = {0};
     socklen_t n = sizeof a;
     return getsockname(((conn_t *)conn)->fd, (struct sockaddr *)&a, &n) == 0 ? a.sin_addr.s_addr : 0u;
+}
+
+bool moy_conn_mine(void *conn) {
+    return fd_mine(((conn_t *)conn)->fd);
 }
 
 void moy_conn_wait(void *conn, int wake, uint32_t ms) {

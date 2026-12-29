@@ -68,6 +68,11 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **conn) {
     return -111;
 }
 
+bool moy_conn_mine(void *conn) {
+    (void)conn;
+    return false;
+}
+
 int moy_conn_verifies(void) {
     return 0;
 }
