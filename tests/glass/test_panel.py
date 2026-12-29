@@ -3,6 +3,7 @@ session that leaks, a DSI scan's underruns, the windowed tier's meters and a
 drag, the PPA, and the idle ladder's blank, wake and saver."""
 
 import contextlib
+import json
 
 import pytest
 
@@ -483,7 +484,8 @@ def test_a_wallpapers_saver_moves_and_gives_its_memory_back(board):
     """Emerald Gorge on the glass its saver is drawn for (idle_ladder.Moving):
     its pictures come at their pace, a wake ends it, and ten starts more
     leave the largest piece of PSRAM what it was."""
-    if board.pyval("(ws.glass_canvas.w, ws.glass_canvas.h)", strict=True) != (320, 240):
+    has = json.loads((ROOT / "system_carts" / GORGE / "manifest.json").read_text())["moybyte"]["saver"]
+    if "%dx%d" % tuple(board.pyval("(ws.glass_canvas.w, ws.glass_canvas.h)", strict=True)) not in has:
         pytest.skip("no wallpaper has a saver for this glass")
     import push_cart
     had = board.pyval("any((c.get('path') or '').endswith('/%s') for c in ws.carts.all)" % GORGE, strict=True)

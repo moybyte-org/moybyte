@@ -331,6 +331,7 @@ P4S = ((1024, 600), (600, 1024), (800, 1280), (1280, 800))      # p4, guition_p4
 SMALL = ((480, 320), (320, 480), (320, 240), (800, 480), None)
 FOR_LARGE = "Needs a screen of 1024 x 600 or larger"
 SAVER = {"320x240": "gorge_saver"}
+GORGES = dict(SAVER, **{"320x480": "gorge_saver_up", "480x320": "gorge_saver_wide"})
 LARGE = ("emerald_gorge", "firefly_meadow", "harbour_town", "the_hour_town")
 
 
@@ -366,9 +367,9 @@ def test_the_index_says_which_screen_the_moving_wallpapers_are_for(tmp_path):
     for name in LARGE:
         e = web_pack.seed_entry(str(ROOT / "system_carts" / ("moybyte.%s.moy" % name)), str(tmp_path))
         assert e["moybyte"]["screen"] == [1024, 600] and e["moybyte"]["api"] == 30, name
-        saver = {"saver": SAVER} if name == "emerald_gorge" else {}
-        assert ci.small_why(e, (320, 480)) == FOR_LARGE and ci.small_why(e, (800, 1280)) is None
-        assert ci.small_why(e, (320, 240)) == (None if saver else FOR_LARGE)
+        saver = {"saver": GORGES} if name == "emerald_gorge" else {}
+        assert ci.small_why(e, (800, 480)) == FOR_LARGE and ci.small_why(e, (800, 1280)) is None
+        assert {ci.small_why(e, g) for g in ((320, 240), (320, 480), (480, 320))} == {None if saver else FOR_LARGE}
         assert ci.listing(e)["moybyte"] == dict({"api": 30, "screen": [1024, 600]}, **saver), "the page's list says so too"
 
 
