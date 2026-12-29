@@ -1304,8 +1304,9 @@ static void band_items(uit_t *e, uit_buf_t *b, int pages)
             hint_add(b, field ? "cancel" : "back", field ? 6 : 4);
             hint_button(e, b, d, 0);
         } else if (D->nbtn > 1) {
+            // Enter answers with the button in focus, and with the verb from anywhere else
             hint_add(b, "confirm", 7);
-            hint_button(e, b, d, D->nbtn - 1);
+            hint_button(e, b, d, e->dlg_btn && e->dlg_btn <= D->nbtn ? e->dlg_btn - 1 : D->nbtn - 1);
             hint_add(b, field ? "cancel" : "back", field ? 6 : 4);
             hint_button(e, b, d, 0);
         }
@@ -5496,6 +5497,7 @@ static UIT_OWN_FRAME void draw_dialog(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
     uit_buf_free(&b);
     walk(e, c, s, k, model, row);
     moy_ui_api_dialog(c, s, span_of("", 0), (const uint8_t *)"", 0, 0, NULL);
+    e->dlg_btn = nb > 1 ? c->dlg.sel : 0;
     if (pick >= 0 && pick < nb) {
         int a = e->btns[N->btn + pick];
         uit_buf_t t = {0};
@@ -9000,6 +9002,7 @@ static uint32_t words_sum(const uit_buf_t *b)
 static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
                                                        int x, int y, int w, int h, int flags, int fs, int input)
 {
+    uint8_t was_btn = e->dlg_btn;       // what the band's hints named
     e->deep = 0;
     if (!e->nnodes)
         return 0;
@@ -9325,6 +9328,7 @@ ids:;
     // owes no frame for them
     if ((!c->elsewhere || (flags & UIT_F_BAND)) &&
         (had != e->has_focused || was_editing != e->editing || was_passing != e->passing ||
+         was_btn != e->dlg_btn ||
          (had && (was.node != e->focused.node || was.gen != e->focused.gen)))) {
         uit_buf_t hb2 = {0};
         if (e->placed)

@@ -178,6 +178,34 @@ def test_a_look_s_private_fields_are_in_no_document():
     assert not [p for p in look["private"] for r in rows if "`%s`" % p in r]
 
 
+ASK = '''ui.app("Fig", { icon = "calc" })
+local s = ui.state { open = true }
+ui.action("yes", "Install", function() end)
+ui.action("no", "Keep", function() end)
+ui.page("p", function()
+  ui.label("Under it")
+  ui.dialog("Install it?", { shown = "open", buttons = { "no", "yes" } }, function()
+    ui.label("It can talk.")
+  end)
+end)
+'''
+
+
+def test_the_hint_strip_names_the_button_enter_presses(tmp_path):
+    ws, drv = _open(tmp_path, ASK, size=(320, 240), fs=1)
+
+    def strip():
+        for _ in range(3):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+        return look_shots._image(ws).crop((0, 218, 90, 240)).tobytes()
+    seen = [strip()]
+    for key in ("right", "left"):
+        drv.press(key)
+        seen.append(strip())
+    assert seen[0] == seen[2] != seen[1]
+
+
 def test_a_rule_between_cells_stands_still(tmp_path):
     """A frame drawn again reaches no further than the one before."""
     app = (APP % ('look = "open"', 'ui.label("A")')).replace("--over", "")

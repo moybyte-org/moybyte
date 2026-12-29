@@ -1655,6 +1655,15 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
                           const uint8_t *buttons, size_t len, int kind, const moy_ui_over_t *o) {
     o = mua_over(o);
     if (title.n == 0) {
+        // the frame it opens in: focus lands in the next, on its first button
+        // where its body holds no stop
+        int body = c->modal || c->elsewhere;
+        for (int i = 0; i < c->n_cur && !body; i++) {
+            body = (c->cur[i].flags & STOP_MODAL) && !(c->cur[i].flags & (STOP_PAGE | STOP_DLG_BTN));
+        }
+        if (!body) {
+            c->dlg.sel = 1;
+        }
         if (c->n_nest && c->nest[c->n_nest - 1].kind == 2) {
             int used = c->nest[c->n_nest - 1].used;
             int took = mua_nest_close(c, s, 2);
@@ -1841,6 +1850,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         if (st & MOY_UI_ST_ACTIVATED) {
             pick = i;
         }
+        c->dlg.sel = (uint8_t)(c->focus == bid ? i + 1 : i ? c->dlg.sel : 0);
         int bk = i == nb - 1 ? kind : 0;
         const char *kn = moy_ui_button_kinds[bk][0];
         moy_ui_button_t bt;
