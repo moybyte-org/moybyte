@@ -330,6 +330,23 @@ def _ledger_caches_back():
         no_room[0] = None
 
 
+@pytest.fixture(autouse=True)
+def _services_ended():
+    """The scheduler is one per process (runtime/system/scheduler.py's SCHED),
+    as it is one per board: a service a test left, running or ended, is a row
+    a later test's console meets, whose game then asks first because a
+    service listens (runtime/run/game_boot.py). The rows a test made go
+    with it; those a wider fixture made before it stay, with its console, and
+    a stand-in for a row is its test's own to take back."""
+    m = sys.modules.get("scheduler")
+    before = m is not None and bool(m.SCHED.procs)
+    yield
+    m = sys.modules.get("scheduler")
+    rows = getattr(getattr(m, "SCHED", None), "procs", None) or {}
+    if not before and any(isinstance(p, m.Proc) for p in rows.values()):
+        m.SCHED.reset()
+
+
 # The module globals that hold a console one per process, as a board holds
 # one: (module, what lets it go). Each keeps the last console a test built,
 # and with it every canvas row and ledger cache that console made, until a

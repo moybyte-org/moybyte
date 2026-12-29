@@ -832,3 +832,11 @@ def test_a_reset_does_not_wait_forever_on_a_service_that_never_ends(sched, monke
     t0 = time.monotonic()
     sched.reset()
     assert lua.stopped == [257] and time.monotonic() - t0 < 2.0
+
+
+@pytest.mark.parametrize("nth", (1, 2))
+def test_no_test_meets_a_service_another_left(nth):
+    """conftest's `_services_ended`: this leaves one each time, in the one
+    scheduler every console of the process shares."""
+    assert S.SCHED.procs == {}
+    assert S.SCHED.start(_cart(TICKER)) is not None
