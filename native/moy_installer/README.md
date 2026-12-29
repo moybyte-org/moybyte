@@ -381,16 +381,19 @@ leaves free above the floor (`native/moy_store/code_area.md`, section 1).
   `tools/ota_sign.py`'s `canonical_installer`; the publisher reads its
   version string out of the image, `tools/installer_build.py`'s `block`).
   Where `factory` does not hold that image, the updater writes it before the
-  update it rides with (`device/moy_ota.py`'s `installer_offer`), streamed
-  into `factory` while the OS runs from `ota_0` (`MOY_OTA_SINK_INSTALLER`),
-  its first sector erased first and written last, then `esp_image_verify`
-  and the version string compared; the update is then staged for the new
-  installer. This write has nothing beneath it: the bootloader's only
-  fallback is `factory`. A cut or a refused image leaves the first sector
-  erased, so the partition speaks nothing, the OS never restarts into it and
-  says every update is a cable install; the OS itself, in `ota_0`, boots as
-  before, but an `ota_0` that later fails has no installer to land in until a
-  cable install.
+  update it rides with (`device/moy_ota.py`'s `installer_offer`), while the
+  OS runs from `ota_0` (`MOY_OTA_SINK_INSTALLER`). The image is held whole in
+  PSRAM first (`moy_inst_hold`), its digest, header and version string
+  checked there, so a download that breaks costs no installer; only where
+  the memory does not hold it is it written as it comes. The first sector is
+  erased first and written last, then `esp_image_verify` and the version
+  string compared; the update is then staged for the new installer. This
+  write has nothing beneath it: the bootloader's only fallback is `factory`.
+  A cut in the middle of it leaves the first sector erased, so the partition
+  speaks nothing and the OS never restarts into it. The OS itself, in
+  `ota_0`, boots as before, and the next update's check mends the partition:
+  the manifest's installer is written first (`OtaUpdater.mends`). Until then
+  an `ota_0` that fails has no installer to land in.
 - Not built: deflated payloads, and the bootloader hook of section 3.
 
 ## 6. The other consoles

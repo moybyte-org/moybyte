@@ -300,6 +300,8 @@ int net_up(const char **why) {
 static int s_h;
 static char s_url[512];
 static uint32_t s_at;               // bytes of the image read so far
+static uint32_t s_len;              // the image's length and ETag, as first served
+static char s_etag[MOY_HTTPC_ETAG];
 
 static int open_at(uint32_t start, uint32_t *clen, const char **why) {
     int status = 0;
@@ -313,6 +315,17 @@ static int open_at(uint32_t start, uint32_t *clen, const char **why) {
         moy_httpc_close(h);
         *why = "the update server refused the image";
         inst_log("http %d at %lu", status, (unsigned long)start);
+        return -1;
+    }
+    char tag[MOY_HTTPC_ETAG];
+    moy_httpc_etag(h, tag);
+    if (start == 0) {
+        s_len = len;
+        memcpy(s_etag, tag, sizeof(tag));
+    } else if (!moy_httpc_rest_of(h, start, s_len)
+               || (tag[0] != 0 && s_etag[0] != 0 && strcmp(tag, s_etag) != 0)) {
+        moy_httpc_close(h);
+        *why = "the image on the update server changed";
         return -1;
     }
     s_h = h;
