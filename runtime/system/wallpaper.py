@@ -398,6 +398,7 @@ class Wallpaper:
         self._strokes_landed()
         if self.living is not None and self.living.over is not None:
             self.living.over.drop()
+            self.drop_picture()         # (its pixels have what stood over it)
         self.living = self._wp_sheet = None
         self._spr_src = self._spr_glass = None
         self._wp_draws = False
