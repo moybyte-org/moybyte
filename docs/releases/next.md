@@ -38,8 +38,8 @@ lead: Children make games with picture blocks on every console, the touch contro
   try on: any console, over eight in the evening
 - **Wallpapers that move.** Get Carts has four for the P4 boards. In Emerald Gorge a river falls through a gorge. In Firefly Meadow fireflies gather into a drawing, hold it and let go, and by day they are dandelion seeds. Harbour Town has boats, a tram and gulls, and its windows light up in the evening. The Hour Town is a round town from above whose square is a clock: read the time by the tower's shadow, and at night by its light. All four follow the hour. Open one in the Editor, change the river's colour, the fireflies' drawing or the tram, and the desk behind changes at once. They move on a big screen held the way it was built: the Waveshare P4 and the Elecrow P4 sideways, the Guition P4 upright. Turned the other way they are a still picture. Beside a running game the picture stands still, so the game loses nothing.
   try on: Waveshare P4 sideways, Guition P4 upright
-- **Emerald Gorge as a screensaver.** On the T-Deck and the CoreS3 the same cart is a screensaver: the waterfall runs under a large clock while nobody uses the console. Choose Use in Get Carts, and Settings shows when it comes.
-  try on: T-Deck and CoreS3
+- **Emerald Gorge as a screensaver.** On the T-Deck, the CoreS3 and the Guition S3 the same cart is a screensaver: the waterfall runs under a large clock while nobody uses the console. Choose Use in Get Carts, and Settings shows when it comes.
+  try on: T-Deck, CoreS3, Guition S3
 - **Use puts a wallpaper on the desk.** A wallpaper in Get Carts, Files or Projects has a button Use, which then says In use, where Play used to run it like a game. A theme from Get Carts works the same way.
   try on: any console, with a wallpaper or a theme from Get Carts
 - **My Art fills quicker, and old drawings are back.** On a big screen the page full of drawings is there in about half the time, and it follows your finger while they come in. Drawings made before v0.15 stood there as empty cards and couldn't be the wallpaper; they show again, just as you painted them. Paint no longer leaves a copy of its sample garden in My Art each time it opens.
@@ -81,4 +81,4 @@ lead: Children make games with picture blocks on every console, the touch contro
 - A console's browser page needs the internet the first time a browser opens it, unless Works offline is on.
 - Moy Home needs a Home Assistant server, and a normal account made for this screen; that account can still control everything there, locks included. An assistant you let it ask does whatever your Home Assistant allows, a garage door too, without that question.
 - Moy Home hears nothing while a compiled game is in front, any of Retro's among them: a warning or a doorbell waits until you leave the game. Never rely on it in place of a smoke alarm.
-- The moving wallpapers are for the P4 boards, and stand still on a big screen turned from the way it was built. The Guition S3 has neither them nor the screensaver.
+- The moving wallpapers are for the P4 boards, and stand still on a big screen turned from the way it was built. On the smaller consoles Emerald Gorge is a screensaver, and the other three aren't offered.
