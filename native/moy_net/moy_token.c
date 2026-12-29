@@ -189,7 +189,7 @@ static int refresh(int row, const moy_vault_grant_t *g) {
 }
 
 // A text of the answer a header line can carry whole, into `out`: 1, else 0.
-static int text(const char *s, const char *e, const char *key, char *out, size_t cap) {
+static int member(const char *s, const char *e, const char *key, char *out, size_t cap) {
     const char *v, *ve;
     if (!moy_json_get(s, e, key, &v, &ve) || moy_json_kind(v, ve) != MOY_JSON_STR) {
         return 0;
@@ -230,9 +230,9 @@ static void read_answer(said_t *a) {
         int64_t secs;
         if (s < e && *s == '{') {
             a->json = 1;
-            text(s, e, "access_token", a->access, sizeof a->access);
-            text(s, e, "refresh_token", a->refresh, sizeof a->refresh);
-            text(s, e, "error", a->error, sizeof a->error);
+            member(s, e, "access_token", a->access, sizeof a->access);
+            member(s, e, "refresh_token", a->refresh, sizeof a->refresh);
+            member(s, e, "error", a->error, sizeof a->error);
             if (moy_json_get(s, e, "expires_in", &v, &ve) && moy_json_int(v, ve, &secs) == 1 && secs > 0) {
                 a->ms = secs > 86400 ? 86400000u : (uint32_t)secs * 1000u;
             }
