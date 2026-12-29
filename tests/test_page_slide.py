@@ -942,3 +942,29 @@ def test_a_page_in_the_middle_of_its_cells_lands_where_it_stays(tmp_path):
   end)'''
     for ws, drv, seen, drawn in _pressed(tmp_path, right):
         assert all(f == seen[-1] for f in seen)
+
+
+def test_a_finger_s_page_draws_no_frame_for_a_focus_nobody_sees(tmp_path):
+    right = '  ui.group("", { look = "card" }, function() ui.link("home") ui.link("count") ui.label("Right") end)'
+    for ws, drv, seen, drawn in _pressed(tmp_path, right):
+        assert sum(drawn[:10]) <= 2, drawn
+
+
+@pytest.mark.parametrize("rows", [0, 2, 4, 6])
+def test_a_finger_s_page_is_not_scrolled_to_a_focus_nobody_sees(tmp_path, rows):
+    """The focus the button at the foot had passes to the card nearest there, which the page's edge
+    cuts: brought into view, it moved the page up as it landed."""
+    right = '''  ui.scroll("all", function()
+    for i = 1, %d do ui.label("Row " .. i) end
+    ui.cards("shelf", { cur = "at", cols = 4 }, function() ui.card("open", { label = "{.name}", icon = "calc" }) end)
+  end)''' % rows
+    more = '''more = ui.state { shelf = ui.model { key = "id", id = "", name = "" }, at = ui.row_of("shelf") }
+ui.action("open", "Open", function(row) end, { takes = "row" })
+ui.hook("opened", function()
+  local t = {}
+  for i = 1, 40 do t[i] = { id = "c" .. i, name = "Card " .. i } end
+  more.shelf:set(t)
+end)
+'''
+    for ws, drv, seen, drawn in _pressed(tmp_path, right, more):
+        assert all(f == seen[-1] for f in seen)

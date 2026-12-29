@@ -9436,11 +9436,12 @@ ids:;
     focus_after(e, c, moved, ahead, had_last ? &last : NULL);
     edit_sync(e, c);
     int owe = !redone && relaid, unseen = 0;
+    int finger = moy_ui_input() == MOY_UI_INPUT_TOUCH;  // no focus shows, so none that moves owes a frame
     if (e->arr && e->arr->owe)
         owe = 1, e->arr->owe = 0;       // a divider's let-go wrote held sizes
     int32_t fb[4];
     if (e->focus_key[0] && !moy_ui_api_hit_box(c, span_of(e->focus_key, strlen(e->focus_key)), fb)) {
-        if (strcmp(e->lost, e->focus_key))      // focus on a stop the frame drew none of: the
+        if (!finger && strcmp(e->lost, e->focus_key))   // focus on a stop the frame drew none of: the
             owe = 1;                            // next begin passes it on (once for each)
         snprintf(e->lost, sizeof e->lost, "%s", e->focus_key);
     } else
@@ -9465,7 +9466,7 @@ ids:;
             hints(e, &hb2, pages ? pages : 1);
         int other = hb2.n != hb.n || (hb.n && memcmp(hb.p, hb2.p, hb.n));
         unseen = other && !owe && !e->band[3] && hb.n;  // hints to name, and no band shows them
-        owe |= other;
+        owe |= other && !(unseen && finger);
         uit_buf_free(&hb2);
     }
     uit_buf_free(&hb);
