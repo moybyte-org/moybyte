@@ -1269,6 +1269,57 @@ def test_a_closed_port_gives_up_the_line_it_was_in():
     assert heard == ["KERNEL first li"] == b.lines
 
 
+class _DeafAfterRestart:
+    """A USB-Serial/JTAG port that restarts at 100 s and whose reading ends as
+    the app starts, at `start`: what is said after that is heard from the first
+    open past it."""
+
+    port = "/dev/fake"
+
+    def __init__(self, clock, start):
+        self.clock, self.start, self.opens = clock, start, 0
+        self.wire = (b"rst:0xc (RTC_SW_CPU_RST)\r\nentry 0x403c88a8\r\n"
+                     b"W (169) flash HPM: HPM mode is optional feature\r\n")
+
+    @property
+    def in_waiting(self):
+        return len(self.wire)
+
+    def read(self, n):
+        got, self.wire = self.wire[:n], self.wire[n:]
+        if not got:
+            self.clock.now += 0.2
+        return got
+
+    def close(self):
+        pass
+
+    def open(self):
+        self.opens += 1
+        if self.start is not None and self.clock.now > self.start:
+            self.start = None
+            self.wire += b"Moybyte OTA: marked app valid (slot ota_0)\r\n"
+
+
+@pytest.mark.parametrize("name,start,opens", (
+    ("guition_s3", 101.3, 1), ("guition_s3", 103.0, 2), ("p4", 101.3, 0)))
+def test_a_restart_that_ends_the_reading_is_heard_on(monkeypatch, name, start, opens):
+    """An attach-only board's port is opened again until the console is heard,
+    ESP-IDF's lines aside, and then no more; a UART's never."""
+    clock = types.SimpleNamespace(now=100.0)
+    monkeypatch.setattr(p4_autotest, "time", types.SimpleNamespace(time=lambda: clock.now))
+    wire = _DeafAfterRestart(clock, start)
+    b = p4_autotest.P4Board(None, board_dir=DIRS[name], ser=wire)
+    b.drain(1.5)
+    assert wire.opens == 0
+    heard = b.wait_line("marked app valid", timeout=10.0)
+    assert bool(heard) == bool(opens) and wire.opens == opens
+    b.drain(20.0)
+    assert wire.opens == opens
+    if opens:
+        assert (wire.dtr, wire.rts) == (True, True)
+
+
 class _ZeroLog:
     """A Zero's serial after a reset: its boot lines, half a second apart."""
 
