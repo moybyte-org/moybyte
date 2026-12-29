@@ -1280,8 +1280,8 @@ int moy_ui_api_swiped(moy_ui_ctx_t *c);
 // page's first frame draws.
 enum { MOY_UI_PAN_NONE = 0, MOY_UI_PAN_HELD, MOY_UI_PAN_GLIDE, MOY_UI_PAN_LANDED };
 #define MOY_UI_PAN_HOLD 2               // a page is built, then lowered
-// moy_ui_api_pans' word, before a begin: the sides the host has a picture of the page at, which
-// alone slide in, and at most one side it wants to have one of. That frame is a PEEK (moy_ui_api_peek,
+// moy_ui_api_pans' word, before a begin: the sides a page may slide in from, and at most one
+// side the host wants to have a picture of the page at. That frame is a PEEK (moy_ui_api_peek,
 // -1 the left, 1 the right, 0 none): it hears no input, and a front that can draws the page there in
 // place of the one that shows, for the host to copy and never to show, and its own again after it.
 enum { MOY_UI_PANS_LEFT = 1, MOY_UI_PANS_RIGHT = 2, MOY_UI_PANS = 3, MOY_UI_PEEK_LEFT = 4, MOY_UI_PEEK_RIGHT = 8,

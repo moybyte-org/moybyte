@@ -245,6 +245,18 @@ def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
         assert gone in sl.kept and _whole(ws, drv) == before and _n(ws) == 0
 
 
+def test_a_page_with_no_picture_comes_in_as_the_outlines_of_one(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        beside = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(beside)[0].release()
+        part, (a, b, x, y, w, h) = _half(ws, drv, -w0(ws) * 7 // 10)
+        assert b - a > w // 2 and sl.inc is None
+        assert len({bytes(row) for row in part}) >= 4, "a title's place and boxes on its ground"
+        _let(ws, drv)
+        assert _page(ws) == "Right" and beside in sl.kept
+
+
 def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monkeypatch):
     import screens
     now = [None]

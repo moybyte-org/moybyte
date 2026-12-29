@@ -43,10 +43,9 @@ the run's own canvas, which its frames leave as it is meanwhile; the one that
 comes is its picture as it last stood at rest (`Slide.keep`). A page nobody
 saw yet has one made while the shown page rests (`Slide._peek`): the app draws
 it into its canvas under the picture of the page that shows, for one frame or
-as many as its pictures take, and its own again. A side with no picture yet, or
-no room for one, does not slide: its page comes at once, as on a console that
-shows no two. (A Python app's pages are never peeked at: one that nobody saw
-comes in as its ground.)
+as many as its pictures take, and its own again. A page with no picture yet, or no
+room for one, comes in as a sketch, the outlines of a page (`Slide._sketch`); a
+Python app's pages are never peeked at, so one of those nobody saw does too.
 """
 
 import moy_mem as _mem
@@ -146,10 +145,21 @@ class Slide:
             cv.blit_strip_rect(self.out, x - off, y, x if off >= 0 else x + a, y, w - a, h)
         if a:
             ix = x + w - a if off > 0 else x
-            if self.inc is None:            # the page beside was never drawn: its ground
+            if self.inc is None:
                 cv.rect(ix, y, a, h, self.ws.theme_colors["panel"])
+                self._sketch(cv, ix if off > 0 else x + a - w)
             else:
                 cv.blit_strip_rect(self.inc, ix if off > 0 else a - w + x, y, ix, y, a, h)
+
+    def _sketch(self, cv, x):
+        """A page that has no picture, its left edge at `x`: where its title and its parts would be."""
+        _x, y, w, h = self.rect
+        line = self.ws.theme_colors["border"]
+        m = w // 20
+        cv.rect(x + m, y + m, w // 3, m, line)
+        top, each = y + 3 * m, (h - 4 * m) // 3
+        for i in range(3):
+            cv.rectb(x + m, top + i * each, w - 2 * m, each - m, line)
 
     def frame(self):
         """One frame of the slide; False once it has ended, the frame then
@@ -206,12 +216,7 @@ class Slide:
             if not same or ws.pointer.down or player is not self.whose:
                 self.end()                  # a finger: the page itself, now
             return self._want[1] if self.phase == 4 else 0
-        if not self._alone(player):
-            return 0
-        if not player.face.peeks():
-            return 3
-        pan = player.face.pan
-        return (1 if self._of(player, pan[5]) is not None else 0) | (2 if self._of(player, pan[6]) is not None else 0)
+        return 3 if self._alone(player) else 0
 
     def _alone(self, player):
         """Whether the running app's page stands where one may slide, with room for its picture."""
