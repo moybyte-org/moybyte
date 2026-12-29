@@ -28,7 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-from ws_helpers import build_desktop_ws, install_shape, select_on_home, use_theme, settle_badges
+from ws_helpers import (build_desktop_ws, install_shape, open_cart, select_on_home, settle_badges,
+                        use_theme)
 from runtime import moy_mem as mm
 
 
@@ -4700,6 +4701,34 @@ def test_the_scrims_restore_rides_the_engine_out_of_a_larger_layer_too(tmp_path,
         r.settle(d)
     assert kicked == [ws.menu_ui.scrim_rects()[0]] * 3, kicked
     assert ring.bufs == rring.bufs
+
+
+@pytest.mark.parametrize("title", ["Calc", "Star Catcher"])
+def test_the_system_menu_leaves_no_shade_beside_a_run_in_a_window(tmp_path, title):
+    """Over a run's window the menu's scrim comes and goes with whole frames,
+    and the snapshot under its card holds the scrim: once it closes no buffer
+    gets that back, and the desk left of the window is as it was in each."""
+    ws, drv, ring = _scrim_desk(tmp_path)
+    open_cart(ws, title)
+    if title != "Calc":
+        ws.wm.play_in_window()
+    for _ in range(12):
+        _quiesce(ws)
+        ws.toast_until = 0
+        ring.frame(drv)
+    cv, x = ws.sys_canvas, ws.wm.windows["desktop"].x
+    assert x > ws.menu_ui.scrim_rects()[0][0] + 100
+
+    def left():
+        return [[b[2 * y * cv.w:2 * (y * cv.w + x - 40)] for y in range(cv.h)] for b in ring.bufs]
+    was = left()
+    for _ in range(2):
+        ws.toggle_sysmenu()
+        ring.settle(drv)
+        assert ws.sysmenu.open and all(b != a for a, b in zip(was, left()))
+        ws.toggle_sysmenu()
+        ring.settle(drv)
+        assert left() == was
 
 
 def _bbox(px, w):

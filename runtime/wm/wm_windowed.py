@@ -2740,6 +2740,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                         and hasattr(self.root_canvas, "copy_last")):
                     self._wash_all = True
                 else:
+                    if not up:
+                        self._pop_washed_drop()
                     ws.mark_dirty()
         # NOTE deliberately NO pointer-state condition: a finger playing a touch
         # cart moves the (hidden) pointer every frame, and the desktop shows no
