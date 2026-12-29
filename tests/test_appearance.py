@@ -517,8 +517,10 @@ def test_a_change_that_finds_no_memory_leaves_the_look_and_says_so(tmp_path, mon
         ws.look.change("tint", "plum")
         ws.look.tick(0.1)
         assert dict(ws.look.live.tokens) == was
-    assert len(said) == 1 and ws.look.theme_note == (CUSTOM, 7)
-    ws.look.change("tint", "sand")
+        ws.look.change("tint", "sand")
+        ws.look.tick(0.1)
+    assert len(said) == 2 and ws.look.theme_note == (CUSTOM, 7)
+    ws.look.change("tint", "plum")
     _settle(ws)
     assert ws.look.theme_name == CUSTOM and dict(ws.look.live.tokens) != was
 

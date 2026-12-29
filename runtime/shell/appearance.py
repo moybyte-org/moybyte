@@ -1342,7 +1342,7 @@ class Appearance:
         c.dirty = False
         rc = _ui_draw.theme_install(c.theme)[0]
         if rc != 0:
-            self._refuse(CUSTOM, rc)
+            self._refuse(CUSTOM, rc, True)
             return
         self._slot_src = c.theme
         self._slot_gen = self._pkg_gen
@@ -1662,7 +1662,7 @@ class Appearance:
             self._pkg_gen = None
         self._packages()
         if name not in THEME_NAMES:
-            name = self._take_package(name)
+            name = self._take_package(name, persist)
         if variant is not None:
             self.by_clock = variant == self.CLOCK
             if self.by_clock:
@@ -1864,7 +1864,7 @@ class Appearance:
             else:
                 self.set_theme(self.theme_name, persist=False)
 
-    def _take_package(self, name):
+    def _take_package(self, name, asked):
         """Put store package `name` in the install slot and answer the name
         set_theme switches to: `name`, or the default seed when the package
         will not load (its refusal noted once). A slot an install from bytes
@@ -1887,7 +1887,7 @@ class Appearance:
         if src is not None:
             rc = _ui_draw.theme_install(src)[0]
         if rc != 0 or src is None:
-            self._refuse(name, rc or 2)
+            self._refuse(name, rc or 2, asked)
             return DEFAULT_THEME
         self._pic_epoch += 1                   # its picture may have moved too
         self._slot_src = src
@@ -1895,11 +1895,12 @@ class Appearance:
         forget_themes()
         return name
 
-    def _refuse(self, name, rc):
+    def _refuse(self, name, rc, asked):
         """A package that will not load: the row falls back to the default
-        seed, and the loader's reason is shown once per package."""
+        seed, and the loader's reason is shown, each time the person `asked`
+        for it and once per package where nobody did."""
         self.theme_note = (name, rc)
-        if name in self._refused:
+        if name in self._refused and not asked:
             return
         self._refused.add(name)
         notice = getattr(getattr(self.ws, "notices", None), "notice", None)
