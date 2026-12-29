@@ -268,8 +268,5 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level, i
 // restart into it when the console's boot ends unproven. Neither returns.
 void moy_kernel_recovery(int why);
 void moy_kernel_vm_failed(void);
-// An update in its first starts, which has not confirmed itself: a restart is
-// the bootloader's word to go back.
-bool moy_kernel_unconfirmed(void);
 
 #endif // MOY_KERNEL_INT_H

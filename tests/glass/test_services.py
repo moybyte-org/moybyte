@@ -682,10 +682,10 @@ def _at_home(board):
 def the_console_starts_in_the_app_picked(board, tmp_path):
     """Settings' "Start in" on glass (runtime/shell/front_page.py): the app
     picked opens by itself after a restart, at full screen, and closing it
-    leads to the home. One that faults the board in its first minute is a
-    strike by the kernel's record, one that hangs is a strike too, and after
-    the two the home stands, saying which app it was; picked again and then
-    deleted, the home says that. Called from the file of one S3 and one P4
+    leads to the home. One that faults the board in its first minute, then
+    hangs it at the next start, is two strikes by the kernel's record: the
+    start after them stays in the home and says which app it was. Picked again
+    and then deleted, the home says that. Called from the file of one S3 and one P4
     (tests/glass/boards)."""
     import json
     import time
@@ -712,7 +712,7 @@ def the_console_starts_in_the_app_picked(board, tmp_path):
         assert board.pyval("[c['id'] for c in ws.front_page.choices()].count(%r)" % PAGE, strict=True) == 1
         pick()
         board.pyexec(NO_CRASH, strict=True)
-        glass.reboot(board)
+        glass.reboot(board, window=True)
         _page_up(board)
         assert board.pyval(row, strict=True) is None
         board.pyval("ws.spine.exit_to_caller()", strict=True)
@@ -720,18 +720,14 @@ def the_console_starts_in_the_app_picked(board, tmp_path):
         assert board.pyval("ws.wm.top_is(ws.wm.root_kind())", strict=True) is True
 
         push(PAGE_FAULT)
-        glass.reboot(board)
+        glass.reboot(board, window=True)
         _page_up(board)
         push(PAGE_HANG)                         # what the next start finds
         rec = _booted_again(board)
         assert rec["id"] == PAGE and rec["alone"] and rec["kind"] == "fault", rec
         assert board.pyval(strikes, strict=True) == 1
-        end = time.monotonic() + 90             # opened once more, and it hangs
-        while (board.pyval("(%s, ws.front_page.picked())" % strikes) or (1, PAGE)) == (1, PAGE):
-            assert time.monotonic() < end, board.pyval("(%s, ws.run.player.cart_error)" % row)
-            time.sleep(1.0)
-
-        glass.reboot(board)
+        rec = _booted_again(board, rec)         # opened once more, and it hangs
+        assert rec["id"] == PAGE and rec["alone"] and rec["kind"] == "task_wdt", rec
         up = _at_home(board)
         assert up and up[0] == "Glass Page is off after 2 crashes" and "Start in" in up[1], up
         assert board.pyval("(ws.front_page.picked(), %s)" % row, strict=True) == (None, None)

@@ -152,6 +152,11 @@ static mp_obj_t mod_app(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_app_obj, mod_app);
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_ok_obj, mod_boot_ok);
 
+static mp_obj_t mod_unconfirmed(void) {
+    return mp_obj_new_bool(moy_kernel_unconfirmed());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_unconfirmed_obj, mod_unconfirmed);
+
 #if MOY_TRIAL
 // -- an image on trial (moy_trial.h) --------------------------------------------
 
@@ -1001,11 +1006,6 @@ static mp_obj_t mod_fresh(void) {
     return rec_dict(moy_kernel_fresh_crash());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_fresh_obj, mod_fresh);
-
-static mp_obj_t mod_unconfirmed(void) {
-    return mp_obj_new_bool(moy_kernel_unconfirmed());
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_unconfirmed_obj, mod_unconfirmed);
 
 static mp_obj_t mod_opened(void) {
     moy_kernel_opened();
