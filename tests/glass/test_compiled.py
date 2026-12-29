@@ -1226,7 +1226,7 @@ def elf_lane_cores(board, board_dir):
 
 
 def elf_late_writes(board, board_dir):
-    """The Late Write game, unsigned, run and left three times: after each
+    """The Late Write game run and left three times: after each
     its file's first byte and whether the rest follows from it, and how many
     threads were killed at an end and processes left running."""
     import shutil
@@ -1238,12 +1238,14 @@ def elf_late_writes(board, board_dir):
     src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_late_write.moy")
     tmp = tempfile.mkdtemp(prefix="moy_late_")
     out = os.path.join(tmp, "elf_late_write.moy")
-    elf_cart.build(src, out, [chip], signed=False)
+    elf_cart.build(src, out, [chip], signed=key_named())
     wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
     shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     _push_folder(board, board_dir, out, root + "/elf_late_write.moy")
     board.pyval(RESCAN, timeout=60)
+    if not key_named():
+        native_opt(board, "elf_late_write.moy")
     late = root.rsplit("/", 1)[0] + "/apps/elf_late_write/saves%2flate"
     board.pyexec("""def _late(ws=ws):
     try:
