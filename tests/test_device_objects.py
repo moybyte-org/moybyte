@@ -177,6 +177,7 @@ PROGRAMS = {
         ("play", ("tone.mp3",), OK), _played,
         ("now", (), {"state": "playing", "paused": False, "title": "Tone", "artist": "",
                      "entry": 0, "entries": 1}),
+        ("announce", ("tone.mp3", 30), OK), ("announce", ("none.mp3", 30), CODE("ABSENT")),
         ("volume", (40,), 40), ("pause", (), OK), ("next", (), False), ("stop", (), OK), _played,
         ("now", (), None), ("last", (), {"state": "idle", "err": 0})],
 }

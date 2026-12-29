@@ -225,9 +225,11 @@ static void hold_radio(void) {
     }
 }
 
-static int32_t media_write(uint32_t slot, uint32_t pid, const uint8_t *data, size_t n) {
+// What process `pid` asks to play, `n` bytes, into s_x->src, its folders
+// into s_x->cart and files: 0, or why it may not.
+static int32_t source(uint32_t slot, uint32_t pid, const uint8_t *data, size_t n) {
     const media_dev_t *r = &s_rows[slot];
-    char *src = s_x->src, *cart = s_x->cart, *files = s_x->files, *e = s_x->e, t[8];
+    char *src = s_x->src, *cart = s_x->cart, *files = s_x->files;
     if (n == 0 || n >= PATH_MAX_ || memchr(data, 0, n) != NULL) {
         return MOY_DEV_EBAD;
     }
@@ -252,6 +254,15 @@ static int32_t media_write(uint32_t slot, uint32_t pid, const uint8_t *data, siz
         memcpy(src, path, strlen(path) + 1u);
     } else if (is_https(src) && !moy_media_tls()) {
         return MOY_DEV_EBAD;                    // nothing verifies it
+    }
+    return 0;
+}
+
+static int32_t media_write(uint32_t slot, uint32_t pid, const uint8_t *data, size_t n) {
+    char *src = s_x->src, *cart = s_x->cart, *files = s_x->files, *e = s_x->e, t[8];
+    int32_t no = source(slot, pid, data, n);
+    if (no != 0) {
+        return no;
     }
     int rc = moy_media_open(0, 0);
     if (rc < 0) {
@@ -291,9 +302,51 @@ static int32_t media_write(uint32_t slot, uint32_t pid, const uint8_t *data, siz
     return (int32_t)n;
 }
 
+// `%xx` back to its byte, into s_x->e: the length, 0 for one that does not read.
+static size_t unescape(const char *v, size_t n) {
+    char *out = s_x->e;
+    size_t k = 0;
+    for (size_t i = 0; i < n && k < PATH_MAX_ - 1; i++) {
+        int c = (uint8_t)v[i];
+        if (c == '%') {
+            c = 0;
+            for (int d = 0; d < 2; d++) {
+                int h = ++i < n ? (uint8_t)v[i] | 0x20 : 0;
+                if (!((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f'))) {
+                    return 0;
+                }
+                c = c * 16 + (h <= '9' ? h - '0' : h - 'a' + 10);
+            }
+        }
+        out[k++] = (char)c;
+    }
+    return k;
+}
+
+static int32_t announce(uint32_t slot, uint32_t pid, const word_t *w, int64_t vol) {
+    size_t n = unescape(w->v, w->vn);
+    int32_t no = source(slot, pid, (const uint8_t *)s_x->e, n);
+    if (no != 0) {
+        return no;
+    }
+    int rc = moy_media_open(0, 0);
+    if (rc == 0) {
+        moy_media_status_t st;
+        moy_media_status(&st);
+        rc = moy_media_announce(s_x->src, vol >= 0 ? (int)vol : st.volume);
+        if (rc == 0 && any_url(s_x->src)) {
+            hold_radio();
+        }
+        if (rc != 0 && st.entries == 0 && !st.saying) {
+            moy_media_stop();
+        }
+    }
+    return rc < 0 ? moy_dev_errno(rc) : 0;
+}
+
 static int32_t media_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n) {
-    (void)pid;
     int64_t vol = -1, pause = -1, seek = -1, stop = -1;
+    word_t say = { 0 };
     int skip = 0;
     bool other = false;
     words_t it = { cfg, cfg + n };
@@ -302,11 +355,14 @@ static int32_t media_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n)
     while ((got = moy_dev_word(&it, &w)) > 0) {
         bool ok;
         if (moy_dev_is(w.k, w.kn, "volume")) {
-            ok = moy_dev_in_range(&w, 0, 100, &vol);
+            ok = moy_dev_in_range(&w, -1, 100, &vol);     // -1: as it is
         } else if (moy_dev_is(w.k, w.kn, "pause")) {
             ok = moy_dev_in_range(&w, 0, 1, &pause);
         } else if (moy_dev_is(w.k, w.kn, "seek")) {
             ok = moy_dev_in_range(&w, 0, 0x7FFFFFFF, &seek);
+        } else if (moy_dev_is(w.k, w.kn, "announce")) {
+            say = w;
+            ok = true;
         } else if (moy_dev_is(w.k, w.kn, "skip")) {
             skip = moy_dev_is(w.v, w.vn, "next") ? 1 : moy_dev_is(w.v, w.vn, "prev") ? -1 : 0;
             ok = skip != 0;
@@ -322,6 +378,9 @@ static int32_t media_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n)
     }
     if (got < 0) {
         return MOY_DEV_EBAD;
+    }
+    if (say.k != NULL) {
+        return announce(slot, pid, &say, vol);  // the volume is the announcement's
     }
     if (moy_media_pid() == 0u) {
         return other ? MOY_DEV_EABSENT : 0;     // no stream: a stop has nothing to do

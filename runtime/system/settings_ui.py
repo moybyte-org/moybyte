@@ -4,6 +4,7 @@ in its sub page's frame (`SettingsPages`):
 - Time zone: the zones west to east, each beside its standard offset; the
   one in force wears the current mark and the page opens on it; choosing
   one sets it and goes back.
+- Screensaver: `saver_ui.py`.
 - Paired browsers: each browser this console paired, by its name and the
   day it was last seen; choosing one forgets it (its key, its open
   sessions), and with two or more Remove all forgets every one. Under them
@@ -30,6 +31,7 @@ the hosting console makes; the Bluetooth and USB pages' state is
 
 import uitree as ui
 import uitree_app
+import saver_ui as _saver
 import wallclock as _wc
 import ssh_computers as _pcs
 import ssh_service as _ssh
@@ -436,7 +438,8 @@ class SettingsPages:
     own `ui.pop()` through `close(name)`."""
 
     # name -> (its build, its opening hook, its frame's poll)
-    PAGES = {"tz": (tz_page, "tz_opened", None), "paired": (paired_page, "paired_opened", None),
+    PAGES = {"tz": (tz_page, "tz_opened", None), "saver": (_saver.saver_page, "saver_opened", None),
+             "paired": (paired_page, "paired_opened", None),
              "computers": (computers_page, "computers_opened", None),
              "bt": (bt_page, None, bt_poll), "crash": (crash_page, "crash_opened", None),
              "usb": (usb_page, None, usb_poll)}

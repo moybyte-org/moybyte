@@ -1735,8 +1735,10 @@ the windows it parks gave back. No region is reserved and nothing is lent
 or repacked: a reserved region held memory a full-screen program could
 not have.
 
-**No boot setting** (owner, 2026-10-13: not for now). A P4 boots to the
-desk; PLAY is the only way into console mode and the bar's back the way out (§12.2).
+**What a start shows.** A P4 boots to the desk and a handheld to the home;
+PLAY is the only way into console mode and the bar's back the way out
+(§12.2). An app the person picked under "Start in" opens over it by itself
+(§8.14; owner, 2026-12-29).
 
 **Console mode is the same everywhere, but for the Editor.** On a P4 in
 console mode the Apps tab opens an app fullscreen, as on the T-Deck; the
@@ -2744,6 +2746,43 @@ ends in a Kids desk row that turns it on. It is every board's.
   finger's, as a board's tap floor makes them (`AppHost.finger`, moy_ui.h's
   `MOY_UI_TAP_ROW`), the page's alone.
 
+### 8.14 The front page (owner, 2026-12-29)
+
+An app can be what a console shows first: `"moybyte": {"front": true}` in its
+manifest says it is made for that (`docs/app_api_v1.md` §2), and Settings'
+"Start in" (Front page) picks one, or the home. The shell knows no app by
+name, and the group shows where such an app is installed. The owner asked for
+it for a console used as a home display, whose app comes from the store
+(#475).
+
+The console starts as ever and paints its home; the app opens over it some
+frames later, at full screen, without an opening counted or anything the
+person set about its window changed (`runtime/shell/front_page.py`). Close and
+the HOME key lead to the home: on the desk HOME puts a full-screen app's
+window to its chip like any other window, a game's stays up.
+
+It can lock nobody out:
+
+- **Held**: a key, a button or a finger down as the console starts keeps the
+  home, for that start. The recovery floor is before all of it and unchanged.
+- **Failing**: an app that takes the board down in its first minute, or ends
+  on an error there, is a strike (`crash_guard.Autorun`); the second turns
+  "Start in" back to the home and the notice names the app. Picking it again
+  tries it again. The kernel's record names an app and its service alike, so a
+  crash of the board under that name is a strike against both and two turn
+  both off: the app's service stays off until a person turns it on, though it
+  may not have been the one. Settings says why under "Start in" and in
+  Services until then (`Autorun.failed`).
+- **Gone, or not permitted yet**: the home, with a line. The pick stands: a
+  card put back brings its app back.
+- **An update** confirms itself on the home's frames, as on every console; the
+  app waits for that, and on trial (`update try`) until it is kept.
+- **What waits for the person comes first**: a new console's setup, a card's
+  trouble, a restore that stopped midway, the panel of a game that failed.
+
+The kids desk doesn't offer it and starts in its own home. A page in a browser
+is opened by its person and is no start.
+
 ## 9. Scrolling: one scroll model
 
 In §9, L1-L10 are `docs/surface_model_v1.md`'s rules (written "surface-model
@@ -3192,12 +3231,17 @@ Moved to `docs/history/theme_research_2026-09-27.md`: about eighteen systems stu
   is a second way to the same state (L0). D5's "window mode" is answered by
   the button (`docs/history/shell_layout_2026-10.md` §16).
 - **A boot-into-console setting, or a remembered last mode** (owner,
-  2026-10-13): not for now; PLAY is the only way into console mode on a P4.
+  2026-10-13): PLAY is the only way into console mode on a P4. What a console
+  starts in was declined with them and is a setting since 2026-12-29, for an
+  app over the home and never for a mode (§8.14): a console on a wall is
+  switched on by its power, with nobody there to open its page.
 - **A `mode` key, a DESKTOP row in the system menu, a `settings` widget, a
   HOME row, a calendar app or desk icon**: each is a second way to a thing
   that has one — PLAY and the bar's back, the menu's Settings row, the HOME key, the
-  calendar component (L0). A second home is declined too; a second
-  ARRANGEMENT of the one home is the `home` key (L14).
+  calendar component (L0). The console has one home; a second ARRANGEMENT of
+  it is the `home` key (L14), and an app as the front page (§8.14; owner,
+  2026-12-29, who had declined any second home on 2026-10-13) stands over it
+  and never takes its place.
 - **An on-screen home button, and touch buttons for what a key does**
   (owner, 2026-10-13): out of scope for now, and may be added if requested;
   a bar cell is precious space, and every board has a keyboard (L12). Input

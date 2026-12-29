@@ -78,6 +78,7 @@ typedef struct {
         extensions, edit, permissions, required, handles, receives, achievements, writable,
         pictures, entries,
         screen,                 // moybyte.screen: the least screen it is for, [w, h]
+        saver,                  // moybyte.saver: its pictures as a screensaver, {"WxH": name}
         native,                 // moybyte.native: a native cart's chips, when a list
         needs;                  // "needs", an object: what it cannot be played without (SPEC.md 7.3)
     int writable_ok;            // the cart's "writable" is a list of strings
@@ -87,6 +88,7 @@ typedef struct {
     int graduated;
     int glass;                  // a per-glass wallpaper: moybyte.glass is JSON true
     int animates;               // an app drawn every frame: moybyte.animates is JSON true
+    int front;                  // an app that can be the console's front page: moybyte.front is JSON true
     int wasi;                   // a WASI app the Player runs: moybyte.wasi is JSON true
     int read_only;              // a shipped cart the Editor opens read-only: moybyte.read_only is JSON true
     int buttons;                // "buttons": a bit for each optional button the cart

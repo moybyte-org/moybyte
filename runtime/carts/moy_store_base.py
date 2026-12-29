@@ -271,7 +271,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
-                 "modules", "world", "pause", "screen")
+                 "modules", "world", "pause", "front", "screen", "saver")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -284,7 +284,7 @@ API_LEVEL = 30
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 30 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 30 sha256 fe8afe73f655c62a27247d41dd14a2e74355b55c17e3ba4d6baa307678e93f7f
+# API fingerprint: level 30 sha256 c46ff809da8bd9315342c58be5e5a07ec12a6102a21647e22b8ccd30bb0d8963
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -391,12 +391,19 @@ def least_screen(value):
     return None
 
 
-def screen_why(value, glass):
-    """Why a cart whose `screen` is `value` is nothing for a console whose
-    screen is `glass` (w, h; None: no screen), as Get Carts and the refusals
-    say it; None when it is for it."""
-    least = least_screen(value)
+def screen_why(v, glass, desk=False):
+    """Why the cart whose own fields are `v` (a manifest's, or a loaded
+    cart) is nothing for a console whose screen is `glass` (w, h; None: no
+    screen), as Get Carts and the refusals say it; None when it is for it. A
+    wallpaper too large for the desk is for a screen of exactly the size of a
+    picture in its `"moybyte": {"saver": {"WxH": name}}`
+    (`idle_ladder.saver_picture`), but where `desk` asks about the desk alone."""
+    least = least_screen(v.get("screen"))
     if least is None or glass is not None and max(glass) >= least[0] and min(glass) >= least[1]:
+        return None
+    saver = v.get("saver")
+    if not desk and glass and type(saver) is dict and v.get("type") in (None, "wallpaper") \
+            and saver.get("%dx%d" % tuple(glass)):
         return None
     return "Needs a screen of %d x %d or larger" % least
 

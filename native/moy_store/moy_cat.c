@@ -1156,6 +1156,7 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     e->achievements = vfield(man, mend, "achievements");
     e->pictures = vfield(man, mend, "pictures");
     e->screen = vfield(man, mend, "screen");
+    e->saver = vfield(man, mend, "saver");
     moy_cat_json_t v = field(man, mend, "version");
     if (v.v != NULL) {
         e->version.kind = moy_json_int(v.v, v.e, &e->version.value);
@@ -1198,6 +1199,8 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     e->glass = gl.v != NULL && gl.e - gl.v == 4 && memcmp(gl.v, "true", 4) == 0;
     moy_cat_json_t an = vfield(man, mend, "animates");
     e->animates = an.v != NULL && an.e - an.v == 4 && memcmp(an.v, "true", 4) == 0;
+    moy_cat_json_t fr = vfield(man, mend, "front");
+    e->front = fr.v != NULL && fr.e - fr.v == 4 && memcmp(fr.v, "true", 4) == 0;
     moy_cat_json_t wa = vfield(man, mend, "wasi");
     e->wasi = wa.v != NULL && wa.e - wa.v == 4 && memcmp(wa.v, "true", 4) == 0;
     moy_cat_json_t ro = vfield(man, mend, "read_only");

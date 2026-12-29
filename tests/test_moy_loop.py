@@ -10,6 +10,8 @@ same C runs on every tier is tests/test_semantic_traces.py's loop trace
 (CPython, the desktop MicroPython in both object models, a second thread).
 """
 
+import ctypes
+
 import pytest
 
 from runtime import moy_loop as L
@@ -353,6 +355,31 @@ def test_the_station_rests_only_while_the_ladder_has_the_panel_dark():
              for tok in log.split() if tok.startswith("radio=")]
     assert radio == [(4000, "radio=rest"), (5500, "radio=awake")]
     L.unregister()
+
+
+@pytest.mark.parametrize("why,quiet,busy,blank,draws,game,spare", (
+    ("nobody feels it", 500, False, 0, False, False, True),
+    ("another task was at the store", 499, False, 0, False, False, False),
+    ("an update is on its way", 9000, True, 0, False, False, False),
+    ("the panel is dark", 9000, False, 1, False, False, False),
+    ("the glass moves", 9000, False, 0, True, False, False),
+    ("a game stands in front, still", 9000, False, 0, False, True, False)))
+def test_a_moment_to_spare(why, quiet, busy, blank, draws, game, spare):
+    """moy_loop_spare's rules, each alone in the way."""
+    c = ladder(blank=blank)
+    lib = L._lib()
+    lib.moy_loop_spare_at.restype = ctypes.c_bool
+    try:
+        frame(1000)
+        c.paint = draws
+        L.game(game)
+        for t in range(3000, 6000, 50):
+            frame(t)
+        assert lib.moy_loop_spare_at(quiet, busy) == spare, why
+    finally:
+        L.game(False)
+        frame(6000, active=True)        # awake again for the next test
+        L.unregister()
 
 
 def test_the_station_stays_awake_for_a_computer_signed_in_over_ssh():

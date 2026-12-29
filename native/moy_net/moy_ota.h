@@ -176,13 +176,13 @@ int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
 #define MOY_HTTPC_HEAD_MAX 16384    // GitHub's redirect head measured 5147 bytes
 #define MOY_HTTPC_IO_MS 15000       // a connect, or a read that has no byte this long
 // The VM's two clients, one the http device API's worker holds
-// (MOY_HTTPC_WORKER, native/moy_net/moy_fetch.h) and one the media service's
-// task holds (MOY_HTTPC_MEDIA, native/moy_media/moy_media.h), which the VM's
-// stop leaves.
-#define MOY_HTTPC_SLOTS 4
+// (MOY_HTTPC_WORKER, native/moy_net/moy_fetch.h) and the media service's two,
+// its list's and an announcement's (MOY_HTTPC_MEDIA, native/moy_media/moy_media.h),
+// which the VM's stop leaves.
+#define MOY_HTTPC_SLOTS 5
 #define MOY_HTTPC_SIGNED 0x01       // the payload is signed: TLS checks no certificate
 #define MOY_HTTPC_WORKER 0x02       // the worker's slot
-#define MOY_HTTPC_MEDIA 0x04        // the media service's slot
+#define MOY_HTTPC_MEDIA 0x04        // the media service's two slots
 #define MOY_HTTPC_ICY 0x08          // ask for ICY metadata (Icy-MetaData: 1)
 #define MOY_HTTPC_ETLS 93           // https this build cannot verify: EPROTONOSUPPORT
 #define MOY_HTTPC_ECERT 129         // a certificate that does not verify: EKEYREJECTED
@@ -306,6 +306,10 @@ uint32_t moy_httpc_pool_count(void);
 #define MOY_CONN_TLS 1
 #define MOY_CONN_TLS_SIGNED 2
 int moy_conn_open(const char *host, uint16_t port, int tls, void **conn);
+// From here on this task's connects, handshakes and reads end with ETIMEDOUT
+// once `*unwanted` is not 0; NULL: they wait their own time. A name's lookup
+// is one call of the system's and is not cut short.
+void moy_conn_until(const volatile int *unwanted);
 // 1 where MOY_CONN_TLS verifies (the build carries a CA bundle), else 0.
 int moy_conn_verifies(void);
 // >0 bytes, 0 at the end, -errno (ETIMEDOUT after MOY_HTTPC_IO_MS of nothing).
@@ -364,6 +368,7 @@ typedef struct {
 } moy_ota_state_t;
 
 void moy_ota_state(moy_ota_state_t *out);
+int moy_ota_busy(void);                 // an update under way: neither idle nor failed
 const char *moy_ota_error(void);
 // The client table (moy_httpc_init) and the updater's state, each kept once
 // made, made now: the station's first start calls it, so neither is made at

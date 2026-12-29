@@ -11,7 +11,8 @@ import time
 import pytest
 
 import glass
-from glass.test_services import a_service_that_faults_the_board_is_turned_off
+from glass.test_services import (a_service_that_faults_the_board_is_turned_off,
+                                 the_console_starts_in_the_app_picked)
 
 
 C3 = "__import__('moy_cores3')"
@@ -216,3 +217,7 @@ def test_the_led_bar_takes_a_frame_and_goes_dark(board):
 @pytest.mark.crashes_the_console
 def test_a_service_that_faults_the_board_is_turned_off(board, tmp_path):
     a_service_that_faults_the_board_is_turned_off(board, tmp_path)
+
+
+def test_the_console_starts_in_the_app_picked(board, tmp_path):
+    the_console_starts_in_the_app_picked(board, tmp_path)

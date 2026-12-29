@@ -219,6 +219,34 @@ def test_a_cart_for_a_larger_screen_goes_back_and_is_said(played):
     assert "me.other" not in ws.look.wallpaper_options()
 
 
+@pytest.mark.parametrize("small", [True, False])
+def test_a_wallpaper_that_is_the_saver_here_goes_back_in_silence(played, small):
+    """Made on a console of the other size: the desk's where that is large
+    enough, the screensaver where the cart has one for it."""
+    from runtime import idle_ladder
+    ws = played
+    cv = ws.sys_canvas
+    other = Path(ws.carts_root) / "me.other.moy"
+    other.mkdir()
+    (other / "main.py").write_text("y = 1")
+    (other / "manifest.json").write_text(json.dumps({"title": "Big Sky", "main": "main.py", "moybyte": {
+        "type": "wallpaper", "screen": [4000, 3000] if small else [cv.w, cv.h],
+        "saver": {("%dx%d" % (cv.w, cv.h)) if small else "1x1": "small"}}}))
+    _press(ws, "now")
+    _until(ws, "ask")
+    _press(ws, "everything")
+    _until(ws, "list")
+    (other / "main.py").write_text("y = 2")
+    _open_first(ws)
+    _until(ws, "found")
+    assert "Big Sky" not in _s(ws, "l3")
+    _press(ws, "all_of_it")
+    _until(ws, "list")
+    assert _s(ws, "said") == "Restored." and _main(ws, "me.other.moy") == "y = 1"
+    assert ("me.other" in ws.look.wallpaper_options()) is not small
+    assert [c["id"] for c, _n in idle_ladder.savers(ws)] == (["me.other"] if small and not ws.wm.has_desk else [])
+
+
 def test_the_picked_games_alone(played):
     ws = played
     _open_first(ws)

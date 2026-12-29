@@ -339,7 +339,7 @@ def test_a_service_that_tells_news_is_said_to_be_deaf_meanwhile(able, monkeypatc
     from runtime import devices, scheduler
     may = {7: ("notifications", "prefs"), 8: ("http", "prefs")}
     for pid in may:
-        monkeypatch.setitem(scheduler.SCHED.procs, pid, types.SimpleNamespace(pid=pid, state=None))
+        monkeypatch.setitem(scheduler.SCHED.procs, pid, types.SimpleNamespace(pid=pid, state=None, kind="", name=""))
     monkeypatch.setattr(devices, "grants", may.get)
     ws, cart, opened = Asked(told=True), cart_of(), []
     assert not game_boot.asks_first(ws, cart, print, cart), "achievements come from the game, and one that is silent tells none"

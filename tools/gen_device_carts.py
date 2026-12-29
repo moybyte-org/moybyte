@@ -423,12 +423,17 @@ def build_carts(system_carts_dir, fixtures=False, lua_key=None):
             cart["achievements"] = vendor(man)["achievements"]
         if vendor(man).get("glass") is True:   # a per-glass wallpaper
             cart["glass"] = True
+        for word in ("animates", "front"):      # drawn every frame; can be the front page
+            if vendor(man).get(word) is True:
+                cart[word] = True
         if vendor(man).get("read_only") is True:   # the Editor opens it read-only
             cart["read_only"] = True
         if "pictures" in vendor(man):           # a picture wallpaper
             cart["pictures"] = vendor(man)["pictures"]
         if "screen" in vendor(man):             # the least screen it is for
             cart["screen"] = vendor(man)["screen"]
+        if "saver" in vendor(man):              # its pictures as a small screen's screensaver
+            cart["saver"] = vendor(man)["saver"]
         if "editor" in vendor(man):             # the editor it opens in ("junior")
             cart["editor"] = vendor(man)["editor"]
         if "junior" in vendor(man):             # Editor Junior's hero and challenges

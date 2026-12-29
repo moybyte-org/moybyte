@@ -376,6 +376,7 @@ def _cart(tmp_path, files, api=None):
     ({"main.lua": "ui.label('Rain', { tone = '{dark?pale:}' })\n"}, 30),
     ({"main.lua": "ui.label('A pale moon', { tone = 'dim' })\n"}, 1),
     ({"main.lua": "moybyte.sign_in('home', a)\nmoybyte.http.request(a)\n"}, 30),
+    ({"main.lua": "moybyte.media.announce('bell.mp3', 80)\n"}, 30),
     ({"main.lua": "ui.action('right', 'House', go, {keys={'role:swipe_left'}})\n"}, 29),
     ({"src/main.c": "void init(void) { moy_http_request(u, \"GET\", \"\", 0, 0, 9); }\n"}, 29),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),

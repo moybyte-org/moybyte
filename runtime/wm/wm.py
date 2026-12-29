@@ -502,6 +502,8 @@ class FullscreenStackWM:
             sig |= 32768                # the remote mark, where no bar shows its item
         if ws.osk.shown:
             sig |= 16384                # the on-screen keyboard
+        if ws.hidden_bar.up:
+            sig |= 65536                # the hidden bar, laid over its page
         # The banners up for a span of the clock: the unlock's is a flat
         # kernel deadline the unlock pushes at event time (#209 landing B) --
         # a plain int read, no call into ach from the hot path.
@@ -546,6 +548,8 @@ class FullscreenStackWM:
         the caller may extend. The GAME-domain perf HUD (bit 2) is per-tier."""
         ws = self.ws
         overlays = []
+        if sig & 65536:                 # beneath its own menus and every notice
+            overlays.append(ws.hidden_bar_layer)
         if sig & (32 | 512) == 32:
             overlays.append(ws.toast_layer)
         if sig & 64:

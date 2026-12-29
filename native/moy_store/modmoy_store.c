@@ -133,6 +133,7 @@ void *moy_store_alloc(size_t n) {
 #endif
 
 void moy_store_tick(void) {
+    moy_store_used();
     #if MOY_ON_BOARD
     if (!moy_store_on_vm()) {
         return;
@@ -227,6 +228,7 @@ extern const mp_obj_type_t mp_type_vfs_lfs2;
 #include "moy_vol.h"
 #pragma weak moy_kvfs_lfs
 #pragma weak moy_kvol_state
+#pragma weak moy_kvol_ready
 
 // The card's FATFS while it is mounted over its native driver, or NULL
 // (moy_card.c); a task other than the VM's never reaches any other FAT.
@@ -887,6 +889,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_wasi, mp_obj_new_bool(e->wasi));
     put(d, MP_QSTR_pictures, json_or(e->pictures, mp_const_none));
     put(d, MP_QSTR_screen, json_or(e->screen, mp_const_none));
+    put(d, MP_QSTR_saver, json_or(e->saver, mp_const_none));
     put(d, MP_QSTR_native, json_or(e->native, mp_const_none));
     put_run(d, e);
     put(d, MP_QSTR_palette, json_or(e->palette, mp_const_none));
@@ -922,6 +925,9 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_tags, tg);
     if (e->animates) {
         put(d, MP_QSTR_animates, mp_const_true);
+    }
+    if (e->front) {
+        put(d, MP_QSTR_front, mp_const_true);
     }
     if (e->read_only) {
         put(d, MP_QSTR_read_only, mp_const_true);
@@ -2513,6 +2519,25 @@ static mp_obj_t mod_kvol_load(size_t n_args, const mp_obj_t *args) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_kvol_load_obj, 1, 2, mod_kvol_load);
+
+// kvol_ahead() -> one more block erased ahead, or False with none to erase.
+static mp_obj_t mod_kvol_ahead(void) {
+    return mp_obj_new_bool(moy_kvol_ahead());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kvol_ahead_obj, mod_kvol_ahead);
+
+// kvol_erases() -> littlefs's blocks erased on the medium so far.
+uint32_t moy_kvol_ram_erases(void);
+static mp_obj_t mod_kvol_erases(void) {
+    return mp_obj_new_int_from_uint(moy_kvol_ram_erases());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kvol_erases_obj, mod_kvol_erases);
+
+// quiet_ms() -> how long no task but the saver has read or written a store.
+static mp_obj_t mod_quiet_ms(void) {
+    return mp_obj_new_int_from_uint(moy_store_quiet_ms());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_quiet_ms_obj, mod_quiet_ms);
 #define MOY_STORE_KVOL_RAM 1
 #endif
 #endif
@@ -2532,8 +2557,15 @@ static mp_obj_t mod_kvol(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kvol_obj, mod_kvol);
 
+// kvol_ready() -> the internal volume's blocks that stand erased for the next save.
+static mp_obj_t mod_kvol_ready(void) {
+    return MP_OBJ_NEW_SMALL_INT(moy_kvol_ready != NULL ? moy_kvol_ready() : 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kvol_ready_obj, mod_kvol_ready);
+
 static const mp_rom_map_elem_t moy_store_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_kvol), MP_ROM_PTR(&mod_kvol_obj)},
+    {MP_ROM_QSTR(MP_QSTR_kvol_ready), MP_ROM_PTR(&mod_kvol_ready_obj)},
     #if defined(MOY_STORE_KVFS)
     {MP_ROM_QSTR(MP_QSTR_KVfs), MP_ROM_PTR(&moy_kvfs_type)},
     #endif
@@ -2541,6 +2573,9 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_kvol_image), MP_ROM_PTR(&mod_kvol_image_obj)},
     {MP_ROM_QSTR(MP_QSTR_kvol_load), MP_ROM_PTR(&mod_kvol_load_obj)},
     {MP_ROM_QSTR(MP_QSTR_kvol_cut), MP_ROM_PTR(&mod_kvol_cut_obj)},
+    {MP_ROM_QSTR(MP_QSTR_kvol_ahead), MP_ROM_PTR(&mod_kvol_ahead_obj)},
+    {MP_ROM_QSTR(MP_QSTR_kvol_erases), MP_ROM_PTR(&mod_kvol_erases_obj)},
+    {MP_ROM_QSTR(MP_QSTR_quiet_ms), MP_ROM_PTR(&mod_quiet_ms_obj)},
     #endif
     #if MICROPY_VFS_FAT
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&moy_store_card_obj) },

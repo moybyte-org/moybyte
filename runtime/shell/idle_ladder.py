@@ -14,12 +14,17 @@ console can do:
               (DIM on a binary backlight) has no row. Settings' Brightness
               is the light the ladder's full rung means (`moy_loop.light_top`),
               applied at boot and on a change.
-  Saver       what the screen shows on the SAVER rung: a cover cycle where
-              the console is fullscreen (the S3s), the desk's wallpaper cart
-              where there is a desk (the P4s). Never over a running cart:
-              the game keeps the glass, and the ladder still dims and blanks.
+  Saver       what the screen shows on the SAVER rung: where the console is
+              fullscreen (the S3s) a saver cart's moving picture under a large
+              clock (`Moving`), or a cover cycle without one; the desk's
+              wallpaper cart where there is a desk (the P4s). Never over a
+              running cart: the game keeps the glass, and the ladder still
+              dims and blanks.
 """
 
+from array import array
+
+import moy_mem as _mem
 import ui_draw as _ui_draw
 from chrome import _ticks_ms, _ticks_diff
 from settings_model import level as _settings_level
@@ -175,6 +180,7 @@ class Saver:
     def __init__(self, ws):
         self.ws = ws
         self.wallpaper = bool(getattr(ws.wm, "has_desk", False))
+        self.moving = None if self.wallpaper else Moving.open(ws)
         self._i = -1
         self._next = None
         self._cart = None               # the cart whose cover shows
@@ -185,6 +191,8 @@ class Saver:
         if self.wallpaper:
             ws.wallpaper.draw(dt)       # the desk's wallpaper cart, the whole glass
             return True
+        if self.moving is not None:
+            return self.moving.frame()
         now = _ticks_ms()
         if self._next is not None and _ticks_diff(self._next, now) > 0:
             return False
@@ -196,6 +204,12 @@ class Saver:
             self._i = (self._i + 1) % len(carts)
             self._cover(cv, carts[self._i])
         return True
+
+    def close(self):
+        """The ladder left the rung: what the saver held is given back."""
+        moving, self.moving = self.moving, None
+        if moving is not None:
+            moving.close()
 
     def _cover(self, cv, cart):
         """The saver in every theme (docs/history/look_2026-10.md step 33): on
@@ -249,3 +263,150 @@ class Saver:
         x += (w - sw) // 2
         cv.blit565(img.pix, img.w, img.h, x, y, s)
         cv.rectb(x - fs, y - fs, sw + 2 * fs, sh + 2 * fs, _FRAME)
+
+
+COVERS = "covers"               # Settings' Screensaver: the games' covers, though a wallpaper's saver is here
+
+
+def saver_picture(value, glass):
+    """The image a wallpaper shows as the screensaver of a screen of `glass`
+    (w, h), its `"moybyte": {"saver": {"WxH": name}}`: the entry of exactly
+    that size, or None."""
+    name = value.get("%dx%d" % glass) if type(value) is dict else None
+    return name if type(name) is str and name and "/" not in name else None
+
+
+def savers(ws):
+    """[(cart, its picture's name)]: the wallpapers with a picture for this
+    glass as its screensaver. None on a desk, whose saver is its wallpaper."""
+    cv = ws.sys_canvas
+    out = []
+    if not getattr(ws.wm, "has_desk", False):
+        for cart in ws.carts.all:
+            if cart.get("type") == "wallpaper":
+                name = saver_picture(cart.get("saver"), (cv.w, cv.h))
+                if name is not None:
+                    out.append((cart, name))
+    return out
+
+
+def saver_now(ws):
+    """The one of `savers` chosen in Settings or by "Use"; None: the games'
+    covers."""
+    pick = ws.system.get("saver")
+    if pick and pick != COVERS:
+        for s in savers(ws):
+            if s[0].get("id") == pick:
+                return s
+    return None
+
+
+def choose_saver(ws, pick):
+    """Saver `pick` (a cart's id, or COVERS) from now on; it comes where it
+    never did: after a minute, or 30 seconds where the screen is dark by then."""
+    ws.system.set("saver", pick)
+    ladder = ws.idle_ladder
+    if not ladder.value("idle_saver"):
+        ladder.set("idle_saver", 30 if 0 < ladder.value("idle_blank") <= 60 else 60)
+
+
+class Moving:
+    """A wallpaper's picture for this glass as its screensaver (`savers`), with
+    its colours moving as the cart's living.json says (runtime/system/living.py)
+    and the hour on it. The picture leaves the glass's top left to the clock."""
+
+    PERIOD_MS = 125
+    TOP = 56                        # the rows of 240 the clock stands in
+    FACE = 5                        # Inter's book weight (native/moy_gfx/moy_path.h)
+
+    @classmethod
+    def open(cls, ws):
+        """The chosen saver's (`saver_now`), or None: with none, and
+        where its picture doesn't read or fit."""
+        got = saver_now(ws)
+        if got is None:
+            return None
+        m = cls(ws, ws.sys_canvas)
+        try:
+            if m._read(*got):
+                return m
+        except Exception as exc:  # noqa: BLE001 -- the covers show instead
+            print("Moybyte saver:", exc)
+        m.close()
+        return None
+
+    def __init__(self, ws, cv):
+        self.ws = ws
+        self.cv = cv
+        self.living = self.pix = self._at = None
+        self._whole = array("h", (0, 0, 0, cv.w, cv.h))
+        self._under = None              # the block under the clock's rows, where those stand still
+        self._shown = None              # the hour and its text the whole glass was laid for
+        self._owed = 0                  # the buffers that don't have them yet
+
+    def _read(self, cart, name):
+        import living
+        ws, cv = self.ws, self.cv
+        folder = cart.get("path")
+
+        def read():
+            with open(folder + "/" + living.FILE) as f:
+                text = f.read()
+            self.living = living.Living(living.read_living(text), cart.get("cfg") or {})
+            self.pix = _mem.buf(cv.w * cv.h)
+            with open(folder + "/images/" + name + ".moyimg", "rb") as f:
+                if ws.carts_store.cover_image(f, self.pix, cv.w, cv.h, cv.w, cv.h) is None:
+                    return False
+            self.living.make(cv._gfx)       # colours the C refuses: here, not in a frame
+            top = cv.h * self.TOP // 240
+            used = set(bytes(memoryview(self.pix)[:top * cv.w]))
+            if not any([at <= c < at + count for _n, at, count, _r, _b, _s, _by in self.living.data["moves"]
+                        for c in used]):
+                self._under = array("h", (0, 0, top, cv.w, cv.h - top))
+            return True
+
+        return ws.store.call(read) if ws.store is not None else read()
+
+    def close(self):
+        pix, self.pix = self.pix, None
+        self.living = None
+        if pix is not None:
+            _mem.free(pix)
+
+    def frame(self):
+        """The next picture, where its time has come: True when it drew."""
+        now = _ticks_ms()
+        was = self._at
+        if was is not None and _ticks_diff(now, was) < self.PERIOD_MS:
+            return False
+        self._at = now
+        cv, lv = self.cv, self.living
+        hm = self.ws.bar_layer.clock_hm()
+        lv.advance(0.0 if was is None else min(1.0, _ticks_diff(now, was) / 1000),
+                   None if hm is None else hm[0] + hm[1] / 60)
+        lv.make(cv._gfx)
+        text = "" if hm is None else self.ws.bar_layer.clock_text()
+        if self._under is None or self._shown != (lv.hour, text):
+            self._shown = (lv.hour, text)
+            self._owed = cv.RETAINED_FRAMES
+        if not self._owed:
+            cv.strokes(self.pix, lv.words, self._under, 1, None, None)
+            return True
+        self._owed -= 1
+        cv.strokes(self.pix, lv.words, self._whole, 1, None, None)
+        if text:
+            self._clock(cv, text)
+        return True
+
+    def _clock(self, cv, text):
+        """The hour in the picture's own measure (240 high), white over a
+        shade of the sky's darkest colour."""
+        c = self.living.words[0]
+        dark = c >> 8 & 0xF800 | c >> 5 & 0x07E0 | c >> 3 & 0x001F
+        if cv.swapped565:
+            dark = dark >> 8 | (dark & 255) << 8
+        k = 64 * cv.h // 240
+        x, y, em = 16 * k, 48 * k, 50 * k
+        cv.face_text(self.FACE, em, x + k // 2, y + k, text, 0, dark)
+        cv.face_text(self.FACE, em, x + k, y + 2 * k, text, 0, dark)
+        cv.face_text(self.FACE, em, x, y, text, 0, 0xFFFF)

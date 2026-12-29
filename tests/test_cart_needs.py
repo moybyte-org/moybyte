@@ -330,16 +330,31 @@ def test_two_paddles_follows_a_finger_on_each_half(tmp_path):
 P4S = ((1024, 600), (600, 1024), (800, 1280), (1280, 800))      # p4, guition_p4, elecrow_p4, either way up
 SMALL = ((480, 320), (320, 480), (320, 240), (800, 480), None)
 FOR_LARGE = "Needs a screen of 1024 x 600 or larger"
+SAVER = {"320x240": "gorge_saver"}
 LARGE = ("emerald_gorge", "firefly_meadow", "harbour_town", "the_hour_town")
 
 
 def test_the_least_screen_holds_either_way_up():
-    why = moy_store_base.screen_why
+    def why(screen, glass, saver=None):
+        return moy_store_base.screen_why({"screen": screen, "saver": saver}, glass)
     assert [why([1024, 600], g) for g in P4S] == [None] * 4
     assert [why([600, 1024], g) for g in P4S] == [None] * 4
     assert [why([1024, 600], g) for g in SMALL] == [FOR_LARGE] * len(SMALL)
     for none in (None, [], [1024], "1024x600", [1024, "600"], [0, 600], [True, 600]):
         assert why(none, (320, 240)) is None, none
+
+
+def test_a_saver_makes_a_wallpaper_one_for_the_screen_it_names_and_no_other():
+    def why(screen, glass, saver=None):
+        return moy_store_base.screen_why({"screen": screen, "saver": saver}, glass)
+    assert why([1024, 600], (320, 240), SAVER) is None and why([1024, 600], [320, 240], SAVER) is None
+    assert [why([1024, 600], g, SAVER) for g in ((240, 320), (480, 320), (800, 480), None)] == [FOR_LARGE] * 4
+    assert why([1024, 600], (1024, 600), SAVER) is None
+    both = {"screen": [1024, 600], "saver": SAVER}
+    assert moy_store_base.screen_why(both, (320, 240), True) == FOR_LARGE, "nothing for its desk"
+    assert moy_store_base.screen_why(dict(both, type="game"), (320, 240)) == FOR_LARGE
+    for none in (None, {}, [320, 240], {"320x240": ""}, "320x240"):
+        assert why([1024, 600], (320, 240), none) == FOR_LARGE, none
 
 
 def test_the_index_says_which_screen_the_moving_wallpapers_are_for(tmp_path):
@@ -351,8 +366,10 @@ def test_the_index_says_which_screen_the_moving_wallpapers_are_for(tmp_path):
     for name in LARGE:
         e = web_pack.seed_entry(str(ROOT / "system_carts" / ("moybyte.%s.moy" % name)), str(tmp_path))
         assert e["moybyte"]["screen"] == [1024, 600] and e["moybyte"]["api"] == 30, name
+        saver = {"saver": SAVER} if name == "emerald_gorge" else {}
         assert ci.small_why(e, (320, 480)) == FOR_LARGE and ci.small_why(e, (800, 1280)) is None
-        assert ci.listing(e)["moybyte"] == {"api": 30, "screen": [1024, 600]}, "the page's list says so too"
+        assert ci.small_why(e, (320, 240)) == (None if saver else FOR_LARGE)
+        assert ci.listing(e)["moybyte"] == dict({"api": 30, "screen": [1024, 600]}, **saver), "the page's list says so too"
 
 
 def test_an_install_from_anywhere_is_refused_in_words(tmp_path):
@@ -367,6 +384,14 @@ def test_an_install_from_anywhere_is_refused_in_words(tmp_path):
         pkg.manifest_check(small, man, "a.big.moy", ())
     assert said.value.text == FOR_LARGE + "."
     pkg.manifest_check(large, man, "a.big.moy", ())
+    for d in (e, man):
+        d["moybyte"] = {"screen": [1024, 600], "type": "wallpaper", "saver": SAVER}
+    for inst in (small, large):
+        assert pkg.blocker(inst, e, None, None, True) is None
+        pkg.manifest_check(inst, man, "a.big.moy", ())
+    man["moybyte"]["type"] = "game"             # a game plays on its own screen or not at all
+    with pytest.raises(ci.InstallError):
+        pkg.manifest_check(small, man, "a.big.moy", ())
 
 
 def _large(root, title="Big Sky", type="wallpaper"):

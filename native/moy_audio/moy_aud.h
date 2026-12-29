@@ -258,6 +258,7 @@ void moy_aud_unlock(void);
 uint64_t moy_aud_now_us(void);
 int moy_aud_out_plays(void);    // the feeder runs, its speaker set up
 void moy_aud_out_shallow(int on);
+int moy_aud_out_is_shallow(void);   // a program's own stream plays, from a ring of some 23 ms
 // The microphone's receive half where it shares the speaker's I2S (a P4's
 // ES7210, moy_mic.h): enabled while the mic is held, its DMA ring held no
 // longer, read by its task. -1 where this build has none.

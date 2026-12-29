@@ -443,8 +443,9 @@ def seed_entry(src, folder, core=(), modules=None):
     for key in LISTING:
         if man.get(key):
             entry[key] = man[key]
-    if "screen" in vendor(man):             # ...and leaves out what is not for its screen
-        entry["moybyte"]["screen"] = vendor(man)["screen"]
+    for k in ("screen", "saver"):           # ...and leaves out what is not for its screen
+        if k in vendor(man):
+            entry["moybyte"][k] = vendor(man)[k]
     if isinstance(man.get("needs"), dict):
         entry["needs"] = man["needs"]       # Get Carts decides without the cart (needs_why)
     cover = files.get("cover.png")

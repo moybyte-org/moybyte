@@ -684,6 +684,7 @@ are lost.
 | call | does |
 |---|---|
 | `play(src, allow=None, label=None, then=())` | plays a file or a playlist, under `media:url` and `http` a URL, in place of what plays; Python's `label` is your own name for it, `then` the files that follow a file |
+| `announce(src, volume=None)` | a file or a URL sounds once over what plays, a doorbell or a voice: a game's sound goes down under it and comes back, the music goes on where it was, and a pause is kept. What plays goes on until a URL's first sound is here; after 5 seconds without one it is given up, and `now()`'s `say_err` says why (110 no answer, 101 no network, 22 a playlist); at the music's level, or your own `volume`, 0 to 100. A console turned down to 0 stays silent. Level 30 |
 | `pause()`, `resume()`, `stop()`, `next()`, `prev()` | `next` and `prev` answer `False` at the list's end |
 | `seek(seconds)`, `volume(v=None)` | a place in the file; the level, 0 to 100 |
 | `now()`†, `last()`† | what plays, a dict (`state`, `paused`, `title`, `artist`, `station`, `at`, `len`, `entry`, `entries`, ...), and how the last run ended |

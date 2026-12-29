@@ -104,6 +104,9 @@ int moy_save_failed(const char *path);
 // Whether a save of `path` (a cart: of any file of its steps; NULL: any) is queued or being written.
 int moy_save_busy(const char *path);
 void moy_save_wait(const char *path);
+// THE LAST JOB (moy_save.c): the internal volume's blocks erased ahead, where
+// it wants some; the loop asks at a moment to spare (moy_loop_spare).
+void moy_save_ahead(void);
 void moy_save_stats(moy_save_stats_t *out, int reset);
 
 #endif // MOY_SAVE_H

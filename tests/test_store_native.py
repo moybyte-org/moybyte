@@ -139,10 +139,10 @@ _KEYS = ("title", "author", "type", "runtime", "main", "format", "version",
          "memory", "writable", "graduated", "fps", "palette", "extensions",
          "icon", "edit", "permissions", "required", "input", "canvas", "assets", "id",
          "config", "sources", "description", "genre", "tags", "glass", "pictures",
-         "audio_ring", "handles", "animates", "api")
+         "audio_ring", "handles", "animates", "front", "api", "screen", "saver")
 _VENDOR = ("type", "graduated", "edit", "permissions", "required", "handles", "assets", "config",
-           "glass", "animates",
-           "pictures", "audio_ring", "api")
+           "glass", "animates", "front",
+           "pictures", "audio_ring", "api", "screen", "saver")
 
 
 _LISTING = json.load(open(os.path.join(ROOT, "tests", "listing_vectors",
@@ -204,7 +204,11 @@ def _manifest(rng):
         if key == "pictures" and rng.random() < 0.7:
             man[key] = rng.choice([{"320x240": "wall"}, {"1024x600": "sky", "320x240": "wall"},
                                    {}, "wall", [["320x240", "wall"]]])
-        if key in ("glass", "animates") and rng.random() < 0.7:
+        if key == "screen" and rng.random() < 0.7:
+            man[key] = rng.choice([[1024, 600], [], "1024x600", None])
+        if key == "saver" and rng.random() < 0.7:
+            man[key] = rng.choice([{"320x240": "wall"}, {}, "wall", None])
+        if key in ("glass", "animates", "front") and rng.random() < 0.7:
             man[key] = rng.choice([True, False, "true", 1])
         if key == "id" and rng.random() < 0.6:
             man[key] = rng.choice(["kenny.star", "local.a_1", "moybyte.x", "Kenny.star",
@@ -592,7 +596,7 @@ def test_the_native_seed_carries_a_picture_carts_pictures(tmp_path):
         "format": "moybyte-cart-v1", "title": "Pics", "id": "moybyte.pics",
         "runtime": "python", "main": "main.py", "version": 1,
         "moybyte": {"type": "wallpaper", "system": True, "order": 1, "edit": [],
-                    "pictures": pictures}}))
+                    "pictures": pictures, "screen": [1024, 600], "saver": {"320x240": "small"}}}))
     (src / "main.py").write_text("def _draw():\n    cls(1)\n")
     for name in pictures.values():
         (src / "images" / (name + ".moyimg")).write_text(
@@ -610,6 +614,7 @@ def test_the_native_seed_carries_a_picture_carts_pictures(tmp_path):
     assert a == b
     man = json.loads(a[os.path.join("moybyte.pics.moy", "manifest.json")])
     assert man["moybyte"]["pictures"] == pictures
+    assert man["moybyte"]["screen"] == [1024, 600] and man["moybyte"]["saver"] == {"320x240": "small"}
 
 
 def test_the_native_seed_carries_an_apps_service_entry(tmp_path):

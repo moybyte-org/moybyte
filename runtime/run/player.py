@@ -2951,7 +2951,7 @@ class Player(PlayerDiag):
         # (Part 4: its context-X / wifi / ≡), through a thin ws helper so this file never
         # reaches the bar surface directly.
         if self._tool and self.cart_error is None:
-            if not (self.run.app_window_canvas or self.run.barless) and ws.tool_bar_tap(px, py, sx, sy):   # ‹ exits
+            if not (self.run.app_window_canvas or self.run.barless or self.run.whole) and ws.tool_bar_tap(px, py, sx, sy):   # ‹ exits
                 # The bar consumed the tap -> clear the published game pointer's tap so the
                 # tool doesn't ALSO act on it this frame (mirrors the overlay-suppress rule).
                 gp = ws.input.game_pointer

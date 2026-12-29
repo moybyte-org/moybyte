@@ -193,6 +193,11 @@ class SettingsToggles:
         of its own (runtime/run/game_boot.py)."""
         self._set_toggle("own_start", bool(on), persist)
 
+    def set_front_bar(self, on, persist=True):
+        """Settings -> Hide the top bar: over an app that is a front page
+        (runtime/shell/hidden_bar.py)."""
+        self._set_toggle("front_bar", bool(on), persist)
+
     def set_pad_top(self, on, persist=True):
         """Settings -> Touch controls: the stick on top of the game, or
         beside it (touch_pad.py). A start's apply with nothing stored takes

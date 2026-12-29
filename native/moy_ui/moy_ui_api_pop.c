@@ -1226,10 +1226,15 @@ const char *moy_ui_api_page_title(const moy_ui_ctx_t *c) {
     return c->page_title;
 }
 
-void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on) {
+void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on, int over) {
     if (!moy_ui_api_peek(c)) {
         c->barless = !on;
+        c->page_over = over != 0;
     }
+}
+
+int moy_ui_api_page_over(const moy_ui_ctx_t *c) {
+    return c->page_over;
 }
 
 int moy_ui_api_page_barless(const moy_ui_ctx_t *c) {

@@ -673,8 +673,9 @@ class Screens:
     def _on_bar(self, x, y):
         """Whether (x, y) is on the top bar of the screen that shows: a bar
         a theme places along the glass's top, or a full-screen window's row;
-        never on a game playing full screen."""
-        if self.count() < 2:
+        never on a game playing full screen, nor while the bar is hidden
+        (hidden_bar.py): the page's own swipes go to its top."""
+        if self.count() < 2 or self.ws.hidden_bar.covers():
             return False
         band = self.ws.wm.bar_band()
         return band is not None and band[0] <= x < band[0] + band[2] and band[1] <= y < band[1] + band[3]

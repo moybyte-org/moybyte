@@ -92,6 +92,7 @@ class Everyone:
     new_kind = None             # what the "+ New" card makes (`NEW_ROWS`' kinds); None: it asks
     lesson = None               # the app that opens on Start here
     deletes_built_ins = True    # an optional one, which Get Carts brings back
+    front_page = True           # a start can open an app (`Settings, Start in`)
     restores = True             # it asks about a backup to take back, and says one stopped midway
 
 
@@ -107,6 +108,7 @@ class Kids(Everyone):
     new_kind = "junior"
     lesson = "handbook"
     deletes_built_ins = False
+    front_page = False
     restores = False
 
 
@@ -620,6 +622,11 @@ class Home:
         opened over it. Never the desk, nor its Projects window."""
         return self.ws.wm.top_is("launcher")
 
+    def bare(self):
+        """Whether nothing is opened over this mode's root: the home's in
+        console mode, the desk's in desktop mode (`wm.root_kind`)."""
+        return self.ws.wm.top_is(self.ws.wm.root_kind())
+
     def land(self):
         """The route at this mode's root, everything above it gone: the home
         in console mode, the desk in desktop mode (`wm.root_kind`)."""
@@ -820,7 +827,7 @@ class Home:
         (moy_store_base.needs_why); None when it can. A tap still opens it,
         onto that refusal (`Player.start`)."""
         cv = self.ws.sys_canvas
-        return _needs_why(cart, _touches(self.ws)) or _screen_why(cart.get("screen"), (cv.w, cv.h))
+        return _needs_why(cart, _touches(self.ws)) or _screen_why(cart, (cv.w, cv.h))
 
     def set_home_arrangement(self, arrangement):
         """Show the home as `arrangement` -- "carousel", "grid" or "icons",

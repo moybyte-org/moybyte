@@ -907,7 +907,7 @@ seed Seed One=5.1/2 Seed Two=6.1/1
 seed warm Seed One=5.1/2 Seed Two=6.1/1
 seed bump Seed One=5.1/3 Seed Two=6.1/1
 load Seed One 3 [('speed', 9)] 1024 True [] [] None {}
-loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'buttons', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'mpy', 'mpy_flags', 'mpy_layout', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
+loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'buttons', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'mpy', 'mpy_flags', 'mpy_layout', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'saver', 'scene_names', 'scenes', 'screen', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
 publish True
 recover True True
 journal 1 None False False
@@ -2309,7 +2309,7 @@ def roles_trace(ws):
         FRONT.run_due()
         return ws.wm.top_kind()
     nv = ctx.nav
-    say("nav", nv.is_system_app(cart), cart in nv.projects())
+    say("nav", nv.is_system_app(cart), cart in nv.projects(), nv.in_use(cart))
     say("open_app", nv.open_app("handbook"), nv.open_app("nope"), top())
     ws.home.go_home()
     say("edit", nv.edit(cart, "code"), top())
@@ -2404,6 +2404,7 @@ def roles_trace(ws):
     ws.run_deferred()       # the frame's tail: a board's station takes its lease there
     say("consent", i.consent() is ws.consent)
     say("own", i.own() == ws.cart_own)
+    say("screen", i.screen() == (ws.sys_canvas.w, ws.sys_canvas.h))
     say("board", i.board() is ws.cart_board)
     say("locked", i.locked(), i.unlock("not it"))
     ws.settings_layer.back()                # the panel goes back to where it was
@@ -2596,7 +2597,7 @@ create True None
 carts 1 True
 journal [2,None] [None,'NO CART']
 cart image {} None [None,None] [2,2,b4]
-nav False True
+nav False True None
 open_app True False handbook
 edit True menu
 edit_file True desktop
@@ -2628,6 +2629,7 @@ op 7
 wifi page False None True
 consent True
 own True
+screen True
 board True
 locked False False
 find None local.trace_cart.moy Trace Cart

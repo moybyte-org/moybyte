@@ -398,6 +398,7 @@ DEVICES = {
     'moy_lora_recv': ('lora',),
     'moy_lora_send': ('lora',),
     'moy_lora_uplink': ('lora',),
+    'moy_media_announce': ('media', 'media:url'),
     'moy_media_next': ('media', 'media:url'),
     'moy_media_open': ('media', 'media:url'),
     'moy_media_pause': ('media', 'media:url'),

@@ -11,6 +11,7 @@ against a local server. The
 rows reached from each compiled tier are tests/test_wasm_app.py's,
 tests/test_wasi_services.py's and tests/test_elf_commands.py's."""
 
+import shutil
 import ctypes
 import errno
 import http.server
@@ -1152,6 +1153,12 @@ def test_a_media_handle_plays_a_file_and_reads_what_plays(media):
     assert _kget(pid, h, "paused") == 1 and _kget(pid, h, "volume") == 40
     assert _kset(pid, h, "pause=0") == 0 and _kget(pid, h, "paused") == 0
     assert _kset(pid, h, "skip=next") == H.ABSENT                      # the list's end
+    assert _kset(pid, h, "announce=bell%5f2k5.mp3 volume=20") == 0     # over it, the list as it was
+    assert _kget(pid, h, "mine") == 1 and _kget(pid, h, "volume") == 40 and _ktext(pid, h)[3] == str(TONE)
+    assert _kset(pid, h, "announce=nope.mp3") == H.ABSENT
+    assert _kset(pid, h, "announce=/etc/hostname") == H.DENIED         # not one of its folders
+    assert _kset(pid, h, "announce=http://x/a.mp3") == H.DENIED        # media:url's
+    assert _kset(pid, h, "announce=a%2") == _kset(pid, h, "announce=") == H.BAD
     assert _kread(pid, h, 4) == H.FULL
     for bad in ("volume=101", "pause=2", "skip=up", "stop=0", "warp=1", "volume"):
         assert _kset(pid, h, bad) == H.BAD, bad
@@ -1285,3 +1292,18 @@ def test_a_media_handle_plays_only_from_its_own_folders(media, tmp_path):
     src = str(music / "song.mp3")
     assert _kwrite(pid, h, src.encode()) == len(src)
     assert _kclose(pid, h) == 0
+
+
+
+def test_a_refused_announcement_leaves_the_one_that_sounds(media, tmp_path):
+    from runtime import moy_media
+    shutil.copy(TONE.with_name("bell_2k5.mp3"), tmp_path / "bell.mp3")
+    (tmp_path / "a.m3u").write_text("bell.mp3\n")
+    pid = L.spawn("t.twice")
+    media(pid, ("media",), tmp_path)
+    h = _kopen(pid, "media", "", MEDIA)
+    assert _kset(pid, h, "announce=bell.mp3") == 0
+    moy_media.run()
+    assert _kset(pid, h, "announce=a.m3u") < 0
+    moy_media.run()
+    assert moy_media.status()[0] == moy_media.PLAYING

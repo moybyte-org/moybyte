@@ -2143,6 +2143,11 @@ def page_barless(ctx):
     return _C.api_run_page_barless() if ctx is RUN_UI else _C.api_page_barless(ctx)
 
 
+def page_over(ctx):
+    """Whether that page lies over another of its app's: a way back leads off it."""
+    return _C.api_run_page_over() if ctx is RUN_UI else _C.api_page_over(ctx)
+
+
 # The console's Paste: the key Ctrl+V types (the desk's), and where the text
 # it brings comes from, set by the console: a function answering its
 # clipboard's text as UTF-8 bytes, or None where it holds none.

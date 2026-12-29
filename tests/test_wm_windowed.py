@@ -2041,7 +2041,7 @@ def test_window_chrome_freezes_on_quiet_frames(tmp_path):
     win = ws.wm.windows[ws.wm.z_order[-1]]
     assert ws.wm.chrome_quiet, "the frame never went quiet"
     assert win._chrome_streak >= 2, \
-        "chrome never reached both ping-pong buffers (streak=%s)" % (
+        "chrome never reached both ping-pong buffers (streak=0)" % (
             getattr(win, "_chrome_streak", None),)
 
 
@@ -2803,7 +2803,9 @@ def _desk_with_three(ws, drv):
 
 
 def _content_draws(ws, monkeypatch):
-    """Count each content layer's draws by window kind."""
+    """Count each content layer's draws by window kind, but the ones Settings
+    owes the clock: it reads its values again every second."""
+    monkeypatch.setattr(sys.modules["settings_rows"].RowsPage, "TICK_MS", 1 << 29)
     seen = []
     for kind in ("settings", "handbook"):
         layer = ws.wm.content_for(kind)

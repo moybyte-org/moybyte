@@ -277,7 +277,8 @@ class WindowChrome:
         if win.kind != "desktop":
             return False
         run = self._run_of(win)
-        return self._is_game(win) or (run.barless and run.player.cart_error is None)
+        return (self._is_game(win) or (run.barless and run.player.cart_error is None and not self.ws.hidden_bar.up)
+                or (run.whole and not self.ws.hidden_bar.up))
 
     def _run_of(self, win):
         return self.ws.run if win.proc is None else win.proc.run
@@ -289,7 +290,7 @@ class WindowChrome:
         carries (`_paint_row` into the window's buffer), and nothing over a
         game: play shows no window buttons (owner, 2026-10-31). Frozen on
         quiet frames as a strip is."""
-        if (win.kind != "desktop" and not win.row) or self._is_game(win):
+        if not win.row and (win.kind != "desktop" or self._run_of(win).whole) or self._is_game(win):
             return
         # (a page with the bar off: the row takes its ground, the page's own corner's colour)
         ground = self._run_of(win).canvas.pix(0, 0) if self._barless(win) else None

@@ -32,6 +32,7 @@ int moy_vol_at(const char *path, moy_vol_t *v, const char **rest) {
 }
 
 void moy_store_tick(void) {
+    moy_store_used();
 }
 
 void *moy_store_alloc(size_t n) {

@@ -152,6 +152,20 @@ void mg_stroke(uint16_t *dst, int dw, const uint8_t *pix, const uint32_t words[2
                const moy_table_plane_t *over, const moy_table_plane_t *edge,
                const int16_t s[MOY_TABLE_STROKE]) {
     int x = s[1], y = s[2], w = s[3], h = s[4];
+    if (!(s[0] & (MOY_TABLE_OVER | MOY_TABLE_EDGE)) && w * h >= 1024) {
+        uint16_t wire[256];             // under no plane a pixel is its colour's word
+        for (int i = 0; i < 256; i++) {
+            wire[i] = moy_gfx_order(word565(words[i]));
+        }
+        for (int j = y; j < y + h; j++) {
+            uint16_t *to = dst + (size_t)j * dw + x;
+            const uint8_t *from = pix + (size_t)j * dw + x;
+            for (int i = 0; i < w; i++) {
+                to[i] = wire[from[i]];
+            }
+        }
+        return;
+    }
     for (int j = y; j < y + h; j++) {
         uint16_t *to = dst + (size_t)j * dw + x;
         const uint8_t *from = pix + (size_t)j * dw + x;
