@@ -195,6 +195,76 @@ def test_a_game_too_big_for_the_console_gets_the_fit_notice(ws, monkeypatch):
     assert p.notice is not None and p.lua is None, p.cart_error
 
 
+def _aside(ws, tmp_path, titles, monkeypatch):
+    """`titles` running, each put aside, and memory for the native game only
+    once every one of them has ended."""
+    for title, kind in titles:
+        d = tmp_path / "carts" / (title.lower() + ".moy")
+        d.mkdir()
+        (d / "manifest.json").write_text(json.dumps({
+            "format": "moy-1", "title": title, "id": "local." + title.lower(), "runtime": "lua",
+            "main": "main.lua", "moybyte": {"type": kind, "api": 30, "front": kind == "app",
+                                            "permissions": ["graphics"]}}))
+        (d / "main.lua").write_text("function _update() end\nfunction _draw() cls(1) end\n")
+    ws.carts.rescan()
+    for title, _kind in titles:
+        ws.home.launch_named(title)
+        _frames(ws, 3)
+        assert ws.procs.minimise(), ws.run.player.cart_error
+        _frames(ws, 2)
+    assert [p.title() for p in ws.procs.list] == [t for t, _k in titles]
+    much = 32 * 1024 * 1024
+    monkeypatch.setattr(ws.runtimes["elf"], "memory",
+                        lambda cart=None: (1024, 1024) if ws.procs.list else (much, much))
+
+
+def test_an_app_put_aside_gives_a_game_its_memory(ws, tmp_path, monkeypatch):
+    """A game that finds no room beside an app nobody sees (Moy Home, a game
+    opened from it) starts once the app has ended, with nothing asked."""
+    _aside(ws, tmp_path, [("Room", "app")], monkeypatch)
+    room = ws.procs.list[0].player
+    ws.home.launch_named("Game Native")
+    _frames(ws, 3)
+    p = ws.run.player
+    assert p.notice is None and p.cart_error is None and p.lua is not None, p.notice
+    assert ws.procs.list == [] and room.lua is None
+    assert not ws.confirm.open
+
+
+@pytest.mark.parametrize("front", [True, False])
+def test_the_front_page_that_gave_its_memory_comes_back_after_the_game(ws, tmp_path, monkeypatch, front):
+    """The app the console starts in shows again once the game it was closed
+    for has ended; another app's place is the shelf."""
+    _aside(ws, tmp_path, [("Room", "app")], monkeypatch)
+    if front:
+        ws.front_page.pick("local.room")
+    ws.home.launch_named("Game Native")
+    _frames(ws, 3)
+    assert ws.run.player.lua is not None and ws.procs.list == []
+    ws.spine.end_run()
+    _frames(ws, 3)
+    assert (ws.cart or {}).get("title") == ("Room" if front else None)
+    assert ws.screen == ("desktop" if front else "launcher")
+    if front:                                   # its own end is the shelf, not itself again
+        ws.spine.end_run()
+        _frames(ws, 3)
+        assert ws.screen == "launcher" and ws.procs.back is None
+
+
+def test_a_game_put_aside_is_asked_about(ws, tmp_path, monkeypatch):
+    """What a game holds is its play, so it ends only on the person's word;
+    the app beside it has gone by then."""
+    _aside(ws, tmp_path, [("Room", "app"), ("Play", "game")], monkeypatch)
+    ws.home.launch_named("Game Native")
+    _frames(ws, 2)
+    assert [p.title() for p in ws.procs.list] == ["Play"]
+    assert ws.confirm.open and ws.confirm.title == "Close Play?", ws.confirm.title
+    assert ws.run.player.lua is None and ws.run.player.notice is None
+    ws.confirm._act()
+    _frames(ws, 3)
+    assert ws.procs.list == [] and ws.run.player.lua is not None, ws.run.player.notice
+
+
 def test_a_module_whose_wasm_is_the_browsers_alone_is_refused_on_another_chip(tmp_path, built):
     """A cart module that names `"wasm": "browser"` (cart_modules.py), run on
     a console whose chip its native modules leave out (here the host, as an

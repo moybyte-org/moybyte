@@ -3292,6 +3292,10 @@ class Workstation:
             self.launch_caller = None
         if self.run.player.declined:
             self.run.player.declined = False      # the shell asked first (ask_stop_music)
+            if self.run.player.aside_holds:
+                self.run.player.aside_holds = False
+                if self.procs.make_room(selected):
+                    self.open(selected, plan, chooser, caller, counted=True)
             return
         self.spine.play(caller or self.launcher_layer)   # activate desktop, record caller
 

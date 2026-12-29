@@ -297,6 +297,7 @@ class Procs:
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
         self.serving = None         # the Proc whose run `ws.run` is, between them
+        self.back = None            # the app a handheld's game ends to (`go_back`), its cart
         self._scr = [None, -1, -1, None]    # the front Run, the set's size, the stack's gen and
                                             # the front's cart (`screen_moved`)
 
@@ -530,6 +531,34 @@ class Procs:
         if not hand and self._detachable():
             self.detach()
         return True
+
+    def make_room(self, cart):
+        """`cart`'s load found no room beside the running set, whose apps and
+        games hold more than admission counts (a Lua app's state, its pages,
+        its pictures). True when a run was closed for it and it is to be
+        opened again: a handheld's oldest app put aside, which nobody sees and
+        whose edits are written. Else what is left, a game or a desk's window,
+        is asked about (`refuse`), and False."""
+        if self.handheld():
+            for p in self.list:
+                if p.app and p.player.flush_editors():
+                    cart = p.run.project.cart
+                    self.close(p)
+                    if self.back is None and cart.get("id") == self.ws.front_page.picked():
+                        self.back = cart
+                    return True
+        self.refuse(cart, [p.key for p in self.list])
+        return False
+
+    def go_back(self, cart):
+        """A handheld's game ended and the home stands: app `cart`, which
+        opened it or is the front page that gave it its memory (`back`), shows
+        again, as it was where it still waits, else opened anew."""
+        p = self.find(cart)
+        if p is not None:
+            self.switch(p)
+        else:
+            self.ws.open(cart, counted=True)
 
     def refuse(self, cart, keys):
         """The admission's refusal: the confirm dialog naming what to close,
