@@ -199,7 +199,8 @@ def left_as_found(request):
     """A check on the console leaves no holder of the radio and no window or
     run that it did not find (`on_glass.left_over`): the suite shares one
     board, and a check that left the browser console holding the radio
-    failed every later check that read it. The check that leaked fails at
+    failed every later check that read it. A request's radio that only rests
+    (`on_glass.radio_rest_end`) is let go here. The check that leaked fails at
     its teardown, naming what it left; the next check is held to what it
     finds. A console that crashed under a check fails that check, whatever it
     asserted: the board starts again and answers the next one. The start probe
@@ -214,6 +215,9 @@ def left_as_found(request):
                      timeout=20) or (None,))[0]
     yield
     after = _found(b)
+    if glass.has("radio_rests") and on_glass.left_over(before["wifi_held"], after["wifi_held"]):
+        on_glass.radio_rest_end(b)
+        after = _found(b)
     crashed = on_glass.crash_left(crash, b.pyval(on_glass.CRASH, timeout=20))
     if crashed and not list(request.node.iter_markers("crashes_the_console")):
         pytest.fail("%s: %s" % (request.node.name, crashed), pytrace=False)

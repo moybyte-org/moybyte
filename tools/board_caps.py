@@ -34,6 +34,8 @@ The names, and where each comes from:
     code_area                     `[store] code_floor_kib`: a new store keeps a code
                                   area (native/moy_store/code_area.md)
     attach_only, resettable       `[serial] attach_only`
+    radio_rests                   `[net] radio_rest_ms`: a request's radio stays
+                                  joined after it (moy_lease.h's THE REST)
     turns                         `[panel] orientations`: Settings turns the screen
     vm_stop, timed_lanes          a lever the board's mpconfigboard.h defines
                                   (DEFINES): the kernel's VM stop for a run
@@ -171,6 +173,8 @@ def caps(board_dir):
         out.add("roster_cut")
     if board_config.code_area(board_dir):
         out.add("code_area")
+    if cfg.get("net", {}).get("radio_rest_ms"):
+        out.add("radio_rests")
     if board_config.orientations(board_dir):
         out.add("turns")
     out.add("attach_only" if cfg.get("serial", {}).get("attach_only") else "resettable")

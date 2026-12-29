@@ -147,6 +147,7 @@ import pytest
 
 import glass
 import glass_leftovers
+import on_glass
 from glass import needs, check
 import board_page
 import web_e2e
@@ -4608,10 +4609,7 @@ def test_the_board_serves_its_web_console(board):
     off again as the console was found."""
     import urllib.request
     _needs_page(board)
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    assert line is not None and "http" in line, line
-    url = line.split()[1]
-    base = url.split("#")[0].split("?")[0]
+    base = _served(board)
     try:
         with urllib.request.urlopen(base, timeout=20) as r:
             body = r.read(4096)
@@ -4679,16 +4677,30 @@ def _skip_served_off(board, why):
     pytest.skip(why)
 
 
+def _web_up(board, face):
+    """The browser console served, and its `url` or `paired_url`: asked for
+    again where a join outlasted the time the console gives one
+    (`on_glass.join_s`), skipped where none came."""
+    line, most = None, on_glass.join_s(board) + 5.0
+    for k in range(on_glass.JOIN_ASKS):
+        if k:
+            _web_off(board)
+        line = board.cmd("web", wait_for="WEB ", timeout=60)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < most:
+            url = board.pyval("ws.webhost.serving and ws.webhost.%s() or ''" % face,
+                              timeout=20) or ""
+            if ("#" if face == "paired_url" else "//") in url and "//0.0.0.0" not in url:
+                print("WEB served %.1f s after ask %d" % (time.monotonic() - t0, k + 1))
+                return url
+            time.sleep(0.5)
+    _skip_served_off(board, "the console did not serve on a network: %r" % line)
+
+
 def _served(board):
     """The browser console served: its address; skipped where the bench has no
     network."""
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    url, end = "", time.monotonic() + 90
-    while time.monotonic() < end and ("//" not in url or "//0.0.0.0" in url):
-        url = board.pyval("ws.webhost.serving and ws.webhost.url() or ''", timeout=20) or ""
-        time.sleep(1)
-    if "//" not in url or "//0.0.0.0" in url:
-        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    url = _web_up(board, "url")
     return url.split("#", 1)[0].rstrip("/")
 
 
@@ -5085,6 +5097,9 @@ COPY_ASKED = ("window.__moyState().then(function (s) { "
               "var p = s.wifi_panel; return !!(p && p.card && p.card[0] == 'remove'); })")
 
 
+NOT_NOW_S = 20.0
+
+
 def _copy_asks(board):
     """Whether the console's page asks about its copy at its next load."""
     return board.pyval("ws.console_offline is not None and ws.console_offline.state()['asks']",
@@ -5098,13 +5113,7 @@ def _paired_page(board, paged, tmp_path):
     page ask about it before anything opens: the answer is Not now, which the
     console keeps, so a test that found `_copy_asks` true ends with
     `_ask_again`."""
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    url, end = "", time.monotonic() + 90
-    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
-        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
-        time.sleep(1)
-    if "#" not in url or "//0.0.0.0" in url:
-        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    url = _web_up(board, "paired_url")
     base, frag = url.split("#", 1)
     paged(base)
     page = Browser(types.SimpleNamespace(url=base.rstrip("/"), password=None), tmp_path / "chrome")
@@ -5119,7 +5128,12 @@ def _paired_page(board, paged, tmp_path):
                               "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
                  + (not_now if asks else []) + list(then), query=query + (frags.pop() if frags else ""),
                  boot_ms=180000, strict=True, quiet=True)
-        assert not asks or not _copy_asks(board), "Not now did not reach the console"
+        t0 = time.monotonic()               # the page's answer is on its way
+        while asks and _copy_asks(board):
+            assert time.monotonic() - t0 < NOT_NOW_S, "Not now did not reach the console"
+            time.sleep(0.2)
+        if asks:
+            print("NOT NOW told in %.1f s" % (time.monotonic() - t0))
     return page, load
 
 
@@ -5132,13 +5146,7 @@ def _ask_again(board):
 
 def _served_link(board):
     """The browser console served, and (its address, its QR's fragment)."""
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    url, end = "", time.monotonic() + 90
-    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
-        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
-        time.sleep(1)
-    if "#" not in url or "//0.0.0.0" in url:
-        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    url = _web_up(board, "paired_url")
     base, frag = url.split("#", 1)
     return base.rstrip("/"), "#" + frag
 
