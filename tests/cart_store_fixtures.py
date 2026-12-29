@@ -137,8 +137,9 @@ class Repo:
             "external": [],
             "build": {"commit": "0" * 40, "keys": {}, "modules": {}, "pins": {}},
         }
-        if moybyte is not None and "api" in moybyte:
-            entry["moybyte"] = {"api": moybyte["api"]}
+        said = {k: moybyte[k] for k in ("api", "screen") if k in moybyte} if moybyte else {}
+        if said:
+            entry["moybyte"] = said
         if mirror:
             entry["assets"][0]["mirror"] = rel
         if cover is not None:

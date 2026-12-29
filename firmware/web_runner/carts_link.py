@@ -553,6 +553,8 @@ class BoardCheck:
         for c in carts:
             entry = rec.get(c["folder"])
             entry = entry if isinstance(entry, dict) else None
+            if entry is None and sh.get("glass") and _ci.small_why(c, sh["glass"]) is not None:
+                continue                # for a larger screen than the console's
             p = _ci.plan(c, sh.get("chip"), sh.get("fmt"), bool(sh.get("ranges")), None, entry)
             folder = _cart_path(self.board.root, c["folder"])
             present = _exists(folder)

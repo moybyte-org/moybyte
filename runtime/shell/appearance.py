@@ -100,7 +100,7 @@ from theme_custom import (Custom, CUSTOM, DROP, MANIFEST, PETME128,
                           PICTURE_FILE, derived_of, font_files, keys_of,
                           manifest, minified, name_ok, named, overlay,
                           read_look, sheet_files, wall_keys)
-from moy_store_base import cart_path
+from moy_store_base import cart_path, screen_why
 import moy_store
 from binascii import crc32 as _crc32
 import app_perms as _perms
@@ -397,8 +397,10 @@ class Appearance:
         equivalent of Picotron's wallpapers folder). Reads the FULL scanned list, not the
         launcher grid -- wallpapers are a backdrop category chosen in the Appearance app,
         so they leave the launcher RUN-grid (spec shell_ux_v1.md) but stay discoverable
-        here."""
-        return [c for c in self.ws.carts.all if c.get("type") == "wallpaper"]
+        here. One for a larger screen than this console's is none of them."""
+        cv = self.ws.sys_canvas
+        return [c for c in self.ws.carts.all if c.get("type") == "wallpaper"
+                and screen_why(c.get("screen"), (cv.w, cv.h)) is None]
 
     def wallpaper_options(self):
         """Every wallpaper cart's id (My Art's is PICTURE). NONE, the

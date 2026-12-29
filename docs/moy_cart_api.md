@@ -679,6 +679,16 @@ touch panel's (`player_fit.touches`); a browser's page reads its
 (`web_input.PageContacts`). `system_carts/moybyte.two_paddles.moy`
 is the example.
 
+**Declaring the least screen a cart is for:** `"moybyte": {"screen": [1024, 600]}`
+says the cart is for a screen of at least that many pixels, either way up. The
+release's index carries it, so a console with a smaller screen leaves the cart
+out of Get Carts without fetching it. Come there another way, the install or
+the launch is refused with "Needs a screen of 1024 x 600 or larger", and a
+wallpaper is not in Appearance. A restored backup brings it back and says so.
+The browser console and the simulator go by the size of their own screen; on a
+page a console serves, that console's screen decides too, where it has one. The moving wallpapers are the example
+(`system_carts/moybyte.harbour_town.moy`).
+
 ## Multiplayer (`#65`)
 
 > **Needs a second controller or console.** With only this console's own controls,

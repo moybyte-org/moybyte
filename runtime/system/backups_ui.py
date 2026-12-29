@@ -52,6 +52,7 @@ STAY = " Built-in games keep the program they have here."
 SAFE = "The console started without your settings. Restart it, then restore."
 APART = " Data of apps that are not in it stays out."
 LEFT = " Games in it that cannot be read are left out."
+LARGE = " %s for a larger screen: this console keeps %s, but does not list %s."
 UNREAD = "The backup could not be read (%s). Nothing was changed."
 NOTHING = "Everything in this backup is here already."
 REFUSED = {"damaged": "This backup is damaged. Nothing was changed.",
@@ -226,11 +227,21 @@ def _sentence(what, new, differs, same=0):
     return out[0].upper() + out[1:]
 
 
-def found(words, counts, carts, need, free, secs=0, other="", left=0):
+def large_words(names):
+    """What to know of the carts `names`, which are for a larger screen."""
+    if not names:
+        return ""
+    one = len(names) == 1
+    return LARGE % (names[0] + " is" if one else "%s and %d more are" % (names[0], len(names) - 1),
+                    "it" if one else "them", "it" if one else "them")
+
+
+def found(words, counts, carts, need, free, secs=0, other="", left=0, large=()):
     """What restoring the archive `words` names would do: `counts` and
     `carts` as `Restore`'s, `need` bytes with `free` in the store (None: not
     known), about `secs` long (0: not known); `other`, what to know of one from
-    elsewhere; `left` carts of it cannot be read."""
+    elsewhere; `left` carts of it cannot be read, and `large` are for a larger
+    screen."""
     new, differs, same, fnew, fdiffers = counts
     s.title = words
     games = _sentence("game", new, differs, same)
@@ -241,7 +252,7 @@ def found(words, counts, carts, need, free, secs=0, other="", left=0):
     fits = free is None or need <= free
     s.l1 = "" if fits or not lines else "All of it needs %s, and %s is free." % (
         size_words(need), size_words(max(0, free)))
-    s.l3 = (other if lines else "") + (LEFT if left else "")
+    s.l3 = ((other if lines else "") + (LEFT if left else "") + large_words(large)).lstrip()
     s.undo = "What it replaces is first kept as a backup of its own." if differs or fdiffers else ""
     s.all_word = (time_words(secs) or size_words(need)) if lines and fits else ""
     picks = [{"id": f, "name": name, "what": "Comes back" if state == "new" else "Replaces yours", "on": False}
@@ -488,7 +499,7 @@ class BackupsPage:
         before = "before-restore-" + new_name([])[8:]
         self.name, self._half = name, half
         self.job = backup_job.Restore(root, name, self._op(lambda: backup_job.free_name(root, before)),
-                                      self._let_go)
+                                      self._let_go, self._ctx.install.screen())
         self._steps = self.job.look()
         self.was_opened(True)
 
@@ -554,7 +565,7 @@ class BackupsPage:
             t = _wc.localtime()
             found(name_words(self.name, t[0] if t is not None else 0)[1], job.counts(), job.carts(), job.need(),
                   None if free is None else free[0], job.seconds(),
-                  (MINE if job.asks else "") if job.ours else FOREIGN + (STAY if job.elsewhere else "") + (APART if job.apart else ""), job.left)
+                  (MINE if job.asks else "") if job.ours else FOREIGN + (STAY if job.elsewhere else "") + (APART if job.apart else ""), job.left, job.large)
             return
         free = self._ctx.install.free()
         job = self.job
