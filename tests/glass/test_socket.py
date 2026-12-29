@@ -131,3 +131,54 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
         push_cart.drop_folders(board, [FOLDER])
         board.pyexec("ws.consent.forget(%r)\nws.carts.rescan()" % APP)
         srv.stop()
+
+
+@needs("console", "http")
+def test_a_goodbye_keeps_the_radio_until_the_server_answers(board):
+    """The network held by the socket alone: its close returns at once, and
+    the connection stands until the server's answer 400 ms later, or a second
+    where none comes; then the radio's hold is let go."""
+    heard, ends = [], []
+
+    def late(c):
+        c.recv()
+        heard.append(1)
+        c.recv()
+        t = time.monotonic()
+        time.sleep(0.4)
+        c.s.settimeout(0.01)
+        try:
+            gone = c.s.recv(1) == b""       # its end, before our answer
+        except TimeoutError:
+            gone = False
+        c.s.settimeout(5)
+        c.close(c.closed)
+        ends.append((c.closed, gone, time.monotonic() - t))
+
+    def silent(c):
+        c.recv()
+        heard.append(1)
+        c.recv()
+        t = time.monotonic()
+        c.s.settimeout(5)
+        ends.append((c.closed, c.s.recv(1) != b"", time.monotonic() - t))
+
+    for talk, least, most in ((late, 0.4, 0.9), (silent, 0.8, 1.6)):
+        heard.clear(), ends.clear()
+        srv = WsServer(talk, host=_lan_ip())
+        board.pyexec("import moybyte\nws._sock = moybyte.socket.open(%r, 'hi')" % srv.url, strict=True)
+        end = time.time() + 40
+        while not heard and time.time() < end:
+            board.drain(0.2)
+        if not heard:
+            board.pyexec("ws._sock.close()\nws._sock = None")
+            pytest.skip("no network: nothing reached this computer")
+        board.pyexec("import time\nws._t = time.ticks_ms()\nws._sock.close()\n"
+                     "ws._t = time.ticks_diff(time.ticks_ms(), ws._t)\nws._sock = None", strict=True)
+        took = board.pyval("ws._t", strict=True)
+        board.drain(3.0)
+        print("\nSOCKET goodbye: %s ms for the close, %r" % (took, ends))
+        assert ends and ends[0][:2] == (1000, False) and least <= ends[0][2] < most, ends
+        assert took < 100, took
+        assert tuple(board.pyval(HELD, strict=True)) == (0, [])
+        srv.stop()
