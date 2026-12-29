@@ -234,14 +234,14 @@ def _psf():
             os.rmdir(d)
         return out
     room = sd(make)
-    held, n = [], 262144
+    held = []
+    def run_of():
+        return max(r[2] for r in esp32.idf_heap_info(0x400))
     try:
-        while n >= 1024:
-            try:
-                held.append(moy_mem.buf(n))
-            except MemoryError:
-                n //= 2
-        run = max(r[2] for r in esp32.idf_heap_info(0x400))
+        run = run_of()
+        while run >= 4096:          # each take fits: the session's ledger counts the refused ones
+            held.append(moy_mem.buf(run - 1024))
+            run = run_of()
         full = sd(make)
         ws.system.set('zz_full', 41)
         kept = ws.prefs.write_now()
