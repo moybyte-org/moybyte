@@ -2,6 +2,7 @@
 over the kernel's ladder, and the saver its SAVER rung shows. The ladder's
 own decisions are tests/test_moy_loop.py's."""
 
+import gc
 import shutil
 from pathlib import Path
 
@@ -120,6 +121,7 @@ def test_a_wallpapers_saver_moves_under_the_clock_and_gives_its_picture_back(tmp
         ws.frame(1 / 30)
     cv = ws.sys_canvas
     desk = bytes(cv._buf)
+    gc.collect()                        # what earlier tests left goes now, not midway
     held = moy_mem.bufs()
     ws.saver_state(True)
     assert ws.saver.moving is not None
