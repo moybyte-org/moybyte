@@ -115,7 +115,7 @@ local function plain(c)
     return self
 end
 
-local GUSTS = 3                     -- how many parts what falls has over the house
+local GUSTS = 3                     -- how many parts what falls has over the house; a downpour's are half as high
 local BOLT_STAYS = 60               -- the steps until the lightning stands at its other place
 local STEP_PX = 0.75                -- how far the clouds go in a step, together
 local STAR, ROOM = 7, 75            -- the steps from one star to the next, and from one window to the next
@@ -389,20 +389,21 @@ function Scene(look)
             if falls == "rain" then streaks(R, 8, x1, 26, 26, 0.12, 1.6, 0.75, "wide", y0, 500)
             elseif falls == "pour" then
                 streaks(R, 30, x1, 30, 130, 0.42, 1.8, 0.24, "wide", y0, 570)
-                if clear.right then streaks(R, WORDS + 40, W0 + 60, 18, 150, 0.42, 2.2, 0.32, "right", 180, 590) end
+                if clear.right then streaks(R, WORDS + 40, W0 + 60, 24, 150, 0.42, 2.4, 0.4, "right", 180, 590) end
             elseif falls == "snow" then flakes(R, 8, x1, 40, 0.8, "wide", y0, 500, 0)
             elseif falls == "sleet" then
                 flakes(R, 8, x1, 10, 1, "wide", y0, 500, 0)
                 streaks(R, 8, x1, 24, 44, 0.24, 1.8, 0.7, "wide", y0, 500)
             else flakes(R, 8, x1, 26, 0.9, "wide", y0, 540, 0) end
-            for i = 1, clear.right and GUSTS or 0 do
-                local wide = (W0 - WORDS) / GUSTS
+            local gusts = falls == "pour" and 4 or GUSTS
+            for i = 1, clear.right and gusts or 0 do
+                local wide = (W0 - WORDS) / gusts
                 local xa, xb = WORDS + (i - 1) * wide + (i == 1 and 24 or 4), WORDS + i * wide - 4
                 alive(falling, function()
                     local way = blown[i] or i
                     local flies, anew = PEN.dice(i * 97), PEN.dice(i * 97 + way * 131)      -- the same flakes, further; streaks are others
                     if falls == "rain" then streaks(anew, xa, xb, 8, 28, 0.12, 1.7, 0.8, "right", 210, 560)
-                    elseif falls == "pour" then streaks(anew, xa + 30, xb + 30, 6, 170, 0.42, 3.6, 0.6, "right", 180, 590)
+                    elseif falls == "pour" then streaks(anew, xa + 30, xb + 30, 5, 130, 0.42, 3.6, 0.6, "right", i % 2 * 160 + 190, i % 2 * 160 + 420)
                     elseif falls == "snow" then flakes(flies, xa, xb, 16, 1.15, "right", 150, 560, way)
                     elseif falls == "sleet" then
                         flakes(flies, xa, xb, 4, 1.1, "right", 150, 560, way)
