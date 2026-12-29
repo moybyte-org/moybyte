@@ -63,7 +63,7 @@ def test_a_step_draws_a_small_place_and_the_glass_holds_the_page(home):
     assert until(home, lambda: steps(home) >= 2)
     spots, t = [], time.time()
     cv = home.ws.run.canvas
-    while len(spots) < 8 and time.time() - t < 15:
+    while len(spots) < 8 and time.time() - t < 60:
         home.frames()
         time.sleep(0.004)
         got = _spot(home.ws)

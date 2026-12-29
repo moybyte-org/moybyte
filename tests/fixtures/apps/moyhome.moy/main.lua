@@ -2028,6 +2028,7 @@ ui.page("found", function()
         ui.label("Whoever you choose may do whatever Home Assistant lets it, locks and garage doors too, for a "
                  .. "child as well, and this screen doesn't ask first. Look in its Settings, Voice assistants, Expose. For "
                  .. "recipes alone, choose an assistant that has no device control.", { wrap = "word", lines = 7, tone = "dim" })
+        said("A console that should open Moy Home whenever it starts: its Settings, Front page, Start in.", { tone = "dim" })
         ui.button("found_done", { kind = "primary" })
     end)
 end, { title = "Your home", shown = "page_shown" })
