@@ -1,0 +1,205 @@
+"""Moy Home's service (service.lua, watch.lua): behind another app, and with no window, it tells of the
+doorbell, of smoke and of an alarm that went off, on the one line the window gives back to it."""
+
+import datetime
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir, "tools"))
+from runtime import host_app, notifications  # noqa: E402
+from runtime.system import scheduler as S  # noqa: E402
+from test_moyhome_pages import FOOT, _title  # noqa: E402
+
+BELL, SMOKE, ALARM = "event.front_door", "binary_sensor.hall_smoke", "alarm_control_panel.house"
+
+
+def _iso(ago=0.0):
+    return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=ago)).isoformat(timespec="milliseconds")
+
+
+class Room:
+    """The console with Moy Home in front, and what it told anybody."""
+
+    def __init__(self, tmp_path):
+        import try_moyhome
+        things = try_moyhome.things
+
+        def more(home, *a):
+            home.put(BELL, _iso(500), device_class="doorbell", event_types=["ring"], event_type="ring", friendly_name="Front door")
+            return things(home, *a) + [{"id": BELL, "name": "Front door", "kind": "bell", "off": False}]
+        try_moyhome.things = more
+        try:
+            self.ws, self.home = try_moyhome.console("1280x800", save_dir=str(tmp_path))
+        finally:
+            try_moyhome.things = things
+        self.drv = host_app.ConsoleDriver(self.ws)
+        self.window = self.ws.run.player
+        self.before = {n.id for n in notifications.NOTES.list}
+        self.until(lambda: self.svc() is not None and self.link() == "ok")
+        self.rest(1.5)
+        assert self.lines() == 1
+
+    def frame(self):
+        self.drv.frame(1 / 30)
+        S.SCHED.poll()
+        time.sleep(0.004)
+
+    def until(self, true, most=20.0):
+        t = time.time()
+        while not true():
+            assert time.time() - t < most
+            self.frame()
+
+    def rest(self, secs):
+        t = time.time()
+        while time.time() - t < secs:
+            self.frame()
+
+    def svc(self):
+        svc = S.SCHED.find("moyhome")
+        return svc if svc is not None and svc.state != S.EXITED else None
+
+    def lua(self, src):
+        err = self.window.lua.exec("__R = tostring(%s)" % src, "ask")
+        assert err is None, err
+        return self.window.lua.get_global("__R")
+
+    def link(self):
+        return self.lua("home_now().shown.link")
+
+    def page(self):
+        return self.lua("where_now()")
+
+    def lines(self):
+        return len(self.home.on)
+
+    def told(self):
+        return [n.summary for n in reversed(notifications.NOTES.list) if n.id not in self.before and "badge" not in n.summary]
+
+    def aside(self):
+        """Another app comes in front, and the line is the service's."""
+        self.ws.notices.open_beside(next(c for c in self.ws.carts.all if c["title"] == "Star Catcher"))
+        self.until(lambda: self.lua("home_now().src") == "nil" and self.lines() == 1)
+
+    def back(self):
+        self.ws.home.launch_named("Moy Home")
+        self.until(lambda: self.ws.run.player is self.window and self.lua("home_now().src") == "ok")
+
+    def crash(self):
+        """The window ends with no goodbye, its line left as it was."""
+        self.window.lua.exec("ui.post('beat') dress = nil _draw = function() error('gone') end", "ask")
+        self.until(lambda: self.window.cart_error is not None)
+
+    def is_(self, id_, state):
+        self.home.states[id_]["state"] = state
+
+    def close(self):
+        self.ws.spine.exit()
+        if self.svc() is not None:
+            S.SCHED.stop(self.svc().pid)
+            S.SCHED.poll()
+        self.home.close()
+
+
+@pytest.fixture
+def room(tmp_path):
+    a = Room(tmp_path)
+    yield a
+    a.close()
+
+
+def test_one_line_goes_from_the_window_to_the_service_and_back(room):
+    for _ in range(2):
+        room.aside()
+        room.rest(1.5)
+        assert room.lines() == 1
+        room.back()
+        room.rest(1.5)
+        assert room.lines() == 1
+    assert room.told() == [] and room.page().split()[1] == "0"
+
+
+def test_a_ring_behind_a_game_is_told_once_and_the_game_goes_on(room):
+    room.aside()
+    game = room.ws.run.player
+    room.is_(BELL, _iso())
+    room.until(lambda: room.told() == ["Someone is at the door"])
+    assert room.ws.run.player is game
+    room.back()
+    room.rest(1.5)
+    assert room.told() == ["Someone is at the door"] and room.page().split()[1] == "0"
+
+
+def test_a_ring_as_the_line_goes_over_is_told(room):
+    room.ws.notices.open_beside(next(c for c in room.ws.carts.all if c["title"] == "Star Catcher"))
+    room.until(lambda: room.lua("home_now().src") == "nil")
+    room.is_(BELL, _iso())
+    room.until(lambda: room.told() == ["Someone is at the door"])
+
+
+def test_smoke_brings_home_to_the_front_over_a_game_that_waits(room):
+    room.aside()
+    room.is_(SMOKE, "on")
+    room.until(lambda: room.ws.run.player is room.window and _title() == "Warning")
+    room.rest(2)
+    assert room.told() == [] and room.lines() == 1
+
+
+def test_what_a_person_has_seen_comes_up_no_second_time(room):
+    room.is_(ALARM, "triggered")
+    room.until(lambda: _title() == "Warning" and room.lua("home_now().shown.warn1") == "House alarm")
+    room.drv.touch(640, FOOT)
+    room.rest(0.1)
+    room.drv.touch_up()
+    room.until(lambda: _title() == "Home")
+    room.aside()
+    room.rest(2)
+    room.back()
+    room.rest(1.5)
+    assert _title() == "Home" and room.told() == [] and "House alarm" in room.lua("home_now().shown.warned")
+
+
+@pytest.mark.parametrize("what, says", [((SMOKE, "on"), "Smoke: Hall"), ((ALARM, "triggered"), "Alarm: House alarm")],
+                         ids=["smoke", "alarm"])
+def test_after_a_window_that_crashed_it_is_told_once_whatever_the_line_does(room, what, says):
+    room.crash()
+    room.is_(*what)
+    room.until(lambda: room.told() == [says])
+    for c in list(room.home.on):                        # the home goes and comes back
+        c.s.shutdown(2)
+    room.until(lambda: room.lines() == 0)
+    room.is_(BELL, _iso())
+    room.until(lambda: room.told() == [says, "Someone is at the door"], 30)
+    room.rest(1.5)
+    assert room.told() == [says, "Someone is at the door"]
+
+
+def test_a_window_that_answers_no_more_is_not_waited_for(room):
+    room.lua("(function() moybyte.send = function() return 0 end return 1 end)()")
+    room.is_(ALARM, "armed_away")
+    room.until(lambda: room.lines() == 2)
+    room.is_(SMOKE, "on")
+    room.until(lambda: room.told() == ["Smoke: Hall"])
+
+
+def test_with_the_service_switched_off_a_window_behind_a_game_listens_itself(room):
+    room.aside()
+    S.SCHED.set_choice("moyhome", False)
+    S.SCHED.stop(room.svc().pid)
+    room.until(lambda: room.lua("home_now().src") == "ok")
+    room.is_(SMOKE, "on")
+    room.until(lambda: room.ws.run.player is room.window and _title() == "Warning")
+
+
+def test_nothing_chosen_keeps_no_service(tmp_path):
+    a = Room(tmp_path)
+    try:
+        rows = a.ws.app_prefs.rows("moyhome")
+        rows.set("things", [t for t in rows.get("things") if t["kind"] not in ("warns", "bell", "guard")])
+        a.ws.notices.open_beside(next(c for c in a.ws.carts.all if c["title"] == "Star Catcher"))
+        a.until(lambda: a.svc() is None)
+    finally:
+        a.close()

@@ -4,15 +4,17 @@
   "title": "Moy Home",
   "id": "moyhome",
   "runtime": "lua",
-  "main": "main.lua",
+  "main": "window.lua",
   "sources": [
     "json.lua",
-    "tree.lua",
     "line.lua",
     "source.lua",
-    "rooms.lua",
     "warns.lua",
     "bell.lua",
+    "watch.lua",
+    "window.lua",
+    "tree.lua",
+    "rooms.lua",
     "doors.lua",
     "pen.lua",
     "scene.lua",
@@ -39,12 +41,16 @@
       "installed",
       "front",
       "alarms",
+      "autostart",
       "notifications"
     ],
     "required": [
       "http",
       "prefs"
     ],
+    "entries": {
+      "service": "service.lua"
+    },
     "config": {},
     "edit": []
   }

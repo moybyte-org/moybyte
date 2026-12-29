@@ -70,5 +70,5 @@ lead: Children make games with picture blocks on every console, the touch contro
 - Boards with the newer ESP32-P4 chip (v3) have no Moybyte to install yet. The website now says so before it writes anything.
 - A console's browser page needs the internet the first time a browser opens it, unless Works offline is on.
 - Moy Home needs a Home Assistant server, and a normal account made for this screen; that account can still control everything there, locks included. An assistant you let it ask does whatever your Home Assistant allows, a garage door too, without that question.
-- Moy Home hears nothing while a compiled game is in front, any of Retro's among them: a warning or a doorbell waits until you leave the game. Never rely on it in place of a smoke alarm.
+- Moy Home tells you of the doorbell, smoke, gas, water and an alarm that goes off over any app or game, and while it is closed. Settings, Services turns that off. It needs the console switched on and on your network: never rely on it in place of a smoke alarm.
 - Moving wallpapers stand still on the T-Deck, the CoreS3 and the Guition S3, and on a big screen turned from the way it was built.

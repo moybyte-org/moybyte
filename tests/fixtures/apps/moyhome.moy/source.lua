@@ -169,6 +169,7 @@ function HomeAssistant(o)
                           unheard = o.unheard or function() end, lamps = 0,
                           link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
                           wait = 0 }, Src)
+    self.all, self.held = o.all or {}, o.held
     if moybyte.socket then
         self.line = HomeLine({ address = o.address, secret = o.secret, heard = function(e)
             local it = item_of(e)
@@ -181,9 +182,15 @@ function HomeAssistant(o)
             if is == "refused" then self.link, self.jobs = "refused", {} end
             if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
         end })
-        self.line:open(o.all or {})
+        if not self.held then self.line:open(self.all) end
     end
     return self
+end
+-- One made with `o.held` asks nothing and has no line before this.
+function Src:go()
+    if not self.held then return end
+    self.held = false
+    if self.line then self.line:open(self.all) end
 end
 -- What it holds open goes; it is asked nothing after that.
 function Src:close()
@@ -414,6 +421,7 @@ end
 
 function Src:tick(ms)
     self.now = self.now + ms
+    if self.held then return end
     if self.line then self.line:tick(ms) end
     if self.asks_rooms then self:ask_rooms() end
     if self.asks_who then self:ask_who() end

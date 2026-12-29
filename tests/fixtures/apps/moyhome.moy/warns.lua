@@ -3,28 +3,36 @@
 -- sensor says it is over: seen by a person it is only quieter, and a sensor
 -- that falls silent takes none back.
 --
---   Warns(o)       o.raise(), a warning nobody has seen; o.calm(), none is left
+--   Warns(o)       o.raise(told), a warning nobody has seen, `told` where somebody was told of it
+--                  before; o.calm(), none is left
 --   w.heard(it)    a "warns" item of the source
 --   w.seen()       a person read them all
 --   w.on           the items that warn, the oldest first
+--   w.known        the ids that warn, each "told" or "seen"
 --   w.line(it)     "Water: Kitchen sink"
 --   w.word(it)     how the sensor is, in two words
 
 function Warns(o)
-    local W, unseen = { on = {} }, {}
+    local W, unseen = { on = {}, known = {} }, {}
     function W.heard(it)
         local at
         for i, other in ipairs(W.on) do if other.id == it.id then at = i end end
         if it.there and not it.on then
-            unseen[it.id] = nil
+            unseen[it.id], W.known[it.id] = nil, nil
             if at then table.remove(W.on, at) end
             if at and next(unseen) == nil then o.calm() end
         elseif it.on and not at then
-            W.on[#W.on + 1], unseen[it.id] = it, true
-            o.raise()
+            local was = W.known[it.id]
+            W.on[#W.on + 1] = it
+            if was == "seen" then return end
+            unseen[it.id], W.known[it.id] = true, "told"
+            o.raise(was == "told")
         end
     end
-    function W.seen() unseen = {} end
+    function W.seen()
+        for id in pairs(unseen) do W.known[id] = "seen" end
+        unseen = {}
+    end
     function W.waits() return next(unseen) ~= nil end
     function W.line(it) return it.of .. ": " .. it.name end
     function W.word(it)
