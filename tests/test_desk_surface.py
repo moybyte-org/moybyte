@@ -456,6 +456,8 @@ def test_a_swarm_lays_its_few_places_and_the_glass_is_whole(meadow, window):
 def test_a_new_light_lays_the_whole_picture_once_a_buffer(meadow):
     """The hour that moves the colours is owed by every buffer, and then the places alone again."""
     ws, drv = meadow
+    ws.wallpaper._wp_cart["cfg"] = {"light": "night"}   # (whatever the clock says)
+    _later(ws, drv, 200, 40)
     ws.wallpaper._wp_cart["cfg"] = {"light": "noon"}
     _later(ws, drv, 66, 1)
     dark = _glass(ws)
