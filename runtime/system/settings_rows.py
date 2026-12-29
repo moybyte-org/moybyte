@@ -1,3 +1,10 @@
+# Map (grep -n a name to jump there):
+#   rows_read           what each row says, and which rows this console has
+#   _front              ...the front page's
+#   _kids               the kids desk's rows
+#   _act                what a row's answer calls
+#   rows_page           the rows themselves, by group
+#   RowsPage            the page's host in `SettingsLayer`
 """Settings' rows page as a `uitree` build, which `SettingsLayer` hosts on
 its rows' host (`RowsPage`): the captioned groups of rows, a row for each
 setting this board has, then About.
@@ -284,8 +291,8 @@ def _front(ws, kept, got, last):
         _model(got, last, "fronts", tuple((("v", v), ("word", w)) for v, w in vals))
         kept["front_pick"] = pick or ""
         kept["starts"] = len(vals) > 1
-    got["has_front"] = kept["fronts"] and not got["kids"]
-    got["has_start_in"] = kept["starts"] and not got["kids"] and fp.offered()
+    got["has_front"] = kept["fronts"] and ws.who.front_page
+    got["has_start_in"] = kept["starts"] and ws.who.front_page and fp.offered()
     got["front"] = kept["front_pick"]
 
 
