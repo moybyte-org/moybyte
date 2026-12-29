@@ -857,6 +857,39 @@ def test_a_file_over_the_cap_as_typed_is_written_minified(tmp_path):
     assert len(saved) <= _THEME_BYTES and json.loads(saved) == d
 
 
+@pytest.mark.parametrize("name", THEME_NAMES)
+def test_every_built_in_theme_opens_whole_saves_and_loads_again(tmp_path, name):
+    """However long its theme.json is laid out, no end of it is cut."""
+    import json
+    from runtime import text_modes as modes
+    ws = build_ws(tmp_path)
+    ws.look.set_theme(name)
+    ed = _edit(ws)
+    whole = _package(ws)
+    assert json.loads(ed.text()) == whole and len(ed.text()) <= ws.look.max_chars
+    mode = "dark" if "dark" in whole["colors"] else "light"
+    whole["colors"][mode]["accent"] = "#2468ac"
+    ed.set_text(modes.pretty(modes.JSON, json.dumps(whole), ws.look.max_chars))
+    ed.doc.ed.dirty = True
+    ws.editor_app.close_theme()                  # an exit's hard save
+    ws.frame(1 / 30)
+    assert _package(ws) == whole
+    again = build_ws(tmp_path)
+    assert again.look.theme_name == CUSTOM and ui_draw.theme_installed() == CUSTOM
+
+
+def test_a_layout_past_the_cap_is_tighter_and_never_cut():
+    import json
+    from runtime import text_modes as modes
+    doc = {"a": [[1, 2, 3]] * 40, "b": {"c": "d"}}
+    text = json.dumps(doc)
+    wide = modes.pretty(modes.JSON, text)
+    assert wide == json.dumps(doc, indent=2) == modes.pretty(modes.JSON, text, len(wide))
+    tight = modes.pretty(modes.JSON, text, len(wide) - 1)
+    assert json.loads(tight) == doc and "[1, 2, 3],\n" in tight
+    assert modes.pretty(modes.JSON, text, 50) == text
+
+
 def _big(d):
     d["notes"] = "x" * (_THEME_BYTES + 200)
     return d
@@ -880,8 +913,8 @@ def _renamed(d):
 ], ids=["bad-json", "over-the-cap", "inherits", "bad-name"])
 def test_a_refused_save_shows_the_note_and_changes_nothing(tmp_path, edit, note):
     """The soft save refuses and badges; the hard exit writes the text as
-    typed (#154) and still leaves the running look, its `custom` and the
-    manifest as they were."""
+    typed (#154), but one no theme.json may be as long as, and still leaves
+    the running look, its `custom` and the manifest as they were."""
     import json
     ws = build_ws(tmp_path)
     ws.look.change("accent", _accent(4))
@@ -899,10 +932,13 @@ def test_a_refused_save_shows_the_note_and_changes_nothing(tmp_path, edit, note)
     assert ed.badge() == badge
     ws.frame(1 / 30)
     assert _custom_files(ws) == before
-    assert ed.save() == (True, badge)            # the hard exit writes it
+    big = note == "theme.why_big"
+    assert ed.save() == (not big, badge)         # the hard exit writes it
+    if big:                                      # ...or says why not
+        assert ws.notice_up[:2] == ("Not saved", ui_draw.s(note))
     ws.frame(1 / 30)
     after = _custom_files(ws)
-    assert after["theme.json"] == text.encode()
+    assert after["theme.json"] == (before["theme.json"] if big else text.encode())
     assert after["manifest.json"] == before["manifest.json"]
     assert ws.theme_colors == colors and ws.look.look_gen == gen
     assert ws.look._cust.theme == held and ui_draw.theme_installed() == CUSTOM

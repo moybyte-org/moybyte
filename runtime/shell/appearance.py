@@ -230,8 +230,8 @@ class Appearance:
     per-draw surface is `light_chrome()` and the `ws.theme_colors` dict it
     reads, both of which stay one cheap call and one flat attribute."""
 
-    # The theme mode's Config cap on custom's theme.json as typed: the file
-    # opens indented, half again its minified size.
+    # The most characters the theme mode lays custom's theme.json out in; a
+    # layout past it is a tighter one (`text_modes.pretty`), never a cut file.
     max_chars = 2 * _THEME_BYTES
 
     # -- the wallpaper: the theme's (D6, docs/theme_and_shell_2026-11.md §3.9) --------

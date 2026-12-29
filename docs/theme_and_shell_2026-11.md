@@ -3048,8 +3048,9 @@ monospace source in `ui.text_view` (`runtime/editors/editor_handle.py`): Markdow
 and is coloured as syntax (285b5d1e), its checkboxes and `[[note]]` links still
 answering a tap; code (the per-runtime highlighter and parse gate), JSON (pretty-printed at indent 2 on
 open, saved as shown; soft save refuses an invalid document; a hard exit writes
-it with an INVALID badge and the loader re-validates on the next open), plain
-text.
+it with an INVALID badge and the loader re-validates on the next open; a
+`theme.json` past `theme.bytes` even minified is not written, and the exit says
+so), plain text.
 
 **WRAP is prose, PAN is structure.** Markdown and plain text soft-wrap, because
 a sentence that runs off a 320px screen is unreadable. Code and JSON do not:
