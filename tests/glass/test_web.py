@@ -2592,6 +2592,124 @@ def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, 
         _remove(ssh, folder)
 
 
+BACKUP_CART = "zbench.backup.moy"
+MANY = "zbench.many%d.moy"
+BACKUP_PAGE = ("window.__moyState().then(function (s) { var p = s.backup; return !!p && (%s); })")
+BACKUP_SAYS = {"js": "window.__moyState().then(function (s) { return 'BACKUP ' + JSON.stringify(s.backup); })"}
+
+
+def _backup_open(z):
+    """Settings' Backups page, as a person comes to it."""
+    return sign_in(z) + [web_e2e.DRAWN, {"wait": 2500}] + web_e2e.menu_pick("Settings") + \
+        web_e2e.settings_row("backups") + [{"waitFor": BACKUP_PAGE % "p.view == 'list'", "timeout": 20000},
+                                           {"wait": 500}, {"page": "list"}]
+
+
+def _backup_page(z, out, query):
+    """Back up to this computer, on the page `query` loads: what the browser
+    was handed ({n, crc, ms})."""
+    steps = _backup_open(z) + [
+        {"js": "(() => { const o = URL.createObjectURL; URL.createObjectURL = b => { window.__blob = b; "
+               "return o.call(URL, b); }; return 1; })()"},
+        {"key": "Enter"}, {"waitFor": BACKUP_PAGE % "p.view == 'ask'", "timeout": 60000}, {"page": "ask"},
+        {"js": "window.__t0 = performance.now(), 1"}, {"key": "Enter"},
+        {"waitFor": BACKUP_PAGE % "p.view == 'end'", "timeout": 300000},
+        {"js": "window.__ms = performance.now() - window.__t0, 1"}, {"page": "end"}, BACKUP_SAYS,
+        # its CRC-32: a page over plain http has no crypto.subtle
+        {"js": "window.__blob.arrayBuffer().then(b => { let c = -1; for (const x of new Uint8Array(b)) { "
+               "c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; } "
+               "return 'SAVED ' + JSON.stringify({n: b.byteLength, ms: window.__ms, crc: ~c >>> 0}); })"}]
+    got = _browse(z, z.url, steps, out, query=query)
+    saved = _tagged(got, "SAVED")
+    assert saved, "the page saved nothing: %s" % _tagged(got, "BACKUP")
+    return saved
+
+
+@needs("headless")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_page_keeps_the_board_s_backup_and_no_secret_travels(zero, mirror, ssh, tmp_path):
+    """Back up to this computer, on a phone's page and then a laptop's, and
+    once more by this process, which opens it (#480): one archive, byte for
+    byte, whole, with the bench cart's files as the board holds them and none
+    of the store's secrets. Nothing is put back on a board with no screen. A
+    store of more files than the C3's heap can name is said to be so at once,
+    and the board serves on."""
+    import io
+    import zipfile
+    from runtime.carts import moy_backup
+    _needs_password(zero)
+    big = os.urandom(60000)
+    try:
+        rc, _o, err = ssh.run("mkdir %s/%s" % (CARTS, BACKUP_CART))
+        assert rc == 0, err
+        for name, data in (("main.lua", b"function draw() cls(1) end\n"), ("big.bin", big)):
+            rc, _o, err = ssh.run("cat > %s/%s/%s" % (CARTS, BACKUP_CART, name), stdin=data)
+            assert rc == 0, err
+        phone = _backup_page(zero, tmp_path / "phone", "?handheld=1&dev=1")
+        laptop = _backup_page(zero, tmp_path / "laptop", "?dev=1&desktop=1&size=1024x600")
+        zero.browser().leave()
+
+        sock = BoardPage(zero.url, "zbench")
+        page = sock.signed(lambda b: b.pair_password(zero.password))
+        d = page.json("POST", "/backup", {"action": "look"})[1]
+        while d["state"] == "looking":
+            time.sleep(0.05)
+            d = page.json("GET", "/backup?job=%d" % d["job"])[1]
+        assert d["state"] == "ready" and d["restore"] is False, d
+        job = d["job"]
+        t0 = time.monotonic()
+        d = page.json("POST", "/backup", {"action": "write", "job": job, "files": True})[1]
+        got = b""
+        while not (d["state"] == "done" and d["size"] == len(got)):
+            assert d["state"] in ("copying", "done"), d
+            st, b = page.call("GET", "/backup?job=%d&at=%d" % (job, len(got)))
+            assert st == 200, (st, b[:200])
+            got += b
+            if not b:
+                d = page.json("GET", "/backup?job=%d" % job)[1]
+        secs = time.monotonic() - t0
+        page.json("POST", "/backup", {"action": "stop", "job": job})
+        print("%s: a backup of %d bytes: phone %.1f s, laptop %.1f s, this process %.1f s (%.0f KB/s)"
+              % (zero.name, len(got), phone["ms"] / 1000, laptop["ms"] / 1000, secs, len(got) / 1024 / secs))
+        assert phone["crc"] == laptop["crc"] == zlib.crc32(got), \
+            (phone["n"], laptop["n"], len(got))
+        with zipfile.ZipFile(io.BytesIO(got)) as z:
+            assert z.testzip() is None
+            names = z.namelist()
+            held = {n.split("/", 1)[1] for n in names}
+            assert z.read(moy_backup.TOP + "/carts/%s/big.bin" % BACKUP_CART) == big
+            assert "carts/%s/main.lua" % BACKUP_CART in held
+            strange = [n for n in names if moy_backup.held_name(n.encode()) is None]
+            assert not strange and not any(n.startswith("system") or "wifi" in n for n in held), \
+                (strange, len(held))
+            secrets = [zero.password] + [p for path, doc in zero.before_files.items()
+                                         if path.endswith("wifi.json") for p in networks(doc).values()]
+            told = sum(1 for n in names for s in secrets if s and s.encode() in z.read(n))
+        assert told == 0, "%d of the archive's files hold a password" % told
+
+        st, d = page.json("POST", "/backup", {"action": "restore", "name": "x.zip", "size": len(got)})
+        assert st == 409 and d["restore"] is False, (st, d)
+        sock.drop()
+
+        for k in range(8):
+            rc, _o, err = ssh.run("mkdir {0} && cd {0} && for a in 0 1 2 3; do for b in 0 1 2 3 4 5 6 7 8 9; "
+                                  "do echo $a$b > part$a$b.lua; done; done".format(CARTS + "/" + MANY % k))
+            assert rc == 0, err
+        out = _browse(zero, zero.url, _backup_open(zero) + [
+            {"key": "Enter"}, {"waitFor": BACKUP_PAGE % "p.view == 'ask' || p.said", "timeout": 60000},
+            {"page": "many"}, BACKUP_SAYS], tmp_path / "many")
+        said = _tagged(out, "BACKUP")
+        print("%s: 320 files more: %s" % (zero.name, said))
+        if zero.name == "c3_zero":
+            assert "too many files" in said["said"], said
+        else:
+            assert said["view"] == "ask", said
+        assert _get(zero.url + "/")
+    finally:
+        for name in [BACKUP_CART] + [MANY % k for k in range(8)]:
+            _remove(ssh, name)
+
+
 FILES = STORE + "/files"
 FILES_DESK = "?dev=1&desktop=1&size=1024x600"
 OPEN_FILES = [{"wait": 3000},
