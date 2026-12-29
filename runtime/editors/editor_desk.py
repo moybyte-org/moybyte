@@ -2099,8 +2099,10 @@ class EditorDesk(Layer):
             cv.blit565_resize(dim, gc.w, gc.h, gx, gy, gw, gh)
             moy_mem.free(dim)
         if not live:
-            d = 48 * u                  # Play over the still (a tap on the slot plays)
-            _V.glyph(cv, "run", (gx + (gw - d) // 2, gy + (gh - d) // 2, d, d), th["ink"], u)
+            d = 44 * u                  # Play over the still (a tap on the slot plays)
+            at = (gx + (gw - d) // 2, gy + (gh - d) // 2, d, d)
+            ui_draw.button(cv, th, at, "")
+            _V.glyph(cv, "run", at, th["ink"], u)
         cv.clip()
         self._still = None if live else (gx, gy, gw, gh)
         self._still_at = (gx, gy, gw, gh)
