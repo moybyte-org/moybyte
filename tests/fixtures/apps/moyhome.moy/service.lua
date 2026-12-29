@@ -56,7 +56,7 @@ end
 -- The line is the service's: with what the person has chosen by now. Where none of it calls
 -- anybody, or this screen isn't let in, there is nothing to stay for. In three parts: the console
 -- suspends a service whose calls are long.
-local opening                           -- the take under way
+local opening, opened = nil, 0          -- the take under way, and the beat it began at
 local idle = false                      -- nothing here calls anybody: the service is the house's alone
 local house, housed, lent, stands = Housing(), false, 0, nil
 -- The console offered to the home or taken back, as the person has it.
@@ -110,7 +110,7 @@ local function take()
             src:watch(ids)
         end)
     end)
-    opening = this                      -- (last, too: with no timer under it nothing would open)
+    opening, opened = this, beats       -- (last, too: with no timer under it nothing would open)
 end
 
 local function beat()
@@ -122,7 +122,7 @@ local function beat()
         if renewed and beats % (src.link == "ok" and 300 or 3) == 0 and renewed(let_in(), src.link) then take() end
         return
     end
-    if opening or idle then return end
+    if idle or opening and beats - opened < 3 then return end       -- (one whose call was cut off opens nothing)
     quiet = quiet + BEAT
     if moybyte.send(ME, "who") == 0 or quiet > SILENT then take() end
 end

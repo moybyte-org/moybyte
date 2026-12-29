@@ -1727,7 +1727,9 @@ local function hand_over()
     end
 end
 moybyte.on("who", function()
-    if away then hand_over() elseif src then moybyte.send(ME, "here", callers.known()) end
+    if not away then return src and moybyte.send(ME, "here", callers.known()) end
+    if src then return hand_over() end
+    moybyte.send(ME, "gone", callers.known())       -- (a service that began since, or that never got it)
 end)
 
 function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, src = src and src.link } end     -- for the tests

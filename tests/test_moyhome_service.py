@@ -191,6 +191,39 @@ def test_what_a_person_has_seen_comes_up_no_second_time(room):
     assert _title() == "Home" and room.told() == [] and "House alarm" in room.lua("home_now().shown.warned")
 
 
+def _seen_alarm(room):
+    room.is_(ALARM, "triggered")
+    room.until(lambda: _title() == "Warning" and room.lua("home_now().shown.warn1") == "House alarm")
+    _seen(room)
+
+
+def test_a_service_that_never_got_the_goodbye_is_told_what_was_seen(room):
+    """Its call was cut off, or it began anew: it asks who is there before it takes the line."""
+    room.lua("(function() local s = moybyte.send moybyte.send = function(a, n, ...) "
+             "if n == 'gone' then moybyte.send = s return 1 end return s(a, n, ...) end return 1 end)()")
+    _seen_alarm(room)
+    room.aside()
+    game = room.ws.run.player
+    room.rest(2.5)
+    assert room.ws.run.player is game and room.told() == []
+    room.back()
+    room.rest(1.5)
+    assert _title() == "Home" and room.told() == [] and room.lines() == 1
+
+
+def test_a_window_opened_again_at_once_knows_what_was_seen(room):
+    """It has heard of nothing yet, which ends no warning the service knows of."""
+    _seen_alarm(room)
+    room.rest(1.2)                                      # (the service has asked who is there since)
+    room.crash()
+    room.ws.home.launch_named("Moy Home")
+    room.until(lambda: room.ws.run.player.cart_error is None)
+    room.window = room.ws.run.player
+    room.until(lambda: "House alarm" in room.lua("home_now().shown.warned"))
+    room.rest(1.5)
+    assert _title() == "Home" and room.told() == [] and room.lines() == 1
+
+
 @pytest.mark.parametrize("what, says", [((SMOKE, "on"), "Smoke: Hall"), ((ALARM, "triggered"), "Alarm: House alarm")],
                          ids=["smoke", "alarm"])
 def test_after_a_window_that_crashed_it_is_told_once_whatever_the_line_does(room, what, says):
@@ -304,6 +337,7 @@ def test_forty_one_after_another_end_nothing(tmp_path):
     room = Room(tmp_path, many)
     for aside in (False, True):
         if aside:
+            room.until(lambda: room.lua("home_now().shown.warned") == "")   # (one still on its way brings Home back)
             room.aside()
         pid = room.svc().pid
         for value in ("on", "off", "on", "off"):
@@ -355,3 +389,31 @@ def test_smoke_among_other_warnings_is_named(tmp_path):
         assert room.told() == ["Smoke, Water: Hall and 3 more"]
     finally:
         room.close()
+
+
+def test_a_take_that_was_cut_off_is_begun_again():
+    """The console cuts a long call off where it is: the timer that would have opened the line never is."""
+    from runtime import lua_binding
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("no Lua runtime on this host")
+    run = lua_binding.HostLuaRun(bytearray(32 * 32 * 2), 32, 32)
+
+    def do(src):
+        assert (e := run.exec(src, "ask")) is None, e
+    try:
+        do("""DUE, ON, OPENED, CUT = {}, {}, 0, true
+            prefs = { get = function(k) return k == "address" and "http://h" or k == "calls" and { { "event.a", "A" } } or nil end }
+            moybyte = { clock = function() return 1000 end, send = function() return 0 end, at = function() end, signed_in = function() end,
+                        after = function(_, fn) DUE[#DUE + 1] = fn end, every = function(_, fn) BEAT = fn end,
+                        on = function(name, fn) ON[name] = fn end,
+                        secret_has = function() if CUT then CUT = false coroutine.yield() end return 1 end }
+            function HomeAssistant() OPENED = OPENED + 1 return { link = "ok", watch = function() end, tick = function() end } end
+            function RUN(fn) coroutine.wrap(fn)() while #DUE > 0 do coroutine.wrap(table.remove(DUE, 1))() end end""")
+        app = os.path.join(os.path.dirname(__file__), "fixtures", "apps", "moyhome.moy")
+        for f in ("warns.lua", "bell.lua", "watch.lua", "house.lua", "service.lua"):
+            with open(os.path.join(app, f)) as src:
+                do(src.read())
+        do("RUN(moy_start) __R = tostring(CUT) .. OPENED for i = 1, 5 do RUN(BEAT) end __R = __R .. OPENED")
+        assert run.get_global("__R") == "false01"
+    finally:
+        run.close()
