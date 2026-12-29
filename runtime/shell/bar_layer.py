@@ -2095,7 +2095,7 @@ class BarLayer:
         sc = 1 if game else max(fs, (16 * fs) // max(1, tf[2]))   # a heading, 16 rows
         was = _ui_draw.print_font(tf[0])
         tx = x + side + 6 * u
-        s = _ui_draw.print_cut(title, max(0, x + w - tx), sc)
+        s = _ui_draw.print_dots(title, max(0, x + w - tx), sc)
         if game:                       # the fixed 320x240 strip: the face's own size
             cv.print(s, tx, (thick - tf[2]) // 2, ink, 1)
         else:
@@ -2134,7 +2134,7 @@ class BarLayer:
         sc = 1 if game else max(fs, (16 * fs) // max(1, tf[2]))
         was = _ui_draw.print_font(tf[0])
         tx = zone[0] + 16 * u + 6 * u
-        s = _ui_draw.print_cut(self._title(where), max(0, zone[0] + zone[2] - tx), sc)
+        s = _ui_draw.print_dots(self._title(where), max(0, zone[0] + zone[2] - tx), sc)
         end = tx + _ui_draw.print_width(s, 1 if game else sc)
         if was is not None:
             _ui_draw.print_font(was)

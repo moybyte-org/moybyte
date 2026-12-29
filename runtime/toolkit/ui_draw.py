@@ -209,6 +209,15 @@ def print_cut(s, maxw, scale=1):
     return got if got or not s else s[:1]
 
 
+def print_dots(s, maxw, scale=1):
+    """`print_cut`, and a cut one ends in dots with a letter's air after them; one with
+    no room for three letters is left out."""
+    if _C.text_width(s, scale, _C.print_font()) <= maxw:
+        return s
+    got = print_cut(s, maxw - _C.text_width("...", scale, _C.print_font()) - 6 * scale, scale).rstrip(" \u00b7-")
+    return got + "..." if len(got) > 2 else ""
+
+
 CART_OFF, CART_ON, CART_APP = 0, 1, 2      # moy_ui.h's MOY_UI_CART_*
 
 
