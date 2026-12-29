@@ -79,8 +79,8 @@
 // oldest first within an order, never a held one, one at a time with the
 // allocation asked again after each: the allocation is the fit test. It
 // stops when the unheld caches hold less than the shortfall, or when only
-// contiguity is short and every one left is pages, whose drop gives back
-// scattered runs. A drop is chosen under the lock and run after it: the
+// contiguity is short and every one left is pages whose runs, the pieces its
+// drop gives back, are shorter than the block asked for. A drop is chosen under the lock and run after it: the
 // cache leaves the table, its owner's drop function runs (C that allocates
 // nothing and takes no lock: it marks what the cache backed as gone and
 // neuters its views), the block is freed and the EPOCH moves, which the
