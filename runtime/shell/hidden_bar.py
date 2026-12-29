@@ -60,7 +60,7 @@ class HiddenBar:
         another. True where that changed, and the page is to be drawn again."""
         ws = self.ws
         run = ws.run
-        if not run.whole and not (run.player is not None and run.player._tool):
+        if not run.whole and not (run.player is not None and run.player.is_app()):
             return False
         whole = self.wants(run) and self._full(run)
         if whole != run.whole:
