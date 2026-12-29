@@ -92,6 +92,9 @@ moybyte_patch_stack_margin
 # A folder that will not read to its end raises: every board takes it
 # (tools/patch_listing_error.py).
 moybyte_patch_listing_error
+# No native emitter: no cart is compiled here
+# (tools/patch_no_native_emit.py).
+moybyte_patch_no_native_emit
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
