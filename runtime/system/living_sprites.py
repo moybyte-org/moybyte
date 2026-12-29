@@ -21,7 +21,6 @@ first, lie at that depth or farther."""
 
 from array import array
 
-import moy_mem as _mem
 from living import Places
 
 FIELDS = 11                 # native/moy_gfx/moy_stamp.h's MOY_SPRITE
@@ -56,7 +55,6 @@ class Sprites(Places):
         self.hour = 12.0
         self.update = self.draw = None
         self.geo = array("h", bytes(14))
-        self.pix = self.mem = None
         self.sheet = None
         self.gen = -1
 
@@ -156,9 +154,9 @@ class Sprites(Places):
             ox, oy = self.w * sc - gw, self.h * sc - gh
             self.scale = 0
             if ox < sc and oy < sc:
-                if self.mem is None:
-                    self.mem = _mem.buf(gfx.sprites())
-                    self.room(SPOTS)
+                if self.mem is None and not self.room(gfx.sprites(), SPOTS):
+                    self.pix = None     # (asked again with the next picture)
+                    return True
                 gfx.sprites(self.mem)
                 g = self.geo
                 g[0], g[1], g[2], g[3], g[4], g[5], g[6] = gw, gh, sc, ox // 2, oy // 2, self.w, self.h
@@ -181,7 +179,5 @@ class Sprites(Places):
         return True
 
     def drop(self):
-        if self.mem is not None:
-            _mem.free(self.mem)
-        self.mem = self.pix = self.lists = self.rows = self.update = self.draw = None
-        self.scale = 0
+        Places.drop(self)
+        self.update = self.draw = None

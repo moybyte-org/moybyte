@@ -536,7 +536,7 @@ class Wallpaper:
         desk surface's)."""
         f = getattr(self.ws.sys_canvas, "strokes_fence", None)
         if f is not None and self.living is not None:
-            f(False)
+            f()
 
     def release_picture_bake(self):
         """Give back the picture's RGB565 bake, keeping the resampled indices:

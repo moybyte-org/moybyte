@@ -39,6 +39,7 @@ from widgets import _ticks_diff, _ticks_ms
 PERIOD_MS = 66              # between two pictures on the desk alone: 15 a second
 BESIDE_MS = 166             # ...and beside a window: 6
 _OVER, _EDGE = 1, 2         # moy_table.h's kinds
+SHORT_MS = 5000             # how long it stands still where there was no room, before it asks again
 QUIET_MS = 150              # how long nothing else has drawn when a picture is begun
 _FPS = 2                    # the stack bit that draws nothing here (the bar's chip)
 
@@ -97,6 +98,8 @@ class DeskSurface:
         self._sig = None            # what `rows` was made for
         self._col = None            # the column's plane: (words, x, y, w, h)
         self._edge = None           # the windows' plane, the glass's size
+        self._held = False          # the planes are in use: the ledger may not drop them
+        self._short = None          # when there was no room for one, or for the picture (ms), else None
         self._pix = None            # the picture's pixels
         self.laid = 0               # frames that carried strokes, since the start
 
@@ -106,15 +109,20 @@ class DeskSurface:
         """The wallpaper as it is now: a new one drops what the last kept."""
         lv = self.ws.wallpaper.living
         if lv is self.lv:
+            for p in (self._col, self._edge):
+                if p is not None and not p[0].live:
+                    self._lost()
             return lv
         rc = self.wm.root_canvas
         if self.mode == 2:
-            rc.strokes_fence(lv is None)
+            rc.strokes_fence()
         for p in (self._col, self._edge):
             if p is not None:
                 _mem.free(p[0])
         self._col = self._edge = None
         self._sig = None
+        self._held = False
+        self._short = None
         self.lv = lv
         self.mode = 0 if lv is None else rc.PICTURES_MOVE
         self.held = [-1] * max(1, len(getattr(rc._comp, "_fbs", None) or ()))
@@ -126,15 +134,44 @@ class DeskSurface:
         self.wm._desk_sig = None    # the desk is drawn live once, its column read
         return lv
 
+    def _lost(self):
+        """The ledger dropped a plane: it is made again as the desk is drawn."""
+        if self._edge is not None and not self._edge[0].live:
+            self._edge = None
+        if self._col is not None and not self._col[0].live:
+            self._col = None
+            self.wm._desk_sig = None
+        self._sig = None
+        self._clear = False
+
+    def _hold(self):
+        """The planes stay until the strokes that read them have landed."""
+        if not self._held:
+            self._held = True
+            for p in (self._col, self._edge):
+                if p is not None:
+                    p[0].hold()
+
+    def _unhold(self):
+        if self._held and (self.mode != 2 or self.wm.root_canvas.strokes_idle()):
+            self._held = False
+            for p in (self._col, self._edge):
+                if p is not None:
+                    p[0].unhold()
+
     def _back(self):
         b = getattr(self.wm.root_canvas._comp, "_back", 0)
         return b if type(b) is int else 0
 
     def standing(self):
         """Whether no stroke may go: something other than windows is on the
-        glass, or a window moves."""
+        glass, a window moves, or there was no room."""
         wm = self.wm
         ws = self.ws
+        if self._short is not None:
+            if _ticks_diff(_ticks_ms(), self._short) < SHORT_MS:
+                return True
+            self._short = None
         return bool(wm.mode != "desktop" or wm.cache_sig & ~_FPS
                     or wm._drag is not None or wm._resize is not None
                     or wm.full_cover() >= 0 or wm._pop_live() or wm.popover_owed()
@@ -159,6 +196,7 @@ class DeskSurface:
                 self._take()
             return False
         self._take()
+        self._unhold()
         self._alone = (self.mode != 0 and (self.n != self.shown or self._time() and not self._ahead())
                        and self._free())
         return self._alone
@@ -243,6 +281,7 @@ class DeskSurface:
             return False
         col = self._col
         rows = self._split([(0, self.wm.desk_rect())], col)
+        self._hold()
         cache.strokes(pix, lv.words, rows, len(rows) // 5, col, None)
         self.cached = self.n
         return True
@@ -272,11 +311,15 @@ class DeskSurface:
                     for i in range(len(self.held)):
                         self.held[i] = -1
                 return
-            if self._col is None:
-                ws.mark_dirty()     # (the column is read as the desk draws live)
-                return
             self._pix = ws.wallpaper.picture_pixels(rc, False)
-            if self._pix is None or not self._plan():
+            if self._pix is None:
+                self._short = _ticks_ms()
+                return
+            if self._col is None:
+                wm._desk_sig = None     # (the column is read as the desk draws live)
+                ws.mark_dirty()
+                return
+            if not self._plan():
                 return
             self._clear = True
         if alone and self.n == self.shown:
@@ -285,6 +328,7 @@ class DeskSurface:
         if self.held[b] == self.n or (not alone and self.held[b] == self.shown):
             self.shown = self.held[b]
             return
+        self._hold()
         few = -1
         if self._few() and self.held[b] >= self.lit[0]:
             few = lv.places().strokes(rc._gfx, self.held[b], self.n, self.rows, self.count)
@@ -306,7 +350,7 @@ class DeskSurface:
         into the buffer left behind. A gesture that starts at any time finds
         the buffer of its first frame as the glass is. Whether one went."""
         rc = self.wm.root_canvas
-        if self.lv is None or self.n != self.shown or not self._ahead() or rc._comp._pend3:
+        if self._take() is None or self.n != self.shown or not self._ahead() or rc._comp._pend3:
             return False
         n = len(self.held)
         b = self._back()
@@ -324,6 +368,7 @@ class DeskSurface:
             self._next()
         if self.count and self.lv.over is not None:
             self.ws.wallpaper.picture_pixels(rc)        # (what is over it in an engine's memory)
+        self._hold()
         if self.count and not rc.strokes_into(b, self._pix, self.lv.words, self.rows, self.count,
                                               self._col, self._edge, self.fresh):
             return False
@@ -336,7 +381,7 @@ class DeskSurface:
         """A frame is about to be drawn: into a buffer no `refill` writes."""
         rc = self.wm.root_canvas
         if self.flies == self._back():
-            rc.strokes_fence(False)
+            rc.strokes_fence()
             self.flies = -1
         elif rc.strokes_idle():
             self.flies = -1
@@ -344,14 +389,21 @@ class DeskSurface:
     # -- the planes ------------------------------------------------------------
 
     def _plane(self, was, x, y, w, h):
-        """A plane of that size, `was` where it is one, that no stroke reads."""
+        """A plane of that size, `was` where it is one, that no stroke reads:
+        a ledger cache (moy_mem.BACKDROP), held. None where there is no room."""
+        rc = self.wm.root_canvas
         if self.mode == 2:
-            self.wm.root_canvas.strokes_fence(False)
+            rc.strokes_fence()
+        self._hold()
         if was is not None:
             if was[3] == w and was[4] == h:
                 return was if was[1] == x and was[2] == y else (was[0], x, y, w, h)
             _mem.free(was[0])
-        return (_mem.buf(4 * w * h), x, y, w, h)
+        b = rc.cache_bytes(4 * w * h, _mem.BACKDROP)
+        if not b.live:
+            self._short = _ticks_ms()
+            return None
+        return (b.hold(), x, y, w, h)
 
     def _read(self, plane, rects, draw):
         """`plane` over `rects`, from what `draw()` puts there: on black,
@@ -377,9 +429,12 @@ class DeskSurface:
             return rect
         dx, dy = self.wm.desk_rect()[:2]
         rect = (dx, dy, rect[0] + rect[2] - dx, rect[1] + rect[3] - dy)
-        if rect[2] > 0 and rect[3] > 0:
+        if self.ws.wallpaper.picture_pixels(self.wm.root_canvas, False) is None:
+            self._short = _ticks_ms()       # (the picture before a plane over it)
+        elif rect[2] > 0 and rect[3] > 0:
             self._col = self._plane(self._col, rect[0], rect[1], rect[2], rect[3])
-            self._read(self._col, (rect,), draw)
+            if self._col is not None:
+                self._read(self._col, (rect,), draw)
         self._sig = None
         self.held[self._back()] = -1
         return rect
@@ -432,9 +487,8 @@ class DeskSurface:
             far = _cut(far, *b)
         near.extend(corners)
         if near:
-            try:
-                self._edge = self._plane(self._edge, 0, 0, rc.w, rc.h)
-            except MemoryError:
+            self._edge = self._plane(self._edge, 0, 0, rc.w, rc.h)
+            if self._edge is None:
                 return False
             self._read(self._edge, near, wm.draw_unders)
         self.rows = self._split([(0, r) for r in far] + [(_EDGE, r) for r in near], self._col)

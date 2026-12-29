@@ -391,16 +391,34 @@ class Places:
 
     def __init__(self):
         self.scale = 0
+        self.mem = self.pix = None
         self.lists = self.rows = None   # (a glass whose picture stands takes none)
         self.count = [0] * self.KEEP
         self.of = [-1] * self.KEEP      # the picture each list leads to
         self.at = 0
         self.owed = False       # the pixels moved since an engine's memory had them
 
-    def room(self, most):
-        """Lists of `most` places each."""
-        self.lists = [array("h", bytes(8 * most)) for _ in range(self.KEEP)]
-        self.rows = array("h", bytes(10 * 2 * most))
+    def room(self, n, most):
+        """`mem`, n bytes, and lists of `most` places each, one ledger cache
+        held for as long as they are drawn. Whether there was room: a picture
+        without them stands."""
+        n = (n + 7) & ~7
+        one = 8 * most                  # a list: four int16 a place
+        b = _mem.cache(n + self.KEEP * one + 20 * most, _mem.BACKDROP)      # (two strokes of five a place)
+        if not b.live:
+            return False
+        self.mem = b.hold()
+        m = memoryview(b)
+        self.lists = [m[n + k * one:n + (k + 1) * one] for k in range(self.KEEP)]
+        self.rows = m[n + self.KEEP * one:]
+        return True
+
+    def drop(self):
+        self.lists = self.rows = self.pix = None
+        self.scale = 0
+        if self.mem is not None:
+            _mem.free(self.mem)
+            self.mem = None
 
     def turn(self):
         """The list the next picture's places go into."""
@@ -424,7 +442,7 @@ class Places:
             i = self.of.index(k)
             if self.count[i] < 0:
                 return -1
-            got = gfx.spots(memoryview(self.rows)[5 * c:], plan, count, self.lists[i],
+            got = gfx.spots(self.rows[10 * c:], plan, count, self.lists[i],
                             self.count[i], self.scale)
             if got < 0:
                 return -1
@@ -443,8 +461,6 @@ class Swarm(Places):
     def __init__(self, data):
         Places.__init__(self)
         self.glow, self.inks, self.places = data
-        self.pix = None         # the pixels the lights are in
-        self.mem = None
         self.nums = array("h", [n for _k, n in self.NUMBERS])
         self.src = self         # the script `nums` were read from
 
@@ -466,9 +482,9 @@ class Swarm(Places):
             for (pw, ph), place in self.places.items():
                 sc = w // pw
                 if sc >= 1 and w == pw * sc and h == ph * sc:
-                    if self.mem is None:
-                        self.mem = _mem.buf(gfx.swarm_start())
-                        self.room(self.MOST)
+                    if self.mem is None and not self.room(gfx.swarm_start(), self.MOST):
+                        self.pix = None         # (asked again with the next picture)
+                        return False
                     if gfx.swarm_start(self.mem, pw, ph, sc, array("h", place), _ticks_ms()):
                         self.scale = sc
                     break
@@ -479,9 +495,3 @@ class Swarm(Places):
                                              self.nums, dt, spots)
         self.owed = True
         return True
-
-    def drop(self):
-        if self.mem is not None:
-            _mem.free(self.mem)
-        self.mem = self.pix = self.lists = self.rows = None
-        self.scale = 0

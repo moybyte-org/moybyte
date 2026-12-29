@@ -353,7 +353,7 @@ why = "It runs no carts (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_gfx"
-why = "No canvas: nothing dispatches into the draw kernel, and moycore's services part compiles none of the raster the XIAO takes moycore whole for."
+why = "No canvas: nothing dispatches into the draw kernel, and moycore's services part compiles none of the raster."
 
 [[native.shared.deny]]
 module = "moy_alloc"
@@ -387,8 +387,7 @@ The Lua tier's services alone (native/moycore/micropython.cmake, THE
 SERVICES PART): an installed app's service runs here while its window runs in
 the browser this board serves (device/zero_svc.py). Owner, 2026-12-07 (#320):
 a headless board with no PSRAM runs no carts, so the cart runtime, the PICO-8
-machine, the raster and the glass the XIAO takes with moycore whole (its
-2026-11-26 decision, which stands on boards with PSRAM) would never run here.
+machine, the raster and the glass would never run here.
 The services part costs 261 KiB of flash against the whole module's 568 KiB
 (#320's measurements), and the factory slot grew for it (the partition CSV)."""
 
@@ -422,7 +421,7 @@ why = "The kernel's entry, the VM service and the serial floor (the XIAO's reaso
 
 [[native.shared.deny]]
 module = "moy_glass"
-why = "No glass, and moycore's services part includes none of it (the XIAO takes it for moycore whole)."
+why = "No glass, and moycore's services part includes none of it."
 
 [[native.shared.deny]]
 module = "moy_input"

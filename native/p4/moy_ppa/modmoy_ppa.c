@@ -225,6 +225,7 @@ static bool table_wait(void) {
 
 static bool rb_task_make(void);
 static bool fb_make(void);
+static void table_begin(void);
 
 // init() -> True once the SRM client is registered (idempotent). False on
 // failure (no PPA / OOM), so the caller can fall back to the CPU kernel.
@@ -277,6 +278,7 @@ bool moy_ppa_k_init(void) {
         // the C draws' big fills too (the canvas's PPA_FILL_MIN_PX)
         moy_target_dma(ppa_target_fill, MOY_PPA_FILL_LEAST);
     }
+    table_begin();
     s_submitted = 0;
     s_done = 0;
     rb_task_make();
@@ -2501,22 +2503,20 @@ static bool table_trans_done_cb(ppa_client_handle_t client, ppa_event_data_t *ed
 // Below this many pixels a stroke is the CPU's: its hand-over would cost more.
 #define MOY_TABLE_LEAST 2048
 
-static bool table_begin(void) {
-    if (s_blend != NULL) {
-        return true;
-    }
+// The blend engine's client, made at the boot with the others: made with the
+// first moving picture it would stand in the middle of the internal heap.
+static void table_begin(void) {
     ppa_client_config_t cfg = {
         .oper_type = PPA_OPERATION_BLEND,
         .max_pending_trans_num = MOY_TABLE_PENDING,
         .data_burst_length = PPA_DATA_BURST_LENGTH_128,
     };
-    if (s_srm == NULL || ppa_register_client(&cfg, &s_blend) != ESP_OK) {
-        s_blend = NULL;
-        return false;
+    if (ppa_register_client(&cfg, &s_blend) != ESP_OK) {
+        s_blend = NULL;         // the CPU lays the strokes
+        return;
     }
     ppa_event_callbacks_t cbs = { .on_trans_done = table_trans_done_cb };
     ppa_client_register_event_callbacks(s_blend, &cbs);
-    return true;
 }
 
 static void table_end(void) {
@@ -2532,7 +2532,7 @@ static void table_end(void) {
 static mp_obj_t moy_ppa_table(mp_obj_t words_in) {
     mp_buffer_info_t w;
     mp_get_buffer_raise(words_in, &w, MP_BUFFER_READ);
-    if (w.len < 1024 || !table_begin() || !table_wait()) {
+    if (w.len < 1024 || s_blend == NULL || !table_wait()) {
         return mp_const_false;
     }
     const uint32_t *p = w.buf;
@@ -2691,13 +2691,6 @@ static mp_obj_t moy_ppa_table_done(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_table_done_obj, moy_ppa_table_done);
 
-// table_end(): the engine's client given back, for a wallpaper gone.
-static mp_obj_t moy_ppa_table_end(void) {
-    table_end();
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_table_end_obj, moy_ppa_table_end);
-
 // fill(dst, dw, dh, x, y, w, h, rgb565) -> True when the PPA took it: the
 // (x, y, w, h) block of an RGB565 picture, filled on the DMA engine.
 static mp_obj_t moy_ppa_fill(size_t n_args, const mp_obj_t *args) {
@@ -2725,7 +2718,6 @@ static const mp_rom_map_elem_t moy_ppa_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_table_source), MP_ROM_PTR(&moy_ppa_table_source_obj) },
     { MP_ROM_QSTR(MP_QSTR_table_sync), MP_ROM_PTR(&moy_ppa_table_sync_obj) },
     { MP_ROM_QSTR(MP_QSTR_table_done), MP_ROM_PTR(&moy_ppa_table_done_obj) },
-    { MP_ROM_QSTR(MP_QSTR_table_end), MP_ROM_PTR(&moy_ppa_table_end_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate), MP_ROM_PTR(&moy_ppa_rotate_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_scale), MP_ROM_PTR(&moy_ppa_rotate_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_bounce), MP_ROM_PTR(&moy_ppa_rotate_bounce_obj) },

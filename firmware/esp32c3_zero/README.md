@@ -80,8 +80,8 @@ chip changes.
   64 KB for the fast console (below; owner, 2026-11-26, at the store's
   expense) and by 256 KB for the apps' services (below; owner, 2026-12-07),
   and the flash that brings each table formats the store once.
-- **It runs apps' services, and no carts** (owner, 2026-12-07, #320). It
-  takes moycore as its services part (board.toml's `part = "services"`,
+- **It runs apps' services, and no carts** (owner, 2026-12-07, #320). As
+  the XIAO, it takes moycore as its services part (board.toml's `part = "services"`,
   `native/moycore/micropython.cmake`'s THE SERVICES PART): the Lua tier's
   services, with moy_lua and moy_app, and no cart runtime, PICO-8 machine,
   raster or glass, which a board with no screen never runs.

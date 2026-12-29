@@ -163,7 +163,7 @@ class _Ring:
         ws.wallpaper.living.make = made
         self.words[0] = array("I", ws.wallpaper.living.words)
         root._comp._pend3 = []
-        root.strokes_idle, root.strokes_fence = (lambda: True), (lambda gone: None)
+        root.strokes_idle, root.strokes_fence = (lambda: True), (lambda: None)
         root.strokes_into = self._into
 
     def _into(self, i, *a):
@@ -487,7 +487,7 @@ def test_a_light_leaves_the_picture_as_it_was(meadow):
         assert sw.step(gfx, pix, w, h, art, 24, 0.066)
         named = bytearray(w * h)
         for i in range(sw.count[sw.at]):
-            x, y, rw, rh = (v * sw.scale for v in sw.lists[sw.at][4 * i:4 * i + 4])
+            x, y, rw, rh = (v * sw.scale for v in memoryview(sw.lists[sw.at]).cast("h")[4 * i:4 * i + 4])
             for j in range(y, y + rh):
                 named[j * w + x:j * w + x + rw] = b"\1" * rw
         assert all(n or a == b for n, a, b in zip(named, was, bytes(pix)))
@@ -533,3 +533,103 @@ def test_the_swarm_gathers_into_the_drawing_and_follows_it(meadow):
 def test_a_script_says_its_numbers():
     got = living.numbers("# no\nHOW_MANY = 12   # twelve\nHOW_MANY = 3\n  HOW_FAST = 9\nA = b\nB=-4\n")
     assert got == {"HOW_MANY": 12, "B": -4}
+
+
+@pytest.fixture(params=["refused", "full"])
+def tight(request):
+    """A ledger with no room for a cache: refused every one, or a PSRAM nearly full."""
+    mm = desk_surface._mem
+
+    def on():
+        if request.param == "refused":
+            mm.chaos(mm.CHAOS_REFUSE)
+        else:
+            mm.fake(800 << 10, 4096)        # (the picture is 600 KB)
+
+    def off():
+        mm.chaos(mm.CHAOS_OFF)
+        mm.fake(0)
+    yield on, off
+    off()
+
+
+@pytest.mark.parametrize("cart", ["moybyte.emerald_gorge", "moybyte.firefly_meadow"])
+def test_a_wallpaper_started_on_a_full_heap_stands_still(tmp_path, monkeypatch, tight, cart):
+    """...its picture whole on the glass, the icons and a window over it, and nothing raised; it
+    moves once there is room."""
+    clock = _Clock()
+    monkeypatch.setattr(desk_surface, "_ticks_ms", clock)
+    ws = build_desktop_ws(tmp_path, sys_size=(1024, 600))
+    drv = make_drv(ws)
+    dst = tmp_path / (cart + ".moy")
+    shutil.copytree(os.path.join(os.path.dirname(MEADOW), cart + ".moy"), dst)
+    ws.carts.all.append(moy_carts.load(str(dst)))
+    quiesce(ws)
+    drv.clock = clock
+    on, off = tight
+    on()
+    ws.look.select_wallpaper(cart, persist=False)
+    s = ws.wm.surface
+    _later(ws, drv, 200, 6)
+    assert s.standing() and s._col is None and s._edge is None
+    n = s.n
+    _settings(ws, drv)
+    _later(ws, drv, 200, 6)
+    assert s.n == n and ws.wallpaper.living is not None
+    seen = _glass(ws)
+    off()
+    drawn = ws.frame_state.frames_drawn
+    _later(ws, drv, 200, 5)
+    assert ws.frame_state.frames_drawn - drawn < 3      # (asked again now and then, not each frame)
+    _later(ws, drv, 6000, 2)
+    _later(ws, drv, 200, 8)
+    assert s.n > n and s._col is not None and s._edge is not None
+    assert _off(seen, _glass(ws))[1] < 256              # (the same desk, a few pictures on)
+    got = _off(_glass(ws), _whole(ws, drv))
+    assert got[0] < 30 and got[1] < 40, got
+
+
+def test_a_picture_there_is_no_room_for_leaves_the_fill_and_asks_no_frames(tmp_path, monkeypatch):
+    clock = _Clock()
+    monkeypatch.setattr(desk_surface, "_ticks_ms", clock)
+    ws = build_desktop_ws(tmp_path, sys_size=(1024, 600))
+    drv = make_drv(ws)
+    dst = tmp_path / "moybyte.emerald_gorge.moy"
+    shutil.copytree(GORGE, dst)
+    ws.carts.all.append(moy_carts.load(str(dst)))
+    quiesce(ws)
+    drv.clock = clock
+    desk_surface._mem.fake(300 << 10, 4096)
+    try:
+        ws.look.select_wallpaper("moybyte.emerald_gorge", persist=False)
+        _later(ws, drv, 200, 4)
+        drawn, n = ws.frame_state.frames_drawn, ws.wm.surface.n
+        _later(ws, drv, 200, 20)
+        assert ws.frame_state.frames_drawn - drawn < 3 and ws.wm.surface.n == n
+    finally:
+        desk_surface._mem.fake(0)
+
+
+def test_a_plane_the_ledger_drops_is_made_again(desk):
+    """Between two pictures, never while one is laid; the next frame's glass is whole."""
+    ws, drv = desk
+    mm = desk_surface._mem
+    _settings(ws, drv)
+    _later(ws, drv, 200, 6)
+    s = ws.wm.surface
+    held = []
+    strokes = ws.sys_canvas.strokes
+    ws.sys_canvas.strokes = lambda *a: held.append(s._held) or strokes(*a)
+    _later(ws, drv, 200, 3)
+    assert held and all(held)
+    del ws.sys_canvas.strokes
+    s.due()
+    assert not s._held
+    n = s.n
+    while mm.drop_next():
+        pass
+    assert not s._col[0].live and not s._edge[0].live
+    _later(ws, drv, 200, 8)
+    assert s.n > n and s._col[0].live and s._edge[0].live
+    got = _off(_glass(ws), _whole(ws, drv))
+    assert got[0] < 30 and got[1] < 40, got
