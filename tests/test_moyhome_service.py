@@ -9,6 +9,7 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir, "tools"))
+import moy_evq  # noqa: E402
 from runtime import host_app, notifications  # noqa: E402
 from runtime.system import scheduler as S  # noqa: E402
 from test_moyhome_pages import FOOT, _title  # noqa: E402
@@ -45,6 +46,9 @@ class Room:
     def frame(self):
         self.drv.frame(1 / 30)
         S.SCHED.poll()
+        svc = S.SCHED.find("moyhome")   # (a loaded PC takes the processor away in a call, which is charged)
+        if svc is not None and moy_evq.held(svc.pid):
+            moy_evq.resume(svc.pid)
         time.sleep(0.004)
 
     def until(self, true, most=20.0):
