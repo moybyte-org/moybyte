@@ -401,6 +401,12 @@ def binding():
         failed = []
 
         def rd(_ctx, buf, n):
+            if not buf:                 # back to its start
+                try:
+                    stream.seek(0)
+                except (OSError, ValueError):
+                    return -1
+                return 0
             try:
                 got = stream.read(n)
             except Exception as exc:  # noqa: BLE001 -- raised again below

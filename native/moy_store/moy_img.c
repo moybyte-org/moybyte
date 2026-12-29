@@ -368,12 +368,13 @@ static int verdict(const stream_t *st) {
     return st->failed ? MOY_IMG_READ : MOY_IMG_NOT;
 }
 
-int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, uint32_t *h) {
-    stream_t *st = state;
+// The source's bytes up to and including the first `"data"` and the quote
+// that opens its value, into hb: the object ahead of it, closed, its length
+// in *len.
+static int read_head(stream_t *st, moy_img_read_t rd, void *ctx, char hb[MOY_IMG_HEAD + 1], size_t *len) {
     memset(st, 0, offsetof(stream_t, in));
     st->rd = rd;
     st->ctx = ctx;
-    char hb[MOY_IMG_HEAD + 1];
     size_t n = 0;
     while (n < 6 || memcmp(hb + n - 6, "\"data\"", 6) != 0) {
         int c = n < MOY_IMG_HEAD ? sbyte(st) : -1;
@@ -395,12 +396,82 @@ int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, 
         return MOY_IMG_NOT;
     }
     hb[n++] = '}';
-    const char *os, *oe;
-    if (object_wh(hb, n, &os, &oe, w, h) != MOY_IMG_OK) {
+    *len = n;
+    return sbyte_ws(st) == ':' && sbyte_ws(st) == '"' ? MOY_IMG_OK : verdict(st);
+}
+
+// What follows the value's closing quote, at most MOY_IMG_HEAD bytes: `}`, or
+// the object's other members and `}`. Those are an object of their own in
+// tb[0, *len), opened with `{` in their comma's place; *len 0 with none.
+static int read_tail(stream_t *st, char tb[MOY_IMG_HEAD + 1], size_t *len) {
+    size_t n = 0;
+    int c;
+    *len = 0;
+    while ((c = sbyte(st)) >= 0) {
+        if (n == MOY_IMG_HEAD) {
+            return MOY_IMG_NOT;
+        }
+        tb[n++] = (char)c;
+    }
+    if (st->failed) {
+        return MOY_IMG_READ;
+    }
+    const char *t = moy_json_ws(tb, tb + n), *te = tb + n;
+    if (t < te && *t == '}') {
+        return moy_json_ws(t + 1, te) == te ? MOY_IMG_OK : MOY_IMG_NOT;
+    }
+    if (t >= te || *t != ',') {
         return MOY_IMG_NOT;
     }
-    if (sbyte_ws(st) != ':' || sbyte_ws(st) != '"') {
-        return verdict(st);
+    n = (size_t)(te - t);
+    memmove(tb, t, n);
+    tb[0] = '{';
+    te = tb + n;
+    const char *in = moy_json_ws(tb + 1, te);
+    const char *e = moy_json_value(tb, te, 0);
+    if (e == NULL || in >= te || *in == '}' || moy_json_ws(e, te) != te) {
+        return MOY_IMG_NOT;
+    }
+    *len = n;
+    return MOY_IMG_OK;
+}
+
+int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, uint32_t *h) {
+    stream_t *st = state;
+    char hb[2 * MOY_IMG_HEAD + 2], tb[MOY_IMG_HEAD + 1];
+    const char *os, *oe;
+    size_t n, tn;
+    int rc = read_head(st, rd, ctx, hb, &n);
+    if (rc != MOY_IMG_OK) {
+        return rc;
+    }
+    if (object_wh(hb, n, &os, &oe, w, h) != MOY_IMG_OK) {
+        // The size is not ahead of the value: the members of both sides are
+        // one object, and the source is begun again.
+        int c;
+        do {
+            c = sbyte(st);
+        } while (c >= 0 && c != '"');
+        rc = c < 0 ? verdict(st) : read_tail(st, tb, &tn);
+        if (rc != MOY_IMG_OK) {
+            return rc;
+        }
+        if (tn == 0) {
+            return MOY_IMG_NOT;
+        }
+        const char *in = moy_json_ws(moy_json_ws(hb, hb + n) + 1, hb + n);
+        n--;                                // the closing `}`
+        if (in < hb + n) {
+            hb[n++] = ',';
+        }
+        memcpy(hb + n, tb + 1, tn - 1);
+        if (object_wh(hb, n + tn - 1, &os, &oe, w, h) != MOY_IMG_OK || rd(ctx, NULL, 0) < 0) {
+            return MOY_IMG_NOT;
+        }
+        rc = read_head(st, rd, ctx, hb, &n);
+        if (rc != MOY_IMG_OK) {
+            return rc;
+        }
     }
     st->w = *w;
     st->h = *h;
@@ -499,31 +570,7 @@ static int stream_end(stream_t *st) {
         || st->pads != (int)((4u - st->n64 % 4u) % 4u)) {
         return verdict(st);
     }
-    // What follows the value, at most MOY_IMG_HEAD bytes: `}`, or the
-    // object's other members (a copy's provenance) and `}`.
-    char tb[MOY_IMG_HEAD + 1];
-    size_t n = 0;
-    int c;
-    while ((c = sbyte(st)) >= 0) {
-        if (n == MOY_IMG_HEAD) {
-            return MOY_IMG_NOT;
-        }
-        tb[1 + n++] = (char)c;
-    }
-    if (st->failed) {
-        return MOY_IMG_READ;
-    }
-    const char *t = moy_json_ws(tb + 1, tb + 1 + n), *te = tb + 1 + n;
-    if (t < te && *t == '}') {
-        return moy_json_ws(t + 1, te) == te ? MOY_IMG_OK : MOY_IMG_NOT;
-    }
-    if (t >= te || *t != ',') {
-        return MOY_IMG_NOT;
-    }
-    char *o = (char *)t;
-    *o = '{';
-    const char *in = moy_json_ws(o + 1, te);
-    const char *e = moy_json_value(o, te, 0);
-    return e != NULL && in < te && *in != '}' && moy_json_ws(e, te) == te ? MOY_IMG_OK
-                                                                       : MOY_IMG_NOT;
+    char tb[MOY_IMG_HEAD + 1];              // the object's other members (a copy's provenance)
+    size_t n;
+    return read_tail(st, tb, &n);
 }

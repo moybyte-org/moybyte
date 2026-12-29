@@ -71,29 +71,30 @@ def colour_name(c, dot=" · "):
     return str(c) + dot + _NAMES[c] if c < len(_NAMES) else str(c)
 
 
+def _number(text, key):
+    """The number `key` names in a piece of a blob's JSON, 0 where it names none."""
+    i = text.find(key)
+    if i < 0:
+        return 0
+    i = text.find(":", i) + 1
+    while i < len(text) and text[i] == " ":
+        i += 1
+    j = i
+    while j < len(text) and "0" <= text[j] <= "9":
+        j += 1
+    return int(text[i:j] or 0)
+
+
 def picture_size(blob):
-    """A drawing's (w, h) from its blob's head, without decoding it; None
-    when the blob is not a picture's."""
+    """A drawing's (w, h) from the two ends of its blob (its data is between
+    them), without decoding it; None when the blob is not a picture's."""
     if not blob:
         return None
-    head = blob[:160]
-    if not isinstance(head, str):
-        head = str(bytes(head), "utf-8", "ignore")
-    out = []
-    for key in ('"w"', '"h"'):
-        i = head.find(key)
-        if i < 0:
-            return None
-        i = head.find(":", i) + 1
-        while i < len(head) and head[i] == " ":
-            i += 1
-        j = i
-        while j < len(head) and "0" <= head[j] <= "9":
-            j += 1
-        if j == i:
-            return None
-        out.append(int(head[i:j]))
-    return (out[0], out[1]) if out[0] > 0 and out[1] > 0 else None
+    ends = [blob[:160], blob[-160:]]
+    if not isinstance(blob, str):
+        ends = [str(bytes(t), "utf-8", "ignore") for t in ends]
+    w, h = [_number(ends[0], k) or _number(ends[1], k) for k in ('"w"', '"h"')]
+    return (w, h) if w > 0 and h > 0 else None
 
 
 def read_cover(blob, dst, dw, dh):

@@ -425,6 +425,10 @@ static int pics_fn(void *ud, int node, const char *pic, size_t n, const int32_t 
 static int mem_read(void *ctx, uint8_t *buf, size_t n)
 {
     mem_rd_t *m = (mem_rd_t *)ctx;
+    if (!buf) {
+        m->at = 0;
+        return 0;
+    }
     size_t k = m->n - m->at < n ? m->n - m->at : n;
     memcpy(buf, m->p + m->at, k);
     m->at += k;

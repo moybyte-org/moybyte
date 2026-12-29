@@ -44,13 +44,17 @@ int moy_img_decode(const char *text, size_t n, uint8_t *pix, size_t cap,
 //
 // A picture read from its FILE, a row at a time, and resampled into a screen
 // as it comes: no w*h raster anywhere and no copy of the file. It reads the
-// form the writers write -- `data` after `w` and `h` and near the end, its
-// base64 bare (no escape, no whitespace), padded -- and nothing else:
+// form the writers write -- `data` near one end, its base64 bare (no escape,
+// no whitespace), padded -- and nothing else:
 //
 //   the head    the bytes up to and including the first `"data"`, which ends
 //               within the first MOY_IMG_HEAD bytes. Cut back past its
 //               whitespace and one comma and closed with `}`, it is a JSON
-//               object whose `w` and `h` read as moy_img_head reads them.
+//               object whose `w` and `h` read as moy_img_head reads them. A
+//               picture whose size follows its `data` (a board's before
+//               v0.15, json.dumps in the order of MicroPython's dict) is read
+//               to its end for it and begun again: twice through its bytes,
+//               once through its pixels.
 //   the value   whitespace, `:`, whitespace, `"`, base64 characters, at most
 //               two `=` (exactly the padding the count asks for, which is
 //               never 4k+1), `"`.
@@ -66,7 +70,7 @@ int moy_img_decode(const char *text, size_t n, uint8_t *pix, size_t cap,
 #define MOY_IMG_HEAD 256u
 
 // Up to `n` bytes of the source into `buf`: how many, 0 at its end, < 0 when
-// it failed.
+// it failed. With `buf` NULL: back to the source's start, < 0 where it cannot.
 typedef int (*moy_img_read_t)(void *ctx, uint8_t *buf, size_t n);
 
 // The streamed reader's state, in bytes, the inflater's 32 KiB window in it:
