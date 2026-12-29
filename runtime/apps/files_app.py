@@ -433,7 +433,6 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self._carts = ctx.carts
         self._copies = PictureCopies(ctx)
         self.names = names
-        self._look = None             # the look's generation the rows were read under
         self.rows = ()                # (name, kind, kind label, icon, cart) per row
         self.counts = {}
         self.trash = ()
@@ -448,13 +447,9 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
     def handle_input(self, i):
         return self.engine.keys(i)
 
-    def draw(self, dt):
-        gen = self._theme.gen()
-        if gen != self._look:
-            if self._look is not None and self.engine.root is not None and self.place == PROJECTS:
-                self._in(self._refresh, self.sel_name())    # what is in use moved
-            self._look = gen
-        super().draw(dt)
+    def look_moved(self):
+        if self.place == PROJECTS:
+            self._in(self._refresh, self.sel_name())    # what is in use moved
 
     # -- the page's state, read and written from the console's side -------------
 
@@ -934,8 +929,6 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
                 self.status = "No app opens it"
         elif verb == "PLAY":
             self._nav.play(row[4])
-            if self._nav.in_use(row[4]) is not None:
-                self._refresh(name)
         elif verb == "SEND":
             item = row[4] if kind == PROJECTS else _intents.item_of(kind, name)
             if item is None or not _intents.INTENTS.send(_intents.SHELL, item):

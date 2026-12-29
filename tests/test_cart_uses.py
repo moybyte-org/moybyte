@@ -132,7 +132,13 @@ def test_files_says_use_and_then_in_use(ws):
     assert ws.look.wallpaper_id == SKY and ws.wm.top_kind() == "files" and ws.cart.get("title") == "Files"
     assert use("Sky") == "on"
     host = app.page_host()
-    assert host.box("apply") is not None and host.box("v_play") is None
+    assert host.box("apply") is None and host.box("v_play") is None, "it says In use and takes no press"
+    row = next(k for k, r in enumerate(app.rows) if r[0] == name)
+    shown = lambda: [r.use for r in app._get("files")][row]
+    assert shown() == "on"
+    ws.look.select_wallpaper(None)
+    _frames(ws)
+    assert shown() == "use", "another pick, and it is offered again"
 
 
 def test_the_projects_window_s_button_uses_it(ws):

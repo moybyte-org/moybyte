@@ -689,7 +689,6 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.models = {}              # each model's rows as last written
         self._tight = False           # `s.tight` as last filled
         self.owed = False             # the last frame's press moved the page
-        self._look = -1               # the look's generation the page was filled under
         self.fill_owed = True         # the page's states owe a fill (`_Owed`, a handler's `_lay`)
         self._damage = _Owed(self._damage, self)
         self.phase = "list"
@@ -1759,7 +1758,6 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         cart = self._inst.find(self.cur["cart"]["folder"])
         if cart is not None:
             self._nav.play(cart)
-            self._damage.all()
 
     def _answer(self, install):
         """The install prompt answered: Install puts the build on the shelf,
@@ -1945,16 +1943,15 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if tight != self._tight:
             self._tight = tight
             self.fill_owed = True
-        gen = self._theme.gen()
-        if gen != self._look:
-            self._look = gen              # another wallpaper or theme: what is in use moved
-            self.fill_owed = True
         if self.fill_owed:
             self.fill_owed = False
             self.engine.run(fill, self, action="fill")
             ui.commit(self.engine)
         super().draw(dt)
         self.owed = self.fill_owed        # a press in the frame moved the page: the next frame shows it
+
+    def look_moved(self):
+        self._damage.all()                # what is in use moved: the next frame fills
 
     def moved(self):
         return self.owed or super().moved()
