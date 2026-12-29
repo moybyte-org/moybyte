@@ -1225,6 +1225,62 @@ def elf_lane_cores(board, board_dir):
     return seen
 
 
+def elf_late_writes(board, board_dir):
+    """The Late Write game, unsigned, run and left three times: after each
+    its file's first byte and whether the rest follows from it, and how many
+    threads were killed at an end and processes left running."""
+    import shutil
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_late_write.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_late_")
+    out = os.path.join(tmp, "elf_late_write.moy")
+    elf_cart.build(src, out, [chip], signed=False)
+    wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
+    shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/elf_late_write.moy")
+    board.pyval(RESCAN, timeout=60)
+    late = root.rsplit("/", 1)[0] + "/apps/elf_late_write/saves%2flate"
+    board.pyexec("""def _late(ws=ws):
+    try:
+        f = open(%r, 'rb')
+    except OSError:
+        return (0, False)
+    with f:
+        first, at, ok = None, 0, True
+        while ok:
+            b = f.read(1792)            # 7 * 256: the bytes come round
+            if not b:
+                break
+            if first is None:
+                first, want = b[0], bytes((b[0] + i * 7) & 255 for i in range(1792))
+            ok = b == want[:len(b)]
+            at += len(b)
+    return (first, ok and at == 262144)
+ws._late = _late
+def _late_gone(ws=ws):
+    try:
+        __import__('os').remove(%r)
+    except OSError:
+        pass
+ws._late_gone = _late_gone""" % (late, late), strict=True)
+    try:
+        board.pyval("ws.with_sd(ws._late_gone) or 1", timeout=20, strict=True)
+        before = board.pyval("__import__('moy_elf').stats()", strict=True)
+        runs = []
+        for _ in range(3):
+            _runs_clean(board, "Late Write")
+            runs.append(tuple(board.pyval("ws.with_sd(ws._late)", timeout=60, strict=True)))
+        after = board.pyval("__import__('moy_elf').stats()", strict=True)
+        return runs, (after[2] - before[2], after[3] - before[3])
+    finally:
+        board.pyexec("ws.with_sd(ws._late_gone)\ndel ws._late, ws._late_gone", strict=True)
+
+
 def elf_runs_in_place(board, board_dir):
     """A P4 runs a signed C module in place (native/moy_elf/README.md, In
     place on the P4s): a driver-like one and a threaded one written into the
@@ -3596,6 +3652,15 @@ def test_a_game_s_lane_computes_off_the_game_s_core(board):
     cores = elf_lane_cores(board, glass.BOARD_DIR)
     print("\nLANE CORES %s" % cores)
     assert len(cores) >= 12 and set(cores) == {1}, cores
+
+
+@needs("console", "elf")
+def test_what_a_game_writes_as_it_is_stopped_is_whole(board):
+    """At the idle priority 160 KB took a P4 more than the stop's two seconds:
+    the write was lost, and the game's memory with it until a restart."""
+    runs, ended = elf_late_writes(board, glass.BOARD_DIR)
+    print("\nLATE WRITE %s, threads killed and processes left %s" % (runs, ended))
+    assert runs == [(1, True), (2, True), (3, True)] and ended == (0, 0), (runs, ended)
 
 
 @needs("console", "elf")
