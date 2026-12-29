@@ -80,9 +80,15 @@ static void mem_gone(uit_head_t h)
     mem_blocks--;
 }
 
+// A block PSRAM has no room for is growth nobody declared: the ledger drops caches for it, and it is
+// asked for once more (moy_mem.h, THE SHORTFALL).
 static void *mem_alloc(size_t n, moy_life_t life)
 {
-    uit_head_t *b = moy_kalloc(n + UIT_HEAD, life, UIT_PLACE);
+    uit_head_t *b = moy_kalloc(n + UIT_HEAD, life, MOY_KMEM_PSRAM);
+    if (!b) {
+        (void)moy_mem_post(n + UIT_HEAD, n + UIT_HEAD);
+        b = moy_kalloc(n + UIT_HEAD, life, UIT_PLACE);
+    }
     return b ? mem_took(b, n, 0) : NULL;
 }
 
@@ -94,9 +100,12 @@ void *uit_malloc(size_t n)
 static void *mem_realloc(void *p, size_t n, moy_life_t life)
 {
     uit_head_t *b = (uit_head_t *)p - 1, was = *b;
-    b = moy_krealloc(b, n + UIT_HEAD, life, UIT_PLACE);
-    if (!b)
+    uit_head_t *q = moy_krealloc(b, n + UIT_HEAD, life, UIT_PLACE);
+    if (!q && moy_mem_post(n + UIT_HEAD, n + UIT_HEAD))
+        q = moy_krealloc(b, n + UIT_HEAD, life, UIT_PLACE);
+    if (!q)
         return NULL;
+    b = q;
     mem_gone(was);
     return mem_took(b, n, was.how == BOOKED);
 }
