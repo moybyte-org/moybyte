@@ -1532,9 +1532,13 @@ typedef struct {
     int32_t r;
 } gfile_t;
 
-// On the VM's task (the hop): the cart's file verb, moycore_files' answer.
+// On the VM's task (the hop): the cart's file verb, moycore_files' answer; a
+// run past its end has no files left (moy_os_late), and the verb's `none`.
 static void gfile_body(void *arg) {
     gfile_t *c = arg;
+    if (c->ch->over) {
+        return;
+    }
     uint32_t len = c->len > 0x7FFFFFFFu ? 0x7FFFFFFFu : (uint32_t)c->len;
     switch (c->op) {
     case GF_READ:
@@ -1561,7 +1565,11 @@ static void gfile_body(void *arg) {
 // whole write, in the console's frame. The
 // thread is inside a row from the first hop to the last, so a stop waits for
 // it and never deletes it with the lock held (moy_os.h, ENDING). The medium's
-// part runs at the idle priority.
+// part runs at the idle priority, below every frame: the card's driver polls,
+// and at the frame's priority its turns are whole ticks of the core the frame
+// is on. Whoever waits for the store's lock lends its holder its own. A game
+// that is being stopped has no frame to keep and two seconds in all, so its
+// write, begun or not, has its thread's own priority.
 typedef struct {
     gfile_t *c;
     char *part;
@@ -1571,6 +1579,10 @@ typedef struct {
 static void gwrite_begin(void *arg) {
     gwrite_t *w = arg;
     gfile_t *c = w->c;
+    if (c->ch->over) {
+        c->r = -3;
+        return;
+    }
     c->r = moycore_files_write_begin(c->ch->files, c->name, c->n, (uint32_t)c->len, w->part,
                                      MOYCORE_FILES_PART);
 }
@@ -1578,6 +1590,11 @@ static void gwrite_begin(void *arg) {
 static void gwrite_end(void *arg) {
     gwrite_t *w = arg;
     gfile_t *c = w->c;
+    if (c->ch->over) {
+        // on the medium, with no list to be in; one the VM had to make is not made
+        c->r = w->wrote == MOYCORE_FILES_NEEDS_VM ? -3 : w->wrote;
+        return;
+    }
     int32_t r = moycore_files_write_end(c->ch->files, c->name, c->n, w->wrote);
     if (w->wrote == MOYCORE_FILES_NEEDS_VM) {
         gfile_body(c);
@@ -1586,7 +1603,43 @@ static void gwrite_end(void *arg) {
     }
 }
 
-static bool game_write(moy_os_proc_t *p, gfile_t *c) {
+static void write_calm(thr_t *t, bool calm) {
+#ifdef MOY_ON_BOARD
+    UBaseType_t own = uxTaskPriorityGet(NULL);  // ahead of the lock, whose waiter lends its own
+    moy_os_lock();
+    if (calm && !t->p->hup) {
+        t->prio = own;
+        t->calm = 1;
+        vTaskPrioritySet(NULL, tskIDLE_PRIORITY);
+    } else if (!calm && t->calm) {
+        t->calm = 0;
+        vTaskPrioritySet(NULL, t->prio);
+    }
+    moy_os_unlock();
+#else
+    (void)t;
+    (void)calm;
+#endif
+}
+
+void moy_os_write_hurry(moy_os_proc_t *p) {
+#ifdef MOY_ON_BOARD
+    moy_os_lock();
+    for (uint32_t k = 0; k < MOY_OS_THREADS; k++) {
+        thr_t *t = &p->thr[k];
+        if (t->state == T_LIVE && t->calm) {
+            t->calm = 0;
+            vTaskPrioritySet(t->task, t->prio);
+        }
+    }
+    moy_os_unlock();
+#else
+    (void)p;
+#endif
+}
+
+static bool game_write(thr_t *t, gfile_t *c) {
+    moy_os_proc_t *p = t->p;
     if (moycore_files_write_begin == NULL || c->len > 0x7FFFFFFFu) {
         return vm_hop(p, gfile_body, c);
     }
@@ -1600,17 +1653,9 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
         p->here++;
         moy_os_unlock();
         int64_t t0 = moy_os_now(p);
-#ifdef MOY_ON_BOARD
-        // Below every frame: the card's driver polls, and at the frame's
-        // priority its turns are whole ticks of the core the frame is on.
-        // Whoever waits for the store's lock lends its holder its own.
-        UBaseType_t prio = uxTaskPriorityGet(NULL);
-        vTaskPrioritySet(NULL, tskIDLE_PRIORITY);
-#endif
+        write_calm(t, true);
         w.wrote = moycore_files_write_bytes(w.part, c->buf, (uint32_t)c->len);
-#ifdef MOY_ON_BOARD
-        vTaskPrioritySet(NULL, prio);
-#endif
+        write_calm(t, false);
         int64_t took = moy_os_now(p) - t0;
         moy_os_lock();
         p->here--;
@@ -1644,7 +1689,7 @@ static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf
             }
             copy[n] = 0;
             gfile_t c = { ch, op, copy, n, arg, buf, len, r };
-            if (op == GF_WRITE ? game_write(t->p, &c) : vm_hop(t->p, gfile_body, &c)) {
+            if (op == GF_WRITE ? game_write(t, &c) : vm_hop(t->p, gfile_body, &c)) {
                 r = c.r;
             }
             if (op == GF_WRITE) {

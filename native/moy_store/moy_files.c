@@ -448,13 +448,15 @@ static uint32_t hash(const char *s, size_t n) {
     return h;
 }
 
-// Whether another task stages the file `part`, or with `dir` one in it.
+// Whether another task stages the file `part`, or with `dir` one in it, or
+// with neither any.
 static int staging(const char *part, const char *dir) {
-    uint32_t h = dir != NULL ? hash(dir, strlen(dir)) : hash(part, strlen(part));
+    const char *of = dir != NULL ? dir : part;
+    uint32_t h = of != NULL ? hash(of, strlen(of)) : 0u;
     uintptr_t me = moy_store_me();
     for (int i = 0; i < STAGES; i++) {
         if (s_staging[i].who != 0 && s_staging[i].who != me
-            && (dir != NULL ? s_staging[i].dir : s_staging[i].part) == h) {
+            && (of == NULL || (dir != NULL ? s_staging[i].dir : s_staging[i].part) == h)) {
             return 1;
         }
     }
@@ -463,6 +465,7 @@ static int staging(const char *part, const char *dir) {
 
 void moy_files_settle(const char *dir) {
     for (int i = 0; i < SETTLE_RESTS && staging(NULL, dir); i++) {
+        moy_store_tick();               // a megabyte on a slow card is no hang
         moy_store_rest();
     }
 }

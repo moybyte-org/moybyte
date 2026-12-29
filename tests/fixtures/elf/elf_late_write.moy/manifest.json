@@ -1,0 +1,17 @@
+{
+  "format": "moy-3",
+  "title": "Late Write",
+  "id": "elf.late_write",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "canvas": "128x128",
+  "writable": ["saves/"],
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

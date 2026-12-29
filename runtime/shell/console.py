@@ -3180,7 +3180,8 @@ class Workstation:
         """Every surface that can hold an edit writes it now and stays as it is
         (`Layer.keep`), and so do the look, a Name still typed, the
         launches' rows and the settings a write-behind holds: the titles of those whose storage
-        refused, [] when nothing is at risk."""
+        refused, [] when nothing is at risk. A save a stopped game left on its
+        way is waited for."""
         left = []
         ed = self._editor_app
         held = [(self.spine.app_title(app.id) or app.id, app.keep) for app in self.app_layers]
@@ -3206,6 +3207,8 @@ class Workstation:
         except Exception as exc:  # noqa: BLE001
             print("Moybyte save failed: the settings: %s" % (exc,))
             left.append("Settings")
+        if self.carts_store is not None:
+            self.carts_store.saves_wait()
         return left
 
     def go_away(self, then, no=None):

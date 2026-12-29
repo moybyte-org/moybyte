@@ -103,7 +103,8 @@ int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
 // away, or the written copy. Each begin that answered 0 has its end, several
 // writes on their way at once each their own.
 // moy_files_settle, under the store's lock, waits for the writes on their way
-// in the folder `dir` (moy_files_folder), letting the lock go meanwhile: an
+// in the folder `dir` (moy_files_folder; NULL: in any, which moy_save_wait of
+// NULL does ahead of a restart), letting the lock go meanwhile: an
 // open waits so, for a run opened again while its last write is on its way
 // would read the save before it, and so does a removal of the folder, for
 // FAT frees a file's blocks under the write that has it open.
