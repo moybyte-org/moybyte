@@ -4403,7 +4403,7 @@ def _echo_open_close(zero, app_id):
     time.sleep(SERVICE_SECS)
     _tagged_eval(zero, "%s.stop(%r)" % (SERVICES, app_id))
     end = time.monotonic() + 20
-    while _tagged_eval(zero, "[i[0] for i in %s.info()]" % SERVICES):
+    while _tagged_eval(zero, "%r in [i[0] for i in %s.info()]" % (app_id, SERVICES)):
         assert time.monotonic() < end, "the Echo service did not end after its stop"
         time.sleep(1)
 
