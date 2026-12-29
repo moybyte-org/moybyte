@@ -399,6 +399,20 @@ def prefs_landed(inst, folders):
                 print("Moybyte prefs of %s not read: %s" % (ns, exc))
 
 
+def _forget_house():
+    """The key this console is paired with the house's Home Assistant by
+    (native/moy_net/moy_house.h) gone with the last app that could offer the
+    console there: its Disconnect is on a page only such an app opens."""
+    ws = _console()
+    if ws is not None and any("house" in _perms.perms_of(c) for c in ws.carts.all):
+        return
+    try:
+        from moy_http import house_forget
+    except ImportError:             # an image without it
+        return
+    house_forget()
+
+
 def _forget_stars(cart):
     """Removed app `cart`'s Editor Junior stars, kept in the console's
     settings by its path, gone with it: a cart made later at that path
@@ -470,10 +484,11 @@ def removed(inst, *folders):
     shelf's Delete all step it for one folder, through `through`; the
     on-glass suites' give-back for several, whose consent records are one
     document a card rewrites crash-safe once, not once a cart."""
-    had = []
+    had, housed = [], False
     for folder in folders:
         cart = inst.find(folder)
         if cart is not None:
+            housed = housed or "house" in _perms.perms_of(cart)
             _stop_service(cart)
             _code.forget(cart)
             _forget_stars(cart)
@@ -491,6 +506,8 @@ def removed(inst, *folders):
             _forget_kept(inst, aid)
         yield
         inst.rescan(folder)
+    if housed:
+        _forget_house()
 
 
 def land_now(inst, job, consented):
@@ -523,7 +540,7 @@ def landed(inst, path, consented):
     yield
     inst.rescan(path)
     cart = inst.find(folder)
-    if _perms.signin_of(cart) is not None:
+    if cart is not None:
         yield from _again_service(cart)
     if cart is not None and not _code.wants(cart) and _code.beside(cart):
         yield

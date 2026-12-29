@@ -51,6 +51,7 @@
 #define HAVE_MDNS 0
 #endif
 
+#include "moy_house.h"
 #include "moy_kernel.h"
 #include "moy_log.h"
 #pragma weak moy_kernel_watch_off
@@ -580,6 +581,7 @@ int moy_wifi_reserve(void) {
 // person switched on beside a game is up once the game is gone.
 static bool s_waits;                    // refused for memory, held still
 static uint32_t s_asked_ms;             // the last time moy_wifi_frame looked, or a start was asked
+static volatile bool s_dial_owed;       // asked on a stack in PSRAM, which may not read the kept network
 #define START_AGAIN_MS 1000u
 
 #pragma weak moy_sram_start
@@ -900,28 +902,114 @@ int moy_wifi_ap_mac(uint8_t mac[6]) {
 // control block and records are internal SRAM, and its stack too on a board
 // without moybyte_patch_mdns_psram. 0, an ESP error, or
 // ESP_ERR_NOT_SUPPORTED in an image without it.
+#if HAVE_MDNS
+// The responder's holders: it runs while there is one.
+#define MDNS_NAME 1u
+#define MDNS_HOUSE 2u
+#define MDNS_FIND 4u
+static uint8_t s_mdns;
+
+static int mdns_hold(uint8_t who) {
+    int e = ESP_OK;
+    moy_lease_lock();
+    if (s_mdns == 0u) {
+        e = mdns_init();
+    }
+    if (e == ESP_OK) {
+        s_mdns |= who;
+    }
+    moy_lease_unlock();
+    return e;
+}
+
+static void mdns_let(uint8_t who) {
+    moy_lease_lock();
+    if (s_mdns == who) {
+        mdns_free();
+    }
+    s_mdns &= (uint8_t)~who;
+    moy_lease_unlock();
+}
+#endif
+
 int moy_wifi_mdns(const char *host) {
     #if HAVE_MDNS
-    static uint8_t up;
     if (host[0] == '\0') {
-        if (up) {
-            mdns_free();
-            up = 0;
+        if (s_mdns & MDNS_NAME) {
+            mdns_service_remove("_http", "_tcp");
+            mdns_let(MDNS_NAME);
         }
         return 0;
     }
-    if (!up) {
-        esp_err_t e = mdns_init();
+    if (!(s_mdns & MDNS_NAME)) {
+        int e = mdns_hold(MDNS_NAME);
         if (e != ESP_OK) {
             return e;
         }
         mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
-        up = 1;
     }
     return mdns_hostname_set(host);
     #else
     (void)host;
     return ESP_ERR_NOT_SUPPORTED;
+    #endif
+}
+
+// The console as a device to add (moy_house.h's page), under `is`'s name:
+// NULL ends it.
+void moy_wifi_mdns_house(const moy_house_is_t *is) {
+    #if HAVE_MDNS
+    if (is == NULL) {
+        if (s_mdns & MDNS_HOUSE) {
+            mdns_service_remove("_esphomelib", "_tcp");
+            mdns_let(MDNS_HOUSE);
+        }
+        return;
+    }
+    if ((s_mdns & MDNS_HOUSE) || mdns_hold(MDNS_HOUSE) != ESP_OK) {
+        return;
+    }
+    if (!(s_mdns & MDNS_NAME)) {
+        mdns_hostname_set(is->name);
+    }
+    mdns_txt_item_t txt[] = {
+        { "mac", is->mac }, { "friendly_name", is->title }, { "version", is->version },
+        { "api_encryption", "Noise_NNpsk0_25519_ChaChaPoly_SHA256" },
+    };
+    mdns_service_add(is->name, "_esphomelib", "_tcp", MOY_HOUSE_PORT, txt, sizeof txt / sizeof txt[0]);
+    #else
+    (void)is;
+    #endif
+}
+
+// An address that offers `service`, another than `at` where there is one,
+// into `at`. It waits for the answers.
+void moy_wifi_mdns_find(const char *service, char *at, size_t n) {
+    #if HAVE_MDNS
+    mdns_result_t *all = NULL;
+    char is[16];
+    if (mdns_hold(MDNS_FIND) != ESP_OK) {
+        return;
+    }
+    if (mdns_query_ptr(service, "_tcp", 2000, 4, &all) == ESP_OK) {
+        for (const mdns_result_t *r = all; r != NULL; r = r->next) {
+            const mdns_ip_addr_t *a = r->addr;
+            while (a != NULL && a->addr.type != ESP_IPADDR_TYPE_V4) {
+                a = a->next;
+            }
+            if (a != NULL) {
+                snprintf(is, sizeof is, IPSTR, IP2STR(&a->addr.u_addr.ip4));
+                if (strcmp(is, at) != 0) {
+                    snprintf(at, n, "%s", is);
+                    break;
+                }
+            }
+        }
+    }
+    mdns_query_results_free(all);
+    mdns_let(MDNS_FIND);
+    #else
+    (void)service, (void)at, (void)n;
     #endif
 }
 
@@ -983,7 +1071,8 @@ void moy_wifi_book(uint32_t mask) {
         return;
     }
     uint32_t dial = moy_lease_wifi_bit("http", 4) | moy_lease_wifi_bit("media", 5)
-                    | moy_lease_wifi_bit("sh", 2) | moy_lease_wifi_bit("socket", 6);
+                    | moy_lease_wifi_bit("sh", 2) | moy_lease_wifi_bit("socket", 6)
+                    | moy_lease_wifi_bit("house", 5);
     if ((mask & dial) && !(was & dial) && s_st.on && !s_join.want && !s_st.connected) {
         moy_wifi_connect_kept();
     }
@@ -994,6 +1083,14 @@ int moy_wifi_waits(void) {
 }
 
 void moy_wifi_frame(void) {
+    if (s_dial_owed) {
+        moy_lease_lock();
+        if (s_book != 0u && s_st.on && !s_join.want && !s_st.connected) {
+            moy_wifi_connect_kept();
+        }
+        s_dial_owed = false;
+        moy_lease_unlock();
+    }
     if (!(s_waits || s_end_owed) || moy_net_ms() - s_asked_ms < START_AGAIN_MS) {
         return;
     }
@@ -1080,6 +1177,11 @@ static int kept_read(kept_t *k) {
 
 int moy_wifi_connect_kept(void) {
     kept_t k;
+    if (!moy_nvs_here()) {
+        s_dial_owed = true;
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_dial_owed = false;
     if (!kept_read(&k)) {
         return ESP_ERR_NOT_FOUND;
     }

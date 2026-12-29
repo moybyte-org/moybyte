@@ -1,11 +1,11 @@
 """The device APIs (docs/os_2026-11/hardware.md sections 1 and 4): what a
 board's `class` rows name, each a C driver with a Python face, reached as
 `moybyte.http`, `moybyte.socket`, `moybyte.mic`, `moybyte.lora`, `moybyte.ble`,
-`moybyte.usb`, `moybyte.midi`, `moybyte.camera` and `moybyte.leds`; and the media service's
+`moybyte.usb`, `moybyte.midi`, `moybyte.camera`, `moybyte.leds` and `moybyte.house`; and the media service's
 face, `moybyte.media` (hardware.md section 3).
 
   api(name)       the face of device API `name` ("http", "mic", "lora",
-                  "ble", "usb", "midi", "camera", "media", "leds"; "socket", under
+                  "ble", "usb", "midi", "camera", "media", "leds", "house"; "socket", under
                   `http`'s permission), or None where this console has not the class
   present(name)   whether it has
   apis()          the device APIs this console has, as the permission
@@ -37,7 +37,8 @@ import moybyte as _moybyte
 EPERM, EBADF, ENODEV, EBUSY, EINVAL = 1, 9, 19, 16, 22
 SHELL = 1
 # The device APIs; each face checks the permission of its own name.
-NAMES = ("http", "socket", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds")
+NAMES = ("http", "socket", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds",
+         "house")
 
 # fn(pid) -> the granted permissions, None for an ungated process: the
 # console's Procs.granted. None: nothing is gated (a bare host).
@@ -65,6 +66,18 @@ MEDIA = [0]
 
 def pid():
     return _L.current() if _L is not None else SHELL
+
+
+def as_shell(fn):
+    """`fn()` as the shell: a wake or a hold it makes is the shell's own."""
+    if _L is None:
+        return fn()
+    was = _L.current()
+    _L.current(SHELL)
+    try:
+        return fn()
+    finally:
+        _L.current(was)
 
 
 def may(p, perm):

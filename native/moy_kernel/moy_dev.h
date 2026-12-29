@@ -213,7 +213,14 @@
 //            word checked before any applies; fill, then the LED, then the
 //            brightness); get count. Its close and its process's end turn
 //            them dark
-// THE MESSAGES. A process that listens on "ble", "usb", "midi", "http" or "socket" is
+//   house    the console as a device in the house's Home Assistant
+//            (native/moy_net/moy_house.h, BUSY while another process has it):
+//            set speaker=0|1 screen=0|1 message=0|1, what is offered, and
+//            apart from it what is so: play=idle|playing|paused|-
+//            volume=0..100 muted=0|1 lit=0|1 light=0..100, - and -1 as it was;
+//            read: the next wish, as the words moy_house.h lists; get state,
+//            MOY_HOUSE_OFF and on. Its close and its process's end say goodbye
+// THE MESSAGES. A process that listens on "ble", "usb", "midi", "http", "socket" or "house" is
 // posted the name, no argument, when its handle has something to read or a
 // request has ended: one message waits at most, and none is made for a
 // process that does not listen (moy_evq_tell). "lora" is posted for every
@@ -287,6 +294,7 @@ enum {
 #define MOY_DEV_P_MEDIA_URL (1u << 9)
 #define MOY_DEV_P_HTTP (1u << 10)
 #define MOY_DEV_P_LEDS (1u << 11)
+#define MOY_DEV_P_HOUSE (1u << 12)
 #define MOY_DEV_P_ROW 16                // lease:<row> of offer i: 1 << (MOY_DEV_P_ROW + i)
 
 // The bit of permission `perm` (n bytes), 0 for one that names no device.

@@ -200,6 +200,18 @@ def hostname(ws):
     return label or default_name()
 
 
+def house_names(ws):
+    """What the house's Home Assistant calls the console (moy_house.h), told to
+    the kernel."""
+    try:
+        from moy_http import house_as
+    except ImportError:             # an image without it
+        return
+    up = ws.updater
+    house_as(hostname(ws), name(ws), up.board() if up is not None else "host",
+             up.version_label() if up is not None else "")
+
+
 def _announce(ws):
     try:
         import moy_net
@@ -238,6 +250,7 @@ def _leases(ws):
 
 
 def rename(ws):
+    house_names(ws)
     if _state["serving"] and _leases(ws) and _state["name"] != hostname(ws):
         _announce(ws)
 

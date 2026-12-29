@@ -64,6 +64,7 @@ local STATE = {
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
     talkers = ui.model { key = "id", id = "", name = "", on = false }, talker = "-",
     hushed = false,                 -- the doorbell only lights the screen at night
+    housed = false, house_is = "", house_new = false,       -- the console is a device in the home, and how that stands
     rang = "",                      -- what rang
     news = "",                      -- how much the home has that Setup was never asked about
     -- arranging
@@ -1695,7 +1696,7 @@ local function connect()
     local call = {}
     for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
     if JSON.text(call) ~= JSON.text(prefs.get("calls") or {}) then prefs.set("calls", call) end    -- the service's, short to read
-    if #call > 0 then moybyte.service_start() end
+    if #call > 0 or s.housed then moybyte.service_start() end
     awaits = moybyte.send(ME, "take", callers.known()) > 0
     if awaits then ui.after(1500, "line_free") else src:go() end
 end
@@ -1726,7 +1727,9 @@ local function hand_over()
     end
 end
 moybyte.on("who", function()
-    if away then hand_over() elseif src then moybyte.send(ME, "here", callers.known()) end
+    if not away then return src and moybyte.send(ME, "here", callers.known()) end
+    if src then return hand_over() end
+    moybyte.send(ME, "gone", callers.known())       -- (a service that began since, or that never got it)
 end)
 
 function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, src = src and src.link } end     -- for the tests
@@ -2284,7 +2287,7 @@ end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
 ui.page("more", function()
     local lives = scene and own_surface()
-    local rows = ((lives and 5 or 4) + (#have.bells > 0 and 1 or 0)) * math.max(BAR, ROW) + 3 * PAD + ROW
+    local rows = ((lives and 5 or 4) + (moybyte.house and 1 or 0) + (#have.bells > 0 and 1 or 0)) * math.max(BAR, ROW) + 3 * PAD + ROW
     rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
@@ -2295,11 +2298,78 @@ ui.page("more", function()
             said("Over another app or a game, not before 10 minutes.", { tone = "dim" })
             if #have.bells > 0 then ui.toggle("hushed", { label = "Quiet doorbell at night", icon = "bell", on = "hushed_is" }) end
             if lives then ui.toggle("moving", { label = "Moving picture", icon = "art", on = "moving_is" }) end
+            if moybyte.house then ui.link("house_open", { label = "This console in Home Assistant", icon = "wifi" }) end
         end)
         keys(1, function() ui.button("more_close") end)
         ui.label("")
     end)
 end, { title = "Moy Home", shown = "page_shown" })
+
+-- -- the console in the home ----------------------------------------------------
+
+if moybyte.house then
+    local WORDS = { unpaired = "Not added yet.", away = "Added. Home Assistant isn't connected right now.", here = "Connected.",
+                    old = "This Home Assistant is too old: it takes 2026.10 or newer." }
+    local ours, word = false, nil           -- whether the window has the device, for the console's page; what was said last
+    local function is(w) s.house_is, s.house_new = WORDS[w] or "", w == "unpaired" end
+    ui.hook("house_said", function() is(s.housed and word) end)
+    ui.hook("house_pair", function()
+        ours = moybyte.house.open(moybyte.media ~= nil, true, true) and moybyte.pair_home() == 1 and 0
+        ui.after(1000, "house_back")
+    end)
+    -- The service has the device again once the home has it (and a moment to look round in it), or this
+    -- page is left without.
+    ui.hook("house_back", function()
+        word = moybyte.house.state()
+        if ours and (word == "unpaired" and open_page == "house_in" and over == 1 and not away or word == "here" and ours < 5) then
+            ours = word == "here" and ours + 1 or 0
+            return ui.after(1000, "house_back")
+        end
+        is(word)
+        ours = false
+        moybyte.house.close()
+        moybyte.service_start()
+        moybyte.send(ME, "house", "on")
+    end)
+    moybyte.on("house", function(from, what)
+        if from == "system" or away then return end
+        if what ~= "lent" then word = what end
+        ui.post(what == "lent" and "house_pair" or "house_said")
+    end)
+    local function pair()
+        if ours then return moybyte.pair_home() end
+        if moybyte.send(ME, "house", "lend") == 0 then ui.post("house_pair") end
+    end
+    ui.action("house_add", "Add to Home Assistant", pair, { icon = "plus", when = "house_new", off = "hide" })
+    ui.action("house_end", "Connection", pair, { icon = "settings", when = "house_is && !house_new", off = "hide" })
+    ui.action("house_open", "This console in Home Assistant", function()
+        ui.pop()
+        if not ours then moybyte.send(ME, "house", "how") end
+        open("house_in")
+        if select(4, content_rect()) // FS < 340 * STEP then ui.focus("housed") end      -- it scrolls there: from its top
+    end)
+    ui.hook("housed_is", function()
+        prefs.set("housed", s.housed)
+        if s.housed then moybyte.service_start() end
+        moybyte.send(ME, "house", s.housed and "on" or "off")
+        is(nil)
+    end)
+    ui.page("house_in", function()
+        ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
+            ui.group("", { look = "card", size = "large", pad = PAD, gap = GAP }, function()
+                ui.toggle("housed", { label = "Show this console", icon = "home", on = "housed_is" })
+                said("Home Assistant can then play a sound here, show a message, and turn the screen on, off or brighter.", { tone = "dim" })
+                said("It keeps Wi-Fi on, and a battery empties sooner.", { tone = "dim" })
+                said("{house_is}", { shown = "house_is" })
+                ui.row("house_keys", { shown = "house_is" }, function()
+                    ui.button("house_add")
+                    ui.button("house_end")
+                end)
+            end)
+            keys(1, function() ui.button("more_close") end)
+        end)
+    end, { title = "In Home Assistant", shown = "page_shown" })
+end
 
 -- -- night ----------------------------------------------------------------------
 
@@ -2390,7 +2460,7 @@ moybyte.on("rang", function(_, at) if away and moybyte.clock() - at < 3 then ui.
 -- where what is in front can't be put aside, and sound `n` comes again while page `on` stands, for `secs`.
 local AGAIN, ring = 4, nil
 local function call(n, on, secs, title, says)
-    moybyte.at(moybyte.clock() + 1, function() end)
+    light()
     if away and not moybyte.front() then moybyte.notify(title, says) end
     ring = { n = n, on = on, till = moybyte.clock() + secs, at = 0 }
 end
@@ -2428,7 +2498,7 @@ end
 ui.hook("chime", chime)
 local rings = false                     -- the doorbell's page has its half minute yet
 ui.hook("bell", function()
-    moybyte.at(moybyte.clock() + 1, function() end)
+    light()
     chime()
     ui.cancel("bell_over")
     if over == 1 and open_page == "night" and not away then ui.pop() over = 0 end
@@ -2621,7 +2691,7 @@ for _, p in ipairs(PINS) do APPS[p.id] = { name = p.name, icon = p.icon } end
 ui.hook("opened", function()
     local _, _, w, h = content_rect()
     airy(w, h)                      -- the first time the console says whether it is a desk
-    s.moving, s.hushed = prefs.get("still") ~= true, prefs.get("hushed") == true
+    s.moving, s.hushed, s.housed = prefs.get("still") ~= true, prefs.get("hushed") == true, prefs.get("housed") == true
     homing.is(math.tointeger(tonumber(prefs.get("back")) or 180) or 180)
     dress()
     show_shelf()

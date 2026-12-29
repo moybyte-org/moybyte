@@ -135,6 +135,10 @@ int moy_vault_code_kind(const char *app);
 int moy_vault_code_drop(const char *app);
 // That where every one of `sums` is in one version of it, else 0.
 int moy_vault_code_of(const char *app, const char *sums);
+// THE HOUSE (moy_house.h): the key it is paired by and where it is, both ""
+// for none. The console's, as a grant is: no call an app has answers it.
+void moy_vault_house(char *key, size_t kn, char *at, size_t an);
+int moy_vault_house_set(const char *key, const char *at);
 // The tables read from NVS; idempotent.
 void moy_vault_load(void);
 // The tables emptied, NVS left alone (a test).
@@ -160,6 +164,14 @@ static inline size_t moy_vault_line(const char *app, const char *name, const cha
     (void)lent;
     (void)app, (void)name, (void)url, (void)known, (void)out;
     return 0;
+}
+static inline void moy_vault_house(char *key, size_t kn, char *at, size_t an) {
+    (void)kn, (void)an;
+    key[0] = at[0] = '\0';
+}
+static inline int moy_vault_house_set(const char *key, const char *at) {
+    (void)key, (void)at;
+    return -MOY_VAULT_ENOSYS;
 }
 static inline void moy_vault_reset(void) {
 }

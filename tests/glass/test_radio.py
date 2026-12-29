@@ -300,6 +300,32 @@ def test_a_requests_radio_rests_and_goes_by_itself(board):
     assert station_up(board) is False
 
 
+@needs("console", "http")
+def test_a_lua_service_that_wants_the_network_first_joins_it(board):
+    """With the station down, a Lua service opens a socket: on an S3 its stack
+    is in PSRAM, which may not read the kept network from flash, so the
+    console's frame dials for it (moy_wifi_frame). The address is one of
+    those kept for documents: nobody answers."""
+    if rest_holders(board):
+        pytest.skip("this console serves SSH: its radio stays")
+    radio_memory_back(board)
+    board.pyexec("import scheduler as S\n"
+                 "ws._ln = S.start_cart(ws, {'id': 't.lua_net', 'title': 'lua net', 'type': 'service', "
+                 "'runtime': 'lua', 'permissions': ['http'], 'src': 'function moy_start() "
+                 "moybyte.socket.open(\"ws://192.0.2.1/x\", \"\", 1024) moybyte.every(1000, function() end) end\\n'})",
+                 strict=True)
+    try:
+        t0 = time.monotonic()
+        while not board.pyval("__import__('moy_net').wifi_status()[2]", strict=True):
+            assert board.pyval("__import__('scheduler').SCHED.procs[ws._ln].state", strict=True) == "background"
+            assert time.monotonic() - t0 < 25.0, "nobody dialled the network"
+            board.drain(0.5)
+        print("\nJOINED for a Lua service in %.1f s" % (time.monotonic() - t0))
+    finally:
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._ln)", strict=True)
+    radio_memory_back(board)
+
+
 @needs("console", "http", "esp32s3")
 def test_a_request_gives_the_radios_memory_back(board):
     """The station goes down with a request's hold and its driver, which holds

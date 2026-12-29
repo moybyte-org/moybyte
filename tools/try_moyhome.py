@@ -75,7 +75,7 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
     ws.carts.rescan()
     app = app_perms.app_id(next(c for c in ws.carts.all if c["path"] == dst))
     ws.consent.record(app, ["http", "prefs", "signin", "launch", "installed", "front", "alarms", "notifications",
-                            "autostart"])
+                            "autostart", "house", "media", "media:url"])
     moy_http.vault_reset()              # what another start of this process kept
     if not setup:
         assert moy_http.vault_set(app, "home", home.url, "Authorization: Bearer " + home.token) >= 0

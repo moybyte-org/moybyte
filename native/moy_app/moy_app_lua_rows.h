@@ -109,6 +109,8 @@ enum {
     X("front") \
     X("sign_in") \
     X("signed_in") \
+    X("pair_home") \
+    X("screen") \
     X("clock") \
     X("lobby") \
     X("match_digest") \

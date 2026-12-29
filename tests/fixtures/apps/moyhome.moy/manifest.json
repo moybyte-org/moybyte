@@ -13,6 +13,7 @@
     "warns.lua",
     "bell.lua",
     "watch.lua",
+    "house.lua",
     "window.lua",
     "tree.lua",
     "rooms.lua",
@@ -33,7 +34,7 @@
   "moybyte": {
     "type": "app",
     "front": true,
-    "api": 30,
+    "api": 31,
     "permissions": [
       "http",
       "prefs",
@@ -43,7 +44,10 @@
       "front",
       "alarms",
       "autostart",
-      "notifications"
+      "notifications",
+      "house",
+      "media",
+      "media:url"
     ],
     "required": [
       "http",

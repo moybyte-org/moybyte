@@ -508,21 +508,32 @@ class _SignInLayer(Layer):
     id = "signin"
     domain = "system"
 
+    def _ui(self):
+        return self.ws.signin.ui
+
     def draw(self, dt):
-        ws = self.ws
-        lay = ws.layout
-        ws.signin.ui.draw((lay.cx, lay.cy, lay.cw, lay.ch), dt)
+        lay = self.ws.layout
+        self._ui().draw((lay.cx, lay.cy, lay.cw, lay.ch), dt)
 
     def handle_input(self, i):
-        return self.ws.signin.ui.handle_input(i)
+        return self._ui().handle_input(i)
 
     def handle_pointer(self, px, py, click):
-        return self.ws.signin.ui.handle_pointer(px, py, click)
+        return self._ui().handle_pointer(px, py, click)
 
     def back(self):
         """Esc (`InputPolicy.back`) is its page's back, as B."""
-        self.ws.signin.ui.page().role("back")
+        self._ui().page().role("back")
         return True
+
+
+class _PairHomeLayer(_SignInLayer):
+    """The page the console is paired with the house on (pair_home.py)."""
+
+    id = "pairhome"
+
+    def _ui(self):
+        return self.ws.pair_home.ui
 
 
 class _MapLayer(Layer):
