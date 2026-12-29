@@ -480,8 +480,11 @@ def test_a_tap_on_a_button_at_the_top_edge_is_the_button_s(opened):
     ws, drv = opened((800, 1280), True, py=PY_TOP, lua=LUA_TOP)
     shown = {bytes(drv.rgb888())}
     for y in (20, 24, 28):
-        _tap(ws, drv, 60, y)
-        _painted(ws, drv, 6)
+        drv.touch(60, y)
+        for _ in range(8 if y == 24 else 1):        # rested on, or gone in a frame
+            drv.frame(1 / 30)
+        drv.touch_up()
+        _painted(ws, drv, 12)
         now = bytes(drv.rgb888())
         assert now not in shown and not ws.hidden_bar.up, y
         shown.add(now)

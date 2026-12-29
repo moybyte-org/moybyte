@@ -248,6 +248,7 @@ class HiddenBar:
             if not self.up and abs(dy) <= slop and abs(p.x - x) <= slop:
                 p.x, p.y = x, y
                 p.click = p.down = self._lift = True
+                ws.mark_dirty()         # (a frame with no input of its own yet: the page draws)
                 return False
             self._spent = (p.x, p.y)
         return True
