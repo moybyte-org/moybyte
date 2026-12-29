@@ -342,6 +342,9 @@ def test_a_marker_write_failure_never_costs_the_update(tmp_path):
 class _StubUpdater:
     """Just enough updater for the screen: the host build injects none."""
 
+    def board(self):
+        return "tdeck"
+
     def __init__(self, verdict=None):
         self.boot_verdict = verdict
         self.done = 0

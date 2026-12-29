@@ -1560,7 +1560,7 @@ SERVICE_MODULES = ("zero_svc", "app_keys")
 # but its first import takes a slot of sys.modules, and that table grows by
 # a block made wherever the heap then stands.
 BUILT_IN = ("binascii", "deflate", "esp32", "gc", "hashlib", "io", "json", "machine",
-            "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles", "struct",
+            "moy_http", "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles", "struct",
             "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log",
             "moy_code")
 # The letters a store's names are made of. The VM keeps each one a loop over a

@@ -403,6 +403,12 @@ def _exit_update(ws, drv, kind):
     class _Updater:
         reset_called = False
 
+        def board(self):
+            return "tdeck"
+
+        def version_label(self):
+            return "v0.7"
+
         def reset(self):
             self.reset_called = True
 
