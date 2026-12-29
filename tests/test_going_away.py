@@ -138,6 +138,12 @@ def console(tmp_path):
     ws.gone = []
 
     class Updater:
+        def board(self):
+            return "tdeck"
+
+        def version_label(self):
+            return "v0.7"
+
         def reset(self):
             ws.gone.append(ws.stored())
     ws.updater = Updater()

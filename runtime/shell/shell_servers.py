@@ -304,6 +304,15 @@ class NavServer:
     def _go(self, g, what, then, wait=True):
         return _FRONT.take(self.__ws.procs.pid_of(g), what, then, wait)
 
+    def _beside(self, g, c):
+        """Cart `c` opened beside the run that asked, to which it ends."""
+        ws = self.__ws
+        by = ws.procs.who(ws.procs.pid_of(g))[1]
+        ws.notices.open_beside(c)
+        if ws.procs.handheld() and by and by.get("type") == "app" and by.get("path") != c.get("path"):
+            ws.procs.back = by if ws.procs.front_runs(c) else None
+        return True
+
     def open_app(self, g, app_id, cart=None):
         """Spawn the registered app `app_id`, or run the installed app or
         game whose folder it names (`Home.installed`), the run that asked put
@@ -319,7 +328,7 @@ class NavServer:
             if c is None:
                 return False
             return self._go(g, "Wants to open " + str(c.get("title") or app_id),
-                            lambda: ws.notices.open_beside(c) or True)
+                            lambda: self._beside(g, c))
         title = ws.spine.app_title(app.id) or app.id
 
         def then():

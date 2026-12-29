@@ -119,6 +119,9 @@ class Updater:
     def version(self):
         return 7
 
+    def board(self):
+        return "tdeck"
+
     def version_label(self):
         return "v0.7"
 
@@ -193,6 +196,12 @@ def _open_tz(ws):
 
 
 class _Updater:
+    def board(self):
+        return "tdeck"
+
+    def version_label(self):
+        return "v0.7"
+
     def available(self):
         return True
 

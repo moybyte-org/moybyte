@@ -1727,7 +1727,9 @@ local function hand_over()
     end
 end
 moybyte.on("who", function()
-    if away then hand_over() elseif src then moybyte.send(ME, "here", callers.known()) end
+    if not away then return src and moybyte.send(ME, "here", callers.known()) end
+    if src then return hand_over() end
+    moybyte.send(ME, "gone", callers.known())       -- (a service that began since, or that never got it)
 end)
 
 function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, src = src and src.link } end     -- for the tests
@@ -2205,7 +2207,8 @@ ui.hook("ask_shown", function()
     if not doors.now() then return ui.after(1, "ask_done") end
     ui.focus("guard_no")
 end)
-ui.hook("ask_done", function() if open_page == "guard_ask" and not doors.now() then shut() end end)
+-- (A question over in the frame it opened in is off the glass by now: only a page that still stands goes.)
+ui.hook("ask_done", function() if open_page == "guard_ask" and over == 1 and not doors.now() then shut() end end)
 -- The beat's: how long the question has stood, and whether Yes counts yet.
 local coded = ""
 local function guard_beat(ms)
