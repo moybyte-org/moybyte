@@ -417,11 +417,16 @@ static uint16_t val(const dd_t *d, int32_t v) {
     return moy_shape_wire(moy_theme_rgb565(v));
 }
 
+int moy_ui_corner(int r) {
+    return s_depth.key_r <= 1 && r > s_depth.key_r ? s_depth.key_r : r;
+}
+
 static int rrect(const dd_t *d, int x, int y, int w, int h, int r, int corners, int stepped,
                  int mask, const moy_shape_paint_t *fill, int line, int32_t hi, int32_t lo,
                  const moy_shape_hole_t *hole) {
     moy_shape_rrect_t s;
     memset(&s, 0, sizeof(s));
+    r = moy_ui_corner(r);
     for (int k = 0; k < 4; k++) {
         s.r[k] = (uint8_t)((corners >> k) & 1 ? r : 0);
     }
@@ -724,6 +729,7 @@ int moy_ui_soft(const moy_ui_sink_t *s, moy_ui_box_t b, int r, int k) {
     dd_t d;
     open_dd(s, &d, 1);
     moy_shape_shadow_t sh;
+    r = moy_ui_corner(r);
     if (!shadow_of(&s_depth, r, 1, MOY_UI_UNDER_FULL, &sh)) {
         return 0;
     }
@@ -745,6 +751,7 @@ static int set(int32_t v) {
 // A rounded rect filled at `alpha` (0..255): a hard shadow with no offset.
 static void tint(const dd_t *d, int x, int y, int w, int h, int r, uint16_t c, int alpha,
                  const moy_shape_hole_t *hole) {
+    r = moy_ui_corner(r);
     if (w <= 0 || h <= 0 || alpha <= 0) {
         return;
     }

@@ -32,6 +32,7 @@ there."""
 from editors_paint_map import PaintEditor, _pe_line
 from ticks import _ticks_ms, _ticks_diff
 import junior_kinds as K
+import ui_draw as _ui
 from view_host import sprite_cells as _sprite_cells
 from moyimg import encode_moyimg, decode_moyimg
 
@@ -408,14 +409,14 @@ class JuniorPaint:
         for i, (key, glyph, word) in enumerate(TOOLS):
             r = (x + i * TOOL_PITCH * u, y, T, T)
             on = key == self.tool
-            cv.rrect(r[0], r[1], T, T, 14 * u, j.plate(on)[0],
-                     j.plate(on)[1], 2 * u)
+            cv.rrect(r[0], r[1], T, T, _ui.corner(14 * u), j.plate(on)[0],
+                     j.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
             j.pic(cv, glyph, r, j.plate(on)[2])
             j._word(cv, th, r, word, u)
             j._target(r, ("ptool", key), row)
         # the mirror: its picture and a switch that shows on or off
         r = (x + (3 * TOOL_PITCH + 24) * u, y, 140 * u, T)
-        cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(14 * u), th["surface_alt"], th["border"], _ui.rim(2 * u))
         j.pic(cv, "mirror", (r[0], r[1], 70 * u, T), th["ink"])
         j.switch(cv, th, r[0] + 76 * u, r[1] + 26 * u, pe.mirror, u)
         j._word(cv, th, r, self.word(("mirror",)), u)
@@ -424,7 +425,8 @@ class JuniorPaint:
         r = (x + w - T, y, T, T)
         live = j.kinds().can_delete(self.pic)
         ink = th["danger"] if live else th["ink_dim"]
-        cv.rrect(r[0], r[1], T, T, 14 * u, th["surface_alt"], ink if live else th["border"], 2 * u)
+        cv.rrect(r[0], r[1], T, T, _ui.corner(14 * u), th["surface_alt"], ink if live else th["border"],
+                 2 * u if live else _ui.rim(2 * u))
         j.pic(cv, "trash", r, ink)
         j._word(cv, th, r, "delete", u)
         if live:
@@ -471,7 +473,7 @@ class JuniorPaint:
         lit = f is not None and f[0] == self.pic and _ticks_diff(_ticks_ms(), f[1]) < FLASH_MS
         if f is not None and not lit:
             self.flash = None
-        cv.rrect(x - 6 * u, y - 6 * u, w + 12 * u, h + 12 * u, 12 * u,
+        cv.rrect(x - 6 * u, y - 6 * u, w + 12 * u, h + 12 * u, _ui.corner(12 * u),
                  th["surface"], th["value"] if lit else th["border"], (3 if lit else 1) * u)
         if lit:
             self.ws.request_frame()
@@ -515,8 +517,8 @@ class JuniorPaint:
             r = (x + i * TOOL_PITCH * u, y, T, T)
             on = key == self.tool and (z == 0 or z == self.size)
             ink = j.plate(on)[2]
-            cv.rrect(r[0], r[1], T, T, 14 * u, j.plate(on)[0],
-                     j.plate(on)[1], 2 * u)
+            cv.rrect(r[0], r[1], T, T, _ui.corner(14 * u), j.plate(on)[0],
+                     j.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
             if z:
                 # the pencil up and left, a dot of its width down and right
                 j.pic(cv, "pencil", (r[0] + 4 * u, r[1] + 4 * u, T - 24 * u, T - 24 * u), ink)

@@ -1647,15 +1647,15 @@ class Junior:
         for n, (key, glyph, _w) in enumerate(TABS):
             r = (x0 + 12 * u, y0 + (TAB_TOP + n * pitch) * u, tab, tab)
             on = key == self.tab
-            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, self.plate(on)[0],
-                     self.plate(on)[1], 2 * u)
+            cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(14 * u), self.plate(on)[0],
+                     self.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
             self.pic(cv, glyph, r, self.plate(on)[2])
             self._target(r, ("tab", key), rail)
         for n, glyph in enumerate(("undo", "redo")):
             redo = n == 1
             live = self.can_undo(redo)
             r = (x0 + 12 * u, y0 + H - (HIST_PITCH * (2 - n) + 4) * u, tab, HIST_H * u)
-            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
+            cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(14 * u), th["surface_alt"], th["border"], _ui.rim(2 * u))
             self.pic(cv, glyph, r, th["ink"] if live else th["ink_dim"])
             if live:
                 self._target(r, ("undo", redo), rail)
@@ -1744,7 +1744,7 @@ class Junior:
         self.focus = self._at_focus()
         x, y, w, h = self._focus_rect()
         g = 3 * u
-        cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, min(14 * u, h // 4), None, th["accent"], 2 * u)
+        cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, _ui.corner(min(14 * u, h // 4)), None, th["accent"], 2 * u)
 
     # -- the game --------------------------------------------------------------------
 
@@ -1757,7 +1757,7 @@ class Junior:
         ws = self.ws
         keys = ws.wm.input_holder() == "desktop"
         play = self.tint(PLAY)[0]
-        cv.rrect(gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u, 12 * u,
+        cv.rrect(gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u, _ui.corner(12 * u),
                  th["surface_alt"], play if keys else th["border"], (3 if keys else 2) * u)
         # the Run slot centres the game at the largest whole scale inside its
         # 4-unit pad: 320x240 for a 160x120 cart, as for a 320x240 one
@@ -1783,8 +1783,8 @@ class Junior:
 
     def _pill(self, cv, th, px, py, pw, ph, keys, play, u):
         fresh = self.restarted and _ticks_diff(_ticks_ms(), self.restarted) < RESTART_MS
-        cv.rrect(px, py, pw, ph, ph // 2, th["surface_alt"],
-                 play if keys else th["border"], 2 * u)
+        cv.rrect(px, py, pw, ph, _ui.corner(ph // 2), th["surface_alt"],
+                 play if keys else th["border"], 2 * u if keys else _ui.rim(2 * u))
         ink = play if keys else th["ink_dim"]
         if fresh:
             self.small(cv, "rotate", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), th["value"])
@@ -1814,7 +1814,7 @@ class Junior:
         play sign in the full-screen corners."""
         self._play_r = r
         fill, edge, ink = self.tint(PLAY)
-        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, fill, edge, 2 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(18 * u), fill, edge, 2 * u)
         self.pic(cv, "play_full", r, ink)
         self._target(r, ("play",))
 
@@ -1858,10 +1858,10 @@ class Junior:
             r = (tx, y, tw, WHO_H * u)
             if key == ringed:                       # the page whose fix the level wants
                 g = 4 * u
-                cv.rrect(r[0] - g, r[1] - g, r[2] + 2 * g, r[3] + 2 * g, 15 * u, None,
+                cv.rrect(r[0] - g, r[1] - g, r[2] + 2 * g, r[3] + 2 * g, _ui.corner(15 * u), None,
                          th["value"], 3 * u)
-            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.plate(on)[0],
-                     self.plate(on)[1], 2 * u)
+            cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(12 * u), self.plate(on)[0],
+                     self.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
             ink = self.plate(on)[2]
             if tag is None:
                 self.mark(cv, "level", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink)
@@ -1878,7 +1878,7 @@ class Junior:
                 else:
                     self.mark(cv, "then", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink)
                     f, e, _i = self.tint(R.WHEN)
-                    cv.rrect(tx + 110 * u, y + 12 * u, 20 * u, 20 * u, 5 * u, f, e, u)
+                    cv.rrect(tx + 110 * u, y + 12 * u, 20 * u, 20 * u, _ui.corner(5 * u), f, e, u)
             self._shown(r, vx, vw, ("page", key), who)
             tx += tw + 10 * u
         cv.clip()
@@ -1922,7 +1922,7 @@ class Junior:
         self._dashed(cv, r, th["border"], u)
         self.small(cv, "plus", (x + 12 * u, sy, 24 * u, 40 * u), th["ink_dim"])
         f, e, _i = self.tint(R.WHEN)
-        cv.rrect(x + 44 * u, sy + 10 * u, 20 * u, 20 * u, 5 * u, f, e, u)
+        cv.rrect(x + 44 * u, sy + 10 * u, 20 * u, 20 * u, _ui.corner(5 * u), f, e, u)
         self.mark(cv, "then", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"])
         if self.words:
             _ui.label(cv, (x + 100 * u, sy, 200 * u, 40 * u), "a new rule", th["ink_dim"])
@@ -1936,8 +1936,8 @@ class Junior:
         on = self.kinds().solid(tag)
         h = SOLID_H * u
         r = (x, y, (SOLID_W + 64) * u, h)
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.plate(on)[0],
-                 self.plate(on)[1], 2 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(12 * u), self.plate(on)[0],
+                 self.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
         self.solid_pic(cv, tag, x + 18 * u, y + 28 * u, 4 * u, on)
         self.switch(cv, th, x + SOLID_W * u, y + (SOLID_H - 28) // 2 * u, on, u)
         self._word(cv, th, r, "solid: on" if on else "solid: off", u)
@@ -1965,7 +1965,7 @@ class Junior:
             fill, edge, ink = self.plate(on)
             self._dashed(cv, r, edge, u)
             if on:
-                cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u, fill)
+                cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, _ui.corner(10 * u), fill)
             self.mark(cv, "plus", r, ink if on else th["ink_dim"])
             if k == "cnew":
                 self._word(cv, th, r, "new", u, past)
@@ -1976,7 +1976,7 @@ class Junior:
             fill, edge, ink = self.plate(on)
             x, y, w, h = r
             s = self._side(r, u) // 12
-            cv.rrect(x, y, w, h, 12 * u, fill, edge, 2 * u)
+            cv.rrect(x, y, w, h, _ui.corner(12 * u), fill, edge, 2 * u)
             self._tile_sprite(cv, c.get("pic", 0), x + (w - 8 * s) // 2, y + 6 * u, s)
             self._dots(cv, c.get("start", 0), x, y + h - 3 * s, w, ink, u)
             self._word(cv, th, r, t[1], u, past)
@@ -2028,7 +2028,7 @@ class Junior:
         """How counter `c` shows in the game, in `r`: its picture and its
         number, or the picture once for each (three of them)."""
         x, y, w, h = r
-        cv.rrect(x, y, w, h, 12 * u, th["surface"], th["border"], 2 * u)
+        cv.rrect(x, y, w, h, _ui.corner(12 * u), th["surface"], th["border"], _ui.rim(2 * u))
         pic = c.get("pic", 0)
         S = 16 * u
         cy = y + (h - S) // 2
@@ -2097,7 +2097,7 @@ class Junior:
         clip = (cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy, cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0)
         flash = self.flash is not None and self.flash[1] == i
         edited = self.pick is not None and self.pick["strip"] == i
-        cv.rrect(x, y, w, STRIP_H * u, 14 * u, th["surface"],
+        cv.rrect(x, y, w, foot - y, _ui.corner(14 * u), th["surface"],
                  th["value"] if edited or flash else th["border"], (2 if edited or flash else 1) * u)
         if clip[1] + clip[3] <= ty or clip[1] >= (foot if self.words or sv is not None else ty + T):
             return                                  # a scroll uncovers its edge alone
@@ -2121,7 +2121,7 @@ class Junior:
                 r = (tx + dx, ty, T, T)
                 self.stop(cv, th, t, r, u, s, edited and self.pick["kind"] == "add", past=4)
                 if flash and t[0] != "add":
-                    cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
+                    cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, _ui.corner(14 * u), None,
                              th["value"], 2 * u)
         if sv is not None:
             cv.clip(*clip)
@@ -2203,7 +2203,7 @@ class Junior:
 
     def _tile(self, cv, th, kind, r, u, on=False):
         f, e, _i = self.tint(kind)
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, f, th["value"] if on else e, (3 if on else 2) * u)
+        cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(12 * u), f, th["value"] if on else e, (3 if on else 2) * u)
         return e
 
     def _roles(self, th, edge, fill, ink):
@@ -2367,14 +2367,14 @@ class Junior:
             else:
                 self._when(cv, th, t[1], r, u, words=False)
             if on:
-                cv.rrect(x, y, w, h, 12 * u, None, th["value"], 3 * u)
+                cv.rrect(x, y, w, h, _ui.corner(12 * u), None, th["value"], 3 * u)
         elif k == "ready":
             self.musicview().ready_face(cv, th, t[1], r, self.pick["cur"], u)
         elif k == "clip":
             self.musicview().clip_face(cv, th, t[1], r, self.pick["cur"], u)
         else:
             fill, edge, ink = self.plate(on)
-            cv.rrect(x, y, w, h, 12 * u, fill, edge, 2 * u)
+            cv.rrect(x, y, w, h, _ui.corner(12 * u), fill, edge, 2 * u)
             if k == "num":
                 self._dots(cv, t[1], x, y + h // 2 - (2 * u if t[1] <= 5 else 0), w,
                            ink, u)
@@ -2387,17 +2387,17 @@ class Junior:
         opened from, or two cells for the whole rule, a little rule beside
         (or over) the bin."""
         x, y, w, h = r
-        cv.rrect(x, y, w, h, 12 * u, th["surface_alt"], th["danger"], 2 * u)
+        cv.rrect(x, y, w, h, _ui.corner(12 * u), th["surface_alt"], th["danger"], 2 * u)
         C = min(w, h)
         self.pic(cv, "trash", (x + w - C, y + h - C, C, C), th["danger"])
         if w != h:
             s = C // 4
             cy = y + C // 2
-            cv.rrect(x + 6 * u, cy - s // 2 - 6 * u, C - 8 * u, s + 12 * u, 6 * u, th["panel"],
+            cv.rrect(x + 6 * u, cy - s // 2 - 6 * u, C - 8 * u, s + 12 * u, _ui.corner(6 * u), th["panel"],
                      th["border"], u)
             for at, kind in ((x + 10 * u, R.WHEN), (x + C - 6 * u - s, R.MOVE)):
                 f, e, _i = self.tint(kind)
-                cv.rrect(at, cy - s // 2, s, s, 4 * u, f, e, u)
+                cv.rrect(at, cy - s // 2, s, s, _ui.corner(4 * u), f, e, u)
             mx = x + C // 2 + 2 * u
             cv.tri(mx - 4 * u, cy - 5 * u, mx - 4 * u, cy + 5 * u, mx + 4 * u, cy, th["ink"])
         self._target(r, ("bin",), row)
@@ -2450,7 +2450,7 @@ class Junior:
     def switch(self, cv, th, x, y, on, u):
         """A switch at (x, y) that shows on (Play's, its knob right) or off."""
         track, edge, knob = self.tint(LIT if on else OFF)
-        cv.rrect(x, y, 52 * u, 28 * u, 14 * u, track, edge, 2 * u)
+        cv.rrect(x, y, 52 * u, 28 * u, _ui.corner(14 * u), track, edge, 2 * u)
         cv.circ(x + (38 if on else 14) * u, y + 14 * u, 10 * u, knob)
 
     def picture(self, cv, name, r, s):
@@ -2510,7 +2510,7 @@ class Junior:
             return
         bx, by = mx - 124 * u, my - 30 * u
         bw, bh = 112 * u, 64 * u
-        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
+        cv.rrect(bx, by, bw, bh, _ui.corner(14 * u), th["surface_alt"], th["border"], _ui.rim(2 * u))
         r = (bx + 6 * u, by + 8 * u, 48 * u, 48 * u)
         if self.pick is not None and self.pick["kind"] == "snd":
             self.pic(cv, "mic" if self.musicview().recorder else "volume", r, th["ink"])
@@ -2523,7 +2523,7 @@ class Junior:
         else:
             f, e, _i = self.tint(R.WHEN)
             t = (r[0] + 7 * u, r[1] + 7 * u, 34 * u, 34 * u)
-            cv.rrect(t[0], t[1], t[2], t[3], 8 * u, f, e, 2 * u)
+            cv.rrect(t[0], t[1], t[2], t[3], _ui.corner(8 * u), f, e, 2 * u)
             self.small(cv, "plus", t, e)
         self.pic(cv, "hand", (bx + 58 * u, by + 12 * u, 48 * u, 48 * u), th["value"])
 
@@ -2737,7 +2737,7 @@ class Junior:
         words = words or self.words
         bh = (64 + (18 if words else 0)) * u
         bx, by = mx - bw - 12 * u, my - 30 * u
-        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], edge, 2 * u)
+        cv.rrect(bx, by, bw, bh, _ui.corner(14 * u), th["surface_alt"], edge, 2 * u)
         cv.tri(bx + bw - u, by + 26 * u, bx + bw - u, by + 42 * u, bx + bw + 10 * u,
                by + 40 * u, edge)
         return bx, by, bw, bh, 44 * u, by + 10 * u
@@ -2788,7 +2788,7 @@ class Junior:
         self._target((bx, by, bw, bh), ("free",))
         r = (bx + 8 * u, top - 2 * u, 72 * u, T + 4 * u)
         fill, edge, ink = self.tint(PLAY)
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, fill, edge, 2 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(12 * u), fill, edge, 2 * u)
         self.pic(cv, "play_full", r, ink)
         self._target(r, ("play",))
         r = (bx + 90 * u, top - 2 * u, 72 * u, T + 4 * u)
@@ -2859,7 +2859,7 @@ class Junior:
         hx, hy = far - cx * 8, fy - cy * 8
         if hero and 0 <= hx <= 8 * (k - 1) and 0 <= hy <= 8 * (k - 1):
             self._sprite(cv, hero, x + hx * s, y + hy * s, s)
-        cv.rrect(x - u, y - u, 8 * k * s + 2 * u, 8 * k * s + 2 * u, 6 * u, None, th["border"],
+        cv.rrect(x - u, y - u, 8 * k * s + 2 * u, 8 * k * s + 2 * u, _ui.corner(6 * u), None, th["border"],
                  u)
         return True
 
@@ -2890,7 +2890,7 @@ class Junior:
         (x, y, w, h), ring = got
         if ring:
             g = 4 * u
-            cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, 14 * u, None, th["value"], 3 * u)
+            cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, _ui.corner(14 * u), None, th["value"], 3 * u)
         d = 48 * u
         self.pic(cv, "hand", (min(x + w // 2 - 8 * u, end[0] - d), min(y + h // 2, end[1] - d), d, d),
                  th["value"])
@@ -2902,7 +2902,7 @@ class Junior:
         tw = 150 * u if keys else _ui.text_width(word, max(1, int(getattr(cv, "font_scale",
                                                                           1)))) + 24 * u
         bx, by = x + w // 2 - tw // 2, y + h + 10 * u
-        cv.rrect(bx, by, tw, 30 * u, 10 * u, th["surface"], th["value"], 2 * u)
+        cv.rrect(bx, by, tw, 30 * u, _ui.corner(10 * u), th["surface"], th["value"], 2 * u)
         cv.tri(x + w // 2 - 7 * u, by + u, x + w // 2 + 7 * u, by + u, x + w // 2, by - 7 * u,
                th["value"])
         if keys:
@@ -2932,7 +2932,7 @@ class Junior:
             py = sy - 12 * u - ph if above else y + self._wh - ph
         r = (x, py, w, ph)
         self._target((x - 4 * self.u, y, w + 8 * self.u, self._wh), ("off",))
-        cv.rrect(x, py, w, ph, 16 * u, th["surface"], th["value"], 2 * u)
+        cv.rrect(x, py, w, ph, _ui.corner(16 * u), th["surface"], th["value"], 2 * u)
         if below:
             cv.tri(nx - 10 * u, py + u, nx + 10 * u, py + u, nx, py - 10 * u, th["value"])
         elif above:
@@ -3086,10 +3086,10 @@ class Junior:
         S = 64 * u
         for r, t in self._targets:
             if t[0] == "drawer" and t[1] != self.kinds().kind_of(key):
-                cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
+                cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, _ui.corner(14 * u), None,
                          th["value"], 3 * u)
         r = (px - S // 2, py - S // 2, S, S)
-        cv.rrect(r[0], r[1], S, S, 12 * u, th["surface_alt"], th["value"], 2 * u)
+        cv.rrect(r[0], r[1], S, S, _ui.corner(12 * u), th["surface_alt"], th["value"], 2 * u)
         self.kinds().look(cv, th, key, r, th["surface_alt"])
 
     def _stamp_panel(self, cv, th, x, y, w, n, u):
@@ -3105,11 +3105,11 @@ class Junior:
         over = sy - 14 * u - ph >= y
         py = sy - 14 * u - ph if over else sy + sh + 14 * u
         self._target((x - 4 * u, y, w + 8 * u, self._wh), ("off",))
-        cv.rrect(px, py, pw, ph, 16 * u, th["surface"], th["value"], 2 * u)
+        cv.rrect(px, py, pw, ph, _ui.corner(16 * u), th["surface"], th["value"], 2 * u)
         ny, d = (py + ph - u, 11 * u) if over else (py + u, -11 * u)
         cv.tri(nx - 10 * u, ny, nx + 10 * u, ny, nx, ny + d, th["value"])
         r = (px + G, py + G, T, T)
-        cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"], th["border"], 2 * u)
+        cv.rrect(r[0], r[1], T, T, _ui.corner(12 * u), th["surface_alt"], th["border"], _ui.rim(2 * u))
         self.kinds().look(cv, th, p["key"], r, th["surface_alt"])
         return px, py
 
@@ -3127,7 +3127,7 @@ class Junior:
         for yes, name, ink, edge in ((0, "close", th["ink"], th["border"]),
                                      (1, "trash", th["danger"], th["danger"])):
             r = (at, py + G, T, T)
-            cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"], edge, 2 * u)
+            cv.rrect(r[0], r[1], T, T, _ui.corner(12 * u), th["surface_alt"], edge, 2 * u)
             self.pic(cv, name, r, ink)
             self._target(r, ("delete", yes), row)
             at += T + G
@@ -3146,8 +3146,8 @@ class Junior:
         for i, kind in enumerate(K.DRAWERS):
             r = (px + G + (2 + i) * (T + G), py + G, T, T)
             live = kind != was
-            cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"],
-                     th["value"] if live else th["border"], 2 * u)
+            cv.rrect(r[0], r[1], T, T, _ui.corner(12 * u), th["surface_alt"],
+                     th["value"] if live else th["border"], 2 * u if live else _ui.rim(2 * u))
             k.tab_look(cv, th, kind, r)
             if live:
                 self._target(r, ("moveto", kind), row)
@@ -3169,7 +3169,7 @@ class Junior:
         px, py, pw, _ = self._panel(cv, th, x, y, w, ph, nx, u)
         nb = (px + 16 * u, py + 16 * u, 80 * u, ph - 32 * u)
         fill, edge, ink = self.plate(True)
-        cv.rrect(nb[0], nb[1], nb[2], nb[3], 14 * u, fill, edge, 2 * u)
+        cv.rrect(nb[0], nb[1], nb[2], nb[3], _ui.corner(14 * u), fill, edge, 2 * u)
         text = str(p["cur"])
         k = 5 * u
         from block_editor_ui import _big_text

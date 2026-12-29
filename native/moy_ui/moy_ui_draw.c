@@ -1123,7 +1123,7 @@ int moy_ui_divider(const moy_ui_sink_t *s, moy_ui_box_t b, int across, int hw, i
         fillp.c[0] = d.row->pal[moy_ui_pidx(d.cart, moy_ui_token(d.look, MOY_UI_T_BORDER))];
         moy_shape_rrect_t sr;
         memset(&sr, 0, sizeof(sr));
-        int r = hw / 2;
+        int r = moy_ui_corner(hw / 2);
         for (int i = 0; i < 4; i++) {
             sr.r[i] = (uint8_t)(r > 255 ? 255 : r);
         }
@@ -1152,6 +1152,7 @@ void moy_ui_paper(const moy_ui_sink_t *s, moy_ui_box_t b, int r, int ci) {
     fillp.c[0] = d.row->pal[moy_ui_pidx(d.cart, ci)];
     moy_shape_rrect_t sr;
     memset(&sr, 0, sizeof(sr));
+    r = moy_ui_corner(r);
     for (int i = 0; i < 4; i++) {
         sr.r[i] = (uint8_t)(r > 255 ? 255 : r < 0 ? 0 : r);
     }

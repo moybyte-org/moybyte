@@ -1515,6 +1515,19 @@ def depth():
     return _DEPTH[0]
 
 
+def corner(r):
+    """The radius a part drawn at `r` has under the theme: `r`, or the look's
+    `key_r` in a square one (moy_ui_corner)."""
+    k = _DEPTH[0][2]
+    return k if k <= 1 and r > k else r
+
+
+def rim(w):
+    """The width a plate's own line drawn at `w` has under the theme: `w`, or
+    half of it in a square look, which outlines in hairlines."""
+    return max(1, w // 2) if _DEPTH[0][2] <= 1 else w
+
+
 def frame_geom(w, h, title_h, active=True, mode=UNDER_FULL):
     """A w x h window's (radius, foot, pad left, up, right, down) under the
     depth: the foot is the rows under its content its bottom corners take,

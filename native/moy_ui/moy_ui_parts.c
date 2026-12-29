@@ -205,6 +205,7 @@ static void rrect(pd_t *d, int x, int y, int w, int h, int r, int has_fill, uint
     p.c[0] = c;
     moy_shape_rrect_t sp;
     memset(&sp, 0, sizeof(sp));
+    r = moy_ui_corner(r);
     for (int k = 0; k < 4; k++) {
         sp.r[k] = (uint8_t)(r < 0 ? 0 : r);
     }
@@ -1848,6 +1849,7 @@ static int isqrt(int32_t v) {
 // The pixels of box c's corners outside radius r, blended toward `g` by how
 // much of each lies outside the arc.
 static void corners(pd_t *d, moy_ui_box_t c, int r, uint16_t g) {
+    r = moy_ui_corner(r);
     if (r <= 0) {
         return;
     }
@@ -2625,6 +2627,7 @@ static void rrect_sq(pd_t *d, int x, int y, int w, int h, int r, int square, int
     p.c[0] = c;
     moy_shape_rrect_t sp;
     memset(&sp, 0, sizeof(sp));
+    r = moy_ui_corner(r);
     for (int k = 0; k < 4; k++) {
         sp.r[k] = (uint8_t)(r < 0 || k == square ? 0 : r);
     }

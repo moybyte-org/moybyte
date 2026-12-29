@@ -178,6 +178,17 @@ def test_a_look_s_private_fields_are_in_no_document():
     assert not [p for p in look["private"] for r in rows if "`%s`" % p in r]
 
 
+def test_a_look_with_square_keys_has_square_corners_and_hairlines():
+    from runtime import ui_draw
+    try:
+        for theme, corner, rim in (("moy", 10, 4), ("printed", 1, 2)):
+            ui_draw.use_depth(theme, True)
+            assert (ui_draw.corner(10), ui_draw.rim(4)) == (corner, rim)
+        assert (ui_draw.corner(0), ui_draw.rim(1)) == (0, 1)
+    finally:
+        ui_draw.use_depth("moy", False)
+
+
 def test_the_terminals_typed_line_reads_on_a_light_ground(tmp_path):
     """The shell types in the palette's blue: that blue on a dark ground, a darker shade of it on a
     light one (style.json's theme.code contrast)."""

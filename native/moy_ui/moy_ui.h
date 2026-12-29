@@ -1014,6 +1014,9 @@ void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
 void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b);
 // The place taken hold of (a still pane's): a line round it in the theme's accent.
 void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b);
+// The radius a part drawn at r has under the theme: r, or the look's own `key_r` where that is 1 or
+// less, for a square look has no round corner, a pill's and a disc's neither.
+int moy_ui_corner(int r);
 // The theme's `picture_dim` over a picture in box b at radius r, within `clip` (x, y, w, h).
 void moy_ui_picture_dim(const moy_ui_sink_t *s, moy_ui_box_t b, int r, const int32_t *clip);
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's

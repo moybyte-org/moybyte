@@ -1292,7 +1292,7 @@ class TouchPad:
         x -= ox
         y -= oy
         cv.rect(x, y, s, s, bg)
-        cv.rrect(x, y, s, s, s // 4, hot if g == G_PAUSE or sec[G_PAUSE] else fill, edge, w)
+        cv.rrect(x, y, s, s, _ui.corner(s // 4), hot if g == G_PAUSE or sec[G_PAUSE] else fill, edge, w)
         # the pause sign: two bars
         bw = max(2, s // 8)
         bh = s * 2 // 5
