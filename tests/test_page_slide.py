@@ -333,7 +333,7 @@ def test_another_look_makes_every_picture_again(tmp_path):
         assert 1 not in sl._asked and not sl._missed
 
 
-def test_a_page_there_was_no_room_for_is_tried_again_later(tmp_path, monkeypatch):
+def test_a_page_there_was_no_room_for_is_tried_again_once_there_is(tmp_path, monkeypatch):
     import moy_mem as mm
     import screens
     now = [None]
@@ -348,9 +348,16 @@ def test_a_page_there_was_no_room_for_is_tried_again_later(tmp_path, monkeypatch
         try:
             _let(ws, drv)
             assert beside in sl._missed and here in sl.kept
+            looks = []
+            monkeypatch.setattr(sl, "_peeked", lambda *a: looks.append(a))
+            now[0] = sl._missed[beside] + 10 * screens.PEEK_AGAIN
+            _let(ws, drv)
+            assert not looks                        # the page is not drawn for a picture nobody keeps
+            monkeypatch.undo()
+            monkeypatch.setattr(screens, "_ticks_ms", lambda: real() if now[0] is None else now[0])
         finally:
             mm.chaos(mm.CHAOS_OFF)
-        now[0] = sl._missed[beside] + screens.PEEK_AGAIN - 1
+        now[0] = sl._missed[beside] + screens.PEEK_ROOM - 1
         _let(ws, drv)
         assert beside not in sl.kept
         now[0] += 1
