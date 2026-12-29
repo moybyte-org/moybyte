@@ -562,7 +562,9 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   dressing is in memory only while the theme is on. By night a shape with a `room` shows that
   room's light. A `home` without a `scene` has none; for a theme without a
   `home`, a person's own as well, the app draws a plain one from the theme's
-  colours: a wall, and the light of a window on it. It is never inherited, and `custom` keeps its source's.
+  colours: a wall, and the light of a window on it, and so it does for one
+  over 8 KB, which `theme.home()` leaves out: an app holds the answer in one
+  block, of internal memory first on an S3. It is never inherited, and `custom` keeps its source's.
 - **Reserved:** `sounds` and `editor` are accepted and not read. A key is
   defined, additively, by the first reader that reads it.
 - Any other key or role is ignored, a value of the wrong type is dropped and an
@@ -1518,7 +1520,7 @@ Kids will trade themes, so a theme is untrusted input:
 
 - **Data only.** Parse, validate and clamp (`native/moy_ui/moy_theme.c`, a
   strict JSON reader of its own, built on every tier): a theme.json over
-  `theme.bytes` (16384) is refused, as is malformed JSON, nesting past eight
+  `theme.bytes` (24576) is refused by its size before it is read, as is malformed JSON, nesting past eight
   levels, a missing, non-integer or other `format`, a missing or ill-formed
   `name`, a seed's name, or an `inherits` that names no package, cycles or
   runs past the cap. An index is clamped to 0-63, a number of `look` to its
@@ -1546,9 +1548,7 @@ Kids will trade themes, so a theme is untrusted input:
   colour, a kind's ink as the style resolves it and the chrome parts' as the
   frame and the bar draw them; a part that paints no label is not checked.
   The derivation (§3.10) never writes a pair under the floor; a hand edit
-  through Edit theme… can, and its reader is Config's badge at the save
- . Every seed passes both checks in both variants
-  (`tests/test_theme_loader.py`), the code floor among them.
+  through Edit theme… can, and its reader is Config's badge at the save.
 - **The loader is the safety** (owner, 2026-10-14). A theme cannot run code,
   so the validation above, the readability report, the layout's required set
   (§8.7) and the fuzz gates on the host and on
@@ -1583,7 +1583,7 @@ written in C against the toolkit, with no Python reference** (owner,
 cart-runtime reserve, and the biggest carts need most of it
 (`.claude/rules/boards.md`). So: **one loaded theme at a time** (the loader
 holds the seeds as flash constants and one installed package beside them),
-a hard byte cap (a theme.json is capped at 16384 bytes; owner, 2026-10-18:
+a hard byte cap (a theme.json is capped at 24576 bytes; owner, 2026-10-18:
 a theme may be big, the cap only has to exist), no per-tint bakes (§3.6),
 and the internal-SRAM gate of `docs/history/native_kernel_2026-09.md` §4.6. The
 loader allocates nothing at boot: the installed slot is allocated on the
@@ -1873,7 +1873,7 @@ key (§12.2) and no `mode` key (§8.1: PLAY is the switch).
 | `home` | `carousel`, `grid` or `icons` | absent or unknown is `carousel` (unknown noted); it rides the layout, which a package sets whole with its bars |
 
 The flattened package carries it in a few dozen bytes, well inside
-`theme.bytes` (16384). `style.json`'s `theme.layout` holds the edges, the
+`theme.bytes` (24576). `style.json`'s `theme.layout` holds the edges, the
 slots, the widget names, the required and repeatable sets and the caps (data,
 as `font_roles` is); `tests/test_theme_loader.py`'s fuzz corpus carries the
 cases (a string for `bars`, five bars, two on one edge, a size of 0 and of
@@ -2309,7 +2309,10 @@ step 14). The reader is strict: a name that is not installed reads as absent
 nothing else, which is why the pick survives a switch: it is stored beside
 the theme, not in it. A layout the user edits is the theme's own: it is
 edited through Appearance's Edit theme…, the Editor's theme mode
-(`docs/history/look_2026-10.md` step 33).
+(`docs/history/look_2026-10.md` step 33). A text left there that no theme can
+be is kept as `theme.draft` beside `theme.json`, which stays the last good one
+and in use; the next Edit theme… opens the draft, a good save or an empty text
+ends it, and it never leaves the console.
 
 **Precedence, in one function.** `Appearance.layout()` (`runtime/shell/appearance.py`,
 `ws.look`) resolves the picked package's `bars` if the row is set and
