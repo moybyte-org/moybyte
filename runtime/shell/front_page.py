@@ -99,7 +99,7 @@ class FrontPage:
     def boot(self):
         """The console's first frame is up: open the front page, if one is
         picked, from the frames after it."""
-        if self.picked() is not None and self.offered() and not self.ws.who.kids:
+        if self.picked() is not None and self.offered() and self.ws.who.front_page:
             self.state = _DUE
             self._left = SETTLE
             self._at = 0
@@ -122,7 +122,7 @@ class FrontPage:
         ws = self.ws
         p = ws.pointer
         return (self.held or ws.pressed() or ws.input.any_held() or p is not None and p.down
-                or ws.confirm.open or ws.popover.open or not ws.wm.top_is(ws.wm.root_kind()))
+                or ws.confirm.open or ws.popover.open or not ws.home.bare())
 
     def _waits(self):
         """Whether this image is an update that has not confirmed itself."""

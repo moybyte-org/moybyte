@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = sorted(p for d in ("runtime", "device") for p in (ROOT / d).rglob("*.py"))
 HOME_KIND = re.compile(r'''top_is\(\s*["']launcher["']|screen\s*[!=]=\s*["']launcher["']|root_kind\(\)''')
 
-# Who may ask by the kind itself: the home's own two verbs, and the task
+# Who may ask by the kind itself: the home's own three verbs, and the task
 # manager's return, a kind it keeps.
-ASKS = {"console_home.py": 2, "console.py": 1}
+ASKS = {"console_home.py": 3, "console.py": 1}
 
 
 def _code(path):
