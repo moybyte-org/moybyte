@@ -6,7 +6,7 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A moving wallpaper: a river falls through a gorge, and its day is yours. Change how fast the river runs, or what runs in it, and look at the desk.",
+  "description": "A waterfall, a rope bridge and a little cabin. It gets dark in the evening. Speed the river up, slow it down or swap the water for lava. For P4 boards.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,

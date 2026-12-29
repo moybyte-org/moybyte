@@ -1,12 +1,12 @@
 {
   "format": "moy-1",
   "version": 1,
-  "title": "Hour Town",
-  "id": "moybyte.hour_town",
+  "title": "The Hour Town",
+  "id": "moybyte.the_hour_town",
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "A moving wallpaper: an old round town from straight above. Its square is a clock: the tower's shade is the hand by day, its lantern by night, and the stone of the hour shines. People, pigeons and the tram are in the Art tab. A large download: 750 KB.",
+  "description": "A little town from above that tells the time. By day you follow the tower's shadow, at night its light. There are pigeons too. For P4 boards, about 800 KB.",
   "moybyte": {
     "type": "wallpaper",
     "system": true,
