@@ -143,8 +143,7 @@ static const char *const MOY_KMEM_LATE_SITES[] = {
     "moy_net_port.c:moy_net_alloc_lasting",
     // the editor's word table and the main text view's scratch, from first use
     "moy_ui_text.c:mem",
-    // the theme's three package scratches (a chain's walk, an install's parse,
-    // its undo), each made at its first use
+    // the theme's package scratch, a chain's walk, made at its first use
     "moy_theme.c:scratch",
     // the fonts of a look or a pointer put on in the session, in the region
     "moy_text.c:font_changed",

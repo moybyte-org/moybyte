@@ -14,7 +14,7 @@
 // MALLOC_CAP_SPIRAM unless it is latency-bound), malloc elsewhere. What a
 // component hands Python is a small int, a str or a list of them, but for the
 // settings file's whole text, which crosses as a read-only memoryview over C
-// memory (the save hook's dump, Settings.file_view); a kind is an
+// memory (Settings.file_view); a kind is an
 // interned str (a qstr, made once per kind), so top(), has() and index() on the
 // frame path allocate nothing. An object a constructor made frees its C state in
 // __del__, so the collector reclaims what the Python twin's garbage would. The
@@ -817,31 +817,23 @@ static void c_view_end(mp_obj_t view) {
     }
 }
 
-// The rows' saver (moy_settings_saver): the object's hook, called with the
-// dump as a read-only memoryview over the flush's own copy, which is emptied
-// when the hook returns. The text never enters the Python heap: a write is
-// the whole file, and a copy of it there needs one free run of the file's
-// length, which a heap that cannot grow (a run holding PSRAM down to the
-// split reserve) may not have. What the hook raises is held and raised by
-// settings_raise() once the C flush has returned, so the flush frees what it
-// took on every path.
+// The rows' saver (moy_settings_saver): the object's hook, called with
+// nothing: it writes file_view(), so no copy of the file is made for it. What
+// the hook raises is held and raised by settings_raise() once the C flush has
+// returned and let its lock go.
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_spine_save_exc);
 
-static int settings_saver(void *ctx, const char *text, size_t n) {
+static int settings_saver(void *ctx) {
     settings_obj_t *o = ctx;
     if (o->save == mp_const_none) {
         return 0;
     }
-    mp_obj_t view = MP_OBJ_NULL;
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        view = c_view(text, n);
-        mp_obj_t r = mp_call_function_1(o->save, view);
+        mp_obj_t r = mp_call_function_0(o->save);
         nlr_pop();
-        c_view_end(view);
         return r != mp_const_false;
     }
-    c_view_end(view);
     MP_STATE_VM(moy_spine_save_exc) = MP_OBJ_FROM_PTR(nlr.ret_val);
     return 0;
 }

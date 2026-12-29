@@ -340,7 +340,7 @@ class Services:
             return False
         return True
 
-    def _save(self, _dump):
+    def _save(self):
         import moy_docs
         try:
             moy_docs.save_system_file(self.rows.file_view(), self.root)

@@ -1134,6 +1134,18 @@ bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses) {
     return true;
 }
 
+static size_t s_kpool_ring, s_kpool_before;
+
+void moy_kpool_ring(size_t before, size_t n) {
+    s_kpool_before = before;
+    s_kpool_ring = n;
+}
+
+size_t moy_kpool_high_less_ring(size_t high) {
+    size_t less = high - s_kpool_ring;
+    return less > s_kpool_before ? less : s_kpool_before;
+}
+
 #include <time.h>
 
 // The services' pool (native/moycore/moycore_svc.h, THE POOL); an image

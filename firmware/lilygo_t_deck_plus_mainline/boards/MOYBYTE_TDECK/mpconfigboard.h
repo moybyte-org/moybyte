@@ -271,4 +271,6 @@
 // THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
 // its high water over a full suite plus a fifth, in
 // whole 16 KiB (the readings: #456).
+// The high water is taken less the 32 KB stdin ring the first push over the
+// cable makes and keeps (moy_kernel.h, THE CABLE'S RING).
 #define MOY_KPOOL_REGION                    (480u * 1024u)

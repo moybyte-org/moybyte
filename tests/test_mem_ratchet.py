@@ -277,6 +277,7 @@ LIFE_CLAIMS = {
     "moy_sh/moy_sh_store.c": (0, 1),     # a store command's: a run
     "moy_ssh/moy_ssh.c": (0, 2),         # an ssh session's: a run
     "moy_tty/moy_tty_sys.c": (0, 2),     # a terminal session's: a run
+    "moy_ui/moy_theme.c": (1, 0),
     "moy_ui/moy_ui_depth.c": (1, 0),
     "moy_usb/moy_usb_host.c": (1, 0),
     "moy_wasm/modmoy_wasm.c": (1, 5),

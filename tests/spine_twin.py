@@ -408,8 +408,8 @@ class Settings:
     row to a fresh value, so nothing a caller does to what it got can change a
     row, and `set` is the only way in.
 
-    A write marks the store dirty and persists it: `save(text)` is the hook
-    that writes `dump()` where the file lives, and the store stays dirty until
+    A write marks the store dirty and persists it: `save()` is the hook
+    that writes the rows where the file lives, and the store stays dirty until
     it has (a hook that returns False, or none at all, leaves it dirty, and the
     next write or `flush` tries again), so a change cannot be left out of the
     file by a caller that forgot to ask. `persist=False` defers the write to
@@ -510,11 +510,10 @@ class Settings:
 
     def flush(self):
         """Write the rows when the store is dirty: True when it is clean
-        afterwards. `save` is called with `dump()` as a read-only memoryview;
-        a False answer is a write that failed."""
+        afterwards. A False answer is a write that failed."""
         if not self._dirty:
             return True
-        if self._save is None or self._save(memoryview(self.dump().encode())) is False:
+        if self._save is None or self._save() is False:
             return False
         self._dirty = 0
         return True
@@ -543,7 +542,7 @@ class Prefs:
         s = self._ns.get(ns)
         if s is None and make:
             s = self._ns[ns] = Settings(
-                lambda _text: False if self._save is None else self._save(ns))
+                lambda: False if self._save is None else self._save(ns))
         return s
 
     def names(self):
