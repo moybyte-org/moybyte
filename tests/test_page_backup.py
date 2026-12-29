@@ -346,6 +346,33 @@ def test_the_last_piece_twice_is_no_news_and_any_other_place_is_refused(ws, host
     assert (Path(moy_backup.backups_dir(ws.carts_root)) / name).read_bytes() == raw
 
 
+@pytest.mark.parametrize("kb_s, last", [(40, 4096), (2000, 32768)])
+def test_a_slow_store_asks_for_less_of_the_archive_at_a_time(ws, host, monkeypatch, kb_s, last):
+    """A piece is written between two frames of the console: 32 KB into an
+    internal flash held one for half a second."""
+    import console_webhost
+    clock, put = [0], backup_job.Incoming.put
+
+    def slow(self, at, b):
+        clock[0] += len(b) * 1000 // (kb_s * 1024)
+        return put(self, at, b)
+    monkeypatch.setattr(backup_job.Incoming, "put", slow)
+    monkeypatch.setattr(console_webhost, "_ticks_ms", lambda: clock[0])
+    (Path(ws.carts_root) / "me.game.moy" / "big.bin").write_bytes(bytes(range(256)) * 800)
+    raw = _console_makes(ws)
+    code, doc = _call(host, "POST", "/backup", {"action": "restore", "name": "a.zip", "size": len(raw)})
+    at, asked = 0, []
+    while at < len(raw):
+        n = doc["piece"]
+        asked.append(n)
+        code, doc = _call(host, "POST", "/backup?job=%d&at=%d" % (doc["job"], at), raw[at:at + n])
+        assert code == 200, doc
+        at += n
+    assert asked[0] == 8192 and asked[-1] == last and (last > 8192 or max(asked) == 8192), asked
+    name, = _files(ws)
+    assert (Path(moy_backup.backups_dir(ws.carts_root)) / name).read_bytes() == raw
+
+
 def test_an_archive_there_is_never_written_over(ws, host):
     folder = Path(moy_backup.backups_dir(ws.carts_root))
     folder.mkdir(parents=True, exist_ok=True)
