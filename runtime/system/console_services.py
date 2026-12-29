@@ -181,7 +181,7 @@ def listed(ws):
                               else "" if not unasked else APP_UNASKED if not board
                               else BOARD_UNASKED if not on else "")
                      or (APP_PAUSED if _paused(name)
-                         else APP_DOWN if name in _sched.SCHED.pending else APP_FAILED
+                         else APP_DOWN if _sched.SCHED.crashed(name) else APP_FAILED
                          if not on and ws.autorun.failed(_sched.SERVICE, name) else ""),
                      "ram": "" if no else _ram(app) if board else _state(name),
                      "fixed": fixed, "on": bool(on) or fixed})

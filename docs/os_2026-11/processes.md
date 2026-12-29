@@ -649,7 +649,9 @@ with a code other than 0, `always` after any. The restart waits by the ends
 in a row, `MOY_RESTART_WAITS_MS`: a second, then a pause's steps, a minute,
 five, and half an hour for every later one, so a service that always crashes
 costs a start each half hour. From the second end in a row on the person is
-told, for one app at most once an hour, and Settings, Services says it. A run
+told of a crash, once: again only after an hour's run between or after a day,
+while Settings, Services says it all along. A clean end under `always` waits
+alike and is told nowhere. A run
 of `MOY_RESTART_HEAL_MS` (an hour) before its end, or a start by hand, starts
 the row afresh. The restart is the cart's launch again under its consent as
 it stands then, a new process; one refused, for memory say, waits its next

@@ -144,8 +144,10 @@ in the row of ends says, MOY_RESTART_WAITS_MS: a second, then a pause's steps
 crash costs a second, and a service that always crashes a start each half
 hour. An hour's run before its end (MOY_RESTART_HEAL_MS) starts the row
 afresh, and so does a start by hand (`forgive`), or the console's own. From
-the second end on the person is told, for one app at most once an hour, with
-the pauses (moy_super_tell_app). The restart is the cart's launch again,
+the second end on the person is told of a crash, once: again only after an
+hour's run between, or a day (MOY_RESTART_TOLD_S); Settings, Services says it
+all along. A clean end under `always` waits alike and is told nowhere. The
+restart is the cart's launch again,
 under its consent as it stands then, as a new process whose start forgets the
 old row (its log stays); one that is refused, for memory say, waits its next
 turn. One that waits at a VM stop starts with the next VM.
@@ -245,6 +247,7 @@ MOY_BG_SLICE_US = 1000          # the background slice a frame always gets
 MOY_BG_SLICE_EVERY = 1          # ... every this many frames
 MOY_RESTART_WAITS_MS = (1000, 60000, 300000, 1800000)   # a restart's wait, by the ends in a row
 MOY_RESTART_HEAL_MS = 3600000   # a run this long before its end starts the count afresh
+MOY_RESTART_TOLD_S = 86400      # one series of crashes is told again after a day
 DUE_MAX = 16                    # wakes taken from the registry at a time
 POLL_MS = 20                    # the Lua services' poll (a stepped tier's timer grain)
 CALLS_MAX = 16                  # console calls answered a Lua service a poll
@@ -276,6 +279,7 @@ class Scheduler:
         self._plain = {}            # wid -> True: the shell's wakes run unguarded
         self.store = None           # the settings the restart policies are read from
         self.down = {}              # service id -> its ends in a row
+        self.healed = set()         # the ids that ran an hour since the person was told
         self.pending = {}           # service id -> the wake of its restart
         self._retries = False       # a restart's start: nobody asked for it, so it asks for no room
         self._t0 = 0                # this tick's start and budget (left_us)
@@ -1025,17 +1029,22 @@ class Scheduler:
             return False
         if _ticks_diff(_ticks_ms(), p.started) >= MOY_RESTART_HEAL_MS:
             self.down.pop(p.name, None)
+            self.healed.add(p.name)
         self._later(p, pol)
         return True
 
     def _later(self, p, why):
         """Service `p` started again after the wait its ends in a row give
-        it, the person told where that is a pause's."""
+        it, the person told of a crash where that is a pause's."""
         n = self.down.get(p.name, 0)
         self.down[p.name] = n + 1
         ms = MOY_RESTART_WAITS_MS[min(n, len(MOY_RESTART_WAITS_MS) - 1)]
-        _log(WARNING, p.pid, "%s: restart in %d s (end %d in a row)" % (why, ms // 1000, n + 1))
-        if n > 0 and self.ws is not None and _E.tell_app(self.app_id(p.pid, p.cart) or p.name):
+        crash = p.code != EXIT_OK
+        _log(WARNING if crash else INFO, p.pid,
+             "%s: restart in %d s (end %d in a row)" % (why, ms // 1000, n + 1))
+        if n > 0 and crash and self.ws is not None and _E.tell_app(
+                "down:" + p.name, 0 if p.name in self.healed else MOY_RESTART_TOLD_S):
+            self.healed.discard(p.name)
             self.ws.notices.went_down((p.cart or {}).get("title") or p.name)
         old = self.pending.pop(p.name, None)
         if old is not None:
@@ -1064,6 +1073,11 @@ class Scheduler:
         # that crossed to a Zero runs there.)
         if got is None and p.name not in self.pending and not board_takes(cart):
             self._later(p, "not started")
+
+    def crashed(self, name):
+        """Whether service `name` crashed and waits to start again."""
+        return name in self.pending and any(
+            p.name == name and p.state == EXITED and p.code != EXIT_OK for p in self.procs.values())
 
     def _waiting(self):
         """The paths of the carts whose restart waits."""
@@ -1212,6 +1226,7 @@ class Scheduler:
         self._radios(False)
         self.procs.clear()
         self.down.clear()
+        self.healed.clear()
         self.svc_mail = False
         self.store = None
         self.ws = None

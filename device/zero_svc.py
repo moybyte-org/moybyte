@@ -650,7 +650,8 @@ class Services:
             n = 0
         self.down[s.app_id] = n + 1
         ms = RESTART_WAITS_MS[min(n, len(RESTART_WAITS_MS) - 1)]
-        _log(WARNING, s.pid, "%s: %s: restart in %d s (end %d in a row)" % (s.app_id, pol, ms // 1000, n + 1))
+        _log(WARNING if code else INFO, s.pid,
+             "%s: %s: restart in %d s (end %d in a row)" % (s.app_id, pol, ms // 1000, n + 1))
         self.pending[s.app_id] = (_ticks_add(_ticks(), ms), folder, m)
         return True
 

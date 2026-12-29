@@ -6,6 +6,7 @@ last for every later one; a stop asked for never restarts, a start by hand
 forgives, and the policy is the person's in the settings, which the `service
 policy` face sets and shows, else the one the manifest asks for."""
 
+import ctypes
 import json
 import time
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ import pytest
 
 from runtime import moybyte, os_log, scheduler as S
 from runtime import moy_log as L
+from runtime.host import face_ctypes
 from test_scheduler import Guard, _clear
 
 
@@ -197,18 +199,61 @@ def _console(told):
     return SimpleNamespace(notices=SimpleNamespace(went_down=told.append))
 
 
-def test_the_person_is_told_from_the_second_end_on_and_once_an_hour(sched, tmp_path):
+@pytest.fixture
+def later():
+    """Moves the clock the notices are counted by on, in seconds."""
+    from runtime import moy_evq
+    c = face_ctypes.lib(moy_evq._SIGS)
+    ahead = ctypes.c_int64.in_dll(c, "moy_super_ahead_us")
+    was = ahead.value
+    moy_evq._lib().moy_super_reset()
+
+    def on(s):
+        ahead.value += s * 1000000
+    yield on
+    ahead.value = was
+    moy_evq._lib().moy_super_reset()
+
+
+def _crash_on(s, more=3):
+    """`more` further ends of the service."""
+    n = s.down.get("t.svc", 0)
+    _until(s, lambda: s.down.get("t.svc", 0) >= n + more)
+
+
+def test_a_run_of_crashes_is_told_once(sched, tmp_path, later, monkeypatch):
     told = []
     sched.start(_asking(tmp_path, "on-crash"))
     sched.ws = _console(told)
     sched.tick(0)
     assert sched.down["t.svc"] == 1 and told == [], "a chance crash costs a second and no word"
-    _until(sched, lambda: sched.down["t.svc"] > 3)
+    _crash_on(sched)
     assert told == ["t.svc"]
+    for _ in range(4):
+        later(5 * 3600)                             # the night through
+        _crash_on(sched)
     sched.forgive("t.svc")
     sched.start(_asking(tmp_path, "on-crash"))
-    _until(sched, lambda: sched.down.get("t.svc", 0) > 2)
-    assert told == ["t.svc"], "a start by hand, or by its app, doesn't bring the word again"
+    _crash_on(sched)
+    assert told == ["t.svc"], "nor does a start by hand, or by its app, bring the word again"
+    later(5 * 3600)
+    _crash_on(sched)
+    assert told == ["t.svc"] * 2, "after a day"
+    with monkeypatch.context() as m:
+        m.setattr(S, "MOY_RESTART_HEAL_MS", 0)      # a good run between
+        _until(sched, lambda: sched.down.get("t.svc") == 1)
+    _crash_on(sched)
+    assert told == ["t.svc"] * 3
+    _crash_on(sched)
+    assert told == ["t.svc"] * 3
+
+
+def test_a_clean_end_under_always_is_no_crash(sched, tmp_path, later):
+    told = []
+    sched.start(_asking(tmp_path, "always", QUITTER))
+    sched.ws = _console(told)
+    _until(sched, lambda: sched.down.get("t.svc", 0) > 3 and "t.svc" in sched.pending)
+    assert told == [] and not sched.crashed("t.svc")
 
 
 def test_a_start_that_is_refused_waits_its_next_turn(sched, tmp_path, monkeypatch):

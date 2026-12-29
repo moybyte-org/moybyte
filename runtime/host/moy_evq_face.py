@@ -88,7 +88,7 @@ _SIGS = (
     ("moy_super_held", [_c.c_uint32], _c.c_bool),
     ("moy_super_pause", [_c.c_uint32], _c.c_uint32),
     ("moy_super_tell", [_c.c_uint32], _c.c_bool),
-    ("moy_super_tell_app", [_c.c_char_p], _c.c_bool),
+    ("moy_super_tell_app", [_c.c_char_p, _c.c_uint32], _c.c_bool),
     ("moy_super_forget", [_c.c_uint32], None),
     ("moy_vmq_serve", [], _c.c_uint32),
     ("moy_evq_timer_cancel", [_c.c_uint32, _c.c_uint32], _c.c_bool),
@@ -193,8 +193,8 @@ def tell(pid):
     return bool(_lib().moy_super_tell(int(pid)))
 
 
-def tell_app(app):
-    return bool(_lib().moy_super_tell_app(_f.cstr(app)))
+def tell_app(app, again_s):
+    return bool(_lib().moy_super_tell_app(_f.cstr(app), int(again_s)))
 
 
 def forget(pid):

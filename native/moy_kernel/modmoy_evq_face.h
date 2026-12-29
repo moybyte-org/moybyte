@@ -107,11 +107,12 @@ static mp_obj_t face_moy_evq_tell(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_tell_obj, face_moy_evq_tell);
 
-static mp_obj_t face_moy_evq_tell_app(mp_obj_t a0) {
+static mp_obj_t face_moy_evq_tell_app(mp_obj_t a0, mp_obj_t a1) {
     const char *app = mp_obj_str_get_str(a0);
-    return mp_obj_new_bool(moy_super_tell_app(app));
+    uint32_t again_s = (uint32_t)mp_obj_get_int(a1);
+    return mp_obj_new_bool(moy_super_tell_app(app, again_s));
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_tell_app_obj, face_moy_evq_tell_app);
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_evq_tell_app_obj, face_moy_evq_tell_app);
 
 static mp_obj_t face_moy_evq_forget(mp_obj_t a0) {
     uint32_t pid = (uint32_t)mp_obj_get_int(a0);
