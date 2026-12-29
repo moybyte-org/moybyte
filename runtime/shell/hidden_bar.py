@@ -31,6 +31,7 @@ class HiddenBar:
         self._away = None               # and of one on the page that took the bar away
         self._spent = None              # where the last of either was let go
         self._on_bar = False            # the press under way began on the bar
+        self._lift = False              # a tap let go on the edge: its release next
 
     # -- whether ------------------------------------------------------------
 
@@ -149,11 +150,15 @@ class HiddenBar:
         """The frame's pointer before any layer (`InputRouter._route_taps`):
         True while a press that began on the top edge is under way, which no
         page and no list sees. Its way down past the bar's height shows the
-        bar; one that goes another way does nothing. A press on the page while
+        bar; one that goes another way does nothing, and one let go where it
+        began is the page's tap: a button may stand as high. A press on the page while
         the bar lies over it takes the bar away and no more: it is the page's
         from where it becomes a drag. Nor does the page see the finger that
         was lifted, whose place would light up what is under it."""
         ws = self.ws
+        if self._lift:
+            self._lift = False
+            p.down = False
         if self._spent is not None:
             if not (p.down or p.click or getattr(p, "hovers", False)) and self._spent == (p.x, p.y):
                 return True
@@ -191,6 +196,11 @@ class HiddenBar:
             self.show()
         if not p.down:
             self._press = None
+            slop = 4 * ws.layout.fs + 2
+            if not self.up and abs(dy) <= slop and abs(p.x - x) <= slop:
+                p.x, p.y = x, y
+                p.click = p.down = self._lift = True
+                return False
             self._spent = (p.x, p.y)
         return True
 

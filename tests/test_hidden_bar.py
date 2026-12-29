@@ -380,3 +380,47 @@ def test_nothing_of_it_is_left_over_what_comes_in_front(opened, over, shown):
     drv.frame(1 / 30)
     assert ws.hidden_bar._press is None, "the press on the top edge is what is in front's"
     drv.touch_up()
+
+
+PY_TOP = '''s = ui.state(n=0)
+ui.app("Wall", icon="home")
+
+
+def on():
+    s.n += 1
+
+
+ui.action("on", "On", on)
+
+
+def build():
+    with ui.page("Wall"):
+        with ui.split("col", sizes=(60, "1*"), gap=0):
+            with ui.group("", pad=0):
+                ui.button("on")
+            with ui.group("", pad=0):
+                ui.label("{n}")
+'''
+LUA_TOP = '''ui.app("Wall", { icon = "home" })
+s = ui.state({ n = 0 })
+ui.action("on", "On", function() s.n = s.n + 1 end)
+ui.page("wall", function()
+  ui.split({ dir = "col", sizes = { 60, "1*" }, gap = 0 }, function()
+    ui.group("", { pad = 0 }, function() ui.button("on") end)
+    ui.group("", { pad = 0 }, function() ui.label("{n}") end)
+  end)
+end, { title = "Wall" })
+'''
+
+
+def test_a_tap_on_a_button_at_the_top_edge_is_the_button_s(opened):
+    """The swipe's edge reaches into the page's first button: let go where it began, the press is
+    the button's."""
+    ws, drv = opened((800, 1280), True, py=PY_TOP, lua=LUA_TOP)
+    shown = {bytes(drv.rgb888())}
+    for y in (20, 24, 28):
+        _tap(ws, drv, 60, y)
+        _painted(ws, drv, 6)
+        now = bytes(drv.rgb888())
+        assert now not in shown and not ws.hidden_bar.up, y
+        shown.add(now)
