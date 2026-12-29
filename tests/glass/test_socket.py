@@ -8,6 +8,7 @@ import time
 import pytest
 
 import glass
+import on_glass
 import push_cart
 from glass import needs
 from push_cart_wifi import _lan_ip
@@ -113,11 +114,12 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
         assert tuple(board.pyval(HELD, strict=True)) == (0, [])
         assert board.pyval("__import__('moy_http').vault_has(%r, 'ha')" % APP) == 0
         assert srv.errors == []
-        board.pyexec("ws.spine.wifi_hold('dev')", strict=True)
+        board.pyexec("ws.spine.wifi_hold('sh')", strict=True)     # a hold that dials
+        on_glass.station_joined(board)      # the network the app's socket joined, kept
         board.drain(6.0)
         was = board.pyval(SRAM, strict=True)
         board.pyexec("import moybyte\nws._sock = moybyte.socket.open(%r, 'hi')" % srv.url, strict=True)
-        assert upto(4)[-1] == "hi", "the network the app's socket joined was not kept"
+        assert upto(4)[3:] == ["hi"], "the socket did not reach this computer: %r" % heard
         held = was - board.pyval(SRAM, strict=True)
         board.pyexec("ws._sock.close()\nws._sock = None", strict=True)
         board.drain(2.0)
@@ -126,7 +128,7 @@ def test_a_lua_app_holds_a_socket_open_and_leaves_nothing(board, tmp_path):
         assert held <= OPEN_SRAM and left <= 512, (held, left)
     finally:
         board.pyexec("s = getattr(ws, '_sock', None)\nif s: s.close()\nws._sock = None")
-        board.pyexec("ws.spine.wifi_release('dev')")
+        board.pyexec("ws.spine.wifi_release('sh')")
         board.leave_cart()
         push_cart.drop_folders(board, [FOLDER])
         board.pyexec("ws.consent.forget(%r)\nws.carts.rescan()" % APP)

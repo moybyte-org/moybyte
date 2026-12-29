@@ -136,6 +136,7 @@ def test_the_sets_are_what_the_tomls_say():
     assert {"desktop", "console", "windowed", "esp32p4", "ppa", "dsi", "resettable",
             "gpio", "check:lease"} <= c["p4"]
     assert {b for b in c if "turns" in c[b]} == {"guition_s3", "guition_p4", "p4", "elecrow_p4"}
+    assert {b for b in c if "radio_rests" in c[b]} == {"guition_p4", "elecrow_p4"}
     assert "vm_stop" not in c["p4"] and "fullscreen" not in c["p4"]
     assert "timed_lanes" in c["p4"] and "timed_lanes" not in c["tdeck"]
     # the CoreS3's spi2 is the panel's bus, the Waveshare's a lease

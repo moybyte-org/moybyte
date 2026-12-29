@@ -152,6 +152,7 @@ def _page_on(b):
     from board_page import BoardPage
     from glass import test_web as web
     b.split_page = None                 # _served skips where there is no network
+    web._room_to_pair(b)
     b.split_page = page = BoardPage(web._served(b), "zbench")
     token = web._token(b)
     page.signed(lambda br: br.pair_token(token))
@@ -159,8 +160,17 @@ def _page_on(b):
 
 
 def _page_up(b):
+    """The page's sealed request is answered. A connection a weak link ended
+    is opened again, as a page opens its own, with the key it paired."""
     page = b.split_page
-    return page.closed is None and page.browser.json("GET", "/carts.json")[0] == 200
+    for k in range(on_glass.JOIN_ASKS):
+        try:
+            if k:
+                page.signed(lambda br: br.sign_in())
+            return page.closed is None and page.browser.json("GET", "/carts.json")[0] == 200
+        except OSError as exc:
+            print("PAGE connection %d ended: %s" % (k + 1, exc))
+    return False
 
 
 def _page_off(b):
@@ -169,7 +179,7 @@ def _page_off(b):
         return
     if page.c is not None:
         page.drop()
-        kid = page.browser.keys[page.browser.board][0]
+    for kid, *_ in page.browser.keys.values():
         b.pyval("__import__('moy_net').web_key_drop(%r)" % kid, timeout=20)
     b.pyexec("ws.web.turn(False)", timeout=30, strict=True)
     b.drain(6.0)

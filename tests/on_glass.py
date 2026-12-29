@@ -445,6 +445,13 @@ def rest_holders(board):
     return ["ssh"] if serving is True else []
 
 
+def radio_rest_end(board):
+    """End the rest of the last request's radio (native/moy_kernel/moy_lease.h's
+    THE REST, `[net] radio_rest_ms`), so what is still held is a holder's. A
+    hold not let go stays."""
+    board.pyval("__import__('moy_lease').wifi_rests(0) or 1", timeout=20, strict=True)
+
+
 def station_up(board):
     """Whether the kernel's WiFi driver has the station started
     (`moy_net.wifi_status()`): the radio itself, which the console's view
@@ -453,6 +460,49 @@ def station_up(board):
     got = board.pyval("getattr(__import__('moy_net'), 'wifi_status', lambda: None)()",
                       strict=True)
     return None if got is None else bool(got[1])
+
+
+JOIN_ASKS = 3
+
+
+def join_s(board):
+    """What this console gives one join, in seconds (device_wifi.JOIN_MS). A
+    weak signal can take longer, so a check whose claim is not the join asks
+    JOIN_ASKS times, as a person would, and says how long it took."""
+    return board.pyval("__import__('device_wifi').JOIN_MS", timeout=20, strict=True) / 1000.0
+
+
+def station_joined(board):
+    """Wait until the station a holder keeps up has its address."""
+    t0, most = time.monotonic(), JOIN_ASKS * join_s(board)
+    while True:
+        st = board.pyval("__import__('moy_net').wifi_status()", timeout=20, strict=True)
+        if st[2]:
+            break
+        assert time.monotonic() - t0 < most, (
+            "the network did not take this board within %.0f s (reason %r)" % (most, st[-1]))
+        board.drain(0.2)
+    print("JOIN %.1f s" % (time.monotonic() - t0))
+
+
+def pkg_update(board):
+    """`pkg update`'s lines, once it went through. A console that knows no
+    network skips; one whose join outlasted what a request waits for it is
+    asked again (`join_s`)."""
+    import pytest
+    for k in range(JOIN_ASKS):
+        t0 = time.monotonic()
+        st, out = _sh(board, "pkg update", timeout=120)
+        print("PKG UPDATE %.1f s, ask %d" % (time.monotonic() - t0, k + 1))
+        if st == 0 or not any("Wi-Fi isn't connected" in l for l in out):
+            break
+        if not board.pyval("__import__('console_webhost')._networks(ws)", timeout=20,
+                           strict=True):
+            pytest.skip("this console knows no network")
+    if st != 0 and any("reach" in l or "memory" in l for l in out):
+        pytest.skip("no network: %r" % out)
+    assert st == 0, out
+    return out
 
 
 def left_over(found, now):
