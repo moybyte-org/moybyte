@@ -4674,6 +4674,34 @@ def test_the_system_menus_scrim_rides_with_it_on_a_still_desk(tmp_path, windows)
         assert bytes(win.buf._buf) == bytes(ref.wm.windows[key].buf._buf), key
 
 
+@pytest.mark.parametrize("grown", [False, True])
+def test_the_scrims_restore_rides_the_engine_out_of_a_larger_layer_too(tmp_path, grown):
+    """A pause card over the whole glass grows the scrim's snapshot layer past
+    the menu's rect, for good (`_grown`): the menu's close still hands the
+    put-back to the async copy, as the layer's part under the rect, and every
+    buffer holds the bytes whole repaints leave."""
+    ws, drv, ring = _scrim_desk(tmp_path / "ride")
+    ref, rdrv, rring = _scrim_desk(tmp_path / "ref", ride=False)
+    root = ws.sys_canvas
+    if grown:
+        assert ws.wm._grown(ws.wm._pop_wash, 0, root.w, root.h).h == root.h
+    kicked = []
+
+    def stamp(lay, x, y, rx=None, ry=0, rw=0, rh=0):
+        r = (x, y, lay.w, lay.h) if rx is None else (rx, ry, rw, rh)
+        kicked.append(r)
+        root.blit_strip_rect(lay, x, y, *r)
+        return True
+    root.blit_strip_async = stamp
+    for w, d, r in ((ws, drv, ring), (ref, rdrv, rring)):
+        w.widget_tap("menu")
+        r.settle(d)
+        w.widget_tap("menu")
+        r.settle(d)
+    assert kicked == [ws.menu_ui.scrim_rects()[0]] * 3, kicked
+    assert ring.bufs == rring.bufs
+
+
 def _bbox(px, w):
     """The (x0, y0, x1, y1) the 16-bit offsets `px` span, for a message."""
     xs = [i // 2 % w for i in px]

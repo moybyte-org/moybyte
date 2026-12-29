@@ -355,10 +355,12 @@ class WindowOverlays:
                     hole = self._game_rect(win)   # the game's frame comes next, opaque
             lay = w[0]
             # Put back whole, it is the frame's last write there: the engine
-            # copies it after the frame has drawn (`blit_strip_async`).
-            if not (hole is None and lay.w == r[2] and lay.h == r[3]
-                    and hasattr(root, "blit_strip_async")
-                    and root.blit_strip_async(lay, r[0], r[1])):
+            # copies it after the frame has drawn (`blit_strip_async`), its
+            # part where a larger wash before it grew the layer (`_grown`).
+            if not (hole is None and hasattr(root, "blit_strip_async")
+                    and (root.blit_strip_async(lay, r[0], r[1])
+                         if lay.w == r[2] and lay.h == r[3] else
+                         root.blit_strip_async(lay, r[0], r[1], r[0], r[1], r[2], r[3]))):
                 for b in _bands(r, hole):
                     root.blit_strip_rect(lay, r[0], r[1], b[0], b[1], b[2], b[3])
             self._pop_note(r)
