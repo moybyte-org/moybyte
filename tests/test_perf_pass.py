@@ -450,6 +450,19 @@ def test_the_sram_line_reads_as_parts_and_a_missing_part_is_absent():
     assert got["sram radio"]["min_move"] == pp.SRAM_MIN_MOVE
     assert tasks == [("mp_task", "vm", 16725), ("tiT", "radio", 3409)]
     assert pp.sram_metrics("SRAM -") == ({}, [])
+    assert "sram kalloc" not in got                 # an image that keeps no table
+
+
+def test_what_our_own_allocator_holds_in_internal_sram_is_in_the_record():
+    """No part names it, so 1.5 KB that moved to the boot read as free memory
+    gone and nobody's: the record has it, and the pass says it moved."""
+    line = ("SRAM total=227328 free=118044 largest=77824 low=83394 unnamed=23480 radio=6052 "
+            "usb=0 audio=348 display=44380 vm=20818 kernel=348 system=13291 kalloc=%d "
+            "sites=%s tasks=mp_task:vm:20818")
+    was = pp.sram_metrics(line % (0, ""))[0]
+    now = pp.sram_metrics(line % (1512, "42012345:936:1,42012399:576:1"))[0]
+    assert now["sram kalloc"]["value"] == 1.48 and not pp.gated(now["sram kalloc"])
+    assert pp.sram_moves({"metrics": now}, {"metrics": was}) == [("kalloc", 1.48)]
 
 
 def test_the_block_names_the_internal_sram_parts_that_moved():

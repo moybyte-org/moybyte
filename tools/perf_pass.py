@@ -90,7 +90,10 @@ and a P4's suite runs under the diag):
     SRAM by part    the SRAM line (runtime/boot/dev_channel.py, sram_parts):
                     the internal SRAM the radio, USB, audio, the display, the
                     VM, the kernel and the system hold, and the heap's used
-                    bytes no part names; a part the board lacks is absent
+                    bytes no part names; a part the board lacks is absent.
+                    `sram kalloc`, what our own allocator holds, is in none
+                    of them: information, its sites `tools/board.py BOARD
+                    sram`'s to name
     window drag     on a windowed tier, the dev channel's `drag` (the top
                     window's title strip oscillated, a window opened for it
                     when none is) under PERF DIAG: drawn fps and frame ms
@@ -1509,7 +1512,10 @@ def parse_sram(line):
 
 def sram_metrics(line):
     """({name: metric}, tasks) of an SRAM line: each part's internal SRAM
-    held, in KiB, under the SRAM band; a part the board lacks is None."""
+    held, in KiB, under the SRAM band; a part the board lacks is None. With
+    them `sram kalloc`, what the kernel's allocator holds, which no part and
+    not `unnamed` counts: information, and said (sram_moves) from half a KiB
+    on, since it repeats to the byte."""
     got = parse_sram(line)
     if got is None:
         return {}, []
@@ -1519,6 +1525,10 @@ def sram_metrics(line):
         v = fields.get(part)
         out["sram %s" % part] = metric(None if v is None else v / 1024.0,
                                        "KiB", LOWER, n=1, sram=True)
+    if fields.get("kalloc") is not None:
+        m = out["sram kalloc"] = metric(fields["kalloc"] / 1024.0, "KiB", LOWER,
+                                        n=1, sram=True, gated=False)
+        m["min_move"] = 0.5
     return out, tasks
 
 
