@@ -126,16 +126,21 @@ class ConsoleBackup(PageBackup):
     `name`, what has to be closed first), "kids" (the kids desk has no Backups
     page), "safe" (a start without the settings), "console" or "page" (who else
     is at one), "size" or "write". Then POST /backup?job=N&at=B carries the
-    bytes from B, a piece a request; the answer's `at` is where it stands. The
-    state is taking, then asking, and asked once the console shows its
+    bytes from B, a piece a request; the answer's `at` is where it stands and
+    its `piece` how much comes next: a piece is written between two frames of
+    the console, so a slow store (the internal flash) asks for less at a time
+    and a quick one for more. The state is taking, then asking, and asked once the console shows its
     question."""
 
     PIECE = 32768
+    FIRST, LEAST = 8192, 4096   # the pieces of an archive coming in
+    SLOW_MS, QUICK_MS = 100, 40
 
     def __init__(self, ws, carts_root):
         PageBackup.__init__(self, carts_root, lambda fn: self._inst().op(fn), self.PIECE, True)
         self.ws = ws
         self._in = None             # the archive coming in
+        self._next = self.FIRST     # ...and how much of it to send next
         self._name = None           # ...or its name in Backups/, for the console to ask about
 
     def _inst(self):
@@ -159,7 +164,7 @@ class ConsoleBackup(PageBackup):
     def doc(self):
         d = PageBackup.doc(self)
         if self._in is not None:
-            d["at"] = self._in.at
+            d.update(at=self._in.at, piece=self._next)
         return d
 
     def request(self, doc):
@@ -180,7 +185,7 @@ class ConsoleBackup(PageBackup):
             print("BACKUP not taken:", exc)
             self.fail("write")
             return False, "write", {}
-        self.state = "taking"
+        self.state, self._next = "taking", self.FIRST
         return True, None, {}
 
     def _refused(self, size):
@@ -221,8 +226,14 @@ class ConsoleBackup(PageBackup):
         self.heard(job)
         one = self._in
         try:
+            t0 = _ticks_ms()
             if not self.op(lambda: one.put(at, b)):
                 return False
+            took = _ticks_diff(_ticks_ms(), t0)
+            if took > self.SLOW_MS:
+                self._next = max(self.LEAST, self._next // 2)
+            elif took < self.QUICK_MS:
+                self._next = min(self.PIECE, self._next * 2)
             if one.at == one.size:
                 self._name = self.op(one.land)
                 self._in = None
