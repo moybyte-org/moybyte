@@ -230,6 +230,7 @@ for _r in range(24):
     _rows.append((_s[5], _s[6], moycore.pool_check()))
 print("CYCLEROWS", _rows)
 print("CYCLEGCKB", moycore.gc())
+print("CYCLESTALE", (moycore.gc(64), moycore.gc(0) is not None))
 print("CYCLEAFTER", moycore.alloc_stats())
 print("CYCLEAFTERCHECK", moycore.pool_check())
 moycore.close()
@@ -545,6 +546,10 @@ def test_a_collection_cycle_is_spread_over_frames_and_not_spent_in_one():
     assert busy > 25, \
         "only %d of 600 ticks collected anything: the work is concentrated, " \
         "not spread (%r)" % (busy, (peak, drop, busy))
+
+
+def test_a_heap_that_has_not_grown_is_not_collected_again():
+    assert "CYCLESTALE (None, True)" in _run()
 
 
 def test_every_chunk_stays_aligned_to_its_own_size():

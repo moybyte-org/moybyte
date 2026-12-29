@@ -819,6 +819,9 @@ static int g_gc_a = -1, g_gc_b = -1, g_gc_c = -1;
 #define g_gc_gen (RUN.gc_gen)              // the live mode, tracked: asking
                                            // Lua costs a mode change
 
+#define MOYCORE_APP_GC_MAJOR 50            // per cent an app's heap grows by before
+                                           // a major collection
+
 static void lua_gc_apply(lua_State *L, int mode, int a, int b, int c)
 {
     switch (mode) {
@@ -843,6 +846,13 @@ void moycore_lua_gc_arm(int mode, int a, int b, int c)
     g_gc_mode = mode;
     g_gc_a = a; g_gc_b = b; g_gc_c = c;
     if (RUN.L) lua_gc_apply(RUN.L, mode, a, b, c);
+}
+
+int moycore_lua_settle(moycore_run *r)
+{
+    lua_gc(r->L, LUA_GCCOLLECT);
+    r->gc_left = (uint32_t)lua_gc(r->L, LUA_GCCOUNT);
+    return (int)r->gc_left;
 }
 
 int moycore_lua_gc_generational(void)
@@ -2124,7 +2134,7 @@ int moycore_lua_load_finish(const int32_t *layout, char *err, size_t n)
     // about to need. One full collect, once, before the first frame; on moss
     // moss it is the difference between the cart loading and `not enough
     // memory`.
-    lua_gc(RUN.L, LUA_GCCOLLECT);
+    (void)moycore_lua_settle(&RUN);
     // ...and then GENERATIONAL, because Lua's default INCREMENTAL collector is
     // not incremental at a frame's scale. `incstep` paces itself against the
     // ALLOCATION RATE -- it does (stepmul/WORK2MEM) work units per byte the
@@ -2142,7 +2152,12 @@ int moycore_lua_load_finish(const int32_t *layout, char *err, size_t n)
     // dropped tick at the cart's 60Hz logic, and felt. The same soak
     // generational held none above 27ms, with the VM's heap peak a third
     // lower; #107 carries the arms.
-    lua_gc_apply(RUN.L, 3, -1, -1, -1);
+    //
+    // What outlives two minor collections goes only at a major one, which by
+    // default waits for the heap to double. An app builds a page's tables anew
+    // at each change and stands beside its pictures, so its majors come at half
+    // as much again: at the default Moy Home's 1.2 MB grew to 2.5.
+    lua_gc_apply(RUN.L, 3, -1, RUN.own ? MOYCORE_APP_GC_MAJOR : -1, -1);
     // AFTER that collect, never before: an armed `stop` has to not apply to
     // the load burst, which is the run's high-water mark and the one thing
     // that must still be collected. And after the line above, so `luagc inc`

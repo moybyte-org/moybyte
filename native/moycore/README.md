@@ -443,6 +443,15 @@ NULL on glass. A minor collection traverses only what was allocated since the
 last one, which is a frame's worth by construction. #107 is where the numbers
 live, and `luagc inc` is how a run goes back on Lua's schedule for an A/B.
 
+**An app's garbage goes sooner than a game's.** What outlives two minor
+collections waits for a major one, and by default that is when the heap has
+doubled: Moy Home, which builds a page's tables anew at each change, grew from
+1.2MB to 2.5MB and left a console with 8MB no room for a download. So an app's
+major collections come at half as much again (`MOYCORE_APP_GC_MAJOR`), and an
+app whose page stands still is collected whole once it has grown by 128KB
+(`MoycoreRun.tidy`, from the console's idle branch): 34 to 40 ms for Home's heap on
+the Guition S3, while nobody waits.
+
 **Stopping it is the direct measurement of what it costs**, which is why the
 verb exists at all: the difference between a window with the collector running
 and one with it stopped is collection, on the live cart with nothing else
@@ -453,7 +462,8 @@ its collector almost nothing to do.
 
 Two verbs serve the pool and nothing else:
 
-- **`gc()`** → the VM's heap in KB after a full, stop-the-world collect. A
+- **`gc()`** → the VM's heap in KB after a full, stop-the-world collect
+  (`gc(kb)`: only where it is `kb` past what the last one left, else `None`). A
   diagnostic and a test verb, not a frame-loop one — but `load()` runs the same
   collect itself once `_init` returns, because the parse burst is the run's
   high-water mark and Lua's incremental collector would otherwise walk it out

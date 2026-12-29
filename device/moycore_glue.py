@@ -234,6 +234,7 @@ def _lua_files(ws, project):
 # floor and the radio's row (native/moy_play/moy_play.h, THE SRAM BUDGET), so
 # the station's start is admitted.
 RADIO_FLOOR_KB = 76
+LUA_STALE_KB = 128              # an app's heap is collected at rest past this (`MoycoreRun.tidy`)
 
 
 def _station_plays():
@@ -896,6 +897,12 @@ class MoycoreRun:
         if not _moycore.use(self._h):
             return "the run has closed"
         return _moycore.exec(src, name)
+
+    def tidy(self):
+        """The heap collected where it has grown by more than LUA_STALE_KB
+        since it last was: an app's, at rest (`Player.tidy`)."""
+        if _moycore.use(self._h):
+            _moycore.gc(LUA_STALE_KB)
 
     def call(self, fn, args):
         """The state's global `fn` called with the values of `args`, a JSON
