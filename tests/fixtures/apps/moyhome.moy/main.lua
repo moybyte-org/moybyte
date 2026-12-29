@@ -49,6 +49,8 @@ local STATE = {
     first_step = true, last_step = true,
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
+    bar_is = ui.enum("dots", "timer", { init = "dots" }), rung_is = ui.enum("left", "up", { init = "up" }),
+    timer_says = "", timer_text = "", rung_size = 4, rung_under = 3,
     warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
     -- what is asked about first (doors.lua)
     guards = ui.model { key = "id", id = "", name = "", word = "", icon = "" },
@@ -590,7 +592,7 @@ local function bar(here)
     end
     ui.split({ dir = "row", sizes = { 88, "1*", 88, BAR }, gap = 0, pad = 4, align = "center" }, function()
         key(at > 1 and "to_" .. ROAD[at - 1], { icon = "back" })
-        ui.group("", { size = "large", pad = 0 }, function()
+        local function dots() ui.group("", { size = "large", pad = 0, align = "center" }, function()
             if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
                     ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
@@ -604,13 +606,29 @@ local function bar(here)
                 end
                 ui.label("", { face = "caption", tag = true })
             end)
-        end)
+        end) end
+        local w = select(3, content_rect()) // FS
+        ui.switch("bar_is", { dots = dots, timer = function()
+            local function pill()
+                ui.group("", { size = "large", pad = 0 }, function()
+                    ui.grid({ cols = 1, rows = 1, gap = 1 }, function()     -- what it is of, where there is room
+                        ui.button("timer_open", { label = w >= 440 and "{timer}  {timer_for}" or "{timer}", icon = "timer", kind = "tonal" })
+                    end)
+                end)
+            end
+            if w < 700 then return pill() end
+            ui.split({ dir = "row", sizes = { "1*", 320, "1*" }, gap = 0, pad = 0 }, function()
+                ui.label("")
+                pill()
+                ui.label("")
+            end)
+        end })
         key(at < 3 and "to_" .. ROAD[at + 1], { icon = "forward", look = "trail" })
         key("more", { alone = true })
     end)
 end
 
--- What stands over a place: a lost link, a running timer.
+-- What stands over a place: a warning, a lost link. (A running timer is in its bar.)
 local function strip()
     ui.group("", { look = "card", size = "large", pad = 4, align = "center" }, function()
         ui.row("warned", { shown = "warned" }, function() ui.label("{warned}", { tone = "danger", icon = "warn" }) end)
@@ -618,10 +636,6 @@ local function strip()
             ui.label("{link|map LINKS}", { tone = "danger", icon = "wifi_off" })
         end)
         ui.row("word", { shown = "word && !warned" }, function() ui.label("{word}", { icon = "warn" }) end)
-        ui.row("timer", { shown = "timing && link=ok && !word && !warned", gap = 8 }, function()
-            ui.label("{timer}  {timer_for}", { icon = "timer", tone = "value" })
-            ui.button("timer_stop")
-        end)
     end)
 end
 
@@ -827,9 +841,10 @@ local function fit_again()
         return go(place)
     end
     if tree and not fresh then return shut() end
-    if open_page then
+    local page = open_page
+    if page then
         ui.pop()
-        ui.push(open_page)
+        ui.push(page)
     end
 end
 
@@ -857,14 +872,15 @@ ui.hook("place_shown", function()
     if tree or restyled then ui.after(1, "arranged_out") elseif not fit.ok() then ui.post("sized") end
     touched()
 end)
-ui.hook("page_shown", function()
-    alone, over, s.roam = false, 1, false
+function fit.over(page)
+    alone, over, s.roam, open_page = false, 1, false, page or open_page
     if fit.fresh then
         fit.look = 10
         ui.after(1, "sized_still")
     end
     touched()
-end)
+end
+ui.hook("page_shown", function() fit.over() end)
 -- The page under them all, which nobody sees: Back from Apps or House comes to it on the way
 -- home, and from Home or the first setup on the way out.
 ui.hook("start_shown", function()
@@ -882,7 +898,7 @@ ui.page("start", function() ui.label("") end, { title = "Moy Home", shown = "sta
 -- middle of: a recipe, a timer that rings, a warning, the night clock, arranging, the setup, words
 -- half typed or a question on its way. A question of doors.lua ends by itself.
 do
-    local LEAVES = { room = true, more = true, guard = true,
+    local LEAVES = { room = true, more = true, guard = true, rung = function() return s.timing end,
                      ask = function() return s.said == "told" or s.said == "ask" and s.question == "" end }
     function homing.tick(ms)
         local _, _, _, held = touch()
@@ -1325,11 +1341,8 @@ ui.page("recipe", function()
     end)
 end, { title = "{dish}", shown = "recipe_shown" })
 
--- It is come back to from the timer that rang over it, too.
-ui.hook("recipe_shown", function()
-    alone, over, open_page, s.roam = false, 1, "recipe", false
-    touched()
-end)
+-- It is come back to from the timer over it, too.
+ui.hook("recipe_shown", function() fit.over("recipe") end)
 
 -- -- a timer --------------------------------------------------------------------
 
@@ -1338,6 +1351,7 @@ local ends = 0
 function timer_key()
     s.timer_does = s.timing and "Stop" or s.step_wait
     s.timed_apart = s.timing and s.timer_step ~= s.step_no
+    s.bar_is = s.timing and "timer" or "dots"
 end
 ui.action("timer_key", "Start a timer", function()
     if s.timing then
@@ -1345,13 +1359,15 @@ ui.action("timer_key", "Start a timer", function()
     else
         ends = moybyte.clock() + s.step_secs
         s.timer, s.timer_for, s.timer_step, s.timing = s.step_wait, s.dish, s.step_no, true
+        s.timer_text = s.step
     end
     timer_key()
 end, { when = "step_secs || timing", off = "hide" })
 ui.action("timer_stop", "Stop", function()
     s.timing = false
     timer_key()
-end)
+    shut()
+end, { icon = "timer" })
 
 -- -- arranging ------------------------------------------------------------------
 --
@@ -2444,7 +2460,7 @@ ui.hook("beat", function()
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date
     end
-    local stands = (s.warned ~= "" or s.timing or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused" or s.link == "out") and "yes" or "no"
+    local stands = (s.warned ~= "" or s.word ~= "" or s.link == "lost" or s.link == "wifi" or s.link == "refused" or s.link == "out") and "yes" or "no"
     if s.over ~= stands then s.over = stands end
     if s.said == "wait" then
         local gone = moybyte.clock() - waited
@@ -2455,20 +2471,49 @@ ui.hook("beat", function()
         if left <= 0 then
             s.timing = false
             timer_key()
+            homing.timer("up", "Time's up")
             call(0, "rung", 60, "Time's up", s.timer_for)
-            open("rung")
         else
             s.timer = STEPS.span(left)
+            if s.rung_is == "left" then s.timer_says = s.timer end
         end
     end
 end)
 
+-- The timer's page, as large as a step: how long there is left, and then that it is up.
+function homing.timer(is, says)
+    s.rung_is, s.timer_says = is, says
+    local _, _, w, h = content_rect()
+    local gap, pad = airs()
+    w, h = w - 2 * (gap + pad + 12 * STEP) * FS, h - (KEY + 3 * gap + 2 * pad + 40 * STEP) * FS
+    for n = 6, least_scale(), -1 do
+        s.rung_size = n
+        if STEPS.tall_at("Time's up", n, w) + STEPS.tall_at(s.timer_for, n - 1, w) + STEPS.tall_at(s.timer_text, n, w) <= h then break end
+    end
+    s.rung_under = s.rung_size - 1
+    if over == 0 or open_page ~= "rung" then open("rung") end
+end
+ui.action("timer_open", "The timer", function() homing.timer("left", s.timer) end)
 ui.action("rung_ok", "OK", function() shut() end)
+ui.action("rung_shut", "Close", function() shut() end)
+ui.hook("rung_shown", function() fit.over("rung") end)
 ui.page("rung", function()
-    ui.empty("Time's up", { icon = "bell", lines = { "{timer_for}", "Step {timer_step}" } }, function()
-        ui.button("rung_ok", { kind = "primary" })
+    local gap, pad = airs()
+    ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
+        ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
+            ui.label("{timer_says}", { face = "display", icon = "timer", scale = "{rung_size}", tone = "value" })
+            ui.label("{timer_for}", { face = "display", scale = "{rung_under}", wrap = "word", lines = 3, tone = "dim" })
+            ui.label("{timer_text}", { face = "display", scale = "{rung_size}", wrap = "word", lines = 8 })
+        end)
+        ui.switch("rung_is", {
+            left = function() keys(2, function()
+                ui.button("rung_shut")
+                ui.button("timer_stop", { kind = "tonal" })
+            end) end,
+            up = function() keys(1, function() ui.button("rung_ok", { kind = "primary" }) end) end,
+        })
     end)
-end, { title = "Moy Home", shown = "page_shown" })
+end, { title = "Timer", shown = "rung_shown" })
 
 -- Apps: what is installed here, the apps and then the games (moybyte.installed), each by its
 -- cover. Without the console's leave to see that the place says where they are.

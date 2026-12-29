@@ -7,7 +7,7 @@ import pytest
 
 import fake_home
 from test_moyhome_doors import ask  # noqa: F401 -- a fixture
-from test_moyhome_pages import FOOT, W_, _recipe, hand  # noqa: F401 -- a fixture
+from test_moyhome_pages import FOOT, W_, _recipe, _until, hand  # noqa: F401 -- a fixture
 
 CART = Path(__file__).parent / "fixtures" / "apps" / "moyhome.moy"
 SHOWN = "home_now().shown."
@@ -132,3 +132,31 @@ def test_a_timer_goes_on_over_other_steps_and_rings_there(hand, monkeypatch):  #
     assert hand.where()[:2] == ("home", 1)
     hand.tap(W_ * 88 // 100, FOOT)
     assert hand.value(SHOWN + "step_no") == "2"
+
+
+def test_a_timer_runs_in_home_s_bar_and_takes_no_room_from_the_page(hand):  # noqa: F811
+    _recipe(hand, 2)
+    hand.tap(W_ * 37 // 100, FOOT)
+    hand.tap(W_ * 12 // 100, FOOT)
+    _until(hand, lambda: hand.where()[1] == 0)
+    assert [hand.value(SHOWN + k) for k in ("bar_is", "over")] == ["timer", "no"]
+    hand.tap_open(W_ // 2, 53)                  # its key in the bar
+    assert [hand.value(SHOWN + k) for k in ("rung_is", "timer_text")] == ["left", hand.value(SHOWN + "step")]
+    hand.lua("SHIFT = 1201")                    # it ends while it is looked at: the same page says so
+    _until(hand, lambda: hand.value(SHOWN + "rung_is") == "up")
+    hand.frames(20)
+    hand.tap(W_ // 2, FOOT)
+    _until(hand, lambda: hand.where()[1] == 0)
+    assert hand.value(SHOWN + "bar_is") == "dots"
+
+
+def test_a_timer_is_stopped_on_its_page(hand):  # noqa: F811
+    _recipe(hand, 2)
+    hand.tap(W_ * 37 // 100, FOOT)
+    hand.tap(W_ * 12 // 100, FOOT)
+    _until(hand, lambda: hand.where()[1] == 0)
+    hand.tap_open(W_ // 2, 53)
+    hand.frames(10)
+    hand.tap(W_ * 75 // 100, FOOT)
+    _until(hand, lambda: hand.where()[1] == 0)
+    assert [hand.value(SHOWN + k) for k in ("timing", "bar_is")] == ["false", "dots"]
