@@ -171,3 +171,106 @@ def test_two_frames_in_one_read_and_their_newlines(lib):
     p.feed(rpc(lib, 0x02) + rpc(lib, 0x03) + b"\n")
     assert [f[1][0] for f in p.frames] == [0x02, 0x03]
     assert p.repl == b"\n"           # only the newline right after a frame is its own
+
+
+# The receive path as tools/patch_usj_improv.py leaves it, its ring and FIFO
+# stood in: the REPL's ring is small and drains slowly, as under a paste.
+_RX = """
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include "moy_improv.h"
+#define MOY_IMPROV 1
+#define USB_SERIAL_JTAG_PACKET_SZ_BYTES (64)
+#define MOY_IMPROV_SLACK (8)
+static uint8_t ring[%(ring)d];
+static size_t held, fifo_n, fifo_at;
+static const uint8_t *fifo;
+static int stdin_ringbuf, rx_mux, mp_interrupt_char = -1;
+static moy_improv_rx_t rx;
+static size_t ringbuf_free(int *r) { (void)r; return sizeof ring - held; }
+static void ringbuf_put(int *r, uint8_t b) { (void)r; if (held < sizeof ring) ring[held++] = b; }
+static void mp_sched_keyboard_interrupt(void) {}
+#define xPortInIsrContext() 0
+#define portENTER_CRITICAL_ISR(m) (void)(m)
+#define portENTER_CRITICAL(m) (void)(m)
+#define portEXIT_CRITICAL_ISR(m) (void)(m)
+#define portEXIT_CRITICAL(m) (void)(m)
+static size_t usb_serial_jtag_ll_read_rxfifo(uint8_t *b, size_t n) {
+    size_t left = fifo_n - fifo_at;
+    n = n < left ? n : left;
+    n = n < 64 ? n : 64;
+    memcpy(b, fifo + fifo_at, n);
+    fifo_at += n;
+    return n;
+}
+static uint32_t now;
+static size_t moy_improv_usj(uint8_t *buf, size_t n, size_t cap) {
+    uint8_t in[72];
+    (void)cap;
+    memcpy(in, buf, n);
+    size_t o = moy_improv_tick(&rx, now, buf);
+    return o + moy_improv_feed(&rx, in, n, now, buf + o, NULL, NULL);
+}
+static uint8_t rx_buf[USB_SERIAL_JTAG_PACKET_SZ_BYTES + MOY_IMPROV_SLACK];
+%(body)s
+size_t paste(const uint8_t *data, size_t n, size_t take, uint8_t *out) {
+    size_t o = 0;
+    fifo = data;
+    fifo_n = n;
+    fifo_at = 0;
+    for (int still = 0; still < 200; still++, now++) {
+        usb_serial_jtag_handle_rx();
+        size_t k = held < take ? held : take;
+        memcpy(out + o, ring, k);
+        o += k;
+        held -= k;
+        memmove(ring, ring + k, held);
+        still = k ? 0 : still;
+    }
+    return o;
+}
+"""
+
+
+@pytest.mark.parametrize("ring", [40, 260])
+def test_a_paste_loses_no_byte_where_the_repl_s_ring_is_nearly_full(tmp_path, ring):
+    """A header's first byte is held from one read to the next, and the read
+    that gives it back hands on one byte more than it took: every 'I' in a
+    paste over a full ring cost the byte after it."""
+    import random
+    import subprocess
+    import sys
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import patch_usj_improv
+    cc = native_build.cc()
+    stock = (
+        "static void usb_serial_jtag_handle_rx(void) {\n"
+        "    size_t req_len = ringbuf_free(&stdin_ringbuf);\n"
+        "    if (req_len > USB_SERIAL_JTAG_PACKET_SZ_BYTES) {\n"
+        "        req_len = USB_SERIAL_JTAG_PACKET_SZ_BYTES;\n"
+        "    }\n"
+        "    size_t len = usb_serial_jtag_ll_read_rxfifo(rx_buf, req_len);\n"
+        "    for (size_t i = 0; i < len; ++i) {\n"
+        "        ringbuf_put(&stdin_ringbuf, rx_buf[i]);\n"
+        "    }\n"
+        "}\n")
+    body = stock
+    for old, new in patch_usj_improv.HUNKS:
+        body = body.replace(old, new)
+    assert body.count("moy_improv_usj") == 1 and body.count("MOY_IMPROV_SLACK") >= 2
+    assert patch_usj_improv.WARM[0][1] in body and patch_usj_improv.WARM[1][1] in body
+    src = tmp_path / "rx.c"
+    src.write_text(_RX % {"ring": ring, "body": body})
+    so = tmp_path / "rx.so"
+    subprocess.run([cc, "-shared", "-fPIC", "-I", KERNEL, str(src),
+                    os.path.join(KERNEL, "moy_improv.c"), "-o", str(so)], check=True)
+    dll = ctypes.CDLL(str(so))
+    dll.paste.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_char_p]
+    dll.paste.restype = ctypes.c_size_t
+    rng = random.Random(7)
+    for take in (1, 5, 33):
+        data = bytes(rng.choice(b"IMPROVABC") for _ in range(4000)).replace(b"IMPROV", b"IMPROX")
+        out = ctypes.create_string_buffer(len(data) + 64)
+        n = dll.paste(data, len(data), take, out)
+        assert out.raw[:n] == data, take
