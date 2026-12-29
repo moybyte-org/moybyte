@@ -27,8 +27,9 @@ KINDS = {"sensor": "temp", "weather": "sky", "media_player": "player", "light": 
          "binary_sensor": "warns"}
 
 
-def things(home):
-    """What the app keeps after its setup: the things it found."""
+def things(home, guards=True):
+    """What the app keeps after its setup: the things it found, and its lock, garage door and alarm
+    picked, as only a person picks them."""
     out = []
     for e in home.states.values():
         kind, a = KINDS.get(e["entity_id"].split(".")[0]), e["attributes"]
@@ -36,13 +37,15 @@ def things(home):
             kind = {"temperature": "temp", "humidity": "damp"}.get(a.get("device_class"))
         if kind == "warns" and a.get("device_class") not in ("moisture", "smoke"):
             kind = None
+        if e["entity_id"] in ("lock.front_door", "cover.garage", "alarm_control_panel.house"):
+            out.append({"id": e["entity_id"], "name": a["friendly_name"], "kind": "guard", "off": not guards})
         if kind:
             out.append({"id": e["entity_id"], "name": a["friendly_name"], "kind": kind,
                         "off": "entity_id" in a})
     return sorted(out, key=lambda t: t["id"])
 
 
-def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, desk=False, inches=10.1):
+def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, desk=False, inches=10.1, guards=True):
     """(the workstation with the app open, the pretend home)."""
     import moy_http
     home = Home()
@@ -72,7 +75,7 @@ def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, d
         assert moy_http.vault_set(app, "home", home.url, "Authorization: Bearer " + home.token) >= 0
         rows = ws.app_prefs.rows(app)
         rows.set("address", home.url)
-        rows.set("things", things(home))
+        rows.set("things", things(home, guards))
         rows.set("talker", "conversation.kitchen_helper")
     if not desk:                        # the desk as a board has it, the app in a window
         ws.wm.enter_console()
