@@ -1655,7 +1655,7 @@ frame 5 0 inputs pt=10,20,0,0 pointer present hi hp landed frame:100 tail:drew f
 frame 6 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=44 up 3/0/0/0/0/0 idle 0
 frame 7 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=43 up 3/0/0/0/0/0 idle 0
 frame 8 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 0
-frame 9 0 inputs light=48 say[Moybyte_power_save:_dim_(idle_1s)] pointer present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=5/5_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=10_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=45.6_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 1
+frame 9 0 inputs light=48 say[Moybyte_power_save:_dim_(idle_1s)] pointer present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=5/5_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=10_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=45.6_other=0.0_max=0_slow=0] feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 10 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 11 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 12 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
@@ -1664,7 +1664,7 @@ frame 14 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42
 frame 15 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
 frame 16 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
 frame 17 0 inputs light=0 say[Moybyte_power_save:_blank_(idle_3s)] radio=rest pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 3
-frame 18 0 inputs light=255 repaint radio=awake pointer:swallow present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=4/4_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=9_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=42.0_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 0
+frame 18 0 inputs light=255 repaint radio=awake pointer:swallow present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=4/4_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=9_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=42.0_other=0.0_max=0_slow=0] feed sleep=42 up 3/0/0/0/0/0 idle 0
 frame 19 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 0
 meters inputs:20:0 dev:20:0 idle:20:0 pointer:20:0 present:20:0 frame:20:0 backlight:20:0 pump_tail:20:0 tail:20:None pace:20:0 account:20:0
 upcalls 61/0/0/0/0/0
