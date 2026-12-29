@@ -43,7 +43,7 @@
   },
   "cores3_320x240_fs1_osk": {
     "osk_name": [[42, 12], [42, 12]],
-    "osk_notes_new": [[10, 11], [10, 11]],
+    "osk_notes_new": [[9, 10], [9, 10]],
     "osk_numbers": [[42, 12], [42, 12]],
     "osk_wifi": [[26, 15], [26, 15]],
     "osk_wifi_shown": [[26, 15], [26, 15]]
@@ -111,7 +111,7 @@
   },
   "guition_320x480_tapfloor_osk": {
     "osk_name": [[44, 14], [44, 14]],
-    "osk_notes_new": [[10, 12], [10, 12]],
+    "osk_notes_new": [[10, 11], [10, 11]],
     "osk_numbers": [[44, 14], [44, 14]],
     "osk_wifi": [[35, 18], [35, 18]],
     "osk_wifi_shown": [[35, 18], [35, 18]]

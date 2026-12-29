@@ -397,7 +397,7 @@ def build():
                 ui.item("trash", icon="trash", kind="danger")
         with ui.dialog("New note", ["cancel", "make"], shown="asking=new"):
             ui.field("", "typed", NAME_MAX, on="make", hint="my note", edit="open")
-            ui.label("End the name with .py or .lua to make a program you can Run.", wrap="word",
+            ui.label("End it with .py or .lua for a program.", wrap="word",
                      tone="dim")
         with ui.dialog("Rename", ["cancel", "rename_it"], shown="asking=rename"):
             ui.field("", "typed", NAME_MAX, on="rename_it", hint="my note", edit="open")
