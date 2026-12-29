@@ -132,6 +132,11 @@ class PageLink:
         what is chosen imports as a drop on the page does."""
         self._ask("open")
 
+    def pick_backup(self):
+        """The browser's file chooser, for a console's backup: what is chosen
+        goes to the worker, which sends it (worker.js, THE BACKUP)."""
+        self._ask("backup")
+
     def save_cart(self, cart):
         """`cart` (a cart dict) downloaded as a .moy zip. False where it has
         no folder."""

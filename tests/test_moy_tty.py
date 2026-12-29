@@ -72,7 +72,7 @@ def _build(out, extra=(), defines=(), incs=()):
              if os.path.basename(o) not in ("sh_main.o", "board_main.o")]
     inc = ["-I" + d for d in (TTY, NET, STORE, SPINE, WEB, SH.SH, SH.KERNEL) + tuple(incs)]
     flags = ["-std=gnu99", "-g", "-O1", "-fsanitize=address,undefined", "-w",
-             "-D_GNU_SOURCE"] + ["-D" + d for d in defines] + inc
+             "-D_GNU_SOURCE", "-DMOY_NO_SIGNIN=1"] + ["-D" + d for d in defines] + inc
     objs, procs = [], []
     for i, src in enumerate([os.path.join(TTY, n) for n in TTY_SOURCES] + NET_SOURCES
                             + list(extra)):

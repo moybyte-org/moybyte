@@ -88,19 +88,20 @@ int moy_settings_delete(moy_settings_t *s, const char *key, size_t key_len);
 // query and the call that fills it (moy_settings_dump, moy_settings_file),
 // and around a write. set, delete, load, load_file and flush take it
 // themselves; flush holds it across the saver, so a write made while the
-// file is written waits and the dump the saver lands is the rows' last. A
+// file is written waits and the file the saver writes is the rows' last. A
 // FreeRTOS mutex on a board, a pthread one on the host and the desktop,
 // nothing in the threadless browser.
 void moy_settings_lock(void);
 void moy_settings_unlock(void);
 
-// What writes the file: called with the dump; nonzero when it landed.
-typedef int (*moy_settings_save_fn)(void *ctx, const char *text, size_t len);
+// What writes the file, from the rows it reads itself (moy_settings_file);
+// nonzero when it landed.
+typedef int (*moy_settings_save_fn)(void *ctx);
 // Register `fn` (NULL: none) and its `ctx`; moy_settings_saver_ctx reads it back.
 void moy_settings_saver(moy_settings_t *s, moy_settings_save_fn fn, void *ctx);
 void *moy_settings_saver_ctx(const moy_settings_t *s);
-// 1 when the store is clean afterwards: it was, or the saver landed the dump;
-// 0 when it stays dirty (no saver, the saver failed, the allocator refused).
+// 1 when the store is clean afterwards: it was, or the saver landed the file;
+// 0 when it stays dirty (no saver, the saver failed).
 int moy_settings_flush(moy_settings_t *s);
 
 // The changes since the store was last clean.

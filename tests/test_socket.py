@@ -4,9 +4,12 @@ them, stalls and dies."""
 
 import ctypes
 import json
+import re
 import socket as sk
+import subprocess
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -348,6 +351,72 @@ def test_it_goes_with_its_program_and_leaves_nothing(serve, one, app):  # noqa: 
     assert N.sock_count(0) == 0
 
 
+@pytest.fixture
+def bye():
+    """The host's socket waits for the goodbye's answer, as a board's task."""
+    ms = ctypes.c_uint32.in_dll(nb._lib(), "moy_sock_host_bye")
+    ms.value = 1000
+    yield
+    ms.value = 0
+
+
+@pytest.mark.parametrize("how, least, most", (("late", 0.3, 0.9), ("never", 1.0, 1.3), ("drops", 0.1, 0.9)))
+def test_a_goodbye_waits_for_its_answer_a_second_at_most(serve, one, bye, how, least, most):
+    """What the server still sends is read past, and nothing of it is kept."""
+    heard, done = [], threading.Event()
+
+    def talk(c):
+        heard.append(c.recv())
+        while c.recv() is not None:
+            pass
+        heard.append(c.closed)
+        if how == "never":
+            done.wait(5)
+            return
+        for _ in range(3):
+            c.text("z" * 30000)
+            time.sleep(0.1 if how == "late" else 0.05)
+        if how == "drops":
+            return c.drop()
+        c.close(1000)
+    srv = serve(talk)
+    one(moybyte.socket.open, serve(lambda c: c.close(1000)).url).close()
+    before = _out()
+    s = one(moybyte.socket.open, srv.url, "hi")
+    _until(lambda: heard)
+    t = time.monotonic()
+    s.close()
+    took = time.monotonic() - t
+    done.set()
+    assert heard[-1] == 1000 and least <= took < most, (heard, took)
+    assert N.sock_count(0) == 0 and _out() == before
+
+
+def test_a_goodbye_waits_for_nobody_with_no_link_or_no_need(serve, one, bye):
+    """A close the server began, and one with the link gone."""
+    ended = one(moybyte.socket.open, serve(lambda c: c.close(1000)).url)
+    _closed(ended)
+    done = threading.Event()
+
+    def silent(c):
+        c.recv()
+        done.wait(5)
+    s = one(moybyte.socket.open, serve(silent).url)
+    lib = nb._lib()
+    station = ctypes.c_int.in_dll(lib, "moy_net_host_station")
+    ip = ctypes.c_uint32.in_dll(lib, "moy_net_host_link_ip")
+    was = station.value, ip.value
+    t = time.monotonic()
+    ended.close()
+    try:
+        station.value, ip.value = 1, 0
+        s.close()
+    finally:
+        station.value, ip.value = was
+    done.set()
+    assert time.monotonic() - t < 0.2
+
+
 def test_four_at_once_and_no_more(serve, one):
     srv = serve(lambda c: c.recv())
     held = [one(moybyte.socket.open, srv.url) for _ in range(4)]
@@ -521,3 +590,22 @@ function _draw() end
     assert [a[1] for a in asked] == [b'{"type":"auth","access_token":"abc"}'] * 3
     assert p.lua.get_global("W") == 400 and (p.lua.get_global("HEARD"), p.lua.get_global("SUBS")) == (1, 1)
     assert N.sock_count(0) == 0
+
+
+def test_an_image_without_a_station_links_the_socket():
+    """The unix port has the socket and neither the station nor the host's
+    twin of it: a call to what only those define fails its link, and a build
+    older than moy_sock.c says so here (StaleBuild)."""
+    from unix_mp import require_unix_mp
+    exe = require_unix_mp("moy_http", why="the socket in an image with no station")
+    got = subprocess.run([str(exe), "-c", "import moy_http; print(moy_http.sock_count(0))"],
+                         capture_output=True, text=True, timeout=30)
+    assert got.stdout == "0\n", got.stderr
+
+
+def test_the_station_s_gate_is_asked_through_the_port():
+    """moy_net_online is the station's (or the host twin's): any other file
+    asks moy_net_open, which an image with neither answers too."""
+    net = Path(__file__).resolve().parent.parent / "native"
+    asks = {p.name for p in net.glob("*/*.c") if re.search(r"\bmoy_net_online\b", p.read_text(encoding="utf-8"))}
+    assert asks == {"moy_net_port.c", "moy_wifi.c", "moy_net_host.c"}

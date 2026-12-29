@@ -32,10 +32,14 @@ class WindowOverlays:
     """The popover, pause and wash overlays of `WindowedWM` (a later base)."""
 
     def _game_rect(self, win):
-        """The rect a quiet frame composites the game into, on the glass."""
+        """The rect a quiet frame composites the game into, on the glass; an
+        app's, whose canvas may be larger than its window, the window's content."""
         ox, oy, scale = self._player_view(win)
         gc = self.ws.run.canvas
-        view = None if self.ws.run.app_window_canvas else self._view_src()
+        if self.ws.run.app_window_canvas:
+            w, h = self.app_window_content()
+            return (ox, oy, min(w, gc.w), min(h, gc.h))
+        view = self._view_src()
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
         return (ox, oy, int(gw * scale), int(gh * scale))
 
@@ -269,6 +273,16 @@ class WindowOverlays:
         so does the pause menu while it rides."""
         return (self.ws.sysmenu.open or self._pause_rides()) and self._pop_rides()
 
+    def _pop_washed_drop(self):
+        """The scrim a closing popover stood on went with a whole repaint:
+        the snapshot under the card holds that scrim, so no buffer gets it
+        back. The whole frame and the copies of it after bring the rect. The
+        slot stays owed, so those frames still pay the marks the popover
+        changed (`_pop_restore`)."""
+        for i in range(2):
+            if i != self._pop_cur:
+                self._pop_slots[i][3] = False
+
     def _pop_reset(self):
         """Drop every overlay's snapshot and debt: what one put in a buffer
         has no restore left, so the desk lays every buffer whole
@@ -351,10 +365,12 @@ class WindowOverlays:
                     hole = self._game_rect(win)   # the game's frame comes next, opaque
             lay = w[0]
             # Put back whole, it is the frame's last write there: the engine
-            # copies it after the frame has drawn (`blit_strip_async`).
-            if not (hole is None and lay.w == r[2] and lay.h == r[3]
-                    and hasattr(root, "blit_strip_async")
-                    and root.blit_strip_async(lay, r[0], r[1])):
+            # copies it after the frame has drawn (`blit_strip_async`), its
+            # part where a larger wash before it grew the layer (`_grown`).
+            if not (hole is None and hasattr(root, "blit_strip_async")
+                    and (root.blit_strip_async(lay, r[0], r[1])
+                         if lay.w == r[2] and lay.h == r[3] else
+                         root.blit_strip_async(lay, r[0], r[1], r[0], r[1], r[2], r[3]))):
                 for b in _bands(r, hole):
                     root.blit_strip_rect(lay, r[0], r[1], b[0], b[1], b[2], b[3])
             self._pop_note(r)

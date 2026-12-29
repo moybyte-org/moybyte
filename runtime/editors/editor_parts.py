@@ -18,6 +18,7 @@ running game as the tab's is."""
 
 import clip_record
 import music_view as MV
+import ui_draw as _ui_draw
 import ui_font as _ui_font
 from ticks import _ticks_ms
 import blocks as B
@@ -590,7 +591,7 @@ class PartHost(PageHost):
                 g = 18 * u
                 self.ws.draw_icon("game", (x + w - tail + 10 * u, y + (h - g) // 2, 22 * u, g), dim, cv)
             if mu.view.flashing(_ticks_ms()) == n:
-                cv.rrect(x + u, y + u, w - 2 * u, h - 2 * u, 6 * u, None, ring=th["ink"])
+                cv.rrect(x + u, y + u, w - 2 * u, h - 2 * u, _ui_draw.corner(6 * u), None, ring=th["ink"])
             return
         _sketch(cv, th, me.bank.sfx[n], x + w - tail - sk, y + 6 * u, sk, h - 12 * u, u, dim)
 

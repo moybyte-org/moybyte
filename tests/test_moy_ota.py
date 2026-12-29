@@ -870,7 +870,8 @@ def test_https_is_the_boards_and_the_host_says_so(board):
 def test_only_the_signed_updater_skips_the_certificate():
     """VERIFY_NONE is the updater's alone (its manifest is signed): the one
     mode that sets it is MOY_CONN_TLS_SIGNED, which only MOY_HTTPC_SIGNED
-    asks for, and only the updater's two fetches pass that, and the
+    asks for, and only the updater's two fetches, and the
+    second's going on, pass that, and the
     installer's two (native/moy_installer): its channel's manifest, which
     it judges before anything else reads it, and the image a judged
     manifest names; every other client verifies or is refused."""
@@ -882,8 +883,8 @@ def test_only_the_signed_updater_skips_the_certificate():
     assert "if (tls == MOY_CONN_TLS_SIGNED) {" in port[at - 300:at]
     ota = (net / "moy_ota.c").read_text()
     users = [m.start() for m in re.finditer(r"MOY_HTTPC_SIGNED", ota)]
-    owners = sorted({re.findall(r"\n(?:static )?int (\w+)\(", ota[:i])[-1] for i in users})
-    assert owners == ["get_once", "moy_ota_check", "moy_ota_dl_begin"]
+    owners = sorted({re.findall(r"\n(?:static )?(?:int|void) (\w+)\(", ota[:i])[-1] for i in users})
+    assert owners == ["get_once", "moy_ota_check", "moy_ota_dl_begin", "try_run"]
     inst = ROOT / "native" / "moy_installer" / "app" / "main" / "installer_net.c"
     code = re.sub(r"//[^\n]*", "", inst.read_text())
     assert sorted({re.findall(r"\n(?:static )?int (\w+)\(", code[:m.start()])[-1]

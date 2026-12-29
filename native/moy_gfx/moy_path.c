@@ -2,7 +2,7 @@
  * throughout. The -O3 pragma comes before the includes for
  * moy_gfx_kernels.c's reason. */
 
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(MOY_NO_FRAME)
 #pragma GCC optimize("O3")
 #endif
 
@@ -349,15 +349,16 @@ int mg_path_fill(uint16_t *dst, size_t cap, int dw, const int32_t *pts, int npts
 
 // -- the faces --------------------------------------------------------------------
 
-#pragma weak moy_path_inter
+#pragma weak moy_path_ui
 
 static const moy_path_face_t *face_of(int face, int size) {
     if (face < 0 || face >= MOY_PATH_FACES || size <= 0 || size > MOY_PATH_SIZE_MAX) {
         return NULL;
     }
     if (face >= MOY_PATH_FIGURES) {
-        const moy_path_face_t *lent = moy_path_inter;
-        return lent == NULL ? NULL : lent + (face - MOY_PATH_FIGURES);
+        const moy_path_face_t *lent = moy_path_ui;
+        lent = lent == NULL ? NULL : lent + (face - MOY_PATH_FIGURES);
+        return lent == NULL || lent->glyphs == NULL ? NULL : lent;
     }
     return &PF_FACES[face];
 }

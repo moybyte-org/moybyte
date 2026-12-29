@@ -894,7 +894,7 @@ _SERVED = {
     "nav": ("open_app is_system_app projects edit open_image open_text edit_file "
             "play run_script text_mode"),
     "notify": "award groups today",
-    "wallpaper": "current carts id_for title select preview thumbnail",
+    "wallpaper": "current carts id_for title select preview backdrop thumbnail",
     "install": ("hold release fit memory chip runtimes home can_pick pick root "
                 "writable op rescan free find net keep wifi wifi_open consent own board "
                 "locked unlock"),

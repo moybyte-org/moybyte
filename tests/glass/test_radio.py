@@ -4,12 +4,13 @@ up."""
 
 import time
 
+import board_config
 import pytest
 
 import glass
 from glass import needs, check
-from on_glass import (cart_up, WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, rest_holders,
-                      station_up, wasm_run)
+from on_glass import (cart_up, WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, pkg_update,
+                      radio_rest_end, rest_holders, station_up, wasm_run)
 from glass.test_sram import DMA_FREE, grown
 
 
@@ -22,10 +23,8 @@ def pkg_installs_a_cart_from_the_carts_repo(board, ident="teapot"):
     st, out = _sh(board, "pkg sources")
     assert st == 0 and out, out
     _sh(board, "pkg remove %s" % ident, timeout=60)
-    st, out = _sh(board, "pkg update", timeout=120)
-    if st != 0 and any("WiFi" in l or "reach" in l or "memory" in l for l in out):
-        pytest.skip("no network: %r" % out)
-    assert st == 0 and "carts" in out[-1], out
+    out = pkg_update(board)
+    assert "carts" in out[-1], out
     st, out = _sh(board, "pkg list", timeout=60)
     assert st == 0 and any(l.split()[0] == ident for l in out), out
     n0 = len(board.lines)
@@ -40,6 +39,8 @@ def pkg_installs_a_cart_from_the_carts_repo(board, ident="teapot"):
     assert any(l.split()[:3][::2] == [ident, "installed"] for l in out), out
     st, out = _sh(board, "pkg remove %s" % ident, timeout=60)
     assert (st, out) == (0, [ident + " removed"]), "\n".join(out)
+    if glass.has("radio_rests"):
+        radio_rest_end(board)
     if not rest_holders(board):
         assert station_up(board) is not True, "the station outlived pkg's holds"
 
@@ -54,10 +55,7 @@ def the_clock_syncs_when_the_network_comes_up(board, tz="JST-9", east=9 * 3600):
     was = board.pyval("ws.system.get('tz')", strict=True)
     try:
         board.pyval("ws.toggles.set_time_zone(%r) or 1" % tz, strict=True)
-        st, out = _sh(board, "pkg update", timeout=120)
-        if st != 0 and any("WiFi" in l or "reach" in l or "memory" in l for l in out):
-            pytest.skip("no network: %r" % out)
-        assert st == 0, out
+        pkg_update(board)
         assert board.pyval("__import__('moy_net').clock_state()", strict=True) == 1
         assert board.pyval("__import__('moybyte').clock_synced()", strict=True) is True
         lt, bar, after = board.pyval(
@@ -68,12 +66,31 @@ def the_clock_syncs_when_the_network_comes_up(board, tz="JST-9", east=9 * 3600):
         # the bar may still show the minute that just ended
         assert bar in {"%02d:%02d" % tuple(t[3:5]) for t in (lt, after)} | \
             {"%02d:%02d" % divmod((lt[3] * 60 + lt[4] - 1) % 1440, 60)}, (bar, lt, after)
+        if glass.has("radio_rests"):
+            radio_rest_end(board)
         assert board.pyval("sorted(ws.leases.holders())", strict=True) == \
             rest_holders(board), "the radio stayed held"
     finally:
         board.pyval("ws.toggles.set_time_zone(%r) or 1" % (was,), strict=True)
         if was is None:
             board.pyval("ws.system.delete('tz') or 1", strict=True)
+
+
+RADIO_ENDS_S = 25.0         # the fetch worker's MOY_FETCH_IDLE_MS (moy_fetch.h) and the frame after it
+
+
+def radio_memory_back(board):
+    """Seconds until the station's driver, whose task the `sram` line names,
+    has given its internal memory back. Nothing here asks for the station's
+    state, which ends a driver too."""
+    t0 = time.monotonic()
+    while True:
+        line = board.cmd("sram", wait_for="SRAM", timeout=20)
+        assert line is not None and "tasks=" in line, line
+        if ",wifi:" not in "," + line.partition("tasks=")[2]:
+            return time.monotonic() - t0
+        assert time.monotonic() - t0 < RADIO_ENDS_S, "the station's driver stayed: %s" % line
+        board.drain(0.5)
 
 
 def _ble_up_and_working(board, ble, timeout=15.0):
@@ -261,6 +278,44 @@ def test_the_clock_syncs_when_the_network_comes_up(board):
     the_clock_syncs_when_the_network_comes_up(board)
 
 
+@needs("console", "http", "radio_rests")
+def test_a_requests_radio_rests_and_goes_by_itself(board):
+    """On a board that names a rest, the radio stays held and joined after a
+    request, and goes down by itself once the rest is over."""
+    if rest_holders(board):
+        pytest.skip("this console serves SSH: its radio stays")
+    rest = board_config.load(glass.BOARD_DIR)["net"]["radio_rest_ms"] / 1000.0
+    t0 = time.monotonic()               # a fetch worker that lives has had its rest ended
+    while ",moy_fetch:" in "," + board.cmd("sram", wait_for="SRAM", timeout=20).partition("tasks=")[2]:
+        assert time.monotonic() - t0 < rest + 5.0, "the fetch worker stayed"
+        board.drain(1.0)
+    pkg_update(board)
+    t0 = time.monotonic()
+    while board.pyval("sorted(ws.leases.holders())", strict=True) == ["http"]:
+        assert station_up(board) is True, "held, and the station is down"
+        assert time.monotonic() - t0 < rest + 5.0, "the radio did not go after its rest"
+        board.drain(1.0)
+    assert time.monotonic() - t0 > rest - 5.0, "the radio did not rest"
+    assert board.pyval("ws.leases.holders()", strict=True) == []
+    assert station_up(board) is False
+
+
+@needs("console", "http", "esp32s3")
+def test_a_request_gives_the_radios_memory_back(board):
+    """The station goes down with a request's hold and its driver, which holds
+    about 38 KB of internal memory, once the fetch worker has ended. The
+    console at rest asks nothing of the radio, and the memory is back."""
+    if rest_holders(board):
+        pytest.skip("this console serves SSH: its radio stays")
+    radio_memory_back(board)
+    free = board.pyval(DMA_FREE, strict=True)
+    pkg_update(board)
+    after = radio_memory_back(board)
+    left = board.pyval(DMA_FREE, strict=True)
+    print("RADIO MEMORY %d free before a request, %d after, back in %.1f s" % (free, left, after))
+    assert free - left < LOBBY_CYCLE_SRAM_DRIFT, (free, left)
+
+
 @needs("console", "ble")
 @check("radio")
 def test_bluetooth_stops_and_starts_again(board):
@@ -379,6 +434,7 @@ def test_wifi_waits_for_a_games_memory(board, sram_grow):
 
     if link():
         pytest.skip("something holds this board's radio")
+    radio_memory_back(board)        # a driver still up starts in the memory it has
     line = board.pyval("__import__('moy_play').sram()", strict=True)
     need = line[0] + line[1 + board.pyval("__import__('moy_play').SRAM_RADIO", strict=True)]
     hold = "__import__('moy_play').sram_hold(%d)"

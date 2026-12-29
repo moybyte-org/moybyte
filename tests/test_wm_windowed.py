@@ -28,7 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-from ws_helpers import build_desktop_ws, install_shape, select_on_home, use_theme, settle_badges
+from ws_helpers import (build_desktop_ws, install_shape, open_cart, select_on_home, settle_badges,
+                        use_theme)
 from runtime import moy_mem as mm
 
 
@@ -4674,6 +4675,63 @@ def test_the_system_menus_scrim_rides_with_it_on_a_still_desk(tmp_path, windows)
         assert bytes(win.buf._buf) == bytes(ref.wm.windows[key].buf._buf), key
 
 
+@pytest.mark.parametrize("grown", [False, True])
+def test_the_scrims_restore_rides_the_engine_out_of_a_larger_layer_too(tmp_path, grown):
+    """A pause card over the whole glass grows the scrim's snapshot layer past
+    the menu's rect, for good (`_grown`): the menu's close still hands the
+    put-back to the async copy, as the layer's part under the rect, and every
+    buffer holds the bytes whole repaints leave."""
+    ws, drv, ring = _scrim_desk(tmp_path / "ride")
+    ref, rdrv, rring = _scrim_desk(tmp_path / "ref", ride=False)
+    root = ws.sys_canvas
+    if grown:
+        assert ws.wm._grown(ws.wm._pop_wash, 0, root.w, root.h).h == root.h
+    kicked = []
+
+    def stamp(lay, x, y, rx=None, ry=0, rw=0, rh=0):
+        r = (x, y, lay.w, lay.h) if rx is None else (rx, ry, rw, rh)
+        kicked.append(r)
+        root.blit_strip_rect(lay, x, y, *r)
+        return True
+    root.blit_strip_async = stamp
+    for w, d, r in ((ws, drv, ring), (ref, rdrv, rring)):
+        w.widget_tap("menu")
+        r.settle(d)
+        w.widget_tap("menu")
+        r.settle(d)
+    assert kicked == [ws.menu_ui.scrim_rects()[0]] * 3, kicked
+    assert ring.bufs == rring.bufs
+
+
+@pytest.mark.parametrize("title", ["Calc", "Star Catcher"])
+def test_the_system_menu_leaves_no_shade_beside_a_run_in_a_window(tmp_path, title):
+    """Over a run's window the menu's scrim comes and goes with whole frames,
+    and the snapshot under its card holds the scrim: once it closes no buffer
+    gets that back, and the desk left of the window is as it was in each."""
+    ws, drv, ring = _scrim_desk(tmp_path)
+    open_cart(ws, title)
+    if title != "Calc":
+        ws.wm.play_in_window()
+    for _ in range(12):
+        _quiesce(ws)
+        ws.toast_until = 0
+        ring.frame(drv)
+    cv, x = ws.sys_canvas, ws.wm.windows["desktop"].x
+    assert x > ws.menu_ui.scrim_rects()[0][0] + 100
+
+    def left():
+        return [[b[2 * y * cv.w:2 * (y * cv.w + x - 40)] for y in range(cv.h)] for b in ring.bufs]
+    was = left()
+    for _ in range(2):
+        ws.toggle_sysmenu()
+        ring.settle(drv)
+        assert ws.sysmenu.open and all(b != a for a, b in zip(was, left()))
+        ws.toggle_sysmenu()
+        ring.settle(drv)
+        assert left() == was
+        assert not ws.wm._pop_live() and not ws.wm.popover_owed()    # its marks paid too
+
+
 def _bbox(px, w):
     """The (x0, y0, x1, y1) the 16-bit offsets `px` span, for a message."""
     xs = [i // 2 % w for i in px]
@@ -5654,3 +5712,42 @@ def test_a_window_the_glass_does_not_show_keeps_no_frame_going(tmp_path):
     lay.engine.owes = True
     assert not wm.glass_shows("appearance")
     assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)
+
+
+def _in_another_theme(tmp_path):
+    """A desk with a program's window and Files over it, and `other(name)`,
+    which sets a theme of other letters: every window is made again."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items) if it.get("path"))
+    ws.home.launch_selected()
+    drv.frame(1 / 30)
+    ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+
+    def other(name):
+        was = ws.wm.windows["desktop"]
+        ws.look.set_theme(name, variant="light")
+        for _ in range(3):
+            drv.frame(1 / 30)
+        assert ws.wm.windows["desktop"] is not was
+    return ws, other
+
+
+def test_a_minimised_window_stays_minimised_through_a_change_of_theme(tmp_path):
+    ws, other = _in_another_theme(tmp_path)
+    ws.wm.minimize(ws.wm.windows["desktop"], True)
+    for name in ("window", "blocks"):
+        other(name)
+        assert ws.wm.windows["desktop"].minimized and not ws.wm.windows["files"].minimized
+
+
+def test_the_windows_keep_their_order_and_the_focus_through_a_change_of_theme(tmp_path):
+    ws, other = _in_another_theme(tmp_path)
+    wm = ws.wm
+    wm.move_focus("desktop")                        # the first one opened, in front again
+    order = list(wm.z_order)
+    assert order[-1] == "desktop"
+    for name in ("window", "blocks"):
+        other(name)
+        assert (wm.z_order, wm.focus_key) == (order, "desktop")

@@ -140,8 +140,10 @@ typedef struct {
 // rows written, their count; -1 on a board that keeps no table (no PSRAM).
 int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram);
 // THE MARK: the table of blocks made after it, made once (a second call does
-// nothing).
+// nothing). moy_kmem_reserve makes its 16 KB at the kernel's start, beside
+// the other lasting blocks: made at the mark, it lay in the free run.
 void moy_kmem_mark(void);
+void moy_kmem_reserve(void);
 // The mark's alive blocks, up to `max` rows written (moy_kmem_late.h); their
 // count, -1 before the mark (or with no table). `*lost`: the blocks the full
 // table could not keep, since the mark.

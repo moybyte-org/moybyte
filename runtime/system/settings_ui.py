@@ -100,7 +100,7 @@ ui.action("use", "Use", use, takes="row")
 def tz_page():
     with ui.page(""):
         with ui.group("Time zone"):
-            with ui.rows("zones", cur="sel", current="zone"):
+            with ui.rows("zones", cur="sel", current="zone", check=True):
                 ui.link("use", "{.off}", label="{.place}")
 
 

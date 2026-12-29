@@ -837,10 +837,12 @@ CLEANUP_STEPS = (
     "        if _n in ws._ib_s[_k]:\n"
     "            continue\n"
     "        for _f in (ws.carts_store.file_path, ws.carts_store.history_path):\n"
+    "            _p = _f(_k, _n, ws.carts_root)\n"
     "            try:\n"
-    "                _os.remove(_f(_k, _n, ws.carts_root))\n"
+    "                _os.remove(_p)\n"
     "            except OSError:\n"
-    "                pass",
+    "                pass\n"
+    "            __import__('moy_store').forget_bak(_p)",
     "for _k, _v in (('carousel', None), ('grid', None), ('icons', None)):\n"
     "    ws.home.set_home_arrangement(_k)\n"
     "    if type(ws.launcher) is ws._ib_s['home']:\n"

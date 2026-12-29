@@ -755,6 +755,14 @@ moybyte_patch_listing_error() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_listing_error.py" "${MPY_DIR}" || exit 1
 }
 
+# No @micropython.native, viper or native .mpy, on a board that runs no cart:
+# tools/patch_no_native_emit.py is the patch; all-or-nothing, idempotent. The
+# Zeros take it.
+moybyte_patch_no_native_emit() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_no_native_emit.py" "${MPY_DIR}" || exit 1
+}
+
 # A native function raises where bytecode raises, and names its line: a cart
 # function that reads an unbound local (a global it forgot to declare) raises
 # NameError instead of faulting the board on a NULL object, and an error in
@@ -1014,6 +1022,14 @@ moybyte_patch_gc_empty_area() {
 moybyte_patch_gc_last_block() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_last_block.py" "${MPY_DIR}" || exit 1
+}
+
+# A deflate code that names nothing. uzlib's inflater took a broken distance
+# code's -3 for an index and read ahead of its table. tools/patch_uzlib_codes.py
+# ends the stream there. Every board takes it.
+moybyte_patch_uzlib_codes() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_uzlib_codes.py" "${MPY_DIR}" || exit 1
 }
 
 # The mark's bounds check. A split heap finds the area of every word the mark

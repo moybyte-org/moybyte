@@ -426,11 +426,14 @@ def lua_source(calls=None):
             + '\n  DONE = table.concat(TRACE, "\\n")\nend\nfunction _draw() cls(0) end\n')
 
 
-def _perms():
+def _perms(tier="python"):
+    """Every permission a row asks for that a cart of `tier` may hold."""
+    from runtime import app_perms
     out = set()
     for r in ROWS:
         out.update(G.perms_of(r, SRC))
-    return sorted(p for p in out if p not in ("full_access",))
+    return sorted(p for p in out if p not in ("full_access",)
+                  and (app_perms.row(p) is None or tier in app_perms.row(p)[app_perms.TIERS]))
 
 
 def _frames(ws, turn):
@@ -590,7 +593,7 @@ def _cart(tmp_path, name, man, typ, perms, probe):
     wat, man["memory"] = probe
     src = tmp_path / "src" / name
     (src / "src").mkdir(parents=True)
-    man["moybyte"] = _vendor(src, typ, _perms() + list(perms))
+    man["moybyte"] = _vendor(src, typ, _perms("wasm") + list(perms))
     (src / "manifest.json").write_text(json.dumps(man))
     (src / "src" / "main.wat").write_text(wat)
     dst = tmp_path / "carts" / name
@@ -743,7 +746,7 @@ def elf_trace(tmp_path, calls=None, extra=(), game=False):
         pytest.skip("no C compiler")
     from runtime import app_perms
     rows = one_call_each(elf_rows()) if calls is None else calls
-    perms = [p for p in _perms() if app_perms.row(p) and "elf" in app_perms.row(p)[app_perms.TIERS]]
+    perms = [p for p in _perms("elf") if app_perms.row(p)]
     (tmp_path / "files" / "Documents").mkdir(parents=True)
     src = tmp_path / "src" / "everynative.moy"
     (src / "src").mkdir(parents=True)
@@ -1013,6 +1016,11 @@ STORIES = {
         (("moybyte.installed",), ANY),
         (("moybyte.cover", "files"), ANY),
         (("moybyte.cover", "no.such.app"), None),
+    )),
+    "a sign-in": (("python", "lua"), ("signin",), (
+        (("moybyte.signed_in", "home"), 0),
+        (("moybyte.signed_in", "Home"), "BAD"),
+        (("moybyte.sign_in", "Home", "http://127.0.0.1:1"), "BAD"),
     )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),

@@ -28,6 +28,7 @@ apart from any drawing but the pasteboard's.
             baked beside it then.
 """
 
+import ui_draw as _ui_draw
 import ui_font as _ui_font
 import story_doc as D
 import story_render as R
@@ -822,7 +823,7 @@ class Editor:
         if self.slide[2] == 0 or self._board != (w, h):
             self._board = (w, h)
             self.fit(w, h)
-        cv.rrect(x, y, w, h, 10, th["surface_alt"])
+        cv.rrect(x, y, w, h, _ui_draw.corner(10), th["surface_alt"])
         sx, sy, sw, sh = self.slide
         sx, sy = x + sx, y + sy
         key = ("edit", st.gen, app.cur, sw, sh)

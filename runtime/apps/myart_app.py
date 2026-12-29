@@ -10,10 +10,11 @@ docs/media/look_2026-10/APPS_RESTYLE.md, My Art).
 
 The drawings are cards, New drawing the first, each its drawing at 4:3 and
 its name. A card's picture is the engine's (`image.store`): read from its
-file and made whole inside the card's tile, at its own aspect, one a frame
-before the frame paints (`uitree_pics`). A drawing another app
-wrote since its picture was made is read again on an idle frame and made
-again where its bytes moved (`ui.pictures.changed`). The drawing that is
+file and made whole inside the card's tile, at its own aspect, before
+the frame paints and no more than a slice of one a frame (`uitree_pics`). A
+drawing another app wrote since its picture was made is read again on an idle
+frame, those the page has pictures of alone, and made again where its bytes
+moved (`ui.pictures.changed`). The drawing that is
 the wallpaper wears the `wallpaper` badge, and the caption says it. Enter
 (a tap) opens a drawing in Paint; M opens a card's menu -- Open in Paint,
 Use as wallpaper, Put in a game... (a 320 x 240 drawing), Rename...,
@@ -26,12 +27,13 @@ verbs. With nothing drawn yet the page says so and offers New drawing.
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
+from uitree_pics import stamp
 
 from layout_base import bar_rows, content_of, ground_round
 from artwork import picture_size
 from picture_copies import GAME_W, GAME_H
 from picture_copies import PictureCopies
-from drawing_pages import GamePage, shown, dot
+from drawing_pages import GamePage, caption_row, shown, dot
 from ticks import _ticks_ms, _ticks_diff
 import intents as _intents
 
@@ -86,12 +88,18 @@ def _set(lay, name, value):
 
 
 def _rows(lay):
+    """The cards' rows, made again where the drawings or the wallpaper moved:
+    a move over the cards fills the page's states too."""
+    of = lay._rows_of
+    if of[0] is lay.drawings and of[1] == lay.wallpaper:
+        return of[2]
     rows = [{"id": NEW, "label": "New drawing", "icon": "new", "tone": "value", "badge": "",
              "pic": None, "new": True}]
     for name in lay.drawings:
         rows.append({"id": name, "label": shown(name), "icon": "", "tone": "", "new": False,
                      "badge": "wallpaper" if name == lay.wallpaper else "",
                      "pic": ui.image.store(DRAWINGS + "/" + name)})
+    lay._rows_of = (lay.drawings, lay.wallpaper, rows)
     return rows
 
 
@@ -206,9 +214,7 @@ ui.action("rename", "Rename", rename)
 
 
 def _grid():
-    with ui.row("caption", pad=16, shown="!none"):
-        ui.label("{count}", tone="dim", face="caption")
-        ui.label("{wall}", tone="dim", face="caption", align="end", shown="wall")
+    caption_row("{count}", "{wall}", "!none", "wall")
     with ui.cards("art", cur="cur", changed="moved", pick=True, w="{card_w}", h="{card_h}",
                   pad="{@desk?11:12}", shown="!none"):
         ui.card("open", label="{.label}", icon="{.icon}", tone="{.tone}", badge="{.badge}",
@@ -265,16 +271,10 @@ class _Owed:
 def _check(lay, name):
     """Drawing `name` read against what its picture was made from: a
     picture of bytes that moved is made again."""
+    path = DRAWINGS + "/" + name
     blob, err = lay._files.load(DRAWINGS, name)
-    if err is not None or not blob:
-        return
-    if not isinstance(blob, (str, bytes)):
-        blob = bytes(blob)
-    sig = (len(blob), hash(blob))
-    was = lay._sigs.get(name)
-    lay._sigs[name] = sig
-    if was is not None and was != sig:
-        ui.pictures.changed(DRAWINGS + "/" + name)
+    if err is None and blob and stamp(blob) != lay.engine.pics.read.get(path):
+        ui.pictures.changed(path)
         lay._damage.all()
 
 
@@ -309,8 +309,8 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
         self.toast = None             # (text, icon, until ms)
         self._focus = None            # the card focus moves to on the next fill
         self._trashed = []            # the name in the Trash each Move to Trash put there
-        self._sigs = {}               # name -> (length, hash) of the bytes last read
-        self._unchecked = []          # the drawings to read against their pictures, one an idle frame
+        self._rows_of = (None, None, None)   # the drawings, the wallpaper and their cards' rows
+        self._unchecked = []          # the pictured drawings to read again, one an idle frame
 
     # -- the drawings -----------------------------------------------------------
 
@@ -355,7 +355,9 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
         self._close_game()
         self.toast = None
         self._refresh()
-        self._unchecked = list(self.drawings)
+        pics = self.engine.pics
+        self._unchecked = [n for n in self.drawings
+                           if pics is not None and DRAWINGS + "/" + n in pics.read]
         self.cur = self.drawings[0] if self.drawings else None
         self._focus = self.cur or NEW
         super().open()

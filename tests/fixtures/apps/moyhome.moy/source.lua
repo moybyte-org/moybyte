@@ -17,9 +17,11 @@
 --                          `lang` its language, the home's own where none is said
 --   src:examples()         sentences it surely answers, whatever the home has,
 --                          for somebody to tap, and their language
+--   src:who(done)          whom the home takes this screen for, { name, is_admin, is_owner }: done(it), or
+--                          done() where the home can't say
 --   src:picture(id, done)  its picture's bytes
 --   src.link               "start", "ok", "lost" or, the console itself on no network, "wifi" (it tries again by itself)
---                          or "refused" (it does not: the token is wrong)
+--                          or "refused" (it does not: the home won't let it in)
 --   src.heard(item)        called with each item that came, whole
 --   src.unheard(ids, why)  the lamps of an act that came to nothing
 --
@@ -125,8 +127,8 @@ end
 local Src = {}
 Src.__index = Src
 
--- `o`: address ("http://192.168.1.5:8123"), secret (the name its token is
--- kept under, moybyte.secret_set), heard.
+-- `o`: address ("http://192.168.1.5:8123"), secret (the name its sign-in or
+-- token is kept under, moybyte.sign_in and moybyte.secret_set), heard.
 function HomeAssistant(o)
     local self
     self = setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
@@ -279,6 +281,18 @@ function Src:ask_rooms()
     end)
 end
 
+function Src:who(done)
+    self.asks_who = { done = done, till = self.now + 8000 }
+end
+
+function Src:ask_who()
+    local a, up = self.asks_who, self.line and self.line.up
+    if not up and self.now < a.till and self.line and not self.line.over then return end
+    self.asks_who = nil
+    if not up then return a.done() end
+    self.line:ask({ type = "auth/current_user" }, function(user) a.done(type(user) == "table" and user or nil) end)
+end
+
 function Src:picture(id, done)
     self:job({ path = "/api/media_player_proxy/" .. id, raw = true, cap = 256 * 1024, done = done })
 end
@@ -344,6 +358,7 @@ function Src:tick(ms)
     self.now = self.now + ms
     if self.line then self.line:tick(ms) end
     if self.asks_rooms then self:ask_rooms() end
+    if self.asks_who then self:ask_who() end
     if self.r then self:answer() end
     if not self.r then self:next() end      -- the beat that ends one asks the next
 end

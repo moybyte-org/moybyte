@@ -43,6 +43,7 @@ from editors_scene import SceneEditor
 from junior_rules import MAX_LEVELS
 from ticks import _ticks_ms, _ticks_diff
 import junior_kinds as K
+import ui_draw as _ui
 
 LEVEL = "level"                 # level n is the scene LEVEL + str(n + 1)
 MAP_MAX = 128                   # the widest and tallest map (SPEC.md 3.3)
@@ -621,7 +622,7 @@ class JuniorMap:
                 if drop:                    # the last level open: a bin under the new page
                     b = (r[0], r[1] + r[3] - 40 * u, tw, 40 * u)
                     r = (r[0], r[1], tw, r[3] - 46 * u)
-                    cv.rrect(b[0], b[1], b[2], b[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
+                    cv.rrect(b[0], b[1], b[2], b[3], _ui.corner(12 * u), th["surface_alt"], th["danger"], 2 * u)
                     j.small(cv, "trash", b, th["danger"])
                     j._target(b, ("dropl",), pages)
                 if n < MAX_LEVELS:
@@ -633,8 +634,8 @@ class JuniorMap:
         # "show me": the eye over its switch, at the page's top right
         r = (x + w - ew, y, ew, THUMB_H * u)
         on = self.show_me
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, j.plate(on)[0],
-                 j.plate(on)[1], 2 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], _ui.corner(12 * u), j.plate(on)[0],
+                 j.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
         ink = j.plate(on)[2]
         j.pic(cv, "show", (r[0], r[1] + 2 * u, ew, 54 * u), ink)
         j.switch(cv, th, r[0] + (ew - 52 * u) // 2, r[1] + 60 * u, on, u)
@@ -661,8 +662,8 @@ class JuniorMap:
                                            S + gap)
         r = (strip[0] + strip[2] - S, strip[1], S, S)
         on = self.stamp == K.ERASE
-        cv.rrect(r[0], r[1], S, S, 12 * u, j.plate(on)[0],
-                 j.plate(on)[1], 2 * u)
+        cv.rrect(r[0], r[1], S, S, _ui.corner(12 * u), j.plate(on)[0],
+                 j.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
         self.face(cv, th, K.ERASE, r, j.plate(on)[2], u)
         j._word(cv, th, r, "erase", u)
         j._target(r, ("stamp", K.ERASE), tray)
@@ -713,8 +714,8 @@ class JuniorMap:
             r = (x, y + k * (S + 24 * u), S, S)
             can = now < most if d > 0 else now > 1
             ink = th["ink"] if can else th["ink_dim"]
-            cv.rrect(r[0], r[1], S, S, 12 * u, th["surface_alt"],
-                     None if d > 0 else th["border"], 2 * u)
+            cv.rrect(r[0], r[1], S, S, _ui.corner(12 * u), th["surface_alt"],
+                     None if d > 0 else th["border"], 2 * u if d > 0 else _ui.rim(2 * u))
             if d > 0:
                 j._dashed(cv, r, th["value"] if can else th["border"], u)
             j.small(cv, sign, (r[0], r[1] + 4 * u, S, 22 * u), ink)
@@ -742,8 +743,8 @@ class JuniorMap:
     def _page_thumb(self, cv, th, n, r, u, on):
         """Level `n`'s page: its region and its actors small, its dots under."""
         x, y, w, h = r
-        cv.rrect(x, y, w, h, 12 * u, self.j.plate(on)[0],
-                 self.j.plate(on)[1], 2 * u)
+        cv.rrect(x, y, w, h, _ui.corner(12 * u), self.j.plate(on)[0],
+                 self.j.plate(on)[1], 2 * u if on else _ui.rim(2 * u))
         lw = self.cols(n)
         c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
         self.draw_small(cv, n, x + (w - lw * c) // 2, y + 6 * u, c)
@@ -830,7 +831,7 @@ class JuniorMap:
             if 0 <= fx < cols and 0 <= fy < rows:
                 g = 4 * u
                 cv.rrect(x + fx * cell - g, y + fy * cell - g, cell + 2 * g, cell + 2 * g,
-                         8 * u, None, th["value"], 2 * u)
+                         _ui.corner(8 * u), None, th["value"], 2 * u)
                 self.j.small(cv, "star", (x + (fx + 1) * cell, y + fy * cell - 20 * u, 20 * u,
                                           20 * u), th["value"], 1)
             self.ws.request_frame()

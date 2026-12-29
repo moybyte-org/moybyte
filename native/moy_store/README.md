@@ -37,6 +37,7 @@ the lock meter and the heap meter.
 | `moy_code.h`, `moy_code.c`, `code_area.md` | the code area past the kernel volume's LittleFS in the same partition: installed code in extents of whole sectors, written once by one writer and run in place through the mapping; LittleFS grows over its free bottom when a call runs out of room (`MOY_LFS_ROOM`), and the mount gives back what it no longer needs (`moy_code_give`). `code_area.md` is its design, `runtime/carts/code_area.py` its Python side |
 | `moy_store_host.c` | the host's imports over malloc and POSIX, for the ctypes faces (`runtime/host/moy_store_binding.py`, `moy_ufiles_binding.py`) |
 | `fuzz_fs.c` | the power-cut matrix (`--matrix`) and the seeded fuzz over oofatfs on a RAM card behind the read cache (every hit compared with the card) and littlefs2 on a RAM flash, under ASan and UBSan |
+| `fuzz_img.c` | the picture decoder's whole and streamed readers over one text under ASan and UBSan (`tools/native_check.py --component img sanitize`, `tests/test_moy_img.py`): sources that cut their reads, fail, end early, cannot go back or are another file once they have; where both readers take a text, one size and the same pixels |
 | `host/py/mpconfig.h` | the FAT settings oofatfs reads, for the host builds |
 | `micropython.cmake`, `micropython.mk` | the boards', and the desktop's and browser's, builds |
 

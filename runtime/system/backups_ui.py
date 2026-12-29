@@ -5,7 +5,9 @@
 #   BackupsPage   the page as Settings hosts it: the job, a slice a frame
 """Backups on the console (#480): Settings' Backups page, a `uitree` build,
 loaded when the page is first opened. The archives are runtime/carts/
-backup_job.py's, in the user files' Backups folder.
+backup_job.py's, in the user files' Backups folder. One that a browser sent
+(device/console_webhost.ConsoleBackup) opens the page on its restore, which
+asks here as any other does.
 
 * The list: Back up now, then a row per archive, the newest first, with its
   size, and what a partial one is short of. A row opens its restore.
@@ -26,6 +28,7 @@ backup_job.py's, in the user files' Backups folder.
 import uitree as ui
 import uitree_app
 import wallclock as _wc
+from backup_out import TOO_BIG, Changed, hold, let_go, size_words
 from ticks import _ticks_diff, _ticks_ms
 
 TITLE = "Backups"
@@ -62,7 +65,6 @@ AGAIN = "You allowed one of its games meanwhile, so the restore stopped. Start i
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
            "September", "October", "November", "December")
 BACKUP, RESTORE = 1, 2
-MOST = 4000 * 1048576           # what the archive's own numbers hold
 
 s = ui.state(kept=ui.model(key="id", id="", name="", size="", short="", bad=False), cur=ui.row_of("kept"),
              lost=ui.model(key="n", n=0, name=""),
@@ -70,14 +72,6 @@ s = ui.state(kept=ui.model(key="id", id="", name="", size="", short="", bad=Fals
              view=ui.enum("list", "ask", "busy", "lost", "found", "pick", init="list"),
              said="", title="", l0="", l1="", l2="", l3="", all_word="", games_word="", pct=0, copying=False,
              did="Copied", half="", undo="", short="", pick_word="", some=False, whole=False)
-
-
-def size_words(n):
-    """A size as the page says it: KB, MB with a decimal, GB with one."""
-    for unit, one in (("GB", 1 << 30), ("MB", 1 << 20)):
-        if n >= one:
-            return "%d.%d %s" % (n // one, n % one * 10 // one, unit)
-    return "%d KB" % max(1, (n + 1023) // 1024)
 
 
 def time_words(secs):
@@ -118,6 +112,8 @@ def name_words(name, year=0, at=0):
         n = n[:-8]
     if n.startswith("moybyte-backup-"):
         return "0" + n, "Backup " + n[15:]
+    if n.startswith("moybyte-computer"):
+        return "0" + n, "From a computer" + _day(at, year)
     if n.startswith("moybyte-format-"):
         return "0", "Before an update" + _day(at, year)
     if n.startswith("before-restore-"):
@@ -141,8 +137,12 @@ def new_name(names):
     return "moybyte-backup-%d" % k
 
 
-def _short(lacks):
-    return "Not whole: %s missing" % _some(len(lacks), "thing") if lacks else "Whole"
+def _short(name, lacks):
+    """What the row under an archive says of it: one that came through a
+    browser names nothing of what it lacks."""
+    if lacks:
+        return "Not whole: %s missing" % _some(len(lacks), "thing")
+    return "Not whole" if name.endswith("-partial.zip") else "Whole"
 
 
 def fill(said=""):
@@ -152,8 +152,8 @@ def fill(said=""):
     rows = []
     for name, size, lacks, at in page.read():
         order, words = name_words(name, t[0] if t is not None else 0, at)
-        rows.append((order, {"id": name, "name": words, "size": size_words(size), "short": _short(lacks),
-                             "bad": bool(lacks)}))
+        rows.append((order, {"id": name, "name": words, "size": size_words(size), "short": _short(name, lacks),
+                             "bad": _short(name, lacks) != "Whole"}))
     rows.sort(key=lambda r: r[0], reverse=True)
     s.kept = [r for _o, r in rows]
     half = page.stopped()
@@ -175,6 +175,12 @@ def now():
 def restore(row):
     """One archive's restore: it is read whole first."""
     _open(row.id, row.name)
+
+
+def came(name):
+    """The archive `name`, just sent by a browser: its restore."""
+    fill()
+    _open(name, name_words(name)[1])
 
 
 def go_on():
@@ -291,7 +297,7 @@ def asked(games, everything, own, free, secs=(0, 0), many=(False, False)):
     known) and whether each is more files than a backup holds (`many`). The
     choice in focus is all of it, up to LONG_S."""
     s.title = "Back up %d game%s?" % (games, "" if games == 1 else "s")
-    room = lambda n: n < MOST and (free is None or n <= free)
+    room = lambda n: n < TOO_BIG and (free is None or n <= free)
     whole, part = room(everything) and not many[0], room(everything - own) and not many[1]
     few = everything - own
     line = lambda what, n, t, over: "%s %s." % (what, "more files than a backup holds" if over else
@@ -457,6 +463,7 @@ class BackupsPage:
 
     def look(self):
         import backup_job
+        hold(self)
         root, name = self._ctx.install.root(), new_name([r.id for r in s.kept])
         self.job = backup_job.Backup(root, self._op(lambda: backup_job.free_name(root, name)))
         self.name = None
@@ -476,6 +483,7 @@ class BackupsPage:
 
     def check(self, name, half=None):
         import backup_job
+        hold(self)
         root = self._ctx.install.root()
         before = "before-restore-" + new_name([])[8:]
         self.name, self._half = name, half
@@ -512,11 +520,16 @@ class BackupsPage:
         job, self.job = self.job, None
         steps, self._steps = self._steps, None
         self._writes = 0
+        let_go(self)
         if steps is not None:
             steps.close()
         if job is not None:
             self._op(job.drop)
             self._shelve(job)
+
+    def gave_way(self):
+        """Another took the one job there is (backup_out.hold)."""
+        self.stop()
 
     def _shelve(self, job):
         """The carts a restore put in place, read by the shelf."""
@@ -584,7 +597,7 @@ class BackupsPage:
             putting, reading = writing == RESTORE, not writing and self.name is not None
             self.stop()
             said = (({backup_job.SAID: AGAIN, backup_job.SAVED: MEANWHILE}.get(exc.args[1], SWAPPED) if putting else REFUSED[exc.args[1]]) if isinstance(exc, backup_job.Refused)
-                    else CHANGED if isinstance(exc, backup_job.Changed)
+                    else CHANGED if isinstance(exc, Changed)
                     else (NO_ROOM if putting else FULL) if store_full(exc)
                     else (STOPPED if putting else UNREAD if reading else FAILED) % (exc,))
             self._say(lambda: fill(said))
@@ -596,6 +609,9 @@ class BackupsPage:
         self.page.run(fn, action="now")
         ui.commit(self.page)
         self._ctx.damage.all()
+
+    def came(self, name):
+        self._say(lambda: came(name))
 
     # -- as Settings hosts it
 

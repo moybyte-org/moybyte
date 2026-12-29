@@ -137,19 +137,20 @@ static const char *const MOY_KMEM_LATE_SITES[] = {
     "moy_loop_board.c:b_alloc",
     // a task's table made at its first use, never freed
     "moy_sync.h:moy_sync_table",
+    // the saver's table of waiting saves, made at the first save, never freed
+    "modmoy_store.c:moy_store_raw_alloc",
     // the net's decoded keys and the web sign-in's state, from first use
     "moy_net_port.c:moy_net_alloc_lasting",
     // the editor's word table and the main text view's scratch, from first use
     "moy_ui_text.c:mem",
-    // the theme's three package scratches (a chain's walk, an install's parse,
-    // its undo), each made at its first use
+    // the theme's package scratch, a chain's walk, made at its first use
     "moy_theme.c:scratch",
     // the fonts of a look or a pointer put on in the session, in the region
     "moy_text.c:font_changed",
     // an app's own font, made at its first opening and kept, in the region
     "moy_text.c:font_opened",
     // the installed theme's one slot, made at the first install
-    "moy_theme.c:moy_theme_install",
+    "moy_theme.c:install",
     // a ui instance's kept-paint rings, made at its first context that keeps
     "moy_ui_api_kept.c:kept_mem",
     // what a ui instance lends a context whose frames outgrow its own bytes: its stops'

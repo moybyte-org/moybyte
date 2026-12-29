@@ -56,6 +56,12 @@
 #include "moy_board.h"
 #include "moy_screen.h"
 #include "moy_trial.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+#include "esp_cache.h"
+#include "esp_ipc.h"
+#include "esp_random.h"
+#include "soc/ext_mem_defs.h"
+#endif
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
@@ -489,6 +495,27 @@ void moy_kernel_test_restart(int test) {
     fflush(stdout);
     esp_restart();
 }
+
+#if CONFIG_IDF_TARGET_ESP32P4
+// The other core writes PSRAM back without a pause, which is what a restart
+// meets when it cuts a drawing worker short
+// (patches/p4_restart_after_the_cache_sync.patch).
+static void test_sync_run(void *arg) {
+    (void)arg;
+    for (;;) {
+        esp_cache_msync((void *)SOC_EXTRAM_LOW, 512 * 1024, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    }
+}
+
+void moy_kernel_test_sync(void) {
+    printf("KERNEL test sync, restarting\n");
+    fflush(stdout);
+    esp_ipc_call(!xPortGetCoreID(), test_sync_run, NULL);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    esp_rom_delay_us(esp_random() % 1000);
+    esp_restart();
+}
+#endif
 
 static void test_crash_now(bool abort_not_fault) {
     if (abort_not_fault) {
@@ -1134,6 +1161,18 @@ bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses) {
     return true;
 }
 
+static size_t s_kpool_ring, s_kpool_before;
+
+void moy_kpool_ring(size_t before, size_t n) {
+    s_kpool_before = before;
+    s_kpool_ring = n;
+}
+
+size_t moy_kpool_high_less_ring(size_t high) {
+    size_t less = high - s_kpool_ring;
+    return less > s_kpool_before ? less : s_kpool_before;
+}
+
 #include <time.h>
 
 // The services' pool (native/moycore/moycore_svc.h, THE POOL); an image
@@ -1179,6 +1218,7 @@ static void moy_kernel_reserve(void) {
             multi_heap_set_lock(s_kpool_heap, &s_kpool_mux);
         }
     }
+    moy_kmem_reserve();
     #endif
     moy_play_reserve(kernel_psram);
     if (moycore_svc_reserve != NULL) {

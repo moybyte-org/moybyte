@@ -3245,15 +3245,17 @@ RESTART_C = "components/esp_system/port/soc/esp32p4/system_internal.c"
 
 
 def _stock_restart_file(idf):
-    """system_internal.c as far as the patch reads it: each hunk's stock lines
+    """system_internal.c as far as the patches read it: each hunk's stock lines
     (its context and what it takes out) at about the line it names."""
-    text = (ROOT / "patches" / "p4_restart_idles_the_sdmmc_dma.patch").read_text(encoding="utf-8")
     lines = []
-    for hunk in text.split("\n@@ ")[1:]:
-        head, *body = hunk.split("\n")
-        start = int(head.split()[0].lstrip("-").split(",")[0])
-        lines += ["// filler"] * (start - 1 - len(lines))
-        lines += [b[1:] for b in body if b[:1] in (" ", "-")]
+    for name in ("p4_restart_idles_the_sdmmc_dma", "p4_restart_after_the_cache_sync"):
+        text = (ROOT / "patches" / (name + ".patch")).read_text(encoding="utf-8")
+        for hunk in text.split("\n@@ ")[1:]:
+            head, *body = hunk.split("\n")
+            start = int(head.split()[0].lstrip("-").split(",")[0])
+            if start > len(lines):              # the second one's include is by the first's
+                lines += ["// filler"] * (start - 1 - len(lines))
+                lines += [b[1:] for b in body if b[:1] in (" ", "-")]
     f = idf / RESTART_C
     f.parent.mkdir(parents=True)
     f.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -3276,6 +3278,21 @@ def test_the_p4_restart_patch_idles_the_sdmmc_before_any_reset_and_is_idempotent
     r = sh("moybyte_patch_p4_restart_system", IDF_DIR=str(tmp_path), REPO_ROOT=str(ROOT))
     assert r.returncode == 0 and r.stdout.strip() == ""
     assert f.read_text(encoding="utf-8") == src
+
+
+def test_a_p4_restart_resets_the_other_core_outside_a_cache_sync(tmp_path):
+    """A core reset inside a cache sync leaves the cache's registers answering
+    the restarting core with a bus error, a panic in the middle of the
+    restart: the core stands still first, then the sync is let finish."""
+    f = _stock_restart_file(tmp_path)
+    r = sh("moybyte_patch_p4_restart_system", IDF_DIR=str(tmp_path), REPO_ROOT=str(ROOT))
+    assert r.returncode == 0, r.stdout + r.stderr
+    src = f.read_text(encoding="utf-8")
+    still, done = src.index("esp_cpu_stall(other_core_id)"), src.index("REG_GET_BIT(CACHE_SYNC_CTRL_REG, CACHE_SYNC_DONE)")
+    assert still < done < src.index("esp_cpu_reset(other_core_id)") < src.rindex("esp_cpu_stall(other_core_id)")
+    assert '#include "soc/cache_reg.h"' in src
+    r = sh("moybyte_patch_p4_restart_system", IDF_DIR=str(tmp_path), REPO_ROOT=str(ROOT))
+    assert r.returncode == 0 and r.stdout.strip() == "" and f.read_text(encoding="utf-8") == src
 
 
 def test_the_p4_boot_check_resets_the_chip_once_for_an_axi_deadlock():
@@ -3316,11 +3333,13 @@ _KEYED = (
     ("patch_gc_solo", lambda: _gc_stock_of("patch_gc_solo"), ("MARKER",)),
     ("patch_gc_empty_area", lambda: _gc_stock_of("patch_gc_empty_area"), ("MARKER",)),
     ("patch_gc_last_block", lambda: _gc_stock_of("patch_gc_last_block"), ("MARKER",)),
+    ("patch_uzlib_codes", lambda: _gc_stock_of("patch_uzlib_codes"), ("MARKER",)),
     ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
     ("patch_fatfs_names", lambda: _fatfs_names_stock(), ("MARKER",)),
     ("patch_fatfs_move", lambda: _gc_stock_of("patch_fatfs_move"), ("MARKER",)),
     ("patch_fatfs_loop", lambda: _gc_stock_of("patch_fatfs_loop"), ("MARKER",)),
     ("patch_listing_error", lambda: _gc_stock_of("patch_listing_error"), ("MARKER",)),
+    ("patch_no_native_emit", lambda: _gc_stock_of("patch_no_native_emit"), ("MARKER",)),
     ("patch_socket_wait", lambda: _gc_stock_of("patch_socket_wait"), ("MARKER",)),
 )
 

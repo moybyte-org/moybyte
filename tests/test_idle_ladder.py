@@ -114,3 +114,37 @@ def test_an_app_asks_whether_the_light_is_full(monkeypatch):
     for state in (0, 1, 2, 3):
         monkeypatch.setattr(L, "idle_state", lambda: state)
         assert moybyte.lit() == (state == 0)
+
+
+def test_a_page_that_waits_for_its_person_keeps_the_glass_lit(tmp_path):
+    """The sign-in's (runtime/system/signin.py): its beat counts as a touch,
+    and a screen the person put out stays out."""
+    from runtime import signin
+    ws = build_ws(tmp_path)
+    lad = _ladder(ws, blank=30)
+    L.idle(L.BLANK, 30)
+    L.register(lambda: None, lambda *a: None, lambda dt: 0)
+    now = [1000]
+
+    def pass_(s, waits):
+        now[0] += s * 1000
+        L.trace_clock(now[0])
+        if waits:
+            lad.stay()
+        L.step()
+        return L.idle_state()
+
+    assert [pass_(20, True) for _ in range(6)] == [0] * 6
+    assert pass_(20, False) == 0 and pass_(20, False) == L.BLANK
+    lad.wake()
+    assert pass_(1, True) == 0
+    L.power(False)
+    assert pass_(1, False) == L.BLANK and pass_(1, True) == L.BLANK
+    page = ws.signin
+    asked = []
+    ws.idle_ladder.stay = lambda: asked.append(page.step)
+    page.poll = lambda: False
+    ws.wm.goto("signin")
+    for page.step in ("look", "phone", "asking", "yes", "over"):
+        page._on_beat()
+    assert asked == ["look", "phone", "asking", "yes"]

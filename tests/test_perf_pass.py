@@ -1299,7 +1299,12 @@ def test_kmem_metrics_read_the_pool_and_none_without_one():
     assert got["kpool high"]["value"] == 200.0
     assert got["kpool misses"]["value"] == 3
     assert not any(pp.gated(m) for m in got.values())
+    assert got["kpool high less ring"]["value"] is None and pp.kpool_spare(got) is None
+    got = pp.kmem_metrics(((432 * 1024, 0, 480 * 1024, 400 * 1024), [], 8 << 20))
+    assert (got["kpool high"]["value"], got["kpool high less ring"]["value"]) == (432.0, 400.0)
+    assert pp.kpool_spare(got) == (400.0, 400.0)
     c3 = pp.kmem_metrics((None, None, 0))
+    assert pp.kpool_spare(c3) is None
     assert all(m["value"] is None for m in c3.values())
     assert all(m["value"] is None for m in pp.kmem_metrics(None).values())
 

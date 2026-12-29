@@ -319,14 +319,14 @@ def where(exc):
         else:
             import traceback
             traceback.print_exception(type(exc), exc, exc.__traceback__, file=out)
+        lines = [ln.strip() for ln in out.getvalue().splitlines()]
+        text = " | ".join(ln for ln in lines if ln.startswith("File "))
     except Exception:  # noqa: BLE001 -- a log line never stops an install
         return "?"
-    lines = [ln.strip() for ln in out.getvalue().splitlines()]
-    text = " | ".join(ln for ln in lines if ln.startswith("File "))
     try:
         import gc
         return "%s; %d bytes of heap free" % (text, gc.mem_free())
-    except (ImportError, AttributeError):
+    except Exception:  # noqa: BLE001 -- the same
         return text
 
 
@@ -2530,9 +2530,9 @@ class Install:
 
     def __init__(self, cart, p, net, root, session, accepted=(), chunk=None,
                  step_ms=None, archive="ram", supplied=None, keep=None, ask=None,
-                 read=None):
+                 read=None, vouch=None):
         self.cart = cart
-        self.ask = ask
+        self.ask, self.vouch = ask, vouch
         self.asking = None
         self.plan = p
         self.net = net
@@ -2873,6 +2873,7 @@ class Install:
             if _exists(self.target):
                 self._carry(rec.get(self.folder))
             rec[self.folder] = entry
+            self._vouch(entry)
             return record_text(rec)
         text = self.in_store(_prepare)
         self.keeping = True
@@ -2897,12 +2898,20 @@ class Install:
             self.t_all += _ticks_diff(_ticks_ms(), t)
             self._report_once()
 
+    def _vouch(self, entry):
+        """The scripts of a cart a signed index lists known to its sign-in
+        before they land (signin.vouch), those they replace still beside them:
+        a cut on either side of the rename signs nobody out."""
+        if self.vouch is not None:
+            self.vouch(self.stage, self.cart, entry["files"])
+
     def _land(self, entry):
         """The checked build onto the shelf, a store op a step: the kid's
         config carried from the copy it replaces, then its saves in the op
         that sets that copy aside (so the running cart's last save goes too), the
         build moved in by one rename, the record, then the old copy deleted
         an entry at a time (`recover` finishes what a cut leaves)."""
+        self._vouch(entry)
         old = _exists(self.target)
         aside = self.stage + ".old"
         if old:

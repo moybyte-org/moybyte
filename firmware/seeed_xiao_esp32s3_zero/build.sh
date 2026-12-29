@@ -92,6 +92,9 @@ moybyte_patch_stack_margin
 # A folder that will not read to its end raises: every board takes it
 # (tools/patch_listing_error.py).
 moybyte_patch_listing_error
+# No native emitter: no cart is compiled here
+# (tools/patch_no_native_emit.py).
+moybyte_patch_no_native_emit
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
@@ -162,6 +165,9 @@ moybyte_patch_gc_empty_area
 # A block grown in place to its area's end sent a collect past the area.
 # Every board takes it (tools/patch_gc_last_block.py).
 moybyte_patch_gc_last_block
+
+# Every board takes it (tools/patch_uzlib_codes.py).
+moybyte_patch_uzlib_codes
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram

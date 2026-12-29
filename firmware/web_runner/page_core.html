@@ -747,6 +747,7 @@ if(fsOn()&&x){r=x.call(d);if(r&&r.catch)r.catch(function(){});}return;}
 var rq=e.requestFullscreen||e.webkitRequestFullscreen;if(!rq)return;r=rq.call(e);
 if(r&&r.then)r.then(function(){cv.focus();},function(){askArm(a);});else cv.focus();}
 else if(a.do==="open")pickFile(".moy,.zip,.p8,.png,.mp3",pzImport,null);
+else if(a.do==="backup")pickFile(".zip",function(f){WORKER.postMessage({t:"backup",file:f});},null);
 else if(a.do==="pick")pickFile("",pkSend,pkCancel);
 else if(a.do==="link"&&/^https?:\/\//.test(a.url||"")){window.__moyLinked=a.url;window.open(a.url,"_blank","noopener");}}
 function pickFile(accept,got,none){PICK.accept=accept;PICK.value="";PICKED=[got,none];PICK.click();}

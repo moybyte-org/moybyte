@@ -17,8 +17,11 @@ def _ws(tmp_path, **kw):
 
 
 def _draw(ws, name, w=320, h=240, c=8):
-    moy_carts.save_file("drawings", name, moy_carts.encode_moyimg(w, h, bytes([c]) * (w * h)),
-                        ws.carts_root)
+    _save(ws, name, w, h, bytes([c]) * (w * h))
+
+
+def _save(ws, name, w, h, pix):
+    moy_carts.save_file("drawings", name, moy_carts.encode_moyimg(w, h, pix), ws.carts_root)
 
 
 def _frames(ws, n=3):
@@ -288,6 +291,104 @@ def test_a_settled_page_paints_nothing(tmp_path):
     for _ in range(10):
         drv.frame(_DT)
     assert ws.frame_state.frames_drawn == drawn, "an idle page painted"
+
+
+def _noise(seed):
+    """A 1024 x 600 drawing's indices that pack badly: the slowest to read."""
+    import random
+    rng = random.Random(seed)
+    return bytes(rng.randrange(64) for _ in range(1024 * 600))
+
+
+def _steps(app):
+    """The picture steps from here on: whether each landed one."""
+    pics, landed = app.engine.pics, []
+    step = pics.x.pics_step
+
+    def counted():
+        landed.append(step())
+        return landed[-1]
+    pics.x.pics_step = counted
+    return landed
+
+
+def test_a_large_drawings_picture_is_made_over_several_frames(tmp_path):
+    from device import device_canvas
+    from runtime.file_widgets import cover_indices
+    ws = _ws(tmp_path)
+    _draw(ws, "rocket")
+    app = _open(ws)
+    pix = _noise(1)
+    _save(ws, "noise", 1024, 600, pix)
+    app._refresh()
+    app.owe()
+    landed = _steps(app)
+    ws.frame(_DT)                           # the frame that draws its card owes it
+    ws.frame(_DT)                           # its first step
+    assert landed == [False] and app.view_owed, "a slice of it a frame"
+    _idle(ws)
+    n = landed.index(True) + 1
+    assert 8 < n < 60, n
+    assert app.engine.pics.stats["decoded"] == 2 and not app.view_owed
+    w, h, _bytes, first = _pic(app, "noise")
+    want = cover_indices(pix, 1024, 600, w, h)
+    assert first == device_canvas.PAL565_WIRE[want[0]]
+
+
+def test_a_drawing_written_while_its_picture_is_made_begins_again(tmp_path):
+    ws = _ws(tmp_path)
+    _save(ws, "noise", 1024, 600, _noise(1))
+    app = ws.app("myart")
+    assert ws.spine.open_app(app)
+    _frames(ws, 4)
+    assert app.view_owed, "its picture is under way"
+    _draw(ws, "noise", c=4)
+    app.engine.pics.forget_store("drawings/noise")
+    _idle(ws)
+    assert _pic(app, "noise")[3] == _ink(4)
+    assert app.engine.pics.stats["decoded"] == 1
+
+
+def test_a_fill_makes_the_cards_rows_again_only_where_the_drawings_moved(tmp_path):
+    ws = _ws(tmp_path)
+    _draw(ws, "rocket")
+    app = _open(ws)
+    rows = app.shown["art"]
+    app.owe()
+    _frames(ws)
+    assert app.shown["art"] is rows
+    _draw(ws, "garden")
+    app._refresh()
+    _frames(ws)
+    assert [r["label"] for r in app.shown["art"]] == ["New drawing", "Garden", "Rocket"]
+
+
+def test_only_the_drawings_the_page_pictures_are_read(tmp_path, monkeypatch):
+    """A page of many drawings reads those its cards in view show and no
+    others, and opened again beside Paint reads those again alone."""
+    ws = _ws(tmp_path)
+    for i in range(60):
+        _draw(ws, "pic%02d" % i, w=32, h=24)
+    app = ws.app("myart")
+    read = []
+    load = app._files.load
+
+    def loaded(kind, name):
+        read.append(name)
+        return load(kind, name)
+    monkeypatch.setattr(app._files, "load", loaded, raising=False)
+    assert ws.spine.open_app(app)
+    _frames(ws)
+    _idle(ws, 80)
+    pictured = set(app.engine.pics.read)
+    assert len(pictured) == app.engine.pics.stats["decoded"] < 20
+    assert {"drawings/" + n for n in read} <= pictured | {"drawings/" + app.drawings[0]}
+    del read[:]
+    app.open()
+    _frames(ws)
+    _idle(ws, 80)
+    assert not app.idle_owed
+    assert {"drawings/" + n for n in read} <= pictured | {"drawings/" + app.drawings[0]}
 
 
 def test_a_drawing_written_meanwhile_is_made_again_on_an_idle_frame(tmp_path):

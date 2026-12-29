@@ -1126,7 +1126,7 @@ for i in range(st.DEPTH - st.depth()):
 say("deep", st.depth(), tried(st.goto, "more"), st.goto("desk"), st.depth())
 
 written = []
-s = sp.Settings(lambda text: written.append(str(text, "utf-8")))
+s = sp.Settings(lambda: written.append(s.dump()))
 say("load", s.load('{"theme": "outline", "fs": 2, "favorites": ["/a.moy"]}'),
     sorted(s.keys()), s.dirty())
 s.set("fs", 3)
@@ -1145,7 +1145,7 @@ r.delete("a")
 r.set("a", None)
 say("dump", r.dump(), r.dirty(), r.flush())
 lands = []
-w = sp.Settings(lambda text: lands.append(str(text, "utf-8")) or len(lands) > 1)
+w = sp.Settings(lambda: lands.append(w.dump()) or len(lands) > 1)
 w.set("a", 1)
 say("failed", w.dirty(), len(lands), w.flush(), w.dirty(), len(lands), w.flush())
 w.set("b", 2, False)
@@ -1156,7 +1156,7 @@ say("refused", tried(s.set_text, "fs", "nope"), tried(s.set_text, "fs", 3),
     tried(s.set, "", 1), tried(s.text, 4))
 
 saves = []
-store = sp.Settings(lambda text: saves.append(1))
+store = sp.Settings(lambda: saves.append(1))
 g = CrashGuard(store)
 say("arm", g.arm("files"), g.strikes("files"), g.last_open(), len(saves))
 g.frame()
@@ -1655,7 +1655,7 @@ frame 5 0 inputs pt=10,20,0,0 pointer present hi hp landed frame:100 tail:drew f
 frame 6 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=44 up 3/0/0/0/0/0 idle 0
 frame 7 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=43 up 3/0/0/0/0/0 idle 0
 frame 8 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 0
-frame 9 0 inputs light=48 say[Moybyte_power_save:_dim_(idle_1s)] pointer present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=5/5_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=10_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=45.6_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 1
+frame 9 0 inputs light=48 say[Moybyte_power_save:_dim_(idle_1s)] pointer present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=5/5_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=10_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=45.6_other=0.0_max=0_slow=0] feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 10 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 11 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 12 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
@@ -1664,7 +1664,7 @@ frame 14 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42
 frame 15 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
 frame 16 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
 frame 17 0 inputs light=0 say[Moybyte_power_save:_blank_(idle_3s)] radio=rest pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 3
-frame 18 0 inputs light=255 repaint radio=awake pointer:swallow present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=4/4_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=9_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=42.0_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 0
+frame 18 0 inputs light=255 repaint radio=awake pointer:swallow present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=4/4_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=9_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=42.0_other=0.0_max=0_slow=0] feed sleep=42 up 3/0/0/0/0/0 idle 0
 frame 19 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 0
 meters inputs:20:0 dev:20:0 idle:20:0 pointer:20:0 present:20:0 frame:20:0 backlight:20:0 pump_tail:20:0 tail:20:None pace:20:0 account:20:0
 upcalls 61/0/0/0/0/0
@@ -2354,6 +2354,7 @@ def roles_trace(ws):
     ws.look.tick(0)
     say("selected", w.current(), ws.look.theme_name)
     w.preview(cv, (0, 0, 32, 24), 0)
+    w.backdrop(cv, 32, 24)
     say("copy", _n(w.load_copy()), _n(w.save_copy(px)),
         _n(f.decode_image(w.load_copy()[0])))
 
@@ -2434,6 +2435,7 @@ def roles_trace(ws):
     say("pointer back", repr(ch["pointer"]), ch["pointer_large"])
     say("edit file", t.edit_file())
     say("theme names", t.names()[0] == "moy")
+    say("theme home", '"colors":{"surface":"#' in t.home())
     say("name", t.name_check("moy"), t.name_custom("traced"), t.name(),
         t.choices()["store"])
 
@@ -2639,6 +2641,7 @@ pointer luna True luna
 pointer back '' False
 edit file True
 theme names True
+theme home True
 name seed None traced True
 uncalled -
 """

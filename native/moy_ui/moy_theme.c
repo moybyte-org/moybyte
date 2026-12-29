@@ -13,8 +13,8 @@
 #include "moy_kmem.h"
 
 #define THEME_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM)
-// The scratch packages and the install's slot, kept from their first use,
-// often while a VM runs: the region (moy_kmem.h).
+// The chain's scratch package and the install's slot, kept from their first
+// use, often while a VM runs: the region (moy_kmem.h).
 #define THEME_LASTING(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM)
 
 #define JSON_DEPTH 8          // the deepest nesting the reader follows
@@ -956,7 +956,7 @@ static int bd_shape_ok(bd_shape_t *b) {
         return 0;
     }
     int want = moy_theme_bd_at[b->kind], n = b->s.n_at;
-    if (want < 0 ? b->pts != 1 || n < 2 * MOY_THEME_BD_POINTS_MIN || n > 2 * MOY_THEME_BD_POINTS
+    if (want < 0 ? b->pts != 1 || n < 2 * -want || n > 2 * MOY_THEME_BD_POINTS
                  : n != want || (n && b->pts != 0)) {
         return 0;
     }
@@ -2121,13 +2121,13 @@ int moy_theme_parse(const uint8_t *src, size_t n, moy_theme_pkg_t *out) {
 // -- the seeds and the one installed package ------------------------------------
 
 static moy_theme_pkg_t *s_slot;     // an install's, freed at its uninstall
-static moy_theme_pkg_t *s_scratch[3];   // a chain's walk, an install's parse, its undo
+static moy_theme_pkg_t *s_scratch;  // a chain's walk
 
-static moy_theme_pkg_t *scratch(int i) {
-    if (s_scratch[i] == NULL) {
-        s_scratch[i] = THEME_LASTING(sizeof(moy_theme_pkg_t));
+static moy_theme_pkg_t *scratch(void) {
+    if (s_scratch == NULL) {
+        s_scratch = THEME_LASTING(sizeof(moy_theme_pkg_t));
     }
-    return s_scratch[i];
+    return s_scratch;
 }
 static int s_have;
 static const moy_theme_pkg_t *s_probe;  // a package resolved from its bytes, between probe and probe_end
@@ -2209,7 +2209,7 @@ typedef void (*apply_fn)(const moy_theme_pkg_t *pkg, void *ctx);
 
 static int chain_walk(const char *name, size_t n, apply_fn apply, void *ctx, int implicit) {
     char seen[MOY_THEME_DEPTH + 1][MOY_THEME_NAME_MAX + 1];
-    moy_theme_pkg_t *walk = scratch(0);
+    moy_theme_pkg_t *walk = scratch();
     if (walk == NULL) {
         return MOY_THEME_NOMEM;
     }
@@ -2659,11 +2659,16 @@ int moy_theme_layout(const char *name, size_t n, moy_theme_layout_t *out) {
     return rc;
 }
 
-int moy_theme_install(const uint8_t *src, size_t n, uint8_t *notes) {
-    moy_theme_pkg_t *parsed = scratch(1), *undo = scratch(2);
-    if (parsed == NULL || undo == NULL) {
-        return MOY_THEME_NOMEM;
+static void trade(moy_theme_pkg_t *a, moy_theme_pkg_t *b) {
+    uint8_t *p = (uint8_t *)a, *q = (uint8_t *)b;
+    for (size_t i = 0; i < sizeof(*a); i++) {
+        uint8_t t = p[i];
+        p[i] = q[i];
+        q[i] = t;
     }
+}
+
+static int install(const uint8_t *src, size_t n, uint8_t *notes, moy_theme_pkg_t *parsed) {
     int rc = moy_theme_parse(src, n, parsed);
     if (notes != NULL) {
         *notes = parsed->notes;
@@ -2681,16 +2686,28 @@ int moy_theme_install(const uint8_t *src, size_t n, uint8_t *notes) {
         }
     }
     int had = s_have;
-    memcpy(undo, s_slot, sizeof(*undo));
-    memcpy(s_slot, parsed, sizeof(*parsed));
+    trade(s_slot, parsed);              // `parsed` holds what was installed
     s_have = 1;
     int32_t row[MOY_THEME_ROLES];
-    if (resolve_row(parsed->name, strlen(parsed->name), MOY_THEME_DARK, row) != MOY_THEME_OK) {
-        memcpy(s_slot, undo, sizeof(*undo));
+    rc = resolve_row(s_slot->name, strlen(s_slot->name), MOY_THEME_DARK, row);
+    if (rc != MOY_THEME_OK) {
+        trade(s_slot, parsed);
         s_have = had;
-        return MOY_THEME_CHAIN;
     }
-    return MOY_THEME_OK;
+    return rc == MOY_THEME_OK || rc == MOY_THEME_NOMEM ? rc : MOY_THEME_CHAIN;
+}
+
+// Its scratch is the call's own. With no memory for it, or for the slot,
+// nothing has changed: what was installed stays.
+int moy_theme_install(const uint8_t *src, size_t n, uint8_t *notes) {
+    moy_theme_pkg_t *parsed = moy_kalloc(sizeof(*parsed), MOY_LIFE_BRIEF,
+                                         MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (parsed == NULL) {
+        return MOY_THEME_NOMEM;
+    }
+    int rc = install(src, n, notes, parsed);
+    moy_kfree(parsed);
+    return rc;
 }
 
 int moy_theme_probe(const uint8_t *src, size_t n, moy_theme_pkg_t *buf, uint8_t *notes) {
@@ -3903,49 +3920,63 @@ static void put_layout(moy_sb_t *w, const moy_theme_layout_t *lay) {
     moy_sb_put(w, "}", 1);
 }
 
-// The source's own wallpaper keys (§4.9), each value minified.
-static void put_wallpaper_keys(moy_sb_t *w, const uint8_t *src, size_t n) {
-    static const char *const keys[] = {"wallpapers", "images"};
+// The top-level value of `key` in theme.json `src`, its bytes as they stand; 0 where there is none.
+static size_t raw_value(const uint8_t *src, size_t n, const char *key, const uint8_t **v) {
     rd_t r = {src, src + n, 1, 0};
     if (!eat(&r, '{') || eat(&r, '}')) {
-        return;
+        return 0;
     }
     for (;;) {
-        char key[16];
+        char k[16];
         int over;
         int32_t iv;
-        if (str(&r, key, sizeof(key), &over) < 0 || !eat(&r, ':')) {
-            return;
+        if (str(&r, k, sizeof(k), &over) < 0 || !eat(&r, ':')) {
+            return 0;
         }
         peek(&r);
-        const uint8_t *v0 = r.p;
+        *v = r.p;
         if (value(&r, &iv) < 0) {
-            return;
+            return 0;
         }
-        for (size_t k = 0; !over && k < sizeof(keys) / sizeof(keys[0]); k++) {
-            if (strcmp(key, keys[k]) != 0) {
-                continue;
-            }
-            moy_sb_put(w, ",", 1);
-            put_key(w, keys[k]);
-            int in = 0, esc = 0;
-            for (const uint8_t *p = v0; p < r.p; p++) {
-                char ch = (char)*p;
-                if (!in && (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r')) {
-                    continue;
-                }
-                moy_sb_put(w, &ch, 1);
-                if (esc) {
-                    esc = 0;
-                } else if (in && ch == '\\') {
-                    esc = 1;
-                } else if (ch == '"') {
-                    in = !in;
-                }
-            }
+        if (!over && strcmp(k, key) == 0) {
+            return (size_t)(r.p - *v);
         }
         if (!eat(&r, ',')) {
-            return;
+            return 0;
+        }
+    }
+}
+
+size_t moy_theme_home_json(const uint8_t *src, size_t n, const uint8_t **v) {
+    size_t len = n > MOY_THEME_BYTES ? 0 : raw_value(src, n, "home", v);
+    return len > 0 && **v == '{' ? len : 0;
+}
+
+// The keys of a theme.json the loader does not read and `custom` keeps (§4.9), each value minified.
+static void put_kept_keys(moy_sb_t *w, const uint8_t *src, size_t n) {
+    static const char *const keys[] = {"wallpapers", "images", "home"};
+    for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+        const uint8_t *v;
+        size_t len = raw_value(src, n, keys[k], &v);
+        if (len == 0) {
+            continue;
+        }
+        moy_sb_put(w, ",", 1);
+        put_key(w, keys[k]);
+        int in = 0, esc = 0;
+        for (const uint8_t *p = v; p < v + len; p++) {
+            char ch = (char)*p;
+            if (!in && (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r')) {
+                continue;
+            }
+            moy_sb_put(w, &ch, 1);
+            if (esc) {
+                esc = 0;
+            } else if (in && ch == '\\') {
+                esc = 1;
+            } else if (ch == '"') {
+                in = !in;
+            }
         }
     }
 }
@@ -4447,7 +4478,7 @@ static void put_custom(moy_sb_t *w, const moy_theme_pkg_t *f, const int32_t rows
     put_parts(w, f, 0);
     put_parts(w, f, 1);
     put_layout(w, &f->layout);
-    put_wallpaper_keys(w, src, n);
+    put_kept_keys(w, src, n);
     moy_sb_put(w, "}", 1);
 }
 

@@ -149,7 +149,7 @@ def sound_wave(s):
 
 def _pill(cv, th, x, y, w, h, word, ink, u, fill=None):
     """A rounded tag with its ring and word in `ink`."""
-    cv.rrect(x, y, w, h, h // 2, fill, ring=ink)
+    cv.rrect(x, y, w, h, _ui_draw.corner(h // 2), fill, ring=ink)
     _ui_draw.label(cv, (x, y, w, h), word, ink, _ui_draw.ALIGN_CENTER)
 
 
@@ -314,7 +314,7 @@ class MusicView:
             d = min(18 * u, lane_h - 4 * u) if compact else 18 * u
             bx = x + (4 if compact else 6) * u
             by = ly + (lane_h - d) // 2
-            cv.rrect(bx, by, d, d, d // 2, ci)
+            cv.rrect(bx, by, d, d, _ui_draw.corner(d // 2), ci)
             lab(cv, (bx, by, d, d), str(c + 1), th["panel"], _ui_draw.ALIGN_CENTER)
             if c == LANES - 1 and not compact:
                 self.gd("game", (x + 27 * u, by, 20 * u, 18 * u), ink_dim, cv)
@@ -329,8 +329,8 @@ class MusicView:
                            on=c == me.lane and r in sel, linked=sid >= 0 and me.lane_sound(r, c) == sid,
                            dim=dim, flash=flash >= 0 and me.lane_sound(r, c) == flash)
                 if drop is not None and drop[0] == r and drop[1] == c:
-                    cv.rrect(rx - 3 * u, ly - u, rw + 2 * u, lane_h + 2 * u, 6 * u, None, ring=th["value"])
-                    cv.rrect(rx - 2 * u, ly, rw, lane_h, 5 * u, None, ring=th["value"])
+                    cv.rrect(rx - 3 * u, ly - u, rw + 2 * u, lane_h + 2 * u, _ui_draw.corner(6 * u), None, ring=th["value"])
+                    cv.rrect(rx - 2 * u, ly, rw, lane_h, _ui_draw.corner(5 * u), None, ring=th["value"])
         if not last:
             return
         # the row a press adds: a dashed column across the lanes
@@ -358,10 +358,10 @@ class MusicView:
         slot its lane's ground."""
         x, y, w, h = rect
         if sid < 0 or sid >= len(me.bank.sfx):
-            cv.rrect(x, y, w, h, 4 * u, None, ring=th["value"] if on else th["border"])
+            cv.rrect(x, y, w, h, _ui_draw.corner(4 * u), None, ring=th["value"] if on else th["border"])
             return
         ci = lane_ink(th, c)
-        cv.rrect(x, y, w, h, 4 * u, th["selection"] if on else th.get("surface_alt", th["panel"]),
+        cv.rrect(x, y, w, h, _ui_draw.corner(4 * u), th["selection"] if on else th.get("surface_alt", th["panel"]),
                  ring=ci if (on or linked) else th["border"])
         s = me.bank.sfx[sid]
         if getattr(s, "clip", None) is not None:
@@ -372,7 +372,7 @@ class MusicView:
         if dim:
             cv.shadow(x + 1, y + 1, w - 2, h - 2, 4 * u, th["surface"], 150, 0)
         if flash:
-            cv.rrect(x - 3 * u, y - 3 * u, w + 6 * u, h + 6 * u, 6 * u, None, ring=th["ink"])
+            cv.rrect(x - 3 * u, y - 3 * u, w + 6 * u, h + 6 * u, _ui_draw.corner(6 * u), None, ring=th["ink"])
 
     # -- the handheld's sounds as chips -------------------------------------------------
 
@@ -464,7 +464,7 @@ class MusicView:
             tag = "No channel at rows %s" % ranges(out)
             pw = tw(tag, fs) + 40 * u
             dg = th.get("danger", th["value"])
-            cv.rrect(hx, by + 2 * u, pw, bh - 4 * u, (bh - 4 * u) // 2, None, ring=dg)
+            cv.rrect(hx, by + 2 * u, pw, bh - 4 * u, _ui_draw.corner((bh - 4 * u) // 2), None, ring=dg)
             self.gd("warn", (hx + 6 * u, by + 2 * u, 20 * u, bh - 4 * u), dg, cv)
             lab(cv, (hx + 26 * u, by + 2 * u, pw - 30 * u, bh - 4 * u), tag, dg, _ui_draw.ALIGN_CENTER)
         else:
@@ -500,7 +500,7 @@ class MusicView:
         wv = sound_wave(s)
         w = 104 * u
         x = right - 8 * u - w
-        cv.rrect(x, by, w, bh, 5 * u, th.get("surface_alt", th["panel"]), ring=th["border"])
+        cv.rrect(x, by, w, bh, _ui_draw.corner(5 * u), th.get("surface_alt", th["panel"]), ring=th["border"])
         lab = _ui_draw.label
         if wv >= 0:
             wave_glyph(cv, wv, x + 4 * u, by, 18 * u, bh, th["ink"], u)
@@ -558,19 +558,19 @@ class MusicView:
             _ui_font.print_font(was)
             cx += 34 * u
             r = (cx, by, 52 * u, bh)
-            cv.rrect(r[0], r[1], r[2], r[3], 5 * u, alt, ring=th["value"] if focus == "wave" else th["border"])
+            cv.rrect(r[0], r[1], r[2], r[3], _ui_draw.corner(5 * u), alt, ring=th["value"] if focus == "wave" else th["border"])
             wave_glyph(cv, wv, cx + 2 * u, by, 18 * u, bh, th["ink"], u)
             lab(cv, (cx + 20 * u, by, 30 * u, bh), WAVE_SHORT[wv], th["ink"], _ui_draw.ALIGN_CENTER)
             self._hit("step", r[0], r[1], r[2], r[3], "wave+")
             cx += 56 * u
             if focus == "vol":
-                cv.rrect(cx - 2 * u, by, 44 * u, bh, 5 * u, None, ring=th["value"])
+                cv.rrect(cx - 2 * u, by, 44 * u, bh, _ui_draw.corner(5 * u), None, ring=th["value"])
             lab(cv, (cx, y, 28 * u, h), "Vol", th["ink_dim"])
             lab(cv, (cx + 28 * u, y, 12 * u, h), str(v), th["ink"])
             self._hit("step", cx, by, 42 * u, bh, "vol+")
             cx += 42 * u
             fw = _ui_draw.TAP_CTL if tap else 24 * u
-            cv.rrect(cx, by, fw, bh, 5 * u, alt, ring=th["value"] if focus == "fx" else th["border"])
+            cv.rrect(cx, by, fw, bh, _ui_draw.corner(5 * u), alt, ring=th["value"] if focus == "fx" else th["border"])
             fx_glyph(cv, f, cx, by, fw, bh, th["ink"], u)
             self._hit("step", cx, by, fw, bh, "fx_menu")
             cx += fw + 6 * u
@@ -582,7 +582,7 @@ class MusicView:
             cx += 46 * u
         for k in range(8):
             on = k == wv
-            cv.rrect(cx + k * cs, by, bh, bh, 6 * u, sel if on else alt,
+            cv.rrect(cx + k * cs, by, bh, bh, _ui_draw.corner(6 * u), sel if on else alt,
                      ring=th["value"] if on else th["border"])
             wave_glyph(cv, k, cx + k * cs, by, bh, bh, sel_ink if on else th["ink"], u)
             self._hit("step", cx + k * cs, by, bh, bh, "wave", k)
@@ -612,7 +612,7 @@ class MusicView:
     def _menu_cell(self, cv, th, x, y, w, h, u, word, verb, glyph):
         """A cell that offers a menu at itself: its glyph (`glyph(x)`) and
         its word, a mark that it opens. Where it ends."""
-        cv.rrect(x, y, w, h, 6 * u, th.get("surface_alt", th["panel"]), ring=th["border"])
+        cv.rrect(x, y, w, h, _ui_draw.corner(6 * u), th.get("surface_alt", th["panel"]), ring=th["border"])
         tx = x + 8 * u
         if glyph is not None:
             glyph(x)

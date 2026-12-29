@@ -122,6 +122,41 @@ def test_the_logic_reads_the_same_rnd_and_time_however_many_draws_the_board_make
     assert a.get_global("clock") == b.get_global("clock") == 30 / 60
 
 
+def test_the_survivors_crowd_is_the_same_at_every_pace(tmp_path):
+    """Bunny Survivor's `_draw` moves its logic (the start screen's end, what
+    ages), so its crowd was 60 to 110 strong by the board's draws per tick.
+    With its steps the actors are the same at one draw a tick and at one in
+    three. Skips where this machine's corpus lacks the cart."""
+    _need_lua()
+    from ws_helpers import build_ws
+    entry = next(e for e in p8_bench.BENCH if e["lid"] == "bunnysurvivor-9")
+    if p8_bench.source(entry["lid"]) is None:
+        pytest.skip("the corpus lacks the cart")
+
+    def crowd(name, ticks):
+        ws = build_ws(tmp_path / name)
+        out = Path(ws.carts_root) / p8_bench.folder(entry["lid"])
+        p8_bench.build(entry, str(out))
+        ws.launcher.items.append(moy_carts.load(str(out)))
+        ws.launcher.sel = len(ws.launcher.items) - 1
+        ws.open()
+        lua = ws.run.player.lua
+        lua.exec("function seen() n, at = #bugs, playerx + playery "
+                 "for e in all(bugs) do at = at + e.pos.x * 3 + e.pos.y end end")
+        rows = []
+        for tick in range(1, 1201):
+            assert lua.call("_update", "[0.0167]") is None
+            if tick % ticks == 0:
+                assert lua.call("_draw", "[]") is None
+            if tick % 60 == 0:
+                lua.call("seen", "[]")
+                rows.append((tick, lua.get_global("n"), lua.get_global("at")))
+        return rows
+    a = crowd("a", 1)
+    assert a == crowd("b", 3)
+    assert {n for tick, n, _ in a if tick > entry["play"]} == {64}
+
+
 def test_a_cart_the_corpus_lacks_is_absent(tmp_path, monkeypatch):
     """No corpus, or no such cart in it: the cart's metrics are None and
     gate nothing, the condition names it, and no board is asked anything."""
@@ -158,6 +193,9 @@ def test_a_bench_with_nothing_to_measure_skips(tmp_path, monkeypatch):
 def test_the_bench_is_one_table_of_known_buttons():
     lids = [e["lid"] for e in p8_bench.BENCH]
     assert len(set(lids)) == len(lids)
+    # a changed scenario is another metric, never a move of the old one's
+    assert p8_bench.label("mossmoss-17") == "p8 mossmoss-17"
+    assert p8_bench.label("bunnysurvivor-9") == "p8 bunnysurvivor-9 scene 2"
     for e in p8_bench.BENCH:
         assert e["why"] and e["play"] > 0
         for b, start, n, every in e["hold"]:

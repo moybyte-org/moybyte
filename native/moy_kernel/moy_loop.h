@@ -231,6 +231,8 @@ int moy_loop_run(void);
 // CONSOLE); a kernel service's Python half (counted SERVICE).
 // A frame whose work ran this long is a HITCH line (under PERF DIAG).
 #define MOY_LOOP_HITCH_MS 80u
+// A frame whose work ran past 30 fps's share: LOOP's `slow`.
+#define MOY_LOOP_SLOW_MS 33u
 // The HITCH and LOOP lines said since the last call, into `hitch` and `loop`
 // (each `cap` bytes): bit 1 a HITCH, bit 2 a LOOP. For a board that keeps a
 // ring of its diag lines beside serial.

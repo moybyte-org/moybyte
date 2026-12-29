@@ -49,14 +49,10 @@ def sp(request):
     return BINDINGS[request.param]
 
 
-def _into(texts):
-    """A save hook that keeps each text it is handed: the dump, a read-only
-    memoryview over a copy the flush owns (on the boards' VM it reads b""
-    once the hook returns), so the hook decodes it while it runs."""
-    def save(text):
-        assert isinstance(text, memoryview)
-        texts.append(str(text, "utf-8"))
-    return save
+def _into(texts, make):
+    """The rows `make(save)` gives, `save` keeping each text it writes."""
+    rows = make(lambda: texts.append(rows.dump()))
+    return rows
 
 
 # -- handle tables ----------------------------------------------------------
@@ -329,18 +325,18 @@ def test_the_kernels_settings_rows_outlive_their_views(sp):
     them, any other start empties them, and each view writes through its own
     hook."""
     files = []
-    rows = sp.kernel_settings(_into(files), True)
+    rows = _into(files, lambda save: sp.kernel_settings(save, True))
     rows.set("theme", "forest")
     assert files == ['{"theme": "forest"}']
     del rows
     import gc
     gc.collect()
     later = []
-    rows = sp.kernel_settings(_into(later), False)
+    rows = _into(later, lambda save: sp.kernel_settings(save, False))
     assert rows.get("theme") == "forest" and not rows.dirty()
     rows.set("font", 2)
     assert later == ['{"theme": "forest", "font": 2}'] and len(files) == 1
-    rows = sp.kernel_settings(_into(later), True)
+    rows = _into(later, lambda save: sp.kernel_settings(save, True))
     assert rows.keys() == [] and rows.dump() == "{}"
 
 
@@ -401,7 +397,7 @@ def test_a_row_is_decoded_afresh_so_a_caller_cannot_change_it(sp):
 
 def test_a_write_marks_the_store_dirty_and_persists_it(sp):
     wrote = []
-    s = sp.Settings(_into(wrote))
+    s = _into(wrote, sp.Settings)
     assert not s.dirty() and s.flush() is True and wrote == []
     s.set("fs", 3)
     assert wrote == ['{"fs": 3}'] and not s.dirty()
@@ -420,7 +416,7 @@ def test_a_write_marks_the_store_dirty_and_persists_it(sp):
 def test_the_generation_counts_every_change_clean_or_not(sp):
     """`gen` moves on each set, delete and load and on nothing else, a write
     landing or not: a reader keyed on the rows compares it, not their text."""
-    s = sp.Settings(lambda text: None)
+    s = sp.Settings(lambda: None)
     g0 = s.gen()
     s.get("a")
     s.text("a")
@@ -440,8 +436,8 @@ def test_a_failed_write_leaves_the_store_dirty_until_one_lands(sp):
     landed = [False]
     wrote = []
 
-    def save(text):
-        wrote.append(str(text, "utf-8"))
+    def save():
+        wrote.append(s.dump())
         return landed[0]
 
     s = sp.Settings(save)
@@ -460,7 +456,7 @@ def test_a_failed_write_leaves_the_store_dirty_until_one_lands(sp):
 
 def test_persist_false_defers_the_write_to_the_next_one(sp):
     wrote = []
-    s = sp.Settings(_into(wrote))
+    s = _into(wrote, sp.Settings)
     s.set("a", 1, persist=False)
     s.set_text("b", "2", False)
     assert wrote == [] and s.dirty()
@@ -472,7 +468,7 @@ def test_persist_false_defers_the_write_to_the_next_one(sp):
 
 
 def test_a_load_or_an_adopt_is_the_file_so_the_store_is_clean(sp):
-    s = sp.Settings(lambda text: True)
+    s = sp.Settings(lambda: True)
     s.set("a", 1, False)
     assert s.dirty()
     s.load('{"b": 2}')
@@ -497,7 +493,7 @@ GOLDEN = ('{"theme": "outline", "theme_variant": "dark", "font_scale": 2, '
 
 def test_the_file_is_the_bytes_json_dumps_writes(sp):
     wrote = []
-    s = sp.Settings(_into(wrote))
+    s = _into(wrote, sp.Settings)
     s.load(GOLDEN)
     assert s.dump() == GOLDEN                       # read and written back unchanged
     s.set("theme", "outline")                       # the same value: the same file
@@ -657,28 +653,27 @@ def test_a_file_view_is_the_file_in_the_c_sides_memory(sp):
 
 
 def test_a_write_takes_no_run_of_the_files_length_from_the_python_heap(sp):
-    """A save hook that writes file_view() copies no text into the Python
-    heap, the dump it is handed included (both are views over the C side's
-    memory): on a board a write is the whole file, and a heap that cannot grow
+    """A write makes no copy of the file in the Python heap or beside it: the
+    hook is handed nothing and writes file_view(), a view over the C side's
+    memory. On a board a write is the whole file, and a heap that cannot grow
     (a run holding PSRAM at the split reserve) may hold no free run that long.
-    A dump a hook returned from reads b""; the rows' view is one object, which
-    each file_view() points at the text again, so a save late in a boot makes
-    no block that lasts. Measured on the VM, the one with a heap to count; a
-    host has no gc.mem_alloc."""
+    The rows' view is one object, which each file_view() points at the text
+    again, so a save late in a boot makes no block that lasts. Measured on the
+    VM, the one with a heap to count; a host has no gc.mem_alloc."""
     import gc
     if not hasattr(gc, "mem_alloc"):
         return
     seen = []
-    rows = sp.Settings(lambda dump: seen.append((dump, len(dump), rows.file_view())))
+    rows = sp.Settings(lambda: seen.append(rows.file_view()))
     for i in range(40):
         rows.set_text("k%02d" % i, '"' + "x" * 1000 + '"', False)
     gc.collect()
     before = gc.mem_alloc()
     assert rows.flush() is True
     grew = gc.mem_alloc() - before
-    dump, n, view = seen[0]
-    assert n > 40000 and len(view) > 40000 and grew < 2000, (n, len(view), grew)
-    assert len(dump) == 0                       # the hook returned
+    view = seen[0]
+    n = len(view)
+    assert n > 40000 and grew < 2000, (n, grew)
     rows.set_text("k00", '"y"', False)
     assert rows.file_view() is view and len(view) < n   # the one view, read again
 

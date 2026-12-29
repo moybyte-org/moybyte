@@ -118,7 +118,7 @@ def test_a_saved_choice_wins_over_the_scheme(tmp_path, base):
         {"click": [16, 14]}, {"wait": 600},
         {"click": [77, 134]}, _until("s.stack.includes('settings')"),
         {"click": [443, 193]}, _until("s.stack.includes('appearance')"),
-        {"click": [923, 330]}, {"wait": 6000}])
+        {"click": [923, 511]}, {"wait": 6000}])
     assert got["variant"] == "light", "the Day pick did not take"
     again, out = _load(tmp_path, base, profile, "", "dark", "after_pick")
     assert again["variant"] == "light", \

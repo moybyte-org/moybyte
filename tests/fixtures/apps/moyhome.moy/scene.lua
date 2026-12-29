@@ -1,22 +1,31 @@
--- A look's scene: a picture of shapes by the time and the weather.
+-- The theme's scene: a picture of shapes by the time and the weather.
 --
---   Scene(look) -> scene, or nil for a look without one
---     look   a look file's table, its "scene" the layers (looks/window.json)
+--   Scene(look) -> scene, or nil for a theme whose page has none
+--     look   what theme.home() says: `scene` the theme's own (docs/theme_and_shell_2026-11.md §2),
+--            and where it says nothing of a home at all, a plain one of its `colors`
 --   scene:at(w, h, hour, sky, dark, clear, whole) -> a drawing's bytes for ui.pictures.put, and
 --     its step: a function that moves one thing in it and answers the bytes then, or nil where
 --     nothing moved; nil itself for a sky that stands still
 --     hour   0 to 24, the fraction its minutes; sky a weather's word, or nil
---     dark   the look's night colours, whose words are pale
+--     dark   the theme's night colours, whose words are pale
 --     whole  the height of a sheet the scene is the head of, h without
 --
--- A layer is { stand, shape, ... }: `stand` "wide" stretches over the width,
--- "left" and "right" keep the scene's own shape and stand at that side. A
--- shape is { colour, kind, numbers ... }, on the scene's own size; a colour a
--- name of the palettes, or two, the upper and the lower; one with a `room` is a
--- window's, whose light goes out by night. The console redraws only the shapes
--- that differ from the last ones, so what stands still is written the same
--- every time, and a step moves one thing: a cloud, now and then a star or a
--- window's light.
+-- A layer is { stand =, shapes = }: `stand` "wide" stretches over the width, "left" and "right"
+-- keep the scene's own shape and stand at that side. A shape is { colour, kind, numbers ..., more },
+-- on the scene's own size: a colour a name of the palettes, or two, the upper and the lower; the
+-- kinds of KINDS; and in `more`, which may be left out, `a` how solid it is and `room` the place on
+-- Home of the room whose light it shows. By night a room that is dark has the colour `off`
+-- ("unlit" where it names none, and false for a shape that is only there with the light), and one
+-- without a lamp goes dark now and then.
+--
+-- A layer may be there only at some `hours`, { from, to } by the clock and over midnight too, and
+-- only in some weathers, `sky`, a list of the words of SKIES. What is alive in it has `frames`
+-- beside its shapes, lists of shapes shown in turn, each for `pace` steps. A scene whose `sky` is
+-- false has no sun, clouds, stars or rain of its own: its layers show the sky, as through a window.
+--
+-- The console redraws only the place of the shapes that differ from the last ones, so what stands
+-- still is written the same every time, and a step moves one thing: a frame, a cloud, now and then
+-- a star or a window's light.
 
 local KINDS = { fill = 0, circle = 2, ellipse = 3, rrect = 4, pie = 5, wave = 6, poly = 7 }
 
@@ -47,27 +56,138 @@ local CLOUDS = { { 120, 232, 0.8, 14 }, { 330, 306, 1.1, 10 }, { 60, 336, 0.55, 
 local STARS = { { 60, 60 }, { 150, 120 }, { 245, 46 }, { 330, 110 }, { 420, 70 }, { 500, 160 }, { 570, 60 },
                 { 700, 80 }, { 770, 170 }, { 400, 260 }, { 460, 330 }, { 120, 330 } }
 
+-- A drawing's bytes: one shape, `numbers` in shares of the surface, from the colour `up` to `lo`;
+-- and the whole, its shapes over the ground `g`.
+local function shape(kind, alpha, up, lo, numbers)
+    local two = up ~= lo
+    local out = { string.pack("<BBBBBB", KINDS[kind], two and 3 or 0, 0, math.floor(alpha * 255), two and 2 or 1, #numbers),
+                  string.pack("<i2BBB", 0, up >> 16, up >> 8 & 255, up & 255) }
+    if two then out[3] = string.pack("<i2BBB", 1000, lo >> 16, lo >> 8 & 255, lo & 255) end
+    for _, v in ipairs(numbers) do out[#out + 1] = string.pack("<i2", thousandth(v)) end
+    return table.concat(out)
+end
+local function drawing(g, shapes)
+    return "MSHP\1" .. string.char(g >> 16, g >> 8 & 255, g & 255) .. table.concat(shapes)
+end
+
+-- What stands for a theme that brings no scene: a wall in its own colours, and on it the light of
+-- a window, which goes over from the morning to the evening, longer the lower the sun, and fainter
+-- under a grey sky. By night it is the moon's. Nothing in it moves by itself.
+local LIGHT = 320                   -- the width it keeps at the right, on a height of 600
+-- its leaves: where each grows from the foot, and its tip from there
+local TWIG = { { 31, 40, 44, -30 }, { 27, 70, -46, -34 }, { 23, 100, 46, -40 }, { 18, 130, -46, -36 },
+               { 14, 160, 40, -40 }, { 12, 185, -34, -40 }, { 10, 205, 8, -46 } }
+local function plain(c)
+    local ground, soft, ink = rgb(c.panel), rgb(c.accent), rgb(c.ink)
+    local pale = ground >> 8 & 255 > 127
+    local wall = mix(ground, soft, pale and 0.13 or 0.1)
+    local light = pale and mix(ground, 0xffffff, 0.65) or mix(wall, mix(soft, ink, 0.5), 0.2)
+    local self = {}
+    function self:at(w, h, hour, sky, dark, clear, whole)
+        local tall = whole or h
+        local out = { shape("rrect", 1, wall, ground, { 0, 0, 1, h * 0.94 / tall, 0 }) }
+        if clear and not clear.right then return drawing(ground, out) end
+        local grey = SKIES[sky] and SKIES[sky][2] or 0
+        -- the way of the sun, or of the moon by night: -1 where it rises, 1 where it sets
+        local way = clamp(dark and ((hour - 19) % 24) / 6 - 1 or (hour - 13) / 6, -1, 1)
+        local s = h / 600
+        local lean, high = -0.42 * way, 104 - 22 * way * way    -- how far it leans, a pane's height
+        local x0, y0 = w / s - 158 - lean * 175, 330 - high * 1.5
+        local function put(alpha, up, lo, points)       -- pairs, from the light's upper middle
+            local n = {}
+            for i = 1, #points, 2 do
+                local x, y = points[i], points[i + 1]
+                n[i], n[i + 1] = (x0 + x + lean * y) * s / w, (y0 + y + 0.1 * x) * s / tall
+            end
+            out[#out + 1] = shape("poly", alpha * (1 - grey * 0.7), up, lo, n)
+        end
+        for grow = 3, 0, -3 do                          -- its soft edge, then the light
+            for i = 0, 5 do
+                local x, y = i % 2 * 84 - 80, i // 2 * (high + 8)
+                put(grow > 0 and 0.35 or 0.85, light, mix(light, wall, 0.08 + 0.15 * (i // 2)),
+                    { x - grow, y - grow, x + 76 + grow, y - grow, x + 76 + grow, y + high + grow, x - grow, y + high + grow })
+            end
+        end
+        -- the shadow of a twig in it
+        local shade = mix(light, wall, 0.9)
+        local foot = 3 * high + 16
+        put(0.8, shade, shade, { 34, foot, 38, foot, 14, foot - 150, 10, foot - 210, 12, foot - 150 })
+        for _, l in ipairs(TWIG) do
+            local x, y, dx, dy = l[1], foot - l[2], l[3], l[4]      -- where it grows, and its tip from there
+            local mx, my, ox, oy = x + dx * 0.45, y + dy * 0.45, -dy * 0.24, dx * 0.24
+            put(0.8, shade, shade, { x, y, mx + ox, my + oy, x + dx, y + dy, mx - ox, my - oy })
+        end
+        return drawing(ground, out)
+    end
+    function self:keeps(h) return LIGHT * h // 600 end
+    return self
+end
+
 local STEP_PX = 0.75                -- how far the clouds go in a step, together
 local STAR, ROOM = 7, 75            -- the steps from one star to the next, and from one window to the next
 
+-- The pictures that are drawn rather than listed: a theme's `scene` may be the name of one, a
+-- function of `look` whose answer has `at` and `keeps` as this file's scenes do.
+PICTURES = {}
+
 function Scene(look)
-    local art = look and look.scene
-    if not art then return nil end
+    if type(look.scene) == "string" and PICTURES[look.scene] then return PICTURES[look.scene](look) end
+    if not look.scene then              -- none where the theme says other things of the page alone
+        for k in pairs(look) do if k ~= "colors" then return nil end end
+    end
+    if type(look.scene) ~= "table" then return plain(look.colors) end
+    local art = look.scene
     local W0, H0 = art.size[1], art.size[2]
     local pal = {}
     for name, colours in pairs(art.palettes) do
         pal[name] = {}
-        for k, hex in pairs(colours) do pal[name][k] = rgb(hex) end
+        for k, v in pairs(colours) do pal[name][k] = type(v) == "string" and rgb(v) or v end
+    end
+    -- a theme says of the other hours and of a grey sky what it likes
+    pal.night = pal.night or pal.day
+    pal.dusk, pal.dusk_dark, pal.grey = pal.dusk or {}, pal.dusk_dark or {}, pal.grey or {}
+    local layers = {}
+    for i, layer in ipairs(art.layers) do
+        local function read(list)
+            local out = {}
+            for k, sh in ipairs(list or {}) do
+                local more = type(sh[#sh]) == "table" and table.remove(sh) or {}
+                out[k] = { c = sh[1], k = sh[2], at = { table.unpack(sh, 3) }, a = more.a or 1,
+                           room = more.room, off = more.off == nil and "unlit" or more.off }
+            end
+            return out
+        end
+        local one = { stand = layer.stand, hours = layer.hours, shapes = read(layer.shapes), pace = layer.pace or 4, at = 0 }
+        if layer.sky then
+            one.sky = {}
+            for _, word in ipairs(layer.sky) do one.sky[word] = true end
+        end
+        for k, frame in ipairs(layer.frames or {}) do       -- of as many shapes each, for a step to be one place
+            one.frames = one.frames or {}
+            one.frames[k] = read(frame)
+            one.most = math.max(one.most or 0, #one.frames[k])
+        end
+        layers[i] = one
+    end
+    local function there(layer, clock, sky, clear)
+        local from, to = 0, 24
+        if layer.hours then from, to = layer.hours[1], layer.hours[2] end
+        local now = from <= to and clock >= from and clock < to or from > to and (clock >= from or clock < to)
+        return now and (not layer.sky or layer.sky[sky or ""]) and clear[layer.stand] ~= false
     end
     local self = {}
     -- the clouds' way so far, the steps, the star that is faint and the one before it, the room that is dark
     local went, turn, faint, last, out = {}, 0, nil, 1, 0
 
-    -- `clear`: whether the words leave the left hills' trees and the sky and house on the right free
+    -- `clear`: whether the words leave the left hills' trees and the sky and house on the right
+    -- free, `lit`: whether the light is on in each of Home's rooms that has one, and `clock`: the
+    -- real hour, where the light is another's
     function self:at(w, h, hour, sky, dark, clear, whole)
         local H1 = H0 * (whole or h) / h
         clear = clear or { left = true, right = true }
+        local lit = clear.lit or {}
         local much = SKIES[sky] or { 2, 0 }
+        local open = art.sky ~= false           -- the sky is the scene's own
         -- the light: 0 the middle of the day, 1 the sun on the hills
         local low = clamp((math.abs(hour - 13) - 5) / 2.5, 0, 1)
         local p = {}
@@ -99,17 +219,12 @@ function Scene(look)
             else
                 for i, v in ipairs(at) do n[i] = i % 2 == 1 and X(v) or v / H1 end
             end
-            local two = up ~= lo
-            local out = { string.pack("<BBBBBB", KINDS[kind], two and 3 or 0, 0, math.floor(alpha * 255), two and 2 or 1, #n),
-                          string.pack("<i2BBB", 0, up >> 16, up >> 8 & 255, up & 255) }
-            if two then out[3] = string.pack("<i2BBB", 1000, lo >> 16, lo >> 8 & 255, lo & 255) end
-            for _, v in ipairs(n) do out[#out + 1] = string.pack("<i2", thousandth(v)) end
             local i = over or #shapes + 1
-            shapes[i] = table.concat(out)
+            shapes[i] = shape(kind, alpha, up, lo, n)
             over = over and i + 1
         end
         -- what a step draws again: a drawer and where its shapes begin
-        local clouds, stars, windows = {}, {}, {}
+        local clouds, stars, windows, frames = {}, {}, {}, {}
         local function alive(list, draw)
             list[#list + 1] = { #shapes + 1, draw }
             draw()
@@ -121,7 +236,7 @@ function Scene(look)
         end
 
         put(1, { "sky", "horizon" }, "wide", "rrect", { 0, 0, W0, H0 * 0.86 })
-        if dark and much[1] < 6 then
+        if open and dark and much[1] < 6 then
             for i, st in ipairs(STARS) do
                 alive(stars, function()
                     put(i == faint and 0.2 or i % 3 == 0 and 0.9 or 0.55, "star", "wide", "circle", { st[1], st[2], i % 4 == 0 and 2.4 or 1.7 })
@@ -132,14 +247,14 @@ function Scene(look)
         local t = dark and ((hour - 18) % 24) / 13 or (hour - 5.5) / 15
         t = clamp(t, 0.02, 0.98)
         local x, y = WORDS + 48 + 222 * t, 400 - (dark and 270 or 250) * math.sin(math.pi * t)
-        if much[1] < 7 and clear.right then
+        if open and much[1] < 7 and clear.right then
             put(dark and 1 or 1 - much[2] * 0.6, "sun", "right", "circle", { x, y, dark and 40 or 44 })
             if dark then            -- a crescent: the sky's own colours over the rest of it
                 local function sky_at(v) return mix(p.sky, p.horizon, clamp(v / (H0 * 0.86), 0, 1)) end
                 put(1, { sky_at(y - 50), sky_at(y + 34) }, "right", "circle", { x - 20, y - 9, 37 })
             end
         end
-        for i = 1, clear.right and much[1] or 0 do
+        for i = 1, open and clear.right and much[1] or 0 do
             alive(clouds, function()
                 local c = CLOUDS[i]
                 local k = c[3]
@@ -151,13 +266,30 @@ function Scene(look)
                 put(1, "cloud_foot", "right", "rrect", { cx - 98 * k, c[2] - 6 * k, 202 * k, 6 * k, 3 * k })
             end)
         end
-        for _, layer in ipairs(art.layers) do
-            for _, sh in ipairs(clear[layer.stand] == false and {} or layer.shapes) do
-                local function draw() put(sh.a or 1, dark and sh.room == out and "unlit" or sh.c, layer.stand, sh.k, sh.at) end
-                if sh.room and dark then alive(windows, draw) else draw() end
+        for _, layer in ipairs(layers) do
+            local shows = there(layer, clear.clock or hour, sky, clear)
+            for _, sh in ipairs(shows and layer.shapes or {}) do
+                local function draw()
+                    local on, c, a = lit[sh.room or 0], sh.c, sh.a
+                    if on == nil then on = sh.room ~= out end
+                    if dark and sh.room and not on then c, a = sh.off or c, sh.off and a or 0 end
+                    put(a, c, layer.stand, sh.k, sh.at)
+                end
+                if dark and sh.room and lit[sh.room] == nil then alive(windows, draw) else draw() end
+            end
+            if shows and layer.frames then
+                alive(frames, function()
+                    local now = layer.frames[layer.at % #layer.frames + 1]
+                    for k = 1, layer.most do
+                        local sh = now[k] or now[#now]
+                        put(now[k] and sh.a or 0, sh.c, layer.stand, sh.k, sh.at)
+                    end
+                end)
+                frames[#frames].layer = layer
             end
         end
-        if much[3] == "rain" or much[3] == "snow" then
+        if not open then                -- what falls does so in the layers
+        elseif much[3] == "rain" or much[3] == "snow" then
             for i = 0, 27 do
                 local fx, fy = (i * 311 + 40) % W0, (i * i * 47 + i * 89 + 30) % (H0 - 80)
                 if much[3] == "snow" then put(0.9, "fall", "wide", "circle", { fx, fy, 2 + i % 3 })
@@ -166,11 +298,21 @@ function Scene(look)
         elseif much[3] == "fog" then
             put(0.45, "cloud", "wide", "rrect", { 0, 300, W0, 300 })
         end
-        local g = p.ground
-        local head = "MSHP\1" .. string.char(g >> 16, g >> 8 & 255, g & 255)
-        local function bytes() return head .. table.concat(shapes) end
-        if much[3] == "rain" or much[3] == "snow" or #clouds + #stars + #windows == 0 then return bytes() end
+        local function bytes() return drawing(p.ground, shapes) end
+        local falls = open and (much[3] == "rain" or much[3] == "snow")
+        if #frames == 0 and (falls or #clouds + #stars + #windows == 0) then return bytes() end
+        -- a step, four a second at most: the frames that are due, or on every other one the sky's
+        local beat = 0
         return bytes(), function()
+            beat = beat + 1
+            for _, one in ipairs(frames) do
+                if beat % one.layer.pace == 0 then
+                    one.layer.at = one.layer.at + 1
+                    again(one)
+                    return bytes()
+                end
+            end
+            if falls or beat % 2 == 0 then return nil end
             turn = turn + 1
             if #windows > 0 and turn % ROOM == 0 then
                 out = (out + 1) % 4

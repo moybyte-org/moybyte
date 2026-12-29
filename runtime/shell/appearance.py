@@ -93,9 +93,9 @@ from moy_store_base import BUILTIN_NS
 from chrome import (_default_icon_sheet, _err_text,
                     DEFAULT_THEME, DEFAULT_VARIANT, forget_themes,
                     theme_known, THEME_NAMES,
-                    THEME_VARIANTS, text_scale_floor, adopt_packages,
+                    THEME_VARIANTS, theme_modes, text_scale_floor, adopt_packages,
                     package, theme_names, forget_package, live_colors,
-                    backdrop as _backdrop)
+                    backdrop as _backdrop, _rgb24)
 from theme_custom import (Custom, CUSTOM, DROP, MANIFEST, PETME128,
                           PICTURE_FILE, derived_of, font_files, keys_of,
                           manifest, minified, name_ok, named, overlay,
@@ -110,8 +110,8 @@ import shell_layout as _shell_layout
 import layout_base as _layout_base
 import iconsets as _iconsets
 import pointers as _pointers
+import wallclock as _wc
 from wallpaper import picture_sizes
-from worn_look import WornLook
 _ui_is_light = _ui_draw.is_light
 
 def _ui_text_w(t):
@@ -315,6 +315,8 @@ class Appearance:
         # persisted pick.
         self.theme_name = DEFAULT_THEME
         self.theme_variant = DEFAULT_VARIANT
+        self.by_clock = False       # ...which the hour picks (`CLOCK`)
+        self._hour_in = 0.0         # the seconds to the next look at it
         # The live token dict lives on the KERNEL, not here -- see the module
         # docstring. `set_theme` is its only author; this is the first write.
         self.live = None
@@ -333,7 +335,6 @@ class Appearance:
         self._pic_last = None
         self._pic_epoch = 0
         self._wall_force = False
-        self.worn = WornLook(self)      # an app's own look, while it shows
         # `custom` while it is the theme being changed (theme_custom.Custom),
         # whether its last change is unwritten, and the debounce's clock.
         self._cust = None
@@ -619,12 +620,6 @@ class Appearance:
         loader's refusal or NO_FILE, the theme as it was."""
         if kind not in _CHANGES:
             raise ValueError(kind)
-        if self.worn.off():                    # an app's look is no theme to change
-            rc = self.change(kind, value)
-            if self._cust is not None and self._cust.dirty:
-                self._apply_custom(self._cust)
-            self.worn.tick()                   # over it again, before a frame shows it
-            return rc
         if kind == "wallpaper" and value not in (None, self.PICTURE, self.THEIRS):
             cart = self.wp_cart_by_id(value)
             if cart is not None and self.wallpaper_waits(cart):
@@ -788,8 +783,8 @@ class Appearance:
         return name
 
     def choices(self):
-        """What the Appearance page's rows show, a dict: `theme` and
-        `variant`; `store`, the active theme is an installed package;
+        """What the Appearance page's rows show, a dict: `theme`, its
+        `variant` and the `mode` that picks it; `store`, the active theme is an installed package;
         `from`, custom's source (None off custom, or once the file as saved
         is the source); `accent` an accent's A and `tint` a tint's name,
         each None for the theme's own; `frame`, the FRAMES style its windows
@@ -813,7 +808,7 @@ class Appearance:
             mine = c is not None and c.over.get("images", DROP) is not DROP
             pic = "mine" if mine else "theme"
         font, code = self._font_preset(), self._code_font_preset()
-        return {"theme": name, "variant": self.theme_variant,
+        return {"theme": name, "variant": self.theme_variant, "mode": self.mode(),
                 "store": name not in THEME_NAMES and name != CUSTOM,
                 "from": lk.get("from"), "accent": lk.get("accent"),
                 "tint": lk.get("tint"), "frame": self._frame_style(c, lk),
@@ -934,18 +929,42 @@ class Appearance:
         """Once per frame, before the redraw gate (`Workstation.frame`): apply
         the latest change -- one install from bytes however many came since
         the last frame -- and write `custom` once the changes have settled
-        AUTOSAVE_S. A frame with nothing changed costs an attribute read or two."""
-        worn, c = self.worn, self._cust
-        if c is not None and c.dirty:
-            self._apply_custom(c)
-        if worn.asked is not None or worn.on is not None:
-            worn.tick()
+        AUTOSAVE_S. A frame with nothing changed costs one attribute read."""
+        if self.by_clock:
+            self._hour_in -= dt
+            if self._hour_in <= 0:
+                self._hour_in = self.HOUR_S
+                self._by_the_clock()
+        c = self._cust
         if c is None:
             return
+        if c.dirty:
+            self._apply_custom(c)
         if self._unsaved:
             self._idle += dt
             if self._idle >= self.AUTOSAVE_S:
                 self.commit()
+
+    # The Mode "By clock": day from DAWN to DUSK, a look at the hour each HOUR_S.
+    CLOCK, DAWN, DUSK, HOUR_S = "clock", 7, 20, 5.0
+
+    def _hour_variant(self):
+        """The variant the hour asks for, day while the clock isn't set."""
+        t = _wc.localtime()
+        return "light" if t is None or self.DAWN <= t[3] < self.DUSK else "dark"
+
+    def _by_the_clock(self):
+        """The other light where the hour has come for it: never under a game
+        that runs nor under what somebody types, which it waits for."""
+        ws = self.ws
+        if self._hour_variant() == self.theme_variant or len(theme_modes(self.theme_name)) < 2 \
+                or ws.procs.playing() or ws.input_policy.typing():
+            return
+        self.set_theme(self.theme_name, persist=False, variant=self.CLOCK)
+
+    def mode(self):
+        """The Mode row's value: "light", "dark" or CLOCK, as it is stored."""
+        return self.CLOCK if self.by_clock else self.theme_variant
 
     def commit(self):
         """Write `custom` now if a change is unwritten: the debounce's write
@@ -985,9 +1004,9 @@ class Appearance:
         rows = ws.system
         if (self.theme_name == CUSTOM or c.dirty) and (
                 rows.get("theme") != CUSTOM
-                or rows.get("theme_variant") != self.theme_variant):
+                or rows.get("theme_variant") != self.mode()):
             rows.set("theme", CUSTOM, persist=False)
-            rows.set("theme_variant", self.theme_variant)
+            rows.set("theme_variant", self.mode())
         return True
 
     # -- Edit theme…: custom in the Editor's theme mode --------------------------
@@ -1321,7 +1340,9 @@ class Appearance:
         the first time and on a FONT change (fonts, relayout, the layout),
         else the shape and the tokens alone."""
         c.dirty = False
-        if _ui_draw.theme_install(c.theme)[0] != 0:
+        rc = _ui_draw.theme_install(c.theme)[0]
+        if rc != 0:
+            self._refuse(CUSTOM, rc)
             return
         self._slot_src = c.theme
         self._slot_gen = self._pkg_gen
@@ -1631,15 +1652,10 @@ class Appearance:
         """Pick the panel THEME (Appearance app -> THEMES): swap the chrome token set
         (chrome.theme_colors) the panels/window chrome/selection accents read each draw,
         and persist the choice. An unknown name falls back to the default.
-        `variant` picks the theme's dark/light presentation (None keeps the
-        current variant, so existing name-only callers are untouched)."""
+        `variant` picks the theme's dark/light presentation, or CLOCK the one
+        of the hour (None keeps the current one, so existing name-only
+        callers are untouched)."""
         ws = self.ws
-        own = self.worn.held(name, variant)
-        if own is not None:
-            if persist:
-                ws.system.set("theme", own[0], persist=False)
-                ws.system.set("theme_variant", own[1])
-            return
         if name != CUSTOM and self._cust is not None:
             self.commit()                      # leaving custom is an exit
             self._cust = None
@@ -1648,6 +1664,9 @@ class Appearance:
         if name not in THEME_NAMES:
             name = self._take_package(name)
         if variant is not None:
+            self.by_clock = variant == self.CLOCK
+            if self.by_clock:
+                variant = self._hour_variant()
             self.theme_variant = variant if variant in THEME_VARIANTS \
                 else DEFAULT_VARIANT
         self.theme_name = name
@@ -1671,7 +1690,7 @@ class Appearance:
         ws.mark_dirty()
         if persist:
             ws.system.set("theme", self.theme_name, persist=False)
-            ws.system.set("theme_variant", self.theme_variant)
+            ws.system.set("theme_variant", self.mode())
             _keep_splash(ws.theme_colors, getattr(ws, "page", None))
         self._layouts = {}
         self._choices = None
@@ -1682,10 +1701,19 @@ class Appearance:
         self._bars_moved = False
         self._apply_wallpaper()
 
-    def chosen(self):
-        """(theme, variant) the person chose: what the console draws by, but
-        for an app's look it wears (`worn`)."""
-        return self.worn.own if self.worn.on is not None else (self.theme_name, self.theme_variant)
+    # What a home's page draws by where the theme has no picture for it.
+    _HOME_ROLES = ("surface", "panel", "ink", "ink_dim", "accent", "hilite")
+
+    def home_json(self):
+        """What the live theme says of a home's page, as JSON: its own `home`
+        object (docs/theme_and_shell_2026-11.md §2), and under `colors` the
+        colours in force, `#rrggbb` by role."""
+        name, live = self.theme_name, self.live
+        src = name if name in THEME_NAMES else self._theme_src(name)
+        own = src and _ui_draw.theme_home_json(src)
+        rows = ['"%s":"#%06x"' % (k, _rgb24(live.tokens[k])) for k in self._HOME_ROLES]
+        rows = '"colors":{' + ",".join(rows) + "}"
+        return "{" + rows + ("," + own.strip()[1:] if own and own.strip()[1:].strip() != "}" else "}")
 
     def install_theme(self, src):
         """Install theme package `src` (a theme.json's bytes) as the one
@@ -1697,12 +1725,6 @@ class Appearance:
             self._slot_src = None
             self._packages_moved()
         return rc, notes
-
-    def slot_lent(self, on):
-        """The install slot holds an app's look (`on`), or nothing a theme of
-        the same name may be read from any more."""
-        self._slot_src = None if on else b""
-        self._slot_gen = None
 
     def uninstall_theme(self):
         """Drop the installed theme package: only the seeds remain."""
@@ -2243,6 +2265,7 @@ class Appearance:
         _ui_draw._C.theme_block(live.block, live.used)
         _ui_draw.text_tones(live.content)
         _ui_draw.use_buttons(live)
+        _ui_draw.LANES[0] = live.lanes
         self.live = live
         self.ws.theme_colors = live.tokens
 

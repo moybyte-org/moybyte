@@ -7,14 +7,17 @@ small made-up house behind it. It holds none of its code.
 
 prints its address and a token made for that run. The user the token stands
 for is no administrator, as the app's guide asks for: `/api/template` and what
-else the documentation keeps for one answers 401.
+else the documentation keeps for one answers 401. A console signs in at it too
+(the authentication page): its sign-in page has one key and asks no password.
 
 What a test turns: `home.states` (the entities), `home.asked` (each request:
 method, path, its JSON), `home.up` (False hangs up on everyone), `home.slow`
 (seconds before an answer), `home.big(n)` (n entities more), `home.line` (its
 WebSocket: "whole", "old" with neither `subscribe_entities` nor templates, None
 for a home with none), `home.lines` (each connection of it, to `drop()`),
-`home.areas` (the room each entity is in).
+`home.areas` (the room each entity is in), `home.user` (who every token stands
+for, `is_admin` in it), `home.given` (the access tokens a sign-in was given)
+and `home.kept` (its refresh tokens: one taken out is one signed out).
 """
 
 import argparse
@@ -22,6 +25,7 @@ import base64
 import copy
 import datetime
 import hashlib
+import html
 import http.server
 import io
 import json
@@ -31,6 +35,7 @@ import struct
 import threading
 import time
 import zlib
+from urllib.parse import parse_qsl, quote
 
 import ws_server
 
@@ -84,6 +89,10 @@ def _now():
 class Home:
     def __init__(self, port=0, host="127.0.0.1"):
         self.token = secrets.token_urlsafe(48)
+        self.user = {"id": secrets.token_hex(16), "name": "Kitchen screen", "is_owner": False, "is_admin": False,
+                     "credentials": [], "mfa_modules": []}
+        self.codes, self.kept, self.given = {}, set(), set()
+        self.asked_in_vain = 0          # the logins it refused, which a real one counts too
         self.states, self.asked = {}, []
         self.up, self.slow = True, 0
         self.line, self.lines, self.errors = "whole", [], []
@@ -112,6 +121,38 @@ class Home:
         self.up = False
         self.server.shutdown()
         self.server.server_close()
+
+    def knows(self, token):
+        ok = token == self.token or token in self.given
+        self.asked_in_vain += not ok
+        return ok
+
+    # -- signing in (developers.home-assistant.io/docs/auth_api) --------------
+
+    def allow(self, ask):
+        """The way back to who asked, with a code."""
+        code = secrets.token_hex(16)
+        self.codes[code] = ask
+        back = ask["redirect_uri"]
+        return "%s%scode=%s&state=%s" % (back, "&" if "?" in back else "?", code, quote(ask["state"], safe=""))
+
+    def tokens(self, form):
+        """`/auth/token`'s (status, answer)."""
+        out = {"access_token": secrets.token_urlsafe(32), "token_type": "Bearer", "expires_in": 1800}
+        if form.get("grant_type") == "refresh_token":
+            if form.get("refresh_token") not in self.kept:
+                return 400, {"error": "invalid_grant"}
+        else:
+            ask = self.codes.pop(form.get("code"), None)
+            if ask is None or ask["client_id"] != form.get("client_id"):
+                return 400, {"error": "invalid_request", "error_description": "Invalid code"}
+            says = hashlib.sha256(form.get("code_verifier", "").encode()).digest()
+            if ask.get("code_challenge") != base64.urlsafe_b64encode(says).decode().rstrip("="):
+                return 400, {"error": "invalid_grant"}
+            out["refresh_token"] = secrets.token_hex(64)
+            self.kept.add(out["refresh_token"])
+        self.given.add(out["access_token"])
+        return 200, out
 
     # -- the house ------------------------------------------------------------
 
@@ -369,7 +410,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             say(type="auth_required", ha_version="2026.12.3")
             got = c.recv()
             home.lines.append(c)
-            if got is None or json.loads(got[1]) != {"type": "auth", "access_token": home.token}:
+            sent_ = json.loads(got[1]) if got else {}
+            if sent_.get("type") != "auth" or not home.knows(sent_.get("access_token")):
                 say(type="auth_invalid", message="Invalid access token or password")
                 return c.close(1000)
             say(type="auth_ok", ha_version="2026.12.3")
@@ -405,11 +447,35 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             result(True)
             say(id=id_, type="event", event={"result": "".join("%s\t%s\n" % (e, home.areas.get(e, "")) for e in ids),
                                              "listeners": {}})
+        elif kind == "auth/current_user":
+            result(True, home.user)
         elif kind == "unsubscribe_events":
             sent.pop(msg["subscription"], None)
             result(True)
         else:
             result(False, "unknown_command")
+
+    def _sign_in(self, method, path, query, sent):
+        """The pages a sign-in asks: True where `path` is one."""
+        home = self.home
+        if path == "/.well-known/oauth-authorization-server":
+            self._say(200, {"authorization_endpoint": "/auth/authorize", "token_endpoint": "/auth/token",
+                            "revocation_endpoint": "/auth/revoke", "response_types_supported": ["code"],
+                            "code_challenge_methods_supported": ["S256"]})
+        elif path == "/auth/authorize":
+            self._say(200, ('<!doctype html><meta name=viewport content="width=device-width"><title>Pretend home</title>'
+                            '<h1>A pretend home</h1><p>Nobody lives here, so it asks no password.'
+                            '<p><a id="in" href="%s">Sign in as %s</a>'
+                            % (html.escape(home.allow(dict(parse_qsl(query)))), html.escape(home.user["name"]))
+                            ).encode(), "text/html; charset=utf-8")
+        elif path == "/auth/token" and method == "POST":
+            self._say(*home.tokens(dict(parse_qsl(sent.decode()))))
+        elif path == "/auth/revoke" and method == "POST":
+            home.kept.discard(dict(parse_qsl(sent.decode())).get("token"))
+            self._say(200, b"")
+        else:
+            return False
+        return True
 
     def _serve(self, method):
         home = self.home
@@ -419,6 +485,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if home.slow:
             time.sleep(home.slow)
         path, _, query = self.path.partition("?")
+        if self._sign_in(method, path, query, sent):
+            return None
         try:
             data = json.loads(sent) if sent else {}
         except ValueError:
@@ -426,7 +494,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if home.line and path == "/api/websocket" and "Sec-WebSocket-Key" in self.headers:
             return self._line()
         home.asked.append((method, self.path, data))
-        if self.headers.get("Authorization") != "Bearer " + home.token:
+        if not home.knows((self.headers.get("Authorization") or "").removeprefix("Bearer ")):
             return self._say(401, b"401: Unauthorized", "text/plain; charset=utf-8")
         part = path.strip("/").split("/")
         if part[:1] != ["api"]:

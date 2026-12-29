@@ -38,6 +38,7 @@ import argparse
 import ast
 import json
 import os
+import re
 import sys
 import time
 
@@ -48,6 +49,15 @@ except ImportError:  # pyserial is the `device` extra -- hardware only. The
 
 BAUD = 115200
 WRITE_TIMEOUT_S = 2.0      # a write that does not drain in this long is a wedged port
+# An S3 console's start can end the PC's reading of its port: ESP-IDF tunes the
+# 120 MHz flash and PSRAM by sweeping the PLL the USB runs from
+# (mspi_timing_by_mspi_delay.c), once the bootloader has read the image. Where
+# the board is plugged into the PC itself, nothing is heard from then on until
+# the port is opened again, while what is written still arrives. So the port is
+# opened again each time this long passes after the bootloader's last line with
+# no word but ESP-IDF's own; a console that is heard speaks within 1.6 s.
+RESTART_DEAF_S = 2.0
+IDF_LOG = re.compile(r"[EWI] \(\d+\) ")
 # How long an open port is given to hand over what its board held for it.
 OPEN_GRACE_S = 0.05
 
@@ -413,6 +423,8 @@ class P4Board:
         self.expect_board = declared_board_id(board_dir or P4_BOARD_DIR)
         self.last_error = None    # why the last `py` round trip yielded nothing
         self.reset_seen = None    # the reset the last `cmd` saw instead of a reply
+        self._line_state = (bool(decl["dtr"]) if dtr is None else dtr,
+                            bool(decl["rts"]) if rts is None else rts)
         if ser is not None:
             self.ser = ser
             self._init_reader(chunk or decl["chunk"])
@@ -454,8 +466,6 @@ class P4Board:
         #     under the open handle and every read returns nothing forever.
         #     Opening with both HIGH (pyserial's default, what miniterm does)
         #     attaches to the running console cleanly.
-        self._line_state = (bool(decl["dtr"]) if dtr is None else dtr,
-                            bool(decl["rts"]) if rts is None else rts)
         self._open()
         self._init_reader(chunk or decl["chunk"])
 
@@ -489,6 +499,7 @@ class P4Board:
     def _init_reader(self, chunk):
         self._buf = b""
         self._fresh = True        # nothing asked yet (_end_leftover)
+        self._entered = None      # a restart not spoken after yet: since when (_pump)
         self.lines = []           # full transcript (PERF lines included)
         # Per instance, because the boards' rings differ (see declared_serial).
         if chunk:
@@ -546,6 +557,9 @@ class P4Board:
             avail = 0
         chunk = self.ser.read(avail or 1)
         if not chunk:
+            if self._entered is not None and time.time() - self._entered > RESTART_DEAF_S:
+                self._entered = time.time()
+                self.reopen()
             return
         self._buf += chunk
         while b"\n" in self._buf:
@@ -553,6 +567,10 @@ class P4Board:
             line = raw.decode("utf-8", "replace").rstrip("\r")
             self.lines.append(line)
             self.log(line)
+            if self.attach_only and line.startswith("entry 0x"):
+                self._entered = time.time()
+            elif line and not IDF_LOG.match(line):
+                self._entered = None
 
     def drain(self, secs):
         """Pump serial for `secs`; returns the lines that arrived."""

@@ -204,6 +204,9 @@ def test_every_row_changes_by_keys_alone(tmp_path, kw):
     assert look.theme_variant == "light" and look.theme_name == "night"
     _press(ws, app, "right")
     assert look.theme_variant == "dark" and _custom(tmp_path) is None
+    _press(ws, app, "right")
+    assert look.mode() == "clock" and _custom(tmp_path) is None
+    look.set_theme_variant("dark")
     # ACCENT: the theme's own first; the first change makes custom.
     _focus(ws, app, "Accent")
     _press(ws, app, "right")
@@ -477,6 +480,22 @@ def test_the_wallpapers_page_is_tabs_over_cards_and_b_comes_back(tmp_path):
     assert _focused(app) == "wallpaper" and look.theme_name == "custom"
 
 
+def test_the_backdrops_card_is_drawn_while_a_cart_is_the_wallpaper(tmp_path, capsys):
+    ws = _ws(tmp_path)
+    ws.look.select_wallpaper("moybyte.space_desktop", persist=False)
+    app = _open(ws)
+    drawn = []
+    still = ws.wallpaper.backdrop_still
+    ws.wallpaper.backdrop_still = lambda cv, w, h: (drawn.append((w, h)), still(cv, w, h))
+    _focus(ws, app, "Wallpaper")
+    _press(ws, app, "a")
+    _focus(ws, app, "wtab")
+    _press(ws, app, "left")
+    assert _state(app, "wtab") == "pictures"
+    _frame(ws, 20)                                          # a picture an idle step
+    assert drawn and "idle work failed" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("kw", [{}, DESK], ids=["320x240", "desk"])
 def test_back_is_hinted_where_it_goes_back(tmp_path, kw):
     """The root hints Back, the bar's chevron (a window's X) that leaves the
@@ -497,7 +516,7 @@ def test_every_row_answers_a_tap(tmp_path, kw):
     use_theme(ws, "night", "dark", store=True)
     app = _open(ws)
     look = ws.look
-    _tap(ws, app, "Mode", dx=_box(app, "Mode")[2] - 90)    # the Day option
+    _tap(ws, app, "Mode", dx=_box(app, "Mode")[2] - (150 if kw == {} else 170))    # the Day option
     assert look.theme_variant == "light"
     _tap(ws, app, "Accent", dx=_box(app, "Accent")[2] - 12)   # the last dot
     assert look.custom_look()["accent"] == _accent(page.OFFERED[-1])

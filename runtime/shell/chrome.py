@@ -1072,10 +1072,11 @@ class Live:
     colour, every colour placed; `fixed` the colours no theme changes
     (FIXED), placed in the block too; `junior` Editor Junior's
     (`junior_colors`), {kind: (fill, edge, ink)}, placed likewise; `tones` each content role as the
-    "#RRGGBB" text a page's `tone=` takes."""
+    "#RRGGBB" text a page's `tone=` takes; `lanes` a quiet look's song channels, four colours of
+    its own, else None."""
 
     __slots__ = ("tokens", "content", "tones", "near", "block", "used", "look", "buttons", "fixed",
-                 "junior")
+                 "junior", "lanes")
 
 
 # The colours no theme changes (docs/media/look_2026-10/DESIGN.md, Components:
@@ -1235,6 +1236,8 @@ def live_colors(name, variant=DEFAULT_VARIANT):
     rec.fixed = tuple(placed[at:at + len(FIXED)])
     at += len(FIXED)
     rec.junior = {k: tuple(placed[at + 3 * i:at + 3 * i + 3]) for i, (k, _t) in enumerate(junior)}
+    rec.lanes = tuple([rec.junior[k][1] for k in ("move", "world", "time", "sound")]) \
+        if leaves[names.index("quiet")] == 1 else None
     rec.block, rec.used = block, used
     _LIVE_CACHE[key] = rec
     return rec

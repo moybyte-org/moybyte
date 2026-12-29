@@ -1400,7 +1400,7 @@ def _myart(g, ws, state, window):
         _place(ws, "myart", 112, 52, 900, 536)
     _settle(g, ws, 2)
     if state != "empty":
-        app._focus = app._card_id("rocket")
+        app._focus = "rocket"
         _settle(g, ws, 2)
         if state == "menu":
             app._verb("menu")

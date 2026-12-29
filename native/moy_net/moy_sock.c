@@ -40,6 +40,8 @@
 #define RX 4096u                        // read at once, a handshake's answer whole
 #define BYE 1000                        // our own close's code
 #define BYE_MS 50u
+#define BYE_WAIT_MS 1000u               // for the server's answer to it
+#define BYE_LOOK_MS 100u                // and whether the link is still up
 
 // A frame ready for the wire.
 typedef struct frame {
@@ -54,10 +56,11 @@ typedef struct {
     uint8_t state, why, closing, pinged;
     uint8_t live;                       // its task runs: it alone frees the slot
     uint8_t let;                        // closed, and the radio's hold settled
-    uint8_t bye;                        // closed by its app, its goodbye not out yet
+    uint8_t bye;                        // closed by its app, its goodbye not answered yet
     uint8_t signin;                     // OPEN here, and not signed in: OPENING to the app
     uint32_t cap;                       // the app's, from the sign-in on
     int number;
+    uint32_t lent;                      // the access token it signs in with (moy_vault.h)
     uint32_t heard;                     // moy_net_ms of the last bytes, or of our ping
     char *first;
     uint32_t first_n, first_at;
@@ -350,6 +353,9 @@ static void greeted(sock_t *s) {
         unlock();
         post(s, MOY_SOCK_OPEN);
     } else if (is != MOY_SOCK_ASKS) {
+        if (is == MOY_SOCK_REFUSED) {
+            moy_vault_refused(s->lent);
+        }
         say_close(s, is == MOY_SOCK_REFUSED ? BYE : 1002);
         end(s, is == MOY_SOCK_REFUSED ? MOY_SOCK_WSIGNIN : MOY_SOCK_WPROTOCOL, is == MOY_SOCK_REFUSED ? 0 : 1002);
     }
@@ -454,6 +460,50 @@ static int pass(sock_t *s) {
     return 1;
 }
 
+#ifdef SOCK_TASK
+#define bye_wait() BYE_WAIT_MS
+#else
+uint32_t moy_sock_host_bye;             // a test's: the host has no task to wait on
+#define bye_wait() moy_sock_host_bye
+#endif
+
+// Our own close is out: the server's answer awaited, so that one the radio
+// lost is sent again before the radio goes. What else comes is read past.
+static void farewell(sock_t *s) {
+    uint32_t t0 = moy_net_ms();
+    s->in.cap = 0;
+    while (moy_net_open() && moy_net_ms() - t0 < bye_wait()) {
+        if (s->rx_at == s->rx_n) {
+            #ifdef SOCK_TASK
+            int k = moy_conn_read_now(s->conn, s->rx, RX);
+            if (k == -MOY_HTTPC_EAGAIN) {
+                moy_conn_wait(s->conn, s->wake, BYE_LOOK_MS);
+                continue;
+            }
+            #else
+            int k = moy_conn_read_wait(s->conn, s->rx, RX, BYE_LOOK_MS);
+            if (k == -MOY_HTTPC_EAGAIN) {
+                continue;
+            }
+            #endif
+            if (k <= 0) {
+                return;
+            }
+            s->rx_at = 0;
+            s->rx_n = (uint32_t)k;
+        }
+        size_t used = 0;
+        int op = moy_sock_in(&s->in, s->rx + s->rx_at, s->rx_n - s->rx_at, &used);
+        s->rx_at += (uint32_t)used;
+        if (op < 0 || op == MOY_WS_CLOSE) {
+            return;
+        }
+        if (op == MOY_WS_TEXT || op == MOY_WS_BINARY) {
+            moy_sock_in_free(&s->in);
+        }
+    }
+}
+
 // Its connection made, served and ended: a board's task's whole life; on the
 // host as far as it goes without waiting.
 static void serve(sock_t *s) {
@@ -472,6 +522,9 @@ static void serve(sock_t *s) {
     }
     if (s->state == MOY_SOCK_OPEN) {
         say_close(s, BYE);
+        if (s->bye) {
+            farewell(s);
+        }
         end(s, MOY_SOCK_WNONE, 0);
     }
 }
@@ -554,7 +607,7 @@ static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
     if (s->out_n + k > MOY_SOCK_QUEUE) {
         return -MOY_SOCK_ENOSPC;
     }
-    frame_t *f = moy_net_alloc(sizeof *f + MOY_SOCK_HEAD + k);
+    frame_t *f = moy_net_alloc_run(sizeof *f + MOY_SOCK_HEAD + k);
     if (f == NULL) {
         return -MOY_SOCK_ENOMEM;
     }
@@ -578,9 +631,10 @@ static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
     return 0;
 }
 
+// `as` the console's line, NULL for an app's `secret`.
 static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
-                  const char *secret, uint32_t *h) {
-    int tls, i = 0, named = secret[0] != '\0' && strcmp(secret, "-") != 0;
+                  const char *secret, const char *as, uint32_t *h) {
+    int tls, i = 0, named = as != NULL || (secret[0] != '\0' && strcmp(secret, "-") != 0);
     char host[MOY_URL_HOST_MAX];
     uint16_t port;
     const char *path;
@@ -599,7 +653,7 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     if (i == MOY_SOCK_SLOTS) {
         return -MOY_SOCK_ENOSPC;
     }
-    sock_t *s = moy_net_alloc(sizeof *s + un + 3u);
+    sock_t *s = moy_net_alloc_run(sizeof *s + un + 3u);
     if (s == NULL) {
         return -MOY_SOCK_ENOMEM;
     }
@@ -617,13 +671,14 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     int rc = moy_url_parse(s->url, &tls, host, sizeof host, &port, &path) != 0
              || (named && strcmp(path, MOY_SOCK_HOME) != 0) ? -MOY_SOCK_EINVAL
              : tls && !moy_conn_verifies() ? -MOY_HTTPC_ETLS
-             : named ? moy_fetch_secret(owner, secret, s->url, &line) : 0;
+             : as != NULL ? queue(s, NULL, 0, as)
+             : named ? moy_fetch_secret(owner, secret, s->url, &line, &s->lent) : 0;
     if (line != NULL) {
         rc = queue(s, NULL, 0, line);
         memset(line, 0, MOY_VAULT_LINE_MAX + 3u);
         moy_net_free(line);
     }
-    if (rc == 0 && first_n > 0 && (s->first = moy_net_alloc(first_n)) == NULL) {
+    if (rc == 0 && first_n > 0 && (s->first = moy_net_alloc_run(first_n)) == NULL) {
         rc = -MOY_SOCK_ENOMEM;
     }
     if (rc == 0 && moy_httpc_init() != 0) {
@@ -649,7 +704,14 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
 int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
                   const char *secret, uint32_t *h) {
     lock();
-    int rc = opened(owner, url, first_n, cap, secret, h);
+    int rc = opened(owner, url, first_n, cap, secret, NULL, h);
+    unlock();
+    return rc;
+}
+
+int moy_sock_open_as(uint32_t owner, const char *url, uint32_t cap, const char *line, uint32_t *h) {
+    lock();
+    int rc = opened(owner, url, 0, cap, "", line, h);
     unlock();
     return rc;
 }
@@ -753,6 +815,7 @@ static void close_at(int i) {
     sock_t *s = s_sock[i];
     uint32_t owner = s->owner;
     #ifndef SOCK_TASK
+    s->bye = s->state == MOY_SOCK_OPEN;
     s->closing = 1;
     serve(s);
     s->live = 0;

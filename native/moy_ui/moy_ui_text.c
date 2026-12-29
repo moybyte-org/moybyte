@@ -9,6 +9,7 @@
 #include "moy_gfx_kernels.h"
 #include "moy_shape.h"
 #include "moy_ui_tables.h"
+#include "moy_theme.h"
 #include "moy_ui_api.h"
 #include "moy_ui_text.h"
 
@@ -1068,9 +1069,9 @@ static void rect(dr_t *d, int x, int y, int w, int h, int ci) {
 }
 
 // The canvas's print: one string in the print font at the font scale.
-static void print(dr_t *d, const uint8_t *s, size_t n, int x, int y, int ci) {
+static void print(dr_t *d, const uint8_t *s, size_t n, int x, int y, uint16_t col) {
     d->row->st[MOY_ST_N_TEXT]++;
-    mg_text(d->t.px, d->t.cap, d->t.dw, s, n, x, y, c565(d, ci), NULL, 0, 0, d->scale,
+    mg_text(d->t.px, d->t.cap, d->t.dw, s, n, x, y, col, NULL, 0, 0, d->scale,
             d->t.cam_x, d->t.cam_y, d->t.cx0, d->t.cy0, d->t.cx1, d->t.cy1);
 }
 
@@ -1113,6 +1114,25 @@ static uint32_t byte_of(const uint8_t *p, uint32_t a, uint32_t b, int c) {
         c--;
     }
     return i;
+}
+
+// What words in base colour `ci` (0-15) draw in, as the canvas holds it: the
+// colour itself on a dark ground or where it reads (style.json's theme.code
+// contrast); on a light one, darkened until it does.
+static uint16_t word_ink(const dr_t *d, int ci) {
+    int32_t bg = moy_theme_lum_of(d->v[MOY_UI_TV_BG]);
+    if (bg < moy_theme_lum_of(d->v[MOY_UI_TV_TONE0 + MOY_UI_TT_TEXT])) {
+        return c565(d, ci);
+    }
+    uint32_t c = moy_theme_moy64[ci];
+    for (int k = 16; k > 0; k--) {
+        int32_t v = MOY_THEME_RGB | (int32_t)(((c >> 16) * k / 16) << 16 | ((c >> 8 & 0xFF) * k / 16) << 8
+                                              | (c & 0xFF) * k / 16);
+        if ((bg + 500) * 10 >= MOY_THEME_CODE_CONTRAST * (moy_theme_lum_of(v) + 500)) {
+            return k == 16 ? c565(d, ci) : moy_shape_wire(moy_theme_rgb565(v));
+        }
+    }
+    return c565(d, d->v[MOY_UI_TV_TONE0 + MOY_UI_TT_TEXT]);
 }
 
 // A run of the row's line: the part of it on the row and in the view,
@@ -1165,6 +1185,7 @@ static void print_run(void *ctx, int tone, uint32_t a, uint32_t b, int col) {
         gi = ci;
         ci = ground ? ground - 1 : v[MOY_UI_TV_BG];
     }
+    uint16_t col_w = ink && gi < 0 ? word_ink(d, ci) : c565(d, ci);
     if (gi >= 0) {
         rect(d, x, d->y, cols_in(p, pa, pb) * cell, lh, gi);
     }
@@ -1181,7 +1202,7 @@ static void print_run(void *ctx, int tone, uint32_t a, uint32_t b, int col) {
             continue;
         }
         if (i > s) {
-            print(d, p + s, i - s, sx, d->y, ci);
+            print(d, p + s, i - s, sx, d->y, col_w);
             sx += cols_in(p, s, i) * cell;
         }
         int top = lh / 2;
@@ -1197,7 +1218,7 @@ static void print_run(void *ctx, int tone, uint32_t a, uint32_t b, int col) {
         s = i;
     }
     if (pb > s) {
-        print(d, p + s, pb - s, sx, d->y, ci);
+        print(d, p + s, pb - s, sx, d->y, col_w);
     }
 }
 
@@ -1277,8 +1298,7 @@ static void draw_row(dr_t *d, const int32_t in[4], const moy_ui_trow_t *r,
             }
             if (show > 0) {
                 print(d, (const uint8_t *)num, (size_t)show, tx + (gc - 1 - show) * cell, y,
-                      m.err ? v[MOY_UI_TV_ERR] : m.cur ? v[MOY_UI_TV_GUT_CUR]
-                                                      : v[MOY_UI_TV_GUT]);
+                      c565(d, v[m.err ? MOY_UI_TV_ERR : m.cur ? MOY_UI_TV_GUT_CUR : MOY_UI_TV_GUT]));
             }
         }
     } else if (m.err && v[MOY_UI_TV_MARK] >= 0) {
@@ -1332,7 +1352,7 @@ static void draw_row(dr_t *d, const int32_t in[4], const moy_ui_trow_t *r,
         mcol = (mcol > 0 ? mcol : 0) + 1;
         if (mcol < cols - 2) {
             uint32_t eb = byte_of(err.p, 0, err.n, cols - mcol);
-            print(d, err.p, eb, tx0 + mcol * cell, y, v[MOY_UI_TV_ERR]);
+            print(d, err.p, eb, tx0 + mcol * cell, y, c565(d, v[MOY_UI_TV_ERR]));
         }
     }
     if (m.fade) {

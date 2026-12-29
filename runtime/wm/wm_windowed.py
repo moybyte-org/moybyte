@@ -191,9 +191,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.windows = {}               # slot key -> _Win
         # Where each window stood when a relayout dropped it, by kind: (the
         # scales it was built at, `_scales`; x, y, w, h; its restore rect
-        # where full screen). Its rebuild at the same scales stands there
-        # again (`_make_window`).
+        # where full screen; whether it was minimised). Its rebuild at the
+        # same scales stands there again, and hidden at any (`_make_window`).
         self._places = {}
+        self._stood = None            # ...and in which order, bottom -> top, and which had the focus
         self._prewarm_failed = set()  # window kinds whose prewarm draw has been reported
         # Two orders of the same slots: `_kinds` is the back-stack's above the
         # desk (the order the windows opened in, which the chips keep), and
@@ -521,7 +522,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self._places = {}
             for key, win in self.windows.items():
                 self._places[key] = (win.scales, win.x, win.y, win.w, win.h, win.saved,
-                                     win.lent)
+                                     win.lent, win.minimized)
+            self._stood = (self.z_order, self.focus_key)
         self._drop_wins()
         self._kinds = []
         self.z_order = []
@@ -932,6 +934,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if keys != self._kinds:
             alive = set(keys)
             old = self.focus_key
+            stood, self._stood = self._stood, None      # a relayout dropped them all
+            if stood is not None:
+                old = stood[1]
             for g in list(self.windows):
                 if g not in alive:
                     self._drop_win(self.windows.pop(g))
@@ -951,7 +956,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     order.append(g)
             self.z_order = order
             pushed = keys[-1] if keys and keys[-1] not in self.windows else None
-            lead = front if front in alive else pushed
+            if stood is not None and pushed in stood[0]:
+                pushed = None
+            lead = front if front in alive else pushed if pushed is not None else old
             refused = None
             for depth, g in enumerate(keys):
                 if g not in self.windows:
@@ -974,6 +981,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 if pushed in refused:
                     pushed = None
             order = list(order)
+            if stood is not None:
+                order = []
+                for g in stood[0]:
+                    if g in self.windows:
+                        order.append(g)
             for g in keys:
                 if g not in order:
                     order.append(g)
@@ -992,7 +1004,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 new = front
             elif pushed is not None:
                 new = pushed
-            elif old in alive:
+            elif old in alive or stood is not None and old is None:
                 new = old
             else:
                 new = order[-1] if order else None
@@ -1051,7 +1063,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if key in ("artwork", "appearance"):
             return (full.w - full.w // 8, full.h - full.h // 10)
         if key == "update":
-            return (full.w // 2, full.h // 2)
+            return (full.w // 2, full.h // 2 + 20 * fs)
         # Settings + default: a compact floating panel (the Picotron proportion),
         # never a near-fullscreen sheet.
         return (max(340 * fs, full.w * 2 // 5), max(300 * fs, full.h * 3 // 5))
@@ -1110,6 +1122,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 win.lent = place[6]
                 self._set_full(win)
             self._build_content(win)
+            win.minimized = place[7]
             if warm:
                 self.prewarm(win)
             return win
@@ -1119,6 +1132,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             x, y, w, h = self._cascade(kind, w, h, title_h, depth, fs)
         x, y = self._clear_of_subject(x, y, w, h, fs)
         win = _Win(kind, x, y, w, h, title_h)
+        win.minimized = place is not None and place[7]
         win.scales = scales
         win.proc = proc
         if self._opens_full(kind) if place is None else place[5] is not None:
@@ -1654,12 +1668,6 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         p = self.ws.procs.by_key.get(key)
         return self.windows[key].lent, (p.player if p is not None else
                                         self.ws.run.player if key == "desktop" else None)
-
-    def shows_from(self, pid):
-        if self.mode != "desktop":
-            return FullscreenStackWM.shows_from(self, pid)
-        lent, pl = self._cover()
-        return lent == pid or pl is not None and pl.pid == pid
 
     def _opens_full(self, kind):
         """Whether a window of `kind` opens full screen: over an app that
@@ -2732,6 +2740,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                         and hasattr(self.root_canvas, "copy_last")):
                     self._wash_all = True
                 else:
+                    if not up:
+                        self._pop_washed_drop()
                     ws.mark_dirty()
         # NOTE deliberately NO pointer-state condition: a finger playing a touch
         # cart moves the (hidden) pointer every frame, and the desktop shows no

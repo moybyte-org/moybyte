@@ -1,6 +1,6 @@
 {
- "bar/big_960x720_fs3_dark": "sha256:bae288e8d0fa3eb0cc52d427b5c4668d041d756b976fcd1f08d853d23fbb190d",
- "bar/p4_1024x600_cs2_fs1_windowed": "sha256:a4b1f10fa76a014630cbbc7406cd5f323323b7e7e0e8e20d8a04acc8aec04020",
+ "bar/big_960x720_fs3_dark": "sha256:a1ebc9461f9ae8447996cc5848edaac3ea6c9effda1cc94c8cc0eb62ca6cf906",
+ "bar/p4_1024x600_cs2_fs1_windowed": "sha256:7bdcd826850da3c875fbc6b977a7da84baa955e07ea1aac04b361ffe9ec0550e",
  "bar/p4_1024x600_fs2_dark": "sha256:a7b81d1ede1921ce435621074f466a57bfb30740e770ad1b5404b87e00f2a3d8",
  "bar/tdeck_320x240_fs1_dark": "sha256:09c2d57b1ea1c0083ac6329a47373e31a7b55caf63aea3456a0c0bf600280245"
 }

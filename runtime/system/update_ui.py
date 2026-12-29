@@ -375,9 +375,9 @@ class UpdateUI:
         return self._words_at is None
 
     def _update_pointer(self, px, py, click):
-        """The X in the title row, and the page's own buttons: a tap anywhere
+        """The X in the title row (a desk's window has its own), and the page's buttons: a tap anywhere
         else does nothing."""
-        if click and _in(px, py, self.ws.layout.set_back):
+        if click and _lb.metric_class() != _lb.DESK and _in(px, py, self.ws.layout.set_back):
             if self._upd_phase != "done":
                 self._exit_update()
             return
@@ -731,6 +731,8 @@ class UpdateUI:
                 say("%d / %d KB" % (done // 1024, total // 1024))
             else:
                 say("%d KB" % (done // 1024))
+            if self._addon is None and getattr(u, "slow", False):
+                say(SLOW)
             leave = "Cancel"
         elif phase == "confirm" and self._upd_bin:
             path, size = self._upd_bin
@@ -796,6 +798,8 @@ class UpdateUI:
             say(BAR)
             say((done / total) if total else 0.0)
             say("%d / %d KB" % (done // 1024, total // 1024))
+            if getattr(cu, "slow", False):
+                say(SLOW)
             leave = "Cancel"
         elif phase == "c6_flashing":
             cu = getattr(self.ws, "c6_updater", None)
@@ -867,15 +871,21 @@ class UpdateUI:
             self._shown = screen
             pg = self._page()
             pg.run_action(pg.actions["show"], (screen,), "the update screen")
-        cv.rect(0, 0, lay.w, lay.h, th["bar"])      # the screen has no bar of its own
-        rect = (lay.cx, lay.cy, lay.cw, lay.ch)
         desk = _lb.metric_class() == _lb.DESK
+        if desk:                    # in a window, whose title and X are the way out
+            cv.rect(0, 0, lay.w, lay.h, th["panel"])
+            rect = (0, 0, lay.w, lay.h)
+        else:                       # the screen has no bar of its own
+            cv.rect(0, 0, lay.w, lay.h, th["bar"])
+            rect = (lay.cx, lay.cy, lay.cw, lay.ch)
         self._host.begin(cv, th, rect, desk)
         pg = self._page()
         pg.paint(dt, cv, th, rect, desk)
         host = self._host
         if pg.owes or host.owed or host.owes() or host.tap == 2:
             ws.request_frame()              # a tap's release, or the hints of a focus just moved
+        if desk:
+            return
         if not ws.draw_icon("close", lay.set_back, th["ink"], cv):    # the theme's set, else
             _bar_mini_btn("X", lay.set_back, th["danger"], cv, lay.tap_box(lay.set_back, 18, 14))
 
@@ -904,6 +914,7 @@ class _Damage:
 
 # -- the page -------------------------------------------------------------------
 
+SLOW = "The connection is slow, going on..."
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
 CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
 MISHAP = ("mishap",)            # a screen's first line: what happened, what it means, the cause exact

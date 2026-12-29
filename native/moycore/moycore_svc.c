@@ -1150,6 +1150,11 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
         moy_kfree(envc);
         return MOYCORE_SVC_NOMEM;
     }
+    for (size_t i = 0; i < count && moy_proof_open != NULL; i++) {
+        struct moy_proof_read *r = moy_proof_open(pid);      // the bytes it runs (moy_proof.h)
+        moy_proof_add(r, chunks[i].src, chunks[i].n + (chunks[i].fixed ? MOYCORE_CHUNK_SIG : 0));
+        moy_proof_close(r);
+    }
     s->src = copy;
     s->n = n;
     s->env = envc;

@@ -114,8 +114,9 @@ void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned place);
   `BOARD` block to THE LATE CHECK (G5, section 6).
 - The boot mark is `moy_kmem_mark()`, called at the end of every board's
   start: a console's first frame (`moy_kernel_boot_ok`), a Zero's serving
-  line (`device/zero_host.py`). It makes THE MARK's table
-  (`native/moy_kernel/moy_kmem_late.h`): the `RUN`, `BRIEF` and `BOARD`
+  line (`device/zero_host.py`). It starts THE MARK's table
+  (`native/moy_kernel/moy_kmem_late.h`), whose 16 KB the kernel makes at its
+  own start (`moy_kmem_reserve`): the `RUN`, `BRIEF` and `BOARD`
   blocks made after it that are alive, by call, read as
   `moy_kernel.kalloc_late()`.
 
@@ -182,7 +183,9 @@ high end was the one shield against unowned blocks made during a run.
 **G3, on glass: three exact assertions, no band** (`tests/glass/test_perf.py`;
 the Zeros' in `tests/glass/test_web.py`):
 
-1. **The region takes every block**: `moy_kernel.kpool()`'s misses are 0.
+1. **The region takes every block**: `moy_kernel.kpool()`'s misses are 0, and
+   its high water less the cable's ring (`native/moy_kernel/moy_kernel.h`)
+   leaves a fifth to spare.
 2. **Nothing of a run survives it**: at a quiescent desk with no run alive,
    PROCS, ELF and LANES hold 0 bytes; from phase 1b, no `RUN` or `BRIEF` block
    made after the mark is alive either, listed by site.

@@ -746,6 +746,27 @@ def test_the_theme_fuzz_runs_clean_under_the_sanitizers():
     assert m and int(m.group(1)) == 2000 and int(m.group(2)) > 200, out
 
 
+def test_an_install_without_memory_changes_nothing(tmp_path):
+    """Each block an install takes, refused in turn: it answers NOMEM, what
+    was installed stays whole, and every block it took for itself is freed."""
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        pytest.skip("no C compiler")
+    comp = native_parts.THEME
+    at = lambda n: next(os.path.join(d, n) for d in comp.dirs if os.path.isfile(os.path.join(d, n)))
+    base = [cc, "-std=c99", "-g", "-c", "-Wall"] + ["-I" + d for d in comp.dirs]
+    objs = []
+    for src, extra in ((at("moy_theme.c"), ["-Dmalloc=t_malloc", "-Dcalloc=t_calloc", "-Dfree=t_free"]),
+                       (at("moy_json.c"), []), (at("moy_ui_tables.c"), []),
+                       (os.path.join(os.path.dirname(__file__), "theme_nomem.c"), [])):
+        objs.append(str(tmp_path / (os.path.basename(src) + ".o")))
+        subprocess.run(base + extra + [src, "-o", objs[-1]], check=True)
+    exe = str(tmp_path / "theme_nomem")
+    subprocess.run([cc] + objs + ["-lm", "-o", exe], check=True)
+    out = subprocess.run([exe], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+
+
 def test_the_reader_keeps_its_refusals():
     """The loader reads through moy_json's scanner and keeps what a theme
     refuses that JSON takes: NaN and the infinities, at any depth, and a

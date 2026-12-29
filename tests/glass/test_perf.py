@@ -419,7 +419,7 @@ FELT = ("modal open frame", "modal close frame", "window drag fps", "window drag
 # The region's figures the end probe records again as `end <name>`
 # (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS): what the session made it
 # take and miss.
-KMEM_END = ("kpool high", "kpool misses")
+KMEM_END = ("kpool high", "kpool high less ring", "kpool misses")
 # The most the UI engine held of PSRAM since the boot (moy_uitree.mem()[3]), at the end too
 UI_END = ("psram ui high",)
 
@@ -519,6 +519,25 @@ def test_perf_drift_region_takes_every_block(end_probe):
     assert misses == 0, "the kernel's pool refused %d blocks since the boot (its " \
         "high water %s KiB of %s KiB)" % (misses, end_probe["kpool high"]["value"],
                                           end_probe["kpool size"]["value"])
+
+
+@needs("console")
+def test_perf_drift_region_keeps_a_fifth_to_spare(end_probe):
+    """The pool's high water since the boot, a fifth on top, is within its
+    size (MOY_KPOOL_REGION), so a busier session than this one finds room. It
+    is judged less the 32 KB ring the first push over the cable makes, which
+    a console nobody pushes to never has; both are in the record. Past it,
+    find what came into the pool before making the pool larger: its room is
+    the games'."""
+    got = perf_pass.kpool_spare(end_probe)
+    if got is None:
+        pytest.skip("the board keeps no small-block pool")
+    peak, most = got
+    print("\nPOOL: %.1f KiB at its highest, %.1f with the cable's ring, of %.0f"
+          % (peak, end_probe["kpool high"]["value"], end_probe["kpool size"]["value"]))
+    assert peak <= most, "the kernel's pool held %.1f KiB (%.1f with the cable's ring) " \
+        "of %.0f, and a fifth to spare allows %.1f" % (
+            peak, end_probe["kpool high"]["value"], end_probe["kpool size"]["value"], most)
 
 
 @needs("console")

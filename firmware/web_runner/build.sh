@@ -56,6 +56,8 @@
 #     (tools/patch_map_load.py, as every console board does).
 #   - py/gc.c: a block grown in place to its area's end keeps a collect inside
 #     the area (tools/patch_gc_last_block.py, as every board does).
+#   - lib/uzlib/tinflate.c: a deflate code that names nothing ends the stream
+#     (tools/patch_uzlib_codes.py, as every board does).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -207,6 +209,8 @@ PYEOF
   "${PY}" "${REPO_ROOT}/tools/patch_actor_value.py" "${MPY_DIR}"
   # A block grown in place names its own last block, as on every board.
   "${PY}" "${REPO_ROOT}/tools/patch_gc_last_block.py" "${MPY_DIR}"
+  # A deflate code that names nothing ends the stream, as on every board.
+  "${PY}" "${REPO_ROOT}/tools/patch_uzlib_codes.py" "${MPY_DIR}"
   # frozen_content.c is written again when the C build's qstrs move, as on
   # every board.
   "${PY}" "${REPO_ROOT}/tools/patch_frozen_qstrs.py" "${MPY_DIR}"
@@ -382,7 +386,7 @@ mkdir -p "${STAGE_DIR}/modules"
 # answering rather than off the console actually binding one. A headless Zero
 # therefore had no update row at all. tests/test_staging_closure.py now derives
 # this list rather than trusting it.
-for _mod in web_boot web_canvas gpio_link update_link carts_link media_link page_link wifi_link offline_link trash_link web_p8 web_vfs; do
+for _mod in web_boot web_canvas gpio_link update_link carts_link media_link page_link wifi_link offline_link backup_link trash_link web_p8 web_vfs; do
   cp "${SCRIPT_DIR}/${_mod}.py" "${STAGE_DIR}/modules/${_mod}.py"
 done
 

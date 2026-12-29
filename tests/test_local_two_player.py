@@ -77,7 +77,7 @@ class _Prefs:
 
     def __init__(self):
         from runtime.moy_spine import Settings
-        self.rows = Settings(lambda text: True)
+        self.rows = Settings(lambda: True)
 
 
 class _Ws:

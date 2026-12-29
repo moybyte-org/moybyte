@@ -86,18 +86,7 @@ static int flush(moy_settings_t *s) {
     if (s->dirty == 0u) {
         return 1;
     }
-    if (s->save == NULL) {
-        return 0;
-    }
-    size_t n = moy_settings_dump(s, NULL, 0);
-    char *text = s->mem->alloc(n + 1u);
-    if (text == NULL) {
-        return 0;
-    }
-    moy_settings_dump(s, text, n);
-    int landed = s->save(s->save_ctx, text, n);
-    s->mem->release(text, n + 1u);
-    if (!landed) {
+    if (s->save == NULL || !s->save(s->save_ctx)) {
         return 0;
     }
     s->dirty = 0u;
@@ -546,9 +535,7 @@ void moy_prefs_free(moy_prefs_t *p) {
     p->mem->release(p, sizeof(moy_prefs_t));
 }
 
-static int prefs_thunk(void *ctx, const char *text, size_t len) {
-    (void)text;
-    (void)len;
+static int prefs_thunk(void *ctx) {
     prefs_ns_t *e = ctx;
     moy_prefs_t *p = e->table;
     return p->save != NULL && p->save(p->save_ctx, e->ns, e->n, e->rows);

@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 5,
+  "version": 6,
   "title": "Moy Home",
   "id": "moyhome",
   "runtime": "lua",
@@ -14,25 +14,24 @@
     "warns.lua",
     "scene.lua",
     "parts.lua",
-    "mini.lua",
     "main.lua"
   ],
   "extensions": [
     "moybyte.uitree"
   ],
-  "description": "The clock, the weather, the rooms and the music on one page. Works with your Home Assistant server. Not an official app.",
+  "description": "The clock, the weather, your rooms and your music on one page, big enough to read from across the kitchen. Needs Home Assistant running in your home. Not an official Home Assistant app.",
   "moybyte": {
     "type": "app",
-    "api": 29,
+    "api": 30,
     "permissions": [
       "http",
       "prefs",
+      "signin",
       "launch",
       "installed",
       "front",
       "alarms",
-      "notifications",
-      "appearance"
+      "notifications"
     ],
     "required": [
       "http",

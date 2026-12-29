@@ -162,7 +162,7 @@ class PaintDraw:
         d = self.doc
         vx, vy, vw, vh = lay.view
         x, y, w, h, sx, sy, sw, sh, q = spec
-        r = lay.radius
+        r = _ui_draw.corner(lay.radius)
         src = self._src
         src[0] = sx
         src[1] = sy
@@ -170,7 +170,7 @@ class PaintDraw:
         src[3] = sh
         full = w == vw and h == vh
         if lay.desk:
-            cv.rrect(vx, vy, vw, vh, 10, th["panel"])
+            cv.rrect(vx, vy, vw, vh, _ui_draw.corner(10), th["panel"])
             hole = self._hole
             hole[0] = x
             hole[1] = y

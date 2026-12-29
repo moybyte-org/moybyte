@@ -68,7 +68,6 @@ typedef struct {
 static card_t *card_p;
 #define card (*card_p)
 
-void *moy_store_raw_alloc(size_t n);
 static int card_mount(uint32_t sectors);
 static int card_hold(int on);
 

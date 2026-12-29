@@ -28,6 +28,7 @@ import time
 import pytest
 
 import glass
+import paint_scratch
 import push_cart
 from glass import needs, chaos
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, push_tiny_dash, a_picture_painted_once_stays, a_painted_ground_costs_no_copy, a_lent_canvas_is_the_plain_composite, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
@@ -48,10 +49,10 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
     assert board.pyval("ws.spine.open_app(ws.app('artwork'))", strict=True)
     board.drain(2.5)
     try:
+        paint_scratch.begin(board)
         board.pyexec(
             "import time\n"
             "a = ws.app('artwork')\n"
-            "a._fresh_doc(a.doc.W, a.doc.H)\n"
             "ws._paint_probe = 1\n"
             "ws._paint_saves = []\n"
             "def _paint_timed(*args, _save=a._art.save):\n"
@@ -108,14 +109,13 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
             "(f.decode_image(f.load(%r, %r)[0])))(ws.app('artwork')._art._files)" % (kind, name),
             strict=True)
         assert same, "the saved drawing does not read back as the page"
-        board.pyval("ws.app('artwork')._art._files.delete(%r, %r) and None" % (kind, name),
-                    strict=True)
         return worst
     finally:
         board.pyval("[delattr(o, k) for o, k in ((ws.app('artwork')._art, 'save'), "
                     "(ws, '_paint_pix'), (ws, '_paint_probe'), (ws, '_paint_saves')) "
                     "if k in o.__dict__] and None")
         _home_desk(board)
+        paint_scratch.end(board)
 
 
 def cart_runs_and_exits(board, spec, title=None, door="quit", clear=0):
@@ -427,7 +427,7 @@ def _front_proof(shift):
     comp = ws.comp
     gc = ws.run.canvas
     gw, gh = gc.w, gc.h
-    ox, oy, scale = ws.wm.play_viewport()
+    ox, oy, scale = ws.wm.viewport()
     assert scale == 1, scale
     fbw, fbh = comp.size()
     scr = ws.sys_canvas.front_scratch(gw, gh)

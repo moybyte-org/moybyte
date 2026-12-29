@@ -155,6 +155,8 @@ void moy_kernel_test_restart(int test);
 // second stage resets the chip (moy_crash.h, A RESET WITH NO RECORD).
 void moy_kernel_lock(void);
 void moy_kernel_test_crash(bool abort_not_fault, uint32_t after_us);
+// A P4's restart with the other core amid a cache sync: moy_kernel.test("sync").
+void moy_kernel_test_sync(void);
 
 // kstop: N soft resets of the VM service, counted (the dev channel's word),
 // heapcaps printed before and after each. Test-only, never in a kid's
@@ -250,6 +252,15 @@ size_t moy_kpool_size(const void *p);
 // (its bytes, bytes in use at the high water, allocations the pool could not
 // take); false, the size and high water 0, when there is no pool.
 bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses);
+// THE CABLE'S RING: the stdin ring a console takes from the pool at its first
+// push over the cable and keeps until a restart (native/moy_serial, 32 KB
+// where MOY_SERIAL_RING_BYTES asks for it). A console nobody pushes to never
+// has it, and every on-glass suite does, so the pool's size is judged by the
+// high water without it (tests/glass/test_perf.py), and both are recorded.
+// moy_kpool_ring: a ring of `n` bytes was made when the high water was
+// `before`.
+void moy_kpool_ring(size_t before, size_t n);
+size_t moy_kpool_high_less_ring(size_t high);
 
 // Whether a Python thread beside the VM's own lives, by the port's name for
 // them (mpthreadport.c).

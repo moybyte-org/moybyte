@@ -277,7 +277,7 @@ typedef struct {
     uint32_t rq_want;                   // ...its length when whole
     size_t pre;                         // bytes the webhost read past the sign-in, in `in`
     moy_live_req_t *handed;             // ...and the one waiting for the webhost
-    int sent_bad;                       // a frame to the page failed (MOY_LIVE_END_SEND)
+    volatile int sent_bad;              // a frame to the page failed (MOY_LIVE_END_SEND)
     int page_closed;                    // the page's close frame came (MOY_LIVE_END_PAGE),
                                         // 2 saying MOY_LIVE_AGAIN
     size_t will_n;                      // the goodbye's bytes in b->will
@@ -351,8 +351,14 @@ static int room(int ws) {
 
 // The plaintext at `d`, `n` bytes (MOY_WS_HEAD free before it, MOY_SEAL_TAG
 // after), sealed and sent on `ws` under the send lock, which the caller
-// holds: 0, or -1 when the socket failed.
+// holds: 0, or -1 when the socket failed. A socket that failed once takes
+// nothing more: a frame after the one that did not go would sit in a
+// half-sent one, or give an answer its end over a hole. pump() ends it, and
+// the page asks again on its next.
 static int send_locked(int ws, uint8_t *d, size_t n) {
+    if (L->sent_bad) {
+        return -1;
+    }
     if (room(ws) < 0) {
         L->sent_bad = 1;
         return -1;
@@ -795,6 +801,9 @@ static int pump(int ws) {
         if (L->cut) {
             moy_ws_close(ws, L->cut == 2 ? 4001 : 1008, L->cut == 2 ? "taken" : "revoked");
             return MOY_LIVE_END_CUT;
+        }
+        if (L->sent_bad) {              // the webhost's: an answer's frame
+            return MOY_LIVE_END_SEND;
         }
         uint32_t now = moy_net_ms();
         if (now - L->heard > MOY_LIVE_IDLE_MS) {

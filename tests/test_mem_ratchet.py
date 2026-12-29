@@ -40,6 +40,10 @@ VERDICTS = {
     ("device/moycore_glue.py", "_p8_pair"): "the PICO-8 launch's verdict",
     ("runtime/run/cart_api.py", "make_layer"): "the cart's None for a layer declined (SPEC.md 6)",
     ("runtime/toolkit/ui_host.py", "__getattr__"): "a page refused its context, on a spare",
+    ("device/page_backup.py", "request"): "a page's backup: \"not enough memory\" on the page",
+    ("device/zero_host.py", "_room"): "the same, said before the first piece of a backup",
+    ("device/console_webhost.py", "request"): "a backup sent to the console, refused on the page",
+    ("device/console_webhost.py", "put"): "the same, at a piece of it",
 }
 
 HANDLERS = {
@@ -264,6 +268,7 @@ LIFE_CLAIMS = {
     "moy_kernel/moy_kernel.c": (1, 0),
     "moy_kernel/moy_kmem_who.c": (1, 0),
     "moy_net/moy_live_svc.c": (1, 0),
+    "moy_net/moy_net_port.c": (0, 2),    # an open WebSocket's: a run
     "moy_net/moy_svc_web.c": (1, 0),
     "moy_net/moy_wifi.c": (1, 0),
     "moy_play/moy_play_stop.c": (1, 0),
@@ -272,6 +277,7 @@ LIFE_CLAIMS = {
     "moy_sh/moy_sh_store.c": (0, 1),     # a store command's: a run
     "moy_ssh/moy_ssh.c": (0, 2),         # an ssh session's: a run
     "moy_tty/moy_tty_sys.c": (0, 2),     # a terminal session's: a run
+    "moy_ui/moy_theme.c": (1, 0),
     "moy_ui/moy_ui_depth.c": (1, 0),
     "moy_usb/moy_usb_host.c": (1, 0),
     "moy_wasm/modmoy_wasm.c": (1, 5),

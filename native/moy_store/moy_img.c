@@ -168,6 +168,60 @@ int moy_img_head(const char *text, size_t n, uint32_t *w, uint32_t *h) {
     return head(text, n, w, h, &b, &be);
 }
 
+// The rest of a match, up to `end`: the inflater gives a match's bytes one a
+// call, and they lie in its window, the ring's or the picture's own.
+static void match_rest(uzlib_uncomp_t *z, uint8_t *end) {
+    while (z->curlen && z->btype && z->dest < end) {
+        uint32_t n = z->curlen, room = (uint32_t)(end - z->dest);
+        n = n < room ? n : room;
+        uint8_t *to = z->dest;
+        const uint8_t *from = to + z->lzOff;        // the whole picture's: lzOff is back from dest
+        if (z->dict_ring) {
+            uint32_t f = (uint32_t)z->lzOff, t = z->dict_idx, size = z->dict_size;
+            n = n < size - f ? n : size - f;
+            n = n < size - t ? n : size - t;
+            to = z->dict_ring + t, from = z->dict_ring + f;
+            z->lzOff = (int)((f + n) % size), z->dict_idx = (t + n) % size;
+        }
+        if (to == from + 1) {
+            memset(to, *from, n);
+        } else if (to > from && to < from + n) {
+            for (uint32_t i = 0; i < n; i++) {
+                to[i] = from[i];                    // it reads what it wrote
+            }
+        } else {
+            memmove(to, from, n);
+        }
+        if (z->dict_ring) {
+            memcpy(z->dest, to, n);
+        }
+        z->dest += n;
+        z->curlen -= n;
+    }
+}
+
+// The stream's next bytes from z->dest up to `end`: the inflater's last
+// status, UZLIB_DONE where the stream ended with its checksum good.
+static int inflate(uzlib_uncomp_t *z, uint8_t *end) {
+    const uint8_t *was = z->dest;
+    int rc = UZLIB_OK;
+    match_rest(z, end);
+    while (rc == UZLIB_OK && z->dest < end) {
+        z->dest_limit = z->dest + 1;
+        rc = uzlib_uncompress(z);
+        match_rest(z, end);
+    }
+    z->checksum = uzlib_adler32(was, (unsigned)(z->dest - was), z->checksum);
+    if (rc == UZLIB_DONE) {
+        uint32_t sum = 0;
+        for (int i = 0; i < 4; i++) {
+            sum = sum << 8 | uzlib_get_byte(z);
+        }
+        rc = sum == z->checksum ? UZLIB_DONE : UZLIB_CHKSUM_ERROR;
+    }
+    return rc;
+}
+
 int moy_img_decode(const char *text, size_t n, uint8_t *pix, size_t cap,
                    uint32_t *w_out, uint32_t *h_out, void *work) {
     uint32_t w, h;
@@ -198,12 +252,7 @@ int moy_img_decode(const char *text, size_t n, uint8_t *pix, size_t cap,
     // The buffer is the window too. Its byte past the picture is where a
     // stream longer than the picture shows itself.
     iw->z.dest_start = iw->z.dest = pix;
-    iw->z.dest_limit = pix + want + 1;
-    int st;
-    do {
-        st = uzlib_uncompress_chksum(&iw->z);
-    } while (st == UZLIB_OK && iw->z.dest < iw->z.dest_limit);
-    if (st != UZLIB_DONE || iw->z.dest != pix + want) {
+    if (inflate(&iw->z, pix + want + 1) != UZLIB_DONE || iw->z.dest != pix + want) {
         return MOY_IMG_NOT;
     }
     *w_out = w;
@@ -221,6 +270,9 @@ typedef struct {
     moy_img_read_t rd;
     void *ctx;
     uint32_t w, h;
+    uint32_t dw, dh, cw, ch;    // the picture made, and the crop it is made of
+    uint32_t sy, next;          // the source's next row, and the made picture's
+    int rc;                     // the inflater's last status
     size_t in_at, in_n;
     bool in_end;                // the source said 0
     bool failed;                // the source said < 0
@@ -316,12 +368,19 @@ static int verdict(const stream_t *st) {
     return st->failed ? MOY_IMG_READ : MOY_IMG_NOT;
 }
 
-int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, uint32_t *h) {
-    stream_t *st = state;
+// The JSON on either side of the value is read in the window, where nothing
+// of the picture lies yet, or any more: the source under these reads may be a
+// file system's, on the caller's stack.
+#define HEAD_AT 0
+#define TAIL_AT (2u * MOY_IMG_HEAD + 2u)
+
+// The source's bytes up to and including the first `"data"` and the quote
+// that opens its value, into hb: the object ahead of it, closed, its length
+// in *len.
+static int read_head(stream_t *st, moy_img_read_t rd, void *ctx, char *hb, size_t *len) {
     memset(st, 0, offsetof(stream_t, in));
     st->rd = rd;
     st->ctx = ctx;
-    char hb[MOY_IMG_HEAD + 1];
     size_t n = 0;
     while (n < 6 || memcmp(hb + n - 6, "\"data\"", 6) != 0) {
         int c = n < MOY_IMG_HEAD ? sbyte(st) : -1;
@@ -343,30 +402,89 @@ int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, 
         return MOY_IMG_NOT;
     }
     hb[n++] = '}';
-    const char *os, *oe;
-    if (object_wh(hb, n, &os, &oe, w, h) != MOY_IMG_OK) {
+    *len = n;
+    return sbyte_ws(st) == ':' && sbyte_ws(st) == '"' ? MOY_IMG_OK : verdict(st);
+}
+
+// What follows the value's closing quote, at most MOY_IMG_HEAD bytes: `}`, or
+// the object's other members and `}`. Those are an object of their own in
+// tb[0, *len), opened with `{` in their comma's place; *len 0 with none.
+static int read_tail(stream_t *st, char *tb, size_t *len) {
+    size_t n = 0;
+    int c;
+    *len = 0;
+    while ((c = sbyte(st)) >= 0) {
+        if (n == MOY_IMG_HEAD) {
+            return MOY_IMG_NOT;
+        }
+        tb[n++] = (char)c;
+    }
+    if (st->failed) {
+        return MOY_IMG_READ;
+    }
+    const char *t = moy_json_ws(tb, tb + n), *te = tb + n;
+    if (t < te && *t == '}') {
+        return moy_json_ws(t + 1, te) == te ? MOY_IMG_OK : MOY_IMG_NOT;
+    }
+    if (t >= te || *t != ',') {
         return MOY_IMG_NOT;
     }
-    if (sbyte_ws(st) != ':' || sbyte_ws(st) != '"') {
-        return verdict(st);
+    n = (size_t)(te - t);
+    memmove(tb, t, n);
+    tb[0] = '{';
+    te = tb + n;
+    const char *in = moy_json_ws(tb + 1, te);
+    const char *e = moy_json_value(tb, te, 0);
+    if (e == NULL || in >= te || *in == '}' || moy_json_ws(e, te) != te) {
+        return MOY_IMG_NOT;
+    }
+    *len = n;
+    return MOY_IMG_OK;
+}
+
+int moy_img_stream_head(void *state, moy_img_read_t rd, void *ctx, uint32_t *w, uint32_t *h) {
+    stream_t *st = state;
+    char *hb = (char *)st->window + HEAD_AT, *tb = (char *)st->window + TAIL_AT;
+    const char *os, *oe;
+    size_t n, tn;
+    int rc = read_head(st, rd, ctx, hb, &n);
+    if (rc != MOY_IMG_OK) {
+        return rc;
+    }
+    if (object_wh(hb, n, &os, &oe, w, h) != MOY_IMG_OK) {
+        // The size is not ahead of the value: the members of both sides are
+        // one object, and the source is begun again.
+        int c;
+        do {
+            c = sbyte(st);
+        } while (c >= 0 && c != '"');
+        rc = c < 0 ? verdict(st) : read_tail(st, tb, &tn);
+        if (rc != MOY_IMG_OK) {
+            return rc;
+        }
+        if (tn == 0) {
+            return MOY_IMG_NOT;
+        }
+        const char *in = moy_json_ws(moy_json_ws(hb, hb + n) + 1, hb + n);
+        n--;                                // the closing `}`
+        if (in < hb + n) {
+            hb[n++] = ',';
+        }
+        memcpy(hb + n, tb + 1, tn - 1);
+        if (object_wh(hb, n + tn - 1, &os, &oe, w, h) != MOY_IMG_OK || rd(ctx, NULL, 0) < 0) {
+            return MOY_IMG_NOT;
+        }
+        rc = read_head(st, rd, ctx, hb, &n);
+        if (rc != MOY_IMG_OK) {
+            return rc;
+        }
     }
     st->w = *w;
     st->h = *h;
     return MOY_IMG_OK;
 }
 
-// One more source row into `row`: the inflater's last status.
-static int inflate_row(stream_t *st, uint8_t *row, size_t n) {
-    st->z.dest_start = st->z.dest = row;
-    st->z.dest_limit = row + n;
-    int rc;
-    do {
-        rc = uzlib_uncompress_chksum(&st->z);
-    } while (rc == UZLIB_OK && st->z.dest < st->z.dest_limit);
-    return rc;
-}
-
-int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, uint32_t dh) {
+int moy_img_stream_cover_begin(void *state, uint32_t dw, uint32_t dh) {
     stream_t *st = state;
     uint32_t w = st->w, h = st->h;
     if (w == 0 || h == 0 || dw == 0 || dh == 0) {
@@ -383,49 +501,79 @@ int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, u
         return verdict(st);
     }
     // The crop: the source's centre at dst's aspect (cover_indices).
-    uint32_t cw, ch, sx0, sy0;
     if ((uint64_t)w * dh > (uint64_t)h * dw) {
-        ch = h;
-        cw = (uint32_t)((uint64_t)h * dw / dh);
-        cw = cw ? cw : 1u;
-        sx0 = (w - cw) / 2u;
-        sy0 = 0;
+        st->ch = h;
+        st->cw = (uint32_t)((uint64_t)h * dw / dh);
+        st->cw = st->cw ? st->cw : 1u;
     } else {
-        cw = w;
-        ch = (uint32_t)((uint64_t)w * dh / dw);
-        ch = ch ? ch : 1u;
-        sx0 = 0;
-        sy0 = (h - ch) / 2u;
+        st->cw = w;
+        st->ch = (uint32_t)((uint64_t)w * dh / dw);
+        st->ch = st->ch ? st->ch : 1u;
     }
-    uint32_t next = 0;
-    int rc = UZLIB_OK;
-    for (uint32_t sy = 0; sy < h; sy++) {
-        if (rc == UZLIB_DONE) {
+    st->dw = dw, st->dh = dh;
+    st->sy = st->next = 0;
+    st->rc = UZLIB_OK;
+    return MOY_IMG_OK;
+}
+
+static int stream_end(stream_t *st);
+
+int moy_img_stream_cover_rows(void *state, uint8_t *row, uint8_t *dst, uint32_t work) {
+    stream_t *st = state;
+    uint32_t w = st->w, dw = st->dw, dh = st->dh;
+    uint32_t sx0 = (w - st->cw) / 2u, sy0 = (st->h - st->ch) / 2u;
+    uint32_t done = 0, n64 = st->n64;
+    for (; st->sy < st->h; st->sy++) {
+        if (done >= work) {
+            return MOY_IMG_MORE;
+        }
+        if (st->rc == UZLIB_DONE) {
             return MOY_IMG_NOT;             // the stream ended before the picture
         }
-        rc = inflate_row(st, row, w);
-        if (rc < 0 || st->z.dest != row + w) {
+        st->z.dest_start = st->z.dest = row;
+        st->rc = inflate(&st->z, row + w);
+        if (st->rc < 0 || st->z.dest != row + w) {
             return verdict(st);
         }
         bool first = true;
-        while (next < dh && sy0 + (uint32_t)((uint64_t)next * ch / dh) == sy) {
-            uint8_t *o = dst + (size_t)next * dw;
+        while (st->next < dh && sy0 + (uint32_t)((uint64_t)st->next * st->ch / dh) == st->sy) {
+            uint8_t *o = dst + (size_t)st->next * dw;
             if (first) {
                 const uint8_t *r = row + sx0;
                 for (uint32_t x = 0; x < dw; x++) {
-                    o[x] = r[(uint64_t)x * cw / dw];
+                    o[x] = r[(uint64_t)x * st->cw / dw];
                 }
                 first = false;
             } else {
                 memcpy(o, o - dw, dw);
             }
-            next++;
+            st->next++;
         }
+        done += w + (st->n64 - n64) * MOY_IMG_CHAR_WORK;
+        n64 = st->n64;
     }
-    if (rc != UZLIB_DONE) {
+    return stream_end(st);
+}
+
+int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, uint32_t dh) {
+    int rc = moy_img_stream_cover_begin(state, dw, dh);
+    return rc == MOY_IMG_OK ? moy_img_stream_cover_rows(state, row, dst, UINT32_MAX) : rc;
+}
+
+// Whether the object's `key`, where it has one, is `want`.
+static bool tail_says(const char *o, const char *oe, const char *key, uint32_t want) {
+    const char *v, *ve;
+    int64_t got;
+    return !moy_json_get(o, oe, key, &v, &ve) || (moy_json_int(v, ve, &got) == 1 && got == (int64_t)want);
+}
+
+// The picture is whole: what follows its last pixel, checked.
+static int stream_end(stream_t *st) {
+    if (st->rc != UZLIB_DONE) {
         uint8_t probe;                      // a stream longer than the picture
-        rc = inflate_row(st, &probe, 1);
-        if (rc != UZLIB_DONE || st->z.dest != &probe) {
+        st->z.dest_start = st->z.dest = &probe;
+        st->rc = inflate(&st->z, &probe + 1);
+        if (st->rc != UZLIB_DONE || st->z.dest != &probe) {
             return verdict(st);
         }
     }
@@ -435,31 +583,15 @@ int moy_img_stream_cover(void *state, uint8_t *row, uint8_t *dst, uint32_t dw, u
         || st->pads != (int)((4u - st->n64 % 4u) % 4u)) {
         return verdict(st);
     }
-    // What follows the value, at most MOY_IMG_HEAD bytes: `}`, or the
-    // object's other members (a copy's provenance) and `}`.
-    char tb[MOY_IMG_HEAD + 1];
-    size_t n = 0;
-    int c;
-    while ((c = sbyte(st)) >= 0) {
-        if (n == MOY_IMG_HEAD) {
-            return MOY_IMG_NOT;
-        }
-        tb[1 + n++] = (char)c;
-    }
-    if (st->failed) {
-        return MOY_IMG_READ;
-    }
-    const char *t = moy_json_ws(tb + 1, tb + 1 + n), *te = tb + 1 + n;
-    if (t < te && *t == '}') {
-        return moy_json_ws(t + 1, te) == te ? MOY_IMG_OK : MOY_IMG_NOT;
-    }
-    if (t >= te || *t != ',') {
+    // The object's other members (a copy's provenance): of a name twice the
+    // last counts, so one after the data may not say another size or picture.
+    char *tb = (char *)st->window + TAIL_AT;
+    size_t n;
+    int rc = read_tail(st, tb, &n);
+    const char *v, *ve;
+    if (rc == MOY_IMG_OK && n && (moy_json_get(tb, tb + n, "data", &v, &ve)
+                                  || !tail_says(tb, tb + n, "w", st->w) || !tail_says(tb, tb + n, "h", st->h))) {
         return MOY_IMG_NOT;
     }
-    char *o = (char *)t;
-    *o = '{';
-    const char *in = moy_json_ws(o + 1, te);
-    const char *e = moy_json_value(o, te, 0);
-    return e != NULL && in < te && *in != '}' && moy_json_ws(e, te) == te ? MOY_IMG_OK
-                                                                       : MOY_IMG_NOT;
+    return rc;
 }

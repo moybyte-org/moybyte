@@ -78,6 +78,9 @@ def _voices(st, ink, solid, out):
 
 def lane_ink(th, lane):
     """A lane's ink (colour means channel, and nothing else)."""
+    own = _ui_draw.LANES[0]
+    if own is not None:
+        return own[lane & 3]
     return (_CH_DAY if th.get("surface_light", False) else _CH_NIGHT)[lane & 3]
 
 

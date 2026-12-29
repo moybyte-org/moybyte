@@ -114,12 +114,15 @@ void moy_http_close(int fd);
 // which never wraps, and its low 32 bits), a sleep, and memory that is the
 // kernel's (PSRAM on a board), never the VM's heap: moy_net_alloc_lasting's for
 // a table kept for the board's life from its first use (the region on a
-// board, moy_kmem.h), both zeroed and freed with moy_net_free.
+// board, moy_kmem.h), moy_net_alloc_run's for what a server may pile up while
+// an app reads slowly (a WebSocket's messages, never the region), each zeroed
+// and freed with moy_net_free.
 uint64_t moy_net_ms64(void);
 uint32_t moy_net_ms(void);
 void moy_net_sleep_ms(uint32_t ms);
 void *moy_net_alloc(size_t n);
 void *moy_net_alloc_lasting(size_t n);
+void *moy_net_alloc_run(size_t n);
 void moy_net_free(void *p);
 // The SHA-256 of `n` bytes at `p`, at the platform's speed: the board's SHA
 // engine (mbedtls) on a board, moy_ota.h's software digest elsewhere. A
@@ -504,6 +507,13 @@ int moy_web_open(const char *path, int on);
 int moy_web_page(void);
 size_t moy_web_opens(char *out, size_t cap);
 
+// The listener on `port` for a sign-in's phone (moy_signin.h), which has the
+// server while it lasts, every browser signed out first: 0, or bind's errno.
+// Where the host was serving it
+// keeps its own port (moy_web_state) and carries on after; where it was not,
+// it stops with the sign-in, which has to be on by then (moy_signin_start).
+int moy_web_signin(uint16_t port);
+
 // The parked request: 1 and its spans (good until moy_web_answer), or 0.
 int moy_web_take(const char **method, size_t *method_n, const char **target,
                  size_t *target_n, const char **body, size_t *body_n);
@@ -639,7 +649,10 @@ int moy_net_dialing(void);
 // test asks for one; an image with neither (the unix port, the browser) has
 // no gate. moy_conn_open refuses MOY_NET_ENET behind it, so every client on
 // it (moy_httpc, the fetch worker, the media service, the updater) is gated.
+// moy_net_open asks it in every image, 1 where there is none; moy_net_online
+// is the station's own, and only moy_net_port.c names it, weakly.
 int moy_net_online(void);
+int moy_net_open(void);
 
 // The floor a certificate's dates are held to (moy_net_port.c's THE FLOOR),
 // read from NVS: once a start, on the VM's task (moy_nvs.h). A handshake on
@@ -791,138 +804,23 @@ static inline int moy_wifi_remember(int ok, const char *password,
 
 // -- the station's transmit power ----------------------------------------------
 
-// The power a join asks the radio for, in esp_wifi_set_max_tx_power's quarter
-// dBm. Full power is the first try; a board whose antenna is mismatched (the
-// ESP32-C3 SuperMini's) garbles its own frames there and the access point
-// never answers its authentication, so a join refused that way is retried a
-// step lower, down to the floor and round again to full. The power that got
-// an address is remembered per network (moy_wifi_txp_learn) and a later join
-// starts there; a join that fails at a remembered lower power walks back up
-// to full first, so a remembered power is never a trap.
-//   The step below full is 11 dBm (2026-12-03): at 15 dBm the bench
-// SuperMini got an address, but most of the ESP-NOW frames it relayed for its
-// page never reached a console on its channel, which then never kept to the
-// page's channel, and no match formed; at 11 dBm they all arrived.
+// In esp_wifi_set_max_tx_power's quarter dBm. A join asks for full power on
+// every board, whatever refused the last one: a refusal cannot say whether
+// the antenna garbles its frames or the network is far, and a far one is
+// further at less.
 #define MOY_WIFI_TXP_FULL 80u       // 20 dBm
-#define MOY_WIFI_TXP_MID 44u        // 11 dBm
-#define MOY_WIFI_TXP_FLOOR 34u      // 8.5 dBm
 
-// THE BOARD'S CAP: the most a board's antenna is asked for, whatever step the
-// walk is at, where its board names less than full (MOY_WIFI_TXP_CAP in its
-// mpconfigboard.cmake). The ESP32-C3 SuperMini's falls off a cliff just above
-// 11 dBm: from 12 its page's root (17 KB) slowed, by 13 several times over,
-// and from 17 the board lost its network (2026-12-11, #320 has the numbers);
-// so it asks 8.5 dBm, which serves the root as 11 does, a step clear of the
-// edge.
+// THE BOARD'S CAP: the most a board's antenna is asked for, where its board
+// names less than full (MOY_WIFI_TXP_CAP in its mpconfigboard.cmake). The
+// ESP32-C3 SuperMini's is mismatched on many boards and garbles its own
+// frames at full power: the access point never answers its authentication (a
+// join refused with reason 2). Its link falls off a cliff just above 11 dBm:
+// from 12 its page's root (17 KB) slowed, by 13 several times over, and from
+// 17 the board lost its network (2026-12-11, #320 has the numbers); so it
+// asks 8.5 dBm, which serves the root as 11 does, a step clear of the edge.
 #ifndef MOY_WIFI_TXP_CAP
 #define MOY_WIFI_TXP_CAP MOY_WIFI_TXP_FULL
 #endif
-
-// A refusal a garbled handshake gives: the access point never answered the
-// authentication (2) or the 4-way handshake ran out (15, 204, 205). A wrong
-// password gives 15 and 204 too; the walk costs it a round of attempts and
-// remembers nothing, since only an address is learned.
-static inline int moy_wifi_txp_garbled(int reason) {
-    return reason == 2 || reason == 15 || reason == 204 || reason == 205;
-}
-
-// A refusal a weak link gives: a garbled one, or a lost beacon (200) or a
-// network the scan did not find (201).
-static inline int moy_wifi_txp_weak(int reason) {
-    return moy_wifi_txp_garbled(reason) || reason == 200 || reason == 201;
-}
-
-// The power a join starts at: the one remembered for the network, else full.
-// A remembered power between the middle step and full is no step of this walk
-// (one learned when the middle step was higher) and starts at the middle step.
-static inline unsigned moy_wifi_txp_start(unsigned kept) {
-    if (kept == 0u) {
-        return MOY_WIFI_TXP_FULL;
-    }
-    return kept > MOY_WIFI_TXP_MID && kept < MOY_WIFI_TXP_FULL ? MOY_WIFI_TXP_MID : kept;
-}
-
-// The power the next attempt asks for, after one at `cur` was refused with
-// `reason`. `first`: the attempt was the first at a power that was known to
-// work (the remembered one, or the one that held the address just lost).
-// `search`: this network has needed less than full power, or this join met a
-// garbled refusal. Full power steps down only on a garbled refusal, or on any
-// weak one while searching (a mismatched antenna at full power also loses
-// the network's probe answers, 201): a board that never needed less stays at
-// full, since a network out of reach at full is out of reach lower too. Below
-// full, a weak refusal at a known power goes back to full, and any other
-// steps down, the floor wrapping to full.
-static inline unsigned moy_wifi_txp_next(int reason, unsigned cur, int first,
-                                         int search) {
-    if (cur >= MOY_WIFI_TXP_FULL) {
-        int step = moy_wifi_txp_garbled(reason) || (search && moy_wifi_txp_weak(reason));
-        return step ? MOY_WIFI_TXP_MID : MOY_WIFI_TXP_FULL;
-    }
-    if (!moy_wifi_txp_weak(reason)) {
-        return cur;
-    }
-    if (first || cur <= MOY_WIFI_TXP_FLOOR) {
-        return MOY_WIFI_TXP_FULL;
-    }
-    return cur > MOY_WIFI_TXP_MID ? MOY_WIFI_TXP_MID : MOY_WIFI_TXP_FLOOR;
-}
-
-// The powers remembered per network, most recent first, kept as one NVS blob
-// (moy_wifi.c). A network that works at full power has no slot.
-#define MOY_WIFI_TXP_SLOTS 4
-
-typedef struct {
-    char ssid[33];
-    uint8_t txp;
-} moy_wifi_txp_slot_t;
-
-static inline unsigned moy_wifi_txp_recall(const moy_wifi_txp_slot_t *t,
-                                           const char *ssid) {
-    for (int i = 0; i < MOY_WIFI_TXP_SLOTS; i++) {
-        if (t[i].txp != 0u && strncmp(t[i].ssid, ssid, sizeof(t[i].ssid)) == 0) {
-            return t[i].txp;
-        }
-    }
-    return 0u;
-}
-
-// Remember that `ssid` got an address at `txp`: its slot moves to the front,
-// or leaves the table at full power. 1 when the table changed.
-static inline int moy_wifi_txp_learn(moy_wifi_txp_slot_t *t, const char *ssid,
-                                     unsigned txp) {
-    size_t n = strlen(ssid);
-    if (n == 0u || n >= sizeof(t[0].ssid)) {
-        return 0;
-    }
-    int at = MOY_WIFI_TXP_SLOTS - 1;
-    for (int i = 0; i < MOY_WIFI_TXP_SLOTS; i++) {
-        if (t[i].txp != 0u && strcmp(t[i].ssid, ssid) == 0) {
-            at = i;
-            break;
-        }
-    }
-    int had = t[at].txp != 0u && strcmp(t[at].ssid, ssid) == 0;
-    if (txp >= MOY_WIFI_TXP_FULL) {
-        if (!had) {
-            return 0;
-        }
-        for (int i = at; i + 1 < MOY_WIFI_TXP_SLOTS; i++) {
-            t[i] = t[i + 1];
-        }
-        memset(&t[MOY_WIFI_TXP_SLOTS - 1], 0, sizeof(t[0]));
-        return 1;
-    }
-    if (had && at == 0 && t[0].txp == txp) {
-        return 0;
-    }
-    for (int i = at; i > 0; i--) {
-        t[i] = t[i - 1];
-    }
-    memset(&t[0], 0, sizeof(t[0]));
-    memcpy(t[0].ssid, ssid, n);
-    t[0].txp = (uint8_t)txp;
-    return 1;
-}
 
 // -- the WiFi driver (a board that defines MOY_NET_WIFI) -------------------------
 
@@ -1129,7 +1027,8 @@ static inline int moy_wifi_lost_line(char *out, size_t cap, uint32_t since, int 
 void moy_wifi_book(uint32_t mask);
 // A start THE SRAM BUDGET refused (moy_play.h) waits while the book has a
 // holder: the kernel's frame (moy_wifi_frame) asks again each second and,
-// once there is room, starts the station and dials the kept network.
+// once there is room, starts the station and dials the kept network. A driver
+// whose end waited for the fetch worker is ended there too.
 // moy_wifi_waits says one is waiting, so a join's own time does not run out
 // meanwhile (moy_wc_poll).
 int moy_wifi_waits(void);
@@ -1186,10 +1085,10 @@ int moy_wifi_mac(uint8_t mac[6]);
 // for a computer signed in over SSH. No feature sets it.
 int moy_wifi_ps(void);
 void moy_wifi_rest(bool rest);
-// Whether a join this boot asked the radio for less than full power (the
-// station's transmit power, above): an antenna that garbles its own frames at
-// full power, whose ESP-NOW the link then sends at the radio's 1 Mbps
+// Whether a join this boot asked the radio for the board's cap, less than
+// full power (the station's transmit power, above): an antenna that garbles
+// its own frames at full power, whose ESP-NOW the link then sends at the radio's 1 Mbps
 // (moy_link_rate).
-bool moy_wifi_txp_lowered(void);
+bool moy_wifi_txp_capped(void);
 
 #endif // MOY_NET_H

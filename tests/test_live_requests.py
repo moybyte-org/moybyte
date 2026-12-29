@@ -20,9 +20,11 @@ do not add up are refused at once; the page's own sync is no news to it;
 and the page asks a request the socket lost again on its next socket, saying
 meanwhile that it reconnects (firmware/web_runner/live_test.mjs).
 """
+import contextlib
 import json
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -253,6 +255,36 @@ def test_an_answer_goes_in_whole_segments_and_a_small_one_in_one(board, page_so)
     kinds = [k for k, _n in page.frames]
     assert kinds[0] == b"A" and kinds[-1] == b"Z" and set(kinds[1:-1]) == {b"D"}, kinds
     assert all(n == FULL for _k, n in page.frames[:-1]), page.frames
+
+
+def test_a_page_that_stalls_in_an_answer_loses_its_socket_and_never_gets_half(board, page_so):
+    """A page that takes nothing for MOY_LIVE_SEND_MS in the middle of an
+    answer (a weak link) and then reads again: the board ends its socket
+    there, so the page asks again on its next one. The answer's end after
+    the hole would pass for a whole answer that does not open, which the
+    page takes as final."""
+    big = board.tree / "sd" / "moybyte" / "carts" / "big.moy"
+    big.mkdir()
+    for i in range(120):                # more than the two socket buffers hold
+        (big / ("f%d.py" % i)).write_text("# %d\n" % i + "x" * 100000)
+    page = _open(board, page_so)
+    page.c.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+    target, sealed, _seq = board.page.seal("GET", "/carts.json")
+    page.id += 1
+    req = b"GET " + target.encode() + b"\n" + sealed
+    page.send(b"rQ" + struct.pack("<HI", page.id, len(req)) + req)
+    for _ in range(3):                  # past the send's 3 s, before a second one's
+        time.sleep(1.5)
+        with contextlib.suppress(ConnectionError):      # the board has ended it
+            page.send(b"ce" + b"12345678")              # the page is alive meanwhile
+    _wait(page, lambda: page.closed or any(a[1:2] == b"Z" for a in page.answers), 20.0)
+    kinds = [a[1:2] for a in page.answers]
+    assert kinds[:2] == [b"A", b"D"] and b"Z" not in kinds, "half an answer, ended"
+    assert page.closed
+    # the page's next socket is served
+    shutil.rmtree(big)
+    _open(board, page_so, "q")
+    assert "game1.moy/main.py" in json.loads(board.page.call("GET", "/carts.json")[1])
 
 
 def test_a_request_whose_seal_does_not_check_is_refused(board, page_so):

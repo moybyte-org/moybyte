@@ -247,7 +247,8 @@ static void read_row(row_t *r, const uint8_t *buf) {
 void moy_font_named(uint32_t font, const uint8_t *name, size_t n) {
     static const struct { const char *fam; uint8_t face, bold; } FAMS[] = {
         {"atkinson-", MOY_PATH_SANS, MOY_PATH_SANS_BOLD},
-        {"inter-", MOY_PATH_INTER_BOOK, MOY_PATH_INTER}};
+        {"inter-", MOY_PATH_INTER_BOOK, MOY_PATH_INTER},
+        {"daysans-", MOY_PATH_DAY_BOOK, MOY_PATH_DAY}};
     if (font_row(font) == NULL || (font & 0xff) == 0) {
         return;
     }
@@ -595,7 +596,8 @@ static void glyph2(pass_t *p, int b, int x, int y) {
     #else
     int face = p->r->outline;
     if (t->light) {
-        face = face == MOY_PATH_SANS_BOLD ? MOY_PATH_SANS : face == MOY_PATH_INTER ? MOY_PATH_INTER_BOOK : face;
+        face = face == MOY_PATH_SANS_BOLD ? MOY_PATH_SANS : face == MOY_PATH_INTER ? MOY_PATH_INTER_BOOK
+            : face == MOY_PATH_DAY ? MOY_PATH_DAY_BOOK : face;
     }
     if (t->smooth && scale > 1 && face >= 0 && mg_path_glyph != NULL
             && mg_path_glyph(t->px, t->cap, t->dw, face, p->r->em * scale * 64, x * 64,

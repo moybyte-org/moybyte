@@ -63,7 +63,9 @@ int moy_fetch_open(uint32_t owner, const char *url, uint32_t cap, uint32_t *h);
 // A GET whose body streams through a window of `window` bytes (at most
 // MOY_FETCH_CAP_MAX) however long it is: STREAM once its head is in, DONE once
 // its body has all come, taken as it comes with moy_fetch_take. The worker
-// fills the window and waits while it is full. As moy_fetch_open's errors.
+// fills the window and waits while it is full; a server that sends nothing for
+// MOY_HTTPC_IO_MS with room in it, and has not ended, has it FAILED with
+// ETIMEDOUT. As moy_fetch_open's errors.
 int moy_fetch_stream(uint32_t owner, const char *url, uint32_t window, uint32_t *h);
 // The same stream from byte `start` of the body on (moy_httpc_open_from): a
 // server that honours it answers 206 and sends the rest, one that does not
@@ -90,10 +92,14 @@ int moy_fetch_request(uint32_t owner, const char *url, const char *method, uint3
                       uint32_t body_n, uint32_t cap, const char *secret, uint32_t *h);
 // The line of `owner`'s app's secret `name` for `url` (http or https) into a
 // block of MOY_VAULT_LINE_MAX + 3 bytes, the caller's to wipe and free: 0, or
-// -errno (EACCES for none kept for that address). moy_sock.h's caller too.
-int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line);
+// -errno (EACCES for none kept for that address). `lent` moy_vault_line's.
+// moy_sock.h's caller too.
+int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line, uint32_t *lent);
 // 1 for `n` bytes of header lines a request takes, else 0.
 int moy_fetch_head_ok(const char *p, uint32_t n);
+// What request `h`, still FILLING, sends and is answered is wiped where it lay
+// before its memory is given back.
+void moy_fetch_private(uint32_t h);
 // The next `n` bytes of what a FILLING request sends: 0, or -errno (EINVAL for
 // more than it asked for, and for headers it refuses, told with their last
 // byte; EBADF for a handle that is not filling).
@@ -120,6 +126,12 @@ uint32_t moy_fetch_count(uint32_t owner);
 uint32_t moy_fetch_source(void);
 // Serve every queued request now (the host's worker; a board's task does it).
 void moy_fetch_run(void);
+// `fn(arg)` called once on the worker, between two requests, for a kernel
+// caller whose connect must not hold the VM (moy_ota.c's GOING ON): 0, or
+// -MOY_FETCH_EAGAIN while the one before it has not begun, -ENOMEM with no
+// worker to be had.
+#define MOY_FETCH_EAGAIN 11
+int moy_fetch_job(void (*fn)(void *), void *arg);
 // Whether this image has the worker (a board with the API, or the host).
 int moy_fetch_present(void);
 // Every slot freed and the source forgotten (a test).

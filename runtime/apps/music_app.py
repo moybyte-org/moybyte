@@ -698,7 +698,7 @@ def chevron(cv, x, y, h, c, fs, desk=False):
 def art(cv, x, y, w, h, name, fs, r=8):
     """What plays, as art: its colour field. It carries no state."""
     a, b = _art_of(name)
-    cv.rrect(x, y, w, h, r * fs, (0, 0, ((0, a), (1000, b))))
+    cv.rrect(x, y, w, h, _D.corner(r * fs), (0, 0, ((0, a), (1000, b))))
     cv.circ(x + w * 3 // 4, y + h // 3, max(3 * fs, w // 7), b)
 
 

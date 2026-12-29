@@ -285,7 +285,9 @@ class SettingsLayer(Layer):
             return LogPage(sub, dmg, ws)
         if key == "permits":
             from perms_ui import PermsPage
-            return PermsPage(self._pctx, sub, dmg)
+            return PermsPage(self._pctx, sub, dmg, ws)
+        if key == "backups" and ws.backup_link is not None:
+            return ws.backup_link.hosted(sub, dmg)
         if key == "backups":
             from backups_ui import BackupsPage as P
             from open_guard import in_use, was_opened
@@ -1501,7 +1503,7 @@ class SettingsLayer(Layer):
         return v[:1].upper() + v[1:]
 
     def _theme_title(self):
-        name, variant = self.ws.look.chosen()
+        name, variant = self.ws.look.theme_name, self.ws.look.theme_variant
         title = _capital(name.replace("_", " ").replace("-", " "))
         return title + (" Day" if variant == "light" else " Night")
 

@@ -80,6 +80,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 
+import paint_scratch                                             # noqa: E402
+
 PERF_FIELDS = ("busy", "draw", "flush", "logic", "render", "chrome",
                "wmr", "wmw", "wms", "fence_ms", "gfence_ms")
 
@@ -382,11 +384,13 @@ class Run:
         self.frames("app open: Paint", lambda: self.open_app("artwork"), 2.5)
         b.drain(1.5)
         self.measure("Paint idle", self.idle(3.0))
+        paint_scratch.begin(b)
         x, y, w, h = self.content()
         self.measure("Paint stroke",
                      self.swipe(x + w // 4, y + h // 2, x + w * 3 // 4,
                                 y + h // 2 + h // 6, frames=40))
         self.home()
+        paint_scratch.end(b)
 
     def paint_more(self):
         """Paint's window drag (windowed), then the collector under 27 s of
@@ -397,6 +401,7 @@ class Run:
         b.drain(3.0)
         if self.windowed:
             self.measure("window drag: Paint", self.win_drag())
+        paint_scratch.begin(b)
         x, y, w, h = self.content()
         k = [0]
 
@@ -417,12 +422,7 @@ class Run:
             row["gc_every_s"] = round(p["secs"] / p["gc_n"], 1)
         self.save()
         self.home()
-        # The strokes are a drawing Paint saves on the leave: it goes again,
-        # or each run leaves one in the store (an Elecrow on its internal
-        # store held 21, 680 KB, and a compiled cart then had no room).
-        b.pyval("(lambda a: a._files.delete(a.doc_kind(), a.doc_name()) "
-                "if a.doc_name() else None)(ws.app('artwork')._art) and None",
-                timeout=30)
+        paint_scratch.end(b)
 
     def notes(self):
         b = self.b

@@ -29,16 +29,22 @@ LEFT = (30, 60, 300, 440)
 
 
 def _page(tmp_path, props, body, over="", **look):
+    ws = _open(tmp_path, (APP % (props, body)).replace("--over", over), **look)[0]
+    return look_shots._image(ws).convert("RGB")
+
+
+def _open(tmp_path, app, size=(640, 480), fs=2, desk=False, **look):
     from runtime import chrome, host_app, moy_ui
     root = tmp_path / "carts"
     host_app.moy_carts.ensure_dirs(str(root))
     d = root / "fig.moy"
     os.makedirs(d)
-    (d / "main.lua").write_text((APP % (props, body)).replace("--over", over))
+    (d / "main.lua").write_text(app)
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": "Fig", "runtime": "lua", "main": "main.lua", "sources": ["main.lua"],
         "extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": []}}))
-    ws = no_unlock_banner(host_app.build_workstation(str(root), sys_size=(640, 480), font_scale=2))
+    ws = no_unlock_banner(host_app.build_workstation(str(root), sys_size=size, font_scale=fs, windowed=desk,
+                                                      **({"panel_diagonal_in": 10.1} if desk else {})))
     rc, notes = moy_ui.theme_install(json.dumps(
         {"format": 2, "name": "figlook", "inherits": "moy", "look": dict({"fam": "inter"}, **look)}).encode())
     assert (rc, notes) == (0, 0)
@@ -46,12 +52,14 @@ def _page(tmp_path, props, body, over="", **look):
     ws.look.set_theme("figlook", persist=False, variant="light")
     drv = host_app.ConsoleDriver(ws)
     quiesce(ws)
+    if desk:
+        ws.wm.enter_console()
     open_cart(ws, "Fig")
     for _ in range(10):
         ws.mark_dirty()
         drv.frame(1 / 30)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    return look_shots._image(ws).convert("RGB")
+    return ws, drv
 
 
 def _ink(im, box=LEFT):
@@ -168,3 +176,145 @@ def test_a_look_s_private_fields_are_in_no_document():
         rows = [r.split("|")[2] for r in f if r.startswith("| ")]
     assert look["private"]
     assert not [p for p in look["private"] for r in rows if "`%s`" % p in r]
+
+
+def test_a_look_with_square_keys_has_square_corners_and_hairlines():
+    from runtime import ui_draw
+    try:
+        for theme, corner, rim in (("moy", 10, 4), ("printed", 1, 2)):
+            ui_draw.use_depth(theme, True)
+            assert (ui_draw.corner(10), ui_draw.rim(4)) == (corner, rim)
+        assert (ui_draw.corner(0), ui_draw.rim(1)) == (0, 1)
+    finally:
+        ui_draw.use_depth("moy", False)
+
+
+def test_the_terminals_typed_line_reads_on_a_light_ground(tmp_path):
+    """The shell types in the palette's blue: that blue on a dark ground, a darker shade of it on a
+    light one (style.json's theme.code contrast)."""
+    from runtime import host_app, moy_ui
+    ws = no_unlock_banner(host_app.build_workstation(str(tmp_path / "carts"), sys_size=(640, 480), font_scale=2))
+    drv = host_app.ConsoleDriver(ws)
+    quiesce(ws)
+    app = ws.app("terminal")
+    ws.spine.open_app(app)
+    blue = moy_ui.theme_rgb(12)[0]
+    seen = {}
+    for mode in ("dark", "light"):
+        ws.look.set_theme("moy", persist=False, variant=mode)
+        app.face.set_line("ls MMMM")
+        app._damage.all()
+        for _ in range(4):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+        im = look_shots._image(ws).convert("RGB")
+        seen[mode] = [c for n, c in im.getcolors(1 << 20) if n > 20 and c[2] > c[0] + 90 and c[1] > c[0] + 40]
+    r, g, b = (blue >> 11) * 255 // 31, (blue >> 5 & 63) * 255 // 63, (blue & 31) * 255 // 31
+    near = {m: any(abs(c[0] - r) + abs(c[1] - g) + abs(c[2] - b) < 24 for c in cs) for m, cs in seen.items()}
+    assert near == {"dark": True, "light": False} and seen["light"], seen
+
+
+ASK = '''ui.app("Fig", { icon = "calc" })
+local s = ui.state { open = true }
+ui.action("yes", "Install", function() end)
+ui.action("no", "Keep", function() end)
+ui.page("p", function()
+  ui.label("Under it")
+  ui.dialog("Install it?", { shown = "open", buttons = { "no", "yes" } }, function()
+    ui.label("It can talk.")
+  end)
+end)
+'''
+
+
+def test_the_hint_strip_names_the_button_enter_presses(tmp_path):
+    ws, drv = _open(tmp_path, ASK, size=(320, 240), fs=1)
+
+    def strip():
+        for _ in range(3):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+        return look_shots._image(ws).crop((0, 218, 90, 240)).tobytes()
+    seen = [strip()]
+    for key in ("right", "left"):
+        drv.press(key)
+        seen.append(strip())
+    assert seen[0] == seen[2] != seen[1]
+
+
+CARD = '''ui.app("Fig", { icon = "calc" })
+ui.page("p", function()
+  ui.split({ dir = "row", sizes = { "1*", "1*" }, gap = 20, pad = 40 }, function()
+    ui.group("", { look = "card" }, function() ui.label("A") end)
+    ui.group("", { look = "card" }, function() ui.label("B") end)
+  end)
+end)
+'''
+
+
+def test_a_look_that_casts_its_cards_fills_them_on_the_desk(tmp_path):
+    seen = {}
+    for cast in (False, True):
+        ws, _drv = _open(tmp_path / str(cast), CARD, size=(1024, 600), fs=1, desk=True,
+                         light={"card": {"cast": cast}, "shadow": ["soft", "#000000", 0.3, 14, 5]})
+        im = look_shots._image(ws).convert("RGB")
+        seen[cast] = im.getpixel((250, 400)), im.getpixel((10, 400))
+    assert seen[False][0] == seen[False][1] == seen[True][1] != seen[True][0]
+
+
+ROWS = '''ui.app("Fig", { icon = "calc" })
+local s = ui.state { on = %s, two = false }
+ui.page("p", function()
+  ui.group("Radio", function()
+    ui.toggle("on", { label = "Wi-Fi", icon = "wifi" })
+    ui.toggle("two", { label = "Other" })
+  end)
+end)
+'''
+
+
+def test_a_looks_rule_is_the_line_between_rows(tmp_path):
+    ws, _drv = _open(tmp_path, ROWS % "true", light={"rule": "#ff00ff"})
+    im = look_shots._image(ws).convert("RGB")
+    line = [y for y in range(60, 440) if im.getpixel((300, y))[1] < 40 and im.getpixel((300, y))[0] > 200]
+    assert 1 <= len(line) <= 4
+
+
+def test_a_quiet_looks_switch_is_its_outline_while_off(tmp_path):
+    """More of the row's own ground shows in its box."""
+    def ground(name, **look):
+        ws = _open(tmp_path / name, ROWS % "false", light=look)[0]
+        im = look_shots._image(ws).convert("RGB")
+        return sum(im.getpixel((x, 114)) == im.getpixel((300, 114)) for x in range(565, 603))
+    assert ground("a", quiet=True) > ground("b")
+
+
+def test_a_rule_between_cells_stands_still(tmp_path):
+    """A frame drawn again reaches no further than the one before."""
+    app = (APP % ('look = "open"', 'ui.label("A")')).replace("--over", "")
+    ws, drv = _open(tmp_path, app, cards="rules")
+    first = look_shots._image(ws).tobytes()
+    for _ in range(12):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    assert look_shots._image(ws).tobytes() == first
+
+
+def test_a_button_under_a_resting_pointer_keeps_its_line_in_a_quiet_look(tmp_path):
+    """Its field a shade darker, where the other looks ring it as if it had the keys."""
+    from runtime import ui_draw
+    seen = {}
+    for quiet in (False, True):
+        ws, _drv = _open(tmp_path / str(quiet), 'ui.app("Fig", {})\nui.page("p", function() ui.label("x") end)\n',
+                         quiet=quiet)
+        cv, th = ws.sys_canvas, ws.theme_colors
+        cv.cls(th["surface"])
+        for x, state in ((20, None), (220, ui_draw.HOVER)):
+            ui_draw.button(cv, th, (x, 100, 160, 60), "", state=state)
+        im = look_shots._image(ws).convert("RGB")
+        field, line = (im.getpixel((x + 80, 130)) for x in (20, 220)), (
+            [im.getpixel((x + 80, y)) for y in range(98, 106)] for x in (20, 220))
+        (f0, f1), (l0, l1) = field, line
+        seen[quiet] = f0 == f1, min(map(sum, l0)) - min(map(sum, l1))
+    assert not seen[True][0], "a quiet look shades the field"
+    assert seen[True][1] < 60 < seen[False][1], seen

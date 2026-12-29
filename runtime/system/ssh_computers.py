@@ -201,6 +201,8 @@ def dev_on(ws):
 
 def set_dev(ws, on):
     ws.system.set(DEV, bool(on))
+    import signin
+    signin.dev(on)
 
 
 def dev_refusal(ws):

@@ -25,7 +25,7 @@ SRC_USERMOD_LIB_C += $(MOY_NET_DIR)/moy_link_web.c $(MOY_NET_DIR)/moy_dev_web.c 
 else
 SRC_USERMOD_LIB_C += $(MOY_NET_DIR)/moy_net_port.c $(MOY_NET_DIR)/moy_wifi.c $(MOY_NET_DIR)/moy_link.c \
     $(MOY_NET_DIR)/moy_webhost.c $(MOY_NET_DIR)/moy_webauth.c $(MOY_NET_DIR)/moy_live.c $(MOY_NET_DIR)/moy_live_dev.c $(MOY_NET_DIR)/moy_live_svc.c $(MOY_NET_DIR)/moy_ota.c $(MOY_NET_DIR)/moy_page.c $(MOY_NET_DIR)/moy_webconsole.c $(MOY_NET_DIR)/moy_gpio.c $(MOY_NET_DIR)/moy_dns.c \
-    $(MOY_NET_DIR)/moy_fetch.c $(MOY_NET_DIR)/moy_vault.c $(MOY_NET_DIR)/moy_sock.c $(MOY_NET_DIR)/moy_sock_in.c $(MOY_NET_DIR)/moy_sock_dev.c $(MOY_NET_DIR)/moy_fetch_dev.c $(MOY_NET_DIR)/moy_aes.c $(MOY_NET_DIR)/moy_lorawan.c $(MOY_NET_DIR)/moy_lora.c \
+    $(MOY_NET_DIR)/moy_fetch.c $(MOY_NET_DIR)/moy_vault.c $(MOY_NET_DIR)/moy_proof.c $(MOY_NET_DIR)/moy_signin.c $(MOY_NET_DIR)/moy_token.c $(MOY_NET_DIR)/moy_sock.c $(MOY_NET_DIR)/moy_sock_in.c $(MOY_NET_DIR)/moy_sock_dev.c $(MOY_NET_DIR)/moy_fetch_dev.c $(MOY_NET_DIR)/moy_aes.c $(MOY_NET_DIR)/moy_lorawan.c $(MOY_NET_DIR)/moy_lora.c \
     $(MOY_NET_DIR)/moy_lora_dev.c
 SRC_USERMOD_C += $(MOY_NET_DIR)/modmoy_http.c $(MOY_NET_DIR)/modmoy_lora.c
 endif

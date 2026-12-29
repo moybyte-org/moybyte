@@ -709,7 +709,7 @@ def test_a_declared_small_canvas_wins_over_the_responsive_probe(tmp_path):
 
 def test_the_guard_counts_a_strike_per_open_and_forgives_a_healthy_run():
     saves = []
-    store = Settings(lambda text: saves.append(text))
+    store = Settings(lambda: saves.append(1))
     g = CrashGuard(store)
     assert g.arm("app") is True
     assert g.strikes("app") == 1

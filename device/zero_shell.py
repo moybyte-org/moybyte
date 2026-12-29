@@ -126,7 +126,7 @@ class System:
             import moy_spine
         except ImportError:
             return default
-        rows = moy_spine.Settings(lambda text: True)
+        rows = moy_spine.Settings(lambda: True)
         try:
             rows.adopt(moy_docs.load_system(self.root))
             return rows.get(key, default)

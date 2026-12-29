@@ -259,7 +259,7 @@ class Spine:
             ws.look.set_theme(name, persist=False,
                                 variant=ws.system.get(
                                     "theme_variant", ws.look.theme_variant))
-            if ws.look.chosen()[0] != name:  # as at boot: the default's mode
+            if ws.look.theme_name != name:   # as at boot: the default's mode
                 ws.look.set_theme_variant(DEFAULT_VARIANT, persist=False)
         if "layout_theme" in keys or "home_style" in keys:
             ws.look.apply_layout()
@@ -794,7 +794,8 @@ class Spine:
         (the SSH server while it
         serves, ssh_service.py), "sh" (the shell's `wifi scan` and `wifi
         join` while one runs, sh_roles.py, and in C its `ping` and
-        `nslookup`). A process's, held with its `pid`
+        `nslookup`), "signin" (a person signing an app in to their home,
+        and what that leaves to give back, signin.py). A process's, held with its `pid`
         (`PROC_TAGS`): "http"
         (its `moybyte.http` requests while one runs, dev_http.py, or a
         compiled program's http handles from its first to its last, held in

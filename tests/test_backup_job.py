@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from runtime import backup_job, moy_backup, moy_docs, moy_seed
+from runtime import backup_job, backup_out, moy_backup, moy_docs, moy_seed
 
 
 @pytest.fixture
 def root(tmp_path):
-    backup_job._made[:] = []
+    backup_out._made[:] = []
     base = tmp_path / "moybyte"
     cart = base / "carts" / "me.game.moy"
     (cart / "images").mkdir(parents=True)
@@ -105,7 +105,7 @@ def test_a_file_that_changes_under_the_backup_ends_it(root):
     for _ in b.scan():
         pass
     big = Path(root) / "me.game.moy" / "images" / "big.bin"
-    with pytest.raises(backup_job.Changed):
+    with pytest.raises(backup_out.Changed):
         for _ in b.write():
             if b.done > 6 * backup_job.PIECE and big.stat().st_size:
                 with open(big, "r+b") as f:
@@ -219,6 +219,7 @@ def test_what_a_cut_left_of_a_backup_goes_at_the_next_list(root):
     for _ in b.write():
         if b.done:
             break                           # the power went
+    backup_out.WRITING[:] = []
     folder = Path(moy_backup.backups_dir(root))
     (folder / "mine.zip.part").write_text("the person's own, half copied here")
     assert (folder / "moybyte-1.zip.part").exists()
@@ -413,7 +414,7 @@ def test_a_cut_anywhere_leaves_each_game_old_or_new_and_the_rest_can_follow(root
     end = _tree(root)
     cut, made = 0, backup_job.made()
     while True:
-        backup_job._made[:] = made
+        backup_out._made[:] = made
         shutil.rmtree(base)
         shutil.copytree(keep, base)
         r = _looked(root, name)
@@ -598,7 +599,7 @@ def test_only_the_archives_this_console_made_are_its_own(root):
     assert forgot == [("me.game.moy", ["me.game"], ["me.game"])]
     path.write_bytes(d.replace(b"x = 1", b"x = 1"))
     assert _looked(root, name).ours
-    backup_job._made[:] = []                        # the same card in another console
+    backup_out._made[:] = []                        # the same card in another console
     assert not _looked(root, name).ours
 
 
@@ -986,3 +987,19 @@ def test_no_archive_brings_an_app_that_keeps_its_consent_other_bytes(tmp_path):
                 assert i not in consent or not c.startswith("evil") and now == (
                     was[i].get("%prefs"), was[f[:-4]].get("save")), (seed, only, f, i, rows)
     assert runs > 60
+
+
+def test_the_packed_list_gives_back_every_path_and_size():
+    """What two paths share stands once: also where they part inside a letter
+    of two bytes, and past the 255 bytes one count holds."""
+    long = "files/" + "d" * 200 + "/" + "e" * 100
+    want = [("carts/a.moy/main.lua", 1), ("carts/a.moy/main.lua2", 0), ("carts/\u00e9.moy/x", 5),
+            ("carts/\u00e8.moy/x", 6), (long + "1", 7), (long + "2", 4000 << 20), ("z", 9)]
+    items = backup_out.Items()
+    for i in want:
+        items.append(i)
+    assert list(items) == want and len(items) == len(want)
+    for n, p in enumerate(list(items.places())):
+        assert p[3] == backup_out.GONE
+        backup_out.Items.note(p[4], n, 10 * n, 100 * n)
+    assert [p[1:4] for p in items.places()] == [(10 * n, n, 100 * n) for n in range(len(want))]

@@ -130,7 +130,7 @@ day. **Frame:** none.
 **9. Backdrops: a `backdrop` theme field.**
 
 - **Shape:** `backdrop.home` and `backdrop.desk` are lists of up to 16
-  shapes (`fill`, `band`, `circle`, `ellipse`, `rrect`, `pie`, `wave`), in
+  shapes (`fill`, `band`, `circle`, `ellipse`, `rrect`, `pie`, `wave`, `poly`), in
   thousandths of the surface, each with a paint and an alpha. A record is a
   few bytes; the seed themes' lists are 22–57 bytes.
 - **No new buffer:** the shapes draw into the one wallpaper bake

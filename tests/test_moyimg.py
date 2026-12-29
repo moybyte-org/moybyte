@@ -270,7 +270,7 @@ meta = json.loads(blob)
 raw = moyimg._b64_decode(meta["data"])
 print("RESULT " + json.dumps({
     "bytes": len(blob), "same_as_host": blob == host, "piecewise": piecewise,
-    "wbits": (raw[0] >> 4) + 8,
+    "wbits": (raw[0] >> 4) + 8, "head": blob[:blob.find('"data"')],
 }))
 """
 
@@ -299,6 +299,8 @@ def test_the_codec_round_trips_on_the_interpreter_the_board_runs(tmp_path):
     assert line, r.stdout[-3000:]
     got = json.loads(line[0][len("RESULT "):])
     assert got["wbits"] == moyimg.MOYIMG_WBITS
+    # the streamed reader (moy_img.h) reads no picture whose `w` and `h` follow its `data`
+    assert got["head"] == '{"format": "moyimg-v1", "w": 320, "h": 240, '
     # A writer that streams its raster into the compressor pays a RATIO, not a
     # byte-identity -- `deflate` closes a block per write where CPython's
     # compressobj does not. Measured here rather than assumed, because a writer

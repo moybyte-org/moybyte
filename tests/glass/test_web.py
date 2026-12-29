@@ -147,6 +147,7 @@ import pytest
 
 import glass
 import glass_leftovers
+import on_glass
 from glass import needs, check
 import board_page
 import web_e2e
@@ -2592,6 +2593,124 @@ def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, 
         _remove(ssh, folder)
 
 
+BACKUP_CART = "zbench.backup.moy"
+MANY = "zbench.many%d.moy"
+BACKUP_PAGE = ("window.__moyState().then(function (s) { var p = s.backup; return !!p && (%s); })")
+BACKUP_SAYS = {"js": "window.__moyState().then(function (s) { return 'BACKUP ' + JSON.stringify(s.backup); })"}
+
+
+def _backup_open(z):
+    """Settings' Backups page, as a person comes to it."""
+    return sign_in(z) + [web_e2e.DRAWN, {"wait": 2500}] + web_e2e.menu_pick("Settings") + \
+        web_e2e.settings_row("backups") + [{"waitFor": BACKUP_PAGE % "p.view == 'list'", "timeout": 20000},
+                                           {"wait": 500}, {"page": "list"}]
+
+
+def _backup_page(z, out, query):
+    """Back up to this computer, on the page `query` loads: what the browser
+    was handed ({n, crc, ms})."""
+    steps = _backup_open(z) + [
+        {"js": "(() => { const o = URL.createObjectURL; URL.createObjectURL = b => { window.__blob = b; "
+               "return o.call(URL, b); }; return 1; })()"},
+        {"key": "Enter"}, {"waitFor": BACKUP_PAGE % "p.view == 'ask'", "timeout": 60000}, {"page": "ask"},
+        {"js": "window.__t0 = performance.now(), 1"}, {"key": "Enter"},
+        {"waitFor": BACKUP_PAGE % "p.view == 'end'", "timeout": 300000},
+        {"js": "window.__ms = performance.now() - window.__t0, 1"}, {"page": "end"}, BACKUP_SAYS,
+        # its CRC-32: a page over plain http has no crypto.subtle
+        {"js": "window.__blob.arrayBuffer().then(b => { let c = -1; for (const x of new Uint8Array(b)) { "
+               "c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; } "
+               "return 'SAVED ' + JSON.stringify({n: b.byteLength, ms: window.__ms, crc: ~c >>> 0}); })"}]
+    got = _browse(z, z.url, steps, out, query=query)
+    saved = _tagged(got, "SAVED")
+    assert saved, "the page saved nothing: %s" % _tagged(got, "BACKUP")
+    return saved
+
+
+@needs("headless")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_page_keeps_the_board_s_backup_and_no_secret_travels(zero, mirror, ssh, tmp_path):
+    """Back up to this computer, on a phone's page and then a laptop's, and
+    once more by this process, which opens it (#480): one archive, byte for
+    byte, whole, with the bench cart's files as the board holds them and none
+    of the store's secrets. Nothing is put back on a board with no screen. A
+    store of more files than the C3's heap can name is said to be so at once,
+    and the board serves on."""
+    import io
+    import zipfile
+    from runtime.carts import moy_backup
+    _needs_password(zero)
+    big = os.urandom(60000)
+    try:
+        rc, _o, err = ssh.run("mkdir %s/%s" % (CARTS, BACKUP_CART))
+        assert rc == 0, err
+        for name, data in (("main.lua", b"function draw() cls(1) end\n"), ("big.bin", big)):
+            rc, _o, err = ssh.run("cat > %s/%s/%s" % (CARTS, BACKUP_CART, name), stdin=data)
+            assert rc == 0, err
+        phone = _backup_page(zero, tmp_path / "phone", "?handheld=1&dev=1")
+        laptop = _backup_page(zero, tmp_path / "laptop", "?dev=1&desktop=1&size=1024x600")
+        zero.browser().leave()
+
+        sock = BoardPage(zero.url, "zbench")
+        page = sock.signed(lambda b: b.pair_password(zero.password))
+        d = page.json("POST", "/backup", {"action": "look"})[1]
+        while d["state"] == "looking":
+            time.sleep(0.05)
+            d = page.json("GET", "/backup?job=%d" % d["job"])[1]
+        assert d["state"] == "ready" and d["restore"] is False, d
+        job = d["job"]
+        t0 = time.monotonic()
+        d = page.json("POST", "/backup", {"action": "write", "job": job, "files": True})[1]
+        got = b""
+        while not (d["state"] == "done" and d["size"] == len(got)):
+            assert d["state"] in ("copying", "done"), d
+            st, b = page.call("GET", "/backup?job=%d&at=%d" % (job, len(got)))
+            assert st == 200, (st, b[:200])
+            got += b
+            if not b:
+                d = page.json("GET", "/backup?job=%d" % job)[1]
+        secs = time.monotonic() - t0
+        page.json("POST", "/backup", {"action": "stop", "job": job})
+        print("%s: a backup of %d bytes: phone %.1f s, laptop %.1f s, this process %.1f s (%.0f KB/s)"
+              % (zero.name, len(got), phone["ms"] / 1000, laptop["ms"] / 1000, secs, len(got) / 1024 / secs))
+        assert phone["crc"] == laptop["crc"] == zlib.crc32(got), \
+            (phone["n"], laptop["n"], len(got))
+        with zipfile.ZipFile(io.BytesIO(got)) as z:
+            assert z.testzip() is None
+            names = z.namelist()
+            held = {n.split("/", 1)[1] for n in names}
+            assert z.read(moy_backup.TOP + "/carts/%s/big.bin" % BACKUP_CART) == big
+            assert "carts/%s/main.lua" % BACKUP_CART in held
+            strange = [n for n in names if moy_backup.held_name(n.encode()) is None]
+            assert not strange and not any(n.startswith("system") or "wifi" in n for n in held), \
+                (strange, len(held))
+            secrets = [zero.password] + [p for path, doc in zero.before_files.items()
+                                         if path.endswith("wifi.json") for p in networks(doc).values()]
+            told = sum(1 for n in names for s in secrets if s and s.encode() in z.read(n))
+        assert told == 0, "%d of the archive's files hold a password" % told
+
+        st, d = page.json("POST", "/backup", {"action": "restore", "name": "x.zip", "size": len(got)})
+        assert st == 409 and d["restore"] is False, (st, d)
+        sock.drop()
+
+        for k in range(8):
+            rc, _o, err = ssh.run("mkdir {0} && cd {0} && for a in 0 1 2 3; do for b in 0 1 2 3 4 5 6 7 8 9; "
+                                  "do echo $a$b > part$a$b.lua; done; done".format(CARTS + "/" + MANY % k))
+            assert rc == 0, err
+        out = _browse(zero, zero.url, _backup_open(zero) + [
+            {"key": "Enter"}, {"waitFor": BACKUP_PAGE % "p.view == 'ask' || p.said", "timeout": 60000},
+            {"page": "many"}, BACKUP_SAYS, {"key": "Escape"}, {"wait": 2000}], tmp_path / "many")
+        said = _tagged(out, "BACKUP")
+        print("%s: 320 files more: %s" % (zero.name, said))
+        if zero.name == "c3_zero":
+            assert "too many files" in said["said"], said
+        else:
+            assert said["view"] == "ask", said
+        assert _get(zero.url + "/")
+    finally:
+        for name in [BACKUP_CART] + [MANY % k for k in range(8)]:
+            _remove(ssh, name)
+
+
 FILES = STORE + "/files"
 FILES_DESK = "?dev=1&desktop=1&size=1024x600"
 OPEN_FILES = [{"wait": 3000},
@@ -2875,8 +2994,8 @@ def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, s
     steps = sign_in(zero) + web_e2e.menu_pick("Settings") + web_e2e.settings_row("appearance") + [
         {"waitFor": "window.__moyState().then(s => s.stack.includes('appearance'))",
          "timeout": 30000}, {"wait": 1000},
-        # From the theme cards: Mode, Accent, Tint.
-        ] + _appearance_change("TINT", DOWN, DOWN, DOWN, RIGHT) + \
+        # From the theme cards' first row: their second, Mode, Accent, Tint.
+        ] + _appearance_change("TINT", DOWN, DOWN, DOWN, DOWN, RIGHT) + \
         _appearance_change("FRAME", DOWN, DOWN, RIGHT) + \
         _appearance_change("FONT", DOWN, RIGHT) + \
         _appearance_change("CODE", DOWN, LEFT) + [
@@ -4285,7 +4404,7 @@ def _echo_open_close(zero, app_id):
     time.sleep(SERVICE_SECS)
     _tagged_eval(zero, "%s.stop(%r)" % (SERVICES, app_id))
     end = time.monotonic() + 20
-    while _tagged_eval(zero, "[i[0] for i in %s.info()]" % SERVICES):
+    while _tagged_eval(zero, "%r in [i[0] for i in %s.info()]" % (app_id, SERVICES)):
         assert time.monotonic() < end, "the Echo service did not end after its stop"
         time.sleep(1)
 
@@ -4608,10 +4727,7 @@ def test_the_board_serves_its_web_console(board):
     off again as the console was found."""
     import urllib.request
     _needs_page(board)
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    assert line is not None and "http" in line, line
-    url = line.split()[1]
-    base = url.split("#")[0].split("?")[0]
+    base = _served(board)
     try:
         with urllib.request.urlopen(base, timeout=20) as r:
             body = r.read(4096)
@@ -4679,16 +4795,30 @@ def _skip_served_off(board, why):
     pytest.skip(why)
 
 
+def _web_up(board, face):
+    """The browser console served, and its `url` or `paired_url`: asked for
+    again where a join outlasted the time the console gives one
+    (`on_glass.join_s`), skipped where none came."""
+    line, most = None, on_glass.join_s(board) + 5.0
+    for k in range(on_glass.JOIN_ASKS):
+        if k:
+            _web_off(board)
+        line = board.cmd("web", wait_for="WEB ", timeout=60)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < most:
+            url = board.pyval("ws.webhost.serving and ws.webhost.%s() or ''" % face,
+                              timeout=20) or ""
+            if ("#" if face == "paired_url" else "//") in url and "//0.0.0.0" not in url:
+                print("WEB served %.1f s after ask %d" % (time.monotonic() - t0, k + 1))
+                return url
+            time.sleep(0.5)
+    _skip_served_off(board, "the console did not serve on a network: %r" % line)
+
+
 def _served(board):
     """The browser console served: its address; skipped where the bench has no
     network."""
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    url, end = "", time.monotonic() + 90
-    while time.monotonic() < end and ("//" not in url or "//0.0.0.0" in url):
-        url = board.pyval("ws.webhost.serving and ws.webhost.url() or ''", timeout=20) or ""
-        time.sleep(1)
-    if "//" not in url or "//0.0.0.0" in url:
-        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    url = _web_up(board, "url")
     return url.split("#", 1)[0].rstrip("/")
 
 
@@ -4873,14 +5003,14 @@ SAVES = (
 @needs("console", "http")
 def test_a_page_s_save_leaves_the_console_its_frames(board):
     """While a page saves into the console's internal flash, a game on its
-    glass draws on: the longest frame of a save beside the longest with none
-    (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
+    glass draws on: the longest frame of a save, and how many ran past 33 ms,
+    beside those with none (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
     sock = BoardPage(_served(board), "zbench")
-    was, page, longest = board.state()["diag"], sock.browser, {}
+    was, page, longest, slow = board.state()["diag"], sock.browser, {}, {}
 
     def worst(secs, work=None):
-        """The longest frame (ms) of the next `secs`, `work` on a thread
-        beside them, and to its end."""
+        """The longest frame (ms) of the next `secs` and the frames past 33 ms,
+        `work` on a thread beside them, and to its end."""
         t = threading.Thread(target=work or (lambda: None), daemon=True)
         board.drain(0.1)
         n0, end = len(board.lines), time.monotonic() + secs
@@ -4888,11 +5018,12 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         while (t.is_alive() or time.monotonic() < end) and time.monotonic() < end + 120:
             board.drain(0.2)
         assert not t.is_alive(), "the save did not end"
+        board.wait_line("LOOP n=", 5.0)     # the period its last frames fell in
         said = "\n".join(board.lines[n0:])
         got = [int(v) for v in re.findall(r"LOOP n=.* max=(\d+)", said)]
         got += [int(v) for v in re.findall(r"HITCH ms=(\d+)", said)]
         assert got, "no LOOP line under PERF DIAG"
-        return max(got)
+        return max(got), sum(int(v) for v in re.findall(r"LOOP n=.* slow=(\d+)", said))
 
     try:
         board.pyexec(WEB_BENCH, strict=True)
@@ -4903,7 +5034,7 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         board.cmd("run coin quest", wait_for="REMOTE run")
         board.cmd("diag 1", wait_for="REMOTE diag")
         board.drain(6)                      # the launch's own frames
-        longest["no save"] = worst(12)
+        longest["no save"], slow["no save"] = worst(12)
         for name, batches in SAVES:
             took = []
 
@@ -4914,10 +5045,10 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
                     took.append(got == (200, {"ok": len(ops), "err": []}) or got)
                 took.append(time.monotonic() - t0)
 
-            longest[name] = worst(12, save)
+            longest[name], slow[name] = worst(12, save)
             assert took[:-1] == [True] * len(batches), took
             print("%s saved in %.1f s" % (name, took[-1]))
-        print("the longest frame, ms: %s" % longest)
+        print("the longest frame, ms: %s; frames past 33 ms: %s" % (longest, slow))
         assert max(longest.values()) <= SAVE_FRAME_MS, longest
     finally:
         if sock.c is not None:
@@ -5085,6 +5216,9 @@ COPY_ASKED = ("window.__moyState().then(function (s) { "
               "var p = s.wifi_panel; return !!(p && p.card && p.card[0] == 'remove'); })")
 
 
+NOT_NOW_S = 20.0
+
+
 def _copy_asks(board):
     """Whether the console's page asks about its copy at its next load."""
     return board.pyval("ws.console_offline is not None and ws.console_offline.state()['asks']",
@@ -5098,13 +5232,7 @@ def _paired_page(board, paged, tmp_path):
     page ask about it before anything opens: the answer is Not now, which the
     console keeps, so a test that found `_copy_asks` true ends with
     `_ask_again`."""
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    url, end = "", time.monotonic() + 90
-    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
-        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
-        time.sleep(1)
-    if "#" not in url or "//0.0.0.0" in url:
-        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    url = _web_up(board, "paired_url")
     base, frag = url.split("#", 1)
     paged(base)
     page = Browser(types.SimpleNamespace(url=base.rstrip("/"), password=None), tmp_path / "chrome")
@@ -5119,7 +5247,12 @@ def _paired_page(board, paged, tmp_path):
                               "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
                  + (not_now if asks else []) + list(then), query=query + (frags.pop() if frags else ""),
                  boot_ms=180000, strict=True, quiet=True)
-        assert not asks or not _copy_asks(board), "Not now did not reach the console"
+        t0 = time.monotonic()               # the page's answer is on its way
+        while asks and _copy_asks(board):
+            assert time.monotonic() - t0 < NOT_NOW_S, "Not now did not reach the console"
+            time.sleep(0.2)
+        if asks:
+            print("NOT NOW told in %.1f s" % (time.monotonic() - t0))
     return page, load
 
 
@@ -5132,13 +5265,7 @@ def _ask_again(board):
 
 def _served_link(board):
     """The browser console served, and (its address, its QR's fragment)."""
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    url, end = "", time.monotonic() + 90
-    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
-        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
-        time.sleep(1)
-    if "#" not in url or "//0.0.0.0" in url:
-        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    url = _web_up(board, "paired_url")
     base, frag = url.split("#", 1)
     return base.rstrip("/"), "#" + frag
 

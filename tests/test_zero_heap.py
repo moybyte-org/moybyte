@@ -12,10 +12,11 @@ board model's MicroPython, over the kernel's webhost on a real socket, with
 the free heap a C3 has after its start. A page's session is played at it
 round after round (sign in, pull, a cart saved with its cover, Settings, Get
 Carts' list, an install and its removal, the Wi-Fi panel's scan, an update
-check), and after each round the heap must be what it was after the first.
+check, a backup), and after each round the heap must be what it was after the first.
 """
 import base64
 import http.server
+import io
 import json
 import os
 import re
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -70,8 +72,10 @@ NEVER_AT_RUN = {
     "main": "the image's entry",
     "zero_host": "the host itself",
     "zero_setup": "the setup form: start's, on a board with no network, and dropped once it ends",
+    "page_backup": "a page's backup, loaded for it and let go after it: zero_host.Backup",
+    "backup_out": "the same",
+    "moy_backup": "the same, and a store format step inside start",
     "rsa_check": "the signature check of a host without the kernel's (a page)",
-    "moy_backup": "a store format step: sweep_store's, inside start",
 }
 
 
@@ -155,13 +159,16 @@ NOT_ON_A_ZERO = {
 @pytest.mark.parametrize("board", ["esp32c3_zero", "seeed_xiao_esp32s3_zero"])
 def test_every_built_in_a_request_can_import_is_imported_at_the_start(board):
     """A built-in's first import grows sys.modules where the heap then
-    stands: each one a staged module imports inside a function is in
-    BUILT_IN, or in NOT_ON_A_ZERO with why."""
+    stands: each one a staged module imports inside a function, or as it loads
+    where a request loads it (zero_host.Backup.MODULES), is in BUILT_IN, or in
+    NOT_ON_A_ZERO with why."""
     staged = board_config.staged_modules(ROOT / "firmware" / board, ROOT)
     mods = {n[:-3] for n in staged}
     late = set()
     for name in staged:
         late |= _imports(_source(name))[1]
+    for name in zero_host.Backup.MODULES:
+        late |= _imports(_source(name + ".py"))[0]
     unknown = sorted(late - mods - set(zero_host.BUILT_IN) - set(NOT_ON_A_ZERO))
     assert unknown == [], (
         "%s: %s imported inside a function of a staged module: add it to "
@@ -326,7 +333,7 @@ def _until(page, path, done):
 
 def _ask(page, path, body):
     st, doc = page.json("POST", path, body)
-    assert st == 200 and doc.get("ok") is not False, (st, doc.get("message"), doc.get("state"))
+    assert st == 200 and doc.get("ok") is not False, (st, doc.get("message"), doc.get("state"), doc.get("error"))
     return doc
 
 
@@ -377,6 +384,22 @@ def _round(page, twin, k):
     # an update check
     _ask(page, "/update", {"action": "check"})
     _until(page, "/update", lambda d: d.get("state") not in ("checking", "queued"))
+    # a backup kept by the page
+    job = _ask(page, "/backup", {"action": "look"})["job"]
+    d = _until(page, "/backup", lambda d: d["state"] != "looking")
+    assert d["state"] == "ready", d
+    assert _ask(page, "/backup", {"action": "write", "job": job, "files": True})["state"] == "copying"
+    got = b""
+    while True:
+        st, b = page.call("GET", "/backup?job=%d&at=%d" % (job, len(got)))
+        assert st == 200, (b, [ln for ln in twin.log().splitlines() if "MemoryError" in ln][-2:])
+        got += b
+        if not b and page.json("GET", "/backup?job=%d" % job)[1].get("size") == len(got):
+            break
+    with zipfile.ZipFile(io.BytesIO(got)) as z:
+        assert z.testzip() is None and "moybyte/carts/twin.moy/cover.png" in z.namelist()
+        assert not any(PASSWORD.encode() in z.read(n) for n in z.namelist())
+    _ask(page, "/backup", {"action": "stop", "job": job})
     # the cart removed on the page
     _sync(page, [{"p": "twin.moy", "dc": 1}])
 
@@ -423,6 +446,46 @@ def test_a_session_leaves_the_heap_as_the_start_left_it(tmp_path):
     rows = _session(tmp_path, ROUNDS)
     print("\n" + _table(rows))
     assert _verdict(rows) is None, _table(rows)
+
+
+def _games(twin, files):
+    for i in range(files):
+        d = twin.store / "carts" / ("me.game%02d.moy" % (i // 5))
+        d.mkdir(parents=True, exist_ok=True)
+        (d / ("part%d.lua" % (i % 5))).write_bytes(os.urandom(300))
+
+
+def test_a_store_of_many_files_is_kept_whole_or_said_to_be_too_many(tmp_path):
+    """The names of a store's files are the one thing a backup keeps in the
+    heap by their number. What the page is told comes from its first look,
+    never from an archive that stops halfway, and the board serves on."""
+    twin = Twin(tmp_path)
+    try:
+        page = seal_client.Browser(twin.send)
+        page.pair_password(PASSWORD)
+        page.sign_in()
+        _games(twin, 120)
+        job = _ask(page, "/backup", {"action": "look"})["job"]
+        d = _until(page, "/backup", lambda d: d["state"] != "looking")
+        assert (d["state"], d["games"]) == ("ready", 24), twin.log()[-2000:]
+        _ask(page, "/backup", {"action": "write", "job": job, "files": True})
+        got = b""
+        while page.json("GET", "/backup?job=%d" % job)[1].get("size") != len(got):
+            st, b = page.call("GET", "/backup?job=%d&at=%d" % (job, len(got)))
+            assert st == 200, twin.log()[-2000:]
+            got += b
+        with zipfile.ZipFile(io.BytesIO(got)) as z:
+            assert z.testzip() is None
+            assert sum("/me.game" in n for n in z.namelist()) == 120
+        _ask(page, "/backup", {"action": "stop", "job": job})
+
+        _games(twin, 600)
+        _ask(page, "/backup", {"action": "look"})
+        d = _until(page, "/backup", lambda d: d["state"] != "looking")
+        assert (d["state"], d["error"]) == ("error", "memory")
+        assert page.json("GET", "/wifi")[0] == 200
+    finally:
+        twin.end()
 
 
 def test_what_the_start_keeps_leaves_the_room_the_twin_plays_in(tmp_path):

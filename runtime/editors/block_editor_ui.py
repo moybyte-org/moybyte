@@ -2389,12 +2389,12 @@ class BlockEditorUI:
         py = y + (h - ph) // 2
         chev = rl[-2]
         if look[3]:
-            cv.rrect(rx, py, tw, ph, 6 * fs, fill)
+            cv.rrect(rx, py, tw, ph, _ui_draw.corner(6 * fs), fill)
             ink = look[2]
             pic_ink = ink
             px = rx + 6 * fs
         else:
-            cv.rrect(rx, py, tw, ph, 5 * fs, th["surface_alt"])
+            cv.rrect(rx, py, tw, ph, _ui_draw.corner(5 * fs), th["surface_alt"])
             cv.rrect(rx, py, sp, ph, fs, fill)
             ink = th["ink"]
             pic_ink = fill
@@ -2423,10 +2423,10 @@ class BlockEditorUI:
                 pw = min(sg[4], rx + tw - sx)
                 iy = min((2 + sg[5]) * fs, deep)
                 if kind > 1:
-                    cv.rrect(sx, py + iy, pw, ph - 2 * iy, 4 * fs,
+                    cv.rrect(sx, py + iy, pw, ph - 2 * iy, _ui_draw.corner(4 * fs),
                              th["surface_alt"] if sg[5] & 1 else th["surface"])
                 elif sg[5] or not look[3]:
-                    cv.rrect(sx, py + iy, pw, ph - 2 * iy, 4 * fs, th.get("sunk", th["surface"]))
+                    cv.rrect(sx, py + iy, pw, ph - 2 * iy, _ui_draw.corner(4 * fs), th.get("sunk", th["surface"]))
                 if keyed and look[8] and sg[1] == self.blk_slot % look[8]:
                     pill = self._pill
                     pill[0] = sx
@@ -2443,7 +2443,7 @@ class BlockEditorUI:
         if gw:                                   # the drag grip: two columns of three dots
             gx = x + w - 8 * fs - gw
             if cursor:
-                cv.rrect(gx, py, gw, ph, 5 * fs, th.get("sunk", th["surface"]))
+                cv.rrect(gx, py, gw, ph, _ui_draw.corner(5 * fs), th.get("sunk", th["surface"]))
             d = 2 * fs
             dx = gx + gw // 2 - 3 * fs
             dy = py + ph // 2 - 5 * fs
@@ -2458,7 +2458,7 @@ class BlockEditorUI:
         fill, ink, _edge = _ui_draw.state_colors(th, "button_tonal", _ui_draw.REST)
         fs = self.block_layout.fs
         if fill is not None:
-            cv.rrect(x, y, w, h, h // 2, fill)
+            cv.rrect(x, y, w, h, _ui_draw.corner(h // 2), fill)
         r = self._chip
         r[0] = x + (4 * fs if word else 0)
         r[1] = y

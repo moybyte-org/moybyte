@@ -340,7 +340,7 @@ class Services:
             return False
         return True
 
-    def _save(self, _dump):
+    def _save(self):
         import moy_docs
         try:
             moy_docs.save_system_file(self.rows.file_view(), self.root)
@@ -768,7 +768,7 @@ class Services:
         this board does not serve."""
         if name == "moybyte.clock":
             return unix_now() if not (args and args[0]) else None
-        if name in ("moybyte.lit", "moybyte.idle", "moybyte.front"):
+        if name in ("moybyte.lit", "moybyte.idle", "moybyte.front", "moybyte.sign_in", "moybyte.signed_in"):
             return 0                    # no screen
         if name == "moybyte.name":
             from zero_host import board_name

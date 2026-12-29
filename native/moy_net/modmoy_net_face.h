@@ -88,6 +88,12 @@ static mp_obj_t face_moy_net_web_open(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_net_web_open_obj, face_moy_net_web_open);
 
+static mp_obj_t face_moy_net_web_signin(mp_obj_t a0) {
+    uint16_t port = (uint16_t)mp_obj_get_int(a0);
+    return mp_obj_new_int(moy_web_signin(port));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_web_signin_obj, face_moy_net_web_signin);
+
 static mp_obj_t face_moy_net_web_page(void) {
     return mp_obj_new_bool(moy_web_page());
 }
@@ -210,7 +216,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_ota_c6_commit_obj, face_moy_net_ot
 static mp_obj_t face_moy_net_ota_state(void) {
     moy_ota_state_t out;
     moy_ota_state(&out);
-    mp_obj_t t_[7] = {
+    mp_obj_t t_[8] = {
         MP_OBJ_NEW_SMALL_INT(out.phase),
         MP_OBJ_NEW_SMALL_INT(out.sink),
         mp_obj_new_int_from_uint(out.dl_done),
@@ -218,8 +224,9 @@ static mp_obj_t face_moy_net_ota_state(void) {
         mp_obj_new_int_from_uint(out.done),
         mp_obj_new_int_from_uint(out.total),
         mp_obj_new_str(out.err, strlen(out.err)),
+        MP_OBJ_NEW_SMALL_INT(out.slow),
     };
-    return mp_obj_new_tuple(7, t_);
+    return mp_obj_new_tuple(8, t_);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_ota_state_obj, face_moy_net_ota_state);
 
@@ -240,6 +247,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_http_close_obj, face_moy_net_http_
     { MP_ROM_QSTR(MP_QSTR_web_state), MP_ROM_PTR(&face_moy_net_web_state_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_events), MP_ROM_PTR(&face_moy_net_web_events_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_open), MP_ROM_PTR(&face_moy_net_web_open_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_web_signin), MP_ROM_PTR(&face_moy_net_web_signin_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_page), MP_ROM_PTR(&face_moy_net_web_page_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_answer), MP_ROM_PTR(&face_moy_net_web_answer_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_stamp), MP_ROM_PTR(&face_moy_net_web_stamp_obj) }, \

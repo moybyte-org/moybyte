@@ -50,7 +50,9 @@ paths:
     the streaming HTTP(S) client with redirects (Get Carts fetches through it
     too), the manifest's signature, the stream into the inactive slot, a
     card's file (one slot) or the C6, and the image checked whole
-    (`esp_image_verify`) before anything can boot it. `device/moy_ota.py` is
+    (`esp_image_verify`) before anything can boot it. A download whose
+    connection breaks goes on from its next byte (`moy_ota.h`, GOING ON).
+    `device/moy_ota.py` is
     its Settings face and the identity. The recovery floor's `update` word
     drives it with no VM (`update` checks, `update install` installs and
     restarts, or on one slot hands the installer the manifest) over the

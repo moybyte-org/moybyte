@@ -23,8 +23,9 @@
 //   moy_kernel.stamps()            the start's six stamps, ms after the app's start
 //                                  (None: not reached): exit, vm, imports, ws,
 //                                  wired, frame
-//   moy_kernel.kpool()             (high-water bytes, misses, bytes) of the
-//                                  kernel's small-block pool, THE REGION
+//   moy_kernel.kpool()             (high-water bytes, misses, bytes, the high
+//                                  water less THE CABLE'S RING, moy_kernel.h)
+//                                  of the kernel's small-block pool, THE REGION
 //                                  (moy_kmem.h), None on a board that keeps none
 //   moy_kernel.kmem_mark()         THE MARK (moy_kmem.h): a board's start ends
 //                                  here (the consoles' first frame marks it)
@@ -414,8 +415,12 @@ static mp_obj_t mod_test(mp_obj_t kind) {
         moy_kernel_test_restart(MOY_TEST_HANG);
     } else if (strcmp(k, "lock") == 0) {
         moy_kernel_lock();
+    #if CONFIG_IDF_TARGET_ESP32P4
+    } else if (strcmp(k, "sync") == 0) {
+        moy_kernel_test_sync();
+    #endif
     }
-    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap', 'wake', 'turn', 'hang' or 'lock'"));
+    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap', 'wake', 'turn', 'hang', 'lock' or 'sync'"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 
@@ -515,9 +520,10 @@ static mp_obj_t mod_kpool(void) {
     if (!moy_kpool_stats(&size, &high, &misses)) {
         return mp_const_none;
     }
-    mp_obj_t t[3] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
-                      mp_obj_new_int_from_uint(size) };
-    return mp_obj_new_tuple(3, t);
+    mp_obj_t t[4] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
+                      mp_obj_new_int_from_uint(size),
+                      mp_obj_new_int_from_uint(moy_kpool_high_less_ring(high)) };
+    return mp_obj_new_tuple(4, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 

@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ui_checks                                                   # noqa: E402
+from runtime.toolkit import layout_base as _layout_base             # noqa: E402
 import test_settings_layer_pixels as shots                         # noqa: E402
 from update_screen import button, draw, press, tap                 # noqa: E402
 
@@ -87,8 +88,8 @@ def test_each_button_does_what_it_says(uu):
             assert uu.did == ["_exit_update"], phase
     _at(uu, "confirm_online")
     x, y, w, h = uu.ws.layout.set_back
-    tap(uu, x + w // 2, y + h // 2)
-    assert uu.did == ["_exit_update"]
+    tap(uu, x + w // 2, y + h // 2)         # a desk's window has its own X, and the page none
+    assert uu.did == ([] if _layout_base.metric_class() == _layout_base.DESK else ["_exit_update"])
 
 
 def test_a_second_tap_is_not_the_next_buttons(uu, monkeypatch):

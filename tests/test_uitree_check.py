@@ -30,6 +30,7 @@ PORTED = (
     "backups_ui",
     "log_ui",
     "web_console_ui",
+    "signin_ui",
     "about_ui",
     "confirm_ui",
     "pause_ui",

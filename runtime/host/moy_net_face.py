@@ -8,11 +8,11 @@ import face_ctypes as _f
 
 __all__ = (
     "sync_path", "sync_song", "web_stop", "web_cable", "web_key_drop", "web_signout",
-    "web_poll", "web_task", "web_state", "web_events", "web_open", "web_page", "web_answer",
-    "web_stamp", "page_at", "page_state", "page_why", "page_online", "page_say", "page_asked",
-    "wc_off", "wc_poll", "dns_port", "dns_poll", "dns_stop", "ota_dl_step", "ota_dl_finish",
-    "ota_cancel", "ota_slot_write", "ota_slot_close", "ota_c6_commit", "ota_state",
-    "http_close", "PW_ITER",
+    "web_poll", "web_task", "web_state", "web_events", "web_open", "web_signin", "web_page",
+    "web_answer", "web_stamp", "page_at", "page_state", "page_why", "page_online", "page_say",
+    "page_asked", "wc_off", "wc_poll", "dns_port", "dns_poll", "dns_stop", "ota_dl_step",
+    "ota_dl_finish", "ota_cancel", "ota_slot_write", "ota_slot_close", "ota_c6_commit",
+    "ota_state", "http_close", "PW_ITER",
 )
 
 PW_ITER = 32768
@@ -106,6 +106,7 @@ class moy_ota_state_t(_c.Structure):
         ("done", _c.c_uint32),
         ("total", _c.c_uint32),
         ("err", _c.c_char * 48),
+        ("slow", _c.c_uint8),
     ]
 
 
@@ -144,6 +145,7 @@ _SIGS = (
     ("moy_web_state", [_c.POINTER(moy_web_state_t)], None),
     ("moy_web_events", [], _c.c_uint32),
     ("moy_web_open", [_c.c_char_p, _c.c_int], _c.c_int),
+    ("moy_web_signin", [_c.c_uint16], _c.c_int),
     ("moy_web_page", [], _c.c_int),
     ("moy_web_answer", [_c.c_void_p, _c.c_size_t], None),
     ("moy_web_stamp_text", [], _c.c_char_p),
@@ -220,6 +222,10 @@ def web_events():
 
 def web_open(path, on):
     return bool(_lib().moy_web_open(_f.cstr(path), int(on)))
+
+
+def web_signin(port):
+    return _lib().moy_web_signin(int(port))
 
 
 def web_page():
@@ -308,7 +314,7 @@ def ota_state():
     out = moy_ota_state_t()
     _lib().moy_ota_state(_c.byref(out))
     return (out.phase, out.sink, out.dl_done, out.dl_total, out.done, out.total,
-            out.err.decode("utf-8"))
+            out.err.decode("utf-8"), out.slow)
 
 
 def http_close(h):

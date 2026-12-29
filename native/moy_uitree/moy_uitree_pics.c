@@ -19,10 +19,12 @@
 #pragma weak moy_png_rows
 #pragma weak moy_img_stream_size
 #pragma weak moy_img_stream_head
-#pragma weak moy_img_stream_cover
+#pragma weak moy_img_stream_cover_begin
+#pragma weak moy_img_stream_cover_rows
 
 #define DRAW_W_MAX 1024u        // the largest drawing a tile reads: the desk boards' (paint_doc.py)
 #define DRAW_H_MAX 600u
+#define STEP_WORK (512u * 1024u)    // a step's share of a drawing (moy_img.h's work): about 20 ms on a P4
 
 enum { F_NONE = 0, F_COVER, F_LAYER, F_CLEAR, F_BMP, F_LENT, F_SHAPES };
 
@@ -56,6 +58,22 @@ typedef struct {
     uint32_t tick;              // the last draw (the least recent let go first)
 } ent_t;
 
+typedef struct {
+    const uint8_t *p;
+    size_t n, at;
+} mem_rd_t;
+
+// A drawing whose decode takes more steps than one: the entry it is for, and what it has.
+typedef struct {
+    int16_t pic, w, h;
+    int32_t gen;                // its source's as it was read
+    int16_t pw, ph;
+    uint8_t *raw;               // the file: the reader holds `rd`, and `rd` this
+    mem_rd_t rd;
+    void *st;                   // the reader's state, NULL where no job is under way
+    uint8_t *row, *idx;
+} job_t;
+
 // Made at the first picture a card asks for: an engine whose pages show none holds none of it.
 typedef struct uit_pics {
     uint32_t used;
@@ -68,6 +86,7 @@ typedef struct uit_pics {
     uint32_t seq, tick;
     uint32_t refused_view;      // the view the refusals were made in
     int32_t stats[4];
+    job_t job;
 } pics_t;
 
 // MOY64 in the wire order, into pal.
@@ -286,7 +305,7 @@ static void draw(uit_t *e, const ent_t *E, const uint16_t *src, const int32_t *r
                  0, 0, pw, ph, 0, 0, cam_x, cam_y, cx0, cy0, cx1, cy1);
         break;
     }
-    if (E->form != F_SHAPES) {
+    if (E->form == F_COVER || E->form == F_LENT) {   // a drawing keeps its colours
         const int32_t in[4] = {cx0 + cam_x, cy0 + cam_y, cx1 - cx0, cy1 - cy0};
         moy_ui_picture_dim(s, (moy_ui_box_t){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h}, rad, in);
     }
@@ -403,14 +422,13 @@ static int pics_fn(void *ud, int node, const char *pic, size_t n, const int32_t 
 
 // -- decoding ---------------------------------------------------------------------------
 
-typedef struct {
-    const uint8_t *p;
-    size_t n, at;
-} mem_rd_t;
-
 static int mem_read(void *ctx, uint8_t *buf, size_t n)
 {
     mem_rd_t *m = (mem_rd_t *)ctx;
+    if (!buf) {
+        m->at = 0;
+        return 0;
+    }
     size_t k = m->n - m->at < n ? m->n - m->at : n;
     memcpy(buf, m->p + m->at, k);
     m->at += k;
@@ -457,7 +475,7 @@ static uint16_t *bake(const uint8_t *idx, size_t n)
     return px;
 }
 
-enum { D_OK = 0, D_FAIL = 1, D_ROOM = 2 };
+enum { D_OK = 0, D_FAIL = 1, D_ROOM = 2, D_MORE = 3 };
 
 static int decode_png(ent_t *E, const uint8_t *raw, size_t n, char *why, size_t wn)
 {
@@ -488,41 +506,69 @@ static int decode_png(ent_t *E, const uint8_t *raw, size_t n, char *why, size_t 
     return D_OK;
 }
 
-static int decode_moyimg(ent_t *E, const uint8_t *raw, size_t n, char *why, size_t wn)
+static void job_drop(pics_t *P)
 {
-    snprintf(why, wn, "not a picture");
-    if (!moy_img_stream_size || !moy_img_stream_head || !moy_img_stream_cover)
+    job_t *J = &P->job;
+    UIT_FREE(J->raw);
+    UIT_FREE(J->st);
+    UIT_FREE(J->row);
+    UIT_FREE(J->idx);
+    memset(J, 0, sizeof *J);
+}
+
+// The drawing `raw` begun for E: D_MORE, its steps to come, or why there are none.
+static int job_begin(pics_t *P, const ent_t *E, int pi, const uint8_t *raw, size_t n)
+{
+    job_t *J = &P->job;
+    job_drop(P);
+    if (!moy_img_stream_size || !moy_img_stream_head || !moy_img_stream_cover_begin || !moy_img_stream_cover_rows)
         return D_FAIL;
-    size_t sn = moy_img_stream_size();
-    void *st = UIT_MALLOC(sn);
-    if (!st)
+    J->raw = UIT_MALLOC(n ? n : 1);
+    J->st = UIT_MALLOC(moy_img_stream_size());
+    if (!J->raw || !J->st) {
+        job_drop(P);
         return D_ROOM;
-    mem_rd_t m = {raw, n, 0};
-    uint32_t pw = 0, ph = 0;
-    int rc = D_FAIL;
-    uint8_t *row = NULL, *idx = NULL;
-    if (moy_img_stream_head(st, mem_read, &m, &pw, &ph) == MOY_IMG_OK && pw && ph &&
-        pw <= DRAW_W_MAX && ph <= DRAW_H_MAX) {
-        int w = E->w, h = E->h;
-        letterbox((int)pw, (int)ph, &w, &h);
-        row = UIT_MALLOC(pw);
-        idx = UIT_MALLOC((size_t)w * (size_t)h);
-        if (!row || !idx) {
-            rc = D_ROOM;
-        } else if (moy_img_stream_cover(st, row, idx, (uint32_t)w, (uint32_t)h) == MOY_IMG_OK) {
-            uint16_t *px = bake(idx, (size_t)w * (size_t)h);
-            if (px) {
-                E->form = F_BMP, E->pw = (int16_t)w, E->ph = (int16_t)h, E->px = px;
-                E->bytes = (uint32_t)w * (uint32_t)h * 2u;
-                rc = D_OK;
-            } else {
-                rc = D_ROOM;
-            }
-        }
     }
-    UIT_FREE(row);
-    UIT_FREE(idx);
-    UIT_FREE(st);
+    memcpy(J->raw, raw, n);
+    J->rd = (mem_rd_t){J->raw, n, 0};
+    uint32_t pw = 0, ph = 0;
+    int w = E->w, h = E->h, rc = D_FAIL;
+    if (moy_img_stream_head(J->st, mem_read, &J->rd, &pw, &ph) == MOY_IMG_OK && pw && ph && pw <= DRAW_W_MAX &&
+        ph <= DRAW_H_MAX) {
+        letterbox((int)pw, (int)ph, &w, &h);
+        J->row = UIT_MALLOC(pw);
+        J->idx = UIT_MALLOC((size_t)w * (size_t)h);
+        if (!J->row || !J->idx)
+            rc = D_ROOM;
+        else if (moy_img_stream_cover_begin(J->st, (uint32_t)w, (uint32_t)h) == MOY_IMG_OK)
+            rc = D_MORE;
+    }
+    if (rc != D_MORE) {
+        job_drop(P);
+        return rc;
+    }
+    J->pic = (int16_t)pi, J->w = E->w, J->h = E->h, J->gen = P->pics[pi].gen;
+    J->pw = (int16_t)w, J->ph = (int16_t)h;
+    return rc;
+}
+
+// The job's next step: D_MORE, or its picture in E.
+static int job_step(pics_t *P, ent_t *E)
+{
+    job_t *J = &P->job;
+    int got = moy_img_stream_cover_rows(J->st, J->row, J->idx, STEP_WORK), rc = D_FAIL;
+    if (got == MOY_IMG_MORE)
+        return D_MORE;
+    if (got == MOY_IMG_OK) {
+        size_t n = (size_t)J->pw * (size_t)J->ph;
+        uint16_t *px = bake(J->idx, n);
+        if (px) {
+            E->form = F_BMP, E->pw = J->pw, E->ph = J->ph, E->px = px;
+            E->bytes = (uint32_t)n * 2u;
+        }
+        rc = px ? D_OK : D_ROOM;
+    }
+    job_drop(P);
     return rc;
 }
 
@@ -577,8 +623,9 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, int box[4], cha
     return D_OK;
 }
 
-// What the front answered for E, decoded into it: D_OK, D_FAIL (why), D_ROOM (no memory).
-static int decode(ent_t *E, const uit_pic_src_t *s, char *why, size_t wn)
+// What the front answered for E, decoded into it: D_OK, D_FAIL (why), D_ROOM (no memory), or
+// D_MORE, a drawing's first step taken.
+static int decode(pics_t *P, ent_t *E, int pi, const uit_pic_src_t *s, char *why, size_t wn)
 {
     switch (s->form) {
     case UIT_PIC_BYTES: {
@@ -595,7 +642,9 @@ static int decode(ent_t *E, const uit_pic_src_t *s, char *why, size_t wn)
             }
             return rc;
         }
-        return decode_moyimg(E, raw, raw ? s->n : 0, why, wn);
+        snprintf(why, wn, "not a picture");
+        int rc = raw ? job_begin(P, E, pi, raw, s->n) : D_FAIL;
+        return rc == D_MORE ? job_step(P, E) : rc;
     }
     case UIT_PIC_IDX:
         if (!s->p || s->w <= 0 || s->h <= 0) {
@@ -692,12 +741,30 @@ int uit_pics_step(uit_t *e)
             P->ents[i].refused = 0;
         P->refused_view = view;
     }
-    ent_t *E = first_owed(P);
+    // the drawing under way, while the page still waits for it; else the first owed
+    const job_t *J = &P->job;
+    ent_t *E = J->st ? ent_find(P, J->pic, J->w, J->h) : NULL;
+    int going = E && E->owed && !E->refused && P->pics[J->pic].gen == J->gen;
+    if (!going) {
+        job_drop(P);
+        E = first_owed(P);
+    }
     if (!E)
         return 0;
+    uint32_t turn = E->owed;
     E->owed = 0;
     int pi = E->pic, w = E->w, h = E->h;
     pic_t *p = &P->pics[pi];
+    ent_t got;
+    memset(&got, 0, sizeof got);
+    got.w = (int16_t)w, got.h = (int16_t)h;
+    char why[96];
+    int was = E->moved, rc;
+    snprintf(why, sizeof why, "not a picture");
+    if (going) {
+        rc = job_step(P, &got);
+        goto done;
+    }
     uit_pic_src_t s;
     memset(&s, 0, sizeof s);
     e->pics_src(e->pics_ud, p->s, p->n, w, h, 0, &s);
@@ -727,9 +794,7 @@ int uit_pics_step(uit_t *e)
         E->owed = ++P->seq;
         return 0;
     }
-    char why[96];
-    why[0] = 0;
-    int was = E->moved;
+    was = E->moved;
     if (was && E->form == F_SHAPES && s.form == UIT_PIC_BYTES && s.p && mg_is_drawing((const uint8_t *)s.p, s.n)) {
         uint32_t had = E->bytes;            // a drawing held: its own pixels follow it
         int box[4];
@@ -749,10 +814,12 @@ int uit_pics_step(uit_t *e)
         }
         return 1;
     }
-    ent_t got;
-    memset(&got, 0, sizeof got);
-    got.w = (int16_t)w, got.h = (int16_t)h;
-    int rc = decode(&got, &s, why, sizeof why);
+    rc = decode(P, &got, pi, &s, why, sizeof why);
+done:
+    if (rc == D_MORE) {
+        E->owed = turn;
+        return 0;
+    }
     if (was) {              // what it showed goes as the new one comes, or fails to
         let_go(P, E);
         if (rc == D_ROOM) {                 // without the old one there may be room
@@ -823,6 +890,7 @@ void uit_pics_free(uit_t *e)
     pics_t *P = e->pics;
     if (!P)
         return;
+    job_drop(P);
     for (int i = 0; i < P->nents; i++)
         let_go(P, &P->ents[i]);
     for (int i = 0; i < P->npics; i++)

@@ -379,6 +379,8 @@ class Page:
                 k = self.c.recv(65536)
             except BlockingIOError:
                 break
+            except ConnectionResetError:    # closed over bytes it had not read
+                k = b""
             if not k:
                 self.closed = self.closed or (0, "eof")
                 break

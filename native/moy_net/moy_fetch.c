@@ -9,10 +9,12 @@
 #include "moy_lease.h"
 
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 
 #include "moy_net.h"
 #include "moy_ota.h"
+#include "moy_proof.h"
 #include "moy_vault.h"
 
 #if defined(__has_include)
@@ -50,16 +52,22 @@ typedef struct {
     uint8_t stream;
     int hc;                         // a stream's connection while its body comes, else 0
     uint32_t wn, rn;                // a stream's bytes in, bytes taken
+    uint32_t moved;                 // moy_net_ms of its last ones, or of its window being full
     uint32_t from;                  // a stream's first byte asked for
     char method[8];                 // a request's (moy_fetch_request), "" for a GET or a stream
     char *send;                     // its headers, their lines ended as sent, then its body
     uint32_t head_n, body_n, put_n; // as asked for; how much of both is in
     uint32_t lines_n;               // the headers' bytes as sent
+    uint8_t wipe;                   // moy_fetch_private
     char *secret;                   // its secret's line (moy_vault.h), MOY_VAULT_LINE_MAX + 3
 } slot_t;
 
 static slot_t *s_slot;                  // MOY_FETCH_SLOTS, kernel memory at the first open
 static uint32_t s_src;
+static struct {
+    void (*fn)(void *);                 // moy_fetch_job's, NULL once it began
+    void *arg;
+} s_job;
 
 static uint32_t handle_of(int i) {
     return (uint32_t)s_slot[i].gen << 8 | (uint32_t)(i + 1);
@@ -82,11 +90,15 @@ static void slot_free(slot_t *s) {
     s->stream = 0;
     s->wn = s->rn = 0;
     moy_net_free(s->url);
+    if (s->wipe && s->body != NULL) {
+        memset(s->body, 0, s->n);
+    }
     moy_net_free(s->body);
     if (s->send != NULL) {              // the headers may hold a credential
-        memset(s->send, 0, 2u * s->head_n + 2u);
+        memset(s->send, 0, 2u * s->head_n + 2u + (s->wipe ? s->body_n : 0u));
         moy_net_free(s->send);
     }
+    s->wipe = 0;
     if (s->secret != NULL) {
         memset(s->secret, 0, MOY_VAULT_LINE_MAX + 3u);
         moy_net_free(s->secret);
@@ -187,6 +199,7 @@ static void stream_head(int i) {
     if (hc > 0) {
         s->hc = hc;
         s->status = status;
+        s->moved = moy_net_ms();
         s->state = MOY_FETCH_STREAM;
         UNLOCK();
         return;
@@ -205,14 +218,19 @@ static int stream_pump(int i) {
     UNLOCK();
     uint32_t room = s->cap - used;
     if (room == 0) {
+        s->moved = moy_net_ms();        // its reader's turn, not the server's
         return 0;
     }
     uint32_t at = s->wn % s->cap;
     uint32_t k = s->cap - at < room ? s->cap - at : room;
     int r = moy_httpc_read_wait(s->hc, s->body + at, k, 20);
     if (r == -MOY_HTTPC_EAGAIN) {
+        if (moy_net_ms() - s->moved >= MOY_HTTPC_IO_MS) {
+            stream_end(i, MOY_FETCH_FAILED, ETIMEDOUT);
+        }
         return 0;
     }
+    s->moved = moy_net_ms();
     if (r <= 0) {
         stream_end(i, r == 0 ? MOY_FETCH_DONE : MOY_FETCH_FAILED, r == 0 ? 0 : -r);
         return 0;
@@ -246,7 +264,7 @@ static void serve(int i) {
     int rc;
     if (s->method[0] != '\0') {
         moy_httpc_req_t q = { s->method, s->send, s->lines_n, s->secret, s->send + 2u * s->head_n + 2u,
-                              s->body_n };
+                              s->body_n, s->wipe };
         rc = moy_httpc_request(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, &q, s->cap, &status,
                                &body, &n);
     } else {
@@ -257,7 +275,8 @@ static void serve(int i) {
     LOCK();
     if (s->closing) {
         UNLOCK();
-        moy_net_free(body);
+        s->body = body;
+        s->n = body != NULL ? (uint32_t)n : 0;
         slot_free(s);
         return;
     }
@@ -274,6 +293,14 @@ static void serve(int i) {
 // window is full or nothing more has come: 1 while a stream is open.
 static int run_once(void) {
     int streams = 0;
+    LOCK();
+    void (*job)(void *) = s_job.fn;
+    void *arg = s_job.arg;
+    s_job.fn = NULL;
+    UNLOCK();
+    if (job != NULL) {
+        job(arg);
+    }
     for (int i = 0; s_slot != NULL && i < MOY_FETCH_SLOTS; i++) {
         serve(i);
         slot_t *s = &s_slot[i];
@@ -297,12 +324,12 @@ void moy_fetch_run(void) {
 }
 
 #ifdef FETCH_TASK
-// Whether no slot needs the worker (none queued, served or streaming); when
+// Whether no slot needs the worker (none queued, served or streaming, no job); when
 // none does, the worker gives up its handle under the lock, so a request
 // queued after this check finds no worker and starts one.
 static int worker_ends(void) {
-    int busy = 0;
     LOCK();
+    int busy = s_job.fn != NULL;
     for (int i = 0; s_slot != NULL && i < MOY_FETCH_SLOTS; i++) {
         uint8_t st = s_slot[i].state;
         busy |= st == MOY_FETCH_QUEUED || st == MOY_FETCH_RUNNING
@@ -357,6 +384,36 @@ static int start(void) {
     xTaskNotifyGive(t);
     #endif
     return 0;
+}
+
+int moy_fetch_job(void (*fn)(void *), void *arg) {
+    #if defined(MOY_ON_BOARD) && !defined(FETCH_TASK)
+    fn(arg);                            // an image with no worker: here
+    return 0;
+    #endif
+    LOCK();
+    int waits = s_job.fn != NULL;
+    if (!waits) {
+        s_job.fn = fn;
+        s_job.arg = arg;
+    }
+    UNLOCK();
+    if (waits) {
+        return -MOY_FETCH_EAGAIN;
+    }
+    int rc = start();
+    if (rc != 0) {
+        // Taken back only while it is still here: a worker another task's
+        // request started meanwhile may have it, and then it runs.
+        LOCK();
+        if (s_job.fn == fn && s_job.arg == arg) {
+            s_job.fn = NULL;
+        } else {
+            rc = 0;
+        }
+        UNLOCK();
+    }
+    return rc;
 }
 
 int moy_fetch_present(void) {
@@ -480,9 +537,9 @@ int moy_fetch_head_ok(const char *p, uint32_t n) {
     return lines(p, n, NULL) >= 0;
 }
 
-int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line) {
+int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line, uint32_t *lent) {
 #ifdef MOY_NO_VAULT
-    (void)owner, (void)name, (void)url, (void)line;
+    (void)owner, (void)name, (void)url, (void)line, (void)lent;
     return -MOY_FETCH_EACCES;
 #else
     const char *app = moy_evq_app != NULL ? moy_evq_app(owner) : NULL;
@@ -493,7 +550,7 @@ int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **l
     if (b == NULL) {
         return -MOY_FETCH_ENOMEM;
     }
-    if (moy_vault_line(app, name, url, b) == 0) {
+    if (moy_vault_line(app, name, url, moy_proof_ok(owner), b, lent) == 0) {
         moy_net_free(b);
         return -MOY_FETCH_EACCES;
     }
@@ -505,7 +562,7 @@ int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **l
 static int with_secret(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
                        ask_t *q, const char *secret, uint32_t *h) {
     if (secret[0] != '\0' && strcmp(secret, "-") != 0) {
-        int rc = moy_fetch_secret(owner, secret, url, &q->secret);
+        int rc = moy_fetch_secret(owner, secret, url, &q->secret, NULL);
         if (rc != 0) {
             return rc;
         }
@@ -562,6 +619,15 @@ static int put_(uint32_t h, const void *data, uint32_t n) {
     s->state = MOY_FETCH_QUEUED;
     UNLOCK();
     return start();
+}
+
+void moy_fetch_private(uint32_t h) {
+    client_lock();
+    slot_t *s = slot_at(h);
+    if (s != NULL && s->state == MOY_FETCH_FILLING) {
+        s->wipe = 1;
+    }
+    client_unlock();
 }
 
 int moy_fetch_put(uint32_t h, const void *data, uint32_t n) {

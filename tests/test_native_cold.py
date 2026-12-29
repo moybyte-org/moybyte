@@ -55,3 +55,28 @@ def test_no_other_unit_takes_the_level():
             if takes:
                 assert rel_dir in COLD and os.path.dirname(os.path.relpath(
                     os.path.join(top, name), NATIVE)) == rel_dir, (top, name)
+
+
+def test_every_o3_unit_stands_down_on_a_board_with_no_frame():
+    """The XIAO Zero links the raster and draws nothing (MOY_NO_FRAME, its
+    mpconfigboard.cmake): one unit whose -O3 forgets it costs that image tens
+    of KB in each slot."""
+    found = []
+    for top, _dirs, files in os.walk(NATIVE):
+        if ".staged" in top:
+            continue
+        for name in files:
+            if not name.endswith((".c", ".h")):
+                continue
+            path = os.path.join(top, name)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+            for i, line in enumerate(lines):
+                if re.match(r'#\s*pragma GCC optimize\("O3"\)', line):
+                    found.append(os.path.relpath(path, NATIVE))
+                    assert "MOY_NO_FRAME" in lines[i - 1], path
+    assert "moy_gfx/moy_path.c" in found and "moycore/libmoy_p8_binding.c" in found
+    cmake = os.path.join(ROOT, "firmware", "seeed_xiao_esp32s3_zero", "boards",
+                         "MOYBYTE_ZERO", "mpconfigboard.cmake")
+    with open(cmake, encoding="utf-8") as f:
+        assert re.search(r"^\s*MOY_NO_FRAME=1$", f.read(), re.M)

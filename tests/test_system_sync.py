@@ -51,7 +51,7 @@ class _Rows(Settings):
 
     def __init__(self, doc=None):
         self.saves = []
-        super().__init__(lambda text: self.saves.append(text) or True)
+        super().__init__(lambda: self.saves.append(1) or True)
         if doc:
             self.adopt(doc)
 

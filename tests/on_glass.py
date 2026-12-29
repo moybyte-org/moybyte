@@ -4,6 +4,7 @@
 #   at_the_start                      what a session holds before its first test
 #   take_store                        the store as a session opens, given back as it closes
 #   take_consent                      the consent records, given back and checked as it closes
+#   take_files                        the user files, none of which a suite leaves behind
 #   store_room                        give the store back mid-suite on a small one
 #   -- the sprite lane                the corpora the host tests share: sprites, fonts
 #   perf_diag                         PERF DIAG on for a block, put back after
@@ -75,12 +76,16 @@ def session(port, board_dir):
         import push_cart
         b.store_id = push_cart.store_id(b)
         before = b.store_before = take_store(b)
-        consent = take_consent(b)
+        consent, files = take_consent(b), take_files(b)
         try:
             yield b
         finally:
             give_store_back(b, before, b.store_id)
             turned = give_consent_back(b, consent)
+            left = files_left(b, files)
+        assert not left, (
+            "the suite left files of its own on the store: %s (the last test it ran: %s)"
+            % (", ".join(left), os.environ.get("PYTEST_CURRENT_TEST", "none").split(" ")[0]))
         assert not turned, (
             "the suite turned App permissions switches of %r and left them "
             "(given back)" % (turned,))
@@ -291,6 +296,38 @@ def give_store_back(board, before, store=None):
         warnings.warn("could not give the store back: %r" % (exc,))
 
 
+# What a person makes -- drawings, notes, songs, stories -- a check may make too,
+# and takes away itself: nothing marks a file as a suite's, so the session
+# removes none. It fails naming what is there that was not.
+
+FILE_KINDS = ("drawings", "docs", "music", "stories")
+
+
+def take_files(board, page=16):
+    """The user files' names by kind as the session opens, None when the
+    board did not answer. Never raises. A reply's line is short: `page` names
+    each."""
+    try:
+        out = {}
+        for k in FILE_KINDS:
+            n = board.pyval("setattr(ws, '_fl', ws.carts_store.list_files(%r, ws.carts_root) "
+                            "or []) or len(ws._fl)" % k, timeout=30, strict=True)
+            out[k] = [f for i in range(0, n, page) for f in
+                      board.pyval("ws._fl[%d:%d]" % (i, i + page), strict=True)]
+        board.pyval("setattr(ws, '_fl', None)", strict=True)
+        return out
+    except Exception as exc:  # noqa: BLE001
+        warnings.warn("could not list the user files: %r" % (exc,))
+        return None
+
+
+def files_left(board, before):
+    """The user files, `kind/name`, that `before` lacks. Never raises."""
+    now = take_files(board) if before is not None else None
+    return ["%s/%s" % (k, n) for k in sorted(now or {}) for n in now[k]
+            if n not in before[k]]
+
+
 # The consent records go back too (`push_cart.consent_take`): Settings' App
 # permissions switches are the owner's, and a check's tap or key on that page
 # turns one. A record a push added goes with the push; one that was there and
@@ -445,6 +482,13 @@ def rest_holders(board):
     return ["ssh"] if serving is True else []
 
 
+def radio_rest_end(board):
+    """End the rest of the last request's radio (native/moy_kernel/moy_lease.h's
+    THE REST, `[net] radio_rest_ms`), so what is still held is a holder's. A
+    hold not let go stays."""
+    board.pyval("__import__('moy_lease').wifi_rests(0) or 1", timeout=20, strict=True)
+
+
 def station_up(board):
     """Whether the kernel's WiFi driver has the station started
     (`moy_net.wifi_status()`): the radio itself, which the console's view
@@ -453,6 +497,49 @@ def station_up(board):
     got = board.pyval("getattr(__import__('moy_net'), 'wifi_status', lambda: None)()",
                       strict=True)
     return None if got is None else bool(got[1])
+
+
+JOIN_ASKS = 3
+
+
+def join_s(board):
+    """What this console gives one join, in seconds (device_wifi.JOIN_MS). A
+    weak signal can take longer, so a check whose claim is not the join asks
+    JOIN_ASKS times, as a person would, and says how long it took."""
+    return board.pyval("__import__('device_wifi').JOIN_MS", timeout=20, strict=True) / 1000.0
+
+
+def station_joined(board):
+    """Wait until the station a holder keeps up has its address."""
+    t0, most = time.monotonic(), JOIN_ASKS * join_s(board)
+    while True:
+        st = board.pyval("__import__('moy_net').wifi_status()", timeout=20, strict=True)
+        if st[2]:
+            break
+        assert time.monotonic() - t0 < most, (
+            "the network did not take this board within %.0f s (reason %r)" % (most, st[-1]))
+        board.drain(0.2)
+    print("JOIN %.1f s" % (time.monotonic() - t0))
+
+
+def pkg_update(board):
+    """`pkg update`'s lines, once it went through. A console that knows no
+    network skips; one whose join outlasted what a request waits for it is
+    asked again (`join_s`)."""
+    import pytest
+    for k in range(JOIN_ASKS):
+        t0 = time.monotonic()
+        st, out = _sh(board, "pkg update", timeout=120)
+        print("PKG UPDATE %.1f s, ask %d" % (time.monotonic() - t0, k + 1))
+        if st == 0 or not any("Wi-Fi isn't connected" in l for l in out):
+            break
+        if not board.pyval("__import__('console_webhost')._networks(ws)", timeout=20,
+                           strict=True):
+            pytest.skip("this console knows no network")
+    if st != 0 and any("reach" in l or "memory" in l for l in out):
+        pytest.skip("no network: %r" % out)
+    assert st == 0, out
+    return out
 
 
 def left_over(found, now):

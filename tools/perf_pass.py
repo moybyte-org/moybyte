@@ -132,8 +132,8 @@ and a P4's suite runs under the diag):
                     tools/p8_bench.py's BENCH this machine's corpus holds:
                     each imported with its driver, pushed, run uncapped,
                     measured as a roster cart once its scripted scenario has
-                    reached play (`p8 <lid> fps`, `p8 <lid> frame`) and
-                    removed; a cart the corpus lacks is ABSENT, its metrics
+                    reached play (p8_bench.label: `p8 <lid> fps`, `p8 <lid>
+                    frame`) and removed; a cart the corpus lacks is ABSENT, its metrics
                     None and information only (the condition `p8_absent`)
     Retro bench     where the board runs native modules, one homebrew ROM a
                     system of tools/retro_bench.py's BENCH: Retro pushed
@@ -1360,8 +1360,20 @@ def kmem_metrics(read):
                                  LOWER, n=1, gated=False),
             "kpool high": metric(None if pool is None else pool[0] / 1024.0, "KiB",
                                  LOWER, n=1, gated=False),
+            "kpool high less ring": metric(
+                pool[3] / 1024.0 if pool is not None and len(pool) > 3 else None, "KiB",
+                LOWER, n=1, gated=False),
             "kpool misses": metric(None if pool is None else pool[1], "count",
                                    LOWER, n=1, gated=False)}
+
+
+def kpool_spare(metrics):
+    """(peak, the most it may be) of the pool in KiB: its high water over the
+    session, less THE CABLE'S RING (native/moy_kernel/moy_kernel.h), and its
+    size with a fifth of the peak to spare; None where either was not read."""
+    peak, size = ((metrics.get(k) or {}).get("value")
+                  for k in ("kpool high less ring", "kpool size"))
+    return None if peak is None or size is None else (peak, size / 1.2)
 
 
 def census(sites, names):
