@@ -548,7 +548,16 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   `scene.lua` of Moy Home reads them. A `scene` that is a
   word names a picture the app itself has and draws; a theme can't bring one
   that way, and for a name the app doesn't know (a newer theme, an older app)
-  it draws the plain one. By night a shape with a `room` shows that
+  it draws the plain one. Moy Home's own is `room`, Moy's room by the hour and
+  the weather, which the default theme, Blocks and Contrast name. Beside it,
+  `dress` is the room in the theme's own style: `colors` (and `dark`, those of
+  its dark form) by name; `pieces`, what stands at each of the room's places
+  and in its window, as lists of shapes that `dress.lua` of Moy Home reads;
+  `wall`, by the hour; `quilt`, `skin` (Moy's colours), `recolor` and `things`
+  (what Moy's things become); `line`, the width of the ink round everything,
+  for a room of ink on paper; `pencil` and `can`. The places, the hours, the
+  weather and Moy are the app's and the same in every dressing, and a theme's
+  dressing is in memory only while the theme is on. By night a shape with a `room` shows that
   room's light. A `home` without a `scene` has none; for a theme without a
   `home`, a person's own as well, the app draws a plain one from the theme's
   colours: a wall, and the light of a window on it. It is never inherited, and `custom` keeps its source's.

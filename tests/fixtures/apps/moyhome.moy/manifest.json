@@ -12,7 +12,12 @@
     "source.lua",
     "rooms.lua",
     "warns.lua",
+    "pen.lua",
     "scene.lua",
+    "dress.lua",
+    "weather.lua",
+    "moy.lua",
+    "room.lua",
     "parts.lua",
     "main.lua"
   ],
