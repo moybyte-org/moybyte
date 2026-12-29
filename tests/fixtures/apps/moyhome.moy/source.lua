@@ -169,8 +169,9 @@ function HomeAssistant(o)
                           unheard = o.unheard or function() end, lamps = 0,
                           link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
                           wait = 0 }, Src)
+    self.all, self.held = o.all or {}, o.held
     if moybyte.socket then
-        self.line = HomeLine({ address = o.address, secret = o.secret, heard = function(e)
+        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, heard = function(e)
             local it = item_of(e)
             if it and it.kind ~= "sky" then return self.heard(it) end
             if it and self.told ~= it.id .. tostring(it.look) .. tostring(it.value) then    -- the weather comes with
@@ -181,9 +182,15 @@ function HomeAssistant(o)
             if is == "refused" then self.link, self.jobs = "refused", {} end
             if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
         end })
-        self.line:open(o.all or {})
+        if not self.held then self.line:open(self.all) end
     end
     return self
+end
+-- One made with `o.held` asks nothing and has no line before this.
+function Src:go()
+    if not self.held then return end
+    self.held = false
+    if self.line then self.line:open(self.all) end
 end
 -- What it holds open goes; it is asked nothing after that.
 function Src:close()
@@ -416,6 +423,7 @@ end
 
 function Src:tick(ms)
     self.now = self.now + ms
+    if self.held then return end
     if self.line then self.line:tick(ms) end
     if self.asks_rooms then self:ask_rooms() end
     if self.asks_who then self:ask_who() end
@@ -465,6 +473,8 @@ function Src:next()
     if self.link == "refused" or self.now < self.wait then return end
     local j = table.remove(self.jobs, 1)
     if not j then
+        local line = self.line
+        if line and line.step and line.s and not line.up then return end    -- it is about to say it all
         local soon = self.now + 1
         for _, id in ipairs(self.ids) do
             local told = self.line and self.line.up and self.line.raw[id] and KINDS[id:match("^[^.]+")] ~= "sky"

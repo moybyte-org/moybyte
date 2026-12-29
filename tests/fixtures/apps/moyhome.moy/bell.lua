@@ -3,6 +3,7 @@
 --
 --   Bells(o)      o.ring(it), one was pressed; o.clock(), the seconds since 1970 (UTC)
 --   b.heard(it)   a "bell" item of the source
+--   b.last        how each last was, by its id
 --
 -- What a home first says of one is how it stood: only what moves after that rings. An event says
 -- when it was, so one that comes late (the line was lost meanwhile) rings no more.
@@ -24,7 +25,8 @@ function bell_time(text)
 end
 
 function Bells(o)
-    local B, last = {}, {}
+    local last = {}
+    local B = { last = last }
     function B.heard(it)
         if not it.there then return end
         local is, was = it.at or it.on, last[it.id]

@@ -102,6 +102,7 @@ class Home:
         self.states, self.asked = {}, []
         self.up, self.slow = True, 0
         self.line, self.lines, self.errors = "whole", [], []
+        self.on = []                    # the lines that are up
         self.areas = {}
         self.talks = {}                 # conversation id -> the sentences said
         self.answered_by = []           # each sentence's agent, the built-in one where none was named
@@ -430,6 +431,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             if sent_.get("type") != "auth" or not home.knows(sent_.get("access_token")):
                 say(type="auth_invalid", message="Invalid access token or password")
                 return c.close(1000)
+            home.on.append(c)
             say(type="auth_ok", ha_version="2026.12.3")
             while True:
                 got = c.recv()
@@ -440,6 +442,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass
         finally:
+            if c in home.on:
+                home.on.remove(c)
             with lock:
                 gone_.append(True)
 
