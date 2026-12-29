@@ -57,6 +57,14 @@ def _shut():
     return {"waitFor": "(%s).shown === 'none'" % CARD, "timeout": 30000}
 
 
+def _shot(path, thread, timeout=300):
+    """Until the scenario `thread` runs has drawn `path`."""
+    end = time.monotonic() + timeout
+    while not path.exists():
+        assert thread.is_alive() and time.monotonic() < end, "no %s" % path
+        time.sleep(0.05)
+
+
 @pytest.fixture(scope="module")
 def live_exe(tmp_path_factory):
     web_e2e.require("term", "signin")
@@ -82,7 +90,7 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
 
     def first():
         steps = [W._asks("p => p.shown === 'flex'"), W._password(PASSWORD),
-                 {"waitFor": HELD % 1, "timeout": 30000}, _card("A_LIVE"),
+                 {"waitFor": HELD % 1, "timeout": 30000}, _card("A_LIVE"), {"shot": "live"},
                  _taken(120000), _card("A_TAKEN"),
                  {"wait": 3000}, _card("A_STILL"),
                  {"js": "(document.getElementById('pinb').click(), 'clicked')"},
@@ -93,7 +101,9 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
     t = threading.Thread(target=first)
     t.start()
     try:
-        host.wait_line("LIVE sessions=1 ", timeout=300)     # the first page holds the board
+        # The first page holds the board and has said how it stands: the board's
+        # own word for it comes before the page is read, which a busy PC does late.
+        _shot(tmp_path / "shots_first" / "live.png", t)
         steps = [W._asks("p => p.shown === 'flex'"), W._password("wrong horse"),
                  W._asks("p => p.said.includes('did not work')"), W._password(PASSWORD),
                  {"waitFor": HELD % 1, "timeout": 30000}, _card("B_LIVE"),
