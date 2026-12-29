@@ -554,7 +554,7 @@ static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
     if (s->out_n + k > MOY_SOCK_QUEUE) {
         return -MOY_SOCK_ENOSPC;
     }
-    frame_t *f = moy_net_alloc(sizeof *f + MOY_SOCK_HEAD + k);
+    frame_t *f = moy_net_alloc_run(sizeof *f + MOY_SOCK_HEAD + k);
     if (f == NULL) {
         return -MOY_SOCK_ENOMEM;
     }
@@ -599,7 +599,7 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     if (i == MOY_SOCK_SLOTS) {
         return -MOY_SOCK_ENOSPC;
     }
-    sock_t *s = moy_net_alloc(sizeof *s + un + 3u);
+    sock_t *s = moy_net_alloc_run(sizeof *s + un + 3u);
     if (s == NULL) {
         return -MOY_SOCK_ENOMEM;
     }
@@ -623,7 +623,7 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
         memset(line, 0, MOY_VAULT_LINE_MAX + 3u);
         moy_net_free(line);
     }
-    if (rc == 0 && first_n > 0 && (s->first = moy_net_alloc(first_n)) == NULL) {
+    if (rc == 0 && first_n > 0 && (s->first = moy_net_alloc_run(first_n)) == NULL) {
         rc = -MOY_SOCK_ENOMEM;
     }
     if (rc == 0 && moy_httpc_init() != 0) {

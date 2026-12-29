@@ -382,7 +382,7 @@ PARTY_CARD = (
 PARTY_HOST_AT, PARTY_JOIN_AT = (160, 147), (160, 195)
 # Where the console shows the game, (ox, oy, scale) on its glass: the desk's
 # game window, else console mode's fullscreen rect.
-GAME_VIEW = ("(lambda w: ws.wm._player_view(w) if w is not None else ws.wm.play_viewport())"
+GAME_VIEW = ("(lambda w: ws.wm._player_view(w) if w is not None else ws.wm.viewport())"
              "(getattr(ws.wm, 'windows', {}).get('desktop'))")
 
 

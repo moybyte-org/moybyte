@@ -596,7 +596,7 @@ int moy_wifi_reserve(void) {
 // again each second, as a refused Bluetooth's does (moy_ble_task.c), so what a
 // person switched on beside a game is up once the game is gone.
 static bool s_waits;                    // refused for memory, held still
-static uint32_t s_asked_ms;             // the last time it was asked
+static uint32_t s_asked_ms;             // the last time moy_wifi_frame looked, or a start was asked
 #define START_AGAIN_MS 1000u
 
 #pragma weak moy_sram_start
@@ -654,8 +654,9 @@ static int driver(void) {
 // connection it still holds (a request closed mid-flight, one kept in the
 // pool) frees its receive buffers into the driver when it closes, and a
 // driver ended under it panics the board (LoadProhibited in wifi_free, the
-// CoreS3 on Get Carts' Cancel, #352). The end is then owed, and the first
-// moy_wifi_state after the worker ended pays it while the station is off.
+// CoreS3 on Get Carts' Cancel, #352). The end is then owed: the kernel's
+// frame (moy_wifi_frame) pays it once the worker ended with the station off,
+// as does moy_wifi_state on a board without that frame.
 static uint8_t s_end_owed;
 
 static void driver_end(void) {
@@ -1052,13 +1053,17 @@ int moy_wifi_waits(void) {
 }
 
 void moy_wifi_frame(void) {
-    if (!s_waits || moy_net_ms() - s_asked_ms < START_AGAIN_MS) {
+    if (!(s_waits || s_end_owed) || moy_net_ms() - s_asked_ms < START_AGAIN_MS) {
         return;
     }
+    s_asked_ms = moy_net_ms();
     moy_lease_lock();                   // the book's, whose changes start the station too
+    if (s_end_owed && !s_st.on) {
+        driver_end();
+    }
     if (s_book == 0u || s_st.on) {
         s_waits = false;
-    } else if (moy_wifi_on() == ESP_OK
+    } else if (s_waits && moy_wifi_on() == ESP_OK
                && (s_book & ~moy_lease_wifi_bit("link", 4)) != 0u) {
         moy_wifi_connect_kept();        // the holders' own dials met no radio
     }

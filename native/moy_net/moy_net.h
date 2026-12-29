@@ -114,12 +114,15 @@ void moy_http_close(int fd);
 // which never wraps, and its low 32 bits), a sleep, and memory that is the
 // kernel's (PSRAM on a board), never the VM's heap: moy_net_alloc_lasting's for
 // a table kept for the board's life from its first use (the region on a
-// board, moy_kmem.h), both zeroed and freed with moy_net_free.
+// board, moy_kmem.h), moy_net_alloc_run's for what a server may pile up while
+// an app reads slowly (a WebSocket's messages, never the region), each zeroed
+// and freed with moy_net_free.
 uint64_t moy_net_ms64(void);
 uint32_t moy_net_ms(void);
 void moy_net_sleep_ms(uint32_t ms);
 void *moy_net_alloc(size_t n);
 void *moy_net_alloc_lasting(size_t n);
+void *moy_net_alloc_run(size_t n);
 void moy_net_free(void *p);
 // The SHA-256 of `n` bytes at `p`, at the platform's speed: the board's SHA
 // engine (mbedtls) on a board, moy_ota.h's software digest elsewhere. A
@@ -1129,7 +1132,8 @@ static inline int moy_wifi_lost_line(char *out, size_t cap, uint32_t since, int 
 void moy_wifi_book(uint32_t mask);
 // A start THE SRAM BUDGET refused (moy_play.h) waits while the book has a
 // holder: the kernel's frame (moy_wifi_frame) asks again each second and,
-// once there is room, starts the station and dials the kept network.
+// once there is room, starts the station and dials the kept network. A driver
+// whose end waited for the fetch worker is ended there too.
 // moy_wifi_waits says one is waiting, so a join's own time does not run out
 // meanwhile (moy_wc_poll).
 int moy_wifi_waits(void);

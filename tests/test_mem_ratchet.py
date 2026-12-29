@@ -264,6 +264,7 @@ LIFE_CLAIMS = {
     "moy_kernel/moy_kernel.c": (1, 0),
     "moy_kernel/moy_kmem_who.c": (1, 0),
     "moy_net/moy_live_svc.c": (1, 0),
+    "moy_net/moy_net_port.c": (0, 2),    # an open WebSocket's: a run
     "moy_net/moy_svc_web.c": (1, 0),
     "moy_net/moy_wifi.c": (1, 0),
     "moy_play/moy_play_stop.c": (1, 0),
