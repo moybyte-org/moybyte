@@ -133,6 +133,7 @@ void *moy_store_alloc(size_t n) {
 #endif
 
 void moy_store_tick(void) {
+    moy_store_used();
     #if MOY_ON_BOARD
     if (!moy_store_on_vm()) {
         return;
@@ -2527,6 +2528,12 @@ static mp_obj_t mod_kvol_erases(void) {
     return mp_obj_new_int_from_uint(moy_kvol_ram_erases());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kvol_erases_obj, mod_kvol_erases);
+
+// quiet_ms() -> how long no task but the saver has read or written a store.
+static mp_obj_t mod_quiet_ms(void) {
+    return mp_obj_new_int_from_uint(moy_store_quiet_ms());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_quiet_ms_obj, mod_quiet_ms);
 #define MOY_STORE_KVOL_RAM 1
 #endif
 #endif
@@ -2564,6 +2571,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_kvol_cut), MP_ROM_PTR(&mod_kvol_cut_obj)},
     {MP_ROM_QSTR(MP_QSTR_kvol_ahead), MP_ROM_PTR(&mod_kvol_ahead_obj)},
     {MP_ROM_QSTR(MP_QSTR_kvol_erases), MP_ROM_PTR(&mod_kvol_erases_obj)},
+    {MP_ROM_QSTR(MP_QSTR_quiet_ms), MP_ROM_PTR(&mod_quiet_ms_obj)},
     #endif
     #if MICROPY_VFS_FAT
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&moy_store_card_obj) },

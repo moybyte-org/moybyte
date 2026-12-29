@@ -573,6 +573,30 @@ print("MOUNTED", all(read(k) == v for k, v in have.items()))
 '''
 
 
+def test_a_store_call_that_reads_only_ram_leaves_the_store_quiet(tmp_path):
+    """The desk makes one every frame: only bytes read or written end the quiet
+    the saver waits for (moy_store_quiet_ms)."""
+    exe = require_unix_mp("moy_store", board_model=True, why="the kernel's littlefs")
+    script = tmp_path / "quiet.py"
+    script.write_text('''
+import time, vfs, moy_store as S
+S.kvol_load(None)
+vfs.mount(S.KVfs(), "/v")
+with open("/v/a", "w") as f:
+    f.write("x" * 6000)
+a = S.quiet_ms()
+for _ in range(30):
+    time.sleep_ms(10)
+    S.kvol_ready(), S.kvol(), S.skip("a", False)
+b = S.quiet_ms()
+with open("/v/a") as f:
+    f.read()
+print(a < 100, b >= 300, S.quiet_ms() < 100)
+''')
+    out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "True True True", out.stdout + out.stderr
+
+
 def test_the_blocks_of_the_next_save_are_erased_ahead(tmp_path):
     """Over the RAM medium, whose programs only clear bits as flash's do. A boot
     with no save erases nothing; after one, as many blocks as it took stand

@@ -334,6 +334,7 @@ static int block_erase(const kvol_t *k, lfs2_block_t b) {
 static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, void *buf,
                    lfs2_size_t n) {
     const kvol_t *k = c->context;
+    moy_store_tick();
     memcpy(buf, k->ram + b * c->block_size + off, n);
     return 0;
 }
@@ -362,6 +363,7 @@ static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
                    const void *buf, lfs2_size_t n) {
     const kvol_t *k = c->context;
     ahead_spent(k, b, 1u);
+    moy_store_tick();
     uint32_t m = n;
     bool cut = kv_cut(&m);
     nor_prog(k->ram + b * c->block_size + off, buf, m);
@@ -370,6 +372,7 @@ static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
 
 static int block_erase(const kvol_t *k, lfs2_block_t b) {
     uint32_t m = 4096u;
+    moy_store_tick();
     s_erases++;
     bool cut = kv_cut(&m);
     memset(k->ram + b * 4096u, 0xff, m);

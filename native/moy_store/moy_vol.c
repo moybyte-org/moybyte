@@ -181,11 +181,6 @@ void moy_store_unlock(void) {
     if (moy_kvfs_raw_gap_end != NULL) {
         moy_kvfs_raw_gap_end();         // the feeder's gate goes with the lock
     }
-    #ifdef QUIET
-    if (!moy_store_is_saver()) {
-        s_used_at = (uint32_t)moy_now_ms();
-    }
-    #endif
     uint32_t h = now_us() - s_held_at;
     s_stats.holds++;
     if (h > s_stats.hold_us) {
@@ -215,6 +210,14 @@ uint32_t moy_store_quiet_ms(void) {
     return (uint32_t)moy_now_ms() - __atomic_load_n(&s_used_at, __ATOMIC_RELAXED);
 }
 #endif
+
+void moy_store_used(void) {
+    #ifdef QUIET
+    if (!moy_store_is_saver()) {
+        __atomic_store_n(&s_used_at, (uint32_t)moy_now_ms(), __ATOMIC_RELAXED);
+    }
+    #endif
+}
 
 void moy_store_vm_stands(int on) {
     if (moy_store_on_vm != NULL && moy_store_on_vm()) {
