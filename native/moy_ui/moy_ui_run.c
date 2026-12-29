@@ -483,7 +483,7 @@ int moy_ui_run_peek(void) {
     return s_pans & MOY_UI_PEEK_LEFT ? -1 : s_pans & MOY_UI_PEEK_RIGHT ? 1 : 0;
 }
 
-int moy_ui_run_pan(int32_t out[7]) {
+int moy_ui_run_pan(int32_t out[MOY_UI_PAN_LEN]) {
     moy_ui_ctx_t *c = moy_ui_run_now();
     if (c == NULL) {
         memset(out, 0, 7 * sizeof *out);

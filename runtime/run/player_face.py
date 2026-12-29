@@ -76,7 +76,7 @@ class AppFace:
         self._way = False           # ...and whether it had a way back
         # The pages' slide (moy_ui_api.h's THE PAGES' SLIDE) as the run's last frame has it: its
         # state, how far, the width, where a glide goes, and the three pages' keys.
-        self.pan = _array("i", [0] * 7)
+        self.pan = _array("i", [0] * 8)
         self._kept = False            # whether its canvas kept the page for the frame begun last
         self._owe = 0                 # drawn frames it still owes after the last change
         # An app on the verbs draws through its app host (`begin`):
@@ -503,6 +503,7 @@ class AppFace:
         due = _run_due()
         st = _pointer_state(ws.input, _UI_POINTER)
         if not drew:
+            _run_pan(self.pan)          # a value of the page beside may have moved
             if (due or st[2] != self._saw[2]) and self._owe < 1:    # (a pointer gone takes its mark along)
                 self._owe = 1           # its own frame (`animates`): the desk about it owes none
             return

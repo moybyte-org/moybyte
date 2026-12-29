@@ -315,7 +315,7 @@ def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monk
         assert sl._made[beside][0] == at
         now[0] = at + screens.PEEK_SOON
         _let(ws, drv, 90)
-        assert sl._made[beside] == (now[0], screens.PEEK_AGAIN) and _page(ws) == "Home"
+        assert sl._made[beside][:2] == (now[0], screens.PEEK_AGAIN) and _page(ws) == "Home"
         now[0] += screens.PEEK_AGAIN - 1
         _let(ws, drv, 90)
         assert sl._made[beside][0] < now[0]
@@ -356,6 +356,53 @@ def test_a_page_there_was_no_room_for_is_tried_again_later(tmp_path, monkeypatch
         now[0] += 1
         _let(ws, drv)
         assert beside in sl.kept and not sl._missed
+
+
+def test_a_value_that_moves_on_the_page_beside_is_in_its_picture(tmp_path, monkeypatch):
+    """The page that shows says nothing of it: only the picture is made again, and only for what
+    the page beside reads."""
+    import screens
+    now = [0]
+    real = screens._ticks_ms
+    monkeypatch.setattr(screens, "_ticks_ms", lambda: real() + now[0])
+    text = LUA.replace("n = 0,", "n = 0, far = 0, none = 0,").replace('ui.label("Right "', 'ui.label("{far} Right "')
+    text = text.replace(', when = "!away", off = "hide"', '')     # home looks the same from everywhere
+    text = text.replace('ui.page("home"', 'ui.hook("move", function() S[MOVE] = S[MOVE] + 1 end)\nui.page("home"', 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, run = ws.screens.slide, ws.run.player
+        _let(ws, drv)
+        beside = next(k for k in sl.kept if k != run.face.page_key())
+        looks = []
+        real_peeked = sl._peeked
+        monkeypatch.setattr(sl, "_peeked", lambda p, pan: (looks.append(1), real_peeked(p, pan)))
+        now[0] += 4000
+        _let(ws, drv, 90)               # the first look's second, soon after
+        home, n = _whole(ws, drv), len(looks)
+        now[0] += 5000
+        run.lua.exec('MOVE = "none" ui.post("move")', "t")
+        _let(ws, drv)
+        assert len(looks) == n, "nothing there reads it"
+        run.lua.exec('MOVE = "far" ui.post("move")', "t")
+        _let(ws, drv)
+        assert len(looks) > n and _whole(ws, drv) == home
+        n = len(looks)
+        _let(ws, drv)
+        assert len(looks) == n, "once"
+        part, (a, b, x, y, w, h) = _half(ws, drv, -w0(ws) * 7 // 10)
+        _let(ws, drv)
+        right = _whole(ws, drv)
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == right[3 * (yy * 1024 + x):3 * (yy * 1024 + x + b - a)], yy
+        # and the one that was shown, whose value moves behind its back
+        run.lua.exec('MOVE = "n" ui.post("move")', "t")
+        now[0] += 5000
+        _let(ws, drv, 90)
+        part, (a, b, x, y, w, h) = _half(ws, drv, w0(ws) * 7 // 10)
+        _let(ws, drv)
+        back = _whole(ws, drv)
+        assert back != home
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == back[3 * (yy * 1024 + x + w - (b - a)):3 * (yy * 1024 + x + w)], yy
 
 
 def test_a_run_that_leaves_the_front_gives_its_pictures_back(tmp_path):

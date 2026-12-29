@@ -36,6 +36,7 @@ typedef struct {
     int32_t gen;                // moves with its pixels: its source's changes, a lent picture's takes
     int32_t fail_gen;           // the gen it failed at, -1 none
     int64_t none_gen;           // lent: the lender's gen when it had none, -1 none
+    uint8_t on;                 // the pages it shows on, a bit each (uit_pics_note)
 } pic_t;
 
 typedef struct {
@@ -946,6 +947,26 @@ void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in)
         if (E->moved && !E->seen && !E->stays)
             let_go(P, E);               // a picture of before, which nothing shows now
     }
+}
+
+void uit_pics_note(uit_t *e, int k)
+{
+    pics_t *P = e->pics;
+    for (int i = 0; P && i < P->npics; i++)
+        P->pics[i].on &= (uint8_t)~(1u << k);
+    for (int i = 0; P && i < P->nents; i++)
+        if (P->ents[i].seen || P->ents[i].nat)
+            P->pics[P->ents[i].pic].on |= (uint8_t)(1u << k);
+}
+
+uint32_t uit_pics_sum(const uit_t *e, int k)
+{
+    const pics_t *P = e->pics;
+    uint32_t sum = 0;
+    for (int i = 0; P && i < P->npics; i++)
+        if (P->pics[i].on >> k & 1)
+            sum += (uint32_t)P->pics[i].gen + 1;
+    return sum;
 }
 
 void uit_pics_budget(uit_t *e, uint32_t budget)

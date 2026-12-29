@@ -23,7 +23,11 @@ void moy_ui_api_pan_pages(moy_ui_ctx_t *c, uint32_t here, uint32_t left, uint32_
     c->pan.at[2] = right;
 }
 
-int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]) {
+void moy_ui_api_pan_old(moy_ui_ctx_t *c, int sides) {
+    c->pan.old = (uint8_t)sides;
+}
+
+int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[MOY_UI_PAN_LEN]) {
     const moy_ui_pan_t *p = &c->pan;
     if (out != NULL) {
         out[0] = p->state;
@@ -33,6 +37,7 @@ int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]) {
         for (int i = 0; i < 3; i++) {
             out[4 + i] = (int32_t)(p->state ? p->page[i] : p->at[i]);
         }
+        out[7] = p->old;
     }
     return p->state;
 }

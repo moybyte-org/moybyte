@@ -8996,6 +8996,50 @@ int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next)
     return to && moy_ui_api_pan_go(c, to) ? UIT_SLIDES_ON : 0;
 }
 
+static uint32_t beside_sum(const uit_t *e, const struct uit_beside *B)
+{
+    uint32_t sum = uit_pics_sum(e, (int)(B - e->besides));
+    for (int i = 0; i < e->nslots && i < UIT_GEN_SLOTS; i++)
+        if (B->reads[i >> 3] >> (i & 7) & 1)
+            sum += e->slots[i].ver;
+    return sum;
+}
+
+static struct uit_beside *beside_at(const uit_t *e, uint32_t page)
+{
+    for (int k = 0; e->besides && page && k < UIT_BESIDES; k++)
+        if (e->besides[k].page == page)
+            return &e->besides[k];
+    return NULL;
+}
+
+// The frame drew a page that has one beside it: what it stood on, for the sides whose picture is
+// old (page_swipes).
+static UIT_OWN_FRAME void beside_note(uit_t *e, const moy_ui_ctx_t *c)
+{
+    int32_t pan[MOY_UI_PAN_LEN];
+    if (moy_ui_api_pan(c, pan) || !pan[4])
+        return;
+    if (!e->besides) {
+        if (!(e->besides = UIT_MALLOC(UIT_BESIDES * sizeof *e->besides)))
+            return;
+        memset(e->besides, 0, UIT_BESIDES * sizeof *e->besides);
+    }
+    struct uit_beside *B = beside_at(e, (uint32_t)pan[4]);
+    for (int k = 0; !B && k < UIT_BESIDES; k++)
+        if (!e->besides[k].page || (e->besides[k].page != (uint32_t)pan[5] && e->besides[k].page != (uint32_t)pan[6]))
+            B = &e->besides[k];
+    if (!B)
+        return;
+    B->page = (uint32_t)pan[4];
+    memset(B->reads, 0, sizeof B->reads);
+    for (int i = 0; i < e->nslots && i < UIT_GEN_SLOTS; i++)
+        if (e->slots[i].in_gen & UIT_READS)
+            B->reads[i >> 3] |= (uint8_t)(1u << (i & 7));
+    uit_pics_note(e, (int)(B - e->besides));
+    B->sum = beside_sum(e, B);
+}
+
 // The page's swipes: the sides its actions answer now, and the one just made.
 static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c)
 {
@@ -9014,6 +9058,12 @@ static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c)
     uint32_t by[3];
     beside_of(e, by);
     moy_ui_api_pan_pages(c, by[0], by[1], by[2]);
+    int old = 0;
+    for (int i = 1; i < 3; i++) {
+        const struct uit_beside *B = beside_at(e, by[i]);
+        old |= B && B->sum != beside_sum(e, B) ? i : 0;         // MOY_UI_PANS_LEFT, MOY_UI_PANS_RIGHT
+    }
+    moy_ui_api_pan_old(c, old);
 }
 
 // The words of `b`, as a sum.
@@ -9117,7 +9167,7 @@ static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c
     if ((flags & UIT_F_GEN) && gen_ok(e)) {
         uint32_t g = (uint32_t)e->gen + e->edits + e->gv;
         for (int i = 0; i < e->nslots; i++)
-            if (e->slots[i].in_gen)
+            if (e->slots[i].in_gen & UIT_IN_GEN)
                 g += e->slots[i].ver;
         int32_t gen = (int32_t)(g & 0x7fffffff);
         moy_ui_over_put(&o, MOY_UI_OV_GEN, &gen);
@@ -9373,6 +9423,7 @@ ids:;
     uit_pics_framed(e, !c->host.spot[2] && (!c->fl.on || !c->fl.stage || c->sh.plan == MOY_UI_SHIFT_NONE
                                             || c->sh.dy || c->sh.in_dy),
                     c->fl.on && c->fl.stage && c->sh.plan != MOY_UI_SHIFT_NONE ? &c->sh.r : NULL);
+    beside_note(e, c);
     uint32_t sum = still_sum(e);
     e->still_ok = !owe && sum == e->still_ver && !c->owed;
     e->still_ver = sum;

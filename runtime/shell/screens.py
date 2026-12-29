@@ -61,6 +61,9 @@ PEEK_MOST = 8                   # the frames a peek may take
 # frames: soon for the first, made before the app's first values came, and twice as late each time
 # for one some of whose pictures were still to come (a cart's cover is made while nothing draws).
 PEEK_SOON, PEEK_AGAIN = 3000, 120000
+# A page beside that shows another value now (moy_ui_api_pan's `old`) is looked at PEEK_MOVED ms after
+# its last look at the soonest, up to PEEK_MOVES where its values move on and on.
+PEEK_MOVED, PEEK_MOVES = 1000, 8000
 AGAIN_QUIET = 60
 _RESERVE, _STEP = 19, 20        # their places in moy_mem.stats()
 
@@ -97,7 +100,8 @@ class Slide:
         self._full = 0          # the page whose picture the ledger had no room for
         # a peek: the keys of the pages at both sides and of the shown one; the page looked at, its
         # bit in moy_ui_api_pans' word, its frames
-        self._want = [0, 0, 0, 0, 0, 0]
+        # and the sides whose page shows another value now
+        self._want = [0, 0, 0, 0, 0, 0, 0]
         self._missed = {}       # when a peek had no room for a page, which it asks again PEEK_AGAIN after
         self._for = None        # the look and the size the pictures are of (`_stamp`)
         self._made = {}         # when each page beside was looked at last, and how old it may get
@@ -245,7 +249,7 @@ class Slide:
         if lay is None:
             return
         w = self._want
-        w[0], w[1], w[2] = pan[5], pan[6], pan[4]
+        w[0], w[1], w[2], w[6] = pan[5], pan[6], pan[4], pan[7]
         if self._wants(player):
             self.cv = ws.glass_canvas
             self.rect = rect
@@ -260,7 +264,7 @@ class Slide:
         w = self._want
         for side in (0, 1):
             key = w[side]
-            if self._lacks(player, key) or self.calm >= AGAIN_QUIET and self._old(player, key):
+            if self._lacks(player, key) or self._old(player, key, w[6] >> side & 1):
                 w[3], w[4], w[5] = key, 4 << side, 0
                 return True
         return False
@@ -272,9 +276,14 @@ class Slide:
         got = self._missed.get(key)
         return got is None or _ticks_diff(_ticks_ms(), got) >= PEEK_AGAIN
 
-    def _old(self, player, key):
-        got = self._made.get(key) if self._of(player, key) is not None else None
-        return got is not None and _ticks_diff(_ticks_ms(), got[0]) >= got[1]
+    def _old(self, player, key, moved):
+        if self._of(player, key) is None:
+            return False
+        got = self._made.get(key)
+        if got is None:                 # kept as it was left, never looked at
+            return moved and self.calm >= PAGE_QUIET
+        past = _ticks_diff(_ticks_ms(), got[0])
+        return moved and past >= got[2] and self.calm >= PAGE_QUIET or past >= got[1] and self.calm >= AGAIN_QUIET
 
     def _peeked(self, player, pan):
         """The tail of a peek's frame: the page it drew copied, the picture of
@@ -293,8 +302,12 @@ class Slide:
         if not there or self._picture(player, w[3], True) is None:
             self._missed[w[3]] = _ticks_ms()
         was = self._made.get(w[3])
-        self._made[w[3]] = (_ticks_ms(), PEEK_SOON if was is None else min(PEEK_AGAIN, 2 * was[1]) if owes
-                            else PEEK_AGAIN)
+        now, pause = _ticks_ms(), PEEK_MOVED
+        if was is not None and _ticks_diff(now, was[0]) < 3 * was[2]:
+            pause = min(PEEK_MOVES, 2 * was[2])
+        self._made[w[3]] = (now, PEEK_SOON if was is None else min(PEEK_AGAIN, 2 * was[1]) if owes
+                            else PEEK_AGAIN, pause)
+        w[6] &= ~w[4] >> 2                  # (the look's bit is the side's, two up)
         self._compose(0)
         self.due = 0
         player.face.owe()

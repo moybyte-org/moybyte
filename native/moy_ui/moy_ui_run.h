@@ -162,7 +162,7 @@ int moy_ui_run_holds(void);
 // The pages' slide (moy_ui_api.h's THE PAGES' SLIDE) of the run's page: whether the console can
 // show one in the next frame begun, and moy_ui_api_pan's answer (0 with no run open).
 void moy_ui_run_pans(int on);
-int moy_ui_run_pan(int32_t out[7]);
+int moy_ui_run_pan(int32_t out[MOY_UI_PAN_LEN]);
 // The side the next frame begun is a peek of (moy_ui_api_peek's word), before it begins.
 int moy_ui_run_peek(void);
 moy_ui_ctx_t *moy_ui_run_now(void);             // the run's context, NULL with no run open
