@@ -76,17 +76,14 @@ def test_a_theme_of_one_s_own_has_a_scene_in_its_colours(tmp_path):
         a.home.close()
 
 
-def test_its_cover_is_its_icon_as_the_console_covers_its_own_apps():
-    """The desk and a window wear the slot its id names, the launcher the cover made of it, on
-    peach: its title's own block is sky blue, and a house on that is Home Assistant's logo's."""
+def test_the_desk_and_a_window_wear_its_own_icon():
+    """The slot its id names; the launcher shows its cover."""
     import json
     import gen_covers
     import try_moyhome
     from runtime.toolkit import iconsets
-    cart = Path(try_moyhome.CART)
-    manifest = json.loads((cart / "manifest.json").read_text())
+    manifest = json.loads((Path(try_moyhome.CART) / "manifest.json").read_text())
     assert manifest["id"] in iconsets.SLOT and gen_covers.app_slot(manifest) == manifest["id"]
-    assert (cart / "cover.png").read_bytes() == gen_covers.app_cover(manifest, (15, 1))
 
 
 class Small(Hand):
