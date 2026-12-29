@@ -249,6 +249,11 @@ static int run_begin(const moy_canvas *c, int32_t *in, moy_ui_box_t surf, int fl
     s_keeps = 0;
     int fs = face_fs(run_face());
     moy_ui_api_pans(s_ctx, s_pans);
+    if (moy_ui_api_peek(s_ctx)) {
+        int32_t dt = in[MOY_UI_IN_DT];
+        memset(in, 0, MOY_UI_IN_LEN * sizeof *in);
+        in[MOY_UI_IN_DT] = dt;
+    }
     s_pans = 0;
     int r = moy_ui_api_host_begin(s_ctx, in, surf, flags, fs, s_pf, hp);
     if (r & MOY_UI_HB_DUP) {
@@ -471,7 +476,11 @@ int moy_ui_run_holds(void) {
 }
 
 void moy_ui_run_pans(int on) {
-    s_pans = on != 0;
+    s_pans = on;
+}
+
+int moy_ui_run_peek(void) {
+    return s_pans & MOY_UI_PEEK_LEFT ? -1 : s_pans & MOY_UI_PEEK_RIGHT ? 1 : 0;
 }
 
 int moy_ui_run_pan(int32_t out[7]) {

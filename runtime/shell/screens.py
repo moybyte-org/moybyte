@@ -40,7 +40,13 @@ THE PAGES' SLIDE. An app's page and the one beside it go the same way
 (native/moy_ui/moy_ui_api.h's THE PAGES' SLIDE), on a glass canvas that names
 it (`PAGE_SLIDE`), where the page is alone on its rect. The page that goes is
 the run's own canvas, which its frames leave as it is meanwhile; the one that
-comes is its picture as it last stood at rest (`Slide.keep`), or its ground.
+comes is its picture as it last stood at rest (`Slide.keep`). A page nobody
+saw yet has one made while the shown page rests (`Slide._peek`): the app draws
+it into its canvas under the picture of the page that shows, for one frame or
+as many as its pictures take, and its own again. A side with no picture yet, or
+no room for one, does not slide: its page comes at once, as on a console that
+shows no two. (A Python app's pages are never peeked at: one that nobody saw
+comes in as its ground.)
 """
 
 import moy_mem as _mem
@@ -50,6 +56,7 @@ import shell_layout as _SL
 
 # A page at rest this many quiet frames is copied for the slide that brings it in.
 PAGE_QUIET = 20
+PEEK_MOST = 40                  # the frames a peek may take
 _RESERVE, _STEP = 19, 20        # their places in moy_mem.stats()
 
 
@@ -83,6 +90,8 @@ class Slide:
         self._look = 0          # the look an app's page slides in, and whether it has landed
         self._stood = False
         self._full = 0          # the page whose picture the ledger had no room for
+        self._want = [0, 0, 0, 0]       # a peek: the page's key, moy_ui_api_pans' bit, its frames, the shown page's key
+        self._missed = []       # the pages no peek had room for, until the look or the size moves
 
     def _release(self):
         for lay in (self.out, self.inc):
@@ -159,7 +168,7 @@ class Slide:
         self._void()
 
     def _drop(self):
-        if self.phase == 3:             # the run's own canvas, and the pages' kept pictures
+        if self.phase >= 3:             # the run's own canvas, and the pages' kept pictures
             for lay in (self.out, self.inc):
                 if lay is not None:
                     lay.unhold()
@@ -179,24 +188,91 @@ class Slide:
     # -- an app's pages (native/moy_ui/moy_ui_api.h's THE PAGES' SLIDE) --------
 
     def pages(self, player):
-        """Whether the running app's page can slide to the one beside it in the
-        frame about to be drawn: a board that names it (`PAGE_SLIDE`), the page
-        alone on its rect of the glass, and room for its picture."""
+        """The sides the running app's page can slide to in the frame about to
+        be drawn (`moy_ui_api_pans`' word: 1 the left, 2 the right), 0 where
+        none: a board that names it (`PAGE_SLIDE`), the page alone on its rect
+        of the glass, and room for its picture. A peek's frame has its bit."""
         ws = self.ws
-        if self.phase == 3:                 # until the glass it goes over is another
-            return self.rect == ws.wm.page_rect() and self._look == ws.look.look_gen
+        if self.phase >= 3:                 # until the glass it goes over is another
+            same = self.rect == ws.wm.page_rect() and self._look == ws.look.look_gen
+            if self.phase == 3:
+                return 3 if same else 0
+            if not same or ws.pointer.down or player is not self.whose:
+                self.end()                  # a finger: the page itself, now
+            return self._want[1] if self.phase == 4 else 0
+        if not self._alone(player):
+            return 0
+        if not player.face.peeks():
+            return 3
+        pan = player.face.pan
+        return (1 if self._of(player, pan[5]) is not None else 0) | (2 if self._of(player, pan[6]) is not None else 0)
+
+    def _alone(self, player):
+        """Whether the running app's page stands where one may slide, with room for its picture."""
+        ws = self.ws
         return (self.phase == 0 and getattr(ws.glass_canvas, "PAGE_SLIDE", False) and player.is_app()
                 and not (self._full and self._full == player.face.page_key()) and ws.wm.page_rect() is not None)
 
     def over(self, player):
         """Whether this frame's tail paints the page's rect itself (`page`),
         so a copy of the page there would be painted over."""
-        return self.phase == 3 and player.face.pan[0] != 0
+        return self.phase == 4 or self.phase == 3 and player.face.pan[0] != 0
+
+    def _peek(self, player):
+        """The page that shows rests, its picture kept: the frame begun next
+        draws the page beside it that has none."""
+        ws = self.ws
+        pan = player.face.pan
+        rect = ws.wm.page_rect()
+        if ws.pointer.down or not self._alone(player) or not player.face.peeks():
+            return
+        for side in (0, 1):
+            key = pan[5 + side]
+            now = [key] + self._stamp()
+            if not key or now in self._missed or self._of(player, key) is not None:
+                continue
+            lay = self._of(player, pan[4])
+            if lay is None:
+                return
+            self.cv = ws.glass_canvas
+            self.rect = rect
+            self.out = lay.hold()
+            self._look = ws.look.look_gen
+            w = self._want
+            w[0], w[1], w[2], w[3] = key, 4 << side, 0, pan[4]
+            self.phase = 4
+            player.face.owe()
+            ws.mark_dirty()
+            return
+
+    def _peeked(self, player, pan):
+        """The tail of a peek's frame: the page it drew copied, the picture of
+        the one that shows over it on the glass."""
+        w = self._want
+        w[2] += 1
+        there = pan[4] == w[0]
+        if there and player.face.owes_page() and w[2] < PEEK_MOST:
+            self._compose(0)            # a picture of its own still to come
+            player.face.owe()
+            self.ws.mark_dirty()
+            return
+        if not there or self._picture(player, w[0], True) is None:
+            self._missed.append([w[0]] + self._stamp())
+        self._compose(0)
+        self._void()
+        self.phase = 5
+        self.due = 0
+        player.face.owe()
 
     def page(self, player, pan):
         """The tail of a frame over the running app's page, `pan` the engine's
         word (`moy_ui_api_pan`): a slide's step over what the frame drew."""
         state = pan[0]
+        if self.phase == 4:
+            self._peeked(player, pan)
+            return
+        if self.phase == 5:                 # the page's own frame again
+            self._drop()
         if self.phase != 3:
             rect = self.ws.wm.page_rect()
             if state == 0 or self.phase or rect is None:
@@ -228,6 +304,9 @@ class Slide:
             self._beside(player, pan[6] if off > 0 else pan[5])
         self._compose(off)
         if state == 3:                      # landed: the frames after it draw every buffer whole
+            if not self._stood and pan[3] and self.out is player.run.canvas and (
+                    self.due or self._of(player, pan[4]) is None):
+                self._picture(player, pan[4], True)     # the page that went, for the way back
             self._stood = True
             self._void()
 
@@ -266,8 +345,11 @@ class Slide:
             lay.blit_strip_rect(player.run.canvas, 0, 0, ch[0], ch[1], ch[2] - ch[0], ch[3] - ch[1])
 
     def quiet(self, player):
-        """A frame nothing drew in: a page at rest this long is copied (`keep`)."""
-        if self.due:
+        """A frame nothing drew in: a page at rest this long is copied (`keep`),
+        then the pages beside it that have no picture (`_peek`)."""
+        if not self.due:
+            self._peek(player)
+        else:
             self.calm += 1
             if self.calm >= PAGE_QUIET:
                 self.keep(player, player.face.page_key())
@@ -340,7 +422,7 @@ class Slide:
         comes, which the page's own frame puts right)."""
         if not key:
             self.due = 0
-        elif self.phase == 0 and self.pages(player):
+        elif self._alone(player):
             self.rect = self.ws.wm.page_rect()
             self._picture(player, key, True)
             self.due = 0
@@ -353,6 +435,7 @@ class Slide:
         self.whose = None
         self._full = 0
         self._asked = []
+        self._missed = []
 
 
 class Screens:

@@ -128,6 +128,10 @@ def _page(ws):
     return ui_draw.page_title(ui_draw.RUN_UI if pl.ui is None else pl.ui[0])
 
 
+def w0(ws):
+    return ws.wm.page_rect()[2]
+
+
 def _whole(ws, drv):
     """The glass, which a frame drawn whole leaves as it is."""
     held = _glass(drv)
@@ -163,7 +167,7 @@ def test_the_page_goes_with_the_finger_and_lands_on_the_one_beside(app):
     x, y, w, h = ws.wm.page_rect()
     home = _whole(ws, drv)
     sl = ws.screens.slide
-    assert len(sl.kept) == 1                     # home at rest, kept
+    assert len(sl.kept) == (2 if ws.run.player.face.peeks() else 1)     # home at rest, and the page beside it
     _drag(ws, drv, w * 3 // 4, -w // 2)
     assert sl.phase == 3 and _page(ws) == "Home"
     got = _glass(drv)
@@ -185,6 +189,76 @@ def test_the_page_goes_with_the_finger_and_lands_on_the_one_beside(app):
         assert row(got, yy, x, x + off) == row(home, yy, x + w - off, x + w), yy
     _let(ws, drv)
     assert _page(ws) == "Home" and _whole(ws, drv) == home
+
+
+def _half(ws, drv, dx):
+    """A drag held half way: the part of the glass the page beside covers, its rows and columns."""
+    x, y, w, h = ws.wm.page_rect()
+    _drag(ws, drv, w * 3 // 4 if dx < 0 else w // 4, dx, hold=20)
+    off = ws.run.player.face.pan[1]
+    im = _glass(drv)
+    a, b = (x + w - off, x + w) if off > 0 else (x, x - off)
+    return [im[3 * (yy * 1024 + a):3 * (yy * 1024 + b)] for yy in range(y, y + h)], (a, b, x, y, w, h)
+
+
+def test_a_page_nobody_saw_yet_is_under_the_finger(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        home = _whole(ws, drv)
+        sl = ws.screens.slide
+        assert len(sl.kept) == 2 and _page(ws) == "Home"
+        part, (a, b, x, y, w, h) = _half(ws, drv, -w0(ws) * 7 // 10)
+        assert sl.phase == 3 and _page(ws) == "Home"
+        _let(ws, drv)
+        assert _page(ws) == "Right"
+        right = _whole(ws, drv)
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == right[3 * (yy * 1024 + x):3 * (yy * 1024 + x + b - a)], yy
+        # and at once the way back, before anything rested
+        part, (a, b, x, y, w, h) = _half(ws, drv, w0(ws) * 7 // 10)
+        for k, yy in enumerate(range(y, y + h)):
+            assert part[k] == home[3 * (yy * 1024 + x + w - (b - a)):3 * (yy * 1024 + x + w)], yy
+        _let(ws, drv)
+        assert _page(ws) == "Home" and _whole(ws, drv) == home
+
+
+def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
+    """Its scroll and its focus stand, and nothing of the page looked at ran."""
+    text = LUA.replace('ui.link("count") ui.label("{n} taps") end)', 'ui.link("count") for i = 1, 60 do ui.link("r" .. i) end end)')
+    text = text.replace('ui.page("home"', 'for i = 1, 60 do ui.action("r" .. i, "Row " .. i, function() end) end\nui.page("home"', 1)
+    text = text.replace('{ title = "Right", beside', '{ title = "Right", shown = "seen", beside')
+    text = text.replace('ui.page("third"', 'ui.hook("seen", function() S.n = S.n + 100 end)\nui.page("third"', 1)
+    for ws, drv in _rooms(tmp_path, "lua", text):
+        sl, top = ws.screens.slide, _whole(ws, drv)
+        for _ in range(30):
+            drv.press("down")
+            drv.frame(1 / 30)
+            drv.frame(1 / 30)
+        _let(ws, drv)
+        before, n = _whole(ws, drv), len(sl.kept)
+        row = 3 * 1024 * (ws.wm.page_rect()[1] + 20)
+        assert n == 2 and before[row:row + 3 * 1024 * 60] != top[row:row + 3 * 1024 * 60], "it scrolled"
+        gone = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(gone)[0].release()
+        ws.run.player.face.owe()
+        ws.mark_dirty()
+        _let(ws, drv)
+        assert gone in sl.kept and _whole(ws, drv) == before and _n(ws) == 0
+
+
+def test_a_finger_ends_a_look_beside(tmp_path):
+    for ws, drv in _rooms(tmp_path, "lua"):
+        sl = ws.screens.slide
+        at = _count_at(ws, drv)
+        n = _n(ws)
+        _let(ws, drv)
+        gone = next(k for k in sl.kept if k != ws.run.player.face.page_key())
+        sl.kept.pop(gone)[0].release()
+        sl.quiet(ws.run.player)
+        assert sl.phase == 4
+        _tap(ws, drv, *at)
+        assert _n(ws) == n + 1 and _page(ws) == "Home"
+        _let(ws, drv)
+        assert gone in sl.kept
 
 
 def test_a_short_slow_drag_springs_back_and_taps_nothing(app):
@@ -471,7 +545,7 @@ def test_a_page_that_is_given_room_slides(app, monkeypatch):
         ws.run.player.face.owe()
         ws.mark_dirty()
         _let(ws, drv)
-        assert len(asked) == 1 and len(sl.kept) == 1
+        assert len(asked) == 1 and len(sl.kept) == (2 if ws.run.player.face.peeks() else 1)
         held = sl.kept[ws.run.player.face.page_key()][0]
         assert held.live
         for _ in range(40):                         # let go again: it is a cache like any other

@@ -163,6 +163,8 @@ int moy_ui_run_holds(void);
 // show one in the next frame begun, and moy_ui_api_pan's answer (0 with no run open).
 void moy_ui_run_pans(int on);
 int moy_ui_run_pan(int32_t out[7]);
+// The side the next frame begun is a peek of (moy_ui_api_peek's word), before it begins.
+int moy_ui_run_peek(void);
 moy_ui_ctx_t *moy_ui_run_now(void);             // the run's context, NULL with no run open
 // What the run's page shows moved since its last frame drew (a state written on
 // a tick that draws nothing): the frame begun next shows it.

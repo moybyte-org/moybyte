@@ -1070,13 +1070,33 @@ end
 -- where the page's slide to the one beside it stands (uit_slides), by the finger or because
 -- `p`, which the app shows now, is its neighbour: 0 none, 1 under way, SLIDES_IN landed, `p`
 -- then made under the picture that stands, a step a frame
-local SLIDES_IN = 2
+local SLIDES_IN, SLIDES_LEFT = 2, 3
 local function sliding(p)
   return LOWERED ~= nil and X:slides(p ~= LOWERED and p.def.name or nil) or 0
 end
 
+-- the page at side `s` of `p` (1 the left) drawn in its place, for the console to copy: no handler of
+-- it runs, its shown= neither, and p's own frame comes after, its focus where it was
+local PEEKED
+local function peek(p, s)
+  local name = p.def.beside and p.def.beside[s]
+  if not PAGES[name] then return false end
+  if not PEEKED or PEEKED.def.name ~= name then PEEKED = { def = PAGES[name] } end
+  if LOWERED ~= PEEKED then p.refocus = R.focused end
+  lowered(PEEKED)
+  if X:pics_owed() then X:pics_step() end
+  framed(X:frame(F_BAND | math.min(255, #stack) * F_PAGES))
+  return true
+end
+
 I.BACK.frame = function(p)
   local s = sliding(p)
+  if s >= SLIDES_LEFT then
+    committed()
+    if peek(p, s - SLIDES_LEFT + 1) then return end
+    s = 0
+  end
+  PEEKED = nil
   if s ~= 0 then                    -- the page's picture is under way: its keys are the app's still
     if s == SLIDES_IN then lowered(p, true) end
     letters()

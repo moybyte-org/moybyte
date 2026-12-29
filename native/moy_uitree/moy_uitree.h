@@ -517,8 +517,10 @@ int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int f
 // it, `next` the page the front shows now (NULL: the store's own): UIT_SLIDES_ON where it moves, by
 // a finger or because `next` is its neighbour, which asks for the slide by the clock, so `next` is
 // not touched yet; UIT_SLIDES_IN where it has landed and `next` has a frame's step to be made in,
-// its build or its lowering, the frame drawing neither. 0: the front's frame is its page's.
-enum { UIT_SLIDES_ON = 1, UIT_SLIDES_IN };
+// its build or its lowering, the frame drawing neither. 0: the front's frame is its page's. The run's
+// answers UIT_SLIDES_LEFT or UIT_SLIDES_RIGHT where the frame its draw begins is a peek
+// (moy_ui_run_peek) of the page at that side of the shown one.
+enum { UIT_SLIDES_ON = 1, UIT_SLIDES_IN, UIT_SLIDES_LEFT, UIT_SLIDES_RIGHT };
 int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next);
 int uit_run_slides(uit_t *e, const char *next);     // the run's
 // Whether the page has a frame to draw though no input comes: what it shows moved since its last

@@ -395,9 +395,11 @@ where an action of the page's answers that way (`role:swipe_left` brings the
 right one in, `role:swipe_right` the left), and letting go runs that action,
 or lets the page spring back; a handler that pushes or pops to a page beside
 the shown one slides to it by the clock. The page that comes in is its picture
-as it last stood until it has landed, then itself. A page that names none, and
-every page on a console that shows no two, changes at once, and the actions
-are the same (`native/moy_ui/moy_ui_api.h`, THE PAGES' SLIDE; the consoles'
+as it last stood until it has landed, then itself; for a Lua app's page that
+nobody saw yet the console has one made while the shown page rests, its build
+run and its `shown=` not. A page that names none, a side whose picture found no
+room, and every page on a console that shows no two, changes at once, and the
+actions are the same (`native/moy_ui/moy_ui_api.h`, THE PAGES' SLIDE; the consoles'
 word is board.toml `[canvas] page_slide`).
 
 **A page without the bar.** `ui.page(title, bar=False)` (Lua's `{ bar = false }`,
