@@ -156,7 +156,7 @@ end)
     texts = _texts(since, pid)
     assert [t for t in texts if "strike" in t] == [
         "strike %d of 3: aborted after 300 ms" % i for i in (1, 2, 3)]
-    assert "suspended" in texts
+    assert "suspended for 1 min" in texts
     assert sched.resume(pid) and sched.procs[pid].state == S.BACKGROUND
     sched.stop(pid)
 

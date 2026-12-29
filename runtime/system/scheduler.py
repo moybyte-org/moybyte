@@ -470,14 +470,35 @@ class Scheduler:
         self.python.run(w, wid)
 
     def held(self, pid):
-        """Whether process `pid` is suspended: its callbacks wait."""
+        """Whether process `pid` is suspended: its callbacks wait. One whose
+        pause is over is not, whoever asks first: a wake the kernel hands out
+        is spent (a timer's row freed), so it runs."""
         p = self.procs.get(pid)
-        return p is not None and p.state == SUSPENDED
+        return p is not None and p.state == SUSPENDED and not self.unpaused(p)
 
     # -- the rungs --------------------------------------------------------
 
+    def paused(self, p):
+        """The supervisor suspended `p` (moy_super.h, A PAUSE ENDS BY
+        ITSELF): its row says so until the pause is over, which whoever
+        reads or runs it next finds (`unpaused`). Of a service the person is
+        told once a series, with nobody at its app maybe."""
+        p.state = SUSPENDED
+        if p.kind == SERVICE and p.cart is not None and self.ws is not None and _E.tell(p.pid):
+            self.ws.notices.too_slow(p.cart.get("title") or p.name)
+
+    def unpaused(self, p):
+        """Whether suspended `p` is served again, its pause over: its row
+        says so from here, and what waited meanwhile is served first."""
+        if _E.held(p.pid):
+            return False
+        p.state = BACKGROUND if p.kind == SERVICE else RUNNING
+        p.overruns, p.strikes = _E.rungs(p.pid)
+        self.wakes.queued = 1
+        return True
+
     def resume(self, pid):
-        """A suspended process served again, its rungs from the start."""
+        """A suspended process served again now, its rungs from the start."""
         p = self.procs.get(pid)
         if p is None or p.state != SUSPENDED:
             return False
@@ -627,8 +648,11 @@ class Scheduler:
 
     def figures(self):
         """Each Lua and compiled service's figures read onto its row (its
-        heap or mappings, its time, its rungs), nothing reaped: the task
-        manager's accounting, each METER_MS (runtime/shell/procs.py)."""
+        heap or mappings, its time, its rungs), nothing reaped, and each
+        pause that is over: the task manager's accounting, each METER_MS
+        (runtime/shell/procs.py)."""
+        for pid in self.procs:
+            self.held(pid)
         if self._tasks:
             self._rows(None)
 
@@ -867,7 +891,7 @@ class Scheduler:
         if p is not None and p.state == STOPPING:
             p = None
         got = self.asked.get(name)
-        held = p is not None and (p.state == SUSPENDED or _E.held(p.pid))
+        held = p is not None and (self.held(p.pid) or _E.held(p.pid))
         if verb == "running":
             return p.pid if p is not None and not held else 0
         if verb == "start":

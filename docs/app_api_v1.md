@@ -1758,9 +1758,12 @@ supervisor (`native/moy_kernel/moy_super.h`): a callback over its slice
 (`MOY_BG_CALLBACK_US`, 20 ms) is an overrun, the first a warning and every
 later one a strike, and `MOY_BG_STRIKES` (3) strikes suspend the process. Each minute without an
 overrun (`MOY_SUPER_HEAL_US`) takes one rung back, a strike before the
-warning, so rare spikes never add up; a suspended process stays so
-until it is resumed: from the task manager, or by its app's `service_start()`,
-and meanwhile its app's `service_running()` answers 0. Python aborts a callback still running after
+warning, so rare spikes never add up. A suspension is a pause: the console
+serves the process again after a minute, then after five, then after every
+thirty, a calm hour in between starting afresh; its app's `service_start()`
+or the task manager ends it at once. Meanwhile its app's `service_running()`
+answers 0, its messages wait, and the person is told once that it was paused,
+with Settings' Services saying why. Python aborts a callback still running after
 `MOY_BG_ABORT_US` (300 ms) and counts a strike; Lua yields a runaway
 callback with a count hook; a watchdog strikes and kills a compiled wake
 that stops polling. `runtime/system/sched_python.py`'s header is the ladder.

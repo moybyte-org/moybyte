@@ -55,6 +55,7 @@ APP_LINE = "Keeps %s working with its window closed."
 BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 BOARD_UNASKED = "Nobody has said yes to it yet. Turn it on to let it run."
 APP_FAILED = "It is off: it failed twice at the start."
+APP_PAUSED = "Paused: it was too slow. The console tries it again by itself."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
 BOARD_SSH_LINE = "The board's shell from a computer on your network."
 CONSOLE_LINE = "Runs on the console, whose Settings turn it on and off."
@@ -105,10 +106,15 @@ def _ram(name):
     return RAM_LINE % kib if kib else ""
 
 
+def _paused(name):
+    p = _sched.SCHED.find(name)
+    return p is not None and p.state == _sched.SUSPENDED
+
+
 def _state(name):
     """Service `name`'s word here: whether it runs, and what it holds."""
     p = _sched.SCHED.find(name)
-    if p is None or p.state == _sched.STOPPING:
+    if p is None or p.state == _sched.STOPPING or p.state == _sched.SUSPENDED:
         return ""
     kib = (max(p.mem or 0, p.held or 0) + 1023) >> 10
     return RAM_LINE % kib if kib else RUNNING
@@ -116,11 +122,12 @@ def _state(name):
 
 def live(ws):
     web = ws.web if getattr(ws, "webhost", None) is not None else None
-    n = 0
+    n = paused = 0
     for p in _sched.SCHED.procs.values():
         if p.kind == _sched.SERVICE and p.state not in (_sched.EXITED, _sched.STOPPING):
             n += 1
-    return 4 * n + 2 * bool(_ssh.available() and _ssh.serving()) \
+            paused += p.state == _sched.SUSPENDED
+    return 1024 * paused + 4 * n + 2 * bool(_ssh.available() and _ssh.serving()) \
         + bool(web is not None and web.serving())
 
 
@@ -171,7 +178,8 @@ def listed(ws):
                      "need": (_sched.NO_MEMORY % title + "." if no
                               else "" if not unasked else APP_UNASKED if not board
                               else BOARD_UNASKED if not on else "")
-                     or (APP_FAILED if not on and ws.autorun.failed(_sched.SERVICE, name) else ""),
+                     or (APP_PAUSED if _paused(name) else APP_FAILED
+                         if not on and ws.autorun.failed(_sched.SERVICE, name) else ""),
                      "ram": "" if no else _ram(app) if board else _state(name),
                      "fixed": fixed, "on": bool(on) or fixed})
     return rows

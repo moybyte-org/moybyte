@@ -197,6 +197,8 @@
       {"py": "step(pid)", "c": "moy_evq_step", "example": [901]},
       {"py": "charge(pid, cost_us, aborted)", "hand": true},
       {"py": "held(pid)", "c": "moy_super_held", "example": [901]},
+      {"py": "pause(pid)", "c": "moy_super_pause", "example": [901]},
+      {"py": "tell(pid)", "c": "moy_super_tell", "example": [901]},
       {"py": "resume(pid)", "hand": true},
       {"py": "rungs(pid)", "hand": true},
       {"py": "forget(pid)", "c": "moy_super_forget", "example": [901]},

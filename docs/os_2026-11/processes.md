@@ -215,7 +215,8 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   is a wake: from a poll of its event descriptor's return to its next poll
   of it, less what its calls waited for the VM's task (a WASI command's
   session calls, an ELF service's hops); a suspended program's poll waits
-  unserved until it is resumed. A program with a screen the console shows
+  unserved until its pause is over (`MOY_SUPER_PAUSES`: a minute, five, then
+  thirty each time) or it is resumed. A program with a screen the console shows
   (a WASI or native app in the Player) is struck by aborts alone: its wakes
   are the frames the console asks for. A compiled service's wake that never polls
   again is struck by a watchdog (`moy_os_watch`, `moy_wasi_watch`: on a
@@ -487,7 +488,7 @@ host and in the browser, within the frame's slack and the guaranteed slice
 measured less the collections inside it) is an overrun, and overruns go
 warning → strike → suspend (the first a warning, every later one a strike,
 `MOY_BG_STRIKES`, 3, suspend the process, whose wakes then stay unserved
-until it is resumed; each `MOY_SUPER_HEAL_US`, a minute, without an
+until its pause is over or it is resumed; each `MOY_SUPER_HEAL_US`, a minute, without an
 overrun takes one rung back, a strike before the warning, while the
 process is not suspended); the shell is never struck. The ladder is the one
 supervisor's (`native/moy_kernel/moy_super.h`, §1's service model), which a

@@ -315,6 +315,11 @@ class Notices:
             where = "See Settings: %s, %s" % (up[1].rsplit(", ", 1)[-1], where.rsplit(", ", 1)[-1])
         self.notice(what, where, "warn", 15000)
 
+    def too_slow(self, title):
+        """A service the console paused (runtime/system/scheduler.py's
+        `paused`), which it tries again by itself."""
+        self.notice("%s was paused: too slow" % title, "See Settings, Services", "warn", 15000)
+
     def announce_update(self):
         """Put the firmware-update verdict on the desktop (#53).
 
