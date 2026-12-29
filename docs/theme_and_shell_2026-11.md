@@ -2320,7 +2320,8 @@ edited through Appearance's Edit theme…, the Editor's theme mode
 (`docs/history/look_2026-10.md` step 33). A text left there that no theme can
 be is kept as `theme.draft` beside `theme.json`, which stays the last good one
 and in use; the next Edit theme… opens the draft, a good save or an empty text
-ends it, and it never leaves the console.
+ends it. It goes into the person's backup and stays in a browser's own store,
+as the journal does, and never to a page of a console or into a package.
 
 **Precedence, in one function.** `Appearance.layout()` (`runtime/shell/appearance.py`,
 `ws.look`) resolves the picked package's `bars` if the row is set and
