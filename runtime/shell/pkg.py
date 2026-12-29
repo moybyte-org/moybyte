@@ -333,7 +333,7 @@ def _forget_prefs(inst, aid):
     rows = None if prefs is None else prefs.rows(aid, False)
     if rows is not None:
         rows.load("{}")
-    inst.op(lambda: moy_docs.save_prefs_file(aid, "", inst.root()))
+    inst.op(lambda: moy_docs.clear_prefs(aid, inst.root()))
 
 
 def _forget_kept(inst, aid):

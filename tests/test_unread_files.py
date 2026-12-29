@@ -106,15 +106,56 @@ def test_a_console_started_on_unread_settings_saves_its_change_over_none_of_them
     assert moy_docs.load_system(root) == dict(had, volume=5)
 
 
+@pytest.mark.parametrize("save", ["now", "behind", "steps", "prefs"])
+def test_a_text_lost_on_its_way_to_a_save_leaves_the_file(root, save):
+    """A rows file goes by a call of its own alone: an empty text is a save
+    that lost it."""
+    text = moy_docs.settings_text({"best": 9})
+    if save == "prefs":
+        path = moy_docs.prefs_path("app", root)
+        moy_docs.save_prefs_file("app", text, root)
+        write, clear = lambda t: moy_docs.save_prefs_file("app", t, root), lambda: moy_docs.clear_prefs("app", root)
+    else:
+        path = moy_docs.system_store_path(root)
+        moy_docs.save_system_file(text, root)
+        write = {"now": lambda t: moy_docs.save_system_file(t, root),
+                 "behind": lambda t: moy_docs.save_system_behind(t, root),
+                 "steps": lambda t: list(moy_docs.save_system_steps(lambda: t, root))}[save]
+        clear = lambda: moy_docs.clear_system(root)
+    for lost in ("", b"", memoryview(b"")):
+        with pytest.raises(OSError):
+            write(lost)
+        assert Path(path).read_text() == text
+    clear()
+    assert not Path(path).exists() and moy_docs.load_system(root) == {} and moy_docs.load_prefs(root) == []
+
+
+def test_rows_that_were_cleared_take_their_file_with_them(tmp_path):
+    ws = build_ws(tmp_path)
+    root = ws.carts_root
+    rows = ws.app_prefs.rows("me.game")
+    rows.set("best", 9)
+    path = Path(moy_docs.prefs_path("me.game", root))
+    assert path.exists()
+    rows.delete("best")
+    assert not path.exists() and not rows.dirty()
+    ws.system.set("volume", 3)
+    assert ws.prefs._flush() and Path(moy_docs.system_store_path(root)).exists()
+    for key in list(ws.system.keys()):
+        ws.system.delete(key)
+    assert ws.prefs._flush() and moy_docs.load_system(root) == {}
+
+
 def test_an_app_s_prefs_keep_what_a_failed_read_did_not_give(root):
     moy_docs.save_prefs_file("app", moy_docs.settings_text({"best": 9, "name": "Moy"}), root)
     path = moy_docs.prefs_path("app", root)
     before = Path(path).read_bytes()
     with unread(path):
         assert moy_docs.load_prefs(root) == []
-        for text in (moy_docs.settings_text({"name": "New"}), ""):
-            with pytest.raises(OSError):
-                moy_docs.save_prefs_file("app", text, root)
+        with pytest.raises(OSError):
+            moy_docs.save_prefs_file("app", moy_docs.settings_text({"name": "New"}), root)
+        with pytest.raises(OSError):
+            moy_docs.clear_prefs("app", root)
     assert Path(path).read_bytes() == before
     moy_docs.save_prefs_file("app", moy_docs.settings_text({"name": "New"}), root)
     (_ns, text), = moy_docs.load_prefs(root)
