@@ -200,7 +200,8 @@ def test_an_install_reads_the_signature_of_the_build_it_checks(here, tmp_path):
     man = {"id": "local.dual", "title": "Dual", "runtime": "wasm",
            "moybyte": {"native": ["esp32s3"], "permissions": ["prefs"]}}
     consent = app_perms.Consent({})
-    inst = types.SimpleNamespace(root=lambda: str(tmp_path), consent=lambda: consent)
+    inst = types.SimpleNamespace(root=lambda: str(tmp_path), consent=lambda: consent,
+                                 screen=lambda: (320, 240))
     stage = tmp_path / "install"
     stage.mkdir()
     (stage / "manifest.json").write_text(json.dumps(man))
