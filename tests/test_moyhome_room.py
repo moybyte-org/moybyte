@@ -22,13 +22,14 @@ STATES = {"clear-night": "clear", "cloudy": "cloud", "exceptional": "cloud", "fo
           "windy-variant": "wind"}
 SKIES = ("sunny", "partlycloudy", "cloudy", "fog", "windy", "rainy", "pouring", "lightning", "snowy")
 HOURS = (0, 5.5, 6.9, 7, 9, 11, 14, 16.5, 18.5, 19.9, 20, 22, 23)
-# A picture's size and where Home's words stand on it: left, right, foot.
-PLACES = {(800, 545): [(20, 230, 318)], (800, 558): [(20, 408, 320), (20, 430, 472)],
-          (1280, 357): [(20, 198, 176), (660, 870, 144)], (1280, 368): [(20, 408, 320), (660, 1070, 216)],
-          (1024, 269): [(20, 198, 176), (532, 742, 144)], (1024, 322): [(16, 404, 300), (528, 798, 290)],
-          (480, 157): [(8, 181, 142), (248, 383, 137)], (320, 236): [(8, 193, 196)], (320, 184): [(8, 181, 142)]}
+# A picture's size and where Home's words stand on it at their longest: left, right, foot.
+PLACES = {(800, 545): [(36, 239, 176), (36, 255, 318)], (800, 558): [(36, 440, 320), (36, 465, 472)],
+          (1280, 357): [(36, 239, 176), (676, 895, 144)], (1280, 368): [(36, 440, 320), (676, 1105, 216)],
+          (1024, 269): [(36, 239, 176), (548, 767, 144)], (1024, 322): [(32, 436, 300), (544, 805, 290)],
+          (480, 157): [(16, 196, 142), (256, 387, 137)], (320, 236): [(16, 213, 125), (16, 211, 196)],
+          (320, 184): [(16, 213, 142)]}
 MOY = json.loads((Path(ROOT) / "native" / "moy_ui" / "themes" / "moy.json").read_text())
-MOST = 244                              # of a drawing's 256
+MOST = 246                              # of a drawing's 256
 
 
 @pytest.fixture(scope="module")
@@ -101,12 +102,12 @@ def test_the_wall_behind_the_words_is_bare_and_they_are_read_on_it(room, size):
     """Bare: only light falls there, so two neighbours are alike. Read: 7 to 1 at least, by day in the
     day's ink and by night in the night's, and also where the theme is always the one or the other."""
     w = size[0]
-    bare_wall = len(room(size, 12, "sunny", words=[(0, w, size[1])]))       # no place for a room: the plain picture
+    plain = len(room(size, 12, "sunny", words=[(0, w, size[1])]))       # no place for a room
     for i, clock in enumerate(HOURS):
         for sky in SKIES[i % 3::3]:
             for dark in (False, True):
                 data = room(size, clock, sky, dark)
-                assert len(data) > bare_wall, "no room is drawn"
+                assert len(data) > plain, "no room is drawn"
                 px, ink = pixels(data, size), (0xee / 255,) * 3 if dark else (0x10 / 255, 0x14 / 255, 0x18 / 255)
                 for left, right, foot in PLACES[size]:
                     for y in range(4, foot, 5):

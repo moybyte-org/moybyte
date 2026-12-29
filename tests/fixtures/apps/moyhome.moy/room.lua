@@ -40,36 +40,36 @@ end
 -- words: left, right, foot, and the shares its two sides move by.
 local PLANS = {
     { name = "upright", w = 800, h = 545, k = 1, m = 112, floor = 452, win = { 322, 84, 258, 214 }, bed = { 350, 610, 374, 478 },
-      desk = { 130, 286, 468, 526 }, sitDesk = { 84, 502 }, stool = { 84, 528, 27 }, plant = { 326, 532, .84 },
+      desk = { 92, 286, 504, 536 }, sitDesk = { 142, 500 }, plant = { 326, 532, .84 },
       can = { 208, 538 }, rug = { 480, 514, 150, 25 }, floorMoy = { 436, 528 }, crate = { 532, 526, 1 },
       chair = { 640, 522, 1 }, lamp = { 628, 508, 246 }, shelf = { 628, 786, 226 },
       pics = { { 642, 88, 54, 62 }, { 712, 78, 62, 48 } },
-      rest = 1, goes = { desk = 0, sitDesk = 0, stool = 0 }, free = { { 0, 245, 398, 0, 1 } } },
+      rest = 1, goes = { desk = 0, sitDesk = 0 }, free = { { 0, 245, 398, 0, 1 } } },
     { name = "long", w = 1024, h = 272, k = .74, m = 94, floor = 229, blow = .3, win = { 236, 66, 272, 104 }, bed = { 246, 502, 194, 242 },
-      desk = { 628, 752, 216, 260 }, sitDesk = { 592, 245 }, stool = { 592, 263, 18 }, plant = { 548, 266, .58 },
+      desk = { 604, 752, 244, 267 }, sitDesk = { 640, 243 }, plant = { 548, 266, .58 },
       can = { 446, 268 }, rug = { 398, 255, 116, 13 }, floorMoy = { 392, 265 }, crate = { 256, 263, .74 },
       chair = { 880, 264, .8 }, lamp = { 850, 254, 146 }, shelf = { 884, 1012, 104 }, pics = { { 770, 72, 42, 50 } },
-      rest = 0, goes = { desk = .5, sitDesk = .5, stool = .5, chair = 1, lamp = 1, shelf = 1, pics = 1 },
-      free = { { 0, 203, 222, 0, 0 }, { 533, 764, 158, 0, 1 } } },
-    -- the window's corner, for narrow places: he draws on a board that stands before him
+      rest = .38, goes = { desk = .6, sitDesk = .6, chair = 1, lamp = 1, shelf = 1, pics = 1 },
+      free = { { 0, 203, 222, 0, .38 }, { 533, 764, 158, .38, 1 } } },
+    -- the window's corner, for narrow places: no desk there, he draws at a low table of his own
     { name = "corner", w = 800, h = 558, k = .96, m = 118, floor = 481, blow = .3, win = { 474, 99, 222, 214 }, bed = { 458, 712, 400, 502 },
-      board = { 548, 513 }, plant = { 732, 552, .8 }, can = { 611, 553 }, rug = { 572, 535, 136, 19 },
+      plant = { 732, 552, .8 }, can = { 611, 553 }, rug = { 572, 535, 136, 19 },
       floorMoy = { 500, 548 }, crate = { 590, 547, .92 }, lamp = { 752, 528, 250 }, pics = { { 738, 105, 46, 56 } },
       rest = 1, goes = {}, free = { { 0, 432, 473, 0, 1 } } },
-    { name = "far corner", w = 1024, h = 322, k = .64, m = 90, floor = 308, blow = .3, tight = true, win = { 826, 108, 134, 116 },
-      bed = { 812, 976, 250, 308 }, board = { 882, 291 }, plant = { 962, 319, .48 }, can = { 869, 320 },
-      rug = { 892, 314, 84, 6 }, floorMoy = { 846, 319 }, crate = { 896, 318, .62 }, lamp = { 482, 314, 176 }, pics = {},
-      rest = 1, goes = { lamp = .5 }, free = { { 0, 438, 300, 0, .5 }, { 526, 797, 300, .5, 1 } } },
+    { name = "far corner", w = 1024, h = 322, k = .64, m = 90, floor = 308, blow = .3, tight = true, win = { 846, 108, 134, 116 },
+      bed = { 832, 996, 250, 308 }, plant = { 980, 319, .48 }, can = { 889, 320 },
+      rug = { 912, 314, 84, 6 }, floorMoy = { 856, 319 }, crate = { 912, 318, .62 }, lamp = { 482, 314, 176 }, pics = {},
+      rest = 1, goes = { lamp = .5 }, free = { { 0, 438, 300, 0, .5 }, { 526, 807, 300, .5, 1 }, { 526, 824, 220, .5, 1 } } },
     { name = "small long", w = 480, h = 157, k = .38, m = 44, floor = 144, blow = 0, tight = true, small = true, win = { 388, 62, 72, 40 },
-      bed = { 380, 468, 113, 146 }, board = { 414, 141 }, plant = { 463, 156, .28 }, can = { 418, 156 },
+      bed = { 380, 468, 113, 146 }, plant = { 463, 156, .28 }, can = { 418, 156 },
       rug = { 422, 152, 44, 3 }, floorMoy = { 396, 155 }, crate = { 425, 154, .36 }, lamp = { 222, 151, 88 }, pics = {},
-      rest = 1, goes = { lamp = .5 }, free = { { 0, 202, 142, 0, .5 }, { 238, 375, 142, .5, 1 } } },
+      rest = 1, goes = { lamp = .5 }, free = { { 0, 202, 142, 0, .5 }, { 238, 368, 142, .5, 1 } } },
     { name = "small upright", w = 320, h = 236, k = .44, m = 54, floor = 199, blow = .3, tight = true, small = true, win = { 212, 71, 72, 64 },
-      bed = { 202, 290, 162, 204 }, board = { 246, 213 }, plant = { 302, 231, .34 }, can = { 247, 233 },
+      bed = { 202, 290, 162, 204 }, plant = { 302, 231, .34 }, can = { 247, 233 },
       rug = { 252, 225, 50, 5 }, floorMoy = { 224, 230 }, crate = { 256, 229, .42 }, lamp = { 305, 207, 122 }, pics = {},
       rest = 1, goes = {}, free = { { 0, 194, 197, 0, 1 } } },
     { name = "small corner", w = 320, h = 184, k = .4, m = 48, floor = 146, blow = .3, tight = true, small = true, win = { 208, 51, 76, 44 },
-      bed = { 198, 288, 115, 151 }, board = { 239, 162 }, plant = { 302, 179, .3 }, can = { 253, 180 },
+      bed = { 198, 288, 115, 151 }, plant = { 302, 179, .3 }, can = { 253, 180 },
       rug = { 250, 173, 48, 6 }, floorMoy = { 219, 177 }, crate = { 250, 176, .38 }, lamp = { 304, 156, 92 }, pics = {},
       rest = 1, goes = {}, free = { { 0, 190, 143, 0, 1 } } },
 }
@@ -97,10 +97,10 @@ end
 -- as large as it does, or nil.
 local function plan_for(w, h, words)
     for _, P in ipairs(PLANS) do
-        for step = 0, (P.small or false) == (w * h < SMALL) and 5 or -1 do
+        for step = 0, (P.small or false) == (w * h < SMALL) and 6 or -1 do
             local s = math.min(w / P.w, h / P.h) * (1 - step * .04)
             local W, H = w / s, h / s
-            local ok = W <= P.w * 1.4 and H <= P.h * 1.4
+            local ok = W <= P.w * 1.5 and H <= P.h * 1.5
             for _, at in ipairs(words) do
                 local bare = false
                 for _, f in ipairs(P.free) do
@@ -158,9 +158,9 @@ local function walls(pen, o, g)
     local W, H, fy = P.w, P.h, P.floor
     local x, y, w, h = table.unpack(P.win)
     local function wall(Y) return mix(g.wall, g.wall2, Y / fy) end
-    pen:r(0, 0, W, y, 0, { wall(0), wall(y) })
-    pen:r(0, y, x, h, 0, { wall(y), wall(y + h) })
-    pen:r(x + w, y, W - x - w, h, 0, { wall(y), wall(y + h) })
+    pen:r(0, 0, W, y + 1, 0, { wall(0), wall(y) })             -- a pixel into each other: no seam
+    pen:r(0, y, x, h + 1, 0, { wall(y), wall(y + h) })
+    pen:r(x + w, y, W - x - w, h + 1, 0, { wall(y), wall(y + h) })
     pen:r(0, y + h, W, fy - y - h, 0, { wall(y + h), wall(fy) })
     if g.lamp > 0 then                          -- down in two cones, up in one; none of it on the glass
         local a, d, t = table.unpack(P.lamp)
@@ -312,9 +312,10 @@ local function bed(pen, o, g)
     end
     pen:r(a - 4 * k, t - 6 * k, w + 8 * k, 28 * k, 9 * k, L(0xd6cdf4))
     pen:r(a - 4 * k, t + 9 * k, w + 8 * k, 13 * k, 6 * k, L(0xb9acdf))
-    pen:r(a + 6 * k, t - 44 * k, 50 * k, 42 * k, 12 * k, L(0xfffaf2, a))
+    local more = o.act == "sleep" and 24 or 0           -- his pillow, plumped up for the night
+    pen:r(a + (6 - more * .4) * k, t - (44 + more) * k, (50 + more) * k, (42 + more) * k, 12 * k, L(0xfffaf2, a))
     if not small then
-        pen:r(a + 11 * k, t - 39 * k, 40 * k, 32 * k, 9 * k, L(0xe6dff8, a))
+        pen:r(a + (11 - more * .4) * k, t - (39 + more) * k, (40 + more) * k, (32 + more) * k, 9 * k, L(0xe6dff8, a))
         pen:r(a + 32 * k, t - 34 * k, 38 * k, 34 * k, 9 * k, L(C.MUST, a))
     end
     if o.act == "sleep" then return end         -- else his blanket lies folded at its foot
@@ -323,7 +324,7 @@ local function bed(pen, o, g)
     if not small then pen:r(b - 72 * k, t - 2 * k, 14 * k, 26 * k, 3 * k, L(C.VIOLET2, b)) end
 end
 
--- His desk: the console on it, a cup, and his stool.
+-- His desk: the console on it and his pencils.
 local function desk(pen, o, g)
     if not g.P.desk then return end
     local k, small, a, b, t, d = g.k, g.small, table.unpack(g.P.desk)
@@ -334,24 +335,24 @@ local function desk(pen, o, g)
         pen:p({ x, t + 8 * k, x + 8 * k, t + 8 * k, x + 6 * k, d, x + 2 * k, d }, L(C.WOOD3))
     end
     pen:r(a + w * .45, t + 8 * k, w * .42, 18 * k, 2 * k, L(C.WOOD2))
-    pen:p({ a + 6 * k, t - 6 * k, b - 4 * k, t - 6 * k, b, t + 2 * k, a, t + 2 * k }, L(0xe2ad80))
+    pen:p({ a + 9 * k, t - 28 * k, b - 9 * k, t - 28 * k, b, t + 2 * k, a, t + 2 * k }, L(0xe2ad80))
     pen:r(a, t + 2 * k, w, 7 * k, 2 * k, L(C.WOOD))
-    local x, y, q = b - (small and 48 or 66) * k, t - 3 * k, small and .8 * k or k
+    local x, y, q = b - (small and 48 or 66) * k, t - 12 * k, small and .8 * k or k
     pen:p({ x - 2 * q, y, x + 50 * q, y, x + 47 * q, y - 40 * q, x + q, y - 40 * q }, L(mix(C.CREAM, C.VIOLET, .12), x))
     pen:r(x + 5 * q, y - 36 * q, 38 * q, 24 * q, 2 * q, asleep and 0x2d2b68 or (g.night or g.h > 17) and 0x8d86f0 or 0x4c3fd6)
     pen:r(x + 9 * q, y - 21 * q, 30 * q, 5 * q, 0, asleep and 0x3a4f80 or 0x7fd0b0)
     pen:r(x + 15 * q, y - 29 * q, 8 * q, 8 * q, 2 * q, asleep and 0x6f6bb0 or 0xfff1e8)
     if small then return end
     pen:c(x + 32 * q, y - 29 * q, 3 * q, asleep and 0x8c86c8 or 0xffd27a)
+    pen:r(x + 7 * q, y - 8 * q, 9 * q, 3 * q, 1, L(C.INK, x))
+    pen:c(x + 33 * q, y - 6.5 * q, 2.6 * q, L(C.CORAL, x))
+    pen:c(x + 41 * q, y - 6.5 * q, 2.6 * q, L(C.MUST, x))
     x = x - 20 * k
+    for _, p in ipairs({ { -3, C.CORAL, 30 }, { 1, C.MUST, 34 }, { 5, C.SAGE, 28 } }) do
+        local e, l = p[1] * k, y - p[3] * k
+        pen:p({ x + e - 1.5 * k, y - 12 * k, x + e + 1.5 * k, y - 12 * k, x + e * 1.9 + 1.5 * k, l, x + e * 1.9, l - 4 * k, x + e * 1.9 - 1.5 * k, l }, L(p[2], x))
+    end
     pen:r(x - 7 * k, y - 19 * k, 15 * k, 19 * k, 2 * k, L(C.VIOLET, x))
-end
-local function stool(pen, o, g)
-    if not g.P.stool then return end
-    local k, a, d, t = g.k, table.unpack(g.P.stool)
-    pen:p({ a - 20 * k, d - t, a - 15 * k, d - t, a - 19 * k, d, a - 23 * k, d }, g.L(C.WOOD3, a, d))
-    pen:p({ a + 15 * k, d - t, a + 20 * k, d - t, a + 23 * k, d, a + 19 * k, d }, g.L(C.WOOD3, a, d))
-    pen:r(a - 27 * k, d - t - 3 * k, 54 * k, 8 * k, 3 * k, g.L(C.CORAL, a, d))
 end
 
 local function rug(pen, o, g)
@@ -390,7 +391,7 @@ local function armchair(pen, o, g)
 end
 
 -- The crate with his records, the player on it.
-local SLEEVES = { C.CORAL, C.CREAM, C.VIOLET, C.MUST, C.SAGE }
+local SLEEVES = { C.CORAL, C.CREAM, C.VIOLET, C.MUST, C.SAGE, 0xc78ad0 }
 local function crate(pen, o, g)
     if not g.P.crate then return end
     local small, a, d, q = g.small, table.unpack(g.P.crate)
@@ -400,7 +401,7 @@ local function crate(pen, o, g)
     R(0, 46, 84, 46, 3, C.WOOD2)
     R(5, 41, 74, 36, 2, 0x7a4c3a)
     if not small then
-        for i, c in ipairs(SLEEVES) do R(9 + (i - 1) * 14, 36 - (i - 1) % 3, 10, 31 + (i - 1) % 3, 0, c) end
+        for i, c in ipairs(SLEEVES) do R(9 + (i - 1) * 11.4, 36 - (i - 1) % 3, 8, 31 + (i - 1) % 3, 0, c) end
         R(0, 24, 84, 9, 0, C.WOOD)
     end
     R(-3, 58, 90, 13, 4, C.VIOLET2)
@@ -446,7 +447,7 @@ local function still(...)
     return function(pen, o, g) for _, part in ipairs(parts) do part(pen, o, g) end end
 end
 local TEXTS = { { WEATHER.draw, 1 }, { walls }, { beam, 2 }, { frame }, { curtains, 1 },
-                { still(lights, shelf, pictures, bed, desk, stool, rug, lamp, armchair, crate, plant) } }
+                { still(lights, shelf, pictures, bed, desk, rug, lamp, armchair, crate, plant) } }
 local ON_FLOOR = 3                  -- `beam` in it
 
 function PICTURES.room(look)

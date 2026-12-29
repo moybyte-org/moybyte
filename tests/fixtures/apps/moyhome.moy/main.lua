@@ -83,15 +83,16 @@ end
 CUTS = 14                               -- the dividers' sizes, a cell or a row of them each
 for i = 1, CUTS do STATE["cut" .. i] = ui.opt(0) end
 local s = ui.state(STATE)
+have.said = s                       -- what stands on the glass, for a part's `reach`
 ui.derive("needed", { cond = "needs && (!low || !timing)" })    -- a timer takes its room where that is low
 
 -- -- words ----------------------------------------------------------------------
 
 local LOOKS = {
     ["clear-night"] = "Clear night", cloudy = "Cloudy", fog = "Fog", hail = "Hail", lightning = "Thunder",
-    ["lightning-rainy"] = "Thunder and rain", partlycloudy = "Partly cloudy", pouring = "Heavy rain",
+    ["lightning-rainy"] = "Thunder, rain", partlycloudy = "Partly cloudy", pouring = "Heavy rain",
     rainy = "Rain", snowy = "Snow", ["snowy-rainy"] = "Sleet", sunny = "Sunny", windy = "Windy",
-    ["windy-variant"] = "Windy", exceptional = "Take care outside",
+    ["windy-variant"] = "Windy", exceptional = "Take care",
 }
 local SKIES = {
     ["clear-night"] = "sleep", cloudy = "cloud", fog = "fog", hail = "snow", lightning = "storm",
@@ -152,8 +153,14 @@ local dark = false                  -- the theme's night
 local lights                        -- the lamps (rooms.lua)
 local head_w, head_h = 0, 0         -- what the scene stands on, in pixels
 local clear = {}                    -- which sides of it the words leave free, and the rooms that are lit
+local stood, said_was = nil, nil    -- measures `clear` for the page that stands, and the words it was measured for
 function show_scene()
     if not scene or head_h == 0 then return end
+    local said = s.sky_look .. s.sky_today .. s.date
+    if stood and said ~= said_was then
+        said_was = said
+        stood()
+    end
     local hour = sky_hour()
     local lit = {}                  -- a room whose lamps have said nothing yet is as one without
     for i, room in ipairs(have.rooms) do
@@ -298,7 +305,8 @@ local function heard(it)
             local line = temps
             if d.rain and d.rain >= 30 then line = line .. (WORDY and " \u{b7} rain " or " \u{b7} ") .. d.rain .. "%" end
             if i == 1 then
-                s.sky_today = "High " .. degrees(d.hi) .. "  Low " .. degrees(d.lo)
+                local long = "High " .. degrees(d.hi) .. "  Low " .. degrees(d.lo)
+                s.sky_today = #long > 18 and temps or long        -- two of two figures: shorter
             elseif i <= 5 then
                 rows[#rows + 1] = { id = tostring(i), day = z and weekday(z) or "", temps = temps, line = line,
                                     icon = SKIES[d.look] or "" }
@@ -628,8 +636,7 @@ local function head_sizes(head, w, h)
     if not have.up or head[1] == "row" then return sizes end
     for i = 1, #sizes - 1 do
         local part = PARTS[head[i + 2]]
-        local _, high = 0, sizes[i]
-        if part then _, high = part.reach(w - 2 * OPEN, sizes[i] - 2 * LEAN, have) end
+        local high = part and part.deep(w - 2 * OPEN, sizes[i] - 2 * LEAN, have) or sizes[i]
         local much = math.min(sizes[i], math.tointeger(high // 1) + 5 * LEAN)
         sizes[i], sizes[#sizes] = much, sizes[#sizes] + sizes[i] - much
     end
@@ -641,8 +648,8 @@ end
 local function words_of(node, x, y, w, h, out, sizes)
     if type(node) == "string" then
         local part = PARTS[node]
-        local far, high = part.reach(w - 2 * OPEN, h - 2 * LEAN, have)
-        out[#out + 1] = { x + OPEN, x + OPEN + far + 5 * STEP, y + ((have.up or part.high) and LEAN + high or (h + high) // 2) }
+        local far, high = part.reach(w - 2 * OPEN, h - 2 * LEAN, have), part.deep(w - 2 * OPEN, h - 2 * LEAN, have)
+        out[#out + 1] = { x + OPEN + 8 * STEP, x + OPEN + far + 12 * STEP, y + ((have.up or part.high) and LEAN + high or (h + high) // 2) }
         return out
     end
     local row = node[1] == "row"
@@ -689,12 +696,15 @@ local function home_body(taken)
         head_w, head_h = pw, tall * FS      -- the beat draws it
     end
     if scene and #head > 2 and not taken then
-        local far, words = 0, words_of(head, 0, NAV, w, tall - NAV, {}, head_sizes(head, w, tall - NAV))
-        for _, at in ipairs(words) do
-            far = math.max(far, at[2])
-            for i = 1, 3 do at[i] = at[i] * FS end
+        said_was = nil
+        function stood()
+            local far, words = 0, words_of(head, 0, NAV, w, tall - NAV, {}, head_sizes(head, w, tall - NAV))
+            for _, at in ipairs(words) do
+                far = math.max(far, at[2])
+                for i = 1, 3 do at[i] = at[i] * FS end
+            end
+            clear = { left = tall >= 230, right = w - far >= scene:keeps(tall), words = words }
         end
-        clear = { left = tall >= 230, right = w - far >= scene:keeps(tall), words = words }
     end
     local function top()
         ui.group("", { look = "open", image = "scene", pad = 0 }, function()
@@ -1495,7 +1505,7 @@ ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
-    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
+    have = { rooms = {}, lamps = {}, players = {}, warns = {}, known = {}, said = s, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
         if type(it.id) == "string" and type(it.name) == "string" then
@@ -2174,11 +2184,11 @@ ui.hook("beat", function()
         local z = now // 86400
         s.time = ("%02d:%02d"):format(now // 3600 % 24, now // 60 % 60)
         s.no_zone = math.abs(now - moybyte.clock()) < 60        -- no zone chosen, or one where it is right
-        show_scene()
-        drift()
         local m, d = date_of(z)
         local rest = ", " .. d .. " " .. MONTHS[m]
         s.date, s.date_short = weekday(z) .. rest, weekday(z):sub(1, 3) .. ", " .. d .. " " .. MONTHS[m]:sub(1, 3)
+        show_scene()
+        drift()
     else
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date

@@ -116,7 +116,8 @@ function Pen:leaf(x, y, ang, len, wide, c, bend)
     self:p(at, c)
 end
 
--- A band through `p`, points { x, y }, from w0 to w1 wide, `n` straight pieces between two of them.
+-- A band through `p`, points { x, y }, from w0 to w1 wide, `n` straight pieces between two of them;
+-- `a` may name how solid each three pieces are.
 function Pen:way(p, w0, w1, c, a, n)
     local m, l = #p, {}
     for i = 1, m - 1 do
@@ -145,7 +146,7 @@ function Pen:way(p, w0, w1, c, a, n)
         local to, at = math.min(i + 3, last), {}
         for j = i, to do at[#at + 1], at[#at + 2] = one[j][1], one[j][2] end
         for j = to, i, -1 do at[#at + 1], at[#at + 2] = two[j][1], two[j][2] end
-        self:p(at, c, a)
+        self:p(at, c, type(a) == "table" and a[(i + 2) // 3] or a)
     end
 end
 
