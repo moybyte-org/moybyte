@@ -152,6 +152,10 @@ class PageBackup:
             return None
         self._heard = _ticks_ms()
         out = self._out
+        if out.take(at) is not None and not out.full():
+            self.step()             # made for this very answer: a round trip a piece, not three
+            if self.state not in ("copying", "done"):
+                return None
         got = out.take(at)
         return b"" if got and self.state == "copying" and not out.full() else got
 

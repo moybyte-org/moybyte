@@ -330,7 +330,7 @@ def _until(page, path, done):
 
 def _ask(page, path, body):
     st, doc = page.json("POST", path, body)
-    assert st == 200 and doc.get("ok") is not False, (st, doc.get("message"), doc.get("state"))
+    assert st == 200 and doc.get("ok") is not False, (st, doc.get("message"), doc.get("state"), doc.get("error"))
     return doc
 
 
