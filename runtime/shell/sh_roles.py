@@ -483,14 +483,14 @@ def _svc_policy(d, sch, rows, a):
     """`service policy`: each service's restart policy, one's, or one set."""
     S = sch.SCHED
     if not a:
-        d.out("".join("%-9s %s\n" % (S.policy(n), n) for n, _c, _p in rows))
+        d.out("".join("%-9s %s\n" % (S.policy(n, c), n) for n, c, _p in rows))
         return 0
     hit = _svc_find(rows, a[0])
     if hit is None:
         d.err("service", "%s: no such service" % a[0])
         return 1
     if len(a) == 1:
-        d.out("%-9s %s\n" % (S.policy(hit[0]), hit[0]))
+        d.out("%-9s %s\n" % (S.policy(hit[0], hit[1]), hit[0]))
         return 0
     if a[1] not in sch.POLICIES:
         return _usage(d, "service", "policy NAME never|on-crash|always")

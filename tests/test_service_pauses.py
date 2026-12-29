@@ -219,6 +219,41 @@ def test_a_paused_service_switched_off_stays_off(desk, clock):
     assert _need(ws) == ""
 
 
+@pytest.fixture
+def crashed(desk):
+    """The desk's service crashed twice in a row, so the second wait runs."""
+    ws, p = desk
+    S.SCHED.set_policy(NAME, S.ON_CRASH)
+    S.SCHED.down[NAME] = 1
+    was = CS.live(ws)
+    S.SCHED._exit(p, S.EXIT_CRASHED)
+    assert CS.live(ws) != was, "the open page is drawn again"
+    return ws
+
+
+def test_a_crashed_service_is_told_shown_and_comes_back(crashed, clock):
+    ws = crashed
+    _frames(ws)
+    assert ws.notice_up[0] == "Well stopped by itself"
+    assert _need(ws) == CS.APP_DOWN
+    clock.ahead(50)
+    _frames(ws)
+    assert S.SCHED.find(NAME) is None
+    clock.ahead(11)
+    _frames(ws)
+    assert S.SCHED.find(NAME) is not None and _need(ws) == ""
+
+
+def test_a_crashed_service_switched_off_stays_off(crashed, clock):
+    ws = crashed
+    CS.turn(ws, "app:" + NAME, False)
+    for s in (61, 301, 1801):
+        clock.ahead(s)
+        _frames(ws)
+        assert S.SCHED.find(NAME) is None
+    assert _need(ws) == ""
+
+
 def test_the_services_page_is_drawn_again_when_a_pause_begins_and_ends(desk, clock):
     ws, p = desk
     was = CS.live(ws)

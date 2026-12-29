@@ -199,6 +199,7 @@
       {"py": "held(pid)", "c": "moy_super_held", "example": [901]},
       {"py": "pause(pid)", "c": "moy_super_pause", "example": [901]},
       {"py": "tell(pid)", "c": "moy_super_tell", "example": [901]},
+      {"py": "tell_app(app)", "c": "moy_super_tell_app", "example": ["clock"]},
       {"py": "resume(pid)", "hand": true},
       {"py": "rungs(pid)", "hand": true},
       {"py": "forget(pid)", "c": "moy_super_forget", "example": [901]},

@@ -93,12 +93,12 @@ root reads and writes (device/moy_webhost.py's StoreSystem).
 
 RESTARTS. The console's rule (runtime/system/scheduler.py's RESTART
 POLICIES): a service's policy, the settings' `service_restart` {app id:
-never | on-crash | always} (`never` where none is set; the board's shell
-`service policy` sets one), says what follows an end nobody asked for; the
-restart waits RESTART_BACKOFF_MS doubled for each end in a row, the
-RESTART_CAP'th end in a row leaves it down, and a run of RESTART_HEAL_MS
-before its end, or a start by hand, starts the count afresh. Every start,
-end, restart and the cap are lines of the OS log.
+never | on-crash | always} (the board's shell `service policy` sets one),
+else its manifest's `restart`, else `never`, says what follows an end nobody
+asked for; the restart waits RESTART_WAITS_MS by the ends in a row, the last
+for every later one, and a run of RESTART_HEAL_MS before its end, or a start
+by hand, starts the row afresh. Every start, end and restart is a line of the
+OS log.
 
 THE CALLS. What a service asks the console (moycore_svc.h, CONSOLE CALLS)
 waits on the VM's queue, which `turn` serves on the store host's loop: the
@@ -125,11 +125,9 @@ SVC_EXITED = 4                  # moycore_svc.h's MOYCORE_SVC_EXITED
 INFO, ERR = 6, 3
 CALLS_MAX = 16                  # console calls answered a turn
 # The console's restart rule (runtime/system/scheduler.py: MOY_RESTART_*,
-# RESTART_CAP, RESTART_KEY, POLICIES), which tests/test_zero_svc.py holds
-# these to.
-RESTART_BACKOFF_MS = 1000
-RESTART_HEAL_MS = 10000
-RESTART_CAP = 3
+# RESTART_KEY, POLICIES), which tests/test_zero_svc.py holds these to.
+RESTART_WAITS_MS = (1000, 60000, 300000, 1800000)
+RESTART_HEAL_MS = 3600000
 RESTART_KEY = "service_restart"
 NEVER, ON_CRASH, ALWAYS = "never", "on-crash", "always"
 POLICIES = (NEVER, ON_CRASH, ALWAYS)
@@ -617,10 +615,14 @@ class Services:
 
     # -- restarts --------------------------------------------------------------
 
-    def policy(self, app_id):
-        """App `app_id`'s service's restart policy: NEVER where none is set."""
+    def policy(self, app_id, m=None):
+        """App `app_id`'s service's restart policy: the person's, else the one
+        its manifest `m` asks for, else NEVER."""
         rows = self.rows.get(RESTART_KEY, None)
         got = rows.get(app_id) if isinstance(rows, dict) else None
+        if got in POLICIES:
+            return got
+        got = m["moybyte"].get("restart") if m else None
         return got if got in POLICIES else NEVER
 
     def set_policy(self, app_id, policy):
@@ -629,34 +631,28 @@ class Services:
             raise ValueError("no restart policy %r" % (policy,))
         rows = self.rows.get(RESTART_KEY, None)
         rows = dict(rows) if isinstance(rows, dict) else {}
-        if policy == NEVER:
-            rows.pop(app_id, None)
-        else:
-            rows[app_id] = policy
+        rows[app_id] = policy           # NEVER too: it stands before the manifest's
         self.rows.set(RESTART_KEY, rows)
 
     def _unasked(self, s, code):
         """What follows service `s`'s end nobody asked for: True where a
         restart waits its back-off."""
-        pol = self.policy(s.app_id)
+        for got, folder, m in self.installed():
+            if got == s.app_id:
+                break
+        else:
+            return False
+        pol = self.policy(s.app_id, m)
         if pol == NEVER or (pol == ON_CRASH and code == 0):
             return False
         n = self.down.get(s.app_id, 0)
         if _ticks_diff(_ticks(), s.started) >= RESTART_HEAL_MS:
             n = 0
-        n += 1
-        self.down[s.app_id] = n
-        if n >= RESTART_CAP:
-            _log(ERR, s.pid, "%s: %s: %d ends in a row, it stays down" % (s.app_id, pol, n))
-            return False
-        ms = RESTART_BACKOFF_MS << (n - 1)
-        _log(WARNING, s.pid, "%s: %s: restart in %d ms (end %d of %d)"
-             % (s.app_id, pol, ms, n, RESTART_CAP))
-        for got, folder, m in self.installed():
-            if got == s.app_id:
-                self.pending[s.app_id] = (_ticks_add(_ticks(), ms), folder, m)
-                return True
-        return False
+        self.down[s.app_id] = n + 1
+        ms = RESTART_WAITS_MS[min(n, len(RESTART_WAITS_MS) - 1)]
+        _log(WARNING, s.pid, "%s: %s: restart in %d s (end %d in a row)" % (s.app_id, pol, ms // 1000, n + 1))
+        self.pending[s.app_id] = (_ticks_add(_ticks(), ms), folder, m)
+        return True
 
     def _restarts(self):
         for app_id in list(self.pending):

@@ -641,18 +641,21 @@ which outranks the manifest: on, it starts at boot; off, it does not and
 its app's own start is refused; a Zero's are set from the page it serves,
 owner 2026-12-04, `device/zero_svc.py`), its **restart
 policy** and its log lines under its process id (§9): start, stop, kill,
-exit with its code, each rung, each restart and the cap. The policy says
+exit with its code, each rung and each restart. The policy says
 what follows an end nobody asked for (an exit, a crash, a start killed at
 its limit; a stop, the pause before a VM stop are asked): `never`, the
 default, leaves the service down, `on-crash` starts it again after an end
-with a code other than 0, `always` after any. The restart waits a back-off,
-`MOY_RESTART_BACKOFF_MS` (1 s) doubled for each end in a row, and the
-strike ledger's cap (`CrashGuard.STRIKES`, 3) of ends in a row leaves it
-down; a run of `MOY_RESTART_HEAL_MS` (10 s) before its end, or a start by
-hand, starts the count afresh. The restart is the cart's launch again under
-its consent as it stands then, a new process. The policies are a
-`system/settings` row, `service_restart` ({service id: policy}, configuration
-in `runtime/system/scheduler.py`), and a manifest declares none. `service
+with a code other than 0, `always` after any. The restart waits by the ends
+in a row, `MOY_RESTART_WAITS_MS`: a second, then a pause's steps, a minute,
+five, and half an hour for every later one, so a service that always crashes
+costs a start each half hour. From the second end in a row on the person is
+told, for one app at most once an hour, and Settings, Services says it. A run
+of `MOY_RESTART_HEAL_MS` (an hour) before its end, or a start by hand, starts
+the row afresh. The restart is the cart's launch again under its consent as
+it stands then, a new process; one refused, for memory say, waits its next
+turn. The person's policies are a `system/settings` row, `service_restart`
+({service id: policy}, configuration in `runtime/system/scheduler.py`); where
+it holds none for a service, the manifest's `restart` stands. `service
 start/stop/status/restart` and the task manager are the two faces of one
 implementation, and `service policy [NAME [never|on-crash|always]]` shows
 and sets the policy. **A service's storage is its app's (owner, 2026-11-08: "wouldn't a well

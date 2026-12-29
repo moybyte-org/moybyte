@@ -72,6 +72,10 @@ uint32_t moy_super_pause(uint32_t pid);
 // Whether `pid` was suspended and nobody was told of this series of pauses,
 // nor of its app within the hour: true once, over or not.
 bool moy_super_tell(uint32_t pid);
+// Whether the person may be told of app `app` now, at most once in
+// MOY_SUPER_CALM_S: true counts as told. The restarts' side of it, for an app
+// whose service keeps ending (scheduler.py's RESTART POLICIES).
+bool moy_super_tell_app(const char *app);
 // A suspended `pid` served again, its rungs from the start: whether it was.
 bool moy_super_resume(uint32_t pid);
 // `pid`'s overruns and strikes standing (0 and 0 for none); a pause that is
