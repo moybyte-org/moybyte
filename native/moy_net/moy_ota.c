@@ -1613,7 +1613,7 @@ void moy_ota_reserve(void) {
 }
 
 int moy_ota_busy(void) {
-    return s_up != NULL && s_u.st.phase != MOY_OTA_IDLE;
+    return s_up != NULL && s_u.st.phase != MOY_OTA_IDLE && s_u.st.phase != MOY_OTA_FAILED;
 }
 
 void moy_ota_state(moy_ota_state_t *out) {
