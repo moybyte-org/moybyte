@@ -129,15 +129,16 @@ static int shaken(client_t *c, const uint8_t in[48], moy_house_keys_t *k) {
 }
 
 // The frames in `o` opened by the client: how many of `type`, or of any for 0.
-static int count(moy_house_keys_t *k, const moy_house_out_t *o, int type) {
+static int count(moy_house_keys_t *k, const moy_sb_t *o, int type) {
     int n = 0;
-    CHECK(!o->over);
+    CHECK(moy_house_fits(o));
+    uint8_t *p = (uint8_t *)o->p;
     for (size_t at = 0; at < o->n;) {
-        CHECK(o->n - at >= MOY_HOUSE_HEAD && o->p[at] == 1);
-        size_t bn = (size_t)o->p[at + 1] << 8 | o->p[at + 2], mn;
+        CHECK(o->n - at >= MOY_HOUSE_HEAD && p[at] == 1);
+        size_t bn = (size_t)p[at + 1] << 8 | p[at + 2], mn;
         CHECK(bn <= o->n - at - MOY_HOUSE_HEAD);
         uint8_t *m;
-        int t = moy_house_unseal(k, o->p + at + MOY_HOUSE_HEAD, bn, &m, &mn);
+        int t = moy_house_unseal(k, p + at + MOY_HOUSE_HEAD, bn, &m, &mn);
         CHECK(t > 0 && mn == bn - 4 - MOY_HOUSE_TAG);
         n += type == 0 || t == type;
         at += MOY_HOUSE_HEAD + bn;
@@ -290,13 +291,13 @@ static void any(const moy_house_is_t *is) {
     // The same bytes as a question.
     moy_house_keys_t k = { .wn = 0 };
     uint8_t room[1400];
-    moy_house_out_t o = { room, 0, rnd(sizeof room + 1), false };
+    moy_sb_t o = moy_sb_fixed(room, rnd(sizeof room + 1));
     char version[MOY_HOUSE_NAME] = "";
     uint32_t seen = 0;
     uint8_t *p = malloc(b.n ? b.n : 1);
     memcpy(p, b.p, b.n);
     moy_house_answer(&k, &o, is, (int)rnd(70), p, b.n, &seen, version);
-    CHECK(o.n <= o.cap && memchr(version, 0, sizeof version) != NULL);
+    CHECK(memchr(version, 0, sizeof version) != NULL);
     free(p);
 }
 
@@ -336,7 +337,7 @@ static void session(const moy_house_is_t *is) {
             str(&b, 1, "Home Assistant 2026.12.4", 24);
             num(&b, 4, 1);
         }
-        moy_house_out_t o = { room, 0, sizeof room, false };
+        moy_sb_t o = moy_sb_fixed(room, sizeof room);
         CHECK(moy_house_answer(&dev, &o, is, ASKS[i].ask, b.p, b.n, &seen, version) == 1);
         moy_house_keys_t at = cli;
         uint8_t copy[sizeof room];
@@ -348,7 +349,7 @@ static void session(const moy_house_is_t *is) {
     CHECK(seen == (MOY_HOUSE_SHELLO | MOY_HOUSE_SDIALS | MOY_HOUSE_SSTATES | MOY_HOUSE_SBYE));
     CHECK(strcmp(version, "Home Assistant 2026.12.4") == 0);
     // A sealed body changed, cut or played again does not open.
-    moy_house_out_t o = { room, 0, sizeof room, false };
+    moy_sb_t o = moy_sb_fixed(room, sizeof room);
     moy_house_ping(&cli, &o);
     uint8_t *m, *body = malloc(o.n);
     size_t mn, bn = o.n - MOY_HOUSE_HEAD;

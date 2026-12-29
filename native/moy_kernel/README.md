@@ -104,7 +104,8 @@ that hold VM state before it sweeps.
 A P4 can restart into one compiled game with no Python VM: the L2 cache at 512
 KB with 128-byte lines (`moy_l2.c`), which the console's own start gives back
 to the heap as 256 KB. A module asks for it with `"start": "own"` in its cart's
-manifest, and Settings' Faster games allows it (on until turned off).
+manifest. Where the start can't be made (its launch file isn't written, or an
+update has not proved itself yet) the game plays beside the console.
 
 - **In.** `runtime/run/game_boot.py` says once what it does, names a held game
   the restart ends, saves everything (what cannot be saved keeps the game from

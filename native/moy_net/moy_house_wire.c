@@ -1,5 +1,7 @@
 // moy_house_wire: moy_house_wire.h.
 
+#include "moy_cold.h"
+
 #include "moy_house_wire.h"
 
 #include <stdio.h>
@@ -156,24 +158,16 @@ int moy_house_unseal(moy_house_keys_t *k, uint8_t *body, size_t n, uint8_t **m, 
 
 // -- protocol buffers out ------------------------------------------------------------
 
-static void byte(moy_house_out_t *o, uint8_t b) {
-    if (o->n < o->cap) {
-        o->p[o->n++] = b;
-    } else {
-        o->over = true;
-    }
+static void byte(moy_sb_t *o, uint8_t b) {
+    moy_sb_byte(o, (char)b);
 }
 
-static void bytes(moy_house_out_t *o, const void *p, size_t n) {
-    if (n <= o->cap - o->n) {
-        memcpy(o->p + o->n, p, n);
-        o->n += n;
-    } else {
-        o->over = true;
-    }
+// What does not fit spoils the whole of `o`: nothing of it is sent.
+static void spoil(moy_sb_t *o) {
+    o->n = o->cap + 1u;
 }
 
-static void varint(moy_house_out_t *o, uint32_t v) {
+static void varint(moy_sb_t *o, uint32_t v) {
     while (v > 0x7fu) {
         byte(o, (uint8_t)(v | 0x80u));
         v >>= 7;
@@ -181,83 +175,80 @@ static void varint(moy_house_out_t *o, uint32_t v) {
     byte(o, (uint8_t)v);
 }
 
-static void number(moy_house_out_t *o, uint32_t f, uint32_t v) {
+static void number(moy_sb_t *o, uint32_t f, uint32_t v) {
     if (v != 0) {                       // a 0 goes unsaid
         varint(o, f << 3);
         varint(o, v);
     }
 }
 
-static void fixed(moy_house_out_t *o, uint32_t f, uint32_t v) {
+static void fixed(moy_sb_t *o, uint32_t f, uint32_t v) {
     varint(o, f << 3 | 5u);
     for (int i = 0; i < 4; i++) {
         byte(o, (uint8_t)(v >> (8 * i)));
     }
 }
 
-static void share(moy_house_out_t *o, uint32_t f, unsigned hundredths) {
+static void share(moy_sb_t *o, uint32_t f, unsigned hundredths) {
     float v = (float)hundredths / 100.0f;
     uint32_t u;
     memcpy(&u, &v, 4);
     fixed(o, f, u);
 }
 
-static void text(moy_house_out_t *o, uint32_t f, const char *s) {
+static void text(moy_sb_t *o, uint32_t f, const char *s) {
     size_t n = strlen(s);
     if (n > 0) {
         varint(o, f << 3 | 2u);
         varint(o, (uint32_t)n);
-        bytes(o, s, n);
+        moy_sb_put(o, s, n);
     }
 }
 
 // A message inside another, under 128 bytes: its length written at end().
-static size_t inner(moy_house_out_t *o, uint32_t f) {
+static size_t inner(moy_sb_t *o, uint32_t f) {
     varint(o, f << 3 | 2u);
     byte(o, 0);
     return o->n;
 }
 
-static void inner_end(moy_house_out_t *o, size_t at) {
-    if (!o->over && o->n - at < 128u) {
-        o->p[at - 1] = (uint8_t)(o->n - at);
+static void inner_end(moy_sb_t *o, size_t at) {
+    if (moy_house_fits(o) && o->n - at < 128u) {
+        o->p[at - 1] = (char)(o->n - at);
     } else {
-        o->over = true;
+        spoil(o);
     }
 }
 
-// A message's place in `o`, its head and seal round it at the end: one that
-// does not fit is taken back whole.
-static size_t begin(moy_house_out_t *o) {
+// A message's place in `o`, its head and seal round it at the end.
+static size_t begin(moy_sb_t *o) {
+    static const uint8_t head[MOY_HOUSE_HEAD + 4u];
     size_t at = o->n;
-    if (o->over || o->cap - o->n < MOY_HOUSE_ROOM) {
-        o->over = true;
-        return at;
-    }
-    o->n += MOY_HOUSE_HEAD + 4u;
+    moy_sb_put(o, head, sizeof head);
     return at;
 }
 
-static void end(moy_house_keys_t *k, moy_house_out_t *o, size_t at, int type) {
-    size_t body = at + MOY_HOUSE_HEAD;
-    if (o->over || o->cap - o->n < MOY_HOUSE_TAG || o->n - body > 0xffffu - MOY_HOUSE_TAG) {
-        o->over = true;
-        o->n = at;
+static void end(moy_house_keys_t *k, moy_sb_t *o, size_t at, int type) {
+    static const uint8_t tag[MOY_HOUSE_TAG];
+    size_t body = at + MOY_HOUSE_HEAD, to = o->n;
+    moy_sb_put(o, tag, sizeof tag);
+    if (!moy_house_fits(o) || o->n - body > 0xffffu) {
+        spoil(o);
         return;
     }
-    size_t mn = o->n - body - 4u, bn = o->n - body + MOY_HOUSE_TAG;
-    o->p[at] = 1;
-    o->p[at + 1] = (uint8_t)(bn >> 8);
-    o->p[at + 2] = (uint8_t)bn;
-    o->p[body] = (uint8_t)(type >> 8);
-    o->p[body + 1] = (uint8_t)type;
-    o->p[body + 2] = (uint8_t)(mn >> 8);
-    o->p[body + 3] = (uint8_t)mn;
-    lock(k->wk, k->wn++, NULL, 0, o->p + body, mn + 4u, o->p + o->n);
-    o->n += MOY_HOUSE_TAG;
+    uint8_t *p = (uint8_t *)o->p;
+    size_t mn = to - body - 4u, bn = o->n - body;
+    p[at] = 1;
+    p[at + 1] = (uint8_t)(bn >> 8);
+    p[at + 2] = (uint8_t)bn;
+    p[body] = (uint8_t)(type >> 8);
+    p[body + 1] = (uint8_t)type;
+    p[body + 2] = (uint8_t)(mn >> 8);
+    p[body + 3] = (uint8_t)mn;
+    lock(k->wk, k->wn++, NULL, 0, p + body, mn + 4u, p + to);
 }
 
-static void empty(moy_house_keys_t *k, moy_house_out_t *o, int type) {
+static void empty(moy_house_keys_t *k, moy_sb_t *o, int type) {
     end(k, o, begin(o), type);
 }
 
@@ -272,7 +263,7 @@ size_t moy_house_hello(uint8_t *out, size_t cap, const moy_house_is_t *is) {
     return 1u + nn + mn;
 }
 
-static void info(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *is) {
+static void info(moy_house_keys_t *k, moy_sb_t *o, const moy_house_is_t *is) {
     char mac[18] = "";
     if (strlen(is->mac) == 12u) {
         const char *m = is->mac;
@@ -291,7 +282,7 @@ static void info(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *
     end(k, o, at, T_INFO_IS);
 }
 
-static void list(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *is) {
+static void list(moy_house_keys_t *k, moy_sb_t *o, const moy_house_is_t *is) {
     size_t at, in;
     if (is->things & MOY_HOUSE_SPEAKER) {
         at = begin(o);
@@ -336,7 +327,7 @@ static void list(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *
     empty(k, o, T_LIST_DONE);
 }
 
-void moy_house_states(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *is) {
+void moy_house_states(moy_house_keys_t *k, moy_sb_t *o, const moy_house_is_t *is) {
     if (is->things & MOY_HOUSE_SPEAKER) {
         size_t at = begin(o);
         fixed(o, 1, KEY_SPEAKER);
@@ -355,11 +346,11 @@ void moy_house_states(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_i
     }
 }
 
-void moy_house_ping(moy_house_keys_t *k, moy_house_out_t *o) {
+void moy_house_ping(moy_house_keys_t *k, moy_sb_t *o) {
     empty(k, o, T_PING);
 }
 
-void moy_house_bye(moy_house_keys_t *k, moy_house_out_t *o) {
+void moy_house_bye(moy_house_keys_t *k, moy_sb_t *o) {
     empty(k, o, T_BYE);
 }
 
@@ -462,7 +453,7 @@ static int hundredths(const field_t *f) {
     return (int)(v * 100.0f + 0.5f);
 }
 
-int moy_house_answer(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *is, int type,
+int moy_house_answer(moy_house_keys_t *k, moy_sb_t *o, const moy_house_is_t *is, int type,
                      const uint8_t *m, size_t n, uint32_t *seen, char version[MOY_HOUSE_NAME]) {
     span_t s = { m, m + n };
     field_t f;

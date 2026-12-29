@@ -48,7 +48,7 @@ ENDS_MS = 5000                  # how long a service has to end
 OLDER = (1,)
 # What of a built-in's manifest a copy of it keeps (moy_carts.COPY_KEEPS and _kept).
 COPY_VENDOR = ("api", "permissions", "required", "handles", "receives", "achievements", "entries",
-               "animates", "front", "screen", "saver", "editor", "junior", "world", "pause")
+               "animates", "front", "screen", "saver", "editor", "junior", "world", "pause", "restart")
 NEW, DIFFERS, SAME = "new", "differs", "same"
 
 

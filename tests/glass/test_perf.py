@@ -522,6 +522,18 @@ def test_perf_drift_region_takes_every_block(end_probe):
 
 
 @needs("console")
+def test_perf_drift_net_pool_takes_every_block(board):
+    """The radio's, lwIP's and the connections' lasting PSRAM blocks lay in
+    the net's pool all session (native/moy_kernel/moy_netpool.h): a miss is one
+    the general heap took instead, where it parts the free run."""
+    pool = board.pyval("__import__('moy_kernel').netpool()", strict=True)
+    if pool is None:
+        pytest.skip("the board keeps no net's pool")
+    assert pool[1] == 0, "the net's pool refused %d blocks since the boot (its high water " \
+        "%d of %d bytes)" % (pool[1], pool[0], pool[2])
+
+
+@needs("console")
 def test_perf_drift_region_keeps_a_fifth_to_spare(end_probe):
     """The pool's high water since the boot, a fifth on top, is within its
     size (MOY_KPOOL_REGION), so a busier session than this one finds room. It

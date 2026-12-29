@@ -20,6 +20,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_sb.h"
+
 #define MOY_HOUSE_KEY 32
 #define MOY_HOUSE_HEAD 3u               // a frame's
 #define MOY_HOUSE_TAG 16u
@@ -49,11 +51,10 @@ int moy_house_unseal(moy_house_keys_t *k, uint8_t *body, size_t n, uint8_t **m, 
 
 // -- messages out --------------------------------------------------------------------
 
-typedef struct {
-    uint8_t *p;
-    size_t n, cap;
-    bool over;                          // it did not fit: nothing of it is sent
-} moy_house_out_t;
+// Into a FIXED moy_sb_t: one whose bytes did not fit is sent no part of.
+static inline bool moy_house_fits(const moy_sb_t *o) {
+    return o->n <= o->cap;
+}
 
 // What the console offers, and is.
 enum { MOY_HOUSE_SPEAKER = 1, MOY_HOUSE_SCREEN = 2, MOY_HOUSE_MESSAGE = 4 };
@@ -82,11 +83,11 @@ enum {
     MOY_HOUSE_SSTATES = 4,              // it wants the states from now on
     MOY_HOUSE_SBYE = 8,                 // it leaves
 };
-int moy_house_answer(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *is, int type,
+int moy_house_answer(moy_house_keys_t *k, moy_sb_t *o, const moy_house_is_t *is, int type,
                      const uint8_t *m, size_t n, uint32_t *seen, char version[MOY_HOUSE_NAME]);
-void moy_house_states(moy_house_keys_t *k, moy_house_out_t *o, const moy_house_is_t *is);
-void moy_house_ping(moy_house_keys_t *k, moy_house_out_t *o);
-void moy_house_bye(moy_house_keys_t *k, moy_house_out_t *o);
+void moy_house_states(moy_house_keys_t *k, moy_sb_t *o, const moy_house_is_t *is);
+void moy_house_ping(moy_house_keys_t *k, moy_sb_t *o);
+void moy_house_bye(moy_house_keys_t *k, moy_sb_t *o);
 
 // -- a wish --------------------------------------------------------------------------
 

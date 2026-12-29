@@ -225,3 +225,7 @@
 // The high water is taken less the 32 KB stdin ring the first push over the
 // cable makes and keeps (moy_kernel.h, THE CABLE'S RING).
 #define MOY_KPOOL_REGION                    (464u * 1024u)
+
+// THE NET'S POOL (native/moy_kernel/moy_netpool.h), PSRAM for the blocks the
+// radio, lwIP and the connections' tasks keep.
+#define MOY_NETPOOL_BYTES                   (48u * 1024u)

@@ -107,6 +107,7 @@ void moy_kstate_open(moy_kstate_t *st) {
         st->open_game_pid = 0;
         memset(st->backdrop, 0, sizeof(st->backdrop));
         st->opened = 0;
+        moy_kstate_service(st, 0, 0);
         return;
     }
     memset(st, 0, sizeof(*st));
@@ -132,6 +133,7 @@ void moy_kstate_intake(moy_kstate_t *st, moy_crash_rec_t *rec, uint32_t build) {
     }
     if (rec->build != build) {
         rec->alone = 0;
+        rec->young = 0;
         return;
     }
     if ((rec->role == MOY_ROLE_NONE || rec->role == MOY_ROLE_SERVICE || rec->alone)
@@ -188,6 +190,7 @@ void moy_crash_name(moy_crash_rec_t *r, const moy_kstate_t *st, int vm, uint32_t
     if (pid != 0 && pid != r->pid && name != NULL && name[0] != '\0') {
         r->role = MOY_ROLE_SERVICE;
         r->pid = pid;
+        r->young = pid == st->svc_pid && r->uptime_ms - st->svc_ms < MOY_CRASH_YOUNG_MS;
         moy_crash_strcpy(r->id, MOY_CRASH_ID_LEN, name);
     } else if (vm && r->role == MOY_ROLE_NONE && r->alone && st->backdrop[0] != '\0') {
         r->role = MOY_ROLE_WALLPAPER;
@@ -247,6 +250,11 @@ void moy_kstate_arm(moy_kstate_t *st, int role, const char *id) {
 
 void moy_kstate_arm_pid(moy_kstate_t *st, uint32_t pid) {
     st->open_game_pid = pid;
+}
+
+void moy_kstate_service(moy_kstate_t *st, uint32_t pid, uint32_t ms) {
+    st->svc_pid = pid;
+    st->svc_ms = ms;
 }
 
 MOY_CRASH_IRAM uint32_t moy_kstate_open_pid(const moy_kstate_t *st, int role) {

@@ -310,7 +310,7 @@ class NavServer:
         by = ws.procs.who(ws.procs.pid_of(g))[1]
         ws.notices.open_beside(c)
         if ws.procs.handheld() and by and by.get("type") == "app" and by.get("path") != c.get("path"):
-            ws.procs.back = by if ws.procs.front_runs(c) else None
+            ws.procs.back = by if (ws.cart or {}).get("path") == c.get("path") else None
         return True
 
     def open_app(self, g, app_id, cart=None):

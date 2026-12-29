@@ -230,10 +230,8 @@ def test_the_page_starts_no_service_of_an_app_its_board_runs():
 
 
 def test_the_restart_rule_is_the_console_s():
-    assert (zero_svc.RESTART_BACKOFF_MS, zero_svc.RESTART_HEAL_MS, zero_svc.RESTART_CAP,
-            zero_svc.RESTART_KEY, zero_svc.POLICIES) == (
-        S.MOY_RESTART_BACKOFF_MS, S.MOY_RESTART_HEAL_MS, S.RESTART_CAP, S.RESTART_KEY,
-        S.POLICIES)
+    assert (zero_svc.RESTART_WAITS_MS, zero_svc.RESTART_HEAL_MS, zero_svc.RESTART_KEY, zero_svc.POLICIES) == (
+        S.MOY_RESTART_WAITS_MS, S.MOY_RESTART_HEAL_MS, S.RESTART_KEY, S.POLICIES)
 
 
 def _crash(host, app_id="moymesh"):
@@ -247,7 +245,7 @@ def _crash(host, app_id="moymesh"):
     raise AssertionError("the service did not end")
 
 
-def test_an_unasked_end_restarts_by_its_policy_backs_off_and_gives_up(carts, monkeypatch):
+def test_an_unasked_end_restarts_by_its_policy_ever_more_seldom(carts, monkeypatch):
     _install(carts)
     host = zero_svc.Services(carts)
     now = [0]
@@ -258,19 +256,57 @@ def test_an_unasked_end_restarts_by_its_policy_backs_off_and_gives_up(carts, mon
     host.set_policy("moymesh", zero_svc.ALWAYS)
     assert host.policy("moymesh") == zero_svc.ALWAYS
     host.start_by_hand("moymesh")
-    for n in range(1, zero_svc.RESTART_CAP):
+    for wait in (1000, 60000, 300000, 1800000, 1800000):
         _crash(host)
         due = host.pending["moymesh"][0]
-        assert due == now[0] + (zero_svc.RESTART_BACKOFF_MS << (n - 1)), "the back-off doubles"
+        assert due == now[0] + wait
         host.turn()
         assert "moymesh" not in host.running, "it waits its back-off"
         now[0] = due
         host.turn()
         assert "moymesh" in host.running, "then it starts again"
     _crash(host)
-    assert host.pending == {}, "the cap's end leaves it down"
     assert host.start_by_hand("moymesh") is not None and host.down == {}, \
         "a start by hand forgets the ends in a row"
+
+
+def test_the_manifest_asks_and_the_person_decides(carts):
+    _install(carts)
+    host = zero_svc.Services(carts)
+    m = {"moybyte": {"restart": "on-crash"}}
+    assert host.policy("moymesh", m) == zero_svc.ON_CRASH
+    assert host.policy("moymesh", {"moybyte": {"restart": 1}}) == zero_svc.NEVER
+    host.set_policy("moymesh", zero_svc.NEVER)
+    assert host.policy("moymesh", m) == zero_svc.NEVER
+
+
+def test_what_waits_starts_as_it_is_then(carts, monkeypatch):
+    """The wait may be half an hour: a policy set to `never` ends it, and an app updated meanwhile
+    starts under the manifest it has now, never the permissions of the one before."""
+    _install(carts)
+    host = zero_svc.Services(carts)
+    now = [0]
+    monkeypatch.setattr(zero_svc, "_ticks", lambda: now[0])
+    host.set_policy("moymesh", zero_svc.ON_CRASH)
+    host.set_policy("moymesh", zero_svc.ALWAYS)
+    host.boot()
+    _crash(host)
+    host.set_policy("moymesh", zero_svc.NEVER)
+    assert host.pending == {}
+    host.set_policy("moymesh", zero_svc.ALWAYS)
+    host.start_by_hand("moymesh")
+    _crash(host)
+    folder = host.pending["moymesh"][1]
+    with open(folder + "/manifest.json") as f:
+        m = json.load(f)
+    m["moybyte"]["permissions"] = ["prefs"]
+    with open(folder + "/manifest.json", "w") as f:
+        json.dump(m, f)
+    got, start = [], host.start
+    monkeypatch.setattr(host, "start", lambda app_id, folder, m: got.append(m) or start(app_id, folder, m))
+    now[0] = 1000
+    host.turn()
+    assert [m["moybyte"]["permissions"] for m in got] == [["prefs"]]
 
 
 def test_an_asked_stop_does_not_restart(carts):

@@ -4,6 +4,7 @@
 
 #include "moy_cold.h"
 #include "moy_kmem.h"
+#include "moy_netpool.h"
 #include "moy_rxref.h"
 
 #include <string.h>
@@ -514,6 +515,9 @@ static void crypto_locks(void) {
 // first failed join they parted the internal heap's free run for good.
 static void radio_locks(void) {
     #if SOC_WIFI_SUPPORTED
+    #ifdef MOY_NETPOOL
+    moy_netpool_wifi();
+    #endif
     esp_wifi_bt_power_domain_on();
     esp_wifi_bt_power_domain_off();
     esp_phy_modem_init(PHY_MODEM_WIFI);
@@ -1083,6 +1087,9 @@ int moy_wifi_waits(void) {
 }
 
 void moy_wifi_frame(void) {
+    #ifdef MOY_NETPOOL
+    moy_netpool_frame();
+    #endif
     if (s_dial_owed) {
         moy_lease_lock();
         if (s_book != 0u && s_st.on && !s_join.want && !s_st.connected) {

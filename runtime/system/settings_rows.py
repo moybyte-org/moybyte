@@ -35,7 +35,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
-PLAY = ("steady", "crisp_pixels", "pad_top", "own_start", "show_fps")
+PLAY = ("steady", "crisp_pixels", "pad_top", "show_fps")
 FRONT = ("front_bar",)
 GENERAL = ("usb_pad", "boot_anim", "phone_keys", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")

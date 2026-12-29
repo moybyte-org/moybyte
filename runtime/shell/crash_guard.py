@@ -62,12 +62,15 @@ that would do it again at the next boot, with nobody there who opened
 anything. `Autorun` counts those from the kernel's record alone
 (native/moy_kernel/moy_crash.h, WHAT THE BOOT STARTS BY ITSELF): a crash in
 the boot's first minute, before anybody opened a cart or an app, is a strike
-against the service or the wallpaper it names, and the second turns it off
-where a person turns it on: a service's switch in Settings' Services, a
-wallpaper's strikes in its own ledger, which picking it in Appearance
-forgives. A notice says so (`Notices.left_off`). A minute of a boot that
-stands forgets the strike. The third such crash in a row, whatever it names,
-opens the recovery console (THE CRASH COUNT), so a wrong name costs one
+against the service or the wallpaper it names, and so is one in a service's
+own first minute, whenever the console started it and whoever had opened
+something (a crashed one is started again after a minute, and after more:
+scheduler.py's RESTART POLICIES); the second turns it off where a person
+turns it on: a service's switch in Settings' Services, a wallpaper's strikes
+in its own ledger, which picking it in Appearance forgives. A notice says so
+(`Notices.left_off`). A minute of a boot that stands forgets the strike, a
+service's once it stood one itself. The third such crash in a row, whatever
+it names, opens the recovery console (THE CRASH COUNT), so a wrong name costs one
 switch. A crash later than a minute into every boot is not counted here: there is
 time to turn the thing off. A healthy boot asks the kernel once, reads one
 row and writes nothing.
@@ -251,6 +254,12 @@ def opened():
     own doing (`Autorun`)."""
     if _native is not None and not _BY_ITSELF[0]:
         _native.opened()
+
+
+def service_starts(pid):
+    """Service `pid` starts now: a crash in its first minute is its own."""
+    if _native is not None:
+        _native.service(pid)
 
 
 def crash_available():
@@ -514,11 +523,13 @@ class Autorun:
             return False
         self._read = True
         rec = _native.fresh()
-        if (not rec or not rec["alone"] or not rec["id"]
-                or not 0 < rec["uptime_ms"] < self.WINDOW_MS):
+        if not rec or not rec["id"]:
             return False
         role = rec["role"]
-        if rec["id"] == str(self._store.get("front_app"))[:23]:
+        if not rec["alone"] or not 0 < rec["uptime_ms"] < self.WINDOW_MS:
+            if not rec["young"]:
+                return False
+        elif rec["id"] == str(self._store.get("front_app"))[:23]:
             # The front page, whichever way it ran (the ledger's app, a run of
             # the kernel's, the name `start_front` left), or the service of the
             # same app: the kernel names both by the app's id, and as the app
@@ -598,10 +609,19 @@ class Autorun:
         """Whether a strike waits for its minute (`heal`)."""
         return self._store.get(self.KEY) is not None
 
-    def heal(self):
-        """The boot stood its minute."""
-        if not self._struck:
+    def heal(self, young=()):
+        """The boot stood its minute, but for the services `young`, which
+        have theirs to stand. Whether one of them has a strike."""
+        if self._struck:
+            return False
+        names = [self._name("service", cid) for cid in young]
+        row = self._rows()
+        keep = {k: row[k] for k in row if k in names}
+        if not keep:
             self._store.delete(self.KEY)
+        elif keep != row:
+            self._store.set(self.KEY, keep)
+        return bool(keep)
 
     def forgive(self, cid):
         """The person picks `cid` for the front page again."""

@@ -150,16 +150,14 @@ def test_the_services_the_restart_ends_all_start_again():
     assert game_boot._resumes("not json") == ""
 
 
-def test_a_game_that_asks_gets_a_start_of_its_own_where_the_player_lets_it(monkeypatch):
-    ws, alone = types.SimpleNamespace(own_start=True), types.SimpleNamespace(netplay=None)
+def test_a_game_that_asks_gets_a_start_of_its_own(monkeypatch):
+    alone = types.SimpleNamespace(netplay=None)
     asks = {"start": "own"}
-    assert not game_boot.wanted(ws, asks, alone), "a console with no such start"
+    assert not game_boot.wanted(asks, alone), "a console with no such start"
     monkeypatch.setattr(game_boot, "moy_kernel", types.SimpleNamespace(game=print))
-    assert game_boot.wanted(ws, asks, alone)
-    assert not game_boot.wanted(ws, {}, alone)
-    assert not game_boot.wanted(ws, asks, types.SimpleNamespace(netplay=object()))
-    ws.own_start = False
-    assert not game_boot.wanted(ws, asks, alone)
+    assert game_boot.wanted(asks, alone)
+    assert not game_boot.wanted({}, alone)
+    assert not game_boot.wanted(asks, types.SimpleNamespace(netplay=object()))
 
 
 def test_the_module_s_field_reaches_its_run(tmp_path):
@@ -293,7 +291,6 @@ class Asked:
     """A console's half `asks_first` reads: what it says and what it opens."""
 
     def __init__(self, told=False, left=(), held=()):
-        self.own_start = True
         self.netplay = None
         self.left = list(left)
         self.system = {"own_start_told": told}
@@ -322,7 +319,7 @@ def test_the_first_start_says_what_it_does_and_open_opens_it(able):
     ws, cart, opened = Asked(), cart_of(), []
     assert game_boot.asks_first(ws, cart, opened.append, cart)
     title, lines, then = ws.said[0]
-    assert title == "Start Zmaj?" and [t for t, _tone in lines] == list(game_boot.ABOUT) + [game_boot.SWITCH]
+    assert title == "Start Zmaj?" and [t for t, _tone in lines] == list(game_boot.ABOUT)
     assert opened == []
     then()
     assert opened == [cart] and not game_boot.asks_first(ws, cart, opened.append, cart)
@@ -351,7 +348,7 @@ def test_a_service_that_tells_news_is_said_to_be_deaf_meanwhile(able, monkeypatc
     assert opened and not game_boot.asks_first(ws, cart_of(), print), "said once a console"
     ws = Asked(held=("Harpoon",))
     assert game_boot.asks_first(ws, cart_of(), print)
-    assert [t for t, _tone in ws.said[0][1]] == [*game_boot.ABOUT, game_boot.PAUSED % "Harpoon", game_boot.DEAF, game_boot.SWITCH]
+    assert [t for t, _tone in ws.said[0][1]] == [*game_boot.ABOUT, game_boot.PAUSED % "Harpoon", game_boot.DEAF]
 
 
 def test_what_cannot_be_saved_keeps_the_game_from_starting(able):
@@ -364,8 +361,6 @@ def test_what_cannot_be_saved_keeps_the_game_from_starting(able):
 def test_a_cart_with_no_start_of_its_own_is_asked_nothing(able):
     ws = Asked()
     assert not game_boot.asks_first(ws, {"path": "/carts/x"}, print)
-    ws.own_start = False
-    assert not game_boot.asks_first(ws, cart_of(), print)
     assert ws.said == []
 
 

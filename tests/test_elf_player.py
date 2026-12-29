@@ -218,10 +218,32 @@ def _aside(ws, tmp_path, titles, monkeypatch):
                         lambda cart=None: (1024, 1024) if ws.procs.list else (much, much))
 
 
-def test_an_app_put_aside_gives_a_game_its_memory(ws, tmp_path, monkeypatch):
+class _Tight:
+    """Runtime `rt`, whose load, the check behind it, finds no memory while
+    anything is put aside."""
+
+    def __init__(self, ws, rt):
+        self.ws, self.rt = ws, rt
+
+    def __getattr__(self, name):
+        return getattr(self.rt, name)
+
+    def __call__(self, *a, **k):
+        if self.ws.procs.list:
+            raise RuntimeError("out of memory")
+        return self.rt(*a, **k)
+
+
+@pytest.mark.parametrize("found", ["check", "load"])
+def test_an_app_put_aside_gives_a_game_its_memory(ws, tmp_path, monkeypatch, found):
     """A game that finds no room beside an app nobody sees (Moy Home, a game
-    opened from it) starts once the app has ended, with nothing asked."""
+    opened from it) starts once the app has ended, with nothing asked,
+    whether the check before its load found that or the load itself."""
     _aside(ws, tmp_path, [("Room", "app")], monkeypatch)
+    if found == "load":
+        rt = ws.runtimes["elf"]
+        monkeypatch.setattr(rt, "memory", lambda cart=None: (32 << 20, 32 << 20))
+        monkeypatch.setitem(ws.runtimes, "elf", _Tight(ws, rt))
     room = ws.procs.list[0].player
     ws.home.launch_named("Game Native")
     _frames(ws, 3)
@@ -770,6 +792,31 @@ def test_a_native_game_s_frame_allocates_nothing(tmp_path):
     done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "ALLOC 0\n" in done.stdout, done.stdout
+
+
+NO_START_SCRIPT = PLAYER_SCRIPT + r'''
+import game_boot
+ran = []
+Engine.game = lambda self, *args: ran.append(args[0])
+game_boot.able = lambda: True
+game_boot.start = lambda *args: "its launch file: no room"
+Player.pace = type("Pace", (), {"resume_text": lambda self, cart: ""})()
+g = elf_run.ElfGame(Runtime(), WS(), {"id": "elf.game", "start": "own"}, None)
+g.update(1 / 30)
+g.draw()
+print("RAN", ran, g._e.n > 0)
+'''
+
+
+def test_a_game_whose_own_start_cannot_be_made_plays_beside_the_console(tmp_path):
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(why="the native game's run")
+    script = tmp_path / "no_start.py"
+    script.write_text(NO_START_SCRIPT.replace("@TREE@", repr(runtime_tree())))
+    done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "PLAY boot: it plays beside the console: its launch file: no room\n" in done.stdout
+    assert "RAN ['main.host.elf'] True\n" in done.stdout, done.stdout
 
 
 CLOCK_SCRIPT = PLAYER_SCRIPT + r'''

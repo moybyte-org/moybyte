@@ -7,12 +7,15 @@
 
 #include "esp_cache.h"
 #include "esp_heap_caps.h"
+#include "esp_heap_caps_init.h"
 #include "esp_timer.h"
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
+#include "heap_memory_layout.h"
 #include "moy_kernel.h"
 #include "moy_kmem_late.h"
 #include "moy_mem.h"
+#include "moy_netpool.h"
 
 #ifdef MOY_HAS_PSRAM
 #define PSRAM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
@@ -503,3 +506,46 @@ uint32_t moy_kmem_sram_hold(uint32_t n) {
     }
     return held;
 }
+
+#ifdef MOY_NETPOOL
+// THE NET'S POOL (moy_netpool.h).
+static uint32_t s_net_misses;
+static size_t s_net_high;
+
+static size_t net_used(void) {
+    size_t used = heap_caps_get_total_size(MOY_NETPOOL_CAP) - heap_caps_get_free_size(MOY_NETPOOL_CAP);
+    if (used > s_net_high) {
+        s_net_high = used;
+    }
+    return used;
+}
+
+void moy_netpool_reserve(void) {
+    if (heap_caps_get_total_size(MOY_NETPOOL_CAP) != 0u) {
+        return;
+    }
+    uint8_t *p = moy_kalloc(MOY_NETPOOL_BYTES, MOY_LIFE_BOARD, MOY_KMEM_PSRAM);
+    const uint32_t caps[SOC_MEMORY_TYPE_NO_PRIOS] = { MOY_NETPOOL_CAP };
+    if (p != NULL
+        && heap_caps_add_region_with_caps(caps, (intptr_t)p, (intptr_t)p + MOY_NETPOOL_BYTES) != ESP_OK) {
+        moy_kfree(p);
+    }
+}
+
+void *moy_netpool_take(size_t n, bool zero) {
+    void *p = zero ? heap_caps_calloc(1, n, MOY_NETPOOL_CAP) : heap_caps_malloc(n, MOY_NETPOOL_CAP);
+    if (p == NULL) {
+        s_net_misses++;
+    }
+    (void)net_used();
+    return p;
+}
+
+bool moy_netpool_stats(size_t *size, size_t *used, size_t *high, uint32_t *misses) {
+    *size = heap_caps_get_total_size(MOY_NETPOOL_CAP);
+    *used = net_used();
+    *high = s_net_high;
+    *misses = s_net_misses;
+    return *size != 0u;
+}
+#endif
