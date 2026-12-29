@@ -247,16 +247,16 @@ def test_a_random_walk_agrees_with_the_python_twin(name):
     apps = pair(lambda m: m.AppRegistry())
     back = pair(lambda m: m.BackStack())
     returns = (ref.Returns(apps[0]), nat.Returns(apps[1]))
-    saved = ([], [])                # what each save hook was handed, in order
+    saved = ([], [])                # the rows at each write, in order
     landing = [True]                # whether a write lands: the hooks' answer
 
-    def hook(log):
-        def save(text):
-            log.append(json.loads(text))
+    def hook(i):
+        def save():
+            saved[i].append(json.loads(sets[i].dump()))
             return landing[0]
         return save
 
-    sets = (ref.Settings(hook(saved[0])), nat.Settings(hook(saved[1])))
+    sets = (ref.Settings(hook(0)), nat.Settings(hook(1)))
     seen = [0, -1, 1 << 40, None, "7", 2.0, 1 << 30, (1 << 30) - 1]
 
     def both(objs, op, *args):

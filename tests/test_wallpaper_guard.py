@@ -114,7 +114,7 @@ def _cart(ws, slug):
 
 def _store(saves=None):
     """A settings store whose writes land, each counted in `saves`."""
-    return Settings(lambda text: saves.append(1) if saves is not None else None)
+    return Settings(lambda: saves.append(1) if saves is not None else None)
 
 
 def test_a_healed_proof_lets_the_next_arm_write_nothing():

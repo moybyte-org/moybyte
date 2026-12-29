@@ -113,8 +113,8 @@ _SIGS = (
     ("moy_prefs_merge", [_P, _P, _SIZE, _P, _SIZE], c.c_int),
 )
 
-# moy_settings_save_fn: (ctx, text, len) -> nonzero when it landed.
-SAVE_FN = c.CFUNCTYPE(c.c_int, _P, _P, _SIZE)
+# moy_settings_save_fn: (ctx) -> nonzero when it landed.
+SAVE_FN = c.CFUNCTYPE(c.c_int, _P)
 # moy_prefs_save_fn: (ctx, ns, n, rows) -> nonzero when it landed.
 PREFS_SAVE_FN = c.CFUNCTYPE(c.c_int, _P, _P, _SIZE, _P)
 
@@ -425,14 +425,12 @@ def binding(sanitize=False):
 
         def _saver(self):
             # The rows' saver (moy_settings_saver): the hook behind a thunk,
-            # called with the dump as a read-only memoryview, as the native
-            # binding calls it, and holding what the hook raises for flush()
-            # to raise.
-            def thunk(_ctx, text, n):
+            # which holds what the hook raises for flush() to raise.
+            def thunk(_ctx):
                 if self._save is None:
                     return 0
                 try:
-                    return int(self._save(memoryview(c.string_at(text, n))) is not False)
+                    return int(self._save() is not False)
                 except BaseException as exc:    # noqa: BLE001 -- raised by flush()
                     self._exc = exc
                     return 0

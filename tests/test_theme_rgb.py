@@ -311,7 +311,7 @@ def test_a_run_grant_is_answered_the_nearest_index():
     sp, m = moy_spine_binding.binding(), moy_app_binding.binding()
     if sp is None or m is None:
         pytest.skip("no C compiler: no host moy_app")
-    app = m.App(sp.Settings([].append))
+    app = m.App(sp.Settings(lambda: True))
     app.theme_write("moy", "light", {"panel": 70, "surface_light": True},
                     {"panel": 7, "surface_light": True})
     shipped = app.grant("calc", ("theme",))

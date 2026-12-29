@@ -57,7 +57,7 @@ def show(x):
 
 def run(round_no):
     saves = []
-    store = sp.Settings(lambda text: saves.append(text) or True)
+    store = sp.Settings(lambda: saves.append(1) or True)
     slot = SLOTS[round_no % len(SLOTS)]
     if slot is not None:
         store.set_text(KEY, slot)

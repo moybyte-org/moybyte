@@ -1126,7 +1126,7 @@ for i in range(st.DEPTH - st.depth()):
 say("deep", st.depth(), tried(st.goto, "more"), st.goto("desk"), st.depth())
 
 written = []
-s = sp.Settings(lambda text: written.append(str(text, "utf-8")))
+s = sp.Settings(lambda: written.append(s.dump()))
 say("load", s.load('{"theme": "outline", "fs": 2, "favorites": ["/a.moy"]}'),
     sorted(s.keys()), s.dirty())
 s.set("fs", 3)
@@ -1145,7 +1145,7 @@ r.delete("a")
 r.set("a", None)
 say("dump", r.dump(), r.dirty(), r.flush())
 lands = []
-w = sp.Settings(lambda text: lands.append(str(text, "utf-8")) or len(lands) > 1)
+w = sp.Settings(lambda: lands.append(w.dump()) or len(lands) > 1)
 w.set("a", 1)
 say("failed", w.dirty(), len(lands), w.flush(), w.dirty(), len(lands), w.flush())
 w.set("b", 2, False)
@@ -1156,7 +1156,7 @@ say("refused", tried(s.set_text, "fs", "nope"), tried(s.set_text, "fs", 3),
     tried(s.set, "", 1), tried(s.text, 4))
 
 saves = []
-store = sp.Settings(lambda text: saves.append(1))
+store = sp.Settings(lambda: saves.append(1))
 g = CrashGuard(store)
 say("arm", g.arm("files"), g.strikes("files"), g.last_open(), len(saves))
 g.frame()
