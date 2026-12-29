@@ -145,7 +145,7 @@ def picked(sizes, w, h):
     else the smallest that covers it (shrunk once and kept), else one whose
     every pixel is a whole square of it, else the largest that lies or stands
     as the screen does."""
-    best = None
+    best = top = None
     for s in sizes:
         if s[0] == w and s[1] == h:
             return s
