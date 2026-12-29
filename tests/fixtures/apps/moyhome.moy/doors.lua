@@ -113,15 +113,16 @@ function Guards(o)
         it.name = it.name or was and was.name or it.id
         at[it.id] = it
         o.told(it.id)
-        if Q and Q.id == it.id and (not it.there or it.is ~= Q.was) then
-            over(it.there and "It moved meanwhile. " .. name(it.id) .. ": " .. G.word(it.id) or name(it.id) .. " isn't there now")
-        end
         if sent and sent.id == it.id and it.there and it.is ~= sent.was and not MOVES[it.is] then
             local back = it.is == sent.from
             sent = nil
             o.said(it.is == "jammed" and name(it.id) .. " is jammed" or back and "It went back. " .. name(it.id) .. ": " .. G.word(it.id) or "")
         elseif sent and sent.id == it.id and MOVES[it.is] then
             sent.was = ""                   -- on its way: where it stops is news, the old place too
+        end
+        -- Last: the line of a question that ends stands over the last command's.
+        if Q and Q.id == it.id and (not it.there or it.is ~= Q.was) then
+            over(it.there and "It moved meanwhile. " .. name(it.id) .. ": " .. G.word(it.id) or name(it.id) .. " isn't there now")
         end
     end
     function G.tick(ms)
