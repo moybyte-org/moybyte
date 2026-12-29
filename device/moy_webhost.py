@@ -236,7 +236,7 @@ class StoreSystem:
         import moy_spine
         root = self.carts_root
         rows = moy_spine.Settings(
-            lambda: moy_docs.save_system_file(rows.file_view(), root) or True)
+            lambda: moy_docs.save_system_rows(rows, root) or True)
         rows.adopt(moy_docs.load_system(root))
         return rows
 

@@ -19,6 +19,7 @@ import ast
 import json
 import os
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -443,3 +444,25 @@ def test_the_export_and_the_stamp_run_on_the_boards_vm(trial):
         "archive /files/Backups/moybyte-backup.zip 19", "dropped True",
         "rows ['theme', 'volume']", "again False"]
     assert not os.path.exists(trial + "/system/ssh_host_key")
+
+
+def test_the_door_s_export_and_steps_see_a_cart_a_cut_left_aside(trial):
+    """An update that lands on a store whose last install the power cut: the
+    cart waits in install/ for its place, and is in it before the door."""
+    import zipfile
+    from runtime import moy_catalogue
+    from runtime.boot_carts import BootCarts
+
+    class Boot(BootCarts):
+        def say(self, text):
+            print(text)
+
+    root = trial + "/carts"
+    base = Path(trial)
+    d = base / "install" / "kid.maze.moy.old"
+    d.mkdir(parents=True)
+    d.joinpath("manifest.json").write_text('{"title": "Maze", "id": "kid.maze", "main": "main.py"}')
+    d.joinpath("main.py").write_text("x = 1\n")
+    Boot()._try_store(moy_catalogue, [], root, None, "flash")
+    zips = list(base.rglob("*.zip"))
+    assert len(zips) == 1 and any("kid.maze.moy/main.py" in n for n in zipfile.ZipFile(zips[0]).namelist())
