@@ -968,3 +968,12 @@ end)
 '''
     for ws, drv, seen, drawn in _pressed(tmp_path, right, more):
         assert all(f == seen[-1] for f in seen)
+
+
+def test_a_finger_that_is_up_frames_nothing(tmp_path):
+    """Its pointer lingers where it let go: a row of the page that landed there had a mouse's frame."""
+    right = '''  ui.scroll("all", function()
+    for i = 1, 40 do ui.button("pick", { arg = i }) end
+  end)'''
+    for ws, drv, seen, drawn in _pressed(tmp_path, right):
+        assert all(f == seen[-1] for f in seen)
