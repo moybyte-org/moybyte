@@ -121,8 +121,9 @@ void mua_pan_land(moy_ui_ctx_t *c) {
 
 int mua_pan_late(moy_ui_ctx_t *c, int p, int *x, int *y) {
     moy_ui_pan_t *n = &c->pan;
-    int edge = (p & MOY_UI_P_LIVE) && (p & MOY_UI_P_EDGE);
-    if (n->state >= MOY_UI_PAN_GLIDE || n->done) {
+    int edge = (p & MOY_UI_P_LIVE) && (p & MOY_UI_P_EDGE), other = n->peeked;
+    n->peeked = (uint8_t)moy_ui_api_peek(c);
+    if (n->state >= MOY_UI_PAN_GLIDE || n->done || other) {     // (the stops are another page's)
         if (edge) {
             n->late = n->state == MOY_UI_PAN_GLIDE ? 2 : 1;
             n->lx = (int16_t)*x;
