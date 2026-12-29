@@ -82,15 +82,18 @@ RADIO_ENDS_S = 25.0         # the fetch worker's MOY_FETCH_IDLE_MS (moy_fetch.h)
 def radio_memory_back(board):
     """Seconds until the station's driver, whose task the `sram` line names,
     has given its internal memory back. Nothing here asks for the station's
-    state, which ends a driver too."""
+    state, which ends a driver too. Two lines in a row without it: the task
+    list is read while the other core runs, and a task that core moves from
+    one queue to another meanwhile is missing from it."""
     t0 = time.monotonic()
-    while True:
+    missing = 0
+    while missing < 2:
         line = board.cmd("sram", wait_for="SRAM", timeout=20)
         assert line is not None and "tasks=" in line, line
-        if ",wifi:" not in "," + line.partition("tasks=")[2]:
-            return time.monotonic() - t0
-        assert time.monotonic() - t0 < RADIO_ENDS_S, "the station's driver stayed: %s" % line
+        missing = 0 if ",wifi:" in "," + line.partition("tasks=")[2] else missing + 1
+        assert missing or time.monotonic() - t0 < RADIO_ENDS_S, "the station's driver stayed: %s" % line
         board.drain(0.5)
+    return time.monotonic() - t0
 
 
 def _ble_up_and_working(board, ble, timeout=15.0):
