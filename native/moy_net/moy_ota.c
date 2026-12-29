@@ -753,6 +753,7 @@ typedef struct {
     char named[8];                  // ":port" where it is not the scheme's own, else ""
 } client_t;
 
+#define VM_SLOTS (MOY_HTTPC_SLOTS - 3)  // the first; the worker's, the media service's two
 static client_t *s_cl;                  // MOY_HTTPC_SLOTS of them, kernel memory
 
 // -- THE POOL (moy_ota.h) --
@@ -1186,9 +1187,8 @@ static int client_take(uint32_t flags, int *at) {
     if (moy_httpc_init() != 0) {
         return -ENOMEM_;
     }
-    int i = (flags & MOY_HTTPC_MEDIA) ? MOY_HTTPC_SLOTS - 1
-            : (flags & MOY_HTTPC_WORKER) ? MOY_HTTPC_SLOTS - 2 : 0;
-    int end = i + ((flags & (MOY_HTTPC_MEDIA | MOY_HTTPC_WORKER)) ? 1 : MOY_HTTPC_SLOTS - 2);
+    int i = (flags & MOY_HTTPC_MEDIA) ? VM_SLOTS + 1 : (flags & MOY_HTTPC_WORKER) ? VM_SLOTS : 0;
+    int end = (flags & MOY_HTTPC_MEDIA) ? MOY_HTTPC_SLOTS : (flags & MOY_HTTPC_WORKER) ? VM_SLOTS + 1 : VM_SLOTS;
     char *head = moy_net_alloc(MOY_HTTPC_HEAD_FIRST);
     if (head == NULL) {
         return -ENOMEM_;
@@ -2455,7 +2455,7 @@ void moy_net_vm_stop(void) {
     }
     // The VM's clients only: the worker's and the media service's are their
     // tasks', which run on through the stop and close their own.
-    for (int i = 0; s_cl != NULL && i < MOY_HTTPC_SLOTS - 2; i++) {
+    for (int i = 0; s_cl != NULL && i < VM_SLOTS; i++) {
         if (s_cl[i].open) {
             client_drop(&s_cl[i]);
         }

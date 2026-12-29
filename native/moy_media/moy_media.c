@@ -47,6 +47,7 @@
 
 #if MOY_MEDIA_CLIENT
 #include "moy_net.h"
+#include "moy_fetch.h"
 #include "moy_ota.h"
 #endif
 #if MOY_MEDIA_MIX
@@ -63,6 +64,11 @@
 #include <pthread.h>
 #endif
 
+// A station's link, where the image has one (moy_wifi.c).
+#if MOY_MEDIA_CLIENT
+extern __attribute__((weak)) int moy_wifi_link(void);
+#endif
+
 #define ONE 65536u
 #define IN_MASK (MOY_MEDIA_IN_BYTES - 1u)
 #define OUT_MASK (MOY_MEDIA_PCM_FRAMES - 1u)
@@ -75,6 +81,15 @@
 
 _Static_assert((MOY_MEDIA_IN_BYTES & IN_MASK) == 0, "the stream buffer is a power of two");
 _Static_assert((MOY_MEDIA_PCM_FRAMES & OUT_MASK) == 0, "the decoded ring is a power of two");
+
+typedef struct {                    // an announcement's URL (THE LOADER)
+    int state;                      // LOAD_*
+    volatile int unwanted;          // dropped: its waits end
+    int h, err, level;
+    uint32_t clen, n;
+    char url[MOY_MEDIA_SRC_MAX];
+    uint8_t buf[MOY_MEDIA_WIN_MIN];
+} load_t;
 
 // A file's own count (moy_media.h, A FILE'S LENGTH): the first frame's rate,
 // samples and bytes a second, and what its Xing, Info or VBRI header says of
@@ -138,6 +153,9 @@ typedef struct {
     char title[MOY_MEDIA_TEXT_MAX], station[MOY_MEDIA_TEXT_MAX];
     uint32_t text_gen;
     int list_played;                // an entry of this list decoded a frame
+    load_t *load, *ready;           // an announcement's URL on its way, and come (THE LOADER)
+    uint32_t load_ms;
+    int say_err;                    // how the last announcement ended
     // AN ANNOUNCEMENT (moy_media.h): `entry` SAY names it, `back` what it interrupts
     char say[MOY_MEDIA_SRC_MAX];
     volatile int say_level;
@@ -859,6 +877,89 @@ int moy_media_go(int i) {
 
 static uint32_t url_len(const media_t *m);
 
+// THE LOADER. An announcement's URL is opened, and its first MOY_MEDIA_WIN_MIN
+// bytes read, on the fetch worker's task (moy_fetch_job; a thread of its own
+// on the host) while the list plays on; the run turns to it once they are
+// here. Dropped while the worker has it, its waits end (moy_conn_until, but a
+// name's lookup) and it is the worker's to free.
+enum { LOAD_WAIT, LOAD_RUN, LOAD_DONE, LOAD_DROPPED };
+
+static void load_free(load_t *l) {
+#if MOY_MEDIA_CLIENT
+    if (l != NULL && l->h > 0) {
+        moy_httpc_close(l->h);
+    }
+#endif
+    block_free(l);
+}
+
+static void load_drop(load_t *l) {
+    if (l == NULL) {
+        return;
+    }
+    l->unwanted = 1;                    // before the exchange: after it the worker may free it
+    if (__atomic_exchange_n(&l->state, LOAD_DROPPED, __ATOMIC_ACQ_REL) != LOAD_RUN) {
+        load_free(l);
+    }
+}
+
+#if MOY_MEDIA_CLIENT
+static int load_open(load_t *l) {
+    int status = 0;
+    int h = moy_httpc_init() != 0 ? -MOY_MEDIA_ENOMEM
+            : moy_httpc_open_from(l->url, MOY_MEDIA_AGENT, MOY_HTTPC_MEDIA, 0, &status, &l->clen);
+    if (h < 0) {
+        return -h;
+    }
+    l->h = h;
+    if (status != 200) {
+        return MOY_MEDIA_EIO;
+    }
+    char ctype[64] = "";
+    moy_httpc_header(h, "content-type", ctype, sizeof(ctype));
+    if (moy_media_list_kind(ctype, NULL, NULL, 0) != 0) {
+        return MOY_MEDIA_EINVAL;
+    }
+    int k = 1;
+    while (k != 0 && l->n < sizeof(l->buf)) {
+        k = moy_httpc_read_wait(h, l->buf + l->n, sizeof(l->buf) - l->n, MOY_MEDIA_WAIT_MS);
+        if (l->unwanted || (k < 0 && k != -MOY_HTTPC_EAGAIN)) {
+            return k < 0 ? -k : MOY_MEDIA_EIO;
+        }
+        l->n += k > 0 ? (uint32_t)k : 0;
+        k = k < 0 ? 1 : k;
+    }
+    return l->n > 0 ? 0 : MOY_MEDIA_EIO;
+}
+
+static void load_run(void *arg) {
+    load_t *l = arg;
+    moy_conn_until(&l->unwanted);
+    l->err = l->unwanted ? MOY_MEDIA_ETIMEDOUT : load_open(l);
+    moy_conn_until(NULL);
+    if (__atomic_exchange_n(&l->state, LOAD_DONE, __ATOMIC_ACQ_REL) == LOAD_DROPPED) {
+        load_free(l);
+    }
+}
+
+#ifdef MOY_ON_BOARD
+static int load_start(load_t *l) {
+    return moy_fetch_job(load_run, l);
+}
+#else
+static void *load_thread(void *arg) {
+    load_run(arg);
+    return NULL;
+}
+
+static int load_start(load_t *l) {
+    pthread_t t;
+    int rc = pthread_create(&t, NULL, load_thread, l);
+    return rc != 0 ? rc : pthread_detach(t);
+}
+#endif
+#endif
+
 // Where the list goes on after an announcement: the entry it is on, from what
 // has been heard of it. A stream with no length goes on live, one no frame of
 // which was decoded from its start. Under the lock.
@@ -901,6 +1002,23 @@ static void place_locked(media_t *m) {
     b->x_seen = m->x_seen;
 }
 
+// `src` is the run's next entry, the list's place kept (one over another keeps
+// the first's). Under the lock.
+static void say_locked(media_t *m, const char *src, int level, const moy_media_status_t *st) {
+    if (m->entry != SAY) {
+        place_locked(m);
+        m->back.at_ms = st->at_ms;
+        m->back.len_ms = st->len_ms;
+    }
+    copy_text(src, m->say, sizeof(m->say));
+    m->say_level = level;
+    m->entry = SAY;
+    m->gen++;
+    m->soft = 0;
+    m->seek_req = NO_SEEK;
+    m->muted = 0;
+}
+
 int moy_media_announce(const char *src, int level) {
     media_t *m = s_m;
     if (m == NULL) {
@@ -914,27 +1032,94 @@ int moy_media_announce(const char *src, int level) {
     if (e != 0) {
         return -e;
     }
+    level = level < 0 ? 0 : level > 100 ? 100 : level;
+    load_t *l = NULL;
+    if (MOY_MEDIA_CLIENT && is_url(src)) {
+        l = block_alloc(sizeof(*l));
+        if (l == NULL) {
+            return -MOY_MEDIA_ENOMEM;
+        }
+        copy_text(src, l->url, sizeof(l->url));
+        l->level = level;
+    }
     moy_media_status_t st;
     moy_media_status(&st);
     LOCK(m);
-    if (m->entry != SAY) {              // one over another keeps the list's place
-        place_locked(m);
-        m->back.at_ms = st.at_ms;
-        m->back.len_ms = st.len_ms;
+    load_t *was = m->load;
+    m->load = l;
+#if MOY_MEDIA_CLIENT
+    m->load_ms = moy_net_ms();
+#endif
+    m->say_err = 0;
+    if (l == NULL) {
+        say_locked(m, src, level, &st);
+    } else if (m->stop) {               // the list was let go: the run is its alone
+        m->entry = -1;
+        m->gen++;
+        m->soft = 0;
     }
-    copy_text(src, m->say, sizeof(m->say));
-    m->say_level = level < 0 ? 0 : level > 100 ? 100 : level;
-    m->entry = SAY;
-    m->gen++;
-    m->soft = 0;
-    m->seek_req = NO_SEEK;
     m->stop = 0;
     m->idle = 0;
-    m->muted = 0;
     UNLOCK(m);
+    load_drop(was);
     WAKE(m);
     return 0;
 }
+
+#if MOY_MEDIA_CLIENT
+// An announcement that never sounded: its error is the run's too where
+// nothing else plays. Under the lock.
+static void say_failed(media_t *m, int err) {
+    m->say_err = err;
+    if (m->state == MOY_MEDIA_IDLE) {
+        m->state = MOY_MEDIA_FAILED;
+        m->err = err;
+    }
+}
+
+// One look at THE LOADER: 1 when the announcement is ready, and is the run's
+// next entry.
+static int load_step(media_t *m) {
+    int up = moy_net_open(), err = 0, start = 0, go = 0;
+    moy_media_status_t st;
+    moy_media_status(&st);
+    LOCK(m);                            // out of m->load, `l` is another's to free
+    load_t *l = m->load;
+    int state = l != NULL && !m->stop ? LOAD(&l->state) : LOAD_DROPPED;
+    uint32_t waited = moy_net_ms() - m->load_ms;
+    if (state == LOAD_DROPPED) {
+        l = NULL;
+    } else if (state == LOAD_DONE) {
+        err = l->err;
+        go = err == 0;
+    } else if (waited >= MOY_MEDIA_SAY_MS) {
+        err = up ? MOY_MEDIA_ETIMEDOUT : MOY_MEDIA_ENET;
+    } else if (state == LOAD_WAIT && up) {
+        STORE(&l->state, LOAD_RUN);     // from here on a drop leaves it to the worker
+        start = 1;
+    } else if (state == LOAD_WAIT && waited >= MOY_MEDIA_JOIN_MS && moy_wifi_link != NULL
+               && moy_wifi_link() <= MOY_WIFI_IDLE) {
+        err = MOY_MEDIA_ENET;           // no network it knows is here to join
+    }
+    if (go) {
+        m->load = NULL;
+        say_locked(m, l->url, l->level, &st);
+        m->ready = l;
+    } else if (err != 0) {
+        m->load = NULL;
+        say_failed(m, err);
+    }
+    UNLOCK(m);
+    if (start) {
+        if (load_start(l) != 0 && __atomic_exchange_n(&l->state, LOAD_WAIT, __ATOMIC_ACQ_REL) == LOAD_DROPPED) {
+            load_free(l);               // another replaced it meanwhile
+        }
+    } else if (err != 0) {
+        load_drop(l);
+    }
+    return go;
+}
+#endif
 
 int moy_media_stop(void) {
     media_t *m = s_m;
@@ -1387,8 +1572,10 @@ int moy_media_status(moy_media_status_t *st) {
     st->sram = m->sram;
     st->dec_us = LOAD(&m->dec_us);
     st->tries = m->tries;
-    st->saying = m->entry == SAY || m->cur == SAY || LOAD(&m->say_on) == SAY_TAIL;
-    if (st->saying) {                   // the list as it stands while it waits
+    int on = m->entry == SAY || m->cur == SAY || LOAD(&m->say_on) == SAY_TAIL;
+    st->saying = on || m->load != NULL;
+    st->say_err = m->say_err;
+    if (on) {                           // the list as it stands while it waits
         st->entry = m->back.entry;
         st->state = m->back.entry >= 0 ? m->back.state : m->state;
     }
@@ -1418,7 +1605,7 @@ int moy_media_status(moy_media_status_t *st) {
             }
         }
     }
-    if (st->saying) {
+    if (on) {
         st->at_ms = m->back.at_ms;
         st->len_ms = m->back.len_ms;
     }
@@ -1614,6 +1801,9 @@ static void advance(media_t *m, int err) {
         m->lost = 1;
         err = err != 0 ? err : MOY_MEDIA_ECONNRESET;
     }
+    if (m->cur == SAY) {
+        m->say_err = err;
+    }
     m->err = m->cur == SAY && m->back.entry >= 0 ? 0 : err;     // the list's, not its
     m->reopen = again;
     LOCK(m);
@@ -1728,6 +1918,19 @@ static void begin(media_t *m) {
     if (e == SAY) {
         STORE(&m->say_on, SAY_ON);      // after the flush: nothing of the list at its level
     }
+    load_t *l = m->ready;
+    m->ready = NULL;
+#if MOY_MEDIA_CLIENT
+    if (l != NULL && e == SAY && strcmp(l->url, src) == 0) {     // no file announced since
+        m->h = l->h;
+        l->h = 0;
+        m->clen = l->clen;
+        m->live = l->clen == 0;
+        demux(m, l->buf, l->n, NULL, 0);
+        m->state = MOY_MEDIA_PLAYING;
+    }
+#endif
+    load_free(l);
 }
 
 #if MOY_MEDIA_CLIENT
@@ -1823,10 +2026,6 @@ static int open_url(media_t *m) {
     const char *path = strstr(m->url, "://");
     path = path != NULL ? strchr(path + 3, '/') : NULL;
     if (moy_media_list_kind(ctype, path, NULL, 0) != 0) {
-        if (m->cur == SAY) {
-            advance(m, MOY_MEDIA_EINVAL);
-            return 1;
-        }
         take_list(m);
         return 1;
     }
@@ -2100,6 +2299,11 @@ static int decode_one(media_t *m) {
 static int step(media_t *m) {
     LOCK(m);
     int stop = m->stop, moved = m->gen != m->seen;
+    load_t *over_ = NULL;
+    if (stop) {
+        over_ = m->load;
+        m->load = NULL;
+    }
     if (!stop && (m->kind == MOY_MEDIA_FILE || !MOY_MEDIA_CLIENT)) {
         m->eof = m->fed_end;
         if (m->fed_end) {
@@ -2107,6 +2311,7 @@ static int step(media_t *m) {
         }
     }
     UNLOCK(m);
+    load_drop(over_);
     if (stop) {
         if (m->idle) {
             return 0;
@@ -2122,6 +2327,11 @@ static int step(media_t *m) {
         begin(m);
         return 1;
     }
+#if MOY_MEDIA_CLIENT
+    if (m->load != NULL && load_step(m)) {
+        return 1;
+    }
+#endif
     int st = m->state;
     if (st == MOY_MEDIA_OPENING) {
         return open_url(m);
@@ -2494,7 +2704,7 @@ static void task(void *arg) {
     for (;;) {
         if (!step(m)) {
             int st = m->state;
-            int busy = !m->idle && (st == MOY_MEDIA_OPENING || st == MOY_MEDIA_PLAYING);
+            int busy = !m->idle && (st == MOY_MEDIA_OPENING || st == MOY_MEDIA_PLAYING || m->load != NULL);
             ulTaskNotifyTake(pdTRUE, busy ? pdMS_TO_TICKS(10) : portMAX_DELAY);
         }
     }
@@ -2708,6 +2918,8 @@ static void reap(media_t *m) {
         moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // the console's row for it is the poll's to end
     }
     keys_close(m);
+    load_drop(m->load);
+    load_free(m->ready);
     conn_close(m);
     file_close(m, 0);
     block_free(m->dec);
@@ -2761,7 +2973,7 @@ static bool over(media_t *m, int *st, int *err) {
     LOCK(m);
     *st = m->state;
     *err = m->err;
-    bool o = m->gen == m->seen
+    bool o = m->gen == m->seen && m->load == NULL
              && (*st == MOY_MEDIA_ENDED || *st == MOY_MEDIA_FAILED
                  || (*st == MOY_MEDIA_IDLE && m->cur < 0));
     UNLOCK(m);
@@ -2837,6 +3049,8 @@ static void under(media_t *m, int16_t *out, int n, bool on) {
     m->under = cut;
 }
 
+static void mix(media_t *m, int16_t *out, int n, int console, int duck, uint32_t say);
+
 void moy_media_mix(int16_t *out, int n, int console, int duck) {
     media_t *m = s_m;
     if (m == NULL) {
@@ -2852,11 +3066,15 @@ void moy_media_mix(int16_t *out, int n, int console, int duck) {
     }
     uint32_t left = m->say_end - m->out_r;
     if (say == SAY_TAIL && left > 0 && left < (uint32_t)n) {
-        moy_media_mix(out, (int)left, console, duck);
+        mix(m, out, (int)left, console, duck, say);
         m->gain = 0;                    // what follows starts from silence, at its own level
-        moy_media_mix(out + left * (uint32_t)m->out_ch, n - (int)left, console, duck);
-        return;
+        out += left * (uint32_t)m->out_ch;
+        n -= (int)left;
     }
+    mix(m, out, n, console, duck, say);
+}
+
+static void mix(media_t *m, int16_t *out, int n, int console, int duck, uint32_t say) {
     if (say == SAY_TAIL && (int32_t)(m->out_r - m->say_end) >= 0) {
         __atomic_compare_exchange_n(&m->say_on, &say, SAY_OFF, false, __ATOMIC_ACQ_REL,
                                     __ATOMIC_RELAXED);

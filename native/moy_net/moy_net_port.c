@@ -148,6 +148,17 @@ int moy_net_open(void) {
     return !offline();
 }
 
+static _Thread_local const volatile int *s_unwanted;
+
+void moy_conn_until(const volatile int *unwanted) {
+    s_unwanted = unwanted;
+}
+
+// Whether a wait begun at `t0` on this task is over.
+static inline int out_of_time(uint32_t t0) {
+    return moy_net_ms() - t0 >= MOY_HTTPC_IO_MS || (s_unwanted != NULL && *s_unwanted);
+}
+
 int moy_net_await(uint32_t *since) {
     if (!offline()) {
         return 1;
@@ -742,7 +753,7 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
                 }
                 break;
             }
-            if (k < 0 || moy_net_ms() - t0 >= MOY_HTTPC_IO_MS) {
+            if (k < 0 || out_of_time(t0)) {
                 conn_free(c);
                 return -ETIMEDOUT;
             }
@@ -793,7 +804,7 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
     while ((rc = mbedtls_ssl_handshake(&c->ssl)) != 0) {
         tick();
         if ((rc != MBEDTLS_ERR_SSL_WANT_READ && rc != MBEDTLS_ERR_SSL_WANT_WRITE)
-            || moy_net_ms() - t0 >= MOY_HTTPC_IO_MS) {
+            || out_of_time(t0)) {
             conn_free(c);
             return rc == MBEDTLS_ERR_SSL_WANT_READ ? -ETIMEDOUT
                    : rc == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED
@@ -839,7 +850,7 @@ int moy_conn_read(void *conn, void *p, size_t n) {
             return k;
         }
         tick();
-        if (moy_net_ms() - t0 >= MOY_HTTPC_IO_MS) {
+        if (out_of_time(t0)) {
             return -ETIMEDOUT;
         }
     }
@@ -958,7 +969,7 @@ int moy_conn_write(void *conn, const void *p, size_t n) {
             return -errno;
         }
         tick();
-        if (moy_net_ms() - t0 >= MOY_HTTPC_IO_MS) {
+        if (out_of_time(t0)) {
             return -ETIMEDOUT;
         }
     }
@@ -1363,18 +1374,26 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
         moy_net_free(c);
         return rc;
     }
-    timeout(c->fd, SO_RCVTIMEO, MOY_HTTPC_IO_MS);
+    timeout(c->fd, SO_RCVTIMEO, 50);    // a look at the time between
     timeout(c->fd, SO_SNDTIMEO, MOY_HTTPC_IO_MS);
     *out = c;
     return 0;
 }
 
 int moy_conn_read(void *conn, void *p, size_t n) {
-    ssize_t k = recv(((conn_t *)conn)->fd, p, n, 0);
-    if (k < 0) {
-        return errno == EAGAIN || errno == EWOULDBLOCK ? -ETIMEDOUT : -errno;
+    uint32_t t0 = moy_net_ms();
+    for (;;) {
+        ssize_t k = recv(((conn_t *)conn)->fd, p, n, 0);
+        if (k >= 0) {
+            return (int)k;
+        }
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+            return -errno;
+        }
+        if (out_of_time(t0)) {
+            return -ETIMEDOUT;
+        }
     }
-    return (int)k;
 }
 
 int moy_conn_read_wait(void *conn, void *p, size_t n, uint32_t ms) {

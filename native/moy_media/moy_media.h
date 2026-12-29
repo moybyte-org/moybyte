@@ -163,6 +163,8 @@
 #define MOY_MEDIA_GOOD_MS 30000u
 #define MOY_MEDIA_DUCK_Q15 8192             // the stream under a sounding focused session
 #define MOY_MEDIA_VOLUME 70                 // a new stream's, 0..100
+#define MOY_MEDIA_SAY_MS 5000u              // an announcement not ready by then is given up
+#define MOY_MEDIA_JOIN_MS 2000u             // a radio still joining no network by then has none
 #define MOY_MEDIA_WAIT_MS 50                // one wait for the connection's bytes
 #define MOY_MEDIA_AGENT "moybyte-media"
 #define MOY_MEDIA_READ_MIN (4u * 1024u)    // a file is read once this much is free
@@ -208,6 +210,8 @@ enum {
 #define MOY_MEDIA_EINVAL 22
 #define MOY_MEDIA_ENOSPC 28
 #define MOY_MEDIA_ESPIPE 29
+#define MOY_MEDIA_ENET 101
+#define MOY_MEDIA_ETIMEDOUT 110
 
 typedef struct {
     int state;
@@ -232,7 +236,9 @@ typedef struct {
     uint32_t sram;                          // the run's bytes in internal SRAM, 0 all PSRAM
     uint32_t dec_us;                        // a frame's mean decode over the last window, µs; 0 none
     int tries;                              // openings since a live stream was lost, 0 none
-    int saying;                             // an announcement plays, the list's fields as they wait
+    int saying;                             // an announcement plays, the list's fields as they
+                                            // wait, or is on its way
+    int say_err;                            // why the last one did not sound or broke off, 0 none
 } moy_media_status_t;
 
 // What probe() reads of a file: its length in seconds (0 unknown) and its
@@ -303,7 +309,11 @@ int moy_media_stat(const char *path);
 // browser).
 int moy_media_tls(void);
 // AN ANNOUNCEMENT: `src`, a file or a URL and no playlist, sounds once over
-// what plays, at `level` 0..100, by the run's one decoder. The cart's sound
+// what plays, at `level` 0..100, by the run's one decoder. A URL is opened
+// beside the list, which plays on until the first bytes to decode are here;
+// not within MOY_MEDIA_SAY_MS, with no network to join, or a playlist after
+// all, it is given up and status() says why (`say_err`). (The page feeds one
+// as it does an entry: there the list waits from the start.) The cart's sound
 // goes down under it and comes back; the list waits and goes on where it was
 // heard (a stream with no length live, as it is by then), a pause kept. It is
 // no client's: the list, its texts and take()'s client stay, and status() says

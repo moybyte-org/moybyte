@@ -205,7 +205,7 @@ static mp_obj_t media_status(void) {
     if (!moy_media_status(&s)) {
         return mp_const_none;
     }
-    mp_obj_t t[29] = {
+    mp_obj_t t[30] = {
         MP_OBJ_NEW_SMALL_INT(s.state), MP_OBJ_NEW_SMALL_INT(s.paused),
         mp_obj_new_int_from_uint(s.pid), mp_obj_new_int_from_uint(s.gen),
         MP_OBJ_NEW_SMALL_INT(s.entry), MP_OBJ_NEW_SMALL_INT(s.entries),
@@ -220,9 +220,9 @@ static mp_obj_t media_status(void) {
         mp_obj_new_int_from_uint(s.len_ms), mp_obj_new_int_from_uint(s.feed_at),
         mp_obj_new_int_from_uint(s.client), mp_obj_new_int_from_uint(s.sram),
         mp_obj_new_int_from_uint(s.dec_us), MP_OBJ_NEW_SMALL_INT(s.tries),
-        MP_OBJ_NEW_SMALL_INT(s.saying),
+        MP_OBJ_NEW_SMALL_INT(s.saying), MP_OBJ_NEW_SMALL_INT(s.say_err),
     };
-    return mp_obj_new_tuple(29, t);
+    return mp_obj_new_tuple(30, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(media_status_obj, media_status);
 

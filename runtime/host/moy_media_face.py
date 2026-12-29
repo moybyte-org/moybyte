@@ -39,6 +39,7 @@ class moy_media_status_t(_c.Structure):
         ("dec_us", _c.c_uint32),
         ("tries", _c.c_int),
         ("saying", _c.c_int),
+        ("say_err", _c.c_int),
     ]
 
 
