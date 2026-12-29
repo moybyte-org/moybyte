@@ -335,6 +335,25 @@ def test_a_held_game_is_named_each_time(able):
     assert [t for t, _tone in ws.said[0][1]] == [game_boot.PAUSED % "Harpoon"]
 
 
+def test_a_service_that_tells_news_is_said_to_be_deaf_meanwhile(able, monkeypatch):
+    from runtime import devices, scheduler
+    may = {7: ("notifications", "prefs"), 8: ("http", "prefs")}
+    for pid in may:
+        monkeypatch.setitem(scheduler.SCHED.procs, pid, types.SimpleNamespace(pid=pid, state=None))
+    monkeypatch.setattr(devices, "grants", may.get)
+    ws, cart, opened = Asked(told=True), cart_of(), []
+    assert not game_boot.asks_first(ws, cart, print, cart), "achievements come from the game, and one that is silent tells none"
+    may[8] = ("http", "notifications")
+    assert game_boot.asks_first(ws, cart, opened.append, cart)
+    _title, lines, then = ws.said[0]
+    assert [t for t, _tone in lines] == [game_boot.DEAF]
+    then()
+    assert opened and not game_boot.asks_first(ws, cart_of(), print), "said once a console"
+    ws = Asked(held=("Harpoon",))
+    assert game_boot.asks_first(ws, cart_of(), print)
+    assert [t for t, _tone in ws.said[0][1]] == [*game_boot.ABOUT, game_boot.PAUSED % "Harpoon", game_boot.DEAF, game_boot.SWITCH]
+
+
 def test_what_cannot_be_saved_keeps_the_game_from_starting(able):
     ws, cart, opened = Asked(told=True, left=("Paint",)), cart_of(), []
     assert game_boot.asks_first(ws, cart, opened.append, cart)

@@ -41,13 +41,27 @@ ABOUT = ("This game runs faster when it has the console to itself.",
          "Wi-Fi, music and other apps stop until you quit.")
 SWITCH = "Settings, Faster games turns this off."
 PAUSED = "%s closes. What it has not saved is lost."
+DEAF = "While you play, notifications such as the doorbell or a warning won't reach you."
+OUTSIDE = ("http", "lora", "ble", "multiplayer")        # what news from elsewhere comes over
+
+
+def listens():
+    """Whether a service runs that tells the person what it hears from elsewhere."""
+    from devices import may
+    from scheduler import SCHED
+    for pid in SCHED.procs:
+        if may(pid, "notifications"):
+            for perm in OUTSIDE:
+                if may(pid, perm):
+                    return True
+    return False
 
 
 def asks_first(ws, cart, again, *args):
     """Whether something is said or asked before `cart` gets its start: what
     could not be saved, which keeps it from starting; once a console, what
-    the start does; and each game held behind this one, which goes with the
-    restart. `again(*args)` opens it once Open answers."""
+    the start does, and once that no news comes meanwhile where a service
+    tells some; and each game held behind this one, which goes with the restart. `again(*args)` opens it once Open answers."""
     if cart.get(OK) or not wanted(ws, cart, ws):
         return False
     left = ws.keep_everything()
@@ -58,14 +72,17 @@ def asks_first(ws, cart, again, *args):
     path = cart.get("path")
     held = [p.title() for p in ws.procs.list if (p.run.project.cart or {}).get("path") != path]
     told = ws.system.get("own_start_told", False)
-    if told and not held:
+    deaf = listens()
+    if told and not held and (not deaf or ws.system.get("own_start_deaf", False)):
         return False
-    lines = [(PAUSED % t, "plain") for t in held]
+    lines = [(PAUSED % t, "plain") for t in held] + ([(DEAF, "plain")] if deaf else [])
     if not told:
         lines = [(t, "plain") for t in ABOUT] + lines + [(SWITCH, "dim")]
 
     def then():
         ws.system.set("own_start_told", True)
+        if deaf:
+            ws.system.set("own_start_deaf", True)
         cart[OK] = True
         again(*args)
     ws.confirm.offer("Start %s?" % str(cart.get("title") or "the game")[:18], lines, then)
