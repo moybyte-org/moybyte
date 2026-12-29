@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_frame_edge, elf_held_frames, moy_rows_convert, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_makes_code, elf_publishes_code, elf_frame_edge, elf_held_frames, moy_rows_convert, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
@@ -934,6 +934,58 @@ def psrams_low_mark_reads_a_shortage(board):
         low0, bottom, low1)
 
 
+def elf_makes_code(board, board_dir):
+    """A module makes code and runs it, on a P4 and on an S3
+    (native/moy_elf/README.md, Code a module makes): a function rewritten in
+    place, published and called where moy_code_entry says runs its new bytes
+    every time; a range outside a mapping is EINVAL; a hundred starts, each
+    with 64 KB of code of its own in the memory of the one before and every
+    tenth ended by a Ctrl-C, run no other start's code and leave no memory
+    taken; and a game's two lanes publish into one mapping at once."""
+    import tempfile
+    import time as _time
+    from tools import elf_cart
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    signed = key_named()
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_code.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_code.moy"), out, [chip], signed=signed)
+    _push_folder(board, board_dir, out, root + "/elf_code.moy")
+    board.pyval(RESCAN, timeout=60)
+    if not signed:
+        native_opt(board, "elf_code.moy")
+    n = 20000
+    t0 = _time.monotonic()
+    got = _sh(board, "elf.code/code rounds %d" % n, timeout=120)
+    took = _time.monotonic() - t0
+    assert got == (0, ["ok"]), got
+    assert _sh(board, "elf.code/code ranges", timeout=60) == (0, ["1" * 11])
+    # (PSRAM free, with what the console's caches give back, internal free)
+    room = ("(lambda s: (s[0] + s[15], sum(r[1] for r in __import__('esp32').idf_heap_info(0x800))))"
+            "(__import__('moy_mem').stats())")
+    assert _sh(board, "elf.code/code fill 1", timeout=60) == (0, ["ok"])
+    before = board.pyval(room, strict=True)
+    for i in range(100):
+        v = 2 + i * 19
+        if i % 10 == 9:
+            n0 = len(board.lines)
+            board._write_line("sh elf.code/code wait %d" % v)
+            assert _said_since(board, n0, "SH ok", 30), board.lines[n0:]
+            board._write_line("sh ^C")
+            assert _said_since(board, n0, "SH end 130", 30), board.lines[n0:]
+        else:
+            got = _sh(board, "elf.code/code fill %d" % v, timeout=60)
+            assert got == (0, ["ok"]), (i, got)
+    after = board.pyval(room, strict=True)
+    assert before[0] - after[0] < 16 * 1024 and before[1] - after[1] < 4 * 1024, (before, after)
+    race = elf_code_race(board, board_dir, chip, signed)
+    _elf_healthy(board, "a module made code")
+    print("\nELF %s makes code: %d rounds of two stores, publishes and calls in %.2f s (shell included);"
+          " free PSRAM and SRAM %s, after a hundred starts %s; the race %s" % (chip, n, took, before, after, race))
+
+
 def elf_publishes_code(board, board_dir):
     """A P4 module makes code and runs it (native/moy_elf/README.md, Code a
     module makes): a function rewritten in place and published runs its new
@@ -1016,7 +1068,7 @@ def elf_code_race(board, board_dir, chip, signed):
         got.append(b.pyval("__import__('moy_elf').info(ws.run.player.pid)[6:9]", strict=True))
     _runs_clean(board, "Code Race", check=_probe)
     assert got[0][:2] == [1, 2000], got
-    assert got[1][2] > 0, ("no turn waited on the other core", got)
+    assert chip != "esp32p4" or got[1][2] > 0, ("no turn waited on the other core", got)
     return tuple(got[1]) + tuple(got[0][2:])
 
 
@@ -3670,6 +3722,11 @@ def test_ordinary_use_leaves_psram_whole(board):
 @needs("console", "caches")
 def test_psrams_low_mark_reads_a_shortage(board):
     psrams_low_mark_reads_a_shortage(board)
+
+
+@needs("console", "elf")
+def test_a_module_makes_code_and_runs_it(board):
+    elf_makes_code(board, glass.BOARD_DIR)
 
 
 @needs("console", "elf", "esp32p4")

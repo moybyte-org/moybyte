@@ -10,13 +10,13 @@
 // into published code and a publish's in ns with no other thread, 4 and 5
 // the same while a second thread spins in the mapping's process, on the
 // other core when the scheduler puts it there (moy_elf.info's count says).
-// Its race is the P4 module's alone (the publish row answers ENOTSUP
-// elsewhere); its wasm module, which a compiled cart carries, draws only.
+// An ESP32-S3 has no turns: a store and a publish cost there what the cache
+// does. Its wasm module, which a compiled cart carries, draws only.
 #include <stdint.h>
 
 #include "moybyte/cart.h"
 
-#if defined(__riscv)
+#if defined(__riscv) || defined(__xtensa__)
 #include <pthread.h>
 #include <sys/mman.h>
 #include <time.h>
@@ -25,20 +25,27 @@
 
 #define ROUNDS 2000u
 #define CODE_LEN 4096u
-#define LI_A0(v) (((uint32_t)(v) << 20) | 0x513u)   // addi a0, zero, v
-#define RET 0x00008067u
+// A function that answers v, 0 to 2047, in two words.
+#if defined(__xtensa__)
+#define CODE_0(v) 0x22004136u                       // entry a1, 32; movi a2, v; retw.n
+#define CODE_1(v) (0xf01d00a0u | (uint32_t)(v) >> 8 | ((uint32_t)(v) & 255u) << 8)
+#else
+#define CODE_0(v) (((uint32_t)(v) << 20) | 0x513u)  // addi a0, zero, v
+#define CODE_1(v) 0x00008067u                       // ret
+#endif
 
 typedef int code_fn(void);
+#define CODE_CALL(at) (((code_fn *)moy_code_entry((const void *)(at)))())
 
 static volatile uint32_t *g_code;
 static volatile int g_bad;
-static volatile unsigned g_at;          // lanes past the barrier, summed
+static volatile unsigned g_at[2];       // the barriers each lane has come to: one writer a word
 static volatile unsigned g_done;        // rounds both lanes finished
 
-static void barrier(unsigned *k) {
-    *k += 2u;
-    __atomic_add_fetch(&g_at, 1u, __ATOMIC_ACQ_REL);
-    while (__atomic_load_n(&g_at, __ATOMIC_ACQUIRE) < *k) {
+static void barrier(unsigned me, unsigned *k) {
+    ++*k;
+    __atomic_store_n(&g_at[me], *k, __ATOMIC_RELEASE);
+    while (__atomic_load_n(&g_at[!me], __ATOMIC_ACQUIRE) < *k) {
     }
 }
 
@@ -47,16 +54,16 @@ static void *lane(void *arg) {
     unsigned k = 0;
     for (unsigned i = 0; i < ROUNDS; i++) {
         int v = (int)((i + (uintptr_t)arg) % 2000u);
-        at[0] = LI_A0(v);
-        at[1] = RET;
+        at[0] = CODE_0(v);
+        at[1] = CODE_1(v);
         if (moy_code_publish((void *)at, 8) != 0) {
             g_bad = 1;
         }
-        barrier(&k);
-        if (((code_fn *)at)() != v) {
+        barrier(arg != 0, &k);
+        if (CODE_CALL(at) != v) {
             g_bad = 1;
         }
-        barrier(&k);
+        barrier(arg != 0, &k);
         if (arg == 0) {
             g_done = i + 1;
         }
@@ -84,7 +91,7 @@ static void time_turns(int32_t *ns) {
     for (unsigned i = 0; i < TIMED; i++) {
         moy_code_publish((void *)g_code, 8);
         int64_t t0 = now_ns();
-        g_code[0] = LI_A0(1);
+        g_code[0] = CODE_0(1);
         int64_t t1 = now_ns();
         moy_code_publish((void *)g_code, 8);
         publish += now_ns() - t1;

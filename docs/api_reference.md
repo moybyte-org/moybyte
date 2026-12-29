@@ -896,7 +896,8 @@ console, which `sdk/include/moybyte/game.h` and `cart.h` use for it.
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
 | `moy_term_size(cols, rows)` | the terminal's size in cells | native | — | 1 | `int c, r; moy_term_size(&c, &r);` |
-| `moy_code_publish(code, n)` | makes the code a module wrote ready to run, on a P4 | native | — | 15 | `moy_code_publish(code, n);` |
+| `moy_code_publish(code, n)` | makes the code a module wrote ready to run, on a P4 and an ESP32-S3: `n` bytes from `code` inside one mapping of its own (`mmap`), again after every change. Anything else is -1, `EINVAL`; `ENOTSUP` where the console has none | native | — | 15 | `moy_code_publish(code, n);` |
+| `moy_code_entry(code)` | where code published at `code` runs: `code` itself on a P4, another address on an ESP32-S3, which reads and runs its memory at two. NULL, `EINVAL`, for an address in no mapping of the module's | native | — | 30 | `fn_t *f = (fn_t *)moy_code_entry(code);` |
 | `moy_screen(w, h)` | the size of the screen a game was given; -1, `ENODEV`, in a program without one | WASI, native | — | 1 | `int w, h; moy_screen(&w, &h);` |
 | `moy_present(px, n)` | a whole frame shown, `n` its bytes | WASI, native | — | 1 | `moy_present(frame, sizeof frame);` |
 | `moy_present_lut(px, n, lut, lut_n)` | a frame of indices shown through 256 RGB565 words, from the module's own memory | native | — | 3 | `moy_present_lut(frame, n, lut, sizeof lut);` |

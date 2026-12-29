@@ -146,8 +146,8 @@ def test_the_api_is_frozen_at_level_30_with_the_image_verbs():
     a module's "start"; level 27 the OS row moy_rows_convert; level 28 the OS
     row moy_present_hold; level 29 http.request, and an app's secrets; a group's size="large", pad= and align=, the
     swipe roles, a page's beside= and bar=, moybyte.lit and a look of the app's own; level 30
-    moybyte.sign_in and signed_in, and moybyte.depth and hour in a
-    moving wallpaper."""
+    moybyte.sign_in and signed_in, moybyte.depth and hour in a moving
+    wallpaper, and the OS row moy_code_entry."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (30, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
