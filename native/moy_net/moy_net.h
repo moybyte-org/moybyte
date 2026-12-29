@@ -642,7 +642,10 @@ int moy_net_dialing(void);
 // test asks for one; an image with neither (the unix port, the browser) has
 // no gate. moy_conn_open refuses MOY_NET_ENET behind it, so every client on
 // it (moy_httpc, the fetch worker, the media service, the updater) is gated.
+// moy_net_open asks it in every image, 1 where there is none; moy_net_online
+// is the station's own, and only moy_net_port.c names it, weakly.
 int moy_net_online(void);
+int moy_net_open(void);
 
 // The floor a certificate's dates are held to (moy_net_port.c's THE FLOOR),
 // read from NVS: once a start, on the VM's task (moy_nvs.h). A handshake on

@@ -4,9 +4,12 @@ them, stalls and dies."""
 
 import ctypes
 import json
+import re
 import socket as sk
+import subprocess
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -587,3 +590,22 @@ function _draw() end
     assert [a[1] for a in asked] == [b'{"type":"auth","access_token":"abc"}'] * 3
     assert p.lua.get_global("W") == 400 and (p.lua.get_global("HEARD"), p.lua.get_global("SUBS")) == (1, 1)
     assert N.sock_count(0) == 0
+
+
+def test_an_image_without_a_station_links_the_socket():
+    """The unix port has the socket and neither the station nor the host's
+    twin of it: a call to what only those define fails its link, and a build
+    older than moy_sock.c says so here (StaleBuild)."""
+    from unix_mp import require_unix_mp
+    exe = require_unix_mp("moy_http", why="the socket in an image with no station")
+    got = subprocess.run([str(exe), "-c", "import moy_http; print(moy_http.sock_count(0))"],
+                         capture_output=True, text=True, timeout=30)
+    assert got.stdout == "0\n", got.stderr
+
+
+def test_the_station_s_gate_is_asked_through_the_port():
+    """moy_net_online is the station's (or the host twin's): any other file
+    asks moy_net_open, which an image with neither answers too."""
+    net = Path(__file__).resolve().parent.parent / "native"
+    asks = {p.name for p in net.glob("*/*.c") if re.search(r"\bmoy_net_online\b", p.read_text(encoding="utf-8"))}
+    assert asks == {"moy_net_port.c", "moy_wifi.c", "moy_net_host.c"}
