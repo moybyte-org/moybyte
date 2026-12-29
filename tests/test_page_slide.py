@@ -281,9 +281,13 @@ def test_a_page_with_no_picture_comes_in_as_the_outlines_of_one(tmp_path):
         sl = ws.screens.slide
         beside = next(k for k in sl.kept if k != ws.run.player.face.page_key())
         sl.kept.pop(beside)[0].release()
+        rect = ws.wm.page_rect()
+        at = 3 * ((rect[1] + rect[3] - 3) * 1024 + rect[0] + 2)
+        ground = _whole(ws, drv)[at:at + 3]
         part, (a, b, x, y, w, h) = _half(ws, drv, -w0(ws) * 7 // 10)
         assert b - a > w // 2 and sl.inc is None
         assert len({bytes(row) for row in part}) >= 4, "a title's place and boxes on its ground"
+        assert part[-3][:3] == ground, "the same ground as the page it goes over"
         _let(ws, drv)
         assert _page(ws) == "Right" and beside in sl.kept
 

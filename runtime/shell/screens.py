@@ -150,7 +150,7 @@ class Slide:
         if a:
             ix = x + w - a if off > 0 else x
             if self.inc is None:
-                cv.rect(ix, y, a, h, self.ws.theme_colors["panel"])
+                cv.rect_as(self.out, 2, h - 3, ix, y, a, h)     # the ground of the page it goes over
                 self._sketch(cv, ix if off > 0 else x + a - w)
             else:
                 cv.blit_strip_rect(self.inc, ix if off > 0 else a - w + x, y, ix, y, a, h)
