@@ -77,7 +77,9 @@ nobody there: it is no opening (`start_front`), it is what the kernel names in
 the wallpaper's place while its first minute lasts, and its strikes are
 `FRONT`'s. An app can fail without taking the board with it, so its own error
 or a hang that ends its run is a strike as well (`strike`), which that boot's
-minute does not forget. The second one turns "Start in" back to the home.
+minute does not forget. The second one turns "Start in" back to the home. A
+crash of the board under the app's id may be its own service's, which the
+record cannot tell apart: it is a strike against both, and two turn both off.
 
 ## What it costs, stated plainly
 
@@ -514,15 +516,16 @@ class Autorun:
         if (not rec or not rec["alone"] or not rec["id"]
                 or not 0 < rec["uptime_ms"] < self.WINDOW_MS):
             return False
-        # Whichever way it ran (the ledger's app, a run of the kernel's, the
-        # name `start_front` left), the front page is the front page.
-        # Its own service is recorded as its callback in the kernel is, by the
-        # same id: such a crash is both's, or the service would never be left off.
-        role, front = rec["role"], rec["id"] == str(self._store.get("front_app"))[:23]
-        if front:
+        role = rec["role"]
+        if rec["id"] == str(self._store.get("front_app"))[:23]:
+            # The front page, whichever way it ran (the ledger's app, a run of
+            # the kernel's, the name `start_front` left), or the service of the
+            # same app: the kernel names both by the app's id, and as the app
+            # while it is in front. So it is a strike against both.
             self._strike(FRONT, rec["id"])
-        if role not in self.ROLES or front and role != "service":
-            return front
+            role = "service"
+        if role not in self.ROLES:
+            return False
         self._strike(role, rec["id"])
         return True
 
@@ -554,6 +557,8 @@ class Autorun:
         if row.get(self._name(role, cid), 0) < self.STRIKES:
             return False
         del row[self._name(role, cid)]
+        if role == FRONT:               # its service's were asked for as the boot began
+            row.pop(self._name("service", cid), None)
         if row:
             self._store.set(self.KEY, row)
         else:
