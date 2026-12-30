@@ -6,7 +6,8 @@ close, every one a bar item (`button kind="bar"`) in the strip's ink
 (`tone`); on a full-screen window's row maximise shows restore
 (`max_icon`), and before its buttons the screens' indicator, an icon a
 screen, the one that shows marked (`scr`: runtime/shell/screens.py). Over an
-app that lent its glass (`_Win.bare`) the back chevron stands alone (`way`). The
+app on lent glass (`_Win.bare`) the page is the way back alone (`way`): a
+button, and the app's title after it on a row of its own. The
 window manager places it on the strip of the frame it drew
 (`ui_draw.frame`: the strip's ground, nothing on it), reads the buttons' rects back for its tap
 resolution, and runs a tapped button's action (`wm_strip.fire`); the
@@ -21,6 +22,7 @@ import uitree as ui
 # (`WindowChrome._strip_button_hit`) at least 32 pixels on a desk.
 PAD = 8
 GAP = 10
+WAY_W = 48          # the way back's button on a row of its own
 
 s = ui.state(title="", icon="app", tone="", back_on=False, pad=PAD, max_icon="maximize",
              titled=True, way=False, screens_on=False, scr=ui.model(key="k", k="", icon="", on=False))
@@ -60,6 +62,7 @@ def _head():
 
 
 ui.action("back", "Back", _back, hint="Back")
+ui.action("leave", "Back", _back, icon="back", hint="Back")
 ui.action("head", "Window", _head)
 ui.action("min", "Minimise", _min, hint="Minimise")
 ui.action("max", "Maximise", _max, hint="Maximise")
@@ -74,19 +77,24 @@ def _titled():
 
 def _bare():
     with ui.row("bare", grow=True):
-        ui.button("head", icon="{icon}", alone=True, kind="bar", tone="{tone}", shown="!way")
+        ui.button("head", icon="{icon}", alone=True, kind="bar", tone="{tone}")
         ui.row("room")
 
 
 def strip():
     with ui.page(""):
-        with ui.row("strip", pad="{pad}", gap=GAP, grow=True):
+        with ui.split("row", sizes=(WAY_W, "1*"), gap=GAP, pad=4, shown="way && titled"):
+            ui.button("leave", alone=True)
+            ui.label("{title}", face="title")
+        with ui.split("row", sizes=("1*",), gap=0, pad=0, shown="way && !titled"):
+            ui.button("leave", alone=True)
+        with ui.row("strip", pad="{pad}", gap=GAP, grow=True, shown="!way"):
             ui.button("back", icon="back", alone=True, kind="bar", tone="{tone}", shown="back_on")
             ui.switch("titled", {True: _titled, False: _bare})
             with ui.row("screens", gap=GAP, shown="screens_on"):
                 with ui.rows("scr", dir="row"):
                     ui.button("screen", icon="{.icon}", alone=True, kind="bar", tone="{tone}",
                               marked=".on")
-            ui.button("min", icon="minimize", alone=True, kind="bar", tone="{tone}", shown="!way")
-            ui.button("max", icon="{max_icon}", alone=True, kind="bar", tone="{tone}", shown="!way")
-            ui.button("close", icon="close", alone=True, kind="bar", tone="{tone}", shown="!way")
+            ui.button("min", icon="minimize", alone=True, kind="bar", tone="{tone}")
+            ui.button("max", icon="{max_icon}", alone=True, kind="bar", tone="{tone}")
+            ui.button("close", icon="close", alone=True, kind="bar", tone="{tone}")

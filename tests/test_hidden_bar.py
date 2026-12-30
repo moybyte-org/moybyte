@@ -435,30 +435,55 @@ def _way(ws, win):
 
 @pytest.mark.parametrize("size", [(800, 1280), (1280, 800)])
 @pytest.mark.parametrize("kind", ["artwork", "myart", "files"])
-def test_an_app_on_lent_glass_shows_the_way_back(opened, kind, size):
-    """One tap on the chevron at its top left is back on the front page as it was; Paint keeps its
-    whole page, the chevron in the room its own row leaves."""
+@pytest.mark.parametrize("at", [(1, 1), (24, 24)])
+def test_an_app_on_lent_glass_shows_the_way_back(opened, kind, size, at):
+    """One tap on the button at its top left, or in the glass's corner, is back on the front page as it was; Paint keeps its
+    whole page, the button in the room its own row leaves; the others have a row with their name."""
     ws, drv = _lending(opened, size)
     first = bytes(drv.rgb888())
     assert ws.spine.open_app(ws.app(kind))
     _painted(ws, drv, 20)
     win = ws.wm.windows[kind]
     x, y, w, h = _way(ws, win)
-    assert x < 40 and y + h <= 50 and win.bare
+    assert (x, y) == (0, 0) and w >= 40 and 36 <= h <= 46 and win.bare
     assert win.content_rect()[1] == (0 if kind == "artwork" else win.row) and (kind == "artwork") == (not win.row)
     img, W = bytes(drv.rgb888()), size[0]
     spot = {img[(j * W + i) * 3:(j * W + i) * 3 + 3] for j in range(y, y + h) for i in range(x, x + w)}
     assert len(spot) > 1                                    # it is drawn there
     _painted(ws, drv, 30)
     assert bytes(drv.rgb888())[:W * 40 * 3] == img[:W * 40 * 3]    # ...and never over itself
-    _tap(ws, drv, x + w // 2, y + h // 2)
+    _tap(ws, drv, *at)
     _painted(ws, drv, 10)
     assert ws.wm.top_kind() == "desktop" and kind not in ws.wm.windows and ws.run.whole
     assert bytes(drv.rgb888())[W * 60 * 3:] == first[W * 60 * 3:]
 
 
+@pytest.mark.parametrize("size", [(320, 240), (480, 320)])
+@pytest.mark.parametrize("kind", ["artwork", "myart"])
+def test_with_no_windows_that_app_keeps_its_bar(opened, kind, size, monkeypatch):
+    """A handheld's screen: the bar stands over the app, its back chevron the way back to the
+    front page as it was, whose button under the finger is not pressed."""
+    ws, drv = opened(size, False)
+    ws.run.player.granted = ("launch",)
+    assert ws.run.whole
+    import moy_app
+    title = ws.run.project.cart["title"]
+    g = ws.app_abi.grant("local.keys", ("nav",), run=True)
+    pid = ws.run.player.pid
+    monkeypatch.setattr(ws.procs, "pid_of", lambda _g: pid)     # the run's own grant
+    assert moy_app.Nav(ws.app_abi, g).open_app(kind)
+    _painted(ws, drv, 20)
+    assert ws.wm.top_kind() == kind and not ws.hidden_bar.covers()
+    _tap(ws, drv, 40, 14)
+    _painted(ws, drv, 20)
+    ws.app_abi.end(g)
+    assert ws.wm.top_kind() == "desktop" and ws.run.whole and ws.run.project.cart["title"] == title
+    _tap(ws, drv, 40, 14)                                   # ...and the next tap is the page's
+    assert ws.run.page_over
+
+
 def test_paints_tools_stay_clear_of_the_way_back(opened):
-    """Undo's change draws Paint's row again under the chevron, which stays as it was; the button
+    """Undo's change draws Paint's row again under the button, which stays as it was; the button
     beside it is Paint's own."""
     ws, drv = _lending(opened)
     win = _paint(ws, drv)
@@ -473,11 +498,11 @@ def test_paints_tools_stay_clear_of_the_way_back(opened):
     drv.touch_up()
     _painted(ws, drv, 4)
     assert lay.doc.history and spot() == was
-    assert ws.wm._strip_button_hit(win, 62, 24) is None and ws.wm._strip_button_hit(win, 56, 78) is None
+    assert ws.wm._strip_button_hit(win, 72, 24) is None and ws.wm._strip_button_hit(win, 56, 78) is None
 
 
 def test_the_way_back_goes_where_the_glass_is_the_apps_own(opened):
-    """No chevron and no room for one with the front page's bar on, nor in a window of its own."""
+    """No button and no room for one with the front page's bar on, nor in a window of its own."""
     ws, drv = _lending(opened)
     win = _paint(ws, drv)
     lay = ws.layer_of("artwork")

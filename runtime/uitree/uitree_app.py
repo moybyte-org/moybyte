@@ -618,7 +618,7 @@ class App(AppLayer):
 
 
 def way_room(cv, x, y, w, h):
-    """The draw of an app's `WAY` canvas: nothing, the window manager's chevron stands there."""
+    """The draw of an app's `WAY` canvas: nothing, the window manager's button stands there."""
 
 
 def env():

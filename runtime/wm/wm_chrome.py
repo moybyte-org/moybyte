@@ -328,12 +328,17 @@ class WindowChrome:
         r = self.content_for(win.kind).way_rect()
         return None if r is None else (win.x + r[0], win.y + r[1], r[2], r[3])
 
+    def _way_title(self, win):
+        """What stands beside the way back: the app's title on a row of the
+        glass, nothing in the app's own."""
+        return self._full_title(win) if win.row else ""
+
     def _paint_way(self, win, cv, r):
-        """The back chevron alone at `r`, on the page's ground."""
+        """The way back at `r`, on the page's ground."""
         th = self.ws.theme_colors
         self.ws.icon_spec()
         cv.rect(r[0], r[1], r[2], r[3], th["panel"])
-        _strip.draw(cv, th, r, self._strip_unit(self._fs()), "", "app", "", True, 0, True, True)
+        _strip.draw(cv, th, r, self._strip_unit(self._fs()), self._way_title(win), "app", "", True, 0, True, True)
 
     def _paint_row(self, win, cv, title=None):
         """A full-screen row's head and controls on `cv` (the glass's
@@ -729,8 +734,9 @@ class WindowChrome:
                 r = self._way_rect(win) if win.bare else None
                 if r is None:
                     return []
-                _strip.buttons(r, self._strip_unit(self._fs()), "", "app", "", True, 0, win._way, True, True)
-                return win._way
+                # a thumb's place, out to the glass's corner
+                w = (_strip.WAY_W + _strip.PAD) * self._strip_unit(self._fs()) if win.row else r[2]
+                return [("back", (win.x, win.y, r[0] - win.x + w, r[1] - win.y + r[3]), False)]
             a = self._row_args(win)
         else:
             a = self._strip_args(win)

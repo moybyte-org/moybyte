@@ -306,7 +306,7 @@ hardcoded strip of mode buttons.
   manifest says `"front": true` (a home panel, a clock: what a console can stand
   showing) has the whole glass at full screen, on its first page and the pages
   beside it. An app it opened on a desk (Paint from Moy Home) has the glass the
-  same way, and a back chevron at its top left that leads to the page it was
+  same way, and a back button at its top left that leads to the page it was
   opened from: in the app's own top row where the app leaves room (`App.WAY`:
   Paint), else in a row over its page. The window manager draws it for every app;
   a game has its pause menu. A swipe down from the top edge, or a mouse at it,
