@@ -513,6 +513,31 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path, monkeypatch):
                                "/f/x.nes") is None
 
 
+def test_a_module_names_its_own_buttons_and_what_they_print(tmp_path):
+    """`"buttons"` and `"faces"` (cart_modules.py): the run's mask is the
+    module's list, and the touch pad's four print its characters. What is no
+    list or not four characters is left out, and the module opens all the same."""
+    from runtime import cart_api, cart_modules
+    assert cart_modules.BUTTONS == cart_api.CART_BUTTONS[6:]
+    cart = tmp_path / "emu.moy"
+    cart.mkdir()
+    c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu", "buttons": 0x1F80}
+
+    def run(**words):
+        (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
+            "gbc": dict({"types": ["application/x-gameboy-rom"]}, **words)}}}))
+        return cart_modules.run_of(c, "application/x-gameboy-rom", "/f/Roms/x.gb")
+
+    assert run()["buttons"] == 0x1F80 and "faces" not in run()
+    assert run(buttons=["select", "start"])["buttons"] == 0x1800
+    assert run(buttons=["y", "run", "up", "turbo", 7])["buttons"] == 1 << 8 | 1 << 6
+    assert run(buttons=[])["buttons"] == 0
+    assert run(faces="\u25cb\u2715\u25b3\u25a1")["faces"] == "\u25cb\u2715\u25b3\u25a1"
+    for bad in ("AB", "", 7, None, ["A", "B", "X", "Y"], {"a": "circle"}):
+        assert "faces" not in run(faces=bad), bad
+        assert run(buttons=bad if not isinstance(bad, list) else "x")["buttons"] == 0x1F80, bad
+
+
 def test_a_module_whose_wasm_is_the_browsers_alone_plays_natively_or_in_the_browser(tmp_path):
     """`"wasm": "browser"` (cart_modules.py): a Game Boy Advance ROM runs its
     native module on a P4 and on the host, its wasm module in the browser

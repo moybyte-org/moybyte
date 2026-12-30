@@ -7,8 +7,8 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "contact_id", "typed", "pin_clock", "hid_usage", "tpad_geo", "tpad_at", "tpad_stick",
-    "tpad_pen", "tpad_lay", "tpad_over", "tpad_face", "tpad_pack", "tpad_hand",
+    "contact_id", "typed", "pin_clock", "hid_usage", "tpad_geo", "tpad_at", "tpad_also",
+    "tpad_stick", "tpad_pen", "tpad_lay", "tpad_over", "tpad_face", "tpad_pack", "tpad_hand",
     "touch_page_init", "touch_page", "SOURCES", "RING_SOURCES", "PLAYERS", "UNION", "CONTACTS",
     "C_EDGE", "C_PRIMARY", "C_OUT", "SLOTS", "SLOT_WORDS", "CURSOR_IDLE_MS",
     "POINTER_LINGER_MS", "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT", "CTRL", "SHIFT",
@@ -93,8 +93,8 @@ PROV_FIFO = 1
 PROV_POLL = 2
 EV_DEPTH = 32
 EV_ISR_DEPTH_MAX = 64
-TPAD_GEO = 47
-TPAD_KEPT = 38
+TPAD_GEO = 55
+TPAD_KEPT = 39
 TOUCH_PAGE_BYTES = 256
 TOUCH_PAGE_ROW = 5
 TOUCH_PAGE_LARGE = 120
@@ -431,6 +431,7 @@ _SIGS = (
     ("moy_hid_usage", [_c.c_int32], _c.c_uint16),
     ("moy_tpad_geo", [_c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_tpad_at", [_c.c_int32, _c.c_int32], _c.c_int),
+    ("moy_tpad_also", [_c.c_int32, _c.c_int32], _c.c_int),
     ("moy_tpad_stick", [_c.c_int32, _c.c_int32, _c.c_int32, _c.c_int32, _c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_tpad_pen", [_c.c_int, _c.c_int, _c.c_int, _c.c_int], None),
     ("moy_tpad_lay", [_c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int], None),
@@ -476,6 +477,11 @@ def tpad_geo(geo):
 def tpad_at(x, y):
     """The pad's control a press at glass (x, y) lands on (touch_pad.py's G_*)."""
     return _lib().moy_tpad_at(int(x), int(y))
+
+
+def tpad_also(x, y):
+    """The second of A, B, X and Y a finger at glass (x, y) holds, 0 for none (moy_tpad.h's THE FACES)."""
+    return _lib().moy_tpad_also(int(x), int(y))
 
 
 def tpad_stick(x, y, ox, oy, out):

@@ -1566,7 +1566,7 @@ static void stick_at(int x, int y, int kx, int ky) {
     s_stick_on = true;
 }
 
-// ...and A, B and pause with it, where a game fills a `w` x `h` glass; A held.
+// ...and A, B, X, Y and pause with it on a `w` x `h` glass; A held.
 static void marks_on(int w, int h) {
     s_stick.parts = (1 << MOY_RING_PARTS) - 1;
     s_stick.lit = 1 << MOY_RING_A;
@@ -1574,6 +1574,10 @@ static void marks_on(int w, int h) {
     s_stick.ax = s_stick.bx = (int16_t)(w - 36);
     s_stick.ay = (int16_t)(h - 36);
     s_stick.by = (int16_t)(h - 100);
+    s_stick.xx = s_stick.yx = (int16_t)(w - 104);
+    s_stick.xy = (int16_t)(h - 100);
+    s_stick.yy = (int16_t)(h - 36);
+    s_stick.names = 0xCB9A;             // each a shape
     s_stick.px = (int16_t)(w - 20);
     s_stick.py = 40;
     s_stick.pw = 16;
@@ -1606,6 +1610,7 @@ static void stick_composite(int fb_w, int fb_h) {
             bool knob = e > kn * kn && e <= g.k * g.k + g.k;
             bool end = (dx == 0 && (dy == g.r || dy == -g.r)) || (dy == 0 && (dx == g.r || dx == -g.r));
             bool mark = in_mark(MOY_RING_A, x, y) || in_mark(MOY_RING_B, x, y)
+                        || in_mark(MOY_RING_X, x, y) || in_mark(MOY_RING_Y, x, y)
                         || in_mark(MOY_RING_PAUSE, x, y);
             if (mark && x == g.ax && y == g.ay - g.br + 2 && v != g.hot) {
                 h_fail("a held A's line is %04x", v);
