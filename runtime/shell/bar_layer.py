@@ -1549,9 +1549,16 @@ class BarLayer:
 
     def status_stamp(self):
         """The status icons' states as one small int, which moves when what
-        they draw does: the battery's (`_battery_state`) and the Wi-Fi
-        glyph's (`Workstation.wifi_state`). Allocates nothing."""
-        return self._battery_state() * 8 + self.ws.wifi_state()
+        they draw does, or whether they are there (`Workstation.status_shown`):
+        the battery's (`_battery_state`, 4 where the gauge reads one) and the
+        Wi-Fi glyph's (`Workstation.wifi_state`). Allocates nothing."""
+        ws = self.ws
+        on = ws.battery_charging()
+        lvl = ws.battery_level()
+        b = 2 if on else 1 if lvl is not None and lvl < LOW_BATTERY else 0
+        if on is not None or lvl is not None:
+            b += 4
+        return b * 8 + ws.wifi_state()
 
     def _battery_state(self):
         """The battery glyph's state: 0 as drawn, 1 low (under LOW_BATTERY

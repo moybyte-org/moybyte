@@ -76,10 +76,12 @@ class InputRouter:
         zoom they make, the press they take), and a sideways swipe along the
         top bar (`Screens.swipe`), then the frame's keys, routed
         (`_route_keys`), between two looks at the keyboard's mode
-        (`InputPolicy.sync`, a change applied, nothing done otherwise): before, for what the last frame's draw moved (a field
-        focused, a cart's `textmode()`), so the surface reads its keys in its
-        mode; after, for what the keys moved, so the key that took a text
-        surface is swallowed by the switch."""
+        (`InputPolicy.sync`, a change applied, nothing done otherwise):
+        before, for what the last frame's draw moved (a field focused, a
+        cart's `textmode()`), so the surface reads its keys in its mode;
+        after, where a key was part of the frame (`_keyed`), for what it
+        moved, so the key that took a text surface is swallowed by the
+        switch."""
         ws = self.ws
         if ws.still_work and ws.pressed():
             ws.still_now()
@@ -90,8 +92,16 @@ class InputRouter:
             scr.swipe()                 # a frame with no press and no swipe asks nothing
         policy = ws.input_policy
         policy.sync()
+        keyed = self._keyed(ws.input)
         self._route_keys()
-        policy.sync()
+        if keyed:
+            policy.sync()
+
+    def _keyed(self, i):
+        """Whether the frame's input holds a key: typed, pressed, repeated,
+        or Start on its way (whose release acts)."""
+        return bool(i.typed or i.last_key or getattr(i, "key_event", 0) or getattr(i, "key_repeats", 0)
+                    or self._start_down or self._start_chord or i.any_pressed())
 
     def _route_keys(self):
         # Router (docs/history/shell_layers_refactor_v1.md §3): walk the z-ordered layer stack
@@ -318,9 +328,9 @@ class InputRouter:
     # -- pointer (trackball-as-mouse) ----------------------------------------
 
     def handle_pointer(self):
-        """The frame's pointer, routed (`_route_taps`), then a look at the
-        keyboard's mode for what a tap moved (a field tapped, a surface
-        left), so it holds from the next key on. A tap while the on-screen
+        """The frame's pointer, routed (`_route_taps`), then, where it did
+        something, a look at the keyboard's mode for what a tap moved (a
+        field tapped, a surface left), so it holds from the next key on. A tap while the on-screen
         keyboard's Hide holds it hidden lets it show again at that look
         (`Osk.tapped`): its layer is in no stack while hidden."""
         ws = self.ws
@@ -338,9 +348,12 @@ class InputRouter:
         if sec and not self._sec and ws.pointer is not None:
             ws.input_policy.context(ws.pointer.x, ws.pointer.y)
         self._sec = sec
+        used = sec or (p is not None and (p.click or p.down or ws._ptr_was_down
+                                          or p.x != ws._ptr_last_x or p.y != ws._ptr_last_y))
         self._long_press()
         self._route_taps()
-        ws.input_policy.sync()
+        if used:
+            ws.input_policy.sync()
 
     def _publish_contacts(self, tp):
         """The frame's contacts for a cart's touch(1)..touch(4) (moy_input.h,

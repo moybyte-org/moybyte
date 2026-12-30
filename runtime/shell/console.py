@@ -4027,7 +4027,7 @@ class Workstation:
             # bar's icon and an open menu's card show it.
             self._status_seen = g
             self.frame_state.dirty = True
-        st = self.bar_layer.status_stamp()
+        st = self.frame_state.icons
         if st != self._icons_seen:
             # the battery went low or on its charger, or the Wi-Fi glyph's
             # state moved, with no input: the bar shows it
@@ -4270,8 +4270,11 @@ class Workstation:
         if self.play_sheet.open:
             self.play_sheet.tick()
         look = self.look
-        if look.status_laid is not None and self.status_shown() != look.status_laid:
-            self.wm.status_relayout()   # a glyph came or went: the bar's cluster with it
+        st = self.bar_layer.status_stamp()
+        if st != fs.icons:
+            fs.icons = st
+            if look.status_laid is not None and self.status_shown() != look.status_laid:
+                self.wm.status_relayout()   # a glyph came or went: the bar's cluster with it
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()

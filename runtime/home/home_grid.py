@@ -1159,6 +1159,11 @@ class Launcher:
         self._face_fill[j] = None if cover is not None or new else \
             _ui_draw.initial_parts(lay, it.get("title") or "", n, n)
 
+    def faces_made(self):
+        """Whether `mint_faces` has no more to draw before the band's table is
+        drawn again: every face is, or the band keeps none."""
+        return self._faces_done or self._face_lay is None
+
     def mint_faces(self, ms=4):
         """On a frame nothing waits on: draw the faces the engine names
         next (`home_band.slot_next`: the cards the band shows, then the rows past
