@@ -318,12 +318,13 @@ def test_the_pad_stands_whole_beside_a_large_game(tmp_path, size, diag, top):
     tp = ws.tpad
     ox, _oy, s = ws.wm.viewport()
     assert s != int(s) and tp.shows() and tp.full
-    for x, _y, side, _h in (tp.a, tp.b, tp.pause):
-        assert ox + int(320 * s) <= x and x + side <= size[0]
+    edge = ox + int(320 * s)
+    assert tp.lined == top, "on top B is an outline, over the game's edge by an eighth of it at most"
+    for r, least in ((tp.a, edge), (tp.pause, edge), (tp.b, edge - int(320 * s) // T.LINED_PART if top else edge)):
+        assert least <= r[0] and r[0] + r[2] <= size[0]
     assert (tp.cx + (tp.knob if top else tp.ring)) <= ox
     assert 2 * tp.ring >= int(T.STICK_MM * tp.per_mm()) - 1, "the stick keeps its size"
-    if not top:
-        assert tp.b[0] + tp.b[2] <= tp.a[0], "B beside A, not over it"
+    assert tp.b[0] + tp.b[2] <= tp.a[0], "B beside A, not over it"
     assert ws.wm.play_viewport() is not None, "the kernel's front takes it"
 
 
