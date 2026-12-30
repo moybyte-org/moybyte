@@ -68,6 +68,26 @@ def test_a_scratch_drawing_is_gone_and_the_persons_is_open_again(board):
     paint_scratch.end(board)                # nothing where none is under way
 
 
+def test_a_card_nobody_drew_on_has_no_drawing_after(board):
+    """Paint then has no drawing to go back to: its page is a new one nobody
+    marked, which no later save writes."""
+    ws, app = board.ws, board.ws.app("artwork")
+    ws.home.go_home()
+    ws.carts_store.delete_file("drawings", "mine", ws.carts_root)
+    app._art._set_doc_name(None)
+    was = on_glass.take_files(board)
+    assert was["drawings"] == []
+    assert ws.spine.open_app(app)
+    paint_scratch.begin(board)
+    app._paint_at((10, 10), (200, 100))
+    app._mark_changed()
+    assert app._save()
+    ws.home.go_home()
+    paint_scratch.end(board)
+    assert app.keep()                       # what a VM stop asks of every app
+    assert on_glass.files_left(board, was) == []
+
+
 def test_the_names_come_by_the_page(board):
     for i in range(20):
         moy_carts.save_file("docs", "note%02d" % i, "x", board.ws.carts_root)
