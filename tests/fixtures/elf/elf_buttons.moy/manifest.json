@@ -1,0 +1,10 @@
+{
+  "title": "Game Buttons",
+  "id": "elf.buttons",
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

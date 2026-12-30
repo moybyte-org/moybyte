@@ -1748,7 +1748,7 @@ static void seal_key(void *arg) {
     // Another key in its place would close every file sealed under it: one is
     // made only where the medium says there is none.
     int there = moycore_files_there(f, SEAL, sizeof SEAL - 1u);
-    if (there == 0) {
+    if (there == 0 && moy_seal_random != NULL) {
         moy_seal_random(key, sizeof key);
         s->ok = moycore_files_write(f, SEAL, sizeof SEAL - 1u, key, sizeof key) == 0;
     } else if (there > 0) {

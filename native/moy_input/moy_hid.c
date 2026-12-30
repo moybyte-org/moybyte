@@ -1804,6 +1804,11 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     uint32_t buttons = pad;
     int32_t key = 0;
     any = pad != 0;
+    // A key that typed is no button until it is let go: Esc held as text mode ends
+    // would else be a second Esc, to what it uncovered.
+    for (int i = 0; i < 32; i++) {
+        s->typed[i] = text ? usage[i] : s->typed[i] & usage[i];
+    }
     // Ascending usage: the first one that types a byte is the held key, like
     // the T-Deck's raw matrix -- editors edge-detect it, carts read its level.
     for (int u = 0; u < 256; u++) {
@@ -1815,7 +1820,7 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
             buttons |= direct_button((uint8_t)u);   // a chord's arrow is its key event alone
         }
         int32_t k = moy_hid_event((uint8_t)u, mods, caps);
-        if (!text) {
+        if (!text && !(s->typed[u >> 3] & (1u << (u & 7)))) {
             buttons |= moy_hid_buttons_for_key(moy_input_typed(k), cart);
         }
         if (key == 0) {

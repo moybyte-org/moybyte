@@ -52,6 +52,7 @@ def _editor_tab(ws):
 
 # How long the console's key is held to open the task manager, ms.
 START_HOLD_MS = 500
+ESC_WAIT_MS = 200           # past it, two of a held key's repeats
 
 
 class InputRouter:
@@ -278,13 +279,18 @@ class InputRouter:
         # Esc (`stop`) is the host's back on a fullscreen surface, and B on
         # one whose B is its back (`InputPolicy.takes_b`): one cascade
         # (`InputPolicy.back`), whatever the surface. A game's B is its own;
-        # its Esc pauses it.
+        # its Esc pauses it, full screen on the desk too, where its layer is
+        # the window stack's.
         back = None
         if pressed and not ws.windowed_chrome:
             if i.pressed("stop"):
                 back = True
             elif i.pressed("b"):
                 back = policy.holder()
+        elif (pressed and i.pressed("stop") and ws.plays_fullscreen()
+                and ws.modal_layer() is None and not ws.about):
+            policy.back()
+            return
         if policy.typed_escape(i):
             return
         # A menu holding the keys (the system menu, the pause menu, the
@@ -1074,6 +1080,14 @@ class InputRouter:
         ws.system_key()
         i.spend_edges()
         return True
+
+    def esc_waits(self):
+        """Whether an Esc that went down over a game may still become a hold
+        (`_esc_hold`): the console's frames until its first repeat past
+        START_HOLD_MS, so the kernel's front leaves it them
+        (`player_pace.Pace.front_again`)."""
+        return (self._esc_down != 0
+                and _ticks_diff(_ticks_ms(), self._esc_down) < START_HOLD_MS + ESC_WAIT_MS)
 
     def _task_key(self, i):
         """Ctrl+Shift+Esc, before any layer: the task manager, as a desktop

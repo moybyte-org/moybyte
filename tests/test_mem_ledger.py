@@ -599,6 +599,15 @@ def test_a_cache_left_is_no_residue_until_somebody_holds_it(s3_line):
     mm.give(q)
 
 
+def test_whether_psram_has_a_whole_piece_is_the_growth_step(s3_line):
+    assert mm.whole()
+    mm.fake_largest(STEP - 1)
+    assert not mm.whole()
+    mm.fake_largest(STEP)
+    assert mm.whole()
+    mm.fake_largest(0)
+
+
 def test_a_refused_holder_is_told_when_a_cache_would_fit(s3_line):
     """`cache_fits` answers as `cache` would, without a count or a word: no
     while a run's reservation takes the headroom, yes once it ended; and no

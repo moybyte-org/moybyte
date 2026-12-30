@@ -207,6 +207,11 @@ class moy_ring_t(_c.Structure):
         ("bx", _c.c_int16),
         ("by", _c.c_int16),
         ("br", _c.c_int16),
+        ("xx", _c.c_int16),
+        ("xy", _c.c_int16),
+        ("yx", _c.c_int16),
+        ("yy", _c.c_int16),
+        ("names", _c.c_uint16),
         ("px", _c.c_int16),
         ("py", _c.c_int16),
         ("pw", _c.c_int16),
@@ -233,7 +238,7 @@ class moy_cursor_slot_t(_c.Structure):
         ("drawn", _c.c_uint16 * 4096),
         ("ring", moy_ring_t),
         ("nring", _c.c_uint16),
-        ("end", _c.c_uint16 * 5),
+        ("end", _c.c_uint16 * 7),
         ("under", _c.c_uint16 * 12288),
     ]
 

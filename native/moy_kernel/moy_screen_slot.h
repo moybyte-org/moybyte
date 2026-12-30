@@ -50,10 +50,27 @@
 // held, at the lend's end, which copies the frame in, and at the slot's close.
 // A console without the lever takes a held frame as any other.
 //
-// THE FRAME MESSAGE: each frame call posts the system's "frame" message,
-// [held, pressed, ms, words...], to the process unless its queue holds one
-// unread (moy_evq_queued), so a slow program is never flooded: the frame
-// loop in sdk/include/moybyte/frame.h reads it.
+// THE FRAME MESSAGE: each frame call says the system's "frame" message,
+// [held, pressed, ms, words...], to the process: posted where its queue is
+// empty, and where the last one still waits unread, that one renewed in its
+// place (moy_evq_renew). So a slow program is never flooded and starts its
+// next picture from the buttons of the last frame call, not of the one its
+// last picture started at. The frame loop in sdk/include/moybyte/frame.h
+// reads it. A message renewed says:
+//   the milliseconds of every call since the last one read, added up;
+//   each button's changes since then one a message, in their order: a button
+//     tapped while the program drew is held in one message and let go in the
+//     next, and one let go and pressed again is let go in between. A button
+//     owes three changes at most, its last ones, and a press reads as pressed
+//     in the message that holds it;
+//   the pointer where it is now, but a press the program has not read stays
+//     at the place it was made until it is read;
+//   the key, the steps and the key's repeats it had, or the call's own. Where
+//     both have one the call is refused (no SENT), and its caller keeps them
+//     for the next, as it does while another message fills the queue;
+//   every other word as it is now.
+// A match's frame (its seed set) is a tick: posted each as it is, never
+// renewed.
 //
 // THE PROGRAM'S CALLS. A row the program calls that runs on the VM's task is
 // a hop on the VM's queue (moy_vmq_hop), and the VM's task may be the one
@@ -150,15 +167,15 @@ bool moy_screen_slot_held(uint32_t pid);
 // its own again.
 void moy_screen_slot_reads(uint32_t pid, void (*done)(void *ctx), void *ctx);
 
-// The VM's task, once a frame: the frame message posted unless one waits
-// unread, or whatever waits where the frame is a match's, each a tick its
+// The VM's task, once a frame: the frame message said (THE FRAME MESSAGE),
+// or posted whatever waits where the frame is a match's, each a tick its
 // console held until the last was read (runtime/run/elf_run.py's
 // lockstep_ready) and what waits before it a message for that tick (its arguments followed by the `n_in` words at `in`; none at all
 // where `n_in` is below 0: a match's tick the program has not taken yet,
 // whose frames it still presents, moy_os.h's moy_os_game_serve), then up to
 // `max_ms` waiting for a present (the frame taken let go to it), the
 // program's hops served meanwhile (0 where no task can block: stepped). A
-// mask: MOY_SCREEN_SLOT_SENT where the message was posted,
+// mask: MOY_SCREEN_SLOT_SENT where the message has what the call said,
 // MOY_SCREEN_SLOT_SHOWN where a newer frame was presented and taken, and
 // with SHOWN the MIXED slot's kind of frame, DIRECT or PALETTE (none: indices);
 // -ENODEV for no slot.
