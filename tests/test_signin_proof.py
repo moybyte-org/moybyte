@@ -301,6 +301,25 @@ def test_a_withdrawn_app_is_signed_out_whatever_its_folder_says(A, T, shelf):  #
     assert A.open() == P_OTHER
 
 
+def test_an_app_a_person_said_yes_to_stays_signed_in_once_an_index_lists_it(A, T):  # noqa: F811
+    """A cart pushed by hand and signed in by a yes: a signed index's version of it over it needs no new
+    sign-in, and no Developer access from then on."""
+    ssh_computers.set_dev(A.ws, True)
+    assert A.open() == P_OTHER
+    assert N.code_put(ID, 1, N.proof_sums(A.pid)) == 0      # (the page's yes: MOY_VAULT_SAID_YES)
+    _signed_in(T)
+    T.go()
+    assert N.proof_of(A.pid) == P_YES and A.ask("state", NAME) in (1, 2)
+    A.edit()                                                # the new version
+    pkg.vouch(str(A.dir), {"folder": "house.moy", "reviewed": True}, A.files())
+    ssh_computers.set_dev(A.ws, False)
+    assert A.again() == P_CHECKED
+    assert [r[3] for r in signin.rows()] == [True] and A.ask("state", NAME) in (1, 2)
+    A.edit()
+    signin.vouch(ID, A.files())                             # and the one after it
+    assert A.again() == P_CHECKED and A.ask("state", NAME) in (1, 2)
+
+
 def test_an_install_vouches_only_for_a_signed_index(A, T):  # noqa: F811
     stage = str(A.dir)
     pkg.vouch(stage, {"folder": "house.moy", "reviewed": True}, A.files())
