@@ -987,3 +987,25 @@ def test_home_is_whole_again_after_each_app_opened_over_it(tmp_path, size, desk)
     finally:
         a.home.close()
         ws.spine.exit()
+
+
+@pytest.mark.parametrize("size,desk", [("800x1280", True), ("480x320", False)])
+def test_home_is_whole_after_an_app_behind_it_is_closed(tmp_path, size, desk):
+    """Smoke brings Home over Calc, and Calc is ended in the task manager."""
+    a = _console(tmp_path, size, desk)
+    ws = a.ws
+    try:
+        home, room = ws.run.player, a.value(ROOM)
+        a.lua('open_app("moybyte.calc.moy")')
+        a.frames(6)
+        assert ws.run.player is not home
+        ws.procs.switch(next(p for p in ws.procs.list if p.player is home))
+        a.frames(6)
+        assert ws.run.player is home and ws.procs.list
+        ws.procs.close(ws.procs.list[0])
+        assert a.value(ROOM) == room
+        a.frames(20)
+        assert a.value(ROOM) == room
+    finally:
+        a.home.close()
+        ws.spine.exit()
