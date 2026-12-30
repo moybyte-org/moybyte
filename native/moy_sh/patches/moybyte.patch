@@ -27,6 +27,8 @@ dash as a session of the kernel's shell rather than a process of a Unix:
   table (moy_sh_find_builtin). The environment is not imported, PATH is /bin,
   setlocale and putenv go, mail checking, times and dash_errno go.
 - Signal names with no entry (NULL) are skipped.
+- cd takes a path apart with strtok_r: newlib's strtok makes 80 bytes at a
+  task's first call and keeps them while the task lives.
 - Headers a chip's C library lacks and nothing uses go (sys/ioctl.h,
   sys/mman.h, arpa/inet.h: htonl is moy_sh_posix.h's).
 - A pointer a search function answers into a const string or table is kept
@@ -202,6 +204,32 @@ index bcd1484..c4af0c6 100644
  
  STATIC int
  cdopt()
+@@ -193,6 +194,7 @@ updatepwd(const char *dir)
+ 	char *new;
+ 	char *p;
+ 	char *cdcomppath;
++	char *rest;
+ 	const char *lim;
+ 
+ #ifdef __CYGWIN__
+@@ -234,7 +236,7 @@ updatepwd(const char *dir)
+ 			lim++;
+ 		}
+ 	}
+-	p = strtok(cdcomppath, "/");
++	p = strtok_r(cdcomppath, "/", &rest);
+ 	while (p) {
+ 		switch(*p) {
+ 		case '.':
+@@ -252,7 +254,7 @@ updatepwd(const char *dir)
+ 			new = stputs(p, new);
+ 			USTPUTC('/', new);
+ 		}
+-		p = strtok(0, "/");
++		p = strtok_r(NULL, "/", &rest);
+ 	}
+ 	if (new > lim)
+ 		STUNPUTC(new);
 @@ -313,7 +314,7 @@ setpwd(const char *val, int setold)
  	INTOFF;
  	if (physdir != nullstr) {

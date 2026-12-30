@@ -90,6 +90,19 @@ def test_the_copy_carries_the_licence_and_no_gpl_helper(manifest):
     assert not any(f.endswith("mksignames.c") or f.endswith("signames.c") for f in files)
 
 
+def test_the_shell_calls_nothing_that_newlib_keeps_a_block_for():
+    """newlib's strtok, and the like, make a block of the heap at a task's
+    first call and keep it while the task lives: made in a session, on a C3 it
+    lay in the middle of the largest free run (2026-12-30)."""
+    keeps = re.compile(r"\b(?:strtok|localtime|gmtime|asctime|ctime|drand48|lrand48|mblen|mbtowc|wctomb"
+                       r"|l64a)\s*\(")
+    for name in os.listdir(os.path.join(MODULE, "dash")):
+        if name.endswith((".c", ".h")):
+            with open(os.path.join(MODULE, "dash", name), encoding="utf-8") as f:
+                said = [ln.strip() for ln in f if keeps.search(ln) and "define" not in ln]
+            assert not said, (name, said)
+
+
 def test_a_clone_at_the_pin_rebuilds_the_copy(manifest, vendor):
     """With a dash clone at hand (.build/dash or $MOYBYTE_DASH): the pin, the
     patches and the generators make exactly the copy."""

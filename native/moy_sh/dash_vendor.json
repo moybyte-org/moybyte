@@ -12,7 +12,7 @@
     "native/moy_sh/dash/builtins.c": "11a1c3c1d222dee9bec7df846e350b03e6d63ffa2d3a4c9ae7ff69956a743612",
     "native/moy_sh/dash/builtins.def.in": "2875e91738208806f1a427c1798219395603ddcc6814a1589d65d6d8bfe1b11d",
     "native/moy_sh/dash/builtins.h": "5aa68b41c5bc45d01f80b8cf89f8bd3f61dd47d23ee477eeaed7ae910c06eff1",
-    "native/moy_sh/dash/cd.c": "b1b98967c5e05ef17b9752495c804d9897a7e4e8f2b4b70c963d48cc53fc3d1b",
+    "native/moy_sh/dash/cd.c": "f1f56e2444d20d41b5b9d0539d7f5a411b415bdd96835b33c2a624de53712852",
     "native/moy_sh/dash/cd.h": "0287d20622d7cdb46d60f8828282056a67b5701551a7d91206b015f74929cbb3",
     "native/moy_sh/dash/error.c": "8bff7971a03ab4980571c660dfe5db7cf2a3e5f2bb3496aa1d0dae447c24317f",
     "native/moy_sh/dash/error.h": "cb125a6027d7a5740a52431355bf4f2b6c3db8874fc48b73765402a6da69f698",
@@ -66,7 +66,7 @@
     "native/moy_sh/dash/var.h": "41d1e397d19d25b502ba15c3ff7d9117768509bd1c5b2367a06bc7a6d239bc4a"
   },
   "patches": {
-    "native/moy_sh/patches/moybyte.patch": "7f746a0677e1b86c5ea0635a881bb5825ea7d06294c772e8dd9d494bbe012402"
+    "native/moy_sh/patches/moybyte.patch": "1998949696bc483f437599919d882f7833a0fe5f03ac02cebebfa94ea4caeac8"
   },
   "upstream": {
     "commit": "037bbdfd330017c368caf6242f977974123239b5",
