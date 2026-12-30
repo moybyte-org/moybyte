@@ -133,10 +133,8 @@ def test_what_the_pause_card_sets_holds_at_the_console(board, shelf):
     top = board.pyval("bool(ws.pad_top)", strict=True)
     kept = board.pyval("ws.system.get('pad_top')", strict=True)
     volume, light = board.pyval(_LEVELS, strict=True)
-    # the fixture's 320 by 240, in the middle: the stick has a second place there or not
-    pads = board.pyval("(lambda s: (lambda k: len(ws.tpad.packed(0, (s.w - 320 * k) // 2, "
-                       "(s.h - 240 * k) // 2, 320 * k, 240 * k)[1]) > 0)(min(s.w // 320, s.h // 240)))"
-                       "(ws.sys_canvas)", timeout=20, strict=True)
+    # the fixture's 320 by 240: the stick has a second place there or not
+    pads = board.pyval("len(ws.tpad.packed(0, 320, 240)[0][1]) > 0", timeout=20, strict=True)
     try:
         got, said = started(board, "card")
         assert got[:4] == [3, 1, 0, ""], said
