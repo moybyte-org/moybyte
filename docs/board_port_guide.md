@@ -75,7 +75,7 @@ tools/ci_image/board.sh --check              # is Docker installed and reachable
 ```
 
 The host side needs Python 3.10 or newer, a C compiler, CMake, git and
-Docker (the root `README.md`'s "Try it" names the packages). A
+Docker (`CONTRIBUTING.md`'s "Development" names the packages). A
 board image builds in Docker: `tools/ci_image/board.sh` builds the board
 image (ubuntu, Python 3.11, ESP-IDF at the release `tools/upstream_pins.env`
 names, with this tree's ESP-IDF patches) the first time, a large download
