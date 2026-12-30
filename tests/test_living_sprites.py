@@ -133,7 +133,7 @@ def test_a_sprite_stands_behind_what_is_nearer(tmp_path, monkeypatch):
     """...at the depth named, and only there."""
     ws, drv, _cart = _desk(tmp_path, monkeypatch, src="""
 def _draw():
-    moybyte.depth("sky")
+    moybyte.picture.depth("sky")
     spr(0, 150, 60, 0, 6, 0, 3, 3)
 """)
     clean, now = _clean(ws), _pixels(ws)
@@ -167,7 +167,7 @@ def _draw():
 @pytest.mark.parametrize("code, words", [
     ("def _draw():\n    circ(9, 9, 5, 8)\n", "circ() can't draw over a moving picture"),
     ("def _draw():\n    cls(1)\n", "cls() can't draw"),
-    ("def _draw():\n    moybyte.depth('river')\n    spr(0, 9, 9)\n",
+    ("def _draw():\n    moybyte.picture.depth('river')\n    spr(0, 9, 9)\n",
      "This picture has no depth 'river'. It has: sky, sea, land"),
     ("def _draw():\n    for i in range(70):\n        spr(9, i, 9)\n", "takes 64 sprites"),
     ("def _draw():\n    spr(900, 9, 9)\n", "a sprite the sheet doesn't have"),
@@ -209,10 +209,8 @@ def _draw():
     assert ws.wallpaper.living.over.n == 1 and _pixels(ws) != clean
 
 
-def test_the_names_are_a_moving_wallpapers_alone():
-    for verb in (moybyte.depth, moybyte.hour):
-        with pytest.raises(RuntimeError, match="works in a moving wallpaper"):
-            verb()
+def test_the_picture_is_a_moving_wallpapers_alone():
+    assert moybyte.picture is None
 
 
 def test_the_references_examples_run_in_one(tmp_path, monkeypatch):

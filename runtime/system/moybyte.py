@@ -1237,26 +1237,13 @@ def sun():
     return wallclock.sun() if wallclock.placed() else None
 
 
-# The moving wallpaper whose code runs now (living_sprites.Sprites), or None.
+# `moybyte.picture`: the moving wallpaper's whose code runs now (living_sprites.Picture), or None.
 LIVING = [None]
 
 
-def _living(verb):
-    s = LIVING[0]
-    if s is None:
-        raise RuntimeError("moybyte.%s() works in a moving wallpaper, on the desk" % verb)
-    return s
-
-
-def depth(name=None):
-    _living("depth").depth(name)
-
-
-def hour():
-    return _living("hour").hour
-
-
 def __getattr__(name):
+    if name == "picture":
+        return LIVING[0]
     if not name.startswith("_"):
         try:
             import devices

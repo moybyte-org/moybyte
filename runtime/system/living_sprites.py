@@ -1,4 +1,5 @@
 # Map (grep -n a name to jump there):
+#   Picture             moybyte.picture: the hour, and the depth the next sprites stand at
 #   Sprites             a moving wallpaper's sprites, laid into its picture
 #   Sprites.names       what the cart may call
 #   Sprites.asks        the cart's code run for the next picture
@@ -15,7 +16,7 @@ are laid on the glass again (native/moy_gfx/moy_stamp.h).
 
 A sprite's 16 colours show as the picture's colours nearest to them, and turn
 with the hour as those do; `pal(c, n)` names another of the 256 for one.
-`moybyte.depth(name)` puts the sprites after it behind what is nearer:
+`moybyte.picture.depth(name)` puts the sprites after it behind what is nearer:
 `living.json`'s `depths` names how many of the picture's colours, from the
 first, lie at that depth or farther."""
 
@@ -33,6 +34,23 @@ OVER = 256                  # nearer than every colour
 NOT_HERE = ("cls", "pix", "line", "rect", "rectb", "circ", "circb", "tri", "trib", "oval",
             "ovalb", "fillp", "print", "clip", "camera", "palt", "sspr", "tline", "map",
             "background", "make_layer", "draw_layer")
+
+
+class Picture:
+    """`moybyte.picture`, while the cart's code runs."""
+
+    def __init__(self, sprites):
+        self._s = sprites
+
+    def hour(self):
+        return self._s.hour
+
+    def depth(self, name=None):
+        s = self._s
+        if name is not None and name not in s.depths:
+            raise ValueError("This picture has no depth %r. It has: %s"
+                             % (name, ", ".join(sorted(s.depths, key=s.depths.get)) or "none"))
+        s.near = OVER if name is None else s.depths[name]
 
 
 class Sprites(Places):
@@ -53,6 +71,7 @@ class Sprites(Places):
         self.lent = True            # a sprite was drawn with it
         self.near = OVER
         self.hour = 12.0
+        self.picture = Picture(self)
         self.update = self.draw = None
         self.geo = array("h", bytes(14))
         self.sheet = None
@@ -123,16 +142,6 @@ class Sprites(Places):
             self.look = self.last
             self.lent = False
         t[16 * self.look + (c & 15)] = n & 255
-
-    def depth(self, name=None):
-        if name is None:
-            self.near = OVER
-        elif name in self.depths:
-            self.near = self.depths[name]
-        else:
-            self.near = OVER
-            self.say("This picture has no depth %r. It has: %s" % (name, ", ".join(sorted(self.depths, key=self.depths.get))
-                                                                   or "none"))
 
     # -- the picture -------------------------------------------------------------
 

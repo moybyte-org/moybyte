@@ -165,7 +165,9 @@ def test_python_holds_every_name_the_page_gives_it_and_no_more():
              and n not in shell}
     faces = {"moybyte." + n for n in ("http", "socket", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds", "house")}
     said = {n for n in page if n.startswith("moybyte.")}
-    assert said == calls | faces
+    import living_sprites
+    picture = {"moybyte.picture." + n for n in vars(living_sprites.Picture) if not n.startswith("_")}
+    assert said == calls | faces | picture
     src = open(system_api.__file__, encoding="utf-8").read()
     given = set(re.findall(r'ns\["(\w+)"\]', src)) - {"files", "prefs", "clipboard"}
     files = {"files." + n for n, f in vars(system_api.ScopedFiles).items() if not n.startswith("_")} | {"files.kind"}
@@ -298,7 +300,7 @@ def met(self, coin): pass
 
 
 # a moving wallpaper's names: tests/test_living_sprites.py runs their examples
-WALLPAPER = r"moybyte\.(depth|hour)\b"
+WALLPAPER = r"moybyte\.picture\b"
 
 
 def test_an_app_s_examples_run(tmp_path):

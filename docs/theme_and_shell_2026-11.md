@@ -1260,8 +1260,8 @@ one's that says so (below).
   picture, and nowhere else: not beside a game, under a full screen or on a
   board that shows the picture still. It draws with `spr`, and `W` and `H` are
   the picture's size. A sprite's colours show as the picture's nearest and
-  turn with the hour; `pal(c, n)` names one of its 256, `moybyte.depth(name)`
-  stands a sprite behind what is nearer, `moybyte.hour()` is the hour it
+  turn with the hour; `pal(c, n)` names one of its 256, `moybyte.picture.depth(name)`
+  stands a sprite behind what is nearer, `moybyte.picture.hour()` is the hour it
   shows. What can't be done there (`cls`, a name no depth has, an error) is
   said once, in the log and as the Editor's error where the cart is open. It
   is written in Python, and because its code runs it asks before the first
