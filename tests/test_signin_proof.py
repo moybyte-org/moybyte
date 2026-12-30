@@ -125,7 +125,7 @@ def test_the_version_an_index_listed_is_signed_in_and_a_changed_one_is_not(A, T)
     assert N.proof_of(A.pid) == P_CHECKED, "what runs is what was read"
     assert A.again() == P_OTHER
     assert A.ask("state", NAME) == 0 and A.ask("get", A.srv.url + "/api/") == "refused"
-    assert "isn't signed in" in str(A.ws.notice_up) and "Get carts" in str(A.ws.notice_up)
+    assert "isn't signed in" in str(A.ws.notice_up) and "Get Carts" in str(A.ws.notice_up)
     A.ws.notices.withdraw(A.ws.notice_up[0])
     assert A.again() == P_OTHER and A.ws.notice_up is None, "said once"
     assert signin.lost(ID)
@@ -424,7 +424,7 @@ def test_a_yes_holds_for_the_app_s_own_service_and_nothing_is_said(A, T, monkeyp
     A.edit()
     A.edit("service.lua")
     A.ws.carts.rescan()
-    assert A.again() == P_OTHER and "Sign in again" in str(A.ws.notice_up)
+    assert A.again() == P_OTHER and "sign in again" in str(A.ws.notice_up)
     assert _service(A) == P_OTHER
     A.ws.notices.withdraw(A.ws.notice_up[0])
     _yes(A, T, monkeypatch)

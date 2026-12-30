@@ -2312,7 +2312,7 @@ ui.page("more", function()
     rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
-            said("Moy Home can't tell you about the door while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
+            said("Moy Home can't show you notices while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })

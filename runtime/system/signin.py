@@ -221,8 +221,8 @@ def started(ws, pid, cart):
         return
     _said.add(app)
     ws.notices.notice("%s isn't signed in" % (cart.get("title") or app),
-                      "Turn on Developer access: Settings, Computers" if kind == P_YES
-                      else "Get it again in Get carts" if _N.code_kind(app) == CODE_CHECKED else "Sign in again in the app", "warn")
+                      "In Settings, Computers, turn on Developer access" if kind == P_YES
+                      else "Install it again from Get Carts" if _N.code_kind(app) == CODE_CHECKED else "Open the app and sign in again", "warn")
 
 
 def _service_sums(pid, had):

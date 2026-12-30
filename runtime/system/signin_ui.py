@@ -99,7 +99,7 @@ def _claimed(head, say):
 def _ask(head, say):
     ui.label("Let {app} control your home?", wrap="word", **head)
     ui.label("It can control everything in Home Assistant, including locks and garage doors.", wrap="word", **say)
-    ui.label("Part of it works in the background, also while another app is open.", wrap="word", shown="serves", **say)
+    ui.label("It can use this sign-in in the background too, while you're in another app.", wrap="word", shown="serves", **say)
     ui.label("Home Assistant account: {user}", tone="dim", wrap="word", **say)
     ui.label("Nobody has checked this version of the app. Go on only if you know who made it.", tone="danger", wrap="word",
              shown="pushed", **say)
