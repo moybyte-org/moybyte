@@ -11,7 +11,7 @@ page the C engine lays out and paints.
 The themes are cards (`ui.cards`), each picture the theme's own ground,
 bar, surface and accent, drawn when the engine asks (`ui.pictures.put`),
 the theme in use wearing the current mark; under them the rows: MODE (a
-seg, where the theme has two modes: Day, Night and By clock), ACCENT
+seg, where the theme has two modes: Day, Night and By the sun), ACCENT
 (eight swatches: the theme's own and `OFFERED`), TINT, WALLPAPER (a link to the wallpapers' page),
 WINDOW STYLE (where windows are), FONT, CODE FONT (where the image draws
 more than one), CHROME SIZE (where the panel takes more than one), POINTER
@@ -94,9 +94,9 @@ ROWS = {"Mode": "mode", "Accent": "accent", "Tint": "tint", "Wallpaper": "wallpa
 # -- the pages ------------------------------------------------------------------------
 
 _PICKS = dict(key="v", v="", word="", icon="")
-# The Mode row: Day the sun, Night the moon, and by the clock day or night as the hour is.
+# The Mode row: Day the sun, Night the moon, and by the sun day from its rise to its setting.
 MODES = ("light", "dark", "clock")
-MODE_WORDS = ("Day", "Night", "By clock")
+MODE_WORDS = ("Day", "Night", "By the sun")
 MODE_ICONS = ("sun", "moon", "timer")
 s = ui.state(
     status="",                  # the desk band's lead: the theme, its mode, where it comes from

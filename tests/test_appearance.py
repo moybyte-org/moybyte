@@ -1370,19 +1370,20 @@ def test_an_archived_theme_imports_under_its_own_name(tmp_path):
     assert ui_draw.theme_resolve(Path(again, "theme.json").read_bytes())[0] == 0
 
 
-# -- the Mode "By clock" ---------------------------------------------------
+# -- the Mode "By the sun" ---------------------------------------------------
 
 def _hour(monkeypatch, h):
-    monkeypatch.setattr(appearance._wc, "localtime", lambda t=None: None if h is None else (2026, 12, 29, h, 0, 0, 1, 363))
+    monkeypatch.setattr(appearance._wc, "localtime", lambda t=None: None if h is None else (2026, 12, 29, int(h), int(h * 60) % 60, 0, 1, 363))
+    monkeypatch.setattr(appearance._wc, "sun", lambda t=None: None if h is None else (474, 978))   # 7:54, 16:18
 
 
-def test_by_the_clock_night_comes_by_itself_and_is_kept_as_the_mode(tmp_path, monkeypatch):
+def test_by_the_sun_night_comes_by_itself_and_is_kept_as_the_mode(tmp_path, monkeypatch):
     ws = build_ws(tmp_path)
     look = ws.look
     _hour(monkeypatch, 12)
     look.set_theme_variant("clock")
     assert (look.theme_variant, look.mode(), _stored(ws)["theme_variant"]) == ("light", "clock", "clock")
-    for h, variant in ((19, "light"), (20, "dark"), (3, "dark"), (6, "dark"), (7, "light"), (None, "light")):
+    for h, variant in ((16.2, "light"), (16.3, "dark"), (3, "dark"), (7.8, "dark"), (7.9, "light"), (None, "light")):
         _hour(monkeypatch, h)
         look.tick(look.HOUR_S)
         assert look.theme_variant == variant, h
@@ -1414,7 +1415,7 @@ def test_the_night_waits_for_a_game_and_for_somebody_who_types(tmp_path, monkeyp
     assert look.theme_variant == "dark"
 
 
-def test_a_theme_of_one_mode_stands_still_by_the_clock(tmp_path, monkeypatch):
+def test_a_theme_of_one_mode_stands_still_by_the_sun(tmp_path, monkeypatch):
     ws = build_ws(tmp_path)
     look = ws.look
     _hour(monkeypatch, 12)

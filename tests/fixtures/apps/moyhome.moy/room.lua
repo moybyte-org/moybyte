@@ -8,8 +8,8 @@ local exp, sin, floor = math.exp, math.sin, math.floor
 local mix, clamp = PEN.mix, PEN.clamp
 local C = PEN.colours
 
--- The light by the hour: each colour is given at these hours and runs between them. At 7 and at 20
--- the wall goes over from dark to pale and back, and the words' ink with it.
+-- The light by the hour of the sun: each colour is given at these hours and runs between them. At 7, as
+-- it rises, and at 20, as it sets, the wall goes over from dark to pale and back, and the words' ink with it.
 local HOURS = { 0, 5, 6.2, 6.99, 7, 8.5, 12, 15.5, 17.6, 19.99, 20, 22.4, 22.6, 24 }
 local DAWN, DUSK = 7, 20
 local TONES = {
@@ -129,7 +129,7 @@ local function light_of(P, o)
     end
     g.wall, g.wall2 = under(tone("wall", h), W.wall), under(tone("wall2", h), W.wall, .92)
     g.top, g.low, g.far = sky("top", 1), sky("low", 2), under(tone("far", h), W.far)
-    g.lit = h >= 16.8 and h < 22.5 or W.dim and h >= 6 and h < 22.5
+    g.lit = o.act ~= "sleep" and (h >= 16.8 or night or W.dim)      -- (he puts it out)
     g.dim = W.dim
     g.lamp = not (o.lamp and g.lit) and 0 or (night or W.dim) and 1 or clamp((h - 16.8) / 2.4, .25, 1)
     local tint, lx, ly = under(tone("tint", h), W.tint), P.lamp[1], P.lamp[2] - P.lamp[3] * .82
@@ -497,19 +497,21 @@ function PICTURES.room(look)
     local D = DRESS.read(look.dress)
     local self, beat = { lamp = true, up = true }, 0    -- Home's lamps show by day too, its words stand high; his steps go on, whatever is drawn anew
     -- `clear`: `words`, where Home's words stand (plan_for); `lit`, whether the light is on in each
-    -- of Home's rooms that has one: his lamp stays dark where all of them are; `clock`, the real hour.
+    -- of Home's rooms that has one: his lamp stays dark where all of them are; `clock`, the real
+    -- hour, which says what he does; `sun`, the hour by the sun, which says how light it is.
     function self:at(w, h, hour, sky, dark, clear, whole)
         clear = clear or {}
         local P = plan_for(w, h, clear.words or {})
         if not P then return plain:at(w, h, hour, sky, dark, clear, whole) end
         local clock = clear.clock or hour
+        local sun = clear.sun or clock
         local o = { sky = WEATHER.of(sky), D = D, dark = dark }
         o.act = MOY.doing(clock, o.sky)
         -- the hour's light, or where the theme shows the other one, an evening's by the lamp or a late sun's
         -- (a dressing says itself what the words stand on, so its window has the real one)
-        if D then o.hour = clock
-        elseif dark then o.hour = (clock < DAWN or clock >= DUSK) and clock or 21
-        else o.hour = clamp(clock, DAWN, DUSK - .1) end
+        if D then o.hour = sun
+        elseif dark then o.hour = (sun < DAWN or sun >= DUSK) and sun or 21
+        else o.hour = clamp(sun, DAWN, DUSK - .1) end
         local known, on = false, false
         for _, v in pairs(clear.lit or {}) do known, on = true, on or v end
         o.lamp = on or not known

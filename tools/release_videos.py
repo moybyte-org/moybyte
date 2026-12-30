@@ -70,7 +70,7 @@ class Reel:
 
     def show(self, ws, drv):
         self.ws, self.drv = ws, drv
-        ws.look.HOUR_S = 0.0                    # Mode "By clock" looks at each frame's hour
+        ws.look.HOUR_S = 0.0                    # Mode "By the sun" looks at each frame's hour
         ws.ach.mute = True
         no_unlock_banner(ws)
         ws.input_used("touch")

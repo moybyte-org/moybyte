@@ -111,6 +111,7 @@ enum {
     X("signed_in") \
     X("pair_home") \
     X("screen") \
+    X("sun") \
     X("clock") \
     X("lobby") \
     X("match_digest") \

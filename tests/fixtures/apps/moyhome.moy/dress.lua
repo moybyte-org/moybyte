@@ -268,7 +268,7 @@ function DRESS.sky(pen, o, g)
     local moon = night and hr > 19 or hr < 5.6
     local m = moon and (hr + 4) % 24 / 9.8 or g.sun
     local sx, sy, r = x + w * (.1 + .8 * m), y + h * (.62 - (moon and .36 or .42) * sin(clamp(m, 0, 1) * math.pi)), 25 * big
-    if open then
+    if open and (moon or not night) then
         pen:c(sx, sy, r, g.shine)
         if moon then pen:c(sx - r * .45, sy - r * .22, r * .92, g.glass) end
     end

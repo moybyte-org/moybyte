@@ -456,7 +456,7 @@ def test_a_zone_picked_shows_on_the_rows_it_returns_to(tmp_path, size):
     _open(g, "settings")
     sl = g.ws.settings_layer
     e = sl.rows.engine
-    place, tz = [z for z in wallclock.ZONES if z[1] != wallclock.zone()][0]
+    place, tz = [z[:2] for z in wallclock.ZONES if z[1] != wallclock.zone()][0]
     sl.open_page("tz")
     g.settle(3)
     g.ws.toggles.set_time_zone(tz)

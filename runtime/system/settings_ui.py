@@ -84,9 +84,9 @@ def tz_opened():
         # the picker's rows are `wallclock.ZONES`, a constant: made at the first
         # visit alone, each TZ string parsed for its offset (#352)
         s.zones = [{"tz": tz, "place": place, "off": _wc.utc_label(_wc.parse(tz)[1])}
-                   for place, tz in _wc.ZONES]
+                   for place, tz, _lat, _lon in _wc.ZONES]
     s.zone = _wc.zone()
-    s.sel = s.zone if any(tz == s.zone for _p, tz in _wc.ZONES) else ""
+    s.sel = s.zone if any(z[1] == s.zone for z in _wc.ZONES) else ""
 
 
 def use(row):

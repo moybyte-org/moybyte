@@ -34,7 +34,7 @@
   "moybyte": {
     "type": "app",
     "front": true,
-    "api": 32,
+    "api": 33,
     "permissions": [
       "http",
       "prefs",

@@ -181,11 +181,11 @@ function show_scene()
         local sum = #room.lamps > 0 and lights.sum(room.lamps)
         if sum and sum.on + sum.dark > 0 then lit[i] = sum.on > 0 end
     end
-    clear.lit, clear.clock = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6
+    clear.lit, clear.clock, clear.sun = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6, sun_hour()
     local rooms = ""
     for i = 1, (dark or scene.lamp) and #have.rooms or 0 do rooms = rooms .. (lit[i] == nil and "-" or lit[i] and "1" or "0") end
     PEN.still = not (s.moving and own_surface())
-    local is = table.concat({ tostring(PEN.still), rooms, clear.clock, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
+    local is = table.concat({ tostring(PEN.still), rooms, clear.clock, clear.sun, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
     for _, at in ipairs(clear.words or {}) do is = is .. " " .. table.concat(at, ",") end
     if is == scene_is then return end
     scene_is = is
@@ -196,10 +196,25 @@ function show_scene()
     s.scene = ui.image.own("scene")
 end
 
--- The hour in the sky: the clock's, but where the theme shows the other light, its own middle.
+-- The hour by the sun: 7 as it rises and 20 as it sets, whatever the clock says then. The two hours
+-- before it rises are 5 to 7, and from when it sets the evening runs on to half past ten by the clock.
+function sun_hour()
+    local m = (moybyte.clock(1) or 43200) // 600 % 144 * 10     -- the sky moves every ten minutes
+    local rises, sets = moybyte.sun() or 420, moybyte.sun(true) or 1200
+    local at = { { 0, 0 }, { rises - 120, 5 }, { rises, 7 }, { sets, 20 }, { 1350, 22.5 }, { 1440, 24 } }
+    if rises <= 120 then at[1], at[2] = { rises - 121, 0 }, { rises - 120, 5 } end
+    if sets >= 1340 then at[5] = { sets, 22.6 } end
+    local hour = 0
+    for i = 2, #at do
+        local a, b = at[i - 1], at[i]
+        if m >= a[1] and m < b[1] then hour = a[2] + (b[2] - a[2]) * (m - a[1]) / (b[1] - a[1]) end
+    end
+    return hour
+end
+
+-- The hour in the sky: the sun's, but where the theme shows the other light, its own middle.
 function sky_hour()
-    local now = moybyte.clock(1) or 43200
-    local hour = (now // 600 % 144) / 6             -- the sky moves every ten minutes
+    local hour = sun_hour()
     if dark and hour >= 8 and hour < 17.5 then return 23 end
     if not dark and (hour >= 20.5 or hour < 5.5) then return 12 end
     return hour

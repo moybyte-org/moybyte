@@ -969,13 +969,16 @@ class Appearance:
             if self._idle >= self.AUTOSAVE_S:
                 self.commit()
 
-    # The Mode "By clock": day from DAWN to DUSK, a look at the hour each HOUR_S.
-    CLOCK, DAWN, DUSK, HOUR_S = "clock", 7, 20, 5.0
+    # The Mode "By the sun", stored as "clock": day from sunrise to sunset, a look each HOUR_S.
+    CLOCK, HOUR_S = "clock", 5.0
 
     def _hour_variant(self):
         """The variant the hour asks for, day while the clock isn't set."""
         t = _wc.localtime()
-        return "light" if t is None or self.DAWN <= t[3] < self.DUSK else "dark"
+        if t is None:
+            return "light"
+        rises, sets = _wc.sun()
+        return "light" if rises <= t[3] * 60 + t[4] < sets else "dark"
 
     def _by_the_clock(self):
         """The other light where the hour has come for it: never under a game

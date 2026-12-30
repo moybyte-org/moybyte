@@ -273,3 +273,26 @@ def test_the_ground_shows_nowhere_in_the_room(room, size):
         one = pixels(data, size)
         data[5:8] = b"\xff\x00\xff"
         assert pixels(data, size) == one, (clock, sky)
+
+
+def test_the_light_is_the_sun_s_and_what_he_does_the_clock_s(room):
+    """Half past four in December: it's night outside, his lamp is lit and he plays. Ten at night in June
+    as at any time of the year, and at five in the morning the sun is up and he sleeps."""
+    def at(clock, sun, sky="sunny"):
+        dark = str(not 7 <= sun < 20).lower()
+        return bytes.fromhex(room.text("HEX((R:at(800, 545, 12, '%s', %s, { clock = %r, sun = %r, lit = {}, "
+                                       "words = { { 36, 440, 320 }, { 36, 465, 472 } } })))" % (sky, dark, clock, sun)))
+
+    def doing(clock, sky="sunny"):
+        return room.text("MOY.doing(%r, WEATHER.of('%s'))" % (clock, sky))
+    size = (800, 545)
+    assert [doing(h) for h in (5, 16.5, 18, 22, 23)] == ["sleep", "play", "read", "records", "sleep"]
+    wall = lambda data: pixels(data, size)[20 * 800 + 20]
+    assert wall(at(16.5, 20.1)) == wall(at(20.1, 20.1)) != wall(at(16.5, 16.5))
+    def lamp(data):                     # the brightest red about its shade
+        px = pixels(data, size)
+        return max(px[y * 800 + x] >> 11 for y in range(240, 330) for x in range(735, 790))
+    assert lamp(at(16.5, 20.1)) == lamp(at(6.5, 6.5)) == 31 and max(lamp(at(23, 23)), lamp(at(5.5, 5.5))) < 20
+    for clock, sun in ((16.5, 20.1), (5.2, 7.1), (12, 21), (0, 7.5), (23.5, 19.5), (7, 6)):
+        for sky in ("sunny", "lightning", "snowy"):
+            assert 60 < shapes(at(clock, sun, sky)) <= 255, (clock, sun, sky)
