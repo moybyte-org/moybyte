@@ -74,7 +74,7 @@ def gen_door_args(src):
 def gen_calls(src):
     o = ["_CALLS = {"]
     for name, fn in console_calls(src).items():
-        o.append('    "%s": _moybyte.%s,' % (name, fn))
+        o.append('    "%s": _moybyte.%s,' % (name, "_" + fn.replace(".", "_") if "." in fn else fn))
     o.append("}")
     return splice(SCHEDULER, "\n".join(o) + "\n")
 

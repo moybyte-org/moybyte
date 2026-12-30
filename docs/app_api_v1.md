@@ -1455,7 +1455,7 @@ secrets until it closes, the browser console keeps none.
 **The console in the house.** Under the `house` permission a program, a
 service most of all, makes the console a device in the person's Home
 Assistant: a speaker, a screen, a place for a message (`moybyte.house`).
-`open()` says which of them it takes care of, `moybyte.pair_home()` brings up
+`open()` says which of them it takes care of, `moybyte.house.pair()` brings up
 the console's page with the key to type in Home Assistant, once. The pairing is
 your app's: another app finds the console unpaired, and it goes when your app is
 removed. After that the

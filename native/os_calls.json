@@ -298,7 +298,7 @@
     {"name": "moybyte.front", "server": "call", "perm": "front", "py": ["moybyte.front"], "lua": ["moybyte.front"], "in": [], "ret": "int", "how": "hop", "door": true, "wasm": true, "wasi": true, "elf": 155, "example": []},
     {"name": "moybyte.sign_in", "server": "call", "perm": "signin", "py": ["moybyte.sign_in"], "lua": ["moybyte.sign_in"], "in": ["name:str", "address:str"], "ret": "int", "how": "hop", "example": ["probe", "http://127.0.0.1:1"]},
     {"name": "moybyte.signed_in", "server": "call", "perm": "signin", "py": ["moybyte.signed_in"], "lua": ["moybyte.signed_in"], "in": ["name:str"], "ret": "int", "how": "hop", "example": ["probe"]},
-    {"name": "moybyte.pair_home", "server": "call", "perm": "house", "py": ["moybyte.pair_home"], "lua": ["moybyte.pair_home"], "in": [], "ret": "int", "how": "hop", "example": []},
+    {"name": "moybyte.house.pair", "server": "call", "perm": "house", "py": ["moybyte.house.pair"], "lua": ["moybyte.house.pair"], "in": [], "ret": "int", "how": "hop", "example": []},
     {"name": "moybyte.screen_light", "server": "call", "perm": "screen", "py": ["moybyte.screen_light"], "lua": ["moybyte.screen_light"], "in": ["on:int", "level:int"], "ret": "int", "how": "hop", "example": [1, 80]},
     {"name": "moybyte.sun", "server": "call", "perm": null, "py": ["moybyte.sun"], "lua": ["moybyte.sun"], "in": ["day:out"], "ret": "len", "how": "hop", "door": true, "wasm": true, "wasi": true, "elf": 158, "example": []},
     {"name": "moybyte.clock", "server": "c", "perm": null, "py": ["moybyte.clock"], "lua": ["moybyte.clock"], "in": ["local:int"], "ret": "int", "how": "here", "door": true, "wasm": true, "wasi": true, "elf": 125, "example": [0]},
@@ -406,7 +406,9 @@
       {"name": "close", "op": "C"},
       {"name": "state", "op": "own", "fn": "l_house_state"},
       {"name": "read", "op": "own", "fn": "l_house_read"},
-      {"name": "set", "op": "S", "words": "play=%s{-} volume=%i{-1} muted=%i{-1} lit=%i{-1} light=%i{-1}", "in": ["play", "volume", "muted", "lit", "light"]}
+      {"name": "on", "op": "own", "fn": "l_house_on"},
+      {"name": "pair", "op": "own", "fn": "l_house_pair"},
+      {"name": "set", "op": "S", "words": "play=%s{-} volume=%i{-1} muted=%i{-1} on=%i{-1} level=%i{-1}", "in": ["play", "volume", "muted", "on", "level"]}
     ]},
     {"name": "leds", "open": "", "calls": [
       {"name": "open", "op": "O", "then": "count"},
@@ -451,7 +453,7 @@
     {"perm": "files", "grants": "role:files", "prompt": "Read and save your %s", "needs": null, "py": ["files", "open_editor"], "doc": "`files` (\u00a75), `open_editor` (\u00a73), Lua's `io` and `os` in the folder"},
     {"perm": "prefs", "grants": "role:prefs", "prompt": "Keep its own settings", "needs": null, "py": ["prefs"], "doc": "`prefs` (\u00a75)"},
     {"perm": "appearance", "grants": "role:theme", "prompt": "Change the console's theme", "needs": null, "py": ["set_theme", "themes"], "doc": "`set_theme(name)`, `themes()`"},
-    {"perm": "launch", "grants": "role:nav", "prompt": "Open other apps", "needs": null, "py": ["open_app"], "doc": "`open_app(id)`: another app by its registered id, or an installed app or game by its folder"},
+    {"perm": "launch", "grants": "role:nav", "prompt": "Open other apps and games", "needs": null, "py": ["open_app"], "doc": "`open_app(id)`: another app by its registered id, or an installed app or game by its folder"},
     {"perm": "clipboard", "grants": "role:clipboard", "prompt": "Use the clipboard", "needs": null, "py": ["clipboard"], "doc": "`clipboard`, the console's clipboard, which the editor handle uses too (\u00a75)"},
     {"perm": "network", "grants": "api:wifi", "prompt": "Use Wi-Fi and the internet", "needs": "wifi", "py": [], "doc": "a native module's sockets"},
     {"perm": "multiplayer", "grants": "api:net", "prompt": "Talk to nearby consoles", "needs": "net", "py": [], "doc": "a match with a nearby console (`docs/moy_cart_api.md`, Multiplayer) and a radio port, `dev_open(\"net\", ...)`", "spec": true},

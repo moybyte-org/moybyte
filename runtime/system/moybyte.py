@@ -1162,8 +1162,8 @@ def signed_in(name):
     return signin.state(pid, name)
 
 
-def pair_home():
-    """Asks the person to add the console to their Home Assistant as the device your program offers
+def _house_pair():
+    """`moybyte.house.pair` (dev_house.py): asks the person to add the console to their Home Assistant as the device your program offers
     (`moybyte.house`), on a page of the console's own: True where it comes up, else False (your program isn't in
     front, or offers nothing), None on a console that can be none. A paired console's page says with whom, and can end it. What became of it is
     `moybyte.house.state()`'s."""

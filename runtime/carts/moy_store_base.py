@@ -284,7 +284,7 @@ API_LEVEL = 34
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 34 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 34 sha256 9eae162779396b8a11106bcda552da1da1d121c8c56132d035d6a1508dd3dca9
+# API fingerprint: level 34 sha256 6012f8965fc703e12a10fb9fd268e1700629698499a8a4dc8daeccb1c705009f
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -297,6 +297,7 @@ GONE = {
     "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
     "list": "a cart's files are list_files()",
     "moybyte.menuitem": "menuitem(index, label, fn)",
+    "moybyte.pair_home": "moybyte.house.pair()",
     "moybyte.screen": "moybyte.screen_light(on, level), under the permission `screen`",
     "Image": "image(rows, mapping) builds a picture, image(name) loads one",
     "actors": _WORLD % "world.each(kind)", "add_actor": _WORLD % "spawn(kind, x, y)",

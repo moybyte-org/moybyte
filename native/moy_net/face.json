@@ -60,6 +60,7 @@
       {"py": "sock_open(owner, url, first_n, cap, secret, login)", "c": "moy_sock_open", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 0, 1024, "-", "-"]},
       {"py": "sock_send(h, data)", "c": "moy_sock_send", "span": ["data"], "example": [77, {"bytes": [65]}]},
       {"py": "sock_state(h)", "c": "moy_sock_state", "out": {"why": null, "number": null}, "neg_out": "tuple", "example": [12345]},
+      {"py": "sock_news(h)", "c": "moy_sock_news", "example": [77]},
       {"py": "sock_next(h)", "c": "moy_sock_next", "out": {"n": null}, "neg_out": "tuple", "example": [77]},
       {"py": "sock_read(h, buf)", "c": "moy_sock_read", "wbuf": ["buf"], "example": [77, {"bytearray": 8}]},
       {"py": "sock_close(h)", "c": "moy_sock_close", "example": [77]},

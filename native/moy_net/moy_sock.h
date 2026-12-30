@@ -152,6 +152,9 @@ int moy_sock_open_as(uint32_t owner, const char *url, uint32_t cap, const char *
 int moy_sock_send(uint32_t h, const void *data, uint32_t n);
 // OPENING, OPEN or CLOSED, why and its number; -EBADF for a stale handle.
 int moy_sock_state(uint32_t h, int *why, int *number);
+// 1 where something arrived or the state moved since the last such question,
+// which tells one socket's news from another's at the message "socket"; -EBADF.
+int moy_sock_news(uint32_t h);
 // The oldest message's kind and length, NONE for none.
 int moy_sock_next(uint32_t h, uint32_t *n);
 // It taken into `buf`: its bytes (a LONG one's 0, and it is gone), 0 for none,
@@ -182,6 +185,10 @@ static inline int moy_sock_send(uint32_t h, const void *data, uint32_t n) {
 }
 static inline int moy_sock_state(uint32_t h, int *why, int *number) {
     (void)h, (void)why, (void)number;
+    return -MOY_SOCK_EBADF;
+}
+static inline int moy_sock_news(uint32_t h) {
+    (void)h;
     return -MOY_SOCK_EBADF;
 }
 static inline int moy_sock_next(uint32_t h, uint32_t *n) {

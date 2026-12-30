@@ -99,7 +99,9 @@ static const call_t house_CALLS[] = {
     { "close", 'C', "", NULL, NULL },
     { "state", '\0', "", NULL, l_house_state },
     { "read", '\0', "", NULL, l_house_read },
-    { "set", 'S', "play=%s{-} volume=%i{-1} muted=%i{-1} lit=%i{-1} light=%i{-1}", NULL, NULL },
+    { "on", '\0', "", NULL, l_house_on },
+    { "pair", '\0', "", NULL, l_house_pair },
+    { "set", 'S', "play=%s{-} volume=%i{-1} muted=%i{-1} on=%i{-1} level=%i{-1}", NULL, NULL },
 };
 #define HOUSE_FACE(X) X(house, "", NULL)
 

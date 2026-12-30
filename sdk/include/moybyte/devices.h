@@ -488,7 +488,7 @@ MOYBYTE_WEAK int32_t moy_house_open(int32_t speaker, int32_t screen, int32_t mes
 MOYBYTE_WEAK int32_t moy_house_close(void) {
     return moybyte_dev_let(5);
 }
-MOYBYTE_WEAK int32_t moy_house_set(const char *play, int32_t volume, int32_t muted, int32_t lit, int32_t light) {
+MOYBYTE_WEAK int32_t moy_house_set(const char *play, int32_t volume, int32_t muted, int32_t on, int32_t level) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "play=");
     moybyte_word_s(&w, play, 0);
@@ -496,10 +496,10 @@ MOYBYTE_WEAK int32_t moy_house_set(const char *play, int32_t volume, int32_t mut
     moybyte_word_i(&w, volume);
     moybyte_word(&w, " muted=");
     moybyte_word_i(&w, muted);
-    moybyte_word(&w, " lit=");
-    moybyte_word_i(&w, lit);
-    moybyte_word(&w, " light=");
-    moybyte_word_i(&w, light);
+    moybyte_word(&w, " on=");
+    moybyte_word_i(&w, on);
+    moybyte_word(&w, " level=");
+    moybyte_word_i(&w, level);
     return moybyte_dev_words(5, "house", "", &w);
 }
 

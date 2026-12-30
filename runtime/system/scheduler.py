@@ -212,7 +212,7 @@ _CALLS = {
     "moybyte.front": _moybyte.front,
     "moybyte.sign_in": _moybyte.sign_in,
     "moybyte.signed_in": _moybyte.signed_in,
-    "moybyte.pair_home": _moybyte.pair_home,
+    "moybyte.house.pair": _moybyte._house_pair,
     "moybyte.screen_light": _moybyte.screen_light,
     "moybyte.sun": _moybyte.sun,
     "moybyte.clock": _moybyte.clock,

@@ -997,6 +997,36 @@ static int l_house_read(lua_State *L) {
     return 1;
 }
 
+// The message "house", the console's alone: fn().
+static int house_heard(lua_State *L) {
+    const char *from = lua_tostring(L, 1);
+    if (from != NULL && strcmp(from, "system") == 0) {
+        lua_getfield(L, ST, "fn");
+        lua_call(L, 0, 0);
+    }
+    return 0;
+}
+
+static int l_house_on(lua_State *L) {
+    return listen(L, house_heard, handle(L));
+}
+
+static int paired(lua_State *L, int status, lua_KContext k) {
+    (void)status, (void)k;
+    return lua_gettop(L);
+}
+
+// The console's own page for the pairing: its answer, a console call's (a
+// service's coroutine yields for it).
+static int l_house_pair(lua_State *L) {
+    lua_settop(L, 0);
+    if (lua_getfield(L, LUA_REGISTRYINDEX, "moybyte.house.pair") != LUA_TFUNCTION) {
+        return moy_app_lua_refuse(L, MOY_DEV_EABSENT);
+    }
+    lua_callk(L, 0, LUA_MULTRET, 0, paired);
+    return paired(L, LUA_OK, 0);
+}
+
 // -- http: a request -------------------------------------------------------------------
 
 #define REQ "moybyte.http"
@@ -1251,7 +1281,7 @@ static int l_socket_open(lua_State *L) {
     if (w == NULL) {
         return moy_app_lua_refuse(L, MOY_DEV_EBAD);
     }
-    int32_t *s = lua_newuserdatauv(L, sizeof *s, 0);
+    int32_t *s = lua_newuserdatauv(L, sizeof *s, 1);        // (its wake, on()'s)
     *s = 0;
     luaL_setmetatable(L, SOCK);
     int32_t h = open_as(L, face(L), w, n);
@@ -1324,12 +1354,62 @@ static int sock_send(lua_State *L) {
     return yes(L, h ? put(L, WRITE, h, s, n) : MOY_DEV_EABSENT);
 }
 
-static int sock_close(lua_State *L) {
+// Its wake given up, if on() gave it one.
+static void sock_off(lua_State *L) {
+    if (lua_getiuservalue(L, 1, 1) == LUA_TNUMBER) {
+        lua_getglobal(L, "moybyte");
+        lua_getfield(L, -1, "cancel");
+        lua_pushvalue(L, -3);
+        lua_call(L, 1, 0);
+        lua_pushnil(L);
+        lua_setiuservalue(L, 1, 1);
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
+// The message "socket", which says of no socket: the function (2) is called for its own (1).
+static int sock_heard(lua_State *L) {
+    int32_t *s = lua_touserdata(L, lua_upvalueindex(1)), news = 0;
+    if (*s && number(L, *s, "news", &news) >= 0 && news) {
+        lua_pushvalue(L, lua_upvalueindex(2));
+        lua_call(L, 0, 0);
+    }
+    return 0;
+}
+
+// on(fn): fn() whenever something arrived or the state moved, until it is closed.
+static int sock_on(lua_State *L) {
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    lua_settop(L, 2);
+    if (*sock(L) == 0) {
+        return moy_app_lua_refuse(L, MOY_DEV_EABSENT);
+    }
+    sock_off(L);
+    lua_getglobal(L, "moybyte");
+    lua_getfield(L, -1, "on");
+    lua_pushliteral(L, "socket");
+    lua_pushvalue(L, 1);
+    lua_pushvalue(L, 2);
+    lua_pushcclosure(L, sock_heard, 2);
+    lua_call(L, 2, 1);
+    lua_setiuservalue(L, 1, 1);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int sock_gc(lua_State *L) {
     int32_t *s = sock(L);
     if (*s) {
         put(L, CLOSE, *s, NULL, 0);
         *s = 0;
     }
+    return 0;
+}
+
+static int sock_close(lua_State *L) {
+    sock_gc(L);
+    sock_off(L);
     return 0;
 }
 
@@ -1369,7 +1449,8 @@ static void face_open(lua_State *L, const face_t *f) {
     if (strcmp(f->name, "socket") == 0) {
         static const luaL_Reg fns[] = {
             { "state", sock_state }, { "read", sock_read }, { "send", sock_send },
-            { "close", sock_close }, { "__gc", sock_close }, { "__close", sock_close }, { NULL, NULL },
+            { "on", sock_on }, { "close", sock_close }, { "__gc", sock_gc }, { "__close", sock_close },
+            { NULL, NULL },
         };
         meta(L, SOCK, fns);
     }

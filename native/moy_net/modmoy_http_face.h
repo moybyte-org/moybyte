@@ -189,6 +189,12 @@ static mp_obj_t face_moy_http_sock_state(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_sock_state_obj, face_moy_http_sock_state);
 
+static mp_obj_t face_moy_http_sock_news(mp_obj_t a0) {
+    uint32_t h = (uint32_t)mp_obj_get_int(a0);
+    return mp_obj_new_int(moy_sock_news(h));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_sock_news_obj, face_moy_http_sock_news);
+
 static mp_obj_t face_moy_http_sock_next(mp_obj_t a0) {
     uint32_t h = (uint32_t)mp_obj_get_int(a0);
     uint32_t n = 0;
@@ -599,6 +605,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_forget_obj, face_moy_http_h
     { MP_ROM_QSTR(MP_QSTR_sock_open), MP_ROM_PTR(&face_moy_http_sock_open_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_sock_send), MP_ROM_PTR(&face_moy_http_sock_send_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_sock_state), MP_ROM_PTR(&face_moy_http_sock_state_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_sock_news), MP_ROM_PTR(&face_moy_http_sock_news_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_sock_next), MP_ROM_PTR(&face_moy_http_sock_next_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_sock_read), MP_ROM_PTR(&face_moy_http_sock_read_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_sock_close), MP_ROM_PTR(&face_moy_http_sock_close_obj) }, \

@@ -503,7 +503,7 @@ local function say(...) SAID[#SAID + 1] = table.concat({...}, ",") end
 function _init()
   moybyte.secret_set("ha", "http://127.0.0.1:%(port)d", "Authorization: Bearer abc")
   S, WHY = moybyte.socket.open("%(url)s", "abc!", 1000)
-  moybyte.on("socket", function()
+  S:on(function()
     local m, how, n = S:read()
     while m or how == "long" do
       say(m or "-", how or "", n or "")

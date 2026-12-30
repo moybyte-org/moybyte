@@ -139,7 +139,7 @@ def test_a_lua_cart_holds_every_name_the_page_gives_lua(tmp_path, typ):
     else:
         # the device objects are their devices', test_device_objects.py's
         devices = {"moybyte." + d["name"] for d in gen_os_table.load()["devices"]}
-        names = [n for n in held("Lua", "call", "own") if n not in devices]
+        names = [n for n in held("Lua", "call", "own") if n.rpartition(".")[0] not in devices and n not in devices]
         perms = PERMS
     assert len(names) > 40
     _cart(tmp_path, "Ask", "lua", LUA_ASK % ", ".join('"%s"' % n for n in names), typ, perms)
@@ -167,7 +167,7 @@ def test_python_holds_every_name_the_page_gives_it_and_no_more():
     said = {n for n in page if n.startswith("moybyte.")}
     import living_sprites
     picture = {"moybyte.picture." + n for n in vars(living_sprites.Picture) if not n.startswith("_")}
-    assert said == calls | faces | picture
+    assert said == calls | faces | picture | {"moybyte.house.pair"}
     src = open(system_api.__file__, encoding="utf-8").read()
     given = set(re.findall(r'ns\["(\w+)"\]', src)) - {"files", "prefs", "clipboard"}
     files = {"files." + n for n, f in vars(system_api.ScopedFiles).items() if not n.startswith("_")} | {"files.kind"}

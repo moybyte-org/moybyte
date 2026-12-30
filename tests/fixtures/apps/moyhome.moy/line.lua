@@ -13,6 +13,7 @@
 --   o.moved(is)            "up", "down" (it opens again by itself) or "refused"
 --                          (the token is wrong, and it never asks again: the
 --                          home counts wrong ones and shuts the address out)
+--   o.news()               something came to it: time for the next call
 --
 -- With o.step a call asks for one thing or reads one message, a thing's own, and o.step() asks for
 -- the next call: a service's has to be short. Without it a call does all there is.
@@ -28,7 +29,7 @@ local Line = {}
 Line.__index = Line
 
 function HomeLine(o)
-    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, moved = o.moved, step = o.step, up = false,
+    return setmetatable({ address = o.address, secret = o.secret, heard = o.heard, moved = o.moved, step = o.step, news = o.news, up = false,
                           now = 0, tries = 0, at = 0, n = 0, waits = {}, raw = {}, ids = {} }, Line)
 end
 
@@ -40,7 +41,8 @@ function Line:open(ids)
     self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret, "home-assistant")      -- the console signs in
     self.inside, self.next_id, self.amid = false, nil, false
     self.till, self.n, self.waits, self.raw = self.now + WAIT, 0, {}, {}
-    if not self.s then self:down() end
+    if not self.s then return self:down() end
+    if self.news then self.s:on(self.news) end
 end
 
 function Line:close()

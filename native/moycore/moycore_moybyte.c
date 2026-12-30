@@ -263,6 +263,9 @@ int moycore_mb_call(lua_State *L) {
     lua_call(L, 2, 1);
     size_t len;
     const char *why = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &len) : NULL;
+    if (why != NULL && len > 1u && why[0] == 0 && (why[1] == '[' || why[1] == '{')) {     // a table, as JSON
+        return moy_app_lua_json_push != NULL && moy_app_lua_json_push(L, why + 1, len - 1u);
+    }
     if (why != NULL && len > 1u && why[0] == 0) {       // a refusal: nil and its code's name
         lua_pushnil(L);
         lua_pushlstring(L, why + 1, len - 1u);
@@ -303,10 +306,15 @@ void moycore_mb_open(lua_State *L, moycore_mb_t *mb, uint32_t pid, lua_CFunction
     lua_setfield(L, -2, "WARNING");
     lua_pushinteger(L, LOG_INFO);
     lua_setfield(L, -2, "INFO");
+    // (a device's own, "house.pair", waits in the registry for the device's object)
 #define CALL(name)                          \
     lua_pushliteral(L, "moybyte." name);    \
     lua_pushcclosure(L, console, 1);        \
-    lua_setfield(L, -2, name);
+    if (strchr(name, '.') != NULL) {        \
+        lua_setfield(L, LUA_REGISTRYINDEX, "moybyte." name); \
+    } else {                                \
+        lua_setfield(L, -2, name);          \
+    }
     MOY_APP_LUA_CALLS(CALL)
 #undef CALL
     lua_setglobal(L, "moybyte");

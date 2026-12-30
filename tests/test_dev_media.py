@@ -924,7 +924,7 @@ def test_an_announcement_that_breaks_off_is_said_to_have(media, server):
     _as(pid, lambda: moybyte.media.play(str(TONE)))
     _bell(pid, src=server + "/half")
     now = moybyte.media.now()
-    assert (now["say_err"], now["err"], now["state"]) == (104, 0, "playing")
+    assert (now["announce_err"], now["err"], now["state"]) == (104, 0, "playing")
     assert [p for p, _ in _H.seen] == ["/half"]             # once: a bell is not rung again
 
 
@@ -934,7 +934,7 @@ def test_an_announcement_ends_with_its_sound_on_a_server_that_keeps_connections(
     _as(pid, lambda: moybyte.media.play(str(TONE)))
     t0 = time.monotonic()
     _bell(pid, src=server + "/kept")
-    assert moybyte.media.now()["say_err"] == 0 and time.monotonic() - t0 < 8
+    assert moybyte.media.now()["announce_err"] == 0 and time.monotonic() - t0 < 8
 
 
 def test_an_announcement_whose_connection_falls_silent_ends(media, server):
@@ -946,7 +946,7 @@ def test_an_announcement_whose_connection_falls_silent_ends(media, server):
     assert not _drive(lambda: time.sleep(0.002) or not moybyte.media.now()["saying"], rounds=60)      # played, and waited on
     net_binding._skew_clock(16000)
     assert _drive(lambda: time.sleep(0.01) or not (moybyte.media.now() or {}).get("saying"), 256, 80)
-    assert moybyte.media.now()["say_err"] == 116
+    assert moybyte.media.now()["announce_err"] == 116
 
 
 # -- nothing of the console's own ---------------------------------------------------
@@ -977,7 +977,7 @@ def test_a_sound_is_never_the_console_s_own_whichever_way_it_leads_there(media, 
     if "names" not in way:                                  # (an announcement takes no list)
         _as(pid, lambda: moybyte.media.play(str(TONE)))
         _bell(pid, src=way % at)
-        assert moybyte.media.now()["say_err"] == 13 and "/bell" not in [p for p, _ in _H.seen]
+        assert moybyte.media.now()["announce_err"] == 13 and "/bell" not in [p for p, _ in _H.seen]
 
 
 def test_a_redirect_is_followed_on_the_web_and_never_to_a_file(media, server, abroad):
@@ -1004,7 +1004,7 @@ def _bell(pid, src=BELL, out=None, **kw):
     """`src` announced, and driven until it is over."""
     _as(pid, lambda: moybyte.media.announce(str(src), **kw))
     now = moybyte.media.now()
-    assert (now["saying"] and N.status()[28]) or now["say_err"]     # refused at once
+    assert (now["saying"] and N.status()[28]) or now["announce_err"]     # refused at once
     if str(src).startswith("http"):
         _fetched(src)
     assert _drive(lambda: not (moybyte.media.now() or {}).get("saying"), out=out), "never over"
@@ -1567,11 +1567,11 @@ def _over_music(pid, src, err, skew=None):
     if skew is not None:
         _drive(lambda: time.sleep(0.005) or len(heard) >= 12288, frames=256, out=heard)
         now = moybyte.media.now()
-        assert now["saying"] and now["state"] == "playing" and now["say_err"] == 0
+        assert now["saying"] and now["state"] == "playing" and now["announce_err"] == 0
         net_binding._skew_clock(skew)
     assert _drive(lambda: time.sleep(0.01) or not moybyte.media.now()["saying"], 256, 80, out=heard)
     now = moybyte.media.now()
-    assert (now["say_err"], now["err"], now["state"], now["label"]) == (err, 0, "playing", "mine")
+    assert (now["announce_err"], now["err"], now["state"], now["label"]) == (err, 0, "playing", "mine")
     assert now["pulled"] - pulled == len(heard) and now["starved"] == 0
     level = _rms(loud[-4096:])
     assert all(abs(_rms(heard[i:i + 2048]) / level - 1.0) < 0.05 for i in range(0, len(heard), 2048))
@@ -1607,7 +1607,7 @@ def test_an_announcement_of_a_server_sounds_over_a_song_of_it(media, server):
     pcm = array("h")
     assert _drive(lambda: len(pcm) > AUDIO.rate() // 2, out=pcm)
     _bell(pid, src=server + "/bell", out=pcm)
-    assert moybyte.media.now()["say_err"] == 0
+    assert moybyte.media.now()["announce_err"] == 0
     assert _drive(lambda: _state() == "ended", out=pcm)
     assert [p for p, _ in _H.seen] == ["/song", "/bell", "/song"]
 

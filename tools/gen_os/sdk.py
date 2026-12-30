@@ -131,11 +131,12 @@ def gen_app_wasm_h(src):
 
 def _stub_rows(src, field):
     """[(name, row, permissions)] of the names `field` lists, in the source's
-    order, each once."""
+    order, each once; a device object's own call is the device's."""
     seen, out = set(), []
+    devices = tuple("moybyte.%s." % d["name"] for d in src["devices"])
     for r in src["rows"]:
         for n in r.get(field) or ():
-            if n in SPEC_NAMES or n in seen:
+            if n in SPEC_NAMES or n in seen or n.startswith(devices):
                 continue
             seen.add(n)
             out.append((n, r, tuple(perms_of(r, src))))

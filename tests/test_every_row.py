@@ -1028,7 +1028,7 @@ STORIES = {
         (("moybyte.sign_in", "Home", "http://127.0.0.1:1"), "BAD"),
     )),
     "the console in the house": (("python", "lua"), ("house",), (
-        (("moybyte.pair_home",), False),
+        (("moybyte.house.pair",), False),
     )),
     "the screen's light, set": (("python", "lua"), ("screen",), (
         (("moybyte.screen_light",), None),

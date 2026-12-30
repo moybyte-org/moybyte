@@ -4,6 +4,7 @@
 --
 --   Housing()      nil where the console can't be one
 --   h.open(on)     offers the console, or takes it back
+--   h.on(fn)       fn() whenever the home wants something, until it is taken back
 --   h.is()         moybyte.house.state()'s word
 --   h.wish()       does the next thing the home wants: whether there was one
 --   h.tell(beat)   says what changed here; `beat` where it is the service's, one a second
@@ -48,6 +49,7 @@ function Housing()
         if not on then return house.close() end
         return house.open(media ~= nil, moybyte.screen_light() ~= nil, true)
     end
+    function H.on(fn) return house.on(fn) end
     function H.is() return house.state() or "closed" end
     function H.wish()
         local w = house.read()

@@ -307,7 +307,7 @@ _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|w
 _LEVEL_34 = re.compile(r"\bmoybyte\s*\.\s*(screen_light)\b"
                        r"|\b(look\s*=\s*[\"'](?:open|chip)|face\s*=\s*[\"']display|(?:caps|still)\s*=\s*[Tt]rue)\b")
 # Level 31, the console as a device in the house.
-_LEVEL_31 = re.compile(r"\bmoybyte\s*\.\s*(house|pair_home)\b")
+_LEVEL_31 = re.compile(r"\bmoybyte\s*\.\s*(house)\b")
 # Level 30, an app signed in by its person and a sound over what plays.
 _LEVEL_30 = re.compile(r"\bmoybyte\s*\.\s*(sign_in|signed_in|media\s*\.\s*announce)\b"
                        r"|\btone\s*=\s*[\"'][^\"'\n]*\b(pale)\b")        # a label's white

@@ -1707,7 +1707,7 @@ local function connect()
     all[#all + 1] = have.sky
     if src then src:close() end
     signed = let_in() ~= OUT
-    src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard,
+    src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard, news = function() ui.post("told") end,
                           talker = type(talker) == "string" and talker or nil, held = true })
     watch(here)
     -- its line waits for the service to have closed its own (watch.lua)
@@ -2338,7 +2338,7 @@ if moybyte.house then
     local function is(w) s.house_is, s.house_new = WORDS[w] or "", w == "unpaired" end
     ui.hook("house_said", function() is(s.housed and word) end)
     ui.hook("house_pair", function()
-        ours = moybyte.house.open(moybyte.media ~= nil, moybyte.screen_light() ~= nil, true) and moybyte.pair_home() and 0
+        ours = moybyte.house.open(moybyte.media ~= nil, moybyte.screen_light() ~= nil, true) and moybyte.house.pair() and 0
         ui.after(1000, "house_back")
     end)
     -- The service has the device again once the home has it (and a moment to look round in it), or this
@@ -2353,29 +2353,29 @@ if moybyte.house then
         ours = false
         moybyte.house.close()
         moybyte.service_start()
-        moybyte.send(ME, "house", "on")
+        moybyte.send(ME, "device", "on")
     end)
-    moybyte.on("house", function(from, what)
-        if from == "system" or away then return end
+    moybyte.on("device", function(_, what)
+        if away then return end
         if what ~= "lent" then word = what end
         ui.post(what == "lent" and "house_pair" or "house_said")
     end)
     local function pair()
-        if ours then return moybyte.pair_home() end
-        if moybyte.send(ME, "house", "lend") == 0 then ui.post("house_pair") end
+        if ours then return moybyte.house.pair() end
+        if moybyte.send(ME, "device", "lend") == 0 then ui.post("house_pair") end
     end
     ui.action("house_add", "Add to Home Assistant", pair, { icon = "plus", when = "house_new", off = "hide" })
     ui.action("house_end", "Connection", pair, { icon = "settings", when = "house_is && !house_new", off = "hide" })
     ui.action("house_open", "This console in Home Assistant", function()
         ui.pop()
-        if not ours then moybyte.send(ME, "house", "how") end
+        if not ours then moybyte.send(ME, "device", "how") end
         open("house_in")
         if select(4, content_rect()) // FS < 340 * STEP then ui.focus("housed") end      -- it scrolls there: from its top
     end)
     ui.hook("housed_is", function()
         prefs.set("housed", s.housed)
         if s.housed then moybyte.service_start() end
-        moybyte.send(ME, "house", s.housed and "on" or "off")
+        moybyte.send(ME, "device", s.housed and "on" or "off")
         is(nil)
     end)
     ui.page("house_in", function()
@@ -2447,7 +2447,6 @@ local function drift()
 end
 
 -- What the home tells by itself is on the page at once.
-if moybyte.socket then moybyte.on("socket", function() ui.post("told") end) end
 ui.hook("told", function() if src and src.line and not away then src.line:talk() end end)
 
 -- While the home is asked, its answer is looked for sooner than on the beat: a page of

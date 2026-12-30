@@ -4,7 +4,7 @@ its driver (native/moy_net/moy_house.h, the module moy_http). Needs the
 
 docs/api_reference.md has its calls. A refusal is an OSError where Lua's calls
 answer nil and why. The driver holds the radio for the program, and posts the
-message "house" to one that listens (`moybyte.on`)."""
+message "house" (moybyte.py's wakes) that `on` listens to."""
 
 import moy_http as _N
 import devices as _D
@@ -12,6 +12,7 @@ import moybyte as _moybyte
 
 STATES = ("closed", "unpaired", "away", "here", "old")
 PLAY = ("idle", "playing", "paused")
+_on = {}                         # {pid: its wake}
 _LINE = 1600                    # moy_house.h's MOY_HOUSE_LINE
 _FLAGS = ("on", "announce")
 _NUMBERS = ("to", "level")
@@ -25,12 +26,30 @@ def open(speaker=True, screen=True, message=True):  # noqa: A001 -- the verb's n
 
 
 def close():
-    _N.house_close(_D.pid())
+    p = _D.pid()
+    _off(p)
+    _N.house_close(p)
 
 
 def state():
     st = _N.house_state(_D.need("house"))
     return STATES[st if st > 0 else 0]
+
+
+def on(fn):
+    """fn() whenever a wish waits or the state moved, until close()."""
+    p = _D.need("house")
+    _off(p)
+    _on[p] = _moybyte.WAKES.on("house", lambda sender, *_a: fn() if sender == "system" else None)
+
+
+def _off(p):
+    if p in _on:
+        _moybyte.WAKES.cancel(_on.pop(p))
+
+
+def pair():
+    return _moybyte._house_pair()
 
 
 def _text(v):
@@ -58,9 +77,9 @@ def read():
     return got
 
 
-def set(play=None, volume=None, muted=None, lit=None, light=None):  # noqa: A001 -- the verb's name
+def set(play=None, volume=None, muted=None, on=None, level=None):  # noqa: A001 -- the verb's name
     p = -1 if play is None else PLAY.index(play) + 1 if play in PLAY else 0     # 0 is refused
-    n = [-1 if v is None else int(v) for v in (volume, muted, lit, light)]
+    n = [-1 if v is None else int(v) for v in (volume, muted, on, level)]
     _D.check(_N.house_say(_D.need("house"), p, *n))
     return True
 
@@ -71,5 +90,6 @@ def present():
 
 
 def sweep(pid):
+    _on.pop(pid, None)                  # (its wakes go with it)
     if hasattr(_N, "house_close"):
         _N.house_close(pid)
