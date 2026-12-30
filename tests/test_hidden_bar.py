@@ -239,6 +239,28 @@ def test_a_page_over_the_first_has_the_bar(opened, size, windowed):
 
 
 @pytest.mark.parametrize("size,windowed", SIZES)
+def test_its_hint_waits_until_the_bar_stays_away(opened, size, windowed, monkeypatch):
+    """An app whose first page brings the bar right back has not used the hint up."""
+    import hidden_bar
+    ws, drv = opened(size, windowed)
+    ws.system.set("front_bar_told", False)
+    drv.press("a")
+    _painted(ws, drv, 12)
+    ws.use_inputs([("local", "touch")])
+    ws.run.player.face.back()
+    _painted(ws, drv, 2)
+    drv.press("a")                              # a page over the first, at once
+    _painted(ws, drv, 12)
+    monkeypatch.setattr(hidden_bar, "TELL_MS", 0)
+    ws.use_inputs([("local", "touch")])
+    _painted(ws, drv, 6)
+    assert not ws.run.whole and not ws.system.get("front_bar_told")
+    ws.run.player.face.back()
+    _painted(ws, drv, 12)
+    assert ws.run.whole and ws.system.get("front_bar_told")
+
+
+@pytest.mark.parametrize("size,windowed", SIZES)
 def test_the_glass_never_shows_a_page_in_the_other_s_room(opened, size, windowed, monkeypatch):
     ws, drv = opened(size, windowed)
     shown, flush = [], ws.comp.flush

@@ -15,6 +15,7 @@ from chrome import _ticks_diff, _ticks_ms
 
 SHOW_MS = 5000
 HINT_MS = 8000
+TELL_MS = 1000                          # the bar is away this long before its hint
 HINT = {"touch": "Swipe down from the top edge",
         "mouse": "Point at the top edge"}
 
@@ -34,6 +35,7 @@ class HiddenBar:
         self._spent = None              # where the last of either was let go
         self._on_bar = False            # the press under way began on the bar
         self._of = "desktop"            # the window whose bar that is
+        self._gone = None               # when it went, its hint not looked at yet
         self._lift = False              # a tap let go on the edge: its release next
 
     # -- whether ------------------------------------------------------------
@@ -111,9 +113,12 @@ class HiddenBar:
                 ws.bar_layer.invalidate()
                 ws.surface_write()          # the app's content_rect()
             self._void()
+            self._gone = _ticks_ms() if whole else None     # (an app's first page may bring it right back)
+            return True
+        if self._gone is not None and (not whole or _ticks_diff(_ticks_ms(), self._gone) >= TELL_MS):
+            self._gone = None
             if whole:
                 self._tell()
-            return True
         if self.up and (not whole or not self._front()):
             self.hide()
         self._time()
