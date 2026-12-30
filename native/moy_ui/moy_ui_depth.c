@@ -109,6 +109,12 @@ int moy_ui_slop(int fs) {
     return moy_ui_input() == MOY_UI_INPUT_TOUCH && s_finger_slop > 4 * fs ? s_finger_slop : 4 * fs;
 }
 
+int moy_ui_rolled(int fs, int far, int32_t ms, float vel) {
+    const int slop = moy_ui_slop(fs);
+    return moy_ui_input() == MOY_UI_INPUT_TOUCH && ms <= MOY_UI_ROLL_MS && 2 * far <= MOY_UI_ROLL_FAR * slop
+           && (vel < 0.0f ? -vel : vel) <= MOY_UI_ROLL_VEL * (float)slop;
+}
+
 int moy_ui_sink_marks(const moy_ui_sink_t *s) {
     return s->shown && moy_ui_input() != MOY_UI_INPUT_TOUCH;
 }
@@ -1198,6 +1204,11 @@ int moy_ui_current_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, i
 int moy_ui_current(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int flags, int fs,
                    int *ink) {
     return moy_ui_current_in(s, b, kind, r, flags, fs, ink, 1);
+}
+
+int moy_ui_felt(int look) {
+    return moy_ui_input() == MOY_UI_INPUT_TOUCH
+           && moy_theme_lum_of(moy_ui_token(look, MOY_UI_T_SURFACE)) > moy_theme_lum_of(moy_ui_token(look, MOY_UI_T_INK));
 }
 
 int moy_ui_plate(const moy_ui_sink_t *s, moy_ui_box_t b, int r, int flags, int ci, int alpha) {

@@ -1410,6 +1410,17 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     }
     moy_ui_btn_style_t bs;
     moy_ui_button_style(d.look, kind, state, k->app, &bs);
+    int light = 0;              // its own field, a finger's shade over it (moy_ui_felt)
+    if (state == MOY_UI_PRESSED && !moy_ui_depth()->quiet && bs.bevel <= 0 && k->colors[0] == MOY_UI_FROM_STYLE
+        && moy_ui_felt(d.look)) {
+        moy_ui_btn_style_t rest;
+        moy_ui_button_style(d.look, kind, MOY_UI_REST, k->app, &rest);
+        light = rest.c[0] >= 0 && rest.c[1] >= 0 && moy_theme_lum_of(rest.c[0]) > moy_theme_lum_of(rest.c[1]);
+        if (light) {
+            bs.c[0] = rest.c[0];
+            bs.c[1] = rest.c[1];
+        }
+    }
     if (moy_ui_depth()->quiet && 18 * bs.r > 5 * b.h) {
         bs.r = (int8_t)(5 * b.h / 18);
     }
@@ -1449,7 +1460,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
                    && (kind == MOY_UI_K_BUTTON_PRIMARY || kind == MOY_UI_K_BUTTON_TONAL);
         int over = state == MOY_UI_HOVER && moy_ui_depth()->quiet;
         // under a finger, which covers most of it, a key shows more than under a pointer
-        int felt = state == MOY_UI_PRESSED && !sunk && moy_ui_depth()->quiet && moy_ui_input() == MOY_UI_INPUT_TOUCH;
+        int felt = state == MOY_UI_PRESSED && !sunk && (light || (moy_ui_depth()->quiet && moy_ui_input() == MOY_UI_INPUT_TOUCH));
         if (on >= 0 && (sunk || over || felt || (state == MOY_UI_DISABLED && k->colors[0] != MOY_UI_FROM_STYLE))) {
             // a disabled key's plate is faded too, half way to the surface
             // under it, as its ink is the disabled ink; a sunk one an eighth to black,
@@ -1459,7 +1470,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
             memset(&sh, 0, sizeof(sh));
             sh.r = bs.shape == BTN_CIRCLE ? (w < h ? w : h) / 2 : r;
             sh.col = sunk ? 0 : d.row->pal[moy_ui_pidx(d.cart, over || felt ? ink : moy_ui_token(d.look, MOY_UI_T_SURFACE))];
-            sh.alpha = sunk ? 32 : over ? 18 : felt ? 26 : 128;
+            sh.alpha = sunk ? 32 : over ? 18 : felt ? MOY_UI_FELT : 128;
             sh.stepped = moy_ui_depth()->stepped;
             moy_shape_hole_t none = {0, 0, 0, 0, 0};
             moy_shape_shadow(&d.t, x, y, w, h, &sh, &none);

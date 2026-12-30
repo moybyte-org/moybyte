@@ -75,6 +75,13 @@ static int tok(const pd_t *d, int token, int alt) {
     return t < 0 ? 0 : t;
 }
 
+// A finger held on a row: a shade to its ink (moy_ui_felt), or the theme's sunk step under it.
+static void held_plate(const moy_ui_sink_t *s, const pd_t *d, moy_ui_box_t b, int r, int flags) {
+    const int felt = moy_ui_felt(d->look);
+    moy_ui_plate(s, b, r, flags, felt ? tok(d, MOY_UI_T_INK, MOY_UI_T_INK) : tok(d, MOY_UI_T_SUNK, MOY_UI_T_SURFACE_ALT),
+                 felt ? MOY_UI_FELT : 255);
+}
+
 static uint16_t pal(const pd_t *d, int ci) {
     return d->row->pal[moy_ui_pidx(d->s->cart, ci)];
 }
@@ -1076,7 +1083,7 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
     }
     if ((flags & MOY_UI_F_PRESSED) && !(flags & MOY_UI_F_DISABLED)) {
         // a finger held on the row: the part's own sunk step under it
-        moy_ui_plate(s, mb, mr, mf, tok(&d, MOY_UI_T_SUNK, MOY_UI_T_SURFACE_ALT), 255);
+        held_plate(s, &d, mb, mr, mf);
     }
     if (on) {
         // the selected row's mark, under its focus mark: on a fill the
@@ -4121,7 +4128,7 @@ int moy_ui_group_end(const moy_ui_sink_t *s, moy_ui_box_t c, moy_ui_box_t last, 
             int ink, mf = 0, mr = 0;
             moy_ui_box_t mb = on_card_mark(&d, last, 0, 1, &mf, &mr);
             if (flags & MOY_UI_F_PRESSED) {
-                moy_ui_plate(s, mb, mr, mf, tok(&d, MOY_UI_T_SUNK, MOY_UI_T_SURFACE_ALT), 255);
+                held_plate(s, &d, mb, mr, mf);
             }
             if (flags & MOY_UI_F_ON) {
                 moy_ui_current_in(s, mb, MOY_UI_ITEM_ROW, mr,

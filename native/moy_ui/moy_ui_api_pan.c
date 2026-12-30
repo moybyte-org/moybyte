@@ -99,6 +99,13 @@ void mua_pan_let(moy_ui_ctx_t *c) {
     glide(p, to, (to != 0) == (vel > 0.0f) ? vel : 0.0f);
 }
 
+// A finger that only rolled: the page stands where it stood, and is drawn from this frame on.
+void mua_pan_back(moy_ui_ctx_t *c) {
+    c->pan.off = 0;
+    c->pan.state = MOY_UI_PAN_NONE;
+    c->pan.done = 1;
+}
+
 int moy_ui_api_pan_go(moy_ui_ctx_t *c, int to) {
     if (to == 0 || !(c->pan.on & (to > 0 ? MOY_UI_PANS_RIGHT : MOY_UI_PANS_LEFT)) || c->pan.state || c->pan.done) {
         return 0;

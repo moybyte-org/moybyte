@@ -56,7 +56,7 @@ class CRegion:
 class CTap:
     def __init__(self, r):
         self.r = r
-        self._t = bytearray(12)
+        self._t = bytearray(24)
         self._out = array("i", [0, 0, 0])
 
     def frame(self, px, py, click, down, slop=6, dt_ms=None):

@@ -134,6 +134,30 @@ def test_a_pressed_key_is_told_across_a_room(app):
     assert abs(sum(rest[:3]) - sum(pressed[:3])) > 60, (rest[:3], pressed[:3])
 
 
+@pytest.mark.parametrize("theme,least", [("moy:light", 90), ("moy:dark", 90), ("window:light", 90)])
+def test_a_pressed_key_is_no_key_at_rest(tmp_path, theme, least):
+    """Moy Home's Paint under a finger is a sixth darker, and not the ground another key rests on."""
+    import time
+    from test_moyhome_pages import Hand
+    a = Hand(tmp_path, size="800x1280", theme=theme, font_scale=1, desk=True)
+    a.ws.wm.full_key()
+    end = time.monotonic() + 6
+    while time.monotonic() < end:
+        a.frames()
+        time.sleep(.01)
+
+    def at(x, y=1150):
+        i = 3 * (y * 800 + x)
+        return tuple(a.drv.rgb888()[i:i + 3])
+    ask, rest = at(80), at(600)
+    a.drv.touch(659, 1186)
+    a.frames(3)
+    held = at(600)
+    a.drv.touch_up()
+    assert sum(abs(p - q) for p, q in zip(rest, held)) >= least, (rest, held)
+    assert sum(abs(p - q) for p, q in zip(ask, held)) >= 60, (ask, held)
+
+
 def test_a_finger_that_leaves_what_it_pressed_lets_go_of_it(app):
     """Past the roll outside the key, on a page with nothing to scroll: the way back taps nothing."""
     ws, drv = app
@@ -150,3 +174,139 @@ def test_a_finger_that_leaves_what_it_pressed_lets_go_of_it(app):
     for _ in range(3):
         drv.frame(1 / 30)
     assert _n(ws) == n
+
+
+# -- a press that went past the slop: a thumb's roll or a drag, told as it lifts -------------
+
+MM = (1024 ** 2 + 600 ** 2) ** 0.5 / (7.0 * 25.4)       # its pixels
+
+
+def _gesture(ws, drv, x, y, path):
+    """A touch at (x, y) that stands `path`'s millimetres (dx, dy) from it, a frame of 1/60 s each."""
+    import ui_draw
+    ui_draw.input_kind("touch")
+    drv.touch(x, y)
+    drv.frame(1 / 60)
+    for dx, dy in path:
+        drv.touch_drag(int(x + dx * MM), int(y + dy * MM))
+        drv.frame(1 / 60)
+    drv.touch_up()
+    for _ in range(70):
+        drv.frame(1 / 60)
+    ws.pointer.touched = False
+
+
+def _hand(kind, rnd):
+    """(the way, mm; the angle) of a hand's tap, flick, slide or slow drag. A tap rolls and stands as it
+    lifts; a flick and a slide lift under way."""
+    import math
+    turn = rnd.choice((0, math.pi)) + rnd.uniform(-.4, .4)
+    if kind == "tap":
+        n, far = rnd.randint(4, 27), rnd.uniform(0, 4.6)
+        way = [far * (1 - (1 - (i + 1) / n) ** 3) for i in range(n)]
+    elif kind == "flick":
+        n, far = rnd.randint(3, 9), rnd.uniform(9, 30)
+        way = [far * ((i + 1) / n) ** 1.5 for i in range(n)]
+    elif kind == "short flick":
+        n, far = rnd.randint(2, 3), rnd.uniform(6, 9)
+        way = [far * (i + 1) / n for i in range(n)]
+    elif kind == "slide":
+        n, far = rnd.randint(12, 30), rnd.uniform(20, 60)
+        way = [far * (i + 1) / n for i in range(n)]
+    else:
+        n, far = rnd.randint(20, 60), rnd.uniform(6, 20)
+        way = [far * (i + 1) / n for i in range(n)]
+    return way, turn
+
+
+KINDS = ("tap", "flick", "short flick", "slide", "slow drag")
+
+
+@pytest.fixture
+def slop():
+    import chrome
+    import ui_draw
+    was = ui_draw.finger_slop(1)
+    ui_draw.finger_slop(1, chrome.finger_px(1024, 600, 7.0, chrome.SLOP_MM))
+    yield
+    ui_draw.finger_slop(1, was)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_hand_s_tap_opens_and_no_drag_does(app, slop, kind):
+    """On a page with others beside it: a tap that rolled leaves it where it stood."""
+    import math
+    import random
+    ws, drv = app
+    rnd = random.Random(kind)
+    x, y = _count_at(ws, drv)
+    for i in range(12):
+        way, turn = _hand(kind, rnd)
+        n = _n(ws)
+        _gesture(ws, drv, x, y - 12, [(d * math.cos(turn), d * math.sin(turn)) for d in way])
+        assert _n(ws) - n == (kind == "tap"), (i, way, turn)
+        if kind == "tap":
+            assert _page(ws) == "Home", (i, way, turn)
+        elif _page(ws) != "Home":
+            break                           # (it turned the page, as it should)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_on_a_list_that_scrolls_a_hand_s_tap_opens_and_no_drag_does(tmp_path, slop, kind):
+    import math
+    import random
+    rnd = random.Random(kind)
+    for ws, drv in _rooms(tmp_path, "lua", LIST):
+        x, y = _count_at(ws, drv)
+        _gesture(ws, drv, x, y - 12, [(0, 0)] * 4)     # (the keys' hints go with the first touch)
+        px, py, pw, ph = ws.wm.page_rect()
+        rest = _glass_rows(drv, px + pw // 2)[y + 60:py + ph - 10]
+        for i in range(6):
+            way, turn = _hand(kind, rnd)
+            n = _n(ws)
+            turn = -math.pi / 2 + (turn % math.pi if turn % math.pi < 1 else turn % math.pi - math.pi)   # upward
+            _gesture(ws, drv, x, y - 12, [(d * math.cos(turn), d * math.sin(turn)) for d in way])
+            assert _n(ws) - n == (kind == "tap"), (i, way, turn)
+            stands = _glass_rows(drv, px + pw // 2)[y + 60:py + ph - 10] == rest
+            assert stands or kind != "tap", (i, way)
+            if kind != "tap":
+                assert not stands, "it scrolled"
+                break
+
+
+@pytest.mark.parametrize("frames,opens", [(27, 1), (36, 0)])
+def test_a_heavy_press_that_rolls_opens_until_a_held_one_begins(app, slop, frames, opens):
+    ws, drv = app
+    x, y = _count_at(ws, drv)
+    n = _n(ws)
+    _gesture(ws, drv, x, y - 12, [(-3.9 * (i + 1) / frames, 1) for i in range(frames)])
+    assert _n(ws) - n == opens and _page(ws) == "Home"
+
+
+def test_the_shell_s_lists_tell_them_apart_too(slop):
+    """ui_scroll.DragTap, which the launcher and the system's lists ride."""
+    import random
+    import ui_draw
+    from ui_scroll import DragTap, ScrollRegion
+    was = ui_draw.input_kind()
+    try:
+        for touch in (True, False):
+            ui_draw.input_kind("touch" if touch else "keys")
+            for kind in KINDS:
+                rnd = random.Random(kind)
+                for i in range(40):
+                    r = ScrollRegion()
+                    r.set((0, 0, 300, 400), 4000)
+                    r.offset = 700
+                    t = DragTap(r)
+                    way, _turn = _hand(kind, rnd)
+                    t.frame(100, 300, True, True, dt_ms=16.7)
+                    for d in way:
+                        assert t.frame(100, int(300 - d * MM), False, True, dt_ms=16.7) is None
+                    got = t.frame(100, int(300 - way[-1] * MM), False, False, dt_ms=16.7)
+                    if kind != "tap":
+                        assert got is None, (kind, i, way)
+                    elif touch:
+                        assert got == (100, 300) and r.offset == 700 and not r.animating, (i, way)
+    finally:
+        ui_draw.input_kind(was)

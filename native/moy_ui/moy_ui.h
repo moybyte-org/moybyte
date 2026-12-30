@@ -354,6 +354,14 @@ int moy_ui_menu_twin(void);
 // fingertip rolls a millimetre or two as it presses.
 int moy_ui_slop(int fs);
 void moy_ui_set_finger_slop(int px);
+// Whether a press that went past that, and dragged what lies under it, was a tap all the
+// same, asked as the finger lifts: it went `far` pixels at most, lasted `ms` and lifts at
+// `vel` pixels a ms. A thumb rolls 3 or 4 millimetres in a short press and stands as it
+// lifts; a flick is off faster. Touch's alone.
+#define MOY_UI_ROLL_MS 500          // the longest such press: a held one begins there
+#define MOY_UI_ROLL_FAR 5           // the furthest it goes, in halves of the slop: 5 mm on a glass
+#define MOY_UI_ROLL_VEL 0.04f       // the fastest it lifts, in slops a ms: 8 cm a second
+int moy_ui_rolled(int fs, int far, int32_t ms, float vel);
 void moy_ui_set_menu_twin(int on);
 void moy_ui_twin_box(moy_ui_box_t b, int fs, int corner, moy_ui_box_t *out);
 int moy_ui_twin(const moy_ui_sink_t *s, moy_ui_box_t tb, int fs, int desk);
@@ -606,6 +614,11 @@ int moy_ui_current(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int 
 // rounding the corners MOY_UI_MARK_TOP and MOY_UI_MARK_FOOT in `flags` name
 // (all four with neither): a pressed row's step.
 int moy_ui_plate(const moy_ui_sink_t *s, moy_ui_box_t b, int r, int flags, int ci, int alpha);
+// Whether a plain thing a finger holds is its own field, MOY_UI_FELT of the way to its ink,
+// and not the theme's sunk step: on a light theme that is a ground things rest on. Touch's
+// alone: a finger covers most of what it presses.
+#define MOY_UI_FELT 44              // of 255, a sixth
+int moy_ui_felt(int look);
 // The two as a primitive draws them, inside its own crossing.
 int moy_ui_focus_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int flags, int fs,
                     moy_ui_box_t *content, int *ink, int crossing);
@@ -961,12 +974,15 @@ int moy_ui_scroll_tick(moy_ui_scroll_t *s, float dt_ms, int32_t *offset, int32_t
 int moy_ui_scroll_land(moy_ui_scroll_t *s, int32_t *offset);
 
 // Press/drag/release over a region: a press in the view arms a tap; travel
-// past `slop` turns it into a scroll; a clean release fires it; a press that
+// past `slop` turns it into a scroll; a clean release fires it, and so does one that
+// only rolled (moy_ui_rolled), the offset where the press found it; a press that
 // caught a fling never taps.
 enum { MOY_UI_TAP_PRESS = 1, MOY_UI_TAP_DRAGGING = 2, MOY_UI_TAP_CAUGHT = 4 };
 typedef struct {
     int32_t px, py;
     int32_t flags;
+    int32_t from, far;              // the offset at the press; the furthest it went since
+    float ms;                       // how long it is held, 0 with no clock
 } moy_ui_dragtap_t;
 int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t view[4],
                          int horizontal, int32_t px, int32_t py, int click, int down,

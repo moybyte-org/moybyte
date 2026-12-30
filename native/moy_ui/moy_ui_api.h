@@ -724,6 +724,11 @@ typedef struct {
     int32_t sf_gen;
     int16_t press_x, press_y, drag_y;   // drag_y: the drag's last place along its axis
     uint8_t drag_x;                 // the drag scrolls across (a table's rows side by side)
+    // The stop a drag began on, 0 none; when; how far it went; its page's offset then
+    // (moy_ui_rolled: a fingertip that only rolled taps it after all).
+    uint32_t roll;
+    int32_t roll_ms, roll_from;
+    int16_t roll_far;
     int16_t last_x, last_y;         // the pointer last frame
     int16_t step_x, step_y;         // the steps a key the focused stop keeps makes, signed
     int8_t carry_x, carry_y;        // a roll's steps past last frame's stops, walked next frame

@@ -379,8 +379,8 @@ class DragTap:
     touch-list gesture machine (the Library shelf and the Settings rows both
     ride it). A press inside the region's view arms a pending tap and starts
     a drag; finger travel past the slop turns the gesture into a SCROLL (the
-    pending tap dies); a clean release -- press and release with no drag --
-    FIRES the tap. Callers feed every pointer sample to frame() and activate
+    pending tap dies); a clean release -- press and release with no drag, or a
+    fingertip that only rolled (moy_ui_rolled) -- FIRES the tap. Callers feed every pointer sample to frame() and activate
     ONLY on its result, so scrolling can never 'click' whatever happens to be
     under the finger (the press-edge-activation bug this class retires)."""
 
@@ -388,7 +388,7 @@ class DragTap:
         self.region = region
         # The gesture's state (the press point and its flags) lives in a buffer this
         # object owns; the rules are native/moy_ui's.
-        self._t = bytearray(12)
+        self._t = bytearray(24)
         self._out = array("i", [0, 0, 0])
                                     # its release is a CATCH, never a tap
 
