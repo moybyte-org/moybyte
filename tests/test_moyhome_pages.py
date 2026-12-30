@@ -945,3 +945,73 @@ def test_the_place_beside_is_under_a_slow_finger_the_first_time_too(tmp_path):
     finally:
         a.ws.spine.exit()
         a.home.close()
+
+
+def _console(tmp_path, size, desk):
+    import try_moyhome
+    from runtime import host_app
+    a = Hand.__new__(Hand)
+    a.ws, a.home = try_moyhome.console(size, font_scale=1, save_dir=str(tmp_path), desk=desk)
+    a.drv = host_app.ConsoleDriver(no_unlock_banner(a.ws))
+    a.frames(60)
+    if desk:
+        assert a.ws.wm.full_key()
+        a.frames(30)
+    return a
+
+
+ROOM = "(function() local _, _, w, h = content_rect() return w .. 'x' .. h end)()"
+
+
+@pytest.mark.parametrize("size,desk", [("800x1280", True), ("1280x800", True), ("480x320", False), ("320x240", False)])
+def test_home_is_whole_again_after_each_app_opened_over_it(tmp_path, size, desk):
+    """Its room is the glass's again, not the one the app that closed had: in a small one Home keeps
+    the clock alone (guition_p4, 2026-12-30). A theme that changes meanwhile, too."""
+    a = _console(tmp_path, size, desk)
+    ws = a.ws
+    try:
+        pid, room, stops = ws.run.player.pid, a.value(ROOM), None
+        for k in range(6):
+            a.lua('open_app("moybyte.calc.moy")')
+            a.frames(4 + k)
+            assert ws.cart["title"] == "Calc"
+            if k % 3 == 1:
+                ws.look.set_theme(("window", "moy")[k // 3], persist=False, variant="dark")
+                a.frames(3)
+            if desk:
+                ws.wm.strip_run(ws.wm.windows["desktop"], "close", True)
+            else:
+                ws.spine.exit_to_caller()
+            _until(a, lambda: ws.cart["title"] == "Moy Home" and ws.wm.top_is("desktop"))
+            a.frames(12)
+            assert ws.run.player.pid == pid and a.value(ROOM) == room, k
+            glass = bytes(a.drv.rgb888())
+            under = glass[len(glass) * 2 // 5:]
+            seen = len({under[i:i + 3] for i in range(0, len(under) - 3, 3 * 97)})
+            stops = stops or seen
+            assert seen > stops // 2, (k, seen, stops)
+    finally:
+        a.home.close()
+        ws.spine.exit()
+
+
+@pytest.mark.parametrize("size,desk", [("800x1280", True), ("480x320", False)])
+def test_home_is_whole_after_an_app_behind_it_is_closed(tmp_path, size, desk):
+    """Smoke brings Home over Calc, and Calc is ended in the task manager."""
+    a = _console(tmp_path, size, desk)
+    ws = a.ws
+    try:
+        home, room = ws.run.player, a.value(ROOM)
+        a.lua('open_app("moybyte.calc.moy")')
+        a.frames(6)
+        assert ws.run.player is not home
+        ws.procs.switch(next(p for p in ws.procs.list if p.player is home))
+        a.frames(6)
+        assert ws.run.player is home and ws.procs.list
+        ws.procs.close(ws.procs.list[0])
+        assert a.value(ROOM) == room
+        a.frames(20)
+        assert a.value(ROOM) == room
+    finally:
+        a.home.close()
+        ws.spine.exit()

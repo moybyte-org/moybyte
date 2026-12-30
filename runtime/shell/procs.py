@@ -874,7 +874,6 @@ class Procs:
             ws.sys_canvas.run_put(pic)
         if held:
             _unhold(pl)
-            pl.window_event("_restore")
         self.gen += 1
         if live:
             p.named()
@@ -895,6 +894,9 @@ class Procs:
             if not self.handheld():
                 wm.rekey(p.key, FRONT)
             self._retire(p.run)
+        ws.surface_write()          # its own room (content_rect), not the one the run before it had
+        if held:
+            pl.window_event("_restore")
         self._pace_front()
         if ws.run.audio is not None:
             ws.run.audio.focus()
@@ -915,6 +917,7 @@ class Procs:
             print("Moybyte proc close:", exc)
         finally:
             self._uninstall(p, was)
+        self.ws.surface_write()     # the front run's room again, not the one that went
         pl.detached = False
         pl.min_held = False
         self._retire(p.run)
