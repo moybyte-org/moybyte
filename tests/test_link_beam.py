@@ -765,6 +765,226 @@ def test_a_stopped_game_leaves_no_cart_in_the_beacon_a_beam_brings_up(tmp_path):
     assert a.beam_role() == link_beam.SEND and b.beam_role() == link_beam.RECEIVE
 
 
+# -- loud and far ----------------------------------------------------------------
+
+class _LoudAir(tel._Air):
+    """Consoles hear by loudness: `loss` dB lie between two, a frame that
+    arrives above LOUD deafens its hearer (measured on the XIAO, which hears
+    one in thirty of a console beside it at 20 dBm: one in twenty here), and
+    one below WEAK is not heard. `drop` of the others are lost."""
+    LOUD, WEAK = -18, -90
+
+    def __init__(self, loss, drop=0.0, seed=1):
+        super().__init__()
+        self.loss = loss
+        self.loud = 0
+        self.drop, self.rng = drop, random.Random(seed)
+
+    def carry(self, src, dst, payload):
+        self.sent += 1
+        if self.deaf:
+            return
+        r = self.radios.get(src)
+        level = r.dbm - self.loss
+        if level < self.WEAK:
+            return
+        if level > self.LOUD:
+            self.loud += 1
+            if self.loud % 20:
+                return
+        elif self.rng.random() < self.drop:
+            return
+        self.deliver(src, dst, payload)
+
+
+NEAR, DESK, FAR = 36, 60, 105           # dB: on top of each other, a desk, a garden
+JOINED = [(False, False), (True, False), (False, True), (True, True)]
+
+
+def _apart(tmp_path, loss, joined=(False, False), ch=1, drop=0.0, seed=1):
+    air, clock, a, b, wsa, wsb = _setup(tmp_path, _LoudAir(loss, drop, seed))
+    for lk, on in zip((a, b), joined):
+        if on:
+            lk.wlan.ch, lk.wlan.assoc = ch, True
+    return air, clock, a, b, wsa, wsb
+
+
+def _full(*links):
+    return [lk.radio.dbm for lk in links] == [lk.radio.cap for lk in links]
+
+
+@pytest.mark.parametrize("wait", range(0, 2000, 250))
+@pytest.mark.parametrize("joined", JOINED)
+@pytest.mark.parametrize("loss", [NEAR, DESK, FAR])
+def test_a_beam_crosses_whatever_lies_between(tmp_path, loss, joined, wait):
+    """Beside each other full power deafens, far apart the low one is not
+    heard: the two find the power each needs, whichever of them has joined a
+    network (it starts at full, a free one low) and whenever the person
+    says yes."""
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, loss, joined)
+    cart = _cart(wsa, size=60000)
+    b.beam_receive(wsb)
+    a.beam_send(wsa, cart)
+    _offered(a, b, wsa, wsb, clock)
+    _run(a, b, wsa, wsb, clock, 3500 + wait)    # the person reads the question
+    assert wsb.confirm.open
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 8000, until=_both_done(a, b))
+    assert wsb.notices.said[-1][0] == "Got Pong" and wsa.notices.said[-1][0] == "Sent Pong"
+    _parted(a, b, wsa, wsb, clock)
+    assert _full(a, b)
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("joined", JOINED)
+@pytest.mark.parametrize("loss", [NEAR, FAR])
+def test_a_poor_link_is_not_taken_for_the_wrong_power(tmp_path, loss, joined, seed):
+    """One frame in seven lost at the right power, a small file: the lowest
+    chunk lacked stands still at times, while most of the others arrive."""
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, loss, joined, drop=0.15, seed=seed)
+    b.beam_receive(wsb)
+    a.beam_send_file(wsa, _file(wsa, size=300000))
+    _offered(a, b, wsa, wsb, clock)
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b))
+    assert _downloads(wsb) == ["notes.txt"]
+
+
+def test_two_free_consoles_side_by_side_beam_low_from_the_start(tmp_path):
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, NEAR)
+    b.beam_receive(wsb)
+    a.beam_send(wsa, _cart(wsa, size=60000))
+    _offered(a, b, wsa, wsb, clock)
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 1000, until=lambda: a._m.beam_info()[1] == link_beam.MOVING)
+    _run(a, b, wsa, wsb, clock, 16)
+    a.radio.powers, b.radio.powers = [], []
+    assert _run(a, b, wsa, wsb, clock, 30000, until=lambda: b.beam_role() is None)
+    assert 11 not in a.radio.powers and 20 not in b.radio.powers
+
+
+@pytest.mark.parametrize("joined", JOINED)
+@pytest.mark.parametrize("start,then", [(NEAR, FAR), (FAR, NEAR)])
+def test_a_console_carried_away_or_closer_mid_beam_keeps_it(tmp_path, start, then, joined):
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, start, joined)
+    path = _file(wsa, size=1500000)
+    b.beam_receive(wsb)
+    a.beam_send_file(wsa, path)
+    _offered(a, b, wsa, wsb, clock)
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 8000, until=lambda: b._m.beam_info()[6] > 200000)
+    air.loss = then
+    assert _run(a, b, wsa, wsb, clock, 60000, until=_both_done(a, b))
+    assert _downloads(wsb) == ["notes.txt"]
+
+
+@pytest.mark.parametrize("ch", range(1, 14))
+@pytest.mark.parametrize("loss", [NEAR, FAR])
+def test_a_walking_receiver_finds_an_offer_on_any_channel_near_or_far(tmp_path, loss, ch):
+    """The offer is audible at one of its two powers alone, and the walk is
+    back on its channel in time for it."""
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, loss, (ch != 1, False), ch)
+    b.beam_receive(wsb)
+    a.beam_send(wsa, _cart(wsa))
+    assert _run(a, b, wsa, wsb, clock, 10000, until=lambda: wsb.confirm.open)
+
+
+@pytest.mark.parametrize("wait", range(0, 1400, 350))
+@pytest.mark.parametrize("joined", JOINED)
+@pytest.mark.parametrize("loss", [NEAR, FAR])
+def test_a_decline_is_heard_near_or_far(tmp_path, loss, joined, wait):
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, loss, joined)
+    b.beam_receive(wsb)
+    a.beam_send(wsa, _cart(wsa))
+    _offered(a, b, wsa, wsb, clock)
+    _run(a, b, wsa, wsb, clock, 3000 + wait)    # the person reads the question
+    wsb.confirm.cancel()
+    assert _run(a, b, wsa, wsb, clock, 3000, until=lambda: a.beam_role() is None)
+    assert wsa.notices.said[-1][:2] == ("Not sent", "Bo said no")
+    _parted(a, b, wsa, wsb, clock)
+    assert _full(a, b)
+
+
+@pytest.mark.parametrize("ending", ["done", "decline", "stop", "stopped", "gone", "nobody",
+                                    "untended", "match", "link"])
+def test_the_power_comes_back_whatever_ends_a_beam(tmp_path, ending):
+    """An app's port keeps the link up past the beam, but for `link`: the
+    station's power is the board's own again all the same."""
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, DESK)
+    for lk in (a, b):
+        assert lk.open_port(9) == 0
+    if ending != "nobody":
+        b.beam_receive(wsb)
+    a.beam_send_file(wsa, _file(wsa, size=400000))
+    lows = []
+    if ending == "nobody":
+        assert _run(a, b, wsa, wsb, clock, 70000, until=lambda: a.beam_role() is None,
+                    each=lambda: lows.append(a.radio.dbm))
+    else:
+        _offered(a, b, wsa, wsb, clock)
+        if ending == "decline":
+            wsb.confirm.cancel()
+        else:
+            wsb.confirm.yes()
+            _run(a, b, wsa, wsb, clock, 300, each=lambda: lows.append(a.radio.dbm))
+            assert a.radio.dbm == b.radio.dbm == 11
+        if ending == "stop":
+            a.beam_stop(wsa)
+        elif ending == "stopped":
+            b.beam_stop(wsb)
+        elif ending == "gone":
+            air.deaf = True
+        elif ending == "match":
+            a._m.begin(0, 1, 1, None)
+            b._m.begin(1, 1, 1, None)
+        elif ending == "untended":
+            for _ in range(700):
+                clock.advance(16)
+                a._m.poll(clock())
+                b._m.poll(clock())
+        elif ending == "link":
+            a._m.stop()
+            b._m.stop()
+            assert _full(a, b)
+            return
+    _run(a, b, wsa, wsb, clock, 16 if ending == "match" else 30000)
+    assert _full(a, b)
+
+
+def test_a_beam_is_never_louder_than_its_board(tmp_path):
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, DESK)
+    a.radio.cap = a.radio.dbm = 8
+    b.beam_receive(wsb)
+    a.beam_send(wsa, _cart(wsa, size=60000))
+    _offered(a, b, wsa, wsb, clock)
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b))
+    _parted(a, b, wsa, wsb, clock)
+    assert a.radio.powers == [] and _full(a, b)
+
+
+def test_a_joined_console_that_is_heard_never_turns_down(tmp_path):
+    """Its page is on the air beside the beam: while chunks land it sends at
+    full power, and low only for the second it looks for an answer."""
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, DESK, (True, True))
+    b.beam_receive(wsb)
+    a.beam_send_file(wsa, _file(wsa, size=1500000))
+    _offered(a, b, wsa, wsb, clock)
+    wsb.confirm.yes()
+    _run(a, b, wsa, wsb, clock, 64)
+    a.radio.powers, b.radio.powers = [], []
+    assert _run(a, b, wsa, wsb, clock, 60000, until=_both_done(a, b))
+    assert a.radio.powers == [] and b.radio.powers == []
+
+
+def test_a_console_with_no_beam_asks_for_no_power(tmp_path):
+    air, clock, a, b, wsa, wsb = _apart(tmp_path, DESK)
+    for lk in (a, b):
+        assert lk.open_port(9) == 0
+    _run(a, b, wsa, wsb, clock, 10000)
+    assert a.radio.powers == [] and b.radio.powers == []
+
+
 def test_a_sender_that_vanishes_mid_transfer_ends_in_the_give_up(tmp_path):
     air, clock, a, b, wsa, wsb = _setup(tmp_path)
     before = _shelf(wsb)

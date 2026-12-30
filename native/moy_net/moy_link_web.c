@@ -49,6 +49,7 @@ static struct {
     int8_t last_rssi;                   // the record moy_link_recv returned last, or NO_RSSI
     uint8_t will[MOY_LINK_WILL];
     size_t will_n;                      // the goodbye the board holds
+    uint8_t quiet;                      // moy_link_quiet, as last said
     moy_link_web_info_t info;
 } P = {.rate = -1, .s_at = OUT_CAP, .last_rssi = NO_RSSI};
 
@@ -96,6 +97,10 @@ static void again(void) {
         uint8_t r = (uint8_t)P.rate;
         say('R', &r, 1);
     }
+    if (P.quiet) {
+        uint8_t q = 1;
+        say('Q', &q, 1);
+    }
     for (int i = 0; i < P.npeers; i++) {
         say('P', P.peers[i], 6);
     }
@@ -132,6 +137,7 @@ void moy_link_stop(void) {
         P.want = 0;
         P.npeers = 0;
         P.rate = -1;
+        P.quiet = 0;
         P.will_n = 0;                   // the 'D' takes the board's with it
         say('D', NULL, 0);
     }
@@ -157,6 +163,14 @@ void moy_link_realtime(bool on) {
 
 void moy_link_lanes(moy_link_lanes_t *out) {
     memset(out, 0, sizeof(*out));
+}
+
+// Its Zero's station does it.
+void moy_link_quiet(bool on) {
+    if (P.want && P.quiet != on) {
+        uint8_t q = P.quiet = on;
+        say('Q', &q, 1);
+    }
 }
 
 int moy_link_txpower(int set) {

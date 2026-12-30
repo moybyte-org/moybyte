@@ -505,7 +505,8 @@ either field, and the kernel's loop writes both from its own match
   way about is the same edge: a CoreS3 at 20 dBm beside that XIAO reached it
   with 2 to 5% of its 1M frames, while a C3 as a third ear heard 98% of
   them, and from 14 dBm down the XIAO heard 92 to 98% (2026-12-30,
-  `tests/glass/link_ears.py`): a loud sender close by deafens a receiver.
+  `tests/glass/link_ears.py`): a loud sender close by deafens a receiver, so
+  a beam finds its power (§7) and nothing else on the link changes it.
 - **The receive ring is the kernel's** (`native/moy_net/moy_link.c`, since
   2026-10-07). The port's modespnow committed a record in three ring puts while
   its reader waited only for the header, so a busy drain catching one
@@ -670,6 +671,21 @@ receiver says DONE, whole or damaged, and answers a SUM of that beam from
 its verdict for `MOY_MATCH_BEAM_KEEP_MS` after, so a sender whose DONEs were
 all lost still hears it. A copy that fails is dropped whole and both
 consoles say it arrived damaged.
+
+**The power is found.** Two consoles on top of each other deafen one another
+at full power (§4), and a low one does not reach across a garden, so a beam
+starts where it is safe and changes when nothing gets through. A free station
+starts at `MOY_LINK_QUIET`; one that has joined a network starts at full, for
+its page's sake. Each side then takes the other power in turn while what it
+says goes unanswered: an offer every `MOY_MATCH_BEAM_POWER_ACKS_MS`, a
+receiver every `MOY_MATCH_BEAM_POWER_MS`, and once bound a sender only when
+the acks show that less than a quarter of its chunks arrive, a receiver only
+when no chunk comes. `native/moy_play/moy_match.h` has the rule (THE
+POWER IS FOUND). The power never exceeds the board's own ceiling, comes back
+in one place whatever ends the beam, and again at the link's stop. A page a
+Zero serves asks its board for it. The signal strength is no guide: the
+CoreS3 that deafened the XIAO heard it at about −30 dBm. Matches and an app's
+ports stay at the board's power.
 
 **A beam is taken only by a person who asked for one.** Frames are neither
 signed nor encrypted (§2), so an offer is heard only while a person on the

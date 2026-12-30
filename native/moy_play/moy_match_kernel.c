@@ -43,6 +43,11 @@ static bool k_last_rssi(void *ctx, int8_t *out) {
     return moy_link_last_rssi(out);
 }
 
+static void k_quiet(void *ctx, bool on) {
+    (void)ctx;
+    moy_link_quiet(on);
+}
+
 // What makes a frame real-time on the radio's lanes: a match's input packet.
 static int k_peek(const uint8_t *p, size_t n, struct moy_radio_rt *out) {
     return moy_match_rt_peek(p, n, &out->session, &out->want, &out->newest, &out->wait);
@@ -51,7 +56,7 @@ static int k_peek(const uint8_t *p, size_t n, struct moy_radio_rt *out) {
 _Static_assert(MOY_MATCH_GOODBYE_MAX <= MOY_LINK_WILL, "a page's goodbye fits its board's keep");
 
 static const moy_match_io_t K_IO = {k_send, k_recv, k_add_peer, NULL, k_channel, NULL, NULL,
-                                    k_last_rssi};
+                                    k_last_rssi, k_quiet};
 #define K_HAS_LINK 1
 #endif
 

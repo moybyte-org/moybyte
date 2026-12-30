@@ -665,6 +665,11 @@ class _RadioIo:
         ch = int(w.config("channel") or 0)
         return -ch if pinned else ch
 
+    def quiet(self, on):
+        fn = getattr(self._link.radio, "quiet", None)
+        if fn is not None:
+            fn(on)
+
     def last_rssi(self):
         fn = getattr(self._link.radio, "last_rssi", None)
         if fn is None:

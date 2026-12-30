@@ -62,6 +62,8 @@
 //   'D'                       the radio down
 //   'P' mac(6)                a peer added (ESP-NOW sends a unicast only to one)
 //   'R' rate(1)               the PHY rate the frames leave at (wifi_phy_rate_t)
+//   'Q' on(1)                 the station's power low, or its own again
+//                             (moy_link_quiet)
 //   'S' {len(2) mac(6) data}  frames to the air, in order (len little-endian)
 //   'W' {len(2) mac(6) data}  the page's goodbye, replacing the last (none: no
 //                             records), kept while the radio is up (below)
@@ -601,6 +603,11 @@ static int message(int ws, uint8_t *p, size_t n) {
         case 'R':
             if (n >= 3 && L->radio) {
                 moy_link_rate(p[2]);
+            }
+            return 0;
+        case 'Q':
+            if (n >= 3 && L->radio) {
+                moy_link_quiet(p[2] != 0);
             }
             return 0;
         case 'S':
