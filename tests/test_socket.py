@@ -636,3 +636,48 @@ def test_the_station_s_gate_is_asked_through_the_port():
     net = Path(__file__).resolve().parent.parent / "native"
     asks = {p.name for p in net.glob("*/*.c") if re.search(r"\bmoy_net_online\b", p.read_text(encoding="utf-8"))}
     assert asks == {"moy_net_port.c", "moy_wifi.c", "moy_net_host.c"}
+
+
+def test_a_service_s_handler_may_ask_the_console(tmp_path, monkeypatch, serve):
+    """Each handler of a device is called so that a console call in it may wait (moy_app_lua_dev.c's
+    `told`): a socket's, and two requests' of one message."""
+    from runtime import scheduler
+    from test_lua_services import _cart, _frames, _texts, boot_on_fixture, build_desktop_ws, make_drv
+    scheduler.SCHED.reset()
+    boot_on_fixture(monkeypatch)
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+
+    def talk(c):
+        c.recv()
+        c.text("one")
+        c.recv()
+    srv = serve(talk)
+    web = serve(None)
+    web.answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi"
+    since = L.next()
+    cart = dict(_cart("""
+local said = 0
+local function tell(what)
+  print(what .. " " .. type(moybyte.notify(what, "came")) .. " " .. type(moybyte.installed()))
+  said = said + 1
+end
+local s = moybyte.socket.open("%s")
+s:on(function() if s:read() then tell("socket") end end)
+s:send("go")
+local function done(r) tell("http " .. r:body()) end
+moybyte.http.get("%s", 1024, done)
+moybyte.http.get("%s", 1024, done)
+moybyte.every(1000, function() end)
+""" % (srv.url, web.url.replace("ws:", "http:"), web.url.replace("ws:", "http:"))),
+                permissions=["http", "notifications", "installed"])
+    ws.consent.record(cart["id"], cart["permissions"])
+    pid = scheduler.SCHED.start(cart, have=("wifi",), ws=ws)
+    try:
+        for _ in range(100):
+            _frames(drv, 30)
+            if len(_texts(since, pid)) >= 4:
+                break
+        assert sorted(_texts(since, pid)[1:]) == ["http hi number table"] * 2 + ["socket number table"]
+    finally:
+        scheduler.SCHED.reset()
