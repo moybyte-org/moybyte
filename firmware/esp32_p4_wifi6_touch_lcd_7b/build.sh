@@ -247,7 +247,7 @@ moybyte_patch_actor_value
 # P4 profile behind it.
 moybyte_patch_thread_state_tls
 # A TCP connection's control block is a fixed slot, not a heap block made at
-# its SYN: in internal .bss, where lwIP's other blocks are.
+# its SYN: one PSRAM block made before app_main.
 moybyte_patch_lwip_pcb_pool
 
 # 2f) A 4 KB stdin ring, in TCM, and a UART RX ISR that wakes the reader: this
@@ -297,8 +297,9 @@ moybyte_patch_gc_ledger
 # the sweep frees once it dies (mpconfigboard.h, #389).
 moybyte_patch_gc_solo
 
-# DECLINED moybyte_patch_mdns_psram -- measured on the two S3s, whose internal
-# SRAM is the squeeze (#246); this board's mDNS keeps the component's statics.
+# The mDNS responder's scratch buffers are PSRAM's while it runs, not 1.8 KB of
+# the static SRAM the image is held to (tools/image_ledger.py, SRAM_MAX).
+moybyte_patch_mdns_psram
 
 # The MSC endpoint buffer, CFG_TUD_MSC_EP_BUFSIZE 8192 here, is PSRAM taken at
 # the drive's first start instead of 8 KB of the idle desk's internal .bss.

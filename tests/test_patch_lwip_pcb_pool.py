@@ -6,10 +6,9 @@ lwip_patch.c, MicroPython 1.28's, verbatim), patched and compiled on the host
 over stub lwIP headers whose __real_memp_malloc is the heap: a driver takes
 and gives back pcbs as lwIP's tcp_alloc and tcp_free do, beside the other
 pools, and reports which allocations reached the heap and where each pcb it
-took lies. It runs twice: as a board whose lwIP blocks are internal (the C3,
-the P4s), whose slots are .bss, and as one whose are PSRAM's (the S3s),
-whose slots are the one block heap_caps_calloc_prefer made with lwIP's caps
-before main."""
+took lies. It runs twice: as a board without PSRAM (the C3), whose slots are
+.bss, and as one that has it (the S3s, the P4s), whose slots are the one block
+heap_caps_calloc_prefer made, PSRAM first, before main."""
 
 import os
 import re
@@ -69,7 +68,7 @@ static inline void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, i
 # The sdkconfig.h each placement compiles under.
 PLACES = {
     "internal": [],
-    "psram": ["-DCONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=1"],
+    "psram": ["-DCONFIG_SPIRAM=1"],
 }
 
 DRIVER = r"""

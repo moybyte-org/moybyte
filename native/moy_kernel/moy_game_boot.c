@@ -703,6 +703,7 @@ static void play(moy_game_back_t *b) {
         int64_t now = moy_now_us();
         ms += (uint32_t)((now - t) / 1000);
         t += (now - t) / 1000 * 1000;
+        moy_view_light(v);              // the wait for the game's picture is up to FRAME_MS
         rc = moy_os_game_frame(GAME_PID, s_g->in.held, s_g->in.pressed, ms, FRAME_MS * 1000u, words,
                                MOY_OS_FRAME_WORDS);
         if (rc < 0 || rc == MOY_OS_ENDED) {
