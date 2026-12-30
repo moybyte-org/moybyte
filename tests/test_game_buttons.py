@@ -277,7 +277,7 @@ class Front(Start):
     console played by touch, with a keyboard and a pad linked."""
 
     def __init__(self, tmp_path, used=True, desk=False):
-        self.ws, self.inp, _gc, _buf, self.mp = tpt._shoulders(tmp_path, "native", desk)
+        self.ws, self.inp, _gc, _buf, self.mp = tpt._shoulders(tmp_path, "native", desk=desk)
         assert self.ws.windowed_chrome is desk
         super().__init__(self.inp, self.ws.tpad)
         self.loop = tpt._Loop(self.ws, self.inp, self.mp)
