@@ -2569,7 +2569,7 @@ local let_is                    -- the word for the link a sign-in has and the s
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     fit.beats = fit.ok() and 0 or fit.beats + 1
-    if fit.beats > (fit.fresh and 0 or 1) then fit_again() end
+    if fit.beats > (fit.fresh and 0 or 1) and not away then fit_again() end
     if tree and over == 1 then cut_moved() end
     dress()
     if ring then ringing() end
