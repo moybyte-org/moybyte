@@ -786,19 +786,16 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level, i
     // screen's PPA reads internal SRAM four times as fast (modmoy_ppa.c's
     // rotate_bounce has the numbers).
     size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t) + BAND_ALIGN - 1u;
-    // The bands lie at the top of the largest free block: what starts beside the
-    // play and lasts (the USB host's records) goes below them, and the block is
-    // whole again after it.
-    size_t most = heap_caps_get_largest_free_block(MOY_KMEM_SRAM_CAPS);
-    size_t top = 2u * (bn + 256u);      // a cache line and a header more, each
-    void *below = most > top ? moy_kalloc(most - top, MOY_LIFE_BRIEF, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
-    P.band = moy_kalloc(bn, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    // The bands lie at the top of the free space: what starts beside the play and
+    // lasts (the USB host's records) goes below them, and the block they are cut
+    // from is whole again after it.
+    P.band = moy_kalloc(bn, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA | MOY_KMEM_TOP);
     if (P.band != NULL) {
         P.g.band = BAND_AT(P.band);
         P.g.band_rows = BAND_ROWS;
     }
-    P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
-    moy_kfree(below);
+    P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA | MOY_KMEM_TOP)
+                             : NULL;
     if (P.band2 == NULL) {
         bufs_give();
         return false;

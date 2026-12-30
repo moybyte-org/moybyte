@@ -263,6 +263,12 @@ static void *kalloc(size_t n, unsigned flags) {
     }
     if (flags & MOY_KMEM_INTERNAL) {
         uint32_t caps = MOY_KMEM_SRAM_CAPS | dma;
+        #if defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP)
+        if (flags & MOY_KMEM_TOP) {
+            p = heap_caps_aligned_alloc_top(4, n, caps);
+            return p != NULL && zero ? memset(p, 0, n) : p;
+        }
+        #endif
         return zero ? heap_caps_calloc(1, n, caps) : heap_caps_malloc(n, caps);
     }
     return zero ? calloc(1, n) : malloc(n);
