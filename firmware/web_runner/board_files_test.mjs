@@ -19,8 +19,9 @@ globalThis.fetch = async (url, o) => String(url).includes(".wasm")
     ? new Response(null, { status: 404 }) : network(new URL(url, base + "/"), o);
 Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
 
+// (a file the board lets go between the list and its size has none)
 const page = await load(() => readdirSync(dir, { recursive: true }).sort()
-    .map((p) => p + " " + statSync(dir + "/" + p).size));
+    .map((p) => p + " " + statSync(dir + "/" + p, { throwIfNoEntry: false })?.size));
 const has = page.py("ls('Roms', 'Documents')");
 ok("the page has what came whole and nothing else", JSON.stringify(has) === JSON.stringify(
     [["game.bin", "small.bin", "zeros.gb"], ["note.md"]]), JSON.stringify(has));
