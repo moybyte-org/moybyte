@@ -501,7 +501,11 @@ either field, and the kernel's loop writes both from its own match
   a T-Deck heard none of its 1000- and 1400-byte 12M frames at 20 or 18 dBm
   and under half at 17 and 16, all of them from 15 dBm down, and its 1M
   frames all arrived at 20 dBm; so a page it served could beam to no
-  console. Its station keeps full power, which its router needs.
+  console. Its station keeps full power, which its router needs. The other
+  way about is the same edge: a CoreS3 at 20 dBm beside that XIAO reached it
+  with 2 to 5% of its 1M frames, while a C3 as a third ear heard 98% of
+  them, and from 14 dBm down the XIAO heard 92 to 98% (2026-12-30,
+  `tests/glass/link_ears.py`): a loud sender close by deafens a receiver.
 - **The receive ring is the kernel's** (`native/moy_net/moy_link.c`, since
   2026-10-07). The port's modespnow committed a record in three ring puts while
   its reader waited only for the header, so a busy drain catching one
