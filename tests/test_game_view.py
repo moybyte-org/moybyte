@@ -78,11 +78,31 @@ void moy_screen_slot_let_go(uint32_t pid) {         // a game that draws at once
     s_gone = 1;
     memset(s_game, 0xa5, sizeof s_game);
 }
+static int s_lit, s_owes, s_outlined, s_moved;      // a pad of one face at (0, 0), or one ring
 int moy_tpad_hand(int arm, uint8_t *kept, size_t n) { (void)arm, (void)kept, (void)n; return 0; }
 int moy_tpad_load(const uint8_t *b, size_t n, int w, int h) { (void)b, (void)n, (void)w, (void)h; return -1; }
 void moy_tpad_owe(void) {}
-int moy_tpad_paint(uint16_t *fb, int s, int r, int n, int16_t *o) { (void)fb, (void)s, (void)r, (void)n, (void)o; return 0; }
-bool moy_tpad_ring(moy_ring_t *o) { (void)o; return false; }
+int moy_tpad_paint(uint16_t *fb, int s, int r, int n, int16_t *o) {
+    (void)r, (void)n;
+    if (!s_owes) {
+        return 0;
+    }
+    s_owes = 0;
+    fb[0] = fb[1] = fb[s] = fb[s + 1] = s_lit ? 0x0111 : 0x0222;
+    o[0] = o[1] = 0, o[2] = o[3] = 2;
+    return 1;
+}
+bool moy_tpad_ring(moy_ring_t *o) {
+    memset(o, 0, sizeof *o);
+    o->parts = 1 << MOY_RING_A;
+    o->ax = (int16_t)(6 + s_moved), o->ay = 4, o->br = 3, o->w = 1;
+    o->light = 0x0333, o->hot = 0x0444, o->dark = 0x0555;
+    o->lit = s_lit ? o->parts : 0;
+    return s_outlined != 0;
+}
+void pad(int on, int outlined) { s_view.pad_on = on != 0, s_outlined = outlined, s_lit = s_moved = 0, s_owes = on && !outlined; }
+void press(int lit, int moved) { s_lit = lit, s_moved = moved, s_owes = !s_outlined; }
+void light(void) { moy_view_light(&s_view); }
 
 bool up(int rot) {
     s_rot = rot, s_showing = -1, s_reading = s_early = s_torn = 0;
@@ -210,3 +230,48 @@ def test_a_pause_before_the_first_picture_shows_the_card(lib):
         assert px[CY * GW + CX] == c and px[0] == 0x0BBB
     assert lib.card(-1) and lib.frame(1, 9)
     assert glass(lib)[1] == picture(9)
+
+
+@pytest.mark.parametrize("rot", [0, 90, 270])
+def test_a_press_between_two_pictures_lights_its_button_on_the_one_shown(lib, rot):
+    """The face is put into the shown buffer, which stays the one shown, and
+    every buffer has it from its next picture."""
+    assert lib.up(rot)
+    lib.pad(1, 0)
+    assert lib.frame(1, 1)
+    n, was = glass(lib)
+    assert was[0] == was[GW + 1] == 0x0222
+    lib.press(1, 0)
+    lib.light()
+    m, now = glass(lib)
+    lit = [i for i in range(GW * GH) if now[i] != was[i]]
+    assert m == n and lit == [0, 1, GW, GW + 1] and now[0] == 0x0111
+    for c in range(2, 6):
+        assert lib.frame(1, c)
+        assert glass(lib)[1][0] == 0x0111
+
+
+def test_outlines_light_where_they_stand_and_moved_ones_wait_for_a_picture(lib):
+    assert lib.up(0)
+    lib.pad(1, 1)
+    assert lib.frame(1, 1)
+    was = glass(lib)[1]
+    assert 0x0333 in was and 0x0444 not in was
+    lib.press(1, 0)
+    lib.light()
+    now = glass(lib)[1]
+    assert now == [0x0444 if p == 0x0333 else p for p in was], "the same pixels in the hot colour"
+    lib.press(0, 1)
+    lib.light()
+    assert glass(lib)[1] == now, "it moved: the game's picture comes first"
+
+
+def test_nothing_is_lit_under_the_pause_card_or_before_a_picture(lib):
+    assert lib.up(0)
+    lib.pad(1, 0)
+    lib.light()                             # no buffer is shown yet
+    assert lib.frame(1, 1) and lib.card(0x0777)
+    was = glass(lib)
+    lib.press(1, 0)
+    lib.light()
+    assert glass(lib) == was

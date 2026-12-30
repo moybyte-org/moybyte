@@ -680,6 +680,8 @@ static void play(moy_game_back_t *b) {
                 s_scans = moy_dsi_krefreshes();
                 left("picture");
             }
+        } else {
+            moy_view_light(v);
         }
         int32_t q[MOY_OS_SOUND_ROW * 8];
         (void)moy_os_game_sound(GAME_PID, q, 8);        // the verbs of a cart: not yet

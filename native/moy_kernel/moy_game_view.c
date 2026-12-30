@@ -148,13 +148,18 @@ void moy_view_pad(moy_view_t *v, bool on, bool top) {
     moy_tpad_owe();
 }
 
-// What the pad drew since the last frame, into `around`.
-static void pad_draw(moy_view_t *v) {
+// What the pad drew since the last frame, into `around`, and into `fb` at once
+// where one is given.
+static void pad_draw(moy_view_t *v, uint16_t *fb) {
     int16_t r[4 * MOY_TPAD_RECTS];
     int n;
     while (v->pad_on && (n = moy_tpad_paint(v->around, v->gw, v->gh, 1, r)) > 0) {
         for (int i = 0; i < n; i++) {
-            owe(v, r[4 * i], r[4 * i + 1], r[4 * i + 2], r[4 * i + 3]);
+            const int16_t *q = r + 4 * i;
+            owe(v, q[0], q[1], q[2], q[3]);
+            if (fb != NULL) {
+                (void)put(v, fb, v->around, v->gw, v->gh, q[0], q[1], q[2], q[3], q[0], q[1], 16, 16);
+            }
         }
     }
 }
@@ -162,9 +167,11 @@ static void pad_draw(moy_view_t *v) {
 // The outlines over the game: the stick under a thumb, or the whole pad.
 static void ring_draw(moy_view_t *v, uint16_t *fb) {
     moy_ring_t g;
+    v->ring.parts = 0;
     if (!v->pad_on || !moy_tpad_ring(&g)) {
         return;
     }
+    v->ring = g;
     int y0 = v->gh, y1 = 0;
     for (int y = 0; y < v->gh; y++) {
         int x0 = v->gw, x1 = 0;
@@ -219,7 +226,7 @@ static void held_draw(const moy_view_t *v, uint16_t *fb, bool dim) {
 // What the drawn buffer is owed of `around`.
 static bool owed_draw(moy_view_t *v, uint16_t *fb) {
     bool ok = true;
-    pad_draw(v);
+    pad_draw(v, NULL);
     for (int half = 0; half < MOY_VIEW_HALVES; half++) {
         moy_view_rect_t *r = &v->owe[v->back][half];
         if (r->x1 > r->x0) {
@@ -279,6 +286,24 @@ bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire) {
     }
     v->shown++;
     return true;
+}
+
+void moy_view_light(moy_view_t *v) {
+    if (!v->pad_on || v->shown == 0 || v->held >= 0) {
+        return;
+    }
+    uint16_t *fb = moy_dsi_kfbn(v->last);
+    pad_draw(v, fb);
+    // The outlines where they stand, in their new colour: ones that moved wait
+    // for the next frame, which has the game's picture for the place they left.
+    moy_ring_t g, was = v->ring;
+    if (was.parts == 0 || !moy_tpad_ring(&g) || g.lit == was.lit) {
+        return;
+    }
+    was.lit = g.lit;
+    if (memcmp(&was, &g, sizeof g) == 0) {
+        ring_draw(v, fb);
+    }
 }
 
 bool moy_view_card(moy_view_t *v, uint16_t *px) {
