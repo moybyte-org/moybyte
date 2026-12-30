@@ -202,7 +202,7 @@ def _hand(kind, rnd):
     import math
     turn = rnd.choice((0, math.pi)) + rnd.uniform(-.4, .4)
     if kind == "tap":
-        n, far = rnd.randint(4, 15), rnd.uniform(0, 4.6)
+        n, far = rnd.randint(4, 27), rnd.uniform(0, 4.6)
         way = [far * (1 - (1 - (i + 1) / n) ** 3) for i in range(n)]
     elif kind == "flick":
         n, far = rnd.randint(3, 9), rnd.uniform(9, 30)
@@ -214,7 +214,7 @@ def _hand(kind, rnd):
         n, far = rnd.randint(12, 30), rnd.uniform(20, 60)
         way = [far * (i + 1) / n for i in range(n)]
     else:
-        n, far = rnd.randint(24, 60), rnd.uniform(3, 20)
+        n, far = rnd.randint(20, 60), rnd.uniform(6, 20)
         way = [far * (i + 1) / n for i in range(n)]
     return way, turn
 
@@ -272,6 +272,15 @@ def test_on_a_list_that_scrolls_a_hand_s_tap_opens_and_no_drag_does(tmp_path, sl
             if kind != "tap":
                 assert not stands, "it scrolled"
                 break
+
+
+@pytest.mark.parametrize("frames,opens", [(27, 1), (36, 0)])
+def test_a_heavy_press_that_rolls_opens_until_a_held_one_begins(app, slop, frames, opens):
+    ws, drv = app
+    x, y = _count_at(ws, drv)
+    n = _n(ws)
+    _gesture(ws, drv, x, y - 12, [(-3.9 * (i + 1) / frames, 1) for i in range(frames)])
+    assert _n(ws) - n == opens and _page(ws) == "Home"
 
 
 def test_the_shell_s_lists_tell_them_apart_too(slop):

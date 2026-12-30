@@ -358,7 +358,7 @@ void moy_ui_set_finger_slop(int px);
 // same, asked as the finger lifts: it went `far` pixels at most, lasted `ms` and lifts at
 // `vel` pixels a ms. A thumb rolls 3 or 4 millimetres in a short press and stands as it
 // lifts; a flick is off faster. Touch's alone.
-#define MOY_UI_ROLL_MS 300          // the longest such press
+#define MOY_UI_ROLL_MS 500          // the longest such press: a held one begins there
 #define MOY_UI_ROLL_FAR 5           // the furthest it goes, in halves of the slop: 5 mm on a glass
 #define MOY_UI_ROLL_VEL 0.04f       // the fastest it lifts, in slops a ms: 8 cm a second
 int moy_ui_rolled(int fs, int far, int32_t ms, float vel);
