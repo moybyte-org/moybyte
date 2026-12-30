@@ -1437,12 +1437,14 @@ Python game's device faces answer under its run's; a compiled game imports them 
 the browser console and go into backups. `moybyte.secret_set("home",
 "http://192.168.1.5:8123", "Authorization: Bearer ...")` gives the console
 one header line under a name, for one address, and from then on
-`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, and a
-`moybyte.socket` signs in to a Home Assistant with it. The console writes that
-sign-in itself and keeps to itself what the server says until it is taken: a
-server quotes one it does not like, token and all. No call
-reads it back, and a request or a socket to any other scheme, host or port is refused. The
-console holds 8, each at most 512 bytes, in the board's own flash and not on
+`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, as a
+`moybyte.socket` does with its handshake. To a Home Assistant's socket, asked
+for by `login="home-assistant"`, the console writes the sign-in message itself
+and keeps to itself what the server says until it is taken: a server quotes one
+it does not like, token and all. No call reads it back, but the one server it
+goes to can: one that repeats a request's headers in its answer shows your app
+the secret. A request or a socket to any other scheme, host or port is refused.
+The console holds 8, each at most 512 bytes, in the board's own flash and not on
 its card; they go when the cart is removed from the console.
 What it does not stop: the flash is not encrypted, so who has the board and a
 USB cable can read it; a Python app, which is trusted, can reach

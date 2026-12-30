@@ -62,6 +62,7 @@ typedef struct {
     int number;
     uint32_t lent;                      // the access token it signs in with (moy_vault.h)
     uint32_t heard;                     // moy_net_ms of the last bytes, or of our ping
+    char *ask;                          // a secret's header line, sent with the handshake
     char *first;
     uint32_t first_n, first_at;
     moy_sock_msg_t *in_head, *in_tail;
@@ -138,10 +139,19 @@ static void in_drop(sock_t *s) {
     s->in_n = s->in_count = 0;
 }
 
+static void ask_drop(sock_t *s) {
+    if (s->ask != NULL) {
+        memset(s->ask, 0, strlen(s->ask));
+        moy_net_free(s->ask);
+        s->ask = NULL;
+    }
+}
+
 // Under the lock, with no task: the slot given back, its handle stale.
 static void slot_free(int i) {
     sock_t *s = s_sock[i];
     moy_net_free(s->first);
+    ask_drop(s);
     out_drop(s);
     in_drop(s);
     moy_sock_in_free(&s->in);
@@ -290,9 +300,13 @@ static void connect_(sock_t *s) {
     int n = snprintf((char *)s->rx, RX,
                      "GET %s HTTP/1.1\r\nHost: %s%s\r\nUpgrade: websocket\r\n"
                      "Connection: Upgrade\r\nSec-WebSocket-Key: %.*s\r\n"
-                     "Sec-WebSocket-Version: 13\r\nUser-Agent: " MOY_SOCK_AGENT "\r\n\r\n",
-                     path, host, named, (int)kn, key);
-    rc = moy_conn_write(s->conn, s->rx, (size_t)n);
+                     "Sec-WebSocket-Version: 13\r\nUser-Agent: " MOY_SOCK_AGENT "\r\n%s\r\n",
+                     path, host, named, (int)kn, key, s->ask != NULL ? s->ask : "");
+    rc = n < (int)RX ? moy_conn_write(s->conn, s->rx, (size_t)n) : -EMSGSIZE;
+    if (s->ask != NULL) {
+        ask_drop(s);
+        memset(s->rx, 0, sizeof s->rx);
+    }
     moy_http_resp_t r;
     uint32_t t0 = moy_net_ms();
     s->rx_n = 0;
@@ -638,10 +652,15 @@ static int queue(sock_t *s, const char *p, uint32_t n, const char *line) {
     return 0;
 }
 
-// `as` the console's line, NULL for an app's `secret`.
+static int given(const char *word) {
+    return word[0] != '\0' && strcmp(word, "-") != 0;
+}
+
+// `as` the console's line, NULL for an app's `secret`. `named`: Home
+// Assistant's sign-in, by the message; else a secret goes with the handshake.
 static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
-                  const char *secret, const char *as, uint32_t *h) {
-    int tls, i = 0, named = as != NULL || (secret[0] != '\0' && strcmp(secret, "-") != 0);
+                  const char *secret, const char *login, const char *as, uint32_t *h) {
+    int tls, i = 0, named = as != NULL || given(login);
     char host[MOY_URL_HOST_MAX];
     uint16_t port;
     const char *path;
@@ -651,7 +670,8 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
     }
     if (!moy_sock_present() || url[un] != '\0' || un >= MOY_SOCK_URL_MAX
         || (strncmp(url, "ws://", 5) != 0 && strncmp(url, "wss://", 6) != 0) || cap == 0
-        || cap > MOY_SOCK_CAP_MAX || first_n > MOY_SOCK_QUEUE || (named && first_n > 0)) {
+        || cap > MOY_SOCK_CAP_MAX || first_n > MOY_SOCK_QUEUE || (named && first_n > 0)
+        || (given(login) && (strcmp(login, MOY_SOCK_LOGIN) != 0 || !given(secret)))) {
         return -MOY_SOCK_EINVAL;
     }
     while (i < MOY_SOCK_SLOTS && s_sock[i] != NULL) {
@@ -679,8 +699,10 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
              || (named && strcmp(path, MOY_SOCK_HOME) != 0) ? -MOY_SOCK_EINVAL
              : tls && !moy_conn_verifies() ? -MOY_HTTPC_ETLS
              : as != NULL ? queue(s, NULL, 0, as)
-             : named ? moy_fetch_secret(owner, secret, s->url, &line, &s->lent) : 0;
-    if (line != NULL) {
+             : given(secret) ? moy_fetch_secret(owner, secret, s->url, &line, &s->lent) : 0;
+    if (line != NULL && !named) {
+        s->ask = line;
+    } else if (line != NULL) {
         rc = queue(s, NULL, 0, line);
         memset(line, 0, MOY_VAULT_LINE_MAX + 3u);
         moy_net_free(line);
@@ -709,16 +731,16 @@ static int opened(uint32_t owner, const char *url, uint32_t first_n, uint32_t ca
 }
 
 int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
-                  const char *secret, uint32_t *h) {
+                  const char *secret, const char *login, uint32_t *h) {
     lock();
-    int rc = opened(owner, url, first_n, cap, secret, NULL, h);
+    int rc = opened(owner, url, first_n, cap, secret, login, NULL, h);
     unlock();
     return rc;
 }
 
 int moy_sock_open_as(uint32_t owner, const char *url, uint32_t cap, const char *line, uint32_t *h) {
     lock();
-    int rc = opened(owner, url, 0, cap, "", line, h);
+    int rc = opened(owner, url, 0, cap, "", "", line, h);
     unlock();
     return rc;
 }

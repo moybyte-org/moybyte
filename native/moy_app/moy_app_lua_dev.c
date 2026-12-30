@@ -1242,7 +1242,7 @@ static int32_t sock_number(lua_State *L, const char *what, int32_t *v) {
     return h ? number(L, h, what, v) : MOY_DEV_EABSENT;
 }
 
-// open(url[, first[, cap[, secret]]])
+// open(url[, first[, cap[, secret[, login]]]])
 static int l_socket_open(lua_State *L) {
     size_t n;
     int data;

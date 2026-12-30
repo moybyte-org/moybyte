@@ -37,7 +37,7 @@ function Line:open(ids)
     self:close()
     self.over = false
     local url = self.address:gsub("^http", "ws") .. "/api/websocket"
-    self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret)      -- the console signs in
+    self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret, "home-assistant")      -- the console signs in
     self.inside, self.next_id, self.amid = false, nil, false
     self.till, self.n, self.waits, self.raw = self.now + WAIT, 0, {}, {}
     if not self.s then self:down() end

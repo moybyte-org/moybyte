@@ -19,9 +19,10 @@
 // OUT: at most MOY_SOCK_QUEUE bytes wait to be sent; a send past them is
 // -ENOSPC.
 //
-// A SECRET (moy_vault.h): where one is named, the socket is to a Home
-// Assistant (its path MOY_SOCK_HOME, and no `first`), and the console signs in
-// itself: it writes the whole message, the secret's value in it, and the
+// A SECRET (moy_vault.h): the header line kept under it goes with the
+// handshake, as an http request's does. With `login` MOY_SOCK_LOGIN beside it the
+// socket is to a Home Assistant (its path MOY_SOCK_HOME, and no `first`), which
+// takes a sign-in by message, and the console signs in itself: it writes the whole message, the secret's value in it, and the
 // socket is OPENING until the server says auth_ok. A server quotes a sign-in
 // it does not like, token and all, so nothing it says before auth_ok reaches
 // the app: one refused is CLOSED with MOY_SOCK_WSIGNIN, no words beside it.
@@ -58,6 +59,7 @@
 #define MOY_SOCK_LOST_MS 10000u
 #define MOY_SOCK_AGENT "moybyte-app"
 #define MOY_SOCK_HOME "/api/websocket"
+#define MOY_SOCK_LOGIN "home-assistant"
 #define MOY_SOCK_HOME_CAP 4096u         // a message's bytes before auth_ok
 
 enum { MOY_SOCK_FREE = 0, MOY_SOCK_OPENING, MOY_SOCK_OPEN, MOY_SOCK_CLOSED };
@@ -133,12 +135,13 @@ int moy_sock_signin(const uint8_t *p, size_t n);
 #ifndef MOY_NO_SOCK
 // A socket to `url` (ws:// or wss://) for `owner`, a message at most `cap`
 // bytes: 0 and the handle, or -errno (EINVAL for a URL or a size it refuses,
-// and for a `secret` with a first message or another path than MOY_SOCK_HOME,
+// and for a `login` that is no MOY_SOCK_LOGIN, without a `secret`, with a first
+// message or another path than MOY_SOCK_HOME,
 // EACCES where the app keeps no `secret` for that address, MOY_HTTPC_ETLS,
-// ENOSPC with every slot taken). `secret` "" or "-": none. It connects once
+// ENOSPC with every slot taken). `secret` and `login` "" or "-": none. It connects once
 // `first_n` bytes, its first message's, are put (at once where it is 0).
 int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
-                  const char *secret, uint32_t *h);
+                  const char *secret, const char *login, uint32_t *h);
 // The console's own, to a Home Assistant's MOY_SOCK_HOME as whoever the header
 // line `line` is (moy_token.c; the caller wipes its own): as a named secret's.
 int moy_sock_open_as(uint32_t owner, const char *url, uint32_t cap, const char *line, uint32_t *h);
@@ -169,8 +172,8 @@ void moy_sock_reset(void);                      // a test's
 const char *moy_sock_why(int why);
 #else
 static inline int moy_sock_open(uint32_t owner, const char *url, uint32_t first_n, uint32_t cap,
-                                const char *secret, uint32_t *h) {
-    (void)owner, (void)url, (void)first_n, (void)cap, (void)secret, (void)h;
+                                const char *secret, const char *login, uint32_t *h) {
+    (void)owner, (void)url, (void)first_n, (void)cap, (void)secret, (void)login, (void)h;
     return -MOY_SOCK_ENOSYS;
 }
 static inline int moy_sock_send(uint32_t h, const void *data, uint32_t n) {

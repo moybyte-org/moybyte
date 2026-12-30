@@ -85,7 +85,7 @@ _SIGS = (
     ("moy_vault_code_kind", [_c.c_char_p], _c.c_int),
     ("moy_vault_code_drop", [_c.c_char_p], _c.c_int),
     ("moy_token_reset", [], None),
-    ("moy_sock_open", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
+    ("moy_sock_open", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
     ("moy_sock_send", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_sock_state", [_c.c_uint32, _c.POINTER(_c.c_int), _c.POINTER(_c.c_int)], _c.c_int),
     ("moy_sock_next", [_c.c_uint32, _c.POINTER(_c.c_uint32)], _c.c_int),
@@ -317,9 +317,9 @@ def signin_reset():
     _lib().moy_token_reset()
 
 
-def sock_open(owner, url, first_n, cap, secret):
+def sock_open(owner, url, first_n, cap, secret, login):
     h = _c.c_uint32()
-    rc_ = _lib().moy_sock_open(int(owner), _f.cstr(url), int(first_n), int(cap), _f.cstr(secret), _c.byref(h))
+    rc_ = _lib().moy_sock_open(int(owner), _f.cstr(url), int(first_n), int(cap), _f.cstr(secret), _f.cstr(login), _c.byref(h))
     return rc_ if rc_ < 0 else h.value
 
 

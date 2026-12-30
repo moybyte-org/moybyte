@@ -123,7 +123,7 @@ static const call_t http_CALLS[] = {
 #define HTTP_FACE(X) X(http, "", NULL)
 
 static const call_t socket_CALLS[] = {
-    { "open", 'N', "url=%s first=%t cap=%i65536 secret=%s{-}", NULL, l_socket_open },
+    { "open", 'N', "url=%s first=%t cap=%i65536 secret=%s{-} login=%s{-}", NULL, l_socket_open },
 };
 #define SOCKET_FACE(X) X(socket, "", NULL)
 

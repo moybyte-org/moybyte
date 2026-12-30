@@ -425,7 +425,7 @@
       {"name": "tls", "op": "own", "fn": "l_http_tls"}
     ]},
     {"name": "socket", "open": "", "calls": [
-      {"name": "open", "op": "N", "words": "url=%s first=%t cap=%i65536 secret=%s{-}", "in": ["url", "first", "cap", "secret"], "fn": "l_socket_open"}
+      {"name": "open", "op": "N", "words": "url=%s first=%t cap=%i65536 secret=%s{-} login=%s{-}", "in": ["url", "first", "cap", "secret", "login"], "fn": "l_socket_open"}
     ]},
     {"name": "media", "open": "", "calls": [
       {"name": "open", "op": "O", "only": "c"},

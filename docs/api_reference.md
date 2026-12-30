@@ -549,12 +549,12 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 
 | call | does |
 |---|---|
-| `open(url, first="", cap=65536, secret="")` | connects to `ws://` or `wss://` (one that cannot verify `wss://` refuses it) and sends `first`, a text, before anything else; a message may be `cap` bytes, at most 256 KB. `secret` names what your app gave `moybyte.secret_set` for the same address (`http://` there is `ws://` here), and signs in to a Home Assistant: the path is `/api/websocket`, `first` stays empty, the console writes the sign-in itself, and what the server says before it has taken it is not told. Answers a socket at once, connected or not |
+| `open(url, first="", cap=65536, secret="", login="")` | connects to `ws://` or `wss://` (one that cannot verify `wss://` refuses it) and sends `first`, a text, before anything else; a message may be `cap` bytes, at most 256 KB. `secret` names what your app gave `moybyte.secret_set` for the same address (`http://` there is `ws://` here), whose header line goes with the handshake. A Home Assistant takes a sign-in by message, not by header: with `login="home-assistant"` beside the `secret` the console writes that message itself, the path is `/api/websocket`, `first` stays empty, and what the server says before it has taken it is not told. No other `login` is known. Answers a socket at once, connected or not |
 
-On a socket (Lua's are `s:state()`; C's is a handle, `moy_socket_open(url, first, cap, secret)`, read
+On a socket (Lua's are `s:state()`; C's is a handle, `moy_socket_open(url, first, cap, secret, login)`, read
 with `moy_dev_get(s, "next", ...)` and `moy_dev_read`):
 
-- `state()`: `"opening"`, `"open"` (with a `secret`: signed in) or `"closed"`, and closed why and a number: `"network"` (no connection; its errno), `"certificate"`, `"refused"` (the server answered something else; its HTTP status), `"server"` (the server closed it; its close code), `"lost"` (it broke, or stopped answering), `"protocol"` (the server broke the rules; the close code sent), `"memory"`, `"signin"` (the server refused the `secret`). Python answers all three each time
+- `state()`: `"opening"`, `"open"` (with a `login`: signed in) or `"closed"`, and closed why and a number: `"network"` (no connection; its errno), `"certificate"`, `"refused"` (the server answered something else; its HTTP status), `"server"` (the server closed it; its close code), `"lost"` (it broke, or stopped answering), `"protocol"` (the server broke the rules; the close code sent), `"memory"`, `"signin"` (the server refused the `secret`). Python answers all three each time
 - `read()`: the oldest message, whole: a text, or Python's `bytes` and Lua's `s, "binary"` for a binary one; `None` for none. One past `cap` is told and gone: Lua's `nil, "long", n`, Python's `OSError` EMSGSIZE. Read until `None`, after a close too: what came before it is kept
 - `send(text)`: one text message, also while it still opens; refused (Lua `nil` and why, Python `OSError` ENOSPC) while 64 KB wait to go, and once it is closed
 - `close()`: the end; a program's end closes what it left
@@ -572,7 +572,7 @@ tokens and shut the address out, so ask your person for another one.
 wait = 1000                             -- ms before the next try
 
 function connect()
-  s = moybyte.socket.open("ws://192.168.1.5:8123/api/websocket", "", 65536, "home")
+  s = moybyte.socket.open("ws://192.168.1.5:8123/api/websocket", "", 65536, "home", "home-assistant")
   signed = false
   if not s then again() end
 end

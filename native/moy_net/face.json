@@ -57,7 +57,7 @@
       {"py": "code_kind(app)", "c": "moy_vault_code_kind", "when": "SIGNIN", "example": ["t.app"]},
       {"py": "code_drop(app)", "c": "moy_vault_code_drop", "when": "SIGNIN", "example": ["t.app"]},
       {"py": "signin_reset()", "c": "moy_token_reset", "when": "SIGNIN", "example": []},
-      {"py": "sock_open(owner, url, first_n, cap, secret)", "c": "moy_sock_open", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 0, 1024, "-"]},
+      {"py": "sock_open(owner, url, first_n, cap, secret, login)", "c": "moy_sock_open", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 0, 1024, "-", "-"]},
       {"py": "sock_send(h, data)", "c": "moy_sock_send", "span": ["data"], "example": [77, {"bytes": [65]}]},
       {"py": "sock_state(h)", "c": "moy_sock_state", "out": {"why": null, "number": null}, "neg_out": "tuple", "example": [12345]},
       {"py": "sock_next(h)", "c": "moy_sock_next", "out": {"n": null}, "neg_out": "tuple", "example": [77]},

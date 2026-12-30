@@ -58,12 +58,12 @@ class Socket:
             self.h = 0
 
 
-def open(url, first="", cap=CAP, secret=""):
+def open(url, first="", cap=CAP, secret="", login=""):
     p = _D.need("http")
     text = first.encode() if isinstance(first, str) else first
     if secret:
         _moybyte.WAKES.queue(p)         # whose app the kernel reads the secret's by
-    h = _D.check(_N.sock_open(p, str(url), len(text), int(cap), str(secret)))
+    h = _D.check(_N.sock_open(p, str(url), len(text), int(cap), str(secret), str(login)))
     if text:
         _D.check(_N.sock_send(h, text))
     _dial()

@@ -16,7 +16,7 @@
 //   vault_forget(app) -> n   vault_reset()   (moy_vault.h: none reads a line)
 //   signin_look(typed) ... signin_reset()   (a person's sign-in to their Home
 //   Assistant, absent where the image leaves it out: moy_signin.h, moy_token.h)
-//   sock_open(owner, url, first_n, cap, secret) -> h | -errno   sock_send(h, data)
+//   sock_open(owner, url, first_n, cap, secret, login) -> h | -errno   sock_send(h, data)
 //   sock_state(h) -> (state, why, number) | -errno   sock_next(h) -> (kind, n) | -errno
 //   sock_read(h, buf) -> n | -errno   sock_close(h)   sock_sweep(owner)
 //   sock_count(owner)   sock_source()   sock_present()

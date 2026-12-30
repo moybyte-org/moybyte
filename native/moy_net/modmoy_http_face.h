@@ -160,11 +160,12 @@ static mp_obj_t face_moy_http_sock_open(size_t n_args, const mp_obj_t *argv) {
     uint32_t first_n = (uint32_t)mp_obj_get_int(argv[2]);
     uint32_t cap = (uint32_t)mp_obj_get_int(argv[3]);
     const char *secret = mp_obj_str_get_str(argv[4]);
+    const char *login = mp_obj_str_get_str(argv[5]);
     uint32_t h = 0;
-    int rc_ = moy_sock_open(owner, url, first_n, cap, secret, &h);
+    int rc_ = moy_sock_open(owner, url, first_n, cap, secret, login, &h);
     return mp_obj_new_int(rc_ < 0 ? rc_ : (mp_int_t)h);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_sock_open_obj, 5, 5, face_moy_http_sock_open);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_sock_open_obj, 6, 6, face_moy_http_sock_open);
 
 static mp_obj_t face_moy_http_sock_send(mp_obj_t a0, mp_obj_t a1) {
     uint32_t h = (uint32_t)mp_obj_get_int(a0);
