@@ -77,6 +77,7 @@ import player_fit as _fit
 import iconsets as _iconsets
 import audio_session as _aud
 from player import BAR_TYPES
+from layers import _strip_tap
 import moy_play as _P
 try:
     import moy_loop as _loop
@@ -870,6 +871,7 @@ class Procs:
         _P.promote(pl.pid if pl.pid is not None else 0)
         self._unmute(pl)
         pl.win_state = RUNNING
+        _strip_tap(ws)              # a press under way is the run's it began over (InputRouter._owner)
         pic, ws.run.picture = ws.run.picture, None
         if pic is not None:
             ws.sys_canvas.run_put(pic)
@@ -917,6 +919,7 @@ class Procs:
             print("Moybyte proc close:", exc)
         finally:
             self._uninstall(p, was)
+        self.ws.surface_write()     # the front run's room again, not the one that went
         pl.detached = False
         pl.min_held = False
         self._retire(p.run)

@@ -302,6 +302,7 @@ class Notices:
             return False
         if _ticks_diff(ws._notice_until, now if now is not None else _ticks_ms()) <= 0:
             ws.notice_up = None
+            ws.frame_state.dirty = True     # the frame that takes it down, whoever asked
             return False
         return True
 

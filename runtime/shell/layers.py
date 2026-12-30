@@ -40,8 +40,9 @@ def _strip_tap(ws):
     """A modal's pointer: the game pointer's tap and hold cleared, so a
     cart under it never sees the press. A pointer with neither stays the
     object it is: the router keeps its idle publish from frame to frame,
-    and a new tuple there would make it publish afresh every frame."""
-    gp = ws.input.game_pointer
+    and a new tuple there would make it publish afresh every frame. A console
+    with keys alone has published none."""
+    gp = getattr(ws.input, "game_pointer", None)
     if gp is not None and (gp[2] or (len(gp) > 3 and gp[3])):
         ws.input.game_pointer = (gp[0], gp[1], False, False)
 

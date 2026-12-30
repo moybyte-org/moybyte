@@ -174,3 +174,24 @@ def test_an_app_opened_from_the_launcher(wall, size):
     _hold_over(ws, drv, *_mid(g.tile_rect(g.sel)))
     assert ws.wm.top_kind() == "desktop"
     _own(ws, drv, *size)
+
+
+def test_another_apps_window_closed_by_its_cross(wall):
+    """The run under it comes to the front after the press was routed, in the same frame."""
+    ws, drv = wall((1280, 800), True)
+    mine = ws.run.player
+    ws.notices.open_beside(next(c for c in ws.carts.all if c["title"] == "Calc"))
+    _painted(ws, drv, 20)
+    win = ws.wm.windows["desktop"]
+    assert ws.run.player is not mine
+    seen = []
+    at = _mid(dict(ws.wm._strip_buttons(win))["close"])
+    drv.touch(*at)
+    for _ in range(6):
+        _painted(ws, drv, 1)
+        gp = ws.input.game_pointer
+        seen.append((ws.run.player is mine, bool(gp and (gp[2] or gp[3]))))
+    drv.touch_up()
+    _painted(ws, drv, 10)
+    assert seen[-1][0] and (True, True) not in seen, seen
+    assert not ws.run.page_over
