@@ -198,6 +198,7 @@ updatepwd(const char *dir)
 	char *new;
 	char *p;
 	char *cdcomppath;
+	char *rest;
 	const char *lim;
 
 #ifdef __CYGWIN__
@@ -234,7 +235,7 @@ updatepwd(const char *dir)
 			lim++;
 		}
 	}
-	p = strtok(cdcomppath, "/");
+	p = strtok_r(cdcomppath, "/", &rest);
 	while (p) {
 		switch(*p) {
 		case '.':
@@ -252,7 +253,7 @@ updatepwd(const char *dir)
 			new = stputs(p, new);
 			USTPUTC('/', new);
 		}
-		p = strtok(0, "/");
+		p = strtok_r(NULL, "/", &rest);
 	}
 	if (new > lim)
 		STUNPUTC(new);
