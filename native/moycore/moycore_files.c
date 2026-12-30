@@ -40,7 +40,7 @@ typedef struct moycore_files {
     char keep_dir[320];          // where its written files are kept
 } moycore_files_t;
 
-enum { OP_OPEN, OP_CLOSE, OP_READ, OP_WRITTEN, OP_WRITE, OP_ERASE, OP_LIST, OP_BEGIN, OP_END };
+enum { OP_OPEN, OP_CLOSE, OP_READ, OP_WRITTEN, OP_WRITE, OP_ERASE, OP_LIST, OP_BEGIN, OP_END, OP_THERE };
 
 typedef struct {
     int op;
@@ -93,6 +93,9 @@ static void fop_body(fop_t *q) {
         case OP_ERASE:
             q->r = moy_files_erase(s->f, (const uint8_t *)q->path, n);
             if (q->r == 0 && moycore_keep_log != NULL) moycore_keep_log('d', s->keep_dir, q->path);
+            break;
+        case OP_THERE:
+            q->r = moy_files_there(s->f, (const uint8_t *)q->path, n);
             break;
         default:
             q->r = moy_files_name(s->f, (const uint8_t *)q->path, n, q->index, q->dst, q->len);
@@ -259,6 +262,14 @@ int32_t moycore_files_list(moycore_files_t *s, const char *prefix, size_t n,
                            uint32_t index, uint8_t *dst, uint32_t cap) {
     if (s == NULL || n > MOY_FILE_NAME_MAX || memchr(prefix, 0, n)) return -1;
     return h_list(s, prefix, index, dst, cap);
+}
+
+int moycore_files_there(moycore_files_t *s, const char *path, size_t n) {
+    char buf[MOY_FILE_PATH_MAX + 1];
+    const char *p = s ? moy_path_written(s->writable, (const uint8_t *)path, n, buf) : NULL;
+    if (p == NULL) return -1;
+    fop_t q = { OP_THERE, s, p, NULL, 0, 0, NULL, 0, -1 };
+    return fop(&q);
 }
 
 static void unbind(moy_console *con, moycore_files_t **slot) {

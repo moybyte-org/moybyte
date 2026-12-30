@@ -121,6 +121,9 @@ int32_t moy_files_read(moy_files_t *f, const char *name, uint32_t offset, uint8_
 // The same on the written copy of `path`: -1 when there is none.
 int32_t moy_files_read_written(moy_files_t *f, const uint8_t *path, size_t n, uint32_t offset,
                                uint8_t *dst, uint32_t len);
+// Whether `path`'s written copy is on the medium, by asking it for the file
+// itself: 1, 0 where the medium says there is none, -1 where it will not say.
+int moy_files_there(moy_files_t *f, const uint8_t *path, size_t n);
 // Remove the written copy: 0, or -1 when there is none.
 int32_t moy_files_erase(moy_files_t *f, const uint8_t *path, size_t n);
 // The `index`-th path, in bytewise order, of the cart's files that begin with

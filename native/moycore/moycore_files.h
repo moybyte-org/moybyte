@@ -72,6 +72,10 @@ int32_t moycore_files_erase(struct moycore_files *s, const char *path, size_t n)
 int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n,
                            uint32_t index, uint8_t *dst, uint32_t cap);
 
+// Whether `path`, a declared one, has a written copy on the medium: 1, 0
+// where the medium says there is none, -1 where it will not say.
+int moycore_files_there(struct moycore_files *s, const char *path, size_t n);
+
 // A cart's sheet out of its .moygfx file at `path` (moy_codec.h's
 // moy_sheet_hex) into `pix`, a MOY_SHEET_W x MOY_SHEET_H sheet of `cap`
 // bytes, inside the bus gate: the rows read, or -1 when the file does not
