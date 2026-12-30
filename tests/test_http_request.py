@@ -121,7 +121,8 @@ def own():
 
 def test_a_request_never_reaches_the_console_itself(wire, ask, own):
     for at in (wire.url, wire.url.replace("127.0.0.1", "localhost")):
-        assert ask(at + "/api").state() == (-13, 0)
+        with pytest.raises(PermissionError):
+            ask(at + "/api").state()
     assert wire.asked == []
 
 

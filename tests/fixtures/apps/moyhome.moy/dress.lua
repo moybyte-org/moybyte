@@ -1,5 +1,5 @@
 -- Moy's room in a theme's own dressing: what stands in it, the town outside and the colours are the
--- theme's data (`dress` in its looks/ file), so only the theme
+-- theme's data (`dress` in its look_ file), so only the theme
 -- that is on is in memory. Where each piece stands (room.lua), the hours, the weather (weather.lua) and
 -- Moy (moy.lua) are the same in every one.
 --

@@ -348,7 +348,7 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
                 // The canvas's own font scale: a print's scale argument is
                 // ignored on every tier (SPEC.md 6). The one text path, which
                 // refuses a LIT op.
-                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h, 0, 0};
+                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h, 0};
                 moy_text(&t, MOY_FONT_PETME128, o->src, (const uint8_t *)l->text + o->s, o->n,
                          o->x, o->y, (uint16_t)col, fs, MOY_TEXT_LEFT, -1);
                 break;
@@ -356,7 +356,7 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
             case MOY_CH_GLYPH: {
                 // The one glyph raster (native/moy_ui); an unknown glyph draws
                 // nothing.
-                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h, 0, 0};
+                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h, 0};
                 moy_ui_glyph_draw(&t, moy_ui_glyph_id(l->text + o->s, o->n), o->x, o->y, o->w,
                                   o->h, (uint16_t)col, o->scale ? o->scale : fs);
                 break;

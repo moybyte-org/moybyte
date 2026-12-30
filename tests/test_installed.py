@@ -23,8 +23,8 @@ function list()
   local rows, why = moybyte.installed()
   OUT, WHY = rows, why
   if rows then
-    for i, c in ipairs(rows) do rows[i] = c.id .. "\t" .. c.kind .. "\t" .. c.name end
-    OUT = table.concat(rows, "\n")
+    for i, c in ipairs(rows) do rows[i] = c.id .. "\\t" .. c.kind .. "\\t" .. c.name end
+    OUT = table.concat(rows, "\\n")
   end
 end
 function cover(want)

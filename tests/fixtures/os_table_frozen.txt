@@ -162,3 +162,4 @@
 155 moy_front | int32_t moy_front(void)
 156 moy_code_entry | void *moy_code_entry(const void *code)
 157 moy_game_seal | int moy_game_seal(const void *data, size_t n, void *mac, size_t cap)
+158 moy_sun | int32_t moy_sun(void *day, size_t day_cap)

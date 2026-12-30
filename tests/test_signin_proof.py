@@ -20,7 +20,7 @@ MAIN = """
 n = 0
 function _update() n = n + 1 end
 function _draw() end
-function signin(a) local ok, r = pcall(moybyte.sign_in, a[1], a[2]); OUT = ok and r or "BAD" end
+function signin(a) local ok, r = pcall(moybyte.sign_in, a[1], a[2]); OUT = ok and (r == true and 1 or r == false and 0 or r) or "BAD" end
 function state(a) OUT = moybyte.signed_in(a[1]) end
 function get(a)
     local ok, r, why = pcall(moybyte.http.request, a[1], "GET", "", "", 1024, "home")
