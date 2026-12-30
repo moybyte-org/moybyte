@@ -15,12 +15,11 @@ KEEPS = ("Star Catcher", "Letter Blitz", "Harpoon Pop", "Brick Siege", "Coin Que
          "Sakura Lua", "Tap Only Red", "Notes")
 
 
-def test_idle_is_the_ladder_s_own_clock_and_music_is_company(monkeypatch):
+def test_idle_is_the_ladder_s_own_clock_whatever_plays(monkeypatch):
     import moy_loop
     monkeypatch.setattr(moy_loop, "idle_secs", lambda: 612)
-    assert moybyte.idle() == 612
     monkeypatch.setattr(devices, "MEDIA", [7])
-    assert moybyte.idle() == 0
+    assert moybyte.idle() == 612
 
 
 def test_the_ladder_counts_from_the_last_touch():
@@ -71,10 +70,27 @@ def test_a_program_comes_back_over_a_game_which_waits_as_it_is(tmp_path):
 def test_without_the_permission_the_person_is_asked(tmp_path):
     ws, drv = _ws(tmp_path)
     asker = _behind(ws, drv)
-    assert _as(asker.pid, moybyte.front) is True
-    _frames(drv)
+    for _ in range(5):                          # (Moy Home tries every few seconds, left alone)
+        assert _as(asker.pid, moybyte.front) is False, "asked is not come"
+        _frames(drv)
     assert ws.cart["title"] == "Star Catcher"
     assert N.NOTES.up().summary == "Wants to come to the front"
+    N.NOTES.clear_all()
+    assert _as(asker.pid, moybyte.front) is False and N.NOTES.list == [], "asked once"
+    from ws_helpers import open_cart
+    ws.home.go_home()
+    open_cart(ws, "Letter Blitz")
+    _frames(drv)
+    assert _as(asker.pid, moybyte.front) is False
+    assert N.NOTES.up().summary == "Wants to come to the front", "over another game it is asked again"
+
+
+def test_the_asking_covers_no_notification(tmp_path):
+    ws, drv = _ws(tmp_path)
+    asker = _behind(ws, drv)
+    N.NOTES.post(1, "Smoke: Hall")
+    assert _as(asker.pid, moybyte.front) is False
+    assert N.NOTES.up().summary == "Smoke: Hall" and len(N.NOTES.list) == 1
 
 
 def test_a_game_that_could_not_be_picked_up_stays(tmp_path, monkeypatch):

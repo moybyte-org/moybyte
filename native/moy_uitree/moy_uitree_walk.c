@@ -245,7 +245,7 @@ static void capitals(uit_t *e, int k, int t, uint32_t at, uint32_t n)
     const uit_node_t *N = NODE(k);
     if (N->kind == UIT_BUTTON && !(e->flags & UIT_F_DESK))
         return;                     // a handheld's button has no room for them
-    if (t == N->t_main && (N->kind == UIT_BUTTON || N->kind == UIT_GROUP || (N->kind == UIT_LABEL && (N->nbtn & LT_TAG))))
+    if (t == N->t_main && (N->kind == UIT_BUTTON || N->kind == UIT_GROUP || (N->kind == UIT_LABEL && (N->nbtn & LT_CAPS))))
         upper((uint8_t *)e->scratch.p + at, n);
 }
 
@@ -373,10 +373,6 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
         int32_t ink = button_ink(e->scratch.p + at, n);
         if (ink >= 0)
             moy_ui_over_put(o, MOY_UI_OV_INK, &ink);
-    }
-    if (N->kind == UIT_BUTTON && (N->btn & BT_TRAIL)) {
-        int32_t one = 1;
-        moy_ui_over_put(o, MOY_UI_OV_TRAIL, &one);
     }
     if (N->kind == UIT_BUTTON && (N->btn & BT_MENU)) {
         // look="menu": a down chevron after its label, the menu it opens
@@ -1659,8 +1655,6 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
     a1 = text(e, k, 0, model, row, &n1);
     if ((N->nbtn & LT_CHIP) && n1)
         tone |= MOY_UI_TONE_CHIP;
-    if (N->nbtn & LT_LIGHT)
-        tone |= MOY_UI_TONE_LIGHT;
     // scale=: its face at that whole scale, never under the page's; w=: its text at most that wide
     int32_t sc = int_of(e, N->t_value, model, row, 0), cap = len_of(e, N->t_aux, model, row, 0);
     sc = sc > e->fs ? sc : 0;
@@ -1862,13 +1856,6 @@ static int32_t size_of(uit_t *e, int32_t v)
 
 static uint32_t prop_text(uit_t *e, int k, const char *name, int model, int row, uint32_t *n);
 static int32_t prop_int(uit_t *e, int k, const char *name, int model, int row);
-
-// The tiles look="icons" lays big: most=, or cols=, its name at API level 22 (0: neither).
-static int32_t icons_most(uit_t *e, int k)
-{
-    int32_t n = prop_int(e, k, "most", -1, -1);
-    return n ? n : prop_int(e, k, "cols", -1, -1);
-}
 
 // A card's or a picture's marks (`ui.card`'s o): its icon tile where it names an icon and holds
 // no picture (`pic`), its tone (the sub line's ink, the veil a danger tone lays on its picture),
@@ -2290,7 +2277,7 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         column_geom(e, k, cd, band, e->fs, desk, g);
     } else {
         moy_ui_api_cells_geom(look, e->fs, desk, desk ? moy_ui_render_scale() : 1,
-                              icons_most(e, k), band, g);
+                              prop_int(e, k, "most", -1, -1), band, g);
     }
     int across = (int)g[MOY_UI_CELLS_ACROSS];
     int per = (int)(across ? g[MOY_UI_CELLS_ROWS] : g[MOY_UI_CELLS_COLS]);
@@ -2590,7 +2577,7 @@ int uit_cells_geom(uit_t *e, const int32_t b[4], int fs, int desk, int32_t out[1
             return 1;
         }
         moy_ui_api_cells_geom((NODE(k)->lit & CD_SHELF) ? MOY_UI_LOOK_SHELF : MOY_UI_LOOK_ICONS, fs, desk,
-                              desk ? moy_ui_render_scale() : 1, icons_most(e, k), b, out);
+                              desk ? moy_ui_render_scale() : 1, prop_int(e, k, "most", -1, -1), b, out);
         return 1;
     }
     return 0;
@@ -3527,13 +3514,13 @@ static int32_t *lies_of(uit_t *e, const char *sid, int32_t w, int32_t h)
     return &e->lies->of[at].rows;
 }
 
-// Whether cell `g` ends in a line where a theme rules its cards apart: a card, a slot, an open cell, or a
+// Whether cell `g` ends in a line where a theme rules its cards apart: a card, an open cell, or a
 // split or a switch that holds one.
 static int bounds(const uit_t *e, int g)
 {
     const uit_node_t *N = &e->nodes[g];
     if (N->kind == UIT_GROUP)
-        return N->lit == 1 || N->lit == 4 || N->lit == 5;
+        return N->lit == 1 || N->lit == 3;
     if (N->kind != UIT_SPLIT && N->kind != UIT_SWITCH && N->kind != UIT_CASE)
         return 0;
     for (int k = N->kid; k != (int)UIT_NONE; k = e->nodes[k].next)
@@ -3743,10 +3730,6 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         if (NODE(g)->lit == 1) {        // look="card": its card's plate behind the cell
             moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
             moy_ui_api_card_at(c, s);
-        } else if (NODE(g)->lit == 4) { // look="slot"
-            moy_ui_slot(s, (moy_ui_box_t){(int16_t)cell[0], (int16_t)cell[1], (int16_t)cell[2], (int16_t)cell[3]});
-        } else if (NODE(g)->lit == 3) { // look="night"
-            moy_ui_night(s, (moy_ui_box_t){(int16_t)cell[0], (int16_t)cell[1], (int16_t)cell[2], (int16_t)cell[3]});
         }
         cell_picture(e, g, model, row, cell);
         int32_t box[4], drew = cell_region(e, c, s, k, i, g, cell, box);
@@ -3757,12 +3740,6 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         e->in_cell = 1;
         large_t big;
         const moy_ui_sink_t *gs = large_on(e, c, s, g, &big);
-        if (NODE(g)->lit == 3) {        // (one sink holds both: a split's frame is under all it holds)
-            if (gs == s)
-                big.s = *s;
-            big.s.night = 1;
-            gs = &big.s;
-        }
         if (across && (N->lit & SP_ALIGN) == 1) {
             int used = col_h(e, c, gs, g, model, row);
             if (used >= 0)

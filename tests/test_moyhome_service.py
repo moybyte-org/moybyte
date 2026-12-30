@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir, "tools"))
 import moy_evq  # noqa: E402
 from runtime import host_app, notifications  # noqa: E402
 from runtime.system import os_log, scheduler as S  # noqa: E402
+from test_front import _as  # noqa: E402
 from test_moyhome_pages import FOOT, _title  # noqa: E402
 
 BELL, SMOKE, ALARM = "event.front_door", "binary_sensor.hall_smoke", "alarm_control_panel.house"
@@ -409,3 +410,28 @@ def test_a_take_that_was_cut_off_is_begun_again():
         assert run.get_global("__R") == "false01"
     finally:
         run.close()
+
+
+@pytest.mark.parametrize("tells", ["the service", "the window"])
+def test_smoke_is_told_where_home_may_not_come_to_the_front(room, tells):
+    """`front` switched off: the person is told of the smoke, by the console's own answer to
+    moybyte.front(), and the asking to come neither covers it nor comes again."""
+    room.window.granted = tuple(p for p in room.window.granted if p != "front")
+    room.aside()
+    if tells == "the window":
+        S.SCHED.set_choice("moyhome", False)
+        S.SCHED.stop(room.svc().pid)
+        room.until(lambda: room.lua("home_now().src") == "ok")
+    game = room.ws.run.player
+    room.is_(SMOKE, "on")
+    room.until(lambda: any("Smoke" in s for s in room.told()))
+    assert room.ws.run.player is game and _as(room.window.pid, room.lua, "moybyte.front()") == "false"
+    seen = []
+    for _ in range(300):
+        room.frame()
+        up = notifications.NOTES.up()
+        seen += [up.summary] if up is not None and up.summary not in seen[-1:] else []
+    assert seen and all("Smoke" in s for s in seen), seen
+    told = room.told()
+    assert len([s for s in told if "Smoke" in s]) == 1
+    assert len([s for s in told if s.startswith("Wants to")]) <= 1, told

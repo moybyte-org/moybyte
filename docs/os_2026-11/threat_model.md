@@ -221,6 +221,11 @@ stop who holds the board and a cable (NVS is not encrypted) nor a Python app
 (§2). Any other key an app keeps is in its prefs or files, in the clear on the
 card.
 
+The console's pairing with a Home Assistant as a device
+(`native/moy_net/moy_house.h`, WHOSE IT IS) is the same vault's, under the app
+that asked for the page: another app with the `house` permission is not
+connected by it and has to ask the person itself.
+
 A sign-in with a home on a phone (`runtime/system/signin.py`,
 `native/moy_net/moy_signin.h`, `moy_token.h`) puts its token in the same vault,
 in a row only the console reads: one phone claims the page, and the token

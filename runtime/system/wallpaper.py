@@ -808,7 +808,7 @@ class Wallpaper:
             sp = lv.over
             if sp is None:
                 return
-            _moybyte.LIVING[0] = sp
+            _moybyte.LIVING[0] = sp.picture
             sp.hour = lv.hour
             sp.asks(dt)
         except (Exception, SystemExit) as exc:  # noqa: BLE001
@@ -839,7 +839,7 @@ class Wallpaper:
         sp = living_sprites.Sprites(w, h, self.living.data["depths"], self.living.own(cv.palette),
                                     self._say)
         sp.hour = self.living.hour
-        _moybyte.LIVING[0] = sp
+        _moybyte.LIVING[0] = sp.picture
         ns, _ = self._load(self._wp_cart, cv, "wallpaper", "<wallpaper>", names=sp.names, src=src)
         sp.update, sp.draw = ns.get("_update"), ns.get("_draw")
         if sp.draw is None:

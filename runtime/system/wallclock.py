@@ -281,6 +281,11 @@ def zone():
     return _zone[0]
 
 
+def placed():
+    """Whether the zone in force is one of the picker's, whose place is known."""
+    return any(row[1] == _zone[0] for row in ZONES)
+
+
 def place(tz):
     """The picker's name for `tz`, else its standard name (a TZ string set
     some other way)."""

@@ -118,6 +118,5 @@
     "panel": { "rest": "border shade_dark" },
     "desk.icon": { "rest": "fill panel, border shade_dark, shadow" },
     "desk": { "rest": "fill bar" }
-  },
-  "home": { "scene": "room" }
+  }
 }

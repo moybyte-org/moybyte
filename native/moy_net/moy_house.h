@@ -19,6 +19,11 @@
 // the sign-ins (moy_vault.h), and answered by one call, the pairing page's.
 // No log, no backup and no app has it.
 //
+// WHOSE IT IS: the pairing is the app's that asked for the page, by its id. To
+// another app the console is unpaired; one it makes on the page ends the first
+// app's, which the page says (moy_house_takes). It goes with its app's removal
+// (moy_vault_forget).
+//
 // THE MEMORY is one block while there is a connection or a page
 // (MOY_NET's, PSRAM on a board), and one task's stack beside it. A message
 // longer than MOY_HOUSE_IN ends the connection, which is dialled anew: none
@@ -56,7 +61,7 @@ enum { MOY_HOUSE_PNONE = 0, MOY_HOUSE_PSHOWN, MOY_HOUSE_PPAIRED, MOY_HOUSE_PTIME
 void moy_house_as(const char *name, const char *title, const char *board, const char *version);
 
 // The app's: `things` MOY_HOUSE_SPEAKER | ..; 0, or -EBUSY with another
-// app's, -EINVAL, -ENOMEM.
+// app's, -EINVAL (a process of no app too), -ENOMEM.
 int moy_house_open(uint32_t owner, uint32_t things);
 int moy_house_close(uint32_t owner);
 int moy_house_state(uint32_t owner);    // MOY_HOUSE_OFF .., -EINVAL for one that has it not
@@ -76,6 +81,8 @@ int moy_house_say(uint32_t owner, int play, int volume, int muted, int lit, int 
 const char *moy_house_pair(void);
 int moy_house_pairing(void);
 void moy_house_pair_stop(void);
+// 1 where a pairing now takes the place of another app's.
+int moy_house_takes(void);
 // Who last came in, as it names itself ("Home Assistant 2026.12.4"), "" for none.
 const char *moy_house_met(void);
 // Both ends of the pairing gone here; the house's own entry is the person's to remove.

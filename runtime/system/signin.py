@@ -326,30 +326,36 @@ def _name(name):
 
 
 def ask(pid, name, address):
-    """`moybyte.sign_in` as process `pid`: 1 where the page comes up, 0 where
-    it can't, ValueError for no name or no address."""
+    """`moybyte.sign_in` as process `pid`: True where the page comes up, False
+    where it can't, None on a console without it, ValueError for no name or no address."""
     from front import FRONT
     ws, app, cart = _of(pid)
     name, address = _name(str(name)), str(address)
-    if _N is None or ws is None or app is None or cart is None:
-        return 0
+    if _N is None:
+        return None
+    if cart is not None and cart.get("runtime") == "python":
+        raise OSError(1, "only a Lua app is signed in: what a Python one runs can't be held to what was checked")
+    if ws is None or app is None or cart is None:
+        return False
     if FRONT.on_screen is None or FRONT.on_screen() != pid or "signin" in ws.wm.stack.kinds():
-        return 0                        # a service, an app behind another
+        return False                    # a service, an app behind another
     from ticks import _ticks_diff
     if app in _left and _ticks_diff(_ticks(), _left[app]) < AFTER_NO:
-        return 0
+        return False
     if _N.signin_look(address):
         raise ValueError("an address such as http://192.168.1.5:8123")
     title = cart.get("title") or app
     FRONT.take(pid, "", lambda: ws.signin.open(app, title, name, address, pid=pid))
-    return 1
+    return True
 
 
 def state(pid, name):
     """`moybyte.signed_in` as process `pid`."""
     ws, app, _cart = _of(pid)
     name = _name(str(name))
-    if _N is None or ws is None or app is None:
+    if _N is None:
+        return None
+    if ws is None or app is None:
         return 0
     kind = _N.proof_of(pid)
     if kind != P_CHECKED and not (kind == P_YES and _dev(ws)):

@@ -125,7 +125,7 @@ def test_a_name_of_python_alone_moves_the_fingerprint_and_stamps_its_cart(tmp_pa
     assert api_level.source_level(str(tmp_path)) == (1, None)
 
 
-def test_the_api_is_frozen_at_level_31_with_the_image_verbs():
+def test_the_api_is_frozen_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -149,8 +149,8 @@ def test_the_api_is_frozen_at_level_31_with_the_image_verbs():
     moybyte.sign_in and signed_in, moybyte.depth and hour in a moving
     wallpaper, moybyte.media.announce and the OS row moy_code_entry; level 31
     moybyte.house, pair_home and screen, the OS row moy_game_seal, and a
-    module's "buttons" and "faces"; level 32 a drawing's move records and 33 its ease records, which no table holds."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (33, True)
+    module's "buttons" and "faces"; level 32 a drawing's move records and 33 its ease records; level 34 what the review of 25 to 33 changed."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (34, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 6
@@ -373,13 +373,16 @@ def _cart(tmp_path, files, api=None):
     ({"main.py": "import moybyte\nr = moybyte.http.request('http://a/')\n"}, 29),
     ({"main.lua": "moybyte.secret_set('k', 'http://a', 'A: b')\nmoybyte.http.request('http://a/')\n"}, 29),
     ({"src/main.c": "void init(void) { moy_secret_has(\"k\"); }\n"}, 29),
-    ({"main.lua": "local t = theme.home()\n"}, 30),
     ({"main.py": "ui.label('Rain', tone='pale')\n"}, 30),
+    ({"main.py": "ui.label('7:42', face='display')\n"}, 34),
+    ({"main.lua": "ui.group('', { look = 'open' })\n"}, 34),
+    ({"main.lua": "ui.label('Vol', { caps = true })\n"}, 34),
     ({"main.lua": "ui.label('Rain', { tone = '{dark?pale:}' })\n"}, 30),
     ({"main.lua": "ui.label('A pale moon', { tone = 'dim' })\n"}, 1),
     ({"main.lua": "moybyte.sign_in('home', a)\nmoybyte.http.request(a)\n"}, 30),
     ({"main.lua": "moybyte.media.announce('bell.mp3', 80)\n"}, 30),
     ({"main.lua": "moybyte.house.open(true)\n"}, 31),
+    ({"main.lua": "moybyte.screen_light(true)\n"}, 34),
     ({"main.lua": "ui.action('right', 'House', go, {keys={'role:swipe_left'}})\n"}, 29),
     ({"src/main.c": "void init(void) { moy_http_request(u, \"GET\", \"\", 0, 0, 9); }\n"}, 29),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
@@ -439,7 +442,7 @@ def test_an_app_of_ours_names_the_level_it_needs(folder):
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
     """The film plays parts of its shared sounds (sfx's offset and length) and
     needs level 7, a game of the event world 21, one that calls world.after
-    24, a moving wallpaper 30; a cart that uses nothing level 2 added is published at 1, so a level-1
+    24, a moving wallpaper 30, one that draws by its hour 34; a cart that uses nothing level 2 added is published at 1, so a level-1
     console lists it."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import web_pack
@@ -450,8 +453,8 @@ def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
             levels[d] = api_level.cart_level(os.path.join(seeds, d), json.load(f))
     assert levels.pop("moybyte.moybyte_island.moy") == 7
     assert levels.pop("moybyte.harpoon_pop.moy") == 24
-    assert {levels.pop("moybyte.%s.moy" % n) for n in ("emerald_gorge", "firefly_meadow", "harbour_town",
-                                                          "the_hour_town")} == {30}
+    assert {levels.pop("moybyte.%s.moy" % n) for n in ("emerald_gorge", "firefly_meadow")} == {30}
+    assert {levels.pop("moybyte.%s.moy" % n) for n in ("harbour_town", "the_hour_town")} == {34}
     world = {d for d, n in levels.items() if n == 21}
     assert world >= {"moybyte.star_catcher.moy", "moybyte.coin_quest.moy", "moybyte.moys_jump.moy"}
     assert {n for d, n in levels.items() if d not in world} == {1}, levels

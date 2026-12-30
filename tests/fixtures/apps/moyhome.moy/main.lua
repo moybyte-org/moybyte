@@ -36,6 +36,7 @@ local STATE = {
     days = ui.model { key = "id", id = "", day = "", temps = "", line = "", icon = "" },
     picks = ui.model { key = "id", id = "", name = "" },
     room_k = "", room = "", song = "", singer = "", playing = false, volume = 0, cover = ui.IMAGE,
+    black = ui.IMAGE,               -- under the night clock, in every theme
     scene = ui.IMAGE,               -- the theme's sky and hills (scene.lua), behind the clock
     deaf = false,                   -- the service that tells while another app is open isn't let in
     moving = true,                  -- whether it moves, where it can
@@ -201,7 +202,8 @@ end
 -- before it rises are 5 to 7, and from when it sets the evening runs on to half past ten by the clock.
 function sun_hour()
     local m = (moybyte.clock(1) or 43200) // 600 % 144 * 10     -- the sky moves every ten minutes
-    local rises, sets = moybyte.sun() or 420, moybyte.sun(true) or 1200
+    local day = moybyte.sun() or { 420, 1200 }
+    local rises, sets = day[1], day[2]
     local at = { { 0, 0 }, { rises - 120, 5 }, { rises, 7 }, { sets, 20 }, { 1350, 22.5 }, { 1440, 24 } }
     if rises <= 120 then at[1], at[2] = { rises - 121, 0 }, { rises - 120, 5 } end
     if sets >= 1340 then at[5] = { sets, 22.6 } end
@@ -575,7 +577,7 @@ local function house(taken)
         ui.scroll("lists", function()
             for i, id in ipairs(lists) do
                 if i > 1 then ui.row("air" .. i, { pad = 4 }, function() ui.label("", { face = "caption" }) end) end
-                ui.group("", { size = "large", pad = 4 }, function() ui.label(PARTS[id].name, { face = "caption", tag = true, tone = "dim" }) end)
+                ui.group("", { size = "large", pad = 4 }, function() ui.label(PARTS[id].name, { face = "caption", caps = true, tone = "dim" }) end)
                 ui.group("", { look = "card", size = "large" }, function() PARTS[id].build(cw, h, have) end)
             end
             if #more == 0 then return end
@@ -630,16 +632,16 @@ local function bar(here)
         local function dots() ui.group("", { size = "large", pad = 0, align = "center" }, function()
             if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
-                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
+                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", caps = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
                 end)
                 return
             end
             ui.split({ dir = "row", sizes = { "1*", 16, 16, 16, "1*" }, gap = 0, pad = 0 }, function()
-                ui.label("", { face = "caption", tag = true })
+                ui.label("", { face = "caption", caps = true })
                 for i = 1, 3 do
                     ui.label("\u{2022}", { align = "center", tone = i ~= at and "dim" or here == "home" and "{words}" or nil })
                 end
-                ui.label("", { face = "caption", tag = true })
+                ui.label("", { face = "caption", caps = true })
             end)
         end) end
         local w = select(3, content_rect()) // FS
@@ -658,7 +660,7 @@ local function bar(here)
                 ui.label("")
             end)
         end })
-        key(at < 3 and "to_" .. ROAD[at + 1], { icon = "forward", look = "trail" })
+        key(at < 3 and "to_" .. ROAD[at + 1], { icon = "forward" })
         key("more", { alone = true })
     end)
 end
@@ -945,7 +947,7 @@ do
                      ask = function() return s.said == "told" or s.said == "ask" and s.question == "" end }
     function homing.tick(ms)
         local _, _, _, held = touch()
-        local idle = moybyte.idle and moybyte.idle() or 0       -- (whole seconds, and 0 while the console plays music)
+        local idle = moybyte.idle and moybyte.idle() or 0       -- (whole seconds)
         local moved = held or idle < homing.idle                      -- a finger, a key or a pad
         homing.quiet, homing.idle = moved and 0 or homing.quiet + ms, idle
         if not IDLE or homing.quiet < IDLE or here == "start" then return end
@@ -1358,7 +1360,7 @@ ui.page("ask", function()
 end, { title = "Ask", shown = "page_shown" })
 ui.page("recipe", function()
     local function heading(shown)       -- a title is small on a desk, whose words are seldom read from afar
-        return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", tag = true, shown = shown }
+        return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", caps = true, shown = shown }
     end
     local gap, pad = airs()
     local function card()
@@ -1590,7 +1592,7 @@ ui.page("arrange", function()
         if two then
             ui.split({ dir = "row", sizes = { 96, "1*", 96 }, gap = 6, pad = 0, align = "center" }, function()
                 row(1, function() key("arrange_undo") end)
-                ui.group("", { size = "large", pad = 0, align = "center" }, function() ui.label("Arrange", { align = "center", tag = true }) end)
+                ui.group("", { size = "large", pad = 0, align = "center" }, function() ui.label("Arrange", { align = "center", caps = true }) end)
                 row(1, done)
             end)
         end
@@ -1625,7 +1627,7 @@ local function dress()
     local is = theme.gen()
     if is == theme_was then return end
     theme_was = is
-    LOOK, dark = JSON.read(theme.home()) or {}, not theme.light()
+    LOOK, dark = Look(), not theme.light()
     scene, scene_is = Scene(LOOK), ""
     have.look, have.scene, have.up = LOOK, scene ~= nil, scene and scene.up
     if not scene then s.scene, scene_step = nil, nil end
@@ -1752,7 +1754,7 @@ moybyte.on("who", function()
     moybyte.send(ME, "gone", callers.known())       -- (a service that began since, or that never got it)
 end)
 
-function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, src = src and src.link } end     -- for the tests
+function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, look = LOOK, src = src and src.link } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
     return ("%s, %s; %s, %s ms; %s"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0, s.offer)
@@ -1795,7 +1797,7 @@ local ADMIN = "That's an admin account. This screen needs a normal one. In Home 
     .. "People, and add a person for this screen who can log in, with Administrator turned off."
 local function offered()
     local is = let_in()
-    s.offer = (is == WORKS or is == RENEWED) and "signed" or moybyte.secret_has("home") == 1 and "typed" or "sign"
+    s.offer = (is == WORKS or is == RENEWED) and "signed" or moybyte.secret_has("home") and "typed" or "sign"
 end
 -- A typed token stays good at the home when this screen has no more use for it.
 local OLD = "The token you typed before still works in Home Assistant. Delete it there: your profile, then Security."
@@ -1966,9 +1968,9 @@ local function sign_in()
     tidy()
     was_let = let_in()
     local typed = s.offer == "typed" and not (src and src.link == "refused")
-        or s.offer == "typing" and was_let == OUT and moybyte.secret_has("home") == 1
+        or s.offer == "typing" and was_let == OUT and moybyte.secret_has("home")
     local up, why = moybyte.sign_in("home", s.address)
-    waits = up == 1
+    waits = up
     if waits then
         had_typed = typed
     elseif why == "DENIED" then
@@ -2336,7 +2338,7 @@ if moybyte.house then
     local function is(w) s.house_is, s.house_new = WORDS[w] or "", w == "unpaired" end
     ui.hook("house_said", function() is(s.housed and word) end)
     ui.hook("house_pair", function()
-        ours = moybyte.house.open(moybyte.media ~= nil, true, true) and moybyte.pair_home() == 1 and 0
+        ours = moybyte.house.open(moybyte.media ~= nil, moybyte.screen_light() ~= nil, true) and moybyte.pair_home() and 0
         ui.after(1000, "house_back")
     end)
     -- The service has the device again once the home has it (and a moment to look round in it), or this
@@ -2413,6 +2415,8 @@ ui.hook("night_look", function()
     ui.after(0, "night_look")           -- every tick: the shortest touch is one
 end)
 ui.action("night", "Night", function()
+    ui.pictures.put("black", { data = PEN.drawing(0, "") })
+    s.black = ui.image.own("black")
     ui.pop()
     open("night")
     waking = false
@@ -2420,9 +2424,9 @@ ui.action("night", "Night", function()
 end, { icon = "sleep" })
 ui.page("night", function()
     ui.split({ dir = "col", sizes = { "1*" }, gap = 1, pad = 0 }, function()
-        ui.group("", { look = "night", size = "large", align = "center" }, function()
-            ui.label("{time}", { face = "display", scale = 16, align = "center" })
-            ui.label("{date}", { align = "center", tone = "dim" })
+        ui.group("", { look = "open", image = "black", size = "large", align = "center" }, function()
+            ui.label("{time}", { face = "display", scale = 16, align = "center", tone = "pale" })
+            ui.label("{date}", { align = "center", tone = "pale" })
             ui.row("wake", function() ui.button("wake") end)
         end)
     end)
@@ -2437,7 +2441,7 @@ local beats, unseen = 0, 0              -- `unseen`: the beats another app has b
 local function drift()
     local _, _, _, held = touch()
     calm = (held or here ~= "home" or over ~= 0) and 0 or calm + 1
-    if calm < 5 or away or not (s.moving and scene_step) or not own_surface() or moybyte.lit() == 0 then return end
+    if calm < 5 or away or not (s.moving and scene_step) or not own_surface() or not moybyte.lit() then return end
     local data = scene_step()
     if data then ui.pictures.put("scene", { data = data }) end
 end
@@ -2457,13 +2461,13 @@ ui.hook("soon", function()
 end)
 
 -- Another app or a game is in front: the home is only listened to, and after AWAY ms that
--- nobody touched the console Home comes back over it, which waits as it is. Not over music, which
--- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
+-- nobody touched the console Home comes back over it, which waits as it is. Not over music, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
 local guards                            -- whether only the sensors that warn are watched
 local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
-    if IDLE and not s.timing and not cooks and moybyte.idle() * 1000 >= math.max(IDLE, AWAY) then moybyte.front() end
+    if IDLE and not s.timing and not cooks and (moybyte.idle() or 0) * 1000 >= math.max(IDLE, AWAY)
+        and not (moybyte.media and moybyte.media.now()) then moybyte.front() end
 end
 -- (the line goes to the service meanwhile, where one runs)
 function _minimise()
@@ -2682,12 +2686,13 @@ end, { title = "Timer", shown = "rung_shown" })
 local covers, have_covers = {}, {}      -- the ids whose picture is still to be read, and those read
 local installed = ""                    -- the list as last heard
 function show_shelf()
-    local now = moybyte.installed() or ""
+    local all, now = moybyte.installed() or {}, ""
+    for _, c in ipairs(all) do now = now .. c.id .. "\t" .. c.kind .. "\t" .. c.name .. "\n" end
     if now == installed then return end
     installed = now
     local rows = {}
-    for id, kind, name in now:gmatch("([^\t\n]+)\t(%a+)\t([^\n]+)") do
-        local game = kind == "game"
+    for _, c in ipairs(all) do
+        local id, name, game = c.id, c.name, c.kind == "game"
         APPS[id] = APPS[id] or { name = name, icon = game and "play" or "app" }
         if not have_covers[id] then covers[#covers + 1] = id end
         rows[#rows + 1] = { id = id, name = name, part = game and "Games" or "Apps", icon = game and "play" or "grid",

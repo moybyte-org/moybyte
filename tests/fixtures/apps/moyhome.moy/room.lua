@@ -493,7 +493,7 @@ local TEXTS = { { WEATHER.draw, 1 }, { walls }, { beam }, { frame }, { curtains,
 local BEAT = 250                       -- how long he is on his way to a pose: until the next is due
 function PICTURES.room(look)
     local plain = PICTURES.plain(look)
-    local ground = tonumber(look.colors.panel:sub(2), 16)
+    local ground = look.colors.panel
     local D = DRESS.read(look.dress)
     local self, beat = { lamp = true, up = true }, 0    -- Home's lamps show by day too, its words stand high; his steps go on, whatever is drawn anew
     -- `clear`: `words`, where Home's words stand (plan_for); `lit`, whether the light is on in each

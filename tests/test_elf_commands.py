@@ -190,9 +190,9 @@ def test_a_native_command_picks_an_item_and_hears_it_as_a_message(term):
     lines = [re.sub("\x1b\\[[0-9;]*m", "", ln) for ln in app.face.lines()][len(before):]
     at = next(i for i, ln in enumerate(lines) if ln.startswith("on "))
     assert lines[at:] == [
-        "on 0", "pick 1", 'open "text/markdown", "rw", "picked.md"]',
+        "on 0", "pick 0", 'open "text/markdown", "rw", "picked.md"]',
         "item_read # picked", "", "item_read.short -1 ERANGE", "item_write 1",
-        "item_read.again # kept", "", "pick.again 1",
+        "item_read.again # kept", "", "pick.again 0",
         "cancelled [0, null, null, null]", "item_read.none -1 ENOENT", "status 0"]
     assert ws.carts_store.load_file("docs", "picked", ws.carts_root) == "# kept\n"
 

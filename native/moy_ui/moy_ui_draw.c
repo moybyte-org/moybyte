@@ -101,7 +101,6 @@ static void open_quiet(const moy_ui_sink_t *s, draw_t *d) {
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
     d->t.smooth = s->large;
-    d->t.light = s->large == MOY_UI_LARGE_LIGHT;
     d->tfs = s->fs;
     d->run = s->kind == MOY_UI_SINK_RUN;
     d->cart = s->cart;

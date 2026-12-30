@@ -34,7 +34,7 @@
   "moybyte": {
     "type": "app",
     "front": true,
-    "api": 33,
+    "api": 34,
     "permissions": [
       "http",
       "prefs",
@@ -46,6 +46,7 @@
       "autostart",
       "notifications",
       "house",
+      "screen",
       "media",
       "media:url"
     ],

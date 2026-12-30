@@ -26,11 +26,13 @@ from cryptography.hazmat.primitives import serialization as ser  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import x25519  # noqa: E402
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305  # noqa: E402
 
+import moy_evq  # noqa: E402
 import moy_http as N  # noqa: E402
 import moy_http_face  # noqa: E402
 import moy_lease  # noqa: E402
 
 APP = 7
+NAME = b"house-app"                     # APP's id
 SPEAKER, SCREEN, MESSAGE = 1, 2, 4
 OFF, UNPAIRED, AWAY, HERE, OLD = range(5)
 SHOWN, PAIRED, TIME, FAILED = 1, 2, 3, 4
@@ -219,12 +221,17 @@ def ports():
     ha.settimeout(5)
     port.value = p
     N.house_as("moybyte-c1d2e3", "Kitchen Moybyte", "guition_s3", "0.21.0")
+    moy_evq.open(APP, NAME.decode())
+    moy_evq.open(APP + 1, "other-app")
     yield p, ha
     N.house_forget()
     N.house_pair_stop()
     N.house_close(APP)
+    N.house_close(APP + 1)
     while run():
         pass
+    moy_evq.close(APP)
+    moy_evq.close(APP + 1)
     ha.close()
     port.value = was
 

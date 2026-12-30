@@ -2436,7 +2436,6 @@ def roles_trace(ws):
     say("pointer back", repr(ch["pointer"]), ch["pointer_large"])
     say("edit file", t.edit_file())
     say("theme names", t.names()[0] == "moy")
-    say("theme home", '"colors":{"surface":"#' in t.home())
     say("name", t.name_check("moy"), t.name_custom("traced"), t.name(),
         t.choices()["store"])
 
@@ -2643,7 +2642,6 @@ pointer luna True luna
 pointer back '' False
 edit file True
 theme names True
-theme home True
 name seed None traced True
 uncalled -
 """

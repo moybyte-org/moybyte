@@ -153,6 +153,5 @@
     "bar": { "alpha": 1 },
     "quiet": true,
     "shadow_back": 0
-  },
-  "home": {"here":"name","chip":true,"loud":true,"edge":10,"gap":20,"pad":0,"keys":5}
+  }
 }

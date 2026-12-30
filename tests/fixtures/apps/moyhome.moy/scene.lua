@@ -1,8 +1,8 @@
 -- The theme's scene: a picture of shapes by the time and the weather.
 --
 --   Scene(look) -> scene, or nil for a theme whose page has none
---     look   what theme.home() says: `scene` the theme's own (docs/theme_and_shell_2026-11.md §2),
---            and where it says nothing of a home at all, a plain one of its `colors`
+--     look   how Home stands in the theme (`Look`): `scene` its picture, and where
+--            Home knows nothing of the theme a plain one of its `colors`
 --   scene:at(w, h, hour, sky, dark, clear, whole) -> a drawing's bytes for ui.pictures.put, and
 --     its step: a function that moves one thing in it and answers the bytes then, or nil where
 --     nothing moved; nil itself for a sky that stands still
@@ -70,7 +70,7 @@ local LIGHT = 320                   -- the width it keeps at the right, on a hei
 local TWIG = { { 31, 40, 44, -30 }, { 27, 70, -46, -34 }, { 23, 100, 46, -40 }, { 18, 130, -46, -36 },
                { 14, 160, 40, -40 }, { 12, 185, -34, -40 }, { 10, 205, 8, -46 } }
 local function plain(c)
-    local ground, soft, ink = rgb(c.panel), rgb(c.accent), rgb(c.ink)
+    local ground, soft, ink = c.panel, c.accent, c.ink
     local pale = ground >> 8 & 255 > 127
     local wall = mix(ground, soft, pale and 0.13 or 0.1)
     local light = pale and mix(ground, 0xffffff, 0.65) or mix(wall, mix(soft, ink, 0.5), 0.2)
@@ -122,6 +122,28 @@ local STAR, ROOM = 7, 75            -- the steps from one star to the next, and 
 -- The pictures that are drawn rather than listed: a theme's `scene` may be the name of one, a
 -- function of `look` whose answer has `at` and `keeps` as this file's scenes do.
 PICTURES = { plain = function(look) return plain(look.colors) end }
+
+-- How Home stands in the theme on now: looks/<its name>.json, read while it is on, and its `colors`,
+-- which are all there is for a theme Home knows nothing of. In it, and each may be left out: `edge`,
+-- `gap` and `pad`, the page's margins on a large glass, in pixels at 1x; `keys`, the round of a key on
+-- no card; `shares`, the parts' heights by name; `here`, "dots" or "name", how the bar says where one
+-- is; `chip` and `loud`, two small words of the music; `scene`, the picture behind the clock, as
+-- Scene reads it, or "room", Moy's room; and `dress`, the room in the theme's style (dress.lua).
+local PANEL, ACCENT, INK = 0, 4, 11     -- theme.token's
+-- The console's 64 colours, which a theme may name by their numbers.
+local COLOURS = "0000001828527b2452008652ad51315a554ac6c3c6fff3efff004affa200ffef2100e73129aeff84759cff75adffcfad"
+    .. "e7a2a5e7baa5e7d3a5ade7a5a5e7d6a5d3e7a5b6e7b5a2e7dea2e7e7a2cee7a2b5a5e7e78c694aad8e7b635129cebe9c"
+    .. "52714252382984796b9c926be75929e79a29d6e32931e32929e38c29e3e7298ae7522ce7a52ce7e72cc6e72c7b73e329"
+    .. "dee3f7adb6c6848a9c5a5d6be7dfd68c867b393c42292829632c29634929296552295563293c63422c63632c63632c42"
+function Look()
+    local look = JSON.read(read("looks/" .. theme.name() .. ".json")) or {}
+    local function colour(role)
+        local v = theme.token(role) or 0
+        return v > 0xffffff and v & 0xffffff or tonumber(COLOURS:sub(6 * v + 1, 6 * v + 6), 16)
+    end
+    look.colors = { panel = colour(PANEL), accent = colour(ACCENT), ink = colour(INK) }
+    return look
+end
 
 function Scene(look)
     if type(look.scene) == "string" and PICTURES[look.scene] then return PICTURES[look.scene](look) end

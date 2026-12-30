@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 158
+VERSION = 159
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -79,6 +79,7 @@ WASM_APP = {
     'moybyte_status_remove': (),
     'moybyte_status_show': (),
     'moybyte_status_state': (),
+    'moybyte_sun': (),
     'moybyte_x25519': (),
     'nav_open_app': ('launch', 'front'),
     'prefs_clear': ('prefs',),
@@ -204,6 +205,7 @@ WASM_OS = {
     'status_remove': (),
     'status_show': (),
     'status_state': (),
+    'sun': (),
     'x25519': (),
 }
 
@@ -360,6 +362,7 @@ ELF = {
     155: ('moy_front', ('front',)),
     156: ('moy_code_entry', ()),
     157: ('moy_game_seal', ()),
+    158: ('moy_sun', ()),
 }
 
 # the ordinals whose rows are gone
@@ -499,7 +502,7 @@ PY = {
     'moybyte.pick': ('front',),
     'moybyte.progress': (),
     'moybyte.random': (),
-    'moybyte.screen': ('house',),
+    'moybyte.screen_light': ('screen',),
     'moybyte.secret_has': (),
     'moybyte.secret_set': (),
     'moybyte.send': (),
@@ -592,7 +595,7 @@ LUA = {
     'moybyte.pick': ('front',),
     'moybyte.progress': (),
     'moybyte.random': (),
-    'moybyte.screen': ('house',),
+    'moybyte.screen_light': ('screen',),
     'moybyte.secret_has': (),
     'moybyte.secret_set': (),
     'moybyte.send': (),
@@ -619,7 +622,6 @@ LUA = {
     'prefs.set': ('prefs',),
     'set_theme': ('appearance',),
     'theme.gen': (),
-    'theme.home': (),
     'theme.light': (),
     'theme.name': (),
     'theme.token': (),

@@ -150,7 +150,7 @@ def test_a_run_behind_without_front_asks_by_a_notification(tmp_path):
     asker = _behind(ws, drv)
     _as(asker.pid, asker.ns["ask"], "Documents/todo.md")
     _frames(drv)
-    assert asker.ns["said"] == [True], "the request waits"
+    assert asker.ns["said"] == [False], "nothing opened yet"
     assert ws.cart["title"] == "Star Catcher" and not ws.run.player.pace.paused
     n = N.NOTES.up()
     assert n is not None and (n.app, n.summary) == ("Asker", "Wants to open todo.md in Notes")
@@ -201,7 +201,7 @@ def test_a_python_service_takes_the_front_only_with_the_permission(tmp_path, per
     open_cart(ws, "Star Catcher")
     _frames(drv)
     pid = _service(perms)
-    assert _as(pid, S.SCHED.procs[pid].ns["ask"], "Documents/todo.md")
+    assert _as(pid, S.SCHED.procs[pid].ns["ask"], "Documents/todo.md") is bool(perms)
     _frames(drv)
     if perms:
         assert ws.cart["title"] == "Notes" and N.NOTES.list == []
@@ -279,7 +279,7 @@ def test_open_app_from_behind_without_front_asks_first(tmp_path):
     asker = _behind(ws, drv)
     _as(asker.pid, asker.ns["go"], "artwork")
     _frames(drv)
-    assert asker.ns["said"] == [True]
+    assert asker.ns["said"] == [False]
     assert ws.cart["title"] == "Star Catcher" and ws.wm.top_kind() != "artwork"
     n = N.NOTES.up()
     assert n.app == "Asker" and n.summary.startswith("Wants to open ")
@@ -303,7 +303,7 @@ def test_a_pick_from_behind_brings_its_app_forward_with_the_picker(tmp_path):
     asker = _behind(ws, drv)
     _as(asker.pid, asker.ns["want"], "text/*")
     _frames(drv)
-    assert asker.ns["said"] == [True] and not ws.confirm.open
+    assert asker.ns["said"] == [False] and not ws.confirm.open
     n = N.NOTES.up()
     assert (n.app, n.summary) == ("Asker", "Wants you to pick a file")
     _tap_banner(ws, drv)
@@ -327,7 +327,7 @@ def test_a_shell_apps_grant_is_the_shells_and_a_grant_no_run_holds_asks(tmp_path
     g = ws.app_abi.grant("local.stray", ("nav",), run=True)
     try:
         assert ws.procs.pid_of(g) is None
-        assert moy_app.Nav(ws.app_abi, g).open_app("artwork")
+        assert not moy_app.Nav(ws.app_abi, g).open_app("artwork")
         _frames(drv)
         assert ws.wm.top_kind() != "artwork" and N.NOTES.list[0].app == "App"
     finally:

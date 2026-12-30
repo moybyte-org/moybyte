@@ -535,36 +535,6 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   cart it names, one slot each, `desk` (D6). The C loader passes them by
   (style.json's `theme.reserved`); the look reads them at every switch
   (§3.9).
-- **`home`**: how a page that is a home of its own (Moy Home) stands in the
-  theme, which the C loader passes by too: an app reads it with
-  `theme.home()`. All of it may be left out: `edge`, `gap` and `pad`, the
-  page's margins on a large glass, in pixels at 1x; `keys`, the round of a key
-  on no card; `shares`, the parts' heights by name (`{"clock": 18}`); `here`,
-  `"dots"` or `"name"`, how the bar says where one is; `chip` and `loud`, two
-  small words of the music; and `scene`, the picture behind the clock: `size`,
-  the width and height it is drawn on; `palettes`, `day`, `night`, `dusk`,
-  `dusk_dark`, a closed sky's `cloudy`, `rain`, `storm` (what it has other than
-  `rain`), `snow`, `sleet` (what it has other than `snow`) and `fog`, by night the same with `_dark`, and `grey` for one
-  of them that has none, each colours by name, of which `day`
-  names every one the others change; and `layers` of shapes, as
-  `scene.lua` of Moy Home reads them. A `scene` that is a
-  word names a picture the app itself has and draws; a theme can't bring one
-  that way, and for a name the app doesn't know (a newer theme, an older app)
-  it draws the plain one. Moy Home's own is `room`, Moy's room by the hour and
-  the weather, which the default theme, Blocks and Contrast name. Beside it,
-  `dress` is the room in the theme's own style: `colors` (and `dark`, those of
-  its dark form) by name; `pieces`, what stands at each of the room's places
-  and in its window, as lists of shapes that `dress.lua` of Moy Home reads;
-  `wall`, by the hour; `quilt`, `skin` (Moy's colours), `recolor` and `things`
-  (what Moy's things become); `line`, the width of the ink round everything,
-  for a room of ink on paper; `pencil` and `can`. The places, the hours, the
-  weather and Moy are the app's and the same in every dressing, and a theme's
-  dressing is in memory only while the theme is on. By night a shape with a `room` shows that
-  room's light. A `home` without a `scene` has none; for a theme without a
-  `home`, a person's own as well, the app draws a plain one from the theme's
-  colours: a wall, and the light of a window on it, and so it does for one
-  over 8 KB, which `theme.home()` leaves out: an app holds the answer in one
-  block, of internal memory first on an S3. It is never inherited, and `custom` keeps its source's.
 - **Reserved:** `sounds` and `editor` are accepted and not read. A key is
   defined, additively, by the first reader that reads it.
 - Any other key or role is ignored, a value of the wrong type is dropped and an
@@ -1290,8 +1260,8 @@ one's that says so (below).
   picture, and nowhere else: not beside a game, under a full screen or on a
   board that shows the picture still. It draws with `spr`, and `W` and `H` are
   the picture's size. A sprite's colours show as the picture's nearest and
-  turn with the hour; `pal(c, n)` names one of its 256, `moybyte.depth(name)`
-  stands a sprite behind what is nearer, `moybyte.hour()` is the hour it
+  turn with the hour; `pal(c, n)` names one of its 256, `moybyte.picture.depth(name)`
+  stands a sprite behind what is nearer, `moybyte.picture.hour()` is the hour it
   shows. What can't be done there (`cls`, a name no depth has, an error) is
   said once, in the log and as the Editor's error where the cart is open. It
   is written in Python, and because its code runs it asks before the first

@@ -186,8 +186,8 @@ class Home:
         and `moybyte.cover(id)` ("cover")."""
         if verb == "list":
             mine = (self.ws.procs.who(pid)[1] or {}).get("path")
-            return "\n".join(["\t".join((i, kind, " ".join(str(c.get("title") or i).split())))
-                              for i, kind, c in self.installed() if c["path"] != mine])
+            return [{"id": i, "kind": kind, "name": " ".join(str(c.get("title") or i).split())}
+                    for i, kind, c in self.installed() if c["path"] != mine]
         c = self.installed_cart(name)
         return None if c is None else _moy_carts.load_cover(c["path"])
 

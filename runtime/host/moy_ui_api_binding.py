@@ -575,11 +575,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
             return bytes(source)
         return seed_src[seeds.index(source)] if source in seeds else None
 
-    def theme_home_json(source):
-        b, v = theme_src(source), c.c_void_p()
-        n = lib.moy_theme_home_json(b, len(b), c.byref(v)) if b is not None else 0
-        return c.string_at(v, n).decode("utf-8") if n else None
-
     def theme_custom(source, accent, tint):
         b = theme_src(source)
         if b is None:
@@ -659,7 +654,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
     m.theme_block = theme_block
     m.theme_rgb = theme_rgb
     m.theme_custom = theme_custom
-    m.theme_home_json = theme_home_json
     m.theme_accents = lambda: accents
     m.theme_presets = lambda: presets
     m.theme_tints = lambda: tints

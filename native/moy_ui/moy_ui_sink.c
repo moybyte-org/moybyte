@@ -21,7 +21,7 @@ int moy_ui_sink_row(moy_ui_sink_t *s, uint32_t canvas, int look) {
     s->cart = (uint8_t)moy_ui_cart_ui();
     s->shown = (uint8_t)moy_ui_marks_shown();
     s->large = 0;
-    s->night = 0;
+    s->pale = 0;
     return MOY_UI_OK;
 }
 

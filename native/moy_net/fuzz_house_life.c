@@ -28,7 +28,7 @@
 
 static uint32_t s_ms = 1000;
 static int s_blocks, s_wakes, s_doors, s_conns, s_radio, s_net = 1, s_locked;
-static char s_vkey[64], s_vat[MOY_URL_HOST_MAX];
+static char s_vapp[MOY_EVQ_APP], s_vkey[64], s_vat[MOY_URL_HOST_MAX];
 static void between(void);              // the console's own calls, between two of the task's steps
 
 uint32_t moy_net_ms(void) { return s_ms; }
@@ -73,17 +73,21 @@ int moy_lease_wifi_release(uint32_t owner, const char *tag, size_t n, uint32_t *
 }
 
 void moy_evq_tell(uint32_t to, const char *name) { (void)to, (void)name; }
+const char *moy_evq_app(uint32_t pid) { return pid == 2 ? "one" : "two"; }
 void moy_seal_random(void *p, size_t n) { noise(p, n); }
 
-void moy_vault_house(char *key, size_t kn, char *at, size_t an) {
-    snprintf(key, kn, "%s", s_vkey);
-    snprintf(at, an, "%s", s_vat);
+int moy_vault_house(const char *app, char *key, size_t kn, char *at, size_t an) {
+    bool mine = strcmp(app, s_vapp) == 0;
+    snprintf(key, kn, "%s", mine ? s_vkey : "");
+    snprintf(at, an, "%s", mine ? s_vat : "");
+    return s_vkey[0] == 0 ? 0 : mine ? 1 : -1;
 }
 
-int moy_vault_house_set(const char *key, const char *at) {
+int moy_vault_house_set(const char *app, const char *key, const char *at) {
     if (rnd(20) == 0) {
         return -12;
     }
+    snprintf(s_vapp, sizeof s_vapp, "%s", app);
     snprintf(s_vkey, sizeof s_vkey, "%s", key);
     snprintf(s_vat, sizeof s_vat, "%s", at);
     return 0;

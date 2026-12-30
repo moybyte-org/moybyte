@@ -108,7 +108,7 @@ def _play(tmp_path, title, frames=3):
     return ws
 
 
-PERMS = ("files", "prefs", "clipboard", "appearance", "launch", "notifications", "alarms", "front", "installed", "signin", "house",
+PERMS = ("files", "prefs", "clipboard", "appearance", "launch", "notifications", "alarms", "front", "installed", "signin", "house", "screen",
          "multiplayer", "lease", "http")
 
 
@@ -165,7 +165,9 @@ def test_python_holds_every_name_the_page_gives_it_and_no_more():
              and n not in shell}
     faces = {"moybyte." + n for n in ("http", "socket", "mic", "lora", "ble", "usb", "midi", "camera", "media", "leds", "house")}
     said = {n for n in page if n.startswith("moybyte.")}
-    assert said == calls | faces
+    import living_sprites
+    picture = {"moybyte.picture." + n for n in vars(living_sprites.Picture) if not n.startswith("_")}
+    assert said == calls | faces | picture
     src = open(system_api.__file__, encoding="utf-8").read()
     given = set(re.findall(r'ns\["(\w+)"\]', src)) - {"files", "prefs", "clipboard"}
     files = {"files." + n for n, f in vars(system_api.ScopedFiles).items() if not n.startswith("_")} | {"files.kind"}
@@ -298,12 +300,12 @@ def met(self, coin): pass
 
 
 # a moving wallpaper's names: tests/test_living_sprites.py runs their examples
-WALLPAPER = r"moybyte\.(depth|hour)\b"
+WALLPAPER = r"moybyte\.picture\b"
 
 
 def test_an_app_s_examples_run(tmp_path):
     """Under every permission, on a radio with nobody near: a call refused
-    by this console (OSError) is not the example's fault."""
+    by this console (an OSError) is not the example's fault."""
     todo = [c for _n, c in _scripts("call", "own")
             if not re.match(r"(\w+ = )?moybyte\.(mic|lora|ble|usb|midi|camera|leds|media|house|http|lease)\b", c)
             and "theme." not in c.split("(")[0] and "status_" not in c and "dev_xfer" not in c
@@ -311,7 +313,7 @@ def test_an_app_s_examples_run(tmp_path):
     assert len(todo) > 55
     src = ("import moybyte\nfrom array import array\nTODO = %r\n" % (todo,) + RUN +
            "def _init():\n    h = None\n    for code in TODO:\n        _try(code, {'h': H})\n    "
-           "WRONG[:] = [w for w in WRONG if w[1] != 'OSError']\n"
+           "WRONG[:] = [w for w in WRONG if w[1] not in ('OSError', 'PermissionError')]\n"
            "try:\n    H = moybyte.dev_open('net', 'port=9')\nexcept OSError:\n    H = 0\ndef _draw():\n    cls(0)\n")
     _cart(tmp_path, "Examples", "python", src, "app", PERMS)
     from runtime import moy_store_base  # noqa: F401 -- the console's modules, before the run

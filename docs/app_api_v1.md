@@ -739,8 +739,7 @@ it).
   fewer where that grows them by an eighth or more (a tall room), the tiles
   that big (a cover's clean multiple where that keeps three quarters of
   it), the whole rows the room holds centred down it; never smaller than
-  without it (the kids desk's home). `cols=` is its name at level 22, and
-  still means it here; with any other `look=` it does nothing.
+  without it (the kids desk's home). `cols=` is refused beside any `look=`.
 
 - `look="column"`: tiles `w=` a side on rows `h=` apart (in pixels; the
   class's desk tile where unset) down the room's left edge, column after
@@ -1439,12 +1438,14 @@ Python game's device faces answer under its run's; a compiled game imports them 
 the browser console and go into backups. `moybyte.secret_set("home",
 "http://192.168.1.5:8123", "Authorization: Bearer ...")` gives the console
 one header line under a name, for one address, and from then on
-`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, and a
-`moybyte.socket` signs in to a Home Assistant with it. The console writes that
-sign-in itself and keeps to itself what the server says until it is taken: a
-server quotes one it does not like, token and all. No call
-reads it back, and a request or a socket to any other scheme, host or port is refused. The
-console holds 8, each at most 512 bytes, in the board's own flash and not on
+`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, as a
+`moybyte.socket` does with its handshake. To a Home Assistant's socket, asked
+for by `login="home-assistant"`, the console writes the sign-in message itself
+and keeps to itself what the server says until it is taken: a server quotes one
+it does not like, token and all. No call reads it back, but the one server it
+goes to can: one that repeats a request's headers in its answer shows your app
+the secret. A request or a socket to any other scheme, host or port is refused.
+The console holds 8, each at most 512 bytes, in the board's own flash and not on
 its card; they go when the cart is removed from the console.
 What it does not stop: the flash is not encrypted, so who has the board and a
 USB cable can read it; a Python app, which is trusted, can reach
@@ -1457,7 +1458,9 @@ secrets until it closes, the browser console keeps none.
 service most of all, makes the console a device in the person's Home
 Assistant: a speaker, a screen, a place for a message (`moybyte.house`).
 `open()` says which of them it takes care of, `moybyte.pair_home()` brings up
-the console's page with the key to type in Home Assistant, once. After that the
+the console's page with the key to type in Home Assistant, once. The pairing is
+your app's: another app finds the console unpaired, and it goes when your app is
+removed. After that the
 console connects by itself whenever your program holds it open, and what the
 house wants comes to `read()`: play this address, louder, screen off, say
 this. Your program does it with the permissions it has (`media` and
@@ -1560,9 +1563,9 @@ holds `open_with` and `share`. `docs/os_2026-11/between_apps.md` §1 has the
 routing.
 
 **What is installed** is the `installed` permission ("See what is
-installed"): `moybyte.installed()` answers a line for each app and game the
-home shows but your own, its id, `app` or `game` and its name with a tab
-between them, all apps before any game and what a finger plays before what
+installed"): `moybyte.installed()` answers a row for each app and game the
+home shows but your own, its `id`, its `kind`, `"app"` or `"game"`, and its
+`name` (a compiled program's: a line each, tabs between them), all apps before any game and what a finger plays before what
 needs buttons; `moybyte.cover(id)` is its cover, for `ui.pictures.put`. `open_app(id)`, the `launch`
 permission's, opens any of them; your app is put aside and kept, as another
 app's is when you open a second, and shows again when what it opened has
@@ -1572,16 +1575,20 @@ or records in it.
 
 **From the background** (a service, or an app the player left) these verbs
 and `open_app` ask first: the player gets a notification ("Wants to open
-todo.md in Notes") that does it when opened, and the call answers `True` as
-though it went. The `front` permission lets them straight through
+todo.md in Notes") that does it when opened, and the call answers `False`:
+nothing opened yet. `True` is said only of what goes through. A `False` needs no
+second try, since the player has been asked already or there is nothing to
+open. The `front` permission lets them straight through
 (`runtime/system/front.py`). A request that goes through is carried out at
 the start of the console's next frame, after your call returns, so one made
 from your load or `_init` is safe; the call answers `True` for it, and your
 run ends there when the app opened takes its place. `moybyte.front()` brings
 your own run up again: what is in front is put aside as it is, and the call
-answers 0 and does nothing where that could not be picked up later (a match, a
-compiled game). `moybyte.idle()` tells you when: the seconds nobody touched
-the console, 0 while it plays music in the background.
+answers no (`False`, Lua's `false`, 0 in C) and does nothing where that could
+not be picked up later (a match, a compiled game). Without `front` it answers
+no as well: the player is asked, once over the same app, so say what matters
+with `moybyte.notify`. `moybyte.idle()` tells you when: the seconds nobody touched
+the console. An app that is not to come over music asks `moybyte.media.now()`.
 
 **The clipboard** is the `clipboard` permission: the console's own, at most
 4 KiB of text, the global `clipboard` (`put_text(text)`, False for a text

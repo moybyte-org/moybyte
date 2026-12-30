@@ -105,7 +105,7 @@ def test_messages_go_both_ways_and_the_first_goes_first(serve, one):
     assert _until(lambda: len(heard) == 3) and heard == ["hello", "zwei \u00fc", 1000]
 
 
-HOME = "/api/websocket"
+HOME, LOGIN = "/api/websocket", "home-assistant"
 
 
 def _keep(one, srv):
@@ -130,7 +130,7 @@ def test_the_console_signs_in_and_nobody_reads_the_token(serve, one, app):  # no
     srv, other = serve(talk), serve(talk)
     since = L.next()
     _keep(one, srv)
-    s = one(moybyte.socket.open, srv.url + HOME, "", 20, "ha")
+    s = one(moybyte.socket.open, srv.url + HOME, "", 20, "ha", LOGIN)
     assert one(s.send, "tell me")
     _until(lambda: s.state() and got)
     for _ in range(20):
@@ -147,11 +147,27 @@ def test_the_console_signs_in_and_nobody_reads_the_token(serve, one, app):  # no
             (app("t.two"), srv.url + HOME, "", 13), (one, srv.url + HOME, "{secret}", 22),
             (one, srv.url, "", 22), (one, srv.url + "/echo", "", 22), (one, srv.url + HOME + "?a", "", 22)):
         with pytest.raises(OSError) as e:
-            run(moybyte.socket.open, url, text, 1024, "ha")
+            run(moybyte.socket.open, url, text, 1024, "ha", LOGIN)
         assert e.value.args[0] == errno and "real one" not in str(e.value), url
     assert len(srv.heads) == 1 and other.heads == [] and N.sock_count(0) == 1
     from runtime import os_log
     assert not [t for _s, _t, _l, _q, t in os_log.records(since, 512) if "real one" in t]
+
+
+def test_a_secret_goes_with_the_handshake_to_any_server(serve, one):
+    """The header line kept under it, as with an http request; the first message is the program's."""
+    srv, other = serve(lambda c: c.text(c.recv()[1])), serve(lambda c: None)
+    _keep(one, srv)
+    s = one(moybyte.socket.open, srv.url + "/live", "hi", 1024, "ha")
+    assert _until(s.read) == "hi"
+    assert "Authorization: Bearer " + TOKEN in srv.heads[0]
+    s.close()
+    for url, secret, login, errno in ((other.url, "ha", "", 13), (srv.url + HOME, "", LOGIN, 22),
+                                      (srv.url + HOME, "ha", "homeassistant", 22), (srv.url, "none", "", 13)):
+        with pytest.raises(OSError) as e:
+            one(moybyte.socket.open, url, "", 1024, secret, login)
+        assert e.value.args[0] == errno, (url, secret, login)
+    assert other.heads == []
 
 
 def test_a_message_in_pieces_is_one_and_a_ping_between_them_is_answered(serve, one):
@@ -457,7 +473,7 @@ def test_a_server_that_quotes_the_sign_in_tells_the_app_nothing(serve, one, how,
     srv = serve(lambda c: _echo(c, how))
     since = L.next()
     _keep(one, srv)
-    s = one(moybyte.socket.open, srv.url + HOME, "", 65536, "ha")
+    s = one(moybyte.socket.open, srv.url + HOME, "", 65536, "ha", LOGIN)
     assert _all(s) == [] and s.state()[1] == why and "real one" not in str(s.state())
     from runtime import os_log
     assert not [t for _s, _t, _l, _q, t in os_log.records(since, 512) if "real one" in t]
@@ -498,7 +514,7 @@ function _init()
   end)
   S:send("more")
   _, BAD = moybyte.socket.open("http://x")
-  _, NONE = moybyte.socket.open("ws://127.0.0.1:1/api/websocket", "", 9, "ha")
+  _, NONE = moybyte.socket.open("ws://127.0.0.1:1/api/websocket", "", 9, "ha", "home-assistant")
 end
 function _update() ALL = table.concat(SAID, ";") end
 function _draw() end

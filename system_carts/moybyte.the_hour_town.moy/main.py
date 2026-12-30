@@ -210,9 +210,9 @@ def smoke(k, hour):
 
 
 def _draw():
-    hour = moybyte.hour()
+    hour = moybyte.picture.hour()
     day = 6 <= hour < 18
-    moybyte.depth("water")
+    moybyte.picture.depth("water")
     for i in range(2):
         colours(OCHRE if i else RED, CREAM, STONE)
         pal(4, STREET)
@@ -228,7 +228,7 @@ def _draw():
         for i in range(10):         # paper lanterns on the water
             ring(EDGE + 104 + 13 * sin(i * 2.2 + t / 3700), t / 1900 + 96 + i * 3.1)
             spr(LANTERN, px - 4, py - 4, 0)
-    moybyte.depth("ground")
+    moybyte.picture.depth("ground")
     turn = (14 + 152 * ((hour // 2 * 2 + 1 + 18) % 12) / 12) / 360 * 256 + TILT      # as the tower's shade lies
     part = abs(((hour // 2 * 2 + 19) % 12) / 6 - 1)
     far = 0.62 + 0.4 * part * sqrt(sqrt(part))
@@ -257,7 +257,7 @@ def _draw():
         pal(8, coat[0])
         pal(1, coat[1])
         turned(MAN, WAYS[i], XS[i], YS[i])
-    moybyte.depth()
+    moybyte.picture.depth()
     if hour < 10 or hour > 16:
         pal(6, CREAM if day else STONE)
         for k in range(len(CHIMNEYS)):

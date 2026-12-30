@@ -17,7 +17,7 @@ static int32_t errno_(int rc) {
 
 static int32_t sock_open(uint32_t slot, uint32_t pid, uint32_t perms, const char *cfg, size_t cn) {
     (void)perms;
-    char url[MOY_SOCK_URL_MAX] = "", secret[MOY_VAULT_NAME] = "";
+    char url[MOY_SOCK_URL_MAX] = "", secret[MOY_VAULT_NAME] = "", login[16] = "";
     int64_t first = 0, cap = MOY_SOCK_CAP;
     words_t it = { cfg, cfg + cn };
     word_t w;
@@ -26,9 +26,10 @@ static int32_t sock_open(uint32_t slot, uint32_t pid, uint32_t perms, const char
         return MOY_DEV_ENOMEM;
     }
     while ((got = moy_dev_word(&it, &w)) > 0) {
-        char *text = moy_dev_is(w.k, w.kn, "url") ? url : moy_dev_is(w.k, w.kn, "secret") ? secret : NULL;
+        char *text = moy_dev_is(w.k, w.kn, "url") ? url : moy_dev_is(w.k, w.kn, "secret") ? secret
+                     : moy_dev_is(w.k, w.kn, "login") ? login : NULL;
         if (text != NULL) {
-            if (w.vn >= (text == url ? sizeof url : sizeof secret)) {
+            if (w.vn >= (text == url ? sizeof url : text == login ? sizeof login : sizeof secret)) {
                 return MOY_DEV_EBAD;
             }
             memcpy(text, w.v, w.vn);
@@ -39,7 +40,7 @@ static int32_t sock_open(uint32_t slot, uint32_t pid, uint32_t perms, const char
         }
     }
     return got < 0 ? MOY_DEV_EBAD
-           : errno_(moy_sock_open(pid, url, (uint32_t)first, (uint32_t)cap, secret, &s_h[slot]));
+           : errno_(moy_sock_open(pid, url, (uint32_t)first, (uint32_t)cap, secret, login, &s_h[slot]));
 }
 
 static void sock_close(uint32_t slot, uint32_t pid) {

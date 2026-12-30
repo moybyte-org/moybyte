@@ -153,7 +153,6 @@ typedef struct {
     int cam_x, cam_y;
     int cx0, cy0, cx1, cy1;
     int smooth;
-    int light;                  // `smooth`: a semibold font from its family's regular outline
 } moy_text_target_t;
 
 // Fill a rect into a target: camera-offset, clipped to the clip and the

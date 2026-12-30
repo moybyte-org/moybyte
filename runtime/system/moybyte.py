@@ -1173,45 +1173,44 @@ def ed25519_verify(pub, msg, sig):
 
 
 def lit():
-    """1 where the screen shows its full light, 0 where the idle ladder dimmed it, covered it or
+    """True where the screen shows its full light, False where the idle ladder dimmed it, covered it or
     put it out (runtime/shell/idle_ladder.py)."""
     try:
         import moy_loop
-    except ImportError:         # a console with no ladder
-        return 1
-    return 1 if moy_loop.idle_state() == 0 else 0
+    except ImportError:         # a console with no ladder: its light is always full
+        return True
+    return moy_loop.idle_state() == 0
 
 
 def idle():
-    """Seconds since anybody touched the console, a key or a pad counted; 0 while it plays music
-    in the background (`moybyte.media`)."""
-    import devices
-    if devices.MEDIA[0]:
-        return 0
+    """Seconds since anybody touched the console, a key or a pad counted; None on a console with no screen."""
     try:
         import moy_loop
     except ImportError:         # a console with no screen
-        return 0
+        return None
     return moy_loop.idle_secs()
 
 
 def front():
-    """Your program's run comes to the front, what was there put aside as it is. False where it
-    can't be: what is in front could not be picked up again, or your program has no run. From the
-    background it takes `front`, else the person is asked."""
+    """Your program's run comes to the front, what was there put aside as it is: True only where it
+    does. False where what is in front could not be picked up again, where your program has no run,
+    and from the background without `front`, where the person is asked, once over the same app."""
     from front import FRONT
     pid = _pid()
     if FRONT.on_screen is not None and FRONT.on_screen() == pid:
         return True
     if not FRONT.can_come(pid):
         return False
-    return FRONT.take(pid, "Wants to come to the front", lambda: FRONT.come(pid))
+    if not FRONT.may(pid):
+        FRONT.ask_to_come(pid)
+        return False
+    return FRONT.take(pid, "", lambda: FRONT.come(pid))
 
 
 def sign_in(name, address):
     """Asks the person to sign your app in to the Home Assistant at `address` ("http://192.168.1.5:8123"), on a
-    page of the console's own, under `name`: 1 where the page comes up, else 0 (your app isn't in front, the
-    person said no a moment ago). What became of it is `signed_in`'s. A Lua app's, under the `signin` permission."""
+    page of the console's own, under `name`: True where the page comes up, else False (your app isn't in front,
+    the person said no a moment ago), None on a console that signs nobody in. What became of it is `signed_in`'s. A Lua app's, under the `signin` permission."""
     import devices
     pid = devices.need("signin")
     import signin
@@ -1219,7 +1218,7 @@ def sign_in(name, address):
 
 
 def signed_in(name):
-    """How your app's sign-in `name` stands: 0 there is none your app may use, 1 it works (`secret` of a request
+    """How your app's sign-in `name` stands: 0 there is none your app may use (None on a console that signs nobody in), 1 it works (`secret` of a request
     or a socket), 2 it is being renewed, 3 Home Assistant ended it. While you ask, it is kept fresh."""
     import devices
     pid = devices.need("signin")
@@ -1229,8 +1228,8 @@ def signed_in(name):
 
 def pair_home():
     """Asks the person to add the console to their Home Assistant as the device your program offers
-    (`moybyte.house`), on a page of the console's own: 1 where it comes up, else 0 (your program isn't in front,
-    or offers nothing). A paired console's page says with whom, and can end it. What became of it is
+    (`moybyte.house`), on a page of the console's own: True where it comes up, else False (your program isn't in
+    front, or offers nothing), None on a console that can be none. A paired console's page says with whom, and can end it. What became of it is
     `moybyte.house.state()`'s."""
     import devices
     pid = devices.need("house")
@@ -1238,33 +1237,36 @@ def pair_home():
     return pair_home.ask(pid)
 
 
-def screen(on=-1, level=-1):
-    """The console's screen as the house has it: `on` 1 lights it, 0 puts it out until somebody touches the
-    console or something lights it again, `level` 1 to 100 is its brightness, -1 leaves either as it is. The
-    level now, 0 while the screen is out. Under the `house` permission."""
+def screen_light(on=None, level=None):
+    """The light of the console's screen: `on` True lights it, False puts it out until somebody touches the
+    console or something lights it again, `level` 1 to 100 is its brightness; one left out stays as it is. The
+    level now, 0 while the screen is out, None on a console whose screen has no light to set. Under the
+    `screen` permission."""
     import devices
     import settings_model
-    devices.need("house")
+    devices.need("screen")
+    if on not in (None, False, True):
+        raise ValueError("on is True or False")
+    if level is not None and (not isinstance(level, int) or not 1 <= level <= 100):
+        raise ValueError("a level is 1 to 100")
     ws = devices.console
     lad = getattr(ws, "idle_ladder", None)
     if lad is None:
-        return 0
+        return None
     v, lo, hi = settings_model.level(ws, "brightness")
     steps = hi - lo + 1
-    if level > 0:
-        settings_model.set_level(ws, "brightness", lo + max(0, min(steps, (int(level) * steps + 99) // 100) - 1))
+    if level is not None:
+        settings_model.set_level(ws, "brightness", lo + (level * steps + 99) // 100 - 1)
         v = settings_model.level(ws, "brightness")[0]
-    out = lad.out() if on < 0 else on == 0      # the ladder takes a wish at its next step
-    if on == 1:
-        lad.wake()
-    elif on == 0:
-        lad.sleep()
+    out = lad.out() if on is None else not on   # the ladder takes a wish at its next step
+    if on is not None:
+        (lad.wake if on else lad.sleep)()
     return 0 if out else (v - lo + 1) * 100 // steps
 
 
 def installed():
-    """The other apps and games installed here, as the home shows them: a line each, its id (`open_app`'s
-    and `cover`'s), `app` or `game` and its name, a tab between them; games a finger plays first.
+    """The other apps and games installed here, as the home shows them: a row each, its `id` (`open_app`'s
+    and `cover`'s), `kind`, "app" or "game", and `name`; games a finger plays first.
     Under the `installed` permission."""
     return _shelf("list")
 
@@ -1294,32 +1296,18 @@ def clock(local=False):
     return t + wallclock.offset(t) if wallclock.synced() else None
 
 
-def sun(sets=False):
+def sun():
     import wallclock
-    day = wallclock.sun()
-    return None if day is None else day[1 if sets else 0]
+    return wallclock.sun() if wallclock.placed() else None
 
 
-# The moving wallpaper whose code runs now (living_sprites.Sprites), or None.
+# `moybyte.picture`: the moving wallpaper's whose code runs now (living_sprites.Picture), or None.
 LIVING = [None]
 
 
-def _living(verb):
-    s = LIVING[0]
-    if s is None:
-        raise RuntimeError("moybyte.%s() works in a moving wallpaper, on the desk" % verb)
-    return s
-
-
-def depth(name=None):
-    _living("depth").depth(name)
-
-
-def hour():
-    return _living("hour").hour
-
-
 def __getattr__(name):
+    if name == "picture":
+        return LIVING[0]
     if not name.startswith("_"):
         try:
             import devices

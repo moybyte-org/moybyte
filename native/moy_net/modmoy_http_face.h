@@ -160,11 +160,12 @@ static mp_obj_t face_moy_http_sock_open(size_t n_args, const mp_obj_t *argv) {
     uint32_t first_n = (uint32_t)mp_obj_get_int(argv[2]);
     uint32_t cap = (uint32_t)mp_obj_get_int(argv[3]);
     const char *secret = mp_obj_str_get_str(argv[4]);
+    const char *login = mp_obj_str_get_str(argv[5]);
     uint32_t h = 0;
-    int rc_ = moy_sock_open(owner, url, first_n, cap, secret, &h);
+    int rc_ = moy_sock_open(owner, url, first_n, cap, secret, login, &h);
     return mp_obj_new_int(rc_ < 0 ? rc_ : (mp_int_t)h);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_sock_open_obj, 5, 5, face_moy_http_sock_open);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_sock_open_obj, 6, 6, face_moy_http_sock_open);
 
 static mp_obj_t face_moy_http_sock_send(mp_obj_t a0, mp_obj_t a1) {
     uint32_t h = (uint32_t)mp_obj_get_int(a0);
@@ -532,6 +533,11 @@ static mp_obj_t face_moy_http_house_pair(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_pair_obj, face_moy_http_house_pair);
 
+static mp_obj_t face_moy_http_house_takes(void) {
+    return mp_obj_new_int(moy_house_takes());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_takes_obj, face_moy_http_house_takes);
+
 static mp_obj_t face_moy_http_house_met(void) {
     const char *r_ = moy_house_met();
     return r_ ? mp_obj_new_str_from_cstr(r_) : mp_const_none;
@@ -562,6 +568,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_forget_obj, face_moy_http_h
     { MP_ROM_QSTR(MP_QSTR_house_read), MP_ROM_PTR(&face_moy_http_house_read_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_say), MP_ROM_PTR(&face_moy_http_house_say_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_pair), MP_ROM_PTR(&face_moy_http_house_pair_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_takes), MP_ROM_PTR(&face_moy_http_house_takes_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_met), MP_ROM_PTR(&face_moy_http_house_met_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_pairing), MP_ROM_PTR(&face_moy_http_house_pairing_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_pair_stop), MP_ROM_PTR(&face_moy_http_house_pair_stop_obj) }, \

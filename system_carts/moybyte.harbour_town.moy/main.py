@@ -101,8 +101,8 @@ def smoke(x, y, k):
 
 
 def _draw():
-    h = int(moybyte.hour() * 100)       # 1830 is half past six in the evening
-    moybyte.depth("sky")
+    h = int(moybyte.picture.hour() * 100)       # 1830 is half past six in the evening
+    moybyte.picture.depth("sky")
     paint(SUN, (9, 10, 15))
     if 480 < h < 900:
         spr(9, DAWN_X - 9, SEA + 8 - (h - 520) * 27 // 100, 0, 1, 0, 3, 3)
@@ -118,9 +118,9 @@ def _draw():
         n, w, tall = CLOUD_ART[k]
         spr(n, (x + t * fast // 100000) % (W + 80) - 70, 10 + (k * 37 % 50), 0, 1, 0, w, tall)
     paint(BOAT, (1, 2, 8, 6, 7, 5, 10))
-    moybyte.depth("sea")
+    moybyte.picture.depth("sea")
     spr(14, W + 10 - (t + 40000) % 260000 * 16 // 10000, SEA - 3, 0, 1, 0, 2, 2)
-    moybyte.depth("land")
+    moybyte.picture.depth("land")
     boat = (t + 6000) % 170000
     if boat < 24000:
         spr(48, slow(W + 4, BOAT_X, boat, 24000), BOAT_Y, 0, 1, 1, 3, 3)
@@ -131,7 +131,7 @@ def _draw():
     paint(TRAM, (1, 5, 2, 8, 14, 4, 9, 15, 13))
     paint(TRAM_LIGHT, (10, 7))
     tram()
-    moybyte.depth()
+    moybyte.picture.depth()
     paint(SMOKE, (13, 6, 7))
     for k in range(2):
         if k or 550 < h < 950 or h > 1640:

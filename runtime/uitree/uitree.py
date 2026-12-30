@@ -1572,7 +1572,7 @@ SCHEMA = {
     "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit",
                   image="image"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
-                  lines="lit", align="lit", scale="int", w="int", tag="lit", look="lit"),
+                  lines="lit", align="lit", scale="int", w="int", caps="lit", look="lit"),
     "rule": dict(_C),
     "note": dict(_C, icon="text", lines="texts"),
     "bubble": dict(_C, text="text", side="text", head="text", status="text", signal="int", tone="text",
@@ -1836,7 +1836,7 @@ def _page_name(f):
 
 def group(caption="", **p):
     """A column of rows under its caption: `look="card"` on a card, `"rules"`
-    ruled apart; `image=` a state naming a picture drawn under it;
+    ruled apart, `"open"` a split's cell on the page itself; `image=` a state naming a picture drawn under it;
     `size="large"` its rows and controls a finger's size from
     standing and its words a type role up; `pad=` its own margin; `align=`
     where a column shorter than its split's cell lies."""
@@ -1844,7 +1844,9 @@ def group(caption="", **p):
 
 
 def label(text, **p):
-    """A row of text: `face=` a type role, `size="fit"` shrinks it to
+    """A row of text: `face=` a type role (`"display"`, large figures,
+    with `scale=`), `caps=True` in capitals where the theme writes its
+    captions so, `look="chip"` in a ring, `size="fit"` shrinks it to
     its width, `size="text"` makes its cell in a placed row its text's
     width (and its icon's where it shows one), `wrap="word"` breaks it at word breaks (at most `lines=`
     lines, then an ellipsis), `wrap="char"` anywhere, a line where its glyphs fill its width, `align=`, `tone=`, `icon=` before it;

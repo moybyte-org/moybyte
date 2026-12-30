@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 116
+#define MOY_APP_WASM_N 117
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -437,6 +437,11 @@ static int32_t w_moybyte_idle(void *e) {
 static int32_t w_moybyte_front(void *e) {
     return run(e, HOP, MOY_T_MOYBYTE_FRONT, NULL, 0, NULL, 0);
 }
+static int32_t w_moybyte_sun(void *e, uint8_t *day, uint32_t day_cap) {
+    uint8_t q_day[4];
+    span_t f[1] = { NUM(q_day, day_cap) };
+    return run(e, HOP, MOY_T_MOYBYTE_SUN, f, 1, day, day_cap);
+}
 static int32_t w_moybyte_clock(void *e, int32_t local) {
     uint8_t q_local[4];
     span_t f[1] = { NUM(q_local, local) };
@@ -530,6 +535,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_status_remove", FN(w_moybyte_status_remove), "(i)i", NULL },
     { "moybyte_status_show", FN(w_moybyte_status_show), "(*~ii)i", NULL },
     { "moybyte_status_state", FN(w_moybyte_status_state), "(ii)i", NULL },
+    { "moybyte_sun", FN(w_moybyte_sun), "(*~)i", NULL },
     { "moybyte_x25519", FN(w_moybyte_x25519), "(*~*~*~)i", NULL },
     { "nav_open_app", FN(w_nav_open_app), "(*~)i", NULL },
     { "prefs_clear", FN(w_prefs_clear), "(*~)i", NULL },
@@ -597,15 +603,15 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_MOYBYTE_SERVICE_RUNNING, MOY_T_MOYBYTE_SERVICE_START, MOY_T_MOYBYTE_SERVICE_STOP,
     MOY_T_MOYBYTE_SHA256, MOY_T_MOYBYTE_SHARE, MOY_T_MOYBYTE_STATUS_PANEL,
     MOY_T_MOYBYTE_STATUS_REMOVE, MOY_T_MOYBYTE_STATUS_SHOW, MOY_T_MOYBYTE_STATUS_STATE,
-    MOY_T_MOYBYTE_X25519, MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR, MOY_T_PREFS_GET,
-    MOY_T_PREFS_SET, MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN, MOY_T_THEME_LIGHT,
-    MOY_T_THEME_NAME, MOY_T_THEME_NAMES, MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT,
-    MOY_T_THEME_TOKEN, MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS,
-    MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG, MOY_T_UITREE_BUILD, MOY_T_UITREE_BUILD_END,
-    MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR, MOY_T_UITREE_FIELD_ENUM,
-    MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL, MOY_T_UITREE_GET_INT,
-    MOY_T_UITREE_GET_TEXT, MOY_T_UITREE_LABELS, MOY_T_UITREE_MODEL, MOY_T_UITREE_NEXT,
-    MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION, MOY_T_UITREE_OPEN,
+    MOY_T_MOYBYTE_SUN, MOY_T_MOYBYTE_X25519, MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR,
+    MOY_T_PREFS_GET, MOY_T_PREFS_SET, MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN,
+    MOY_T_THEME_LIGHT, MOY_T_THEME_NAME, MOY_T_THEME_NAMES, MOY_T_THEME_SET,
+    MOY_T_THEME_SET_VARIANT, MOY_T_THEME_TOKEN, MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION,
+    MOY_T_UITREE_ACTION_CHARS, MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG, MOY_T_UITREE_BUILD,
+    MOY_T_UITREE_BUILD_END, MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR,
+    MOY_T_UITREE_FIELD_ENUM, MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL,
+    MOY_T_UITREE_GET_INT, MOY_T_UITREE_GET_TEXT, MOY_T_UITREE_LABELS, MOY_T_UITREE_MODEL,
+    MOY_T_UITREE_NEXT, MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION, MOY_T_UITREE_OPEN,
     MOY_T_UITREE_PICTURES_CHANGED, MOY_T_UITREE_PICTURES_DROP, MOY_T_UITREE_PICTURES_PUT,
     MOY_T_UITREE_PROP, MOY_T_UITREE_ROW_OF, MOY_T_UITREE_SET_ABSENT, MOY_T_UITREE_SET_INT,
     MOY_T_UITREE_SET_MODEL, MOY_T_UITREE_SET_TEXT, MOY_T_UITREE_STATE,

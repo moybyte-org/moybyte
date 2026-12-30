@@ -91,7 +91,7 @@ end
 -- Nothing lets it in, though there is somebody to tell of: the page says that nobody does.
 local function shut_out()
     local call = prefs.get("calls")
-    if type(call) ~= "table" or #call == 0 or let_in() ~= OUT or moybyte.secret_has("home") == 1 then return false end
+    if type(call) ~= "table" or #call == 0 or let_in() ~= OUT or moybyte.secret_has("home") then return false end
     moybyte.send(ME, "deaf")
     return true
 end
@@ -104,7 +104,7 @@ local function take()
     moybyte.after(1, function()
         if opening ~= this then return end
         local is = let_in()
-        if type(address) ~= "string" or #ids == 0 or is == OUT and moybyte.secret_has("home") ~= 1 then
+        if type(address) ~= "string" or #ids == 0 or is == OUT and not moybyte.secret_has("home") then
             if not housed then return moybyte.exit() end
             opening, idle = nil, true
             return

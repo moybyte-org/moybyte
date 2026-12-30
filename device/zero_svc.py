@@ -776,8 +776,10 @@ class Services:
             return unix_now() if not (args and args[0]) else None
         if name == "moybyte.sun":
             return None                 # no zone
-        if name in ("moybyte.lit", "moybyte.idle", "moybyte.front", "moybyte.sign_in", "moybyte.signed_in"):
-            return 0                    # no screen
+        if name in ("moybyte.lit", "moybyte.front"):
+            return False                # no screen
+        if name in ("moybyte.idle", "moybyte.sign_in", "moybyte.signed_in", "moybyte.pair_home", "moybyte.screen_light"):
+            return None
         if name == "moybyte.name":
             from zero_host import board_name
             return board_name()

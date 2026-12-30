@@ -14,8 +14,6 @@ function theme.light(...) end
 function theme.name(...) end
 --- theme.variant(): the row theme.variant
 function theme.variant(...) end
---- theme.home(): the row theme.home
-function theme.home(...) end
 --- set_theme(name: str, variant: str?): the row theme.set; needs appearance
 function set_theme(...) end
 --- themes(): the row theme.names; needs appearance
@@ -172,9 +170,9 @@ function moybyte.sign_in(...) end
 function moybyte.signed_in(...) end
 --- moybyte.pair_home(): the row moybyte.pair_home; needs house
 function moybyte.pair_home(...) end
---- moybyte.screen(on: int, level: int): the row moybyte.screen; needs house
-function moybyte.screen(...) end
---- moybyte.sun(sets: int): the row moybyte.sun
+--- moybyte.screen_light(on: int, level: int): the row moybyte.screen_light; needs screen
+function moybyte.screen_light(...) end
+--- moybyte.sun(): the row moybyte.sun
 function moybyte.sun(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
@@ -293,7 +291,7 @@ function moybyte.http.request(url, method, headers, body, cap, secret) end
 function moybyte.http.tls(...) end
 --- moybyte.socket: the device, nil where the board has none; needs http
 moybyte.socket = {}
-function moybyte.socket.open(url, first, cap, secret) end
+function moybyte.socket.open(url, first, cap, secret, login) end
 --- moybyte.media: the device, nil where the board has none; needs media or media:url
 moybyte.media = {}
 function moybyte.media.play(src) end

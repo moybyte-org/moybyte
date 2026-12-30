@@ -90,24 +90,6 @@ def test_what_is_no_size_pad_or_align_is_refused(tmp_path, bad):
         _rows(tmp_path, bad)
 
 
-def test_a_night_group_is_black_and_quiet_in_a_light_theme(tmp_path):
-    im = _drawn(tmp_path, '''ui.app("Fig", { icon = "calc" })
-ui.action("wake", "Wake", function() end)
-ui.page("p", function()
-  ui.split({ dir = "col", sizes = { "1*", "1*" }, gap = 1, pad = 1 }, function()
-    ui.group("", { look = "night", align = "center" }, function()
-      ui.label("7:42", { face = "display", scale = 6 })
-      ui.button("wake")
-    end)
-    ui.group("", function() ui.label("day") end)
-  end)
-end)
-''', 1)
-    seen = im.crop((8, 40, 632, 220)).getcolors(1 << 16)
-    assert max(seen)[1] == 0 and max(v for _n, v in seen) < 140          # black, nothing bright on it
-    assert im.getpixel((600, 400)) > 200
-
-
 def test_cells_of_splits_in_a_split_each_lie_by_their_own_height(tmp_path):
     cell = '''    ui.split({ dir = "row", sizes = { "1*" }, gap = 1, pad = 1 }, function()
       ui.group("", { align = "center" }, function() %s end)

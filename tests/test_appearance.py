@@ -1085,16 +1085,11 @@ def test_a_draft_is_its_persons_alone_and_in_their_backup(tmp_path):
 
 
 def test_no_built_in_theme_is_near_its_limits():
-    """What stands in the image grows with the looks: a theme's file, and
-    what an app is told of its home (`theme.home()`, one block of internal
-    memory on an S3 where there is room)."""
-    import json
+    """What stands in the image grows with the looks: a theme's file."""
     for name in THEME_NAMES:
         src = Path(ROOT, "native", "moy_ui", "themes", name + ".json").read_bytes()
         full = 100 * len(src) // _THEME_BYTES
         assert full <= 87, "%s fills %d%% of a theme.json" % (name, full)
-        home = 100 * len(ui_draw.theme_home_json(name) or "") // appearance._HOME_BYTES
-        assert home <= 95, "%s fills %d%% of theme.home()'s answer" % (name, home)
 
 
 def test_an_unreadable_pair_is_saved_and_noted(tmp_path):

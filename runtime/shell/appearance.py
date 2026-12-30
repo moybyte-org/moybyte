@@ -95,7 +95,7 @@ from chrome import (_default_icon_sheet, _err_text,
                     theme_known, THEME_NAMES,
                     THEME_VARIANTS, theme_modes, text_scale_floor, adopt_packages,
                     package, theme_names, forget_package, live_colors,
-                    backdrop as _backdrop, _rgb24)
+                    backdrop as _backdrop)
 from theme_custom import (Custom, CUSTOM, DROP, MANIFEST, PETME128,
                           PICTURE_FILE, derived_of, font_files, keys_of,
                           manifest, minified, name_ok, named, overlay,
@@ -149,7 +149,7 @@ def has_font(name):
 _THEME_BYTES = 24576    # style.json's theme.bytes: the largest theme.json
 _THEME_MAIN = "theme.json"
 _THEME_DRAFT = "theme.draft"    # beside it: a text left that the loader refuses
-_HOME_BYTES = 8192      # theme.home()'s room in an app: internal memory first on an S3
+
 _PICTURE_BYTES = 1048576  # a theme's picture: a 1024x600 moyimg, incompressible, fits
 # A sheet's caps (style.json's theme.sheet_rows): (width, sprite rows, icon
 # rows, sprite bytes, icon bytes).
@@ -1769,22 +1769,6 @@ class Appearance:
             ws.relayout()
         self._bars_moved = False
         self._apply_wallpaper()
-
-    # What a home's page draws by where the theme has no picture for it.
-    _HOME_ROLES = ("surface", "panel", "ink", "ink_dim", "accent", "hilite")
-
-    def home_json(self):
-        """What the live theme says of a home's page, as JSON: its own `home`
-        object (docs/theme_and_shell_2026-11.md §2), and under `colors` the
-        colours in force, `#rrggbb` by role."""
-        name, live = self.theme_name, self.live
-        src = name if name in THEME_NAMES else self._theme_src(name)
-        own = src and _ui_draw.theme_home_json(src)
-        rows = ['"%s":"#%06x"' % (k, _rgb24(live.tokens[k])) for k in self._HOME_ROLES]
-        rows = '"colors":{' + ",".join(rows) + "}"
-        if own and len(own.encode()) + len(rows) + 2 > _HOME_BYTES:
-            own = None                          # an app draws its plain one
-        return "{" + rows + ("," + own.strip()[1:] if own and own.strip()[1:].strip() != "}" else "}")
 
     def install_theme(self, src):
         """Install theme package `src` (a theme.json's bytes) as the one

@@ -12,7 +12,7 @@ except ImportError:  # the browser's VM: its page keeps no secret
 
 def call(app, verb, *args):
     """`secret_<verb>(*args)` for app id `app`: 1 for a secret kept or
-    forgotten, 1 or 0 for whether there is one, None where this console has
+    forgotten, True or False for whether there is one, None where this console has
     no vault. ValueError for a name, an address or a header it refuses,
     OSError(28) with no room."""
     if _N is None:
@@ -21,7 +21,7 @@ def call(app, verb, *args):
     if not all(isinstance(a, str) and "\0" not in a for a in args):
         raise ValueError("a secret's name, address and header are texts")
     if verb == "has":
-        return _N.vault_has(app, args[0])
+        return bool(_N.vault_has(app, args[0]))
     rc = _N.vault_set(app, *args)
     if rc == -22:
         raise ValueError("a name of a-z, 0-9, '_' and '-', an address such as "

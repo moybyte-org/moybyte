@@ -392,10 +392,6 @@ void moy_theme_derive(const int32_t src[2][MOY_THEME_ROLES], int accent, int tin
 int moy_theme_custom(const uint8_t *src, size_t n, int accent, int tint,
                      moy_theme_pkg_t scratch[2], uint8_t *out, size_t cap, size_t *len);
 
-// What theme.json `src` says of a home's page: its own `home` object as it
-// stands (§2), at `*v`; its length, 0 where it says nothing. Never inherited.
-size_t moy_theme_home_json(const uint8_t *src, size_t n, const uint8_t **v);
-
 // Accents, tints, the longest ramp, MOY_THEME_BYTES, presets: the bindings' table check.
 extern const int moy_theme_custom_dims[5];
 

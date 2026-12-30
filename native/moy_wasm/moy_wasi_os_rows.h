@@ -86,6 +86,7 @@
     X(status_remove, "(i)i") \
     X(status_show, "(*~ii)i") \
     X(status_state, "(ii)i") \
+    X(sun, "(*~)i") \
     X(x25519, "(*~*~*~)i") \
 
 // The rows served where they are called (how "here" or "seq"): C on the
@@ -543,6 +544,11 @@ static int32_t w_os_idle(wasm_exec_env_t e) {
 
 static int32_t w_os_front(wasm_exec_env_t e) {
     return os_call(e, "moybyte.front", NULL, 0);
+}
+
+static int32_t w_os_sun(wasm_exec_env_t e, uint8_t *day, uint32_t day_cap) {
+    const os_arg_t a[1] = { OS_CAP(day_cap) };
+    return os_role(e, MOY_T_MOYBYTE_SUN, OS_HOP, a, 1, day, day_cap);
 }
 
 static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {

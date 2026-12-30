@@ -279,12 +279,12 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 33
+API_LEVEL = 34
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
-# Level 33 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 33 sha256 263718ff0c4d625c02cbf98dd84a92dd6c4f58f3fe6306e6e17506521a714e61
+# Level 34 is unreleased, so a merge that moves a table pins it again in place.
+# API fingerprint: level 34 sha256 9eae162779396b8a11106bcda552da1da1d121c8c56132d035d6a1508dd3dca9
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -297,6 +297,7 @@ GONE = {
     "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
     "list": "a cart's files are list_files()",
     "moybyte.menuitem": "menuitem(index, label, fn)",
+    "moybyte.screen": "moybyte.screen_light(on, level), under the permission `screen`",
     "Image": "image(rows, mapping) builds a picture, image(name) loads one",
     "actors": _WORLD % "world.each(kind)", "add_actor": _WORLD % "spawn(kind, x, y)",
     "move_actor_to": _WORLD % "a.x = ... and a.y = ...",

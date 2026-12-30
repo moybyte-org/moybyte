@@ -584,7 +584,7 @@ MOYBYTE_WEAK int32_t moy_http_request(const char *url, const char *method, const
 
 // -- socket --------------------------------------------------------------------------
 
-MOYBYTE_WEAK int32_t moy_socket_open(const char *url, const char *first, int32_t cap, const char *secret) {
+MOYBYTE_WEAK int32_t moy_socket_open(const char *url, const char *first, int32_t cap, const char *secret, const char *login) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "url=");
     moybyte_word_s(&w, url, 0);
@@ -594,6 +594,8 @@ MOYBYTE_WEAK int32_t moy_socket_open(const char *url, const char *first, int32_t
     moybyte_word_i(&w, cap);
     moybyte_word(&w, " secret=");
     moybyte_word_s(&w, secret, 0);
+    moybyte_word(&w, " login=");
+    moybyte_word_s(&w, login, 0);
     int32_t h = moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("socket", w.s)) : MOY_DEV_BAD;
     h = moybyte_dev_sent(h, first, (uint32_t)__builtin_strlen(first));
     return h;

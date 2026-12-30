@@ -1059,7 +1059,6 @@ static void target(dr_t *d) {
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
     d->t.smooth = d->s->large;
-    d->t.light = 0;
 }
 
 // The canvas's rect: one fill, counted as its gate counts one.

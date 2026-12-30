@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 158
+#define MOY_OS_VERSION 159
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -873,6 +873,17 @@ static inline int32_t moy_front(void) {
     return (int32_t)r;
 }
 
+int32_t __moy_os_sun(void *day, size_t day_cap)
+    __attribute__((import_module("moybyte.os"), import_name("sun")));
+static inline int32_t moy_sun(void *day, size_t day_cap) {
+    int32_t r = __moy_os_sun(day, day_cap);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
 int32_t __moy_os_clock(int32_t local)
     __attribute__((import_module("moybyte.os"), import_name("clock")));
 static inline int32_t moy_clock(int32_t local) {
@@ -1028,6 +1039,7 @@ int32_t moy_installed(void *list, size_t list_cap);   // moybyte.installed
 int32_t moy_cover(const char *id, void *png, size_t png_cap);   // moybyte.cover
 int32_t moy_idle(void);   // moybyte.idle
 int32_t moy_front(void);   // moybyte.front
+int32_t moy_sun(void *day, size_t day_cap);   // moybyte.sun
 
 #endif // __wasm__
 

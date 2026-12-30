@@ -683,7 +683,8 @@ def test_home_comes_back_over_a_game_which_waits(hand):
 
 
 @pytest.mark.parametrize("phase", range(5))         # (Home asks whether to come back at every fifth beat)
-@pytest.mark.parametrize("why, over", [("IDLE = nil", "IDLE = 180000"), ("s.timing = true", "s.timing = false")])
+@pytest.mark.parametrize("why, over", [("IDLE = nil", "IDLE = 180000"), ("s.timing = true", "s.timing = false"),
+                                       ("moybyte.media.now = function() return {} end", "moybyte.media.now = function() end")])
 def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why, over, phase):
     """On a clock the test moves: a beat is a second behind a game, a quarter of one in front."""
     home = hand.ws.run.player

@@ -1850,10 +1850,10 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->btn = (uint16_t)i, N->nbtn |= LT_LINES;
         return add_prop(e, node, name, src, repr, PK_LIT, i);
     }
-    if (kind == UIT_LABEL && (!strcmp(name, "tag") || !strcmp(name, "look"))) {
-        if (name[0] == 'l' ? strcmp(src, "chip") && strcmp(src, "light") : strcmp(src, "True") && strcmp(src, "False"))
+    if (kind == UIT_LABEL && (!strcmp(name, "caps") || !strcmp(name, "look"))) {
+        if (name[0] == 'l' ? strcmp(src, "chip") : strcmp(src, "True") && strcmp(src, "False"))
             return uit_fail(e, UIT_E_KIND, UIT_MSG("label %s=%s", "%s %s"), name, src);
-        N->nbtn |= name[0] == 'l' ? (src[0] == 'c' ? LT_CHIP : LT_LIGHT) : src[0] == 'T' ? LT_TAG : 0;
+        N->nbtn |= name[0] == 'l' ? LT_CHIP : src[0] == 'T' ? LT_CAPS : 0;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
     if (kind == UIT_LABEL && !strcmp(name, "size")) {
@@ -2041,13 +2041,11 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_BUTTON) {
         // look="hero" (BT_HERO): the page's lead verb, half again a row's height, twice the pads, a
-        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens;
-        // look="trail" (BT_TRAIL): its icon after its label
-        if (strcmp(src, "hero") && strcmp(src, "menu") && strcmp(src, "trail"))
-            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\", \"menu\" or \"trail\"", "button look=%s"),
-                            src);
-        N->btn |= src[0] == 'h' ? BT_HERO : src[0] == 'm' ? BT_MENU : BT_TRAIL;
-        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : src[0] == 'm' ? 2 : 3);
+        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens
+        if (strcmp(src, "hero") && strcmp(src, "menu"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\" or \"menu\"", "button look=%s"), src);
+        N->btn |= src[0] == 'h' ? BT_HERO : BT_MENU;
+        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : 2);
     }
     if (!strcmp(name, "look") && kind == UIT_TABLE) {
         // look="peek" (TB_PEEK): its rows run flat to its view's edge, the row the edge cuts
@@ -2432,10 +2430,9 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_GROUP) {
         // "card": a captionless group drawn as a card (lit 1); "rules": its rows ruled apart (2);
-        // "night": a split's cell black in every theme, its words quiet (3); "slot": a split's
-        // cell with nothing in it now, a card's outline in dashes (4); "open": a split's cell on
-        // the page itself, ruled apart as a card is where the theme rules its cards (5)
-        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : !strcmp(src, "night") ? 3 : !strcmp(src, "slot") ? 4 : !strcmp(src, "open") ? 5 : 0);
+        // "open": a split's cell on the page itself, ruled apart as a card is where the theme rules
+        // its cards (3)
+        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : !strcmp(src, "open") ? 3 : 0);
         return add_prop(e, node, name, src, repr, PK_LIT, N->lit);
     }
     if (!strcmp(name, "look") && kind == UIT_FOOT) {
@@ -2632,14 +2629,14 @@ static void mark_tree(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
         mark_tree(e, g, m, cur, hint_only);
 }
 
-// Whether a split's cell `g` lies on more than the page's ground: a card's plate, a slot, the
-// night or a picture. A region there cannot be drawn again alone, over that ground: it, and what
+// Whether a split's cell `g` lies on more than the page's ground: a card's plate
+// or a picture. A region there cannot be drawn again alone, over that ground: it, and what
 // stands in it, carries no gen, and the page's counts what it reads.
 int uit_plated(const uit_t *e, int g)
 {
     if (e->nodes[g].kind != UIT_GROUP)
         return 0;
-    if (e->nodes[g].lit == 1 || e->nodes[g].lit == 3 || e->nodes[g].lit == 4)
+    if (e->nodes[g].lit == 1)
         return 1;
     for (int p = e->nodes[g].props; p != (int)UIT_NONE; p = e->props[p].next)
         if (!strcmp(uit_str(e, e->props[p].name), "image"))
@@ -2952,9 +2949,10 @@ int uit_build_end(uit_t *e)
             return uit_check_fail(e, "N01", UIT_MSG("ui.cells(%s) has colors= beside first= or count=", "%s"),
                                   uit_str(e, N->key));
         }
-        if (N->kind == UIT_CARDS && given(e, k, "most") && (given(e, k, "cols") || !(N->lit & CD_ICONS))) {
+        if (N->kind == UIT_CARDS && ((given(e, k, "most") && !(N->lit & CD_ICONS))
+                                     || (given(e, k, "cols") && given(e, k, "look")))) {
             e->err_node = (int16_t)k;
-            return uit_check_fail(e, "N01", UIT_MSG("ui.cards(%s): most= is for look=\"icons\", with no cols= beside it",
+            return uit_check_fail(e, "N01", UIT_MSG("ui.cards(%s): most= is for look=\"icons\", cols= for cards with no look=",
                                                     "%s"), uit_str(e, N->key));
         }
         if (N->kind == UIT_DIALOG) {    // labels=: one a button, or none

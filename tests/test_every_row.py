@@ -844,6 +844,10 @@ def outcome(row, tier, ans):
             return _none_of(WASI_ERRNO.get(-rc, {"errno%d" % -rc})), None
         if ans["out"] is not None:
             out = binascii.unhexlify(ans["out"])
+            if row["name"] == "moybyte.installed":      # a line each, there a row each
+                return None, [dict(zip(("id", "kind", "name"), ln.split("\t"))) for ln in out.decode().split("\n") if ln]
+            if row["name"] == "moybyte.sun":
+                return None, list(struct.unpack("<ii", out))
             return None, struct.unpack("<i", out)[0] if row.get("out_shape") == "int" else out
         if row.get("lua_enum") and rc < len(row["lua_enum"]):
             name = row["lua_enum"][rc]          # the index of the table's enum
@@ -893,7 +897,7 @@ def outcome(row, tier, ans):
 def _same_value(row, a, b):
     if row["name"] in VARIES:
         return type(a) is type(b) or (isinstance(a, bytes) and isinstance(b, bytes))
-    if a == b:
+    if a == b or _plain(a) == _plain(b):
         return True
     for x, y in ((a, b), (b, a)):
         if isinstance(y, bytes) and not isinstance(x, bytes):
@@ -995,21 +999,22 @@ STORIES = {
         (("moybyte.key_make", "../x"), "BAD"),
     )),
     "an app's secrets": (("python", "lua", "wasm", "wasi", "elf"), (), (
-        (("moybyte.secret_has", "ha"), 0),
+        (("moybyte.secret_has", "ha"), False),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: 1"), 1),
-        (("moybyte.secret_has", "ha"), 1),
+        (("moybyte.secret_has", "ha"), True),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1/x", "X-Key: 1"), "BAD"),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "Host: x"), "BAD"),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 505), 1),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 506), "BAD"),
         (("moybyte.secret_set", "ha", "", ""), 1),
-        (("moybyte.secret_has", "ha"), 0),
+        (("moybyte.secret_has", "ha"), False),
     )),
     "the screen's light": (("python", "lua", "wasm", "wasi", "elf"), (), (
-        (("moybyte.lit",), 1),
+        (("moybyte.lit",), True),
     )),
     "being left alone, and coming back": (("python", "lua", "wasm", "wasi", "elf"), ("front",), (
         (("moybyte.idle",), ANY),
+        (("moybyte.sun",), ANY),
         (("moybyte.front",), ANY),
     )),
     "what is installed": (("python", "lua", "wasm", "wasi", "elf"), ("installed",), (
@@ -1023,8 +1028,12 @@ STORIES = {
         (("moybyte.sign_in", "Home", "http://127.0.0.1:1"), "BAD"),
     )),
     "the console in the house": (("python", "lua"), ("house",), (
-        (("moybyte.pair_home",), 0),
-        (("moybyte.screen", -1, -1), ANY),
+        (("moybyte.pair_home",), False),
+    )),
+    "the screen's light, set": (("python", "lua"), ("screen",), (
+        (("moybyte.screen_light",), None),
+        (("moybyte.screen_light", None, 0), "BAD"),
+        (("moybyte.screen_light", None, 101), "BAD"),
     )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),
@@ -1178,6 +1187,8 @@ def test_a_story_reads_the_same_on_every_front(story, front, tmp_path, buses):
             good = a[0] is None and (want is ANY or a[1] > 0)
         else:
             good = agree(r, said[want.i] if isinstance(want, R) else _want(want), a)
+        if type(want) is bool and front in ("python", "lua"):
+            good = good and type(a[1]) is bool      # 0 is true in Lua
         if not good:
             differ.append("%d %s: %r, not %r" % (key, step[0], a, step[1]))
     assert not differ, "\n" + "\n".join(differ)
@@ -1350,9 +1361,9 @@ def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):
         a = outcome(r, "python", host[r["name"]])
         b = outcome(r, "python", board[r["name"]])
         if r["name"] == "moybyte.installed":        # the two stores hold other carts
-            a, b = [(x[0], x[1][:x[1].index(b"\n")]) for x in (a, b)]
-        if r["name"] == "moybyte.screen":           # the host's console has no light of its own
-            assert a == (None, 0) and 0 <= b[1] <= 100
+            a, b = [(x[0], x[1][:1]) for x in (a, b)]
+        if r["name"] == "moybyte.screen_light":           # the host's console has no light of its own
+            assert a == (None, None) and 0 <= b[1] <= 100
             continue
         if not agree(r, a, b):
             differ["board " + r["name"]] = "cpython %r, board %r" % (a, b)

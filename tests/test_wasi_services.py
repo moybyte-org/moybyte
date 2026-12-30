@@ -433,7 +433,7 @@ def test_a_wasi_service_opens_shares_and_picks_through_the_front(svc, perms, mon
         assert ws.carts_store.load_file("docs", "picked", ws.carts_root) == "# kept\n"
     else:
         assert _texts(since, pid)[-3:] == [
-            "nav.open_app -1 errno 2", "share 1 errno 0", "pick 1 errno 0"]   # WASI's ACCES
+            "nav.open_app -1 errno 2", "share 0 errno 0", "pick 0 errno 0"]   # WASI's ACCES
         assert "shared" not in docs and I.INTENTS.picking is None
         assert [(n.pid, n.summary) for n in notifications.NOTES.list
                 if n.then is not None] == [(pid, "Wants you to pick a file")]
