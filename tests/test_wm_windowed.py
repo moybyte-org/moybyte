@@ -2950,11 +2950,14 @@ def test_the_homes_kept_frame_goes_when_an_app_comes_in_front(tmp_path, monkeypa
     ws.open_settings()
     assert [c.live for c in held] == [stays, stays]
     home.prealloc_retained()
-    assert (home._lib_cache is not None) == stays       # nothing asks for them under an app
+    assert [c.live for c in held] == [stays, stays]     # nothing asks for them under an app
     ws.home.open_library()
     drv.frame(1 / 30)
     home.prealloc_retained()
-    assert home._lib_cache.live
+    assert (home._lib_cache, home._band_bg) == held     # the same canvases, new pixels
+    assert all(c.live for c in held)
+    held[0].cls(5)
+    assert bytes(held[0]._buf[-2:]) != b"\0\0"         # ...drawn into
     ws.home.open_desk()                     # the desk leads to the home: it finds them made
     for app in list(ws.wm.windows):
         ws.wm.close_window_kind(app)

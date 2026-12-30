@@ -88,6 +88,19 @@ from home_grid import PSEUDO_TILE_TYPES, CHANGES
 BACK_TIP = "Desk"    # the tooltip on the bar's chevron back to the desk
 
 
+def _remade(cv, cache, w, h):
+    """A kept layer of `w` x `h` for canvas `cv`: `cache` with new pixels
+    where it is that size, so a canvas and its sprite queue (some 5 KB of the
+    gc heap) are not made per visit, else a new one. Not `live` where the
+    ledger has no headroom for it."""
+    if cache is not None:
+        if cache.w == w and cache.h == h:
+            cache.remake(_mem.RETAINED)
+            return cache
+        cache.release()
+    return cv.new_cache(w, h, _mem.RETAINED)
+
+
 class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
     """The "launcher" content Layer (system domain): the home, console mode's root.
     draw composes the wallpaper backdrop -> the tab row and the cards (`grid`,
@@ -156,6 +169,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # shift). The key is what the capture was taken under -- the canvas,
         # the theme, the wallpaper and the band rect.
         self._band_bg = None          # a RETAINED cache sized to the band
+        self._band_first = True        # a live wallpaper's next paint makes it (`left`)
         self._band_key = None
         # The desk home's still-backdrop frames (`_try_still_frame`): the
         # keys its parts are named under in the band host's paints
@@ -313,8 +327,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if self._lib_unsupported:
             return
         cv = ws.sys_canvas
-        if getattr(cv, "RETAINED_FRAMES", 0) < 1 or not self._in_front():
-            return                       # (under an app each asking the ledger refuses makes a canvas for nothing)
+        if (getattr(cv, "RETAINED_FRAMES", 0) < 1 or not self._in_front()
+                or ws.wallpaper.held()):
+            return                       # (nor on a gesture's still frame: over a live wallpaper no frame is kept)
         g = self._grid_or_none()
         if g is not None and not g.moving and ws.screen == self.id:
             g.mint_faces()               # (only under the home: a face is the home's)
@@ -339,11 +354,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         board with PSRAM for both)."""
         if self._in_front() or getattr(self.ws.sys_canvas, "HOME_FRAME_STAYS", False):
             return
-        for name in ("_lib_cache", "_band_bg"):
-            cache = getattr(self, name)
-            setattr(self, name, None)
+        for cache in (self._lib_cache, self._band_bg):
             if cache is not None:
-                cache.release()
+                cache.release()          # (the canvas stays, and takes new pixels: `remake`)
+        self._band_first = True
 
     def _frame_cache(self, cv):
         """The retained frame's layer, a ledger cache (moy_mem.RETAINED),
@@ -351,13 +365,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         the ledger has no headroom for it, and the home paints live."""
         cache = self._lib_cache
         if cache is None or not cache.live or cache.w != cv.w or cache.h != cv.h:
-            if cache is not None:
-                cache.release()
-            cache = cv.new_cache(cv.w, cv.h, _mem.RETAINED)
-            self._lib_cache = cache if cache.live else None
+            self._lib_cache = cache = _remade(cv, cache, cv.w, cv.h)
             self._lib_key = None          # freshly made: no captured pixels
             self._lib_parts = None
-        return self._lib_cache
+        return cache if cache.live else None
 
     def _band_layer(self, cv):
         """The band backdrop's layer, a ledger cache (moy_mem.RETAINED) made
@@ -366,12 +377,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         bx, by, bw, bh = self.grid.band_rect()
         bg = self._band_bg
         if bg is None or not bg.live or bg.w != bw or bg.h != bh:
-            if bg is not None:
-                bg.release()
-            bg = cv.new_cache(bw, bh, _mem.RETAINED)
-            self._band_bg = bg = bg if bg.live else None
+            self._band_bg = bg = _remade(cv, bg, bw, bh)
             self._band_key = None
-        return bg
+        return bg if bg.live else None
 
     def caches_moved(self):
         """The ledger dropped a cache (moy_mem.epoch): a frame painted while
@@ -399,10 +407,19 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         on a canvas that retains nothing."""
         ws = self.ws
         self._band_key = None
-        if (self._lib_unsupported or ws.animating(dt)
-                or ws.wallpaper.restore_key(True) is not None):
+        if self._lib_unsupported or getattr(cv, "RETAINED_FRAMES", 0) < 1:
+            return
+        moving = ws.animating(dt)
+        if moving and not self._band_first:
+            return
+        if ws.wallpaper.restore_key(True) is not None:
             return                # (a wallpaper that restores needs no copy)
-        if getattr(cv, "RETAINED_FRAMES", 0) < 1:
+        self._band_first = False
+        if moving:                # (its first paint makes the layer, not a drag's frame)
+            try:
+                self._band_layer(cv)
+            except Exception:  # noqa: BLE001 -- the drag asks again
+                pass
             return
         key = self._band_key_of(cv)
         try:
