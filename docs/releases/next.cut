@@ -1,7 +1,7 @@
 # The next release's video (tools/video_cut.py says what a line means).
 
-title Moybyte: Moy Home and a first game
-about Moy Home puts the time, the weather, your lights and your music on a screen in the kitchen. In Editor Junior, kids make a game before they can read. The big consoles get wallpapers that move.
+title Moybyte: a kitchen screen, and a kid's first game
+about Moybyte is a small games console you can make games on. Moy Home puts the time, the weather, your lights and your music on a screen in the kitchen. In Editor Junior, kids who can't read yet can make a game. Big screens can have moving wallpapers. Try it in your browser: https://os.moybyte.com
 
 show moy-home     1.5-9       Moy Home
 show moy-home     12.5-17.5   Moy Home
