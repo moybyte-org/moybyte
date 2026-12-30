@@ -511,8 +511,8 @@ def binding():
     def save_wait(path=None):
         _lib().moy_save_wait(None if path is None else _path(path))
 
-    def save_busy(path):
-        return bool(_lib().moy_save_busy(_path(path)))
+    def save_busy(path=None):
+        return bool(_lib().moy_save_busy(None if path is None else _path(path)))
 
     def save_failed(path):
         return bool(_lib().moy_save_failed(_path(path)))

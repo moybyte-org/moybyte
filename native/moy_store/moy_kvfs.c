@@ -446,10 +446,18 @@ int moy_kvol_ahead(void) {
     uint32_t ready;
     lfs2_block_t b;
     moy_store_lock();
+    moy_store_refill(true);
     kvol_t *k = s_kv;
     if (s_took != 0u && k != NULL && k->ahead != NULL && k->err == 0 && !ahead_read(k)) {
         bool found = ahead_next(k, s_took, &b, &ready);
         if (!found && ready < s_took && ahead_scan(k)) {
+            found = ahead_next(k, s_took, &b, &ready);
+        }
+        // Fewer free than were taken: the next save would have the volume grow
+        // in its midst. Below a step alone, what the give-back leaves free: the
+        // next boot has nothing to give back for this.
+        if (!found && ready < s_took && ready < MOY_CODE_STEP && moy_code_room_idle(&k->lfs)
+            && ahead_scan(k)) {
             found = ahead_next(k, s_took, &b, &ready);
         }
         if (!found) {
@@ -461,6 +469,7 @@ int moy_kvol_ahead(void) {
             s_took = 0;                 // flash that does not erase: the next save asks again
         }
     }
+    moy_store_refill(false);
     moy_store_unlock();
     return rc;
 }

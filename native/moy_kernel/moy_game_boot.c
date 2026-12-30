@@ -148,12 +148,14 @@ static moy_buf_t s_buf;
 static moy_game_file_t s_file;
 static const char *s_bad = "its launch file: not read";
 
-// The stream of the packed file `b`, `size` bytes: a block kept for good, the
-// unpacker's own state behind it, or NULL.
+// The stream of the packed file `b`, `size` bytes, the unpacker's own state behind it, or NULL:
+// the game's for its whole start, the console's until `shown` has what it shows.
 static uint8_t *unpacked(const uint8_t *b, size_t n, size_t size) {
     size_t at = (size + 7u) & ~(size_t)7u;
-    uint8_t *raw = size ? moy_kalloc(at + sizeof(uzlib_uncomp_t), MOY_LIFE_BOARD, MOY_KMEM_PSRAM)
-                   : NULL;
+    const size_t all = at + sizeof(uzlib_uncomp_t);
+    uint8_t *raw = !size ? NULL
+                   : moy_l2_is_game() ? moy_kalloc(all, MOY_LIFE_BOARD, MOY_KMEM_PSRAM)
+                   : moy_kalloc(all, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     if (raw == NULL) {
         return NULL;
     }
@@ -164,7 +166,37 @@ static uint8_t *unpacked(const uint8_t *b, size_t n, size_t size) {
     d->source_limit = b + n;
     d->dest_start = d->dest = raw;
     d->dest_limit = raw + size;
-    return uzlib_uncompress(d) >= 0 && d->dest == raw + size ? raw : NULL;
+    if (uzlib_uncompress(d) >= 0 && d->dest == raw + size) {
+        return raw;
+    }
+    moy_kfree(raw);
+    return NULL;
+}
+
+// The console's start from a game's shows its name and cover once and lands where its resume
+// record says: these three parts alone, in the kernel's pool until the first picture stands
+// (`moy_game_screen`). The rest, most of it the touch pad's and the card's pictures, is the game's.
+static uint8_t *s_shown;
+
+static void shown(void) {
+    static const uint8_t part[] = { MOY_GF_ART, MOY_GF_TITLE, MOY_GF_RESUME };
+    size_t n = 0u, at = 0u;
+    for (uint32_t i = 0; i < sizeof part; i++) {
+        n += s_file.len[part[i]];
+    }
+    moy_game_file_t f;
+    memset(&f, 0, sizeof f);
+    s_shown = n ? moy_kpool_alloc(n) : NULL;
+    for (uint32_t i = 0; s_shown != NULL && i < sizeof part; i++) {
+        const uint32_t k = s_file.len[part[i]];
+        if (k != 0u && s_file.part[part[i]] != NULL) {
+            memcpy(s_shown + at, s_file.part[part[i]], k);
+            f.part[part[i]] = s_shown + at;
+            f.len[part[i]] = k;
+            at += k;
+        }
+    }
+    s_file = f;
 }
 
 // The file the record names, read and checked once: NULL, or what is wrong.
@@ -188,6 +220,12 @@ static const char *file_read(void) {
                     : moy_game_file_read(raw, n, b->file_crc, &s_file);
             if (s_bad == NULL && b->again > 0) {
                 moy_game_file_again(raw, &s_file);
+            }
+            if (!moy_l2_is_game()) {
+                if (s_bad == NULL) {
+                    shown();
+                }
+                moy_kfree(raw);
             }
         }
     }
@@ -248,6 +286,11 @@ bool moy_game_screen(uint16_t *fb) {
         q.art = a + 4;
     }
     (void)moy_scr_draw(&s, quiet_paint, &q);
+    if (s_shown != NULL) {
+        memset(&s_file, 0, sizeof s_file);
+        (void)moy_kpool_free(s_shown);
+        s_shown = NULL;
+    }
     return true;
 }
 

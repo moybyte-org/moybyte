@@ -186,12 +186,14 @@ int moy_store_vm_waits(void);
 void moy_store_saver(int on);
 int moy_store_is_saver(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
-// The ms since a task but the saver last read or wrote a store (moy_store_tick
-// says so by moy_store_used), 0 while one holds the lock or waits for it. The
-// lock taken is no use of a store: the desk's frames ask what RAM already holds.
+// The ms since a store was last read or written (moy_store_tick says so by
+// moy_store_used), 0 while another task holds the lock or waits for it. The
+// saver's own writes count, what it erases ahead does not (moy_store_refill,
+// with the lock held): that goes on for as long as the quiet lasts. The lock taken is no use of a store: the desk's frames ask what RAM already holds.
 // Not on a board without PSRAM, which has no saver.
 uint32_t moy_store_quiet_ms(void);
 void moy_store_used(void);
+void moy_store_refill(bool on);
 int moy_store_on_vm(void);
 typedef struct {
     uint32_t holds;

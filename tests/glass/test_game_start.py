@@ -140,6 +140,33 @@ def test_a_game_left_gives_the_console_back(board, shelf):
     assert size == 1 << 10, "the console's cache is its 256 KB again"
 
 
+# What the kernel holds in PSRAM since its start: its pool's high water, the blocks the pool
+# refused, and the blocks outside it less the caches it may drop.
+_HOLDS = ("(lambda k: (k.kpool()[3], k.kpool()[1], sum(r[1] - r[3] for r in k.kalloc_sites(2))))"
+          "(__import__('moy_kernel'))")
+
+
+def _holds(board):
+    board.drain(3.0)
+    pool, misses, rest = board.pyval(_HOLDS, strict=True)
+    print("KERNEL HOLDS pool high %d, refused %d, outside %d" % (pool, misses, rest))
+    return pool + rest, misses
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_console_a_game_returns_to_keeps_nothing_of_its_launch_file(board, shelf):
+    """Beside a start no game came before. A launch file holds the touch pad's and the pause
+    card's pictures, some hundred KB on any P4's glass, in the pool or, where that is too
+    small for it, outside."""
+    glass.reboot(board)
+    plain, refused = _holds(board)
+    got, said = started(board, "leave")
+    assert got[:4] == [3, 1, 0, ""], said
+    back, more = _holds(board)
+    assert more == refused, "the pool refused a block"
+    assert back - plain < 128 << 10, "the return keeps %d KB more" % ((back - plain) >> 10)
+
+
 @needs("console", "elf", "esp32p4")
 def test_what_the_pause_card_sets_holds_at_the_console(board, shelf):
     top = board.pyval("bool(ws.pad_top)", strict=True)
