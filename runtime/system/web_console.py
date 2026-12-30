@@ -93,7 +93,7 @@ class WebConsole:
         if self._hint is None:
             import ssh_service
             self._hint = ("Or type this console's password" if ssh_service.is_set(self.ws)
-                          else "Scan to pair: set a password (passwd) to type one instead")
+                          else "Scan to pair, or set a password with passwd.")
         return self._hint
 
     # -- the add-on (runtime/carts/web_addon.py) --------------------------------

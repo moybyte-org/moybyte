@@ -327,9 +327,9 @@ def test_the_page_says_where_a_service_too_big_for_its_board_runs():
     assert S.service_need({"moybyte": {}}) is None
     assert S.board_reason(m, (1024, 900)) is None
     assert S.board_reason(m, (128, 128)) == (
-        "Its service runs in the page on this board: it needs 160 KB and this board "
-        "gives its services 128 KB.")
-    assert S.board_reason(m, (1024, 100)).endswith("gives its services 1024 KB, 100 KB of it free.")
+        "It only works while this page is open. It needs 160 KB and this board has "
+        "128 KB for that.")
+    assert S.board_reason(m, (1024, 100)).endswith("has 1024 KB for that, 100 KB of it free.")
     assert S.board_reason(m, None) is None
 
 

@@ -258,8 +258,7 @@ def sound_page():
                   shown="!none && !empty && !clip && !touch")
         with ui.popover("ask_pop", at="200 60 400 0", w=400, close="close", shown="asking=ask"):
             ui.label("{ask_title}")
-            ui.label("Change all of them, or give this slot its own copy? Asked once a sound.",
-                     tone="dim", wrap="word", lines=2)
+            ui.label("Change it everywhere, or only here?", tone="dim", wrap="word", lines=2)
             with ui.row("ask_do", gap=8):
                 ui.button("ask_all", label="{all_word}", kind="primary")
                 ui.button("ask_one", label="Just this one")

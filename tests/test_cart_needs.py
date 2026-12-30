@@ -186,7 +186,7 @@ def test_the_words_live_in_one_place():
     assert moy_store_base.needs_why({"needs": {"touch": 1}}, None) == "Needs a touch screen"
     assert moy_store_base.needs_why({}, None) is None
     text, title = player_fit.needs_notice(c, 1)
-    assert title == "Needs a multi-touch screen." and "2 fingers" in text and "reads 1" in text
+    assert title == "Needs a multi-touch screen." and "2 fingers" in text and "feels only 1" in text
 
 
 def test_the_consoles_touches_are_its_panels_or_one_for_a_mouse():

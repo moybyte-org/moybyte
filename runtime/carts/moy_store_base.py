@@ -378,8 +378,8 @@ def needs_text(c, touches):
     n = needs_touch(c)
     if not touches:
         return "It is played on a touch screen, and this console has none."
-    return ("It is played with %d fingers on the screen at once, and this "
-            "console reads %d. It plays on a bigger touch screen." % (n, touches))
+    return ("You need %d fingers on the screen at once. This screen feels only %d."
+            % (n, touches))
 
 
 def least_screen(value):
