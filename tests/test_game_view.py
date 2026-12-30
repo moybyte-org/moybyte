@@ -354,3 +354,21 @@ def test_nothing_is_lit_under_the_pause_card_or_before_a_picture(lib):
     lib.press(1, 0)
     lib.light()
     assert glass(lib) == was
+
+
+def test_a_pad_that_comes_waits_for_the_picture_at_its_new_place(lib):
+    """The game stands elsewhere beside a pad: its buttons are not drawn into
+    the picture that still has it where it was."""
+    assert lib.up(0)
+    assert lib.frame(1, 1)
+    was = glass(lib)
+    lib.pad(1, 0)
+    lib.press(1, 0)
+    lib.light()
+    assert glass(lib) == was
+    assert lib.frame(1, 2)
+    now = glass(lib)[1]
+    assert now[0] == now[GW + 1] == 0x0111
+    lib.press(0, 0)
+    lib.light()
+    assert glass(lib)[1][0] == 0x0222, "and from then on at once"

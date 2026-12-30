@@ -117,6 +117,7 @@ void moy_view_pad(moy_view_t *v, bool on, bool top) {
                                                                          : MOY_GAME_BESIDE];
     v->ox = p->x, v->oy = p->y, v->s16 = p->s16;
     v->bw = v->w * v->s16 / 16, v->bh = v->h * v->s16 / 16;
+    v->moved = true;
     moy_screen_slot_glass(v->pid, v->s16);
 }
 
@@ -268,6 +269,7 @@ static bool flip(moy_view_t *v, bool ok) {
         return false;
     }
     v->last = v->back;
+    v->moved = false;
     do {
         v->back = (v->back + 1) % MOY_VIEW_BUFS;
     } while (v->back == v->held);
@@ -314,7 +316,7 @@ bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire) {
 }
 
 void moy_view_light(moy_view_t *v) {
-    if (!v->pad_on || v->shown == 0 || v->held >= 0) {
+    if (!v->pad_on || v->moved || v->held >= 0) {
         return;
     }
     uint16_t *fb = moy_dsi_kfbn(v->last);

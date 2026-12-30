@@ -51,6 +51,7 @@ typedef struct {
     const uint8_t *pads[2];             // the pad beside the game and on top (moy_tpad_pack's)
     uint32_t pad_n[2];
     bool pad_on, pad_top;
+    bool moved;                         // the shown buffer has the pad and the game as they stood before
     moy_ring_t ring;                    // the outlines on the last buffer drawn, parts 0 for none
     moy_card_t card;
     int back, last, held;               // buffers: drawn next, shown, kept (-1: none)
@@ -76,7 +77,8 @@ static inline bool moy_view_has_pad(const moy_view_t *v, bool top) {
 // The frame the game's slot gave (`rc`, its colours `wire`), shown with what
 // stands around and on it at the next refresh. False where the PPA did not take it.
 bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire);
-// The pad's change since then on the frame the panel shows, before the game's next.
+// The pad's change since then on the frame the panel shows, before the game's
+// next. Where the pad came or went, and the game moved for it, that frame waits.
 void moy_view_light(moy_view_t *v);
 // The last frame again: dimmed under the card `px` (moy_card_draw's), or as it was.
 bool moy_view_card(moy_view_t *v, uint16_t *px);
