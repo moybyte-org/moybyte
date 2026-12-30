@@ -101,7 +101,7 @@ function page(b, signin) {
     const make = new Function("mp", "fetch", "self", "store", "say", "boardFetch", `
         const reqPiece = 0, LIVE_DOWN_MS = 60000, liveWs = null;
         const liveAuthDone = () => {}, liveWait = async () => false;` + SECTION + `
-        return { signIn, sealed, pairPassword, claimPassword, takenAway,
+        return { signIn, sealed, probe, pairPassword, claimPassword, takenAway,
                  state: () => ({ auth, authOpen, signedIn, authNeed, authCable }),
                  set: (a) => { auth = Object.assign(auth, JSON.parse(JSON.stringify(a))); } };`);
     const w = make(mp, b.fetch, self, store, () => {}, boardFetch);
@@ -295,6 +295,33 @@ for (const st of [404, 405, 501]) {
     ok("another board's claim is never spent here", !a.ok && !b.count.claim, JSON.stringify(a));
     const s = await w.claimPassword("c1", "", "short", "x");
     ok("a password under 8 characters is refused before the board sees it", !s.ok && !b.count.claim);
+}
+
+{
+    // What the boot asks once: a board that held the request too long (its
+    // 503) or lost it is asked again; its 404 and a host that is no board
+    // are taken at their first word.
+    const probed = async (hello, answers) => {
+        let n = 0;
+        const b = board((op) => op === "hello" ? hello : SIGNED, () => {
+            const a = answers[Math.min(n++, answers.length - 1)];
+            if (!a) throw new TypeError("Failed to fetch");
+            return a;
+        });
+        const w = page(b, hello === HELLO ? KEY : null);
+        return { r: await w.probe("GET", "/official"), n };
+    };
+    const BUSY = { status: 503, body: { error: "busy" } }, NOT = { status: 404, body: "" };
+    const YES = { status: 200, body: "{}", type: "application/octet-stream" };
+    let g = await probed(HELLO, [BUSY, null, YES]);
+    ok("a probe the board was too busy for, and one it lost, are asked again",
+       g.n === 3 && g.r && g.r.status === 200, JSON.stringify(g));
+    g = await probed(HELLO, [NOT]);
+    ok("...a board without the route is asked once", g.n === 1 && g.r.status === 404, JSON.stringify(g));
+    g = await probed(HELLO, [BUSY]);
+    ok("...one that stays busy ends the asking", g.n === 4 && g.r.status === 503, JSON.stringify(g));
+    g = await probed({ status: 404, body: "" }, [null]);
+    ok("...and a host that is no board is asked once", g.n <= 1, JSON.stringify(g));
 }
 
 if (fail) { console.log(fail + " failed"); process.exit(1); }

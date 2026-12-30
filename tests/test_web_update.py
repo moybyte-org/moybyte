@@ -580,6 +580,6 @@ def test_the_page_seals_both_update_methods():
         encoding="utf-8")
     for fn in ("function updatePump()", "async function probeUpdate()"):
         body = worker.split(fn, 1)[1].split("\nfunction ", 1)[0]
-        assert 'sealed("GET", "/update")' in body or 'sealed("POST", "/update"' in body, fn
+        assert 'probe("GET", "/update")' in body or 'sealed("POST", "/update"' in body, fn
         assert not [l for l in body.splitlines() if "fetch(" in l and "update" in l], (
             "an /update fetch that is not sealed in " + fn)
