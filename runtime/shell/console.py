@@ -4035,9 +4035,9 @@ class Workstation:
             self.frame_state.dirty = True
         t = self.bar_layer.clock_text()
         if t is not self._clock_seen:
-            # the minute turned, with no input: the clocks on the glass show
-            # it, in a frame of their own where nothing else changed
-            # (`draw_stack`), and none where the glass shows none
+            # the minute turned, with no input: a frame draws the clocks on
+            # the glass, and nothing marked changes with it (no window of the
+            # desk); none where the glass shows none
             self._clock_seen = t
             day = self.bar_layer.today()
             if day is not self._day_seen:
@@ -4621,7 +4621,7 @@ class Workstation:
         # a full-screen tier (docs/history/scroll_and_text_2026-10.md §3.4), or alone
         # but for the FPS chip, which names where it drew (`overdrew`).
         _ring = self.wm.CONTENT_RING
-        _alone = _ring and _stack is self.wm.full_stack() and self.wm.content_alone()
+        _alone = _ring and self.wm.content_alone()
         _ui_draw.paint_frame(fs.frames_drawn, _alone, self,
                              not _alone and _ring and self.show_fps
                              and self.wm.content_alone(_SIG_FPS))

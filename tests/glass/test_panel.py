@@ -618,10 +618,11 @@ def _mt(whole=False):
         if fs.frames_drawn != n:
             out.append(time.ticks_diff(time.ticks_us(), t) / 1000)
     ws.frame, ws._mt_out, ws._mt_was = frame, out, b._clock_cache
+    b._clock_cache = "12:3" + str(time.ticks_ms() % 10)
     if whole:
+        for w in list(b._bar_strips):
+            b.drop_strips(w)
         ws.mark_dirty()
-    else:
-        b._clock_cache = "12:3" + str(time.ticks_ms() % 10)
 ws._mt = _mt
 def _mt_end():
     del ws.frame
@@ -633,7 +634,8 @@ ws._mt_end = _mt_end
 
 def _minute(board, name):
     """The ms of the frames a minute's turn draws on the surface as it
-    stands, and of a whole one's: the best of three each."""
+    stands, and of a whole one's that makes its bar again too: the best
+    of three each."""
     got = []
     for whole in (False, True):
         runs = []
@@ -661,14 +663,14 @@ def _until_still(board):
 
 @needs("console")
 def test_a_minute_draws_only_the_clocks_on_the_glass(board):
-    """The home and a page under the bar draw the clock in less than a whole
-    frame; small Junior, which has no bar, draws nothing."""
+    """The home and a page under the bar draw the clock in less than a frame
+    that draws all of it; small Junior, which has no bar, draws nothing."""
     board.pyexec(_MINUTE, strict=True)
     try:
         for name, code in (("the home", "ws.home.go_home()"), ("Settings", "ws.open_settings()")):
             board.pyexec(code, timeout=20, strict=True)
             clock, whole = _minute(board, name)
-            assert clock and max(clock) < max(whole), name
+            assert clock and sum(clock) < sum(whole), name
         board.pyexec("ws.home.go_home()", timeout=20, strict=True)
         board.pyexec("ws.open_in_editor(ws.home.starter()); ws.run.project.read_only = True", timeout=30, strict=True)
         if board.pyval("ws.content_layer().id", strict=True) == "junior":

@@ -182,7 +182,7 @@ _BOLT = ((1, -2), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1))
 _KEY_UNDO = 1 << 9          # drawn only by the Editor's zone ("menu")
 _KEY_CHIPS = 1 << 14
 # the fields drawn in a part of the bar: the zone, the pill, the chips
-_KEY_PARTS = (1 << 6) | (1 << 12) | _KEY_CHIPS
+_KEY_PARTS = (1 << 1) | (1 << 6) | (1 << 12) | _KEY_CHIPS
 
 
 # A look leaf no theme sets (moy_theme.h's MOY_THEME_NONE).
@@ -617,7 +617,6 @@ class BarLayer:
         # (runtime/editors/editor_desk.py): the pane takes no bar, and the tab's own
         # strip draw and bar tap are no-ops.
         self.held = False
-        self._clock_at = [None, -1]     # the strip drawn last, and the content it was drawn over (`clock_frame`)
         self._zone_held = [None, 0, 0]  # the row whose strip holds a press, its origin on the glass
         self.only = None                # the rect of the bar `_render_bar` repaints (None: all of it)
         self._app_zones = {}            # app id -> the row its page lends (`_app_zone`)
@@ -793,29 +792,6 @@ class BarLayer:
         if self.held:
             return
         self._draw_top_bar_cart(where)
-        if where != "pause":            # (the pause card's own, gone with it)
-            at = self._clock_at
-            at[0] = where
-            at[1] = self.ws.wm.content_gen
-
-    def strip_covered(self):
-        """The content drew over its strip: a minute's turn draws it whole
-        (`clock_frame`)."""
-        self._clock_at[1] = -1
-
-    def clock_frame(self):
-        """A frame whose one change is the clock's text (`_ClockLayer`): the
-        last frame's buffer copied into this one, and the content's strip,
-        which holds the clock, over it. False, having drawn nothing, where
-        the glass keeps no last frame to copy or no strip lies uncovered
-        over this content: the frame then draws whole."""
-        cv = self.ws.sys_canvas
-        at = self._clock_at
-        if (at[1] != self.ws.wm.content_gen or self.held or self._bar_canvas(at[0]) is not cv
-                or not hasattr(cv, "copy_last") or not cv.copy_last(0, 0, cv.w, cv.h)):
-            return False
-        self._draw_top_bar_cart(at[0])
-        return True
 
     # -- zone plumbing (Stage 4, #46 zoned bar) -------------------------------
     #
@@ -1251,11 +1227,13 @@ class BarLayer:
         an offscreen strip and blit_strip'd each frame (one flat copy a bar)
         instead of re-rendering ~9 16x16 sprites + a glyph + text every frame --
         ~6ms of wasted draw the #43 cache exists to avoid. When a field of the
-        key that the bar shows changes (app switch / clock tick / zone-content
-        change / theme edit / font-size change) that bar's strip is re-rendered
-        WHOLE, then reused; a bar without the clock never re-renders on its
-        tick. The strips are purely the DRAW; hit-testing goes through the
-        packed cells / zone_tap, so caching can't desync taps. `lay`, a rect
+        key that the bar shows changes (app switch / theme edit / font-size
+        change) that bar's strip is re-rendered WHOLE, or in the part that
+        shows the field where that is known (`_KEY_PARTS`: the clock, the
+        zone, the focus mark, the chips), then reused; a bar without the
+        clock never re-renders on its tick. The strips are purely the DRAW;
+        hit-testing goes through the packed cells / zone_tap, so caching
+        can't desync taps. `lay`, a rect
         on the canvas: that part of the bars alone laid, onto `also` too
         (`lay_chips`, which answers)."""
         game = self.zone_is_game(where)
@@ -1603,8 +1581,8 @@ class BarLayer:
 
     def _render_cart_part(self, cv, key, i, part, old):
         """Bar `i`'s strip drawn again where the fields `part` (a bit each,
-        `_KEY_PARTS`) show: its zone (field 6, its owner's generation) and
-        the focus pill's plate and ring where they were (`old`, the item
+        `_KEY_PARTS`) show: its clock (field 1), its zone (field 6, its
+        owner's generation) and the focus pill's plate and ring where they were (`old`, the item
         the keys were on at the last draw) and where they are (field 12),
         the bar's pixels under them put back (`_render_bar` inside the
         rect alone)."""
@@ -1619,10 +1597,12 @@ class BarLayer:
             z = self.lent_zone(where, packed)
             # (a bar with a title cell and no zone shows the field too: whole)
             rect = bar if z is None else (z[0] - 2 * fs, 0, z[2] + 4 * fs, bar[3])
-        if part & _KEY_CHIPS:
+        if part & (_KEY_CHIPS | 1 << 1):
             for c in packed[3]:
-                if c[0] == "chips":
+                if c[0] == "chips" and part & _KEY_CHIPS:
                     rect = _union(rect, self._chips_span(c[1], packed))
+                elif c[0] == "clock" and part & 1 << 1:
+                    rect = _union(rect, c[1])
         f = key[12]
         pill = self._pill(where, i, f) if f is not None and f[0] == i \
             and self._page_stop(where, f) is None else None

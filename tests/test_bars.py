@@ -197,13 +197,14 @@ def test_a_bar_without_the_clock_keeps_its_strip_on_the_tick(tmp_path):
     for _ in range(3):
         ws.mark_dirty()
         ws.frame(DT)
-    drawn = []
-    orig = ws.bar_layer._render_cart_bar
-    ws.bar_layer._render_cart_bar = lambda cv, key, i=0: (drawn.append(i), orig(cv, key, i))
+    drawn, whole = [], []
+    orig = ws.bar_layer._render_cart_part
+    ws.bar_layer._render_cart_part = lambda cv, key, i, *a: (drawn.append(i), orig(cv, key, i, *a))
+    ws.bar_layer._render_cart_bar = lambda *a: whole.append(a)
     clock[0] = "12:35"
     ws.mark_dirty()
     ws.frame(DT)
-    assert drawn == [0]                     # the top bar holds the clock; nothing else
+    assert drawn == [0] and not whole       # the top bar holds the clock; nothing else
 
 
 def test_every_bar_is_a_strip_the_rotated_compositor_presents(tmp_path):
