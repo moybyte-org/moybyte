@@ -39,6 +39,8 @@
 static struct {
     char app[APPS][MOY_EVQ_APP];
     uint32_t pid[APPS];                 // each app's stand-in, 0: none
+    char *part[APPS];                   // the pieces of a long message so far ('N')
+    size_t parts[APPS];
     int told;                           // "board" [1] said since the socket opened
     int budget;                         // the board's 'H' named its services' budget
     uint32_t kib, free_kib;             // ...the KiB it gives them, and free
@@ -56,11 +58,18 @@ static int served_now(const char *apps[APPS]) {
     return n;
 }
 
+static void drop_parts(int i) {
+    moy_kfree(W.part[i]);
+    W.part[i] = NULL;
+    W.parts[i] = 0;
+}
+
 static void end_standin(int i) {
     if (W.pid[i] != 0) {
         moy_evq_close(W.pid[i]);
         W.pid[i] = 0;
         W.app[i][0] = 0;
+        drop_parts(i);
     }
 }
 
@@ -149,7 +158,7 @@ void moy_svc_web_give(const uint8_t *p, size_t n) {
         moy_svc_prefs_give(p, n, apps, served_now(apps));
         return;
     }
-    if (n < 4 || p[1] != 'M') {
+    if (n < 4 || (p[1] != 'M' && p[1] != 'N')) {
         return;
     }
     size_t an = p[2];
@@ -162,10 +171,32 @@ void moy_svc_web_give(const uint8_t *p, size_t n) {
     }
     for (int i = 0; i < APPS; i++) {
         if (W.pid[i] != 0 && strlen(W.app[i]) == an && memcmp(W.app[i], p + 3, an) == 0) {
+            const char *args = (const char *)p + 4 + an + nn;
+            size_t argn = n - 4 - an - nn;
+            if (p[1] == 'N' || W.part[i] != NULL) {
+                char *all = moy_kalloc(W.parts[i] + argn, MOY_LIFE_BRIEF, MOY_KMEM_LIBC);
+                if (all == NULL) {
+                    W.dropped++;
+                    drop_parts(i);
+                    return;
+                }
+                if (W.part[i] != NULL) {
+                    memcpy(all, W.part[i], W.parts[i]);
+                }
+                memcpy(all + W.parts[i], args, argn);
+                argn += W.parts[i];
+                drop_parts(i);
+                W.part[i] = all;
+                W.parts[i] = argn;
+                args = all;
+            }
+            if (p[1] == 'N') {
+                return;
+            }
             uint32_t took = 0;
             W.down++;
-            moy_evq_send_text(W.pid[i], W.app[i], an, (const char *)p + 4 + an, nn,
-                              (const char *)p + 4 + an + nn, n - 4 - an - nn, &took);
+            moy_evq_send_text(W.pid[i], W.app[i], an, (const char *)p + 4 + an, nn, args, argn, &took);
+            drop_parts(i);
             return;
         }
     }

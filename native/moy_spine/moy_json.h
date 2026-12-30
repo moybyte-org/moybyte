@@ -146,4 +146,11 @@ size_t moy_json_canon_set(const char *obj, const char *obj_end, const char *key,
 // returns the length the whole needs.
 size_t moy_json_quote(const char *s, size_t n, char *out, size_t cap);
 
+// A string of bytes in a message (moy_evq.h): MOY_JSON_BYTES after the opening
+// quote, an escape no text holds, then each byte itself, but the control
+// characters, the quote and the backslash, escaped as in text.
+#define MOY_JSON_BYTES "\\udc00"
+#define MOY_JSON_BYTES_N 6u
+size_t moy_json_quote_bytes(const char *s, size_t n, char *out, size_t cap);
+
 #endif // MOY_JSON_H

@@ -27,6 +27,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
 import test_live_dev as D  # noqa: E402
+from runtime import moy_evq  # noqa: E402
+from runtime.moybyte import from_message  # noqa: E402
 import test_live_link as L  # noqa: E402
 import test_moy_tty as T  # noqa: E402
 
@@ -94,10 +96,10 @@ class Window:
         return rc, took.value
 
     def take(self):
-        ev, args = D._Ev(), ctypes.create_string_buffer(512)
+        ev, args = D._Ev(), ctypes.create_string_buffer(9000)
         self.lib.moy_evq_step(WIN)
-        while self.lib.moy_evq_take(WIN, ctypes.byref(ev), args, 512) == 0:
-            self.got.append((ev.app.decode(), ev.name.decode(), json.loads(args.value.decode())))
+        while self.lib.moy_evq_take(WIN, ctypes.byref(ev), args, 9000) == 0:
+            self.got.append((ev.app.decode(), ev.name.decode(), from_message(moy_evq.take_args(args.raw[:ev.n]))))
         return self.got
 
 
@@ -139,6 +141,21 @@ def test_a_window_s_message_reaches_its_service_and_the_answer_comes_back(board,
         assert time.monotonic() < end, live
         page.pump()
         time.sleep(0.05)
+
+
+def test_a_message_longer_than_a_frame_arrives_whole_as_its_bytes(board, page_so):
+    lib = L._page_lib(page_so, "b")
+    win = Window(lib)
+    page = L.Page(board, lib, True).open()
+    assert _until(page, win, lambda g: ("system", "board", [1]) in g), win.got
+    assert _until(page, win, lambda g: ("echo", "seen", [1]) in g), win.got
+    for _ in range(3):
+        win.got.clear()
+        win.send(b"big", [])
+        win.send(b"ping", ["after"])
+        assert _until(page, win, lambda g: ("echo", "pong", ["after"]) in g), win.got
+        assert win.got == [("echo", "pong", [bytes(0x80 + i % 128 for i in range(8000))]),
+                           ("echo", "pong", ["after"])]
 
 
 def test_a_dropped_socket_is_said_and_a_send_meanwhile_reaches_nobody(board, page_so):

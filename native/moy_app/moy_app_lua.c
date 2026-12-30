@@ -34,6 +34,7 @@
 #include "moy_app_lua_dev.h"
 #include "moy_crypto.h"
 #include "moy_app_lua_rows.h"
+#include "moy_codec.h"
 #include "moy_json.h"
 
 // The run this state's names serve, its files kind's name, the hop its calls
@@ -78,6 +79,7 @@ typedef struct {
     int idx;
     uint8_t *p;
     size_t n, cap;
+    int bytes;                  // json_put's: a string that is not UTF-8 goes as its bytes
 } buf_t;
 
 static void buf_init(lua_State *L, buf_t *b, size_t cap) {
@@ -86,6 +88,7 @@ static void buf_init(lua_State *L, buf_t *b, size_t cap) {
     b->idx = lua_gettop(L);
     b->n = 0;
     b->cap = cap;
+    b->bytes = 0;
 }
 
 // Room for `n` more bytes: the buffer moved to a userdata twice as large (or
@@ -253,9 +256,11 @@ static void push_err(lua_State *L, int rc) {
 static void json_put(lua_State *L, buf_t *b, int i, int depth);
 
 static void json_quote(buf_t *b, const char *s, size_t n) {
-    size_t need = moy_json_quote(s, n, NULL, 0);
+    size_t (*quote)(const char *, size_t, char *, size_t) =
+        b->bytes && !moy_utf8_valid(s, n) ? moy_json_quote_bytes : moy_json_quote;
+    size_t need = quote(s, n, NULL, 0);
     buf_reserve(b, need);
-    moy_json_quote(s, n, (char *)b->p + b->n, need);
+    quote(s, n, (char *)b->p + b->n, need);
     b->n += need;
 }
 
@@ -442,6 +447,10 @@ static void json_push(lua_State *L, const char *v, const char *end);
 
 static void json_push_string(lua_State *L, const char *s, const char *end) {
     luaL_Buffer lb;
+    if ((size_t)(end - s) >= MOY_JSON_BYTES_N + 2u
+        && memcmp(s + 1, MOY_JSON_BYTES, MOY_JSON_BYTES_N) == 0) {
+        s += MOY_JSON_BYTES_N;
+    }
     size_t n = moy_json_strlen(s, end);
     char *out = luaL_buffinitsize(L, &lb, n);
     luaL_pushresultsize(&lb, moy_json_str(s, end, out));
@@ -519,10 +528,11 @@ int moy_app_lua_json_push(lua_State *L, const char *text, size_t n) {
     return 1;
 }
 
-const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n) {
+const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n, int bytes) {
     idx = lua_absindex(L, idx);
     buf_t j;
     buf_init(L, &j, 128u);
+    j.bytes = bytes;
     json_put(L, &j, idx, 0);
     lua_pushlstring(L, (const char *)j.p, j.n);
     lua_remove(L, j.idx);

@@ -182,6 +182,9 @@
 //
 //   'M' an(1) app nn(1) name args   message `name` sent to app `app`, its
 //                             arguments a JSON array
+//   'N' as 'M'                a piece of one longer than a frame, more to come:
+//                             the 'M' after it ends it (down alone; up, a
+//                             message longer than a frame is dropped)
 //   'P' kn(1) key total(4) at(4) piece   a served app's prefs row `key`
 //                             (`<app>_...`), `total` bytes of JSON text of
 //                             which this piece starts at `at` (both little-

@@ -289,29 +289,41 @@ static int relay(int i) {
         moy_evq_ev_t ev;
         size_t at = 4 + an + MOY_EVQ_NAME;
         int rc = moy_evq_take(S.pid[i], &ev, (char *)o + at, cap - at);
-        if (rc == MOY_EVQ_RANGE) {
-            char *big = moy_kalloc(ev.n + 1, MOY_LIFE_BRIEF, MOY_KMEM_LIBC);
-            if (big == NULL || moy_evq_take(S.pid[i], &ev, big, ev.n + 1) != MOY_EVQ_OK) {
-                moy_kfree(big);
-                return 0;
+        char *big = NULL;
+        if (rc == MOY_EVQ_RANGE) {      // longer than a frame: in parts
+            big = moy_kalloc(ev.n + 1, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+            if (big == NULL) {
+                return 0;               // it waits in the queue
             }
-            moy_kfree(big);
-            S.dropped++;
-            continue;
+            rc = moy_evq_take(S.pid[i], &ev, big, ev.n + 1);
         }
         if (rc != MOY_EVQ_OK) {
+            moy_kfree(big);
             return 0;
         }
-        size_t nn = strlen(ev.name);
-        memmove(o + 4 + an + nn, o + at, ev.n);
-        o[0] = 'm';
-        o[1] = 'M';
-        o[2] = (uint8_t)an;
-        memcpy(o + 3, app, an);
-        o[3 + an] = (uint8_t)nn;
-        memcpy(o + 4 + an, ev.name, nn);
+        size_t nn = strlen(ev.name), head = 4 + an + nn;
+        if (big == NULL) {
+            memmove(o + head, o + at, ev.n);
+        }
         S.down++;
-        if (moy_live_say(4 + an + nn + ev.n) < 0) {
+        size_t sent = 0;
+        int ok;
+        do {
+            size_t k = ev.n - sent < cap - head ? ev.n - sent : cap - head;
+            if (big != NULL) {
+                memcpy(o + head, big + sent, k);
+            }
+            sent += k;
+            o[0] = 'm';                 // each time: a frame is sealed where it stands
+            o[1] = sent < ev.n ? 'N' : 'M';
+            o[2] = (uint8_t)an;
+            memcpy(o + 3, app, an);
+            o[3 + an] = (uint8_t)nn;
+            memcpy(o + 4 + an, ev.name, nn);
+            ok = moy_live_say(head + k);
+        } while (ok >= 0 && sent < ev.n);
+        moy_kfree(big);
+        if (ok < 0) {
             return -1;
         }
     }

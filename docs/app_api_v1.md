@@ -1863,6 +1863,24 @@ too (`"receives": ["pong"]` beside a `send` of `"ping"`). The tier does not matt
 hears a Python app's `send`, and the app hears the service's answer. A process that
 does not listen on a name does not take it.
 
+A string arrives as it was sent. Text is UTF-8 in every language. What is no
+text, a picture's or a sound's bytes, crosses as its bytes:
+
+- Python: `bytes` sent arrives as `bytes`, `str` as `str`.
+- Lua has one kind of string. To another Lua program it is the same string,
+  byte for byte. To Python it is a `str` where it is valid UTF-8, else `bytes`;
+  who sends data from Lua to Python takes both (a piece of a file may happen to
+  be text). A Python `bytes` or `str` reaches Lua as its bytes.
+- A compiled program reads it in the JSON: a string that begins with the escape
+  `\udc00`, which no text holds, is bytes, and those from 0x20 on but the quote
+  and the backslash stand as they are (`native/moy_spine/moy_json.h`,
+  `MOY_JSON_BYTES`).
+
+A message has no size of its own but what memory allows: send a file in pieces
+of a few KB, the next when the last was answered, so no frame is held up. To a
+page of the console in a browser a long one crosses in parts; from the page to
+the board one is at most 1,400 bytes of JSON, and a longer one is dropped.
+
 A queue pushes back (`moy_evq.h`, BACKPRESSURE): it holds `MOY_EVQ_SENDER`
 (16) unread messages of one sender at most, `MOY_EVQ_DEPTH` (64) in all, and
 past that `send` answers FULL (`moybyte.FULL`, `-2`) and queues nothing, so

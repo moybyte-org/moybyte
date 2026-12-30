@@ -34,7 +34,7 @@ enum { LOG_ERR = 3, LOG_WARNING = 4, LOG_INFO = 6 };
 #include "moy_app_lua.h"
 #else
 int moy_app_lua_json_push(lua_State *L, const char *text, size_t n);
-const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n);
+const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n, int bytes);
 #endif
 #pragma weak moy_app_lua_json_push
 #pragma weak moy_app_lua_json_dump
@@ -209,8 +209,9 @@ static int l_log(lua_State *L) {
     return 0;
 }
 
-// The values from `first` on as one JSON array, pushed.
-static void push_array(lua_State *L, int first, int last) {
+// The values from `first` on as one JSON array, pushed; `bytes`: a string that
+// is not UTF-8 as its bytes (a message's).
+static void push_array(lua_State *L, int first, int last, int bytes) {
     int n = last >= first ? last - first + 1 : 0;
     luaL_checkstack(L, 2 * n + 4, NULL);
     lua_pushliteral(L, "[");
@@ -218,7 +219,7 @@ static void push_array(lua_State *L, int first, int last) {
         if (i > first) {
             lua_pushliteral(L, ", ");
         }
-        moy_app_lua_json_dump(L, i, NULL);
+        moy_app_lua_json_dump(L, i, NULL, bytes);
     }
     lua_pushliteral(L, "]");
     lua_concat(L, n > 0 ? 2 * n + 1 : 2);
@@ -231,7 +232,7 @@ static int l_send(lua_State *L) {
     if (moy_app_lua_json_dump == NULL) {
         return luaL_error(L, "no messages in this build");
     }
-    push_array(L, 3, lua_gettop(L));
+    push_array(L, 3, lua_gettop(L), 1);
     size_t len;
     const char *text = lua_tolstring(L, -1, &len);
     uint32_t took = 0;
@@ -259,7 +260,7 @@ int moycore_mb_call(lua_State *L) {
     }
     const char *verb = lua_tostring(L, lua_upvalueindex(1));
     lua_pushstring(L, verb + sizeof "moybyte." - 1u);
-    push_array(L, 1, n);
+    push_array(L, 1, n, 0);
     lua_call(L, 2, 1);
     size_t len;
     const char *why = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &len) : NULL;

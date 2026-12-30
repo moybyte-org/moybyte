@@ -691,6 +691,25 @@ size_t moy_json_quote(const char *s, size_t n, char *out, size_t cap) {
     return k.n;
 }
 
+size_t moy_json_quote_bytes(const char *s, size_t n, char *out, size_t cap) {
+    moy_sb_t k = moy_sb_fixed(out, cap);
+    const char *end = s + n;
+    moy_sb_put(&k, "\"" MOY_JSON_BYTES, 1u + MOY_JSON_BYTES_N);
+    while (s < end) {
+        const char *q = s;
+        while (q < end && (unsigned char)*q >= 0x20u && *q != '"' && *q != '\\') {
+            q++;
+        }
+        moy_sb_put(&k, s, (size_t)(q - s));
+        s = q;
+        if (s < end) {
+            put_cp(&k, (unsigned char)*s++);
+        }
+    }
+    moy_sb_put(&k, "\"", 1);
+    return k.n;
+}
+
 // repr() of a double, as CPython writes it: the shortest digits that read back
 // the same, positional for exponents -4 to 15 (with ".0" when whole), else
 // d[.ddd]e[+-]XX.

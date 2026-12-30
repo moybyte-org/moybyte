@@ -52,14 +52,13 @@
 #include "moy_evq.h"
 #include "moy_screen_slot.h"
 #include "moy_items.h"
+#include "moy_json.h"
 #include "moy_notes.h"
 #include "moy_status.h"
 #include "moy_super.h"
 #include "moy_vmq.h"
 
 #include "modmoy_evq_face.h"
-
-#define ARGS_MAX 4096
 
 static mp_obj_t ev_open(size_t n, const mp_obj_t *a) {
     const char *recv = n > 2 && a[2] != mp_const_none ? mp_obj_str_get_str(a[2]) : NULL;
@@ -86,13 +85,47 @@ static mp_obj_t ev_send(size_t n, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ev_send_obj, 4, 4, ev_send);
 
+// Whether arguments `s` hold a string of bytes (moy_json.h, MOY_JSON_BYTES):
+// they are then no str, and are answered as bytes.
+static bool holds_bytes(const char *s, size_t n) {
+    static const char MARK[] = "\"\\udc00";
+    const char *end = s + n;
+    while ((s = memchr(s, '"', (size_t)(end - s))) != NULL) {
+        if ((size_t)(end - s) >= sizeof MARK - 1u && memcmp(s, MARK, sizeof MARK - 1u) == 0) {
+            return true;
+        }
+        s++;
+    }
+    return false;
+}
+
+// blob(text, at) -> (bytes, end): the string of bytes whose quote is at `at`
+// of a message's arguments, and where it ends.
+static mp_obj_t ev_blob(mp_obj_t text, mp_obj_t at_in) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(text, &b, MP_BUFFER_READ);
+    size_t at = (size_t)mp_obj_get_int(at_in);
+    const char *s = (const char *)b.buf + at, *end = (const char *)b.buf + b.len;
+    const char *past = at < b.len && *s == '"' ? moy_json_value(s, end, 0u) : NULL;
+    if (past == NULL || (size_t)(past - s) < MOY_JSON_BYTES_N + 2u) {
+        mp_raise_ValueError(NULL);
+    }
+    s += MOY_JSON_BYTES_N;
+    vstr_t v;
+    vstr_init_len(&v, moy_json_strlen(s, past));
+    moy_json_str(s, past, v.buf);
+    mp_obj_t t[2] = { mp_obj_new_bytes_from_vstr(&v), mp_obj_new_int_from_uint((mp_uint_t)(past - (const char *)b.buf)) };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ev_blob_obj, ev_blob);
+
 static mp_obj_t ev_take(mp_obj_t pid_in) {
     uint32_t pid = mp_obj_get_int(pid_in);
     moy_evq_ev_t ev;
     char small[256];
     int rc = moy_evq_take(pid, &ev, small, sizeof small);
     char *buf = small;
-    if (rc == MOY_EVQ_RANGE && ev.n < ARGS_MAX) {
+    if (rc == MOY_EVQ_RANGE) {
         buf = m_new(char, ev.n + 1u);
         rc = moy_evq_take(pid, &ev, buf, ev.n + 1u);
     }
@@ -104,7 +137,8 @@ static mp_obj_t ev_take(mp_obj_t pid_in) {
     }
     mp_obj_t t[4] = {
         mp_obj_new_int_from_uint(ev.from), mp_obj_new_str(ev.app, strlen(ev.app)),
-        mp_obj_new_str(ev.name, strlen(ev.name)), mp_obj_new_str(buf, ev.n),
+        mp_obj_new_str(ev.name, strlen(ev.name)),
+        holds_bytes(buf, ev.n) ? mp_obj_new_bytes((const byte *)buf, ev.n) : mp_obj_new_str(buf, ev.n),
     };
     if (buf != small) {
         m_del(char, buf, ev.n + 1u);
@@ -269,6 +303,7 @@ static const mp_rom_map_elem_t ev_globals_table[] = {
     MOY_FACE_MOY_EVQ_ROWS
     { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&ev_send_obj) },
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&ev_take_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blob), MP_ROM_PTR(&ev_blob_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_frame), MP_ROM_PTR(&ev_screen_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_pixels), MP_ROM_PTR(&ev_screen_pixels_obj) },
     { MP_ROM_QSTR(MP_QSTR_charge), MP_ROM_PTR(&ev_charge_obj) },

@@ -62,7 +62,7 @@ enum { LOG_ERR = 3, LOG_WARNING = 4, LOG_INFO = 6 };
 #include "moy_app_lua.h"
 #else
 int moy_app_lua_json_push(lua_State *L, const char *text, size_t n);
-const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n);
+const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n, int bytes);
 int moy_app_lua_call_here(lua_State *L, const char *verb);
 #endif
 #pragma weak moy_app_lua_call_here
@@ -493,7 +493,7 @@ static const char *args_json(lua_State *L, int first, size_t *len) {
         if (i > first) {
             lua_pushliteral(L, ", ");
         }
-        moy_app_lua_json_dump(L, i, NULL);
+        moy_app_lua_json_dump(L, i, NULL, 0);
     }
     lua_pushliteral(L, "]");
     lua_concat(L, n > 0 ? 2 * n + 1 : 2);

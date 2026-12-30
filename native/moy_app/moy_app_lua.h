@@ -89,9 +89,10 @@ int moy_app_lua_open_crypto(lua_State *L);
 // the one JSON value `text` holds (n bytes) pushed as prefs.get decodes it,
 // 1, or 0 with nothing pushed where it holds none; and the value at `idx` as
 // prefs.set encodes it, pushed as a string whose bytes are answered (raising
-// on a value that is not JSON).
+// on a value that is not JSON), a string that is not UTF-8 as its bytes
+// (moy_json_quote_bytes) where `bytes`, as a message carries it.
 int moy_app_lua_json_push(lua_State *L, const char *text, size_t n);
-const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n);
+const char *moy_app_lua_json_dump(lua_State *L, int idx, size_t *n, int bytes);
 
 // Console call `verb` ("moybyte.notify") with the arguments on the stack, asked of C as the
 // state's run (moy_app_lua_rows.h's MOY_APP_LUA_HERE): 1 with its answer

@@ -198,6 +198,73 @@ def _pid():
     return _L.current() if _L is not None else SHELL
 
 
+# Bytes in a message's JSON (moy_json.h, MOY_JSON_BYTES): a string that begins
+# with an escape no text holds, then the bytes themselves.
+_BYTES = "\\udc00"
+
+
+def _has_bytes(v):
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return True
+    if isinstance(v, dict):
+        v = v.values()
+    elif not isinstance(v, (list, tuple)):
+        return False
+    for x in v:
+        if _has_bytes(x):
+            return True
+    return False
+
+
+def _put(v):
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        v = bytes(v).replace(b"\\", b"\\\\").replace(b'"', b'\\"')
+        for c in range(32):
+            v = v.replace(bytes((c,)), b"\\u%04x" % c)
+        return b'"' + _BYTES.encode() + v + b'"'
+    if isinstance(v, (list, tuple)):
+        return b"[" + b", ".join([_put(x) for x in v]) + b"]"
+    if isinstance(v, dict):
+        return b"{" + b", ".join([_json.dumps(str(k)).encode() + b": " + _put(x) for k, x in v.items()]) + b"}"
+    return _json.dumps(v).encode()
+
+
+def to_message(args):
+    """`args` as a message carries them: JSON, a `bytes` in it as its bytes."""
+    args = list(args)
+    return _put(args) if _has_bytes(args) else _json.dumps(args)
+
+
+def from_message(text):
+    """What `to_message` was given, `text` a str, or bytes where the queue
+    found bytes in it (`_E.take`): each string of those is taken out first,
+    for no str holds it, and its number read in its place."""
+    if isinstance(text, str):
+        return _json.loads(text)
+    mark = b'"' + _BYTES.encode()
+    parts, blobs, at = [], [], 0
+    i = text.find(mark)
+    while i >= 0:
+        blob, end = _E.blob(text, i)
+        parts.append(text[at:i])
+        parts.append(mark + b'%d"' % len(blobs))
+        blobs.append(blob)
+        at = end
+        i = text.find(mark, at)
+    parts.append(text[at:])
+    return _own(_json.loads(b"".join(parts)), blobs)
+
+
+def _own(v, blobs):
+    if isinstance(v, str):
+        return blobs[int(v[1:])] if v[:1] == "\udc00" else v
+    if isinstance(v, list):
+        return [_own(x, blobs) for x in v]
+    if isinstance(v, dict):
+        return dict([(k, _own(x, blobs)) for k, x in v.items()])
+    return v
+
+
 class Wakes:
     """What every process asked to be woken by, and each process's events()
     reader."""
@@ -340,7 +407,7 @@ class Wakes:
         told)."""
         if frm > SHELL:
             self.queue(frm)
-        ok = _E.post(pid, frm, name, _json.dumps(list(args))) == _E.OK
+        ok = _E.post(pid, frm, name, to_message(args)) == _E.OK
         if ok:
             self.queued = 1
         return ok
@@ -351,7 +418,7 @@ class Wakes:
         took it, or FULL (BACKPRESSURE)."""
         if frm > SHELL:
             self.queue(frm)
-        took = _E.send(frm, app, name, _json.dumps(list(args)))[0]
+        took = _E.send(frm, app, name, to_message(args))[0]
         if took > 0:
             self.queued = 1
         return took if took == FULL else max(0, took)
@@ -359,7 +426,7 @@ class Wakes:
     def route(self, name, args):
         """An OS event: message `name` with `args` from the system to every
         process that listens on it, whatever its tier. How many took it."""
-        took = _E.route(name, _json.dumps(list(args)))
+        took = _E.route(name, to_message(args))
         if took:
             self.queued = 1
         return took

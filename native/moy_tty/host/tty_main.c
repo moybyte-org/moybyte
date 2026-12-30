@@ -33,7 +33,8 @@
 // MOY_TTY_SVC, in a build with the apps' messages (moy_live_svc.c), runs the
 // FIXTURE SERVICE of that app id on a thread, served to the live socket's
 // page: it answers each "ping" with a "pong" of the same arguments, and the
-// OS message "page" with a "seen" of its arguments.
+// OS message "page" with a "seen" of its arguments; a "big" with a "pong"
+// of 8,000 bytes, longer than a frame.
 // MOY_TTY_PINS names the board's pins (moy_net_host.c's stand-in, the
 // /gpio allowlist), comma-separated; `pin N V` sets pin N's level from
 // outside, as a wire would; `level N` prints `LEVEL N <level> <mode>`.
@@ -71,6 +72,7 @@ static void *fixture_service(void *arg) {
     moy_evq_open(pid, app, NULL, 0);
     moy_evq_listen(pid, "ping", true);
     moy_evq_listen(pid, "page", true);
+    moy_evq_listen(pid, "big", true);
     moy_live_svc_serve(app, 1);
     for (;;) {
         moy_evq_wait(pid, 200);
@@ -78,6 +80,16 @@ static void *fixture_service(void *arg) {
         moy_evq_ev_t ev;
         char args[512];
         while (moy_evq_take(pid, &ev, args, sizeof args) == MOY_EVQ_OK) {
+            if (strcmp(ev.name, "big") == 0) {
+                static char all[8000 + 12];
+                size_t n = (size_t)sprintf(all, "[\"\\udc00");
+                for (int i = 0; i < 8000; i++) {
+                    all[n++] = (char)(0x80 + i % 128);
+                }
+                n += (size_t)sprintf(all + n, "\"]");
+                moy_evq_send(pid, app, "pong", all, n, NULL, NULL);
+                continue;
+            }
             const char *say = strcmp(ev.name, "ping") == 0 ? "pong" : "seen";
             moy_evq_send_text(pid, app, strlen(app), say, strlen(say), args, ev.n, NULL);
         }

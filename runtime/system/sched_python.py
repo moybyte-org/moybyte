@@ -46,11 +46,6 @@ from sched_proc import (SHELL, SERVICE, APP, SUSPENDED, STOPPING, EXITED, EXIT_O
                         EXIT_CRASHED, _WRAP, Proc, allocated)
 
 try:
-    import json as _json
-except ImportError:  # pragma: no cover - every VM has it
-    _json = None
-
-try:
     import moy_log as _L
 except ImportError:  # pragma: no cover - an image without the kernel
     _L = None
@@ -119,7 +114,7 @@ class PythonProcs:
                 continue
             app, name = ev[1], ev[2]
             try:
-                args = _json.loads(ev[3])
+                args = _moybyte.from_message(ev[3])
             except ValueError:
                 continue
             w.handlers(pid, name, fns)

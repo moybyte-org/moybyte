@@ -7,6 +7,7 @@ here are the hand ones; the rest are runtime/host/moy_evq_face.py's,
 generated."""
 
 import ctypes
+import json
 import os
 
 import face_ctypes
@@ -96,7 +97,18 @@ def take(pid):
         rc = _lib().moy_evq_take(pid, ctypes.byref(ev), buf, len(buf))
     if rc != OK:
         return None
-    return (ev.from_, ev.app.decode(), ev.name.decode(), buf.raw[:ev.n].decode())
+    return (ev.from_, ev.app.decode(), ev.name.decode(), take_args(buf.raw[:ev.n]))
+
+
+def blob(text, at):
+    """The string of bytes whose quote is at `at` of arguments `text`, and where it ends."""
+    s, end = json.decoder.scanstring(text.decode("latin-1"), at + 1)
+    return s[1:].encode("latin-1"), end
+
+
+def take_args(b):
+    """A message's arguments: a str, or bytes where a string of bytes is in them."""
+    return b if b'"\\udc00' in b else b.decode()
 
 
 def screen_frame(pid, held, pressed, ms, max_ms, words=None):
