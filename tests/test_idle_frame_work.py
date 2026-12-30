@@ -12,7 +12,9 @@ import sys
 
 import pytest
 
+import wallclock
 from runtime import bar_layer, console_input, input_policy, layers, screens
+from test_wallclock import _at, _kernel
 from ws_helpers import build_desktop_ws, build_ws, make_drv, no_unlock_banner, open_calc, quiesce
 
 _DT = 1 / 30
@@ -60,6 +62,17 @@ def _idle(ws, drv):
             if fs.frames_drawn == n:
                 return n
     raise AssertionError("the console never went idle")
+
+
+def _at_rest(ws, drv):
+    """Idle, and the home's covers warm: reading and decoding them is an idle
+    frame's work too, a slice of time each, so a loaded machine is longer at
+    it. The count the console has drawn."""
+    for _ in range(5000):
+        if not ws.covers._seen:
+            return _idle(ws, drv)
+        drv.frame(_DT)
+    raise AssertionError("the covers never got warm")
 
 
 def _handheld(tmp_path):
@@ -141,27 +154,32 @@ def _calls(drv, n):
     return out
 
 
-# The most console calls an idle frame makes, the median of 60. Each costs a
-# CoreS3 some 20 us of every turn of its loop. What would raise one belongs on
-# an input or a change, or in place of another look.
-CALLS = {"handheld": 180, "handheld-calc": 150, "desk": 170, "desk-calc": 200}
+# The console calls of an idle frame at rest: every one makes these, one in some
+# twelve the heap's look (`_heap_idle`) besides. Each costs a CoreS3 some 20 us
+# of every turn of its loop. What would raise one belongs on an input or a
+# change, or in place of another look.
+CALLS = {"handheld": 173, "handheld-calc": 141, "desk": 163, "desk-calc": 194}
 
 
 @pytest.mark.parametrize("name,make", [("handheld", _handheld), ("handheld-calc", _handheld_calc),
                                        ("desk", _desk), ("desk-calc", _desk_calc)])
-def test_an_idle_frame_asks_each_thing_once_and_no_more_than_it_did(tmp_path, name, make):
+def test_an_idle_frame_asks_each_thing_once_and_no_more_than_it_did(tmp_path, monkeypatch, name, make):
+    _kernel(1)
+    noon = _at(2026, 12, 30, 12, 0)
+    monkeypatch.setattr(wallclock, "_now", lambda: noon)
     ws = make(tmp_path)
     no_unlock_banner(ws)
     quiesce(ws)
     drv = make_drv(ws)
-    drawn = _idle(ws, drv)
+    drawn = _at_rest(ws, drv)
     frames = _calls(drv, 60)
     assert ws.frame_state.frames_drawn == drawn, "the frames were idle"
     for once in (input_policy.InputPolicy.sync, bar_layer.BarLayer.status_stamp):
         assert {f.get(once.__code__) for f in frames} == {1}, once
-    usual = sorted(frames, key=lambda f: sum(f.values()))[30]
-    n = sum(usual.values())
-    assert n <= CALLS[name], (n, sorted((v, c.co_name) for c, v in usual.items())[::-1])
+    each = [sum(f.values()) for f in frames]
+    assert max(each) - min(each) <= 2, each
+    assert min(each) <= CALLS[name], (
+        min(each), sorted((v, c.co_name) for c, v in frames[each.index(min(each))].items())[::-1])
 
 
 @pytest.mark.parametrize("make", [_handheld, _desk], ids=["handheld", "desk"])

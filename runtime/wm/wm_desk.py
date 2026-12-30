@@ -210,7 +210,7 @@ class _BackdropLayer(Layer):
             wm._desk_streak = 0
         # The battery's or the Wi-Fi glyph's state moved: the cache's bar
         # holds the old icons, so the bar is drawn again and taken in.
-        st = bl.status_stamp()
+        st = bl.status_stamp() & bl.STATUS_DRAWN
         if st != self._bar_icons:
             self._bar_icons = st
             self._bar_owed = True
