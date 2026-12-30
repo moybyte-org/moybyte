@@ -25,9 +25,10 @@ pushes them for itself and takes off again each the store did not hold."""
 import json
 import time
 
+import pytest
 
 import glass
-from glass import needs
+from glass import needs, perf
 
 MARGIN_KB = glass.floor("SRAM_MARGIN_KB", 16)
 DOOM, MESH, MUSIC = "Doom", "Moy Mesh", "Music"
@@ -162,6 +163,87 @@ def _measure(board, label, crash0, up, want):
     return {"step": label, "free": free, "largest": largest, "low": low,
             "front": st.get("front"), "cart": st.get("cart"),
             "pid": board.pyval(_PID, timeout=10)}
+
+
+ONCE = "ground_once.moy"
+ONCE_CART = {"format": "moy-1", "title": "Ground Once", "id": "local.ground_once",
+             "runtime": "python", "main": "main.py", "canvas": "320x240",
+             "input": ["buttons"], "moybyte": {"type": "game"}}
+ONCE_SRC = """n = 0
+def _draw():
+    global n
+    if n == 0:
+        cls(12)
+    n += 1
+    rect(n % 40 * 8, 200, 4, 4, 8)
+"""
+# PSRAM taken down to this many bytes free: less than a cache of the picture
+# must leave, and less than the picture has without the caches going.
+SHORT = (1650000, 1150000)
+_SHORT = """
+import moy_mem as _m
+ws._ballast = []
+while _m.stats()[0] > %d + 65536:
+    ws._ballast.append(_m.buf(min(262144, _m.stats()[0] - %d)))
+"""
+
+
+@pytest.fixture
+def ground_once(board, tmp_path):
+    """The game that paints its ground once and then adds to it, on the
+    store and in front: what a square of its ground reads."""
+    import board as board_tool
+    import push_cart
+    d = tmp_path / ONCE
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps(ONCE_CART))
+    (d / "main.py").write_text(ONCE_SRC)
+    push_cart.push_folder(board, glass.BOARD_DIR, str(d), ONCE)
+
+    def ground():
+        assert board.state(keys=("cart",)).get("cart") == ONCE_CART["title"]
+        px, _w, _h = board_tool.grab(board, rect=(100, 100, 16, 16))
+        return sorted(set(px))
+    try:
+        _launch(board, ONCE_CART["title"])
+        board.drain(SETTLE)
+        assert not board.state(keys=("cart_error",)).get("cart_error")
+        assert board.pyval("ws.sys_canvas.run_adds()", strict=True) is True, (
+            "the game paints its ground again: it shows nothing here")
+        yield ground
+    finally:
+        _back(board, [])
+        push_cart.drop_folders(board, [ONCE])
+
+
+def _aside(board):
+    return board.pyval("len(ws.procs.list)", strict=True)
+
+
+@needs("console", "handheld", "caches")
+def test_a_game_set_aside_short_of_room_comes_back_to_its_picture(board, ground_once):
+    """With PSRAM too short for a cache of the picture, and then with none
+    free for it until caches go: nothing draws it again, so they give way
+    (`DeviceCanvas.run_keep`)."""
+    painted = ground_once()
+    assert len(painted) == 1 and painted != [0], painted
+    for free in SHORT:
+        with perf.forcing(board):
+            board.pyexec(_SHORT % (free, free), strict=True, timeout=30)
+            try:
+                for _ in range(3):
+                    _home(board)
+                    board.drain(1.5)
+                    left = board.pyval("__import__('moy_mem').stats()[0]", strict=True)
+                    assert _aside(board) == 1, "the game ended"
+                    _launch(board, ONCE_CART["title"])
+                    board.drain(1.0)
+                    got = ground_once()
+                    print("SET ASIDE at %d: %d free on the home, the ground %s" % (free, left, got))
+                    assert got == painted, "back on another ground, %d bytes free" % left
+            finally:
+                board.pyexec("[__import__('moy_mem').free(b) for b in ws._ballast]\n"
+                             "ws._ballast = None", timeout=30)
 
 
 @needs("console", "handheld", "media", "wasm", "lora", "elf", "net")

@@ -425,6 +425,28 @@ def test_a_game_put_aside_comes_back_to_its_own_picture(play, paused):
     assert ws.run.picture is None
 
 
+def test_a_game_put_aside_keeps_its_picture_where_the_ledger_refuses_every_cache(play):
+    """Nothing draws it again, so it is asked for as a layer, which the
+    caches give way for: with music, Moy Mesh and a game open a T-Deck's
+    PSRAM has room for it and none to spare for a cache."""
+    import moy_mem
+    src = _source("py", "once")
+    want = play("py", src, "own")[2](10)
+    ws, comp, frames = play("py", src, "two")
+    _same(frames(5), want)
+    ws.sys_canvas.sync_back()
+    moy_mem.chaos(moy_mem.CHAOS_REFUSE)
+    assert ws.procs.minimise()
+    for _ in range(4):
+        ws.sys_canvas.sync_back()
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    ws.sys_canvas.sync_back()
+    ws.procs.switch(ws.procs.list[0])
+    _same(frames(5), want[5:])
+    assert ws.run.picture is None
+
+
 def test_a_game_put_aside_with_no_room_for_its_picture_comes_back_on_black(play, monkeypatch):
     """Not on the launcher's pixels, which its next frames would add to."""
     ws, comp, frames = play("py", _source("py", "once"), "two")
