@@ -487,10 +487,13 @@ class Notices:
         title, sub, kind = notice
         top = lay.cy + (12 if _desk_class() else 6 * lay.fs)
         if kind in KEY_KINDS:
-            return _ui_draw.key_banner(cv, ws.theme_colors, cv.w // 2, top, title,
-                                       notice_icon(kind), _desk_class())
-        return self.paint_banner(NOTICE, self.room(NOTICE, 0, top, cv.w, cv.h - top), title, sub or "",
-                                 notice_icon(kind))
+            r = _ui_draw.key_banner(cv, ws.theme_colors, cv.w // 2, top, title,
+                                    notice_icon(kind), _desk_class())
+        else:
+            r = self.paint_banner(NOTICE, self.room(NOTICE, 0, top, cv.w, cv.h - top), title, sub or "",
+                                  notice_icon(kind))
+        self.notice_rect = r
+        return r
 
     def _draw_toast(self):
         """The badge banner (`ach.toast`) where `badge_room` puts it: at the
@@ -535,6 +538,7 @@ class Notices:
         _NOTES.shown = self._note_shown
         _NOTES.acted = self._note_acted
         ws._note_rect = None          # the banner's card where it last drew
+        self.notice_rect = None       # a notice's, the same
         ws._note_y0 = None            # where a press on it went down
         mp = _ch._moy_play()
         self._note_pressed = getattr(mp, "chrome_note_pressed", None)
