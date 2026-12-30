@@ -162,6 +162,16 @@ def test_a_release_refuses_a_video_nobody_uploaded_and_the_draft_takes_it():
     assert rn.parse(got, "0.2", draft=True)["items"][0]["video"] == ""
 
 
+@pytest.mark.parametrize("bullets", [
+    ["w"] * (rn.MOST_BULLETS + 1), [" ".join(["w"] * (rn.MOST_WORDS + 1))],
+    [" ".join(["w"] * rn.MOST_WORDS)] * (rn.MOST_TOTAL // rn.MOST_WORDS + 1)])
+def test_a_draft_too_long_to_be_read_is_refused(bullets):
+    head = "# Moybyte next\n\nlead: x\n\n"
+    rn.from_draft(head + "- w\n", "0.2", "2026-01-01")
+    with pytest.raises(rn.NotesError, match="too long"):
+        rn.from_draft(head + "".join("- %s\n" % b for b in bullets), "0.2", "2026-01-01")
+
+
 def test_a_video_is_our_still_and_a_plain_link_until_it_is_pressed():
     item = {"text": "**A.** b", "image": "media/0.2/a.webp", "alt": 'It "falls"', "video": ID,
             "said": "Recorded on a PC"}

@@ -43,6 +43,10 @@ media/next/. `make release-notes NAME=x` makes docs/releases/x.md of it
 (from_draft), moves them to media/x/, and leaves an empty draft.
 `site/build.py --whats-new DIR` builds the page with the draft on top.
 
+SHORT, or nobody reads it: from_draft refuses more than MOST_BULLETS bullets,
+MOST_WORDS words in one, or MOST_TOTAL in all. How it should sound is
+.claude/rules/words.md.
+
 Stdlib only: the site's build imports it.
 """
 
@@ -57,6 +61,7 @@ NOTES_DIR = os.path.join(ROOT, "docs", "releases")
 FIRST = "0.18"
 DRAFT = "next"
 LIMITS = "## Known limits"
+MOST_BULLETS, MOST_WORDS, MOST_TOTAL = 10, 45, 350   # the known limits are one bullet
 EMPTY_DRAFT = "# Moybyte %s\n\nlead:\n\n%s\n" % (DRAFT, LIMITS)
 NAME_SHAPE = re.compile(r"^\d+\.\d+(\.\d+)?$")
 NAME_RE = re.compile(r'^FIRMWARE_NAME\s*=\s*"([^"]*)"', re.MULTILINE)
@@ -197,7 +202,12 @@ def from_draft(text, name, date, draft=False):
     if limits:
         out.append("- **Known limits.** " + " ".join(limits))
     out = "\n".join(out) + "\n"
-    parse(out, name, draft)
+    items = [i["text"] for i in parse(out, name, draft)["items"]]
+    words = [len(t.split()) for t in items]
+    if len(items) > MOST_BULLETS or max(words) > MOST_WORDS or sum(words) > MOST_TOTAL:
+        raise NotesError("%s.md is too long to be read: %d bullets (at most %d), the longest %d "
+                         "words (%d), %d in all (%d)" % (DRAFT, len(items), MOST_BULLETS,
+                                                       max(words), MOST_WORDS, sum(words), MOST_TOTAL))
     return out
 
 

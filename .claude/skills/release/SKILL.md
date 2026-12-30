@@ -114,9 +114,10 @@ a dated list of what a family or a maker notices (the shape, and the pictures
 A video of a feature is on YouTube, uploaded by the owner; its line and its
 still are in that header too, `tools/video.py` makes both the file to upload
 and the still of a phone's video, and `make release-notes` refuses one that has no link yet.
-**They are written as the work lands**, in the draft `docs/releases/next.md`:
-who lands a change a user notices adds it there, in a user's words, with the
-boards to try it on, and what is unfinished under its known limits. A deploy
+**They are written as the work lands**, in the draft `docs/releases/next.md`,
+and stay short: only what a family would tell a friend, under
+`.claude/rules/words.md`, with the boards to try it on. `make release-notes`
+refuses a longer one. The rest belongs in the commit or the issue. A deploy
 of `/dev/` ends with a question, what was added to the draft, which boxes were
 ticked in which issues, and which measurements and decisions were logged where;
 **the report to the owner answers it**. The owner reads the draft before a
