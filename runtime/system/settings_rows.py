@@ -36,6 +36,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "game_large", "pad_top", "show_fps")
+OWN = ("crisp_pixels", "game_large", "pad_top")     # their rows, Game picture and Touch controls, have their own states
 FRONT = ("front_bar",)
 GENERAL = ("usb_pad", "boot_anim", "phone_keys", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
@@ -86,8 +87,8 @@ s = ui.state(
     battery=0, has_battery=False, has_backups=False,
     kids=False,                 # the kids desk: its harmless rows alone
     has_updates=False,
-    **dict([("has_" + k, False) for k in CAPS + GATED]
-           + [(t[0], False) for t in TOGGLES]
+    **dict([("has_" + k, False) for k in CAPS + GATED if k != "game_large"]
+           + [(t[0], False) for t in TOGGLES if t[0] not in OWN]
            + [(k, ui.enum(*STEP_WORDS, init=STEP_WORDS[0])) for k, _l in IDLE]))
 
 
@@ -178,7 +179,8 @@ def _page_gen(ws):
 
 
 GROWN = ("wifi", "bluetooth", "screen", "use_card")     # no row of the kids desk: `has_` them says so
-_HAS = tuple(("has_" + k, k) for k in CAPS + GATED)     # (the state, the row key it asks for)
+_HAS = tuple(("has_" + k, k) for k in CAPS + GATED if k != "game_large")    # (the state, the row key it asks for)
+_SWITCHES = tuple(t[0] for t in TOGGLES if t[0] not in OWN)
 _SCALE_WORD = dict((f, str(f)) for f in _SIZES)
 _STEP_WORD = dict((t, str(t)) for t in IDLE_STEPS)
 _IDLE_RUNGS = tuple((key, rung) for key, rung, _text, _d in IDLE_ROWS)
@@ -205,7 +207,7 @@ def rows_read(sl, page):
                               or got["trial"])
     got["has_browser"] = got["has_webhost"] or got["has_offline"]
     _words(sl, kept, got)
-    for name, _label, _verb in TOGGLES:
+    for name in _SWITCHES:
         got[name] = bool(getattr(ws, name, False))
     got["game_picture"] = ws.toggles.game_picture()
     got["picture_said"] = PICTURE_SAID[got["game_picture"]]
@@ -492,7 +494,8 @@ ui.hook("name_set", name_set)
 ui.hook("web_set", web_set)
 ui.hook("name_done", name_done)
 for _name, _label, _verb in TOGGLES:
-    ui.hook(_name + "_set", _toggled(_name, _verb))
+    if _name not in OWN:
+        ui.hook(_name + "_set", _toggled(_name, _verb))
 for _key, _label in IDLE:
     ui.hook(_key + "_set", _idle_set(_key))
 

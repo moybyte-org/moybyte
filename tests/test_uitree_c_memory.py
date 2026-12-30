@@ -37,7 +37,7 @@ import test_frame_alloc as FA  # noqa: E402
 # boards' 32-bit layout, its byte fields packed into its padding).
 DESK_MAX = 20 * 1024 - 256
 # The lowered trees and state values of the pages below, kept after each is
-# left (68,784 B, so 80 are left: who adds a row makes room for it first; the rows page is 27,536 B of it, the Use SD card toggle and
+# left (68,631 B, so 233 are left: who adds a row makes room for it first; the rows page is 27,517 B of it, the Use SD card toggle and
 # the line under it 796 B among it, the Screen row, its line and Restart
 # now 1,674 B, the Touch controls row's two forms 1,986 B, and the
 # Computers row, its Password sign-in
