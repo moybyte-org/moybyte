@@ -192,16 +192,24 @@ int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t 
             t->py = py;
             t->flags = MOY_UI_TAP_PRESS
                        | ((s->flags & MOY_UI_SCROLL_FLING) ? MOY_UI_TAP_CAUGHT : 0);
+            t->from = *offset;
+            t->far = 0;
+            t->ms = 0.0f;
             moy_ui_scroll_drag_start(s, axis);
         }
         return 0;
     }
     if (down) {
+        int32_t ax = px - t->px, ay = py - t->py;
+        ax = ax < 0 ? -ax : ax;
+        ay = ay < 0 ? -ay : ay;
+        t->far = ax > t->far ? ax : t->far;
+        t->far = ay > t->far ? ay : t->far;
+        t->ms += dt_ms;
         if ((t->flags & MOY_UI_TAP_PRESS) && !(t->flags & MOY_UI_TAP_DRAGGING)) {
-            int32_t ax = px - t->px, ay = py - t->py;
             const int32_t finger = moy_ui_slop(1);
             slop = slop > finger ? slop : finger;
-            if ((ax < 0 ? -ax : ax) > slop || (ay < 0 ? -ay : ay) > slop) {
+            if (ax > slop || ay > slop) {
                 t->flags |= MOY_UI_TAP_DRAGGING;
             }
         }
@@ -210,8 +218,13 @@ int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t 
         }
         return 0;
     }
-    moy_ui_scroll_drag_end(s, *offset, content, extent);
     int f = t->flags;
+    if ((f & MOY_UI_TAP_DRAGGING) && t->ms > 0.0f && moy_ui_rolled(1, t->far, (int32_t)t->ms, s->vel)) {
+        f &= ~MOY_UI_TAP_DRAGGING;
+        *offset = t->from;
+        moy_ui_scroll_stop(s);
+    }
+    moy_ui_scroll_drag_end(s, *offset, content, extent);
     t->flags = 0;
     if (!(f & MOY_UI_TAP_PRESS) || (f & (MOY_UI_TAP_DRAGGING | MOY_UI_TAP_CAUGHT))) {
         return 0;

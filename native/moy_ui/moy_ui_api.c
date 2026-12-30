@@ -2131,8 +2131,16 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         c->press_y = c->drag_y = (int16_t)y;
         c->gesture = 1;
         c->drag_page = 0;
+        c->roll = 0;
+        c->roll_ms = c->clock;
+        c->roll_far = 0;
         settled = 0;
     } else if (held && was_held && c->gesture) {
+        const uint32_t pressed = c->press;
+        int far = x > c->press_x ? x - c->press_x : c->press_x - x;
+        int fy = y > c->press_y ? y - c->press_y : c->press_y - y;
+        far = fy > far ? fy : far;
+        c->roll_far = (int16_t)(far > c->roll_far ? far : c->roll_far);
         if (c->gesture == 1) {
             int h = c->press ? mua_find(v, n, c->press) : -1;
             int keep_lr = h >= 0 && (v[h].flags & STOP_KEEP_LR);
@@ -2192,6 +2200,11 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 }                       // (nothing under it scrolls: it taps where it lifts, by what it pressed)
             }
         }
+        if (pressed && !c->press) {
+            moy_ui_keep_t *k = c->drag_page ? mua_keep_of(c, c->drag_page) : NULL;
+            c->roll = pressed;
+            c->roll_from = k != NULL ? k->scroll : 0;
+        }
         if (c->gesture == 4) {
             mua_pan_move(c, x, dt);
         }
@@ -2216,6 +2229,30 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             c->drag_y = (int16_t)at;
         }
     } else if (!held && c->gesture) {
+        if (c->gesture == 1) {
+            c->roll = c->press;         // (it may lift beside a small key)
+        }
+        if (c->roll && live) {
+            moy_ui_keep_t *k = c->gesture == 2 && c->drag_page ? mua_keep_of(c, c->drag_page) : NULL;
+            float vel = c->gesture == 4 ? c->pan.vel : k != NULL ? k->sc.vel : 0.0f;
+            if (c->clock > c->roll_ms && moy_ui_rolled(c->fs, c->roll_far, c->clock - c->roll_ms, vel)) {
+                // what it dragged goes back, and what it pressed is tapped where it was pressed
+                if (k != NULL) {
+                    moy_ui_scroll_stop(&k->sc);
+                    k->sc.flags &= ~MOY_UI_SCROLL_DRAG;
+                    k->scroll = c->roll_from;
+                    moved = 1;
+                } else if (c->gesture == 4) {
+                    mua_pan_back(c);
+                }
+                c->gesture = 1;
+                c->press = c->roll;
+                x = c->press_x;
+                y = c->press_y;
+            } else {
+                c->roll = 0;
+            }
+        }
         if (c->gesture == 2 && c->drag_page) {
             // a release flings the page on at the finger's speed
             moy_ui_keep_t *k = mua_keep_of(c, c->drag_page);
@@ -2247,7 +2284,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         }
         c->twin_at.w = 0;
         if (c->gesture != 2 && c->press && live) {
-            int h = stop_at(v, n, x, y);
+            int h = c->roll ? mua_find(v, n, c->press) : stop_at(v, n, x, y);
             if (h >= 0 && v[h].id == c->press) {
                 c->act = c->press;
                 if (!c->elsewhere) {        // keys another surface's: the tap acts, focus stays off
@@ -2270,6 +2307,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         }
         c->gesture = 0;
         c->press = 0;
+        c->roll = 0;
         c->drag_page = 0;
         c->drag_x = 0;
         settled = 0;

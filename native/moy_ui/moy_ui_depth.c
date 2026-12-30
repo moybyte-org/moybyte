@@ -109,6 +109,12 @@ int moy_ui_slop(int fs) {
     return moy_ui_input() == MOY_UI_INPUT_TOUCH && s_finger_slop > 4 * fs ? s_finger_slop : 4 * fs;
 }
 
+int moy_ui_rolled(int fs, int far, int32_t ms, float vel) {
+    const int slop = moy_ui_slop(fs);
+    return moy_ui_input() == MOY_UI_INPUT_TOUCH && ms <= MOY_UI_ROLL_MS && 2 * far <= MOY_UI_ROLL_FAR * slop
+           && (vel < 0.0f ? -vel : vel) <= MOY_UI_ROLL_VEL * (float)slop;
+}
+
 int moy_ui_sink_marks(const moy_ui_sink_t *s) {
     return s->shown && moy_ui_input() != MOY_UI_INPUT_TOUCH;
 }
