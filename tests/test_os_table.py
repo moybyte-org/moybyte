@@ -59,7 +59,7 @@ def test_the_http_prompt_says_it_reaches_the_local_network():
     source's permission, says so."""
     from runtime import app_perms
     src = next(p for p in gen_os_table.load()["permissions"] if p["perm"] == "http")
-    assert src["prompt"] == "Fetch pages from the internet and your network"
+    assert src["prompt"] == "Use the internet and your network"
     assert app_perms.row("http")[app_perms.PROMPT] == src["prompt"]
     assert app_perms.prompt({"runtime": "lua", "permissions": ["http"]}) == [src["prompt"]]
     assert app_perms.prompt({"runtime": "wasm", "permissions": ["http"]}) == [src["prompt"]]
