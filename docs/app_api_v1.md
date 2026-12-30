@@ -1807,6 +1807,23 @@ and what the person set with `service policy NAME POLICY` stands before it.
 It starts again after a second, then a minute, five, and every half hour
 (`docs/os_2026-11/processes.md` §5).
 
+**With its window.** `service_start()` is explicit: the console starts no
+service because a window opened, for one that owns a radio or a paid
+connection is the app's to start. An app whose window reads everything from
+its service calls it as the window opens, each time. A person who turned the
+service off in Settings, Services meant the time nobody is looking: the call
+still starts it, and it ends with the app's last window. The switch stays off
+meanwhile and its line says that it runs while the app is open
+(`Scheduler.lent`). With no window open the call is refused.
+
+**Up and down.** The console tells the app's processes that listen,
+`moybyte.on("service", fn)` with `fn("system", "up")` once the service has run
+its scripts (a compiled one: as it starts) and `fn("system", "down")` when it
+ended, crashed or was paused, each on a change alone, so no window asks for it
+over and over. A window opened later hears nothing until the next change: its
+first message to the service answers 0 where none is there. On a page of a
+board that runs the service, up and down are that board's and its connection's.
+
 **Which boards.** Python services run on every console board, in the
 shell's VM; on the S3s they are stopped before a VM stop (a game that needs
 the whole board) and started again after it. Lua and WASI services run on

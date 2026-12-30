@@ -73,6 +73,7 @@ class Proc:
         self.calls = 0
         self.cost_us = 0        # its callbacks' cost, summed (wrapping at 2**30)
         self.started = 0        # ticks_ms at its start
+        self.up = False         # its app's windows were told it is (`Scheduler.stands`)
         self.ws = None          # the console a service was started on, its cart
         self.origin = None      # as the shelf holds it, and its consent: what a
         self.args = ()          # restart launches again

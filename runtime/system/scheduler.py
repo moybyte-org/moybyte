@@ -127,7 +127,8 @@ ON AND OFF. Settings' Services (runtime/system/console_services.py) keeps a
 person's choice per service, `system/settings`' RUN_KEY {service id: bool},
 which outranks the manifest: on, the service starts at boot whatever its
 manifest asks; off, it does not, and its app's own start
-(`moybyte.service_start`, `own`) is refused and logged. A service with no
+(`moybyte.service_start`, `own`) starts it for as long as a window of the
+app is open and no longer; with none open it is refused and logged. A service with no
 choice kept runs as its manifest asks. A start by hand (`service start`)
 is a person's and is not refused. A Zero keeps the same switches, set from
 the page it serves (device/zero_svc.py's ON AND OFF). An app's removal takes
@@ -299,6 +300,7 @@ class Scheduler:
         self.room = None            # fn(held) -> why services holding `held` do not
                                     # fit beside the running set, or None (`attach`)
         self.ws = None              # the console an app's own service starts on (`attach`)
+        self.lent = set()           # services turned off that run while a window of their app is open
         self.asked = {}             # service id -> [its wake, "start" or "stop", its app cart]
         self.wakes.ended = self._ended
         self.wakes.opener = self._open
@@ -505,6 +507,7 @@ class Scheduler:
         self._pauses = True
         if self.wakes.added is not None:
             self.wakes.added()          # the board's loop asks `pausing` from here on
+        self.stands(p, False)
         if p.kind == SERVICE and p.cart is not None and self.ws is not None and _E.tell(p.pid):
             self.ws.notices.too_slow(p.cart.get("title") or p.name)
 
@@ -516,6 +519,7 @@ class Scheduler:
         p.state = BACKGROUND if p.kind == SERVICE else RUNNING
         p.overruns, p.strikes = _E.rungs(p.pid)
         self.wakes.queued = 1
+        self.stands(p, True)
         return True
 
     def pausing(self):
@@ -538,6 +542,7 @@ class Scheduler:
         p.state = BACKGROUND if p.kind == SERVICE else RUNNING
         p.overruns = p.strikes = 0
         self.wakes.queued = 1           # what waited on its queue meanwhile
+        self.stands(p, True)
         _log(INFO, pid, "resumed")
         return True
 
@@ -580,7 +585,7 @@ class Scheduler:
         _log(INFO, pid, "start", name)
         tier = app_perms.tier_of(cart, rec)
         if tier == "elf" or (tier in COMPILED and not cart.get("src")):
-            return _serving(cart, self.compiled.start(p, ws, cart, tier))
+            return self._serving(p, self.compiled.start(p, ws, cart, tier))
         try:
             roles, names = self._grant(p, ws, cart)
         except (OSError, ValueError) as e:     # the grant table full, a refused kind
@@ -591,11 +596,30 @@ class Scheduler:
             signin = app_perms.signin_of(cart)
             if signin is not None:
                 signin.watch(ws, pid, cart)
-            got = _serving(cart, self.lua.start(p, lua_chunks(cart), env, roles))
+            got = self._serving(p, self.lua.start(p, lua_chunks(cart), env, roles))
             if signin is not None:
                 signin.started(ws, pid, cart)
             return got
-        return _serving(cart, self.python.start(p, cart, rec, env, names, absent))
+        return self._serving(p, self.python.start(p, cart, rec, env, names, absent))
+
+    def _serving(self, p, pid):
+        """`pid`, service `p`'s start's answer, its page told where it runs
+        and its windows that it does: a Lua one's once its scripts have run
+        on its own task (`sched_lua.row`)."""
+        if pid is not None:
+            _serve_page(p.cart, True)
+            if not p.native:
+                self.stands(p, True)
+        return pid
+
+    def stands(self, p, up):
+        """The processes of service `p`'s app that listen on "service" told,
+        on a change alone, whether it is there to be asked: "up", or "down"
+        where it ended or is paused."""
+        if p.kind == SERVICE and p.cart is not None and p.up != up:
+            p.up = up
+            import app_perms
+            self.wakes.send(SHELL, app_perms.app_id(p.cart), "service", ("up" if up else "down",))
 
     def _grant(self, p, ws, cart):
         """Service `p`'s roles on console `ws`: its app's, under the
@@ -837,6 +861,7 @@ class Scheduler:
         p.state = EXITED
         p.code = code
         p.ns = None
+        self.stands(p, False)
         _end_grant(p)
         if p.kind == SERVICE and not p.kernel:
             _serve_page(p.cart, False)
@@ -912,7 +937,9 @@ class Scheduler:
     def own(self, pid, verb):
         """moybyte's `service_<verb>` as process `pid` (AN APP'S OWN
         SERVICE): its app's service, from any process of the app. "start"
-        answers its pid where it runs, else 0 with its start asked; "stop"
+        answers its pid where it runs, else 0 with its start asked, from a
+        window where the person turned it off too: it runs while one is open
+        (`lent`); "stop"
         1 with its stop asked where it runs, waits to start again after a
         crash, or its start was asked, else 0;
         "running" its pid while it lives and is served, else 0. A service
@@ -932,8 +959,10 @@ class Scheduler:
             return p.pid if p is not None and not held else 0
         if verb == "start":
             if p is None and self.choice(name) is False:
-                _log(INFO, None, "%s: turned off in Settings, not started" % name)
-                return 0
+                if not self.windows(name):
+                    _log(INFO, None, "%s: turned off in Settings, not started" % name)
+                    return 0
+                self.lent.add(name)
             if held:
                 p.state = SUSPENDED
                 self.resume(p.pid)
@@ -1126,6 +1155,24 @@ class Scheduler:
         p = self.procs.get(pid)
         if p is not None and p.kind != SERVICE:
             del self.procs[pid]
+        if self.lent:
+            self._plain_wake(self.wakes.after, 0, self._unlend)
+
+    def windows(self, name):
+        """Whether a run of the app whose service is `name` is open."""
+        procs = getattr(self.ws, "procs", None)
+        return procs is not None and any(
+            entry_of(c) is not None and service_name(c) == name for c in procs.open_carts())
+
+    def _unlend(self):
+        """The services turned off that ran for a window, ended with the last."""
+        for name in list(self.lent):
+            if not self.windows(name):
+                self.lent.discard(name)
+                self.forgive(name)
+                p = self.find(name)
+                if p is not None and self.choice(name) is False:
+                    self.stop(p.pid)
 
     def pause(self):
         """Before a VM stop (ACROSS A VM STOP): every live Python service
@@ -1472,15 +1519,21 @@ def on_board(apps, sched=None, budget=None, report=None):
     (`Scheduler.start`)."""
     global ON_BOARD, BOARD_BUDGET, BOARD_RAM, BOARD_GEN
     sched = sched or SCHED
-    ON_BOARD = tuple(apps)
+    was, ON_BOARD = ON_BOARD, tuple(apps)
     BOARD_BUDGET = tuple(budget) if budget else None
     report = report if isinstance(report, dict) else None
     if report != BOARD_RAM:
         BOARD_RAM = report
         BOARD_GEN += 1
+    import app_perms
+    for app in was:
+        if app not in ON_BOARD:
+            sched.wakes.send(SHELL, app, "service", ("down",))
+    for app in ON_BOARD:
+        if app not in was:
+            sched.wakes.send(SHELL, app, "service", ("up",))
     if not ON_BOARD:
         return
-    import app_perms
     for p in list(sched.procs.values()):
         if (p.kind == SERVICE and p.state not in (EXITED, STOPPING) and p.cart is not None
                 and app_perms.app_id(p.cart) in ON_BOARD):
@@ -1501,13 +1554,6 @@ def _serve_page(cart, on):
     app = app_perms.app_id(cart) if cart is not None else None
     if app:
         live_serve(app, on)
-
-
-def _serving(cart, pid):
-    """`pid`, a service's start's answer, its page told where it runs."""
-    if pid is not None:
-        _serve_page(cart, True)
-    return pid
 
 
 def service_need(m):

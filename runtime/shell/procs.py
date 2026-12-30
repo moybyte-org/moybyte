@@ -1167,6 +1167,15 @@ class Procs:
 
     # -- notifications -------------------------------------------------------
 
+    def open_carts(self):
+        """The cart of each run there is, in front or behind."""
+        ws = self.ws
+        out = [p.run.project.cart for p in self.list if p.run.project]
+        pl = ws.run.player
+        if pl is not None and pl.pid is not None:
+            out.append(ws.cart)
+        return [c for c in out if c]
+
     def who(self, pid):
         """Process `pid` as a notification names it (notifications.py's
         `who`): (title, cart, may_post), may_post whether its run or its

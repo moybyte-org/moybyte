@@ -35,6 +35,7 @@ except ImportError:  # pragma: no cover - every VM has it
 
 LUA_SVC_STACK = 12288           # moycore_svc.h's MOYCORE_SVC_STACK, in PSRAM on a board
 LUA_SVC_NEED = 40 << 10         # a Lua service at its start: its stack and its state
+SVC_RUNNING = 2                 # moycore_svc.h's MOYCORE_SVC_RUNNING
 SVC_EXITED = 4                  # moycore_svc.h's MOYCORE_SVC_EXITED
 SVC_STOP_WAIT_MS = 2500         # MOYCORE_SVC_STOP_MS (TERM to KILL) and a margin
 EINVAL = 22
@@ -188,6 +189,8 @@ class LuaServices:
                 self.sched.paused(p)
             elif p.state == SUSPENDED:
                 self.sched.unpaused(p)
+            elif state == SVC_RUNNING and p.state == BACKGROUND:
+                self.sched.stands(p, True)
             p.overruns, p.strikes = _E.rungs(p.pid)
             return True
         h, p.native = p.native, 0

@@ -319,7 +319,7 @@ manifest's fields are in `app_api_v1.md` §2.
 <!-- names: call -->
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
-| `moybyte.on(name, fn)` | calls `fn(sender, ...)` for each message `name`; `sender` is the app id the console stamped, `"system"` for the console's own (`"net"`, `"ble"`, `"lora"`, `moybyte.status`). Python also takes a source (`"keys"`, `"touch"`, `"pad"`, `"input"`) and calls `fn()`. A compiled program asks with `(name, 1)` and reads the message | all | — | 1 | `moybyte.on("pong", lambda sender, n: None)` |
+| `moybyte.on(name, fn)` | calls `fn(sender, ...)` for each message `name`; `sender` is the app id the console stamped, `"system"` for the console's own (`"service"`: this app's service is `"up"` or `"down"`; `"net"`, `"ble"`, `"lora"`, `moybyte.status`). Python also takes a source (`"keys"`, `"touch"`, `"pad"`, `"input"`) and calls `fn()`. A compiled program asks with `(name, 1)` and reads the message | all | — | 1 | `moybyte.on("pong", lambda sender, n: None)` |
 | `moybyte.send(app, name, ...)` | message `name` to every process of app `app` that listens on it: how many took it, or `moybyte.FULL` (-2) while a receiver's queue is full. Another app takes only the names its manifest `receives`. The arguments are JSON values, in C one JSON array | all | — | 1 | `moybyte.send("local.pinger", "ping", 42)` |
 | `moybyte.recv(record)` | a compiled app's next message into `record`: its length, 0 for none | wasm | — | 1 | `n = moybyte_recv(buf, sizeof buf);` |
 | `moybyte.every(ms, fn)` | calls `fn()` every `ms`, no earlier: an id `cancel` takes. A compiled program hears `moybyte.timer` with the id | all | — | 1 | `moybyte.every(1000, lambda: None)` |
@@ -354,7 +354,7 @@ What no compiled program has a row for:
 | `moybyte.item_read(item, data)` | an item handed to a compiled program, read by its handle: its length | wasm, WASI, native | — | 1 | `n = moybyte_item_read(h, buf, sizeof buf);` |
 | `moybyte.item_write(item, data)` | the same item written, where it was handed `"rw"` | wasm, WASI, native | — | 1 | `moybyte_item_write(h, text, n);` |
 | `open_app(id)` | opens another app by its registered id, or an installed app or game by its folder (`moybyte.installed()`'s ids), or `"console"`, the console's Settings: `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
-| `moybyte.service_start()` | starts the app's own service: its pid where it runs, else 0 and it starts at the next tick; `moybyte.ABSENT` (-8) where the app has none | all | — | 1 | `moybyte.service_start()` |
+| `moybyte.service_start()` | starts the app's own service: its pid where it runs, else 0 and it starts at the next tick. Call it as a window that needs the service opens; one the person turned off runs until the app's last window closes; `moybyte.ABSENT` (-8) where the app has none | all | — | 1 | `moybyte.service_start()` |
 | `moybyte.service_stop()` | stops it at the next tick: 1, or 0 where it does not run | all | — | 1 | `moybyte.service_stop()` |
 | `moybyte.service_running()` | its pid, else 0 | all | — | 1 | `moybyte.service_running()` |
 | `moybyte.award(id)` | badge `id` of the manifest's `achievements` is found | all | — | 1 | `moybyte.award("first_clear")` |

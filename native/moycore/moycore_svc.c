@@ -736,6 +736,7 @@ static void started(svc_t *s) {
         return;
     }
     s->state = MOYCORE_SVC_RUNNING;
+    moy_evq_want(s->pid, MOY_EVQ_WANT_POLL);    // its app's windows are told it is up
 }
 
 static void after(svc_t *s, int rc);

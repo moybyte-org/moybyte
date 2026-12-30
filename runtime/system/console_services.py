@@ -54,6 +54,7 @@ WEB_LINE = "The console's carts in a browser on your network."
 APP_LINE = "Keeps %s working with its window closed."
 BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 BOARD_UNASKED = "Nobody has said yes to it yet. Turn it on to let it run."
+APP_OPEN = "Turned off, and running while %s is open."
 APP_FAILED = "It is off: it failed twice at the start."
 APP_PAUSED = "Paused: it was too slow. The console tries it again by itself."
 APP_DOWN = "It stopped by itself. The console tries it again."
@@ -180,7 +181,7 @@ def listed(ws):
                      "need": (_sched.NO_MEMORY % title + "." if no
                               else "" if not unasked else APP_UNASKED if not board
                               else BOARD_UNASKED if not on else "")
-                     or (APP_PAUSED if _paused(name)
+                     or (APP_PAUSED if _paused(name) else APP_OPEN % title if name in _sched.SCHED.lent
                          else APP_DOWN if _sched.SCHED.crashed(name) else APP_FAILED
                          if not on and ws.autorun.failed(_sched.SERVICE, name) else ""),
                      "ram": "" if no else _ram(app) if board else _state(name),
@@ -221,5 +222,8 @@ def turn(ws, sid, on):
     if on:
         if p is None and not _sched.board_takes(cart):
             _sched.start_cart(ws, cart)
+        S.lent.discard(name)
+    elif S.windows(name):
+        S.lent.add(name)                    # its app is open: it ends with that
     elif p is not None:
         ws.procs.stop_service(p.pid)
