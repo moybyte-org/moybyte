@@ -485,6 +485,8 @@ void uit_close(uit_t *e)
     buf_fit(&e->pool);
 }
 
+static void aside_free(uit_aside_t *A);
+
 void uit_free(uit_t *e)
 {
     if (!e)
@@ -521,6 +523,9 @@ void uit_free(uit_t *e)
     UIT_FREE(e->drew); UIT_FREE(e->orders); UIT_FREE(e->want); UIT_FREE(e->drafts);
     UIT_FREE(e->items); UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->cuts); UIT_FREE(e->arr);
     UIT_FREE(e->lies);
+    for (int k = 0; e->aside && k < UIT_ASIDES; k++)
+        aside_free(&e->aside[k]);
+    UIT_FREE(e->aside);
     UIT_FREE(e->car); UIT_FREE(e->cel); UIT_FREE(e->anc); UIT_FREE(e->mcells); UIT_FREE(e->err);
     uit_buf_free(&e->pool); uit_buf_free(&e->scratch); uit_buf_free(&e->evtext); uit_buf_free(&e->cells);
     uit_buf_free(&e->trace);
@@ -1213,6 +1218,8 @@ void uit_build_begin(uit_t *e, const char *page_id)
     e->nconds = e->m_conds;
     e->nterms = e->m_terms;
     e->nnodes = e->nprops = e->nbtns = 0;
+    e->stood = 0;
+    e->sure = 0;
     int p = pool_puts(e, page_id ? page_id : "");
     e->page_id = p < 0 ? 0 : (uint16_t)p;
     free_drew(e);
@@ -3019,6 +3026,79 @@ void uit_open(uit_t *e)
         e->gen++;
         e->fresh = 1;
     }
+}
+
+static void aside_free(uit_aside_t *A)
+{
+    uit_buf_free(&A->pool);
+    UIT_FREE(A->tmpls); UIT_FREE(A->ops); UIT_FREE(A->conds); UIT_FREE(A->terms);
+    UIT_FREE(A->nodes); UIT_FREE(A->props); UIT_FREE(A->btns); UIT_FREE(A->in_gen);
+    memset(A, 0, sizeof *A);
+}
+
+// `n` elements of `p` copied into a block of their own: 0, -1 no room.
+static int copied(void **out, int *cn, int *cc, const void *p, int n, size_t size)
+{
+    if (n && !(*out = UIT_MALLOC((size_t)n * size)))
+        return -1;
+    if (n)
+        memcpy(*out, p, (size_t)n * size);
+    *cn = *cc = n;
+    return 0;
+}
+
+#define COPIED(A, e, arr, n, c, m) copied((void **)&(A)->arr, &(A)->n, &(A)->c, (e)->arr, m, sizeof *(e)->arr)
+#define SWAPPED(T, a, b) do { T t_ = (a); (a) = (b); (b) = t_; } while (0)
+
+int uit_aside(uit_t *e, int k)
+{
+    if (k < 0 || k >= UIT_ASIDES || !e->decl_done)
+        return UIT_E_ARG;
+    if (!e->aside) {
+        if (!(e->aside = UIT_MALLOC(UIT_ASIDES * sizeof *e->aside)))
+            return UIT_E_NOMEM;
+        memset(e->aside, 0, UIT_ASIDES * sizeof *e->aside);
+    }
+    uit_aside_t *A = &e->aside[k];
+    if (!A->pool.p) {           // the declarations, and no page
+        if (uit_buf_put(&A->pool, e->pool.p, e->m_pool - 1) < 0 || COPIED(A, e, tmpls, ntmpls, ctmpls, e->m_tmpls)
+            || COPIED(A, e, ops, nops, cops, e->m_ops) || COPIED(A, e, conds, nconds, cconds, e->m_conds)
+            || COPIED(A, e, terms, nterms, cterms, e->m_terms) || !(A->in_gen = UIT_MALLOC((size_t)e->nslots + 1))) {
+            aside_free(A);
+            return UIT_E_NOMEM;
+        }
+        memset(A->in_gen, UIT_IN_GEN | UIT_READS, (size_t)e->nslots + 1);
+        A->placed = e->placed;
+    }
+    intern_drop(e);
+    SWAPPED(uit_buf_t, e->pool, A->pool);
+    SWAPPED(uit_tmpl_t *, e->tmpls, A->tmpls);
+    SWAPPED(uit_op_t *, e->ops, A->ops);
+    SWAPPED(uit_cond_t *, e->conds, A->conds);
+    SWAPPED(uit_term_t *, e->terms, A->terms);
+    SWAPPED(uit_node_t *, e->nodes, A->nodes);
+    SWAPPED(uit_prop_t *, e->props, A->props);
+    SWAPPED(int16_t *, e->btns, A->btns);
+    int *mine[] = {&e->ntmpls, &e->ctmpls, &e->nops, &e->cops, &e->nconds, &e->cconds, &e->nterms, &e->cterms,
+                   &e->nnodes, &e->cnodes, &e->nprops, &e->cprops, &e->nbtns, &e->cbtns};
+    int *its[] = {&A->ntmpls, &A->ctmpls, &A->nops, &A->cops, &A->nconds, &A->cconds, &A->nterms, &A->cterms,
+                  &A->nnodes, &A->cnodes, &A->nprops, &A->cprops, &A->nbtns, &A->cbtns};
+    for (size_t i = 0; i < sizeof mine / sizeof mine[0]; i++)
+        SWAPPED(int, *mine[i], *its[i]);
+    SWAPPED(uint16_t, e->page_id, A->page_id);
+    SWAPPED(uint8_t, e->gen_safe, A->gen_safe);
+    SWAPPED(uint8_t, e->gen_vals, A->gen_vals);
+    SWAPPED(uint8_t, e->placed, A->placed);
+    SWAPPED(uint8_t, e->has_panes, A->has_panes);
+    SWAPPED(uint32_t, e->stood, A->stood);
+    for (int i = 0; i < e->nslots; i++)
+        SWAPPED(uint8_t, e->slots[i].in_gen, A->in_gen[i]);
+    free_drew(e);
+    e->err_node = -1;
+    e->gen++;
+    e->fresh = 1;
+    e->sure = 0;
+    return e->nnodes > 0;
 }
 
 int uit_has_key(uit_t *e, const char *key)

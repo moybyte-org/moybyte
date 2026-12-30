@@ -1295,6 +1295,8 @@ enum { MOY_UI_PANS_LEFT = 1, MOY_UI_PANS_RIGHT = 2, MOY_UI_PANS = 3, MOY_UI_PEEK
        MOY_UI_PEEKS = 12 };
 void moy_ui_api_pans(moy_ui_ctx_t *c, int on);
 int moy_ui_api_peek(const moy_ui_ctx_t *c);
+// Landed, and the page that came in is made already: this frame is its own, and draws it.
+void moy_ui_api_pan_done(moy_ui_ctx_t *c);
 int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[MOY_UI_PAN_LEN]);
 void moy_ui_api_pan_old(moy_ui_ctx_t *c, int sides);
 // The pages by name (a front's key for each, 0 none): the one that shows, the left and the right.

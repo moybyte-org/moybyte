@@ -28,7 +28,7 @@ local DERIVES, KEYMAP = {}, {}   -- DERIVES: the derives in the order they are d
 -- whether an action's when= holds, due(name) a work's due=, text(src) a template's text now,
 -- each computed by the engine over the state the handlers wrote so far; the checker's
 -- declare() makes the store (every declaration compiled) and check(p) lowers page p into it
--- (every template and condition compiled), answering the engine's dump
+-- (every template and condition compiled), answering the engine's dump; tick(p) is each tick's, page p shown
 local BACK = {}
 local KEYS_ON = {}          -- a key -> { name, unit } of each action that answers it
 local WORKS = {}            -- the works in the order they are declared (ui.work)
@@ -2335,6 +2335,7 @@ function _update()
   if not opened then return end
   start()
   started = true
+  if BACK.tick then BACK.tick(stack[#stack]) end
   if GEN ~= shown or R.pending_focus then BACK.moved() end
 end
 

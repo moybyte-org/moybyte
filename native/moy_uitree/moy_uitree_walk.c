@@ -8930,7 +8930,7 @@ static uint32_t still_sum(const uit_t *e)
 // Whether the page's first focus still waits for the next frame: one with no stop has none to land.
 static int focus_owed(const uit_t *e)
 {
-    return e->fresh && e->nids;
+    return e->fresh && e->nids && !e->sure;
 }
 
 // Whether the page shows what the frame drawn last did but for its pictures, whatever the input
@@ -9046,13 +9046,19 @@ int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next)
     return to && moy_ui_api_pan_go(c, to) ? UIT_SLIDES_ON : 0;
 }
 
-static uint32_t beside_sum(uit_t *e, const uit_besides_t *all, int k)
+// (the values alone: a picture lays out nothing)
+static uint32_t beside_values(const uit_t *e, const uit_besides_t *all, int k)
 {
-    uint32_t sum = uit_pics_sum(e, k);
+    uint32_t sum = 0;
     for (int i = 0; i < e->nslots && i < UIT_GEN_SLOTS; i++)
         if (all->at[k].reads[i >> 3] >> (i & 7) & 1)
             sum += e->slots[i].ver;
     return sum;
+}
+
+static uint32_t beside_sum(uit_t *e, const uit_besides_t *all, int k)
+{
+    return uit_pics_sum(e, k) + beside_values(e, all, k);
 }
 
 static int beside_at(const uit_besides_t *all, uint32_t page)
@@ -9093,6 +9099,21 @@ static UIT_OWN_FRAME void beside_note(uit_t *e, moy_ui_ctx_t *c)
         if ((was = beside_at(all, (uint32_t)pan[5 + i])) >= 0 && all->at[was].sum != beside_sum(e, all, was))
             old |= i ? MOY_UI_PANS_RIGHT : MOY_UI_PANS_LEFT;
     moy_ui_api_pan_old(c, old);
+}
+
+// What the frame that ends laid out and showed, as a sum: 0 where the page is none of those beside another.
+static uint32_t stood_sum(uit_t *e, moy_ui_ctx_t *c)
+{
+    int32_t pan[MOY_UI_PAN_LEN];
+    uit_besides_t *all;
+    int k = !e->less || moy_ui_api_pan(c, pan) || !(all = uit_besides(e, 0)) ? -1 : beside_at(all, (uint32_t)pan[4]);
+    if (k < 0)
+        return 0;
+    const int32_t of[] = {(int32_t)e->less->laid_sum, (int32_t)beside_values(e, all, k), e->cx, e->cy, e->cw, e->ch, e->fs, (int32_t)e->edits};
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < sizeof of / sizeof of[0]; i++)
+        h = (h ^ (uint32_t)of[i]) * 16777619u;
+    return h ? h : 1;
 }
 
 // The page's swipes: the sides its actions answer now, and the one just made.
@@ -9476,7 +9497,14 @@ ids:;
                     c->fl.on && c->fl.stage && c->sh.plan != MOY_UI_SHIFT_NONE ? &c->sh.r : NULL);
     beside_note(e, c);
     uint32_t sum = still_sum(e);
-    e->still_ok = !owe && sum == e->still_ver && !c->owed;
+    e->sure = 0;
+    if (!owe && !c->owed) {
+        uint32_t now = stood_sum(e, c);
+        e->sure = now && now == e->stood && sum != e->still_ver && finger;
+        if (sum == e->still_ver || e->sure)
+            e->stood = now;
+    }
+    e->still_ok = !owe && !c->owed && (sum == e->still_ver || e->sure);
     e->still_ver = sum;
     if (L)
         L->next = e->still_ok ? PART_NONE : parted && c->host.spot[2] > 0 && (!owe || unseen) && !c->owed ? PART_AGAIN : PART_WHOLE;
@@ -9557,7 +9585,8 @@ static int part_of(uit_t *e, moy_ui_ctx_t *c, int x, int y, int w, int h, int fl
     m = uit_moved_box(e, b);
     if (m < 0 || (e->band[3] > 0 && (c->moved || c->act || c->press != L->band_press || !band_same(e, (flags >> 8) & 0xff))))
         return 0;                       // (the hints band names what focus, a press and the states allow)
-    if (!m && !e->spotted && L->next == PART_NONE && c->fl.on && c->sh.plan != MOY_UI_SHIFT_NONE)
+    if (!m && !e->spotted && L->next == PART_NONE && c->fl.on && c->sh.plan != MOY_UI_SHIFT_NONE
+        && (c->sh.dy || c->sh.in_dy))
         return 0;                       // a rows frame draws the rows its marks move, and no more
     if (m)
         join(u, &any, b);
@@ -9571,8 +9600,10 @@ static int part_of(uit_t *e, moy_ui_ctx_t *c, int x, int y, int w, int h, int fl
             join(u, &any, b);
         }
     }
-    if (!any)
+    if (!any && L->next != PART_NONE)
         return 0;
+    if (!any)                           // it is all there: the walk finds its stops, and draws one pixel
+        u[0] = x, u[1] = y, u[2] = x + 1, u[3] = y + 1;
     const int32_t in[4] = {x, y, x + w, y + h};
     for (int i = 0; i < 4; i++)
         u[i] = i < 2 ? (u[i] > in[i] ? u[i] : in[i]) : (u[i] < in[i] ? u[i] : in[i]);

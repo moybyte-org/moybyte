@@ -1027,17 +1027,102 @@ local function back_grown()
   return true
 end
 
--- page `p` in the store, built and lowered where another was; `step`, one of the two
-local function lowered(p, step)
-  made()
-  if LOWERED == p then return end
-  if not p.root then
-    build_page(p)
-    if step then return end
+-- -- the pages beside one another: each keeps its tree (uit_aside) while slides alone lead from one to
+-- the next, so what a peek built is what the slide lands on. Any other way to a page builds it anew.
+local ASIDE = {}                -- a place of the store's -> the page set aside there: { p, its front's tables }
+local PLACES = 2                -- (UIT_ASIDES)
+local AGE = 60000               -- a page beside is built anew for a peek once its tree is this old (ms)
+local SOON = 700                -- a page landed on with a tree older than this is built again to compare, this long after
+local LANDED = nil              -- the page landed on, until that
+
+local function clock() return type(time) == "function" and time() or 0 end
+
+local function tables()
+  return { DRAWS, POINTERS, CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, PANES, PANE_KIDS, ENDS }
+end
+
+-- the store's page exchanged with place `k`'s; false where there is no room
+local function exchange(k)
+  local rec = { p = LOWERED, t = tables() }
+  if X:aside(k) < 0 then return false end
+  local got = ASIDE[k] or { t = { {}, {}, {}, {}, {}, {}, {}, {}, {}, {} } }
+  ASIDE[k] = rec
+  DRAWS, POINTERS, CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, PANES, PANE_KIDS, ENDS = table.unpack(got.t)
+  LOWERED, HELD, FOCUS_SEEN, FRAMED = got.p, nil, nil, nil
+  return true
+end
+
+-- none of the pages set aside holds (their places stay the store's, for the next)
+local function forget()
+  for _, rec in pairs(ASIDE) do rec.p = nil end
+  LANDED = nil
+end
+
+-- where the page of `def` is set aside, true; else where the next page goes: a place that holds
+-- none, or one of a page not beside `def`
+local function place_of(def)
+  local free, far
+  for k = 0, PLACES - 1 do
+    local held = ASIDE[k] and ASIDE[k].p
+    if not held then free = k
+    elseif held.def == def then return k, true
+    elseif not def.beside or def.beside[1] ~= held.def.name and def.beside[2] ~= held.def.name then far = k end
   end
-  lower(p)
-  LOWERED = p
+  return free or far or 0, false
+end
+
+-- page `p` in the store, built and lowered where another was; `step`, one of the two; `keep`, the
+-- other set aside. A page whose tree is set aside takes neither. Whether it stands
+local function lowered(p, step, keep)
+  made()
+  if LOWERED == p then return true end
+  local k, there = place_of(p.def)
+  if there and (ASIDE[k].p == p or not p.root) and exchange(k) then
+    p.root, p.built, LOWERED = LOWERED.root, LOWERED.built, p
+  else
+    if not p.root then
+      build_page(p)
+      p.built = clock()
+      if step then return false end
+    end
+    if keep and LOWERED and LOWERED.def.beside then exchange(k) end
+    lower(p)
+    LOWERED = p
+  end
   if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
+  return true
+end
+
+-- whether two builds made the same tree (a function, a canvas's draw or a pointer's, is its own build's)
+local function same(a, b)
+  if a == b then return true end
+  if type(a) ~= "table" or type(b) ~= "table" then return false end
+  for k, v in pairs(a) do
+    if k ~= "up" and k ~= "at" and not same(v, b[k]) then return false end
+  end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+-- a tick: the page landed on whose tree was built a while before is built again once the finger has been
+-- up SOON ms, and takes the new one where what it is built from moved meanwhile
+I.BACK.tick = function(p)
+  local l = LANDED
+  if not l then return end
+  if l.p ~= p or LOWERED ~= p then LANDED = nil return end
+  local _, _, _, held = touch()
+  if held or X:slides() ~= 0 then l.at = clock() return end
+  if clock() - l.at < SOON then return end
+  LANDED = nil
+  local new = { def = p.def }
+  build_page(new)
+  p.built = clock()
+  if same(p.root, new.root) then return end
+  p.root = new.root
+  p.refocus = R.focused
+  lower(p)
+  if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
+  X:moved()
 end
 
 -- a handler's ui.focus, before the frame it moves focus in
@@ -1078,13 +1163,18 @@ end
 -- the page at side `s` of `p` (1 the left) drawn in its place, for the console to copy: no handler of
 -- it runs, its shown= neither, and p's own frame comes after, its focus where it was
 local PEEKED
+local SLID = nil                -- the page the last slide led to
 local function peek(p, s)
   local name = p.def.beside and p.def.beside[s]
   if not PAGES[name] then return false end
-  if not PEEKED or PEEKED.def.name ~= name then PEEKED = { def = PAGES[name] } end
+  if not PEEKED or PEEKED.def.name ~= name then
+    local k, there = place_of(PAGES[name])
+    if there and clock() - ASIDE[k].p.built >= AGE then ASIDE[k].p, there = nil, false end
+    PEEKED = there and ASIDE[k].p or { def = PAGES[name] }
+  end
   local first = LOWERED ~= PEEKED
   if first then p.refocus = R.focused end
-  lowered(PEEKED)
+  lowered(PEEKED, false, true)
   for _ = 1, first and 0 or 4 do    -- several owed pictures, in a frame that builds no page
     if X:pics_owed() then X:pics_step() end
   end
@@ -1100,13 +1190,23 @@ I.BACK.frame = function(p)
     s = 0
   end
   PEEKED = nil
+  if s ~= 0 then
+    SLID = p
+  elseif p ~= SLID and p ~= LOWERED then
+    local k = place_of(p.def)
+    if not ASIDE[k] or ASIDE[k].p ~= p then forget() end      -- (not back from a peek)
+  end
+  if s == SLIDES_IN and lowered(p, true, true) then
+    X:landed()                      -- its tree stood ready: it draws in this frame
+    if clock() - p.built > SOON then LANDED = { p = p, at = clock() } end
+    s = 0
+  end
   if s ~= 0 then                    -- the page's picture is under way: its keys are the app's still
-    if s == SLIDES_IN then lowered(p, true) end
     letters()
     if X:backed() and not back_grown() then back() end
     return framed(X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES))
   end
-  lowered(p)
+  lowered(p, false, SLID == p)
   local took = pane_keys() or canvas_keys()
   committed()
   pointers()
