@@ -154,7 +154,8 @@ typedef struct {
 #define MOY_OS_HANDLES 32u          // registrations a process holds at once
 #define MOY_OS_SLICE_US 20000       // a row's wait between looks at the process's end
 #define MOY_OS_REAP_US 2000000      // a stop's wait for the process's threads
-#define MOY_OS_STOP_US 2000000      // moy_stop's budget
+#define MOY_OS_STOP_US 2000000      // moy_stop's budget, of the module's own time
+#define MOY_OS_STOP_MOST_US 8000000 // ...and with what the console's answers took of it
 #define MOY_OS_LINK_US 20000000     // a socket row's wait for the network's link
 #define MOY_OS_SOCK_FD 32           // a socket's descriptor: this + its handle's slot
 
@@ -381,7 +382,9 @@ uint32_t moy_os_reap(uint32_t *ended, int32_t *codes, uint32_t n);
 bool moy_os_watch(void);
 
 // Stop service `pid`: its event descriptor hung up, main given
-// MOY_OS_STOP_US to return, then every thread ended and every registration
+// MOY_OS_STOP_US of its own time to return (a call the console answers, a
+// file's write among them, is none of it, up to MOY_OS_STOP_MOST_US in all),
+// then every thread ended and every registration
 // swept. Its exit status (137 when main ran out of time), or -1 for no such
 // service.
 int moy_os_stop(uint32_t pid);

@@ -717,6 +717,42 @@ def test_a_service_that_returns_is_reaped_and_one_that_will_not_is_killed(tmp_pa
     assert elf_binding.stop(pid) == 137
 
 
+@pytest.mark.parametrize("ends, code, least, most", [(3, 5, 2.9, 6), (60, 137, 7.9, 11)])
+def test_a_stop_counts_the_module_s_own_time(tmp_path, ends, code, least, most):
+    """What the console takes to write a game's files as it ends is none of the
+    MOY_OS_STOP_US it has to return, up to MOY_OS_STOP_MOST_US in all."""
+    from runtime import elf_binding, moy_log
+    from tools import elf_cart
+    src = tmp_path / "slow.c"
+    src.write_text("""#include <poll.h>
+#include <time.h>
+#include "moybyte/os.h"
+static char big[1000000];
+static double now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+int main(void) {
+    struct pollfd f = {MOY_EVQ_FD, POLLIN, 0};
+    while (!(f.revents & POLLHUP)) { poll(&f, 1, 100); }
+    for (const double from = now(); now() - from < %d;) {
+        if (moy_game_write("saves/a", 7, big, sizeof big) != 0) { return 9; }
+    }
+    return 5;
+}
+""" % ends)
+    path = elf_cart.build_module([str(src)], "host", str(tmp_path / "slow.elf"), signed=False)
+    (tmp_path / "cart").mkdir()
+    pid = moy_log.spawn("slow")
+    assert elf_binding.game(path, pid, "elf.slow", elf_binding.UNSIGNED, 320, 240,
+                            dir=str(tmp_path / "cart"), writable=b"saves/") is None
+    time.sleep(0.2)
+    t0 = time.monotonic()
+    assert elf_binding.game_stop(pid) == code
+    assert least <= time.monotonic() - t0 < most
+
+
 def test_a_service_s_wakes_are_charged_to_the_one_supervisor(tmp_path):
     """Each wake, from a poll of the event descriptor's return to the next,
     is a callback of the one supervisor's (moy_super.h): a wake over its
