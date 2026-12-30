@@ -104,6 +104,8 @@ struct moy_input {
     uint32_t was[MOY_INPUT_SOURCES];        // each source's held set at the last merge
     int32_t was_key[MOY_INPUT_SOURCES];     // and its key
     uint8_t news;                           // the source that brought news last, slot + 1
+    uint8_t looked;                         // ...as moy_input_changed saw it last
+    uint8_t told;                           // the kind of the source moy_input_news told last
     moy_input_sample_t smp;
     int32_t rep_delay, rep_rate;            // the repeat's parameters, ms
     uint32_t now;                           // the clock at the last merge
@@ -1463,8 +1465,28 @@ int moy_input_news(moy_input_t *t, uint32_t *h) {
         return 0;
     }
     *h = HANDLE(t->news - 1u);
-    t->news = 0;
+    t->news = t->looked = 0;
+    int k = moy_input_kind(t, *h);
+    t->told = k != MOY_INPUT_KIND_NONE ? (uint8_t)k : t->told;
     return 1;
+}
+
+int moy_input_kind(const moy_input_t *t, uint32_t h) {
+    int s = any_slot_of(t, h);
+    const char *n = s < 0 ? "" : t->name[s];
+    return strcmp(n, "touch") == 0 || strcmp(n, "tpad") == 0 ? MOY_INPUT_KIND_GLASS
+           : strstr(n, "pad") != NULL ? MOY_INPUT_KIND_PAD
+           : strcmp(n, "kbd") == 0 || strcmp(n, "ble") == 0 || strcmp(n, "usbhid") == 0
+           ? MOY_INPUT_KIND_KEYS : MOY_INPUT_KIND_NONE;
+}
+
+bool moy_input_changed(moy_input_t *t) {
+    if (t->news == t->looked) {
+        return false;                       // none, or the one looked at
+    }
+    t->looked = t->news;
+    int k = moy_input_kind(t, HANDLE(t->news - 1u));
+    return k != MOY_INPUT_KIND_NONE && t->told != MOY_INPUT_KIND_NONE && k != t->told;
 }
 
 void moy_input_release_all(moy_input_t *t) {

@@ -118,6 +118,11 @@ update has not proved itself yet) the game plays beside the console.
   is admitted by its signature or the cart's consent, as under the console. USB
   and Bluetooth pads and the glass play it; its saves are written each second,
   at a pause and at its end. Wi-Fi, services and the dev channel are not there.
+  `moy_game_in.c` says what an input is there, by the console's rules:
+  the letters are the game's buttons, and so is Start (the touch pad's pill, a
+  pad's, a keyboard's Enter) for a game that lists it, with Select or held
+  alone the pause card; `tests/test_game_buttons.py` holds every button from
+  every input to one table, beside the console and here.
   The pause card (`moy_game_card.h`) holds it: Resume, Restart, Volume,
   Brightness, where the stick stands, Quit.
   The PPA scales a picture from the game's own memory (`moy_game_view.h`), so

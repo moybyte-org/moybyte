@@ -494,6 +494,14 @@ uint32_t moy_input_kept(const moy_input_t *t);   // the press edges a paced cart
 // the first ask after it, 0 until a merge brings more. The console reads the
 // input in use from it (the hints draw that input's keys).
 int moy_input_news(moy_input_t *t, uint32_t *h);
+// What an input is, by its source's name: the glass (the touch pad's buttons
+// too), a pad, or keys; MOY_INPUT_KIND_NONE for any other.
+enum { MOY_INPUT_KIND_NONE, MOY_INPUT_KIND_GLASS, MOY_INPUT_KIND_PAD, MOY_INPUT_KIND_KEYS };
+int moy_input_kind(const moy_input_t *t, uint32_t h);
+// For who holds the frame in the console's place: whether news waits of an
+// input of another kind than moy_input_news told last, true once a source;
+// false while it has told none.
+bool moy_input_changed(moy_input_t *t);
 // This frame's repeats (and added steps) of `button`, and of the four
 // directions packed a byte each: left, right << 8, up << 16, down << 24.
 uint32_t moy_input_repeats(const moy_input_t *t, uint8_t button);

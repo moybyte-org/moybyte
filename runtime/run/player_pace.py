@@ -23,6 +23,7 @@ import moy_play as _moy_play
 import app_perms as _perms
 from devices import REMOTE as _REMOTE
 from audio_session import native as _audio_native
+from moy_input import MODS_AT as _MODS_AT, SHIFT as _SHIFT
 from ticks import _ticks_ms, _ticks_diff, _ticks_add
 # The kernel's frame loop (native/moy_kernel), on a tier whose frames are the
 # kernel's: a paced game's cadence is told to it.
@@ -48,6 +49,12 @@ def _info(run):
     build answers none."""
     info_of = getattr(_moy_play, "info", None)
     return info_of(run) if info_of is not None else None
+
+
+def _chord(i):
+    """Whether the key down is one with Ctrl, Alt or Super: the console's,
+    whose frames the front leaves it to (moy_play_front_frame)."""
+    return (getattr(i, "key_event", 0) or 0) >> _MODS_AT & ~_SHIFT & 0xFF
 
 
 class Pace:
@@ -400,11 +407,12 @@ class Pace:
 
     def front_again(self):
         """A console frame of a run that wants the front: ask for it again,
-        once Super is up. Super's press gave the frame back, and its tap (the
+        once Super is up, and a chord's key. Super's press gave the frame back, and its tap (the
         pause menu) or its hold (the task manager) are the console's frames'
         to read: a front taken while it is held never shows either."""
         pl = self.pl
-        if pl.paused_at or pl.detached or pl.ws.input.held("start"):
+        i = pl.ws.input
+        if pl.paused_at or pl.detached or i.held("start") or _chord(i):
             return
         pl.front = self.take_front()
 
@@ -433,9 +441,13 @@ class Pace:
             # for the front again once the pad stands still (`play_viewport`)
             # A frame of the game's own size past the front's copy gave it back
             # too: the next bind has the room, or the slot's copy is shown.
+            # So did a key of the console's, which opened nothing where the run
+            # comes this far; another input taken up asks by itself (`_input_kind`).
             wider = getattr(ws, "front_wider", None)
             wider = wider is not None and wider()
-            if wider or (tp is not None and tp.on):
+            i = ws.input
+            if (wider or (tp is not None and tp.on) or _chord(i) or i.pressed("stop")
+                    or i.pressed("full")):
                 pl._front_want = True
             return False
         ws.reset_canvas_state()

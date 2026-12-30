@@ -2317,6 +2317,8 @@ class Workstation:
         p = self.run.player
         if p is not None and self.run.buttons is not None:
             p.follow_buttons()
+            if p.front:                 # the kernel's front gave the frame back for this
+                p._front_want = True
 
     def input_joined(self, source, kind):
         """An input that comes and goes (a gamepad at the browser) arrived:
