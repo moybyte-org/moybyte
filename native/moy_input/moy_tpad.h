@@ -77,7 +77,8 @@ enum {
 // press on the picture is the game's (empty where the stick takes it),
 // whether A, B and pause too are outlines over the game, which fills the
 // glass (then no face is wanted and nothing is painted), and each pill's x, y,
-// width and height (X's and Y's a square of A's side).
+// width and height (X's and Y's a square of A's side). Before those: whether THE
+// FACES are outlines too, over a game that leaves them no band, and their names.
 enum {
     MOY_TPAD_G_FITS, MOY_TPAD_G_FULL, MOY_TPAD_G_GAP,
     MOY_TPAD_G_ZX, MOY_TPAD_G_ZY, MOY_TPAD_G_ZW, MOY_TPAD_G_ZH,
@@ -91,6 +92,8 @@ enum {
     MOY_TPAD_G_GX, MOY_TPAD_G_GY, MOY_TPAD_G_GW, MOY_TPAD_G_GH,     // the game
     MOY_TPAD_G_OVER,                    // the whole pad lies over the game, or pause alone
     MOY_TPAD_G_THEIRS,                  // a press on the game is the game's
+    MOY_TPAD_G_LINED,                   // THE FACES lie partly over the game: outlines, as OVER's
+    MOY_TPAD_G_NAMES,                   // what they print there (moy_ring.h's `names`)
     MOY_TPAD_G_PILL,                    // x, y, w, h a pill
     MOY_TPAD_GEO = MOY_TPAD_G_PILL + 4 * MOY_TPAD_PILLS
 };

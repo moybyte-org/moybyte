@@ -122,7 +122,10 @@ stands unrolled down a column: X, Y, B, A. A finger holds the one it lies on
 and the next too where it lies between them, and rolls from one to the other
 (moy_tpad.h's THE FACES; `_roll`). L and R are wide shoulders at one height
 over the stick and the buttons, down to where a thumb on those reaches them
-(`_near`). Select and Start are small, at the top with pause: beside a game
+(`_near`). With the stick on top of the game (ON TOP) a band too narrow for the
+diamond leaves it at its size, partly over the game's edge, by an eighth of
+the game at most, and drawn as outlines (`lined`), as the ring is; over a game
+that takes touch, whose picture is a finger's, it is the column. Select and Start are small, at the top with pause: beside a game
 Select at the left and Start by pause, or under Select where the right band is
 too narrow; under one, on either side of pause, between L and R. A game that
 lists those two alone has them added to the pad of one that lists none
@@ -221,6 +224,7 @@ WAY_MM = 8                      # Junior's two buttons' height
 # middles differ by less than this, in hundredths of a button; less down a
 # column (`_lay_four`), whose buttons stand closer than a diamond's.
 BOTH, BOTH_COLUMN = 40, 20
+LINED_PART = 8
 REACH_MM = 32                   # how far a thumb goes from the buttons' middle to a shoulder
 # The room a hand takes at those sizes: the width of its side, and the height
 # of pause over B and A, a row of pills more where some are listed, and
@@ -234,13 +238,16 @@ _DARK, _LIGHT = 0, 7            # the outlines over a game (MOY64 black and crea
 LINE_MM = 0.5                   # ...and the light one's width
 HINT_MS = 2000                  # how long the ring shows at rest over a game that fills the glass
 # The outlines (moy_ring.h's parts, a bit each).
-_STICK, _A, _B, _PAUSE = 3, 4, 8, 16
+_STICK, _A, _B, _PAUSE, _X, _Y = 3, 4, 8, 16, 32, 64
 # Px per mm where the console knows no diagonal: a 7" 1024x600's.
 _PER_MM = 6.7
 # What B and A print, as bytes: a str is encoded at each print.
 _LETTERS = (b"B", b"A")
 FACES = "ABXY"                  # what A, B, X and Y print where a cart's module names none
-_SHAPES = "\u25cb\u2715\u25b3\u25a1"       # ...and the names drawn as shapes: circle, cross, triangle, square
+# ...and all they can, in moy_ring.h's MOY_RING_GLYPH order; from _SHAPE on
+# drawn as shapes: circle, cross, triangle, square.
+NAMES = "ABXYCZ12\u25cb\u2715\u25b3\u25a1"
+_SHAPE = 8
 
 
 def letter(button):
@@ -264,7 +271,7 @@ def _one():
 
 
 def _shape(cv, i, x, y, r, w, ink, fill):
-    """Shape `i` of _SHAPES around (x, y), `r` to its edge, its line `w` wide."""
+    """Shape `i` of NAMES (from _SHAPE on) around (x, y), `r` to its edge, its line `w` wide."""
     if i == 0:
         cv.circ(x, y, r, ink)
         cv.circ(x, y, r - w, fill)
@@ -360,6 +367,8 @@ class TouchPad:
         self._both = 0
         self._names = [None] * 4
         self._name_w = [0] * 4
+        self._name_bits = 0
+        self.lined = False              # the four are outlines, partly over the game (`_lay_controls`)
         self._letters = [None, 0, 0, "ui", 1]   # look_gen, side, the faces' height and face
         # Its geometry as moy_tpad takes it, the stick's answer, the front's
         # holds handed back, and the look and layout its faces were taken for.
@@ -504,8 +513,9 @@ class TouchPad:
 
     def four_w(self):
         """The width a band beside the game up takes to hold A, B, X and Y at
-        their size; 0 for a game that lists neither X nor Y."""
-        if not self.buttons() or not self.listed() & _FOUR:
+        their size; 0 for a game that lists neither X nor Y, and with the pad
+        on top of the game (`tops`), whose edge they may lie over (`lined`)."""
+        if not self.buttons() or self.tops() or not self.listed() & _FOUR:
             return 0
         return int((BTN_MM * 2414 + GAP_MM * (2000 + 707)) * self.per_mm() / 1000 + 0.999)
 
@@ -674,11 +684,15 @@ class TouchPad:
 
     def _layout(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
         names = (self.ws.cart or {}).get("faces") or FACES
-        for i in range(4):              # a shape's place in _SHAPES, or the letter's bytes
-            c = names[i]
-            self._names[i] = (_SHAPES.index(c) if c in _SHAPES
-                              else (c if "!" <= c <= "~" else FACES[i]).encode())
+        self._name_bits = 0             # moy_ring.h's `names`
+        for i in range(4):              # a shape's place past _SHAPE, or the letter's bytes
+            k = NAMES.find(names[i])
+            if k < 0:
+                k = i
+            self._name_bits |= (k + 1) << 4 * i
+            self._names[i] = k - _SHAPE if k >= _SHAPE else NAMES[k].encode()
         self._letters[0] = None
+        self.lined = False
         self._lay(where, ax, ay, aw, ah, gx, gy, gw, gh)
         self._laid += 1
         # moy_tpad's copy: what a press lands on and the kernel's front
@@ -691,7 +705,7 @@ class TouchPad:
         for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
                   self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2],
                   self.pills, self._both, self.top, gx, gy, gw, gh, self.whole,
-                  self._key[14]):
+                  self._key[14], self.lined, (self._name_bits + 0x8000 & 0xFFFF) - 0x8000):
             g[i] = v
             i += 1
         for r in self._pill:
@@ -800,6 +814,7 @@ class TouchPad:
         want = self._key[11]
         alone = beside or self._key[12]
         while True:
+            self.lined = False
             more = want & ~_SELECT_START
             hl = hr = 0
             if more and under:
@@ -947,6 +962,13 @@ class TouchPad:
         four = want & _FOUR
         if four and self.fits:
             bd, step = self._diamond(rw - 2 * m, rh - 2 * m, pm, m)
+            if not step and top and not self._touches():
+                # on top of a game that takes no finger: the diamond, over the
+                # game's edge by no more than its LINED_PARTth part
+                over = self._diamond(rw - 2 * m + self._key[7] // LINED_PART, rh - 2 * m, pm, m)
+                if over[1]:
+                    bd, step = over
+                    self.lined = True
             self.fits = bd >= tap
         if not self.fits:
             return
@@ -971,7 +993,7 @@ class TouchPad:
         pair = min(rw, bd + 2 * step + 2 * m if four else bd * 9 // 4 + 2 * m)
         if not under or alone:
             pair = rw
-        cx = rx + rw - pair + pair // 2
+        cx = rx + rw - m - step - bd // 2 if self.lined else rx + rw - pair + pair // 2
         if under or top:                # the ring's room is the glass's left half
             z[2] = max(lw, min(aw // 2, aw - pair))
         if four:
@@ -1470,14 +1492,16 @@ class TouchPad:
                 cv.circ(cx, cy, self.knob, th["ink_dim"])
             # B and A
             sq = not self.pills & _FOUR     # the four's squares overlap, their discs do not
-            self._button(cv, self.b, ox, oy, 1, self._lit(G_B), bg, fill, edge, ink, hot, w, sq)
-            self._button(cv, self.a, ox, oy, 0, self._lit(G_A), bg, fill, edge, ink, hot, w, sq)
+            if not self.lined:              # else the compositor's (`lay`)
+                self._button(cv, self.b, ox, oy, 1, self._lit(G_B), bg, fill, edge, ink, hot, w, sq)
+                self._button(cv, self.a, ox, oy, 0, self._lit(G_A), bg, fill, edge, ink, hot, w, sq)
             if self.pills:
                 lit = 0
                 for i in range(len(PILLS)):
                     if self._lit(G_PILL + i):
                         lit |= 1 << i
-                self._pills(cv, ox, oy, lit, bg, fill, edge, ink, hot, w, False)
+                self._pills(cv, ox, oy, lit, bg, fill, edge, ink, hot, w, False,
+                            ~_FOUR if self.lined else 0x3F)
         if self.way is not None:
             self.way.paint(cv, self._back, self._moy, self._on, bg)
             return
@@ -1510,12 +1534,16 @@ class TouchPad:
                     parts = _STICK
                 if self.whole:
                     parts |= _A | _B
+                elif self.lined:
+                    parts |= (_A | _B | (_X if self.pills & 1 else 0)
+                              | (_Y if self.pills & 2 else 0))
             if self.whole and self.pause[2]:
                 parts |= _PAUSE
             if parts and self._covered(x, y):
                 parts = 0
         if parts:
             tpad_lay(parts, (_A if self._lit(G_A) else 0) | (_B if self._lit(G_B) else 0)
+                     | (_X if self._lit(G_X) else 0) | (_Y if self._lit(G_Y) else 0)
                      | (_PAUSE if self._lit(G_PAUSE) else 0),
                      self.bx, self.by, self.kx, self.ky)
             self.laid = True
@@ -1638,13 +1666,14 @@ class TouchPad:
                 if tpad_face(F_KNOB + lit, 2, buf, st, dx, dy) == 0:
                     break
             # B and A, dim and lit
-            self._button(cv, self.b, ox, oy, 1, lit, bg, fill, edge, ink, hot, w)
-            tpad_face(F_B + lit, 2, buf, st, dx, dy)
-            self._button(cv, self.a, ox, oy, 0, lit, bg, fill, edge, ink, hot, w)
-            tpad_face(F_A + lit, 2, buf, st, dx, dy)
+            if not self.lined:
+                self._button(cv, self.b, ox, oy, 1, lit, bg, fill, edge, ink, hot, w)
+                tpad_face(F_B + lit, 2, buf, st, dx, dy)
+                self._button(cv, self.a, ox, oy, 0, lit, bg, fill, edge, ink, hot, w)
+                tpad_face(F_A + lit, 2, buf, st, dx, dy)
             on = 0x3F if lit else 0
             for i in range(len(PILLS)):     # one at a time: X's and Y's squares overlap
-                if self.pills >> i & 1:
+                if self.pills >> i & 1 and not (self.lined and i < 2):
                     self._pills(cv, ox, oy, on, bg, fill, edge, ink, hot, w, True, 1 << i)
                     tpad_face(F_PILL + 2 * i + lit, 2, buf, st, dx, dy)
 
@@ -1730,8 +1759,8 @@ class TouchPad:
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w, sq=True):
         """Button `i` (A, B, X, Y): a disc, its square's corners the ground's
-        where `sq`, its name in the theme's face or as one of _SHAPES; on top, where the stick's knob stands with no ring, in
-        the knob's colour."""
+        where `sq`, its name in the theme's face or as a shape;
+        on top, where the stick's knob stands with no ring, in the knob's colour."""
         if self.top:
             edge = self.ws.theme_colors["ink_dim"]
             if not on:

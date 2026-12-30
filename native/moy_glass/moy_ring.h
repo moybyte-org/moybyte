@@ -1,6 +1,7 @@
 // moy_ring: the touch pad's outlines on top of a game (runtime/shell/touch_pad.py,
 // ON TOP), as every compositor draws them: the stick's ring and the knob in
-// it, and, where the game fills the glass, A, B and pause. Each line is `w`
+// it, where the game fills the glass A, B and pause, and where it leaves the
+// four of A, B, X and Y no room beside it those. Each line is `w`
 // pixels of `light` between two single ones of `dark`, so it shows over any
 // picture. moy_tpad.c says where they are (moy_tpad_ring); the DSI and rotated
 // compositors stamp them into the buffer they show (moy_cursor.h), the banded
@@ -15,7 +16,8 @@
 #include <stdint.h>
 
 // The parts, in the order they are drawn.
-enum { MOY_RING_RING, MOY_RING_KNOB, MOY_RING_A, MOY_RING_B, MOY_RING_PAUSE, MOY_RING_PARTS };
+enum { MOY_RING_RING, MOY_RING_KNOB, MOY_RING_A, MOY_RING_B, MOY_RING_PAUSE, MOY_RING_X, MOY_RING_Y,
+       MOY_RING_PARTS };
 
 typedef struct {
     uint8_t parts;              // which stand, a bit each
@@ -24,6 +26,9 @@ typedef struct {
     int16_t kx, ky;             // the knob's, from it
     int16_t r, k, w;            // the two radii, and the light line's width
     int16_t ax, ay, bx, by, br; // A's and B's centres and radius
+    int16_t xx, xy, yx, yy;     // X's and Y's
+    uint16_t names;             // what A, B, X and Y print, a nibble each from the low one: 0 its own
+                                // letter, else a place in MOY_RING_GLYPH and one
     int16_t px, py, pw, ph;     // pause's two bars: the box they stand in
     int16_t game[4];            // the game under them: x, y, w, h
     uint16_t light, dark, hot;  // in the picture's own byte order
@@ -77,17 +82,41 @@ static inline int moy_ring_circle(int cx, int r, int dy, int w, uint16_t light, 
     return n;
 }
 
-// A and B, 7 by 9 cells, a row a byte, the left cell the high bit of seven.
+// What a button prints (touch_pad.py's NAMES): A B X Y C Z 1 2 and a circle, a cross, a
+// triangle and a square. 7 by 9 cells, a row a byte, the left cell the high bit of seven.
 #define MOY_RING_LW 7
 #define MOY_RING_LH 9
-static const uint8_t MOY_RING_LETTER[2][MOY_RING_LH] = {
+#define MOY_RING_GLYPHS 12
+#define MOY_RING_SHAPE 8                // from here on a shape, a cell its line
+static const uint8_t MOY_RING_GLYPH[MOY_RING_GLYPHS][MOY_RING_LH] = {
     {0x1C, 0x3E, 0x63, 0x63, 0x7F, 0x7F, 0x63, 0x63, 0x63},
     {0x7E, 0x63, 0x63, 0x63, 0x7E, 0x63, 0x63, 0x63, 0x7E},
+    {0x63, 0x63, 0x36, 0x36, 0x1C, 0x36, 0x36, 0x63, 0x63},
+    {0x63, 0x63, 0x36, 0x36, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C},
+    {0x3E, 0x7F, 0x63, 0x60, 0x60, 0x60, 0x63, 0x7F, 0x3E},
+    {0x7F, 0x7F, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x7F, 0x7F},
+    {0x0C, 0x1C, 0x3C, 0x0C, 0x0C, 0x0C, 0x0C, 0x3F, 0x3F},
+    {0x3E, 0x7F, 0x63, 0x03, 0x0E, 0x38, 0x60, 0x7F, 0x7F},
+    {0x00, 0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C, 0x00},
+    {0x00, 0x41, 0x22, 0x14, 0x08, 0x14, 0x22, 0x41, 0x00},
+    {0x00, 0x08, 0x14, 0x14, 0x22, 0x22, 0x41, 0x7F, 0x00},
+    {0x00, 0x7F, 0x41, 0x41, 0x41, 0x41, 0x41, 0x7F, 0x00},
 };
 
-// A letter's cell, in pixels, in a circle of radius `r`.
-static inline int moy_ring_cell(int r) {
-    int s = r / 13;
+// A button's part among A, B, X and Y, and its centre; -1 for another part.
+static inline int moy_ring_button(const moy_ring_t *g, int part, int *x, int *y) {
+    switch (part) {
+    case MOY_RING_A: *x = g->ax, *y = g->ay; return 0;
+    case MOY_RING_B: *x = g->bx, *y = g->by; return 1;
+    case MOY_RING_X: *x = g->xx, *y = g->xy; return 2;
+    case MOY_RING_Y: *x = g->yx, *y = g->yy; return 3;
+    default: return -1;
+    }
+}
+
+// Glyph `k`'s cell, in pixels, in a circle of radius `r`.
+static inline int moy_ring_cell(int k, int r) {
+    int s = r / (k < MOY_RING_SHAPE ? 13 : 9);
     return s < 1 ? 1 : s > 6 ? 6 : s;
 }
 
@@ -151,15 +180,17 @@ static inline int moy_ring_row(const moy_ring_t *g, int part, int y, moy_ring_ru
         }
         return n;
     }
-    if (part == MOY_RING_A || part == MOY_RING_B) {
-        int cx = part == MOY_RING_A ? g->ax : g->bx, dy = y - (part == MOY_RING_A ? g->ay : g->by);
+    int cx, cy, i = moy_ring_button(g, part, &cx, &cy);
+    if (i >= 0) {
+        int dy = y - cy, name = g->names >> (4 * i) & 15;
+        int k = name > 0 && name <= MOY_RING_GLYPHS ? name - 1 : i;
         if (dy < -g->br || dy > g->br) {
             return 0;
         }
         int n = moy_ring_circle(cx, g->br, dy, g->w, light, g->dark, o);
-        int s = moy_ring_cell(g->br);
-        return n + moy_ring_letter(MOY_RING_LETTER[part - MOY_RING_A], s, cx - MOY_RING_LW * s / 2,
-                                   dy + MOY_RING_LH * s / 2, light, g->dark, o + n);
+        int s = moy_ring_cell(k, g->br);
+        return n + moy_ring_letter(MOY_RING_GLYPH[k], s, cx - MOY_RING_LW * s / 2, dy + MOY_RING_LH * s / 2,
+                                   light, g->dark, o + n);
     }
     const bool knob = part == MOY_RING_KNOB;
     int r = knob ? g->k : g->r, dy = y - g->y - (knob ? g->ky : 0);
@@ -187,9 +218,7 @@ static inline void moy_ring_part(const moy_ring_t *g, int part, int *b) {
         x += g->kx;
         y += g->ky;
         r = g->k;
-    } else if (part != MOY_RING_RING) {
-        x = part == MOY_RING_A ? g->ax : g->bx;
-        y = part == MOY_RING_A ? g->ay : g->by;
+    } else if (moy_ring_button(g, part, &x, &y) >= 0) {
         r = g->br;
     }
     b[0] = x - r;

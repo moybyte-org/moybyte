@@ -3,6 +3,7 @@ console played by finger alone the stick, A, B and pause stand beside the
 game, never over it, press the buttons the game reads through the real
 pointer path, open the pause card, and go away on a key press."""
 
+import ctypes
 import json
 import os
 
@@ -1092,6 +1093,7 @@ def _controls(tp):
 
 
 FOUR = ("a", "b", "x", "y")
+SHAPES = T.NAMES[T._SHAPE:]
 
 
 def _middle(r):
@@ -1327,18 +1329,97 @@ def test_the_four_print_what_the_cart_s_module_names(tmp_path):
     ws, drv = _listing(tmp_path, T.PILLS, (1024, 600), 7.0)
     tp = ws.tpad
     seen = {}
-    for faces in (None, "ABXY", T._SHAPES, "CB\u2620A"):
+    for faces in (None, "ABXY", SHAPES, "CB\u2620A"):
         ws.cart["faces"] = faces
         tp.release()
         _frames(ws, drv, 4)
         assert ws.run.player.cart_error is None and tp.shows()
         seen[faces] = [_rect_px(ws.sys_canvas, r)
                        for r in (tp.a, tp.b, tp._pill[0], tp._pill[1])]
-    letters, shapes, odd = seen["ABXY"], seen[T._SHAPES], seen["CB\u2620A"]
+    letters, shapes, odd = seen["ABXY"], seen[SHAPES], seen["CB\u2620A"]
     assert seen[None] == letters
     assert all(a != b for a, b in zip(letters, shapes))
     assert odd[2] == letters[2] and odd[1] == letters[1], "X keeps its letter"
     assert odd[0] != letters[0] and odd[3] != letters[3]
+
+
+def _over_the_edge(tmp_path, pad_top=True, hint=("buttons",)):
+    """A 7" glass's density whose game leaves bands of 112 px, 17 mm, as a
+    1024x600's does at 2.5 times: too narrow for a diamond."""
+    ws, drv = _listing(tmp_path, T.PILLS, (864, 480), 5.83)
+    ws.toggles.set_pad_top(pad_top)
+    ws.cart["input"] = list(hint)
+    ws.pointer.visible = False
+    ws.tpad.release()
+    _frames(ws, drv, 5)
+    return ws, drv, ws.tpad
+
+
+def test_on_top_of_a_large_game_the_four_lie_over_its_edge_as_outlines(tmp_path):
+    """With the pad on top of a game whose band is too narrow, the diamond
+    keeps its size and lies over the game's edge by an eighth of it at most,
+    outlines alone, with everything else in the band; a finger there holds its
+    button, whose line lights."""
+    ws, drv, tp = _over_the_edge(tmp_path)
+    game = _game_rect(ws)
+    r = _rects(tp)
+    four = [r[n] for n in FOUR]
+    assert tp.lined and tp.shows() and tp.four_w() == 0, "no band is asked for"
+    assert tp.a[2] >= 10 * tp.per_mm()
+    edge = game[0] + game[2]
+    assert edge - game[2] // 8 <= min(q[0] for q in four) < edge
+    assert max(q[0] + q[2] for q in four) <= ws.sys_canvas.w
+    for n in ("l", "r", "select", "start"):
+        assert not _meets(r[n], game) and not any(_meets(r[n], q) for q in four), n
+    # the game's own colour shows through a button, inside its line
+    x, y, s, _h = r["y"]
+    inside, line, beside = [_rect_px(ws.sys_canvas, q) for q in (
+        (x + s // 4, y + s // 4, 1, 1), (x + s // 2, y + 2, 1, 1), (x - 6, y + s // 2, 1, 1))]
+    assert inside == beside != line
+    dim = _rect_px(ws.sys_canvas, r["y"])
+    drv.touch(x + s // 2, y + s // 2)
+    _frames(ws, drv, 2)
+    assert _held(ws) == {"y"} and _rect_px(ws.sys_canvas, r["y"]) != dim
+    (bx, by), (yx, yy) = _middle(r["b"]), _middle(r["y"])
+    drv.touch_drag(int((bx + yx) / 2), int((by + yy) / 2))
+    _frames(ws, drv, 2)
+    assert _held(ws) == {"b", "y"}
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert _held(ws) == set() and _rect_px(ws.sys_canvas, r["y"]) == dim
+
+
+@pytest.mark.parametrize("top, hint", [(False, ("buttons",)), (True, ("buttons", "touch"))])
+def test_beside_a_game_or_over_one_a_finger_plays_the_four_stay_in_the_band(tmp_path, top, hint):
+    ws, _drv, tp = _over_the_edge(tmp_path, top, hint)
+    assert tp.shows() and not tp.lined and sorted(_pills(tp)) == sorted(T.PILLS)
+    assert not any(_meets(q, _game_rect(ws)) for q in _rects(tp).values())
+
+
+def test_the_kernel_s_front_lines_the_four_as_the_console_does(tmp_path):
+    """moy_tpad says the same outlines for the front as `lay` does for the
+    console, at rest and with a button held, and packs no face of theirs."""
+    from moy_glass_face import moy_ring_t
+    from moy_input_face import _lib
+    ws, drv, tp = _over_the_edge(tmp_path)
+    lib = _lib()
+
+    def ring():
+        o = moy_ring_t()
+        assert lib.moy_tpad_ring(ctypes.byref(o))
+        assert o.parts == 0x6C          # A, B, X and Y (moy_ring.h)
+        o.x = o.y = 0                   # the stick's, which rests
+        return bytes(o)
+
+    for held in (T.G_NONE, T.G_Y):
+        tp.grab = held
+        tp.lay()
+        console = ring()
+        assert tp.arm_front()
+        assert ring() == console, held
+        tp.from_front()
+        tp.grab = T.G_NONE
+        _frames(ws, drv, 4)             # every buffer painted again: the front may take it
 
 
 def test_the_note_on_start_and_select_is_a_pad_s(tmp_path, monkeypatch):

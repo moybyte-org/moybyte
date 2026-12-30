@@ -25,6 +25,7 @@ static const uint8_t DIRS[4][2] = {
 // The outlines on top (moy_ring.h's parts): the stick's, and A's and B's.
 #define STICK ((1 << MOY_RING_RING) | (1 << MOY_RING_KNOB))
 #define MARKS ((1 << MOY_RING_A) | (1 << MOY_RING_B))
+#define FOUR_FACES ((3u << MOY_TPAD_F_B) | (3u << MOY_TPAD_F_A) | (15u << MOY_TPAD_F_PILL))
 #define FACES_BASE ((1u << MOY_TPAD_F_PILL) - 1u)
 #define NOT_OWED 255u
 #define RINGS 3                         // the buffers a compositor keeps, at most
@@ -93,7 +94,7 @@ static uint32_t faces_wanted(void) {
             m |= 3u << (MOY_TPAD_F_PILL + 2 * i);
         }
     }
-    return m;
+    return P.g[MOY_TPAD_G_LINED] ? m & ~FOUR_FACES : m;
 }
 
 // Half the side of the stick's ground: the ring's, or, on top of a game, the
@@ -408,7 +409,11 @@ bool moy_tpad_ring(moy_ring_t *o) {
     if (P.armed) {
         parts = !g[MOY_TPAD_G_OVER] ? 0 : (g[MOY_TPAD_G_FULL] ? MARKS : 0)
                 | (g[MOY_TPAD_G_PS] ? 1 << MOY_RING_PAUSE : 0);
-        hot = (lit(MOY_TPAD_A) ? 1 << MOY_RING_A : 0) | (lit(MOY_TPAD_B) ? 1 << MOY_RING_B : 0);
+        if (g[MOY_TPAD_G_LINED]) {
+            parts |= MARKS | (pill_on(0) ? 1 << MOY_RING_X : 0) | (pill_on(1) ? 1 << MOY_RING_Y : 0);
+        }
+        hot = (lit(MOY_TPAD_A) ? 1 << MOY_RING_A : 0) | (lit(MOY_TPAD_B) ? 1 << MOY_RING_B : 0)
+              | (lit(MOY_TPAD_X) ? 1 << MOY_RING_X : 0) | (lit(MOY_TPAD_Y) ? 1 << MOY_RING_Y : 0);
         if (lit(MOY_TPAD_STICK)) {
             parts |= STICK;
             ring_at(P.h.ox, P.h.oy, at);
@@ -421,6 +426,7 @@ bool moy_tpad_ring(moy_ring_t *o) {
     if (parts == 0) {
         return false;
     }
+    const int16_t *x = pill_at(0), *y = pill_at(1);
     int r = g[MOY_TPAD_G_AS] / 2, ps = g[MOY_TPAD_G_PS], pw = ps * 2 / 7, ph = ps / 3;
     *o = (moy_ring_t){
         .parts = (uint8_t)parts, .lit = (uint8_t)hot,
@@ -428,7 +434,9 @@ bool moy_tpad_ring(moy_ring_t *o) {
         .r = g[MOY_TPAD_G_RING], .k = g[MOY_TPAD_G_KNOB], .w = (int16_t)P.pen[0],
         .ax = (int16_t)(g[MOY_TPAD_G_AX] + r), .ay = (int16_t)(g[MOY_TPAD_G_AY] + r),
         .bx = (int16_t)(g[MOY_TPAD_G_BX] + r), .by = (int16_t)(g[MOY_TPAD_G_BY] + r),
-        .br = (int16_t)(r - 1),
+        .br = (int16_t)(r - 1), .names = (uint16_t)g[MOY_TPAD_G_NAMES],
+        .xx = (int16_t)(x[0] + r), .xy = (int16_t)(x[1] + r),
+        .yx = (int16_t)(y[0] + r), .yy = (int16_t)(y[1] + r),
         // at its square's side by the glass's edge
         .px = (int16_t)(g[MOY_TPAD_G_PX] + (g[MOY_TPAD_G_PX] > g[MOY_TPAD_G_GX] + g[MOY_TPAD_G_GW] / 2
                                             ? ps - pw - pw / 4 : pw / 4)),
@@ -911,7 +919,8 @@ int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out) 
     // since: a control's presents are `nbufs` in a row, one a kept buffer.
     for (int begun = 1; begun >= 0; begun--) {
         for (int c = MOY_TPAD_STICK; c < MOY_TPAD_CONTROLS && n < MOY_TPAD_RECTS; c++) {
-            bool drawn = c != MOY_TPAD_PAUSE && (c < MOY_TPAD_PILL || pill_on(c - MOY_TPAD_PILL));
+            bool drawn = c != MOY_TPAD_PAUSE && (c < MOY_TPAD_PILL || pill_on(c - MOY_TPAD_PILL))
+                         && !(P.g[MOY_TPAD_G_LINED] && grouped(c));
             if (!drawn || P.paints[c] >= nbufs || (P.paints[c] > 0) != (begun != 0)) {
                 continue;
             }

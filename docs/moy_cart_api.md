@@ -640,10 +640,10 @@ system has, so the touch pad draws no button that does nothing:
 ```
 
 `"buttons"` is read as the cart's is, in its place. `"faces"` is what the pad prints on A, B,
-X and Y, four characters in that order: a letter or a digit each, or one of four shapes, the
-circle `○`, the cross `✕`, the triangle `△` and the square `□`. It changes the print alone:
-the button is still `a` to the game. A character that is none of these leaves that button its
-own letter, and a value that is not a list, or not four characters, counts as not there.
+X and Y, four characters in that order, each one of `A` `B` `C` `X` `Y` `Z` `1` `2` or of
+four shapes, the circle `○`, the cross `✕`, the triangle `△` and the square `□`. It changes
+the print alone: the button is still `a` to the game. Any other character leaves that button
+its own letter, and a value that is not a list, or not four characters, counts as not there.
 
 **Declaring a smaller canvas (SPEC.md 1/3.1):** `manifest.json` may carry
 `"canvas": "160x120"` or `"canvas": "128x128"` (default `"320x240"`) — the cart

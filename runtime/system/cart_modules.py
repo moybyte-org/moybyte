@@ -61,8 +61,8 @@ nothing).
 A module whose system has other buttons than the cart's `buttons` lists its
 own, `"buttons": ["select", "start"]`, and `"faces": "CBYA"` says what the
 touch pad's A, B, X and Y print: a letter each, or a circle, cross, triangle
-or square (runtime/shell/touch_pad.py's _SHAPES), and its own letter for what
-it cannot print. A console below API level 31 reads the cart's `buttons`.
+or square (runtime/shell/touch_pad.py's NAMES), and its own letter for what it
+cannot print. A console below API level 31 reads the cart's `buttons`.
 """
 
 import json
