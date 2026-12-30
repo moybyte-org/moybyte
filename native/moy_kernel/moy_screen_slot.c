@@ -600,6 +600,16 @@ static uint32_t seat_pressed(const seat_t *b) {
     return seat_held(b) & ~b->said & b->edge;
 }
 
+// A call's buttons into every seat, the others' among its words `in`.
+static void seats_see(slot_t *s, uint32_t held, uint32_t pressed, const int32_t *in, int n) {
+    seat_see(&s->seat[0], held, pressed);
+    for (int p = 1; p < SEATS; p++) {
+        int at = MOY_SCREEN_SLOT_IN_SEED - 1 + 2 * p;
+        seat_see(&s->seat[p], at + 1 < n ? (uint32_t)in[at] : 0u,
+                 at + 1 < n ? (uint32_t)in[at + 1] : 0u);
+    }
+}
+
 // The message was read: what it said of the seat is said.
 static void seat_read(seat_t *b) {
     uint32_t one = b->owe1, paid = b->told ^ b->said;
@@ -669,12 +679,9 @@ static bool frame_say(slot_t *s, uint32_t held, uint32_t pressed, uint32_t ms, c
     if (n > 0) {
         memcpy(w, in, (size_t)n * sizeof w[0]);
     }
-    seat_see(&s->seat[0], held, pressed);
-    for (int p = 1; p < SEATS; p++) {
-        int at = MOY_SCREEN_SLOT_IN_SEED - 1 + 2 * p;
-        seat_see(&s->seat[p], at + 1 < n ? (uint32_t)in[at] : 0u,
-                 at + 1 < n ? (uint32_t)in[at + 1] : 0u);
-    }
+    seat_t was[SEATS];
+    memcpy(was, s->seat, sizeof was);
+    seats_see(s, held, pressed, in, n);
     bool ok = false;
     if (s->told) {
         int32_t both[MOY_SCREEN_SLOT_IN];
@@ -694,10 +701,12 @@ static bool frame_say(slot_t *s, uint32_t held, uint32_t pressed, uint32_t ms, c
                 return false;
             }
         }
-        if (!ok) {                              // it was read
+        if (!ok) {      // it was read: the call's changes count from what it said, not past the three owed before
+            memcpy(s->seat, was, sizeof was);
             for (int p = 0; p < SEATS; p++) {
                 seat_read(&s->seat[p]);
             }
+            seats_see(s, held, pressed, in, n);
             s->told = 0;
         }
     }

@@ -11,6 +11,7 @@ import ctypes
 import json
 import random
 import threading
+import time
 
 import pytest
 
@@ -546,6 +547,20 @@ def test_taps_past_three_changes_end_as_the_button_is(said):
     assert got == [[A, A], [0, 0], [0, 0], [0, 0]]
 
 
+def test_a_change_after_a_read_counts_from_what_that_read_said(said):
+    """Three changes owed, one of them read: the next makes three again, and
+    none goes."""
+    say, read = said
+    assert say() and read()
+    assert say(A, A) and say(0) and say(A, A)
+    got = [read()[:2]]
+    assert say(0)
+    for _ in range(3):
+        got.append(read()[:2])
+        assert say(0)
+    assert got == [[A, A], [0, 0], [A, A], [0, 0]]
+
+
 def test_a_button_held_with_no_press_is_no_press(said):
     say, read = said
     assert say() and read()
@@ -593,14 +608,19 @@ def test_a_match_s_ticks_are_each_a_message_as_it_is(said):
 
 def test_a_message_renewed_while_it_is_read_is_whole_and_none_is_lost(said):
     """A reader on another thread: every message parses, the milliseconds add
-    up to what was said, and as many presses arrive as were made."""
+    up to what was said, and as many presses arrive as were made. A button
+    owes three changes at most (moy_screen_slot.h), so the next waits for a
+    reader the machine is slow to run."""
     say, read = said
     got, stop = [], threading.Event()
+    changes, paid = 0, 0
 
     def reader():
+        nonlocal paid
         while not stop.is_set():
             m = read()
             if m is not None:
+                paid += m[0] != (got[-1][0] if got else 0)
                 got.append(m)
                 stop.wait(0.0004 * (len(got) % 3))
     t = threading.Thread(target=reader)
@@ -609,12 +629,23 @@ def test_a_message_renewed_while_it_is_read_is_whole_and_none_is_lost(said):
     try:
         for i in range(6000):
             if i % 40 == 0:
+                end = time.monotonic() + 30
+                while changes - paid > 2:
+                    assert time.monotonic() < end, "nothing is read"
+                    stop.wait(0.0003)
                 held ^= A
+                changes += 1
             ms = 1 + i % 1000
             assert say(held, held if i % 40 == 0 else 0, ms, {X: i, Y: i, PTR: 3})
             total += ms
             if i % 8 == 0:
                 stop.wait(0.0003)
+        end = time.monotonic() + 30
+        while paid < changes:           # (what is owed comes with the calls after)
+            assert time.monotonic() < end, "nothing is read"
+            assert say(held, 0, 1, {X: 1, Y: 1, PTR: 3})
+            total += 1
+            stop.wait(0.0003)
     finally:
         stop.wait(0.05)
         stop.set()
