@@ -371,6 +371,9 @@ function Src:poll(id)
         local it = e and item_of(e)
         if kind == "sky" and not (it and it.look) and self.due[id] then self.due[id] = self.now + 20000 end    -- a home that starts
         if not it then return end
+        -- asked before the line opened, it is older than what the line has said since: a smoke
+        -- alarm's "off" would end its warning
+        if kind ~= "sky" and self.line and self.line.s and self.line.raw[id] then return end
         if kind == "sky" then
             local f = self.sky[id] or {}
             it.days, it.hours = f.days, f.hours

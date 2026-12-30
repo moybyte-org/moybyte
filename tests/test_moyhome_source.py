@@ -310,6 +310,38 @@ def test_what_changes_in_the_home_is_told_and_nothing_is_asked_for(app):
     assert not _polls(app.home)
 
 
+BELL = "event.front_door"
+NEWS = [("binary_sensor.hall_smoke", "on"), (BELL, "2026-12-30T12:00:00.000+00:00"),
+        ("alarm_control_panel.house", "triggered"), ("lock.front_door", "unlocked"), ("cover.garage", "open"),
+        ("light.kitchen_ceiling", "off"), ("media_player.living_room", "paused"), ("sensor.kitchen_temperature", "25.5")]
+
+
+def test_an_answer_older_than_the_line_s_word_changes_nothing(app):
+    """What is asked for while the line opens may be answered after the line has said that there is smoke."""
+    app.home.put(BELL, "2026-12-30T08:00:00.000+00:00", device_class="doorbell", event_types=["ring"],
+                 event_type="ring", friendly_name="Front door")
+    ids = [id_ for id_, _new in NEWS]
+    _told(app, "{ %s }" % ", ".join("'%s'" % i for i in ids))
+    app.lua("OLD = {}")
+    for id_ in ids:
+        app.lua("OLD['%s'] = { A:poll('%s'), [==[%s]==] }" % (id_, id_, json.dumps(app.home.states[id_])))
+    app.lua("function old(id) local was = H[id]; OLD[id][1].done(JSON.read(OLD[id][2])); return H[id] ~= was end")
+
+    def taken():
+        return [i for i in ids if app.value("old('%s')" % i) == "true"]
+    assert taken() == ids                       # the first word of each: nothing else has said any
+    app.tick(until="A.line.up")
+    for id_, new in NEWS:
+        app.lua("WAS = H['%s']" % id_)
+        app.home.states[id_]["state"] = new
+        app.tick(ms=20, until="H['%s'] ~= WAS" % id_)
+    assert taken() == [] and app.value("H['%s'].on" % ids[0]) == "true"
+    app.lua("A.line:down()")
+    assert taken() == ids                       # with no line, what was asked for counts
+    app.tick(ms=50, until="A.line.up", most=1200)       # ...and once it is back, what it says
+    assert taken() == [] and app.value("H['%s'].on" % ids[0]) == "true"
+
+
 def test_a_lamp_is_moved_by_the_line_and_its_new_state_comes_back(app):
     _told(app, "{ 'light.kitchen_ceiling' }")
     app.tick(until="A.line.up")
