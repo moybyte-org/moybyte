@@ -14,9 +14,9 @@
 // card is up, and the other two take the picture from it.
 //
 // A press between two pictures lights its button at once (moy_view_light): the
-// buffer the panel shows takes the face, a small square, and is not shown anew.
-// The one thing drawn into a shown buffer, and the same shape in another
-// colour, so a scan that crosses it shows a button half lit for one refresh.
+// buffer the panel shows takes the face, a small square, or the outlines, a
+// held one's line the wider, and is not shown anew. The one thing drawn into a
+// shown buffer: a scan that crosses it shows a button half lit for one refresh.
 #ifndef MOY_GAME_VIEW_H
 #define MOY_GAME_VIEW_H
 
