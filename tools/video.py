@@ -78,15 +78,22 @@ def left_over(path):
     return out
 
 
-def command(src, dst, info, a, end):
+def picture(src, info, turn=None):
+    """The video track of `src` and the filters that set it upright and in a
+    plain screen's colours."""
     video = next((s for s in info["streams"] if s["codec_type"] == "video"
                   and not (s.get("disposition") or {}).get("attached_pic")), None)
     if video is None:
         raise Bad("%s has no picture" % src)
-    chain = [TURNS[a.turn]] if a.turn else []
-    if video.get("color_transfer") in HDR:      # a phone's HDR, in a plain screen's colours
+    chain = [TURNS[turn]] if turn else []
+    if video.get("color_transfer") in HDR:
         chain += ["zscale=t=linear:npl=100", "format=gbrpf32le", "tonemap=hable:desat=0",
                   "zscale=p=bt709:t=bt709:m=bt709:r=tv"]
+    return video, chain
+
+
+def command(src, dst, info, a, end):
+    video, chain = picture(src, info, a.turn)
     n = a.size
     chain += ["scale=w='if(gt(iw,ih),-2,trunc(min(%d,iw)/2)*2)':"
               "h='if(gt(iw,ih),trunc(min(%d,ih)/2)*2,-2)':flags=lanczos" % (n, n), "format=yuv420p"]
