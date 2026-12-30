@@ -923,7 +923,10 @@ class ConsoleCalls:
         return int(bool(self._as(g, _moybyte.front)))
 
     def installed(self, g, cap):
-        return self._shelf(g, cap, _moybyte.installed)
+        def lines():                    # a compiled program's: a line each, tabs between
+            rows = _moybyte.installed()
+            return rows and "\n".join(["\t".join((r["id"], r["kind"], r["name"])) for r in rows])
+        return self._shelf(g, cap, lines)
 
     def cover(self, g, name, cap):
         return self._shelf(g, cap, _moybyte.cover, name)

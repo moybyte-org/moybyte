@@ -2686,12 +2686,13 @@ end, { title = "Timer", shown = "rung_shown" })
 local covers, have_covers = {}, {}      -- the ids whose picture is still to be read, and those read
 local installed = ""                    -- the list as last heard
 function show_shelf()
-    local now = moybyte.installed() or ""
+    local all, now = moybyte.installed() or {}, ""
+    for _, c in ipairs(all) do now = now .. c.id .. "\t" .. c.kind .. "\t" .. c.name .. "\n" end
     if now == installed then return end
     installed = now
     local rows = {}
-    for id, kind, name in now:gmatch("([^\t\n]+)\t(%a+)\t([^\n]+)") do
-        local game = kind == "game"
+    for _, c in ipairs(all) do
+        local id, name, game = c.id, c.name, c.kind == "game"
         APPS[id] = APPS[id] or { name = name, icon = game and "play" or "app" }
         if not have_covers[id] then covers[#covers + 1] = id end
         rows[#rows + 1] = { id = id, name = name, part = game and "Games" or "Apps", icon = game and "play" or "grid",

@@ -19,7 +19,14 @@ SHELF = """
 n = 0
 function _update() n = n + 1 end
 function _draw() cls(3) end
-function list() OUT, WHY = moybyte.installed() end
+function list()
+  local rows, why = moybyte.installed()
+  OUT, WHY = rows, why
+  if rows then
+    for i, c in ipairs(rows) do rows[i] = c.id .. "\t" .. c.kind .. "\t" .. c.name end
+    OUT = table.concat(rows, "\n")
+  end
+end
 function cover(want)
   OUT, WHY = moybyte.cover(want)
   OUT = OUT and OUT:gsub(".", function(c) return ("%02x"):format(c:byte()) end)

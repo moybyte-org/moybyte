@@ -444,7 +444,7 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.lit()` | whether the screen is on at its full light (while it is on, where the light has no levels): not while it is dimmed, under the screensaver or off, nor on a board with no screen: a picture that moves by itself moves while it says so | all | — | 29 | `moybyte.lit()` |
 | `moybyte.idle()` | the seconds since anybody touched the console, a key or a pad counted, `None` on a console with no screen. It needs no permission, so with `http` an app could tell a server when somebody is there | all | — | 29 | `moybyte.idle()` |
 | `moybyte.front()` | your program comes to the front, the game or app there put aside as it is. No (`false`, 0 in C) where that one could not be picked up again, and without `front`, where the player is only asked | all | `front` from the background | 29 | `moybyte.front()` |
-| `moybyte.installed()` | the other apps and games installed here, a line each: the id `open_app` takes, `app` or `game`, and the name | all | `installed` | 29 | `moybyte.installed()` |
+| `moybyte.installed()` | the other apps and games installed here, a row each: `id`, which `open_app` takes, `kind`, `"app"` or `"game"`, and `name`. A compiled program reads a line each, tabs between the three | all | `installed` | 29; the rows 34 | `moybyte.installed()` |
 | `moybyte.cover(id)` | the picture of the app or game of that id, a PNG's bytes, which `ui.pictures.put` takes: `None` where it has none | all | `installed` | 29 | `moybyte.cover("paint")` |
 
 ## Sound of your own

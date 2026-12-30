@@ -1201,8 +1201,8 @@ def screen_light(on=None, level=None):
 
 
 def installed():
-    """The other apps and games installed here, as the home shows them: a line each, its id (`open_app`'s
-    and `cover`'s), `app` or `game` and its name, a tab between them; games a finger plays first.
+    """The other apps and games installed here, as the home shows them: a row each, its `id` (`open_app`'s
+    and `cover`'s), `kind`, "app" or "game", and `name`; games a finger plays first.
     Under the `installed` permission."""
     return _shelf("list")
 

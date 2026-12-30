@@ -844,6 +844,8 @@ def outcome(row, tier, ans):
             return _none_of(WASI_ERRNO.get(-rc, {"errno%d" % -rc})), None
         if ans["out"] is not None:
             out = binascii.unhexlify(ans["out"])
+            if row["name"] == "moybyte.installed":      # a line each, there a row each
+                return None, [dict(zip(("id", "kind", "name"), ln.split("\t"))) for ln in out.decode().split("\n") if ln]
             if row["name"] == "moybyte.sun":
                 return None, list(struct.unpack("<ii", out))
             return None, struct.unpack("<i", out)[0] if row.get("out_shape") == "int" else out
@@ -895,7 +897,7 @@ def outcome(row, tier, ans):
 def _same_value(row, a, b):
     if row["name"] in VARIES:
         return type(a) is type(b) or (isinstance(a, bytes) and isinstance(b, bytes))
-    if a == b:
+    if a == b or _plain(a) == _plain(b):
         return True
     for x, y in ((a, b), (b, a)):
         if isinstance(y, bytes) and not isinstance(x, bytes):
@@ -1359,7 +1361,7 @@ def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):
         a = outcome(r, "python", host[r["name"]])
         b = outcome(r, "python", board[r["name"]])
         if r["name"] == "moybyte.installed":        # the two stores hold other carts
-            a, b = [(x[0], x[1][:x[1].index(b"\n")]) for x in (a, b)]
+            a, b = [(x[0], x[1][:1]) for x in (a, b)]
         if r["name"] == "moybyte.screen_light":           # the host's console has no light of its own
             assert a == (None, None) and 0 <= b[1] <= 100
             continue

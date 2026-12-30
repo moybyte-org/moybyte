@@ -1561,9 +1561,9 @@ holds `open_with` and `share`. `docs/os_2026-11/between_apps.md` §1 has the
 routing.
 
 **What is installed** is the `installed` permission ("See what is
-installed"): `moybyte.installed()` answers a line for each app and game the
-home shows but your own, its id, `app` or `game` and its name with a tab
-between them, all apps before any game and what a finger plays before what
+installed"): `moybyte.installed()` answers a row for each app and game the
+home shows but your own, its `id`, its `kind`, `"app"` or `"game"`, and its
+`name` (a compiled program's: a line each, tabs between them), all apps before any game and what a finger plays before what
 needs buttons; `moybyte.cover(id)` is its cover, for `ui.pictures.put`. `open_app(id)`, the `launch`
 permission's, opens any of them; your app is put aside and kept, as another
 app's is when you open a second, and shows again when what it opened has
