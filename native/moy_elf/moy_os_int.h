@@ -88,9 +88,17 @@ int moy_net_link(uint32_t *ip);
 #endif
 
 // The console's random source and its HMAC, where the image links moy_net.
+#if __has_include("moy_crypto.h")
 #include "moy_crypto.h"
-#include "moy_seal.h"
+#else
+int32_t moy_crypto_hmac_sha256(const void *key, size_t kn, const void *p, size_t n, void *out, size_t cap);
+#endif
 #pragma weak moy_crypto_hmac_sha256
+#if __has_include("moy_seal.h")
+#include "moy_seal.h"
+#else
+void moy_seal_random(void *p, size_t n);
+#endif
 #pragma weak moy_seal_random
 
 // The lease table's sweep, where the image has it.

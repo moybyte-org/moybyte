@@ -1553,9 +1553,9 @@ _SHOULDERS = '{"format": "moy-1", "title": "Shoulders", "id": "test.shoulders", 
              '"moybyte": {"type": "game"}}'
 
 
-def _shoulders(tmp_path, tier, lists=("l", "r", "select", "start")):
+def _shoulders(tmp_path, tier, lists=("l", "r", "select", "start"), desk=False):
     """Shoulders, a game that lists L, R, Select and Start, or `lists`, in the kernel's
-    front beside the pad on a touch console: (ws, the run's input table,
+    front beside the pad on a touch console (`desk`: opened from its desk): (ws, the run's input table,
     the glass canvas, the frame the front draws the game into, moy_play)."""
     import ctypes
     mp = pytest.importorskip("runtime.moy_play")
@@ -1607,7 +1607,10 @@ def _shoulders(tmp_path, tier, lists=("l", "r", "select", "start")):
             glass=(gc._buf, gc._stride, gc._bh, vp[0], vp[1], vp[2]))
 
     ws.front_bind = bind
-    ws.wm.enter_console()
+    if desk:
+        ws.home.open_desk()
+    else:
+        ws.wm.enter_console()
     _frames(ws, drv)
     open_cart(ws, "Shoulders")
     pl = ws.run.player

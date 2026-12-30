@@ -272,6 +272,7 @@ void moy_mem_hold(void *cache);         // a held cache is never dropped
 void moy_mem_unhold(void *cache);
 bool moy_mem_cached(const void *p);     // a live cache
 uint32_t moy_mem_epoch(void);           // moved by every drop; compare with !=
+bool moy_mem_whole(void);               // PSRAM has a free piece of a heap's growth step
 // The drops a load's own takes would make, made before it: unheld caches in
 // the drop order until PSRAM has `total` bytes free and a block of `block`,
 // on the VM's task; whether it has them now (an admission's fit check).

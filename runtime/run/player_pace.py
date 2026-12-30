@@ -407,12 +407,14 @@ class Pace:
 
     def front_again(self):
         """A console frame of a run that wants the front: ask for it again,
-        once Super is up, and a chord's key. Super's press gave the frame back, and its tap (the
-        pause menu) or its hold (the task manager) are the console's frames'
-        to read: a front taken while it is held never shows either."""
+        once Super is up, a chord's key, and an Esc that may be a hold. Super's
+        press gave the frame back, and its tap (the pause menu) or its hold (the
+        task manager) are the console's frames' to read, as a text game's Esc held
+        is (the pause menu): a front taken while it is held never shows either."""
         pl = self.pl
         i = pl.ws.input
-        if pl.paused_at or pl.detached or i.held("start") or _chord(i):
+        if (pl.paused_at or pl.detached or i.held("start") or _chord(i)
+                or pl.ws.router.esc_waits()):
             return
         pl.front = self.take_front()
 
@@ -447,7 +449,7 @@ class Pace:
             wider = wider is not None and wider()
             i = ws.input
             if (wider or (tp is not None and tp.on) or _chord(i) or i.pressed("stop")
-                    or i.pressed("full")):
+                    or i.pressed("full") or i.typed == 0x1B):
                 pl._front_want = True
             return False
         ws.reset_canvas_state()

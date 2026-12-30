@@ -11,6 +11,7 @@ console's inputs (device/wire_input.PadWatch); a pad drives the desk and a
 game's btn() through the real Workstation at the end."""
 
 import ctypes
+import itertools
 import sys
 import types
 from pathlib import Path
@@ -721,7 +722,7 @@ def _wire_input(monkeypatch):
 
 def test_pads_that_come_and_go_join_and_leave_the_consoles_inputs(monkeypatch):
     wire_input = _wire_input(monkeypatch)
-    usb = types.SimpleNamespace(pads=lambda: state["usb"])
+    usb = types.SimpleNamespace(pads=lambda: state["usb"], keyboards=lambda: 0)
     ble = types.SimpleNamespace(pads=lambda: state["ble"])
     state = {"usb": 0, "ble": 0}
     ws = _Ws((("touch", "touch"), ("ble", "keys")))
@@ -822,3 +823,123 @@ def test_a_usb_pad_steps_the_home_and_plays_star_catcher_with_btn(tmp_path, monk
         usb_sim.remove()
         table.cart_keys = False
         table.text_mode = False
+
+
+class _Usb:
+    """A touch console of a P4's kind on the stand-in USB bus, its frame the board's."""
+    KEYBOARD, DONGLE, PAD, SECOND = 5, 6, 7, 8
+
+    def __init__(self, tmp_path, monkeypatch):
+        from runtime import host_app
+        self.table = mi.kernel()
+        self.ws = host_app.build_workstation(str(tmp_path / "carts"), kernel_input=True)
+        self.ws.use_inputs((("touch", "touch"), ("ble", "keys")))
+        self.drv = host_app.ConsoleDriver(self.ws)
+        assert N.console(True) == 0
+        self.watch = _wire_input(monkeypatch).PadWatch(self.ws, N, None)
+        self.frame()
+
+    def frame(self, n=2):
+        for _ in range(n):
+            N.hidin_frame()             # the kernel's half of a frame, then Python's
+            N.pad_frame()
+            N.hidin_pointer(self.ws.pointer)
+            self.watch()
+            self.drv.frame(1 / 30)
+
+    def plug(self, addr):
+        if addr == self.PAD:
+            _plug_pad(addr, _fix("dualshock4_usb.bin"))
+        else:
+            usb_sim.plug(addr, HID, 0, 1, 2, "keys")
+            N.sim_hid(addr, 0, 1, b"")                  # a keyboard's interface
+            if addr == self.DONGLE:
+                N.sim_hid(addr, 1, 2, b"")              # and the mouse it is for
+        self.frame()
+
+    def key(self, addr, *usages):
+        N.sim_hid_in(addr, 0, bytes([0, 0] + list(usages) + [0] * (6 - len(usages))))
+        self.frame()
+
+    def looks(self):
+        """What a keyboard among the inputs changes."""
+        from runtime import play_sheet, ui_draw
+        ws = self.ws
+        return (dict(ws.input_kinds), play_sheet.controllers(ws), ws.tpad.on, ws.osk.available(),
+                ws.text.can_type(), ui_draw.input_kind())
+
+
+@pytest.fixture
+def usb(tmp_path, monkeypatch):
+    usb_sim.install()
+    u = None
+    try:
+        u = _Usb(tmp_path, monkeypatch)
+        yield u
+    finally:
+        N.console(False)
+        usb_sim.remove()
+        mi.kernel().cart_keys = False
+        mi.kernel().text_mode = False
+
+
+def test_a_usb_keyboard_is_an_input_from_its_first_key_until_it_goes(usb):
+    was = usb.looks()
+    usb.plug(usb.KEYBOARD)
+    usb.key(usb.KEYBOARD)                               # a report with no key
+    assert usb.looks() == was
+    usb.key(usb.KEYBOARD, 0x1D)
+    kinds, seats, pad, _osk, _typing, kind = usb.looks()
+    assert kinds["usbhid"] == "keys" and seats == ["usbhid"] and kind == "keys" and not pad
+    usb_sim.unplug(usb.KEYBOARD)                        # its key still down
+    usb.frame()
+    assert usb.table.source("usbhid").held_names() == set() and not usb.table.last_key
+    assert usb.looks()[:2] == was[:2] and usb.looks()[5] == "touch"
+
+
+def test_a_dongles_keyboard_nobody_types_on_changes_nothing(usb):
+    was = usb.looks()
+    usb.plug(usb.DONGLE)
+    usb.key(usb.DONGLE)
+    N.sim_hid_in(usb.DONGLE, 1, bytes([0, 9, 9, 0]))    # its mouse moves
+    usb.frame()
+    assert usb.ws.tpad.mouse and usb.looks() == was
+    N.sim_hid_in(usb.DONGLE, 1, bytes([1, 0, 0, 0]))    # and clicks
+    usb.frame()
+    assert usb.looks() == was
+    usb.plug(usb.PAD)
+    assert usb.looks()[1] == ["usbpad"], "one player, and no question who plays"
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations((5, 6, 7, 8))))
+def test_a_hubs_devices_go_in_any_order_and_leave_no_key_down(usb, order):
+    """A keyboard, a mouse's dongle, a pad and a second keyboard, the keyboards'
+    keys down as each goes."""
+    was = usb.looks()
+    for addr in (5, 6, 7, 8):
+        usb.plug(addr)
+    usb.key(5, 0x1D)
+    usb.key(8, 0x1B)
+    left = {5, 6, 7, 8}
+    for addr in order:
+        usb_sim.unplug(addr)
+        left.discard(addr)
+        usb.frame()
+        kinds, seats = usb.looks()[:2]
+        assert ("usbhid" in kinds) == bool(left & {5, 8})
+        assert ("usbpad" in kinds) == (7 in left)
+        assert len(seats) == (7 in left) + bool(left & {5, 8})
+        assert N.keyboards() == len(left & {5, 8})
+    assert usb.table.source("usbhid").held_names() == set() and not usb.table.last_key
+    assert usb.looks()[:2] == was[:2]
+
+
+def test_a_hub_pulled_whole_leaves_the_console_as_it_was(usb):
+    was = usb.looks()
+    for addr in (5, 6, 7):
+        usb.plug(addr)
+    usb.key(5, 0x1D)
+    for addr in (5, 6, 7):
+        usb_sim.unplug(addr)
+    usb.frame()
+    assert usb.looks()[:2] == was[:2] and usb.table.source("usbhid").held_names() == set()

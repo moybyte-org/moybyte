@@ -23,6 +23,8 @@ from on_glass import ROOT
 ROM = "application/x-gameboy-rom"
 FOLDER = "game_start.moy"
 TITLE = "Game Start"
+PADDED = "game_buttons.moy"
+PADDED_TITLE = "Game Buttons"
 SAVER = "game_saves.moy"
 SAVER_TITLE = "Game Saves"
 SECS = 60.0
@@ -79,6 +81,15 @@ def shelf(board, rom):
     _shelved(board, "elf_game.moy", FOLDER, TITLE)
     yield
     push_cart.remove_folders(board, [FOLDER])
+
+
+@pytest.fixture(scope="module")
+def padded(board, rom):
+    """A game every button leaves playing (the shelf's A faults and its B quits)."""
+    import push_cart
+    _shelved(board, "elf_buttons.moy", PADDED, PADDED_TITLE)
+    yield
+    push_cart.remove_folders(board, [PADDED])
 
 
 @pytest.fixture(scope="module")
@@ -175,10 +186,10 @@ def presses(said):
 
 
 @needs("console", "elf", "esp32p4")
-def test_every_button_reaches_the_game_from_the_glass_a_pad_and_the_keys(board, shelf):
+def test_every_button_reaches_the_game_from_the_glass_a_pad_and_the_keys(board, padded):
     """tests/test_game_buttons.py's table through a board's own drivers, and the
     pause card opened and closed by Esc, then by Super."""
-    got, said = started(board, "buttons")
+    got, said = started(board, "buttons", title=PADDED_TITLE)
     assert got[:4] == [3, 1, 0, ""], said
     if said:                            # none where the port goes with the restart
         assert presses(said) == PRESSED, said
@@ -191,14 +202,15 @@ _KEYS = ((0x1D, "a"), (0x1B, "b"), (0x06, "x"), (0x19, "y"), (0x14, "l"), (0x08,
 
 
 def _key(board, *usages, mods=0):
-    """A keyboard's report into the console's USB host (moy_usb_inject)."""
+    """A keyboard's report into the console's USB host (moy_usb_inject), whose
+    first plugs the keyboard in."""
     r = bytes([mods, 0] + list(usages) + [0] * (6 - len(usages)))
     assert board.pyval("__import__('moy_usb').inject(0, 0, %r, 0)" % r, strict=True) == 0
     board.drain(0.3)
 
 
 @needs("console", "elf", "esp32p4")
-def test_beside_the_console_every_key_reaches_the_game_and_esc_pauses_it(board, shelf):
+def test_beside_the_console_every_key_reaches_the_game_and_esc_pauses_it(board, padded):
     """The same game where no start of its own can be made: it plays full screen
     in the kernel's front, whose console has no frames of its own."""
     front = "__import__('moy_play').front_live()"
@@ -206,7 +218,7 @@ def test_beside_the_console_every_key_reaches_the_game_and_esc_pauses_it(board, 
     board.pyexec("import game_boot\nws._g['able'] = game_boot.able\ngame_boot.able = lambda: False",
                  strict=True)
     try:
-        assert board.pyval(_OPEN % TITLE, timeout=30, strict=True)
+        assert board.pyval(_OPEN % PADDED_TITLE, timeout=30, strict=True)
         board.drain(4.0)
         assert board.pyval(front, strict=True), "the kernel's front has it"
         for usage, name in _KEYS:
@@ -222,7 +234,7 @@ def test_beside_the_console_every_key_reaches_the_game_and_esc_pauses_it(board, 
                 _key(board)
                 assert board.pyval("ws.pause.open", strict=True) is up, (usages, mods, up)
     finally:
-        _key(board)
+        board.pyval("__import__('moy_usb').inject(0, 0, b'', 0)", strict=True)      # and out
         board.pyexec("import game_boot\ngame_boot.able = ws._g['able']", strict=True)
         _put_away(board)
 

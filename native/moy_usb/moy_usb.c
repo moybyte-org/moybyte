@@ -49,6 +49,7 @@ typedef struct {
         uint8_t addr, iface, has;       // addr 0: free
         int8_t pad;                     // its pad's slot, -1 none
         uint8_t layout;                 // its pad's MOY_HIDPAD_*
+        bool typed;                     // a key of its own has come
         int64_t held_us;                // the device's own reports unread until (moy_usb_inject)
         moy_hidrep_map_t map;
     } hid[MOY_USB_HIDS];
@@ -62,6 +63,7 @@ typedef struct {
     uint8_t maps_next;
     uint32_t src;
     volatile uint32_t mice;
+    bool typed;                         // ...as moy_usb_inject's keyboard sent one
     uint32_t stats[MOY_USB_STATS];
     volatile int64_t pend_us;           // the first report the frame has yet to take
 } console_t;
@@ -551,6 +553,14 @@ uint32_t moy_usb_pads(void) {
     return m;
 }
 
+uint32_t moy_usb_keyboards(void) {
+    uint32_t n = C != NULL && C->typed;
+    for (int i = 0; C != NULL && i < MOY_USB_HIDS; i++) {
+        n += C->hid[i].addr != 0 && C->hid[i].typed;
+    }
+    return n;
+}
+
 int moy_usb_hid_map(int i, uint8_t *addr, uint8_t *iface, uint8_t *out, size_t cap) {
     if (C == NULL || i < 0 || i >= MOY_USB_MAPS || C->maps[i].addr == 0) {
         return -MOY_USB_ENOENT;
@@ -727,6 +737,7 @@ uint8_t moy_usb_on_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t 
     }
     C->hid[i].pad = -1;
     C->hid[i].held_us = 0;
+    C->hid[i].typed = false;
     if (m->has & MOY_HIDREP_HAS_PAD) {
         uint32_t taken = moy_usb_pads();
         for (int k = 0; k < MOY_USB_PADS && C->hid[i].pad < 0; k++) {
@@ -757,6 +768,9 @@ static void console_in(int i, uint8_t addr, uint8_t iface, const uint8_t *d, siz
         C->stats[10]++;
     }
     in.has &= (uint8_t)~MOY_HIDREP_HAS_PAD;
+    if ((in.has & MOY_HIDREP_HAS_KEYS) && (in.nkeys > 0 || in.mods != 0)) {
+        C->hid[i].typed = true;         // before the key is news
+    }
     moy_hidin_apply(&C->in, tag_of(addr, iface), &in, 0);
     arrived();
     uint32_t *st = C->stats;
@@ -777,9 +791,10 @@ void moy_usb_on_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) 
 }
 
 int moy_usb_inject(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n, uint32_t hold_ms) {
-    uint8_t mods, keys[6], nkeys;
-    if (addr == 0 && C != NULL && s_console && moy_hid_decode(d, n, &mods, keys, &nkeys)) {
+    uint8_t mods = 0, keys[6] = { 0 }, nkeys = 0;
+    if (addr == 0 && C != NULL && s_console && (n == 0 || moy_hid_decode(d, n, &mods, keys, &nkeys))) {
         moy_hidin_keys(&C->in, 0xFFFE, mods, keys, nkeys);   // no device's tag
+        C->typed = n > 0 && (C->typed || nkeys > 0 || mods != 0);
         return 0;
     }
     int i = C != NULL && addr != 0 ? hid_at(addr, iface) : -1;

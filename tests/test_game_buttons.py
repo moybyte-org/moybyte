@@ -11,9 +11,11 @@ import pytest
 
 import test_gamepad_input as pads
 import test_touch_pad as tpt
+from ws_helpers import hold_ticks
 from runtime import moy_input as mi
 from runtime import moy_play
 from runtime import touch_pad as T
+from runtime import ui_draw
 from runtime.cart_api import CART_BUTTONS
 
 _keys_after = tpt._keys_after
@@ -274,16 +276,17 @@ class Front(Start):
     """A Lua game that lists l, r, select and start, in the kernel's front on a
     console played by touch, with a keyboard and a pad linked."""
 
-    def __init__(self, tmp_path):
-        self.ws, self.inp, _gc, _buf, self.mp = tpt._shoulders(tmp_path, "native")
+    def __init__(self, tmp_path, used=True, desk=False):
+        self.ws, self.inp, _gc, _buf, self.mp = tpt._shoulders(tmp_path, "native", desk)
+        assert self.ws.windowed_chrome is desk
         super().__init__(self.inp, self.ws.tpad)
         self.loop = tpt._Loop(self.ws, self.inp, self.mp)
         self.ws.input_joined("blepad", "pad")
         glass = self.inp.source("touch")    # the finger that opened the game, told the console
-        for down in (True, False):
+        for down in (True, False) if used else ():
             glass.point(1, 1, down, edge=down)
             self.inp.begin_frame()
-        assert self.inp.news() == "touch"
+        assert self.inp.news() == ("touch" if used else None)
         self.frame(4)
         assert self.mp.front_live()
 
@@ -305,6 +308,45 @@ def front(tmp_path):
     f = Front(tmp_path)
     yield f
     f.loop.done()
+
+
+def test_in_the_front_a_game_opened_from_the_desk_pauses_by_esc_too(tmp_path):
+    f = Front(tmp_path, desk=True)
+    try:
+        for up in (True, False, True):
+            f.tap(f.keys, ESC)
+            assert f.ws.pause.open is up
+    finally:
+        f.loop.done()
+
+
+@pytest.mark.parametrize("desk", [False, True])
+def test_in_the_front_a_text_game_reads_esc_and_pauses_by_it_held(tmp_path, monkeypatch, desk):
+    f = Front(tmp_path, desk=desk)
+    now = [5000]
+    hold_ticks(monkeypatch, now)
+    begin = f.inp.begin_frame
+
+    def on_the_loops_clock():           # a held key repeats
+        now[0] = f.loop.now
+        begin(now[0])
+
+    monkeypatch.setattr(f.inp, "begin_frame", on_the_loops_clock)
+    try:
+        f.ws.run.textmode = True            # the cart's textmode()
+        f.ws.input_policy.sync()
+        assert f.inp.text_mode and f.mp.front_live()
+        f.tap(f.keys, ESC)
+        f.frame(30)
+        assert not f.ws.pause.open, "a tap is the game's"
+        assert f.mp.front_live()
+        f.keys(ESC)
+        f.frame(30)
+        f.keys()
+        f.frame(3)
+        assert f.ws.pause.open
+    finally:
+        f.loop.done()
 
 
 @pytest.mark.parametrize("usage", [ESC, SUPER])
@@ -354,6 +396,19 @@ def test_in_the_front_a_key_of_the_consoles_that_opens_nothing_gives_the_frame_b
     front.keys()
     front.frame(6)
     assert front.mp.front_live() and not front.ws.pause.open
+
+
+def test_in_the_front_the_first_input_used_since_the_boot_is_the_one_in_use(tmp_path):
+    """A game the console opened by itself, and a key the first thing touched."""
+    f = Front(tmp_path, used=False)
+    try:
+        assert ui_draw.input_kind() != "keys"
+        f.tap(f.keys, KEY["a"])
+        assert ui_draw.input_kind() == "keys"
+        f.frame(6)
+        assert f.mp.front_live()
+    finally:
+        f.loop.done()
 
 
 @pytest.mark.parametrize("usage, ends", [(ESC, True), (SUPER, True), (ENTER, False), (0x44, False)])

@@ -86,19 +86,24 @@ class PadWatch:
     the pad kind (Workstation.input_joined: its focus and its keys show, and
     the play sheet's SAME SCREEN counts it); one that goes is let go
     (input_left), the "ble" source back to the kind the board gave it. A
-    frame with no change reads two ints, and while Settings' USB gamepad is
+    frame with no change reads three ints, and while Settings' USB gamepad is
     on, its port (`UsbGamepad.watch`, the status line) three more. On the
     Faces bus (`face`, the CoreS3's) a Keyboard3 in the Gamepad3's place is
     the console's own keyboard, of the T-Deck's kind: its source "kbd" joins
-    and the board's "pad" leaves, and back once it is gone."""
+    and the board's "pad" leaves, and back once it is gone. A USB keyboard's
+    source "usbhid" joins as keys with its first key, and goes with it: a
+    mouse's or a pad's dongle has a keyboard's interface nobody types on
+    (moy_usb.keyboards())."""
 
     SOURCES = ((1, "usbpad"), (2, "usbpad2"), (4, "blepad"), (8, "blepad2"), (16, "ble"))
 
     KEYS = 32                   # the mask's bit of a Keyboard3
+    TYPED = 64                  # and of a USB keyboard that typed
 
     def __init__(self, ws, usb=None, ble=None, face=None):
         self.ws = ws
         self.usb_pads = usb.pads if usb is not None else None
+        self.usb_keyboards = usb.keyboards if usb is not None else None
         self.ble_pads = getattr(ble, "pads", None)
         self.ble_kind = (getattr(ws, "input_kinds", None) or {}).get("ble")
         self.gamepad = getattr(ws, "usb_gamepad", None)
@@ -109,7 +114,9 @@ class PadWatch:
         gp = self.gamepad
         if gp is not None and gp.on and gp.watch():
             self.ws.request_frame()
-        m = self.usb_pads() if self.usb_pads is not None else 0
+        m = 0
+        if self.usb_pads is not None:
+            m = self.usb_pads() | (self.TYPED if self.usb_keyboards() else 0)
         if self.ble_pads is not None:
             m |= self.ble_pads() << 2
         if self.face is not None and self.face.keyboard:
@@ -125,6 +132,11 @@ class PadWatch:
                 ws.input_joined(name, "pad")
             elif was & bit and not now & bit:
                 ws.input_left(name, self.ble_kind if name == "ble" else None)
+        if (now ^ was) & self.TYPED:
+            if now & self.TYPED:
+                ws.input_joined("usbhid", "keys")
+            else:
+                ws.input_left("usbhid")
         if (now ^ was) & self.KEYS:
             if now & self.KEYS:
                 ws.input_left("pad")
