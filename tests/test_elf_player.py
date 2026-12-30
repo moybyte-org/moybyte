@@ -925,3 +925,18 @@ def test_a_program_is_told_all_the_time_that_passed(tmp_path):
                 lost.setdefault(name, {})[int(ms)] = 50 * int(ms) - int(told)
     assert seen == 400, done.stdout
     assert not lost, "frames of so many ms lost so many ms in fifty: %r" % lost
+
+
+@pytest.mark.parametrize("root,told", [("/sd/moybyte/carts", 1), ("/store/carts", None)])
+def test_a_module_is_told_where_its_files_lie(root, told):
+    from types import SimpleNamespace
+    from runtime.run import elf_run
+    rt = elf_run.ElfRuntime.__new__(elf_run.ElfRuntime)
+    rt.engine = SimpleNamespace()
+    rt.ws = SimpleNamespace(cart={"id": "local.x"}, carts_root=root)
+    ns = {}
+    try:
+        rt(ns, "")
+    except AttributeError:
+        pass                            # the game itself needs a console
+    assert (ns.get("_moy_cfg") or {}).get("on_card") == told

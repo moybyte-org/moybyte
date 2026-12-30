@@ -149,6 +149,17 @@ const char *moy_game_file_read(const void *buf, size_t n, uint32_t crc, moy_game
     return NULL;
 }
 
+void moy_game_file_again(void *buf, const moy_game_file_t *f) {
+    static const char key[] = "restarted\0" "0";    // cfg_blob's words, the last one's end with them
+    const uint8_t *p = f->part[MOY_GF_DATA];
+    for (uint32_t i = 0; p != NULL && i + sizeof key <= f->len[MOY_GF_DATA]; i++) {
+        if (memcmp(p + i, key, sizeof key) == 0) {
+            ((uint8_t *)buf)[p - (const uint8_t *)buf + i + sizeof key - 2u] = '1';
+            return;
+        }
+    }
+}
+
 size_t moy_game_file_size(const void *buf, size_t n) {
     const uint32_t *w = buf;
     return buf != NULL && n > 8 && w[0] == MOY_GAME_FILE_PACK && w[1] <= MOY_GAME_FILE_MAX
