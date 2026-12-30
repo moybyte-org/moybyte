@@ -332,8 +332,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         live once at the return."""
         if self.ws.screen == self.id or (self._lib_cache is None and self._band_bg is None):
             return
-        st = _mem.stats()
-        if st[1] >= st[20]:
+        if _mem.whole():
             return
         for name in ("_lib_cache", "_band_bg"):
             cache = getattr(self, name)

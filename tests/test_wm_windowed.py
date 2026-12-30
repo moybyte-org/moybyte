@@ -2942,17 +2942,15 @@ def test_the_homes_kept_frame_goes_under_an_app_short_of_a_whole_piece(tmp_path,
     home.prealloc_retained()
     held = home._lib_cache, home._band_bg
     assert all(c is not None and c.live for c in held)
-    st = list(mm.stats())
-    step = st[20]
-    monkeypatch.setattr(mm, "stats", lambda: tuple(st))
-    st[1] = step - 1
+    whole = [False]
+    monkeypatch.setattr(mm, "whole", lambda: whole[0])
     home.tidy()
     assert all(c.live for c in held)
     ws.open_settings()
-    st[1] = step
+    whole[0] = True
     home.tidy()
     assert all(c.live for c in held)
-    st[1] = step - 1
+    whole[0] = False
     home.tidy()
     assert not any(c.live for c in held)
     home.prealloc_retained()
