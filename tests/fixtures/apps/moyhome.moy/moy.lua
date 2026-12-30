@@ -112,6 +112,7 @@ local function moy(pen, x, y, h, is)
     P(eight(28, 28, 22, 10, 5), skin.glint)
     local eyes, lx, ly = is.eyes or "open", is.lx or 1, is.ly or 1
     local q = eyes == "half" and 10 or 0
+    pen.tag = eyes
     for _, e in ipairs({ 40, 72 }) do
         if line then                    -- a shape in every case, so that a blink changes no count
             if eyes == "open" or eyes == "half" then face(eight(e - line, 58 + q - line, 21 + 2 * line, 22 - q + 2 * line, 5 + line * .6), BLACK)
@@ -132,6 +133,7 @@ local function moy(pen, x, y, h, is)
         end
     end
     local mouth = is.mouth or "smile"
+    pen.tag = mouth
     if mouth == "smile" then
         for s = 0, 1 do
             local at = {}
@@ -152,6 +154,7 @@ local function moy(pen, x, y, h, is)
         face(eight(58, 90, 16, 19, 8), FACE)
         face(eight(62, 95, 8, 10, 4), skin.hem)
     end
+    pen.tag = nil
     if is.sit then boots() end
     local function worn(points, c) P(points, c, bow * .85) end      -- it sinks with his face
     if is.scarf then                        -- once round him under his chin, a knot at the side, one end free
@@ -213,7 +216,7 @@ local QUILT = { top = 0x5b55a4, edge = 0x837cc9, folds = 0x48428a }
 function ACTS.sleep(pen, g, n)
     local k, m = g.k, g.P.m
     local a, e, t = table.unpack(g.P.bed)
-    local b = sin(n // 4 / 3 * pi) * .5 + .5
+    local b = sin(n / 12 * pi) * .5 + .5
     local T = moy(pen, a + 78 * k, t + 26 * k, m, { sit = true, lean = -12, eyes = "closed", mouth = "small", bare = true, tall = .985 + b * .02 })
     local quilt = g.D and g.D.quilt or QUILT
     local c, lift, low = quilt.top, b * 2.4 * k, t + 32 * k
@@ -295,8 +298,12 @@ function ACTS.water(pen, g, n, eyes)
         local sx, sy = R(77, -16)
         local ey = g.P.plant[2] - 48 * g.P.plant[3]
         for i = 0, 4 do
-            local e = (n / 4 * 1.3 + i / 5) % 1
-            pen:e(sx + (3 + i % 3 * 3) * u + e * 5 * u, sy + (ey - sy) * e * e, 1.7 * u, 4 * u, 0x9fd2f2)
+            local all = n / 4 * 1.3 + i / 5
+            local function drop(e) pen:e(sx + (3 + i % 3 * 3) * u + e * 5 * u, sy + (ey - sy) * e * e, 1.7 * u, 4 * u, 0x9fd2f2) end
+            pen:tagged(all // 1, function()
+                pen:born(function() drop(0) end)
+                drop(all % 1)
+            end)
         end
     end)
 end
@@ -458,9 +465,10 @@ end
 local SWAY, LOOKS, TINTS = { [0] = 0, 0, 1.5, 0, -1.5, 0 }, { [0] = -.7, 0, .6, .1 }, { [0] = 0x8ff0cf, 0xffc08a, 0xa8b6ff }
 function ACTS.play(pen, g, n, eyes)
     local q, x, y = g.P.m / 146, seat(g)
-    local slow, t = n // 4, n // 4 / 9 % 3
+    local slow, t = n // 4, n / 36 % 3
+    local sway = SWAY[slow % 6] + (SWAY[(slow + 1) % 6] - SWAY[slow % 6]) * (n % 4 / 4)
     local tint = mix(TINTS[t // 1], TINTS[(t // 1 + 1) % 3], (t % 1 - .5) * 2)
-    moy(pen, x, y, g.P.m, { sit = true, lean = SWAY[slow % 6], eyes = eyes(), lx = LOOKS[slow % 4], mouth = n % 60 > 44 and "o" or "small",
+    moy(pen, x, y, g.P.m, { sit = true, lean = sway, eyes = eyes(), lx = LOOKS[slow % 4], mouth = n % 60 > 44 and "o" or "small",
                             glow = { tint, g.night and .62 or (g.h > 16.8 or g.dim) and .5 or .36 }, step = n % 40 > 31 and n % 2 == 1 })
     console(pen, g, x - 12 * q, y - 24 * q, q, mix(tint, 0xffffff, .2), n)
 end
@@ -489,20 +497,22 @@ end
 
 function ACTS.records(pen, g, n)
     local a, d, q = table.unpack(g.P.crate)
-    local one, two = n // 2, (n + 1) // 2           -- he and the record take turns
+    local one = n / 2
     moy(pen, g.P.floorMoy[1], g.P.floorMoy[2], g.P.m, { sit = true, lean = sin(one / 4 * pi) * 2.4,
-        eyes = one % 30 < 20 and "closed" or "open", ly = .2, step = one % 4 == 1 })
-    local turn = two / 4 * 2 * pi * .55
-    for s = 0, 1 do
-        local at = {}
-        for i, f in ipairs({ { .42, 0 }, { .96, -.16 }, { .96, .16 } }) do
-            local t = turn + s * pi + f[2]
-            at[2 * i - 1], at[2 * i] = a + 34 * q + cos(t) * 29 * f[1] * q, d - 61 * q + sin(t) * 6 * f[1] * q
+        eyes = one % 30 < 20 and "closed" or "open", ly = .2, step = n // 2 % 4 == 1 })
+    pen:turning(a + 34 * q, d - 61 * q, 6 / 29, 24.75, function(back)
+        local turn = (n % 160 * 24.75 - back) * pi / 180
+        for s = 0, 1 do
+            local at = {}
+            for i, f in ipairs({ { .42, 0 }, { .96, -.16 }, { .96, .16 } }) do
+                local t = turn + s * pi + f[2]
+                at[2 * i - 1], at[2 * i] = a + 34 * q + cos(t) * 29 * f[1] * q, d - 61 * q + sin(t) * 6 * f[1] * q
+            end
+            pen:p(at, 0x6b659a, .8)
         end
-        pen:p(at, 0x6b659a, .8)
-    end
-    pen:hold(3, a + 40 * q, d - 80 * q, two % 28 < 14 and function()        -- a note
-        local e = two % 14 / 14
+    end)
+    pen:hold(3, a + 40 * q, d - 80 * q, one % 28 < 14 and function()        -- a note
+        local e = one % 14 / 14
         local X, Y = a + (40 + e * 18 + sin(e * 9) * 4) * q, d - (72 + e * 44) * q
         pen:e(X, Y, 4 * q, 3.1 * q, 0xffd98c, 1 - e)
         pen:r(X + 2.6 * q, Y - 15 * q, 1.6 * q, 15 * q, 0, 0xffd98c, 1 - e)

@@ -97,12 +97,13 @@ _SIGS = (
     ("mg_fill_rect", [_P, _Z, _I, _I, _I, _I, _I, _I], None),
     ("mg_backdrop", [_P, _Z, _I, _I, _I, _I, _I, _P, _Z, ctypes.c_uint16, _I,
                      _I, _I, _I, _I], _I),
-    ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _U32, _I, _I, _I, _I], _I),
-    ("mg_drawing_moved", [_P, _Z, _P, _Z, _I, _I, _U32, _P], _I),
+    ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _U32, _U32, _I, _I, _I, _I], _I),
+    ("mg_drawing_moved", [_P, _Z, _U32, _P, _Z, _U32, _I, _I, _U32, _P], _I),
     ("mg_drawing_drift", [_P, _P, _I, _P, _I], _I),
-    ("mg_drawing_place", [_P, _Z, _I, _I, _U32, _P, _I], _I),
+    ("mg_drawing_follow", [_P, _Z, _P, _I, _P, _Z, _I, _I, _P], _I),
+    ("mg_drawing_place", [_P, _Z, _I, _I, _U32, _U32, _P, _I], _I),
     ("mg_drawing_at", [_P, _I, _I, _I, _I, _I, _P, _Z, _I, _P, _I, _I, _P], None),
-    ("mg_drawing_quick", [_P, _Z, _I, _I, _I, _P], _I),
+    ("mg_drawing_quick", [_P, _Z, _I, _I, _I, _I, _P], _I),
     ("mg_table", [_P, _P, _Z, _P, _I, _P, _I, _P, _I, _P, _I], _I),
     ("mg_spin", [_P, _P, _I, ctypes.c_float], _I),
     ("mg_strokes_ok", [_P, _I, _I, _I, _P, _P, _P], _I),
@@ -288,28 +289,39 @@ def backdrop(buf, stride, ox, oy, w, h, rec, bg, swap, cx0, cy0, cx1, cy1):
                               1 if swap else 0, int(cx0), int(cy0), int(cx1), int(cy1))
 
 
+_PLACED = 28
+
+
 def drawing(buf, w, h, file, swap, cx0, cy0, cx1, cy1, t=0):
     """A drawing's file (native/moy_gfx/moy_backdrop.h) into the w x h buffer
     within the clip as it stands at `t` ms: the shapes drawn, or -1."""
     arr, cap = _buf(buf)
     assert cap >= w * h
     return _lib().mg_drawing(ctypes.cast(arr, _P), int(w), int(h), bytes(file), len(file),
-                             1 if swap else 0, int(t), int(cx0), int(cy0), int(cx1), int(cy1))
+                             1 if swap else 0, int(t), 0, int(cx0), int(cy0), int(cx1), int(cy1))
 
 
 def drawing_place(file, w, h, t):
-    """A drawing's shapes placed at `t` ms (`mg_placed_t`, 20 bytes each)."""
-    out = (ctypes.c_uint8 * (20 * 256))()
-    n = _lib().mg_drawing_place(bytes(file), len(file), int(w), int(h), int(t), ctypes.cast(out, _P), 256)
+    """A drawing's shapes placed at `t` ms (`mg_placed_t`, _PLACED bytes each)."""
+    out = (ctypes.c_uint8 * (_PLACED * 256))()
+    n = _lib().mg_drawing_place(bytes(file), len(file), int(w), int(h), int(t), 0, ctypes.cast(out, _P), 256)
     assert n >= 0
-    return bytes(out[:20 * n])
+    return bytes(out[:_PLACED * n])
 
 
-def drawing_drift(file, w, h, t0, t1, most=16):
-    """The boxes in which a drawing's moves show from `t0` to `t1` ms."""
-    a, b = drawing_place(file, w, h, t0), drawing_place(file, w, h, t1)
+def drawing_follow(a, placed, b, w, h):
+    """Where drawing `a`'s shapes stand (`drawing_place`) said of drawing `b`, or None: they don't match."""
+    out = (ctypes.c_uint8 * len(placed))()
+    ok = _lib().mg_drawing_follow(bytes(a), len(a), placed, len(placed) // _PLACED, bytes(b), len(b), int(w), int(h),
+                                  ctypes.cast(out, _P))
+    return bytes(out) if ok else None
+
+
+def drawing_drift(file, w, h, t0, t1, most=16, was=None):
+    """The boxes in which a drawing's moves show from `t0`, or from where they stand, `was`, to `t1` ms."""
+    a, b = was or drawing_place(file, w, h, t0), drawing_place(file, w, h, t1)
     boxes = ((ctypes.c_int * 4) * most)()
-    n = _lib().mg_drawing_drift(a, b, len(a) // 20, ctypes.cast(boxes, _P), most)
+    n = _lib().mg_drawing_drift(a, b, len(a) // _PLACED, ctypes.cast(boxes, _P), most)
     return [tuple(boxes[i]) for i in range(n)]
 
 
@@ -318,20 +330,20 @@ def drawing_at(buf, w, h, file, swap, placed, box, first=0, last=None):
     arr, cap = _buf(buf)
     assert cap >= w * h
     _lib().mg_drawing_at(ctypes.cast(arr, _P), int(w), 0, 0, int(w), int(h), bytes(file), len(file), 1 if swap else 0,
-                         placed, first, len(placed) // 20 if last is None else last, ctypes.cast((ctypes.c_int * 4)(*box), _P))
+                         placed, first, len(placed) // _PLACED if last is None else last, ctypes.cast((ctypes.c_int * 4)(*box), _P))
 
 
-def drawing_quick(file, w, h, placed):
-    """The first shape that moves quickly, and the box those from it on that move may come in."""
+def drawing_quick(file, w, h, placed, eased=False):
+    """The first shape that moves quickly, or eases, and the box those from it on that move may come in."""
     box = (ctypes.c_int * 4)()
-    n = _lib().mg_drawing_quick(bytes(file), len(file), int(w), int(h), len(placed) // 20, ctypes.cast(box, _P))
+    n = _lib().mg_drawing_quick(bytes(file), len(file), int(w), int(h), len(placed) // _PLACED, int(eased), ctypes.cast(box, _P))
     return n, tuple(box)
 
 
-def drawing_moved(a, b, w, h, t=0):
+def drawing_moved(a, b, w, h, t=0, a0=0, b0=0):
     """Where two drawings differ at w x h, (x0, y0, x1, y1), or None: whole."""
     box = (ctypes.c_int * 4)()
-    ok = _lib().mg_drawing_moved(bytes(a), len(a), bytes(b), len(b), int(w), int(h), int(t),
+    ok = _lib().mg_drawing_moved(bytes(a), len(a), int(a0), bytes(b), len(b), int(b0), int(w), int(h), int(t),
                                  ctypes.cast(box, _P))
     return tuple(box) if ok else None
 

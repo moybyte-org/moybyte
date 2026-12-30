@@ -1,7 +1,8 @@
 -- Moy's room, the picture behind Home's clock in the console's own theme (scene.lua's PICTURES): a
 -- wall the words stand on, a window with the day's weather (weather.lua) and Moy, who does another
 -- thing at every hour (moy.lua). The room and what moves in it are texts of their own, so a step
--- writes the glass or Moy again and nothing else; four steps a second at most.
+-- writes the glass or Moy again and nothing else, four times a second; he is on his way from each pose to
+-- the next all that time (PEN.ease).
 
 local exp, sin, floor = math.exp, math.sin, math.floor
 local mix, clamp = PEN.mix, PEN.clamp
@@ -221,7 +222,7 @@ local function frame(pen, o, g)
     local c, f, bar = g.L(0xfff6ea, x + w / 2, y + h), 9 * k, y + h * .27
     pen:r(x - f, y - f, w + 2 * f, f, 2 * k, c)
     pen:r(x - f, y, f, h, 0, c)
-    pen:r(x + w, y, f, h, 0, c)
+    pen:r(x + w - 1, y, f + 1, h, 0, c)     -- (over the last of the panes: it may end a pixel short)
     pen:r(x, bar - 3 * k, w, 6 * k, 0, c)
     pen:r(x + w / 2 - 3.5 * k, bar, 7 * k, y + h - bar, 0, c)
     for _, q in ipairs(g.small and {} or { .25, .5, .75 }) do pen:r(x + w * q - 2 * k, y, 4 * k, bar - y, 0, c) end
@@ -489,6 +490,7 @@ local undressed = still(lights, shelf, pictures, bed, desk, rug, lamp, armchair,
 local TEXTS = { { WEATHER.draw, 1 }, { walls }, { beam }, { frame }, { curtains, 1 },
                 { function(pen, o, g) (g.D and dressed or undressed)(pen, o, g) end } }
 
+local BEAT = 250                       -- how long he is on his way to a pose: until the next is due
 function PICTURES.room(look)
     local plain = PICTURES.plain(look)
     local ground = tonumber(look.colors.panel:sub(2), 16)
@@ -521,9 +523,13 @@ function PICTURES.room(look)
                 end
             end
         end
-        local function him()
+        local pose                      -- his shapes as he stands, or where he is on his way to
+        local function him(ms)
+            pen.eases = ms and not PEN.still
             MOY.draw(pen, o, g)
-            texts[#TEXTS + 1] = pen:take()
+            local now = pen:list()
+            texts[#TEXTS + 1] = pen.eases and PEN.ease(pose, now, ms) or table.concat(now)
+            pose = now
         end
         local was
         local function bytes()
@@ -541,10 +547,9 @@ function PICTURES.room(look)
             if slow ~= o.slow then
                 o.slow = slow
                 room(1)
-            else
-                o.step = step
-                him()
             end
+            o.step = step
+            him(BEAT)
             return bytes()
         end
     end

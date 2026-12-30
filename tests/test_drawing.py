@@ -209,9 +209,134 @@ def test_what_lies_under_quick_shapes_is_a_picture_of_its_own():
         f = scene(300, slow, still, m, circle(rng.randint(0, 400), rng.randint(-200, 400)))
         placed = g.drawing_place(f, W, H, 0)
         first, box = g.drawing_quick(f, W, H, placed)
-        assert first == len(placed) // 20 - 1
+        assert first == len(placed) // g._PLACED - 1
         for t in range(0, 20000, 170):
             x0, y0, x1, y1 = struct.unpack("<4h", g.drawing_place(f, W, H, t)[-8:])
             if x0 < x1 and y0 < y1:
                 assert box[0] <= x0 and box[1] <= y0 and box[2] >= x1 and box[3] >= y1, (t, box, (x0, y0, x1, y1))
     assert g.drawing_quick(scene(300, slow), W, H, g.drawing_place(scene(300, slow), W, H, 0))[0] == 4
+
+
+EASE = 10
+
+
+def ease(n, ms, *turn):
+    return shape(EASE, (n, ms) + (turn or (0, 0, 0, 0)), (0, 0, 0))
+
+
+def circle(x, y, r=60, c=(250, 250, 250), alpha=255):
+    return shape(CIRCLE, (x, y, r), c, alpha=alpha)
+
+
+def test_an_eased_shape_goes_from_here_to_there_and_stays():
+    a, b = circle(200, 500), circle(600, 500, 100, alpha=155)
+    f = scene(300, ease(1, 1000), a, b, circle(800, 200))
+    assert draw(f) == draw(scene(300, a, circle(800, 200)))
+    assert draw(f, t=500) == draw(scene(300, circle(400, 500, 80, alpha=205), circle(800, 200)))
+    assert draw(f, t=1000) == draw(f, t=99999) == draw(scene(300, b, circle(800, 200)))
+
+
+def test_an_eased_shape_s_colour_goes_with_it():
+    f = scene(300, ease(1, 1000), circle(500, 500, 300, (0, 0, 0)), circle(500, 500, 300, (248, 0, 0)))
+    at = (H // 2 * W + W // 2) * 2
+    red = [struct.unpack_from("<H", draw(f, t=t), at)[0] >> 11 for t in range(0, 1001, 100)]
+    assert red[0] == 0 and red[-1] == 31 and red == sorted(red) and 14 <= red[5] <= 16
+
+
+def test_what_can_not_ease_stands_and_is_the_other_when_the_time_is_up():
+    a, b = circle(200, 500), shape(POLY, (100, 100, 200, 100, 200, 200), (9, 200, 9))
+    f = scene(300, ease(1, 1000), a, b)
+    assert draw(f) == draw(f, t=990) == draw(scene(300, a))
+    assert draw(f, t=1000) == draw(scene(300, b))
+
+
+def test_a_shape_goes_round_by_its_angle():
+    """A quarter round a circle half as high as wide: its bow, and no straight way across."""
+    f = scene(300, ease(1, 900, 500, 500, 500 * W // H, 900), circle(700, 500, 40))
+    assert draw(f) == draw(scene(300, circle(700, 500, 40)))
+    x0, y0, x1, y1 = struct.unpack("<4h", g.drawing_place(f, W, H, 900)[-8:])
+    assert abs((x0 + x1) / 2 - W / 2) <= 1 and abs((y0 + y1) / 2 - (H / 2 + .2 * W / 2 * W / H)) <= 1
+    x0, y0, x1, y1 = struct.unpack("<4h", g.drawing_place(f, W, H, 450)[-8:])
+    assert abs((x0 + x1) / 2 - (W / 2 + .2 * W * .707)) <= 1.5
+
+
+def test_an_ease_redrawn_in_its_boxes_is_the_whole_drawing_drawn_again():
+    rng = random.Random(8)
+    for _ in range(60):
+        def one(kind):
+            c, alpha = tuple(rng.randint(0, 255) for _ in range(3)), rng.choice((90, 255))
+            at = [rng.randint(0, 900) for _ in range(2)]
+            more = {CIRCLE: [40], 3: [90, 50], 4: [200, 120, 20], 5: [90, rng.randint(0, 90), rng.randint(100, 300)],
+                    POLY: [rng.randint(0, 900) for _ in range(6)]}[kind]
+            return shape(kind, at + more, c, alpha=alpha)
+        more, n = [], 0
+        for _ in range(rng.randint(1, 4)):
+            if rng.random() < .3:
+                more += [ease(1, rng.randint(1, 600), rng.randint(200, 800), rng.randint(200, 800), rng.randint(200, 2000),
+                              rng.randint(-1800, 1800)), one(rng.choice((CIRCLE, 3, 4, 5, POLY)))]
+            else:
+                k = rng.choice((CIRCLE, 3, 4, 5, POLY))
+                more += [ease(1, rng.randint(1, 600)), one(k), one(k)]
+            more.append(circle(rng.randint(0, 900), rng.randint(0, 900), 30))
+            n += 2
+        f = scene(300, *more)
+        placed = g.drawing_place(f, W, H, 0)
+        assert len(placed) == g._PLACED * (3 + n)
+        assert g.drawing_quick(f, W, H, placed)[0] == len(placed) // g._PLACED
+        first, box = g.drawing_quick(f, W, H, placed, eased=True)
+        assert first == 3
+        t, buf = 0, draw(f)
+        while t < 700:
+            to = t + rng.randint(1, 90)
+            now, buf = g.drawing_place(f, W, H, to), bytearray(buf)
+            for a in g.drawing_drift(f, W, H, t, to, 8):
+                g.drawing_at(buf, W, H, f, 0, now, a)
+            assert buf == draw(f, t=to)
+            for i in range(first, len(now) // g._PLACED, 2):
+                x0, y0, x1, y1 = struct.unpack("<4h", now[g._PLACED * i + g._PLACED - 8:g._PLACED * (i + 1)])
+                if x0 < x1 and y0 < y1:
+                    assert box[0] <= x0 and box[1] <= y0 and box[2] >= x1 and box[3] >= y1
+            t = to
+
+
+def test_the_next_pose_begins_where_the_last_one_ended():
+    a, b, c = (circle(x, 500) for x in (200, 300, 500))
+    one, two = scene(300, ease(1, 250), a, b), scene(300, ease(1, 250), b, c)
+    assert (lambda q: q[0] >= q[2])(g.drawing_moved(one, two, W, H, t=250, b0=250))
+    box = g.drawing_moved(one, two, W, H, t=100, b0=100)
+    assert 0 < (box[2] - box[0]) * (box[3] - box[1]) < W * H // 4
+
+
+@pytest.mark.parametrize("bad", [(ease(2, 100), circle(1, 1), circle(2, 2), circle(3, 3)), (ease(1, 100), circle(1, 1)),
+                                 (ease(-1, 100),), (ease(1, 100), circle(1, 1), move(1)), (ease(300, 9),)])
+def test_an_ease_short_of_its_shapes_is_no_drawing(bad):
+    assert g.drawing(bytearray(W * H * 2), W, H, scene(300, *bad), 0, 0, 0, W, H) == -1
+
+
+@pytest.mark.parametrize("late", (-60, 0, 40))
+def test_a_next_pose_is_painted_in_the_places_that_differ_alone(late):
+    """Poses that come before the last has arrived, as it does and after: what moved, jumped, turned or fades."""
+    rng = random.Random(late)
+
+    def pose(k):
+        at = lambda i: circle(200 + 300 * (i % 2), 200 + 40 * i, 60, (250, 60 * (i % 4), 90))
+        eye = circle(700 + 60 * (k // 2 % 2), 300, 20, (20, 20, 90))
+        return scene(300, ease(3, 200), at(k), at(k + 1), eye, eye, circle(900, 800, 30), circle(900, 800, 30),
+                     ease(1, 200, 600, 700, 500, 300), circle(680, 700, 25, (200, 40, 40)))
+    a = pose(0)
+    buf, was = bytearray(draw(a)), g.drawing_place(a, W, H, 0)
+    for k in range(1, 9):
+        for t in (rng.randint(20, 90), 130, 200 + late):
+            for box in g.drawing_drift(a, W, H, 0, t, 24, was):
+                g.drawing_at(buf, W, H, a, 0, g.drawing_place(a, W, H, t), box)
+            was = g.drawing_place(a, W, H, t)
+            assert buf == draw(a, t=t)
+        b = pose(k)
+        was, t = g.drawing_follow(a, was, b, W, H), rng.choice((0, 0, 15))
+        boxes = g.drawing_drift(b, W, H, 0, t, 24, was)
+        for box in boxes:
+            g.drawing_at(buf, W, H, b, 0, g.drawing_place(b, W, H, t), box)
+        assert buf == draw(b, t=t)
+        assert t or late < 0 or len(boxes) <= 3, boxes      # the turned one, and the jump, there and here
+        a, was = b, g.drawing_place(b, W, H, t)
+    assert g.drawing_follow(a, was, scene(300, circle(1, 1)), W, H) is None

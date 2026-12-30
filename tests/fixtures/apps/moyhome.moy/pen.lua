@@ -7,6 +7,8 @@
 --                are to begin with, vx and vy, a second's way, sx and sy, the way after which they
 --                begin anew (where PEN.still is true none of them moves), and sway, how far to either side, once in `every` seconds, `from` of a round on; and `within`,
 --                the box it shows in
+--   PEN.ease(a, b, ms) -> the shapes of list `b` (Pen:list) as they come from where `a` has them, evenly in
+--                `ms`: one that has another tag, or can't, is there at once, or comes from where Pen:born drew it
 --   PEN.drawing(ground, bytes) -> a drawing for ui.pictures.put
 --   PEN.new(w, h) -> a pen for a surface that is w x h of its own units. Its verbs append to it:
 --                    r(x, y, w, h, corner, c, a)     a rounded rectangle
@@ -15,6 +17,10 @@
 --                    p(points, c, a)                 a polygon of 3 to 8, x and y in turn
 --                    line, way, leaf, cloud          made of polygons and pies
 --                    moving(m, f)                    f's shapes carried along, `m` as PEN.move has it
+--                    tagged(t, f)                    f's shapes, which jump when `t` isn't what it was
+--                    born(f)                         f's shapes: where those after them come from when they jump
+--                    turning(x, y, flat, deg, f)     f(back)'s shapes, on their way round (x, y) by `deg`, the way
+--                                                    `flat` as high as wide; f draws them `back` degrees before
 --                    hold(n, x, y, f)                f's shapes and unseen ones at (x, y): n in all
 --                  a colour is a number, or two of them, the upper and the lower, and a third where
 --                  the one goes over into the other at once, 0 to 1; `a` how solid. `square`: its
@@ -87,13 +93,40 @@ function PEN.move(n, m)
     for i = 1, 4 do at[10 + i] = m.within and floor(m.within[i] * 1000 + 0.5) or 0 end
     return record(9, 0, 0, 0, at)
 end
+local function shift(numbers) return record(10, 0, 0, 0, numbers) end
+function PEN.ease(a, b, ms)
+    local out, i, n = {}, 1, #b
+    if #a ~= n then return table.concat(b) end
+    while i <= n do
+        local t = b.turns[i]
+        if t then
+            out[#out + 1] = shift({ t.n, ms, t[1], t[2], t[3], t[4] })
+            for k = i, i + t.n - 1 do out[#out + 1] = b[k] end
+            i = i + t.n
+        else
+            local to = i
+            while to < n and not b.turns[to + 1] do to = to + 1 end
+            out[#out + 1] = shift({ to - i + 1, ms, 0, 0, 0, 0 })
+            for k = i, to do
+                local from, there = a[k], b[k]
+                if a.tags[k] ~= b.tags[k] or from:byte(1) ~= there:byte(1) or from:sub(5, 6) ~= there:sub(5, 6) then
+                    from = b.births[k] or there
+                end
+                out[#out + 1] = from
+                out[#out + 1] = there
+            end
+            i = to + 1
+        end
+    end
+    return table.concat(out)
+end
 function PEN.drawing(g, bytes)
     return "MSHP\1" .. string.char(g >> 16, g >> 8 & 255, g & 255) .. bytes
 end
 
 local Pen = {}
 Pen.__index = Pen
-function PEN.new(w, h) return setmetatable({ kx = 1000 / w, ky = 1000 / h }, Pen) end
+function PEN.new(w, h) return setmetatable({ kx = 1000 / w, ky = 1000 / h, tags = {}, births = {}, turns = {} }, Pen) end
 
 -- Shape `kind`, its numbers in the surface's units. While the pen holds, it only keeps them (`let`
 -- gives them back and it writes again); `paint`, where it has one, says another colour for each.
@@ -102,21 +135,24 @@ local DOWN = { r = { false, true, false, true, true }, c = { false, true, true }
 function Pen:put(kind, c, a, at)
     a = a or 1
     if self.held then
-        self.held[#self.held + 1] = { kind = kind, c = c, a = a, at = at }
+        self.held[#self.held + 1] = { kind = kind, c = c, a = a, at = at, tag = self.tag }
         return
     end
     if self.paint then c, a = self.paint(kind, c, a) end
     local kx, ky, down = self.kx, self.ky, DOWN[kind]
-    for i, v in ipairs(at) do
-        if kind ~= "pie" or i < 4 then
-            local across = not down and i % 2 == 1 or down and not down[i]
-            v = v * (across and kx or ky)
+    for i = 1, #at do
+        local v = at[i]
+        if down then
+            if kind ~= "pie" or i < 4 then v = v * (down[i] and ky or kx) end
+        else
+            v = v * (i % 2 == 1 and kx or ky)
         end
-        at[i] = floor(clamp(v, -2000, 3000) + 0.5)
+        at[i] = floor((v < -2000 and -2000 or v > 3000 and 3000 or v) + 0.5)
     end
     local up, lo, step = c, c, nil
     if type(c) == "table" then up, lo, step = c[1], c[2], c[3] end
     self[#self + 1] = record(CODE[kind], a, up, lo, at, step)
+    self.tags[#self] = self.tag
 end
 function Pen:hold_back() self.held = {} end
 function Pen:let()
@@ -217,15 +253,43 @@ function Pen:moving(m, f)
     self[at] = PEN.move(#self - at, own)
 end
 
+function Pen:tagged(t, f)
+    local was = self.tag
+    self.tag = t
+    f()
+    self.tag = was
+end
+function Pen:born(f)
+    if self.held then return end
+    local at = #self
+    f()
+    for i = #self, at + 1, -1 do self.births[i], self[i], self.tags[i] = self[i], nil, nil end
+end
+function Pen:turning(x, y, flat, deg, f)
+    if self.held or not self.eases then return f(0) end
+    local at = #self
+    f(deg)
+    self.turns[at + 1] = { n = #self - at, floor(x * self.kx + .5), floor(y * self.ky + .5),
+                           floor(flat * 1000 + .5), floor(deg * 10 + .5) }
+end
+
 function Pen:hold(n, x, y, f)
     local want = self:count() + n
     if f then f() end
     while self:count() < want do self:c(x, y, 0, 0, 0) end
 end
 
+-- Its shapes as a list, and the pen empty again.
+function Pen:list()
+    local out = { tags = self.tags, births = self.births, turns = self.turns }
+    for i = #self, 1, -1 do out[i], self[i] = self[i], nil end
+    self.tags, self.births, self.turns = {}, {}, {}
+    return out
+end
+
 -- Its shapes as one text, and the pen empty again.
 function Pen:take()
     local bytes = table.concat(self)
-    for i = #self, 1, -1 do self[i] = nil end
+    for i = #self, 1, -1 do self[i], self.tags[i] = nil, nil end
     return bytes
 end

@@ -411,3 +411,34 @@ def test_a_drawing_that_lives_moves_on_by_itself(tmp_path):
     _run(tmp_path, "lua", each, [("sky", _living())] + [("menu", False)] * 18)
     assert len([b for b in spots if b]) > 50 and len(set(stood)) == 3, (spots, len(set(stood)))
     assert len(set(held)) == 1, len(set(held))
+
+
+def _posed(k):
+    """Its pose `k`: a shape on its way from the last, one that goes round, one that jumps and stands, one
+    that never moves, and a cloud that drifts under them all."""
+    def shape(kind, rgb, *at):
+        return struct.pack("<BBBBBB", kind, 0, 0, 255, 1, len(at)) + struct.pack("<hBBB", 0, *rgb) \
+            + struct.pack("<%dh" % len(at), *at)
+    at = lambda i: shape(2, (250, 200, 90), 200 + 60 * i, 600, 50)
+    eye = shape(2, (20, 20, 90), 700 + 60 * (k // 2 % 2), 300, 20)
+    return _drawing(500) + shape(9, (0, 0, 0), 1, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) \
+        + shape(2, (250, 240, 220), 300, 300, 60) + shape(10, (0, 0, 0), 3, 150, 0, 0, 0, 0) \
+        + at(k - 1) + at(k) + eye + eye + shape(2, (9, 90, 9), 900, 800, 30) * 2 \
+        + shape(10, (0, 0, 0), 1, 150, 600, 700, 400, 300) + shape(2, (200, 40, 40), 680, 700, 25)
+
+
+def test_a_drawing_that_eases_takes_its_next_pose_with_what_drifts(tmp_path):
+    """A pose that comes is painted in the places that differ, and the glass is the page drawn whole then and between."""
+    spots, stood = [], []
+
+    def each(ws, drv, k):
+        ws.run.player.lua.exec("NOW = %d; time = function() return NOW end" % (k * 33), "the clock")
+        got = _spot(ws)
+        if got and k > 12:
+            spots.append(got)
+        if k > 12 and k % 5 != 3:
+            drv.frame(0)
+            drv.frame(0)
+            stood.append(_is_whole(ws, drv))
+    _run(tmp_path, "lua", each, [("sky", _posed(k)) for k in range(12)])
+    assert len(spots) >= 12 and len(set(stood)) > 30, (len(spots), len(set(stood)))

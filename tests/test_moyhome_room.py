@@ -80,11 +80,7 @@ MOVE = 9
 
 
 def shapes(data):
-    at, n = 8, 0
-    while at < len(data):
-        n += data[at] != MOVE
-        at += 6 + 5 * data[at + 4] + 2 * data[at + 5]
-    return n
+    return len(g.drawing_place(data, 64, 64, 0)) // g._PLACED
 
 
 def pixels(data, size):
@@ -149,7 +145,7 @@ def test_a_drawing_has_shapes_to_spare_and_a_step_moves_one_place(place):
                     continue
                 assert shapes(now) == most, (clock, sky)
                 box = g.drawing_moved(before, now, *size)
-                assert box and (box[2] - box[0]) * (box[3] - box[1]) < whole * .36, (clock, sky, box)
+                assert box and (box[2] - box[0]) * (box[3] - box[1]) < whole * .4, (clock, sky, box)
                 before = now
 
 
@@ -167,8 +163,13 @@ def test_a_sky_moves_by_itself_in_the_window(room, sky):
 def test_he_sleeps_nearly_still_and_goes_on_where_he_was(room):
     size = (800, 545)
     room(size, 1, "sunny")
-    moved = sum(bool(room.step()) for _ in range(240))
-    assert 0 < moved < 100                  # a minute of him
+    moved, now = 0, room.step()             # (from here on each step is on the way to the next)
+    for _ in range(24):                     # one breath
+        now = room.step()
+        for t in range(0, 250, 33):
+            boxes = g.drawing_drift(now, *size, t, t + 33, 24)
+            moved += sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes) > 0
+    assert 0 < moved < 24 * 8 * 2 // 3      # slow enough to stand in one picture of three
     a = room(size, 1, "sunny")
     for _ in range(3):
         room.step()
@@ -226,3 +227,49 @@ def test_what_a_dressing_names_is_there(run):
                 assert set(when[1:]) <= set("zaLDlonwuB0123") and [float(n) for n in numbers], (theme, name, shape)
         assert set(dress.get("recolor", {}).values()) <= set(dress["colors"]), theme
         assert set(dress.get("dark", {})) <= set(dress["colors"]), theme
+
+
+def test_a_pose_goes_on_into_the_next_one(room):
+    """Each step's drawing begins where the one before ended, but for what jumps: a blink, a drop that
+    begins to fall."""
+    for clock, sky in ((1, "sunny"), (9, "sunny"), (14, "rainy"), (18.5, "sunny"), (21, "sunny")):
+        size = (800, 545)
+        room(size, clock, sky)
+        was, places = room.step(), []
+        for _ in range(12):
+            now = room.step()
+            box = g.drawing_moved(was, now, *size, t=9000, b0=9000)
+            places.append((box[2] - box[0]) * (box[3] - box[1]))
+            was = now
+        assert sorted(places)[6] < size[0] * size[1] * .01, (clock, sky, places)
+
+
+def test_the_record_goes_round_and_he_stands_where_nothing_moves(room):
+    size = (800, 545)
+    room(size, 21, "sunny")
+    kinds = lambda data: [data[k] for k in _records(data)]
+    assert kinds(room.step()).count(EASE) == 3
+    room.text("(function() PEN.still = true return '' end)()")
+    try:
+        assert EASE not in kinds(room.step())
+    finally:
+        room.text("(function() PEN.still = nil return '' end)()")
+
+
+EASE = 10
+
+
+def _records(data):
+    at = 8
+    while at < len(data):
+        yield at
+        at += 6 + 5 * data[at + 4] + 2 * data[at + 5]
+
+
+@pytest.mark.parametrize("size", [(800, 545), (800, 558), (801, 541), (777, 560)])
+def test_the_ground_shows_nowhere_in_the_room(room, size):
+    for clock, sky in ((1, "rainy"), (12, "sunny"), (21, "windy")):
+        data = bytearray(room(size, clock, sky, words=[(36, 440, 320), (36, 465, 472)]))
+        one = pixels(data, size)
+        data[5:8] = b"\xff\x00\xff"
+        assert pixels(data, size) == one, (clock, sky)

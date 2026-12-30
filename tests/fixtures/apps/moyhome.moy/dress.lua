@@ -365,6 +365,7 @@ function DRESS.lined(pen, g, act, first)
             s.at, v = at, "b"
         end
         s.c, s.a = COLOUR[v] or 0, s.a > 0 and v ~= "X" and 1 or 0
+        pen.tag = s.tag
         if his then
             pen:put(s.kind, s.c, s.a, s.at)
         else
@@ -377,5 +378,9 @@ function DRESS.lined(pen, g, act, first)
             over[#over + 1] = s
         end
     end
-    for _, s in ipairs(over) do pen:put(s.kind, s.c, s.a, s.at) end
+    for _, s in ipairs(over) do
+        pen.tag = s.tag
+        pen:put(s.kind, s.c, s.a, s.at)
+    end
+    pen.tag = nil
 end
