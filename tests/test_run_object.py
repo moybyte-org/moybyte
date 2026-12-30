@@ -111,7 +111,7 @@ def test_switching_runs_moves_one_reference(tmp_path):
     field they had."""
     from ws_helpers import build_ws
     ws = build_ws(tmp_path)
-    p = procs.Proc("run:9", procs.Run())
+    p = procs.Proc("run:9", procs.Run(ws.run.canvas))
     p.run.player = type(ws.run.player)(ws, ws.run.player.NAMES, p.run)
     p.run.project = type(ws.run.project)(ws)
     front = ws.run
