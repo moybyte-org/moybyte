@@ -1201,15 +1201,27 @@ def record_entry(cart, p):
     return out
 
 
+def _version(manifest):
+    """The version a parsed manifest.json names, 0 when it names none."""
+    try:
+        return int(manifest.get("version", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def cart_state(cart, p, entry, present, manifest=None):
     """Where `cart` stands on this console:
 
       "get"        not here
-      "installed"  here, and what the index lists for this console
-      "update"     here, and the index has something newer or different
+      "installed"  here, and what the index lists for this console or newer
+      "update"     here, and the index has something newer, or other files of
+                   the same version
       "revoked"    here, a version its index withdrew, and nothing newer
                    that it did not
       "taken"      a different cart already has its folder name
+
+    An older version than the one here is never an update: a cart put on by
+    hand, or from another index, may be ahead of this one.
 
     `entry` is the record's entry for the cart's folder (or None), `present`
     whether that folder exists, `manifest` its parsed manifest.json when there
@@ -1221,18 +1233,14 @@ def cart_state(cart, p, entry, present, manifest=None):
     if is_official(cart):
         if not isinstance(manifest, dict):
             return "update"
-        try:
-            have = int(manifest.get("version", 0))
-        except (TypeError, ValueError):
-            have = 0
-        return "update" if have < cart["version"] else "installed"
+        return "update" if _version(manifest) < cart["version"] else "installed"
     if entry is not None and entry.get("id") == cart["id"]:
         ver = int(entry.get("version") or 0)
         if is_revoked(cart, ver):
             return "update" if ver < cart["version"] and not is_revoked(cart) \
                 else "revoked"
-        if ver < cart["version"]:
-            return "update"
+        if ver != cart["version"]:
+            return "update" if ver < cart["version"] else "installed"
         had = entry.get("files") or {}
         want = p["files"]
         if len(had) != len(want):
@@ -1243,7 +1251,7 @@ def cart_state(cart, p, entry, present, manifest=None):
         return "installed"
     if isinstance(manifest, dict) and manifest.get("title") == cart["name"] \
             and manifest.get("runtime", "python") == cart["runtime"]:
-        return "update"
+        return "update" if _version(manifest) <= cart["version"] else "installed"
     return "taken"
 
 

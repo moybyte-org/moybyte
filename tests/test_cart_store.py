@@ -950,6 +950,26 @@ def test_an_update_rebuilds_the_module_set_for_this_console(tmp_path):
     assert "main.esp32s3.f3.aot" in names and "main.esp32s3.f2.aot" not in names
 
 
+def test_an_older_version_is_never_an_update(tmp_path):
+    """The store's copy ahead of the index, installed from another index or put
+    on by hand: nothing to update to, until the index has the same or newer."""
+    root = _store(tmp_path)
+    repo = Repo(BASE)
+    repo.add("jet", version=3)
+    _install(_cart(repo, "jet"), root, MemNet(repo.routes()))
+    repo.add("jet", version=2, config=b'{"other": 1}')
+    assert _state(repo, root, "jet") == "installed"
+    repo.add("ann", version=2)                                  # and with no record
+    folder = Path(root) / "ann.moy"
+    folder.mkdir()
+    for have, says in ((3, "installed"), (2, "update"), (1, "update"), (None, "update")):
+        man = {"title": _cart(repo, "ann")["name"], "runtime": "wasm"}
+        if have is not None:
+            man["version"] = have
+        (folder / "manifest.json").write_text(json.dumps(man))
+        assert _state(repo, root, "ann") == says, have
+
+
 def test_a_folder_another_cart_holds_is_taken(tmp_path):
     root = _store(tmp_path)
     mine = Path(root) / "jet.moy"
