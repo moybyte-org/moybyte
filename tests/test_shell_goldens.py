@@ -3365,7 +3365,9 @@ def _large_plan(ws):
         return enter
 
     def beside():
+        import random
         ws.wm.enter_console()
+        random.seed(25)                 # where its first star falls from
         open_cart(ws, "Star Catcher")
         frames()
         ws.run.player.update = None
