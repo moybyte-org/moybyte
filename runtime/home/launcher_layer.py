@@ -326,13 +326,13 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         Allocation reads no pixels, so the ping-pong trap in __init__'s note
         does not apply -- only the CAPTURE must stay on the paint path.
         Every idle frame asks: once all is made, nothing more until a frame is
-        drawn or the ledger drops a cache (`moy_mem.epoch`, as the console read
-        it: one of these, or the wallpaper the band restores from)."""
+        drawn or the ledger drops a cache (`moy_mem.epoch`: one of these, or
+        the wallpaper the band restores from)."""
         ws = self.ws
         if self._lib_unsupported:
             return
         n = ws.frame_state.frames_drawn
-        e = ws._mepoch
+        e = _mem.epoch()
         if self._made_f == n and self._made_e == e and self._lib_cache.live:
             return
         cv = ws.sys_canvas

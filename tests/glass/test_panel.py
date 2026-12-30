@@ -532,7 +532,9 @@ def test_a_wallpapers_saver_moves_and_gives_its_memory_back(board):
             board.drain(0.5)
             board.pyval("__import__('gc').collect()")
             return board.pyval(_ROOM, strict=True)
-        free, big = starts()                # (the home between them fills its cover cache once)
+        import perf_pass
+        perf_pass.covers_warmed(board)      # (the push's rescan: the home keeps the cover files it reads then)
+        free, big = starts()
         room = starts()
         print("SAVER ten starts and ten more: free, largest %r, %r" % ([free, big], room))
         assert room[0] >= free - 4096

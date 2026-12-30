@@ -9,6 +9,7 @@
 #   stale_handle_is_refused_loudly                a handle that outlived its thing
 #   a_service_that_faults_the_board_is_turned_off  the crash guard: two crashes, then off
 #   the_console_starts_in_the_app_picked          Settings' "Start in", and the ways out of it
+#   an_updated_app_s_service_comes_back           an update under a running service
 """Services and the scheduler, the kernel's leases and handles: the shell
 with the VM down, the event rings, a runaway service, Lua services and an
 app's every-tick beside Python's, an alarm, a GPIO lease and a leased
@@ -814,6 +815,95 @@ def test_a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board):
     a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board, glass.BOARD_DIR.name)
 
 
+OWN_MAIN = """function _init() moybyte.service_start() end
+function _update(dt) end
+function _draw() cls(1) end
+"""
+OWN_SVC = """local said
+function moy_start()
+    moybyte.every(200, function()
+        if not said then
+            moybyte.log(moybyte.INFO, "own %d " .. moybyte.service_running())
+        end
+        said = true
+    end)
+end
+"""
+
+
+def _own_push(board, tmp_path, name, version):
+    """App `local.glass_<name>` with a service of its own, at `version`, on
+    the store and read by the shelf: (its folder there, whether this made it)."""
+    import json
+    import push_cart
+    d = tmp_path / ("%s-%d" % (name, version))
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({
+        "format": "moy-1", "title": "Glass %s" % name, "id": "local.glass_" + name, "version": version,
+        "runtime": "lua", "main": "main.lua",
+        "moybyte": {"permissions": [], "entries": {"service": "svc.lua"}}}))
+    (d / "main.lua").write_text(OWN_MAIN)
+    (d / "svc.lua").write_text(OWN_SVC % version)
+    folder = "glass_%s.moy" % name
+    return folder, push_cart.push_folder(board, board.board_dir, str(d), folder)
+
+
+def _own_said(board, name, version, seconds=15.0):
+    """The pid of `name`'s running service once its version `version` asked
+    the console after itself and was answered that pid."""
+    import time
+    end = time.monotonic() + seconds
+    while True:
+        pid, said = board.pyval(
+            "(lambda p: (p and p.pid, p and [r[4] for r in __import__('moy_log').read(0, 2000) "
+            "if r[3] == p.pid and r[4].startswith('own ')]))"
+            "(__import__('scheduler').SCHED.find('local.glass_%s'))" % name, strict=True)
+        if pid and said:
+            assert said == ["own %d %d" % (version, pid)], (pid, said)
+            return pid
+        assert time.monotonic() < end, "%s's service, version %d: pid %s, said %s" % (
+            name, version, pid, said)
+        board.drain(0.3)
+
+
+def _own_opened(board, name):
+    """App `name` opened, which asks for its service, and left again."""
+    line = board.cmd("run glass %s" % name, wait_for="REMOTE run", timeout=30)
+    assert line is not None and "no cart match" not in line, line
+    st = cart_up(board, "Glass " + name)
+    assert st.get("cart") == "Glass " + name and not st.get("cart_error"), st
+    board.leave_cart()
+    return _own_said(board, name, 1)
+
+
+def an_updated_app_s_service_comes_back(board, tmp_path):
+    """An app updated while its service runs (runtime/shell/pkg.py, `landed`,
+    the step Get Carts and `pkg` take once the new files are in its folder):
+    the service ends and what landed starts, on the same console, which
+    answers it; and another app's service still starts after it."""
+    import push_cart
+    made = []
+    try:
+        for name in ("one", "two"):
+            folder, new = _own_push(board, tmp_path, name, 1)
+            if new:
+                made.append(folder)
+        was = _own_opened(board, "one")
+        folder, _ = _own_push(board, tmp_path, "one", 2)
+        board.pyexec("import pkg, shell_servers\n"
+                     "for _ in pkg.through(pkg.landed(shell_servers.ShellInstall(ws), "
+                     "str(ws.carts_root).rstrip('/') + '/%s', None)): pass" % folder,
+                     strict=True, timeout=60)
+        assert _own_said(board, "one", 2) != was
+        _own_opened(board, "two")
+    finally:
+        push_cart.drop_folders(board, made)
+        board.pyexec("import scheduler as S\nS.attach(ws)")
+    left = board.pyval("[n for n in ('one', 'two') if __import__('scheduler').SCHED.find('local.glass_' + n)]",
+                       strict=True)
+    assert left == [], left
+
+
 # What a console decides on a store nobody set anything in: this board's spine,
 # no settings and no system folder.
 FRESH_STORE = """
@@ -839,3 +929,8 @@ def test_nobody_reaches_a_fresh_console_over_the_network(board):
 @needs("console")
 def test_a_stale_handle_is_refused_loudly(board):
     stale_handle_is_refused_loudly(board)
+
+
+@needs("console", "lua")
+def test_an_updated_app_s_service_comes_back(board, tmp_path):
+    an_updated_app_s_service_comes_back(board, tmp_path)

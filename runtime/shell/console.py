@@ -4028,7 +4028,7 @@ class Workstation:
             # bar's icon and an open menu's card show it.
             self._status_seen = g
             self.frame_state.dirty = True
-        st = self.frame_state.icons
+        st = self.frame_state.icons & self.bar_layer.STATUS_DRAWN
         if st != self._icons_seen:
             # the battery went low or on its charger, or the Wi-Fi glyph's
             # state moved, with no input: the bar shows it

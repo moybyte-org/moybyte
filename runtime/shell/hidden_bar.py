@@ -15,6 +15,7 @@ from chrome import _ticks_diff, _ticks_ms
 
 SHOW_MS = 5000
 HINT_MS = 8000
+TELL_MS = 1000                          # the bar is away this long before its hint
 HINT = {"touch": "Swipe down from the top edge",
         "mouse": "Point at the top edge"}
 
@@ -34,7 +35,7 @@ class HiddenBar:
         self._spent = None              # where the last of either was let go
         self._on_bar = False            # the press under way began on the bar
         self._of = "desktop"            # the window whose bar that is
-        self._gone = False              # the press under way brought the page: `spend`
+        self._gone = None               # when it went, its hint not looked at yet
         self._lift = False              # a tap let go on the edge: its release next
 
     # -- whether ------------------------------------------------------------
@@ -112,9 +113,12 @@ class HiddenBar:
                 ws.bar_layer.invalidate()
                 ws.surface_write()          # the app's content_rect()
             self._void()
+            self._gone = _ticks_ms() if whole else None     # (an app's first page may bring it right back)
+            return True
+        if self._gone is not None and (not whole or _ticks_diff(_ticks_ms(), self._gone) >= TELL_MS):
+            self._gone = None
             if whole:
                 self._tell()
-            return True
         if self.up and (not whole or not self._front()):
             self.hide()
         self._time()
@@ -198,12 +202,6 @@ class HiddenBar:
         else:
             ws.bar_layer.draw_status_strip("tool")
 
-    def spend(self):
-        """The press under way brought the run in front there: nothing of it is
-        that run's, down to the lift."""
-        p = self.ws.pointer
-        self._gone = p is not None and bool(p.down)
-
     def edge(self, p):
         """The frame's pointer before any layer (`InputRouter._route_taps`):
         True while a press that began on the top edge is under way, which no
@@ -221,13 +219,6 @@ class HiddenBar:
             if not (p.down or p.click or getattr(p, "hovers", False)) and self._spent == (p.x, p.y):
                 return True
             self._spent = None
-        if self._gone:
-            if p.down and not p.click:
-                return True
-            self._gone = False
-            if not p.click:
-                self._spent = (p.x, p.y)
-                return True
         if self._away is None and self.up and p.click and ws.modal_layer() is None \
                 and not _in(self.rect(), p.x, p.y):
             self._away = (p.x, p.y)
