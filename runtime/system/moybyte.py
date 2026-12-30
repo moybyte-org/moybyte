@@ -1109,13 +1109,13 @@ def ed25519_verify(pub, msg, sig):
 
 
 def lit():
-    """1 where the screen shows its full light, 0 where the idle ladder dimmed it, covered it or
+    """True where the screen shows its full light, False where the idle ladder dimmed it, covered it or
     put it out (runtime/shell/idle_ladder.py)."""
     try:
         import moy_loop
-    except ImportError:         # a console with no ladder
-        return 1
-    return 1 if moy_loop.idle_state() == 0 else 0
+    except ImportError:         # a console with no ladder: its light is always full
+        return True
+    return moy_loop.idle_state() == 0
 
 
 def idle():
@@ -1149,8 +1149,8 @@ def front():
 
 def sign_in(name, address):
     """Asks the person to sign your app in to the Home Assistant at `address` ("http://192.168.1.5:8123"), on a
-    page of the console's own, under `name`: 1 where the page comes up, else 0 (your app isn't in front, the
-    person said no a moment ago). What became of it is `signed_in`'s. A Lua app's, under the `signin` permission."""
+    page of the console's own, under `name`: True where the page comes up, else False (your app isn't in front,
+    the person said no a moment ago), None on a console that signs nobody in. What became of it is `signed_in`'s. A Lua app's, under the `signin` permission."""
     import devices
     pid = devices.need("signin")
     import signin
@@ -1158,7 +1158,7 @@ def sign_in(name, address):
 
 
 def signed_in(name):
-    """How your app's sign-in `name` stands: 0 there is none your app may use, 1 it works (`secret` of a request
+    """How your app's sign-in `name` stands: 0 there is none your app may use (None on a console that signs nobody in), 1 it works (`secret` of a request
     or a socket), 2 it is being renewed, 3 Home Assistant ended it. While you ask, it is kept fresh."""
     import devices
     pid = devices.need("signin")
@@ -1168,8 +1168,8 @@ def signed_in(name):
 
 def pair_home():
     """Asks the person to add the console to their Home Assistant as the device your program offers
-    (`moybyte.house`), on a page of the console's own: 1 where it comes up, else 0 (your program isn't in front,
-    or offers nothing). A paired console's page says with whom, and can end it. What became of it is
+    (`moybyte.house`), on a page of the console's own: True where it comes up, else False (your program isn't in
+    front, or offers nothing), None on a console that can be none. A paired console's page says with whom, and can end it. What became of it is
     `moybyte.house.state()`'s."""
     import devices
     pid = devices.need("house")

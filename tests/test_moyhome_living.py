@@ -19,12 +19,12 @@ def home(tmp_path):
     a.ws.pointer.visible = False
     a.lua("NOON = moybyte.clock(1) // 86400 * 86400 + 43200; NOW = NOON; "
           "local c = moybyte.clock; moybyte.clock = function(z) if z then return NOW end return c() end; "
-          "LIT = 1; moybyte.lit = function() return LIT end")
+          "LIT = true; moybyte.lit = function() return LIT end")
     a.frames(10)
     # the rooms have come: a page compared with a whole repaint changes for nothing else
     assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request")), a.value("setup_now()")
     comes(a)
-    a.lua("LIT = 1")
+    a.lua("LIT = true")
     yield a
     a.ws.spine.exit()
     a.home.close()
@@ -33,7 +33,7 @@ def home(tmp_path):
 def comes(a):
     """The scene stopped, and frames until the picture has stood for three seconds: a card's
     values and the cover come later, and the badge its opening found goes."""
-    a.lua("LIT = 0")
+    a.lua("LIT = false")
     was, shown = None, bytes(a.drv.rgb888())
     while was != shown or a.ws.wm.cache_sig & 32:
         t = time.time()
@@ -46,7 +46,7 @@ def comes(a):
 def drawn(home):
     """The scene stopped, and the frames the page still owes: a cloud that moved on as a slow
     frame ended (uitree_engine.lua's `live`) and a step under decode show in the next."""
-    home.lua("LIT = 0")
+    home.lua("LIT = false")
     t = time.time()
     while _owes(home.ws):
         assert time.time() - t < 10, "the page owes a frame without end"
@@ -92,7 +92,7 @@ def test_a_step_draws_a_small_place_and_the_glass_holds_the_page(home):
             if got[2] - got[0] < cv.w:      # (else the scene of the weather that came)
                 spots.append(got)
             _is_whole(home.ws, home.drv)
-            home.lua("LIT = 1")
+            home.lua("LIT = true")
     assert len(spots) == 8
     for x0, y0, x1, y1 in spots:
         assert (x1 - x0) * (y1 - y0) < cv.w * cv.h // 18, spots
@@ -146,10 +146,10 @@ def test_it_stands_under_a_finger_on_another_page_and_in_the_dark(home):
     assert stands(home)
     drv.touch_up()
     assert until(home, lambda: not stands(home, 0.7))
-    home.lua("LIT = 0")
+    home.lua("LIT = false")
     home.frames(5)
     assert stands(home)
-    home.lua("LIT = 1")
+    home.lua("LIT = true")
     assert until(home, lambda: not stands(home, 0.7))
     home.swipe(700, 100, 700)
     home.until(lambda w: w[0] == "house")
@@ -167,7 +167,7 @@ def test_the_pages_kept_picture_follows_it(home, monkeypatch):
     assert until(home, lambda: len(slide.kept) == 3 and not slide.due), "the steps keep the page's picture from being taken"
     n = steps(home)
     assert until(home, lambda: steps(home) >= n + 6)
-    home.lua("LIT = 0")
+    home.lua("LIT = false")
     home.frames(6)
     assert slide.due == 0, "a step made the page's picture old"
     cv, lay = home.ws.run.canvas, slide.kept[face.page_key()][0]
@@ -203,7 +203,7 @@ def test_nothing_on_home_scrolls_in_its_first_window(tmp_path):
     """The clock over its date, and a room's name on its card, have the room they need."""
     a = Hand(tmp_path, size="800x1280", theme="window:light", font_scale=1, desk=True)
     a.ws.pointer.visible = False
-    a.lua("LIT = 0; moybyte.lit = function() return LIT end; local c = moybyte.clock; moybyte.clock = function(z) return z and 43200 or c() end")
+    a.lua("LIT = false; moybyte.lit = function() return LIT end; local c = moybyte.clock; moybyte.clock = function(z) return z and 43200 or c() end")
     try:
         assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request"))
         comes(a)

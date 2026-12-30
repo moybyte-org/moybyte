@@ -62,15 +62,15 @@ def late(met):
 
 
 def ask(pid):
-    """`moybyte.pair_home` for process `pid`: 1 where the page comes up."""
+    """`moybyte.pair_home` for process `pid`: True where the page comes up."""
     from front import FRONT
     ws = _D.console
-    if _N is None or ws is None or _N.house_state(pid) < 0:
-        return 0
-    if FRONT.on_screen is None or FRONT.on_screen() != pid:
-        return 0
+    if _N is None:
+        return None
+    if ws is None or _N.house_state(pid) < 0 or FRONT.on_screen is None or FRONT.on_screen() != pid:
+        return False
     FRONT.take(pid, "", lambda: ws.pair_home.open(pid))
-    return 1
+    return True
 
 
 def _me():

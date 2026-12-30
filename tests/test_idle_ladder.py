@@ -311,7 +311,7 @@ def test_the_saver_never_covers_a_running_cart(tmp_path):
 
 
 def test_an_app_asks_whether_the_light_is_full(monkeypatch):
-    """`moybyte.lit()`: a picture that moves by itself moves while it is 1, and not on a rung of
+    """`moybyte.lit()`: a picture that moves by itself moves while it says so, and not on a rung of
     the ladder (dimmed, the saver, off)."""
     from runtime import moybyte
     for state in (0, 1, 2, 3):

@@ -945,7 +945,7 @@ class ConsoleCalls:
         return _DOOR_FULL if len(d) > cap else d
 
     def lit(self, g):
-        return _moybyte.lit()
+        return int(_moybyte.lit())
 
     def key_make(self, g, name, cap):
         return self._key(g, cap, _moybyte.key_make, name)

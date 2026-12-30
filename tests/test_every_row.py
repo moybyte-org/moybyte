@@ -995,18 +995,18 @@ STORIES = {
         (("moybyte.key_make", "../x"), "BAD"),
     )),
     "an app's secrets": (("python", "lua", "wasm", "wasi", "elf"), (), (
-        (("moybyte.secret_has", "ha"), 0),
+        (("moybyte.secret_has", "ha"), False),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: 1"), 1),
-        (("moybyte.secret_has", "ha"), 1),
+        (("moybyte.secret_has", "ha"), True),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1/x", "X-Key: 1"), "BAD"),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "Host: x"), "BAD"),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 505), 1),
         (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 506), "BAD"),
         (("moybyte.secret_set", "ha", "", ""), 1),
-        (("moybyte.secret_has", "ha"), 0),
+        (("moybyte.secret_has", "ha"), False),
     )),
     "the screen's light": (("python", "lua", "wasm", "wasi", "elf"), (), (
-        (("moybyte.lit",), 1),
+        (("moybyte.lit",), True),
     )),
     "being left alone, and coming back": (("python", "lua", "wasm", "wasi", "elf"), ("front",), (
         (("moybyte.idle",), ANY),
@@ -1023,7 +1023,7 @@ STORIES = {
         (("moybyte.sign_in", "Home", "http://127.0.0.1:1"), "BAD"),
     )),
     "the console in the house": (("python", "lua"), ("house",), (
-        (("moybyte.pair_home",), 0),
+        (("moybyte.pair_home",), False),
     )),
     "the screen's light, set": (("python", "lua"), ("screen",), (
         (("moybyte.screen_light",), None),
@@ -1182,6 +1182,8 @@ def test_a_story_reads_the_same_on_every_front(story, front, tmp_path, buses):
             good = a[0] is None and (want is ANY or a[1] > 0)
         else:
             good = agree(r, said[want.i] if isinstance(want, R) else _want(want), a)
+        if type(want) is bool and front in ("python", "lua"):
+            good = good and type(a[1]) is bool      # 0 is true in Lua
         if not good:
             differ.append("%d %s: %r, not %r" % (key, step[0], a, step[1]))
     assert not differ, "\n" + "\n".join(differ)

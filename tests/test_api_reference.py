@@ -303,7 +303,7 @@ WALLPAPER = r"moybyte\.(depth|hour)\b"
 
 def test_an_app_s_examples_run(tmp_path):
     """Under every permission, on a radio with nobody near: a call refused
-    by this console (OSError) is not the example's fault."""
+    by this console (an OSError) is not the example's fault."""
     todo = [c for _n, c in _scripts("call", "own")
             if not re.match(r"(\w+ = )?moybyte\.(mic|lora|ble|usb|midi|camera|leds|media|house|http|lease)\b", c)
             and "theme." not in c.split("(")[0] and "status_" not in c and "dev_xfer" not in c
@@ -311,7 +311,7 @@ def test_an_app_s_examples_run(tmp_path):
     assert len(todo) > 55
     src = ("import moybyte\nfrom array import array\nTODO = %r\n" % (todo,) + RUN +
            "def _init():\n    h = None\n    for code in TODO:\n        _try(code, {'h': H})\n    "
-           "WRONG[:] = [w for w in WRONG if w[1] != 'OSError']\n"
+           "WRONG[:] = [w for w in WRONG if w[1] not in ('OSError', 'PermissionError')]\n"
            "try:\n    H = moybyte.dev_open('net', 'port=9')\nexcept OSError:\n    H = 0\ndef _draw():\n    cls(0)\n")
     _cart(tmp_path, "Examples", "python", src, "app", PERMS)
     from runtime import moy_store_base  # noqa: F401 -- the console's modules, before the run

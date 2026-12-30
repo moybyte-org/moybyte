@@ -1795,7 +1795,7 @@ local ADMIN = "That's an admin account. This screen needs a normal one. In Home 
     .. "People, and add a person for this screen who can log in, with Administrator turned off."
 local function offered()
     local is = let_in()
-    s.offer = (is == WORKS or is == RENEWED) and "signed" or moybyte.secret_has("home") == 1 and "typed" or "sign"
+    s.offer = (is == WORKS or is == RENEWED) and "signed" or moybyte.secret_has("home") and "typed" or "sign"
 end
 -- A typed token stays good at the home when this screen has no more use for it.
 local OLD = "The token you typed before still works in Home Assistant. Delete it there: your profile, then Security."
@@ -1966,9 +1966,9 @@ local function sign_in()
     tidy()
     was_let = let_in()
     local typed = s.offer == "typed" and not (src and src.link == "refused")
-        or s.offer == "typing" and was_let == OUT and moybyte.secret_has("home") == 1
+        or s.offer == "typing" and was_let == OUT and moybyte.secret_has("home")
     local up, why = moybyte.sign_in("home", s.address)
-    waits = up == 1
+    waits = up
     if waits then
         had_typed = typed
     elseif why == "DENIED" then
@@ -2336,7 +2336,7 @@ if moybyte.house then
     local function is(w) s.house_is, s.house_new = WORDS[w] or "", w == "unpaired" end
     ui.hook("house_said", function() is(s.housed and word) end)
     ui.hook("house_pair", function()
-        ours = moybyte.house.open(moybyte.media ~= nil, moybyte.screen_light() ~= nil, true) and moybyte.pair_home() == 1 and 0
+        ours = moybyte.house.open(moybyte.media ~= nil, moybyte.screen_light() ~= nil, true) and moybyte.pair_home() and 0
         ui.after(1000, "house_back")
     end)
     -- The service has the device again once the home has it (and a moment to look round in it), or this
@@ -2437,7 +2437,7 @@ local beats, unseen = 0, 0              -- `unseen`: the beats another app has b
 local function drift()
     local _, _, _, held = touch()
     calm = (held or here ~= "home" or over ~= 0) and 0 or calm + 1
-    if calm < 5 or away or not (s.moving and scene_step) or not own_surface() or moybyte.lit() == 0 then return end
+    if calm < 5 or away or not (s.moving and scene_step) or not own_surface() or not moybyte.lit() then return end
     local data = scene_step()
     if data then ui.pictures.put("scene", { data = data }) end
 end
