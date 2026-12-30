@@ -195,7 +195,8 @@ def test_a_desk_with_apps_open_collects_and_one_with_a_game_does_not(desk):
 def test_an_app_at_rest_gives_back_what_its_last_page_left(tmp_path):
     """Its own heap, which only a major collection of Lua's would else shrink:
     Moy Home's page changes took 1.3 MB of an 8 MB console that way."""
-    info, text = _run(tmp_path, entry="lua_app", more=LUA_APP % (ROOT / "runtime" / "run"), stage=_stage, desk=True,
+    layer = next((ROOT / "runtime").rglob("uitree.lua")).parent
+    info, text = _run(tmp_path, entry="lua_app", more=LUA_APP % layer, stage=_stage, desk=True,
                       why="A desk's app rests; only the boards' model has the boards' heaps.")
     err, (base, full, rested) = info["lua"]
     assert err is None and full > base + 200, text
