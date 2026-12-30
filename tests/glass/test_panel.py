@@ -602,3 +602,76 @@ def test_no_refresh_is_lost_after_eight_openings(board):
 @needs("console", "dsi")
 def test_no_display_underruns(board):
     display_underruns_are_zero(board)
+
+
+_MINUTE = """
+import time
+def _mt(whole=False):
+    # ms of the frames drawn for a minute's turn: the clock's kept text made
+    # another, as `clock_text` makes it at the minute, then its own again
+    b, fs, real, out = ws.bar_layer, ws.frame_state, ws.frame, []
+    def frame(dt):
+        n, t = fs.frames_drawn, time.ticks_us()
+        real(dt)
+        if fs.frames_drawn != n:
+            out.append(time.ticks_diff(time.ticks_us(), t) / 1000)
+    ws.frame, ws._mt_out, ws._mt_was = frame, out, b._clock_cache
+    if whole:
+        ws.mark_dirty()
+    else:
+        b._clock_cache = "12:3" + str(time.ticks_ms() % 10)
+ws._mt = _mt
+def _mt_end():
+    del ws.frame
+    ws.bar_layer._clock_cache = ws._mt_was
+    return ws._mt_out
+ws._mt_end = _mt_end
+"""
+
+
+def _minute(board, name):
+    """The ms of the frames a minute's turn draws on the surface as it
+    stands, and of a whole one's: the best of three each."""
+    got = []
+    for whole in (False, True):
+        runs = []
+        for _ in range(3):
+            _until_still(board)
+            board.pyexec("ws._mt(%r)" % whole, strict=True)
+            board.drain(0.8)
+            runs.append(board.pyval("ws._mt_end()", strict=True))
+        got.append(min(runs, key=sum))
+    print("MINUTE %s: the clock's frames %r ms, a whole one's %r" % (name, got[0], got[1]))
+    return got
+
+
+def _until_still(board):
+    end = time.monotonic() + 20
+    had = None
+    while True:
+        now = board.pyval("ws.frame_state.frames_drawn", strict=True)
+        if now == had:
+            return
+        assert time.monotonic() < end, "never still"
+        had = now
+        board.drain(0.6)
+
+
+@needs("console")
+def test_a_minute_draws_only_the_clocks_on_the_glass(board):
+    """The home and a page under the bar draw the clock in less than a whole
+    frame; small Junior, which has no bar, draws nothing."""
+    board.pyexec(_MINUTE, strict=True)
+    try:
+        for name, code in (("the home", "ws.home.go_home()"), ("Settings", "ws.open_settings()")):
+            board.pyexec(code, timeout=20, strict=True)
+            clock, whole = _minute(board, name)
+            assert clock and max(clock) < max(whole), name
+        board.pyexec("ws.home.go_home()", timeout=20, strict=True)
+        board.pyexec("ws.open_in_editor(ws.home.starter()); ws.run.project.read_only = True", timeout=30, strict=True)
+        if board.pyval("ws.content_layer().id", strict=True) == "junior":
+            clock, _whole = _minute(board, "small Junior")
+            assert clock == []
+    finally:
+        board.pyexec("ws._mt = ws._mt_end = ws._mt_out = ws._mt_was = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)

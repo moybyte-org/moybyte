@@ -451,6 +451,7 @@ class Small(PageHost, Layer):
     id = "junior"
     desk = pane = False             # its own layout: the canvas, no bar, one unit
     BAR = None
+    CLOCK = False
     GROUND = "panel"                # the big page's
     OWN_GROUND = True
     tall = False

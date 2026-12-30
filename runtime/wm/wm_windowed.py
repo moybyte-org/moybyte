@@ -82,7 +82,7 @@ here, with the window table, the modes and the window verbs.
 
 import moy_mem as _mem
 
-from wm import FullscreenStackWM, _COVERS
+from wm import FullscreenStackWM, _COVERS, _CLOCKLESS
 from widgets import _err_text
 from desk_surface import DeskSurface
 from wm_desk import _BackdropLayer
@@ -1743,6 +1743,14 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return bool(got[kind])
         return kind == "menu"
 
+    def shows_clock(self):
+        """...on the desk: its bar's, which a full-screen window covers with
+        a row that has none."""
+        if self.mode == "console":
+            return FullscreenStackWM.shows_clock(self)
+        self._ensure_stack()
+        return self.full_cover() < 0 or bool(self.cache_sig & ~_CLOCKLESS)
+
     def full_cover(self):
         """The z-slot of the topmost shown full-screen window, -1 for none:
         it and the windows above it are all the glass shows."""
@@ -2880,7 +2888,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         rides = 578 if self._pause_rides() else 66
         if self.cache_sig & 16384 and ws.osk.still() and not self._keys_over_game():
             rides |= 16384
-        return (not ws.frame_state.dirty
+        return (not ws.frame_state.dirty and not ws.clock_due
                 and (self.cache_sig & ~rides) == 0
                 # FPS chip (bit 2), popover (64), the riding pause menu (512),
                 # the still keyboard (16384)

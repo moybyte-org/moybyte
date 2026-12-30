@@ -1255,6 +1255,8 @@ class Workstation:
         self._status_seen = _ITEMS.gen
         self._icons_seen = None       # the bar's status icons as it last saw them (`status_stamp`)
         self._clock_seen = None       # ...and its clock's text (`clock_text`)
+        self._day_seen = None         # ...and the day it is of (`today`)
+        self.clock_due = False        # the glass shows the minute before
         self._idle_warned = False     # the idle branch's backstop has spoken once
         # Unified top bar (Stage 1): bar_img_cache memoises tile_image(slot) per
         # kind so the SAME _SheetSprite is reused every frame -- on the device that
@@ -4031,10 +4033,18 @@ class Workstation:
             self.frame_state.dirty = True
         t = self.bar_layer.clock_text()
         if t is not self._clock_seen:
-            # the minute turned, with no input: the bar's clock shows it
+            # the minute turned, with no input: the clocks on the glass show
+            # it, in a frame of their own where nothing else changed
+            # (`draw_stack`), and none where the glass shows none
             self._clock_seen = t
-            self.frame_state.dirty = True
-        if self.frame_state.dirty:
+            day = self.bar_layer.today()
+            if day is not self._day_seen:
+                # a new day, or the clock set: pages say Today and Yesterday
+                self._day_seen = day
+                self.frame_state.dirty = True
+            elif self.wm.shows_clock():
+                self.clock_due = True
+        if self.frame_state.dirty or self.clock_due:
             return True
         if self.wm.popover_owed():
             return True               # the popover's rect, owed to a buffer
@@ -4605,7 +4615,7 @@ class Workstation:
         # a full-screen tier (docs/history/scroll_and_text_2026-10.md §3.4), or alone
         # but for the FPS chip, which names where it drew (`overdrew`).
         _ring = self.wm.CONTENT_RING
-        _alone = _ring and self.wm.content_alone()
+        _alone = _ring and _stack is self.wm.full_stack() and self.wm.content_alone()
         _ui_draw.paint_frame(fs.frames_drawn, _alone, self,
                              not _alone and _ring and self.show_fps
                              and self.wm.content_alone(_SIG_FPS))
@@ -4743,6 +4753,8 @@ class Workstation:
         # we just drew, so the NEXT frame only repaints if something changes again.
         if self.frame_state.dirty:
             self.frame_state.dirty = False
+        if self.clock_due:
+            self.clock_due = False
         self._damage_drop()          # an app's `all` from this draw is spent
         mv = _ui_draw.moving_take()
         if mv != self.ui_moving:
