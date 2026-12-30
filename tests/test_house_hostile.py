@@ -94,8 +94,8 @@ def test_a_message_taken_out_on_the_way_is_noticed(ports):  # noqa: F811
 def test_a_key_that_does_not_read_opens_nothing(ports):  # noqa: F811
     p, ha = ports
     lib = H.moy_http_face._lib()
-    lib.moy_vault_house_set.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-    assert lib.moy_vault_house_set(b"!", b"127.0.0.1") == 0
+    lib.moy_vault_house_set.argtypes = [ctypes.c_char_p] * 3
+    assert lib.moy_vault_house_set(H.NAME, b"!", b"127.0.0.1") == 0
     assert N.house_open(APP, SPEAKER) == 0
     ha.setblocking(False)
     c = None
@@ -165,8 +165,8 @@ def test_a_name_that_is_no_text_is_no_name(ports):  # noqa: F811
 
 def test_an_open_that_fails_leaves_nothing_held(ports):  # noqa: F811
     lib = H.moy_http_face._lib()
-    lib.moy_vault_house_set.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-    lib.moy_vault_house_set(base64.b64encode(bytes(range(32))), b"127.0.0.1")
+    lib.moy_vault_house_set.argtypes = [ctypes.c_char_p] * 3
+    lib.moy_vault_house_set(H.NAME, base64.b64encode(bytes(range(32))), b"127.0.0.1")
     was = resource.getrlimit(resource.RLIMIT_NOFILE)
     resource.setrlimit(resource.RLIMIT_NOFILE, (3, was[1]))
     try:

@@ -16,9 +16,9 @@ __all__ = (
     "code_settle", "code_kind", "code_drop", "signin_reset", "sock_open", "sock_send",
     "sock_state", "sock_next", "sock_read", "sock_close", "sock_sweep", "sock_count",
     "sock_source", "sock_run", "sock_present", "sock_reset", "house_as", "house_open",
-    "house_close", "house_state", "house_read", "house_say", "house_pair", "house_met",
-    "house_pairing", "house_pair_stop", "house_forget", "present", "reset", "QUEUED",
-    "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX", "ETLS", "ECERT",
+    "house_close", "house_state", "house_read", "house_say", "house_pair", "house_takes",
+    "house_met", "house_pairing", "house_pair_stop", "house_forget", "present", "reset",
+    "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX", "ETLS", "ECERT",
     "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
 )
 
@@ -104,6 +104,7 @@ _SIGS = (
     ("moy_house_read", [_c.c_uint32, _c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_house_say", [_c.c_uint32, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int], _c.c_int),
     ("moy_house_pair", [], _c.c_char_p),
+    ("moy_house_takes", [], _c.c_int),
     ("moy_house_met", [], _c.c_char_p),
     ("moy_house_pairing", [], _c.c_int),
     ("moy_house_pair_stop", [], None),
@@ -400,6 +401,10 @@ def house_say(owner, play, volume, muted, lit, light):
 
 def house_pair():
     return _f.text(_lib().moy_house_pair())
+
+
+def house_takes():
+    return _lib().moy_house_takes()
 
 
 def house_met():

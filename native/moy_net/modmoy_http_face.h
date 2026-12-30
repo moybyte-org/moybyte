@@ -532,6 +532,11 @@ static mp_obj_t face_moy_http_house_pair(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_pair_obj, face_moy_http_house_pair);
 
+static mp_obj_t face_moy_http_house_takes(void) {
+    return mp_obj_new_int(moy_house_takes());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_takes_obj, face_moy_http_house_takes);
+
 static mp_obj_t face_moy_http_house_met(void) {
     const char *r_ = moy_house_met();
     return r_ ? mp_obj_new_str_from_cstr(r_) : mp_const_none;
@@ -562,6 +567,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_house_forget_obj, face_moy_http_h
     { MP_ROM_QSTR(MP_QSTR_house_read), MP_ROM_PTR(&face_moy_http_house_read_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_say), MP_ROM_PTR(&face_moy_http_house_say_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_pair), MP_ROM_PTR(&face_moy_http_house_pair_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_house_takes), MP_ROM_PTR(&face_moy_http_house_takes_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_met), MP_ROM_PTR(&face_moy_http_house_met_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_pairing), MP_ROM_PTR(&face_moy_http_house_pairing_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_house_pair_stop), MP_ROM_PTR(&face_moy_http_house_pair_stop_obj) }, \

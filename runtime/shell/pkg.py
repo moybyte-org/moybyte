@@ -343,7 +343,7 @@ def _forget_prefs(inst, aid):
 
 def _forget_kept(inst, aid):
     """What the console keeps for app `aid` beside its consent: its keys, its
-    secrets and its prefs. Whether all of it went."""
+    secrets, the house it paired the console with, and its prefs. Whether all of it went."""
     gone = inst.op(lambda: _keys.forget(inst.root(), aid))
     gone = _secrets.forget(aid) >= 0 and gone
     _forget_prefs(inst, aid)
@@ -397,20 +397,6 @@ def prefs_landed(inst, folders):
                 prefs.rows(ns).load_file(text)
             except ValueError as exc:
                 print("Moybyte prefs of %s not read: %s" % (ns, exc))
-
-
-def _forget_house():
-    """The key this console is paired with the house's Home Assistant by
-    (native/moy_net/moy_house.h) gone with the last app that could offer the
-    console there: its Disconnect is on a page only such an app opens."""
-    ws = _console()
-    if ws is not None and any("house" in _perms.perms_of(c) for c in ws.carts.all):
-        return
-    try:
-        from moy_http import house_forget
-    except ImportError:             # an image without it
-        return
-    house_forget()
 
 
 def _forget_stars(cart):
@@ -513,8 +499,6 @@ def removed(inst, *folders):
     for folder in folders:
         yield
         inst.rescan(folder)
-    if any("house" in _perms.perms_of(c) for c in carts):
-        _forget_house()
 
 
 def departed(inst, carts):
@@ -529,7 +513,6 @@ def departed(inst, carts):
         if inst.find(folder) is None:
             yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep(), taken=True))
     yield from _forgotten(inst, carts)
-    _forget_house()
 
 
 def _leaving(cart):

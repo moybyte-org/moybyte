@@ -25,6 +25,7 @@
 #include "monocypher.h"
 
 #pragma weak moy_evq_tell
+#pragma weak moy_evq_app
 
 #define TAG "house"
 #define TAG_N 5u
@@ -68,6 +69,7 @@ typedef struct {
     uint8_t forgot;                     // the key went: whoever is connected goes too
     uint8_t w_at, w_n;
     uint32_t page_at;
+    char app[MOY_EVQ_APP];              // whose `key` and `at` are
     char key[MOY_HOUSE_TYPED];          // "": not paired
     char fresh[MOY_HOUSE_TYPED];        // the page's, not proven yet
     char at[MOY_URL_HOST_MAX];          // where the house is
@@ -234,6 +236,9 @@ static bool plays(const house_t *s, const char *url) {
 static void wished(house_t *s, moy_house_wish_t w[MOY_HOUSE_WISHES], int n) {
     bool some = false;
     lock();
+    if (strcmp(s->typed, s->key) != 0 && strcmp(s->typed, s->fresh) != 0) {
+        n = 0;                          // another app has it since: none of its business
+    }
     for (int i = 0; i < n; i++) {
         if (w[i].kind == MOY_HOUSE_WPLAY && !plays(s, w[i].text)) {
             continue;
@@ -620,17 +625,20 @@ void moy_house_as(const char *name, const char *title, const char *board, const 
 }
 
 int moy_house_open(uint32_t owner, uint32_t things) {
-    char key[MOY_HOUSE_TYPED] = "", at[MOY_URL_HOST_MAX] = "";
-    if (owner == 0u || things == 0u
+    char key[MOY_HOUSE_TYPED] = "", at[MOY_URL_HOST_MAX] = "", app[MOY_EVQ_APP] = "";
+    if (moy_evq_app != NULL && moy_evq_app(owner) != NULL) {
+        snprintf(app, sizeof app, "%s", moy_evq_app(owner));
+    }
+    if (owner == 0u || app[0] == 0 || things == 0u
         || (things & ~(uint32_t)(MOY_HOUSE_SPEAKER | MOY_HOUSE_SCREEN | MOY_HOUSE_MESSAGE)) != 0u) {
         return -EINVAL;
     }
-    moy_vault_house(key, sizeof key, at, sizeof at);
+    moy_vault_house(app, key, sizeof key, at, sizeof at);
     lock();
     house_t *s = s_house;
     int rc = 0;
     uint32_t mask;
-    if (s != NULL && s->owner != 0u && s->owner != owner) {
+    if (s != NULL && s->owner != owner && (s->owner != 0u || s->keep)) {
         rc = -EBUSY;
     } else if (s == NULL) {
         s = moy_net_alloc_run(sizeof *s);
@@ -639,8 +647,6 @@ int moy_house_open(uint32_t owner, uint32_t things) {
         } else {
             memset(s, 0, sizeof *s);
             s->wake = -1;
-            memcpy(s->key, key, sizeof s->key);
-            memcpy(s->at, at, sizeof s->at);
             s_house = s;
         }
     }
@@ -649,6 +655,14 @@ int moy_house_open(uint32_t owner, uint32_t things) {
         settle(s);
     }
     if (rc == 0) {
+        if (s->owner != owner && (strcmp(s->app, app) != 0 || strcmp(s->key, key) != 0)) {
+            memcpy(s->app, app, sizeof s->app);
+            memcpy(s->key, key, sizeof s->key);
+            memcpy(s->at, at, sizeof s->at);
+            s->met[0] = 0;
+            s->up = s->old = 0;
+            s->forgot = 1;              // who came by another app's key goes
+        }
         s->owner = owner;
         named(&s->is);
         uint8_t m[6] = { 0 };
@@ -662,7 +676,7 @@ int moy_house_open(uint32_t owner, uint32_t things) {
         s->is.lit = 1;
         s->is.volume = s->is.light = 100;
         s->w_n = 0;
-        s->forgot = s->up;              // what is offered may be new: listed again
+        s->forgot |= s->up;             // what is offered may be new: listed again
         rc = nudge(s);
         if (rc != 0) {
             s->owner = 0;
@@ -838,18 +852,19 @@ const char *moy_house_pair(void) {
 
 // A pairing done goes to NVS from the page's task, whose stack may write it.
 int moy_house_pairing(void) {
-    char key[MOY_HOUSE_TYPED] = "", at[MOY_URL_HOST_MAX] = "";
+    char key[MOY_HOUSE_TYPED] = "", at[MOY_URL_HOST_MAX] = "", app[MOY_EVQ_APP] = "";
     lock();
     house_t *s = s_house;
     int page = s != NULL ? s->page : MOY_HOUSE_PNONE;
     bool keep = s != NULL && s->keep;
     if (keep) {
+        memcpy(app, s->app, sizeof app);
         memcpy(key, s->key, sizeof key);
         memcpy(at, s->at, sizeof at);
         s->keep = 0;
     }
     unlock();
-    if (keep && moy_vault_house_set(key, at) != 0) {
+    if (keep && moy_vault_house_set(app, key, at) != 0) {
         page = MOY_HOUSE_PFAILED;       // not kept: no pairing, and whoever is in goes
         lock();
         if (s_house == s && strcmp(s->key, key) == 0) {
@@ -879,6 +894,18 @@ void moy_house_pair_stop(void) {
     unlock();
 }
 
+int moy_house_takes(void) {
+    char key[MOY_HOUSE_TYPED], at[MOY_URL_HOST_MAX], app[MOY_EVQ_APP] = "";
+    lock();
+    if (s_house != NULL && s_house->owner != 0u) {
+        memcpy(app, s_house->app, sizeof app);
+    }
+    unlock();
+    int whose = moy_vault_house(app, key, sizeof key, at, sizeof at);
+    crypto_wipe(key, sizeof key);
+    return app[0] != 0 && whose < 0;
+}
+
 const char *moy_house_met(void) {
     lock();
     snprintf(s_text, sizeof s_text, "%s", s_house != NULL ? s_house->met : "");
@@ -887,7 +914,7 @@ const char *moy_house_met(void) {
 }
 
 int moy_house_forget(void) {
-    int rc = moy_vault_house_set("", "");
+    int rc = moy_vault_house_set("", "", "");
     lock();
     house_t *s = s_house;
     if (s != NULL) {

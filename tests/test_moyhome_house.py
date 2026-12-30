@@ -124,6 +124,13 @@ def test_added_once_the_service_holds_it_and_does_what_the_home_wants(room, port
     assert room.svc().strikes == 0
 
 
+def _paired():
+    """Whether the console keeps Moy Home's pairing."""
+    import ctypes
+    lib, key, at = H.moy_http_face._lib(), ctypes.create_string_buffer(64), ctypes.create_string_buffer(256)
+    return lib.moy_vault_house(b"moyhome", key, ctypes.c_size_t(64), at, ctypes.c_size_t(256)) == 1 and key.value != b""
+
+
 def _kept(room):
     """The keys the console's page shows from here on."""
     keys, start = [], room.ws.pair_home.start
@@ -187,16 +194,16 @@ def test_messages_without_end_do_not_push_a_ring_off_the_list(running_clock, roo
     assert len(room.told()) <= 5 and "Someone is at the door" in room.told()
 
 
-def test_the_key_goes_with_the_last_app_that_can_use_it(room, ports):  # noqa: F811
+def test_the_key_goes_with_its_app(room, ports):  # noqa: F811
     from runtime import cart_manager
     pkg, install = cart_manager._removal()
     room.pair(ports[0])
     room.until(lambda: H.N.house_state(room.svc().pid) not in (H.UNPAIRED, H.OFF))
-    met = H.N.house_met()
+    met = _paired()
     folder = next(c for c in room.ws.carts.all if c["title"] == "Moy Home")["path"].rsplit("/", 1)[-1]
     for _ in pkg.removed(install(room.ws), folder):
         room.drv.frame(1 / 30)
-    assert met and H.N.house_met() == ""
+    assert met and not _paired()
 
 
 @pytest.mark.parametrize("again", [False, True])
@@ -206,7 +213,7 @@ def test_a_page_s_delete_takes_the_key_too_and_a_rewrite_keeps_it(room, ports, a
     from test_moy_webhost import wh
     ws = room.ws
     room.pair(ports[0])
-    met = H.N.house_met()
+    met = _paired()
     path = next(c for c in ws.carts.all if c["title"] == "Moy Home")["path"]
     folder = path.rsplit("/", 1)[-1]
     ops = [{"p": folder, "dc": 1}]
@@ -219,4 +226,4 @@ def test_a_page_s_delete_takes_the_key_too_and_a_rewrite_keeps_it(room, ports, a
     r = h.handle_http("POST", "/sync", json.dumps({"v": 1, "ops": ops}).encode())
     assert json.loads(r.partition(b"\r\n\r\n")[2])["ok"] == len(ops), r
     h.poll()
-    assert met and H.N.house_met() == (met if again else "")
+    assert met and _paired() == again

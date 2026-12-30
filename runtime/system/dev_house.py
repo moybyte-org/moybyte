@@ -8,6 +8,7 @@ message "house" to one that listens (`moybyte.on`)."""
 
 import moy_http as _N
 import devices as _D
+import moybyte as _moybyte
 
 STATES = ("closed", "unpaired", "away", "here", "old")
 PLAY = ("idle", "playing", "paused")
@@ -17,7 +18,9 @@ _NUMBERS = ("to", "level")
 
 
 def open(speaker=True, screen=True, message=True):  # noqa: A001 -- the verb's name
-    _D.check(_N.house_open(_D.need("house"), bool(speaker) | bool(screen) << 1 | bool(message) << 2))
+    p = _D.need("house")
+    _moybyte.WAKES.queue(p)             # whose app the kernel reads the pairing's by
+    _D.check(_N.house_open(p, bool(speaker) | bool(screen) << 1 | bool(message) << 2))
     return True
 
 

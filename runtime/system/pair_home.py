@@ -39,6 +39,7 @@ UNPAIRED, OLD = 1, 4                                # ... and MOY_HOUSE_UNPAIRED
 
 _LATE = "This Home Assistant is older than 2026.10. When the connection ends, the console can't start it again: " \
         "update Home Assistant."
+_TAKES = "Another app connected this console before. Adding it here ends that connection."
 _OVER = {
     PAIRED: ("Connected", "This console is now a device in Home Assistant."),
     TIME: ("Time's up", "Nobody typed the key. Try again with a new one."),
@@ -142,7 +143,7 @@ class PairHome:
     def __init__(self, ws):
         self.ws = ws
         self.step = "shown"
-        self.name = self.key = self.note = ""
+        self.name = self.key = self.note = self.takes = ""
         self.why = ("", "")
         self.good = False
         self.pid = None
@@ -166,7 +167,8 @@ class PairHome:
     def start(self):
         """A key, and the wait for who types it."""
         self.key = _N.house_pair()
-        self.step, self.note, self.good = "shown", "", False
+        self.takes = _TAKES if _N.house_takes() else ""
+        self.step, self.note, self.good = "shown", self.takes, False
         if not self.key:
             self._over(FAILED)
         self.ws.mark_dirty()
@@ -219,7 +221,7 @@ class PairHome:
             self._over(got if got in _OVER else FAILED)
         else:
             w = getattr(self.ws, "wifi", None)
-            self.note = "" if w is None or w.status()[0] else "This console isn't on your Wi-Fi yet."
+            self.note = self.takes if w is None or w.status()[0] else "This console isn't on your Wi-Fi yet."
         if self.step != "shown" or self.note != was:
             self.ws.mark_dirty()
 

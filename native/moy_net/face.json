@@ -76,6 +76,7 @@
       {"py": "house_read(owner, buf)", "c": "moy_house_read", "wbuf": ["buf"], "when": "HOUSE", "example": [3, {"bytearray": 8}]},
       {"py": "house_say(owner, play, volume, muted, lit, light)", "c": "moy_house_say", "when": "HOUSE", "example": [3, -1, -1, -1, -1, -1]},
       {"py": "house_pair()", "c": "moy_house_pair", "when": "HOUSE", "example": []},
+      {"py": "house_takes()", "c": "moy_house_takes", "when": "HOUSE", "example": []},
       {"py": "house_met()", "c": "moy_house_met", "when": "HOUSE", "example": []},
       {"py": "house_pairing()", "c": "moy_house_pairing", "when": "HOUSE", "example": []},
       {"py": "house_pair_stop()", "c": "moy_house_pair_stop", "when": "HOUSE", "example": []},

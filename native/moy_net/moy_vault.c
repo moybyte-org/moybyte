@@ -41,7 +41,8 @@ static struct {
 #define CODE_TEXTS (2 + MOY_VAULT_VERSIONS)
 static row_t *s_code[MOY_VAULT_CODES];
 
-#define HOUSE_TEXTS 2                   // the key as it is typed, the address
+#define HOUSE_TEXTS 3                   // the app that paired, the key as it is typed, the address
+#define HOUSE_WAS "moyhome"              // whose a row of the key and the address alone is
 static row_t *s_house;
 
 static row_t *row(int i) {
@@ -122,6 +123,7 @@ static int whole(const row_t *r, int texts) {
 }
 
 static void shadowed(void);
+static row_t *house_was(row_t *r);
 
 static row_t *kept(nvs_handle_t h, char kind, int i, int texts) {
     char key[3];
@@ -167,6 +169,9 @@ void moy_vault_load(void) {
         s_code[i] = kept(h, 'c', i, CODE_TEXTS);
     }
     s_house = kept(h, 'h', 0, HOUSE_TEXTS);
+    if (s_house == NULL) {
+        s_house = house_was(kept(h, 'h', 0, HOUSE_TEXTS - 1));
+    }
     nvs_close(h);
     shadowed();
 }
@@ -539,6 +544,11 @@ int moy_vault_forget(const char *app) {
         }
         n++;
     }
+    if (s_house != NULL && strcmp(s_house->text, app) == 0) {
+        int rc = moy_vault_house_set("", "", "");
+        bad = bad != 0 ? bad : rc;
+        n++;
+    }
     int rc = moy_vault_code_drop(app);
     return bad != 0 ? bad : rc != 0 ? rc : n;
 }
@@ -728,20 +738,39 @@ int moy_vault_was_refused(int i) {
     return is;
 }
 
-void moy_vault_house(char *key, size_t kn, char *at, size_t an) {
-    key[0] = at[0] = '\0';
-    lock();
-    if (s_house != NULL && strlen(s_house->text) < kn && strlen(next(s_house->text)) < an) {
-        strcpy(key, s_house->text);
-        strcpy(at, next(s_house->text));
-    }
-    unlock();
+// A row from before the pairing had an app: its two texts under HOUSE_WAS.
+static row_t *house_was(row_t *r) {
+    row_t *now = r != NULL ? made((const char *const[]){ HOUSE_WAS, r->text, next(r->text) }, HOUSE_TEXTS) : NULL;
+    wipe(r);
+    return now;
 }
 
-int moy_vault_house_set(const char *key, const char *at) {
+#ifndef MOY_ON_BOARD
+int moy_vault_host_house_was(const char *key, const char *at) {
+    s_house = house_was(made((const char *const[]){ key, at }, HOUSE_TEXTS - 1));
+    return s_house != NULL;
+}
+#endif
+
+int moy_vault_house(const char *app, char *key, size_t kn, char *at, size_t an) {
+    key[0] = at[0] = '\0';
+    lock();
+    int whose = s_house == NULL ? 0 : strcmp(s_house->text, app) == 0 ? 1 : -1;
+    if (whose > 0) {
+        const char *k = next(s_house->text);
+        if (strlen(k) < kn && strlen(next(k)) < an) {
+            strcpy(key, k);
+            strcpy(at, next(k));
+        }
+    }
+    unlock();
+    return whose;
+}
+
+int moy_vault_house_set(const char *app, const char *key, const char *at) {
     row_t *r = NULL;
     if (key[0] != '\0') {
-        r = made((const char *const[]){ key, at }, HOUSE_TEXTS);
+        r = made((const char *const[]){ app, key, at }, HOUSE_TEXTS);
         if (r == NULL) {
             return -MOY_VAULT_ENOMEM;
         }
