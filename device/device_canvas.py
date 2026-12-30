@@ -2883,15 +2883,8 @@ class DeviceCanvas:
 
     def cache_bytes(self, n, order):
         """A ledger cache of `n` bytes that is no layer (`moy_mem.cache`: a
-        shelf cover's picture), asked under new_cache's rule: a size refused
-        is not asked for again until the ledger has room for it (`_short`),
-        and is a buffer that is not live meanwhile."""
-        n = int(n)
-        if _short(n):
-            return _REFUSED
-        b = _mem.cache(n, order)
-        _asked(n, b.live)
-        return b
+        shelf cover's picture); not `live` where refused, as new_cache's."""
+        return _mem.cache(int(n), order)
 
     def new_cache(self, w, h, order):
         """A layer the ledger may drop (native/moy_kernel/moy_mem.h, THE
@@ -2902,18 +2895,13 @@ class DeviceCanvas:
         (native/moy_kernel/memory_budget.md §4.3): its holder tests `live`
         before each use and draws without it, or makes it again. `hold()` keeps it from
         the drops until `unhold()`, and `with lay.hold():` for the block.
-        A size refused is not asked for again (each refusal is counted, and
-        holders ask on frames) until the ledger has room for it: one that
-        size or larger is refused here meanwhile (`_short`)."""
+        A holder refused asks again when it next wants it: the ledger
+        remembers the refusal."""
         w = int(w)
         h = int(h)
-        if _short(w * h * 2):
-            comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, -2)
-        else:
-            comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, int(order))
-            _asked(w * h * 2, comp._b.live)
+        comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, int(order))
         lay = self._make_layer(comp)
-        if _WATCH is not None and comp._b is not _REFUSED:
+        if _WATCH is not None and comp._b.live:
             _WATCH(comp._b, lay)
         lay._owners = self._owners
         lay.RETAINED_FRAMES = 1
@@ -3335,51 +3323,6 @@ class SystemCanvas(DeviceCanvas):
 _NO_PIXELS = bytearray(2)
 
 
-class _Refused:
-    """The buffer of a cache layer refused without asking (`new_cache`'s
-    `_short`): not live, no bytes, nothing to hold or give back."""
-    live = False
-    h = 0
-    nbytes = 0
-    view = memoryview(bytearray(0))
-
-    def hold(self):
-        return self
-
-    def unhold(self):
-        pass
-
-    def release(self):
-        pass
-
-    def keep(self, order):
-        return False
-
-
-_REFUSED = _Refused()
-# The fewest bytes a cache was refused at (0: none since one that size was
-# made): `new_cache` asks no more for that size or larger until it fits.
-_SHORT = [0]
-
-
-def _short(n):
-    """Whether a cache of `n` bytes is still refused as one that size or
-    smaller was. The ledger says when it is not: the room comes back with a
-    run's end, a heap's cut or a drop as well as with a layer's release."""
-    s = _SHORT[0]
-    return bool(s) and n >= s and not _mem.cache_fits(n)
-
-
-def _asked(n, live):
-    """What the ledger answered for a cache of `n` bytes."""
-    s = _SHORT[0]
-    if live:
-        if s and n >= s:
-            _SHORT[0] = 0
-    elif not s or n < s:
-        _SHORT[0] = n
-
-
 def _blit565_resize_py(d, stride, buf, w, h, x, y, tw, th, cx0, cy0, cx1, cy1):
     """`blit565_resize` with no kernel: the same sampling (each target
     pixel's centre in the source), a target row at a time. Its own function:
@@ -3424,8 +3367,7 @@ class _LayerComp:
         # each time it is drawn, and a whole canvas's 4 KB queue with it would
         # find no unbroken piece of the gc heap.
         self.batch = min(512, max(8, w * h // 64))
-        b = (_REFUSED if order == -2
-             else _glass_mod.buf(w * h * 2, role, owner) if order < 0
+        b = (_glass_mod.buf(w * h * 2, role, owner) if order < 0
              else _glass_mod.cache(w * h * 2, order, role))
         self._b = b
         self._buf = b.view

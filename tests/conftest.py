@@ -314,20 +314,13 @@ def _documents_closed():
 def _ledger_caches_back():
     """The PSRAM ledger is one per process (native/moy_kernel/moy_mem.c), as
     it is one per board: its chaos lever goes back off after each test, and
-    the memories of a refused cache (`device_canvas._SHORT`, the hold
-    layers' `ui_host._NO_ROOM`) with it, so a refusal one test made is no
-    later test's."""
+    the ledger's memory of a refused cache with it, so a refusal one test made
+    is no later test's."""
     yield
     import sys
     mm = sys.modules.get("moy_mem")
     if mm is not None and hasattr(mm, "chaos"):
         mm.chaos(mm.CHAOS_OFF)
-    short = getattr(sys.modules.get("device_canvas"), "_SHORT", None)   # a test's stand-in has none
-    if short is not None:
-        short[0] = 0
-    no_room = getattr(sys.modules.get("ui_host"), "_NO_ROOM", None)
-    if no_room is not None:
-        no_room[0] = None
 
 
 @pytest.fixture(autouse=True)
@@ -612,9 +605,8 @@ def pytest_runtest_teardown(item, nextitem):
 # The `device_canvas` the process's canvases are made from: one module a
 # process, as it is one a board. The host's canvas class is built from it once
 # (runtime/host/host_canvas.py, `_SYSTEM_CLS`) and its state is reached by its
-# name (`_ledger_caches_back`'s `_SHORT`), so another module left under the
-# name, or none, parts the two for every later test on the worker: a cache
-# size one test's refusal remembered is then refused in the tests after it.
+# name, so another module left under the name, or none, parts the two for every
+# later test on the worker.
 _CANVAS_MODULE = [None]
 
 

@@ -566,7 +566,7 @@ def _asks():
     turn = bytearray(700000)            # turns the data cache over
     for _ in range(150):
         turn[:350000] = turn[350000:]
-        moy_mem.cache_fits(2048000)
+        moy_mem.stats()
         time.sleep_us(700)
 _asks()"""
 

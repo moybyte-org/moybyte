@@ -14,8 +14,6 @@ def cv():
     c = host_canvas.make_system_canvas(320, 240)
     yield c
     mm.chaos(mm.CHAOS_OFF)
-    import device_canvas
-    device_canvas._SHORT[0] = 0
 
 
 def test_a_cache_layer_draws_like_a_layer_while_live(cv):
@@ -90,13 +88,9 @@ def test_a_refused_size_is_not_asked_again_until_there_is_room_for_it(cv):
 
 
 def test_a_test_that_leaves_another_canvas_module_is_named(cv, monkeypatch):
-    """The size a refused cache remembers (`device_canvas._SHORT`) is put back
-    between tests through the module's name (conftest's
-    `_ledger_caches_back`), and the host's canvas class is built once, from
-    the module imported then. A test that leaves the name on another module
-    fails at its teardown and the module goes back: a refusal otherwise
-    outlives its test on the worker, and a chaos golden that refused a cover
-    drew the next one's launcher with no covers."""
+    """The host's canvas class is built once, from the module imported then,
+    and that module's state is reached by its name. A test that leaves the name
+    on another module fails at its teardown and the module goes back."""
     import sys
     import types
 
@@ -112,7 +106,7 @@ def test_a_test_that_leaves_another_canvas_module_is_named(cv, monkeypatch):
             conftest._canvas_module_kept("tests/test_x.py::test_y")
         assert sys.modules["device_canvas"] is device_canvas
     conftest._canvas_module_kept("tests/test_x.py::test_y")
-    assert type(cv).cache_bytes.__globals__["_SHORT"] is device_canvas._SHORT
+    assert type(cv).cache_bytes.__globals__ is vars(device_canvas)
 
 
 def test_a_drop_reaches_the_canvas_whatever_name_imported_the_glass(cv):

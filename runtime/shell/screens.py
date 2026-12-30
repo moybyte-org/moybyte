@@ -98,12 +98,13 @@ class Slide:
         self._asked = []        # the pages the desk's caches were asked to make room for (`_room`)
         self._look = 0          # the look an app's page slides in, and whether it has landed
         self._stood = False
-        self._full = 0          # the page whose picture the ledger had no room for
+        self._full = 0          # the page whose picture had no room as a finger took it along: until it lifts
+        self._new = None        # a layer with no picture in it yet (`_new_for`)
         # a peek: the keys of the pages at both sides and of the shown one; the page looked at, its
         # bit in moy_ui_api_pans' word, its frames
         # and the sides whose page shows another value now
         self._want = [0, 0, 0, 0, 0, 0, 0]
-        self._missed = {}       # when a peek had no room for a page, which it asks again PEEK_AGAIN after
+        self._missed = {}       # when a peek had no room for a page, which it asks again PEEK_ROOM after
         self._for = None        # the look and the size the pictures are of (`_stamp`)
         self._made = {}         # when each page beside was looked at last, and when its own pictures' turn is
 
@@ -231,7 +232,7 @@ class Slide:
         """Whether the running app's page stands where one may slide, with room for its picture."""
         ws = self.ws
         return (self.phase == 0 and getattr(ws.glass_canvas, "PAGE_SLIDE", False) and player.is_app()
-                and not (self._full and self._full == player.face.page_key() and not self._fits())
+                and not (self._full and self._full == player.face.page_key())
                 and ws.wm.page_rect() is not None)
 
     def over(self, player):
@@ -267,7 +268,8 @@ class Slide:
         for side in (0, 1):
             key = w[side]
             if self._lacks(player, key):
-                if not self._fits() and (key in self._asked or not self._room(player, key, self._size())):
+                w[2:5] = player.face.pan[4], key, 0
+                if not self._new_for(player, key):
                     self._missed[key] = _ticks_ms()     # (not drawn for a picture nobody could keep)
                     continue
             elif not self._old(player, key, w[6] >> side & 1):
@@ -281,14 +283,22 @@ class Slide:
         if key == 0 or self._of(player, key) is not None:
             return False
         got = self._missed.get(key)
-        return got is None or _ticks_diff(_ticks_ms(), got) >= PEEK_ROOM and self._fits()
+        return got is None or _ticks_diff(_ticks_ms(), got) >= PEEK_ROOM
 
-    def _size(self):
-        return self.rect[2] * self.rect[3] * 2
-
-    def _fits(self):
-        """Whether the ledger has room for one more picture now."""
-        return _mem.cache_fits(self._size())
+    def _new_for(self, player, key):
+        """A layer for page `key`'s picture, made and kept for `_picture`: None where there is no
+        room, once what the desk keeps under the page and then a page further off gave theirs."""
+        r, lay = self.rect, self._new
+        if lay is not None:
+            if lay.live and (lay.w, lay.h) == (r[2], r[3]):
+                return lay
+            lay.release()
+        lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
+        for more in (self._room, self._spare):
+            if not lay.live and more(player, key, r[2] * r[3] * 2):
+                lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
+        self._new = lay if lay.live else None
+        return self._new
 
     def _old(self, player, key, moved):
         if self._of(player, key) is None:
@@ -336,6 +346,8 @@ class Slide:
         """The tail of a frame over the running app's page, `pan` the engine's
         word (`moy_ui_api_pan`): a slide's step over what the frame drew."""
         state = pan[0]
+        if state == 0:
+            self._full = 0
         if self.phase == 4:
             self._peeked(player, pan)
             return
@@ -459,12 +471,10 @@ class Slide:
             if got is not None:
                 got[0].release()
             self.kept.pop(key, None)
-            lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
-            for more in (self._room, self._spare):
-                if not lay.live and more(player, key, r[2] * r[3] * 2):
-                    lay = self.ws.glass_canvas.new_cache(r[2], r[3], _mem.SNAPSHOT)
-            if not lay.live:
+            lay = self._new_for(player, key)
+            if lay is None:
                 return None
+            self._new = None
             got = [lay] + now
             self.kept[key] = got
             take = True
@@ -520,6 +530,9 @@ class Slide:
         for got in self.kept.values():
             got[0].release()
         self.kept.clear()
+        if self._new is not None:
+            self._new.release()
+            self._new = None
         self.whose = None
         self._full = 0
         self._asked = []
