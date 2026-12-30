@@ -164,13 +164,15 @@ static void pad_draw(moy_view_t *v, uint16_t *fb) {
     }
 }
 
-// The outlines over the game: the stick under a thumb, or the whole pad.
-static void ring_draw(moy_view_t *v, uint16_t *fb) {
+// The outlines over the game: the stick under a thumb, or the whole pad. The
+// buttons in `lit` as held ones, whether or not a finger still holds them.
+static void ring_draw(moy_view_t *v, uint16_t *fb, uint8_t lit) {
     moy_ring_t g;
     v->ring.parts = 0;
     if (!v->pad_on || !moy_tpad_ring(&g)) {
         return;
     }
+    g.lit |= lit;
     v->ring = g;
     int y0 = v->gh, y1 = 0;
     for (int y = 0; y < v->gh; y++) {
@@ -279,7 +281,7 @@ bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire) {
     ok &= put(v, fb, (const uint16_t *)px, g[0], g[1], 0, 0, g[0], g[1], p.x, p.y, p.sx, p.sy);
     v->read_us += (uint32_t)(moy_now_us() - t);
     moy_screen_slot_let_go(v->pid);             // the engine is done: the game's again
-    ring_draw(v, fb);
+    ring_draw(v, fb, 0);
     if (!flip(v, ok)) {
         v->why = "the engine";
         return false;
@@ -294,15 +296,17 @@ void moy_view_light(moy_view_t *v) {
     }
     uint16_t *fb = moy_dsi_kfbn(v->last);
     pad_draw(v, fb);
-    // The outlines where they stand, in their new colour: ones that moved wait
-    // for the next frame, which has the game's picture for the place they left.
+    // The outlines where they stand, a newly held button's lit. What leaves a
+    // place waits for the next frame, which has the game's picture for it: ones
+    // that moved, and a button let go, whose held line is the wider.
     moy_ring_t g, was = v->ring;
-    if (was.parts == 0 || !moy_tpad_ring(&g) || g.lit == was.lit) {
+    if (was.parts == 0 || !moy_tpad_ring(&g) || (g.lit & ~was.lit) == 0) {
         return;
     }
+    const uint8_t lit = was.lit;
     was.lit = g.lit;
     if (memcmp(&was, &g, sizeof g) == 0) {
-        ring_draw(v, fb);
+        ring_draw(v, fb, lit);
     }
 }
 
@@ -325,7 +329,7 @@ bool moy_view_card(moy_view_t *v, uint16_t *px) {
         owe(v, x, y, w, h);
     } else {
         v->held = -1;
-        ring_draw(v, fb);
+        ring_draw(v, fb, 0);
     }
     return flip(v, ok);
 }

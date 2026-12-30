@@ -95,7 +95,7 @@ int moy_tpad_paint(uint16_t *fb, int s, int r, int n, int16_t *o) {
 bool moy_tpad_ring(moy_ring_t *o) {
     memset(o, 0, sizeof *o);
     o->parts = 1 << MOY_RING_A;
-    o->ax = (int16_t)(6 + s_moved), o->ay = 4, o->br = 3, o->w = 1;
+    o->ax = (int16_t)(s_moved - 1), o->ay = 4, o->br = 9, o->w = 1;     // its right side alone
     o->light = 0x0333, o->hot = 0x0444, o->dark = 0x0555;
     o->lit = s_lit ? o->parts : 0;
     return s_outlined != 0;
@@ -260,10 +260,16 @@ def test_outlines_light_where_they_stand_and_moved_ones_wait_for_a_picture(lib):
     lib.press(1, 0)
     lib.light()
     now = glass(lib)[1]
-    assert now == [0x0444 if p == 0x0333 else p for p in was], "the same pixels in the hot colour"
-    lib.press(0, 1)
+    assert 0x0333 not in now and now.count(0x0444) > was.count(0x0333), "hot, and wider"
+    assert all(n == 0x0444 for n, p in zip(now, was) if p == 0x0333)
+    lib.press(0, 0)
     lib.light()
-    assert glass(lib)[1] == now, "it moved: the game's picture comes first"
+    assert glass(lib)[1] == now, "let go: the game's picture comes first"
+    assert lib.frame(1, 1)
+    assert glass(lib)[1] == was
+    lib.press(1, 1)
+    lib.light()
+    assert glass(lib)[1] == was, "it moved: so does this"
 
 
 def test_nothing_is_lit_under_the_pause_card_or_before_a_picture(lib):

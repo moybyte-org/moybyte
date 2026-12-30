@@ -3,7 +3,8 @@
 // it, where the game fills the glass A, B and pause, and where it leaves the
 // four of A, B, X and Y no room beside it those. Each line is `w`
 // pixels of `light` between two single ones of `dark`, so it shows over any
-// picture. moy_tpad.c says where they are (moy_tpad_ring); the DSI and rotated
+// picture; a held button's is twice as wide, inward, and all of it `hot`.
+// moy_tpad.c says where they are (moy_tpad_ring); the DSI and rotated
 // compositors stamp them into the buffer they show (moy_cursor.h), the banded
 // flush draws their rows into each band (moy_fold.h), and a canvas that is the
 // glass takes them whole (moy_tpad_over).
@@ -259,7 +260,7 @@ static inline int moy_ring_row(const moy_ring_t *g, int part, int y, moy_ring_ru
         if (dy < -g->br || dy > g->br) {
             return 0;
         }
-        int n = moy_ring_circle(cx, g->br, dy, g->w, light, g->dark, o);
+        int n = moy_ring_circle(cx, g->br, dy, g->w << (g->lit >> part & 1), light, g->dark, o);
         if (k >= MOY_RING_SHAPE) {
             return n + moy_ring_shape(k - MOY_RING_SHAPE, cx, g->br, g->w, dy, light, g->dark,
                                       o + n);

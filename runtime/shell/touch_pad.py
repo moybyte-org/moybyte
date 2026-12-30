@@ -760,7 +760,13 @@ class TouchPad:
 
     def _pen(self, cv):
         tpad_pen(max(2, int(LINE_MM * self.per_mm() + 0.5)), cv._col(_LIGHT), cv._col(_DARK),
-                 cv._col(self.ws.theme_colors["accent"]))
+                 cv._col(self._hot()))
+
+    def _hot(self):
+        """What a held control is lit in: the accent, or a dark theme's ink,
+        the brightest it has, beside which its accent is a grey."""
+        ws = self.ws
+        return ws.theme_colors["ink" if ws.look.theme_variant == "dark" else "accent"]
 
     def _lay(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
         if self.whole:
@@ -1481,7 +1487,7 @@ class TouchPad:
         fill = th["surface_alt"]
         edge = th["border"]
         ink = th["ink"]
-        hot = th["accent"]
+        hot = self._hot()
         w = max(2, self._gap // 2)
         if self.full:
             fk = self._faced
@@ -1520,7 +1526,11 @@ class TouchPad:
         x -= ox
         y -= oy
         cv.rect(x, y, s, s, bg)
-        cv.rrect(x, y, s, s, _ui.corner(s // 4), hot if self._lit(G_PAUSE) else fill, edge, w)
+        if self._lit(G_PAUSE):
+            if hot == ink:
+                ink = fill
+            fill = hot
+        cv.rrect(x, y, s, s, _ui.corner(s // 4), fill, edge, w)
         # the pause sign: two bars
         bw = max(2, s // 8)
         bh = s * 2 // 5
@@ -1603,9 +1613,10 @@ class TouchPad:
             x -= ox
             y -= oy
             cv.rect(x, y, pw, ph, bg)
-            cv.rrect(x, y, pw, ph, ph // 2, hot if lit >> i & 1 else fill, edge, w)
+            on = lit >> i & 1
+            cv.rrect(x, y, pw, ph, ph // 2, hot if on else fill, edge, w)
             cv.print_scaled(_WORD_BYTES[i], x + (pw - self._word_w[i]) // 2, y + (ph - th) // 2,
-                            ink, sc)
+                            fill if on and hot == ink else ink, sc)
         if was is not None:
             _ui.print_font(was)
 
@@ -1784,6 +1795,8 @@ class TouchPad:
             cv.rect(x, y, s, s, bg)
         r = s // 2
         if on:
+            if hot == ink:
+                ink = fill              # its name in what it was filled with
             fill = hot
         cv.circ(x + r, y + r, r - 1, edge)
         cv.circ(x + r, y + r, r - 1 - w, fill)
