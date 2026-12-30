@@ -864,6 +864,9 @@ int32_t moy_uitree_wasm_frame(void *x, int32_t flags) {
     if (a->trapped) {
         return refuse(a, UIT_E_ARG, "frame", "", "the app's _uitree_draw trapped");
     }
+    if (uit_deep(a->e)) {                       // (UIT_RUN_STACK)
+        return refuse(a, UIT_E_ARG, "frame", "", "the page is nested too deep to draw");
+    }
     char line[600];
     while (uit_trace_next(a->e, line, sizeof line) >= 0) {
         char *name = strchr(line, '\x01');

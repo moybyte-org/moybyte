@@ -141,8 +141,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # of it would cache another screen's pixels under this frame's key.
         self._lib_cache = None        # a RETAINED cache sized to the canvas
         self._lib_key = None          # _retained_key at capture
-        self._rk = _Keyed(12)         # _retained_key's, and what it is made of
-        self._rk_row = [None] * 12
+        self._rk = _Keyed(13)         # _retained_key's, and what it is made of
+        self._rk_row = [None] * 13
         self._bko = _Keyed(7)        # _band_key_of's, and what it is made of
         self._bko_row = [None] * 7
         self._paint_epoch = 0         # moy_mem.epoch() as this paint began
@@ -254,7 +254,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         generation for the favorites and the play records), the bar's own
         pixel key (`shown_key` -- clock minute, wifi state, the look; reusing
         it means the bar's cache discipline IS this cache's discipline) and
-        the samples and keys the hint strip's page took (`_sgen`).
+        the samples and keys the hint strip's page took (`_sgen`), and
+        whether About's card has the keys.
         Anything that draws a pixel of the home frame and is NOT derivable
         from this tuple is a staleness bug -- the silent-cache family
         surface_model_v1.md §14.2 documents -- so additions to the home draw
@@ -275,6 +276,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         r[9] = ws.bar_layer.shown_key("home")
         r[10] = self._on_bar
         r[11] = self._sgen
+        r[12] = ws.about            # its card has the focus mark (`Workstation`, ui.marks)
         return self._rk.of_row(r)
 
     def _try_stamp_retained(self, cv, dt):
@@ -318,7 +320,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             g.mint_faces()               # (only under the home: a face is the home's)
         try:
             self._frame_cache(cv)
-            self._band_layer(cv)
+            if ws.wallpaper.restore_key(True) is None:
+                self._band_layer(cv)     # (as `_capture_band_backdrop`: one that restores needs no copy)
         except Exception:  # noqa: BLE001
             self._lib_cache = None
             self._band_bg = None
@@ -329,15 +332,12 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         on = self.ws.screen
         return on == self.id or on == "desk"        # (asked each idle frame: no tuple)
 
-    def tidy(self):
-        """The kept frame and the band let go under an app that left PSRAM no
-        piece of a heap's growth step (`Workstation.heap_tidy`'s moment): the
-        ledger gives them up to an ask it refuses, and until then they part
-        what the app's next page and download need whole. The home paints
-        live once at the return."""
-        if self._in_front() or (self._lib_cache is None and self._band_bg is None):
-            return
-        if _mem.whole():
+    def left(self):
+        """Something came in front (`WM.on_nav`): under an app or a game the
+        kept frame and the band go, PSRAM it needs whole, and the way back
+        paints live. They stay on a canvas that says so (HOME_FRAME_STAYS: a
+        board with PSRAM for both)."""
+        if self._in_front() or getattr(self.ws.sys_canvas, "HOME_FRAME_STAYS", False):
             return
         for name in ("_lib_cache", "_band_bg"):
             cache = getattr(self, name)

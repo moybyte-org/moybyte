@@ -264,8 +264,8 @@
 // The VM's task stack, made at boot and kept: 22 KB where the port's is 16. An
 // app's page draws deepest here, Python, Lua and the UI tree's walk on the one
 // stack: Moy Home leaves 5.2 KB of it on the T-Deck and the Guition S3
-// (2026-12-30). A walk stops over the end (moycore_uitree.h's
-// MOYCORE_UIT_STACK, modmoy_uitree.c's UIT_STACK_RESERVE).
+// (2026-12-30). A walk stops over the end (moy_uitree_run.c's
+// UIT_RUN_STACK, modmoy_uitree.c's UIT_STACK_RESERVE).
 #define MICROPY_TASK_STACK_SIZE             (22 * 1024)
 
 // THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
