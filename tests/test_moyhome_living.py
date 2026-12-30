@@ -9,18 +9,7 @@ import pytest
 
 from test_app_page_rest import _is_whole
 from test_moyhome_pages import Hand
-from test_picture_spot import _spot
-
-
-def settled(a):
-    """What a start brings late has come and gone."""
-    was, shown = None, bytes(a.drv.rgb888())
-    while was != shown:
-        t = time.time()
-        while time.time() - t < 3:
-            a.frames()
-            time.sleep(0.01)
-        was, shown = shown, bytes(a.drv.rgb888())
+from test_picture_spot import _owes, _spot
 
 
 @pytest.fixture
@@ -34,12 +23,35 @@ def home(tmp_path):
     a.frames(10)
     # the rooms have come: a page compared with a whole repaint changes for nothing else
     assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request")), a.value("setup_now()")
-    a.lua("LIT = 0")                    # its cover comes later, and the badge its opening found goes
-    settled(a)
+    comes(a)
     a.lua("LIT = 1")
     yield a
     a.ws.spine.exit()
     a.home.close()
+
+
+def comes(a):
+    """The scene stopped, and frames until the picture has stood for three seconds: a card's
+    values and the cover come later, and the badge its opening found goes."""
+    a.lua("LIT = 0")
+    was, shown = None, bytes(a.drv.rgb888())
+    while was != shown or a.ws.wm.cache_sig & 32:
+        t = time.time()
+        while time.time() - t < 3:
+            a.frames()
+            time.sleep(0.01)
+        was, shown = shown, bytes(a.drv.rgb888())
+
+
+def drawn(home):
+    """The scene stopped, and the frames the page still owes: a cloud that moved on as a slow
+    frame ended (uitree_engine.lua's `live`) and a step under decode show in the next."""
+    home.lua("LIT = 0")
+    t = time.time()
+    while _owes(home.ws):
+        assert time.time() - t < 10, "the page owes a frame without end"
+        home.frames()
+        time.sleep(0.004)
 
 
 def steps(home):
@@ -76,11 +88,9 @@ def test_a_step_draws_a_small_place_and_the_glass_holds_the_page(home):
         time.sleep(0.004)
         got = _spot(home.ws)
         if got:
-            home.lua("LIT = 0")             # no step in the frame it is compared in
-            if got[2] - got[0] < cv.w:
+            drawn(home)
+            if got[2] - got[0] < cv.w:      # (else the scene of the weather that came)
                 spots.append(got)
-            else:                           # the scene of the weather that came: a step made since is
-                home.frames(4)              # still being decoded, and shows a frame or two later
             _is_whole(home.ws, home.drv)
             home.lua("LIT = 1")
     assert len(spots) == 8
@@ -122,8 +132,9 @@ def test_a_step_is_one_frame_whichever_buffer_is_shown(home, bufs):
             root._comp.last = shot
             root._buf[:] = held[0]
     assert spots == 9 and not more
-    home.lua("LIT = 0")
     root._buf[:] = held[-1]
+    root.RETAINED_FRAMES = 1
+    drawn(home)
     _is_whole(ws, home.drv)
 
 
@@ -195,7 +206,7 @@ def test_nothing_on_home_scrolls_in_its_first_window(tmp_path):
     a.lua("LIT = 0; moybyte.lit = function() return LIT end; local c = moybyte.clock; moybyte.clock = function(z) return z and 43200 or c() end")
     try:
         assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request"))
-        settled(a)
+        comes(a)
         x, y, w, h = a.ws.wm.windows["desktop"].content_rect()
         for at in (100, 378):                       # on the clock, and on the first card's head
             a.drv.touch(x + 120, y + at)

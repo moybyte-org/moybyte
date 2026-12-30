@@ -28,7 +28,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
-from runtime import host_app, moy_carts  # noqa: E402
+from runtime import host_app, moy_catalogue  # noqa: E402
 from runtime.system import wallclock  # noqa: E402
 from runtime.toolkit import ticks  # noqa: E402
 from ws_helpers import _StoppedTime, no_unlock_banner  # noqa: E402
@@ -202,7 +202,7 @@ def wallpapers(reel, tmp):
                             ("the_hour_town", 8.0, ((9, 1.5),))):
         dst = os.path.join(tmp, "moybyte.%s.moy" % cid)
         shutil.copytree(os.path.join(CARTS, os.path.basename(dst)), dst)
-        cart = moy_carts.load(dst)
+        cart = moy_catalogue.load(moy_catalogue.handle(dst))
         ws.carts.all.append(cart)
         reel.hour = hour
         ws.look.set_theme("moy", variant="clock")

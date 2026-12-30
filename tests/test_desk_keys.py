@@ -15,7 +15,7 @@ import pytest
 
 from runtime import moy_input as mi, ui_draw, web_input
 from test_ble_keyboard import FakeStack, _ready
-from ws_helpers import build_desktop_ws, build_ws, make_drv
+from ws_helpers import build_desktop_ws, build_ws, hold_ticks, make_drv
 
 DT = 1 / 30
 PATHS = ("host", "browser", "ble")
@@ -402,10 +402,12 @@ def _undo_steps(kb, ed, n):
     return seen
 
 
-def test_undo_takes_back_a_word_a_paste_or_a_cut_at_a_time(tmp_path, path):
+def test_undo_takes_back_a_word_a_paste_or_a_cut_at_a_time(tmp_path, path, monkeypatch):
     """An undo step is what an editor's user expects: a typed word with
     the space after it, a paste, a cut and a run typed after the caret
-    moved each go back alone."""
+    moved each go back alone. The tick clock is held: a pause of the idle
+    save's length ends a word too."""
+    hold_ticks(monkeypatch, [1000000])
     ws, kb, ed = _code(tmp_path, path, "")
     for ch in "ab cd":
         kb.tap(ord(ch))

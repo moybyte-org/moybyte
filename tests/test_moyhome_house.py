@@ -170,7 +170,7 @@ def test_the_house_s_service_listens_again_once_something_calls(room):
     room.until(lambda: room.lines() == 2)
 
 
-def test_messages_without_end_do_not_push_a_ring_off_the_list(room, ports):  # noqa: F811
+def test_messages_without_end_do_not_push_a_ring_off_the_list(running_clock, room, ports):  # noqa: F811
     keys = _kept(room)
     room.pair(ports[0])
     h = room.met(ports[1], keys[0])

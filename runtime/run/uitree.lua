@@ -2349,7 +2349,6 @@ function _draw()
   BACK.frame(stack[#stack])
   run_queue()
   if run_works() or GEN ~= shown or R.pending_focus then BACK.moved() end
-  if pmem then pmem(60, T.stats.builds); pmem(61, T.stats.frames); pmem(62, T.stats.handlers) end
 end
 
 -- -- the checker's entry: every page and case built, then lowered into the engine's store ---

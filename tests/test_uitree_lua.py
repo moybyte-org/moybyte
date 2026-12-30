@@ -102,7 +102,9 @@ def _form_run(carts):
         frame()
     assert player.cart_error is None, player.cart_error
     player.lua.flush_pmem()
-    cells = ws.run.project.pmem.cell(0)
+    pmem = ws.run.project.pmem
+    cells = pmem.cell(0)
+    assert not any(pmem.cell(i) for i in range(1, 256)), "the layer keeps nothing in an app's save"
     after = bytes(drv.rgb888())
     ws.spine.exit_to_caller()
     return before, after, cells
