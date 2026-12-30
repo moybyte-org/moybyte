@@ -946,6 +946,9 @@ def regrant(ws, aid):
             break
     if cart is None:
         return 0
+    s = signin_of(cart)
+    if s is not None:
+        s.allowed(ws, aid)
     roles, kind = _moy_app.policy(consent.check(cart)[0])
     svc = roles
     if cart.get("type") != "service":

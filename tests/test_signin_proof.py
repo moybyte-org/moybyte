@@ -386,10 +386,12 @@ def _yes(A, T, monkeypatch):  # noqa: F811
     assert T.begin(ID) == 0
     T.go()
     page.step = "yes"
+    asked = page.serves
     page.answer(True)
     assert page.good, page.why
     page.leave()
     A.drv.frame(1 / 30)
+    return asked
 
 
 def _service(A):
@@ -402,17 +404,22 @@ def _service(A):
     return N.proof_of(pid)
 
 
-def test_a_yes_holds_for_the_app_s_own_service_and_nothing_is_said(A, T, monkeypatch):  # noqa: F811
-    """A cart put on by hand, a yes, its scripts changed and a yes again: its service, which loads a
-    script its window doesn't, is signed in at each of its starts."""
+def _with_service(A, may=("autostart",)):
     man = json.loads((A.dir / "manifest.json").read_text())
     man["moybyte"]["entries"] = {"service": "service.lua"}
+    man["moybyte"]["permissions"] += may
     (A.dir / "manifest.json").write_text(json.dumps(man))
     (A.dir / "service.lua").write_text(SERVICE)
     A.ws.carts.rescan()
     ssh_computers.set_dev(A.ws, True)
+
+
+def test_a_yes_holds_for_the_app_s_own_service_and_nothing_is_said(A, T, monkeypatch):  # noqa: F811
+    """A cart put on by hand, a yes, its scripts changed and a yes again: its service, which loads a
+    script its window doesn't, is signed in at each of its starts."""
+    _with_service(A)
     assert A.open() == P_OTHER
-    _yes(A, T, monkeypatch)
+    assert _yes(A, T, monkeypatch), "the page says that it works in the background"
     assert N.proof_of(A.pid) == P_YES and _service(A) == P_YES
     A.edit()
     A.edit("service.lua")
@@ -428,3 +435,50 @@ def test_a_yes_holds_for_the_app_s_own_service_and_nothing_is_said(A, T, monkeyp
     A.edit("service.lua")
     A.ws.carts.rescan()
     assert _service(A) == P_OTHER, "a script nobody said yes to"
+
+
+def test_a_service_is_signed_in_only_where_it_may_work_in_the_background(A, T, monkeypatch):  # noqa: F811
+    from scheduler import SCHED
+    _with_service(A)
+    A.open()
+    _yes(A, T, monkeypatch)
+    assert _service(A) == P_YES
+    pid = SCHED.find(ID).pid
+    A.ws.consent.turn(ID, "autostart", False)
+    assert N.proof_of(pid) == P_NONE and N.proof_of(A.pid) == P_YES, "taken away under one that runs"
+    assert _service(A) == P_NONE
+    A.ws.consent.turn(ID, "autostart", True)
+    assert _service(A) == P_YES
+
+
+def test_a_yes_covers_no_service_that_may_not_work_in_the_background(A, T, monkeypatch):  # noqa: F811
+    _with_service(A, ())
+    A.open()
+    assert not _yes(A, T, monkeypatch) and N.proof_of(A.pid) == P_YES
+    assert N.proof_sums(A.pid) == A.ws.signin.sums, "the window's scripts alone"
+    assert _service(A) == P_NONE
+
+
+def test_a_listed_app_s_service_goes_by_the_same_rule(A, T):  # noqa: F811
+    _with_service(A)
+    signin.vouch(ID, A.files())
+    _signed_in(T)
+    assert A.open() == P_CHECKED and _service(A) == P_CHECKED
+    A.ws.consent.turn(ID, "autostart", False)
+    assert _service(A) == P_NONE and A.again() == P_CHECKED
+
+
+def test_a_yes_covers_the_script_the_manifest_names_and_no_other(A, T, monkeypatch):  # noqa: F811
+    """Neither another script of the folder nor one the entry names outside it."""
+    _with_service(A)
+    (A.dir / "other.lua").write_text("-- another\n" + SERVICE)
+    A.open()
+    _yes(A, T, monkeypatch)
+    man = json.loads((A.dir / "manifest.json").read_text())
+    man["moybyte"]["entries"]["service"] = "other.lua"
+    (A.dir / "manifest.json").write_text(json.dumps(man))
+    A.ws.carts.rescan()
+    assert _service(A) == P_OTHER
+    cart = dict(A.cart(), entries={"service": "../out.lua"})
+    (A.dir.parent / "out.lua").write_text(SERVICE)
+    assert not signin.serves(A.ws, cart)

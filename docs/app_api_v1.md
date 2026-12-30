@@ -1480,8 +1480,10 @@ index may use it, and an update keeps it. One the console can't check, its
 scripts changed or the console's flash new under an old card, is offered Get
 again in Get Carts, which keeps what it saved. Any other app, one you made too,
 needs Developer access, and the page then says that nobody checked it; the yes
-holds for exactly the scripts running then, so a changed script asks anew, and
-a service of such an app that does not run yet at the yes has no sign-in. Load
+holds for exactly the scripts running then and your own service's script as it
+stands, so a changed one asks anew. A service has the sign-in while it may work in
+the background (`autostart`, or its switch in Settings' Services); in one that has
+none `signed_in` answers 0, so let it say so to your window and end. Load
 nothing that is not a script of your cart. What it does not stop is
 `docs/os_2026-11/threat_model.md` §6's.
 

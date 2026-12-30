@@ -396,7 +396,9 @@ def test_a_take_that_was_cut_off_is_begun_again():
             moybyte = { clock = function() return 1000 end, send = function() return 0 end, at = function() end, signed_in = function() end,
                         after = function(_, fn) DUE[#DUE + 1] = fn end, every = function(_, fn) BEAT = fn end,
                         on = function(name, fn) ON[name] = fn end,
-                        secret_has = function() if CUT then CUT = false coroutine.yield() end return 1 end }
+                        secret_has = function()       -- (the first ask is the start's own)
+                            ASKED = (ASKED or 0) + 1
+                            if ASKED == 2 then CUT = false coroutine.yield() end return 1 end }
             function HomeAssistant() OPENED = OPENED + 1 return { link = "ok", watch = function() end, tick = function() end } end
             function RUN(fn) coroutine.wrap(fn)() while #DUE > 0 do coroutine.wrap(table.remove(DUE, 1))() end end""")
         app = os.path.join(os.path.dirname(__file__), "fixtures", "apps", "moyhome.moy")

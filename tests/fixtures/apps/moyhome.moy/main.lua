@@ -37,6 +37,7 @@ local STATE = {
     picks = ui.model { key = "id", id = "", name = "" },
     room_k = "", room = "", song = "", singer = "", playing = false, volume = 0, cover = ui.IMAGE,
     scene = ui.IMAGE,               -- the theme's sky and hills (scene.lua), behind the clock
+    deaf = false,                   -- the service that tells while another app is open isn't let in
     moving = true,                  -- whether it moves, where it can
     behind = "",                    -- a token that still works at the home, told once
     link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", "out", { init = "setup" }),
@@ -1711,6 +1712,7 @@ local function connect()
     local call = {}
     for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
     if JSON.text(call) ~= JSON.text(prefs.get("calls") or {}) then prefs.set("calls", call) end    -- the service's, short to read
+    ui.post("deaf_not")
     if #call > 0 or s.housed then moybyte.service_start() end
     awaits = moybyte.send(ME, "take", callers.known()) > 0
     if awaits then ui.after(1500, "line_free") else src:go() end
@@ -1726,6 +1728,9 @@ ui.hook("line_free", function()
 end)
 -- (One that comes late, from a service the console had paused, is of before this window's own line
 -- opened: what that said since holds, and only where it says nothing is what was told nobody taken.)
+ui.hook("deaf_is", function() s.deaf = true end)
+ui.hook("deaf_not", function() s.deaf = false end)
+moybyte.on("deaf", function() ui.post("deaf_is") end)        -- (the service isn't let in: nobody tells while this page is away)
 moybyte.on("yours", function(_, known, untold)
     if awaits then
         callers.knows(known)
@@ -2307,6 +2312,7 @@ ui.page("more", function()
     rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
+            said("Moy Home can't warn you while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })

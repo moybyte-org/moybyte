@@ -32,9 +32,10 @@ only while every script it runs is one the console holds for it. The shell has
 an app with the permission watched before it loads (`watch`). An install from a
 signed index vouches for its scripts (`vouch`), and any other app needs
 Developer access and a page that says nobody has checked it, whose yes holds
-the scripts that run right then and those of the app's own service as its
-folder holds them (`_service_sums`), which has the app's sign-in as its window
-does: changed ones need a new yes. An app that finds its sign-in off for that
+the scripts that run right then and, where the app may work in the background,
+those of its own service as its folder holds them (`_service_sums`), and the
+page says so: changed ones need a new yes. A service has its app's sign-in,
+listed or said yes to, while it may start by itself (`serves`). An app that finds its sign-in off for that
 is said so at its start (`started`), once, in the console's words.
 
 Until it is over the glass stays lit (`IdleLadder.stay`), as if touched; every
@@ -171,10 +172,30 @@ def _dev(ws):
 
 def watch(ws, pid, cart):
     """What process `pid` of `cart` loads next is remembered, where its app
-    has the permission."""
-    if _N is not None and pid and PERM in (cart.get("permissions") or ()):
+    has the permission, and a service's where it may work in the background:
+    else it has no sign-in."""
+    if _N is not None and pid and PERM in (cart.get("permissions") or ()) and (
+            cart.get("type") != "service" or serves(ws, cart)):
         _dev(ws)
         _N.proof_watch(pid)
+
+
+def serves(ws, cart):
+    """Whether `cart`'s app has a service that may work in the background: the
+    one its manifest names, by Settings' Services or its `autostart`."""
+    import scheduler
+    return bool(cart) and scheduler.entry_of(cart) is not None and scheduler.wants_autostart(ws, cart)
+
+
+def allowed(ws, app):
+    """App `app`'s permissions were changed: its service that may no longer
+    work in the background runs on with no sign-in."""
+    import scheduler
+    if _N is None:
+        return
+    for p in list(scheduler.SCHED.procs.values()):
+        if p.kind == scheduler.SERVICE and scheduler.SCHED.app_id(p.pid) == app and not serves(ws, p.cart):
+            _N.proof_watch(p.pid)           # (nothing it read is known any more)
 
 
 def started(ws, pid, cart):
@@ -452,7 +473,7 @@ class SignIn:
         self.app = self.title = self.name = self.typed = self.address = self.note = self.user = ""
         self.why = NOTHING
         self.pushed = self.good = self.shut = False
-        self.pid, self.sums = None, ""
+        self.pid, self.sums, self.serves = None, "", False
         self._beat = None
         self.ui = SignInUI(ws.app_context("signin", SignInUI.NEEDS), self, names)
 
@@ -482,12 +503,13 @@ class SignIn:
     def _start(self):
         self.step, self.why, self.note, self.user, self.good = "look", NOTHING, "", "", False
         self.address = self.typed
-        self.sums = ""
+        self.sums, self.serves = "", False
         if self.pid is not None:
+            self.serves = serves(self.ws, _of(self.pid)[2])
             self.pushed = _N.proof_of(self.pid) != P_CHECKED
             if self.pushed:
                 self.sums = _N.proof_sums(self.pid)
-                if self.sums:
+                if self.sums and self.serves:
                     self.sums += _service_sums(self.pid, self.sums)
                 if not self.sums or not _dev(self.ws):
                     self._over(_UNKNOWN)
