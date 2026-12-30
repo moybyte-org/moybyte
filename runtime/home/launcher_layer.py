@@ -311,11 +311,11 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if self._lib_unsupported:
             return
         cv = ws.sys_canvas
-        if getattr(cv, "RETAINED_FRAMES", 0) < 1:
-            return
+        if getattr(cv, "RETAINED_FRAMES", 0) < 1 or ws.screen != self.id:
+            return                       # (the home's alone: refused, each asking makes a canvas for nothing)
         g = self._grid_or_none()
-        if g is not None and not g.moving and ws.screen == self.id:
-            g.mint_faces()               # (only under the home: a face is the home's)
+        if g is not None and not g.moving:
+            g.mint_faces()
         try:
             self._frame_cache(cv)
             self._band_layer(cv)
