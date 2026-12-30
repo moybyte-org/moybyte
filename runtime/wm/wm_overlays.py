@@ -713,8 +713,13 @@ class WindowOverlays:
         minted on an idle frame, so a menu's first open over the desk copies
         into it instead. Its size allocates nothing once minted, until the
         ledger drops it. A refused mint is not asked again until the WM
-        gives a layer back (`_release_layer`): each refusal is counted."""
+        gives a layer back (`_release_layer`): each refusal is counted.
+        Under a full-screen app nothing is minted: its pages' pictures want
+        that room (`screens.Slide`), and a menu asks for its own as it opens."""
         if self._prealloc_refused or not self._pop_rides() or self._pop_live():
+            return
+        win = self.windows.get("desktop")
+        if win is not None and win.full() and self.ws.run.app_window_canvas:
             return
         try:
             lay = self._grown(self._pop_wash, 0, self.ws.layout.cw, self.ws.layout.ch)
