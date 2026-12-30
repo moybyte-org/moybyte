@@ -296,13 +296,13 @@ class NavServer:
     (runtime/system/front.py) for its caller, the run whose grant `g` is
     (`Procs.pid_of`; a shell app's grant is the shell's): a run in the
     background without `front` gets a notification that goes there when
-    the user opens it, and the verb answers as though it went."""
+    the user opens it, and the verb answers False."""
 
     def __init__(self, ws):
         self.__ws = ws
 
-    def _go(self, g, what, then, wait=True):
-        return _FRONT.take(self.__ws.procs.pid_of(g), what, then, wait)
+    def _go(self, g, what, then):
+        return _FRONT.take(self.__ws.procs.pid_of(g), what, then)
 
     def _beside(self, g, c):
         """Cart `c` opened beside the run that asked, to which it ends."""
@@ -432,8 +432,8 @@ class NavServer:
     def run_script(self, g, kind, name):
         """RUN a vault SCRIPT (a bare `.py`/`.lua` file): `(ok, why)`."""
         ws = self.__ws
-        return self._go(g, "Wants to run " + str(name),
-                        lambda: ws.run_script(kind, name), (True, None))
+        got = self._go(g, "Wants to run " + str(name), lambda: ws.run_script(kind, name))
+        return got if isinstance(got, tuple) else (got, None)
 
     def cover(self, g, cart):
         """`cart`'s cover decoded at its half (64x64), what a list row draws

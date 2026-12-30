@@ -53,7 +53,7 @@ frame would otherwise have its own run replaced under it. The verb answers
 True for it, and the asking run ends there as any switch ends it.
 Any other process's request becomes a notification under its title ("Wants
 to open todo.md in Notes", `processes.md` §7) whose act does what it asked,
-the route read as it is opened; the verb answers as though it went. An alarm
+the route read as it is opened; the verb answers False. An alarm
 lights the screen and takes nothing: what its callback asks for passes the
 gate as any call of its process does.
 

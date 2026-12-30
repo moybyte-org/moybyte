@@ -1572,8 +1572,10 @@ or records in it.
 
 **From the background** (a service, or an app the player left) these verbs
 and `open_app` ask first: the player gets a notification ("Wants to open
-todo.md in Notes") that does it when opened, and the call answers `True` as
-though it went. The `front` permission lets them straight through
+todo.md in Notes") that does it when opened, and the call answers `False`:
+nothing opened yet. `True` is said only of what goes through. A `False` needs no
+second try, since the player has been asked already or there is nothing to
+open. The `front` permission lets them straight through
 (`runtime/system/front.py`). A request that goes through is carried out at
 the start of the console's next frame, after your call returns, so one made
 from your load or `_init` is safe; the call answers `True` for it, and your
