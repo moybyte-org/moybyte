@@ -69,6 +69,36 @@ def _glass_rows(drv, x):
     return [bytes(px[3 * (r * w + x - 200):3 * (r * w + x - 140)]) for r in range(len(px) // (3 * w))]
 
 
+@pytest.mark.parametrize("frames", [1, 6])
+def test_a_tap_looks_pressed_until_what_it_did_shows(app, frames):
+    """The frame that acts on a tap still draws it pressed: what a tile opens may take half a second, in
+    which the glass stands. The frame after it lets go."""
+    import ui_draw
+    from test_page_slide import _glass
+    ws, drv = app
+    ui_draw.input_kind("touch")
+    x, y = _count_at(ws, drv)
+    for _ in range(60):
+        drv.frame(1 / 30)
+    drv.touch(x, y - 12)
+    for _ in range(frames):
+        drv.frame(1 / 30)
+    pressed = _bit(drv, x, y)
+    drv.touch_up()
+    n = _n(ws)
+    drv.frame(1 / 30)
+    assert _n(ws) == n + 1 and _bit(drv, x, y) == pressed
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert _bit(drv, x, y) != pressed
+
+
+def _bit(drv, x, y):
+    w = drv.ws.glass_canvas.w
+    at = 3 * ((y - 12) * w + x + 200)
+    return bytes(drv.rgb888()[at:at + 30])
+
+
 def test_the_roll_is_a_length_on_the_glass_and_touch_s_alone():
     import chrome
     import ui_draw

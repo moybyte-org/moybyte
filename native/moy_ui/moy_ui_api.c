@@ -3523,6 +3523,9 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
             st |= MOY_UI_ST_HOVER;
         }
     }
+    if (c->act == id && c->tap_id == id && moy_ui_input() == MOY_UI_INPUT_TOUCH) {
+        st |= MOY_UI_ST_PRESSED;        // a finger's tap: what it opens may be long in coming, and this frame stands
+    }
     if (s->quiet) {
         st &= MOY_UI_ST_FOCUS;
     }
