@@ -42,3 +42,4 @@ tests/test_editor_ladder_icons.py
 tests/test_site_flash.py
 tests/test_web_signin_phone_e2e.py
 tests/test_web_backup_e2e.py
+tests/test_site_video.py

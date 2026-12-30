@@ -20,16 +20,28 @@ release it ships, FIRMWARE_NAME, has none (from FIRST on).
 
 The head is `# Moybyte NAME`, then `date:` and `lead:`, then the bullets.
 A bullet's text takes **bold** and [links](https://...), nothing else; an
-indented `![alt](media/NAME/file.png)` line under it is its picture (the
-first few with one are the section's top row), made by tools/release_shots.py
-and kept small: the site serves them at their own pixels, and nothing under
-docs/releases/ reaches a board image or the browser console's pack.
+indented `![alt](media/NAME/file.png)` line under it is its picture, made by
+tools/release_shots.py and kept small: the site serves them at their own
+pixels, and nothing under docs/releases/ reaches a board image or the browser
+console's pack.
+
+A VIDEO is on YouTube, and only its still is here (640x360, tools/video.py's):
+
+      [![What the video shows](media/0.24/x.webp "Recorded on a PC")](https://youtu.be/ID)
+
+GitHub shows that line as the still, linked to the video. The site shows the
+still with a play button and asks YouTube for nothing until somebody presses it
+(site/film.js). What stands in quotes, if anything, is said beside it. A bullet
+has one picture or one video. A video not uploaded yet has the link NO_VIDEO,
+which the draft takes and a release's notes refuse.
 
 THE DRAFT, docs/releases/next.md, holds the next release's notes as its work
 lands: a notes file named `next` with no date, where a `  try on:` line under
 a bullet names the boards to try it on, and the section `## Known limits` has
-a bullet for each thing unfinished or known wrong. `make release-notes
-NAME=x` makes docs/releases/x.md of it (from_draft) and leaves an empty one.
+a bullet for each thing unfinished or known wrong. Its pictures and stills are in
+media/next/. `make release-notes NAME=x` makes docs/releases/x.md of it
+(from_draft), moves them to media/x/, and leaves an empty draft.
+`site/build.py --whats-new DIR` builds the page with the draft on top.
 
 Stdlib only: the site's build imports it.
 """
@@ -52,6 +64,11 @@ _HEAD = re.compile(r"^# Moybyte (\S+)$")
 _FIELD = re.compile(r"^(date|lead):\s*(.+)$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IMAGE = re.compile(r"^!\[([^\]]+)\]\((media/[^)\s]+\.(?:png|webp))\)$")
+_VIDEO = re.compile(r"^\[!\[([^\]]+)\]\((media/[^)\s]+\.(?:png|webp))(?:\s+\"([^\"]+)\")?\)\]"
+                    r"\((https://[^)\s]+)\)$")
+_YOUTUBE = re.compile(r"^https://(?:youtu\.be/|(?:www\.)?youtube\.com/(?:watch\?v=|shorts/))"
+                      r"([A-Za-z0-9_-]{11})(?:[?&]\S*)?$")
+NO_VIDEO = "https://youtu.be/VIDEO"     # the link of a video nobody uploaded yet
 _INLINE = re.compile(r"\*\*(.+?)\*\*|\[([^\]]+)\]\((https://[^)\s]+)\)")
 
 
@@ -92,9 +109,23 @@ def due(name):
     return NAME_SHAPE.match(name) is not None and key(name) >= key(FIRST)
 
 
-def parse(text, name):
-    """{name, date, lead, items: [{text, image, alt}]} of one notes file's
-    `text`; a NotesError names the first thing out of shape."""
+def video_id(link, where, draft=False):
+    """The YouTube id `link` names, "" for NO_VIDEO in a draft."""
+    m = _YOUTUBE.match(link)
+    if m:
+        return m.group(1)
+    if link == NO_VIDEO:
+        if draft:
+            return ""
+        raise NotesError("%s: this video is not on YouTube yet: upload it and put its link in "
+                         "place of %s" % (where, NO_VIDEO))
+    raise NotesError("%s: a video is a YouTube link, https://youtu.be/ID" % where)
+
+
+def parse(text, name, draft=False):
+    """{name, date, lead, items: [{text, image, alt, video, said}]} of one
+    notes file's `text`: `video` a YouTube id, None for none; a NotesError
+    names the first thing out of shape. `draft`: a video may lack its link."""
     lines = text.rstrip("\n").split("\n")
     m = _HEAD.match(lines[0]) if lines else None
     if not m or m.group(1) != name:
@@ -109,14 +140,21 @@ def parse(text, name):
         if f and not out["items"]:
             out[f.group(1)] = f.group(2).strip()
         elif line.startswith("- "):
-            item = {"text": line[2:].strip(), "image": None, "alt": None}
+            item = {"text": line[2:].strip(), "image": None, "alt": None, "video": None,
+                    "said": None}
             out["items"].append(item)
         elif line.startswith("  ") and item is not None:
-            img = _IMAGE.match(line.strip())
-            if img:
+            img, film = _IMAGE.match(line.strip()), _VIDEO.match(line.strip())
+            if img or film:
                 if item["image"]:
-                    raise NotesError("%s: a bullet has one picture" % where)
-                item["alt"], item["image"] = img.group(1).strip(), img.group(2)
+                    raise NotesError("%s: a bullet has one picture or one video" % where)
+                item["alt"], item["image"] = (img or film).group(1).strip(), (img or film).group(2)
+                if film:
+                    item["said"] = film.group(3)
+                    item["video"] = video_id(film.group(4), where, draft)
+            elif line.strip().startswith("[!["):
+                raise NotesError("%s: a video is [![alt text](media/...png|webp \"said beside "
+                                 "it\")](https://youtu.be/ID)" % where)
             elif line.strip().startswith("!["):
                 raise NotesError("%s: a picture is ![alt text](media/...png|webp)" % where)
             else:
@@ -143,22 +181,30 @@ def read(name, notes_dir=NOTES_DIR):
     return parse(text, name)
 
 
-def from_draft(text, name, date):
+def from_draft(text, name, date, draft=False):
     """The draft's `text` as release `name`'s notes: its `try on:` lines left
-    out, its known limits one last bullet. NotesError where that is no notes
-    file."""
+    out, its pictures in media/<name>/, its known limits one last bullet.
+    NotesError where that is no notes file, or a video has no link yet and
+    this is no `draft` of them."""
     text, _, limits = text.partition(LIMITS)
     head, *lines = text.rstrip().split("\n")
     if head != "# Moybyte " + DRAFT:
         raise NotesError("%s.md: the first line must be '# Moybyte %s'" % (DRAFT, DRAFT))
     out = ["# Moybyte " + name, "", "date: " + date]
-    out += [ln for ln in lines[1:] if not ln.startswith("  try on:")]
+    out += [ln.replace("](media/%s/" % DRAFT, "](media/%s/" % name) for ln in lines[1:]
+            if not ln.startswith("  try on:")]
     limits = [ln[2:].strip() for ln in limits.split("\n") if ln.strip()]
     if limits:
         out.append("- **Known limits.** " + " ".join(limits))
     out = "\n".join(out) + "\n"
-    parse(out, name)
+    parse(out, name, draft)
     return out
+
+
+def read_draft(date, notes_dir=NOTES_DIR):
+    """The draft's notes, parsed, as they stand: a video may lack its link."""
+    with open(path_of(DRAFT, notes_dir), encoding="utf-8") as f:
+        return parse(from_draft(f.read(), DRAFT, date, True), DRAFT, True)
 
 
 def inline(text):

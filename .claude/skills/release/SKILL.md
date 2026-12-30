@@ -111,6 +111,9 @@ make release NAME=0.7 NO_PUBLISH=1    # cut and tag only; tools/release_publish.
 **A release has its notes before it is cut**: `docs/releases/<NAME>.md`,
 a dated list of what a family or a maker notices (the shape, and the pictures
 `tools/release_shots.py` takes, are in `tools/release_notes.py`'s header).
+A video of a feature is on YouTube, uploaded by the owner; its line and its
+still are in that header too, `tools/video.py` makes both the file to upload
+and the still of a phone's video, and `make release-notes` refuses one that has no link yet.
 **They are written as the work lands**, in the draft `docs/releases/next.md`:
 who lands a change a user notices adds it there, in a user's words, with the
 boards to try it on, and what is unfinished under its known limits. A deploy

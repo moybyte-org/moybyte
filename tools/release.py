@@ -344,6 +344,9 @@ def take_draft(name, notes_dir=release_notes.NOTES_DIR):
             text = release_notes.from_draft(f.read(), name, datetime.date.today().isoformat())
     except (OSError, release_notes.NotesError) as e:
         raise Stop("the draft makes no notes: %s" % e)
+    media = [os.path.join(notes_dir, "media", n) for n in (release_notes.DRAFT, name)]
+    if os.path.isdir(media[0]):
+        os.rename(*media)
     for path, body in ((notes, text), (draft, release_notes.EMPTY_DRAFT)):
         with open(path, "w", encoding="utf-8") as f:
             f.write(body)

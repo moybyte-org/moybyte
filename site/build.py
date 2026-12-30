@@ -1316,6 +1316,18 @@ code{font:.92em var(--mono);background:var(--surface);border:1px solid var(--lin
 .shots img{display:block;width:320px;max-width:100%%;height:auto;image-rendering:pixelated}
 .shots h3{margin:14px 18px 6px}
 .shots p{margin:0 18px 16px}
+.shots .film{position:relative;aspect-ratio:16/9}
+.shots .film img{width:100%%;height:100%%;object-fit:cover;image-rendering:auto}
+.shots .film iframe{width:100%%;height:100%%;border:0}
+.shots .film button{display:block;width:100%%;padding:0;border:0;background:none;cursor:pointer}
+.shots .film button[hidden]{display:none}
+.shots .film button:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.shots .film i{position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%%;
+  background:rgba(0,0,0,.72);border:2px solid #fff}
+.shots .film i::after{content:"";position:absolute;left:24px;top:18px;
+  border:solid transparent;border-width:12px 0 12px 20px;border-left-color:#fff}
+.shots .film button:hover i{background:var(--accent)}
+.shots .said{margin-top:auto;color:var(--muted);font-size:13px}
 ul.news{margin:22px 0 0;padding:0 0 0 1.2em;max-width:62ch}
 ul.news li{margin:0 0 10px}
 ul.news b{color:var(--ink)}
@@ -1380,7 +1392,13 @@ SITE_FOOTER = """  <footer>
 # section shows the newest notes the tree holds: those of the release it leads
 # to.
 WHATS_NEW = "whats-new"
-TOP_SHOTS = 3          # the bullets with a picture the section sets side by side
+TOP_SHOTS = 9          # the most bullets of a release with a picture or a video, a card each
+# What the notes page may load: itself, and the player a press on a video asks
+# for. The page says it, and not site/_headers, because /dev/ is another tree's
+# page under the stable tree's headers.
+NOTES_POLICY = ("default-src 'none'; img-src 'self' data:; font-src data:; "
+                "style-src 'unsafe-inline'; script-src 'self'; "
+                "frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'")
 
 
 def whats_new_release(channel=None, notes_dir=release_notes.NOTES_DIR, root=ROOT):
@@ -1399,22 +1417,34 @@ def notes_date(date):
     return '<time datetime="%s">%d %s %d</time>' % (date, d.day, d.strftime("%B"), d.year)
 
 
+def film(i, media):
+    """A video's still with its play button (site/film.js), and the line under
+    its text."""
+    alt, link = html.escape(i["alt"]), "https://youtu.be/%s" % (i["video"] or "VIDEO")
+    return ('<div class="glass film"><button type="button" data-video="%s" data-title="%s" '
+            'aria-label="Play the video: %s"><img src="%s%s" width="640" height="360" '
+            'loading="lazy" alt="%s"><i></i></button></div>'
+            % (i["video"] or "VIDEO", alt, alt, media, i["image"], alt),
+            '<p class="said">%sPlays from YouTube. <a href="%s" rel="noopener">Open it there</a></p>'
+            % (html.escape(i["said"].rstrip(".")) + ". " if i["said"] else "", link))
+
+
 def notes_body(n, media):
-    """A release's notes as HTML: its first bullets with a picture as cards
-    side by side, the rest a list. `media` is the way to whats-new/ from the
-    page."""
-    shots = [i for i in n["items"] if i["image"]][:TOP_SHOTS]
+    """A release's notes as HTML: the bullets with a picture or a video as
+    cards side by side, the rest a list. `media` is the way to whats-new/ from
+    the page."""
+    shots = [i for i in n["items"] if i["image"]]
     out = []
     if shots:
         out.append('  <ul class="cards shots">')
         for i in shots:
             m = re.match(r"\*\*(.+?)\*\*\s*(.*)$", i["text"])
             title, rest = (m.group(1).rstrip(".,:"), m.group(2)) if m else ("", i["text"])
-            out.append(
-                '    <li><div class="glass"><img src="%s%s" width="320" height="240" '
-                'alt="%s"></div><h3>%s</h3><p>%s</p></li>'
-                % (media, i["image"], html.escape(i["alt"]),
-                   release_notes.inline(title), release_notes.inline(rest)))
+            glass, said = film(i, media) if i["video"] is not None else (
+                '<div class="glass"><img src="%s%s" width="320" height="240" alt="%s"></div>'
+                % (media, i["image"], html.escape(i["alt"])), "")
+            out.append('    <li>%s<h3>%s</h3><p>%s</p>%s</li>'
+                       % (glass, release_notes.inline(title), release_notes.inline(rest), said))
         out.append('  </ul>')
     rest = [i for i in n["items"] if i not in shots]
     if rest:
@@ -1439,25 +1469,28 @@ def whats_new_section(n):
                WHATS_NEW, n["name"]))
 
 
-def notes_page(pal, channel=None, notes_dir=release_notes.NOTES_DIR):
-    """whats-new/index.html: every release's notes, newest first."""
+def notes_page(pal, channel=None, notes_dir=release_notes.NOTES_DIR, draft=None):
+    """whats-new/index.html: every release's notes, newest first, after the
+    `draft`'s."""
     releases = "\n".join(
         '<section class="release" id="v%s"><div class="wrap">\n'
         '  <h2>Moybyte %s</h2>\n  <p class="slead">%s &middot; %s</p>\n%s\n</div></section>'
         % (n["name"], n["name"], notes_date(n["date"]), release_notes.inline(n["lead"]),
            notes_body(n, ""))
-        for n in (release_notes.read(name, notes_dir)
-                  for name in release_notes.names(notes_dir)))
+        for n in ([draft] if draft else []) + [
+            release_notes.read(name, notes_dir) for name in release_notes.names(notes_dir)])
     return """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="%(policy)s">
 <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
 <title>%(title_pre)sWhat&rsquo;s new &mdash; moybyte</title>
 %(robots)s
 <meta name="description" content="What each release of Moybyte brings, newest first.">
-%(scheme_head)s
+<script src="scheme.js"></script>
+<script src="film.js" defer></script>
 <style>
 %(site_css)s</style>
 </head>
@@ -1472,31 +1505,33 @@ def notes_page(pal, channel=None, notes_dir=release_notes.NOTES_DIR):
 <div class="wrap">
 %(footer)s
 </div>
-<script>
-%(scheme_js)s
-</script>
 </body>
 </html>
 """ % {"site_css": site_css(), "nav": site_nav(pal, home="../"), "footer": SITE_FOOTER,
-       "releases": releases, "scheme_head": SCHEME_HEAD, "scheme_js": SCHEME_JS,
+       "releases": releases, "policy": NOTES_POLICY,
        "title_pre": "[dev] " if channel else "",
        "robots": '<meta name="robots" content="noindex,nofollow">' if channel else "",
        "chbar": channel_banner(channel, "../../") if channel else ""}
 
 
-def write_whats_new(out, pal, channel=None, notes_dir=release_notes.NOTES_DIR):
-    """whats-new/: the page of every release's notes and the pictures they
-    name, copied from docs/releases/media/ (nothing there reaches a board)."""
+def write_whats_new(out, pal, channel=None, notes_dir=release_notes.NOTES_DIR, draft=None):
+    """whats-new/: the page of every release's notes, its scripts and the
+    pictures the notes name, copied from docs/releases/media/ (nothing there
+    reaches a board)."""
     dest = os.path.join(out, WHATS_NEW)
     os.makedirs(dest, exist_ok=True)
-    for name in release_notes.names(notes_dir):
-        for i in release_notes.read(name, notes_dir)["items"]:
+    with open(os.path.join(dest, "scheme.js"), "w", encoding="utf-8") as f:
+        f.write(scheme_script())
+    shutil.copyfile(os.path.join(HERE, "film.js"), os.path.join(dest, "film.js"))
+    for n in ([draft] if draft else []) + [release_notes.read(name, notes_dir)
+                                           for name in release_notes.names(notes_dir)]:
+        for i in n["items"]:
             if i["image"]:
                 to = os.path.join(dest, i["image"])
                 os.makedirs(os.path.dirname(to), exist_ok=True)
                 shutil.copyfile(os.path.join(notes_dir, i["image"]), to)
     with open(os.path.join(dest, "index.html"), "w", encoding="utf-8") as f:
-        f.write(notes_page(pal, channel, notes_dir))
+        f.write(notes_page(pal, channel, notes_dir, draft))
 
 
 def page(pal, has_player, cards, channel=None, stills=False, notes=None):
@@ -1990,7 +2025,17 @@ def main():
                     help="publish the images into SITE/firmware/, the site this "
                          "one is published under, and name them there "
                          "(place_image)")
+    ap.add_argument("--whats-new", metavar="DIR",
+                    help="write DIR/whats-new/ alone, the draft of the next "
+                         "release's notes on top, to read before a release")
     args = ap.parse_args()
+
+    if args.whats_new:
+        write_whats_new(args.whats_new, palette(), draft=release_notes.read_draft(
+            datetime.date.today().isoformat()))
+        with open(os.path.join(args.whats_new, "favicon.ico"), "wb") as f:
+            f.write(favicon_ico(palette()))
+        return
 
     # What's new first: a stable release without its notes stops the build
     # before it costs anything.
