@@ -824,9 +824,7 @@ class Hold:
         self.key = key
 
     def drop(self):
-        """The modal closed: the page is no longer held, nor kept, and the
-        next modal asks for room again (`held_layer`)."""
-        _NO_ROOM[0] = None
+        """The modal closed: the page is no longer held, nor kept."""
         self.key = None
         self._unhold()
         self.snapped = False
@@ -1155,12 +1153,6 @@ def _whole_retained(cv):
 # copy of it while its card is up: refused as a cache, it is a required layer
 # for as long, and a cache again after (`Hold.snap`).
 
-# The canvas size a hold layer was last refused at: not asked for again
-# until a modal closes, because `Hold.layer` asks on every still frame of a
-# modal and each refusal is counted (moy_mem.stats' cache_refused).
-_NO_ROOM = [None]
-
-
 def held_layer(ws, cv, i=0, need=False):
     """Console `ws`'s hold layer `i` -- 0 the page held washed, 2 the frame
     kept as it was (`Hold.snap`) -- of canvas `cv`'s size: minted where
@@ -1174,8 +1166,6 @@ def held_layer(ws, cv, i=0, need=False):
         return lay
     if lay is not None and lay.live and i and held[3] is not None and held[3].snapped:
         return None
-    if _NO_ROOM[0] == (cv.w, cv.h) and not need:
-        return None
     _release(lay)
     held[i] = held[i + 1] = None
     try:
@@ -1185,7 +1175,6 @@ def held_layer(ws, cv, i=0, need=False):
     except Exception:  # noqa: BLE001 -- a canvas with no pixels to hold, or no room once the caches went
         lay = None
     if lay is None or not lay.live:
-        _NO_ROOM[0] = (cv.w, cv.h)
         return None
     held[i] = lay
     return lay

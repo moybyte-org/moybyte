@@ -117,7 +117,7 @@ static struct {
     bool (*post)(void (*fn)(void *arg), void *arg);   // the shortfall's way to the VM's task
     cache_t *caches;            // MOY_MEM_CACHES of them, or none
     uint32_t seq, epoch;
-    size_t none_n, none_free;           // the last cache admitted but not made: its size, PSRAM's free bytes then
+    size_t none_n, none_over;           // the last cache refused: its size, PSRAM's bytes over the reserve then
     int chaos;
     who_t vm;                   // the task that drops, or none yet
     bool elsewhere;             // the host's tests: the caller is not the VM's task
@@ -888,11 +888,17 @@ bool moy_mem_whole(void) {
     return M.ops->largest == NULL || M.ops->largest() >= M.step;
 }
 
-bool moy_mem_cache_fits(size_t n) {
-    size_t free;
-    ensure();
-    return cache_no(n, &free) == NULL
-        && !(M.none_n != 0u && n >= M.none_n && free <= M.none_free);
+// Whether a cache of `n` bytes is refused as one that size or smaller was: no more
+// has come free since than it or a page needs.
+#define NONE_STEP 65536u
+static size_t over_reserve(size_t free) {
+    size_t keep = reserve();
+    return free > keep ? free - keep : 0u;
+}
+
+static bool refused_yet(size_t n) {
+    return M.none_n != 0u && n >= M.none_n
+        && over_reserve(psram_free()) - M.none_over < (n < NONE_STEP ? n : NONE_STEP);
 }
 
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
@@ -905,21 +911,26 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
             (unsigned)MOY_MEM_BLOCK_MAX);
         return NULL;
     }
+    if (refused_yet(n)) {
+        return NULL;
+    }
     size_t free;
     const char *no = cache_no(n, &free);
-    const bool admitted = no == NULL;
     void *p = NULL;
     if (no == NULL) {
         p = take(moy_mem_kind_row(MOY_MEM_CACHE), n, 64u, kmem_flags, ra, true);
         no = p == NULL ? "the heap gave none" : NULL;
     }
+    const size_t over = no != NULL ? over_reserve(psram_free()) : 0u;
     lock();
+    if (no != NULL) {
+        M.none_n = n;
+        M.none_over = over;
+    } else if (n >= M.none_n) {
+        M.none_n = 0u;
+    }
     if (p != NULL && cache_put((uintptr_t)p, (uint32_t)n, order, drop, ctx) == UINT32_MAX) {
         no = "every cache slot is taken";
-    }
-    if (admitted) {
-        M.none_n = no != NULL ? n : 0u;
-        M.none_free = no != NULL ? free : 0u;
     }
     if (no != NULL) {
         M.st.cache_refused++;
@@ -1186,6 +1197,7 @@ uint32_t moy_mem_epoch(void) {
 void moy_mem_chaos(int mode) {
     ensure();
     M.chaos = mode;
+    M.none_n = 0u;
 }
 
 // -- the heap ------------------------------------------------------------------

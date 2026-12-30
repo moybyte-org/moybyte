@@ -677,6 +677,11 @@ void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ..
 // The picture body's (moy_uitree_pics.c): its blocks let go; a frame begins (nothing seen or owed).
 void uit_pics_free(uit_t *e);
 void uit_pics_frame(uit_t *e);
+int uit_pics_late(const uit_t *e);              // whether a drawing that shows has moved on since it was drawn
+// The drawings that show, each at the pictures' time. Where the canvas holds the page as it was drawn
+// last (`as_was`), what nothing lies over is copied there, into `u` its box (x0, y0, x1, y1): 1 where
+// any was. The rest is the page's to draw (`spot`).
+int uit_pics_drift(uit_t *e, int as_was, int32_t u[4]);
 // The frame drew: a picture it drew no place of shows at none (`whole`: it drew the page whole, or
 // moved some of it), or where the frame before had it. `in`: the region whose pixels it moved,
 // NULL none: a picture it drew a piece of there shows in all of it.

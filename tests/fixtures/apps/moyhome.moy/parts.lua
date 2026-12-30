@@ -29,18 +29,21 @@ end
 
 local function letters(text) return #text:gsub("[\x80-\xBF]", "") end
 
+-- The date's line under the time, with the air between them: a desk's lines are a step higher.
+local function date_high() return KEY == 40 and 28 or 40 end
+
 PARTS.clock = {
     name = "Clock", icon = "timer", open = true, least = { 150, 74 },
-    deep = function(w, h, have) return display_scale(w, h - 28, 40, have.scene and 9 or 10) * 16.5 // FS + 28 end,
+    deep = function(w, h, have) return display_scale(w, h - date_high(), 40, have.scene and 9 or 10) * 16.5 // FS + date_high() end,
     reach = function(w, h, have)
-        local n = display_scale(w, h - 28, 40, have.scene and 9 or 10)
+        local n = display_scale(w, h - date_high(), 40, have.scene and 9 or 10)
         return math.max(n * 44 // FS, letters(w < 260 and have.said.date_short or have.said.date) * (KEY == 40 and 8.4 or 9))
     end,
     fits = function() return true end,
     needs = function() return {} end,
     build = function(w, h, have)
         local function lines()
-            ui.label("{time}", { face = "display", tone = "{words}", scale = display_scale(w, h - 28, 40, have.scene and 9 or 10) })    -- as in deep
+            ui.label("{time}", { face = "display", tone = "{words}", scale = display_scale(w, h - date_high(), 40, have.scene and 9 or 10) })    -- as in deep
             ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tone = "{words}", tag = true, look = "light" })
         end
         local high = PARTS.clock.deep(w, h, have)
@@ -215,7 +218,7 @@ end
 -- has one, with how humid it is beside it; then the lights' key and the way to its page.
 local DOOR = 28
 local function lit_room(i, w, h, r, how)
-    local names = (STEP == 2 and 25 or LINE) * how.lines + (h > 110 * STEP and 8 * STEP or 0)
+    local names = (STEP == 2 and 32 or LINE) * how.lines + (h > 110 * STEP and 8 * STEP or 0)
     local high = h - KEY - names - 4                    -- the figure's
     ui.split({ dir = "col", sizes = r.temp and { names, "1*", KEY } or { "1*", KEY }, gap = 2, pad = 0, align = "center" }, function()
         ui.group("", { align = "center", pad = 0 }, function() name_of(i, r, how) end)

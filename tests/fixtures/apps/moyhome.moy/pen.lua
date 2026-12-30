@@ -3,6 +3,10 @@
 --
 --   PEN.shape(kind, alpha, up, lo, numbers) -> a shape's bytes: `kind` one of KINDS, `alpha` 0 to 1,
 --                its colour from `up` to `lo`, its numbers in shares of the surface
+--   PEN.move(n, m) -> what makes the next n shapes move by themselves: `m` names x and y, where they
+--                are to begin with, vx and vy, a second's way, sx and sy, the way after which they
+--                begin anew (where PEN.still is true none of them moves), and sway, how far to either side, once in `every` seconds, `from` of a round on; and `within`,
+--                the box it shows in
 --   PEN.drawing(ground, bytes) -> a drawing for ui.pictures.put
 --   PEN.new(w, h) -> a pen for a surface that is w x h of its own units. Its verbs append to it:
 --                    r(x, y, w, h, corner, c, a)     a rounded rectangle
@@ -10,6 +14,7 @@
 --                    pie(x, y, r, from, to, c, a)    in degrees, clockwise from the right
 --                    p(points, c, a)                 a polygon of 3 to 8, x and y in turn
 --                    line, way, leaf, cloud          made of polygons and pies
+--                    moving(m, f)                    f's shapes carried along, `m` as PEN.move has it
 --                    hold(n, x, y, f)                f's shapes and unseen ones at (x, y): n in all
 --                  a colour is a number, or two of them, the upper and the lower, and a third where
 --                  the one goes over into the other at once, 0 to 1; `a` how solid. `square`: its
@@ -71,6 +76,16 @@ function PEN.shape(kind, alpha, up, lo, numbers)
     local at = {}
     for i, v in ipairs(numbers) do at[i] = floor(clamp(v, -2, 3) * 1000 + 0.5) end
     return record(KINDS[kind], alpha, up, lo, at)
+end
+function PEN.move(n, m)
+    local at = { n }
+    if PEN.still then m = { x = m.x, y = m.y, within = m.within } end
+    for i, k in ipairs({ "x", "y", "vx", "vy", "sx", "sy", "sway" }) do
+        at[i + 1] = floor(clamp((m[k] or 0) * (k:sub(1, 1) == "v" and 10000 or 1000), -32000, 32000) + 0.5)
+    end
+    at[9], at[10] = floor(min(m.every or 0, 3200) * 10 + 0.5), floor((m.from or 0) % 1 * 1000)
+    for i = 1, 4 do at[10 + i] = m.within and floor(m.within[i] * 1000 + 0.5) or 0 end
+    return record(9, 0, 0, 0, at)
 end
 function PEN.drawing(g, bytes)
     return "MSHP\1" .. string.char(g >> 16, g >> 8 & 255, g & 255) .. bytes
@@ -190,6 +205,16 @@ function Pen:cloud(x, y, k, c, foot)
     self:pie(x + 34 * k, y, 32 * k, 180, 360, { c, foot })
     self:pie(x + 70 * k, y, 19 * k, 180, 360, { c, foot })
     self:r(x - 82 * k, y - 5 * k, 171 * k, 6 * k, 3 * k, foot)
+end
+
+function Pen:moving(m, f)
+    local at, kx, ky, own = #self + 1, self.kx / 1000, self.ky / 1000, {}
+    local win = self.within             -- (x, y, w, h: what moves shows in it alone)
+    if win then own.within = { win[1] * kx, win[2] * ky, (win[1] + win[3]) * kx, (win[2] + win[4]) * ky } end
+    for k, v in pairs(m) do own[k] = v * ((k == "y" or k == "vy" or k == "sy") and ky or (k == "every" or k == "from") and 1 or kx) end
+    self[at] = ""
+    f()
+    self[at] = PEN.move(#self - at, own)
 end
 
 function Pen:hold(n, x, y, f)

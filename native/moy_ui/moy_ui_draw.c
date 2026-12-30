@@ -1448,16 +1448,18 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
         int sunk = state == MOY_UI_PRESSED && moy_ui_depth()->quiet
                    && (kind == MOY_UI_K_BUTTON_PRIMARY || kind == MOY_UI_K_BUTTON_TONAL);
         int over = state == MOY_UI_HOVER && moy_ui_depth()->quiet;
-        if (on >= 0 && (sunk || over || (state == MOY_UI_DISABLED && k->colors[0] != MOY_UI_FROM_STYLE))) {
+        // under a finger, which covers most of it, a key shows more than under a pointer
+        int felt = state == MOY_UI_PRESSED && !sunk && moy_ui_depth()->quiet && moy_ui_input() == MOY_UI_INPUT_TOUCH;
+        if (on >= 0 && (sunk || over || felt || (state == MOY_UI_DISABLED && k->colors[0] != MOY_UI_FROM_STYLE))) {
             // a disabled key's plate is faded too, half way to the surface
             // under it, as its ink is the disabled ink; a sunk one an eighth to black,
-            // one under a resting pointer a shade to its ink
+            // one under a resting pointer or a finger a shade to its ink
             int r = bs.shape == BTN_SQUARE || bs.r < 0 ? 0 : bs.r;
             moy_shape_shadow_t sh;
             memset(&sh, 0, sizeof(sh));
             sh.r = bs.shape == BTN_CIRCLE ? (w < h ? w : h) / 2 : r;
-            sh.col = sunk ? 0 : d.row->pal[moy_ui_pidx(d.cart, over ? ink : moy_ui_token(d.look, MOY_UI_T_SURFACE))];
-            sh.alpha = sunk ? 32 : over ? 18 : 128;
+            sh.col = sunk ? 0 : d.row->pal[moy_ui_pidx(d.cart, over || felt ? ink : moy_ui_token(d.look, MOY_UI_T_SURFACE))];
+            sh.alpha = sunk ? 32 : over ? 18 : felt ? 26 : 128;
             sh.stepped = moy_ui_depth()->stepped;
             moy_shape_hole_t none = {0, 0, 0, 0, 0};
             moy_shape_shadow(&d.t, x, y, w, h, &sh, &none);

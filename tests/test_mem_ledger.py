@@ -608,25 +608,34 @@ def test_whether_psram_has_a_whole_piece_is_the_growth_step(s3_line):
     mm.fake_largest(0)
 
 
-def test_a_refused_holder_is_told_when_a_cache_would_fit(s3_line):
-    """`cache_fits` answers as `cache` would, without a count or a word: no
-    while a run's reservation takes the headroom, yes once it ended; and no
-    for a size the heap had no block for, until more bytes are free."""
-    n, refused = 200 * KIB, mm.stats()[CACHE_REFUSED]
-    assert mm.cache_fits(n)
+def test_a_size_refused_is_refused_at_once_until_there_is_more_room(s3_line):
+    """A holder asks when it wants its cache, on frames: while a run's
+    reservation takes the headroom one refusal is counted, and the cache is made
+    once the run ended. A size the heap had no block for waits for as much more
+    to be free, a smaller one does not."""
+    n = 200 * KIB
+
+    def refused():
+        return mm.stats()[CACHE_REFUSED]
+    was = refused()
     assert mm.need(7 * MIB, 1 * MIB), mm.why()
-    assert not mm.cache_fits(n)
+    assert not mm.cache_raw(mm.STAMP, n) and refused() == was + 1
+    assert not mm.cache_raw(mm.STAMP, n) and not mm.cache_raw(mm.STAMP, 2 * n) and refused() == was + 1
     mm.need_end()
-    assert mm.cache_fits(n) and mm.stats()[CACHE_REFUSED] == refused
+    p = mm.cache_raw(mm.STAMP, n)
+    assert p
+    mm.give(p)
     filler = _down_to(KEEP + 4 * STEP)          # past where the largest block is asked
     mm.fake_largest(64 * KIB)
-    assert mm.cache_fits(n) and not mm.cache_raw(mm.STAMP, n)
-    assert "the heap gave none" in mm.why()
-    assert not mm.cache_fits(n) and not mm.cache_fits(2 * n) and mm.cache_fits(n // 8)
+    assert not mm.cache_raw(mm.STAMP, n) and "the heap gave none" in mm.why()
     mm.fake_largest(0)
+    assert not mm.cache_raw(mm.STAMP, n) and refused() == was + 2
+    p = mm.cache_raw(mm.STAMP, n // 8)
+    assert p
+    mm.give(p)
     mm.give(filler)
     p = mm.cache_raw(mm.STAMP, n)
-    assert p and mm.cache_fits(n)
+    assert p and refused() == was + 2
     mm.give(p)
 
 
@@ -636,6 +645,7 @@ def test_near_the_line_a_cache_leaves_the_largest_block_a_step(s3_line):
     assert not mm.cache_raw(mm.STAMP, 128 * KIB)
     assert "largest block" in mm.why()
     mm.fake_largest(0)
+    mm.chaos(mm.CHAOS_OFF)              # (the refusal it remembers: no byte came free since)
     p = mm.cache_raw(mm.STAMP, 128 * KIB)
     assert p
     mm.give(p)

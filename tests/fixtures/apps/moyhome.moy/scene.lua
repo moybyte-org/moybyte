@@ -32,8 +32,8 @@
 -- each by night with `_dark`, and `grey` for one of them that has none.
 --
 -- The console redraws only the place of the shapes that differ from the last ones, so what stands
--- still is written the same every time, and a step moves one thing: a frame, a cloud, now and then
--- a star or a window's light.
+-- still is written the same every time, and a step moves one thing: a frame, now and then a star or a
+-- window's light. Clouds and what falls move by themselves (PEN.move).
 
 local function rgb(hex) return tonumber(hex:sub(2), 16) end
 local mix, clamp, shape = PEN.mix, PEN.clamp, PEN.shape
@@ -115,9 +115,8 @@ local function plain(c)
     return self
 end
 
-local GUSTS = 3                     -- how many parts what falls has over the house; a downpour's are half as high
 local BOLT_STAYS = 60               -- the steps until the lightning stands at its other place
-local STEP_PX = 0.75                -- how far the clouds go in a step, together
+local DRIFT = 1.5                   -- how far a cloud goes in a second
 local STAR, ROOM = 7, 75            -- the steps from one star to the next, and from one window to the next
 
 -- The pictures that are drawn rather than listed: a theme's `scene` may be the name of one, a
@@ -210,8 +209,8 @@ function Scene(look)
         return now and (not layer.sky or layer.sky[sky or ""]) and clear[layer.stand] ~= false
     end
     local self = {}
-    -- the clouds' way so far, the steps, the star that is faint and the one before it, the room that is dark
-    local went, turn, faint, last, out, blown = {}, 0, nil, 1, 0, {}
+    -- the steps, the star that is faint and the one before it, the room that is dark
+    local turn, faint, last, out = 0, nil, 1, 0
 
     -- `clear`: whether the words leave the left hills' trees and the sky and house on the right
     -- free, `lit`: whether the light is on in each of Home's rooms that has one, and `clock`: the
@@ -260,8 +259,17 @@ function Scene(look)
             shapes[i] = shape(kind, alpha, up, lo, n)
             over = over and i + 1
         end
+        -- the shapes `draw` puts, which move by themselves over the house, `m` (PEN.move) in the scene's units
+        local function moving(m, draw)
+            local at = #shapes + 1
+            shapes[at] = ""
+            draw()
+            for _, k in ipairs({ "x", "vx", "sx", "sway" }) do m[k] = m[k] and m[k] * s / w end
+            for _, k in ipairs({ "y", "vy", "sy" }) do m[k] = m[k] and m[k] / H1 end
+            shapes[at] = PEN.move(#shapes - at, m)
+        end
         -- what a step draws again: a drawer and where its shapes begin
-        local clouds, stars, windows, frames, falling, bolt = {}, {}, {}, {}, {}, {}
+        local stars, windows, frames, bolt = {}, {}, {}, {}
         local function alive(list, draw)
             list[#list + 1] = { #shapes + 1, draw }
             draw()
@@ -320,11 +328,11 @@ function Scene(look)
             end)
         end
         for i = 1, open and clear.right and much[1] or 0 do
-            alive(clouds, function()
-                local c = CLOUDS[i]
-                local k = c[3]
-                local from, way = WORDS + 98 * k, W0 + 40 - WORDS - 98 * k      -- there and back
-                local cx = from + way - math.abs((c[1] + hour * c[4] + (went[i] or 0)) % (2 * way) - way)
+            local c = CLOUDS[i]
+            local k = c[3]
+            local way = W0 + 40 - WORDS - 98 * k            -- there and back
+            local cx = WORDS + 98 * k + way / 2
+            moving({ sway = way / 2, every = 2 * way / DRIFT, from = c[1] / way }, function()
                 for _, d in ipairs({ { -62, 26 }, { -18, 46 }, { 34, 34 }, { 74, 20 } }) do
                     put(1, { "cloud", "cloud_foot" }, "right", "pie", { cx + d[1] * k, c[2], d[2] * k, 180, 360 })
                 end
@@ -368,73 +376,73 @@ function Scene(look)
                     { 0, y, W0 * 0.25, y - 20, W0 * 0.55, y + 16, W0 * 0.8, y - 14, W0, y + 6 })
             end
         end
-        -- What falls: behind the words it is still. Over the house a part of it moves, in GUSTS parts one
-        -- beside the other, of which a step moves one: what moves costs its box.
-        local function streaks(R, x0, x1, n, l, lean, wide, alpha, stand, y0, y1)
-            if stand == "wide" then lean, wide = lean * s * W0 / w, wide * s * W0 / w end
+        -- What falls: behind the words it is still, over the house it falls, a streak `v` a second.
+        local function streaks(R, x0, x1, n, l, lean, wide, alpha, y0, y1, v)
+            local stand, slant, broad = v and "right" or "wide", lean, wide
+            if not v then slant, broad = lean * s * W0 / w, wide * s * W0 / w end
             for i = 1, n do
                 local X, m = x0 + (x1 - x0) * clamp((i - R(0.1, 0.9)) / n, 0, 1), l * R(0.7, 1)
-                local Y = R(y0, y1 - m)
-                put(alpha, "fall", stand, "poly", { X, Y, X + wide, Y, X + wide - m * lean, Y + m, X - m * lean, Y + m })
+                local function streak(Y)
+                    put(alpha, "fall", stand, "poly", { X, Y, X + broad, Y, X + broad - m * slant, Y + m, X - m * slant, Y + m })
+                end
+                if v then
+                    local fast = v * R(0.85, 1.15)
+                    X = X + lean * (y1 - y0) / 2
+                    moving({ y = R(0, y1 - y0 + m), vx = -lean * fast, vy = fast, sy = y1 - y0 + m }, function() streak(y0 - m) end)
+                else
+                    streak(R(y0, y1 - m))
+                end
             end
         end
-        local function flakes(R, x0, x1, n, big, stand, y0, y1, way)
+        local function flakes(R, x0, x1, n, big, y0, y1, v)
             for i = 1, n do
-                local X, Y, r = R(x0, x1), (R(0, y1 - y0) + way * (2 + i % 3) * 9) % (y1 - y0), (i % 3 + 1) * 1.5 * big
-                put(0.95, p.flake and "flake" or "fall", stand, "circle", { X + math.sin(way * 0.6 + i) * 5, y0 + Y, r })
+                local X, Y, r = R(x0, x1), R(0, y1 - y0), (i % 3 + 1) * 1.5 * big
+                local function flake(y) put(0.95, p.flake and "flake" or "fall", v and "right" or "wide", "circle", { X, y, r }) end
+                if v then
+                    moving({ y = Y, vy = v * (2 + i % 3), sy = y1 - y0 + 2 * r, sway = 6, every = 5 + i % 4, from = i * 0.16 },
+                           function() flake(y0 - r) end)
+                else
+                    flake(y0 + Y)
+                end
             end
         end
         if falls then
             local R, x1, y0 = PEN.dice(3), clear.right and W0 * 0.62 or W0 - 8, 40
-            if falls == "rain" then streaks(R, 8, x1, 26, 26, 0.12, 1.6, 0.75, "wide", y0, 500)
-            elseif falls == "pour" then
-                streaks(R, 30, x1, 30, 130, 0.42, 1.8, 0.24, "wide", y0, 570)
-                if clear.right then streaks(R, WORDS + 40, W0 + 60, 24, 150, 0.42, 2.4, 0.4, "right", 180, 590) end
-            elseif falls == "snow" then flakes(R, 8, x1, 40, 0.8, "wide", y0, 500, 0)
+            if falls == "rain" then streaks(R, 8, x1, 26, 26, 0.12, 1.6, 0.75, y0, 500)
+            elseif falls == "pour" then streaks(R, 30, x1, 30, 130, 0.42, 1.8, 0.24, y0, 570)
+            elseif falls == "snow" then flakes(R, 8, x1, 40, 0.8, y0, 500)
             elseif falls == "sleet" then
-                flakes(R, 8, x1, 10, 1, "wide", y0, 500, 0)
-                streaks(R, 8, x1, 24, 44, 0.24, 1.8, 0.7, "wide", y0, 500)
-            else flakes(R, 8, x1, 26, 0.9, "wide", y0, 540, 0) end
-            local gusts = falls == "pour" and 4 or GUSTS
-            for i = 1, clear.right and gusts or 0 do
-                local wide = (W0 - WORDS) / gusts
-                local xa, xb = WORDS + (i - 1) * wide + (i == 1 and 24 or 4), WORDS + i * wide - 4
-                alive(falling, function()
-                    local way = blown[i] or i
-                    local flies, anew = PEN.dice(i * 97), PEN.dice(i * 97 + way * 131)      -- the same flakes, further; streaks are others
-                    if falls == "rain" then streaks(anew, xa, xb, 8, 28, 0.12, 1.7, 0.8, "right", 210, 560)
-                    elseif falls == "pour" then streaks(anew, xa + 30, xb + 30, 5, 130, 0.42, 3.6, 0.6, "right", i % 2 * 160 + 190, i % 2 * 160 + 420)
-                    elseif falls == "snow" then flakes(flies, xa, xb, 16, 1.15, "right", 150, 560, way)
-                    elseif falls == "sleet" then
-                        flakes(flies, xa, xb, 4, 1.1, "right", 150, 560, way)
-                        streaks(anew, xa, xb, 9, 50, 0.24, 2, 0.75, "right", 150, 560)
-                    else flakes(flies, xa, xb, 12, 1, "right", 180, 580, way * 5) end
-                end)
-            end
+                flakes(R, 8, x1, 10, 1, y0, 500)
+                streaks(R, 8, x1, 24, 44, 0.24, 1.8, 0.7, y0, 500)
+            else flakes(R, 8, x1, 26, 0.9, y0, 540) end
+            R = PEN.dice(97)
+            local xa, xb = WORDS + 24, W0 - 4
+            if not clear.right then
+            elseif falls == "rain" then streaks(R, xa, xb, 20, 28, 0.12, 1.7, 0.8, 0, H0, 700)
+            elseif falls == "pour" then streaks(R, xa + 100, xb + 60, 14, 130, 0.42, 3.2, 0.5, 0, H0, 1100)
+            elseif falls == "snow" then flakes(R, xa, xb, 32, 1.15, 0, H0, 14)
+            elseif falls == "sleet" then
+                flakes(R, xa, xb, 8, 1.1, 0, H0, 28)
+                streaks(R, xa, xb, 16, 50, 0.24, 2, 0.75, 0, H0, 800)
+            else flakes(R, xa, xb, 26, 1, 0, H0, 45) end
         end
         local function bytes() return drawing(p.ground, shapes) end
-        if #frames + #falling + #bolt + #clouds + #stars + #windows == 0 then return bytes() end
+        if #frames + #bolt + #stars + #windows == 0 then return bytes() end
         -- a step, four a second at most: the frames that are due, or on every other one the sky's
         local beat = 0
         return bytes(), function()
             beat = beat + 1
+            if #bolt > 0 and beat % BOLT_STAYS == 0 then
+                self.struck = not self.struck
+                again(bolt[1])
+                return bytes()
+            end
             for _, one in ipairs(frames) do
                 if beat % one.layer.pace == 0 then
                     one.layer.at = one.layer.at + 1
                     again(one)
                     return bytes()
                 end
-            end
-            if #bolt > 0 and beat % BOLT_STAYS == 0 then
-                self.struck = not self.struck
-                again(bolt[1])
-                return bytes()
-            end
-            if #falling > 0 then
-                local i = beat % #falling + 1
-                blown[i] = (blown[i] or i) + 1
-                again(falling[i])
-                return bytes()
             end
             if beat % 2 == 0 then return nil end
             turn = turn + 1
@@ -445,10 +453,6 @@ function Scene(look)
                 local i = faint                 -- it is bright again, then the next is faint
                 if i then last, faint = i, nil else i = (last + 4) % #stars + 1; faint = i end
                 again(stars[i])
-            elseif #clouds > 0 then
-                local i = turn % #clouds + 1
-                went[i] = (went[i] or 0) + STEP_PX * #clouds
-                again(clouds[i])
             else
                 return nil
             end

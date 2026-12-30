@@ -1242,6 +1242,7 @@ class Workstation:
         # Expensive-event counters (2026-07-26). See note_cost.
         self.costs = {}
         self._quiet_frames = 0        # consecutive frames the redraw gate skipped
+        self._quiet_was = 0           # ...as they stood at the last that it did not
         self.heap_owed = False        # a run ended and its heap is not collected yet (`heap_tidy`)
         # The kernel's own draws (§15 of the surface model): the epoch this
         # console last painted under, and how many more frames repaint because
@@ -4049,6 +4050,11 @@ class Workstation:
             return True
         return False
 
+    def still_quiet(self):
+        """The frame under way draws no more than a picture that lives: it ends no quiet, whose work a
+        page that is never still would else wait for."""
+        self._quiet_frames = max(self._quiet_frames, self._quiet_was)
+
     def _ptr_snap(self):
         """`ptr_state()` written into the list `last_ptr` keeps, in place:
         the frame's snapshot makes no tuple. None where there is no
@@ -4465,7 +4471,7 @@ class Workstation:
                         print("Moybyte idle work failed:", _err_text(exc))
             return
         if need and self._quiet_frames:     # (a wallpaper's picture ends no quiet)
-            self._quiet_frames = 0
+            self._quiet_was, self._quiet_frames = self._quiet_frames, 0
         # What only a drawn frame reads, brought up to date before it draws:
         # the bar's screens indicator (`Screens.tick`) and the T-Deck's back
         # hint (`InputPolicy.hints`). Whatever moves either marks the frame,

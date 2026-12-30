@@ -824,12 +824,10 @@ def test_a_refused_cover_is_not_asked_for_again_until_there_is_room(tmp_path):
     asked again once the ledger has room for it (DeviceCanvas.cache_bytes),
     and the cover then lands."""
     import moy_mem
-    import device_canvas
     cart = _mk_cart(tmp_path)
     ws = build_ws(tmp_path)
     covers = ws.covers
     covers.invalidate()
-    device_canvas._SHORT[0] = 0
     base = moy_mem.stats()[9]
     moy_mem.chaos(moy_mem.CHAOS_REFUSE)
     try:

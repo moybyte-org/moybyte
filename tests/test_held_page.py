@@ -178,50 +178,36 @@ def test_the_held_page_is_held_under_its_card_and_a_card_mints_it_again(tmp_path
 
 def test_a_held_layer_with_no_room_is_asked_once_a_modal(tmp_path, monkeypatch):
     """A hold layer the ledger has no headroom for: the modal draws as one
-    with no held page does, and the layer is not asked for again until the
-    modal closes -- each refusal is counted, and the idle frames before a
-    card and every still frame of a dialog ask -- after which the next
-    modal asks once more."""
+    with no held page does, and the ledger, which every still frame of it asks, refuses it
+    once; the next modal has it once there is room."""
     from runtime import moy_mem as mm
     ws, frame, shots, puts = _console(tmp_path, monkeypatch, 1, False, False, force=False)
     cv = ws.sys_canvas
-    asks = []
-    real = cv.new_cache
-
-    def new_cache(w, h, order):
-        if (w, h) == (cv.w, cv.h):
-            asks.append(1)
-            mm.chaos(mm.CHAOS_REFUSE)
-            try:
-                return real(w, h, order)
-            finally:
-                mm.chaos(mm.CHAOS_OFF)
-        return real(w, h, order)
-    monkeypatch.setattr(cv, "new_cache", new_cache)
     ws.launcher_layer._lib_unsupported = True     # the home's own mint: not a hold's
     open_cart(ws, "Stripes")
     frame(3)
+    mm.chaos(mm.CHAOS_REFUSE)
     ws.pause.show()
     frame(2)
-    opened = len(asks)
-    assert opened == 2, asks           # the card's first frame: the frame kept, the page washed
+    refused = mm.stats()[9]
     frame(4)
     ws.mark_dirty()
     frame(4)
     for _ in range(10):
         frame.drv.frame(1 / 30)        # idle frames: the card's mint asks on them
-    assert len(asks) == opened, asks
+    assert mm.stats()[9] == refused
     # the paused run's frame, which nothing draws again, is kept all the same:
     # a required layer while the card is up
     assert ws.held_pages[2] is not None and ws.held_pages[2].live
     assert ws.held_pages[0] is None and puts[0] == 0
     ws.pause.close()
     frame(3)
-    ws.pause.show()                     # the next modal asks once more
+    mm.chaos(mm.CHAOS_OFF)
+    ws.pause.show()                     # the next modal has room
     frame(4)
     for _ in range(10):
         frame.drv.frame(1 / 30)
-    assert len(asks) == opened + 1, asks
+    assert ws.held_pages[0] is not None and ws.held_pages[0].live
     ws.pause.close()
     frame(2)
 

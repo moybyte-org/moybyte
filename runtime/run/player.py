@@ -246,7 +246,7 @@ import app_perms as _perms
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbound_hint, RUNTIME_NAMES, _compiled,
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, _NoRoom, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
-                        _cart_missing, _module_left, _import_retyped, _out_of_memory, _lua_err_text,
+                        _cart_missing, _module_left, _import_retyped, _out_of_memory, _memory_said, _lua_err_text,
                         _lua_cart_where,
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
@@ -1577,6 +1577,10 @@ class Player(PlayerDiag):
         if isinstance(exc, _moy_play.Stuck):
             _tree.unwound()
         self.crash_seq = _os_log.crashed(self.pid, exc, text)
+        if _out_of_memory(exc if exc is not None else text):
+            said = _memory_said()       # (whose memory it was is gone with the run)
+            _os_log.failed(self.pid, said)
+            print("Moybyte", said)
 
     def _refuse(self, msg):
         """Refuse a run before any of the cart's code has run: the ordinary

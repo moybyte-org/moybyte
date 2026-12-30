@@ -92,38 +92,36 @@ def test_the_words_read_on_a_closed_sky(at, run, sky, dark):
 def _shapes(data):
     n, i = 0, 8
     while i < len(data):
+        n += data[i] != 9                           # (a move is none)
         i += 6 + 5 * data[i + 4] + 2 * data[i + 5]
-        n += 1
     return n
 
 
 @pytest.mark.parametrize("sky", CLOSED)
 def test_what_falls_moves_over_the_house_alone(at, run, sky):
-    """A step moves one part of it, right of the words, or a ring in a puddle, under them; the
-    lightning goes over to its other place."""
+    """It moves by itself, right of the words; the lightning goes over to its other place in a step."""
     w, h = 800, 545
     at(w, h, 14, sky, False, True)                      # (S is the theme's)
     get = lambda src: run.exec('__R = (%s):gsub(".", function(c) return ("%%02x"):format(c:byte()) end)' % src, "ask")
     assert get("(function() local d; d, GO = S:at(%d, %d, 14, '%s', false); return d end)()" % (w, h, sky)) is None
     first = was = bytes.fromhex(run.get_global("__R"))
     assert _shapes(first) <= 246
-    if sky == "fog":
-        assert run.exec("__R = tostring(GO)", "ask") is None and run.get_global("__R") == "nil"
+    moved = [b for t in range(0, 9000, 33) for b in g.drawing_drift(first, w, h, t, t + 33, 24)]
+    assert bool(moved) == (sky not in ("fog", "lightning"))
+    assert all(b[0] >= w - 420 * h // 600 for b in moved), min(moved)
+    if "lightning" not in sky:
+        assert run.exec("__R = tostring(GO)", "ask") is None and (run.get_global("__R") == "nil") == ("pouring" != sky)
         return
-    moved = 0
-    for _ in range(94 if "lightning" in sky else 24):
+    went = 0
+    for _ in range(94):
         assert get("GO() or ''") is None
         now = bytes.fromhex(run.get_global("__R"))
-        if not now:
-            continue
-        assert len(now) == len(was)
-        box = g.drawing_moved(was, now, w, h)
-        was = now
-        if box:
-            moved += 1
-            assert box[0] >= w - 340 * h // 600 or box[1] >= h * 9 // 10, box
-            assert box[2] - box[0] <= 260, box
-    assert moved == 1 if sky == "lightning" else moved > 5
+        if now:
+            assert len(now) == len(was)
+            box = g.drawing_moved(was, now, w, h)
+            assert box[0] >= w - 340 * h // 600 or box[1] >= h * 9 // 10, box          # (a puddle's rings)
+            was, went = now, went + (box[1] < h // 2)
+    assert went == 1
 
 
 def test_every_sky_is_another_picture(at):

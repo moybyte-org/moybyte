@@ -87,21 +87,15 @@ def test_a_cache_that_goes_while_the_desk_paints_costs_the_desk_one_frame(desk):
     assert ws.wm._backdrop_valid and _swipe(ws, drv) == 0
 
 
-def test_a_desk_without_the_memory_takes_its_picture_when_there_is_some(desk, monkeypatch):
+def test_a_desk_without_the_memory_takes_its_picture_when_there_is_some(desk):
     ws, drv = desk
     n = 2 * ws.wm.root_canvas.w * ws.wm.root_canvas.h
-    fits, asked = mm.cache_fits, []
-
-    def short(b):
-        asked.append(b)
-        return b < n and fits(b)
     mm.chaos(mm.CHAOS_REFUSE)
-    monkeypatch.setattr(mm, "cache_fits", short)
+    assert not mm.cache(n, mm.BACKDROP).live
     _live(ws)
     refused = mm.stats()[9]
     assert _swipe(ws, drv) == 8, "the desk paints live"
-    assert n in asked and mm.stats()[9] == refused, "asked, and no take refused"
+    assert mm.stats()[9] == refused, "one refusal is remembered"
     mm.chaos(mm.CHAOS_OFF)
-    monkeypatch.setattr(mm, "cache_fits", fits)
     _swipe(ws, drv)
     assert ws.wm._backdrop_valid and _swipe(ws, drv) == 0

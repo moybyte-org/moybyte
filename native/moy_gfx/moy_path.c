@@ -646,7 +646,6 @@ static _Thread_local char s_me;
 static const char *s_kept_by;
 
 #pragma weak moy_mem_cache
-#pragma weak moy_mem_cache_fits
 
 static void kept_none(void) {
     if (s_kept_px[0] != NULL) {
@@ -662,7 +661,7 @@ static void kept_dropped(void *ctx) {
 }
 
 static int kept_block(int i) {
-    if (s_kept_px[i] == NULL && moy_mem_cache != NULL && moy_mem_cache_fits(KEPT_BLOCK)) {
+    if (s_kept_px[i] == NULL && moy_mem_cache != NULL) {
         s_kept_px[i] = moy_mem_cache(MOY_MEM_LETTERS, KEPT_BLOCK, MOY_KMEM_PSRAM, kept_dropped, &s_kept_px[i]);
         if (i == 0) {
             kept_none();

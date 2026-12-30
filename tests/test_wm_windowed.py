@@ -4988,15 +4988,7 @@ def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path
     relayout dropped the cache cost every later frame its desk, 85 ms)."""
     ws, drv, ring = _scrim_desk(tmp_path, windows=True)
     wm = ws.wm
-    rc = ws.sys_canvas
-    real = rc.new_cache
-    asks = []
-
-    def short(w, h, order):
-        if (w, h) == (rc.w, rc.h):
-            return _refused(real, w, h, order, asks)
-        return real(w, h, order)
-    rc.new_cache = short
+    mm.chaos(mm.CHAOS_REFUSE)
     try:
         wm.drop_backdrop()
         wm._backdrop_valid = False
@@ -5004,10 +4996,14 @@ def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path
         ring.settle(drv)
         ws.mark_dirty()
         ring.settle(drv)
-        assert len(asks) == 1                      # once, not every frame
+        refused = mm.stats()[9]                    # (one for each smaller size)
+        for _ in range(4):
+            ws.mark_dirty()
+            ring.settle(drv)
+        assert mm.stats()[9] == refused            # the ledger remembers it: refused once, not every frame
         assert not wm._backdrop_valid and not wm._backdrop_unsupported
     finally:
-        del rc.new_cache
+        mm.chaos(mm.CHAOS_OFF)
     wm.close_window_kind("handbook")                   # what is free moved
     ring.settle(drv)
     assert wm._backdrop_valid
@@ -5376,20 +5372,23 @@ def test_an_idle_snapshot_mint_with_no_room_is_asked_once(tmp_path):
     wm = ws.wm
     wm._release_layer(wm._pop_wash[0])
     wm._pop_wash[0] = None
-    room = ws.sys_canvas.new_cache
-    asks = _no_room_over(ws, ws.layout.cw * ws.layout.ch * 2)
-    for _ in range(12):
-        drv.frame(1 / 30)
-    assert len(asks) == 1, asks
-    for room_back in (False, True):
-        if room_back:
-            ws.sys_canvas.new_cache = room
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        for _ in range(12):
+            drv.frame(1 / 30)
+        refused = mm.stats()[9]
         wm._release_layer(ws.sys_canvas.new_layer(8, 8))
         for _ in range(12):
             _quiesce(ws)
             drv.frame(1 / 30)
-        assert len(asks) == 1, asks
-        assert (wm._pop_wash[0] is not None) is room_back
+        assert mm.stats()[9] == refused and wm._pop_wash[0] is None
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    wm._release_layer(ws.sys_canvas.new_layer(8, 8))
+    for _ in range(12):
+        _quiesce(ws)
+        drv.frame(1 / 30)
+    assert wm._pop_wash[0] is not None
 
 
 def test_a_desk_tile_the_keys_moved_to_opens(tmp_path):

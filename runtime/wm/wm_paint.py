@@ -92,15 +92,11 @@ class WindowPaint:
         """The full-screen off-screen cache buffer, a ledger cache
         (moy_mem.BACKDROP, held through a drag or a resize: `hold_caches`),
         made lazily and again once dropped or when the root canvas's size
-        changed under it: None where the ledger has no headroom for it, which
-        is asked first, so a desk that paints live asks each time and is
-        refused, and counted, never."""
+        changed under it: None where the ledger has no headroom for it."""
         sc = self.root_canvas
         cache = self._backdrop
         if cache is None or not cache.live or cache.w != sc.w or cache.h != sc.h:
             self.drop_backdrop()
-            if not _mem.cache_fits(2 * sc.w * sc.h):
-                return None
             cache = sc.new_cache(sc.w, sc.h, _mem.BACKDROP)
             self._backdrop = cache if cache.live else None
             self._backdrop_valid = False

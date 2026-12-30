@@ -1104,9 +1104,23 @@ local function same(a, b)
   return true
 end
 
+-- the drawings that show move on, LIVES ms apart at the least: not under a finger or a slide or till
+-- the finger has been up SOON ms, nor where the screen is dark
+local LIVES, TICK, LIVE = 30, 16, { at = 0, rest = 0 }
+local function live(ahead)              -- `ahead`: how long till the frame that would draw them
+  local now, _, _, _, held = clock(), touch()
+  if held or X:slides() ~= 0 then LIVE.rest = now end
+  local went = now - LIVE.at
+  if went + ahead < LIVES or now - LIVE.rest < SOON then return end
+  LIVE.at = now
+  if moybyte and moybyte.lit and moybyte.lit() == 0 then return end
+  if X:pics_alive(math.min(100, went // 1)) then X:moved() end
+end
+
 -- a tick: the page landed on whose tree was built a while before is built again once the finger has been
 -- up SOON ms, and takes the new one where what it is built from moved meanwhile
 I.BACK.tick = function(p)
+  if LOWERED == p then live(0) end
   local l = LANDED
   if not l then return end
   if l.p ~= p or LOWERED ~= p then LANDED = nil return end
@@ -1221,6 +1235,7 @@ I.BACK.frame = function(p)
   if root then workspace(root) end
   FRAMED = root
   focused()
+  live(TICK)                        -- the next is due at once where this one took its time
 end
 
 -- the page's next frame shows what its last did not, a picture still to come among it

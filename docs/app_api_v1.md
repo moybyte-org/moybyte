@@ -848,6 +848,10 @@ says a store file was written. A put or a drop runs in a handler (S06).
 A drawing (level 29) is a file of shapes, `"MSHP"` then the records
 `native/moy_gfx/moy_backdrop.h` lays out, smooth at any size and dithered
 where the glass has fewer colours.
+Its `move` records carry the shapes after them along, drift, fall or sway, and
+in a Lua app they go on by themselves while the drawing shows, 30 times a
+second at most, drawn in their places alone: not under a finger or while pages
+slide, nor on a dark screen.
 A picture put over one the page shows stands until the new one is decoded, one a
 frame; a page on which nothing else moved then draws that picture's place alone,
 and of a drawing the box where the two differ.
