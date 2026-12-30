@@ -1,6 +1,6 @@
 """The bar hidden over a front page (docs/shell_ux_v1.md section 5): an app whose manifest says
-`"start_page": true` has the whole glass while it is in front at full screen, on its first page and the
-pages beside it. A page over those has the bar, which holds its title and its way back. On a desk
+`"start_page": true` has the whole glass while it is in front at full screen, in each of its
+places (`ui.go`). A page over those has the bar, which holds its title and its way back. On a desk
 the full-screen window it opened (`_Win.lent`: Paint from Moy Home) goes the same way: the app that
 lent it the glass is what the person left the bar off for.
 

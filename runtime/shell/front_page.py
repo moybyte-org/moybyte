@@ -83,6 +83,7 @@ class FrontPage:
         self.state = _IDLE      # nonzero: `frame` runs
         self.held = False       # something waits for the person on the home (`Notices.restore_left`)
         self.starting = False   # its window opens now: full screen, whatever it was left at
+        self._deep_in = False   # its first page is still to show (`_to_first`)
         self._left = 0
         self._at = 0
         self._cid = None
@@ -158,6 +159,8 @@ class FrontPage:
         self._count()
 
     def frame(self):
+        if self._deep_in:
+            self._to_first()
         if self.state == _WATCHED:
             self._watch()
         elif self._stays():
@@ -224,8 +227,9 @@ class FrontPage:
             ws.prefs.write_now()
         elif mine and _ticks_diff(_ticks_ms(), self._at) < ws.autorun.WINDOW_MS:
             return
-        self.state = _IDLE
-        ws.autorun.start_front(None)
+        if not self._deep_in:
+            self.state = _IDLE
+            ws.autorun.start_front(None)
 
     # -- the way back --------------------------------------------------------------
 
@@ -278,7 +282,7 @@ class FrontPage:
     def _look(self):
         self._wake = None
         back = self.back_secs()
-        if self.state == _DUE or self.shows() or not self.ws.who.front_page:
+        if self.state == _DUE or not self.ws.who.front_page or self.shows() and not self._deep():
             self._count()
             return
         left = (back if self._over_home() or self._front() else max(back, OVER_APP)) - _idle_secs()
@@ -297,12 +301,39 @@ class FrontPage:
         ws = self.ws
         drive = ws.usb_drive
         cart = self.app()
-        return (cart is None or ws.notices.asks(cart) or self.held or ws.confirm.open or ws.input_policy.typing() or not ws.procs.keeps()
+        run = self._run()
+        return (cart is None or run is not None and run.page_stays or ws.notices.asks(cart) or self.held or ws.confirm.open or ws.input_policy.typing() or not ws.procs.keeps()
                 or ws.wm.top_is("update") or drive is not None and drive.on)
+
+    def _run(self):
+        """The front page's run, in front or put aside, or None."""
+        ws = self.ws
+        if (ws.cart or {}).get("id") == self.picked():
+            return ws.run
+        for p in ws.procs.list:
+            if (p.run.project.cart if p.run.project else {}).get("id") == self.picked():
+                return p.run
+        return None
+
+    def _deep(self):
+        """Whether another page of it than its first shows."""
+        return self.ws.run.player.face.has_page()
+
+    def _to_first(self):
+        """Its first page again: Back, as a person takes it, a page a frame, unless somebody is there."""
+        if _idle_secs() < 1:
+            self._deep_in = False
+        elif self.shows():
+            self._deep_in = self._deep() and not self.ws.run.page_stays and self.ws.run.player.face.back()
 
     def _return(self):
         ws = self.ws
-        if not self.shows() and not self._holds():
+        if self._holds():
+            return
+        self._deep_in = True
+        if self.shows():
+            self.state = _WATCHED
+        else:
             cart = self._opens()
             if cart is not None:
                 if not ws.procs.front_runs(cart):

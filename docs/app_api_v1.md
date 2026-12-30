@@ -428,6 +428,17 @@ one. A page that names none, and every page on a console that shows no two,
 changes at once, and the actions are the same (`native/moy_ui/moy_ui_api.h`, THE PAGES' SLIDE; the consoles'
 word is board.toml `[canvas] page_slide`).
 
+**Places.** `ui.go(page)` (level 34) shows a page as the app's place: the only
+page open. Going from place to place never piles pages up; Back from one leads
+to the app's first page, and from there out. `ui.push` opens a page over the
+place, `ui.close(page)` closes one wherever it lies and answers whether it was
+open, and `ui.pages()` tells what is open, the place first.
+
+**Left alone.** A console whose start page the app is brings it back to its
+first page once nobody touched it for as long as Settings' "Back after" says.
+`ui.page(title, stay="timing")` (level 34) holds that while the condition does:
+a page somebody is in the middle of, a timer that runs. `stay=True` always does.
+
 **A page without the bar.** `ui.page(title, bar=False)` (Lua's `{ bar = false }`,
 level 29) takes the console's bar off an app that has the whole glass while the
 page is the top one: no title, no buttons, and the bar's rows in the colour of
@@ -439,7 +450,7 @@ own way is not in sight.
 
 **A front page.** An app a console can stand showing, a home panel or a clock,
 says so in its manifest: `"moybyte": {"start_page": true}` (level 34). At full screen
-its first page and the pages beside it then have the whole glass
+each of its places then has the whole glass
 (`content_rect()` is the canvas), and the console's bar comes over them with a
 swipe down from the top edge (`docs/shell_ux_v1.md` §5). A page pushed over them
 is laid out under the bar. The person can keep the bar in Settings, so a page

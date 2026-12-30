@@ -19,7 +19,7 @@ local LABELS, KEYMAP, DERIVES, WORKS, stack, R = I.LABELS, I.KEYMAP, I.DERIVES, 
 local PAGES, PAGE_ORDER = I.PAGES, I.PAGE_ORDER
 local fail, q, trace, frozen, fire, fire_fn = I.fail, I.q, I.trace, I.frozen, I.fire, I.fire_fn
 local fire_placed, event = I.fire_placed, I.event
-local build_page, stale, touched, T = I.build_page, I.stale, I.touched, I.T
+local build_page, stale, at_place, touched, T = I.build_page, I.stale, I.at_place, I.touched, I.T
 local RUN = I.RUN
 local KEYS_ON, live = I.KEYS_ON, I.live
 local PICS, BACK_PICS = I.PICS, I.BACK_PICS
@@ -30,7 +30,7 @@ local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 local OPTIONAL = 0x80
 local EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 1, 2, 3, 4, 5
 local LEFT, OWES = 0x100000, 0x200000    -- UIT_RUN_LEFT, UIT_RUN_OWES: a game's page left by B; another pass due
-local F_BAND, F_TRACE, F_PAGES, F_BACK, F_PEEK = 4, 16, 256, 65536, 524288
+local F_BAND, F_TRACE, F_PAGES, F_BACK, F_PEEK, F_PLACE = 4, 16, 256, 65536, 524288, 1048576
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
 local VERB_ROLES = { ["role:rename"] = 1024, ["role:new"] = 2048, ["role:duplicate"] = 4096,
@@ -1031,9 +1031,11 @@ end
 -- the next, so what a peek built is what the slide lands on. Any other way to a page builds it anew.
 local ASIDE = {}                -- a place of the store's -> the page set aside there: { p, its front's tables }
 local PLACES = 2                -- (UIT_ASIDES)
-local AGE = 60000               -- a page beside is built anew for a peek once its tree is this old (ms)
-local SOON = 700                -- a page landed on with a tree older than this is built again to compare, this long after
-local LANDED = nil              -- the page landed on, until that
+-- a frame's flags for how deep the page on top lies
+local function deep()
+  local top = stack[#stack]
+  return math.min(255, #stack) * F_PAGES | (top and top.place and F_PLACE or 0)
+end
 
 local function clock() return type(time) == "function" and time() or 0 end
 
@@ -1055,7 +1057,6 @@ end
 -- none of the pages set aside holds (their places stay the store's, for the next)
 local function forget()
   for _, rec in pairs(ASIDE) do rec.p = nil end
-  LANDED = nil
 end
 
 -- where the page of `def` is set aside, true; else where the next page goes: a place that holds
@@ -1082,13 +1083,13 @@ local function lowered(p, step, keep)
   end
   if LOWERED == p then return true end
   local k, there = place_of(p.def)
-  if there and stale(ASIDE[k].p) then ASIDE[k].p, there = nil, false end
+  if there and stale(ASIDE[k].p, p) then ASIDE[k].p, there = nil, false end
   if there and (ASIDE[k].p == p or not p.root) and exchange(k) then
-    p.root, p.built, LOWERED = LOWERED.root, LOWERED.built, p
+    local was = LOWERED
+    p.root, p.vers, p.w, p.h, p.step, LOWERED = was.root, was.vers, was.w, was.h, was.step, p
   else
     if not p.root then
       build_page(p)
-      p.built = clock()
       if step then return false end
     end
     if keep and LOWERED and LOWERED.def.beside then exchange(k) end
@@ -1099,20 +1100,9 @@ local function lowered(p, step, keep)
   return true
 end
 
--- whether two builds made the same tree (a function, a canvas's draw or a pointer's, is its own build's)
-local function same(a, b)
-  if a == b then return true end
-  if type(a) ~= "table" or type(b) ~= "table" then return false end
-  for k, v in pairs(a) do
-    if k ~= "up" and k ~= "at" and not same(v, b[k]) then return false end
-  end
-  for k in pairs(b) do if a[k] == nil then return false end end
-  return true
-end
-
 -- the drawings that show move on, LIVES ms apart at the least: not under a finger or a slide or till
 -- the finger has been up SOON ms, nor where the screen is dark
-local LIVES, TICK, LIVE = 30, 16, { at = 0, rest = 0 }
+local LIVES, TICK, SOON, LIVE = 30, 16, 700, { at = 0, rest = 0 }
 local function live(ahead)              -- `ahead`: how long till the frame that would draw them
   local now, _, _, _, held = clock(), touch()
   if held or X:slides() ~= 0 then LIVE.rest = now end
@@ -1123,27 +1113,8 @@ local function live(ahead)              -- `ahead`: how long till the frame that
   if X:pics_alive(math.min(100, went // 1)) then X:moved() end
 end
 
--- a tick: the page landed on whose tree was built a while before is built again once the finger has been
--- up SOON ms, and takes the new one where what it is built from moved meanwhile
-I.BACK.tick = function(p)
-  if LOWERED == p then live(0) end
-  local l = LANDED
-  if not l then return end
-  if l.p ~= p or LOWERED ~= p then LANDED = nil return end
-  local _, _, _, held = touch()
-  if held or X:slides() ~= 0 then l.at = clock() return end
-  if clock() - l.at < SOON then return end
-  LANDED = nil
-  local new = { def = p.def }
-  build_page(new)
-  p.built = clock()
-  if same(p.root, new.root) then return end
-  p.root = new.root
-  p.refocus = R.focused
-  lower(p)
-  if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
-  X:moved()
-end
+-- a tick: the drawings of the page that shows
+I.BACK.tick = function(p) if LOWERED == p then live(0) end end
 
 -- a handler's ui.focus, before the frame it moves focus in
 local function asked()
@@ -1189,16 +1160,16 @@ local function peek(p, s)
   if not PAGES[name] then return false end
   if not PEEKED or PEEKED.def.name ~= name then
     local k, there = place_of(PAGES[name])
-    if there and clock() - ASIDE[k].p.built >= AGE then ASIDE[k].p, there = nil, false end
     PEEKED = there and ASIDE[k].p or { def = PAGES[name] }
   end
+  PEEKED.beside = p.beside or at_place(p)         -- (its room is that of the page it is beside)
   local first = LOWERED ~= PEEKED
   if first then p.refocus = R.focused end
   lowered(PEEKED, false, true)
   for _ = 1, first and 0 or 4 do    -- several owed pictures, in a frame that builds no page
     if X:pics_owed() then X:pics_step() end
   end
-  framed(X:frame(F_BAND | F_PEEK | math.min(255, #stack) * F_PAGES))
+  framed(X:frame(F_BAND | F_PEEK | deep()))
   return true
 end
 
@@ -1218,13 +1189,12 @@ I.BACK.frame = function(p)
   end
   if s == SLIDES_IN and lowered(p, true, true) then
     X:landed()                      -- its tree stood ready: it draws in this frame
-    if clock() - p.built > SOON then LANDED = { p = p, at = clock() } end
     s = 0
   end
   if s ~= 0 then                    -- the page's picture is under way: its keys are the app's still
     letters()
     if X:backed() and not back_grown() then back() end
-    return framed(X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES))
+    return framed(X:frame(F_BAND | F_TRACE | F_BACK | deep()))
   end
   lowered(p, false, SLID == p)
   local took = pane_keys() or canvas_keys()
@@ -1237,7 +1207,7 @@ I.BACK.frame = function(p)
   local root = #PANE_ROOTS > 0 and panes_shown() or nil
   if root then panes_point(root) end
   if X:pics_owed() then X:pics_step() end    -- one owed picture a frame, before it paints
-  framed(X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES))
+  framed(X:frame(F_BAND | F_TRACE | F_BACK | deep()))
   if root then workspace(root) end
   FRAMED = root
   focused()

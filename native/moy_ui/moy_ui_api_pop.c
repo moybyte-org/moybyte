@@ -1229,7 +1229,7 @@ const char *moy_ui_api_page_title(const moy_ui_ctx_t *c) {
 void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on, int over) {
     if (!moy_ui_api_peek(c)) {
         c->barless = !on;
-        c->page_over = over != 0;
+        c->page_over = (uint8_t)over;
     }
 }
 

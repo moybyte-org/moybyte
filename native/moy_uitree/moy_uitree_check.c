@@ -1380,7 +1380,7 @@ const char *uit_check_run(int running, int op, int flags, const char *name, char
             snprintf(what, sizeof what, "s.%s read inside a build", name);
             return say4(out, n, "B01", what, "a build names state; it does not read it", "a read",
                         "\"{NAME}\" in a text, \"NAME\" in a condition or for a two-way control; a switch "
-                        "or rows by kind where the structure depends on it");
+                        "or rows by kind where the structure depends on it; the page's reads= where the build does");
         }
         if (running == UIT_RUN_DRAW && (flags & UIT_RF_UNLISTED)) {
             snprintf(what, sizeof what, "a canvas draw reads s.%s, which its reads= does not list", name);

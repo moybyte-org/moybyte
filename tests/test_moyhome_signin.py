@@ -56,8 +56,8 @@ class Signing(Hand):
     def __init__(self, tmp_path):
         super().__init__(tmp_path, setup=True)
         self.app = app_perms.app_id(next(c for c in self.ws.carts.all if c["title"] == "Moy Home"))
-        signin.vouch(self.app, {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-                                for f in CART.iterdir()})
+        signin.vouch(self.app, {f.relative_to(CART).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
+                                for f in CART.rglob("*") if f.is_file()})
         self.host = self.ws.webhost = wh.WebHost(str(_store(tmp_path / "w")), port=free_port())
         self.host.start(ip="127.0.0.1")
         self.says = lambda: self.value("setup_now()")

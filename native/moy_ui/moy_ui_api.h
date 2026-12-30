@@ -954,7 +954,7 @@ typedef struct {
     uint8_t column;                     // the next page's rows stand in a column (moy_ui_api_page_column)
     int16_t wide_x, wide_w;             // what the open page shows across: more than `page`'s where it does
     uint8_t barless;                    // the page drawn last stands without the host's bar (moy_ui_api_page_bar)
-    uint8_t page_over;                  // ...and it lies over another of its app's (moy_ui_api_page_over)
+    uint8_t page_over;                  // ...and MOY_UI_PAGE_* of it (moy_ui_api_page_over)
     char page_title[MOY_UI_API_TIP];    // the top page's title this frame ("" none)
     char title_was[MOY_UI_API_TIP];     // ...the frame before's, likewise
     // What moy_ui_api_calm answers by: whether the frame begun last took input that acts, whether
@@ -1902,7 +1902,9 @@ void moy_ui_api_rule(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 // none: what the host's bar and a desk window's title name the page by.
 const char *moy_ui_api_page_title(const moy_ui_ctx_t *c);
 // Whether the host's bar stands over the page, 1 until its front says other (ui.page's `bar`):
-// off, the host paints the bar's rows in the page's ground.
+// off, the host paints the bar's rows in the page's ground. `over`: whether it lies over another of
+// its app's, and whether it is not to be left for the app's first page (its `stay`).
+enum { MOY_UI_PAGE_OVER = 1, MOY_UI_PAGE_STAYS = 2 };
 void moy_ui_api_page_bar(moy_ui_ctx_t *c, int on, int over);
 int moy_ui_api_page_barless(const moy_ui_ctx_t *c);
 int moy_ui_api_page_over(const moy_ui_ctx_t *c);

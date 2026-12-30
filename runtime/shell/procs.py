@@ -169,6 +169,7 @@ class Run:
         # Whether that page lies over another of the app's, and whether the app has the
         # whole glass, the bar hidden (hidden_bar.py).
         self.page_over = False
+        self.page_stays = False     # its page is not to be left for the first (`ui.page`'s stay=)
         self.whole = False
         self.fat_cart = None        # #66 live-set diet: the one rehydrated cart
         # Its Python cart's verbs, bound at its first launch and pointed at

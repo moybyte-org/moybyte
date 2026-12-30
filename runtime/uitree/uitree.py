@@ -1568,7 +1568,7 @@ class Node:
 _C = {"shown": "cond"}
 SCHEMA = {
     "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
-             "rect": "ints", "beside": "lit", "bar": "lit", "reads": "lit"},
+             "rect": "ints", "beside": "lit", "bar": "lit", "reads": "lit", "stay": "cond"},
     "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit",
                   image="image"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
@@ -1851,7 +1851,7 @@ def room():
                       fix="a build that asked runs again when its room is another")
     b = _NOW.app
     page = b.root.l
-    b.first = len(b.pages) == 1 or page.get("bar") is False or page.get("beside") is not None
+    b.first = len(b.pages) == 1 + b.place or page.get("bar") is False
     b.room = b.room_now()
     return b.room
 
@@ -2593,6 +2593,8 @@ def push(build, row=None):
     if not callable(build):
         raise UIError("P01", "ui.push(%r) names no page" % (build,),
                       fix="push the page function: ui.push(about), where about opens `with ui.page(\"About\"):`")
+    if not isinstance(row, Row) and row is None and build in a.pages[1:]:       # open once
+        _shut(a, a.pages.index(build, 1))
     a.pages.append(build)
     if getattr(a, "page_rows", None) is None:
         a.page_rows = {}
@@ -2607,6 +2609,57 @@ def push(build, row=None):
     a.root = None
 
 
+def _shut(a, i):
+    """Page `i` of the stack out of it, from under those over it."""
+    del a.pages[i], a.openers[i - 1]
+    rows = a.page_rows
+    a.page_rows = {k if k <= i else k - 1: v for k, v in rows.items() if k != i + 1}
+    a.place = a.place and i > 1
+
+
+def go(build):
+    """From a handler: page function `build` is the app's place, the only page
+    open. Back from it leads to the app's first page, and from there out."""
+    a = _command("go")
+    if not callable(build):
+        raise UIError("P01", "ui.go(%r) names no page" % (build,), fix="the page function: ui.go(house)")
+    here = a.pages[1:] if a.place else a.pages
+    if len(here) == 1 and here[0] is build:
+        return
+    root = a.pages[0]
+    a.pages[1:] = [] if build is root else [build]
+    a.place = build is not root
+    a.openers, a.page_rows, a.want_focus = [None] * (len(a.pages) - 1), {}, None
+    a.arg_due, a.shown_due, a.root = None, True, None
+    _trace("page", "go", "page %r" % getattr(build, "__name__", "page"))
+
+
+def close(build):
+    """From a handler: page `build` closes wherever it lies, and True, or
+    False where it is not open."""
+    a = _command("close")
+    if build not in a.pages:
+        return False
+    i = len(a.pages) - 1 - a.pages[::-1].index(build)
+    if i == 0 or i == 1 and a.place:
+        raise UIError("P05", "ui.close(%s) on the place shown" % getattr(build, "__name__", "page"),
+                      fix="ui.go shows another place")
+    if i == len(a.pages) - 1:
+        pop()
+    else:
+        _shut(a, i)
+    return True
+
+
+def pages():
+    """The page functions open now: the place, then each page over it."""
+    e = _gate(OP_ASK, "pages")
+    if e is not None:
+        raise e
+    a = _NOW.app
+    return tuple(a.pages[1:] if a.place else a.pages)
+
+
 def pop():
     """From a handler: the page on top closes, and focus returns to the node
     that pushed it. On the first page of a page its host shows (a Settings
@@ -2614,6 +2667,7 @@ def pop():
     a = _command("pop")
     if len(a.pages) > 1:
         a.pages.pop()
+        a.place = a.place and len(a.pages) > 1
         a.root = None
         a.shown_due = True
         a.arg_due = "back"
@@ -2732,6 +2786,7 @@ class Builder:
 
     reads = {}                  # the states the page is built from, each at its version then
     room = None                 # what ui.room() answered that build
+    place = False               # the second of `pages` is a place ui.go showed, the first under it
     first = True                # that page has the glass where the console's bar goes for its app's first
 
     def room_now(self):
@@ -3080,7 +3135,7 @@ NODE_CALLS = ("page", "group", "label", "info", "link", "button", "item", "card"
               "popover", "menu", "split", "grid", "panel", "canvas", "foot", "scroll", "rule", "note",
               "bubble", "month", "toast", "cells", "stepper", "hints", "items", "text_view", "switch", "tabs", "panes", "pane", "text_editor", "slot", "row", "tools", "lent", "status")
 DECL_CALLS = ("action", "hook", "labels", "work", "derive", "app")
-COMMAND_CALLS = ("push", "pop", "focus", "after", "post")
+COMMAND_CALLS = ("push", "go", "close", "pop", "focus", "after", "post")
 for _n in NODE_CALLS:
     globals()[_n] = _collecting(globals()[_n], True)
 for _n in DECL_CALLS + COMMAND_CALLS:

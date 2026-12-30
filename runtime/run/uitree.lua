@@ -950,7 +950,7 @@ function T.page(name, build, o)
   rule("page", at, name, build, o)
   if PAGES[name] then rule("twice", at, name, "page", "page", PAGES[name].at) end
   PAGES[name] = { name = name, fn = build, title = o.title or "", status = o.status, arg = o.arg, shown = o.shown, at = at,
-                  world = o.world, back = o.back, rect = o.rect, beside = o.beside, bar = o.bar, reads = o.reads }
+                  world = o.world, back = o.back, rect = o.rect, beside = o.beside, bar = o.bar, reads = o.reads, stay = o.stay }
   PAGE_ORDER[#PAGE_ORDER + 1] = name
 end
 
@@ -1917,7 +1917,6 @@ T.text = retired("ui.text", "ui.label(TEXT, { face = ..., size = \"fit\" })")
 local function not_here(what, instead)
   return function() fail("N01", nil, what .. " is not in the UI tree API", instead, what, instead) end
 end
-T.pages = not_here("ui.pages", "ui.page(NAME, BUILD, { title = ... }) per page; the first registered opens")
 T.run = not_here("ui.run", "the first page ui.page registers opens")
 T.list = not_here("ui.list", "ui.rows(MODEL, { current = ..., check = true }, function() ui.link(...) end)")
 T.on = not_here("ui.on", "the handler is the third argument of ui.action or the second of ui.hook")
@@ -1953,16 +1952,20 @@ end
 local ROOMS = __ui_rooms
 __ui_rooms = nil
 
+local BUILT = nil               -- the page under build
+
+-- whether page `p` is the one shown with none of the app's under it: its first, or the place ui.go showed,
+-- which the stack holds over the first
+local function at_place(p) return p == stack[1] or p == stack[2] and p.place == true end
+
 -- the room of page `p`: that of the app's first page, or of one over it, which has the console's bar
 local function room_of(p)
   if not ROOMS then return SYS.w or W or 320, SYS.h or H or 240, 1 end
   local w, h, w1, h1, cs, fs = ROOMS()
   local step = cs % fs == 0 and cs // fs or cs / fs
-  if p.def.bar == false or p == stack[1] or p.def.beside then return w, h, step end
+  if p.def.bar == false or p.beside or at_place(p) then return w, h, step end
   return w1, h1, step
 end
-
-local BUILT = nil               -- the page under build
 
 function T.room()
   if not BUILT then
@@ -1974,10 +1977,11 @@ function T.room()
   return w, h, step
 end
 
--- whether what page `p` was built from moved since: its room, where it asked, or a state of its reads=
-local function stale(p)
+-- whether what page `p` was built from moved since, for `of` to show: its room, where it asked, or a
+-- state of its reads=
+local function stale(p, of)
   if p.w then
-    local w, h, step = room_of(p)
+    local w, h, step = room_of(of or p)
     if p.w ~= w or p.h ~= h or p.step ~= step then return true end
   end
   for _, k in ipairs(p.def.reads or {}) do
@@ -1989,7 +1993,7 @@ end
 local function build_page(p)
   local root = setmetatable({ kind = "page", a = { p.def.title },
                               o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect,
-                                    bar = p.def.bar,
+                                    bar = p.def.bar, stay = p.def.stay,
                                     beside = p.def.beside and table.concat({ p.def.name, p.def.beside[1] or "",
                                                                              p.def.beside[2] or "" }, "\n") },
                               kids = {}, at = p.def.at }, NodeMT)
@@ -2038,6 +2042,27 @@ end
 local function fire_fn(fn, label, from) queue[#queue + 1] = { fn = fn, label = label, from = from } end
 
 
+-- the page on top noted: the node that has the focus is where it is back once it shows again
+local function leave()
+  local name = R.focused
+  if name == "" then name = nil end
+  local top = stack[#stack]
+  if top then top.refocus, top.refocus_name = R.focused, name end
+  return name
+end
+
+-- `rec` on top now
+local function show_page(rec)
+  rec.fresh = 1
+  if rec.def.shown then fire(rec.def.shown, "the page shown") end      -- run before the frame that draws it
+  GEN = GEN + 1
+end
+
+-- where in the stack page `p` is open, if it is
+local function open_at(p)
+  for i = #stack, 1, -1 do if stack[i].def == p then return i end end
+end
+
 function T.push(name, row)
   local at = where()
   gate(OP_COMMAND, "push", at)
@@ -2058,13 +2083,11 @@ function T.push(name, row)
     fail("P04", at, "the page " .. q(name) .. " takes no argument", "ui.push(\"" .. name .. "\")", describe(row),
          "arg = \"A_ROW_OF\" on ui.page")
   end
-  local top = stack[#stack]
-  local name = R.focused
-  if name == "" then name = nil end
-  if top then top.refocus, top.refocus_name = R.focused, name end
-  stack[#stack + 1] = { def = p, fresh = 1, arg = row }   -- the row its arg= holds while it shows
-  if p.shown then fire(p.shown, "the page shown") end      -- run before the frame that draws it
-  GEN = GEN + 1
+  local name = leave()
+  local held = not p.arg and open_at(p)                   -- open once, but for one a row each
+  if held and held > 1 then table.remove(stack, held) end
+  stack[#stack + 1] = { def = p, arg = row }              -- the row its arg= holds while it shows
+  show_page(stack[#stack])
   trace("page", "push", "page " .. #stack .. (name and ", opened from " .. q(name) or ""))
 end
 function T.pop()
@@ -2077,20 +2100,60 @@ function T.pop()
     local under = stack[#stack - 1]
     trace("page", "back", "page " .. (#stack - 1) .. (under.refocus_name and ", focus back to " .. q(under.refocus_name) or ""))
     stack[#stack] = nil
-    under.fresh = 1
     R.focused = under.refocus or ""                   -- where focus goes: a page pushed now comes back to it
     local arg = under.def.arg                         -- the page under shows the row it was pushed with,
     if arg and under.arg ~= nil and model_of(DECL[arg].model).index[under.arg] then   -- while it stands
       setv(arg, under.arg, "back", at)
     end
-    if under.def.shown then fire(under.def.shown, "the page shown") end
-    GEN = GEN + 1
+    show_page(under)
   elseif GAME_CLOCK then
     stack[1] = nil                                    -- a game's last page: the game goes on
     GEN = GEN + 1
   else
     fail("P05", where(), "ui.pop() on the app's first page", "a page ui.push opened", "the first page")
   end
+end
+
+-- the page a place of the app's: the only one open, but that Back from it leads to the app's first
+function T.go(name)
+  local at = where()
+  gate(OP_COMMAND, "go", at)
+  if GAME_CLOCK then fail("N09", at, "ui.go in a game", "an app's page", "a game's", "ui.push opens a page over the game") end
+  local p = page_def(name, at)
+  if p.arg then
+    fail("P04", at, "the page " .. q(name) .. " takes a row of " .. q(DECL[p.arg].model), "a page with no arg=", "ui.go", "ui.push")
+  end
+  local first = stack[1].def == p
+  if #stack == 1 and first then return end
+  local held = stack[2] and stack[2].place and stack[2].def == p and stack[2]
+  if held and #stack == 2 then return end
+  leave()
+  for i = #stack, 2, -1 do stack[i] = nil end
+  if first then held = stack[1] else stack[2] = held or { def = p, place = true } end
+  R.focused = held and held.refocus or ""
+  show_page(stack[#stack])
+  trace("page", "go", "page " .. q(name))
+end
+
+function T.close(name)
+  local at = where()
+  gate(OP_COMMAND, "close", at)
+  local i = open_at(page_def(name, at))
+  if not i then return false end
+  if i == 1 or stack[i].place then
+    fail("P05", at, "ui.close(" .. q(name) .. ") on the place shown", "a page ui.push opened", "the place", "ui.go shows another")
+  end
+  if i == #stack then T.pop() else table.remove(stack, i) end
+  return true
+end
+
+function T.pages()
+  gate(OP_ASK, "pages", where())
+  local out = {}
+  for i, p in ipairs(stack) do
+    if i > 1 or not (stack[2] and stack[2].place) then out[#out + 1] = p.def.name end
+  end
+  return out
 end
 
 local function key_arg(a, key, at, what)
@@ -2443,7 +2506,7 @@ T._in = {
   KEYMAP = KEYMAP, KEYS_ON = KEYS_ON, live = live, SYS = SYS, STOPS = STOPS, DERIVES = DERIVES, WORKS = WORKS, PAGES = PAGES, PAGE_ORDER = PAGE_ORDER, stack = stack, R = R,
   BACK = BACK, ModelMT = ModelMT, PICS = PICS, BACK_PICS = BACK_PICS,
   fail = fail, q = q, show = show, trace = trace,
-  frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, stale = stale, page_title = page_title,
+  frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, stale = stale, at_place = at_place, page_title = page_title,
   model_of = model_of, touched = touched, bump = function() GEN = GEN + 1 end,
   RUN = RUN, SKIN = SKIN, seal = seal, start = start, run_queue = run_queue, timers = timers,
   game = function(clock) OWNER, GAME_CLOCK = 32, clock end, game_clock = function() return GAME_CLOCK end,

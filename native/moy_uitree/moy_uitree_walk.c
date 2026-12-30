@@ -9166,8 +9166,9 @@ static UIT_OWN_FRAME void page_swipes(uit_t *e, moy_ui_ctx_t *c, int flags)
         bar &= strcmp(uit_str(e, e->props[p].name), "bar") || strcmp(uit_str(e, e->props[p].src), "False");
     uint32_t by[3];
     beside_of(e, by);
-    // (a page that stands beside others is none over them, however deep the store holds it)
-    moy_ui_api_page_bar(c, bar, (flags >> 8 & 0xff) > 1 && !by[0]);
+    int over = (flags >> 8 & 0xff) > 1 && !(flags & UIT_F_PLACE);
+    int stay = e->nnodes && uit_cond_of(e, 0, "stay") > 0;
+    moy_ui_api_page_bar(c, bar, (over ? MOY_UI_PAGE_OVER : 0) | (stay ? MOY_UI_PAGE_STAYS : 0));
     moy_ui_api_pan_pages(c, by[0], by[1], by[2]);
 }
 

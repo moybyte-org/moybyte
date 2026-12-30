@@ -258,10 +258,13 @@ def test_the_pages_are_built_again_for_a_larger_window(tmp_path):
         ask = [y for y in range(h * 3 // 4, h) if im.getpixel((100, y))[0] > 160 > 120 > im.getpixel((100, y))[1]]
         assert len(ask) >= 35
         a.tap(w - 32, 34)                               # the gear
-        a.tap(w // 2, 70)                              # Arrange Home; put back in a window, it is let go
+        a.tap(w // 2, 70)                              # Arrange Home; put back in a window, it goes on there
         a.frames(20)
         assert _title() == "Arrange"
         turned()
+        assert _title() == "Arrange" and a.ws.run.player.cart_error is None
+        assert a.ws.run.player.face.back()
+        a.frames(20)
         assert a.where()[:2] == ("home", 0)
     finally:
         a.ws.spine.exit()

@@ -19,8 +19,6 @@ local HOUSE = { "doors", "lights", "speakers", "music", "picks", "days", "warns"
 local have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, bells = {} }
 local names, off = {}, {}           -- a thing's name by its id; the things not to show
 local src
-IDLE = 180000                       -- ms without a touch or a key, back to Home: BACK's
-AWAY = 600000                       -- and at least as long over another app, whose person may only think
 
 ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
@@ -58,7 +56,6 @@ local STATE = {
     guards = ui.model { key = "id", id = "", name = "", word = "", icon = "" },
     guard = "", guard_is = "", guard_acts = ui.model { key = "id", id = "", word = "" },
     ask_first = "", ask_is = "", code = "", yes_on = false,
-    back_in = "",                   -- after how long it comes back by itself
     -- the setup
     address = "http://", token = "", trouble = "", fresh = false,
     offer = ui.enum("sign", "signed", "typed", "typing", { init = "sign" }),   -- what Setup has a key for
@@ -69,6 +66,7 @@ local STATE = {
     housed = false, house_is = "", house_new = false,       -- the console is a device in the home, and how that stands
     rang = "",                      -- what rang
     news = "",                      -- how much the home has that Setup was never asked about
+    made = 0,                       -- moves where the pages are to be built of something else (`remake`)
     -- arranging
     at = ui.opt(""), undone = false, adding = "", few = false,
     -- the console's apps and games
@@ -390,27 +388,32 @@ GAP = 8
 PAD, KEY, ROW = 8, 40, 36             -- a card's margin, a finger's key and row
 NAV, EDGE, KEYS = 40, 8, 0                   -- the bar with its air, the page's own margin, and round keys on no card
 
--- A wall's screen has room round its parts, a small one none to give.
-local function airy(w, h)
-    LARGE = not ui.sys.desk and math.min(w, h) >= 700
-    local much = math.min(w, h) // FS >= 340
-    GAP, PAD = much and 12 or 8, much and 16 or 8
-    local two = ui.sys.desk and FS == 1     -- a finger's size there is twice, the text is not
-    BAR, KEY, ROW, STRIP = two and 56 or 40, two and 72 or 40, two and 70 or 36, two and 72 or 40
-    OPEN = much and 10 or 8           -- so that its words stand over the plates' edge
-    EDGE, GAP, PAD = much and (LOOK.edge or 20) or GAP, much and LOOK.gap or GAP, much and (LOOK.pad or 6) or PAD
-    KEYS = much and LOOK.keys or 0
-    NAV = BAR + (much and 10 or 0)
-    STEP, UPRIGHT = two and 2 or 1, h > w
-    WORDY = (h > w and w or w // 2) // FS >= 290    -- what House's lists have across
-    EDGE, GAP, PAD, OPEN, KEYS, LEAN = EDGE * STEP, GAP * STEP, PAD * STEP, OPEN * STEP, KEYS * STEP, 8 * STEP
-end
-
+FS = 1                              -- the glass's pixels a pixel at 1x, the text size
 -- All spacing here is in pixels at 1x. The toolkit's is on a desk two pixels a step, whatever the
 -- text size.
 STEP = 1
 WORDY = false                       -- a list has room for more than its figures
 LARGE = false                       -- a ten-inch panel's glass, read from standing
+local W, H = 320, 240               -- the room of the place built last, in pixels at 1x
+-- The room of the page under build (`place`: one of the three). A wall's screen has room round its
+-- parts, a small one none to give.
+local function room(place)
+    local w, h = ui.room()
+    FS = select(3, content_rect()) // w
+    local desk, much = DESK, math.min(w, h) >= 340
+    LARGE = not desk and math.min(w, h) >= 350
+    GAP, PAD = much and 12 or 8, much and 16 or 8
+    BAR, KEY, ROW, STRIP = desk and 56 or 40, desk and 72 or 40, desk and 70 or 36, desk and 72 or 40
+    OPEN = much and 10 or 8           -- so that its words stand over the plates' edge
+    EDGE, GAP, PAD = much and (LOOK.edge or 20) or GAP, much and LOOK.gap or GAP, much and (LOOK.pad or 6) or PAD
+    KEYS = much and LOOK.keys or 0
+    NAV = BAR + (much and 10 or 0)
+    STEP, UPRIGHT = desk and 2 or 1, h > w
+    WORDY = (h > w and w or w // 2) >= 290    -- what House's lists have across
+    EDGE, GAP, PAD, OPEN, KEYS, LEAN = EDGE * STEP, GAP * STEP, PAD * STEP, OPEN * STEP, KEYS * STEP, 8 * STEP
+    if place then W, H = w, h end
+    return w, h
+end
 for _, kind in ipairs({ "split", "grid", "group", "row", "panes" }) do
     local made = ui[kind]
     ui[kind] = function(...)
@@ -424,33 +427,6 @@ for _, kind in ipairs({ "split", "grid", "group", "row", "panes" }) do
     end
 end
 
-FS = 1                              -- what a pixel at 1x is on the glass: the text size
-local ui_layout = _layout
--- The surface as last told (`now`), the rooms the place [0] and the page over it [1] were built in, and
--- the beats what shows has had another. A page over a place has the console's bar where the place
--- hides it, and is built before the bar is there: in the room such a page had the last time (`less`).
-local fit = { beats = 0, less = {} }
-do
-    local rect = content_rect
-    function content_rect() if fit.as then return table.unpack(fit.as) end return rect() end
-    function fit.room() local _, _, w, h = content_rect() return w .. "x" .. h end
-    function fit.learn() fit.less[fit[1]] = { rect() } end
-end
-function _layout(w, h, fs)
-    local now = w .. "x" .. h .. "x" .. (fs or 1)
-    if fit.now and fit.now ~= now then ui.post("sized") end
-    fit.now = now
-    FS = fs or 1
-    airy(w, h)
-    ui_layout(w, h, fs)
-end
-
--- The room a place's parts have, in pixels at 1x, `taken` kept for the rest.
-local function room_of(taken)
-    local _, _, w, h = content_rect()
-    return w // FS - 2 * GAP, h // FS - taken - 3 * GAP
-end
-
 -- The least a part's cell is, in pixels at 1x.
 local function least_of(id)
     local part = PARTS[id]
@@ -460,10 +436,7 @@ local function least_of(id)
     return least[1] + 2 * round, (key and KEY * 4 // 5 or least[2]) + 2 * (part.open and LEAN or round)
 end
 
-local function way()
-    local _, _, w, h = content_rect()
-    return h > w and "up" or "side"
-end
+local function way() return H > W and "up" or "side" end
 
 -- Home's tree in w x h: what this home has something for, and as many parts, in reading order, as
 -- have room; what is over, House shows.
@@ -485,10 +458,7 @@ local function home_tree(w, h)
     return tree, over
 end
 
-local function home_room()
-    local _, _, w, h = content_rect()
-    return w // FS - 2 * EDGE, h // FS - NAV - EDGE
-end
+local function home_room() return W - 2 * EDGE, H - NAV - EDGE end
 
 local function house_parts()
     local out, seen = {}, {}
@@ -507,12 +477,12 @@ local function calling()
     for _, id in ipairs(have.guards) do if calls(id, "guard") then out[#out + 1] = id end end
     return out
 end
-local function watch(place)
+local function watch()
     if not src then return end
-    local ids, seen = calling(), {}         -- these on every place
+    local ids, seen = calling(), {}
     for _, id in ipairs(ids) do seen[id] = true end
-    for _, p in ipairs(place == "house" and house_parts() or tree_ids(home_tree(home_room()))) do
-        for _, id in ipairs(PARTS[p].needs(have)) do
+    for _, part in pairs(PARTS) do
+        for _, id in ipairs(part.needs(have)) do
             if not seen[id] then
                 seen[id] = true
                 ids[#ids + 1] = id
@@ -548,8 +518,7 @@ end
 -- lists scroll as one page, each shown to its last row: under it, or on a wide
 -- screen beside it. Where they would take the lists' room, those that a list's
 -- row can say (`row`) are a last list there.
-local function house(taken)
-    local w, h = room_of(taken)
+local function house(w, h)
     local stay, lists = {}, {}
     for _, id in ipairs(house_parts()) do
         local to = PARTS[id].list and lists or stay
@@ -644,7 +613,7 @@ local function bar(here)
                 ui.label("", { face = "caption", caps = true })
             end)
         end) end
-        local w = select(3, content_rect()) // FS
+        local w = W
         ui.switch("bar_is", { dots = dots, timer = function()
             local function pill()
                 ui.group("", { size = "large", pad = 0 }, function()
@@ -676,21 +645,17 @@ local function strip()
     end)
 end
 
--- A place: its body, told what the page keeps for the rest, and its bar, under the strip while there is one.
+-- A place's page: its body in the room under the bar, and under the strip while there is one.
 local function framed(here, body)
-    local function place(sizes, taken)
-        ui.split({ dir = "col", sizes = { NAV, "1*" }, gap = 0, pad = 0 }, function()    -- the bar where Home has it
-            bar(here)
-            ui.split({ dir = "col", sizes = sizes, gap = GAP, pad = GAP }, function()
-                if #sizes > 1 then strip() end
-                body(taken)
-            end)
+    local w, h = room(true)
+    local strips = s.over == "yes"
+    ui.split({ dir = "col", sizes = { NAV, "1*" }, gap = 0, pad = 0 }, function()    -- the bar where Home has it
+        bar(here)
+        ui.split({ dir = "col", sizes = strips and { STRIP, "1*" } or { "1*" }, gap = GAP, pad = GAP }, function()
+            if strips then strip() end
+            body(w - 2 * GAP, h - BAR - (strips and STRIP + GAP or 0) - 3 * GAP)
         end)
-    end
-    ui.switch("over", {
-        no = function() place({ "1*" }, BAR) end,
-        yes = function() place({ STRIP, "1*" }, BAR + STRIP + GAP) end,
-    })
+    end)
 end
 
 -- Whether all that stands in `node` stands on the page itself, on no card.
@@ -747,7 +712,6 @@ end
 -- Home's rows in two: `head`, all that stands on the page itself, and `rest`, the cards under it;
 -- how high the head is, the page whole where nothing is under it.
 local function home_plan()
-    local _, _, pw, ph = content_rect()
     local tree = home_tree(home_room())
     if not tree or tree[1] ~= "col" then tree = { "col", { 1 }, tree or "clock" } end
     local _, rh = home_room()
@@ -757,17 +721,16 @@ local function home_plan()
         to[#to + 1], to[2][#to[2] + 1] = tree[i + 2], v
         if to == head then up = up + v + GAP end
     end
-    return pw // FS, ph // FS, head, rest, #rest == 2 and ph // FS or NAV + up
+    return W, H, head, rest, #rest == 2 and H or NAV + up
 end
 
 -- Home: the bar and what stands on the page itself on the theme's scene, the rest under it.
-local function home_body(taken)
-    local _, _, pw, ph = content_rect()
+local function home_page()
+    room(true)
+    local taken = s.over == "yes"       -- the strip's room
     local w, h, head, rest, tall = home_plan()
     local rw = home_room()
-    if head_w ~= pw or head_h ~= tall * FS then
-        head_w, head_h = pw, tall * FS      -- the beat draws it
-    end
+    head_w, head_h = W * FS, tall * FS      -- the beat draws it
     if scene and #head > 2 and not taken then
         said_was = nil
         function stood()
@@ -808,173 +771,63 @@ local function home_body(taken)
         stand(#rest > 3 and rest or rest[3], rw, h - tall - 2 * EDGE, GAP, EDGE)
     end)
 end
-local function home_page()
-    ui.switch("over", { no = function() home_body(false) end, yes = function() home_body(true) end })
-end
 
 -- -- going round ----------------------------------------------------------------
 
-local here = "start"
-local restyled = false              -- the pages under this one are in another theme
-local alone = false                 -- nothing is open over the page under them all
-local over = 0                      -- 1 while a page is open over the place
-local open_page = nil               -- which, where it is built by the room it has
-local opened = {}                   -- the pages that came over a place
-do
-    local page = ui.page
-    function ui.page(name, build, o)
-        if o and o.shown == "page_shown" then       -- come to, or come back to from one over it
-            o.shown = "over_" .. name
-            ui.hook(o.shown, function()
-                open_page = opened[name] and name or nil
-                fit.over()
-                if name == "warning" or name == "bell" then ui.post(name .. "_stands") end
-            end)
-        end
-        return page(name, function(...)
-            local place = name == "home" or name == "house" or name == "apps"
-            fit.as = not place and name ~= "night" and fit.less[fit.room()] or nil
-            if place then fit[0] = fit.room() else fit[1] = name == open_page and fit.room() or nil end
-            build(...)
-            fit.as = nil
-        end, o)
-    end
-end
 local tree = nil                    -- Home's, while it is arranged
+local homed = false                 -- this home was set up
+
+-- The pages are made of something else: their arrangement, their things, their margins.
+local function remake() s.made = s.made + 1 end
+-- The place, and the page on top of it, if one is open.
+local function at()
+    local open = ui.pages()
+    return open[1], #open > 1 and open[#open] or nil
+end
+local function on(page) return select(2, at()) == page end
 
 -- The place shown, whether a page is open over it, and what asking has come to.
-function where_now() return ("%s %d %s"):format(here, over, s.said) end
+function where_now()
+    local place, over = at()
+    return ("%s %d %s"):format(place, over and 1 or 0, s.said)
+end
 
 local calm = 0                      -- the beats Home has shown with nobody touching it
-local homing = { quiet = 0, idle = 0 }        -- the ms nobody touched the console, and the seconds it says so
-local function touched()
-    calm, homing.quiet = 0, 0
-end
-
--- A page over the place shown, and back from it.
-local function open(page)
-    over, open_page, s.roam, fit.fresh, opened[page] = 1, page, false, true, true
-    ui.push(page)
-end
-local function shut() ui.pop() end
+local function touched() calm = 0 end
 
 local function go(page)
-    if here == page then return end
-    if here ~= "start" then ui.pop() end
-    here, s.roam = page, true
-    ui.push(page)
-    if page == "home" or page == "house" then watch(page) end
-    if page == "apps" then show_shelf() end
+    ui.go(page)
     touched()
 end
-
--- The page shown, built again for the surface it stands on now: the window made larger, the glass
--- turned, or a page over a place, which has the console's bar where the place hides it. What was
--- being arranged is kept, and Home shows it.
-function fit.ok()
-    local is, r = fit.room(), fit.less[fit.room()]
-    return fit[over] == nil or fit[over] == is or over == 1 and r ~= nil and fit[1] == r[3] .. "x" .. r[4]     -- (the bar comes)
-end
-local function fit_again()
-    local fresh = fit.fresh
-    if fresh and over == 1 and open_page ~= "ask" then fit.learn() end      -- (its keyboard takes room as well)
-    fit.beats, fit.fresh, fit[over] = 0, false, fit.room()
-    if here == "start" then return end
-    if over == 0 then
-        local place = here
-        ui.pop()
-        here = "start"
-        return go(place)
-    end
-    if tree and not fresh then return shut() end
-    local page = open_page
-    if page then
-        ui.pop()
-        ui.push(page)
-    end
-end
-
--- The page is built for the size it has once that stands still, or on a beat while it doesn't; one that
--- has just come over a place, at once: that is the bar.
-ui.hook("sized", function()
-    if fit.fresh and over == 1 and not fit.ok() then return fit_again() end
-    ui.after(60, "sized_still")
-end)
-ui.hook("sized_still", function()
-    if not fit.ok() then fit_again() end
-    fit.look = (fit.look or 0) - 1          -- the first frames of a page over a place: the bar comes, then a keyboard
-    if over == 1 and fit.look > 0 then ui.after(1, "sized_still") else fit.fresh = false end
-end)
-
+local function shut() ui.pop() end
 local function beside(d)
+    local place = at()
     for i, p in ipairs(ROAD) do
-        if p == here and ROAD[i + d] then return go(ROAD[i + d]) end
+        if p == place and ROAD[i + d] then return go(ROAD[i + d]) end
     end
 end
 
--- a place on top, and a page over one: pushed, or come back to, by the console's Back too
-ui.hook("place_shown", function()
-    alone, over, s.roam = false, 0, true
-    if tree or restyled then ui.after(1, "arranged_out") elseif not fit.ok() then ui.post("sized") end
+-- A page came to the top, by a key of ours or by the console's Back.
+ui.hook("shown", function()
+    local place, over = at()
+    s.roam = not over
     touched()
-end)
-function fit.over(page)
-    alone, over, s.roam, open_page = false, 1, false, page or open_page
-    if fit.fresh then
-        fit.look = 10
-        ui.after(1, "sized_still")
+    if over == "guard_ask" then
+        if not doors.now() then return ui.close("guard_ask") end
+        return ui.focus("guard_no")
     end
-    touched()
-end
--- The page under them all, which nobody sees: Back from Apps or House comes to it on the way
--- home, and from Home or the first setup on the way out.
-ui.hook("start_shown", function()
-    alone = true
-    ui.after(1, "way_out")
-end)
-ui.hook("way_out", function()
-    if not alone then return end
-    if here == "start" or here == "home" then return quit() end
-    here = "start"
-    go("home")
-end)
-ui.page("start", function() ui.label("") end, { title = "Moy Home", shown = "start_shown" })
--- Home again after a while from a place and from a page over one, but not from what somebody is in the
--- middle of: a recipe, a timer that rings, a warning, the night clock, arranging, the setup, words
--- half typed or a question on its way. A question of doors.lua ends by itself.
-do
-    local LEAVES = { room = true, more = true, guard = true, rung = function() return s.timing end,
-                     ask = function() return s.said == "told" or s.said == "ask" and s.question == "" end }
-    function homing.tick(ms)
-        local _, _, _, held = touch()
-        local idle = moybyte.idle and moybyte.idle() or 0       -- (whole seconds)
-        local moved = held or idle < homing.idle                      -- a finger, a key or a pad
-        homing.quiet, homing.idle = moved and 0 or homing.quiet + ms, idle
-        if not IDLE or homing.quiet < IDLE or here == "start" then return end
-        if over == 1 then
-            local leaves = LEAVES[open_page]
-            if not leaves or leaves ~= true and not leaves() then return end
-            asks_for = nil
-            shut()
-            over = 0
-        elseif here == "home" then
-            return
-        end
-        homing.quiet = 0
-        go("home")
+    if over then return end
+    if not homed then return quit() end         -- Back from the first setup
+    if place == "apps" then show_shelf() end
+    if tree then
+        tree = nil
+        remake()
     end
-    local BACK = { 60, 180, 600, 0 }                            -- seconds; 0 never
-    function homing.is(secs)
-        IDLE = secs > 0 and secs * 1000 or nil
-        s.back_in = secs == 0 and "Never" or secs == 60 and "1 minute" or secs // 60 .. " minutes"
-    end
-    ui.action("back_after", "Back to Home after", function()
-        local at = prefs.get("back") or BACK[2]
-        local n = BACK[1]
-        for i, secs in ipairs(BACK) do if secs == at then n = BACK[i % #BACK + 1] end end
-        prefs.set("back", n)
-        homing.is(n)
-    end)
+end)
+-- A page over a place, told its room; `stay` is when Home isn't to come back over it by itself.
+local function sheet(name, build, o)
+    o.shown, o.reads = "shown", { "made" }
+    ui.page(name, function() build(room()) end, o)
 end
 ui.action("right", "The place to the right", function() beside(1) end,
           { keys = { "role:swipe_left" }, hint = "", when = "roam", off = "hide" })
@@ -985,6 +838,8 @@ ui.action("to_home", "Home", function() go("home") end)
 ui.action("to_house", "House", function() go("house") end)
 ui.action("to_music", "Music", function() go("house") end)
 ui.action("open_app", "Open", function(id) open_app(id) end, { takes = "arg" })
+
+ui.page("home", home_page, { title = "Home", shown = "shown", beside = { "apps", "house" }, reads = { "made", "over" } })
 
 -- -- lights ---------------------------------------------------------------------
 
@@ -998,7 +853,7 @@ for i = 1, ROOMS do                     -- (a row's action takes no argument of 
         local room = have.rooms[i]
         s.the_room = room.name
         for _, id in ipairs(room.lamps) do show_lamp(id) end
-        open("room")
+        ui.push("room")
     end)
 end
 ui.action("room_shut", "Close", function() shut() end)
@@ -1047,10 +902,9 @@ local function unheard(ids)                 -- the home did not do it
 end
 
 -- A room: how bright it is, its lamps one by one, and their white.
-ui.page("room", function()
+sheet("room", function(w, h)
     local room = have.rooms[the_room]
     if not room then return ui.label("") end
-    local _, _, w, h = content_rect()
     local whites = false
     for _, id in ipairs(room.lamps) do whites = whites or lights.at[id] and lights.at[id].lo end
     local side = w > h
@@ -1144,7 +998,7 @@ ui.page("room", function()
         head()
         rest()
     end)
-end, { title = "{the_room}", shown = "page_shown" })
+end, { title = "{the_room}" })
 
 -- -- music ----------------------------------------------------------------------
 
@@ -1252,7 +1106,7 @@ local function answered(text)
     shut()
     recipe_sizes()
     show_step(1)
-    open("recipe")
+    ui.push("recipe")
 end
 
 -- The words of a wait `gone` seconds long, one of its dots standing up in turn.
@@ -1275,7 +1129,7 @@ end
 
 ui.action("ask", "Ask helper", function()
     s.question, s.asked, s.answer, s.said = "", "", "", "ask"
-    open("ask")
+    ui.push("ask")
     -- the keyboard at once where the examples have room over it
     if select(4, content_rect()) // FS >= 340 * STEP then ui.focus("question") end
 end, { icon = "spark" })
@@ -1328,9 +1182,8 @@ local function told(body)
     end
 end
 
-ui.page("ask", function()
-    local _, _, w, h = content_rect()
-    local across, tall = w // FS >= 640, h // FS >= 300 and 56 or 40
+sheet("ask", function(w, h)
+    local across, tall = w >= 640, h >= 300 and 56 or 40
     local try = src and src:examples() or { "" }
     local n = #try
     local function tries(cols, rows)
@@ -1340,7 +1193,7 @@ ui.page("ask", function()
     end
     ui.switch("said", {
         ask = function()
-            if not across and h // FS < KEY + 20 + BAR + n * (tall + GAP) + 2 * GAP then
+            if not across and h < KEY + 20 + BAR + n * (tall + GAP) + 2 * GAP then
                 return asked_page({ "1*" }, function() ui.group("", { size = "large", pad = 0, gap = GAP }, function()
                     for i, q in ipairs(try) do ui.button("ask_try", { arg = i, label = q }) end
                 end) end, true)
@@ -1348,7 +1201,7 @@ ui.page("ask", function()
             asked_page({ across and tall or (tall + GAP) * n - GAP, "1*" }, function()
                 tries(across and n or 1, across and 1 or n)
                 ui.group("", function() ui.label("") end)
-            end, h // FS < 340 * STEP)
+            end, h < 340 * STEP)
         end,
         wait = told(function()
             ui.label("{waiting}", { face = "display", scale = 2 * FS, align = "center", tone = "value" })
@@ -1357,8 +1210,8 @@ ui.page("ask", function()
             ui.label("{answer}", { face = "display", scale = "{step_size}", wrap = "word", lines = 8, align = "center" })
         end),
     })
-end, { title = "Ask", shown = "page_shown" })
-ui.page("recipe", function()
+end, { title = "Ask", stay = "said=wait || question" })
+sheet("recipe", function(w, h)
     local function heading(shown)       -- a title is small on a desk, whose words are seldom read from afar
         return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", caps = true, shown = shown }
     end
@@ -1379,17 +1232,14 @@ ui.page("recipe", function()
     ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
         ui.switch("step_at", each)
         keys(4, function()
-            local plain = select(3, content_rect()) // FS < 400 and "" or nil       -- the words alone where it is narrow
+            local plain = w < 400 and "" or nil       -- the words alone where it is narrow
             ui.button("recipe_done")
             ui.button("timer_key", { label = "{timer_does}", icon = plain or "timer", kind = "tonal" })
             ui.button("step_prev", { icon = plain })
             ui.button("step_next", { icon = plain, kind = "primary" })
         end)
     end)
-end, { title = "{dish}", shown = "recipe_shown" })
-
--- It is come back to from the timer over it, too.
-ui.hook("recipe_shown", function() fit.over("recipe") end)
+end, { title = "{dish}", stay = true })
 
 -- -- a timer --------------------------------------------------------------------
 
@@ -1428,9 +1278,9 @@ local how = "row"                                   -- what the part chosen in t
 
 -- The page's keys: a row of six where it is wide, else a row at its head and one at its foot.
 local CUT = 12                                      -- between two cells: a divider a finger takes
+local arrange_w, arrange_h = 320, 240                -- its page's
 local function arrange_room()
-    local _, _, w, h = content_rect()
-    w, h = w // FS, h // FS
+    local w, h = arrange_w, arrange_h
     CUT = math.min(12 * STEP, GAP)
     local two = h > w or w < 440
     return w - 2 * CUT, h - (two and 2 or 1) * (BAR + CUT) - 2 * CUT, two
@@ -1450,8 +1300,7 @@ local function arrange_again()
     TREES[way()] = tree
     s.undone = #back > 0
     for i = 1, CUTS do s["cut" .. i] = nil end      -- the page starts at the tree's sizes
-    ui.pop()
-    ui.push("arrange")
+    remake()
 end
 local function now_is(t)
     back[#back + 1] = tree
@@ -1489,17 +1338,10 @@ end
 
 ui.action("arrange", "Arrange", function()
     tree, back, s.undone = home_tree(home_room()), {}, false
-    ui.pop()
-    open("arrange")
+    ui.close("more")
+    ui.push("arrange")
 end, { icon = "layout" })
 ui.action("arranged", "Done", function() shut() end, { icon = "check" })
-ui.hook("arranged_out", function()     -- Done, or the console's Back: Home as it is now
-    if over == 1 or not (tree or restyled) then return end
-    tree, restyled = nil, false
-    if here ~= "start" then ui.pop() end
-    here = "start"
-    go("home")
-end)
 ui.action("arrange_undo", "Undo", function()
     tree = table.remove(back)
     arrange_again()
@@ -1547,8 +1389,10 @@ ui.action("add", "Add", function(row)
     if #tree_ids(tree) < MOST or how == "swap" then now_is(with(at_cell(), row.id)) end
 end, { takes = "row" })
 
-ui.page("arrange", function()
-    local w, h, two = arrange_room()
+sheet("arrange", function(w, h)
+    arrange_w, arrange_h = w, h
+    local two
+    w, h, two = arrange_room()
     cells, cuts = {}, {}
     local npane, ncut = 0, 0
     -- its keys take room Home has: all the parts are there all the same, each a little smaller
@@ -1616,7 +1460,7 @@ ui.page("arrange", function()
         end)
         ui.label("The parts that need more room are left out.", { tone = "dim", wrap = "word", lines = 2, shown = "few" })
     end)
-end, { title = "Arrange", shown = "page_shown" })
+end, { title = "Arrange", stay = true })
 
 -- -- the theme ------------------------------------------------------------------
 
@@ -1631,17 +1475,12 @@ local function dress()
     scene, scene_is = Scene(LOOK), ""
     have.look, have.scene, have.up = LOOK, scene ~= nil, scene and scene.up
     if not scene then s.scene, scene_step = nil, nil end
-    local _, _, w, h = content_rect()
-    airy(w, h)
     local shape = { tostring(have.scene), tostring(have.up) }
     for _, k in ipairs({ "here", "chip", "loud", "edge", "gap", "pad", "keys" }) do shape[#shape + 1] = tostring(LOOK[k]) end
     for id, v in pairs(LOOK.shares or {}) do shape[#shape + 1] = id .. v end
     table.sort(shape)
     shape = table.concat(shape, " ")
-    if shape_was and shape ~= shape_was then
-        restyled = over == 1        -- the place under it, once this one is shut
-        fit_again()
-    end
+    if shape_was and shape ~= shape_was then remake() end
     shape_was = shape
 end
 ui.hook("moving_is", function() prefs.set("still", not s.moving) show_scene() end)
@@ -1649,6 +1488,7 @@ ui.hook("moving_is", function() prefs.set("still", not s.moving) show_scene() en
 -- -- the first setup ------------------------------------------------------------
 
 local function begin(list)
+    homed = true
     have = { rooms = {}, lamps = {}, players = {}, warns = {}, guards = {}, bells = {}, known = {}, said = s, look = LOOK, scene = scene ~= nil, up = scene and scene.up, talks = type(prefs.get("talker")) == "string" }
     local shown = {}
     for _, it in ipairs(list) do                    -- as they were kept, by whichever version
@@ -1709,7 +1549,7 @@ local function connect()
     signed = let_in() ~= OUT
     src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard, news = function() ui.post("told") end,
                           talker = type(talker) == "string" and talker or nil, held = true })
-    watch(here)
+    watch()
     -- its line waits for the service to have closed its own (watch.lua)
     local call = {}
     for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
@@ -1847,7 +1687,6 @@ local function admin_said()
             if not user or not prefs.get("unasked") then return end
             if not is_admin(user) then return prefs.set("unasked", false) end
             turned_away()
-            open_page = nil
             go("home")
             ui.push("setup")
         end)
@@ -1858,7 +1697,7 @@ local function admin_said()
     elseif admin == "tell" then
         admin = "asked"
         prefs.set("admin_told", true)
-        open("admin")
+        ui.push("admin")
     end
 end
 
@@ -2042,10 +1881,7 @@ ui.action("found_done", "Make my home", function()
     begin(FOUND)
     connect()
     s.link = "start"
-    ui.pop()                        -- what was found, and the setup
-    ui.pop()
-    if here ~= "start" then ui.pop() end    -- the place it was opened from
-    here = "start"
+    remake()
     go("home")
 end, { icon = "home" })
 
@@ -2072,7 +1908,7 @@ local function said(text, p)
     ui.label(text, p)
 end
 
-ui.page("setup", function()
+sheet("setup", function()
     asked(to_read(function()
         headed("Connect to Home Assistant")
         said("Moy Home shows and controls your smart home. It needs Home Assistant, a free program that runs on a "
@@ -2115,17 +1951,17 @@ ui.page("setup", function()
              .. "on this console and is never shown again.", { tone = "dim", shown = "offer=typing" })
         ui.row("other", { shown = "offer=sign" }, function() ui.button("type_token") end)
     end))
-end, { title = "Moy Home", shown = "page_shown" })
+end, { title = "Moy Home", stay = true })
 
-ui.page("place", function()
+sheet("place", function()
     ui.group("Which room is it in?", { size = "large", pad = GAP, gap = GAP }, function()
         ui.rows("places", {}, function()
             ui.link("place_is", { label = "{.name}", icon = "{.on?check:minus}" })
         end)
     end)
-end, { title = "{lamp_at}", shown = "page_shown" })
+end, { title = "{lamp_at}", stay = true })
 
-ui.page("found", function()
+sheet("found", function()
     ui.group("", { size = "large", pad = GAP, gap = GAP }, function()
         said("{behind}", { icon = "warn", shown = "behind" })
         said("This is what I found. Tap away what shouldn't show here.")
@@ -2152,7 +1988,7 @@ ui.page("found", function()
         said("A console that should open Moy Home whenever it starts: its Settings, Start page, Start in.", { tone = "dim" })
     end)
     ui.foot(function() ui.button("found_done", { kind = "primary" }) end)
-end, { title = "Your home", shown = "page_shown" })
+end, { title = "Your home", stay = true })
 
 -- -- locks, doors and alarms -------------------------------------------------------
 
@@ -2161,13 +1997,11 @@ local function tell(line)
     ui.cancel("word_gone")
     if line ~= "" then ui.after(8000, "word_gone") end
 end
-local moved_on = nil                    -- its page is to go as soon as it stands on top
 local function ask_over()
     s.code = ""
-    if over == 1 and open_page == "guard_ask" then
-        shut()
-        if asks_for then moved_on = true end
-    end
+    ui.close("guard_ask")
+    if asks_for then ui.close("guard") end
+    asks_for = nil
 end
 doors = Guards({
     told = function(id)
@@ -2200,7 +2034,7 @@ local function ask_about(id, verb)
     yes_first = x ~= nil and x > x0 + w // 2 and y > y0 + h - (BAR + 3 * GAP) * FS
     local q = doors.now()
     s.ask_first, s.ask_is, s.code, s.yes_on = q.ask, q.is, "", false
-    open("guard_ask")
+    ui.push("guard_ask")
 end
 ui.action("guard_open", "Open", function(row)
     touched()
@@ -2210,41 +2044,26 @@ ui.action("guard_open", "Open", function(row)
     if #acts == 1 then return ask_about(row.id, acts[1][1]) end
     asks_for = row.id
     show_acts()
-    open("guard")
+    ui.push("guard")
 end, { takes = "row" })
 ui.action("guard_act", "Ask", function(row) if asks_for then ask_about(asks_for, row.id) end end, { takes = "row" })
 ui.action("guard_shut", "Close", function() asks_for = nil shut() end)
 ui.action("guard_no", "No", function() doors.drop() end)
 ui.action("guard_yes", "Yes", function() doors.yes(s.code) end, { when = "yes_on", off = "grey" })
-ui.hook("guard_shown", function()
-    touched()
-    alone, over, s.roam, open_page = false, 1, false, "guard"
-    if moved_on then ui.after(1, "guard_done") end
-    moved_on = nil
-end)
-ui.hook("guard_done", function() if open_page == "guard" and over == 1 then asks_for = nil shut() end end)
-ui.hook("ask_shown", function()
-    touched()
-    alone, over, s.roam, open_page = false, 1, false, "guard_ask"
-    if not doors.now() then return ui.after(1, "ask_done") end
-    ui.focus("guard_no")
-end)
--- (A question over in the frame it opened in is off the glass by now: only a page that still stands goes.)
-ui.hook("ask_done", function() if open_page == "guard_ask" and over == 1 and not doors.now() then shut() end end)
 -- The beat's: how long the question has stood, and whether Yes counts yet.
 local coded = ""
 local function guard_beat(ms)
     doors.tick(ms)
     local q = doors.now()
     if not q then return end
-    if away or over ~= 1 or open_page ~= "guard_ask" then return doors.drop() end      -- (the console's Back, a warning)
+    if away or not on("guard_ask") then return doors.drop() end      -- (the console's Back, a warning)
     if s.code ~= coded then coded = s.code doors.typed() end
     local on = doors.ready() and (not q.code or s.code ~= "")
     if s.yes_on ~= on then s.yes_on = on end
 end
 
 -- An alarm turned off has more than one thing to ask of it.
-ui.page("guard", function()
+sheet("guard", function()
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
         ui.scroll("acts", function()
             ui.group("", { size = LARGE and "large" or nil, gap = GAP }, function() said("Now: {guard_is}") end)
@@ -2254,8 +2073,8 @@ ui.page("guard", function()
         end)
         keys(1, function() ui.button("guard_shut") end)
     end)
-end, { title = "{guard}", shown = "guard_shown" })
-ui.page("guard_ask", function()
+end, { title = "{guard}" })
+sheet("guard_ask", function()
     local q = doors.now() or {}
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
         ui.scroll("question", function()
@@ -2276,20 +2095,21 @@ ui.page("guard_ask", function()
             if not yes_first then ui.button("guard_yes", { kind = "primary" }) end
         end)
     end)
-end, { title = "Moy Home", shown = "ask_shown" })
+end, { title = "Moy Home" })
 
 -- What is set, behind the bar's gear.
 local function setup_again()
-    s.trouble, s.behind, open_page = "", "", nil
+    s.trouble, s.behind = "", ""
     offered()
-    ui.pop()
+    ui.close("more")
+    ui.close("admin")
     ui.push("setup")
 end
 ui.action("again_open", "Setup", function()
     setup_again()
     if news then looked(news) end
 end, { icon = "settings" })
-ui.page("admin", function()
+sheet("admin", function()
     asked(to_read(function()
         headed("This screen uses an admin account")
         said("Whoever has this console could change everything in your Home Assistant.")
@@ -2300,26 +2120,24 @@ ui.page("admin", function()
         ui.button("admin_setup", { kind = "primary" })
         ui.button("admin_keep")
     end))
-end, { title = "Your account", shown = "page_shown" })
+end, { title = "Your account", stay = true })
 ui.action("admin_setup", "Open Setup", setup_again)
 ui.action("admin_keep", "Leave it as it is", function() shut() end)
 ui.action("more", "Settings", function()
-    open("more")
+    ui.push("more")
     ask_news()
 end, { icon = "settings" })
 ui.action("more_close", "Close", function() shut() end)
-ui.page("more", function()
+sheet("more", function(w, h)
     local lives = scene and own_surface()
-    local rows = ((lives and 5 or 4) + (moybyte.house and 1 or 0) + (#have.bells > 0 and 1 or 0)) * math.max(BAR, ROW) + 3 * PAD + ROW
-    rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
+    local rows = ((lives and 4 or 3) + (moybyte.house and 1 or 0) + (#have.bells > 0 and 1 or 0)) * math.max(BAR, ROW) + 3 * PAD
+    rows = math.min(rows, h - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
             said("Moy Home can't show you notices while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
-            ui.link("back_after", { label = "Back to Home after", icon = "home", value = "{back_in}" })
-            said("Over another app or a game, not before 10 minutes.", { tone = "dim" })
             if #have.bells > 0 then ui.toggle("hushed", { label = "Quiet doorbell at night", icon = "bell", on = "hushed_is" }) end
             if lives then ui.toggle("moving", { label = "Moving picture", icon = "art", on = "moving_is" }) end
             if moybyte.house then ui.link("house_open", { label = "This console in Home Assistant", icon = "wifi" }) end
@@ -2327,7 +2145,7 @@ ui.page("more", function()
         keys(1, function() ui.button("more_close") end)
         ui.label("")
     end)
-end, { title = "Moy Home", shown = "page_shown" })
+end, { title = "Moy Home" })
 
 -- -- the console in the home ----------------------------------------------------
 
@@ -2345,7 +2163,7 @@ if moybyte.house then
     -- page is left without.
     ui.hook("house_back", function()
         word = moybyte.house.state()
-        if ours and (word == "unpaired" and open_page == "house_in" and over == 1 and not away or word == "here" and ours < 5) then
+        if ours and (word == "unpaired" and on("house_in") and not away or word == "here" and ours < 5) then
             ours = word == "here" and ours + 1 or 0
             return ui.after(1000, "house_back")
         end
@@ -2367,10 +2185,10 @@ if moybyte.house then
     ui.action("house_add", "Add to Home Assistant", pair, { icon = "plus", when = "house_new", off = "hide" })
     ui.action("house_end", "Connection", pair, { icon = "settings", when = "house_is && !house_new", off = "hide" })
     ui.action("house_open", "This console in Home Assistant", function()
-        ui.pop()
+        ui.close("more")
         if not ours then moybyte.send(ME, "device", "how") end
-        open("house_in")
-        if select(4, content_rect()) // FS < 340 * STEP then ui.focus("housed") end      -- it scrolls there: from its top
+        ui.push("house_in")
+        if H < 340 * STEP then ui.focus("housed") end      -- it scrolls there: from its top
     end)
     ui.hook("housed_is", function()
         prefs.set("housed", s.housed)
@@ -2378,7 +2196,7 @@ if moybyte.house then
         moybyte.send(ME, "device", s.housed and "on" or "off")
         is(nil)
     end)
-    ui.page("house_in", function()
+    sheet("house_in", function()
         ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
             ui.group("", { look = "card", size = "large", pad = PAD, gap = GAP }, function()
                 ui.toggle("housed", { label = "Show this console", icon = "home", on = "housed_is" })
@@ -2392,7 +2210,7 @@ if moybyte.house then
             end)
             keys(1, function() ui.button("more_close") end)
         end)
-    end, { title = "In Home Assistant", shown = "page_shown" })
+    end, { title = "In Home Assistant", stay = true })
 end
 
 -- -- night ----------------------------------------------------------------------
@@ -2402,7 +2220,7 @@ ui.action("wake", "Wake", function() shut() end, { icon = "sun" })
 -- is up, and so no key under it hears of it.
 local waking = nil                      -- nil where the clock isn't shown, else whether a finger has touched it
 ui.hook("night_look", function()
-    if waking == nil or open_page ~= "night" or over == 0 then
+    if waking == nil or not on("night") then
         waking = nil
         return
     end
@@ -2417,12 +2235,12 @@ end)
 ui.action("night", "Night", function()
     ui.pictures.put("black", { data = PEN.drawing(0, "") })
     s.black = ui.image.own("black")
-    ui.pop()
-    open("night")
+    ui.close("more")
+    ui.push("night")
     waking = false
     ui.after(500, "night_look")         -- the finger that opened it is up by then
 end, { icon = "sleep" })
-ui.page("night", function()
+sheet("night", function()
     ui.split({ dir = "col", sizes = { "1*" }, gap = 1, pad = 0 }, function()
         ui.group("", { look = "open", image = "black", size = "large", align = "center" }, function()
             ui.label("{time}", { face = "display", scale = 16, align = "center", tone = "pale" })
@@ -2430,7 +2248,7 @@ ui.page("night", function()
             ui.row("wake", function() ui.button("wake") end)
         end)
     end)
-end, { title = "", shown = "page_shown", bar = false })      -- (a dark room: nothing shines over it)
+end, { title = "", stay = true, bar = false })      -- (a dark room: nothing shines over it)
 
 -- -- the start ------------------------------------------------------------------
 
@@ -2440,7 +2258,7 @@ local beats, unseen = 0, 0              -- `unseen`: the beats another app has b
 -- is dimmed or dark, and where the page has no surface of its own.
 local function drift()
     local _, _, _, held = touch()
-    calm = (held or here ~= "home" or over ~= 0) and 0 or calm + 1
+    calm = (held or not s.roam or at() ~= "home") and 0 or calm + 1
     if calm < 5 or away or not (s.moving and scene_step) or not own_surface() or not moybyte.lit() then return end
     local data = scene_step()
     if data then ui.pictures.put("scene", { data = data }) end
@@ -2459,15 +2277,8 @@ ui.hook("soon", function()
     if src.r then ui.after(SOON, "soon") end
 end)
 
--- Another app or a game is in front: the home is only listened to, and after AWAY ms that
--- nobody touched the console Home comes back over it, which waits as it is. Not over music, a timer, or a recipe left open, nor over a game that could not be
--- picked up again, which moybyte.front says.
+-- Another app or a game is in front: the home is only listened to.
 local guards                            -- whether only the sensors that warn are watched
-local function left_alone()
-    local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
-    if IDLE and not s.timing and not cooks and (moybyte.idle() or 0) * 1000 >= math.max(IDLE, AWAY)
-        and not (moybyte.media and moybyte.media.now()) then moybyte.front() end
-end
 -- (the line goes to the service meanwhile, where one runs)
 function _minimise()
     away, unseen = true, 0
@@ -2491,7 +2302,7 @@ local function call(n, on, secs, title, says)
 end
 local function ringing()
     local now = moybyte.clock()
-    if over == 0 or open_page ~= ring.on or now > ring.till then ring = nil return end
+    if not on(ring.on) or now > ring.till then ring = nil return end
     if now >= ring.at then
         ring.at = now + AGAIN
         sfx(ring.n)
@@ -2510,9 +2321,9 @@ ui.hook("warn", function()
     end
     if untold then call(1, "warning", 600, s.warning, s.warned) end
     untold = false
-    if over == 1 and open_page == "warning" then return end
-    if over == 1 and open_page == "night" then ui.pop() end
-    open("warning")
+    if on("warning") then return end
+    ui.close("night")
+    ui.push("warning")
 end)
 -- Somebody is at the door: a page for half a minute where Home shows, else a notification over what is
 -- in front, which goes on. One ring, one chime.
@@ -2521,26 +2332,20 @@ local function chime()
     if not (s.hushed and (hour >= 22 or hour < 7)) then sfx(2) end
 end
 ui.hook("chime", chime)
-local rings = false                     -- the doorbell's page has its half minute yet
 ui.hook("bell", function()
     light()
     chime()
     ui.cancel("bell_over")
-    if over == 1 and open_page == "night" and not away then ui.pop() over = 0 end
-    if away or over == 1 and open_page ~= "bell" then return moybyte.notify("Someone is at the door", s.rang) end
+    if not away then ui.close("night") end
+    if away or not (s.roam or on("bell")) then return moybyte.notify("Someone is at the door", s.rang) end
     ui.after(30000, "bell_over")
-    rings = true
-    if over == 0 then open("bell") end
+    if not on("bell") then ui.push("bell") end
 end)
-ui.hook("bell_over", function()
-    rings = false
-    ui.post("bell_stands")
-end)
-ui.hook("bell_stands", function() if not rings and over == 1 and open_page == "bell" then shut() end end)
+ui.hook("bell_over", function() ui.close("bell") end)
 ui.action("bell_seen", "OK", function() shut() end)
 ui.hook("hushed_is", function() prefs.set("hushed", s.hushed) end)
-ui.page("bell", function()
-    local _, _, w, h = content_rect()
+sheet("bell", function(w, h)
+    w, h = w * FS, h * FS
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
         ui.group("", { size = "large", pad = 0, align = "center" }, function()
             ui.label("Someone is at the door", { face = "display", scale = math.max(2, math.min(w // 130, h // 90)), align = "center", wrap = "word", lines = 3 })
@@ -2548,16 +2353,15 @@ ui.page("bell", function()
         end)
         keys(1, function() ui.button("bell_seen", { kind = "primary" }) end)
     end)
-end, { title = "Doorbell", shown = "page_shown" })
+end, { title = "Doorbell", stay = true })
 
-ui.hook("warn_over", function() if over == 1 and open_page == "warning" then shut() end end)
-ui.hook("warning_stands", function() if not warns.waits() then ui.post("warn_over") end end)
+ui.hook("warn_over", function() ui.close("warning") end)
 ui.action("warn_seen", "I have seen it", function()
     warns.seen()
     shut()
 end)
-ui.page("warning", function()
-    local _, _, w, h = content_rect()               -- as large as four kinds on two lines leave it
+sheet("warning", function(w, h)
+    w, h = w * FS, h * FS
     ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = GAP }, function()
         ui.group("", { size = "large", pad = 0, align = "center" }, function()
             ui.label("{warning}", { face = "display", scale = math.max(2, math.min(w // 130, h // 90)), tone = "danger", align = "center", wrap = "word", lines = 2 })
@@ -2565,21 +2369,17 @@ ui.page("warning", function()
         end)
         keys(1, function() ui.button("warn_seen", { kind = "primary" }) end)
     end)
-end, { title = "Warning", shown = "page_shown" })
+end, { title = "Warning", stay = true })
 
 local TICK = 250
 local let_is                    -- the word for the link a sign-in has and the source can't know
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
-    fit.beats = fit.ok() and 0 or fit.beats + 1
-    if fit.beats > (fit.fresh and 0 or 1) and not away then fit_again() end
-    if tree and over == 1 then cut_moved() end
+    if tree and on("arrange") then cut_moved() end
     dress()
     if ring then ringing() end
     guard_beat(away and 1000 or TICK)
-    if not away then homing.tick(TICK) end
     beats = beats + 1
-    if beats % (away and 5 or 20) == 0 then left_alone() end
     if beats % (away and 3 or 8) == 0 then let_is = let_in_again() end
     admin_said()
     if away then
@@ -2595,7 +2395,7 @@ ui.hook("beat", function()
         if unseen % 60 == 0 and not (line and line.up) then forget() end    -- what was so then isn't what is now
     elseif unseen > 0 then
         unseen, guards = 0, nil
-        watch(here)
+        watch()
         if src then src:again() end
     end
     if src and not away then
@@ -2631,12 +2431,12 @@ ui.hook("beat", function()
     end
     if s.timing then
         local left = ends - moybyte.clock()
-        if left <= 0 and not away and over == 1 and open_page == "warning" and warns.waits() then
+        if left <= 0 and not away and on("warning") and warns.waits() then
             s.timer = STEPS.span(0)     -- the warning first: its page and its sound stand until somebody saw it
         elseif left <= 0 then
             s.timing = false
             timer_key()
-            homing.timer("up", "Time's up")
+            timer_page("up", "Time's up")
             call(0, "rung", 60, "Time's up", s.timer_for)
         else
             s.timer = STEPS.span(left)
@@ -2646,7 +2446,7 @@ ui.hook("beat", function()
 end)
 
 -- The timer's page, as large as a step: how long there is left, and then that it is up.
-function homing.timer(is, says)
+function timer_page(is, says)
     s.rung_is, s.timer_says = is, says
     local _, _, w, h = content_rect()
     local gap, pad = airs()
@@ -2656,13 +2456,12 @@ function homing.timer(is, says)
         if STEPS.tall_at("Time's up", n, w) + STEPS.tall_at(s.timer_for, n - 1, w) + STEPS.tall_at(s.timer_text, n, w) <= h then break end
     end
     s.rung_under = s.rung_size - 1
-    if over == 0 or open_page ~= "rung" then open("rung") end
+    if not on("rung") then ui.push("rung") end
 end
-ui.action("timer_open", "The timer", function() homing.timer("left", s.timer) end)
+ui.action("timer_open", "The timer", function() timer_page("left", s.timer) end)
 ui.action("rung_ok", "OK", function() shut() end)
 ui.action("rung_shut", "Close", function() shut() end)
-ui.hook("rung_shown", function() fit.over("rung") end)
-ui.page("rung", function()
+sheet("rung", function()
     local gap, pad = airs()
     ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
         ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
@@ -2678,7 +2477,7 @@ ui.page("rung", function()
             up = function() keys(1, function() ui.button("rung_ok", { kind = "primary" }) end) end,
         })
     end)
-end, { title = "Timer", shown = "rung_shown" })
+end, { title = "Timer", stay = "!timing" })
 
 -- Apps: what is installed here, the apps and then the games (moybyte.installed), each by its
 -- cover. Without the console's leave to see that the place says where they are.
@@ -2688,6 +2487,7 @@ function show_shelf()
     local all, now = moybyte.installed() or {}, ""
     for _, c in ipairs(all) do now = now .. c.id .. "\t" .. c.kind .. "\t" .. c.name .. "\n" end
     if now == installed then return end
+    if installed == "" then remake() end
     installed = now
     local rows = {}
     for _, c in ipairs(all) do
@@ -2715,14 +2515,12 @@ ui.hook("next_cover", function()
 end)
 for _, p in ipairs(PINS) do APPS[p.id] = { name = p.name, icon = p.icon } end
 ui.hook("opened", function()
-    local _, _, w, h = content_rect()
-    airy(w, h)                      -- the first time the console says whether it is a desk
     s.moving, s.hushed, s.housed = prefs.get("still") ~= true, prefs.get("hushed") == true, prefs.get("housed") == true
-    homing.is(math.tointeger(tonumber(prefs.get("back")) or 180) or 180)
     dress()
     show_shelf()
     ui.after(1, "beat")
-    prefs.clear("pin")              -- a trial kept one; nothing asks for it
+    prefs.clear("pin")              -- (nothing asks for these: a trial's, and what Settings' "Back after" is now)
+    prefs.clear("back")
     local address, things = prefs.get("address"), prefs.get("things")
     if type(address) == "string" then s.address = address end
     s.fresh = type(address) ~= "string"
@@ -2731,20 +2529,19 @@ ui.hook("opened", function()
         for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
         begin(things)
         connect()
-        s.link = "start"
-        go("home")
+        s.link, s.roam = "start", true
     else
         if type(things) == "table" then s.trouble = "This screen isn't signed in to Home Assistant." end
         ui.push("setup")
     end
 end)
 
-ui.page("home", home_page, { title = "Home", shown = "place_shown", beside = { "apps", "house" } })
-ui.page("house", function() framed("house", house) end, { title = "House", shown = "place_shown", beside = { "home", "" } })
+ui.page("house", function() framed("house", house) end,
+        { title = "House", shown = "shown", beside = { "home", "" }, reads = { "made", "over" } })
 ui.action("open_card", "Open", function(row) open_app(row.id) end, { takes = "row" })
 ui.action("console", "Settings and modes", function() open_app("console") end, { icon = "grid" })
 ui.page("apps", function()
-    framed("apps", function()
+    framed("apps", function(w)
         if installed == "" then
             ui.empty("The console's apps and games", { icon = "grid",
                      lines = { "Moy Home may not see what is installed. Allow it in the console's Settings." } })
@@ -2752,11 +2549,11 @@ ui.page("apps", function()
         end
         ui.split({ dir = "col", sizes = { "1*", BAR }, gap = GAP, pad = 0 }, function()
             ui.group("", { look = "open", size = "large", pad = 0 }, function()
-                ui.cards("shelf", { cur = "shelf_at", group = "{.part}", cols = math.max(3, room_of(BAR) // (125 * STEP)) }, function()
+                ui.cards("shelf", { cur = "shelf_at", group = "{.part}", cols = math.max(3, w // (125 * STEP)) }, function()
                     ui.card("open_card", { label = "{.name}", image = ".pic", icon = "{.icon}" })
                 end)
             end)
             keys(1, function() ui.button("console") end)
         end)
     end)
-end, { title = "Apps", shown = "place_shown", beside = { "", "home" } })
+end, { title = "Apps", shown = "shown", beside = { "", "home" }, reads = { "made", "over" } })

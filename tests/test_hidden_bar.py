@@ -50,7 +50,7 @@ ui.app("Wall", icon="home")
 
 def on():
     s.n += 1
-    ui.push((left, right, more)[s.n - 1])
+    (ui.push if s.n == 3 else ui.go)((left, right, more)[s.n - 1])
 
 
 ui.action("on", "On", on)
@@ -80,7 +80,8 @@ LUA_BESIDE = '''ui.app("Wall", { icon = "home" })
 s = ui.state({ n = 0 })
 ui.action("on", "On", function()
   s.n = s.n + 1
-  ui.push(({ "left", "right", "more" })[s.n])
+  local to = s.n == 3 and ui.push or ui.go
+  to(({ "left", "right", "more" })[s.n])
 end)
 ui.page("wall", function() ui.button("on") end, { title = "Wall" })
 ui.page("left", function() ui.button("on") end, { title = "Left", beside = { "", "right" } })

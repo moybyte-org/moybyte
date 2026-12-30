@@ -713,7 +713,7 @@ BUILDS = '''ui.app("Kept", { icon = "calc" })
 S = ui.state { away = false, h = 0, r = 0 }
 word, hs, rs = "one", 0, 0
 function count() S.h, S.r = hs, rs end
-ui.action("word", "Word", function() word = "two" end, { keys = { "w" } })
+ui.action("word", "Word", function() word = "two" end, { keys = { "x" } })
 ui.action("tell", "Tell", function() count() end, { keys = { "c" } })
 ui.action("over", "Over", function() S.away = true ui.push("right") end,
           { keys = { "role:swipe_left" }, when = "!away", off = "hide" })
@@ -741,20 +741,27 @@ def test_a_page_beside_is_built_once_for_its_peek_and_its_landings(tmp_path):
         assert (_value(ws, "h"), _value(ws, "r")) == first
 
 
-def test_a_page_landed_on_shows_what_it_would_be_built_from_now(tmp_path):
-    """Its peek's tree draws at once; once the finger is up a while it is built again, and where that made
-    another tree the page shows it."""
-    for ws, drv in _rooms(tmp_path, "lua", BUILDS):
-        _key(drv, "w")
-        _landing(ws, drv, 1)
-        old = _glass(drv)
-        for _ in range(60):
+def test_a_page_landed_on_shows_what_it_is_built_from_now(tmp_path):
+    """A state of its reads= moved since its peek: it lands as it is now."""
+    from test_app_field_typing import _value
+    main = BUILDS.replace('h = 0, r = 0 }', 'h = 0, r = 0, said = "one" }').replace('word = "two"', 'S.said = "two"') \
+        .replace('"Right " .. word', '"Right " .. S.said').replace('{ "home", "" } }', '{ "home", "" }, reads = { "said" } }')
+    for ws, drv in _rooms(tmp_path, "lua", main):
+        for _ in range(20):
             drv.frame(1 / 30)
-        assert _glass(drv) != old
+        _key(drv, "c")
+        _let(ws, drv)
+        was = _value(ws, "r")
+        _key(drv, "x")
+        _let(ws, drv)
+        _drag(ws, drv, ws.wm.page_rect()[2] * 3 // 4, -ws.wm.page_rect()[2] // 2)
+        _let(ws, drv)
         now = _glass(drv)
         for _ in range(60):
             drv.frame(1 / 30)
         assert _glass(drv) == now
+        _key(drv, "c")
+        assert (_value(ws, "r"), _value(ws, "said"), _page(ws)) == (was + 1, "two", "Right")
 
 
 # -- a page's picture where the ledger is short (`Slide._room`) --------------------------------

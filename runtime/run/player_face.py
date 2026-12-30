@@ -421,7 +421,8 @@ class AppFace:
         if bare != run.barless:
             run.barless = bare
             self.owe()
-        over = ctx is not None and _ui_draw.page_over(ctx)
+        is_ = 0 if ctx is None else _ui_draw.page_over(ctx)
+        over, run.page_stays = is_ & 1 != 0, is_ & 2 != 0
         if over != run.page_over:
             run.page_over = over
             self.owe()

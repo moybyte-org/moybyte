@@ -29,6 +29,8 @@ def con(request, tmp_path, monkeypatch):
     root = tmp_path / "carts"
     root.mkdir()
     shutil.copytree(SRC, root / "local.wallclock.moy")
+    main = root / "local.wallclock.moy" / "main.lua"
+    main.write_text(getattr(request.function, "edit", str)(main.read_text()))
     for cid, kind in (("local.other", {"type": "app"}), ("local.game", {})):
         d = root / (cid + ".moy")
         d.mkdir()
@@ -64,8 +66,9 @@ def nobody(ws, secs):
     ws.idle[0] = secs
     S.SCHED.plain_cancel(ws.front_page._wake)
     ws.front_page._look()
-    ws.idle[0] = 0                      # (a look it set for a second from now finds somebody)
-    frames(ws)
+    ws.front_page._count(1000)          # (its own next look finds somebody)
+    frames(ws, 20)
+    ws.idle[0] = 0
     return ws.front_page.shows()
 
 
@@ -93,6 +96,56 @@ def test_it_comes_over_another_app_after_ten_minutes_and_that_is_put_aside(con, 
     assert not nobody(ws, 599) and nobody(ws, 600)
     if what != "settings":
         assert [p.run.project.cart["id"] for p in ws.procs.list] == [what], "waits, not ended"
+
+
+def title(ws):
+    return ws.bar_layer.page_named("tool")
+
+
+@pytest.mark.parametrize("over", [None, "local.other"])
+def test_it_is_back_on_its_first_page(con, over):
+    ws = con
+    ws.drv.press("a")
+    frames(ws, 20)
+    assert title(ws) == "Kitchen timer"
+    if over:
+        ws.open(app(ws, over))
+        frames(ws)
+    assert nobody(ws, 600 if over else 180)
+    assert title(ws) == "Wall Clock"
+    assert not ws.front_page._deep_in and ws.front_page.state == front_page._WATCHED or ws.front_page.state == 0
+
+
+def test_somebody_who_comes_as_it_goes_back_stays_where_they_are(con):
+    ws = con
+    ws.drv.press("a")
+    frames(ws, 20)
+    ws.front_page._deep_in, ws.front_page.state, ws.idle[0] = True, front_page._WATCHED, 0
+    frames(ws, 20)
+    assert title(ws) == "Kitchen timer" and not ws.front_page._deep_in
+
+
+@pytest.mark.parametrize("over", [None, "local.other"])
+def test_a_page_that_says_stay_is_not_left(con, over):
+    """`ui.page(..., stay=)`: a timer that runs keeps its page, and the app or the game over it."""
+    ws = con
+    ws.drv.press("a")
+    frames(ws, 20)
+    assert title(ws) == "Kitchen timer"
+    ws.drv.press("a")                   # a minute on it
+    frames(ws, 20)
+    if over:
+        ws.open(app(ws, over))
+        frames(ws)
+    ends = over and not ws.desk         # (a handheld ends the app another is opened over)
+    assert nobody(ws, 5000) == (not over or ends)
+    if not over:
+        assert title(ws) == "Kitchen timer"
+        assert ws.front_page._wake is not None, "it looks again"
+
+
+test_a_page_that_says_stay_is_not_left.edit = lambda main: main.replace(
+    '{ title = "Kitchen timer" }', '{ title = "Kitchen timer", stay = "secs" }')
 
 
 def test_never_is_never_and_leaves_no_wake(con):

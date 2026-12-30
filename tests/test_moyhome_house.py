@@ -12,7 +12,7 @@ from test_moyhome_pages import _title
 from test_moyhome_service import BELL, Room, _iso
 from test_moy_house import ports  # noqa: F401 -- a fixture
 
-GEAR, ROW, SWITCH, ADD = (1232, 50), (500, 568), (1200, 130), (640, 473)
+GEAR, ROW, SWITCH, ADD = (1232, 50), (500, 464), (1200, 130), (640, 473)
 
 
 class Told(Room):

@@ -2098,6 +2098,10 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         N->mark = (int16_t)c;
         return add_prop(e, node, name, src, repr, PK_COND, c);
     }
+    if (!strcmp(name, "stay") && kind == UIT_PAGE) {
+        int c = uit_cond_compile(e, src, model);
+        return c < 0 ? c : add_prop(e, node, name, src, repr, PK_COND, c);
+    }
     if (!strcmp(name, "marked") && kind == UIT_BUTTON) {
         int c = uit_cond_compile(e, src, model);
         if (c < 0)

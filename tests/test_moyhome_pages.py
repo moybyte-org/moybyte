@@ -6,7 +6,6 @@ import json
 import socket
 import time
 import zlib
-from pathlib import Path
 
 import pytest
 
@@ -136,54 +135,16 @@ def _recipe(hand, step):
         hand.tap(W_ * 88 // 100, FOOT)
 
 
-def test_home_comes_back_by_itself_and_never_out_of_a_recipe(hand):
-    hand.lua("IDLE = 300")
-    hand.swipe(1000, 300)
-    hand.until(lambda w: w[0] == "home")
-    hand.lua("IDLE = 60000")                    # a slow PC opens the recipe in more than the 300 ms
-    _recipe(hand, 1)
-    hand.lua("IDLE = 300")
-    for _ in range(80):
-        hand.frames()
-        time.sleep(0.01)
-    assert hand.where()[:2] == ("home", 1)
-
-
-def _wait(hand, n=80):
-    for _ in range(n):
-        hand.frames()
-        time.sleep(0.01)
-
-
-def test_a_key_or_a_pad_holds_home_back_and_the_time_is_the_person_s(hand):
-    assert hand.value("IDLE") == "180000"
-    hand.lua("AT = 9; moybyte.idle = function() return AT end; IDLE = 3000")
-    hand.swipe_to("house", 1000, 300)
-    for _ in range(3):
-        _wait(hand, 60)
-        hand.lua("AT = AT - 1")                 # touched since the last look
-    assert hand.where()[0] == "house"
-    hand.until(lambda w: w[0] == "home")
-    hand.lua("IDLE = 60000")
-    hand.tap(*GEAR)
-    for shown, ms in (("10 minutes", "600000"), ("Never", "nil"), ("1 minute", "60000"), ("3 minutes", "180000")):
-        hand.tap(300, 320)
-        assert (hand.value("home_now().shown.back_in"), hand.value("IDLE")) == (shown, ms)
-
-
 def test_a_timer_that_ends_says_so_until_it_is_answered(hand):
     _recipe(hand, 4)
     hand.tap(W_ * 37 // 100, FOOT)               # its minute
     hand.tap(W_ * 12 // 100, FOOT)              # closed: the timer goes on over the places
-    hand.lua("IDLE = 300")
     hand.swipe_to("house", 1000, 300)
     assert hand.where()[1] == 0
     hand.lua("SHIFT = 61")
     hand.until(lambda w: w[1] == 1)
     place = hand.where()[0]
-    for _ in range(80):                         # past the way home
-        hand.frames()
-        time.sleep(0.01)
+    assert hand.ws.run.page_stays == (hand.value("home_now().shown.rung_is") == "up")
     assert hand.where()[:2] == (place, 1)
 
 
@@ -209,8 +170,7 @@ def test_the_consoles_back_goes_by_home_and_then_out(hand):
     hand.swipe_to("house", 1000, 300)
     back()
     assert hand.where()[:2] == ("home", 0)
-    back()
-    assert hand.ws.run.player.lua is None or hand.ws.wm.app is None
+    assert not hand.ws.run.player.face.back(), "from there the console leaves it"
 
 
 def test_nobody_answers_until_somebody_was_chosen(tmp_path):
@@ -473,17 +433,17 @@ def test_house_is_one_page_that_scrolls_and_what_plays_stays(either):
 
 
 def test_a_page_over_a_place_is_built_once_for_its_bar_and_the_place_not_again(hand):
-    hand.lua("BUILT = ''; local push = ui.push; ui.push = function(p, ...) BUILT = BUILT .. p .. ' ' return push(p, ...) end")
+    hand.lua("BUILT = 0; local room = ui.room; ui.room = function() BUILT = BUILT + 1 return room() end")
     hand.tap(*GEAR)
     for _ in range(30):
         hand.frames()
         time.sleep(0.01)
-    assert hand.y(0) > 0 and hand.value("BUILT") == "more more "
+    assert hand.y(0) > 0 and hand.value("BUILT") == "1"
     assert hand.ws.run.player.face.back()
     for _ in range(30):
         hand.frames()
         time.sleep(0.01)
-    assert hand.y(0) == 0 and hand.where()[:2] == ("home", 0) and hand.value("BUILT") == "more more "
+    assert hand.y(0) == 0 and hand.where()[:2] == ("home", 0) and hand.value("BUILT") == "1"
 
 
 # -- arranging ---------------------------------------------------------------------
@@ -645,100 +605,12 @@ def test_upright_every_divider_moves(tmp_path):
     assert tree()[6][1][0] > 150 and tree()[1][2] != 23
 
 
-# -- left alone ---------------------------------------------------------------
-
-def _left(hand, secs):
-    """Nobody has touched the console for `secs`."""
-    hand.lua("moybyte.idle = function() return %d end" % secs)
-
-
 def _in_a_game(hand):
     home = hand.ws.run.player
     hand.ws.notices.open_beside(next(c for c in hand.ws.carts.all if c["title"] == "Star Catcher"))
     hand.drv.frame(1 / 30)
     assert hand.ws.cart["title"] == "Star Catcher"
     return home
-
-
-def _exec(home, src):
-    assert home.lua.exec(src, "ask") is None
-
-
-def test_home_comes_back_over_a_game_which_waits(hand):
-    hand.tap(*HOUSE)
-    _left(hand, 599)
-    home = _in_a_game(hand)
-    game = hand.ws.run.player
-    t = time.time()
-    while time.time() - t < 6:
-        hand.drv.frame(1 / 30)
-        time.sleep(0.01)
-    assert hand.ws.run.player is game, "not before its time"
-    _exec(home, "moybyte.idle = function() return 600 end")
-    _until(hand, lambda: hand.ws.run.player is home)
-    assert game in [p.player for p in hand.ws.procs.list] and game.pace.paused
-    hand.ws.notices._bring(game.pid)
-    hand.drv.frame(1 / 30)
-    assert hand.ws.run.player is game and game.cart_error is None
-
-
-@pytest.mark.parametrize("phase", range(5))         # (Home asks whether to come back at every fifth beat)
-@pytest.mark.parametrize("why, over", [("IDLE = nil", "IDLE = 180000"), ("s.timing = true", "s.timing = false"),
-                                       ("moybyte.media.now = function() return {} end", "moybyte.media.now = function() end")])
-def test_home_stays_away_where_it_is_told_to_or_a_timer_runs(hand, why, over, phase):
-    """On a clock the test moves: a beat is a second behind a game, a quarter of one in front."""
-    home = hand.ws.run.player
-    _exec(home, "NOW = time(); time = function() return NOW end; local s, c = home_now().shown, moybyte.clock; "
-                "moybyte.clock = function(z) if TODO then TODO(s); TODO = nil end "    # a state is written in a handler
-                "return z and c(z) or -900 end")                                       # (a timer's end is 0)
-
-    def beats(n, ms):
-        for _ in range(n):
-            _exec(home, "NOW = NOW + %d" % ms)
-            hand.drv.frame(1 / 30)
-            hand.drv.frame(1 / 30)
-
-    def told(what, ms):
-        _exec(home, "TODO = function(s) %s end" % what)
-        beats(1, ms)
-        _exec(home, "assert(not TODO)")             # it is so before anything else is asked
-
-    beats(1, 250)
-    told(why, 250)
-    beats(phase, 250)
-    _left(hand, 900)
-    _in_a_game(hand)
-    game = hand.ws.run.player
-    beats(12, 1000)
-    assert hand.ws.run.player is game
-    told(over, 1000)
-    beats(5, 1000)
-    assert hand.ws.run.player is home
-
-
-def test_home_comes_back_over_paint_on_a_small_console(tmp_path):
-    """Opened from Home, Paint leaves it waiting as a game does, also once Paint is left."""
-    import try_moyhome
-    from runtime import host_app
-    a = Hand.__new__(Hand)
-    a.ws, a.home = try_moyhome.console("320x240", font_scale=1, save_dir=str(tmp_path))
-    a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
-    try:
-        for leave in (False, True):
-            a.frames(20)
-            home = ws.run.player
-            a.lua('open_app("artwork")')
-            a.frames(10)
-            assert ws.wm.top_kind() == "artwork"
-            if leave:
-                ws.home.go_home()
-                a.frames(5)
-                assert ws.home.shown()
-            _exec(home, "moybyte.idle = function() return 601 end")
-            _until(a, lambda: ws.run.player is home and ws.wm.top_is("desktop"))
-            _exec(home, "moybyte.idle = function() return 0 end")
-    finally:
-        a.home.close()
 
 
 def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
@@ -769,26 +641,6 @@ def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
         a.tap(160, -53)
         a.frames(10)
         assert ws.wm.top_kind() == "artwork"
-    finally:
-        ws.spine.exit()
-        a.home.close()
-
-
-def test_home_comes_back_over_paint_whose_window_stays(tmp_path):
-    """On a panel's desk Paint has a window of its own, and Home is not told that it is under it."""
-    import try_moyhome
-    from runtime import host_app
-    a = Hand.__new__(Hand)
-    a.ws, a.home = try_moyhome.console("800x1280", font_scale=1, save_dir=str(tmp_path), desk=True)
-    a.drv, ws = host_app.ConsoleDriver(no_unlock_banner(a.ws)), a.ws
-    try:
-        a.frames(20)
-        ws.spine.open_app(ws.app("artwork"), None)
-        a.frames(10)
-        assert ws.wm.input_holder() == "artwork"
-        _left(a, 601)
-        _until(a, lambda: ws.wm.input_holder() == "desktop")
-        assert "artwork" in ws.wm.windows
     finally:
         ws.spine.exit()
         a.home.close()

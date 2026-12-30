@@ -162,6 +162,7 @@ OPTIONAL = 0x80             # UIT_OPTIONAL: or'ed into a state's type, an option
 EV_NONE, EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 0, 1, 2, 3, 4, 5
 F_DESK, F_ON_BAR, F_BAND, F_BARE, F_TRACE, F_UP, F_DOWN, F_GEN = 1, 2, 4, 8, 16, 32, 64, 128
 F_PAGES_SHIFT = 8
+F_PLACE = 1 << 20
 F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across it
 F_COLUMN = 1 << 18       # the host's pages read as rows (`AppHost.column`): a wide one's stand in a column
 OWE = 1 << 16
@@ -1234,7 +1235,7 @@ class CEngine(Engine):
                 | (F_BAND if self.band and not _D._KEYS_DOCKED[0] else 0) | (F_BARE if self.bare else 0) | (F_GEN if self._gen_on else 0)
                 | (F_TRACE if S.TRACING else 0) | (F_UP if b & 4 else 0) | (F_DOWN if b & 8 else 0)
                 | (F_BAR if self.bar else 0) | (F_COLUMN if getattr(self._ui, "column", False) else 0)
-                | (min(255, len(self.pages)) << F_PAGES_SHIFT))
+                | (F_PLACE if self.place and len(self.pages) == 2 else 0) | (min(255, len(self.pages)) << F_PAGES_SHIFT))
 
     def still(self, content, desk):
         """Whether the frame drawn last is what a frame drawn now into
@@ -1636,6 +1637,7 @@ class CEngine(Engine):
                 return True
         if len(self.pages) > 1:
             self.pages.pop()
+            self.place = self.place and len(self.pages) > 1
             self.root = None
             self.shown_due = True
             self.arg_due = "back"

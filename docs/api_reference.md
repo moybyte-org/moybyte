@@ -739,9 +739,12 @@ guide, and says what a template, a condition and a state are.
 | `ui.derive(name, cond= or text=)` | names a longer condition or template | all | — | 1 | `ui.derive("many", cond="count")` |
 | `ui.action(name, label, handler, ...)` | something a person can do, named by the nodes and keys that do it | all | — | 1; `takes="cells"` 11 | `ui.action("go", "Go", lambda: None)` |
 | `ui.hook(name, handler)` | a handler no person sees: a node's `on=`, a timer's, a post's | all | — | 1; `takes="cells"` 11 | `ui.hook("tick", lambda: None)` |
-| `ui.page(title)` | a page, a function's one `with` block; Lua registers it, `ui.page(name, build, props)`. `reads=` lists the states it is built from, which its build may read and which build it again | all; `reads=` Python, Lua | — | 1; `reads=` 34 | — |
+| `ui.page(title)` | a page, a function's one `with` block; Lua registers it, `ui.page(name, build, props)`. `reads=` lists the states it is built from, which its build may read and which build it again; `stay=`, a condition, holds a start page's way back to its first page | all; `reads=` Python, Lua | — | 1; `reads=`, `stay=` 34 | — |
 | `ui.room()` | in a page's build: `w, h, step`, its room and what a pixel of a `gap=` is, in the unit a split's `sizes=` take. A build that asked runs again when its room is another | Python, Lua | — | 34 | `ui.room()` |
-| `ui.push(page)` | opens a page over this one | all | — | 1 | `ui.push(second)` |
+| `ui.push(page)` | opens a page over this one; a page open already comes to the top, but for one with `arg=`, which is open once a row | all | — | 1 | `ui.push(second)` |
+| `ui.go(page)` | the page becomes the app's place, the only page open. Back from it leads to the app's first page, and from there out | Python, Lua; not in a game | — | 34 | `ui.go(house)` |
+| `ui.close(page)` | closes that page wherever it lies among the open ones: whether it was open | Python, Lua | — | 34 | `ui.close(recipe)` |
+| `ui.pages()` | the pages open now, the place first: Python their functions, Lua their names | Python, Lua | — | 34 | `ui.pages()` |
 | `ui.pop()` | closes the page | all | — | 1 | `ui.pop()` |
 | `ui.focus(key)` | moves the focus to a node | all | — | 1 | `ui.focus("add")` |
 | `ui.after(ms, name)` | runs an action or a hook later | all | — | 1 | `ui.after(500, "close")` |

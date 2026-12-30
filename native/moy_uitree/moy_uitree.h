@@ -80,6 +80,7 @@ enum {
                             // offers its way back there (moy_ui_api_way), `uit_run_backed` answers it
     UIT_F_BAR = 1 << 17,    // the page is a bar: every icon alone in it draws at one size, the zone's
     UIT_F_PEEK = 1 << 19,   // a peek (moy_ui_api_peek): the page beside the shown one, whose pictures stay held
+    UIT_F_PLACE = 1 << 20,  // the page is a place of its app's (ui.go), over no other: what a console's bar goes by
     UIT_F_COLUMN = 1 << 18, // the page reads as rows: a wide one stands in a column (moy_ui_api_page_column)
 };
 // The frame flags' bits 8..15: the pages on the stack (the band's Back).

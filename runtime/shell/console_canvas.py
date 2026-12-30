@@ -131,7 +131,7 @@ class CanvasBinding:
             ws.wm.land()                   # its pixels go with the run
         run.app_full_canvas = False
         run.app_window_canvas = False
-        run.barless = run.page_over = run.whole = False
+        run.barless = run.page_over = run.page_stays = run.whole = False
         stock = run.stock
         if stock is None:
             return

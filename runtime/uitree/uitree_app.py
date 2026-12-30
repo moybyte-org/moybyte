@@ -273,6 +273,7 @@ class Engine(S.Builder):
         takes=\"arg\"."""
         self._bind()
         self.pages = self.pages[:1]
+        self.place = False
         self.openers = []
         self.shown_due = False
         self.arg_due, self.page_rows = None, {}

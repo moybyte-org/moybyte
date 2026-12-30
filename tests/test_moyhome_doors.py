@@ -2,7 +2,6 @@
 itself, and on the glass against a pretend home (tests/fake_home.py)."""
 
 import json
-import time
 from pathlib import Path
 
 import pytest
@@ -236,26 +235,22 @@ def test_an_alarm_takes_the_home_s_code_and_nothing_keeps_it(glass):
     assert glass.where()[:2] == ("house", 0)
 
 
-def test_home_comes_back_from_a_page_over_a_place_but_not_from_half_typed_words(glass):
-    def home():
-        _until(glass, lambda: glass.where()[:2] == ("home", 0))
-    glass.lua("IDLE = 300")
-    home()
+def test_only_what_somebody_is_in_the_middle_of_holds_the_way_home(glass):
+    """`stay=`: the console brings its start page back to Home (tests/test_start_page.py), but out of these."""
+
+    def stays():
+        glass.frames(4)
+        return glass.where()[1], glass.ws.run.page_stays
     for page in ("more", "room_open1", "ask"):
-        glass.lua("IDLE = nil")
         _run(glass, "ACTS.%s()" % page)
-        assert glass.where()[1] == 1, page
-        glass.lua("IDLE = 300")
-        home()
-    glass.lua("IDLE = nil")
-    _run(glass, "ACTS.ask() home_now().shown.question = 'Turn on the'")
-    glass.lua("IDLE = 300")
-    for _ in range(80):
-        glass.frames()
-        time.sleep(0.01)
-    assert glass.where()[:2] == ("home", 1)
-    _run(glass, "home_now().shown.question = ''")
-    home()
+        assert stays() == (1, False), page
+        if page != "ask":
+            glass.ws.run.player.face.back()
+            glass.frames(4)
+    _run(glass, "home_now().shown.question = 'Turn on the'")
+    assert stays() == (1, True), "half typed words"
+    _run(glass, "home_now().shown.question = '' ACTS.ask_close() ACTS.night()")
+    assert stays() == (1, True), "the night clock"
 
 
 def test_the_setup_picks_none_by_itself(tmp_path):

@@ -523,6 +523,7 @@ class GameTree:
                 setattr(api, k, getattr(base, k))
         api.push = self.push
         api.pop = self.pop
+        api.go = self.go
         ns["ui"] = api
         ns["__name__"] = name = "cart:" + str(cart.get("id") or cart.get("title") or "")
         uitree.named(name, True)
@@ -573,6 +574,10 @@ class GameTree:
             self.dirty = True
             return
         self._close()
+
+    def go(self, build):
+        import uitree as _S
+        raise _S.UIError("N09", "ui.go in a game", fix="ui.push opens a page over the game")
 
     def _back(self):
         """B on a page that allows it: a dialog's first button, else the page

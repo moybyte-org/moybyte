@@ -1002,6 +1002,12 @@
   "pop": {
    "level": 1
   },
+  "go": {
+   "level": 2
+  },
+  "close": {
+   "level": 2
+  },
   "focus": {
    "level": 1
   },
@@ -1033,6 +1039,10 @@
  },
  "queries": {
   "about": "what a handler or a canvas's draw asks the engine (a build that asks is B01): the Python reference's; Lua has no canvas and draws through moybyte.ui",
+  "pages": {
+   "level": 2,
+   "returns": "the pages open now: the place, then each page over it"
+  },
   "room": {
    "level": 2,
    "returns": "(w, h, step): in a page's build alone, its room and what a pixel of spacing is there"
@@ -1155,6 +1165,10 @@
      "type": "list",
      "level": 2,
      "compiled": false
+    },
+    "stay": {
+     "type": "cond",
+     "level": 2
     }
    },
    "heads": "Python: a page is a function opening `with ui.page(TITLE):`, pushed as `ui.push(FUNCTION)` (L2); Lua and C: a named page, `ui.page(NAME, BUILD, { title = ... })`, pushed by its name"
