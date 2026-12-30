@@ -148,8 +148,8 @@ def test_the_api_is_frozen_with_the_image_verbs():
     swipe roles, a page's beside= and bar=, moybyte.lit and a look of the app's own; level 30
     moybyte.sign_in and signed_in, moybyte.depth and hour in a moving
     wallpaper, moybyte.media.announce and the OS row moy_code_entry; level 31
-    moybyte.house and screen, the OS row moy_game_seal, and a
-    module's "buttons" and "faces"; level 32 a drawing's move records and 33 its ease records; level 34 what the review of 25 to 33 changed."""
+    moybyte.house and the screen's light, and a
+    module's "buttons" and "faces"; level 32 the OS row moy_game_seal, a drawing's move records and 33 its ease records; level 34 what the review of 25 to 33 changed, which docs/app_api_v1.md §2 lists."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (34, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
@@ -419,6 +419,21 @@ def test_a_game_with_ui_tree_pages_needs_the_level_that_hosts_them(tmp_path):
     assert api_level.cart_level(folder, man) == 22
     man["moybyte"]["type"] = "app"
     assert api_level.cart_level(folder, man) == 1
+
+
+def test_no_name_reaches_an_app_without_a_review():
+    """docs/app_api_v1.md §2, "A new name": the line is written by hand once the owner has agreed."""
+    new, gone = api_level.unreviewed()
+    assert not new, "not reviewed (docs/app_api_v1.md §2, A new name): " + "; ".join(new)
+    assert not gone, "take these out of tools/api_reviewed.txt: " + "; ".join(gone)
+
+
+def test_a_name_that_was_not_there_is_told():
+    with open(api_level.REVIEWED, encoding="utf-8") as f:
+        text = f.read()
+    for line in ("call moybyte.idle()", "ui label.tone", "word tones pale", "word drawing EASE", "word cfg on_card"):
+        assert api_level.unreviewed(text.replace(line + "\n", "")) == ([line], []), line
+    assert api_level.unreviewed(text + "call moybyte.once()\n") == ([], ["call moybyte.once()"])
 
 
 APPS = os.path.join(ROOT, "tests", "fixtures", "apps")

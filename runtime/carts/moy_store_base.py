@@ -284,7 +284,7 @@ API_LEVEL = 34
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 34 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 34 sha256 ec9a05b6af9ea87a6bbb9a4e4cb9bd5fd4db27fe4df828048e2ee449972ca766
+# API fingerprint: level 34 sha256 ad9625b5e1a0823ab3a58daff634eb2e7cd1b61fe81c41b515a3f62bee1681e1
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -299,6 +299,8 @@ GONE = {
     "moybyte.menuitem": "menuitem(index, label, fn)",
     "moybyte.pair_home": "moybyte.house.pair()",
     "moybyte.screen": "moybyte.screen_light(on, level), under the permission `screen`",
+    "moybyte.hour": "moybyte.picture.hour()", "moybyte.depth": "moybyte.picture.depth(name)",
+    "theme.home": "an app's looks are its own, and theme.token(name) reads the theme's colours",
     "Image": "image(rows, mapping) builds a picture, image(name) loads one",
     "actors": _WORLD % "world.each(kind)", "add_actor": _WORLD % "spawn(kind, x, y)",
     "move_actor_to": _WORLD % "a.x = ... and a.y = ...",

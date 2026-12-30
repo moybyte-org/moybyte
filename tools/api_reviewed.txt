@@ -1,0 +1,1139 @@
+# Every name an app can be written against that has been through a review, a line each as
+# tools/api_level.py's `names` says it. tests/test_api_level.py compares it with the tables.
+#
+# A line is written by hand, once the owner has agreed to the name: what it does, who but the app
+# that asks for it would use it, what a person is told, and what it is called (docs/app_api_v1.md §2,
+# "A new name"). `tools/api_level.py --unreviewed` says what is missing. A name that goes takes its
+# line along.
+#
+# Reviewed: level 24 and below 2026-12-25 (docs/history/api_review_2026-12.md), 25 to 34 2026-12-30.
+call __errno()
+call _exit()
+call accept()
+call artwork.current()
+call artwork.follow(kind, old, new)
+call bind()
+call bt.keyboard()
+call carts.all()
+call carts.begin()
+call carts.can_journal()
+call carts.create()
+call carts.encode_image()
+call carts.end()
+call carts.hydrate()
+call carts.images()
+call carts.journal()
+call carts.readable()
+call carts.ready()
+call carts.rescan()
+call carts.save_image()
+call carts.slug()
+call clipboard.kind()
+call clipboard.put_text(text)
+call clipboard.seq()
+call clipboard.text(text)
+call clock_gettime()
+call close()
+call closedir()
+call connect()
+call console()
+call damage.again()
+call damage.all()
+call exit()
+call fcntl()
+call files.begin()
+call files.count(kind)
+call files.decode_cover()
+call files.decode_image()
+call files.decode_text()
+call files.delete(kind, name, trashed)
+call files.duplicate(kind, name, copy)
+call files.empty_trash()
+call files.encode_cover()
+call files.encode_image()
+call files.encode_text()
+call files.end()
+call files.history(kind, name, json)
+call files.history_commit(kind, name, ops, keyframe)
+call files.history_ops(kind, name, json)
+call files.list(kind, names)
+call files.load(kind, name, data)
+call files.move(kind, name, to, moved)
+call files.new_name(kind, title, name)
+call files.provenance()
+call files.readable()
+call files.ready()
+call files.rename(kind, name, title, renamed)
+call files.restore(kind, name, restored)
+call files.save(kind, name, data, saved)
+call files.sig()
+call files.stamp()
+call files.trash_list()
+call freeaddrinfo()
+call fstat()
+call getaddrinfo()
+call getcwd()
+call getenv()
+call getpeername()
+call getsockname()
+call getsockopt()
+call gettimeofday()
+call install.board()
+call install.can_pick()
+call install.chip()
+call install.consent()
+call install.find()
+call install.fit()
+call install.free()
+call install.hold()
+call install.home()
+call install.keep()
+call install.locked()
+call install.memory()
+call install.net()
+call install.op()
+call install.own()
+call install.pick()
+call install.release()
+call install.rescan()
+call install.root()
+call install.runtimes()
+call install.screen()
+call install.touches()
+call install.unlock()
+call install.wifi()
+call install.wifi_open()
+call install.writable()
+call isatty()
+call listen()
+call lseek()
+call mkdir()
+call mmap()
+call moy_code_entry()
+call moy_code_publish()
+call moy_game_data()
+call moy_game_erase()
+call moy_game_list()
+call moy_game_pmem()
+call moy_game_read()
+call moy_game_seal()
+call moy_game_sfx()
+call moy_game_snd()
+call moy_game_sound()
+call moy_game_write()
+call moy_present()
+call moy_present_hold()
+call moy_present_lut()
+call moy_present_size()
+call moy_rows_convert()
+call moy_screen()
+call moy_term_size()
+call moybyte.aes_ccm_open(key, sealed, tag, plain)
+call moybyte.aes_ccm_seal(key, data, tag, sealed)
+call moybyte.aes_ctr(key, data, text)
+call moybyte.aes_gcm_open(key, sealed, plain)
+call moybyte.aes_gcm_seal(key, plain, sealed)
+call moybyte.after(ms)
+call moybyte.at(t)
+call moybyte.award(id)
+call moybyte.ble()
+call moybyte.camera()
+call moybyte.cancel(id)
+call moybyte.clock(local)
+call moybyte.cover(id, png)
+call moybyte.dev_close(h)
+call moybyte.dev_get(h, what, value)
+call moybyte.dev_open(name, cfg)
+call moybyte.dev_read(h, data)
+call moybyte.dev_set(h, cfg)
+call moybyte.dev_write(h, data)
+call moybyte.dev_xfer(h, data, into)
+call moybyte.ed25519_public(secret, pub)
+call moybyte.ed25519_sign(secret, msg, sig)
+call moybyte.ed25519_verify(pub, msg, sig)
+call moybyte.every(ms)
+call moybyte.front()
+call moybyte.hmac_sha256(key, data, mac)
+call moybyte.house()
+call moybyte.house.pair()
+call moybyte.http()
+call moybyte.idle()
+call moybyte.installed(list)
+call moybyte.item_read(item, data)
+call moybyte.item_write(item, data)
+call moybyte.key_make(name, key)
+call moybyte.key_public(name, key)
+call moybyte.key_shared(name, peer, shared)
+call moybyte.lease()
+call moybyte.leds()
+call moybyte.lit()
+call moybyte.lobby()
+call moybyte.log(level, text)
+call moybyte.lora()
+call moybyte.match_digest(ticks, digest)
+call moybyte.media()
+call moybyte.menuitem(index, label)
+call moybyte.mic()
+call moybyte.midi()
+call moybyte.name(name)
+call moybyte.notify(summary, body)
+call moybyte.on(name, on)
+call moybyte.open_with(item, choose)
+call moybyte.pick(mime, mode)
+call moybyte.progress(id, value)
+call moybyte.random(n, data)
+call moybyte.recv(record)
+call moybyte.screen_light(on, level)
+call moybyte.secret_has(name)
+call moybyte.secret_set(name, address, header)
+call moybyte.send(app, name, args)
+call moybyte.service_running()
+call moybyte.service_start()
+call moybyte.service_stop()
+call moybyte.sha256(data, digest)
+call moybyte.share(data, mime)
+call moybyte.sign_in(name, address)
+call moybyte.signed_in(name)
+call moybyte.socket()
+call moybyte.status_panel(item, rows)
+call moybyte.status_remove(item)
+call moybyte.status_show(icon, state, order)
+call moybyte.status_state(item, state)
+call moybyte.sun(day)
+call moybyte.usb()
+call moybyte.x25519(secret, peer, shared)
+call munmap()
+call nanosleep()
+call nav.cover()
+call nav.cover_gen()
+call nav.edit(cart, tab)
+call nav.edit_file(cart, name, mode)
+call nav.in_use()
+call nav.is_system_app(cart)
+call nav.open_app(id)
+call nav.open_image(name, kind)
+call nav.open_text(name, kind, mode)
+call nav.play(cart)
+call nav.projects()
+call nav.run_script(kind, name)
+call notify.award()
+call notify.groups()
+call notify.today()
+call open()
+call opendir()
+call pins()
+call poll()
+call prefs.clear(key)
+call prefs.get(key, json)
+call prefs.set(key, json)
+call pthread_create()
+call pthread_detach()
+call pthread_exit()
+call pthread_join()
+call pthread_mutex_destroy()
+call pthread_mutex_init()
+call pthread_mutex_lock()
+call pthread_mutex_trylock()
+call pthread_mutex_unlock()
+call pthread_self()
+call read()
+call readdir()
+call recv()
+call recvfrom()
+call rename()
+call rmdir()
+call select()
+call send()
+call sendto()
+call setsockopt()
+call shutdown()
+call sleep()
+call socket()
+call stat()
+call surface.bar_h()
+call surface.canvas()
+call surface.chrome_scale()
+call surface.content_rect()
+call surface.font_scale()
+call surface.pointer()
+call surface.size()
+call surface.windowed()
+call theme.change()
+call theme.choices()
+call theme.colors()
+call theme.edit_file()
+call theme.gen()
+call theme.light()
+call theme.name(name)
+call theme.name_check()
+call theme.name_custom()
+call theme.names(names)
+call theme.set(name, variant)
+call theme.set_chrome_scale()
+call theme.set_pointer()
+call theme.set_variant(variant)
+call theme.token(role)
+call theme.variant(variant)
+call time()
+call uitree.action(name, label, hint, when, off, flags, letters, icon)
+call uitree.action_chars(a, chars)
+call uitree.action_row(a, slot)
+call uitree.arg(out)
+call uitree.build(page)
+call uitree.build_end()
+call uitree.draw_row()
+call uitree.dump(out)
+call uitree.error(out)
+call uitree.field_enum(slot, f, values)
+call uitree.focus(key)
+call uitree.frame(flags)
+call uitree.get_cell(slot, row, f, out)
+call uitree.get_int(slot)
+call uitree.get_text(slot, out)
+call uitree.labels(name, keys, words)
+call uitree.model(slot, names, types, key)
+call uitree.next(ev)
+call uitree.node(kind, key, parent)
+call uitree.node_action(node, a)
+call uitree.open()
+call uitree.pictures_changed(path)
+call uitree.pictures_drop(key)
+call uitree.pictures_put(key, w, h, data)
+call uitree.prop(node, name, src)
+call uitree.row_of(slot, model)
+call uitree.set_absent(slot)
+call uitree.set_int(slot, v)
+call uitree.set_model(slot, n, cells)
+call uitree.set_text(slot, s)
+call uitree.state(name, type, values)
+call unlink()
+call usb.drive()
+call usb.poll()
+call usb.turn_off()
+call usb.turn_on()
+call usleep()
+call wallpaper.backdrop()
+call wallpaper.carts()
+call wallpaper.current()
+call wallpaper.id_for(cart)
+call wallpaper.load_copy()
+call wallpaper.preview()
+call wallpaper.save_copy(data)
+call wallpaper.select(wp_id)
+call wallpaper.thumbnail()
+call wallpaper.title(wp_id)
+call wifi.hold()
+call wifi.release()
+call wifi.station()
+call write()
+device ble.advertise(name, data, interval_ms)
+device ble.close()
+device ble.connect(addr)
+device ble.connected()
+device ble.devices()
+device ble.disconnect()
+device ble.find(uuid)
+device ble.notified()
+device ble.on()
+device ble.open()
+device ble.read(handle)
+device ble.scan(ms)
+device ble.stop_advertising()
+device ble.subscribe(handle, on)
+device ble.value()
+device ble.write(handle, data, response)
+device house.close()
+device house.on()
+device house.open(speaker, screen, message)
+device house.pair()
+device house.read()
+device house.set(play, volume, muted, on, level)
+device house.state()
+device http.get(url, cap)
+device http.request(url, method, headers, body, cap, secret)
+device http.stream(url, window, start, secret)
+device http.tls()
+device leds.brightness(level)
+device leds.close()
+device leds.count()
+device leds.fill(rgb)
+device leds.open()
+device leds.set(i, rgb)
+device leds.show(colours)
+device lora.busy()
+device lora.close()
+device lora.config(freq, sf, bw, cr, power, sync, preamble)
+device lora.downlink(into)
+device lora.join(dev_eui, join_eui, app_key, dr)
+device lora.joined()
+device lora.listen(on)
+device lora.on()
+device lora.recv(into)
+device lora.send(data)
+device lora.uplink(port, data, confirmed, dr)
+device media.announce(src, volume)
+device media.last()
+device media.next()
+device media.now()
+device media.open()
+device media.pause()
+device media.play(src)
+device media.prev()
+device media.probe()
+device media.resume()
+device media.seek(seconds)
+device media.stamp()
+device media.stop()
+device media.tls()
+device media.volume(v)
+device mic.close()
+device mic.drops()
+device mic.open()
+device mic.rate()
+device mic.read(into)
+device midi.ble(addr)
+device midi.close()
+device midi.on()
+device midi.ports()
+device midi.send()
+device midi.state()
+device midi.uart(row, baud)
+device midi.usb(addr)
+device socket.open(url, first, cap, secret, login)
+device usb.close()
+device usb.devices()
+device usb.on()
+device usb.open()
+device usb.read()
+device usb.report()
+device usb.serial(addr, baud)
+device usb.write(addr, data)
+error ABSENT
+error BAD
+error BUSY
+error DENIED
+error FORGED
+error FULL
+error IO
+error NEEDS_VM
+error NOMEM
+error NOSTORE
+error OK
+error STALE
+game H
+game W
+game background
+game beep
+game btn
+game btnp
+game camera
+game cfg
+game circ
+game circb
+game clip
+game cls
+game col
+game draw_layer
+game erase
+game fget
+game fillp
+game flr
+game fset
+game image
+game key
+game keyp
+game layer.camera
+game layer.circ
+game layer.circb
+game layer.clip
+game layer.cls
+game layer.fillp
+game layer.line
+game layer.map
+game layer.oval
+game layer.ovalb
+game layer.pal
+game layer.palt
+game layer.pix
+game layer.print
+game layer.rect
+game layer.rectb
+game layer.spr
+game layer.sspr
+game layer.tline
+game layer.tri
+game layer.trib
+game line
+game list_files
+game load_scene
+game make_layer
+game map
+game menuitem
+game mget
+game moybyte.images image
+game moybyte.images image_background
+game moybyte.images image_size
+game moybyte.images image_spr
+game moybyte.images image_sspr
+game moybyte.prefs clear
+game moybyte.prefs get
+game moybyte.prefs set
+game moybyte.scenes load_scene
+game moybyte.scenes scene
+game moybyte.scenes scene_flags
+game moybyte.scenes scene_name
+game mset
+game music
+game music_stop
+game oval
+game ovalb
+game pal
+game palt
+game pin_read
+game pin_write
+game pix
+game players
+game pmem
+game print
+game quit
+game read
+game rect
+game rectb
+game rnd
+game scene
+game sfx
+game sget
+game sound_stop
+game spr
+game srand
+game sset
+game sspr
+game textmode
+game time
+game tline
+game touch
+game tri
+game trib
+game view
+game volume
+game write
+manifest achievements
+manifest animates
+manifest api
+manifest app
+manifest assets
+manifest audio_ring
+manifest config
+manifest edit
+manifest editor
+manifest entries
+manifest fixture
+manifest glass
+manifest graduated
+manifest handles
+manifest junior
+manifest min_screen
+manifest modules
+manifest modules.buttons
+manifest modules.faces
+manifest modules.heap
+manifest modules.heaps
+manifest modules.match
+manifest modules.memory
+manifest modules.native
+manifest modules.start
+manifest modules.types
+manifest modules.wasm
+manifest native
+manifest order
+manifest pause
+manifest permissions
+manifest pictures
+manifest read_only
+manifest receives
+manifest required
+manifest restart
+manifest saver
+manifest seed
+manifest service_kib
+manifest start_page
+manifest system
+manifest targets
+manifest type
+manifest wasi
+manifest world
+own bar_h()
+own content_rect()
+own files.badge(name)
+own files.kind
+own moybyte.clock_synced()
+own moybyte.events(into)
+own moybyte.picture.depth(name=None)
+own moybyte.picture.hour()
+own moybyte.pins()
+own moybyte.snd(buf=None)
+own moybyte.snd_close()
+own moybyte.snd_counts()
+own moybyte.snd_open(frames=0)
+own moybyte.source(src)
+own moybyte.status(icon, section, order=0)
+own open_editor(name=None)
+own screen()
+own theme()
+permission alarms
+permission appearance
+permission artwork
+permission audio
+permission autostart
+permission ble
+permission calc
+permission camera
+permission clipboard
+permission console
+permission editor
+permission files
+permission front
+permission full_access
+permission getcarts
+permission graphics
+permission house
+permission http
+permission input
+permission installed
+permission launch
+permission lease
+permission leds
+permission lora
+permission media
+permission media:url
+permission mic
+permission midi
+permission multiplayer
+permission music
+permission myart
+permission network
+permission notifications
+permission pins
+permission prefs
+permission screen
+permission signin
+permission storybook
+permission terminal
+permission usb
+ui action_props chars
+ui action_props hint
+ui action_props icon
+ui action_props keys
+ui action_props off
+ui action_props push
+ui action_props row
+ui action_props takes
+ui action_props unit
+ui action_props when
+ui app_fields back
+ui app_fields glass
+ui app_fields icon
+ui app_fields min
+ui app_fields size
+ui app_fields slots
+ui bubble
+ui bubble.cut
+ui bubble.head
+ui bubble.lines
+ui bubble.max
+ui bubble.on
+ui bubble.side
+ui bubble.signal
+ui bubble.status
+ui bubble.tone
+ui button
+ui button.alone
+ui button.arg
+ui button.focus
+ui button.icon
+ui button.kind normal,primary,danger,tonal,bar
+ui button.label
+ui button.look hero,menu
+ui button.marked
+ui button.span
+ui button.tone
+ui button.w
+ui canvas
+ui canvas.draw
+ui canvas.focus
+ui canvas.ground
+ui canvas.h
+ui canvas.hint
+ui canvas.keys
+ui canvas.mark
+ui canvas.pointer
+ui canvas.reads
+ui canvas.w
+ui card
+ui card.acts
+ui card.badge
+ui card.fill
+ui card.icon
+ui card.image
+ui card.label
+ui card.label_icon
+ui card.sub
+ui card.tone
+ui cards
+ui cards.changed
+ui cards.cols
+ui cards.cur
+ui cards.current
+ui cards.flow
+ui cards.group
+ui cards.h
+ui cards.label
+ui cards.look carousel,shelf,icons,column
+ui cards.most
+ui cards.new
+ui cards.pad
+ui cards.pick
+ui cards.tone
+ui cards.w
+ui case
+ui cells
+ui cells.clear
+ui cells.colors
+ui cells.cols
+ui cells.count
+ui cells.edge
+ui cells.first
+ui cells.focus
+ui cells.gap
+ui cells.h
+ui cells.on
+ui cells.pick
+ui cells.side
+ui child_props grow
+ui child_props span
+ui col
+ui common_props shown
+ui dialog
+ui dialog.buttons
+ui dialog.kind primary,danger
+ui dialog.labels
+ui dialog.look keys
+ui empty
+ui empty.icon
+ui empty.lines
+ui field
+ui field.changed
+ui field.commit
+ui field.edit open,stop
+ui field.focus
+ui field.grow
+ui field.hint
+ui field.keys text,number,name
+ui field.label
+ui field.max
+ui field.off hide,grey
+ui field.on
+ui field.secret
+ui field.selected
+ui field.when
+ui foot
+ui foot.look end,share,band
+ui grid
+ui grid.cols
+ui grid.gap
+ui grid.h
+ui grid.pad
+ui grid.rows
+ui grid.w
+ui group
+ui group.align start,center,end
+ui group.close
+ui group.gap
+ui group.image
+ui group.look card,rules,open
+ui group.pad
+ui group.size large
+ui hints
+ui hints.drop
+ui hints.keys
+ui hints.label
+ui hints.on
+ui hints.tail
+ui hook_props takes
+ui hook_props unit
+ui info
+ui info.icon
+ui info.signal
+ui info.tag
+ui info.tone
+ui info.value
+ui item
+ui item.icon
+ui item.kind danger
+ui item.label
+ui items
+ui items.cols
+ui items.focus
+ui items.move
+ui items.rows
+ui label
+ui label.align start,center,end
+ui label.caps
+ui label.face ui,title,mono,caption,result,display
+ui label.icon
+ui label.lines
+ui label.look chip
+ui label.scale
+ui label.size fit,text
+ui label.tone
+ui label.w
+ui label.wrap cut,word,char
+ui lent
+ui link
+ui link.acts
+ui link.count
+ui link.focus
+ui link.icon
+ui link.label
+ui link.mark
+ui link.signal
+ui link.sub
+ui link.swatch
+ui link.tag
+ui link.tone
+ui link.value
+ui menu
+ui month
+ui month.month
+ui month.next
+ui month.prev
+ui month.today
+ui month.year
+ui note
+ui note.icon
+ui note.lines
+ui offs grey
+ui offs hide
+ui page
+ui page.arg
+ui page.back
+ui page.bar
+ui page.beside
+ui page.rect
+ui page.shown
+ui page.status
+ui page.title
+ui page.world pause,run
+ui pane
+ui pane.grow
+ui pane.head
+ui pane.icon
+ui pane.labels
+ui pane.min
+ui pane.offered
+ui pane.size
+ui pane.start
+ui pane.still
+ui pane.tabs
+ui pane.title
+ui panel
+ui panes
+ui panes.dir row,col
+ui panes.focused
+ui panes.gap
+ui panes.grow
+ui panes.grown
+ui panes.min
+ui panes.size
+ui panes.start
+ui picture
+ui picture.icon
+ui picture.look tile
+ui picture.on
+ui picture.side
+ui picture.tone
+ui popover
+ui popover.anchor
+ui popover.at
+ui popover.close
+ui popover.w
+ui popover.wash page,view,none
+ui progress
+ui progress.label
+ui progress.look count
+ui progress.max
+ui queries colors
+ui queries fade
+ui queries text_size
+ui roles back
+ui roles complete
+ui roles confirm
+ui roles delete
+ui roles down
+ui roles duplicate
+ui roles full
+ui roles goto
+ui roles home
+ui roles left
+ui roles menu
+ui roles more
+ui roles new
+ui roles play
+ui roles redo
+ui roles rename
+ui roles right
+ui roles search
+ui roles swipe_left
+ui roles swipe_right
+ui roles system
+ui roles tools
+ui roles undo
+ui roles up
+ui row
+ui row.close
+ui row.gap
+ui row.mid
+ui row.pad
+ui row.wrap
+ui rows
+ui rows.by
+ui rows.changed
+ui rows.check
+ui rows.cur
+ui rows.current
+ui rows.dir row,col
+ui rows.empty
+ui rows.filter
+ui rows.group
+ui rows.pick
+ui rule
+ui scroll
+ui scroll.follow
+ui scroll.snap
+ui seg
+ui seg.focus
+ui seg.icons
+ui seg.label
+ui seg.labels
+ui seg.look seg,cycle,swatches,pictures
+ui seg.on
+ui seg.text
+ui slider
+ui slider.focus
+ui slider.hi
+ui slider.icon
+ui slider.label
+ui slider.lo
+ui slider.look bar,steps,blocks,seek
+ui slider.off hide,grey
+ui slider.on
+ui slider.when
+ui slot
+ui slot.min
+ui split
+ui split.align start,center,end
+ui split.dir row,col
+ui split.gap
+ui split.pad
+ui split.rule
+ui split.sizes
+ui status
+ui stepper
+ui stepper.focus
+ui stepper.next
+ui stepper.prev
+ui stepper.tone ink,dim
+ui stepper.value
+ui switch
+ui system_values current
+ui system_values desk
+ui system_values focus
+ui system_values handheld
+ui system_values input
+ui system_values tall
+ui system_values touch
+ui system_values wide
+ui table
+ui table.changed
+ui table.cols
+ui table.cur
+ui table.empty
+ui table.focus
+ui table.hint
+ui table.look peek
+ui table.on
+ui table.row
+ui tabs
+ui tabs.focus
+ui tabs.hint
+ui tabs.icons
+ui tabs.labels
+ui tabs.offered
+ui tabs.on
+ui tabs.text
+ui takes arg
+ui takes cells
+ui takes char
+ui takes none
+ui takes pointer
+ui takes row
+ui text_editor
+ui text_editor.find
+ui text_editor.find_on
+ui text_editor.focus
+ui text_editor.gutter
+ui text_editor.look ring
+ui text_editor.marks
+ui text_view
+ui text_view.face ui,title,mono,caption,result
+ui text_view.follow
+ui text_view.gutter
+ui text_view.links
+ui text_view.look well
+ui text_view.on
+ui text_view.syntax plain,sgr,python,lua,json,markdown
+ui text_view.wrap cut,word
+ui toast
+ui toast.burst
+ui toast.icon
+ui toast.key
+ui toast.look flat,badge,secret
+ui toast.sub
+ui toggle
+ui toggle.focus
+ui toggle.hint
+ui toggle.icon
+ui toggle.label
+ui toggle.off hide,grey
+ui toggle.on
+ui toggle.when
+ui tools
+ui tools.lend
+ui verbs action
+ui verbs after
+ui verbs app
+ui verbs cancel
+ui verbs derive
+ui verbs doc
+ui verbs enum
+ui verbs focus
+ui verbs hook
+ui verbs image
+ui verbs labels
+ui verbs model
+ui verbs opt
+ui verbs page
+ui verbs pictures
+ui verbs pop
+ui verbs post
+ui verbs push
+ui verbs record
+ui verbs row_of
+ui verbs skin
+ui verbs state
+ui verbs sys
+ui verbs work
+word cfg on_card
+word cfg opened
+word cfg opened_kib
+word cfg restarted
+word cfg room_kib
+word cfg vectors
+word cfg wide_frames
+word drawing BAND
+word drawing CIRCLE
+word drawing EASE
+word drawing ELLIPSE
+word drawing FILL
+word drawing MOVE
+word drawing PIE
+word drawing POLY
+word drawing RRECT
+word drawing TEXT
+word drawing WAVE
+word messages ble
+word messages house
+word messages http
+word messages midi
+word messages socket
+word messages usb
+word tones danger
+word tones dim
+word tones pale
+word tones value
+world events bump
+world events land
+world events leave
+world events press
+world events receive
+world events start
+world events timer
+world events touch
+world events untouch
+world fields cx
+world fields cy
+world fields flip
+world fields gravity
+world fields hidden
+world fields live
+world fields player
+world fields rot
+world fields say
+world fields size
+world fields solid
+world fields tag
+world fields tile
+world fields turn
+world fields vx
+world fields vy
+world fields x
+world fields y
+world props body
+world props gravity
+world props groups
+world props h
+world props layer
+world props leave
+world props life
+world props ox
+world props oy
+world props rot
+world props scale
+world props solid
+world props th
+world props tile
+world props tw
+world props w
+world settings actors
+world settings bounds
+world settings events
+world settings solid
+world settings view
+world table after
+world table boxes
+world table cast
+world table count
+world table each
+world table every
+world table face
+world table forward
+world table kind
+world table log
+world table nearest
+world table on_floor
+world table pause
+world table reset
+world table solid
+world table step
+world table top
+world table turn
+world table within
+world verbs draw_scene
+world verbs move_actor
+world verbs on
+world verbs remove_actor
+world verbs send
+world verbs spawn
+world verbs stage
+world verbs touching
+world verbs world

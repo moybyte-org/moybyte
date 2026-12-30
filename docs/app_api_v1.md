@@ -246,13 +246,25 @@ verbs' names, a layer's methods, the verbs that also draw an Image and each
 `game_table`), or the names reserved for a later level (its
 `reserved_table`), or the 2D event world's (its `world_table`: a world
 cart's names, a kind's props, an actor's fields and the events), or the names
-of Python and Lua alone (its `own_table`, read from the reference's rows). `tools/api_level.py` pins a
+of Python and Lua alone (its `own_table`, read from the reference's rows), or
+the words no other table has (its `words_table`: a label's tones, a drawing's
+records, the `cfg()` keys the console answers, a device's messages). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
 A name's level is beside it in [the reference](api_reference.md), whose
 generator gives a new one the console's.
+
+**A new name (owner, 2026-12-30): no new row without a review.** Before it is
+built, whoever wants it writes down what it does, who but the app that asks for
+it would use it, what already does nearly that, what a person is told where it
+needs a permission, and what it is called and answers in Python, Lua and C. The
+owner agrees, and then its line goes into `tools/api_reviewed.txt`, by hand,
+with the date. `tests/test_api_level.py` compares that list with the tables, so
+a call, argument, prop, word, manifest field or permission without a line is
+red, and so is a line whose name is gone. A name only one cart of ours may use
+is no way around it: there are none.
 
 **The rule (owner, 2026-12-25).** There are no users yet, so a name nobody's
 cart uses is renamed or removed outright: no cart in `system_carts/`, in
@@ -268,8 +280,17 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
-with its `secret`, `moybyte.socket`, `open_app` on an installed game, and the manifest's `pause` (29); an app's sign-in (30);
-`cfg("on_card")` and `cfg("restarted")` (31); a drawing's `move` records (32) and its `ease` records (33). A console
+with its `secret`, `moybyte.socket`, `open_app` on an installed game, and the manifest's `pause` (29); an app's sign-in and the manifest's `saver` (30);
+`cfg("on_card")` and `cfg("restarted")`, the manifest's `restart` and a module's `buttons` and `faces` (31);
+a drawing's `move` records (32) and its `ease` records (33). `moybyte.mic.read` answers bytes in Python
+since 25, samples before. Level 34 is what the review of 25 to 33 changed (owner, 2026-12-30): the manifest's
+`start_page` (was `front`) and `min_screen` (was `screen`); `moybyte.screen_light` under its own permission
+`screen` (was `moybyte.screen` under `house`), `moybyte.house.pair` and `on` (were `moybyte.pair_home` and the message
+`"house"`), its `set`'s `on=` and `level=` (were `lit=`, `light=`), a socket's `on` (was the message `"socket"`) and `login=`, its
+`secret=` for any server; `moybyte.picture.hour` and `.depth` (were `moybyte.hour` and `.depth`); `moybyte.sun` with
+both times at once, `moybyte.installed` in rows, `moybyte.idle` whatever plays, `announce_err` (was `say_err`); True or
+False from `lit`, `secret_has`, `sign_in`, `front`, `open_app`, `open_with`, `share` and `pick`; `theme.home` and
+`cards cols=` beside a `look=` gone, and the UI words §3 lists. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
