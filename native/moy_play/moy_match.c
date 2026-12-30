@@ -2287,9 +2287,10 @@ static void set_channel(moy_match_t *m, int want) {
 }
 
 // The beacon tick's channel (MOY_MATCH_HOME_CH): read where the radio is;
-// a free station follows its joined lobby's host, else goes where a pinned
-// peer was heard in the last FOLLOW_HOLD_MS, else stays where its beam's
-// peer was last heard, else home, else probes the other channels. A hosting console probes as a free one
+// a free station follows its joined lobby's host, else goes where its bound
+// beam's peer rests, else where a pinned peer was heard in the last
+// FOLLOW_HOLD_MS, else stays where a beam's peer was last heard, else home,
+// else probes the other channels. A hosting console probes as a free one
 // does until a guest has joined, so it finds a guest pinned elsewhere (a page
 // a Zero serves sits on its router's channel), then holds its channel; a
 // live match never tunes. While Nearby is open (state 1,
@@ -2371,6 +2372,10 @@ static void tune(moy_match_t *m, uint32_t now) {
     bool kin = held || talks;
     bool glances = talks && !held && gathers && (int32_t)(now - m->glance_due) >= 0;
     int follows = 0;
+    if (want == 0 && beam_holds_channel(m)) {
+        want = beam_rests(m, now);      // its peer's, before a pinned console it only follows
+        want = want != 0 ? want : beam_hears(m, now) ? m->ch : 0;
+    }
     if (want == 0 && follow_fresh(m, now)) {
         want = follows = m->follow_ch;
     }
@@ -2394,6 +2399,18 @@ static void tune(moy_match_t *m, uint32_t now) {
             m->rest = (uint8_t)want;
             want = PROBE[m->probe_at % sizeof(PROBE)];
             m->probe_at = (uint8_t)((m->probe_at + 1u) % sizeof(PROBE));
+        }
+    }
+    if (beam_listens(m) && !held && want != 0 && want == follows) {
+        // A receive state its person watches walks while it follows a pinned
+        // console too: an offer pinned to another channel cannot come to it.
+        m->probe = (uint8_t)((m->probe + 1u) % MOY_MATCH_BEAM_PROBE_HOME);
+        if (m->probe != 0) {
+            m->away = true;
+            m->rest = (uint8_t)want;
+            uint8_t to = GLANCE[m->probe_at % sizeof(GLANCE)];
+            m->probe_at = (uint8_t)((m->probe_at + 1u) % sizeof(GLANCE));
+            want = to;
         }
     }
     if (want == 0) {

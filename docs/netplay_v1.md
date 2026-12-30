@@ -287,7 +287,7 @@ probe's one tick or be lost. A pinned console never moves, and a live match neve
 is up goes back to that one, never to another of the same name, whose channel
 may differ (`moy_wifi_near_t`, `native/moy_net/moy_net.h`). A console in a beam's receive
 state (§7) has a person watching it, so while it listens it walks the list
-a channel every `MOY_MATCH_BEAM_PROBE_MS`, home each
+a channel every `MOY_MATCH_BEAM_PROBE_MS`, back where it rests each
 `MOY_MATCH_BEAM_PROBE_HOME`-th dwell, and an offer is said again every
 `MOY_MATCH_BEAM_OFFER_MS`, inside one dwell; the sender's own walk keeps the
 match's pace, which is what a free sender takes to reach a listener pinned
@@ -709,7 +709,8 @@ keeps. No beam starts while a match is live or a
 game holds the radio, a beam under way ends when a match goes live (in C) or
 a game takes the radio (`EspNowLink.start`), and a beam holds the channel
 while it is bound, as a peer on the cart does (§2's probes): a free station
-stays on the channel its beam's peer was last heard on
+goes to the channel its beam's peer says it rests on, before that of a pinned
+console it follows, and with none said stays where the peer was last heard
 (`MOY_MATCH_BEAM_HERE_MS`), which is where an offer taken on a probe tick
 came from. A receiver pinned to its router's channel (the page a Zero
 serves) cannot walk to an offer, so the receive state says itself in the
@@ -717,7 +718,9 @@ console's beacon while it listens and while it asks, and a sender offers
 on the channel of the pinned receiver it heard last; one that follows
 another pinned console keeps probing while it offers, so it hears the
 receiver (2026-12-16, #350: a CoreS3 following a P4 pinned to channel 4
-never reached a page on its Zero's channel). While a bound beam's peer is heard where it rests the link
+never reached a page on its Zero's channel). A free receiver that follows
+one keeps walking the same way, so it finds a pinned sender on another
+channel. While a bound beam's peer is heard where it rests the link
 asks the radio nothing (`tune`, 2026-11-19): on the Waveshare P4 the
 channel's read is two round trips to the C6 over the link the chunks arrive
 by, and with them a beam into that console stopped the C6 answering a few

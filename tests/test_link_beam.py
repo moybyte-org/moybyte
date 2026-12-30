@@ -647,6 +647,52 @@ def test_a_free_sender_finds_a_pinned_receiver_beside_another_pinned_console(tmp
     assert wsb.notices.said[-1][0] == "Got Pong" and wsa.notices.said[-1][0] == "Sent Pong"
 
 
+@pytest.mark.parametrize("ch", [1, 2, 6, 11])
+def test_a_free_receiver_finds_a_pinned_sender_beside_another_pinned_console(tmp_path, ch):
+    """The other way about: a page a Zero serves offers on its router's
+    channel, and a free receiver that follows another pinned console, here
+    on channel 4, still walks while it listens, stays where the offer is
+    while its person reads, and takes it there."""
+    air, clock, a, b, wsa, wsb = _setup(tmp_path)
+    a.wlan.ch, a.wlan.assoc = ch, True
+    c = tel._link(air, clock, b"\x03" * 6, name="Cy")
+    c.wlan.ch, c.wlan.assoc = 4, True
+    b.beam_receive(wsb)
+    assert _run(a, b, wsa, wsb, clock, 15000, until=lambda: b.wlan.ch == 4 and b.peers, each=c.poll)
+    _run(a, b, wsa, wsb, clock, 1000, each=c.poll)
+    a.beam_send(wsa, _cart(wsa))
+    assert _run(a, b, wsa, wsb, clock, 8000, until=lambda: wsb.confirm.open, each=c.poll)
+    _run(a, b, wsa, wsb, clock, 4000, each=c.poll)     # the person reads the question
+    assert b.wlan.ch == ch
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b), each=c.poll)
+    assert wsb.notices.said[-1][0] == "Got Pong" and wsa.notices.said[-1][0] == "Sent Pong"
+
+
+@pytest.mark.parametrize("other", [1, 11])
+def test_a_beam_goes_to_its_peers_channel_before_another_pinned_consoles(tmp_path, other):
+    """The receiver takes the offer a channel above the one its sender is
+    pinned to, while it follows another pinned console: it goes where the
+    sender's beacons say, not to the other's channel, so the beam binds and
+    crosses."""
+    air, clock, a, b, wsa, wsb = _setup(tmp_path, _LeakyAir())
+    a.wlan.ch, a.wlan.assoc = 5, True
+    c = tel._link(air, clock, b"\x03" * 6, name="Cy")
+    c.wlan.ch, c.wlan.assoc = other, True
+    b.beam_receive(wsb)
+    assert _run(a, b, wsa, wsb, clock, 15000, until=lambda: "Cy" in [p.name for p in b.peers.values()],
+                each=c.poll)
+    _run(a, b, wsa, wsb, clock, 6000, until=lambda: b.wlan.ch == 6, each=c.poll)
+    assert b.wlan.ch == 6
+    a.beam_send(wsa, _cart(wsa))
+    assert _run(a, b, wsa, wsb, clock, 140, until=lambda: wsb.confirm.open, each=c.poll)
+    _run(a, b, wsa, wsb, clock, 4000, each=c.poll)     # the person reads the question
+    assert b.wlan.ch == 5
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b), each=c.poll)
+    assert wsb.notices.said[-1][0] == "Got Pong" and wsa.notices.said[-1][0] == "Sent Pong"
+
+
 def test_an_offer_is_never_said_from_a_probe_channel(tmp_path):
     """A listening console that took an offer on the sender's probe tick
     would ask, answer and say its no where the sender is not."""

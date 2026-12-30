@@ -507,7 +507,11 @@ FILES_VERB_X, FILES_VERB_Y, FILES_VERB_STEP = 843, 522, 44
 BEAM_NOTICE = ("window.__moyState().then(function (s) { var n = s.notice_up; "
                "return !!(n && /^%s/.test(n[0])); })")
 BEAM_STATE = ("window.__moyState().then(function (s) { return 'BEAM ' + JSON.stringify("
-              "{beam: s.link_stats && s.link_stats.beam, notice: s.notice_up}); })")
+              "{beam: s.link_stats && s.link_stats.beam, notice: s.notice_up, link: s.link_stats && "
+              "[s.link_stats.channel, s.link_stats.tx, s.link_stats.rx, s.link_stats.peers]}); })")
+
+
+AIR = "__import__('moy_net').live_stats()[4:7]"
 
 
 def _verb_at(foot, verb):
@@ -521,28 +525,62 @@ def _said(seen, start):
     return bool(seen and seen.get("notice") and seen["notice"][0].startswith(start))
 
 
-def _partner_answers(stop):
-    """The console's person says yes to the beam's question once it asks."""
-    while not stop.is_set():
-        if _partner_py("ws.link.beamer().asked"):
-            _partner_py("ws.confirm.answer()")
-            return
-        time.sleep(0.5)
+# What the peer's radio does while it receives: the channel it is on (minus
+# one its Wi-Fi holds it to), what it follows, the beam (role, state, why,
+# bytes), the frames it heard and the consoles it hears.
+_PEER_SEES = ("(lambda l, s: (l.beamer().asked, s['channel'], s['channel_note'], "
+              "(lambda b: b and (b[0], b[1], b[2], b[6]))(l._m and l._m.beam_info()), "
+              "s['rx'], [(p[0], p[4]) for p in s['peers']]))(ws.link, ws.link.stats())")
+
+
+# A beacon the peer's link takes for one heard: a console pinned to channel
+# BESIDE by another network, which a free console follows. A low one, since
+# of two channels the lower is followed.
+BESIDE = 4
+_PEER_HEARS = ("(lambda l, p: l._m.dispatch(b'\\x02besid', bytes((p.PROTO, p.T_BEACON, 0)) + "
+               "b'Beside|glass||60|-%d', l._ticks_ms()) or 1)(ws.link, __import__('players'))"
+               % BESIDE)
 
 
 class _PartnerReceives:
-    """The peer in its receive state, its person answering yes, until
-    `end`, which waits for the answering thread to let go of the port."""
+    """The peer in its receive state, its person answering yes to the beam's
+    question, until `end`, which waits for the answering thread to let go of
+    the port. `beside`: another console pinned to another channel is heard
+    all the while (BESIDE). `saw` is what its radio did, for a beam that
+    fails."""
 
-    def __init__(self):
-        self.stop = threading.Event()
+    def __init__(self, beside=False):
+        self.stop, self.t0 = threading.Event(), time.monotonic()
+        self.saw, self.beside = [], beside
         assert _partner_py("ws.link.beam_receive(ws)"), "the %s's receive state" % glass.PEER
-        self.t = threading.Thread(target=_partner_answers, args=(self.stop,), daemon=True)
+        self.t = threading.Thread(target=self._answers, daemon=True)
         self.t.start()
 
+    def _answers(self):
+        said = False
+        while not self.stop.is_set():
+            t = time.monotonic()
+            if self.beside and not said:
+                _partner_py(_PEER_HEARS)
+            seen = _partner_py(_PEER_SEES)
+            self.saw.append((round(t - self.t0, 1), round(time.monotonic() - t, 1)) + seen)
+            if seen[0] and not said:
+                _partner_py("ws.confirm.answer()")
+                said = True
+            time.sleep(0.5)
+
     def end(self):
+        if self.stop.is_set():
+            return
         self.stop.set()
         self.t.join(timeout=90)
+        print("the %s saw (s, the look's s, asked, channel, its note, beam, frames, peers):"
+              % glass.PEER)
+        last = None
+        for look in self.saw:
+            if look[2:6] != last:
+                print("  %s" % (look,))
+            last = look[2:6]
 
 
 def _page_sends(zero, steps, load=True):
@@ -562,7 +600,11 @@ def _page_sends(zero, steps, load=True):
         {"wait": 1500}, {"js": BEAM_STATE},
         {"waitFor": BEAM_NOTICE % "(Sent|Send stopped|Can)", "timeout": 120000},
         {"js": BEAM_STATE}]
+    with zero.quiet() as r:
+        before = r.eval(AIR)
     got = zero.browser().run(steps, check=False)
+    with zero.quiet() as r:
+        print("the Zero's relay, frames out, in, refused: %s, then %s" % (before, r.eval(AIR)))
     return _tagged(got, "BEAM"), out + got
 
 
@@ -601,6 +643,7 @@ def test_a_file_beams_from_the_console_to_the_page_and_back(zero, mirror, tmp_pa
             {"wait": 500}, {"tap": list(FILES_DOWNLOADS)}, {"wait": 800},
             {"tap": list(FILES_FIRST)}, {"wait": 800},
             {"tap": _verb_at(("WITH", "MOVE", "SEND", "DEL", "OPEN"), "SEND")}], load=False)
+        stop.end()
         (tmp_path / "beam.log").write_text(out)
         assert _said(sent, "Sent"), "the page sent it: %s" % (sent,)
         _until("the %s kept what came back" % glass.PEER, lambda: _partner_py(
@@ -633,8 +676,9 @@ _HEARD_END = """exec('del ws.notices.notice\\ndel ws._heard', {'ws': ws})"""
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
     """The page sends the first cart of its Projects to the console in its
-    receive state, which finds the page's channel, asks its person, checks
-    the streamed hash and lands the cart on its shelf beside its own."""
+    receive state, which finds the page's channel though it follows a
+    console pinned to another (BESIDE), asks its person, checks the streamed
+    hash and lands the cart on its shelf beside its own."""
     _needs_password(zero)
     _partner("desk")
     import push_cart
@@ -642,12 +686,13 @@ def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
     before = set(_partner_shelf("[c.get('path') for c in ws.carts.all]"))
     landed = []
     _partner_py(_HEARD)
-    stop = _PartnerReceives()
+    stop = _PartnerReceives(beside=True)
     try:
         sent, out = _page_sends(zero, [
             {"tap": list(FILES_PROJECTS)},
             {"wait": 800}, {"tap": list(FILES_FIRST)}, {"wait": 800},
             {"tap": _verb_at(("SEND", "PLAY", "OPEN"), "SEND")}])
+        stop.end()
         (tmp_path / "beam.log").write_text(out)
         assert _said(sent, "Sent"), "the page sent it: %s" % (sent,)
         landed = _until("the cart on the %s's shelf" % glass.PEER, lambda: [
