@@ -269,7 +269,7 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
 with its `secret`, `moybyte.socket`, `open_app` on an installed game, and the manifest's `pause` (29); an app's sign-in (30);
-`cfg("on_card")` and `cfg("restarted")` (31). A console
+`cfg("on_card")` and `cfg("restarted")` (31); a drawing's `move` records (32). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -848,7 +848,7 @@ says a store file was written. A put or a drop runs in a handler (S06).
 A drawing (level 29) is a file of shapes, `"MSHP"` then the records
 `native/moy_gfx/moy_backdrop.h` lays out, smooth at any size and dithered
 where the glass has fewer colours.
-Its `move` records carry the shapes after them along, drift, fall or sway, and
+Its `move` records (level 32) carry the shapes after them along, drift, fall or sway, and
 in a Lua app they go on by themselves while the drawing shows, 30 times a
 second at most, drawn in their places alone: not under a finger or while pages
 slide, nor on a dark screen.
