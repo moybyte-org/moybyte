@@ -137,6 +137,7 @@ def _gone(board, what):
 
 def _measure(board, label, crash0, up, want):
     """The step's figures, and the console's and the heaps' health."""
+    perf.refused_by_design(board)       # (a step can stop the VM that counts them)
     st = board.state(keys=("cart", "front", "stack", "cart_error", "vm"))
     assert st, _gone(board, "%s: `state` did not answer" % label)
     assert st.get("vm") is not False, (
