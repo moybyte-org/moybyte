@@ -26,6 +26,7 @@ pthread_cond_t moy_sync_cv = PTHREAD_COND_INITIALIZER;
 
 typedef struct {
     moy_evq_ev_t h;
+    uint32_t room;              // the bytes of arguments it may come to hold
     char args[];                // h.n bytes and a NUL
 } ev_t;
 
@@ -292,13 +293,16 @@ static uint32_t next_of(const q_t *q, bool due) {
     return best;
 }
 
-static ev_t *make(uint32_t from, const char *app, const char *name, const char *args, size_t n) {
-    ev_t *e = mem(sizeof(ev_t) + n + 1u);
+static ev_t *make(uint32_t from, const char *app, const char *name, const char *args, size_t n,
+                  size_t room) {
+    room = room > n ? room : n;
+    ev_t *e = mem(sizeof(ev_t) + room + 1u);
     if (e == NULL) {
         return NULL;
     }
     e->h.from = from;
     e->h.n = (uint32_t)n;
+    e->room = (uint32_t)room;
     copy_name(e->h.app, sizeof e->h.app, app);
     copy_name(e->h.name, sizeof e->h.name, name);
     if (n) {
@@ -493,6 +497,11 @@ static bool sender(uint32_t from, char *app) {
 }
 
 int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args, size_t n) {
+    return moy_evq_post_room(to, from, name, args, n, n);
+}
+
+int moy_evq_post_room(uint32_t to, uint32_t from, const char *name, const char *args, size_t n,
+                      size_t room) {
     char app[MOY_EVQ_APP];
     MOY_SYNC_LOCK(&s_lock);
     bool ok = sender(from, app);
@@ -500,7 +509,7 @@ int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args,
     if (!ok) {
         return MOY_EVQ_STALE;
     }
-    ev_t *e = make(from, app, name, args, n);
+    ev_t *e = make(from, app, name, args, n, room);
     if (e == NULL) {
         return MOY_EVQ_NOMEM;
     }
@@ -534,6 +543,30 @@ int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args,
     return rc;
 }
 
+int moy_evq_renew(uint32_t to, const char *name, const char *args, size_t n) {
+    int rc = MOY_EVQ_EMPTY;
+    MOY_SYNC_LOCK(&s_lock);
+    int i = slot_of(to);
+    if (i < 0) {
+        rc = MOY_EVQ_STALE;
+    }
+    for (uint32_t k = i < 0 ? 0u : s_q[i]->count; rc == MOY_EVQ_EMPTY && k > 0u; k--) {
+        ev_t *e = s_q[i]->ev[k - 1u];
+        if (e->h.from != 0u || strcmp(e->h.name, name) != 0) {
+            continue;
+        }
+        rc = MOY_EVQ_RANGE;
+        if (n <= e->room) {
+            memcpy(e->args, args, n);
+            e->args[n] = 0;
+            e->h.n = (uint32_t)n;
+            rc = MOY_EVQ_OK;
+        }
+    }
+    MOY_SYNC_UNLOCK(&s_lock);
+    return rc;
+}
+
 void moy_evq_tell(uint32_t to, const char *name) {
     MOY_SYNC_LOCK(&s_lock);
     int i = slot_of(to);
@@ -556,7 +589,7 @@ static int fan(uint32_t from, const char *app, const char *to_app, const char *n
     uint32_t refused = 0, fulls = 0;
     bool sys = system_pid(from);
     for (uint32_t i = 0; i < MOY_EVQ_PROCS; i++) {
-        ev_t *e = make(from, app, name, args, n);
+        ev_t *e = make(from, app, name, args, n, n);
         if (e == NULL) {
             break;
         }
