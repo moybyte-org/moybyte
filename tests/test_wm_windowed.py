@@ -2930,33 +2930,24 @@ def test_the_drops_take_the_stamps_oldest_first_then_the_home_frame(tmp_path):
     assert all(w.buf is not None and w.buf.live for w in wins.values())
 
 
-def test_the_homes_kept_frame_goes_under_an_app_short_of_a_whole_piece(tmp_path, monkeypatch):
-    """The home's kept frame and band stay while PSRAM has a piece of a
-    heap's growth step, and under the home itself; under an app without one
-    they go, and the home makes them again."""
+@pytest.mark.parametrize("stays", (False, True))
+def test_the_homes_kept_frame_goes_when_an_app_comes_in_front(tmp_path, monkeypatch, stays):
+    """The home's kept frame and band leave PSRAM to what comes in front of
+    it, but on a canvas that says they stay, and the home makes them again."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     ws.home.open_library()
     drv.frame(1 / 30)
+    if stays:
+        monkeypatch.setattr(type(ws.sys_canvas), "HOME_FRAME_STAYS", True, raising=False)
     home = ws.launcher_layer
     home.prealloc_retained()
     held = home._lib_cache, home._band_bg
     assert all(c is not None and c.live for c in held)
-    st = list(mm.stats())
-    step = st[20]
-    monkeypatch.setattr(mm, "stats", lambda: tuple(st))
-    st[1] = step - 1
-    home.tidy()
-    assert all(c.live for c in held)
     ws.open_settings()
-    st[1] = step
-    home.tidy()
-    assert all(c.live for c in held)
-    st[1] = step - 1
-    home.tidy()
-    assert not any(c.live for c in held)
+    assert [c.live for c in held] == [stays, stays]
     home.prealloc_retained()
-    assert home._lib_cache is None
+    assert (home._lib_cache is not None) == stays       # nothing asks for them under an app
     ws.home.open_library()
     drv.frame(1 / 30)
     home.prealloc_retained()

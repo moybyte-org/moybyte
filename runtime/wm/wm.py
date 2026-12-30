@@ -450,6 +450,7 @@ class FullscreenStackWM:
         back the bar strips of the kinds that left the stack; an app that
         left it is let go at the next frame (`Spine.note_route`)."""
         self.content_gen += 1
+        self.ws.launcher_layer.left()
         self.ws.bar_layer.drop_left(self.stack)
         self.ws.spine.note_route(self.stack)
 

@@ -4454,7 +4454,6 @@ class Workstation:
                     if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
                         self.heap_tidy()
                         player.tidy()
-                        self.launcher_layer.tidy()
                 except Exception as exc:  # noqa: BLE001 -- an idle tick never ends a session
                     if not self._idle_warned:
                         self._idle_warned = True

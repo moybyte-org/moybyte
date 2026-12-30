@@ -1708,7 +1708,9 @@ parked stamps oldest-first (a parked window's buffer is made a cache where
 it stands, and one dropped re-renders once on return, the path a resize
 takes), the overlays' snapshots, the home's retained frame (its
 `_lib_cache`, the band's backdrop and the cards' faces, which live across
-switches: the home is console mode's root and hot on return), the layers a
+switches on a canvas that says so, `HOME_FRAME_STAYS`: the P4s'. Elsewhere
+the frame and the backdrop go as something comes in front of the home, and
+the way back paints live), the layers a
 modal keeps what lies under it in (a dialog's held page and the frame under
 the pause card, `ui_host.Hold`), the drag backdrop, the bar's strips, the
 wallpaper's bake, the shelf's covers and the letters filled from their

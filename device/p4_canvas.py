@@ -59,6 +59,7 @@ class P4SystemCanvas(SystemCanvas):
     # (moy_l2.h's MOY_L2_LINE), which enable_ppa reads from
     # moy_ppa.CACHE_LINE; tests/test_p4_display.py pins the two equal.
     CACHE_LINE = 64
+    HOME_FRAME_STAYS = True     # under an app (LauncherHomeLayer.left): PSRAM holds both
 
     @classmethod
     def enable_ppa(cls):

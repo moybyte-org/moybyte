@@ -324,16 +324,13 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._band_bg = None
             self._lib_unsupported = True
 
-    def tidy(self):
-        """The kept frame and the band let go under an app that left PSRAM no
-        piece of a heap's growth step (`Workstation.heap_tidy`'s moment): the
-        ledger gives them up to an ask it refuses, and until then they part
-        what the app's next page and download need whole. The home paints
-        live once at the return."""
-        if self.ws.screen == self.id or (self._lib_cache is None and self._band_bg is None):
-            return
-        st = _mem.stats()
-        if st[1] >= st[20]:
+    def left(self):
+        """Something came in front of the home (`WM.on_nav`): its kept frame
+        and band go, PSRAM the app or the game needs whole, and the way back
+        paints live. They stay on a canvas that says so (HOME_FRAME_STAYS: a
+        board with PSRAM for both)."""
+        ws = self.ws
+        if ws.screen == self.id or getattr(ws.sys_canvas, "HOME_FRAME_STAYS", False):
             return
         for name in ("_lib_cache", "_band_bg"):
             cache = getattr(self, name)
