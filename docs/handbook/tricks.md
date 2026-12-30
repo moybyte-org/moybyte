@@ -135,9 +135,6 @@ def _draw():
     print('GOT IT!' if got else 'NOT YET', 8, 8, 10 if got else 7)
 ```
 
-<!-- moy=focus -->
-Moy: Lots of games use these same four checks.
-
 Try: Make the hero's box 6 by 6 instead of 8 by 8. Now a near miss really is a miss.
 
 ### In a real game
@@ -187,7 +184,7 @@ The hero is drawn only on some frames, so it blinks. Everyone knows what blinkin
 
 Try: Change 45 to 90. Twice as long to run away.
 
-<!-- moy=tip -->
+<!-- moy=focus -->
 Moy: Lots of games blink like this. Look for it next time you play.
 
 ### In a real game
@@ -196,7 +193,7 @@ Moy: Lots of games blink like this. Look for it next time you play.
 ## Sparks
 <!-- id=particles card=do_particles example_cart=moybyte.star_catcher -->
 
-Let's make a coin burst into sparks when you grab it.
+Grab a coin and it bursts into sparks. Here's how.
 
 ### A burst of sparks
 A spark is an actor that lives for less than a second: life=0.8 in its kind takes it out by itself. Every one flies off its own way, with a vx and a vy picked at random.
