@@ -265,6 +265,7 @@ LIFE_CLAIMS = {
     "moy_gfx/modmoy_gfx.c": (7, 0),
     "moy_input/moy_input_task.c": (1, 0),
     "moy_installer/app/main/installer_screen.c": (1, 0),
+    "moy_kernel/moy_boot_play.c": (1, 0),
     "moy_kernel/moy_kernel.c": (2, 0),
     "moy_kernel/moy_kmem_who.c": (1, 0),
     "moy_net/moy_live_svc.c": (1, 0),
