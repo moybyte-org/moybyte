@@ -1597,7 +1597,7 @@ static void carousel_caption(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int bx, in
     const int32_t *st = row->st;
     moy_text_target_t tg = {row->px, row->cap, (int)st[MOY_ST_W], (int)st[MOY_ST_CAM_X],
                             (int)st[MOY_ST_CAM_Y], (int)st[MOY_ST_CX0], (int)st[MOY_ST_CY0],
-                            (int)st[MOY_ST_CX1], (int)st[MOY_ST_CY1], 0, 0};
+                            (int)st[MOY_ST_CX1], (int)st[MOY_ST_CY1], 0};
     int look = s->look;
     int ti = ink >= 0 ? ink : moy_ui_token(look, MOY_UI_T_INK);
     int di = ink >= 0 ? ink : moy_ui_token(look, MOY_UI_T_INK_DIM);
@@ -2065,7 +2065,7 @@ void moy_ui_api_cells_foot(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_
     const int32_t *st = row->st;
     moy_text_target_t tg = {row->px, row->cap, (int)st[MOY_ST_W], (int)st[MOY_ST_CAM_X],
                             (int)st[MOY_ST_CAM_Y], (int)st[MOY_ST_CX0], (int)st[MOY_ST_CY0],
-                            (int)st[MOY_ST_CX1], (int)st[MOY_ST_CY1], 0, 0};
+                            (int)st[MOY_ST_CX1], (int)st[MOY_ST_CY1], 0};
     int x = (int)b[0], y = (int)(b[1] + b[3] - cap), w = (int)b[2], look = s->look;
     moy_target_fill(&tg, x, y, w, cap, row->pal[moy_ui_pidx(s->cart, moy_ui_token(look, MOY_UI_T_DESKTOP))]);
     moy_target_fill(&tg, x, y, w, fs, row->pal[moy_ui_pidx(s->cart, moy_ui_token(look, MOY_UI_T_EDGE))]);
@@ -2354,7 +2354,7 @@ void moy_ui_api_desk_caption(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int3
     const int32_t *st = row->st;
     moy_text_target_t tg = {row->px, row->cap, (int)st[MOY_ST_W], (int)st[MOY_ST_CAM_X],
                             (int)st[MOY_ST_CAM_Y], (int)st[MOY_ST_CX0], (int)st[MOY_ST_CY0],
-                            (int)st[MOY_ST_CX1], (int)st[MOY_ST_CY1], 0, 0};
+                            (int)st[MOY_ST_CX1], (int)st[MOY_ST_CY1], 0};
     moy_font_info_t uf;
     uint32_t uid = moy_ui_font(0, MOY_UI_FONT_UI, &uf);
     int sc = (int)g[MOY_UI_CELLS_TITLE_DY], x = (int)g[MOY_UI_CELLS_X0], y = (int)b[1], sep = 6 * c->fs;

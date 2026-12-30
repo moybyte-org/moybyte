@@ -123,7 +123,7 @@ local STAR, ROOM = 7, 75            -- the steps from one star to the next, and 
 -- function of `look` whose answer has `at` and `keeps` as this file's scenes do.
 PICTURES = { plain = function(look) return plain(look.colors) end }
 
--- How Home stands in the theme on now: looks/<its name>.json, read while it is on, and its `colors`,
+-- How Home stands in the theme on now: look_<its name>.json, read while it is on, and its `colors`,
 -- which are all there is for a theme Home knows nothing of. In it, and each may be left out: `edge`,
 -- `gap` and `pad`, the page's margins on a large glass, in pixels at 1x; `keys`, the round of a key on
 -- no card; `shares`, the parts' heights by name; `here`, "dots" or "name", how the bar says where one
@@ -136,7 +136,7 @@ local COLOURS = "0000001828527b2452008652ad51315a554ac6c3c6fff3efff004affa200ffe
     .. "52714252382984796b9c926be75929e79a29d6e32931e32929e38c29e3e7298ae7522ce7a52ce7e72cc6e72c7b73e329"
     .. "dee3f7adb6c6848a9c5a5d6be7dfd68c867b393c42292829632c29634929296552295563293c63422c63632c63632c42"
 function Look()
-    local look = JSON.read(read("looks/" .. theme.name() .. ".json")) or {}
+    local look = JSON.read(read("look_" .. theme.name() .. ".json")) or {}
     local function colour(role)
         local v = theme.token(role) or 0
         return v > 0xffffff and v & 0xffffff or tonumber(COLOURS:sub(6 * v + 1, 6 * v + 6), 16)

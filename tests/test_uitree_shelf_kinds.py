@@ -623,7 +623,7 @@ def test_a_pale_label_is_white_in_every_theme(tmp_path, monkeypatch, theme):
             build = '''
 def build():
     with ui.page("Shelf"):
-        with ui.group("", look="night"):
+        with ui.group(""):
             ui.label("Rain", tone=%s, size="fit")
             ui.label("Rain", tone=%s, size="fit")
 ''' % tones

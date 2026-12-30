@@ -1249,7 +1249,7 @@ void mg_text(uint16_t *dst, size_t dcap, int dw,
     (void)font;
     (void)nglyphs;
     (void)first;
-    moy_text_target_t t = {dst, dcap, dw, cam_x, cam_y, cx0, cy0, cx1, cy1, 0, 0};
+    moy_text_target_t t = {dst, dcap, dw, cam_x, cam_y, cx0, cy0, cx1, cy1, 0};
     moy_text(&t, pf, MOY_TEXT_PY, s, slen, x, y, (uint16_t)(col & 0xFFFF),
              scale, MOY_TEXT_LEFT, -1);
 }

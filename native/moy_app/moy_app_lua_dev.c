@@ -396,6 +396,13 @@ static int wake_on(lua_State *L, const char *name) {
     return 2;
 }
 
+// What follows a handler that was called last. A handler is called with a continuation, lua_callk, wherever
+// a wake calls one: a service's may then wait on a console call (moycore_svc.c's l_console).
+static int told(lua_State *L, int status, lua_KContext k) {
+    (void)L, (void)status, (void)k;
+    return 0;
+}
+
 // The message "lora" (its sender, event, n, rssi, snr * 4): fn(event, n, rssi,
 // snr).
 static int lora_heard(lua_State *L) {
@@ -404,7 +411,7 @@ static int lora_heard(lua_State *L) {
     lua_replace(L, 1);
     lua_pushnumber(L, luaL_optnumber(L, 5, 0) / 4);
     lua_replace(L, 5);
-    lua_call(L, 4, 0);
+    lua_callk(L, 4, 0, 0, told);
     return 0;
 }
 
@@ -554,8 +561,8 @@ static void usb_keep(lua_State *L, uint32_t ev, int32_t a, int32_t b, const uint
 
 typedef void keep_fn(lua_State *L, uint32_t ev, int32_t a, int32_t b, const uint8_t *p, size_t n);
 
-// The function on(fn) keeps, called with the `n` numbers of `v`.
-static void tell(lua_State *L, const int32_t *v, int n) {
+// The function on(fn) keeps, called with the `n` numbers of `v`; `k` goes on at `at` where it waited.
+static void tell(lua_State *L, const int32_t *v, int n, lua_KContext at, lua_KFunction k) {
     if (lua_getfield(L, ST, "fn") != LUA_TFUNCTION) {
         lua_pop(L, 1);
         return;
@@ -563,11 +570,20 @@ static void tell(lua_State *L, const int32_t *v, int n) {
     for (int i = 0; i < n; i++) {
         lua_pushinteger(L, v[i]);
     }
-    lua_call(L, n, 0);
+    lua_callk(L, n, 0, at, k);
 }
 
-// Every record waiting on the object's handle kept, and told to on(fn)'s
-// function: 0, or the read's refusal.
+// The record at `p`: its three numbers into `v`, itself kept: its length.
+static int32_t keep_one(lua_State *L, keep_fn *keep, const uint8_t *p, int32_t v[3]) {
+    size_t n = le(p + 2, 2);
+    v[0] = (int32_t)le(p, 2);
+    v[1] = (int32_t)le(p + 4, 4);
+    v[2] = (int32_t)le(p + 8, 4);
+    keep(L, (uint32_t)v[0], v[1], v[2], p + HEAD, n);
+    return HEAD + (int32_t)n;
+}
+
+// Every record waiting on the object's handle kept: 0, or the read's refusal.
 static int32_t drain(lua_State *L, keep_fn *keep) {
     for (;;) {
         int32_t h = opened(L), r;
@@ -576,12 +592,8 @@ static int32_t drain(lua_State *L, keep_fn *keep) {
             return 0;
         }
         for (int32_t at = 0; at < r;) {
-            size_t n = le(p + at + 2, 2);
-            int32_t v[3] = { (int32_t)le(p + at, 2), (int32_t)le(p + at + 4, 4),
-                             (int32_t)le(p + at + 8, 4) };
-            keep(L, (uint32_t)v[0], v[1], v[2], p + at + HEAD, n);
-            tell(L, v, 3);
-            at += HEAD + (int32_t)n;
+            int32_t v[3];
+            at += keep_one(L, keep, p + at, v);
         }
         lua_pop(L, 1);
         if (r < 0) {
@@ -603,9 +615,29 @@ static int32_t catch_up(lua_State *L) {
     return h < 0 ? h : on ? 0 : drain(L, keeper(L));
 }
 
+// Each record kept and told from byte `at` on of the read on the stack: what it read, where, how many bytes.
+static int rec_told(lua_State *L, int status, lua_KContext at) {
+    (void)status;
+    keep_fn *keep = keeper(L);
+    for (;; at = 0) {
+        const uint8_t *p = lua_touserdata(L, 2);
+        for (int32_t v[3], r = (int32_t)lua_tointeger(L, 3); at < r;) {
+            at += keep_one(L, keep, p + at, v);
+            tell(L, v, 3, at, rec_told);
+        }
+        lua_settop(L, 0);
+        int32_t h = opened(L), r;
+        if (h <= 0 || (r = moy_app_lua_dev(L, READ, h, NULL, 0, NULL, 0, CAP, &p)) <= 0) {
+            return 0;
+        }
+        lua_pushlightuserdata(L, (void *)p);
+        lua_pushinteger(L, r);
+    }
+}
+
 static int l_rec_wake(lua_State *L) {
-    drain(L, keeper(L));
-    return 0;
+    lua_settop(L, 0);
+    return rec_told(L, LUA_OK, 0);
 }
 
 // ble.devices(), usb.devices(): what the records named, in the list's order.
@@ -720,6 +752,30 @@ static int l_midi_open(lua_State *L) {
     return k;
 }
 
+// The messages from byte `i` on of the read on the stack's top (its port, what it read, where, how many
+// bytes), then those of the ports under it.
+static int midi_told(lua_State *L, int status, lua_KContext i) {
+    (void)status;
+    for (;; i = 0) {
+        int32_t v[4] = { (int32_t)lua_tointeger(L, -4) }, n = (int32_t)lua_tointeger(L, -1);
+        const uint8_t *p = lua_touserdata(L, -2);
+        while (i + 3 <= n) {
+            v[1] = p[i];
+            v[2] = p[i + 1];
+            v[3] = p[i + 2];
+            i += 3;
+            tell(L, v, 4, i, midi_told);
+        }
+        lua_pop(L, 4);
+        if (lua_gettop(L) < 2) {
+            return 0;
+        }
+        n = moy_app_lua_dev(L, READ, (int32_t)lua_tointeger(L, -1), NULL, 0, NULL, 0, 240, &p);
+        lua_pushlightuserdata(L, (void *)p);
+        lua_pushinteger(L, n);
+    }
+}
+
 // Each port's messages, 3 bytes each: fn(port, status, data1, data2), which
 // may open and close ports.
 static int l_midi_wake(lua_State *L) {
@@ -729,19 +785,8 @@ static int l_midi_wake(lua_State *L) {
         lua_pop(L, 1);
         lua_pushvalue(L, -1);       // the ports from 2 on, the last the key
     }
-    for (int k = lua_gettop(L); k > 1; k--) {
-        int32_t v[4] = { (int32_t)lua_tointeger(L, k) }, n;
-        const uint8_t *p;
-        n = moy_app_lua_dev(L, READ, v[0], NULL, 0, NULL, 0, 240, &p);
-        for (int32_t i = 0; i + 3 <= n; i += 3) {
-            v[1] = p[i];
-            v[2] = p[i + 1];
-            v[3] = p[i + 2];
-            tell(L, v, 4);
-        }
-        lua_pop(L, 1);
-    }
-    return 0;
+    lua_settop(L, lua_gettop(L) + 4);       // no read yet
+    return midi_told(L, LUA_OK, 0);
 }
 
 // The list of {port, transport, unit}.
@@ -1002,7 +1047,7 @@ static int house_heard(lua_State *L) {
     const char *from = lua_tostring(L, 1);
     if (from != NULL && strcmp(from, "system") == 0) {
         lua_getfield(L, ST, "fn");
-        lua_call(L, 0, 0);
+        lua_callk(L, 0, 0, 0, told);
     }
     return 0;
 }
@@ -1053,9 +1098,27 @@ static void http_rest(lua_State *L) {
     lua_pop(L, 1);
 }
 
+// The list's (2) requests from `i` on told.
+static int http_told(lua_State *L, int status, lua_KContext i) {
+    (void)status;
+    while (i < (lua_KContext)lua_rawlen(L, 2)) {
+        lua_rawgeti(L, 2, i);
+        lua_rawgeti(L, 2, i + 1);
+        i += 2;
+        if (((const req_t *)lua_touserdata(L, -1))->h != 0) {
+            lua_callk(L, 1, 0, i, http_told);
+        } else {
+            lua_pop(L, 2);
+        }
+    }
+    http_rest(L);
+    return 0;
+}
+
 // The message "http": on_done(req) for each request that waits for one and
 // has its answer or its failure, found first: one may ask for another.
 static int l_http_wake(lua_State *L) {
+    lua_settop(L, 0);
     kept(L, "waits");
     lua_newtable(L);
     int t = lua_gettop(L) - 1;
@@ -1074,17 +1137,7 @@ static int l_http_wake(lua_State *L) {
         lua_pushnil(L);
         lua_rawset(L, t);
     }
-    for (lua_Integer i = 1; i < n; i += 2) {
-        lua_rawgeti(L, t + 1, i);
-        lua_rawgeti(L, t + 1, i + 1);
-        if (((const req_t *)lua_touserdata(L, -1))->h != 0) {
-            lua_call(L, 1, 0);
-        } else {
-            lua_pop(L, 2);
-        }
-    }
-    http_rest(L);
-    return 0;
+    return http_told(L, LUA_OK, 1);
 }
 
 // Argument `i` of a request, its headers or its body, written to it.
@@ -1373,7 +1426,7 @@ static int sock_heard(lua_State *L) {
     int32_t *s = lua_touserdata(L, lua_upvalueindex(1)), news = 0;
     if (*s && number(L, *s, "news", &news) >= 0 && news) {
         lua_pushvalue(L, lua_upvalueindex(2));
-        lua_call(L, 0, 0);
+        lua_callk(L, 0, 0, 0, told);
     }
     return 0;
 }

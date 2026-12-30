@@ -220,6 +220,8 @@ def _trace(ctx):
             continue
         head, _, verb = py.rpartition(".")
         holder = moybyte if head == "moybyte" else getattr(ctx, head, None)
+        if head.startswith("moybyte."):
+            holder = getattr(moybyte, head[8:], None)
         if head in ROLES:
             holder = getattr(ctx, head, None)
         fn = getattr(holder, verb, None)
@@ -813,8 +815,6 @@ def _dec(v):
         return ("object", v.get("o"))
     if isinstance(v, list):
         return [_dec(x) for x in v]
-    if isinstance(v, bool):
-        return int(v)
     return v
 
 
@@ -1301,7 +1301,7 @@ def test_every_tier_answers_every_row_as_python_does(traces):
             continue
         for r in TIER_ROWS[tier]():
             name = r["name"]
-            if name not in py or own_form(r):
+            if name not in py or own_form(r) or name == "moybyte.sign_in":     # (a Lua app's: Python's is refused)
                 continue
             a = outcome(r, "python", py[name])
             b = outcome(r, tier, got[name])
@@ -1363,7 +1363,7 @@ def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):
         if r["name"] == "moybyte.installed":        # the two stores hold other carts
             a, b = [(x[0], x[1][:1]) for x in (a, b)]
         if r["name"] == "moybyte.screen_light":           # the host's console has no light of its own
-            assert a == (None, None) and 0 <= b[1] <= 100
+            assert a == (NONE, None) and 0 <= b[1] <= 100
             continue
         if not agree(r, a, b):
             differ["board " + r["name"]] = "cpython %r, board %r" % (a, b)

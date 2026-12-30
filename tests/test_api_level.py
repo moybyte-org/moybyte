@@ -222,7 +222,7 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
 
 def test_the_tables_are_the_ones_the_level_names():
     names = [n for n, _ in api_level.TABLES]
-    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved", "world", "own"]
+    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved", "world", "own", "words"]
     from runtime import cart_modules
     assert api_level.manifest_table() == sorted(
         list(moy_store_base.VENDOR_FIELDS) + ["modules." + f for f in cart_modules.FIELDS])

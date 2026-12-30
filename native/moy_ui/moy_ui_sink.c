@@ -33,7 +33,7 @@ int moy_ui_sink_mask(const moy_ui_sink_t *s, uint32_t font, int code, int x, int
     moy_text_target_t t = {
         row->px, row->cap, (int)st[MOY_ST_W], (int)st[MOY_ST_CAM_X], (int)st[MOY_ST_CAM_Y],
         (int)st[MOY_ST_CX0], (int)st[MOY_ST_CY0], (int)st[MOY_ST_CX1], (int)st[MOY_ST_CY1],
-        0, 0,
+        0,
     };
     int w = moy_text_glyph_a(&t, font, code, x, y, row->pal[moy_ui_pidx(s->cart, ci)], 1,
                              alpha);

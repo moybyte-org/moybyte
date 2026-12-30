@@ -1261,7 +1261,7 @@ def listing(c, state=None, had=None):
     only the board's install reads (its cover's url stays: the page fetches
     the cover of a cart the board does not hold); with `state` (cart_index.cart_state's
     word, as the board's own store has it) and `had` (the version its record
-    holds). Its `moybyte.api`, `screen` and `saver` stay, so the page says
+    holds). Its `moybyte.api`, `min_screen` and `saver` stay, so the page says
     when it needs a newer firmware and leaves out what its screen is too
     small for."""
     out = {}
@@ -1277,7 +1277,7 @@ def listing(c, state=None, had=None):
     out["core"] = bool((c.get("moybyte") or {}).get("core"))
     m = c.get("moybyte")
     if isinstance(m, dict):
-        out["moybyte"] = {k: m[k] for k in ("api", "screen", "saver") if k in m}
+        out["moybyte"] = {k: m[k] for k in ("api", "min_screen", "saver") if k in m}
     out["assets"] = [{"size": a["size"],
                       "files": dict((fn, {"size": m["size"]}) for fn, m in a["files"].items())}
                      for a in c["assets"]]
