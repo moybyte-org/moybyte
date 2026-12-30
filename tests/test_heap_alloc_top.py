@@ -15,7 +15,8 @@ import tarfile
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PATCH = os.path.join(ROOT, "patches", "esp_heap_aligned_alloc_top.patch")
+PATCHES = [os.path.join(ROOT, "patches", n) for n in
+           ("esp_heap_aligned_alloc_top.patch", "esp_heap_free_lists.patch")]
 
 HARNESS = r'''
 #include <assert.h>
@@ -41,11 +42,42 @@ static multi_heap_info_t info(void) {
     return i;
 }
 
+typedef struct {
+    size_t least, n, sum;
+    uintptr_t at;
+} tally_t;
+
+static void tally(void *ptr, size_t size, void *user) {
+    tally_t *t = user;
+    CHECK(size >= t->least);
+    t->n++, t->sum += size, t->at ^= (uintptr_t)ptr;
+}
+
+static bool walked(void *ptr, size_t size, int used, void *user) {
+    if (!used && size >= ((tally_t *)user)->least) {
+        tally(ptr, size, user);
+    }
+    return true;
+}
+
+// the free lists' answers are the whole walk's
+static void largest(void) {
+    CHECK(multi_heap_largest_free_block(H) == info().largest_free_block);
+    size_t least[] = { 16, 100, 5000, PAGE, 3 * MB };
+    for (int i = 0; i < 5; i++) {
+        tally_t a = { least[i] }, b = { least[i] };
+        multi_heap_walk_free(H, least[i], tally, &a);
+        multi_heap_walk(H, walked, &b);
+        CHECK(a.n == b.n && a.sum == b.sum && a.at == b.at);
+    }
+}
+
 static void fresh(size_t n) {
     free(Arena);
     Arena = aligned_alloc(PAGE, n);
     H = multi_heap_register(Arena + 100, n - 100);
     CHECK(H != NULL);
+    largest();
 }
 
 static uint8_t *top(size_t n) {
@@ -103,7 +135,11 @@ int main(void) {
     uint8_t *mid = top(2 * MB);
     CHECK(lo != NULL && mid != NULL);
     while (multi_heap_malloc(H, 64) != NULL) {
+        largest();
     }
+    while (multi_heap_malloc(H, 1) != NULL) {
+    }
+    CHECK(multi_heap_largest_free_block(H) == 0 && info().largest_free_block == 0);
     multi_heap_free(H, mid);
     CHECK(top(2 * MB + PAGE) == NULL);
     CHECK(top(2 * MB) == mid);
@@ -129,6 +165,7 @@ int main(void) {
             } else {
                 kept[j] = multi_heap_malloc(H, 1 + rand() % (112 * KB));
             }
+            largest();
         }
         for (int i = 0; i < 120; i++) {
             multi_heap_free(H, kept[i]);
@@ -173,8 +210,9 @@ def heap(tmp_path_factory):
             pytest.skip("the ESP-IDF checkout does not hold the pinned commit")
         with tarfile.open(fileobj=io.BytesIO(tar.stdout)) as t:
             t.extractall(into, filter="data")
-    with open(PATCH) as f:
-        subprocess.run(["patch", "-s", "-p1", "-d", str(tmp)], stdin=f, check=True)
+    for p in PATCHES:
+        with open(p) as f:
+            subprocess.run(["patch", "-s", "-p1", "-d", str(tmp)], stdin=f, check=True)
     d = tmp / "components" / "heap"
     (d / "host.c").write_text(HARNESS)
     cc = ["gcc", "-m32", "-g", "-Wall", "-Iinclude", "-I.", "-Itlsf", "-Itlsf/include",
