@@ -8,6 +8,7 @@
 #   index_entry         its entry in the board's index
 #   official_carts      the seed carts a release publishes: all but the test fixtures
 #   shelf_files         the files beside an index its official entries name, which os.moybyte.com mirrors
+#   shelf_entries       an index's carts of moybyte-org/carts, listed for its channel alone
 #   built_seed          a compiled seed cart built from its source, for its entry
 #   board_modules       a board build's native modules of the official compiled carts
 #   collected_modules   the modules the boards of one run built, per cart
@@ -50,7 +51,9 @@ Beside every payload, whether or not any console has the add-on installed:
     carts-<board>.json             an index in the store's format (version 1,
                                    runtime/carts/cart_index.py): an entry per
                                    official cart of THIS build, naming its API
-                                   level in moybyte.api, then one per add-on
+                                   level in moybyte.api, then the carts of
+                                   moybyte-org/carts listed for this channel
+                                   alone (shelf_entries), then one per add-on
                                    published for the board, newest first, each
                                    naming its page's digest in moybyte.fits, as
                                    many as INDEX_BUDGET holds (index_doc; the
@@ -105,7 +108,7 @@ import board_config  # noqa: E402
 import gen_device_carts  # noqa: E402
 import gen_web_blob as gwb  # noqa: E402
 from runtime.carts.cart_index import INDEX_LIMIT  # noqa: E402
-from runtime.moy_store_base import API_LEVEL, api_above, vendor  # noqa: E402
+from runtime.moy_store_base import API_LEVEL, api_above, builtin_ns, vendor  # noqa: E402
 from tools import api_level, wasm_module  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -537,6 +540,15 @@ def earlier_entries(data):
             and isinstance(c.get("moybyte"), dict) and c["moybyte"].get("fits")]
 
 
+def shelf_entries(data):
+    """The entries of an index (its bytes, signed or not) that are neither an
+    official cart nor an add-on: the carts of moybyte-org/carts listed for
+    this channel alone (tools/beta_shelf.py)."""
+    return [c for c in (_index_carts(data) if data else None) or ()
+            if isinstance(c, dict) and c.get("runtime") != CART_RUNTIME
+            and not builtin_ns(c.get("id"))]
+
+
 def referenced(data):
     """The set of names the index `data` (its bytes, signed or not)
     references: every entry's assets, cover and licence. None for a
@@ -639,26 +651,32 @@ def _led(entry):
     return led
 
 
+def index_bytes(doc):
+    return json.dumps(doc, indent=2).encode() + b"\n"
+
+
 def index_doc(board, entry, earlier=None, official=(), keep=None):
     """The bytes of `carts-<board>.json`: the `official` entries (this
-    build's official carts), the add-on `entry` (None: no add-on entry, this
-    one or an earlier one), then the add-on entries of
+    build's official carts), the board's earlier index's shelf entries
+    (shelf_entries), which stay until tools/beta_shelf.py takes them out, the
+    add-on `entry` (None: no add-on entry, this one or an earlier one), then
+    the add-on entries of
     the board's earlier index (`earlier`, its bytes) for another page, so a
     console a step behind its channel still finds the add-on its image fits:
     those `keep` (a predicate on an entry; None: all) answers true for, the
     newest of them that keep the document within INDEX_BUDGET."""
     if entry is None:
-        head, older = list(official), []
+        head, older = list(official) + shelf_entries(earlier), []
     else:
-        head = list(official) + [entry]
+        head = list(official) + shelf_entries(earlier) + [entry]
         older = [c for c in earlier_entries(earlier)
                  if c["moybyte"]["fits"] != entry["moybyte"]["fits"]
                  and (keep is None or keep(c))]
 
     def doc(n):
-        d = {"carts": [_led(c) for c in head + older[:n]],
-             "home": "https://os.moybyte.com/", "name": "Moybyte %s" % board, "version": 1}
-        return json.dumps(d, indent=2).encode() + b"\n"
+        return index_bytes({"carts": [_led(c) for c in head + older[:n]],
+                            "home": "https://os.moybyte.com/", "name": "Moybyte %s" % board,
+                            "version": 1})
     lo, hi = 0, len(older)          # the most entries that fit: its size grows with n
     while lo < hi:
         mid = (lo + hi + 1) // 2

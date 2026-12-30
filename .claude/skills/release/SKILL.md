@@ -48,6 +48,16 @@ export MOYBYTE_LUA_SIGNING_KEY=~/.moybyte-lua-signing-key.pem
 tools/deploy_dev.py --carts ~/Documents/Work/carts/_site   # --dry-run: no upload, no deploy
 ```
 
+**A cart for beta consoles alone** has `"channel": "beta"` in its `cart.json`
+in the carts repository, and is on no open shelf until the line goes. Listing
+it, a new version of it, and taking it off are one command, before the deploy
+above (consoles read the site's copy of the index):
+
+```bash
+tools/beta_shelf.py ~/Documents/Work/carts             # what each board's index gains and loses
+tools/beta_shelf.py ~/Documents/Work/carts --publish   # signs with MOYBYTE_OTA_SIGNING_KEY and uploads
+```
+
 It runs under the `.venv` python (another python runs it again under it;
 `tools/venv_guard.py`), asks origin for dev's and master's tips (`git
 ls-remote`), and refuses, before building anything, a master checkout that
