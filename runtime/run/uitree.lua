@@ -684,7 +684,7 @@ local SYS_T = { desk = BOOL, handheld = BOOL, tall = BOOL, wide = BOOL, focus = 
 local function getv(k, at)
   local ty = DECL[k]
   if not ty then undeclared(k, at) end
-  gate(OP_READ, k, at)
+  if not (building and PAGES[building].reads and PAGES[building].reads[k]) then gate(OP_READ, k, at) end
   if ty.derived then return BACK.derived(k) end
   if ty.t == "doc" then return DOCS[k] end
   local v = V[k]
@@ -950,7 +950,7 @@ function T.page(name, build, o)
   rule("page", at, name, build, o)
   if PAGES[name] then rule("twice", at, name, "page", "page", PAGES[name].at) end
   PAGES[name] = { name = name, fn = build, title = o.title or "", status = o.status, arg = o.arg, shown = o.shown, at = at,
-                  world = o.world, back = o.back, rect = o.rect, beside = o.beside, bar = o.bar }
+                  world = o.world, back = o.back, rect = o.rect, beside = o.beside, bar = o.bar, reads = o.reads }
   PAGE_ORDER[#PAGE_ORDER + 1] = name
 end
 
@@ -968,6 +968,17 @@ local function seal()
       end
     end
     if p.shown ~= nil then use_action(p.shown, "none", p.at, "the page " .. q(name) .. "'s shown") end
+    if p.reads ~= nil then
+      local of = {}
+      for _, k in ipairs(type(p.reads) == "table" and p.reads or { p.reads }) do
+        if not DECL[k] then undeclared(k, p.at) end
+        if DECL[k].derived then
+          fail("T03", p.at, "the page " .. q(name) .. "'s reads names " .. q(k) .. ", a derive", "states", q(k), "the states it is worked out from")
+        end
+        of[#of + 1], of[k] = k, true
+      end
+      p.reads = of
+    end
     for i, side in ipairs({ "left", "right" }) do
       local other = p.beside and p.beside[i]
       if other and other ~= "" and not PAGES[other] then
@@ -1939,6 +1950,42 @@ end
 
 -- -- pages, the commit and the commands --------------------------------------------------
 
+local ROOMS = __ui_rooms
+__ui_rooms = nil
+
+-- the room of page `p`: that of the app's first page, or of one over it, which has the console's bar
+local function room_of(p)
+  if not ROOMS then return SYS.w or W or 320, SYS.h or H or 240, 1 end
+  local w, h, w1, h1, cs, fs = ROOMS()
+  local step = cs % fs == 0 and cs // fs or cs / fs
+  if p.def.bar == false or p == stack[1] or p.def.beside then return w, h, step end
+  return w1, h1, step
+end
+
+local BUILT = nil               -- the page under build
+
+function T.room()
+  if not BUILT then
+    fail("N03", where(), "ui.room() outside a page's build", "in the build of the page whose room it is", "outside it",
+         "a build that asked runs again when its room is another")
+  end
+  local w, h, step = room_of(BUILT)
+  BUILT.w, BUILT.h, BUILT.step = w, h, step
+  return w, h, step
+end
+
+-- whether what page `p` was built from moved since: its room, where it asked, or a state of its reads=
+local function stale(p)
+  if p.w then
+    local w, h, step = room_of(p)
+    if p.w ~= w or p.h ~= h or p.step ~= step then return true end
+  end
+  for _, k in ipairs(p.def.reads or {}) do
+    if p.vers[k] ~= (VER[k] or 0) then return true end
+  end
+  return false
+end
+
 local function build_page(p)
   local root = setmetatable({ kind = "page", a = { p.def.title },
                               o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect,
@@ -1946,11 +1993,13 @@ local function build_page(p)
                                     beside = p.def.beside and table.concat({ p.def.name, p.def.beside[1] or "",
                                                                              p.def.beside[2] or "" }, "\n") },
                               kids = {}, at = p.def.at }, NodeMT)
-  building = p.def.name
+  building, BUILT = p.def.name, p
+  p.w, p.vers = nil, {}
+  for _, k in ipairs(p.def.reads or {}) do p.vers[k] = VER[k] or 0 end
   local ran = BACK.runs(RUN_BUILD)
   local ok, err = pcall(run_body, root, p.def.fn)
   BACK.runs(ran)
-  building = nil
+  building, BUILT = nil, nil
   if not ok then error(err, 0) end
   finish(root, p.def.name)
   p.root = root
@@ -2394,7 +2443,7 @@ T._in = {
   KEYMAP = KEYMAP, KEYS_ON = KEYS_ON, live = live, SYS = SYS, STOPS = STOPS, DERIVES = DERIVES, WORKS = WORKS, PAGES = PAGES, PAGE_ORDER = PAGE_ORDER, stack = stack, R = R,
   BACK = BACK, ModelMT = ModelMT, PICS = PICS, BACK_PICS = BACK_PICS,
   fail = fail, q = q, show = show, trace = trace,
-  frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, page_title = page_title,
+  frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, stale = stale, page_title = page_title,
   model_of = model_of, touched = touched, bump = function() GEN = GEN + 1 end,
   RUN = RUN, SKIN = SKIN, seal = seal, start = start, run_queue = run_queue, timers = timers,
   game = function(clock) OWNER, GAME_CLOCK = 32, clock end, game_clock = function() return GAME_CLOCK end,

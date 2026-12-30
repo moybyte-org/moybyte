@@ -147,6 +147,7 @@ class CartTree:
         self.dt = 0.0
         self._held = None           # the text editor a press placed the caret in, until its release
         self._compiled(eng, ns)
+        eng.rooms = pl.ui_rooms
         eng.open()
         pl.ui[0] = self._host.ctx   # the open's fresh context: the run's frame is its
 

@@ -732,9 +732,17 @@ class CEngine(Engine):
 
     # -- the build ----------------------------------------------------------------
 
+    rooms = None                # an app's: the rooms of its first page and of one over it (`HiddenBar.rooms`)
+
     def _ready(self):
         """The page built and checked by `uitree.Builder`, lowered into
         the store, and the Python tree let go: `root` is then `LOWERED`."""
+        if self.root is LOWERED and (self.room or self.reads) and self.stale():
+            at, self.root = self._x.focused(), None
+            self._build()
+            self._put()
+            if at:
+                self._x.want_focus(at)
         if self.root is None:
             self._made()
             step = self._slides() if self._lowered is not None and self._ui is not None else 0
@@ -755,6 +763,18 @@ class CEngine(Engine):
                 self.root = self._ahead[1]
             self._ahead = None
             self._put()
+
+    def room_now(self):
+        c = self.content
+        if c is None or callable(c):
+            return S.Builder.room_now(self)
+        unit = 1 if self.desk else self.fs
+        w, h, cs = c[2] // unit, c[3] // unit, self.scale or _lb.scale(self.fs)
+        if self.rooms is not None:
+            w, h, w1, h1, cs, unit = self.rooms()
+            if not self.first:
+                w, h = w1, h1
+        return w, h, cs // unit if cs % unit == 0 else cs / unit
 
     def _step(self):
         """The page shown now built, or lowered where it is built: one of the

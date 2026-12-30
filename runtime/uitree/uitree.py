@@ -882,7 +882,7 @@ class State:
             raise AttributeError(k)
         if k not in self._t:
             raise _undeclared(k, self._t)
-        if _NOW.app is not None:
+        if _NOW.app is not None and not (_NOW.building and k in _NOW.app.reads):
             e = _gate(OP_READ, k)
             if e is not None:
                 if _NOW.collect is None or e.code != "B01":
@@ -1568,7 +1568,7 @@ class Node:
 _C = {"shown": "cond"}
 SCHEMA = {
     "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
-             "rect": "ints", "beside": "lit", "bar": "lit"},
+             "rect": "ints", "beside": "lit", "bar": "lit", "reads": "lit"},
     "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit",
                   image="image"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
@@ -1808,7 +1808,9 @@ def page(title, **p):
     None where a side has none: on a console that slides pages, the finger
     takes the page to them (role:swipe_left, role:swipe_right), and so does
     a push of one. `bar=False`: the console's bar is off while the
-    page is the top one, where its app has the whole glass."""
+    page is the top one, where its app has the whole glass. `reads=` lists
+    the states the page is built from: the build may read them, and runs
+    again before the frame after one of them moved."""
     b = _b()
     where = _caller()
     if b.stack:
@@ -1820,6 +1822,16 @@ def page(title, **p):
                       found=str(_st()._t[arg]) if isinstance(arg, str) and arg in _st()._t else "undeclared",
                       fix="arg= naming a row_of of the pushed row's model")
     n = _node("page", "page", dict(p, title=title), where)
+    reads = p.get("reads")
+    if reads is not None:
+        for k in reads:
+            if k not in _st()._t:
+                raise _undeclared(k, _st()._t)
+            if k in _st()._derive:
+                raise UIError("T03", "the page %r's reads= names %r, a derive" % (title, k), where=where,
+                              expected="states", fix="the states it is worked out from")
+        b.reads = {k: _st()._ver[k] for k in reads}
+        del n.l["reads"], n.src["reads"]    # the build's, none of the engine's
     by = p.get("beside")
     if by is not None:
         if not isinstance(by, tuple) or len(by) != 2 or not all(f is None or callable(f) for f in by):
@@ -1827,6 +1839,21 @@ def page(title, **p):
                           expected="(LEFT, RIGHT), each a page function or None", fix="beside=(None, house)")
         n.src["beside"] = n.l["beside"] = "\n".join([_page_name(f) for f in (b.pages[-1],) + by])
     return n
+
+
+def room():
+    """In a page's build: its width and height, and how many of those a
+    pixel of a gap= is, in the unit a split's sizes= take. The console's bar
+    is off it where the page has one. A build that asked runs again before
+    the frame its room is another."""
+    if not _NOW.building:
+        raise UIError("N03", "ui.room() outside a page's build", expected="in the build of the page whose room it is",
+                      fix="a build that asked runs again when its room is another")
+    b = _NOW.app
+    page = b.root.l
+    b.first = len(b.pages) == 1 or page.get("bar") is False or page.get("beside") is not None
+    b.room = b.room_now()
+    return b.room
 
 
 def _page_name(f):
@@ -2703,10 +2730,27 @@ class Builder:
         self.trace = collections.deque((), 200) if TRACING else ()     # a board keeps none (`_trace`)
         self.unseen = set()         # the text states a secret field edits: the trace stars them
 
+    reads = {}                  # the states the page is built from, each at its version then
+    room = None                 # what ui.room() answered that build
+    first = True                # that page has the glass where the console's bar goes for its app's first
+
+    def room_now(self):
+        """The room of the page on top (`room`)."""
+        return 320, 240, 1
+
+    def stale(self):
+        """Whether what the page was built from moved since: its room, where it asked, or a state
+        of its reads=."""
+        for k, v in self.reads.items():
+            if self.s._ver[k] != v:
+                return True
+        return self.room is not None and self.room != self.room_now()
+
     def _build(self):
         was = _NOW.app
         _NOW.app = self
         self.stack, self.ctx, self.root = [], Ctx(), None
+        self.reads, self.room = {}, None
         _NOW.building = True
         ran = self.runs(RUN_BUILD)
         try:

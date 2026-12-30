@@ -424,8 +424,18 @@ swipe down from the top edge (`docs/shell_ux_v1.md` §5). A page pushed over the
 is laid out under the bar. The person can keep the bar in Settings, so a page
 reads its room and never assumes it.
 
+**A page's room.** A build that shapes itself by its room asks `ui.room()`
+(level 34): the page's width and height, and what a pixel of spacing is, all in
+the unit a split's `sizes=` take. It is the room the page will have, the
+console's bar in or away, before the bar has moved. The build runs again before
+the frame its room is another: a window made larger, a turned glass, the bar
+kept. `reads=` names the states a page is built from (`ui.page("Home",
+reads=["layout"])`, Lua's `{ reads = { "layout" } }`): the build may read
+those, and runs again before the frame after one of them moved. Focus and
+scroll stay by their nodes' keys. What a page only shows is a template's.
+
 **Pages built once.** A page is a function that describes nodes and reads
-no state. Python's root page is the function named `build`, and a page opens
+no state but those of its `reads=`. Python's root page is the function named `build`, and a page opens
 `with ui.page(title):`, its containers `with` blocks. Lua registers each
 page by name, `ui.page(name, build, { title = ... })`, the first registered
 opening, and a container takes its body as its last argument. A page builds

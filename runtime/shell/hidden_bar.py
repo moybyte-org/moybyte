@@ -10,6 +10,7 @@ the app closed, crashed, left full screen or the person turned it off (Settings,
 A swipe down from the glass's top edge, or a mouse at it, lays the bar over the page as one more
 overlay (`layer`, registered in `FullscreenStackWM._overlay_layers`): the page keeps its room, so
 it is not laid out again. It goes by itself after SHOW_MS, or with a press on the page."""
+import layout_base as _lb
 import ui_draw as _ui_draw
 from chrome import _ticks_diff, _ticks_ms
 
@@ -81,6 +82,31 @@ class HiddenBar:
             return win is not None and run.app_window_canvas and win.full()
         # (an app on the small game canvas keeps its strip, which is part of its picture)
         return wm.top_is_player() and run.canvas is ws.sys_canvas
+
+    def rooms(self, run):
+        """The room `run`'s app has for its first page and for one over it, as `ui.room()` answers
+        them, whichever of the two shows now: (w, h, w, h) in the unit a split's `sizes=` take,
+        then what a pixel of spacing and one of a size are on the glass. The two rooms differ
+        only where this bar goes for the first."""
+        ws = self.ws
+        r = ws.app_content_rect()
+        w = w1 = r[2]
+        h = h1 = r[3]
+        desk = run.app_full_canvas and _lb.metric_class() == _lb.DESK
+        fs = 1 if desk or not run.app_full_canvas else ws.look.effective_font_scale()
+        if ws.front_bar and self.may(run) and run.player.cart_error is None and self._full(run):
+            if ws.windowed_chrome:
+                row = ws.wm._row_h()
+                h, h1 = (h, h - row) if run.whole else (h + row, h)
+            else:
+                cv, lay = ws.sys_canvas, ws.layout
+                w, h, w1, h1 = cv.w, cv.h, lay.cw, lay.ch
+        cs = _lb.scale(fs) if run.app_full_canvas else 1
+        k = run.rooms
+        if k is None or k[0] != w // fs or k[1] != h // fs or k[2] != w1 // fs or k[3] != h1 // fs or k[4] != cs \
+                or k[5] != fs:
+            k = run.rooms = (w // fs, h // fs, w1 // fs, h1 // fs, cs, fs)
+        return k
 
     def due(self):
         """The front app has the whole glass or its bar as `wants` says: asked

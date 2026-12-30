@@ -19,7 +19,7 @@ local LABELS, KEYMAP, DERIVES, WORKS, stack, R = I.LABELS, I.KEYMAP, I.DERIVES, 
 local PAGES, PAGE_ORDER = I.PAGES, I.PAGE_ORDER
 local fail, q, trace, frozen, fire, fire_fn = I.fail, I.q, I.trace, I.frozen, I.fire, I.fire_fn
 local fire_placed, event = I.fire_placed, I.event
-local build_page, touched, T = I.build_page, I.touched, I.T
+local build_page, stale, touched, T = I.build_page, I.stale, I.touched, I.T
 local RUN = I.RUN
 local KEYS_ON, live = I.KEYS_ON, I.live
 local PICS, BACK_PICS = I.PICS, I.BACK_PICS
@@ -1075,8 +1075,14 @@ end
 -- other set aside. A page whose tree is set aside takes neither. Whether it stands
 local function lowered(p, step, keep)
   made()
+  if p.root and stale(p) then
+    trace("build", p.def.name, "again")
+    p.root = nil
+    if LOWERED == p then p.refocus, LOWERED = R.focused, nil end
+  end
   if LOWERED == p then return true end
   local k, there = place_of(p.def)
+  if there and stale(ASIDE[k].p) then ASIDE[k].p, there = nil, false end
   if there and (ASIDE[k].p == p or not p.root) and exchange(k) then
     p.root, p.built, LOWERED = LOWERED.root, LOWERED.built, p
   else

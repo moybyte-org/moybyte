@@ -766,6 +766,10 @@ class Player(PlayerDiag):
         ws.app_abi.surface_set(ctx.grant, cv, w, h, fs, cs, win, r)
         self._placed = (ctx.grant, cv, w, h, fs, cs, win, r[0], r[1], r[2], r[3])
 
+    def ui_rooms(self):
+        """The rooms this app's pages have (`HiddenBar.rooms`)."""
+        return self.ws.hidden_bar.rooms(self.run)
+
     def _layout_args(self):
         """`(w, h, fs)` for a responsive app cart's `_layout` (#181).
 
@@ -2001,6 +2005,7 @@ class Player(PlayerDiag):
                                               request=ws.take_text_request(),
                                               keep=self._keep_grant, perms=self.granted,
                                               owner=self.pid))
+                ns["__ui_rooms"] = self.ui_rooms
             else:
                 make_run_grant(ws.app_context, cart, keep=self._keep_grant,
                                perms=self.granted, owner=self.pid)

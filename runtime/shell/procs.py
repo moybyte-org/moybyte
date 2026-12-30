@@ -162,6 +162,7 @@ class Run:
         # the way out.
         self.app_window_canvas = False
         self.room = None            # its content rect as last worked out (`BarLayer.content_rect`)
+        self.rooms = None           # ...and the rooms its pages have (`HiddenBar.rooms`)
         # Whether the page its app shows has the console's bar off
         # (`ui.page(bar=False)`): the bar's rows take the page's ground.
         self.barless = False
