@@ -439,7 +439,7 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.screen(on=-1, level=-1)` | the screen as the house has it: `on` 1 lights it, 0 puts it out until somebody touches the console or an alarm lights it, and that touch does nothing else; `level` 1 to 100 its brightness, which Settings then shows; -1 leaves either as it is. The level now, 0 while the screen is out | Python, Lua | `house` | 31 | `moybyte.screen(1, 80)` |
 | `moybyte.lit()` | 1 while the screen is on at its full light (while it is on, where the light has no levels), 0 while it is dimmed, under the screensaver or off, and on a board with no screen: a picture that moves by itself moves while it is 1 | all | — | 29 | `moybyte.lit()` |
 | `moybyte.idle()` | the seconds since anybody touched the console, a key or a pad counted; 0 while it plays music in the background | all | — | 29 | `moybyte.idle()` |
-| `moybyte.front()` | your program comes to the front, the game or app there put aside as it is: 0 where that one could not be picked up again | all | `front` from the background | 29 | `moybyte.front()` |
+| `moybyte.front()` | your program comes to the front, the game or app there put aside as it is. No (`false`, 0 in C) where that one could not be picked up again, and without `front`, where the player is only asked | all | `front` from the background | 29 | `moybyte.front()` |
 | `moybyte.installed()` | the other apps and games installed here, a line each: the id `open_app` takes, `app` or `game`, and the name | all | `installed` | 29 | `moybyte.installed()` |
 | `moybyte.cover(id)` | the picture of the app or game of that id, a PNG's bytes, which `ui.pictures.put` takes: `None` where it has none | all | `installed` | 29 | `moybyte.cover("paint")` |
 
