@@ -919,7 +919,6 @@ class Procs:
             print("Moybyte proc close:", exc)
         finally:
             self._uninstall(p, was)
-        self.ws.surface_write()     # the front run's room again, not the one that went
         pl.detached = False
         pl.min_held = False
         self._retire(p.run)
