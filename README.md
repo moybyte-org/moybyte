@@ -1,22 +1,18 @@
 # moybyte
 
-**A small operating system for ESP32 boards. Its software is cartridges — games,
-wallpapers and tools — and you can open, change and run any of them on the board
-itself, with no computer attached.** The same source tree also runs as a PC
-simulator and in a browser.
+**A small operating system for ESP32 boards. Its software is cartridges: games,
+wallpapers and tools. You can open most of them and change them on the board
+itself, without a computer.** It also runs on a PC and in a browser.
 
-It is in the family of TIC-80 and Picotron, a fantasy console with its editors
-built in, except that the launcher, the editor and the running cart are all
-ordinary processes under one window manager. A cart is a folder: a manifest, a
-Python or Lua script, a sprite sheet, a tilemap and a sound bank. There is no
-build step.
+If you know TIC-80 or Picotron, it's that kind of thing: a fantasy console with
+the editors built in. A cart is a folder with a manifest, a Python or Lua
+script, sprites, a map and sounds. There's no build step.
 
-The block editor and the built-in carts are aimed at kids. Underneath is a
-MicroPython firmware with C drawing and audio kernels, a Lua VM, over-the-air
-updates and a windowing shell, and all of it is open to read and change.
+The block editor and the built-in carts are made for kids. Underneath is
+MicroPython firmware, with the drawing, the audio and the Lua VM in C.
 
-Carts draw in 64 indexed colours on a 320×240 screen on every target. The shell
-around them adapts to the screen, from a 320×240 handheld to a 10″ desktop.
+Games draw in 64 colours at 320×240 on every board. The shell around them fits
+the screen, from a small handheld to a 10″ desk.
 
 This repo is the reference implementation of
 [moy core 0.4](https://github.com/moybyte-org/moy-spec), the public spec for the
@@ -25,30 +21,29 @@ cart format and its verbs.
 <p align="center">
   <img src="docs/media/readme/hero.png" width="1024" height="600"
        alt="The Moybyte desktop: the dock of apps on the left, and the Editor as a window on Star Catcher, its code on one side and the game playing in its Game pane on the other">
-  <br><em>The desktop, with Star Catcher open in the Editor: the code beside the game it runs.</em>
+  <br><em>Star Catcher open in the Editor, with the game running beside its code.</em>
 </p>
 
 | ![The sprite editor beside the running game in the Editor's window](docs/media/readme/paint.png) | ![A block program beside the game it drives in the Editor's window](docs/media/readme/blocks.png) |
 |:--:|:--:|
-| The sprite editor beside the running game | Blocks compile to the same Python |
+| The sprite editor beside the running game | Blocks turn into Python |
 
 ## What it runs on
 
 | target | |
 |---|---|
 | **LilyGO T-Deck Plus** (ESP32-S3) | 320×240 handheld with keyboard, trackball and touch |
-| **Waveshare ESP32-P4 7B** | 7″ 1024×600 touch screen, windowed desktop |
-| **Guition JC8012P4A1C** (ESP32-P4) | 10.1″ 1280×800 touch screen, the same desktop as the Waveshare |
-| **Elecrow CrowPanel Advance 10.1″** (ESP32-P4) | 10.1″ 1024×600 touch screen, the same desktop as the Waveshare |
-| **Guition JC3248W535** (ESP32-S3) | 3.5″ 480×320 touch screen |
-| **M5Stack CoreS3 SE** (ESP32-S3) | 2″ 320×240 touch screen with the Faces Gamepad3 or Keyboard3, the T-Deck's console |
-| **Seeed XIAO ESP32-S3** | no screen: it stores carts and serves the browser console over WiFi |
-| **ESP32-C3** (4 MB, e.g. Super Mini) | the same screenless store on the smallest chip, updated by cable |
-| **PC simulator** | `tools/simulate_desktop.py`, running the same `runtime/` modules as the boards |
-| **Browser** | MicroPython compiled to WebAssembly (`firmware/web_runner/`) |
+| **Waveshare ESP32-P4 7B** | 7″ 1024×600 touch screen, with windows |
+| **Guition JC8012P4A1C** (ESP32-P4) | 10.1″ 1280×800 touch screen, with windows |
+| **Elecrow CrowPanel Advance 10.1″** (ESP32-P4) | 10.1″ 1024×600 touch screen, with windows |
+| **Guition JC3248W535** (ESP32-S3) | 3.5″ 320×480 touch screen, held upright |
+| **M5Stack CoreS3 SE** (ESP32-S3) | 2″ 320×240 touch screen with the Faces Gamepad3 or Keyboard3 |
+| **Seeed XIAO ESP32-S3** | no screen. It keeps your carts, and you use it from a browser over Wi-Fi |
+| **ESP32-C3** (4 MB, e.g. Super Mini) | the same on the smallest chip, updated by cable |
+| **PC simulator** | `tools/simulate_desktop.py` |
+| **Browser** | `firmware/web_runner/`, or [try it](https://os.moybyte.com/) |
 
-Host and device are one codebase. Each firmware build freezes copies of the
-`runtime/` modules, so the simulator runs the same code as the boards.
+They all run the same code, `runtime/`.
 
 | ![The code editor on the 320x240 handheld](docs/media/readme/handheld_code.png) | ![The sprite editor on the 320x240 handheld](docs/media/readme/handheld_paint.png) |
 |:--:|:--:|
@@ -60,24 +55,24 @@ Tap a tile to read about it.
 
 <table>
 <tr>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/windows.gif" width="192" height="144" alt="Three windows taking turns in front"><br><b>Windows and processes</b></summary>The launcher, the editor and your game are all processes under one window manager: fullscreen on a handheld, overlapping windows on a desktop board.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/editors.gif" width="192" height="144" alt="An editor switching from code to a sprite to music"><br><b>Editors on the device</b></summary>Code, blocks, sprites, maps, scenes and music, on the board itself. Autosave with undo, and a crash opens the code at the failing line.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/apps.gif" width="192" height="144" alt="A page turning into a calculator, then a canvas"><br><b>Apps</b></summary>Paint, Files, Notes, Storybook, Calc and Settings. Drawings and documents go into a shared store that carts can read. Your own apps can be carts too (<a href="docs/app_api_v1.md">app API</a>).</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/windows.gif" width="192" height="144" alt="Three windows taking turns in front"><br><b>Windows</b></summary>Small screens show one thing at a time. Big ones are a desk, with your games, the editor and the apps in windows.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/editors.gif" width="192" height="144" alt="An editor switching from code to a sprite to music"><br><b>Editors on the device</b></summary>Code, blocks, sprites, maps, scenes and music, on the board itself. It saves as you go and has undo. If your game crashes, it takes you to the line.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/apps.gif" width="192" height="144" alt="A page turning into a calculator, then a canvas"><br><b>Apps</b></summary>Paint, Files, Notes, Storybook, Calc and more. A drawing from Paint can go in your game. You can write your own apps too (<a href="docs/app_api_v1.md">app API</a>).</details></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/languages.gif" width="192" height="144" alt="A snake and a moon meeting to make a star"><br><b>Python and Lua</b></summary>Write carts in either language. The verbs are the same in both, so a cart ports line by line. See <a href="docs/moy_cart_api.md">the verb table</a>.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/multiplayer.gif" width="192" height="144" alt="A ball crossing between two handheld consoles"><br><b>Local multiplayer</b></summary>Two consoles in the same room find each other over ESP-NOW and play one game on two screens. No router, no cables.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/pico8.gif" width="192" height="144" alt="A PICO-8 cart coming apart into its pieces and becoming a folder"><br><b>PICO-8 import</b></summary>Drop a <code>.p8</code> or <code>.p8.png</code> cart on the browser console and it becomes a Lua cart — art, map, sound and code — that opens in the editors.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/languages.gif" width="192" height="144" alt="A snake and a moon meeting to make a star"><br><b>Python and Lua</b></summary>Write your game in either. The functions have the same names in both (<a href="docs/moy_cart_api.md">the list</a>).</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/multiplayer.gif" width="192" height="144" alt="A ball crossing between two handheld consoles"><br><b>Local multiplayer</b></summary>Two consoles in the same room play one game on two screens. No router, no cables. Not on the 10″ boards yet.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/pico8.gif" width="192" height="144" alt="A PICO-8 cart coming apart into its pieces and becoming a folder"><br><b>PICO-8 import</b></summary>Drop a <code>.p8</code> or <code>.p8.png</code> cart on the browser console and it becomes a Lua cart you can open in the editors.</details></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/folders.gif" width="192" height="144" alt="A folder dropping into a slot and a new cart appearing on the shelf"><br><b>Carts are folders</b></summary>A manifest, a script, sprites, a map and sounds. There is no build step: a folder in the cart store is a cart on the launcher.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/updates.gif" width="192" height="144" alt="A chip taking an update, glitching, and rewinding"><br><b>Updates</b></summary>Signed over-the-air updates on a stable and a beta channel. If a new image doesn’t boot, the board goes back to the one before.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/browser.gif" width="192" height="144" alt="A console's screen lifting off into a browser window"><br><b>In the browser</b></summary>The same console runs in a tab and keeps your carts there. A board can also serve it over WiFi, so a phone or laptop edits that board’s carts.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/folders.gif" width="192" height="144" alt="A folder dropping into a slot and a new cart appearing on the shelf"><br><b>Carts are folders</b></summary>A cart is a folder with a script, sprites, a map and sounds. There's no build step.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/updates.gif" width="192" height="144" alt="A chip taking an update, glitching, and rewinding"><br><b>Updates</b></summary>Over Wi-Fi, on a stable or a beta channel. If a new version won't start, many boards go back to the old one.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/browser.gif" width="192" height="144" alt="A console's screen lifting off into a browser window"><br><b>In the browser</b></summary>The same console runs in a tab and keeps your carts there. You can also open a board's own page over Wi-Fi and edit its carts from a phone or laptop.</details></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/compiled.gif" width="192" height="144" alt="A spinning wireframe cube"><br><b>Compiled carts</b></summary>C, C++ or Rust compiled to WebAssembly instead of Python or Lua. A board runs it natively for its own chip; the browser console runs it on the browser's own engine. Doom and Jet Teapot are compiled carts (moy-spec's <a href="https://github.com/moybyte-org/moy-spec">COMPILED.md</a>).</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/getcarts.gif" width="192" height="144" alt="A cartridge dropping from a cloud onto a shelf as a progress bar fills"><br><b>Get Carts</b></summary>The console's store installs carts other people publish, over WiFi on a board or in the browser, showing each cart's licence before it fetches. The catalogue is <a href="https://github.com/moybyte-org/carts">moybyte-org/carts</a>.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/yours.gif" width="192" height="144" alt="A window's wallpaper cycling through patterns while an icon is repainted"><br><b>Make it yours</b></summary>Wallpapers — a cart can be one, running live — and window themes are editable on the console, from the Appearance app and its Edit theme….</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/compiled.gif" width="192" height="144" alt="A spinning wireframe cube"><br><b>Compiled carts</b></summary>You can write a cart in C, C++ or Rust too. Doom is one. moy-spec's <a href="https://github.com/moybyte-org/moy-spec">COMPILED.md</a> says how.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/getcarts.gif" width="192" height="144" alt="A cartridge dropping from a cloud onto a shelf as a progress bar fills"><br><b>Get Carts</b></summary>The console's store. It gets carts over Wi-Fi, or in the browser, and says which licence each one has. They live in <a href="https://github.com/moybyte-org/carts">moybyte-org/carts</a>.</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/yours.gif" width="192" height="144" alt="A window's wallpaper cycling through patterns while an icon is repainted"><br><b>Make it yours</b></summary>Pick a wallpaper, or run a cart as one. You can make your own colours for the windows too.</details></td>
 </tr>
 </table>
 
@@ -171,13 +166,7 @@ once whether to open a Python cart, which can reach the whole console.
 `docs/handbook/first_game.md` builds a whole game this way, step by step.
 
 For Lua, set `"runtime": "lua"` in the manifest and write `main.lua`.
-`system_carts/moybyte.sakura_lua.moy` is a Lua copy of `system_carts/moybyte.sakura.moy`, and a
-test checks that they draw the same pixels.
-
-A cart can also be compiled, from C, C++ or Rust (see "Compiled carts" above).
-A board with no native module for a compiled cart falls back to the
-interpreter rather than refusing it, and ESP 88 is a compiled cart besides
-Doom and Jet Teapot.
+`system_carts/moybyte.sakura_lua.moy` is `system_carts/moybyte.sakura.moy` in Lua.
 
 - [`docs/api_reference.md`](docs/api_reference.md) — every name a cart or an app
   can use; [`docs/moy_cart_api.md`](docs/moy_cart_api.md) is the guide to a game's.
@@ -190,18 +179,16 @@ Doom and Jet Teapot.
 
 ## The spec
 
-The cart format and verbs are a public spec,
-[moybyte-org/moy-spec](https://github.com/moybyte-org/moy-spec) (MIT), so carts
-don't depend on this implementation. It has `SPEC.md`, its own browser player, a
+The cart format and its functions are a public spec,
+[moybyte-org/moy-spec](https://github.com/moybyte-org/moy-spec) (MIT). It has `SPEC.md`, its own browser player, a
 `moy` command-line tool (`new`, `play`, `build`, `push`, `install`, `port`, …)
 and a PICO-8 converter. The spec covers what a game uses; the shell, editors,
 window manager and app API in this repo are outside it.
 
 ## Flash a board
 
-Without a toolchain, the [project site](https://os.moybyte.com/)
-flashes a board from Chrome or Edge over Web Serial, using the images from the
-`firmware-latest` release (served at `https://os.moybyte.com/releases/firmware-latest/`).
+The easy way is the [project site](https://os.moybyte.com/): plug the board in
+and flash the latest release from Chrome or Edge.
 
 From source, a board's image builds in Docker, so you need Docker and a user
 that can reach its daemon (`sudo usermod -aG docker "$USER"`, then log in
@@ -282,7 +269,7 @@ The threat model, what the console protects against and what it does not, is
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md): open an issue before starting a
 feature, and sign off every commit (`git commit -s`).
 
-The rule that catches people: host and device share one canvas class,
+One thing to know first: host and device share one canvas class,
 `device_canvas.DeviceCanvas`, which the host runs through
 `runtime/host/host_canvas.py`. A drawing change goes there, or carts stop behaving
 the same on every target.
