@@ -1179,10 +1179,10 @@ class DeleteConfirm:
         danger), and OK."""
         return self.ask_close(title, "", None, "tell", lines=tuple(rows))
 
-    def offer(self, title, rows, then, verb="open"):
+    def offer(self, title, rows, then, verb="open", no=None):
         """Say `title` over `rows` (as `tell`'s), with No and Open (or
-        `verb`'s word); `then()` on it."""
-        return self.ask_close(title, "", then, verb, lines=tuple(rows), told=True)
+        `verb`'s word); `then()` on it, `no()` on every other answer."""
+        return self.ask_close(title, "", then, verb, no, lines=tuple(rows), told=True)
 
     def ask_switch(self, title, rows, then, save=None):
         """Ask before the console moves to another Wi-Fi network: `title`
