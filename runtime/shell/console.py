@@ -2450,9 +2450,10 @@ class Workstation:
     def say_start_select(self):
         """Start became the game's (a game whose "buttons" lists start began,
         or came back from the pause menu): a short notice of the way to the
-        menu, where the input in use has a Select (`game_takes_start`)."""
+        menu, where the input in use has a Select (`game_takes_start`); not on
+        the touch pad, whose pause is on the glass."""
         b = self.run.buttons
-        if b is not None and b[-1] == "start":
+        if b is not None and b[-1] == "start" and not self.tpad.on:
             self.notices.notice("Start + Select: menu", "", "ok", 2500)
 
     def game_pauses(self):
