@@ -543,4 +543,5 @@ def test_the_bench_types_on_a_keyboard_nobody_plugged_in(con):
     _frame(table)
     assert not table.held("stop")
     assert N.inject(0, 0, b"\x00", 0) == -2                      # no keyboard's report
+    assert N.keyboards() == 1 and N.inject(0, 0, b"", 0) == 0 and N.keyboards() == 0
     table.cart_keys = False

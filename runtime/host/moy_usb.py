@@ -69,6 +69,7 @@ _SIGS = (
     ("moy_usb_sim_hid", [_U8, _U8, _U8, _B, ctypes.c_size_t], _U8),
     ("moy_usb_sim_hid_in", [_U8, _U8, _B, ctypes.c_size_t], None),
     ("moy_usb_pads", [], _U32),
+    ("moy_usb_keyboards", [], _U32),
     ("moy_usb_pad", [_I, ctypes.POINTER(_U32)], _P),
     ("moy_usb_hid_map", [_I, ctypes.POINTER(_U8), ctypes.POINTER(_U8), _P, ctypes.c_size_t], _I),
     ("moy_usb_inject", [_U8, _U8, _B, ctypes.c_size_t, _U32], _I),
@@ -151,6 +152,10 @@ def mice():
 
 def pads():
     return _lib().moy_usb_pads()
+
+
+def keyboards():
+    return _lib().moy_usb_keyboards()
 
 
 def hid_map(i):

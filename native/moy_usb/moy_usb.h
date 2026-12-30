@@ -183,6 +183,10 @@ moy_hidin_t *moy_usb_pad(int k, uint32_t *src);
 extern const char *const MOY_USB_PAD_NAMES[MOY_USB_PADS];
 // The pads attached: bit k, pad k.
 uint32_t moy_usb_pads(void);
+// How many keyboards have typed, each from its first key until it is unplugged
+// (a mouse's or a pad's dongle has a keyboard's interface nobody types on): with
+// one, its Python has "usbhid" among the inputs, as keys (wire_input.PadWatch).
+uint32_t moy_usb_keyboards(void);
 // Kept report map `i` (0 .. MOY_USB_MAPS-1): its device's address and its
 // interface, up to `cap` of its bytes into `out`; its length, or -ENOENT.
 int moy_usb_hid_map(int i, uint8_t *addr, uint8_t *iface, uint8_t *out, size_t cap);
@@ -205,7 +209,8 @@ int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx, uint8_t buttons, int32_t 
 // interface `iface` of the device at `addr`, read by the console as if the
 // device sent it, through that interface's own map; the device's own reports
 // there unread for `hold_ms` after, so a press holds. At address 0 a keyboard
-// nobody plugged in: a boot keyboard's report, its keys down until the next.
+// nobody plugged in: a boot keyboard's report, its keys down until the next,
+// and plugged in until one of no bytes.
 // 0, or -ENOENT for an interface the console does not read.
 int moy_usb_inject(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n, uint32_t hold_ms);
 // The drive's turn at the port: -EBUSY while a process holds the API, else
