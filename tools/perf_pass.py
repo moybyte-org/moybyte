@@ -1632,6 +1632,7 @@ class Stage:
         self.conditions = {}
         self.sites, self.sites_named = None, False
         self.late = None
+        self._wall = None          # the moving wallpaper put away (`still_desk`)
 
     def _phase(self, label, fn):
         """`fn` run as phase `label`: its failure is the phase's error (one
@@ -2492,8 +2493,9 @@ class Stage:
         return pushed
 
     def begin(self):
-        """The board at its desk with no cart, the diag off, what it was
-        noted for `end`."""
+        """The board at its desk with no cart, the diag off and its wallpaper
+        still (`still_desk`: a moving one holds memory of its own under
+        everything read here), what it was noted for `end`."""
         b = self.b
         st = b.state()
         if st.get("cart"):
@@ -2508,15 +2510,20 @@ class Stage:
             self.diag(False)
         else:
             b.pyexec("ws.show_fps = False", strict=True)
+        self._wall = self.still_desk()
+        self._wall.__enter__()
 
     def end(self, pushed=()):
         """The board as `begin` found it: no cart, the carts it pushed gone,
-        the diag and the FPS chip as they were."""
+        the wallpaper, the diag and the FPS chip as they were."""
         import push_cart
         b = self.b
         if b.state().get("cart"):
             b.leave_cart()
         push_cart.drop_folders(b, list(pushed))
+        wall, self._wall = self._wall, None
+        if wall is not None:
+            wall.__exit__(None, None, None)
         if self.diag_was:
             b.cmd("diag 1", wait_for="REMOTE diag")
         b.pyexec("ws.show_fps = %r" % self.chip)
