@@ -255,7 +255,7 @@ end
 function DRESS.sky(pen, o, g)
     local x, y, w, h = table.unpack(g.P.win)
     local k, n, sky, night, small, hr = g.k, o.slow, o.sky, g.night, g.small, g.h
-    local open, quick = not WEATHER.kinds[sky].wall, WEATHER.quick[sky]
+    local open = not WEATHER.kinds[sky].wall
     local big, t = max(min(k, h / 190), .5), max(1.2, g.D.line * k)
     pen:r(x, y, w, h, 0, g.glass)
     if night and open then
@@ -272,33 +272,39 @@ function DRESS.sky(pen, o, g)
         pen:c(sx, sy, r, g.shine)
         if moon then pen:c(sx - r * .45, sy - r * .22, r * .92, g.glass) end
     end
-    if sky == "clear" then cloud(pen, g, x + (w * .2 + n * 3) % (w + 100 * k) - 50 * k, y + h * .42, .5 * k, g.glass)
+    local function cross(X, Y, z, wide, at, v)      -- a cloud that goes `wide` and comes again, `v` a second
+        pen:moving({ x = at, vx = v * k, sx = wide }, function() cloud(pen, g, X, Y, z * k, g.glass) end)
+    end
+    if sky == "clear" then cross(x - 50 * k, y + h * .42, .5, w + 100 * k, w * .2, 1.5)
     elseif sky == "partly" then
-        cloud(pen, g, sx + (n * 5 % 200 - 100) * 1.5 * k, sy + 22 * k, 1.05 * k, g.glass)
-        cloud(pen, g, x + (w * .75 + n * 3) % (w + 140 * k) - 60 * k, y + h * .3, .6 * k, g.glass)
+        cross(sx - 150 * k, sy + 22 * k, 1.05, 300 * k, 0, 3.75)
+        cross(x - 60 * k, y + h * .3, .6, w + 140 * k, w * .75, 1.5)
     elseif sky == "wind" then
         for _, s in ipairs({ { .1, .16, 150 }, { .6, .32, 110 }, { .3, .5, 130 } }) do
             local l = s[3] * k
-            local cx, cy = x + (w * s[1] + n * 13 * k) % (w + l) - l * .6, y + h * s[2]
-            pen:way({ { cx - l * .5, cy + 5 * k }, { cx, cy - 3 * k }, { cx + l * .45, cy + 2 * k } }, t, t, g.pen, 1, 3)
+            local cx, cy = x - l * .6, y + h * s[2]
+            pen:moving({ x = w * s[1], vx = 26 * k, sx = w + l }, function()
+                pen:way({ { cx - l * .5, cy + 5 * k }, { cx, cy - 3 * k }, { cx + l * .45, cy + 2 * k } }, t, t, g.pen, 1, 3)
+            end)
         end
     elseif sky == "fog" then
         for _, s in ipairs({ { .5, .1, 2, .2 }, { .36, .55, 3, .32 }, { .6, .3, 1, .49 }, { .42, .8, 2, .65 } }) do
             local l = w * s[1]
-            pen:r(x + (w * s[2] + n * s[3] * k) % (w + l) - l, y + h * s[4], l, t, t / 2, g.pen)
+            pen:moving({ x = w * s[2], vx = s[3] * .5 * k, sx = w + l }, function() pen:r(x - l, y + h * s[4], l, t, t / 2, g.pen) end)
         end
     else
         local hard, go = WEATHER.heavy[sky], w + 170 * k
-        local v = hard and 0 or quick and n // 4 or n
         for i, c in ipairs({ { 1.15, .26, .2 }, { 1.35, .42, .27 }, { 1, .2, .18 } }) do
-            cloud(pen, g, x - 80 * k + ((i - 1) * go / 3 + v * 3 * k) % go, y + h * c[sky == "cloud" and 2 or 3],
-                  c[1] * k * (small and 1.2 or 1), sky == "storm" and i ~= 2 and g.shine or hard and g.pen or g.glass)
+            pen:moving({ x = (i - 1) * go / 3, vx = hard and 0 or 1.5 * k, sx = go }, function()
+                cloud(pen, g, x - 80 * k, y + h * c[sky == "cloud" and 2 or 3],
+                      c[1] * k * (small and 1.2 or 1), sky == "storm" and i ~= 2 and g.shine or hard and g.pen or g.glass)
+            end)
         end
         if hard then pen:r(x, y, w, h * .07, 0, g.pen) end
     end
 end
 
-local GUST, BLOWN = { [0] = 4, 9, 6, 11 }, { [0] = 6, 12, 9, 15 }       -- how far a step of a thing leans
+local GUST, BLOWN = 8, 11               -- how far a step of a thing leans in the wind
 function DRESS.town(pen, o, g)
     local x, y, w, h = table.unpack(g.P.win)
     local sky, night, hr, wet, dull = o.sky, g.night, g.h, WEATHER.heavy[o.sky], WEATHER.kinds[o.sky].wall
@@ -312,7 +318,7 @@ function DRESS.town(pen, o, g)
         return sky == "fog" and mix(c, g.low, back and .78 or .45) or c
     end
     local u = min(g.k, h / 200)
-    local gust = sky == "wind" and GUST[o.slow % 4] * u or wet and 7 * u or 0
+    local gust = sky == "wind" and GUST * u or wet and 7 * u or 0
     DRESS.piece(pen, g, "town", x, y + h, w, w, u, function(step) return -gust * step end)
 end
 
@@ -324,9 +330,11 @@ end
 
 function DRESS.curtains(pen, o, g)
     local x, y, w, h = table.unpack(g.P.win)
-    local gust = o.sky == "wind" and BLOWN[o.slow % 4] * g.k or 0
-    DRESS.piece(pen, g, "curtains", x, y, w, h, g.k,
-                function(step, from) return gust * step * (from < 0 and .6 * (g.P.blow or 1) or -1) end)
+    local gust = o.sky == "wind" and BLOWN * g.k or 0
+    WEATHER.blows(pen, o, 0, 4 * g.k, function()
+        DRESS.piece(pen, g, "curtains", x, y, w, h, g.k,
+                    function(step, from) return gust * step * (from < 0 and .6 * (g.P.blow or 1) or -1) end)
+    end)
 end
 
 -- -- Moy and his things in ink -------------------------------------------------------------------

@@ -1,6 +1,7 @@
 """Moy Home's picture that lives (tests/fixtures/apps/moyhome.moy/scene.lua, main.lua's `drift`):
-a step moves one thing and draws its place alone; it stands under a finger, on every other page,
-where it is switched off and where the screen is dimmed; and it leaves a page's kept picture."""
+what drifts goes on by itself and a step moves one thing more, each drawn in its place alone; it
+stands under a finger, on every other page, where it is switched off and where the screen is dimmed;
+and it leaves a page's kept picture."""
 
 import time
 
@@ -18,8 +19,6 @@ def home(tmp_path):
     a.ws.pointer.visible = False
     a.lua("NOON = moybyte.clock(1) // 86400 * 86400 + 43200; NOW = NOON; "
           "local c = moybyte.clock; moybyte.clock = function(z) if z then return NOW end return c() end; "
-          "STEPS = 0; local p = ui.pictures.put; "
-          "ui.pictures.put = function(k, o) if k == 'scene' then STEPS = STEPS + 1 end; return p(k, o) end; "
           "LIT = 1; moybyte.lit = function() return LIT end")
     a.frames(10)
     # the rooms have come: a page compared with a whole repaint changes for nothing else
@@ -39,7 +38,8 @@ def home(tmp_path):
 
 
 def steps(home):
-    return int(home.value("STEPS"))
+    """The frames so far: a page at rest draws for its picture alone."""
+    return home.ws.frame_state.frames_drawn
 
 
 def until(home, true, most=6.0):
@@ -51,12 +51,15 @@ def until(home, true, most=6.0):
 
 
 def stands(home, secs=2.0):
-    """Whether no step comes for `secs`."""
-    n, t = steps(home), time.time()
+    """Whether nothing of the picture moves for `secs`, what was under way done."""
+    home.frames(12)
+    moved, t = 0, time.time()
     while time.time() - t < secs:
+        n = steps(home)
         home.frames()
+        moved += steps(home) > n and _spot(home.ws) is not None
         time.sleep(0.01)
-    return steps(home) == n
+    return moved == 0
 
 
 def test_a_step_draws_a_small_place_and_the_glass_holds_the_page(home):
@@ -77,7 +80,7 @@ def test_a_step_draws_a_small_place_and_the_glass_holds_the_page(home):
             home.lua("LIT = 1")
     assert len(spots) == 8
     for x0, y0, x1, y1 in spots:
-        assert (x1 - x0) * (y1 - y0) < cv.w * cv.h // 25, spots
+        assert (x1 - x0) * (y1 - y0) < cv.w * cv.h // 18, spots
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
@@ -88,7 +91,7 @@ def test_a_step_is_one_frame_whichever_buffer_is_shown(home, bufs):
     root.RETAINED_FRAMES = bufs
     ws.mark_dirty()
     held, spots, top, t = [bytes(root._buf)] * bufs, 0, root.h - ws.run.canvas.h, time.time()
-    n, calm, more = steps(home), 0, []
+    calm, more = 0, []
     while spots < 9 and time.time() - t < 15:
         k = ws.frame_state.frames_drawn
         home.frames()
@@ -99,7 +102,6 @@ def test_a_step_is_one_frame_whichever_buffer_is_shown(home, bufs):
         shot, was, got = bytes(root._buf), held[-1], _spot(ws)
         if got and got[2] - got[0] < ws.run.canvas.w and calm > 3:
             x0, y0, x1, y1 = got
-            assert steps(home) == n + 1, "one frame a step"
             for y in range(root.h):
                 a, b = y * root.w * 2, (y + 1) * root.w * 2
                 if y0 + top <= y < y1 + top:
@@ -110,7 +112,6 @@ def test_a_step_is_one_frame_whichever_buffer_is_shown(home, bufs):
             spots += 1
         elif spots:
             more.append((spots, tuple(ws.run.player.face.change)))
-        n = steps(home)
         held = (held + [shot])[-bufs:]
         if bufs > 1:
             root._comp.last = shot
@@ -147,7 +148,7 @@ def test_the_pages_kept_picture_follows_it(home, monkeypatch):
     monkeypatch.setattr(type(home.ws.glass_canvas), "PAGE_SLIDE", True, raising=False)
     slide, face = home.ws.screens.slide, home.ws.run.player.face
     slide.drew(False)
-    assert until(home, lambda: slide.kept and not slide.due), "the steps keep the page's picture from being taken"
+    assert until(home, lambda: len(slide.kept) == 3 and not slide.due), "the steps keep the page's picture from being taken"
     n = steps(home)
     assert until(home, lambda: steps(home) >= n + 6)
     home.lua("LIT = 0")
@@ -160,18 +161,11 @@ def test_the_pages_kept_picture_follows_it(home, monkeypatch):
         assert a[y * cv.w * 2:y * cv.w * 2 + row] == b[y * lay.w * 2:y * lay.w * 2 + row], y
 
 
-def test_what_falls_moves_and_fog_stands_still(home):
-    home.lua("SKY = Scene(JSON.read(theme.home()))")
-    for sky, lives in (("rainy", True), ("snowy", True), ("partlycloudy", True), ("cloudy", True), ("fog", False)):
-        assert home.value("select(2, SKY:at(800, 545, 14, '%s', false)) ~= nil" % sky) == str(lives).lower(), sky
-
-
 def test_no_step_moves_more_than_one_thing(home):
-    """Over ten minutes of steps, by night too, the shapes that differ from the last are one cloud's,
-    one star's or one window's, and the sky is still in its words' right."""
+    """Over ten minutes of steps by night the shapes that differ from the last are one star's or one window's."""
     home.lua("SKY = Scene(JSON.read(theme.home())); "
              "function N(a, b) local n = 0; for i = 7, #a do if a:byte(i) ~= b:byte(i) then n = n + 1 end end return n end")
-    for hour, sky, dark in ((14, "partlycloudy", "false"), (21, "partlycloudy", "true"), (23, "clear-night", "true")):
+    for hour, sky, dark in ((21, "partlycloudy", "true"), (23, "clear-night", "true")):
         home.lua("local a, go = SKY:at(800, 545, %d, '%s', %s); MOST, SAME = 0, 0; "
                  "for i = 1, 2400 do local b = go(); if b then assert(#a == #b); MOST = math.max(MOST, N(a, b)); a = b "
                  "else SAME = SAME + 1 end end" % (hour, sky, dark))

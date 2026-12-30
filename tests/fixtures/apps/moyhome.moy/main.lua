@@ -164,6 +164,10 @@ local away = false                  -- another app is in front
 local head_w, head_h = 0, 0         -- what the scene stands on, in pixels
 local clear = {}                    -- which sides of it the words leave free, and the rooms that are lit
 local stood, said_was = nil, nil    -- measures `clear` for the page that stands, and the words it was measured for
+-- Whether the page has a surface of its own (a window on the desk), which a picture that moves
+-- draws its place in: on the glass itself the whole page would be drawn for it. DESK is the
+-- console's word, which a build can't ask for.
+local function own_surface() return DESK and select(2, content_rect()) == 0 end
 function show_scene()
     if not scene or head_h == 0 then return end
     local said = s.sky_look .. s.sky_today .. s.date
@@ -180,7 +184,8 @@ function show_scene()
     clear.lit, clear.clock = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6
     local rooms = ""
     for i = 1, (dark or scene.lamp) and #have.rooms or 0 do rooms = rooms .. (lit[i] == nil and "-" or lit[i] and "1" or "0") end
-    local is = table.concat({ rooms, clear.clock, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
+    PEN.still = not (s.moving and own_surface())
+    local is = table.concat({ tostring(PEN.still), rooms, clear.clock, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
     for _, at in ipairs(clear.words or {}) do is = is .. " " .. table.concat(at, ",") end
     if is == scene_is then return end
     scene_is = is
@@ -1597,11 +1602,6 @@ end, { title = "Arrange", shown = "page_shown" })
 
 -- -- the theme ------------------------------------------------------------------
 
--- Whether the page has a surface of its own (a window on the desk), which a picture that moves
--- draws its place in: on the glass itself the whole page would be drawn for it. DESK is the
--- console's word, which a build can't ask for.
-local function own_surface() return DESK and select(2, content_rect()) == 0 end
-
 -- The page in the console's theme, whenever that moves. It is built again only for other margins.
 local theme_was, shape_was = nil, nil
 local function dress()
@@ -1626,7 +1626,7 @@ local function dress()
     end
     shape_was = shape
 end
-ui.hook("moving_is", function() prefs.set("still", not s.moving) end)
+ui.hook("moving_is", function() prefs.set("still", not s.moving) show_scene() end)
 
 -- -- the first setup ------------------------------------------------------------
 
@@ -2410,8 +2410,8 @@ end, { title = "", shown = "page_shown", bar = false })      -- (a dark room: no
 -- -- the start ------------------------------------------------------------------
 
 local beats, unseen = 0, 0              -- `unseen`: the beats another app has been in front
--- The scene lives: a beat moves one thing in it at most, of which the console draws the place and no more.
--- It stands while a finger is down and a second after, under every other page and where the screen
+-- The scene lives: a beat moves one thing in it at most, of which the console draws the place and no more
+-- (what drifts and falls moves by itself, PEN.move). It stands while a finger is down and a second after, under every other page and where the screen
 -- is dimmed or dark, and where the page has no surface of its own.
 local function drift()
     local _, _, _, held = touch()

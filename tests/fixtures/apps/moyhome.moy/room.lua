@@ -201,10 +201,9 @@ end
 -- The sun, the moon or lightning through the window, on the floor.
 local function beam(pen, o, g)
     local P, c, a = g.P, nil, 0
-    local free = 1 - WEATHER.veil(o) * .92
     if WEATHER.kinds[o.sky].wall then return
-    elseif not g.night then c, a = 0xffeeb0, (g.h > 16 and .6 or .78) * free
-    elseif g.lamp == 0 and (g.h > 22 or g.h < 5) then c, a = 0x8fa0ee, .26 * free
+    elseif not g.night then c, a = 0xffeeb0, g.h > 16 and .6 or .78
+    elseif g.lamp == 0 and (g.h > 22 or g.h < 5) then c, a = 0x8fa0ee, .26
     else return end
     local d = (g.sun - .5) * -2 * 130 * g.k
     local from, to = P.win[1] + P.win[3] * .06, P.win[1] + P.win[3] * .94
@@ -230,7 +229,7 @@ local function frame(pen, o, g)
     pen:r(x - f - 3 * k, y + h + 8 * k - 2, w + 2 * f + 6 * k, 4 * k, 0, g.L(0xd9c3bf, x + w / 2, y + h))
 end
 
-local BLOWN = { [0] = { 26, 10 }, { 40, 22 }, { 32, 15 }, { 46, 26 } }        -- the curtains in the wind
+local BLOWN = { 36, 18 }                -- the curtains in the wind, which sways them
 local function curtains(pen, o, g)
     if g.D and g.D.pieces.curtains then return DRESS.curtains(pen, o, g) end
     local k, x, y, w, h = g.k, table.unpack(g.P.win)
@@ -240,16 +239,18 @@ local function curtains(pen, o, g)
     pen:r(x - 32 * k, rod, w + 64 * k, 4 * k, 2 * k, ink or g.L(C.WOOD3))
     for i, s in ipairs({ -1, 1 }) do
         local edge = s < 0 and x - f or x + w + f
-        local v = o.sky == "wind" and BLOWN[o.slow % 4][i] * (s < 0 and g.P.blow or 1) or 0
+        local v = o.sky == "wind" and BLOWN[i] * (s < 0 and g.P.blow or 1) or 0
         local up = v > 0 and 13 + v * .3 or 0
         local function X(u) return edge + s * u * k end
         local cloth = { X(-10), rod + 2 * k, X(20), rod + 2 * k, X(19 - s * v * .3), y + h * .6, X(18 - s * v), foot - up * k,
                 X(3 - s * v), foot - up * .6 * k, X(-1 - s * v * .3), y + h * .62 }
-        if ink then DRESS.sheet(pen, g, cloth) else pen:p(cloth, c) end
-        if s > 0 and not g.small then
-            pen:p({ X(12), rod + 2 * k, X(16), rod + 2 * k, X(15 - v), foot - up * k, X(12.5 - v), foot - up * k },
-                  ink or g.L(0xc26459, x, y + 40 * k))
-        end
+        WEATHER.blows(pen, o, i * .2, 4 * k, function()
+            if ink then DRESS.sheet(pen, g, cloth) else pen:p(cloth, c) end
+            if s > 0 and not g.small then
+                pen:p({ X(12), rod + 2 * k, X(16), rod + 2 * k, X(15 - v), foot - up * k, X(12.5 - v), foot - up * k },
+                      ink or g.L(0xc26459, x, y + 40 * k))
+            end
+        end)
     end
 end
 
@@ -485,9 +486,8 @@ local function dressed(pen, o, g)
 end
 local undressed = still(lights, shelf, pictures, bed, desk, rug, lamp, armchair, crate, plant)
 
-local TEXTS = { { WEATHER.draw, 1 }, { walls }, { beam, 2 }, { frame }, { curtains, 1 },
+local TEXTS = { { WEATHER.draw, 1 }, { walls }, { beam }, { frame }, { curtains, 1 },
                 { function(pen, o, g) (g.D and dressed or undressed)(pen, o, g) end } }
-local ON_FLOOR = 3                  -- `beam` in it
 
 function PICTURES.room(look)
     local plain = PICTURES.plain(look)
@@ -535,7 +535,6 @@ function PICTURES.room(look)
         o.slow, o.step = WEATHER.clocks(o.sky, beat)
         room()
         him()
-        local swells = o.sky == "partly"        -- the light on the floor comes and goes
         return bytes(), function()
             beat = beat + 1
             local slow, step = WEATHER.clocks(o.sky, beat)
@@ -544,9 +543,7 @@ function PICTURES.room(look)
                 room(1)
             else
                 o.step = step
-                local floor = texts[ON_FLOOR]
-                if swells then room(2) end
-                if texts[ON_FLOOR] == floor then him() end
+                him()
             end
             return bytes()
         end

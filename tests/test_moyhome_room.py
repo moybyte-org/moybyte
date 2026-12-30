@@ -76,10 +76,14 @@ def place(run, request):
     return theme, size, room.__wrapped__(run, theme)
 
 
+MOVE = 9
+
+
 def shapes(data):
     at, n = 8, 0
     while at < len(data):
-        at, n = at + 6 + 5 * data[at + 4] + 2 * data[at + 5], n + 1
+        n += data[at] != MOVE
+        at += 6 + 5 * data[at + 4] + 2 * data[at + 5]
     return n
 
 
@@ -147,6 +151,17 @@ def test_a_drawing_has_shapes_to_spare_and_a_step_moves_one_place(place):
                 box = g.drawing_moved(before, now, *size)
                 assert box and (box[2] - box[0]) * (box[3] - box[1]) < whole * .36, (clock, sky, box)
                 before = now
+
+
+@pytest.mark.parametrize("sky", [sky for sky in SKIES if sky != "clear-night"])
+def test_a_sky_moves_by_itself_in_the_window(room, sky):
+    """What drifts and falls goes on with no step of the app's, a little place at a time."""
+    size = 800, 545
+    data = room(size, 14, sky)
+    moved = [g.drawing_drift(data, *size, t, t + 33, 24) for t in range(0, 9000, 33)]
+    assert any(moved), sky
+    for boxes in moved:
+        assert sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes) < size[0] * size[1] * .16, (sky, boxes)
 
 
 def test_he_sleeps_nearly_still_and_goes_on_where_he_was(room):
