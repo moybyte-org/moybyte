@@ -18,6 +18,11 @@ import release_notes as rn  # noqa: E402
 MEDIA = os.path.join(rn.NOTES_DIR, "media")
 MEDIA_BUDGET = 256 * 1024          # every release's pictures together
 SHOT = (320, 240)                  # tools/release_shots.py's glass
+STILL = (640, 360)                 # a video's (tools/video.py)
+STILL_BUDGET = 40 * 1024
+ID = "aB3_-xYz901"
+FILM = '  [![%s](media/0.2/a.webp%s)](%s)\n'
+TOP = "# Moybyte 0.2\n\ndate: 2026-01-01\nlead: x\n\n- **A.** b\n"
 
 
 def _load_build():
@@ -79,18 +84,27 @@ def _png_size(path):
 
 
 def test_every_picture_is_named_once_has_alt_text_and_fits_the_budget():
-    named = []
-    for n in rn.names():
-        for i in rn.read(n)["items"]:
+    from PIL import Image
+    named, stills = [], 0
+    for notes in [rn.read_draft("2026-01-01")] + [rn.read(n) for n in rn.names()]:
+        n = notes["name"]
+        for i in notes["items"]:
             if i["image"]:
                 assert i["alt"] and len(i["alt"]) >= 20, (n, i["image"])
                 assert i["image"].startswith("media/%s/" % n), i["image"]
                 named.append(i["image"])
-                assert _png_size(os.path.join(rn.NOTES_DIR, i["image"])) == SHOT, i["image"]
+                path = os.path.join(rn.NOTES_DIR, i["image"])
+                if i["video"] is None:
+                    assert _png_size(path) == SHOT, i["image"]
+                    continue
+                with Image.open(path) as im:
+                    assert im.size == STILL and not im.getexif() and "exif" not in im.info, i["image"]
+                assert os.path.getsize(path) <= STILL_BUDGET, i["image"]
+                stills += os.path.getsize(path)
     on_disk = sorted(os.path.relpath(os.path.join(d, f), rn.NOTES_DIR)
                      for d, _, fs in os.walk(MEDIA) for f in fs)
     assert sorted(named) == on_disk                    # no picture unnamed, none named twice
-    assert sum(os.path.getsize(os.path.join(rn.NOTES_DIR, p)) for p in on_disk) <= MEDIA_BUDGET
+    assert sum(os.path.getsize(os.path.join(rn.NOTES_DIR, p)) for p in on_disk) - stills <= MEDIA_BUDGET
 
 
 def test_nothing_under_docs_releases_reaches_a_board_image_or_the_console_pack():
@@ -113,6 +127,69 @@ def test_nothing_under_docs_releases_reaches_a_board_image_or_the_console_pack()
 def test_notes_out_of_shape_are_named(text, why):
     with pytest.raises(rn.NotesError, match=why):
         rn.parse(text, "0.2")
+
+
+@pytest.mark.parametrize("link", [
+    "https://youtu.be/" + ID, "https://youtu.be/%s?si=abc123" % ID,
+    "https://www.youtube.com/watch?v=" + ID, "https://youtube.com/watch?v=%s&t=3s" % ID,
+    "https://youtube.com/shorts/" + ID])
+def test_a_video_is_its_youtube_id_whichever_link_was_copied(link):
+    item = rn.parse(TOP + FILM % ("What it shows", ' "Recorded on a PC"', link), "0.2")["items"][0]
+    assert (item["video"], item["said"]) == (ID, "Recorded on a PC")
+    assert (item["alt"], item["image"]) == ("What it shows", "media/0.2/a.webp")
+    assert rn.parse(TOP + FILM % ("What it shows", "", link), "0.2")["items"][0]["said"] is None
+
+
+@pytest.mark.parametrize("line", [
+    FILM % ("a", "", "https://vimeo.com/123"), FILM % ("a", "", "https://youtu.be/short"),
+    FILM % ("a", "", "http://youtu.be/" + ID), FILM % ("a", "", "https://youtu.be.evil.com/" + ID),
+    FILM % ("", "", "https://youtu.be/" + ID), "  [![a](https://i.ytimg.com/x.webp)](https://youtu.be/%s)\n" % ID,
+    FILM % ("a", "", "https://youtu.be/" + ID) * 2])
+def test_a_video_that_is_none_of_that_is_named(line):
+    with pytest.raises(rn.NotesError, match="line 7: a video is|line 8: a bullet has one"):
+        rn.parse(TOP + line, "0.2")
+
+
+def test_a_release_refuses_a_video_nobody_uploaded_and_the_draft_takes_it():
+    line = FILM % ("What it shows", "", rn.NO_VIDEO)
+    draft = "# Moybyte next\n\nlead: x\n\n- **A.** b\n" + line.replace("0.2", "next")
+    with pytest.raises(rn.NotesError, match="not on YouTube yet"):
+        rn.parse(TOP + line, "0.2")
+    with pytest.raises(rn.NotesError, match="not on YouTube yet"):
+        rn.from_draft(draft, "0.2", "2026-01-01")
+    got = rn.from_draft(draft, "0.2", "2026-01-01", draft=True)
+    assert "](media/0.2/a.webp)" in got
+    assert rn.parse(got, "0.2", draft=True)["items"][0]["video"] == ""
+
+
+@pytest.mark.parametrize("bullets", [
+    ["w"] * (rn.MOST_BULLETS + 1), [" ".join(["w"] * (rn.MOST_WORDS + 1))],
+    [" ".join(["w"] * rn.MOST_WORDS)] * (rn.MOST_TOTAL // rn.MOST_WORDS + 1)])
+def test_a_draft_too_long_to_be_read_is_refused(bullets):
+    head = "# Moybyte next\n\nlead: x\n\n"
+    rn.from_draft(head + "- w\n", "0.2", "2026-01-01")
+    with pytest.raises(rn.NotesError, match="too long"):
+        rn.from_draft(head + "".join("- %s\n" % b for b in bullets), "0.2", "2026-01-01")
+
+
+def test_a_video_is_our_still_and_a_plain_link_until_it_is_pressed():
+    item = {"text": "**A.** b", "image": "media/0.2/a.webp", "alt": 'It "falls"', "video": ID,
+            "said": "Recorded on a PC"}
+    page = build.notes_body({"items": [item]}, "")
+    assert 'href="https://youtu.be/%s"' % ID in page and 'data-video="%s"' % ID in page
+    assert 'src="media/0.2/a.webp"' in page and "Recorded on a PC. Plays from YouTube." in page
+    assert page.count('It &quot;falls&quot;') == 3      # the still's, the button's, the player's title
+    assert "iframe" not in page and "nocookie" not in page and "ytimg" not in page
+
+
+def test_the_notes_page_may_frame_the_player_and_load_nothing_else():
+    page = build.notes_page(build.palette())
+    policy = dict(d.strip().split(" ", 1) for d in build.NOTES_POLICY.split(";"))
+    assert 'content="%s"' % build.NOTES_POLICY in page
+    assert policy["default-src"] == "'none'" and policy["script-src"] == "'self'"
+    assert policy["frame-src"] == "https://www.youtube-nocookie.com"
+    assert [v for k, v in policy.items() if "http" in v] == [policy["frame-src"]]
+    assert "<script>" not in page and " onclick" not in page      # the policy runs none
 
 
 def test_a_bullet_takes_bold_and_https_links_and_escapes_the_rest():

@@ -50,6 +50,7 @@
 //                                           ceiling that runs out fails the
 //                                           step: what the steps after it
 //                                           assume never happened
+//   {"hover":"<css selector>"}              the pointer over that element's middle
 //   {"press":"<css selector>"}              a real click on that element's
 //                                           centre: a user gesture, as a tap
 //   {"shot":"name","canvas":"<js expression>"}  the pixels of the canvas
@@ -446,11 +447,11 @@ async function runSteps(steps, env = {}) {
                 await cdp("Page.reload", {});
                 await sleep(500);
             }
-            if (step.press) {
-                const p = await evaluate(`(function(){var e=document.querySelector(${JSON.stringify(step.press)});
+            if (step.press || step.hover) {
+                const p = await evaluate(`(function(){var e=document.querySelector(${JSON.stringify(step.press || step.hover)});
                     if(!e)return null;var r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
-                if (!p) throw new Error("nothing at " + step.press);
-                for (const type of ["mousePressed", "mouseReleased"]) {
+                if (!p) throw new Error("nothing at " + (step.press || step.hover));
+                for (const type of step.press ? ["mousePressed", "mouseReleased"] : ["mouseMoved"]) {
                     await cdp("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button: "left",
                                                             clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 });
                 }

@@ -20,6 +20,7 @@ for the rules.
 | touch audio | `native/moy_audio/libmoy/UPSTREAM.md` | VENDORED — fix it in moy-spec and re-vendor |
 | touch multiplayer | `docs/netplay_v1.md` | the payload is INPUTS, never state; a missing input STALLS, never extrapolates |
 | touch the browser build | `firmware/web_runner/`, `docs/moycore_direction.md` | two web modes, no crossover; where a page is SERVED from decides where its carts live |
+| write anything a user reads (release notes, site, store, labels) | `.claude/rules/words.md` | short, and an agent that didn't write it reviews it for AI-sounding text before it lands |
 | edit any document | `.claude/rules/docs.md` (loads with any `.md`) | `tools/check_docs.py` resolves paths and pins duplication, but cannot see a sentence go FALSE |
 | open, close or comment on an issue | the `issues` skill | `make sync-issues` after every issue mutation |
 | cut a release / publish a channel / push to master | the `release` skill | `make release` IS the release: it merges, tags, builds every image and publishes them to R2 (os.moybyte.com/releases/), the moment devices are offered them; never push to master anything a board can run |
@@ -178,3 +179,4 @@ tools/ship.py --body REPORT   # a work branch to origin, then gitlab, and its pu
 | `netplay.md` | `native/moy_play/moy_match*`, `runtime/run/players.py` | | | |
 | `testing.md` | `tests/**` | | | |
 | `docs.md` | any `.md` | | | |
+| `words.md` | release notes, site, carts, `runtime/**` | | | |
