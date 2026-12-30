@@ -132,3 +132,21 @@ def test_a_pressed_key_is_told_across_a_room(app):
     pressed = _bit(drv, x, y)
     drv.touch_up()
     assert abs(sum(rest[:3]) - sum(pressed[:3])) > 60, (rest[:3], pressed[:3])
+
+
+def test_a_finger_that_leaves_what_it_pressed_lets_go_of_it(app):
+    """Past the roll outside the key, on a page with nothing to scroll: the way back taps nothing."""
+    ws, drv = app
+    import ui_draw
+    ui_draw.input_kind("touch")
+    x, y = _count_at(ws, drv)
+    n, far = _n(ws), 200
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    for dy in (far // 2, far, far // 2, 0):
+        drv.touch_drag(x, y + dy)
+        drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert _n(ws) == n

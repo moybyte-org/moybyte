@@ -4,7 +4,7 @@
 // raises.
 //
 //   open(owner) close(owner) sweep(owner) owner() present() source() count()
-//   console(on) -> 0 | -errno  console_on() mice()  pads() -> mask
+//   console(on) -> 0 | -errno  console_on() mice()  pads() -> mask  keyboards()
 //   dev_port() -> bool  vbus() -> True | False | None (no switch)
 //   hid_map(i) -> (addr, iface, bytes) | None  inject(addr, iface, buf, hold_ms)
 //   port_yield() -> 0 | -errno  port_resume()  trace(level)  stats() -> (11 counts)
@@ -67,6 +67,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(usb_vbus_obj, usb_vbus);
 NONE(console_on, mp_obj_new_bool(moy_usb_console_on()))
 NONE(mice, mp_obj_new_int_from_uint(moy_usb_hidin_mice()))
 NONE(pads, MP_OBJ_NEW_SMALL_INT(moy_usb_pads()))
+NONE(keyboards, MP_OBJ_NEW_SMALL_INT(moy_usb_keyboards()))
 
 static mp_obj_t usb_hid_map(mp_obj_t i) {
     uint8_t addr, iface, d[MOY_USB_MAP_KEEP];
@@ -248,6 +249,7 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_vbus), MP_ROM_PTR(&usb_vbus_obj) },
     { MP_ROM_QSTR(MP_QSTR_mice), MP_ROM_PTR(&usb_mice_obj) },
     { MP_ROM_QSTR(MP_QSTR_pads), MP_ROM_PTR(&usb_pads_obj) },
+    { MP_ROM_QSTR(MP_QSTR_keyboards), MP_ROM_PTR(&usb_keyboards_obj) },
     { MP_ROM_QSTR(MP_QSTR_hid_map), MP_ROM_PTR(&usb_hid_map_obj) },
     { MP_ROM_QSTR(MP_QSTR_inject), MP_ROM_PTR(&usb_inject_obj) },
     { MP_ROM_QSTR(MP_QSTR_port_yield), MP_ROM_PTR(&usb_port_yield_obj) },

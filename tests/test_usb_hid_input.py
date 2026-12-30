@@ -530,6 +530,29 @@ def test_a_touch_press_still_places_the_pointer_hidden(con):
     assert (p.x, p.y) == (40, 60) and not p.visible
 
 
+@pytest.mark.parametrize("usage, name", [(0x29, "stop"), (0x28, "run"), (0x1D, "a")])
+def test_a_key_held_as_text_mode_ends_is_no_button_until_it_is_let_go(con, usage, name):
+    table = con
+    table.cart_keys = usage == 0x1D
+    held = b"\x00\x00" + bytes([usage]) + bytes(5)
+    try:
+        table.text_mode = True
+        N.inject(0, 0, held, 0)
+        _frame(table)
+        table.text_mode = False
+        for _ in range(3):
+            _frame(table)
+            assert not table.held(name)
+        N.inject(0, 0, bytes(8), 0)
+        _frame(table)
+        N.inject(0, 0, held, 0)
+        _frame(table)
+        assert table.held(name)
+    finally:
+        N.inject(0, 0, b"", 0)
+        table.text_mode = table.cart_keys = False
+
+
 def test_the_bench_types_on_a_keyboard_nobody_plugged_in(con):
     """moy_usb_inject at address 0: a boot keyboard's report into the console's
     own keys, held until the next one."""
@@ -543,4 +566,5 @@ def test_the_bench_types_on_a_keyboard_nobody_plugged_in(con):
     _frame(table)
     assert not table.held("stop")
     assert N.inject(0, 0, b"\x00", 0) == -2                      # no keyboard's report
+    assert N.keyboards() == 1 and N.inject(0, 0, b"", 0) == 0 and N.keyboards() == 0
     table.cart_keys = False

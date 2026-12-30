@@ -599,6 +599,15 @@ def test_a_cache_left_is_no_residue_until_somebody_holds_it(s3_line):
     mm.give(q)
 
 
+def test_whether_psram_has_a_whole_piece_is_the_growth_step(s3_line):
+    assert mm.whole()
+    mm.fake_largest(STEP - 1)
+    assert not mm.whole()
+    mm.fake_largest(STEP)
+    assert mm.whole()
+    mm.fake_largest(0)
+
+
 def test_a_size_refused_is_refused_at_once_until_there_is_more_room(s3_line):
     """A holder asks when it wants its cache, on frames: while a run's
     reservation takes the headroom one refusal is counted, and the cache is made

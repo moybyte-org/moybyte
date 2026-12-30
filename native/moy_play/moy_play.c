@@ -1569,15 +1569,17 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     uint32_t held = 0, pressed = 0;
     moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
     // The console's keys -- Super (`start`) and Esc, whose pause menu holds the
-    // run, F11, a chord of Ctrl, Alt or Super -- and an input of another kind
-    // taken up, whose Start is another button (Player.follow_buttons): the
-    // console's frame -- this same loop frame -- takes the press. With the VM
-    // stopped there is none: Super and Esc end the run, and nothing else does.
+    // run (a text game's is typed, and pauses it held), F11, a chord of Ctrl, Alt
+    // or Super -- and an input of another kind taken up, whose Start is another
+    // button (Player.follow_buttons): the console's frame -- this same loop frame
+    // -- takes the press. With the VM stopped there is none: Super and Esc end
+    // the run, and nothing else does.
     if (pressed & (r->info.vm_down ? MOY_PLAY_PAUSE_BUTTONS : MOY_PLAY_CONSOLE_BUTTONS)) {
         return front_back();
     }
+    int32_t key = moy_input_key_event(r->in);
     if (!r->info.vm_down
-        && ((MOY_INPUT_MODS(moy_input_key_event(r->in)) & ~MOY_INPUT_MOD_SHIFT)
+        && ((MOY_INPUT_MODS(key) & ~MOY_INPUT_MOD_SHIFT) || (key & 0xFFFF) == 0x1B
             || moy_input_changed(r->in))) {
         return front_back();
     }

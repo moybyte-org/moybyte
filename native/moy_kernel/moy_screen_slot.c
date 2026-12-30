@@ -49,6 +49,18 @@ const uint8_t *moy_screen_slot_pixels(uint32_t pid, int *w, int *h, int *depth) 
 
 enum { FREE, WRITING, READY, TAKEN };
 
+// THE FRAME MESSAGE (moy_screen_slot.h): one seat's buttons, a bit each.
+typedef struct {
+    uint32_t said;              // held as the last message read said it
+    uint32_t now;               // held as the last call said it
+    uint32_t owe1, owe2;        // the changes from `said` to `now`: 0 to 3, a bit of the count each
+    uint32_t edge;              // a press among them
+    uint32_t told;              // held as the message that may wait unread says it
+    uint32_t seen;              // the call's presses counted while it was refused
+} seat_t;
+
+#define SEATS (1 + (MOY_SCREEN_SLOT_IN - MOY_SCREEN_SLOT_IN_SEED - 1) / 2)
+
 typedef struct {
     uint32_t pid;               // 0: free
     int w, h, depth;
@@ -77,6 +89,10 @@ typedef struct {
     uint32_t served;            // `hops` when the console's frame call last served them
     moy_sync_who_t presenter;   // the program's task waiting on `room`
     moy_sync_who_t console;     // the console's task waiting on `shown`
+    seat_t seat[SEATS];
+    uint8_t told;               // a frame message was posted that may wait unread
+    uint32_t told_ms;           // ...its milliseconds and words
+    int32_t told_in[MOY_SCREEN_SLOT_IN];
 } slot_t;
 
 static slot_t (*s_slots)[MOY_SCREEN_SLOTS];     // made at the first open (moy_sync.h's THE TABLE)
@@ -558,6 +574,149 @@ static int slot_await(slot_t *s, int out, uint32_t max_ms) {
     }
 }
 
+// -- the frame message ------------------------------------------------------------
+
+enum { IN_X, IN_Y, IN_PTR, IN_KEY, IN_REP = 13, IN_KEYREP = 14 };   // moy_os.h's MOY_OS_FRAME_IN_*
+#define PTR_CLICK 4                     // the pointer word's press edge
+#define ARGS (40 + 12 * MOY_SCREEN_SLOT_IN)
+
+// A call's buttons into seat `b`: a change, and a press the held ones do not
+// show as two.
+static void seat_see(seat_t *b, uint32_t held, uint32_t pressed) {
+    uint32_t flip = held ^ b->now, fresh = pressed & ~b->seen;
+    b->owe2 |= flip & b->owe1;
+    b->owe1 ^= flip;
+    b->owe2 |= fresh & ~(flip & held);
+    b->edge |= fresh;
+    b->seen = pressed;
+    b->now = held;
+}
+
+static uint32_t seat_held(const seat_t *b) {
+    return b->said ^ (b->owe1 | b->owe2);
+}
+
+static uint32_t seat_pressed(const seat_t *b) {
+    return seat_held(b) & ~b->said & b->edge;
+}
+
+// The message was read: what it said of the seat is said.
+static void seat_read(seat_t *b) {
+    uint32_t one = b->owe1, paid = b->told ^ b->said;
+    b->said = b->told;
+    b->owe1 ^= paid;
+    b->owe2 &= ~paid | one;
+    b->edge &= b->owe1 | b->owe2;
+}
+
+static int frame_text(char *args, uint32_t held, uint32_t pressed, uint32_t ms, const int32_t *in,
+                      int n) {
+    int k = snprintf(args, ARGS, "[%u,%u,%u", (unsigned)held, (unsigned)pressed, (unsigned)ms);
+    for (int i = 0; i < n; i++) {
+        k += snprintf(args + k, ARGS - (size_t)k, ",%ld", (long)in[i]);
+    }
+    args[k++] = ']';
+    return k;
+}
+
+// The seats' buttons into the message's words `w`, as its first two numbers.
+static int seats_text(const slot_t *s, char *args, uint32_t ms, int32_t *w, int n) {
+    for (int p = 1; p < SEATS; p++) {
+        int at = MOY_SCREEN_SLOT_IN_SEED - 1 + 2 * p;
+        if (at + 1 < n) {
+            w[at] = (int32_t)seat_held(&s->seat[p]);
+            w[at + 1] = (int32_t)seat_pressed(&s->seat[p]);
+        }
+    }
+    return frame_text(args, seat_held(&s->seat[0]), seat_pressed(&s->seat[0]), ms, w, n);
+}
+
+// The words of the message that waits into the call's `w`: what of them is
+// told once. False where both have one.
+static bool words_join(const int32_t *was, int32_t *w, int n) {
+    if (n <= IN_KEYREP) {
+        return true;
+    }
+    if ((was[IN_PTR] & w[IN_PTR] & PTR_CLICK) || (was[IN_KEY] && w[IN_KEY])
+            || (was[IN_REP] && w[IN_REP]) || (was[IN_KEYREP] && w[IN_KEYREP])) {
+        return false;
+    }
+    if (was[IN_PTR] & PTR_CLICK) {
+        memcpy(w, was, (IN_PTR + 1) * sizeof w[0]);
+    }
+    w[IN_KEY] |= was[IN_KEY];
+    w[IN_REP] |= was[IN_REP];
+    w[IN_KEYREP] |= was[IN_KEYREP];
+    return true;
+}
+
+// The frame message of a call: whether the queue has it.
+static bool frame_say(slot_t *s, uint32_t held, uint32_t pressed, uint32_t ms, const int32_t *in,
+                      int n_in) {
+    char args[ARGS];
+    int n = n_in < MOY_SCREEN_SLOT_IN ? n_in : MOY_SCREEN_SLOT_IN;
+    int32_t w[MOY_SCREEN_SLOT_IN] = {0};
+    if (n > MOY_SCREEN_SLOT_IN_SEED && in[MOY_SCREEN_SLOT_IN_SEED] != 0) {
+        memset(s->seat, 0, sizeof s->seat);     // a match's tick, as it is
+        s->seat[0].said = s->seat[0].now = held;
+        for (int p = 1; p < SEATS && MOY_SCREEN_SLOT_IN_SEED - 1 + 2 * p < n; p++) {
+            s->seat[p].said = s->seat[p].now = (uint32_t)in[MOY_SCREEN_SLOT_IN_SEED - 1 + 2 * p];
+        }
+        s->told = 0;
+        int k = frame_text(args, held, pressed, ms, in, n);
+        return moy_evq_post(s->pid, 0, "frame", args, (size_t)k) == MOY_EVQ_OK;
+    }
+    if (n > 0) {
+        memcpy(w, in, (size_t)n * sizeof w[0]);
+    }
+    seat_see(&s->seat[0], held, pressed);
+    for (int p = 1; p < SEATS; p++) {
+        int at = MOY_SCREEN_SLOT_IN_SEED - 1 + 2 * p;
+        seat_see(&s->seat[p], at + 1 < n ? (uint32_t)in[at] : 0u,
+                 at + 1 < n ? (uint32_t)in[at + 1] : 0u);
+    }
+    bool ok = false;
+    if (s->told) {
+        int32_t both[MOY_SCREEN_SLOT_IN];
+        memcpy(both, w, sizeof both);
+        if (!words_join(s->told_in, both, n)) {
+            if (moy_evq_queued(s->pid) != 0u) {
+                return false;
+            }
+        } else {
+            int k = seats_text(s, args, s->told_ms + ms, both, n);
+            int rc = moy_evq_renew(s->pid, "frame", args, (size_t)k);
+            ok = rc == MOY_EVQ_OK;
+            if (ok) {
+                s->told_ms += ms;
+                memcpy(s->told_in, both, sizeof both);
+            } else if (rc != MOY_EVQ_EMPTY) {
+                return false;
+            }
+        }
+        if (!ok) {                              // it was read
+            for (int p = 0; p < SEATS; p++) {
+                seat_read(&s->seat[p]);
+            }
+            s->told = 0;
+        }
+    }
+    if (!ok && moy_evq_queued(s->pid) == 0u) {
+        int k = seats_text(s, args, ms, w, n);
+        ok = moy_evq_post_room(s->pid, 0, "frame", args, (size_t)k, ARGS) == MOY_EVQ_OK;
+        if (ok) {
+            s->told = 1;
+            s->told_ms = ms;
+            memcpy(s->told_in, w, sizeof w);
+        }
+    }
+    for (int p = 0; ok && p < SEATS; p++) {
+        s->seat[p].told = seat_held(&s->seat[p]);
+        s->seat[p].seen = 0;                    // the caller's presses are taken
+    }
+    return ok;
+}
+
 int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                           const int32_t *in, int n_in, uint32_t max_ms) {
     slot_t *s = slot_of(pid);
@@ -584,18 +743,8 @@ int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_
         settle(s);
     }
     int out = 0;
-    bool tick = n_in > MOY_SCREEN_SLOT_IN_SEED && in[MOY_SCREEN_SLOT_IN_SEED] != 0;
-    if (n_in >= 0 && (tick || moy_evq_queued(pid) == 0u)) {
-        char args[40 + 12 * MOY_SCREEN_SLOT_IN];
-        int k = snprintf(args, sizeof args, "[%u,%u,%u", (unsigned)held, (unsigned)pressed,
-                         (unsigned)ms);
-        for (int i = 0; i < n_in && i < MOY_SCREEN_SLOT_IN; i++) {
-            k += snprintf(args + k, sizeof args - (size_t)k, ",%ld", (long)in[i]);
-        }
-        args[k++] = ']';
-        if (moy_evq_post(pid, 0, "frame", args, (size_t)k) == MOY_EVQ_OK) {
-            out |= MOY_SCREEN_SLOT_SENT;
-        }
+    if (n_in >= 0 && frame_say(s, held, pressed, ms, in, n_in)) {
+        out |= MOY_SCREEN_SLOT_SENT;
     }
     return slot_await(s, out, max_ms);
 }

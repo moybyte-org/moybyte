@@ -9,8 +9,8 @@ its own (`rt.service`), kept out of the scheduler's reap (`rt.keep`): its end
 is this run's. Its screen is the run's canvas size in RGB565, a slot the
 kernel holds (native/moy_kernel/moy_screen_slot.h): each tick posts the
 system's "frame" message ([held, pressed, ms] and the input words a native
-app's carry, elf_run.IN_*) unless the last waits unread, and waits up to the
-tick's time for a present; the draw puts the presented screen on the run's
+app's carry, elf_run.IN_*), over the last one where that waits unread, and
+waits up to the tick's time for a present; the draw puts the presented screen on the run's
 canvas with `blit565`. A `_start` that returns with 0 quits; any other status
 is a stop the stop card reports.
 """

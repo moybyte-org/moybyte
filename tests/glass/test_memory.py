@@ -1,3 +1,13 @@
+# Map (grep -n a name to jump there):
+#   a_quiet_console_collects_its_garbage   the quiet collect, and a live heap left alone
+#   a_ctrl_c_ends_a_front_run              Ctrl-C out of a run in front
+#   soft_resets_leave_psram_flat           the soft resets, last
+#   vm_stops_leave_psram_flat              the VM's stops
+#   doom_runs_with_the_vm_down             a run with the VM down, and what ends a stuck one
+#   a_big_buffer_the_heap_cannot_give_whole_is_pages   big buffers, and the area one gives back
+#   mem_reports_the_heap                   the heap report
+#   test_the_control_center_leaves_the_vm_stack_room   the VM task's stack: the control center, an app's deep page, a recursion
+#   test_a_lua_heap_grows_by_a_few_blocks_of_psram     a Lua heap's blocks
 """The real allocator, late in the session: the heap report, the VM
 task's stack under the deepest page, a quiet console's collector, a Ctrl-C
 out of a run in front, the VM's stops and what a run with it down does, and

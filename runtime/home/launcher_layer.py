@@ -311,11 +311,11 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if self._lib_unsupported:
             return
         cv = ws.sys_canvas
-        if getattr(cv, "RETAINED_FRAMES", 0) < 1 or ws.screen != self.id:
-            return                       # (the home's alone: refused, each asking makes a canvas for nothing)
+        if getattr(cv, "RETAINED_FRAMES", 0) < 1 or not self._in_front():
+            return                       # (under an app each asking the ledger refuses makes a canvas for nothing)
         g = self._grid_or_none()
-        if g is not None and not g.moving:
-            g.mint_faces()
+        if g is not None and not g.moving and ws.screen == self.id:
+            g.mint_faces()               # (only under the home: a face is the home's)
         try:
             self._frame_cache(cv)
             self._band_layer(cv)
@@ -324,16 +324,20 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._band_bg = None
             self._lib_unsupported = True
 
+    def _in_front(self):
+        """Whether the home shows, or the desk a tap leads to it from: no app and no game."""
+        on = self.ws.screen
+        return on == self.id or on == "desk"        # (asked each idle frame: no tuple)
+
     def tidy(self):
         """The kept frame and the band let go under an app that left PSRAM no
         piece of a heap's growth step (`Workstation.heap_tidy`'s moment): the
         ledger gives them up to an ask it refuses, and until then they part
         what the app's next page and download need whole. The home paints
         live once at the return."""
-        if self.ws.screen == self.id or (self._lib_cache is None and self._band_bg is None):
+        if self._in_front() or (self._lib_cache is None and self._band_bg is None):
             return
-        st = _mem.stats()
-        if st[1] >= st[20]:
+        if _mem.whole():
             return
         for name in ("_lib_cache", "_band_bg"):
             cache = getattr(self, name)

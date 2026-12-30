@@ -105,7 +105,8 @@ struct moy_input {
     int32_t was_key[MOY_INPUT_SOURCES];     // and its key
     uint8_t news;                           // the source that brought news last, slot + 1
     uint8_t looked;                         // ...as moy_input_changed saw it last
-    uint8_t told;                           // the kind of the source moy_input_news told last
+    uint8_t told;                           // the kind of the source moy_input_news told last,
+                                            // the glass once asked before any news came
     moy_input_sample_t smp;
     int32_t rep_delay, rep_rate;            // the repeat's parameters, ms
     uint32_t now;                           // the clock at the last merge
@@ -1462,6 +1463,7 @@ uint32_t moy_input_key_repeats(const moy_input_t *t, int32_t *ev) {
 
 int moy_input_news(moy_input_t *t, uint32_t *h) {
     if (t->news == 0) {
+        t->told = t->told != MOY_INPUT_KIND_NONE ? t->told : MOY_INPUT_KIND_GLASS;
         return 0;
     }
     *h = HANDLE(t->news - 1u);

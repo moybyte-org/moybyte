@@ -8,6 +8,7 @@ over where they lie and returns once the console reads them no more."""
 
 import array
 import ctypes
+import json
 import random
 import threading
 
@@ -466,3 +467,163 @@ def test_the_slots_copy_lies_where_the_glass_has_the_picture(slot, g, scale):
     for at, want in ((x0, p.x), (y0, p.y), (x1, p.x + p.w), (y1, p.y + p.h)):
         assert abs(2 * (at * scale - want)) <= scale
         assert want % scale or at * scale == want
+
+
+# -- the frame message (moy_screen_slot.h's THE FRAME MESSAGE) ----------------------
+
+A, B = 1 << 4, 1 << 5
+X, Y, PTR, KEY, REP, SEED, SEAT1 = 0, 1, 2, 3, 13, 17, 18
+
+
+@pytest.fixture
+def said(slot):
+    """(say(held, pressed, ms, {word: value}) -> whether it was taken,
+    read() -> the message that waits or None)."""
+    assert moy_evq.open(PID, "test.game") == 0
+    lib = face_ctypes.lib((("moy_evq_listen", [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_bool],
+                            ctypes.c_int),
+                           ("moy_evq_close", [ctypes.c_uint32], ctypes.c_int)))
+    lib.moy_evq_listen(PID, b"frame", True)
+
+    def say(held=0, pressed=0, ms=16, words=None):
+        w = array.array("i", [0] * 24)
+        for at, v in (words or {}).items():
+            w[at] = v
+        return bool(moy_evq.screen_frame(PID, held, pressed, ms, 0, w) & 1)
+
+    def read():
+        got = moy_evq.take(PID)
+        return None if got is None else json.loads(got[3])
+    yield say, read
+    lib.moy_evq_close(PID)
+
+
+def test_a_message_not_read_yet_says_the_last_call_s_buttons_and_every_millisecond(said):
+    say, read = said
+    assert say(0, 0, 16) and say(A, A, 17) and say(A, 0, 1000) and say(A | B, B, 5)
+    got = read()
+    assert got[:3] == [A | B, A | B, 1038] and read() is None, "one message"
+    assert say(A | B) and read()[:3] == [A | B, 0, 16]
+
+
+def test_a_tap_between_two_reads_is_held_in_one_message_and_let_go_in_the_next(said):
+    say, read = said
+    assert say() and read()[0] == 0
+    assert say(A, A) and say(0) and say(0)
+    assert read()[:2] == [A, A]
+    assert say(0) and read()[:2] == [0, 0]
+    # ...and one no call saw held: its press alone came
+    assert say(0, A) and read()[:2] == [A, A]
+    assert say() and read()[:2] == [0, 0]
+
+
+def test_two_quick_taps_are_two_where_the_first_was_read(said):
+    say, read = said
+    assert say(A, A) and read()[:2] == [A, A]
+    assert say(0) and say(A, A) and say(0)
+    got = []
+    for _ in range(4):
+        got.append(read()[:2])
+        assert say()
+    assert got == [[0, 0], [A, A], [0, 0], [0, 0]]
+    read()
+    # let go and pressed again between two calls
+    assert say(A, A) and read()[:2] == [A, A]
+    assert say(A, A) and read()[:2] == [0, 0]
+    assert say(A) and read()[:2] == [A, A]
+    assert say(A) and read()[:2] == [A, 0]
+
+
+def test_taps_past_three_changes_end_as_the_button_is(said):
+    say, read = said
+    assert say() and read()
+    for _ in range(9):
+        assert say(A, A) and say(0)
+    got = []
+    for _ in range(4):
+        got.append(read()[:2])
+        assert say()
+    assert got == [[A, A], [0, 0], [0, 0], [0, 0]]
+
+
+def test_a_button_held_with_no_press_is_no_press(said):
+    say, read = said
+    assert say() and read()
+    assert say(A) and read()[:2] == [A, 0]
+
+
+def test_a_press_of_the_pointer_stays_where_it_was_made_until_it_is_read(said):
+    say, read = said
+    assert say(words={X: 10, Y: 20, PTR: 7})
+    assert say(words={X: 90, Y: 80, PTR: 3})
+    assert read()[3:6] == [10, 20, 7]
+    assert say(words={X: 91, Y: 81, PTR: 3}) and say(words={X: 95, Y: 85, PTR: 3})
+    assert read()[3:6] == [95, 85, 3]
+
+
+def test_keys_and_steps_are_kept_and_a_second_one_is_the_caller_s_to_keep(said):
+    say, read = said
+    assert say(words={KEY: 97}) and say(words={REP: 256}) and say(A, A)
+    assert not say(A | B, B, 16, {KEY: 98}), "one key a message"
+    assert not say(A | B, B, 32, {KEY: 98})
+    got = read()
+    assert (got[0], got[1], got[2], got[3 + KEY], got[3 + REP]) == (A, A, 48, 97, 256)
+    assert say(A | B, B, 48, {KEY: 98})
+    got = read()
+    assert (got[0], got[1], got[2], got[3 + KEY]) == (A | B, B, 48, 98), "the press once"
+    assert say(A | B) and read()[:2] == [A | B, 0]
+
+
+def test_the_second_seat_s_tap_is_kept_as_the_first_s(said):
+    say, read = said
+    two = {16: 2}
+    assert say(words=two) and read()
+    assert say(words={16: 2, SEAT1: B, SEAT1 + 1: B}) and say(words=two)
+    assert read()[3 + SEAT1:3 + SEAT1 + 2] == [B, B]
+    assert say(words=two) and read()[3 + SEAT1:3 + SEAT1 + 2] == [0, 0]
+
+
+def test_a_match_s_ticks_are_each_a_message_as_it_is(said):
+    say, read = said
+    for i, held in enumerate((A, 0, A)):
+        assert say(held, held, 16 + i, {SEED: 9})
+    assert [read()[:3] for _ in range(3)] == [[A, A, 16], [0, 0, 17], [A, A, 18]]
+    assert read() is None
+
+
+def test_a_message_renewed_while_it_is_read_is_whole_and_none_is_lost(said):
+    """A reader on another thread: every message parses, the milliseconds add
+    up to what was said, and as many presses arrive as were made."""
+    say, read = said
+    got, stop = [], threading.Event()
+
+    def reader():
+        while not stop.is_set():
+            m = read()
+            if m is not None:
+                got.append(m)
+                stop.wait(0.0004 * (len(got) % 3))
+    t = threading.Thread(target=reader)
+    t.start()
+    total, held = 0, 0
+    try:
+        for i in range(6000):
+            if i % 40 == 0:
+                held ^= A
+            ms = 1 + i % 1000
+            assert say(held, held if i % 40 == 0 else 0, ms, {X: i, Y: i, PTR: 3})
+            total += ms
+            if i % 8 == 0:
+                stop.wait(0.0003)
+    finally:
+        stop.wait(0.05)
+        stop.set()
+        t.join()
+    last = read()
+    got += [last] if last else []
+    assert sum(m[2] for m in got) == total
+    assert all(m[3] == m[4] for m in got)
+    held = [0] + [m[0] for m in got]
+    ups = [i for i in range(1, len(held)) if held[i] and not held[i - 1]]
+    assert all(got[i - 1][1] == A for i in ups)
+    assert sum(1 for m in got if m[1]) == len(ups) == 75

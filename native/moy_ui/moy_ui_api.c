@@ -884,6 +884,17 @@ static int overflows(const moy_ui_stop_t *p, const moy_ui_keep_t *k) {
     return content > extent;
 }
 
+// Whether the pointer is further than `far` from the stop it pressed.
+static int left_press(const moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n, int x, int y, int far) {
+    for (int i = 0; i < n; i++) {
+        if (v[i].id == c->press && !(v[i].flags & STOP_PAGE)) {
+            const moy_ui_box_t b = v[i].b;
+            return x < b.x - far || y < b.y - far || x >= b.x + b.w + far || y >= b.y + b.h + far;
+        }
+    }
+    return 1;
+}
+
 int mua_gap(int a0, int a1, int b0, int b1) {
     int lo = a0 > b0 ? a0 : b0, hi = a1 < b1 ? a1 : b1;
     return lo < hi ? 0 : lo - hi;
@@ -2169,15 +2180,16 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 int dir = y < c->press_y ? 1 : (y > c->press_y ? -1 : 0);
                 int pg = down >= 0 ? down : page_scroll_at(c, v, n, c->press_x, c->press_y, 0, dir);
                 moy_ui_keep_t *k = pg >= 0 ? mua_keep_of(c, v[pg].id) : NULL;
-                if (down >= 0 || (k != NULL && overflows(&v[pg], k))) {
-                    c->drag_page = v[pg].id;
+                int goes = down >= 0 || (k != NULL && overflows(&v[pg], k));
+                if (goes || left_press(c, v, n, x, y, slop)) {
+                    c->drag_page = pg >= 0 ? v[pg].id : 0;
                     c->drag_x = 0;
                     c->press = 0;
                     c->gesture = 2;
                     if (k != NULL) {
                         moy_ui_scroll_drag_start(&k->sc, c->drag_y);
                     }
-                }                       // (nothing under it scrolls: it taps where it lifts on what it pressed)
+                }                       // (nothing under it scrolls: it taps where it lifts, by what it pressed)
             }
         }
         if (c->gesture == 4) {

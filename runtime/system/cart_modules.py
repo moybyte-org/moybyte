@@ -57,12 +57,21 @@ P4 restarts into the one game, without Python and with the chip's whole
 cache, and back to where the player was (runtime/run/game_boot.py). Every
 other console plays it as any module (API level 26; one below it reads
 nothing).
+
+A module whose system has other buttons than the cart's `buttons` lists its
+own, `"buttons": ["select", "start"]`, and `"faces": "CBYA"` says what the
+touch pad's A, B, X and Y print: a letter each, or a circle, cross, triangle
+or square (runtime/shell/touch_pad.py's NAMES), and its own letter for what it
+cannot print. A console below API level 31 reads the cart's `buttons`.
 """
 
 import json
 
 # A module's fields (tools/api_level.py's manifest table holds them).
-FIELDS = ("types", "native", "memory", "wasm", "match", "heap", "heaps", "start")
+FIELDS = ("types", "native", "memory", "wasm", "match", "heap", "heaps", "start", "buttons", "faces")
+
+# The buttons a cart lists, from the seventh of cart_api.CART_BUTTONS on.
+BUTTONS = ("run", "x", "y", "l", "r", "select", "start")
 
 # A module's run that took the place of its cart's own main carries this
 # mark: left by its own door, it ends at that main (`Spine.end_run`).
@@ -105,6 +114,10 @@ def run_of(cart, mime, path):
                     run["wasm"] = "browser"
                 if m.get("start") == "own":
                     run["start"] = "own"
+                if isinstance(m.get("buttons"), list):
+                    run["buttons"] = _buttons(m["buttons"])
+                if isinstance(m.get("faces"), str) and len(m["faces"]) == 4:
+                    run["faces"] = m["faces"]
                 if m.get("match"):
                     run["match"] = _number(m["match"])
                 heap = _chips(m.get("heaps")) or m.get("heap")
@@ -112,6 +125,12 @@ def run_of(cart, mime, path):
                     run["heap"] = _heap(heap)
                 return run
     return None
+
+
+def _buttons(names):
+    """A module's `buttons` as a run's mask, a bit at each one's place in
+    SPEC.md 7.3's order."""
+    return sum(1 << (6 + i) for i, n in enumerate(BUTTONS) if n in names)
 
 
 def _number(text):

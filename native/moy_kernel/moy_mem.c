@@ -883,6 +883,11 @@ static const char *cache_no(size_t n, size_t *free) {
         : NULL;
 }
 
+bool moy_mem_whole(void) {
+    ensure();
+    return M.ops->largest == NULL || M.ops->largest() >= M.step;
+}
+
 // Whether a cache of `n` bytes is refused as one that size or smaller was: no more
 // has come free since than it or a page needs.
 #define NONE_STEP 65536u

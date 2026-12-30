@@ -212,6 +212,7 @@ typedef struct {
     moy_drv_lock_t lock;
     moy_hidin_slot_t slot[MOY_HIDIN_SLOTS];
     uint8_t pend_usage[32];     // makes seen since the last frame, a bitmap
+    uint8_t typed[32];          // the keys down that went down in text mode
     uint8_t pend_mods;
     uint16_t pend_media[MOY_HID_MEDIA_Q];  // consumer usages that went down or up
     uint8_t pend_down;          // bit i: pend_media[i] went down
