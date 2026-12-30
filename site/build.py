@@ -99,7 +99,7 @@ VARIANTS = (
     ("stable", "Latest", "firmware-latest",
      "the tested release, and what the stable OTA channel serves"),
     ("beta", "Dev", "firmware-beta",
-     "built from dev with each deploy of this site: newer, and not board-tested"),
+     "built from dev with each deploy of this site -- newer, and not board-tested"),
 )
 
 # The sites a channel publishes BESIDE the stable one (tools/site_local.sh
@@ -519,22 +519,23 @@ for _board in BOARDS:
 del _board
 
 
-# The page's CONTENT mirrors README.md's "What's in it" -- same tiles, same
-# claims, same order. Keep them in step: a feature that only exists in one of
-# them is a bug. Each id names a tile tools/make_feature_tiles.py draws.
+# README.md's "What's in it" shows nine of these tiles in the same words
+# (Python and Lua, Carts are folders and Compiled carts are in its other
+# sections). Keep them in step. Each id names a tile tools/make_feature_tiles.py draws.
 FEATURES = [
     ("windows", "Windows",
-     "Small screens show one thing at a time. Big ones are a desk, with your "
+     "Small screens show one thing at a time. Big ones have a desk, with your "
      "games, the editor and the apps in windows."),
     ("editors", "Editors on the device",
      "Code, blocks, sprites, maps, scenes and music, on the board itself. It "
-     "saves as you go and has undo. If your game crashes, it takes you to the "
-     "line."),
+     "saves as you go and has undo. If your game crashes, it shows you the "
+     "line that broke."),
     ("apps", "Apps",
      "Paint, Files, Notes, Storybook, Calc and more. A drawing from Paint can go "
      "in your game."),
     ("languages", "Python and Lua",
-     "Write your game in either. The functions have the same names in both."),
+     "Write your game in Python or Lua. The functions have the same names in "
+     "both."),
     ("multiplayer", "Local multiplayer",
      "Two consoles in the same room play one game on two screens. No router, no "
      "cables. Not on the 10&Prime; boards yet."),
@@ -545,17 +546,18 @@ FEATURES = [
      "A cart is a folder with a script, sprites, a map and sounds. There&rsquo;s "
      "no build step."),
     ("updates", "Updates",
-     "Over Wi-Fi, on a stable or a beta channel. If a new version won&rsquo;t "
-     "start, many boards go back to the old one."),
+     "Most boards update over Wi-Fi, on a stable or a beta channel. With an SD "
+     "card in, they can go back to the old version if the new one won&rsquo;t "
+     "start."),
     ("browser", "In the browser",
      "The same console runs in a tab and keeps your carts there. You can also "
      "open a board&rsquo;s own page over Wi-Fi and edit its carts from a phone or "
      "laptop."),
     ("compiled", "Compiled carts",
-     "You can write a cart in C, C++ or Rust too. Doom is one."),
+     "You can write a cart in C, C++ or Rust too. Doom is written in C."),
     ("getcarts", "Get Carts",
-     "The console&rsquo;s store. It gets carts over Wi-Fi, or in the browser, and "
-     "says which licence each one has."),
+     "Download more carts, over Wi-Fi or in the browser. Some are other "
+     "people&rsquo;s work, and each one shows its licence before you get it."),
     ("yours", "Make it yours",
      "Pick a wallpaper, or run a cart as one. You can make your own colours for "
      "the windows too."),
@@ -576,11 +578,11 @@ TARGETS = [
     ("LilyGO T-Deck Plus", "ESP32-S3",
      "320&times;240 handheld with keyboard, trackball and touch."),
     ("Waveshare ESP32-P4 7B", "ESP32-P4",
-     "7&Prime; 1024&times;600 touch screen, with windows."),
+     "7&Prime; 1024&times;600 touch screen, with a desk and windows."),
     ("Guition JC8012P4A1C", "ESP32-P4",
-     "10.1&Prime; 1280&times;800 touch screen, with windows."),
+     "10.1&Prime; 1280&times;800 touch screen, with a desk and windows."),
     ("Elecrow CrowPanel Advance 10.1&Prime;", "ESP32-P4",
-     "10.1&Prime; 1024&times;600 touch screen, with windows."),
+     "10.1&Prime; 1024&times;600 touch screen, with a desk and windows."),
     ("Guition JC3248W535", "ESP32-S3",
      "3.5&Prime; 320&times;480 touch screen, held upright."),
     ("M5Stack CoreS3 SE", "ESP32-S3",
@@ -875,7 +877,7 @@ def flash_cards(cards):
         if not fw:
             li.append('<p class="fwmeta">no published build</p>'
                       '<p>There&rsquo;s nothing to download for this board right '
-                      'now. Build and flash it from a checkout:</p>'
+                      'now. If you build your own:</p>'
                       '<pre>%s</pre>' % c["cli"])
             out.append("\n".join(li) + "</li>")
             continue
