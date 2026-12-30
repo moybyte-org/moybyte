@@ -134,3 +134,36 @@ def test_a_service_a_killed_suite_switched_is_put_back(was, now, put, monkeypatc
     r.services = now
     web._take_leftovers(r)
     assert said == put
+
+
+@pytest.mark.parametrize("kept, now, starts", [
+    (None, "landscape", False), ("portrait", "landscape", True), ("portrait", "portrait", False)])
+def test_a_screen_a_killed_suite_turned_is_turned_back(kept, now, starts):
+    import on_glass
+
+    class System(dict):
+        set = dict.__setitem__
+        delete = dict.pop
+        flushed = 0
+
+        def flush(self):
+            self.flushed += 1
+
+    class Ws:
+        system = System({} if kept is None else {on_glass.SCREEN: kept})
+        way = [now]
+
+        class toggles:
+            screen = staticmethod(lambda: (0, Ws.way[0]))
+            set_screen = staticmethod(lambda name: Ws.way.__setitem__(0, name))
+        with_sd = staticmethod(lambda fn: fn())
+
+    class Board:
+        def pyval(self, text, timeout=0, strict=False):
+            return eval(text, {"ws": Ws})
+
+    assert on_glass.give_screen_back(Board()) is starts
+    assert Ws.way == [kept or now] and not Ws.system
+    assert Ws.system.flushed == (kept is not None)
+    on_glass.keep_screen(Board(), "portrait")
+    assert Ws.system == {on_glass.SCREEN: "portrait"}
