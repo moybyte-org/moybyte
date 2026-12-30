@@ -639,6 +639,30 @@ def test_a_size_refused_is_refused_at_once_until_there_is_more_room(s3_line):
     mm.give(p)
 
 
+def test_a_refused_size_waits_from_the_least_that_was_free_since(s3_line):
+    """Less free than at the refusal asks nothing again; and a run that took
+    memory and gave it back leaves the holder a new chance at the same free
+    bytes, whose blocks may lie otherwise now."""
+    n = 200 * KIB
+    filler = _down_to(KEEP + 6 * STEP)
+    mm.fake_largest(160 * KIB)
+    assert not mm.cache_raw(mm.STAMP, n)
+    was = mm.stats()[CACHE_REFUSED]
+    runs = []
+    for _ in range(4):                          # a new low each time
+        runs.append(_fill(128 * KIB))
+        assert runs[-1]
+        assert not mm.cache_raw(mm.STAMP, n)
+    assert mm.stats()[CACHE_REFUSED] == was
+    mm.fake_largest(0)
+    for p in runs:
+        mm.give(p)
+    p = mm.cache_raw(mm.STAMP, n)
+    assert p, "as much free as at the refusal, in one piece"
+    mm.give(p)
+    mm.give(filler)
+
+
 def test_near_the_line_a_cache_leaves_the_largest_block_a_step(s3_line):
     filler = _down_to(KEEP + 3 * STEP)
     mm.fake_largest(STEP + 64 * KIB)

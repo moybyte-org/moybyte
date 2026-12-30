@@ -117,7 +117,7 @@ static struct {
     bool (*post)(void (*fn)(void *arg), void *arg);   // the shortfall's way to the VM's task
     cache_t *caches;            // MOY_MEM_CACHES of them, or none
     uint32_t seq, epoch;
-    size_t none_n, none_over;           // the last cache refused: its size, PSRAM's bytes over the reserve then
+    size_t none_n, none_over;           // the last cache refused: its size, the least PSRAM over the reserve since
     int chaos;
     who_t vm;                   // the task that drops, or none yet
     bool elsewhere;             // the host's tests: the caller is not the VM's task
@@ -889,7 +889,7 @@ bool moy_mem_whole(void) {
 }
 
 // Whether a cache of `n` bytes is refused as one that size or smaller was: no more
-// has come free since than it or a page needs.
+// has come free since the least there was than it or a page needs.
 #define NONE_STEP 65536u
 static size_t over_reserve(size_t free) {
     size_t keep = reserve();
@@ -897,8 +897,15 @@ static size_t over_reserve(size_t free) {
 }
 
 static bool refused_yet(size_t n) {
-    return M.none_n != 0u && n >= M.none_n
-        && over_reserve(psram_free()) - M.none_over < (n < NONE_STEP ? n : NONE_STEP);
+    if (M.none_n == 0u || n < M.none_n) {
+        return false;
+    }
+    const size_t over = over_reserve(psram_free());
+    lock();
+    M.none_over = over < M.none_over ? over : M.none_over;
+    const bool yet = over - M.none_over < (n < NONE_STEP ? n : NONE_STEP);
+    unlock();
+    return yet;
 }
 
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,

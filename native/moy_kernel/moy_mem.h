@@ -258,7 +258,7 @@ uint32_t moy_mem_give_row(uint32_t row);
 // name, aligned to 64 bytes: NULL where headroom refuses it (the reason in
 // moy_mem_why). `drop(ctx)` runs when the ledger drops it. A holder just asks: one
 // of a size refused, or larger, is refused at once, neither counted nor named,
-// until as much more is free (a page at the most).
+// until as much more is free (a page at the most) than the least since.
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
                     void (*drop)(void *ctx), void *ctx);
 // A booked block made a cache of `order` where it stands, or a cache made a
