@@ -2930,6 +2930,39 @@ def test_the_drops_take_the_stamps_oldest_first_then_the_home_frame(tmp_path):
     assert all(w.buf is not None and w.buf.live for w in wins.values())
 
 
+def test_the_homes_kept_frame_goes_under_an_app_short_of_a_whole_piece(tmp_path, monkeypatch):
+    """The home's kept frame and band stay while PSRAM has a piece of a
+    heap's growth step, and under the home itself; under an app without one
+    they go, and the home makes them again."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    ws.home.open_library()
+    drv.frame(1 / 30)
+    home = ws.launcher_layer
+    home.prealloc_retained()
+    held = home._lib_cache, home._band_bg
+    assert all(c is not None and c.live for c in held)
+    st = list(mm.stats())
+    step = st[20]
+    monkeypatch.setattr(mm, "stats", lambda: tuple(st))
+    st[1] = step - 1
+    home.tidy()
+    assert all(c.live for c in held)
+    ws.open_settings()
+    st[1] = step
+    home.tidy()
+    assert all(c.live for c in held)
+    st[1] = step - 1
+    home.tidy()
+    assert not any(c.live for c in held)
+    home.prealloc_retained()
+    assert home._lib_cache is None
+    ws.home.open_library()
+    drv.frame(1 / 30)
+    home.prealloc_retained()
+    assert home._lib_cache.live
+
+
 def test_a_parked_kind_reopened_fullscreen_is_found_in_place(tmp_path, monkeypatch):
     ws = _ws(tmp_path)
     drv = _drv(ws)
