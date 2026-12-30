@@ -2944,6 +2944,8 @@ def test_the_homes_kept_frame_goes_when_an_app_comes_in_front(tmp_path, monkeypa
     home.prealloc_retained()
     assert home._band_bg is None                        # its wallpaper restores the band itself
     monkeypatch.setattr(ws.wallpaper, "restore_key", lambda *a, **k: None)
+    ws.mark_dirty()
+    drv.frame(1 / 30)                                   # (another wallpaper is a frame drawn)
     home.prealloc_retained()
     held = home._lib_cache, home._band_bg
     assert all(c is not None and c.live for c in held)

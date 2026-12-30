@@ -169,6 +169,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # shift). The key is what the capture was taken under -- the canvas,
         # the theme, the wallpaper and the band rect.
         self._band_bg = None          # a RETAINED cache sized to the band
+        self._made_f = -1             # the frames drawn and the ledger's epoch when both and the
+        self._made_e = 0              # faces were made (`prealloc_retained`)
         self._band_first = True        # a live wallpaper's next paint makes it (`left`)
         self._band_key = None
         # The desk home's still-backdrop frames (`_try_still_frame`): the
@@ -322,9 +324,16 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         371ms first home visit when the allocation rode the capture's paint
         frame (~150ms collect + ~35ms copy on top of the ~180ms live paint).
         Allocation reads no pixels, so the ping-pong trap in __init__'s note
-        does not apply -- only the CAPTURE must stay on the paint path."""
+        does not apply -- only the CAPTURE must stay on the paint path.
+        Every idle frame asks: once all is made, nothing more until a frame is
+        drawn or the ledger drops a cache (`moy_mem.epoch`, as the console read
+        it: one of these, or the wallpaper the band restores from)."""
         ws = self.ws
         if self._lib_unsupported:
+            return
+        n = ws.frame_state.frames_drawn
+        e = ws._mepoch
+        if self._made_f == n and self._made_e == e and self._lib_cache.live:
             return
         cv = ws.sys_canvas
         if (getattr(cv, "RETAINED_FRAMES", 0) < 1 or not self._in_front()
@@ -337,6 +346,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._frame_cache(cv)
             if ws.wallpaper.restore_key(True) is None:
                 self._band_layer(cv)     # (as `_capture_band_backdrop`: one that restores needs no copy)
+            if g is None or g.faces_made():
+                self._made_f = n if self._lib_cache.live else -1
+                self._made_e = e
         except Exception:  # noqa: BLE001
             self._lib_cache = None
             self._band_bg = None

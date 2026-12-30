@@ -4,13 +4,15 @@ The bar's screens indicator (`Screens.tick`) and the T-Deck's back hint
 (`InputPolicy.hints`, `takes_backspace`, the page's `takes_char`) are brought
 up to date on a frame that draws, before it draws; the bar swipe
 (`Screens.swipe`) is asked on a frame with a press, and Backspace's back
-(`InputRouter._backspace`) on a frame that typed it."""
+(`InputRouter._backspace`) on a frame that typed it. What each frame asks it
+asks once: the keyboard's mode (`InputPolicy.sync`) and the status icons
+(`BarLayer.status_stamp`)."""
 
 import sys
 
 import pytest
 
-from runtime import console_input, input_policy, layers, screens
+from runtime import bar_layer, console_input, input_policy, layers, screens
 from ws_helpers import build_desktop_ws, build_ws, make_drv, no_unlock_banner, open_calc, quiesce
 
 _DT = 1 / 30
@@ -116,3 +118,72 @@ def test_every_app_answers_what_the_idle_frame_asks_it(tmp_path):
     for a in ws.app_layers:
         for name in ("view_owed", "idle_owed"):
             assert hasattr(a, name), "%s has no %s" % (type(a).__name__, name)
+
+
+def _calls(drv, n):
+    """The console's own functions each of `n` frames calls: [{code: count}],
+    what the host does in a board's C (runtime/host) aside."""
+    out = []
+
+    def prof(frame, event, _arg):
+        if event == "call":
+            c = frame.f_code
+            if "/runtime/" in c.co_filename and "/runtime/host/" not in c.co_filename:
+                out[-1][c] = out[-1].get(c, 0) + 1
+
+    for _ in range(n):
+        out.append({})
+        sys.setprofile(prof)
+        try:
+            drv.frame(_DT)
+        finally:
+            sys.setprofile(None)
+    return out
+
+
+# The most console calls an idle frame makes, the median of 60. Each costs a
+# CoreS3 some 20 us of every turn of its loop. What would raise one belongs on
+# an input or a change, or in place of another look.
+CALLS = {"handheld": 180, "handheld-calc": 150, "desk": 170, "desk-calc": 200}
+
+
+@pytest.mark.parametrize("name,make", [("handheld", _handheld), ("handheld-calc", _handheld_calc),
+                                       ("desk", _desk), ("desk-calc", _desk_calc)])
+def test_an_idle_frame_asks_each_thing_once_and_no_more_than_it_did(tmp_path, name, make):
+    ws = make(tmp_path)
+    no_unlock_banner(ws)
+    quiesce(ws)
+    drv = make_drv(ws)
+    drawn = _idle(ws, drv)
+    frames = _calls(drv, 60)
+    assert ws.frame_state.frames_drawn == drawn, "the frames were idle"
+    for once in (input_policy.InputPolicy.sync, bar_layer.BarLayer.status_stamp):
+        assert {f.get(once.__code__) for f in frames} == {1}, once
+    usual = sorted(frames, key=lambda f: sum(f.values()))[30]
+    n = sum(usual.values())
+    assert n <= CALLS[name], (n, sorted((v, c.co_name) for c, v in usual.items())[::-1])
+
+
+@pytest.mark.parametrize("make", [_handheld, _desk], ids=["handheld", "desk"])
+def test_a_kept_picture_the_ledger_drops_is_made_again_on_an_idle_frame(tmp_path, make):
+    """Once the home's kept frame is made an idle frame only looks whether it
+    is still there, and it is made again with no frame drawn between."""
+    ws = make(tmp_path)
+    no_unlock_banner(ws)
+    quiesce(ws)
+    drv = make_drv(ws)
+    drawn = _idle(ws, drv)
+    home = ws.launcher_layer
+    for _ in range(60):
+        drv.frame(_DT)
+    assert home._lib_cache.live
+    asked = []
+    real = home._frame_cache
+    home._frame_cache = lambda cv: (asked.append(1), real(cv))[1]
+    drv.frame(_DT)
+    assert not asked, "made, and asked for again"
+    home._lib_cache.release()
+    for _ in range(3):
+        drv.frame(_DT)
+    assert home._lib_cache.live and len(asked) == 1
+    assert ws.frame_state.frames_drawn == drawn

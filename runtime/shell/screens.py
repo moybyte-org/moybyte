@@ -244,10 +244,10 @@ class Slide:
         """The page that shows rests, its picture kept: the frame begun next
         draws the page beside it that has none."""
         ws = self.ws
+        if not player.face.peeks() or ws.pointer.down or not self._alone(player):
+            return
         pan = player.face.pan
         rect = ws.wm.page_rect()
-        if ws.pointer.down or not self._alone(player) or not player.face.peeks():
-            return
         lay = self._of(player, pan[4])
         if lay is None:
             return

@@ -86,6 +86,9 @@ class HiddenBar:
         another. True where that changed, and the page is to be drawn again."""
         ws = self.ws
         run = ws.run
+        if not (self.up or run.whole or ws.windowed_chrome
+                or (run.player is not None and run.player.is_app())):
+            return False                # no app here: asked each turn of the loop
         win = self._over()
         if win is not None and ws.wm.bare_due(win):
             self.hide()
@@ -228,6 +231,8 @@ class HiddenBar:
             self._spent = (p.x, p.y)
             return True
         if self._press is None:
+            if not p.click and not getattr(p, "hovers", False):
+                return False
             # (a page over the first that wants no bar has the edge too: a night clock's first touch)
             if not self.covers() or (ws.run.page_over and self._over() is None) or ws.modal_layer() is not None:
                 return False

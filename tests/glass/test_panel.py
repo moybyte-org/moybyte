@@ -1,3 +1,15 @@
+# Map (grep -n a name to jump there):
+#   a_leaked_session_leaves_the_panel_flushing  the card's session and the panel's bus
+#   draw_gates_are_installed        and draw_gates_take_the_traffic: the C canvas's gates
+#   idle_blank_and_wake             and idle_saver_and_wake: the idle ladder
+#   -- the windowed tier's three PERF columns  wm_meters_answer_for_the_frame_they_measured
+#   a_drag_touches_no_storage_and_rebuilds_no_cache  a window's drag
+#   test_the_panel_is_its_declared_glass  the tests start here
+#   test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk  a banner and the desk under it
+#   test_a_wallpapers_saver_moves_and_gives_its_memory_back  the saver's PSRAM
+#   test_a_clear_begun_ahead_is_whole_when_it_lands  the S3's DMA fill
+#   test_no_refresh_is_lost_after_eight_openings  and test_no_display_underruns: a DSI scan
+#   test_a_minute_draws_only_the_clocks_on_the_glass  what a minute's turn draws
 """The panel and its flush: the declared glass, the draw gates, a card
 session that leaks, a DSI scan's underruns, the windowed tier's meters and a
 drag, the PPA, and the idle ladder's blank, wake and saver."""

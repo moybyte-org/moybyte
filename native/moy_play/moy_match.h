@@ -89,7 +89,8 @@
 // its beacon ("|r") while it listens and while it asks, and an offering
 // sender goes to the channel of the pinned one heard last saying it. To hear
 // one, a sender that follows another pinned console keeps probing while it
-// offers (THE CHANNEL's follow would otherwise hold it there).
+// offers, and a free receiver that follows one keeps walking while it listens
+// (THE CHANNEL's follow would otherwise hold either there).
 //   THE BYTES RIDE THE RELIABLE LANE'S STREAM (native/moy_net/moy_radio.h,
 // A STREAM: the window, the receiver's acks, the resend and the found pace
 // are its, #350). Each side holds one ring of BEAM_RING bytes whatever the
@@ -289,7 +290,8 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // nobody.
 // A console whose person opened the receive state (BEAMING A FILE) is being
 // watched: while it listens it walks the list a channel every BEAM_PROBE_MS,
-// home every BEAM_PROBE_HOME-th, each dwell longer than an offer's resend.
+// where it rests (home, or the channel it follows) every BEAM_PROBE_HOME-th,
+// each dwell longer than an offer's resend.
 #define MOY_MATCH_HOME_CH 1
 #define MOY_MATCH_PROBE_EVERY 3
 #define MOY_MATCH_BEAM_PROBE_MS 150
