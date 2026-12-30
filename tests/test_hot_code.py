@@ -2,8 +2,12 @@
 and the board build's check of it, on symbol tables made here (CI's host lane
 links no board image)."""
 
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -65,3 +69,40 @@ def test_a_list_the_code_has_moved_away_from_fails_the_build():
 def test_an_image_without_the_region_fails_the_build():
     errors, _, _ = hot_code.verdict(["gc_alloc"], {}, LO, None)
     assert errors and "no packed region" in errors[0]
+
+
+PAGES = """
+#include <stdio.h>
+#include "moy_hot.h"
+int main(void) {
+    unsigned lo, hi;
+    while (scanf("%x %x", &lo, &hi) == 2) printf("%u\\n", (unsigned)moy_hot_pages(lo, hi));
+}
+"""
+
+
+def test_a_last_page_that_holds_little_is_not_copied(tmp_path):
+    """What the console copies (moy_hot.h's moy_hot_pages, compiled here) and what a build says it does
+    (hot_code.pages) are one count: 64 KB of PSRAM went for 32 bytes past a page once."""
+    cases = [((0x3C370120, 0x3C3C0020), (6, 5, 0x20)),          # the 32 bytes
+             ((0x3C370120, 0x3C3C0000), (5, 5, 0x10000)),       # none past the page
+             ((0x3C370120, 0x3C3C1FFF), (6, 5, 0x1FFF)),
+             ((0x3C370120, 0x3C3C2000), (6, 6, 0x2000)),
+             ((0x42000020, 0x4201671F), (2, 2, 0x671F)),
+             ((0x42000020, 0x42000100), (1, 1, 0x100))]         # the only page
+    for (lo, hi), want in cases:
+        assert hot_code.pages(lo, hi) == want
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        pytest.skip("no C compiler")
+    (tmp_path / "p.c").write_text(PAGES)
+    subprocess.run([cc, "-I", str(ROOT / "native" / "moy_kernel"), "-o", str(tmp_path / "p"), str(tmp_path / "p.c")], check=True)
+    got = subprocess.run([str(tmp_path / "p")], input="".join("%x %x\n" % c for c, _ in cases),
+                         capture_output=True, text=True, check=True).stdout.split()
+    assert [int(x) for x in got] == [want[1] for _, want in cases]
+
+
+def test_a_build_that_only_packs_records_no_pages():
+    marks = {"_text_start": LO, "_moy_hot_text_end": HI, "_flash_rodata_start": 0x3C370120, "_moy_hot_rodata_end": 0x3C3C0020}
+    assert hot_code.served({}, marks) == {}
+    assert hot_code.served({"moy_hot_boot": [LO]}, marks)["read-only data"] == (6, 5, 0x20)

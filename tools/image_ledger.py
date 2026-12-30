@@ -96,6 +96,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import board_config  # noqa: E402
+import hot_code  # noqa: E402
 
 FORMAT = 1
 LEDGER = os.path.join(ROOT, "docs", "perf", "image.md")
@@ -552,6 +553,7 @@ def make_record(board_dir, build_dir, app_bin, date=None, commit=None):
         "addon": _addon(app_bin),
         "dram": static_dram(os.path.join(build_dir, "micropython.elf")),
         "sram": sram_use(os.path.join(build_dir, "micropython.map")),
+        "hot": hot_code.record(build_dir),      # an S3's pages in PSRAM, and what the last of each region holds
         **got,
     }
 
