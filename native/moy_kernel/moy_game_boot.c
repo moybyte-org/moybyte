@@ -10,8 +10,8 @@
 // names.
 //
 // THE PAUSE CARD (moy_game_card.h) holds the game where the console's would:
-// the console's key, pause on the touch pad, a press beside the game, or a
-// finger held on the glass where no pad shows. What it sets, the volume, the
+// the console's key (moy_game_in.h), Esc, pause on the touch pad, a press
+// beside the game, or a finger held on the glass where no pad shows. What it sets, the volume, the
 // light and where the stick stands, goes into the record, and the console
 // takes it over.
 
@@ -40,6 +40,7 @@
 #include "moy_game_back.h"
 #include "moy_game_card.h"
 #include "moy_game_file.h"
+#include "moy_game_in.h"
 #include "moy_game_view.h"
 #include "moy_screen_slot.h"
 #include "../moy_audio/moy_aud.h"
@@ -255,11 +256,22 @@ typedef struct {
     uint16_t *px;
 } card_t;
 
+// What MOY_GAME_TEST_BUTTONS presses, one after the other.
+typedef struct {
+    int step, frame;
+    uint32_t read;
+    int x, y;                           // its finger
+    uint32_t pad_src;
+    moy_hidin_t pad;
+} hand_t;
+
 // What the game's task alone writes: a PSRAM block it makes, so a console's
 // start keeps no internal SRAM for it.
 typedef struct {
     moy_view_t view;
     card_t card;
+    moy_game_in_t in;
+    hand_t hand;
     int32_t cells[256];                 // its pmem
     uint16_t wire[64];
     moy_log_cursor_t log;
@@ -303,14 +315,94 @@ static void plug_task(void *arg) {
 }
 
 // The console's input for a frame, with no VM: the drivers' passes taken into
-// the kernel's table (moy_input.h).
+// the kernel's table (moy_input.h), and its buttons the game's (moy_game_in.h).
 typedef struct {
-    uint32_t held, pressed;             // the buttons
+    uint32_t pressed;                   // the presses, the input table's bits
     bool pause;                         // the console's key, or a press that is the console's
     bool tap;                           // a finger down this frame, at (x, y) of the glass
     bool touched, keyed;                // what is played with
     int x, y;
 } in_t;
+
+// THE HAND of MOY_GAME_TEST_BUTTONS: a pad's reports (a button's bit, or the
+// hat's place) and the keys', as a device's come off its driver, and a finger's place on
+// the glass. Esc and Super each open the pause card, then close it.
+enum { GLASS, WAY, PAD, HAT, KEY, SUPER };
+enum { PRESS_FRAMES = 12, REST_FRAMES = 6 };
+static const struct {
+    uint8_t by, what;
+} PRESSES[] = {
+    { GLASS, MOY_TPAD_NONE },                           // the pad comes with a finger
+    { WAY, 0 }, { WAY, 1 }, { WAY, 2 }, { WAY, 3 }, { GLASS, MOY_TPAD_A }, { GLASS, MOY_TPAD_B },
+    { GLASS, MOY_TPAD_PILL }, { GLASS, MOY_TPAD_PILL + 1 }, { GLASS, MOY_TPAD_PILL + 2 },
+    { GLASS, MOY_TPAD_PILL + 3 }, { GLASS, MOY_TPAD_PILL + 4 }, { GLASS, MOY_TPAD_START },
+    { HAT, 6 }, { HAT, 2 }, { HAT, 0 }, { HAT, 4 }, { PAD, 0 }, { PAD, 1 }, { PAD, 3 },
+    { PAD, 4 }, { PAD, 6 }, { PAD, 7 }, { PAD, 10 }, { PAD, 11 },
+    { KEY, 0x50 }, { KEY, 0x4F }, { KEY, 0x52 }, { KEY, 0x51 }, { KEY, 0x1D }, { KEY, 0x1B },
+    { KEY, 0x06 }, { KEY, 0x19 }, { KEY, 0x14 }, { KEY, 0x08 }, { KEY, 0x2B }, { KEY, 0x28 },
+    { KEY, 0x29 }, { KEY, 0x29 }, { SUPER, 0 }, { SUPER, 0 },
+};
+#define PRESSED ((int)(sizeof PRESSES / sizeof PRESSES[0]))
+
+// A place on the glass of control `g`, with room around it for the stick's way.
+static void find(hand_t *a, const moy_view_t *v, int g) {
+    int far = g == MOY_TPAD_STICK ? 70 : 6;
+    a->x = v->ox + v->bw / 2;
+    a->y = v->oy + v->bh / 2;
+    for (int y = 0; g != MOY_TPAD_NONE && y < v->gh; y += 4) {
+        for (int x = 0; x < v->gw; x += 4) {
+            if (moy_tpad_at(x, y) == g && moy_tpad_at(x - far, y) == g
+                && moy_tpad_at(x + far, y) == g && moy_tpad_at(x, y - far) == g
+                && moy_tpad_at(x, y + far) == g) {
+                a->x = x;
+                a->y = y;
+                return;
+            }
+        }
+    }
+}
+
+static void hand(in_t *in, const moy_view_t *v, moy_input_t *t, moy_hidin_t *keys) {
+    hand_t *a = &s_g->hand;
+    if (s_file.head->test != MOY_GAME_TEST_BUTTONS || v->shown < 60 || a->step >= PRESSED) {
+        return;
+    }
+    int by = PRESSES[a->step].by, what = PRESSES[a->step].what, f = a->frame++;
+    bool down = f < PRESS_FRAMES;
+    if (a->pad_src == 0) {
+        moy_hidin_init(&a->pad);
+        moy_input_source(t, "testpad", 0, &a->pad_src);
+    }
+    if (f == 0) {
+        a->read = 0;
+        find(a, v, by == WAY ? MOY_TPAD_STICK : by == GLASS ? what : MOY_TPAD_NONE);
+    } else {
+        a->read |= s_g->in.held;        // the last frame's
+    }
+    if (by <= WAY) {
+        int d = by == WAY && f > 0 ? 60 : 0;
+        in->x = a->x + (what == 0 ? -d : what == 1 ? d : 0);
+        in->y = a->y + (what == 2 ? -d : what == 3 ? d : 0);
+        in->touched = down;
+        moy_input_point(t, s_touch_src, in->x, in->y, down, f == 0, true);
+    } else if (by <= HAT) {
+        moy_hidrep_in_t r = { .has = MOY_HIDREP_HAS_PAD, .hat = MOY_HIDREP_HAT_NONE };
+        r.pad = by == PAD && down ? 1u << what : 0u;
+        r.hat = by == HAT && down ? (uint8_t)what : r.hat;
+        moy_hidin_pad(&a->pad, 1, &r, MOY_HIDPAD_ANDROID);
+    } else if (keys != NULL) {
+        uint8_t k = (uint8_t)what;
+        moy_hidin_keys(keys, 0xFFFE, by == SUPER && down ? 8 : 0, &k, by == KEY && down);
+    }
+    moy_hidin_frame(&a->pad, t, a->pad_src);
+    if (f == PRESS_FRAMES + REST_FRAMES) {
+        char line[64];
+        snprintf(line, sizeof line, "GAMEBOOT press %d %d read=%04x", by, what, (unsigned)a->read);
+        moy_kernel_say(line);
+        a->frame = 0;
+        a->step++;
+    }
+}
 
 static void input(in_t *in, moy_view_t *v, bool card) {
     moy_touchdev_t *touch = s_touch;
@@ -321,16 +413,6 @@ static void input(in_t *in, moy_view_t *v, bool card) {
     moy_input_board_kick();
     if (moy_ble_up()) {
         moy_hid_frame(moy_ble_hid());
-    }
-    moy_hidin_t *usb = moy_usb_hidin();
-    if (usb != NULL) {
-        moy_hidin_frame(usb, t, moy_usb_hidin_source());
-        moy_usb_hidin_taken();
-        uint32_t s;
-        moy_hidin_t *pad;
-        for (int k = 0; (pad = moy_usb_pad(k, &s)) != NULL; k++) {
-            moy_hidin_frame(pad, t, s);
-        }
     }
     if (touch != NULL) {
         moy_touch_pt_t pt;
@@ -350,24 +432,24 @@ static void input(in_t *in, moy_view_t *v, bool card) {
         in->pause = !v->pad_on && down > 0 && moy_now_us() - down >= HOLD_US;
         down = in->pause ? -1 : down;   // once a hold
     }
-    moy_input_begin_frame(t, now);
-    uint32_t held, press;
-    moy_input_masks(t, MOY_INPUT_UNION, &held, &press);
-    in->keyed = press != 0;
-    if (v->pad_on && !card) {
-        moy_input_sample_t smp;
-        moy_input_contact_t c[MOY_INPUT_CONTACTS];
-        moy_input_sample(t, &smp);
-        uint8_t n = moy_input_sample_contacts(t, c, MOY_INPUT_CONTACTS);
-        int whose = moy_tpad_front(t, &smp, c, n);
-        bool on_game = smp.x >= v->ox && smp.x < v->ox + v->bw && smp.y >= v->oy
-                       && smp.y < v->oy + v->bh;
-        in->pause |= whose == MOY_TPAD_BACK || (whose == MOY_TPAD_GAME && smp.edge && !on_game);
-        moy_input_masks(t, MOY_INPUT_UNION, &held, &press);
+    moy_hidin_t *usb = moy_usb_hidin();
+    hand(in, v, t, usb);
+    if (usb != NULL) {
+        moy_hidin_frame(usb, t, moy_usb_hidin_source());
+        moy_usb_hidin_taken();
+        uint32_t s;
+        moy_hidin_t *pad;
+        for (int k = 0; (pad = moy_usb_pad(k, &s)) != NULL; k++) {
+            moy_hidin_frame(pad, t, s);
+        }
     }
-    in->held = held;
-    in->pressed = press;
-    in->pause |= (press & (1u << MOY_PLAY_START_BIT)) != 0;
+    moy_input_begin_frame(t, now);
+    const moy_game_glass_t glass = { v->ox, v->oy, v->bw, v->bh, v->pad_on };
+    moy_game_in_t *g = &s_g->in;
+    moy_game_in_frame(g, t, now, card ? NULL : &glass);
+    in->keyed = g->keys != 0;
+    in->pressed = g->keys;
+    in->pause |= g->pause;
 }
 
 static void save(void) {
@@ -478,6 +560,9 @@ static int card_hold(card_t *c, moy_view_t *v, moy_game_back_t *b) {
 // MOY_CARD_RESUME for the pause card, MOY_CARD_SAME for nothing.
 static int tested(int64_t now, int64_t first, const moy_game_back_t *b) {
     int test = s_file.head->test;
+    if (test == MOY_GAME_TEST_BUTTONS) {
+        return s_g->hand.step < PRESSED ? MOY_CARD_SAME : MOY_CARD_QUIT;
+    }
     if (test == MOY_GAME_TEST_NONE || first == 0 || now - first < 2000000) {
         return MOY_CARD_SAME;
     }
@@ -515,6 +600,7 @@ static void play(moy_game_back_t *b) {
     moy_view_pad(v, h->flags & MOY_GAME_FILE_PAD, card->level[MOY_CARD_PAD] != 0);
     s_glass_w = v->gw, s_glass_h = v->gh;
     moy_input_source(moy_input_kernel(), "touch", 0, &s_touch_src);
+    moy_game_in_up(&s_g->in, moy_input_kernel(), h->buttons, v->pad_on);
     if (!moy_task_spawn(MOY_TASK_GAMEPLUG, plug_task, NULL, NULL)) {
         snprintf(b->err, sizeof b->err, "no room for its drivers");
         return;
@@ -539,7 +625,7 @@ static void play(moy_game_back_t *b) {
     moy_screen_slot_lend(GAME_PID, 1);
     int32_t words[MOY_OS_FRAME_WORDS] = { 0 };
     words[MOY_OS_FRAME_IN_PLAYERS] = 1;
-    uint32_t pressed = 0, ms = 0, frames = 0, last_shown = 0, missed = 0, last_read = 0;
+    uint32_t ms = 0, frames = 0, last_shown = 0, missed = 0, last_read = 0;
     const int64_t begun = moy_now_us();
     int64_t t = begun, saved = t, said = t, first = 0, touched = 0;
     bool leave = false, ended = false;      // ended: by itself, and not by the player
@@ -565,21 +651,20 @@ static void play(moy_game_back_t *b) {
                 break;
             }
             t = moy_now_us();           // as if no time passed
-            pressed = 0;
             continue;
         }
-        pressed |= moy_play_cart_mask(in.pressed, h->buttons);
         int64_t now = moy_now_us();
         ms += (uint32_t)((now - t) / 1000);
         t += (now - t) / 1000 * 1000;
-        rc = moy_os_game_frame(GAME_PID, moy_play_cart_mask(in.held, h->buttons), pressed, ms,
-                               FRAME_MS * 1000u, words, MOY_OS_FRAME_WORDS);
+        rc = moy_os_game_frame(GAME_PID, s_g->in.held, s_g->in.pressed, ms, FRAME_MS * 1000u, words,
+                               MOY_OS_FRAME_WORDS);
         if (rc < 0 || rc == MOY_OS_ENDED) {
             ended = true;
             break;
         }
         if (rc & MOY_SCREEN_SLOT_SENT) {
-            pressed = ms = 0;
+            moy_game_in_taken(&s_g->in);
+            ms = 0;
         }
         if (rc & MOY_SCREEN_SLOT_SHOWN) {
             if (!moy_view_frame(v, rc, s_g->wire)) {

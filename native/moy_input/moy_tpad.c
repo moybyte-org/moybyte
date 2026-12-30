@@ -36,6 +36,7 @@ static struct {
     uint16_t *face[MOY_TPAD_FACES];
     uint32_t faced;                     // the faces taken since the geometry
     bool armed;
+    bool alone;                         // a start with no console: Start's pill is the pad's
     moy_tpad_hold_t h;                  // the front's holds (touch_pad.py's grab, _sec, ...)
     uint8_t paints[MOY_TPAD_CONTROLS];  // presents since the control changed
     int16_t at[RINGS][2];               // the ring's centre in the last presents that drew it
@@ -176,6 +177,7 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
     memcpy(P.g, geo, sizeof(P.g));
     P.faced = 0;
     P.armed = false;
+    P.alone = false;
     hold_clear();
     if (!P.g[MOY_TPAD_G_FITS] || !P.g[MOY_TPAD_G_FULL] || P.g[MOY_TPAD_G_OVER]) {
         // No faces to draw (pause alone, outlines alone, or no pad): their block goes, made
@@ -485,6 +487,7 @@ int moy_tpad_load(const uint8_t *b, size_t n, int gw, int gh) {
         }
     }
     P.faced = wanted;
+    P.alone = true;
     return 0;
 }
 
@@ -593,9 +596,9 @@ static void letgo(moy_input_t *t, uint32_t h, int g, bool held) {
     }
 }
 
-// A press there is the console's: pause, and Start's pill.
+// A press there is the console's: pause, and Start's pill where there is one.
 static bool consoles(int g) {
-    return g == MOY_TPAD_PAUSE || g == MOY_TPAD_START;
+    return g == MOY_TPAD_PAUSE || (g == MOY_TPAD_START && !P.alone);
 }
 
 int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contact_t *c,

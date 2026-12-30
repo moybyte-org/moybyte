@@ -19,7 +19,7 @@ UNSIGNED, PAD, TOP = 1, 2, 4            # moy_game_file.h's flags
 ART = 320                               # the cover's longest side the quiet screen takes
 END_CRASH = 3
 OK = "own_ok"                           # a run's mark: its start was answered
-TESTS = ("", "fault", "hang", "leave", "card", "restart")   # moy_game_file.h's MOY_GAME_TEST_*
+TESTS = ("", "fault", "hang", "leave", "card", "restart", "buttons")   # moy_game_file.h's MOY_GAME_TEST_*
 test = ""                               # the dev channel's, for the next start alone
 
 

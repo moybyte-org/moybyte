@@ -1,6 +1,6 @@
 # Map (grep -n a name to jump there):
 #   started     the fixture cart's game started on its own, and the console back from it
-#   the tests   a game left, its pause card, its Restart, a crash, a hang
+#   the tests   a game left, its pause card, its Restart, its buttons, a crash, a hang
 #   the saves   what a game kept is at the console after a leave, a crash and a reset
 """A game that has a start of its own (native/moy_kernel/moy_game_boot.c,
 runtime/run/game_boot.py): the board restarts into it with the whole L2 cache
@@ -66,6 +66,7 @@ def _shelved(board, fixture, folder, title):
     m["title"] = title
     m["id"] = "local." + folder.split(".")[0]
     m["moybyte"]["handles"] = [ROM]
+    m["buttons"] = ["x", "y", "l", "r", "select", "start"]
     m["moybyte"]["modules"] = {"main": {"types": [ROM], "native": ["esp32p4"], "start": "own"}}
     with open(man, "w") as f:
         json.dump(m, f)
@@ -153,6 +154,75 @@ def test_restart_starts_the_game_again_and_then_the_console(board, shelf):
     assert got[:4] == [3, 1, 0, ""], said
     if said:                            # none where the port goes with the restart
         assert sum("GAMEBOOT ends" in ln for ln in said) == 2, said
+
+
+# What each press of MOY_GAME_TEST_BUTTONS (moy_game_boot.c's PRESSES) reads as in a
+# game that lists x to start, SPEC.md 7.3's bits, in the order pressed.
+_WAYS = [1, 2, 4, 8]
+_REST = [1 << i for i in (4, 5, 7, 8, 9, 10, 11, 12)]
+PRESSED = ([0] + _WAYS + _REST                          # the glass: none, then each control
+           + _WAYS + _REST                              # a pad
+           + _WAYS + _REST[:-1] + [1 << 6 | 1 << 12]    # the keys: Enter is run and Start
+           + [0] * 4)                                   # Esc and Super, the card's
+
+
+def presses(said):
+    """The masks a start's lines say its game read."""
+    return [int(m.group(1), 16) for m in re.finditer(r"GAMEBOOT press \d+ \d+ read=(\w+)",
+                                                     "\n".join(said))]
+
+
+@needs("console", "elf", "esp32p4")
+def test_every_button_reaches_the_game_from_the_glass_a_pad_and_the_keys(board, shelf):
+    """tests/test_game_buttons.py's table through a board's own drivers, and the
+    pause card opened and closed by Esc, then by Super."""
+    got, said = started(board, "buttons")
+    assert got[:4] == [3, 1, 0, ""], said
+    if said:                            # none where the port goes with the restart
+        assert presses(said) == PRESSED, said
+        assert sum(" pause " in ln for ln in said) == 2, said
+
+
+# A key's usage and the buttons the game reads of it, beside the console too.
+_KEYS = ((0x1D, "a"), (0x1B, "b"), (0x06, "x"), (0x19, "y"), (0x14, "l"), (0x08, "r"),
+         (0x2B, "select"), (0x50, "left"), (0x4F, "right"), (0x52, "up"), (0x51, "down"))
+
+
+def _key(board, *usages, mods=0):
+    """A keyboard's report into the console's USB host (moy_usb_inject)."""
+    r = bytes([mods, 0] + list(usages) + [0] * (6 - len(usages)))
+    assert board.pyval("__import__('moy_usb').inject(0, 0, %r, 0)" % r, strict=True) == 0
+    board.drain(0.3)
+
+
+@needs("console", "elf", "esp32p4")
+def test_beside_the_console_every_key_reaches_the_game_and_esc_pauses_it(board, shelf):
+    """The same game where no start of its own can be made: it plays full screen
+    in the kernel's front, whose console has no frames of its own."""
+    front = "__import__('moy_play').front_live()"
+    held = "[b for b in ws.run.buttons if b and ws.input.held(b)]"
+    board.pyexec("import game_boot\nws._g['able'] = game_boot.able\ngame_boot.able = lambda: False",
+                 strict=True)
+    try:
+        assert board.pyval(_OPEN % TITLE, timeout=30, strict=True)
+        board.drain(4.0)
+        assert board.pyval(front, strict=True), "the kernel's front has it"
+        for usage, name in _KEYS:
+            _key(board, usage)
+            assert board.pyval(held, strict=True) == [name]
+        _key(board, 0x28)               # Enter: the keys' Start, the input in use now
+        assert board.pyval(held, strict=True) == ["run", "run"]
+        _key(board)
+        assert board.pyval(front, strict=True), "and has it again after the change of input"
+        for usages, mods in (((0x29,), 0), ((), 8)):
+            for up in (True, False):
+                _key(board, *usages, mods=mods)
+                _key(board)
+                assert board.pyval("ws.pause.open", strict=True) is up, (usages, mods, up)
+    finally:
+        _key(board)
+        board.pyexec("import game_boot\ngame_boot.able = ws._g['able']", strict=True)
+        _put_away(board)
 
 
 @needs("console", "elf", "esp32p4")

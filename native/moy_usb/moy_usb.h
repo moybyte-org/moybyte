@@ -204,8 +204,9 @@ int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx, uint8_t buttons, int32_t 
 // The bench's hand on a device nobody presses: report `d` on the HID
 // interface `iface` of the device at `addr`, read by the console as if the
 // device sent it, through that interface's own map; the device's own reports
-// there unread for `hold_ms` after, so a press holds. 0, or -ENOENT for an
-// interface the console does not read.
+// there unread for `hold_ms` after, so a press holds. At address 0 a keyboard
+// nobody plugged in: a boot keyboard's report, its keys down until the next.
+// 0, or -ENOENT for an interface the console does not read.
 int moy_usb_inject(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n, uint32_t hold_ms);
 // The drive's turn at the port: -EBUSY while a process holds the API, else
 // the host stopped (0); and the host back when the drive is done.

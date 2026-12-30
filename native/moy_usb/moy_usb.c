@@ -777,6 +777,11 @@ void moy_usb_on_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) 
 }
 
 int moy_usb_inject(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n, uint32_t hold_ms) {
+    uint8_t mods, keys[6], nkeys;
+    if (addr == 0 && C != NULL && s_console && moy_hid_decode(d, n, &mods, keys, &nkeys)) {
+        moy_hidin_keys(&C->in, 0xFFFE, mods, keys, nkeys);   // no device's tag
+        return 0;
+    }
     int i = C != NULL && addr != 0 ? hid_at(addr, iface) : -1;
     if (i < 0 || !s_console) {
         return -MOY_USB_ENOENT;
