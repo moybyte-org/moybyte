@@ -310,6 +310,23 @@ def test_what_changes_in_the_home_is_told_and_nothing_is_asked_for(app):
     assert not _polls(app.home)
 
 
+def test_an_answer_older_than_the_line_s_word_changes_nothing(app):
+    """What is asked for while the line opens may be answered after the line has said that there is smoke."""
+    smoke = "binary_sensor.hall_smoke"
+    _told(app, "{ '%s' }" % smoke)
+    app.lua("OLD = A:poll('%s')" % smoke)
+    was = "{ entity_id = '%s', state = 'off', attributes = { device_class = 'smoke' } }" % smoke
+    app.lua("OLD.done(%s)" % was)
+    assert app.value("H['%s'].on" % smoke) == "false"       # the first word of it: nothing else has said any
+    app.home.states[smoke]["state"] = "on"
+    app.tick(ms=20, until="A.line.up and H['%s'].on" % smoke)
+    app.lua("OLD.done(%s)" % was)
+    assert app.value("H['%s'].on" % smoke) == "true"
+    app.lua("A.line:down()")
+    app.lua("OLD.done(%s)" % was)
+    assert app.value("H['%s'].on" % smoke) == "false"       # with no line, what was asked for counts
+
+
 def test_a_lamp_is_moved_by_the_line_and_its_new_state_comes_back(app):
     _told(app, "{ 'light.kitchen_ceiling' }")
     app.tick(until="A.line.up")
