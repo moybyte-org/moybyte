@@ -559,7 +559,7 @@ TASKS = {
     "NIMBLE": ("moy_input/moy_ble_task.c", BOOT, "moy_ble_reserve"),    # a P4's; a radio's own chip's is NimBLE's
     "PAKE": ("moy_net/moy_webauth.c", "ends JOB_IDLE_MS after a sign-in"),
     "RADIO": ("moy_net/moy_link.c", "the ESP-NOW link's, over at its stop"),
-    "SAVE": ("moy_store/moy_save.c", "ends SAVE_IDLE_MS after the last save"),
+    "SAVE": ("moy_store/moy_save.c", BOOT, "moy_save_ready"),           # with no PSRAM it ends when idle
     "SH": ("moy_sh/moy_sh_board.c", "a shell run's, over with it"),
     "SOCK": ("moy_net/moy_sock.c", "an open WebSocket's, over when it closes"),
     "SVC": ("moycore/moycore_svc.c", "a service's, over when it is turned off"),
