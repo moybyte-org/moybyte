@@ -71,7 +71,15 @@ static bool pill_on(int i) {
 }
 
 static const int16_t *pill_at(int i) {
-    return &P.g[MOY_TPAD_G_PILL + 3 * i];
+    return &P.g[MOY_TPAD_G_PILL + 4 * i];
+}
+
+// THE FACES (moy_tpad.h): A, B, and X's and Y's pills, and whether they stand as one group.
+static const uint8_t GROUP[4] = { MOY_TPAD_A, MOY_TPAD_B, MOY_TPAD_X, MOY_TPAD_Y };
+
+static bool grouped(int g) {
+    return (P.g[MOY_TPAD_G_PILLS] & 3) != 0
+           && (g == MOY_TPAD_A || g == MOY_TPAD_B || g == MOY_TPAD_X || g == MOY_TPAD_Y);
 }
 
 // The faces a full pad beside a game needs: the stick's, A's, B's and each standing pill's two.
@@ -104,7 +112,7 @@ static void face_rc(int f, int *x, int *y, int *w, int *h) {
         *x = p[0];
         *y = p[1];
         *w = pill_on(i) ? p[2] : 0;
-        *h = pill_on(i) ? g[MOY_TPAD_G_PILL_H] : 0;
+        *h = pill_on(i) ? p[3] : 0;
         return;
     }
     int s;
@@ -138,8 +146,13 @@ static void face_rc(int f, int *x, int *y, int *w, int *h) {
 
 static void changed(int g);
 
+// Whether the primary finger holds control `g`.
+static bool prime(int g) {
+    return P.h.grab == g || P.h.also == g;
+}
+
 static bool lit(int g) {
-    return P.h.grab == g || SEC(g) != 0;
+    return prime(g) || SEC(g) != 0;
 }
 
 static int32_t within(int32_t v, int32_t at, int32_t size, int32_t rest) {
@@ -217,36 +230,90 @@ static bool hit(int x, int y, int w, int h, int32_t px, int32_t py, int out) {
     return x - out <= px && px < x + w + out && y - out <= py && py < y + h + out;
 }
 
+static bool theirs(int32_t px, int32_t py) {
+    const int16_t *g = P.g;
+    return g[MOY_TPAD_G_THEIRS] && hit(g[MOY_TPAD_G_GX], g[MOY_TPAD_G_GY], g[MOY_TPAD_G_GW],
+                                       g[MOY_TPAD_G_GH], px, py, 0);
+}
+
+// The grouped buttons a finger at (px, py) holds: the nearest, and into `also` the next
+// where the finger lies about as near to it, each MOY_TPAD_NONE for none.
+static int group_at(int32_t px, int32_t py, int *also) {
+    const int16_t *g = P.g;
+    int s = g[MOY_TPAD_G_AS], at[2] = { MOY_TPAD_NONE, MOY_TPAD_NONE };
+    float d[2] = { 1e9f, 1e9f };
+    *also = MOY_TPAD_NONE;
+    if (!grouped(MOY_TPAD_A) || theirs(px, py)) {
+        return MOY_TPAD_NONE;
+    }
+    for (int i = 0; i < 4; i++) {
+        const int16_t *r = i == 0 ? &g[MOY_TPAD_G_AX] : i == 1 ? &g[MOY_TPAD_G_BX] : pill_at(i - 2);
+        if (i > 1 && !pill_on(i - 2)) {
+            continue;
+        }
+        float dx = (float)(2 * (px - r[0]) - s) / 2.0f, dy = (float)(2 * (py - r[1]) - s) / 2.0f;
+        float n = sqrtf(dx * dx + dy * dy);
+        int to = n < d[0] ? 0 : 1;
+        if (n >= d[1]) {
+            continue;
+        }
+        if (to == 0) {
+            d[1] = d[0];
+            at[1] = at[0];
+        }
+        d[to] = n;
+        at[to] = GROUP[i];
+    }
+    // the reach: the middle of the diamond, as far from all four
+    float ax = (float)(g[MOY_TPAD_G_AX] - g[MOY_TPAD_G_BX]);
+    float ay = (float)(g[MOY_TPAD_G_AY] - g[MOY_TPAD_G_BY]);
+    if (d[0] * d[0] * 2.0f > ax * ax + ay * ay + 2.0f * (float)s) {
+        return MOY_TPAD_NONE;
+    }
+    if (d[1] - d[0] < (float)g[MOY_TPAD_G_BOTH]) {
+        *also = at[1];
+    }
+    return at[0];
+}
+
+int moy_tpad_also(int32_t px, int32_t py) {
+    int also, g = moy_tpad_at(px, py);
+    return grouped(g) && group_at(px, py, &also) == g ? also : MOY_TPAD_NONE;
+}
+
 int moy_tpad_at(int32_t px, int32_t py) {
     const int16_t *g = P.g;
-    int m = g[MOY_TPAD_G_GAP];
+    int m = g[MOY_TPAD_G_GAP], also;
     int ps = g[MOY_TPAD_G_PS];
     if (!g[MOY_TPAD_G_FULL]) {
         return hit(g[MOY_TPAD_G_PX], g[MOY_TPAD_G_PY], ps, ps, px, py, m / 2) ? MOY_TPAD_PAUSE
                                                                                : MOY_TPAD_NONE;
     }
-    if (hit(g[MOY_TPAD_G_AX], g[MOY_TPAD_G_AY], g[MOY_TPAD_G_AS], g[MOY_TPAD_G_AS], px, py, m)) {
+    bool four = grouped(MOY_TPAD_A);
+    if (!four && hit(g[MOY_TPAD_G_AX], g[MOY_TPAD_G_AY], g[MOY_TPAD_G_AS], g[MOY_TPAD_G_AS],
+                     px, py, m)) {
         return MOY_TPAD_A;
     }
-    if (hit(g[MOY_TPAD_G_BX], g[MOY_TPAD_G_BY], g[MOY_TPAD_G_BS], g[MOY_TPAD_G_BS], px, py, m)) {
+    if (!four && hit(g[MOY_TPAD_G_BX], g[MOY_TPAD_G_BY], g[MOY_TPAD_G_BS], g[MOY_TPAD_G_BS],
+                     px, py, m)) {
         return MOY_TPAD_B;
     }
     if (hit(g[MOY_TPAD_G_PX], g[MOY_TPAD_G_PY], ps, ps, px, py, m / 2)) {
         return MOY_TPAD_PAUSE;
     }
-    if (hit(g[MOY_TPAD_G_ZX], g[MOY_TPAD_G_ZY], g[MOY_TPAD_G_ZW], g[MOY_TPAD_G_ZH], px, py, 0)
-            && !(g[MOY_TPAD_G_THEIRS]
-                 && hit(g[MOY_TPAD_G_GX], g[MOY_TPAD_G_GY], g[MOY_TPAD_G_GW], g[MOY_TPAD_G_GH],
-                        px, py, 0))) {
-        return MOY_TPAD_STICK;
-    }
-    for (int i = 0; i < MOY_TPAD_PILLS; i++) {
+    for (int i = 2; i < MOY_TPAD_PILLS; i++) {
         const int16_t *p = pill_at(i);
-        if (pill_on(i) && hit(p[0], p[1], p[2], g[MOY_TPAD_G_PILL_H], px, py, 0)) {
+        if (pill_on(i) && hit(p[0], p[1], p[2], p[3], px, py, 0)) {
             return MOY_TPAD_PILL + i;
         }
     }
-    return MOY_TPAD_NONE;
+    int f = group_at(px, py, &also);
+    if (f == MOY_TPAD_NONE && !theirs(px, py)
+            && hit(g[MOY_TPAD_G_ZX], g[MOY_TPAD_G_ZY], g[MOY_TPAD_G_ZW], g[MOY_TPAD_G_ZH],
+                   px, py, 0)) {
+        f = MOY_TPAD_STICK;
+    }
+    return f;
 }
 
 static void stick_of(int32_t x, int32_t y, int32_t ox, int32_t oy, int16_t *o) {
@@ -593,6 +660,38 @@ static void letgo(moy_input_t *t, uint32_t h, int g, bool held) {
     }
 }
 
+// The finger at (x, y), contact `cid` (0: the primary), on a grouped button: it holds
+// what it lies on, one of the four or two, and off them what it held.
+static void roll(moy_input_t *t, uint32_t h, uint32_t cid, int32_t x, int32_t y) {
+    int a = moy_tpad_at(x, y), b = moy_tpad_also(x, y), was[2] = { P.h.grab, P.h.also };
+    if (!grouped(a)) {
+        return;
+    }
+    if (cid == 0) {
+        P.h.grab = a;
+        P.h.also = b;
+    }
+    for (int i = 0; i < 4; i++) {
+        int g = GROUP[i];
+        bool had = cid ? (uint32_t)SEC(g) == cid : was[0] == g || was[1] == g;
+        bool now = g == a || g == b;
+        if (had == now || (cid && now && SEC(g))) {
+            continue;
+        }
+        if (cid) {
+            SEC(g) = now ? (int32_t)cid : 0;
+            SX(g) = x;
+            SY(g) = y;
+        }
+        changed(g);
+        if (now) {
+            grip(t, h, g, x, y, cid ? prime(g) : SEC(g) != 0);
+        } else {
+            letgo(t, h, g, cid ? prime(g) : SEC(g) != 0);
+        }
+    }
+}
+
 // A press there is the console's: pause, and Start's pill.
 static bool consoles(int g) {
     return g == MOY_TPAD_PAUSE || g == MOY_TPAD_START;
@@ -618,7 +717,7 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
         if (i == nc) {
             SEC(g) = 0;
             changed(g);
-            letgo(t, h, g, P.h.grab == g);
+            letgo(t, h, g, prime(g));
             continue;
         }
         SX(g) = c[i].x;
@@ -626,6 +725,8 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
         c[i].flags = OURS(c[i].flags);
         if (g == MOY_TPAD_STICK && P.h.grab != MOY_TPAD_STICK) {
             stick_to(t, h, c[i].x, c[i].y);
+        } else if (grouped(g)) {
+            roll(t, h, cid, c[i].x, c[i].y);
         }
     }
     for (uint8_t i = 0; i < nc; i++) {
@@ -644,8 +745,11 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
         SX(g) = c[i].x;
         SY(g) = c[i].y;
         c[i].flags = OURS(c[i].flags);
-        grip(t, h, g, c[i].x, c[i].y, P.h.grab == g);
+        grip(t, h, g, c[i].x, c[i].y, prime(g));
         changed(g);
+        if (grouped(g)) {
+            roll(t, h, c[i].id, c[i].x, c[i].y);
+        }
     }
     // The primary finger (touch_pad.py's `take`): a press on a control is the
     // pad's, and every frame of it to its release.
@@ -667,25 +771,39 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
         P.h.grab = g;
         grip(t, h, g, p->x, p->y, SEC(g) != 0);
         changed(g);
+        if (grouped(g)) {
+            roll(t, h, 0, p->x, p->y);
+        }
         return MOY_TPAD_MINE;
     }
     if (p->down) {
         if (g == MOY_TPAD_STICK && !SEC(MOY_TPAD_STICK)) {
             stick_to(t, h, p->x, p->y);
+        } else if (grouped(g)) {
+            roll(t, h, 0, p->x, p->y);
         }
         return MOY_TPAD_MINE;
     }
-    P.h.grab = MOY_TPAD_NONE;
+    int also = P.h.also;
+    P.h.grab = P.h.also = MOY_TPAD_NONE;
     changed(g);
     letgo(t, h, g, SEC(g) != 0);
+    if (also != MOY_TPAD_NONE) {
+        changed(also);
+        letgo(t, h, also, SEC(also) != 0);
+    }
     return MOY_TPAD_MINE;
 }
 
 // -- the front's pixels ---------------------------------------------------------------
 
-// Face `f` at glass (x, y); a `keyed` one (a knob) leaves the pixels its
-// corner's colour, the ground it was drawn over.
-static bool put(uint16_t *fb, int stride, int rows, int f, bool keyed, int x, int y) {
+// How a face goes on: its whole square; KEYED (a knob) but the pixels its corner's
+// colour, the ground it was drawn over; ROUND (one of THE FACES) its disc alone, as
+// their squares overlap.
+enum { WHOLE, KEYED, ROUND };
+
+// Face `f` at glass (x, y).
+static bool put(uint16_t *fb, int stride, int rows, int f, int how, int x, int y) {
     int fx, fy, w, h;
     face_rc(f, &fx, &fy, &w, &h);
     if (x < 0 || y < 0 || x + w > stride || y + h > rows) {
@@ -695,8 +813,11 @@ static bool put(uint16_t *fb, int stride, int rows, int f, bool keyed, int x, in
     uint16_t key = src[0];
     uint16_t *dst = fb + (size_t)y * (size_t)stride + (size_t)x;
     for (int r = 0; r < h; r++, dst += stride, src += w) {
+        int dy = r - w / 2;
         for (int i = 0; i < w; i++) {
-            if (!keyed || src[i] != key) {
+            int dx = i - w / 2;
+            if (how == WHOLE || (how == KEYED ? src[i] != key
+                                              : dx * dx + dy * dy <= (w / 2) * (w / 2))) {
                 dst[i] = src[i];
             }
         }
@@ -747,14 +868,14 @@ static bool paint_stick(uint16_t *fb, int stride, int rows, int16_t *o) {
     }
     memmove(P.at[1], P.at[0], sizeof(P.at) - sizeof(P.at[0]));
     memcpy(P.at[0], now, sizeof(now));
-    put(fb, stride, rows, MOY_TPAD_F_GROUND, false, x, y);
+    put(fb, stride, rows, MOY_TPAD_F_GROUND, WHOLE, x, y);
     if (top) {                          // under a thumb it is the compositor's (moy_tpad_ring)
         if (!lit(MOY_TPAD_STICK)) {
-            put(fb, stride, rows, MOY_TPAD_F_KNOB, true, x, y);
+            put(fb, stride, rows, MOY_TPAD_F_KNOB, KEYED, x, y);
         }
         return true;
     }
-    put(fb, stride, rows, lit(MOY_TPAD_STICK) ? MOY_TPAD_F_KNOB_HOT : MOY_TPAD_F_KNOB, true,
+    put(fb, stride, rows, lit(MOY_TPAD_STICK) ? MOY_TPAD_F_KNOB_HOT : MOY_TPAD_F_KNOB, KEYED,
         now[0] + P.h.kx - k, now[1] + P.h.ky - k);
     return true;
 }
@@ -771,7 +892,7 @@ static bool paint_one(uint16_t *fb, int stride, int rows, int c, int16_t *o) {
         f = MOY_TPAD_F_PILL + 2 * (c - MOY_TPAD_PILL) + lit(c);
     }
     face_rc(f, &x, &y, &w, &h);
-    if (!put(fb, stride, rows, f, false, x, y)) {
+    if (!put(fb, stride, rows, f, grouped(c) ? ROUND : WHOLE, x, y)) {
         return false;
     }
     o[0] = (int16_t)x;

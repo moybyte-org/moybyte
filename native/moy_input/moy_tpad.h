@@ -4,7 +4,8 @@
 // WHERE IT STANDS. The console lays the pad out (TouchPad._layout) and hands
 // its geometry here, MOY_TPAD_GEO int16 words in glass pixels
 // (moy_tpad_geo): the stick, A, B and pause, and a pill for each other
-// button the game lists (x y l r select start). Which control a press at a
+// button the game lists (x y l r select start; X's and Y's are buttons as A is, THE
+// FACES). Which control a press at a
 // point lands on (moy_tpad_at) and what the stick holds for a finger -- the
 // knob's clamp to its travel, the dead zone, the eight sectors, where the ring
 // stands (THE RING, moy_tpad_stick) -- are defined here alone: the console's pad calls them,
@@ -49,6 +50,8 @@ enum {
     MOY_TPAD_B = 3,
     MOY_TPAD_PAUSE = 4,
     MOY_TPAD_PILL = 5,                  // x, then y l r select start
+    MOY_TPAD_X = 5,
+    MOY_TPAD_Y = 6,
     MOY_TPAD_START = 10,
     MOY_TPAD_CONTROLS = 11,
 };
@@ -69,13 +72,12 @@ enum {
 
 // The geometry words: whether it fits, the stick, A and B show (else pause
 // alone), the gap; the stick's zone, centre, ring and knob radii; A's, B's
-// and pause's squares (x, y, side); the pills standing (bit i pill i), their
-// one height, whether the stick goes on top of the game (touch_pad.py's ON
+// and pause's squares (x, y, side); the pills standing (bit i pill i), whether the stick goes on top of the game (touch_pad.py's ON
 // TOP), the game's rect in the zone where a
 // press on the picture is the game's (empty where the stick takes it),
 // whether A, B and pause too are outlines over the game, which fills the
-// glass (then no face is wanted and nothing is painted), and each pill's x, y
-// and width.
+// glass (then no face is wanted and nothing is painted), and each pill's x, y,
+// width and height (X's and Y's a square of A's side).
 enum {
     MOY_TPAD_G_FITS, MOY_TPAD_G_FULL, MOY_TPAD_G_GAP,
     MOY_TPAD_G_ZX, MOY_TPAD_G_ZY, MOY_TPAD_G_ZW, MOY_TPAD_G_ZH,
@@ -83,14 +85,21 @@ enum {
     MOY_TPAD_G_AX, MOY_TPAD_G_AY, MOY_TPAD_G_AS,
     MOY_TPAD_G_BX, MOY_TPAD_G_BY, MOY_TPAD_G_BS,
     MOY_TPAD_G_PX, MOY_TPAD_G_PY, MOY_TPAD_G_PS,
-    MOY_TPAD_G_PILLS, MOY_TPAD_G_PILL_H,
+    MOY_TPAD_G_PILLS,
+    MOY_TPAD_G_BOTH,                    // THE FACES' between
     MOY_TPAD_G_TOP,                     // the stick lies over the game under a thumb
     MOY_TPAD_G_GX, MOY_TPAD_G_GY, MOY_TPAD_G_GW, MOY_TPAD_G_GH,     // the game
     MOY_TPAD_G_OVER,                    // the whole pad lies over the game, or pause alone
     MOY_TPAD_G_THEIRS,                  // a press on the game is the game's
-    MOY_TPAD_G_PILL,                    // x, y, w a pill
-    MOY_TPAD_GEO = MOY_TPAD_G_PILL + 3 * MOY_TPAD_PILLS
+    MOY_TPAD_G_PILL,                    // x, y, w, h a pill
+    MOY_TPAD_GEO = MOY_TPAD_G_PILL + 4 * MOY_TPAD_PILLS
 };
+
+// THE FACES. A game that lists X or Y has A, B, X and Y as one group, a pad's
+// four under the right thumb. A finger on them holds the nearest, and the next
+// too where it lies between them: the two distances differ by less than BOTH, the
+// geometry's word (0: no such place). It follows the finger, so a thumb rolls from one onto two and
+// on to the other; off the group it keeps what it held until it lifts.
 
 // THE RING. The stick's origin is where a finger lands in its zone (off the
 // game's rect, over which a finger that landed there may slide), and
@@ -121,15 +130,16 @@ enum {
 // MOY_TPAD_KEPT int32 words: the control the primary finger holds, each
 // control's contact id (stick, A, B, pause, the pills), where each holding
 // contact was, the stick's origin, the knob, its directions, magnitude
-// and angle. The console arms none while it owes a lift to the next merge (a
+// and angle, and the primary's second face. The console arms none while it owes a lift to the next merge (a
 // press and its release inside one), and in front a lift always follows
 // the merge that read its press.
 typedef struct {
     int32_t grab;
     int32_t sec[MOY_TPAD_CONTROLS - 1], sx[MOY_TPAD_CONTROLS - 1], sy[MOY_TPAD_CONTROLS - 1];
     int32_t ox, oy, kx, ky, dirs, mag, angle;
+    int32_t also;                       // the second of THE FACES the primary finger holds
 } moy_tpad_hold_t;
-#define MOY_TPAD_KEPT (1 + 3 * (MOY_TPAD_CONTROLS - 1) + 7)
+#define MOY_TPAD_KEPT (1 + 3 * (MOY_TPAD_CONTROLS - 1) + 8)
 
 // moy_tpad_front's answers: BACK negative, MINE positive (a front whose
 // build has no pad reads the signs, native/moy_play/moy_play.c).
@@ -147,9 +157,11 @@ enum { MOY_TPAD_BACK = -1, MOY_TPAD_GAME = 0, MOY_TPAD_MINE = 1 };
 // 0, or -1 for a short buffer or no room for the faces.
 int moy_tpad_geo(const uint8_t *geo, size_t n);
 // The control a press at glass (x, y) lands on, MOY_TPAD_NONE for none: A,
-// B and pause with the gap around them, the stick's zone but the game's rect
-// in it, then a standing pill's rect.
+// B and pause with the gap around them, a standing pill's rect, THE FACES,
+// then the stick's zone but the game's rect in it.
 int moy_tpad_at(int32_t x, int32_t y);
+// The second of THE FACES a finger there holds, MOY_TPAD_NONE for none.
+int moy_tpad_also(int32_t x, int32_t y);
 // A finger at glass (x, y) on the stick whose origin is (ox, oy), its own
 // place as it lands: MOY_TPAD_STICK_OUT int16 words into `out` (2-aligned).
 // 0, or -1 for a short or odd buffer.

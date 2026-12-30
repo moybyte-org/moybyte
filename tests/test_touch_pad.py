@@ -1091,10 +1091,31 @@ def _controls(tp):
     return [(tp.cx - r, tp.cy - r, 2 * r, 2 * r), tuple(tp.a), tuple(tp.b), tuple(tp.pause)]
 
 
+FOUR = ("a", "b", "x", "y")
+
+
+def _middle(r):
+    return r[0] + r[2] / 2, r[1] + r[3] / 2
+
+
 def _apart(ws, tp):
-    """No pill meets another, a control or the game, and each is on the glass."""
-    pills = list(_pills(tp).values())
+    """No pill meets another, a control or the game, and each is on the glass;
+    A, B, X and Y as a group are discs, a gap apart."""
+    pills = _pills(tp)
     game = _game_rect(ws)
+    if tp.pills & 3:
+        four = [r for r in (tuple(tp.a), tuple(tp.b), pills.pop("x", None), pills.pop("y", None))
+                if r]
+        for i, p in enumerate(four):
+            assert not _meets(p, game) and p[2] == p[3] == tp.a[2], (p, game)
+            assert p[0] >= 0 and p[1] >= 0 and p[0] + p[2] <= ws.sys_canvas.w \
+                and p[1] + p[3] <= ws.sys_canvas.h, p
+            for q in list(pills.values()) + _controls(tp)[:1] + _controls(tp)[3:]:
+                assert not _meets(p, q), (p, q)
+            for q in four[i + 1:]:
+                (ax, ay), (bx, by) = _middle(p), _middle(q)
+                assert ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 > p[2], (p, q)
+    pills = list(pills.values())
     for i, p in enumerate(pills):
         assert p[0] >= 0 and p[1] >= 0 and p[0] + p[2] <= ws.sys_canvas.w \
             and p[1] + p[3] <= ws.sys_canvas.h, p
@@ -1109,21 +1130,25 @@ def test_a_cart_with_no_other_buttons_gets_no_pill(tmp_path):
 
 
 def test_select_and_start_stand_over_the_stick_and_the_buttons_beside_a_game(tmp_path):
-    """The Guition's 480x320: Select at the top of the left band, Start at
-    the top of the right, a finger high, each pressing its button; Start's
-    tap is the game's, and no pause card opens."""
+    """The Guition's 480x320: Select at the top of the left band and Start
+    under it, the right one too narrow for it beside pause, a finger high, each
+    pressing its button; Start's tap is the game's, and no pause card opens.
+    The stick, A, B and pause stand where a game that lists neither has them."""
+    ws, drv = _listing(tmp_path / "bare", (), (480, 320))
+    bare = _controls(ws.tpad)
     ws, drv = _listing(tmp_path, ("select", "start"), (480, 320))
+    assert [c[1:] for c in _controls(ws.tpad)] == [c[1:] for c in bare]
     tp = ws.tpad
     pills = _pills(tp)
     assert sorted(pills) == ["select", "start"]
     _apart(ws, tp)
     game = _game_rect(ws)
     assert pills["select"][0] + pills["select"][2] <= game[0]
-    assert pills["start"][0] >= game[0] + game[2]
+    assert pills["start"][0] + pills["start"][2] <= game[0]
     tap = int(T.MIN_TAP_MM * tp.per_mm() + 0.999)
     assert all(p[2] >= tap and p[3] >= tap for p in pills.values())
     for p in pills.values():
-        assert p[1] + p[3] <= min(tp.cy - tp.ring, tp.pause[1]), "over the controls"
+        assert p[1] + p[3] <= tp.cy - tp.ring, "over the stick"
     n = ws.run.player.ns["n"]
     _tap(ws, drv, pills["start"])
     _tap(ws, drv, pills["select"])
@@ -1132,52 +1157,200 @@ def test_select_and_start_stand_over_the_stick_and_the_buttons_beside_a_game(tmp
     assert not ws.pause.open and not ws.input.held("start")
 
 
-def test_under_a_game_select_and_start_stand_side_by_side_in_the_middle(tmp_path):
-    """A glass held upright (the Guition's 320x480): one row under the
-    game, L at the left, Select and Start side by side in the middle, X, Y
-    and R at the right, the stick, A and B under them."""
-    ws, drv = _listing(tmp_path, T.PILLS, (320, 480))
+def test_on_a_wide_glass_start_stands_beside_pause(tmp_path):
+    """The 7" 1024x600: Select at the top of the left band, Start beside pause
+    at the right one's, and A and B where a game that lists neither has them."""
+    ws, _drv = _listing(tmp_path / "bare", (), (1024, 600), 7.0)
+    bare = tuple(ws.tpad.a), tuple(ws.tpad.b), ws.tpad.cx, ws.tpad.cy
+    ws, _drv = _listing(tmp_path, ("select", "start"), (1024, 600), 7.0)
+    tp = ws.tpad
+    pills = _pills(tp)
+    _apart(ws, tp)
+    assert (tuple(tp.a), tuple(tp.b), tp.cx, tp.cy) == bare
+    assert pills["start"][0] + pills["start"][2] < tp.pause[0]
+    assert pills["start"][1] + pills["start"][3] <= tp.pause[1] + tp.pause[3]
+
+
+SIZES = [((1024, 600), 7.0), ((1280, 800), 10.1), ((1024, 600), 10.1), ((800, 1280), 10.1),
+         ((320, 480), 3.5)]
+
+
+@pytest.mark.parametrize("size, diag", SIZES)
+def test_a_game_that_lists_x_and_y_has_a_pad_s_four(tmp_path, size, diag):
+    """A at the right, B below, X above and Y at the left, of one size, a
+    finger's and more; L and R as high as each other over the stick and the
+    four, where a thumb on them reaches, and Select, Start and pause at the
+    top, away from the thumbs. Each presses its own button."""
+    ws, drv = _listing(tmp_path, T.PILLS, size, diag)
     tp = ws.tpad
     pills = _pills(tp)
     assert sorted(pills) == sorted(T.PILLS)
     _apart(ws, tp)
-    game = _game_rect(ws)
-    assert len(set(p[1] for p in pills.values())) == 1, "one row"
-    assert all(p[1] >= game[1] + game[3] for p in pills.values())
-    order = sorted(pills, key=lambda k: pills[k][0])
-    assert order == ["l", "select", "start", "x", "y", "r"], order
-    sel, start = pills["select"], pills["start"]
-    assert start[0] - (sel[0] + sel[2]) == tp._gap
-    mid = (sel[0] + start[0] + start[2]) // 2
-    assert abs(mid - ws.sys_canvas.w // 2) <= ws.sys_canvas.w // 8, (mid, pills)
+    (ax, ay), (bx, by) = _middle(tp.a), _middle(tp.b)
+    (xx, xy), (yx, yy) = _middle(pills["x"]), _middle(pills["y"])
+    assert xy < ay == yy < by and yx < xx == bx < ax
+    assert abs((ax - bx) - (by - ay)) <= 1 and ay - xy == by - ay, "a diamond"
+    mm = tp.per_mm()
+    assert tp.a[2] >= 8.5 * mm, tp.a[2] / mm
+    left, right = pills["l"], pills["r"]
+    assert left[1:] == right[1:] and left[1] + left[3] < tp.cy - tp.ring
+    assert right[1] + right[3] < pills["x"][1]
+    assert (ay - _middle(right)[1]) / mm < 42, "within a thumb's reach"
+    if size[0] > size[1]:
+        # a band `four_w` wide holds the four at A's own size
+        lone = tp.four_w() / mm
+        assert 30 < lone < 31.5
+        bd, step = tp._diamond(tp.four_w() - 2 * int(T.GAP_MM * mm), 999, mm, int(T.GAP_MM * mm))
+        assert bd == int(T.BTN_MM * mm) and step
+    for n in ("select", "start"):
+        assert pills[n][3] < tp.a[2] * 2 // 3 and pills[n][1] < left[1] + left[3]
     n = ws.run.player.ns["n"]
     for name in T.PILLS:
         _tap(ws, drv, pills[name])
     assert all(n[k] == 1 for k in T.PILLS), n
 
 
-def test_bands_that_cannot_hold_every_pill_keep_select_and_start(tmp_path):
-    """A phone held sideways (520x240 at the Guition's density): the six
-    pills' rows leave its 100 px bands no room for A and B at a finger's
-    size, so Select and Start alone stand, with the stick, A and B."""
-    size = (520, 240)
-    ws, _drv = _listing(tmp_path, T.PILLS, size, 3.5 * (520 ** 2 + 240 ** 2) ** 0.5
-                        / (320 ** 2 + 480 ** 2) ** 0.5)
+def test_a_narrow_band_has_the_four_down_a_column(tmp_path):
+    """The Guition's 480x320 sideways: its 80 px bands are 12 mm wide, a
+    diamond's buttons there would be 3.5, so X, Y, B and A stand in a column,
+    the diamond's order, none smaller than pause's square."""
+    ws, drv = _listing(tmp_path, T.PILLS, (480, 320))
+    tp = ws.tpad
+    pills = _pills(tp)
+    assert sorted(pills) == sorted(T.PILLS)
+    _apart(ws, tp)
+    assert pills["x"][1] < pills["y"][1] < tp.b[1] < tp.a[1]
+    assert pills["y"][0] < tp.b[0] < tp.a[0]
+    assert tp.a[2] >= tp.pause[2]
+    n = ws.run.player.ns["n"]
+    for name in T.PILLS:
+        _tap(ws, drv, pills[name])
+    assert all(n[k] == 1 for k in T.PILLS), n
+
+
+def test_bands_that_cannot_hold_the_four_keep_select_and_start(tmp_path):
+    """A phone held sideways (520x240 on 3.2"): its 100 px bands hold neither
+    a diamond nor a column at a finger's size, so Select and Start alone
+    stand, with the stick, A and B."""
+    ws, _drv = _listing(tmp_path, T.PILLS, (520, 240), 3.2)
     tp = ws.tpad
     assert tp.fits and tp.full
     assert sorted(_pills(tp)) == ["select", "start"]
     _apart(ws, tp)
 
 
-def test_tall_bands_hold_every_pill_with_smaller_buttons(tmp_path):
-    """The Guition's 480x320: its 80 px bands hold a pill a row, and A and
-    B give way to the rows, never under a finger's size."""
-    ws, _drv = _listing(tmp_path, T.PILLS, (480, 320))
+def _held(ws):
+    return {n for n in FOUR if ws.input.held(n)}
+
+
+def _rects(tp):
+    return dict(_pills(tp), a=tuple(tp.a), b=tuple(tp.b))
+
+
+@pytest.mark.parametrize("size, diag, pairs", [
+    ((1024, 600), 7.0, ("xy", "yb", "ba", "ax")), ((480, 320), 3.5, ("xy", "yb", "ba"))])
+@pytest.mark.parametrize("second", [False, True])
+def test_a_thumb_between_two_of_the_four_holds_both(tmp_path, size, diag, pairs, second):
+    """One finger rolls from a button to the next: the first alone, both where
+    it lies between them, the next alone, and off them all what it held, up to
+    its lift. The primary finger, and one beside a thumb on the stick."""
+    ws, drv = _listing(tmp_path, T.PILLS, size, diag)
     tp = ws.tpad
-    assert sorted(_pills(tp)) == sorted(T.PILLS)
-    _apart(ws, tp)
-    tap = int(T.MIN_TAP_MM * tp.per_mm() + 0.999)
-    assert tap <= tp.a[2] < int(T.BTN_MM * tp.per_mm())
+    if second:
+        drv.touch(tp.cx, tp.cy)
+        _frames(ws, drv, 1)
+    cid = mi.contact_id()
+
+    def at(x, y, edge=False):
+        x, y = int(x), int(y)
+        if second:
+            _second(ws, x, y, cid, edge)
+        elif edge:
+            drv.touch(x, y)
+        else:
+            drv.touch_drag(x, y)
+        _frames(ws, drv, 2)
+
+    for one, two in pairs:
+        r = _rects(tp)
+        (x0, y0), (x1, y1) = _middle(r[one]), _middle(r[two])
+        if second:
+            cid = mi.contact_id()
+        at(x0, y0, True)
+        assert _held(ws) == {one}
+        at((x0 + x1) / 2, (y0 + y1) / 2)
+        assert _held(ws) == {one, two}, "between them"
+        assert tp._lit(T.G_PILL) == ("x" in (one, two))
+        at(x1, y1)
+        assert _held(ws) == {two}, "rolled on"
+        at(x1 + (300 if second else 0), 2)
+        assert _held(ws) == {two}, "off them it keeps its button"
+        if second:
+            ws.input.source("finger2").contacts([])
+        else:
+            drv.touch_up()
+        _frames(ws, drv, 2)
+        assert _held(ws) == set()
+
+
+@pytest.mark.parametrize("size, diag, mm", [((1024, 600), 7.0, 3.3), ((480, 320), 3.5, 2.8)])
+def test_a_thumb_meant_for_one_of_the_four_holds_one(tmp_path, size, diag, mm):
+    """A finger that lands `mm` millimetres off a button's middle, whichever
+    way, holds that button alone."""
+    import math
+    ws, _drv = _listing(tmp_path, T.PILLS, size, diag)
+    tp = ws.tpad
+    ids = {"a": T.G_A, "b": T.G_B, "x": T.G_X, "y": T.G_Y}
+    for name, r in _rects(tp).items():
+        if name not in ids:
+            continue
+        cx, cy = _middle(r)
+        for deg in range(0, 360, 5):
+            x = int(cx + mm * tp.per_mm() * math.cos(math.radians(deg)))
+            y = int(cy + mm * tp.per_mm() * math.sin(math.radians(deg)))
+            assert (T.tpad_at(x, y), T.tpad_also(x, y)) == (ids[name], T.G_NONE), (name, deg)
+
+
+def test_games_with_a_and_b_alone_hold_one_button_a_finger(tmp_path):
+    ws, _drv = _listing(tmp_path, ("l", "r", "select", "start"), (1024, 600), 7.0)
+    tp = ws.tpad
+    (ax, ay), (bx, by) = _middle(tp.a), _middle(tp.b)
+    for i in range(11):
+        assert T.tpad_also(int(ax + (bx - ax) * i / 10), int(ay + (by - ay) * i / 10)) == T.G_NONE
+    assert tp.four_w() == 0
+
+
+def test_the_four_print_what_the_cart_s_module_names(tmp_path):
+    """A module's `faces` (cart_modules.py) as the pad shows them, A, B, X and
+    Y: shapes and letters; a character it has no picture for is the button's
+    own letter, and so is each of a game that names none."""
+    ws, drv = _listing(tmp_path, T.PILLS, (1024, 600), 7.0)
+    tp = ws.tpad
+    seen = {}
+    for faces in (None, "ABXY", T._SHAPES, "CB\u2620A"):
+        ws.cart["faces"] = faces
+        tp.release()
+        _frames(ws, drv, 4)
+        assert ws.run.player.cart_error is None and tp.shows()
+        seen[faces] = [_rect_px(ws.sys_canvas, r)
+                       for r in (tp.a, tp.b, tp._pill[0], tp._pill[1])]
+    letters, shapes, odd = seen["ABXY"], seen[T._SHAPES], seen["CB\u2620A"]
+    assert seen[None] == letters
+    assert all(a != b for a, b in zip(letters, shapes))
+    assert odd[2] == letters[2] and odd[1] == letters[1], "X keeps its letter"
+    assert odd[0] != letters[0] and odd[3] != letters[3]
+
+
+def test_the_note_on_start_and_select_is_a_pad_s(tmp_path, monkeypatch):
+    """With the touch pad's pause on the glass nothing is said of the way to
+    the menu; a game without it says it (test_system_key.py)."""
+    said = []
+    from runtime import console_notices
+    was = console_notices.Notices.notice
+    monkeypatch.setattr(console_notices.Notices, "notice",
+                        lambda self, t, *a, **k: said.append(t) or was(self, t, *a, **k))
+    ws, _drv = _listing(tmp_path, T.PILLS, (1024, 600), 7.0)
+    assert ws.run.buttons[-1] == "start" and "Start + Select: menu" not in said
 
 
 def test_a_pill_s_press_lands_by_moy_tpad_and_only_start_s_is_the_consoles(tmp_path):
@@ -1246,8 +1419,8 @@ _SHOULDERS = '{"format": "moy-1", "title": "Shoulders", "id": "test.shoulders", 
              '"moybyte": {"type": "game"}}'
 
 
-def _shoulders(tmp_path, tier):
-    """Shoulders, a game that lists L, R, Select and Start, in the kernel's
+def _shoulders(tmp_path, tier, lists=("l", "r", "select", "start")):
+    """Shoulders, a game that lists L, R, Select and Start, or `lists`, in the kernel's
     front beside the pad on a touch console: (ws, the run's input table,
     the glass canvas, the frame the front draws the game into, moy_play)."""
     import ctypes
@@ -1282,7 +1455,8 @@ def _shoulders(tmp_path, tier):
         cart = carts / "test.shoulders.moy"
         cart.mkdir()
         (cart / "main.lua").write_text(_SHOULDERS_LUA)
-        (cart / "manifest.json").write_text(_SHOULDERS % '"runtime": "lua", "main": "main.lua"')
+        man = json.loads(_SHOULDERS % '"runtime": "lua", "main": "main.lua"')
+        (cart / "manifest.json").write_text(json.dumps(dict(man, buttons=list(lists))))
     buf = (ctypes.c_uint16 * (320 * 240))()
     # the boards' table (pad=True): the simulator's eight names hold no shoulder
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, pad=True)
@@ -1310,7 +1484,7 @@ def _shoulders(tmp_path, tier):
         ws.mark_dirty()
         drv.frame(DT)
     assert pl.front and mp.front_live(), "the run did not take the front beside the pad"
-    assert sorted(_pills(ws.tpad)) == ["l", "r", "select", "start"]
+    assert sorted(_pills(ws.tpad)) == sorted(lists)
     ws._test_drv = drv
     return ws, mp._BOUND[0], gc, buf, mp
 
@@ -1598,6 +1772,54 @@ def test_the_front_draws_more_changes_than_a_present_carries_over_the_next(tmp_p
         assert _rect_px(gc, tp.a) != a_dim and lit == [True, True, False], lit
         assert mp.front_frame(5066, 33333) == 1
         assert _rect_px(gc, pills["select"]) != dim["select"], "the next present drew it"
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)
+
+
+def test_a_thumb_rolls_over_the_four_in_the_kernel_s_front(tmp_path):
+    """The front holds what the console's pad holds for the same finger, two
+    of the four between them, and draws each lit as the console does, its disc
+    alone: the four's squares overlap. The console takes the pair over."""
+    ws, inp, gc, _buf, mp = _shoulders(tmp_path, "native", T.PILLS)
+    tp = ws.tpad
+    r = _rects(tp)
+    try:
+        finger = inp.source("glass")
+        rest = {n: _rect_px(gc, r[n]) for n in FOUR}
+        (x0, y0), (x1, y1) = _middle(r["b"]), _middle(r["y"])
+        clock = 5000
+
+        def at(x, y, down=True, edge=False):
+            nonlocal clock
+            finger.point(int(x), int(y), down, edge=edge)
+            inp.begin_frame()
+            for _ in range(2):
+                clock += 33
+                assert mp.front_frame(clock, 33333) == 1
+                finger.point(int(x), int(y), down)
+                inp.begin_frame()
+            return {n for n in FOUR if inp.held(n)}, {n for n in FOUR if _rect_px(gc, r[n]) != rest[n]}
+
+        held, drawn = at(x0, y0, edge=True)
+        assert held == {"b"} and "b" in drawn
+        held, _d = at((x0 + x1) / 2, (y0 + y1) / 2)
+        assert held == {"b", "y"}
+        both = {n: _rect_px(gc, r[n]) for n in FOUR}
+        held, _d = at(x1, y1)
+        assert held == {"y"}
+        held, drawn = at(x1, y1, down=False)
+        assert held == set() and drawn == set(), "every pixel is back"
+        # the console's own paint with the same two held
+        tp.grab, tp.also = T.G_B, T.G_Y
+        tp.paint(ws.glass_canvas)
+        assert {n: _rect_px(gc, r[n]) for n in FOUR} == both
+        tp.grab = tp.also = T.G_NONE
+        tp.paint(ws.glass_canvas)
+        at((x0 + x1) / 2, (y0 + y1) / 2, edge=True)
+        tp.from_front()
+        assert {tp.grab, tp.also} == {T.G_B, T.G_Y}
     finally:
         if mp.front_live():
             mp.front_end(mp.END_MENU)

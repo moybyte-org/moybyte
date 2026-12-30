@@ -569,9 +569,12 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
 
 Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`,
 then a pad's other buttons `x, y, l, r, select, start` (moy-spec SPEC.md 7.3, format level
-4), which a cart lists in its manifest's `"buttons"`: the console's touch pad draws a pill
-for each it lists (`runtime/shell/touch_pad.py`, on a touch board and a phone's page alike),
-and `start` reaches only a cart that lists it,
+4), which a cart lists in its manifest's `"buttons"`: the console's touch pad draws each
+it lists (`runtime/shell/touch_pad.py`, on a touch board and a phone's page alike). A cart
+that lists `x` or `y` gets four large buttons under the right thumb, A at the right, B
+below, X above and Y at the left, and one thumb between two of them holds both; `l` and `r`
+are wide shoulders above the stick and the buttons, `select` and `start` small at the top.
+`start` reaches only a cart that lists it,
 because it is the console's key. For such a cart, played on an input that has a Select (a
 pad, the touch pad), Start's tap is the game's and Start with Select opens the pause menu,
 as an emulator's does (`Workstation.game_takes_start`); on the T-Deck's keys and a desk
@@ -623,6 +626,24 @@ button at all — even Backspace, Enter and space arrive as plain characters to 
 The console's key still works there.
 
 The calls are in the reference: [Input](api_reference.md#input).
+
+**The buttons of a cart's modules.** A compiled cart that opens files with modules
+(`"moybyte": {"modules": …}`, `docs/app_api_v1.md`), an emulator with one for each system,
+lists in its own `"buttons"` every button any of them reads. A module may then say what its
+system has, so the touch pad draws no button that does nothing:
+
+```json
+"modules": {
+  "gbc": {"types": ["application/x-gameboy-rom"], "buttons": ["select", "start"]},
+  "ps1": {"types": ["application/x-cue"], "faces": "○✕△□"}
+}
+```
+
+`"buttons"` is read as the cart's is, in its place. `"faces"` is what the pad prints on A, B,
+X and Y, four characters in that order: a letter or a digit each, or one of four shapes, the
+circle `○`, the cross `✕`, the triangle `△` and the square `□`. It changes the print alone:
+the button is still `a` to the game. A character that is none of these leaves that button its
+own letter, and a value that is not a list, or not four characters, counts as not there.
 
 **Declaring a smaller canvas (SPEC.md 1/3.1):** `manifest.json` may carry
 `"canvas": "160x120"` or `"canvas": "128x128"` (default `"320x240"`) — the cart

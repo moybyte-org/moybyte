@@ -148,8 +148,9 @@ def test_the_api_is_frozen_at_level_31_with_the_image_verbs():
     swipe roles, a page's beside= and bar=, moybyte.lit and a look of the app's own; level 30
     moybyte.sign_in and signed_in, moybyte.depth and hour in a moving
     wallpaper, moybyte.media.announce and the OS row moy_code_entry; level 31
-    moybyte.house, pair_home and screen."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (31, True)
+    moybyte.house, pair_home and screen; level 32 a module's "buttons" and
+    "faces"."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (32, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 6
