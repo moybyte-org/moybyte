@@ -611,6 +611,14 @@ class Player(PlayerDiag):
             if m is not None and not self.detached:
                 m(on)
 
+    def tidy(self):
+        """An open app's own heap collected while its page stands still
+        (`Workstation.heap_tidy`'s moment): what its last page left behind
+        would keep PSRAM from the pictures and downloads of the next."""
+        t = getattr(self.lua, "tidy", None)
+        if t is not None and self.is_app():
+            t()
+
     def _keep_grant(self, ctx):
         """Hold the context `make_system_api` built for this run: its grant
         is the run's, ended with it."""

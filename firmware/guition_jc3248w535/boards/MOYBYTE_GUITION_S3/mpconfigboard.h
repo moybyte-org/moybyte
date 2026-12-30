@@ -196,12 +196,12 @@
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).
 #define MICROPY_ENABLE_VM_ABORT             (1)
 
-// The VM's task stack, made at boot and kept: 20 KB where the port's is 16. A
-// handheld's shell draws deepest here: the bar's battery glyph, a canvas its
-// page calls back into Python for, under the control center. 16 KB ran out on
-// a CoreS3 (2026-12-05), and the UI tree's walk stops 2 KB over MicroPython's
-// stack limit (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
-#define MICROPY_TASK_STACK_SIZE             (20 * 1024)
+// The VM's task stack, made at boot and kept: 24 KB where the port's is 16. An
+// app's page draws deepest here, Python, Lua and the UI tree's walk on the one
+// stack: Moy Home left 400 bytes of 20 KB on the Guition S3 and 704 on the
+// T-Deck (2026-12-30). A walk stops over the end (moycore_uitree.h's
+// MOYCORE_UIT_STACK, modmoy_uitree.c's UIT_STACK_RESERVE).
+#define MICROPY_TASK_STACK_SIZE             (24 * 1024)
 
 // MicroPython's ROM filesystem, for the code area's in-place reads
 // (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).

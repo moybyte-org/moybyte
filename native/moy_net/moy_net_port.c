@@ -26,6 +26,7 @@
 
 #include "moy_codec.h"
 #include "moy_kmem.h"
+#include "moy_mem.h"
 #include "moy_net.h"
 #include "moy_ota.h"
 
@@ -54,6 +55,15 @@ void *moy_net_alloc_lasting(size_t n) {
 // An open WebSocket's: over when it closes.
 void *moy_net_alloc_run(size_t n) {
     return moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+}
+
+void *moy_net_alloc_body(size_t n) {
+    void *p = moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (p == NULL) {
+        (void)moy_mem_post(n, n);
+        p = moy_net_alloc(n);
+    }
+    return p;
 }
 
 void moy_net_free(void *p) {
@@ -101,6 +111,10 @@ void *moy_net_alloc_lasting(size_t n) {
 
 void *moy_net_alloc_run(size_t n) {
     return counted(moy_kalloc(n ? n : 1, MOY_LIFE_RUN, MOY_KMEM_ZERO));
+}
+
+void *moy_net_alloc_body(size_t n) {
+    return moy_net_alloc(n);
 }
 
 void moy_net_free(void *p) {

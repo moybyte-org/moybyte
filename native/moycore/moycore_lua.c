@@ -273,7 +273,7 @@ static void *big_realloc(void *ptr, size_t osize, size_t nsize)
 // hold eight chunks. Hence 8KB -- a 64KB floor, and 512 blocks of the
 // commonest class have to die together to give one back.
 //
-// ONE CHUNK SIZE PER RUN. The halving retry still runs, but only for the first
+// ONE CHUNK SIZE PER RUN. The halving retry runs, but only for the first
 // chunk: the mask is what makes the lookup a single AND, and a second size
 // would need a second mask. A later chunk that cannot be had returns NULL, and
 // Lua's emergency GC does free chunks before the retry.
@@ -283,6 +283,16 @@ static void *big_realloc(void *ptr, size_t osize, size_t nsize)
 // other chunks are full pays a malloc AND a free every iteration; with it that
 // oscillation costs nothing, and two classes oscillating together cost one
 // pair per cycle rather than one per allocation.
+//
+// CHUNKS COME IN SLABS. A heap block of a chunk's size and alignment cannot
+// stand beside the next one: the heap's word between two blocks pushes it a
+// whole chunk on, and the hole left there holds no chunk. Asked for one by one
+// the 177 chunks of Moy Home stood 16 KB apart and PSRAM's largest free block
+// fell to 23 KB. A slab is one block of up to MOYCORE_SLAB_MOST chunks side by
+// side, a quarter of what the pool holds already, so a small run holds little
+// more than it uses and a big one is a few blocks. A chunk that empties is its
+// slab's again (`idle`), a new one comes from the oldest slab that has one
+// idle, and a slab whose chunks are all idle goes back to the heap.
 //
 // WHERE THE MEMORY LIVES. Chunks are PSRAM-only, and so are the free-list
 // heads -- they live in the chunk header, and what stays in the static
@@ -307,6 +317,12 @@ static const uint16_t POOL_SZ[POOL_CLASSES] = {16, 32, 48, 64, 96, 128, 192, 256
 #define MOYCORE_POOL_CHUNK (8 * 1024)
 #endif
 #define MOYCORE_POOL_CHUNK_MIN (4 * 1024)
+#define MOYCORE_SLAB_LEAST 4u          // chunks in a slab, where the heap has room
+#define MOYCORE_SLAB_MOST  16u         // ...at most: 128 KB, and `idle`'s bits
+// What the heap keeps between two blocks (TLSF's tlsf_alloc_overhead), left out
+// of a slab's bytes so that the next one can start where it ends: a chunk's last
+// 16 bytes hold no block (g_chunk_usable).
+#define MOYCORE_SLAB_WORD  4u
 
 #if !defined(MOY_ON_BOARD) && \
     (defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__))
@@ -325,7 +341,12 @@ typedef struct mc_chunk {
     uint8_t          roomed;          // on g_room[cls]
     struct mc_chunk *gnext, *gprev;   // every chunk the pool holds
     struct mc_chunk *rnext, *rprev;   // ...and this class's, those with room
-    void            *raw;             // what the heap returned: see chunk_new
+    struct mc_chunk *slab;            // the first chunk of its slab
+    // The slab's own, in its first chunk: idle or not, its header stands.
+    void            *raw;             // what the heap returned: see slab_new
+    struct mc_chunk *snext, *sprev;   // the pool's slabs, the oldest first
+    uint16_t         idle;            // a bit for each chunk the pool may take
+    uint16_t         chunks;
 } mc_chunk;
 
 // Rounded to 16 so every block stays 16-aligned, which every class size is.
@@ -333,6 +354,7 @@ typedef struct mc_chunk {
 
 static mc_chunk *g_room[POOL_CLASSES];   // a static: internal SRAM on a board
 static mc_chunk *g_chunks, *g_spare;
+static mc_chunk *g_slabs, *g_slab_last;
 static size_t    g_chunk_sz, g_chunk_usable;
 static uintptr_t g_chunk_mask;
 static size_t    g_pool_live, g_pool_cap;
@@ -349,44 +371,90 @@ static inline int pool_class(size_t n)
     return (int)((n + 63) >> 6) + 3;                 // 192 256
 }
 
-// sz is a power of two AND the alignment, because the free path recovers the
-// chunk from a block with one AND. On the boards a chunk is a block of the
-// PSRAM ledger's PROCS row (moy_mem.h), an aligned TLSF block that trims both
-// the leading gap and the tail back into the heap -- so the alignment costs a
-// bigger search, not a bigger allocation. A chunk the heap refuses is growth
-// nobody declared: its shortfall goes to the VM's task, which drops caches
-// for it, and it is asked once more (THE SHORTFALL), on a service's own task
-// as on the VM's.
-static mc_chunk *chunk_new(size_t sz)
+// One block of `n` chunks of `sz` bytes, all idle, or NULL. sz is a power of
+// two AND the alignment, because the free path recovers the chunk from a block
+// with one AND. On the boards a slab is a block of the PSRAM ledger's PROCS row
+// (moy_mem.h), an aligned TLSF block that trims both the leading gap and the
+// tail back into the heap -- so the alignment costs a bigger search, not a
+// bigger allocation. A slab of one chunk the heap refuses is growth nobody
+// declared: with `post` its shortfall goes to the VM's task, which drops caches
+// for it, and it is asked once more (THE SHORTFALL), on a service's own task as
+// on the VM's.
+static mc_chunk *slab_new(size_t sz, uint32_t n, int post)
 {
     void *raw, *base;
+    size_t bytes = sz * n;
 #ifdef MOY_ON_BOARD
     uint32_t row = moy_mem_kind_row(MOY_MEM_PROCS);
-    raw = moy_mem_try(row, sz, sz, MOY_KMEM_PSRAM);
-    if (raw == NULL && moy_mem_post(sz, 2u * sz)) {    // (an aligned block is found in twice its size)
-        raw = moy_mem_try(row, sz, sz, MOY_KMEM_PSRAM);
+    raw = moy_mem_try(row, bytes - MOYCORE_SLAB_WORD, sz, MOY_KMEM_PSRAM);
+    if (raw == NULL && post && moy_mem_post(bytes, bytes + sz)) {   // (an aligned block is found
+        raw = moy_mem_try(row, bytes - MOYCORE_SLAB_WORD, sz, MOY_KMEM_PSRAM);  // in one so much bigger)
     }
     if (raw == NULL) return NULL;
     base = raw;
 #elif defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
-    if (posix_memalign(&raw, sz, sz) != 0) return NULL;
+    (void)post;
+    if (posix_memalign(&raw, sz, bytes) != 0) return NULL;
     base = raw;
 #else
-    raw = malloc(sz + sz - 1);        // no aligned allocator: over-allocate,
+    (void)post;
+    raw = malloc(bytes + sz - 1);     // no aligned allocator: over-allocate,
     if (raw == NULL) return NULL;     // align by hand, and free the raw pointer
     base = (void *)(((uintptr_t)raw + sz - 1) & ~(uintptr_t)(sz - 1));
 #endif
-    ((mc_chunk *)base)->raw = raw;
-    return (mc_chunk *)base;
+    mc_chunk *s = (mc_chunk *)base;
+    for (uint32_t i = 0; i < n; i++) {
+        ((mc_chunk *)((uint8_t *)base + i * sz))->slab = s;
+    }
+    s->raw = raw;
+    s->idle = (uint16_t)((1u << n) - 1u);
+    s->chunks = (uint16_t)n;
+    s->snext = NULL;
+    s->sprev = g_slab_last;
+    if (g_slab_last != NULL) g_slab_last->snext = s;
+    else                     g_slabs = s;
+    g_slab_last = s;
+    return s;
+}
+
+static void slab_free(mc_chunk *s)
+{
+    if (s->sprev != NULL) s->sprev->snext = s->snext;
+    else                  g_slabs = s->snext;
+    if (s->snext != NULL) s->snext->sprev = s->sprev;
+    else                  g_slab_last = s->sprev;
+#ifdef MOY_ON_BOARD
+    (void)moy_mem_give(s->raw);
+#else
+    free(s->raw);
+#endif
+}
+
+static uint32_t slab_all(const mc_chunk *s) { return (1u << s->chunks) - 1u; }
+
+// A chunk of `sz` bytes: the oldest slab's that has one idle, else a new
+// slab's, halved until the heap has room for it.
+static mc_chunk *chunk_new(size_t sz)
+{
+    mc_chunk *s = g_slabs;
+    while (s != NULL && s->idle == 0) s = s->snext;
+    if (s == NULL) {
+        uint32_t n = MOYCORE_SLAB_LEAST;
+        while (n < MOYCORE_SLAB_MOST && n * 8u <= g_chunk_n) n *= 2u;
+        for (; s == NULL && n > 0; n /= 2u) s = slab_new(sz, n, n == 1u);
+        if (s == NULL) return NULL;
+    }
+    uint32_t i = 0;
+    while (!(s->idle >> i & 1u)) i++;
+    s->idle &= (uint16_t)~(1u << i);
+    return (mc_chunk *)((uint8_t *)s + i * sz);
 }
 
 static void chunk_free(mc_chunk *c)
 {
-#ifdef MOY_ON_BOARD
-    (void)moy_mem_give(c->raw);
-#else
-    free(c->raw);
-#endif
+    mc_chunk *s = c->slab;
+    s->idle |= (uint16_t)(1u << (((uintptr_t)c - (uintptr_t)s) / g_chunk_sz));
+    if (s->idle == slab_all(s)) slab_free(s);
 }
 
 static inline void room_link(mc_chunk *c)
@@ -432,7 +500,7 @@ static mc_chunk *pool_add_chunk(int cls)
             }
             g_chunk_sz = want;
             g_chunk_mask = ~(uintptr_t)(want - 1);
-            g_chunk_usable = want - POOL_HDR;
+            g_chunk_usable = want - POOL_HDR - 16u;
         } else {
             c = chunk_new(want);
             if (c == NULL) return NULL;
@@ -506,12 +574,7 @@ static inline void pool_free(void *p, int cls)
 // only caller besides run_begin's own failure path.
 static void pool_release(void)
 {
-    mc_chunk *c = g_chunks;
-    while (c != NULL) {
-        mc_chunk *next = c->gnext;
-        chunk_free(c);
-        c = next;
-    }
+    while (g_slabs != NULL) slab_free(g_slabs);
     g_chunks = NULL;
     g_spare = NULL;
     memset(g_room, 0, sizeof(g_room));
@@ -530,13 +593,15 @@ static void pool_release(void)
 // order of the checks and are documented in README.md.
 static int pool_check(void)
 {
-    size_t live = 0, seen = 0;
+    size_t live = 0, seen = 0, idle = 0, held = 0;
     for (mc_chunk *c = g_chunks; c != NULL; c = c->gnext) {
         if (g_chunk_sz == 0) return -1;
         if (((uintptr_t)c & (uintptr_t)(g_chunk_sz - 1)) != 0) return -2;
         if (c->gnext != NULL && c->gnext->gprev != c) return -3;
         if (c->cls > POOL_CLASSES) return -4;
         seen++;
+        size_t at = ((uintptr_t)c - (uintptr_t)c->slab) / g_chunk_sz;
+        if (at >= c->slab->chunks || (c->slab->idle >> at & 1u)) return -16;
         if (c == g_spare) {
             if (c->live != 0 || c->roomed) return -5;
             continue;
@@ -559,6 +624,12 @@ static int pool_check(void)
     if (g_spare != NULL && g_spare->cls != POOL_CLASSES) return -11;
     if (seen != g_chunk_n) return -12;
     if (g_pool_cap != (size_t)g_chunk_n * g_chunk_usable) return -13;
+    for (mc_chunk *s = g_slabs; s != NULL; s = s->snext) {
+        if (s->idle == slab_all(s)) return -17;     // a slab nobody uses is the heap's
+        held += s->chunks;
+        for (uint32_t i = 0; i < s->chunks; i++) idle += s->idle >> i & 1u;
+    }
+    if (held != seen + idle) return -18;
     if (live != g_pool_live) return -14;
     for (int cls = 0; cls < POOL_CLASSES; cls++)
         for (mc_chunk *c = g_room[cls]; c != NULL; c = c->rnext)
@@ -748,6 +819,9 @@ static int g_gc_a = -1, g_gc_b = -1, g_gc_c = -1;
 #define g_gc_gen (RUN.gc_gen)              // the live mode, tracked: asking
                                            // Lua costs a mode change
 
+#define MOYCORE_APP_GC_MAJOR 50            // per cent an app's heap grows by before
+                                           // a major collection
+
 static void lua_gc_apply(lua_State *L, int mode, int a, int b, int c)
 {
     switch (mode) {
@@ -772,6 +846,13 @@ void moycore_lua_gc_arm(int mode, int a, int b, int c)
     g_gc_mode = mode;
     g_gc_a = a; g_gc_b = b; g_gc_c = c;
     if (RUN.L) lua_gc_apply(RUN.L, mode, a, b, c);
+}
+
+int moycore_lua_settle(moycore_run *r)
+{
+    lua_gc(r->L, LUA_GCCOLLECT);
+    r->gc_left = (uint32_t)lua_gc(r->L, LUA_GCCOUNT);
+    return (int)r->gc_left;
 }
 
 int moycore_lua_gc_generational(void)
@@ -2053,7 +2134,7 @@ int moycore_lua_load_finish(const int32_t *layout, char *err, size_t n)
     // about to need. One full collect, once, before the first frame; on moss
     // moss it is the difference between the cart loading and `not enough
     // memory`.
-    lua_gc(RUN.L, LUA_GCCOLLECT);
+    (void)moycore_lua_settle(&RUN);
     // ...and then GENERATIONAL, because Lua's default INCREMENTAL collector is
     // not incremental at a frame's scale. `incstep` paces itself against the
     // ALLOCATION RATE -- it does (stepmul/WORK2MEM) work units per byte the
@@ -2071,7 +2152,12 @@ int moycore_lua_load_finish(const int32_t *layout, char *err, size_t n)
     // dropped tick at the cart's 60Hz logic, and felt. The same soak
     // generational held none above 27ms, with the VM's heap peak a third
     // lower; #107 carries the arms.
-    lua_gc_apply(RUN.L, 3, -1, -1, -1);
+    //
+    // What outlives two minor collections goes only at a major one, which by
+    // default waits for the heap to double. An app builds a page's tables anew
+    // at each change and stands beside its pictures, so its majors come at half
+    // as much again: at the default Moy Home's 1.2 MB grew to 2.5.
+    lua_gc_apply(RUN.L, 3, -1, RUN.own ? MOYCORE_APP_GC_MAJOR : -1, -1);
     // AFTER that collect, never before: an armed `stop` has to not apply to
     // the load burst, which is the run's high-water mark and the one thing
     // that must still be collected. And after the line above, so `luagc inc`

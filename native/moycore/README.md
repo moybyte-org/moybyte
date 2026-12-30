@@ -220,7 +220,7 @@ malloc and 2 µs per free** with its control structures in PSRAM — a Lua `{}` 
 9.7 µs, a two-field constructor 21 µs — and a PICO-8 port builds a table per
 vector operation, every tick, against a 33 ms frame.
 
-Four things about it are load-bearing:
+Five things about it are load-bearing:
 
 - **No per-block header.** Lua's realloc contract hands back the true old size
   whenever `ptr` is non-NULL, so a block's class is a function of `osize`
@@ -234,7 +234,7 @@ Four things about it are load-bearing:
   aligned to its own size, so `p & ~(chunk - 1)` is the chunk a block came from
   in a single AND; the header there holds that class's free list, its bump
   cursor and a **live count**, so the free that empties a chunk is the free
-  that returns it to the heap — **O(1) worst case**, with no free list to walk,
+  that returns it to its slab — **O(1) worst case**, with no free list to walk,
   because every entry that could point into the chunk *is* the chunk's own
   list. Shared chunks cannot do it at any price: one survivor pins the whole
   chunk, and a cart's parse burst can leave most of a megabyte held for a third
@@ -250,6 +250,15 @@ Four things about it are load-bearing:
   keeps — retyped to whatever class asks next — is what stops a loop that
   allocates and frees one block of an otherwise-full class from paying a malloc
   *and* a free every iteration.
+- **Chunks come in slabs.** A slab is one heap block of 4 to 16 chunks side by
+  side, a quarter of what the pool holds already. A block of a chunk's size
+  *and* alignment cannot stand beside the next one, because the heap keeps a
+  word between two blocks: asked for one by one, every chunk left an 8KB hole
+  that holds no chunk, and the 177 chunks of Moy Home left PSRAM's largest free
+  block at 23KB with 1.3MB free. A chunk that empties is its slab's again, the
+  next one comes from the oldest slab with one idle, and a slab with every
+  chunk idle goes back to the heap. Where the heap has no room for a slab it is
+  halved, to one chunk at last, which alone has the ledger drop caches for it.
 - **Blocks live in PSRAM; the per-class current chunk is a static, i.e.
   internal SRAM.** The free-list heads moved into the chunk header when chunks
   became per-class, so alloc and free each write one PSRAM word more than a
@@ -273,7 +282,7 @@ blocks included and charged to PSRAM. The last three are the pool itself:
 bytes across every chunk (the kept-back spare included, because it is memory
 the pool holds), and the difference is slack — free lists, un-carved tails, and
 the remainder each chunk's class size leaves. So the PSRAM the VM actually
-holds is `(psram_live - pool_live) + pool_cap`. **`pool_cap` falls when chunks
+holds is `(psram_live - pool_live) + pool_cap`, and its slabs' idle chunks. **`pool_cap` falls when chunks
 go back**, and that is the number to watch — `tests/test_moycore_pool.py`'s
 burst scenario is where that fall is asserted.
 
@@ -434,6 +443,15 @@ NULL on glass. A minor collection traverses only what was allocated since the
 last one, which is a frame's worth by construction. #107 is where the numbers
 live, and `luagc inc` is how a run goes back on Lua's schedule for an A/B.
 
+**An app's garbage goes sooner than a game's.** What outlives two minor
+collections waits for a major one, and by default that is when the heap has
+doubled: Moy Home, which builds a page's tables anew at each change, grew from
+1.2MB to 2.5MB and left a console with 8MB no room for a download. So an app's
+major collections come at half as much again (`MOYCORE_APP_GC_MAJOR`), and an
+app whose page stands still is collected whole once it has grown by 128KB
+(`MoycoreRun.tidy`, from the console's idle branch): 34 to 40 ms for Home's heap on
+the Guition S3, while nobody waits.
+
 **Stopping it is the direct measurement of what it costs**, which is why the
 verb exists at all: the difference between a window with the collector running
 and one with it stopped is collection, on the live cart with nothing else
@@ -444,7 +462,8 @@ its collector almost nothing to do.
 
 Two verbs serve the pool and nothing else:
 
-- **`gc()`** → the VM's heap in KB after a full, stop-the-world collect. A
+- **`gc()`** → the VM's heap in KB after a full, stop-the-world collect
+  (`gc(kb)`: only where it is `kb` past what the last one left, else `None`). A
   diagnostic and a test verb, not a frame-loop one — but `load()` runs the same
   collect itself once `_init` returns, because the parse burst is the run's
   high-water mark and Lua's incremental collector would otherwise walk it out
@@ -462,7 +481,9 @@ Two verbs serve the pool and nothing else:
   chunk was carved (a cycle, or a double free), `-9` live + free ≠ carved,
   `-10` room-list membership disagreeing with whether the chunk has room,
   `-11` a spare that kept its class, `-12` the chunk count, `-13` `pool_cap`,
-  `-14` `pool_live`, `-15` a room list holding another class's chunk.
+  `-14` `pool_live`, `-15` a room list holding another class's chunk, `-16` a
+  chunk in use its slab calls idle, `-17` a slab kept with every chunk idle,
+  `-18` slabs that hold other than the chunks in use and the idle ones.
 
 `-DMOYCORE_POOL=0` compiles the pool out, which is the A/B: the P4 has abundant
 internal SRAM and a different allocator profile, and per-board verdicts do not

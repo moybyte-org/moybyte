@@ -589,8 +589,9 @@ static bool w_vmstop(int argc, char **argv, const char *line) {
     return true;
 }
 
-// heapwalk [int|gaps|who|split|trace|made|stop [all]|off]: DEV. PSRAM's large used and
-// free blocks by address, now; `int` internal SRAM's; `gaps` the used blocks
+// heapwalk [int|all|gaps|who|split|trace|made|stop [all]|off]: DEV. PSRAM's large used and
+// free blocks by address, now; `int` internal SRAM's; `all` every
+// block of PSRAM, free ones too; `gaps` the used blocks
 // that part PSRAM's free space (moy_kernel_heapwalk_gaps); `who` starts recording who
 // makes each block of internal SRAM and `split` names the ones that part its
 // free space (moy_kmem.h, THE SPLITTERS); `trace` starts naming each new block's
@@ -606,6 +607,11 @@ static bool w_heapwalk(int argc, char **argv, const char *line) {
     }
     if (argc > 1 && strcmp(argv[1], "made") == 0) {
         moy_loop_say("REMOTE heapwalk made %d", moy_kernel_heapwalk_made("made"));
+        return true;
+    }
+    if (argc > 1 && strcmp(argv[1], "all") == 0) {
+        moy_kernel_heapwalk_all("all");
+        moy_loop_say("REMOTE heapwalk all");
         return true;
     }
     if (argc > 1 && strcmp(argv[1], "gaps") == 0) {

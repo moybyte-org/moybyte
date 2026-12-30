@@ -3,14 +3,15 @@ task's stack under the deepest page, a quiet console's collector, a Ctrl-C
 out of a run in front, the VM's stops and what a run with it down does, and
 the soft resets, last."""
 
+import json
 import time
 
 import pytest
 
 import glass
 from glass import needs
-from on_glass import (cart_up, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
-                      _line_since, _said_since, _stopped_panel, push_fixture, rest_holders)
+from on_glass import (cart_up, RESCAN, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
+                      _line_since, _push_folder, _said_since, _stopped_panel, push_fixture, rest_holders)
 
 
 # The quiet tests' fill (`ws._qg`): 512-byte objects to 7/8 of the heap, or
@@ -554,6 +555,70 @@ def test_the_control_center_leaves_the_vm_stack_room(board):
     assert min(lows) >= STACK_MARGIN, "the VM task's stack kept %s bytes free" % lows
 
 
+# An app's page draws deeper than the shell's: Python, Lua and the tree's walk
+# on the one stack. The containers stand as Moy Home's do round a button of
+# its Home (tests/fixtures/apps/moyhome.moy).
+DEEP_PAGE = """
+ui.app("Deep Page")
+local s = ui.state { over = ui.enum("no", "yes", { init = "no" }), n = 7 }
+ui.action("go", "Go on", function() s.n = s.n + 1 end)
+local bare = { size = "large", pad = 0 }
+local function split(dir, sizes, body)
+  ui.split({ dir = dir, sizes = sizes, gap = 0, pad = 0 }, body)
+end
+ui.page("deep", function()
+  ui.switch("over", { yes = function() ui.label("over it") end, no = function()
+    split("col", { "1*", "2*" }, function()
+      ui.label("over")
+      split("row", { "2*", "1*" }, function()
+        ui.group("", bare, function()
+          split("col", { "1*", "2*" }, function()
+            ui.label("{n} beside")
+            split("row", { "1*" }, function()
+              split("col", { "1*" }, function()
+                split("row", { "1*" }, function()
+                  ui.group("", bare, function()
+                    ui.grid({ cols = 1, rows = 1, gap = 1 }, function()
+                      ui.button("go", { label = "{n}  Go on", icon = "timer", kind = "tonal" })
+                    end)
+                  end)
+                end)
+              end)
+            end)
+          end)
+        end)
+        ui.label("under")
+      end)
+    end)
+  end })
+end, { title = "Deep Page" })
+"""
+
+
+@needs("console", "lua")
+def test_an_apps_deep_page_leaves_the_vm_stack_room(board, tmp_path):
+    folder = tmp_path / "deep_page.moy"
+    folder.mkdir()
+    (folder / "main.lua").write_text(DEEP_PAGE)
+    (folder / "manifest.json").write_text(json.dumps({
+        "format": "moy-1", "title": "Deep Page", "id": "glass.deep_page", "runtime": "lua",
+        "main": "main.lua", "extensions": ["moybyte.uitree"],
+        "moybyte": {"type": "app", "permissions": []}}))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(folder), root + "/deep_page.moy")
+    board.pyval(RESCAN, timeout=60)
+    _clear_to_console(board, _door()["clear"])
+    assert board.pyval("__import__('moy_kernel').stack_watch(True)", strict=True) is True
+    try:
+        board.cmd("run deep page", wait_for="REMOTE run")
+        assert cart_up(board, "Deep Page").get("cart") == "Deep Page"
+        time.sleep(2.0)
+        low = board.pyval("__import__('moy_kernel').stack_watch(False)", strict=True)
+    finally:
+        board.leave_cart()
+    assert low >= STACK_MARGIN, "the VM task's stack kept %d bytes free" % low
+
+
 # What a recursion at its limit leaves the VM task: the stack check's reserve
 # (tools/patch_stack_margin.py, 4096) less the frame that runs between two
 # checks and the RuntimeError's own making. The C the deepest frame calls
@@ -624,6 +689,33 @@ def test_a_quiet_console_leaves_a_live_heap_alone(board):
 @needs("console", "lua")
 def test_a_ctrl_c_ends_a_run_in_front_and_reaches_the_repl(board):
     a_ctrl_c_ends_a_front_run(board, clear=_door()["clear"])
+
+
+LUA_POOL = ("(lambda a: (sum(r[2] for r in __import__('moy_kernel').kalloc_sites(True)), a[6], a[5]))"
+            "(__import__('moycore').alloc_stats())")
+
+
+@needs("console", "lua")
+def test_a_lua_heap_grows_by_a_few_blocks_of_psram(board):
+    """Lua's chunks come side by side in slabs (native/moycore/moycore_lua.c):
+    one block of the ledger's a chunk left an 8 KB hole beside each, and an
+    app with a megabyte of Lua had no larger piece of PSRAM than 23 KB."""
+    title = "Brick Siege Lua"
+    push_fixture(board, title)
+    _clear_to_console(board, _door()["clear"])
+    board.cmd("run brick siege lua", wait_for="REMOTE run")
+    assert cart_up(board, title).get("cart") == title
+    try:
+        blocks, chunks, cap = board.pyval(LUA_POOL, strict=True)
+        err = board.pyval("ws.run.player.lua.exec('KEEP = {} for i = 1, 9000 do KEEP[i] = "
+                          "{ i } end', 'grow')", timeout=20, strict=True)
+        assert err is None, err
+        blocks2, chunks2, cap2 = board.pyval(LUA_POOL, strict=True)
+    finally:
+        board.leave_cart()
+    assert cap2 - cap > 400 * 1024 and chunks2 - chunks > 40
+    assert blocks2 - blocks <= (chunks2 - chunks) // 3, \
+        "%d chunks took %d blocks" % (chunks2 - chunks, blocks2 - blocks)
 
 
 # The VM stop (docs/history/kernel_cartpath_2026-10.md section 5): the kernel stops the

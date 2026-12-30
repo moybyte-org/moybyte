@@ -451,6 +451,12 @@ static int start(void) {
     return moy_task_spawn(MOY_TASK_SAVE, saver, NULL, &s_task) && s_task != NULL;
 }
 
+void moy_save_ready(void) {
+    moy_mutex_lock(&s_mu);
+    (void)start();
+    moy_mutex_unlock(&s_mu);
+}
+
 void moy_save_ahead(void) {
     if (moy_kvol_wants()) {
         moy_mutex_lock(&s_mu);
