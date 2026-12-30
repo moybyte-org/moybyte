@@ -4152,8 +4152,11 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
     src = "ws.input.source('local')"
 
     def press(k):
+        # far under START_HOLD_MS (console_input.py), from which on `start` is
+        # the task manager's: on the board a drain of 0.3 s and the two lines'
+        # way lasted 330 to 442 ms, and longer from a busy PC
         assert board.pyexec("%s.set_button(%r, True)" % (src, k)), board.last_error
-        board.drain(0.3)
+        board.drain(0.1)
         assert board.pyexec("%s.set_button(%r, False)" % (src, k)), board.last_error
 
     try:
