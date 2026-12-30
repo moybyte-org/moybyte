@@ -499,8 +499,9 @@ int moy_input_news(moy_input_t *t, uint32_t *h);
 enum { MOY_INPUT_KIND_NONE, MOY_INPUT_KIND_GLASS, MOY_INPUT_KIND_PAD, MOY_INPUT_KIND_KEYS };
 int moy_input_kind(const moy_input_t *t, uint32_t h);
 // For who holds the frame in the console's place: whether news waits of an
-// input of another kind than moy_input_news told last, true once a source;
-// false while it has told none.
+// input of another kind than moy_input_news told last (the glass, in use from
+// the boot, where it had none to tell yet), true once a source; false while
+// nobody has asked it.
 bool moy_input_changed(moy_input_t *t);
 // This frame's repeats (and added steps) of `button`, and of the four
 // directions packed a byte each: left, right << 8, up << 16, down << 24.
