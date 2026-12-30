@@ -26,9 +26,12 @@
 // cache and points each page's entry at its copy. The bytes are the same
 // either way, so a line cached before the switch is still right and a fetch
 // on the other core reads the same thing across it. The copy is never
-// written or freed. A board takes it with MOY_HOT_PSRAM in its
-// mpconfigboard.h, where its PSRAM is faster than its flash; the packing
-// alone costs nothing.
+// written or freed. A region's last page stays in flash where it holds little
+// (moy_hot.h), by the rule of all the text and read-only data after it, and of
+// a board that only packs: what an interrupt or a flash write needs is in
+// internal memory, since neither flash nor PSRAM is read with the cache off. A
+// board takes the copy with MOY_HOT_PSRAM in its mpconfigboard.h, where its
+// PSRAM is faster than its flash; the packing alone costs nothing.
 //
 // What reads an entry back: esp_ota_get_running_partition() finds the
 // running slot from the flash address of its own code, once, and keeps the
@@ -55,7 +58,7 @@
 #include "moy_kmem.h"
 #include "moy_mem.h"
 
-#define HOT_PAGE 0x10000u
+#define HOT_PAGE MOY_HOT_PAGE
 
 extern char _text_start[];
 extern char _moy_hot_text_end[];
@@ -64,11 +67,11 @@ extern char _moy_hot_rodata_end[];
 
 #define HOT_MAX 16
 
-// The MMU entries of the pages from `lo` up to `hi`, after the `n` in `ids`;
-// the new count, or HOT_MAX + 1 past the table.
+// The MMU entries of the pages of `lo` to `hi` that are copied (moy_hot_pages),
+// after the `n` in `ids`; the new count, or HOT_MAX + 1 past the table.
 static uint32_t hot_pages(const char *lo, const char *hi, uint32_t *ids, uint32_t n) {
     uint32_t a = (uint32_t)lo & ~(HOT_PAGE - 1);
-    uint32_t b = ((uint32_t)hi + HOT_PAGE - 1) & ~(HOT_PAGE - 1);
+    uint32_t b = a + moy_hot_pages((uint32_t)lo, (uint32_t)hi) * HOT_PAGE;
     for (; a < b && n <= HOT_MAX; a += HOT_PAGE) {
         if (n < HOT_MAX) {
             ids[n] = (a & SOC_MMU_VADDR_MASK) >> 16;

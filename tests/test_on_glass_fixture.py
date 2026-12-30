@@ -104,6 +104,8 @@ class _FakeBoard:
         a list of folders: `_folders` lists them with their marks, `_remove`
         removes the ones it names that hold the mark it is given (any with
         none), `_mark` marks one; and push_cart.install's own asks."""
+        if on_glass.SCREEN in expr:           # no killed check left the screen turned
+            return None
         self.calls.append(("pyval", timeout))
         if "_pc_ran" in expr:                 # push_cart.install's ask and note
             return 1 if "append" in expr else False

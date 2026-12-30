@@ -72,6 +72,8 @@ def session(port, board_dir):
         else:
             b.reset()                  # verifies identity once the desk is up
         at_the_start(b)
+        if give_screen_back(b):
+            reboot(b, board_dir)
         signing_ready(b, board_dir)
         import push_cart
         b.store_id = push_cart.store_id(b)
@@ -297,6 +299,32 @@ def give_store_back(board, before, store=None):
                               "stay (tools/board.py BOARD remove): %r" % (new,))
     except Exception as exc:  # noqa: BLE001
         warnings.warn("could not give the store back: %r" % (exc,))
+
+
+# The way up the console stood before a check turned it, kept on the board while
+# the check runs: one killed there leaves it for the next session.
+SCREEN = "suite_screen"
+
+
+def keep_screen(board, name):
+    """`name` kept as the way up to give back, written at once; None: given back."""
+    board.pyval("(ws.system.%s, ws.with_sd(ws.system.flush)) and 1"
+                % ("delete(%r)" % SCREEN if name is None else "set(%r, %r)" % (SCREEN, name)),
+                timeout=20, strict=True)
+
+
+def give_screen_back(board):
+    """The way up a killed check left turned, set again for the next start: whether
+    the console has to start for it."""
+    was = board.pyval("ws.system.get(%r)" % SCREEN, strict=True)
+    if was is None:
+        return False
+    turned = board.pyval("ws.toggles.screen()[1]", strict=True) != was
+    if turned:
+        board.pyval("ws.toggles.set_screen(%r) or 1" % was, strict=True)
+        print("on_glass: an earlier session left the screen turned; %s again" % was)
+    keep_screen(board, None)
+    return turned
 
 
 # What a person makes -- drawings, notes, songs, stories -- a check may make too,

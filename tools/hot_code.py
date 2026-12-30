@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,7 @@ import textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIST = os.path.join(ROOT, "native", "moy_kernel", "moy_hot.ld")
+HEADER_C = os.path.join(ROOT, "native", "moy_kernel", "moy_hot.h")
 MIN_SHARE = 0.75
 FLASH_TEXT = (0x42000000, 0x44000000)
 
@@ -138,6 +140,33 @@ def verdict(listed, funcs, lo, hi, served=True):
     return errors, inside, inside + outside
 
 
+def pages(lo, hi):
+    """(pages, copied, last) of a packed region: those it touches, those moy_hot_boot copies (moy_hot_pages) and the
+    bytes in the last, by the numbers of moy_hot.h."""
+    with open(HEADER_C) as f:
+        page, least = (int(re.search(r"#define %s 0x([0-9A-Fa-f]+)u" % n, text)[1], 16)
+                       for text in [f.read()] for n in ("MOY_HOT_PAGE", "MOY_HOT_LEAST"))
+    n = (hi + page - 1) // page - lo // page
+    last = (hi - 1) % page + 1
+    return n, n - 1 if n > 1 and last < least else n, last
+
+
+def served(funcs, marks):
+    """{region: `pages`} of an image that serves its packed regions from PSRAM, else {}."""
+    if "moy_hot_boot" not in funcs:
+        return {}
+    return {"text": pages(marks["_text_start"], marks["_moy_hot_text_end"]),
+            "read-only data": pages(marks["_flash_rodata_start"], marks["_moy_hot_rodata_end"])}
+
+
+def record(build_dir):
+    """`served` of a build, for its record in the image ledger; {} for one that serves nothing."""
+    if not os.path.exists(os.path.join(build_dir, "sdkconfig")) or target_of(build_dir) != "esp32s3":
+        return {}
+    funcs, marks = symbols(os.path.join(build_dir, "micropython.elf"), tool_for(build_dir, "nm"))
+    return served(funcs, marks) if len(marks) == 4 else {}
+
+
 def tool_for(build_dir, name):
     found = shutil.which("xtensa-esp32s3-elf-" + name)
     if found:
@@ -177,6 +206,9 @@ def check(build_dir):
         print("hot_code: %d of %d listed functions packed in %d bytes at the head of "
               "flash text, %d bytes of read-only data at the head of its own"
               % (inside, len(listed), hi - lo, rhi - rlo))
+        for what, (n, copied, last) in served(funcs, marks).items():
+            print("hot_code: %d of %d pages of %s from PSRAM; the last holds %d bytes%s"
+                  % (copied, n, what, last, "" if copied == n else " and stays in flash"))
     return 1 if errors else 0
 
 
