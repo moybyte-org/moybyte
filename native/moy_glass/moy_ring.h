@@ -82,13 +82,14 @@ static inline int moy_ring_circle(int cx, int r, int dy, int w, uint16_t light, 
     return n;
 }
 
-// What a button prints (touch_pad.py's NAMES): A B X Y C Z 1 2 and a circle, a cross, a
-// triangle and a square. 7 by 9 cells, a row a byte, the left cell the high bit of seven.
+// What a button prints (touch_pad.py's NAMES): A B X Y C Z 1 2, then a circle, a cross, a
+// triangle and a square (moy_ring_shape). A letter is 7 by 9 cells, a row a byte, the left
+// cell the high bit of seven.
 #define MOY_RING_LW 7
 #define MOY_RING_LH 9
 #define MOY_RING_GLYPHS 12
-#define MOY_RING_SHAPE 8                // from here on a shape, a cell its line
-static const uint8_t MOY_RING_GLYPH[MOY_RING_GLYPHS][MOY_RING_LH] = {
+#define MOY_RING_SHAPE 8                // from here on a shape
+static const uint8_t MOY_RING_GLYPH[MOY_RING_SHAPE][MOY_RING_LH] = {
     {0x1C, 0x3E, 0x63, 0x63, 0x7F, 0x7F, 0x63, 0x63, 0x63},
     {0x7E, 0x63, 0x63, 0x63, 0x7E, 0x63, 0x63, 0x63, 0x7E},
     {0x63, 0x63, 0x36, 0x36, 0x1C, 0x36, 0x36, 0x63, 0x63},
@@ -97,10 +98,6 @@ static const uint8_t MOY_RING_GLYPH[MOY_RING_GLYPHS][MOY_RING_LH] = {
     {0x7F, 0x7F, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x7F, 0x7F},
     {0x0C, 0x1C, 0x3C, 0x0C, 0x0C, 0x0C, 0x0C, 0x3F, 0x3F},
     {0x3E, 0x7F, 0x63, 0x03, 0x0E, 0x38, 0x60, 0x7F, 0x7F},
-    {0x00, 0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C, 0x00},
-    {0x00, 0x41, 0x22, 0x14, 0x08, 0x14, 0x22, 0x41, 0x00},
-    {0x00, 0x08, 0x14, 0x14, 0x22, 0x22, 0x41, 0x7F, 0x00},
-    {0x00, 0x7F, 0x41, 0x41, 0x41, 0x41, 0x41, 0x7F, 0x00},
 };
 
 // A button's part among A, B, X and Y, and its centre; -1 for another part.
@@ -114,10 +111,85 @@ static inline int moy_ring_button(const moy_ring_t *g, int part, int *x, int *y)
     }
 }
 
-// Glyph `k`'s cell, in pixels, in a circle of radius `r`.
-static inline int moy_ring_cell(int k, int r) {
-    int s = r / (k < MOY_RING_SHAPE ? 13 : 9);
+// A letter's cell, in pixels, in a circle of radius `r`.
+static inline int moy_ring_cell(int r) {
+    int s = r / 13;
     return s < 1 ? 1 : s > 6 ? 6 : s;
+}
+
+// A span from `a` to `b`, `b` in it, where it has a pixel.
+static inline int moy_ring_span(moy_ring_run_t *o, int a, int b, uint16_t c) {
+    if (b < a) {
+        return 0;
+    }
+    *o = (moy_ring_run_t){(int16_t)a, (int16_t)(b + 1), c};
+    return 1;
+}
+
+// A shape's spans on the row `dy` from the centre of its button of radius `r`: half as wide
+// as the button, its line drawn on the glass's own pixels, a dark pixel along its outside
+// alone. A row is told by three half widths, 0 for none: the dark edge's, the line's and
+// the opening's in it.
+static inline int moy_ring_shape(int k, int cx, int r, int w, int dy, uint16_t light,
+                                 uint16_t dark, moy_ring_run_t *o) {
+    const int room = (r - 4 - w) * 4 / 5;       // a triangle's corners clear of the ring
+    const int h = room < r / 2 ? room : r / 2, t = r / 11 < 2 ? 2 : r / 11;
+    int edge = 0, out = 0, in = 0, n = 0;
+    if (k == 1) {                       // the cross: two arms a row, one where they meet
+        const int a = h * 7 / 8, y = dy < 0 ? -dy : dy, q = t * 7 / 10 < 1 ? 1 : t * 7 / 10;
+        if (y > a + 1) {
+            return 0;
+        }
+        int x0 = y - q, x1 = y + q;     // the right arm; the left one is its mirror
+        if (y == a + 1) {
+            n += moy_ring_span(o + n, cx - x1, cx - x0, dark);
+            return n + moy_ring_span(o + n, cx + x0, cx + x1, dark);
+        }
+        n += moy_ring_span(o + n, cx - x1 - 1, cx - x1 - 1, dark);
+        if (x0 <= 0) {
+            n += moy_ring_span(o + n, cx - x1, cx + x1, light);
+        } else {
+            n += moy_ring_span(o + n, cx - x1, cx - x0, light);
+            if (x0 == 1) {
+                n += moy_ring_span(o + n, cx, cx, dark);
+            } else {
+                n += moy_ring_span(o + n, cx - x0 + 1, cx - x0 + 1, dark);
+                n += moy_ring_span(o + n, cx + x0 - 1, cx + x0 - 1, dark);
+            }
+            n += moy_ring_span(o + n, cx + x0, cx + x1, light);
+        }
+        return n + moy_ring_span(o + n, cx + x1 + 1, cx + x1 + 1, dark);
+    }
+    if (k == 0) {                       // the circle
+        edge = moy_ring_half(h + 1, dy);
+        out = moy_ring_half(h, dy);
+        in = moy_ring_half(h - t, dy);
+    } else if (k == 2) {                // the triangle, its sides 60 degrees steep
+        const int top = -h, foot = top + h * 7 / 4;
+        edge = dy >= top - 1 && dy <= foot + 1 ? (dy - top) * 4 / 7 + 2 : 0;
+        out = dy >= top && dy <= foot ? (dy - top) * 4 / 7 + 1 : 0;
+        in = dy <= foot - t && dy > top + 2 * t ? (dy - top - 2 * t) * 4 / 7 + 1 : 0;
+    } else {                            // the square
+        const int a = h * 7 / 8, y = dy < 0 ? -dy : dy;
+        edge = y <= a + 1 ? a + 2 : 0;
+        out = y <= a ? a + 1 : 0;
+        in = y <= a - t ? a - t + 1 : 0;
+    }
+    // a half width of 1 is the middle pixel
+    if (edge <= 0) {
+        return 0;
+    }
+    if (out <= 0) {
+        return moy_ring_span(o, cx - edge + 1, cx + edge - 1, dark);
+    }
+    n += moy_ring_span(o + n, cx - edge + 1, cx - out, dark);
+    if (in <= 0) {
+        n += moy_ring_span(o + n, cx - out + 1, cx + out - 1, light);
+    } else {
+        n += moy_ring_span(o + n, cx - out + 1, cx - in, light);
+        n += moy_ring_span(o + n, cx + in, cx + out - 1, light);
+    }
+    return n + moy_ring_span(o + n, cx + out, cx + edge - 1, dark);
 }
 
 // Letter row `y` at `s` pixels a cell, a bit a pixel, the left one the highest of 7 * s.
@@ -188,7 +260,11 @@ static inline int moy_ring_row(const moy_ring_t *g, int part, int y, moy_ring_ru
             return 0;
         }
         int n = moy_ring_circle(cx, g->br, dy, g->w, light, g->dark, o);
-        int s = moy_ring_cell(k, g->br);
+        if (k >= MOY_RING_SHAPE) {
+            return n + moy_ring_shape(k - MOY_RING_SHAPE, cx, g->br, g->w, dy, light, g->dark,
+                                      o + n);
+        }
+        int s = moy_ring_cell(g->br);
         return n + moy_ring_letter(MOY_RING_GLYPH[k], s, cx - MOY_RING_LW * s / 2, dy + MOY_RING_LH * s / 2,
                                    light, g->dark, o + n);
     }

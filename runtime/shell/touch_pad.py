@@ -6,7 +6,7 @@
 #   TouchPad.take       the primary finger on the pad: the stick, A, B, pause
 #   TouchPad.others     the other fingers on it, by contact id
 #   TouchPad._lay_four  A, B, X and Y as one group, for a cart that lists X or Y
-#   TouchPad._lay_row, _lay_bands, _lay_small  L, R, Select and Start, under a game and beside it
+#   TouchPad._lay_row    L, R, Select and Start under a game; _lay_bands beside it, _lay_small the last two alone
 #   TouchPad._roll      a finger on that group: the button it lies on, or two
 #   TouchPad.four_w     the band's width that group takes at its size
 #   TouchPad._layout    the geometry handed to moy_tpad: one hit test for the console and the front
@@ -60,7 +60,9 @@ ring comes to it and lies over the game as outlines (native/moy_glass/moy_ring.h
 The compositor draws them, as it shows a frame: the console says before each
 composite where they are (`lay`), the kernel's front knows, and no canvas
 holds them but one that is the glass (`over`). A, B, pause and the pills
-stand in the band either way. Where a thumb may take it is the game's `input` hint
+stand in the band either way; in one too narrow for A and B beside each other,
+or for four, those lie partly over the game's edge, by an eighth of its width
+at most, drawn as outlines (`lined`). Where a thumb may take it is the game's `input` hint
 to say (`fingers`): one that lists buttons and no touch has it anywhere in
 the glass's left half. In any other, and under a page of the game's own,
 whose rows take a tap, a press on the picture is the game's: the stick takes
@@ -122,10 +124,9 @@ stands unrolled down a column: X, Y, B, A. A finger holds the one it lies on
 and the next too where it lies between them, and rolls from one to the other
 (moy_tpad.h's THE FACES; `_roll`). L and R are wide shoulders at one height
 over the stick and the buttons, down to where a thumb on those reaches them
-(`_near`). With the stick on top of the game (ON TOP) a band too narrow for the
-diamond leaves it at its size, partly over the game's edge, by an eighth of
-the game at most, and drawn as outlines (`lined`), as the ring is; over a game
-that takes touch, whose picture is a finger's, it is the column. Select and Start are small, at the top with pause: beside a game
+(`_near`). With the stick on top of the game the diamond may lie over the
+game's edge (ON TOP); over a game that takes touch, whose picture is a
+finger's, it is the column. Select and Start are small, at the top with pause: beside a game
 Select at the left and Start by pause, or under Select where the right band is
 too narrow; under one, on either side of pause, between L and R. A game that
 lists those two alone has them added to the pad of one that lists none
@@ -368,7 +369,7 @@ class TouchPad:
         self._names = [None] * 4
         self._name_w = [0] * 4
         self._name_bits = 0
-        self.lined = False              # the four are outlines, partly over the game (`_lay_controls`)
+        self.lined = False              # the face buttons are outlines, partly over the game (`_lay_controls`)
         self._letters = [None, 0, 0, "ui", 1]   # look_gen, side, the faces' height and face
         # Its geometry as moy_tpad takes it, the stick's answer, the front's
         # holds handed back, and the look and layout its faces were taken for.
@@ -938,7 +939,15 @@ class TouchPad:
         up = 0 if want else pd          # pause's height over the buttons
         if alone:
             bd = min(bd, (rh - m) * 3 // 5)     # B's top to A's foot
-        if where == BESIDE and 2 * min(bd * 5 // 8, (rw - bd) // 2 - m) < bd:
+        four = want & _FOUR
+        off = bd * 5 // 8
+        narrow = where == BESIDE and 2 * min(off, (rw - bd) // 2 - m) < bd
+        # on top of a game that takes no finger A and B stay beside each other,
+        # over the game's edge by no more than its LINED_PARTth part
+        self.lined = (narrow and self.full and top and not four and not alone
+                      and not self._touches()
+                      and bd + 2 * off + 2 * m <= rw + self._key[7] // LINED_PART)
+        if narrow and not self.lined:
             # B over A (a narrow band): the pair under pause in the band's
             # height; beside each other where they stand alone
             bd = min(bd, (rw - 2 * m) // 2 - 1 if alone else (rh - up - 3 * m) * 4 // 9)
@@ -959,7 +968,6 @@ class TouchPad:
             z[2] = aw - rw
         self.fits = (d >= int(STICK_MIN_MM * pm) and bd >= tap and rw >= bd + 2 * m
                      and rh >= up + 2 * m)
-        four = want & _FOUR
         if four and self.fits:
             bd, step = self._diamond(rw - 2 * m, rh - 2 * m, pm, m)
             if not step and top and not self._touches():
@@ -993,7 +1001,10 @@ class TouchPad:
         pair = min(rw, bd + 2 * step + 2 * m if four else bd * 9 // 4 + 2 * m)
         if not under or alone:
             pair = rw
-        cx = rx + rw - m - step - bd // 2 if self.lined else rx + rw - pair + pair // 2
+        off = bd * 5 // 8
+        cx = rx + rw - pair + pair // 2
+        if self.lined:
+            cx = rx + rw - m - (step if four else off) - bd // 2
         if under or top:                # the ring's room is the glass's left half
             z[2] = max(lw, min(aw // 2, aw - pair))
         if four:
@@ -1007,9 +1018,9 @@ class TouchPad:
             cy = min(max(ry + rh * 3 // 5, ry + 2 * m + bd), ry + rh - m - bd)
         else:
             cy = min(max(ry + rh * 3 // 5, ry + m + pd + 2 * m + bd), ry + rh - m - bd)
-            _put(self.pause, cx - pd // 2, ry + m, pd, pd)
-        off = bd * 5 // 8
-        side = min(off, (rw - bd) // 2 - m)    # B and A apart across the band
+            _put(self.pause, rx + (rw - pd) // 2 if self.lined else cx - pd // 2, ry + m, pd, pd)
+        # B and A apart across the band
+        side = off if self.lined else min(off, (rw - bd) // 2 - m)
         if 2 * side >= bd:
             # B up and left, A down and right, as on a pad
             _put(self.b, cx - side - bd // 2, cy - bd // 3 - bd // 2, bd, bd)

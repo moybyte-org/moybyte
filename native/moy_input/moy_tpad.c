@@ -83,6 +83,12 @@ static bool grouped(int g) {
            && (g == MOY_TPAD_A || g == MOY_TPAD_B || g == MOY_TPAD_X || g == MOY_TPAD_Y);
 }
 
+// Whether control `c` is one the compositor draws over the game's edge.
+static bool outlined(int c) {
+    return P.g[MOY_TPAD_G_LINED]
+           && (c == MOY_TPAD_A || c == MOY_TPAD_B || c == MOY_TPAD_X || c == MOY_TPAD_Y);
+}
+
 // The faces a full pad beside a game needs: the stick's, A's, B's and each standing pill's two.
 static uint32_t faces_wanted(void) {
     if (P.g[MOY_TPAD_G_OVER]) {
@@ -920,7 +926,7 @@ int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out) 
     for (int begun = 1; begun >= 0; begun--) {
         for (int c = MOY_TPAD_STICK; c < MOY_TPAD_CONTROLS && n < MOY_TPAD_RECTS; c++) {
             bool drawn = c != MOY_TPAD_PAUSE && (c < MOY_TPAD_PILL || pill_on(c - MOY_TPAD_PILL))
-                         && !(P.g[MOY_TPAD_G_LINED] && grouped(c));
+                         && !outlined(c);
             if (!drawn || P.paints[c] >= nbufs || (P.paints[c] > 0) != (begun != 0)) {
                 continue;
             }

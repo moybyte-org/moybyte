@@ -1389,6 +1389,36 @@ def test_on_top_of_a_large_game_the_four_lie_over_its_edge_as_outlines(tmp_path)
     assert _held(ws) == set() and _rect_px(ws.sys_canvas, r["y"]) == dim
 
 
+@pytest.mark.parametrize("pills", [(), ("select", "start")])
+def test_on_top_of_a_large_game_b_stays_beside_a_over_its_edge(tmp_path, pills):
+    """A and B alone in that band are at their size, diagonal as anywhere, B
+    partly over the game as an outline; a finger holds either."""
+    ws, drv = _listing(tmp_path, pills, (864, 480), 5.83)
+    ws.toggles.set_pad_top(True)
+    ws.cart["input"] = ["buttons"]
+    ws.pointer.visible = False
+    ws.tpad.release()
+    _frames(ws, drv, 5)
+    tp = ws.tpad
+    game = _game_rect(ws)
+    edge = game[0] + game[2]
+    assert tp.lined and tp.shows() and tp.a[2] == tp.b[2] >= 10 * tp.per_mm()
+    assert tp.b[0] + tp.b[2] < tp.a[0] and tp.b[1] < tp.a[1]
+    assert edge - game[2] // 8 <= tp.b[0] < edge <= tp.a[0]
+    assert not _meets(tp.pause, game) and not _meets(tp.pause, tp.a)
+    for name, p in (("a", tp.a), ("b", tp.b)):
+        dim = _rect_px(ws.sys_canvas, p)
+        drv.touch(p[0] + p[2] // 2, p[1] + p[3] // 2)
+        _frames(ws, drv, 2)
+        assert _held(ws) == {name} and _rect_px(ws.sys_canvas, p) != dim
+        drv.touch_up()
+        _frames(ws, drv, 2)
+        assert _held(ws) == set() and _rect_px(ws.sys_canvas, p) == dim
+    ws.toggles.set_pad_top(False)
+    _frames(ws, drv, 5)
+    assert not tp.lined and not _meets(tp.b, _game_rect(ws))
+
+
 @pytest.mark.parametrize("top, hint", [(False, ("buttons",)), (True, ("buttons", "touch"))])
 def test_beside_a_game_or_over_one_a_finger_plays_the_four_stay_in_the_band(tmp_path, top, hint):
     ws, _drv, tp = _over_the_edge(tmp_path, top, hint)
