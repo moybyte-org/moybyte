@@ -2067,7 +2067,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if st == "taken":
             return ("Another cart here is already called %s." % c["folder"], "warn", "")
         if st == "revoked":
-            return ("Its store took this cart back. It won't run: remove it.", "warn", "")
+            return ("This cart was withdrawn and won't run. You can remove it.", "warn", "")
         why = self.blocker(row) if st == "get" else None
         if why:
             return (why + self._room_hint(row, why, "get it"), "warn", "")
