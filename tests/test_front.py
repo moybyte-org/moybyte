@@ -251,7 +251,8 @@ def test_open_app_from_the_run_on_screen_opens_it(tmp_path):
 
 
 def test_the_run_that_opened_an_app_waits_on_a_handheld(tmp_path):
-    """An app of the console's is opened over it as a game is (open_beside)."""
+    """An app of the console's is opened over it as a game is (open_beside), and ends to it; Home
+    leads to the launcher."""
     ws, drv = _ws(tmp_path)
     asker = _on_screen(ws, drv)
     assert ws.procs.handheld()
@@ -260,10 +261,17 @@ def test_the_run_that_opened_an_app_waits_on_a_handheld(tmp_path):
     assert ws.wm.top_kind() == "artwork" and [p.run.player for p in ws.procs.list] == [asker]
     ws.spine.exit()
     _frames(drv)
-    assert ws.home.shown() and [p.run.player for p in ws.procs.list] == [asker]
-    ws.procs.switch(ws.procs.list[0])
-    _frames(drv)
     assert ws.run.player is asker and ws.wm.top_is("desktop")
+    asker.ns["go"]("artwork")
+    _frames(drv)
+    ws.home.go_home()
+    _frames(drv)
+    assert ws.home.shown() and [p.run.player for p in ws.procs.list] == [asker]
+    ws.spine.open_app(ws.app("artwork"))        # the person's own, from there
+    _frames(drv)
+    ws.spine.exit()
+    _frames(drv)
+    assert ws.home.shown()
 
 
 def test_open_app_from_behind_without_front_asks_first(tmp_path):

@@ -297,7 +297,7 @@ class Procs:
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
         self.serving = None         # the Proc whose run `ws.run` is, between them
-        self.back = None            # the app a handheld's game ends to (`go_back`), its cart
+        self.back = None            # the app a handheld's game or system app ends to (`go_back`), its cart
         self._scr = [None, -1, -1, None]    # the front Run, the set's size, the stack's gen and
                                             # the front's cart (`screen_moved`)
 
@@ -553,7 +553,9 @@ class Procs:
     def go_back(self, cart):
         """A handheld's game ended and the home stands: app `cart`, which
         opened it or is the front page that gave it its memory (`back`), shows
-        again, as it was where it still waits, else opened anew."""
+        again, as it was where it still waits, else opened anew. The tap that
+        ended the other presses nothing of its."""
+        self.ws.hidden_bar.spend()
         p = self.find(cart)
         if p is not None:
             self.switch(p)
