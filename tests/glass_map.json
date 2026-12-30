@@ -1289,6 +1289,12 @@
   {"test": "tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass", "board": "cores3", "target": "glass:tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass"},
   {"test": "tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass", "board": "p4", "target": "glass:tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass"},
   {"test": "tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass", "board": "guition_p4", "target": "glass:tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass"},
-  {"test": "tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass", "board": "elecrow_p4", "target": "glass:tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass"}
+  {"test": "tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass", "board": "elecrow_p4", "target": "glass:tests/glass/test_panel.py::test_a_minute_draws_only_the_clocks_on_the_glass"},
+  {"test": "tests/glass/test_services.py::test_an_updated_app_s_service_comes_back", "board": "tdeck", "target": "glass:tests/glass/test_services.py::test_an_updated_app_s_service_comes_back"},
+  {"test": "tests/glass/test_services.py::test_an_updated_app_s_service_comes_back", "board": "guition_s3", "target": "glass:tests/glass/test_services.py::test_an_updated_app_s_service_comes_back"},
+  {"test": "tests/glass/test_services.py::test_an_updated_app_s_service_comes_back", "board": "cores3", "target": "glass:tests/glass/test_services.py::test_an_updated_app_s_service_comes_back"},
+  {"test": "tests/glass/test_services.py::test_an_updated_app_s_service_comes_back", "board": "p4", "target": "glass:tests/glass/test_services.py::test_an_updated_app_s_service_comes_back"},
+  {"test": "tests/glass/test_services.py::test_an_updated_app_s_service_comes_back", "board": "guition_p4", "target": "glass:tests/glass/test_services.py::test_an_updated_app_s_service_comes_back"},
+  {"test": "tests/glass/test_services.py::test_an_updated_app_s_service_comes_back", "board": "elecrow_p4", "target": "glass:tests/glass/test_services.py::test_an_updated_app_s_service_comes_back"}
  ]
 }
