@@ -22,6 +22,13 @@
  *   baseline, size the em of the height, align 0 from x, 1 about it, 2 up to
  *   it; face a moy_path.h face; in its first stop, its alpha unread; an image
  *   without the outlines draws none)
+ *   move n x y vx vy sx sy sway every from cx0 cy0 cx1 cy1 (a drawing's alone: the n shapes after it stand
+ *   (x + vx t) mod sx to the right of where they say and (y + vy t) mod sy below it, vx and vy
+ *   a second's way in tenths of the unit, a sx or sy of 0 no loop: with one of them alone the
+ *   other way begins anew as it comes round; and they sway by so much to either side, once in
+ *   `every` tenths of a second, `from` thousandths of a round on; and they are drawn within the
+ *   clip alone, where cx1 is not 0. Its paint is unread, and it
+ *   is none of MG_DRAWING_SHAPES; a wave and a text among them stand)
  * mode is a paint's (smooth: one colour per row; steps:N, N flat bands;
  * dither: the 4x4 ordered blend of the two nearest stops; 3, a drawing's: smooth,
  * and what RGB565 drops of a row's colour spread over its pixels by the same
@@ -40,7 +47,7 @@
 
 enum {
     MG_BD_FILL, MG_BD_BAND, MG_BD_CIRCLE, MG_BD_ELLIPSE, MG_BD_RRECT, MG_BD_PIE, MG_BD_WAVE,
-    MG_BD_POLY, MG_BD_TEXT, MG_BD_KINDS
+    MG_BD_POLY, MG_BD_TEXT, MG_BD_MOVE, MG_BD_KINDS
 };
 
 #define MG_BD_SHAPES 16         // a theme's surface
@@ -62,10 +69,13 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
  * at (a scene, an illustration), as a file of a few hundred bytes to a few KB:
  *   "MSHP", version 1, r, g, b (the ground), then records as above, at most
  *   MG_DRAWING_SHAPES.
- * mg_drawing fills the w x h buffer px (as mg_backdrop's px) within the clip:
+ * mg_drawing fills the w x h buffer px (as mg_backdrop's px) within the clip as it
+ * stands at `t` ms of its own time, which only its moves read:
  * the shapes drawn, or -1: the file is malformed and nothing is drawn. */
 int mg_is_drawing(const uint8_t *f, size_t n);
-int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap,
+/* Whether a drawing that mg_drawing drew holds moves. */
+int mg_drawing_moves(const uint8_t *f, size_t n);
+int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap, uint32_t t,
                int cx0, int cy0, int cx1, int cy1);
 
 /* Where drawing `b` differs from drawing `a` at w x h, into box (x0, y0, x1,
@@ -73,6 +83,30 @@ int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap,
  * is, in the two files' order. 0 where the files do not match shape for shape:
  * the whole drawing differs. */
 int mg_drawing_moved(const uint8_t *a, size_t an, const uint8_t *b, size_t bn,
-                     int w, int h, int box[4]);
+                     int w, int h, uint32_t t, int box[4]);
+
+/* Where each shape of a drawing stands at one time: its record, its move's way (1/256 pixels) and the
+ * pixels it may touch. */
+typedef struct {
+    uint32_t k;
+    int32_t mx, my;
+    int16_t box[4];
+} mg_placed_t;
+
+/* The first `most` shapes placed at `t`: how many, or -1, the file is malformed. */
+int mg_drawing_place(const uint8_t *f, size_t n, int w, int h, uint32_t t, mg_placed_t *out, int most);
+
+/* The places that differ between two times of the same `np` shapes, at most `most` boxes
+ * (x0, y0, x1, y1), which may lie over one another: how many. */
+int mg_drawing_drift(const mg_placed_t *a, const mg_placed_t *b, int np, int (*boxes)[4], int most);
+
+/* Shapes `from` to `to` of a placed drawing within `box`, its corner at (ox, oy) of px, `stride` words a
+ * row: on the ground where `from` is 0, else over what is there. */
+void mg_drawing_at(uint16_t *px, int stride, int ox, int oy, int w, int h, const uint8_t *f, size_t n, int swap,
+                   const mg_placed_t *p, int from, int to, const int box[4]);
+
+/* The first shape that moves quickly, np where none does, and into `box` where it and those after it that
+ * move may come: what lies under them there is worth keeping as a picture. */
+int mg_drawing_quick(const uint8_t *f, size_t n, int w, int h, int np, int box[4]);
 
 #endif

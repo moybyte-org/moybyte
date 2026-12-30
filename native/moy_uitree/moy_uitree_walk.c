@@ -8952,7 +8952,7 @@ static int shows_same_page(uit_t *e, int x, int y, int w, int h, int flags, int 
 
 static int shows_same(uit_t *e, int x, int y, int w, int h, int flags, int fs, int input)
 {
-    return e->trace_at >= e->trace.n && !e->spotted && !uit_pics_owed(e)
+    return e->trace_at >= e->trace.n && !e->spotted && !uit_pics_owed(e) && !uit_pics_late(e)
            && shows_same_page(e, x, y, w, h, flags, fs, input);
 }
 
@@ -8964,7 +8964,7 @@ int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int f
 int uit_due(uit_t *e)
 {
     return !e->still_ok || focus_owed(e) || (e->want && !e->want_tried) || e->evat < e->nevs || still_sum(e) != e->still_ver
-           || e->spotted || uit_pics_owed(e);
+           || e->spotted || uit_pics_owed(e) || uit_pics_late(e);
 }
 
 // Whether node `k` is shown and a split or a grid, or a switch whose shown case holds one: the
@@ -9641,12 +9641,33 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
         moy_ui_api_host_rest(c);
         return CUT_NONE;
     }
-    int spot = e->spotted && c->host.kept && moy_ui_api_calm(c) && shows_same_page(e, x, y, w, h, flags, fs, input);
-    if (spot)                           // its pictures alone moved: what lies round them stands
-        r[0] = e->spot[0], r[1] = e->spot[1], r[2] = e->spot[2] - e->spot[0], r[3] = e->spot[3] - e->spot[1];
-    if (spot || part_of(e, c, x, y, w, h, flags, fs, input, r)) {
+    int spot = e->spotted || uit_pics_late(e);
+    if (spot) {
+        spot = c->host.kept && moy_ui_api_calm(c) && shows_same_page(e, x, y, w, h, flags, fs, input);
+        e->sink = s;
+        int32_t u[4];
+        int laid = uit_pics_drift(e, spot, u);
+        if (spot && !e->spotted) {      // all that moved, if any did, lay bare and is there
+            moy_ui_api_host_rest(c);
+            if (laid)
+                moy_ui_api_host_spot(c, (const int32_t[4]){u[0], u[1], u[2] - u[0], u[3] - u[1]});
+            return CUT_NONE;
+        }
+        if (spot) {                     // its pictures alone moved: what lies round them stands
+            const int16_t *q = e->spot;
+            r[0] = q[0], r[1] = q[1], r[2] = q[2] - q[0], r[3] = q[3] - q[1];
+            for (int i = 0; i < 4; i++)
+                u[i] = !laid || (i < 2 ? q[i] < u[i] : q[i] > u[i]) ? q[i] : u[i];
+            clip_to(e, s, r);           // (what was copied there stands too)
+            r[0] = u[0], r[1] = u[1], r[2] = u[2] - u[0], r[3] = u[3] - u[1];
+            moy_ui_api_host_spot(c, r);
+            moy_ui_api_shift_break(c);  // all that lies in it, not the rows its regions would
+            return CUT_PART;
+        }
+    }
+    if (part_of(e, c, x, y, w, h, flags, fs, input, r)) {
         moy_ui_api_host_spot(c, r);
-        moy_ui_api_shift_break(c);      // all that lies in it, not the rows its regions would
+        moy_ui_api_shift_break(c);
         clip_to(e, s, r);
         return CUT_PART;
     }

@@ -14,7 +14,7 @@ sys.path.insert(0, ROOT)
 from runtime import gfx_binding as g  # noqa: E402
 
 W, H = 120, 80
-FILL, CIRCLE, WAVE, POLY, TEXT = 0, 2, 6, 7, 8
+FILL, CIRCLE, WAVE, POLY, TEXT, MOVE = 0, 2, 6, 7, 8, 9
 SANS_BOLD = 1
 SMOOTH, FINE = 0, 3
 
@@ -32,9 +32,9 @@ def scene(x, *more):
         b"".join(more)
 
 
-def draw(f, box=(0, 0, W, H), buf=None):
+def draw(f, box=(0, 0, W, H), buf=None, t=0):
     buf = bytearray(W * H * 2) if buf is None else bytearray(buf)
-    assert g.drawing(buf, W, H, f, 0, *box) >= 0
+    assert g.drawing(buf, W, H, f, 0, *box, t=t) >= 0
     return bytes(buf)
 
 
@@ -121,3 +121,97 @@ def test_words_out_of_measure_draw_nothing(bad):
     was = bytes(buf)
     rc = g.drawing(buf, W, H, scene(300, bad), 0, 0, 0, W, H)
     assert rc == -1 or bytes(buf) == was
+
+
+def move(n, x=0, y=0, vx=0, vy=0, sx=0, sy=0, sway=0, every=0, turn=0, clip=(0, 0, 0, 0)):
+    return shape(MOVE, (n, x, y, vx, vy, sx, sy, sway, every, turn) + clip, (0, 0, 0))
+
+
+def test_a_move_carries_its_shapes_and_no_other():
+    """(vx, vy) is a second's way in tenths of the drawing's thousandths."""
+    drop, rest = shape(CIRCLE, (100, 200, 50), (250, 250, 250)), shape(CIRCLE, (800, 700, 90), (90, 20, 20))
+    f = scene(300, move(1, vx=500, vy=1000), drop, rest)
+    there = scene(300, shape(CIRCLE, (200, 400, 50), (250, 250, 250)), rest)
+    assert draw(f, t=2000)[:] == draw(scene(300, move(1, x=100, y=200), drop, rest)) == draw(there)
+    assert draw(f) == draw(scene(300, drop, rest))
+
+
+def test_a_move_with_a_clip_shows_in_it_alone():
+    drop = shape(CIRCLE, (100, 200, 100), (250, 250, 250))
+    f, bare = scene(300, move(1, vx=500, clip=(100, 0, 200, 1000)), drop), draw(scene(300))
+    whole = draw(scene(300, move(1, vx=500), drop), t=500)
+    for y in range(H):
+        for x0, x1, want in ((0, W // 10, bare), (W // 10, W // 5, whole), (W // 5, W, bare)):
+            a, b = (y * W + x0) * 2, (y * W + x1) * 2
+            assert draw(f, t=500)[a:b] == want[a:b]
+
+
+def test_a_move_with_a_loop_comes_round_and_one_that_sways_comes_back():
+    drop = shape(CIRCLE, (100, 200, 50), (250, 250, 250))
+    f = scene(300, move(1, vy=1000, sy=500), drop)
+    assert draw(f, t=5000) == draw(f) != draw(f, t=2500)
+    f = scene(300, move(1, sway=100, every=20), drop)
+    assert draw(f, t=2000) == draw(f) == draw(f, t=1000)
+    assert draw(f, t=500) == draw(scene(300, move(1, x=100), drop))
+    assert draw(scene(300, move(1, sway=100, every=20, turn=250), drop)) == draw(f, t=500)
+    f = scene(300, move(1, y=100, vx=-300, vy=1000, sy=500), drop)     # its way across begins anew with each fall
+    assert draw(f, t=4500) == draw(f, t=9500) != draw(f, t=500)
+
+
+def test_a_drift_redrawn_in_its_boxes_is_the_whole_drawing_drawn_again():
+    rng = random.Random(5)
+    for _ in range(40):
+        more = []
+        for _ in range(rng.randint(1, 12)):
+            more.append(move(rng.randint(1, 2), rng.randint(-200, 900), rng.randint(-200, 900), rng.randint(-900, 9000),
+                             rng.randint(-900, 30000), rng.choice((0, 1100)), rng.choice((0, 1200)),
+                             rng.choice((0, 40)), rng.randint(5, 60), rng.randint(0, 999),
+                             rng.choice(((0, 0, 0, 0), (100, 100, 700, 800)))))
+            x, y = rng.randint(0, 300), rng.randint(0, 300)
+            more.append(shape(CIRCLE, (x, y, 30), (250, 250, 250), alpha=rng.choice((120, 255))))
+            more.append(shape(POLY, (x, y, x + 20, y, x - 20, y + 200, x - 40, y + 200), (160, 170, 230), alpha=150))
+        f = scene(300, *more)
+        t = rng.randint(0, 4000000)
+        buf, most = draw(f, t=t), rng.choice((1, 4, 16))
+        for _ in range(4):
+            to = t + rng.randint(1, 90)
+            boxes = g.drawing_drift(f, W, H, t, to, most)
+            assert len(boxes) <= most
+            now, buf = g.drawing_place(f, W, H, to), bytearray(buf)
+            for a in boxes:
+                g.drawing_at(buf, W, H, f, 0, now, a)
+            assert buf == draw(f, t=to)
+            t = to
+
+
+def test_a_drawing_without_moves_never_drifts():
+    assert g.drawing_drift(scene(300), W, H, 0, 5000) == []
+
+
+def test_a_change_under_way_is_redrawn_where_it_stands_then():
+    drop = shape(CIRCLE, (100, 200, 50), (250, 250, 250))
+    a = scene(300, move(1, vx=900), drop)
+    b = scene(300, move(1, vx=900), shape(CIRCLE, (100, 200, 60), (50, 250, 250)))
+    box = g.drawing_moved(a, b, W, H, t=3000)
+    assert 0 < (box[2] - box[0]) * (box[3] - box[1]) < W * H // 4
+    assert draw(b, box, draw(a, t=3000), t=3000) == draw(b, t=3000)
+
+
+def test_what_lies_under_quick_shapes_is_a_picture_of_its_own():
+    """A slow cloud is under them, and where they may come holds every place they are at."""
+    def circle(x, y, r=40):
+        return shape(CIRCLE, (x, y, r), (250, 250, 250))
+    slow, still = move(1, vx=3, sx=1200) + circle(-100, 200), circle(500, 500)
+    rng = random.Random(3)
+    for _ in range(30):
+        m = move(1, rng.randint(0, 300), rng.randint(0, 300), rng.randint(-3000, 3000), rng.randint(500, 9000),
+                 rng.choice((0, 700)), rng.choice((0, 800)), rng.choice((0, 50)), rng.randint(9, 40), rng.randint(0, 999))
+        f = scene(300, slow, still, m, circle(rng.randint(0, 400), rng.randint(-200, 400)))
+        placed = g.drawing_place(f, W, H, 0)
+        first, box = g.drawing_quick(f, W, H, placed)
+        assert first == len(placed) // 20 - 1
+        for t in range(0, 20000, 170):
+            x0, y0, x1, y1 = struct.unpack("<4h", g.drawing_place(f, W, H, t)[-8:])
+            if x0 < x1 and y0 < y1:
+                assert box[0] <= x0 and box[1] <= y0 and box[2] >= x1 and box[3] >= y1, (t, box, (x0, y0, x1, y1))
+    assert g.drawing_quick(scene(300, slow), W, H, g.drawing_place(scene(300, slow), W, H, 0))[0] == 4

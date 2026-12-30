@@ -863,6 +863,12 @@ static int l_uit_pics_owed(lua_State *L)
     return 1;
 }
 
+static int l_uit_pics_alive(lua_State *L)
+{
+    lua_pushboolean(L, uit_pics_alive(moycore_uit(L), (uint32_t)luaL_checkinteger(L, 2)));
+    return 1;
+}
+
 static int l_uit_pics_changed(lua_State *L)
 {
     size_t n = 0;
@@ -1323,7 +1329,7 @@ static void moycore_uitree_open(lua_State *L)
         {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end}, {"aside", l_uit_aside},
         {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus}, {"focus_missed", l_uit_focus_missed},
         {"pics", l_uit_pics}, {"pics_step", l_uit_pics_step}, {"pics_owed", l_uit_pics_owed},
-        {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
+        {"pics_alive", l_uit_pics_alive}, {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
 #ifndef MOYCORE_UITREE_STORE
         {"frame", l_uit_frame}, {"page", l_uit_page}, {"pausing", l_uit_pausing}, {"keep", l_uit_keep},
         {"over", l_uit_over}, {"skin", l_uit_skin}, {"seats", l_uit_seats}, {"tell", l_uit_tell}, {"step", l_uit_step},

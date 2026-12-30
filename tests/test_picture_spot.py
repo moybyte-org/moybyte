@@ -371,3 +371,43 @@ def test_a_change_of_the_app_s_own_is_one_frame_whichever_buffer_is_shown(front,
             root._buf[:] = held[0]
     _run(tmp_path, front, each, SKY)
     assert len(spots) >= 6 and (front != "lua" or not more), (spots, more)
+
+
+def _living():
+    """The sky and its hill, with a cloud that drifts, one that sways under the words, and four drops that fall."""
+    def shape(kind, alpha, rgb, *at):
+        return struct.pack("<BBBBBB", kind, 0, 0, alpha, 1, len(at)) + struct.pack("<hBBB", 0, *rgb) \
+            + struct.pack("<%dh" % len(at), *at)
+
+    def move(n, vx=0, vy=0, sx=0, sy=0, sway=0, every=0):
+        return shape(9, 0, (0, 0, 0), n, 0, 0, vx, vy, sx, sy, sway, every, 0, 0, 0, 0, 0)
+    f = _drawing(500) + move(1, vx=300) + shape(2, 255, (250, 240, 220), 700, 300, 60)
+    f += move(1, sway=20, every=9) + shape(2, 200, (120, 130, 160), 60, 300, 90)
+    for i in range(4):
+        f += move(1, vy=4000, sy=1300) + shape(7, 150, (200, 210, 250), 400 + 90 * i, -300, 404 + 90 * i, -300,
+                                                 398 + 90 * i, -100, 394 + 90 * i, -100)
+    return f
+
+
+def test_a_drawing_that_lives_moves_on_by_itself(tmp_path):
+    """Thirty times a second and no more of the page than its moves' places, what lies under the words drawn
+    under them: the glass is the page drawn whole. Under a finger it stands, and is not walked in between."""
+    spots, stood, held = [], [], []
+
+    def each(ws, drv, k):
+        ws.run.player.lua.exec("NOW = %d; time = function() return NOW end" % (k * 33), "the clock")
+        got = _spot(ws)
+        if 30 < k < 90:
+            spots.append(got)
+        if k in (60, 75, 85):
+            drv.frame(0)                # (what the last tick moved, no time after it)
+            drv.frame(0)
+            stood.append(_is_whole(ws, drv))
+        if k >= 90:
+            x, y, w, h = ws.wm.windows["desktop"].content_rect()
+            (drv.touch_drag if k > 90 else drv.touch)(x + 200, y + 60)
+        if k > 93:
+            held.append(bytes(drv.rgb888()))
+    _run(tmp_path, "lua", each, [("sky", _living())] + [("menu", False)] * 18)
+    assert len([b for b in spots if b]) > 50 and len(set(stood)) == 3, (spots, len(set(stood)))
+    assert len(set(held)) == 1, len(set(held))

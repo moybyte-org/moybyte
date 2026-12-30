@@ -604,6 +604,9 @@ int uit_pics_owed(const uit_t *e);
 // The idle step: the first owed picture found and decoded, or failed. 1 where one landed, else 0.
 // Where the page shows nothing else new, its next frame draws the picture's place alone.
 int uit_pics_step(uit_t *e);
+// `ms` more of the pictures' time, which the moves of a drawing (moy_backdrop.h) are placed by: whether
+// one shows, whose next frame draws where they went.
+int uit_pics_alive(uit_t *e, uint32_t ms);
 // Picture `pic`'s source moved (a put, a drop, a store file written): its failure goes, its gen
 // moves, and the pixels it holds show until the step has the new ones. Whether it held any.
 int uit_pics_changed(uit_t *e, const char *pic, size_t n);

@@ -23,7 +23,7 @@
 #define SEG 24        // a wave's samples per segment between two points
 
 static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-static const int8_t AT[MG_BD_KINDS] = {0, 2, 3, 4, 5, 5, -1, -1, -1};
+static const int8_t AT[MG_BD_KINDS] = {0, 2, 3, 4, 5, 5, -1, -1, -1, 14};
 
 // sin(d) for d in 0..90 degrees, x16384.
 static const int16_t SIN[91] = {
@@ -48,6 +48,7 @@ typedef struct {
     uint16_t *px;
     int stride, ox, oy, w, h, swap;
     int x0, y0, x1, y1;                   // the clip, in surface coordinates
+    int32_t mx, my;                       // a move's way so far (FX)
 } dst_t;
 
 typedef struct {
@@ -644,6 +645,44 @@ static int px_of(int v, int dim) {
 }
 
 // A text shape's line, placed (26.6) and measured in pixels: 0 where none can be drawn.
+// The offset (FX) of a move's shapes at `t` ms, to a quarter of a pixel: what goes slower than
+// that is redrawn no more often than it shows.
+__attribute__((noinline))
+static void move_at(const shape_t *s, int w, int h, uint32_t t, int32_t *mx, int32_t *my) {
+    int m[10];
+    for (int i = 0; i < 10; i++) {
+        m[i] = rd16(s->at + 2 * i);
+    }
+    const int64_t uw = (int64_t)w * FX, uh = (int64_t)h * FX;
+    const int64_t sx = m[5] * uw / 1000, sy = m[6] * uh / 1000;
+    int64_t x = m[1] * uw / 1000 + m[3] * uw * (int64_t)t / 10000000;
+    int64_t y = m[2] * uh / 1000 + m[4] * uh * (int64_t)t / 10000000;
+    if (sx > 0) {
+        x %= sx;
+        x += x < 0 ? sx : 0;
+    }
+    if (sy > 0) {
+        y %= sy;
+        y += y < 0 ? sy : 0;
+    }
+    if (sy > 0 && sx <= 0 && m[4] != 0) {
+        x = m[1] * uw / 1000 + m[3] * uw * y / (m[4] * uh);
+    } else if (sx > 0 && sy <= 0 && m[3] != 0) {
+        y = m[2] * uh / 1000 + m[4] * uh * x / (m[3] * uw);
+    }
+    if (m[7] != 0 && m[8] > 0) {
+        const uint32_t every = (uint32_t)m[8] * 100u;
+        const uint32_t q = (uint32_t)((int64_t)(t % every) * (360 * 64) / (int64_t)every)
+                           + (uint32_t)((m[9] % 1000 + 1000) % 1000) * (360u * 64u) / 1000u;
+        int32_t a, b, c;
+        sincos16((int)(q / 64u), &a, &c);
+        sincos16((int)(q / 64u) + 1, &b, &c);
+        x += m[7] * uw / 1000 * (a + (b - a) * (int32_t)(q % 64u) / 64) / 16384;
+    }
+    *mx = (int32_t)x & ~(FX / 4 - 1);
+    *my = (int32_t)y & ~(FX / 4 - 1);
+}
+
 typedef struct {
     int face, size, x, y, n;
     int box[4];
@@ -709,8 +748,12 @@ static void draw_text(const dst_t *d, const shape_t *s) {
     }
 }
 
+static int near_px(int32_t fx) {
+    return floor_fx(fx + FX / 2);
+}
+
 static void draw_shape(const dst_t *d, const shape_t *s) {
-    if (s->alpha == 0) {
+    if (s->alpha == 0 || s->kind == MG_BD_MOVE) {
         return;
     }
     if (s->kind == MG_BD_TEXT) {
@@ -744,8 +787,8 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
             yb = gy0 + gh;
             break;
         case MG_BD_RRECT: {
-            int x0 = px_of(a[0], d->w), w = px_of(a[2], d->w);
-            gy0 = px_of(a[1], d->h);
+            int x0 = px_of(a[0], d->w) + near_px(d->mx), w = px_of(a[2], d->w);
+            gy0 = px_of(a[1], d->h) + near_px(d->my);
             gh = px_of(a[3], d->h);
             g.x0 = x0 * FX;
             g.x1 = (x0 + w) * FX;
@@ -761,8 +804,8 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
             int32_t top = INT32_MAX, foot = INT32_MIN;
             g.np = s->nat / 2;
             for (int i = 0; i < g.np; i++) {
-                g.px[i] = fx_of(rd16(s->at + 4 * i), d->w);
-                g.py[i] = fx_of(rd16(s->at + 4 * i + 2), d->h);
+                g.px[i] = fx_of(rd16(s->at + 4 * i), d->w) + d->mx;
+                g.py[i] = fx_of(rd16(s->at + 4 * i + 2), d->h) + d->my;
                 top = g.py[i] < top ? g.py[i] : top;
                 foot = g.py[i] > foot ? g.py[i] : foot;
             }
@@ -773,8 +816,8 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
             break;
         }
         default: {
-            g.cx = fx_of(a[0], d->w);
-            g.cy = fx_of(a[1], d->h);
+            g.cx = fx_of(a[0], d->w) + d->mx;
+            g.cy = fx_of(a[1], d->h) + d->my;
             g.rx = s->kind == MG_BD_ELLIPSE ? fx_of(a[2], d->w) : fx_of(a[2], d->h);
             g.ry = s->kind == MG_BD_ELLIPSE ? fx_of(a[3], d->h) : fx_of(a[2], d->h);
             if (g.rx <= 0 || g.ry <= 0) {
@@ -802,9 +845,10 @@ static void draw_shape(const dst_t *d, const shape_t *s) {
 // The records' shapes counted, or -1: malformed, or more than `most`.
 static int shapes(const uint8_t *rec, size_t n, int most) {
     int count = 0;
-    for (size_t k = 0; k < n; count++) {
+    for (size_t k = 0; k < n;) {
         size_t len = bd_read(rec + k, n - k, NULL);
-        if (len == 0 || count >= most) {
+        count += rec[k] != MG_BD_MOVE;
+        if (len == 0 || count > most) {
             return -1;
         }
         k += len;
@@ -819,7 +863,7 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
         return -1;
     }
     int rows = (int)(cap / (size_t)stride);
-    dst_t d = {px, stride, ox, oy, w, h, swap, 0, 0, w, h};
+    dst_t d = {px, stride, ox, oy, w, h, swap, 0, 0, w, h, 0, 0};
     d.x0 = cx0 - ox > 0 ? cx0 - ox : 0;
     d.y0 = cy0 - oy > 0 ? cy0 - oy : 0;
     d.x1 = cx1 - ox < w ? cx1 - ox : w;
@@ -867,18 +911,32 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
 // -- a drawing --------------------------------------------------------------------
 
 #define HEAD 8
+#define QUICK 8               // pixels a second: a quarter of one each picture at 30 a second
 
 int mg_is_drawing(const uint8_t *f, size_t n) {
     return n >= HEAD && memcmp(f, "MSHP\1", 5) == 0;
 }
 
-// The pixels shape `s` can touch on a w x h surface, grown into box.
-static void grow(const shape_t *s, int w, int h, int box[4]) {
+int mg_drawing_moves(const uint8_t *f, size_t n) {
+    shape_t s;
+    for (size_t k = HEAD, len; k < n && (len = bd_read(f + k, n - k, &s)) != 0; k += len) {
+        if (s.kind == MG_BD_MOVE) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The pixels shape `s` can touch, (mx, my) (FX) from its place on a w x h surface and past its edges:
+// into `at`, 0 where there are none.
+static int span(const shape_t *s, int w, int h, int32_t mx, int32_t my, int at[4]) {
     int a[5] = {0, 0, 0, 0, 0}, x0 = 0, y0 = 0, x1 = w, y1 = h;
     for (int i = 0; i < s->nat && i < 5; i++) {
         a[i] = rd16(s->at + 2 * i);
     }
     switch (s->kind) {
+        case MG_BD_MOVE:
+            return 0;
         case MG_BD_FILL:
             break;
         case MG_BD_BAND:
@@ -894,7 +952,7 @@ static void grow(const shape_t *s, int w, int h, int box[4]) {
         case MG_BD_TEXT: {
             line_t t;
             if (!text_line(s, w, h, &t)) {
-                return;
+                return 0;
             }
             x0 = t.box[0];
             y0 = t.box[1];
@@ -925,10 +983,25 @@ static void grow(const shape_t *s, int w, int h, int box[4]) {
             break;
         }
     }
+    if (s->kind != MG_BD_WAVE && s->kind != MG_BD_TEXT) {
+        x0 += floor_fx(mx), x1 += ceil_fx(mx);
+        y0 += floor_fx(my), y1 += ceil_fx(my);
+    }
     x0 -= 2;
     y0 -= 2;
     x1 += 2;
     y1 += 2;
+    at[0] = x0, at[1] = y0, at[2] = x1, at[3] = y1;
+    return 1;
+}
+
+// ...those of them on the surface grown into box.
+static void grow(const shape_t *s, int w, int h, int32_t mx, int32_t my, int box[4]) {
+    int at[4];
+    if (!span(s, w, h, mx, my, at)) {
+        return;
+    }
+    int x0 = at[0], y0 = at[1], x1 = at[2], y1 = at[3];
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
     x1 = x1 > w ? w : x1;
@@ -943,56 +1016,254 @@ static void grow(const shape_t *s, int w, int h, int box[4]) {
     box[3] = none || y1 > box[3] ? y1 : box[3];
 }
 
-int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap,
+// A drawing's records read one by one, each shape with its move's offset at `t`.
+typedef struct {
+    const uint8_t *f;
+    size_t n, k;
+    int w, h, left;
+    int32_t mx, my;
+    int in[4];                            // the move's own clip, none where in[2] is 0
+} walk_t;
+
+static void clip_of(const shape_t *s, int w, int h, int in[4]) {
+    for (int i = 0; i < 4; i++) {
+        in[i] = px_of(rd16(s->at + 20 + 2 * i), i & 1 ? h : w);
+    }
+}
+
+// `box` cut to `in`, where that is one.
+static void cut(int box[4], const int in[4]) {
+    for (int i = 0; i < 4 && in[2] > 0; i++) {
+        box[i] = i < 2 ? (box[i] > in[i] ? box[i] : in[i]) : (box[i] < in[i] ? box[i] : in[i]);
+    }
+}
+
+static size_t next_shape(walk_t *v, uint32_t t, shape_t *s) {
+    size_t len = v->k < v->n ? bd_read(v->f + v->k, v->n - v->k, s) : 0;
+    v->k += len;
+    if (len != 0 && s->kind == MG_BD_MOVE) {
+        v->left = rd16(s->at);
+        move_at(s, v->w, v->h, t, &v->mx, &v->my);
+        clip_of(s, v->w, v->h, v->in);
+    } else if (len != 0 && v->left-- <= 0) {
+        v->left = 0;
+        v->mx = v->my = v->in[2] = 0;
+    }
+    return len;
+}
+
+// The next shape's place, its record read into *s: 1, or 0 past the last.
+static int next_place(walk_t *v, uint32_t t, shape_t *s, mg_placed_t *p) {
+    do {
+        p->k = (uint32_t)v->k;
+        if (next_shape(v, t, s) == 0) {
+            return 0;
+        }
+    } while (s->kind == MG_BD_MOVE);
+    int box[4] = {0, 0, 0, 0};
+    p->mx = v->mx;
+    p->my = v->my;
+    grow(s, v->w, v->h, v->mx, v->my, box);
+    cut(box, v->in);
+    for (int i = 0; i < 4; i++) {
+        p->box[i] = (int16_t)box[i];
+    }
+    return 1;
+}
+
+int mg_drawing_place(const uint8_t *f, size_t n, int w, int h, uint32_t t, mg_placed_t *out, int most) {
+    if (w <= 0 || h <= 0 || !mg_is_drawing(f, n) || shapes(f + HEAD, n - HEAD, MG_DRAWING_SHAPES) < 0) {
+        return -1;
+    }
+    walk_t v = {f, n, HEAD, w, h, 0, 0, 0, {0}};
+    int count = 0;
+    for (shape_t s; count < most && next_place(&v, t, &s, &out[count]);) {
+        count++;
+    }
+    return count;
+}
+
+static void ground(const dst_t *d, const uint8_t *f) {
+    const uint16_t bg = wire(d, pack(f + 5));
+    for (int y = d->y0; y < d->y1; y++) {
+        uint16_t *p = d->px + (size_t)(d->oy + y) * (size_t)d->stride + (size_t)(d->ox + d->x0);
+        for (int x = d->x0; x < d->x1; x++) {
+            *p++ = bg;
+        }
+    }
+}
+
+// Shape s, placed at p, within d's clip: whether any of it lies there.
+static int draw_placed(const dst_t *in, const shape_t *s, const mg_placed_t *p) {
+    dst_t d = *in;
+    d.mx = p->mx, d.my = p->my;
+    d.x0 = d.x0 > p->box[0] ? d.x0 : p->box[0];
+    d.y0 = d.y0 > p->box[1] ? d.y0 : p->box[1];
+    d.x1 = d.x1 < p->box[2] ? d.x1 : p->box[2];
+    d.y1 = d.y1 < p->box[3] ? d.y1 : p->box[3];
+    if (d.x0 >= d.x1 || d.y0 >= d.y1) {
+        return 0;
+    }
+    draw_shape(&d, s);
+    return 1;
+}
+
+void mg_drawing_at(uint16_t *px, int stride, int ox, int oy, int w, int h, const uint8_t *f, size_t n, int swap,
+                   const mg_placed_t *p, int from, int to, const int box[4]) {
+    dst_t d = {px, stride, ox, oy, w, h, swap, box[0] < 0 ? 0 : box[0], box[1] < 0 ? 0 : box[1],
+               box[2] > w ? w : box[2], box[3] > h ? h : box[3], 0, 0};
+    if (from == 0) {
+        ground(&d, f);
+    }
+    for (int i = from; i < to; i++) {
+        const int16_t *b = p[i].box;
+        if (b[0] < d.x1 && b[2] > d.x0 && b[1] < d.y1 && b[3] > d.y0) {
+            shape_t s;
+            bd_read(f + p[i].k, n - p[i].k, &s);
+            draw_placed(&d, &s, &p[i]);
+        }
+    }
+}
+
+// How far a move takes its shape on one axis, from out[0] to out[1]: `v` a second, `loop` after which it
+// begins anew, `by` the way the other axis takes it meanwhile.
+static void reach(int base, int v, int loop, int by, int all, int out[2]) {
+    const int far = loop > 0 ? loop : by != 0 ? by : v != 0 ? all : 0;
+    base = loop > 0 ? 0 : base;
+    out[0] = base + (far < 0 || (loop <= 0 && by == 0 && v != 0) ? -(far < 0 ? -far : far) : 0);
+    out[1] = base + (far > 0 ? far : 0);
+}
+
+// The pixels a second that move `s` goes at the most, and into `box` where a shape that is `at` without it
+// may come.
+static int goes(const shape_t *s, int w, int h, const int at[4], int box[4]) {
+    int m[10], x[2], y[2];
+    for (int i = 0; i < 10; i++) {
+        m[i] = rd16(s->at + 2 * i);
+    }
+    const int vx = m[3] * w / 10000, vy = m[4] * h / 10000;
+    const int sx = px_of(m[5], w), sy = px_of(m[6], h);
+    const int sway = m[7] == 0 ? 0 : px_of(m[7] < 0 ? -m[7] : m[7], w) + 1;
+    reach(px_of(m[1], w), vx, sx, sy > 0 && m[4] ? (int)((float)m[3] * w * sy / ((float)m[4] * h)) : 0, w, x);
+    reach(px_of(m[2], h), vy, sy, sx > 0 && m[3] ? (int)((float)m[4] * h * sx / ((float)m[3] * w)) : 0, h, y);
+    box[0] = at[0] + x[0] - 2 * sway - 4;
+    box[1] = at[1] + y[0] - 4;
+    box[2] = at[2] + x[1] + 2 * sway + 4;
+    box[3] = at[3] + y[1] + 4;
+    return (vx < 0 ? -vx : vx) + (vy < 0 ? -vy : vy) + (m[8] > 0 ? sway * 63 / m[8] : 0);
+}
+
+int mg_drawing_quick(const uint8_t *f, size_t n, int w, int h, int np, int box[4]) {
+    walk_t v = {f, n, HEAD, w, h, 0, 0, 0, {0}};
+    shape_t s, m;
+    int first = np, i = 0, left = 0;
+    box[0] = w, box[1] = h, box[2] = box[3] = 0;
+    memset(&m, 0, sizeof(m));
+    for (size_t len; i < np && (len = bd_read(f + v.k, n - v.k, &s)) != 0; v.k += len) {
+        if (s.kind == MG_BD_MOVE) {
+            m = s;
+            left = rd16(s.at);
+            continue;
+        }
+        int at[4], b[4], in[4];
+        if (left > 0 && span(&s, w, h, 0, 0, at) && (goes(&m, w, h, at, b) > QUICK || first < np)) {
+            first = i < first ? i : first;
+            clip_of(&m, w, h, in);
+            cut(b, in);
+            for (int k = 0; k < 2; k++) {
+                box[k] = b[k] < box[k] ? b[k] : box[k];
+                box[k + 2] = b[k + 2] > box[k + 2] ? b[k + 2] : box[k + 2];
+            }
+        }
+        left -= left > 0;
+        i++;
+    }
+    box[0] = box[0] < 0 ? 0 : box[0];
+    box[1] = box[1] < 0 ? 0 : box[1];
+    box[2] = box[2] > w ? w : box[2];
+    box[3] = box[3] > h ? h : box[3];
+    return first;
+}
+
+int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap, uint32_t t,
                int cx0, int cy0, int cx1, int cy1) {
     if (px == NULL || w <= 0 || h <= 0 || !mg_is_drawing(f, n)
         || shapes(f + HEAD, n - HEAD, MG_DRAWING_SHAPES) < 0) {
         return -1;
     }
-    cx0 = cx0 < 0 ? 0 : cx0;
-    cy0 = cy0 < 0 ? 0 : cy0;
-    cx1 = cx1 > w ? w : cx1;
-    cy1 = cy1 > h ? h : cy1;
-    dst_t d = {px, w, 0, 0, w, h, swap, cx0, cy0, cx1, cy1};
-    uint16_t bg = wire(&d, pack(f + 5));
-    for (int y = cy0; y < cy1; y++) {
-        for (int x = cx0; x < cx1; x++) {
-            px[(size_t)y * (size_t)w + (size_t)x] = bg;
-        }
-    }
+    dst_t d = {px, w, 0, 0, w, h, swap, cx0 < 0 ? 0 : cx0, cy0 < 0 ? 0 : cy0,
+               cx1 > w ? w : cx1, cy1 > h ? h : cy1, 0, 0};
+    ground(&d, f);
     int count = 0;
-    for (size_t k = HEAD; k < n;) {
-        shape_t s;
-        int box[4] = {0, 0, 0, 0};
-        k += bd_read(f + k, n - k, &s);
-        grow(&s, w, h, box);
-        if (box[0] < cx1 && box[2] > cx0 && box[1] < cy1 && box[3] > cy0) {
-            draw_shape(&d, &s);
-            count++;
-        }
+    walk_t v = {f, n, HEAD, w, h, 0, 0, 0, {0}};
+    mg_placed_t p;
+    for (shape_t s; next_place(&v, t, &s, &p);) {
+        count += draw_placed(&d, &s, &p);
     }
     return count;
 }
 
 int mg_drawing_moved(const uint8_t *a, size_t an, const uint8_t *b, size_t bn,
-                     int w, int h, int box[4]) {
+                     int w, int h, uint32_t t, int box[4]) {
     box[0] = box[1] = box[2] = box[3] = 0;
     if (!mg_is_drawing(a, an) || !mg_is_drawing(b, bn) || memcmp(a, b, HEAD) != 0) {
         return 0;
     }
-    size_t i = HEAD, j = HEAD;
-    while (i < an && j < bn) {
-        shape_t s, t;
-        size_t li = bd_read(a + i, an - i, &s), lj = bd_read(b + j, bn - j, &t);
+    walk_t v = {a, an, HEAD, w, h, 0, 0, 0, {0}}, u = {b, bn, HEAD, w, h, 0, 0, 0, {0}};
+    while (v.k < an && u.k < bn) {
+        shape_t s, o;
+        const size_t i = v.k, j = u.k, li = next_shape(&v, t, &s), lj = next_shape(&u, t, &o);
         if (!li || !lj) {
             return 0;
         }
-        if (li != lj || memcmp(a + i, b + j, li) != 0) {
-            grow(&s, w, h, box);
-            grow(&t, w, h, box);
+        if (li != lj || v.mx != u.mx || v.my != u.my || memcmp(a + i, b + j, li) != 0) {
+            grow(&s, w, h, v.mx, v.my, box);
+            grow(&o, w, h, u.mx, u.my, box);
         }
-        i += li;
-        j += lj;
     }
-    return i == an && j == bn;
+    return v.k == an && u.k == bn;
+}
+
+static int area(const int b[4]) {
+    return (b[2] - b[0]) * (b[3] - b[1]);
+}
+
+// Box `b` into the list: joined with one where the two are no more to draw as one, or, the list full,
+// with the one that grows least.
+static int box_in(int (*boxes)[4], int count, int most, const int b[4]) {
+    if (b[0] >= b[2] || b[1] >= b[3]) {
+        return count;
+    }
+    int best = -1, grown = 0;
+    for (int i = 0; i < count; i++) {
+        const int *q = boxes[i];
+        const int j[4] = {q[0] < b[0] ? q[0] : b[0], q[1] < b[1] ? q[1] : b[1],
+                          q[2] > b[2] ? q[2] : b[2], q[3] > b[3] ? q[3] : b[3]};
+        const int more = area(j) - area(q) - area(b);
+        if (best < 0 || more < grown) {
+            best = i;
+            grown = more;
+        }
+    }
+    if (best < 0 || (grown > 0 && count < most)) {
+        memcpy(boxes[count], b, sizeof(boxes[0]));
+        return count + 1;
+    }
+    int *q = boxes[best];
+    q[0] = q[0] < b[0] ? q[0] : b[0];
+    q[1] = q[1] < b[1] ? q[1] : b[1];
+    q[2] = q[2] > b[2] ? q[2] : b[2];
+    q[3] = q[3] > b[3] ? q[3] : b[3];
+    return count;
+}
+
+int mg_drawing_drift(const mg_placed_t *a, const mg_placed_t *b, int np, int (*boxes)[4], int most) {
+    int count = 0;
+    for (; np > 0 && most > 0; np--, a++, b++) {
+        if (a->mx != b->mx || a->my != b->my) {
+            count = box_in(boxes, count, most, (const int[4]){a->box[0], a->box[1], a->box[2], a->box[3]});
+            count = box_in(boxes, count, most, (const int[4]){b->box[0], b->box[1], b->box[2], b->box[3]});
+        }
+    }
+    return count;
 }

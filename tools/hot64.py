@@ -65,6 +65,8 @@ _BAKE = ("the theme backdrop's bake: drawn once into the wallpaper's kept "
 _SHAPE = ("a shape's or a line of words' place on the surface, thousandths to pixels, "
           "a few a shape and never a pixel, in a theme's bake or an app's drawing, which is "
           "kept as a picture until its records change")
+_MOVE = ("a drawing's move, its way at a time in 64 bits so that weeks of "
+         "milliseconds overflow nothing: once a move and frame, never a pixel")
 _SETUP = ("the clip's set-up, once a call and never a pixel: the origin moved "
           "by the clip in 64 bits so that no scale overflows")
 _GLYPH = ("a story slide's outline text: a glyph's points scaled to the em and "
@@ -85,6 +87,8 @@ ALLOW = {
     ("riscv", "moy_gfx/moy_backdrop.c", "bd_read", "__divdi3"): _BAKE,
     ("riscv", "moy_gfx/moy_backdrop.c", "draw_wave", "__divdi3"): _BAKE,
     ("riscv", "moy_gfx/moy_backdrop.c", "draw_shape", "__divdi3"): _SHAPE,
+    ("riscv", "moy_gfx/moy_backdrop.c", "move_at", "__divdi3"): _MOVE,
+    ("riscv", "moy_gfx/moy_backdrop.c", "move_at", "__moddi3"): _MOVE,
     ("riscv", "moy_gfx/moy_backdrop.c", "row_paint", "__divdi3"): _BAKE,
     ("riscv", "moy_gfx/moy_backdrop.c", "text_line", "__divdi3"): _SHAPE,
     ("riscv", "moy_gfx/moy_gfx_kernels.c", "mg_blit_indices_scale", "__divdi3"): _SETUP,
@@ -98,6 +102,8 @@ ALLOW = {
     ("xtensa", "moy_gfx/moy_backdrop.c", "bd_read", "__divdi3"): _BAKE,
     ("xtensa", "moy_gfx/moy_backdrop.c", "draw_wave", "__divdi3"): _BAKE,
     ("xtensa", "moy_gfx/moy_backdrop.c", "draw_shape", "__divdi3"): _SHAPE,
+    ("xtensa", "moy_gfx/moy_backdrop.c", "move_at", "__divdi3"): _MOVE,
+    ("xtensa", "moy_gfx/moy_backdrop.c", "move_at", "__moddi3"): _MOVE,
     ("xtensa", "moy_gfx/moy_backdrop.c", "row_paint", "__divdi3"): _BAKE,
     ("xtensa", "moy_gfx/moy_backdrop.c", "text_line", "__divdi3"): _SHAPE,
     ("xtensa", "moy_gfx/moy_gfx_kernels.c", "mg_blit_indices_scale", "__divdi3"): _SETUP,

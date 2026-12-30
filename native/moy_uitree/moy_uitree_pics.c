@@ -52,6 +52,15 @@ typedef struct {
     uint16_t *px;
     uint8_t *file;              // F_SHAPES: the drawing the pixels are of, `nfile` bytes
     uint32_t nfile;
+    uint8_t moves;              // ...and holds moves: its pixels stand at `ms` of the pictures' time
+    uint32_t ms;
+    uint8_t *cells;             // a move's: which CELLs of it show on the canvas as they are (CELL_*)
+    mg_placed_t *placed;        // ...and where its shapes stand at `ms`, `nplaced` of them (0: not known)
+    int16_t nplaced;
+    int16_t under;              // its first shape that moves quickly: those before it, as a picture
+    int16_t ur[4];              // of the place where such shapes come (x0, y0, x1, y1)
+    uint16_t *upx;
+    uint8_t late;               // ...which they have left
     uint8_t moved;              // its source moved, its pixels shown until they follow
     uint8_t nat;                // the places it shows at (255 at most, 0 none known), what they
     uint8_t fresh;              // span (x0, y0, x1, y1), and whether this frame drew them
@@ -61,6 +70,10 @@ typedef struct {
     uint32_t bytes;
     uint32_t tick;              // the last draw (the least recent let go first)
 } ent_t;
+
+#define CELL 16
+#define LOOSE 24
+enum { CELL_UNKNOWN = 0, CELL_BARE, CELL_COVERED };
 
 typedef struct {
     const uint8_t *p;
@@ -93,6 +106,9 @@ typedef struct uit_pics {
     uit_besides_t *besides;
     int32_t stats[4];
     job_t job;
+    uint32_t ms;                // the time the moves of the drawings that show are at
+    int16_t loose[LOOSE][4];    // where a picture moved that shows on the canvas as it is: the place
+    int nloose;                 // on the canvas, copied there without the page's walk
 } pics_t;
 
 #define PICS_BESIDE (128u * 1024u)      // what a decode holds beside its picture
@@ -173,6 +189,14 @@ static void let_go(pics_t *P, ent_t *E)
         UIT_FREE(E->px);
     if (E->file)
         UIT_FREE(E->file);
+    if (E->cells)
+        UIT_FREE(E->cells);
+    if (E->placed)
+        UIT_FREE(E->placed);
+    if (E->upx)
+        UIT_FREE(E->upx);
+    E->upx = NULL;
+    E->cells = NULL, E->placed = NULL, E->nplaced = 0, E->moves = 0, E->late = 0;
     E->file = NULL, E->nfile = 0, E->moved = 0;
     P->used -= E->bytes;
     E->px = NULL, E->bytes = 0, E->form = F_NONE;
@@ -376,6 +400,60 @@ static void place(ent_t *E, const int32_t *r)
     E->whole = r[2] == E->w && r[3] == E->h;
 }
 
+// Whether `box` of E shows on the canvas as E has it, nothing over it: each cell it meets that no
+// one looked at since the page was walked there is looked at, where the canvas `on` holds E as it is.
+static int bare(uit_t *e, ent_t *E, const int box[4], int on)
+{
+    if (!E->cells || !E->whole || E->nat != 1)
+        return 0;
+    const moy_canvas_row_t *row = on ? (const moy_canvas_row_t *)e->sink->dst : NULL;
+    on = on && row->px;
+    const int cols = (E->pw + CELL - 1) / CELL, dw = on ? (int)row->st[MOY_ST_W] : 0;
+    const int ox = on ? E->from[0] - (int)row->st[MOY_ST_CAM_X] : 0;
+    const int oy = on ? E->from[1] - (int)row->st[MOY_ST_CAM_Y] : 0, dh = dw > 0 ? (int)(row->cap / (uint32_t)dw) : 0;
+    for (int cy = box[1] / CELL; cy * CELL < box[3]; cy++)
+        for (int cx = box[0] / CELL; cx * CELL < box[2]; cx++) {
+            uint8_t *c = &E->cells[cy * cols + cx];
+            if (*c == CELL_UNKNOWN && on) {
+                int x0 = cx * CELL, y0 = cy * CELL, x1 = x0 + CELL, y1 = y0 + CELL;
+                x1 = x1 < E->pw ? x1 : E->pw, y1 = y1 < E->ph ? y1 : E->ph;
+                *c = CELL_BARE;
+                if (ox + x0 < 0 || ox + x1 > dw || oy + y0 < 0 || oy + y1 > dh)
+                    *c = CELL_COVERED;
+                for (int y = y0; y < y1 && *c == CELL_BARE; y++)
+                    if (memcmp(row->px + (size_t)(oy + y) * (size_t)dw + (size_t)(ox + x0),
+                               E->px + (size_t)y * (size_t)E->pw + (size_t)x0, (size_t)(x1 - x0) * 2u))
+                        *c = CELL_COVERED;
+            }
+            if (*c != CELL_BARE)
+                return 0;
+        }
+    return 1;
+}
+
+// Room for E's cells, all unknown: a drawing that holds moves has them.
+static void cells_new(ent_t *E)
+{
+    size_t n = (size_t)((E->pw + CELL - 1) / CELL) * (size_t)((E->ph + CELL - 1) / CELL);
+    if (E->moves && !E->cells)
+        E->cells = UIT_MALLOC(n);
+    if (E->cells)
+        memset(E->cells, CELL_UNKNOWN, n);
+}
+
+// The page was drawn within `clip` of the canvas (x0, y0, x1, y1): what shows there is looked at again.
+static void cells_drop(const uit_t *e, ent_t *E, const int32_t clip[4])
+{
+    const int32_t *st = ((const moy_canvas_row_t *)e->sink->dst)->st;
+    const int cols = (E->pw + CELL - 1) / CELL, rows = (E->ph + CELL - 1) / CELL;
+    const int ox = E->from[0] - (int)st[MOY_ST_CAM_X], oy = E->from[1] - (int)st[MOY_ST_CAM_Y];
+    for (int cy = 0; cy < rows; cy++)
+        for (int cx = 0; cx < cols; cx++)
+            if (ox + cx * CELL < clip[2] && ox + (cx + 1) * CELL > clip[0]
+                && oy + cy * CELL < clip[3] && oy + (cy + 1) * CELL > clip[1])
+                E->cells[cy * cols + cx] = CELL_UNKNOWN;
+}
+
 // E's pixels moved, inside `box` of it (x0, y0, x1, y1, NULL all of it): the page's next frame
 // draws where they lie, and the page whole where that isn't known.
 static void moved_at(uit_t *e, const ent_t *E, const int *box)
@@ -392,6 +470,11 @@ static void moved_at(uit_t *e, const ent_t *E, const int *box)
         b[2] = (int16_t)(x1 < b[2] ? x1 : b[2]), b[3] = (int16_t)(y1 < b[3] ? y1 : b[3]);
         if (b[0] >= b[2] || b[1] >= b[3])
             return;                         // what moved lies out of the page's view
+        pics_t *P = e->pics;
+        if (P->nloose < LOOSE && bare(e, (ent_t *)E, box, 0)) {
+            memcpy(P->loose[P->nloose++], b, sizeof b);
+            return;
+        }
     }
     int16_t *s = e->spot;
     if (!e->spotted)
@@ -601,9 +684,59 @@ static int decode_idx(ent_t *E, const uint8_t *src, int sw, int sh)
     return D_OK;
 }
 
+static void under_at(ent_t *E, const mg_placed_t *p, const int box[4])
+{
+    const int16_t *r = E->ur;
+    const int b[4] = {box[0] > r[0] ? box[0] : r[0], box[1] > r[1] ? box[1] : r[1],
+                      box[2] < r[2] ? box[2] : r[2], box[3] < r[3] ? box[3] : r[3]};
+    if (b[0] < b[2] && b[1] < b[3])
+        mg_drawing_at(E->upx, r[2] - r[0], -r[0], -r[1], E->pw, E->ph, E->file, E->nfile, moy_gfx_order(1) != 1,
+                      p, 0, E->under, b);
+}
+
+// What lies under the shapes that move quickly, as a picture of its own that follows what drifts in it:
+// made where there is none and there is room for it.
+static void under(ent_t *E, const mg_placed_t *was, const mg_placed_t *now)
+{
+    if (E->upx) {
+        int box[LOOSE][4], n = mg_drawing_drift(was, now, E->under, box, LOOSE);
+        for (int k = 0; k < n; k++)
+            under_at(E, now, box[k]);
+        return;
+    }
+    if (E->under < 0)
+        return;
+    int r[4];
+    E->under = (int16_t)mg_drawing_quick(E->file, E->nfile, E->pw, E->ph, E->nplaced, r);
+    if (E->under < E->nplaced && r[0] < r[2] && r[1] < r[3])
+        E->upx = UIT_MALLOC((size_t)(r[2] - r[0]) * (size_t)(r[3] - r[1]) * 2u);
+    if (!E->upx) {
+        E->under = -1;
+        return;
+    }
+    for (int i = 0; i < 4; i++)
+        E->ur[i] = (int16_t)r[i];
+    under_at(E, now, r);
+}
+
+// E's pixels within `box` as its shapes stand at `p`.
+static void paint(ent_t *E, const mg_placed_t *p, const int box[4])
+{
+    const int16_t *r = E->ur;
+    int from = 0;
+    if (E->upx && box[0] >= r[0] && box[1] >= r[1] && box[2] <= r[2] && box[3] <= r[3]) {
+        const int uw = r[2] - r[0];
+        for (int y = box[1]; y < box[3]; y++)
+            memcpy(E->px + (size_t)y * (size_t)E->pw + (size_t)box[0],
+                   E->upx + (size_t)(y - r[1]) * (size_t)uw + (size_t)(box[0] - r[0]), (size_t)(box[2] - box[0]) * 2u);
+        from = E->under;
+    }
+    mg_drawing_at(E->px, E->pw, 0, 0, E->pw, E->ph, E->file, E->nfile, moy_gfx_order(1) != 1, p, from, E->nplaced, box);
+}
+
 // A drawing (moy_backdrop.h). Into pixels E already holds of one (`moved`): where the two files
 // differ, and nothing else. `box`: what of it was drawn.
-static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, int box[4], char *why, size_t wn)
+static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, uint32_t ms, int box[4], char *why, size_t wn)
 {
     int w = E->w, h = E->h, swap = moy_gfx_order(1) != 1;
     uint32_t nb = (uint32_t)w * (uint32_t)h * 2u;
@@ -612,7 +745,9 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, int box[4], cha
         return D_ROOM;
     memcpy(file, raw, n);
     uint16_t *px = E->px;
-    if (!px || !mg_drawing_moved(E->file, E->nfile, raw, n, w, h, box))
+    if (!px)
+        E->ms = ms;
+    if (!px || !mg_drawing_moved(E->file, E->nfile, raw, n, w, h, E->ms, box))
         box[0] = box[1] = 0, box[2] = w, box[3] = h;
     if (!px)
         px = UIT_MALLOC(nb);
@@ -620,7 +755,10 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, int box[4], cha
         UIT_FREE(file);
         return D_ROOM;
     }
-    if (mg_drawing(px, w, h, raw, n, swap, box[0], box[1], box[2], box[3]) < 0) {
+    // what lies under its quick shapes stands where the file is the same up to them
+    int same = E->upx && E->nplaced > E->under && n > E->placed[E->under].k && !memcmp(E->file, raw, E->placed[E->under].k);
+    int np = same ? mg_drawing_place(raw, n, w, h, E->ms, E->placed, MG_DRAWING_SHAPES) : 0;
+    if (np < 0 || (!same && mg_drawing(px, w, h, raw, n, swap, E->ms, box[0], box[1], box[2], box[3]) < 0)) {
         snprintf(why, wn, "not a drawing of 1 to %d shapes", MG_DRAWING_SHAPES);
         UIT_FREE(file);
         if (px != E->px)
@@ -631,6 +769,15 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, int box[4], cha
         UIT_FREE(E->file);
     E->form = F_SHAPES, E->pw = (int16_t)w, E->ph = (int16_t)h, E->px = px, E->file = file;
     E->nfile = (uint32_t)n, E->moved = 0;
+    E->moves = (uint8_t)mg_drawing_moves(raw, n), E->nplaced = (int16_t)np;
+    if (same) {
+        paint(E, E->placed, box);
+    } else if (E->upx || box[2] - box[0] == w) {
+        UIT_FREE(E->upx);
+        E->upx = NULL, E->under = 0;
+    }
+    if (E->moves && !E->cells)
+        cells_new(E);
     E->bytes = nb + (uint32_t)n;
     return D_OK;
 }
@@ -643,7 +790,7 @@ static int decode(pics_t *P, ent_t *E, int pi, const uit_pic_src_t *s, char *why
     case UIT_PIC_BYTES: {
         const uint8_t *raw = (const uint8_t *)s->p;
         if (raw && mg_is_drawing(raw, s->n))
-            return decode_shapes(E, raw, s->n, (int[4]){0}, why, wn);
+            return decode_shapes(E, raw, s->n, P->ms, (int[4]){0}, why, wn);
         if (raw && s->n >= 8 && !memcmp(raw, "\x89PNG\r\n\x1a\n", 8))
             return decode_png(E, raw, s->n, why, wn);
         if (raw && uit_jpeg_is(raw, s->n)) {
@@ -810,7 +957,7 @@ int uit_pics_step(uit_t *e)
     if (was && E->form == F_SHAPES && s.form == UIT_PIC_BYTES && s.p && mg_is_drawing((const uint8_t *)s.p, s.n)) {
         uint32_t had = E->bytes;            // a drawing held: its own pixels follow it
         int box[4];
-        int did = decode_shapes(E, (const uint8_t *)s.p, s.n, box, why, sizeof why);
+        int did = decode_shapes(E, (const uint8_t *)s.p, s.n, P->ms, box, why, sizeof why);
         if (did == D_FAIL) {
             let_go(P, E);
             p->fail_gen = p->gen;
@@ -861,6 +1008,8 @@ done:
         UIT_FREE(got.px);
         if (got.file)
             UIT_FREE(got.file);
+        if (got.cells)
+            UIT_FREE(got.cells);
         refuse(e, E, "the pictures in view fill the budget");
         if (was)
             uit_pics_moved(e);              // what it showed went
@@ -869,6 +1018,7 @@ done:
     E = ent_find(P, pi, w, h);
     E->form = got.form, E->pw = got.pw, E->ph = got.ph, E->px = got.px, E->bytes = got.bytes;
     E->file = got.file, E->nfile = got.nfile;
+    E->moves = got.moves, E->ms = got.ms, E->cells = got.cells;
     E->tried = 0;
     E->tick = ++P->tick;
     P->used += got.bytes;
@@ -888,6 +1038,116 @@ int uit_pics_owed(const uit_t *e)
         if (P->ents[i].owed && !P->ents[i].refused)
             return 1;
     return 0;
+}
+
+// -- the moves --------------------------------------------------------------------------
+
+static int living(const ent_t *E)
+{
+    return E->moves && E->nat && E->form == F_SHAPES;
+}
+
+// E's shapes placed as its pixels have them, and at the pictures' time: where the two differ, into
+// `box`, how many places. No memory for them: it stands.
+static int went(const pics_t *P, ent_t *E, int box[LOOSE][4])
+{
+    if (!E->placed && !(E->placed = UIT_MALLOC(2 * MG_DRAWING_SHAPES * sizeof *E->placed)))
+        return 0;
+    mg_placed_t *was = E->placed, *now = was + MG_DRAWING_SHAPES;
+    if (!E->nplaced)
+        E->nplaced = (int16_t)mg_drawing_place(E->file, E->nfile, E->pw, E->ph, E->ms, was, MG_DRAWING_SHAPES);
+    mg_drawing_place(E->file, E->nfile, E->pw, E->ph, P->ms, now, MG_DRAWING_SHAPES);
+    return mg_drawing_drift(was, now, E->nplaced, box, LOOSE);
+}
+
+int uit_pics_alive(uit_t *e, uint32_t ms)
+{
+    pics_t *P = e->pics;
+    int box[LOOSE][4], any = 0;
+    if (P)
+        P->ms += ms;
+    for (int i = 0; P && i < P->nents; i++)
+        if (living(&P->ents[i]) && went(P, &P->ents[i], box))
+            P->ents[i].late = 1, any = 1;
+    return any;
+}
+
+int uit_pics_late(const uit_t *e)
+{
+    const pics_t *P = e->pics;
+    for (int i = 0; P && i < P->nents; i++)
+        if (living(&P->ents[i]) && P->ents[i].late)
+            return 1;
+    return P && P->nloose;
+}
+
+static void lay_loose(uit_t *e, int32_t u[4])
+{
+    pics_t *P = e->pics;
+    for (int k = 0; k < P->nloose; k++) {
+        const int16_t *b = P->loose[k];
+        for (int i = 0; i < P->nents; i++) {
+            const ent_t *E = &P->ents[i];
+            if (!E->cells || E->nat != 1 || !E->whole || b[0] < E->at[0] || b[1] < E->at[1] || b[2] > E->at[2] || b[3] > E->at[3])
+                continue;
+            const moy_canvas_row_t *row = (const moy_canvas_row_t *)e->sink->dst;
+            const int32_t *st = row->st;
+            int x0 = b[0] - (int)st[MOY_ST_CAM_X], y0 = b[1] - (int)st[MOY_ST_CAM_Y];
+            const uint16_t *from = E->px + (size_t)(b[1] - E->from[1]) * (size_t)E->pw
+                                   + (size_t)(b[0] - E->from[0]);
+            uint16_t *to = row->px + (size_t)y0 * (size_t)st[MOY_ST_W] + (size_t)x0;
+            for (int y = 0; y < b[3] - b[1]; y++, from += E->pw, to += st[MOY_ST_W])
+                memcpy(to, from, (size_t)(b[2] - b[0]) * 2u);
+            break;
+        }
+        const int none = u[0] >= u[2];
+        for (int i = 0; i < 4; i++)
+            u[i] = none || (i < 2 ? b[i] < u[i] : b[i] > u[i]) ? b[i] : u[i];
+    }
+    P->nloose = 0;
+}
+
+int uit_pics_drift(uit_t *e, int as_was, int32_t u[4])
+{
+    pics_t *P = e->pics;
+    u[0] = u[1] = u[2] = u[3] = 0;
+    if (!P || !e->sink)
+        return 0;
+    if (as_was && P->nloose)
+        lay_loose(e, u);
+    for (int i = 0; i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        if (!living(E) || !E->late)
+            continue;
+        E->late = 0;
+        int box[LOOSE][4], n = went(P, E, box);
+        if (!n)
+            continue;
+        mg_placed_t *was = E->placed, *now = was + MG_DRAWING_SHAPES;
+        under(E, was, now);
+        for (int k = 0; k < n; k++)             // (each looked at before a box beside it is drawn)
+            if (as_was && !e->spotted)
+                bare(e, E, box[k], 1);
+        for (int k = 0; k < n; k++)
+            paint(E, now, box[k]);
+        memcpy(was, now, (size_t)E->nplaced * sizeof *was);
+        E->ms = P->ms;
+        for (int k = 0; k < n; k++) {
+            if (as_was && P->nloose == LOOSE)
+                lay_loose(e, u);
+            moved_at(e, E, box[k]);
+        }
+    }
+    if (as_was && P->nloose)
+        lay_loose(e, u);
+    for (int k = 0; k < P->nloose; k++) {       // the page is walked: they are places of it
+        const int16_t *b = P->loose[k];
+        for (int i = 0; i < 4; i++)
+            e->spot[i] = !e->spotted || (i < 2 ? b[i] < e->spot[i] : b[i] > e->spot[i]) ? b[i] : e->spot[i];
+        e->spotted = 1;
+    }
+    P->nloose = 0;
+    return u[0] < u[2];
 }
 
 // -- the front's calls ------------------------------------------------------------------
@@ -931,6 +1191,9 @@ void uit_pics_frame(uit_t *e)
 void uit_pics_framed(uit_t *e, int whole, const moy_ui_box_t *in)
 {
     pics_t *P = e->pic_fn == pics_fn ? e->pics : NULL;
+    for (int i = 0; P && e->sink && i < P->nents; i++)
+        if (P->ents[i].cells)
+            cells_drop(e, &P->ents[i], &((const moy_canvas_row_t *)e->sink->dst)->st[MOY_ST_CX0]);
     for (int i = 0; P && whole && i < P->nents; i++) {
         ent_t *E = &P->ents[i];
         int16_t *at = E->at;

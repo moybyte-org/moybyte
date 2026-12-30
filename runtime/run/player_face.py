@@ -362,6 +362,7 @@ class AppFace:
         slide, ch = self.pl.ws.screens.slide, self.change
         if ch[8] and ch[6] == _WHOLE:
             slide.spot(self.pl, self.pan[4], ch)
+            self.pl.ws.still_quiet()
         else:
             slide.drew(self.pl.ws.pointer.down)
 

@@ -713,7 +713,7 @@ static const moy_ui_keep_t *holder_now(const moy_ui_ctx_t *c) {
 }
 
 int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]) {
-    if (c->host.stand == 2) {
+    if (c->host.stand == 2 && c->host.spot[2] <= 0) {
         memset(out, 0, 6 * sizeof *out);        // nothing, anywhere on its canvas
         out[6] = out[7] = INT16_MAX;
         return 1;
