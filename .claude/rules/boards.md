@@ -570,10 +570,11 @@ stages 1–6 all absent. Its README is the authority; what bites:
   loops forever on this chip). Holding BOOT while plugging in is the recovery. It has no dev
   channel, so `tools/board.py` knows it by its USB serial in this machine's
   learned map (`tools/board.py ports --remember <serial>=xiao_zero`).
-- **The Zeros run apps' services** (#256, `device/zero_svc.py`): both
-  take moycore's services part beside moy_lua and moy_app (the C3: owner,
-  2026-12-07, #320; the XIAO: owner, 2026-12-29; `part = "services"` on the
-  take, held by `tests/test_moycore_services.py`), and an installed app's Lua service starts with the board, holds its
+- **The Zeros run apps' services** (#256, `device/zero_svc.py`): the XIAO
+  takes moycore and moy_lua whole (owner, 2026-11-26), the C3 moycore's
+  services part beside moy_lua and moy_app (owner, 2026-12-07, #320:
+  `part = "services"` on its take, held by `tests/test_moycore_services.py`),
+  and an installed app's Lua service starts with the board, holds its
   devices and is the service the page's window reaches over the live
   socket's channel 'm'. Their RAM is board.toml's `[services] ram_kib`
   (moycore_svc.h's THE BUDGET), and on the C3 a start (and the SSH server)

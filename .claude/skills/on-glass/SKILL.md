@@ -92,7 +92,6 @@ tools/board.py p4 sh "cd /proc" "ls" "pkg update"   # lines in the C shell's ser
 tools/board.py tdeck tail 3 --send heapcaps --grep HEAPCAPS  # every heap's total/free/largest/low-water, one line
 tools/board.py tdeck tail 3 --send room --grep ROOM      # each heap's free, largest and room (PSRAM's: the whole pages its free blocks hold)
 tools/board.py tdeck tail 4 --send "heapwalk gaps"        # PSRAM's free blocks that can hold a page and the used blocks parting them (THE GAPS)
-tools/board.py tdeck tail 6 --send "heapwalk all"         # every block of PSRAM by address, free ones too, with the site that booked it
 tools/board.py tdeck soak --rounds 12                     # the soak (tests/glass/test_soak.py, #389): booted, then rounds of every runtime, the Editor, a beam and Wi-Fi, a row a round
 tools/board.py tdeck tap 160 120              # swipe X0 Y0 X1 Y1 [FRAMES] / open settings
 tools/board.py p4 touches 30                  # each contact's sizes while a person presses (palm bounds)
@@ -126,9 +125,8 @@ store and `remove` undoes it (`pkg.removed`: the record, the folder, the files
 the cart wrote, its consent), `shot`/`pmem`/`state`/`mem` change nothing, and `desk` returns a board
 to where it boots (no cart, launcher on top, the desk
 open on a windowed tier). **A tool takes off only what a push made**: a folder a push makes holds the
-mark `.on_glass` where a suite made it and `.pushed` where a script of yours did;
-a suite takes off only the first, a script or `remove --pushed` the marked
-folders it names, and no other; "it was not there when I started" proves nothing,
+mark `.on_glass`, and a session, a perf run or `remove --pushed` removes a
+marked folder and no other; "it was not there when I started" proves nothing,
 since a card that misses one start leaves the console on its internal store
 (push_cart.py, WHAT A TOOL MAY TAKE OFF A STORE). A script that makes a cart on
 the console marks it itself (`on_glass.mark_pushed`), and restarts a board
