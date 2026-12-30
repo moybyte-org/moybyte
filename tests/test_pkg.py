@@ -955,3 +955,42 @@ def test_a_source_cart_with_its_compiled_copy_lands_in_the_code_area(tmp_path, m
     inst.locked = lambda: False
     assert done(p.install(["cp", "old"], yes=True)) == 0, err
     assert code.calls == [("install", "cp")]
+
+
+def _choices(*names):
+    """What the settings keep of the services `names`, each in every row, by
+    the names their owners give them."""
+    import zero_svc
+    from runtime import crash_guard, scheduler
+    rows = {key: {n: False for n in names}
+            for key in (scheduler.RUN_KEY, scheduler.RESTART_KEY, zero_svc.NEED_KEY)}
+    guard = [crash_guard.Autorun._name("service", n) for n in names]
+    rows.update({crash_guard.Autorun.KEY: {g: 1 for g in guard}, crash_guard.Autorun.OFF: guard})
+    return rows
+
+
+def test_an_app_removed_takes_its_services_settings_and_an_update_keeps_them(tmp_path):
+    from ws_helpers import build_ws
+    from runtime import scheduler
+    ws = build_ws(tmp_path)
+    scheduler.boot(ws)
+    repo = Repo(BASE)
+    repo.add("dm", runtime="lua", modules=())
+    ci.save_sources(ws.carts_root, [repo.url("index.json")])
+    ws.cart_net = MemNet(repo.routes())
+    assert _role(ws, "pkg", "install", "-y", "dm")[0] == 0
+    both, other = _choices("dm", "other"), _choices("other")
+    for key in both:
+        ws.system.set(key, both[key])
+    repo.add("dm", version=2, runtime="lua", modules=())
+    ws.cart_net = MemNet(repo.routes())
+    assert _role(ws, "pkg", "update")[0] == 0
+    code, out, err = _role(ws, "pkg", "upgrade", "-y")
+    assert code == 0 and "dm 2 installed" in out, (out, err)
+    assert {k: ws.system.get(k) for k in both} == both, "an update keeps what was chosen"
+    assert _role(ws, "pkg", "remove", "dm") == (0, "dm removed\n", "")
+    assert {k: ws.system.get(k) for k in both} == other
+    ws.system.set("service_run", {"dm": False})
+    assert _role(ws, "pkg", "install", "-y", "dm")[0] == 0
+    assert _role(ws, "pkg", "remove", "dm")[0] == 0
+    assert ws.system.get("service_run") is None

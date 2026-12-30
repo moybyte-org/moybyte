@@ -1347,8 +1347,9 @@ def discard_steps(path, gone):
     yield from rmtree_steps(gone)
 
 
-def remove_steps(root, folder, keep=None):
-    """`folder` taken off the shelf, a store op a resume (`stepped` runs one
+def remove_steps(root, folder, keep=None, taken=False):
+    """`folder` taken off the shelf (`taken`: a page's delete took it, and the
+    rest is left to do), a store op a resume (`stepped` runs one
     a frame): the record without it made (native/moy_store/moy_shelf.h), the
     folder renamed out of the carts folder (so a crash mid-delete never leaves
     half a cart listed; `recover` deletes what one left), the record written,
@@ -1363,12 +1364,13 @@ def remove_steps(root, folder, keep=None):
     if keep is not None and text is not None:
         keep.record(text)
     yield
-    gone = _shelf.shelf_take(root, folder)
+    gone = None if taken else _shelf.shelf_take(root, folder)
     if text is not None:
         yield
         yield from _record_steps(root, text, lambda: _shelf.shelf_without(root, folder))
-    yield
-    yield from rmtree_steps(gone)
+    if gone is not None:
+        yield
+        yield from rmtree_steps(gone)
     yield
     yield from rmtree_steps(_shelf.shelf_written(root, folder))
     erased = getattr(keep, "erased", None)

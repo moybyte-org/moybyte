@@ -100,11 +100,11 @@ def test_settings_name_is_a_field_only_where_something_types(tmp_path, kind, fie
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     ws.system.set("name", "Moy")
-    ws.open_settings()
     if kind == "nothing":
         _nothing_types(ws, "touch")
     else:
         ws.use_inputs([("local", kind)])
+    ws.open_settings()
     ws.settings_layer.show_row("name")
     for _ in range(3):
         ws.mark_dirty()

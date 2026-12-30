@@ -1,0 +1,24 @@
+> sh mkdir -p /sd/moybyte/carts/jet.moy /sd/moybyte/system
+SH end 0
+> sh printf '{"title": "Jet", "id": "kenny.a_long_name_for_a_jet"}' > /sd/moybyte/carts/jet.moy/manifest.json
+SH end 0
+> sh printf 'pass\n' > /sd/moybyte/carts/jet.moy/main.py
+SH end 0
+> sh printf '{"version": 1, "carts": {"jet.moy": {"id": "kenny.jet", "index": "", "name": "Jet", "version": 3, "module": null, "files": {}}}}' > /sd/moybyte/installed.json
+SH end 0
+> sh printf 'service_run = {"kenny.a_long_name_for_a_jet": false, "mesh": true}\nservice_restart = {"kenny.a_long_name_for_a_jet": "always"}\n' > /sd/moybyte/system/settings
+SH end 0
+> sh printf 'service_need = {"mesh": [9, "x"]}\nautorun_guard = {"service:kenny.a_long_name_for_a": 1}\n' >> /sd/moybyte/system/settings
+SH end 0
+> sh printf 'autorun_off = ["service:mesh", "service:kenny.a_long_name_for_a", "front:kenny.a_long_name_for_a"]\ntheme = "dusk"\n' >> /sd/moybyte/system/settings
+SH end 0
+> sh pkg remove kenny.jet
+SH kenny.jet removed
+SH end 0
+> sh settings
+SH autorun_off = ["service:mesh", "front:kenny.a_long_name_for_a"]
+SH service_need = {"mesh": [9, "x"]}
+SH service_run = {"mesh": true}
+SH theme = "dusk"
+SH end 0
+[exit 0]

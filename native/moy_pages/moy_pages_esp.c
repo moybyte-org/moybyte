@@ -122,14 +122,13 @@ typedef struct {
     size_t top[MOY_PAGES_RUNS];         // the most a block gives, most first
 } pg_room_t;
 
-static bool pg_room_block(walker_heap_into_t heap, walker_block_info_t b, void *user) {
-    (void)heap;
+static void pg_room_block(void *ptr, size_t size, void *user) {
     pg_room_t *r = user;
-    uintptr_t at = (uintptr_t)b.ptr;
+    uintptr_t at = (uintptr_t)ptr;
     size_t lost = (at % MOY_PAGE == 0u ? 0u : PG_FRONT + MOY_PAGE - 1u
                    - (at + PG_FRONT - 1u) % MOY_PAGE) + PG_TAIL;
-    if (!b.used && b.size > lost) {
-        size_t give = (b.size - lost) / MOY_PAGE * MOY_PAGE;
+    if (size > lost) {
+        size_t give = (size - lost) / MOY_PAGE * MOY_PAGE;
         for (uint32_t k = 0; k < r->n; k++) {
             if (give > r->top[k]) {
                 size_t t = r->top[k];
@@ -138,12 +137,25 @@ static bool pg_room_block(walker_heap_into_t heap, walker_block_info_t b, void *
             }
         }
     }
+}
+
+#if !defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP)
+static bool pg_room_walk(walker_heap_into_t heap, walker_block_info_t b, void *user) {
+    (void)heap;
+    if (!b.used) {
+        pg_room_block(b.ptr, b.size, user);
+    }
     return true;
 }
+#endif
 
 static size_t pg_room(uint32_t pieces) {
     pg_room_t r = { pieces < MOY_PAGES_RUNS ? pieces : MOY_PAGES_RUNS, { 0 } };
-    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &r);
+#if defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP)
+    heap_caps_walk_free(MALLOC_CAP_SPIRAM, MOY_PAGE, pg_room_block, &r);
+#else
+    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_walk, &r);
+#endif
     size_t n = 0;
     for (uint32_t k = 0; k < r.n; k++) {
         n += r.top[k];

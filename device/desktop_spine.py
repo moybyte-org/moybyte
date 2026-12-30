@@ -1,3 +1,10 @@
+# Map (grep -n a name to jump there):
+#   build_desktop      the boot, in its one order
+#   Desktop            what it made; `run` hands it to the kernel's loop
+#   _front_binder      a run in front bound to the kernel's glass
+#   make_service       the services' Python half, one upcall a frame
+#   bt_command         the dev channel's `bt`
+#   wire_usb_drive     the store as a computer's drive
 """The console desktop's boot spine: ONE body for every console board.
 
 Four boards boot the same console, and the ORDER they boot it in is the

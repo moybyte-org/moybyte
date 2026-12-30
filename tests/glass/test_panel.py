@@ -4,6 +4,7 @@ drag, the PPA, and the idle ladder's blank, wake and saver."""
 
 import contextlib
 import json
+import time
 
 import pytest
 
@@ -557,6 +558,39 @@ def test_a_clear_begun_ahead_is_whole_when_it_lands(board):
         board.pyexec("ws._g.pop('_clears', None)")
     s3 = _wasm_chip(glass.BOARD_DIR) == "esp32s3"
     assert got == [(s3, 0)] * 6, got
+
+
+COLD_ASKS = """
+def _asks():
+    import moy_mem, time
+    turn = bytearray(700000)            # turns the data cache over
+    for _ in range(150):
+        turn[:350000] = turn[350000:]
+        moy_mem.cache_fits(2048000)
+        time.sleep_us(700)
+_asks()"""
+
+
+@needs("console", "dsi")
+def test_no_refresh_is_lost_after_eight_openings(board):
+    """A refresh whose restart comes past the panel's blanking never starts, and
+    the glass shows one frame of the panel's own colour (moy_dsi.lost). What holds
+    the interrupts off that long grows with the heap's blocks: the console at rest,
+    then the largest free block asked for with the cache cold."""
+    def lost():
+        return board.pyval("__import__('moy_dsi').lost()", strict=True)
+
+    for n in range(8):
+        kind = ("artwork", "myart")[n % 2]
+        assert board.pyval("ws.spine.open_app(ws.app(%r))" % kind, strict=True)
+        time.sleep(1.5)
+        board.pyval("ws.wm.close_window_kind(%r)" % kind, strict=True)
+        time.sleep(1.5)
+    was = lost()
+    time.sleep(15)
+    assert lost() == was
+    board.pyexec(COLD_ASKS, strict=True)
+    assert lost() == was
 
 
 @needs("console", "dsi")

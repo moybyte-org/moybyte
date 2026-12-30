@@ -130,7 +130,9 @@ manifest asks; off, it does not, and its app's own start
 (`moybyte.service_start`, `own`) is refused and logged. A service with no
 choice kept runs as its manifest asks. A start by hand (`service start`)
 is a person's and is not refused. A Zero keeps the same switches, set from
-the page it serves (device/zero_svc.py's ON AND OFF).
+the page it serves (device/zero_svc.py's ON AND OFF). An app's removal takes
+its service's choice, policy and strikes (moy_settings.h, AN APP'S SERVICE); an update
+keeps them.
 
 RESTART POLICIES. A service's policy says what follows an end nobody asked
 for (an exit, a crash, a kill at its start; a `stop`, the pause before a VM

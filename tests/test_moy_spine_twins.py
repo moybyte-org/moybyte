@@ -618,3 +618,27 @@ def test_the_cpython_host_runs_the_c_spine():
     assert sys.modules["moy_spine"] is runtime.moy_spine
     assert runtime.moy_spine.IMPL == "c"
     assert runtime.moy_spine is not moy_spine     # this file's oracle
+
+
+def test_a_service_is_forgotten_as_the_reference_forgets_it():
+    import moy_spine
+    import spine_twin
+    rnd = random.Random(23)
+    names = ["a.b", "k\u00e9n.jet", "kenny.a_long_name_for_a_jet", "kenny.a_long_name_for_a_jar", 'q"q.x']
+    guards = ["service:" + n[:23] for n in names] + ["front:a.b"]
+    odd = [None, 7, "a.b", ["a.b"], {}, []]
+    for step in range(400):
+        sets = [mod.Settings(lambda: True) for mod in (spine_twin, moy_spine)]
+        for key in ("service_run", "service_restart", "service_need", "autorun_guard", "autorun_off", "consent"):
+            mine = guards if key.startswith("autorun") else names
+            some = rnd.sample(mine, rnd.randrange(len(mine)))
+            v = rnd.choice(odd) if rnd.random() < 0.15 else \
+                some + rnd.choice([[], [3, {"x": some}]]) if key == "autorun_off" else \
+                {n: rnd.choice([True, "\u00e9", [1, "x"], {"a": 1.5}]) for n in some}
+            for s in sets:
+                s.set(key, v, False)
+        name = rnd.choice(names)
+        consent = rnd.random() < 0.5
+        got = [s.forget_service(name, consent) for s in sets]
+        assert got[0] is got[1], (step, name, got)
+        assert _canon(sets[0]) == _canon(sets[1]), (step, name)

@@ -25,9 +25,13 @@ class Medium:
     """The storage holds a save: its staging file is a FIFO nobody reads,
     until `go` or `fail`."""
 
-    def __init__(self, ws):
+    def __init__(self, ws, page=False):
+        """`page`: it takes 4 KB before it holds, sized before the game writes."""
         self.part = os.path.join(ws.saver_kept, "saves%2fa.sav~part")
         os.mkfifo(self.part)
+        self.held = os.open(self.part, os.O_RDWR) if page else -1
+        if page:
+            fcntl.fcntl(self.held, 1031, 4096)      # F_SETPIPE_SZ
 
     def go(self):
         with open(self.part, "rb") as f:
@@ -42,12 +46,12 @@ class Medium:
         os.close(at)
 
 
-def _given_up(ws):
+def _given_up(ws, page=False):
     """A game left with its write on its way, past the stop's time."""
     pid = _start(ws).lua.pid
     _frames(ws, 1, press="a")
     _until(ws, KEPT)
-    m = Medium(ws)
+    m = Medium(ws, page)
     _frames(ws, 1, press="a")
     # Stopped here and not by the Player: its frame after a stop reads the
     # store, which the write still holds.
@@ -152,7 +156,7 @@ def test_a_soft_reset_does_not_wait_again_for_one_given_up(ws):
 def _slowly(m, done):
     """The storage takes the bytes a little at a time, for about a second."""
     with open(m.part, "rb", buffering=0) as f:
-        fcntl.fcntl(f, 1031, 4096)              # F_SETPIPE_SZ
+        os.close(m.held)
         while f.read(4096):
             time.sleep(0.06)
     done.set()
@@ -161,7 +165,7 @@ def _slowly(m, done):
 def test_a_restart_waits_for_a_save_on_its_way(ws):
     """The console goes away (Restart, an update's reset) while a given-up
     game's write is still running: that save is the file first."""
-    pid, m = _given_up(ws)
+    pid, m = _given_up(ws, page=True)
     save = m.part[:-len("~part")]
     done = threading.Event()
     t = threading.Thread(target=_slowly, args=(m, done), daemon=True)

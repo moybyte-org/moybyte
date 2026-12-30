@@ -126,6 +126,7 @@
       {"py": "web_state()", "c": "moy_web_state", "out": {"out": ["serving?", "closing?", "parked?", "port", "requests", "err"]}, "when": "SERVE"},
       {"py": "web_events()", "c": "moy_web_events", "when": "SERVE"},
       {"py": "web_shelf()", "hand": true},
+      {"py": "web_forget()", "hand": true, "absent": ["mp"]},
       {"py": "web_open(path, on)", "c": "moy_web_open", "ret": "bool", "when": "SERVE"},
       {"py": "web_signin(port)", "c": "moy_web_signin", "when": "SERVE"},
       {"py": "web_page()", "c": "moy_web_page", "ret": "bool", "when": "SERVE"},

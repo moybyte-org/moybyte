@@ -1806,12 +1806,14 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def _board_removed(self, board, row):
         """`yield from` it: the console with no screen takes the cart off its
-        store, and the consent it was installed with is forgotten here."""
+        store, and the consent it was installed with is forgotten here, with
+        its service's settings, which this page would send that store again."""
         had = self._inst.find(row["cart"]["folder"])
         yield from _asked(board.remove(row["cart"]["folder"]))
         row["cart"]["state"] = "get"
         row["cart"]["had"] = None
         if had is not None:
+            _pkg.forget_service(had)
             yield from self._inst.consent().forget_steps(_perms.app_id(had))
 
     def _removed(self, row):

@@ -1228,6 +1228,22 @@ static mp_obj_t settings_delete(size_t n_args, const mp_obj_t *pos_args,
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(settings_delete_obj, 2, settings_delete);
 
+// forget_service(name, consent=False) -> whether a row changed
+// (moy_settings.h, AN APP'S SERVICE), written then.
+static mp_obj_t settings_forget_service(size_t n_args, const mp_obj_t *a) {
+    mp_obj_t self = a[0];
+    int rc = moy_settings_forget_service(settings_of(self), mp_obj_str_get_str(a[1]),
+                                         n_args > 2 && mp_obj_is_true(a[2]));
+    if (rc < 0) {
+        raise_settings(MOY_SETTINGS_NOMEM);
+    }
+    if (rc) {
+        settings_flush(self);
+    }
+    return mp_obj_new_bool(rc);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(settings_forget_service_obj, 2, 3, settings_forget_service);
+
 static mp_obj_t keys_locked(void *ctx) {
     moy_settings_t *s = ctx;
     uint32_t n = moy_settings_count(s);
@@ -1272,6 +1288,7 @@ static const mp_rom_map_elem_t settings_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set), MP_ROM_PTR(&settings_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_text), MP_ROM_PTR(&settings_set_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_delete), MP_ROM_PTR(&settings_delete_obj) },
+    { MP_ROM_QSTR(MP_QSTR_forget_service), MP_ROM_PTR(&settings_forget_service_obj) },
     { MP_ROM_QSTR(MP_QSTR_dirty), MP_ROM_PTR(&settings_dirty_obj) },
     { MP_ROM_QSTR(MP_QSTR_gen), MP_ROM_PTR(&settings_gen_obj) },
     { MP_ROM_QSTR(MP_QSTR_stamp), MP_ROM_PTR(&settings_stamp_obj) },

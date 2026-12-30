@@ -300,6 +300,7 @@ class Services:
         import moy_spine
         self.root = carts_root
         self.svc = runtime()
+        self.names = {}         # cart folder -> the ids its service's settings go by
         self.rows = moy_spine.kernel_settings(self._save, True)
         self.rows.adopt(moy_docs.load_system(carts_root))
         self.prefs = moy_spine.kernel_prefs(self._save_prefs, True)
@@ -365,7 +366,9 @@ class Services:
             except (OSError, ValueError, MemoryError):
                 continue
             if _shaped(m) and m.get("runtime") == "lua" and entry_of(m):
-                out.append((moy_app.id_for(m.get("id"), m.get("title")), folder, m))
+                app_id = moy_app.id_for(m.get("id"), m.get("title"))
+                self.names[name] = (service_name(m), app_id)
+                out.append((app_id, folder, m))
         return out
 
     def boot(self):

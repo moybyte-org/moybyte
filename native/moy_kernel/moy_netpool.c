@@ -9,9 +9,9 @@
 
 #include "esp_private/wifi_os_adapter.h"
 #include "lwip/mem.h"
-#include "nvs.h"
 
 #include "moy_log.h"
+#include "moy_nvs.h"
 
 // The driver mallocs its frames and callocs its state (up to 4.5 KB).
 #define SMALL 1024u
@@ -59,7 +59,7 @@ static int kept_open(const char *ns, unsigned mode, uint32_t *out) {
         *out = s_nvs[i].h;
         return ESP_OK;
     }
-    int e = nvs_open(ns, (nvs_open_mode_t)mode, out);
+    int e = moy_nvs_open(ns, (nvs_open_mode_t)mode, out);
     if (e == ESP_OK && i < HANDLES && strlen(ns) < sizeof(s_nvs[i].ns)) {
         strcpy(s_nvs[i].ns, ns);
         s_nvs[i].mode = mode;

@@ -467,6 +467,10 @@ uint32_t moy_web_events(void);      // the pending events, cleared
 // moy_sync_store_t's `shelf` list, moved into `out`: its length.
 #define MOY_WEB_SHELF_BYTES 256u
 size_t moy_web_shelf(char out[MOY_WEB_SHELF_BYTES]);
+// Cart folder `folder` left the store by another hand than a batch's (the C
+// shell's `pkg remove`), any task's: listed as one a batch deleted, where this
+// host serves.
+void moy_web_shelf_gone(const char *folder);
 
 // The sign-in's state, kept in `system` (moy_webauth.h): the sign-in set up
 // over that folder (it need not serve), the board's id and a fresh QR token
