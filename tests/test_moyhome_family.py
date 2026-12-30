@@ -24,7 +24,7 @@ import pytest
 from runtime import host_app, ticks
 from runtime.scheduler import SCHED
 from runtime.toolkit import ui_draw
-from test_moyhome_pages import Hand, _exec
+from test_moyhome_pages import Hand
 from ws_helpers import hold_ticks, no_unlock_banner
 
 SMOKE = "binary_sensor.hall_smoke"
@@ -54,6 +54,10 @@ STANDS = {
     ("480x320", "hand"): ALL,
     ("320x240", "hand"): frozenset({"clock"}),
 }
+
+
+def _exec(home, src):
+    assert home.lua.exec(src, "ask") is None
 
 
 class Family(Hand):
@@ -439,8 +443,6 @@ def test_the_keyboard_leaves_the_desk_with_the_page_that_typed(family):
 
 # -- known faults: each is red until what is named ends it, and then says so -----------------------
 
-@pytest.mark.xfail(strict=True, reason="a Lua app looks for the theme's change on its beat: 250 ms of the new "
-                                       "theme's words over the old picture (the `themed` hook ends it)")
 def test_a_theme_that_changes_shows_at_once(family):
     f = family("800x1280", "glass")
     f.ws.look.set_theme("moy", persist=False, variant="dark")
@@ -450,8 +452,6 @@ def test_a_theme_that_changes_shows_at_once(family):
     assert soon == f.glass()
 
 
-@pytest.mark.xfail(strict=True, reason="an app that works on behind another's window is told that window's room, and "
-                                       "Home, built again there for a theme, keeps few tiles (one room an app ends it)")
 def test_a_theme_that_changes_behind_another_window(family):
     f = family("1280x800", "window")
     f.say("open_app('moybyte.calc.moy')")

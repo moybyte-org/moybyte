@@ -1465,12 +1465,9 @@ end, { title = "Arrange", stay = true })
 -- -- the theme ------------------------------------------------------------------
 
 -- The page in the console's theme, whenever that moves. It is built again only for other margins.
-local theme_was, shape_was = nil, nil
+local shape_was
 local function dress()
     DESK = ui.sys.desk
-    local is = theme.gen()
-    if is == theme_was then return end
-    theme_was = is
     LOOK, dark = Look(), not theme.light()
     scene, scene_is = Scene(LOOK), ""
     have.look, have.scene, have.up = LOOK, scene ~= nil, scene and scene.up
@@ -1483,6 +1480,10 @@ local function dress()
     if shape_was and shape ~= shape_was then remake() end
     shape_was = shape
 end
+ui.hook("themed", function()
+    dress()
+    show_scene()
+end)
 ui.hook("moving_is", function() prefs.set("still", not s.moving) show_scene() end)
 
 -- -- the first setup ------------------------------------------------------------
@@ -2376,7 +2377,6 @@ local let_is                    -- the word for the link a sign-in has and the s
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     if tree and on("arrange") then cut_moved() end
-    dress()
     if ring then ringing() end
     guard_beat(away and 1000 or TICK)
     beats = beats + 1

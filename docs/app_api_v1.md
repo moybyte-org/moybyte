@@ -380,7 +380,8 @@ The commands a handler gives: `ui.push(page)` opens a page over this one,
 `ui.after(ms, name)` runs an action or hook later (`ui.cancel(name)` drops
 it), and what no handler hears (a service's message, a callback) goes to a
 hook by `ui.post(name, value)`, which runs it before the next frame. The hook named `opened` runs as the app opens: where an app fills its
-models and reads its prefs.
+models and reads its prefs. The one named `themed` (level 34) runs before the
+first frame in another theme: where an app draws anew what it draws itself.
 
 A work is a step the engine runs once a frame while its condition holds,
 after the frame's input and paint, as a handler: Python's
@@ -2436,8 +2437,9 @@ A UI tree app (§3) declares at its top level, its `opened` hook runs as it
 opens, and the engine runs its frames. A game, and an app on the immediate
 API, has `_init()` once, then `_update(dt)` and `_draw()` (a game's three, in
 `docs/moy_cart_api.md`) and `_layout(w, h, fs)` where it is responsive
-(§3). `quit()` leaves. Several apps run at once: an app the user minimises keeps
-its `_update` every frame with no `_draw` (a player, a download), hearing
+(§3). `quit()` leaves. Several apps run at once: an app the user minimises, or
+whose window a full-screen one covers, keeps its `_update` every frame with no
+`_draw` (a player, a download), hearing
 `_minimise()` going in and `_restore()` coming out; a minimised game is
 paused (`docs/os_2026-11/processes.md` §1). An app opened again while
 its window is open comes forward as it was. Closing the app ends its

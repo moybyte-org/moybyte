@@ -2423,8 +2423,15 @@ local function open()
   end
 end
 
--- a frame's start: the posts made since the last and the timers due, run
+local look = -1                 -- the theme's `gen` the pages were last drawn in
+
+-- a frame's start: another theme's hook, the posts made since the last and the timers due, run
 local function start()
+  local gen = theme.gen()
+  if gen ~= look then
+    if look ~= -1 and ACTIONS.themed and ACTIONS.themed.hook then fire("themed", "the theme") end
+    look = gen
+  end
   for _, p in ipairs(posted) do queue[#queue + 1] = p end
   posted = {}
   for i = #timers, 1, -1 do

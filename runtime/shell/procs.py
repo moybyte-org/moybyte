@@ -1037,15 +1037,16 @@ class Procs:
         p.ups += pl.n_ticks if pl.tick_ms else 1
 
     def _front_state(self, wm, dt):
-        """The front's window minimised (the console's frame does not tick
-        it): a game held, an app's update every frame; and its events. The
+        """The front's window minimised or under a full-screen one (the
+        console's frame does not tick it): a game held, an app's update every frame; and its events. The
         front run is deaf while its desk window does not hold the keys."""
         ws = self.ws
         pl = ws.run.player
         wins = getattr(wm, "windows", None)
         win = wins.get(FRONT) if wins is not None else None
         pl.set_deaf(win is not None and wm.input_holder() != FRONT)
-        hidden = (win is not None and win.minimized and self._front_live())
+        hidden = (win is not None and (win.minimized or wm.mode == "desktop" and not wm.game_shown(FRONT))
+                  and self._front_live())
         if hidden:
             app = _is_app(ws.cart)
             if self._front_min is not pl:

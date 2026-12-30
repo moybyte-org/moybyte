@@ -1159,6 +1159,9 @@ class CEngine(Engine):
 
     def paint(self, dt, cv, th, content, desk):
         self._bind()
+        look, self.look = self.look, th
+        if look is not None and look is not th:
+            self.themed()
         if not self._started:
             self._start(dt)
         self._started = False

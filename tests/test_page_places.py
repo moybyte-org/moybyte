@@ -128,3 +128,31 @@ def test_a_page_is_open_once_and_closes_wherever_it_lies(opened, size, windowed)
     assert _back(ws, drv) and _title(ws) == "house"
     _go(ws, drv, "rc")                                          # the page shown itself
     assert _title(ws) == "house" and _shut(ws) == 1
+
+
+@pytest.mark.parametrize("size,windowed", SIZES[1:2])
+def test_another_theme_is_told_before_its_first_frame(opened, size, windowed):
+    ws, drv = opened(size, windowed, py=PY + """
+LOOKS = 0
+
+
+def themed():
+    global LOOKS
+    LOOKS += 1
+
+
+ui.hook("themed", themed)
+""", lua=LUA + """
+LOOKS = 0
+ui.hook("themed", function() LOOKS = LOOKS + 1 end)
+""")
+    run = ws.run.player
+
+    def told():
+        return run.lua.get_global("LOOKS") if run.lua is not None else run.ns["LOOKS"]
+    assert told() == 0
+    ws.look.set_theme("printed", variant="light")
+    drv.frame(1 / 30)
+    assert told() == 1
+    _painted(ws, drv, 5)
+    assert told() == 1

@@ -83,6 +83,7 @@ class Engine(S.Builder):
         self.covers = getattr(env, "covers", None)   # image.cart's pictures (cover_cache.CoverPictures)
         self.pics = None                # the picture engine, made at the first picture a frame draws
         self.calls = 0                  # handler runs since the last paint counted them: actions, hooks, timers,
+        self.look = None                # the theme it was last drawn in
         self.frame_calls = []           # posts, work steps, a host's feed before the frame; each paint's count (host)
         self.work_run = {}              # work name -> [first frame, frames, steps, ms, over, wrote]
         self.frame_no = 0
@@ -203,6 +204,12 @@ class Engine(S.Builder):
         self._unshown, self._shown_at = False, now
         self._damage.all()
         return True
+
+    def themed(self):
+        """The app draws in another theme from this frame on: its `themed` hook."""
+        hook = self.actions.get("themed")
+        if hook is not None and hook.hook:
+            self.run_action(hook, (), "the theme")
 
     def _posts(self):
         if not self.decl.posts:
