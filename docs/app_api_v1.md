@@ -1482,7 +1482,10 @@ the browser console and go into backups. `moybyte.secret_set("home",
 "http://192.168.1.5:8123", "Authorization: Bearer ...")` gives the console
 one header line under a name, for one address, and from then on
 `moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, as a
-`moybyte.socket` does with its handshake. To a Home Assistant's socket, asked
+`moybyte.socket` does with its handshake. A secret a person types is asked for
+by `moybyte.secret_ask` (level 34), on a page of the console's own
+(`runtime/system/secret_page.py`): the app hears that one is kept and never
+holds it. To a Home Assistant's socket, asked
 for by `login="home-assistant"`, the console writes the sign-in message itself
 and keeps to itself what the server says until it is taken: a server quotes one
 it does not like, token and all. No call reads it back, but the one server it

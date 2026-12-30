@@ -540,6 +540,22 @@ class _PairHomeLayer(_SignInLayer):
         return self.ws.pair_home.ui
 
 
+class _SecretLayer(_SignInLayer):
+    """The page an app's secret is typed on (secret_page.py)."""
+
+    id = "secret"
+
+    def _ui(self):
+        return self.ws.secret_page
+
+    def page_host(self):
+        return self.ws.secret_page.host
+
+    def back(self):
+        self.ws.secret_page.leave()
+        return True
+
+
 class _MapLayer(Layer):
     """The map/tilemap editor (#32), SYSTEM-domain responsive (#39 step 3): the
     Map page (`editor_map.py`, hosted by `map_editor_ui.MapEditorUI`), the

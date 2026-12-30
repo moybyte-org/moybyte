@@ -16,11 +16,11 @@ import pytest
 from runtime import app_perms, moy_http, signin, signin_ui
 from runtime.host import net_binding as nb
 from test_moy_webhost import _store, free_port, wh
-from test_moyhome_pages import GEAR, SETUP, W_, Hand, _make_home, _title, _until
+from test_moyhome_pages import GEAR, SETUP, W_, Hand, _make_home, _title, _until, type_token
 from ws_helpers import no_unlock_banner  # noqa: F401 -- a fixture
 
 CART = Path(__file__).parent / "fixtures" / "apps" / "moyhome.moy"
-ADDRESS, TOKEN = (W_ // 2, 379), (W_ // 2, 342)
+ADDRESS = (W_ // 2, 379)
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
@@ -109,8 +109,7 @@ class Signing(Hand):
     def by_token(self):
         self.typed(ADDRESS, self.home.url[len("http://"):])
         self.tap(W_ // 2, 620)              # I have an access token
-        self.typed(TOKEN, self.home.token)
-        self.tap(W_ // 2, 549)              # Connect
+        type_token(self)
 
 
 @pytest.fixture
@@ -206,8 +205,7 @@ def test_an_administrators_token_is_refused_with_the_reason(a):
     a.home.user["is_admin"] = False
     a.frames(200)                           # a badge stands over it
     a.tap(W_ // 2, 712)                     # I have an access token, below what it was told
-    a.typed(TOKEN, a.home.token)
-    a.tap(W_ // 2, 549)
+    type_token(a)
     _until(a, lambda: _title() == "Your home")
     assert _kept(a) and a.value("home_now().shown.behind") == ""
 

@@ -57,7 +57,7 @@ local STATE = {
     guard = "", guard_is = "", guard_acts = ui.model { key = "id", id = "", word = "" },
     ask_first = "", ask_is = "", code = "", yes_on = false,
     -- the setup
-    address = "http://", token = "", trouble = "", fresh = false,
+    address = "http://", trouble = "", fresh = false,
     offer = ui.enum("sign", "signed", "typed", "typing", { init = "sign" }),   -- what Setup has a key for
     found = ui.model { key = "id", id = "", name = "", what = "", on = true },
     lamp_at = "", places = ui.model { key = "id", id = "", name = "", on = false },
@@ -1774,30 +1774,10 @@ end
 local function look_again()
     waits = nil
     tidy()
-    if s.offer ~= "typing" then
-        offered()
-        if s.offer == "sign" then
-            s.trouble = NOT_SIGNED
-            return
-        end
-    else
-        if s.token == "" then
-            s.trouble = "Type the token first."
-            return
-        end
-        local was = prefs.get("unasked")
-        prefs.set("unasked", true)
-        local kept, why = moybyte.secret_set("home", s.address, "Authorization: Bearer " .. s.token)
-        s.token = ""
-        if not kept then
-            prefs.set("unasked", was)
-            s.trouble = why == "BAD" and "That address or token can't be used."
-                or why == "DENIED" and "This screen has a sign-in. End it first in the console's Settings, under App permissions."
-                or "This console can't keep the token."
-            return
-        end
-        prefs.set("admin_told", false)
-        admin, asked_at, s.behind = "ask", 0, ""
+    offered()
+    if s.offer == "sign" then
+        s.trouble = NOT_SIGNED
+        return
     end
     find_home()
 end
@@ -1824,14 +1804,25 @@ end
 ui.action("sign_in", "Sign in to Home Assistant", sign_in, { icon = "home", when = "address", off = "grey" })
 ui.action("sign_again", "Sign in again", sign_in, { when = "address", off = "grey" })
 ui.action("sign_instead", "Sign in with your phone instead", sign_in, { when = "address", off = "grey" })
-local function type_one()
-    s.offer, s.trouble, s.behind = "typing", "", ""
-    ui.focus("token")
-end
+local function type_one() s.offer, s.trouble, s.behind = "typing", "", "" end
+-- On the console's own page: this app is only told that one was kept.
+ui.action("type_it", "Type the token", function()
+    tidy()
+    prefs.set("unasked", true)
+    if not moybyte.secret_ask("home", s.address, "Access token", "Authorization: Bearer ") then
+        s.trouble = "This console can't keep a token."
+    end
+end, { icon = "key", when = "address", off = "grey" })
+moybyte.on("secret", function() ui.post("typed_it") end)
+ui.hook("typed_it", function()
+    prefs.set("admin_told", false)
+    admin, asked_at, s.behind = "ask", 0, ""
+    look_again()
+end)
 ui.action("type_token", "I have an access token", type_one)
 ui.action("type_another", "Type another token", type_one)
 ui.action("no_token", "Sign in with your phone instead", function()
-    s.token, s.trouble = "", ""
+    s.trouble = ""
     offered()
 end)
 local function found(id)
@@ -1924,12 +1915,6 @@ sheet("setup", function()
         said("The address you type in a browser to open Home Assistant.", { tone = "dim" })
     end, "offer=sign"),
     to_read(function()
-        said("Token")
-    end, "offer=typing"),
-    to_press(function()
-        ui.field("token", { max = 400, secret = true, hint = "Long-lived access token" })
-    end, "offer=typing"),
-    to_read(function()
         said("With this token the app can reach everything in Home Assistant, locks and garage doors too.",
              { icon = "warn", shown = "offer=typing && !trouble" })
         said("{trouble}", { tone = "danger", shown = "trouble" })
@@ -1938,7 +1923,8 @@ sheet("setup", function()
     to_press(function()
         ui.button("sign_in", { kind = "primary", shown = "offer=sign" })
         ui.button("look_again", { kind = "primary", shown = "offer=signed" })
-        ui.button("connect", { kind = "primary", shown = "offer=typed || offer=typing" })
+        ui.button("connect", { kind = "primary", shown = "offer=typed" })
+        ui.button("type_it", { kind = "primary", shown = "offer=typing" })
         ui.button("sign_again", { shown = "offer=signed" })
         ui.button("sign_instead", { shown = "offer=typed" })
         ui.button("type_another", { shown = "offer=typed" })

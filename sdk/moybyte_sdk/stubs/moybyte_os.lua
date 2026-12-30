@@ -154,6 +154,8 @@ function moybyte.key_shared(...) end
 function moybyte.secret_set(...) end
 --- moybyte.secret_has(name: str): the row moybyte.secret_has
 function moybyte.secret_has(...) end
+--- moybyte.secret_ask(name: str, address: str, what: str, before: str): the row moybyte.secret_ask
+function moybyte.secret_ask(...) end
 --- moybyte.lit(): the row moybyte.lit
 function moybyte.lit(...) end
 --- moybyte.installed(): the row moybyte.installed; needs installed

@@ -214,8 +214,21 @@ def _until(a, true, most=15.0):
     assert true()
 
 
+def type_token(a):
+    """Type the token, on the page the console asks for it on."""
+    a.tap(W_ // 2, 392)
+    a.until(lambda _: a.ws.screen == "secret")
+    a.frames(4)
+    for c in a.home.token:
+        a.drv.type_char(ord(c))
+        a.frames(2)
+    a.drv.type_char(13)
+    a.until(lambda _: a.ws.screen != "secret")
+    a.frames(4)
+
+
 def _connect(a):
-    """The address and the token typed, and Connect."""
+    """The address and the token typed."""
     def typed(text):
         for c in text:
             a.drv.type_char(ord(c))
@@ -225,9 +238,7 @@ def _connect(a):
     a.tap(W_ // 2, 379)
     typed(a.home.url[len("http://"):])
     a.tap(W_ // 2, 620)                 # I have an access token
-    a.tap(W_ // 2, 342)
-    typed(a.home.token)
-    a.tap(W_ // 2, 549)                 # Connect
+    type_token(a)
 
 
 def _set_up(a):

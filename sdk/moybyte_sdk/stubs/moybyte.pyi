@@ -152,6 +152,9 @@ def secret_set(*args: Any, **kwargs: Any) -> Any:
 def secret_has(*args: Any, **kwargs: Any) -> Any:
     """moybyte.secret_has(name: str): the row moybyte.secret_has"""
 
+def secret_ask(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.secret_ask(name: str, address: str, what: str, before: str): the row moybyte.secret_ask"""
+
 def lit(*args: Any, **kwargs: Any) -> Any:
     """moybyte.lit(): the row moybyte.lit"""
 

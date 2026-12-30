@@ -101,6 +101,7 @@ enum {
     X("key_shared") \
     X("secret_set") \
     X("secret_has") \
+    X("secret_ask") \
     X("lit") \
     X("installed") \
     X("cover") \

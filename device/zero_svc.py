@@ -778,7 +778,7 @@ class Services:
             return None                 # no zone
         if name in ("moybyte.lit", "moybyte.front"):
             return False                # no screen
-        if name in ("moybyte.idle", "moybyte.sign_in", "moybyte.signed_in", "moybyte.house.pair", "moybyte.screen_light"):
+        if name in ("moybyte.idle", "moybyte.sign_in", "moybyte.secret_ask", "moybyte.signed_in", "moybyte.house.pair", "moybyte.screen_light"):
             return None
         if name == "moybyte.name":
             from zero_host import board_name

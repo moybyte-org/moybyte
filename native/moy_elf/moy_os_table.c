@@ -418,11 +418,11 @@ int32_t moy_os_moy_clock(int32_t local) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, local, MOY_OS_ARG_INT },
     };
-    return moy_os_call(189u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
+    return moy_os_call(190u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
 }
 
 int32_t moy_os_moy_lobby(void) {
-    return moy_os_call(190u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
+    return moy_os_call(191u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
 }
 
 int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap) {
@@ -438,7 +438,7 @@ int32_t moy_os_moy_menuitem(int32_t index, const char *label) {
         { NULL, 0u, index, MOY_OS_ARG_INT },
         { label, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(191u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
+    return moy_os_call(192u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
 }
 
 int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
@@ -446,7 +446,7 @@ int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
         { NULL, 0u, ticks, MOY_OS_ARG_INT },
         { NULL, 0u, digest, MOY_OS_ARG_INT },
     };
-    return moy_os_call(192u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
+    return moy_os_call(193u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
 }
 
 int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap) {
@@ -500,14 +500,14 @@ int32_t moy_os_moy_secret_has(const char *name) {
 }
 
 int32_t moy_os_moy_lit(void) {
-    return moy_os_call(179u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lit
+    return moy_os_call(180u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lit
 }
 
 int32_t moy_os_moy_installed(void *list, size_t list_cap) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, (int32_t)(list_cap < 0x7fffffffu ? list_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(180u, MOY_OS_HOP, a, 1, list, list_cap);   // moybyte.installed
+    return moy_os_call(181u, MOY_OS_HOP, a, 1, list, list_cap);   // moybyte.installed
 }
 
 int32_t moy_os_moy_cover(const char *id, void *png, size_t png_cap) {
@@ -515,22 +515,22 @@ int32_t moy_os_moy_cover(const char *id, void *png, size_t png_cap) {
         { id, 0u, 0, MOY_OS_ARG_STR },
         { NULL, 0u, (int32_t)(png_cap < 0x7fffffffu ? png_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(181u, MOY_OS_HOP, a, 2, png, png_cap);   // moybyte.cover
+    return moy_os_call(182u, MOY_OS_HOP, a, 2, png, png_cap);   // moybyte.cover
 }
 
 int32_t moy_os_moy_idle(void) {
-    return moy_os_call(182u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.idle
+    return moy_os_call(183u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.idle
 }
 
 int32_t moy_os_moy_front(void) {
-    return moy_os_call(183u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.front
+    return moy_os_call(184u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.front
 }
 
 int32_t moy_os_moy_sun(void *day, size_t day_cap) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, (int32_t)(day_cap < 0x7fffffffu ? day_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(188u, MOY_OS_HOP, a, 1, day, day_cap);   // moybyte.sun
+    return moy_os_call(189u, MOY_OS_HOP, a, 1, day, day_cap);   // moybyte.sun
 }
 
 // A slot whose row is gone: no published module calls it.

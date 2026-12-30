@@ -983,6 +983,15 @@ def secret_has(name):
     return _secret("has", name)
 
 
+def secret_ask(name, address, what, before=""):
+    """Asks the person for a secret of your app's on a page of the console's own: `what` it is ("Access token"),
+    kept as `secret_set` keeps `before` and what they typed ("Authorization: Bearer " before a token). True where the page comes up, else
+    False (your app isn't in front), None on a console that keeps none. Once one is kept, your app hears the
+    message "secret" with its name."""
+    import secret_page
+    return secret_page.ask(_pid(), name, address, what, before)
+
+
 def key_make(name):
     return _keys("make", name)
 

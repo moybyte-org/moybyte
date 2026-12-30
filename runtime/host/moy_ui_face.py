@@ -876,7 +876,7 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     m.api_page_barless = api_page_barless
     def api_page_over(ctx):
         p_, k_ = ctx_(ctx)
-        return lib.moy_ui_api_page_over(p_)
+        return bool(lib.moy_ui_api_page_over(p_))
     m.api_page_over = api_page_over
     def api_back(ctx, take):
         p_, k_ = ctx_(ctx)
@@ -901,7 +901,7 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         return bool(lib.moy_ui_run_page_barless())
     m.api_run_page_barless = api_run_page_barless
     def api_run_page_over():
-        return lib.moy_ui_run_page_over()
+        return bool(lib.moy_ui_run_page_over())
     m.api_run_page_over = api_run_page_over
     def api_run_hints():
         r_ = lib.moy_ui_run_hints()
