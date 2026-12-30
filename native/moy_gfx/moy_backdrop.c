@@ -520,33 +520,61 @@ static void draw_spans(const dst_t *d, const shape_t *s, geo_t *g,
 
 // -- the wave ---------------------------------------------------------------------
 
-// The curve's y at x (FX) along the polyline px/py of n points, from the
-// segment at *cur.
-static int32_t curve_y(const int32_t *px, const int32_t *py, int n, int32_t x, int *cur) {
-    if (x <= px[0]) {
-        return py[0];
+// A wave's curve: Catmull-Rom through its np points, SEG samples a segment and the
+// last point, `n` in all, each made as it is read. The two about the x asked for
+// last are kept.
+typedef struct {
+    int32_t qx[MG_BD_POINTS + 2], qy[MG_BD_POINTS + 2];     // the points, each end twice
+    int np, n;
+    int j;                                                  // the kept samples: j and j + 1
+    int32_t x[2], y[2];
+} curve_t;
+
+static int32_t curve_at(const int32_t *q, int k) {
+    const int64_t N = SEG, N2 = N * N, N3 = N2 * N;
+    int64_t p0 = q[0], p1 = q[1], p2 = q[2], p3 = q[3];
+    int64_t v = 2 * p1 * N3 + (p2 - p0) * k * N2
+                + (2 * p0 - 5 * p1 + 4 * p2 - p3) * k * k * N
+                + (3 * p1 - p0 - 3 * p2 + p3) * k * k * k;
+    return (int32_t)(v / (2 * N3));
+}
+
+static void curve_sample(const curve_t *c, int i, int32_t *x, int32_t *y) {
+    if (i == c->n - 1) {
+        *x = c->qx[c->np];
+        *y = c->qy[c->np];
+        return;
     }
-    if (x >= px[n - 1]) {
-        return py[n - 1];
+    *x = curve_at(c->qx + i / SEG, i % SEG);
+    *y = curve_at(c->qy + i / SEG, i % SEG);
+}
+
+// The curve's y at x (FX), asked for from left to right: between the kept samples,
+// moved on to the last that lies at or before x.
+static int32_t curve_y(curve_t *c, int32_t x) {
+    if (x <= c->qx[1]) {
+        return c->qy[1];
     }
-    int j = *cur;
-    if (j >= n - 1 || px[j] > x) {
-        j = 0;
+    if (x >= c->qx[c->np]) {
+        return c->qy[c->np];
     }
-    while (j < n - 2 && px[j + 1] <= x) {
-        j++;
+    while (c->j < c->n - 2 && c->x[1] <= x) {
+        c->j++;
+        c->x[0] = c->x[1];
+        c->y[0] = c->y[1];
+        curve_sample(c, c->j + 1, &c->x[1], &c->y[1]);
     }
-    *cur = j;
-    int32_t dx = px[j + 1] - px[j];
+    int32_t dx = c->x[1] - c->x[0];
     if (dx <= 0) {
-        return py[j];
+        return c->y[0];
     }
-    return py[j] + (int32_t)((int64_t)(py[j + 1] - py[j]) * (x - px[j]) / dx);
+    return c->y[0] + (int32_t)((int64_t)(c->y[1] - c->y[0]) * (x - c->x[0]) / dx);
 }
 
 static void draw_wave(const dst_t *d, const shape_t *s) {
     int np = s->nat / 2;
-    int32_t qx[MG_BD_POINTS + 2] = {0}, qy[MG_BD_POINTS + 2] = {0};
+    curve_t c = { .np = np, .n = (np - 1) * SEG + 1 };
+    int32_t *qx = c.qx, *qy = c.qy;
     for (int i = 0; i < np; i++) {
         qx[i + 1] = (int32_t)((int64_t)rd16(s->at + 4 * i) * d->w * FX / 1000);
         qy[i + 1] = (int32_t)((int64_t)rd16(s->at + 4 * i + 2) * d->h * FX / 1000);
@@ -563,32 +591,15 @@ static void draw_wave(const dst_t *d, const shape_t *s) {
     qy[0] = qy[1];
     qx[np + 1] = qx[np];
     qy[np + 1] = qy[np];
-    // Catmull-Rom through the points, SEG samples a segment.
-    int32_t px[(MG_BD_POINTS - 1) * SEG + 1], py[(MG_BD_POINTS - 1) * SEG + 1];
-    int n = 0;
-    const int64_t N = SEG, N2 = N * N, N3 = N2 * N;
-    for (int i = 1; i < np; i++) {
-        for (int k = 0; k < SEG; k++) {
-            for (int c = 0; c < 2; c++) {
-                const int32_t *q = c ? qy : qx;
-                int64_t p0 = q[i - 1], p1 = q[i], p2 = q[i + 1], p3 = q[i + 2];
-                int64_t v = 2 * p1 * N3 + (p2 - p0) * k * N2
-                            + (2 * p0 - 5 * p1 + 4 * p2 - p3) * k * k * N
-                            + (3 * p1 - p0 - 3 * p2 + p3) * k * k * k;
-                (c ? py : px)[n] = (int32_t)(v / (2 * N3));
-            }
-            n++;
-        }
+    int32_t top = qy[1];
+    for (int i = 0; i < c.n; i++) {
+        int32_t x, y;
+        curve_sample(&c, i, &x, &y);
+        top = y < top ? y : top;
     }
-    px[n] = qx[np];
-    py[n] = qy[np];
-    n++;
-    int32_t top = py[0];
-    for (int i = 1; i < n; i++) {
-        top = py[i] < top ? py[i] : top;
-    }
+    curve_sample(&c, 0, &c.x[0], &c.y[0]);
+    curve_sample(&c, 1, &c.x[1], &c.y[1]);
     int gy0 = top / FX, gh = d->h - gy0;
-    int cur = 0;
     for (int xs = d->x0; xs < d->x1; xs += STRIP) {
         int xe = xs + STRIP < d->x1 ? xs + STRIP : d->x1;
         int32_t yt[STRIP][4];
@@ -598,7 +609,7 @@ static void draw_wave(const dst_t *d, const shape_t *s) {
         for (int x = xs; x < xe; x++) {
             int32_t hi = INT32_MIN;
             for (int j = 0; j < 4; j++) {
-                int32_t v = curve_y(px, py, n, x * FX + (2 * j + 1) * FX / 8, &cur);
+                int32_t v = curve_y(&c, x * FX + (2 * j + 1) * FX / 8);
                 yt[x - xs][j] = v;
                 ymin = v < ymin ? v : ymin;
                 hi = v > hi ? v : hi;
@@ -622,8 +633,8 @@ static void draw_wave(const dst_t *d, const shape_t *s) {
                 }
                 int32_t cov = 0;
                 for (int j = 0; j < 4; j++) {
-                    int32_t c = (y + 1) * FX - yt[x - xs][j];
-                    cov += c < 0 ? 0 : c > FX ? FX : c;
+                    int32_t v = (y + 1) * FX - yt[x - xs][j];
+                    cov += v < 0 ? 0 : v > FX ? FX : v;
                 }
                 plot(d, &rp, x, y, level(cov / 4, s->alpha));
             }
