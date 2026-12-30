@@ -675,7 +675,7 @@ def index_doc(board, entry, earlier=None, official=(), keep=None):
 
     def doc(n):
         return index_bytes({"carts": [_led(c) for c in head + older[:n]],
-                            "home": "https://os.moybyte.com/", "name": "Moybyte %s" % board,
+                            "home": "https://os.moybyte.com/", "name": "Moybyte",
                             "version": 1})
     lo, hi = 0, len(older)          # the most entries that fit: its size grows with n
     while lo < hi:
