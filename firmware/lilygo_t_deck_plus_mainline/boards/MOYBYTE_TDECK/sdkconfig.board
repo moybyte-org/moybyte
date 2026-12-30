@@ -312,11 +312,10 @@ CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
 # packet in and out of the controller, whose memory stays internal.
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 
-# NimBLE's host pools are static (.bss), not allocated by nimble_port_init:
-# the kernel's BLE task starts and stops the host (native/moy_input/
-# moy_ble_task.c), and the internal-SRAM budget was measured with the pools
-# static. ESP-IDF defaults this to y; MicroPython's later sdkconfig.ble sets n.
-CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
+# NimBLE's host pools are made at its start, in PSRAM with the rest of its
+# memory (above), not 4.5 KB of internal .bss a console without Bluetooth holds
+# too. ESP-IDF defaults this to y; MicroPython's later sdkconfig.ble sets n.
+CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=y
 
 # --- The panel flush done-ISR runs from IRAM, not flash ---------------------
 # IDF's own default is y; MicroPython's boards/sdkconfig.base turns it off in a
