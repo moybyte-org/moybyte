@@ -2805,7 +2805,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             ws.mark_dirty()
         self._hole = None
         ride = self._banner_hole() if ban else None
-        moved = self.desk_moves(1 / 60, ban if ride is not None else 0)
+        moved = self.desk_moves(1 / 60) if ride is None else self.desk_moves(1 / 60, ban)
         ended = self._moved_f == f - 1 and not moved
         if moved:
             self._moved_f = f
