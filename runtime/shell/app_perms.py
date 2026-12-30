@@ -160,7 +160,7 @@ TABLE = (
     ("lease", "lease", ("python", "lua", "wasm", "elf"), "full", "lease", ()),
     ("full_access", "full_access", ("wasm", "elf"), "Full access to the console", None, ()),
     ("http", "api:http", ("python", "lua", "wasm", "elf"),
-     "Fetch pages from the internet and your network", "wifi", ()),
+     "Use the internet and your network", "wifi", ()),
     ("mic", "api:mic", ("python", "lua", "wasm", "elf"), "Record with the microphone", "mic", ()),
     ("lora", "api:lora", ("python", "lua", "wasm", "elf"),
      "Send and receive on the LoRa radio", "lora", ()),

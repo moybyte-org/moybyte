@@ -87,7 +87,7 @@ def test_network_on_a_tier_without_it_is_refused_naming_http(runtime):
                    'reaches the internet through "http"' % runtime)
     cart["permissions"] = ["http", "prefs"]
     assert P.check(cart, None, ("wifi",)) == (["http", "prefs"], [], None)
-    assert P.prompt(cart)[0] == "Fetch pages from the internet and your network"
+    assert P.prompt(cart)[0] == "Use the internet and your network"
     # a wasm app whose native service holds the sockets asks for them rightly
     app = {"runtime": "wasm", "type": "app", "permissions": ["network"],
            "entries": {"service": "svc.elf"}}
