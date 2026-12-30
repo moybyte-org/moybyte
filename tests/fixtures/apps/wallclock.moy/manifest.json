@@ -1,0 +1,9 @@
+{
+  "format": "moy-1",
+  "title": "Wall Clock",
+  "id": "local.wallclock",
+  "runtime": "lua",
+  "main": "main.lua",
+  "extensions": ["moybyte.uitree", "moybyte.app"],
+  "moybyte": {"type": "app", "front": true, "permissions": []}
+}

@@ -2753,7 +2753,7 @@ ends in a Kids desk row that turns it on. It is every board's.
 
 An app can be what a console shows first: `"moybyte": {"front": true}` in its
 manifest says it is made for that (`docs/app_api_v1.md` §2), and Settings'
-"Start in" (Front page) picks one, or the home. The shell knows no app by
+"Start in" (Start page) picks one, or the home. The shell knows no app by
 name, and the group shows where such an app is installed. The owner asked for
 it for a console used as a home display, whose app comes from the store
 (#475).
@@ -2763,6 +2763,17 @@ frames later, at full screen, without an opening counted or anything the
 person set about its window changed (`runtime/shell/front_page.py`). Close and
 the HOME key lead to the home: on the desk HOME puts a full-screen app's
 window to its chip like any other window, a game's stays up.
+
+With nobody touching the console it comes back by itself: "Back after" in the
+same group, 1, 3 (the default) or 10 minutes, or never. Over the home, or a
+desk with every window put away, it comes after that long; over anything else
+after ten minutes at least, which the row's line says, and what was in front
+is put aside as it is. Music playing counts as somebody. It never comes over a
+question, over words being typed (a field's edit, the Editor's code and the
+Terminal always), over a match or a game that cannot be put aside, over an
+update, or while a computer has the card. The app has no part in any of it
+(`FrontPage._look`; `tests/test_start_page.py` proves it with an app that has
+no line for it).
 
 It can lock nobody out:
 

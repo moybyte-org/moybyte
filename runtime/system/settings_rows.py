@@ -29,6 +29,7 @@ import uitree_app
 from ticks import _ticks_ms, _ticks_diff
 import ssh_service as _ssh
 import wallclock as _wc
+from front_page import BACKS, OVER_APP
 from idle_ladder import ROWS as IDLE_ROWS, STEPS as IDLE_STEPS, DIM, saver_now, savers
 from settings_model import SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
 from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STABLE_BETA
@@ -38,6 +39,7 @@ GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "game_large", "pad_top", "show_fps")
 OWN = ("crisp_pixels", "game_large", "pad_top")     # their rows, Game picture and Touch controls, have their own states
 FRONT = ("front_bar",)
+BACK_SECS = tuple(str(n) for n in BACKS)
 GENERAL = ("usb_pad", "boot_anim", "phone_keys", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
@@ -74,6 +76,8 @@ s = ui.state(
     home_style=ui.enum(*HOMES, init="theme"),
     fronts=ui.model(key="v", v="", word=""),
     front=ui.row_of("fronts"),
+    front_back=ui.enum(*BACK_SECS, init="180"),
+    front_back_said="",         # "" where it never comes back
     front_off="",               # why the page last picked is off
     has_front=False, has_start_in=False,        # an app that can be the front page; what the console starts in
     screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
@@ -98,6 +102,7 @@ ui.labels("pictures", {"normal": "Normal", "sharp": "Sharp", "large": "Large"})
 ui.labels("sides", {"beside": "Beside", "top": "On top"})
 ui.labels("overs", {"off": "Off", "top": "On top"})
 ui.labels("channels", dict(zip(CHANNELS, _STABLE_BETA)))
+ui.labels("backs", dict((str(n), _idle_word(n) if n else "Never") for n in BACKS))
 ui.labels("idle", dict((str(t), _idle_word(t)) for t in IDLE_STEPS))
 
 
@@ -266,6 +271,7 @@ def rows_read(sl, page):
         kept["gen"], kept["system"] = gen, ws.system      # the settings rows moved: read again
         kept["volume"] = sl.level("volume")[0]
         kept["brightness"] = sl.level("brightness")[0]
+        kept["front_back"] = str(ws.front_page.back_secs())
         kept["name"] = str(ws.system.get("name", "") or "")
         kept["name_shown"] = _ssh.name(ws)
     got["volume"] = kept["volume"]
@@ -278,6 +284,8 @@ def rows_read(sl, page):
         got["ota_channel"] = "beta" if ws.toggles.ota_channel() == "unstable" else "stable"
     got["can_type"] = bool(ws.text.can_type())
     got["name"] = kept["name"]
+    got["front_back"] = kept["front_back"]
+    got["front_back_said"] = BACK_SAID if kept["front_back"] != "0" else ""
     got["name_shown"] = kept["name_shown"]
     lvl = ws.battery_level()
     got["has_battery"] = lvl is not None
@@ -384,6 +392,10 @@ def front_set():
     uitree_app.env().ws.front_page.pick(s.front or None)
 
 
+def front_back_set():
+    uitree_app.env().ws.front_page.set_back(int(s.front_back))
+
+
 def pad_side_set():
     uitree_app.env().ws.toggles.set_pad_top(s.pad_side == "top")
 
@@ -483,6 +495,7 @@ ui.hook("zoom_set", zoom_set)
 ui.hook("layout_set", layout_set)
 ui.hook("home_set", home_set)
 ui.hook("front_set", front_set)
+ui.hook("front_back_set", front_back_set)
 ui.hook("pad_side_set", pad_side_set)
 ui.hook("pad_over_set", pad_over_set)
 ui.hook("game_picture_set", game_picture_set)
@@ -504,6 +517,7 @@ for _key, _label in IDLE:
 
 # What Use SD card and Screen say beside them: a change is the next start's.
 NEXT_START = "Takes effect at the next start"
+BACK_SAID = "With nobody there. Over another app after %d minutes at least" % (OVER_APP // 60)
 
 
 def _toggle_row(name, label):
@@ -556,11 +570,14 @@ def rows_page():
                         ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
                     if name == "use_card":
                         ui.info("", NEXT_START, shown="has_use_card")
-        with ui.group("Front page", shown="has_front || has_start_in"):
+        with ui.group("Start page", shown="has_front || has_start_in"):
             ui.seg("Start in", "front", text="{.word}", look="cycle", on="front_set",
                    shown="has_start_in")
             ui.info("", "{front_off}", shown="has_start_in && front_off")
             _toggle_row("front_bar", "Hide the top bar")
+            ui.seg("Back after", "front_back", labels="backs", look="cycle", on="front_back_set",
+                   shown="has_start_in && front")
+            ui.info("", "{front_back_said}", shown="has_start_in && front && front_back_said")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):

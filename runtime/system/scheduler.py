@@ -448,6 +448,10 @@ class Scheduler:
         runtime/system/aio.py). Answers its id."""
         return self._plain_wake(self.wakes.every, ms, fn)
 
+    def plain_after(self, ms, fn):
+        """One wake of the shell's in `ms`, without the guard. Answers its id."""
+        return self._plain_wake(self.wakes.after, ms, fn)
+
     def plain_alarm(self, t, fn):
         """An alarm of the shell's at Unix time `t` that the tick runs without
         the guard and that lights nothing (cron's and at's,
@@ -1768,4 +1772,4 @@ def _heal_later(auto):
         if auto.heal([p.name for p in SCHED.services() if p.name in SCHED.pending or (
                 p.state != EXITED and _ticks_diff(now, p.started) < auto.WINDOW_MS)]):
             _heal_later(auto)
-    SCHED._plain_wake(SCHED.wakes.after, auto.WINDOW_MS, heal)
+    SCHED.plain_after(auto.WINDOW_MS, heal)

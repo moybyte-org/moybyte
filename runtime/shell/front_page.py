@@ -4,8 +4,10 @@
 #   FrontPage.pick      Settings' "Start in"
 #   FrontPage.boot      the start: whether there is one to open
 #   FrontPage.frame     ...opened once nothing is in its way, then watched
-"""The front page: the app a console opens by itself at its start (owner,
-2026-12-29; docs/theme_and_shell_2026-11.md §8.14).
+#   FrontPage.set_back  Settings' "Back after"
+#   FrontPage._look     the return after a while with nobody there
+"""The front page: the app a console opens by itself at its start, and comes
+back to (owner, 2026-12-29; docs/theme_and_shell_2026-11.md §8.14).
 
 An app whose manifest says `"moybyte": {"front": true}` can be it, and
 Settings' "Start in" picks one: `front_app` in the settings rows, the cart's
@@ -13,7 +15,7 @@ id, absent for the console's own home. The shell knows no app by name.
 
 The home stands beneath it. The console's first frame is the home's, as on
 every console, and the app opens over it a few frames later, at full screen,
-as a tap on it would open it: its Close and the HOME key lead to the home. So
+as a tap on it would open it: its Close and the HOME key there lead to the home. So
 what the start proves (the recovery floor's count, native/moy_kernel) it
 proves without the app.
 
@@ -29,13 +31,25 @@ record where the board went down and by `frame` where the app's own error or a
 hang ended its run in the start's first minute. The second turns "Start in"
 back to the home.
 
+With nobody touching the console it comes back by itself ("Back after",
+`front_back`, seconds, 0 never): over the home after that long, over anything
+else after ten minutes at least. `_holds` is what it never comes over. One
+wake counts, set for when the time could be up, so no frame asks.
+
 A console with no front page pays one read of a row that is not there."""
 
 import crash_guard as _cg
+import scheduler as _scheduler
 import ui_draw as _ui_draw
+from front import FRONT as _FRONT, SHELL as _SHELL
 from ticks import _ticks_ms, _ticks_diff
 
 KEY = "front_app"
+BACK = "front_back"
+BACKS = (60, 180, 600, 0)       # what "Back after" offers, seconds; 0: never
+BACK_DEFAULT = 180
+OVER_APP = 600          # at least this long over anything but the home
+HELD_S = 10             # how soon it looks again where something holds it
 SETTLE = 8              # frames the home shows first: a key held down is heard in them
 ASK_MS = 1000           # how often an update still unconfirmed is asked for
 
@@ -45,6 +59,18 @@ try:
     from moy_kernel import unconfirmed as _unconfirmed
 except ImportError:     # no image to confirm off a board
     _unconfirmed = None
+
+
+def _idle_secs():
+    """Seconds since anybody touched the console; 0 while it plays music."""
+    import devices
+    if devices.MEDIA[0]:
+        return 0
+    try:
+        import moy_loop
+    except ImportError:         # a console with no screen
+        return 0
+    return moy_loop.idle_secs()
 
 
 class FrontPage:
@@ -59,6 +85,7 @@ class FrontPage:
         self._cid = None
         self._gen = None
         self._there = False
+        self._wake = None       # the wake that looks whether nobody is there
 
     # -- the choice ----------------------------------------------------------------
 
@@ -105,6 +132,16 @@ class FrontPage:
             ws.autorun.forgive(cid)
         else:
             ws.system.delete(KEY)
+        self._count()
+
+    def back_secs(self):
+        """Settings' "Back after": seconds, 0 never."""
+        n = self.ws.system.get(BACK, BACK_DEFAULT)
+        return n if n in BACKS else BACK_DEFAULT
+
+    def set_back(self, secs):
+        self.ws.system.set(BACK, secs)
+        self._count()
 
     # -- the start -----------------------------------------------------------------
 
@@ -115,6 +152,7 @@ class FrontPage:
             self.state = _DUE
             self._left = SETTLE
             self._at = 0
+        self._count()
 
     def frame(self):
         if self.state == _WATCHED:
@@ -185,3 +223,70 @@ class FrontPage:
             return
         self.state = _IDLE
         ws.autorun.start_front(None)
+
+    # -- the way back --------------------------------------------------------------
+
+    def shows(self):
+        """Whether the front page is what shows, and works."""
+        return self._front() and self.ws.run.player.cart_error is None
+
+    def _front(self):
+        """Whether its run is what the keys reach, at work or stopped by an error."""
+        ws = self.ws
+        return (ws.cart or {}).get("id") == self.picked() and ws.wm.input_kind() == "desktop"
+
+    def _over_home(self):
+        """Whether nothing is open over the home, or on a desk every window is put away."""
+        ws = self.ws
+        if ws.wm.mode != "desktop":
+            return ws.home.bare()
+        for w in ws.wm.windows.values():
+            if not w.minimized:
+                return False
+        return True
+
+    def _count(self, secs=None):
+        """The next look `secs` from now, by default when nobody could have
+        been there for as long as "Back after" says; none where it says never
+        or no page is picked."""
+        sched = _scheduler.SCHED
+        if self._wake is not None:
+            sched.plain_cancel(self._wake)
+            self._wake = None
+        back = self.back_secs() if self.picked() is not None and self.offered() else 0
+        if back:
+            self._wake = sched.plain_after(1000 * (secs or back), self._look)
+
+    def _look(self):
+        self._wake = None
+        back = self.back_secs()
+        if self.state == _DUE or self.shows() or not self.ws.who.front_page:
+            self._count()
+            return
+        left = (back if self._over_home() or self._front() else max(back, OVER_APP)) - _idle_secs()
+        if left > 0:
+            self._count(min(left, back))
+        elif self._holds():
+            self._count(HELD_S)
+        else:
+            self._count()
+            _FRONT.take(_SHELL, None, self._return)     # at the next frame's start
+
+    def _holds(self):
+        """Whether the page cannot open unasked, or something in front would
+        be lost or waits for somebody: a question, words being typed, a match or a game that cannot be put
+        aside, an update, the card lent to a computer."""
+        ws = self.ws
+        drive = ws.usb_drive
+        cart = self.app()
+        return (cart is None or ws.notices.asks(cart) or self.held or ws.confirm.open or ws.input_policy.typing() or not ws.procs.keeps()
+                or ws.wm.top_is("update") or drive is not None and drive.on)
+
+    def _return(self):
+        ws = self.ws
+        if not self.shows() and not self._holds():
+            cart = self._opens()
+            if cart is not None:
+                if not ws.procs.front_runs(cart):
+                    ws.notices.put_aside()
+                self._start(cart)
