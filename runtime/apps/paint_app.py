@@ -50,6 +50,7 @@ import ui_draw as _ui_draw
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
+from uitree_app import way_room
 from layout_base import bar_rows, content_of, ground_round, metric_class, window_foot, DESK
 from artwork import colour_name
 from paint_doc import PaintDocument, DESK_W, DESK_H, GAME_W, GAME_H
@@ -479,7 +480,7 @@ def _desk_row(words=True, shown=None):
     with ui.split("row", sizes="{lent?70 142 140 1* %d:172 180 1* %d}" % ((412, 424) if words else (160, 160)), gap=5,
                   pad=0, shown=shown):
         with ui.row("row_way", shown="lent"):
-            ui.canvas("way", uitree_app.way_room, h=28, mark=False)
+            ui.canvas("way", way_room, h=28, mark=False)
         with ui.row("row_verbs", pad=6, gap=8):
             ui.button("new", alone=True, kind="bar")
             ui.button("open", alone=True, kind="bar")
