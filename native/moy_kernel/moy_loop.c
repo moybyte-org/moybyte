@@ -894,16 +894,20 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us);
 #pragma weak moy_play_front_frame
 
 // A MOMENT TO SPARE: a job that stands both cores still a few frames long is
-// felt by nobody. No game is in front, the glass is still at its full light,
-// the store's other tasks have been quiet for `quiet_ms`, no update is on its way
-// and no program plays a stream of its own, whose short ring holds less than one
-// erase takes (music's holds three), nor holds the microphone, whose DMA ring
-// is as short. Any task may ask.
+// felt by nobody. No game is in front, the glass is still at its full light, the
+// console is not at work behind it (Junior makes a game's code there, whose
+// collections the job would draw out), the store's other tasks have been quiet
+// for SPARE_QUIET_MS, no update is on its way and no program plays a stream of its
+// own, whose short ring holds less than one erase takes (music's holds three),
+// nor holds the microphone, whose DMA ring is as short. Any task may ask.
 #ifdef SPARE
+#define SPARE_WORK_MS 12u               // a pass this long works: an idle one is 7 at most
+#define SPARE_QUIET_MS 1000u            // longer than the rest Junior's code waits for (history_router.CODE_REST_MS)
+
 bool moy_loop_spare_at(uint32_t quiet_ms, bool busy) {
-    return moy_loop_glass_still() && !L.game
+    return moy_loop_glass_still() && !L.game && L.last_elapsed < SPARE_WORK_MS
            && (moy_play_front_live == NULL || !moy_play_front_live())
-           && L.idle.state == MOY_IDLE_AWAKE && quiet_ms >= 500u && !busy;
+           && L.idle.state == MOY_IDLE_AWAKE && quiet_ms >= SPARE_QUIET_MS && !busy;
 }
 
 uint32_t moy_store_quiet_ms(void);
