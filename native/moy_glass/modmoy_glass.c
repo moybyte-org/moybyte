@@ -902,7 +902,7 @@ static mp_obj_t glass_game_composite(size_t n_args, const mp_obj_t *a) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_game_composite_obj, 10, 10,
                                            glass_game_composite);
 
-// game_crisp(on): CRISP PIXELS for every game composite.
+// game_crisp(on): Settings' Game picture, Sharp, for every game composite.
 static mp_obj_t glass_game_crisp(mp_obj_t on) {
     moy_game_crisp(mp_obj_is_true(on));
     return mp_const_none;
@@ -1154,7 +1154,7 @@ bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has) {
 // presents it (`game` None). A DSI compositor's run draws into its canvas, of
 // any size, `game` -- (buf, w, h, ox, oy, scale, bezel, keep, vw, vh) -- which each present
 // composites into the back buffer (the game composite, moy_present_game.c:
-// CRISP PIXELS or the PPA's bilinear scale, the CPU kernel where the PPA does
+// Sharp's or the PPA's bilinear scale, the CPU kernel where the PPA does
 // not take it), then the switch; the rotated compositor takes the same tuple.
 // `bezel` is the console's letterbox colour as the glass holds it (the
 // theme's desktop, wm.bezel), which every scan buffer is cleared to once,

@@ -35,7 +35,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
-PLAY = ("steady", "crisp_pixels", "pad_top", "show_fps")
+PLAY = ("steady", "crisp_pixels", "game_large", "pad_top", "show_fps")
 FRONT = ("front_bar",)
 GENERAL = ("usb_pad", "boot_anim", "phone_keys", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
@@ -48,6 +48,9 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
         "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen", "computers")
 FRONT_FAILED = "%s is off: it failed twice at the start."
 SCREENS = ("portrait", "landscape")
+PICTURES = ("normal", "sharp", "large")
+PICTURE_SAID = {"normal": "The usual size", "sharp": "The usual size, hard edges",
+                "large": "As big as fits, a bit softer"}
 
 s = ui.state(
     wifi_word="", bt_word="", theme_title="", tz_place="", saver_word="", has_savers=False, crash_word="", web_word="", web_why="", trial="",
@@ -73,6 +76,7 @@ s = ui.state(
     front_off="",               # why the page last picked is off
     has_front=False, has_start_in=False,        # an app that can be the front page; what the console starts in
     screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
+    game_picture=ui.enum(*PICTURES, init="normal"), picture_said="",
     pad_side=ui.enum("beside", "top", init="beside"),
     pad_over=ui.enum("off", "top", init="off"), pad_fills=False,    # where a game fills the glass
     volume=0, brightness=0,
@@ -89,6 +93,7 @@ s = ui.state(
 
 ui.labels("homes", dict(zip(HOMES, _HOME_WORDS)))
 ui.labels("screens", {"portrait": "Portrait", "landscape": "Landscape"})
+ui.labels("pictures", {"normal": "Normal", "sharp": "Sharp", "large": "Large"})
 ui.labels("sides", {"beside": "Beside", "top": "On top"})
 ui.labels("overs", {"off": "Off", "top": "On top"})
 ui.labels("channels", dict(zip(CHANNELS, _STABLE_BETA)))
@@ -202,6 +207,8 @@ def rows_read(sl, page):
     _words(sl, kept, got)
     for name, _label, _verb in TOGGLES:
         got[name] = bool(getattr(ws, name, False))
+    got["game_picture"] = ws.toggles.game_picture()
+    got["picture_said"] = PICTURE_SAID[got["game_picture"]]
     got["pad_side"] = "top" if ws.pad_top else "beside"
     got["pad_over"] = "top" if ws.pad_top else "off"
     got["pad_fills"] = ws.panel_wh[0] <= 320 and ws.panel_wh[1] <= 240
@@ -379,6 +386,10 @@ def pad_side_set():
     uitree_app.env().ws.toggles.set_pad_top(s.pad_side == "top")
 
 
+def game_picture_set():
+    uitree_app.env().ws.toggles.set_game_picture(s.game_picture)
+
+
 def pad_over_set():
     uitree_app.env().ws.toggles.set_pad_top(s.pad_over == "top")
 
@@ -472,6 +483,7 @@ ui.hook("home_set", home_set)
 ui.hook("front_set", front_set)
 ui.hook("pad_side_set", pad_side_set)
 ui.hook("pad_over_set", pad_over_set)
+ui.hook("game_picture_set", game_picture_set)
 ui.hook("screen_set", screen_set)
 ui.hook("channel_set", channel_set)
 ui.hook("volume_set", volume_set)
@@ -555,7 +567,11 @@ def rows_page():
                            shown="has_pad_top && !pad_fills")
                     ui.seg(label, "pad_over", labels="overs", look="cycle", on="pad_over_set",
                            shown="has_pad_top && pad_fills")
-                elif name in PLAY:
+                elif name == "crisp_pixels":
+                    ui.seg(label, "game_picture", labels="pictures", look="cycle",
+                           on="game_picture_set", shown="has_crisp_pixels")
+                    ui.info("", "{picture_said}", shown="has_crisp_pixels")
+                elif name in PLAY and name != "game_large":
                     _toggle_row(name, label)
         with ui.group("Power", shown="has_idle_blank"):
             ui.link("saver", "{saver_word}", shown="has_savers")

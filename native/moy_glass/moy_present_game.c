@@ -3,7 +3,7 @@
 // device/p4_canvas.py), the rotated compositor's paint route and the
 // kernel's front (modmoy_glass.c).
 //
-// The choice. CRISP PIXELS takes the PPA's banded nearest
+// The choice. Settings' Game picture, Sharp, takes the PPA's banded nearest
 // (moy_ppa_k_crisp, an SRAM bounce byte-exact against the CPU kernel);
 // otherwise the PPA's bilinear scale (moy_ppa_k_scale, or _nb when the
 // caller defers the show); and the CPU kernel's nearest (mg_blit565_scale)
@@ -13,10 +13,10 @@
 // demotes the composite to the CPU kernel for the kernel's life; a crisp
 // refusal (no SRAM bands, a submit refused) takes the CPU kernel for that
 // call alone and demotes nothing. A compiled cart's direct-colour frame
-// (`frame`) keeps the bilinear scale whatever CRISP PIXELS says, as its
+// (`frame`) keeps the bilinear scale whatever Sharp says, as its
 // quiet frames, scaled straight from the snapshot, do. A scale that is no
-// whole number (a game on a glass too narrow for it twice) is the engine's
-// sixteenths; under CRISP PIXELS it is the CPU's nearest (moy_sized_paint),
+// whole number (Large, and an upright glass) is the engine's
+// sixteenths; under Sharp it is the CPU's nearest (moy_sized_paint),
 // whose uneven pixels stay sharp.
 
 #include <string.h>

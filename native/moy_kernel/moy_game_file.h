@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define MOY_GAME_FILE_MAGIC 0x31424d47u     // "GMB1"
-#define MOY_GAME_FILE_VER 1u
+#define MOY_GAME_FILE_VER 2u
 #define MOY_GAME_FILE_MAX (4u * 1024u * 1024u)
 #define MOY_GAME_FILE_PACK 0x5a424d47u      // "GMBZ", the file's bytes, then the stream
 enum {                                      // flags
@@ -51,6 +51,13 @@ enum {
     MOY_GF_PARTS,
 };
 
+// Where the game stands on the glass as it is seen, picked by the console
+// (FullscreenStackWM.game_place): its corner, and its scale in sixteenths.
+typedef struct {
+    int16_t x, y, s16;
+} moy_game_place_t;
+enum { MOY_GAME_ALONE, MOY_GAME_BESIDE, MOY_GAME_TOP, MOY_GAME_PLACES };    // no pad, each of the two
+
 typedef struct {
     uint32_t magic, total, crc;             // crc32 of everything after it
     uint16_t ver, head;                     // this struct's bytes
@@ -58,7 +65,8 @@ typedef struct {
     uint8_t depth, flags, volume, test;     // test: MOY_GAME_TEST_*, the dev channel's
     int32_t ring;                           // its "audio_ring"
     int32_t buttons;                        // its "buttons" (moy_play_cart_mask)
-    uint16_t bezel, spare;                  // the colour around the game; 0
+    uint16_t bezel;                         // the colour around the game
+    moy_game_place_t place[MOY_GAME_PLACES];
     uint32_t len[MOY_GF_PARTS];
 } moy_game_file_head_t;
 

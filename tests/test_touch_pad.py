@@ -2010,7 +2010,8 @@ def test_the_pad_goes_into_a_block_and_comes_back_for_a_start_with_no_console(tm
     ws, drv = _play(tmp_path)
     tp = ws.tpad
     pause = tp.pause
-    beside, top = tp.packed(bezel(ws), 192, 60, 640, 480)
+    (beside, top), places = tp.packed(bezel(ws), 320, 240)
+    assert places == [(192, 60, 2)] * 3
     assert beside and top and beside != top
     lib = _lib()
     side = pause[2]
@@ -2115,11 +2116,11 @@ def test_a_start_of_its_own_always_has_the_pad_it_asks_for(tmp_path, monkeypatch
     monkeypatch.setattr(ws.tpad, "packed", lambda *a: pads.append(packed(*a)) or pads[-1])
     game_boot.start(ws, {"title": "Pong"}, "/sd/x/main.esp32p4.elf", False, 320, 240,
                     None, None, "")
-    (beside, top), flags = pads[0], wrote[0][21]
+    (beside, top), flags = pads[0][0], wrote[0][21]
     assert beside and bool(top) == tops
     assert bool(flags & game_boot.TOP) == tops
 
 
 def test_a_console_nobody_touches_packs_no_pad(tmp_path):
     ws, _drv = _play(tmp_path, inputs=(("keyboard", "keys"),))
-    assert ws.tpad.packed(0, 192, 60, 640, 480) == [b"", b""]
+    assert ws.tpad.packed(0, 320, 240)[0] == [b"", b""]

@@ -171,6 +171,10 @@ keeps the matrix a clean product instead of a pile of special cases.
                            and the desk, a window and the home on the P4. One
                            axis (the layout) from the T-Deck row and the
                            as-shipped P4 row.
+  p4_1024x600_cs2_fs1_large, guition_p4_1280x800_large
+                           a full-screen game under Settings' Game picture,
+                           Large: beside the touch pad, under its stick,
+                           alone and paused, and Settings with that row.
   p4_1024x600_wide_*, guition_p4_1280x800_wide_*
                            Settings and Appearance over the whole of a wide
                            glass, their rows in a column, in every theme.
@@ -627,6 +631,14 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_touchpad": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="touchpad"),
+    # Settings' Game picture, Large, on a P4 held sideways: a full-screen game
+    # by sixteenths beside the touch pad, under its stick, alone, and paused
+    "p4_1024x600_cs2_fs1_large": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="large"),
+    "guition_p4_1280x800_large": dict(
+        sys_size=(1280, 800), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=10.1, plan="large"),
     "guition_tapfloor_touchpad": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5, plan="touchpad"),
@@ -971,6 +983,8 @@ def _surface_plan(ws, cfg):
         return _junior_small_plan(ws)
     if cfg.get("plan") == "touchpad":
         return _touchpad_plan(ws, cfg)
+    if cfg.get("plan") == "large":
+        return _large_plan(ws)
     if cfg.get("plan") == "upright":
         return _upright_plan(ws)
     if cfg.get("plan") == "wide":
@@ -3319,6 +3333,70 @@ TOUCHPAD_HANDHELD = ("touchpad_handheld", "touchpad_handheld_stick",
 TWO_PADDLES = ROOT / "system_carts" / "moybyte.two_paddles.moy"
 
 
+LARGE_SURFACES = ("large_beside", "large_top", "large_alone", "large_paused", "large_settings")
+
+
+def _large_plan(ws):
+    """Star Catcher, held on one frame, on a canvas that takes sixteenths as
+    a P4's does (here by the nearest pixel), and the row that chose it."""
+    from runtime import glass_binding, host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    sc = ws.sys_canvas
+    sc.SCALE_16THS = True
+
+    def blit_game(gc, ox, oy, scale, defer=None, src=None):
+        gc.flush_batch()
+        glass_binding.game_composite(sc._buf, sc.w, sc.h, ox, oy, gc._buf, gc.w, gc.h, scale, False)
+    sc.blit_game = blit_game
+    sc.set_crisp_scale = lambda on: None
+    ws.toggles.set_game_picture("large")
+
+    def frames(n=3):
+        for _ in range(n):
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def pad(top):
+        def enter():
+            ws.toggles.set_pad_top(top)
+            frames()
+            assert ws.tpad.shows() and ws.wm.viewport()[2] % 1
+        return enter
+
+    def beside():
+        ws.wm.enter_console()
+        open_cart(ws, "Star Catcher")
+        frames()
+        ws.run.player.update = None
+        pad(False)()
+
+    def alone():
+        ws.input_used("ble")
+        frames()
+        assert not ws.tpad.shows() and ws.wm.viewport()[2] % 1
+
+    def paused():
+        ws.pause.show()
+        frames()
+        assert ws.pause.open
+
+    def settings():
+        ws.pause.close()
+        ws.spine.exit()
+        ws.wm.leave_console()
+        ws.home.open_desk()
+        ws.open_settings()
+        frames(2)
+        ws.wm.toggle_max(ws.wm.windows["settings"])
+        frames()
+        ws.settings_layer._want = "game_picture"
+        frames(30)
+
+    return [("large_beside", beside), ("large_top", pad(True)), ("large_alone", alone),
+            ("large_paused", paused), ("large_settings", settings)]
+
+
 def _touchpad_plan(ws, cfg):
     """Moy's Jump on a console played by touch, its game held on one
     frame: the touch pad beside it full screen, then with the stick held up
@@ -3572,6 +3650,8 @@ def surface_names(config_name):
     if cfg.get("plan") == "wide":
         return ["wide_settings", "wide_settings_foot"] + (
             ["wide_" + p for p in WIDE_PAGES] if cfg["theme"] == "window" else []) + ["wide_appearance"]
+    if cfg.get("plan") == "large":
+        return list(LARGE_SURFACES)
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
     if cfg.get("plan") == "setup":

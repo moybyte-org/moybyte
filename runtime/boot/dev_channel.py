@@ -1456,7 +1456,9 @@ class DevChannel:
                       and every periodic line, PERF included
       steady 0|1      the tick model's STEADY / FREE knob (#217)
       crisp 0|1       the #204 nearest-neighbour composite of palette-based
-                      game frames -- these two are SETTINGS_TOGGLES
+                      game frames
+      large 0|1       a full-screen game as large as fits, by sixteenths
+                      -- these three are SETTINGS_TOGGLES
                       entries that declared a serial word, not branches
                       written here; a board whose capability gate says no
                       declines the word. None persists, so a test or a

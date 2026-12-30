@@ -173,7 +173,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   the write-allocate read (cls, a big rect, an rrect's middle rows); sprite
   BATCHING on it is a dead end (~10× worse than `spr_batch`: per-op submit
   dwarfs a tiny blit); its scaler is fixed BILINEAR in silicon, so pixel art
-  goes through Settings → CRISP PIXELS (`moy_ppa_k_crisp`, a banded SRAM
+  goes through Settings → Game picture, Sharp (`moy_ppa_k_crisp`, a banded SRAM
   bounce byte-exact against the CPU kernel, #204), one choice in one C body
   for the canvas, the rotated paint route and the kernel's front
   (`native/moy_glass/moy_present_game.c`). The triple framebuffer
@@ -480,7 +480,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   the windowed desk's re-composite included — is shown again from. It is
   written into the canvas only when something needs it there (the CartFrame
   rules). A palette frame keeps the blit: ESP-IDF disables the PPA's palette
-  mode. CRISP PIXELS is the canvas composite's alone; a direct-colour frame
+  mode. Sharp is the canvas composite's alone; a direct-colour frame
   is always the bilinear scale. A fullscreen compiled play (console mode, or
   a game full screen on the desk once the glass around it is still) runs in
   the kernel's front with the VM up, and the same scale and snapshot are C

@@ -393,8 +393,8 @@ static const struct {
 // A place on the glass of control `g` alone, with room around it for the stick's way.
 static void find(hand_t *a, const moy_view_t *v, int g) {
     int far = g == MOY_TPAD_STICK ? 70 : 6;
-    a->x = v->ox + v->w * v->scale / 2;
-    a->y = v->oy + v->h * v->scale / 2;
+    a->x = v->ox + v->bw / 2;
+    a->y = v->oy + v->bh / 2;
     for (int y = 0; g != MOY_TPAD_NONE && y < v->gh; y += 4) {
         for (int x = 0; x < v->gw; x += 4) {
             if (moy_tpad_at(x, y) == g && moy_tpad_also(x, y) == MOY_TPAD_NONE
@@ -491,7 +491,7 @@ static void input(in_t *in, moy_view_t *v, bool card) {
         }
     }
     moy_input_begin_frame(t, now);
-    const moy_game_glass_t glass = { v->ox, v->oy, v->w * v->scale, v->h * v->scale, v->pad_on };
+    const moy_game_glass_t glass = { v->ox, v->oy, v->bw, v->bh, v->pad_on };
     moy_game_in_t *g = &s_g->in;
     moy_game_in_frame(g, t, now, card ? NULL : &glass);
     in->keyed = g->keys != 0;
@@ -636,7 +636,7 @@ static void play(moy_game_back_t *b) {
     }
     moy_view_t *v = &s_g->view;
     card_t *card = &s_g->card;
-    if (!moy_view_up(v, GAME_PID, h->w, h->h, h->bezel)
+    if (!moy_view_up(v, GAME_PID, h->w, h->h, h->bezel, h->place)
         || !moy_card_read(&v->card, s_file.part[MOY_GF_CARD], s_file.len[MOY_GF_CARD])
         || !card_up(card, v, h, b)) {
         snprintf(b->err, sizeof b->err, "no room for its picture");
@@ -668,7 +668,7 @@ static void play(moy_game_back_t *b) {
     }
     at(AT_GAME);
     left("game");
-    moy_screen_slot_glass(GAME_PID, v->scale * 16);
+    moy_screen_slot_glass(GAME_PID, v->s16);
     moy_screen_slot_lend(GAME_PID, 1);
     int32_t words[MOY_OS_FRAME_WORDS] = { 0 };
     words[MOY_OS_FRAME_IN_PLAYERS] = 1;

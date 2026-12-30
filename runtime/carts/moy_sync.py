@@ -720,6 +720,7 @@ SYSTEM_KEYS = {
     "starter_copy": _HERE,  # the folder of the kid's own Moy's Jump (`Home.own_starter`)
     "own_copies": _HERE,    # shipped folder -> the user's own copy's (`Home.own_copy`)
     "crisp_pixels": _HERE,
+    "game_large": _HERE,
     "pad_top": _HERE,
     "front_bar": _HERE,
     "front_bar_told": _HERE,    # it has said how the hidden bar comes back

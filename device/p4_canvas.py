@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   P4SystemCanvas                   the P4 system canvas: PPA fill, scale and present
 #   P4SystemCanvas.enable_ppa        probe and register the PPA
-#   P4SystemCanvas.set_crisp_scale   CRISP PIXELS
+#   P4SystemCanvas.set_crisp_scale   Game picture, Sharp
 #   P4SystemCanvas.present_frame     a compiled cart's frame on the PPA
 #   P4SystemCanvas.blit_strip_async  the drag stamp-defer hook
 #   run_ppa_smoke                    A/B the PPA against the CPU blit
@@ -152,7 +152,7 @@ class P4SystemCanvas(SystemCanvas):
         return SystemCanvas.cls(self, c, ahead)
 
     def set_crisp_scale(self, on):
-        """Settings -> CRISP PIXELS (probed by the console's crisp-pixels
+        """Settings -> Game picture, Sharp (probed by the console's crisp-pixels
         setter): the game composite (moy_glass.game_composite, one C body for
         this canvas, the rotated compositor's paint route and the kernel's
         front) goes nearest-neighbour instead of the PPA's fixed bilinear
@@ -339,13 +339,13 @@ class P4SystemCanvas(SystemCanvas):
             free()
 
     def _blit_game_full(self, gc, ox, oy, scale, defer=None):
-        """wm_paint._blit_game's device path (#58/#73): integer-scale the
+        """wm_paint._blit_game's device path (#58/#73): scale the
         game canvas into this surface at (ox, oy) through the game composite
         (moy_glass.game_composite, native/moy_glass/moy_present_game.c): the
-        PPA's banded nearest under CRISP PIXELS, else its bilinear scale (DMA,
+        PPA's banded nearest under Sharp, else its bilinear scale (DMA,
         ~2.6x faster than the CPU blit -- measured), the CPU kernel's nearest
         where the PPA does not take it. The two scales do NOT write the same
-        bytes, which is the trade CRISP PIXELS makes; the crisp path and the
+        bytes, which is the trade Sharp makes; the crisp path and the
         CPU kernel do. A PPA error demotes the composite to the CPU kernel,
         and this canvas's other PPA hooks with it.
 
@@ -469,7 +469,7 @@ class P4SystemCanvas(SystemCanvas):
         scales `view` itself: its deferred composite is a "game" show, fenced
         before the cart's next hook as the canvas's is. The rotated
         compositor's quiet-frame op outlives that fence, so it scales the
-        snapshot. CRISP PIXELS does not apply: the bilinear scale is the
+        snapshot. Sharp does not apply: the bilinear scale is the
         frame's either way. False when it cannot take the frame -- a palette
         frame, a geometry the PPA cannot place, more patch rows than the
         picture holds, no scratch: the caller settles it into the canvas and

@@ -648,7 +648,9 @@ its own letter, and a value that is not a list, or not four characters, counts a
 **Declaring a smaller canvas (SPEC.md 1/3.1):** `manifest.json` may carry
 `"canvas": "160x120"` or `"canvas": "128x128"` (default `"320x240"`) — the cart
 then plays on a genuinely smaller raster: `W`/`H` report it, every verb clips to
-it, and the console integer-scales it up centered on the screen. The set is
+it, and the console scales it up centered on the screen: by a whole number,
+or on a P4 as large as fits where the person chose that (Settings, Game
+picture, Large). The set is
 **closed** (those three sizes only); anything else is refused at start, never run
 at the wrong dimensions. A 128x128 PICO-8 port that can spare 8 rows pairs this
 with `view(128, 120)` so the 4:3 glass fills its height (2x on the handheld, 5x

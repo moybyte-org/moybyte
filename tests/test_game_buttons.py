@@ -215,7 +215,7 @@ def own(tmp_path, monkeypatch):
     tp = ws.tpad
     monkeypatch.setattr(tpt, "OTHERS", GAME)
     from wm_paint import bezel
-    block, _top = tp.packed(bezel(ws), *tpt._game_rect(ws))
+    (block, _top), _places = tp.packed(bezel(ws), 320, 240)
     tpt._frames(ws, _drv, 4)
     side = tp.pause[2]
     whole = block[:len(block) - 2 * side * side]

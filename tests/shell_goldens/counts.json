@@ -175,6 +175,13 @@
     "tasks_notes": [[10, 16], [10, 16]],
     "tasks_two_games": [[9, 24], [9, 24]]
   },
+  "guition_p4_1280x800_large": {
+    "large_alone": [[1, 1], [1, 1]],
+    "large_beside": [[1, 1], [1, 1]],
+    "large_paused": [[8, 15], [8, 15]],
+    "large_settings": [[9, 3], [9, 3]],
+    "large_top": [[1, 1], [1, 1]]
+  },
   "guition_p4_1280x800_tasks": {
     "note_banner": [[11, 36], [11, 36]],
     "rec_indicator": [[8, 11], [8, 11]],
@@ -613,6 +620,13 @@
     "launcher_make": [[3, 14], [0, 0]],
     "launcher_mine": [[3, 7], [0, 0]],
     "settings": [[38, 25], [38, 25]]
+  },
+  "p4_1024x600_cs2_fs1_large": {
+    "large_alone": [[1, 1], [1, 1]],
+    "large_beside": [[1, 1], [1, 1]],
+    "large_paused": [[8, 15], [8, 15]],
+    "large_settings": [[9, 3], [9, 3]],
+    "large_top": [[1, 1], [1, 1]]
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [[11, 6], [11, 6]],

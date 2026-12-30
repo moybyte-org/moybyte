@@ -58,7 +58,7 @@ _SET_ROW_H = 26
 
 
 def _gate_crisp_scale(ws):
-    """CRISP PIXELS exists only where the hardware scaler is fixed bilinear
+    """GAME PICTURE exists only where the hardware scaler is fixed bilinear
     (the P4's PPA, the one such tier); every other composite is nearest
     already, and the canvas hook is how a board says so."""
     return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
@@ -102,15 +102,21 @@ SETTINGS_TOGGLES = (
     # and a heavy menu does not condemn the game; OFF (FREE) it follows load
     # on every draw frame and judders at transitions. Default ON.
     ("steady", "STEADY", True, "set_steady", None, "steady"),
-    # CRISP PIXELS (#204): nearest-neighbour composite of the palette-based
+    # GAME PICTURE's Sharp (#204): nearest-neighbour composite of the palette-based
     # game -- every cart drawn through the canvas, and a compiled cart's
     # palette frames -- instead of the PPA's fixed-bilinear scaler; a compiled
     # cart's direct-colour (blit565) frame keeps the bilinear scale either
     # way. Sits by STEADY -- both are play-time quality/perf trades. Default
     # OFF: smooth is the shipped behaviour, and the trade is sharp pixel art
     # against a real per-frame CPU cost the async PPA path does not pay.
-    ("crisp_pixels", "CRISP PIXELS", False, "set_crisp_pixels",
+    ("crisp_pixels", "GAME PICTURE", False, "set_crisp_pixels",
      _gate_crisp_scale, "crisp"),
+    # ...and its Large: a full-screen game as large as fits with its shape kept, by
+    # sixteenths, in place of the largest whole step
+    # (`FullscreenStackWM.game_place`). Settings shows the two as one row,
+    # Game picture: Normal (neither), Sharp (crisp_pixels), Large.
+    ("game_large", "GAME PICTURE", False, "set_game_large",
+     _gate_crisp_scale, "large"),
     # TOUCH CONTROLS (runtime/shell/touch_pad.py, ON TOP): the stick beside
     # the game, or over its picture at full size. None stored is the board's
     # own (`SettingsToggles.pad_top_default`).

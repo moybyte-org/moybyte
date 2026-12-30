@@ -21,7 +21,8 @@ static void *room(size_t n) {
     return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM);
 }
 
-bool moy_view_up(moy_view_t *v, uint32_t pid, int w, int h, uint16_t bezel) {
+bool moy_view_up(moy_view_t *v, uint32_t pid, int w, int h, uint16_t bezel,
+                 const moy_game_place_t at[MOY_GAME_PLACES]) {
     moy_rgeom_t g;
     moy_k_geom(&g);
     memset(v, 0, sizeof *v);
@@ -34,14 +35,16 @@ bool moy_view_up(moy_view_t *v, uint32_t pid, int w, int h, uint16_t bezel) {
     v->fh = g.fb_h;
     v->rot = g.rot;
     v->bezel = bezel;
-    v->scale = g.w / w < g.h / h ? g.w / w : g.h / h;
+    v->g[0] = v->g[4] = w, v->g[1] = v->g[5] = h;
     v->back = 1;
     v->last = v->held = -1;
-    if (v->scale < 1) {
-        return false;
+    memcpy(v->at, at, sizeof v->at);
+    for (int i = 0; i < MOY_GAME_PLACES; i++) {
+        if (at[i].x < 0 || at[i].y < 0 || at[i].s16 < 16 || at[i].x + w * at[i].s16 / 16 > g.w
+            || at[i].y + h * at[i].s16 / 16 > g.h) {
+            return false;
+        }
     }
-    v->ox = (g.w - w * v->scale) / 2;
-    v->oy = (g.h - h * v->scale) / 2;
     v->rgb = room((size_t)w * (size_t)h * 2u);
     v->around = room((size_t)v->gw * (size_t)v->gh * 2u);
     if (v->rgb == NULL || v->around == NULL) {
@@ -106,7 +109,18 @@ void moy_view_pads(moy_view_t *v, const uint8_t *beside, uint32_t nb, const uint
     v->pad_n[1] = nt;
 }
 
+static bool pad_load(moy_view_t *v, bool on, bool top);
+
 void moy_view_pad(moy_view_t *v, bool on, bool top) {
+    v->pad_on = pad_load(v, on, top);
+    const moy_game_place_t *p = &v->at[!v->pad_on ? MOY_GAME_ALONE : top ? MOY_GAME_TOP
+                                                                         : MOY_GAME_BESIDE];
+    v->ox = p->x, v->oy = p->y, v->s16 = p->s16;
+    v->bw = v->w * v->s16 / 16, v->bh = v->h * v->s16 / 16;
+    moy_screen_slot_glass(v->pid, v->s16);
+}
+
+static bool pad_load(moy_view_t *v, bool on, bool top) {
     int32_t held[MOY_TPAD_KEPT] = { 0 };
     uint8_t *none = (uint8_t *)held;
     size_t all = (size_t)v->gw * (size_t)v->gh;
@@ -115,11 +129,10 @@ void moy_view_pad(moy_view_t *v, bool on, bool top) {
     }
     owe(v, 0, 0, v->gw, v->gh);
     moy_tpad_hand(0, none, sizeof held);
-    v->pad_on = false;
     v->pad_top = top;
     const uint8_t *b = v->pads[top];
     if (!on || b == NULL) {
-        return;
+        return false;
     }
     // Its block, then beside a game pause's picture, a square of the geometry's side.
     int16_t g[MOY_TPAD_GEO];
@@ -131,21 +144,22 @@ void moy_view_pad(moy_view_t *v, bool on, bool top) {
                    || py + s > v->gh))
         || moy_tpad_load(b, v->pad_n[top] - pic, v->gw, v->gh) != 0) {
         v->pads[top] = NULL;            // none to show, and none to ask for again
-        return;
+        return false;
     }
     memset(held, 0, sizeof held);
-    v->pad_on = moy_tpad_hand(1, none, sizeof held) == 1;
-    if (!v->pad_on) {
+    if (moy_tpad_hand(1, none, sizeof held) != 1) {
         v->pads[top] = NULL;
+        return false;
     }
-    if (!v->pad_on || over) {
-        return;                         // outlines alone, or none
+    if (over) {
+        return true;                    // outlines alone
     }
     for (int y = 0; y < s; y++) {
         memcpy(v->around + (size_t)(py + y) * (size_t)v->gw + (size_t)px,
                b + v->pad_n[top] - pic + (size_t)y * (size_t)s * 2u, (size_t)s * 2u);
     }
     moy_tpad_owe();
+    return true;
 }
 
 // What the pad drew since the last frame, into `around`, and into `fb` at once
@@ -210,15 +224,23 @@ void moy_view_card_at(const moy_view_t *v, int *x, int *y) {
     *y = (v->gh - v->card.head->h) / 2;
 }
 
-// The picture of the held buffer into `fb`, each channel halved under the card.
-static void held_draw(const moy_view_t *v, uint16_t *fb, bool dim) {
-    const uint16_t *from = moy_dsi_kfbn(v->held);
+// The picture of the held buffer into `fb`, where the game stands now, by the
+// nearest pixel, each channel halved under the card.
+static void held_draw(moy_view_t *v, uint16_t *fb, bool dim) {
+    (void)moy_sized_place(v->g, v->ox, v->oy, v->s16, &v->place);
     moy_view_rect_t r = turned(v, v->place.x, v->place.y, v->place.w, v->place.h);
-    for (int y = r.y0; y < r.y1; y++) {
-        size_t row = (size_t)y * (size_t)v->fw;
-        for (int x = r.x0; x < r.x1; x++) {
-            uint16_t c = from[row + (size_t)x];
-            fb[row + (size_t)x] = dim ? (c >> 1) & 0x7befu : c;
+    moy_view_rect_t o = turned(v, v->from.x, v->from.y, v->from.w, v->from.h);
+    int w = r.x1 - r.x0, h = r.y1 - r.y0, ow = o.x1 - o.x0, oh = o.y1 - o.y0;
+    const uint16_t *held = moy_dsi_kfbn(v->held);
+    for (int y = 0; y < h; y++) {
+        const uint16_t *in = held + (size_t)(o.y0 + y * oh / h) * (size_t)v->fw + (size_t)o.x0;
+        uint16_t *to = fb + (size_t)(r.y0 + y) * (size_t)v->fw + (size_t)r.x0;
+        for (int x = 0, n = 0; x < w; x++) {
+            uint16_t c = *in;
+            to[x] = dim ? (c >> 1) & 0x7befu : c;
+            for (n += ow; n >= w; n -= w) {
+                in++;
+            }
         }
     }
     esp_cache_msync(fb, (size_t)v->fw * (size_t)v->fh * 2u,
@@ -266,15 +288,16 @@ bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire) {
         }
     }
     moy_sized_t p;
-    if (px == NULL || !moy_sized_place(g, v->ox, v->oy, v->scale * 16, &p)) {
+    if (px == NULL || !moy_sized_place(g, v->ox, v->oy, v->s16, &p)) {
         v->why = px == NULL ? "no picture" : "its place";
         moy_screen_slot_let_go(v->pid);
         return false;
     }
     if (memcmp(&v->place, &p, sizeof p) != 0) {
-        owe(v, v->ox, v->oy, v->w * v->scale, v->h * v->scale);     // round a smaller picture
+        owe(v, v->ox, v->oy, v->bw, v->bh);     // round a smaller picture
         v->place = p;
     }
+    memcpy(v->g, g, sizeof v->g);
     uint16_t *fb = moy_dsi_kfbn(v->back);
     bool ok = owed_draw(v, fb);
     int64_t t = moy_now_us();
@@ -313,6 +336,7 @@ void moy_view_light(moy_view_t *v) {
 bool moy_view_card(moy_view_t *v, uint16_t *px) {
     if (v->held < 0) {
         v->held = v->last;
+        v->from = v->place;
         if (v->back == v->held) {
             v->back = (v->back + 1) % MOY_VIEW_BUFS;
         }

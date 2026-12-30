@@ -1,4 +1,5 @@
-"""CRISP PIXELS: the capability-gated nearest-neighbour composite toggle.
+"""Settings' Game picture: Normal, Sharp (`crisp_pixels`, the capability-gated
+nearest-neighbour composite) and Large (`game_large`), one row over two switches.
 
 The P4's PPA scaler is fixed bilinear in silicon, so pixel-art carts composite
 smeared; the Settings row routes the game composite nearest-neighbour instead
@@ -33,7 +34,7 @@ def test_row_is_capability_gated(tmp_path):
     keys = [row[0] for row in rows]
     i = keys.index("crisp_pixels")
     assert keys[i - 1] == "steady"         # sits by its sibling perf trade
-    assert rows[i] == ("crisp_pixels", "CRISP PIXELS", "diag")
+    assert rows[i] == ("crisp_pixels", "GAME PICTURE", "diag")
     assert calls == []                     # showing the row flips nothing
 
 
@@ -61,6 +62,26 @@ def test_boot_apply_does_not_persist_but_reaches_the_canvas(tmp_path):
     assert ws.crisp_pixels is True
     assert ws.system.text("crisp_pixels") is None
     assert calls == [True]
+
+
+def test_one_row_picks_between_three(tmp_path):
+    """Normal is what a console starts with; Sharp and Large take each
+    other's place; a console that kept Crisp pixels comes back Sharp."""
+    ws = build_ws(tmp_path)
+    calls = _grant_hook(ws)
+    t = ws.toggles
+    assert t.game_picture() == "normal"
+    for name, crisp, large in (("large", False, True), ("sharp", True, False), ("large", False, True),
+                               ("normal", False, False), ("sharp", True, False)):
+        t.set_game_picture(name)
+        assert t.game_picture() == name
+        assert (ws.crisp_pixels, ws.game_large) == (crisp, large)
+        assert (bool(ws.system.get("crisp_pixels")), bool(ws.system.get("game_large"))) == (crisp, large)
+        assert (calls[-1] if calls else False) == crisp
+    ws.system.set("crisp_pixels", True)
+    ws.system.delete("game_large")
+    ws.spine.load_system()
+    assert t.game_picture() == "sharp"
 
 
 def test_device_side_is_wired():

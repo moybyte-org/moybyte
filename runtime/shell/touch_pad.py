@@ -512,6 +512,17 @@ class TouchPad:
             return int((max(PAUSE_MM, MIN_TAP_MM) + 2 * GAP_MM) * pm + 0.999)
         return int((STICK_MM + 2 * GAP_MM) * pm)
 
+    def beside_w(self):
+        """The width each side of a full-screen game keeps for it on a wide
+        glass: B up and left of A, which holds the stick too; with the stick
+        on top of the game (`tops`) one button's, the pair over the game's edge
+        (`lined`); the four's where it lists X or Y (`four_w`); pause's alone
+        for a game with no buttons."""
+        if not self.buttons():
+            return self.band_w()
+        across = 1 if self.tops() else 2
+        return max(int((across * BTN_MM + 2 * GAP_MM) * self.per_mm() + 0.999), self.four_w())
+
     def four_w(self):
         """The width a band beside the game up takes to hold A, B, X and Y at
         their size; 0 for a game that lists neither X nor Y, and with the pad
@@ -1742,27 +1753,33 @@ class TouchPad:
         self._wipe = self._buffers()
         self._changed()
 
-    def packed(self, bg, gx, gy, gw, gh):
-        """The pad beside a game at that rect of the glass as a start with no
+    def packed(self, bg, gw, gh):
+        """The pad beside a game of `gw` by `gh` as a start with no
         console shows it (run/game_boot.py): with the stick in the band and
         on top of the game, a block for the kernel each (moy_tpad_pack's,
-        then pause's picture where the console draws it), b"" for one that does not stand there. The pad
-        is let go after, and laid again by the next frame that shows it."""
+        then pause's picture where the console draws it), b"" for one that does not stand there; and
+        the game's place with no pad and with each (`FullscreenStackWM.game_place`).
+        The pad is let go after, and laid again by the next frame that shows it."""
         ws = self.ws
         sc = ws.sys_canvas
         was = self.on, self.mouse, ws.pad_top
         got = []
+        wm = ws.wm
+        places = [wm.game_place(gw, gh, False, sc.h)[:3]]
         lay = sc.new_layer(sc.w, sc.h) if self.available() else None
         for top in (False, True):
             block = b""
+            self.mouse = False
+            ws.pad_top = top
+            places.append(wm.game_place(gw, gh, True, sc.h)[:3])
             if lay is not None:
                 self.on = True
-                self.mouse = False
-                ws.pad_top = top
                 self._released = -1
                 self._key[0] = None
                 lay.cls(bg)
-                if self.place(BESIDE, bg, 0, 0, sc.w, sc.h, gx, gy, gw, gh) and (self.full or self.whole):
+                gx, gy, k = places[-1]
+                if self.place(BESIDE, bg, 0, 0, sc.w, sc.h, gx, gy, int(gw * k),
+                              int(gh * k)) and (self.full or self.whole):
                     self._faced[1] = None
                     self.paint(lay)
                     out = bytearray(tpad_pack(bytearray(0)))
@@ -1777,7 +1794,7 @@ class TouchPad:
             got.append(block)
         self.on, self.mouse, ws.pad_top = was
         self.release()
-        return got
+        return got, places
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w, sq=True):
         """Button `i` (A, B, X, Y): a disc, its square's corners the ground's
