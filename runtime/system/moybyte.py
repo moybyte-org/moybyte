@@ -1119,15 +1119,11 @@ def lit():
 
 
 def idle():
-    """Seconds since anybody touched the console, a key or a pad counted; 0 while it plays music
-    in the background (`moybyte.media`)."""
-    import devices
-    if devices.MEDIA[0]:
-        return 0
+    """Seconds since anybody touched the console, a key or a pad counted; None on a console with no screen."""
     try:
         import moy_loop
     except ImportError:         # a console with no screen
-        return 0
+        return None
     return moy_loop.idle_secs()
 
 

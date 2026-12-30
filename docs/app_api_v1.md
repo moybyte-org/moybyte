@@ -1587,7 +1587,7 @@ answers no (`False`, Lua's `false`, 0 in C) and does nothing where that could
 not be picked up later (a match, a compiled game). Without `front` it answers
 no as well: the player is asked, once over the same app, so say what matters
 with `moybyte.notify`. `moybyte.idle()` tells you when: the seconds nobody touched
-the console, 0 while it plays music in the background.
+the console. An app that is not to come over music asks `moybyte.media.now()`.
 
 **The clipboard** is the `clipboard` permission: the console's own, at most
 4 KiB of text, the global `clipboard` (`put_text(text)`, False for a text

@@ -921,7 +921,8 @@ class ConsoleCalls:
         return _DOOR_ABSENT if t is None else t
 
     def idle(self, g):
-        return _moybyte.idle()
+        n = _moybyte.idle()
+        return _DOOR_ABSENT if n is None else n
 
     def front(self, g):
         if self.__ws.procs.pid_of(g) is None:

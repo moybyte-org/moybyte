@@ -15,12 +15,11 @@ KEEPS = ("Star Catcher", "Letter Blitz", "Harpoon Pop", "Brick Siege", "Coin Que
          "Sakura Lua", "Tap Only Red", "Notes")
 
 
-def test_idle_is_the_ladder_s_own_clock_and_music_is_company(monkeypatch):
+def test_idle_is_the_ladder_s_own_clock_whatever_plays(monkeypatch):
     import moy_loop
     monkeypatch.setattr(moy_loop, "idle_secs", lambda: 612)
-    assert moybyte.idle() == 612
     monkeypatch.setattr(devices, "MEDIA", [7])
-    assert moybyte.idle() == 0
+    assert moybyte.idle() == 612
 
 
 def test_the_ladder_counts_from_the_last_touch():

@@ -945,7 +945,7 @@ do
                      ask = function() return s.said == "told" or s.said == "ask" and s.question == "" end }
     function homing.tick(ms)
         local _, _, _, held = touch()
-        local idle = moybyte.idle and moybyte.idle() or 0       -- (whole seconds, and 0 while the console plays music)
+        local idle = moybyte.idle and moybyte.idle() or 0       -- (whole seconds)
         local moved = held or idle < homing.idle                      -- a finger, a key or a pad
         homing.quiet, homing.idle = moved and 0 or homing.quiet + ms, idle
         if not IDLE or homing.quiet < IDLE or here == "start" then return end
@@ -2457,13 +2457,13 @@ ui.hook("soon", function()
 end)
 
 -- Another app or a game is in front: the home is only listened to, and after AWAY ms that
--- nobody touched the console Home comes back over it, which waits as it is. Not over music, which
--- moybyte.idle counts as a touch, a timer, or a recipe left open, nor over a game that could not be
+-- nobody touched the console Home comes back over it, which waits as it is. Not over music, a timer, or a recipe left open, nor over a game that could not be
 -- picked up again, which moybyte.front says.
 local guards                            -- whether only the sensors that warn are watched
 local function left_alone()
     local cooks = over == 1 and (open_page == "recipe" or open_page == "ask")
-    if IDLE and not s.timing and not cooks and moybyte.idle() * 1000 >= math.max(IDLE, AWAY) then moybyte.front() end
+    if IDLE and not s.timing and not cooks and (moybyte.idle() or 0) * 1000 >= math.max(IDLE, AWAY)
+        and not (moybyte.media and moybyte.media.now()) then moybyte.front() end
 end
 -- (the line goes to the service meanwhile, where one runs)
 function _minimise()
