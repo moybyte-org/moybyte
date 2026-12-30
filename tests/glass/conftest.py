@@ -214,6 +214,8 @@ def left_as_found(request):
     crash = (b.pyval("(%s, %s)" % (on_glass.CRASH, glass.vm_since(request.node.name)),
                      timeout=20) or (None,))[0]
     yield
+    perf.refused_by_design(b)
+    perf.covers_back(b)
     after = _found(b)
     if glass.has("radio_rests") and on_glass.left_over(before["wifi_held"], after["wifi_held"]):
         on_glass.radio_rest_end(b)

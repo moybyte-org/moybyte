@@ -1574,6 +1574,69 @@ def test_forced_counts_of_a_boot_the_board_left_are_not_subtracted(monkeypatch):
     assert not perf.same_boot(1000.0, 1030.0)                 # a reset
 
 
+def test_the_refusals_by_design_are_counted_by_name(monkeypatch):
+    """The home's kept picture, a bar's strip and a card's cover, asked for to
+    take or do without (perf.refused_by_design): refused for want of free bytes they come
+    out of the session's count and stand in the record by name. Every other
+    holder's refusal stays, and theirs for any other reason."""
+    import types
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    monkeypatch.setattr(perf.glass, "has", lambda what: what != "windowed")
+    perf.RUN.start = {}
+    free, piece = "PSRAM's free bytes", "PSRAM's largest block"
+    mem = types.SimpleNamespace(n=0, said="", STRIP=6, SNAPSHOT=2, COVER=8, stats=lambda: (0,) * 9 + (mem.n, 0),
+                                why=lambda: mem.said)
+
+    def ask(why):
+        if why:
+            mem.n += 1
+            mem.said = "moy_mem: a cache of 9 bytes refused (%s): free 1" % why
+
+    class Canvas:
+        why = None
+
+        def new_cache(self, w, h, order):
+            ask(self.why)
+
+        def cache_bytes(self, n, order):
+            ask(self.why)
+    home = types.ModuleType("launcher_layer")
+    home._remade = ask
+    monkeypatch.setitem(sys.modules, "launcher_layer", home)
+    monkeypatch.setitem(sys.modules, "moy_mem", mem)
+    ws = types.SimpleNamespace(sys_canvas=Canvas())
+
+    class Board(_LedgerBoard):
+        def pyval(self, expr, strict=False, timeout=None):
+            if "launcher_layer" in expr:            # a reply is a copy
+                return eval(repr(eval(expr)))
+            return super().pyval(expr, strict, timeout)
+
+        def pyexec(self, src, strict=False, timeout=None):
+            exec(src, {"ws": ws})
+            return True
+    board = Board()
+    monkeypatch.setattr(perf.time, "time", lambda: board.t)
+    assert perf.refused_by_design(board) == 0             # the counts begin
+    for why in (free, None, free, piece):
+        home._remade(why)
+    for ws.sys_canvas.why, order in ((free, mem.STRIP), (None, mem.STRIP), (piece, mem.STRIP),
+                                     (free, mem.SNAPSHOT)):
+        ws.sys_canvas.new_cache(320, 28, order)
+    ask(free)                                             # letters', from the C
+    assert not perf.RUN.covers_owed
+    ws.sys_canvas.why = free
+    ws.sys_canvas.cache_bytes(9, mem.COVER)
+    assert perf.refused_by_design(board) == 4 and perf.RUN.covers_owed and perf.refused_by_design(board) == 0
+    metrics = {"session ledger cache refusals": pp.metric(mem.n, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert mem.n == 8 and metrics["session ledger cache refusals"]["value"] == 4
+    assert perf.RUN.conditions["refused_by_design"] == {
+        perf.HOME_KEPT: 2, perf.BAR_STRIP: 1, perf.COVERS: 1}
+
+
 def test_an_image_s_addresses_are_named_by_its_own_elf_alone(tmp_path, monkeypatch):
     """dist/ can hold an image another tree built, copied here to be flashed:
     this tree's ELF then names every address wrong (2026-12-26, a pass of the

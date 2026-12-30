@@ -3694,10 +3694,11 @@ class Workstation:
 
     def keep_picture(self):
         """The front game leaves the glass it draws on for another screen:
-        its last picture, where its next frame adds to it."""
+        its last picture, where its next frame adds to it. One kept already
+        stays: the page of another screen is on the glass by then."""
         sc = self.sys_canvas
         run = self.run
-        if (run.canvas is sc and getattr(sc, "keeps_ground", False)
+        if (run.picture is None and run.canvas is sc and getattr(sc, "keeps_ground", False)
                 and run.player.on_ground() and sc.run_adds()):
             self._run_ground(sc)
             self._chip_off(sc)
@@ -4639,6 +4640,9 @@ class Workstation:
                     and not self.play_sheet.open and not procs.front_minimised()
                     and (not self.pause.open or self.pause.opens()))
             if _own:
+                if run.picture is not None:     # back from the screen that was over it
+                    _pic, run.picture = run.picture, None
+                    _sc.run_put(_pic)
                 self._run_ground(_sc)
                 _at = _sc._buf
             else:

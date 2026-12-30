@@ -475,7 +475,11 @@ def test_perf_drift_ledger(end_probe):
     """What the session cost the PSRAM ledger, read at its end: the takes
     refused, the caches refused and dropped and the gives of blocks it never
     booked, each within its band of the board's history, which gates them
-    LOWER (native/moy_kernel/memory_budget.md section 7)."""
+    LOWER (native/moy_kernel/memory_budget.md section 7), less those
+    refused by design (perf.refused_by_design), which the record keeps by
+    name."""
+    print("%s refused by design: %s" % (
+        glass.BOARD, perf.RUN.conditions.get("refused_by_design") or "none"))
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
     assert not worse, perf.worse_text(worse)
 

@@ -76,6 +76,7 @@ def _text_bytes(s):
 # cart ns teardown) and an explicit free there would leak. A cart's PAINT
 # image is the exception this rule cost us; see _paint_bake_buf.
 import moy_mem as _mem
+_MEM_RESERVE = 19       # the reserve's place in moy_mem.stats()
 try:
     import moy_glass as _glass_mod
 except ImportError:  # pragma: no cover - host tree: the ctypes binding
@@ -936,12 +937,13 @@ class DeviceCanvas:
 
     def run_keep(self):
         """The run's picture, its frame just begun, as a layer `run_put`
-        takes back, or False where there is no memory for it. The ledger may
-        refuse it, as a cache, and never drops it."""
+        takes back, or False where there is no memory for it. Nothing draws
+        it again, so it is no cache: the caches give way for it."""
         self.run_drawn()
-        lay = self.new_cache(self.w, self.h, _mem.SNAPSHOT)
-        if not lay.keep(-1):
+        n = 2 * self.w * self.h
+        if not _mem.room(n + _mem.stats()[_MEM_RESERVE], n):
             return False
+        lay = self.new_layer(self.w, self.h)
         self._gfx.copy_block(lay._buf, self.w, self._buf, self.w, 0, 0, 0, 0, self.w, self.h)
         return lay
 

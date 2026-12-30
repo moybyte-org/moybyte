@@ -425,6 +425,103 @@ def test_a_game_put_aside_comes_back_to_its_own_picture(play, paused):
     assert ws.run.picture is None
 
 
+def _page(ws, n=4):
+    """`n` frames of the console with no game's picture read of them."""
+    ws.sys_canvas.sync_back()
+    for _ in range(n):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+        ws.sys_canvas.sync_back()
+
+
+@pytest.mark.parametrize("way", ("back", "home", "twice", "other", "asleep"))
+def test_a_game_under_the_task_manager_comes_back_to_its_own_picture(play, way):
+    """The page is painted over the buffers the game draws in, before the
+    game goes on (the page's Back) or is set aside (its Home): its picture is
+    kept as the page opens."""
+    src = _source("py", "once")
+    want = play("py", src, "own")[2](15)
+    ws, comp, frames = play("py", src, "two")
+    _same(frames(5), want)
+    for turn in (1, 2):
+        ws.sys_canvas.sync_back()
+        ws.open_tasks()
+        _page(ws)
+        if way == "twice":
+            ws.open_tasks()             # its key again, over itself
+            _page(ws)
+        if way == "asleep":
+            ws.saver_state(True)        # what a dark screen shows first
+            _page(ws)
+            ws.saver_state(False)
+            _page(ws)
+        assert ws.run.picture
+        if way in ("home", "other"):
+            ws.close_tasks(home=True)
+            _page(ws)
+            first = ws.procs.list[0]
+            if way == "other":
+                assert select_on_home(ws, "Trail") is not None
+                _page(ws)
+                ws.open_tasks()
+                _page(ws)
+                ws.close_tasks(home=True)
+                _page(ws)
+            ws.procs.switch(first)
+        else:
+            ws.close_tasks()
+        _same(frames(5), want[5 * turn:])
+        assert ws.run.picture is None
+
+
+def test_a_game_closed_from_the_task_manager_leaves_no_picture(play):
+    import moy_mem
+    ws, comp, frames = play("py", _source("py", "once"), "two")
+    frames(5)
+    ws.sys_canvas.sync_back()
+    layers = moy_mem.held(moy_mem.GLASS)
+    ws.open_tasks()
+    assert ws.run.picture and moy_mem.held(moy_mem.GLASS) >= layers + 2 * W * H
+    _page(ws)
+    ws.tasks_close("desktop")
+    _page(ws)
+    assert not ws.run.picture and not ws.procs.list
+
+
+def test_a_game_that_paints_it_all_keeps_no_picture_under_the_task_manager(play, monkeypatch):
+    """It pays neither the bytes nor the copy."""
+    ws, comp, frames = play("py", _source("py", "cls"), "two")
+    frames(24)
+    ws.sys_canvas.sync_back()
+    monkeypatch.setattr(type(ws.sys_canvas), "run_keep", lambda _cv: pytest.fail("a picture was kept"))
+    ws.open_tasks()
+    _page(ws)
+    ws.close_tasks()
+    frames(3)
+
+
+def test_a_game_put_aside_keeps_its_picture_where_the_ledger_refuses_every_cache(play):
+    """Nothing draws it again, so it is asked for as a layer, which the
+    caches give way for: with music, Moy Mesh and a game open a T-Deck's
+    PSRAM has room for it and none to spare for a cache."""
+    import moy_mem
+    src = _source("py", "once")
+    want = play("py", src, "own")[2](10)
+    ws, comp, frames = play("py", src, "two")
+    _same(frames(5), want)
+    ws.sys_canvas.sync_back()
+    moy_mem.chaos(moy_mem.CHAOS_REFUSE)
+    assert ws.procs.minimise()
+    for _ in range(4):
+        ws.sys_canvas.sync_back()
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    ws.sys_canvas.sync_back()
+    ws.procs.switch(ws.procs.list[0])
+    _same(frames(5), want[5:])
+    assert ws.run.picture is None
+
+
 def test_a_game_put_aside_with_no_room_for_its_picture_comes_back_on_black(play, monkeypatch):
     """Not on the launcher's pixels, which its next frames would add to."""
     ws, comp, frames = play("py", _source("py", "once"), "two")
