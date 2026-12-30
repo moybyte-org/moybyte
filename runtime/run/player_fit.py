@@ -270,7 +270,7 @@ def _compiled(cart):
 # (native/moy_play/moy_chrome.h's THE PANELS' WORDS, #143): chrome_ops's
 # say_title, crash_title, fit_text and newer_text, and the strings
 # `say.update` and `update.text`.
-_OUT_OF_MEMORY = "out of memory"
+_OUT_OF_MEMORY = ("out of memory", "not enough memory")     # (the second is Lua's)
 _IMPORT_TYPE = "at that type"
 
 # A compiled cart whose module does not run natively on this console -- none
@@ -473,7 +473,19 @@ def _cart_unbuilt(make, cart):
 
 def _out_of_memory(exc):
     """True for a start that failed for want of memory."""
-    return isinstance(exc, MemoryError) or _OUT_OF_MEMORY in _err_text(exc)
+    if isinstance(exc, MemoryError):
+        return True
+    text = _err_text(exc)
+    return _OUT_OF_MEMORY[0] in text or _OUT_OF_MEMORY[1] in text
+
+
+def _memory_said():
+    """What held the memory a run ended for: PSRAM free and its largest piece, the ledger's rows by
+    kind, and its last refusal."""
+    import moy_mem as m
+    st = m.stats()
+    held = " ".join("%s=%dK" % (m.kind_name(k), m.held(k) >> 10) for k in range(m.KINDS) if m.held(k) >> 10)
+    return "memory: free=%dK largest=%dK %s; last refusal: %s" % (st[0] >> 10, st[1] >> 10, held, m.why() or "none")
 
 
 def _lua_err_text(exc):
