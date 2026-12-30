@@ -12,6 +12,11 @@
 // PPA has read it, and no copy of it is made. What a pause shows is therefore
 // the buffer the panel showed last, `held`: nothing draws into it while the
 // card is up, and the other two take the picture from it.
+//
+// A press between two pictures lights its button at once (moy_view_light): the
+// buffer the panel shows takes the face, a small square, or the outlines, a
+// held one's line the wider, and is not shown anew. The one thing drawn into a
+// shown buffer: a scan that crosses it shows a button half lit for one refresh.
 #ifndef MOY_GAME_VIEW_H
 #define MOY_GAME_VIEW_H
 
@@ -19,6 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "moy_game_card.h"
+#include "moy_ring.h"
 #include "moy_screen_slot.h"
 
 #define MOY_VIEW_BUFS 3
@@ -40,6 +46,7 @@ typedef struct {
     const uint8_t *pads[2];             // the pad beside the game and on top (moy_tpad_pack's)
     uint32_t pad_n[2];
     bool pad_on, pad_top;
+    moy_ring_t ring;                    // the outlines on the last buffer drawn, parts 0 for none
     moy_card_t card;
     int back, last, held;               // buffers: drawn next, shown, kept (-1: none)
     const char *why;    // what kept the last frame that was not shown
@@ -61,6 +68,8 @@ static inline bool moy_view_has_pad(const moy_view_t *v, bool top) {
 // The frame the game's slot gave (`rc`, its colours `wire`), shown with what
 // stands around and on it at the next refresh. False where the PPA did not take it.
 bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire);
+// The pad's change since then on the frame the panel shows, before the game's next.
+void moy_view_light(moy_view_t *v);
 // The last frame again: dimmed under the card `px` (moy_card_draw's), or as it was.
 bool moy_view_card(moy_view_t *v, uint16_t *px);
 // Where the card stands.

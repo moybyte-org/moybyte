@@ -3,6 +3,7 @@ console played by finger alone the stick, A, B and pause stand beside the
 game, never over it, press the buttons the game reads through the real
 pointer path, open the pause card, and go away on a key press."""
 
+import collections
 import ctypes
 import json
 import os
@@ -2027,6 +2028,32 @@ def test_the_pad_goes_into_a_block_and_comes_back_for_a_start_with_no_console(tm
     tpad_geo(bytearray(2 * len(tp._geo)))
     _frames(ws, drv, 4)
     assert tp.shows() and tp.pause == pause
+
+
+@pytest.mark.parametrize("top", [False, True])
+@pytest.mark.parametrize("variant", ["dark", "light"])
+def test_a_held_button_is_lit_in_the_brightest_a_dark_theme_has(tmp_path, variant, top):
+    """Its ink, the name in what the button was filled with; a light theme's
+    accent, the name in its ink."""
+    ws, drv = _listing(tmp_path, ["a", "b", "x", "y"], (1024, 600), 7.0)
+    ws.look.set_theme_variant(variant, persist=False)
+    ws.toggles.set_pad_top(top)
+    _frames(ws, drv, 3)
+    tp = ws.tpad
+    assert not tp.whole and not tp.lined
+    th, col = ws.theme_colors, ws.sys_canvas._col
+    lit, name = (th["ink"], th["surface_alt"]) if variant == "dark" else (th["accent"], th["ink"])
+
+    def colours():
+        x, y, w, h = tp.a
+        px = memoryview(ws.sys_canvas._buf).cast("B").cast("H")
+        n = collections.Counter(px[j * ws.sys_canvas._stride + i] for j in range(y + h // 4, y + h * 3 // 4)
+                                for i in range(x + w // 4, x + w * 3 // 4))
+        return [c for c, _n in n.most_common(2)]    # the letter's edges are mixed
+    assert colours() != [col(lit), col(name)]
+    drv.touch(*_middle(tp.a))
+    _frames(ws, drv, 3)
+    assert _held(ws) == {"a"} and colours() == [col(lit), col(name)]
 
 
 def test_a_start_of_its_own_packs_the_pad_in_the_shell_s_colours(tmp_path, monkeypatch):
