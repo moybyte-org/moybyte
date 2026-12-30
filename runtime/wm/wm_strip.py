@@ -72,16 +72,17 @@ def _put(nm, v):
         _DIRTY[0] = True
 
 
-def _states(title, icon, tone, back, unit, inset, full=False):
+def _states(title, icon, tone, back, unit, inset, full=False, way=False):
     page = _page()
     page._bind()
     _put("title", title)
     _put("titled", bool(title))
+    _put("way", way)
     _put("icon", icon)
     _put("tone", tone)
     _put("back_on", back)
     _put("max_icon", "restore" if full else "maximize")
-    scr = _scr(full)
+    scr = _scr(full and not way)
     if _SCR[2] is not scr:
         _SCR[2] = scr
         s._v["scr"] = S._check(s._t["scr"], scr, "s.scr")
@@ -97,8 +98,8 @@ def _states(title, icon, tone, back, unit, inset, full=False):
     return page
 
 
-def _place(rect, unit, title, icon, tone, back, inset, full=False):
-    page = _states(title, icon, tone, back, unit, inset, full)
+def _place(rect, unit, title, icon, tone, back, inset, full=False, way=False):
+    page = _states(title, icon, tone, back, unit, inset, full, way)
     page.unit = page.scale = unit
     page.bar = full
     _AT[2] = rect[2]
@@ -107,14 +108,15 @@ def _place(rect, unit, title, icon, tone, back, inset, full=False):
     return page
 
 
-def buttons(rect, unit, title, icon, tone, back, inset, out, full=False):
+def buttons(rect, unit, title, icon, tone, back, inset, out, full=False, way=False):
     """The strip at `rect`'s buttons into `out` (cleared), left to right:
     [(name, rect, right)] on the canvas the strip lies on, `right` False
     for the back chevron alone; on a full-screen row the screens'
     indicator's icons before minimise, `screen0` and on (`SCREEN_NAMES`).
     `inset`: the columns at each end the frame's corners take, which the
-    strip's pad keeps clear. `full`: a full-screen window's row."""
-    page = _place(rect, unit, title, icon, tone, back, inset, full)
+    strip's pad keeps clear. `full`: a full-screen window's row; `way`: the
+    chevron alone."""
+    page = _place(rect, unit, title, icon, tone, back, inset, full, way)
     del out[:]
     x, y = rect[0], rect[1]
     for name in NAMES:
@@ -124,7 +126,7 @@ def buttons(rect, unit, title, icon, tone, back, inset, out, full=False):
                 if r is not None:
                     out.append((SCREEN_NAMES[k], (x + r[0], y + r[1], r[2], r[3]), True))
         r = page.rect_of(name)
-        if r is not None and (name != "back" or back):
+        if r is not None and (name == "back" and back or name != "back" and not way):
             out.append((name, (x + r[0], y + r[1], r[2], r[3]), name != "back"))
     return out
 
@@ -264,11 +266,11 @@ def reset():
     _PAGE[0] = None
 
 
-def draw(cv, th, rect, unit, title, icon, tone, back, inset, full=False):
+def draw(cv, th, rect, unit, title, icon, tone, back, inset, full=False, way=False):
     """A frame of the strip page onto `cv` at `rect` (the strip of a frame
     drawn bare, or a full-screen window's row: `full`, its maximise drawn
     as restore), the toolkit's target the host's frame set given back."""
-    page = _states(title, icon, tone, back, unit, inset, full)
+    page = _states(title, icon, tone, back, unit, inset, full, way)
     if page._damage is None:
         page._damage = _NoDamage()
     D = _D[0]

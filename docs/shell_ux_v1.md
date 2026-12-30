@@ -305,14 +305,19 @@ hardcoded strip of mode buttons.
 - **Over a front page the bar is out of sight, and one swipe away.** An app whose
   manifest says `"front": true` (a home panel, a clock: what a console can stand
   showing) has the whole glass at full screen, on its first page and the pages
-  beside it. A swipe down from the top edge, or a mouse at it, lays the bar over
-  the page, which stays as it is; the bar goes after five seconds or with a press on
-  the page. A press that begins on that edge is no page's and scrolls no list. A
-  page opened over the first has the bar, for its title and its way back. The
-  shell does this, not the app, so the bar is back when the app closes, fails or
-  leaves full screen, and Settings turns it off (Hide the top bar). Questions, the system
-  menu, notices and the recording mark stand over the page as over any other, and
-  Esc, Start and Super do what they do under a bar (`runtime/shell/hidden_bar.py`).
+  beside it. An app it opened on a desk (Paint from Moy Home) has the glass the
+  same way, and a back chevron at its top left that leads to the page it was
+  opened from: in the app's own top row where the app leaves room (`App.WAY`:
+  Paint), else in a row over its page. The window manager draws it for every app;
+  a game has its pause menu. A swipe down from the top edge, or a mouse at it,
+  lays the bar over the page, which stays as it is; the bar goes after five
+  seconds or with a press on the page. A press that begins on that edge is no
+  page's and scrolls no list. A page opened over the first has the bar, for its
+  title and its way back. The shell does this, not the app, so the bar is back
+  when the app closes, fails or leaves full screen, and Settings turns it off
+  (Hide the top bar). Questions, the system menu, notices and the recording mark
+  stand over the page as over any other, and Esc, Start and Super do what they do
+  under a bar (`runtime/shell/hidden_bar.py`).
 
 This is exactly the macOS menu-bar deal: one bar, always in the same place, whose left
 half belongs to whoever is frontmost and whose right half is the system's — except

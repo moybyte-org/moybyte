@@ -1280,7 +1280,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         last draw left it, so where the row is as it was and the draw changed
         none of the row's band (`changed`), the row is the buffer's already
         (painted again, its controls would blend over themselves)."""
-        if win.saved is not None and not win.row and not win.bare and win.kind != "desktop":
+        if win.saved is not None and not win.row and win.bare:
+            r = self._way_rect(win)
+            if r is not None:
+                if self._row_note(win, "") and held:
+                    win._row_moved = True
+                elif held and kept and self._row_clear(win):
+                    return
+                self._paint_way(win, cv, r)
+        elif win.saved is not None and not win.row and win.kind != "desktop":
             t = self._full_title(win)
             if not held:
                 # painted over a whole draw: a held frame after it finds the
@@ -1579,16 +1587,26 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         full = self.root_canvas
         win.x, win.y, win.w, win.h = 0, 0, full.w, full.h
         win.bare = win.kind != "desktop" and not self._band_is_row(win.kind) and self.ws.hidden_bar.lent(win)
-        win.row = (0 if win.bare or self._is_game(win) or self._band_is_row(win.kind)
+        win.row = (0 if self._own_way(win) or self._is_game(win) or self._band_is_row(win.kind)
                    or (win.kind == "desktop" and self.ws.hidden_bar.wants(self._run_of(win)))
                    else self._row_h())
+
+    def _own_way(self, win):
+        """Whether `win`, on glass an app lent it, has the way back in its
+        app's own top row (`App.WAY`), which is told to leave the room. One
+        without has a row of the glass for it, over its page."""
+        lay = None if win.kind == "desktop" else self.ws.layer_of(win.kind)
+        if getattr(lay, "WAY", None) is None:
+            return False
+        lay.lent = win.bare
+        return win.bare and lay.way_shown()
 
     def bare_due(self, win):
         """Full-screen app window `win` has its row, or has it no more, as the app that lent it the
         glass has one now (hidden_bar.py): True where that changed, its content laid out again."""
-        was = win.bare
+        was, row = win.bare, win.row
         self._set_full(win)
-        if win.bare == was:
+        if win.bare == was and win.row == row:
             return False
         win._chrome_sig = None
         self._build_content(win)
@@ -1647,6 +1665,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             win.saved = None
             win.row = 0
             win.bare = False
+            self._own_way(win)
             win.x, win.y = x, y
             self.resize_window(win, w, h)
         win.lent = None                  # the person's own pick from here on

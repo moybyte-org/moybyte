@@ -5,7 +5,8 @@ the strip's start, the room after it empty), then minimise, maximise and
 close, every one a bar item (`button kind="bar"`) in the strip's ink
 (`tone`); on a full-screen window's row maximise shows restore
 (`max_icon`), and before its buttons the screens' indicator, an icon a
-screen, the one that shows marked (`scr`: runtime/shell/screens.py). The
+screen, the one that shows marked (`scr`: runtime/shell/screens.py). Over an
+app that lent its glass (`_Win.bare`) the back chevron stands alone (`way`). The
 window manager places it on the strip of the frame it drew
 (`ui_draw.frame`: the strip's ground, nothing on it), reads the buttons' rects back for its tap
 resolution, and runs a tapped button's action (`wm_strip.fire`); the
@@ -22,7 +23,7 @@ PAD = 8
 GAP = 10
 
 s = ui.state(title="", icon="app", tone="", back_on=False, pad=PAD, max_icon="maximize",
-             titled=True, screens_on=False, scr=ui.model(key="k", k="", icon="", on=False))
+             titled=True, way=False, screens_on=False, scr=ui.model(key="k", k="", icon="", on=False))
 
 TAP = [None]        # the window manager's run of a strip button: f(name)
 SCREEN = [None]     # the screens' show of screen k (`Screens.go`): f(k)
@@ -73,7 +74,7 @@ def _titled():
 
 def _bare():
     with ui.row("bare", grow=True):
-        ui.button("head", icon="{icon}", alone=True, kind="bar", tone="{tone}")
+        ui.button("head", icon="{icon}", alone=True, kind="bar", tone="{tone}", shown="!way")
         ui.row("room")
 
 
@@ -86,6 +87,6 @@ def strip():
                 with ui.rows("scr", dir="row"):
                     ui.button("screen", icon="{.icon}", alone=True, kind="bar", tone="{tone}",
                               marked=".on")
-            ui.button("min", icon="minimize", alone=True, kind="bar", tone="{tone}")
-            ui.button("max", icon="{max_icon}", alone=True, kind="bar", tone="{tone}")
-            ui.button("close", icon="close", alone=True, kind="bar", tone="{tone}")
+            ui.button("min", icon="minimize", alone=True, kind="bar", tone="{tone}", shown="!way")
+            ui.button("max", icon="{max_icon}", alone=True, kind="bar", tone="{tone}", shown="!way")
+            ui.button("close", icon="close", alone=True, kind="bar", tone="{tone}", shown="!way")

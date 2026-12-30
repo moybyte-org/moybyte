@@ -235,7 +235,8 @@ class WindowChrome:
         elif name == "close":
             self._close_window(win.kind)
         elif name == "back":
-            self._win_back(win)
+            if not self._win_back(win) and win.bare:
+                self._close_window(win.kind)
         elif name == "max":
             self.toggle_max(win)
         elif name == "min":
@@ -293,7 +294,9 @@ class WindowChrome:
         if not win.row and (win.kind != "desktop" or self._run_of(win).whole) or self._is_game(win):
             return
         # (a page with the bar off: the row takes its ground, the page's own corner's colour)
-        ground = self._run_of(win).canvas.pix(0, 0) if self._barless(win) else None
+        way = win.bare and win.row > 0
+        ground = self.ws.theme_colors["panel"] if way else \
+            self._run_of(win).canvas.pix(0, 0) if self._barless(win) else None
         sig = (win.w, win.h, win.row, self._full_title(win), self._win_btns(win),
                self.ws.look.look_gen, self._fs(), ground)
         if sig != getattr(win, "_chrome_sig", None):
@@ -307,11 +310,30 @@ class WindowChrome:
         win._chrome_streak += 1
         self._chrome_drew = True
         if ground is not None:
-            self.root_canvas.rect(win.x, win.y, win.w, win.row, ground)
+            if way:
+                self._paint_way(win, self.root_canvas, self._way_rect(win))
+            else:
+                self.root_canvas.rect(win.x, win.y, win.w, win.row, ground)
             return
         if win.row:
             self.ws.bar_layer.paint_band(self.root_canvas, (win.x, win.y, win.w, win.row))
         self._paint_row(win, self.root_canvas)
+
+    def _way_rect(self, win):
+        """Where `win`, on glass an app lent it (`bare`), has the way back to
+        that app: its row, else the place its app's own top row leaves for it
+        (`App.way_rect`), None before the app laid that out."""
+        if win.row:
+            return self._row_rect(win)
+        r = self.content_for(win.kind).way_rect()
+        return None if r is None else (win.x + r[0], win.y + r[1], r[2], r[3])
+
+    def _paint_way(self, win, cv, r):
+        """The back chevron alone at `r`, on the page's ground."""
+        th = self.ws.theme_colors
+        self.ws.icon_spec()
+        cv.rect(r[0], r[1], r[2], r[3], th["panel"])
+        _strip.draw(cv, th, r, self._strip_unit(self._fs()), "", "app", "", True, 0, True, True)
 
     def _paint_row(self, win, cv, title=None):
         """A full-screen row's head and controls on `cv` (the glass's
@@ -704,7 +726,11 @@ class WindowChrome:
         full = win.saved is not None
         if full:
             if self._barless(win):
-                return []
+                r = self._way_rect(win) if win.bare else None
+                if r is None:
+                    return []
+                _strip.buttons(r, self._strip_unit(self._fs()), "", "app", "", True, 0, win._way, True, True)
+                return win._way
             a = self._row_args(win)
         else:
             a = self._strip_args(win)

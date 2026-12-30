@@ -485,6 +485,8 @@ class App(AppLayer):
     LENDS_BAR = False       # its pages lend the shell's bar a row (`ui.tools(KEY, lend="bar")`)...
     bar_title = None        # ...after this title (None: the page's)
     zone_gen = 0            # moves where what that row reads moved
+    WAY = None              # its page's empty canvas the window manager puts the way back in...
+    lent = False            # ...while another app lent it the glass (hidden_bar.py)
 
     def __init__(self, ctx, names=None):
         self._surf, self._theme, self._damage = ctx.surface, ctx.theme, ctx.damage
@@ -548,6 +550,14 @@ class App(AppLayer):
         self.engine._ui.begin(cv, th, content, desk, win)
         self.engine.paint(dt, cv, th, content, desk)
 
+    def way_shown(self):
+        """Whether the page it is on has the `WAY` canvas when it is lent the glass."""
+        return self.WAY is not None
+
+    def way_rect(self):
+        """Where that canvas lies, None where the page has none now."""
+        return self.engine.rect_of(self.WAY) if self.lent and self.way_shown() else None
+
     def handle_input(self, i):
         return self.engine.keys(i)
 
@@ -605,6 +615,10 @@ class App(AppLayer):
     def idle_step(self):
         if self.engine.idle_step():
             self.landed += 1
+
+
+def way_room(cv, x, y, w, h):
+    """The draw of an app's `WAY` canvas: nothing, the window manager's chevron stands there."""
 
 
 def env():
