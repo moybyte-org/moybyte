@@ -748,11 +748,22 @@ a keeper before anything is deleted), the folder's rename out of the carts
 folder and delete, and the cart's written files. `cart_index`'s
 `load_record`, `find_installed` and `remove_steps` call it on every tier, and
 with the VM stopped the C shell's `pkg list` and `pkg remove` serve it, the
-removal forgetting the cart's consent through the settings rows. The removal
-record of the optional built-ins (`system/removed`) is the same store's
+removal forgetting the cart's consent and its service's rows in the settings,
+which every removal takes and an update keeps (`native/moy_spine/moy_settings.h`, AN APP'S SERVICE). The
+removal record of the optional built-ins (`system/removed`) is the same store's
 (`native/moy_store/moy_removed.h`): `pkg`'s and Get Carts' removal, the C
 shell's `pkg remove` and a page's cart delete over the sync wire all write
 it, and its core set is generated from `moy_seed.CORE`.
+
+**Every removal ends in one place** (`runtime/shell/pkg.py`): the app's
+service stopped, and its consent, keys, secrets, prefs, service rows, stars,
+install record and written files gone, with the house's key when no app that
+could offer the console there is left. `pkg.removed` takes the folder first;
+`pkg.departed` is the rest of it for a cart a page deleted
+(`CartManager.synced`, once the shelf is read again, so an app written again
+in the same batch keeps everything). A Zero's is `zero_host.drop_gone`, which
+hears of a page's delete and, through the web host's list
+(`moy_web_shelf_gone`), of the C shell's `pkg remove`.
 
 **An install's landing and a removal are stepped, a store op a frame**
 (2026-11-07), where one frame used to hold them whole (diag's HITCH lines

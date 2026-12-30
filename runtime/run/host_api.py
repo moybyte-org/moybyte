@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   FakeWifi                      the simulator's radio, scripted
+#   make_wifi                     ...the one a console takes
+#   ConsoleDriver                 a harness's console: its input and its frame
+#   ConsoleDriver.key_down        a desk keyboard's key
+#   ConsoleDriver.escape          Esc, as a board's keyboard sends it
+#   ConsoleDriver.frame           one frame: the input merged, the loop's step, the scheduler
+#   ConsoleDriver.rgb888          what the glass shows
 """The HOST side of the cart-API backend: the driver + fake services, plus the
 re-export of THE make_api.
 
@@ -586,8 +594,8 @@ class ConsoleDriver:
             self._router = r
             self._entries = (r.handle_input, r.handle_pointer)
         self._dt = dt
-        if (nxt or self._down or self._click or bc or dx or dy or self._pending
-                or self._held_ext):
+        if (nxt or self._down or self._click or self._pb or bc or dx or dy
+                or self.input.any_held()):          # any source's: a gamepad at the page
             _loop.power(True)       # somebody is there (`moybyte.idle`)
         # The mix is pulled once a frame on this tier, which has no feeder
         # task: by the run's frame or a Music page's draw where one pulled it

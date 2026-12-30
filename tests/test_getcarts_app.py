@@ -593,3 +593,27 @@ def test_a_cart_for_a_larger_screen_is_not_on_the_shelf(tmp_path):
                 c["moybyte"] = {"screen": [4000, 3000], "saver": {"%dx%d" % size: "small"}}
         app._build_rows()
         assert ("Zap" in [r["cart"]["name"] for r in app.rows]) is offered, "a screensaver here, a wallpaper elsewhere"
+
+
+def test_a_cart_the_board_removes_takes_its_services_settings_here_too(tmp_path):
+    """The console with no screen takes it off its store; this page's copy of
+    the settings would put its service's choice back there."""
+    from types import SimpleNamespace as NS
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    app._tap_row(0)
+    app._press("GET")
+    for _ in range(40):
+        _frames(ws, 1)
+        if app.phase == "done":
+            break
+    row = app.cur
+    cid = app._inst.find(row["cart"]["folder"])["id"]
+    ws.system.set("service_run", {cid: True, "other": True})
+    asked = []
+    board = NS(remove=lambda folder: asked.append(folder) or NS(step=lambda: False, error=None))
+    for _ in app._board_removed(board, row):
+        pass
+    assert asked == [row["cart"]["folder"]]
+    assert ws.system.get("service_run") == {"other": True}

@@ -107,6 +107,17 @@ def _until(cond):
             "timeout": 15000}
 
 
+def _focus(stop):
+    """A step that goes down the page in front until its stop `stop` has the
+    focus: a row's place moves with what stands over it."""
+    return {"js": "(async () => { for (let i = 0; i < 20; i++) { "
+                  "if ((await window.__moyState()).input.stop === '%s') return '%s'; "
+                  "for (const t of ['keydown', 'keyup']) { "
+                  "cv.dispatchEvent(new KeyboardEvent(t, {key: 'ArrowDown', bubbles: true})); "
+                  "await new Promise(r => setTimeout(r, 150)); } } "
+                  "return 'no stop'; })()" % (stop, stop)}
+
+
 def test_a_saved_choice_wins_over_the_scheme(tmp_path, base):
     """Day picked in Settings -> Appearance on a dark browser's first run: the
     next visit, still dark, is Day -- and an unpicked first run is not saved,
@@ -118,7 +129,8 @@ def test_a_saved_choice_wins_over_the_scheme(tmp_path, base):
         {"click": [16, 14]}, {"wait": 600},
         {"click": [77, 134]}, _until("s.stack.includes('settings')"),
         {"click": [443, 193]}, _until("s.stack.includes('appearance')"),
-        {"click": [923, 511]}, {"wait": 6000}])
+        _focus("mode"), {"key": "ArrowLeft"}, _until("s.theme.variant === 'light'"),
+        {"wait": 3000}])            # the pick kept
     assert got["variant"] == "light", "the Day pick did not take"
     again, out = _load(tmp_path, base, profile, "", "dark", "after_pick")
     assert again["variant"] == "light", \

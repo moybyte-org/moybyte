@@ -477,7 +477,7 @@ def _take_leftovers(r):
 def _give_back(z, r):
     """Put back the cart folders a bench copy holds (`_bench_over`), remove
     what is new and the code area's extents of a cart no longer there
-    (device/zero_host.py's drop_gone_code), write back what changed, but a
+    (device/zero_host.py's drop_gone), write back what changed, but a
     cart the suite updated (`_updated`): what differs after. Only on the
     store this suite listed, told by the list it left there (FOUND)."""
     assert r.read(FOUND) == json.dumps(sorted(z.before_tree)).encode(), \
@@ -495,7 +495,7 @@ def _give_back(z, r):
                 p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
         r.remove(p)
-    r.run("import zero_host\nzero_host.drop_gone_code(%r)" % CARTS)
+    r.run("import zero_host\nzero_host.drop_gone(%r)" % CARTS)
     for p, data in z.before_files.items():
         if r.read(p) != data:
             r.write(p, data)
@@ -3403,7 +3403,7 @@ def _mesh_unbenched(zero, found):
     """The board as `_mesh_benched` found it (`found`, its answer; None:
     nothing to put back): the bench's Moy Mesh taken off, with the code
     area's extents of a cart no longer there (device/zero_host.py's
-    drop_gone_code), and the SSH row put back. The board reset."""
+    drop_gone), and the SSH row put back. The board reset."""
     if found is None:
         return
     ours, ssh = found
@@ -3411,7 +3411,7 @@ def _mesh_unbenched(zero, found):
         if ours:
             r.remove(MESH_DST)
             _service_switch(r, MESH_ID, None)
-            r.run("import zero_host\nzero_host.drop_gone_code(%r)" % CARTS)
+            r.run("import zero_host\nzero_host.drop_gone(%r)" % CARTS)
             if not zero.kept.get(MESH_DST):
                 zero.benched.discard(MESH_DST)
         r.run(SSH_ROW % (CARTS, ssh, CARTS))

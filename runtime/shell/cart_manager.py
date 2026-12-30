@@ -137,6 +137,7 @@ class CartManager:
         # Moves with every `apply`: what a reader of the roster keys on.
         self.gen = 0
         self._far = False       # a rescan for what no person here removed (`synced`)
+        self._left = []         # (path, the shelf's cart there or None) a page deleted (`_departed`)
         # Moves with every title a cart's dict takes in place (the Editor's
         # rename, `ProjectStore.commit_manifest`): what a reader of the titles
         # keys on beside the list it holds.
@@ -281,11 +282,14 @@ class CartManager:
         """A page deleted these cart folders, and may have made others of the
         same names since: whatever holds one open has the deleted one, which
         the roster alone could not tell (`_settle`). `more` than these, and the
-        store's own list has them (native/moy_store/moy_gone.h)."""
+        store's own list has them (native/moy_store/moy_gone.h). `synced`
+        settles which of them left for good (`_departed`)."""
         if more:
             path = moy_carts._sibling_path(self.ws.carts_root, "deleted.json")
             folders = folders + list(moy_carts._load_store_json(path, lambda d: d["carts"]) or ())
         paths = [moy_catalogue.cart_path(self.ws.carts_root, f) for f in folders]
+        had = {c.get("path"): c for c in self.all}
+        self._left.extend((p, had.get(p)) for p in paths)
         shut = [c for c in self._open() if c.get("path") in paths and not c.get("gone")]
         for cart in shut:
             cart["gone"] = True
@@ -368,8 +372,45 @@ class CartManager:
         try:
             self.rescan(None if folders is None or not root else
                         [moy_catalogue.cart_path(root, f) for f in folders])
+            if self._left:
+                self._departed()
         finally:
             self._far = False
+
+    def _departed(self):
+        """The carts a page deleted (`died`), the shelf read since: each whose
+        app is on it no more ends as every removal does (`pkg.departed`). One
+        written again, in its folder or another, is that app still and keeps
+        everything, and one the store does not answer for waits for the next
+        look. A cart this console never listed (deleted while a game had its
+        VM) goes by its install record's id and its folder's name."""
+        left, self._left = self._left, []
+        pkg, install = _removal()
+        aids = {_perms().app_id(c) for c in self.all}
+        record, gone = None, []
+        for path, cart in left:
+            now = next((c for c in self.all if c.get("path") == path), None)
+            if (now is not None and now is cart) or (now is None and not self._no_folder(path)):
+                self._left.append((path, cart))
+                continue
+            if cart is not None:
+                carts = [cart]
+            else:
+                if record is None:
+                    from cart_index import load_record
+                    record = self.store.call(lambda: load_record(self.ws.carts_root))
+                folder = path.replace("\\", "/").rsplit("/", 1)[-1]
+                rec = record.get(folder)
+                ids = {folder[:-4], rec.get("id") if isinstance(rec, dict) else None}
+                carts = [{"id": i, "path": path} for i in ids if i]
+            gone.extend(c for c in carts if _perms().app_id(c) not in aids)
+        try:
+            if gone:
+                for _ in pkg.departed(install(self.ws), gone):
+                    pass
+        except Exception:
+            self._left = left           # the store failed partway: the next look does it all again
+            raise
 
     def _merged(self, paths, fresh):
         """The roster with the entries at `paths` replaced by `fresh` (the

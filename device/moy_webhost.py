@@ -251,6 +251,17 @@ class StoreSystem:
         finally:
             self._done(rows)
 
+    def forget_services(self, names):
+        """The consents and the services' settings of the apps `names`, which
+        left the store."""
+        rows = self._rows()
+        try:
+            changed = [n for n in names if rows.forget_service(n, True)]
+        finally:
+            self._done(rows)
+        if changed and self.on_keys is not None:
+            self.on_keys(["service_run"])
+
     def apply(self, ops):
         """(applied, [(index, reason)]) of one batch's ops."""
         rows = self._rows()
@@ -611,7 +622,8 @@ class WebHost:
         state = self._state()
         if why is None or state != self.SERVING:
             moy_net.wc_off()
-            moy_net.web_events()
+            if moy_net.web_events() & EV_SHELF:
+                moy_net.web_shelf()     # the names with their event: the next start's would name them
             self._seen = self.OFF
             self._stopped()
             return

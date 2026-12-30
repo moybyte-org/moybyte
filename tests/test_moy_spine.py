@@ -342,6 +342,31 @@ def test_the_kernels_settings_rows_outlive_their_views(sp):
 
 # -- the settings store -----------------------------------------------------
 
+def test_an_apps_service_goes_from_every_row_in_one_write(sp):
+    """moy_settings.h, AN APP'S SERVICE: its own members alone, an emptied row
+    whole, and rows of another shape left as they are."""
+    wrote = []
+    s = sp.Settings(lambda: wrote.append(1) or True)
+    name, other = "kenny.a_long_name_for_a_jet", "k\u00e9n.b"
+    guard = "service:" + name[:23]
+    rows = {"theme": "dusk", "service_run": {name: False, other: True},
+            "service_restart": {name: "always"},
+            "autorun_guard": {guard: 1, "front:" + name[:23]: 1},
+            "autorun_off": ["service:" + other, guard, 7, "front:" + name[:23], guard]}
+    for key in rows:
+        s.set(key, rows[key], False)
+    s.set("service_need", 5, False)
+    assert s.forget_service("nobody.here") is False and not wrote
+    assert s.forget_service(name) is True and len(wrote) == 1
+    assert json.loads(s.dump()) == {
+        "theme": "dusk", "service_run": {other: True}, "service_need": 5,
+        "autorun_guard": {"front:" + name[:23]: 1},
+        "autorun_off": ["service:" + other, 7, "front:" + name[:23]]}
+    assert s.forget_service(name) is False and len(wrote) == 1
+    assert s.forget_service(other) is True
+    assert sorted(s.keys()) == ["autorun_guard", "autorun_off", "service_need", "theme"]
+
+
 def test_settings_rows_hold_json_text_and_dump_the_file(sp):
     s = sp.Settings()
     assert s.load('{"theme": "outline", "favorites": ["/a.moy"], "fs": 2}') == 3

@@ -544,6 +544,22 @@ def fault():
 
 moybyte.after(%d, fault)
 """ % FAULTY_MS
+# One that ends by itself twice after every boot, so the console starts it a
+# second and then a minute later (scheduler.py's RESTART POLICIES), and faults
+# the board in that third start.
+LATE_SRC = """import moybyte
+
+moybyte.GLASS_STARTS = n = getattr(moybyte, "GLASS_STARTS", 0) + 1
+
+
+def fault():
+    if n < 3:
+        raise ValueError("start %d" % n)
+    __import__("moy_crash").panic("fault")
+
+
+moybyte.after(200 if n < 3 else 3000, fault)
+"""
 
 
 NO_CRASH = glass.NO_CRASH + "__import__('moy_crash').clear_dump()\n"
@@ -569,21 +585,25 @@ def _booted_again(board, last=None, timeout=90.0):
     raise AssertionError("the board did not come back after its fault")
 
 
-def a_service_that_faults_the_board_is_turned_off(board, tmp_path):
+def a_service_that_faults_the_board_is_turned_off(board, tmp_path, late=False):
     """What the boot starts by itself, on glass (runtime/shell/crash_guard.py,
     Autorun): a service turned on in Settings' Services stores to address 0
     from its callback 25 s after every start. Its first crash is a strike
     that names it, the second turns its switch off, and the board, which
     nobody touched, stands again with a notice that says where the switch
-    is. Called from the file of one S3 and one P4 (tests/glass/boards)."""
+    is. `late`: it faults in its third start of a boot instead (LATE_SRC),
+    past the boot's minute, and is struck as one that had just started.
+    Called from the file of one S3 and one P4 (tests/glass/boards)."""
     import json
     import time
     d = tmp_path / FAULTY
     d.mkdir()
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": "Faulty", "id": FAULTY, "runtime": "python",
-        "main": "main.py", "moybyte": {"type": "service", "permissions": []}}))
-    (d / "main.py").write_text(FAULTY_SRC)
+        "main": "main.py", "moybyte": dict({"type": "service", "permissions": []},
+                                           **({"restart": "on-crash"} if late else {}))}))
+    (d / "main.py").write_text(LATE_SRC if late else FAULTY_SRC)
+    after = 61000 if late else FAULTY_MS
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     choice = "__import__('scheduler').SCHED.choice(%r)" % FAULTY
     row = "ws.system.get('autorun_guard')"
@@ -598,25 +618,28 @@ def a_service_that_faults_the_board_is_turned_off(board, tmp_path):
         assert board.pyval(row, strict=True) is None
         assert board.pyval("__import__('moy_crash').last()", strict=True) is None
 
-        rec = _booted_again(board)
+        rec = _booted_again(board, timeout=90.0 + after / 1000)
         assert (rec["role"], rec["id"], rec["alone"]) == ("service", FAULTY, True), rec
-        assert rec["kind"] == "fault" and rec["uptime_ms"] > FAULTY_MS, rec
+        assert rec["kind"] == "fault" and rec["uptime_ms"] > after, rec
+        assert rec["young"] is True, rec
         assert board.pyval(row, strict=True) == {"service:" + FAULTY: 1}
 
-        rec = _booted_again(board, rec)
+        rec = _booted_again(board, rec, timeout=90.0 + after / 1000)
         assert (rec["role"], rec["id"]) == ("service", FAULTY), rec
         board.drain(1.0)
         assert board.pyval(choice, strict=True) is False
         assert board.pyval(row, strict=True) is None
         up = board.pyval("ws.notice_up", strict=True)
         assert up and up[0] == "Faulty is off after 2 crashes" and "Services" in up[1], up
+        assert board.pyval("__import__('scheduler').SCHED.find(%r)" % FAULTY, strict=True) is None
         time.sleep(FAULTY_MS / 1000 + 10)       # past where it would fault again
         now = board.pyval("__import__('moy_crash').last()", strict=True)
         assert now["boot"] == rec["boot"]
     finally:
-        board.pyval("[ws.system.%s, ws.system.delete('autorun_guard'), ws.prefs.write_now()] and 1"
-                    % ("delete('service_run')" if was is None else "set('service_run', %r)" % was),
-                    timeout=30)
+        board.pyval("[ws.system.%s, ws.system.delete('autorun_guard'), "
+                    "ws.autorun.turned('service', %r), ws.prefs.write_now()] and 1"
+                    % ("delete('service_run')" if was is None else "set('service_run', %r)" % was,
+                       FAULTY), timeout=30)
         board.pyexec(NO_CRASH, strict=True)
         glass.reboot(board)
 

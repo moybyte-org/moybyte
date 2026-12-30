@@ -82,7 +82,17 @@ def asks_first(ws, cart, again, *args):
             ws.system.set("own_start_deaf", True)
         cart[OK] = True
         again(*args)
-    ws.confirm.offer("Start %s?" % str(cart.get("title") or "the game")[:18], lines, then)
+
+
+    def no():
+        # A list that opened the file waits to be left, and is told of no
+        # answer: it begins again, on the row it was on.
+        import cart_modules
+        main = cart_modules.main_of(cart, ws.carts.all)
+        if main is not None and (ws.run.project.cart or {}).get("path") == main.get("path"):
+            ws.run.player.release_world()
+            ws.open(main, counted=True)
+    ws.confirm.offer("Start %s?" % str(cart.get("title") or "the game")[:18], lines, then, no=no)
     return True
 
 
