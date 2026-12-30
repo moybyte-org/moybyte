@@ -27,7 +27,7 @@ from glass import needs
 # Held of the main internal heap while a row starts its thing. The least that
 # takes it off the heap's largest block is used: a board's DMA reserve can
 # swallow the first.
-HOLDS_KB = (24, 60)
+HOLDS_KB = (24, 36, 48, 60)
 HELD = 16 * 1024
 # ESP-IDF's largest block is rounded down to its size class: 4 KB here.
 CLASS = 4096

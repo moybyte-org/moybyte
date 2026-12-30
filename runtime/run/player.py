@@ -1912,6 +1912,8 @@ class Player(PlayerDiag):
                 # The file a module's run was opened with, by its name
                 # (runtime/system/cart_modules.py).
                 config["opened"] = opened.rsplit("/", 1)[-1]
+                if cart.pop("restarted", None):
+                    config["restarted"] = 1     # the pause card's Restart (`PauseMenu.choose`)
         rt = cart.get("runtime", "python")
         if rt == "python":
             ns = ws.make_api(self.run.canvas, ws.input, config, project.play_sheet,

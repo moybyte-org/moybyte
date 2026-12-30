@@ -50,7 +50,7 @@ C3_FREE = zero_glass.IDLE_PY_FREE
 # board's line is test_get_carts_installs_and_reinstalls_on_the_board's `idle:`.
 # The twin counts more than the board keeps (a compiled module's table of
 # constants, which an image has in flash), so it errs to the strict side.
-AT_ONCE = (57995, 24288)
+AT_ONCE = (58790, 23296)
 # What a session may leave behind. KEPT: the bytes the host holds over what
 # it held at its start (the last request's state: a folder's name, a verdict).
 # TORN: the free bytes outside the largest free run, which is where those

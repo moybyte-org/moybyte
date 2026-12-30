@@ -409,7 +409,7 @@ def bufs():
     """[(address, bytes), ...] of every live buffer's block."""
     r = kind_row(BUFS)
     out = []
-    for p, whole, _fin in _LIVE.values():
+    for p, whole, _fin in list(_LIVE.values()):     # a finaliser may run between two
         if row_of(p) == r:
             out.append((p, whole))
     return out

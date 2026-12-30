@@ -389,7 +389,7 @@ def glyph_lane_matches_host(board, tier, n=24):
     cases = GLYPH_CASES.replace("@SEED@", "11").replace("@N@", str(n))
     swapped = board.pyval("__import__('device_canvas').WIRE_SWAPPED", strict=True)
     board.pyexec(cases + """
-import device_canvas as _dc, appearance as _ap, binascii as _ba
+import device_canvas as _dc, appearance as _ap, binascii as _ba, moy_ui
 
 
 class _GlyphComp:
@@ -540,17 +540,18 @@ def theme_custom_matches_host(board):
     accents = [None] + [a for _n, a, _d in moy_ui.theme_accents() + moy_ui.theme_presets()]
     tints = [None] + [n for n, _r in moy_ui.theme_tints()]
     for name in moy_ui.themes():
-        kind, n, got = board.pyval("ws._g['_custom_digest'](%r, %r, %r)" % (name, accents, tints),
-                                   strict=True, timeout=120)
-        chunks = [bytes([rc]) + (b or b"") for rc, b in
-                  (moy_ui.theme_custom(name, a, t) for a in accents for t in tints)]
-        if kind == "crc":
-            want = 0
-            for ch in chunks:
-                want = binascii.crc32(ch, want)
-        else:
-            want = hashlib.sha256(b"".join(chunks)).hexdigest()
-        assert (n, got) == (sum(map(len, chunks)), want), name
+        for accent in accents:          # a call an accent: all of a theme's outlast the task watchdog
+            kind, n, got = board.pyval("ws._g['_custom_digest'](%r, %r, %r)" % (name, [accent], tints),
+                                       strict=True, timeout=120)
+            chunks = [bytes([rc]) + (b or b"") for rc, b in
+                      (moy_ui.theme_custom(name, accent, t) for t in tints)]
+            if kind == "crc":
+                want = 0
+                for ch in chunks:
+                    want = binascii.crc32(ch, want)
+            else:
+                want = hashlib.sha256(b"".join(chunks)).hexdigest()
+            assert (n, got) == (sum(map(len, chunks)), want), (name, accent)
 
 
 def the_theme_font_is_installed(board):

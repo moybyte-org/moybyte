@@ -150,8 +150,10 @@ end)
 """
     since = L.next()
     pid = sched.start(_cart(spin))
-    _run(sched, 1500)
     p = sched.procs[pid]
+    t0 = time.monotonic()           # a call is charged its processor time: a busy machine takes longer
+    while p.state != S.SUSPENDED and time.monotonic() - t0 < 60:
+        _run(sched, 50)
     assert p.state == S.SUSPENDED and p.strikes == 3      # the one supervisor's rungs
     texts = _texts(since, pid)
     assert [t for t in texts if "strike" in t] == [

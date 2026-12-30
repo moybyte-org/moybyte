@@ -161,6 +161,7 @@ def test_without_its_picture_the_saver_is_the_covers(tmp_path, monkeypatch, why)
         monkeypatch.setattr(idle_ladder._mem, "buf", none)
     if why == "a game runs":
         open_cart(ws, "Star Catcher")
+    gc.collect()                    # an earlier test's console may still hold its own
     held = moy_mem.bufs()
     ws.saver_state(True)
     if why == "a game runs":
@@ -286,6 +287,7 @@ def test_colours_that_make_no_table_leave_the_covers(tmp_path, monkeypatch):
     def none(self, gfx):
         raise ValueError("living table")
     monkeypatch.setattr(living.Living, "make", none)
+    gc.collect()                    # an earlier test's console may still hold its own
     held = moy_mem.bufs()
     ws.saver_state(True)
     assert ws.saver.moving is None and moy_mem.bufs() == held

@@ -814,6 +814,8 @@ class PauseMenu:
         elif row == "Restart":
             self.close()
             ws.reset_canvas_state()
+            if ws.cart and ws.cart.get("opened"):
+                ws.cart["restarted"] = 1        # a module that goes on where it was is told
             ws.start()                   # the same cart from the top, same caller
         elif row == "Options":
             self.page = 1

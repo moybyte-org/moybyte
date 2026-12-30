@@ -544,6 +544,10 @@ class ElfRuntime:
             told["vectors"] = 1         # a module may use the chip's vector unit
         if getattr(ws, "front_wider", None) is not None:
             told["wide_frames"] = 1     # a frame larger than the screen is scaled whole
+        if str(ws.carts_root).startswith("/sd/"):
+            told["on_card"] = 1         # what it writes lies on a card, not in the chip's flash
+        if cart.get("start"):           # the kernel's own Restart sets it (moy_game_boot.c)
+            told["restarted"] = (ns.get("_moy_cfg") or {}).get("restarted", 0)
         if told:
             ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, **told)
         return ElfGame(self, ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"), ns)

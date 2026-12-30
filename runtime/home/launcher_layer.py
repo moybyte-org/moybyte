@@ -311,11 +311,11 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if self._lib_unsupported:
             return
         cv = ws.sys_canvas
-        if getattr(cv, "RETAINED_FRAMES", 0) < 1 or ws.screen != self.id:
-            return                       # (the home's alone: refused, each asking makes a canvas for nothing)
+        if getattr(cv, "RETAINED_FRAMES", 0) < 1 or not self._in_front():
+            return                       # (under an app each asking the ledger refuses makes a canvas for nothing)
         g = self._grid_or_none()
-        if g is not None and not g.moving:
-            g.mint_faces()
+        if g is not None and not g.moving and ws.screen == self.id:
+            g.mint_faces()               # (only under the home: a face is the home's)
         try:
             self._frame_cache(cv)
             if ws.wallpaper.restore_key(True) is None:
@@ -325,13 +325,17 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._band_bg = None
             self._lib_unsupported = True
 
+    def _in_front(self):
+        """Whether the home shows, or the desk a tap leads to it from: no app and no game."""
+        on = self.ws.screen
+        return on == self.id or on == "desk"        # (asked each idle frame: no tuple)
+
     def left(self):
-        """Something came in front of the home (`WM.on_nav`): its kept frame
-        and band go, PSRAM the app or the game needs whole, and the way back
+        """Something came in front (`WM.on_nav`): under an app or a game the
+        kept frame and the band go, PSRAM it needs whole, and the way back
         paints live. They stay on a canvas that says so (HOME_FRAME_STAYS: a
         board with PSRAM for both)."""
-        ws = self.ws
-        if ws.screen == self.id or getattr(ws.sys_canvas, "HOME_FRAME_STAYS", False):
+        if self._in_front() or getattr(self.ws.sys_canvas, "HOME_FRAME_STAYS", False):
             return
         for name in ("_lib_cache", "_band_bg"):
             cache = getattr(self, name)

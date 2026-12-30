@@ -113,6 +113,11 @@ class Room:
         self.home.close()
 
 
+@pytest.fixture(autouse=True)
+def _its_time_runs(running_clock):
+    """A ring's age is told by the console's clock (bell.lua, LATE)."""
+
+
 @pytest.fixture
 def room(tmp_path):
     a = Room(tmp_path)
