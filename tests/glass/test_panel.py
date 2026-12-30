@@ -477,10 +477,12 @@ def test_the_saver_comes_and_its_wake_repaints(board):
 
 
 GORGE = "moybyte.emerald_gorge.moy"
-# PSRAM's free bytes, and its largest piece as the heap says it: rounded down to
-# one of 32 steps between two powers of two, 128 KB each from 4 MB to 8 (ESP-IDF's
-# tlsf_fit_size), so a few bytes can take a whole step off it.
-_ROOM = "[f([r[k] for r in __import__('esp32').idf_heap_info(0x400)]) for f, k in ((sum, 1), (max, 2))]"
+# PSRAM's free bytes with what the caches hold, which they give back (a push
+# drops the home's pictures, and it makes them again one by one), and its
+# largest piece as the heap says it: rounded down to one of 32 steps between two
+# powers of two, 128 KB each from 4 MB to 8 (ESP-IDF's tlsf_fit_size), so a few
+# bytes can take a whole step off it.
+_ROOM = "(lambda s: (s[0] + s[15], s[1]))(__import__('moy_mem').stats())"
 
 
 @needs("console")
