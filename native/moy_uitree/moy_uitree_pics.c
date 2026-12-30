@@ -82,6 +82,7 @@ typedef struct {
 
 #define CELL 16
 #define LOOSE 24
+#define UNDER_MORE 16            // the pixels a kept picture grows by past what outgrew it
 enum { CELL_UNKNOWN = 0, CELL_BARE, CELL_COVERED };
 
 typedef struct {
@@ -752,9 +753,12 @@ static void under(ent_t *E, const mg_placed_t *was, const mg_placed_t *now)
         U->first = -1;
         if (first <= 0 || first >= E->nplaced || r[0] >= r[2] || r[1] >= r[3])
             continue;
-        for (int k = 0; k < 4 && i; k++) {      // (the poses before may have gone further)
-            if (U->r[2] && (k < 2 ? r[k] > U->r[k] : r[k] < U->r[k]))
-                r[k] = U->r[k];
+        for (int k = 0; k < 4 && i && U->r[2]; k++) {   // (the poses before may have gone further...)
+            const int d = k < 2 ? U->r[k] - r[k] : r[k] - U->r[k], far = k & 1 ? E->ph : E->pw;
+            r[k] = U->r[k];
+            if (d > 0)                          // ...and the next go on the way this one went
+                r[k] += k < 2 ? -(d + UNDER_MORE) : d + UNDER_MORE;
+            r[k] = r[k] < 0 ? 0 : r[k] > far ? far : r[k];
         }
         U->px = UIT_MALLOC((size_t)(r[2] - r[0]) * (size_t)(r[3] - r[1]) * 2u);
         if (!U->px)
@@ -780,7 +784,7 @@ static int under_holds(ent_t *E, int i, const uint8_t *raw, size_t n, size_t old
     int r[4];
     if (!i)
         return 1;
-    if (mg_drawing_quick(raw, n, E->pw, E->ph, E->nplaced, 1, r) != U->first)
+    if (mg_drawing_quick(raw, n, E->pw, E->ph, E->nplaced, 1, r) < U->first)
         return 0;
     if (r[0] >= U->r[0] && r[1] >= U->r[1] && r[2] <= U->r[2] && r[3] <= U->r[3])
         return 1;

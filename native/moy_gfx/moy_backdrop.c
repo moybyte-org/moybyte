@@ -1177,8 +1177,9 @@ static int eases(const shape_t *s, const shape_t *o) {
             || s->kind == MG_BD_POLY);
 }
 
-// `done` in as many steps as its way is quarters of a pixel, so that what goes slower than that is
-// redrawn no more often than it shows; and 4 levels of a colour a step.
+// `done` in steps of half a pixel of its way, or 4 levels of a colour, so that what goes slower than that
+// is redrawn no more often than it shows; their count a power of two, so that shapes of other ways step
+// at the same moments and the frames between draw none of them.
 static int stepped(const shape_t *s, const shape_t *o, int w, int h, int done) {
     int32_t far = 0;
     for (int i = 0; i < s->nat; i++) {
@@ -1189,10 +1190,12 @@ static int stepped(const shape_t *s, const shape_t *o, int w, int h, int done) {
     for (int i = 0; i < 3 * s->ns; i++) {
         tint = far_of(s->rgb[i / 3][i % 3], o->rgb[i / 3][i % 3], tint);
     }
-    const int32_t a = (far + FX / 4 - 1) / (FX / 4), b = (tint + 3) / 4;
-    int steps = a > b ? a : b;
-    steps = steps > EASED ? EASED : steps;
-    return steps == 0 ? 0 : done * steps / EASED * EASED / steps;
+    const int32_t a = (far + FX / 2 - 1) / (FX / 2), b = (tint + 3) / 4, want = a > b ? a : b;
+    int steps = want > 0;
+    while (steps < want && steps < EASED) {
+        steps *= 2;
+    }
+    return done * steps / EASED * EASED / (steps ? steps : 1);
 }
 
 // *s, read, as its ease has it: `e` of its way to the record at `to`, or round the ease at `to`.

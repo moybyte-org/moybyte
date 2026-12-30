@@ -243,6 +243,19 @@ def test_an_eased_shape_s_colour_goes_with_it():
     assert red[0] == 0 and red[-1] == 31 and red == sorted(red) and 14 <= red[5] <= 16
 
 
+def test_shapes_that_go_a_little_way_step_at_the_same_moments():
+    """Ways of 1 to 4 pixels: half a pixel a step, no shape at a time of its own, so other frames draw none."""
+    px = 1000 / W
+    f = scene(300, ease(4, 1000), *(circle(round(200 + k * px * i), 200 * i) for i in (1, 2, 3, 4) for k in (0, 1)))
+    was, steps = g.drawing_place(f, W, H, 0), []
+    for t in range(1, 1001):
+        now = g.drawing_place(f, W, H, t)
+        if g.drawing_drift(f, W, H, t - 1, t, 8, was):
+            steps.append(t)
+        was = now
+    assert 2 <= len(steps) <= 8 and steps[-1] == 1000, steps
+
+
 def test_what_can_not_ease_stands_and_is_the_other_when_the_time_is_up():
     a, b = circle(200, 500), shape(POLY, (100, 100, 200, 100, 200, 200), (9, 200, 9))
     f = scene(300, ease(1, 1000), a, b)
