@@ -1206,6 +1206,11 @@ int moy_ui_current(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int 
     return moy_ui_current_in(s, b, kind, r, flags, fs, ink, 1);
 }
 
+int moy_ui_felt(int look) {
+    return moy_ui_input() == MOY_UI_INPUT_TOUCH
+           && moy_theme_lum_of(moy_ui_token(look, MOY_UI_T_SURFACE)) > moy_theme_lum_of(moy_ui_token(look, MOY_UI_T_INK));
+}
+
 int moy_ui_plate(const moy_ui_sink_t *s, moy_ui_box_t b, int r, int flags, int ci, int alpha) {
     dd_t d;
     open_dd(s, &d, 0);

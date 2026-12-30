@@ -614,6 +614,11 @@ int moy_ui_current(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int 
 // rounding the corners MOY_UI_MARK_TOP and MOY_UI_MARK_FOOT in `flags` name
 // (all four with neither): a pressed row's step.
 int moy_ui_plate(const moy_ui_sink_t *s, moy_ui_box_t b, int r, int flags, int ci, int alpha);
+// Whether a plain thing a finger holds is its own field, MOY_UI_FELT of the way to its ink,
+// and not the theme's sunk step: on a light theme that is a ground things rest on. Touch's
+// alone: a finger covers most of what it presses.
+#define MOY_UI_FELT 44              // of 255, a sixth
+int moy_ui_felt(int look);
 // The two as a primitive draws them, inside its own crossing.
 int moy_ui_focus_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int flags, int fs,
                     moy_ui_box_t *content, int *ink, int crossing);

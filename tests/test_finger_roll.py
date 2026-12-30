@@ -134,6 +134,30 @@ def test_a_pressed_key_is_told_across_a_room(app):
     assert abs(sum(rest[:3]) - sum(pressed[:3])) > 60, (rest[:3], pressed[:3])
 
 
+@pytest.mark.parametrize("theme,least", [("moy:light", 90), ("moy:dark", 90), ("window:light", 90)])
+def test_a_pressed_key_is_no_key_at_rest(tmp_path, theme, least):
+    """Moy Home's Paint under a finger is a sixth darker, and not the ground another key rests on."""
+    import time
+    from test_moyhome_pages import Hand
+    a = Hand(tmp_path, size="800x1280", theme=theme, font_scale=1, desk=True)
+    a.ws.wm.full_key()
+    end = time.monotonic() + 6
+    while time.monotonic() < end:
+        a.frames()
+        time.sleep(.01)
+
+    def at(x, y=1150):
+        i = 3 * (y * 800 + x)
+        return tuple(a.drv.rgb888()[i:i + 3])
+    ask, rest = at(80), at(600)
+    a.drv.touch(659, 1186)
+    a.frames(3)
+    held = at(600)
+    a.drv.touch_up()
+    assert sum(abs(p - q) for p, q in zip(rest, held)) >= least, (rest, held)
+    assert sum(abs(p - q) for p, q in zip(ask, held)) >= 60, (ask, held)
+
+
 def test_a_finger_that_leaves_what_it_pressed_lets_go_of_it(app):
     """Past the roll outside the key, on a page with nothing to scroll: the way back taps nothing."""
     ws, drv = app
