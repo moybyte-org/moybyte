@@ -185,6 +185,14 @@ bool moy_evq_hears(uint32_t pid, const char *name);
 // process `to`, under the rule. OK, STALE (either has no queue; pid 0 and 1
 // need none to send), DEAF, DENIED, FULL (BACKPRESSURE), NOMEM.
 int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args, size_t n);
+// ...and with room for `room` bytes of arguments, for moy_evq_renew.
+int moy_evq_post_room(uint32_t to, uint32_t from, const char *name, const char *args, size_t n,
+                      size_t room);
+// The system's newest message `name` that waits in `to`'s queue says `args`
+// instead, in its place and its own memory, or stays as it was: a reader takes
+// it whole, before or after. OK, EMPTY where none waits (it was read), RANGE
+// where it has no room for them, STALE.
+int moy_evq_renew(uint32_t to, const char *name, const char *args, size_t n);
 // A device's word that process `to` has something to read by its handle
 // (moy_dev.h): the system's message `name`, no arguments, posted where `to`
 // listens on it and none waits in its queue yet, so a flood of records is one
