@@ -207,7 +207,7 @@ class Zero:
         self.before_files = {}
         self.before_services = {}
         self.before_carts = {}
-        self.kept, self.benched = {}, set()
+        self.kept, self.benched, self.edited = {}, set(), {}
         self.taken, self.errors = {}, {}
         self.t0 = time.monotonic()
         self.out = None
@@ -499,13 +499,18 @@ def _take_leftovers(r):
 
 
 def _give_back(z, r):
-    """Put back the cart folders a bench copy holds (`_bench_over`), remove
+    """Put back the files a check wrote in a cart (`edited`), an updated cart's
+    too, and the cart folders a bench copy holds (`_bench_over`), remove
     what is new and the code area's extents of a cart no longer there
     (device/zero_host.py's drop_gone), write back what changed, but a
     cart the suite updated (`_updated`): what differs after. Only on the
     store this suite listed, told by the list it left there (FOUND)."""
     assert r.read(FOUND) == _found(z), \
         "not the store this suite listed (no %s of its own): nothing given back" % FOUND
+    for p, data in sorted(z.edited.items()):
+        if r.read(p) is not None:
+            r.write(p, data)
+    z.edited.clear()
     for dst in sorted(z.benched):
         r.remove(dst)
         for p, data in sorted((z.kept[dst] or {}).items()):
@@ -3962,6 +3967,8 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, ssh, tmp_p
     if _lora(zero):
         _forget_consent(zero, ssh, MESH_ID)       # Moy Mesh's Get asks before it lands
     with zero.quiet() as r:
+        if _lora(zero) and MESH_DST not in zero.benched:
+            _bench_over(zero, r, MESH_DST)        # the owner's copy, where the install is no newer
         idle = _carts_heap(r)
         grows = _py_grows(r)
         kept = {p: r.read(p) for p, size in r.tree(calc).items() if size >= 0}
@@ -4100,6 +4107,7 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, ssh, tmp_p
     if "autostart" in perms or on is not None:
         with zero.repl() as r:
             if "autostart" in perms:
+                zero.edited.setdefault(manifest, r.read(manifest))
                 perms.remove("autostart")
                 r.write(manifest, json.dumps(m).encode())
             _service_switch(r, MESH_ID, None)

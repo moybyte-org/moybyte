@@ -118,6 +118,34 @@ def test_a_zero_s_suite_takes_off_what_a_killed_one_left(killed, capsys):
     assert LUA in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("version, benched", [(7, True), (8, False)])
+def test_a_cart_of_the_owner_s_comes_out_of_a_suite_as_it_was_or_as_it_was_released(version, benched):
+    """Installed again at its version it is the start's copy; at a newer one the release's, and
+    never with a check's hand in it."""
+    from types import SimpleNamespace
+    from glass import test_web as web
+    folder = web.CARTS + "/moymesh.moy"
+    man = folder + "/manifest.json"
+
+    def manifest(v, *perms):
+        return json.dumps({"id": "moymesh", "version": v, "moybyte": {"permissions": perms}}).encode()
+    own, release = manifest(7, "lora", "own"), manifest(version, "lora", "autostart")
+    r = Store({man: own, folder + "/main.lua": b"own"})
+    r.run, r.mkdirs = (lambda _src: ""), (lambda _path: None)
+    r.write = lambda p, data: r.files.__setitem__(p, data)
+    z = SimpleNamespace(name="zero", kept={}, benched=set(), edited={}, before_files={}, before_services={},
+                        before_tree=r.tree(web.STORE), before_carts=web._manifests(r, [man]))
+    r.write(web.FOUND, web._found(z))
+    web._bench_over(z, r, folder)
+    r.files.update({man: release, folder + "/main.lua": b"release"})
+    if not benched:                     # the Get Carts test's, of a newer install
+        z.benched.discard(folder)
+    z.edited[man] = release             # the radio test's, which takes `autostart` out
+    r.write(man, manifest(version, "lora"))
+    assert web._give_back(z, r) == []
+    assert (r.read(man), r.read(folder + "/main.lua")) == ((own, b"own") if benched else (release, b"release"))
+
+
 @pytest.mark.parametrize("was, now, put", [
     ({}, {"moymesh": True}, [("moymesh", None)]),
     ({"moymesh": True, "a": False}, {"b": True}, [("a", False), ("b", None), ("moymesh", True)]),
