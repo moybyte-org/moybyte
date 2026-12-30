@@ -215,7 +215,7 @@ def test_the_setup_is_a_finger_high_at_text_size_1(small):
             small.frames()
         small.drv.touch_up()
         small.frames(20)
-    _all_a_finger(small.keys(.1)[-1:], 1)
+    _all_a_finger(small.keys(.9)[-1:], 1)               # Make my home, at the foot's end
 
 
 def test_a_window_made_large_as_the_app_opens_has_the_large_page(tmp_path):
