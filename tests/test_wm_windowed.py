@@ -2959,6 +2959,15 @@ def test_the_homes_kept_frame_goes_under_an_app_short_of_a_whole_piece(tmp_path,
     drv.frame(1 / 30)
     home.prealloc_retained()
     assert home._lib_cache.live
+    ws.home.open_desk()                     # the desk leads to the home: it finds them made
+    for app in list(ws.wm.windows):
+        ws.wm.close_window_kind(app)
+    assert ws.screen == "desk"
+    home.tidy()
+    assert home._lib_cache.live
+    home._lib_cache.release()
+    home.prealloc_retained()
+    assert home._lib_cache.live
 
 
 def test_a_parked_kind_reopened_fullscreen_is_found_in_place(tmp_path, monkeypatch):

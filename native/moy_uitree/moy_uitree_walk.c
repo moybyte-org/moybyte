@@ -9585,8 +9585,7 @@ static int part_of(uit_t *e, moy_ui_ctx_t *c, int x, int y, int w, int h, int fl
     m = uit_moved_box(e, b);
     if (m < 0 || (e->band[3] > 0 && (c->moved || c->act || c->press != L->band_press || !band_same(e, (flags >> 8) & 0xff))))
         return 0;                       // (the hints band names what focus, a press and the states allow)
-    if (!m && !e->spotted && L->next == PART_NONE && c->fl.on && c->sh.plan != MOY_UI_SHIFT_NONE
-        && (c->sh.dy || c->sh.in_dy))
+    if (!m && !e->spotted && L->next == PART_NONE && c->fl.on && c->sh.plan != MOY_UI_SHIFT_NONE)
         return 0;                       // a rows frame draws the rows its marks move, and no more
     if (m)
         join(u, &any, b);
@@ -9600,7 +9599,7 @@ static int part_of(uit_t *e, moy_ui_ctx_t *c, int x, int y, int w, int h, int fl
             join(u, &any, b);
         }
     }
-    if (!any && L->next != PART_NONE)
+    if (!any && (L->next != PART_NONE || c->sh.plan != MOY_UI_SHIFT_NONE))
         return 0;
     if (!any)                           // it is all there: the walk finds its stops, and draws one pixel
         u[0] = x, u[1] = y, u[2] = x + 1, u[3] = y + 1;
