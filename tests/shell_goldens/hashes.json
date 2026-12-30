@@ -1,6 +1,6 @@
 {
   "big_960x720_fs3_dark": {
-    "about": "41521031397ee9fd78a894c1db864dae4ec72319f9579ee52aba4ae8d784eeff",
+    "about": "3f915eac1c01a08caf465a276e4eaf8e6c1b899f63721f00e5e83ec51e1dd578",
     "app_appearance": "471e4fccb655c4c89c799aab8ae12fe049b48ccaee5ce51f380468b15b81aa64",
     "app_artwork": "488c03cccc104dbd0e8f7fe1c94b0eeeaa5b7a3cd119c9227c96e853dad904a7",
     "app_calc": "a047a9297f2bfa9283e175c2adb4da5531894728285d68bba000c52107cb5428",
@@ -53,7 +53,7 @@
     "twin_home": "db1745af640a276134fc72604374dfc3d02b2915b24656f6eb120fa159e7d423"
   },
   "guition_320x480_tapfloor_dark": {
-    "about": "63f04c4193641bf961df87d8114deebc323797636482f4ae68a90c161b491918",
+    "about": "429d67b5fdecb40639dc0e809d0127a9c603dcdad7060c3a6dee4479cf2e98f7",
     "app_appearance": "17411ecc2be4bcea57e7939fe435289985c8c66fcde686015716e92812451d42",
     "app_artwork": "38dce91faa8553b64e46a27cc19c92b6a1425d3b9dff7eebfd7f3669985ea576",
     "app_calc": "066785ff3a9861eba552cfabcc70b096438ee1bf3eaf40c17b09e6e6b87571ec",
@@ -123,7 +123,7 @@
     "touchpad_handheld_stick": "0e97fb72ec8283728f04fb44a1c67d429ce7d95affc66b61e66daf1e17999188"
   },
   "guition_480x320_fs1_dark": {
-    "about": "f82c6ba6e905c3f96623c02523b4d28d3c1bf80b4476b6df423466d1407abee6",
+    "about": "3dc5027571e3e77cad8c6b49e6d281aaf9790f44b41275198cba45bc4f855ab8",
     "app_appearance": "8069cb1d0828360064ab9ea92df5a6c3bd40ac8bad0ad02bff8b729bbebb584c",
     "app_artwork": "867b87c4b08d7ea1ddfacccf75861a951c099fea6b2cb9fcf591fafccc99e607",
     "app_calc": "c99d8371675a3afe51617558e31ab45f0f92f73f6e8f4232936623875d91e9a8",
@@ -215,7 +215,7 @@
     "wide_wifi": "418f76896a99ecf7b1b921ff6da2998a0f42350548d9ea8988434a9115397446"
   },
   "guition_p4_1280x800_windowed": {
-    "about": "8a7cb175d7980f3606efffc7fa51f1673227fad357894f73110b2be466f8208b",
+    "about": "675381e2680d13211e7c907e5226c6623725d093354f5439aa1caf42cc4f0f08",
     "app_appearance": "b4de3a3c49283ae4f7d554d7750368750bf5103e698e0a79371fe2db5176d126",
     "app_artwork": "edbc3ee8a8a2f2c857f60c0deab84405fcb81b6b16f03331b36792135fb5a787",
     "app_calc": "33017a2bfea2392a2456d6cb0e5141cdc7520cb11fff4e02a4ad58839c1f70cf",
@@ -261,7 +261,7 @@
     "web_console": "182936813276b90956b949961908c9526e2e0bb33dc37c7ff601465139dde006"
   },
   "guition_p4_800x1280_upright": {
-    "about": "c95162ee4dc78dc69ec31f7b2975462fb403d91314ee0eefb60c7c2e33992d73",
+    "about": "d72a17a501a38923dea1e238ae2f6264d8a7a444a416fe763ee2b63c6ed9dcbd",
     "app_appearance": "d0878ffef40285c9201c7d918892fdcb7852b61ff4af54c749f965b3bd5eff74",
     "app_artwork": "4930994fe270cc70e0b6c8f7d33eba8e10a2689644b3b9de29cb6664fb9bde23",
     "app_calc": "3179ad2feb9ddfdd40eaa33ffc2e67c3e1294a03ff4c300fe26de136c41aa628",
@@ -312,7 +312,7 @@
     "upright_paint_shape": "19d93292151007fb3b67f43c29f0f931b6314dd015cd82fa5c04ca6a3df5ca7b"
   },
   "guition_tapfloor_dark": {
-    "about": "d5b713924238423296c6326f228e790db9907fc789f33604949548a7a8db18df",
+    "about": "c271dd5c1cb7258a861c392b82168263b80eb094120e0490c237e88df5c802e7",
     "app_appearance": "7b26ac7ca1f1070d2ebda49535bf2a5dad31121ddf4d21634ef584dff9793424",
     "app_artwork": "693426a98afb52eef249b01a9cfac6ab8a98e1ce0cf3b18fd52ed37470fdbf91",
     "app_calc": "5fdcdf148fb1a8c3a50804d23add2e7337f4a77601d73269182952f508f5c7e4",
@@ -360,7 +360,7 @@
     "touchpad_handheld_stick": "69bbb690b3432abee25bf6eb661d44d3396cdfe0937559e15512dc8068885143"
   },
   "p4_1024x600_cs2_fs1_blocks": {
-    "about": "7fd8b74cd8f530a51f0090f80bf88e8b2b94813dd3490e0c60fa394cf54d97ef",
+    "about": "ee3b795de80a89f0fd773e52e8ec4369a232ff0c6e252a2107fdba0a8b504cdf",
     "app_appearance": "b588f25c2e879abf87a7ddc28faa1e425e4e9ed70ed27dfa436b7691026df787",
     "app_artwork": "3c6a6e55420cbeec43be34d91942bb99a7e554a7b406a34257a9c6e2ae2debc2",
     "app_calc": "a32f60a5262318dee4050b74bbf53a7e37e8aa25cdd1c5b3dbac9b62ba51ecc7",
@@ -406,7 +406,7 @@
     "web_console": "b86bb4fec22bc3012eff0292161c33781fe7e5c83c8976b9f01cdb86a2cf84f7"
   },
   "p4_1024x600_cs2_fs1_console": {
-    "about": "391a655bcc668014c8d1a1da028ea842c6ceeb4a870f2cfef8faeabab5613390",
+    "about": "085d2c424a9a0ffb3a897c6a9a422350014c491730ce99966900b68f8ed7b385",
     "app_appearance": "f1d6fe0ac00c2d490e2a729d624ea966550b7454270c848c55e8678b47e0ea5f",
     "app_artwork": "1b0cd96460578f6a3e180242a5518bb9fccea6987e33f734a1d9d5b980015f91",
     "app_calc": "4fc826567d98846d149d44ebd44e92fad32502694dc10d07b661bf301376a3f4",
@@ -448,7 +448,7 @@
     "web_console": "a42cbdcbc4a5df3855158f8b3284622b8cf2c488ed7090a74f617c7224910ad9"
   },
   "p4_1024x600_cs2_fs1_contrast_light": {
-    "about": "893a2f8023939ad1d2023b1e183f8a8eeb9ca3efe9ac8f832e574ee50f798b79",
+    "about": "98f196551f421f4202abd7ff64916a230ff29b5168fcc6773ab5e13ede512f8e",
     "app_appearance": "49e81b539d6e33f90dea06b54e8b1b3d66dbdc28ead7d20b6905b00de40cfa35",
     "app_artwork": "2a6920e6159175c4a72ba476ea66ac4de671ebc6599285557b3e0f71d6f5dfc7",
     "app_calc": "a927be17c7f9eff5dbd3aca9b944daab2539196562cecd581569a6f128d014ca",
@@ -504,7 +504,7 @@
     "status_desk_panel_full": "7f71258f2e557c3909f8d737c313be9923d86c8ac338c2450de0f1cc99b7e1d0"
   },
   "p4_1024x600_cs2_fs1_gnomebar": {
-    "about": "8ed6ca7ac119ed39dc4f92aefd389da403a59a180d03b44839ed47c88c626ddc",
+    "about": "f6d484327ec9f606dd701bab8b8cee581f31f98291859c374ecd59862ec04bef",
     "app_appearance": "f1d6fe0ac00c2d490e2a729d624ea966550b7454270c848c55e8678b47e0ea5f",
     "app_artwork": "1b0cd96460578f6a3e180242a5518bb9fccea6987e33f734a1d9d5b980015f91",
     "app_calc": "4fc826567d98846d149d44ebd44e92fad32502694dc10d07b661bf301376a3f4",
@@ -615,7 +615,7 @@
     "settings": "201de7ebdc73e25c0e5911a64a47901b3d3ab7bf707eed1e0153e8356af8971d"
   },
   "p4_1024x600_cs2_fs1_moy_day": {
-    "about": "4b6d6927a6bbfa2c8ff4256acc8c59c376d59860673885f6dfaea283284229f8",
+    "about": "7151792d9e66241f5f1d04686f6b2403eaa96657047bf48cc44fbbc04a6bfdfe",
     "app_appearance": "3b96f61aff2fcba9a678107ebf111bb120a8e69e4b3a857fd2cda91833931abf",
     "app_artwork": "bd1b55bf380805f7f3f503e75b2613124ed6113334908d5c89d68e5e5b2f29a6",
     "app_calc": "b600e9122378c182611273612461b6d0e6e3c14b88090d124e7a6eab3c8f95b1",
@@ -667,7 +667,7 @@
     "sysmenu": "07ca7733306e5bac404b1da811ead1616dd4b22905f14cc4e9406e60db039fa4"
   },
   "p4_1024x600_cs2_fs1_moy_night": {
-    "about": "391a655bcc668014c8d1a1da028ea842c6ceeb4a870f2cfef8faeabab5613390",
+    "about": "085d2c424a9a0ffb3a897c6a9a422350014c491730ce99966900b68f8ed7b385",
     "app_appearance": "f1d6fe0ac00c2d490e2a729d624ea966550b7454270c848c55e8678b47e0ea5f",
     "app_artwork": "1b0cd96460578f6a3e180242a5518bb9fccea6987e33f734a1d9d5b980015f91",
     "app_calc": "4fc826567d98846d149d44ebd44e92fad32502694dc10d07b661bf301376a3f4",
@@ -806,7 +806,7 @@
     "touchpad_window": "ce7f1edf6dce153b1b262d9de77658e8a0119639ec5c731c01ff65deeabf1b87"
   },
   "p4_1024x600_cs2_fs1_twobars": {
-    "about": "012cec7d7d5faa5f389e682e63f010b01d7382e951569c4e46e4e1a186fdff11",
+    "about": "0ec576f6258cd6b305f3f8056fc3e50383f1bfa627bb1d9eedc2c70cbfbdabc9",
     "app_appearance": "53bfb35458d6b7821703b1b488bc4bfce4b29b79ef125768ae49e50d36f5640d",
     "app_artwork": "f7a90aff19e7ad83693f33bf85330ae351726ddeec932be121740c96c565e1bd",
     "app_calc": "2361d47188f005099f2dcfaa493b0865612c2ef74d75ab4e8709e50bc7e92de3",
@@ -852,7 +852,7 @@
     "web_console": "2fb5d2f7b3b26e11038519bb28ba40b8f41cecc72e0b899b6a32b5b2c9a35eab"
   },
   "p4_1024x600_cs2_fs1_win95bar": {
-    "about": "7432451cb63eb1daf3ca913d883534250b4be472c5162b928aa8e3deb0d695db",
+    "about": "c2d95c9be42941ac679e83b176f5b3f269e86d179073c2a70a16986a92c53911",
     "app_appearance": "9db0d8670290053aac77c3d540562a604fdbf3c7cf32293f44c1cc9efc73d964",
     "app_artwork": "3d45a13accdf6241ee209ff4255e4ed7e7d1e17340c30e6680ae578ce49553ab",
     "app_calc": "81f803719ae95260253002ae9535868b75e277a8f6abe164cadec3d77d517177",
@@ -898,7 +898,7 @@
     "web_console": "29e09396f6b95afd84e65980052fb2b95c061dbe7eabcfb8a8fd15c51ac9d932"
   },
   "p4_1024x600_cs2_fs1_windowed": {
-    "about": "391a655bcc668014c8d1a1da028ea842c6ceeb4a870f2cfef8faeabab5613390",
+    "about": "085d2c424a9a0ffb3a897c6a9a422350014c491730ce99966900b68f8ed7b385",
     "app_appearance": "f1d6fe0ac00c2d490e2a729d624ea966550b7454270c848c55e8678b47e0ea5f",
     "app_appearance_name": "27dff7d864e59443bf5de6643ec042696e271e4ebe36cb542a1ca000df5545b0",
     "app_appearance_walls": "9fbb2c0d2c09d5a63d752eb7d6f4a9d9dcf1af29f873f5faec75a0b044759498",
@@ -957,7 +957,7 @@
     "web_console": "a42cbdcbc4a5df3855158f8b3284622b8cf2c488ed7090a74f617c7224910ad9"
   },
   "p4_1024x600_fs2_dark": {
-    "about": "0dc4efec57a61e9763fd4d8e042c5da6f120869114d186c29c922f6db97abb1d",
+    "about": "ad6b1c60a4a897891d357fd3e45cac2fa27aebebed212cfcf7875922c4cce1fd",
     "app_appearance": "fdb4d2ebe9817272e254fad575b9ef16079c2968effa0c6f1735ef7afeac2aa7",
     "app_artwork": "90b6ff229878d104b2a7a4f7063d6a64552da461c7e6da9917a7865dc2bcc93a",
     "app_calc": "830c1d32899fd04bed777e3faf98015d7196e912f142a090aeb89f7631158f99",
@@ -999,7 +999,7 @@
     "web_console": "2ddf76b7133171854aed768615eed0054aad6fa5fd0fd7407fb17a9689a5f074"
   },
   "p4_1024x600_fs2_light": {
-    "about": "9008ff16e8347144172be4aeeec6633da0cd5857618fd1ef5dbb0143eacfa025",
+    "about": "4c95fca6d259fd68710cf631b8b09d42cc0bdb4aeea49cd4673c7ee5a143fbd4",
     "app_appearance": "b8d64c23e3a5c80298924b5e3ba47138e4168de34a5bd1bdbf805df7965d570b",
     "app_artwork": "b5f845451ac7151eb16b90cc61d50bba12f622bca9711639ad526f313e93384f",
     "app_calc": "cf5e009936eaaacff18d9f5e428ff58255b9c5157593196d2b2bd69fc0bb4cca",
@@ -1041,7 +1041,7 @@
     "web_console": "93e12102f2e643a86688f648de0573ae5553e5d80ad584f1f745dd340a3518f5"
   },
   "p4_1024x600_render2_moy_day": {
-    "about": "79b0650c8f6f8efd93de8a61c40774e538e75b8a00e8d869aacf8adf6cbb1488",
+    "about": "294c444b7f82b169254135182d2911221bcb27f30204166e8e68188239190690",
     "app_appearance": "0ede7597c4c65768889c0ee3fcc9b4268907f8af30cae20e4d696ab602cf30d4",
     "app_artwork": "005a7fa70daea866a7fd74a620b544b2985873557d43798ffd931997146168c3",
     "app_calc": "08372cacf9d83d65c0415726f608874b9e74ceeb98d026d79c8344471a58e4b2",
@@ -1118,7 +1118,7 @@
     "wide_wifi": "fdd62f3d0d70440ba231e1145b91b24dc478413113d3838a068d3dd3cfd17d4c"
   },
   "p4_600x1024_upright": {
-    "about": "27971642ec4201810609d8076a6e801e74c519bbc245fd491a788c91f95a9fcf",
+    "about": "1849e7d080df321c6232addfd923274701a8eb361debccf07f03063124379282",
     "app_appearance": "78fc8af221ad1f6533e065ac8e0549591c6834d8c109fbea3d4b99b411f1ae82",
     "app_artwork": "4a11f0301ac8392ca3fe82b0bdd1985000ab941002f2834db5b2c69c8ac8915e",
     "app_calc": "bf29f69e333d9cf53f9b419a1abebde650ca46dcb6fa9e337a3ba371beb66a29",
@@ -1169,7 +1169,7 @@
     "upright_paint_shape": "458293af23b2007bce4e3db5d23b0ca397ba9dc2e282d1a2348f672015442891"
   },
   "tdeck_320x240_fs1_blocks": {
-    "about": "cf17b7c1ca7edafd3a6c92bdecbde96d337e7e7ae6255127902f2a2531c92e6c",
+    "about": "16b993edb07dbd37a629be92101cced0f69b1842ee1523d9e40a43c597d64588",
     "app_appearance": "d36f6897658fb60b557c89a662c87d49c4982568c769cda7e70a0cb773cfc551",
     "app_artwork": "82f2c091083ec40f27ec566dfe0028a1bd00c46b9018f4198fca9ac1cfb732cf",
     "app_calc": "55d6149f5a9cf7bc4aae15baebbc2b404926d0d42c9c3f255e348043d25bb78e",
@@ -1211,7 +1211,7 @@
     "web_console": "eb700706931cee3a72da0d6f81e290b5187556b5dc28caa6a6eef17ca9e7efd9"
   },
   "tdeck_320x240_fs1_bottombar": {
-    "about": "b01c2c4c0b3357f93dcbee404a2fe85dbae1600863fc5ceecc26a9e3226d6ba9",
+    "about": "fa64912aa17bac079c487930c9fd5baeb926d87755513778dcc9517d3fb03c6d",
     "app_appearance": "8a3e4cb85fa7f15ca425eecfcdf611ecc76df98690d756595e1aa1ac1376e701",
     "app_artwork": "a9ae8b45aa4a9ab14e420b21001e3639532c9b03eaf5dca03bcd2113bb50e3c3",
     "app_calc": "6d26c14a0190c8845692ed0c164fbf05c8769a1fba347b2081e7ab469da98ecd",
@@ -1253,7 +1253,7 @@
     "web_console": "46bdca4bfbe042c779f45b254213015c8a621d47f692cb659447d387940d4d55"
   },
   "tdeck_320x240_fs1_dark": {
-    "about": "f1173982210799e3490265fb910b53784e46914a62b1cb56983784d5b12a7deb",
+    "about": "55f8e920b62e0130fd9ae0bf4b77bed195e97f0bb0abe4f6fa57ca89e3d040ab",
     "app_appearance": "a0b6e52c3ae1f8cf33bafc147ed2b7e08f728f2abec919c4c33bed9519d3bedc",
     "app_appearance_name": "014a5d179b48677633d62b6693cca12113ad7109c11042c365968a308cc4e021",
     "app_appearance_walls": "e044521e1e9aa133745f988f9f424e1a0141616d766935682d8ec267a713323a",
@@ -1361,7 +1361,7 @@
     "settings": "a82f9141a50f0e80e5bda3c63c55a27bb60be794864d0fc482462f191fa8782b"
   },
   "tdeck_320x240_fs1_light": {
-    "about": "b4b8c3b1428fc24ee4a6f1078afda527d27bc87e2b0ce46b0582a2594e195c1c",
+    "about": "859dfdb1fc16068913c5647426bf3eda781db12130464bec063fd30681d4102e",
     "app_appearance": "afed17e6e0c2dd0b7ad0249ceb80d15502cc225548f40ce1273b4cd929e9a0ab",
     "app_appearance_name": "83aa58095bc91cee717d1759df365c5b308b9bc27635bd1b6f9a33a460974335",
     "app_appearance_walls": "df28689a55b2d07e8740db8ea2b128aeca92e4a66f29820ed0bc3e7fe416d1bb",
@@ -1418,7 +1418,7 @@
     "web_console": "dbd7e9c2a2aecfe4d25fa0d3cdd8dc5cd92f41b4e5a223afd79c203f0e3741c2"
   },
   "tdeck_320x240_fs1_moy_day": {
-    "about": "c428676fbb7f8259223da34dfa0e4b158eb05afef265f6c6a8d4d47f410f2223",
+    "about": "b79535ebf066ce6f25efb2465059551cd8814be94bec98925a695aabb4e0702f",
     "app_appearance": "06a9af7d9644ab6bd5739436739546d9d642780a3a81c6acc46c4f3a93eb98bf",
     "app_artwork": "4e32399852922ade8eb906717d4a9b9451960f36cb38546424665cd1d11eda79",
     "app_calc": "6f1897c6e3683badff7ff220559419165fcf4c4de5cb01f67d41ac23831d1cf4",
@@ -1466,7 +1466,7 @@
     "sysmenu": "5f3cc425a5d8daf4be938888203f86d232264d1906ea4eb96f4c6b2d66604728"
   },
   "tdeck_320x240_fs1_moy_night": {
-    "about": "f1173982210799e3490265fb910b53784e46914a62b1cb56983784d5b12a7deb",
+    "about": "55f8e920b62e0130fd9ae0bf4b77bed195e97f0bb0abe4f6fa57ca89e3d040ab",
     "app_appearance": "a0b6e52c3ae1f8cf33bafc147ed2b7e08f728f2abec919c4c33bed9519d3bedc",
     "app_artwork": "ec0a2aaf87d637220399479b2fce1897a7f352c7204d006f9c198294349f9ecb",
     "app_calc": "de4a73dfe34f82206a4122152b2f4cff95be69618eb2569583bd7b5cd0921f40",

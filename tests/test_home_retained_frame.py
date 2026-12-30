@@ -78,8 +78,11 @@ def _settle_home(tmp_path):
     return ws, drv
 
 
-def test_reentry_stamps_instead_of_redrawing(tmp_path):
+def test_reentry_stamps_instead_of_redrawing(tmp_path, monkeypatch):
+    """On a canvas whose home frame stays under what comes in front
+    (HOME_FRAME_STAYS, a P4's)."""
     ws, drv = _settle_home(tmp_path)
+    monkeypatch.setattr(type(ws.sys_canvas), "HOME_FRAME_STAYS", True, raising=False)
     ws.open_settings()
     drv.frame(0.0)
     calls = _count_grid(ws)

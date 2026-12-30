@@ -141,8 +141,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # of it would cache another screen's pixels under this frame's key.
         self._lib_cache = None        # a RETAINED cache sized to the canvas
         self._lib_key = None          # _retained_key at capture
-        self._rk = _Keyed(12)         # _retained_key's, and what it is made of
-        self._rk_row = [None] * 12
+        self._rk = _Keyed(13)         # _retained_key's, and what it is made of
+        self._rk_row = [None] * 13
         self._bko = _Keyed(7)        # _band_key_of's, and what it is made of
         self._bko_row = [None] * 7
         self._paint_epoch = 0         # moy_mem.epoch() as this paint began
@@ -254,7 +254,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         generation for the favorites and the play records), the bar's own
         pixel key (`shown_key` -- clock minute, wifi state, the look; reusing
         it means the bar's cache discipline IS this cache's discipline) and
-        the samples and keys the hint strip's page took (`_sgen`).
+        the samples and keys the hint strip's page took (`_sgen`), and
+        whether About's card has the keys.
         Anything that draws a pixel of the home frame and is NOT derivable
         from this tuple is a staleness bug -- the silent-cache family
         surface_model_v1.md §14.2 documents -- so additions to the home draw
@@ -275,6 +276,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         r[9] = ws.bar_layer.shown_key("home")
         r[10] = self._on_bar
         r[11] = self._sgen
+        r[12] = ws.about            # its card has the focus mark (`Workstation`, ui.marks)
         return self._rk.of_row(r)
 
     def _try_stamp_retained(self, cv, dt):

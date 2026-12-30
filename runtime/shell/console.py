@@ -389,6 +389,7 @@ _PAUSE_LAYERS = ("pause", "popover_over")
 _CONFIRM_LAYERS = ("confirm",)
 _PLAY_SHEET_LAYERS = ("play_sheet",)
 _SYSMENU_LAYERS = ("sysmenu", "popover_over")
+_ABOUT_LAYERS = ("about",)
 # What a text field says where the input in use cannot type (`can_type`).
 NO_KEYBOARD_TEXT = "Pair a keyboard to type"
 
@@ -4592,10 +4593,10 @@ class Workstation:
         # and the band's taps are the app's; its back is Esc and B, and the
         # console's key opens the system menu as ever.
         _bar = self.bar_layer
-        # One focus mark a screen: while the pause menu or the system menu
-        # holds the keys, what draws under it shows its current, not its
+        # One focus mark a screen: while the pause menu, the system menu or
+        # About holds the keys, what draws under it shows its current, not its
         # focus (ui.marks); the menu's own layer and those above it mark.
-        _modal = self.modal_layer()
+        _modal = self.modal_layer() or (_ABOUT_LAYERS if self.about else None)
         if _modal is not None or self._marks_held:
             self._marks_held = _modal is not None
             _ui_draw.marks(_modal is None)
