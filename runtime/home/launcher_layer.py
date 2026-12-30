@@ -326,7 +326,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
 
     def _in_front(self):
         """Whether the home shows, or the desk a tap leads to it from: no app and no game."""
-        return self.ws.screen in (self.id, "desk")
+        on = self.ws.screen
+        return on == self.id or on == "desk"        # (asked each idle frame: no tuple)
 
     def tidy(self):
         """The kept frame and the band let go under an app that left PSRAM no
