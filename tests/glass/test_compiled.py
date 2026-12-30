@@ -966,7 +966,16 @@ def elf_makes_code(board, board_dir):
     room = ("(lambda s: (s[0] + s[15], sum(r[1] for r in __import__('esp32').idf_heap_info(0x800))))"
             "(__import__('moy_mem').stats())")
     assert _sh(board, "elf.code/code fill 1", timeout=60) == (0, ["ok"])
-    before = board.pyval(room, strict=True)
+
+    def still():
+        """The room once the home has made again the pictures a push drops."""
+        had, end = [], _time.monotonic() + 30
+        while len(had) < 4 or len(set(had[-4:])) > 1:
+            assert _time.monotonic() < end, had
+            had.append(board.pyval(room, strict=True))
+            board.drain(0.5)
+        return had[-1]
+    before = still()
     for i in range(100):
         v = 2 + i * 19
         if i % 10 == 9:
@@ -978,7 +987,7 @@ def elf_makes_code(board, board_dir):
         else:
             got = _sh(board, "elf.code/code fill %d" % v, timeout=60)
             assert got == (0, ["ok"]), (i, got)
-    after = board.pyval(room, strict=True)
+    after = still()
     assert before[0] - after[0] < 16 * 1024 and before[1] - after[1] < 4 * 1024, (before, after)
     race = elf_code_race(board, board_dir, chip, signed)
     _elf_healthy(board, "a module made code")
