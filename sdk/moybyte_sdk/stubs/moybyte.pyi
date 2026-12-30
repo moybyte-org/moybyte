@@ -176,8 +176,8 @@ def signed_in(*args: Any, **kwargs: Any) -> Any:
 def pair_home(*args: Any, **kwargs: Any) -> Any:
     """moybyte.pair_home(): the row moybyte.pair_home; needs house"""
 
-def screen(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.screen(on: int, level: int): the row moybyte.screen; needs house"""
+def screen_light(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.screen_light(on: int, level: int): the row moybyte.screen_light; needs screen"""
 
 def sun(*args: Any, **kwargs: Any) -> Any:
     """moybyte.sun(sets: int): the row moybyte.sun"""

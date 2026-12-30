@@ -172,8 +172,8 @@ function moybyte.sign_in(...) end
 function moybyte.signed_in(...) end
 --- moybyte.pair_home(): the row moybyte.pair_home; needs house
 function moybyte.pair_home(...) end
---- moybyte.screen(on: int, level: int): the row moybyte.screen; needs house
-function moybyte.screen(...) end
+--- moybyte.screen_light(on: int, level: int): the row moybyte.screen_light; needs screen
+function moybyte.screen_light(...) end
 --- moybyte.sun(sets: int): the row moybyte.sun
 function moybyte.sun(...) end
 --- moybyte.clock(local: int): the row moybyte.clock

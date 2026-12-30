@@ -40,13 +40,13 @@ function Housing()
                 loud = nil
             end
         end,
-        screen = function(w) moybyte.screen(w.on == nil and -1 or w.on and 1 or 0, w.level or -1) end,
+        screen = function(w) moybyte.screen_light(w.on, w.level and math.max(w.level, 1)) end,
         message = say,
     }
     function H.open(on)
         told, stamp = nil, nil
         if not on then return house.close() end
-        return house.open(media ~= nil, true, true)
+        return house.open(media ~= nil, moybyte.screen_light() ~= nil, true)
     end
     function H.is() return house.state() or "closed" end
     function H.wish()
@@ -61,7 +61,7 @@ function Housing()
             wait = math.max(0, wait - 1)
             say()
         end
-        local level = moybyte.screen(-1, -1) or 0
+        local level = moybyte.screen_light() or 0
         local volume = 0
         if media then
             volume = media.volume() or 0

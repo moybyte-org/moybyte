@@ -1174,27 +1174,30 @@ def pair_home():
     return pair_home.ask(pid)
 
 
-def screen(on=-1, level=-1):
-    """The console's screen as the house has it: `on` 1 lights it, 0 puts it out until somebody touches the
-    console or something lights it again, `level` 1 to 100 is its brightness, -1 leaves either as it is. The
-    level now, 0 while the screen is out. Under the `house` permission."""
+def screen_light(on=None, level=None):
+    """The light of the console's screen: `on` True lights it, False puts it out until somebody touches the
+    console or something lights it again, `level` 1 to 100 is its brightness; one left out stays as it is. The
+    level now, 0 while the screen is out, None on a console whose screen has no light to set. Under the
+    `screen` permission."""
     import devices
     import settings_model
-    devices.need("house")
+    devices.need("screen")
+    if on not in (None, False, True):
+        raise ValueError("on is True or False")
+    if level is not None and (not isinstance(level, int) or not 1 <= level <= 100):
+        raise ValueError("a level is 1 to 100")
     ws = devices.console
     lad = getattr(ws, "idle_ladder", None)
     if lad is None:
-        return 0
+        return None
     v, lo, hi = settings_model.level(ws, "brightness")
     steps = hi - lo + 1
-    if level > 0:
-        settings_model.set_level(ws, "brightness", lo + max(0, min(steps, (int(level) * steps + 99) // 100) - 1))
+    if level is not None:
+        settings_model.set_level(ws, "brightness", lo + (level * steps + 99) // 100 - 1)
         v = settings_model.level(ws, "brightness")[0]
-    out = lad.out() if on < 0 else on == 0      # the ladder takes a wish at its next step
-    if on == 1:
-        lad.wake()
-    elif on == 0:
-        lad.sleep()
+    out = lad.out() if on is None else not on   # the ladder takes a wish at its next step
+    if on is not None:
+        (lad.wake if on else lad.sleep)()
     return 0 if out else (v - lo + 1) * 100 // steps
 
 

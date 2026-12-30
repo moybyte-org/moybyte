@@ -108,7 +108,7 @@ def _play(tmp_path, title, frames=3):
     return ws
 
 
-PERMS = ("files", "prefs", "clipboard", "appearance", "launch", "notifications", "alarms", "front", "installed", "signin", "house",
+PERMS = ("files", "prefs", "clipboard", "appearance", "launch", "notifications", "alarms", "front", "installed", "signin", "house", "screen",
          "multiplayer", "lease", "http")
 
 

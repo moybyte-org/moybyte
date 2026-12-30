@@ -2336,7 +2336,7 @@ if moybyte.house then
     local function is(w) s.house_is, s.house_new = WORDS[w] or "", w == "unpaired" end
     ui.hook("house_said", function() is(s.housed and word) end)
     ui.hook("house_pair", function()
-        ours = moybyte.house.open(moybyte.media ~= nil, true, true) and moybyte.pair_home() == 1 and 0
+        ours = moybyte.house.open(moybyte.media ~= nil, moybyte.screen_light() ~= nil, true) and moybyte.pair_home() == 1 and 0
         ui.after(1000, "house_back")
     end)
     -- The service has the device again once the home has it (and a moment to look round in it), or this

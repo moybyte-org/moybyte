@@ -110,7 +110,7 @@ enum {
     X("sign_in") \
     X("signed_in") \
     X("pair_home") \
-    X("screen") \
+    X("screen_light") \
     X("sun") \
     X("clock") \
     X("lobby") \

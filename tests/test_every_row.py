@@ -1024,7 +1024,11 @@ STORIES = {
     )),
     "the console in the house": (("python", "lua"), ("house",), (
         (("moybyte.pair_home",), 0),
-        (("moybyte.screen", -1, -1), ANY),
+    )),
+    "the screen's light, set": (("python", "lua"), ("screen",), (
+        (("moybyte.screen_light",), None),
+        (("moybyte.screen_light", None, 0), "BAD"),
+        (("moybyte.screen_light", None, 101), "BAD"),
     )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),
@@ -1351,8 +1355,8 @@ def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):
         b = outcome(r, "python", board[r["name"]])
         if r["name"] == "moybyte.installed":        # the two stores hold other carts
             a, b = [(x[0], x[1][:x[1].index(b"\n")]) for x in (a, b)]
-        if r["name"] == "moybyte.screen":           # the host's console has no light of its own
-            assert a == (None, 0) and 0 <= b[1] <= 100
+        if r["name"] == "moybyte.screen_light":           # the host's console has no light of its own
+            assert a == (None, None) and 0 <= b[1] <= 100
             continue
         if not agree(r, a, b):
             differ["board " + r["name"]] = "cpython %r, board %r" % (a, b)
