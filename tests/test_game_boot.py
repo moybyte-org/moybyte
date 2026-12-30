@@ -296,7 +296,7 @@ class Asked:
         self.system = {"own_start_told": told}
         self.system = types.SimpleNamespace(get=self.system.get, set=self.system.__setitem__)
         self.confirm = types.SimpleNamespace(tell=lambda *a: self.said.append(a),
-                                             offer=lambda *a: self.said.append(a))
+                                             offer=lambda *a, no=None: self.said.append(a))
         self.said = []
         self.procs = types.SimpleNamespace(list=[types.SimpleNamespace(
             title=lambda t=t: t, run=types.SimpleNamespace(project=types.SimpleNamespace(
