@@ -303,10 +303,12 @@ static void text_free(char **p, size_t *cap) {
     *cap = 0;
 }
 
-// THE IDLE END: a saver that has had nothing to write for SAVE_IDLE_MS goes
-// (its stack and control block given back, and the file's two buffers, as
-// long as the longest text it wrote) and the next queued record starts
-// another. The check and the clearing of s_task are under the lock a queue
+// THE IDLE END: a saver that has had nothing to write for SAVE_IDLE_MS gives
+// back the file's two buffers, as long as the longest text it wrote. With
+// PSRAM, which holds its stack, it stays from the boot on (moy_save_ready):
+// its control block is internal SRAM's, and one made again by a later save
+// stands in the middle of the free space. With none it goes, its stack given
+// back, and the next queued record starts another: the check and the clearing of s_task are under the lock a queue
 // takes, and a queue marks its slot before it lets go of it, so a saver that
 // finds a slot queued stays for the notification that follows.
 #define SAVE_IDLE_MS 2000
@@ -330,8 +332,12 @@ static bool idle_end(void) {
     }
     if (idle) {
         texts_end();
+        #ifdef MOY_HAS_PSRAM
+        idle = false;
+        #else
         moy_store_saver(0);
         s_task = NULL;
+        #endif
     }
     moy_mutex_unlock(&s_mu);
     return idle;
