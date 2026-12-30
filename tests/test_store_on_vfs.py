@@ -668,6 +668,65 @@ def test_the_blocks_of_the_next_save_are_erased_ahead(tmp_path):
     assert got["WHOLE"] == "True True" and got["MOUNTED"] == "True", got
 
 
+AHEAD_GROWS = '''
+import os, vfs, moy_code, moy_store as S
+A = b"a" * 4096
+S.kvol_load(None, 4000)                 # 96 blocks of area at the end
+vfs.mount(S.KVfs(), "/kv")
+
+def save(name, blocks):
+    with open("/kv/new", "wb") as f:
+        for _ in range(blocks):
+            f.write(A)
+    os.rename("/kv/new", "/kv/" + name)
+
+def fill():
+    while S.kvol_ahead():
+        pass
+    return S.kvol_ready()
+
+save("most", 3950)
+img = S.kvol_image()
+
+def after():
+    """A boot, a save of 20 blocks, the refill: the blocks ready, the volume's,
+    and the blocks the same save erases next."""
+    save("a", 20)
+    got = [fill(), S.kvol()[2]]
+    e = S.kvol_erases()
+    save("a", 20)
+    return got + [S.kvol_erases() - e]
+
+S.kvol_load(img, False)
+print("ROOM", after())
+S.kvol_load(S.kvol_image(), False)
+print("BOOT", S.kvol()[2])
+S.kvol_load(img, False)
+low = [moy_code.put(moy_code.PYTHON, "k%d" % i, 1, b"c" * 10) for i in range(96)][-1]
+save("a", 20)
+ready = fill()
+print("CACHE", ready < 20, S.kvol()[2], sum(1 for e in moy_code.entries()))
+'''
+
+
+def test_a_nearly_full_volume_grows_before_the_next_save_does(tmp_path):
+    """With fewer blocks free than a save took, the refill grows the volume a
+    step into the code area, so that the next save neither grows it nor erases;
+    a boot after it keeps that count. Compiled code in the way stays: only a
+    save that needs its room takes it."""
+    exe = require_unix_mp("moy_store", board_model=True, why="the kernel's littlefs")
+    script = tmp_path / "grows.py"
+    script.write_text(AHEAD_GROWS)
+    out = subprocess.run([exe, "-X", "heapsize=64m", str(script)],
+                         capture_output=True, text=True, timeout=300)
+    assert out.returncode == 0, out.stdout + out.stderr
+    got = dict(ln.split(" ", 1) for ln in out.stdout.splitlines())
+    ready, volume, erased = json.loads(got["ROOM"])
+    assert ready >= 20 and volume == 4064 and erased == 0, got
+    assert got["BOOT"] == "4064", got
+    assert got["CACHE"] == "True 4000 96", got
+
+
 LISTING = '''
 import os, time, vfs, moy_store, moy_ufiles
 FS = "@FS@"

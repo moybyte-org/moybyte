@@ -320,6 +320,8 @@ uint32_t moy_code_size_blocks(lfs2_t *l);
 // into THE FLOOR. True when it grew, and the call may be made
 // again. False for any other instance.
 bool moy_code_room(lfs2_t *l);
+// The same before a call needs it, over room no extent stands in.
+bool moy_code_room_idle(lfs2_t *l);
 
 // The store's littlefs calls that may run out of room, each made again after
 // the area gave room (moy_code_room). A write that ran out part-way goes on
@@ -364,6 +366,7 @@ static inline bool moy_code_room(lfs2_t *l) {
     (void)l;
     return false;
 }
+#define moy_code_room_idle moy_code_room
 #define moy_lfs_write lfs2_file_write
 #define moy_lfs_sync lfs2_file_sync
 #define moy_lfs_close lfs2_file_close

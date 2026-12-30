@@ -452,6 +452,13 @@ int moy_kvol_ahead(void) {
         if (!found && ready < s_took && ahead_scan(k)) {
             found = ahead_next(k, s_took, &b, &ready);
         }
+        // Fewer free than were taken: the next save would have the volume grow
+        // in its midst. Below a step alone, what the give-back leaves free: the
+        // next boot has nothing to give back for this.
+        if (!found && ready < s_took && ready < MOY_CODE_STEP && moy_code_room_idle(&k->lfs)
+            && ahead_scan(k)) {
+            found = ahead_next(k, s_took, &b, &ready);
+        }
         if (!found) {
             s_took = 0;
         } else if (block_erase(k, b) == 0) {

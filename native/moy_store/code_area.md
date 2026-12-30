@@ -54,6 +54,11 @@ it, past the blocks LittleFS owns:
   from where it stopped. Data wins over code: an extent on the boundary that
   has not run since the reset is dropped for LittleFS, since its cart's folder
   still holds the code. A held one (below) stops the growth.
+- **It grows a step early beside a still glass**, when the saver erases ahead
+  for the next save (`moy_kvfs.c`, ERASED AHEAD) and fewer blocks are free
+  than were taken and than a step: a boot leaves a store little more than a
+  step, and the save would grow it in its midst, every block still to erase.
+  An extent in the way stays (`moy_code_room_idle`): only a write drops one.
 - **The growth stops at the floor** (owner, 2026-12-09): LittleFS never
   takes the area's last `[store] code_floor_kib` (board.toml; 160 KiB on the
   C3 Zero, 512 KiB on the consoles whose area is their store's tail; an area
