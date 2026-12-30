@@ -36,7 +36,6 @@ static void fill_pd(const moy_ui_sink_t *s, pd_t *d, int fs, int desk) {
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
     d->t.smooth = s->large;
-    d->t.light = 0;
     d->look = s->look;
     d->run = s->kind == MOY_UI_SINK_RUN;
     d->fs = fs < 1 ? 1 : fs;
@@ -1660,11 +1659,8 @@ static int card_r(const pd_t *d) {
 
 // The colour index a tone's text takes on the page's ground (MOY_UI_TONE_*).
 static int tone_ink(const pd_t *d, int tone) {
-    if (d->s->night == 2) {
+    if (d->s->pale) {
         return MOY_UI_PALE_INK;
-    }
-    if (d->s->night) {
-        return tone == MOY_UI_TONE_DIM ? MOY_UI_NIGHT_DIM : MOY_UI_NIGHT_INK;
     }
     if (tone == MOY_UI_TONE_DIM) {
         return d->card ? tok(d, MOY_UI_T_INK_DIM, MOY_UI_T_CHROME_INK_DIM)
@@ -2290,36 +2286,6 @@ static int display(const pd_t *d, moy_ui_box_t b, moy_ui_span_t t, int tone, int
 
 static void clip_to(pd_t *d, int x, int y, int w, int h);
 
-void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b) {
-    pd_t d;
-    open_pd(s, &d, s->fs, 0);
-    if (moy_ui_depth()->card_rules) {
-        return;                         // its rules bound it
-    }
-    int r = moy_ui_group_r(s->fs), n = s->fs, on = 5 * s->fs, off = 4 * s->fs;
-    uint16_t c = pal(&d, tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_INK));
-    c = mix(ground(&d), c, 128);
-    for (int k = 0; k < 4; k++) {       // the corners, then the dashes between them
-        pd_t q = d;
-        clip_to(&q, k & 1 ? b.x + b.w - r : b.x, k & 2 ? b.y + b.h - r : b.y, r, r);
-        rrect(&q, b.x, b.y, b.w, b.h, r, 0, 0, n, c);
-    }
-    for (int across = 0; across < 2; across++) {
-        int room = (across ? b.w : b.h) - 2 * r, m = (room - off) / (on + off);
-        for (int i = 0; i < m; i++) {
-            // spread, so that each end keeps the same gap
-            int at = r + (room - m * on) * (i + 1) / (m + 1) + i * on;
-            if (across) {
-                fill(&d, b.x + at, b.y, on, n, c);
-                fill(&d, b.x + at, b.y + b.h - n, on, n, c);
-            } else {
-                fill(&d, b.x, b.y + at, n, on, c);
-                fill(&d, b.x + b.w - n, b.y + at, n, on, c);
-            }
-        }
-    }
-}
-
 void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b) {
     pd_t d;
     open_pd(s, &d, s->fs, 0);
@@ -2328,24 +2294,14 @@ void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b) {
           pal(&d, tok(&d, MOY_UI_T_ACCENT, MOY_UI_T_FOCUS)));
 }
 
-void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b) {
-    pd_t d;
-    open_pd(s, &d, s->fs, 0);
-    moy_target_fill(&d.t, b.x, b.y, b.w, b.h, pal(&d, 0));
-}
-
 int moy_ui_text_block(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role,
                       int tone, int lines, int centre, int slot, int glyph, int fs, int desk,
                       int draw) {
     pd_t d;
-    moy_ui_sink_t light = *s;
-    if (s->large && (tone & MOY_UI_TONE_LIGHT)) {
-        light.large = MOY_UI_LARGE_LIGHT;
-        s = &light;
-    }
+    moy_ui_sink_t pale = *s;
     if (tone & MOY_UI_TONE_PALE) {
-        light.night = 2;
-        s = &light;
+        pale.pale = 1;
+        s = &pale;
     }
     open_pd(s, &d, fs, desk);
     int sc = tscale(s), chip = tone & MOY_UI_TONE_CHIP;

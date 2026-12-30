@@ -36,6 +36,7 @@ local STATE = {
     days = ui.model { key = "id", id = "", day = "", temps = "", line = "", icon = "" },
     picks = ui.model { key = "id", id = "", name = "" },
     room_k = "", room = "", song = "", singer = "", playing = false, volume = 0, cover = ui.IMAGE,
+    black = ui.IMAGE,               -- under the night clock, in every theme
     scene = ui.IMAGE,               -- the theme's sky and hills (scene.lua), behind the clock
     deaf = false,                   -- the service that tells while another app is open isn't let in
     moving = true,                  -- whether it moves, where it can
@@ -575,7 +576,7 @@ local function house(taken)
         ui.scroll("lists", function()
             for i, id in ipairs(lists) do
                 if i > 1 then ui.row("air" .. i, { pad = 4 }, function() ui.label("", { face = "caption" }) end) end
-                ui.group("", { size = "large", pad = 4 }, function() ui.label(PARTS[id].name, { face = "caption", tag = true, tone = "dim" }) end)
+                ui.group("", { size = "large", pad = 4 }, function() ui.label(PARTS[id].name, { face = "caption", caps = true, tone = "dim" }) end)
                 ui.group("", { look = "card", size = "large" }, function() PARTS[id].build(cw, h, have) end)
             end
             if #more == 0 then return end
@@ -630,16 +631,16 @@ local function bar(here)
         local function dots() ui.group("", { size = "large", pad = 0, align = "center" }, function()
             if LOOK.here == "name" then         -- a theme says how: the place's name, or a dot each
                 ui.split({ dir = "row", sizes = { "1*" }, gap = 0, pad = 0 }, function()
-                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", tag = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
+                    ui.label(({ "Apps", "Home", "House" })[at], { face = "caption", caps = true, align = "center", tone = here == "home" and "{words?pale:value}" or "value" })
                 end)
                 return
             end
             ui.split({ dir = "row", sizes = { "1*", 16, 16, 16, "1*" }, gap = 0, pad = 0 }, function()
-                ui.label("", { face = "caption", tag = true })
+                ui.label("", { face = "caption", caps = true })
                 for i = 1, 3 do
                     ui.label("\u{2022}", { align = "center", tone = i ~= at and "dim" or here == "home" and "{words}" or nil })
                 end
-                ui.label("", { face = "caption", tag = true })
+                ui.label("", { face = "caption", caps = true })
             end)
         end) end
         local w = select(3, content_rect()) // FS
@@ -658,7 +659,7 @@ local function bar(here)
                 ui.label("")
             end)
         end })
-        key(at < 3 and "to_" .. ROAD[at + 1], { icon = "forward", look = "trail" })
+        key(at < 3 and "to_" .. ROAD[at + 1], { icon = "forward" })
         key("more", { alone = true })
     end)
 end
@@ -1358,7 +1359,7 @@ ui.page("ask", function()
 end, { title = "Ask", shown = "page_shown" })
 ui.page("recipe", function()
     local function heading(shown)       -- a title is small on a desk, whose words are seldom read from afar
-        return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", tag = true, shown = shown }
+        return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", caps = true, shown = shown }
     end
     local gap, pad = airs()
     local function card()
@@ -1590,7 +1591,7 @@ ui.page("arrange", function()
         if two then
             ui.split({ dir = "row", sizes = { 96, "1*", 96 }, gap = 6, pad = 0, align = "center" }, function()
                 row(1, function() key("arrange_undo") end)
-                ui.group("", { size = "large", pad = 0, align = "center" }, function() ui.label("Arrange", { align = "center", tag = true }) end)
+                ui.group("", { size = "large", pad = 0, align = "center" }, function() ui.label("Arrange", { align = "center", caps = true }) end)
                 row(1, done)
             end)
         end
@@ -2413,6 +2414,8 @@ ui.hook("night_look", function()
     ui.after(0, "night_look")           -- every tick: the shortest touch is one
 end)
 ui.action("night", "Night", function()
+    ui.pictures.put("black", { data = PEN.drawing(0, "") })
+    s.black = ui.image.own("black")
     ui.pop()
     open("night")
     waking = false
@@ -2420,9 +2423,9 @@ ui.action("night", "Night", function()
 end, { icon = "sleep" })
 ui.page("night", function()
     ui.split({ dir = "col", sizes = { "1*" }, gap = 1, pad = 0 }, function()
-        ui.group("", { look = "night", size = "large", align = "center" }, function()
-            ui.label("{time}", { face = "display", scale = 16, align = "center" })
-            ui.label("{date}", { align = "center", tone = "dim" })
+        ui.group("", { look = "open", image = "black", size = "large", align = "center" }, function()
+            ui.label("{time}", { face = "display", scale = 16, align = "center", tone = "pale" })
+            ui.label("{date}", { align = "center", tone = "pale" })
             ui.row("wake", function() ui.button("wake") end)
         end)
     end)

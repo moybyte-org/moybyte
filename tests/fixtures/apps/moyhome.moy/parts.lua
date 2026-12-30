@@ -44,7 +44,7 @@ PARTS.clock = {
     build = function(w, h, have)
         local function lines()
             ui.label("{time}", { face = "display", tone = "{words}", scale = display_scale(w, h - date_high(), 40, have.scene and 9 or 10) })    -- as in deep
-            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tone = "{words}", tag = true, look = "light" })
+            ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tone = "{words}", caps = true })
         end
         local high = PARTS.clock.deep(w, h, have)
         if not have.up or high + 8 > h then return lines() end
@@ -88,8 +88,8 @@ PARTS.weather = {
                     ui.label("{sky_now}", { face = "display", tone = "{words}", icon = not have.scene and "{sky_icon}" or nil, scale = n })
                 end)
                 ui.group("", { align = "center" }, function()
-                    ui.label("{sky_look}", { face = "title", tone = "{words}", tag = true })
-                    ui.label("{sky_today}", { face = "ui", tone = "{words}", tag = true, look = "light" })
+                    ui.label("{sky_look}", { face = "title", tone = "{words}", caps = true })
+                    ui.label("{sky_today}", { face = "ui", tone = "{words}", caps = true })
                 end)
             end)
             end
@@ -103,8 +103,8 @@ PARTS.weather = {
         local two = h >= 100
         ui.label("{sky_now}", { face = "display", tone = "{words}", icon = "{sky_icon}",
                                 scale = over_words(w, h, two and 56 or 30, have) })
-        ui.label("{sky_look}", { face = "title", tone = "{words}", tag = true })
-        if two then ui.label("{sky_today}", { face = "ui", tone = "{words}", tag = true, look = "light" }) end
+        ui.label("{sky_look}", { face = "title", tone = "{words}", caps = true })
+        if two then ui.label("{sky_today}", { face = "ui", tone = "{words}", caps = true }) end
     end,
 }
 
@@ -202,7 +202,7 @@ end
 -- One temperature: its room, and the figure under it.
 local NOTE = 18                         -- its last line, where there is height for it
 local function name_of(i, r, how)
-    ui.label(how.lines == 2 and how.two[i] or r.name, { face = "caption", tag = true, wrap = "word", lines = how.lines })
+    ui.label(how.lines == 2 and how.two[i] or r.name, { face = "caption", caps = true, wrap = "word", lines = how.lines })
 end
 local function room(i, w, h, most, how, note_is, r)
     local line = STEP == 2 and 30 or NOTE
@@ -227,7 +227,7 @@ local function lit_room(i, w, h, r, how)
                 ui.group("", function() end)
                 ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
                                               scale = display_scale(2 * w, high, 24, 5 - FS) })
-                ui.label("{t" .. i .. "_note}", { face = "caption", tone = "dim", tag = true, align = "end", wrap = "cut" })
+                ui.label("{t" .. i .. "_note}", { face = "caption", tone = "dim", caps = true, align = "end", wrap = "cut" })
                 ui.group("", function() end)
             end)
         end
@@ -310,8 +310,8 @@ PARTS.temps = {
                     body("card", { tone = "dim", face = "caption", icon = "{t" .. i .. "_note?drop:}" })
                 end,
                 away = function()
-                    body("slot", have.look.chip and { tone = "value", face = "caption", tag = true, look = "chip" }
-                                 or { tone = "dim", face = "caption", tag = true })
+                    body("open", have.look.chip and { tone = "value", face = "caption", caps = true, look = "chip" }
+                                 or { tone = "dim", face = "caption", caps = true })
                 end,
             })
         end
@@ -395,7 +395,7 @@ PARTS.music = {
                             ui.split({ dir = "row", sizes = { 10, "1*", 60, 10 }, gap = 0, pad = 0 }, function()
                                 ui.label("")
                                 ui.label("{song}", { face = "title" })
-                                ui.label("Vol {volume}", { face = "caption", tag = true, tone = "dim", align = "end" })
+                                ui.label("Vol {volume}", { face = "caption", caps = true, tone = "dim", align = "end" })
                                 ui.label("")
                             end)
                             ui.split({ dir = "row", sizes = { 10, "1*" }, gap = 0, pad = 0 }, function()

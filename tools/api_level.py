@@ -122,11 +122,9 @@ def uitree_table(text=None):
     (a word prop's words with it) and level, the props every node, an action
     and a hook take, the verbs, queries, takes= values, roles, off= words,
     app fields and system values, every error code and reserved code, and
-    the retired names. Its prose
-    (what a code means and its fix, a retired name's replacement)
-    and the private names (`public`) are left out."""
-    from tools.gen_uitree_schema import public
-    c = public(json.loads(_read(UITREE) if text is None else text))
+    the retired names. Its prose (what a code means and its fix, a retired
+    name's replacement) is left out."""
+    c = json.loads(_read(UITREE) if text is None else text)
     kinds = {}
     for k, d in c["kinds"].items():
         kinds[k] = {x: (True if x == "made_by" else v) for x, v in d.items() if x not in ("heads", "about")}
@@ -306,7 +304,8 @@ _LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(|"
 _LEVEL_24_PY = re.compile(r"\bmoybyte\s*\.\s*(dev_open)\s*\(")
 _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|world_within)\b")
 # Level 34, the names the review gave.
-_LEVEL_34 = re.compile(r"\bmoybyte\s*\.\s*(screen_light)\b")
+_LEVEL_34 = re.compile(r"\bmoybyte\s*\.\s*(screen_light)\b"
+                       r"|\b(look\s*=\s*[\"'](?:open|chip)|face\s*=\s*[\"']display|(?:caps|still)\s*=\s*[Tt]rue)\b")
 # Level 31, the console as a device in the house.
 _LEVEL_31 = re.compile(r"\bmoybyte\s*\.\s*(house|pair_home)\b")
 # Level 30, an app signed in by its person and a sound over what plays.

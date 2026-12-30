@@ -11,7 +11,7 @@ ui.app("Bars", icon="calc")
 def dark():
     with ui.page("Dark", bar=False):
         with ui.split(dir="col", sizes="1*", gap=0, pad=0):
-            with ui.group("", look="night", align="center"):
+            with ui.group("", look="open", align="center"):
                 ui.button("light")
 
 
@@ -37,7 +37,7 @@ s = ui.state({ n = 0 })
 ui.page("bright", function() ui.button("dim") end, { title = "Bright" })
 ui.page("dark", function()
   ui.split({ dir = "col", sizes = { "1*" }, gap = 0, pad = 0 }, function()
-    ui.group("", { look = "night", align = "center" }, function() ui.button("light") end)
+    ui.group("", { look = "open", align = "center" }, function() ui.button("light") end)
   end)
 end, { title = "Dark", bar = false })
 ui.action("dim", "Dim", function() ui.push("dark") end)
@@ -88,7 +88,7 @@ def test_a_full_screen_app_s_page_has_its_bar_off_and_back(opened):
     room, bar = ws.app_content_rect(), win.row
     assert bar and len(_rows(drv, ws, bar)) > 1 and ws.wm._frame_buttons(win)
     assert _press(ws, drv) == "Dark"
-    assert _rows(drv, ws, bar) == {b"\0\0\0"} and not ws.wm._frame_buttons(win)
+    assert len(_rows(drv, ws, bar)) == 1 and not ws.wm._frame_buttons(win)
     assert ws.app_content_rect() == room
     assert _painted(ws, drv, 30) == 0
     drv.touch(1000, 4)                              # where the close button was

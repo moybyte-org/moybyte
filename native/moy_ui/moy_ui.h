@@ -295,9 +295,8 @@ typedef struct {
     uint8_t cart;
     uint8_t shown;
     uint8_t large;                  // a large group's: its text a type role up (moy_ui_large_role)
-    uint8_t night;                  // a night group's: its inks MOY_UI_NIGHT_*, whatever the theme; 2, a pale label's white
+    uint8_t pale;                   // a pale label's: MOY_UI_PALE_INK, whatever the theme
 } moy_ui_sink_t;
-enum { MOY_UI_LARGE_LIGHT = 2 };          // `large`: its text in its regular weight
 int moy_ui_sink_row(moy_ui_sink_t *s, uint32_t canvas, int look);
 // A glyph through a sink (moy_ui_glyph_draw's raster, a fill per span).
 // A palette's cells (moy_ui_api_cells): `count` of the MOY64 colours from
@@ -1043,14 +1042,7 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 #define MOY_UI_LARGE_CTL 30
 #define MOY_UI_LARGE_DLG 18             // in a desk's dialog, but on a surface MOY_UI_LARGE_WALL high: a wall panel's
 #define MOY_UI_LARGE_WALL 700
-// A night group (ui.group's look="night"): black in every theme, its words and its buttons'
-// two quiet inks of MOY64, for a glass that is on in a dark room.
-#define MOY_UI_NIGHT_INK 13
-#define MOY_UI_PALE_INK 7
-#define MOY_UI_NIGHT_DIM 5
-void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
-// A place with nothing in it now (ui.group's look="slot"): a card's outline in dashes.
-void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b);
+#define MOY_UI_PALE_INK 7               // tone="pale": MOY64's white
 // The place taken hold of (a still pane's): a line round it in the theme's accent.
 void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b);
 // The radius a part drawn at r has under the theme: r, or the look's own `key_r` where that is 1 or
@@ -1244,9 +1236,8 @@ int moy_ui_rec(const moy_ui_sink_t *s, int right, int top, int fs, int desk, moy
 // else the danger buttons' ink).
 enum { MOY_UI_TONE_INK = 0, MOY_UI_TONE_DIM = 1, MOY_UI_TONE_VALUE = 2, MOY_UI_TONE_DANGER = 3,
        MOY_UI_TONE_LOCKED = 4,
-       // a label's flags over its tone: ringed in that ink; in a large group, its regular weight;
-       // white whatever the theme, for words over a dark picture
-       MOY_UI_TONE_CHIP = 16, MOY_UI_TONE_LIGHT = 32, MOY_UI_TONE_PALE = 64, MOY_UI_TONE_FLAGS = 112 };
+       // a label's flags over its tone: ringed in that ink; white whatever the theme, for words over a dark picture
+       MOY_UI_TONE_CHIP = 16, MOY_UI_TONE_PALE = 64, MOY_UI_TONE_FLAGS = 80 };
 // Text in box b from its top (ui.label's `wrap`, `lines`, `align`, `tone`
 // and `face`): in font `role`, broken at word breaks in b.w into at most
 // `lines` lines (0: one), an ellipsis after the last where the text runs on;

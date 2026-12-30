@@ -4690,10 +4690,6 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
             }
             moy_ui_bar_item(s, ib, fl, &bt);
         } else {
-            if (s->night) {
-                bt.colors[0] = 0;
-                bt.colors[1] = bt.colors[2] = MOY_UI_NIGHT_DIM;
-            }
             moy_ui_button(s, b, kid, fl, mua_interact(st), &bt, MOY_UI_PHASE_ALL);
             if (stacked && c->grp_open) {
                 // where it is the group's last row, it is drawn again over

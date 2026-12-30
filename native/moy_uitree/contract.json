@@ -1163,13 +1163,8 @@
      "level": 2
     },
     "look": {
-     "type": "word:card,rules,night,slot,open",
-     "level": 2,
-     "private_words": [
-      "night",
-      "slot",
-      "open"
-     ]
+     "type": "word:card,rules,open",
+     "level": 2
     },
     "gap": {
      "type": "int",
@@ -1287,10 +1282,7 @@
     },
     "face": {
      "type": "word:ui,title,mono,caption,result,display",
-     "level": 1,
-     "private_words": [
-      "display"
-     ]
+     "level": 1
     },
     "size": {
      "type": "word:fit,text",
@@ -1308,15 +1300,13 @@
      "type": "word:start,center,end",
      "level": 1
     },
-    "tag": {
+    "caps": {
      "type": "bool",
-     "level": 2,
-     "private": true
+     "level": 2
     },
     "look": {
-     "type": "word:chip,light",
-     "level": 2,
-     "private": true
+     "type": "word:chip",
+     "level": 2
     },
     "scale": {
      "type": "int",
@@ -1639,11 +1629,8 @@
      "level": 2
     },
     "look": {
-     "type": "word:hero,menu,trail",
-     "level": 2,
-     "private_words": [
-      "trail"
-     ]
+     "type": "word:hero,menu",
+     "level": 2
     }
    }
   },
@@ -2378,8 +2365,7 @@
     },
     "still": {
      "type": "bool",
-     "level": 2,
-     "private": true
+     "level": 2
     },
     "offered": {
      "type": "conds",

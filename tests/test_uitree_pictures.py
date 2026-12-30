@@ -146,9 +146,9 @@ def test_cols_lays_that_many_cards_to_a_row_of_the_room(tmp_path):
     assert boxes[4][1] - boxes[0][1] < 40 + 16              # no band for a label
 
 
-@pytest.mark.parametrize("given", ('look="shelf", most=4', "most=4", 'look="icons", most=4, cols=4'))
+@pytest.mark.parametrize("given", ('look="shelf", most=4', "most=4", 'look="icons", cols=4'))
 def test_a_count_of_cards_a_look_has_no_use_for_is_refused(tmp_path, given):
-    """most= is the tiles look="icons" lays big, and stands alone there."""
+    """most= is the tiles look="icons" lays big, cols= the cards to a row of a grid with no look=."""
     import uitree as ui
     app = tmp_path / "app.py"
     app.write_text('''

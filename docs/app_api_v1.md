@@ -739,8 +739,7 @@ it).
   fewer where that grows them by an eighth or more (a tall room), the tiles
   that big (a cover's clean multiple where that keeps three quarters of
   it), the whole rows the room holds centred down it; never smaller than
-  without it (the kids desk's home). `cols=` is its name at level 22, and
-  still means it here; with any other `look=` it does nothing.
+  without it (the kids desk's home). `cols=` is refused beside any `look=`.
 
 - `look="column"`: tiles `w=` a side on rows `h=` apart (in pixels; the
   class's desk tile where unset) down the room's left edge, column after

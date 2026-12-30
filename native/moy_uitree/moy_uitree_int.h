@@ -186,7 +186,7 @@ enum { SC_FOLLOW = 1 };
 enum { TB_PEEK = 1 };
 // A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero",
 // look="menu" (`btn`).
-enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4, BT_MENU = 8, BT_TRAIL = 16 };
+enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4, BT_MENU = 8 };
 // a rows list's lit: check=True; dir="col", its cells down the stack; pick=True (`uit_picks`)
 enum { RS_CHECK = 1, RS_COL = 2, RS_PICK = 4 };
 enum { RW_MID = 1, RW_GROW = 2, RW_WRAP = 4 };   // a row's lit: centred on the row it is a cell of; a fill of
@@ -200,8 +200,8 @@ enum { TE_RING = 1 };       // a text editor's lit: look="ring"   // a split's l
 enum { LT_WORD = 1, LT_CHAR = 2, LT_WRAP = 3, LT_FACE_SHIFT = 2, LT_ALIGN_SHIFT = 5, LT_LINES = 256,
        LT_FIT = 512,       // size="fit": its face only where its text fits the page's width
        LT_DISPLAY = 2048,   // face="display": MOY_UI_FONT_DISPLAY
-       LT_TAG = 4096,       // tag=True: in capitals where the theme's `caps`
-       LT_CHIP = 8192, LT_LIGHT = 16384,    // look="chip": ringed in its ink; "light": regular weight
+       LT_CAPS = 4096,      // caps=True: in capitals where the theme's `caps`
+       LT_CHIP = 8192,      // look="chip": ringed in its ink
        LT_TEXT = 1024 };   // size="text": in a placed row, as wide as its text
 
 typedef struct {

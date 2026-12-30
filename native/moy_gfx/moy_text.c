@@ -616,10 +616,6 @@ static void glyph2(pass_t *p, int b, int x, int y) {
                  known, scale, t->cx0, t->cy0, t->cx1, t->cy1);
     #else
     int face = p->r->outline;
-    if (t->light) {
-        face = face == MOY_PATH_SANS_BOLD ? MOY_PATH_SANS : face == MOY_PATH_INTER ? MOY_PATH_INTER_BOOK
-            : face == MOY_PATH_DAY ? MOY_PATH_DAY_BOOK : face;
-    }
     if (t->smooth && scale > 1 && face >= 0 && mg_path_glyph != NULL
             && mg_path_glyph(t->px, t->cap, t->dw, face, p->r->em * scale * 64, x * 64,
                              (y + p->r->ascent * scale) * 64, b, p->ink.col, t->cam_x, t->cam_y,

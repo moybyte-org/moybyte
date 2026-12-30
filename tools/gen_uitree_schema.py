@@ -41,23 +41,6 @@ def _words(t):
     return t.split(":", 1)[1] if t.startswith(("word:", "int|word:")) else None
 
 
-def public(contract):
-    """The contract an app may count on: without its private names (a prop's
-    `"private"`, a word prop's `private_words`), which one installable cart
-    draws with and no level promises. The check takes them."""
-    def prop(d):
-        gone = d.get("private_words", ())
-        d = {x: v for x, v in d.items() if x != "private_words"}
-        if gone:
-            head, words = d["type"].split(":", 1)
-            d["type"] = head + ":" + ",".join(w for w in words.split(",") if w not in gone)
-        return d
-    kinds = {}
-    for k, d in contract["kinds"].items():
-        kinds[k] = dict(d, props={p: prop(pd) for p, pd in d.get("props", {}).items() if not pd.get("private")})
-    return dict(contract, kinds=kinds)
-
-
 def _type(t):
     return TYPES.index(t.split(":", 1)[0] if _words(t) else t) + 1
 
@@ -212,7 +195,7 @@ def main(argv):
     with open(ENGINE, encoding="utf-8") as f:
         kinds = engine_kinds(f.read())
     stale = 0
-    for path, text in ((HEADER, render(contract)), (SDK, render_sdk(public(contract), kinds))):
+    for path, text in ((HEADER, render(contract)), (SDK, render_sdk(contract, kinds))):
         if "--check" not in argv:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)

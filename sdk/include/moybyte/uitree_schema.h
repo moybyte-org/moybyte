@@ -37,6 +37,7 @@ static const char *const ut_kind_names_[] = {
 #define UT_FACE_MONO "mono"
 #define UT_FACE_CAPTION "caption"
 #define UT_FACE_RESULT "result"
+#define UT_FACE_DISPLAY "display"
 #define UT_KEYS_TEXT "text"
 #define UT_KEYS_NUMBER "number"
 #define UT_KEYS_NAME "name"
@@ -47,9 +48,11 @@ static const char *const ut_kind_names_[] = {
 #define UT_KIND_BAR "bar"
 #define UT_LOOK_CARD "card"
 #define UT_LOOK_RULES "rules"
+#define UT_LOOK_OPEN "open"
 #define UT_LOOK_END "end"
 #define UT_LOOK_SHARE "share"
 #define UT_LOOK_BAND "band"
+#define UT_LOOK_CHIP "chip"
 #define UT_LOOK_FLAT "flat"
 #define UT_LOOK_BADGE "badge"
 #define UT_LOOK_SECRET "secret"
@@ -107,6 +110,7 @@ static inline int32_t ut_p_bar(int v) { return ut_prop_("bar", v ? "True" : "Fal
 static inline int32_t ut_p_burst(int32_t v) { return ut_prop_int_("burst", v); }
 static inline int32_t ut_p_buttons(const char *v) { return ut_prop_("buttons", v); }
 static inline int32_t ut_p_by(const char *v) { return ut_prop_("by", v); }
+static inline int32_t ut_p_caps(int v) { return ut_prop_("caps", v ? "True" : "False"); }
 static inline int32_t ut_p_changed(const char *v) { return ut_prop_("changed", v); }
 static inline int32_t ut_p_check(int v) { return ut_prop_("check", v ? "True" : "False"); }
 static inline int32_t ut_p_clear(int32_t v) { return ut_prop_int_("clear", v); }
@@ -193,6 +197,7 @@ static inline int32_t ut_p_snap(int v) { return ut_prop_("snap", v ? "True" : "F
 static inline int32_t ut_p_span(int32_t v) { return ut_prop_int_("span", v); }
 static inline int32_t ut_p_start(const char *v) { return ut_prop_("start", v); }
 static inline int32_t ut_p_status(const char *v) { return ut_prop_("status", v); }
+static inline int32_t ut_p_still(int v) { return ut_prop_("still", v ? "True" : "False"); }
 static inline int32_t ut_p_sub(const char *v) { return ut_prop_("sub", v); }
 static inline int32_t ut_p_swatch(const char *v) { return ut_prop_("swatch", v); }
 static inline int32_t ut_p_syntax(const char *v) { return ut_prop_("syntax", v); }
