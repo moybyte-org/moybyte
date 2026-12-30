@@ -683,10 +683,10 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
     ws = _build(cfg, tmp_path / "carts")
     ws.system.set("name", "")
     drv = host_app.ConsoleDriver(ws)
-    ws.open_settings()
     ws.use_inputs(None)
     from runtime import ui_draw
     ui_draw.input_kind("touch")
+    ws.open_settings()
     # the next group's first row in view puts the note and the Name row
     # above it on the screen too
     ws.settings_layer.show_row("steady")
