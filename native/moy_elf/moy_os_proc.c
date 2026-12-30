@@ -885,12 +885,18 @@ int moy_os_loop_stop(moy_os_proc_t *p) {
         moy_screen_slot_close(pid);     // a present waiting answers EINTR
     }
     moy_evq_kick(pid);
-    int64_t end = moy_now_us() + MOY_OS_STOP_US;
-    while (!p->main_done && moy_now_us() < end) {
+    int64_t now = moy_now_us(), end = now + MOY_OS_STOP_US, most = now + MOY_OS_STOP_MOST_US;
+    while (!p->main_done && now < end && now < most) {
+        const bool ours = p->hopping || p->here;
         if (p->hopping) {
             moy_vmq_serve();            // its hop is this task's to run
         }
         moy_os_sem_take(&p->stopped, p->hopping ? 1000 : MOY_OS_SLICE_US);
+        int64_t was = now;
+        now = moy_now_us();
+        if (ours) {
+            end += now - was;           // a file it writes as it ends, say: the console's time and not its own
+        }
     }
     int code = p->main_done ? p->code : MOY_PROC_KILLED;
     if (p->row) {
