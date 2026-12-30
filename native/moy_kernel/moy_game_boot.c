@@ -344,14 +344,15 @@ static const struct {
 };
 #define PRESSED ((int)(sizeof PRESSES / sizeof PRESSES[0]))
 
-// A place on the glass of control `g`, with room around it for the stick's way.
+// A place on the glass of control `g` alone, with room around it for the stick's way.
 static void find(hand_t *a, const moy_view_t *v, int g) {
     int far = g == MOY_TPAD_STICK ? 70 : 6;
     a->x = v->ox + v->w * v->scale / 2;
     a->y = v->oy + v->h * v->scale / 2;
     for (int y = 0; g != MOY_TPAD_NONE && y < v->gh; y += 4) {
         for (int x = 0; x < v->gw; x += 4) {
-            if (moy_tpad_at(x, y) == g && moy_tpad_at(x - far, y) == g
+            if (moy_tpad_at(x, y) == g && moy_tpad_also(x, y) == MOY_TPAD_NONE
+                && moy_tpad_at(x - far, y) == g
                 && moy_tpad_at(x + far, y) == g && moy_tpad_at(x, y - far) == g
                 && moy_tpad_at(x, y + far) == g) {
                 a->x = x;
