@@ -2910,6 +2910,19 @@ class DeviceCanvas:
         lay.shift_costs(self.LAYER_SHIFT_COST, self.LAYER_SHIFT_COST)
         return lay
 
+    def remake(self, order):
+        """This cache layer's pixels asked for again, where the ledger dropped
+        them or `release` gave them back: the same canvas and sprite queue
+        over new ones, with nothing drawn yet. Whether it has them."""
+        comp = self._comp
+        if not comp.remake(int(order)):
+            return False
+        self._buf = comp._buf
+        self._crow.point(self._buf, comp.buf_h)
+        if _WATCH is not None:
+            _WATCH(comp._b, self)
+        return True
+
     @property
     def live(self):
         """Whether this canvas still has its pixels: False for a cache the
@@ -3377,6 +3390,16 @@ class _LayerComp:
     def buf_h(self):
         b = self._b
         return b.h if b is not None else 0
+
+    def remake(self, order):
+        """A ledger cache of `order` in place of the one that went; False,
+        and still none, where the ledger refuses it."""
+        b = _glass_mod.cache(self._w * self._h * 2, order, _ROLE_LAYER)
+        if not b.live:
+            return False
+        self._b = b
+        self._buf = b.view
+        return True
 
     def release(self):
         """Give the buffer back NOW -- the windowed WM's word that the window
