@@ -243,11 +243,11 @@ def test_a_window_that_answers_no_more_is_not_waited_for(room):
     room.until(lambda: room.told() == ["Smoke: Hall"])
 
 
-def test_with_the_service_switched_off_a_window_behind_a_game_listens_itself(room):
+def test_switched_off_the_service_serves_a_window_behind_a_game(room):
     room.aside()
     S.SCHED.set_choice("moyhome", False)
     S.SCHED.stop(room.svc().pid)
-    room.until(lambda: room.lua("home_now().src") == "ok")
+    room.until(lambda: room.svc() is not None and room.lines() == 1)
     room.is_(SMOKE, "on")
     room.until(lambda: room.ws.run.player is room.window and _title() == "Warning")
 
