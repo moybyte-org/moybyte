@@ -1839,7 +1839,11 @@ class Stage:
     def memory(self):
         """{name: metric} of the memory the cycle holds (perf_drift.CYCLE):
         the heaps after a collect, internal SRAM by part, the owners and
-        PSRAM by kind, and the code area, read at the idle desk. The shelf's cover cache (the OWNERS line's `covers`)
+        PSRAM by kind, and the code area, read at the idle desk. PSRAM's
+        free counts THE SPARE as free, both off one LEDGER line: a small
+        console's home lets its kept frame go under a cart and makes it
+        again a moment after the close, so a read falls before that or
+        after it. The shelf's cover cache (the OWNERS line's `covers`)
         is taken out of both figures it sits in, the buffers and PSRAM's
         free: a push's store rescan empties that cache and the desk refills
         it, bounded, across the opens, which no cart left behind. A reply
@@ -1855,6 +1859,11 @@ class Stage:
                 raise RuntimeError("no %s reply" % word.upper())
             out.update(parse(line))
         out.update(sram_metrics(b.cmd("sram", wait_for="SRAM", timeout=20.0))[0])
+        led = _fields(b.cmd("ledger", wait_for="LEDGER", timeout=20.0), "LEDGER") or {}
+        if led.get("psram_free") is not None:
+            out["heap psram free"] = metric(
+                spared(led["psram_free"] / 1024.0, (led.get("spare_bytes") or 0) / 1024.0),
+                "KiB", HIGHER, n=1)
         covers = (_fields(lines["owners"], "OWNERS") or {}).get("covers")
         if covers is not None:
             for name, sign, better in (("psram buffers", -1, LOWER),

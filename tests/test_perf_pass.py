@@ -1087,9 +1087,10 @@ def test_the_heap_records_psram_largest_and_low():
 
 
 class _MemoryBoard:
-    """The three replies a cycle's memory read takes, OWNERS naming covers."""
+    """The replies a cycle's memory read takes, OWNERS naming covers and
+    LEDGER the free bytes and the spare."""
 
-    def __init__(self, covers):
+    def __init__(self, covers, ledger="LEDGER -"):
         self.replies = {
             "heapcaps": "HEAPCAPS psram=8388608/4194304/2097152/1048576 "
                         "sram=400000/200000/100000/90000 dma=-",
@@ -1099,6 +1100,7 @@ class _MemoryBoard:
             "sram": "SRAM total=400000 free=200000 largest=100000 low=90000 unnamed=4096 "
                     "radio=2048 usb=- audio=- display=1024 vm=0 kernel=512 system=0 "
                     "kalloc=0 sites= tasks=",
+            "ledger": ledger,
         }
 
     def cmd(self, line, wait_for=None, timeout=None):
@@ -1116,6 +1118,18 @@ def test_the_cycles_memory_read_takes_the_cover_cache_out_of_buffers_and_psram()
     assert bare["psram buffers"]["value"] == 300.0
     assert bare["heap psram free"]["value"] == 4096.0
     assert got["sram radio"]["value"] == 2.0 and got["sram usb"]["value"] is None
+
+
+def test_the_cycles_memory_read_counts_the_spare_as_free_and_no_held_cache():
+    """The home's kept frame, gone under a cart and made again after the close,
+    reads the same before and after; a cache somebody holds is memory in use."""
+    def free(psram, held, spare):
+        line = "LEDGER psram_free=%d cache_bytes=%d spare_bytes=%d" % (
+            psram * 1024, (held + spare) * 1024, spare * 1024)
+        st = pp.Stage(_MemoryBoard("-", line), "p4", "/nonexistent", log=lambda s: None)
+        return st.memory()["heap psram free"]["value"]
+    assert free(4096, 288, 0) == free(4096 - 304, 288, 304) == 4096.0
+    assert free(4096 - 304, 288 + 304, 0) == 4096.0 - 304
 
 
 class _Board:
