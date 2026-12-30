@@ -618,7 +618,7 @@ print("MOUNTED", all(read(k) == v for k, v in have.items()))
 
 def test_a_store_call_that_reads_only_ram_leaves_the_store_quiet(tmp_path):
     """The desk makes one every frame: only bytes read or written end the quiet
-    the saver waits for (moy_store_quiet_ms)."""
+    the saver waits for (moy_store_quiet_ms), and no block erased ahead in it."""
     exe = require_unix_mp("moy_store", board_model=True, why="the kernel's littlefs")
     script = tmp_path / "quiet.py"
     script.write_text('''
@@ -630,7 +630,7 @@ with open("/v/a", "w") as f:
 a = S.quiet_ms()
 for _ in range(30):
     time.sleep_ms(10)
-    S.kvol_ready(), S.kvol(), S.skip("a", False)
+    S.kvol_ready(), S.kvol(), S.kvol_ahead(), S.skip("a", False)
 b = S.quiet_ms()
 with open("/v/a") as f:
     f.read()

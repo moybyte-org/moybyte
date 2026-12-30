@@ -446,6 +446,7 @@ int moy_kvol_ahead(void) {
     uint32_t ready;
     lfs2_block_t b;
     moy_store_lock();
+    moy_store_refill(true);
     kvol_t *k = s_kv;
     if (s_took != 0u && k != NULL && k->ahead != NULL && k->err == 0 && !ahead_read(k)) {
         bool found = ahead_next(k, s_took, &b, &ready);
@@ -468,6 +469,7 @@ int moy_kvol_ahead(void) {
             s_took = 0;                 // flash that does not erase: the next save asks again
         }
     }
+    moy_store_refill(false);
     moy_store_unlock();
     return rc;
 }

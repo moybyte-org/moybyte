@@ -896,8 +896,8 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us);
 // A MOMENT TO SPARE: a job that stands both cores still a few frames long is
 // felt by nobody. No game is in front, the glass is still at its full light, the
 // console is not at work behind it (Junior makes a game's code there, whose
-// collections the job would draw out), the store's other tasks have been quiet
-// for SPARE_QUIET_MS, no update is on its way and no program plays a stream of its
+// collections the job would draw out), the store has been quiet for
+// SPARE_QUIET_MS, no update is on its way and no program plays a stream of its
 // own, whose short ring holds less than one erase takes (music's holds three),
 // nor holds the microphone, whose DMA ring is as short. Any task may ask.
 #ifdef SPARE
