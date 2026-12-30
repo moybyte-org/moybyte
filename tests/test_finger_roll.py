@@ -115,3 +115,20 @@ def test_the_roll_is_a_length_on_the_glass_and_touch_s_alone():
         ui_draw.input_kind("touch")
         ui_draw.finger_slop(1, was)
         ui_draw.input_kind(kind)
+
+
+def test_a_pressed_key_is_told_across_a_room(app):
+    """A plain key under a finger is a sixth darker, not a shade."""
+    import ui_draw
+    ws, drv = app
+    ui_draw.input_kind("touch")
+    x, y = _count_at(ws, drv)
+    for _ in range(60):
+        drv.frame(1 / 30)
+    rest = _bit(drv, x, y)
+    drv.touch(x, y - 12)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    pressed = _bit(drv, x, y)
+    drv.touch_up()
+    assert abs(sum(rest[:3]) - sum(pressed[:3])) > 60, (rest[:3], pressed[:3])
