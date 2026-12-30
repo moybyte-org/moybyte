@@ -1061,7 +1061,12 @@ def test_files_opens_a_note_in_notes(board):
         assert board.pyval("ws.run.player.ns['ed'].name()", strict=True) == name
     finally:
         board.leave_cart()
-        board.pyval("ws.app_context('glass', ('files',)).files.delete('docs', %r) and None" % name)
+        # removed, not deleted: Files' delete would fill the card's Trash, a note a run
+        board.pyexec("import os as _os\n"
+                     "for _f in (ws.carts_store.file_path, ws.carts_store.history_path):\n"
+                     "    _p = _f('docs', %r, ws.carts_root)\n"
+                     "    try:\n        _os.remove(_p)\n    except OSError:\n        pass\n"
+                     "    __import__('moy_store').forget_bak(_p)" % name)
         board.pyexec("if hasattr(ws, '_notes_probe'):\n    del ws._notes_probe")
         _home_desk(board)
 
