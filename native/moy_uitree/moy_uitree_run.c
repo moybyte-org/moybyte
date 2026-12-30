@@ -10,6 +10,11 @@
 #include "moy_uitree_int.h"
 #include "moy_ui_run.h"
 
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
+
 typedef struct {
     uit_t *e;
     int flags, input;           // input: -1 the one in use
@@ -70,9 +75,17 @@ void uit_run_unclip(void *target)
     moy_clip_reset((moy_canvas *)target);
 }
 
+// What a frame's walk leaves of the stack of the task it runs on: a node's own drawing
+// under the walk's last check, or a canvas node's draw in the app. A page nested past it
+// is short of nodes and `uit_deep` answers 1, which the app's tier raises.
+#define UIT_RUN_STACK 4096
+
 static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t surf, int32_t face)
 {
     const run_frame_t *a = (const run_frame_t *)ud;
+#ifdef ESP_PLATFORM
+    uit_stack_floor(a->e, (const char *)pxTaskGetStackStart(NULL) + UIT_RUN_STACK);
+#endif
     int flags = (a->flags & ~UIT_F_DESK) | UIT_F_GEN;     // its regions carry gens, as a Python app's do
     if (face & MOYCORE_UI_FACE_DESK)
         flags |= UIT_F_DESK;
