@@ -18,12 +18,10 @@ Shortcuts page, generated from the console's key table
 <!-- id=hello -->
 
 ### This console makes games
-Moybyte plays games, and it makes them too. Every game on it was made by someone. Soon, one of them will be made by you.
+Moybyte plays games, and you can make your own on it too.
 
 <!-- moy=tip -->
-Moy: Hi, I'm Moy, the console's own character. I'll pop up all through this book with tips.
-
-Prefer a guided adventure? Moybyte Island walks you through making games, step by step (coming soon). Find it in [*Get Carts*](#getcarts).
+Moy: Hi, I'm Moy! I live in this console, and I'll pop up with tips.
 
 ### Everything is a cart
 Games, apps, even wallpapers: on Moybyte each one is a cart. The games you make are carts too.
@@ -132,7 +130,7 @@ Pick a tool and a colour, then draw. The tools are *Pencil*, *Brush*, *Eraser*, 
 Your drawing keeps itself as you draw. Oops? *Undo* takes back the last thing you did.
 
 ### Use your drawing
-*More* has *New drawing*, *Use as wallpaper*, *Put in a game...* and *Put in a story...*. Your drawing is copied when you use it, so the one in *My Art* stays just as you drew it.
+*More* has *New drawing*, *Use as wallpaper*, *Put in a game...* and *Put in a story...*. They use a copy, so the one in *My Art* stays just as you drew it.
 
 ### My Art
 *My Art* shows every drawing you've made. Open one in *Paint*, or make it your wallpaper.
@@ -181,7 +179,7 @@ The work is in five tabs: *Settings*, *Code*, *Art*, *World* and *Sound*. *Code*
 *Play* runs your game. *Undo* and *Redo* step back and forward through your changes, one at a time.
 
 ### No Save button
-Every change is kept the moment you make it. There is nothing to forget.
+Every change is kept the moment you make it.
 
 ### Help
 {key:handbook} opens this book on the page for the tab you're on.
@@ -226,7 +224,7 @@ The kids desk doesn't show *Get Carts*. Ask a grown-up to switch to the *Grown-u
 [*Wi-Fi*](#wifi) and *Bluetooth* connect the console. *Appearance* changes its colours and wallpaper. *Text size*, *Volume* and *Brightness* do just what they say. *Name* is your console's name.
 
 ### Kids desk and grown-up desk
-*Kids desk*, at the end of *Settings*, gives fewer apps and only the settings that can't change anything important. *Grown-up desk*, at the top of the kids desk's *Settings*, switches back. There's no password: it's a choice, not a lock.
+*Kids desk*, at the end of *Settings*, gives fewer apps and only the settings that can't change anything important. *Grown-up desk*, at the top of the kids desk's *Settings*, switches back. There's no password, so anyone can switch back.
 
 ### Set up again
 *Set up again* runs the first-start steps once more: the look, Wi-Fi, the console's name, a password and the kids desk.
@@ -247,7 +245,7 @@ The kids desk keeps Wi-Fi out of *Settings*. Switch to the *Grown-up desk* first
 <!-- id=updates -->
 
 ### The newest Moybyte
-Moybyte gets better with every update. Open *Settings*, and under *Updates* pick *Update online*. It needs [Wi-Fi](#wifi).
+Open *Settings*, and under *Updates* pick *Update online*. It needs [Wi-Fi](#wifi).
 
 ### Install it
 When there's a new one, it says *Update available* and how big it is. Pick *Download*, then *Install*. The console restarts on the new one. While it says *Do not power off*, keep it switched on.
