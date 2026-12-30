@@ -358,8 +358,8 @@ def test_the_station_rests_only_while_the_ladder_has_the_panel_dark():
 
 
 @pytest.mark.parametrize("why,quiet,busy,blank,draws,game,spare", (
-    ("nobody feels it", 500, False, 0, False, False, True),
-    ("another task was at the store", 499, False, 0, False, False, False),
+    ("nobody feels it", 1000, False, 0, False, False, True),
+    ("another task was at the store", 999, False, 0, False, False, False),
     ("an update is on its way", 9000, True, 0, False, False, False),
     ("the panel is dark", 9000, False, 1, False, False, False),
     ("the glass moves", 9000, False, 0, True, False, False),
@@ -379,6 +379,22 @@ def test_a_moment_to_spare(why, quiet, busy, blank, draws, game, spare):
     finally:
         L.game(False)
         frame(6000, active=True)        # awake again for the next test
+        L.unregister()
+
+
+@pytest.mark.parametrize("ms, spare", ((7, True), (30, False)))
+def test_no_moment_is_spare_while_the_console_works_behind_a_still_glass(ms, spare):
+    c = ladder()
+    lib = L._lib()
+    lib.moy_loop_spare_at.restype = ctypes.c_bool
+    c.cost_us = ms * 1000
+    try:
+        frame(1000)
+        c.paint = False
+        for t in range(3000, 6000, 50):
+            frame(t)
+        assert lib.moy_loop_spare_at(9000, False) == spare
+    finally:
         L.unregister()
 
 

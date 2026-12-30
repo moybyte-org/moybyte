@@ -1434,7 +1434,8 @@ static void drop_window(lfs2_t *l) {
     l->lookahead.ckpoint = l->block_count;
 }
 
-bool moy_code_room(lfs2_t *l) {
+// `drop`: the extents in the way go.
+static bool grow(lfs2_t *l, bool drop) {
     area_t a;
     if (!area_of(&a) || a.raw.lfs != l) {
         return false;
@@ -1450,7 +1451,7 @@ bool moy_code_room(lfs2_t *l) {
             break;
         }
         // an extent sits on the boundary: LittleFS takes it unless it ran
-        if (held(a.lo) || moy_code_drop(a.lo) != 0) {
+        if (!drop || held(a.lo) || moy_code_drop(a.lo) != 0) {
             return false;
         }
     }
@@ -1474,6 +1475,14 @@ bool moy_code_room(lfs2_t *l) {
     int rc = lfs2_fs_grow(l, to / MOY_CODE_SECTOR);
     drop_window(l);
     return rc == 0;
+}
+
+bool moy_code_room(lfs2_t *l) {
+    return grow(l, true);
+}
+
+bool moy_code_room_idle(lfs2_t *l) {
+    return grow(l, false);
 }
 
 lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n) {

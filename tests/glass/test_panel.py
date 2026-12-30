@@ -477,14 +477,17 @@ def test_the_saver_comes_and_its_wake_repaints(board):
 
 
 GORGE = "moybyte.emerald_gorge.moy"
-_BIG = "max(r[2] for r in __import__('esp32').idf_heap_info(0x400))"
+# PSRAM's free bytes, and its largest piece as the heap says it: rounded down to
+# one of 32 steps between two powers of two, 128 KB each from 4 MB to 8 (ESP-IDF's
+# tlsf_fit_size), so a few bytes can take a whole step off it.
+_ROOM = "[f([r[k] for r in __import__('esp32').idf_heap_info(0x400)]) for f, k in ((sum, 1), (max, 2))]"
 
 
 @needs("console")
 def test_a_wallpapers_saver_moves_and_gives_its_memory_back(board):
     """Emerald Gorge on the glass its saver is drawn for (idle_ladder.Moving):
     its pictures come at their pace, a wake ends it, and ten starts more
-    leave the largest piece of PSRAM what it was."""
+    leave PSRAM what it was, free and in one piece."""
     has = json.loads((ROOT / "system_carts" / GORGE / "manifest.json").read_text())["moybyte"]["saver"]
     if "%dx%d" % tuple(board.pyval("(ws.glass_canvas.w, ws.glass_canvas.h)", strict=True)) not in has:
         pytest.skip("no wallpaper has a saver for this glass")
@@ -514,9 +517,12 @@ def test_a_wallpapers_saver_moves_and_gives_its_memory_back(board):
                 on(False)
             board.drain(0.5)
             board.pyval("__import__('gc').collect()")
-            return board.pyval(_BIG, strict=True)
-        big = starts()                      # (the home between them fills its cover cache once)
-        assert starts() >= big - 4096
+            return board.pyval(_ROOM, strict=True)
+        free, big = starts()                # (the home between them fills its cover cache once)
+        room = starts()
+        print("SAVER ten starts and ten more: free, largest %r, %r" % ([free, big], room))
+        assert room[0] >= free - 4096
+        assert room[1] >= big - (1 << big.bit_length() - 1) // 32
         assert board.pyval("ws.saver is None", strict=True) is True
     finally:
         board.pyexec("ws.saver_state(False)")

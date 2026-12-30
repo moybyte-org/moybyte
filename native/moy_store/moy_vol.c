@@ -133,6 +133,7 @@ static uint32_t s_takes;
 #if !defined(MOY_BROWSER) && (!defined(MOY_ON_BOARD) || defined(MOY_HAS_PSRAM))
 #define QUIET 1
 static uint32_t s_used_at;              // moy_store_quiet_ms's
+static bool s_refill;                   // under the lock
 #endif
 
 void moy_store_lock(void) {
@@ -200,6 +201,14 @@ int moy_store_is_saver(void) {
     return __atomic_load_n(&s_saver, __ATOMIC_ACQUIRE) == moy_store_me();
 }
 
+void moy_store_refill(bool on) {
+    #ifdef QUIET
+    s_refill = on;
+    #else
+    (void)on;
+    #endif
+}
+
 #ifdef QUIET
 uint32_t moy_store_quiet_ms(void) {
     uintptr_t me = __atomic_load_n(&s_owner, __ATOMIC_RELAXED);
@@ -213,7 +222,7 @@ uint32_t moy_store_quiet_ms(void) {
 
 void moy_store_used(void) {
     #ifdef QUIET
-    if (!moy_store_is_saver()) {
+    if (!s_refill) {
         __atomic_store_n(&s_used_at, (uint32_t)moy_now_ms(), __ATOMIC_RELAXED);
     }
     #endif
