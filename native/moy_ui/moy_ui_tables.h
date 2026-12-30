@@ -261,7 +261,7 @@ extern const uint16_t moy_ui_glyph_rows[MOY_UI_GLYPHS][MOY_UI_GLYPH_SIZE];
 #define MOY_THEME_CODE 6
 #define MOY_THEME_CODE_BG 9
 #define MOY_THEME_CODE_CONTRAST 45
-#define MOY_THEME_RESERVED 5
+#define MOY_THEME_RESERVED 4
 #define MOY_THEME_FONT_ROLES 7
 // The sheets a package may name (docs/theme_and_shell_2026-11.md §3.6), the
 // cart sheet's hex format: a line a row of up to MOY_THEME_SHEET_W nibbles,

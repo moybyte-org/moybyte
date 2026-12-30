@@ -3947,14 +3947,9 @@ static size_t raw_value(const uint8_t *src, size_t n, const char *key, const uin
     }
 }
 
-size_t moy_theme_home_json(const uint8_t *src, size_t n, const uint8_t **v) {
-    size_t len = n > MOY_THEME_BYTES ? 0 : raw_value(src, n, "home", v);
-    return len > 0 && **v == '{' ? len : 0;
-}
-
 // The keys of a theme.json the loader does not read and `custom` keeps (§4.9), each value minified.
 static void put_kept_keys(moy_sb_t *w, const uint8_t *src, size_t n) {
-    static const char *const keys[] = {"wallpapers", "images", "home"};
+    static const char *const keys[] = {"wallpapers", "images"};
     for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
         const uint8_t *v;
         size_t len = raw_value(src, n, keys[k], &v);

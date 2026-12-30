@@ -295,8 +295,7 @@ STORED = _src(
                       "text": ["a \"quoted\" one", "back\\slash"]}],
             "home": TH["layout"]["homes"][-1]},
     wallpapers={"desk": "moybyte.sakura"},
-    images={"desk": "desk.moyimg", "list": [1, 2, {"k": "v w"}]},
-    home={"edge": 12, "scene": {"size": [8, 6], "layers": [{"shapes": [["a b", "wave", 0, 1.5]]}]}})
+    images={"desk": "desk.moyimg", "list": [1, 2, {"k": "v w"}, [["a b", "wave", 0, 1.5]]]})
 
 
 def test_a_stored_source_flattens_whole():
@@ -304,7 +303,6 @@ def test_a_stored_source_flattens_whole():
     pkg = json.loads(b)
     src = json.loads(STORED)
     assert pkg["wallpapers"] == src["wallpapers"] and pkg["images"] == src["images"]
-    assert pkg["home"] == src["home"] == json.loads(moy_ui.theme_home_json(b))
     assert pkg["fonts"] == src["fonts"]
     assert pkg["metrics"] == {"radius": 2, "press_dx": 1}
     assert pkg["frame"] == {"style": "win9x", "title_align": "center", "buttons": "TZMC"}
@@ -471,10 +469,3 @@ def test_the_boards_module_answers_as_the_host_does(tmp_path):
     assert len(lines) == len(want), out.stdout[-500:] + out.stderr
     for got, w in zip(lines, want):
         assert got == w
-
-
-def test_what_a_theme_says_of_a_home_is_its_own_alone():
-    assert json.loads(moy_ui.theme_home_json("window"))["scene"]["size"] == [800, 600]
-    child = _src("child", inherits="window")
-    for none in ("no such theme", child, b"", b"{", b'{"home": 3}', b'{"home": {"a": }}'):
-        assert moy_ui.theme_home_json(none) is None, none

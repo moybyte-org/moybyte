@@ -309,10 +309,8 @@ _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|w
 _LEVEL_34 = re.compile(r"\bmoybyte\s*\.\s*(screen_light)\b")
 # Level 31, the console as a device in the house.
 _LEVEL_31 = re.compile(r"\bmoybyte\s*\.\s*(house|pair_home)\b")
-# Level 30, an app signed in by its person, a sound over what plays, and what the theme says of
-# a home's page.
+# Level 30, an app signed in by its person and a sound over what plays.
 _LEVEL_30 = re.compile(r"\bmoybyte\s*\.\s*(sign_in|signed_in|media\s*\.\s*announce)\b"
-                       r"|\b(theme\s*\.\s*home)\s*\("
                        r"|\btone\s*=\s*[\"'][^\"'\n]*\b(pale)\b")        # a label's white
 # Level 29, the http device's request and the socket: by its C name in a native source (a wasm
 # module imports moybyte_dev_* alone, so its cart names the level itself).

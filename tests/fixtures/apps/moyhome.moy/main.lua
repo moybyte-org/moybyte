@@ -1625,7 +1625,7 @@ local function dress()
     local is = theme.gen()
     if is == theme_was then return end
     theme_was = is
-    LOOK, dark = JSON.read(theme.home()) or {}, not theme.light()
+    LOOK, dark = Look(), not theme.light()
     scene, scene_is = Scene(LOOK), ""
     have.look, have.scene, have.up = LOOK, scene ~= nil, scene and scene.up
     if not scene then s.scene, scene_step = nil, nil end
@@ -1752,7 +1752,7 @@ moybyte.on("who", function()
     moybyte.send(ME, "gone", callers.known())       -- (a service that began since, or that never got it)
 end)
 
-function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, src = src and src.link } end     -- for the tests
+function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, look = LOOK, src = src and src.link } end     -- for the tests
 function setup_now()                                -- for the tests
     local j = src and src.job_now
     return ("%s, %s; %s, %s ms; %s"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0, s.offer)

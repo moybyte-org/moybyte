@@ -729,15 +729,6 @@ static int theme_src(mp_obj_t source, const uint8_t **src, size_t *n) {
     return 0;
 }
 
-// theme_home_json(source) -> the `home` object of theme `source` as text
-// (moy_theme_home_json), or None.
-static mp_obj_t ui_theme_home_json(mp_obj_t source) {
-    const uint8_t *src, *v;
-    size_t n, len = theme_src(source, &src, &n) ? moy_theme_home_json(src, n, &v) : 0;
-    return len > 0 ? mp_obj_new_str((const char *)v, len) : mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_theme_home_json_obj, ui_theme_home_json);
-
 // theme_custom(source, accent, tint) -> (rc, bytes or None): the bytes of
 // `custom`'s theme.json (moy_theme_custom) derived from `source`, a seed's
 // name or a stored package's bytes; accent the A of a theme_accents() entry,
@@ -3081,7 +3072,6 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_theme_block), MP_ROM_PTR(&ui_theme_block_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_rgb), MP_ROM_PTR(&ui_theme_rgb_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_custom), MP_ROM_PTR(&ui_theme_custom_obj) },
-    { MP_ROM_QSTR(MP_QSTR_theme_home_json), MP_ROM_PTR(&ui_theme_home_json_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_accents), MP_ROM_PTR(&ui_theme_accents_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_presets), MP_ROM_PTR(&ui_theme_presets_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_tints), MP_ROM_PTR(&ui_theme_tints_obj) },

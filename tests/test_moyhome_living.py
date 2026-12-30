@@ -179,7 +179,7 @@ def test_the_pages_kept_picture_follows_it(home, monkeypatch):
 
 def test_no_step_moves_more_than_one_thing(home):
     """Over ten minutes of steps by night the shapes that differ from the last are one star's or one window's."""
-    home.lua("SKY = Scene(JSON.read(theme.home())); "
+    home.lua("SKY = Scene(home_now().look); "
              "function N(a, b) local n = 0; for i = 7, #a do if a:byte(i) ~= b:byte(i) then n = n + 1 end end return n end")
     for hour, sky, dark in ((21, "partlycloudy", "true"), (23, "clear-night", "true")):
         home.lua("local a, go = SKY:at(800, 545, %d, '%s', %s); MOST, SAME = 0, 0; "

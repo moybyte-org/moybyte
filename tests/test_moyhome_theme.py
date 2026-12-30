@@ -69,7 +69,7 @@ def test_a_theme_that_comes_while_a_page_is_open_reaches_the_page_under_it(hand)
 def test_a_theme_of_one_s_own_has_a_scene_in_its_colours(tmp_path):
     a = Hand(tmp_path, theme="night:dark")
     try:
-        assert set(json.loads(a.value("theme.home()"))) == {"colors"}
+        assert a.value("next(home_now().look, 'colors') == nil and next(home_now().look) == 'colors'") == "true"
         assert until(a, lambda: _reads(a))
     finally:
         a.ws.spine.exit()

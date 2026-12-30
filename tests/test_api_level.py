@@ -373,7 +373,6 @@ def _cart(tmp_path, files, api=None):
     ({"main.py": "import moybyte\nr = moybyte.http.request('http://a/')\n"}, 29),
     ({"main.lua": "moybyte.secret_set('k', 'http://a', 'A: b')\nmoybyte.http.request('http://a/')\n"}, 29),
     ({"src/main.c": "void init(void) { moy_secret_has(\"k\"); }\n"}, 29),
-    ({"main.lua": "local t = theme.home()\n"}, 30),
     ({"main.py": "ui.label('Rain', tone='pale')\n"}, 30),
     ({"main.lua": "ui.label('Rain', { tone = '{dark?pale:}' })\n"}, 30),
     ({"main.lua": "ui.label('A pale moon', { tone = 'dim' })\n"}, 1),
