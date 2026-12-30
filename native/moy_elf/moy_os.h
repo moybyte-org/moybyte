@@ -294,7 +294,7 @@ int moy_os_game_snd(uint32_t pid, moy_os_snd_fn sink, int s);
 int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 // On the console's task, once a frame: its screen slot's frame call
 // (native/moy_kernel/moy_screen_slot.h): the frame the last call took let
-// go, the frame message posted unless one waits unread (its arguments
+// go, the frame message said, over one that waits unread (its arguments
 // followed by the `n_in` words at `in`, MOY_OS_FRAME_WORDS at most), then up to
 // `max_us` waiting for a present, the game's hops served meanwhile. A mask, MOY_OS_FRAME_SENT where the message was posted and
 // MOY_OS_FRAME_SHOWN where a frame was presented, taken until the next call;

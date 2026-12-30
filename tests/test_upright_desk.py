@@ -230,15 +230,17 @@ def test_crisp_pixels_alone_keeps_a_wide_upright_glass_at_whole_pixels(tmp_path)
         assert _viewport(ws, True) == (160, 40, 3)
 
 
-@pytest.mark.parametrize("size, diag, stick, button", [
-    ((800, 1280), 10.1, 36, 20), ((600, 1024), 7.0, 30, 16.5), ((320, 480), 3.5, 20, 11),
-    ((1280, 800), 10.1, 20, 11), ((1024, 600), 7.0, 20, 11), ((1024, 600), 10.1, 27.6, 15.2),
+@pytest.mark.parametrize("size, diag, stick, button, four", [
+    ((800, 1280), 10.1, 36, 20, 20), ((600, 1024), 7.0, 30, 16.5, 16.5),
+    ((320, 480), 3.5, 20, 11, 9.4), ((1280, 800), 10.1, 20, 11, 9.7),
+    ((1024, 600), 7.0, 20, 11, 10.2), ((1024, 600), 10.1, 27.6, 15.2, 14.9),
 ])
 @pytest.mark.parametrize("pills", [0, 0x3F])
-def test_the_pad_grows_with_a_hand_s_room(tmp_path, size, diag, stick, button, pills):
+def test_the_pad_grows_with_a_hand_s_room(tmp_path, size, diag, stick, button, four, pills):
     """Every control by one factor of the room's millimetres, inside the
     room, clear of the game and of each other, and taken by a press
-    anywhere on its drawing."""
+    anywhere on its drawing; A, B, X and Y together a little smaller where
+    the four would not fit the hand's width."""
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size, panel_diagonal_in=diag,
                                     first_variant="dark", pad=True)
     drv = host_app.ConsoleDriver(ws)
@@ -253,7 +255,8 @@ def test_the_pad_grows_with_a_hand_s_room(tmp_path, size, diag, stick, button, p
     tp, (ox, oy, s) = ws.tpad, ws.wm.viewport()
     mm = tp.per_mm()
     assert tp.shows() and tp.full and tp.pills == pills
-    k = tp.a[2] / mm / 11
+    k = stick / 20
+    button = four if pills else button
     assert abs(2 * tp.ring / mm - stick) < 0.5 and abs(tp.a[2] / mm - button) < 0.4
     assert abs(tp.pause[2] / mm - 7 * k) < 0.4
     w, h = size
@@ -267,7 +270,7 @@ def test_the_pad_grows_with_a_hand_s_room(tmp_path, size, diag, stick, button, p
         assert 0 <= r[0] and 0 <= r[1] and r[0] + r[2] <= w and r[1] + r[3] <= h, (code, r)
         # by their circles where both are round: B and A stand at a slant
         for j, o in [(-1, game)] + list(enumerate(rects))[:i]:
-            if {i, j} == {1, 2}:
+            if {i, j} <= {1, 2, 4, 5}:
                 gap = ((r[0] - o[0]) ** 2 + (r[1] - o[1]) ** 2) ** 0.5 - r[2]
                 assert gap > 0
                 continue
@@ -277,7 +280,7 @@ def test_the_pad_grows_with_a_hand_s_room(tmp_path, size, diag, stick, button, p
         for px, py in ((x, y), (r[0], y), (r[0] + r[2] - 1, y), (x, r[1]), (x, r[1] + r[3] - 1)):
             assert touch_pad.tpad_at(px, py) == code, (code, px, py)
     # smooth words: a face of their size, never the UI face's pixels doubled
-    assert tp._letters[5] != "ui" and tp._letters[6] == 1 and tp._word_f[1] == 1
+    assert tp._letters[3] != "ui" and tp._letters[4] == 1 and tp._word_f[1] == 1
 
 
 @pytest.mark.parametrize("s16", [30, 28, 32])
