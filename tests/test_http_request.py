@@ -5,6 +5,7 @@ socket server that records every byte it is sent. What it holds back matters
 as much as what it sends: no header reaches another address by a redirect, no
 value starts a header of its own, and nothing but a GET is ever sent twice."""
 
+import ctypes
 import socket
 import threading
 
@@ -13,6 +14,7 @@ import pytest
 from runtime import dev_http, devices, moybyte
 from runtime import moy_http as N
 from runtime import moy_log as L
+from runtime.host import net_binding as nb
 
 TOKEN = "Authorization: Bearer abc.def-123"
 
@@ -106,6 +108,21 @@ def test_the_method_the_headers_and_the_body_arrive_as_given(wire, ask):
     assert head[1] == "Host: " + wire.url[7:]               # its port, which is not 80
     assert TOKEN in head and "Content-Type: application/json" in head
     assert "Content-Length: %d" % len(body) in head and body == '{"a": "\u017e"}'.encode()
+
+
+@pytest.fixture
+def own():
+    """What ends at 127.0.0.1 is this console's."""
+    v = ctypes.c_uint8.in_dll(nb._lib(), "moy_conn_host_mine")
+    v.value = 1
+    yield
+    v.value = 0
+
+
+def test_a_request_never_reaches_the_console_itself(wire, ask, own):
+    for at in (wire.url, wire.url.replace("127.0.0.1", "localhost")):
+        assert ask(at + "/api").state() == (-13, 0)
+    assert wire.asked == []
 
 
 def test_a_get_sends_no_length_and_another_method_says_it_has_no_body(wire, ask):

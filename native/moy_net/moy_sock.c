@@ -288,6 +288,11 @@ static void connect_(sock_t *s) {
     if (rc >= 0 && !s->closing) {
         moy_url_parse(s->url, &tls, host, sizeof host, &port, &path);
         rc = moy_conn_open(host, port, tls ? MOY_CONN_TLS : MOY_CONN_PLAIN, &s->conn);
+        if (rc >= 0 && s->conn != NULL && moy_conn_mine(s->conn)) {
+            moy_conn_close(s->conn);    // nothing of the console's own, as an http request
+            s->conn = NULL;
+            rc = -EACCES;
+        }
     }
     if (rc < 0 || s->conn == NULL) {
         end(s, rc == -MOY_HTTPC_ECERT ? MOY_SOCK_WCERT : MOY_SOCK_WNETWORK,

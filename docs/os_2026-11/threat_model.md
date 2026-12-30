@@ -172,8 +172,11 @@ that only moves forward, and NTP's answer counts only within 400 days past it
 expired before the floor is refused whatever NTP says; one that expired
 since passes, and NTP is still unauthenticated inside that window, so an
 attacker on the LAN can move the dates anywhere within it.
-`http` reaches any host, the LAN's included, with no address filter; its
-prompt line says "the internet and your network". A Python app's own `socket` use is its own business (§2).
+`http` reaches any host, the LAN's included, but the console itself: a request, a
+stream or a socket whose connection leads back to it is refused (EACCES,
+`moy_conn_mine`). It sends as well as reads, so an app with it can change things on
+devices that ask for no password, and a socket stays open; its prompt line says
+"Use the internet and your network". A Python app's own `socket` use is its own business (§2).
 
 **OTA** (`device/moy_ota.py`, `native/moy_net/moy_ota.c`). A manifest from the
 baked URLs must carry an RSA-2048 signature, under a key baked into the image,
