@@ -1107,8 +1107,8 @@ moybyte_patch_gc_split_reserve() {
 # the port's memp wrap (ports/esp32/lwip_patch.c), instead of heap blocks
 # made at each connection's SYN wherever the heap then stands.
 # tools/patch_lwip_pcb_pool.py is the patch, why, and where the slots live
-# (one PSRAM block made at the start where lwIP's blocks are PSRAM's,
-# internal .bss elsewhere); all-or-nothing, idempotent. Every board takes it.
+# (one PSRAM block made at the start on a board that has any, internal .bss
+# elsewhere); all-or-nothing, idempotent. Every board takes it.
 moybyte_patch_lwip_pcb_pool() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_lwip_pcb_pool.py" "${MPY_DIR}" || exit 1

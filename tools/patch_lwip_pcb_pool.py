@@ -21,12 +21,12 @@ heap makes at each SYN: a full pool is the limit's NULL as before, after which
 tcp_alloc takes a TIME_WAIT pcb back as stock lwIP does. Every other pool
 goes to lwIP as it did. Every board takes it (owner, 2026-11-28).
 
-The slots live where the board's lwIP blocks do. Where those are internal
-(the C3, the P4s) the slots are internal .bss. Where lwIP's blocks are
-PSRAM's (CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP, the S3s) the slots are one
-block made at the start, before app_main (a constructor), with the caps
-lwIP's own blocks take (lwipopts.h's mem_clib_calloc: PSRAM first), so they
-cost no internal RAM. Not PSRAM's .bss or no-init segment
+The slots are one block of PSRAM where the board has any (CONFIG_SPIRAM: the
+S3s and the P4s), made at the start, before app_main (a constructor), PSRAM
+first and internal RAM where that fails, so they cost none of the static SRAM
+a P4's image is held to (tools/image_ledger.py, SRAM_MAX). Only tasks touch a
+control block, with the flash's cache on. On a board without PSRAM (the C3)
+they are internal .bss. Not PSRAM's .bss or no-init segment
 (EXT_RAM_BSS_ATTR, EXT_RAM_NOINIT_ATTR): ESP-IDF refuses
 CONFIG_SPIRAM_IGNORE_NOTFOUND beside either option, and without it the WiFi
 and lwIP Kconfig defaults turn to their PSRAM-only profile (static and
@@ -58,10 +58,9 @@ HUNKS = (
      "// %s (tools/patch_lwip_pcb_pool.py): the limit's\n"
      "// MEMP_NUM_TCP_PCB pcbs are fixed slots, so no connection's\n"
      "// control block is made in the heap where a session's work left it.\n"
-     "// They live where lwIP's blocks do: one block made before app_main\n"
-     "// with lwIP's own caps (lwipopts.h's mem_clib_calloc) where those are\n"
-     "// PSRAM's, internal .bss elsewhere.\n"
-     "#ifdef CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP\n"
+     "// They are one block of PSRAM made before app_main on a board that has\n"
+     "// any, internal .bss elsewhere.\n"
+     "#ifdef CONFIG_SPIRAM\n"
      "static struct tcp_pcb *moy_tcp_pcbs;\n"
      "__attribute__((constructor)) static void moy_tcp_pcbs_make(void) {\n"
      "    moy_tcp_pcbs = heap_caps_calloc_prefer(MEMP_NUM_TCP_PCB, sizeof(struct tcp_pcb), 2,\n"
