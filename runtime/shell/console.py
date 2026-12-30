@@ -44,7 +44,6 @@ try:
 except ImportError:  # pragma: no cover - host: the ctypes binding
     from runtime import glass_binding as _glass
 import moy_mem as _mem
-from moy_store import save_busy as _save_busy
 import gc as _collector
 _SINCE = getattr(_collector, "since", None)     # bytes given out since the last collection
 #                                                 (tools/patch_gc_meters.py); None: no count
@@ -4172,11 +4171,9 @@ class Workstation:
 
     def _heap_idle(self):
         """Whether the idle branch may collect: a console that counts, no
-        finger down, no game whose ticks it would stop, and no save under way,
-        whose erases stand a collection still and make it twice as long."""
+        finger down, and no game whose ticks it would stop."""
         p = self.pointer
-        return (_SINCE is not None and not (p is not None and p.down) and not self.procs.ticking()
-                and not _save_busy())
+        return _SINCE is not None and not (p is not None and p.down) and not self.procs.ticking()
 
     def pressed(self):
         """Whether something was pressed, typed or tapped since the last
