@@ -123,7 +123,6 @@ class FullscreenStackWM:
         self._cache_draw = None       # [splash-or-content] + overlays (draw order)
         self._cache_overlay = None    # the transient overlays + cursor
         self._keys_stack = [_KeysLayer(ws)]   # a frame of the keyboard's face alone
-        self._clock_stack = [_ClockLayer(ws)]  # ...and of the clock's text alone
         # #75: composite_game's per-frame flush_batch probe, cached by canvas identity
         # (the canvas only changes on a web-view Tee swap, never mid-play).
         self._fb_for = None
@@ -634,11 +633,8 @@ class FullscreenStackWM:
         takes the content slot. Memoized. A frame whose one change is the
         on-screen keyboard's face draws that alone (`_keys_alone`)."""
         self._ensure_stack()
-        ws = self.ws
-        if ws.osk.keys_only() and self._keys_alone():
+        if self.ws.osk.keys_only() and self._keys_alone():
             return self._keys_stack
-        if ws.clock_due and not ws.osk.owed and ws.cart_error is None and self._keys_alone():
-            return self._clock_stack
         return self._cache_draw
 
     def shows_clock(self):
@@ -674,7 +670,7 @@ class FullscreenStackWM:
         glass but the keyboard, and no game on the stack, whose frame is
         its tick."""
         ws = self.ws
-        return (not ws.frame_state.dirty and (self.cache_sig & ~16384) == 0
+        return (not ws.frame_state.dirty and not ws.clock_due and (self.cache_sig & ~16384) == 0
                 and not ws.cursor_drawn()
                 and not (ws.deferred and ws.toast_owed())
                 and not self.top_is_player() and not ws.animating(1 / 60))
@@ -1223,24 +1219,10 @@ class _KeysLayer:
     def __init__(self, ws):
         self.ws = ws
 
-    def _part(self):
-        return self.ws.osk.keys_frame()
-
     def draw(self, dt):
         ws = self.ws
-        if self._part():
+        if ws.osk.keys_frame():
             return
         bar = ws.bar_layer
         for layer in ws.wm._cache_draw:
             bar.draw_surface(layer, dt, True)
-
-
-class _ClockLayer(_KeysLayer):
-    """A frame whose one change is the clock's text, the minute turned: the
-    last frame copied and the strip that holds the clock over it
-    (`BarLayer.clock_frame`), else the whole stack drawn."""
-
-    id = "clock"
-
-    def _part(self):
-        return self.ws.bar_layer.clock_frame()

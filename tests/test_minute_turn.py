@@ -1,14 +1,16 @@
-"""The minute turning on a still console: the clocks on the glass are drawn again, alone, and
-where the glass shows none nothing is drawn (`Workstation._needs_redraw`, `FullscreenStackWM.
-shows_clock`, `BarLayer.clock_frame`)."""
+"""The minute turning on a still console: a frame draws the clocks on the glass, the rest of
+their bar kept, and where the glass shows none nothing is drawn (`Workstation._needs_redraw`,
+`FullscreenStackWM.shows_clock`, `BarLayer._render_cart_part`)."""
 import json
 import os
+import time
 
 import pytest
 
 import wallclock as wc
 from runtime import host_app
 from test_app_page_rest import _install
+from test_bars import _bar, _pick
 from test_hidden_bar import PY
 from test_wallclock import _at, _kernel
 from ws_helpers import no_unlock_banner, open_cart
@@ -48,7 +50,8 @@ class Glass:
         """Frames until one draws nothing, no cursor on the glass."""
         self.ws.pointer.visible = False
         fs = self.ws.frame_state
-        for _ in range(200):
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
             n = fs.frames_drawn
             self.drv.frame(DT)
             if fs.frames_drawn == n:
@@ -68,6 +71,10 @@ class Glass:
         return bytes(self.ws.sys_canvas._buf)
 
     def whole(self):
+        """The picture of a frame drawn whole, no strip kept."""
+        bar = self.ws.bar_layer
+        for where in list(bar._bar_strips):
+            bar.drop_strips(where)
         self.ws.mark_dirty()
         self.still()
         return self.picture()
@@ -83,12 +90,19 @@ def _cart(ws, title):
 
 
 def _clock_alone(g):
-    """The minute draws a frame of the strip and no page, and the glass is a whole frame's."""
-    was = g.still().picture()
-    drawn, layers = g.turn()
-    got = g.picture()
-    assert drawn == 1 and layers == ["clock"], (drawn, layers)
-    assert got != was
+    """Each minute draws one frame, whose strip draws its clock's part alone, and the glass is
+    a whole frame's."""
+    costs = []
+    note = g.ws.perf.note_cost
+    g.ws.perf.note_cost = lambda name, *a: (costs.append(name), note(name, *a))[1]
+    g.whole()
+    for _ in range(3):
+        was = g.picture()
+        costs.clear()
+        drawn, _layers = g.turn()
+        got = g.picture()
+        assert drawn == 1 and got != was
+        assert [c for c in costs if c.startswith("bar.")] == ["bar.strip.part"]
     assert got == g.whole()
 
 
@@ -111,6 +125,47 @@ def test_the_editor_s_bar_draws_its_clock_alone(glass, size):
     g = glass(size)
     g.ws.open_in_editor(_cart(g.ws, "Star Catcher"))
     _clock_alone(g)
+
+
+LAYOUTS = {
+    "middle": (_bar("top", 18, ["zone"], ["clock"], ["wifi", "battery", "close", "menu"]),),
+    "bottom": (_bar("bottom", 22, ["menu", "zone"], [], ["close", "wifi", "clock"]),),
+    "side": (_bar("top", 18, ["zone"], [], ["close"]),
+             _bar("left", 24, ["menu", "separator"], [], ["clock", "battery"])),
+}
+
+
+@pytest.mark.parametrize("layout", sorted(LAYOUTS))
+@pytest.mark.parametrize("focus", [False, True], ids=["", "focused"])
+def test_the_clock_s_part_of_a_strip_is_the_whole_strip_s(glass, layout, focus):
+    """Wherever a theme puts the clock, and under the keys' mark."""
+    g = glass(CARD)
+    _pick(g.ws, LAYOUTS[layout])
+    g.ws.open_settings()
+    g.still()
+    bar = g.ws.bar_layer
+    if focus:
+        items = bar.focus_items("settings")
+        bar.focus_enter("settings", k=next(k for k in range(len(items)) if "clock" in items[k]))
+    costs = []
+    note = g.ws.perf.note_cost
+    g.ws.perf.note_cost = lambda name, *a: (costs.append(name), note(name, *a))[1]
+
+    def strip():
+        bar.draw_status_strip("settings")
+        return g.picture()
+
+    strip()
+    for minutes in (1, 1, 2, 60, 1):
+        was = g.picture()
+        g.now[0] += 60 * minutes
+        bar.clock_at = -1
+        costs.clear()
+        part = strip()
+        assert costs == ["bar.strip.part"] and part != was
+        for where in list(bar._bar_strips):
+            bar.drop_strips(where)
+        assert part == strip()
 
 
 @pytest.mark.parametrize("window", [False, True], ids=["desk", "window"])
@@ -164,25 +219,35 @@ def test_a_page_with_no_clock_draws_nothing_at_the_minute(glass, size):
     assert g.still().picture() == g.whole()
 
 
-@pytest.mark.parametrize("bar", [False, True], ids=["hidden", "shown"])
-@pytest.mark.parametrize("size", FULL + (DESK,), ids=IDS)
-def test_a_front_page_draws_at_the_minute_only_with_its_bar_shown(glass, tmp_path, size, bar):
-    """An app with the whole glass (Moy Home) draws its own clock when it says so, and the
-    console none; the bar a swipe laid over it reads the minute."""
+def _app(glass, tmp_path, size, front):
+    """A console with an app of the verbs in front, one that can be the front page or not."""
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
     title = _install(carts, tmp_path, "python", False, False, PY)
     path = os.path.join(carts, "local.keys.moy", "manifest.json")
     with open(path) as f:
         man = json.load(f)
-    man["moybyte"]["front"] = True
+    man["moybyte"]["front"] = front
     with open(path, "w") as f:
         json.dump(man, f)
     g = glass(size)
+    g.ws.system.set("front_bar_told", True)
+    open_cart(g.ws, title)
+    return g.still()
+
+
+@pytest.mark.parametrize("size", FULL, ids=IDS)
+def test_an_app_under_the_bar_draws_its_clock(glass, tmp_path, size):
+    _clock_alone(_app(glass, tmp_path, size, False))
+
+
+@pytest.mark.parametrize("bar", [False, True], ids=["hidden", "shown"])
+@pytest.mark.parametrize("size", FULL + (DESK,), ids=IDS)
+def test_a_front_page_draws_at_the_minute_only_with_its_bar_shown(glass, tmp_path, size, bar):
+    """An app with the whole glass (Moy Home) draws its own clock when it says so, and the
+    console none; the bar a swipe laid over it reads the minute."""
+    g = _app(glass, tmp_path, size, True)
     ws = g.ws
-    ws.system.set("front_bar_told", True)
-    open_cart(ws, title)
-    g.still()
     if size is DESK and not ws.wm.windows["desktop"].full():
         ws.wm.toggle_max(ws.wm.windows["desktop"])
         g.still()
@@ -217,3 +282,23 @@ def test_under_a_menu_the_minute_draws_whole(glass):
     drawn, layers = g.turn()
     assert drawn and "settings" in layers
     assert g.picture() == g.whole()
+
+
+def test_a_key_pressed_as_the_minute_turns_shows_both(tmp_path, monkeypatch):
+    """The keyboard's own frame copies the last one: not one the clock changed in."""
+    from test_osk import K_CHAR, _key, _name_field
+    ws, drv = _name_field(tmp_path)
+    ws.pointer.visible = False
+    clock = ["12:34"]
+    monkeypatch.setattr(ws.bar_layer, "clock_text", lambda: clock[0])
+    for _ in range(4):
+        ws.mark_dirty()
+        drv.frame(DT)
+    x, y, w, h = ws.osk.keys[_key(ws, K_CHAR, "q")][:4]
+    clock[0] = "12:35"
+    drv.touch(x + w // 2, y + h // 2)
+    drv.frame(DT)
+    got = bytes(ws.sys_canvas._buf)
+    ws.mark_dirty()
+    drv.frame(DT)
+    assert got == bytes(ws.sys_canvas._buf)

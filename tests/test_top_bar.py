@@ -443,23 +443,24 @@ def test_cart_bar_invalidates_on_theme_change(tmp_path):
 
 
 def test_cart_bar_invalidates_on_clock_change(tmp_path):
-    """When the formatted clock string changes the cached key differs, so the bar
-    re-renders. Force it by monkeypatching _clock_text (the only per-time input to the
-    key) and asserting the next frame rebuilds the strip."""
+    """When the formatted clock string changes the cached key differs, so the strip
+    draws its clock's cell again (`_render_cart_part`), and the rest of it stays. Force it by
+    monkeypatching _clock_text (the only per-time input to the key)."""
     ws, drv = _run_a_cart(tmp_path)
-    calls = [0]
-    orig = ws.bar_layer._render_cart_bar
+    calls, whole = [0], []
+    orig = ws.bar_layer._render_cart_part
 
-    def counting(cv, key, i=0):
+    def counting(*a):
         calls[0] += 1
-        return orig(cv, key, i)
-    ws.bar_layer._render_cart_bar = counting
+        return orig(*a)
+    ws.bar_layer._render_cart_part = counting
+    ws.bar_layer._render_cart_bar = lambda *a: whole.append(a)
     drv.frame(1 / 30)
     assert calls[0] == 0                          # clock unchanged -> reused
     ws.bar_layer.clock_text = lambda: "99:99"              # the clock "ticked"
     ws.mark_dirty()                              # crashed screens are static: force a repaint
     drv.frame(1 / 30)
-    assert calls[0] == 1, "a clock change must re-render the bar"
+    assert calls[0] == 1 and not whole, "a clock change draws the clock's part of the bar"
 
 
 def test_cart_bar_blit_strip_used_each_frame(tmp_path):

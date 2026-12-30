@@ -1035,7 +1035,6 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         ws.bar_layer.draw_status_strip("home")
         if self._back_tip:
             self._draw_back_tip(cv)
-            ws.bar_layer.strip_covered()
         if _t0 is not None:
             _t3 = _ticks_ms()
             ws.pf_home = (_ticks_diff(_t1, _t0), _ticks_diff(_t2, _t1),

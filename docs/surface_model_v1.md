@@ -194,7 +194,7 @@ advertisement.
 | app windows (Editor tabs, Settings, Desk-Lab apps) | Class A via the existing `mark_dirty()` calls (global epoch until attributed); Class C during gestures |
 | self-animating panels (music preview, bluetooth, OTA, live wallpaper, overlays) | Class B declaration |
 | wallpaper (static: a cart with no `_update`) | nothing — idles free *by construction* |
-| bar | Class A: the clock's minute, where the glass shows one (`shows_clock`; a full-screen tier draws the strip alone over the last frame, `BarLayer.clock_frame`), status change, lent-zone redraw request from the app |
+| bar | Class A: the clock's minute, where the glass shows one (`shows_clock`; its strip draws the clock's cell alone), status change, lent-zone redraw request from the app |
 | desk icon column | Class A on selection/label change (own surface — not the wallpaper's, §11) |
 | window chrome | its own WM-owned chrome band per window (§5 preamble), bumped by the WM on focus/title change |
 
