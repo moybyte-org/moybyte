@@ -5054,7 +5054,6 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
 # big file in the parts a page sends it in, two a batch.
 SAVE_FRAME_MS = 250                 # no frame of the glass beside a save is longer
 AHEAD_S = 25                        # KV_AHEAD blocks erased, the saver's wait before them
-SAVE_SLOW = 10                      # frames past 33 ms of one with its blocks erased, or half as many
 SAVES = (
     ("32 KB in 8 files", [[{"p": "zsave.moy/f%d.lua" % i, "t": "-- save\n" * 512}
                            for i in range(8)]]),
@@ -5071,9 +5070,10 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
     beside those with none (the kernel's LOOP and HITCH lines, PERF DIAG on).
     Then the desk stands still a while, the blocks the save took are erased
     ahead (native/moy_store/moy_kvfs.c), and the same save again, beside the
-    game again, finds them."""
+    game again, finds all it takes (the first found none): some are left after it, and fewer of its
+    frames are slow than of the first."""
     sock = BoardPage(_served(board), "zbench")
-    was, page, longest, slow = board.state()["diag"], sock.browser, {}, {}
+    was, page, longest, slow, spare = board.state()["diag"], sock.browser, {}, {}, {}
 
     def worst(name, secs, work=None):
         """The longest frame (ms) of the next `secs` and the frames past 33 ms,
@@ -5097,14 +5097,19 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         board.cmd("run coin quest", wait_for="REMOTE run")
         board.drain(6)                      # the launch's own frames
 
+    def post(batches):
+        out = []
+        for ops in batches:
+            got = page.json("POST", "/sync", {"v": 1, "root": "carts", "ops": ops})
+            out.append(got == (200, {"ok": len(ops), "err": []}) or got)
+        return out
+
     def saves(name, batches):
         took = []
 
         def save():
             t0 = time.monotonic()
-            for ops in batches:
-                got = page.json("POST", "/sync", {"v": 1, "root": "carts", "ops": ops})
-                took.append(got == (200, {"ok": len(ops), "err": []}) or got)
+            took.extend(post(batches))
             took.append(time.monotonic() - t0)
 
         worst(name, 12, save)
@@ -5124,6 +5129,11 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         game()
         worst("no save", 12)
         for name, batches in SAVES:
+            for _ in range(8):              # what stands ready is spent, the game in front
+                if not ready():
+                    break
+                post(SAVES[1][1])
+            assert not ready(), "blocks still stand erased before the first save"
             saves(name, batches)
             board.leave_cart()
             board.drain(AHEAD_S)            # the desk, untouched
@@ -5131,11 +5141,14 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
             game()
             again = name + ", its blocks erased"
             saves(again, batches)
-            print("%d blocks stood erased before, %d after" % (left, ready()))
+            spare[again] = ready()
+            print("%d blocks stood erased before, %d after" % (left, spare[again]))
         print("the longest frame, ms: %s; frames past 33 ms: %s" % (longest, slow))
         assert max(longest.values()) <= SAVE_FRAME_MS, longest
         for name, _batches in SAVES:
-            assert slow[name + ", its blocks erased"] <= max(SAVE_SLOW, slow[name] // 2), slow
+            again = name + ", its blocks erased"
+            assert spare[again] > 0, spare
+            assert slow[again] < slow[name], slow
     finally:
         if sock.c is not None:
             sock.drop()

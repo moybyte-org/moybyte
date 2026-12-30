@@ -55,6 +55,9 @@ def tidy(loop):
     steps(still)
     junk = [bytearray(1000) for _ in range(console.HEAP_STALE // 1000 + 1)]
     junk = None
+    busy, console._save_busy = console._save_busy, lambda: True
+    out["saving"] = steps(still)                         # ... but beside no save
+    console._save_busy = busy
     out["stale"] = steps(still)                          # garbage goes on a still screen
     print("RESULT " + json.dumps(out))
 '''
@@ -174,7 +177,9 @@ def test_a_run_never_starts_around_the_last_ones_world(tidied):
 
 
 def test_a_stale_heap_is_collected_once_on_a_still_screen(tidied):
+    """...and beside no save: its erases stand a collection still."""
     info, text = tidied
+    assert info["saving"] == 0, text
     assert info["stale"] == 1, text
 
 

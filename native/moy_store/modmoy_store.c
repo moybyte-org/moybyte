@@ -1947,7 +1947,8 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_wait_obj, 0, 1, mod_save_wai
 
 // save_file(path, text) hands a file's whole text (a str or a buffer) to the
 // saver, which publishes it (moy_save.h's moy_save_file) or writes it now;
-// save_busy(path) -> whether a save of `path` is queued or being written;
+// save_busy([path]) -> whether a save of `path`, or with none any, is queued or
+// being written;
 // save_failed(path) -> whether the saver's last write of `path` failed.
 static mp_obj_t mod_save_file(mp_obj_t path, mp_obj_t data) {
     const char *p = path_arg(path);
@@ -2228,10 +2229,10 @@ static mp_obj_t mod_tree_clone(mp_obj_t o) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_tree_clone_obj, mod_tree_clone);
 
-static mp_obj_t mod_save_busy(mp_obj_t path) {
-    return mp_obj_new_bool(moy_save_busy(path_arg(path)));
+static mp_obj_t mod_save_busy(size_t n_args, const mp_obj_t *a) {
+    return mp_obj_new_bool(moy_save_busy(n_args ? path_arg(a[0]) : NULL));
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_save_busy_obj, mod_save_busy);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_busy_obj, 0, 1, mod_save_busy);
 
 static mp_obj_t mod_save_failed(mp_obj_t path) {
     return mp_obj_new_bool(moy_save_failed(path_arg(path)));
