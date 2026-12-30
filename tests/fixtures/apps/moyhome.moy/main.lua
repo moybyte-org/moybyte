@@ -202,7 +202,8 @@ end
 -- before it rises are 5 to 7, and from when it sets the evening runs on to half past ten by the clock.
 function sun_hour()
     local m = (moybyte.clock(1) or 43200) // 600 % 144 * 10     -- the sky moves every ten minutes
-    local rises, sets = moybyte.sun() or 420, moybyte.sun(true) or 1200
+    local day = moybyte.sun() or { 420, 1200 }
+    local rises, sets = day[1], day[2]
     local at = { { 0, 0 }, { rises - 120, 5 }, { rises, 7 }, { sets, 20 }, { 1350, 22.5 }, { 1440, 24 } }
     if rises <= 120 then at[1], at[2] = { rises - 121, 0 }, { rises - 120, 5 } end
     if sets >= 1340 then at[5] = { sets, 22.6 } end

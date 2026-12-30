@@ -526,6 +526,13 @@ int32_t moy_os_moy_front(void) {
     return moy_os_call(183u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.front
 }
 
+int32_t moy_os_moy_sun(void *day, size_t day_cap) {
+    const moy_os_arg_t a[1] = {
+        { NULL, 0u, (int32_t)(day_cap < 0x7fffffffu ? day_cap : 0x7fffffffu), MOY_OS_ARG_INT },
+    };
+    return moy_os_call(188u, MOY_OS_HOP, a, 1, day, day_cap);   // moybyte.sun
+}
+
 // A slot whose row is gone: no published module calls it.
 static int moy_os_gone(void) {
     moy_os_errno_set(ENOSYS);
@@ -692,6 +699,7 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_front,
         (void *)moy_os_moy_code_entry,
         (void *)moy_os_moy_game_seal,
+        (void *)moy_os_moy_sun,
     },
 };
 
@@ -854,4 +862,5 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_front",
     "moy_code_entry",
     "moy_game_seal",
+    "moy_sun",
 };

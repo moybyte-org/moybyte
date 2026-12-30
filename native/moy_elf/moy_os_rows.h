@@ -233,5 +233,6 @@ int32_t moy_os_moy_idle(void);
 int32_t moy_os_moy_front(void);
 void *moy_os_moy_code_entry(const void *code);
 int moy_os_moy_game_seal(const void *data, size_t n, void *mac, size_t cap);
+int32_t moy_os_moy_sun(void *day, size_t day_cap);
 
 #endif // MOY_OS_ROWS_H

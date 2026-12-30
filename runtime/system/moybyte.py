@@ -1232,10 +1232,9 @@ def clock(local=False):
     return t + wallclock.offset(t) if wallclock.synced() else None
 
 
-def sun(sets=False):
+def sun():
     import wallclock
-    day = wallclock.sun()
-    return None if day is None else day[1 if sets else 0]
+    return wallclock.sun() if wallclock.placed() else None
 
 
 # The moving wallpaper whose code runs now (living_sprites.Sprites), or None.

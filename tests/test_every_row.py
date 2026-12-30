@@ -844,6 +844,8 @@ def outcome(row, tier, ans):
             return _none_of(WASI_ERRNO.get(-rc, {"errno%d" % -rc})), None
         if ans["out"] is not None:
             out = binascii.unhexlify(ans["out"])
+            if row["name"] == "moybyte.sun":
+                return None, list(struct.unpack("<ii", out))
             return None, struct.unpack("<i", out)[0] if row.get("out_shape") == "int" else out
         if row.get("lua_enum") and rc < len(row["lua_enum"]):
             name = row["lua_enum"][rc]          # the index of the table's enum
@@ -1010,6 +1012,7 @@ STORIES = {
     )),
     "being left alone, and coming back": (("python", "lua", "wasm", "wasi", "elf"), ("front",), (
         (("moybyte.idle",), ANY),
+        (("moybyte.sun",), ANY),
         (("moybyte.front",), ANY),
     )),
     "what is installed": (("python", "lua", "wasm", "wasi", "elf"), ("installed",), (

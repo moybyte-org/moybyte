@@ -332,7 +332,7 @@ manifest's fields are in `app_api_v1.md` §2.
 | `moybyte.cancel(id)` | ends a timer or an alarm: 1, or 0 for no such id | all | — | 1 | `moybyte.cancel(moybyte.after(500, lambda: None))` |
 | `moybyte.log(level, text)` | a line of the console's log as this program, `level` 0 to 7 (`moybyte.ERR`, `WARNING`, `INFO`) | all | — | 1 | `moybyte.log(moybyte.INFO, "started")` |
 | `moybyte.clock(local=False)` | the wall clock in Unix seconds; with `local`, the console's local time, `None` until the clock is set | all | — | 1 | `now = moybyte.clock()` |
-| `moybyte.sun(sets=False)` | the minute of today the sun rises, or with `sets` the minute it sets, counted from midnight in the console's time zone. The zone is a wide place, so it can be off by half an hour, and by more at its edges. 0 and 1440 where the sun stays up all day, 720 for both where it stays down, `None` until the clock is set | Python, Lua | — | 33 | `rises = moybyte.sun()` |
+| `moybyte.sun()` | the minutes of today the sun rises and sets, counted from midnight in the console's time zone: `rises, sets = moybyte.sun()` in Python, a table of the two in Lua, two `int32_t` in a compiled program's buffer. The zone is a wide place, so they can be off by half an hour, and by more at its edges. 0 and 1440 where the sun stays up all day, 720 for both where it stays down. `None` until the clock is set, and in a zone the console knows no place for | all | — | 34 | `day = moybyte.sun()` |
 | `moybyte.name()` | the console's name, the one it answers to on the network | all | — | 1 | `who = moybyte.name()` |
 
 What no compiled program has a row for:

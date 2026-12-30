@@ -50,6 +50,8 @@ encoding); `RoleDoor` decodes them, calls the same server and answers what the
 door copies back.
 """
 
+import struct
+
 from app_context import NO_STORE
 import cart_uses as _uses
 from achievements import NotifyRole
@@ -936,6 +938,12 @@ class ConsoleCalls:
         d = got.encode("utf-8") if isinstance(got, str) else got
         return _DOOR_FULL if len(d) > cap else d
 
+    def sun(self, g, cap):
+        day = _moybyte.sun()
+        if day is None:
+            return _DOOR_ABSENT
+        return _DOOR_FULL if cap < 8 else struct.pack("<ii", *day)
+
     def lit(self, g):
         return int(_moybyte.lit())
 
@@ -1106,6 +1114,7 @@ DOOR_ARGS = {
     "moybyte.cover": "si",
     "moybyte.idle": "",
     "moybyte.front": "",
+    "moybyte.sun": "i",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",

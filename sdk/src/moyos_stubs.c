@@ -1559,3 +1559,13 @@ int moy_game_seal(const void *data, size_t n, void *mac, size_t cap)
     return ((moy_os_fn_moy_game_seal *)__moy_os->fn[157])(data, n, mac, cap);
 }
 #endif
+
+#if MOY_OS_ROW(158)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_sun(void *day, size_t day_cap);
+MOY_OS_USED(158);
+int32_t moy_sun(void *day, size_t day_cap)
+{
+    return ((moy_os_fn_moy_sun *)__moy_os->fn[158])(day, day_cap);
+}
+#endif

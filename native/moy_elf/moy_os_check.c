@@ -736,6 +736,12 @@ static int u_check_157(const moy_u_space_t *u, const void *data, size_t n, void 
         && U_BUF(mac, u_n((size_t)cap, 1), MOY_U_W);
 }
 
+// 158 moy_sun
+_Static_assert(U_REGS(void *) + U_REGS(size_t) <= 7, "moy_sun's registers");
+static int u_check_158(const moy_u_space_t *u, void *day, size_t day_cap) {
+    return U_BUF(day, u_n((size_t)day_cap, 1), MOY_U_W);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -844,6 +850,7 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 152: fn = (u_check_fn *)(void *)u_check_152; break;
     case 153: fn = (u_check_fn *)(void *)u_check_153; break;
     case 157: fn = (u_check_fn *)(void *)u_check_157; break;
+    case 158: fn = (u_check_fn *)(void *)u_check_158; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
