@@ -520,6 +520,9 @@ enum {                                          // why a run ended
 #define MOY_PLAY_BUTTON_MASK 0x7Fu
 #define MOY_PLAY_START_BIT 14           // moy_input's `start`: Super, the pause menu
 #define MOY_PLAY_CART_START 12          // start's SPEC.md 7.3 index
+// The buttons a press of which is the console's over a full-screen game: `start`,
+// `stop` (Esc) and `full` (F11).
+#define MOY_PLAY_CONSOLE_BUTTONS (1u << MOY_PLAY_START_BIT | 1u << 10 | 1u << 15)
 uint32_t moy_play_cart_mask(uint32_t bits, int buttons);
 void moy_play_cart_start(int bit);
 // A run handle: its launch's number << 10 | its row << 8 | this.

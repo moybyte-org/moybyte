@@ -21,20 +21,14 @@ static int start_of(const moy_game_in_t *s) {
            : s->select ? START : s->buttons & (int32_t)MASK(RUN) ? -1 : RUN;
 }
 
-// The input in use (Workstation.input_used), by its source's name.
+// The input in use (Workstation.input_used): the glass and a pad have a Select.
 static void used(moy_game_in_t *s, moy_input_t *t) {
     uint32_t h;
-    char name[MOY_INPUT_NAME + 1];
-    if (!moy_input_news(t, &h) || moy_input_source_name(t, h, name, sizeof name) != MOY_INPUT_OK) {
-        return;
+    int kind = moy_input_news(t, &h) ? moy_input_kind(t, h) : MOY_INPUT_KIND_NONE;
+    if (kind != MOY_INPUT_KIND_NONE) {
+        s->select = kind != MOY_INPUT_KIND_KEYS;
+        moy_play_cart_start(start_of(s));
     }
-    if (strcmp(name, "touch") == 0 || strstr(name, "pad") != NULL) {
-        s->select = true;               // touch, tpad, pad, usbpad, blepad
-    } else if (strcmp(name, "kbd") == 0 || strcmp(name, "ble") == 0
-               || strcmp(name, "usbhid") == 0) {
-        s->select = false;
-    }
-    moy_play_cart_start(start_of(s));
 }
 
 // Whether Start pauses this frame.

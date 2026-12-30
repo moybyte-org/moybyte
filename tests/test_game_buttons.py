@@ -265,6 +265,117 @@ def test_a_compiled_carts_names_are_those_numbers():
     assert tuple(n.strip()[4:].lower() for n in names.split(",")) == CART_BUTTONS
 
 
+# -- beside the console, while the kernel's front plays (native/moy_play/moy_play.c) --------
+#
+# The front draws a full-screen game with no console frame between: what is the
+# console's it has to give back.
+
+class Front(Start):
+    """A Lua game that lists l, r, select and start, in the kernel's front on a
+    console played by touch, with a keyboard and a pad linked."""
+
+    def __init__(self, tmp_path):
+        self.ws, self.inp, _gc, _buf, self.mp = tpt._shoulders(tmp_path, "native")
+        super().__init__(self.inp, self.ws.tpad)
+        self.loop = tpt._Loop(self.ws, self.inp, self.mp)
+        self.ws.input_joined("blepad", "pad")
+        glass = self.inp.source("touch")    # the finger that opened the game, told the console
+        for down in (True, False):
+            glass.point(1, 1, down, edge=down)
+            self.inp.begin_frame()
+        assert self.inp.news() == "touch"
+        self.frame(4)
+        assert self.mp.front_live()
+
+    def frame(self, n=1):
+        for _ in range(n):
+            self.hid.frame()
+            self.loop.run(1)
+
+    def tap(self, send, *what):
+        """A key or a pad's buttons down for three frames, then up."""
+        send(*what)
+        self.frame(3)
+        send()
+        self.frame(4)
+
+
+@pytest.fixture
+def front(tmp_path):
+    f = Front(tmp_path)
+    yield f
+    f.loop.done()
+
+
+@pytest.mark.parametrize("usage", [ESC, SUPER])
+def test_in_the_front_esc_and_super_open_the_pause_card_and_close_it(front, usage):
+    front.tap(front.keys, usage)
+    assert front.ws.pause.open
+    front.tap(front.keys, usage)
+    assert not front.ws.pause.open
+
+
+@pytest.mark.parametrize("first", ["select", "start"])
+def test_in_the_front_a_pads_start_with_select_opens_the_pause_card(front, first):
+    front.tap(front.pad, "a")           # the pad is the input in use, whose Start is the game's
+    front.tap(front.pad, "start")
+    assert not front.ws.pause.open
+    front.pad(first)
+    front.frame(2)
+    front.tap(front.pad, "select", "start")
+    assert front.ws.pause.open
+
+
+def test_in_the_front_the_t_decks_mic_opens_the_pause_card(tmp_path):
+    f = Front(tmp_path)
+    try:
+        f.ws.input_joined("kbd", "tdeck")
+        kbd = f.inp.source("kbd")
+        for held in (True, False):
+            kbd.set_button("start", held)
+            f.frame(3)
+        assert f.ws.pause.open
+    finally:
+        f.loop.done()
+
+
+@pytest.mark.parametrize("mods, usage", [(4, 0x05), (1, 0x04), (0, 0x44)])
+def test_in_the_front_a_key_of_the_consoles_that_opens_nothing_gives_the_frame_back(front, mods,
+                                                                                    usage):
+    """Alt or Ctrl with a letter, and F11: the console's frames while it is down,
+    and the front's again after."""
+    front.tap(front.keys, KEY["a"])
+    front.frame(6)
+    before = front.loop.consoles
+    assert front.mp.front_live()
+    front.hid.notify(4, 5, bytes([mods, 0, usage, 0, 0, 0, 0, 0]))
+    front.frame(3)
+    assert front.loop.consoles > before
+    front.keys()
+    front.frame(6)
+    assert front.mp.front_live() and not front.ws.pause.open
+
+
+def test_in_the_front_start_follows_the_input_in_use(front):
+    """Enter is the game's Start from the first key after a touch, and a pad's own
+    from its first press; a second press of one input is the front's alone."""
+    order = front.ws.run
+    assert order.buttons[-1] == "start"
+    front.keys(ENTER)
+    front.frame(1)
+    assert order.buttons[-1] == "run"
+    assert "start" in _names(front.mp.cart_mask(front.t._masks(None)[0], ALL))
+    front.keys()
+    front.frame(6)
+    before = front.loop.consoles
+    assert front.mp.front_live()
+    for _ in range(3):
+        front.tap(front.keys, KEY["a"])
+    assert front.loop.consoles == before, "no console frame for a key of the same input"
+    front.tap(front.pad, "a")
+    assert order.buttons[-1] == "start"
+
+
 # -- the console's key and the touch pad in a start of its own ------------------------------
 
 @pytest.mark.parametrize("source", ["pad", "touch"])
