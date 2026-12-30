@@ -186,6 +186,9 @@ static const char *file_read(void) {
             moy_buf_free(&s_buf);
             s_bad = raw == NULL ? "its launch file: its stream"
                     : moy_game_file_read(raw, n, b->file_crc, &s_file);
+            if (s_bad == NULL && b->again > 0) {
+                moy_game_file_again(raw, &s_file);
+            }
         }
     }
     return s_bad;

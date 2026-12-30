@@ -71,6 +71,10 @@ typedef struct {
 // `buf` (4-byte aligned, `n` bytes) read into *f, which points into it: NULL,
 // or what is wrong with it. `crc` is the checksum the ask carried beside it.
 const char *moy_game_file_read(const void *buf, size_t n, uint32_t crc, moy_game_file_t *f);
+// A start the pause card's Restart asked for: its game reads cfg("restarted")
+// as 1, whose place in `f`'s data the console leaves at 0 (elf_run.py). `buf`
+// is the one `f` was read from.
+void moy_game_file_again(void *buf, const moy_game_file_t *f);
 // The bytes the packed file at `buf` unpacks to, 0 for none it is.
 size_t moy_game_file_size(const void *buf, size_t n);
 uint32_t moy_game_file_crc(const void *buf, size_t n);

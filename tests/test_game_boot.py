@@ -69,6 +69,21 @@ def test_what_python_writes_reads_back_in_c(lib):
     assert got == good()
 
 
+@pytest.mark.parametrize("cfg", [{"opened": "a.cue", "restarted": 0, "room_kib": 3}, {"opened": "a.cue"}])
+def test_a_restart_is_said_in_the_game_s_config(lib, cfg):
+    from runtime.run.lua_ext import cfg_blob
+    parts = good()
+    parts[8] = b"MOYG" + bytes(9) + cfg_blob(cfg) + b"tail"
+    data, crc = game_boot.packed(HEAD, parts, zlib.crc32)
+    buf = (ctypes.c_uint32 * (len(data) // 4 + 1))()
+    ctypes.memmove(buf, data, len(data))
+    f = File()
+    assert lib.moy_game_file_read(buf, len(data), crc, ctypes.byref(f)) is None
+    lib.moy_game_file_again(buf, ctypes.byref(f))
+    after = dict(cfg, restarted=1) if "restarted" in cfg else cfg
+    assert ctypes.string_at(f.part[8], f.len[8]) == b"MOYG" + bytes(9) + cfg_blob(after) + b"tail"
+
+
 def test_a_damaged_file_starts_nothing(lib):
     data, crc = game_boot.packed(HEAD, good(), zlib.crc32)
     assert read(lib, data, crc ^ 1)[0] == "its checksum"
