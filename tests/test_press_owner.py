@@ -48,6 +48,18 @@ def _hold(ws, drv, x, y):
     _painted(ws, drv, 10)
 
 
+def _hold_over(ws, drv, x, y):
+    """`_hold` on what lies over the page: no frame of it reaches a run, which a game's `touch()`
+    would read, though what lay there may be gone while the finger is still down."""
+    drv.touch(x, y)
+    for i in range(6):
+        _painted(ws, drv, 1)
+        gp = ws.input.game_pointer
+        assert not (gp and gp[3]), "frame %d: the finger is the run's" % i
+    drv.touch_up()
+    _painted(ws, drv, 10)
+
+
 def _mid(r):
     return r[0] + r[2] // 2, r[1] + r[3] // 2
 
@@ -78,7 +90,7 @@ def test_a_question_answered(wall, size, windowed, yes):
     c = ws.confirm
     assert c.open
     r = c._host.box("Close" if yes else "Cancel")
-    _hold(ws, drv, *_mid(r))
+    _hold_over(ws, drv, *_mid(r))
     assert not c.open and bool(said) == yes
     _own(ws, drv, *size)
 
@@ -91,7 +103,7 @@ def test_a_windows_cross(wall):
     if win.full():
         ws.wm.toggle_max(win)
         _painted(ws, drv, 10)
-    _hold(ws, drv, *_mid(dict(ws.wm._strip_buttons(win))["close"]))
+    _hold_over(ws, drv, *_mid(dict(ws.wm._strip_buttons(win))["close"]))
     assert "files" not in ws.wm.windows and ws.wm.top_kind() == "desktop"
     _own(ws, drv, 800, 1280)
 
@@ -100,7 +112,7 @@ def test_the_way_back_on_lent_glass(wall):
     ws, drv = wall((800, 1280), True)
     ws.run.player.granted = ("launch",)
     win = _paint(ws, drv)
-    _hold(ws, drv, *_mid(dict(ws.wm._strip_buttons(win))["back"]))
+    _hold_over(ws, drv, *_mid(dict(ws.wm._strip_buttons(win))["back"]))
     assert ws.wm.top_kind() == "desktop"
     _own(ws, drv, 800, 1280)
 
@@ -110,7 +122,7 @@ def test_settings_left_by_its_bar(wall, size):
     ws, drv = wall(size, False)
     ws.open_settings()
     _painted(ws, drv, 10)
-    _hold(ws, drv, 40, 14)
+    _hold_over(ws, drv, 40, 14)
     assert ws.wm.top_kind() == "desktop"
     _own(ws, drv, *size)
 
@@ -133,18 +145,19 @@ def test_the_pause_cards_resume(wall, size, windowed):
     ws.pause.show()
     _painted(ws, drv, 6)
     assert ws.pause.open
-    _hold(ws, drv, *_mid(ws.pause._host.box("Resume")))
+    _hold_over(ws, drv, *_mid(ws.pause._host.box("Resume")))
     assert not ws.pause.open
     _own(ws, drv, *size)
 
 
 @pytest.mark.parametrize("size,windowed", SIZES)
 def test_a_menus_row(wall, size, windowed):
+    """(A menu acts as the finger lifts: nothing of the press is left for the page.)"""
     ws, drv = wall(size, windowed)
     did = []
     ws.menu_ui.open_at([("item", "HELLO", lambda: did.append(1), "app", "Hello")], (size[0] // 2, size[1] // 2))
     _painted(ws, drv, 6)
-    _hold(ws, drv, *_mid(ws.menu_ui.panel_rect()))
+    _hold_over(ws, drv, *_mid(ws.menu_ui.panel_rect()))
     assert did and not ws.sysmenu.open
     _own(ws, drv, *size)
 
@@ -158,6 +171,6 @@ def test_an_app_opened_from_the_launcher(wall, size):
     g = ws.launcher
     g.sel = [c.get("title") for c in g.items].index(title)
     _painted(ws, drv, 20)
-    _hold(ws, drv, *_mid(g.tile_rect(g.sel)))
+    _hold_over(ws, drv, *_mid(g.tile_rect(g.sel)))
     assert ws.wm.top_kind() == "desktop"
     _own(ws, drv, *size)
