@@ -1572,8 +1572,8 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     // run, F11, a chord of Ctrl, Alt or Super -- and an input of another kind
     // taken up, whose Start is another button (Player.follow_buttons): the
     // console's frame -- this same loop frame -- takes the press. With the VM
-    // stopped there is none, and Super alone ends the run.
-    if (pressed & (r->info.vm_down ? 1u << MOY_PLAY_START_BIT : MOY_PLAY_CONSOLE_BUTTONS)) {
+    // stopped there is none: Super and Esc end the run, and nothing else does.
+    if (pressed & (r->info.vm_down ? MOY_PLAY_PAUSE_BUTTONS : MOY_PLAY_CONSOLE_BUTTONS)) {
         return front_back();
     }
     if (!r->info.vm_down

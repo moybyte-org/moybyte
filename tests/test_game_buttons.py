@@ -356,6 +356,23 @@ def test_in_the_front_a_key_of_the_consoles_that_opens_nothing_gives_the_frame_b
     assert front.mp.front_live() and not front.ws.pause.open
 
 
+@pytest.mark.parametrize("usage, ends", [(ESC, True), (SUPER, True), (ENTER, False), (0x44, False)])
+def test_with_the_vm_stopped_esc_and_super_end_the_run_and_nothing_else_does(front, usage, ends):
+    """A compiled game too big to play beside the console (an S3's,
+    native/moy_play/moy_play_stop.c) ends where the front gives its frame back:
+    not for F11, nor for the first key after a touch."""
+    front.mp.set_down(front.ws.run.player._run_handle)
+    for send in ((usage,), ()):
+        front.keys(*send)
+        for _ in range(3):
+            front.hid.frame()
+            front.inp.begin_frame()
+            if front.mp.front_live():
+                front.loop.now += 33
+                front.mp.front_frame(front.loop.now, 33333)
+    assert front.mp.front_live() is not ends
+
+
 def test_in_the_front_start_follows_the_input_in_use(front):
     """Enter is the game's Start from the first key after a touch, and a pad's own
     from its first press; a second press of one input is the front's alone."""
