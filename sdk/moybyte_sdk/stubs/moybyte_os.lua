@@ -168,8 +168,6 @@ function moybyte.front(...) end
 function moybyte.sign_in(...) end
 --- moybyte.signed_in(name: str): the row moybyte.signed_in; needs signin
 function moybyte.signed_in(...) end
---- moybyte.pair_home(): the row moybyte.pair_home; needs house
-function moybyte.pair_home(...) end
 --- moybyte.screen_light(on: int, level: int): the row moybyte.screen_light; needs screen
 function moybyte.screen_light(...) end
 --- moybyte.sun(): the row moybyte.sun
@@ -273,7 +271,9 @@ function moybyte.house.open(speaker, screen, message) end
 function moybyte.house.close(...) end
 function moybyte.house.state(...) end
 function moybyte.house.read(...) end
-function moybyte.house.set(play, volume, muted, lit, light) end
+function moybyte.house.on(...) end
+function moybyte.house.pair(...) end
+function moybyte.house.set(play, volume, muted, on, level) end
 --- moybyte.leds: the device, nil where the board has none; needs leds
 moybyte.leds = {}
 function moybyte.leds.open(...) end

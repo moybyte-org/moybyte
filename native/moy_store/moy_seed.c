@@ -481,9 +481,9 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
     if (f.v != NULL && f.e - f.v == 4 && memcmp(f.v, "true", 4) == 0) {
         moy_sb_str(b, ", \"animates\": true");
     }
-    f = get(c, ce, "front");                // an app that can be the front page
+    f = get(c, ce, "start_page");                // an app that can be the front page
     if (f.v != NULL && f.e - f.v == 4 && memcmp(f.v, "true", 4) == 0) {
-        moy_sb_str(b, ", \"front\": true");
+        moy_sb_str(b, ", \"start_page\": true");
     }
     f = get(c, ce, "read_only");            // a shipped cart the Editor opens read-only
     if (f.v != NULL && f.e - f.v == 4 && memcmp(f.v, "true", 4) == 0) {
@@ -494,9 +494,9 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
         moy_sb_str(b, ", \"pictures\": ");
         sb_canon(b, f.v, f.e);
     }
-    f = get(c, ce, "screen");               // the least screen it is for
+    f = get(c, ce, "min_screen");               // the least screen it is for
     if (f.v != NULL && *f.v != 'n') {
-        moy_sb_str(b, ", \"screen\": ");
+        moy_sb_str(b, ", \"min_screen\": ");
         sb_canon(b, f.v, f.e);
     }
     f = get(c, ce, "saver");                // a small screen's screensaver

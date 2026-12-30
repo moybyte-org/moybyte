@@ -139,7 +139,7 @@ TABLE = (
     ("appearance", "role:theme", ("python", "lua", "wasm"),
      "Change the console's theme", None, ("set_theme", "themes")),
     ("launch", "role:nav", ("python", "lua", "wasm", "elf"),
-     "Open other apps", None, ("open_app",)),
+     "Open other apps and games", None, ("open_app",)),
     ("clipboard", "role:clipboard", ("python", "lua", "wasm", "elf"),
      "Use the clipboard", None, ("clipboard",)),
     ("network", "api:wifi", ("elf",), "Use Wi-Fi and the internet", "wifi", ()),

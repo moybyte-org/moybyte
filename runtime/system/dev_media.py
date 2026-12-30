@@ -36,7 +36,7 @@ docs/api_reference.md has its calls. What it leaves to this file:
                      played and was lost has been asked for again, 0 for a
                      first connection
                      `saying` while an announcement sounds or is fetched,
-                     `say_err` why the last one did not sound (errno)
+                     `announce_err` why the last one did not sound (errno)
   announce(src, volume=None)
                      a file or a URL sounds once over what plays
                      (moy_media.h, AN ANNOUNCEMENT), play()'s permissions
@@ -672,7 +672,7 @@ def now():
         "at": st[_AT_MS] // 1000 if fed else 0, "len": st[_LEN_MS] // 1000 if fed else 0,
         "sram": st[_SRAM], "dec_us": st[_DEC_US],
         "decoded": st[_DEC], "pulled": st[_PLAYED], "starved": st[_STARVED],
-        "saying": bool(st[_SAYING]), "say_err": st[_SAY_ERR],
+        "saying": bool(st[_SAYING]), "announce_err": st[_SAY_ERR],
         "tries": st[_TRIES] if STATES[st[_STATE]] == "opening" else 0,
     }
 

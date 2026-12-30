@@ -23,7 +23,7 @@ static int32_t house_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n)
     static const struct {
         const char *k;
         int16_t most;
-    } WORDS[] = { { "speaker", 1 }, { "screen", 1 }, { "message", 1 }, { "play", 0 }, { "volume", 100 }, { "muted", 1 }, { "lit", 1 }, { "light", 100 } };
+    } WORDS[] = { { "speaker", 1 }, { "screen", 1 }, { "message", 1 }, { "play", 0 }, { "volume", 100 }, { "muted", 1 }, { "on", 1 }, { "level", 100 } };
     enum { KINDS_ = sizeof WORDS / sizeof WORDS[0], THINGS = 3 };
     int64_t v[KINDS_] = { 0, 0, 0, -1, -1, -1, -1, -1 };
     bool offers = false, says = false;

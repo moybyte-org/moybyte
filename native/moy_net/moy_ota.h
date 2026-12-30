@@ -182,8 +182,8 @@ int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
 // which the VM's stop leaves.
 #define MOY_HTTPC_SLOTS 5
 #define MOY_HTTPC_SIGNED 0x01       // the payload is signed: TLS checks no certificate
-#define MOY_HTTPC_WORKER 0x02       // the worker's slot
-#define MOY_HTTPC_MEDIA 0x04        // the media service's two slots; it fetches nothing of the console's own (EACCES)
+#define MOY_HTTPC_WORKER 0x02       // the worker's slot: a program's request, which reaches nothing of the console's own (EACCES)
+#define MOY_HTTPC_MEDIA 0x04        // the media service's two slots, and the same
 #define MOY_HTTPC_ICY 0x08          // ask for ICY metadata (Icy-MetaData: 1)
 #define MOY_HTTPC_ETLS 93           // https this build cannot verify: EPROTONOSUPPORT
 #define MOY_HTTPC_ECERT 129         // a certificate that does not verify: EKEYREJECTED

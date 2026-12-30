@@ -108,7 +108,7 @@ enum {
     X("front") \
     X("sign_in") \
     X("signed_in") \
-    X("pair_home") \
+    X("house.pair") \
     X("screen_light") \
     X("sun") \
     X("clock") \

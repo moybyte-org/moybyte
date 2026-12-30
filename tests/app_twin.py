@@ -581,13 +581,13 @@ class Prefs(_Role):
         rows = self._store(g, False)
         t = None if rows is None else rows.text(k)
         import moybyte
-        return default if t is None else moybyte.unpack(t.encode() if '"\\udc00' in t else t)
+        return default if t is None else moybyte._unpack(t.encode() if '"\\udc00' in t else t)
 
     def set(self, key, value):
         g = self._app._hold(self._g, "prefs", "prefs.set")
         k = self._key(g, key)
         import moybyte
-        text = moybyte.pack(value, True)
+        text = moybyte._pack(value, True)
         text = text if isinstance(text, str) else text.decode()
         rows = self._store(g, True)
         if rows is not None:

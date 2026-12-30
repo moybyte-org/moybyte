@@ -1,5 +1,5 @@
 """The bar hidden over a front page (docs/shell_ux_v1.md section 5): an app whose manifest says
-`"front": true` has the whole glass while it is in front at full screen, on its first page and the
+`"start_page": true` has the whole glass while it is in front at full screen, on its first page and the
 pages beside it. A page over those has the bar, which holds its title and its way back. On a desk
 the full-screen window it opened (`_Win.lent`: Paint from Moy Home) goes the same way: the app that
 lent it the glass is what the person left the bar off for.
@@ -45,7 +45,7 @@ class HiddenBar:
         """Whether `run`'s app may have the whole glass: what its canvas is
         made large enough for."""
         cart = run.project.cart if run.project is not None else None
-        return bool(cart and cart.get("front")) and run.player is not None and run.player.is_app()
+        return bool(cart and cart.get("start_page")) and run.player is not None and run.player.is_app()
 
     def lent(self, win):
         """Whether desk window `win` stands full screen over a front app that lent it the glass."""

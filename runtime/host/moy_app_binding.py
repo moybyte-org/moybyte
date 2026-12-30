@@ -748,7 +748,7 @@ def binding(sanitize=False):
                 if rc == OK:
                     import moybyte
                     text = buf.raw[:n.value]
-                    return moybyte.unpack(text if b'"\\udc00' in text else text.decode())
+                    return moybyte._unpack(text if b'"\\udc00' in text else text.decode())
             if rc == ABSENT:
                 return default
             _raise(rc)
@@ -764,7 +764,7 @@ def binding(sanitize=False):
 
         def set(self, key, value):
             import moybyte
-            kb, jb = _str(key), moybyte.pack(value, True)
+            kb, jb = _str(key), moybyte._pack(value, True)
             jb = jb.encode() if isinstance(jb, str) else jb
             self._flushed(lib.moy_app_prefs_set(self._app._p, self._g, kb, len(kb),
                                                 jb, len(jb)))

@@ -2721,7 +2721,7 @@ ends in a Kids desk row that turns it on. It is every board's.
 
 ### 8.14 The front page (owner, 2026-12-29)
 
-An app can be what a console shows first: `"moybyte": {"front": true}` in its
+An app can be what a console shows first: `"moybyte": {"start_page": true}` in its
 manifest says it is made for that (`docs/app_api_v1.md` §2), and Settings'
 "Start in" (Start page) picks one, or the home. The shell knows no app by
 name, and the group shows where such an app is installed. The owner asked for

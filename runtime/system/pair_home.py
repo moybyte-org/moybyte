@@ -2,7 +2,7 @@
 console's own.
 
 A program that offers the console as a device (`moybyte.house`) asks for the
-page (`moybyte.pair_home`); from there on it is the console's: the kernel makes
+page (`moybyte.house.pair`); from there on it is the console's: the kernel makes
 the key and listens (native/moy_net/moy_house.h's THE PAIRING), a person adds
 the console in Home Assistant and types the key shown here, by hand or copied
 from the QR code. The program sees neither the page nor the key.
@@ -62,7 +62,7 @@ def late(met):
 
 
 def ask(pid):
-    """`moybyte.pair_home` for process `pid`: True where the page comes up."""
+    """`moybyte.house.pair` for process `pid`: True where the page comes up."""
     from front import FRONT
     ws = _D.console
     if _N is None:

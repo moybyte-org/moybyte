@@ -18,8 +18,8 @@ TITLE, FOLDER, APP = "Socket Glass", "socketglass.moy", "t.socketglass"
 MAIN = """
 function _init()
   moybyte.secret_set("ha", "%(http)s", "Authorization: Bearer glass token")
-  S, WHY = moybyte.socket.open("%(url)s/api/websocket", "", 70000, "ha")
-  moybyte.on("socket", function()
+  S, WHY = moybyte.socket.open("%(url)s/api/websocket", "", 70000, "ha", "home-assistant")
+  S:on(function()
     local m = S:read()
     while m do
       if m == "forget" then moybyte.secret_set("ha", "", "") end

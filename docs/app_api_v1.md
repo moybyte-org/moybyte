@@ -204,7 +204,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `permissions` | what the app may reach: §6's names | §6 |
 | `required` | permissions it cannot run without: absent, its launch is refused by name | §6 |
 | `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise. In a picture wallpaper that moves: its code draws sprites over the picture | §3; `docs/theme_and_shell_2026-11.md` §3.9 |
-| `front` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home, and brings it back when nobody touched the console for a while (Settings, "Back after"): the app counts nothing. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
+| `start_page` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home, and brings it back when nobody touched the console for a while (Settings, "Back after"): the app counts nothing. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
@@ -220,8 +220,8 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
-| `screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one is not offered it in Get Carts, its Appearance does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
-| `saver` | a wallpaper's pictures as a screensaver, `{"320x240": "gorge_saver"}`: a console whose screen is exactly that size and too small for the desk picture (`screen`) is offered the cart all the same, and Use makes it the screensaver (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
+| `min_screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one is not offered it in Get Carts, its Appearance does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
+| `saver` | a wallpaper's pictures as a screensaver, `{"320x240": "gorge_saver"}`: a console whose screen is exactly that size and too small for the desk picture (`min_screen`) is offered the cart all the same, and Use makes it the screensaver (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
 | `graduated` | written by the Editor when blocks become code; never by hand | `runtime/editors/blocks.py` |
 | `editor` | `"junior"`: the Editor opens the cart in Editor Junior; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again; a cart that opens read-only opens in the full Editor | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
 | `junior` | Editor Junior's field: the hero (the thing the player steers), the first open's card picture and the cart's challenges, a level each, which pick Moy's hints and earn the stars | `docs/junior_learning_2026-12.md` §8.3 |
@@ -246,13 +246,25 @@ verbs' names, a layer's methods, the verbs that also draw an Image and each
 `game_table`), or the names reserved for a later level (its
 `reserved_table`), or the 2D event world's (its `world_table`: a world
 cart's names, a kind's props, an actor's fields and the events), or the names
-of Python and Lua alone (its `own_table`, read from the reference's rows). `tools/api_level.py` pins a
+of Python and Lua alone (its `own_table`, read from the reference's rows), or
+the words no other table has (its `words_table`: a label's tones, a drawing's
+records, the `cfg()` keys the console answers, a device's messages). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
 A name's level is beside it in [the reference](api_reference.md), whose
 generator gives a new one the console's.
+
+**A new name (owner, 2026-12-30): no new row without a review.** Before it is
+built, whoever wants it writes down what it does, who but the app that asks for
+it would use it, what already does nearly that, what a person is told where it
+needs a permission, and what it is called and answers in Python, Lua and C. The
+owner agrees, and then its line goes into `tools/api_reviewed.txt`, by hand,
+with the date. `tests/test_api_level.py` compares that list with the tables, so
+a call, argument, prop, word, manifest field or permission without a line is
+red, and so is a line whose name is gone. A name only one cart of ours may use
+is no way around it: there are none.
 
 **The rule (owner, 2026-12-25).** There are no users yet, so a name nobody's
 cart uses is renamed or removed outright: no cart in `system_carts/`, in
@@ -268,8 +280,17 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
-with its `secret`, `moybyte.socket`, `open_app` on an installed game, and the manifest's `pause` (29); an app's sign-in (30);
-`cfg("on_card")` and `cfg("restarted")` (31); a drawing's `move` records (32) and its `ease` records (33). A console
+with its `secret`, `moybyte.socket`, `open_app` on an installed game, and the manifest's `pause` (29); an app's sign-in and the manifest's `saver` (30);
+`cfg("on_card")` and `cfg("restarted")`, the manifest's `restart` and a module's `buttons` and `faces` (31);
+a drawing's `move` records (32) and its `ease` records (33). `moybyte.mic.read` answers bytes in Python
+since 25, samples before. Level 34 is what the review of 25 to 33 changed (owner, 2026-12-30): the manifest's
+`start_page` (was `front`) and `min_screen` (was `screen`); `moybyte.screen_light` under its own permission
+`screen` (was `moybyte.screen` under `house`), `moybyte.house.pair` and `on` (were `moybyte.pair_home` and the message
+`"house"`), its `set`'s `on=` and `level=` (were `lit=`, `light=`), a socket's `on` (was the message `"socket"`) and `login=`, its
+`secret=` for any server; `moybyte.picture.hour` and `.depth` (were `moybyte.hour` and `.depth`); `moybyte.sun` with
+both times at once, `moybyte.installed` in rows, `moybyte.idle` whatever plays, `announce_err` (was `say_err`); True or
+False from `lit`, `secret_has`, `sign_in`, `front`, `open_app`, `open_with`, `share` and `pick`; `theme.home` and
+`cards cols=` beside a `look=` gone, and the UI words §3 lists. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -417,7 +438,7 @@ keeps its title. The page says itself how a person leaves it, since the bar's
 own way is not in sight.
 
 **A front page.** An app a console can stand showing, a home panel or a clock,
-says so in its manifest: `"moybyte": {"front": true}` (level 30). At full screen
+says so in its manifest: `"moybyte": {"start_page": true}` (level 34). At full screen
 its first page and the pages beside it then have the whole glass
 (`content_rect()` is the canvas), and the console's bar comes over them with a
 swipe down from the top edge (`docs/shell_ux_v1.md` §5). A page pushed over them
@@ -1467,7 +1488,7 @@ secrets until it closes, the browser console keeps none.
 **The console in the house.** Under the `house` permission a program, a
 service most of all, makes the console a device in the person's Home
 Assistant: a speaker, a screen, a place for a message (`moybyte.house`).
-`open()` says which of them it takes care of, `moybyte.pair_home()` brings up
+`open()` says which of them it takes care of, `moybyte.house.pair()` brings up
 the console's page with the key to type in Home Assistant, once. The pairing is
 your app's: another app finds the console unpaired, and it goes when your app is
 removed. After that the

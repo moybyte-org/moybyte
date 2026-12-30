@@ -57,6 +57,7 @@ typedef struct {
     uint8_t live;                       // its task runs: it alone frees the slot
     uint8_t let;                        // closed, and the radio's hold settled
     uint8_t bye;                        // closed by its app, its goodbye not answered yet
+    uint8_t news;                       // it moved since moy_sock_news asked
     uint8_t signin;                     // OPEN here, and not signed in: OPENING to the app
     uint32_t cap;                       // the app's, from the sign-in on
     int number;
@@ -177,7 +178,10 @@ static void settle(uint32_t owner) {
 }
 
 // Called outside the lock: the event queue has its own.
-static void post(const sock_t *s, uint8_t state) {
+static void post(sock_t *s, uint8_t state) {
+    lock();
+    s->news = 1;
+    unlock();
     if (moy_evq_tell != NULL) {
         moy_evq_tell(s->owner, TAG);
     }
@@ -284,6 +288,11 @@ static void connect_(sock_t *s) {
     if (rc >= 0 && !s->closing) {
         moy_url_parse(s->url, &tls, host, sizeof host, &port, &path);
         rc = moy_conn_open(host, port, tls ? MOY_CONN_TLS : MOY_CONN_PLAIN, &s->conn);
+        if (rc >= 0 && s->conn != NULL && moy_conn_mine(s->conn)) {
+            moy_conn_close(s->conn);    // nothing of the console's own, as an http request
+            s->conn = NULL;
+            rc = -EACCES;
+        }
     }
     if (rc < 0 || s->conn == NULL) {
         end(s, rc == -MOY_HTTPC_ECERT ? MOY_SOCK_WCERT : MOY_SOCK_WNETWORK,
@@ -780,6 +789,17 @@ int moy_sock_send(uint32_t h, const void *p, uint32_t n) {
     }
     unlock();
     return rc;
+}
+
+int moy_sock_news(uint32_t h) {
+    lock();
+    sock_t *s = at(h);
+    int n = s != NULL ? s->news : -MOY_SOCK_EBADF;
+    if (s != NULL) {
+        s->news = 0;
+    }
+    unlock();
+    return n;
 }
 
 int moy_sock_state(uint32_t h, int *why, int *number) {

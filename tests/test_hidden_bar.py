@@ -103,7 +103,7 @@ def opened(request, tmp_path):
         with open(path) as f:
             man = json.load(f)
         if front:
-            man["moybyte"]["front"] = True
+            man["moybyte"]["start_page"] = True
         with open(path, "w") as f:
             json.dump(man, f)
         ws = host_app.build_workstation(carts, sys_size=size, windowed=windowed,

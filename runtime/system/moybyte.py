@@ -227,14 +227,14 @@ def _put(v, ascii):  # noqa: A002
     return _json.dumps(v).encode()
 
 
-def pack(v, ascii=False):  # noqa: A002
+def _pack(v, ascii=False):  # noqa: A002
     """`v` as JSON, a `bytes` in it as its bytes; `ascii`: as a file of text
     holds them (a prefs row, native/moy_app)."""
     return _put(v, ascii) if _has_bytes(v) else _json.dumps(v)
 
 
-def unpack(text):
-    """What `pack` was given, `text` a str, or bytes where strings of bytes are
+def _unpack(text):
+    """What `_pack` was given, `text` a str, or bytes where strings of bytes are
     in it: each is taken out first, for no str holds it, and its number read
     in its place."""
     if isinstance(text, str):
@@ -404,7 +404,7 @@ class Wakes:
         told)."""
         if frm > SHELL:
             self.queue(frm)
-        ok = _E.post(pid, frm, name, pack(list(args))) == _E.OK
+        ok = _E.post(pid, frm, name, _pack(list(args))) == _E.OK
         if ok:
             self.queued = 1
         return ok
@@ -415,7 +415,7 @@ class Wakes:
         took it, or FULL (BACKPRESSURE)."""
         if frm > SHELL:
             self.queue(frm)
-        took = _E.send(frm, app, name, pack(list(args)))[0]
+        took = _E.send(frm, app, name, _pack(list(args)))[0]
         if took > 0:
             self.queued = 1
         return took if took == FULL else max(0, took)
@@ -423,7 +423,7 @@ class Wakes:
     def route(self, name, args):
         """An OS event: message `name` with `args` from the system to every
         process that listens on it, whatever its tier. How many took it."""
-        took = _E.route(name, pack(list(args)))
+        took = _E.route(name, _pack(list(args)))
         if took:
             self.queued = 1
         return took
@@ -1226,8 +1226,8 @@ def signed_in(name):
     return signin.state(pid, name)
 
 
-def pair_home():
-    """Asks the person to add the console to their Home Assistant as the device your program offers
+def _house_pair():
+    """`moybyte.house.pair` (dev_house.py): asks the person to add the console to their Home Assistant as the device your program offers
     (`moybyte.house`), on a page of the console's own: True where it comes up, else False (your program isn't in
     front, or offers nothing), None on a console that can be none. A paired console's page says with whom, and can end it. What became of it is
     `moybyte.house.state()`'s."""

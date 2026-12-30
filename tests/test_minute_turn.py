@@ -227,7 +227,7 @@ def _app(glass, tmp_path, size, front):
     path = os.path.join(carts, "local.keys.moy", "manifest.json")
     with open(path) as f:
         man = json.load(f)
-    man["moybyte"]["front"] = front
+    man["moybyte"]["start_page"] = front
     with open(path, "w") as f:
         json.dump(man, f)
     g = glass(size)

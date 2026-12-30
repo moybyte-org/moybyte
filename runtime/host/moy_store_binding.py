@@ -269,7 +269,7 @@ def _entry(at, e):
          "version": _int_of(e.version, 0),
          "format": _json(e.format, "moybyte-cart-v1"),
          "graduated": bool(e.graduated), "glass": bool(e.glass), "wasi": bool(e.wasi),
-         "pictures": _json(e.pictures, None), "screen": _json(e.screen, None), "saver": _json(e.saver, None),
+         "pictures": _json(e.pictures, None), "min_screen": _json(e.screen, None), "saver": _json(e.saver, None),
          "native": _json(e.native, None),
          "fps": _json(e.fps, 30 if e.spec else 0), "palette": _json(e.palette, None),
          "extensions": _json(e.extensions, []),
@@ -289,7 +289,7 @@ def _entry(at, e):
     if e.animates:
         d["animates"] = True
     if e.front:
-        d["front"] = True
+        d["start_page"] = True
     if e.read_only:
         d["read_only"] = True
     if e.broken is not None:

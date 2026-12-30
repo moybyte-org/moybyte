@@ -64,7 +64,7 @@ if ROOT not in sys.path:
 
 from runtime.moy_store_base import (GONE, VENDOR_FIELDS, VENDOR_KEY, gone_text, is_cart_id,  # noqa: E402
                                     slug, world_text, WORLD_NAMES)
-from runtime import app_perms, scheduler  # noqa: E402
+from runtime import app_perms, cart_modules, scheduler  # noqa: E402
 from runtime.moy_carts import PAUSE  # noqa: E402
 
 from tools import elf_cart  # noqa: E402
@@ -718,6 +718,13 @@ def check_manifest(man, cart, errors, warnings):
             errors.append('"%s" is not a list of names' % k)
     if "animates" in ven and not isinstance(ven["animates"], bool):
         errors.append('"animates" is not true or false')
+    mods = ven.get("modules")
+    for stem, m in (mods.items() if isinstance(mods, dict) else ()):
+        at, m = '"modules.%s' % stem, m if isinstance(m, dict) else {}
+        if "buttons" in m and not (_strs(m["buttons"]) and set(m["buttons"]) <= set(cart_modules.BUTTONS)):
+            errors.append('%s.buttons" is not a list of %s' % (at, ", ".join(cart_modules.BUTTONS)))
+        if "faces" in m and not (isinstance(m["faces"], str) and len(m["faces"]) == 4):
+            errors.append('%s.faces" is not the four signs on A, B, X and Y' % at)
     return perms
 
 

@@ -3,7 +3,7 @@
 
 docs/api_reference.md has its calls. A refusal is an OSError where Lua's calls
 answer nil and why. The driver holds the radio for the socket's process, and
-posts the message "socket" to one that listens (`moybyte.on`)."""
+posts the message "socket" (moybyte.py's wakes) that `Socket.on` listens to."""
 
 import moy_http as _N
 import devices as _D
@@ -27,6 +27,19 @@ def _pair(st):
 class Socket:
     def __init__(self, h):
         self.h = h
+        self._on = None
+
+    def on(self, fn):
+        """fn() whenever something arrived or the state moved, until close()."""
+        if not self.h:
+            raise OSError("closed")
+        self._off()
+        self._on = _moybyte.WAKES.on("socket", lambda *_a: fn() if self.h and _N.sock_news(self.h) > 0 else None)
+
+    def _off(self):
+        if self._on is not None:
+            _moybyte.WAKES.cancel(self._on)
+            self._on = None
 
     def state(self):
         """("opening" | "open" | "closed", why, number), why and the number
@@ -53,6 +66,7 @@ class Socket:
         return True
 
     def close(self):
+        self._off()
         if self.h:
             _N.sock_close(self.h)
             self.h = 0

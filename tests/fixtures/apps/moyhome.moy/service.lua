@@ -59,14 +59,18 @@ end
 local opening, opened = nil, 0          -- the take under way, and the beat it began at
 local idle = false                      -- nothing here calls anybody: the service is the house's alone
 local house, housed, lent, stands = Housing(), false, 0, nil
+local wishes
 -- The console offered to the home or taken back, as the person has it.
 local function offer()
     housed = house ~= nil and prefs.get("housed") == true
     stands = nil
-    if house and lent == 0 then house.open(housed) end
+    if house and lent == 0 then
+        house.open(housed)
+        if housed then house.on(wishes) end
+    end
 end
 -- What the home wants, a thing a call.
-local function wishes()
+function wishes()
     if housed and lent == 0 and house.wish() then moybyte.after(1, wishes) end
 end
 local function at_home()
@@ -76,7 +80,7 @@ local function at_home()
     elseif housed then
         house.tell(true)
         local is = house.is()
-        if is ~= stands and moybyte.send(ME, "house", is) >= 0 then stands = is end
+        if is ~= stands and moybyte.send(ME, "device", is) >= 0 then stands = is end
     end
 end
 local reads = false                     -- a look at the line's next message is due
@@ -113,7 +117,7 @@ local function take()
         moybyte.after(1, function()
             if opening ~= this then return end
             opening = nil
-            src = HomeAssistant({ address = address, secret = "home", all = ids, heard = C.heard, step = more })
+            src = HomeAssistant({ address = address, secret = "home", all = ids, heard = C.heard, step = more, news = more })
             src:watch(ids)
         end)
     end)
@@ -135,7 +139,6 @@ local function beat()
 end
 
 function moy_start()
-    moybyte.on("socket", more)
     local function window(_, known)
         quiet, idle = 0, false          -- (what calls may be another by now)
         if src then let_go() else C.knows(known) end
@@ -151,12 +154,11 @@ function moy_start()
         C.knows(known)
         take()
     end)
-    moybyte.on("house", function(from, what)
-        if from == "system" then return wishes() end
+    moybyte.on("device", function(_, what)
         if what == "lend" then
             if house then house.open(false) end
             lent = LENT
-            moybyte.send(ME, "house", "lent")
+            moybyte.send(ME, "device", "lent")
         elseif what == "how" then
             stands = nil                -- said at the next beat, to a window that has come since
         elseif what == "on" or what == "off" then

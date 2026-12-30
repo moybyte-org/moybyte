@@ -435,11 +435,11 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.key_make(name)` | the public key, 64 hex digits, of an X25519 pair the console keeps for the app under `name`, made the first time; its secret never leaves the console | all | — | 1 | `mine = moybyte.key_make("chat")` |
 | `moybyte.key_public(name)` | that public key, `None` where none was made | all | — | 1 | `moybyte.key_public("chat")` |
 | `moybyte.key_shared(name, peer)` | the pair's shared secret with public key `peer`, in hex | all | — | 1 | `moybyte.key_shared("chat", moybyte.key_make("chat"))` |
-| `moybyte.secret_set(name, address, header)` | keeps a header line, `Authorization: Bearer ...`, for your app under `name`, for one address (`http://192.168.1.5:8123`: scheme, host and port) and for `moybyte.http.request`'s `secret=`, which sends it. No call reads it back (`app_api_v1.md` §5, Secrets). An empty header forgets it; `None` on a console that keeps none | all | — | 29 | `moybyte.secret_set("home", "http://192.168.1.5:8123", "X-Key: 1")` |
+| `moybyte.secret_set(name, address, header)` | keeps a header line, `Authorization: Bearer ...`, for your app under `name`, for one address (`http://192.168.1.5:8123`: scheme, host and port), sent by a request or a socket that names it as `secret=`. Eight on a console, each at most 512 bytes. No call reads it back, but a server that repeats a request's headers in its answer shows it to your app (`app_api_v1.md` §5, Secrets). An empty header forgets it; `None` on a console that keeps none | all | — | 29 | `moybyte.secret_set("home", "http://192.168.1.5:8123", "X-Key: 1")` |
 | `moybyte.secret_has(name)` | whether your app keeps a secret of that name, `None` on a console that keeps none | all | — | 29 | `moybyte.secret_has("home")` |
 | `moybyte.sign_in(name, address)` | asks the person to sign your app in to the Home Assistant at `address`, on their phone and on a page of the console's own (`docs/app_api_v1.md` §5, A sign-in); the sign-in is `name` for the `secret` of a request or a socket. `True` where the page comes up, `False` where your app isn't in front, or its page closed less than 15 seconds ago without a yes, `None` on a console that signs nobody in. A Lua app's alone: a Python one is refused | Python, Lua | `signin` | 30 | `moybyte.sign_in("home", "http://192.168.1.5:8123")` |
 | `moybyte.signed_in(name)` | how that sign-in stands: 0 there is none your app may use, 1 it works, 2 the console is renewing it, 3 Home Assistant ended it (ask again), `None` on a console that signs nobody in. Ask now and then while you use it: that keeps it fresh | Python, Lua | `signin` | 30 | `moybyte.signed_in("home")` |
-| `moybyte.pair_home()` | asks the person to add the console to their Home Assistant, as the device `moybyte.house` offers, on a page of the console's own that shows the key to type there. A paired console's page says so and can disconnect. `True` where it comes up, `False` where your program isn't in front or has not called `moybyte.house.open` | Python, Lua | `house` | 31 | `moybyte.pair_home()` |
+| `moybyte.house.pair()` | asks the person to add the console to their Home Assistant (`moybyte.house` below) | Python, Lua | `house` | 34 | `moybyte.house.pair()` |
 | `moybyte.screen_light(on=None, level=None)` | the screen's light: `on` true lights it, false puts it out until somebody touches the console or an alarm lights it, and that touch does nothing else; `level` 1 to 100 is its brightness, which Settings then shows; one left out stays as it is. The level now, 0 while the screen is out, `None` on a console whose screen has no light to set | Python, Lua | `screen` | 34 | `moybyte.screen_light(True, 80)` |
 | `moybyte.lit()` | whether the screen is on at its full light (while it is on, where the light has no levels): not while it is dimmed, under the screensaver or off, nor on a board with no screen: a picture that moves by itself moves while it says so | all | — | 29 | `moybyte.lit()` |
 | `moybyte.idle()` | the seconds since anybody touched the console, a key or a pad counted, `None` on a console with no screen. It needs no permission, so with `http` an app could tell a server when somebody is there | all | — | 29 | `moybyte.idle()` |
@@ -553,14 +553,14 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 On a socket (Lua's are `s:state()`; C's is a handle, `moy_socket_open(url, first, cap, secret, login)`, read
 with `moy_dev_get(s, "next", ...)` and `moy_dev_read`):
 
-- `state()`: `"opening"`, `"open"` (with a `login`: signed in) or `"closed"`, and closed why and a number: `"network"` (no connection; its errno), `"certificate"`, `"refused"` (the server answered something else; its HTTP status), `"server"` (the server closed it; its close code), `"lost"` (it broke, or stopped answering), `"protocol"` (the server broke the rules; the close code sent), `"memory"`, `"signin"` (the server refused the `secret`). Python answers all three each time
+- `state()`: `"opening"`, `"open"` (with a `login`: signed in) or `"closed"`, and closed why and a number: `"network"` (no connection; its errno, 13 for an address that leads to the console itself), `"certificate"`, `"refused"` (the server answered something else; its HTTP status), `"server"` (the server closed it; its close code), `"lost"` (it broke, or stopped answering), `"protocol"` (the server broke the rules; the close code sent), `"memory"`, `"signin"` (the server refused the `secret`). Python answers all three each time
 - `read()`: the oldest message, whole: a text, or Python's `bytes` and Lua's `s, "binary"` for a binary one; `None` for none. One past `cap` is told and gone: Lua's `nil, "long", n`, Python's `OSError` EMSGSIZE. Read until `None`, after a close too: what came before it is kept
 - `send(text)`: one text message, also while it still opens; refused (Lua `nil` and why, Python `OSError` ENOSPC) while 64 KB wait to go, and once it is closed
-- `close()`: the end; a program's end closes what it left
+- `on(fn)`: `fn()` whenever something arrived on this socket or its state moved, until `close()`. Ask for it as soon as it is open: what came before stays to be read. A compiled program listens to the message `"socket"` (`moy_on("socket", 1)`) and asks each of its sockets, `moy_dev_get(s, "news", ...)`: 1 where something moved since it last asked
+- `close()`: the end; a program's end closes what it left. The console holds four sockets at once, one still saying goodbye counted: a fifth is refused (ENOSPC)
 
 Nothing is dropped: with 64 KB or 64 messages unread the console stops reading and the server
-waits. The message `"socket"` (`moybyte.on("socket", fn)`) comes when something arrived or the
-state moved.
+waits.
 
 A closed socket stays closed, and connecting again is your program's: it knows what to ask the
 server for again. Wait longer after each try that failed, up to a minute, and start over at a second once
@@ -573,7 +573,8 @@ wait = 1000                             -- ms before the next try
 function connect()
   s = moybyte.socket.open("ws://192.168.1.5:8123/api/websocket", "", 65536, "home", "home-assistant")
   signed = false
-  if not s then again() end
+  if not s then return again() end
+  s:on(news)
 end
 
 function again()
@@ -581,8 +582,7 @@ function again()
   wait = math.min(wait * 2, 60000)
 end
 
-moybyte.on("socket", function()
-  if not s then return end
+function news()
   local is, why = s:state()
   if is == "open" and not signed then
     signed, wait = true, 1000
@@ -601,7 +601,7 @@ moybyte.on("socket", function()
     s = nil
     if why ~= "signin" then again() end
   end
-end)
+end
 ```
 
 ### `moybyte.mic`
@@ -696,8 +696,10 @@ console's: no program sees it.
 |---|---|
 | `open(speaker=True, screen=True, message=True)` | offers those of the three that are `True` |
 | `state()`† | `"unpaired"`, `"away"` (paired, not connected), `"here"`, `"old"` (paired with a Home Assistant older than 2026.10, which the console can't call), `"closed"` |
-| `read()`† | the next wish, a dict, `None` for none: `want` is `"play"` (`url`, and `announce` for one over what plays), `"pause"`, `"resume"`, `"stop"`, `"volume"` (`to`), `"mute"` (`on`), `"screen"` (`on`, `level`, one or both) or `"message"` (`title`, `text`). Levels are 0 to 100, and an address is `http://` or `https://`, never the console's own. A title is cut to 63 bytes and a text to 255; a message past 2 KB ends the connection, which comes back. `moybyte.on("house", fn)` tells you there is one |
-| `set(play=None, volume=None, muted=None, lit=None, light=None)` | what is so now: `play` `"idle"`, `"playing"` or `"paused"`; one left out stays as it was |
+| `read()`† | the next wish, a dict, `None` for none (six wait at most, then the oldest is dropped): `want` is `"play"` (`url`, and `announce` for one over what plays), `"pause"`, `"resume"`, `"stop"`, `"volume"` (`to`), `"mute"` (`on`), `"screen"` (`on`, `level`, one or both) or `"message"` (`title`, `text`). Levels are 0 to 100, and an address is `http://` or `https://`, never the console's own. A title is cut to 63 bytes and a text to 255; a message past 2 KB ends the connection, which comes back. |
+| `on(fn)` | calls `fn()` whenever a wish waits or the state moved, until `close()` |
+| `pair()` | asks the person to add the console to their Home Assistant, on a page of the console's own that shows the key to type there; a paired console's says so and can disconnect. `True` where it comes up, `False` where your program isn't in front or has not called `open`. Python and Lua |
+| `set(play=None, volume=None, muted=None, on=None, level=None)` | what is so now: `play` `"idle"`, `"playing"` or `"paused"`, `on` and `level` the screen's; one left out stays as it was |
 | `close()` | says goodbye, and the console is away |
 
 ### `moybyte.media`
@@ -705,7 +707,7 @@ console's: no program sees it.
 | call | does |
 |---|---|
 | `play(src, allow=None, label=None, then=())` | plays a file or a playlist, under `media:url` and `http` a URL, in place of what plays; Python's `label` is your own name for it, `then` the files that follow a file |
-| `announce(src, volume=None)` | a file or a URL sounds once over what plays, a doorbell or a voice: a game's sound goes down under it and comes back, the music goes on where it was, and a pause is kept. What plays goes on until a URL's first sound is here; after 5 seconds without one it is given up, and `now()`'s `say_err` says why (110 no answer, 101 no network, 22 a playlist, 13 an address that leads to the console itself); at the music's level, or your own `volume`, 0 to 100. A console turned down to 0 stays silent. Level 30 |
+| `announce(src, volume=None)` | a file or a URL sounds once over what plays, a doorbell or a voice: a game's sound goes down under it and comes back, the music goes on where it was, and a pause is kept. What plays goes on until a URL's first sound is here; after 5 seconds without one it is given up, and `now()`'s `announce_err` says why (110 no answer, 101 no network, 22 a playlist, 13 an address that leads to the console itself); at the music's level, or your own `volume`, 0 to 100. A console turned down to 0 stays silent. Level 30 |
 | `pause()`, `resume()`, `stop()`, `next()`, `prev()` | `next` and `prev` answer `False` at the list's end |
 | `seek(seconds)`, `volume(v=None)` | a place in the file; the level, 0 to 100 |
 | `now()`†, `last()`† | what plays, a dict (`state`, `paused`, `title`, `artist`, `station`, `at`, `len`, `entry`, `entries`, ...), and how the last run ended |
@@ -937,7 +939,7 @@ console, which `sdk/include/moybyte/game.h` and `cart.h` use for it.
 | `moy_game_write(path, n, data, len)` | `write` | native | — | 1 | `moy_game_write("save", 4, buf, len);` |
 | `moy_game_erase(path, n)` | `erase` | native | — | 1 | `moy_game_erase("save", 4);` |
 | `moy_game_list(prefix, n, index, dst, cap)` | `list_files`, a path at a time | native | — | 1 | `moy_game_list("", 0, i, buf, sizeof buf);` |
-| `moy_game_seal(data, n, mac, cap)` | the console's seal over `n` bytes, 32 bytes into `mac`: HMAC-SHA256 under a key it keeps with the cart's written files and never shows. A file kept with its seal is known again as this cart's own; a backup and a moved card carry the key along. -1 with `EINVAL` where `cap` is under 32, `EIO` where the key cannot be kept or read | native | — | 31 | `uint8_t mac[32]; moy_game_seal(buf, n, mac, sizeof mac);` |
+| `moy_game_seal(data, n, mac, cap)` | the console's seal over `n` bytes, 32 bytes into `mac`: HMAC-SHA256 under a key it keeps with the cart's written files and never shows. A file kept with its seal is known again as this cart's own; a backup and a moved card carry the key along. -1 with `EINVAL` where `cap` is under 32, `EIO` where the key cannot be kept or read | native | — | 32 | `uint8_t mac[32]; moy_game_seal(buf, n, mac, sizeof mac);` |
 
 Its C library, POSIX's own names:
 

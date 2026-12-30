@@ -713,7 +713,7 @@ page a console serves, that console's screen decides too, where it has one. The 
 (`system_carts/moybyte.harbour_town.moy`).
 
 **A wallpaper as a small screen's screensaver:** `"moybyte": {"saver": {"320x240": "gorge_saver"}}`
-beside `screen` names an image of the cart's `images/` for the screen of exactly that size. A console
+beside `min_screen` names an image of the cart's `images/` for the screen of exactly that size. A console
 with that screen lists the cart though it is too small for its desk picture; Use there makes it the
 screensaver, and Settings' Power names it. It is a moving picture as the desk's
 (`runtime/system/living.py`): it takes the cart's `living.json` and settings, and none of the cart's

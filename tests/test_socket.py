@@ -288,6 +288,17 @@ def test_a_silent_server_is_asked_and_then_given_up(serve, one):
     assert s.state() == ("closed", "lost", 0) and seen[:2] == [(PING, b"")] * 2
 
 
+def test_a_socket_never_reaches_the_console_itself(serve, one):
+    srv = serve(lambda c: None)
+    mine = ctypes.c_uint8.in_dll(nb._lib(), "moy_conn_host_mine")
+    mine.value = 1
+    try:
+        assert _closed(one(moybyte.socket.open, srv.url))[1:] == ("network", 13)
+    finally:
+        mine.value = 0
+    assert srv.heads == []
+
+
 @pytest.mark.parametrize("answer, why", [
     (b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", ("refused", 404)),
     (b"HTTP/1.1 302 Found\r\nLocation: ws://127.0.0.1:1/\r\n\r\n", ("refused", 302)),
@@ -503,7 +514,7 @@ local function say(...) SAID[#SAID + 1] = table.concat({...}, ",") end
 function _init()
   moybyte.secret_set("ha", "http://127.0.0.1:%(port)d", "Authorization: Bearer abc")
   S, WHY = moybyte.socket.open("%(url)s", "abc!", 1000)
-  moybyte.on("socket", function()
+  S:on(function()
     local m, how, n = S:read()
     while m or how == "long" do
       say(m or "-", how or "", n or "")

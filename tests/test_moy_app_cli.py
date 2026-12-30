@@ -222,6 +222,9 @@ def test_a_native_module_s_rows_are_its_uses(tmp_path):
     (lambda m: m["moybyte"].update(type="widget"), '"type" "widget" is none of'),
     (lambda m: m["moybyte"].update(entries={"service": "../x.py"}), '"entries" does not read'),
     (lambda m: m["moybyte"].update(native=["host"]), "main.host.elf is missing"),
+    (lambda m: m["moybyte"].update(modules={"nes": {"buttons": "select"}}), '"modules.nes.buttons" is not a list'),
+    (lambda m: m["moybyte"].update(modules={"nes": {"buttons": ["selct"]}}), '"modules.nes.buttons" is not a list'),
+    (lambda m: m["moybyte"].update(modules={"nes": {"faces": "AB"}}), '"modules.nes.faces" is not the four'),
 ])
 def test_a_manifest_the_readers_would_misread_is_an_error(tmp_path, edit, want):
     cart = _new(tmp_path, "m")

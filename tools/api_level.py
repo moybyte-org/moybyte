@@ -17,6 +17,8 @@ official cart is published at.
     tools/api_level.py           re-pin the fingerprint (after bumping API_LEVEL
                                  once the API is frozen)
     tools/api_level.py --check   exit 1 when the pin does not match the tables
+    tools/api_level.py --unreviewed   the names tools/api_reviewed.txt has no line
+                                 for, and its lines whose name is gone
 """
 
 import hashlib
@@ -197,6 +199,39 @@ def world_table(text=None):
 
 # The public tables, by name, in the fingerprint's order. A new app-facing
 # table joins here.
+MSHP = os.path.join(ROOT, "native", "moy_gfx", "moy_backdrop.h")
+WALK = os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_walk.c")
+TOLD = ((os.path.join(ROOT, "runtime", "run", "elf_run.py"), r'told\["(\w+)"\] =|for k in \("(\w+)", "(\w+)"\)'),
+        (os.path.join(ROOT, "runtime", "run", "player.py"), r'config\["(\w+)"\] ='))
+_MESSAGE = re.compile(r'moy_evq_tell\([^;]*?, (?:"(\w+)"|(\w+))\);')
+
+
+def words_table():
+    """The words an app writes or reads that no other table holds, read from the
+    code that knows them: a label's tones, the records of a drawing by their
+    numbers, the cfg() keys the console itself answers, and the messages a
+    device sends."""
+    def got(path, pattern, flags=0):
+        found = re.findall(pattern, _read(path), flags)
+        assert found, "%s: %s moved; find it again" % (path, pattern)
+        return found
+    tones = got(WALK, r'TONES\[\] = \{(.*?)\};')[0] + '"%s"' % got(WALK, r'memcmp\(e->scratch.p \+ at, "(pale)"')[0]
+    kinds = re.findall(r"MG_BD_(\w+)", got(MSHP, r"enum \{(\s*MG_BD_FILL.*?)\};", re.S)[0])
+    cfg = [k for path, pattern in TOLD for m in got(path, pattern) for k in ((m,) if isinstance(m, str) else m) if k]
+    messages = set()
+    for folder, _dirs, files in os.walk(os.path.join(ROOT, "native")):
+        for n in files:
+            text = _read(os.path.join(folder, n)) if n.endswith(".c") and not n.startswith("fuzz") else ""
+            for word, macro in _MESSAGE.findall(text):
+                if macro:
+                    own = os.path.join(folder, n[:-2] + ".h")
+                    text += _read(own) if os.path.isfile(own) else ""
+                    word = re.search(r'#define %s "(\w+)"' % macro, text).group(1)
+                messages.add(word)
+    return {"tones": re.findall(r'"(\w+)"', tones), "drawing": kinds[:-1], "cfg": sorted(set(cfg)),
+            "messages": sorted(messages)}
+
+
 TABLES = (
     ("os_calls", os_calls_table),
     ("manifest", manifest_table),
@@ -206,11 +241,58 @@ TABLES = (
     ("reserved", reserved_table),
     ("world", world_table),
     ("own", own_table),
+    ("words", words_table),
 )
 
 
 def tables():
     return [[name, make()] for name, make in TABLES]
+
+
+# -- the names a person has reviewed
+
+REVIEWED = os.path.join(ROOT, "tools", "api_reviewed.txt")
+
+
+def names(tabs=None):
+    """Every name of the public tables with what it takes, a line each: what
+    REVIEWED lists. A type or a level may move without a line moving; a new
+    name, argument, prop, word, field or permission can't."""
+    t = dict(tables() if tabs is None else tabs)
+    out = set()
+    calls = t["os_calls"]
+    for r in calls["rows"]:
+        out.add("call %s(%s)" % (r["name"], ", ".join(p.split(":")[0] for p in r.get("in") or ())))
+    for d in calls["devices"]:
+        for c in d["calls"]:
+            out.add("device %s.%s(%s)" % (d["name"], c["name"], ", ".join(c.get("in") or ())))
+    out |= {"permission " + p["perm"] for p in calls["permissions"]}
+    out |= {"error " + e["code"] for e in calls["errors"]}
+    out |= {"manifest " + f for f in t["manifest"]}
+    ui = t["uitree"]
+    for kind, d in ui["kinds"].items():
+        out.add("ui " + kind)
+        for prop, p in d.get("props", {}).items():
+            words = p["type"].partition("word:")[2]
+            out.add("ui %s.%s%s" % (kind, prop, " " + words if words else ""))
+    for part in ("common_props", "child_props", "action_props", "hook_props", "verbs", "queries", "takes",
+                 "roles", "offs", "app_fields", "system_values"):
+        out |= {"ui %s %s" % (part, n) for n in ui[part]}
+    game = t["game"]
+    out |= {"game " + v for v in game["verbs"]} | {"game layer." + v for v in game["layer_verbs"]}
+    out |= {"game %s %s" % (ext, row[0]) for ext, rows in game["extensions"].items() for row in rows}
+    for part in ("props", "fields", "events", "verbs", "table", "settings"):
+        out |= {"world %s %s" % (part, n) for n in t["world"][part]}
+    out |= {"own " + row[0] for row in t["own"]}
+    out |= {"word %s %s" % (part, w) for part, words in t["words"].items() for w in words}
+    return out
+
+
+def unreviewed(text=None):
+    """(the names no line of REVIEWED has, its lines that name nothing)."""
+    said = {ln for ln in (_read(REVIEWED) if text is None else text).splitlines() if ln and ln[0] != "#"}
+    now = names()
+    return sorted(now - said), sorted(said - now)
 
 
 def fingerprint(tabs=None):
@@ -307,7 +389,7 @@ _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|w
 _LEVEL_34 = re.compile(r"\bmoybyte\s*\.\s*(screen_light)\b"
                        r"|\b(look\s*=\s*[\"'](?:open|chip)|face\s*=\s*[\"']display|(?:caps|still)\s*=\s*[Tt]rue)\b")
 # Level 31, the console as a device in the house.
-_LEVEL_31 = re.compile(r"\bmoybyte\s*\.\s*(house|pair_home)\b")
+_LEVEL_31 = re.compile(r"\bmoybyte\s*\.\s*(house)\b")
 # Level 30, an app signed in by its person and a sound over what plays.
 _LEVEL_30 = re.compile(r"\bmoybyte\s*\.\s*(sign_in|signed_in|media\s*\.\s*announce)\b"
                        r"|\btone\s*=\s*[\"'][^\"'\n]*\b(pale)\b")        # a label's white
@@ -451,7 +533,7 @@ def cart_level(folder, man):
     """The console API level the cart in `folder`, whose manifest is `man`,
     needs: the higher of the level its manifest names (`"moybyte": {"api":
     N}`) and the one its files show (source_level; 21 for a cart of the event
-    world, 22 for a game with UI tree pages). An official cart is published at
+    world, 22 for a game with UI tree pages, 34 for a cart with a `min_screen`). An official cart is published at
     this level (tools/web_pack.py's seed_entry)."""
     from runtime.moy_store_base import API_LOWEST, api_of
     named = api_of(man)
@@ -460,6 +542,8 @@ def cart_level(folder, man):
         named = max(named, 21)
     if "moybyte.uitree" in (man.get("extensions") or ()) and (man.get("moybyte") or {}).get("type") != "app":
         named = max(named, 22)
+    if (man.get("moybyte") or {}).get("min_screen"):
+        named = max(named, 34)          # an older console would offer it to a smaller screen
     return max(named, source_level(folder)[0])
 
 
@@ -467,6 +551,10 @@ def main(argv):
     if "--help" in argv or "-h" in argv:
         print(__doc__)
         return 0
+    if "--unreviewed" in argv:
+        new, gone = unreviewed()
+        print("\n".join(["new:  " + n for n in new] + ["gone: " + n for n in gone]) or "every name is reviewed")
+        return 1 if new or gone else 0
     text = _read(LEVEL_FILE)
     fp = fingerprint()
     if "--check" in argv:

@@ -171,7 +171,7 @@ function HomeAssistant(o)
                           wait = 0 }, Src)
     self.all, self.held = o.all or {}, o.held
     if moybyte.socket then
-        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, heard = function(e)
+        self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, news = o.news, heard = function(e)
             local it = item_of(e)
             if it and it.kind ~= "sky" then return self.heard(it) end
             if it and self.told ~= it.id .. tostring(it.look) .. tostring(it.value) then    -- the weather comes with

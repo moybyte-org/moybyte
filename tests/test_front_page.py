@@ -24,7 +24,7 @@ def _app(root, cid, src, front=True, **ven):
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": cid.split(".")[-1].title(), "id": cid,
         "runtime": "python", "main": "main.py",
-        "moybyte": dict({"type": "app"}, **dict(ven, **({"front": True} if front else {})))}))
+        "moybyte": dict({"type": "app"}, **dict(ven, **({"start_page": True} if front else {})))}))
     (d / "main.py").write_text(src)
 
 

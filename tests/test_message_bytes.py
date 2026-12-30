@@ -108,7 +108,7 @@ def test_a_python_window_gets_text_as_str_and_bytes_as_bytes(tmp_path, svc):
 
 def test_a_message_with_no_bytes_is_the_json_it_was():
     args = (1, "Küche", [None, True, {"a": 1.5}])
-    assert moybyte.pack(args) == json.dumps(args)
+    assert moybyte._pack(args) == json.dumps(args)
 
 
 def test_the_same_on_the_boards_python(tmp_path):
@@ -128,16 +128,16 @@ def test_the_same_on_the_boards_python(tmp_path):
         raw = [full, b"\\x80", b"\\xed\\xb0\\x80x", b"plain", b"", full * 40]
         for v in texts + raw:
             for args in ((v,), (1, [v, 2]), ({"k": v},)):
-                assert E.send(a, "app", "m", moybyte.pack(list(args)))[0] == 1
+                assert E.send(a, "app", "m", moybyte._pack(list(args)))[0] == 1
                 E.step(b) if hasattr(E, "step") else None
                 ev = E.take(b)
-                got = moybyte.unpack(ev[3])
+                got = moybyte._unpack(ev[3])
                 assert repr(got) == repr(list(args)), (repr(got)[:80], repr(args)[:80])
         for v in texts + raw:
             for one in (v, [v, 2], {"k": v}):
-                kept = moybyte.pack(one, True)
+                kept = moybyte._pack(one, True)
                 kept = kept if isinstance(kept, bytes) else kept.encode()
-                assert max(kept) < 128 and repr(moybyte.unpack(kept)) == repr(one), repr(one)[:80]
+                assert max(kept) < 128 and repr(moybyte._unpack(kept)) == repr(one), repr(one)[:80]
         assert E.take(b) is None
         print("ok")
     """) % (runtime_tree(),)
