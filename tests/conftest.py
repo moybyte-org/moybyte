@@ -245,11 +245,13 @@ def _steady_console():
 
 
 @pytest.fixture
-def running_clock(_steady_console, monkeypatch):
+def running_clock(_steady_console):
     """The wall clock runs in this test, for one that holds it against the
     machine's own."""
     from runtime import wallclock
-    monkeypatch.setattr(wallclock, "_now", lambda: int(time.time()))
+    with pytest.MonkeyPatch.context() as mp:        # its own: `monkeypatch` may be undone after
+        mp.setattr(wallclock, "_now", lambda: int(time.time()))     # _steady_console, and leave its still clock to later tests
+        yield
 
 
 @pytest.fixture(autouse=True)
