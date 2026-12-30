@@ -63,6 +63,7 @@ class Front:
         self.keeps = None           # fn() -> True where the run in front can be put aside
         self.due = None             # what processes asked, run at the frame's start
         self.ask = None             # fn(): the console's frame runs next, or None
+        self.asked = {}             # pid: the run that was in front when it asked to come
 
     def bind(self, on_screen, bring, frames=False, ask=None, keeps=None):
         """The console's hooks; `frames`: its frame runs `run_due()`; `ask`
@@ -109,6 +110,16 @@ class Front:
         """Whether process `pid`'s run may come over what is in front and
         nothing of that be lost."""
         return self.bring is not None and (self.keeps is None or self.keeps())
+
+    def ask_to_come(self, pid):
+        """The person asked whether process `pid`, which may not, comes to the
+        front: once while the same run is there, however often it tries, and
+        never over a notification that is up, which may be its warning."""
+        over = self.on_screen() if self.on_screen is not None else None
+        if self.asked.get(pid, self) == over or _notes().up() is not None:
+            return
+        self.asked[pid] = over
+        _notes().request(pid, "Wants to come to the front", lambda: self.come(pid))
 
     def come(self, pid):
         """Process `pid`'s run comes to the front: True where it is there."""
