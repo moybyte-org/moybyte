@@ -240,7 +240,9 @@ def _steady_console():
             mp.setattr(player, "TickScheduler", FreeTicks)
         wc = sys.modules.get("runtime.wallclock")
         if wc is not None:
-            mp.setattr(wc, "_now", lambda now=wc._now(): now)
+            # (the machine's time, not `_now`'s: a test that set that through
+            # `monkeypatch` may have left its own there)
+            mp.setattr(wc, "_now", lambda now=int(time.time()): now)
         yield
 
 
