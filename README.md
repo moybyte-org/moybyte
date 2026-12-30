@@ -41,6 +41,8 @@ the editors built in. For kids and parents there's [moybyte.com](https://moybyte
 
 ## What's in it
 
+Tap a tile to read about it.
+
 <table>
 <tr>
 <td width="33%" valign="top"><details><summary><img src="docs/media/features/windows.gif" width="192" height="144" alt="Three windows taking turns in front"><br><b>Windows</b></summary>Small screens show one thing at a time. Big ones have a desk, with your games, the editor and the apps in windows.</details></td>
