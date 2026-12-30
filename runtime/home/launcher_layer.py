@@ -318,7 +318,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             g.mint_faces()
         try:
             self._frame_cache(cv)
-            self._band_layer(cv)
+            if ws.wallpaper.restore_key(True) is None:
+                self._band_layer(cv)     # (as `_capture_band_backdrop`: one that restores needs no copy)
         except Exception:  # noqa: BLE001
             self._lib_cache = None
             self._band_bg = None
