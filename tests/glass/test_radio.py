@@ -10,7 +10,7 @@ import pytest
 import glass
 from glass import needs, check
 from on_glass import (cart_up, WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, pkg_update,
-                      radio_rest_end, rest_holders, station_up, wasm_run)
+                      radio_rest_end, rest_holders, snd_plays, station_up, wasm_run)
 from glass.test_sram import DMA_FREE, grown
 
 
@@ -280,6 +280,48 @@ def wasm_low_water_with_radios_up(board, paths):
 @needs("console", "http")
 def test_pkg_installs_a_cart_from_the_carts_repo(board):
     pkg_installs_a_cart_from_the_carts_repo(board)
+
+
+@needs("console", "net", "ble")
+def test_bluetooth_starts_with_wifi_on_and_a_sound_played(board):
+    """Wi-Fi is up, a sound has played and is over (a console's speaker, once
+    started, keeps its memory), and Bluetooth is turned on: it starts
+    (native/moy_play/moy_play.h, THE SRAM BUDGET). The board leaves with both
+    radios as it found them."""
+    ble = _ble(board)
+    was = board.pyval("bool(getattr(%s, 'available', False))" % ble, strict=True)
+    if not was and not board.pyval("%s.settings_status()[0]" % ble, strict=True):
+        pytest.skip("Bluetooth is turned off in this board's Settings")
+    if was:
+        board.pyval("%s.stop()" % ble, timeout=30)
+    try:
+        board.pyexec("ws.spine.wifi_hold('dev')", timeout=30, strict=True)
+        board.drain(5.0)
+        assert station_up(board) is True, "Wi-Fi did not start"
+        if glass.has("speaker"):
+            aud = "__import__('moy_audio')."
+            board.pyval(aud + "start()", timeout=20, strict=True)
+            s = board.pyval(aud + "snd_open(512)", strict=True)
+            assert s > 0, "no stream"
+            try:
+                snd_plays(board, s)
+            finally:
+                board.pyval(aud + "snd_close(%d)" % s, timeout=20)
+            board.drain(1.0)
+        free = board.pyval(DMA_FREE, strict=True)
+        up = board.pyval("%s.start()" % ble, timeout=30)
+        board.drain(3.0)
+        print("BLE beside Wi-Fi: %d bytes free before it, %d with it"
+              % (free, board.pyval(DMA_FREE, strict=True)))
+        assert up is True and board.pyval("bool(%s.available)" % ble, strict=True), (
+            "Bluetooth did not start with %d bytes free" % free)
+    finally:
+        if not was:
+            board.pyval("%s.stop()" % ble, timeout=30)
+        board.pyexec("ws.spine.wifi_release('dev')", timeout=30)
+        if was:
+            board.drain(3.0)
+            board.pyval("%s.start()" % ble, timeout=30)
 
 
 @needs("console", "http")
