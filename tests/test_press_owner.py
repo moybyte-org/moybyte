@@ -125,3 +125,39 @@ def test_a_notices_tap(wall, size, windowed):
     if ws.notices.notice_rect is not None:        # (a notice takes no tap: the page under it does)
         return
     _own(ws, drv, *size)
+
+
+@pytest.mark.parametrize("size,windowed", SIZES)
+def test_the_pause_cards_resume(wall, size, windowed):
+    ws, drv = wall(size, windowed)
+    ws.pause.show()
+    _painted(ws, drv, 6)
+    assert ws.pause.open
+    _hold(ws, drv, *_mid(ws.pause._host.box("Resume")))
+    assert not ws.pause.open
+    _own(ws, drv, *size)
+
+
+@pytest.mark.parametrize("size,windowed", SIZES)
+def test_a_menus_row(wall, size, windowed):
+    ws, drv = wall(size, windowed)
+    did = []
+    ws.menu_ui.open_at([("item", "HELLO", lambda: did.append(1), "app", "Hello")], (size[0] // 2, size[1] // 2))
+    _painted(ws, drv, 6)
+    _hold(ws, drv, *_mid(ws.menu_ui.panel_rect()))
+    assert did and not ws.sysmenu.open
+    _own(ws, drv, *size)
+
+
+@pytest.mark.parametrize("size", [(480, 320), (320, 240)])
+def test_an_app_opened_from_the_launcher(wall, size):
+    ws, drv = wall(size, False)
+    title = ws.cart["title"]
+    ws.home.go_home()
+    _painted(ws, drv, 20)
+    g = ws.launcher
+    g.sel = [c.get("title") for c in g.items].index(title)
+    _painted(ws, drv, 20)
+    _hold(ws, drv, *_mid(g.tile_rect(g.sel)))
+    assert ws.wm.top_kind() == "desktop"
+    _own(ws, drv, *size)
