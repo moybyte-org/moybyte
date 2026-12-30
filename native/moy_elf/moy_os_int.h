@@ -87,6 +87,12 @@ int moy_net_link(uint32_t *ip);
 #define SK(f) f
 #endif
 
+// The console's random source and its HMAC, where the image links moy_net.
+#include "moy_crypto.h"
+#include "moy_seal.h"
+#pragma weak moy_crypto_hmac_sha256
+#pragma weak moy_seal_random
+
 // The lease table's sweep, where the image has it.
 #include "moy_lease.h"
 #pragma weak moy_lease_sweep
@@ -179,6 +185,7 @@ typedef struct map {
 #define PMEM_NONE 0
 #define PMEM_MOVED 1
 #define PMEM_READ 2
+#define MOY_OS_GAME_DIR 192u
 struct moycore_files;
 typedef struct {
     int32_t sound[MOY_OS_SOUND_MAX * MOY_OS_SOUND_ROW];
@@ -190,6 +197,9 @@ typedef struct {
     struct moycore_files *files;
     bool over;                  // its run is over (late): a hop still to come asks nothing of `files`
     bool refused;               // its last write: the storage took none of it
+    char dir[MOY_OS_GAME_DIR];  // the cart's folder, "" for none; and its seal's key, once `sealed`
+    uint8_t seal[32];
+    bool sealed;
 } game_ch_t;
 
 // native/moycore/moycore_files.h's, where the image links moycore.
@@ -209,6 +219,8 @@ int32_t moycore_files_write_end(struct moycore_files *s, const char *path, size_
 int32_t moycore_files_erase(struct moycore_files *s, const char *path, size_t n);
 int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n,
                            uint32_t index, uint8_t *dst, uint32_t cap);
+int moycore_files_there(struct moycore_files *s, const char *path, size_t n);
+#pragma weak moycore_files_there
 #pragma weak moycore_files_open
 #pragma weak moycore_files_close
 #pragma weak moycore_files_read

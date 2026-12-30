@@ -1255,7 +1255,7 @@ ELSEWHERE = {
     "moy_screen": "test_elf_player", "moy_present": "test_elf_player",
     "moy_present_lut": "test_screen_slot", "moy_present_size": "test_sized_frame",
     "moy_rows_convert": "test_elf_commands",
-    "moy_present_hold": "test_held_frame",
+    "moy_present_hold": "test_held_frame", "moy_game_seal": "test_elf_commands",
     "moy_game_data": "test_compiled_cart", "moy_game_sound": "test_compiled_cart",
     "moy_game_sfx": "test_compiled_cart", "moy_game_snd": "test_compiled_cart",
     "moy_game_pmem": "test_compiled_cart", "moy_game_read": "test_compiled_cart",

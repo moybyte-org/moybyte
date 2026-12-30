@@ -232,5 +232,6 @@ int32_t moy_os_moy_cover(const char *id, void *png, size_t png_cap);
 int32_t moy_os_moy_idle(void);
 int32_t moy_os_moy_front(void);
 void *moy_os_moy_code_entry(const void *code);
+int moy_os_moy_game_seal(const void *data, size_t n, void *mac, size_t cap);
 
 #endif // MOY_OS_ROWS_H

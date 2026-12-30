@@ -1549,3 +1549,13 @@ void *moy_code_entry(const void *code)
     return ((moy_os_fn_moy_code_entry *)__moy_os->fn[156])(code);
 }
 #endif
+
+#if MOY_OS_ROW(157)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_game_seal(const void *data, size_t n, void *mac, size_t cap);
+MOY_OS_USED(157);
+int moy_game_seal(const void *data, size_t n, void *mac, size_t cap)
+{
+    return ((moy_os_fn_moy_game_seal *)__moy_os->fn[157])(data, n, mac, cap);
+}
+#endif
