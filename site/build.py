@@ -1207,16 +1207,18 @@ nav .scheme:hover,.exp:hover{border-color:var(--accent);color:var(--accent)}
 nav .scheme:focus-visible,.exp:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 nav .brand,nav a.l{white-space:nowrap}
 nav a.l[aria-current]{color:var(--accent)}
-/* Narrow: the section anchors are one scroll away anyway, and GitHub is the
-   footer's Source, so a phone's bar is the brand, My consoles (a page of its
-   own, where a phone's visitor goes) and the scheme switch. On My consoles
-   itself its link is the page it is on, so it goes too. Narrower still, the
-   brand is smaller, and on the narrowest phones the switch is its icon alone. */
+/* Where the whole bar doesn't fit, the section anchors go, one scroll away
+   anyway, and the pages of their own stay: My consoles and What's new, which a
+   phone finds on the home page. A page's own link goes too. Narrower still, the brand is smaller, and on the
+   narrowest phones the switch is its icon alone. */
+@media (max-width:1000px){
+  nav a.l:not([href="/console/"]):not([href$="whats-new/"]){display:none}
+}
 @media (max-width:640px){
   nav .wrap{gap:12px}
   nav .brand{font-size:16px}
-  nav a.l:not([href="/console/"]){display:none}
 }
+@media (max-width:500px){nav a.l[href$="whats-new/"]{display:none}}
 @media (max-width:380px){.wrap{padding:0 16px} nav .wrap{gap:10px} nav .brand{font-size:14px}}
 @media (max-width:350px){nav .scheme span{display:none}}
 .eyebrow{font:12px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;
@@ -1330,9 +1332,10 @@ def site_css(font_url=None):
                        "night": moy_roles("dark", NIGHT_ROLES), "font": font_face(font_url)}
 
 
+WHATS_NEW = "whats-new"            # the page of every release's notes, beside the home page
 # The top bar's links: an anchor of the home page, or a page of its own.
 NAV = (("#console", "Try it"), ("#flash", "Flash a board"), ("/console/", "My consoles"),
-       ("#in", "What's in it"), ("#runs", "Runs on"), ("#build", "Build"))
+       (WHATS_NEW + "/", "What's new"), ("#in", "What's in it"), ("#runs", "Runs on"), ("#build", "Build"))
 
 
 def site_nav(pal, home="", here=None):
@@ -1340,7 +1343,7 @@ def site_nav(pal, home="", here=None):
     from this one ("" on it), `here` the NAV link that is this page."""
     links = "\n".join(
         '  <a class="l" href="./" aria-current="page">%s</a>' % label if href == here else
-        '  <a class="l" href="%s">%s</a>' % (home + href if href[0] == "#" else href, label)
+        '  <a class="l" href="%s">%s</a>' % (href if href[0] == "/" else home + href, label)
         for href, label in NAV)
     return ('<nav><div class="wrap">\n'
             '  <a class="brand px" href="%s#top"><img class="moy" src="%s" alt="">moy<em>byte</em></a>\n'
@@ -1371,7 +1374,6 @@ SITE_FOOTER = """  <footer>
 # states no release of its own (make release names master's alone), so its
 # section shows the newest notes the tree holds: those of the release it leads
 # to.
-WHATS_NEW = "whats-new"
 TOP_SHOTS = 9          # the most bullets of a release with a picture or a video, a card each
 # What the notes page may load: itself, and the player a press on a video asks
 # for. The page says it, and not site/_headers, because /dev/ is another tree's
@@ -1487,7 +1489,7 @@ def notes_page(pal, channel=None, notes_dir=release_notes.NOTES_DIR, draft=None)
 </div>
 </body>
 </html>
-""" % {"site_css": site_css(), "nav": site_nav(pal, home="../"), "footer": SITE_FOOTER,
+""" % {"site_css": site_css(), "nav": site_nav(pal, home="../", here=WHATS_NEW + "/"), "footer": SITE_FOOTER,
        "releases": releases, "policy": NOTES_POLICY,
        "title_pre": "[dev] " if channel else "",
        "robots": '<meta name="robots" content="noindex,nofollow">' if channel else "",

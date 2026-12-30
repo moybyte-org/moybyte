@@ -210,6 +210,13 @@ def test_the_home_page_s_section_shows_the_release_and_its_pictures():
     assert html in build.page(build.palette(), False, [], notes=notes)
 
 
+def test_every_page_s_menu_leads_to_the_notes():
+    pal = build.palette()
+    assert '<a class="l" href="whats-new/">What\'s new</a>' in build.site_nav(pal)
+    assert '<a class="l" href="/whats-new/">What\'s new</a>' in build.site_nav(pal, home="/", here="/console/")
+    assert '<a class="l" href="./" aria-current="page">What\'s new</a>' in build.notes_page(pal)
+
+
 def test_the_notes_page_lists_every_release_newest_first_with_its_pictures(tmp_path):
     build.write_whats_new(str(tmp_path), build.palette(), "dev")
     page = (tmp_path / "whats-new" / "index.html").read_text()
