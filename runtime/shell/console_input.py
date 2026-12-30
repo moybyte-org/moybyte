@@ -480,6 +480,7 @@ class InputRouter:
         if tp.on:
             tp.others()
         self._publish_contacts(tp)
+        held = tp.on and tp.grab
         if tp.on and tp.take(px, py, click, p.down):
             ws._ptr_was_down = p.down
             ws._ptr_last_x = px
@@ -487,6 +488,8 @@ class InputRouter:
             if _perf:
                 ws._pf_ptr[0] = _ticks_diff(_ticks_us(), _pt0)
             return
+        if held and not tp.grab:
+            self._owner = ws.run.player         # a finger that left pause is the game's from there
         # A press that began on the glass's top edge, over a page whose bar is hidden.
         if ws.hidden_bar.edge(p):
             ws.input.game_pointer = _NOWHERE
@@ -919,7 +922,7 @@ class InputRouter:
             _ui_draw.on_bar(bl.focus is not None and ws.modal_layer() is None
                             and not ws.about)
             return took
-        if held:
+        if held and not tp.grab:
             return False
         where = self.bar_where() if (edge or (pressed and i.steps("up"))) else None
         if where is None:
