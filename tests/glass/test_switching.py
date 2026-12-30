@@ -220,6 +220,61 @@ def _aside(board):
     return board.pyval("len(ws.procs.list)", strict=True)
 
 
+@needs("console", "handheld")
+def test_a_game_comes_back_from_the_task_manager_to_its_own_picture(board, ground_once):
+    """The task manager's page is painted over the buffers the game draws in:
+    the game's picture is kept as it opens (`WM.on_nav`), and under its next
+    frame by every way back."""
+    painted, title = ground_once(), ONCE_CART["title"]
+    assert len(painted) == 1 and painted != [0], painted
+
+    def back():
+        board.pyexec("ws.close_tasks()", strict=True)
+
+    def twice():
+        board.pyexec("ws.open_tasks()", strict=True)
+        board.drain(0.5)
+        back()
+
+    def home():
+        board.pyexec("ws.close_tasks(home=True)", strict=True)
+        board.drain(1.0)
+        assert _aside(board) == 1, "the game ended"
+        _launch(board, title)
+
+    def other():
+        board.pyexec("ws.close_tasks(home=True)", strict=True)
+        board.drain(1.0)
+        _launch(board, "Star Catcher")
+        board.drain(SETTLE)
+        _switch_to(board, title)
+
+    def dark():
+        board.pyexec("ws.saver_state(True)", strict=True)
+        board.drain(1.0)
+        board.pyexec("ws.saver_state(False)", strict=True)
+        board.drain(0.5)
+        back()
+    for way in (back, twice, home, other, dark):
+        for turn in (1, 2):
+            _super(board)
+            board.drain(0.5)
+            way()
+            board.drain(1.0)
+            got = ground_once()
+            print("BACK by %s, %d: the ground %s" % (way.__name__, turn, got))
+            assert got == painted, "%s: back on another ground" % way.__name__
+    held = "__import__('moy_mem').held(__import__('moy_mem').GLASS)"
+    was = board.pyval(held, strict=True)
+    _super(board)
+    board.drain(0.5)
+    kept = board.pyval("bool(ws.run.picture)", strict=True)
+    board.pyexec("ws.tasks_close('desktop')", strict=True)
+    board.drain(1.0)
+    assert kept and board.pyval("ws.run.picture", strict=True) is None
+    assert board.pyval(held, strict=True) <= was, "a closed game's picture stays"
+
+
 @needs("console", "handheld", "caches")
 def test_a_game_set_aside_short_of_room_comes_back_to_its_picture(board, ground_once):
     """With PSRAM too short for a cache of the picture, and then with none
