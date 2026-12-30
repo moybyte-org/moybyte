@@ -1065,3 +1065,21 @@ def test_a_page_set_aside_as_it_stood_is_drawn_once(tmp_path):
                 drew.append((ch[2] - ch[0]) * (ch[3] - ch[1]) if ch[8] else -1)
         assert _page(ws) == "Right"
         assert len([n for n in drew if n < 0 or n > 4]) == 1, drew
+
+
+def test_the_menus_dimming_is_not_minted_ahead_under_a_full_screen_app(app):
+    """The idle frame's scrim snapshot (`WindowOverlays.prealloc`) is the desk's: under a full-screen
+    app its room is the pages', and back on the desk the idle frame mints it."""
+    ws, drv = app
+    wm = ws.wm
+    if not hasattr(wm, "_pop_wash") or wm.mode == "console":
+        pytest.skip("a console with no desk mints none")
+    ws.glass_canvas.RETAINED_FRAMES = 1
+    wm._release_layer(wm._pop_wash[0])
+    wm._pop_wash[0] = None
+    assert wm._pop_rides() and not wm._pop_live()
+    wm.prealloc()
+    assert wm._pop_wash[0] is None
+    assert wm.full_key()                # a window again
+    wm.prealloc()
+    assert wm._pop_wash[0] is not None
