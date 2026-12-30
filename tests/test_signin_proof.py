@@ -94,6 +94,8 @@ def ws(tmp_path):
     N.vault_reset()
     signin._left.clear()
     signin._wants.clear()
+    signin._said.clear()
+    signin._changed.clear()
     yield w
     w.signin.leave()
     signin.stop()
@@ -123,7 +125,9 @@ def test_the_version_an_index_listed_is_signed_in_and_a_changed_one_is_not(A, T)
     assert N.proof_of(A.pid) == P_CHECKED, "what runs is what was read"
     assert A.again() == P_OTHER
     assert A.ask("state", NAME) == 0 and A.ask("get", A.srv.url + "/api/") == "refused"
-    assert "can't check it" in str(A.ws.notice_up)
+    assert "isn't signed in" in str(A.ws.notice_up) and "Get carts" in str(A.ws.notice_up)
+    A.ws.notices.withdraw(A.ws.notice_up[0])
+    assert A.again() == P_OTHER and A.ws.notice_up is None, "said once"
     assert signin.lost(ID)
 
 
@@ -360,3 +364,67 @@ def test_text_that_is_no_file_of_the_folder_is_never_known(A, T):  # noqa: F811
 
 def test_the_permission_asks_in_plain_words():
     assert app_perms.row("signin")[app_perms.PROMPT] == "Ask you to sign in to Home Assistant"
+
+
+SERVICE = """
+function moy_start() moybyte.every(1000, function() end) end
+"""
+
+
+def _yes(A, T, monkeypatch):  # noqa: F811
+    """The sign-in page's yes for the app in front (the phone and the home are test_signin_page's)."""
+    page = A.ws.signin
+    signin._left.clear()
+    monkeypatch.setattr(page, "_show", lambda: setattr(page, "step", "phone"))
+    assert A.ask("signin", NAME, A.srv.url) == 1 and page.pushed
+    if signin.rows():                   # (the one it has makes way, as `SignIn.poll` has it)
+        assert N.signin_out(ID, NAME) == 0
+        for _ in range(9):
+            T.c.moy_token_tick()
+            T.c.moy_fetch_run()
+    T.phone()
+    assert T.begin(ID) == 0
+    T.go()
+    page.step = "yes"
+    page.answer(True)
+    assert page.good, page.why
+    page.leave()
+    A.drv.frame(1 / 30)
+
+
+def _service(A):
+    from scheduler import SCHED, start_cart
+    row = SCHED.find(ID)
+    if row is not None:
+        SCHED.stop(row.pid)
+    pid = start_cart(A.ws, A.cart())
+    assert pid is not None
+    return N.proof_of(pid)
+
+
+def test_a_yes_holds_for_the_app_s_own_service_and_nothing_is_said(A, T, monkeypatch):  # noqa: F811
+    """A cart put on by hand, a yes, its scripts changed and a yes again: its service, which loads a
+    script its window doesn't, is signed in at each of its starts."""
+    man = json.loads((A.dir / "manifest.json").read_text())
+    man["moybyte"]["entries"] = {"service": "service.lua"}
+    (A.dir / "manifest.json").write_text(json.dumps(man))
+    (A.dir / "service.lua").write_text(SERVICE)
+    A.ws.carts.rescan()
+    ssh_computers.set_dev(A.ws, True)
+    assert A.open() == P_OTHER
+    _yes(A, T, monkeypatch)
+    assert N.proof_of(A.pid) == P_YES and _service(A) == P_YES
+    A.edit()
+    A.edit("service.lua")
+    A.ws.carts.rescan()
+    assert A.again() == P_OTHER and "Sign in again" in str(A.ws.notice_up)
+    assert _service(A) == P_OTHER
+    A.ws.notices.withdraw(A.ws.notice_up[0])
+    _yes(A, T, monkeypatch)
+    for _ in range(2):
+        assert _service(A) == P_YES
+        assert A.again() == P_YES
+    assert A.ws.notice_up is None
+    A.edit("service.lua")
+    A.ws.carts.rescan()
+    assert _service(A) == P_OTHER, "a script nobody said yes to"
