@@ -1,8 +1,8 @@
 > sh pwd
-SH /
+SH /moy/files
 SH end 0
 > sh echo $HOME
-SH /
+SH /moy/files
 SH end 0
 > sh mkdir -p /sd/moybyte/carts /sd/moybyte/files
 SH end 0

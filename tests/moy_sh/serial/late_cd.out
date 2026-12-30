@@ -1,5 +1,5 @@
 > sh echo $HOME
-SH /
+SH /moy/files
 SH end 0
 > sh cd /proc
 SH end 0

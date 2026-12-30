@@ -1511,14 +1511,15 @@ void moy_sh_board_runner_end(moy_sh_runner_t *r) {
 // (device/card_store.py's carts_loader: the card, else the internal flash).
 #define STORES(X) X("/sd/moybyte") X("/moy") X("")
 
-static int store_at(moy_sh_t *s) {
-    const char *const carts[] = {
+static const char *const STORE_CARTS[] = {
 #define CARTS(p) p "/carts",
-        STORES(CARTS)
+    STORES(CARTS)
 #undef CARTS
-    };
-    for (int i = 0; i < (int)(sizeof carts / sizeof carts[0]); i++) {
-        if (moy_sh_is_dir(s, carts[i])) {
+};
+
+static int store_at(moy_sh_t *s) {
+    for (int i = 0; i < (int)(sizeof STORE_CARTS / sizeof STORE_CARTS[0]); i++) {
+        if (moy_sh_is_dir(s, STORE_CARTS[i])) {
             return i;
         }
     }
@@ -1548,8 +1549,13 @@ const char *moy_sh_board_store(moy_sh_t *s) {
 
 // The session's home made store `i`'s files folder, /etc its system folder
 // (unless `keep_etc`); `go` takes the working folder there too: i, or -1
-// when the files folder is not there.
+// when the files folder is not there. A store that nothing was saved in yet
+// has its carts and no files folder: it is made here, or the session would
+// stand in `/`, where a compiled command may open no file.
 static int home_in(moy_sh_t *s, int i, int keep_etc, int go) {
+    if (moy_sh_is_dir(s, STORE_CARTS[i]) && !moy_sh_is_dir(s, STORE_HOMES[i])) {
+        moy_sh_mkdir_at(s, STORE_HOMES[i]);
+    }
     if (!keep_etc) {
         moy_sh_set_etc(s, STORE_SYSTEMS[i]);
     }

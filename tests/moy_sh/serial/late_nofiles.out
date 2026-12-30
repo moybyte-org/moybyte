@@ -1,0 +1,10 @@
+> sh mkdir -p /sd/moybyte/carts
+SH end 0
+> sh pwd; echo $HOME
+SH /sd/moybyte/files
+SH /sd/moybyte/files
+SH end 0
+> sh ls /sd/moybyte
+SH carts/  files/
+SH end 0
+[exit 0]
