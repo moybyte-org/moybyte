@@ -469,7 +469,8 @@ def _again_service(cart):
         if ws is not None:
             scheduler.start_cart(ws, cart)
         return
-    if p is None or p.ws is None:
+    ws = p.ws if p is not None else None        # its row lets go of it as it ends
+    if ws is None:
         return
     t = _ticks_ms()
     while not _stop_service(cart):
@@ -478,7 +479,7 @@ def _again_service(cart):
             return
         scheduler.SCHED.poll()
         yield
-    scheduler.start_cart(p.ws, cart)
+    scheduler.start_cart(ws, cart)
 
 
 def again(inst, folder):
