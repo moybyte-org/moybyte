@@ -1583,8 +1583,8 @@ def board_reason(m, budget=None):
         need = min(need, kib)       # a service's start, held to a smaller budget (zero_svc.need)
     if need <= free:
         return None
-    why = ("Its service runs in the page on this board: it needs %d KB and this board "
-           "gives its services %d KB" % (need, kib))
+    why = ("It only works while this page is open. It needs %d KB and this board has "
+           "%d KB for that" % (need, kib))
     return why + ("." if need > kib else ", %d KB of it free." % free)
 
 

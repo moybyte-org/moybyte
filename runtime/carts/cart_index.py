@@ -294,7 +294,7 @@ BAD_SIGNATURE = "The cart shelf's signature doesn't match."
 NOT_FOR_APPS = "It uses a part of the console apps can't: %s."
 NOT_HERE = "This cart can't be installed on this console."
 TOO_BIG = "This cart has more files than this console has memory to install."
-REVOKED = "Its store took this cart back, so it can't be installed."
+REVOKED = "This cart was withdrawn, so you can't install it."
 
 _MP = getattr(sys, "implementation", None) is not None \
     and sys.implementation.name == "micropython"

@@ -162,7 +162,7 @@
     "settings_log": [[4, 13], [2, 0]],
     "settings_permissions": [[49, 21], [49, 21]],
     "unlock_banner": [[63, 13], [63, 13]],
-    "web_console": [[294, 7], [294, 7]]
+    "web_console": [[294, 6], [294, 6]]
   },
   "guition_480x320_fs1_music": {
     "music_noaudio": [[8, 9], [8, 9]]
@@ -358,7 +358,7 @@
     "settings_log": [[4, 13], [2, 0]],
     "settings_permissions": [[40, 16], [40, 16]],
     "unlock_banner": [[63, 13], [63, 13]],
-    "web_console": [[294, 8], [294, 8]]
+    "web_console": [[294, 7], [294, 7]]
   },
   "guition_tapfloor_touchpad": {
     "touchpad_handheld": [[6, 6], [6, 6]],
@@ -770,7 +770,7 @@
     "settings_usb": [[6, 7], [6, 7]],
     "theme_config": [[57, 237], [3, 2]],
     "tip": [[42, 29], [0, 0]],
-    "update_cable": [[9, 12], [9, 12]],
+    "update_cable": [[9, 11], [9, 11]],
     "update_sd": [[46, 28], [11, 10]]
   },
   "p4_1024x600_cs2_fs1_popovers": {
@@ -1010,7 +1010,7 @@
     "settings_log": [[4, 13], [2, 0]],
     "settings_permissions": [[49, 21], [49, 21]],
     "unlock_banner": [[78, 13], [78, 13]],
-    "web_console": [[294, 7], [294, 7]]
+    "web_console": [[294, 6], [294, 6]]
   },
   "p4_1024x600_fs2_light": {
     "about": [[55, 15], [11, 6]],
@@ -1098,7 +1098,7 @@
     "settings_log": [[5, 13], [5, 13]],
     "settings_permissions": [[22, 17], [22, 17]],
     "unlock_banner": [[74, 23], [74, 23]],
-    "web_console": [[299, 10], [299, 10]]
+    "web_console": [[299, 9], [299, 9]]
   },
   "p4_1024x600_wide_blocks": {
     "wide_appearance": [[55, 30], [8, 4]],
@@ -1568,7 +1568,7 @@
     "settings_tz": [[30, 25], [30, 25]],
     "settings_usb": [[17, 8], [17, 8]],
     "theme_config": [[6, 72], [6, 72]],
-    "update_cable": [[14, 12], [14, 12]],
+    "update_cable": [[14, 11], [14, 11]],
     "update_sd": [[21, 10], [21, 10]]
   },
   "tdeck_320x240_fs1_setup": {

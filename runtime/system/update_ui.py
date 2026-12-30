@@ -898,8 +898,8 @@ class UpdateUI:
 # The `cable` phase's words, by whether the store starts fresh: the image
 # needs another partition table, or the board has no OTA slot.
 CABLE_WORDS = {
-    True: "This update changes how the board's memory is laid out, so it can't "
-          "install over Wi-Fi. Connect a cable and open this address on a computer:",
+    True: "This update needs a cable. Connect the board to a computer and open "
+          "this address there:",
     False: "This board can't install updates over Wi-Fi. Connect a cable and "
            "open this address on a computer:",
 }

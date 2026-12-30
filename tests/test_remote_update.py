@@ -480,7 +480,7 @@ def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, ca
     cap, lines, go, leave = ws.update_ui._screen()
     assert cap == "Install by cable"
     assert lines[0] is update_ui.CABLE and lines[1] == "0.9"
-    assert "Wi-Fi" in lines[2] and lines[3] == "os.moybyte.com" and lines[4] == store
+    assert "cable" in lines[2] and lines[3] == "os.moybyte.com" and lines[4] == store
     assert go == "" and leave == "Back"
     ws.update_ui._page().role("confirm")        # A leaves too; it never downloads
     _frames(ws, link, n=8)

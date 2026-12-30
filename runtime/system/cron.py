@@ -59,8 +59,8 @@ NOT_RUN = _L.NOT_RUN             # the process table's (moy_proc_exit.h)
 POLL_MS = 20                    # how often a parked job is looked at
 WATCH_MS = 60000                # how often an unsynced clock is looked at
 WAITS = "crontab: changed. Nothing in it runs. Read the lines below, then type `cron reload` to run them."
-UNTOLD = "These lines run until the next restart. This console's memory didn't take your yes."
-UNCLEARED = "This console's memory didn't take that: a crontab you said yes to before still counts as read."
+UNTOLD = "These lines run until the console restarts. It couldn't save your yes."
+UNCLEARED = "The console couldn't save that. If you said yes to an older crontab, it still has that yes."
 YEARS = 5                       # how far ahead a line's next minute is looked for
 
 TOLD = "told"                   # in NVS `moy_cron`: the crontab the person said yes to

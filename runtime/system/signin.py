@@ -95,8 +95,8 @@ _ADDRESS = {
              "Check the address, and that Home Assistant is running in the same network."),
     CERT: ("This connection isn't trusted",
            "This console can't confirm that this is your Home Assistant.",
-           "Use one from a public issuer, or go back and type the http address if an unencrypted connection is fine "
-           "for you."),
+           "Give Home Assistant a public certificate, or go back and type the http address. With http, others on your "
+           "Wi-Fi could read what's sent."),
     TLS: ("No https on this console", "It can't check the certificate at %s.",
           "Go back and type the http address if an unencrypted connection is fine for you."),
     MOVED: ("That address has moved", "%s sends you on to another one.",
