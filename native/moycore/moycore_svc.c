@@ -215,68 +215,56 @@ static uint32_t s_held;         // every state's bytes, summed (THE BUDGET)
 
 // THE POOL (moycore_svc.h): a state's small blocks, out of PSRAM's one heap.
 #if defined(MOY_ON_BOARD) && defined(MOY_HAS_PSRAM)
-#include "multi_heap.h"
-static uint8_t *s_pool;
-static multi_heap_handle_t s_pool_heap;
-static portMUX_TYPE s_pool_mux = portMUX_INITIALIZER_UNLOCKED;
-static uint32_t s_pool_misses;
+#include "moycore_svc_pool.h"
 
 void moycore_svc_reserve(void) {
-    if (s_pool == NULL) {
-        s_pool = moy_kalloc(MOYCORE_SVC_POOL_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
-        s_pool_heap = s_pool != NULL ? multi_heap_register(s_pool, MOYCORE_SVC_POOL_BYTES)
-                                     : NULL;
-        if (s_pool_heap != NULL) {
-            multi_heap_set_lock(s_pool_heap, &s_pool_mux);
-        }
+    if (s_piece[0].at == NULL) {
+        (void)svc_pool_grow(0);
     }
-}
-
-static bool pooled(const void *p) {
-    return s_pool != NULL && (const uint8_t *)p >= s_pool
-           && (const uint8_t *)p < s_pool + MOYCORE_SVC_POOL_BYTES;
 }
 
 // A state's block of `n` bytes in place of `p` (Lua's realloc, n > 0): the
-// pool's while it fits there, PSRAM's past MOYCORE_SVC_POOL_MAX or a full pool.
+// pool's up to MOYCORE_SVC_POOL_MAX, PSRAM's past it or where the pool can't grow.
 static void *state_realloc(void *p, size_t osize, size_t n) {
-    if (s_pool_heap != NULL && n <= MOYCORE_SVC_POOL_MAX && (p == NULL || pooled(p))) {
-        void *q = p == NULL ? multi_heap_malloc(s_pool_heap, n)
-                            : multi_heap_realloc(s_pool_heap, p, n);
+    svc_piece_t *c = svc_pool_of(p);
+    if (p != NULL && c == NULL) {
+        return mem_realloc(p, n);
+    }
+    void *q = NULL;
+    if (n <= MOYCORE_SVC_POOL_MAX) {
+        q = c != NULL ? svc_pool_resize(c, p, n) : NULL;
         if (q != NULL) {
             return q;
         }
-        s_pool_misses++;
+        q = svc_pool_alloc(n);
     }
-    if (p == NULL || !pooled(p)) {
-        return mem_realloc(p, n);
+    if (q == NULL) {
+        q = mem_realloc(NULL, n);
     }
-    void *q = mem_realloc(NULL, n);         // out of the pool: past its max, or it is full
-    if (q != NULL) {
+    if (q != NULL && p != NULL) {
         memcpy(q, p, osize < n ? osize : n);
-        multi_heap_free(s_pool_heap, p);
+        svc_pool_free(c, p);
     }
     return q;
 }
 
 static void state_free(void *p) {
-    if (pooled(p)) {
-        multi_heap_free(s_pool_heap, p);
+    svc_piece_t *c = svc_pool_of(p);
+    if (c != NULL) {
+        svc_pool_free(c, p);
     } else {
         moy_kfree(p);
     }
 }
 
+static void state_closed(void) {
+    svc_pool_trim();
+}
+
 bool moycore_svc_pool_stats(size_t *high, uint32_t *misses) {
-    *high = 0u;
+    *high = s_pool_high;
     *misses = s_pool_misses;
-    if (s_pool_heap == NULL) {
-        return false;
-    }
-    multi_heap_info_t i;
-    multi_heap_get_info(s_pool_heap, &i);
-    *high = MOYCORE_SVC_POOL_BYTES - i.minimum_free_bytes;
-    return true;
+    return s_piece[0].at != NULL;
 }
 #else
 void moycore_svc_reserve(void) {
@@ -289,6 +277,9 @@ static void *state_realloc(void *p, size_t osize, size_t n) {
 
 static void state_free(void *p) {
     moy_kfree(p);
+}
+
+static void state_closed(void) {
 }
 
 bool moycore_svc_pool_stats(size_t *high, uint32_t *misses) {
@@ -699,6 +690,7 @@ static void end(svc_t *s, int32_t code) {
     if (s->L != NULL) {
         lua_close(s->L);
         s->L = NULL;
+        state_closed();
     }
     code_end(s);
     s->co = NULL;

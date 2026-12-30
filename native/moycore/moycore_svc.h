@@ -172,9 +172,14 @@ enum {
 // Every block of a state of at most MOYCORE_SVC_POOL_MAX bytes comes from a
 // pool of the services' own, made at boot before the VM's first area
 // (moycore_svc_reserve, from the kernel's reserve, as its small-block pool
-// is); a larger block, or one the full pool cannot take, comes from PSRAM as
-// before. A board without PSRAM keeps no pool: its states are internal RAM's.
+// is). States that outgrow it get further pieces of the same size, given back
+// once a service has ended and they hold nothing (moycore_svc_pool.h): a small
+// block past the pool would lie in the kernel's (moy_kmem.h, THE REGION), which
+// is sized without them. A larger block comes from PSRAM, and so does one the
+// pool has no piece for. A board without PSRAM keeps no pool: its states are
+// internal RAM's.
 #define MOYCORE_SVC_POOL_BYTES (128u * 1024u)
+#define MOYCORE_SVC_POOL_PIECES 16u     // at most, the boot's among them
 #define MOYCORE_SVC_POOL_MAX 2048u
 void moycore_svc_reserve(void);
 // (bytes in use at the high water, blocks the pool could not take); false,
