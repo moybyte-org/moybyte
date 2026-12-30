@@ -384,11 +384,14 @@ RETIRED = ("Ray Test", "Ray Lua", "Layer Test", "Battle City", "Bubble Trouble",
 # in blocks, replaced on 2026-11-18. An official cart no store is seeded with
 # (`"seed": false`, Bullet Storm) is no retired one: a store that holds it
 # keeps it.
-RETIRED_FOLDERS = tuple("moybyte.%s.moy" % s for s in (
-    "ocean", "pet", "platformer", "scroll_demo", "tap_red", "theme_picker",
-    "wallpaper_space", "wifi", "mesh",
-    "hop_quest", "pixel_pet", "sky_run", "tiny_runner", "ocean_desktop",
-    "open_machine", "moy_night", "tap_game"))
+# Each name whole: a tuple of constants is the image's, one a loop makes is the
+# heap's for as long as the host runs.
+RETIRED_FOLDERS = (
+    "moybyte.ocean.moy", "moybyte.pet.moy", "moybyte.platformer.moy", "moybyte.scroll_demo.moy",
+    "moybyte.tap_red.moy", "moybyte.theme_picker.moy", "moybyte.wallpaper_space.moy",
+    "moybyte.wifi.moy", "moybyte.mesh.moy", "moybyte.hop_quest.moy", "moybyte.pixel_pet.moy",
+    "moybyte.sky_run.moy", "moybyte.tiny_runner.moy", "moybyte.ocean_desktop.moy",
+    "moybyte.open_machine.moy", "moybyte.moy_night.moy", "moybyte.tap_game.moy")
 RETIRED_SIBLINGS = ("written", "retired.ver")
 RETIRED_GEN = 10
 # -- the store's format and its one door (docs/history/refactor_2026-11.md, phase 13) --

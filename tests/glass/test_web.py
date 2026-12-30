@@ -205,6 +205,7 @@ class Zero:
         self.password = None
         self.before_tree = {}
         self.before_files = {}
+        self.before_services = {}
         self.before_carts = {}
         self.kept, self.benched = {}, set()
         self.taken, self.errors = {}, {}
@@ -443,18 +444,33 @@ def _service_switch(r, app_id, on):
           % (CARTS, on, app_id, app_id, on, CARTS))
 
 
-# The store's paths as a suite found them, on the board from the suite's
-# start to its give-back: a suite that was killed leaves it, and the next one
-# tells from it what is that suite's (`_take_leftovers`).
+# The store's paths and the app services' switches as a suite found them, on
+# the board from the suite's start to its give-back: a suite that was killed
+# leaves it, and the next one tells from it what is that suite's
+# (`_take_leftovers`).
 FOUND = STORE + "/.on_glass_found"
+
+
+def _services(r):
+    """The switches of the app services in the board's settings, {app id: on}."""
+    return r.eval("__import__('moy_docs').load_system(%r).get('service_run') or {}" % CARTS)
+
+
+def _found(z):
+    """What FOUND holds of the suite's start."""
+    return json.dumps({"paths": sorted(z.before_tree), "service_run": z.before_services},
+                      sort_keys=True).encode()
 
 
 def _take_leftovers(r):
     """Before the store is recorded: the fixtures a suite that never closed
     left on it (glass_leftovers.sort_out), taken off, each with its own app's
-    keys and no other's."""
+    keys and no other's, and the service switches it moved put back."""
     had = r.read(FOUND)
-    since = json.loads(had) if had else None
+    was = json.loads(had) if had else None
+    if isinstance(was, list):               # an older checkout's, which kept the paths alone
+        was = {"paths": was}
+    since = None if was is None else was["paths"]
     tree = r.tree(STORE)
     found = [p.rsplit("/", 1)[1] for p in tree if p.rpartition("/")[0] == CARTS]
     got = r.read(RECORD)
@@ -467,6 +483,14 @@ def _take_leftovers(r):
         keys = STORE + "/system/keys/" + folder[:-len(".moy")]
         if keys in tree and (since is None or keys not in since):
             r.remove(keys)
+    if was is not None and "service_run" in was:
+        now = _services(r)
+        for app_id in sorted(set(now) | set(was["service_run"])):
+            on = was["service_run"].get(app_id)
+            if now.get(app_id) != on:
+                _service_switch(r, app_id, on)
+                print("%s: %s's service switched %s, as a killed suite found it"
+                      % (glass.BOARD, app_id, {None: "back to its own way"}.get(on, "on" if on else "off")))
     if had:
         r.remove(FOUND)
     said = glass_leftovers.say(off, stay)
@@ -480,7 +504,7 @@ def _give_back(z, r):
     (device/zero_host.py's drop_gone), write back what changed, but a
     cart the suite updated (`_updated`): what differs after. Only on the
     store this suite listed, told by the list it left there (FOUND)."""
-    assert r.read(FOUND) == json.dumps(sorted(z.before_tree)).encode(), \
+    assert r.read(FOUND) == _found(z), \
         "not the store this suite listed (no %s of its own): nothing given back" % FOUND
     for dst in sorted(z.benched):
         r.remove(dst)
@@ -529,7 +553,8 @@ def zero(tmp_path_factory):
             r.clean()
             _take_leftovers(r)
             z.before_tree, z.before_files = _snapshot(r)
-            r.write(FOUND, json.dumps(sorted(z.before_tree)).encode())
+            z.before_services = _services(r)
+            r.write(FOUND, _found(z))
             z.before_carts = _manifests(r, z.before_tree)
             had = z.before_files.get(STORE + "/system/password")
             if had and had.startswith(b"$moy2$") and z.env_password:
@@ -2612,6 +2637,7 @@ def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, 
 
 BACKUP_CART = "zbench.backup.moy"
 MANY = "zbench.many%d.moy"
+MANIES = 8
 BACKUP_PAGE = ("window.__moyState().then(function (s) { var p = s.backup; return !!p && (%s); })")
 BACKUP_SAYS = {"js": "window.__moyState().then(function (s) { return 'BACKUP ' + JSON.stringify(s.backup); })"}
 
@@ -2709,7 +2735,7 @@ def test_a_page_keeps_the_board_s_backup_and_no_secret_travels(zero, mirror, ssh
         assert st == 409 and d["restore"] is False, (st, d)
         sock.drop()
 
-        for k in range(8):
+        for k in range(MANIES):
             rc, _o, err = ssh.run("mkdir {0} && cd {0} && for a in 0 1 2 3; do for b in 0 1 2 3 4 5 6 7 8 9; "
                                   "do echo $a$b > part$a$b.lua; done; done".format(CARTS + "/" + MANY % k))
             assert rc == 0, err
@@ -2724,7 +2750,7 @@ def test_a_page_keeps_the_board_s_backup_and_no_secret_travels(zero, mirror, ssh
             assert said["view"] == "ask", said
         assert _get(zero.url + "/")
     finally:
-        for name in [BACKUP_CART] + [MANY % k for k in range(8)]:
+        for name in [BACKUP_CART] + [MANY % k for k in range(MANIES)]:
             _remove(ssh, name)
 
 

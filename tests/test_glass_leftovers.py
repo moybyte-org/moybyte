@@ -42,10 +42,15 @@ def test_a_fixture_a_person_can_install_never_goes(folder):
 
 
 def test_every_bench_cart_of_the_web_suite_is_known():
+    from glass import test_web as web
     src = (gl.ROOT / "tests" / "glass" / "test_web.py").read_text(encoding="utf-8")
     stems = set(re.findall(r'_bench_cart\(\s*tmp_path, "(\w+)"', src))
     stems |= set(re.findall(r'_across\(zero, ssh, tmp_path, "(\w+)"', src))
-    assert gl.BENCH == tuple(sorted("zbench.%s.moy" % s for s in stems))
+    named = {n for n in re.findall(r'"(zbench\.[^"]*\.moy)"', src) if n != "zbench.%s.moy"}
+    assert named == {web.BACKUP_CART, web.MANY}, "a name made another way"
+    made = {"zbench.%s.moy" % s for s in stems} | {web.BACKUP_CART}
+    made |= {web.MANY % k for k in range(web.MANIES)}
+    assert gl.BENCH == tuple(sorted(made))
     assert gl.sort_out([gl.BENCH[0]], ()) == ([gl.BENCH[0]], [])
 
 
@@ -69,6 +74,12 @@ class Store:
 
     def read(self, path):
         return self.files.get(path)
+
+    services = {}
+
+    def eval(self, expr):
+        assert "service_run" in expr
+        return dict(self.services)
 
     def remove(self, path):
         self.files = {p: d for p, d in self.files.items()
@@ -105,3 +116,21 @@ def test_a_zero_s_suite_takes_off_what_a_killed_one_left(killed, capsys):
     gone = {web.FOUND, carts + LUA + "/manifest.json", keys + LUA[:-4] + "/k"} if killed else set()
     assert set(r.files) == set(files) - gone, "a mesh cart's node key is nobody's leftover"
     assert LUA in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("was, now, put", [
+    ({}, {"moymesh": True}, [("moymesh", None)]),
+    ({"moymesh": True, "a": False}, {"b": True}, [("a", False), ("b", None), ("moymesh", True)]),
+    ({"moymesh": True}, {"moymesh": True}, [])])
+def test_a_service_a_killed_suite_switched_is_put_back(was, now, put, monkeypatch):
+    from glass import test_web as web
+    said = []
+    monkeypatch.setattr(web, "_service_switch", lambda r, app, on: said.append((app, on)))
+    r = Store({web.FOUND: json.dumps({"paths": [], "service_run": was}).encode()})
+    r.services = now
+    web._take_leftovers(r)
+    assert said == put and web.FOUND not in r.files
+    r = Store({})                       # the last one closed: the switches are the owner's
+    r.services = now
+    web._take_leftovers(r)
+    assert said == put

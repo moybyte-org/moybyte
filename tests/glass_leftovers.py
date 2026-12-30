@@ -14,9 +14,11 @@ it was pushed."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# tests/glass/test_web.py's `_bench_cart` stems.
+# The folders tests/glass/test_web.py makes: its `_bench_cart` stems, BACKUP_CART
+# and MANY.
 BENCH = tuple("zbench.%s.moy" % s for s in (
-    "files", "full", "keep", "reboot", "saves", "second", "soak", "wifidrop"))
+    "backup", "files", "full", "keep", "many0", "many1", "many2", "many3", "many4", "many5",
+    "many6", "many7", "reboot", "saves", "second", "soak", "wifidrop"))
 # moybyte-org/carts' own, which tests/glass/test_pair.py plays.
 REAL = ("moymesh.moy", "partypack.moy")
 
