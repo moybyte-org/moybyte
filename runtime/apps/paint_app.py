@@ -476,7 +476,8 @@ def _panel():
 
 def _desk_row(words=True, shown=None):
     """`way`: the room at its start for the shell's way back (`App.WAY`)."""
-    with ui.split("row", sizes="{lent?70 142 140:172 180} 1* %d" % (412 if words else 160), gap=5, pad=0, shown=shown):
+    with ui.split("row", sizes="{lent?70 142 140 1* %d:172 180 1* %d}" % ((412, 424) if words else (160, 160)), gap=5,
+                  pad=0, shown=shown):
         with ui.row("row_way", shown="lent"):
             ui.canvas("way", uitree_app.way_room, h=28, mark=False)
         with ui.row("row_verbs", pad=6, gap=8):
