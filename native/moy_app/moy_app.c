@@ -663,7 +663,7 @@ uint32_t moy_app_surface_write(moy_appabi_t *a, const moy_app_surface_t *s) {
     for (uint32_t slot = 0; slot < moy_htab_slots(a->grants); slot++) {
         uint32_t at = moy_htab_at(a->grants, slot);
         moy_grant_t *r = at != 0u ? grant_row(a, at) : NULL;
-        if (r != NULL && (r->roles & (1u << MOY_ROLE_SURFACE)) != 0u) {
+        if (r != NULL && r->cls != MOY_GRANT_RUN && (r->roles & (1u << MOY_ROLE_SURFACE)) != 0u) {
             r->surf = *s;
             mask |= 1u << (at & 0xffu);
         }

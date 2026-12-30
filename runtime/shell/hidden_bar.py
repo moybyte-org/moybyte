@@ -111,7 +111,6 @@ class HiddenBar:
                 ws.wm.row_moved("desktop")
             else:
                 ws.bar_layer.invalidate()
-                ws.surface_write()          # the app's content_rect()
             self._void()
             self._gone = _ticks_ms() if whole else None     # (an app's first page may bring it right back)
             return True

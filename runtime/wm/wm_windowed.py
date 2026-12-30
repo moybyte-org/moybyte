@@ -984,8 +984,6 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                         self.windows[g] = win
                         if g not in order:
                             order.append(g)         # what the next one opens over
-                        if g == "desktop" and self.ws.run.app_window_canvas:
-                            self.ws.surface_write()     # its rect, not one it would open at
             if refused is not None:
                 kept = []
                 for g in keys:
@@ -1390,8 +1388,6 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if win.kind == "desktop":
             win.buf = None
             win.ctx = None
-            if self.ws.run.app_window_canvas:
-                self.ws.surface_write()  # the app's content rect is its window's
             return
         _x, _y, cw, ch = win.content_rect()
         cw, ch = max(64, cw), max(40, ch)

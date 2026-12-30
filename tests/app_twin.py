@@ -372,10 +372,19 @@ class App:
         row = getattr(canvas, "_crow", None)
         ch = getattr(row, "h", 0) if row is not None else 0
         for g, grant in self._grants.items():
-            if "surface" in grant[2]:
+            if "surface" in grant[2] and not grant[1]:
                 self._surf[g] = (ch, w, h, ox, oy, tuple(content), fs, cs,
                                  bool(windowed))
                 self._canvases[g & 0xFF] = canvas
+
+    def surface_set(self, g, canvas, w, h, fs, cs, windowed, content):
+        if g not in self._grants:
+            return False
+        row = getattr(canvas, "_crow", None)
+        self._surf[g] = (getattr(row, "h", 0) if row is not None else 0, w, h, 0, 0, tuple(content), fs, cs,
+                         bool(windowed))
+        self._canvases[g & 0xFF] = canvas
+        return True
 
     def bind_pointer(self, p):
         self._ptr = p

@@ -1987,22 +1987,19 @@ class Workstation:
         self.app_abi.bind_pointer(pointer)
 
     def surface_write(self, ox=0, oy=0):
-        """Write what an app's surface shows NOW into every surface grant's row
-        (native/moy_app): the system canvas, its size, the effective scales,
-        the world's window flag, the content rect the host strip leaves a
-        running app (`app_content_rect`) and the origin the pointer is offset
-        by. Called wherever one of them changes -- a
-        relayout, a layout context's install (wm_windowed), the canvas promote
-        and degrade, a responsive app cart's canvas, a new grant -- so a row
-        always answers what the shell would."""
+        """Write the surface being served into the row of each of the shell's
+        own apps (native/moy_app): the system canvas, its size, the effective
+        scales, the world's window flag, its content rect (the layout's in
+        force) and the origin the pointer is offset by. Called wherever one of
+        them changes: a relayout, a layout context's install (wm_parts,
+        wm_paint), a new grant. A run's row is its own (`Player.place`)."""
         abi = getattr(self, "app_abi", None)
         if abi is None:
             return
         cv = self.sys_canvas
         look = self.look
-        content = (self.app_content_rect()
-                   if getattr(self, "bar_layer", None) is not None
-                   else (0, 0, cv.w, cv.h))
+        lay = getattr(self, "layout", None)
+        content = (0, 0, cv.w, cv.h) if lay is None else (lay.cx, lay.cy, lay.cw, lay.ch)
         abi.surface_write(cv, cv.w, cv.h, look.effective_font_scale(),
                           look.effective_chrome_scale(), self.windowed_chrome,
                           content, ox, oy)

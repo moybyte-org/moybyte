@@ -19,8 +19,9 @@
 // role it does not hold, STALE for a grant that ended.
 //
 // The shell writes what the surface and theme rows answer: each grant's surface
-// row (moy_app_surface_write, at every change of the canvas an app draws on,
-// its scales, its window or its bar), the live token table (moy_app_theme_write,
+// row (moy_app_surface_write for the shell's own apps, at every change of the
+// canvas they draw on, its scales, its window or its bar; moy_app_surface_set
+// for a run), the live token table (moy_app_theme_write,
 // at every switch of the look) and the pointer (moy_app_pointer_bind, the
 // console's moy_input_ptr_t, read live).
 //
@@ -234,9 +235,11 @@ void moy_app_damage_drop(moy_appabi_t *a);
 
 // -- surface ------------------------------------------------------------------------
 
-// The shell's writes. surface_write: `s` into the row of every live grant that
-// holds the surface role; the mask of the slots written (a grant's slot is its
-// handle's low byte). surface_set: one grant's, OK or STALE.
+// The shell's writes. surface_write: `s`, the window being served, into the row
+// of every SHIPPED grant that holds the surface role; the mask of the slots
+// written (a grant's slot is its handle's low byte). surface_set: one grant's,
+// OK or STALE: a run's room is its own (`Player.place`), so none of what shows
+// in front of a run reaches it.
 // pointer_bind: the pointer the rows read, live, or NULL for none.
 uint32_t moy_app_surface_write(moy_appabi_t *a, const moy_app_surface_t *s);
 int moy_app_surface_set(moy_appabi_t *a, uint32_t g, const moy_app_surface_t *s);

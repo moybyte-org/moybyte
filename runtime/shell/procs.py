@@ -160,6 +160,7 @@ class Run:
         # pixels. No host strip is drawn on it; the window's title strip is
         # the way out.
         self.app_window_canvas = False
+        self.room = None            # its content rect as last worked out (`BarLayer.content_rect`)
         # Whether the page its app shows has the console's bar off
         # (`ui.page(bar=False)`): the bar's rows take the page's ground.
         self.barless = False
@@ -894,7 +895,6 @@ class Procs:
             if not self.handheld():
                 wm.rekey(p.key, FRONT)
             self._retire(p.run)
-        ws.surface_write()          # its own room (content_rect), not the one the run before it had
         if held:
             pl.window_event("_restore")
         self._pace_front()

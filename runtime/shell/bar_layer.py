@@ -622,7 +622,6 @@ class BarLayer:
         self._app_zones = {}            # app id -> the row its page lends (`_app_zone`)
         self._row_k = [None, -1, 0, 0]  # row_need's last: its zone, zone_gen, font scale, need
         self._k8 = {}                   # where -> [key[8]'s title, the times it moved]
-        self._cr_last = None            # content_rect's last (x, y, w, h)
         self._cr_game = [0, 0, None, None]   # ...and a game zone's: w, h, bars, rect
         # Cached top bar (#43, generalized in Stage 4 to every `where`): rendered
         # ONCE into an offscreen strip and blitted each frame (one flat copy)
@@ -1082,10 +1081,10 @@ class BarLayer:
         out in, (x, y, w, h)."""
         if where == "tool" and self.ws.run.app_window_canvas:
             wh = self.ws.app_window_size()       # a window's: its title strip is the bar
-            return self._kept_rect(0, 0, wh[0], wh[1])
+            return self._kept_rect(self.ws.run, 0, 0, wh[0], wh[1])
         if where == "tool" and self.ws.run.whole:
             cv = self.ws.sys_canvas
-            return self._kept_rect(0, 0, cv.w, cv.h)
+            return self._kept_rect(self.ws.run, 0, 0, cv.w, cv.h)
         if self.zone_is_game(where):
             cv = self._bar_canvas(where, True)
             of = bars_in_force()
@@ -1103,14 +1102,14 @@ class BarLayer:
             g[0] = g[1] = 0
             g[2] = g[3] = None
         L = self.ws.layout
-        return self._kept_rect(L.cx, L.cy, L.cw, L.ch)
+        return self._kept_rect(self.ws.run, L.cx, L.cy, L.cw, L.ch)
 
-    def _kept_rect(self, x, y, w, h):
-        """(x, y, w, h), the tuple answered last while it holds: an app asks
-        `content_rect()` every frame it draws."""
-        r = self._cr_last
+    def _kept_rect(self, run, x, y, w, h):
+        """(x, y, w, h), the tuple `run` was answered last while it holds: a
+        run asks every frame."""
+        r = run.room
         if r is None or r[0] != x or r[1] != y or r[2] != w or r[3] != h:
-            r = self._cr_last = (x, y, w, h)
+            r = run.room = (x, y, w, h)
         return r
 
     def bar_at(self, where, px, py):

@@ -914,11 +914,11 @@ def test_the_ungated_verbs_answer_for_every_app_cart(tmp_path):
     the host passes no strip rather than raise."""
     ws = _ws(tmp_path)
     canvas = ws.sys_canvas
-    ns = _api.make_system_api(ws.app_context, {"title": "Plain"}, canvas=canvas)
+    keep = ws.run.player._keep_grant            # the run places itself in its grant's row
+    ns = _api.make_system_api(ws.app_context, {"title": "Plain"}, canvas=canvas, keep=keep)
     assert "ui" not in ns              # a tree cart's ui is its Player's (player_tree)
     assert ns["screen"]() is canvas
-    # The grant's surface row's bar: the host strip's rows, what the shell
-    # draws, whichever the strip is now.
+    # The run's own surface row: the host strip's rows, what the shell draws.
     assert ns["bar_h"]() == ws.app_bar_h() > 0
     assert ns["content_rect"]() == ws.app_content_rect()
     assert ns["content_rect"]()[1] == ns["bar_h"]()
@@ -930,7 +930,7 @@ def test_the_ungated_verbs_answer_for_every_app_cart(tmp_path):
     ws.look.set_theme("blocks")
     assert ns["theme"]() != first                # live tokens, never a snapshot
     assert ns["theme"]() is ns["theme"]()        # one dict per generation
-    bare = _api.make_system_api(ws.app_context, {"title": "Plain"})
+    bare = _api.make_system_api(ws.app_context, {"title": "Plain"}, keep=keep)
     assert bare["screen"]() is None and bare["bar_h"]() == ws.app_bar_h()
 
 

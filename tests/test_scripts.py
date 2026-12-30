@@ -161,7 +161,7 @@ def test_the_windowed_log_coasts_on_frames_its_gate_paints(tmp_path, monkeypatch
     for _ in range(6):
         frame()
     win = ws.wm.windows[ws.wm.z_order[-1]]
-    cx, top, _cw, _ch = con._surface.content_rect()
+    cx, top, _cw, _ch = ws.app_content_rect()
 
     def first():
         return ui_draw.text_at(con._host, "log", cx + 40, top + 24)[0]

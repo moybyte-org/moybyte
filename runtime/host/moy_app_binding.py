@@ -95,6 +95,7 @@ _SIGS = (
     ("moy_app_policy_error", [c.POINTER(_Policy), _PCHAR, _SIZE], _SIZE),
     ("moy_app_id_for", [_PCHAR, _SIZE, _PCHAR, _SIZE, _PCHAR, _SIZE], _SIZE),
     ("moy_app_surface_write", [_P, c.POINTER(_Surf)], _U32),
+    ("moy_app_surface_set", [_P, _U32, c.POINTER(_Surf)], c.c_int),
     ("moy_app_pointer_bind", [_P, _P], None),
     ("moy_app_surface_canvas", [_P, _U32, _PU32], c.c_int),
     ("moy_app_surface_size", [_P, _U32, c.POINTER(c.c_int32), c.POINTER(c.c_int32)],
@@ -532,6 +533,15 @@ def binding(sanitize=False):
                 if mask & (1 << slot):
                     self._canvases[slot] = canvas
             return None
+
+        def surface_set(self, g, canvas, w, h, fs, cs, windowed, content):
+            cx, cy, cw, ch = content
+            s = _Surf(_canvas_handle(canvas), int(w), int(h), 0, 0, int(cx), int(cy), int(cw), int(ch),
+                      int(fs), int(cs), 1 if windowed else 0)
+            if lib.moy_app_surface_set(self._p, g & 0xFFFFFFFF, c.byref(s)) != 0:
+                return False
+            self._canvases[g & 0xFF] = canvas
+            return True
 
         def bind_pointer(self, p):
             ok = isinstance(p, c.Structure) and type(p).__name__ == "Pointer"

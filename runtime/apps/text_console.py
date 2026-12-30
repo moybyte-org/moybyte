@@ -162,7 +162,6 @@ class TextConsole:
         and its Player); `restart()` runs the script that ended again."""
         self._damage = ctx.damage
         self._theme = ctx.theme
-        self._surface = ctx.surface
         self._inp = inp
         self._served = served
         self._restart = restart
@@ -454,9 +453,10 @@ class TextConsole:
         columns. Takes no arguments -- it is called exactly where a cart's
         `_draw` would be. The shell's pixels, not the script's: its fonts
         and its colours, whatever the app-cart boundary is at."""
-        cv = self._served().canvas
+        run = self._served()
+        cv = run.canvas
         fs = max(1, int(getattr(cv, "font_scale", 1) or 1))
-        rect = self._surface.content_rect()
+        rect = run.player.ws.app_content_rect() if run.player is not None else (0, 0, cv.w, cv.h)
         self.cols = max(self.MIN_COLS, (rect[2] - 16 * fs) // (_ui_draw.font("mono")[1] * fs))
         moved = self._shown_gen != self._gen
         self._sync()

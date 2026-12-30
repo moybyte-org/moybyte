@@ -429,6 +429,7 @@ class Player(PlayerDiag):
         self.game_ui = None          # a Python game's pages (player_tree.GameTree)
         self.world = None            # a Python game's 2D world (world2d.WorldRun)
         self._run_handle = 0          # the kernel Player's handle on this run, or 0
+        self._placed = None          # its grant's surface row as `place` last wrote it
         self.app_ctx = None          # a user app's, script's or game's context: its run grant
         self._grant_perms = None     # a game's grant's permissions (_game_perms)
         self._files = None            # a Python run's files (_open_files)
@@ -624,6 +625,7 @@ class Player(PlayerDiag):
         is the run's, ended with it."""
         self._end_grant()
         self.app_ctx = ctx
+        self.place()
 
     def _end_grant(self):
         """The run is over: its grant ends, and so does any store session it
@@ -632,6 +634,7 @@ class Player(PlayerDiag):
         left open at its close, through the grant, so the grant outlives it."""
         self._close_lua()
         ctx, self.app_ctx = self.app_ctx, None
+        self._placed = None
         self._grant_perms = None
         if ctx is not None:
             ctx.end()
@@ -731,6 +734,37 @@ class Player(PlayerDiag):
                 ed.close()
             except Exception:  # noqa: BLE001 -- teardown must never raise
                 pass
+
+    def place(self):
+        """This run's room, worked out as its code is about to run (its start,
+        a tick, a window event) and kept in its own grant's row (native/moy_app)
+        where it moved: what `content_rect()` and `bar_h()` answer. The run
+        being served is this one, front or not (`Procs._install`), so what it
+        reads is its own window's and its own bar's, never those of what
+        stands in front of it."""
+        ctx = self.app_ctx
+        if ctx is None:
+            return
+        ws = self.ws
+        run = self.run
+        cv = run.canvas
+        r = ws.app_content_rect()
+        if run.app_window_canvas:
+            wh = ws.app_window_size()
+            w = wh[0]
+            h = wh[1]
+        else:
+            w = cv.w
+            h = cv.h
+        fs = ws.look.effective_font_scale()
+        cs = ws.look.effective_chrome_scale()
+        win = ws.windowed_chrome
+        p = self._placed
+        if (p is not None and p[0] == ctx.grant and p[1] is cv and p[2] == w and p[3] == h and p[4] == fs
+                and p[5] == cs and p[6] == win and p[7] == r[0] and p[8] == r[1] and p[9] == r[2] and p[10] == r[3]):
+            return
+        ws.app_abi.surface_set(ctx.grant, cv, w, h, fs, cs, win, r)
+        self._placed = (ctx.grant, cv, w, h, fs, cs, win, r[0], r[1], r[2], r[3])
 
     def _layout_args(self):
         """`(w, h, fs)` for a responsive app cart's `_layout` (#181).
@@ -2494,6 +2528,7 @@ class Player(PlayerDiag):
             exc, self._exit = self._exit, None
             self.capture_frame_error(ws, exc)
         if self.cart_error is None and not self._left:
+            self.place()
             if not self.detached:
                 self._tick_keys(ws)
             fed = self.focus_editor
@@ -3010,6 +3045,7 @@ class Player(PlayerDiag):
                 ev = ns.get("_moy_events")
         if fn is None and ev is None:
             return True
+        self.place()
         ws = self.ws
         if self.world is not None:
             _moybyte._ENTER[self.pid]()

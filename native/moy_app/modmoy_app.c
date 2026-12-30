@@ -9,6 +9,7 @@
 //   app.regrant(id, roles, svc, kind=None) -> rows   every RUN row of `id` recomputed
 //   app.end(h), app.count(), app.damage_take(), app.damage_drop(), app.counts()
 //   app.surface_write(canvas, w, h, fs, cs, windowed, content, ox=0, oy=0)
+//   app.surface_set(h, canvas, w, h, fs, cs, windowed, content)   a run's
 //   app.bind_pointer(pointer), app.theme_write(name, variant, colors) -> gen,
 //   app.serve(role, server),
 //   app.store_bind(root, readable, writable, no_store)   the shell's writes
@@ -359,26 +360,48 @@ static uint32_t canvas_handle(mp_obj_t cv) {
     return (uint32_t)mp_obj_get_int_truncated(h[0]);
 }
 
+// A surface row from (canvas, w, h, fs, cs, windowed, content); `content` is
+// the content rect, (x, y, w, h).
+static void surface_of(const mp_obj_t *args, moy_app_surface_t *s) {
+    memset(s, 0, sizeof(*s));
+    s->canvas = canvas_handle(args[0]);
+    s->w = (int32_t)mp_obj_get_int(args[1]);
+    s->h = (int32_t)mp_obj_get_int(args[2]);
+    s->font_scale = (uint8_t)mp_obj_get_int(args[3]);
+    s->chrome_scale = (uint8_t)mp_obj_get_int(args[4]);
+    s->windowed = mp_obj_is_true(args[5]) ? 1u : 0u;
+    mp_obj_t *cr;
+    mp_obj_get_array_fixed_n(args[6], 4, &cr);
+    s->cx = (int32_t)mp_obj_get_int(cr[0]);
+    s->cy = (int32_t)mp_obj_get_int(cr[1]);
+    s->cw = (int32_t)mp_obj_get_int(cr[2]);
+    s->ch = (int32_t)mp_obj_get_int(cr[3]);
+}
+
+// surface_set(h, canvas, w, h, fs, cs, windowed, content): grant `h`'s row
+// alone, and the canvas object it answers.
+static mp_obj_t app_surface_set(size_t n_args, const mp_obj_t *args) {
+    app_obj_t *self = MP_OBJ_TO_PTR(args[0]);
+    app_of(args[0]);
+    uint32_t g = (uint32_t)mp_obj_get_int_truncated(args[1]);
+    moy_app_surface_t s;
+    surface_of(args + 2, &s);
+    if (moy_app_surface_set(self->a, g, &s) != MOY_APP_OK) {
+        return mp_const_false;
+    }
+    self->canvases[g & 0xffu] = args[2];
+    return mp_const_true;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(app_surface_set_obj, 9, 9, app_surface_set);
+
 // surface_write(canvas, w, h, fs, cs, windowed, content, ox=0, oy=0): the
-// surface row of every grant holding the role, and the canvas object each
-// answers. `content` is the content rect, (x, y, w, h).
+// surface row of every shipped grant holding the role, and the canvas object
+// each answers.
 static mp_obj_t app_surface_write(size_t n_args, const mp_obj_t *args) {
     app_obj_t *self = MP_OBJ_TO_PTR(args[0]);
     app_of(args[0]);
     moy_app_surface_t s;
-    memset(&s, 0, sizeof(s));
-    s.canvas = canvas_handle(args[1]);
-    s.w = (int32_t)mp_obj_get_int(args[2]);
-    s.h = (int32_t)mp_obj_get_int(args[3]);
-    s.font_scale = (uint8_t)mp_obj_get_int(args[4]);
-    s.chrome_scale = (uint8_t)mp_obj_get_int(args[5]);
-    s.windowed = mp_obj_is_true(args[6]) ? 1u : 0u;
-    mp_obj_t *cr;
-    mp_obj_get_array_fixed_n(args[7], 4, &cr);
-    s.cx = (int32_t)mp_obj_get_int(cr[0]);
-    s.cy = (int32_t)mp_obj_get_int(cr[1]);
-    s.cw = (int32_t)mp_obj_get_int(cr[2]);
-    s.ch = (int32_t)mp_obj_get_int(cr[3]);
+    surface_of(args + 1, &s);
     s.ox = n_args > 8 ? (int32_t)mp_obj_get_int(args[8]) : 0;
     s.oy = n_args > 9 ? (int32_t)mp_obj_get_int(args[9]) : 0;
     uint32_t mask = moy_app_surface_write(self->a, &s);
@@ -639,6 +662,7 @@ static const mp_rom_map_elem_t app_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_copy_gen), MP_ROM_PTR(&app_copy_gen_obj) },
     { MP_ROM_QSTR(MP_QSTR_served), MP_ROM_PTR(&app_served_obj) },
     { MP_ROM_QSTR(MP_QSTR_surface_write), MP_ROM_PTR(&app_surface_write_obj) },
+    { MP_ROM_QSTR(MP_QSTR_surface_set), MP_ROM_PTR(&app_surface_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_bind_pointer), MP_ROM_PTR(&app_bind_pointer_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme_write), MP_ROM_PTR(&app_theme_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_serve), MP_ROM_PTR(&app_serve_obj) },

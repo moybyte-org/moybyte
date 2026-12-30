@@ -49,7 +49,6 @@ class CanvasBinding:
         run.promoted = ws.bound_sys_canvas is None
         if run.promoted:
             ws.bound_sys_canvas = stock    # promote: the boot canvas is the glass
-            ws.surface_write()
         run.canvas = small
         return True
 
@@ -92,7 +91,6 @@ class CanvasBinding:
         run.promoted = False
         run.canvas = sc
         run.app_full_canvas = True
-        ws.surface_write()             # the strip is the responsive one now
         return True
 
     def _bind_window_canvas(self):
@@ -120,7 +118,6 @@ class CanvasBinding:
         run.canvas = cv
         run.app_full_canvas = True
         run.app_window_canvas = True
-        ws.surface_write()
         return True
 
     def release_run_canvas(self):
@@ -137,7 +134,6 @@ class CanvasBinding:
         run.barless = run.page_over = run.whole = False
         stock = run.stock
         if stock is None:
-            ws.surface_write()
             return
         if run.canvas is run.bound:
             run.canvas = stock
@@ -145,4 +141,3 @@ class CanvasBinding:
             ws.bound_sys_canvas = None     # back to the shared-canvas degradation
         run.bound = run.stock = None
         run.promoted = False
-        ws.surface_write()
