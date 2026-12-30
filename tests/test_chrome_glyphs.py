@@ -101,7 +101,7 @@ def test_one_raster_and_no_pushed_copy():
                 rel = os.path.relpath(os.path.join(base, f), ROOT)
                 assert "_GLYPHS" not in src.replace("ICON_GLYPHS", "").replace(
                     "P8_GLYPHS", "").replace("MOY_UI_GLYPHS", "").replace(
-                    "FONT_GLYPHS", ""), rel
+                    "FONT_GLYPHS", "").replace("MOY_RING_GLYPHS", ""), rel
                 assert "chrome_glyph" not in src and "glyph_put" not in src, rel
     from tools import gen_os_table
     rows = gen_os_table.role_table()
