@@ -485,7 +485,7 @@ UNDIM = ("(lambda s, l: s.get('pass_light') is not None and "
 # client's. Their number. Run before a check pairs, after it, and after a pass's
 # suite, so a check that failed or was killed leaves none behind.
 BROWSERS_OFF = ("sum([ws.webhost.forget(k[0]) for k in ws.webhost.browsers() "
-                "if k[3].startswith('Headless Chrome') or k[3] == 'zbench'])")
+                "if k[3].split(' on ')[0] in ('Headless Chrome', 'zbench')])")
 
 
 def _run_board(row, a, ctx):
