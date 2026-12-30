@@ -99,7 +99,7 @@ VARIANTS = (
     ("stable", "Latest", "firmware-latest",
      "the tested release, and what the stable OTA channel serves"),
     ("beta", "Dev", "firmware-beta",
-     "built from dev with each deploy of this site -- newer, and not board-tested"),
+     "built from dev with each deploy of this site: newer, and not board-tested"),
 )
 
 # The sites a channel publishes BESIDE the stable one (tools/site_local.sh
@@ -241,7 +241,7 @@ def palette():
 # `no_reset` out of it, for a fortnight after that board moved to
 # USB-Serial/JTAG (2026-08-30).
 INSTALL_CONSOLE = ("Installs Moybyte fresh. Erases the board&rsquo;s internal "
-                   "storage; an SD card is not touched.")
+                   "storage. An SD card is not touched.")
 # The card's first choice, Update or Fresh install: each kind's title and the
 # one line of what it keeps or erases. A board with no `update` image updates
 # itself over Wi-Fi, and its Update says where (`self_update`).
@@ -262,13 +262,11 @@ BOARDS = [
         # A write's trailing reset does not start the app on this board, a
         # second one does (its README, "Flashing"): the page resets it on the
         # way out all the same, and the finish line names RST.
-        "manual": "Skip the reset &mdash; I have put the board in download mode "
-                  "myself (hold the <b>trackball</b> in while powering it on, "
-                  "then let go). Try this if connecting fails.",
-        "done": "Written. Press <b>RST</b> on the board to start it.",
-        "prep": "Plug into the board&rsquo;s USB-C port. It resets into the "
-                "loader on its own; when the write finishes, <b>press "
-                "RST</b>.",
+        "manual": "Connecting fails? Hold the <b>trackball</b> in while powering "
+                  "it on, then let go. Then tick this and flash again.",
+        "done": "Done. Press <b>RST</b> on the board to start it.",
+        "prep": "Plug into the board&rsquo;s USB-C port. When it&rsquo;s done, "
+                "<b>press RST</b>.",
         "install": INSTALL_CONSOLE,
         "cli": "make firmware-flash-tdeck-mainline PORT=/dev/ttyACM0",
     },
@@ -279,15 +277,14 @@ BOARDS = [
         "images": ("moybyte_p4.bin",),
         "offset": 0x2000,
         "baud": 3000000,
-        "done": "Done &mdash; the board is rebooting into this build.",
-        "prep": "Plug into the board&rsquo;s USB-C debug port. It resets into "
-                "the loader and back on its own.",
+        "done": "Done. The board is restarting.",
+        "prep": "Plug into the board&rsquo;s USB-C debug port. It restarts by "
+                "itself.",
         "install": INSTALL_CONSOLE,
         # The escape hatch for a reset that will not take: hold BOOT (GPIO35 on
         # this board), tap RESET, and the browser skips its own reset entirely.
-        "manual": "Skip the reset &mdash; I have put the board in download mode "
-                  "myself (hold <b>BOOT</b>, tap <b>RESET</b>, release BOOT). Try "
-                  "this if connecting fails.",
+        "manual": "Connecting fails? Hold <b>BOOT</b>, tap <b>RESET</b>, then let "
+                  "go of BOOT. Then tick this and flash again.",
         "cli": "make firmware-flash-p4 PORT=/dev/ttyACM0",
     },
     {
@@ -299,16 +296,13 @@ BOARDS = [
         "images": ("moybyte_guition_p4.bin",),
         "offset": 0x2000,
         "baud": 921600,
-        "done": "Done &mdash; the board is rebooting into this build.",
-        "prep": "Plug into the board&rsquo;s USB-C port. It resets into the "
-                "loader and back on its own.",
+        "done": "Done. The board is restarting.",
+        "prep": "Plug into the board&rsquo;s USB-C port. It restarts by itself.",
         "install": INSTALL_CONSOLE,
-        "manual": "Skip the reset &mdash; I have put the board in download mode "
-                  "myself (hold <b>BOOT</b>, tap <b>RST</b>, release BOOT). Try "
-                  "this if connecting fails.",
+        "manual": "Connecting fails? Hold <b>BOOT</b>, tap <b>RST</b>, then let "
+                  "go of BOOT. Then tick this and flash again.",
         "cli": "make firmware-flash-guition-p4 PORT=/dev/ttyACM0",
-        "beta": "Fast games make the whole panel blink for a frame, and "
-                "WiFi doesn't work on this board yet.",
+        "beta": "It can&rsquo;t play with another console yet.",
     },
     {
         # The Elecrow CrowPanel Advance 10.1" (SKU DHE04310D): the Waveshare's
@@ -320,17 +314,15 @@ BOARDS = [
         "images": ("moybyte_elecrow_p4.bin",),
         "offset": 0x2000,
         "baud": 921600,
-        "done": "Done &mdash; the board is rebooting into this build.",
-        "prep": "Plug into the board&rsquo;s UART USB-C port. It resets into "
-                "the loader and back on its own.",
+        "done": "Done. The board is restarting.",
+        "prep": "Plug into the board&rsquo;s UART USB-C port. It restarts by "
+                "itself.",
         "install": INSTALL_CONSOLE,
-        "manual": "Skip the reset &mdash; I have put the board in download mode "
-                  "myself (hold <b>BOOT</b>, tap <b>RESET</b>, release BOOT). "
-                  "Try this if connecting fails.",
+        "manual": "Connecting fails? Hold <b>BOOT</b>, tap <b>RESET</b>, then let "
+                  "go of BOOT. Then tick this and flash again.",
         "cli": "make firmware-flash-elecrow-p4 PORT=/dev/ttyUSB0",
-        "beta": "Consoles can't link over the radio on this board yet, and the "
-                "browser console needs a TF card: the internal storage is too "
-                "small for it.",
+        "beta": "It can&rsquo;t play with another console yet, and to use it from "
+                "a browser you need a TF card in it.",
     },
     {
         # The Guition JC3248W535 (#202, ported 2026-08-18): the third board,
@@ -342,13 +334,11 @@ BOARDS = [
         "images": ("moybyte_guition_s3.bin",),
         "offset": 0x0,
         "baud": 460800,
-        "done": "Done &mdash; the board is rebooting into this build.",
-        "prep": "Plug into the board&rsquo;s USB-C port. It resets into the "
-                "loader and back on its own.",
+        "done": "Done. The board is restarting.",
+        "prep": "Plug into the board&rsquo;s USB-C port. It restarts by itself.",
         "install": INSTALL_CONSOLE,
-        "manual": "Skip the reset &mdash; I have put the board in download "
-                  "mode myself (hold <b>BOOT</b>, tap <b>RST</b>, release "
-                  "BOOT). Try this if connecting fails.",
+        "manual": "Connecting fails? Hold <b>BOOT</b>, tap <b>RST</b>, then let "
+                  "go of BOOT. Then tick this and flash again.",
         "cli": "make firmware-flash-guition-s3 PORT=/dev/ttyACM1",
     },
     {
@@ -361,14 +351,12 @@ BOARDS = [
         "images": ("moybyte_cores3.bin",),
         "offset": 0x0,
         "baud": 460800,
-        "done": "Done &mdash; the board is rebooting into this build.",
-        "prep": "Plug into the board&rsquo;s USB-C port. It resets into the "
-                "loader and back on its own.",
+        "done": "Done. The board is restarting.",
+        "prep": "Plug into the board&rsquo;s USB-C port. It restarts by itself.",
         "install": INSTALL_CONSOLE,
-        "manual": "Skip the reset &mdash; I have put the board in download mode "
-                  "myself (hold the <b>reset</b> button beside the USB port for "
-                  "about 3&nbsp;s, until the green LED lights). Try this if "
-                  "connecting fails.",
+        "manual": "Connecting fails? Hold the <b>reset</b> button beside the USB "
+                  "port for about 3&nbsp;s, until the green LED lights. Then tick "
+                  "this and flash again.",
         "cli": "make firmware-flash-cores3 PORT=/dev/ttyACM0",
     },
     {
@@ -386,14 +374,13 @@ BOARDS = [
         "images": ("moybyte_zero.bin",),
         "offset": 0x0,
         "baud": 460800,
-        "manual": "Skip the reset &mdash; I have put the board in download mode "
-                  "myself (hold <b>BOOT</b> while you plug it in). Try this if "
-                  "connecting fails.",
-        "done": "Done &mdash; the board is rebooting into this build.",
-        "prep": "This board has no screen. Plug it into its USB-C port; it "
-                "resets into the loader and back on its own.",
+        "manual": "Connecting fails? Hold <b>BOOT</b> while you plug it in. Then "
+                  "tick this and flash again.",
+        "done": "Done. The board is restarting.",
+        "prep": "This board has no screen. Plug into its USB-C port. It restarts "
+                "by itself.",
         "install": "Installs Moybyte fresh. Erases the board&rsquo;s internal "
-                   "storage, its carts and saves with it.",
+                   "storage, with its carts and saves.",
         "self_update": "This board updates itself over Wi-Fi: open its page in a "
                        "browser and pick Update in its Settings.",
         "cli": "make firmware-flash-zero PORT=/dev/ttyACM0",
@@ -408,14 +395,13 @@ BOARDS = [
         "images": ("moybyte_c3_zero.bin",),
         "offset": 0x0,
         "baud": 460800,
-        "manual": "Skip the reset &mdash; I have put the board in download mode "
-                  "myself (hold <b>BOOT</b> while you plug it in). Try this if "
-                  "connecting fails.",
-        "done": "Done &mdash; the board is rebooting into this build.",
-        "prep": "This board has no screen. Plug it into its USB-C port; it "
-                "resets into the loader and back on its own.",
+        "manual": "Connecting fails? Hold <b>BOOT</b> while you plug it in. Then "
+                  "tick this and flash again.",
+        "done": "Done. The board is restarting.",
+        "prep": "This board has no screen. Plug into its USB-C port. It restarts "
+                "by itself.",
         "install": "Installs Moybyte fresh. Erases the board&rsquo;s internal "
-                   "storage, its carts and saves with it.",
+                   "storage, with its carts and saves.",
         "update": "Updates Moybyte and keeps the board&rsquo;s carts and saves. "
                   "The board fetches the browser console that fits once it is "
                   "online.",
@@ -537,45 +523,42 @@ del _board
 # claims, same order. Keep them in step: a feature that only exists in one of
 # them is a bug. Each id names a tile tools/make_feature_tiles.py draws.
 FEATURES = [
-    ("windows", "Windows and processes",
-     "The launcher, the editor and your game are all processes under one window "
-     "manager: fullscreen on a handheld, overlapping windows on a desktop board."),
+    ("windows", "Windows",
+     "Small screens show one thing at a time. Big ones are a desk, with your "
+     "games, the editor and the apps in windows."),
     ("editors", "Editors on the device",
-     "Code, blocks, sprites, maps, scenes and music, on the board itself. "
-     "Autosave with undo, and a crash opens the code at the failing line."),
+     "Code, blocks, sprites, maps, scenes and music, on the board itself. It "
+     "saves as you go and has undo. If your game crashes, it takes you to the "
+     "line."),
     ("apps", "Apps",
-     "Paint, Files, Notes, Storybook, Calc and Settings. Drawings and documents "
-     "go into a shared store that carts can read."),
+     "Paint, Files, Notes, Storybook, Calc and more. A drawing from Paint can go "
+     "in your game."),
     ("languages", "Python and Lua",
-     "Write carts in either language. The verbs are the same in both, so a cart "
-     "ports line by line."),
+     "Write your game in either. The functions have the same names in both."),
     ("multiplayer", "Local multiplayer",
-     "Two consoles in the same room find each other over ESP-NOW and play one "
-     "game on two screens. No router, no cables."),
+     "Two consoles in the same room play one game on two screens. No router, no "
+     "cables. Not on the 10&Prime; boards yet."),
     ("pico8", "PICO-8 import",
      "Drop a <code>.p8</code> or <code>.p8.png</code> cart on the browser "
-     "console and it becomes a Lua cart &mdash; art, map, sound and code "
-     "&mdash; that opens in the editors."),
+     "console and it becomes a Lua cart you can open in the editors."),
     ("folders", "Carts are folders",
-     "A manifest, a script, sprites, a map and sounds. There is no build step: "
-     "a folder in the cart store is a cart on the launcher."),
+     "A cart is a folder with a script, sprites, a map and sounds. There&rsquo;s "
+     "no build step."),
     ("updates", "Updates",
-     "Signed over-the-air updates on a stable and a beta channel. If a new image "
-     "doesn&rsquo;t boot, the board goes back to the one before."),
+     "Over Wi-Fi, on a stable or a beta channel. If a new version won&rsquo;t "
+     "start, many boards go back to the old one."),
     ("browser", "In the browser",
-     "The same console runs in a tab and keeps your carts there. A board can also "
-     "serve it over WiFi, so a phone or laptop edits that board&rsquo;s carts."),
+     "The same console runs in a tab and keeps your carts there. You can also "
+     "open a board&rsquo;s own page over Wi-Fi and edit its carts from a phone or "
+     "laptop."),
     ("compiled", "Compiled carts",
-     "C, C++ or Rust compiled to WebAssembly instead of Python or Lua. A board "
-     "runs it natively for its own chip; the browser console runs it on the "
-     "browser&rsquo;s own engine. Doom and Jet Teapot are compiled carts."),
+     "You can write a cart in C, C++ or Rust too. Doom is one."),
     ("getcarts", "Get Carts",
-     "The console&rsquo;s store installs carts other people publish, over WiFi "
-     "on a board or in the browser, showing each cart&rsquo;s licence before it "
-     "fetches. The catalogue is moybyte-org/carts."),
+     "The console&rsquo;s store. It gets carts over Wi-Fi, or in the browser, and "
+     "says which licence each one has."),
     ("yours", "Make it yours",
-     "Wallpapers &mdash; a cart can be one, running live &mdash; window themes "
-     "and the system&rsquo;s icons are all editable on the console."),
+     "Pick a wallpaper, or run a cart as one. You can make your own colours for "
+     "the windows too."),
 ]
 FEATURE_SRC = os.path.join(ROOT, "docs", "media", "features")
 TILE_W = 256
@@ -593,25 +576,21 @@ TARGETS = [
     ("LilyGO T-Deck Plus", "ESP32-S3",
      "320&times;240 handheld with keyboard, trackball and touch."),
     ("Waveshare ESP32-P4 7B", "ESP32-P4",
-     "7&Prime; 1024&times;600 touch screen, windowed desktop."),
+     "7&Prime; 1024&times;600 touch screen, with windows."),
     ("Guition JC8012P4A1C", "ESP32-P4",
-     "10.1&Prime; 1280&times;800 touch screen, the same desktop as the "
-     "Waveshare."),
+     "10.1&Prime; 1280&times;800 touch screen, with windows."),
     ("Elecrow CrowPanel Advance 10.1&Prime;", "ESP32-P4",
-     "10.1&Prime; 1024&times;600 touch screen, the same desktop as the "
-     "Waveshare."),
+     "10.1&Prime; 1024&times;600 touch screen, with windows."),
     ("Guition JC3248W535", "ESP32-S3",
      "3.5&Prime; 320&times;480 touch screen, held upright."),
     ("M5Stack CoreS3 SE", "ESP32-S3",
-     "2&Prime; 320&times;240 touch screen with a gamepad, the T-Deck's "
-     "console."),
+     "2&Prime; 320&times;240 touch screen with a gamepad or a keyboard."),
     ("Seeed XIAO ESP32-S3", "ESP32-S3",
-     "No screen: it stores carts and serves the browser console over WiFi."),
+     "No screen. It keeps your carts, and you use it from a browser over Wi-Fi."),
     ("Browser", "WebAssembly",
-     "MicroPython and the same C drawing code, compiled to wasm. It is what "
-     "runs on this page."),
+     "The one running on this page."),
     ("PC simulator", "Python + C",
-     "The same modules the firmware freezes, running on your computer."),
+     "The same code, running on your computer."),
 ]
 
 
@@ -833,7 +812,7 @@ def font_face(url=None):
 STATUS = [
     ("ok", "Eight boards", "ESP32-S3, ESP32-P4 and ESP32-C3"),
     ("ok", "Editors", "on the device itself"),
-    ("ok", "OTA updates", "stable and beta"),
+    ("ok", "Wi-Fi updates", "stable and beta"),
     ("ok", "In the browser", "nothing to install"),
 ]
 
@@ -895,9 +874,8 @@ def flash_cards(cards):
             li.append('<p class="betanote"><b>Beta:</b> %s</p>' % c["beta"])
         if not fw:
             li.append('<p class="fwmeta">no published build</p>'
-                      '<p>CI has not left a live image for this board &mdash; the '
-                      'firmware workflow is dispatched by hand and its artifacts '
-                      'expire. Build and flash it from a checkout:</p>'
+                      '<p>There&rsquo;s nothing to download for this board right '
+                      'now. Build and flash it from a checkout:</p>'
                       '<pre>%s</pre>' % c["cli"])
             out.append("\n".join(li) + "</li>")
             continue
@@ -1573,9 +1551,9 @@ def page(pal, has_player, cards, channel=None, stills=False, notes=None):
     # to write.
     flash_hint = "" if not published else (
         '  <div class="hint lines">\n'
-        '    <span>The install starts a board fresh: it erases the carts and saves '
-        'kept on the board itself. An SD card is not touched.</span>\n'
-        '    <span>The first boot after it takes about half a minute.</span>\n'
+        '    <span>A fresh install erases the carts and saves on the board itself. '
+        'An SD card is not touched.</span>\n'
+        '    <span>The first start after it takes about half a minute.</span>\n'
         '  </div>\n')
     flash_js = ""
     if published:
@@ -1593,7 +1571,7 @@ def page(pal, has_player, cards, channel=None, stills=False, notes=None):
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <title>%(title_pre)smoybyte &mdash; a small operating system for ESP32 boards</title>
 %(robots)s
-<meta name="description" content="A small operating system for ESP32 boards. Its software is cartridges you can open, change and run on the board itself. Try it in the browser.">
+<meta name="description" content="A small operating system for ESP32 boards. Its software is cartridges you can play, open and change on the board itself. Try it in the browser.">
 %(scheme_head)s
 <style>
 %(site_css)s/* --- hero ------------------------------------------------------------------ */
@@ -1770,11 +1748,11 @@ body.noscroll{overflow:hidden}
     <div>
       <p class="eyebrow">Source-available firmware &middot; FSL-1.1-MIT</p>
       <h1 class="px">A small <em>operating system</em> for ESP32 boards.</h1>
-      <p class="lead">Its software is cartridges &mdash; games, wallpapers and
-        tools &mdash; and you can open, change and run any of them on the board
-        itself, with no computer attached.</p>
-      <p class="sub">It runs on eight off-the-shelf ESP32 boards, on a PC, and in
-        the browser below.</p>
+      <p class="lead">Its software is cartridges: games, wallpapers and tools.
+        You can open most of them and change them on the board itself, without
+        a computer.</p>
+      <p class="sub">It runs on eight boards you can buy, on a PC, and in the
+        browser below.</p>
       <div class="btns">
         <button class="btn pri" id="go" type="button">Try it in the browser &#9656;</button>
         <a class="btn" href="https://spec.moybyte.com/spec.html">The cart spec</a>
@@ -1789,8 +1767,8 @@ body.noscroll{overflow:hidden}
   </div>
 
   <div class="console" id="console">
-    <p class="slead">The same system the boards run, compiled to WebAssembly.
-      Click it to start.</p>
+    <p class="slead">This is the same system the boards run. Click it to
+      start.</p>
 %(stage)s
     <div class="hint">
       <span>Click the screen, then use the arrow keys, Z and X. Pick <b>Make</b> for
@@ -1803,11 +1781,10 @@ body.noscroll{overflow:hidden}
 
 <section id="flash"><div class="wrap">
   <h2>Put it on a board</h2>
-  <p class="slead">Pick your device, plug it in over USB, and flash the latest
-    release from this page. Needs Chrome, Edge or Opera on a desktop; Firefox and
-    Safari have no Web Serial.</p>
+  <p class="slead">Pick your board, plug it in over USB and flash the latest
+    release from this page. You need Chrome, Edge or Opera on a computer.</p>
   <p class="warnbox" id="fw-nowebserial" hidden>This browser has no Web Serial, so
-    the flash buttons are off. Download the image instead and write it with
+    the flash buttons are off. Download the image and write it with
     <code>esptool</code>, at the offset on its card.</p>
   <label class="devpick"><span>Your device</span>
     <select id="device">
@@ -1830,8 +1807,6 @@ body.noscroll{overflow:hidden}
 
 <section id="runs"><div class="wrap">
   <h2>What it runs on</h2>
-  <p class="slead">One codebase: each firmware build freezes the same modules the
-    simulator and the browser run.</p>
   <ul class="cards">
 %(targets)s
   </ul>

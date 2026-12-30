@@ -12,7 +12,7 @@ let consoles = moyKept.read(), newest = null;
 const shown = new Map();     // console id -> [sentence, class, link]
 
 function write() {
-    if (!moyKept.write(consoles)) say("This browser keeps nothing for this site: the list lasts this visit.");
+    if (!moyKept.write(consoles)) say("This browser won't save the list, so it's gone when you close the page.");
 }
 function say(t, cls) {
     const s = document.getElementById("said");
@@ -107,8 +107,8 @@ document.getElementById("add").addEventListener("submit", (e) => {
     e.preventDefault();
     const a = moyKept.address(document.getElementById("address").value);
     if (!a) {
-        say("That is not an address: type the one the console shows, like kitchen.local, "
-            + "192.168.1.57 or http://192.168.1.57:8080. No path after it.", "bad");
+        say("That's not an address. Type the one the console shows, like kitchen.local, "
+            + "192.168.1.57 or http://192.168.1.57:8080, with nothing after it.", "bad");
         return;
     }
     const name = document.getElementById("name").value.trim().slice(0, 40) || a.address;
