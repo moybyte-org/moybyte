@@ -2148,8 +2148,8 @@ ui.page("found", function()
                  .. "child as well, and this screen doesn't ask first. Look in its Settings, Voice assistants, Expose. For "
                  .. "recipes alone, choose an assistant that has no device control.", { wrap = "word", lines = 7, tone = "dim" })
         said("A console that should open Moy Home whenever it starts: its Settings, Front page, Start in.", { tone = "dim" })
-        ui.button("found_done", { kind = "primary" })
     end)
+    ui.foot(function() ui.button("found_done", { kind = "primary" }) end)
 end, { title = "Your home", shown = "page_shown" })
 
 -- -- locks, doors and alarms -------------------------------------------------------
@@ -2312,7 +2312,7 @@ ui.page("more", function()
     rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
-            said("Moy Home can't warn you while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
+            said("Moy Home can't tell you about the door while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
