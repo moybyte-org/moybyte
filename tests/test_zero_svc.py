@@ -651,3 +651,42 @@ def test_a_removal_takes_the_settings_of_an_app_whose_folder_has_another_name(ca
     shutil.rmtree(os.path.join(carts, "radio.moy"))
     zero_host.drop_gone(carts, ["radio.moy"])
     assert host.rows.get("service_run", None) is None
+
+
+def test_a_removal_by_another_hand_reaches_the_running_services(carts, monkeypatch):
+    """The C shell's `pkg remove` over SSH: it writes the settings' file, and
+    tells the web host, whose loop has the services' host stop the service
+    and drop its own copy of the rows, which its next save would write back."""
+    import moy_webhost
+    import zero_host
+    from net_ports import free_port
+    from runtime import app_keys, moy_docs, net_binding
+    _install(carts, autostart=False)
+    rows = {"theme": "dusk", "consent": {"moymesh": {"perms": [], "off": []}, "other": {"perms": [], "off": []}},
+            "service_run": {"moymesh": True}}
+    moy_docs.save_system(rows, carts)
+    host = zero_svc.Services(carts)
+    assert host.boot() == ["moymesh"]
+    for _ in range(50):
+        host.turn()
+    app_keys.make(carts, "moymesh", "node")
+    system = moy_webhost.StoreSystem(carts, host.rows, host.keys_changed)
+    monkeypatch.setattr(zero_host, "SERVICES", [host, system])
+    web = moy_webhost.WebHost(carts, port=free_port(), system=system,
+                              on_sync=lambda folders: zero_host.drop_gone(carts, folders))
+    web.start(ip="127.0.0.1")
+    try:
+        web.poll()
+        assert web.serving
+        shutil.rmtree(os.path.join(carts, "moymesh.moy"))
+        moy_docs.save_system({"theme": "dusk", "consent": {"other": {"perms": [], "off": []}}}, carts)
+        net_binding._lib().moy_web_shelf_gone(b"moymesh.moy")
+        web.poll()
+        for _ in range(50):
+            host.turn()
+        assert not host.running, host.info()
+        assert app_keys.public(carts, "moymesh", "node") is None
+        host.rows.set("theme", "dawn")
+        assert moy_docs.load_system(carts) == {"theme": "dawn", "consent": {"other": {"perms": [], "off": []}}}
+    finally:
+        web.stop()

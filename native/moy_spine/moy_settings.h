@@ -90,8 +90,10 @@ int moy_settings_delete(moy_settings_t *s, const char *key, size_t key_len);
 // string: 1 when it had one, 0 when not, -1 with no memory for the new text.
 // A row left empty goes, unless `keep`.
 int moy_settings_without(moy_settings_t *s, const char *key, const char *name, int keep);
-// Every row of service `name` so: 1 when one changed, 0, or -1.
-int moy_settings_forget_service(moy_settings_t *s, const char *name);
+// Every row of service `name` so, and with `consent` the app's own record of
+// it (app_perms.Consent, for a store whose console keeps no copy of them): 1
+// when one changed, 0, or -1.
+int moy_settings_forget_service(moy_settings_t *s, const char *name, int consent);
 
 // THE SETTINGS LOCK. The kernel's rows are written by the VM's Python (its
 // Settings binding) and by a program's own task (native/moy_app's prefs rows),

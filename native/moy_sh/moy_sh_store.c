@@ -296,13 +296,11 @@ static int forget_kept(moy_sh_t *s, const char *root, const char *aid) {
     if (rows == NULL) {
         return 1;
     }
-    int consent = moy_settings_without(rows, "consent", aid, 1);
-    int service = moy_settings_forget_service(rows, aid);
-    int code = 0;
-    if (consent < 0 || service < 0) {
+    int code = 0, rc = moy_settings_forget_service(rows, aid, 1);
+    if (rc < 0) {
         say(s, 2, "pkg: out of memory\n", 19);
         code = 1;
-    } else if (consent || service) {
+    } else if (rc) {
         code = settings_write(s, root, rows);
     }
     moy_settings_free(rows);
@@ -323,6 +321,11 @@ static int official_here(const char *carts, const char *ident, char *folder, siz
     w = snprintf(cart, sizeof cart, "%s/%s", carts, folder);
     return w > 0 && (size_t)w < sizeof cart && moy_fs_exists(cart) ? 0 : MOY_FS_NONE;
 }
+
+// The web host's list of departed carts (native/moy_net/moy_net.h), which a
+// Zero's loop and a console's frame read: weak, so an image without it links.
+void moy_web_shelf_gone(const char *folder);
+#pragma weak moy_web_shelf_gone
 
 // pkg remove: pkg's Pkg.remove and removed() with no console -- the cart
 // found in the record, or an optional built-in in the store; its removal
@@ -377,6 +380,9 @@ static int pkg_remove(moy_sh_t *s, const char *root, int argc, char **argv) {
         }
         if (aid.id[0] && forget_kept(s, root, aid.id) != 0) {
             code = 1;
+        }
+        if (moy_web_shelf_gone != NULL) {
+            moy_web_shelf_gone(folder);     // the store's host drops what it holds of it
         }
         sayf(s, 1, "%s removed\n", ident, "");
     }

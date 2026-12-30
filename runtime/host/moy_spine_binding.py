@@ -84,7 +84,7 @@ _SIGS = (
     ("moy_settings_get", [_P, _PCHAR, _SIZE, _PP, c.POINTER(_SIZE)], c.c_int),
     ("moy_settings_set", [_P, _PCHAR, _SIZE, _PCHAR, _SIZE], c.c_int),
     ("moy_settings_delete", [_P, _PCHAR, _SIZE], c.c_int),
-    ("moy_settings_forget_service", [_P, c.c_char_p], c.c_int),
+    ("moy_settings_forget_service", [_P, c.c_char_p, c.c_int], c.c_int),
     ("moy_settings_dirty", [_P], _U32),
     ("moy_settings_gen", [_P], _U32),
     ("moy_settings_stamp", [_P, _PCHAR, _SIZE], _U32),
@@ -507,8 +507,8 @@ def binding(sanitize=False):
                 self.flush()
             return True
 
-        def forget_service(self, name):
-            rc = lib.moy_settings_forget_service(self._p, name.encode())
+        def forget_service(self, name, consent=False):
+            rc = lib.moy_settings_forget_service(self._p, name.encode(), bool(consent))
             if rc < 0:
                 settings_error(NOMEM)
             if rc:

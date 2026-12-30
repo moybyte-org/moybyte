@@ -561,13 +561,16 @@ int moy_settings_without(moy_settings_t *s, const char *key, const char *name, i
     return rc;
 }
 
-int moy_settings_forget_service(moy_settings_t *s, const char *name) {
+int moy_settings_forget_service(moy_settings_t *s, const char *name, int consent) {
     static const char *const ROWS[] = { "service_run", "service_restart", "service_need",
                                         "autorun_guard", "autorun_off" };
     char guard[8 + 24] = "service:";
     size_t n = strlen(name);
     memcpy(guard + 8, name, n < 23u ? n : 23u);         // MOY_CRASH_ID_LEN, its end included
-    int changed = 0;
+    int changed = consent ? moy_settings_without(s, "consent", name, 1) : 0;
+    if (changed < 0) {
+        return changed;
+    }
     for (size_t i = 0; i < sizeof ROWS / sizeof ROWS[0]; i++) {
         int rc = moy_settings_without(s, ROWS[i], i < 3u ? name : guard, 0);
         if (rc < 0) {

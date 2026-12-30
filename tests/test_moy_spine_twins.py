@@ -629,7 +629,7 @@ def test_a_service_is_forgotten_as_the_reference_forgets_it():
     odd = [None, 7, "a.b", ["a.b"], {}, []]
     for step in range(400):
         sets = [mod.Settings(lambda: True) for mod in (spine_twin, moy_spine)]
-        for key in ("service_run", "service_restart", "service_need", "autorun_guard", "autorun_off", "theme"):
+        for key in ("service_run", "service_restart", "service_need", "autorun_guard", "autorun_off", "consent"):
             mine = guards if key.startswith("autorun") else names
             some = rnd.sample(mine, rnd.randrange(len(mine)))
             v = rnd.choice(odd) if rnd.random() < 0.15 else \
@@ -638,6 +638,7 @@ def test_a_service_is_forgotten_as_the_reference_forgets_it():
             for s in sets:
                 s.set(key, v, False)
         name = rnd.choice(names)
-        got = [s.forget_service(name) for s in sets]
+        consent = rnd.random() < 0.5
+        got = [s.forget_service(name, consent) for s in sets]
         assert got[0] is got[1], (step, name, got)
         assert _canon(sets[0]) == _canon(sets[1]), (step, name)

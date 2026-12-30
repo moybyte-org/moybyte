@@ -491,42 +491,68 @@ def again(inst, folder):
 
 def removed(inst, *folders):
     """`yield from` it, a step a frame: the cart in each of `folders` taken
-    off the shelf, its own service stopped first, with what it wrote
-    (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
-    the records, their keys, secrets and prefs deleted (app_keys.forget, app_secrets.forget,
-    `_forget_prefs`), its Editor Junior stars and its service's settings
-    forgotten (`_forget_stars`, `forget_service`),
-    and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
-    writes it again, and the browser console's, so the board never fetches it
-    again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
-    shelf's Delete all step it for one folder, through `through`; the
-    on-glass suites' give-back for several, whose consent records are one
-    document a card rewrites crash-safe once, not once a cart."""
-    had, housed = [], False
+    off the shelf with what it wrote (cart_index.remove_steps, a store op a
+    step), its own service stopped first, then what the console keeps of it
+    (`_forgotten`) and the shelf re-read there; an optional built-in's
+    removal recorded first, so the seed never writes it again, and the
+    browser console's, so the board never fetches it again
+    (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the shelf's
+    Delete all step it for one folder, through `through`; the on-glass
+    suites' give-back for several. A page's delete ends in `departed`."""
+    carts = []
     for folder in folders:
         cart = inst.find(folder)
         if cart is not None:
-            housed = housed or "house" in _perms.perms_of(cart)
-            _stop_service(cart)
-            forget_service(cart)
-            _code.forget(cart)
-            _forget_stars(cart)
+            _leaving(cart)
+            carts.append(cart)
         if _store.recorded(folder):
             inst.op(lambda: _store.note_removed(inst.root(), folder))
         yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
-        had.append(None if cart is None else _perms.app_id(cart))
-    aids = [aid for aid in had if aid is not None]
+    yield from _forgotten(inst, carts)
+    for folder in folders:
+        yield
+        inst.rescan(folder)
+    if any("house" in _perms.perms_of(c) for c in carts):
+        _forget_house()
+
+
+def departed(inst, carts):
+    """`yield from` it: the end of `removed` for `carts` a page deleted from
+    the store itself (CartManager.synced), whose folders the shelf no longer
+    has: their services stopped, and what the console and the store still
+    keep of them gone. One whose folder holds another app by now leaves that
+    one's install record and files."""
+    for cart in carts:
+        _leaving(cart)
+        folder = cart["path"].replace("\\", "/").rsplit("/", 1)[-1]
+        if inst.find(folder) is None:
+            yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep(), taken=True))
+    yield from _forgotten(inst, carts)
+    _forget_house()
+
+
+def _leaving(cart):
+    """Cart `cart` is about to go, or a page took it: its own service told to
+    stop, and its service's settings, its code and its Editor Junior stars
+    forgotten."""
+    _stop_service(cart)
+    forget_service(cart)
+    _code.forget(cart)
+    _forget_stars(cart)
+
+
+def _forgotten(inst, carts):
+    """`yield from` it: the consents removed `carts` were installed with
+    forgotten in one write of the records (a card rewrites that document
+    crash-safe once, not once a cart), then their keys, secrets and prefs
+    (`_forget_kept`)."""
+    aids = [_perms.app_id(c) for c in carts]
     if aids:
         yield
         yield from inst.consent().forget_steps(*aids)
-    for folder, aid in zip(folders, had):
-        if aid is not None:
-            yield
-            _forget_kept(inst, aid)
+    for aid in aids:
         yield
-        inst.rescan(folder)
-    if housed:
-        _forget_house()
+        _forget_kept(inst, aid)
 
 
 def land_now(inst, job, consented):

@@ -1729,6 +1729,20 @@ static void shelf_add(const char *got) {
     moy_mutex_unlock(&W->mu);
 }
 
+void moy_web_shelf_gone(const char *folder) {
+    char list[128];
+    int n = snprintf(list, sizeof list - 1u, "%s/", folder);
+    if (W == NULL || W->lfd < 0) {
+        return;
+    }
+    if (n <= 1 || (size_t)n >= sizeof list - 1u) {
+        n = snprintf(list, sizeof list - 1u, "/");      // no name of that length: read them all
+    }
+    list[n + 1] = '\0';
+    shelf_add(list);
+    __atomic_fetch_or(&W->events, MOY_WEB_EV_SHELF, __ATOMIC_RELEASE);
+}
+
 static int path_is(const char *p, size_t n, const char *want) {
     return strlen(want) == n && memcmp(p, want, n) == 0;
 }

@@ -197,3 +197,26 @@ def test_the_key_goes_with_the_last_app_that_can_use_it(room, ports):  # noqa: F
     for _ in pkg.removed(install(room.ws), folder):
         room.drv.frame(1 / 30)
     assert met and H.N.house_met() == ""
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_a_page_s_delete_takes_the_key_too_and_a_rewrite_keeps_it(room, ports, again):  # noqa: F811
+    import json
+    import os
+    from test_moy_webhost import wh
+    ws = room.ws
+    room.pair(ports[0])
+    met = H.N.house_met()
+    path = next(c for c in ws.carts.all if c["title"] == "Moy Home")["path"]
+    folder = path.rsplit("/", 1)[-1]
+    ops = [{"p": folder, "dc": 1}]
+    if again:
+        with open(os.path.join(path, "manifest.json"), encoding="utf-8") as f:
+            ops.append({"p": folder + "/manifest.json", "t": f.read()})
+        ops.append({"p": folder + "/main.lua", "t": "function _draw() end\n"})
+    h = wh.WebHost(str(ws.carts_root), port=0, on_sync=ws.carts.synced, on_died=ws.carts.died)
+    h.handle_http("GET", "/carts.json", b"")
+    r = h.handle_http("POST", "/sync", json.dumps({"v": 1, "ops": ops}).encode())
+    assert json.loads(r.partition(b"\r\n\r\n")[2])["ok"] == len(ops), r
+    h.poll()
+    assert met and H.N.house_met() == (met if again else "")

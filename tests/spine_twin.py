@@ -493,11 +493,15 @@ class Settings:
             self.flush()
         return True
 
-    def forget_service(self, name):
+    def forget_service(self, name, consent=False):
         """What the rows keep of an app's service `name` dropped, in one
         write (moy_settings.h, AN APP'S SERVICE): whether they kept any."""
         guard = "service:" + name.encode()[:23].decode("utf-8", "replace")
         changed = False
+        records = self.get("consent") if consent else None
+        if isinstance(records, dict) and name in records:
+            self.set("consent", {k: records[k] for k in records if k != name}, False)
+            changed = True
         for key, mine in (("service_run", name), ("service_restart", name), ("service_need", name),
                           ("autorun_guard", guard), ("autorun_off", guard)):
             got = self.get(key)

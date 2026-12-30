@@ -995,8 +995,9 @@ def _is_password(password):
 
 def drop_gone(root, folders=None):
     """WHAT A CART THAT LEFT THIS STORE LEAVES BEHIND, dropped the way a
-    console's removal drops it: its code's extents (#320, code_area.forget)
-    and its service's settings (moy_settings.h, AN APP'S SERVICE). `folders`
+    console's removal drops it: its code's extents (#320, code_area.forget),
+    its consent and its service's settings (moy_settings.h, AN APP'S
+    SERVICE), and where services run here, its own stopped and its keys. `folders`
     are the ones a page's batch or Get Carts changed (None: any), and while
     each is still there nothing is walked. A cart's folder is its id and the
     extension (moy_store_base), but one from elsewhere may go by another id,
@@ -1015,8 +1016,13 @@ def drop_gone(root, folders=None):
             return 0
         if SERVICES[1] is not None:
             ids = [f[:-4] for f in folders]
-            for f in folders if SERVICES[0] is not None else ():
-                ids.extend(SERVICES[0].names.pop(f, ()))
+            if SERVICES[0] is not None:
+                import app_keys             # made at such a start (SERVICE_MODULES)
+                for f in folders:
+                    ids.extend(SERVICES[0].names.pop(f, ()))
+                for i in ids:
+                    SERVICES[0].stop(i)
+                    app_keys.forget(root, i)
             SERVICES[1].forget_services(ids)
     try:
         import moy_code

@@ -252,10 +252,11 @@ class StoreSystem:
             self._done(rows)
 
     def forget_services(self, names):
-        """The settings of the services `names`, whose apps left the store."""
+        """The consents and the services' settings of the apps `names`, which
+        left the store."""
         rows = self._rows()
         try:
-            changed = [n for n in names if rows.forget_service(n)]
+            changed = [n for n in names if rows.forget_service(n, True)]
         finally:
             self._done(rows)
         if changed and self.on_keys is not None:

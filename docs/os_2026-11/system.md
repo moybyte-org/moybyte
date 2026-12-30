@@ -755,6 +755,16 @@ removal record of the optional built-ins (`system/removed`) is the same store's
 shell's `pkg remove` and a page's cart delete over the sync wire all write
 it, and its core set is generated from `moy_seed.CORE`.
 
+**Every removal ends in one place** (`runtime/shell/pkg.py`): the app's
+service stopped, and its consent, keys, secrets, prefs, service rows, stars,
+install record and written files gone, with the house's key when no app that
+could offer the console there is left. `pkg.removed` takes the folder first;
+`pkg.departed` is the rest of it for a cart a page deleted
+(`CartManager.synced`, once the shelf is read again, so an app written again
+in the same batch keeps everything). A Zero's is `zero_host.drop_gone`, which
+hears of a page's delete and, through the web host's list
+(`moy_web_shelf_gone`), of the C shell's `pkg remove`.
+
 **An install's landing and a removal are stepped, a store op a frame**
 (2026-11-07), where one frame used to hold them whole (diag's HITCH lines
 named it). `pkg` and Get Carts step the same generators: `Install`'s
