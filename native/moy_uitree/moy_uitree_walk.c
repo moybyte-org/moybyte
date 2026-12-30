@@ -5635,9 +5635,6 @@ static UIT_OWN_FRAME void draw_leaf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
     char id[UIT_ID_MAX + 1];
     uint32_t n1, n2, a1, a2;
     switch (N->kind) {
-    case UIT_LABEL:
-        label_rows(e, c, s, k, model, row, NULL);
-        break;
     case UIT_LINK:
         if (uit_tmpl_prop(e, k, "sub") >= 0) {
             link_two(e, c, s, k, model, row);
@@ -6050,6 +6047,9 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
         }
         break;
     }
+    case UIT_LABEL:
+        label_rows(e, c, s, k, model, row, NULL);
+        break;
     default:
         draw_leaf(e, c, s, k, model, row);
         break;
