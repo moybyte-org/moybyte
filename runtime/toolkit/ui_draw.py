@@ -1266,6 +1266,13 @@ def input_kind(name=None):
     return INPUTS[_C.input()]
 
 
+def finger_slop(fs, px=None):
+    """The pixels a press may travel and still be a tap, at font scale `fs`;
+    `px` sets first what a finger's may on this glass (the console, from the
+    panel's size: chrome.SLOP_MM)."""
+    return _C.finger_slop(fs) if px is None else _C.finger_slop(fs, px)
+
+
 def menu_twin(on=None):
     """Whether a focused row or card draws the menu button, the twin of a
     pad's menu chord (the CoreS3's Select+A: its board defines

@@ -385,7 +385,7 @@ class InputRouter:
             return
         if self._hold_ms < 0:
             return
-        slop = 4 * ws.layout.fs + 2
+        slop = _ui_draw.finger_slop(ws.layout.fs) + 2
         if abs(p.x - self._hold_x) > slop or abs(p.y - self._hold_y) > slop:
             self._hold_ms = -1
             return

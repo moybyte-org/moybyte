@@ -1,0 +1,87 @@
+"""A fingertip rolls a millimetre or two as it presses (moy_ui.h's moy_ui_slop): the press is a
+tap all the same, on a page that slides, and with nothing under it to scroll however far it goes
+inside what it pressed. A mouse's stays the 4 pixels it was."""
+
+import pytest
+
+from test_page_slide import LUA, _count_at, _n, _page, _rooms
+
+
+@pytest.fixture
+def app(tmp_path):
+    yield from _rooms(tmp_path, "lua", LUA)
+
+
+def _roll(ws, drv, dx, dy, frames):
+    """How often a press that travels so far counts."""
+    import ui_draw
+    ui_draw.input_kind("touch")
+    x, y = _count_at(ws, drv)           # (found by tapping, from its foot up)
+    y -= 12
+    n = _n(ws)
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    for i in range(1, frames + 1):
+        drv.touch_drag(x + dx * i // frames, y + dy * i // frames)
+        drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(60):
+        drv.frame(1 / 30)
+    ws.pointer.touched = False
+    return _n(ws) - n
+
+
+@pytest.mark.parametrize("frames", [1, 3, 20])
+@pytest.mark.parametrize("dx,dy", [(3, 2), (6, -4), (9, 5), (-12, 8), (0, 12), (0, -9)])
+def test_a_finger_that_rolls_taps(app, dx, dy, frames):
+    ws, drv = app
+    assert _roll(ws, drv, dx, dy, frames) == 1 and _page(ws) == "Home"
+
+
+def test_past_the_roll_a_finger_takes_the_page_along(app):
+    ws, drv = app
+    assert _roll(ws, drv, -40, 0, 4) == 0
+
+
+LIST = LUA.replace('ui.link("over") ui.link("count")', 'ui.link("count") ui.slider("lv", { label = "Level", lo = 0, hi = 1000 }) '
+                   'for i = 1, 40 do ui.label("Row " .. i) end ui.link("over")').replace("n = 0,", "n = 0, lv = 0,")
+
+
+def test_the_roll_a_drag_begins_with_is_made_up_for(tmp_path):
+    """A list that scrolls comes to stand under the finger, and a slider's knob goes with the first pixels."""
+    from test_app_field_typing import _value
+    for ws, drv in _rooms(tmp_path, "lua", LIST):
+        x, y, w, h = ws.wm.page_rect()
+        lit = _glass_rows(drv, x + w // 2)
+        drv.touch(x + w // 2, y + h - 60)
+        drv.frame(1 / 30)
+        for dy in (5, 10, 20, 30):
+            drv.touch_drag(x + w // 2, y + h - 60 - dy)
+            drv.frame(1 / 30)
+        now = _glass_rows(drv, x + w // 2)
+        a, b = y + h // 2, y + h - 100
+        assert now[a - 30:b - 30] == lit[a:b]
+
+
+def _glass_rows(drv, x):
+    """Column `x` and the 60 beside it, a row each."""
+    px, w = drv.rgb888(), drv.ws.glass_canvas.w
+    return [bytes(px[3 * (r * w + x - 200):3 * (r * w + x - 140)]) for r in range(len(px) // (3 * w))]
+
+
+def test_the_roll_is_a_length_on_the_glass_and_touch_s_alone():
+    import chrome
+    import ui_draw
+    was, kind = ui_draw.finger_slop(1), ui_draw.input_kind()
+    try:
+        ui_draw.input_kind("touch")
+        for w, h, inch in ((800, 1280, 10.1), (320, 480, 3.5), (320, 240, 2.8)):
+            px = ui_draw.finger_slop(1, chrome.finger_px(w, h, inch, chrome.SLOP_MM))
+            assert 1.9 < px * inch * 25.4 / (w * w + h * h) ** 0.5 < 2.4
+        assert ui_draw.finger_slop(4) == 16
+        ui_draw.input_kind("keys")
+        assert ui_draw.finger_slop(1) == 4
+    finally:
+        ui_draw.input_kind("touch")
+        ui_draw.finger_slop(1, was)
+        ui_draw.input_kind(kind)

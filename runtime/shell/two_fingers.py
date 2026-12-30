@@ -188,7 +188,7 @@ class TwoFingers:
         down, to the fingers unseen."""
         ws = self.ws
         if down and sec is None:
-            slop = 4 * ws.layout.fs + 2
+            slop = _ui_draw.finger_slop(ws.layout.fs) + 2
             self._held += ws.frame_state.frame_dt_ms
             if (self._held < HOLD_MS and abs(fx - self._hx) <= slop
                     and abs(fy - self._hy) <= slop):

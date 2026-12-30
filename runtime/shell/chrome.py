@@ -144,12 +144,16 @@ _CURSOR_ACCEL = 2
 MIN_TAP_MM = 4.5
 
 
-def finger_px(w, h, diagonal_in=None):
-    """MIN_TAP_MM across in pixels on a `diagonal_in`-inch glass of `w` x `h`,
+# How far a fingertip may roll in a tap: past it the press is a drag.
+SLOP_MM = 2.0
+
+
+def finger_px(w, h, diagonal_in=None, mm=MIN_TAP_MM):
+    """`mm` across in pixels on a `diagonal_in`-inch glass of `w` x `h`,
     rounded up; 0 when no diagonal is declared."""
     if not diagonal_in:
         return 0
-    mm = MIN_TAP_MM * (float(w) * float(w) + float(h) * float(h)) ** 0.5 \
+    mm = mm * (float(w) * float(w) + float(h) * float(h)) ** 0.5 \
         / float(diagonal_in) / 25.4
     n = int(mm)
     return n + 1 if mm > n else n

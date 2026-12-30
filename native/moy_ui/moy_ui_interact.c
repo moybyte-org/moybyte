@@ -199,6 +199,8 @@ int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t 
     if (down) {
         if ((t->flags & MOY_UI_TAP_PRESS) && !(t->flags & MOY_UI_TAP_DRAGGING)) {
             int32_t ax = px - t->px, ay = py - t->py;
+            const int32_t finger = moy_ui_slop(1);
+            slop = slop > finger ? slop : finger;
             if ((ax < 0 ? -ax : ax) > slop || (ay < 0 ? -ay : ay) > slop) {
                 t->flags |= MOY_UI_TAP_DRAGGING;
             }
