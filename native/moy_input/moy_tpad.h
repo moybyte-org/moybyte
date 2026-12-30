@@ -19,7 +19,8 @@
 // does; a press on pause or on Start's pill is the console's
 // (MOY_TPAD_BACK: the console's frame takes it -- the pause card, and Start,
 // the console's own key, whose tap, hold and chord with Select its frames
-// read). The compositor's present then
+// read; in a game's start of its own, which has no such frames, the pill is
+// the pad's as the others are, and moy_game_in.h reads those). The compositor's present then
 // draws what changed beside the game from the pad's FACES (moy_tpad_paint):
 // the stick's ground without its knob, the knob dim and lit, A
 // and B dim and lit, and each standing pill dim and lit, which the console
@@ -190,7 +191,8 @@ int moy_tpad_hand(int arm, uint8_t *kept, size_t n);
 // written into `out` where `cap` holds them; 0 with a face not taken yet.
 size_t moy_tpad_pack(uint8_t *out, size_t cap);
 // Such a block taken as the pad: 0, or -1 for one that is not whole or whose
-// geometry does not lie on a glass of `w` by `h` (then there is no pad).
+// geometry does not lie on a glass of `w` by `h` (then there is no pad). Until
+// the console's next geometry a press on Start's pill is the pad's.
 int moy_tpad_load(const uint8_t *b, size_t n, int w, int h);
 // Every control owes its picture to `nbufs` presents again.
 void moy_tpad_owe(void);
@@ -200,8 +202,8 @@ void moy_tpad_owe(void);
 // The frame's fingers (glass pixels): the pointer sample `p` and the other
 // contacts `c`, before the game maps them. A contact the pad holds comes back
 // MOY_INPUT_C_OUT without its EDGE. MOY_TPAD_MINE: the pointer is the pad's
-// this frame; MOY_TPAD_BACK: a press on pause or on Start's pill, the
-// console's; else MOY_TPAD_GAME. Unarmed, MOY_TPAD_GAME and nothing touched.
+// this frame; MOY_TPAD_BACK: a press on pause or, beside a console, on Start's
+// pill, the console's; else MOY_TPAD_GAME. Unarmed, MOY_TPAD_GAME and nothing touched.
 int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contact_t *c,
                    uint8_t nc);
 // What changed into an RGB565 buffer about to be presented (`stride` pixels

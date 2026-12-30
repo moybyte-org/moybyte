@@ -38,6 +38,7 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_game_boot.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_game_card.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_game_file.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_game_in.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_game_view.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem_who.c
