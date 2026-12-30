@@ -231,6 +231,13 @@ int uit_run_slides(uit_t *e, const char *next)
     return peek ? (peek < 0 ? UIT_SLIDES_LEFT : UIT_SLIDES_RIGHT) : s;
 }
 
+void uit_run_landed(void)
+{
+    moy_ui_ctx_t *c = moy_ui_run_now();
+    if (c)
+        moy_ui_api_pan_done(c);
+}
+
 void uit_run_moved(void)
 {
     moy_ui_run_moved();

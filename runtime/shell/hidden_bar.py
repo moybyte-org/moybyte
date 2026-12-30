@@ -218,7 +218,7 @@ class HiddenBar:
             return True
         if self._away is not None:
             x, y = self._away
-            slop = 4 * ws.layout.fs + 2
+            slop = _ui_draw.finger_slop(ws.layout.fs) + 2
             if p.down and abs(p.x - x) <= slop and abs(p.y - y) <= slop:
                 return True
             self._away = None
@@ -244,7 +244,7 @@ class HiddenBar:
             self.show()
         if not p.down:
             self._press = None
-            slop = 4 * ws.layout.fs + 2
+            slop = _ui_draw.finger_slop(ws.layout.fs) + 2
             if not self.up and abs(dy) <= slop and abs(p.x - x) <= slop:
                 p.x, p.y = x, y
                 p.click = p.down = self._lift = True

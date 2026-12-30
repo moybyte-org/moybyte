@@ -349,6 +349,11 @@ int moy_ui_icon_in(const moy_ui_sink_t *s, int slot, int glyph, moy_ui_box_t b, 
 // else a row's, at its right end) and the button drawn in
 // box `tb`: a disc in the primary button's colours with the `more` icon on it.
 int moy_ui_menu_twin(void);
+// How far a press may travel and still be a tap, at font scale `fs`: 4 pixels of it, and
+// where the input in use is touch no less than the shell's word for this glass, for a
+// fingertip rolls a millimetre or two as it presses.
+int moy_ui_slop(int fs);
+void moy_ui_set_finger_slop(int px);
 void moy_ui_set_menu_twin(int on);
 void moy_ui_twin_box(moy_ui_box_t b, int fs, int corner, moy_ui_box_t *out);
 int moy_ui_twin(const moy_ui_sink_t *s, moy_ui_box_t tb, int fs, int desk);

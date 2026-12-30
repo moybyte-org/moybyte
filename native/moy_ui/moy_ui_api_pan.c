@@ -146,7 +146,7 @@ int mua_pan_late(moy_ui_ctx_t *c, int p, int *x, int *y) {
 
 void mua_pan_tick(moy_ui_ctx_t *c, int dt) {
     moy_ui_pan_t *p = &c->pan;
-    p->done = 0;
+    p->done = p->done == 2;             // (moy_ui_api_pan_done's: the frame begun now draws the page)
     if (p->state == MOY_UI_PAN_LANDED) {
         if (p->hold) {
             p->hold--;
@@ -162,5 +162,13 @@ void mua_pan_tick(moy_ui_ctx_t *c, int dt) {
             float u = 1.0f - (float)p->ms / (float)p->len;
             p->off = (int16_t)(p->from + (int)((float)(p->to * p->w - p->from) * (1.0f - u * u * u)));
         }
+    }
+}
+
+void moy_ui_api_pan_done(moy_ui_ctx_t *c) {
+    if (c->pan.state == MOY_UI_PAN_LANDED) {
+        c->pan.state = MOY_UI_PAN_NONE;
+        c->pan.hold = 0;
+        c->pan.done = 2;
     }
 }

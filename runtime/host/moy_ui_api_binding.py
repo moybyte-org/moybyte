@@ -692,6 +692,13 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
 
     m.menu_twin = menu_twin
 
+    def finger_slop(fs, *px):
+        if px:
+            lib.moy_ui_set_finger_slop(int(px[0]))
+        return lib.moy_ui_slop(int(fs))
+
+    m.finger_slop = finger_slop
+
     def hint_input(*kind):
         if kind:
             lib.moy_ui_set_hint_input(int(kind[0]))

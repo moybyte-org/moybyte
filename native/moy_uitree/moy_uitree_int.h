@@ -388,6 +388,24 @@ typedef struct {
     } at[UIT_WIDES];
 } uit_wide_t;
 
+// A page set aside (uit_aside): its tree and all it was compiled into, a copy of the declarations
+// before it, and what its build and its drawing left.
+typedef struct {
+    uit_buf_t pool;             // (p NULL: none there)
+    uit_tmpl_t *tmpls;
+    uit_op_t *ops;
+    uit_cond_t *conds;
+    uit_term_t *terms;
+    uit_node_t *nodes;
+    uit_prop_t *props;
+    int16_t *btns;
+    int ntmpls, ctmpls, nops, cops, nconds, cconds, nterms, cterms, nnodes, cnodes, nprops, cprops, nbtns, cbtns;
+    uint8_t *in_gen;            // each state's
+    uint16_t page_id;
+    uint8_t gen_safe, gen_vals, placed, has_panes;
+    uint32_t stood;
+} uit_aside_t;
+
 // What a frame that draws less than its page needs of the one drawn last (`uit_moved_box`).
 typedef struct uit_less {
     uint16_t *vers;             // each state's version as it began
@@ -402,10 +420,12 @@ typedef struct uit_less {
 } uit_less_t;
 
 struct uit {
-    int lasting;                // uit_new's: the store's blocks are MOY_LIFE_BOARD's
+    uit_aside_t *aside;         // the pages set aside: UIT_ASIDES, made at the first
     char *err;                  // the last failure's words: UIT_ERR bytes, made at the first
     char code[4];               // the contract's code of a UIT_E_CHECK error
-    int ccur;                   // while a prop compiles: its list's current= slot, or -1
+    int16_t ccur;               // while a prop compiles: its list's current= slot, or -1
+    uint8_t lasting;            // uit_new's: the store's blocks are MOY_LIFE_BOARD's
+    uint8_t decl_done;
     struct uit_page *page;      // a game's page on a run (moy_uitree_run.c), made at its first
     uit_items_t *items;         // the item grids, made at the first frame that draws one
     uit_buf_t pool;
@@ -429,8 +449,7 @@ struct uit {
     int nbtns, cbtns;
     uit_labels_t *labels;
     int nlabels, clabels;
-    // where the declarations end: a build is truncated back to these
-    int decl_done;
+    // where the declarations end (`decl_done`): a build is truncated back to these
     uint32_t m_pool;
     uint16_t *intern;           // while declaring and building: the pool's texts by hash (uit_pool_put)
     int ninterned;
@@ -570,10 +589,12 @@ struct uit {
     uit_anc_t *anc;             // UIT_ANCS (`nanc` of them), made at the first
     // the frame drawn last, for uit_still: the versions it read and its focus
     uint32_t still_ver;
+    uint32_t stood;             // the page as a frame that owed no other laid it out, and what it showed (`stood_sum`); 0 none
     uit_id_t still_focus;
     int32_t clip_was[4];                // the canvas's clip while a frame draws a part of its page alone (uit_frame)
     int16_t spot[4];            // the pictures alone moved since (moy_uitree_pics.c): x0, y0, x1, y1
     uint8_t spotted : 1;
+    uint8_t sure : 1;           // the first frame of a page set aside until then drew it as it stood
     uint8_t as_was : 1;         // this frame moves the last one's page, which shows what it did (`uit_frame`)
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
     uit_wide_t *wide;           // the widths measured from the last frame on that was not `as_was`; made at a page's first that was

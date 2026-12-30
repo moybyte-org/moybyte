@@ -448,7 +448,7 @@ from players import PlayerRouter
 # Same bare-or-package fallback as the surfaces above.
 from chrome import (_ticks_ms, _ticks_us, _ticks_diff, _err_text, NAMES, THEME_VARIANTS,
                     _CURSOR_BASE, _CURSOR_ACCEL, Layout, CodeLayout,
-                    _ICON, chrome_scale_floor,
+                    _ICON, SLOP_MM, chrome_scale_floor, finger_px,
                     chrome_scale_choices, _cursor_delta,
                     _clamp_scroll, _in, _SPLASH_MS)
 
@@ -2008,6 +2008,7 @@ class Workstation:
         EFFECTIVE font scale and re-push it into the launcher (so its grid reflows).
         Called on a font-scale change (and could be called on a resize)."""
         _ui_draw.tap_floor(self.look.tap_floor())   # what every frame begins with
+        _ui_draw.finger_slop(1, finger_px(self.panel_wh[0], self.panel_wh[1], self.panel_diagonal_in, SLOP_MM) // self.render_scale)
         self.surface_write()             # what the apps' relayouts read
         w, h, fs = self.sys_canvas.w, self.sys_canvas.h, self.look.effective_font_scale()
         cs = self.look.effective_chrome_scale()

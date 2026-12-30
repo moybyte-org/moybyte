@@ -20,6 +20,7 @@
  *   e:get_int(slot) e:get_text(slot) e:get_cell(slot, row, f) e:absent(slot)
  *   e:build_begin(page_id) e:node(kind, key, parent) e:prop(node, name, src, repr)
  *   e:node_action(node, a) e:build_end()
+ *   e:aside(k)                  -> the page built exchanged with the one in place `k` (uit_aside)
  *   e:open() e:close() e:want_focus(key) e:focus_missed()
  *   e:frame(flags)              -> uit_run_frame over the run's canvas
  *   e:page(btnp, from)          -> uit_run_page over the run's canvas and sheet, a game's page
@@ -700,6 +701,12 @@ static int l_uit_build_end(lua_State *L)
     return 1;
 }
 
+static int l_uit_aside(lua_State *L)
+{
+    lua_pushinteger(L, uit_aside(moycore_uit(L), moycore_uit_int(L, 2)));
+    return 1;
+}
+
 static int l_uit_open(lua_State *L)
 {
     uit_open(moycore_uit(L));
@@ -1039,6 +1046,13 @@ static int l_uit_moved(lua_State *L)
     return 0;
 }
 
+static int l_uit_landed(lua_State *L)
+{
+    (void)moycore_uit(L);
+    uit_run_landed();
+    return 0;
+}
+
 static int l_uit_next(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
@@ -1306,7 +1320,7 @@ static void moycore_uitree_open(lua_State *L)
         {"get_int", l_uit_get_int}, {"get_text", l_uit_get_text}, {"get_cell", l_uit_get_cell},
         {"absent", l_uit_absent},
         {"build_begin", l_uit_build_begin}, {"node", l_uit_node}, {"prop", l_uit_prop},
-        {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end},
+        {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end}, {"aside", l_uit_aside},
         {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus}, {"focus_missed", l_uit_focus_missed},
         {"pics", l_uit_pics}, {"pics_step", l_uit_pics_step}, {"pics_owed", l_uit_pics_owed},
         {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
@@ -1314,7 +1328,7 @@ static void moycore_uitree_open(lua_State *L)
         {"frame", l_uit_frame}, {"page", l_uit_page}, {"pausing", l_uit_pausing}, {"keep", l_uit_keep},
         {"over", l_uit_over}, {"skin", l_uit_skin}, {"seats", l_uit_seats}, {"tell", l_uit_tell}, {"step", l_uit_step},
 #endif
-        {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"place", l_uit_place}, {"keys_taken", l_uit_keys_taken}, {"moved", l_uit_moved}, {"slides", l_uit_slides}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
+        {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"place", l_uit_place}, {"keys_taken", l_uit_keys_taken}, {"moved", l_uit_moved}, {"landed", l_uit_landed}, {"slides", l_uit_slides}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},

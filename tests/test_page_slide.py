@@ -292,7 +292,7 @@ def test_a_page_with_no_picture_comes_in_as_the_outlines_of_one(tmp_path):
         assert _page(ws) == "Right" and beside in sl.kept
 
 
-def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monkeypatch):
+def test_a_page_beside_is_ready_soon_and_looked_at_again_for_its_own_pictures_alone(tmp_path, monkeypatch):
     import screens
     now = [None]
     real = screens._ticks_ms
@@ -310,15 +310,22 @@ def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monk
         _let(ws, drv)
         beside = next(k for k in sl.kept if k != ws.run.player.face.page_key())
         at = sl._made[beside][0]
+        now[0] = at + 100 * screens.PEEK_AGAIN      # nothing on it moved: never, however old
+        _let(ws, drv, 90)
+        assert sl._made[beside][:2] == (at, 0)
+        face, owes = ws.run.player.face, [True]
+        monkeypatch.setattr(face, "owes_page", lambda: owes[0])
+        sl.kept.pop(beside)[0].release()
+        _let(ws, drv, 90)
+        assert sl._made[beside][:2] == (now[0], screens.PEEK_SOON)
+        at = now[0]
         now[0] = at + screens.PEEK_SOON - 1
         _let(ws, drv, 90)
         assert sl._made[beside][0] == at
-        now[0] = at + screens.PEEK_SOON
+        owes[0] = False
+        now[0] += 1
         _let(ws, drv, 90)
-        assert sl._made[beside][:2] == (now[0], screens.PEEK_AGAIN) and _page(ws) == "Home"
-        now[0] += screens.PEEK_AGAIN - 1
-        _let(ws, drv, 90)
-        assert sl._made[beside][0] < now[0]
+        assert sl._made[beside][:2] == (now[0], 0) and _page(ws) == "Home"
 
 
 def test_another_look_makes_every_picture_again(tmp_path):
@@ -598,7 +605,8 @@ def _landing(ws, drv, after):
             break
     for _ in range(after):
         drv.frame(1 / 30)
-    assert ws.run.player.face.pan[0] == (3 if after < 3 else 0)
+    steps = 1 if ws.run.player.face.peeks() else 3      # (a peek made the page already)
+    assert ws.run.player.face.pan[0] == (3 if after < steps else 0)
 
 
 def _key(drv, ch):
@@ -683,17 +691,70 @@ def test_another_size_in_a_landing_draws_the_page_in_it(app, after):
 
 
 def test_a_page_that_lands_is_made_a_step_a_frame(app):
-    """Its build, its lowering and its first drawing are three frames."""
+    """Its build, its lowering and its first drawing are three frames where no peek made it; a page made
+    by one draws at once."""
     ws, drv = app
+    made = ws.run.player.face.peeks()
     _landing(ws, drv, 0)
     seen = []
     for _ in range(4):
         got = _glass(drv)
         drv.frame(1 / 30)
         seen.append((ws.run.player.face.pan[0], _page(ws), _glass(drv) == got))
+    if made:
+        assert [x[0] for x in seen] == [0] * 4 and seen[0][1] == "Right"
+        return
     assert [x[0] for x in seen] == [3, 3, 0, 0]
     assert [x[1] for x in seen][:3] == ["Home", "Home", "Right"]
     assert seen[0][2] and seen[1][2]                # the picture stands
+
+
+BUILDS = '''ui.app("Kept", { icon = "calc" })
+S = ui.state { away = false, h = 0, r = 0 }
+word, hs, rs = "one", 0, 0
+function count() S.h, S.r = hs, rs end
+ui.action("word", "Word", function() word = "two" end, { keys = { "w" } })
+ui.action("tell", "Tell", function() count() end, { keys = { "c" } })
+ui.action("over", "Over", function() S.away = true ui.push("right") end,
+          { keys = { "role:swipe_left" }, when = "!away", off = "hide" })
+ui.action("home", "Home again", function() S.away = false ui.pop() end,
+          { keys = { "role:swipe_right" }, when = "away", off = "hide" })
+ui.page("home", function() hs = hs + 1 ui.link("over") ui.label("Home " .. word) end,
+        { title = "Home", beside = { "", "right" } })
+ui.page("right", function() rs = rs + 1 ui.label("Right " .. word) ui.label("{r} builds") end,
+        { title = "Right", beside = { "home", "" } })
+'''
+
+
+def test_a_page_beside_is_built_once_for_its_peek_and_its_landings(tmp_path):
+    """A page a peek made is the one the slide lands on, and stays made while slides lead on."""
+    from test_app_field_typing import _value
+    for ws, drv in _rooms(tmp_path, "lua", BUILDS):
+        for _ in range(3):
+            _to_and_fro(ws, drv, 1)
+        _key(drv, "c")
+        _let(ws, drv)
+        first = _value(ws, "h"), _value(ws, "r")
+        _landing(ws, drv, 1)
+        assert _page(ws) == "Right"
+        _key(drv, "c")
+        assert (_value(ws, "h"), _value(ws, "r")) == first
+
+
+def test_a_page_landed_on_shows_what_it_would_be_built_from_now(tmp_path):
+    """Its peek's tree draws at once; once the finger is up a while it is built again, and where that made
+    another tree the page shows it."""
+    for ws, drv in _rooms(tmp_path, "lua", BUILDS):
+        _key(drv, "w")
+        _landing(ws, drv, 1)
+        old = _glass(drv)
+        for _ in range(60):
+            drv.frame(1 / 30)
+        assert _glass(drv) != old
+        now = _glass(drv)
+        for _ in range(60):
+            drv.frame(1 / 30)
+        assert _glass(drv) == now
 
 
 # -- a page's picture where the ledger is short (`Slide._room`) --------------------------------
@@ -977,3 +1038,30 @@ def test_a_finger_that_is_up_frames_nothing(tmp_path):
   end)'''
     for ws, drv, seen, drawn in _pressed(tmp_path, right):
         assert all(f == seen[-1] for f in seen)
+
+
+STILL = '''ui.app("Still", { icon = "calc" })
+away = false
+ui.action("over", "Over", function() if not away then away = true ui.push("right") end end, { keys = { "role:swipe_left" } })
+ui.action("home", "Home again", function() if away then away = false ui.pop() end end, { keys = { "role:swipe_right" } })
+ui.page("home", function() ui.link("over") end, { title = "Home", beside = { "", "right" } })
+ui.page("right", function() for i = 1, 6 do ui.label("Right " .. i) end end, { title = "Right", beside = { "home", "" } })
+'''
+
+
+def test_a_page_set_aside_as_it_stood_is_drawn_once(tmp_path):
+    """The page a peek laid out draws in the landing's first frame; the frame after it, whose focus lands,
+    draws none of it again."""
+    for ws, drv in _rooms(tmp_path, "lua", STILL):
+        face = ws.run.player.face
+        _to_and_fro(ws, drv, 1)
+        _landing(ws, drv, 0)
+        drew = []
+        for _ in range(6):
+            face._drew = False
+            drv.frame(1 / 30)
+            if face._drew:
+                ch = list(face.change)
+                drew.append((ch[2] - ch[0]) * (ch[3] - ch[1]) if ch[8] else -1)
+        assert _page(ws) == "Right"
+        assert len([n for n in drew if n < 0 or n > 4]) == 1, drew

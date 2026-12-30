@@ -99,6 +99,16 @@ void moy_ui_marks_active(int active) {
     moy_ui_marks_refresh();
 }
 
+static int s_finger_slop;
+
+void moy_ui_set_finger_slop(int px) {
+    s_finger_slop = px;
+}
+
+int moy_ui_slop(int fs) {
+    return moy_ui_input() == MOY_UI_INPUT_TOUCH && s_finger_slop > 4 * fs ? s_finger_slop : 4 * fs;
+}
+
 int moy_ui_sink_marks(const moy_ui_sink_t *s) {
     return s->shown && moy_ui_input() != MOY_UI_INPUT_TOUCH;
 }

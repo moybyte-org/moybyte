@@ -878,6 +878,12 @@ static int page_scroll_at(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n,
     return fallback;
 }
 
+static int overflows(const moy_ui_stop_t *p, const moy_ui_keep_t *k) {
+    int32_t content, extent;
+    span_of(p, k, &content, &extent);
+    return content > extent;
+}
+
 int mua_gap(int a0, int a1, int b0, int b1) {
     int lo = a0 > b0 ? a0 : b0, hi = a1 < b1 ? a1 : b1;
     return lo < hi ? 0 : lo - hi;
@@ -2083,7 +2089,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int x = in[MOY_UI_IN_X], y = in[MOY_UI_IN_Y];
     int p = mua_pan_late(c, in[MOY_UI_IN_PTR], &x, &y);
     int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
-    int slop = 4 * c->fs;
+    int slop = moy_ui_slop(c->fs);
     if (live && (p & MOY_UI_P_EDGE)) {
         if (c->modal && c->pop.prev.w > 0 && !mua_inside(c->pop.prev, x, y)) {
             c->pop.gone = 1;        // a press outside a popover dismisses it
@@ -2156,20 +2162,22 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 c->gesture = 4;         // the page goes along (THE PAGES' SLIDE)
                 c->press = 0;
                 c->twin_at.w = 0;
-            } else if (keep_lr && dx > slop && dx > dy) {
+            } else if (keep_lr && dx > 4 * c->fs && dx > dy) {      // (its own way: from the first pixels)
                 c->gesture = 3;         // a slider's knob follows it; a stepper's release taps
                 settled = 0;
             } else if ((dy > slop && !(c->swipes && dx > dy)) || down >= 0) {
                 int dir = y < c->press_y ? 1 : (y > c->press_y ? -1 : 0);
                 int pg = down >= 0 ? down : page_scroll_at(c, v, n, c->press_x, c->press_y, 0, dir);
-                c->drag_page = pg >= 0 ? v[pg].id : 0;
-                c->drag_x = 0;
-                c->press = 0;
-                c->gesture = 2;
-                moy_ui_keep_t *k = c->drag_page ? mua_keep_of(c, c->drag_page) : NULL;
-                if (k != NULL) {
-                    moy_ui_scroll_drag_start(&k->sc, c->drag_y);
-                }
+                moy_ui_keep_t *k = pg >= 0 ? mua_keep_of(c, v[pg].id) : NULL;
+                if (down >= 0 || (k != NULL && overflows(&v[pg], k))) {
+                    c->drag_page = v[pg].id;
+                    c->drag_x = 0;
+                    c->press = 0;
+                    c->gesture = 2;
+                    if (k != NULL) {
+                        moy_ui_scroll_drag_start(&k->sc, c->drag_y);
+                    }
+                }                       // (nothing under it scrolls: it taps where it lifts on what it pressed)
             }
         }
         if (c->gesture == 4) {
@@ -3514,6 +3522,9 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
         } else {
             st |= MOY_UI_ST_HOVER;
         }
+    }
+    if (c->act == id && c->tap_id == id && moy_ui_input() == MOY_UI_INPUT_TOUCH) {
+        st |= MOY_UI_ST_PRESSED;        // a finger's tap: what it opens may be long in coming, and this frame stands
     }
     if (s->quiet) {
         st &= MOY_UI_ST_FOCUS;

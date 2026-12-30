@@ -505,6 +505,12 @@ int uit_run_place(int32_t size[2]);
 void uit_run_keys_taken(void);
 // What the page shows moved since its last frame drew: the run owes a frame.
 void uit_run_moved(void);
+// The page built in the store and the one in place `k` of UIT_ASIDES exchanged, so that a page beside
+// the shown one is built once: 1 where the store has a page now, which draws as a fresh build's, 0 where
+// that place had none (the store takes a build), UIT_E_NOMEM with nothing moved where there is no
+// room. The declarations, the states and the focus are every page's.
+#define UIT_ASIDES 2
+int uit_aside(uit_t *e, int k);
 // Whether the frame drawn last is what a frame now would draw, so a host may leave its pixels and
 // skip uit_frame (moy_ui_api_host_rest): the same build, no state's version, no draft and no
 // picture moved, none still to come, the same focus, no event, trace line or wanted focus waiting, the same flags,
@@ -524,6 +530,8 @@ int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int f
 enum { UIT_SLIDES_ON = 1, UIT_SLIDES_IN, UIT_SLIDES_LEFT, UIT_SLIDES_RIGHT };
 int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next);
 int uit_run_slides(uit_t *e, const char *next);     // the run's
+// UIT_SLIDES_IN, and `next` stood ready (uit_aside): the run's frame draws it (moy_ui_api_pan_done).
+void uit_run_landed(void);
 // Whether the page has a frame to draw though no input comes: what it shows moved since its last
 // frame, or that frame owes the next.
 int uit_due(uit_t *e);
