@@ -480,6 +480,12 @@ DIM = ("(lambda s, l: (s.get('pass_light') is None and "
 UNDIM = ("(lambda s, l: s.get('pass_light') is not None and "
          "(l.set_level('brightness', s.get('pass_light')), s.set('pass_light', None)) and 1)"
          "(ws.system, ws.settings_layer)")
+# The browsers a check paired taken off a console, by the names no person's
+# browser has: a headless Chrome's (page_tail.js, browserName) and the bench
+# client's. Their number. Run before a check pairs, after it, and after a pass's
+# suite, so a check that failed or was killed leaves none behind.
+BROWSERS_OFF = ("sum([ws.webhost.forget(k[0]) for k in ws.webhost.browsers() "
+                "if k[3].startswith('Headless Chrome') or k[3] == 'zbench'])")
 
 
 def _run_board(row, a, ctx):
@@ -588,6 +594,7 @@ def _run_board(row, a, ctx):
     if console and not board.holders(port):
         run(verb("desk"), path)
         run(verb("py", UNDIM), path)
+        run(verb("py", BROWSERS_OFF), path)
         run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
         if a.shot:
             run(verb("shot", os.path.join(logs, "%s.png" % name)), path)
