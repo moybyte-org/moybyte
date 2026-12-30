@@ -185,6 +185,48 @@ def test_every_button_reaches_the_game_from_the_glass_a_pad_and_the_keys(board, 
         assert sum(" pause " in ln for ln in said) == 2, said
 
 
+# A key's usage and the buttons the game reads of it, beside the console too.
+_KEYS = ((0x1D, "a"), (0x1B, "b"), (0x06, "x"), (0x19, "y"), (0x14, "l"), (0x08, "r"),
+         (0x2B, "select"), (0x50, "left"), (0x4F, "right"), (0x52, "up"), (0x51, "down"))
+
+
+def _key(board, *usages, mods=0):
+    """A keyboard's report into the console's USB host (moy_usb_inject)."""
+    r = bytes([mods, 0] + list(usages) + [0] * (6 - len(usages)))
+    assert board.pyval("__import__('moy_usb').inject(0, 0, %r, 0)" % r, strict=True) == 0
+    board.drain(0.3)
+
+
+@needs("console", "elf", "esp32p4")
+def test_beside_the_console_every_key_reaches_the_game_and_esc_pauses_it(board, shelf):
+    """The same game where no start of its own can be made: it plays full screen
+    in the kernel's front, whose console has no frames of its own."""
+    front = "__import__('moy_play').front_live()"
+    held = "[b for b in ws.run.buttons if b and ws.input.held(b)]"
+    board.pyexec("import game_boot\nws._g['able'] = game_boot.able\ngame_boot.able = lambda: False",
+                 strict=True)
+    try:
+        assert board.pyval(_OPEN % TITLE, timeout=30, strict=True)
+        board.drain(4.0)
+        assert board.pyval(front, strict=True), "the kernel's front has it"
+        for usage, name in _KEYS:
+            _key(board, usage)
+            assert board.pyval(held, strict=True) == [name]
+        _key(board, 0x28)               # Enter: the keys' Start, the input in use now
+        assert board.pyval(held, strict=True) == ["run", "run"]
+        _key(board)
+        assert board.pyval(front, strict=True), "and has it again after the change of input"
+        for usages, mods in (((0x29,), 0), ((), 8)):
+            for up in (True, False):
+                _key(board, *usages, mods=mods)
+                _key(board)
+                assert board.pyval("ws.pause.open", strict=True) is up, (usages, mods, up)
+    finally:
+        _key(board)
+        board.pyexec("import game_boot\ngame_boot.able = ws._g['able']", strict=True)
+        _put_away(board)
+
+
 @needs("console", "elf", "esp32p4")
 @pytest.mark.parametrize("how", ["fault", "hang"])
 def test_a_game_that_crashes_or_hangs_ends_at_the_console_with_its_words(board, shelf, how):

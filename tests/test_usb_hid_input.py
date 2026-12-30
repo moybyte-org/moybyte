@@ -528,3 +528,19 @@ def test_a_touch_press_still_places_the_pointer_hidden(con):
     table.begin_frame()
     table.apply_pointer(p)
     assert (p.x, p.y) == (40, 60) and not p.visible
+
+
+def test_the_bench_types_on_a_keyboard_nobody_plugged_in(con):
+    """moy_usb_inject at address 0: a boot keyboard's report into the console's
+    own keys, held until the next one."""
+    table = con
+    table.cart_keys = True
+    assert N.inject(0, 0, b"\x00\x00\x29\x00\x00\x00\x00\x00", 0) == 0
+    for _ in range(3):
+        _frame(table)
+    assert table.held("stop") and table.source("usbhid").held_names() == {"stop"}
+    assert N.inject(0, 0, bytes(8), 0) == 0
+    _frame(table)
+    assert not table.held("stop")
+    assert N.inject(0, 0, b"\x00", 0) == -2                      # no keyboard's report
+    table.cart_keys = False
