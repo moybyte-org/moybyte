@@ -292,7 +292,7 @@ def test_a_page_with_no_picture_comes_in_as_the_outlines_of_one(tmp_path):
         assert _page(ws) == "Right" and beside in sl.kept
 
 
-def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monkeypatch):
+def test_a_page_beside_is_ready_soon_and_looked_at_again_for_its_own_pictures_alone(tmp_path, monkeypatch):
     import screens
     now = [None]
     real = screens._ticks_ms
@@ -310,15 +310,22 @@ def test_a_page_beside_is_ready_soon_and_looked_at_again_when_old(tmp_path, monk
         _let(ws, drv)
         beside = next(k for k in sl.kept if k != ws.run.player.face.page_key())
         at = sl._made[beside][0]
+        now[0] = at + 100 * screens.PEEK_AGAIN      # nothing on it moved: never, however old
+        _let(ws, drv, 90)
+        assert sl._made[beside][:2] == (at, 0)
+        face, owes = ws.run.player.face, [True]
+        monkeypatch.setattr(face, "owes_page", lambda: owes[0])
+        sl.kept.pop(beside)[0].release()
+        _let(ws, drv, 90)
+        assert sl._made[beside][:2] == (now[0], screens.PEEK_SOON)
+        at = now[0]
         now[0] = at + screens.PEEK_SOON - 1
         _let(ws, drv, 90)
         assert sl._made[beside][0] == at
-        now[0] = at + screens.PEEK_SOON
+        owes[0] = False
+        now[0] += 1
         _let(ws, drv, 90)
-        assert sl._made[beside][:2] == (now[0], screens.PEEK_AGAIN) and _page(ws) == "Home"
-        now[0] += screens.PEEK_AGAIN - 1
-        _let(ws, drv, 90)
-        assert sl._made[beside][0] < now[0]
+        assert sl._made[beside][:2] == (now[0], 0) and _page(ws) == "Home"
 
 
 def test_another_look_makes_every_picture_again(tmp_path):

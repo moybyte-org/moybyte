@@ -57,9 +57,9 @@ import shell_layout as _SL
 PAGE_QUIET = 20
 PEEK_QUIET = 2                  # ...and this many where a page beside it has no picture yet
 PEEK_MOST = 8                   # the frames a peek may take
-# A picture of a page beside is made again once it is this old, the shown page at rest AGAIN_QUIET
-# frames: soon for the first, made before the app's first values came, and twice as late each time
-# for one some of whose pictures were still to come (a cart's cover is made while nothing draws).
+# A picture of a page beside is made again only when a value on that page moved, or some of its own
+# pictures were still to come (a cart's cover is made while nothing draws): that one this much later,
+# the shown page at rest AGAIN_QUIET frames, and twice as late each time.
 PEEK_SOON, PEEK_AGAIN = 3000, 120000
 PEEK_ROOM = 500                 # a page there was no room for is asked again this soon, once there is
 # A page beside that shows another value now (moy_ui_api_pan's `old`) is looked at PEEK_MOVED ms after
@@ -105,7 +105,7 @@ class Slide:
         self._want = [0, 0, 0, 0, 0, 0, 0]
         self._missed = {}       # when a peek had no room for a page, which it asks again PEEK_AGAIN after
         self._for = None        # the look and the size the pictures are of (`_stamp`)
-        self._made = {}         # when each page beside was looked at last, and how old it may get
+        self._made = {}         # when each page beside was looked at last, and when its own pictures' turn is
 
     def _release(self):
         for lay in (self.out, self.inc):
@@ -297,7 +297,8 @@ class Slide:
         if got is None:                 # kept as it was left, never looked at
             return moved and self.calm >= PAGE_QUIET
         past = _ticks_diff(_ticks_ms(), got[0])
-        return moved and past >= got[2] and self.calm >= PAGE_QUIET or past >= got[1] and self.calm >= AGAIN_QUIET
+        return (moved and past >= got[2] and self.calm >= PAGE_QUIET
+                or got[1] and past >= got[1] and self.calm >= AGAIN_QUIET)
 
     def _peeked(self, player, pan):
         """The tail of a peek's frame: the page it drew copied, the picture of
@@ -319,8 +320,8 @@ class Slide:
         now, pause = _ticks_ms(), PEEK_MOVED
         if was is not None and _ticks_diff(now, was[0]) < 3 * was[2]:
             pause = min(PEEK_MOVES, 2 * was[2])
-        self._made[w[3]] = (now, PEEK_SOON if was is None else min(PEEK_AGAIN, 2 * was[1]) if owes
-                            else PEEK_AGAIN, pause)
+        self._made[w[3]] = (now, (min(PEEK_AGAIN, 2 * was[1]) if was is not None and was[1] else PEEK_SOON)
+                            if owes else 0, pause)
         w[6] &= ~w[4] >> 2                  # (the look's bit is the side's, two up)
         self._compose(0)
         self.due = 0
