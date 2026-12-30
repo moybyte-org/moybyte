@@ -749,7 +749,9 @@ def binding(sanitize=False):
                 rc = lib.moy_app_prefs_get(self._app._p, self._g, kb, len(kb), buf,
                                            n.value, c.byref(n))
                 if rc == OK:
-                    return json.loads(buf.raw[:n.value].decode())
+                    import moybyte
+                    text = buf.raw[:n.value]
+                    return moybyte.unpack(text if b'"\\udc00' in text else text.decode())
             if rc == ABSENT:
                 return default
             _raise(rc)
@@ -764,7 +766,9 @@ def binding(sanitize=False):
                 _raise(rc)
 
         def set(self, key, value):
-            kb, jb = _str(key), json.dumps(value).encode()
+            import moybyte
+            kb, jb = _str(key), moybyte.pack(value, True)
+            jb = jb.encode() if isinstance(jb, str) else jb
             self._flushed(lib.moy_app_prefs_set(self._app._p, self._g, kb, len(kb),
                                                 jb, len(jb)))
 

@@ -100,10 +100,20 @@ def take(pid):
     return (ev.from_, ev.app.decode(), ev.name.decode(), take_args(buf.raw[:ev.n]))
 
 
+def quote(data, ascii):  # noqa: A002 -- the module's name
+    """The bytes `data` as a JSON string (moy_json_quote_bytes)."""
+    s = json.dumps("\udc00" + bytes(data).decode("ascii", "surrogateescape"), ensure_ascii=False)
+    if ascii:
+        return json.dumps(json.loads(s)).encode()
+    return b'"\\udc00' + s[2:].encode("utf-8", "surrogateescape")
+
+
 def blob(text, at):
-    """The string of bytes whose quote is at `at` of arguments `text`, and where it ends."""
-    s, end = json.decoder.scanstring(text.decode("latin-1"), at + 1)
-    return s[1:].encode("latin-1"), end
+    """The string of bytes whose quote is at `at` of the JSON `text`, and where it ends."""
+    tail = text[at + 1:].decode("utf-8", "surrogateescape")
+    s, end = json.decoder.scanstring(tail, 0)
+    return (s[1:].encode("utf-8", "surrogateescape"),
+            at + 1 + len(tail[:end].encode("utf-8", "surrogateescape")))
 
 
 def take_args(b):

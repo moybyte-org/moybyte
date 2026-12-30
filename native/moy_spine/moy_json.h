@@ -146,11 +146,17 @@ size_t moy_json_canon_set(const char *obj, const char *obj_end, const char *key,
 // returns the length the whole needs.
 size_t moy_json_quote(const char *s, size_t n, char *out, size_t cap);
 
-// A string of bytes in a message (moy_evq.h): MOY_JSON_BYTES after the opening
-// quote, an escape no text holds, then each byte itself, but the control
-// characters, the quote and the backslash, escaped as in text.
+// A string of bytes, in a message (moy_evq.h) or a prefs row: MOY_JSON_BYTES
+// after the opening quote, an escape no text holds, then each byte itself, but
+// the control characters, the quote and the backslash, escaped as in text.
+// `ascii` (a row's, whose file is text) writes a byte over 0x7E as the escape
+// \udcNN, CPython's surrogateescape. moy_json_bytes reads either form into
+// `out` (at most the span's length) and answers its length; moy_json_is_bytes
+// says whether a string span is one.
 #define MOY_JSON_BYTES "\\udc00"
 #define MOY_JSON_BYTES_N 6u
-size_t moy_json_quote_bytes(const char *s, size_t n, char *out, size_t cap);
+size_t moy_json_quote_bytes(const char *s, size_t n, char *out, size_t cap, int ascii);
+int moy_json_is_bytes(const char *s, const char *s_end);
+size_t moy_json_bytes(const char *s, const char *s_end, char *out);
 
 #endif // MOY_JSON_H

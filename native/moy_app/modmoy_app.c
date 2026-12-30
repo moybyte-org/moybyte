@@ -71,6 +71,7 @@
 #include "moy_app.h"
 #include "moy_app_wasm.h"
 #include "moy_crypto.h"
+#include "moy_json.h"
 
 // native/moy_spine's binding: the allocator kernel state takes, the C table a
 // Prefs holds, and what its saver raised.
@@ -1042,6 +1043,12 @@ static MP_DEFINE_CONST_OBJ_TYPE(
 
 // prefs
 
+// A row's JSON is the moybyte module's to write and read, for the bytes in it
+// (its `pack` and `unpack`; moy_json.h, MOY_JSON_BYTES).
+static mp_obj_t moybyte_attr(qstr name) {
+    return mp_load_attr(mp_import_name(MP_QSTR_moybyte, mp_const_none, MP_OBJ_NEW_SMALL_INT(0)), name);
+}
+
 static mp_obj_t prefs_get(size_t n_args, const mp_obj_t *args) {
     uint32_t g;
     moy_appabi_t *a = role_app(args[0], &g);
@@ -1054,6 +1061,11 @@ static mp_obj_t prefs_get(size_t n_args, const mp_obj_t *args) {
         vstr_init_len(&v, len);
         rc = moy_app_prefs_get(a, g, k, kn, v.buf, len, &len);
         if (rc == MOY_APP_OK) {
+            for (const char *p = v.buf, *end = v.buf + len; (p = memchr(p, '"', (size_t)(end - p))) != NULL; p++) {
+                if (moy_json_is_bytes(p, end)) {
+                    return mp_call_function_1(moybyte_attr(MP_QSTR_unpack), mp_obj_new_bytes_from_vstr(&v));
+                }
+            }
             return json_call(MP_QSTR_loads, mp_obj_new_str_from_vstr(&v));
         }
         vstr_clear(&v);
@@ -1070,7 +1082,7 @@ static mp_obj_t prefs_set(mp_obj_t self, mp_obj_t key, mp_obj_t value) {
     moy_appabi_t *a = role_app(self, &g);
     size_t kn, jn;
     const char *k = str_of(key, &kn);
-    mp_obj_t text = json_call(MP_QSTR_dumps, value);
+    mp_obj_t text = mp_call_function_2(moybyte_attr(MP_QSTR_pack), value, mp_const_true);
     const char *j = mp_obj_str_get_data(text, &jn);
     int rc = moy_app_prefs_set(a, g, k, kn, j, jn);
     moy_spine_settings_raise();

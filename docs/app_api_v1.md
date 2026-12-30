@@ -1424,7 +1424,9 @@ Every tier hands a Lua run the same three words (the run's snapshot,
 **Prefs** (`prefs`): any value JSON carries, each a row of your app's own
 prefs file in its private folder (`apps/<id>/`, never the console's
 settings: `docs/os_2026-11/between_apps.md` §2), saved as it is written; `None`
-(Lua `nil`) for a key never set. Your app and its service share them, and
+(Lua `nil`) for a key never set. What a program saves is what it reads back,
+`bytes` and a Lua string that is no text included, by the rule messages have
+(§8, A string arrives as it was sent). Your app and its service share them, and
 removing the app removes them. Games
 hold the same `prefs` (owner, 2026-11-18, #261) and ask for no permission:
 a game's run's grant carries the prefs role alone, under the game's `id`, so a game

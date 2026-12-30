@@ -79,7 +79,7 @@ typedef struct {
     int idx;
     uint8_t *p;
     size_t n, cap;
-    int bytes;                  // json_put's: a string that is not UTF-8 goes as its bytes
+    int bytes;                  // json_put's: a string that is not UTF-8 goes as its bytes, 2: in ASCII
 } buf_t;
 
 static void buf_init(lua_State *L, buf_t *b, size_t cap) {
@@ -256,11 +256,15 @@ static void push_err(lua_State *L, int rc) {
 static void json_put(lua_State *L, buf_t *b, int i, int depth);
 
 static void json_quote(buf_t *b, const char *s, size_t n) {
-    size_t (*quote)(const char *, size_t, char *, size_t) =
-        b->bytes && !moy_utf8_valid(s, n) ? moy_json_quote_bytes : moy_json_quote;
-    size_t need = quote(s, n, NULL, 0);
+    int bytes = b->bytes && !moy_utf8_valid(s, n), ascii = b->bytes == 2;
+    size_t need = bytes ? moy_json_quote_bytes(s, n, NULL, 0, ascii) : moy_json_quote(s, n, NULL, 0);
     buf_reserve(b, need);
-    quote(s, n, (char *)b->p + b->n, need);
+    char *out = (char *)b->p + b->n;
+    if (bytes) {
+        moy_json_quote_bytes(s, n, out, need, ascii);
+    } else {
+        moy_json_quote(s, n, out, need);
+    }
     b->n += need;
 }
 
@@ -447,9 +451,10 @@ static void json_push(lua_State *L, const char *v, const char *end);
 
 static void json_push_string(lua_State *L, const char *s, const char *end) {
     luaL_Buffer lb;
-    if ((size_t)(end - s) >= MOY_JSON_BYTES_N + 2u
-        && memcmp(s + 1, MOY_JSON_BYTES, MOY_JSON_BYTES_N) == 0) {
-        s += MOY_JSON_BYTES_N;
+    if (moy_json_is_bytes(s, end)) {
+        char *raw = luaL_buffinitsize(L, &lb, (size_t)(end - s));
+        luaL_pushresultsize(&lb, moy_json_bytes(s, end, raw));
+        return;
     }
     size_t n = moy_json_strlen(s, end);
     char *out = luaL_buffinitsize(L, &lb, n);
@@ -718,6 +723,7 @@ static int l_row(lua_State *L) {
             case 'j': {
                 buf_t j;
                 buf_init(L, &j, 128u);
+                j.bytes = 2;
                 json_put(L, &j, ++arg, 0);
                 buf_field(&b, j.p, j.n);
                 continue;

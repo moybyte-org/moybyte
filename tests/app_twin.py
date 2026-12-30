@@ -580,12 +580,15 @@ class Prefs(_Role):
         k = self._key(g, key)
         rows = self._store(g, False)
         t = None if rows is None else rows.text(k)
-        return default if t is None else json.loads(t)
+        import moybyte
+        return default if t is None else moybyte.unpack(t.encode() if '"\\udc00' in t else t)
 
     def set(self, key, value):
         g = self._app._hold(self._g, "prefs", "prefs.set")
         k = self._key(g, key)
-        text = json.dumps(value)
+        import moybyte
+        text = moybyte.pack(value, True)
+        text = text if isinstance(text, str) else text.decode()
         rows = self._store(g, True)
         if rows is not None:
             rows.set_text(k, text)

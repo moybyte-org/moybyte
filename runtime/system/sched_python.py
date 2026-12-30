@@ -114,7 +114,7 @@ class PythonProcs:
                 continue
             app, name = ev[1], ev[2]
             try:
-                args = _moybyte.from_message(ev[3])
+                args = _moybyte.unpack(ev[3])
             except ValueError:
                 continue
             w.handlers(pid, name, fns)

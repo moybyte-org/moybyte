@@ -99,6 +99,18 @@ static bool holds_bytes(const char *s, size_t n) {
     return false;
 }
 
+// quote(data, ascii) -> the bytes `data` as a JSON string (moy_json_quote_bytes).
+static mp_obj_t ev_quote(mp_obj_t data, mp_obj_t ascii) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(data, &b, MP_BUFFER_READ);
+    int asc = mp_obj_is_true(ascii);
+    vstr_t v;
+    vstr_init_len(&v, moy_json_quote_bytes(b.buf, b.len, NULL, 0, asc));
+    moy_json_quote_bytes(b.buf, b.len, v.buf, v.len, asc);
+    return mp_obj_new_bytes_from_vstr(&v);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ev_quote_obj, ev_quote);
+
 // blob(text, at) -> (bytes, end): the string of bytes whose quote is at `at`
 // of a message's arguments, and where it ends.
 static mp_obj_t ev_blob(mp_obj_t text, mp_obj_t at_in) {
@@ -107,13 +119,12 @@ static mp_obj_t ev_blob(mp_obj_t text, mp_obj_t at_in) {
     size_t at = (size_t)mp_obj_get_int(at_in);
     const char *s = (const char *)b.buf + at, *end = (const char *)b.buf + b.len;
     const char *past = at < b.len && *s == '"' ? moy_json_value(s, end, 0u) : NULL;
-    if (past == NULL || (size_t)(past - s) < MOY_JSON_BYTES_N + 2u) {
+    if (past == NULL || !moy_json_is_bytes(s, past)) {
         mp_raise_ValueError(NULL);
     }
-    s += MOY_JSON_BYTES_N;
     vstr_t v;
-    vstr_init_len(&v, moy_json_strlen(s, past));
-    moy_json_str(s, past, v.buf);
+    vstr_init_len(&v, (size_t)(past - s));
+    v.len = moy_json_bytes(s, past, v.buf);
     mp_obj_t t[2] = { mp_obj_new_bytes_from_vstr(&v), mp_obj_new_int_from_uint((mp_uint_t)(past - (const char *)b.buf)) };
     return mp_obj_new_tuple(2, t);
 }
@@ -303,6 +314,7 @@ static const mp_rom_map_elem_t ev_globals_table[] = {
     MOY_FACE_MOY_EVQ_ROWS
     { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&ev_send_obj) },
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&ev_take_obj) },
+    { MP_ROM_QSTR(MP_QSTR_quote), MP_ROM_PTR(&ev_quote_obj) },
     { MP_ROM_QSTR(MP_QSTR_blob), MP_ROM_PTR(&ev_blob_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_frame), MP_ROM_PTR(&ev_screen_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_pixels), MP_ROM_PTR(&ev_screen_pixels_obj) },

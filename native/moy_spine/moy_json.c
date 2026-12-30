@@ -691,19 +691,44 @@ size_t moy_json_quote(const char *s, size_t n, char *out, size_t cap) {
     return k.n;
 }
 
-size_t moy_json_quote_bytes(const char *s, size_t n, char *out, size_t cap) {
+int moy_json_is_bytes(const char *s, const char *s_end) {
+    return (size_t)(s_end - s) >= MOY_JSON_BYTES_N + 2u
+           && memcmp(s + 1, MOY_JSON_BYTES, MOY_JSON_BYTES_N) == 0;
+}
+
+size_t moy_json_bytes(const char *s, const char *s_end, char *out) {
+    const char *p = s + 1 + MOY_JSON_BYTES_N, *end = s_end - 1;
+    size_t n = 0;
+    while (p < end) {
+        if (*p != '\\') {
+            out[n++] = *p++;
+            continue;
+        }
+        uint32_t cp = next_cp(&p, end);
+        if (cp >= 0xdc80u && cp <= 0xdcffu) {
+            out[n++] = (char)(cp & 0xffu);
+        } else {
+            n += moy_utf8_put(cp, out + n);
+        }
+    }
+    return n;
+}
+
+size_t moy_json_quote_bytes(const char *s, size_t n, char *out, size_t cap, int ascii) {
     moy_sb_t k = moy_sb_fixed(out, cap);
     const char *end = s + n;
     moy_sb_put(&k, "\"" MOY_JSON_BYTES, 1u + MOY_JSON_BYTES_N);
     while (s < end) {
         const char *q = s;
-        while (q < end && (unsigned char)*q >= 0x20u && *q != '"' && *q != '\\') {
+        while (q < end && (unsigned char)*q >= 0x20u && *q != '"' && *q != '\\'
+               && (!ascii || (unsigned char)*q <= 0x7eu)) {
             q++;
         }
         moy_sb_put(&k, s, (size_t)(q - s));
         s = q;
         if (s < end) {
-            put_cp(&k, (unsigned char)*s++);
+            unsigned char c = (unsigned char)*s++;
+            put_cp(&k, c < 0x80u ? c : 0xdc00u | c);
         }
     }
     moy_sb_put(&k, "\"", 1);
