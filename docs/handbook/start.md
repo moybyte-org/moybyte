@@ -88,6 +88,11 @@ Pick a game in *Games*. It fills the whole screen, and the bar hides while you p
 The controls stand beside the game: a stick to move, *A* and *B* buttons, and a pause button.
 <!-- /on -->
 
+### The size of a game
+<!-- on=desk -->
+On a P4 console, *Settings*, *Game picture* has three choices. *Normal* is the usual size. *Sharp* is as big, with hard edges on every pixel. *Large* makes the picture as big as fits, a bit softer.
+<!-- /on -->
+
 ### Pause and leave
 {key:pause} pauses the game. *Resume* carries on, *Restart* starts again and *Quit* leaves.
 <!-- on=desk -->

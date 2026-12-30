@@ -117,13 +117,13 @@ def _cover(ws, cart):
 
 def packed(head, parts, crc):
     """The launch file's bytes: `head` (w, h, flags, volume, the check asked for, ring, buttons,
-    the bezel's colour) and its parts in order, each at a multiple of four, summed by `crc`:
+    the bezel's colour, its three places: MOY_GAME_PLACES) and its parts in order, each at a multiple of four, summed by `crc`:
     (the bytes, the sum)."""
-    w, h, flags, volume, asked, ring, buttons, bezel = head
-    size = 36 + 4 * PARTS
+    w, h, flags, volume, asked, ring, buttons, bezel, places = head
+    size = 52 + 4 * PARTS
     body = b"".join([p + bytes(-len(p) & 3) for p in parts[:-1]]) + parts[-1]
-    rest = struct.pack("<HHHHBBBBiiHH%dI" % PARTS, 1, size, w, h, 3, flags, volume, asked, ring,
-                       buttons, bezel, 0, *[len(p) for p in parts]) + body
+    rest = struct.pack("<HHHHBBBBiiH9h%dI" % PARTS, 2, size, w, h, 3, flags, volume, asked, ring,
+                       buttons, bezel, *([n for p in places for n in p] + [len(p) for p in parts])) + body
     s = crc(rest)
     return struct.pack("<4sII", b"GMB1", 12 + len(rest), s) + rest, s
 
@@ -176,14 +176,12 @@ def start(ws, cart, path, unsigned, w, h, data, writable, resume):
     sc = ws.sys_canvas
     wire = struct.pack("<64H", *[int(canvas._wire[i]) & 0xffff for i in range(64)])
     pmem = getattr(getattr(ws.run.project, "pmem", None), "path", None)
-    # where the kernel puts the game (moy_view_up): whole pixels, in the middle
-    k = min(sc.w // w, sc.h // h)
     around = bezel(ws)
     tp = ws.tpad
     # in the shell's colours: the run's setting cuts them to a cart's
     was = _ui.cart_text(False)
     try:
-        pads = tp.packed(around, (sc.w - w * k) // 2, (sc.h - h * k) // 2, w * k, h * k)
+        pads, places = tp.packed(around, w, h)
         edge = sc._col(around)
     finally:
         _ui.cart_text(was)
@@ -191,7 +189,8 @@ def start(ws, cart, path, unsigned, w, h, data, writable, resume):
     title = cart.get("title") or ""
     buf, crc = packed(
         (w, h, flags, level(ws, "volume")[0], TESTS.index(test), int(cart.get("audio_ring") or 0),
-         int(getattr(ws.run, "cart_buttons", 0) or 0), edge),
+         int(getattr(ws.run, "cart_buttons", 0) or 0), edge,
+         [(x, y, int(k * 16)) for x, y, k in places]),
         [_text(path), _text(cart.get("id") or "game"), _text(title), _text(cart.get("path")),
          _text(pmem), _text(_resumes(resume)),
          b"\0".join([e.encode() for e in writable]) + b"\0" if writable else b"",

@@ -7,7 +7,7 @@
 
 #include "moy_game_card.h"
 
-_Static_assert(sizeof(moy_game_file_head_t) == 36 + 4 * MOY_GF_PARTS, "the head as the file has it");
+_Static_assert(sizeof(moy_game_file_head_t) == 52 + 4 * MOY_GF_PARTS, "the head as the file has it");
 
 // The most bytes each part may be; its least is 0 but where part() says.
 static const uint32_t s_most[MOY_GF_PARTS] = {
@@ -118,8 +118,14 @@ const char *moy_game_file_read(const void *buf, size_t n, uint32_t crc, moy_game
     }
     if (h->w < 16 || h->h < 16 || h->w > 1024 || h->h > 1024 || h->depth != 3
         || (h->flags & ~MOY_GAME_FILE_FLAGS) != 0 || h->volume > 7 || h->test >= MOY_GAME_TESTS
-        || h->spare != 0 || h->ring < 0 || h->ring > 1 << 16) {
+        || h->ring < 0 || h->ring > 1 << 16) {
         return "a field of its head";
+    }
+    for (int i = 0; i < MOY_GAME_PLACES; i++) {         // the glass's size is moy_view_up's to check
+        const moy_game_place_t *p = &h->place[i];
+        if (p->x < 0 || p->y < 0 || p->s16 < 16 || p->s16 > 1024) {
+            return "its place";
+        }
     }
     size_t at = sizeof *h;
     for (int i = 0; i < MOY_GF_PARTS; i++) {

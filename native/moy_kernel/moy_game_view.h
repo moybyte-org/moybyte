@@ -11,7 +11,8 @@
 // A frame is scaled from the game's own memory: its present returns once the
 // PPA has read it, and no copy of it is made. What a pause shows is therefore
 // the buffer the panel showed last, `held`: nothing draws into it while the
-// card is up, and the other two take the picture from it.
+// card is up, and the other two take the picture from it, scaled where the card
+// moved the pad and the game's place with it.
 #ifndef MOY_GAME_VIEW_H
 #define MOY_GAME_VIEW_H
 
@@ -19,6 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "moy_game_card.h"
+#include "moy_game_file.h"
 #include "moy_screen_slot.h"
 
 #define MOY_VIEW_BUFS 3
@@ -30,9 +32,12 @@ typedef struct {
 
 typedef struct {
     uint32_t pid;
-    int w, h, scale, ox, oy;            // the game's screen on the glass, as it is seen
+    int w, h;                           // the game's screen
+    int s16, ox, oy, bw, bh;            // ...on the glass as it is seen: its scale in sixteenths, its box
+    moy_game_place_t at[MOY_GAME_PLACES];
     int gw, gh, fw, fh, rot;            // the glass as it is seen, and its buffer
-    moy_sized_t place;                  // the last picture's, w 0 before the first
+    int g[6];                           // the last picture's words (moy_screen_slot_sized_frame)
+    moy_sized_t place, from;            // where it stands, w 0 before the first; and in the held buffer
     uint16_t *rgb;                      // an indexed frame's colours
     uint16_t *around;
     uint16_t bezel;
@@ -47,12 +52,15 @@ typedef struct {
     uint32_t read_us;                   // how long the PPA read the game's pictures, in all
 } moy_view_t;
 
-// Its buffers, for a game of w by h in process `pid`; false: no room.
-bool moy_view_up(moy_view_t *v, uint32_t pid, int w, int h, uint16_t bezel);
+// Its buffers, for a game of w by h in process `pid`, at `at` with no pad and
+// with each; false: no room, or a place off the glass.
+bool moy_view_up(moy_view_t *v, uint32_t pid, int w, int h, uint16_t bezel,
+                 const moy_game_place_t at[MOY_GAME_PLACES]);
 // The two pads the launch file brought: moy_tpad_pack's block, then pause's picture.
 void moy_view_pads(moy_view_t *v, const uint8_t *beside, uint32_t nb, const uint8_t *top,
                    uint32_t nt);
-// The pad shows (`on`) or goes, its stick beside the game or on `top`.
+// The pad shows (`on`) or goes, its stick beside the game or on `top`; the game
+// takes the place that leaves it.
 void moy_view_pad(moy_view_t *v, bool on, bool top);
 // Whether that pad came.
 static inline bool moy_view_has_pad(const moy_view_t *v, bool top) {

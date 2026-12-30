@@ -657,11 +657,11 @@ class FullscreenStackWM:
 
     def viewport(self):
         """The composited game viewport as (ox, oy, scale) -- the top-left of the
-        320x240 game canvas inside the system canvas, and its scale: whole, or, on a
-        glass taller than wide whose canvas takes sixteenths (`SCALE_16THS`),
-        the largest that fits, where no 2 does or CRISP PIXELS is off. A wide
-        one keeps to whole steps: they are sharp, and what they leave beside
-        the game is the touch pad's. (0, 0, 1) when
+        320x240 game canvas inside the system canvas, and its scale: whole, or, on
+        a canvas whose scaler takes sixteenths (`SCALE_16THS`), the largest
+        that fits, where Settings' Game picture is Large, and on an upright
+        glass where it isn't Sharp or no 2 fits. A touch pad beside it keeps its room (`TouchPad.beside_w`), though
+        never at the cost of a whole step that fits. (0, 0, 1) when
         the two canvases are the same object (degradation). A glass taller
         than wide plays in its upper part while the pad stands under it
         (touch_pad.py's `under_h`), a third of what neither takes above the
@@ -682,7 +682,8 @@ class FullscreenStackWM:
         crisp = self.ws.crisp_pixels
         tp = self.ws.tpad
         sig = ((pad and 1) | (half and 2) | (crisp and 4) | (tp.buttons() and 8)
-               | tp.listed() << 4)
+               | tp.listed() << 4 | (tp.tops() and 1024)
+               | (self.ws.game_large and 2048))
         osk = self.ws.osk
         foot = osk.rect[1] if osk.shown else sc.h
         if (view is self._vp_view and gc is self._vp_gc and sc is self._vp_sc
@@ -690,19 +691,40 @@ class FullscreenStackWM:
                 and d[2] == sc.w and d[3] == sc.h and d[4] == sig and d[5] == foot):
             return self._vp_val
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
-        end = self.play_h = foot if foot >= gh else sc.h
+        self.play_h = foot if foot >= gh else sc.h
+        place = self.game_place(gw, gh, pad, self.play_h, half)
+        self.halved = place[3]
+        self._vp_view = view
+        self._vp_gc = gc
+        self._vp_sc = sc
+        d[0] = gc.w
+        d[1] = gc.h
+        d[2] = sc.w
+        d[3] = sc.h
+        d[4] = sig
+        d[5] = foot
+        self._vp_val = place[:3]
+        return self._vp_val
+
+    def game_place(self, gw, gh, pad, end, half=False):
+        """Where a full-screen game of `gw` by `gh` stands on the glass, its
+        foot no lower than `end`: (ox, oy, scale, halved). The one place that
+        picks its size, for the console, the kernel's front (`play_viewport`)
+        and a start of its own (run/game_boot.py)."""
+        sc = self.ws.sys_canvas
+        tp = self.ws.tpad
         upright = sc.h > sc.w
         under = pad and upright            # the pad stands under the game
         rh = max(min(end, sc.w * 3 // 4), end - tp.under_h()) if under else end
-        scale = min(sc.w // gw, rh // gh)
-        if scale < 1:
-            scale = 1
+        scale = max(1, min(sc.w // gw, rh // gh))
         w = gw * scale
         h = gh * scale
-        if upright and (scale < 2 or not crisp) and getattr(sc, "SCALE_16THS", False):
+        if getattr(sc, "SCALE_16THS", False) and (
+                self.ws.game_large or upright and (scale < 2 or not self.ws.crisp_pixels)):
             # the largest sixteenth that fits (a float), on a canvas whose
-            # scaler takes them
-            n = min(sc.w * 16 // gw, rh * 16 // gh)
+            # scaler takes them, a pad beside the game kept its room
+            rw = sc.w if upright or not pad else sc.w - 2 * tp.beside_w()
+            n = min(rw * 16 // gw, rh * 16 // gh)
             if n > 16 * scale:
                 scale = n / 16
                 w = gw * n // 16
@@ -715,23 +737,12 @@ class FullscreenStackWM:
         elif upright:
             oy = min((sc.h - h) * 2 // 5, (end - h) // 2)
         oy = window_line(sc, oy)
-        self.halved = (half and scale >= 2 and sc.w > sc.h
-                       and not self.ws.tpad.holds_beside(ox))
-        if self.halved:
-            scale //= 2                 # a game made in Junior, by touch: the pad needs the glass
+        halved = half and scale >= 2 and not upright and not tp.holds_beside(ox)
+        if halved:
+            scale = int(scale) // 2     # a game made in Junior, by touch: the pad needs the glass
             ox = (sc.w - gw * scale) // 2
             oy = 4
-        self._vp_view = view
-        self._vp_gc = gc
-        self._vp_sc = sc
-        d[0] = gc.w
-        d[1] = gc.h
-        d[2] = sc.w
-        d[3] = sc.h
-        d[4] = sig
-        d[5] = foot
-        self._vp_val = (ox, oy, scale)
-        return self._vp_val
+        return (ox, oy, scale, halved)
 
     def play_viewport(self, trim=False):
         """Console mode's fullscreen game rect, (ox, oy, scale): what a run

@@ -881,7 +881,7 @@ def game_composite(dst, dw, dh, dx, dy, src, sw, sh, scale, defer):
 
 
 def game_crisp(on):
-    """moy_glass.game_crisp: CRISP PIXELS for every game composite."""
+    """moy_glass.game_crisp: Settings' Game picture, Sharp, for every game composite."""
     _game_lib().moy_game_crisp(bool(on))
 
 

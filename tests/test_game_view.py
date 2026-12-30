@@ -27,6 +27,10 @@ static uint16_t s_game[W * H], s_fb[3][GW * GH], s_card[3 * 2];
 static struct { moy_card_head_t h; uint8_t rows[64]; } s_head;
 static int s_rot, s_showing = -1, s_reading, s_early, s_torn, s_gone;
 static moy_view_t s_view;
+static int16_t s_pad[MOY_TPAD_GEO];                 // outlines alone: no picture of pause
+static const moy_game_place_t s_at[MOY_GAME_PLACES] = { { 2, 1, 32 }, { 3, 2, 24 }, { 1, 0, 40 } };
+static int s_glass;
+void moy_screen_slot_glass(uint32_t pid, int s16) { (void)pid; s_glass = s16; }
 
 void moy_k_geom(moy_rgeom_t *g) {
     memset(g, 0, sizeof *g);
@@ -78,8 +82,8 @@ void moy_screen_slot_let_go(uint32_t pid) {         // a game that draws at once
     s_gone = 1;
     memset(s_game, 0xa5, sizeof s_game);
 }
-int moy_tpad_hand(int arm, uint8_t *kept, size_t n) { (void)arm, (void)kept, (void)n; return 0; }
-int moy_tpad_load(const uint8_t *b, size_t n, int w, int h) { (void)b, (void)n, (void)w, (void)h; return -1; }
+int moy_tpad_hand(int arm, uint8_t *kept, size_t n) { (void)kept, (void)n; return arm; }
+int moy_tpad_load(const uint8_t *b, size_t n, int w, int h) { (void)b, (void)n, (void)w, (void)h; return 0; }
 void moy_tpad_owe(void) {}
 int moy_tpad_paint(uint16_t *fb, int s, int r, int n, int16_t *o) { (void)fb, (void)s, (void)r, (void)n, (void)o; return 0; }
 bool moy_tpad_ring(moy_ring_t *o) { (void)o; return false; }
@@ -88,9 +92,21 @@ bool up(int rot) {
     s_rot = rot, s_showing = -1, s_reading = s_early = s_torn = 0;
     memset(s_fb, 0, sizeof s_fb);
     s_head.h.w = 3, s_head.h.h = 2;
-    bool ok = moy_view_up(&s_view, 1, W, H, 0x0bbb);
+    bool ok = moy_view_up(&s_view, 1, W, H, 0x0bbb, s_at);
+    s_pad[MOY_TPAD_G_OVER] = 1;
+    moy_view_pads(&s_view, (const uint8_t *)s_pad, sizeof s_pad, (const uint8_t *)s_pad, sizeof s_pad);
     s_view.card.head = &s_head.h;
     return ok;
+}
+int pad(int on, int top) {
+    moy_view_pad(&s_view, on, top);
+    return s_glass;
+}
+bool off(int which, int x, int y, int s16) {
+    moy_game_place_t at[MOY_GAME_PLACES];
+    memcpy(at, s_at, sizeof at);
+    at[which] = (moy_game_place_t){ (int16_t)x, (int16_t)y, (int16_t)s16 };
+    return !moy_view_up(&s_view, 1, W, H, 0, at);
 }
 bool frame(int direct, int c) {
     for (int i = 0; i < W * H; i++) {
@@ -138,7 +154,7 @@ def lib(tmp_path_factory):
                     "-I", str(d), "-I", str(NATIVE / "moy_kernel"), "-I", str(NATIVE / "p4/moy_dsi"), "-I", str(NATIVE / "moy_glass"),
                     "-o", str(out), str(d / "h.c")], check=True)
     so = ctypes.CDLL(str(out))
-    for name in ("up", "frame", "card"):
+    for name in ("up", "frame", "card", "off"):
         getattr(so, name).restype = ctypes.c_bool
     return so
 
@@ -148,13 +164,22 @@ def glass(lib):
     return lib.shown(px), list(px)
 
 
-def picture(c, dim=False, card=None):
-    """The glass with the game's picture `c` on it, and a card."""
+AT = ((2, 1, 32), (3, 2, 24), (1, 0, 40))       # no pad, one beside, on top
+
+
+def picture(c, dim=False, card=None, at=AT[0], held=None):
+    """The glass with the game's picture `c` on it, and a card; the picture
+    taken from the one `held` at another place."""
     out = [0x0BBB] * (GW * GH)
-    for y in range(H * S):
-        for x in range(W * S):
-            v = (c + (y // S * W + x // S) * 0x0842) & 0xFFFF
-            out[(OY + y) * GW + OX + x] = (v >> 1) & 0x7BEF if dim else v
+    ox, oy, s = at
+    w, h = W * s // 16, H * s // 16
+    was = held or at
+    ow, oh = W * was[2] // 16, H * was[2] // 16
+    for y in range(h):
+        for x in range(w):
+            sx, sy = x * ow // w * 16 // was[2], y * oh // h * 16 // was[2]
+            v = (c + (sy * W + sx) * 0x0842) & 0xFFFF
+            out[(oy + y) * GW + ox + x] = (v >> 1) & 0x7BEF if dim else v
     if card is not None:
         for y in range(2):
             for x in range(3):
@@ -200,6 +225,53 @@ def test_a_pause_shows_the_last_picture_under_its_card_and_then_as_it_was(lib, r
         assert lib.frame(1, 300 + c)
         assert glass(lib)[1] == picture(300 + c)
     assert counts(lib)[1:] == [0, 0]
+
+
+@pytest.mark.parametrize("rot", [0, 90, 270])
+def test_the_game_takes_the_place_that_leaves_the_pad_its_room(lib, rot):
+    assert lib.up(rot)
+    c = 0
+    for on, top, at in ((0, 0, AT[0]), (1, 0, AT[1]), (1, 1, AT[2]), (0, 1, AT[0]), (1, 0, AT[1])):
+        assert lib.pad(on, top) == at[2], "the slot's copies follow the glass"
+        for _ in range(4):                      # every buffer, nothing left of the place before
+            c += 1
+            assert lib.frame(1, c)
+            assert glass(lib)[1] == picture(c, at=at)
+
+
+def test_the_card_moves_the_pad_and_the_held_picture_with_it(lib):
+    """The picture under the card stands where the game goes on."""
+    assert lib.up(0) and lib.pad(1, 0) == 24
+    for c in range(3):
+        assert lib.frame(1, c)
+    assert lib.card(5) and glass(lib)[1] == picture(2, dim=True, card=5, at=AT[1])
+    lib.pad(1, 1)
+    for c in (6, 7, 8):
+        assert lib.card(c)
+        assert glass(lib)[1] == picture(2, dim=True, card=c, at=AT[2], held=AT[1])
+    lib.pad(1, 0)
+    assert lib.card(9) and glass(lib)[1] == picture(2, dim=True, card=9, at=AT[1])
+    lib.pad(1, 1)
+    assert lib.card(-1) and glass(lib)[1] == picture(2, at=AT[2], held=AT[1])
+    for c in range(20, 24):
+        assert lib.frame(1, c) and glass(lib)[1] == picture(c, at=AT[2])
+
+
+@pytest.mark.parametrize("rot", [90, 270])
+def test_a_turned_glass_moves_it_too(lib, rot):
+    assert lib.up(rot)
+    for c in range(3):
+        assert lib.frame(1, c)
+    lib.pad(1, 1)
+    assert lib.card(-1)
+    px, none = glass(lib)[1], picture(0, at=AT[2])
+    assert [v == 0x0BBB for v in px] == [v == 0x0BBB for v in none], "at its new place"
+
+
+@pytest.mark.parametrize("which", range(3))
+@pytest.mark.parametrize("place", [(5, 1, 32), (2, 3, 32), (0, 0, 49), (-1, 0, 16), (0, 0, 8)])
+def test_a_place_off_the_glass_starts_nothing(lib, which, place):
+    assert lib.off(which, *place)
 
 
 def test_a_pause_before_the_first_picture_shows_the_card(lib):

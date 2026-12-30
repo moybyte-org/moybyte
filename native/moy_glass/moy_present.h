@@ -415,12 +415,12 @@ int moy_rot_last(moy_rot_t *r);
 
 // THE GAME COMPOSITE (moy_present_game.c): a game canvas, scaled by `s16`
 // sixteenths, into a P4 compositor's picture -- the console's canvas, the rotated
-// compositor's paint route and the kernel's front all take it. CRISP
-// PIXELS (moy_game_crisp) picks the PPA's banded nearest, else the PPA's
+// compositor's paint route and the kernel's front all take it. Settings' Game
+// picture, Sharp (moy_game_crisp), picks the PPA's banded nearest, else the PPA's
 // bilinear scale, and the CPU kernel's nearest where the PPA does not take
 // it; an error on the bilinear scale demotes the composite to the CPU
 // kernel for the kernel's life. `frame`: a compiled cart's direct-colour
-// frame, which keeps the bilinear scale under CRISP PIXELS. Picture sizes in
+// frame, which keeps the bilinear scale under Sharp. Picture sizes in
 // pixels.
 enum {
     MOY_GAME_DONE = 0,          // composited, nothing in flight

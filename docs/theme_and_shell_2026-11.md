@@ -2646,7 +2646,8 @@ the windows stay, clamped into the new desk, and the desk stands wherever the
 canvas holds its 1024x600; below that the windowed tier holds console mode,
 its windows parked, and room again gives the desk back (`_hold_desk`), never
 one the user left for console mode. A game in console mode takes the largest
-whole scale that fits, every tier's `viewport`, in a letterbox of the
+whole scale that fits (on a P4 the largest sixteenth, under Settings' Game
+picture, Large), every tier's `viewport`, in a letterbox of the
 theme's desktop colour (`wm.bezel`).
 
 **Auto** is the largest N whose canvas holds the desk's 1024x600. Where the

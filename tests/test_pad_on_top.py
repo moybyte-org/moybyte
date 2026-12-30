@@ -264,13 +264,74 @@ def test_the_board_s_own_place_until_settings_says(tmp_path):
 
 @pytest.mark.parametrize("size, diag, view", [((1024, 600), 7.0, (192, 60, 2)),
                                               ((1280, 800), 10.1, (160, 40, 3))])
-def test_a_wide_glass_plays_at_a_whole_step(tmp_path, size, diag, view):
+def test_a_wide_glass_plays_at_a_whole_step_unless_large(tmp_path, size, diag, view):
     ws, _drv = _up(tmp_path, size, diag, True)
     for top in (True, False):
         ws.toggles.set_pad_top(top)
         for crisp in (False, True):
             ws.toggles.set_crisp_pixels(crisp, persist=False)
             assert ws.wm.viewport() == view
+
+
+@pytest.mark.parametrize("size, diag", [((1024, 600), 7.0), ((1024, 600), 10.1), ((1280, 800), 10.1)])
+def test_a_large_game_fills_what_the_pad_leaves(tmp_path, size, diag):
+    """Settings' Game picture, Large: the largest sixteenth in the glass, the
+    pad's room kept, never less than the whole step; and a finger on it lands
+    on the pixel it is drawn over."""
+    ws, drv = _up(tmp_path, size, diag, True)
+    wm, tp = ws.wm, ws.tpad
+    w, h = size
+    whole = wm.viewport()[2]
+    ws.toggles.set_game_picture("large")
+    got = {}
+    for name, on, top in (("none", False, False), ("top", True, True), ("beside", True, False)):
+        ws.toggles.set_pad_top(top)
+        tp.on = on
+        ox, oy, s = got[name] = wm.viewport()
+        assert s * 16 == int(s * 16) and s >= whole
+        gw, gh = int(320 * s), int(240 * s)
+        assert 0 <= ox and ox + gw <= w and 0 <= oy and oy + gh <= h
+        assert s == whole or not on or ox >= tp.beside_w()
+        # one sixteenth more is off the glass, or in the pad's room
+        n = int(s * 16) + 1
+        assert 240 * n // 16 > h or 320 * n // 16 > w - (2 * tp.beside_w() if on else 0)
+        n -= 1
+        for px in range(ox, ox + gw):
+            assert wm.game_xy(px, oy)[0] == (px - ox) * 16 // n
+        for py in range(oy, oy + gh):
+            assert wm.game_xy(ox, py)[1] == (py - oy) * 16 // n
+        assert wm.game_has(ox + gw - 1, oy + gh - 1) and not wm.game_has(ox - 1, oy)
+        assert not wm.game_has(ox + gw, oy)
+    assert got["none"][2] == min(w * 16 // 320, h * 16 // 240) / 16
+    assert got["none"][2] >= got["top"][2] >= got["beside"][2] > whole
+    ws.toggles.set_game_picture("sharp")
+    assert wm.viewport()[2] == whole
+
+
+@pytest.mark.parametrize("size, diag", [((1024, 600), 7.0), ((1280, 800), 10.1)])
+@pytest.mark.parametrize("top", [True, False])
+def test_the_pad_stands_whole_beside_a_large_game(tmp_path, size, diag, top):
+    ws, drv = _up(tmp_path, size, diag, True, top=top)
+    ws.toggles.set_game_picture("large")
+    for _ in range(4):
+        drv.frame(DT)
+    tp = ws.tpad
+    ox, _oy, s = ws.wm.viewport()
+    assert s != int(s) and tp.shows() and tp.full
+    for x, _y, side, _h in (tp.a, tp.b, tp.pause):
+        assert ox + int(320 * s) <= x and x + side <= size[0]
+    assert (tp.cx + (tp.knob if top else tp.ring)) <= ox
+    assert 2 * tp.ring >= int(T.STICK_MM * tp.per_mm()) - 1, "the stick keeps its size"
+    if not top:
+        assert tp.b[0] + tp.b[2] <= tp.a[0], "B beside A, not over it"
+    assert ws.wm.play_viewport() is not None, "the kernel's front takes it"
+
+
+def test_a_board_whose_scaler_takes_whole_steps_keeps_them(tmp_path):
+    ws, _drv = _up(tmp_path, (480, 320), 3.5, False)
+    was = ws.wm.viewport()
+    ws.toggles.set_game_picture("large")
+    assert ws.wm.viewport() == was
 
 
 @pytest.mark.parametrize("title", ["Brick Siege", "Brick Siege Lua"])

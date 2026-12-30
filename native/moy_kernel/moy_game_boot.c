@@ -360,8 +360,8 @@ static void input(in_t *in, moy_view_t *v, bool card) {
         moy_input_sample(t, &smp);
         uint8_t n = moy_input_sample_contacts(t, c, MOY_INPUT_CONTACTS);
         int whose = moy_tpad_front(t, &smp, c, n);
-        bool on_game = smp.x >= v->ox && smp.x < v->ox + v->w * v->scale && smp.y >= v->oy
-                       && smp.y < v->oy + v->h * v->scale;
+        bool on_game = smp.x >= v->ox && smp.x < v->ox + v->bw && smp.y >= v->oy
+                       && smp.y < v->oy + v->bh;
         in->pause |= whose == MOY_TPAD_BACK || (whose == MOY_TPAD_GAME && smp.edge && !on_game);
         moy_input_masks(t, MOY_INPUT_UNION, &held, &press);
     }
@@ -504,7 +504,7 @@ static void play(moy_game_back_t *b) {
     }
     moy_view_t *v = &s_g->view;
     card_t *card = &s_g->card;
-    if (!moy_view_up(v, GAME_PID, h->w, h->h, h->bezel)
+    if (!moy_view_up(v, GAME_PID, h->w, h->h, h->bezel, h->place)
         || !moy_card_read(&v->card, s_file.part[MOY_GF_CARD], s_file.len[MOY_GF_CARD])
         || !card_up(card, v, h, b)) {
         snprintf(b->err, sizeof b->err, "no room for its picture");
@@ -535,7 +535,7 @@ static void play(moy_game_back_t *b) {
     }
     at(AT_GAME);
     left("game");
-    moy_screen_slot_glass(GAME_PID, v->scale * 16);
+    moy_screen_slot_glass(GAME_PID, v->s16);
     moy_screen_slot_lend(GAME_PID, 1);
     int32_t words[MOY_OS_FRAME_WORDS] = { 0 };
     words[MOY_OS_FRAME_IN_PLAYERS] = 1;

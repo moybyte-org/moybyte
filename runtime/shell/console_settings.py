@@ -174,7 +174,7 @@ class SettingsToggles:
             pl.pace.steady_mode(on)
 
     def set_crisp_pixels(self, on, persist=True):
-        """Flip the CRISP PIXELS composite (Settings row, capability-gated) and
+        """Flip Game picture's Sharp composite (Settings row, capability-gated) and
         persist it. The mode lives on the SYSTEM canvas (set_crisp_scale --
         the P4's P4SystemCanvas routes the game canvas's composite
         nearest-neighbour instead of the PPA's fixed-bilinear scaler, and
@@ -184,9 +184,32 @@ class SettingsToggles:
         ws = self.ws
         on = bool(on)
         self._set_toggle("crisp_pixels", on, persist)
+        if on and ws.game_large:
+            self._set_toggle("game_large", False, persist)
         hook = getattr(ws.sys_canvas, "set_crisp_scale", None)
         if hook is not None:
             hook(on)
+
+    def set_game_large(self, on, persist=True):
+        """Settings -> Game picture's Large, which takes Sharp's place: a
+        full-screen game as large as fits (`FullscreenStackWM.game_place`)."""
+        self._set_toggle("game_large", bool(on), persist)
+        if on and self.ws.crisp_pixels:
+            self.set_crisp_pixels(False, persist)
+
+    def game_picture(self):
+        """The Game picture row's value: "normal", "sharp" or "large"."""
+        ws = self.ws
+        return "large" if ws.game_large else "sharp" if ws.crisp_pixels else "normal"
+
+    def set_game_picture(self, name):
+        if name == "normal":
+            self.set_crisp_pixels(False)
+            self.set_game_large(False)
+        elif name == "sharp":
+            self.set_crisp_pixels(True)
+        else:
+            self.set_game_large(True)
 
     def set_front_bar(self, on, persist=True):
         """Settings -> Hide the top bar: over an app that is a front page

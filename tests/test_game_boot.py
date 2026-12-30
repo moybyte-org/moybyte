@@ -58,7 +58,8 @@ def good():
             card(), bytes(300), b""]
 
 
-HEAD = (320, 240, 0, 3, 0, 0, 0, 0x1234)            # w, h, flags, volume, test, ring, buttons, bezel
+AT = [(112, 0, 40), (162, 37, 35), (112, 0, 40)]     # its place with no pad, one beside, on top
+HEAD = (320, 240, 0, 3, 0, 0, 0, 0x1234, AT)        # w, h, flags, volume, test, ring, buttons, bezel
 
 
 def test_what_python_writes_reads_back_in_c(lib):
@@ -106,8 +107,17 @@ def test_a_field_that_does_not_hold_is_named(lib, part, value, says):
     (320, 240, 0, 3, len(game_boot.TESTS), 0, 0, 0),
 ])
 def test_a_head_out_of_its_range_is_refused(lib, head):
-    data, crc = game_boot.packed(head, good(), zlib.crc32)
+    data, crc = game_boot.packed(head + (AT,), good(), zlib.crc32)
     assert read(lib, data, crc)[0] == "a field of its head"
+
+
+@pytest.mark.parametrize("which", range(3))
+@pytest.mark.parametrize("place", [(-1, 0, 32), (0, -1, 32), (0, 0, 15), (0, 0, 0), (0, 0, 1025)])
+def test_a_place_no_glass_has_is_refused(lib, which, place):
+    at = list(AT)
+    at[which] = place
+    data, crc = game_boot.packed(HEAD[:-1] + (at,), good(), zlib.crc32)
+    assert read(lib, data, crc)[0] == "its place"
 
 
 @pytest.mark.parametrize("back, end, says", [
@@ -387,7 +397,7 @@ def test_a_game_with_no_data_and_no_files_starts(lib, monkeypatch):
         keep_everything=lambda: [], system={}, covers=None, pad_top=False,
         run=types.SimpleNamespace(canvas=types.SimpleNamespace(_wire=[0] * 64), project=None),
         sys_canvas=types.SimpleNamespace(w=1024, h=600, _col=lambda c: 0),
-        tpad=types.SimpleNamespace(on=False, packed=lambda *a: [b"", b""]))
+        tpad=types.SimpleNamespace(on=False, packed=lambda *a: ([b"", b""], [(0, 0, 2)] * 3)))
     why = game_boot.start(ws, {"title": "Pong"}, "/sd/x/main.esp32p4.elf", False, 128, 128, None,
                           None, "")
     assert went and why.startswith("this update")
