@@ -1720,6 +1720,80 @@ int moy_os_moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst
     return game_file(GF_LIST, prefix, n, index, dst, cap);
 }
 
+// THE SEAL. HMAC-SHA256 of a module's bytes under a key the console keeps for
+// the cart, 32 random bytes made the first time, in a file of its folder no
+// name of the cart's reaches (SEAL is not among its "writable"). So a module
+// that reads back what it wrote tells it from what somebody else made, and
+// the key goes where the cart's files go: into a backup, onto another console
+// with its card. Whoever is handed a stranger's whole backup has the
+// stranger's key with it, and what that sealed is believed.
+#define SEAL "~seal"
+
+typedef struct {
+    game_ch_t *ch;
+    bool ok;
+} seal_t;
+
+static void seal_key(void *arg) {
+    seal_t *s = arg;
+    game_ch_t *ch = s->ch;
+    if (ch->over || ch->dir[0] == 0) {
+        return;
+    }
+    struct moycore_files *f = moycore_files_open(ch->dir, SEAL, sizeof SEAL);
+    if (f == NULL) {
+        return;
+    }
+    uint8_t key[sizeof ch->seal];
+    // Another key in its place would close every file sealed under it: one is
+    // made only where the medium says there is none.
+    int there = moycore_files_there(f, SEAL, sizeof SEAL - 1u);
+    if (there == 0) {
+        moy_seal_random(key, sizeof key);
+        s->ok = moycore_files_write(f, SEAL, sizeof SEAL - 1u, key, sizeof key) == 0;
+    } else if (there > 0) {
+        s->ok = moycore_files_read(f, SEAL, sizeof SEAL - 1u, 0u, key, sizeof key) == (int32_t)sizeof key;
+    }
+    moycore_files_close(f);
+    if (s->ok) {
+        moy_os_lock();
+        memcpy(ch->seal, key, sizeof key);
+        ch->sealed = true;
+        moy_os_unlock();
+    }
+}
+
+int moy_os_moy_game_seal(const void *data, size_t n, void *mac, size_t cap) {
+    thr_t *t = moy_os_enter();
+    game_ch_t *ch = ch_of(t);
+    seal_t s = {ch, ch != NULL && ch->sealed};
+    uint8_t out[32];
+    if (ch != NULL && !s.ok && moycore_files_open != NULL && moy_crypto_hmac_sha256 != NULL &&
+        !vm_hop(t->p, seal_key, &s)) {
+        s.ok = false;
+    }
+    if (s.ok && cap >= sizeof out) {
+        moy_os_proc_t *p = t->p;
+        moy_os_lock();
+        p->here++;
+        moy_os_unlock();
+        s.ok = moy_crypto_hmac_sha256(ch->seal, sizeof ch->seal, data, n, out, sizeof out) == (int32_t)sizeof out;
+        moy_os_lock();
+        p->here--;
+        moy_os_unlock();
+    }
+    if (cap < sizeof out) {
+        s.ok = false;
+        moy_os_errno_set(EINVAL);
+    } else if (s.ok) {
+        memcpy(mac, out, sizeof out);
+    } else {
+        moy_os_errno_set(EIO);
+    }
+    moy_os_leave(t);
+    return s.ok ? 0 : -1;
+}
+
 // -- the rows: the event descriptor ------------------------------------------------
 //
 // The process's event queue (moy_evq.h), read as descriptor MOY_EVQ_FD: by

@@ -691,6 +691,7 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_idle,
         (void *)moy_os_moy_front,
         (void *)moy_os_moy_code_entry,
+        (void *)moy_os_moy_game_seal,
     },
 };
 
@@ -852,4 +853,5 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_idle",
     "moy_front",
     "moy_code_entry",
+    "moy_game_seal",
 };

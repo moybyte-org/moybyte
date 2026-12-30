@@ -690,6 +690,19 @@ int32_t moy_files_read_written(moy_files_t *f, const uint8_t *path, size_t n, ui
     return r < 0 ? 0 : r;
 }
 
+int moy_files_there(moy_files_t *f, const uint8_t *path, size_t n) {
+    char k[3 * MOY_FILES_PATH + 1], full[FULL];
+    size_t kn = moy_files_key(path, n, k, sizeof(k));
+    moy_vol_t v;
+    const char *r;
+    moy_vol_stat_t st;
+    if (kn == 0 || join(full, sizeof(full), f->dir, k, kn, "") != 0 || vol(full, &v, &r) != 0) {
+        return -1;
+    }
+    int rc = moy_vol_stat(&v, r, &st);
+    return rc == 0 ? 1 : rc == MOY_ENOENT ? 0 : -1;
+}
+
 // The folder made, with its two parents: 0, or MOY_ENOSPC when it is not there
 // after.
 static int ensure(moy_files_t *f) {
