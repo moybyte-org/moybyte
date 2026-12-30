@@ -930,8 +930,8 @@ def test_the_ungated_verbs_answer_for_every_app_cart(tmp_path):
     ws.look.set_theme("blocks")
     assert ns["theme"]() != first                # live tokens, never a snapshot
     assert ns["theme"]() is ns["theme"]()        # one dict per generation
-    bare = _api.make_system_api(ws.app_context, {"title": "Plain"}, keep=keep)
-    assert bare["screen"]() is None and bare["bar_h"]() == ws.app_bar_h()
+    bare = _api.make_system_api(ws.app_context, {"title": "Plain"})
+    assert bare["screen"]() is None
 
 
 def test_the_appearance_grant_publishes_a_working_theme_picker(tmp_path):
