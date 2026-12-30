@@ -1449,12 +1449,12 @@ int moy_httpc_get_ex(const char *url, const char *agent, uint32_t flags, size_t 
     if (h < 0) {
         return h;
     }
-    char *b = moy_net_alloc(cap + 1u);
+    size_t want = clen && clen < cap ? clen : cap, got = 0;
+    char *b = moy_net_alloc_body(want + 1u);
     if (b == NULL) {
         moy_httpc_close(h);
         return -ENOMEM_;
     }
-    size_t want = clen && clen < cap ? clen : cap, got = 0;
     int rc = 0;
     if (*status == 200) {
         while (got < want) {
@@ -1522,7 +1522,7 @@ int moy_httpc_request(const char *url, const char *agent, uint32_t flags,
     size_t got = 0, room = 0;
     if (rc == 0) {
         room = r.sized && r.clen < cap ? r.clen : cap;
-        b = moy_net_alloc(room + 2u);
+        b = moy_net_alloc_body(room + 2u);
         rc = b == NULL ? -ENOMEM_ : reply_read(handle_of(i), &r, b, cap, &got);
     }
     if (q->wipe && c->head != NULL) {

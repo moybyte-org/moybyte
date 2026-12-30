@@ -1040,13 +1040,17 @@ static MP_DEFINE_CONST_FUN_OBJ_3(mod_layout_obj, mod_layout);
 // is one of the names SPEC.md 4.1 takes AWAY from a cart, so nothing else can
 // ask the VM to settle -- which is exactly what tests/test_moycore_pool.py has
 // to do to see a burst's garbage die and its chunks go back.
-static mp_obj_t mod_gc(void)
+//
+// gc(kb): the same where the heap is `kb` past what the last such collect or
+// the load left, else None: what an app at rest is asked (MoycoreRun.tidy).
+static mp_obj_t mod_gc(size_t n, const mp_obj_t *args)
 {
     if (!RUN.L) return mp_const_none;
-    lua_gc(RUN.L, LUA_GCCOLLECT);
-    return mp_obj_new_int(lua_gc(RUN.L, LUA_GCCOUNT));
+    int kb = lua_gc(RUN.L, LUA_GCCOUNT);
+    if (n > 0 && kb < (int)RUN.gc_left + mp_obj_get_int(args[0])) return mp_const_none;
+    return mp_obj_new_int(moycore_lua_settle(moycore_run_row));
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_gc_obj, mod_gc);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_gc_obj, 0, 1, mod_gc);
 
 // The profilers around a frame and a load (moycore_lua.h's hooks): the Lua
 // sampler's clock re-bases per FRAME, or the gap from the last sample of one

@@ -103,12 +103,51 @@ def apps(loop):
 '''
 
 
+LUA_APP = r'''
+def lua_app(loop):
+    import app_perms, console, lua_ext, moycore
+    ws = loop.ws
+    for name in ("uitree.lua", "uitree_engine.lua"):     # frozen in an image
+        with open("%s/" + name) as f:
+            lua_ext._uitree_src[name] = f.read()
+
+    def steps(k):
+        for _ in range(k):
+            loop.step()
+    still = console.HEAP_QUIET + 40
+    c = [c for c in ws.carts.all if c.get("path", "").endswith("pinger_lua.moy")][0]
+    app_perms.made_here(ws, c)
+    ws.open(c)
+    steps(still)
+    lua = ws.run.player.lua
+    moycore.gc()
+    kb = [moycore.lua_gc_mode(-1)[0]]
+    err = lua.exec("local t = {} for i = 1, 6000 do t[i] = { i } end")
+    kb.append(moycore.lua_gc_mode(-1)[0])
+    steps(still)                        # a page's garbage in the app's own heap
+    kb.append(moycore.lua_gc_mode(-1)[0])
+    print("RESULT " + json.dumps({"lua": [err, kb]}))
+'''
+
+
+LUA_PAGE = '''ui.app("Pinger", { icon = "calc" })
+ui.page("keys", function() ui.label("At rest") end, { title = "Pinger" })
+'''
+
+
 def _stage(dest):
     for app in ("calc", "notes"):
         shutil.copytree(ROOT / "system_carts" / ("moybyte.%s.moy" % app),
                         dest / "carts" / ("moybyte.%s.moy" % app), dirs_exist_ok=True)
     shutil.copytree(ROOT / "system_carts" / "moybyte.brick_siege_lua.moy",
                     dest / "carts" / "moybyte.brick_siege_lua.moy")
+    shutil.copytree(ROOT / "tests" / "fixtures" / "apps" / "pinger_lua.moy",
+                    dest / "carts" / "pinger_lua.moy")
+    (dest / "carts" / "pinger_lua.moy" / "main.lua").write_text(LUA_PAGE)
+    (dest / "carts" / "pinger_lua.moy" / "manifest.json").write_text(json.dumps(
+        {"format": "moy-1", "id": "local.pinger", "title": "Pinger", "runtime": "lua",
+         "main": "main.lua", "extensions": ["moybyte.uitree"],
+         "moybyte": {"type": "app", "permissions": []}}))
 
 
 @pytest.fixture(scope="module")
@@ -151,6 +190,16 @@ def test_a_desk_with_apps_open_collects_and_one_with_a_game_does_not(desk):
     assert info["app"][0] == 1 and not info["app"][2], text
     assert info["two"][0] == 1 and info["two"][1] >= 1 and not info["two"][2], text
     assert info["game"], text
+
+
+def test_an_app_at_rest_gives_back_what_its_last_page_left(tmp_path):
+    """Its own heap, which only a major collection of Lua's would else shrink:
+    Moy Home's page changes took 1.3 MB of an 8 MB console that way."""
+    info, text = _run(tmp_path, entry="lua_app", more=LUA_APP % (ROOT / "runtime" / "run"), stage=_stage, desk=True,
+                      why="A desk's app rests; only the boards' model has the boards' heaps.")
+    err, (base, full, rested) = info["lua"]
+    assert err is None and full > base + 200, text
+    assert rested < base + 20, text
 
 
 def test_a_desk_rests_round_an_app_behind_that_has_nothing_to_draw(desk):

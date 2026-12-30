@@ -31,9 +31,7 @@ paths:
     install" makes the installer the next boot's, and the installer writes
     the slot, verifies it and boots it. The OS writes the installer itself
     from a manifest's signed `installer` block before the update it rides
-    with (the README's section 5), the one write with nothing beneath it,
-    and a partition that holds none is mended the same way at the next
-    check, not left to the cable. The other boards with OTA are
+    with (the README's section 5), the one write with nothing beneath it. The other boards with OTA are
     dual-OTA (`otadata + ota_0 + ota_1 + vfs`). The C3 Zero is one factory
     slot and the store (owner, 2026-11-17: no OTA): its updater's
     `available()` is False, a new image goes on by cable (the cable flash, or
@@ -52,9 +50,7 @@ paths:
     the streaming HTTP(S) client with redirects (Get Carts fetches through it
     too), the manifest's signature, the stream into the inactive slot, a
     card's file (one slot) or the C6, and the image checked whole
-    (`esp_image_verify`) before anything can boot it. A download whose
-    connection breaks goes on from its next byte (`moy_ota.h`, GOING ON).
-    `device/moy_ota.py` is
+    (`esp_image_verify`) before anything can boot it. `device/moy_ota.py` is
     its Settings face and the identity. The recovery floor's `update` word
     drives it with no VM (`update` checks, `update install` installs and
     restarts, or on one slot hands the installer the manifest) over the

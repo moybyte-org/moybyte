@@ -672,7 +672,7 @@ class WindowPaint:
         drawn = self.ws.frame_state.frames_drawn
         if drawn == getattr(self, "_bezel_frame", -2):
             return              # a declined frame's composite, same frame
-        bkey = (ox, oy, scale, sc.w, sc.h, src)
+        bkey = (ox, oy, scale, sc.w, sc.h, src, self.ws.tpad.on)      # a pad gone is painted over
         if bkey != getattr(self, "_bezel_key", None) \
                 or drawn != getattr(self, "_bezel_frame", -2) + 1:
             self._bezel_key = bkey

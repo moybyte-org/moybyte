@@ -81,6 +81,7 @@ typedef struct moycore_run {
     uint8_t     stepped;         // this tick's step of it is done, or held by a page (moycore_lua_step)
     uint16_t    gen;             // its run's number, which its handle carries
     uint8_t     gc_gen;          // the collector is generational
+    uint32_t    gc_left;         // KB its heap held after the last whole collect
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
     size_t      sram_live;       // its VM's bytes in internal SRAM (THE BOUND)
     size_t      sram_cap;        // ...and the most it may hold there
@@ -354,6 +355,8 @@ void moycore_lua_p8_sheet(moycore_run *r);
 // applied to the live VM.
 void moycore_lua_gc_arm(int mode, int a, int b, int c);
 int moycore_lua_gc_generational(void);
+// A whole collect of the run's heap: the KB it holds after it.
+int moycore_lua_settle(moycore_run *r);
 
 // The allocator's meters (modmoycore.c's alloc_stats and sram_report).
 typedef struct {

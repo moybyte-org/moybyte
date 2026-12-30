@@ -97,6 +97,15 @@
 #endif
 #include "moycore_uitree_check.h"
 
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
+
+// What the walk leaves of the task's stack: a node's own drawing under the walk's last
+// check, or a canvas node's Lua.
+#define MOYCORE_UIT_STACK 4096
+
 #define MOYCORE_UIT_MT "moy.uitree"
 #define MOYCORE_UIT_DOC_MT "moy.uitree.doc"
 
@@ -913,8 +922,21 @@ static int moycore_uit_framed(lua_State *L, moycore_uit_t *u, int r)
         u->raised = LUA_NOREF;
         return lua_error(L);
     }
+    if (uit_deep(u->e))
+        return luaL_error(L, "the page is nested too deep to draw");
     lua_pushinteger(L, r);
     return 1;
+}
+
+// A frame's walk stops over the end of the stack of the task it runs on: a page nested
+// past it is an error in Lua (`moycore_uit_framed`), never a stack run into the heap.
+static void moycore_uit_floor(uit_t *e)
+{
+#ifdef ESP_PLATFORM
+    uit_stack_floor(e, (const char *)pxTaskGetStackStart(NULL) + MOYCORE_UIT_STACK);
+#else
+    (void)e;
+#endif
 }
 
 static int l_uit_frame(lua_State *L)
@@ -922,6 +944,7 @@ static int l_uit_frame(lua_State *L)
     moycore_uit_t *u = moycore_uit_of(L);
     int flags = moycore_uit_int(L, 2);
     u->L = L;
+    moycore_uit_floor(u->e);
     return moycore_uit_framed(L, u, uit_run_frame(u->e, moycore_RUN.c.con.canvas, flags));
 }
 
@@ -932,6 +955,7 @@ static int l_uit_page(lua_State *L)
     int from = moycore_uit_int(L, 3);
     const moy_sheet *sh = moycore_RUN.c.con.sheet;
     u->L = L;
+    moycore_uit_floor(u->e);
     return moycore_uit_framed(L, u, uit_run_page(u->e, moycore_RUN.c.con.canvas, sh ? sh->pix : NULL,
                                                  MOY_SHEET_W, MOY_SHEET_H, btnp, from));
 }

@@ -931,6 +931,7 @@ console, which `sdk/include/moybyte/game.h` and `cart.h` use for it.
 | `moy_game_write(path, n, data, len)` | `write` | native | — | 1 | `moy_game_write("save", 4, buf, len);` |
 | `moy_game_erase(path, n)` | `erase` | native | — | 1 | `moy_game_erase("save", 4);` |
 | `moy_game_list(prefix, n, index, dst, cap)` | `list_files`, a path at a time | native | — | 1 | `moy_game_list("", 0, i, buf, sizeof buf);` |
+| `moy_game_seal(data, n, mac, cap)` | the console's seal over `n` bytes, 32 bytes into `mac`: HMAC-SHA256 under a key it keeps with the cart's written files and never shows. A file kept with its seal is known again as this cart's own; a backup and a moved card carry the key along. -1 with `EINVAL` where `cap` is under 32, `EIO` where the key cannot be kept or read | native | — | 31 | `uint8_t mac[32]; moy_game_seal(buf, n, mac, sizeof mac);` |
 
 Its C library, POSIX's own names:
 

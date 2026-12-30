@@ -109,6 +109,8 @@ void moy_save_wait(const char *path);
 // THE LAST JOB (moy_save.c): the internal volume's blocks erased ahead, where
 // it wants some; the loop asks at a moment to spare (moy_loop_spare).
 void moy_save_ahead(void);
+// The saver's task and its table, which last from the first save on, made now.
+void moy_save_ready(void);
 void moy_save_stats(moy_save_stats_t *out, int reset);
 
 #endif // MOY_SAVE_H

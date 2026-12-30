@@ -2319,6 +2319,8 @@ class Workstation:
         p = self.run.player
         if p is not None and self.run.buttons is not None:
             p.follow_buttons()
+            if p.front:                 # the kernel's front gave the frame back for this
+                p._front_want = True
 
     def input_joined(self, source, kind):
         """An input that comes and goes (a gamepad at the browser) arrived:
@@ -4457,6 +4459,8 @@ class Workstation:
                     self.screens.slide.quiet(player)
                     if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
                         self.heap_tidy()
+                        player.tidy()
+                        self.launcher_layer.tidy()
                 except Exception as exc:  # noqa: BLE001 -- an idle tick never ends a session
                     if not self._idle_warned:
                         self._idle_warned = True

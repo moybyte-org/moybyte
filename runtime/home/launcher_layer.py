@@ -324,6 +324,23 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._band_bg = None
             self._lib_unsupported = True
 
+    def tidy(self):
+        """The kept frame and the band let go under an app that left PSRAM no
+        piece of a heap's growth step (`Workstation.heap_tidy`'s moment): the
+        ledger gives them up to an ask it refuses, and until then they part
+        what the app's next page and download need whole. The home paints
+        live once at the return."""
+        if self.ws.screen == self.id or (self._lib_cache is None and self._band_bg is None):
+            return
+        st = _mem.stats()
+        if st[1] >= st[20]:
+            return
+        for name in ("_lib_cache", "_band_bg"):
+            cache = getattr(self, name)
+            setattr(self, name, None)
+            if cache is not None:
+                cache.release()
+
     def _frame_cache(self, cv):
         """The retained frame's layer, a ledger cache (moy_mem.RETAINED),
         made again where it is gone or the canvas's size moved: None where

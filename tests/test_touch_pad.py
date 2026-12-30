@@ -165,6 +165,29 @@ def test_the_games_end_gives_its_faces_back_and_the_next_game_lays_it_again(tmp_
     assert tp.shows() and _faces_held(ws), "laid out and faced again"
 
 
+@pytest.mark.parametrize("top", [False, True])
+def test_a_key_takes_it_off_the_glass_of_a_desk_console_s_full_screen_game(tmp_path, top):
+    """The game stands where it stood, so the border alone is the pad's to leave."""
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, pad=True)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.pointer.visible = False
+    ws.toggles.set_pad_top(top)
+    ws.wm.enter_console()
+    open_cart(ws, "Moy's Jump")
+    _frames(ws, drv, 4)
+    tp, sc = ws.tpad, ws.sys_canvas
+    assert tp.shows()
+    x0, _y, side, _h = tp.pause
+    where = ws.wm.viewport()
+    ws.input_used("ble")
+    _frames(ws, drv, 4)
+    assert not tp.on and ws.wm.viewport() == where
+    px = memoryview(sc._buf).cast("B").cast("H")
+    for x in (*range(where[0]), *range(x0, sc.w)):
+        assert all(px[y * sc.w + x] == px[0] for y in range(sc.h)), x
+
+
 def test_a_key_hides_it_and_a_touch_brings_it_back(tmp_path):
     ws, drv = _play(tmp_path)
     tp = ws.tpad

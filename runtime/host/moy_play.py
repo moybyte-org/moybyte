@@ -86,7 +86,7 @@ _SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_play_scripts.c", "moy_manifest
             "moy_app.h", "moy_app_rows.h", "moy_app_wasm_rows.h", "moy_app_lua_rows.h", "moy_app.c", "moy_app_wasm.h", "moy_app_wasm.c",
             "moy_htab.h", "moy_htab.c", "moy_settings.h", "moy_settings.c",
             "moy_route.h", "moy_route.c", "moy_ledger.h", "moy_ledger.c",
-            "moy_input.h", "moy_tpad.h", "moy_ufiles.h")
+            "moy_input.h", "moy_tpad.h", "moy_ufiles.h", "moy_game_in.h", "moy_game_in.c")
 _LIB = [None]
 
 # This module's shares of the host's one library (runtime/host/host_native.py): the

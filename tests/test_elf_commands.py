@@ -753,6 +753,74 @@ int main(void) {
     assert least <= time.monotonic() - t0 < most
 
 
+def test_a_game_s_seal_goes_with_its_files(tmp_path):
+    """moy_game_seal: the same for the same bytes, on another run and where a backup of the cart's files is
+    put back on a console that never had them; another on a console without them. The key is no file of
+    the cart's to read, write or erase."""
+    import hashlib
+    import hmac
+    from pathlib import Path
+    from runtime import backup_job, elf_binding, moy_backup, moy_log, moy_seed
+    from tools import elf_cart
+    src = tmp_path / "seal.c"
+    src.write_text("""#include <string.h>
+#include "moybyte/os.h"
+int main(void) {
+    static unsigned char d[100000], m[33], k[64];
+    memset(d, 7, sizeof d);
+    if (moy_game_seal(d, sizeof d, m, 31) != -1 || moy_game_seal(d, sizeof d, m, 33) != 0 || m[32] != 0) { return 1; }
+    if (moy_game_write("saves/m", 7, m, 32) != 0) { return 2; }
+    if (moy_game_read("~seal", 5, 0, k, sizeof k) > 0 || moy_game_write("~seal", 5, k, 32) != -1) { return 3; }
+    if (moy_game_erase("~seal", 5) != -1) { return 4; }
+    d[99999] = 8;
+    return moy_game_seal(d, sizeof d, k, 32) == 0 && memcmp(k, m, 32) != 0 ? 0 : 5;
+}
+""")
+    path = elf_cart.build_module([str(src)], "host", str(tmp_path / "seal.elf"), signed=False)
+
+    def console(name):
+        cart = tmp_path / name / "moybyte" / "carts" / "elf.seal.moy"
+        cart.mkdir(parents=True)
+        (cart / "manifest.json").write_text('{"title": "Seal", "type": "game", "writable": ["saves/"]}')
+        moy_seed._save_store_version(str(cart.parent), moy_seed.STORE_FORMAT, 1)
+        return cart
+
+    def sealed(cart):
+        pid = moy_log.spawn("seal")
+        assert elf_binding.game(path, pid, "elf.seal", elf_binding.UNSIGNED, 320, 240,
+                                dir=str(cart), writable=b"saves/") is None
+        assert elf_binding.game_stop(pid) == 0
+        kept = cart.parent.parent / "apps" / "elf.seal"
+        return (kept / "%7eseal").read_bytes(), next(p for p in kept.iterdir() if p.name != "%7eseal").read_bytes()
+    one, two = console("one"), console("two")
+    key, mac = sealed(one)
+    assert len(key) == 32 and mac == hmac.digest(key, bytes([7]) * 100000, hashlib.sha256)
+    assert sealed(one) == (key, mac)
+    assert key not in sealed(two)
+    whole, _n = moy_backup.archive(str(one.parent), str(tmp_path / "b.zip"))
+    shelf = Path(moy_backup.backups_dir(str(two.parent)))
+    shelf.mkdir(parents=True, exist_ok=True)
+    (shelf / "b.zip").write_bytes(Path(whole).read_bytes())
+    back = backup_job.Restore(str(two.parent), "b.zip", "before-restore-1.zip", lambda *a: lambda: True)
+    for steps in (back.look, back.write):
+        for step in steps():
+            if callable(step):
+                step()
+    back.drop()
+    assert sealed(two) == (key, mac)
+    # a folder that will not list, then one that will not be looked into: no seal, and the key as it was
+    kept = two.parent.parent / "apps" / "elf.seal"
+    for mode in (0o300, 0) if os.geteuid() != 0 else ():
+        kept.chmod(mode)
+        pid = moy_log.spawn("seal")
+        assert elf_binding.game(path, pid, "elf.seal", elf_binding.UNSIGNED, 320, 240,
+                                dir=str(two), writable=b"saves/") is None
+        assert elf_binding.game_stop(pid) == 1
+        kept.chmod(0o700)
+        assert (kept / "%7eseal").read_bytes() == key
+    assert sealed(two) == (key, mac)
+
+
 def test_a_service_s_wakes_are_charged_to_the_one_supervisor(tmp_path):
     """Each wake, from a poll of the event descriptor's return to the next,
     is a callback of the one supervisor's (moy_super.h): a wake over its

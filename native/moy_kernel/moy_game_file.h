@@ -26,9 +26,10 @@ enum {                                      // flags
 // What a check asks of a game's start 2 s after its first picture: the console
 // has to be back after each. CARD and RESTART press the pause card's keys: up a
 // step of volume and of light, the stick's place, then Quit; or Restart, and the
-// game's second start leaves.
+// game's second start leaves. BUTTONS presses every button on the glass, a pad and
+// the keys, then opens the card and closes it, saying what the game read of each.
 enum { MOY_GAME_TEST_NONE, MOY_GAME_TEST_FAULT, MOY_GAME_TEST_HANG, MOY_GAME_TEST_LEAVE,
-       MOY_GAME_TEST_CARD, MOY_GAME_TEST_RESTART, MOY_GAME_TESTS };
+       MOY_GAME_TEST_CARD, MOY_GAME_TEST_RESTART, MOY_GAME_TEST_BUTTONS, MOY_GAME_TESTS };
 #define MOY_GAME_FILE_PAD_LEAST 256         // under the shortest pad's geometry, pen and pause
 #define MOY_GAME_FILE_ART 320               // the cover's longest side
 #define MOY_GAME_FILE_PATH "/.gameboot"

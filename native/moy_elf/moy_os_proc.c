@@ -646,6 +646,9 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
     ch->snd_s = s;
     if (dir != NULL && *dir && moycore_files_open != NULL) {
         ch->files = moycore_files_open(dir, writable, writable != NULL ? wn : 0u);
+        if (strlen(dir) < sizeof ch->dir) {
+            strcpy(ch->dir, dir);
+        }
     }
     return loop_start(m, &c, pid, id, w, h, depth, run, copy, copy != NULL ? n : 0, ch, err,
                       errlen);
