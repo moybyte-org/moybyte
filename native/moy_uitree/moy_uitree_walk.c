@@ -2787,8 +2787,8 @@ static void draw_pics(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
 // a weight; the last takes what rounding leaves, across (`across`) the fixed sizes the span cannot
 // hold sharing it by their sizes. The count into *count.
 enum { SPLIT_CELLS = 8 };
-static int32_t split_spans(uit_t *e, const uit_node_t *N, int model, int row, int32_t room, int32_t gap,
-                           int across, int limit, int32_t spans[SPLIT_CELLS], int *count)
+static UIT_OWN_FRAME int32_t split_spans(uit_t *e, const uit_node_t *N, int model, int row, int32_t room, int32_t gap,
+                                         int across, int limit, int32_t spans[SPLIT_CELLS], int *count)
 {
     uint32_t zn, za = uit_tmpl_render(e, N->t_aux, model, row, &zn);
     int32_t v[SPLIT_CELLS];
@@ -2872,7 +2872,7 @@ static int32_t pop_cell_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int
 
 // A split in a popover's body (`_pop_split`, dir "row"): its cells side by side on the body's
 // rows, in by its pad, as tall as its tallest cell; a group cell its kids one under another.
-static void pop_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
+static UIT_OWN_FRAME void pop_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
     const uit_node_t *N = NODE(k);
     int kids[SPLIT_CELLS], nk = 0;
@@ -3146,8 +3146,8 @@ static int32_t seg_need(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
 // and each row whose cells' natural widths do, gives it widened to that need, the cells beside
 // it giving up at most half their share, down to their needs (a row's least: `row_need`; a
 // group's, its links' labels, whose values give way).
-static void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int *kids, int nk,
-                      int model, int row, int32_t *spans, int nz, int32_t h)
+static UIT_OWN_FRAME void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int *kids, int nk,
+                                    int model, int row, int32_t *spans, int nz, int32_t h)
 {
     int32_t need[SPLIT_CELLS] = {0}, floor[SPLIT_CELLS];
     int any = 0;
@@ -3224,7 +3224,7 @@ static int32_t cell_tap_h(uit_t *e, int k, int model, int row)
 // no longer hold their text, or under the board's tap floor: each cell shorter than it needs
 // (`cell_h`; a row of buttons) is given it from the last cell, which takes what the others
 // leave, down to that cell's own need.
-static void fit_heights(uit_t *e, const int *kids, int nk, int model, int row, int32_t *spans, int nz)
+static UIT_OWN_FRAME void fit_heights(uit_t *e, const int *kids, int nk, int model, int row, int32_t *spans, int nz)
 {
     if (e->fs <= 1 && !e->tap)
         return;
@@ -3284,8 +3284,8 @@ static int32_t cells_least(uit_t *e, int k, int model, int row)
 // given by the palettes of cells before it, which fit their cells to the room they get, each by
 // its share of what lies above its least (cells_least). Answers what is left over where it holds
 // a palette: the column scrolls by that (draw_split).
-static int32_t fit_room(uit_t *e, const int *kids, int nk, int32_t *spans, int nz, int32_t span,
-                        int model, int row)
+static UIT_OWN_FRAME int32_t fit_room(uit_t *e, const int *kids, int nk, int32_t *spans, int nz, int32_t span,
+                                      int model, int row)
 {
     int last = (nk < nz ? nk : nz) - 1;
     int32_t over = -span;
@@ -3366,7 +3366,7 @@ static int split_flows(uit_t *e, int k)
 // A split among a flowing page's rows: at the flow's place, its cells across it at their sizes
 // (a column split's down it), each a column as tall as it needs, the split as tall as its tallest
 // cell (their sum); the rows after it under it.
-static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
+static UIT_OWN_FRAME void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
     const uit_node_t *N = NODE(k);
     uint32_t dn, da = uit_tmpl_render(e, N->t_value, model, row, &dn);
@@ -3551,6 +3551,68 @@ static void laid_at(uit_t *e, int k, int row, const int32_t cell[4], uint32_t mo
         at->r[i] = (int16_t)cell[i];
 }
 
+// Split `k`'s region that scrolls, begun; answers the cut that held.
+static UIT_OWN_FRAME int split_region(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
+                                      const int32_t r[4])
+{
+    char id[UIT_ID_MAX + 1];
+    split_id(e, id, sizeof id, k, -1, 0);
+    moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
+    moy_ui_api_scroll(c, s, span_of(id, strlen(id)), NULL);
+    return moy_ui_api_cut(c, 1);
+}
+
+static void cell_id(const uit_t *e, char *id, size_t n, int k, int i, int g)
+{
+    split_id(e, id, n, k, i, NODE(g)->parent == k ? 0 : g - k);
+}
+
+// The region of group `g`, cell `i` of split `k`, begun on `box`: its own pad= in from the card,
+// and align= by the height it drew at last (answered; 0 unaligned): a column shorter than its
+// cell is a region of its own height, set in the middle or at the end.
+static UIT_OWN_FRAME int32_t cell_region(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int i, int g,
+                                         const int32_t cell[4], int32_t box[4])
+{
+    char id[UIT_ID_MAX + 1];
+    cell_id(e, id, sizeof id, k, i, g);
+    int32_t in = space_unit(e) * NODE(g)->btn;
+    moy_ui_inset32(cell, in, in, box);
+    int32_t high = box[3], drew = 0;
+    int lies = NODE(g)->nbtn & GR_ALIGN;
+    if (lies) {                         // (the region of that name may be another page's)
+        const int32_t *was = lies_of(e, id, box[2], high);
+        drew = was && *was ? *was : moy_ui_api_scroll_rows(c, span_of(id, strlen(id)));
+    }
+    if (drew > 0 && drew < high) {
+        box[1] += lies == 1 ? (high - drew) / 2 : high - drew;
+        box[3] -= box[1] - cell[1] - in;
+    }
+    moy_ui_api_at(c, box[0], box[1], box[2], box[3]);
+    int32_t cg = (e->flags & UIT_F_GEN) && gen_ok(e) ? uit_cell_gen(e, g) : -1;
+    moy_ui_over_t go;                   // the region carries a gen of its own, as a cards list's does
+    moy_ui_over_none(&go);
+    if (cg >= 0)
+        moy_ui_over_put(&go, MOY_UI_OV_GEN, &cg);
+    moy_ui_api_scroll(c, s, span_of(id, strlen(id)), cg >= 0 ? &go : NULL);
+    return drew;
+}
+
+// The height `cell_region`'s aligned cell drew now, kept: it lies where that sets it next frame.
+static UIT_OWN_FRAME void cell_lies(uit_t *e, moy_ui_ctx_t *c, int k, int i, int g, const int32_t cell[4],
+                                    int32_t drew)
+{
+    char id[UIT_ID_MAX + 1];
+    int32_t in = space_unit(e) * NODE(g)->btn, box[4];
+    cell_id(e, id, sizeof id, k, i, g);
+    moy_ui_inset32(cell, in, in, box);
+    int32_t rows = moy_ui_api_scroll_rows(c, span_of(id, strlen(id)));
+    int32_t *keep = lies_of(e, id, box[2], box[3]);
+    if (keep)
+        *keep = rows;
+    if (rows != drew)
+        c->owe = 1;
+}
+
 static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                      int row)
 {
@@ -3581,14 +3643,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         fit_heights(e, kids, nk, model, row, spans, nz), over = fit_room(e, kids, nk, spans, nz, span, model, row);
     // a column its palettes could not fit: its cells at their spans in a region that scrolls, its
     // last cell none, what they place ending at its view
-    int cut = 0;
-    char rid[UIT_ID_MAX + 1];
-    if (over > 0) {
-        split_id(e, rid, sizeof rid, k, -1, 0);
-        moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
-        moy_ui_api_scroll(c, s, span_of(rid, strlen(rid)), NULL);
-        cut = moy_ui_api_cut(c, 1);
-    }
+    int cut = over > 0 ? split_region(e, c, s, k, r) : 0;
     int32_t at = 0;
     // a theme that rules its cards apart: a split under no other runs its rules through its pad
     int plates = moy_ui_depth()->card_rules;
@@ -3663,8 +3718,6 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
             continue;
         }
-        char sid[UIT_ID_MAX + 1];
-        split_id(e, sid, sizeof sid, k, i, NODE(g)->parent == k ? 0 : g - k);
         uint8_t plate = e->on_plate;
         e->on_plate |= (uint8_t)uit_plated(e, g);
         if (NODE(g)->lit == 1) {        // look="card": its card's plate behind the cell
@@ -3676,27 +3729,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             moy_ui_night(s, (moy_ui_box_t){(int16_t)cell[0], (int16_t)cell[1], (int16_t)cell[2], (int16_t)cell[3]});
         }
         cell_picture(e, g, model, row, cell);
-        // its own pad= in from the card, and align= by the height it drew at last: a column
-        // shorter than its cell is a region of its own height, set in the middle or at the end
-        int32_t in = space_unit(e) * NODE(g)->btn, box[4];
-        moy_ui_inset32(cell, in, in, box);
-        int32_t high = box[3], drew = 0;
-        int lies = NODE(g)->nbtn & GR_ALIGN;
-        if (lies) {                     // (the region of that name may be another page's)
-            const int32_t *was = lies_of(e, sid, box[2], high);
-            drew = was && *was ? *was : moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)));
-        }
-        if (drew > 0 && drew < high) {
-            box[1] += lies == 1 ? (high - drew) / 2 : high - drew;
-            box[3] -= box[1] - cell[1] - in;
-        }
-        moy_ui_api_at(c, box[0], box[1], box[2], box[3]);
-        int32_t cg = (e->flags & UIT_F_GEN) && gen_ok(e) ? uit_cell_gen(e, g) : -1;
-        moy_ui_over_t go;           // the region carries a gen of its own, as a cards list's does
-        moy_ui_over_none(&go);
-        if (cg >= 0)
-            moy_ui_over_put(&go, MOY_UI_OV_GEN, &cg);
-        moy_ui_api_scroll(c, s, span_of(sid, strlen(sid)), cg >= 0 ? &go : NULL);
+        int32_t box[4], drew = cell_region(e, c, s, k, i, g, cell, box);
         uint8_t was = e->in_cell;
         int32_t room[4];
         memcpy(room, e->rect, sizeof room);
@@ -3722,14 +3755,8 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         memcpy(e->rect, room, sizeof room);
         moy_ui_api_end(c, s);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
-        if (lies) {
-            int32_t rows = moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)));
-            int32_t *keep = lies_of(e, sid, box[2], high);
-            if (keep)
-                *keep = rows;
-            if (rows != drew)
-                c->owe = 1;             // it lies where its new height sets it next frame
-        }
+        if (NODE(g)->nbtn & GR_ALIGN)
+            cell_lies(e, c, k, i, g, cell, drew);
         moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
     }
     if (over > 0) {
@@ -3748,19 +3775,31 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
 // moves.
 static void put_rect(uit_t *e, int k, const int32_t r[4]);
 
+// The cell of a grid's room `r` at row `r0` from column `c0` to `c1`.
+static UIT_OWN_FRAME void grid_cell(const int32_t r[4], int rows, int cols, int gap, int r0, int c0, int c1,
+                                    int32_t cell[4])
+{
+    int32_t down[16][4], across[16][4];
+    moy_ui_split(r, rows, gap, 0, down, 16);
+    moy_ui_split(down[r0], cols, gap, 1, across, 16);
+    cell[0] = across[c0][0];
+    cell[1] = across[c0][1];
+    cell[2] = across[c1][0] + across[c1][2] - across[c0][0];
+    cell[3] = across[c0][3];
+}
+
 static UIT_OWN_FRAME void draw_grid(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                     int row)
 {
     const uit_node_t *N = NODE(k);
     int cols = N->lit & 15, rows = N->lit >> 4;
     int pad = gap_px(e, N->btn), gap = gap_px(e, N->nbtn);
-    int32_t r[4], down[16][4], across[16][4];
+    int32_t r[4];
     moy_ui_inset32(e->rect, pad, pad, r);
     if (r[2] < 0)
         r[2] = 0;
     if (r[3] < 0)
         r[3] = 0;
-    moy_ui_split(r, rows, gap, 0, down, 16);
     int i = 0;
     KIDS(k, g) {
         const uit_node_t *G = NODE(g);
@@ -3772,10 +3811,8 @@ static UIT_OWN_FRAME void draw_grid(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         if (!uit_shown(e, g, model, row) ||
             (G->act >= 0 && !uit_act_can(e, G->act, model, row) && e->acts[G->act].off != 2))
             continue;
-        moy_ui_split(down[r0], cols, gap, 1, across, 16);
-        int c1 = c0 + span - 1 < cols ? c0 + span - 1 : cols - 1;
-        int32_t cell[4] = {across[c0][0], across[c0][1], across[c1][0] + across[c1][2] - across[c0][0],
-                           across[c0][3]};
+        int32_t cell[4];
+        grid_cell(r, rows, cols, gap, r0, c0, c0 + span - 1 < cols ? c0 + span - 1 : cols - 1, cell);
         put_rect(e, g, cell);
         laid_at(e, g, row, cell, 0);
         moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
