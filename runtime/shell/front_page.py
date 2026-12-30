@@ -7,7 +7,7 @@
 """The front page: the app a console opens by itself at its start (owner,
 2026-12-29; docs/theme_and_shell_2026-11.md §8.14).
 
-An app whose manifest says `"moybyte": {"front": true}` can be it, and
+An app whose manifest says `"moybyte": {"start_page": true}` can be it, and
 Settings' "Start in" picks one: `front_app` in the settings rows, the cart's
 id, absent for the console's own home. The shell knows no app by name.
 
@@ -64,7 +64,7 @@ class FrontPage:
 
     def choices(self):
         """The installed carts that can be the front page, by title."""
-        return sorted((c for c in self.ws.carts.all if c.get("front") and c.get("path")),
+        return sorted((c for c in self.ws.carts.all if c.get("start_page") and c.get("path")),
                       key=lambda c: str(c.get("title") or "").lower())
 
     def there(self):
@@ -90,7 +90,7 @@ class FrontPage:
         cid = self.picked()
         if cid is not None:
             for c in self.ws.carts.all:
-                if c.get("front") and c.get("path") and c.get("id") == cid:
+                if c.get("start_page") and c.get("path") and c.get("id") == cid:
                     return c
         return None
 

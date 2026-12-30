@@ -442,7 +442,7 @@ def test_an_app_of_ours_names_the_level_it_needs(folder):
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
     """The film plays parts of its shared sounds (sfx's offset and length) and
     needs level 7, a game of the event world 21, one that calls world.after
-    24, a moving wallpaper 30, one that draws by its hour 34; a cart that uses nothing level 2 added is published at 1, so a level-1
+    24, a cart with a least screen 34; a cart that uses nothing level 2 added is published at 1, so a level-1
     console lists it."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import web_pack
@@ -453,8 +453,8 @@ def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
             levels[d] = api_level.cart_level(os.path.join(seeds, d), json.load(f))
     assert levels.pop("moybyte.moybyte_island.moy") == 7
     assert levels.pop("moybyte.harpoon_pop.moy") == 24
-    assert {levels.pop("moybyte.%s.moy" % n) for n in ("emerald_gorge", "firefly_meadow")} == {30}
-    assert {levels.pop("moybyte.%s.moy" % n) for n in ("harbour_town", "the_hour_town")} == {34}
+    assert {levels.pop("moybyte.%s.moy" % n) for n in ("emerald_gorge", "firefly_meadow", "harbour_town",
+                                                          "the_hour_town")} == {34}
     world = {d for d, n in levels.items() if n == 21}
     assert world >= {"moybyte.star_catcher.moy", "moybyte.coin_quest.moy", "moybyte.moys_jump.moy"}
     assert {n for d, n in levels.items() if d not in world} == {1}, levels

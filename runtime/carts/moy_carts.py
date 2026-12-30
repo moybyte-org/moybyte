@@ -1394,7 +1394,7 @@ def _copy_cart_files(src, dst, main):
 # A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
 # a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
-              "entries", "animates", "front", "screen", "saver")
+              "entries", "animates", "start_page", "min_screen", "saver")
 
 
 def _kept(cart):

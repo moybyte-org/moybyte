@@ -451,7 +451,7 @@ def cart_level(folder, man):
     """The console API level the cart in `folder`, whose manifest is `man`,
     needs: the higher of the level its manifest names (`"moybyte": {"api":
     N}`) and the one its files show (source_level; 21 for a cart of the event
-    world, 22 for a game with UI tree pages). An official cart is published at
+    world, 22 for a game with UI tree pages, 34 for a cart with a `min_screen`). An official cart is published at
     this level (tools/web_pack.py's seed_entry)."""
     from runtime.moy_store_base import API_LOWEST, api_of
     named = api_of(man)
@@ -460,6 +460,8 @@ def cart_level(folder, man):
         named = max(named, 21)
     if "moybyte.uitree" in (man.get("extensions") or ()) and (man.get("moybyte") or {}).get("type") != "app":
         named = max(named, 22)
+    if (man.get("moybyte") or {}).get("min_screen"):
+        named = max(named, 34)          # an older console would offer it to a smaller screen
     return max(named, source_level(folder)[0])
 
 

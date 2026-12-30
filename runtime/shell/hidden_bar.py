@@ -44,7 +44,7 @@ class HiddenBar:
         """Whether `run`'s app may have the whole glass: what its canvas is
         made large enough for."""
         cart = run.project.cart if run.project is not None else None
-        return bool(cart and cart.get("front")) and run.player is not None and run.player.is_app()
+        return bool(cart and cart.get("start_page")) and run.player is not None and run.player.is_app()
 
     def lent(self, win):
         """Whether desk window `win` stands full screen over a front app that lent it the glass."""

@@ -303,7 +303,7 @@ hardcoded strip of mode buttons.
   (A running *tool/app* cart is the exception: it keeps a minimal bar — the
   back chevron, its title and the status — so it is always exitable by tap, §9.)
 - **Over a front page the bar is out of sight, and one swipe away.** An app whose
-  manifest says `"front": true` (a home panel, a clock: what a console can stand
+  manifest says `"start_page": true` (a home panel, a clock: what a console can stand
   showing) has the whole glass at full screen, on its first page and the pages
   beside it. An app it opened on a desk (Paint from Moy Home) has the glass the
   same way, and a back button at its top left that leads to the page it was

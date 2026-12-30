@@ -12,7 +12,7 @@
     "system": true,
     "order": 48,
     "seed": false,
-    "screen": [
+    "min_screen": [
       1024,
       600
     ],

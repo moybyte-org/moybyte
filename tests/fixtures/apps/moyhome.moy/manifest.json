@@ -33,7 +33,7 @@
   "description": "Needs Home Assistant at home. Shows its lights, weather and music. Not an official app.",
   "moybyte": {
     "type": "app",
-    "front": true,
+    "start_page": true,
     "api": 34,
     "permissions": [
       "http",

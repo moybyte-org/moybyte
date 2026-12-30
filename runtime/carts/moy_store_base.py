@@ -271,7 +271,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
-                 "modules", "world", "pause", "front", "screen", "saver", "restart")
+                 "modules", "world", "pause", "start_page", "min_screen", "saver", "restart")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -284,7 +284,7 @@ API_LEVEL = 34
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 34 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 34 sha256 6012f8965fc703e12a10fb9fd268e1700629698499a8a4dc8daeccb1c705009f
+# API fingerprint: level 34 sha256 ec9a05b6af9ea87a6bbb9a4e4cb9bd5fd4db27fe4df828048e2ee449972ca766
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -385,7 +385,7 @@ def needs_text(c, touches):
 
 
 def least_screen(value):
-    """The least screen a cart is for, its `"moybyte": {"screen": [w, h]}`,
+    """The least screen a cart is for, its `"moybyte": {"min_screen": [w, h]}`,
     as (long side, short side): either way up. None where it names none."""
     if type(value) in (list, tuple) and len(value) == 2 \
             and all([type(v) is int and v > 0 for v in value]):
@@ -400,7 +400,7 @@ def screen_why(v, glass, desk=False):
     wallpaper too large for the desk is for a screen of exactly the size of a
     picture in its `"moybyte": {"saver": {"WxH": name}}`
     (`idle_ladder.saver_picture`), but where `desk` asks about the desk alone."""
-    least = least_screen(v.get("screen"))
+    least = least_screen(v.get("min_screen"))
     if least is None or glass is not None and max(glass) >= least[0] and min(glass) >= least[1]:
         return None
     saver = v.get("saver")

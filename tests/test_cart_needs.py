@@ -337,7 +337,7 @@ LARGE = ("emerald_gorge", "firefly_meadow", "harbour_town", "the_hour_town")
 
 def test_the_least_screen_holds_either_way_up():
     def why(screen, glass, saver=None):
-        return moy_store_base.screen_why({"screen": screen, "saver": saver}, glass)
+        return moy_store_base.screen_why({"min_screen": screen, "saver": saver}, glass)
     assert [why([1024, 600], g) for g in P4S] == [None] * 4
     assert [why([600, 1024], g) for g in P4S] == [None] * 4
     assert [why([1024, 600], g) for g in SMALL] == [FOR_LARGE] * len(SMALL)
@@ -347,11 +347,11 @@ def test_the_least_screen_holds_either_way_up():
 
 def test_a_saver_makes_a_wallpaper_one_for_the_screen_it_names_and_no_other():
     def why(screen, glass, saver=None):
-        return moy_store_base.screen_why({"screen": screen, "saver": saver}, glass)
+        return moy_store_base.screen_why({"min_screen": screen, "saver": saver}, glass)
     assert why([1024, 600], (320, 240), SAVER) is None and why([1024, 600], [320, 240], SAVER) is None
     assert [why([1024, 600], g, SAVER) for g in ((240, 320), (480, 320), (800, 480), None)] == [FOR_LARGE] * 4
     assert why([1024, 600], (1024, 600), SAVER) is None
-    both = {"screen": [1024, 600], "saver": SAVER}
+    both = {"min_screen": [1024, 600], "saver": SAVER}
     assert moy_store_base.screen_why(both, (320, 240), True) == FOR_LARGE, "nothing for its desk"
     assert moy_store_base.screen_why(dict(both, type="game"), (320, 240)) == FOR_LARGE
     for none in (None, {}, [320, 240], {"320x240": ""}, "320x240"):
@@ -366,18 +366,18 @@ def test_the_index_says_which_screen_the_moving_wallpapers_are_for(tmp_path):
     (tmp_path / web_pack.LICENCE_NAME).write_text("licence")
     for name in LARGE:
         e = web_pack.seed_entry(str(ROOT / "system_carts" / ("moybyte.%s.moy" % name)), str(tmp_path))
-        assert e["moybyte"]["screen"] == [1024, 600] and e["moybyte"]["api"] == 30, name
+        assert e["moybyte"]["min_screen"] == [1024, 600] and e["moybyte"]["api"] == 34, name
         saver = {"saver": GORGES} if name == "emerald_gorge" else {}
         assert ci.small_why(e, (800, 480)) == FOR_LARGE and ci.small_why(e, (800, 1280)) is None
         assert {ci.small_why(e, g) for g in ((320, 240), (320, 480), (480, 320))} == {None if saver else FOR_LARGE}
-        assert ci.listing(e)["moybyte"] == dict({"api": 30, "screen": [1024, 600]}, **saver), "the page's list says so too"
+        assert ci.listing(e)["moybyte"] == dict({"api": 34, "min_screen": [1024, 600]}, **saver), "the page's list says so too"
 
 
 def test_an_install_from_anywhere_is_refused_in_words(tmp_path):
     from test_pkg import Inst
     e = {"id": "a.big", "name": "Big", "version": 1, "folder": "a.big.moy", "runtime": "lua",
-         "moybyte": {"screen": [1024, 600]}}
-    man = {"id": "a.big", "title": "Big", "runtime": "lua", "moybyte": {"screen": [1024, 600]}}
+         "moybyte": {"min_screen": [1024, 600]}}
+    man = {"id": "a.big", "title": "Big", "runtime": "lua", "moybyte": {"min_screen": [1024, 600]}}
     small, large = Inst(str(tmp_path), screen=(320, 240)), Inst(str(tmp_path))
     assert pkg.blocker(small, e, None, None, True) == FOR_LARGE + "."
     assert pkg.blocker(large, e, None, None, True) is None
@@ -386,7 +386,7 @@ def test_an_install_from_anywhere_is_refused_in_words(tmp_path):
     assert said.value.text == FOR_LARGE + "."
     pkg.manifest_check(large, man, "a.big.moy", ())
     for d in (e, man):
-        d["moybyte"] = {"screen": [1024, 600], "type": "wallpaper", "saver": SAVER}
+        d["moybyte"] = {"min_screen": [1024, 600], "type": "wallpaper", "saver": SAVER}
     for inst in (small, large):
         assert pkg.blocker(inst, e, None, None, True) is None
         pkg.manifest_check(inst, man, "a.big.moy", ())
@@ -399,7 +399,7 @@ def _large(root, title="Big Sky", type="wallpaper"):
     d = root / "me.big_sky.moy"
     d.mkdir(parents=True)
     (d / "manifest.json").write_text(json.dumps(
-        {"title": title, "main": "main.py", "moybyte": {"type": type, "screen": [1024, 600]}}))
+        {"title": title, "main": "main.py", "moybyte": {"type": type, "min_screen": [1024, 600]}}))
     (d / "main.py").write_text("def _draw():\n    cls(3)\n")
 
 

@@ -818,7 +818,7 @@ def api_level(c):
 
 def small_why(c, glass):
     """Why index entry `c` is nothing for a screen of `glass` (w, h), None
-    when it is for it (`moybyte.screen` and `moybyte.saver`, `screen_why`)."""
+    when it is for it (`moybyte.min_screen` and `moybyte.saver`, `screen_why`)."""
     m = c.get("moybyte")
     return screen_why(m, glass) if isinstance(m, dict) else None
 

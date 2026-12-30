@@ -203,7 +203,7 @@ def _aside(ws, tmp_path, titles, monkeypatch):
         d.mkdir()
         (d / "manifest.json").write_text(json.dumps({
             "format": "moy-1", "title": title, "id": "local." + title.lower(), "runtime": "lua",
-            "main": "main.lua", "moybyte": {"type": kind, "api": 30, "front": kind == "app",
+            "main": "main.lua", "moybyte": {"type": kind, "api": 30, "start_page": kind == "app",
                                             "permissions": ["graphics"]}}))
         (d / "main.lua").write_text("function _update() end\nfunction _draw() cls(1) end\n")
     ws.carts.rescan()

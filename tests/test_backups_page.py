@@ -204,7 +204,7 @@ def test_a_cart_for_a_larger_screen_goes_back_and_is_said(played):
     other.mkdir()
     (other / "main.py").write_text("y = 1")
     (other / "manifest.json").write_text('{"title": "Big Sky", "main": "main.py", '
-                                         '"moybyte": {"type": "wallpaper", "screen": [4000, 3000]}}')
+                                         '"moybyte": {"type": "wallpaper", "min_screen": [4000, 3000]}}')
     _press(ws, "now")
     _until(ws, "ask")
     _press(ws, "everything")
@@ -230,7 +230,7 @@ def test_a_wallpaper_that_is_the_saver_here_goes_back_in_silence(played, small):
     other.mkdir()
     (other / "main.py").write_text("y = 1")
     (other / "manifest.json").write_text(json.dumps({"title": "Big Sky", "main": "main.py", "moybyte": {
-        "type": "wallpaper", "screen": [4000, 3000] if small else [cv.w, cv.h],
+        "type": "wallpaper", "min_screen": [4000, 3000] if small else [cv.w, cv.h],
         "saver": {("%dx%d" % (cv.w, cv.h)) if small else "1x1": "small"}}}))
     _press(ws, "now")
     _until(ws, "ask")

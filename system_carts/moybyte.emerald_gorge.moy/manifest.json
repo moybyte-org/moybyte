@@ -12,7 +12,7 @@
     "system": true,
     "order": 45,
     "seed": false,
-    "screen": [1024, 600],
+    "min_screen": [1024, 600],
     "saver": {
       "320x240": "gorge_saver",
       "320x480": "gorge_saver_up",

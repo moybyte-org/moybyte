@@ -204,7 +204,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `permissions` | what the app may reach: §6's names | §6 |
 | `required` | permissions it cannot run without: absent, its launch is refused by name | §6 |
 | `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise. In a picture wallpaper that moves: its code draws sprites over the picture | §3; `docs/theme_and_shell_2026-11.md` §3.9 |
-| `front` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
+| `start_page` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
@@ -220,8 +220,8 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
-| `screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one is not offered it in Get Carts, its Appearance does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
-| `saver` | a wallpaper's pictures as a screensaver, `{"320x240": "gorge_saver"}`: a console whose screen is exactly that size and too small for the desk picture (`screen`) is offered the cart all the same, and Use makes it the screensaver (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
+| `min_screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one is not offered it in Get Carts, its Appearance does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
+| `saver` | a wallpaper's pictures as a screensaver, `{"320x240": "gorge_saver"}`: a console whose screen is exactly that size and too small for the desk picture (`min_screen`) is offered the cart all the same, and Use makes it the screensaver (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
 | `graduated` | written by the Editor when blocks become code; never by hand | `runtime/editors/blocks.py` |
 | `editor` | `"junior"`: the Editor opens the cart in Editor Junior; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again; a cart that opens read-only opens in the full Editor | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
 | `junior` | Editor Junior's field: the hero (the thing the player steers), the first open's card picture and the cart's challenges, a level each, which pick Moy's hints and earn the stars | `docs/junior_learning_2026-12.md` §8.3 |
@@ -417,7 +417,7 @@ keeps its title. The page says itself how a person leaves it, since the bar's
 own way is not in sight.
 
 **A front page.** An app a console can stand showing, a home panel or a clock,
-says so in its manifest: `"moybyte": {"front": true}` (level 30). At full screen
+says so in its manifest: `"moybyte": {"start_page": true}` (level 34). At full screen
 its first page and the pages beside it then have the whole glass
 (`content_rect()` is the canvas), and the console's bar comes over them with a
 swipe down from the top edge (`docs/shell_ux_v1.md` §5). A page pushed over them
