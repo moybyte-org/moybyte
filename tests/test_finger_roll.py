@@ -115,3 +115,21 @@ def test_the_roll_is_a_length_on_the_glass_and_touch_s_alone():
         ui_draw.input_kind("touch")
         ui_draw.finger_slop(1, was)
         ui_draw.input_kind(kind)
+
+
+def test_a_finger_that_leaves_what_it_pressed_lets_go_of_it(app):
+    """Past the roll outside the key, on a page with nothing to scroll: the way back taps nothing."""
+    ws, drv = app
+    import ui_draw
+    ui_draw.input_kind("touch")
+    x, y = _count_at(ws, drv)
+    n, far = _n(ws), 200
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    for dy in (far // 2, far, far // 2, 0):
+        drv.touch_drag(x, y + dy)
+        drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert _n(ws) == n
