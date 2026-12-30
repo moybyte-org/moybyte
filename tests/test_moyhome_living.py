@@ -181,3 +181,27 @@ def test_the_switch_behind_the_gear_stops_it_and_is_kept(home):
     assert home.where()[:2] == ("home", 0)
     stands(home, 0.8)                   # (the scene whole, once)
     assert stands(home)
+
+
+def test_nothing_on_home_scrolls_in_its_first_window(tmp_path):
+    """The clock over its date, and a room's name on its card, have the room they need."""
+    a = Hand(tmp_path, size="800x1280", theme="window:light", font_scale=1, desk=True)
+    a.ws.pointer.visible = False
+    a.lua("LIT = 0; moybyte.lit = function() return LIT end; local c = moybyte.clock; moybyte.clock = function(z) return z and 43200 or c() end")
+    try:
+        assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request"))
+        a.frames(60)
+        x, y, w, h = a.ws.wm.windows["desktop"].content_rect()
+        for at in (100, 378):                       # on the clock, and on the first card's head
+            a.drv.touch(x + 120, y + at)
+            a.frames(3)
+            was = bytes(a.drv.rgb888())
+            for k in range(1, 6):
+                a.drv.touch_drag(x + 120, y + at - 8 * k)
+                a.frames()
+            assert bytes(a.drv.rgb888()) == was, at
+            a.drv.touch_up()
+            a.frames(60)
+    finally:
+        a.ws.spine.exit()
+        a.home.close()
