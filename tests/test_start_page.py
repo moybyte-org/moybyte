@@ -1,5 +1,5 @@
 """The app a console starts in is the shell's business (runtime/shell/front_page.py): it counts the
-time nobody was there and brings the page back over what is in front. Proved with
+time nobody was there, brings the page back over what is in front and leads HOME to it. Proved with
 Wall Clock (tests/fixtures/apps/wallclock.moy), which has not one line for any of it."""
 
 import json
@@ -129,6 +129,32 @@ def test_music_counts_as_somebody(monkeypatch):
     import devices
     monkeypatch.setattr(devices, "MEDIA", [7])
     assert front_page._idle_secs() == 0
+
+
+def test_the_home_key_leads_to_it_and_there_to_the_home(con):
+    ws = con
+    for _ in range(2):
+        ws.home.home_key()
+        frames(ws)
+        assert ws.front_page._over_home()
+        ws.home.home_key()
+        frames(ws)
+        assert ws.front_page.shows()
+    ws.open_settings()
+    frames(ws)
+    ws.home.home_key()
+    frames(ws)
+    assert ws.front_page.shows()
+
+
+def test_the_home_key_is_the_home_s_where_the_page_is_gone(con):
+    ws = con
+    ws.carts.all.remove(app(ws, CLOCK))
+    ws.open_settings()
+    frames(ws)
+    ws.home.home_key()
+    frames(ws)
+    assert not ws.front_page.shows() and ws.notice_up is None
 
 
 def test_the_wake_itself_brings_it(con, monkeypatch):

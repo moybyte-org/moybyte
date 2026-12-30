@@ -2761,7 +2761,8 @@ it for a console used as a home display, whose app comes from the store
 The console starts as ever and paints its home; the app opens over it some
 frames later, at full screen, without an opening counted or anything the
 person set about its window changed (`runtime/shell/front_page.py`). Close and
-the HOME key lead to the home: on the desk HOME puts a full-screen app's
+the HOME key there lead to the home, and from everywhere else the HOME key
+leads to the front page (`FrontPage.home`): on the desk HOME puts a full-screen app's
 window to its chip like any other window, a game's stays up.
 
 With nobody touching the console it comes back by itself: "Back after" in the

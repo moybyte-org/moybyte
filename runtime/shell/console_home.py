@@ -606,9 +606,13 @@ class Home:
         In desktop mode it shows the desktop -- every window minimised to its
         chip, kept, and HOME again brings them back (`wm.show_desk`); it never
         closes a window. In console mode it goes home, and from the home on a
-        board whose desk waits beneath it, to the desktop."""
+        board whose desk waits beneath it, to the desktop. On a console with a
+        front page it leads to that first, and does this there
+        (`FrontPage.home`)."""
         ws = self.ws
         wm = ws.wm
+        if ws.front_page.home():
+            return
         if wm.mode == "desktop":
             wm.show_desk()
             ws.frame_state.dirty = True

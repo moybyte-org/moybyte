@@ -4,6 +4,7 @@
 #   FrontPage.pick      Settings' "Start in"
 #   FrontPage.boot      the start: whether there is one to open
 #   FrontPage.frame     ...opened once nothing is in its way, then watched
+#   FrontPage.home      the HOME key's way to it
 #   FrontPage.set_back  Settings' "Back after"
 #   FrontPage._look     the return after a while with nobody there
 """The front page: the app a console opens by itself at its start, and comes
@@ -30,6 +31,8 @@ A start it failed at is a strike in `crash_guard.Autorun`, by the kernel's
 record where the board went down and by `frame` where the app's own error or a
 hang ended its run in the start's first minute. The second turns "Start in"
 back to the home.
+
+The HOME key leads to it from everywhere else (`home`).
 
 With nobody touching the console it comes back by itself ("Back after",
 `front_back`, seconds, 0 never): over the home after that long, over anything
@@ -243,6 +246,21 @@ class FrontPage:
         for w in ws.wm.windows.values():
             if not w.minimized:
                 return False
+        return True
+
+    def home(self):
+        """The HOME key: True where it leads to the front page, which is
+        picked, may open and does not show yet."""
+        ws = self.ws
+        if (self.app() is None or not self.offered() or not ws.who.front_page
+                or self.state == _DUE or self.shows()):
+            return False
+        cart = self._opens()
+        if cart is None:
+            return False
+        if ws.wm.mode != "desktop" and not ws.home.shown():
+            ws.home.go_home()           # what stood in front ends, as the key ends it
+        self._start(cart)
         return True
 
     def _count(self, secs=None):
