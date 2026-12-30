@@ -458,7 +458,31 @@ int moy_kernel_mode(void) {
     return s_mode;
 }
 
+#ifdef MOY_HAS_PSRAM
+void moy_save_ready(void);
+#pragma weak moy_save_ready
+
+// What internal SRAM holds for good from its first use, made at the boot, on
+// the VM's task: the saver's task, and the blocks newlib keeps for a task that
+// has printed a float (_Balloc's, one of each size it has needed). Made in a
+// running console, four of them, 540 bytes in all, stood in the middle of the
+// largest free block and halved it.
+static void lasting(void) {
+    static const double at[] = { 0.1, 1234.5678, 1e22, 1.0 / 3.0 };
+    char b[48];
+    for (uint32_t i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        (void)snprintf(b, sizeof(b), "%.17g %.3f", at[i], at[i]);
+    }
+    if (moy_save_ready != NULL) {
+        moy_save_ready();
+    }
+}
+#endif
+
 void moy_kernel_boot_ok(void) {
+    #ifdef MOY_HAS_PSRAM
+    lasting();
+    #endif
     moy_kmem_mark();
     moy_kernel_stamp(MOY_STAMP_FRAME);
     s_proven = true;
