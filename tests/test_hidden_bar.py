@@ -6,6 +6,7 @@ import os
 
 import pytest
 
+import ui_checks
 from test_app_page_rest import _install, _painted
 
 PY = '''s = ui.state(n=0)
@@ -467,7 +468,7 @@ def test_an_app_on_lent_glass_shows_the_way_back(opened, kind, size, at):
     _painted(ws, drv, 20)
     win = ws.wm.windows[kind]
     x, y, w, h = _way(ws, win)
-    assert (x, y) == (0, 0) and w >= 40 and 36 <= h <= 46 and win.bare
+    assert (x, y) == (0, 0) and 48 <= w <= 60 and h >= (48 if kind == "artwork" else win.row) and win.bare
     assert win.content_rect()[1] == (0 if kind == "artwork" else win.row) and (kind == "artwork") == (not win.row)
     img, W = bytes(drv.rgb888()), size[0]
     spot = {img[(j * W + i) * 3:(j * W + i) * 3 + 3] for j in range(y, y + h) for i in range(x, x + w)}
@@ -520,7 +521,9 @@ def test_paints_tools_stay_clear_of_the_way_back(opened):
     drv.touch_up()
     _painted(ws, drv, 4)
     assert lay.doc.history and spot() == was
-    assert ws.wm._strip_button_hit(win, 72, 24) is None and ws.wm._strip_button_hit(win, 56, 78) is None
+    assert ws.wm._strip_button_hit(win, 47, 47) == "back"
+    boxes = [b for k, _kind, b, _w in ui_checks.stop_boxes(lay.engine) if k != "way"]
+    assert len(boxes) > 8 and not [b for b in boxes if b[0] < w and b[1] < h]
 
 
 def test_the_way_back_goes_where_the_glass_is_the_apps_own(opened):
