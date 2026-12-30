@@ -1132,16 +1132,19 @@ def idle():
 
 
 def front():
-    """Your program's run comes to the front, what was there put aside as it is. False where it
-    can't be: what is in front could not be picked up again, or your program has no run. From the
-    background it takes `front`, else the person is asked."""
+    """Your program's run comes to the front, what was there put aside as it is: True only where it
+    does. False where what is in front could not be picked up again, where your program has no run,
+    and from the background without `front`, where the person is asked, once over the same app."""
     from front import FRONT
     pid = _pid()
     if FRONT.on_screen is not None and FRONT.on_screen() == pid:
         return True
     if not FRONT.can_come(pid):
         return False
-    return FRONT.take(pid, "Wants to come to the front", lambda: FRONT.come(pid))
+    if not FRONT.may(pid):
+        FRONT.ask_to_come(pid)
+        return False
+    return FRONT.take(pid, "", lambda: FRONT.come(pid))
 
 
 def sign_in(name, address):

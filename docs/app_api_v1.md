@@ -1579,8 +1579,10 @@ the start of the console's next frame, after your call returns, so one made
 from your load or `_init` is safe; the call answers `True` for it, and your
 run ends there when the app opened takes its place. `moybyte.front()` brings
 your own run up again: what is in front is put aside as it is, and the call
-answers 0 and does nothing where that could not be picked up later (a match, a
-compiled game). `moybyte.idle()` tells you when: the seconds nobody touched
+answers no (`False`, Lua's `false`, 0 in C) and does nothing where that could
+not be picked up later (a match, a compiled game). Without `front` it answers
+no as well: the player is asked, once over the same app, so say what matters
+with `moybyte.notify`. `moybyte.idle()` tells you when: the seconds nobody touched
 the console, 0 while it plays music in the background.
 
 **The clipboard** is the `clipboard` permission: the console's own, at most
