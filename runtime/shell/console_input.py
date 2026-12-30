@@ -365,7 +365,10 @@ class InputRouter:
             gp = ws.input.game_pointer
             self._owner = was if was is ws.run.player and self._fronts() and gp is not None and gp[2] else None
             if self._owner is None:
-                _strip_tap(ws)
+                if gp is ws._gp_row:
+                    gp[2] = gp[3] = False       # (the router's own row: a press on the home allocates none)
+                else:
+                    _strip_tap(ws)
         if used:
             ws.input_policy.sync()
 
