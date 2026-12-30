@@ -12,6 +12,17 @@ from test_moyhome_pages import Hand
 from test_picture_spot import _spot
 
 
+def settled(a):
+    """What a start brings late has come and gone."""
+    was, shown = None, bytes(a.drv.rgb888())
+    while was != shown:
+        t = time.time()
+        while time.time() - t < 3:
+            a.frames()
+            time.sleep(0.01)
+        was, shown = shown, bytes(a.drv.rgb888())
+
+
 @pytest.fixture
 def home(tmp_path):
     a = Hand(tmp_path, size="800x1280", theme="window:light", font_scale=1, desk=True)
@@ -24,13 +35,7 @@ def home(tmp_path):
     # the rooms have come: a page compared with a whole repaint changes for nothing else
     assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request")), a.value("setup_now()")
     a.lua("LIT = 0")                    # its cover comes later, and the badge its opening found goes
-    was, shown = None, bytes(a.drv.rgb888())
-    while was != shown:
-        t = time.time()
-        while time.time() - t < 3:
-            a.frames()
-            time.sleep(0.01)
-        was, shown = shown, bytes(a.drv.rgb888())
+    settled(a)
     a.lua("LIT = 1")
     yield a
     a.ws.spine.exit()
@@ -190,7 +195,7 @@ def test_nothing_on_home_scrolls_in_its_first_window(tmp_path):
     a.lua("LIT = 0; moybyte.lit = function() return LIT end; local c = moybyte.clock; moybyte.clock = function(z) return z and 43200 or c() end")
     try:
         assert until(a, lambda: a.value("setup_now()").startswith("ok, ; no request"))
-        a.frames(60)
+        settled(a)
         x, y, w, h = a.ws.wm.windows["desktop"].content_rect()
         for at in (100, 378):                       # on the clock, and on the first card's head
             a.drv.touch(x + 120, y + at)
