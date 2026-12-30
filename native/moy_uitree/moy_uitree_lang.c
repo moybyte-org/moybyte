@@ -312,10 +312,10 @@ static void val_text(uit_buf_t *b, const val_t *v)
 {
     switch (v->type) {
     case UIT_BOOL:
-        uit_buf_printf(b, "%s", v->i ? "True" : "False");
+        uit_buf_text(b, v->i ? "True" : "False", 5);
         break;
     case UIT_INT:
-        uit_buf_printf(b, "%ld", (long)v->i);
+        uit_buf_int(b, v->i);
         break;
     case UIT_NUM: {
         // Python's str(float): the shortest text that reads back, ".0" when whole
@@ -329,11 +329,8 @@ static void val_text(uit_buf_t *b, const val_t *v)
         break;
     }
     default:
-        if (v->n) {
-            uint32_t at = b->n;
-            uit_buf_printf(b, "%.*s", (int)v->n, v->s);
-            (void)at;
-        }
+        if (v->n)
+            uit_buf_text(b, v->s, v->n);
     }
 }
 
@@ -940,7 +937,7 @@ static void render(uit_t *e, uit_buf_t *b, int t, int model, int row)
         val_t v;
         switch (o->op) {
         case OP_LIT:
-            uit_buf_printf(b, "%.*s", (int)o->d, uit_str(e, o->c));
+            uit_buf_text(b, uit_str(e, o->c), (size_t)o->d);
             break;
         case OP_VAL:
             ref_get(e, o->rk, o->ref, o->f, model, row, &v);
@@ -948,7 +945,7 @@ static void render(uit_t *e, uit_buf_t *b, int t, int model, int row)
             break;
         case OP_COUNT:
             ref_get(e, o->rk, o->ref, o->f, model, row, &v);
-            uit_buf_printf(b, "%ld", (long)v.i);
+            uit_buf_int(b, v.i);
             break;
         case OP_PLURAL:
             ref_get(e, o->rk, o->ref, o->f, model, row, &v);

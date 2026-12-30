@@ -518,7 +518,12 @@ static __attribute__((noinline)) int icon_outline(const pd_t *d, int slot, moy_u
     if (p == NULL || mg_path_fill == NULL || d->run) {
         return 0;
     }
-    int32_t x0 = (b.x + moy_ui_fdiv(b.w - box, 2)) * 64, y0 = (b.y + moy_ui_fdiv(b.h - box, 2)) * 64;
+    int bx = b.x + moy_ui_fdiv(b.w - box, 2), by = b.y + moy_ui_fdiv(b.h - box, 2);
+    if (bx - d->t.cam_x + box < d->t.cx0 || bx - d->t.cam_x > d->t.cx1 ||
+        by - d->t.cam_y + box < d->t.cy0 || by - d->t.cam_y > d->t.cy1) {
+        return 1;                      // (no point of a path lies past its box)
+    }
+    int32_t x0 = bx * 64, y0 = by * 64;
     int32_t x = 0, y = 0, pts[2 * ICON_PATH_POINTS], ends[2];
     for (int shapes = *p++; shapes > 0; shapes--) {
         int nends = *p++, n = 0;
@@ -1880,7 +1885,12 @@ static void corners(pd_t *d, moy_ui_box_t c, int r, uint16_t g) {
     moy_text_target_t *t = &d->t;
     for (int k = 0; k < 4; k++) {
         int right = k == 1 || k == 2, bottom = k >= 2;
+        int left = (right ? c.x + c.w - r : c.x) - t->cam_x;
         for (int j = 0; j < r; j++) {
+            int y = (bottom ? c.y + c.h - 1 - j : c.y + j) - t->cam_y;
+            if (y < t->cy0 || y >= t->cy1 || left >= t->cx1 || left + r <= t->cx0) {
+                continue;
+            }
             for (int i = 0; i < r; i++) {
                 // the pixel's centre from the arc's centre, in sixteenths
                 int dx = (r - i) * 16 - 8, dy = (r - j) * 16 - 8;
@@ -1891,8 +1901,7 @@ static void corners(pd_t *d, moy_ui_box_t c, int r, uint16_t g) {
                 }
                 int k255 = out >= 16 ? 255 : out * 255 / 16;
                 int x = (right ? c.x + c.w - 1 - i : c.x + i) - t->cam_x;
-                int y = (bottom ? c.y + c.h - 1 - j : c.y + j) - t->cam_y;
-                if (x < t->cx0 || x >= t->cx1 || y < t->cy0 || y >= t->cy1) {
+                if (x < t->cx0 || x >= t->cx1) {
                     continue;
                 }
                 uint16_t *p = &t->px[(size_t)y * (size_t)t->dw + (size_t)x];
