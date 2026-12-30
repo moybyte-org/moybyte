@@ -969,7 +969,7 @@ class Appearance:
             if self._idle >= self.AUTOSAVE_S:
                 self.commit()
 
-    # The Mode "By the sun", stored as "clock": day from sunrise to sunset, a look each HOUR_S.
+    # The Mode "Auto", stored as "clock": day from sunrise to sunset, a look each HOUR_S.
     CLOCK, HOUR_S = "clock", 5.0
 
     def _hour_variant(self):

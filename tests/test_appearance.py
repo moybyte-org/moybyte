@@ -1370,7 +1370,7 @@ def test_an_archived_theme_imports_under_its_own_name(tmp_path):
     assert ui_draw.theme_resolve(Path(again, "theme.json").read_bytes())[0] == 0
 
 
-# -- the Mode "By the sun" ---------------------------------------------------
+# -- the Mode "Auto" ---------------------------------------------------------
 
 def _hour(monkeypatch, h):
     monkeypatch.setattr(appearance._wc, "localtime", lambda t=None: None if h is None else (2026, 12, 29, int(h), int(h * 60) % 60, 0, 1, 363))

@@ -11,7 +11,7 @@ page the C engine lays out and paints.
 The themes are cards (`ui.cards`), each picture the theme's own ground,
 bar, surface and accent, drawn when the engine asks (`ui.pictures.put`),
 the theme in use wearing the current mark; under them the rows: MODE (a
-seg, where the theme has two modes: Day, Night and By the sun), ACCENT
+seg, where the theme has two modes: Day, Night and Auto), ACCENT
 (eight swatches: the theme's own and `OFFERED`), TINT, WALLPAPER (a link to the wallpapers' page),
 WINDOW STYLE (where windows are), FONT, CODE FONT (where the image draws
 more than one), CHROME SIZE (where the panel takes more than one), POINTER
@@ -94,9 +94,9 @@ ROWS = {"Mode": "mode", "Accent": "accent", "Tint": "tint", "Wallpaper": "wallpa
 # -- the pages ------------------------------------------------------------------------
 
 _PICKS = dict(key="v", v="", word="", icon="")
-# The Mode row: Day the sun, Night the moon, and by the sun day from its rise to its setting.
+# The Mode row: Day the sun, Night the moon, and Auto, day from the sun's rise to its setting.
 MODES = ("light", "dark", "clock")
-MODE_WORDS = ("Day", "Night", "By the sun")
+MODE_WORDS = ("Day", "Night", "Auto")
 MODE_ICONS = ("sun", "moon", "timer")
 s = ui.state(
     status="",                  # the desk band's lead: the theme, its mode, where it comes from
@@ -257,6 +257,7 @@ def build():
                           h="{@desk?112:50}", flow=True):
                 ui.card("use", label="{.title}", sub="{.sub}", image=".pic")
             ui.seg("Mode", "mode", text="{.word}", icons="{.icon}", on="mode_set", shown="two_modes")
+            ui.label("Auto: light by day, dark by night", tone="dim", shown="@desk && two_modes")
             ui.seg("Accent", "accent", text="{.rgb}", look="swatches", on="accent_set",
                    shown="has_accents")
             ui.seg("Tint", "tint", text="{.word}", look="cycle", on="tint_set")

@@ -472,7 +472,7 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   nearest package of its chain that names them decides, and a theme silent
   on them has both. Appearance shows a Mode row only for a theme with two
   (Blocks declares `["light"]`), and `custom` carries its source's. The row's
-  third choice, By the sun, is day from sunrise to sunset and night else
+  third choice, Auto, is day from sunrise to sunset and night else
   (`Appearance.CLOCK`, stored as `theme_variant`'s `"clock"`); the change waits
   while a game runs or somebody types.
 - **`inherits`**: one parent, by name (§4). A theme that names none inherits
