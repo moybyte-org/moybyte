@@ -104,7 +104,7 @@
       {"py": "pmem_cell(cells, i, v=None)", "hand": true},
       {"py": "save_wait(a0=None)", "hand": true},
       {"py": "save_file(path, data)", "hand": true},
-      {"py": "save_busy(path=None)", "hand": true},
+      {"py": "save_busy(path)", "hand": true},
       {"py": "save_failed(path)", "hand": true},
       {"py": "save_stats(a0=None)", "hand": true, "absent": ["host"]},
       {"py": "pmem_tidy()", "hand": true},
