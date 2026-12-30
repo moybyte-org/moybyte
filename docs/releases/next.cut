@@ -1,0 +1,25 @@
+# The next release's video (tools/video_cut.py says what a line means).
+
+title Moybyte: Moy Home and a first game
+about Moy Home puts the time, the weather, your lights and your music on a screen in the kitchen. In Editor Junior, kids make a game before they can read. The big consoles get wallpapers that move.
+
+show moy-home     1.5-9       Moy Home
+show moy-home     12.5-17.5   Moy Home
+show moy-home     18.5-24     Moy Home
+show moy-home     28-32.5     Moy Home
+show junior       2.5-8.8     Editor Junior
+show junior       14.5-19.5   Editor Junior
+show junior       20.3-25     Editor Junior
+show junior       26-31.5     Editor Junior
+show wallpapers   1.5-5.5     Moving wallpapers
+show wallpapers   10-13.5     Moving wallpapers
+show wallpapers   20.5-25     Moving wallpapers
+show wallpapers   38-42       Moving wallpapers
+
+still 10
+
+# The owner's phone recordings, each laid in where a file of its name is.
+over kitchen      0-4         full
+over swipe        7.5-12.5    window
+over thumb        38.5-44     window
+over desk         56-60       full

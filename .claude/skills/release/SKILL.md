@@ -113,7 +113,9 @@ a dated list of what a family or a maker notices (the shape, and the pictures
 `tools/release_shots.py` takes, are in `tools/release_notes.py`'s header).
 A video of a feature is on YouTube, uploaded by the owner; its line and its
 still are in that header too, `tools/video.py` makes both the file to upload
-and the still of a phone's video, and `make release-notes` refuses one that has no link yet.
+and the still of a phone's video, `tools/release_videos.py` records
+clips from the host's console, `tools/video_cut.py` makes one video of several
+clips with the phone's laid over it (`docs/releases/next.cut`), and `make release-notes` refuses one that has no link yet.
 **They are written as the work lands**, in the draft `docs/releases/next.md`,
 and stay short: only what a family would tell a friend, under
 `.claude/rules/words.md`, with the boards to try it on. `make release-notes`
