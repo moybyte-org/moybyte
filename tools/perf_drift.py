@@ -101,9 +101,10 @@ ALLOWANCE = {
                    PSRAM: -101.0, "heap gc held": 512.06,
                    "sram radio": 0.0, "sram display": 0.0, "sram vm": 0.0,
                    "sram kernel": 0.0, "sram system": 0.0, "sram unnamed": 0.3},
+    # PSRAM: the worst of a1922dfa, 71ac2b96 and 1543777d (2026-12-31).
     "p4": {"before": None,
            "heap sram free": -1.07, "heap sram largest": 0.0,
-           PSRAM: -93.0, "heap gc held": 0.19,
+           PSRAM: -54.86, "heap gc held": 0.19,
            "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
            "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
            "sram system": 0.0, "sram unnamed": 1.08},
@@ -113,17 +114,14 @@ ALLOWANCE = {
                    "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
                    "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
                    "sram system": 0.0, "sram unnamed": 0.92},
-    # 29980189 and 5edfed6b (2026-12-17): its store on the internal flash
-    # (Settings' Use SD card off), WiFi saved. The radio, the largest block
-    # and PSRAM from 5edfed6b on: its C6 took the ESP-NOW shim, so the radio
-    # check's start opens the link and keeps what a started link keeps, as on
-    # the Waveshare (a start that fails kept none: guition_p4's entry).
+    # 71ac2b96 and 1543777d (2026-12-31), the worse of the two: its store on
+    # its card, WiFi saved.
     "elecrow_p4": {"before": None,
-                   "heap sram free": -51.05, "heap sram largest": -100.0,
-                   PSRAM: -320.09, "heap gc held": 0.0,
-                   "sram radio": 6.67, "sram usb": 0.0, "sram audio": 6.21,
-                   "sram display": 0.0, "sram vm": -0.13, "sram kernel": 1.02,
-                   "sram system": 0.0, "sram unnamed": 37.16},
+                   "heap sram free": -0.13, "heap sram largest": 0.0,
+                   PSRAM: -64.97, "heap gc held": 0.0,
+                   "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
+                   "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
+                   "sram system": 0.0, "sram unnamed": 0.12},
 }
 
 

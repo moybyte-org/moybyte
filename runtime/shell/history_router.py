@@ -658,7 +658,7 @@ class HistoryRouter:
                 or self.ws.run.project.read_only or not self.ws.carts.writable(cart)):
             return
         try:
-            self.store.call(lambda: moy_carts.follow_blocks(cart, cart.get("src") or ""))
+            self.store.call(lambda: moy_carts.follow_blocks(cart))
         except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
             print("Moybyte manifest write failed:", _err_text(exc))
 

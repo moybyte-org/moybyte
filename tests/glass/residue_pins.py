@@ -12,7 +12,8 @@ its list and skips. A site whose growth another rule holds is no residue
 (tools/perf_pass.py, RESIDUE_RULED: the gc heap's areas) and has no pin.
 """
 
-# From the full pass of 856e0c4b3 (2026-12-20, #456).
+# From the full pass of 856e0c4b3 (2026-12-20, #456); elecrow_p4's from
+# 71ac2b96 and 1543777d (2026-12-31), the same in both.
 PINS = {
     # `mem_buf`: the drawing contexts of the pages a session opened, one a page
     "tdeck": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "raw_alloc", "ring_new"},
@@ -21,6 +22,5 @@ PINS = {
     "cores3": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "raw_alloc", "ring_new"},
     "guition_s3": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc",
                    "raw_alloc", "ring_new"},
-    "elecrow_p4": {"ensure", "grow", "mem_buf", "mem_cache", "moy_buf_cache", "moy_buf_new",
-                   "moy_font_load", "ring_new", "uit_malloc"},
+    "elecrow_p4": {"ring_new"},
 }
