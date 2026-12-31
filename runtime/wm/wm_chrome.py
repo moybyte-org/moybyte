@@ -653,7 +653,9 @@ class WindowChrome:
         app = self.ws.app(win.kind)
         return app.page_title() if app is not None else None
 
-    def _win_title(self, win):
+    def _win_title(self, win, named=None):
+        """The title of `win`. `named`: the page its app names, for a caller
+        that has just asked it (`_page_named`)."""
         ws = self.ws
         p = getattr(win, "proc", None)
         if p is not None:
@@ -666,7 +668,8 @@ class WindowChrome:
             if named and named != t:
                 return t + _title_sep() + named       # the page an app names ("Notes · Story ideas")
             return t
-        named = self._page_named(win)
+        if named is None:
+            named = self._page_named(win)
         if named:
             return named                      # the page a shell app names (a story's)
         base = ws.spine.app_title(win.kind)
@@ -691,8 +694,8 @@ class WindowChrome:
         alone where the title names the app and a cart ("Editor"), and a
         playtest's the cart alone ("Star Catcher", D-23), never a second
         "Play" beside the Editor's."""
-        t = self._win_title(win)
         named = self._page_named(win)
+        t = self._win_title(win, named or "")
         if named and t == named:
             t = self.ws.spine.app_title(win.kind) or t  # the chip names the app
         for sep in _SEPS:

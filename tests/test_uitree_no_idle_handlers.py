@@ -245,6 +245,39 @@ def test_a_thousand_row_list_scrolls_running_no_handler(tmp_path, size):
     assert painted and ran == [[]] * len(ran), ran
 
 
+@pytest.mark.parametrize("size", SIZES)
+def test_the_pass_s_page_of_mixed_rows_scrolls_running_no_handler(tmp_path, size):
+    """Mixed Rows (tests/fixtures/apps, the perf pass's): the drag the pass
+    makes and its glide draw the page moved, run no handler, and end before
+    its last row, so no frame of the pass measures a page that stands."""
+    import shutil
+    from pathlib import Path
+    g = Glass(tmp_path, size)
+    src = Path(__file__).parent / "fixtures" / "apps" / "mixed_rows.moy"
+    shutil.copytree(src, Path(g.ws.carts_root) / "mixed_rows.moy")
+    g.ws.carts.rescan()
+    assert select_on_home(g.ws, "Mixed Rows") is not None
+    g.ws.open()
+    g.ws.pointer.hovers = False
+    g.settle()
+    assert g.ws.cart_error is None
+    x, y, w, h = g.rect("desktop")
+    ran, painted = [], 0
+    g.drv.touch(x + w // 2, y + h * 4 // 5)
+    for i in range(1, 21):
+        g.drv.touch_drag(x + w // 2, y + h * 4 // 5 - h // 2 * i // 20)
+        ran.append(g.frame())
+        painted += g.painted
+    g.drv.touch_up()
+    for _ in range(60):
+        ran.append(g.frame())
+        painted += g.painted
+    assert painted >= 20 and ran == [[]] * len(ran), (painted, ran)
+    box = g.ws.run.player.tree._host.box
+    first, last = box("go0"), box("go15")
+    assert first[1] + first[3] <= 0 and last[1] >= h, (first, last)
+
+
 # -- a key step ------------------------------------------------------------------
 
 STEPS = ("settings", "appearance", "notes", "config")

@@ -176,7 +176,7 @@ moybyte_patch_native_in_place
 #     Sky Run 58.0 -> 56.5, Sakura 51.0 -> 51.5 -- ~1.5fps on one cart,
 #     noise on the other. It would not have gotten a vote anyway.
 #     With it, the map-lookup cache index re-aimed for REPR_C (#77), paired
-#     with mpconfigboard.h's 512-slot table.
+#     with mpconfigboard.h's 1024-slot table.
 moybyte_patch_repr_c
 moybyte_patch_map_cache_for_repr_c
 # Size-class run hints for gc_alloc (#66): every console board takes it; the
@@ -237,6 +237,9 @@ moybyte_patch_import_cache
 # The firmware's qstr pools are sorted by hash and searched by it: every board
 # takes it, and tools/patch_qstr_hash_order.py carries the measurement.
 moybyte_patch_qstr_hash_order
+# A name's hash is read from internal RAM (MOY_QSTR_HASHES in mpconfigboard.h):
+# tools/patch_qstr_hash_near.py carries the measurement.
+moybyte_patch_qstr_hash_near
 # A hash map grows at three quarters full: every console board takes it, and
 # tools/patch_map_load.py carries the measurement.
 moybyte_patch_map_load

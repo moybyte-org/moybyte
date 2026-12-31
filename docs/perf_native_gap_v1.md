@@ -304,7 +304,9 @@ does not re-price it as a cache-size question. Two levers that ARE reachable
 were priced and declined under the sub-millisecond wall: binding the builtins
 a cart uses into its globals at load would remove the 2.4% miss (≈0.4 ms on
 the T-Deck) and change what `globals()` shows a kid; a per-qstr pool index
-would remove `find_qstr`'s walk (≈0.3 ms). The `qstr_find_strn` 1–1.6%
+would remove `find_qstr`'s walk (≈0.3 ms). On the P4s a table of the last
+hashes read takes that walk away and the read from flash behind it, which
+cost more (`tools/patch_qstr_hash_near.py`, 2026-12-31). The `qstr_find_strn` 1–1.6%
 beside them is runtime string building (`str(score)` each frame) checking
 whether the result is already interned; in a frame it is little, and opening
 an app, which builds strings all the way, spent a tenth of its time there

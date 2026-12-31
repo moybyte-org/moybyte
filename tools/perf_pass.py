@@ -99,11 +99,12 @@ and a P4's suite runs under the diag):
                     when none is) under PERF DIAG: drawn fps and frame ms
     tree pages      the UI tree's targets (#352): Settings opened over the
                     idle desk TREE_OPENS times, the median ms of its first
-                    frame; its rows dragged and coasting, the median ms of
-                    their painted frames; a press on its Time zone row, the ms
-                    from the frame that takes it to the end of the frame that
-                    first shows that page; Long List's thousand rows (a
-                    test app, pushed and removed) scrolled the same way, their
+                    frame; a press on its Time zone row, the ms from the
+                    frame that takes it to the end of the frame that first
+                    shows that page; Mixed Rows, a settings page's rows in a
+                    test app (pushed and removed), dragged and coasting
+                    MIXED_SCROLLS times, the median ms of their painted
+                    frames; Long List's thousand rows scrolled once, their
                     frames' median ms and the handler runs the scroll made
     modal open      the system menu opened over the idle desk MODAL_OPENS
                     times: the median ms of the frame that first draws it
@@ -348,8 +349,11 @@ _TREE = (
 TREE_OPENS = 5              # Settings opened over the idle desk, the median of their first frames
 TREE_SWIPE = 20             # the frames a scroll's drag takes
 LONG_LIST = "Long List"     # the app of a thousand rows the long list's scroll measures, pushed for it
-LONG_LIST_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                             "tests", "fixtures", "apps", "long_list.moy")
+_APPS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "apps")
+LONG_LIST_DIR = os.path.join(_APPS, "long_list.moy")
+MIXED_ROWS = "Mixed Rows"   # ... and the page of settings rows
+MIXED_SCROLLS = 3           # its scrolls, each put back before the next
+MIXED_ROWS_DIR = os.path.join(_APPS, "mixed_rows.moy")
 
 # A Python cart's frame early and late in one run (`climb`): the loop's work
 # for each frame that drew, from one `ws.frame` to the next (a paced game does
@@ -2079,11 +2083,13 @@ class Stage:
 
     def tree_pages(self):
         """The UI tree's targets (#352): `tree page open`, the median ms of
-        the first frame of Settings opened over the idle desk; `tree page
-        scroll frame`, the median ms of the painted frames of its
-        Achievements dragged and coasting; `press to glass`, from the frame that takes a
-        press on its Time zone row to the end of the frame that first shows
-        that page; and Long List's thousand rows scrolled the same way,
+        the first frame of Settings opened over the idle desk; `press to
+        glass`, from the frame that takes a press on its Time zone row to the
+        end of the frame that first shows that page; `mixed rows scroll
+        frame`, the median ms of the painted frames of Mixed Rows dragged and
+        coasting MIXED_SCROLLS times, a settings page's rows on a page of the
+        pass's own, so no console page's redesign moves the number; and Long
+        List's thousand rows scrolled the same way once,
         `long list scroll frame` and `long list handler runs`, the engine's
         own count over the scroll (none is owed: its frames are the
         engine's), which must have counted the app's opening."""
@@ -2105,20 +2111,22 @@ class Stage:
                     opens.append(got[0][0] / 1000.0)
             self.metrics["tree page open"] = metric(statistics.median(opens) if opens else None, "ms",
                                                     LOWER, opens)
-            self._gx("ws.open_settings()\nws.settings_layer.open_page('achievements')", strict=True)
-            b.drain(2.0)
-            frames = self._tree_scroll("settings")
-            self.metrics["tree page scroll frame"] = metric(
-                statistics.median(frames) if frames else None, "ms", LOWER, frames)
             self.metrics["press to glass"] = metric(self._press_to_glass(), "ms", LOWER)
         finally:
             self._gx("_tp_off()\n_tp_close()")
             b.drain(1.0)
+        self._fixture_app(MIXED_ROWS_DIR, self._mixed_rows)
+        self._fixture_app(LONG_LIST_DIR, self._long_list)
+
+    def _fixture_app(self, path, measure):
+        """`measure()` with the app in folder `path` on the board: pushed
+        where it was not there, and taken off again."""
         import push_cart
-        folder = os.path.basename(LONG_LIST_DIR)
-        pushed = push_cart.push_folder(b, self.board_dir, LONG_LIST_DIR, folder)
+        b = self.b
+        folder = os.path.basename(path)
+        pushed = push_cart.push_folder(b, self.board_dir, path, folder)
         try:
-            self._long_list()
+            measure()
         finally:
             self._gx("_tp_off()")
             if b.state().get("cart"):
@@ -2157,16 +2165,32 @@ class Stage:
             raise RuntimeError("the press on Time zone never showed its page: %r" % (got,))
         return (got[1][0] - got[0]) / 1000.0
 
-    def _long_list(self):
+    def _open_app(self, title):
+        """The app `title` opened from the shelf; the window it shows in, None
+        where the console has no windows."""
+        if not self._gv("bool([c for c in ws.carts.all if c.get('title') == %r])" % title):
+            raise RuntimeError("%s is not on the board" % title)
+        self._gx("ws.open([c for c in ws.carts.all if c.get('title') == %r][0])" % title, strict=True)
+        self.b.drain(3.0)
+        return "desktop" if self.windowed else None
+
+    def _mixed_rows(self):
         b = self.b
-        if not self._gv("bool([c for c in ws.carts.all if c.get('title') == %r])" % LONG_LIST):
-            raise RuntimeError("%s is not on the board" % LONG_LIST)
-        self._gx("ws.open([c for c in ws.carts.all if c.get('title') == %r][0])" % LONG_LIST, strict=True)
-        b.drain(3.0)
+        kind = self._open_app(MIXED_ROWS)
+        x, y, w, h = self._gv("_tp_rect(%r)" % kind, strict=True)
+        frames = []
+        for _ in range(MIXED_SCROLLS):
+            frames += self._tree_scroll(kind)
+            b.swipe(x + w // 2, y + h * 3 // 10, x + w // 2, y + h * 4 // 5, frames=TREE_SWIPE)
+            b.drain(1.5)
+        self.metrics["mixed rows scroll frame"] = metric(
+            statistics.median(frames) if frames else None, "ms", LOWER, frames)
+
+    def _long_list(self):
+        kind = self._open_app(LONG_LIST)
         opened = self._gv("_tp_runs()", strict=True)
         if not opened:
             raise RuntimeError("the engine counted no run of the app's `opened` hook: its count is not the handlers'")
-        kind = "desktop" if self.windowed else None
         frames = self._tree_scroll(kind)
         runs = self._gv("_tp_runs()", strict=True) - opened
         self.metrics["long list scroll frame"] = metric(

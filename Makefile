@@ -259,7 +259,7 @@ UNIX_MP_R32 := $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/micropython
 # other flags is rebuilt whole (the `moy_cflags` stamp below). The FatFS
 # grant is the boards' too: every call on the card's volume takes the store's
 # lock (native/moy_store/moy_vol.h, THE STORE'S LOCK), and it changes FATFS.
-UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
+UNIX_MP_CFLAGS := -DMOY_QSTR_HASHES=1024 -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
 	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2 \
 	-DMOY_CODE_LUA_TEST_KEY=1 -DMP_PLAT_EXEC_ROM=moy_code_exec
 # Its heap is split, as a console's is: the first area is `-X heapsize`'s, and
@@ -338,6 +338,9 @@ host-mpy-cross:
 # The qstr pools are sorted by hash and searched by it, as on every board
 # (tools/patch_qstr_hash_order.py).
 	@$(PYTHON) tools/patch_qstr_hash_order.py $(UNIX_MP_SRC)
+# A name's hash is read from a table, as on the P4s
+# (tools/patch_qstr_hash_near.py).
+	@$(PYTHON) tools/patch_qstr_hash_near.py $(UNIX_MP_SRC)
 # An immediate object past True is a world's actor, as on every console board
 # (tools/patch_actor_value.py).
 	@$(PYTHON) tools/patch_actor_value.py $(UNIX_MP_SRC)

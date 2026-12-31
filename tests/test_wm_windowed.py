@@ -1291,7 +1291,7 @@ def test_a_chip_names_its_window_whole_while_the_bar_has_room(tmp_path):
     assert labels["storybook"] == "Storybook" and labels["files"] == "Files"
     (_e, (bx, _by, _bw, _bh), _dy, _c), (_n, (cx, _cy, cw, _ch), _t, _s) = \
         ws.wm._chips_cell()
-    ws.wm._win_title = lambda win: "A VERY LONG WINDOW TITLE INDEED " * 2
+    ws.wm._win_title = lambda win, named=None: "A VERY LONG WINDOW TITLE INDEED " * 2
     chips = ws.wm.chip_rects()
     assert len(chips) == 3
     # the three cut to one width, each still wider than its icon alone

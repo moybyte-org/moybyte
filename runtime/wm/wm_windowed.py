@@ -560,12 +560,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if layout is not None:
             self.root_ctx.app_layouts[app.id] = layout
 
-    def install_window(self, ctx, win=None, draws=True):
+    def install_window(self, ctx, win=None, draws=True, canvas=None):
         # The focus mark draws only in the focused window (ui.marks), and in
         # none while a popover or the delete confirm above the windows holds
         # the keys: one a screen. `draws`: the window's buffer is drawn
         # under it, so it holds the mark as set (`_marked`); input handled
-        # in its context leaves the buffer as it is.
+        # in its context leaves the buffer as it is. `canvas`: what its
+        # content draws on in place of that buffer (`_direct_render`).
         # The root context takes back the marks it had before the windows
         # drew -- off while the console holds them under a menu -- so what
         # the root draws after them marks only where it may.
@@ -591,7 +592,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             if self._root_marks is None:
                 self._root_marks = _ui_draw.marks()[0]
             cx, cy, _cw, _ch = win.content_rect()
-            ctx.install(self.ws, (cx, cy))
+            ctx.install(self.ws, (cx, cy), canvas)
             word = self._mark_word(win)
             if draws:
                 win._marked = word and _ui_draw.input_kind() != "touch"

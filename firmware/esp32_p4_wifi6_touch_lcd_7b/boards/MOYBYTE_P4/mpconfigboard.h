@@ -88,7 +88,15 @@
 // chip 38% idle, so a cheaper lookup mostly buys more idle. What carries it
 // is that the sampled share and the on-board lookup probe move exactly as on
 // the S3 boards, for 384 bytes on a 32MB board. Tables in #77.
-#define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)
+//
+// 1024 on a P4: the shell's names outgrew 512 where one game's do not. A page
+// scrolled on the Elecrow's glass, 2026-12-31: 16.38 ms a frame at 512, 16.24
+// at 1024.
+#define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (1024)
+
+// The last names' hashes a map lookup read, three bytes each in internal SRAM
+// (tools/patch_qstr_hash_near.py).
+#define MOY_QSTR_HASHES                     (1024)
 
 // The WebAssembly engine's run thread (native/moy_wasm): its stack size and
 // whether it lives in PSRAM -- the S3 boards' setting, where an internal stack
