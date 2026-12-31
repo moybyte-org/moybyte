@@ -18,6 +18,7 @@ import re
 import tempfile
 import time
 
+import front_page
 import notifications
 import pytest
 
@@ -73,9 +74,9 @@ class Family(Hand):
         self.app = self.ws.run.player
         # Home's own time goes by the frame, the clock it shows stands at noon, and its picture is
         # still: what moves by itself is no fault.
-        self.say("NOW, NOON, IDLE_S = time(), 1767182400, 0; time = function() return NOW end; "
+        self.say("NOW, NOON = time(), 1767182400; time = function() return NOW end; "
                  "moybyte.clock = function(z) if TODO then local f = TODO; TODO = nil; f() end "
-                 "return z and NOON or NOON + NOW // 1000 end; moybyte.idle = function() return IDLE_S end")
+                 "return z and NOON or NOON + NOW // 1000 end")
         self.frames(60)
         if how != "hand" and bool(self.ws.wm.windows["desktop"].full()) != (how == "glass"):
             self.ws.wm.toggle_max(self.ws.wm.windows["desktop"])
@@ -336,15 +337,22 @@ class Family(Hand):
         return "%d ended behind Home" % len(kept)
 
     def alone(self):
-        """Something is in front and nobody there: Home comes back by itself."""
+        """Another app is in front and nobody there: the console, told to start in Home, brings it back."""
+        fp = self.ws.front_page
         self.say("open_app('moybyte.calc.moy')")
         self.frames(12)
-        self.say("IDLE_S = 601")
+        fp.pick(self.app.run.project.cart["id"])
+        secs, front_page._idle_secs = front_page._idle_secs, lambda: front_page.OVER_APP + 1
+        try:
+            fp._look()
+        finally:
+            front_page._idle_secs = secs
         for _ in range(400):
             self.frames()
             if self.front():
                 break
-        self.say("IDLE_S = 0")
+        assert self.front(), "Home didn't come back"
+        fp.pick(None)
         for p in list(self.ws.procs.list):
             self.ws.procs.close(p)
         return "left alone in Calc"
