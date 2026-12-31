@@ -17,6 +17,7 @@
 #include "nvs.h"
 
 #include "installer.h"
+#include "moy_board.h"
 #include "moy_boot.h"
 #include "moy_install.h"
 #include "moy_sd.h"
