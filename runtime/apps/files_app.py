@@ -568,10 +568,10 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         out = []
         if key == PROJECTS:
             for cart in self._nav.projects():
-                kind = cart.get("type") or "game"
-                if _cl.is_game(kind, cart.get("genre")):
-                    kind = "game"
-                label, icon = CART_KIND.get(kind, (_cap(kind), "game"))
+                t = cart.get("type") or "game"
+                if _cl.is_game(t, cart.get("genre")):
+                    t = "game"
+                label, icon = CART_KIND.get(t, (_cap(t), "game"))
                 # its title, as the home names it
                 name = cart.get("title") or shown_name(_folder_of(cart))
                 out.append((name, PROJECTS, label, icon, cart))
