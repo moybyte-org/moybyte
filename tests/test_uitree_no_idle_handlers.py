@@ -69,7 +69,7 @@ def _counted(monkeypatch):
 
 
 def _total(e):
-    return sum(e.frame_calls) + e.calls
+    return e.run_count
 
 
 class Glass:

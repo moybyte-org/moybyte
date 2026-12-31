@@ -2652,6 +2652,12 @@ class BarLayer:
             self._clock_drawn = text
             self.strip_moved(cv, x, y, w, h)
 
+    def clock_rect(self, where):
+        """The rect of its canvas `redraw_clock` paints, None where no bar
+        places a clock."""
+        got = self.cell(where, "clock")
+        return None if got is None else self._ground_of(got[0], got[1])
+
     def clock_hm(self):
         """The local (hour, minute) `clock_text` shows, or None while the
         clock does not hold real time."""

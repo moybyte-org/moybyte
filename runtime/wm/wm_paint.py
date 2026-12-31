@@ -1022,8 +1022,11 @@ class WindowPaint:
         """The desk bar's clock over the cached desk: repainted unless the
         RETAINED_FRAMES painted frames before this one, one after another,
         each left this text in its buffer and this frame's restore laid the
-        cache over no bar; never where the frame laid a bar holding this
-        text whole (`_bar_laid`)."""
+        cache over no bar, or one that shows this text (`_cache_clock`);
+        never where the frame laid a bar holding this text whole
+        (`_bar_laid`). The cache takes the clock as it is painted, so a
+        window dragged against the bar paints it once a minute, not on every
+        frame (5.8 ms on the Elecrow P4)."""
         ws = self.ws
         bar = ws.bar_layer
         t = bar.clock_text()
@@ -1031,7 +1034,8 @@ class WindowPaint:
         h = self._clock_held
         r = self._restored if self._restored_f == f else False
         over = r is None
-        if r:
+        cached = self._cache_clock == t
+        if r and not cached:
             for b in self.root_ctx.layout.bars:
                 if _overlap(r, b[1]):
                     over = True
@@ -1048,6 +1052,12 @@ class WindowPaint:
         if h[2] <= self.retained_n() and not laid:
             self._outside_f = f
             bar.redraw_clock("desk")
+            cache = self._backdrop
+            if not cached and self._backdrop_valid and hasattr(cache, "blit_strip_rect"):
+                c = bar.clock_rect("desk")
+                if c is not None:
+                    cache.blit_strip_rect(self.root_canvas, 0, 0, c[0], c[1], c[2], c[3])
+                self._cache_clock = t
 
     def _clock_drawn(self):
         """The desk drawn whole this frame, its bar's clock with it: the

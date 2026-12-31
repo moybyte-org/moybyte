@@ -5249,6 +5249,65 @@ def test_a_drag_over_windows_draws_them_only_where_the_desk_was_laid(tmp_path, t
     assert drew["stacks"][1:] == ["repeat"] * 2, drew["stacks"]
 
 
+def _drag_by_the_clock(tmp_path, always):
+    """A window that stands against the bar dragged along it under the clock,
+    a minute turning on the way, on a triple-buffered root: every presented
+    buffer, and the clocks painted. `always` is the reference: the desk
+    cache's clock trusted for no frame."""
+    ws = build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0)
+    drv = _drv(ws)
+    now = ["10:30"]
+    ws.bar_layer.clock_text = lambda: now[0]
+    ws.bar_layer.today = lambda: (2026, 10, 14)
+    ws.home.open_desk()
+    ws.open_settings()
+    for _ in range(20):
+        _quiesce(ws)
+        ws._confetti_until = ws._egg_until = 0
+        drv.frame(1 / 30)
+    ws.show_fps = False
+    wm = ws.wm
+    win = wm.windows["settings"]
+    wm.resize_window(win, 409, 360)
+    win.x, win.y = 300, wm.desk_rect()[1] + 3
+    ws.mark_dirty()
+    ring = _Ring(ws, 3)
+    ring.settle(drv)
+    if always:
+        real = wm._desk_clock
+        wm._desk_clock = lambda: (setattr(wm, "_cache_clock", None), real())
+    painted = []
+    paint = ws.bar_layer.redraw_clock
+    ws.bar_layer.redraw_clock = lambda where: (painted.append(now[0]), paint(where))[1]
+    x, y = win.x + 40, win.y + win.title_h // 2
+    drv.touch(x, y)
+    shots = []
+    ring.frame(drv)
+    for k in range(1, 25):
+        if k == 12:
+            now[0] = "10:31"
+        drv.touch_drag(x + 12 * k, y)
+        ring.frame(drv)
+        shots.append(ring.bufs[(ring.k - 1) % ring.n])
+    assert wm._drag is not None
+    drv.touch_up()
+    ring.settle(drv)
+    assert list(ring.bufs) == list(ring.full(drv)), "the release's buffers"
+    return shots, painted
+
+
+def test_a_window_dragged_against_the_bar_paints_the_clock_as_it_turns(tmp_path):
+    """The window's shadow reaches the bar, so each frame's restore lays the
+    cache over it; the cache's clock shows the minute, and the clock paints
+    where that turns, into each buffer and the cache, not on every frame."""
+    ref, every = _drag_by_the_clock(tmp_path / "ref", True)
+    got, turned = _drag_by_the_clock(tmp_path / "got", False)
+    for i, (a, b) in enumerate(zip(ref, got)):
+        assert a == b, (i, _bbox(_differ(a, b), 1024))
+    assert len(every) >= 20, "the drag's restores reach the bar"
+    assert turned.count("10:30") <= 3 and 1 <= turned.count("10:31") <= 3, turned
+
+
 def test_projects_play_runs_a_make_card_in_a_window(tmp_path):
     """The desk's Projects on Make: a real card's third button is Play
     (owner, 2026-10-31), and it runs the cart in a desk window with its
