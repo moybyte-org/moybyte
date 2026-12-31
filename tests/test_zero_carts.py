@@ -772,6 +772,29 @@ def test_a_cart_the_store_has_no_room_for_is_refused_with_the_sizes(zero, monkey
         ci.stage_root(zero.root)) else True
 
 
+def test_an_update_with_no_room_beside_the_old_copy_takes_it_off_first(zero, monkeypatch):
+    """The board's list says so of the cart, for the page to say, and its
+    install does it: the page asked before the old copy goes, once."""
+    from test_cart_store import PartNet
+    repo = _shelf(zero)
+    repo.add("teapot", name="Jet Teapot", extra={"big.bin": b"1" * 200000})
+    zero.net = zero.inst._net = PartNet(dict(zero.net.routes, **repo.routes()))
+    monkeypatch.setattr(zero.inst, "net", lambda: zero.net)
+    assert _install(zero, repo, "teapot")["state"] == "asking"
+    assert _post_run(zero, {"action": "agree"})["state"] == "done"
+    old = Path(zero.root) / "teapot.moy"
+    (old / "pmem.bin").write_bytes(b"saves")
+    repo.add("teapot", name="Jet Teapot", version=2, extra={"big.bin": b"2" * 200000})
+    zero.net.routes.update(repo.routes())
+    monkeypatch.setattr(web_addon, "_room", lambda root, reserve: (150000, 4096))
+    row, = [c for c in _check(zero)["carts"] if c["folder"] == "teapot.moy"]
+    assert row["state"] == "update" and row["over"] is True
+    assert _install(zero, repo, "teapot")["state"] == "asking"
+    assert (old / "big.bin").read_bytes()[:1] == b"1", "asked while the old copy stood"
+    assert _post_run(zero, {"action": "agree"})["state"] == "done"
+    assert (old / "big.bin").read_bytes()[:1] == b"2" and (old / "pmem.bin").read_bytes() == b"saves"
+
+
 def test_an_external_file_installs_only_with_its_licence_accepted(zero):
     repo = _shelf(zero)
     doc = _post_run(zero, {"action": "licence", "folder": "doom.moy",

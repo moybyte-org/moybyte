@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   _Sink                 the staging folder's writer: network bytes read straight in
 #   _ZipReader            a zip archive's members, streamed
+#   _Ahead                an asset's manifest read alone, before the rest
 #   _Ranged               a ranged download: the members a cart needs out of a bigger archive
 #   _ZlibStream           a deflate stream, inflated as it is read
 #   _TarGzReader          a .tar.gz archive's members, streamed
@@ -261,6 +262,78 @@ def _zip_end(tail):
             return i
         i -= 1
     return -1
+
+
+class _Ahead:
+    """The manifest of a release asset read alone, ahead of the rest: the
+    job's source and reader at once, as `_Ranged` is. A carts repository
+    builds the zip stored, its members sorted and with no extra fields, so
+    the index's names and sizes say where the manifest starts; what is there
+    must be that member and hash to what the index says. It lands in the
+    staging folder, where the asset's own read writes it again."""
+
+    def __init__(self, job, url, cart, asset):
+        self.job = job
+        self.url = resolve(cart["index"], url)
+        self.meta = asset["files"][MANIFEST]
+        self.name = (cart["folder"] + "/" + MANIFEST).encode()
+        self.n = 30 + len(self.name) + self.meta["size"]
+        self.start = 0
+        for fn, meta in asset["files"].items():
+            if fn < MANIFEST:
+                self.start += 30 + len((cart["folder"] + "/" + fn).encode()) + meta["size"]
+        self.resp = None
+        try:
+            self.resp = _part(job.net, self.url, self.start, self.n)
+        except Exception as exc:  # noqa: BLE001 -- no answer: the copy here stays
+            self._lost(exc)
+
+    def _lost(self, why):
+        raise InstallError(net_text(self.job.net, UNREACHABLE), "%s: %s" % (self.url, why))
+
+    def ready(self):
+        resp = self.resp
+        if resp.status is None and hasattr(resp, "poll"):
+            try:
+                resp.poll()
+            except Exception as exc:  # noqa: BLE001
+                self._lost(exc)
+        if resp.status is None:
+            return False
+        r = getattr(resp, "ready", None)
+        return resp.status not in (200, 206) or r is None or r(self.n)
+
+    def readinto(self, mv):
+        try:
+            return self.resp.readinto(mv)
+        except Exception as exc:  # noqa: BLE001
+            self._lost(exc)
+
+    def unit(self):
+        if self.resp.status != 206 and not (self.resp.status == 200 and self.start == 0):
+            self._lost("HTTP %s for a part of it" % self.resp.status)
+        b = _exact(self, self.n, self.job)
+        at = 30 + len(self.name)
+        if bytes(b[:4]) != b"PK\x03\x04" or _u16(b, 8) or _u16(b, 28) or bytes(b[30:at]) != self.name \
+                or _hex(hashlib.sha256(memoryview(b)[at:]).digest()) != self.meta["sha256"]:
+            raise InstallError(MISMATCH, "%s: no %s at byte %d" % (self.url, MANIFEST, self.start))
+
+        def _io():
+            with open(self.job.stage + "/" + MANIFEST, "wb") as f:
+                f.write(memoryview(b)[at:])
+        self.job.in_store(_io)
+        return False
+
+    def finish(self):
+        pass
+
+    def close(self):
+        resp, self.resp = self.resp, None
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 class _Ranged:
@@ -725,6 +798,6 @@ class _Local:
 
 
 # cart_index's words and fetch helpers, imported last (see above).
-from cart_index import (InstallError, MISMATCH, PACKING, READ_CHUNK, STOPPED,
-                        _Fetched, _MP, _hex, _log, _ranged_bytes, chunk_buffer,
+from cart_index import (InstallError, MANIFEST, MISMATCH, PACKING, READ_CHUNK, STOPPED,
+                        UNREACHABLE, _Fetched, _MP, _hex, _log, _part, _ranged_bytes, chunk_buffer,
                         _tail_bytes, net_text, resolve, stage_root)

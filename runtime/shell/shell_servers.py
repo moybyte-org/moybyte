@@ -674,9 +674,9 @@ class InstallServer:
         return self.__ws.consent
 
     def free(self, g):
-        """`(free bytes, block size, the bytes a restart adds)` of the store
-        the carts live on (code_area.restart_gives), or None; the keeper's
-        answer, the first two, where there is one."""
+        """`(free bytes, block size, the bytes a restart adds, the store's
+        whole size)` of the store the carts live on (code_area.restart_gives),
+        or None; the keeper's answer, the first two, where there is one."""
         keep = self.__ws.cart_keep
         if keep is not None:
             return keep.free()
@@ -686,7 +686,7 @@ class InstallServer:
         except (ImportError, OSError, AttributeError, TypeError):
             return None
         from code_area import restart_gives
-        return st[0] * st[4], st[0], restart_gives(st[2], st[0])
+        return st[0] * st[4], st[0], restart_gives(st[2], st[0]), st[0] * st[2]
 
     def find(self, g, folder):
         """The scanned cart whose `.moy` folder is `folder`, or None."""

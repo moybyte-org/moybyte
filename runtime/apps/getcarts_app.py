@@ -419,7 +419,7 @@ def _fill_cart(lay, row):
     s.src = c.get("shelf") or _host_of(c.get("index") or "")
     st = lay._state_line(row)
     text, icon, tone = st if st is not None else ("", "", "")
-    s.state = text.split(":")[0] if lay.desk and tone == "value" else text
+    s.state = text
     s.state_icon, s.state_tone = icon, tone
     s.desc = c.get("description") or ""
     _set(lay, "facts", [{"id": str(i), "label": f[0], "value": f[1]}
@@ -767,6 +767,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._held = False
         self._away = False            # the Wi-Fi page is open over the app
         self._focus = None            # the id focus moves to on the next frame
+        self._others = {}             # {folder: what Remove on every other cart frees}
         self._board_free = None       # a Zero's page: the room the console reported
 
     # -- the app protocol (docs/app_api_v1.md) --------------------------------
@@ -797,7 +798,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def close(self):
         job = self.job
-        if job is not None and job.landing and not job.finished:
+        if job is not None and not job.finished and (job.landing or getattr(job, "over", False)):
             consented, self._consented = self._consented, None
             _pkg.land_now(self._inst, job, consented)
         self._sweep = None            # what is left in install/ is the next open's recover
@@ -1338,7 +1339,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         root = inst.root()
         chip, fmt = inst.chip()
         have = inst.runtimes()
-        ranges = bool(getattr(inst.net(), "ranges", False))
+        net = inst.net()
+        ranges = bool(getattr(net, "ranges", False))
+        parts = _ci.reads_parts(net)
         carts = self.carts
         board = inst.board()
         free = self._board_free
@@ -1347,6 +1350,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             entry = rec.get(c["folder"])
             p = _ci.plan(c, chip, fmt, ranges, free, entry)
             if board is not None:           # where it stands is the board's store's
+                p["over"] = c.get("over") is True
                 return {"cart": c, "plan": p, "state": c.get("state") or "get",
                         "had": c.get("had"), "runs": _ci.runs_on(c, have), "fit": None}
             folder = "%s/%s" % (root, c["folder"])
@@ -1358,8 +1362,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                     man = json.loads(moy_store.read(folder + "/manifest.json"))
                 except (OSError, ValueError):
                     man = None
-            return {"cart": c, "plan": p,
-                    "state": _ci.cart_state(c, p, entry, present, man),
+            state = _ci.cart_state(c, p, entry, present, man)
+            if state in ("update", "installed"):        # (installed: got again to sign it in)
+                _ci.make_room(root, c, p, free, entry, parts)
+            return {"cart": c, "plan": p, "state": state,
                     "had": entry.get("version") if entry is not None else None,
                     "runs": _ci.runs_on(c, have), "fit": None}
         try:
@@ -1399,6 +1405,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.rows = rows
         self._row_of = {r["cart"]["folder"]: i for i, r in enumerate(rows)}
         self.free = free
+        self._others = {}
         if self.cur is not None:
             folder = self.cur["cart"]["folder"]
             ident = self.cur["cart"]["id"]
@@ -1488,6 +1495,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
     def _start(self):
         if self.blocker(self.cur) is not None:
             return
+        self.job = None
         self.accepted = []
         self.supplied = {}
         self.pick_why = None
@@ -1676,14 +1684,14 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._go("getting")
         self.armed = True
 
-    def _ask(self, stage):
-        """The install check and prompt for the checked build at `stage`
-        (`cart_index.Install`'s `ask`): the prompt's lines, or None to go
-        on. A permission the cart requires that this console lacks refuses
+    def _ask(self, stage, ahead=False):
+        """The install check and prompt for the checked build at `stage`, or
+        for its manifest `ahead` of the rest (`cart_index.Install`'s `ask`):
+        the prompt's lines, or None to go on. A permission the cart requires that this console lacks refuses
         the install."""
         c = self.cur["cart"]
         aid, perms, lines, src = _pkg.install_check(self._inst, stage, c["folder"],
-                                                    self._carts_role.all(), c)
+                                                    self._carts_role.all(), c, ahead)
         self._consented = (aid, perms, src)
         return lines
 
@@ -1708,6 +1716,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return
         self._release()
         self._unpick()
+        if not job.path:
+            self._left()
         if job.path and self._inst.board() is not None:
             consented, self._consented = self._consented, None   # the console landed it
             self.cur["cart"]["state"] = "installed"
@@ -1723,6 +1733,21 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         else:
             self._go("cart")
             self._focus_go()
+
+    def _left(self):
+        """What a job that put nothing on the shelf left there, in words; the
+        rows made again where the old copy went first (`Install`'s `over`)."""
+        job = self.job
+        if job is not None and self._inst.board() is not None:
+            off = (job.error or "").endswith(_ci.OLD_OFF)       # the console's own words
+            if off:
+                self.cur["cart"]["state"], self.cur["cart"]["over"] = "get", False
+        else:
+            off = job is not None and _pkg.old_off(self._inst, job)
+        if not off:
+            return "Nothing changed."
+        self._build_rows()
+        return _ci.OLD_OFF
 
     def _got(self):
         if self._inst.board() is not None:
@@ -1760,7 +1785,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._drop_fetch()
         self._unpick()
         self._release()
-        self._say("Stopped" if checking else "Stopped. Nothing changed.")
+        self._say("Stopped" if checking else "Stopped. " + self._left())
         self._go("cart" if self.cur is not None and not checking else "list")
         if self.phase == "cart":
             self._focus_go()
@@ -1819,7 +1844,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         job.cancel()
         self._drop()
         self._unpick()
-        self._say("Not installed. Nothing changed.")
+        self._say("Not installed. " + self._left())
         self._go("cart")
         self._focus_go()
 
@@ -2035,12 +2060,34 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return False
         return _ci.need_bytes(row["plan"], self.free[1]) > self.free[0] + more
 
-    def _room_hint(self, row, why, verb, else_=""):
-        """What makes the room, where `why`, the row's blocker, is the lack of it."""
-        if not self._no_room(row) or why != _ci.room_why(
-                _ci.need_bytes(row["plan"], self.free[1]), self.free[0]):
-            return ""
-        return else_ if self._no_room(row, sum(self.free[2:])) else " Restart the console, then %s." % verb
+    def _room_words(self, row, why, verb):
+        """`why`, the row's blocker, and where it is the lack of room what
+        makes some: a restart, or for an update another cart's Remove, named
+        only where it is enough. One this store never holds says that."""
+        need = _ci.need_bytes(row["plan"], self.free[1]) if self.free is not None else 0
+        if not self._no_room(row) or why != _ci.room_why(need, self.free[0]):
+            return why
+        if len(self.free) > 3 and need > self.free[3]:
+            return _ci.TOO_BIG_HERE
+        if not self._no_room(row, sum(self.free[2:3])):
+            return why + " Restart the console, then %s." % verb
+        if row["state"] == "update" and not self._no_room(row, self._other_carts(row)):
+            return why + " Remove another cart first."
+        return why
+
+    def _other_carts(self, row):
+        """The room that removing every cart but `row`'s and the core ones
+        makes, counted once a reading of the shelf."""
+        folder = row["cart"]["folder"]
+        if folder not in self._others:
+            inst, n = self._inst, 0
+            for c in self._carts_role.all():
+                path = c.get("path") or ""
+                name = path.replace("\\", "/").rsplit("/", 1)[-1]
+                if name.endswith(".moy") and name != folder and not _store.is_core(name):
+                    n += inst.op(lambda p=path: _ci.held_bytes(p, self.free[1]))
+            self._others[folder] = n
+        return self._others[folder]
 
     def _caption(self):
         n = len(self.rows)
@@ -2083,15 +2130,13 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if st == "update":
             why = self.blocker(row)
             if why:
-                # The old copy stays until the new one stands (cart_index.py's
-                # Install), so the room is another cart's to give: this
-                # one taken off first would take its saves along.
-                return (why + self._room_hint(row, why, "update", " Remove another cart first."),
-                        "warn", "")
-            if row.get("had"):
-                return ("Update ready: %s%s%s" % (row["had"], arrow, c["version"]),
-                        "getcarts", "value")
-            return ("Update ready", "getcarts", "value")
+                return (self._room_words(row, why, "update"), "warn", "")
+            ready = "Update ready"
+            if row.get("had") and not self.desk:
+                ready += ": %s%s%s" % (row["had"], arrow, c["version"])
+            if row["plan"]["over"]:
+                ready += ". " + _ci.OFF_FIRST
+            return (ready, "getcarts", "value")
         if self._again(row):
             why = self.blocker(row)
             return (why, "warn", "") if why else ("Get it again to sign it in. What it saved stays.", "getcarts", "value")
@@ -2103,7 +2148,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("This cart was withdrawn and won't run. You can remove it.", "warn", "")
         why = self.blocker(row) if st == "get" else None
         if why:
-            return (why + self._room_hint(row, why, "get it"), "", "")
+            return (self._room_words(row, why, "get it"), "", "")
         return None
 
     def _info(self, row, desk):
@@ -2217,7 +2262,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if ph == "nomemory":
             return ("moy", "Can't download now", [_ci.NET_MEMORY])
         if ph == "failed":
-            lines = [self.why, "Nothing changed."]
+            lines = [self.why]
+            if not self.why.endswith(_ci.OLD_OFF):
+                off = self.job is not None and getattr(self.job, "took", False)
+                lines.append(_ci.OLD_OFF if off else "Nothing changed.")
             if self.why_detail:
                 lines.append("Details: " + self.why_detail)
             return ("moy", "Can't get this cart", lines)

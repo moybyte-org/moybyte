@@ -565,8 +565,10 @@ class BoardCheck:
                     man = json.loads(_read(folder + "/manifest.json"))
                 except (OSError, ValueError):
                     man = None
-            out.append(_ci.listing(c, _ci.cart_state(c, p, entry, present, man),
-                                         entry.get("version") if entry else None))
+            state = _ci.cart_state(c, p, entry, present, man)
+            if state == "update":           # (that the console reads parts is its to say)
+                _ci.make_room(self.board.root, c, p, sh.get("free"), entry, True)
+            out.append(_ci.listing(c, state, entry.get("version") if entry else None, p["over"]))
         return out
 
     def _listed(self):
