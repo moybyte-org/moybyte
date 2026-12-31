@@ -1024,7 +1024,7 @@ void moy_wifi_mdns_find(const char *service, char *at, size_t n) {
 }
 
 int moy_net_dialing(void) {
-    return s_st.on && s_join.want && !s_st.connected;
+    return s_st.on && (s_join.want || s_dial_owed) && !s_st.connected;
 }
 
 int moy_net_link(uint32_t *ip) {

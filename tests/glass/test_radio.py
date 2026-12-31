@@ -349,18 +349,22 @@ def test_a_requests_radio_rests_and_goes_by_itself(board):
 
 
 @needs("console", "http")
-def test_a_lua_service_that_wants_the_network_first_joins_it(board):
-    """With the station down, a Lua service opens a socket: on an S3 its stack
-    is in PSRAM, which may not read the kept network from flash, so the
-    console's frame dials for it (moy_wifi_frame). The address is one of
-    those kept for documents: nobody answers."""
+@pytest.mark.parametrize("asks", ["socket.open(\"ws://192.0.2.1/x\", \"\", 1024)",
+                                  "http.request(\"http://192.0.2.1/x\", \"GET\", \"\", \"\", 1024)"],
+                         ids=["socket", "http"])
+def test_a_lua_service_that_wants_the_network_first_joins_it(board, asks):
+    """With the station down, a Lua service opens a socket or asks for a page:
+    on an S3 its stack is in PSRAM, which may not read the kept network from
+    flash, so the console's frame dials for it (moy_wifi_frame), and the page
+    waits for that as the socket does. The address is one of those kept for
+    documents: nobody answers."""
     if rest_holders(board):
         pytest.skip("this console serves SSH: its radio stays")
     radio_memory_back(board)
     board.pyexec("import scheduler as S\n"
                  "ws._ln = S.start_cart(ws, {'id': 't.lua_net', 'title': 'lua net', 'type': 'service', "
                  "'runtime': 'lua', 'permissions': ['http'], 'src': 'function moy_start() "
-                 "moybyte.socket.open(\"ws://192.0.2.1/x\", \"\", 1024) moybyte.every(1000, function() end) end\\n'})",
+                 "asked = moybyte.%s moybyte.every(1000, function() end) end\\n'})" % asks,
                  strict=True)
     try:
         t0 = time.monotonic()
