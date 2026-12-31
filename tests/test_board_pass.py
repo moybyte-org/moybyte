@@ -434,13 +434,14 @@ def test_the_pair_stage_runs_each_zero_against_the_tdeck_after_every_suite(bench
     steps.suite_s = 0.1
     assert run_pass(bench, steps, "tdeck", "xiao_zero", "c3_zero") == 0
     pairs = [(c, e) for c, e in steps.cmds if "pytest" in c and board_pass.PAIR in c]
-    assert len(pairs) == 2
-    for _c, e in pairs:
+    assert len(pairs) == 3
+    for _c, e in pairs[:2]:
         assert e["MOYBYTE_GLASS_PEER"] == "tdeck"
         assert e["MOYBYTE_GLASS_PEER_PORT"] == "/dev/fake-tdeck"
     last_suite = max(steps.suite_at[n][1] for n in ("tdeck",) + tuple(ZEROS))
     (a0, a1), (b0, b1) = sorted(steps.suite_at[n + "+tdeck"] for n in ZEROS)
     assert last_suite <= a0 and a1 <= b0
+    assert b1 <= steps.suite_at["xiao_zero+c3_zero"][0]    # the two Zeros' own pair, last
     out = capsys.readouterr().out
     assert "xiao_zero+tdeck" in out and "c3_zero+tdeck" in out
 
@@ -454,7 +455,7 @@ def test_the_mirror_is_the_pass_s_from_before_every_suite_to_after_the_pair_stag
     assert run_pass(bench, steps, "tdeck", "xiao_zero", "c3_zero") == 0
     (t0, t1), = MIRROR
     spans = list(steps.suite_at.values())
-    assert len(spans) == 7 and t0 <= min(a for a, _b in spans)   # the T-Deck's chaos two
+    assert len(spans) == 8 and t0 <= min(a for a, _b in spans)   # the T-Deck's chaos two
     assert max(b for _a, b in spans) <= t1
 
 
@@ -474,13 +475,23 @@ def test_the_mirror_s_port_is_the_one_the_images_name(monkeypatch):
     assert board_pass.mirror_port() is None
 
 
-def test_zeros_without_a_console_take_no_pair_stage(bench, monkeypatch):
+def test_a_zero_alone_takes_no_pair_stage(bench, monkeypatch):
     monkeypatch.setenv("MOYBYTE_GLASS_PEER", "tdeck")
     steps = FakeSteps()
-    assert run_pass(bench, steps, "xiao_zero", "c3_zero") == 0
+    assert run_pass(bench, steps, "c3_zero") == 0
     for c, e in steps.cmds:
         if "pytest" in c:
             assert board_pass.PAIR not in c and "MOYBYTE_GLASS_PEER" not in e
+
+
+def test_two_zeros_pair_with_each_other_with_no_console_in_the_pass(bench, capsys):
+    steps = FakeSteps()
+    assert run_pass(bench, steps, "xiao_zero", "c3_zero") == 0
+    (pair,) = [e for c, e in steps.cmds if "pytest" in c and board_pass.PAIR in c]
+    assert (pair["MOYBYTE_GLASS_BOARD"], pair["MOYBYTE_GLASS_PEER"]) == ("xiao_zero", "c3_zero")
+    assert pair["MOYBYTE_GLASS_PEER_PORT"] == "/dev/fake-c3_zero"
+    assert not [c for c, _e in steps.cmds if "desk" in c]      # neither has a desk to go to
+    assert "xiao_zero+c3_zero" in capsys.readouterr().out
 
 
 def test_without_the_tdeck_the_zeros_pair_with_the_next_console_present(bench, capsys):

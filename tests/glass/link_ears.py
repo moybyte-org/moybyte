@@ -2,16 +2,15 @@
 third ear, all three sending numbered frames at once and noting whose
 arrived, while the console steps through transmit powers. The third ear tells
 a sender that is bad or an air that is full (it misses the same frames) from
-one receiver that is deaf (it hears them all): on 2026-12-30 a CoreS3 at
-20 dBm reached the XIAO beside it with 2 to 5 % of its frames and a C3 with
-98, and from 14 dBm down the XIAO heard 92 to 98 %
-(docs/netplay_v1.md §4). Between two consoles tools/link_bench.py does it.
+one receiver that is deaf (it hears them all): the XIAO misses a CoreS3
+beside it in a band of a few dB of its power, which goes by where the two
+stand (docs/netplay_v1.md §4). Between two consoles tools/link_bench.py does it.
 
 No suite collects it by its name. Named, it runs, on boards nobody else holds:
 
     MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=$(tools/board.py xiao_zero port) \\
     MOYBYTE_GLASS_PEER=cores3 MOYBYTE_GLASS_PEER_PORT=$(tools/board.py cores3 port) \\
-    EAR=$(tools/board.py c3_zero port) DBM=20,2,14,5,20 \\
+    EAR=$(tools/board.py c3_zero port) DBM=20,17,15,14,13,11,8,20 \\
     .venv/bin/python -m pytest tests/glass/link_ears.py -q -s -p no:cacheprovider
 
 A line a pair and round: the share heard, then the frames in the order they

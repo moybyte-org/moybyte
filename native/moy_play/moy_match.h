@@ -101,8 +101,8 @@
 // its chunk the beam's DATA. A bound receiver's poll drains up to
 // BEAM_DRAIN frames, a window's worth, where any other poll drains
 // DRAIN_MAX.
-//   THE POWER IS FOUND. A console beside another's antenna deafens it at full
-// power: it hears one frame in thirty, so its answers never come. One a
+//   THE POWER IS FOUND. A console close to another may not be heard at one
+// power: one frame in thirty arrives, so its answers never come. One a
 // garden away does not hear the low power that beam needs. A beam starts
 // where it is safe and changes when nothing gets through: a free station
 // starts low (the io's `quiet`), one that has joined a network at full, for
@@ -110,7 +110,7 @@
 // says gets no answer. The offer and the receive state, unanswered by
 // nature, change by the clock. A bound sender knows from the acks how many
 // of the chunks it sent arrived: when they show less than a quarter over
-// BEAM_POWER_ACKS_MS it changes (a deafened console still hears one in ten,
+// BEAM_POWER_ACKS_MS it changes (such a receiver still hears one in ten,
 // a poor link two in three). When no ack reaches it at all the receiver's
 // power is wrong, not its own: it keeps its own and holds its chunks. The
 // receiver cannot tell that its acks are unheard, so it goes by that

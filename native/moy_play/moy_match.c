@@ -3132,7 +3132,7 @@ static bool beam_unacked(const moy_beam_t *b, uint32_t now) {
 
 // An ack heard: of what the sender said since power_at the receiver holds a
 // quarter or more, or the other power is due. A poor link loses a third, a
-// deafened console nine tenths.
+// deaf one nine tenths.
 static void beam_acked(moy_match_t *m, moy_beam_t *b, uint32_t held, uint32_t now) {
     uint32_t out = b->s.sent - b->out0, in = held - b->in0;
     if (beam_unacked(b, now) || (b->summing ? held != b->in0 : out == 0)) {

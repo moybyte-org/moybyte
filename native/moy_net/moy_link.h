@@ -126,7 +126,7 @@ int moy_link_rate(int rate);
 int moy_link_txpower(int set);
 // The station's power low while `on` (MOY_LINK_QUIET, or its ceiling where
 // that is less), and the ceiling it had again when not, or at the link's
-// stop: two consoles beside each other deafen one another at full power
+// stop: two consoles close together may not hear one another at one power
 // (docs/netplay_v1.md §4). The service asks the radio once the frames
 // waiting have left, never the caller: a P4's asks its C6, a round trip.
 void moy_link_quiet(bool on);
