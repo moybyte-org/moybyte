@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Map (grep -n a name to jump there):
 #   serial_cfg       a board's [serial] declaration
+#   holds            the digest of what a push wrote, as the board takes it
+#   KeptFolder       somebody may have worked on the folder a suite would push over
 #   StoreFull        the board's store has no room for the cart
 #   check_room       refuse a cart the store cannot hold
 #   Link             what a session knows about the board's recv
@@ -120,6 +122,7 @@ says the same thing in one line. Every other failure is one line as well.
 import argparse
 import glob
 import hashlib
+import inspect
 import json
 import os
 import shutil
@@ -237,7 +240,7 @@ def serial_cfg(board):
 # not there), and `_put` moves a verified `.new` over its file and drops the
 # stamp beside it (see push_file_raw).
 HELPERS = """
-import hashlib, os
+import hashlib, json, os
 def _gated(fn):
     g = getattr(ws, 'with_sd', None)
     return fn() if g is None else g(fn)
@@ -271,15 +274,36 @@ def _mkdirs(ps):
             except Exception: pass
         return 1
     return _gated(go)
-def _make(p, mark):
+def _said(p, marks):
+    for m in marks:
+        try:
+            with open(p + '/' + m) as h: t = h.read()
+        except Exception: continue
+        try: d = json.loads(t)
+        except Exception: d = None
+        return d if isinstance(d, dict) else {}
+    return None
+def _mark(p, mark, said):
     def go():
-        d, f = p.rsplit('/', 1)
-        if f in os.listdir(d): return 0
-        os.mkdir(p)
         with open(p + '/' + mark, 'w') as h:
-            h.write('1')
+            h.write(json.dumps(said))
         return 1
     return _gated(go)
+def _make(p, mark, said):
+    def go():
+        d, f = p.rsplit('/', 1)
+        if f in os.listdir(d):
+            had = _said(p, (mark,))
+            return 0 if said['by'] is None or had is None or had.get('by') == said['by'] else -1
+        os.mkdir(p)
+        return 1
+    made = _gated(go)
+    return _mark(p, mark, said) if made > 0 else made
+def _seal(p, mark, by, holds):
+    had = _gated(lambda: _said(p, (mark,)))
+    if had is None or had.get('by') != by: return 0
+    had['holds'] = holds
+    return _mark(p, mark, had)
 def _room(p):
     def go():
         try:
@@ -332,12 +356,65 @@ def install(b, src):
 # the card is back. A folder in the install record is somebody's install, its
 # mark or not.
 #
-# The mark also says whose the folder is: an on-glass suite's (MARK), which the
-# suite after it takes off when the first was killed, or a script's of
-# somebody's own at the same board (HAND), which no suite takes off.
+# The mark is a JSON object: `folder`, the name of the folder it was written
+# into, `by`, the session that wrote it, and `holds`, the digest of what that
+# session pushed (`holds`). The console's own copy of a cart carries the mark
+# along, so one that names another folder, or none, proves nothing of the
+# folder it lies in, and that folder stays. A suite takes back all that it
+# pushed itself. Of an earlier session's, one that never closed, it takes a
+# folder only as that session left it: a person may have opened the cart in
+# the Editor since, so one with a journal, or with other files than were
+# pushed, stays, and is named (`_why`); and no push of a suite goes over it
+# (`make_folder`). A name the console itself gives (`local.*`) goes only in
+# the session that made it.
+#
+# Which file is the mark says whose the folder is: an on-glass suite's (MARK),
+# or a script's of somebody's own at the same board (HAND), which no suite
+# takes off.
 MARK = ".on_glass"
 HAND = ".pushed"
-SUITE = "MOYBYTE_SUITE"         # set while a suite runs (tests/on_glass.py's `session`)
+SUITE = "MOYBYTE_SUITE"         # the running suite's own id (tests/on_glass.py's `session`)
+
+def _counts(n):
+    """Whether a person's work can be in the file `n`, its path inside a cart
+    folder: all but what the console writes there by itself (saves,
+    thumbnails, backups, compiled copies), a push's modules, and the journal,
+    which `_why` asks for. The board runs this source, and `_digest`'s."""
+    if '/.' in '/' + n or n.split('/')[0] in ('journal', 'journal.jsonl', 'cursor.json', 'thumbs', 'pmem.bin'):
+        return False
+    return n.rsplit('.', 1)[-1] not in ('mpy', 'luac', 'aot', 'bak', 'tmp', 'new')
+
+
+def _digest(rows):
+    return hashlib.sha256('\n'.join(sorted(rows)).encode()).digest().hex()[:12]
+
+
+def holds(files):
+    """The digest of the cart files `files` ({path in the cart: file here}),
+    as the board takes it of a folder (`_holds`)."""
+    return _digest(["%s %s" % (n, _sha12(path)) for n, path in files.items() if _counts(n)])
+
+
+def _sha12(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()[:12]
+
+
+def said(folder):
+    """What this process writes into the mark of `folder`."""
+    return {"folder": folder, "by": os.environ.get(SUITE)}
+
+
+KEPT = ("%s is an earlier session's, and somebody may have worked on it: nothing is pushed over "
+        "it (tools/board.py BOARD remove takes it off)")
+
+
+class KeptFolder(RuntimeError):
+    """The store has the folder from an earlier session and somebody may have
+    worked on it."""
 
 
 def _own_mark():
@@ -353,11 +430,25 @@ def _may_take():
 def make_folder(b, dest):
     """The folder `dest` (a path on the board) made and marked where its
     parent has none of its name: True where this made it. Raises where the
-    board cannot list the parent."""
+    board cannot list the parent, and KeptFolder where a suite would write
+    over what an earlier one left and the store's sweep did not take."""
     if not install(b, HELPERS):
         raise RuntimeError("could not install the upload helpers")
-    return bool(b.pyval("ws._g['_make'](%r, %r)" % (dest.rstrip("/"), _own_mark()), timeout=30,
-                        strict=True))
+    dest = dest.rstrip("/")
+    made = b.pyval("ws._g['_make'](%r, %r, %r)" % (dest, _own_mark(), said(dest.rsplit("/", 1)[-1])),
+                   timeout=30, strict=True)
+    if made < 0:
+        raise KeptFolder(KEPT % dest)
+    return bool(made)
+
+
+def seal(b, dest, files):
+    """`files` ({path in the cart: file here}), just pushed into `dest`, noted
+    in the folder's mark where this suite wrote it."""
+    by = os.environ.get(SUITE)
+    if by:
+        b.pyval("ws._g['_seal'](%r, %r, %r, %r)" % (dest.rstrip("/"), MARK, by, holds(files)),
+                timeout=30)
 
 
 # WHICH STORE: the carts folder's path, and on a card its size and the folder's
@@ -380,43 +471,65 @@ def store_id(b):
 # then the shelf re-read there. A folder that is no cart (the modules a suite
 # loads by path) goes the same way, and a built-in's removal record is not
 # left behind: a tool's cleanup is no kid's removal, so the seed brings the
-# cart back at the next boot. `_folders(mark)` is the carts folder's
-# names, each with whether it holds the file `mark` (or one of a tuple of
-# them); `_mark(p)` writes one.
-# `_remove(folders, mark)` takes only those that hold `mark` and that the
-# install record lacks, judged there and then; every one with no `mark`.
-STORE = """
-def _folders(mark=None):
-    r = str(ws.carts_root).rstrip('/')
-    ms = (mark,) if isinstance(mark, str) else mark or ()
+# cart back at the next boot.
+# `_why(f, marks, by)` judges the folder `f` for the session `by` (None: a
+# script, which names what it takes): None where it holds none of `marks`, ''
+# where it may go, else why it stays. `_folders(marks, by)` is the carts
+# folder's names, each with that. `_remove(folders, marks, by)` takes those
+# that may go, judged there and then, or every one with no `marks`, and
+# answers the ones it took and why each other one stayed.
+STORE = inspect.getsource(_counts) + inspect.getsource(_digest) + """
+def _holds(p):
+    files, dirs = [], ['']
     def go():
-        return sorted([f, any([_size(r + '/' + f + '/' + m) > 0 for m in ms])]
-                      for f in os.listdir(r))
-    return _gated(go)
-def _mark(p):
-    def go():
-        with open(p, 'w') as f:
-            f.write('1')
-        return 1
-    return _gated(go)
-def _remove(folders, mark=None):
+        while dirs:
+            d = dirs.pop()
+            for f in os.listdir(p + '/' + d if d else p):
+                n = d + '/' + f if d else f
+                if _counts(n):
+                    (dirs if os.stat(p + '/' + n)[0] & 0x4000 else files).append(n)
+    _gated(go)
+    return _digest([n + ' ' + str(_sha(p + '/' + n)) for n in files])
+def _why(f, marks, by):
+    r = str(ws.carts_root)
+    p = r.rstrip('/') + '/' + f
+    had = _gated(lambda: _said(p, marks))
+    if had is None: return None
+    if had.get('folder') != f:
+        return 'its mark names ' + (had.get('folder') or 'no folder')
+    try: import cart_index
+    except ImportError: from runtime import cart_index
+    if f in _gated(lambda: cart_index.load_record(r)): return 'an install'
+    if by is not None and had.get('by') == by: return ''
+    if f.startswith('local.'): return 'a name the console gives'
+    if by is None: return ''
+    if 'journal' in _ls(p): return 'edited since the push'
+    if had.get('holds') is None: return 'nothing says what was pushed'
+    return '' if had['holds'] == _holds(p) else 'not as it was pushed'
+def _folders(marks=None, by=None):
+    names = _gated(lambda: sorted(os.listdir(str(ws.carts_root).rstrip('/'))))
+    return [[f, _why(f, marks, by) if marks else None] for f in names]
+def _remove(folders, marks=None, by=None):
     try:
         import pkg, shell_servers, moy_carts, cart_index
     except ImportError:
         from runtime import pkg, shell_servers, moy_carts, cart_index
     inst = shell_servers.ShellInstall(ws)
     r = str(ws.carts_root).rstrip('/')
-    if mark:
-        kept = _gated(lambda: list(cart_index.load_record(str(ws.carts_root))))
-        folders = [f for f, m in _folders(mark) if m and f in folders and f not in kept]
-        if not folders: return 0
+    there = _gated(lambda: os.listdir(r))
+    folders, stay = [f for f in folders if f in there], []
+    if marks:
+        why = [(f, _why(f, marks, by)) for f in folders]
+        folders = [f for f, w in why if w == '']
+        stay = [[f, w or 'no push of a tool made it'] for f, w in why if w != '']
+    if not folders: return [], stay
     rec = getattr(moy_carts, 'load_removed', None)
     had = _gated(lambda: rec(r)) if rec else []
     for _ in pkg.through(pkg.removed(inst, *folders)):
         pass
     if rec:
         _gated(lambda: moy_carts.unremove(r, [f for f in folders if f not in had]))
-    return 1
+    return folders, stay
 """
 
 # One call removes a batch and pays the console's settings write once (the
@@ -428,37 +541,47 @@ REMOVE_BATCH = 32
 REMOVE_S = 180.0        # one batch's reply, a large cart's files included
 
 
-def store_folders(b, mark=None):
-    """`[[folder, marked], ...]` of the board's carts folder, `marked` whether
-    the folder holds the file `mark`; None when the board did not answer."""
+def store_folders(b, marks=None):
+    """`[[folder, why], ...]` of the board's carts folder; None when the board
+    did not answer. With `marks`, `why` is this process's judgement of each
+    (`_why`): None for a folder that holds none of them, '' for one it may
+    take off, else why that one stays."""
     if not install(b, HELPERS + STORE):
         return None
-    got = b.pyval("ws._g['_folders'](%r)" % (mark,), timeout=60)
+    got = b.pyval("ws._g['_folders'](%r, %r)" % (marks, os.environ.get(SUITE)),
+                  timeout=REMOVE_S if marks else 60)
     return got if isinstance(got, list) else None
 
 
+# The folders this process took off, for the log of a run that says so at its end.
+TAKEN = []
+
+
 def remove_folders(b, folders, named=False, batch=REMOVE_BATCH):
-    """Take each of `folders` (names in the carts folder) that a push made
-    (WHAT A TOOL MAY TAKE OFF A STORE) off the store as the console removes a
-    cart (`STORE`'s `_remove`); one without the mark stays, and is told.
-    `named`: a person named them, so they go marked or not. Returns the ones
-    that should have gone and are still there, or None when the board did not
-    list its store afterwards."""
+    """Take each of `folders` (names in the carts folder) that this process
+    may (WHAT A TOOL MAY TAKE OFF A STORE) off the store as the console
+    removes a cart (`STORE`'s `_remove`); any other stays, and is told.
+    `named`: a person named them, so they go whatever their marks say. Returns
+    the ones that should have gone and are still there, or None when the board
+    did not list its store afterwards."""
     folders = list(folders)
     if not folders:
         return []
     if not install(b, HELPERS + STORE):
         return None
+    stay = {}
     for i in range(0, len(folders), batch):
-        b.pyval("ws._g['_remove'](%r, %r)" % (folders[i:i + batch], None if named else _may_take()),
-                timeout=REMOVE_S)
-    now = store_folders(b, _may_take())
+        got = b.pyval("ws._g['_remove'](%r, %r, %r)" % (
+            folders[i:i + batch], None if named else _may_take(), os.environ.get(SUITE)), timeout=REMOVE_S)
+        if isinstance(got, tuple):
+            TAKEN.extend(got[0])
+            stay.update(got[1])
+    if stay:
+        print("left on the store: " + ", ".join("%s (%s)" % fw for fw in sorted(stay.items())))
+    now = store_folders(b)
     if now is None:
         return None
     there = dict(now)
-    stay = [] if named else [f for f in folders if there.get(f) is False]
-    if stay:
-        print("left on the store, no push of a tool's made them: " + ", ".join(stay))
     return [f for f in folders if f in there and f not in stay]
 
 
@@ -1130,6 +1253,7 @@ def push_folder(b, board_dir, local, folder):
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             push_files(b, files, names, dest, link)
+        seal(b, dest, files)
     except StoreFull:
         if made:
             remove_folders(b, [folder])
@@ -1271,6 +1395,10 @@ def _push(a, cart, names, local, work):
         # A store without the room says so in one line, before or during the
         # push, and so does any other failure: this is a command a person
         # reads, not a traceback.
+        by = os.environ.get(SUITE)
+        had = by and b.pyval("ws._g['_gated'](lambda: ws._g['_said'](%r, (%r,)))" % (dest, MARK))
+        if had is not None and by and had.get("by") != by:
+            sys.exit("NOT PUSHED: " + KEPT % dest)
         try:
             check_room(b, local, names, dest)
             wrote = push_files(b, local, names, dest, link, force=a.force,

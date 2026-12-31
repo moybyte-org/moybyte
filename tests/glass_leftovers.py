@@ -9,7 +9,8 @@ folder name and never where the store's install record has it:
 REAL are fixtures under the name a person's own install or push has, so
 neither proves one of them ours. A fixture's name nothing proves is told, and
 stays: its bytes prove nothing, for a cart left on a board to try is left as
-it was pushed."""
+it was pushed. One with a journal was edited, by a page or on the glass, and
+stays under any name."""
 
 from pathlib import Path
 
@@ -34,16 +35,18 @@ def fixtures():
     return out | {f + ".moy" for f, m in gen.read_manifests(str(src)) if gen.is_fixture(m)}
 
 
-def sort_out(found, recorded, since=None):
+def sort_out(found, recorded, since=None, edited=()):
     """(the folders to take off, the fixtures' names that stay) of `found`, a
     store's folder names. `recorded` are the install record's folders;
-    `since` what the last session found, None where it closed."""
+    `since` what the last session found, None where it closed; `edited` the
+    ones with a journal."""
     known = fixtures()
     off, stay = [], []
     for f in sorted(found):
         if f in recorded or (f not in known and f not in BENCH):
             continue
-        ours = f in BENCH or (since is not None and f not in since and f not in REAL)
+        ours = f not in edited and (
+            f in BENCH or (since is not None and f not in since and f not in REAL))
         (off if ours else stay).append(f)
     return off, stay
 
