@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import app_twin                                   # noqa: E402
 import spine_twin                                 # noqa: E402
-from unix_mp import require_unix_mp               # noqa: E402
+from unix_mp import require_unix_mp, runtime_tree               # noqa: E402
 
 SCRIPT = r'''
 class _Row:
@@ -501,7 +501,8 @@ def test_the_native_module_is_the_oracle(tmp_path):
         why="native/moy_app as the boards compile it, against the Python it "
             "replaced.")
     script = tmp_path / "app_parity.py"
-    script.write_text(SCRIPT + "ROOT = %r\n" % str(tmp_path / "sd" / "carts") + VM_MAIN)
+    # (a pref's JSON is the moybyte module's to write)
+    script.write_text("import sys\nsys.path.insert(0, %r)\n" % runtime_tree() + SCRIPT + "ROOT = %r\n" % str(tmp_path / "sd" / "carts") + VM_MAIN)
     proc = subprocess.run([exe, str(script)], capture_output=True, text=True,
                           timeout=60)
     lines = proc.stdout.splitlines()

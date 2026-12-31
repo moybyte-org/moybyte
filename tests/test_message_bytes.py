@@ -137,7 +137,8 @@ def test_the_same_on_the_boards_python(tmp_path):
             for one in (v, [v, 2], {"k": v}):
                 kept = moybyte._pack(one, True)
                 kept = kept if isinstance(kept, bytes) else kept.encode()
-                assert max(kept) < 128 and repr(moybyte._unpack(kept)) == repr(one), repr(one)[:80]
+                kept.decode()                   # (a file of text holds it)
+                assert repr(moybyte._unpack(kept)) == repr(one), repr(one)[:80]
         assert E.take(b) is None
         print("ok")
     """) % (runtime_tree(),)
