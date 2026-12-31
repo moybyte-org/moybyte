@@ -4343,6 +4343,7 @@ def _settled(tmp_path, kind="settings"):
     # made smaller and moved clear of the desk's edges
     _resize_by(drv, win.x + win.w - 1, win.y + win.h - 1, -200, -160)
     _resize_by(drv, win.x + win.w // 2, win.y + win.title_h // 2, 0, 60)
+    ws.wm._strip_press = None       # the next press on the strip is no double click's second
     for _ in range(4):
         drv.frame(1 / 30)
     _quiesce(ws)
