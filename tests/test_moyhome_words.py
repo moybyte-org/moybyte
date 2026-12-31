@@ -118,11 +118,15 @@ class Pages(App):
             time.sleep(0.004)
 
     def _frame(self):
-        """Every text of the page as it stands."""
+        """Every text of the page as it stands. A page at rest draws none of them; one the
+        pointer is drawn over draws them all."""
         self.frames(12)
         del self.drew[:]
+        pointer = self.ws.pointer
+        shown, pointer.visible = pointer.visible, True
         self.ws.mark_dirty()
         self.frames()
+        pointer.visible = shown
         return list(dict.fromkeys(self.drew))
 
     def page(self, name, over=None, xs=(1 / 12, 7 / 12), still=False):
