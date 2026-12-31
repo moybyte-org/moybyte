@@ -9,6 +9,7 @@ import pytest
 import ui_draw
 
 import ui_checks
+from pictures import apart
 from test_app_page_rest import _install, _painted
 
 PY = '''s = ui.state(n=0)
@@ -160,7 +161,7 @@ def test_a_front_page_has_the_whole_glass_and_a_swipe_brings_the_bar(opened, siz
     assert (x, y, w) == (0, 0, size[0]) and over[:w * h * 3] != before[:w * h * 3]
     assert over[w * h * 3:] == before[w * h * 3:]           # the page under it stands where it did
     _tap(ws, drv, size[0] - 3, size[1] - 3)
-    assert not ws.hidden_bar.up and bytes(drv.rgb888()) == before
+    assert not ws.hidden_bar.up and not apart(bytes(drv.rgb888()), before, ws.sys_canvas.w)
 
 
 PY_ROWS = '''s = ui.state(n=0)
@@ -200,7 +201,7 @@ def test_the_press_that_takes_the_bar_away_presses_nothing(opened, size, windowe
     page, first = lambda: ws.bar_layer.page_named("tool"), bytes(drv.rgb888())
     _swipe(ws, drv)
     _tap(ws, drv, x, y)
-    assert not ws.hidden_bar.up and page() == "Wall" and bytes(drv.rgb888()) == first
+    assert not ws.hidden_bar.up and page() == "Wall" and not apart(bytes(drv.rgb888()), first, ws.sys_canvas.w)
     _swipe(ws, drv)
     _drag(ws, drv, [(x, y - i * size[1] // 12) for i in range(6)])
     _painted(ws, drv, 120)
@@ -217,7 +218,7 @@ def test_the_bar_goes_by_itself(opened, size, windowed, monkeypatch):
     before = bytes(drv.rgb888())
     _swipe(ws, drv)
     _painted(ws, drv, 6)
-    assert not ws.hidden_bar.up and bytes(drv.rgb888()) == before
+    assert not ws.hidden_bar.up and not apart(bytes(drv.rgb888()), before, ws.sys_canvas.w)
 
 
 @pytest.mark.parametrize("size,windowed", SIZES)
@@ -292,7 +293,7 @@ def test_a_swipe_from_the_edge_moves_no_list(opened, size, windowed):
     first = bytes(drv.rgb888())
     _drag(ws, drv, [(size[0] // 2 + i * 20, 1) for i in range(6)])     # sideways: neither the bar nor the page
     _painted(ws, drv, 6)
-    assert not ws.hidden_bar.up and bytes(drv.rgb888()) == first
+    assert not ws.hidden_bar.up and not apart(bytes(drv.rgb888()), first, ws.sys_canvas.w)
     top = size[1] * 3 // 4                                  # a drag inside the page is the page's
     _drag(ws, drv, [(size[0] // 2, top - i * size[1] // 10) for i in range(6)])
     _painted(ws, drv, 120)                                  # (a fling comes to rest, its thumb goes)
@@ -302,7 +303,7 @@ def test_a_swipe_from_the_edge_moves_no_list(opened, size, windowed):
     assert ws.hidden_bar.up
     ws.hidden_bar.hide()
     _painted(ws, drv, 6)
-    assert bytes(drv.rgb888()) == moved
+    assert not apart(bytes(drv.rgb888()), moved, ws.sys_canvas.w)
 
 
 @pytest.mark.parametrize("size,windowed", SIZES)
@@ -439,7 +440,7 @@ def test_an_app_opened_from_it_has_the_whole_glass_too(opened):
     _tap(ws, drv, r[0] + r[2] // 2, r[1] + r[3] // 2)
     _painted(ws, drv, 10)
     assert ws.wm.top_kind() == "desktop" and not ws.hidden_bar.up and ws.run.whole
-    assert bytes(drv.rgb888())[800 * h * 3:] == first[800 * h * 3:]     # (the finger was on the first button's row)
+    assert not apart(bytes(drv.rgb888())[800 * h * 3:], first[800 * h * 3:], ws.sys_canvas.w)     # (the finger was on the first button's row)
 
 
 def test_the_bar_over_an_app_opened_from_it_goes_by_itself(opened, monkeypatch):
@@ -450,7 +451,7 @@ def test_the_bar_over_an_app_opened_from_it_goes_by_itself(opened, monkeypatch):
     before = bytes(drv.rgb888())
     _swipe(ws, drv)
     _painted(ws, drv, 6)
-    assert not ws.hidden_bar.up and bytes(drv.rgb888()) == before
+    assert not ws.hidden_bar.up and not apart(bytes(drv.rgb888()), before, ws.sys_canvas.w)
 
 
 def _way(ws, win):
@@ -477,11 +478,11 @@ def test_an_app_on_lent_glass_shows_the_way_back(opened, kind, size, at):
     spot = {img[(j * W + i) * 3:(j * W + i) * 3 + 3] for j in range(y, y + h) for i in range(x, x + w)}
     assert len(spot) > 1                                    # it is drawn there
     _painted(ws, drv, 30)
-    assert bytes(drv.rgb888())[:W * 40 * 3] == img[:W * 40 * 3]    # ...and never over itself
+    assert not apart(bytes(drv.rgb888())[:W * 40 * 3], img[:W * 40 * 3], ws.sys_canvas.w)    # ...and never over itself
     _tap(ws, drv, *at)
     _painted(ws, drv, 10)
     assert ws.wm.top_kind() == "desktop" and kind not in ws.wm.windows and ws.run.whole
-    assert bytes(drv.rgb888())[W * 60 * 3:] == first[W * 60 * 3:]
+    assert not apart(bytes(drv.rgb888())[W * 60 * 3:], first[W * 60 * 3:], ws.sys_canvas.w)
 
 
 @pytest.mark.parametrize("size", [(320, 240), (480, 320)])

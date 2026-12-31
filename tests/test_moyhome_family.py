@@ -24,6 +24,7 @@ import pytest
 from runtime import host_app, ticks
 from runtime.scheduler import SCHED
 from runtime.toolkit import ui_draw
+from pictures import apart
 from test_moyhome_pages import Hand
 from ws_helpers import hold_ticks, no_unlock_banner
 
@@ -438,7 +439,7 @@ def test_the_keyboard_leaves_the_desk_with_the_page_that_typed(family):
     assert f.ws.osk.shown
     f.say("ui._fire('ask_close')")
     f.frames(30)
-    assert not f.ws.osk.shown and f.glass() == before
+    assert not f.ws.osk.shown and not apart(f.glass(), before, f.ws.sys_canvas.w)
 
 
 # -- known faults: each is red until what is named ends it, and then says so -----------------------
@@ -449,7 +450,7 @@ def test_a_theme_that_changes_shows_at_once(family):
     f.frames(3)
     soon = f.glass()
     f.quiet()
-    assert soon == f.glass()
+    assert not apart(soon, f.glass(), f.ws.sys_canvas.w)
 
 
 def test_a_theme_that_changes_behind_another_window(family):

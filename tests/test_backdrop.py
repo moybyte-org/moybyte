@@ -24,6 +24,7 @@ import pytest
 import runtime  # noqa: F401  (registers the host's moy_ui)
 import moy_ui
 from runtime import gfx_binding as gfx
+from pictures import apart
 from ws_helpers import no_unlock_banner, open_calc, quiesce, use_theme
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -271,7 +272,7 @@ def test_an_accent_change_keeps_the_desks_bake(tmp_path):
     for _ in range(4):
         drv.frame(1 / 30)
     assert ws.wallpaper.rasters == 2
-    assert drv.rgb888() == kept
+    assert not apart(drv.rgb888(), kept, ws.sys_canvas.w)
     ws.look.set_theme_variant("dark")
     for _ in range(4):
         drv.frame(1 / 30)
@@ -314,7 +315,7 @@ def test_the_desk_comes_back_from_console_mode_out_of_its_cache(tmp_path):
     for _ in range(6):
         drv.frame(1 / 30)
     assert renders == [1]
-    assert drv.rgb888() == kept
+    assert not apart(drv.rgb888(), kept, ws.sys_canvas.w)
 
 
 def test_a_home_backdrop_rasters_once_under_the_carousel(tmp_path):

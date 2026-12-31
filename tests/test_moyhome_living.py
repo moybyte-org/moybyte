@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from pictures import apart
 from test_app_page_rest import _is_whole
 from test_moyhome_pages import Hand
 from test_picture_spot import _owes, _spot
@@ -215,7 +216,7 @@ def test_nothing_on_home_scrolls_in_its_first_window(tmp_path):
             for k in range(1, 6):
                 a.drv.touch_drag(x + 120, y + at - 8 * k)
                 a.frames()
-            assert bytes(a.drv.rgb888()) == was, at
+            assert not apart(bytes(a.drv.rgb888()), was, a.ws.sys_canvas.w), at
             a.drv.touch_up()
             a.frames(60)
     finally:

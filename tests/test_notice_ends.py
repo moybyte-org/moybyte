@@ -1,6 +1,7 @@
 """A notice (runtime/shell/console_notices.py) goes when its time is up, whatever else draws."""
 
 from runtime import host_app
+from pictures import apart
 from ws_helpers import build_desktop_ws, hold_ticks, no_unlock_banner
 
 
@@ -21,4 +22,4 @@ def test_a_notice_whose_time_is_up_leaves_a_page_at_rest(tmp_path, monkeypatch):
     frames(4)
     assert bytes(drv.rgb888()) != before
     frames(20)
-    assert ws.notice_up is None and bytes(drv.rgb888()) == before
+    assert ws.notice_up is None and not apart(bytes(drv.rgb888()), before, ws.sys_canvas.w)

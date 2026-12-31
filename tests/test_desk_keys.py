@@ -14,6 +14,7 @@ The T-Deck's matrix keyboard has its own path and no Ctrl, Alt or Super
 import pytest
 
 from runtime import moy_input as mi, ui_draw, web_input
+from pictures import apart
 from test_ble_keyboard import FakeStack, _ready
 from ws_helpers import build_desktop_ws, build_ws, hold_ticks, make_drv
 
@@ -248,7 +249,7 @@ def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(t
         shown = _glass(ws)
         ws.mark_dirty()
         kb.frame()
-        assert _glass(ws) == shown, "Ctrl+%s waited for the next key to show" % letter.upper()
+        assert not apart(_glass(ws), shown, ws.sys_canvas.w), "Ctrl+%s waited for the next key to show" % letter.upper()
 
 
 def test_notes_selects_all_on_ctrl_a_and_undoes_on_ctrl_z(tmp_path, path):

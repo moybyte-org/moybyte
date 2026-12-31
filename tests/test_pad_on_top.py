@@ -10,6 +10,7 @@ import pytest
 from runtime import host_app
 from runtime import moy_input as mi
 from runtime import touch_pad as T
+from pictures import apart
 from ws_helpers import build_desktop_ws, make_drv, open_cart
 
 DT = 1 / 30
@@ -85,7 +86,7 @@ def test_the_stick_is_full_size_over_the_game_and_leaves_no_trail(tmp_path, size
     for _ in range(4):
         drv.frame(DT)
         assert not _off(ws, rest, _glass(ws), game), "nothing left on the picture"
-    assert _glass(ws) == rest and tp.still()
+    assert not apart(_glass(ws), rest, ws.sys_canvas.w, 2) and tp.still()
 
 
 FINGER = """
@@ -152,13 +153,13 @@ def test_a_game_that_takes_touch_keeps_its_picture_and_has_the_whole_stick(tmp_p
     assert log[0][2] and log[0][3] and log[0][0] == int(30 / s), "the press is the game's"
     assert log[2][3] and log[-1][3] and log[-1][0] == int(40 / s), "and so is its slide back"
     assert not any(any(t) for t in turns), "no direction pressed"
-    assert _glass(ws) == rest
+    assert not apart(_glass(ws), rest, ws.sys_canvas.w, 2)
     # from the border over the picture
     path = [(ox - 6, y)] + [(ox - 6 + i * tp.ring, y) for i in range(1, 5)] + 2 * [(ox - 20, y)]
     log, turns = _slide(drv, ns, path)
     assert not any(t[2] or t[3] for t in log), "the game never sees the stick's thumb"
     assert turns[3] == (False, True, False, False) and turns[-1] == (True, False, False, False)
-    assert _glass(ws) == rest and tp.still(), "nothing left on the picture"
+    assert not apart(_glass(ws), rest, ws.sys_canvas.w, 2) and tp.still(), "nothing left on the picture"
 
 
 def test_the_thumb_on_the_stick_and_a_finger_on_the_picture(tmp_path):
@@ -559,7 +560,7 @@ def test_a_game_that_fills_the_glass_has_the_whole_pad_as_outlines(tmp_path):
     ws.input_used("ble")                # a key: the pad goes
     drv.frame(DT)
     drv.frame(DT)
-    assert not tp.shows() and _glass(ws) == _flushed(ws)
+    assert not tp.shows() and not apart(_glass(ws), _flushed(ws), ws.sys_canvas.w, 2)
     ws.input_used("touch")
     drv.frame(DT)
     drv.frame(DT)
@@ -600,7 +601,7 @@ def test_a_game_that_fills_the_glass_has_the_whole_pad_as_outlines(tmp_path):
     drv.touch_up()
     drv.frame(DT)
     drv.frame(DT)
-    assert ws.pause.open and _glass(ws) == _flushed(ws), "nothing over the card"
+    assert ws.pause.open and not apart(_glass(ws), _flushed(ws), ws.sys_canvas.w, 2), "nothing over the card"
 
 
 def _says(ws, field):
@@ -654,17 +655,17 @@ def test_what_a_finger_plays_has_pause_alone_over_it(tmp_path, hint, top):
     drv.touch_up()
     drv.frame(DT)
     drv.frame(DT)
-    assert ws.pause.open and _glass(ws) == _flushed(ws), "nothing over the card"
+    assert ws.pause.open and not apart(_glass(ws), _flushed(ws), ws.sys_canvas.w, 2), "nothing over the card"
     ws.pause.close()
     ws.input_used("ble")
     for _ in range(2):
         drv.frame(DT)
-    assert not tp.shows() and _glass(ws) == _flushed(ws), "a key puts it away"
+    assert not tp.shows() and not apart(_glass(ws), _flushed(ws), ws.sys_canvas.w, 2), "a key puts it away"
 
 
 def test_a_game_asked_for_no_pad_on_top_has_none(tmp_path):
     ws, _drv = _whole(tmp_path, top=False)
-    assert not ws.tpad.shows() and _glass(ws) == _flushed(ws)
+    assert not ws.tpad.shows() and not apart(_glass(ws), _flushed(ws), ws.sys_canvas.w, 2)
 
 
 def test_the_front_takes_pause_alone(tmp_path):
@@ -724,7 +725,7 @@ def test_a_game_with_its_own_way_out_has_no_pause_over_it(tmp_path):
     _says(ws, "own")
     for _ in range(3):
         drv.frame(DT)
-    assert not tp.shows() and _glass(ws) == _flushed(ws)
+    assert not tp.shows() and not apart(_glass(ws), _flushed(ws), ws.sys_canvas.w, 2)
     ws.cart["input"] = ["buttons"]
     for _ in range(3):
         drv.frame(DT)

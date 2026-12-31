@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+from pictures import apart
 import ws_helpers
 
 MAIN = {"lua": "main.lua", "python": "main.py"}
@@ -139,7 +140,7 @@ def _whole(ws, drv):
     ws.run.player.face.owe()
     ws.mark_dirty()
     drv.frame(0)
-    assert _glass(drv) == held
+    assert not apart(_glass(drv), held, ws.sys_canvas.w)
     return held
 
 
@@ -188,7 +189,7 @@ def test_the_page_goes_with_the_finger_and_lands_on_the_one_beside(app):
     for yy in range(y, y + h, 7):
         assert row(got, yy, x, x + off) == row(home, yy, x + w - off, x + w), yy
     _let(ws, drv)
-    assert _page(ws) == "Home" and _whole(ws, drv) == home
+    assert _page(ws) == "Home" and not apart(_whole(ws, drv), home, ws.sys_canvas.w)
 
 
 def _half(ws, drv, dx):
@@ -218,7 +219,7 @@ def test_a_page_nobody_saw_yet_is_under_the_finger(tmp_path):
         for k, yy in enumerate(range(y, y + h)):
             assert part[k] == home[3 * (yy * 1024 + x + w - (b - a)):3 * (yy * 1024 + x + w)], yy
         _let(ws, drv)
-        assert _page(ws) == "Home" and _whole(ws, drv) == home
+        assert _page(ws) == "Home" and not apart(_whole(ws, drv), home, ws.sys_canvas.w)
 
 
 def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
@@ -242,7 +243,7 @@ def test_the_shown_page_is_as_it_was_after_a_look_beside(tmp_path):
         ws.run.player.face.owe()
         ws.mark_dirty()
         _let(ws, drv)
-        assert gone in sl.kept and _whole(ws, drv) == before and _n(ws) == 0
+        assert gone in sl.kept and not apart(_whole(ws, drv), before, ws.sys_canvas.w) and _n(ws) == 0
 
 
 def test_a_picture_that_moves_while_the_page_beside_is_looked_at_stands_on(tmp_path):
@@ -398,7 +399,7 @@ def test_a_value_that_moves_on_the_page_beside_is_in_its_picture(tmp_path, monke
         assert len(looks) == n, "nothing there reads it"
         run.lua.exec('MOVE = "far" ui.post("move")', "t")
         _let(ws, drv)
-        assert len(looks) > n and _whole(ws, drv) == home
+        assert len(looks) > n and not apart(_whole(ws, drv), home, ws.sys_canvas.w)
         n = len(looks)
         _let(ws, drv)
         assert len(looks) == n, "once"
@@ -478,7 +479,7 @@ def test_a_short_slow_drag_springs_back_and_taps_nothing(app):
     _drag(ws, drv, w * 3 // 4, -w // 6, hold=10)
     assert ws.screens.slide.phase == 3 and _glass(drv) != home
     _let(ws, drv)
-    assert ws.screens.slide.phase == 0 and _page(ws) == "Home" and _whole(ws, drv) == home
+    assert ws.screens.slide.phase == 0 and _page(ws) == "Home" and not apart(_whole(ws, drv), home, ws.sys_canvas.w)
 
 
 def test_a_page_that_names_none_beside_it_changes_at_once(alone):
@@ -498,7 +499,7 @@ def test_a_side_with_no_page_stays(app):
     x, y, w, h = ws.wm.page_rect()
     home = _whole(ws, drv)
     _drag(ws, drv, w // 4, w // 2)
-    assert ws.screens.slide.phase == 0 and _glass(drv) == home
+    assert ws.screens.slide.phase == 0 and not apart(_glass(drv), home, ws.sys_canvas.w)
     _let(ws, drv)
     assert _page(ws) == "Home"
 
@@ -759,7 +760,7 @@ def test_a_page_landed_on_shows_what_it_is_built_from_now(tmp_path):
         now = _glass(drv)
         for _ in range(60):
             drv.frame(1 / 30)
-        assert _glass(drv) == now
+        assert not apart(_glass(drv), now, ws.sys_canvas.w)
         _key(drv, "c")
         assert (_value(ws, "r"), _value(ws, "said"), _page(ws)) == (was + 1, "two", "Right")
 
@@ -907,7 +908,7 @@ def test_a_press_that_becomes_a_slide_is_not_in_its_picture(app):
     drv.touch_drag(x + w // 2, py)
     drv.frame(1 / 30)
     _let(ws, drv)
-    assert _page(ws) == "Home" and _n(ws) == 0 and _whole(ws, drv) == home
+    assert _page(ws) == "Home" and _n(ws) == 0 and not apart(_whole(ws, drv), home, ws.sys_canvas.w)
 
 
 @pytest.mark.parametrize("how", ["key", "button"])
@@ -954,7 +955,7 @@ def test_an_app_that_fails_as_its_page_lands_shows_that_it_stopped(tmp_path):
         ws.wm.glass_void()
         ws.mark_dirty()
         drv.frame(1 / 30)
-        assert _glass(drv) == stopped
+        assert not apart(_glass(drv), stopped, ws.sys_canvas.w)
 
 
 # -- a page come to by a finger lands once ------------------------------------------------------

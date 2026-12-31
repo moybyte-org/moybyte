@@ -184,6 +184,21 @@ def pytest_addoption(parser):
                           "run (shell pixel goldens; run with -p no:xdist)")
 
 
+def _pictures_said():
+    """A failed `==` of two large buffers is said by tests/pictures.py. It
+    stands before pytest's own words, not beside them as a
+    pytest_assertrepr_compare hook does, for those are what takes minutes."""
+    import pictures
+    from _pytest.assertion import util
+    theirs = util.assertrepr_compare
+
+    def assertrepr_compare(op, left, right, **kw):
+        lines = pictures.said(left, right) if op == "==" else None
+        return ["the two are not one"] + lines if lines else theirs(op, left, right, **kw)
+
+    util.assertrepr_compare = assertrepr_compare
+
+
 def _audio_sessions():
     """The sessions holding a row of the kernel's table now."""
     au = sys.modules.get("runtime.audio_session")
@@ -546,6 +561,7 @@ collect_ignore = [] if os.environ.get("MOYBYTE_GLASS_BOARD") else ["glass"]
 
 
 def pytest_configure(config):
+    _pictures_said()
     config.addinivalue_line(
         "markers", "serial: the test needs the wall clock to itself; `make test`, "
         "tools/preflight.sh and CI run the serial tests alone after the rest")

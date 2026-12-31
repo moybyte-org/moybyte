@@ -8,6 +8,7 @@ import shutil
 import sys
 
 import pytest
+from pictures import apart
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -187,7 +188,7 @@ def _is_whole(ws, drv):
     ws.mark_dirty()
     drv.frame(0)
     del face.holds
-    assert held == bytes(drv.rgb888())
+    assert not apart(held, bytes(drv.rgb888()), ws.sys_canvas.w)
     return held
 
 

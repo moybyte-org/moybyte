@@ -11,6 +11,7 @@ import pytest
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
 
 from runtime.ui_draw import _C  # noqa: E402
+from pictures import apart  # noqa: E402
 from test_app_page_rest import _open  # noqa: E402
 from ws_helpers import hold_ticks  # noqa: E402
 
@@ -136,7 +137,7 @@ def _swipe(ws, drv, engine, gate, frames, each, change=None):
             ws.mark_dirty()
             drv.frame(0)
             del face.holds
-            assert held == bytes(drv.rgb888()), k
+            assert not apart(held, bytes(drv.rgb888()), ws.sys_canvas.w), k
     drv.touch_up()
     return drew
 
