@@ -3072,6 +3072,8 @@ class Workstation:
             return False
         self.run.fat_cart = cart
         self.cart = cart
+        if _editor_app is not None:
+            _editor_app.reopened(self.run.project)
         self.run.project.config = dict(self.cart["cfg"])
         cards = self._cards_layer
         if cards is not None:

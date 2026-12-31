@@ -5,6 +5,7 @@ Three copies of one game are on the shelf. The Editor is open on the first, the
 others run beside it, and their folders are held byte for byte."""
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -148,6 +149,172 @@ def test_an_edit_is_saved_into_the_cart_the_editor_shows(desk, tab, way, front):
     assert _journal(a) != log
 
 
+# a second edit, on the tabs whose first one made again changes nothing
+AGAIN = {
+    "cards": lambda ws: ws.run.project.config.update(fps=13),
+    "paint": lambda ws: ws.sheet.pset(1, 0, 7),
+    "map": lambda ws: ws.run.project.tilemap.mset(1, 0, 1),
+}
+
+
+def _whole(cart):
+    """The cart's files as they are, its journal without the hours."""
+    return {k: re.sub(rb'"ts": ?\d+', b'"ts": 0', v) for k, v in _held(cart).items()}
+
+
+@pytest.mark.parametrize("front", ["left", "held"])
+@pytest.mark.parametrize("tab", TABS)
+def test_the_files_are_those_one_window_alone_writes(tmp_path, tab, front):
+    """The cart's folder whole, its sounds, map, scenes and flags as well as
+    the edit, beside another game in front and with none."""
+    got = []
+    for name, windows in (("beside", True), ("alone", False)):
+        ws = build_desktop_ws(tmp_path / name)
+        drv = make_drv(ws)
+        a, b, _c = _three(ws)
+        ws.home.open_desk()
+        _frames(drv)
+        if windows:
+            for cart in (b, _c):
+                ws.open(cart)
+                _frames(drv)
+        ws.open_in_editor(a)
+        _frames(drv, 8)
+        ws.text.set_menu_view(tab)
+        _frames(drv)
+        TAB_EDITS[tab][1](ws)
+        if windows and front == "left":
+            _behind(ws, drv, b)
+        elif windows:
+            ws.run = next(p.run for p in ws.procs.list if p.title() == "Bbb")
+        ws.wm.close_window_kind("menu")
+        _frames(drv, 30)
+        ws.carts_store.saves_wait()
+        got.append(_whole(a))
+    assert got[0] == got[1]
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_an_older_run_of_the_same_cart_is_not_what_is_saved(tmp_path, tab):
+    """The Editor's cart runs in a window too, on a Project from before the
+    edit: whichever of its windows had the focus, the edit is what is saved."""
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+    a, b, c = _three(ws)
+    ws.home.open_desk()
+    _frames(drv)
+    for cart in (a, b, c):              # the Editor takes the last one's place
+        ws.open(cart)
+        _frames(drv)
+    ws.open_in_editor(a)
+    _frames(drv, 8)
+    ws.text.set_menu_view(tab)
+    _frames(drv)
+    old = next(p.run.project for p in ws.procs.list if p.title() == "Aaa")
+    assert old is not ws.editor_app.project
+    _ = old.sheet, old.tilemap, old.flags           # built from before the edit
+    key, make = TAB_EDITS[tab]
+    before = _part(a, key)
+    make(ws)
+    for front in (b, a):
+        _behind(ws, drv, front)
+        ws.wm.move_focus("menu")
+        _frames(drv)
+    assert ws.run.project is ws.editor_app.project is not old
+    _wrote(ws, drv, tab, before)
+    once = _part(a, key)
+    assert once != before
+    AGAIN.get(tab, make)(ws)
+    _behind(ws, drv, a)
+    ws.home.go_home()
+    _wrote(ws, drv, tab, before)
+    assert _part(a, key) not in (before, once), "both edits, one over the other"
+
+
+@pytest.mark.parametrize("way", sorted(set(WAYS) - {"play", "game"}))
+@pytest.mark.parametrize("tab", TABS)
+def test_no_save_changes_the_front_run(desk, monkeypatch, tab, way):
+    """A save on the Editor's own cart starts, ends and swaps no run: what
+    `served` puts back is what was there."""
+    ws, drv, a, b, c = desk
+    ws.text.set_menu_view(tab)
+    _frames(drv)
+    TAB_EDITS[tab][1](ws)
+    app, inside, seen = ws.editor_app, [], []
+    served = app.served
+
+    def watched(fn, *args, **kw):
+        inside.append(fn)
+        try:
+            return served(fn, *args, **kw)
+        finally:
+            inside.pop()
+    monkeypatch.setattr(app, "served", watched)
+    for at, name in ((ws.procs, "promote"), (ws.procs, "detach"), (ws.procs, "close"),
+                     (ws, "start"), (ws, "restart")):
+        def spy(*args, _was=getattr(at, name), _name=name, **kw):
+            if inside:
+                seen.append(_name)
+            return _was(*args, **kw)
+        monkeypatch.setattr(at, name, spy, raising=False)
+    ws.run = next(p.run for p in ws.procs.list if p.title() == "Bbb")
+    WAYS[way](ws, drv)
+    _frames(drv, 10)
+    assert seen == []
+
+
+def test_a_run_put_in_front_inside_a_save_stays_there(desk):
+    ws, drv, a, b, c = desk
+    ws.run = other = next(p.run for p in ws.procs.list if p.title() == "Bbb")
+    third = ws.procs.idle_run(other.project)
+
+    def swap():
+        assert ws.run.project is ws.editor_app.project
+        ws.run = third
+    ws.editor_app.served(swap)
+    assert ws.run is third
+    ws.run = other
+    ws.editor_app.served(lambda: None)
+    assert ws.run is other
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_a_save_refused_behind_a_game_is_told_and_tried_again(desk, monkeypatch, tab):
+    """The store refuses the Editor's cart as another game comes in front: the
+    person is told, the game shows no error of it, and once the store takes it
+    the edit is saved with that game still in front."""
+    ws, drv, a, b, c = desk
+    ws.text.set_menu_view(tab)
+    _frames(drv)
+    key, make = TAB_EDITS[tab]
+    before, others = _part(a, key), ((b, _held(b)), (c, _held(c)))
+    make(ws)
+    full, told = [True], []
+    for name in ("write_text", "save_code", "follow_blocks"):
+        def refuse(cart, *args, _was=getattr(ws.carts_store, name), **kw):
+            if full[0] and cart.get("path") == a["path"]:
+                raise OSError(28)
+            return _was(cart, *args, **kw)
+        monkeypatch.setattr(ws.carts_store, name, refuse)
+    writable = ws.carts.writable
+    monkeypatch.setattr(ws.carts, "writable",
+                        lambda cart: writable(cart) and not (full[0] and cart.get("path") == a["path"]))
+    notice = ws.notices.notice
+    monkeypatch.setattr(ws.notices, "notice", lambda *x, **k: (told.append(x[0]), notice(*x, **k)))
+    _behind(ws, drv, b)
+    _frames(drv, 10)
+    assert "Your last change isn't saved" in told
+    assert ws.run.player.cart_error is None and _wrote(ws, drv, tab, before, *others) == {
+        "Aaa": False, "Bbb": [], "Ccc": []}
+    full[0] = False
+    for _ in range(3):
+        if ws.history.edit_ms is not None:
+            ws.history.edit_ms = ws.history._again_ms = _ticks_ms() - 600000
+        _frames(drv, 10)
+    assert ws.cart["title"] == "Bbb"
+    assert _wrote(ws, drv, tab, before, *others) == SAVED
+
+
 def test_a_game_that_cannot_wait_keeps_the_keys(desk, monkeypatch):
     """A linked match or a compiled game joins no running set: the Editor
     takes no key while its own cart can't be the front one."""
@@ -168,14 +335,6 @@ def test_a_game_that_cannot_wait_keeps_the_keys(desk, monkeypatch):
     _frames(drv)
     assert ws.cart["title"] == "Aaa" and ws.wm.input_kind() == "menu"
     assert "desktop" not in ws.wm.windows
-
-
-# a second edit, on the tabs whose first one made again changes nothing
-AGAIN = {
-    "cards": lambda ws: ws.run.project.config.update(fps=13),
-    "paint": lambda ws: ws.sheet.pset(1, 0, 7),
-    "map": lambda ws: ws.run.project.tilemap.mset(1, 0, 1),
-}
 
 
 @pytest.mark.parametrize("tab", TABS)

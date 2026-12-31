@@ -981,7 +981,10 @@ class ProjectStore:
         """The saver could not write: said, and tried again at the tab's next
         quiet moment."""
         self.save_failed = True
-        self.ws.cart_error = what + ": " + self.why(rc)
+        if self.ws.run.project is self:
+            self.ws.cart_error = what + ": " + self.why(rc)
+        else:                       # another game is in front: no error of its
+            self.ws.notices.notice("Your last change isn't saved", self.why(rc), "warn")
         print("Moybyte save failed:", what, rc)
         self.ws.history.retry()
         self.ws.mark_dirty()
@@ -1373,6 +1376,7 @@ class ProjectStore:
             # Neither is true of a KEPT write: the code is on disk and still
             # broken, so a stale crash panel is not stale and re-arming the guard
             # would just let the same cart strike out again.
+            self.now_saved((file,))
             if parsed:
                 ws.cart_error = None
                 ws.spine.forgive_app(self.cart)
@@ -1381,6 +1385,9 @@ class ProjectStore:
         except Exception as exc:  # noqa: BLE001
             txt = GONE if self.cart.get("gone") else _err_text(exc)
             self.save_failed = True
+            self.unsaved[file] = getattr(exc, "errno", None) or 12
+            self.owe(file, lambda: file in self.unsaved
+                     and self.commit_code(src, quiet, force, name))()
             ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
             return False

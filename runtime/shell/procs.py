@@ -869,12 +869,13 @@ class Procs:
         ws.spine.play(ws.launcher_layer)
 
     def run_of(self, project):
-        """The run `project`'s cart is open in, or None."""
-        path = (project.cart or {}).get("path")
-        for r in [self.ws.run] + [p.run for p in self.list]:
-            q = r.project
-            if q is project or path and q is not None and (q.cart or {}).get("path") == path:
-                return r
+        """The run that holds `project` itself, or None: another Project of the
+        same cart has a sheet, a map and texts of its own."""
+        if self.ws.run.project is project:
+            return self.ws.run
+        for p in self.list:
+            if p.run.project is project:
+                return p.run
         return None
 
     def idle_run(self, project):
@@ -919,7 +920,8 @@ class Procs:
         wm = ws.wm
         ed = ws.built("editor_app")
         if ed is not None and ed.project is not None and ed.project is ws.run.project:
-            ed.save_current()       # it goes on over its own cart, nothing owed
+            if not ed.keep():       # it goes on over its own cart, nothing owed
+                ed.say_unsaved()
         live = FRONT in getattr(wm, "windows", {})
         if live:
             self._uncover()

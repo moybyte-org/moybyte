@@ -726,12 +726,13 @@ class EditorApp:
 
     # -- tab builders (the old set_menu_view body, moved verbatim) -----------------
 
-    @_owned
     def set_tab(self, view):
         """Switch the active tab, building the matching editor and toggling the
         keyboard between game (raw) and text (ASCII) modes. `EditorApp.tab` is the
         source of truth; ws.menu_view projects onto it."""
         ws = self.ws
+        if not self.come_back():
+            return
         ws.mark_dirty()             # sub-view change always repaints (#44)
         if view in THEME_TABS:
             self.theme_tab(view)
@@ -1459,6 +1460,15 @@ class EditorApp:
             self._tab_was = self.tab
         self.tab = None
 
+    def reopened(self, project):
+        """`project` was read from the store behind a `put_by`: where it is the
+        Editor's own cart, and nothing the store refused waits in the one it
+        had, it is the one the Editor goes on with."""
+        was = self.project
+        if (was is not None and was.cart and not was.unsaved
+                and was.cart.get("path") == project.cart.get("path")):
+            self.project = project
+
     def own_run(self):
         """The run of the cart the Editor has open: the front's, one in the
         running set, or where that cart has none a run that plays nothing."""
@@ -1480,7 +1490,8 @@ class EditorApp:
         try:
             return fn(*a, **k)
         finally:
-            ws.run = was
+            if ws.run is own:
+                ws.run = was
 
     def strayed(self):
         """Whether another cart's run is in front of the one the Editor has open."""
@@ -1496,6 +1507,9 @@ class EditorApp:
         ends, as at a launch."""
         ws = self.ws
         if not self.strayed():
+            tab, self._tab_was = self._tab_was, None
+            if tab is not None and self.project is not None and self.project.cart:
+                self._again(tab)
             return True
         self.save_current()
         gone = ws.procs.run_of(self.project) is None
@@ -1515,11 +1529,15 @@ class EditorApp:
                 if self.tab == "music":
                     self.build_tab("music")
         if tab is not None:
-            self.open(self.project)
-            if not self.junior and tab != self.tab:
-                self.set_tab(tab)
+            self._again(tab)
         ws.mark_dirty()
         return True
+
+    def _again(self, tab):
+        """The Editor on its project afresh, at `tab`."""
+        self.open(self.project)
+        if not self.junior and tab != self.tab:
+            self.set_tab(tab)
 
     def _come_anyway(self):
         """The front game was closed for it."""
@@ -1544,9 +1562,13 @@ class EditorApp:
             self.ws.look.save_theme()
         else:
             self.save_current()
-            p = self.project
-            if p is not None and p.unsaved:
-                self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
+            self.say_unsaved()
+
+    def say_unsaved(self):
+        """The person told where the store refused what the Editor holds."""
+        p = self.project
+        if p is not None and p.unsaved:
+            self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
 
     @_owned
     def keep(self):
