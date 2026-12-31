@@ -2,7 +2,7 @@
 
 lead: Moy Home for the kitchen, and a game editor for kids who can't read yet.
 
-- **Moy Home.** Put a console in your kitchen and it shows the time, the weather, your lights and your music. Moy lives behind the clock. You need Home Assistant running at home. It's in Get Carts.
+- **Moy Home.** Put a console in your kitchen and it shows the time, the weather, your lights and your music. Moy lives behind the clock and waters his plant in the morning. You need Home Assistant running at home. It's in Get Carts.
   [![Moy in his room behind the clock in Moy Home, on a rainy afternoon](media/next/release.webp "Screens recorded on a PC")](https://youtu.be/VIDEO)
   try on: Guition P4 upright, a small console
 - **Editor Junior on every console.** Draw a cat, put it on some grass, make it walk. It's all pictures, so kids can use it before they can read.
