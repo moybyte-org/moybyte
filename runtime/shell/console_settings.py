@@ -27,7 +27,8 @@ class SettingsToggles:
     def __init__(self, ws):
         self.ws = ws
         self._card = False          # card_keep's answer, once asked
-        self._screen = False        # screen_keep's answer, once asked
+        self._screen = _kernel      # what turns the screen, at the next start
+        self._ways = None           # screen_ways' answer, once asked
         self._pad_top = False       # where the board has its stick, none stored
 
     def _set_toggle(self, key, on, persist):
@@ -112,37 +113,32 @@ class SettingsToggles:
             on = keep()
         self._set_toggle("use_card", bool(on), False)
 
-    def screen_keep(self):
-        """Where the next start reads Screen before the panel comes up, as a
-        verb (no argument: "portrait" or "landscape"; one: keep it): the
-        kernel's NVS on a board whose board.toml [panel] orientations names
-        both (moy_kernel.screen, native/moy_kernel/moy_screen.h); None
-        elsewhere, where Settings shows no row. Asked once."""
-        keep = self._screen
-        if keep is False:
-            keep = getattr(_kernel, "screen", None)
-            if keep is not None and keep() is None:
-                keep = None
-            self._screen = keep
-        return keep
+    def screen_ways(self):
+        """The ways the screen can stand, a name each ("portrait",
+        "landscape", and either with "_flipped", the other way up): the
+        kernel's (moy_kernel.screen_ways, native/moy_kernel/moy_screen.h),
+        from the board.toml [panel] orientations and flips. () where it
+        stands one way, and Settings shows no row. Asked once."""
+        ways = self._ways
+        if ways is None:
+            ask = getattr(self._screen, "screen_ways", None)
+            ways = ask() if ask is not None else ()
+            self._ways = ways = ways if len(ways) > 1 else ()
+        return ways
 
     def screen(self):
-        """Settings -> Screen: (this start's orientation, the next start's),
-        or None where the screen does not turn. This start's is the
-        console's size, which the panel, the touch map and the layout all
-        took from the kernel at the start."""
-        keep = self.screen_keep()
-        if keep is None:
+        """Settings -> Screen: (the way this start's screen stands, the next
+        start's), or None where it stands one way."""
+        if not self.screen_ways():
             return None
-        c = self.ws.sys_canvas
-        return ("portrait" if c.h > c.w else "landscape", keep())
+        return self._screen.screen_now(), self._screen.screen()
 
     def set_screen(self, name):
-        """Keep `name` ("portrait" or "landscape") for the next start: the
-        screen turns at a start alone, which the row says, offering one."""
-        keep = self.screen_keep()
-        if keep is not None:
-            keep(name)
+        """Keep `name`, one of `screen_ways`, for the next start: the screen
+        turns at a start alone, which the row says, offering one. The kernel
+        reads it before the panel comes up."""
+        if self.screen_ways():
+            self._screen.screen(name)
             self.ws.frame_state.dirty = True
 
     def set_usb_pad(self, on, persist=True):

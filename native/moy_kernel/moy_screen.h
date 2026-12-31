@@ -1,4 +1,4 @@
-// moy_screen: the console's screen this start, which way it is turned.
+// moy_screen: the console's screen this start, which way it is turned and which way up.
 #ifndef MOY_SCREEN_H
 #define MOY_SCREEN_H
 
@@ -25,6 +25,16 @@ int moy_kernel_screen_rot(void);
 #ifndef MOY_KERNEL_PANEL_ROT_TURNED
 #define MOY_KERNEL_PANEL_ROT_TURNED MOY_KERNEL_PANEL_ROT
 #endif
+// Whether the console's screen is the other way up this start: half a turn
+// more, whichever quarter it stands in, on a board whose panel scans either
+// way (board.toml's [panel] flips, moy_board()->flips). The panel does it by
+// its own scan direction (MADCTL), so no picture costs more; every buffer
+// holds what it would the other way, and only the panel's bring-up and the
+// touch map ask. A key of its own beside the turn's: a firmware from before
+// it reads the turn it knows and stands the board's own way up.
+bool moy_kernel_flipped(void);
+int moy_kernel_flip_kept(void);
+bool moy_kernel_flip_keep(bool on);
 // The kept turn for the next start: 1 turned, 0 the board's own, -1 a board
 // that turns not at all; keep(on) writes it (only when it changes) and says
 // whether it wrote.

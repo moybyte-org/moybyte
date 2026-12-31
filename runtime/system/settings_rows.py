@@ -49,7 +49,8 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
         "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen", "computers")
 FRONT_FAILED = "%s is off: it failed twice at the start."
-SCREENS = ("portrait", "landscape")
+SCREENS = {"portrait": "Portrait", "portrait_flipped": "Portrait, upside down",
+           "landscape": "Landscape", "landscape_flipped": "Landscape, upside down"}
 PICTURES = ("normal", "sharp", "large")
 PICTURE_SAID = {"normal": "The usual size", "sharp": "The usual size, hard edges",
                 "large": "As big as fits, a bit softer"}
@@ -79,7 +80,8 @@ s = ui.state(
     front_back_said="",         # "" where it never comes back
     front_off="",               # why the page last picked is off
     has_front=False, has_start_in=False,        # an app that can be the front page; what the console starts in
-    screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
+    screens=ui.model(key="v", v="", word=""),
+    screen=ui.row_of("screens"), screen_moved=False,
     game_picture=ui.enum(*PICTURES, init="normal"), picture_said="",
     pad_side=ui.enum("beside", "top", init="beside"),
     pad_over=ui.enum("off", "top", init="off"), pad_fills=False,    # where a game fills the glass
@@ -96,7 +98,6 @@ s = ui.state(
 
 
 ui.labels("homes", dict(zip(HOMES, _HOME_WORDS)))
-ui.labels("screens", {"portrait": "Portrait", "landscape": "Landscape"})
 ui.labels("pictures", {"normal": "Normal", "sharp": "Sharp", "large": "Large"})
 ui.labels("sides", {"beside": "Beside", "top": "On top"})
 ui.labels("overs", {"off": "Off", "top": "On top"})
@@ -262,6 +263,7 @@ def rows_read(sl, page):
     _front(ws, kept, got, last)
     got["screen_moved"] = False
     if got["has_screen"]:
+        _model(got, last, "screens", tuple((("v", w), ("word", SCREENS[w])) for w in ws.toggles.screen_ways()))
         now, nxt = ws.toggles.screen()
         got["screen"] = nxt
         got["screen_moved"] = nxt != now
@@ -549,7 +551,7 @@ def rows_page():
                    shown="has_layout_theme")
             ui.seg("Home style", "home_style", labels="homes", look="cycle", on="home_set",
                    shown="has_home_style")
-            ui.seg("Screen", "screen", labels="screens", look="cycle", on="screen_set",
+            ui.seg("Screen", "screen", text="{.word}", look="cycle", on="screen_set",
                    shown="has_screen")
             ui.info("", NEXT_START, shown="screen_moved")
             ui.link("restart", shown="screen_moved")

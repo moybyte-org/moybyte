@@ -247,8 +247,9 @@ window) or `headless`. `chip` is `esp32s3`, `esp32p4` or `esp32c3`.
 
 **`[panel]` and `[canvas]`**, optional: the glass's diagonal in inches
 (`diagonal_in`, which picks the desk's metrics), which ways up Settings'
-Screen offers (`orientations`, the board's own first) and the canvas's measured
-costs. The CoreS3 has neither and says why in a comment; the Elecrow P4 has
+Screen offers (`orientations`, the board's own first; `flips`, each the other way
+up too, where the panel's MADCTL turns its own scan) and the canvas's measured
+costs. The CoreS3 has `flips` alone and says why in a comment; the Elecrow P4 has
 both. They reach the board's Python as `board_values.py`, which the staging
 writes, so `moy_runtime.py` imports them and never restates them.
 

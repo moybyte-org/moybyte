@@ -27,6 +27,7 @@ BOARDS = {
     "tdeck": ("lilygo_t_deck_plus_mainline", "MOYBYTE_TDECK", 320, 240),
     "p4": ("esp32_p4_wifi6_touch_lcd_7b", "MOYBYTE_P4", 1024, 600),
     "elecrow_p4": ("elecrow_crowpanel_p4_10_1", "MOYBYTE_ELECROW_P4", 1024, 600),
+    "cores3": ("m5stack_cores3_se", "MOYBYTE_CORES3", 320, 240),
 }
 
 
@@ -143,6 +144,34 @@ def test_a_turn_is_a_quarter_of_any_map(swap, fx, fy):
         got = mi.map_point(*raw, 480, 320, swap, fx, fy, raw_w=300, raw_h=500, raw_x0=4,
                            raw_y0=9, turned=True)
         assert got == (479 - y, x), (raw, swap, fx, fy)
+
+
+FLIPS = ("guition_p4", "elecrow_p4", "p4", "cores3")
+
+
+@pytest.mark.parametrize("board", FLIPS)
+@pytest.mark.parametrize("turned", [False, True])
+def test_the_other_way_up_puts_a_finger_at_the_opposite_point(board, turned):
+    """Settings' Screen the other way up (moy_touch_map_flip): wherever a
+    finger lands on the board's screen, turned or not, it lands half a turn
+    from there: every corner in its opposite, and so an edge's swipe at the
+    opposite edge. The edges' stretch stays the controller's."""
+    k = knobs(board)
+    w, h = BOARDS[board][2:]
+    if turned:
+        w, h = h, w
+    across = bool(k["SWAP"]) != turned            # the raw x runs along the screen's height
+    rw, rh = k.get("RAW_W") or (h if across else w), k.get("RAW_H") or (w if across else h)
+    x0, y0 = k.get("RAW_X0", 0), k.get("RAW_Y0", 0)
+    args = (w, h, bool(k["SWAP"]), bool(k["FLIP_X"]), bool(k["FLIP_Y"]))
+    kw = dict(raw_w=k.get("RAW_W", 0), raw_h=k.get("RAW_H", 0), raw_x0=x0, raw_y0=y0,
+              edge_w=k.get("EDGE_W", 0), edge_h=k.get("EDGE_H", 0), edges=k.get("EDGES"), turned=turned)
+    seen = set()
+    for raw in ((x, y) for x in (x0, x0 + rw // 3, x0 + rw - 1) for y in (y0, y0 + rh // 3, y0 + rh - 1)):
+        x, y = mi.map_point(*raw, *args, **kw)
+        assert mi.map_point(*raw, *args, flipped=True, **kw) == (w - 1 - x, h - 1 - y), raw
+        seen.add((x, y))
+    assert len(seen) == 9
 
 
 @pytest.mark.parametrize("raw, glass", [
@@ -280,4 +309,4 @@ def test_p4_clamps_an_off_glass_press_at_both_ends(raw, glass):
 
 def test_every_board_names_a_controller_the_kernel_drives():
     for board in BOARDS:
-        assert knobs(board)["KIND"] in (mi.GT911, mi.GSL3680, mi.AXS), board
+        assert knobs(board)["KIND"] in (mi.GT911, mi.GSL3680, mi.AXS, mi.FT6X36), board

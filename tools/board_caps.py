@@ -37,6 +37,7 @@ The names, and where each comes from:
     radio_rests                   `[net] radio_rest_ms`: a request's radio stays
                                   joined after it (moy_lease.h's THE REST)
     turns                         `[panel] orientations`: Settings turns the screen
+    flips                         `[panel] flips`: ...and stands it the other way up
     vm_stop, timed_lanes          a lever the board's mpconfigboard.h defines
                                   (DEFINES): the kernel's VM stop for a run
                                   (native/moy_play/moy_play_stop.c), a wasm
@@ -177,6 +178,8 @@ def caps(board_dir):
         out.add("radio_rests")
     if board_config.orientations(board_dir):
         out.add("turns")
+    if board_config.flips(board_dir):
+        out.add("flips")
     out.add("attach_only" if cfg.get("serial", {}).get("attach_only") else "resettable")
     out.update(cap for cap, name in DEFINES.items()
                if _define(board_dir, name) not in (None, "0"))

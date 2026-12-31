@@ -55,9 +55,8 @@ int panel_up(uint16_t **fb, const char **what) {
     TRY(moy_dsi_new_panel(io, &pc, &panel), "panel new");
     TRY(esp_lcd_panel_reset(panel), "panel reset");
     TRY(esp_lcd_panel_init(panel), "panel init");
-#if MOY_DSI_MIRROR_XY
-    TRY(esp_lcd_panel_mirror(panel, true, true), "panel mirror");
-#endif
+    const bool mirror = (MOY_DSI_MIRROR_XY != 0) != screen_flipped();
+    TRY(esp_lcd_panel_mirror(panel, mirror, mirror), "panel mirror");
     void *f = NULL;
     TRY(esp_lcd_dpi_panel_get_frame_buffer(panel, 1, &f), "framebuffer");
     s_fb = f;

@@ -1494,6 +1494,22 @@ def test_each_console_image_names_its_shares_line_by_its_ota_id(board):
         assert named == [] and ota not in _shares_lines()
 
 
+def test_a_screen_the_other_way_up_is_the_panels_own_scan_and_declared(tmp_path):
+    """[panel] flips: the boards whose panel flips itself, carried in the
+    image's profile; the T-Deck's keyboard is fixed under its screen."""
+    flips = {d.parent.name for d in ALL_DECLS if board_config.flips(d.parent)}
+    assert flips >= {"guition_jc8012p4a1c", "esp32_p4_wifi6_touch_lcd_7b", "elecrow_crowpanel_p4_10_1",
+                     "m5stack_cores3_se"}
+    assert not flips & {"lilygo_t_deck_plus_mainline", GUITION.name}
+    for d in ALL_DECLS:
+        if (d.parent / "boards").is_dir():
+            assert (".flips = true," in board_config.profile_header(d.parent)) == (d.parent.name in flips)
+    (tmp_path / "board.toml").write_text((GUITION / "board.toml").read_text(encoding="utf-8").replace(
+        "flips = false", 'flips = "yes"'), encoding="utf-8")
+    with pytest.raises(ValueError, match="flips"):
+        board_config.flips(tmp_path)
+
+
 def test_a_screen_that_turns_is_declared_in_board_toml_alone(tmp_path):
     """[panel] orientations (Settings' Screen): the board's own first, as its
     glass is, then the one it turns to; the image's profile carries it as

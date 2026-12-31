@@ -692,6 +692,16 @@ def orientations(board_dir):
     return tuple(got)
 
 
+def flips(board_dir):
+    """board.toml [panel] flips, checked: whether the panel scans the other way
+    up by itself (its MADCTL), so that Settings' Screen offers each way up. A
+    board that says nothing does not."""
+    got = load(board_dir).get("panel", {}).get("flips", False)
+    if not isinstance(got, bool):
+        raise ValueError("%s/board.toml [panel] flips is true or false" % board_dir)
+    return got
+
+
 def profile_header(board_dir):
     """moy_board.gen.h's text: this image's board profile as C, the pin table
     and MOY_BOARD_IMAGE (native/moy_kernel/moy_board.h)."""
@@ -709,6 +719,8 @@ def profile_header(board_dir):
                                                     len(pins)))
     if orientations(board_dir):
         lines.append("    .turns = true,")
+    if flips(board_dir):
+        lines.append("    .flips = true,")
     for dev in PROFILE:
         vals = dict(prof[dev]) if dev in prof else dict(PROFILE_ABSENT.get(dev, {}))
         if not vals:

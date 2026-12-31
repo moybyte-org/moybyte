@@ -186,6 +186,8 @@ void moy_touch_map(const moy_touch_map_t *m, int32_t rx, int32_t ry, int32_t *x,
 // h already the turned screen's): what lands at (x, y) on the board's own
 // lands at (w-1-y, x) on the turned one. The edges stay the controller's.
 void moy_touch_map_turn(moy_touch_map_t *m);
+// The map of the same screen the other way up: (x, y) lands at (w-1-x, h-1-y).
+void moy_touch_map_flip(moy_touch_map_t *m);
 
 // `reach` is the farthest a contact the chip gives no id moves between two
 // reports and stays itself, in px.

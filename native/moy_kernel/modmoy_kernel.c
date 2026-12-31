@@ -356,25 +356,51 @@ static mp_obj_t mod_card(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_card_obj, 0, 1, mod_card);
 
 #ifdef MOY_KERNEL_PANEL
-// screen() -> the orientation the next start's screen takes, "portrait" or
-// "landscape", or None on a board with one (its board.toml's [panel]
-// orientations); screen(name) keeps it for the next start (moy_screen.h):
-// whether it wrote. This start's is the console's size.
+// The ways the screen stands: a name for each quarter and way up.
+static mp_obj_t screen_name(bool turned, bool flipped) {
+    const bool portrait = (MOY_KERNEL_PANEL_H > MOY_KERNEL_PANEL_W) != turned;
+    if (flipped) {
+        return MP_OBJ_NEW_QSTR(portrait ? MP_QSTR_portrait_flipped : MP_QSTR_landscape_flipped);
+    }
+    return MP_OBJ_NEW_QSTR(portrait ? MP_QSTR_portrait : MP_QSTR_landscape);
+}
+
+// screen_ways() -> the names screen() takes on this board, its own first: its
+// board.toml's [panel] orientations, each the other way up too where the panel
+// flips; one name where it does neither.
+static mp_obj_t mod_screen_ways(void) {
+    mp_obj_t got[4];
+    size_t n = 0;
+    for (int t = 0; t <= (moy_board()->turns ? 1 : 0); t++) {
+        for (int f = 0; f <= (moy_board()->flips ? 1 : 0); f++) {
+            got[n++] = screen_name(t != 0, f != 0);
+        }
+    }
+    return mp_obj_new_tuple(n, got);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_screen_ways_obj, mod_screen_ways);
+
+// screen_now() -> the way this start's screen stands.
+static mp_obj_t mod_screen_now(void) {
+    return screen_name(moy_kernel_turned(), moy_kernel_flipped());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_screen_now_obj, mod_screen_now);
+
+// screen() -> the way the next start's screen stands; screen(name), one of
+// screen_ways(), keeps it (moy_screen.h): whether it wrote.
 static mp_obj_t mod_screen(size_t n_args, const mp_obj_t *args) {
-    const bool own_portrait = MOY_KERNEL_PANEL_H > MOY_KERNEL_PANEL_W;
-    int kept = moy_kernel_turn_kept();
-    if (kept < 0) {
-        return mp_const_none;
-    }
     if (n_args == 0) {
-        bool portrait = own_portrait != (kept == 1);
-        return MP_OBJ_NEW_QSTR(portrait ? MP_QSTR_portrait : MP_QSTR_landscape);
+        return screen_name(moy_kernel_turn_kept() == 1, moy_kernel_flip_kept() == 1);
     }
-    qstr q = mp_obj_str_get_qstr(args[0]);
-    if (q != MP_QSTR_portrait && q != MP_QSTR_landscape) {
-        mp_raise_ValueError(MP_ERROR_TEXT("portrait or landscape"));
+    for (int t = 0; t <= (moy_board()->turns ? 1 : 0); t++) {
+        for (int f = 0; f <= (moy_board()->flips ? 1 : 0); f++) {
+            if (mp_obj_equal(args[0], screen_name(t != 0, f != 0))) {
+                bool turn = moy_kernel_turn_keep(t != 0), flip = moy_kernel_flip_keep(f != 0);
+                return mp_obj_new_bool(turn || flip);
+            }
+        }
     }
-    return mp_obj_new_bool(moy_kernel_turn_keep((q == MP_QSTR_portrait) != own_portrait));
+    mp_raise_ValueError(MP_ERROR_TEXT("one of screen_ways()"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_screen_obj, 0, 1, mod_screen);
 
@@ -935,6 +961,8 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&mod_card_obj) },
     #ifdef MOY_KERNEL_PANEL
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_screen_ways), MP_ROM_PTR(&mod_screen_ways_obj) },
+    { MP_ROM_QSTR(MP_QSTR_screen_now), MP_ROM_PTR(&mod_screen_now_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_rot), MP_ROM_PTR(&mod_screen_rot_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },

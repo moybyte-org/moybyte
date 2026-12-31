@@ -76,18 +76,26 @@ static void path(char *out, size_t cap, const char *name) {
     snprintf(out, cap, "%s/update/%s", s_drv, name);
 }
 
-// The console's Use SD card, as moy_kernel_card_kept reads it: on unless
-// kept 0.
-static bool card_on(void) {
+// A switch the console keeps in the kernel's NVS, `none` where it kept none.
+static bool kept(const char *key, uint8_t none) {
     nvs_handle_t h;
-    uint8_t b = 1;
+    uint8_t b = none;
     if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, MOY_KERNEL_NVS_CARD, &b) != ESP_OK) {
-            b = 1;
+        if (nvs_get_u8(h, key, &b) != ESP_OK) {
+            b = none;
         }
         nvs_close(h);
     }
     return b != 0;
+}
+
+// The console's Use SD card, as moy_kernel_card_kept reads it.
+static bool card_on(void) {
+    return kept(MOY_KERNEL_NVS_CARD, 1);
+}
+
+bool screen_flipped(void) {
+    return moy_board()->flips && kept(MOY_KERNEL_NVS_FLIP, 0);
 }
 
 static int card_up(const char **why) {

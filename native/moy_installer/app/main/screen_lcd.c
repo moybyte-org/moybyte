@@ -181,7 +181,7 @@ int panel_up(uint16_t **fb, const char **what) {
     moy_sd_spi_mode(100);
     dc_pad(false);
     TRY(esp_lcd_panel_init(s_panel), "init");
-    uint8_t madctl = MOY_LCD_MADCTL;
+    uint8_t madctl = MOY_LCD_MADCTL ^ (screen_flipped() ? MOY_LCD_MADCTL_FLIP : 0);
     TRY(esp_lcd_panel_io_tx_param(s_io, CMD_MADCTL, &madctl, 1), "madctl");
     for (size_t i = 0; i < sizeof(MOY_LCD_INIT) / sizeof(MOY_LCD_INIT[0]); i++) {
         const moy_lcd_cmd_t *c = &MOY_LCD_INIT[i];

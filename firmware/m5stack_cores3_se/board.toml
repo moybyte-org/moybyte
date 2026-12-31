@@ -18,7 +18,11 @@ tier_why = """
 320x240, ONE canvas: the system surface IS the game surface, the T-Deck's tier
 (its board.toml has the why), so `wm.FullscreenStackWM` and no windowed desk."""
 
-# No [panel] block: the T-Deck's decision (its board.toml, 2026-09-06) for the
+[panel]
+# The other way up is the ILI9342C's own scan direction (MADCTL MY and MX,
+# moy_kernel_flipped), which no picture pays for: Settings' Screen offers it.
+flips = true
+# No diagonal_in: the T-Deck's decision (its board.toml, 2026-09-06) for the
 # same 320x240 glass at a near PPI (2.0" here): the chrome tap-target floor
 # would cost the bar its width.
 

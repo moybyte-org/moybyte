@@ -57,6 +57,8 @@ typedef struct {
     // [panel] orientations: the console's screen also turns a quarter from
     // the board's own (moy_kernel_turned, moy_boot.h); false: one orientation.
     bool turns;
+    // [panel] flips: its panel scans the other way up too (moy_kernel_flipped).
+    bool flips;
     // [profile.bus]: the kernel's I2C bus (moy_bus.h), its pins the i2c0 row's.
     struct {
         int8_t port;                // -1: no kernel bus
