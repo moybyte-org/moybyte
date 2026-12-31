@@ -216,7 +216,9 @@ static void write_steps(void) {
         }
         uint32_t at = (uint32_t)moy_now_us();
         moy_save_done_t d;
+        #ifdef MOY_SAVE_HUSH_MS
         moy_store_hush_new();
+        #endif
         step_run(j, &d);
         moy_mutex_lock(&s_mu);
         stat_save(at, d.rc, 0);
