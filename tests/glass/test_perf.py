@@ -493,10 +493,11 @@ def test_perf_drift_ledger(end_probe):
     refused, the caches refused and dropped and the gives of blocks it never
     booked, each within its band of the board's history, which gates them
     LOWER (native/moy_kernel/memory_budget.md section 7), less those
-    refused by design (perf.refused_by_design), which the record keeps by
-    name."""
-    print("%s refused by design: %s" % (
-        glass.BOARD, perf.RUN.conditions.get("refused_by_design") or "none"))
+    refused by design (perf.refused_by_design) and those a launch's need
+    dropped (perf.launching), which the record keeps by name."""
+    print("%s refused by design: %s, dropped by a launch: %s" % (
+        glass.BOARD, perf.RUN.conditions.get("refused_by_design") or "none",
+        perf.RUN.conditions.get("dropped_by_launch") or "none"))
     print("the check, its drops, its cache refusals:\n" + "\n".join(
         "  %r" % (row,) for row in perf.RUN.conditions.get("ledger by check") or ()))
     worse = perf.gate_keys([SESSION + name for name in LEDGER])

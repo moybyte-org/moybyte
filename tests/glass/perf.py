@@ -71,7 +71,7 @@ class Run:
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
-        self.covers_owed = False  # a cover was refused, and the cards not looked at since
+        self.covers_owed = False  # a cover was refused or dropped, and the cards not looked at since
         self.forced_at = []       # [(boot, {key: n})]: each `forcing` block's, by its boot
         self.sites = {}           # "start", "end": each probe's PSRAM census by function
         self.late = {}            # "start", "end": THE MARK's (lost, rows) at each probe
@@ -369,6 +369,27 @@ def forcing(board):
             RUN.forced[key] = RUN.forced.get(key, 0) + n
 
 
+@contextlib.contextmanager
+def launching(board, title):
+    """`title`'s launch beside what else runs, to its end. A run's need is a
+    reservation the unheld caches give way to before Python would be stopped
+    for it (memory_budget.md, decision 6; native/moy_play/moy_play_stop.c), a
+    dropped one costing the repaint a launch makes anyway: how many go is how
+    far the free PSRAM fell short that day, not what the session lost. So its
+    drops come out of the session's count, by name in the record's
+    conditions, and every card has its picture again (`covers_back`). Its
+    refusals stay the session's."""
+    read = "__import__('moy_mem').stats()[%d]" % FORCED["drops"]
+    before = board.pyval(read, strict=True)
+    yield
+    n = board.pyval(read, strict=True) - before
+    if n:
+        RUN.forced_at.append((boot(board), {"drops": n}))
+        told = RUN.conditions.setdefault("dropped_by_launch", {})
+        told[title] = told.get(title, 0) + n
+        RUN.covers_owed = True
+
+
 # THE REFUSALS BY DESIGN: caches asked for as things to take or do without. The home's kept frame and its
 # band's backdrop (runtime/home/launcher_layer.py) are given back under an app
 # and asked for again on the way home; refused, the home paints live. A bar's
@@ -450,8 +471,8 @@ _CARDS_END = "ws.launcher.cover_for = ws._g.pop('_cover_for')"
 
 
 def covers_back(board):
-    """Where a cover was refused since the last call and the home is in front
-    with nothing running: every card in view has its picture, and had it on
+    """Where a cover was refused or a launch dropped caches since the last call
+    and the home is in front with nothing running: every card in view has its picture, and had it on
     the glass before this asked the home to paint. Another screen in front
     leaves it owed to the next check's end."""
     if not RUN.covers_owed:
@@ -470,7 +491,7 @@ def covers_back(board):
         board.pyexec(_CARDS_END, strict=True)
     now = board_tool.grab(board, rect=band)
     RUN.covers_owed = False
-    print("%s: covers were refused; the cards in view now: %s" % (glass.BOARD, cards))
+    print("%s: covers were refused or dropped; the cards in view now: %s" % (glass.BOARD, cards))
     assert cards and all(cards.values()), "cards without their picture: %s" % sorted(
         t for t, has in cards.items() if not has)
     assert was == now, "a card stood without its picture until the home painted again"

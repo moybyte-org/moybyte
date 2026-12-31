@@ -361,27 +361,28 @@ def _switching(board):
         # Doom beside them: it runs beside the console, or the console stops
         # the VM for it; either way its end gives the console back, with no
         # crash and the station still playing (a VM stop keeps the music).
-        _launch(board, DOOM)
-        # The run is in front once its load is done (a stop's restart of the
-        # VM included); a refusal stays the console's, with its notice.
-        end = time.monotonic() + 30.0
-        while True:
-            st = board.state(keys=("front", "notice"))
-            if st and st.get("front"):
-                break
-            assert time.monotonic() < end, "Doom did not come up: %r" % (st,)
-            board.drain(0.5)
-        board.drain(SETTLE)
-        assert board.cmd("end", wait_for="REMOTE", timeout=20.0) == "REMOTE end"
-        # The console is back when `state` is its own again: a run in front
-        # answers the kernel's, which carries `front`.
-        end = time.monotonic() + 90.0
-        while True:
-            st = board.state(keys=("front", "stack"))
-            if st and not st.get("front") and st.get("stack"):
-                break
-            assert time.monotonic() < end, _gone(board, "Doom's end: the console did not come back")
-            board.drain(1.0)
+        with perf.launching(board, DOOM):
+            _launch(board, DOOM)
+            # The run is in front once its load is done (a stop's restart of the
+            # VM included); a refusal stays the console's, with its notice.
+            end = time.monotonic() + 30.0
+            while True:
+                st = board.state(keys=("front", "notice"))
+                if st and st.get("front"):
+                    break
+                assert time.monotonic() < end, "Doom did not come up: %r" % (st,)
+                board.drain(0.5)
+            board.drain(SETTLE)
+            assert board.cmd("end", wait_for="REMOTE", timeout=20.0) == "REMOTE end"
+            # The console is back when `state` is its own again: a run in front
+            # answers the kernel's, which carries `front`.
+            end = time.monotonic() + 90.0
+            while True:
+                st = board.state(keys=("front", "stack"))
+                if st and not st.get("front") and st.get("stack"):
+                    break
+                assert time.monotonic() < end, _gone(board, "Doom's end: the console did not come back")
+                board.drain(1.0)
         board.leave_cart()
         board.drain(SETTLE)
         rows.append(_measure(board, "after Doom", crash0, up, None))

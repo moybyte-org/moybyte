@@ -1637,6 +1637,34 @@ def test_the_refusals_by_design_are_counted_by_name(monkeypatch):
         perf.HOME_KEPT: 2, perf.BAR_STRIP: 1, perf.COVERS: 1}
 
 
+def test_a_launch_s_drops_are_the_launch_s(monkeypatch):
+    """What the caches gave a launch comes out of the session's drops, by its
+    title, and the cards are looked at after it (perf.launching); a drop
+    before it or after stays the session's."""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+
+    class Board(_LedgerBoard):
+        def pyval(self, expr, strict=False, timeout=None):
+            return self.drops if expr.endswith("stats()[10]") else super().pyval(expr, strict, timeout)
+    board = Board()
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    monkeypatch.setattr(perf.time, "time", lambda: board.t)
+    board.drops = 2
+    with perf.launching(board, "Jet"):
+        board.wait(5)
+    assert not perf.RUN.covers_owed and "dropped_by_launch" not in perf.RUN.conditions
+    with perf.launching(board, "Doom"):
+        board.drops += 24
+        board.wait(60)
+    board.drops += 1
+    metrics = {"session ledger drops": pp.metric(board.drops, "count", pp.LOWER, n=1),
+               "session ledger refused": pp.metric(1, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert [m["value"] for m in metrics.values()] == [3, 1]
+    assert perf.RUN.conditions["dropped_by_launch"] == {"Doom": 24} and perf.RUN.covers_owed
+
+
 def test_the_session_s_drops_and_timers_are_told_by_check(monkeypatch):
     """The record says which check the ledger's drops and cache refusals fell
     in, less nothing across a reset, and which wakes each check left standing
