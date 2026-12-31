@@ -49,7 +49,7 @@ EXPORTS = (
 
 INTERNAL = (
     "rules", "partsIn", "mbytes", "enc", "strict", "dirFor", "namedAt", "writeText",
-    "writeIn", "removeAt", "applyOne", "asValue", "walk", "readMarker",
+    "writeIn", "writeUnder", "copyTree", "removeAt", "applyOne", "asValue", "walk", "readMarker",
     "rollForward", "PART", "rollFile", "hasFile", "commitFile", "dropFile",
     "settleFiles", "POURED", "pouredAt", "dropPoured",
     # OPFS's shape over IndexedDB, where a context has no OPFS (plain http)
