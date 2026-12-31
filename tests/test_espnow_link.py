@@ -35,8 +35,10 @@ class _Air:
 
     def carry(self, src, dst, payload):
         self.sent += 1
-        if self.deaf:
-            return
+        if not self.deaf:
+            self.deliver(src, dst, payload)
+
+    def deliver(self, src, dst, payload):
         ch = _ch(self.radios.get(src))
         for mac, r in self.radios.items():
             if mac == src or _ch(r) != ch:
@@ -53,7 +55,11 @@ def _ch(radio):
 
 
 class _FakeRadio:
+    FULL, QUIET = 20, 11                # dBm: as the board set it, and a beam's low
+
     def __init__(self, air, mac, rssi=None):
+        self.cap = self.dbm = self.FULL
+        self.powers = []                # each power it was given, in order
         self.air = air
         self.mac = mac
         self.inbox = []
@@ -98,6 +104,12 @@ class _FakeRadio:
 
     def last_rssi(self):
         return self._last_rssi
+
+    def quiet(self, on):
+        dbm = min(self.QUIET, self.cap) if on else self.cap
+        if dbm != self.dbm:
+            self.powers.append(dbm)
+        self.dbm = dbm
 
 
 class _FakeWlan:

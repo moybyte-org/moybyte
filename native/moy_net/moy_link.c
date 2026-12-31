@@ -65,6 +65,12 @@ typedef struct {
     int8_t rssi_val[RSSI_CAP];
     uint8_t rssi_has[RSSI_CAP];
     uint16_t rssi_seq[RSSI_CAP];        // the record's number (s_rssi_put's)
+    // The station's power (moy_link_quiet): asked for, and the radio's --
+    // low, and the ceiling it goes back to, 0 where the low one took nothing
+    // off it.
+    volatile bool quiet;
+    bool low;
+    int8_t ceiling;
 } lane_block_t;
 static lane_block_t *s_lb;
 static TaskHandle_t s_task;
@@ -72,6 +78,19 @@ static int (*s_peek)(const uint8_t *, size_t, struct moy_radio_rt *);
 static volatile bool s_busy;            // the task holds a frame between next and sent
 static bool s_rt_off;                   // moy_link_realtime(false)
 static volatile uint32_t s_rt_at;       // the last real-time packet put, ms | 1; 0: none
+
+static void power(lane_block_t *lb, bool low) {
+    int8_t q = 0;
+    if (low) {
+        bool less = esp_wifi_get_max_tx_power(&q) == ESP_OK && q > MOY_LINK_QUIET
+                    && esp_wifi_set_max_tx_power(MOY_LINK_QUIET) == ESP_OK;
+        lb->ceiling = less ? q : 0;
+    } else if (lb->ceiling != 0) {
+        (void)esp_wifi_set_max_tx_power(lb->ceiling);
+        lb->ceiling = 0;
+    }
+    lb->low = low;
+}
 
 static uint32_t now_ms(void) {
     return (uint32_t)moy_now_ms();
@@ -92,8 +111,14 @@ static void radio_task(void *arg) {
             lane = moy_radio_next(&s_lb->lanes, now, mac, tx, MOY_LINK_MAX, &n);
             wait = lane != MOY_RADIO_NONE ? 0u : moy_radio_wait_ms(&s_lb->lanes, now);
         }
-        s_busy = lane != MOY_RADIO_NONE;
+        bool turn = lane == MOY_RADIO_NONE && tx != NULL && s_lb->quiet != s_lb->low;
+        s_busy = lane != MOY_RADIO_NONE || turn;
         portEXIT_CRITICAL(&s_latch);
+        if (turn) {
+            power(s_lb, !s_lb->low);     // s_busy holds the block
+            s_busy = false;
+            continue;
+        }
         if (lane != MOY_RADIO_NONE) {
             bool ok = esp_now_send(mac, tx, n) == ESP_OK;
             portENTER_CRITICAL(&s_latch);
@@ -257,6 +282,8 @@ int moy_link_start(uint32_t rxbuf) {
             return ESP_ERR_NO_MEM;
         }
         moy_radio_init(&lb->lanes, lb->queue, LINK_QUEUE);
+        lb->quiet = lb->low = false;
+        lb->ceiling = 0;
         portENTER_CRITICAL(&s_latch);
         s_lb = lb;
         portEXIT_CRITICAL(&s_latch);
@@ -315,6 +342,9 @@ void moy_link_stop(void) {
     while (s_busy) {
         taskYIELD();                    // the task's one send in hand
     }
+    if (s_lb->low) {
+        power(s_lb, false);
+    }
     esp_now_deinit();
     task_end();
     portENTER_CRITICAL(&s_latch);
@@ -350,6 +380,18 @@ int moy_link_rate(int rate) {
         rate = WIFI_PHY_RATE_1M_L;
     }
     return esp_wifi_config_espnow_rate(WIFI_IF_STA, (wifi_phy_rate_t)rate);
+}
+
+void moy_link_quiet(bool on) {
+    portENTER_CRITICAL(&s_latch);
+    bool turn = s_up && s_lb != NULL && s_lb->quiet != on;
+    if (turn) {
+        s_lb->quiet = on;
+    }
+    portEXIT_CRITICAL(&s_latch);
+    if (turn) {
+        wake();
+    }
 }
 
 int moy_link_txpower(int set) {

@@ -5,6 +5,7 @@
 #   test_party_pack_on_the_page_and_on_a_console_meet  Moy Party Pack across page and console
 #   test_a_file_beams_from_the_console_to_the_page_and_back  a file beamed each way
 #   test_a_cart_beams_from_the_page_to_the_console  a cart beamed to the console's shelf
+#   test_a_cart_beams_between_two_zeros_pages  a cart each way between two Zeros' pages
 #   test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora  Moy Mesh over LoRa
 """The pair stage: a Zero and a console, both in the pass, after both
 boards' own suites (tools/board_pass.py). The Zero is the suite's board
@@ -30,6 +31,9 @@ MOYBYTE_GLASS_PEER_PORT), driven through tools/board.py.
   its MPC -- once the console off Wi-Fi has found the channel the Zero's
   station pins the page to.
 
+  TWO ZEROS. Where the peer is a Zero too, its page and the board's beam a
+  cart to each other, each over its own Zero's radio.
+
   MOY MESH OVER LORA. The Zero's service on the board takes the console's
   Moy Mesh setup, and a direct message goes each way between the two
   radios, the Zero's typed into its window on the page, each acknowledged
@@ -52,7 +56,8 @@ import glass
 from glass import check, needs, peer_needs
 from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_ID, MESH_SVC, Z,
                             _bench_over, _browse, _dm, _folder_of, _needs_password, _service_switch,
-                            _svc_look, _tagged, _until, card_up, mirror, sign_in, zero)
+                            _mirrored, _pack, _svc_look, _tagged, _until, card_up, held, mirror,
+                            sign_in, zero)
 from on_glass import ROOT
 from push_cart import MARK
 
@@ -710,6 +715,68 @@ def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
             _partner("remove", landed[0].rsplit("/", 1)[-1])
         _partner("desk")
     assert len(landed) == 1
+
+
+BEAM_CART = "aaa_beam.moy"           # the first of a page's Projects
+
+
+def _beam_cart(zero, tmp_path):
+    """BEAM_CART on the Zero's shelf, 48 KB that do not compress."""
+    d = tmp_path / zero.name / BEAM_CART
+    d.mkdir(parents=True)
+    (d / "manifest.json").write_text(json.dumps({
+        "format": "moy-1", "version": 1, "title": "AAA Beam", "id": "test.aaa_beam",
+        "runtime": "python", "main": "main.py"}))
+    (d / "main.py").write_text("def _draw():\n    cls(1)\n#%s\n" % os.urandom(24576).hex())
+    with zero.repl() as r:
+        r.put_folder(str(d), CARTS + "/" + BEAM_CART)
+
+
+def _beams_to(a, b, tmp_path):
+    """`a`'s page sends its first project, which `b`'s page takes: the notice
+    each ends on and the seconds it took."""
+    steps = sign_in(b) + [{"wait": 4000}, {"tap": list(PAGE_MENU)}, {"wait": 800},
+                          {"tap": list(PAGE_RECEIVE)}, {"wait": 1500}]
+    _browse(b, b.url, steps, tmp_path / ("listen_" + b.name), query="?dev=1", check=False)
+    out = []
+    takes = threading.Thread(target=lambda: out.append(b.browser().run(
+        card_up("/Receive .+/", 120000) + [
+            {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
+            {"key": "Enter"},
+            {"waitFor": BEAM_NOTICE % "(Got|Receive stopped|Can)", "timeout": 120000},
+            {"js": BEAM_STATE}], out=tmp_path / ("got_" + b.name), check=False)))
+    takes.start()
+    t = time.monotonic()
+    try:
+        sent, _out = _page_sends(a, [
+            {"tap": list(FILES_PROJECTS)},
+            {"wait": 800}, {"tap": list(FILES_FIRST)}, {"wait": 800},
+            {"tap": _verb_at(("SEND", "PLAY", "OPEN"), "SEND")}])
+    finally:
+        takes.join(timeout=300)
+    got = _tagged(out[0], "BEAM") if out else None
+    print("BEAM %s to %s: %s, %s, %.0f s with the page's load" % (
+        a.name, b.name, sent and sent["notice"], got and got["notice"], time.monotonic() - t))
+    return sent, got
+
+
+@needs("headless")
+@peer_needs("headless")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_cart_beams_between_two_zeros_pages(zero, mirror, tmp_path):
+    """A cart goes from the board's page to its peer's and one back, each
+    page pinned to its own Zero's channel: the sender says it was sent, the
+    receiver that it is on its shelf."""
+    _needs_password(zero)
+    with held(glass.PEER, glass.PEER_PORT, glass.PEER_DIR, tmp_path / "peer") as peer, \
+            (_mirrored(peer.url, _pack(peer)[0]) if peer.online else contextlib.nullcontext()):
+        _needs_password(peer)
+        for z in (zero, peer):
+            _beam_cart(z, tmp_path)
+        for a, b in ((zero, peer), (peer, zero)):
+            sent, got = _beams_to(a, b, tmp_path)
+            assert _said(sent, "Sent AAA Beam") and _said(got, "Got AAA Beam"), (
+                "%s to %s: sent %s, got %s" % (a.name, b.name, sent, got))
 
 
 # Last: it leaves Moy Mesh's service holding the Zero's radio (asked to

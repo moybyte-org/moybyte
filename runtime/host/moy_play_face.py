@@ -317,6 +317,7 @@ class moy_match_io_t(_c.Structure):
         ("say", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_char_p)),
         ("ctx", _c.c_void_p),
         ("last_rssi", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p, _c.POINTER(_c.c_int8))),
+        ("quiet", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_bool)),
     ]
 
 
@@ -390,6 +391,9 @@ class moy_match_t(_c.Structure):
         ("kept_peer", _c.c_uint8 * 6),
         ("kept", _c.c_uint8),
         ("kept_why", _c.c_uint8),
+        ("power_other", _c.c_bool),
+        ("quiet", _c.c_bool),
+        ("power_at", _c.c_uint32),
         ("polled", _c.c_uint32),
     ]
 
