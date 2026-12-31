@@ -1241,7 +1241,7 @@ class CEngine(Engine):
                 | (F_BAND if self.band and not _D._KEYS_DOCKED[0] else 0) | (F_BARE if self.bare else 0) | (F_GEN if self._gen_on else 0)
                 | (F_TRACE if S.TRACING else 0) | (F_UP if b & 4 else 0) | (F_DOWN if b & 8 else 0)
                 | (F_BAR if self.bar else 0) | (F_COLUMN if getattr(self._ui, "column", False) else 0)
-                | (F_PLACE if self.place and len(self.pages) == 2 else 0) | (min(255, len(self.pages)) << F_PAGES_SHIFT))
+                | (F_PLACE if self.away and len(self.pages) == 2 else 0) | (min(255, len(self.pages)) << F_PAGES_SHIFT))
 
     def still(self, content, desk):
         """Whether the frame drawn last is what a frame drawn now into
@@ -1643,7 +1643,7 @@ class CEngine(Engine):
                 return True
         if len(self.pages) > 1:
             self.pages.pop()
-            self.place = self.place and len(self.pages) > 1
+            self.away = self.away and len(self.pages) > 1
             self.root = None
             self.shown_due = True
             self.arg_due = "back"

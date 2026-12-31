@@ -163,7 +163,7 @@ s = ui.state(n=0, seen="")
 
 def more():
     s.n += 1
-    ui.push(details)
+    ui.push(details if s.n == 1 else deeper)
 
 
 def first_shown():
@@ -189,6 +189,11 @@ def details():
     with ui.page("Details", shown="details_shown"):
         ui.info("Seen", "{seen}")
         ui.link("more")
+
+
+def deeper():
+    with ui.page("Deeper", shown="details_shown"):
+        ui.info("Seen", "{seen}")
 '''
 
 
