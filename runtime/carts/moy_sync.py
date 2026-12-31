@@ -588,12 +588,14 @@ def served_carts():
 
 
 def site_door(carts_root):
-    """moy_seed.site_door over a site-mode browser's store: [[root id, rel]]
-    of each file it wrote, in order, for the page to write into that root's
-    store of record (firmware/web_runner/worker.js's siteDoor)."""
+    """moy_seed.site_door over a site-mode browser's store, for the page to do
+    in the stores of record (firmware/web_runner/worker.js's siteDoor):
+    {"wrote": [[root id, rel]] of each file it wrote, in order, "gone": the
+    cart folders it removed}."""
     import moy_seed
+    wrote, gone = moy_seed.site_door(carts_root)
     out = []
-    for path in moy_seed.site_door(carts_root):
+    for path in wrote:
         best = None
         for root in SYNC_ROOTS:
             base = root.path(carts_root).rstrip("/") + "/"
@@ -601,7 +603,7 @@ def site_door(carts_root):
                 best = (root.id, base)
         if best is not None:
             out.append([best[0], path[len(best[1]):]])
-    return out
+    return {"wrote": out, "gone": gone}
 
 
 def seed_store(root_id, src, carts_root):

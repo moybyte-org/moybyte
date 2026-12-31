@@ -629,8 +629,9 @@ def step_store(root, ver, export=_export, wrote=None):
 def site_door(root=CARTS_DIR):
     """THE DOOR for a site-mode browser's store, whose roots the page reads
     out of its store of record into the VFS and writes back what this wrote
-    (firmware/web_runner/worker.js's siteDoor): the format steps alone, the
-    export first, as sweep_store runs them. The paths written, in order.
+    (firmware/web_runner/worker.js's siteDoor): the format steps, the export
+    first, as sweep_store runs them, then the retired seeds' folders
+    (`drop_retired`). (the paths written, in order; the folders removed).
     A browser's store kept no stamp before format 2 (moy_sync.SYSTEM_FILES
     holds it since), so one with system/settings and no stamp is in format
     1, and one with neither is new, stamped in this format."""
@@ -639,18 +640,17 @@ def site_door(root=CARTS_DIR):
     if ver is None:
         if not _exists(moy_docs.system_store_path(root)):
             _save_store_version(root, STORE_FORMAT, RETIRED_GEN)
-            return [store_version_path(root)]
+            return [store_version_path(root)], []
         ver = (1, RETIRED_GEN)
         _save_store_version(root, 1, RETIRED_GEN)       # the export names it
-    if ver[0] >= STORE_FORMAT:
-        return []
     wrote = []
-    try:
-        step_store(root, ver, _export, wrote)
-    except OSError as exc:
-        print("store: format %d kept, no export (%r)" % (ver[0], exc))
-        return []
-    return wrote
+    if ver[0] < STORE_FORMAT:
+        try:
+            step_store(root, ver, _export, wrote)
+        except OSError as exc:
+            print("store: format %d kept, no export (%r)" % (ver[0], exc))
+            return [], []
+    return wrote, drop_retired(root, _names(root))
 
 
 def _on_trial():

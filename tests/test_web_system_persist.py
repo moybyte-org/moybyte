@@ -133,3 +133,23 @@ def test_a_stored_console_from_before_the_apps_prefs_steps_through_the_door(tmp_
         "doc": "sun", "doc_kind": "drawings"}, sorted(names)
     second = _load("?desktop=1", tree)
     assert "decorator" in second["STATE"]["ach"], second["STATE"]["ach"]
+
+
+def test_a_retired_seed_leaves_the_browser_s_store_for_good(tmp_path):
+    """A returning browser holds a built-in that ships no more: its folder is
+    gone from the storage after one load, and the cart beside it is not."""
+    tree = tmp_path / "opfs.json"
+    cart = {"manifest.json": json.dumps({"format": "moy-1", "title": "Old", "version": 1,
+                                         "runtime": "python", "main": "main.py"}),
+            "main.py": "def _draw():\n    cls(0)\n"}
+    old, mine = "carts/moybyte.moy_night.moy/", "carts/kenny.night.moy/"
+    held = {d + n: base64.b64encode(t.encode()).decode() for d in (old, mine) for n, t in cart.items()}
+    held[SETTINGS] = base64.b64encode(settings_text({"theme": "blocks"}).encode()).decode()
+    held["system/store.ver"] = base64.b64encode(b"moystore 2 10\n").decode()
+    tree.write_text(json.dumps(held))
+    _load("?desktop=1", tree)
+    names = json.loads(tree.read_text())
+    assert not [n for n in names if n.startswith(old)], sorted(names)
+    assert {mine + n for n in cart} <= set(names), sorted(names)
+    _load("?desktop=1", tree)
+    assert not [n for n in json.loads(tree.read_text()) if n.startswith(old)]
