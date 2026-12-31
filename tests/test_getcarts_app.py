@@ -92,9 +92,9 @@ def test_the_shelf_says_where_each_cart_stands(tmp_path):
 
 
 def test_an_update_there_is_no_room_for_says_so_and_what_to_do(tmp_path):
-    """The old copy stays until the new one stands, so an update needs its
-    whole room: a dead UPDATE says why, and names another cart, since this
-    one taken off takes its saves along."""
+    """An update that has no room, the old copy off or not: a dead UPDATE
+    says why, names another cart only where removing the others is enough,
+    and says so where the console's whole storage is not."""
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
     _open(ws, app)
@@ -102,10 +102,74 @@ def test_an_update_there_is_no_room_for_says_so_and_what_to_do(tmp_path):
     jet["state"] = "update"
     assert app._state_line(jet)[0].startswith("Update ready")
     app.free = (1000, 4096)
+    app._other_carts = lambda row: 1 << 20
     text, icon, tone = app._state_line(jet)
     assert text.startswith("Not enough room: needs ") and text.endswith(" Remove another cart first.")
     assert (icon, tone) == ("warn", "")
+    app._other_carts = lambda row: 4096
+    assert app._state_line(jet)[0].endswith(" free.")
+    app.free = (1000, 4096, 0, 8192)
+    assert app._state_line(jet) == ("Too big for this console's storage.", "warn", "")
+    assert app.blocker(jet)
     assert app._shown(jet) == "update"
+
+
+@pytest.mark.parametrize("ends", ["there", "lost", "stopped"])
+@pytest.mark.parametrize("desk", [False, True])
+def test_an_update_that_takes_the_old_version_off_first_says_so(tmp_path, monkeypatch, ends, desk):
+    """An update with no room beside the old copy and enough without it: the
+    page says what happens before Update, and one that ends with the old copy
+    off says that, offers the cart to get, and keeps its saves for it."""
+    from test_cart_store import PartNet
+    from runtime import cart_index as ci
+    repo, net = _shelf()
+    repo.add("jet", name="Jet Pot", version=2, modules=(), extra={"big.bin": b"2" * 200000})
+    root = str(tmp_path / "carts").replace("\\", "/")
+    ws, app = _ws(tmp_path, PartNet(repo.routes()), [repo.url("index.json")], **(
+        {"sys_size": (1024, 600), "panel_diagonal_in": 7.0, "windowed": True} if desk else {}))
+    if desk:
+        ws.home.open_desk()
+    old = Repo("https://mit.example/carts", "Test carts")
+    old.add("jet", name="Jet Pot", modules=(), extra={"big.bin": b"1" * 200000})
+    cart = ci.parse_index(old.index(), old.url("index.json"))[0]
+    job = ci.Install(cart, ci.plan(cart), MemNet(old.routes()), root, lambda fn: fn())
+    while job.step():
+        pass
+    (tmp_path / "carts" / "jet.moy" / "pmem.bin").write_bytes(b"saves")
+    ws.carts.rescan()
+    _open(ws, app)
+    monkeypatch.setattr("os.statvfs", lambda path: (4096, 4096, 1504, 37, 37, 0, 0, 0, 0, 255))
+    app._build_rows()
+    i = app.index("jet.moy")
+    assert app.rows[i]["state"] == "update" and app.rows[i]["plan"]["over"]
+    app._tap_row(i)
+    _frames(ws)
+    said = app._state_line(app.cur)
+    assert said[0] == ("Update ready" if desk else "Update ready: 1 → 2") + ". " + ci.OFF_FIRST
+    assert app.state().state == said[0] and app.state().get_ok
+    app._press("UPDATE")
+    for _ in range(400):
+        _frames(ws, 1)
+        if app.job is not None and app.job.took:
+            if ends == "lost":
+                app._inst.net().up = False
+                app._inst.net().routes.clear()
+            elif ends == "stopped" and not app.job.taking:
+                app.back()
+        if app.phase in ("done", "failed") or ends == "stopped" and app.phase == "cart":
+            break
+    here = tmp_path / "carts" / "jet.moy"
+    if ends == "there":
+        assert app.phase == "done" and (here / "pmem.bin").read_bytes() == b"saves"
+        assert app.cur["had"] == 2
+        return
+    assert not here.exists() and app.cur["state"] == "get"
+    if ends == "lost":
+        assert app.phase == "failed" and app._empty_words()[2][1] == ci.OLD_OFF
+    else:
+        assert app.toast[0] == "Stopped. " + ci.OLD_OFF
+    assert app._inst.find("jet.moy") is None
+    assert (tmp_path / "install" / "jet.moy.kept" / "pmem.bin").read_bytes() == b"saves"
 
 
 def test_no_room_a_restart_makes_says_to_restart(tmp_path):
@@ -119,6 +183,7 @@ def test_no_room_a_restart_makes_says_to_restart(tmp_path):
     app.free = (1000, 4096, 1 << 20)
     assert app._state_line(jet)[0].endswith(" free. Restart the console, then get it.")
     jet["state"] = "update"
+    app._other_carts = lambda row: 1 << 20
     assert app._state_line(jet)[0].endswith(" free. Restart the console, then update.")
     app.free = (1000, 4096, 4096)
     assert app._state_line(jet)[0].endswith(" free. Remove another cart first.")

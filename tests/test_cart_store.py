@@ -1035,6 +1035,319 @@ def test_an_old_copy_cut_mid_delete_never_comes_back(tmp_path):
     assert os.listdir(stage) == []
 
 
+# -- an update the store has no room for beside the old copy ------------------------
+
+STORE = 1504 * 4096                 # a CoreS3's internal store
+
+
+class PartNet(MemNet):
+    """A transport as the http worker is one: `stream(url, window, start)`,
+    its bytes in hand as soon as they are asked for."""
+
+    class _Stream:
+        def __init__(self, data, status):
+            self._b, self._status = memoryview(data), status
+
+        def state(self):
+            return (self._status,)
+
+        def available(self):
+            return len(self._b)
+
+        def ended(self):
+            return True
+
+        def readinto(self, mv):
+            n = min(len(mv), len(self._b))
+            mv[:n] = self._b[:n]
+            self._b = self._b[n:]
+            return n
+
+        def close(self):
+            pass
+
+    def __init__(self, routes=None):
+        MemNet.__init__(self, routes)
+        self.stream = self._stream
+        self.parts = []
+
+    def open(self, url):
+        if not self.up:
+            raise OSError(118, "no network")
+        return MemNet.open(self, url)
+
+    def _stream(self, url, window, start=0):
+        if not self.up:
+            raise OSError(118, "no network")
+        self.opened.append(url)
+        self.parts.append(start)
+        got = self.routes.get(url)
+        if got is None:
+            return self._Stream(b"not found", 404)
+        return self._Stream(got[start:], 206 if start else 200)
+
+
+def _du(path):
+    return ci.held_bytes(str(path), 4096)
+
+
+def _tight(tmp_path, old=1400000, new=1430000):
+    """A CoreS3's store with a cart of its own size on it (version 1 of
+    "many", a person's saves, config and written file with it), other things
+    beside it, and version 2 in the index, which does not fit beside
+    version 1 and does once that is off: (root, repo, cart, plan)."""
+    root = _store(tmp_path)
+    repo = Repo(BASE)
+
+    def add(version, size):
+        repo.add("many", version=version, modules=(), config=b'{"speed": %d}' % version, extra={
+            "gba.esp32s3.elf": bytes([version]) * size, "gbc.esp32s3.elf": bytes([version + 8]) * size,
+            "zz.txt": b"last"})
+        return _cart(repo, "many")
+    job = _install(add(1, old), root, MemNet(repo.routes()))
+    assert job.error is None, job.detail
+    folder = Path(root) / "many.moy"
+    (folder / "pmem.bin").write_bytes(b"saves")
+    (folder / "config.json").write_text('{"speed": 9}')
+    written = Path(root).parent / "apps" / "many"
+    written.mkdir(parents=True)
+    (written / "saves%2fgame.sav").write_bytes(b"level 3")
+    (Path(root).parent / "files").mkdir()
+    (Path(root).parent / "files" / "other.bin").write_bytes(b"x" * 1700000)
+    cart = add(2, new)
+    return root, repo, cart, _over(root, cart, PartNet())
+
+
+def _over(root, cart, net):
+    free = (STORE - _du(Path(root).parent), 4096)
+    entry = ci.load_record(root).get(cart["folder"])
+    return ci.make_room(root, cart, ci.plan(cart, "esp32s3", 2, free=free, entry=entry), free,
+                        entry, ci.reads_parts(net))
+
+
+def _updated(root, version=2):
+    """The new copy whole on the shelf with everything the person had."""
+    folder = Path(root) / "many.moy"
+    assert (folder / "gba.esp32s3.elf").read_bytes()[:1] == bytes([version])
+    assert (folder / "pmem.bin").read_bytes() == b"saves"
+    assert (folder / "config.json").read_text() == '{"speed": 9}'
+    assert (Path(root).parent / "apps/many/saves%2fgame.sav").read_bytes() == b"level 3"
+    assert ci.load_record(root)["many.moy"]["version"] == version
+
+
+def _stays(root):
+    _updated(root, 1)
+    stage = Path(root).parent / ci.STAGE_DIR
+    assert not stage.exists() or not os.listdir(stage)
+
+
+def test_an_update_with_no_room_beside_the_old_copy_takes_it_off_first(tmp_path):
+    root, repo, cart, p = _tight(tmp_path)
+    assert p["over"]
+    net = PartNet(repo.routes())
+    most, seen = [0], []
+
+    def session(fn):
+        out = fn()
+        most[0] = max(most[0], _du(Path(root).parent))
+        return out
+
+    def ask(stage, ahead=False):
+        seen.append((ahead, sorted(os.listdir(stage)), (Path(root) / "many.moy").exists()))
+        return None
+    job = ci.Install(cart, p, net, root, session, (), step_ms=0, ask=ask)
+    while job.step():
+        assert not (job.path or job.finished)
+    assert job.error is None, job.detail
+    assert job.took and job.path and job.done == job.total
+    _updated(root)
+    assert os.listdir(Path(root).parent / ci.STAGE_DIR) == []
+    assert most[0] <= STORE
+    # the new manifest alone first, asked about while the old copy stood
+    assert [bool(s) for s in net.parts] == [True, False]
+    assert seen[0] == (True, ["manifest.json"], True)
+    assert seen[1][0] is False and seen[1][2] is False and len(seen) == 2
+
+
+def test_an_update_cut_anywhere_with_the_old_copy_off_loses_nothing_of_the_person_s(tmp_path):
+    """The power gone after every step, then a boot's scan and Get Carts'
+    open: the old copy whole, the new one whole, or none with its saves kept,
+    and the next Get or Update ends with everything there."""
+    from runtime import moy_seed
+    top = tmp_path / "at"
+    top.mkdir()
+    root, repo, cart, p = _tight(top)
+    whole = {v: None for v in (1, 2)}
+    n, ends, was = 0, set(), None
+    while True:
+        here = tmp_path / ("cut%d" % n)
+        shutil.copytree(top, here)
+        at = str(here / "moybyte" / "carts").replace("\\", "/")
+        job = ci.Install(cart, dict(p), PartNet(repo.routes()), at, _session, (), step_ms=0)
+        more = True
+        for _ in range(n):
+            more = more and job.step()
+        del job                                             # the cut
+        folder = Path(at) / "many.moy"
+        moy_seed.settle_install(at)
+        there = folder.exists()
+        if there:
+            v = folder.joinpath("gba.esp32s3.elf").read_bytes()[0]
+            names = sorted(os.listdir(folder))
+            assert whole[v] in (None, names), "half a cart after %d steps" % n
+            whole[v] = names
+            assert (folder / "pmem.bin").read_bytes() == b"saves"
+        moy_seed.keep_record(at, os.listdir(at))
+        ci.recover(at)
+        moy_seed.keep_record(at, os.listdir(at))
+        stage = os.listdir(Path(at).parent / ci.STAGE_DIR) if (Path(at).parent / ci.STAGE_DIR).exists() else []
+        assert stage == ([] if there else ["many.moy.kept"]), n
+        assert ("many.moy" in ci.load_record(at)) == there, n
+        now = ci.cart_state(cart, p, ci.load_record(at).get("many.moy"), there,
+                            json.loads((folder / "manifest.json").read_text()) if there else None)
+        assert now in (("update", "installed") if there else ("get",)), n
+        ends.add(now)
+        if now != "installed":
+            q = _over(at, cart, PartNet())
+            assert q["over"] == there, n
+            again = ci.Install(cart, q, PartNet(repo.routes()), at, _session, ())
+            while again.step():
+                pass
+            assert again.error is None, (n, again.detail)
+        _updated(at)
+        assert os.listdir(Path(at).parent / ci.STAGE_DIR) == [], n
+        shutil.rmtree(here)
+        if not more:
+            break
+        n += 1
+        assert n < 400
+    assert ends == {"update", "get", "installed"} and n > 40
+
+
+@pytest.mark.parametrize("how", ["edited", "added", "journal", "gone"])
+def test_a_copy_with_a_person_s_changes_is_not_taken_off(tmp_path, how):
+    root, repo, cart, p = _tight(tmp_path)
+    folder = Path(root) / "many.moy"
+    if how == "edited":
+        (folder / "zz.txt").write_bytes(b"mine")
+    elif how == "added":
+        (folder / "more.txt").write_bytes(b"mine")
+    elif how == "journal":
+        (folder / "journal").mkdir()
+        (folder / "journal" / "1").write_bytes(b"mine")
+    else:
+        (folder / "zz.txt").unlink()
+    net = PartNet(repo.routes())
+    job = ci.Install(cart, p, net, root, _session, ())
+    while job.step():
+        pass
+    assert job.error == ci.CHANGED and not job.took
+    assert net.opened == []
+    _stays(root)
+
+
+@pytest.mark.parametrize("why", ["no net", "gone", "other bytes", "no range", "refused", "no"])
+def test_what_stops_an_update_before_the_download_leaves_the_old_copy(tmp_path, why):
+    root, repo, cart, p = _tight(tmp_path)
+    routes = repo.routes()
+    url = next(u for u in routes if u.endswith("many-v2/many.moy.zip"))
+    net = PartNet(routes)
+    if why == "no net":
+        net.up = False
+    elif why == "gone":
+        del net.routes[url]
+    elif why == "other bytes":
+        net.routes[url] = b"\0" * len(routes[url])
+    elif why == "no range":
+        net.stream = lambda u, w, start=0: PartNet._Stream(routes[u], 200)
+
+    def ask(stage, ahead=False):
+        assert ahead
+        if why == "refused":
+            raise ci.InstallError(ci.NOT_HERE, "a service")
+        return ["It can: everything"] if why == "no" else None
+    job = ci.Install(cart, p, net, root, _session, (), ask=ask)
+    while job.step():
+        if job.asking is not None:
+            assert job.cancel()
+    assert job.path is None and not job.took
+    assert (job.error is None) == (why == "no")
+    _stays(root)
+
+
+def test_the_install_prompt_is_asked_once_and_ahead_of_the_taking(tmp_path):
+    root, repo, cart, p = _tight(tmp_path)
+    asked = []
+    job = ci.Install(cart, p, PartNet(repo.routes()), root, _session, (), step_ms=0,
+                     ask=lambda stage, ahead=False: ["It can: talk"])
+    while job.step():
+        if job.asking is not None:
+            asked.append((Path(root) / "many.moy").exists())
+            job.agree()
+        if job.taking:
+            assert job.cancel() is False            # it ends whole
+    assert asked == [True] and job.path
+    _updated(root)
+
+
+def test_a_download_lost_once_the_old_copy_is_off_keeps_its_saves_for_the_next(tmp_path):
+    root, repo, cart, p = _tight(tmp_path)
+    net = PartNet(repo.routes())
+    job = ci.Install(cart, p, net, root, _session, (), step_ms=0)
+    while not job.took:
+        assert job.step()
+    net.up = False
+    while job.step():
+        pass
+    assert job.error and job.path is None
+    assert not (Path(root) / "many.moy").exists() and "many.moy" not in ci.load_record(root)
+    assert os.listdir(Path(root).parent / ci.STAGE_DIR) == ["many.moy.kept"]
+    p = _over(root, cart, net)
+    assert not p["over"]
+    assert _install(cart, root, PartNet(repo.routes())).path
+    _updated(root)
+    assert os.listdir(Path(root).parent / ci.STAGE_DIR) == []
+
+
+def test_a_cart_put_back_another_way_takes_what_was_kept(tmp_path):
+    """A built-in taken off and cut there is the boot's seed's to write again:
+    the saves and the config kept for it go in, but never over newer saves."""
+    from runtime import moy_seed
+    for mine in (None, b"newer"):
+        root, repo, cart, p = _tight(tmp_path / str(mine))
+        job = ci.Install(cart, p, PartNet(repo.routes()), root, _session, (), step_ms=0)
+        while job.taking or not job.took:
+            job.step()
+        moy_seed.settle_install(root)
+        folder = Path(root) / "many.moy"
+        folder.mkdir()
+        (folder / "config.json").write_text('{"speed": 1}')
+        if mine:
+            (folder / "pmem.bin").write_bytes(mine)
+        ci.recover(root)
+        assert (folder / "pmem.bin").read_bytes() == (mine or b"saves")
+        assert (folder / "config.json").read_text() == '{"speed": 9}'
+        assert os.listdir(Path(root).parent / ci.STAGE_DIR) == []
+
+
+def test_the_old_copy_goes_first_only_where_that_makes_the_room(tmp_path):
+    root, repo, cart, p = _tight(tmp_path)
+    entry = ci.load_record(root)["many.moy"]
+    need = ci.need_bytes(p, 4096)
+    held = ci.held_bytes(root + "/many.moy", 4096)
+
+    def over(free, entry=entry, parts=True):
+        return ci.make_room(root, cart, ci.plan(cart, "esp32s3", 2, entry=entry), free, entry,
+                            parts)["over"]
+    assert not over((need, 4096))                           # room for both
+    assert over((need - 1, 4096))
+    assert over((need - held + ci.SPARE, 4096))
+    assert not over((need - held + ci.SPARE - 1, 4096))     # none even so
+    assert not over((need - 1, 4096), entry=None)           # no copy this store installed
+    assert not over((need - 1, 4096), parts=False)          # a transport that reads files whole
+    assert not over(None)
+
+
 def test_remove_takes_the_folder_its_record_and_what_it_wrote(tmp_path):
     root = _store(tmp_path)
     repo = Repo(BASE)

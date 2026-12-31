@@ -982,7 +982,8 @@ def bring_addon(src, root, want=None):
 def settle_install(root):
     """What a cut left aside in `install/` (moy_store.adopt's `.old`), a rename
     each: back where its place is empty, else a `.gone`, since half an old copy
-    must never come back. Before the boot's scan, so no game is off the shelf
+    must never come back; and a `.kept` whose cart still stands, or has landed
+    with what it held, is done with. Before the boot's scan, so no game is off the shelf
     until Get Carts next opens; the rest is cart_index.recover_steps'."""
     import os
     stage = _sibling_path(root, "install")
@@ -994,6 +995,8 @@ def settle_install(root):
                 os.rename(stage + "/" + n, place)
             elif gone not in have:
                 os.rename(stage + "/" + n, stage + "/" + gone)
+        elif n.endswith(".kept") and _exists(cart_path(root, n[:-5])) and n[:-5] + ".gone" not in have:
+            os.rename(stage + "/" + n, stage + "/" + n[:-5] + ".gone")
 
 
 def restore_left(root):
@@ -1014,7 +1017,8 @@ def keep_record(root, folders):
     boot's scan, so this lists nothing) and not in the store is dropped and
     the record written again. Returns the entries dropped. A record that names only folders
     there is read and left; while `install/` holds a stage, the record is
-    left to cart_index.recover_steps, whose old copy may come back."""
+    left to cart_index.recover_steps, whose old copy may come back (a
+    `.kept`, the saves of a copy that will not, may wait there for good)."""
     text = _store.shelf_record(root)
     if text is None:
         return 0
@@ -1030,7 +1034,7 @@ def keep_record(root, folders):
     # that will not list: only a lookup that finds no folder drops an entry.
     gone = [f for f in carts if f.lower() not in have and _gone(cart_path(root, f))]
     try:
-        if not gone or _names(_sibling_path(root, "install")):
+        if not gone or [n for n in _names(_sibling_path(root, "install")) if not n.endswith(".kept")]:
             return 0
     except OSError:
         return 0
