@@ -452,28 +452,40 @@ class AppFace:
         nothing (`unchanged`)."""
         pl = self.pl
         ui = pl.ui
+        ws = pl.ws
+        if ws.frame_state.dirty or not self._stands():
+            return False
+        st = _pointer_state(ws.input, _UI_POINTER)
+        saw = self._saw
+        if st[2] & _P_DOWN or st[2] != saw[2] or saw[3] != (1 if pl.deaf or pl.detached else 0):
+            return False
+        return (st[0] == saw[0] and st[1] == saw[1]
+                or ui is not None            # (a hover that moved along what it marks)
+                and bool(_ui_draw._C.api_hover_same(ui[0], st[0], st[1], st[2] & _P_LIVE)))
+
+    def _stands(self):
+        """`still`, but for what the console marked dirty and the pointer."""
+        pl = self.pl
+        ui = pl.ui
         if (not self.on_change or not self._drew or pl.netplay is not None
                 or (ui is None and not self.rests)):
             return False
-        cv = pl.run.canvas if ui is None else ui[2]
         ws = pl.ws
-        if (ws.frame_state.dirty or self._over[2] or not self.holds(cv)
-                or self.animates()):
+        if (self._over[2] or not self.holds(pl.run.canvas if ui is None else ui[2])
+                or self.animates() or self._saw[4] != ws.look.look_gen):
             return False
-        deaf = pl.deaf or pl.detached
         i = ws.input
-        if not deaf and (getattr(i, "typed", 0) or getattr(i, "key_repeats", 0)
-                         or getattr(i, "rep_word", 0) or getattr(i, "mods", 0)):
+        if not (pl.deaf or pl.detached) and (getattr(i, "typed", 0) or getattr(i, "key_repeats", 0)
+                                             or getattr(i, "rep_word", 0) or getattr(i, "mods", 0)):
             return False
-        st = _pointer_state(i, _UI_POINTER)
-        saw = self._saw
-        if (st[2] & _P_DOWN or st[2] != saw[2]
-                or saw[3] != (1 if deaf else 0) or saw[4] != ws.look.look_gen):
-            return False
-        if ((st[0] != saw[0] or st[1] != saw[1])
-                and (ui is None or not _ui_draw._C.api_hover_same(ui[0], st[0], st[1], st[2] & _P_LIVE))):
-            return False                # a hover that moved what it marks
         return not (pl._app_layout is not None and pl._layout_moved(False))
+
+    def rides(self):
+        """Whether the page stands while its window is dragged: the drag marks
+        every frame dirty and holds the pointer down, neither the page's. A
+        Python app's, which has no tick to miss; the frame after the release
+        draws it with what came meanwhile."""
+        return self.pl.ui is not None and self._stands()
 
     def _note_saw(self, st, deaf):
         saw = self._saw

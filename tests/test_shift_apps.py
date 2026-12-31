@@ -14,6 +14,7 @@ direction), and the engine's record audit fails a shift frame whose stops
 moved outside its floor (L8's correctness direction)."""
 
 import os
+import ctypes
 
 import pytest
 
@@ -335,6 +336,87 @@ def test_drags_flings_and_key_steps_shift_byte_for_byte(tmp_path, app, bufs):
     p.settle()
     assert p.share() > 0.5, "%s shifted or drew rows on %.2f of its painted frames: %r" % (
         app, p.share(), p.kinds)
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("desk", (False, True))
+def test_a_scrolled_licence_draws_the_lines_that_came_into_view(tmp_path, desk, bufs):
+    """A licence's prose, a page on a handheld and beside the list on a desk:
+    each frame of its drag, its fling and its keys is the page drawn whole,
+    and a frame that moves it draws less than half of it again."""
+    p = Pair(tmp_path, "licences", bufs, desk=desk)
+    for ws in (p.a, p.b):
+        ws.settings_layer.licences.read("MicroPython")
+    for _ in range(20):
+        p.frame()
+    host, parts = p.a.settings_layer._sub, []
+    end, box = host.end, (ctypes.c_int32 * (4 * 24))()
+
+    def ended(*a):
+        r = end(*a)
+        if host.shifting:
+            n = _C.lib.moy_ui_api_floor((ctypes.c_uint8 * len(host.ctx)).from_buffer(host.ctx), box, 24)
+            parts.append(sum(box[4 * i + 2] * box[4 * i + 3] for i in range(n)))
+        return r
+    host.end = ended
+    if desk:
+        x, y, w, h = p.a.wm.windows["settings"].content_rect()
+        x += w * 4 // 5
+    else:
+        lay = p.a.layout
+        x, y, w, h = lay.cx + lay.cw // 2, lay.cy, lay.cw, lay.ch
+    del p.kinds[:]
+    for at, dy, steps in ((h * 3 // 4, -h // 2, 20), (h * 3 // 4, -h // 3, 3), (h // 3, h // 3, 12)):
+        p.drag(x, y + at, dy, steps)
+        for _ in range(30):
+            p.frame()
+    for _ in range(4):
+        p.both("press", "down")
+        for _ in range(8):
+            p.frame()
+    assert p.share() > 0.5, p.kinds
+    whole = w * h * (3 if desk else 5) // 5         # (on the desk its half of the page)
+    small = [n for n in parts if n < whole // 2]
+    assert len(small) > len(parts) * 2 // 3 and len(parts) > 20, (whole, parts)
+
+
+@pytest.mark.parametrize("to", ("blocks", "printed", "window"))
+def test_a_licence_under_another_theme_is_measured_in_its_face(tmp_path, to):
+    """A licence open while the theme changes scrolls to the end it has read
+    under that theme: its height is kept for one face."""
+    ends = []
+    for name in ("before", "after"):
+        ws = _console(tmp_path / name, "licences", True, desk=True)
+        drv = host_app.ConsoleDriver(ws)
+
+        def frames(n):
+            for _ in range(n):
+                _NOW[0] += 33
+                ws.pointer.visible = False
+                ws.mark_dirty()
+                drv.frame(_DT)
+        read = lambda: ws.settings_layer.licences.read("MicroPython")
+        frames(10)
+        if name == "before":
+            read()
+        frames(10)
+        ws.look.set_theme(to, persist=False, variant="light")
+        frames(10)
+        if name == "after":
+            read()
+        frames(10)
+        x, y, w, h = ws.wm.windows["settings"].content_rect()
+        x += w * 4 // 5
+        for _ in range(8):
+            drv.touch(x, y + h * 9 // 10)
+            frames(1)
+            for k in range(1, 5):
+                drv.touch_drag(x, y + h * 9 // 10 - h * k // 5)
+                frames(1)
+            drv.touch_up()
+            frames(40)
+        ends.append(bytes(ws.sys_canvas._buf))
+    assert ends[0] == ends[1]
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
