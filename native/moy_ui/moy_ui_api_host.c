@@ -443,6 +443,31 @@ static int rep_dirs(uint32_t rw) {
 
 static void host_stood(moy_ui_ctx_t *c);
 
+// What the buffer frame f draws into lacks of the page, `k` presented in turn: what each paint
+// since its own changed, together, where all of them were this page alone on the glass.
+static int host_lacks(moy_ui_host_t *h, int f, int k) {
+    rc_t u = {0, 0, 0, 0};
+    if (host_turns(h, f, k) != k) {
+        return MOY_UI_LACKS_PAGE;
+    }
+    for (int b = 0; b < k; b++) {
+        const int16_t *d = h->drew[host_slot(h, b)];
+        if (!h->whole[host_slot(h, b)] || (b < k - 1 && d[2] < 0)) {
+            return MOY_UI_LACKS_PAGE;
+        }
+        if (b == k - 1 || d[2] == 0) {
+            continue;
+        }
+        const rc_t r = {d[0], d[1], d[0] + d[2], d[1] + d[3]};
+        const int any = u.x1 > u.x0;
+        u.x0 = any && u.x0 < r.x0 ? u.x0 : r.x0, u.y0 = any && u.y0 < r.y0 ? u.y0 : r.y0;
+        u.x1 = any && u.x1 > r.x1 ? u.x1 : r.x1, u.y1 = any && u.y1 > r.y1 ? u.y1 : r.y1;
+    }
+    h->lack[0] = (int16_t)u.x0, h->lack[1] = (int16_t)u.y0;
+    h->lack[2] = (int16_t)(u.x1 - u.x0), h->lack[3] = (int16_t)(u.y1 - u.y0);
+    return u.x1 > u.x0 ? MOY_UI_LACKS_BOX : MOY_UI_LACKS_NOTHING;
+}
+
 int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, int flags,
                           int fs, const int32_t *pf, int32_t *hp) {
     moy_ui_host_t *h = &c->host;
@@ -463,6 +488,11 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
         if (h->over_on[i]) {
             memcpy(h->over[i], pf + MOY_UI_PF_OVER_X, sizeof(h->over[i]));
         }
+        if (h->only_on || h->spot[2] > 0) {
+            memcpy(h->drew[i], h->only_on ? h->only : h->spot, sizeof(h->drew[i]));
+        } else {
+            h->drew[i][2] = h->stand == 2 ? 0 : -1;
+        }
     }
     if (h->began1) {
         moy_ui_api_lag_note(c, h->hist, MOY_UI_HOST_HIST, MOY_UI_HOST_BANDS, h->began1 - 1,
@@ -471,8 +501,13 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
     if (h->stand == 1 && c->n_cur == 0) {
         host_stood(c);
     }
-    h->stand = h->kept = 0;
+    h->stand = h->kept = h->only_on = 0;
     h->spot[2] = 0;
+    const int takes = h->takes;
+    h->takes = 0;
+    if (takes && !(hp[MOY_UI_HP_SAME] & 2)) {
+        h->rn = 0;                      // another theme: no buffer holds the page
+    }
     h->within = 0;
     in[MOY_UI_IN_DT] = pf[MOY_UI_PF_DT];
     int settled = moy_ui_api_begin(c, in, surface, flags, fs);
@@ -485,12 +520,14 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
     hp[MOY_UI_HP_N] = 0;
     int got = host_plan(c, pf, hp);
     h->turns = (uint8_t)((got & MOY_UI_HB_SHIFT) && !pf[MOY_UI_PF_WIN] ? host_turns(h, f, hp[MOY_UI_HP_RETAINED]) : 0);
+    h->lacks = (int8_t)(!takes ? MOY_UI_LACKS_NONE : pf[MOY_UI_PF_ALONE] ? host_lacks(h, f, takes) : MOY_UI_LACKS_PAGE);
     // this frame's paint
     int i = h->ri + 1 >= MOY_UI_HOST_RING ? 0 : h->ri + 1;
     h->ri = (uint8_t)i;
     h->f[i] = f;
     h->key[i] = pf[MOY_UI_PF_KEY];
-    h->whole[i] = pf[MOY_UI_PF_ALONE] || pf[MOY_UI_PF_OVER] || pf[MOY_UI_PF_WIN];
+    h->whole[i] = takes ? pf[MOY_UI_PF_ALONE] != 0
+                        : pf[MOY_UI_PF_ALONE] || pf[MOY_UI_PF_OVER] || pf[MOY_UI_PF_WIN];
     h->over_on[i] = 0;
     if (h->rn < MOY_UI_HOST_RING) {
         h->rn++;
@@ -653,6 +690,24 @@ void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]) {
     for (int i = 0; i < 4; i++) {
         c->host.spot[i] = (int16_t)r[i];
     }
+}
+
+void moy_ui_api_host_takes(moy_ui_ctx_t *c, int k) {
+    c->host.takes = (uint8_t)(k > 0 && k <= MOY_UI_HOST_RING ? k : 0);
+}
+
+int moy_ui_api_host_lacks(const moy_ui_ctx_t *c, int32_t r[4]) {
+    for (int i = 0; i < 4; i++) {
+        r[i] = c->host.lack[i];
+    }
+    return c->host.lacks;
+}
+
+void moy_ui_api_host_only(moy_ui_ctx_t *c, const int32_t r[4]) {
+    for (int i = 0; i < 4; i++) {
+        c->host.only[i] = (int16_t)r[i];
+    }
+    c->host.only_on = 1;
 }
 
 void moy_ui_api_host_within(moy_ui_ctx_t *c) {

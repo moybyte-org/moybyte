@@ -697,6 +697,13 @@ static mp_obj_t ui_api_run_keeps(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_run_keeps_obj, ui_api_run_keeps);
 
+static mp_obj_t ui_api_run_turns(mp_obj_t a0, mp_obj_t a1) {
+    const int32_t *pf = words_of(a0, 11, 0, MP_ERROR_TEXT("moy_ui: 11 words"));
+    moy_ui_run_turns(pf, num(a1));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_run_turns_obj, ui_api_run_turns);
+
 static mp_obj_t ui_api_run_changed(mp_obj_t a0) {
     int32_t *out = words_of(a0, 8, 1, MP_ERROR_TEXT("moy_ui: 8 words"));
     return mp_obj_new_bool(moy_ui_run_changed(out));
@@ -1181,6 +1188,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_run_typing), MP_ROM_PTR(&ui_api_run_typing_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_due), MP_ROM_PTR(&ui_api_run_due_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_keeps), MP_ROM_PTR(&ui_api_run_keeps_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_turns), MP_ROM_PTR(&ui_api_run_turns_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_changed), MP_ROM_PTR(&ui_api_run_changed_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_typed), MP_ROM_PTR(&ui_api_run_typed_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_reveal), MP_ROM_PTR(&ui_api_run_reveal_obj) }, \
