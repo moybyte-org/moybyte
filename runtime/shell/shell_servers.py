@@ -315,6 +315,8 @@ class NavServer:
         ws = self.__ws
         if app_id == "console":
             return self._go(g, "Wants to open Settings", lambda: ws.open_settings() or True)
+        if app_id == "appearance":
+            return self._go(g, "Wants to open Theme and wallpaper", lambda: ws.open_appearance(True) or True)
         app = ws.app(app_id)
         if app is None:
             c = ws.home.installed_cart(app_id)

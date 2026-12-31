@@ -459,3 +459,56 @@ def test_a_link_on_a_wide_desk_shows_its_section_beside_the_first_page(tmp_path)
     assert sl._focused == "ota_channel" and not sl.rows.over()
     kinds = sl.rows.kinds()
     assert "quick/open_quick" in kinds and "updates/section" in kinds
+
+
+@pytest.mark.parametrize("kw,expect_split", [
+    ({"sys_size": (1280, 800), "windowed": True, "panel_diagonal_in": 10.1}, True),
+    ({"sys_size": (800, 1280), "windowed": True, "panel_diagonal_in": 10.1}, False),
+    ({}, False),
+], ids=["wide", "upright", "handheld"])
+def test_theme_and_wallpaper_inside_settings_on_all_three_sizes(tmp_path, kw, expect_split):
+    """Theme and wallpaper opens inside Settings' Home and look: beside the
+    sidebar on a wide window, a page of its own on upright and handheld."""
+    ws = _ws(tmp_path, **kw)
+    drv = _drv(ws)
+    sl = ws.settings_layer
+    sl._activate_settings_action("appearance")
+    for _ in range(6):
+        drv.frame(_DT)
+    assert sl.page == "appearance"
+    assert sl.page_title() == "Theme and wallpaper"
+    assert (sl._app_right_x > 0) is expect_split
+    sl.appearance.open_walls()
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.page_title() == "Wallpaper"
+    _back(ws, drv)
+    assert sl.page == "appearance" and sl.page_title() == "Theme and wallpaper"
+    _back(ws, drv)
+    assert sl.page is None and sl._focused == "appearance"
+
+
+def test_appearance_doors_land_in_settings_and_back_returns_to_caller(tmp_path):
+    """Opening Theme and wallpaper from the desk menu or open_appearance lands
+    on Settings' Theme and wallpaper page, and Back returns to the caller."""
+    from runtime import host_app
+    # Handheld: from home -> open_appearance -> Back returns to home
+    ws = host_app.build_workstation(str(tmp_path / "hh"))
+    drv = _drv(ws)
+    ws.open_appearance(True)
+    for _ in range(6):
+        drv.frame(_DT)
+    assert ws.screen == "settings" and ws.settings_layer.page == "appearance"
+    _back(ws, drv)
+    assert ws.screen != "settings"
+
+    # Desk: from desk menu -> _open_appearance -> Back closes Settings
+    ws2 = host_app.build_workstation(str(tmp_path / "desk"), sys_size=(1280, 800),
+                                     windowed=True, panel_diagonal_in=10.1)
+    drv2 = _drv(ws2)
+    ws2.wm._backdrop_layer._open_appearance()
+    for _ in range(6):
+        drv2.frame(_DT)
+    assert "settings" in ws2.wm.windows and ws2.settings_layer.page == "appearance"
+    _back(ws2, drv2)
+    assert "settings" not in ws2.wm.windows

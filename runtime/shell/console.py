@@ -2161,6 +2161,13 @@ class Workstation:
         self.open_settings()
         self.settings_layer.open_page("log", pid)
 
+    def open_appearance(self, return_to_caller=True):
+        """Settings' Theme and wallpaper page (appearance_app.AppearancePage):
+        what Settings' Home and look, Files, the desk's menu and the dev
+        channel open."""
+        self.open_settings()
+        self.settings_layer.open_appearance(return_to_caller)
+
     def open_tasks(self):
         """The task manager (runtime/system/tasks_ui.py): from the system
         menu and a held console key. Where no desk shows (a handheld, a desk

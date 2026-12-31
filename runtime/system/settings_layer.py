@@ -91,7 +91,8 @@ _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "
                 "computers": "Computers with SSH access", "setup": "Set up",
                 "wifi": "Wi-Fi", "bt": "Bluetooth", "tz": "Time zone",
                 "saver": "Screensaver", "paired": "Connected browsers",
-                "crash": "Last crash", "usb": "USB drive"}
+                "crash": "Last crash", "usb": "USB drive",
+                "appearance": "Theme and wallpaper"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -268,6 +269,8 @@ class SettingsLayer(Layer):
         self.setup = None             # Set up's page, made at its first open (`open_setup`)
         self.setup_alone = False      # the setup was opened over no rows (`open_setup`)
         self._setup_back = False      # the page the setup opened did its job: back to it
+        self.appearance_return = False   # opened from outside Settings: Back leaves Settings
+        self._app_right_x = 0            # left edge of the right pane when Theme and wallpaper shows beside the sidebar
         self._rows = None             # the rows' page, made at its first use (`rows`)
         self.back_title = "Settings"
 
@@ -305,6 +308,9 @@ class SettingsLayer(Layer):
         if key == "services":
             from services_ui import ServicesPage
             return ServicesPage(self, sub, dmg)
+        if key == "appearance":
+            from appearance_app import AppearancePage as P
+            return P(ws.app_context("appearance", P.NEEDS), sub, dmg)
         if key == "pages":
             from settings_ui import SettingsPages
             return SettingsPages(self, sub, dmg, self._drop)
@@ -336,6 +342,10 @@ class SettingsLayer(Layer):
         return self._page("services")
 
     @property
+    def appearance(self):
+        return self._page("appearance")
+
+    @property
     def pages(self):
         return self._page("pages")
 
@@ -363,6 +373,8 @@ class SettingsLayer(Layer):
         self._focused = None
         self._drop("wifi")
         self._drop("bt")
+        self.appearance_return = False
+        self._app_right_x = 0
         # a computer that has the card keeps the page up (usb_drive.py)
         self._stack = ["usb"] if self._usb_on() else []
         self._name_bar("Settings")
@@ -440,6 +452,8 @@ class SettingsLayer(Layer):
             return self.licences.title()
         if self.page == "log":
             return self.syslog.title()
+        if self.page == "appearance":
+            return self.appearance.title()
         return _PAGE_TITLES.get(self.page)
 
     def usb_moved(self):
@@ -1247,7 +1261,7 @@ class SettingsLayer(Layer):
         local SD image, UPDATE ONLINE checks WiFi for one (#53)."""
         ws = self.ws
         if key == "appearance":
-            ws.spine.open_app(ws.app("appearance"))   # the one appearance surface
+            self.open_appearance(False)
         elif key == "update":
             ws.update_ui.open_update()
         elif key == "update_online":
@@ -1388,12 +1402,17 @@ class SettingsLayer(Layer):
 
     @property
     def view_owed(self):
-        """A theme card's picture the setup's page waits for (`uitree_pics`):
-        the console decodes it before the frame paints (`idle_step`)."""
-        return self.page == "setup" and self.setup.engine.view_owed
+        """A theme or wallpaper card's picture the setup or Theme and wallpaper
+        page waits for (`uitree_pics`): the console decodes it before the frame
+        paints (`idle_step`)."""
+        return (self.page == "setup" and self.setup.engine.view_owed
+                or self.page == "appearance" and self.appearance.engine.view_owed)
 
     def idle_step(self):
-        self.setup.engine.idle_step()
+        if self.page == "appearance":
+            self.appearance.engine.idle_step()
+        elif self.setup is not None:
+            self.setup.engine.idle_step()
 
     def _setup_open(self, _pid=None):
         self.setup.open()
@@ -1538,6 +1557,8 @@ class SettingsLayer(Layer):
             return self.wifi_pick is not None
         if self.page in ("setup", "password"):
             return Layer.typing(self)
+        if self.page == "appearance":
+            return self.appearance.typing()
         return (self.page is None and self._focused == "name" and self.ws.text.can_type()
                 and Layer.typing(self))
 
@@ -1572,6 +1593,9 @@ class SettingsLayer(Layer):
         if view == "setup":
             self.setup.keys(i)
             return True
+        if view == "appearance":
+            self.appearance.keys(i)
+            return True
         if view is None:
             self.rows.keys(i)
         else:
@@ -1604,6 +1628,12 @@ class SettingsLayer(Layer):
             return True
         if click:
             ws.ach_ui._secret_taps = 0
+        if self.page == "appearance" and self._app_right_x > 0 and px < self._app_right_x:
+            if click:
+                self.appearance_return = False
+                self._drop("appearance")
+                self._host.point(px, py, click, bool(getattr(ws.pointer, "down", False)))
+            return True
         self._input_host().point(px, py, click, bool(getattr(ws.pointer, "down", False)))
         return True
 
@@ -1647,33 +1677,45 @@ class SettingsLayer(Layer):
                 self._sub.clear()
             if view is not None:
                 self._sub.reset()
-                self._sub.column = view not in ("log", "licences")   # (a sheet of lines; a list beside its text)
+                self._sub.column = view not in ("log", "licences", "appearance")
             else:
                 self._host.whole()    # the page drew over the rows' last frame
                 self.rows.due = True  # ...and may have moved what they show
             self._view = view
+        desk = _lb.metric_class() == _lb.DESK
+        rect = self._content()
+        if view == "appearance":
+            self.rows.place(rect, desk)
+            if self.rows.two:
+                self._draw_appearance_two(rect, desk)
+                return
+            self._app_right_x = 0
+            self._sub.column = True
+        else:
+            self._app_right_x = 0
         host = self._host if view is None else self._sub
         pressed = view is None and self.rows.pressed()     # (before the frame begun takes it)
         want = self._want if view is None else None
         if view is None:
-            self.rows.place(self._content(), _lb.metric_class() == _lb.DESK)
+            self.rows.place(rect, desk)
         if want is not None:
             self._want = None
             self.rows.focus(want)     # its section shown, and a row not drawn yet: from this frame on
             host.focus(want)          # before the frame: its keys act on it
-        host.begin(ws.sys_canvas, ws.theme_colors, self._content(),
-                   _lb.metric_class() == _lb.DESK, ws.windowed_chrome)
+        host.begin(ws.sys_canvas, ws.theme_colors, rect, desk, ws.windowed_chrome)
         was = ws.frame_state.dirty
         ws.frame_state.dirty = False             # what the rows' answers change marks it again
         if view is None:
-            self.rows.draw(ws.sys_canvas, ws.theme_colors, self._content(),
-                           _lb.metric_class() == _lb.DESK, dt=self._dt, pressed=pressed)
+            self.rows.draw(ws.sys_canvas, ws.theme_colors, rect,
+                           desk, dt=self._dt, pressed=pressed)
             self._focused = self.rows.focused()
             self._name_bar(self.page_title() or "Settings")
         else:
             self.commit_name()
             _PAGES[view][3](self)
             self._sub_focused = host.focused()
+            if view == "appearance":
+                self._name_bar(self.page_title() or "Settings")
         host.end()                    # the fade where the rows run on below
         if view is None and self.page is not None and not again:
             # a row's answer opened a page: this frame draws it, a frame
@@ -1740,6 +1782,61 @@ class SettingsLayer(Layer):
         if page.busy():
             ws.request_frame()
 
+    def open_appearance(self, return_to_caller=False):
+        """Open Theme and wallpaper inside Home and look: at the right in a
+        wide window, a page of its own on small and upright screens."""
+        self.appearance_return = bool(return_to_caller)
+        self.rows.focus("appearance")
+        self.open_page("appearance")
+
+    def _appearance_open(self, _pid=None):
+        self.appearance.open()
+
+    def _appearance_leave(self):
+        self.appearance_return = False
+        self._app_right_x = 0
+
+    def _appearance_draw(self, rect=None):
+        ws = self.ws
+        self.appearance.draw(ws.sys_canvas, ws.theme_colors, rect or self._content(),
+                             _lb.metric_class() == _lb.DESK, self._dt)
+
+    def _appearance_step(self):
+        if self.appearance.back():
+            return True
+        if self.appearance_return:
+            self.appearance_return = False
+            self._drop("appearance")
+            self.ws.exit_settings()
+            return True
+        return False
+
+    def _draw_appearance_two(self, rect, desk):
+        """Wide Settings window with Theme and wallpaper open at the right
+        beside the sidebar (keeping the sidebar live and clickable)."""
+        ws = self.ws
+        cx, cy, cw, ch = rect
+        was = ws.frame_state.dirty
+        ws.frame_state.dirty = False
+        self._host.begin(ws.sys_canvas, ws.theme_colors, rect, desk, ws.windowed_chrome)
+        self.rows.draw(ws.sys_canvas, ws.theme_colors, rect, desk, dt=self._dt, pressed=False)
+        self._host.end()
+        sb = self._host.box("quick/open_quick")
+        rx = (sb[0] + sb[2] + 4) if sb is not None else (cx + (cw * 38) // 100 + 2)
+        self._app_right_x = rx
+        rrect = (rx, cy, cx + cw - rx, ch)
+        ws.sys_canvas.rect(rrect[0], rrect[1], rrect[2], rrect[3], ws.theme_colors["panel"])
+        self._sub.column = False
+        self._sub.begin(ws.sys_canvas, ws.theme_colors, rrect, desk, ws.windowed_chrome)
+        self.commit_name()
+        self._appearance_draw(rrect)
+        self._sub_focused = self._sub.focused()
+        self._sub.end()
+        self._name_bar(self.page_title() or "Settings")
+        if ws.frame_state.dirty or self._sub.owed or self._sub.owes() or self._sub.tap == 2:
+            ws.request_frame()
+        ws.frame_state.dirty = was or ws.frame_state.dirty
+
 
 # The pages over Settings' rows: name -> (its kind, which one open of replaces;
 # its opening; its closing; its draw; the row the focus goes back to; its own
@@ -1768,12 +1865,14 @@ _PAGES = {
     "services": ("services", _L._svc_open, _L._access_close, _L._svc_draw, "services", None),
     "setup": ("setup", _L._setup_open, _L._setup_leave, _L._setup_draw, "setup",
               lambda sl: sl.setup.back()),
+    "appearance": ("appearance", _L._appearance_open, _L._appearance_leave, _L._appearance_draw,
+                   "appearance", _L._appearance_step),
 }
 del _L
 # The pages over the rows drawn by a uitree engine: name -> the attribute holding it.
 _ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
             "permissions": "permits", "backups": "backups", "password": "password", "services": "services",
-            "setup": "setup"}
+            "setup": "setup", "appearance": "appearance"}
 
 
 def _idle_word(secs):

@@ -2510,9 +2510,9 @@ class DevChannel:
             # open_app's claim result -- a False is the silent no-op an on-glass
             # harness needs to SEE; `open wifi` deep-links Settings -> wifi.
             what = parts[1] if len(parts) > 1 else ""
-            if what == "appearance" and ws.app("appearance") is not None:
-                ok = ws.spine.open_app(ws.app("appearance"))
-                print("REMOTE open appearance -> %s" % ok)
+            if what == "appearance":
+                ws.open_appearance(True)
+                print("REMOTE open appearance -> True")
                 return
             if what == "log" and hasattr(ws, "open_log"):
                 ws.open_log()

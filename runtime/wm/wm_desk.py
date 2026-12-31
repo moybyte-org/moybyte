@@ -806,17 +806,14 @@ class _BackdropLayer(Layer):
                         ("item", "OPEN", _DeskVerb(self._open_icon, key, cart), "play", "Open")]
                 break
         else:
-            if ws.registered_app("appearance") is None:
-                return False
-            rows = [("item", "APPEARANCE", _DeskVerb(self._open_appearance), "palette", "Appearance")]
+            rows = [("item", "APPEARANCE", _DeskVerb(self._open_appearance), "palette", "Theme and wallpaper")]
         if self._host is not None:
             self._host.press_end()
         ws.menu_ui.open_at(rows, (px, py))
         return True
 
     def _open_appearance(self):
-        ws = self.ws
-        ws.spine.open_app(ws.app("appearance"))
+        self.ws.open_appearance(True)
 
     def focused(self):
         """The key of the tile the keys are on as the last frame drew the
