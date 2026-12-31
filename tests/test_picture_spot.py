@@ -2,6 +2,7 @@
 the app is written in, and the glass holds the page drawn whole: a picture put again, one put
 the first time, a drawing whose shapes moved, a picture shown in several places, under words,
 as a control's icon; and a page with a popover or a dialog over it, or a pointer."""
+import collections
 import json
 import os
 import shutil
@@ -413,23 +414,25 @@ def test_a_drawing_that_lives_moves_on_by_itself(tmp_path):
     assert len(set(held)) == 1, len(set(held))
 
 
-def _posed(k):
-    """Its pose `k`: a shape on its way from the last, one that goes round, one that jumps and stands, one
-    that never moves, and a cloud that drifts under them all."""
+def _posed(k, stands=(140, 160, 210)):
+    """Its pose `k`: a shape on its way from the last, one that goes round, one that jumps and stands, one that
+    never moves, a cloud that drifts under them all, and under that one that stands in the colour `stands`."""
     def shape(kind, rgb, *at):
         return struct.pack("<BBBBBB", kind, 0, 0, 255, 1, len(at)) + struct.pack("<hBBB", 0, *rgb) \
             + struct.pack("<%dh" % len(at), *at)
     at = lambda i: shape(2, (250, 200, 90), 200 + 60 * i, 600, 50)
     eye = shape(2, (20, 20, 90), 700 + 60 * (k // 2 % 2), 300, 20)
-    return _drawing(500) + shape(9, (0, 0, 0), 1, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) \
+    return _drawing(500) + shape(2, stands, 230, 560, 90) + shape(9, (0, 0, 0), 1, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) \
         + shape(2, (250, 240, 220), 300, 300, 60) + shape(10, (0, 0, 0), 3, 150, 0, 0, 0, 0) \
         + at(k - 1) + at(k) + eye + eye + shape(2, (9, 90, 9), 900, 800, 30) * 2 \
         + shape(10, (0, 0, 0), 1, 150, 600, 700, 400, 300) + shape(2, (200, 40, 40), 680, 700, 25)
 
 
-def test_a_drawing_that_eases_takes_its_next_pose_with_what_drifts(tmp_path):
-    """A pose that comes is painted in the places that differ, and the glass is the page drawn whole then and between."""
-    spots, stood = [], []
+@pytest.mark.parametrize("stands", [False, True], ids=("same", "another"))
+def test_a_drawing_that_eases_takes_its_next_pose_with_what_drifts(stands, tmp_path):
+    """A pose that comes is painted in the places that differ, and the glass is the page drawn whole then and
+    between, also where the poses go to and fro over a shape that stands and is another each time."""
+    spots, stood, shown, colours = [], [], [], [(250 - 20 * k, 240, 20 * k) for k in range(12)]
 
     def each(ws, drv, k):
         ws.run.player.lua.exec("NOW = %d; time = function() return NOW end" % (k * 33), "the clock")
@@ -440,8 +443,17 @@ def test_a_drawing_that_eases_takes_its_next_pose_with_what_drifts(tmp_path):
             drv.frame(0)
             drv.frame(0)
             stood.append(_is_whole(ws, drv))
-    _run(tmp_path, "lua", each, [("sky", _posed(k)) for k in range(12)])
+            if stands:
+                glass = bytes(drv.rgb888())
+                there = collections.Counter(zip(glass[::3], glass[1::3], glass[2::3]))
+                seen = [c for c in colours if sum(n for at, n in there.items()
+                                                  if max(abs(a - b) for a, b in zip(at, c)) < 8) > 8]
+                assert len(seen) == 1, seen
+                shown.extend(seen)
+    poses = [_posed(k % 2, colours[k]) if stands else _posed(k) for k in range(12)]
+    _run(tmp_path, "lua", each, [("sky", pose) for pose in poses])
     assert len(spots) >= 12 and len(set(stood)) > 30, (len(spots), len(set(stood)))
+    assert not stands or len(set(shown)) > 8, set(shown)
 
 
 def _small(tmp_path, front, steps, bufs, turns):
