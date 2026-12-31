@@ -93,7 +93,7 @@ def test_a_drag_scrolls_the_control_center(tmp_path):
     assert _row(ws, "Turn off")[1] < y, "the rows go up with the finger"
     _lift(drv)
     px, py, pw, ph = ws.sysmenu.panel_rect()
-    assert _row(ws, "Services")[1] < py + ph - 8, "the last row is in view"
+    assert _row(ws, "Running in the background")[1] < py + ph - 8, "the last row is in view"
 
 
 def test_a_drag_over_music_s_card_scrolls_the_control_center(tmp_path, face):
