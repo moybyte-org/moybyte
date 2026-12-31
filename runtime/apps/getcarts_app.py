@@ -243,17 +243,31 @@ def _wait_render(lay):
     return render
 
 
-def genre_icon(cart):
+GROUPS = ("Games", "Apps", "Wallpapers")
+
+
+def group_of(cart, here=None):
+    """Which of GROUPS index entry `cart` stands under, by the type its index
+    gives (`moybyte.type`), else the type of the copy on this console, `here`:
+    a game where neither gives one, or an app that names a genre
+    (cart_listing.is_game). A theme package is for the look, as a wallpaper
+    is."""
+    t = (cart.get("moybyte") or {}).get("type") or here
+    if t == "wallpaper" or cart.get("runtime") == "theme":
+        return 2
+    return 0 if _cl.is_game(t, cart.get("genre")) else 1
+
+
+def genre_icon(row):
     """The icon a cart with no cover shows: a theme's palette, music's
-    note, an app's window, else the gamepad."""
+    note, else its group's."""
+    cart = row["cart"]
     if cart.get("runtime") == "theme":
         return "palette"
     g = cart.get("genre")
     if g == "music":
         return "music"
-    if cart.get("type") == "app":
-        return "app"
-    return "game"
+    return ("game", "app", "wallpaper")[row["group"]]
 
 
 # -- the page ---------------------------------------------------------------------
@@ -267,7 +281,7 @@ s = ui.state(
     caption="",                 # the shelf's count and its room free, on the desk's one line
     count="",                   # ...on the handheld's: the count at its start, the room at its end
     free="",
-    carts=ui.model(key="id", id="", name="", sub="", icon="", tone="", badge="", pic=ui.IMAGE),
+    carts=ui.model(key="id", id="", name="", sub="", icon="", tone="", badge="", group="", pic=ui.IMAGE),
     card=ui.row_of("carts"),
     none=False,                 # the shelf is empty
     shown=False,                # the desk's pane has a cart
@@ -386,7 +400,8 @@ def _fill_shelf(lay):
         sh = lay._shown(r)
         rows.append({"id": c["folder"], "name": c["name"],
                      "sub": state_word(r, sh) or _mb(r["plan"]["store_bytes"]),
-                     "icon": genre_icon(c), "pic": lay.cover_pic(c), "badge": BADGE.get(sh, ""),
+                     "icon": genre_icon(r), "pic": lay.cover_pic(c), "badge": BADGE.get(sh, ""),
+                     "group": GROUPS[r["group"]],
                      "tone": "value" if sh in ("update", "newer") else "danger" if sh in WRONG
                              else "dim" if sh in QUIET else ""})
     _set(lay, "carts", rows)
@@ -398,7 +413,7 @@ def _fill_shelf(lay):
 
 def _fill_cart(lay, row):
     c = row["cart"]
-    s.name, s.icon, s.meta = c["name"], genre_icon(c), lay._meta(c)
+    s.name, s.icon, s.meta = c["name"], genre_icon(row), lay._meta(c)
     s.pic = lay.cover_pic(c)
     s.genre = _cl.genre_word(c.get("genre")) or ""
     s.src = c.get("shelf") or _host_of(c.get("index") or "")
@@ -549,7 +564,7 @@ ui.action("install", "Install", install)
 
 def _cards():
     with ui.cards("carts", cur="card", changed="follow", w="{@desk?128:64}", h="{@desk?128:64}",
-                  pad="{@desk?8:12}"):
+                  pad="{@desk?8:12}", group="{.group}"):
         ui.card("open", label="{.name}", sub="{.sub}", icon="{.icon}", tone="{.tone}", badge="{.badge}",
                 image=".pic")
     ui.label("No carts on the shelf yet. Check looks again.", tone="dim", wrap="word", lines=2,
@@ -705,7 +720,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._damage = _Owed(self._damage, self)
         self.phase = "list"
         self.carts = []               # every index's carts, this session
-        self.rows = []                # [{"cart", "plan", "state", "had", "runs", "fit", "cant", "first"}]
+        # [{"cart", "plan", "state", "had", "runs", "fit", "cant", "first", "group"}]
+        self.rows = []
         self.fetched_at = None
         self.indexes = ()
         self.unreached = 0
@@ -1368,13 +1384,17 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                      "had": None, "runs": False, "fit": None} for c in carts]
             free = None
         self._find_here()
-        have = _pkg.installed_ids(self._carts_role.all())
+        here = self._carts_role.all()
+        have = _pkg.installed_ids(here)
+        types = dict((c["path"].replace("\\", "/").split("/")[-1], c.get("type"))
+                     for c in here if c.get("path"))
         for r in rows:
             c = r["cart"]
             r["fit"] = _pkg.fit_why(self._inst, c, r["plan"])
             r["cant"] = _pkg.cant_run(self._inst, c, r["plan"], r["runs"], r["fit"])
             r["first"] = _pkg.depends_why(carts, c, have)
-        rows.sort(key=lambda r: (r["state"] == "get" and r["cant"] is not None,
+            r["group"] = group_of(c, types.get(c["folder"]))
+        rows.sort(key=lambda r: (r["group"], r["state"] == "get" and r["cant"] is not None,
                                  r["cart"]["name"].lower()))
         self.rows = rows
         self._row_of = {r["cart"]["folder"]: i for i, r in enumerate(rows)}

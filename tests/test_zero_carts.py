@@ -539,7 +539,7 @@ def test_a_page_says_what_the_console_s_screen_is_too_small_for(page, zero, glas
     rows = {r["cart"]["folder"]: r for r in app.rows}
     assert (rows["moymesh.moy"]["cant"] is None) == held and rows["teapot.moy"]["cant"] is None
     if not held:
-        assert app._shown(rows["moymesh.moy"]) == "screen" and app.rows[-1] is rows["moymesh.moy"]
+        assert app._shown(rows["moymesh.moy"]) == "screen" and [r for r in app.rows if r["group"] == 0][-1] is rows["moymesh.moy"]
     assert (ws.sys_canvas.w, ws.sys_canvas.h) == (320, 240)
 
 
