@@ -51,7 +51,7 @@ def test_a_start_shows_the_fill_and_says_so_without_a_question(tmp_path, ran):
     ws = _console(tmp_path, ran)
     assert ws.look.theme_name == "custom" and not ran.exists()
     assert ws.look.wallpaper_id is None
-    assert ws.notice_up[:2] == ("Wallpaper off", "Leaves asks first. Pick it in Appearance.")
+    assert ws.notice_up[:2] == ("Wallpaper off", "Leaves asks first. Pick it in Theme and wallpaper.")
     assert not ws.confirm.open
     ws.notice_up = None
     ws.look.change("tint", "plum")

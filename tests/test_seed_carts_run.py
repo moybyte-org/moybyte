@@ -124,7 +124,7 @@ def test_a_seed_cart_survives_its_first_frames(console, folder):
     ws.cart_error = None
     cv = ws.sys_canvas
     if screen_why(cart, (cv.w, cv.h), True) is not None:    # for a larger screen: refused in words
-        assert err == "This console's has %d x %d." % (cv.w, cv.h) and ws.run.player.update is None
+        assert err == "This console's screen is too small for it." and ws.run.player.update is None
         return
     assert err is None, "%s crashes on a real console: %s" % (folder, err)
 
