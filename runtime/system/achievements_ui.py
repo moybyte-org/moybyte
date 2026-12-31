@@ -173,7 +173,7 @@ class AchievementsPage:
 
     def close(self):
         if self.page is not None:
-            self.page.close()
+            self.page.forget()
 
     def back(self):
         """Esc, B or the bar's way back: an open popover closes onto its

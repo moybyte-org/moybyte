@@ -170,7 +170,7 @@ class MonthView:
         self.off = 0
         self._t = self._wt = None
         if self.engine is not None:
-            self.engine.close()
+            self.engine.forget()
             self.engine = None
         self.host.reset()
 
@@ -340,7 +340,7 @@ class _Section:
         return True
 
     def close(self):
-        self.engine.close()
+        self.engine.forget()
         self.host.reset()
 
 
@@ -509,7 +509,7 @@ class _Rows:
 
     def closed(self):
         if self.page is not None:
-            self.page.close()
+            self.page.forget()
             self.page = None
         for g in range(_CAP):
             if self.secs[g] is not None:

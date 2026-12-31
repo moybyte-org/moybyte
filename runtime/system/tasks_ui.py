@@ -340,9 +340,9 @@ class TasksLayer(Layer):
         return False
 
     def close(self):
-        """Left by any route: the page's visit is over (`Engine.close`)."""
+        """Left by any route: the page is let go (`Engine.forget`)."""
         if self._pg is not None:
-            self._pg.close()
+            self._pg.forget()
 
     def leave(self):
         """Back where it was opened from (`Workstation.close_tasks`)."""

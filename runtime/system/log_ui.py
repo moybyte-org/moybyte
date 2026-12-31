@@ -79,7 +79,7 @@ class LogPage:
         self.got = {}
         if self.engine is not None:
             self.engine.offer({"lines": []})
-            self.engine.close()
+            self.engine.forget()
 
     def title(self):
         if self.pid is not None:

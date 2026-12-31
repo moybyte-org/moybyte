@@ -1459,9 +1459,8 @@ class SettingsLayer(Layer):
             self._close_engine(page)
 
     def _close_engine(self, page):
-        """Page `page`'s visit is over: its engine keeps its built page and
-        lets the rest go (`Engine.close`); a page never made has nothing to
-        let go, and is not made for it."""
+        """Page `page` is left: its store is let go (`Engine.forget`); a page
+        never made has none, and is not made for it."""
         holder = _ENGINES.get(page)
         if holder is None:                # one of settings_ui's pages
             held = self._made.get("pages")

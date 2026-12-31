@@ -258,7 +258,7 @@ class PairUI:
         self._qr = ("", None)
         if self._pg is not None:
             self._pg.run(_forget, action="leave")
-            self._pg.close()
+            self._pg.forget()
 
     def handle_input(self, i):
         if i.pressed("b") or i.pressed("stop") or getattr(i, "last_key", 0) == 27:

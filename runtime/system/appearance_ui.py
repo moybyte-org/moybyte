@@ -440,7 +440,7 @@ class AppearancePage:
         self.engine.open()
 
     def close(self):
-        self.engine.close()
+        self.engine.forget()
 
     def title(self):
         return "Wallpaper" if len(self.engine.pages) > 1 else "Theme and wallpaper"

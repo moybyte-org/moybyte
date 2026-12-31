@@ -175,7 +175,7 @@ class LicencesPage:
 
     def close(self):
         if self.page is not None:
-            self.page.close()
+            self.page.forget()
 
     def text_open(self):
         """A handheld's text page is up over the list."""

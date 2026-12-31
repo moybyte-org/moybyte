@@ -339,17 +339,22 @@ class CEngine(Engine):
             S._NOW.app = was
 
     def close(self):
-        """The visit is over (its host left the page): the store frees what
-        the visit made and keeps the declarations, the lowered page and
-        each slot's value, so the next open draws with no build and pushes
-        only the state that moved since."""
+        """The visit is over and its host goes on holding the page (Settings'
+        rows, a running game's): the store frees what the visit made and
+        keeps the declarations, the lowered page and each slot's value, so
+        the next open draws with no build and pushes only the state that
+        moved since. A host that is done with a page until it is opened again
+        forgets it (`forget`)."""
         Engine.close(self)
         if self._x is not None:
             self._x.close()
             self._shut = True
 
     def forget(self):
-        """The store let go whole: the next open makes and builds it again."""
+        """The store let go whole, as a page that is left does (kept, each page
+        ever opened held 1 to 11 KB of the kernel's region until the restart):
+        the next open, or a frame with no open first, loads it again, the state
+        as Python holds it."""
         Engine.forget(self)
         x, self._x = self._x, None
         self.pics = None            # the store's picture body goes with it

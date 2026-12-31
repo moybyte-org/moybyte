@@ -184,7 +184,7 @@ class SignInUI:
         """The page is left (signin.py's `leave`)."""
         self._qr = ("", None)           # its address is a secret
         if self._pg is not None:
-            self._pg.close()
+            self._pg.forget()
 
     def handle_input(self, i):
         if i.pressed("b") or i.pressed("stop") or getattr(i, "last_key", 0) == 27:
@@ -206,7 +206,7 @@ class SignInUI:
         large = not desk and min(rect[2], rect[3]) >= LARGE_FROM
         if large != self._large:
             if self._pg is not None:
-                self._pg.close()
+                self._pg.forget()
             self._large, self._pg = large, None
         self.host.begin(cv, th, rect, desk)
         pg = self.page()

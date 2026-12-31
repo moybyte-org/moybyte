@@ -279,7 +279,7 @@ class UpdateUI:
         self._let_go()
         self._open = False
         if self._pg is not None:
-            self._pg.close()
+            self._pg.forget()
         self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
         self.ws.mark_dirty()
 
@@ -293,7 +293,7 @@ class UpdateUI:
         self._let_go()
         self._open = False
         if self._pg is not None:
-            self._pg.close()
+            self._pg.forget()
 
     def _let_go(self, cancel=True):
         """Stop what the screen started -- the browser console add-on's fetch
