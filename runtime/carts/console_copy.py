@@ -49,7 +49,8 @@ def why(st):
     if left is None:
         return ""
     return "The console's copy leaves %s for carts and saves." % (
-        _mb(left) if left >= 1000000 else "%d KB" % (left // 1000))
+        "%d.%d GB" % (left >> 30, ((left * 10) >> 30) % 10) if left >= 1 << 30     # as Storage says it
+        else _mb(left) if left >= 1000000 else "%d KB" % (left // 1000))
 
 
 class ConsoleCopy:
