@@ -557,3 +557,39 @@ def test_on_the_boards_python_every_loaded_page_draws_its_built_frame(compiled, 
                  "editor_ui.head"):
         assert page in loaded, (page, sorted(loaded))
     assert not info["moved"], info["moved"]
+
+
+def test_a_loaded_page_shown_again_and_again_leaves_no_block(compiled, tmp_path, monkeypatch):
+    """A load pushes the page's rows before its open does: the pause card,
+    whose store is made anew at each show, ends each round with the blocks
+    it began with."""
+    import gc
+
+    import moy_uitree
+    from ws_helpers import boot_on_fixture, build_desktop_ws, make_drv, open_cart
+    monkeypatch.setattr(uitree_aot, "BLOBS", compiled.pages)
+    loaded = []
+    load = uitree_aot.load
+    monkeypatch.setattr(uitree_aot, "load",
+                        lambda eng, x, blob: (loaded.append(uitree_aot.key(eng.pages[0])), load(eng, x, blob))[1])
+    boot_on_fixture(monkeypatch)
+    ws = build_desktop_ws(tmp_path)
+    ws.home.open_desk()
+    drv = make_drv(ws)
+
+    def frames(n):
+        for _ in range(n):
+            drv.frame(1 / 30)
+    frames(4)
+    open_cart(ws, "Star Catcher")
+    frames(4)
+    held = []
+    for _ in range(6):
+        ws.pause.show()
+        frames(6)
+        ws.pause.close()
+        frames(3)
+        gc.collect()
+        held.append((moy_uitree.mem()[0], moy_uitree.mem()[2]))
+    assert loaded.count("pause_ui.page") == 6, loaded
+    assert len(set(held[1:])) == 1, held

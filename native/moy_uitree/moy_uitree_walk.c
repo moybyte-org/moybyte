@@ -578,7 +578,7 @@ void uit_after_removal(uit_t *e, int node)
         uit_buf_put(&nb, k, strlen(k));
     }
     int had = O && O->has;
-    char *old = had ? O->keys : NULL;
+    char *old = O ? O->keys : NULL;     // freed below, an order the last open let go of too
     uint32_t oldn = had ? O->n : 0;
     if (!O) {
         if (uit_grow((void **)&e->orders, &e->corders, e->norders + 1, sizeof *e->orders)) {
