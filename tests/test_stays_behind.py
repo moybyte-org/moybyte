@@ -176,6 +176,9 @@ def ws(request, tmp_path, monkeypatch):
     however busy the machine is."""
     now = [1000000]
     hold_ticks(monkeypatch, now, us=True)
+    world = sys.modules.get("moy_world")
+    if world is not None:
+        world._NOW[0] = None        # one for the process: an earlier test's may stand
     _carts(str(tmp_path / "carts"))
     ws = build_ws(tmp_path) if request.param == "hand" else \
         build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
