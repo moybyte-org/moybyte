@@ -1185,7 +1185,8 @@ int moy_ui_card_end(const moy_ui_sink_t *s, moy_ui_box_t pic, moy_ui_box_t conte
                     uint16_t gnd, int fs, int desk);
 // A card's state over its picture `content` after the app drew it, before
 // moy_ui_card_end (ui.card's `badge` and `tone`): a picture whose cart the
-// console cannot take (MOY_UI_TONE_DANGER) veiled toward the ground `gnd`,
+// console cannot take (MOY_UI_TONE_DIM, or _DANGER where something is wrong)
+// veiled toward the ground `gnd`,
 // then icon `slot` (else glyph table `glyph`; both -1 none) on a `surface`
 // disc at its top right, in `value` or the danger ink. A locked card's
 // (MOY_UI_TONE_LOCKED) disc reads on the veiled tile: `surface` in a light

@@ -823,11 +823,11 @@ def small_why(c, glass):
     return screen_why(m, glass) if isinstance(m, dict) else None
 
 
-def newer_why(c):
-    """Why index entry `c` waits for a newer firmware (its API level is above
-    this console's: moy_store_base.API_LEVEL), or None."""
-    level = api_above(api_level(c))
-    return None if level is None else api_text(level)
+def newer_why(c, update=False):
+    """Why index entry `c` (with `update`, a newer version of a cart this
+    console has) waits for a newer firmware (its API level is above this
+    console's: moy_store_base.API_LEVEL), or None."""
+    return None if api_above(api_level(c)) is None else api_text(update)
 
 
 def runs_on(c, have):
@@ -1262,8 +1262,7 @@ def listing(c, state=None, had=None):
     the cover of a cart the board does not hold); with `state` (cart_index.cart_state's
     word, as the board's own store has it) and `had` (the version its record
     holds). Its `moybyte.api`, `min_screen` and `saver` stay, so the page says
-    when it needs a newer firmware and leaves out what its screen is too
-    small for."""
+    when it needs a newer firmware or a bigger screen (`pkg.cant_run`)."""
     out = {}
     for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
                 "tags", "memory", "depends", "index", "shelf", "external", "revoked",

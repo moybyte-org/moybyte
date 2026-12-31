@@ -206,7 +206,7 @@ Moy: Lots of people start with blocks and move to code later. Your game comes wi
 <!-- id=getcarts -->
 
 ### New carts to try
-*Get Carts* shows carts other people have made. It needs [Wi-Fi](#wifi). Each card says how big the cart is, or *On console* if you have it already.
+*Get Carts* shows carts other people have made. It needs [Wi-Fi](#wifi). Each card says how big the cart is, or *On console* if you have it already. If a cart won't run on your console, its card says why.
 
 ### Get one
 Open a cart to read about it, then pick *Get*. If it wants to do more than a game usually does, the console asks first: *Install*, or *No*. *Update* gets a newer copy, and *Remove* takes it off the console.

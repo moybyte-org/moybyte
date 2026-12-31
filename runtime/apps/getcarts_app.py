@@ -61,7 +61,7 @@ The screens, in the order a kid meets them:
              under it takes that password before Install goes on (pkg.
              gated); one typed wrong keeps the prompt up, saying so. A
              version its index took back is not installed, and one on the
-             console says so (Taken back), offering only Remove.
+             console says so (Withdrawn), offering only Remove.
   YOUR COPY  a console that can be handed a file (the browser) first asks
              whether it can read that file from anywhere the index names --
              its mirror beside the index, then its archive's hosts; where it
@@ -114,6 +114,7 @@ import uitree_app
 import app_perms as _perms
 import cart_index as _ci
 import cart_listing as _cl
+import moy_store_base as _base
 import moy_store
 from layout_base import render_scale
 from ticks import _ticks_ms, _ticks_diff, _dots
@@ -140,12 +141,16 @@ CHECK_MS = 40
 # Where a card stands, as its sub line and its badge say it; a cart that is
 # only for the getting says its size instead.
 STATE_WORD = {"installed": "On console", "update": "Update ready", "taken": "Name taken",
-              "revoked": "Taken back", "too_big": "Too big", "noplay": "Can't play",
-              "newer": "Needs update"}
-BADGE = {"installed": "check", "update": "getcarts", "taken": "warn", "revoked": "warn",
-         "too_big": "warn", "noplay": "warn", "newer": "warn"}
-# The states a card's sub line and badge say in the danger ink, its cover veiled.
-BLOCKED = ("taken", "revoked", "too_big", "noplay", "newer")
+              "revoked": "Withdrawn", "no_room": "No room", "newer": "Update Moybyte",
+              "touch": "Needs touch", "screen": "Needs a bigger screen", "noplay": "Won't run here",
+              "too_big": "Too big to run"}
+# The states with something wrong: a card says so in the danger ink, a badge
+# on its veiled cover.
+WRONG = ("taken", "revoked")
+# The states that only say what this console is not (pkg.cant_run's kinds, and
+# a full one): the cover veiled, the words the size line's.
+QUIET = ("no_room", "touch", "screen", "noplay", "too_big")
+BADGE = {"installed": "check", "update": "getcarts", "taken": "warn", "revoked": "warn"}
 
 # The shelf caption's words when an index lists the browser console for other
 # builds and none for this image's page: an image its release did not publish
@@ -368,15 +373,22 @@ def _view(lay):
     return "busy" if ph in BUSY else "words"
 
 
+def state_word(row, st):
+    """The few words a card says for state `st`, None where it says its size."""
+    n = _base.needs_touch(row["cart"]) if st == "touch" else 0
+    return "Needs %d fingers" % n if n > 1 else STATE_WORD.get(st)
+
+
 def _fill_shelf(lay):
     rows = []
     for r in lay.rows:
         c = r["cart"]
         sh = lay._shown(r)
         rows.append({"id": c["folder"], "name": c["name"],
-                     "sub": STATE_WORD.get(sh) or _mb(r["plan"]["store_bytes"]),
+                     "sub": state_word(r, sh) or _mb(r["plan"]["store_bytes"]),
                      "icon": genre_icon(c), "pic": lay.cover_pic(c), "badge": BADGE.get(sh, ""),
-                     "tone": "value" if sh == "update" else "danger" if sh in BLOCKED else ""})
+                     "tone": "value" if sh in ("update", "newer") else "danger" if sh in WRONG
+                             else "dim" if sh in QUIET else ""})
     _set(lay, "carts", rows)
     s.none = not rows
     left, right = lay._caption()
@@ -693,8 +705,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._damage = _Owed(self._damage, self)
         self.phase = "list"
         self.carts = []               # every index's carts, this session
-        self.rows = []                # [{"cart", "plan", "state", "had", "runs", "fit"}]
-        self._touches = None          # this console's touches at once (install.touches)
+        self.rows = []                # [{"cart", "plan", "state", "had", "runs", "fit", "cant", "first"}]
         self.fetched_at = None
         self.indexes = ()
         self.unreached = 0
@@ -821,9 +832,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def _land(self):
         """The shelf, the keys on the card `cur` names, else on the first:
-        where an open and a check end. That card is `cur`, so the focus
-        landing on it moves nothing: on the desk the pane shows it beside
-        the shelf, and its page opens only when the player picks a card."""
+        where an open and a check end. On the desk the pane shows that card
+        and its verbs beside the shelf (`_pane_follows`); the keys stay on
+        the card, so an Enter opens it and is never a Get."""
         self._go("list")
         if self.rows:
             if self.cur is None:
@@ -1215,10 +1226,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         out = []
         owed = {}
         flying = {cart["cover"]["sha256"]: True for cart, _job in self._jobs}
-        glass = self._inst.screen()
         for c in carts:
             ref = c.get("cover")
-            if ref is None or c["folder"] in self._here or _ci.small_why(c, glass) is not None:
+            if ref is None or c["folder"] in self._here:
                 continue
             sha = ref["sha256"]
             if sha in owed or sha in flying:
@@ -1312,7 +1322,6 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         root = inst.root()
         chip, fmt = inst.chip()
         have = inst.runtimes()
-        self._touches = inst.touches()
         ranges = bool(getattr(inst.net(), "ranges", False))
         carts = self.carts
         board = inst.board()
@@ -1346,14 +1355,11 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                     free = inst.op(inst.free)
             rows = []
             t = _ticks_ms()
-            glass = inst.screen()
             for c in carts:                 # a store op a cart
                 if budget_ms is not None and _ticks_diff(_ticks_ms(), t) >= budget_ms:
                     yield
                     t = _ticks_ms()
-                row = inst.op(lambda: _row(c, rec))
-                if row["state"] != "get" or _ci.small_why(c, glass) is None:
-                    rows.append(row)        # (one for a larger screen is nothing to get)
+                rows.append(inst.op(lambda: _row(c, rec)))
             if budget_ms is not None:
                 yield                       # the fits, a frame of their own
         except Exception as exc:  # noqa: BLE001 -- an unreadable store lists everything as GET
@@ -1365,9 +1371,11 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         have = _pkg.installed_ids(self._carts_role.all())
         for r in rows:
             c = r["cart"]
-            r["fit"] = (_pkg.fit_why(self._inst, c, r["plan"])
-                        or _pkg.depends_why(carts, c, have))
-        rows.sort(key=lambda r: r["cart"]["name"].lower())
+            r["fit"] = _pkg.fit_why(self._inst, c, r["plan"])
+            r["cant"] = _pkg.cant_run(self._inst, c, r["plan"], r["runs"], r["fit"])
+            r["first"] = _pkg.depends_why(carts, c, have)
+        rows.sort(key=lambda r: (r["state"] == "get" and r["cant"] is not None,
+                                 r["cart"]["name"].lower()))
         self.rows = rows
         self._row_of = {r["cart"]["folder"]: i for i, r in enumerate(rows)}
         self.free = free
@@ -1406,20 +1414,21 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         """The cart page's verbs; a core cart (moy_seed.CORE) has no Remove."""
         st = self.cur["state"] if self.cur is not None else None
         if st == "get":
-            return ("GET",)
+            return () if self.cur.get("cant") else ("GET",)
         rm = () if _store.is_core(self.cur["cart"]["folder"]) else ("REMOVE",)
         if st == "installed":
             return rm + (("AGAIN",) if self._again(self.cur) else ()) + (self._go_verb(),)
         if st == "update":
-            return rm + (self._go_verb(), "UPDATE")
+            return rm + (self._go_verb(),) + (() if self.cur.get("cant") else ("UPDATE",))
         if st == "revoked":
             return rm
         return ()
 
     def blocker(self, row):
-        """Why `row` cannot be installed here, or None (pkg.blocker)."""
+        """Why `row` cannot be installed here, or None (pkg.blocker, and a
+        cart to get first)."""
         return _pkg.blocker(self._inst, row["cart"], row["plan"], self.free,
-                            row["runs"], row.get("fit"))
+                            row["runs"], row.get("fit")) or row.get("first")
 
     def _press(self, verb):
         ph = self.phase
@@ -1856,8 +1865,15 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         no shelf under it: the host leaves the app."""
         if self._tail is not None:
             return True
-        if not self._paged() or self.desk and self.phase in ("cart", "done") \
-                and not self.asking:
+        if self.desk and self.phase in ("cart", "done") and not self.asking:
+            # the pane is the shelf's: from its verbs back to the cart's card
+            card = self._card_id(self.cur) if self.cur is not None else None
+            if card is None or self.engine.focus_key in (None, card):
+                return False
+            self._focus = card
+            self._damage.all()
+            return True
+        if not self._paged():
             return False
         ph = self.phase
         if self.asking:
@@ -1985,17 +2001,14 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         return -1
 
     def _shown(self, row):
-        """Where a card stands as it says it: a cart only for the getting
-        or the updating that needs a newer firmware is Needs update, one only
-        for the getting that this console cannot take Too big or Can't play."""
-        st = row["state"]
-        if st in ("get", "update") and _ci.newer_why(row["cart"]) is not None:
-            return "newer"
-        if st == "get" and (not row["runs"] or _ci.needs_why(row["cart"], self._touches) is not None):
-            return "noplay"
-        if st == "get" and (row["fit"] or self._no_room(row)):
-            return "too_big"
-        return st
+        """Where a card stands as it says it: for a cart to get, why it is
+        nothing for this console (pkg.cant_run) or that there is no room for
+        it now. One here whose new version is nothing for this console is
+        On console, but where a newer Moybyte would do."""
+        st, cant = row["state"], row.get("cant")
+        if cant and (st == "get" or st == "update"):
+            return cant[0] if st == "get" or cant[0] == "newer" else "installed"
+        return "no_room" if st == "get" and self._no_room(row) else st
 
     def _no_room(self, row, more=0):
         if self.free is None:
@@ -2021,9 +2034,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def _pane_follows(self, folder):
         """On the desk the pane shows the card focus is on, the one in
-        `folder`: whether it moved to another."""
+        `folder`, and its verbs: whether it moved."""
         for row in self.rows:
-            if row["cart"]["folder"] == folder and row is not self.cur:
+            if row["cart"]["folder"] == folder and (row is not self.cur or self.phase == "list"):
                 self.cur = row
                 if self.phase == "list" or self.phase == "done":
                     self.phase = "cart"
@@ -2044,9 +2057,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         st = row["state"]
         arrow = " → "
         if st in ("get", "update"):
-            newer = _ci.newer_why(c)
-            if newer is not None:
-                return (newer, "warn", "")
+            cant = row.get("cant")
+            if cant:
+                return (_ci.newer_why(c, st == "update") or cant[1], "", "")
         if st == "update":
             why = self.blocker(row)
             if why:
@@ -2070,7 +2083,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("This cart was withdrawn and won't run. You can remove it.", "warn", "")
         why = self.blocker(row) if st == "get" else None
         if why:
-            return (why + self._room_hint(row, why, "get it"), "warn", "")
+            return (why + self._room_hint(row, why, "get it"), "", "")
         return None
 
     def _info(self, row, desk):
@@ -2108,7 +2121,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if self.phase in BUSY:
             return self._progress_of()[0]
         st = self._shown(row)
-        word = STATE_WORD.get(st)
+        word = state_word(row, st)
         name = row["cart"]["name"]
         return name + dot + word[0].lower() + word[1:] if word else name
 

@@ -524,7 +524,7 @@ def test_a_shelf_the_page_can_read_it_lists_itself_and_the_board_fetches_none(
 
 
 @pytest.mark.parametrize("glass,read", [((160, 128), True), ((160, 128), False), ((240, 320), True), (None, False)])
-def test_a_page_leaves_out_what_the_console_s_screen_is_too_small_for(page, zero, glass, read):
+def test_a_page_says_what_the_console_s_screen_is_too_small_for(page, zero, glass, read):
     """The carts go to the console, so its screen decides, on a list the page
     makes and on one the console does; a console with no screen (None) leaves
     it to the page, whose own is large enough here."""
@@ -536,17 +536,19 @@ def test_a_page_leaves_out_what_the_console_s_screen_is_too_small_for(page, zero
     ws.spine.open_app(app)
     _frames(ws, worker, lambda: app.phase == "list")
     held = glass is None or glass[1] > 200
-    listed = [r["cart"]["folder"] for r in app.rows]
-    assert ("moymesh.moy" in listed) == held and "teapot.moy" in listed
+    rows = {r["cart"]["folder"]: r for r in app.rows}
+    assert (rows["moymesh.moy"]["cant"] is None) == held and rows["teapot.moy"]["cant"] is None
+    if not held:
+        assert app._shown(rows["moymesh.moy"]) == "screen" and app.rows[-1] is rows["moymesh.moy"]
     assert (ws.sys_canvas.w, ws.sys_canvas.h) == (320, 240)
 
 
 def test_a_console_refuses_to_install_what_its_screen_is_too_small_for(zero):
     repo = _shelf(zero, perms={"min_screen": [200, 300]})
     zero.official.glass = lambda: (160, 128)
-    assert "moymesh.moy" not in [c["folder"] for c in _check(zero)["carts"]]
+    assert "moymesh.moy" in [c["folder"] for c in _check(zero)["carts"]], "listed: the page says why"
     doc = _install(zero, repo, "moymesh")
-    assert doc["state"] == "error" and doc["error"] == "Needs a screen of 300 x 200 or larger.", doc
+    assert doc["state"] == "error" and doc["error"] == "Needs a bigger screen.", doc
     assert not os.path.exists(zero.root + "/moymesh.moy")
     zero.official.glass = lambda: None              # no screen: the page decides
     assert _install(zero, repo, "moymesh")["state"] == "asking"

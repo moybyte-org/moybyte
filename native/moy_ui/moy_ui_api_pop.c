@@ -813,7 +813,7 @@ void mua_card_finish(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     c->fl.cast = 1;
     EACH_ROW(c, k, s, c->fin_content, c->grid_open == 1, c->page) {
         if (c->fin_slot >= 0 || c->fin_glyph >= 0 || c->fin_tone == MOY_UI_TONE_DANGER
-            || c->fin_tone == MOY_UI_TONE_LOCKED) {
+            || c->fin_tone == MOY_UI_TONE_DIM || c->fin_tone == MOY_UI_TONE_LOCKED) {
             moy_ui_card_badge(s, c->fin_content, c->fin_slot, c->fin_glyph, c->fin_tone,
                               c->fin_ground, c->fs, mua_ground_of(c));
         }
