@@ -35,8 +35,8 @@ def _frames(drv, n):
         drv.frame(DT)
 
 
-def _foreign(ws, runtime):
-    """A game of the user's own at 30 fps, no block in it, on the shelf."""
+def _foreign(ws, runtime, kind="game"):
+    """A game (or an app) of the user's own at 30 fps, no block in it, on the shelf."""
     main, src = FILES[runtime]
     d = Path(ws.carts_root) / "local.foreign.moy"
     d.mkdir()
@@ -45,7 +45,7 @@ def _foreign(ws, runtime):
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": "Foreign", "id": "local.foreign", "version": 1,
         "main": main, "runtime": runtime, "fps": 30,
-        "moybyte": {"type": "game", "permissions": ["graphics", "input"]}}), encoding="utf-8")
+        "moybyte": {"type": kind, "permissions": ["graphics", "input"]}}), encoding="utf-8")
     ws.consent.made("local.foreign")
     ws.carts.rescan()
     return d, next(c for c in ws.carts.all if c.get("title") == "Foreign")
@@ -80,10 +80,11 @@ def _need_lua(runtime):
 @pytest.mark.parametrize("runtime", ["python", "lua"])
 @pytest.mark.parametrize("board", ["p4", "guition_s3", "tdeck"])
 @pytest.mark.parametrize("home", [True, False], ids=["from_home", "over_it"])
-def test_a_cart_started_after_a_junior_run_is_left_as_it_is(tmp_path, board, runtime, home):
+@pytest.mark.parametrize("kind", ["game", "app"])
+def test_a_cart_started_after_a_junior_run_is_left_as_it_is(tmp_path, board, runtime, home, kind):
     _need_lua(runtime)
     ws, drv = _ws(tmp_path, board)
-    d, cart = _foreign(ws, runtime)
+    d, cart = _foreign(ws, runtime, kind)
     was = _held(d)
     _junior_played(ws, drv)
     if home:
