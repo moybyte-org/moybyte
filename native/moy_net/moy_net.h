@@ -641,7 +641,8 @@ size_t moy_wc_url(char *out, size_t cap, int paired);
 
 // The kernel's link where the image has one: whether it holds an address.
 int moy_net_link(uint32_t *ip);
-// Whether the kernel's station is asked for a network and has no address yet:
+// Whether the kernel's station is asked for a network, or is about to be by
+// the console's next frame (moy_wifi_frame), and has no address yet:
 // a request on the http worker's task waits for it up to MOY_NET_DIAL_MS before
 // it resolves its host, so the console asks for the link and never waits on
 // it (the media service's task waits on the gate itself, moy_net_await). The

@@ -365,6 +365,7 @@ import moy_app as _moy_app
 from crash_guard import Autorun, CrashGuard, WALLPAPER_KEY
 from front_page import FrontPage
 import app_perms as _app_perms
+import cart_listing as _cl
 import cart_uses as _uses
 import moy_carts as _carts
 
@@ -3634,7 +3635,8 @@ class Workstation:
         cart = self.launcher.selected() if self.home.shown() else None
         title = str((cart or {}).get("title") or "").strip()
         label = ("Opening %s\u2026" % title) if title else "Opening\u2026"
-        kind = _LOADING_ICON.get((cart or {}).get("type"), "play")
+        kind = (cart or {}).get("type")
+        kind = _LOADING_ICON.get("game" if kind and _cl.is_game(kind, cart.get("genre")) else kind, "play")
         h = (30 if desk else 20 * lay.fs)
         if desk:
             bx, by, bw, bh = lay.bars[0][1] if lay.bars else (0, 0, cv.w, lay.cy)

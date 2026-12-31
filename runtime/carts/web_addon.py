@@ -1124,15 +1124,12 @@ class OfficialCarts:
         root = self.inst.root()
         chip, fmt = self.inst.chip()
         ranges = bool(getattr(self.inst.net(), "ranges", False))
-        glass = self.glass()
 
         def _scan():
             rec = _ci.load_record(root)
             out = []
             for c in carts:
                 entry = rec.get(c["folder"])
-                if entry is None and glass is not None and _ci.small_why(c, glass) is not None:
-                    continue            # for a larger screen than this board's
                 p = _ci.plan(c, chip, fmt, ranges, None, entry)
                 folder = _cart_path(root, c["folder"])
                 present = _exists(folder)
@@ -1173,7 +1170,7 @@ class OfficialCarts:
         if cart is None:
             return self._end(missing)
         if not _ci.runs_on(cart, _ci.RUNTIMES):
-            return self._end("This console can't play this kind of cart.")
+            return self._end("This cart doesn't run on this console.")
         if _ci.newer_why(cart) is not None:
             return self._end(_ci.newer_why(cart))
         glass = self.glass()

@@ -220,7 +220,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
-| `min_screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one is not offered it in Get Carts, its Theme and wallpaper does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
+| `min_screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one lists it in Get Carts with the reason and no Get (`pkg.cant_run`), its Theme and wallpaper does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
 | `saver` | a wallpaper's pictures as a screensaver, `{"320x240": "gorge_saver"}`: a console whose screen is exactly that size and too small for the desk picture (`min_screen`) is offered the cart all the same, and Use makes it the screensaver (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
 | `graduated` | written by the Editor when blocks become code; never by hand | `runtime/editors/blocks.py` |
 | `editor` | `"junior"`: the Editor opens the cart in Editor Junior; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again; a cart that opens read-only opens in the full Editor | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
@@ -704,6 +704,8 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   two actions and greyed while either is off (its `when=`), one stop whose
   left and right step it, at its own width (centred where it is stacked) or
   with `grow=True` a fill whose chevrons stand at its ends.
+- `seg(..., look="cycle")` is "‹ value ›" at its row's right: a tap on its
+  left half takes the value before, one anywhere else on the row the next.
 - `seg(label, ".FIELD", text=...)` in a rows' body binds an int field of the
   row, the index of its item, its items the lines `text=` renders over the
   row. A seg's `look="pictures"` shows each item as the picture its word
@@ -1614,7 +1616,8 @@ routing.
 
 **What is installed** is the `installed` permission ("See what is
 installed"): `moybyte.installed()` answers a row for each app and game the
-home shows but your own, its `id`, its `kind`, `"app"` or `"game"`, and its
+home shows but your own, its `id`, its `kind`, `"app"` or `"game"` (an app that
+names a `genre` is a game, `docs/moy_cart_api.md`), and its
 `name` (a compiled program's: a line each, tabs between them), all apps before any game and what a finger plays before what
 needs buttons; `moybyte.cover(id)` is its cover, for `ui.pictures.put`. `open_app(id)`, the `launch`
 permission's, opens any of them; your app is put aside and kept, as another

@@ -289,6 +289,7 @@ def test_every_seed_cart_but_a_fixture_is_an_official_entry_of_its_release(tmp_p
         src = str(ROOT / "system_carts" / (cid + ".moy"))
         assert c["moybyte"]["api"] == api_level.cart_level(src, mans[cid]) and "fits" not in c["moybyte"]
         assert c["moybyte"]["core"] == (cid in moy_seed.CORE)
+        assert c["moybyte"].get("type") == mans[cid]["moybyte"].get("type"), "its group in Get Carts"
         assert c["version"] == mans[cid]["version"] and c["name"] == mans[cid]["title"]
         assert c["runtime"] == mans[cid].get("runtime", "python")
         asset, = c["assets"]
@@ -344,8 +345,7 @@ def test_another_build_lists_its_release_s_official_carts_by_api_level(tmp_path,
     assert "moybyte.moybyte_island" in newer and len(newer) < len(ahead)
     for c in ahead:
         if c["id"] in newer:
-            assert "Needs a newer firmware" in ci.newer_why(c)
-            assert "API level %d" % c["moybyte"]["api"] in ci.newer_why(c)
+            assert ci.newer_why(c) == "Update Moybyte first, then get this cart."
 
 
 def test_a_python_built_in_from_anywhere_else_is_still_refused():
@@ -507,7 +507,7 @@ def test_moybyte_island_on_a_c3_and_on_a_console_before_level_2(tmp_path, keys, 
     assert api == 7 <= moy_store_base.API_LEVEL
     assert ci.newer_why(c) is None
     monkeypatch.setattr(moy_store_base, "API_LEVEL", api - 1)
-    assert "API level %d" % api in ci.newer_why(c)
+    assert ci.newer_why(c) == "Update Moybyte first, then get this cart."
 
 
 def _rows(root, carts):

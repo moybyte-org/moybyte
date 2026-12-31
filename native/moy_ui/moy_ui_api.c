@@ -5019,6 +5019,23 @@ int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_s
     return (st & MOY_UI_ST_ACTIVATED) != 0;
 }
 
+// The `i`th of a choice's NUL-separated options, empty where it has none.
+static moy_ui_span_t mua_opt(const uint8_t *opts, size_t len, int32_t i) {
+    moy_ui_span_t v = {opts, 0};
+    for (size_t at = 0; i >= 0 && at <= len; i--) {
+        size_t e = at;
+        while (e < len && opts[e] != 0) {
+            e++;
+        }
+        if (i == 0) {
+            v.p = opts + at;
+            v.n = (uint16_t)(e - at);
+        }
+        at = e + 1;
+    }
+    return v;
+}
+
 int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_span_t label,
                           const uint8_t *opts, size_t len, int32_t cur, const moy_ui_over_t *o) {
     o = mua_over(o);
@@ -5051,6 +5068,9 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         r.value.p = opts;
         r.value.n = (uint16_t)(len > 0xffff ? 0xffff : len);
     }
+    if (kind == MOY_UI_V_CYCLE) {
+        r.value = mua_opt(opts, len, cur);
+    }
     if (kind == MOY_UI_V_SEG || kind == MOY_UI_V_TABS) {
         r.icons = o->icons;             // each option's icon before its word (o.icons)
     }
@@ -5065,11 +5085,13 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         }
         if (st & MOY_UI_ST_ACTIVATED) {
             int at = c->tap_x != INT16_MIN ? moy_ui_vrow_at(s, b, kind, &r, c->tap_x) : -1;
-            if (at >= 0) {
+            if (c->tap_x == INT16_MIN) {
+                step = 1;               // a key: the next
+            } else if (kind == MOY_UI_V_CYCLE) {
+                step = at == 0 ? -1 : 1;
+            } else if (at >= 0) {
                 cur = at;
                 step = 0;
-            } else if (c->tap_x == INT16_MIN || kind == MOY_UI_V_CYCLE) {
-                step = 1;               // a key, or a tap on a cycle: the next
             }
         }
         if (step) {
@@ -5088,22 +5110,7 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
     }
     r.cur = (int16_t)cur;
     if (kind == MOY_UI_V_CYCLE) {
-        size_t at = 0;
-        int i = 0;
-        r.value.n = 0;
-        while (at <= len && n > 0 && cur >= 0) {
-            size_t e = at;
-            while (e < len && opts[e] != 0) {
-                e++;
-            }
-            if (i == cur) {
-                r.value.p = opts + at;
-                r.value.n = (uint16_t)(e - at);
-                break;
-            }
-            i++;
-            at = e + 1;
-        }
+        r.value = mua_opt(opts, len, cur);
     }
     mua_vrow_draw(c, s, b, stacked, kind, st, o, &r);
     c->tabs_r = r;

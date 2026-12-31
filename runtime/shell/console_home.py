@@ -29,6 +29,7 @@ from project import Project
 from chrome import NAMES
 import scheduler as _scheduler
 import cron as _cron
+import cart_listing as _cl
 import moy_carts as _moy_carts
 from cart_manager import STARTER
 from moy_store_base import needs_why as _needs_why, screen_why as _screen_why
@@ -124,6 +125,12 @@ HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 _HOME_CLASSES = {"carousel": Carousel, "grid": Launcher, "icons": IconHome, "kids": KidsHome}
 
 
+def _is_app(cart):
+    """Whether `cart` is an app to a person: an app or a tool, and no game
+    typed as an app (`cart_listing.is_game`)."""
+    return cart.get("type") in ("app", "tool") and not _cl.is_game(cart["type"], cart.get("genre"))
+
+
 class Home:
 
     def __init__(self, ws):
@@ -164,7 +171,7 @@ class Home:
                 app = ws.spine.app_of(c)
                 if app is not None:
                     apps.append((app.id, "app", c))
-                elif tab == "apps" or c.get("type") in ("app", "tool"):
+                elif tab == "apps" or _is_app(c):
                     apps.append((path.rsplit("/", 1)[-1], "app", c))
                 else:
                     games.append((path.rsplit("/", 1)[-1], "game", c))
@@ -703,15 +710,16 @@ class Home:
 
     def launcher_items(self, carts, tab=None):
         """The home's `tab` (the active one by default) over `carts`
-        (docs/theme_and_shell_2026-11.md §8.10), the four without overlap:
+        (docs/theme_and_shell_2026-11.md §8.10), the four without overlap. An
+        app that names a genre is a game in all of them (`_is_app`):
 
           games  the installed carts that play -- the seeds and the store's --
                  that are not the kid's own (`CartManager.is_own`), not a
-                 registered app's and not app- or tool-typed;
+                 registered app's and no app;
           mine   the kid's own carts (made, or taken to make their own) but
-                 the app- and tool-typed ones Apps lists;
+                 the apps, which Apps lists;
           apps   the registered apps' carts (`shown_apps`), then, but on the
-                 kids desk, the installed app- and tool-typed carts no app
+                 kids desk, the installed apps no registered app
                  claims, the user's own among them (`unclaimed_apps`);
           make   "+ New" first, then every editable cart (`_make_items`).
 
@@ -740,9 +748,9 @@ class Home:
             if c.get("type") in ("wallpaper", "theme", "service") or ws.spine.is_system_app(c):
                 continue
             if tab == "mine":
-                if own(c) and (c.get("type") not in ("app", "tool") or not ws.who.loose_apps):
+                if own(c) and (not _is_app(c) or not ws.who.loose_apps):
                     out.append(c)
-            elif not own(c) and c.get("type") not in ("app", "tool"):
+            elif not own(c) and not _is_app(c):
                 out.append(c)
         if tab == "mine" and not out and manage:
             out.append(self.new_card())
@@ -758,12 +766,12 @@ class Home:
         return consent.runnable(carts) if consent is not None else list(carts)
 
     def unclaimed_apps(self, carts):
-        """The installed app- and tool-typed carts of `carts` that no
+        """The installed apps among `carts` (`_is_app`) that no
         registered app claims, the user's own (a copy of Calc, `own_copy`)
         among them: the Apps tab's tail and the desk column's (`wm_desk`).
         None where `ws.who` shows none."""
         ws = self.ws
-        return [c for c in carts if ws.who.loose_apps and c.get("type") in ("app", "tool")
+        return [c for c in carts if ws.who.loose_apps and _is_app(c)
                 and not ws.spine.is_system_app(c)]
 
     def runnable_items(self):
@@ -994,7 +1002,8 @@ class Home:
         is the console's own as well (docs/os_2026-11/processes.md §8)."""
         ws = self.ws
         carts = [c for c in carts if c.get("type") != "theme" and not ws.spine.is_system_app(c)
-                 and (c.get("type") not in ws.who.make_apart or ws.carts.is_own(c))]
+                 and (c.get("type") not in ws.who.make_apart or ws.carts.is_own(c)
+                      or _cl.is_game(c.get("type"), c.get("genre")))]
         first = [c for c in carts if _folder(c) == STARTER]
         return [self.new_card()] + first + [c for c in carts if c not in first]
 

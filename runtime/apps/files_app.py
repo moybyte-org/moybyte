@@ -35,6 +35,7 @@ kind, because a project is a thing you edit and not a directory you browse;
 Themes are the store's theme packages, whose rows open Settings' Theme and wallpaper.
 """
 
+import cart_listing as _cl
 import uitree as ui
 import uitree_app
 from picture_copies import PictureCopies
@@ -567,8 +568,10 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         out = []
         if key == PROJECTS:
             for cart in self._nav.projects():
-                label, icon = CART_KIND.get(cart.get("type") or "game",
-                                            (_cap(cart.get("type") or "cart"), "game"))
+                kind = cart.get("type") or "game"
+                if _cl.is_game(kind, cart.get("genre")):
+                    kind = "game"
+                label, icon = CART_KIND.get(kind, (_cap(kind), "game"))
                 # its title, as the home names it
                 name = cart.get("title") or shown_name(_folder_of(cart))
                 out.append((name, PROJECTS, label, icon, cart))

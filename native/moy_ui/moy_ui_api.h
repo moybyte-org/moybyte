@@ -1312,7 +1312,8 @@ int moy_ui_api_pan_go(moy_ui_ctx_t *c, int to);
 // from the left, its label only its id) take `opts` NUL-separated,
 // MOY_UI_V_SWATCH `n` colours (0xRRGGBB, little-endian words). Left and right
 // are its own while focused (a cycle wraps); activation takes the next
-// option, a tap the one tapped. Answers the new cur.
+// option, a tap the one tapped, or on a cycle's left half the one before.
+// Answers the new cur.
 int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_span_t label,
                           const uint8_t *opts, size_t len, int32_t cur, const moy_ui_over_t *o);
 // The icon box of option `i` of the tab row moy_ui_api_choice drew last, as out (x, y, w, h):
