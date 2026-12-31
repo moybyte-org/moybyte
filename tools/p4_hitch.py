@@ -140,6 +140,7 @@ def main():
             b.drain(1.2)
 
         b.open("settings")
+        b.pyexec("ws.settings_layer.open_page('achievements')")     # its first page does not scroll
         b.drain(3.0)
         b.pyexec(HOOK)
         w = b.state()["wins"]["settings"]

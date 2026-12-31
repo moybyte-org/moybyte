@@ -426,7 +426,7 @@ sheet("found", function()
         said("Locks, garage doors, alarms and doorbells aren't shown until you tap them.", { tone = "dim" })
         said("Moy Home only changes what is ticked here, and asks each time before it moves a lock, a door or an alarm.", { tone = "dim" })
         said("The doorbell rings over games too, and while Moy Home is closed. A leak, smoke, gas or an alarm that goes "
-             .. "off is told the same way. The console's Settings, Services turns that off.", { tone = "dim" })
+             .. "off is told the same way. The console's Settings, Running in the background, turns that off.", { tone = "dim" })
         said("Just an extra notice. For smoke, gas and fire you need real detectors.", { tone = "dim" })
         said("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
              { icon = "timer", shown = "no_zone" })

@@ -512,7 +512,7 @@ def test_a_right_click_on_a_taskbar_chip_opens_its_windows_menu(tmp_path):
     assert "files" not in ws.wm.windows
 
 
-def test_a_right_click_on_the_desk_offers_appearance_and_on_a_tile_open(tmp_path):
+def test_a_right_click_on_the_desk_offers_theme_and_wallpaper_and_on_a_tile_open(tmp_path):
     ws, drv = _desk_ws(tmp_path)
     back = ws.wm._backdrop_layer
     key, box, _lr, label, _cart = next(t for t in back._icon_rects() if t[0] == "files")
@@ -525,7 +525,7 @@ def test_a_right_click_on_the_desk_offers_appearance_and_on_a_tile_open(tmp_path
     assert "files" in ws.wm.windows
     d = ws.wm.desk_rect()
     _right_click(drv, d[0] + d[2] - 40, d[1] + d[3] - 40, "host")
-    assert ws.sysmenu.open and _menu_words(ws) == ["Appearance"]
+    assert ws.sysmenu.open and _menu_words(ws) == ["Theme and wallpaper"]
 
 
 def _files_with(tmp_path, *names):

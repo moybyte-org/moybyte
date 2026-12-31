@@ -144,8 +144,7 @@ def test_the_boards_wifi_is_managed_from_its_page(tmp_path):
         steps = ([{"wait": 2500},
                   {"waitFor": "window.__moyState().then(s => s.wifi && s.wifi[0])",
                    "timeout": 10000}, _say("BOOT")]
-                 + web_e2e.menu_pick("Settings")
-                 + [{"wait": 800}] + _keys(ENTER)
+                 + web_e2e.menu_pick("Settings") + web_e2e.settings_row("wifi")
                  + [_panel("p.nets.length == 2 && p.focus == 'rescan'"), _say("OPEN")]
                  # SAVE: a new network's question offers Save, which moves nothing.
                  # The password is pasted the moment the state shows its field.
