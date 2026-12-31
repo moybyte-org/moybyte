@@ -81,6 +81,8 @@ class Family(Hand):
         if how != "hand" and bool(self.ws.wm.windows["desktop"].full()) != (how == "glass"):
             self.ws.wm.toggle_max(self.ws.wm.windows["desktop"])
         self.say("TODO = function() home_now().shown.moving = false; ui.post('moving_is') end")     # (on its beat)
+        self.frames(3)
+        self.ws.look.publish()          # (made anew, as `anew` makes it, the picture is the still one)
         self.tiles = STANDS[size, how]
         self.quiet()
         for _ in range(400):            # its line to the home
@@ -182,6 +184,21 @@ class Family(Hand):
             self.frames()
         return moved()
 
+    def anew(self):
+        """The page drawn whole, over a canvas that holds none of it: a page at rest draws nothing until
+        its look is made again."""
+        ws, cv = self.ws, self.ws.run.canvas
+        x, y, w, h = map(int, self.value("(function() local x, y, w, h = content_rect() "
+                                         "return x .. ' ' .. y .. ' ' .. w .. ' ' .. h end)()").split())
+        px, wide = memoryview(cv._buf).cast("B"), 2 * cv.w
+        for row in range(y, y + h):
+            at = row * wide + 2 * x
+            px[at:at + 2 * w] = b"\x34\x12" * w
+        ws.look.publish()
+        ws.relayout()
+        ws.mark_dirty()
+        self.frames(6)
+
     # -- the check --
 
     def wrong(self):
@@ -202,9 +219,7 @@ class Family(Hand):
         out += self.over()
         if not out:
             shows = self.glass()
-            self.ws.relayout()
-            self.ws.mark_dirty()
-            self.frames(6)
+            self.anew()
             if self.glass() != shows:
                 out.append("the picture isn't the page's: drawn anew it is another, %s" % self.kept(shows))
         return out
