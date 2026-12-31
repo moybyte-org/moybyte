@@ -304,3 +304,10 @@ def test_a_typed_token_that_works_already_goes_on_and_is_told_once(tmp_path, mon
     finally:
         a.ws.spine.exit()
         a.home.close()
+
+
+def test_a_search_whose_service_was_paused_does_not_blame_the_home(a):
+    err = a.ws.run.player.lua.exec("ui.hook('ends', function() looked(nil, 'lost') end) ui.post('ends')", "ask")
+    assert err is None, err
+    _until(a, lambda: "stopped while it was looking" in a.says())
+    assert "No answer from" not in a.says()

@@ -46,7 +46,7 @@ local function str(s, i)            -- `i` past the opening quote
 end
 
 local value
-local PART = 1024                   -- characters a step of JSON.slowly reads
+local PART = 256                    -- characters a step of JSON.slowly reads
 local mark = math.huge              -- where the next step begins
 
 local function skip(s, i) return s:find("[^ \t\r\n]", i) or #s + 1 end

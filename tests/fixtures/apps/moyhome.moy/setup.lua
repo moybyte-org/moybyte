@@ -185,6 +185,7 @@ function looked(list, why, told)
             or why == "DENIED" and (let_in() ~= OUT and "You signed in at another address. Sign in again for this one."
                                     or "This token was typed for another address. Type it again.")
             or why == "ABSENT" and "This console has no Wi-Fi. Choose your network in the console's Settings, then come back and connect."
+            or why == "lost" and "Moy Home stopped while it was looking. Try again in a minute."     -- (its service: paused, or ended)
             or "No answer from " .. s.address
         return
     end

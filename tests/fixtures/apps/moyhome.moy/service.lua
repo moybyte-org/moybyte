@@ -449,6 +449,7 @@ end
 -- The next short call of one with o.step, and whether a request's answer is worth a look before the beat.
 function Src:go_on()
     if self.reads or self.bit then return self:answer() end
+    if self.asks_rooms and self.line and self.line.up then return self:ask_rooms() end
     if self.line then self.line:talk() end
 end
 function Src:busy() return self.r ~= nil or #self.jobs > 0 or self.asks_rooms ~= nil or self.asks_who ~= nil end
@@ -586,7 +587,7 @@ function Src:ask_rooms()
         a.from = from + SOME
         if not rooms or a.from > #a.items then return a.done(a.items) end
         self.asks_rooms = a
-        self:ask_rooms()
+        if self.step then self.step() end
     end)
 end
 
@@ -679,12 +680,14 @@ function Src:tick(ms)
 end
 
 -- A look at the request that runs; one a call where a call has to be short.
-local BITE = 1024
+local BITE = 512
 function Src:answer()
     local j, r = self.job_now, self.r
     if self.bit and not self.reads then
-        local bit = self.bit
-        self.bit, self.reads = #bit > BITE and bit:sub(BITE + 1) or nil, JSON.slowly(j.list, bit:sub(1, BITE))
+        local bit, at = self.bit, self.bit_at
+        self.reads = JSON.slowly(j.list, bit:sub(at, at + BITE - 1))
+        self.bit_at = at + BITE
+        if self.bit_at > #bit then self.bit = nil end
     end
     if self.reads then
         local through, got, why = self.reads()
@@ -712,7 +715,7 @@ function Src:answer()
             if not piece and cut then return self:over(j, nil, cut, true) end
             if piece and #piece > 0 then
                 if self.step then
-                    self.bit = piece
+                    self.bit, self.bit_at = piece, 1
                     return self.step()
                 end
                 j.list(piece)
@@ -943,14 +946,21 @@ function ask(n, verb, ...)
     soon()
 end
 
--- The next look at what came, one thing a look.
-local looks = false
+-- The next look at what came: one small thing after another, for BRIEF at most and the last one's end. A
+-- call is timed by the clock, and on some consoles the radio's work comes in between.
+local BRIEF = 0.005                     -- seconds
+local looks, asked_on = false, false
 function more()
+    asked_on = true
     if looks then return end
     moybyte.after(1, function()
         looks = false
-        if not src then return end
-        src:go_on()
+        local from = os.clock()
+        repeat
+            if not src then return end
+            asked_on = false
+            src:go_on()
+        until not asked_on or os.clock() - from > BRIEF
         link()
     end)
     looks = true
