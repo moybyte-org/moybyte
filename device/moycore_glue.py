@@ -304,7 +304,8 @@ def _sheet_of(project):
     run's own out of this heap, where nothing has read the sheet yet
     (`ProjectStore.defer_sheet`) and the run can fill it itself (`_sheet_file`:
     a cart with no sprites, or one whose sprites are its folder's file), else
-    its sheet's pixels, or None for none."""
+    a copy of the Editor's (`ProjectStore.play_sheet`), or None for none. A
+    harness's bare project carries only `sheet`."""
     if project is None:
         return None
     later = getattr(project, "sheet_deferred", None)
@@ -312,7 +313,8 @@ def _sheet_of(project):
     if (later is not None and later() and hasattr(_moycore, "SHEET_OWN")
             and (cart.get("path") or not cart.get("sprites"))):
         return _moycore.SHEET_OWN
-    return getattr(getattr(project, "sheet", None), "pix", None)
+    sheet = getattr(project, "play_sheet", None) or getattr(project, "sheet", None)
+    return getattr(sheet, "pix", None)
 
 
 def _sheet_file(project, h, pix):
@@ -324,9 +326,9 @@ def _sheet_file(project, h, pix):
 
 
 def _sheet_adopt(project, run, pix):
-    """`run` on `project`'s sheet from its first read on, where the run was
-    begun with a sheet of its own (`pix` SHEET_OWN): an Editor that opens it
-    edits what the run draws, as with a sheet built at the launch. The
+    """`run` on the project's `play_sheet` from the first read of the
+    Editor's on, where the run was begun with a sheet of its own (`pix`
+    SHEET_OWN): an edit then reaches it (`ProjectStore.sheet_edits`). The
     project whose hook it set, else None; `_sheet_drop` takes it back."""
     if not isinstance(pix, int):
         return None
@@ -601,8 +603,8 @@ class MoycoreRun:
         self.draw = self._draw_noop
 
     def adopt_sheet(self, sheet):
-        """The run draws `sheet` (the project's, built at its first read)
-        from now on (`_sheet_adopt`)."""
+        """The run draws `sheet` (the project's `play_sheet`), what it drew
+        copied in, from now on (`_sheet_adopt`)."""
         _moycore.sheet_adopt(self._h, sheet.pix)
 
     # -- the frame ----------------------------------------------------------

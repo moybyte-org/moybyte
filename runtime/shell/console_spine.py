@@ -729,18 +729,19 @@ class Spine:
         ws.ach.played(cart.get("path") or cart.get("title"))
         return True
 
-    def editor_holds(self):
-        """Whether the Editor has the open project open or parked (a window,
-        the back-stack, or parked behind console mode): what this console
-        holds open against the page it serves (open_guard.py)."""
-        ws = self.ws
-        wm = ws.wm
-        ed = ws.built("editor_app")
-        if ed is None or ed.project is not ws.run.project:
-            return False
+    def editor_open(self):
+        """Whether the Editor is open or parked (a window, the back-stack, or
+        parked behind console mode): what this console holds open against the
+        page it serves (open_guard.py) is its cart, whichever run is in front."""
+        wm = self.ws.wm
         wins = getattr(wm, "windows", None)
         return (("menu" in wins) if wins is not None else wm.stack.has("menu")) \
             or wm.is_parked("menu")
+
+    def editor_holds(self):
+        """Whether the Editor has the open project open or parked."""
+        ed = self.ws.built("editor_app")
+        return ed is not None and ed.project is self.ws.run.project and self.editor_open()
 
     def _project_held(self):
         """Whether the open project is another surface's: a run plays it (in

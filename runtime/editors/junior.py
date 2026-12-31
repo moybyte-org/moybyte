@@ -489,7 +489,8 @@ class Junior:
 
     def field(self):
         """The cart's Junior field (docs/junior_learning_2026-12.md §8.3):
-        its hero and its challenges, read once a cart. Its steps are the
+        its hero and its challenges, read once a cart; asking writes
+        nothing (`opened` does what an opening gives). Its steps are the
         open workspace's, as each tab's history is: another opening starts
         with none."""
         project = self.ws.run.project
@@ -505,8 +506,13 @@ class Junior:
             self.hints.opened()
             self.level = self.hints.first_open(self.mapview().count())
             self._opening = True
-            self._give_blocks()
         return self._field[1]
+
+    def opened(self):
+        """A person opened the cart in Junior (`EditorApp.enter_junior`): the
+        one door by which a game is given its blocks."""
+        self.field()
+        self._give_blocks()
 
     def hush(self):
         """Junior goes, by any way out (home, Grow, Play, another game): the

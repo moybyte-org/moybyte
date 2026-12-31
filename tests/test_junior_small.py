@@ -1408,6 +1408,21 @@ def test_the_buttons_letter_is_never_saved_and_a_stroke_reaches_the_next_play(wi
     assert saved.tget(3, 1, 1) == 9
     assert bytes(saved.tget(14, k % 8, k // 8) for k in range(64)) == junior_sign.face("A")
 
+
+def test_play_from_paint_starts_a_game_that_ended_with_nothing_painted(wide):
+    """Junior's Back ends the run: the next Play starts one, painted or not."""
+    ws, drv = wide
+    _play(ws, drv)
+    ws.editor_app.junior_full_back()
+    _run(drv)
+    assert ws.run.player.update is None
+    ws.editor_app.leave_junior(tab="paint")
+    _run(drv)
+    ws.text.leave_menu()
+    _run(drv)
+    assert ws.run.player.update is not None and ws.run.player.cart_error is None
+
+
 @pytest.mark.parametrize("sheet", ["levels", "pics"])
 def test_a_sheet_scrolled_puts_nothing_new(small, sheet):
     """A drag down a sheet's cards moves the last frame: no picture is

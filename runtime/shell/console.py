@@ -2714,6 +2714,13 @@ class Workstation:
         return self.run.player.start(self.run.project, plan=plan, chooser=chooser,
                                      playtest=playtest)
 
+    def restart(self):
+        """The front run's cart from the top, the same reader on it
+        (`Player.watch`): the cards' Restart, and an undo's run of a playtest."""
+        player = self.run.player
+        player.watch_next = player.watch
+        return self.start()
+
     # -- open-cart workspace forwards (Stage 1, project.py) -------------------
     #
     # The open cart lives on self.run.project; `cart` and `sheet` are read and
@@ -3021,20 +3028,14 @@ class Workstation:
                 _pm.flush()
             except Exception:  # noqa: BLE001
                 pass
-        # (#111) autosave-only: a workspace swap is an exit path too -- hard-commit
-        # the OUTGOING project's active Editor tab (code/sprites/map/scene/sounds/
-        # config) before it's replaced below, exactly like the removed SAVE icon
-        # used to on a tap. Only meaningful when the Editor was actually open on
-        # `_old` (editor_app.project is the SAME object -- a plain RUN from the
-        # launcher never opened the Editor, so this is a no-op there). Reset
-        # editor_app.tab to a sentinel afterward so the NEW project's landing tab
-        # switch (EditorApp.open -> set_tab, below/in open_in_editor) doesn't see a
-        # stale tab name and re-commit the fresh (already-current) workspace it
-        # just built -- save_current() no-ops on an unrecognized tab.
+        # A workspace swap is an exit path too (#111): what the Editor's tab
+        # holds is written before its parts are dropped below, into the cart
+        # the Editor has open, whichever run is in front. `put_by` leaves no
+        # tab, so the new project's landing one (EditorApp.open -> set_tab)
+        # commits nothing of the old.
         _editor_app = self._editor_app
-        if _editor_app is not None and _old is not None and _editor_app.project is _old:
-            _editor_app.save_current()
-            _editor_app.tab = None
+        if _editor_app is not None and _editor_app.project is not None:
+            _editor_app.put_by()
         # A fresh workspace for the cart being opened: the one going home left
         # (`go_home`'s), where no cart has been opened in it since and the
         # Editor does not hold it, else a new one.
@@ -3071,6 +3072,8 @@ class Workstation:
             return False
         self.run.fat_cart = cart
         self.cart = cart
+        if _editor_app is not None:
+            _editor_app.reopened(self.run.project)
         self.run.project.config = dict(self.cart["cfg"])
         cards = self._cards_layer
         if cards is not None:
@@ -3209,7 +3212,7 @@ class Workstation:
             self.leave_surface(self.TASKS)
         self.leave_surface("desktop")
         ed = self._editor_app
-        if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
+        if ed is not None and (self.text.editing_theme or ed.project is not None):
             self.leave_surface("menu")
 
     def unsaved(self):
