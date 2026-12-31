@@ -820,8 +820,9 @@ def test_a_page_that_is_given_room_slides(app, monkeypatch):
         assert len(asked) == 1 and len(sl.kept) == (2 if ws.run.player.face.peeks() else 1)
         held = sl.kept[ws.run.player.face.page_key()][0]
         assert held.live
-        for _ in range(40):                         # let go again: it is a cache like any other
-            mm.drop(mm.stats()[0] + 1, True)
+        # Let go again: it is a cache like any other, however many this process holds.
+        while held.live and mm.drop(mm.stats()[0] + 1, True):
+            pass
         assert not held.live
     finally:
         mm.chaos(mm.CHAOS_OFF)
