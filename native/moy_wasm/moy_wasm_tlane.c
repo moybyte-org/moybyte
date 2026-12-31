@@ -338,9 +338,7 @@ static void lane_free(lane_t *l) {
     }
     if (l->up) {
         if (l->hung) {
-            // Suspended inside a call that never returned: its task goes as it
-            // stands, never to run again; the pthread's record is left behind.
-            vTaskDelete(l->task);
+            moy_join_hung(l->tid);      // suspended inside a call that never returned
         } else {
             l->quit = true;
             xTaskNotifyGive(l->task);
