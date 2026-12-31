@@ -129,6 +129,15 @@ class App:
                 return
         assert until is None, "never came: " + until
 
+    def arrive(self):
+        """Turns until nothing asked for before is still on its way to the home,
+        which counts a request as it answers it."""
+        n, quiet = -1, 0
+        while quiet < 50:
+            self.tick(most=1)
+            quiet = quiet + 1 if len(self.home.asked) == n else 0
+            n = len(self.home.asked)
+
 
 @pytest.fixture
 def app(tmp_path):
@@ -290,6 +299,7 @@ def test_a_refused_token_stops_it_asking(app):
     app.home.token = "another"
     app.lua("A:watch({ 'sensor.kitchen_temperature' })")
     app.tick(until="A.link == 'refused'")
+    app.arrive()
     n = len(app.home.asked)
     app.lua("A:look(function() end)")
     app.tick(ms=5000, most=40)
