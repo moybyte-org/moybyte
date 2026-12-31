@@ -360,6 +360,13 @@ class HistoryRouter:
     # -- the bar pair --------------------------------------------------------
 
     def undo(self):
+        """`_undo` on the cart the Editor has open, where it has the keys."""
+        app = self.ws.built("editor_app")
+        if app is None or self.ws.wm.input_kind() != "menu":
+            return self._undo()
+        return app.served(self._undo)
+
+    def _undo(self):
         """Undo one step for the active Editor tab (#111). A tab with an in-RAM
         op-history (paint/map strokes, code typing bursts, block edits) UNWINDS it
         FIRST (one stroke/gesture/burst/edit/field tweak), and only once that's
@@ -378,6 +385,13 @@ class HistoryRouter:
         return self._journal_walk(False)
 
     def redo(self):
+        """`_redo` on the cart the Editor has open, where it has the keys."""
+        app = self.ws.built("editor_app")
+        if app is None or self.ws.wm.input_kind() != "menu":
+            return self._redo()
+        return app.served(self._redo)
+
+    def _redo(self):
         """Re-apply one step (the inverse of undo): local op-history redo first,
         then the durable journal redo. Returns True iff a step was taken."""
         doc = self._theme()
@@ -894,7 +908,7 @@ class HistoryRouter:
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses
         elif view == "code":
-            self._autosave_code()         # the compile gate is code's alone
+            self.ws.editor_app.served(self._autosave_code)    # the compile gate is code's alone
         else:
             self._autosave_tab()
         if out.save_failed:

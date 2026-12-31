@@ -154,6 +154,13 @@ class _HeadDamage:
         self.ws.mark_dirty()
 
 
+def _owned(fn):
+    """`fn` on the run of the cart the Editor has open (`EditorApp.served`)."""
+    def call(self, *a, **k):
+        return self.served(fn, self, *a, **k)
+    return call
+
+
 class EditorApp:
     """The authoring app: a project opened across a tab ladder + PLAY. Holds a `ws`
     back-ref (the shared draw toolkit + services seam every surface uses) and the
@@ -187,6 +194,7 @@ class EditorApp:
         # the next Play a fresh start (`start_owed`, its tabs).
         self.restart_owed = False
         self.start_owed = ()
+        self._tab_was = None    # the tab another cart's opening closed (`put_by`)
         # The theme mode (runtime/editors/theme_editor.py): the theme package open in
         # place of a cart (a ThemeDoc, else None), where Done returns to, and
         # the tab the Editor held before it.
@@ -245,6 +253,7 @@ class EditorApp:
         whatever its (unreadable) schema says: that tab is where the break is
         reported and where the file that caused it is offered."""
         self.project = project
+        self._tab_was = None
         ws = self.ws
         h = project.cart.get("h") if project.cart else None
         if h and ws.history.store.writable() and not project.read_only:
@@ -717,6 +726,7 @@ class EditorApp:
 
     # -- tab builders (the old set_menu_view body, moved verbatim) -----------------
 
+    @_owned
     def set_tab(self, view):
         """Switch the active tab, building the matching editor and toggling the
         keyboard between game (raw) and text (ASCII) modes. `EditorApp.tab` is the
@@ -883,6 +893,7 @@ class EditorApp:
         if self.theme is not None:
             return                   # the theme mode runs nothing
         ws = self.ws
+        self.come_back(end=True)
         ws.mark_dirty()             # back to the desktop repaints (#44)
         if self.tab == "music" and ws.music_ui.music_preview is not None:
             ws.music_ui._stop_music_preview()   # don't let a preview leak into the cart resume
@@ -1424,6 +1435,7 @@ class EditorApp:
         else:
             defer(self.flush_pending, toast=False, paints=False)
 
+    @_owned
     def flush_pending(self, wait=True):
         """Pay every commit `commit_later` owes, oldest first. Idempotent and
         cheap when nothing is owed, which is every frame but the one after a
@@ -1438,14 +1450,92 @@ class EditorApp:
         if wrote:
             self.ws.mark_dirty()      # a commit may move what the Editor shows
 
+    def put_by(self):
+        """Another cart opens where the Editor's stood: what its tab holds is
+        written, and the tab kept for `come_back`."""
+        self.save_current()
+        self.leave_project()
+        if self._tab_was is None:
+            self._tab_was = self.tab
+        self.tab = None
+
+    def own_run(self):
+        """The run of the cart the Editor has open: the front's, one in the
+        running set, or where that cart has none a run that plays nothing."""
+        ws, p = self.ws, self.project
+        if p is None or ws.run.project is p:
+            return ws.run
+        run = ws.procs.run_of(p)
+        return run if run is not None else ws.procs.idle_run(p)
+
+    def served(self, fn, *a, **k):
+        """`fn` with the Editor's own cart as the open one, whichever run is
+        in front: what the Editor writes, and the journal of it, goes to the
+        cart it shows."""
+        ws = self.ws
+        was, own = ws.run, self.own_run()
+        if own is was:
+            return fn(*a, **k)
+        ws.run = own
+        try:
+            return fn(*a, **k)
+        finally:
+            ws.run = was
+
+    def strayed(self):
+        """Whether another cart's run is in front of the one the Editor has open."""
+        p = self.project
+        return (p is not None and p is not self.ws.run.project and self.theme is None
+                and bool(p.cart) and not p.cart.get("gone"))
+
+    def come_back(self, end=False):
+        """The Editor has the keys again: its cart's run is the front one, as
+        a game's is that takes the focus. What another cart's opening closed
+        of its tabs is built again. False, and the person asked to close
+        it, where the front run can't go on beside it; with `end` that run
+        ends, as at a launch."""
+        ws = self.ws
+        if not self.strayed():
+            return True
+        self.save_current()
+        gone = ws.procs.run_of(self.project) is None
+        if not ws.procs.bring(self.project, end):
+            if "src" in self.project.cart:
+                ws.procs.refuse(self.project.cart, ("desktop",), self._come_anyway)
+            else:
+                ws.notices.notice("Couldn't open %.24s. Try again."
+                                  % (self.project.cart.get("title") or "that cart"), "", "warn")
+            return False
+        self.project = ws.run.project
+        tab, self._tab_was = self._tab_was, None
+        if gone:
+            ws.start(playtest=True)     # as `open_in_editor` does: ready for PLAY
+            if tab is None:
+                ws.music_ui.reset()     # its sounds are the run's
+                if self.tab == "music":
+                    self.build_tab("music")
+        if tab is not None:
+            self.open(self.project)
+            if not self.junior and tab != self.tab:
+                self.set_tab(tab)
+        ws.mark_dirty()
+        return True
+
+    def _come_anyway(self):
+        """The front game was closed for it."""
+        self.come_back(end=True)
+        self.ws.wm.move_focus("menu")
+
     def release(self):
         """The Editor was left with its workspace (`Workstation.release_editor`):
         it lets go of the project, of Junior with it, and of its head row's
         page, which the next visit makes again (`bar_zone`)."""
         self.leave_project()
         self.project = None
+        self._tab_was = None
         self._head_zone = None
 
+    @_owned
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the
         theme mode's text, else the open tab, written, and Junior quiet."""
@@ -1458,6 +1548,7 @@ class EditorApp:
             if p is not None and p.unsaved:
                 self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
 
+    @_owned
     def keep(self):
         """What the Editor holds unsaved, written now, the Editor as it was:
         False when the storage refused it."""
@@ -1474,6 +1565,7 @@ class EditorApp:
         finally:
             p.save_failed = p.save_failed or failed and p.config_owed
 
+    @_owned
     def save_current(self, finish=True):
         """Hard-commit the ACTIVE tab (#111: the autosave-only model's persist verb --
         SAVE was a tap dispatching here; now every exit path calls this directly:
@@ -1516,6 +1608,7 @@ class EditorApp:
         if finish and self.project is not None:
             self.project.finish_code()
 
+    @_owned
     def save_tab(self, tab):
         """Route ONE tab's commit to that tab's own persist verb, skipping a tab
         the clean guard can prove has nothing to write. The body `save_current`

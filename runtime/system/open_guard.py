@@ -224,14 +224,14 @@ def _open_cart(ws):
     if spine is None or run is None or run.project is None:
         return None
     ed = ws.built("editor_app") if hasattr(ws, "built") else None
-    if ed is None or ed.project is not run.project:
+    if ed is None or ed.project is None:
         return None
     try:
-        if not spine.editor_holds():
+        if not spine.editor_open():
             return None
     except Exception:  # noqa: BLE001 -- a surface mid-teardown holds nothing
         return None
-    return run.project.cart
+    return ed.project.cart
 
 
 def in_use(ws):
