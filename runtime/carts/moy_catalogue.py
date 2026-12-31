@@ -27,7 +27,9 @@ thing the store holds across them, so its rows are what take handles.
                                    against `shelf`, the root's catalogue: the
                                    entries' versions say what to write, and
                                    the shelf comes back with each folder the
-                                   seed wrote read again; the shelf's record
+                                   seed wrote read again and the retired
+                                   seeds' folders gone from the store and it
+                                   (moy_seed.drop_retired); the shelf's record
                                    (installed.json) is held to the shelf
                                    first (moy_seed.keep_record)
   mark_setup(root)                 a new store's first-run setup due, which
@@ -161,6 +163,12 @@ def seed(seed, root, shelf, progress=None):
     present = {}
     for e in shelf:
         present[e["path"][len(root) + 1:]] = e["version"]
+    gone = moy_carts.drop_retired(root, present)
+    if gone:
+        shelf = [e for e in shelf if e["path"][len(root) + 1:] not in gone]
+        for name in gone:
+            del present[name]
+            _index.release(_index.find(_key(_rid(root), name)))
     moy_carts.keep_record(root, present)
     wrote = moy_carts.seed_any(seed, root, present, progress)
     if not wrote:

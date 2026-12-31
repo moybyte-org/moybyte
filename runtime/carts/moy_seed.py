@@ -364,26 +364,28 @@ RETIRED = ("Ray Test", "Ray Lua", "Layer Test", "Battle City", "Bubble Trouble",
            "Sheets", "Beeper", "Writer")
 # Generation 5 is #162's rename: every built-in moved from `<slug>.moy` into
 # its namespace, `moybyte.<slug>.moy`, so the sweep also takes the roster's
-# own titles' bare folders (`sweep_store`'s `seed`). Generation 6 takes
-# RETIRED_FOLDERS: the names a host store gave the built-ins whose source
-# folder was not their title's slug, before system_carts/ shipped each one
-# under its id. Generation 7 takes the Wi-Fi tool, deleted 2026-10-13 when
-# Settings' panel became the one Wi-Fi implementation. Generation 8 takes the
-# seed Mesh, which left the seed set 2026-11-10 for moybyte-org/carts: by its
-# folder, never its title, whose bare folder (mesh.moy) is the installed one.
-# It also takes RETIRED_SIBLINGS, folders beside the carts folder: `written/`
-# held a compiled cart's written files until they moved to `apps/<id>/`
-# (bd4d890a9, 2026-11-08), and nothing reads it. The generation lives in the
-# store's stamp (`store.ver`, below); `retired.ver`, which held it alone
-# before the stamp, is a sibling the sweep takes.
-# Generation 9 takes, by folder, the seven carts cut from the seed set on
-# 2026-11-18. The test fixtures left every image that day too, and they stay:
-# a store keeps the copy it was seeded, edited or not (tests/fixtures/
-# store_trial's Bench), as it keeps any cart, and a tool that runs one pushes
-# it over that copy. Generation 10 takes Tap Game, which Tap Only Red, rebuilt
-# in blocks, replaced on 2026-11-18. An official cart no store is seeded with
-# (`"seed": false`, Bullet Storm) is no retired one: a store that holds it
-# keeps it.
+# own titles' bare folders (`sweep_store`'s `seed`). Generation 8 takes
+# RETIRED_SIBLINGS, folders beside the carts folder: `written/` held a
+# compiled cart's written files until they moved to `apps/<id>/` (bd4d890a9,
+# 2026-11-08), and nothing reads it. The generation lives in the store's stamp
+# (`store.ver`, below); `retired.ver`, which held it alone before the stamp,
+# is a sibling the sweep takes.
+#
+# RETIRED_FOLDERS are the built-ins' own folders, `moybyte.<slug>.moy`, and
+# go by what the store HOLDS, not by the generation (`drop_retired`): no kid's
+# cart is in that namespace, and an older firmware put back by cable seeds one
+# again under a stamp that says it is gone. Whoever drops them has the store's
+# listing in hand, so a store with none pays no read. Among them: the names a
+# host store gave the built-ins whose source folder was not their title's
+# slug; the Wi-Fi tool, deleted 2026-10-13 when Settings' panel became the one
+# Wi-Fi implementation; the seed Mesh, which left for moybyte-org/carts
+# 2026-11-10, whose installed one is the bare mesh.moy; the seven cut from the
+# seed set on 2026-11-18; and Tap Game, which Tap Only Red replaced that day.
+# The test fixtures left every image that day too, and they stay: a store
+# keeps the copy it was seeded, edited or not (tests/fixtures/store_trial's
+# Bench), and a tool that runs one pushes it over that copy. An official cart
+# no store is seeded with (`"seed": false`, Bullet Storm) is no retired one: a
+# store that holds it keeps it.
 # Each name whole: a tuple of constants is the image's, one a loop makes is the
 # heap's for as long as the host runs.
 RETIRED_FOLDERS = (
@@ -549,21 +551,22 @@ def load_retired_version(root=CARTS_DIR):
 
 
 def prune_retired(root=CARTS_DIR, titles=RETIRED, generation=RETIRED_GEN,
-                  folders=(), siblings=(), ver=None):
+                  siblings=(), ver=None):
     """Remove the folders of seeds that no longer ship, once per store: each
-    title's bare folder, each of `folders` by name, and each of `siblings`
-    beside the carts folder. `ver` is the stamp the caller already read.
+    title's bare folder, and each of `siblings` beside the carts folder; none
+    while this image is on trial, whose old image may come back. `ver` is the
+    stamp the caller already read.
 
     Returns the number of folders removed (0 when the store is already at this
     generation, which is the warm-boot path and costs one small file read)."""
     if ver is None:
         ver = load_store_version(root)
     fmt, gen = ver if ver is not None else (STORE_FORMAT, 0)
-    if gen >= generation:
+    if gen >= generation or _on_trial():
         return 0
     gone = 0
-    names = [cart_folder(t) for t in titles] + list(folders)
-    paths = [cart_path(root, n) for n in names] + [_sibling_path(root, n) for n in siblings]
+    paths = [cart_path(root, cart_folder(t)) for t in titles]
+    paths += [_sibling_path(root, n) for n in siblings]
     for d in paths:
         if _exists(d):
             _rmtree(d)
@@ -573,6 +576,23 @@ def prune_retired(root=CARTS_DIR, titles=RETIRED, generation=RETIRED_GEN,
         _save_store_version(root, fmt, generation)
     except OSError:
         return gone          # a read-only store: sweep again next boot, harmless
+    return gone
+
+
+def drop_retired(root, names):
+    """The RETIRED_FOLDERS among `names`, the folders the caller's listing of
+    the store at `root` found, removed: those removed. None on trial, whose
+    old image may come back, nor from a store in another firmware's format."""
+    gone = [n for n in RETIRED_FOLDERS if n in names]
+    if not gone or _on_trial():
+        return []
+    ver = load_store_version(root)
+    if ver is not None and ver[0] != STORE_FORMAT:
+        return []
+    for n in gone:
+        d = cart_path(root, n)
+        _rmtree(d)
+        _remove(d)
     return gone
 
 
@@ -634,15 +654,22 @@ def site_door(root=CARTS_DIR):
 
 
 def _on_trial():
-    """Whether this image is on trial (native/moy_kernel/moy_trial.h): the store
-    must stay one the image before it reads, so it goes back now, and where it
-    cannot, runs on with the store as it is."""
+    """Whether this image is on trial (native/moy_kernel/moy_trial.h): the
+    store then keeps what the image before it seeded and reads."""
     try:
         import moy_kernel
-        if moy_kernel.trial()[0] != 2:
-            return False
+        return moy_kernel.trial()[0] == 2
     except (ImportError, AttributeError):
         return False
+
+
+def _back_on_trial():
+    """Whether this image is on trial: a format step is due and the store must
+    stay one the image before it reads, so it goes back now, and where it
+    cannot, runs on with the store as it is."""
+    if not _on_trial():
+        return False
+    import moy_kernel
     print("store: this version would change its format, and it is on trial")
     try:
         moy_kernel.trial_end(2)
@@ -659,14 +686,15 @@ def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):
     The door is gated on the store's stamp, so the warm path is one small
     read: a store behind STORE_FORMAT is stepped (the format door above, its
     export first), one ahead of it is left alone, and a store behind
-    RETIRED_GEN is swept (`prune_retired`). A store in this firmware's format
+    RETIRED_GEN is swept (`prune_retired`), at the first start of an image
+    that is not on trial. A store in this firmware's format
     then has its board stamp checked (`stamp_board`) against `board`, None
     for this board's own id (`board_id`)."""
     ver = load_store_version(root)
     if ver is not None and ver[0] > STORE_FORMAT:
         return 0
     if ver is not None and ver[0] < STORE_FORMAT:
-        if _on_trial():
+        if _back_on_trial():
             return 0
         try:
             ver = step_store(root, ver, export)
@@ -676,8 +704,7 @@ def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):
     titles = list(RETIRED)
     if seed:
         titles += [item[0] if is_packed(seed) else item["title"] for item in seed]
-    gone = prune_retired(root, titles, folders=RETIRED_FOLDERS, siblings=RETIRED_SIBLINGS,
-                         ver=ver)
+    gone = prune_retired(root, titles, siblings=RETIRED_SIBLINGS, ver=ver)
     stamp_board(root, board_id() if board is None else board)
     return gone
 
