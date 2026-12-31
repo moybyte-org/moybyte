@@ -155,9 +155,7 @@ def fit_why(inst, cart, plan):
     if cart["runtime"] != "wasm":
         return None
     if plan["load_bytes"] is None:
-        chip = inst.chip()[0]
-        return "It isn't built for this console's chip%s." % (
-            " (%s)" % chip if chip else "")
+        return "It isn't made for this console."
     if not cart.get("memory"):
         return None
     fit = inst.fit("wasm", cart["memory"], plan["load_bytes"], plan["module"] is None)
@@ -170,7 +168,7 @@ def fit_why(inst, cart, plan):
         return _fit_notice(cart["name"], need, have)
     share = _board_share()
     if share is not None and need[0] > share:
-        return "Too big for this console: it needs %s, the share is %s." % (
+        return "Too big for this console: it needs %s of memory and can have %s." % (
             size_text(need[0]), size_text(share))
     return None
 
@@ -188,25 +186,38 @@ def depends_why(carts, cart, have):
     return None
 
 
-def blocker(inst, cart, plan, free, runs, fit=None):
-    """Why `cart` cannot be installed here, or None. `runs` is whether this
-    console carries its runtime; `fit` a `fit_why` answer already made."""
-    if not inst.writable() or inst.root() is None:
-        return "This console has nowhere to keep carts."
+def cant_run(inst, cart, plan, runs, fit=None):
+    """Why index entry `cart` is nothing for this console, `(kind, sentence)`,
+    or None where it runs: the one answer Get Carts' cards and pages and every
+    install read. The kinds: "newer" (it waits for a newer Moybyte), "touch",
+    "screen", "noplay" (no engine for it, or no module for this chip) and
+    "too_big" (the memory it loads into). `runs` is whether this console
+    carries its runtime; `fit` its `fit_why`. Room to keep it is no such
+    reason: that comes and goes (`blocker`)."""
     newer = _ci.newer_why(cart)
     if newer is not None:
-        return newer
-    need = _ci.needs_why(cart, inst.touches())
-    if need is None:
-        need = _ci.small_why(cart, inst.screen())
-    if need is not None:
-        return need + "."
+        return "newer", newer
+    for kind, why in (("touch", _ci.needs_why(cart, inst.touches())),
+                      ("screen", _ci.small_why(cart, inst.screen()))):
+        if why is not None:
+            return kind, why + "."
     if not runs:
-        return "This console can't play this kind of cart."
+        return "noplay", "This console can't play this kind of cart."
+    if fit:
+        return "too_big" if plan["load_bytes"] is not None else "noplay", fit
+    return None
+
+
+def blocker(inst, cart, plan, free, runs, fit=None):
+    """Why `cart` cannot be installed here, or None: `cant_run`'s sentence,
+    and what stands in the way of a cart that would run."""
+    if not inst.writable() or inst.root() is None:
+        return "This console has nowhere to keep carts."
+    cant = cant_run(inst, cart, plan, runs, fit)
+    if cant is not None:
+        return cant[1]
     if _ci.is_revoked(cart):
         return _ci.REVOKED
-    if fit:
-        return fit
     if free is not None:
         return _ci.room_why(_ci.need_bytes(plan, free[1]), free[0])
     return None

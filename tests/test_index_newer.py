@@ -65,7 +65,7 @@ def test_a_cart_no_version_of_which_runs_here_says_so():
     data = _index(((3, HERE + 1), (4, HERE + 2)))
     assert _dm(data) == (3, HERE + 2)
     got = [c for c in ci.parse_index(data, URL) if c["id"] == "dm"][0]
-    assert "newer firmware" in ci.newer_why(got)
+    assert "newer Moybyte" in ci.newer_why(got)
 
 
 def test_a_version_the_index_withdrew_is_not_the_one_listed():

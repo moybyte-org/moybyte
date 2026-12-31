@@ -352,10 +352,9 @@ def api_above(level):
     return level if type(level) is int and level > API_LEVEL else None
 
 
-def api_text(level):
-    """Why a cart that needs API level `level` waits for a newer firmware."""
-    return ("Needs a newer firmware: it uses API level %d, this console has %d. "
-            "Update in Settings." % (level, API_LEVEL))
+def api_text(_level):
+    """Why a cart above this console's API level waits for a newer firmware."""
+    return "Needs a newer Moybyte. Update in Settings."
 
 
 def needs_touch(c):
@@ -373,7 +372,7 @@ def needs_why(c, touches):
     n = needs_touch(c)
     if not n or (touches or 0) >= n:
         return None
-    return "Needs a multi-touch screen" if n > 1 else "Needs a touch screen"
+    return "Needs touch with %d fingers" % n if n > 1 else "Needs a touch screen"
 
 
 def needs_text(c, touches):
@@ -409,7 +408,7 @@ def screen_why(v, glass, desk=False):
     if not desk and glass and type(saver) is dict and v.get("type") in (None, "wallpaper") \
             and saver.get("%dx%d" % tuple(glass)):
         return None
-    return "Needs a screen of %d x %d or larger" % least
+    return "Needs a bigger screen"
 
 
 def unseeded(man):

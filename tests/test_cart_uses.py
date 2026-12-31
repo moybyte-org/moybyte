@@ -202,5 +202,5 @@ def test_a_wallpaper_too_large_for_the_desk_is_the_saver_where_it_has_one(ws, tm
         ws.idle_ladder.set("idle_saver", 0)
         assert cart_uses.in_use(ws, gorge) is False, "chosen, and never coming"
         ws.open(town)
-        assert ws.notice_up[:2] == ("Can't use Harbour Town", "Needs a screen of 1024 x 600 or larger")
+        assert ws.notice_up[:2] == ("Can't use Harbour Town", "Needs a bigger screen")
         assert ws.system.get("saver") == "moybyte.emerald_gorge"

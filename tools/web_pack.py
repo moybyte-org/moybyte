@@ -446,7 +446,7 @@ def seed_entry(src, folder, core=(), modules=None):
     for key in LISTING:
         if man.get(key):
             entry[key] = man[key]
-    for k in ("min_screen", "saver"):           # ...and leaves out what is not for its screen
+    for k in ("min_screen", "saver"):           # ...and says what is not for its screen
         if k in vendor(man):
             entry["moybyte"][k] = vendor(man)[k]
     if isinstance(man.get("needs"), dict):

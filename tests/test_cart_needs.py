@@ -182,11 +182,11 @@ def test_the_words_live_in_one_place():
     c = {"needs": {"touch": 2}}
     assert moy_store_base.needs_touch(c) == 2
     assert moy_store_base.needs_why(c, 5) is None
-    assert moy_store_base.needs_why(c, 1) == "Needs a multi-touch screen"
+    assert moy_store_base.needs_why(c, 1) == "Needs touch with 2 fingers"
     assert moy_store_base.needs_why({"needs": {"touch": 1}}, None) == "Needs a touch screen"
     assert moy_store_base.needs_why({}, None) is None
     text, title = player_fit.needs_notice(c, 1)
-    assert title == "Needs a multi-touch screen." and "2 fingers" in text and "feels only 1" in text
+    assert title == "Needs touch with 2 fingers." and "2 fingers" in text and "feels only 1" in text
 
 
 def test_the_consoles_touches_are_its_panels_or_one_for_a_mouse():
@@ -213,11 +213,11 @@ def test_a_cart_this_console_cannot_play_is_refused_before_it_runs(tmp_path, run
     assert player_fit.touches(ws) == 1                 # the host's mouse
     open_cart(ws, "Two Hands")
     p = ws.run.player
-    assert p.notice_title == "Needs a multi-touch screen.", p.cart_error
+    assert p.notice_title == "Needs touch with 2 fingers.", p.cart_error
     assert "ran" not in (p.cart_error or "")
     assert p.update is None and p.draw is None and p.lua is None
     ws.frame(DT)
-    assert p.notice_title == "Needs a multi-touch screen."
+    assert p.notice_title == "Needs touch with 2 fingers."
 
 
 def test_a_console_with_the_touches_plays_it(tmp_path):
@@ -243,10 +243,10 @@ def test_the_shelf_says_why_it_cannot_play_a_cart(tmp_path):
         s = SimpleNamespace()
         g.band_put(s)
         return next(r["sub"] for r in s.cards if r["name"] == "Two Hands").split("\t")
-    assert g._meta(cart)[-1] == "Needs a multi-touch screen"
-    assert sub()[-1] == "Needs a multi-touch screen"
+    assert g._meta(cart)[-1] == "Needs touch with 2 fingers"
+    assert sub()[-1] == "Needs touch with 2 fingers"
     ws.touch_panel = _Panel(2)
-    assert "Needs a multi-touch screen" not in sub()
+    assert "Needs touch with 2 fingers" not in sub()
 
 
 def test_the_authors_playtest_runs_it_and_says_so(tmp_path):
@@ -261,7 +261,7 @@ def test_the_authors_playtest_runs_it_and_says_so(tmp_path):
     ws.frame(DT)
     p = ws.run.player
     assert p.cart_error is None and p.notice is None and p.update is not None
-    assert ws.notice_up is not None and ws.notice_up[0] == "Needs a multi-touch screen."
+    assert ws.notice_up is not None and ws.notice_up[0] == "Needs touch with 2 fingers."
     assert ws.notice_up[2] == "warn"
 
 
@@ -275,14 +275,14 @@ def test_the_release_index_carries_needs_and_the_install_keeps_it(tmp_path):
     e = web_pack.seed_entry(str(ROOT / "system_carts" / "moybyte.two_paddles.moy"), str(tmp_path))
     assert e["needs"] == {"touch": 2}
     assert b"needs" in ci.INSTALL_KEEPS
-    assert ci.needs_why(e, 1) == "Needs a multi-touch screen"
+    assert ci.needs_why(e, 1) == "Needs touch with 2 fingers"
 
 
 def test_install_refuses_a_cart_this_console_cannot_play(tmp_path):
     from test_pkg import Inst
     e = {"id": "two", "name": "Two", "version": 1, "folder": "two.moy", "runtime": "lua",
          "needs": {"touch": 2}}
-    assert pkg.blocker(Inst(str(tmp_path)), e, None, None, True) == "Needs a multi-touch screen."
+    assert pkg.blocker(Inst(str(tmp_path)), e, None, None, True) == "Needs touch with 2 fingers."
     assert pkg.blocker(Inst(str(tmp_path), touches=5), e, None, None, True) is None
 
 
@@ -329,7 +329,7 @@ def test_two_paddles_follows_a_finger_on_each_half(tmp_path):
 
 P4S = ((1024, 600), (600, 1024), (800, 1280), (1280, 800))      # p4, guition_p4, elecrow_p4, either way up
 SMALL = ((480, 320), (320, 480), (320, 240), (800, 480), None)
-FOR_LARGE = "Needs a screen of 1024 x 600 or larger"
+FOR_LARGE = "Needs a bigger screen"
 SAVER = {"320x240": "gorge_saver"}
 GORGES = dict(SAVER, **{"320x480": "gorge_saver_up", "480x320": "gorge_saver_wide"})
 LARGE = ("emerald_gorge", "firefly_meadow", "harbour_town", "the_hour_town")

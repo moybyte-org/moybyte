@@ -704,9 +704,9 @@ is the example.
 
 **Declaring the least screen a cart is for:** `"moybyte": {"screen": [1024, 600]}`
 says the cart is for a screen of at least that many pixels, either way up. The
-release's index carries it, so a console with a smaller screen leaves the cart
-out of Get Carts without fetching it. Come there another way, the install or
-the launch is refused with "Needs a screen of 1024 x 600 or larger", and a
+release's index carries it, so a console with a smaller screen lists the cart
+in Get Carts last, with "Needs a bigger screen" and no Get. Come there another
+way, the install or the launch is refused in the same words, and a
 wallpaper is not in Appearance. A restored backup brings it back and says so.
 The browser console and the simulator go by the size of their own screen; on a
 page a console serves, that console's screen decides too, where it has one. The moving wallpapers are the example

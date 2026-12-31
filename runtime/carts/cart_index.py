@@ -1262,8 +1262,7 @@ def listing(c, state=None, had=None):
     the cover of a cart the board does not hold); with `state` (cart_index.cart_state's
     word, as the board's own store has it) and `had` (the version its record
     holds). Its `moybyte.api`, `min_screen` and `saver` stay, so the page says
-    when it needs a newer firmware and leaves out what its screen is too
-    small for."""
+    when it needs a newer firmware or a bigger screen (`pkg.cant_run`)."""
     out = {}
     for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
                 "tags", "memory", "depends", "index", "shelf", "external", "revoked",

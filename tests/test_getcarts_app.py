@@ -75,12 +75,15 @@ def test_the_shelf_says_where_each_cart_stands(tmp_path):
     assert app.phase == "list"
     rows = {r["cart"]["name"]: r for r in app.rows}
     rows["Rock Run"]["state"] = "installed"
-    rows["Zap"]["runs"] = False
+    app._inst.runtimes = lambda: ("wasm",)
+    app._build_rows()
+    rows = {r["cart"]["name"]: r for r in app.rows}
+    rows["Rock Run"]["state"] = "installed"
     assert app._shown(rows["Jet Pot"]) == "get"
     assert app._shown(rows["Rock Run"]) == "installed"
     assert app._shown(rows["Zap"]) == "noplay"
     app.free = (1000, 4096)                       # no room for anything
-    assert app._shown(rows["Jet Pot"]) == "too_big"
+    assert app._shown(rows["Jet Pot"]) == "no_room"
     left, right = app._caption()
     assert left == "3 carts" and right.endswith(" free")
     app.unreached = 1
@@ -130,13 +133,14 @@ def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
     _open(ws, app)
+    level = moy_store_base.API_LEVEL + 1
+    [c for c in app.carts if c["name"] == "Zap"][0]["moybyte"] = {"api": level}
+    app._build_rows()
     rows = {r["cart"]["name"]: r for r in app.rows}
     zap, jet = rows["Zap"], rows["Jet Pot"]
-    level = moy_store_base.API_LEVEL + 1
-    zap["cart"]["moybyte"] = {"api": level}
     assert app._shown(zap) == "newer" and gc.STATE_WORD["newer"] == "Needs update"
     why = ci.newer_why(zap["cart"])
-    assert "API level %d" % level in why and "Update in Settings" in why
+    assert why == "Needs a newer Moybyte. Update in Settings."
     assert app._state_line(zap) == (why, "warn", "")
     assert app.blocker(zap) == why
     assert app._shown(jet) == "get" and ci.newer_why(jet["cart"]) is None
@@ -150,20 +154,23 @@ def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
 
 def test_a_cart_this_console_cannot_play_is_listed_with_the_reason_and_no_get(tmp_path):
     """A `needs` above this console's touches (install.touches, the host's
-    mouse reads one): on the shelf, "Can't play", its reason the refusal's."""
+    mouse reads one): on the shelf, its reason the refusal's, and no Get."""
     from runtime import cart_index as ci
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
     _open(ws, app)
-    rows = {r["cart"]["name"]: r for r in app.rows}
-    zap = rows["Zap"]
-    zap["cart"]["needs"] = {"touch": 2}
-    assert app._touches == 1
-    assert app._shown(zap) == "noplay"
+    [c for c in app.carts if c["name"] == "Zap"][0]["needs"] = {"touch": 2}
+
+    def zap_now():
+        app._build_rows()
+        return {r["cart"]["name"]: r for r in app.rows}["Zap"]
+    zap = app.cur = zap_now()
+    assert app._shown(zap) == "touch" and app._verbs() == ()
     why = ci.needs_why(zap["cart"], 1) + "."
     assert app.blocker(zap) == why and app._state_line(zap) == (why, "warn", "")
-    app._touches = 5
-    assert app._shown(zap) == "get"
+    app._inst.touches = lambda: 5
+    zap = app.cur = zap_now()
+    assert app._shown(zap) == "get" and app._verbs() == ("GET",)
 
 
 def test_a_card_opens_its_page_and_back_lands_on_it(tmp_path):
@@ -570,6 +577,25 @@ def test_an_app_that_lost_its_sign_in_is_got_again_and_keeps_its_saves(tmp_path)
         moy_http.vault_reset()
 
 
+def test_esc_goes_from_the_pane_back_to_the_card(tmp_path):
+    """On the desk the pane is the shelf's own: Esc on one of its verbs is one
+    step, back to the card it is about, and Esc there leaves nothing."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")], sys_size=(1280, 800),
+                  panel_diagonal_in=10.1, windowed=True)
+    ws.home.open_desk()
+    _open(ws, app)
+    _press(ws, app, "right")
+    card = _focus(app)
+    assert card == "rock.moy/open"
+    _press(ws, app, "a")
+    assert _focus(app) == "get"
+    for _ in range(2):
+        ws.input_policy.back()
+        _frames(ws)
+        assert _focus(app) == card and "getcarts" in ws.wm.windows
+
+
 @pytest.mark.parametrize("glass", [(1024, 600), (1280, 800), (1900, 1260)])
 @pytest.mark.parametrize("wide", [False, True])
 def test_the_screen_is_the_glass_s_and_not_the_window_s(tmp_path, glass, wide):
@@ -598,29 +624,46 @@ def test_the_screen_is_the_glass_s_and_not_the_window_s(tmp_path, glass, wide):
     assert seen["screen"] == glass and seen["home"] is None
 
 
-def test_a_cart_for_a_larger_screen_is_not_on_the_shelf(tmp_path):
-    """...but for one the console holds, which its page takes off again."""
-    repo, net = _shelf()
+def test_the_shelf_leaves_nothing_out_and_says_why(tmp_path):
+    """Every cart an index lists is on the shelf. One that is nothing for this
+    console says why on its card and in a sentence on its page, has no Get,
+    and comes after those that run; its cover is fetched like any other's."""
+    from runtime import moy_store_base
+    repo = Repo("https://mit.example/carts", "Test carts")
+    for cid in ("ant", "bee", "cat", "dog", "elk", "fox"):
+        repo.add(cid, name=cid.capitalize(), runtime="lua", modules=())
+    net = MemNet(repo.routes())
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
     _open(ws, app)
+    glass = tuple(ws.panel_wh)
+    asks = {"Ant": {"moybyte": {"min_screen": [1024, 600]}},
+            "Bee": {"moybyte": {"api": moy_store_base.API_LEVEL + 1}},
+            "Cat": {"needs": {"touch": 2}},
+            "Dog": {"runtime": "wasm"},
+            "Elk": {"moybyte": {"type": "wallpaper", "min_screen": [1024, 600],
+                                "saver": {"%dx%d" % glass: "small"}}}}
     for c in app.carts:
-        if c["name"] == "Zap":
-            c["moybyte"] = {"min_screen": [4000, 3000]}
+        c.update(asks.get(c["name"], {}))
+    app._inst.runtimes = lambda: ("lua",)
     app._build_rows()
-    assert "Zap" not in [r["cart"]["name"] for r in app.rows] and "Jet Pot" in [r["cart"]["name"] for r in app.rows]
-    assert "Zap" not in [c["name"] for c in app._covers_to_fetch(app.carts)]
-    cv = ws.sys_canvas
+    got = []
+    for row in app.rows:
+        app.cur = row
+        st = app._state_line(row)
+        got.append((row["cart"]["name"], gc.state_word(row, app._shown(row)), st and st[0], app._verbs()))
+    assert got == [
+        ("Elk", None, None, ("GET",)),          # its screensaver
+        ("Fox", None, None, ("GET",)),
+        ("Ant", "Needs a bigger screen", "Needs a bigger screen.", ()),
+        ("Bee", "Needs update", "Needs a newer Moybyte. Update in Settings.", ()),
+        ("Cat", "Needs 2 fingers", "Needs touch with 2 fingers.", ()),
+        ("Dog", "Can't play", "This console can't play this kind of cart.", ())]
     for c in app.carts:
-        if c["name"] == "Zap":
-            c["moybyte"] = {"min_screen": [cv.h, cv.w]}
-    app._build_rows()
-    assert "Zap" in [r["cart"]["name"] for r in app.rows]
-    for size, offered in ((cv.w, cv.h), True), ((cv.w + 1, cv.h), False):
-        for c in app.carts:
-            if c["name"] == "Zap":
-                c["moybyte"] = {"min_screen": [4000, 3000], "saver": {"%dx%d" % size: "small"}}
-        app._build_rows()
-        assert ("Zap" in [r["cart"]["name"] for r in app.rows]) is offered, "a screensaver here, a wallpaper elsewhere"
+        c["cover"] = {"url": "x.png", "sha256": c["id"], "size": 1}
+    assert len(app._covers_to_fetch(app.carts)) == 6
+    app.cur = app.rows[2]
+    app._start()
+    assert app.phase != "getting", "nothing starts it"
 
 
 def test_a_cart_the_board_removes_takes_its_services_settings_here_too(tmp_path):

@@ -237,7 +237,7 @@ def test_a_compiled_cart_with_nothing_for_this_chip_is_refused(tmp_path):
         del e["assets"][0]["files"][fn]
     e["assets"][0]["files"]["main.esp32p4.f2.aot"] = {"size": 9, "sha256": "0" * 64}
     assert pkg.fit_why(inst, e, ci.plan(e, "esp32s3", 2)) == \
-        "It isn't built for this console's chip (esp32s3)."
+        "It isn't made for this console."
 
 
 def test_the_engines_fit_and_the_shares_refuse_a_cart_too_big(tmp_path, monkeypatch):
@@ -250,7 +250,7 @@ def test_the_engines_fit_and_the_shares_refuse_a_cart_too_big(tmp_path, monkeypa
     assert pkg.fit_why(tight, e, p) is not None, "the engine's own refusal"
     monkeypatch.setattr(pkg, "_board_share", lambda: 2 << 20)
     assert pkg.fit_why(roomy, e, p) == \
-        "Too big for this console: it needs 3.0 MB, the share is 2.0 MB."
+        "Too big for this console: it needs 3.0 MB of memory and can have 2.0 MB."
     assert pkg.blocker(roomy, e, p, None, True, pkg.fit_why(roomy, e, p)) == \
         pkg.fit_why(roomy, e, p)
     assert pkg.blocker(roomy, e, p, (1024, 512), True) .startswith("Not enough room")
