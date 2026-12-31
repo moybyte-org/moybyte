@@ -213,10 +213,11 @@ def signing_ready(b, board_dir):
 AT_DESK = ("stack", "desk", "order", "front")
 
 
-def away(st, window=False):
+def away(st, window=False, closed=False):
     """What the snapshot `st` (`state`) shows in front of the desk a console
-    boots to, {} where that desk stands alone (`window`: or with one open)."""
-    if (st.get("desk") is not False and not st.get("front")
+    boots to, {} where that desk stands alone (`window`: or with one open;
+    `closed`: or the launcher without it, as a game that was left leaves it)."""
+    if ((closed or st.get("desk") is not False) and not st.get("front")
             and (window or not (st.get("order") or left_over((), st.get("stack"))))):
         return {}
     return {k: st.get(k) for k in AT_DESK if k in st}
@@ -240,7 +241,7 @@ def ready(board, restart, keys=AT_DESK):
     st, found = None, board.adrift
     try:
         st = board.state(keys=keys, timeout=20)
-        found = found or away(st)
+        found = found or away(st, closed=True)
         if not found:
             return st
         if not board.adrift:
