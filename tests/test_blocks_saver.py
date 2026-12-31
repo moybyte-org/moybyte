@@ -122,6 +122,31 @@ def test_the_power_gone_before_the_code_keeps_the_edit(tmp_path):
     assert ws.history.can_both()[0] or ws.text.set_menu_view("blocks") is None
 
 
+def test_the_shelf_plays_the_edit_whose_code_the_power_took(tmp_path):
+    """Play on the shelf, not the Editor, is the first to open the cart after
+    the power went: it runs what the blocks say, though it ran the code of
+    before and the old main.py stands beside them."""
+    ws = _open(tmp_path, "blocks", "blocks")
+    ws.open(_cart(ws))
+    _frames(ws)
+    old = _disk(ws)[1]
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    ws.text.set_menu_view("blocks")
+    prog = _saved(ws, "red")
+    on_card, code = _disk(ws)
+    assert on_card["owed"] and code == old
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ran = []
+    real = ws.run.player._compile_python
+    ws.run.player._compile_python = lambda project, src, ns: (ran.append(src), real(project, src, ns))[1]
+    ws.open(_cart(ws))
+    _frames(ws)
+    assert ws.run.player.cart_error is None and ran == [blocks.compile_blocks(prog)] != [old]
+    on_card, code = _disk(ws)
+    assert code == ran[0] and "owed" not in on_card
+
+
 def test_undo_after_the_power_was_gone_makes_the_code_again(tmp_path):
     """An undone step's files are written, and the code was still to come."""
     ws = _open(tmp_path, "blocks", "blocks")
