@@ -4451,7 +4451,7 @@ def test_a_drag_from_a_full_windows_row_restores_it_under_the_finger(tmp_path):
     for _ in range(3):
         drv.frame(1 / 30)
     assert win.saved is not None
-    fw, row = win.w, wm._row_h()
+    fw, row = win.w, wm.row_h()
     x, y = 40, row // 2
     assert wm._on_row_head(win, x, y)
     _drag_row(drv, x, y, 300, 200)
@@ -4476,7 +4476,7 @@ def test_a_window_that_opened_full_restores_at_its_designed_size(tmp_path):
     win = ws.wm.windows["settings"]
     assert win.saved is not None
     _sx, _sy, w, h = win.saved                          # the size it opened at
-    _drag_row(drv, 40, ws.wm._row_h() // 2, 400, 300)
+    _drag_row(drv, 40, ws.wm.row_h() // 2, 400, 300)
     assert win.saved is None and (win.w, win.h) == (w, h)
     drv.touch_up()
     drv.frame(1 / 30)
@@ -4497,7 +4497,7 @@ def test_after_a_restore_or_a_resize_the_glass_is_a_full_repaint(tmp_path, how):
         ws.wm.toggle_max(win)
         for _ in range(3):
             drv.frame(1 / 30)
-        _drag_row(drv, 40, ws.wm._row_h() // 2, 300, 200)
+        _drag_row(drv, 40, ws.wm.row_h() // 2, 300, 200)
         drv.touch_up()
         drv.frame(1 / 30)
     else:
@@ -4522,12 +4522,12 @@ def test_a_restoring_drag_clears_what_the_full_screen_window_covered(tmp_path):
     ring = _Ring(ws, 3)
     wm.toggle_max(win)
     ring.settle(drv, 4)
-    drv.touch(40, wm._row_h() // 2)
+    drv.touch(40, wm.row_h() // 2)
     ring.frame(drv)
     W, H = ws.sys_canvas.w, ws.sys_canvas.h
     _dx, dy, _dw, _dh = wm.desk_rect()
     for k in range(1, 8):
-        drv.touch_drag(40 + 40 * k, wm._row_h() // 2 + 25 * k)
+        drv.touch_drag(40 + 40 * k, wm.row_h() // 2 + 25 * k)
         assert ring.frame(drv) is not None
         assert wm._drag is not None and win.saved is None
         b = ring.bufs[(ring.k - 1) % ring.n]

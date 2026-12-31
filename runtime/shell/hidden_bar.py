@@ -96,7 +96,7 @@ class HiddenBar:
         fs = 1 if desk or not run.app_full_canvas else ws.look.effective_font_scale()
         if ws.front_bar and self.may(run) and run.player.cart_error is None and self._full(run):
             if ws.windowed_chrome:
-                row = ws.wm._row_h()
+                row = ws.wm.row_h()
                 h, h1 = (h, h - row) if run.whole else (h + row, h)
             else:
                 cv, lay = ws.sys_canvas, ws.layout

@@ -300,7 +300,7 @@ def _chrome_rects(ws):
         elif win.row:
             out.append((key, (win.x, win.y, win.w, win.row)))
         elif not wm._is_game(win) and wm._band_is_row(win.kind):
-            h = wm._row_h()
+            h = wm.row_h()
             span = wm.band_span() if wm._installed is win else None
             if span is None:
                 out.append((key, (win.x, win.y, win.w, h)))

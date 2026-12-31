@@ -796,7 +796,7 @@ class WindowChrome:
         class as _grip_hit_rect."""
         fs = self._fs()
         pad = 6 * fs
-        strip = self._row_h() if win.saved is not None else 1 + win.title_h
+        strip = self.row_h() if win.saved is not None else 1 + win.title_h
         way = win.bare and not self.ws.hidden_bar.up
         if not (win.y <= py < win.y + strip + pad + (_WAY_TAP if way else 0)):
             return None

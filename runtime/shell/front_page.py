@@ -45,13 +45,12 @@ import crash_guard as _cg
 import scheduler as _scheduler
 import ui_draw as _ui_draw
 from front import FRONT as _FRONT, SHELL as _SHELL
+from settings_model import BACKS, OVER_APP
 from ticks import _ticks_ms, _ticks_diff
 
 KEY = "front_app"
 BACK = "front_back"
-BACKS = (60, 180, 600, 0)       # what "Back after" offers, seconds; 0: never
 BACK_DEFAULT = 180
-OVER_APP = 600          # at least this long over anything but the home
 HELD_S = 10             # how soon it looks again where something holds it
 SETTLE = 8              # frames the home shows first: a key held down is heard in them
 ASK_MS = 1000           # how often an update still unconfirmed is asked for

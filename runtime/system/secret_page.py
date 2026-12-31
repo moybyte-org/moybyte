@@ -85,8 +85,8 @@ class SecretPage:
         self._pg = None
 
     def open(self, cart, name, address, what, before):
-        import app_perms
-        self.app, self.name, self.address, self.before = app_perms.app_id(cart), name, address, before
+        import moy_app
+        self.app, self.name, self.address, self.before = moy_app.id_for(cart.get("id"), cart.get("title")), name, address, before
         if self._pg is None:
             self._pg = uitree_app.hosted_page(page, self.host, _Damage(self._damage), env=self)
         self.host.reset()

@@ -54,6 +54,9 @@ CROSSINGS = {
               ("backup_job", "backup_out", "cart_index", "cart_unpack", "face_ctypes", "moy_input", "moy_usb")),
     "moy_index": ("the C index's host binding raises the Python twin's errors and keeps its limits",
                   ("native_parts",)),
+    "moybyte": ("a pref holds bytes as a message does: the app binding calls `_pack` and `_unpack`, as "
+                "native/moy_app/modmoy_app.c does on a board",
+                ("moy_app_binding",)),
     "elf_run": ("the simulator runs a native cart's ELF as a board does",
                 ("host_app",)),
     "wm_windowed": ("the simulator builds the desk's window manager",
