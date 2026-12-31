@@ -400,7 +400,8 @@ has no signed copy of the version that runs, where the partition table
 differs, or where the manifest brings an installer or radio firmware the
 console does not have. A version on trial makes no store format step
 (`moy_seed.sweep_store`): one that owes one goes back at once, and is
-installed by cable.
+installed by cable. Nor does it take the folders of retired seeds, which the
+version it may go back to still ships: they go at its first start once kept.
 
 **The web terminal** is the Terminal of the browser console, in both web
 modes, one face and one look (`docs/os_2026-11/web_terminal_spike.md`, the

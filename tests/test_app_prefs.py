@@ -218,7 +218,7 @@ def test_a_site_mode_store_with_app_rows_steps_through_the_door(tmp_path):
     settings = moy_carts.load_system(carts)
     settings["moybyte.achievements_badges"] = {"system": {"found": {"first_open": [20261201]}}}
     moy_carts.save_system(settings, carts)
-    wrote = moy_sync.site_door(carts)
+    wrote = moy_sync.site_door(carts)["wrote"]
     assert wrote[0] == ["files", "Backups/moybyte-format-1.zip"], wrote
     assert sorted(w for w in wrote[1:-2]) == [
         ["apps", "moybyte.achievements/%prefs"], ["apps", "moymesh/%prefs"]], wrote
@@ -229,13 +229,27 @@ def test_a_site_mode_store_with_app_rows_steps_through_the_door(tmp_path):
     got = dict(moy_carts.load_prefs(carts))
     assert "heard before the update" in got["moymesh"]
     assert "first_open" in got["moybyte.achievements"]
-    assert moy_sync.site_door(carts) == [], "a store in this format steps no more"
+    assert moy_sync.site_door(carts) == {"wrote": [], "gone": []}, "a store in this format steps no more"
 
 
 def test_a_new_site_mode_store_is_stamped_in_this_format_with_no_export(tmp_path):
     from runtime import moy_sync
     carts = tmp_path / "carts"
     carts.mkdir()
-    assert moy_sync.site_door(str(carts)) == [["system", "store.ver"]]
+    assert moy_sync.site_door(str(carts)) == {"wrote": [["system", "store.ver"]], "gone": []}
     assert moy_seed.load_store_version(str(carts))[0] == moy_seed.STORE_FORMAT
     assert not (tmp_path / "files").exists()
+
+
+def test_a_site_mode_store_loses_a_retired_seed_s_folder(tmp_path):
+    """The door removes it and names it, for the page to take it out of the
+    carts' store of record; a kid's own cart and a shipped one stay."""
+    from runtime import moy_sync
+    carts = tmp_path / "carts"
+    for name in ("moybyte.moy_night.moy", "moybyte.files.moy", "moy_night.moy", "kenny.jet.moy"):
+        (carts / name).mkdir(parents=True)
+        (carts / name / "manifest.json").write_text("{}")
+    moy_seed._save_store_version(str(carts), moy_seed.STORE_FORMAT, moy_seed.RETIRED_GEN)
+    assert moy_sync.site_door(str(carts)) == {"wrote": [], "gone": ["moybyte.moy_night.moy"]}
+    assert sorted(os.listdir(str(carts))) == ["kenny.jet.moy", "moy_night.moy", "moybyte.files.moy"]
+    assert moy_sync.site_door(str(carts)) == {"wrote": [], "gone": []}

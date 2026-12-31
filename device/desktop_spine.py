@@ -530,6 +530,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                             sys_canvas.layer_copy_async)
         game.shift_costs(sys_canvas.LAYER_SHIFT_COST,        # it shifts in place, as a layer
                          sys_canvas.LAYER_SHIFT_COST)
+        sys_canvas.lend_fill(game)
     _census("splash")
     touch, pointer = wire_input.wire_pointer(inp, inputs, sys_canvas.w,
                                              sys_canvas.h)
@@ -565,6 +566,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                           sys_canvas.layer_copy_async)
         cv.shift_costs(sys_canvas.LAYER_SHIFT_COST,          # it shifts in place, as a layer
                        sys_canvas.LAYER_SHIFT_COST)
+        sys_canvas.lend_fill(cv)
         return cv
 
     def _runtimes(ws):

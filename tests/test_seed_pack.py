@@ -293,7 +293,7 @@ def test_a_seed_cart_the_kid_removed_stays_out_and_a_lost_one_comes_back(
 
 def test_the_zeros_boot_retires_the_folders_a_console_retires(tmp_path, monkeypatch):
     """The Zero opens its store through the consoles' door (sweep_store): a
-    retired seed's folder goes once, before the seed, and a removal's record
+    retired seed's folder goes before the seed, and a removal's record
     and a kid's own cart stay."""
     zero_host = _zero_host(tmp_path, monkeypatch)
     mod = _fake_roster(monkeypatch)
@@ -315,8 +315,7 @@ def test_the_zeros_boot_retires_the_folders_a_console_retires(tmp_path, monkeypa
     assert not os.path.exists(root + "/" + kept)
     assert moy_seed.load_store_version(root) == (moy_seed.STORE_FORMAT,
                                                  moy_seed.RETIRED_GEN)
-    os.makedirs(root + "/moybyte.moy_night.moy")
-    assert zero_host.sweep_carts(root) == 0, "once per generation"
+    assert zero_host.sweep_carts(root) == 0
     import inspect
     boot = inspect.getsource(zero_host.start)
     assert boot.index("sweep_carts(") < boot.index("seed_carts(")
