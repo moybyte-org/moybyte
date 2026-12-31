@@ -191,7 +191,9 @@ def test_an_iphone_offers_both_full_screens(tmp_path):
              ({"canfs": False, "ios": True, "app": False}, False, True),
              ({"canfs": True, "ios": True, "app": True}, False, False),
              ({"canfs": True, "ios": False, "app": False}, True, False),
-             ({"canfs": True, "ios": False, "app": True}, True, False))
+             ({"canfs": True, "ios": False, "app": False, "inst": 1}, True, True),
+             ({"canfs": True, "ios": False, "app": True, "inst": 1}, True, False),
+             ({"canfs": True, "ios": False, "app": False, "inst": 0}, True, False))
     for ev, full, home in cases:
         ws.sysmenu.open = False
         ws.page.heard(ws, ev)
@@ -199,6 +201,11 @@ def test_an_iphone_offers_both_full_screens(tmp_path):
         assert ("Full screen" in rows, _HOME in rows) == (full, home), (ev, rows)
     ws.page.home_screen(ws)
     assert ws.confirm.line_rows()[0][0] == "True full screen, no browser bars:"
+    ws.confirm.cancel()
+    ws.page.drain()
+    ws.page.heard(ws, {"inst": 1})
+    ws.page.home_screen(ws)
+    assert not ws.confirm.open and ws.page.drain() == [{"do": "install"}], "Chrome asks itself"
 
 
 def test_about_offers_the_fast_console_where_the_board_has_it(tmp_path):

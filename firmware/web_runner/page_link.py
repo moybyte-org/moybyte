@@ -88,6 +88,7 @@ class PageLink:
         self.can_fullscreen = False  # ...and its browser has full screen
         self.app = False            # it runs as a home-screen app
         self.ios = False            # ...on an iPhone or an iPad
+        self.installs = False       # its browser adds it to the Home Screen itself, asked now
         self.host = ""              # the host it was opened at
         self.zone = None            # its browser's minutes east of UTC now, by its word
         self.sys_keys = False       # it brings the phone's own keyboard for a finger's typing
@@ -153,11 +154,15 @@ class PageLink:
             self._ask("pod", cart=folder)
 
     def home_screen(self, ws):
-        """The card that says how to get the true full screen: the page saved
+        """Add to Home Screen: the browser's own prompt where it has one
+        (`installs`), else the card that says how: the page saved
         to the Home Screen, which opens with no browser bars (an iPhone's
         element full screen keeps the browser's strip and Close). A board's page opened at a number is
         saved from the board's .local name, which stays; the app keeps its
         own storage, so it pairs with the board once."""
+        if self.installs:
+            self._ask("install")
+            return
         rows = [("True full screen, no browser bars:", "plain"),
                 ("1. Tap Share in Safari's bar.", "plain"),
                 ("2. Choose Add to Home Screen.", "plain"),
@@ -262,7 +267,8 @@ class PageLink:
         """The page's `page` event: `fs` whether it is full screen, `canfs`
         whether its browser has full screen (an iPhone's Safari's has
         none), `app` whether it runs as a home-screen app, `ios` whether on
-        an iPhone or an iPad, `host` the host it was opened at, `tz` its
+        an iPhone or an iPad, `inst` whether its browser offers to add it to
+        the Home Screen, `host` the host it was opened at, `tz` its
         browser's minutes east of UTC now (`keep_time`), `fast`
         whether its board has the fast console (2: this page is it), `kept`
         where it keeps the carts, `say` a notice ([title, sub, kind, ms]:
@@ -309,6 +315,8 @@ class PageLink:
             self.app = bool(ev["app"])
         if "ios" in ev:
             self.ios = bool(ev["ios"])
+        if "inst" in ev:
+            self.installs = bool(ev["inst"])
         if "host" in ev:
             self.host = str(ev["host"] or "")
         if "tz" in ev:
@@ -352,7 +360,7 @@ class PageLink:
         ws.mark_dirty()
 
 
-_WORDS = frozenset(("fs", "canfs", "app", "ios", "host", "fast", "kept"))
+_WORDS = frozenset(("fs", "canfs", "app", "ios", "inst", "host", "fast", "kept"))
 
 
 def _is_number(host):

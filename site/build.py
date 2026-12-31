@@ -1137,7 +1137,15 @@ function big(on) {
   document.body.classList.toggle("noscroll", on);
   sizeStage();
 }
+// A phone's Full screen is the player's own page in this tab: the console has
+// the whole glass, with no strip for Close and no full-screen note of the
+// browser's over it, and Back returns here.
+var HAND = window.matchMedia("(pointer: coarse)");
 expand.addEventListener("click", function () {
+  if (HAND.matches && Math.min(screen.width, screen.height) < 600) {
+    location.href = "player/index.html" + startQuery();
+    return;
+  }
   big(true);
   var req = stage.requestFullscreen || stage.webkitRequestFullscreen;
   // iOS Safari has no element fullscreen; the overlay above is already the
