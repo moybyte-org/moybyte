@@ -704,6 +704,8 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   two actions and greyed while either is off (its `when=`), one stop whose
   left and right step it, at its own width (centred where it is stacked) or
   with `grow=True` a fill whose chevrons stand at its ends.
+- `seg(..., look="cycle")` is "‹ value ›" at its row's right: a tap on its
+  left half takes the value before, one anywhere else on the row the next.
 - `seg(label, ".FIELD", text=...)` in a rows' body binds an int field of the
   row, the index of its item, its items the lines `text=` renders over the
   row. A seg's `look="pictures"` shows each item as the picture its word

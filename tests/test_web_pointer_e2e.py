@@ -5,7 +5,7 @@ behind it.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_pointer_e2e.py
 
-One Chrome boot.
+Two Chrome boots.
 """
 
 import os
@@ -63,3 +63,21 @@ def test_the_page_cursor_is_the_familys_own_picture(tmp_path, base):
     css = got[-1][len("CURSOR "):]
     assert "url(\"data:image/png;base64," in css, out[-3000:]
     assert css.rstrip().endswith(("default", "pointer", "text")), css[-80:]
+
+
+def test_a_click_on_each_chevron_goes_its_own_way(tmp_path, base):
+    """Settings' UI size ("‹ Auto ›") in a 1440p-and-wider window, whose Auto is its 200%: the
+    right chevron takes the next size and the left one the one before, with a mouse and with a finger."""
+    def at(inset):
+        return ("window.__moyState().then(s => { var w = s.wins.settings, b = s.settings.focus_box; "
+                "return [w[0] + b[0] + b[2] - %d, "
+                "w[1] + w[4] + b[1] + b[3] / 2]; })" % inset)
+
+    def picked(tag, size):
+        return {"waitFor": "(localStorage.getItem('moy.uisize') || '0') === '%s'" % size, "note": tag}
+    steps = ([{"wait": 3000}] + web_e2e.menu_pick("Settings") + web_e2e.settings_row("zoom", enter=False))
+    for how in ("click", "tap"):
+        steps += [{how: at(15)}, picked(how + " right", 100), {"wait": 600},
+                  {how: at(72)}, picked(how + " left", 0), {"wait": 600}]
+    web_e2e.run(tmp_path, "chevrons", "?desktop=1&dev=1", steps, base, tmp_path / "chrome_chevrons",
+                boot_ms=30000, device={"width": 2732, "height": 1536, "dpr": 1, "mobile": False})

@@ -2049,8 +2049,8 @@ def seg(label, name, labels=None, text=None, look="seg", icons=None, **p):
     """One of several values, left and right its own while focused: over an
     enum, each value's word from label table `labels=` (every value named);
     over a `row_of`, its model's rows in order, each word the row template
-    `text=`. `look="cycle"` shows the one value between chevrons and
-    activation steps it; `look="seg"` shows every value; `look="swatches"`
+    `text=`. `look="cycle"` shows the one value between chevrons:
+    activation takes the next, a tap on its left half the one before; `look="seg"` shows every value; `look="swatches"`
     shows every value as a colour dot, each word a colour (0xRRGGBB, a
     number in any base); `look="pictures"` shows every value as a picture
     in a tile at the row's right, each word an image's text (`own:KEY`,
