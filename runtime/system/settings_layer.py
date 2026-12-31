@@ -393,6 +393,20 @@ class SettingsLayer(Layer):
         st = self._stack
         return st[-1] if st else None
 
+    @property
+    def engine(self):
+        """The uitree Engine of the page shown (rows, or the open subpage),
+        or None before it is built."""
+        view = self.page
+        if view is None:
+            return self._rows.engine if self._rows is not None else None
+        holder = _ENGINES.get(view)
+        if holder is None:
+            pages = self._made.get("pages")
+            return pages.pages.get(view) if pages is not None else None
+        held = self.setup if holder == "setup" else self._made.get(holder)
+        return getattr(held, "engine", None)
+
     def showing(self, page):
         """Whether `page` is open, shown or under another."""
         return page in self._stack

@@ -512,3 +512,35 @@ def test_appearance_doors_land_in_settings_and_back_returns_to_caller(tmp_path):
     assert "settings" in ws2.wm.windows and ws2.settings_layer.page == "appearance"
     _back(ws2, drv2)
     assert "settings" not in ws2.wm.windows
+
+
+def test_settings_engine_reports_focused_stop_on_rows_and_theme_page(tmp_path):
+    """SettingsLayer.engine exposes the active uitree Engine so window.__moyState
+    (`input.stop`) reports the focused row key on Settings' rows and subpages."""
+    ws = _ws(tmp_path, sys_size=(1280, 800), windowed=True, panel_diagonal_in=10.1)
+    drv = _drv(ws)
+    sl = ws.settings_layer
+    assert sl.engine is not None and sl.engine.focus_key == "general/open_general"
+    _shown(ws, drv, "appearance")
+    assert sl.engine.focus_key == "appearance"
+    sl._activate_settings_action("appearance")
+    for _ in range(6):
+        drv.frame(_DT)
+    assert sl.page == "appearance"
+    assert sl.engine is sl.appearance.engine
+    assert sl.engine.focus_key == "moy/use"
+    sl.appearance.show_row("Accent")
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.engine.focus_key == "accent"
+    sl.appearance.change("accent", sl.appearance.accent_value("coral"))
+    for _ in range(4):
+        drv.frame(_DT)
+    sl.appearance.show_row("Name")
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.engine.focus_key == "name_ask"
+    sl.appearance.open_name()
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.engine.focus_key == "name"
