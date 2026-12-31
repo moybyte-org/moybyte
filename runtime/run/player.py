@@ -672,14 +672,25 @@ class Player(PlayerDiag):
         end when the kernel's run drew the guard's frames and raised nothing,
         as a Python-ticked run heals during them."""
         guard = self.ws.app_guard
+        if self._front_drew(guard.HEAL_FRAMES):
+            guard.heal()
+        self._run_handle = 0
+
+    def _front_drew(self, n):
+        """Whether the kernel's run drew `n` frames and raised nothing."""
         info_of = getattr(_moy_play, "info", None)
-        run, self._run_handle = self._run_handle, 0
+        run = self._run_handle
         try:
             info = info_of(run) if info_of is not None and run else None
         except Exception:  # noqa: BLE001 -- no run, no heal
             info = None
-        if info is not None and info[3] >= guard.HEAL_FRAMES and info[7] is None:
-            guard.heal()
+        return info is not None and info[3] >= n and info[7] is None
+
+    def _stood(self):
+        """The armed run is old enough to count as working (`CrashGuard.due`):
+        it heals if it painted at all."""
+        if self._app_drawn or self._front_drew(1):
+            self.ws.app_guard.heal()
 
     def _app_run(self, cart):
         """The run the app ABI's tier bindings serve this launch
@@ -2530,6 +2541,8 @@ class Player(PlayerDiag):
         ws = self.ws
         if self._stopping:
             return                     # the VM stops at this frame's end
+        if self._app_id is not None and self.cart_error is None and ws.app_guard.due(self._app_id):
+            self._stood()
         if self.front and self._resume_from_front(ws):
             return
         if self.paused_at:

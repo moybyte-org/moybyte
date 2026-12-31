@@ -17,6 +17,7 @@ to work, so the evidence outlives the death:
 
     arm(id)   -> strike++, remember `id` as OPEN, persist    (before the cart runs)
     frame()   -> after HEAL_FRAMES painted frames: heal()
+    due(id)   -> HEAL_MS after its arming; a run that painted by then: heal()
     heal()    -> strike = 0, OPEN = None, persist
                  (also at the exit of a run that drew a frame and
                   stopped on no error: Player.release_world)
@@ -108,8 +109,13 @@ code that dies on every run never earns a proof.
 
 `HEAL_FRAMES` is small on purpose (3): the window between "armed" and "healed"
 is the window in which an unrelated power pull charges a false strike, and three
-frames is ~100 ms. A false strike is cleared by the next healthy run anyway,
-proven code's too: its `arm` still writes nothing, and its heal writes once.
+frames is ~100 ms. An app drawn on change paints one frame and rests, so it
+heals by the clock instead: `HEAL_MS` (2 s) after its open, one painted frame
+behind it, still running (`due`, asked by `Player.tick`; a run the kernel draws
+is asked for its frames there too): a console switched off over a resting menu
+three times running keeps the app. A false strike is cleared by the next
+healthy run anyway, proven code's too: its `arm` still writes nothing, and its
+heal writes once.
 
 ## Storage
 
@@ -126,6 +132,8 @@ for the session and are forgotten on reboot. That is the honest floor -- a
 console that cannot write cannot remember, and refusing to run apps at all
 because of it would be worse than the loop.
 """
+
+from ticks import _ticks_ms, _ticks_diff
 
 # The `system/settings` keys the two roles' ledgers live under.
 KEY = "app_guard"
@@ -319,6 +327,8 @@ class CrashGuard:
     # Painted frames that count as "it works". A cart that drew three frames ran
     # its body, its _init, its _update and its _draw without raising.
     HEAL_FRAMES = 3
+    # How long after its open a run that painted fewer counts as working.
+    HEAL_MS = 2000
 
     def __init__(self, store, key=KEY):
         self._store = store
@@ -326,6 +336,7 @@ class CrashGuard:
         self._armed = None        # the id this run is holding a strike for
         self._proof = None        # what the heal records for it, or None
         self._frames = 0
+        self._since = 0           # _ticks_ms of the arming
 
     # -- state ---------------------------------------------------------------
 
@@ -400,6 +411,7 @@ class CrashGuard:
         if self.disabled(cid):
             self.release()
             return False
+        self._since = _ticks_ms()
         if cid == self._armed and proof == self._proof:
             self._frames = 0
             return True
@@ -432,6 +444,10 @@ class CrashGuard:
         if self._frames < self.HEAL_FRAMES:
             return False
         return self.heal()
+
+    def due(self, cid):
+        """Whether `cid` holds the arming and has for `HEAL_MS`."""
+        return self._armed == cid and _ticks_diff(_ticks_ms(), self._since) >= self.HEAL_MS
 
     def heal(self):
         """The armed run works: clear its strikes and its OPEN mark, record its
