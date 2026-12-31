@@ -210,6 +210,28 @@ def test_a_touch_game_has_no_stick_and_beside_is_the_band_s_size(tmp_path):
         assert not tp.top and tp.fits and tp.ring < big, "beside, as large as the band holds"
 
 
+def test_what_the_pad_asks_of_a_game_follows_the_game(tmp_path):
+    """`asks` keeps its answer while the manifest's words are the ones it
+    read: other words, or another input in use, are another answer."""
+    tp = T
+    ws, _drv = _up(tmp_path, *GLASS[0])
+    pad = ws.tpad
+    for hint, pills, want in ((["buttons"], 0, tp.ASK_BUTTONS), (["touch"], 0, tp.ASK_TOUCH),
+                              (None, 0, tp.ASK_BUTTONS | tp.ASK_TOUCH),
+                              (["buttons"], 5 << tp._PILL_BIT, tp.ASK_BUTTONS | 5 * tp.ASK_PILLS)):
+        ws.cart["input"] = hint
+        ws.cart["buttons"] = pills
+        assert pad.asks() == want and pad.asks() == want
+        assert pad.buttons() == bool(want & tp.ASK_BUTTONS)
+        assert pad.listed() == pills >> tp._PILL_BIT
+    pad.mouse = True
+    assert pad.buttons()                # (touch is the input in use)
+    ws.use_inputs(list(TOUCH) + [("usb", "keys")])
+    ws.input_used("usb")
+    pad.mouse = True
+    assert not pad.buttons() and pad.listed() == 5
+
+
 @pytest.mark.parametrize("place", ["console", "full", "window"])
 def test_the_desk_console_s_stick_shows_wherever_the_game_is(tmp_path, place):
     """Over the picture where the game has the whole glass, and in a window

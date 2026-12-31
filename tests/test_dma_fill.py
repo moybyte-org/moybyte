@@ -154,6 +154,27 @@ def test_a_full_width_stamp_or_band_is_one_engine_copy(p4):
         assert out[0] == out[1]
 
 
+def test_a_games_own_canvas_clears_on_the_glass_s_engine(p4):
+    """The game's canvas is lent the P4 canvas's fill (`lend_fill`): its clear
+    and its big rects go there, a small one and what the engine refuses are the
+    CPU's, with the same pixels."""
+    from runtime import host_canvas
+    mod, comp = p4
+    out = []
+    for ppa in (None, FakePpa(), FakePpa(fill=False)):
+        mod.P4SystemCanvas._ppa = ppa
+        root = mod.P4SystemCanvas(comp, font_scale=1)
+        game = host_canvas.make_canvas(320, 240)
+        root.lend_fill(game)
+        game.cls(3)
+        game.rect(8, 16, 200, 100, 9)
+        game.rect(20, 20, 40, 40, 5)
+        out.append(bytes(game._buf))
+        if ppa is not None:
+            assert ppa.fills == [(0, 0, 320, 240), (8, 16, 200, 100)]
+    assert out[0] == out[1] == out[2]
+
+
 def test_no_fill_hook_no_lane():
     """A canvas whose backend has no DMA fill (every tier but the P4s) draws
     exactly as before and never asks the gate to decline."""

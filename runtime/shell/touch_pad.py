@@ -190,6 +190,7 @@ PILLS = ("x", "y", "l", "r", "select", "start")
 _WORDS = ("X", "Y", "L", "R", "SELECT", "START")
 _WORD_BYTES = tuple(w.encode() for w in _WORDS)     # a str is encoded at each print
 _PILL_BIT = 7
+ASK_BUTTONS, ASK_TOUCH, ASK_PILLS = 1, 2, 4           # TouchPad.asks' bits
 G_PILL = 5
 G_X, G_Y = 5, 6
 G_START = G_PILL + 5
@@ -305,6 +306,8 @@ class TouchPad:
         self.ws = ws
         self.on = False             # wanted on this console now (`sync`)
         self.keys_seen = False      # a key or pad pressed since boot
+        self._hint_of = self._list_of = None        # what `asks` last read, and said
+        self._asks = 0
         self.mouse = False          # a mouse moved since the last touch: pause alone shows
         self.fits = False           # the last place holds it at a finger's size
         self.grab = G_NONE          # what the primary finger holds
@@ -535,11 +538,30 @@ class TouchPad:
         """Whether the game beside it has buttons to press: False for a cart
         whose `input` hint names its inputs without "buttons", which gets
         pause alone, as a mouse does (`mouse_used`)."""
-        if self.mouse and _ui.input_kind() != "touch":
-            return False
+        return self.asks() & ASK_BUTTONS != 0
+
+    def asks(self):
+        """What the pad has to know of the game up, in one int a frame can
+        compare: ASK_BUTTONS (`buttons`), ASK_TOUCH (`_touches`), and the
+        pills it lists (`listed`) from ASK_PILLS up. The manifest's two words
+        are read again only where they are others."""
         cart = self.ws.cart
-        hint = cart.get("input") if cart else None
-        return not hint or "buttons" in hint
+        if cart:
+            hint = cart.get("input")
+            list_ = cart.get("buttons") or 0
+        else:
+            hint = None
+            list_ = 0
+        if hint is not self._hint_of or list_ != self._list_of:
+            self._hint_of = hint
+            self._list_of = list_
+            self._asks = ((ASK_BUTTONS if not hint or "buttons" in hint else 0)
+                          | (ASK_TOUCH if not hint or "touch" in hint else 0)
+                          | ((list_ >> _PILL_BIT) & 0x3F) * ASK_PILLS)
+        a = self._asks
+        if self.mouse and a & ASK_BUTTONS and _ui.input_kind() != "touch":
+            a -= ASK_BUTTONS
+        return a
 
     def tops(self):
         """Whether the game up has its stick on top (ON TOP)."""
@@ -555,18 +577,16 @@ class TouchPad:
     def _touches(self):
         """Whether the game up may take touch: its `input` hint says so, or
         there is none."""
-        cart = self.ws.cart
-        hint = cart.get("input") if cart else None
-        return not hint or "touch" in hint
+        return self.asks() & ASK_TOUCH != 0
 
-    def halves(self):
+    def halves(self, a):
         """Whether the game up gives half its size up for the pad on a glass
         it would fill: one Editor Junior opens, played by touch (its manifest
         is read once a game), but where the pad goes on top of it and Junior's
-        own buttons need no room."""
-        if not self.on or not self.buttons():
+        own buttons need no room. `a`: `asks`' answer."""
+        if not self.on or not a & ASK_BUTTONS:
             return False
-        if self.ws.pad_top and not self._touches():
+        if self.ws.pad_top and not a & ASK_TOUCH:
             ed = self.ws.built("editor_app")
             if ed is None or ed.way() is None:
                 return False
@@ -584,8 +604,7 @@ class TouchPad:
     def listed(self):
         """The other buttons the game beside it lists in its "buttons", a
         bit each by its place in PILLS."""
-        cart = self.ws.cart
-        return ((cart.get("buttons") or 0) >> _PILL_BIT) & 0x3F if cart else 0
+        return self.asks() // ASK_PILLS
 
     def place(self, where, bg, ax, ay, aw, ah, gx, gy, gw, gh):
         """A surface draws a game this frame: `where` BESIDE the game rect
@@ -596,14 +615,15 @@ class TouchPad:
         if not self.on or self._released == self.ws.frame_state.frames_drawn:
             return False
         k = self._key
-        full = self.buttons()
-        listed = self.listed() if full and where == BESIDE else 0
+        a = self.asks()
+        full = a & ASK_BUTTONS != 0
+        listed = a // ASK_PILLS if full and where == BESIDE else 0
         ed = self.ws.built("editor_app") if full and where == BESIDE else None
         self.way = ed.way() if ed is not None else None
         way = self.way is not None
         # the whole glass's play, not a window's: `over` draws on the glass
         top = (full and where == BESIDE and not way and aw > ah and ay == 0
-               and aw == self.ws.sys_canvas.w and not self.ws.wm.halved and self.tops())
+               and aw == self.ws.sys_canvas.w and not self.ws.wm.halved and self.ws.pad_top)
         theirs = top and self.fingers()
         over = top and not theirs and gx - ax < int((MIN_TAP_MM + 2 * GAP_MM) * self.per_mm())
         if not over and (not full or self.fingers()) and self._alone(where, ax, ay, aw, ah, gx,
