@@ -82,20 +82,21 @@ def test_the_code_follows_a_few_statements_a_frame(tmp_path):
     assert moy_carts.program_of(on_card) == prog
 
 
-def test_the_long_texts_are_made_on_a_heap_just_collected(tmp_path, monkeypatch):
-    """main.py whole, blocks.json whole and the save: each begins a pass, before which the heap is
-    collected where little was given out, and no text collects in its middle."""
+def test_the_long_text_is_made_on_a_heap_just_collected(tmp_path, monkeypatch):
+    """main.py as one text, and the save: each begins a pass, before which the heap is collected where
+    little was given out, and the text collects nothing by itself."""
     import gc
-    from runtime import history_router, project_store
+    from runtime import history_router
     ws = _open(tmp_path, "blocks", "blocks")
     _saved(ws, "red")
     did, texts = [], []
-    real, tree = ws.heap_spent, project_store.tree_text
+    real, one = ws.heap_spent, blocks.in_one
     monkeypatch.setattr(ws, "heap_spent", lambda *a: did.append(a) or real(*a))
-    monkeypatch.setattr(project_store, "tree_text", lambda t: texts.append((len(did), gc.isenabled())) or tree(t))
+    monkeypatch.setattr(blocks, "in_one", lambda make: one(
+        lambda: texts.append((len(did), gc.isenabled())) or make()))
     _rested(ws)
     low = [i + 1 for i, a in enumerate(did) if a == (history_router.HEAP_LAST,)]
-    assert len(low) == 3 and texts == [(low[1], False)], (did, texts)
+    assert len(low) == 2 and texts == [(low[0], False)], (did, texts)
     assert gc.isenabled()
 
 

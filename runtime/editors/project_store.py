@@ -1101,10 +1101,10 @@ class ProjectStore:
         if _blocks_mod.in_world(src) and cart.get("type", "game") != "game":
             raise ValueError("things are for a game")
         made = _blocks_mod.digest_of(*[n for n in norm if n])
-        yield _blocks_mod.FRESH
+        yield
         out = store.program_of(prog)
         out["made"] = made
-        text = _blocks_mod.in_one(lambda: tree_text(out))
+        text = tree_text(out)
         yield
         rows = [("main.py", src, False), ("main.mpy", None, False), ("blocks.json", text, False)]
         if "blocks.json" in self.unsaved:   # refused: they go first, or nothing does
