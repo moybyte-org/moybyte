@@ -83,7 +83,7 @@ def test_the_console_starts_the_other_way_up_and_back(board):
     the touch map reads both axes backwards, and the canvas is the one it was;
     and the start after is as the console stood."""
     told = _TOLD["dsi" if glass.has("dsi") else "lcd"]
-    touch = "(touch.swap, touch.flip_x, touch.flip_y)" if glass.has("touch") else "(0, 0, 1)"
+    touch = "(touch.swap_xy, touch.flip_x, touch.flip_y)" if glass.has("touch") else "(0, 0, 1)"
 
     def stands():
         return (board.pyval("ws.toggles.screen()[0]", strict=True), board.pyval(told, strict=True),
