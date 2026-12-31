@@ -2383,7 +2383,8 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
 // The host made every move its begin planned: this frame draws the floor
 // alone. Answers the frame's dy (0, a rows frame).
 int moy_ui_api_host_arm(moy_ui_ctx_t *c);
-// The frame begun next draws whole (AppHost.whole, AppHost.again).
+// The frame begun next moves none of the last one's pixels (AppHost.whole, AppHost.again): a page draws
+// whole, and a tree's what its own states say changed.
 void moy_ui_api_host_whole(moy_ui_ctx_t *c);
 // Whether nothing the frame begun last took shows on its page: begun as the one before it was, no input that acts, no focus, scroll
 // or page moved, no frame owed, and a held pointer only where it drags what doesn't scroll or went

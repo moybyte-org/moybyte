@@ -102,6 +102,8 @@ def test_the_row_installs_shows_progress_and_removes(tmp_path, monkeypatch):
     off.said = None
     off.state = dict(off.state, leaves=184320)
     assert off.why() == "The console's copy leaves 184 KB for carts and saves."
+    off.state = dict(off.state, leaves=31770800000)
+    assert off.why() == "The console's copy leaves 29.5 GB for carts and saves."
     ws.settings_layer.focus_row("offline")
     for _ in range(3):
         ws.frame(33)

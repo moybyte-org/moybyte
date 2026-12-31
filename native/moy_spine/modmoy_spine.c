@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "py/mperrno.h"
+#include "py/mphal.h"
 #include "py/binary.h"
 #include "py/objarray.h"
 #include "py/objexcept.h"
@@ -1509,11 +1510,13 @@ typedef struct {
     mp_obj_t armed;
     mp_obj_t proof;
     mp_int_t frames;
+    mp_uint_t since;        // mp_hal_ticks_ms of the arming
     mp_int_t role;
 } guard_obj_t;
 
 #define GUARD_STRIKES 3
 #define GUARD_HEAL_FRAMES 3
+#define GUARD_HEAL_MS 2000
 
 static mp_obj_t guard_make_new(const mp_obj_type_t *type, size_t n_args,
                                size_t n_kw, const mp_obj_t *all_args) {
@@ -1535,6 +1538,7 @@ static mp_obj_t guard_make_new(const mp_obj_type_t *type, size_t n_args,
     o->armed = mp_const_none;
     o->proof = mp_const_none;
     o->frames = 0;
+    o->since = 0;
     size_t kn;
     const char *k = str_arg(o->key, &kn, MP_ERROR_TEXT("a ledger key is a str"));
     o->role = (kn == 15 && memcmp(k, "wallpaper_guard", 15) == 0) ? 2 : 1;
@@ -1648,6 +1652,7 @@ static mp_obj_t guard_arm(size_t n_args, const mp_obj_t *args) {
         guard_release(args[0]);
         return mp_const_false;
     }
+    g->since = mp_hal_ticks_ms();
     if (mp_obj_equal(cid, g->armed) && mp_obj_equal(proof, g->proof)) {
         g->frames = 0;
         return mp_const_true;
@@ -1704,6 +1709,14 @@ static mp_obj_t guard_frame(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(guard_frame_obj, guard_frame);
 
+// Asked at every frame of a guarded run (Player.stood).
+static mp_obj_t guard_due(mp_obj_t self, mp_obj_t cid) {
+    guard_obj_t *g = guard_of(self);
+    return bool_obj(mp_obj_equal(g->armed, cid)
+                    && (mp_uint_t)(mp_hal_ticks_ms() - g->since) >= GUARD_HEAL_MS);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(guard_due_obj, guard_due);
+
 static mp_obj_t guard_forgive(mp_obj_t self, mp_obj_t cid_in) {
     guard_obj_t *g = guard_of(self);
     mp_obj_t cid = as_str(cid_in);
@@ -1737,11 +1750,13 @@ static MP_DEFINE_CONST_FUN_OBJ_1(guard_broken_ids_obj, guard_broken_ids);
 static const mp_rom_map_elem_t guard_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_STRIKES), MP_ROM_INT(GUARD_STRIKES) },
     { MP_ROM_QSTR(MP_QSTR_HEAL_FRAMES), MP_ROM_INT(GUARD_HEAL_FRAMES) },
+    { MP_ROM_QSTR(MP_QSTR_HEAL_MS), MP_ROM_INT(GUARD_HEAL_MS) },
     { MP_ROM_QSTR(MP_QSTR_strikes), MP_ROM_PTR(&guard_strikes_obj) },
     { MP_ROM_QSTR(MP_QSTR_disabled), MP_ROM_PTR(&guard_disabled_obj) },
     { MP_ROM_QSTR(MP_QSTR_last_open), MP_ROM_PTR(&guard_last_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&guard_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame), MP_ROM_PTR(&guard_frame_obj) },
+    { MP_ROM_QSTR(MP_QSTR_due), MP_ROM_PTR(&guard_due_obj) },
     { MP_ROM_QSTR(MP_QSTR_heal), MP_ROM_PTR(&guard_heal_obj) },
     { MP_ROM_QSTR(MP_QSTR_release), MP_ROM_PTR(&guard_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_forgive), MP_ROM_PTR(&guard_forgive_obj) },

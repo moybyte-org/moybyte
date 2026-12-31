@@ -377,7 +377,7 @@ class Notices:
         if not left or not self.ws.who.restores:
             return False
         self.ws.front_page.held = True
-        self.notice("A restore stopped midway", "Go on in Settings, Storage and backups, Backups.", "warn", 15000)
+        self.notice("A restore stopped midway", "Go on in Settings, Backups.", "warn", 15000)
         return True
 
     def room(self, which, x, y, w, h):

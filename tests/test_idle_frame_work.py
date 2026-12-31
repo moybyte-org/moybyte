@@ -174,6 +174,7 @@ def test_an_idle_frame_asks_each_thing_once_and_no_more_than_it_did(tmp_path, mo
     quiesce(ws)
     drv = make_drv(ws)
     drawn = _at_rest(ws, drv)
+    ws.run.player.app_new = False      # past its first seconds (`Player.stood`)
     frames = _calls(drv, 60)
     assert ws.frame_state.frames_drawn == drawn, "the frames were idle"
     for once in (input_policy.InputPolicy.sync, bar_layer.BarLayer.status_stamp):

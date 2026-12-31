@@ -111,7 +111,7 @@ code that dies on every run never earns a proof.
 is the window in which an unrelated power pull charges a false strike, and three
 frames is ~100 ms. An app drawn on change paints one frame and rests, so it
 heals by the clock instead: `HEAL_MS` (2 s) after its open, one painted frame
-behind it, still running (`due`, asked by `Player.tick`; a run the kernel draws
+behind it, still running (`due`, asked by `Player.stood`; a run the kernel draws
 is asked for its frames there too): a console switched off over a resting menu
 three times running keeps the app. A false strike is cleared by the next
 healthy run anyway, proven code's too: its `arm` still writes nothing, and its
