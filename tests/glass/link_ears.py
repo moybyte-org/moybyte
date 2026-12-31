@@ -85,14 +85,14 @@ def test_who_hears_whom(zero):  # noqa: F811
     try:
         e.run("import network\n_w = network.WLAN(0); _w.active(True)\n" + LINK + "_w.config(channel=%d)\n" % ch + BOTH)
         print("EARS ear channel", e.eval("_w.config('channel')"), "ps", e.eval("moy_net.wifi_ps()"))
-        c.pyexec(UP % ch); c.pyexec(BOTH + "ws._go = _go")
+        c.pyexec(UP % ch, strict=True); c.pyexec(BOTH + "ws._go = _go", strict=True)
         for dbm in [int(d) for d in os.environ.get("DBM", "20,2,14,5,20").split(",")]:
             got = {}
-            c.pyexec("import network\nnetwork.WLAN(0).config(txpower=%d)" % dbm)
+            c.pyexec("import network\nnetwork.WLAN(0).config(txpower=%d)" % dbm, strict=True)
             print("EARS", glass.PEER, "sends at", dbm, "dBm, reads", c.pyval("__import__('network').WLAN(0).config('txpower')"))
             with zero.quiet() as r:
                 print("EARS the Zero joined", r.eval("__import__('network').WLAN(0).isconnected()"), "channel", r.eval("__import__('network').WLAN(0).config('channel')"))
-                a = threading.Thread(target=lambda: got.update(c=c.pyval("ws._go(ws._pl, %d, %d, 1)" % (n, step), timeout=30)))
+                a = threading.Thread(target=lambda: got.update(c=c.pyval("ws._go(ws._pl, %d, %d, 1)" % (n, step), timeout=30, strict=True)))
                 b = threading.Thread(target=lambda: got.update(e=e.eval("_go(_l, %d, %d, 3)" % (n, step), 30)))
                 a.start(); b.start()
                 out = r.run(LINK + BOTH + "print(repr(_go(_l, %d, %d, 2)))\n_l.active(False)" % (n, step), 30)
