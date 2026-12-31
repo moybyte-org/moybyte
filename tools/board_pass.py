@@ -51,6 +51,8 @@ and Moy Mesh over LoRa -- one Zero at a time, a row of its own
 (`xiao_zero+tdeck`). The console is the first of PAIR_CONSOLES whose suite
 ran (pair_console): the T-Deck where it is in the pass, as Moy Mesh needs
 its LoRa, and a check whose peer lacks what it needs skips by capability.
+Two Zeros in the pass pair with each other after that, for the beam between
+their pages (`xiao_zero+c3_zero`), with or without a console.
 A P4's radio is its C6, whose slave has ESP-NOW or not by the unit, so the
 stage asks it (link_lack) and passes over one without; where no console of
 the pass has it, the stage says so and runs nothing.
@@ -769,8 +771,9 @@ def carts_ahead(a, todo, dirs, run, logdir):
 
 def pair_stage(a, ctx, rows, names):
     """tests/glass/test_pair.py on each Zero in the pass with pair_console's
-    console as its peer, once both boards' own suites ran: one Zero at a
-    time, a row each. Never raises."""
+    console as its peer, then on the first Zero with the second as its peer,
+    once the boards' own suites ran: one pair at a time, a row each. Never
+    raises."""
     zeros = [n for n in names if n in rows and rows[n].passed is not None
              and not board.is_console(ctx["dirs"][n])]
     if a.build_only or not zeros:
@@ -780,26 +783,29 @@ def pair_stage(a, ctx, rows, names):
         if lacks:
             print("pair stage: not run for %s, no console of this pass carries the link: %s"
                   % (", ".join(zeros), "; ".join("%s, %s" % kv for kv in lacks.items())))
-        return []
+    pairs = [(n, peer) for n in zeros if peer] + ([tuple(zeros[:2])] if len(zeros) > 1 else [])
     out = []
-    for n in zeros:
+    for n, peer in pairs:
         row = Row("%s+%s" % (n, peer))
         out.append(row)
-        path = os.path.join(ctx["logdir"], "%s.pair.log" % n)
+        console = peer not in zeros
+        stem = os.path.join(ctx["logdir"], "%s.pair" % (n if console else row.name))
+        path = stem + ".log"
         row.logs.append(path)
         ports = ctx["ports"]
         if board.holders(ports[n]) or board.holders(ports[peer]):
             row.note = "port held (%s)" % os.path.basename(path)
             continue
-        xml = os.path.join(ctx["logdir"], "%s.pair.junit.xml" % n)
+        xml = stem + ".junit.xml"
         if os.path.exists(xml):
             os.remove(xml)
         t = time.monotonic()
         try:
             ctx["run"](suite_cmd(PAIR, xml, a.k), path,
                        env=glass_env(n, ports[n], peer, ports[peer]))
-            ctx["run"]([sys.executable, BOARD_PY, peer, "desk", "--port",
-                        ports[peer]], path)
+            if console:
+                ctx["run"]([sys.executable, BOARD_PY, peer, "desk", "--port",
+                            ports[peer]], path)
         except Exception as exc:  # noqa: BLE001 -- one pair's crash is its row
             row.note = "pass error: %s" % (str(exc).splitlines() or [repr(exc)])[0]
         row.times["suite"] = row.times["total"] = time.monotonic() - t

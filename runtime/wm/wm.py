@@ -705,12 +705,12 @@ class FullscreenStackWM:
         view = self._view_src_for(gc, sc)
         d = self._vp_dims
         pad = self.ws.tpad.on
-        half = self.ws.tpad.halves()
-        crisp = self.ws.crisp_pixels
         tp = self.ws.tpad
-        sig = ((pad and 1) | (half and 2) | (crisp and 4) | (tp.buttons() and 8)
-               | tp.listed() << 4 | (tp.tops() and 1024)
-               | (self.ws.game_large and 2048))
+        asks = tp.asks()
+        half = tp.halves(asks)
+        crisp = self.ws.crisp_pixels
+        sig = ((pad and 1) | (half and 2) | (crisp and 4) | (self.ws.pad_top and 8)
+               | (self.ws.game_large and 16) | asks << 5)
         osk = self.ws.osk
         foot = osk.rect[1] if osk.shown else sc.h
         if (view is self._vp_view and gc is self._vp_gc and sc is self._vp_sc

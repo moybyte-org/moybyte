@@ -48,7 +48,12 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
         "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen", "computers")
 FRONT_FAILED = "%s is off: it failed twice at the start."
-SCREENS = ("portrait", "landscape")
+SCREENS = {"portrait": "Upright", "portrait_flipped": "Upright, flipped",
+           "landscape": "Sideways", "landscape_flipped": "Sideways, flipped"}
+FASTEST = {"portrait": "Upright is fastest on this screen",
+           "landscape": "Sideways is fastest on this screen", None: ""}
+# What Use SD card and Screen say beside them: a change is the next start's.
+NEXT_START = "Takes effect at the next start"
 PICTURES = ("normal", "sharp", "large")
 PICTURE_SAID = {"normal": "The usual size", "sharp": "The usual size, hard edges",
                 "large": "As big as fits, a bit softer"}
@@ -78,7 +83,8 @@ s = ui.state(
     front_back_said="",         # "" where it never comes back
     front_off="",               # why the page last picked is off
     has_front=False, has_start_in=False,        # an app that can be the front page; what the console starts in
-    screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
+    screens=ui.model(key="v", v="", word=""),
+    screen=ui.row_of("screens"), screen_moved=False, screen_said="",    # one line under it
     game_picture=ui.enum(*PICTURES, init="normal"), picture_said="",
     pad_side=ui.enum("beside", "top", init="beside"),
     pad_over=ui.enum("off", "top", init="off"), pad_fills=False,    # where a game fills the glass
@@ -103,7 +109,6 @@ ui.derive("two", cond="@desk && @wide")
 ui.derive("bar_hides", cond="has_front_bar && (has_front || has_start_in)")
 ui.derive("has_sleep", cond="has_idle_dim || has_idle_blank")
 ui.labels("homes", dict(zip(HOMES, _HOME_WORDS)))
-ui.labels("screens", {"portrait": "Portrait", "landscape": "Landscape"})
 ui.labels("pictures", {"normal": "Normal", "sharp": "Sharp", "large": "Large"})
 ui.labels("sides", {"beside": "Beside", "top": "On top"})
 ui.labels("overs", {"off": "Off", "top": "On top"})
@@ -266,9 +271,11 @@ def rows_read(sl, page):
     _front(ws, kept, got, last)
     got["screen_moved"] = False
     if got["has_screen"]:
+        _model(got, last, "screens", tuple((("v", w), ("word", SCREENS[w])) for w in ws.toggles.screen_ways()))
         now, nxt = ws.toggles.screen()
         got["screen"] = nxt
         got["screen_moved"] = nxt != now
+        got["screen_said"] = NEXT_START if nxt != now else FASTEST[ws.toggles.screen_native()]
     gen = ws.system.gen()
     if kept.get("gen", -1) != gen or kept.get("system") is not ws.system:
         kept["gen"], kept["system"] = gen, ws.system      # the settings rows moved: read again
@@ -584,8 +591,6 @@ for _key, _label in IDLE:
 
 # -- the page -------------------------------------------------------------------
 
-# What Use SD card and Screen say beside them: a change is the next start's.
-NEXT_START = "Takes effect at the next start"
 BACK_SAID = "With nobody there. Over another app after %d minutes at least" % (OVER_APP // 60)
 
 
@@ -612,8 +617,8 @@ def _general():
 
 def _display():
     with ui.group("", shown="has_screen"):
-        ui.seg("Which way up", "screen", labels="screens", look="cycle", on="screen_set")
-        ui.label(NEXT_START, face="caption", tone="dim", shown="screen_moved")
+        ui.seg("Which way up", "screen", text="{.word}", look="cycle", on="screen_set")
+        ui.label("{screen_said}", face="caption", tone="dim", shown="screen_said")
         ui.link("restart", shown="screen_moved")
     ui.rule(shown="has_screen && has_sleep")
     with ui.group("", shown="has_sleep"):

@@ -1346,7 +1346,7 @@ def test_another_game_keeps_its_glass_and_its_card(tmp_path):
     ws.input_used("touch")
     ws.open([c for c in ws.carts.all if c.get("title") == "Star Catcher"][0])
     _run(drv, 4)
-    assert not ws.tpad.halves()
+    assert not ws.tpad.halves(ws.tpad.asks())
     ws.system_key()
     _run(drv)
     assert ws.pause.pics is None and "Fix in Junior" not in ws.pause.rows

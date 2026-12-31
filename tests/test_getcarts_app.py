@@ -570,6 +570,34 @@ def test_an_app_that_lost_its_sign_in_is_got_again_and_keeps_its_saves(tmp_path)
         moy_http.vault_reset()
 
 
+@pytest.mark.parametrize("glass", [(1024, 600), (1280, 800), (1900, 1260)])
+@pytest.mark.parametrize("wide", [False, True])
+def test_the_screen_is_the_glass_s_and_not_the_window_s(tmp_path, glass, wide):
+    """A windowed app draws on a canvas of its own, a maximised one too: what
+    a cart asks of the screen is held to the glass from in there."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")], sys_size=glass,
+                  panel_diagonal_in=10.1, windowed=True)
+    ws.home.open_desk()
+    _open(ws, app)
+    if wide:
+        ws.wm._set_full(ws.wm.windows["getcarts"])
+        _frames(ws)
+    seen = {}
+
+    def ask(*a):
+        seen["canvas"] = (ws.sys_canvas.w, ws.sys_canvas.h)
+        seen["screen"] = tuple(app._inst.screen())
+        seen["home"] = ws.home.cannot_play({"min_screen": list(glass)})
+        return pump()
+    pump, app._pump = app._pump, ask
+    ws.mark_dirty()
+    app._damage.all()
+    _frames(ws)
+    assert seen["canvas"] != glass, "the app is asked in its window"
+    assert seen["screen"] == glass and seen["home"] is None
+
+
 def test_a_cart_for_a_larger_screen_is_not_on_the_shelf(tmp_path):
     """...but for one the console holds, which its page takes off again."""
     repo, net = _shelf()

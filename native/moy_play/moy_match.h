@@ -101,6 +101,24 @@
 // its chunk the beam's DATA. A bound receiver's poll drains up to
 // BEAM_DRAIN frames, a window's worth, where any other poll drains
 // DRAIN_MAX.
+//   THE POWER IS FOUND. A console close to another may not be heard at one
+// power: one frame in thirty arrives, so its answers never come. One a
+// garden away does not hear the low power that beam needs. A beam starts
+// where it is safe and changes when nothing gets through: a free station
+// starts low (the io's `quiet`), one that has joined a network at full, for
+// its page's sake, and each side takes the other power in turn while what it
+// says gets no answer. The offer and the receive state, unanswered by
+// nature, change by the clock. A bound sender knows from the acks how many
+// of the chunks it sent arrived: when they show less than a quarter over
+// BEAM_POWER_ACKS_MS it changes (such a receiver still hears one in ten,
+// a poor link two in three). When no ack reaches it at all the receiver's
+// power is wrong, not its own: it keeps its own and holds its chunks. The
+// receiver cannot tell that its acks are unheard, so it goes by that
+// silence: no chunk for BEAM_POWER_MS and it changes, saying its ack at
+// once. The sender's time is the shorter, so it has found its power before
+// the receiver changes again. A kept verdict or NO changes when it is asked
+// for again. The power is derived from the beam's state at each
+// poll and is the board's own whenever no beam or kept word needs it.
 //   THE HASH IS STREAMED. The sender folds FNV-1a over the bytes as its
 // console fills them and the receiver over the bytes as its console takes
 // them; once the receiver holds every chunk its NEED says so, the sender
@@ -381,9 +399,11 @@ enum { MOY_MATCH_FROM_ANY = 0, MOY_MATCH_FROM_MATCH = 1 };
 #define MOY_MATCH_BEAM_OFFER_MS 100     // an offer's resend
 #define MOY_MATCH_BEAM_NEED_MS 200      // a sender's SUM, and a NO said again
 #define MOY_MATCH_BEAM_WAIT_MS 60000    // an offer or a receive state nobody answers
-#define MOY_MATCH_BEAM_SILENT_MS 3000   // a bound peer heard from
+#define MOY_MATCH_BEAM_SILENT_MS 5000   // a bound peer heard from
 #define MOY_MATCH_BEAM_TEND_MS 3000     // a beam's console looked at it
-#define MOY_MATCH_BEAM_KEEP_MS 3000     // a receiver answers a finished beam's SUM
+#define MOY_MATCH_BEAM_KEEP_MS 5000     // a receiver answers a finished beam's SUM
+#define MOY_MATCH_BEAM_POWER_MS 1000    // unanswered at one power: the other is tried...
+#define MOY_MATCH_BEAM_POWER_ACKS_MS 400  // ...by a sender
 #define MOY_MATCH_BEAM_HERE_MS 1500     // a free station stays where its beam's peer was heard
 #define MOY_MATCH_BEAM_DRAIN (MOY_RADIO_WINDOW + 32u)  // a bound receiver's poll, frames
 #define MOY_MATCH_BEAM_DONES 3          // a receiver's DONE and either side's NO, sent this many times
@@ -459,6 +479,9 @@ typedef struct {
     void (*say)(void *ctx, const char *line);   // NULL: printf
     void *ctx;
     bool (*last_rssi)(void *ctx, int8_t *out);  // NULL: no signal reading (absence, never 0)
+    // The station's power low while `on`, the board's own again when not
+    // (moy_link_quiet). NULL: the link never asks.
+    void (*quiet)(void *ctx, bool on);
 } moy_match_io_t;
 
 #define MOY_MATCH_CART_ID 48
@@ -724,6 +747,10 @@ typedef struct {
     uint32_t kept_id, kept_at, kept_said;
     uint8_t kept_peer[6];
     uint8_t kept, kept_why;
+    // A beam's power (THE POWER IS FOUND): the other than the one it starts
+    // at, since when or since something got through, and what the io was told.
+    bool power_other, quiet;
+    uint32_t power_at;
     uint32_t polled;                    // the last poll's clock
 } moy_match_t;
 

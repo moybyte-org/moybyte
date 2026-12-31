@@ -80,6 +80,11 @@ void moy_touch_map_turn(moy_touch_map_t *m) {
     m->raw_y0 = t;
 }
 
+void moy_touch_map_flip(moy_touch_map_t *m) {
+    m->flip_x = !m->flip_x;
+    m->flip_y = !m->flip_y;
+}
+
 void moy_touch_held_init(moy_touch_held_t *hp, bool extrapolate, int32_t w, int32_t h, float damp,
                          int32_t hold_ms) {
     memset(hp, 0, sizeof(*hp));

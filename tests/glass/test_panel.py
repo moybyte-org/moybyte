@@ -333,7 +333,7 @@ def test_the_panel_is_its_declared_glass(board):
     w, h = glass.fact("panel", "canvas")
     viewport = glass.fact("panel", "viewport")
     screen = board.pyval("ws.toggles.screen()", strict=True)
-    if screen is not None and screen[0] != ("portrait" if h > w else "landscape"):
+    if screen is not None and not screen[0].startswith("portrait" if h > w else "landscape"):
         # Turned this start (board.toml [panel] orientations, Settings' Screen).
         w, h, viewport = h, w, glass.fact("panel", "viewport_turned")
     got = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h, ws.run.canvas.w, ws.run.canvas.h)",

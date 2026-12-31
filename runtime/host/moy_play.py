@@ -1314,7 +1314,7 @@ def _port(port):
 _IO_CB = dict(_Io._fields_)
 _SEND, _RECV, _ADD = _IO_CB["send"], _IO_CB["recv"], _IO_CB["add_peer"]
 _RECOVER, _CHANNEL, _SAY = _IO_CB["recover"], _IO_CB["channel"], _IO_CB["say"]
-_LAST_RSSI = _IO_CB["last_rssi"]
+_LAST_RSSI, _QUIET = _IO_CB["last_rssi"], _IO_CB["quiet"]
 
 
 _MSIGS = (
@@ -1447,11 +1447,16 @@ class Match:
         self._io_obj = io
         self._io = _Io(_SEND(self._send), _RECV(self._recv), _ADD(self._add),
                        _RECOVER(self._recover), _CHANNEL(self._channel), _SAY(self._say),
-                       None, _LAST_RSSI(self._last_rssi))
+                       None, _LAST_RSSI(self._last_rssi), _QUIET(self._quiet))
         self._p = ctypes.cast(ctypes.byref(self._m), ctypes.c_void_p)
         d.moy_match_init(self._p, ctypes.cast(ctypes.byref(self._io), ctypes.c_void_p),
                          str(name).encode(), str(board).encode(),
                          int(entropy) & 0xFFFFFFFF)
+
+    def _quiet(self, _ctx, on):
+        fn = getattr(self._io_obj, "quiet", None)
+        if fn is not None:
+            fn(bool(on))
 
     def _last_rssi(self, _ctx, out):
         fn = getattr(self._io_obj, "last_rssi", None)

@@ -831,8 +831,7 @@ class Home:
         meet or a screen smaller than the least it is for, in the words Get Carts lists it with and the refusal's title
         (moy_store_base.needs_why); None when it can. A tap still opens it,
         onto that refusal (`Player.start`)."""
-        cv = self.ws.sys_canvas
-        return _needs_why(cart, _touches(self.ws)) or _screen_why(cart, (cv.w, cv.h))
+        return _needs_why(cart, _touches(self.ws)) or _screen_why(cart, self.ws.panel_wh)
 
     def set_home_arrangement(self, arrangement):
         """Show the home as `arrangement` -- "carousel", "grid" or "icons",

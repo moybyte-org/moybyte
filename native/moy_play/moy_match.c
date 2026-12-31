@@ -17,6 +17,7 @@ const uint8_t MOY_MATCH_BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static void on_beam(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, size_t n,
                     uint32_t now);
 static void beam_tick(moy_match_t *m, uint32_t now);
+static void beam_power(moy_match_t *m, uint32_t now);
 static bool beam_holds_channel(const moy_match_t *m);
 static bool beam_hears(const moy_match_t *m, uint32_t now);
 static bool beam_keeps(const moy_match_t *m, uint32_t now);
@@ -914,6 +915,7 @@ void moy_match_stop(moy_match_t *m) {
     m->act = MOY_MATCH_ACT_NONE;
     m->act_why[0] = 0;
     m->active = false;
+    beam_power(m, m->polled);
 }
 
 static moy_match_peer_t *peer_of(moy_match_t *m, const uint8_t mac[6]);
@@ -2511,6 +2513,7 @@ int moy_match_poll(moy_match_t *m, uint32_t now) {
         expire(m, now);
         lobby_tick(m, now);
     }
+    beam_power(m, now);
     return n;
 }
 
@@ -2760,6 +2763,7 @@ typedef struct moy_beam {
     uint8_t peer[6];                    // the offer's sender, else the bound receiver
     uint32_t id, hash, sum;
     uint32_t began, heard, sent_at, tended;
+    uint32_t out0, in0;                 // send: chunks said, and held by the peer, at power_at
     char title[MOY_MATCH_CART + 1];
     char name[24];                      // the peer's console name
     // The bytes: an offer's size and chunk until the ring (the stream's,
@@ -2884,6 +2888,41 @@ static bool beam_hears(const moy_match_t *m, uint32_t now) {
     return beam_holds_channel(m) && (int32_t)(now - m->beam->heard) < MOY_MATCH_BEAM_HERE_MS;
 }
 
+// -- the power (moy_match.h, THE POWER IS FOUND)
+
+// Something got through at this power.
+static void beam_through(moy_match_t *m, uint32_t now) {
+    m->power_at = now;
+}
+
+// Nothing did: after `ms` of it, the other power.
+static void beam_unheard(moy_match_t *m, uint32_t now, int32_t ms) {
+    if ((int32_t)(now - m->power_at) >= ms) {
+        m->power_other = !m->power_other;
+        m->power_at = now;
+        if (m->beam != NULL) {
+            m->beam->s.has_acked = false;   // a receiver's ack goes at once at the new one
+        }
+    }
+}
+
+// A beam opened, or bound: the power it starts at.
+static void beam_power_start(moy_match_t *m, uint32_t now) {
+    m->power_other = false;
+    m->power_at = now;
+}
+
+// The one place the station's power follows the beam's state.
+static void beam_power(moy_match_t *m, uint32_t now) {
+    bool beams = m->active && !m->s.live
+                 && ((m->beam != NULL && beam_busy(m->beam)) || beam_keeps(m, now));
+    bool quiet = beams && m->power_other == m->pinned;  // free: starts low; joined: at full
+    if ((quiet || m->quiet) && m->io != NULL && m->io->quiet != NULL) {
+        m->io->quiet(m->io->ctx, quiet);
+    }
+    m->quiet = quiet;
+}
+
 static moy_beam_t *beam_new(moy_match_t *m, uint8_t role, bool ring, uint32_t now) {
     moy_match_beam_end(m);
     moy_beam_t *b = moy_kalloc(sizeof(moy_beam_t) + (ring ? RING : 0u), MOY_LIFE_KEPT,
@@ -2893,6 +2932,7 @@ static moy_beam_t *beam_new(moy_match_t *m, uint8_t role, bool ring, uint32_t no
         b->has_ring = ring;
         b->began = b->tended = now;
         m->beam = b;
+        beam_power_start(m, now);
     }
     return b;
 }
@@ -2949,8 +2989,8 @@ static void beam_heard_offer(moy_beam_t *b, const uint8_t mac[6], const uint8_t 
     uint32_t id = get32(msg + 3), size = get32(msg + 7);
     uint8_t what = msg[11];
     uint32_t chunk = (uint32_t)msg[12] | ((uint32_t)msg[13] << 8);
-    if (b->state == MOY_BEAM_OFFERED) {
-        if (id == b->id && memcmp(mac, b->peer, 6) == 0) {
+    if (b->state == MOY_BEAM_OFFERED || b->state == MOY_BEAM_MOVING) {
+        if (id == b->id && memcmp(mac, b->peer, 6) == 0) {  // bound: its NEED is unheard yet
             b->heard = now;
         }
         return;
@@ -3002,6 +3042,7 @@ static void beam_heard_data(moy_match_t *m, moy_beam_t *b, const uint8_t *msg, s
         return;
     }
     b->heard = now;
+    beam_through(m, now);               // chunks come only while the acks are heard
     if (got > 0) {
         beam_need(m, b, now);           // all in: the sender's SUM is asked for at once
     }
@@ -3083,6 +3124,30 @@ static void beam_sum(moy_match_t *m, moy_beam_t *b, uint32_t now) {
     b->sent_at = now;
 }
 
+// No ack has come for three of a receiver's: what the sender says is judged
+// by acks alone, and it holds its chunks until one comes.
+static bool beam_unacked(const moy_beam_t *b, uint32_t now) {
+    return (int32_t)(now - b->heard) > 3 * MOY_MATCH_BEAM_NEED_MS;
+}
+
+// An ack heard: of what the sender said since power_at the receiver holds a
+// quarter or more, or the other power is due. A poor link loses a third, a
+// deaf one nine tenths.
+static void beam_acked(moy_match_t *m, moy_beam_t *b, uint32_t held, uint32_t now) {
+    uint32_t out = b->s.sent - b->out0, in = held - b->in0;
+    if (beam_unacked(b, now) || (b->summing ? held != b->in0 : out == 0)) {
+        beam_through(m, now);           // no ack told of this power, or nothing was said at it
+    } else if ((int32_t)(now - m->power_at) < MOY_MATCH_BEAM_POWER_ACKS_MS) {
+        return;
+    } else if (!b->summing && in * 4u >= out) {
+        beam_through(m, now);
+    } else {
+        beam_unheard(m, now, MOY_MATCH_BEAM_POWER_ACKS_MS);
+    }
+    b->out0 = b->s.sent;
+    b->in0 = held;
+}
+
 // A NEED at the sender: the first binds its receiver and takes its chunk;
 // each is the stream's ack, and one that says every chunk is in is answered
 // with the hash.
@@ -3103,6 +3168,7 @@ static void beam_heard_need(moy_match_t *m, moy_beam_t *b, const uint8_t mac[6],
         copy_str(b->name, sizeof(b->name), p != NULL ? p->name : "",
                  p != NULL ? strlen(p->name) : 0);
         b->state = MOY_BEAM_MOVING;
+        beam_power_start(m, now);
     } else if (b->state != MOY_BEAM_MOVING) {
         return;
     }
@@ -3115,6 +3181,7 @@ static void beam_heard_need(moy_match_t *m, moy_beam_t *b, const uint8_t mac[6],
     if (got < 0) {
         return;
     }
+    beam_acked(m, b, got > 0 ? b->s.chunks : get32(msg + 17) - b->s.holes, now);
     b->heard = now;
     if (got > 0) {
         b->summing = true;
@@ -3133,6 +3200,9 @@ static void beam_send_chunks(moy_match_t *m, moy_beam_t *b, uint32_t now) {
         }
         return;
     }
+    if (beam_unacked(b, now)) {
+        return;                         // the receiver's chunks stop: its acks are unheard
+    }
     size_t head = beam_head(b->frame, b->id, MOY_MATCH_BEAM_DATA, b->peer);
     moy_radio_stream_pump(&b->s, now, b->frame, head, beam_data_out, m);
 }
@@ -3149,12 +3219,14 @@ static void beam_heard_sum(moy_match_t *m, moy_beam_t *b, const uint8_t mac[6],
         b->heard = now;
         b->sum = get32(msg + 13);
         b->has_sum = true;
+        beam_through(m, now);
         beam_verdict(m, b, now);
         return;
     }
     if (m->kept != 3 && m->kept && id == m->kept_id && memcmp(mac, m->kept_peer, 6) == 0
             && (int32_t)(now - m->kept_at) < MOY_MATCH_BEAM_KEEP_MS) {
         uint8_t ok = m->kept == 1;
+        beam_unheard(m, now, MOY_MATCH_BEAM_POWER_MS);
         beam_say_id(m, id, MOY_MATCH_BEAM_DONE, mac, &ok, 1);
     }
     (void)n;
@@ -3180,6 +3252,7 @@ static void on_beam(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, si
         if (kind != MOY_MATCH_BEAM_NO
                 && (int32_t)(now - m->kept_said) >= MOY_MATCH_BEAM_NEED_MS) {
             m->kept_said = now;
+            beam_unheard(m, now, MOY_MATCH_BEAM_POWER_MS);
             beam_say_id(m, m->kept_id, MOY_MATCH_BEAM_NO, mac, &m->kept_why, 1);
         }
         return;
@@ -3238,6 +3311,8 @@ static void on_beam(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, si
     }
 }
 
+static void beam_step(moy_match_t *m, moy_beam_t *b, uint32_t now);
+
 static void beam_tick(moy_match_t *m, uint32_t now) {
     moy_beam_t *b = m->beam;
     if (b == NULL) {
@@ -3256,6 +3331,15 @@ static void beam_tick(moy_match_t *m, uint32_t now) {
             return;
         }
     }
+    beam_step(m, b, now);
+    if (beam_offers(m)) {
+        beam_unheard(m, now, MOY_MATCH_BEAM_POWER_ACKS_MS);
+    } else if (b->role == MOY_BEAM_RECEIVE && beam_busy(b)) {
+        beam_unheard(m, now, MOY_MATCH_BEAM_POWER_MS);
+    }
+}
+
+static void beam_step(moy_match_t *m, moy_beam_t *b, uint32_t now) {
     switch (b->state) {
         case MOY_BEAM_OFFERING:
             if ((int32_t)(now - b->began) >= MOY_MATCH_BEAM_WAIT_MS) {
@@ -3379,6 +3463,7 @@ int moy_match_beam_accept(moy_match_t *m, uint32_t now) {
     b->bound = true;
     b->heard = b->tended = now;
     b->state = MOY_BEAM_MOVING;
+    beam_power_start(m, now);
     beam_need(m, b, now);
     return 0;
 }

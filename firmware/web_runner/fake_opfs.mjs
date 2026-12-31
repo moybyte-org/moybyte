@@ -189,7 +189,7 @@ export async function loadTree(tree, sync = true) {
 // The rules a worker hands the store from its VM (worker.js, bindStore),
 // answered here by CPython's copy of the same modules over the same C
 // (moy_sync.roots_json and local_segs/local_folder/local_song,
-// cart_index.plain_name and its names, moy_pack.pack_skip over the native
+// cart_index.plain_name, plain_path and its names, moy_pack.pack_skip over the native
 // store's skip): one long-lived
 // process the store asks synchronously, as the worker asks its VM, through
 // two FIFOs. Returns what it handed the store.
@@ -200,7 +200,8 @@ from runtime import cart_index, moy_pack, moy_sync
 fns = {"skip": moy_pack.pack_skip, "path": moy_sync.local_segs,
        "folder": moy_sync.local_folder,
        "big": moy_sync.local_big,
-       "song": moy_sync.local_song, "plain": cart_index.plain_name}
+       "song": moy_sync.local_song, "plain": cart_index.plain_name,
+       "file": cart_index.plain_path}
 asks = open(sys.argv[2])
 out = open(sys.argv[3], "w")
 out.write(json.dumps({"roots": json.loads(moy_sync.roots_json("/moy/carts")),
@@ -254,6 +255,7 @@ export async function vmRules(store) {
         song: (rel) => call("song", rel),
         big: (id, rel, size) => call("big", id, rel, size),
         plain: (name) => call("plain", name),
+        file: (path) => call("file", path),
     };
     store.bind(rules);
     return rules;

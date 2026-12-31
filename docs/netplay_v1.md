@@ -502,6 +502,13 @@ either field, and the kernel's loop writes both from its own match
   and under half at 17 and 16, all of them from 15 dBm down, and its 1M
   frames all arrived at 20 dBm; so a page it served could beam to no
   console. Its station keeps full power, which its router needs.
+- **A receiver can be deaf to one strength** (`tests/glass/link_ears.py`). On
+  2026-12-31 the XIAO heard 0 to 2% of the 1M frames a CoreS3 beside it sent
+  at 14 and 15 dBm and 82 to 100% of those at 8, 11, 12, 13, 17 and 20, while
+  a C3 as a third ear heard 79 to 97% at every one. The day before, 20 dBm
+  was the deaf one (2 to 5%) and 14 and below were heard: the band is a few
+  dB wide and which power falls in it goes by where the two stand. So a beam
+  finds its power (§7), and nothing else on the link changes it.
 - **The receive ring is the kernel's** (`native/moy_net/moy_link.c`, since
   2026-10-07). The port's modespnow committed a record in three ring puts while
   its reader waited only for the header, so a busy drain catching one
@@ -666,6 +673,22 @@ receiver says DONE, whole or damaged, and answers a SUM of that beam from
 its verdict for `MOY_MATCH_BEAM_KEEP_MS` after, so a sender whose DONEs were
 all lost still hears it. A copy that fails is dropped whole and both
 consoles say it arrived damaged.
+
+**The power is found.** Two consoles close together may not hear one another
+at one power (§4), and a low one does not reach across a garden, so a beam
+starts where it is safe and changes when nothing gets through. A free station
+starts at `MOY_LINK_QUIET`; one that has joined a network starts at full, for
+its page's sake. Each side then takes the other power in turn while what it
+says goes unanswered, the two 9 dB apart on a board that sends at 20 dBm,
+wider than the deaf band: an offer every `MOY_MATCH_BEAM_POWER_ACKS_MS`, a
+receiver every `MOY_MATCH_BEAM_POWER_MS`, and once bound a sender only when
+the acks show that less than a quarter of its chunks arrive, a receiver only
+when no chunk comes. `native/moy_play/moy_match.h` has the rule (THE
+POWER IS FOUND). The power never exceeds the board's own ceiling, comes back
+in one place whatever ends the beam, and again at the link's stop. A page a
+Zero serves asks its board for it. The signal strength is no guide: the
+CoreS3 the XIAO did not hear heard it at about −30 dBm. Matches and an app's
+ports stay at the board's power.
 
 **A beam is taken only by a person who asked for one.** Frames are neither
 signed nor encrypted (§2), so an offer is heard only while a person on the

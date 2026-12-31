@@ -124,6 +124,13 @@ int moy_link_rate(int rate);
 // dBm: `set` > 0 asks for it first. The ceiling the radio holds, or -1
 // where the radio cannot say.
 int moy_link_txpower(int set);
+// The station's power low while `on` (MOY_LINK_QUIET, or its ceiling where
+// that is less), and the ceiling it had again when not, or at the link's
+// stop: two consoles close together may not hear one another at one power
+// (docs/netplay_v1.md §4). The service asks the radio once the frames
+// waiting have left, never the caller: a P4's asks its C6, a round trip.
+void moy_link_quiet(bool on);
+#define MOY_LINK_QUIET 44               // 11 dBm in quarter dBm
 // The radio's channel (moy_match.h's io `channel`): `set` > 0 moves a station
 // that is not associated there. The channel it is on, negated while the
 // station is associated (an AP's channel, which ESP-NOW cannot leave); 0 when

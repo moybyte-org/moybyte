@@ -639,7 +639,7 @@ def protocol(start, carts=None, turned=False):
 
 
 def is_turned(b, board_dir):
-    """Whether this start holds the screen the other way up than the board's
+    """Whether this start holds the screen turned a quarter from the board's
     own (board.toml [panel] orientations, Settings' Screen): another
     compositor and other buffers, so a history of its own."""
     from tools import board_config
@@ -647,7 +647,7 @@ def is_turned(b, board_dir):
     if ways is None:
         return False
     now = b.pyval("ws.toggles.screen()")
-    return now is not None and now[0] != ways[0]
+    return now is not None and now[0].split("_")[0] != ways[0]
 
 
 def protocol_key(p):

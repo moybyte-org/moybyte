@@ -187,6 +187,16 @@ class P4SystemCanvas(SystemCanvas):
         cache-line READ per line (write-allocate on PSRAM) that the DMA does not.
         So a fill is the one op where DMA does strictly LESS memory traffic --
         measured 18.0ms -> 3.6ms for the full screen."""
+        return self._fill_on(self, x, y, w, h, col)
+
+    def lend_fill(self, cv):
+        """A game's clear is its frame's largest write, and by the CPU it also
+        puts the picture in the cache in place of what the rest of the frame
+        reads."""
+        on = self._fill_on
+        cv.fill_by(lambda x, y, w, h, col: on(cv, x, y, w, h, col))
+
+    def _fill_on(self, cv, x, y, w, h, col):
         ppa = self._ppa
         if ppa is None or w <= 0 or h <= 0 or w * h < self.PPA_FILL_MIN_PX:
             return False
@@ -194,7 +204,7 @@ class P4SystemCanvas(SystemCanvas):
         if fill is None:
             return False              # older firmware: CPU path
         try:
-            return bool(fill(self._buf, self._stride, self._bh,
+            return bool(fill(cv._buf, cv._stride, cv._bh,
                              x, y, w, h, col))
         except Exception as exc:  # noqa: BLE001 -- a real error demotes for good
             print("Moybyte P4 PPA fill failed -> CPU:", exc)

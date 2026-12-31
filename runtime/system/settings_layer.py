@@ -1183,9 +1183,9 @@ class SettingsLayer(Layer):
             # HOME STYLE arranges the full-screen home, which the desk has not
             # got (its Projects window draws the console home's design)
             rows = tuple(r for r in rows if r[0] != "home_style")
-        if ws.toggles.screen_keep() is not None:
-            # SCREEN: portrait or landscape, where the board's screen turns
-            # (board.toml [panel] orientations). Asked once a start, so the
+        if ws.toggles.screen_ways():
+            # SCREEN: which way it stands, where the board's has more than one
+            # (board.toml [panel] orientations and flips). Asked once a start, so the
             # cache need not ask it again.
             rows = rows + (("screen", "SCREEN", "screen"),)
         if len(sizes) < 2:
@@ -1363,10 +1363,10 @@ class SettingsLayer(Layer):
         if kind == "home":                      # HOME STYLE: THEME / an arrangement
             ws.look.cycle_home_style(d)
             return
-        if kind == "screen":                    # SCREEN: the other, for the next start
-            now = ws.toggles.screen()
-            if now is not None:
-                ws.toggles.set_screen("landscape" if now[1] == "portrait" else "portrait")
+        if kind == "screen":                    # SCREEN: the next way, for the next start
+            ways = ws.toggles.screen_ways()
+            if ways:
+                ws.toggles.set_screen(ways[(ways.index(ws.toggles.screen()[1]) + d) % len(ways)])
             return
         if kind == "level":                     # VOLUME / BRIGHTNESS
             self.set_level(key, self.level(key)[0] + d)

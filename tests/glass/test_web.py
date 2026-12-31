@@ -545,8 +545,17 @@ def _bench_password():
 @pytest.fixture(scope="module")
 def zero(tmp_path_factory):
     """The suite's Zero (MOYBYTE_GLASS_BOARD), held for the module."""
-    z = Zero(glass.BOARD, glass.PORT, glass.BOARD_DIR)
-    z.out = tmp_path_factory.mktemp("browser")
+    with held(glass.BOARD, glass.PORT, glass.BOARD_DIR,
+              tmp_path_factory.mktemp("browser"), _record) as z:
+        yield z
+
+
+@contextlib.contextmanager
+def held(name, port, board_dir, out, record=lambda z: None):
+    """One Zero for the block, with a password the suite knows, its browser's
+    files in `out`: its store given back at the end, `record` what it took."""
+    z = Zero(name, port, board_dir)
+    z.out = out
     try:
         with z.repl(clean=False) as r:
             r.run("import gc\ngc.collect()")
@@ -580,7 +589,7 @@ def zero(tmp_path_factory):
                 with z.repl() as r:
                     _give_back(z, r)
         finally:
-            _record(z)
+            record(z)
             z.close()
 
 

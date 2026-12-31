@@ -53,6 +53,10 @@ diagonal_in = 7.0
 # touch map and the console's layout follow it. The installer draws the
 # board's own.
 orientations = ["landscape", "portrait"]
+# Each the other way up too: the panel's own scan direction (its MADCTL, told at
+# the bring-up, moy_kernel_flipped), which no picture pays for. The installer
+# reads the same choice.
+flips = true
 
 [canvas]
 # What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
