@@ -189,6 +189,52 @@ def test_textmode_resets_on_cart_exit(tmp_path):
     assert drv.in_text_mode() is False
 
 
+def test_a_restart_starts_in_game_mode(tmp_path):
+    """The run that asked for text mode has ended: run again, by the pause
+    card's Restart, the cart has its buttons until it asks again."""
+    from runtime import host_app
+    from runtime import moy_carts
+
+    carts_dir = str(tmp_path / "carts")
+    os.makedirs(carts_dir, exist_ok=True)
+    moy_carts.create("Asks", carts_dir, type="game", src="""
+moves = []
+def _update(dt):
+    if btnp("a"):
+        textmode(True)
+    if btn("right"):
+        moves.append("right")
+def _draw():
+    cls(0)
+""")
+    ws = host_app.build_workstation(carts_dir)
+    drv = host_app.ConsoleDriver(ws)
+    _open_cart(ws, "Asks")
+
+    def held(name):
+        drv.hold(name, True)
+        drv.frame(1.0 / 30)
+        drv.hold(name, False)
+        drv.frame(1.0 / 30)
+    drv.frame(1.0 / 30)
+    held("a")
+    drv.frame(1.0 / 30)
+    assert drv.in_text_mode() is True
+    ws.pause.show()
+    drv.frame(1.0 / 30)
+    ws.pause.choose(ws.pause.rows.index("Restart"))
+    drv.frame(1.0 / 30)
+    drv.frame(1.0 / 30)
+    assert drv.in_text_mode() is False
+    held("right")
+    assert ws.ns["moves"]
+    held("a")
+    drv.frame(1.0 / 30)
+    assert drv.in_text_mode() is True
+    ws.spine.end_run()
+    assert ws.run.textmode is False
+
+
 def test_textmode_off_mid_cart_reverts_to_game(tmp_path):
     # A cart that flips text mode back off (e.g. wifi leaving its password screen)
     # restores game mode for the rest of the run.
