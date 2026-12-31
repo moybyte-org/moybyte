@@ -584,7 +584,7 @@ static int quiet(const moy_ui_ctx_t *c) {
 }
 
 int moy_ui_api_calm(const moy_ui_ctx_t *c) {
-    return quiet(c) && !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
+    return !moy_ui_api_robbed(c) && quiet(c) && !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
 }
 
 int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]) {

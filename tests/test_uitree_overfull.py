@@ -90,6 +90,101 @@ def test_a_page_whose_room_others_take_says_so(tmp_path):
     assert said and "error[N10] main.lua:" in said and "lose their state each frame" in said, said
 
 
+ROBBED = """ui.app("Robbed", { icon = "calc" })
+local t = { sky = ui.IMAGE, long = ui.model { key = "id", id = "" } }
+for i = 1, 10 do t["r" .. i] = ui.model { key = "id", id = "" } end
+local s = ui.state(t)
+function sky(data) ui.pictures.put("sky", { data = data }) end
+ui.hook("opened", function()
+  local rows = {}
+  for i = 1, 60 do rows[i] = { id = "row " .. i } end
+  s.long:set(rows)
+  for i = 1, 10 do s["r" .. i]:set({ { id = "a" } }) end
+  s.sky = ui.image.own("sky")
+end)
+ui.page("robbed", function()
+  ui.split({ dir = "row", sizes = { 120, 120, "1*" } }, function()
+    ui.group("", { look = "open", image = "sky" }, function() ui.label("Sky") end)
+    ui.split({ dir = "col", sizes = { 25, 25, 25, 25, 25, 25, 25, 25, 25, "1*" } }, function()
+      for i = 1, 10 do ui.group("", function() ui.table("r" .. i, function() ui.col("{.id}") end) end) end
+    end)
+    ui.group("", function() ui.table("long", { cols = { "Id" } }, function() ui.col("{.id}") end) end)
+  end)
+end)
+"""
+
+
+def _robbed(tmp_path, turns, moving, robbed=True):
+    """What the glass shows, frame by frame: the long list dragged down, the page left alone or its
+    picture moved each frame, its block taken once by others, and a touch on the list."""
+    import test_kept_block as K
+    from runtime import host_app
+    from test_picture_spot import _drawing
+    from ws_helpers import open_cart, settle_badges
+    carts = str(tmp_path / ("turns" if turns else "whole") / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    LUA._cart(carts, "Robbed", ROBBED)
+    ws = host_app.build_workstation(carts, sys_size=(480, 320), font_scale=1, panel_diagonal_in=3.5)
+    ws.bar_layer.clock_text = lambda: "10:30"
+    drv = host_app.ConsoleDriver(ws)
+    open_cart(ws, "Robbed")
+    settle_badges(ws)
+    ws.pointer.visible = False
+    ws.sys_canvas.RETAINED_FRAMES = 1
+    if not turns:
+        ws.run.player.face.takes_turns = lambda cv: False
+    ctxs = [K.ui_draw.ui_context() for _ in range(K.BLOCKS)]
+    shots = []
+
+    def frames(n):
+        for _ in range(n):
+            if moving:
+                data = "".join("\\%03d" % b for b in _drawing(200 + 9 * len(shots)))
+                ws.run.player.lua.exec('sky("%s")' % data, "the sky")
+            ws.toast_until = 0
+            ws.mark_dirty()
+            drv.frame(0)
+            assert ws.run.player.cart_error is None, ws.run.player.cart_error
+            shots.append(bytes(ws.sys_canvas._buf))
+    frames(4)
+    top = shots[-1]
+    drv.touch(420, 260)
+    frames(1)
+    for y in range(240, 60, -20):
+        drv.touch_drag(420, y)
+        frames(1)
+    drv.touch_drag(420, 80)
+    frames(8)                           # held still: it lands where it is, no fling
+    drv.touch_up()
+    frames(8)
+    down = shots[-1]
+    if robbed:
+        for c in ctxs:
+            K._frame(c, K.MANY)
+    frames(4)
+    rest = shots[-1]
+    drv.touch(420, 200)
+    frames(2)
+    drv.touch_up()
+    frames(4)
+    ws.spine.exit()
+    return shots, top, down, rest
+
+
+@pytest.mark.parametrize("moving", (False, True))
+def test_a_page_whose_room_was_taken_once_is_drawn_whole(tmp_path, moving):
+    """A page left alone draws nothing, and one whose picture moves the picture's place: not the frame
+    after another context took its block, for the list it scrolled is at its top again."""
+    got, top, down, rest = _robbed(tmp_path, True, moving)
+    want = _robbed(tmp_path, False, moving)[0]
+    assert [i for i, (a, b) in enumerate(zip(got, want)) if a != b] == []
+    assert len(got) == len(want)
+    if not moving:
+        assert down != top and rest != down
+        kept = _robbed(tmp_path / "kept", True, moving, robbed=False)
+        assert kept[3] == kept[2] != kept[1]
+
+
 def test_a_compiled_page_says_so(tmp_path):
     import uitree_lua_shots as shots
     from runtime import host_app, moy_wasm
