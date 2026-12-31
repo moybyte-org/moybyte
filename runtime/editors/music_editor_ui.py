@@ -1006,8 +1006,6 @@ class MusicEditorUI(_Music):
                                            _Damage(self.ws))
             self.page.env = self            # what its handlers reach (`uitree_app.env()`)
             self.page.band = False          # the keys are the host's: no hints band
-            ws = self.ws                    # a canvas holds its press while the pointer is down
-            self.page.pointer_down = lambda: bool(ws.pointer.down)
             self.page.open(hook="none")
         return self.page
 
@@ -1770,8 +1768,6 @@ class SoundPane(_Music):
             self.page.env = self
             self.page.band = False          # the pane's keys are the desk's
             self.page.bare = True           # the pane's card is its ground
-            ws = self.ws                    # a canvas holds its press while the pointer is down
-            self.page.pointer_down = lambda: bool(ws.pointer.down)
             self.page.open(hook="none")
         return self.page
 

@@ -24,8 +24,10 @@ than `size()` where the glass has less room under the bar, `popover_room`,
 and the component's rows then tighten or scroll in it), `keys()`
 -> the hint strip's keys on a handheld, `handle_input(i)` -> "local" when
 only the panel's pixels moved, "global" when something outside it did,
-None for nothing; `click(px, py, rect)` the same; `typing()` ->
-True while typed keys are its own (B and ESC are then the text field's);
+None for nothing; `point(px, py, click)` every sample of the pointer
+over it, a press's to its release wherever that is, its page asking for the
+frame it owes (`all`); `typing()` -> True while typed keys are its own (B
+and ESC are then the text field's);
 `closed()` on every close, a tap outside included.
 """
 
@@ -159,9 +161,9 @@ class MonthView:
             return self.page(1)
         return None
 
-    def click(self, px, py, rect):
-        self._engine().point(px, py, True)
-        return "local"
+    def point(self, px, py, click):
+        if self.host.point(px, py, click):
+            self.ws.popover_touch()
 
     def typing(self):
         return False
@@ -254,9 +256,9 @@ class WifiPanel:
             return "local"            # the page resolves the keys as it draws
         return None
 
-    def click(self, px, py, rect):
-        self.host.point(px, py, True)
-        return "local"
+    def point(self, px, py, click):
+        if self.host.point(px, py, click):
+            self.all()
 
     def typing(self):
         return self.ws.settings_layer.wifi_pick is not None
@@ -315,6 +317,12 @@ class _Section:
         dict a call), so the action's name is given here."""
         self.engine.run(fn, action="changed")
 
+    def drop_press(self):
+        """The press it holds ends untapped."""
+        self.engine.give_press()        # (a canvas's is its page's)
+        self.host.press_end()
+        self.host.clear()
+
     def end_stop(self, top):
         """The id of its topmost (`top`) or bottommost stop, None for none."""
         best = None
@@ -363,6 +371,8 @@ class _Rows:
         self.secs = [None] * _CAP     # each group's page section, made as it shows
         self.lay = ws.layout          # the console's layout it is sized in
         self.held = None              # the stop the page's focus was on last frame
+        self.on = None                # the section the press under way is on
+        self.at = (0, 0)              # ...and where that press began
 
     def items(self):
         """The items whose rows the page lists, in order."""
@@ -495,14 +505,34 @@ class _Rows:
         e.keys(i, damage=False)
         return "local" if i.any_pressed() or getattr(i, "key_event", 0) else None
 
-    def click(self, px, py, rect):
+    def point(self, px, py, click):
+        """The pointer on the card: a press is the page section's it lands on,
+        else the page's, until the finger lifts. A drag up or down over a
+        section is the page's, which scrolls it."""
+        if click:
+            self.on = self._section_at(px, py)
+            self.at = (px, py)
+        sc = self.on
+        if sc is not None and not click and self.ws.pointer.down:
+            dy = abs(py - self.at[1])
+            if dy > _ui_draw.finger_slop(self.ws.layout.fs) and dy > abs(px - self.at[0]):
+                self.on = None
+                _ITEMS.run_as(sc.it, sc.drop_press)
+                self._engine().point(self.at[0], self.at[1], True)
+                sc = None
+        if sc is None:
+            self._engine().point(px, py, click)
+            return
+        if not self.ws.pointer.down:
+            self.on = None
+        _ITEMS.run_as(sc.it, sc.engine.point, px, py, click)
+
+    def _section_at(self, px, py):
         for sc in self.secs:
             r = sc.rect if sc is not None else None
             if r is not None and r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]:
-                _ITEMS.run_as(sc.it, sc.engine.point, px, py, True)
-                return "local"
-        self._engine().point(px, py, True)
-        return "local"
+                return sc
+        return None
 
     def typing(self):
         return False
@@ -515,7 +545,7 @@ class _Rows:
             if self.secs[g] is not None:
                 self.secs[g].close()
                 self.secs[g] = None
-        self.held = None
+        self.held = self.on = None
         self.gen = -1
         self.host.reset()
 

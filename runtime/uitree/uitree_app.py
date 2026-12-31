@@ -432,9 +432,9 @@ class Engine(S.Builder):
         return fired
 
     def pointer_down(self):
-        """Whether the pointer is held: the surface's; a hosted page's host
-        replaces it with its own."""
-        p = self._surf.pointer() if self._surf is not None else None
+        """Whether the pointer is held: the surface's; the console's on a
+        hosted page."""
+        p = self._surf.pointer() if self._surf is not None else _ui_draw.POINTER[0]
         return bool(p is not None and p.down)
 
     def point(self, px, py, click):

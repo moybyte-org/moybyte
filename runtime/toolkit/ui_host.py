@@ -75,15 +75,16 @@ class AppHost:
     protocol's handlers in the run snapshot's shape. `keys` and `point`
     answer whether the app owes a frame, a page of it moving on its own
     included (`moving`; its `damage.all()` is the caller's);
-    `begin` begins the frame. A tap is a press frame then a release frame
-    where it went down; a host whose `point` knows the pointer's `down` on
-    every sample also drags (the press held while it moves, released where
-    it comes up), which a page scrolls by and a release flings. A frame
+    `begin` begins the frame. THE PRESS RULE (`point`): a press is held
+    from where the finger landed to where it lifts; a stop acts at the lift
+    on it, a drag scrolls the page and its release flings. Every page of the
+    shell takes it from here. A frame
     that was not settled owes one more, so the rest state a press or a
     move leaves is painted, then nothing. `app` is the app's id (its
     buttons take the theme's `app_buttons[app]`); `surface`, the app's
     surface role, is where `point` reads `down` when its caller names none
-    (the console builds a shipped app's `ctx.ui` with it).
+    (the console builds a shipped app's `ctx.ui` with it; with none, the
+    console's pointer).
 
     ITS CONTEXT (`ctx`, UI_SIZE bytes outside the gc heap) is made at the first
     thing asked of it, the page's first frame, so a page nobody opened holds
@@ -251,19 +252,22 @@ class AppHost:
 
     def point(self, x, y, click, down=None):
         """A pointer sample in the app's coordinates; a click starts a tap.
-        With `down` (the pointer held; with none, the host's surface's
-        pointer says), the press stays held while it moves and is released
-        where it comes up. A mouse's sample with nothing held (the
-        console's pointer `hovers`) is the hover the next frame begun shows,
+        `down` is whether the pointer is held (with none, the host's
+        surface's pointer says, and with no surface the console's): the
+        press stays held while it moves and is released where it comes up,
+        so whoever hands a host a press hands it the samples after it too.
+        A pointer let go in the press's own frame is a tap. A mouse's sample
+        with nothing held (the console's pointer `hovers`) is the hover the next frame begun shows,
         while the pointer stays where this page saw it; one that moved what
         the hover marks -- a stop, a list's row, a table's ground, a
         greyed control's tooltip (`api_hover_same`; on a cards table
         it marks nothing) -- owes that frame."""
-        if down is None and self.surface is not None:
-            down = bool(getattr(self.surface.pointer(), "down", False))
+        p = POINTER[0]
+        if down is None:
+            q = p if self.surface is None else self.surface.pointer()
+            down = bool(getattr(q, "down", False))
         x = int(x)
         y = int(y)
-        p = POINTER[0]
         moved = x != self.px or y != self.py
         self.px = x
         self.py = y
@@ -279,7 +283,7 @@ class AppHost:
             self.tap = 1
             self.hold = bool(down)
             return True
-        if down is None or not self.hold:
+        if not self.hold:
             # what it hovers moved what the hover marks: a frame shows it
             return self.over and moved and not _C.api_hover_same(self.ctx, x, y, 1)
         self.inp[2] = int(x)

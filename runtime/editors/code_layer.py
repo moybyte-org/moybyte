@@ -234,7 +234,6 @@ class CodeLayer(Layer):
         self._damage = _Damage(ws)
         self.page = uitree_editor.page(getattr(code_ui, self.PAGE), self._host, self._damage)
         self.page.host_arrows = True
-        self.page.pointer_down = lambda: bool(ws.pointer.down)
         self._journal = _Journal(self)
         self._opened = False
         self._pop = _array("i", [0, 0, 0, 0])   # a popover's card, as the page's pass drew it
