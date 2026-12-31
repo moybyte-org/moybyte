@@ -429,7 +429,7 @@ class Player(PlayerDiag):
         self.game_ui = None          # a Python game's pages (player_tree.GameTree)
         self.world = None            # a Python game's 2D world (world2d.WorldRun)
         self._run_handle = 0          # the kernel Player's handle on this run, or 0
-        self._placed = None          # its grant's surface row as `place` last wrote it
+        self._placed = [None] * 8    # its grant's surface row as `place` last wrote it, one list for every run
         self.app_ctx = None          # a user app's, script's or game's context: its run grant
         self._grant_perms = None     # a game's grant's permissions (_game_perms)
         self._files = None            # a Python run's files (_open_files)
@@ -634,7 +634,7 @@ class Player(PlayerDiag):
         left open at its close, through the grant, so the grant outlives it."""
         self._close_lua()
         ctx, self.app_ctx = self.app_ctx, None
-        self._placed = None
+        self._placed[0] = self._placed[1] = None
         self._grant_perms = None
         if ctx is not None:
             ctx.end()
@@ -760,11 +760,18 @@ class Player(PlayerDiag):
         cs = ws.look.effective_chrome_scale()
         win = ws.windowed_chrome
         p = self._placed
-        if (p is not None and p[0] == ctx.grant and p[1] is cv and p[2] == w and p[3] == h and p[4] == fs
-                and p[5] == cs and p[6] == win and p[7] == r[0] and p[8] == r[1] and p[9] == r[2] and p[10] == r[3]):
+        if (p[0] == ctx.grant and p[1] is cv and p[2] == w and p[3] == h and p[4] == fs
+                and p[5] == cs and p[6] == win and p[7] == r):
             return
         ws.app_abi.surface_set(ctx.grant, cv, w, h, fs, cs, win, r)
-        self._placed = (ctx.grant, cv, w, h, fs, cs, win, r[0], r[1], r[2], r[3])
+        p[0] = ctx.grant
+        p[1] = cv
+        p[2] = w
+        p[3] = h
+        p[4] = fs
+        p[5] = cs
+        p[6] = win
+        p[7] = r
 
     def ui_rooms(self):
         """The rooms this app's pages have (`HiddenBar.rooms`)."""

@@ -1101,8 +1101,7 @@ class BarLayer:
             # was made in the run, wherever the gc heap then stood
             g[0] = g[1] = 0
             g[2] = g[3] = None
-        L = self.ws.layout
-        return self._kept_rect(self.ws.run, L.cx, L.cy, L.cw, L.ch)
+        return self.ws.layout.content
 
     def _kept_rect(self, run, x, y, w, h):
         """(x, y, w, h), the tuple `run` was answered last while it holds: a
