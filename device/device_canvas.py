@@ -3138,6 +3138,12 @@ class DeviceCanvas:
         self.LAYER_SHIFT_COST = layers
         _room(self, (type(self), type(self._comp), "shift"))
 
+    def fill_by(self, fill):
+        """This canvas's big fills go to `fill`, a DMA engine's (`ppa_fill`'s
+        contract), lent by the backend whose glass its picture goes to."""
+        self._ppa_fill = fill
+        self._gate_state[_ST_DMA_MIN] = _DMA_FILL_MIN
+
     def shift_fence(self):
         """A queued shift_last has landed and the rows it wrote are this
         core's to draw into; nothing where the shift was synchronous."""
@@ -3208,6 +3214,10 @@ class SystemCanvas(DeviceCanvas):
         # where the compositor names no last frame's buffer.
         if getattr(comp, "copy_last_into", None) is not None:
             self.copy_last_into = self._copy_last_into
+
+    def lend_fill(self, cv):
+        """A game's canvas `cv` gets this backend's DMA fill (`fill_by`), where
+        it has one."""
 
     def _copy_last_into(self, layer, x, y, w, h, lx=0, ly=0):
         layer.flush_batch()
