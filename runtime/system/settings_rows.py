@@ -38,7 +38,9 @@ GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 LABELS = dict((t[0], t[1]) for t in TOGGLES)
 OWN = ("crisp_pixels", "game_large", "pad_top")     # their rows, Game picture and Touch controls, have their own states
 BACK_SECS = tuple(str(n) for n in BACKS)
-SECS = ("look", "display", "start", "games", "phone", "storage", "access", "updates", "console", "dev")
+SECS = ("screen", "look", "games", "phone", "storage", "access", "updates", "console", "dev")
+PANES = ("quick",) + SECS
+EVERYDAY = ("grown_up", "volume", "brightness", "wifi", "bluetooth")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
 IDLE = tuple((key, say(text)) for key, _rung, text, _d in IDLE_ROWS)
@@ -55,7 +57,8 @@ PICTURE_SAID = {"normal": "The usual size", "sharp": "The usual size, hard edges
 PICTURE_WORD = {"normal": "Normal picture", "sharp": "Sharp picture", "large": "Large picture"}
 
 s = ui.state(
-    wifi_word="", bt_word="", theme_title="", tz_place="", saver_word="", has_savers=False, crash_word="", web_word="", web_why="", trial="",
+    wifi_word="", wifi_sig=-1, wifi_tone="",
+    bt_word="", theme_title="", tz_place="", saver_word="", has_savers=False, crash_word="", web_word="", web_why="", trial="",
     web_on=False, web_live=False, has_browser=False,
     usb_pad_word="", usb_pad_said=False,
     offline_word="", offline_why="",
@@ -89,9 +92,15 @@ s = ui.state(
     about=ui.model(key="label", label="", value=""),
     battery=0, has_battery=False, has_backups=False,
     kids=False,                 # the kids desk: its harmless rows alone
-    sec=ui.enum(*SECS, init="look"), sec_name="Look",       # the section shown
-    secs=ui.model(key="id", id="", name="", word=""),     # those with a row here, each with its state in a word or two
-    sec_at=ui.row_of("secs"),   # ...the one marked, "" where it is a page of its own
+    kids_on=False,              # mirrors `kids` for the Kids desk toggle
+    has_glance=False,
+    has_update_ready=False, update_ready_word="",
+    storage_tone="",
+    sec=ui.enum(*PANES, init="quick"), sec_name="Quick",    # the section shown in the right pane
+    quick_row=ui.model(key="id", id="", name=""),
+    quick_at=ui.row_of("quick_row"),
+    secs=ui.model(key="id", id="", name="", sub="", word="", short="", mark="", count="", tone=""),
+    sec_at=ui.row_of("secs"),   # ...the one marked, "" where Quick is open or it is a page of its own
     free_label="", free_word="",
     **dict([("has_" + k, False) for k in CAPS + GATED if k != "game_large"]
            + [(t[0], False) for t in TOGGLES if t[0] not in OWN]
@@ -100,6 +109,7 @@ s = ui.state(
 
 ui.derive("two", cond="@desk && @wide")
 ui.derive("bar_hides", cond="has_front_bar && (has_front || has_start_in)")
+ui.derive("has_sleep", cond="has_idle_dim || has_idle_blank")
 ui.labels("homes", dict(zip(HOMES, _HOME_WORDS)))
 ui.labels("screens", {"portrait": "Portrait", "landscape": "Landscape"})
 ui.labels("pictures", {"normal": "Normal", "sharp": "Sharp", "large": "Large"})
@@ -132,8 +142,12 @@ def _words(sl, kept, got):
             ssid = None
     if kept.get("ssid", ()) != ssid:
         kept["ssid"] = ssid
-        kept["wifi_word"] = str(ssid)[:16] if ssid else "Off"
+        kept["wifi_word"] = str(ssid)[:16] if ssid else "Not connected"
+        kept["wifi_sig"] = 3 if ssid else -1
+        kept["wifi_tone"] = "" if ssid else "danger"
     got["wifi_word"] = kept["wifi_word"]
+    got["wifi_sig"] = kept["wifi_sig"]
+    got["wifi_tone"] = kept["wifi_tone"]
     bt = sl._bt_service()
     if bt is not None:
         try:
@@ -303,39 +317,206 @@ def rows_read(sl, page):
     if kept.get("about") is not sl._about:
         kept["about"] = sl._about
         free = sl._storage_word()               # its fact is Storage's, the rest This console's
-        kept["free"] = free, dict(sl._about).get(free, "")
+        free_val = dict(sl._about).get(free, "")
+        kept["free"] = free, free_val
+        kept["storage_low"] = _is_low_storage(free_val)
         kept["ver_word"] = dict(sl._about).get("Version", "")
-        _model(got, last, "about", tuple((("label", k), ("value", v)) for k, v in sl._about if k != free))
+        about_rows = tuple((("label", k), ("value", v)) for k, v in sl._about if k != free)
+        kept["has_about"] = bool(about_rows)
+        _model(got, last, "about", about_rows)
     got["free_label"], got["free_word"] = kept["free"]
-    _sections(ws, page, page.two)
+    got["storage_tone"] = "danger" if kept.get("storage_low") else ""
+    got["kids_on"] = kids
+    got["has_glance"] = not kids
+    offered = getattr(ws.update_ui, "offered", None)
+    got["has_update_ready"] = bool(offered) and not kids
+    if kept.get("offered", ()) != offered:
+        kept["offered"] = offered
+        kept["update_ready_word"] = ("%s ready" % offered) if offered else ""
+    got["update_ready_word"] = kept["update_ready_word"]
+    _sections(sl, ws, page, page.two)
 
 
-def _sections(ws, page, two):
-    """The sections with a row here, each with its state on the first page."""
+def _is_low_storage(free_word):
+    """True when free_word reports less than 256 MB free."""
+    if not free_word:
+        return False
+    if free_word.endswith(" KB free"):
+        return True
+    if free_word.endswith(" MB free"):
+        try:
+            return float(free_word[:-8]) < 256.0
+        except ValueError:
+            return False
+    return False
+
+
+def _join_sub(parts):
+    """Join up to three non-empty item words with a capital first letter."""
+    out = []
+    for p in parts:
+        if p:
+            out.append(p)
+            if len(out) == 3:
+                break
+    if not out:
+        return ""
+    s_ = ", ".join(out)
+    return s_[:1].upper() + s_[1:]
+
+
+def _sections(sl, ws, page, two):
+    """The sections with a row here, each with its one-line summary of what
+    is really inside it on this console (or its live alert when one waits)."""
     kept, got, kids = page.kept, page.got, page.got["kids"]
     offered = getattr(ws.update_ui, "offered", None)
-    words = {"look": got["theme_title"], "start": kept["start_word"], "console": kept["ver_word"], "games": "", "dev": ""}
+    rows = []
+
+    # 1. Screen
+    if got["has_screen"] or got["has_idle_dim"] or got["has_idle_blank"]:
+        sub = _join_sub((
+            "rotation" if got["has_screen"] else "",
+            "dim" if got["has_idle_dim"] else "",
+            "screensaver" if got["has_idle_blank"] else "",
+        ))
+        rows.append((("id", "screen"), ("name", SEC_NAMES["screen"]), ("sub", sub),
+                     ("word", ""), ("short", ""), ("mark", ""), ("count", ""), ("tone", "")))
+
+    # 2. Home and look
+    sub = _join_sub((
+        "theme",
+        "text size" if got["has_sizes"] else ("zoom" if got["has_zoom"] else ("home style" if got["has_home_style"] else "")),
+        "startup",
+    ))
+    rows.append((("id", "look"), ("name", SEC_NAMES["look"]), ("sub", sub),
+                 ("word", ""), ("short", ""), ("mark", ""), ("count", ""), ("tone", "")))
+
+    # 3. Games
+    g_parts = []
     if got["has_crisp_pixels"]:
-        words["games"] = PICTURE_WORD[got["game_picture"]]
-    if got["has_screen"] or got["has_idle_blank"]:
-        n = int(got["idle_blank"]) if got["has_idle_blank"] else None
-        words["display"] = "" if n is None else "Off after " + _idle_word(n) if n else "Stays on"
-    if got["has_webhost"] and not kids:
-        words["phone"] = "Browser on" if got["web_on"] else "Browser off"
-    elif got["has_phone_keys"] or got["has_fast"] or not kids and (got["has_offline"] or got["has_usb_drive"]):
-        words["phone"] = ""
+        g_parts.append("picture")
+    if got["has_pad_top"]:
+        g_parts.append("controls")
+    if got["has_usb_pad"]:
+        g_parts.append("gamepad")
+    if len(g_parts) < 3:
+        g_parts.append("speed")
+    if len(g_parts) < 3:
+        g_parts.append("FPS")
+    if len(g_parts) < 3:
+        g_parts.append("achievements")
+    rows.append((("id", "games"), ("name", SEC_NAMES["games"]), ("sub", _join_sub(g_parts)),
+                 ("word", ""), ("short", ""), ("mark", ""), ("count", ""), ("tone", "")))
+
+    # 4. Phone and PC
+    has_phone = ((got["has_webhost"] or got["has_offline"] or got["has_usb_drive"]) and not kids
+                 or got["has_phone_keys"] or got["has_fast"])
+    if has_phone:
+        if got["has_webhost"] and got["web_live"] and not kids:
+            sub = "Browser console on"
+        elif got["has_usb_drive"] and not kids and sl._usb_on():
+            sub = "USB drive on"
+        else:
+            sub = _join_sub((
+                "connect phone" if (got["has_webhost"] and not kids) else "",
+                "browser" if (got["has_webhost"] and not kids) else "",
+                "USB" if (got["has_usb_drive"] and not kids) else "",
+                "offline" if (got["has_offline"] and not kids) else "",
+                "iPhone" if got["has_fast"] else "",
+                "keyboard" if got["has_phone_keys"] else "",
+            ))
+        rows.append((("id", "phone"), ("name", SEC_NAMES["phone"]), ("sub", sub),
+                     ("word", ""), ("short", ""), ("mark", ""), ("count", ""), ("tone", "")))
+
+    # 5. Storage and backups
     if got["free_word"] or got["has_kept_carts"] or got["has_use_card"] or got["has_backups"]:
-        words["storage"] = got["free_word"]
-    if kids:
-        del words["dev"]
+        if kept.get("storage_low"):
+            sub = "Almost full (%s)" % got["free_word"].replace(" free", "")
+            mark, tone = "warn", "danger"
+        else:
+            sub = _join_sub((
+                "SD card" if got["has_use_card"] else ("free space" if got["free_word"] else ""),
+                "carts" if got["has_kept_carts"] else "",
+                "backups" if got["has_backups"] else "",
+            ))
+            mark, tone = "", ""
+        rows.append((("id", "storage"), ("name", SEC_NAMES["storage"]), ("sub", sub),
+                     ("word", ""), ("short", ""), ("mark", mark), ("count", ""), ("tone", tone)))
+
+    # 6. Kids and access
+    if not kids:
+        sub = _join_sub((
+            "Kids desk",
+            "password" if got["has_password"] else "",
+            "apps",
+            "SSH" if got["has_computers"] else "",
+        ))
+        rows.append((("id", "access"), ("name", SEC_NAMES["access"]), ("sub", sub),
+                     ("word", ""), ("short", ""), ("mark", ""), ("count", ""), ("tone", "")))
+
+    # 7. Updates
+    if not kids and (got["has_update"] or got["has_ota_channel"] or got["has_update_c6"] or got["trial"]):
+        if offered:
+            sub = got["update_ready_word"]
+            short = sub
+            mark = "spark"
+            tone = "accent"
+        else:
+            has_sys = got["has_ota_channel"] or got["has_update"]
+            if has_sys and got["has_update_c6"]:
+                sub = "System and Wi-Fi updates"
+            elif has_sys:
+                sub = "System updates"
+            elif got["has_update_c6"]:
+                sub = "Wi-Fi chip updates"
+            else:
+                sub = "System updates"
+            short = ""
+            mark = ""
+            tone = ""
+        rows.append((("id", "updates"), ("name", SEC_NAMES["updates"]), ("sub", sub),
+                     ("word", ""), ("short", short), ("mark", mark), ("count", ""), ("tone", tone)))
+
+    # 8. This console
+    if not kids or got["has_battery"] or kept.get("has_about"):
+        if not kids:
+            sub = _join_sub((
+                "name",
+                "time zone",
+                "battery" if got["has_battery"] else ("version" if kept.get("ver_word") else "licences"),
+            ))
+        else:
+            sub = _join_sub((
+                "battery" if got["has_battery"] else "",
+                "version" if kept.get("ver_word") else "",
+            ))
+        rows.append((("id", "console"), ("name", SEC_NAMES["console"]), ("sub", sub),
+                     ("word", ""), ("short", ""), ("mark", ""), ("count", ""), ("tone", "")))
+
+    # 9. Developer
+    if not kids:
+        if got["diag_live"]:
+            sub, mark, tone = "Logging on", "warn", "danger"
+        else:
+            sub = _join_sub(("logs", "performance", "crashes" if got["has_crash"] else ""))
+            mark, tone = "", ""
+        rows.append((("id", "dev"), ("name", SEC_NAMES["dev"]), ("sub", sub),
+                     ("word", ""), ("short", ""), ("mark", mark), ("count", ""), ("tone", tone)))
+
+    _model(got, page.last, "secs", tuple(rows))
+    got.pop("sec", None)
+    got.pop("sec_name", None)
+    if two:
+        sec_now = s.sec
+        if sec_now != "quick" and not any(r[0][1] == sec_now for r in rows):
+            sec_now = "quick"
+            got["sec"] = "quick"
+            got["sec_name"] = "Quick"
+        got["quick_at"] = "quick" if sec_now == "quick" else ""
+        got["sec_at"] = "" if sec_now == "quick" else sec_now
     else:
-        words["access"] = ("" if not got["has_password"] else got["pc_word"] if "asking" in got["pc_word"]
-                           else "Password set" if got["pw_word"] == "Set" else "No password")
-        if got["has_update"] or got["has_ota_channel"] or got["has_update_c6"] or got["trial"]:
-            words["updates"] = update_words(ws.updater, offered)
-    _model(got, page.last, "secs", tuple((("id", k), ("name", SEC_NAMES[k]), ("word", words[k]))
-                                         for k in SECS if k in words))
-    got["sec_at"] = s.sec if two else ""
+        got["quick_at"] = ""
+        got["sec_at"] = ""
 
 
 def _front(ws, kept, got, last):
@@ -367,6 +548,12 @@ def _front(ws, kept, got, last):
 def rows_opened():
     if not s.name_hint:
         s.name_hint = _ssh.default_name()
+    if not len(s.quick_row):
+        s.quick_row = [{"id": "quick", "name": "Quick"}]
+    s.sec = "quick"
+    s.sec_name = "Quick"
+    s.quick_at = "quick"
+    s.sec_at = ""
 
 
 # -- a row's answer --------------------------------------------------------------
@@ -491,7 +678,7 @@ def _idle_set(key):
 ui.hook("rows_opened", rows_opened)
 for _key, _label, _does in (
         ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH", _page("bt")),
-        ("appearance", "Theme", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
+        ("appearance", "Theme and wallpaper", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
         ("saver", "SCREENSAVER", _page("saver")),
         ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "Connect a phone or PC", web_pair),
         ("paired", "Connected browsers", _page("paired")), ("update", "UPDATE FW", _act("update")),
@@ -517,8 +704,39 @@ def _kids(on):
     return set_
 
 
-ui.action("kids_on", "Kids desk", _kids(True), hint="Change")
+def kids_set():
+    uitree_app.env().ws.toggles.set_kids_desk(bool(s.kids_on))
+
+
+ui.hook("kids_set", kids_set)
 ui.action("grown_up", "Grown-up desk", _kids(False), hint="Change")
+
+
+def _jump_section(sec_id):
+    def go():
+        s.sec = sec_id
+        s.sec_name = SEC_NAMES[sec_id]
+        if uitree_app.env().rows.two:
+            s.quick_at = ""
+            s.sec_at = sec_id
+        else:
+            ui.push(PAGES[sec_id])
+            uitree_app.env().rows.fresh_page()
+    return go
+
+
+ui.action("glance_updates", "Updates", _jump_section("updates"), hint="Open")
+ui.action("glance_storage", "Storage", _jump_section("storage"), hint="Open")
+
+
+def open_quick(row):
+    s.sec = "quick"
+    s.sec_name = "Quick"
+    s.quick_at = "quick"
+    s.sec_at = ""
+
+
+ui.action("open_quick", "Quick", open_quick, takes="row", hint="Open")
 
 
 def offline_press():
@@ -568,45 +786,67 @@ def _toggle_row(name, shown=None):
 # Grown-up desk first. `kids` hides the others in each section, and a
 # section left with none is not shown (`_sections`).
 
+def _everyday_rows():
+    ui.link("grown_up", shown="kids")
+    ui.slider("Volume", "volume", LEVELS["volume"][0], LEVELS["volume"][1], look="blocks",
+              icon="{volume?:mute}", on="volume_set")
+    ui.slider("Brightness", "brightness", LEVELS["brightness"][0], LEVELS["brightness"][1],
+              look="blocks", on="brightness_set", shown="has_brightness")
+    ui.link("wifi", "{wifi_word}", signal="wifi_sig", tone="{wifi_tone}", shown="has_wifi")
+    ui.link("bluetooth", "{bt_word}", shown="has_bluetooth")
+
+
+def _quick():
+    with ui.group("Everyday"):
+        _everyday_rows()
+    with ui.group("At a glance", shown="has_glance"):
+        ui.link("glance_updates", "{update_ready_word}", tone="accent",
+                shown="has_update_ready && !kids")
+        ui.toggle("Kids desk", "kids_on", on="kids_set", hint="Turn on", shown="!kids")
+        ui.link("glance_storage", "{free_word}", tone="{storage_tone}",
+                shown="free_word && !kids")
+
+
+def _screen():
+    with ui.group("Orientation", shown="has_screen"):
+        ui.seg("Which way up", "screen", labels="screens", look="cycle", on="screen_set")
+        ui.label(NEXT_START, face="caption", tone="dim", shown="screen_moved")
+        ui.link("restart", shown="screen_moved")
+    with ui.group("Sleep and saver", shown="has_sleep"):
+        ui.seg(IDLE[0][1], IDLE[0][0], labels="idle", look="cycle", on=IDLE[0][0] + "_set",
+               shown="has_idle_dim" if IDLE_ROWS[0][1] == DIM else "has_idle_blank")
+        ui.link("saver", "{saver_word}", shown="has_savers && has_idle_blank")
+        for key, label in IDLE[1:]:
+            ui.seg(label, key, labels="idle", look="cycle", on=key + "_set", shown="has_idle_blank")
+
+
 def _look():
-    ui.link("appearance", "{theme_title}")
-    ui.seg("Home style", "home_style", labels="homes", look="cycle", on="home_set",
-           shown="has_home_style")
-    ui.seg("Layout from", "layout_theme", text="{.word}", look="cycle", on="layout_set",
-           shown="has_layout_theme")
-    ui.seg("Text size", "font_scale", text="{.word}", look="cycle", on="font_set",
-           shown="has_sizes")
-    ui.seg("Size of everything", "zoom", text="{.word}", look="cycle", on="zoom_set",
-           shown="has_zoom")
-
-
-def _display():
-    ui.seg("Which way up", "screen", labels="screens", look="cycle", on="screen_set",
-           shown="has_screen")
-    ui.info("", NEXT_START, shown="screen_moved")
-    ui.link("restart", shown="screen_moved")
-    ui.seg(IDLE[0][1], IDLE[0][0], labels="idle", look="cycle", on=IDLE[0][0] + "_set",
-           shown="has_idle_dim" if IDLE_ROWS[0][1] == DIM else "has_idle_blank")
-    ui.link("saver", "{saver_word}", shown="has_savers && has_idle_blank")
-    for key, label in IDLE[1:]:
-        ui.seg(label, key, labels="idle", look="cycle", on=key + "_set", shown="has_idle_blank")
-
-
-def _start():
-    ui.seg("Start in", "front", text="{.word}", look="cycle", on="front_set",
-           shown="has_start_in")
-    ui.info("", "{front_off}", shown="has_start_in && front_off")
-    _toggle_row("front_bar", "bar_hides")
-    ui.seg("Go back to it after", "front_back", labels="backs", look="cycle", on="front_back_set",
-           shown="has_start_in && front")
-    ui.label("{front_back_said}", wrap="word", lines=2, shown="has_start_in && front && front_back_said")
-    _toggle_row("boot_anim")
+    with ui.group("Look"):
+        ui.link("appearance", "{theme_title}")
+        ui.seg("Home style", "home_style", labels="homes", look="cycle", on="home_set",
+               shown="has_home_style")
+        ui.seg("Bar and home from", "layout_theme", text="{.word}", look="cycle", on="layout_set",
+               shown="has_layout_theme")
+        ui.seg("Text size", "font_scale", text="{.word}", look="cycle", on="font_set",
+               shown="has_sizes")
+        ui.seg("Size of everything", "zoom", text="{.word}", look="cycle", on="zoom_set",
+               shown="has_zoom")
+    with ui.group("Starting up"):
+        ui.seg("Start in", "front", text="{.word}", look="cycle", on="front_set",
+               shown="has_start_in")
+        ui.info("", "{front_off}", shown="has_start_in && front_off")
+        _toggle_row("front_bar", "bar_hides")
+        ui.seg("Go back to it after", "front_back", labels="backs", look="cycle", on="front_back_set",
+               shown="has_start_in && front")
+        ui.label("{front_back_said}", face="caption", tone="dim", wrap="word", lines=2,
+                 shown="has_start_in && front && front_back_said")
+        _toggle_row("boot_anim")
 
 
 def _games():
     ui.seg(LABELS["crisp_pixels"], "game_picture", labels="pictures", look="cycle",
            on="game_picture_set", shown="has_crisp_pixels")
-    ui.info("", "{picture_said}", shown="has_crisp_pixels")
+    ui.label("{picture_said}", face="caption", tone="dim", shown="has_crisp_pixels")
     ui.seg(LABELS["pad_top"], "pad_side", labels="sides", look="cycle", on="pad_side_set",
            shown="has_pad_top && !pad_fills")
     ui.seg(LABELS["pad_top"], "pad_over", labels="overs", look="cycle", on="pad_over_set",
@@ -621,10 +861,12 @@ def _games():
 def _phone():
     ui.toggle("Browser console", "web_on", on="web_set",
               hint="{web_on?Turn off:Turn on}", shown="has_webhost && !kids")
-    ui.label("{web_why}", wrap="word", lines=3, shown="has_webhost && web_why && !kids")
+    ui.label("{web_why}", face="caption", tone="dim", wrap="word", lines=3,
+             shown="has_webhost && web_why && !kids")
     ui.link("webhost", "{web_word}", shown="has_webhost && web_live && !kids")
     ui.link("paired", "{paired_words}", shown="has_webhost && !kids")
-    ui.label("{offline_why}", wrap="word", lines=3, shown="has_offline && offline_why && !kids")
+    ui.label("{offline_why}", face="caption", tone="dim", wrap="word", lines=3,
+             shown="has_offline && offline_why && !kids")
     ui.link("offline", "{offline_word}", shown="has_offline && !kids")
     ui.link("fast", "{fast_word}", shown="has_fast")
     _toggle_row("phone_keys")
@@ -635,15 +877,19 @@ def _storage():
     ui.info("{free_label}", "{free_word}", shown="free_word")
     ui.info("Carts", "{kept_carts}", shown="has_kept_carts")
     _toggle_row("use_card")
-    ui.info("", NEXT_START, shown="has_use_card")
+    ui.label(NEXT_START, face="caption", tone="dim", shown="has_use_card")
     ui.link("backups", shown="has_backups")
 
 
 def _access():
-    ui.link("permissions")
-    ui.link("services", "{svc_word}")
-    ui.link("password", "{pw_word}", shown="has_password")
-    ui.link("computers", "{pc_word}", shown="has_computers")
+    with ui.group("Family"):
+        ui.toggle("Kids desk", "kids_on", on="kids_set", hint="Turn on", shown="!kids")
+        ui.label("Shows only safe apps and settings.", face="caption", tone="dim", shown="!kids")
+        ui.link("password", "{pw_word}", shown="has_password")
+    with ui.group("Apps and remote"):
+        ui.link("permissions")
+        ui.link("services", "{svc_word}")
+        ui.link("computers", "{pc_word}", shown="has_computers")
 
 
 def _updates():
@@ -658,12 +904,11 @@ def _console():
     ui.field("Name", "name", NAME_MAX, commit=True, hint="{name_hint}", on="name_done",
              changed="name_set", shown="can_type && !kids")
     ui.info("Name", "{name_shown}", shown="!can_type && !kids")
-    ui.info("", NAME_NO_KEYBOARD, shown="!can_type && !kids")
+    ui.label(NAME_NO_KEYBOARD, face="caption", tone="dim", shown="!can_type && !kids")
     ui.link("tz", "{tz_place}", shown="!kids")
     ui.info("Battery", "{battery}%", shown="has_battery")
     with ui.rows("about"):
         ui.info("{.label}", "{.value}")
-    ui.link("kids_on", shown="!kids")
     ui.link("setup", shown="!kids")
     ui.link("licences", shown="!kids")
 
@@ -677,27 +922,28 @@ def _dev():
 
 # The sections: key -> (its name, its rows, the keys of the rows a way in names).
 SECTIONS = {
-    "look": ("Look", _look, ("appearance", "home_style", "layout_theme", "font_scale", "zoom")),
-    "display": ("Screen", _display, ("screen", "restart", "saver") + tuple(k for k, _l in IDLE)),
-    "start": ("Starting up", _start, ("front", "front_bar", "front_back", "boot_anim")),
+    "screen": ("Screen", _screen, ("screen", "restart", "saver") + tuple(k for k, _l in IDLE)),
+    "look": ("Home and look", _look, ("appearance", "home_style", "layout_theme", "font_scale", "zoom",
+                                      "front", "front_bar", "front_back", "boot_anim")),
     "games": ("Games", _games, ("game_picture", "crisp_pixels", "pad_side", "pad_over", "pad_top", "steady",
                                 "show_fps", "usb_pad", "achievements")),
-    "phone": ("Phone and computer", _phone, ("web_on", "webhost", "paired", "offline", "fast", "phone_keys", "usb_drive")),
-    "storage": ("Storage", _storage, ("use_card", "backups")),
-    "access": ("Apps and access", _access, ("permissions", "services", "password", "computers")),
+    "phone": ("Phone and PC", _phone, ("web_on", "webhost", "paired", "offline", "fast", "phone_keys", "usb_drive")),
+    "storage": ("Storage and backups", _storage, ("use_card", "backups")),
+    "access": ("Kids and access", _access, ("kids_on", "permissions", "services", "password", "computers")),
     "updates": ("Updates", _updates, ("update_online", "ota_channel", "update", "update_c6")),
-    "console": ("This console", _console, ("name", "tz", "kids_on", "setup", "licences")),
+    "console": ("This console", _console, ("name", "tz", "setup", "licences")),
     "dev": ("Developer", _dev, ("diag_live", "diag_sd", "log", "crash"))}
 SEC_OF = dict((row, k) for k in SECS for row in SECTIONS[k][2])
 SEC_NAMES = dict((k, SECTIONS[k][0]) for k in SECS)
 
 
 def _open_section(row):
-    """Section `row` shown: beside the first page where that is two columns
-    wide, else as a page over it."""
+    """Section `row` shown: beside the list where that is two columns
+    wide, else as a page over the first."""
     s.sec = row.id
     s.sec_name = row.name
     if uitree_app.env().rows.two:
+        s.quick_at = ""
         s.sec_at = row.id
     else:
         ui.push(PAGES[row.id])
@@ -707,24 +953,32 @@ def _open_section(row):
 ui.action("section", "Section", _open_section, takes="row", hint="Open")
 
 
-def _first():
-    """What is changed most, then the sections."""
-    with ui.group(""):
-        ui.link("grown_up", shown="kids")
-        ui.slider("Volume", "volume", LEVELS["volume"][0], LEVELS["volume"][1], look="steps",
-                  icon="{volume?:mute}", on="volume_set")
-        ui.slider("Brightness", "brightness", LEVELS["brightness"][0], LEVELS["brightness"][1],
-                  look="steps", on="brightness_set", shown="has_brightness")
-        ui.link("wifi", "{wifi_word}", shown="has_wifi")
-        ui.link("bluetooth", "{bt_word}", shown="has_bluetooth")
+def _first_upright():
+    """Everyday controls on top, then the sections with their one-line summary."""
+    with ui.group("Everyday"):
+        _everyday_rows()
     ui.rule()
     with ui.group(""):
-        with ui.rows("secs", current="sec_at"):
-            ui.link("section", "{.word}", label="{.name}")
+        with ui.rows("secs"):
+            ui.link("section", "{.word}", label="{.name}", sub="{.sub}",
+                    mark="{.mark}", count="{.count}")
+
+
+def _first_handheld():
+    """320x240: Everyday controls on top, then compact one-line section rows."""
+    with ui.group(""):
+        _everyday_rows()
+    ui.rule()
+    with ui.group(""):
+        with ui.rows("secs"):
+            ui.link("section", "{.short}", label="{.name}", tone="{.tone}")
 
 
 def _section():
-    ui.switch("sec", dict((k, SECTIONS[k][1]) for k in SECS))
+    cases = {"quick": _quick}
+    for k in SECS:
+        cases[k] = SECTIONS[k][1]
+    ui.switch("sec", cases)
 
 
 def _column(rows, desk):
@@ -732,18 +986,25 @@ def _column(rows, desk):
     round it in a desk's window (shown while `desk`)."""
     with ui.group("", shown="!@desk"):
         rows()
-    with ui.split("row", (1,), align="start", pad=4, shown=desk):
-        with ui.group(""):
-            rows()
+    with ui.group("", pad=4, shown=desk):
+        rows()
 
 
 def rows_page():
     with ui.page(""):
-        _column(_first, "@desk && !two")
-        with ui.split("row", (2, 3), align="start", pad=4, shown="two"):
-            with ui.group(""):
-                _first()
-            with ui.group(""):
+        with ui.group("", shown="!@desk"):
+            _first_handheld()
+        with ui.group("", pad=4, shown="@desk && !two"):
+            _first_upright()
+        with ui.split("row", (38, 62), rule=True, pad=4, shown="two"):
+            with ui.scroll("side"):
+                with ui.rows("quick_row", current="quick_at"):
+                    ui.link("open_quick", label="{.name}")
+                ui.rule()
+                with ui.rows("secs", current="sec_at"):
+                    ui.link("section", "{.word}", label="{.name}", sub="{.sub}",
+                            mark="{.mark}", count="{.count}")
+            with ui.scroll("detail"):
                 ui.label("{sec_name}", face="title")
                 _section()
 
@@ -870,14 +1131,23 @@ class RowsPage:
         """Focus to row `key`, its section shown."""
         e = self.engine
         sec = SEC_OF.get(key)
-        if sec is None or s.sec != sec:
-            self.back()
-        if sec is not None and (s.sec != sec or not self.over() and not self.two):
-            row = next((row for row in s.secs if row.id == sec), None)
-            if row is None:
-                return              # no row of it here
-            e.run(_open_section, row, action="section")
-            ui.commit(e)
+        if sec is None:
+            if self.two and s.sec != "quick":
+                row = next((row for row in s.quick_row if row.id == "quick"), None)
+                if row is not None:
+                    e.run(open_quick, row, action="open_quick")
+                    ui.commit(e)
+            else:
+                self.back()
+        else:
+            if self.over() and s.sec != sec:
+                self.back()
+            if s.sec != sec or not self.over() and not self.two:
+                row = next((row for row in s.secs if row.id == sec), None)
+                if row is None:
+                    return              # no row of it here
+                e.run(_open_section, row, action="section")
+                ui.commit(e)
         e.want_focus = key
 
     def fresh_page(self):

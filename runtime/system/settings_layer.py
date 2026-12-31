@@ -57,7 +57,7 @@ from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_
 # What a row's label says on the page (sentence case; the registry and the
 # row tuples keep their keys and words).
 _SAY = {"WIFI": "Wi-Fi", "FONT SIZE": "Text size", "UPDATE FW": "Update from SD card",
-        "DIAG SD LOG": "Save the log to the SD card", "UPGRADE C6 RADIO": "Upgrade C6 radio",
+        "DIAG SD LOG": "Save the log to the SD card", "UPGRADE C6 RADIO": "Update the Wi-Fi chip",
         "SHOW FPS": "Show frames per second", "STEADY": "Steady speed",
         "BOOT ANIMATION": "Start animation", "SAVER AFTER": "Screensaver after",
         "PERF DIAG": "Log performance", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad",
@@ -88,7 +88,10 @@ _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
                 "permissions": "App permissions", "password": "Console password",
                 "backups": "Backups", "services": "Running in the background",
-                "computers": "Computers with SSH access", "setup": "Set up"}
+                "computers": "Computers with SSH access", "setup": "Set up",
+                "wifi": "Wi-Fi", "bt": "Bluetooth", "tz": "Time zone",
+                "saver": "Screensaver", "paired": "Connected browsers",
+                "crash": "Last crash", "usb": "USB drive"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -1283,10 +1286,13 @@ class SettingsLayer(Layer):
 
     def show_row(self, key):
         """Focus the row `key` next frame, scrolled into view (the battery
-        widget's console-mode page)."""
+        widget's console-mode page, and deep links from notices/apps)."""
         i = self.row_index(key)
         if i is not None:
             self.set_msel = i
+        else:
+            self._want = key
+            self.ws.mark_dirty()
     def settings_adjust(self, d, i=None):
         """Step the selected Settings row (or row `i`) by d. Font applies +
         persists; a level row (VOLUME, BRIGHTNESS) moves within its range

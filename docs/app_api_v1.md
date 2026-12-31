@@ -204,7 +204,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `permissions` | what the app may reach: §6's names | §6 |
 | `required` | permissions it cannot run without: absent, its launch is refused by name | §6 |
 | `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise. In a picture wallpaper that moves: its code draws sprites over the picture | §3; `docs/theme_and_shell_2026-11.md` §3.9 |
-| `start_page` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home, and brings it back when nobody touched the console for a while (Settings, "Back after"): the app counts nothing. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
+| `start_page` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home, and brings it back when nobody touched the console for a while (Settings, "Go back to it after"): the app counts nothing. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
@@ -436,7 +436,7 @@ place, `ui.close(page)` closes one wherever it lies and answers whether it was
 open, and `ui.pages()` tells what is open, the place first.
 
 **Left alone.** A console whose start page the app is brings it back to its
-first page once nobody touched it for as long as Settings' "Back after" says.
+first page once nobody touched it for as long as Settings' "Go back to it after" says.
 `ui.page(title, stay="timing")` (level 34) holds that while the condition does:
 a page somebody is in the middle of, a timer that runs. `stay=True` always does.
 

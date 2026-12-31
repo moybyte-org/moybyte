@@ -32,7 +32,7 @@
     "open_with": [[60, 10], [3, 7]],
     "pick": [[6, 13], [4, 13]],
     "script_console": [[9, 6], [2, 0]],
-    "settings": [[54, 20], [3, 0]],
+    "settings": [[36, 13], [3, 0]],
     "settings_achievements": [[28, 23], [28, 23]],
     "settings_licence": [[15, 17], [6, 13]],
     "settings_licences": [[31, 21], [31, 21]],
@@ -42,9 +42,9 @@
     "web_console": [[294, 8], [294, 8]]
   },
   "cores3_320x240_fs1_osk": {
-    "osk_name": [[42, 12], [42, 12]],
+    "osk_name": [[12, 10], [12, 10]],
     "osk_notes_new": [[9, 10], [9, 10]],
-    "osk_numbers": [[42, 12], [42, 12]],
+    "osk_numbers": [[12, 10], [12, 10]],
     "osk_wifi": [[26, 15], [26, 15]],
     "osk_wifi_shown": [[26, 15], [26, 15]]
   },
@@ -85,7 +85,7 @@
     "open_with": [[25, 10], [3, 7]],
     "pick": [[6, 19], [4, 19]],
     "script_console": [[9, 6], [2, 0]],
-    "settings": [[62, 23], [3, 0]],
+    "settings": [[33, 13], [2, 0]],
     "settings_achievements": [[49, 47], [49, 47]],
     "settings_licence": [[5, 29], [3, 25]],
     "settings_licences": [[41, 27], [41, 27]],
@@ -110,9 +110,9 @@
     "junior_s_words": [[20, 7], [20, 7]]
   },
   "guition_320x480_tapfloor_osk": {
-    "osk_name": [[44, 14], [44, 14]],
+    "osk_name": [[9, 8], [9, 8]],
     "osk_notes_new": [[10, 11], [10, 11]],
-    "osk_numbers": [[44, 14], [44, 14]],
+    "osk_numbers": [[9, 8], [9, 8]],
     "osk_wifi": [[35, 18], [35, 18]],
     "osk_wifi_shown": [[35, 18], [35, 18]]
   },
@@ -155,7 +155,7 @@
     "open_with": [[25, 10], [3, 7]],
     "pick": [[6, 19], [4, 19]],
     "script_console": [[9, 6], [2, 0]],
-    "settings": [[64, 26], [3, 0]],
+    "settings": [[33, 13], [2, 0]],
     "settings_achievements": [[49, 47], [49, 47]],
     "settings_licence": [[5, 21], [3, 17]],
     "settings_licences": [[44, 28], [44, 28]],
@@ -179,7 +179,7 @@
     "large_alone": [[1, 1], [1, 1]],
     "large_beside": [[1, 1], [1, 1]],
     "large_paused": [[8, 15], [8, 15]],
-    "large_settings": [[9, 3], [9, 3]],
+    "large_settings": [[12, 16], [12, 16]],
     "large_top": [[1, 1], [1, 1]]
   },
   "guition_p4_1280x800_tasks": {
@@ -192,23 +192,23 @@
   },
   "guition_p4_1280x800_wide_blocks": {
     "wide_appearance": [[66, 42], [6, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[8, 3], [8, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "guition_p4_1280x800_wide_contrast": {
     "wide_appearance": [[58, 49], [6, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[8, 3], [8, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "guition_p4_1280x800_wide_moy": {
     "wide_appearance": [[69, 50], [8, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[8, 3], [8, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "guition_p4_1280x800_wide_printed": {
     "wide_appearance": [[53, 49], [6, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[8, 3], [8, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "guition_p4_1280x800_wide_window": {
     "wide_achievements": [[7, 4], [7, 4]],
@@ -216,8 +216,8 @@
     "wide_licences": [[60, 75], [60, 75]],
     "wide_password": [[10, 13], [10, 13]],
     "wide_permissions": [[21, 21], [21, 21]],
-    "wide_settings": [[7, 3], [7, 3]],
-    "wide_settings_foot": [[6, 3], [6, 3]],
+    "wide_settings": [[10, 16], [10, 16]],
+    "wide_settings_foot": [[10, 16], [10, 16]],
     "wide_tz": [[31, 57], [31, 57]],
     "wide_wifi": [[12, 16], [12, 16]]
   },
@@ -258,7 +258,7 @@
     "open_with": [[39, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[64, 45], [64, 45]],
+    "settings": [[31, 25], [31, 25]],
     "settings_achievements": [[64, 62], [64, 62]],
     "settings_licence": [[45, 66], [43, 63]],
     "settings_licences": [[48, 77], [48, 77]],
@@ -304,7 +304,7 @@
     "open_with": [[39, 22], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[64, 46], [64, 46]],
+    "settings": [[29, 20], [29, 20]],
     "settings_achievements": [[61, 62], [61, 62]],
     "settings_licence": [[45, 74], [43, 71]],
     "settings_licences": [[48, 100], [48, 100]],
@@ -351,7 +351,7 @@
     "open_with": [[25, 10], [3, 7]],
     "pick": [[6, 11], [4, 11]],
     "script_console": [[9, 6], [2, 0]],
-    "settings": [[40, 16], [3, 0]],
+    "settings": [[34, 11], [3, 0]],
     "settings_achievements": [[35, 31], [35, 31]],
     "settings_licence": [[15, 20], [6, 16]],
     "settings_licences": [[28, 18], [28, 18]],
@@ -403,7 +403,7 @@
     "open_with": [[41, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[10, 6], [10, 6]],
-    "settings": [[55, 35], [55, 35]],
+    "settings": [[33, 25], [33, 25]],
     "settings_achievements": [[51, 47], [51, 47]],
     "settings_licence": [[42, 59], [38, 56]],
     "settings_licences": [[45, 59], [45, 59]],
@@ -445,7 +445,7 @@
     "open_with": [[39, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[53, 35], [53, 35]],
+    "settings": [[31, 25], [31, 25]],
     "settings_achievements": [[49, 45], [49, 45]],
     "settings_licence": [[38, 59], [36, 56]],
     "settings_licences": [[41, 60], [41, 60]],
@@ -491,7 +491,7 @@
     "open_with": [[39, 24], [2, 7]],
     "pick": [[3, 23], [2, 23]],
     "script_console": [[10, 6], [10, 6]],
-    "settings": [[55, 35], [55, 35]],
+    "settings": [[33, 25], [33, 25]],
     "settings_achievements": [[54, 47], [54, 47]],
     "settings_licence": [[42, 59], [38, 56]],
     "settings_licences": [[45, 59], [45, 59]],
@@ -547,7 +547,7 @@
     "open_with": [[39, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[53, 35], [53, 35]],
+    "settings": [[31, 25], [31, 25]],
     "settings_achievements": [[49, 45], [49, 45]],
     "settings_licence": [[38, 59], [36, 56]],
     "settings_licences": [[41, 60], [41, 60]],
@@ -619,13 +619,13 @@
     "launcher_apps": [[5, 11], [0, 0]],
     "launcher_make": [[3, 14], [0, 0]],
     "launcher_mine": [[3, 7], [0, 0]],
-    "settings": [[38, 25], [38, 25]]
+    "settings": [[25, 15], [25, 15]]
   },
   "p4_1024x600_cs2_fs1_large": {
     "large_alone": [[1, 1], [1, 1]],
     "large_beside": [[1, 1], [1, 1]],
     "large_paused": [[8, 15], [8, 15]],
-    "large_settings": [[9, 3], [9, 3]],
+    "large_settings": [[12, 16], [12, 16]],
     "large_top": [[1, 1], [1, 1]]
   },
   "p4_1024x600_cs2_fs1_moy_day": {
@@ -665,7 +665,7 @@
     "open_with": [[41, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[10, 6], [10, 6]],
-    "settings": [[55, 35], [55, 35]],
+    "settings": [[33, 25], [33, 25]],
     "settings_achievements": [[51, 45], [51, 45]],
     "settings_licence": [[41, 59], [37, 56]],
     "settings_licences": [[44, 58], [44, 58]],
@@ -717,7 +717,7 @@
     "open_with": [[39, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[53, 35], [53, 35]],
+    "settings": [[31, 25], [31, 25]],
     "settings_achievements": [[49, 45], [49, 45]],
     "settings_licence": [[38, 59], [36, 56]],
     "settings_licences": [[41, 60], [41, 60]],
@@ -745,7 +745,7 @@
   },
   "p4_1024x600_cs2_fs1_osk": {
     "osk_desk_code": [[36, 17], [36, 17]],
-    "osk_desk_name": [[34, 14], [34, 14]],
+    "osk_desk_name": [[16, 20], [16, 20]],
     "osk_desk_wifi": [[18, 18], [18, 18]]
   },
   "p4_1024x600_cs2_fs1_pad": {
@@ -761,17 +761,17 @@
     "loading": [[41, 27], [1, 2]],
     "paint_game": [[76, 16], [76, 16]],
     "paint_story": [[1, 2], [1, 2]],
-    "settings_bluetooth": [[16, 22], [16, 22]],
-    "settings_crash": [[10, 14], [10, 14]],
-    "settings_paired": [[11, 13], [11, 13]],
-    "settings_password": [[10, 14], [10, 14]],
+    "settings_bluetooth": [[14, 24], [14, 24]],
+    "settings_crash": [[9, 15], [9, 15]],
+    "settings_paired": [[10, 12], [10, 12]],
+    "settings_password": [[10, 13], [10, 13]],
     "settings_services": [[8, 35], [8, 11]],
-    "settings_tz": [[17, 44], [17, 26]],
+    "settings_tz": [[22, 59], [22, 37]],
     "settings_usb": [[6, 7], [6, 7]],
     "theme_config": [[55, 236], [3, 2]],
     "tip": [[42, 29], [0, 0]],
     "update_cable": [[9, 11], [9, 11]],
-    "update_sd": [[46, 28], [11, 10]]
+    "update_sd": [[43, 42], [11, 10]]
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": [[26, 44], [0, 0]],
@@ -786,12 +786,12 @@
   },
   "p4_1024x600_cs2_fs1_setup": {
     "setup_hello": [[9, 29], [9, 8]],
-    "setup_kids": [[10, 10], [10, 10]],
+    "setup_kids": [[10, 9], [10, 9]],
     "setup_look": [[14, 15], [14, 15]],
     "setup_make": [[9, 8], [9, 8]],
     "setup_name": [[10, 9], [8, 8]],
-    "setup_password": [[11, 12], [11, 12]],
-    "setup_wifi": [[11, 11], [11, 11]]
+    "setup_password": [[11, 11], [11, 11]],
+    "setup_wifi": [[11, 10], [11, 10]]
   },
   "p4_1024x600_cs2_fs1_sidebar": {
     "desk": [[0, 23], [0, 0]],
@@ -856,7 +856,7 @@
     "open_with": [[39, 22], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[52, 33], [52, 33]],
+    "settings": [[32, 25], [32, 25]],
     "settings_achievements": [[50, 45], [50, 45]],
     "settings_licence": [[36, 57], [34, 54]],
     "settings_licences": [[39, 56], [39, 56]],
@@ -902,7 +902,7 @@
     "open_with": [[39, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[53, 35], [53, 35]],
+    "settings": [[31, 25], [31, 25]],
     "settings_achievements": [[49, 45], [49, 45]],
     "settings_licence": [[37, 59], [35, 56]],
     "settings_licences": [[40, 60], [40, 60]],
@@ -961,7 +961,7 @@
     "open_with": [[39, 24], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[53, 35], [53, 35]],
+    "settings": [[31, 25], [31, 25]],
     "settings_achievements": [[49, 45], [49, 45]],
     "settings_licence": [[38, 59], [36, 56]],
     "settings_licences": [[41, 60], [41, 60]],
@@ -1003,7 +1003,7 @@
     "open_with": [[40, 10], [3, 7]],
     "pick": [[6, 17], [4, 17]],
     "script_console": [[9, 6], [2, 0]],
-    "settings": [[62, 25], [3, 0]],
+    "settings": [[33, 13], [2, 0]],
     "settings_achievements": [[35, 31], [35, 31]],
     "settings_licence": [[15, 21], [6, 17]],
     "settings_licences": [[41, 26], [41, 26]],
@@ -1045,7 +1045,7 @@
     "open_with": [[42, 10], [3, 7]],
     "pick": [[6, 17], [4, 17]],
     "script_console": [[11, 6], [2, 0]],
-    "settings": [[62, 25], [3, 0]],
+    "settings": [[36, 13], [2, 0]],
     "settings_achievements": [[41, 44], [41, 44]],
     "settings_licence": [[18, 18], [6, 14]],
     "settings_licences": [[42, 26], [42, 26]],
@@ -1091,7 +1091,7 @@
     "open_with": [[32, 21], [3, 7]],
     "pick": [[6, 11], [4, 11]],
     "script_console": [[10, 6], [10, 6]],
-    "settings": [[39, 18], [39, 18]],
+    "settings": [[36, 23], [36, 23]],
     "settings_achievements": [[21, 15], [21, 14]],
     "settings_licence": [[24, 32], [24, 32]],
     "settings_licences": [[24, 30], [24, 30]],
@@ -1102,23 +1102,23 @@
   },
   "p4_1024x600_wide_blocks": {
     "wide_appearance": [[55, 30], [8, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[9, 3], [9, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "p4_1024x600_wide_contrast": {
     "wide_appearance": [[44, 35], [8, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[9, 3], [9, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "p4_1024x600_wide_moy": {
     "wide_appearance": [[51, 34], [8, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[9, 3], [9, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "p4_1024x600_wide_printed": {
     "wide_appearance": [[39, 35], [8, 4]],
-    "wide_settings": [[9, 3], [9, 3]],
-    "wide_settings_foot": [[9, 3], [9, 3]]
+    "wide_settings": [[12, 16], [12, 16]],
+    "wide_settings_foot": [[12, 16], [12, 16]]
   },
   "p4_1024x600_wide_window": {
     "wide_achievements": [[7, 4], [7, 4]],
@@ -1126,8 +1126,8 @@
     "wide_licences": [[58, 58], [58, 58]],
     "wide_password": [[10, 13], [10, 13]],
     "wide_permissions": [[21, 21], [21, 21]],
-    "wide_settings": [[7, 3], [7, 3]],
-    "wide_settings_foot": [[7, 3], [7, 3]],
+    "wide_settings": [[10, 16], [10, 16]],
+    "wide_settings_foot": [[10, 16], [10, 16]],
     "wide_tz": [[24, 43], [24, 43]],
     "wide_wifi": [[12, 16], [12, 16]]
   },
@@ -1168,7 +1168,7 @@
     "open_with": [[40, 21], [3, 7]],
     "pick": [[5, 23], [3, 23]],
     "script_console": [[8, 6], [8, 6]],
-    "settings": [[61, 44], [61, 44]],
+    "settings": [[29, 20], [29, 20]],
     "settings_achievements": [[61, 62], [61, 62]],
     "settings_licence": [[45, 87], [43, 84]],
     "settings_licences": [[48, 92], [48, 92]],
@@ -1215,7 +1215,7 @@
     "open_with": [[30, 10], [3, 7]],
     "pick": [[6, 13], [4, 13]],
     "script_console": [[14, 6], [2, 0]],
-    "settings": [[52, 18], [3, 0]],
+    "settings": [[42, 14], [3, 0]],
     "settings_achievements": [[31, 22], [31, 22]],
     "settings_licence": [[17, 16], [6, 12]],
     "settings_licences": [[33, 20], [33, 20]],
@@ -1257,7 +1257,7 @@
     "open_with": [[27, 10], [3, 7]],
     "pick": [[6, 13], [4, 13]],
     "script_console": [[11, 6], [2, 0]],
-    "settings": [[55, 19], [3, 0]],
+    "settings": [[38, 14], [3, 0]],
     "settings_achievements": [[29, 22], [29, 22]],
     "settings_licence": [[13, 17], [6, 13]],
     "settings_licences": [[32, 20], [32, 20]],
@@ -1317,7 +1317,7 @@
     "open_with": [[27, 10], [3, 7]],
     "pick": [[6, 13], [4, 13]],
     "script_console": [[11, 6], [2, 0]],
-    "settings": [[51, 18], [3, 0]],
+    "settings": [[38, 14], [3, 0]],
     "settings_achievements": [[29, 22], [29, 22]],
     "settings_licence": [[14, 17], [6, 13]],
     "settings_licences": [[32, 20], [32, 20]],
@@ -1372,7 +1372,7 @@
     "launcher": [[7, 9], [0, 0]],
     "launcher_apps": [[5, 6], [0, 0]],
     "launcher_mine": [[3, 5], [0, 0]],
-    "settings": [[53, 16], [3, 0]]
+    "settings": [[27, 7], [3, 0]]
   },
   "tdeck_320x240_fs1_light": {
     "about": [[41, 13], [12, 5]],
@@ -1422,7 +1422,7 @@
     "open_with": [[30, 10], [3, 7]],
     "pick": [[6, 13], [4, 13]],
     "script_console": [[14, 6], [2, 0]],
-    "settings": [[52, 18], [3, 0]],
+    "settings": [[42, 14], [3, 0]],
     "settings_achievements": [[31, 22], [31, 22]],
     "settings_licence": [[17, 15], [6, 11]],
     "settings_licences": [[31, 18], [31, 18]],
@@ -1464,7 +1464,7 @@
     "open_with": [[30, 10], [3, 7]],
     "pick": [[6, 13], [4, 13]],
     "script_console": [[14, 6], [2, 0]],
-    "settings": [[52, 18], [3, 0]],
+    "settings": [[34, 12], [2, 0]],
     "settings_achievements": [[31, 22], [31, 22]],
     "settings_licence": [[17, 15], [6, 11]],
     "settings_licences": [[31, 18], [31, 18]],
@@ -1512,7 +1512,7 @@
     "open_with": [[27, 10], [3, 7]],
     "pick": [[6, 13], [4, 13]],
     "script_console": [[11, 6], [2, 0]],
-    "settings": [[51, 18], [3, 0]],
+    "settings": [[38, 14], [3, 0]],
     "settings_achievements": [[29, 22], [29, 22]],
     "settings_licence": [[14, 17], [6, 13]],
     "settings_licences": [[32, 20], [32, 20]],
@@ -1551,7 +1551,7 @@
     "pad_paint": [[2, 0], [2, 0]],
     "pad_paint_more": [[32, 24], [31, 24]],
     "pad_play_sheet": [[9, 11], [9, 11]],
-    "pad_settings": [[49, 20], [3, 0]],
+    "pad_settings": [[34, 13], [3, 0]],
     "pad_sysmenu": [[24, 16], [3, 12]]
   },
   "tdeck_320x240_fs1_pages": {
@@ -1582,7 +1582,7 @@
   },
   "tdeck_320x240_fs1_sidebar": {
     "launcher": [[22, 6], [0, 0]],
-    "settings": [[56, 19], [5, 0]]
+    "settings": [[39, 14], [5, 0]]
   },
   "tdeck_320x240_fs1_status": {
     "status_bar_focus": [[28, 5], [0, 0]],

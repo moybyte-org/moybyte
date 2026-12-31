@@ -221,13 +221,13 @@ The kids desk doesn't show *Get Carts*. Ask a grown-up to switch to the *Grown-u
 *Settings* is in the menu the *Moy* button opens ([Find your way](#around)). Pick a row to change it.
 
 ### What's there
-[*Wi-Fi*](#wifi) and *Bluetooth* connect the console. *Appearance* changes its colours and wallpaper. *Text size*, *Volume* and *Brightness* do just what they say. *Name* is your console's name.
+[*Wi-Fi*](#wifi) and *Bluetooth* connect the console. *Theme and wallpaper* changes its colours and wallpaper. *Text size*, *Volume* and *Brightness* do just what they say. *Name* is your console's name.
 
 ### Kids desk and grown-up desk
-*Kids desk*, at the end of *Settings*, gives fewer apps and only the settings that can't change anything important. *Grown-up desk*, at the top of the kids desk's *Settings*, switches back. There's no password, so anyone can switch back.
+*Kids desk*, under *Kids and access*, gives fewer apps and only the settings that can't change anything important. *Grown-up desk*, at the top of the kids desk's *Settings*, switches back. There's no password, so anyone can switch back.
 
-### Set up again
-*Set up again* runs the first-start steps once more: the look, Wi-Fi, the console's name, a password and the kids desk.
+### Run setup again
+*Run setup again* runs the first-start steps once more: the look, Wi-Fi, the console's name, a password and the kids desk.
 
 ## Wi-Fi
 <!-- id=wifi -->
@@ -245,13 +245,13 @@ The kids desk keeps Wi-Fi out of *Settings*. Switch to the *Grown-up desk* first
 <!-- id=updates -->
 
 ### The newest Moybyte
-Open *Settings*, and under *Updates* pick *Update online*. It needs [Wi-Fi](#wifi).
+Open *Settings*, and under *Updates* pick *Check for updates*. It needs [Wi-Fi](#wifi).
 
 ### Install it
 When there's a new one, it says *Update available* and how big it is. Pick *Download*, then *Install*. The console restarts on the new one. While it says *Do not power off*, keep it switched on.
 
 ### Stable or beta
-*Channel* picks *Stable*, the tested updates, or *Beta*, the newest ones first.
+*Which updates* picks *Stable*, the tested updates, or *Beta*, the newest ones first.
 <!-- on=sd -->
 *Update from SD card* installs an update copied onto the card.
 <!-- /on -->

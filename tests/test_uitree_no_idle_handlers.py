@@ -364,7 +364,7 @@ def test_a_slider_drag_runs_its_hook_only_where_the_value_moves(tmp_path, size):
     g.drv.touch(x + w - 4, cy)
     assert g.frame() == []
     values, moved = {_value(e, "volume")}, 0
-    for px in list(range(x + w - 4, x + w // 2, -4)) + list(range(x + w // 2, x + w + 8, 6)):
+    for px in list(range(x + w - 4, x + w // 4, -4)) + list(range(x + w // 4, x + w + 8, 6)):
         was = _value(e, "volume")
         g.drv.touch_drag(px, cy)
         ran = g.frame()
@@ -412,6 +412,8 @@ def test_a_press_on_the_rows_reads_nothing_until_its_answer(tmp_path, size):
     g = Glass(tmp_path, size)
     kind = _open(g, "settings")
     sl = g.ws.settings_layer
+    sl.show_row("steady")
+    g.settle(3)
     key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and (sl._host.box(k) or (0, 0, 0, 0))[3] > 0][0]
     x, y, w, h = g.at(kind, sl._host.box(key))
     was = _value(sl.rows.engine, key)
@@ -435,6 +437,8 @@ def test_a_level_moved_under_a_press_is_read_on_its_frame(tmp_path, size):
     g = Glass(tmp_path, size)
     kind = _open(g, "settings")
     sl = g.ws.settings_layer
+    sl.show_row("steady")
+    g.settle(3)
     e = sl.rows.engine
     key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and (sl._host.box(k) or (0, 0, 0, 0))[3] > 0][0]
     x, y, w, h = g.at(kind, sl._host.box(key))
@@ -455,6 +459,8 @@ def test_a_zone_picked_shows_on_the_rows_it_returns_to(tmp_path, size):
     g = Glass(tmp_path, size)
     _open(g, "settings")
     sl = g.ws.settings_layer
+    sl.show_row("tz")
+    g.settle(3)
     e = sl.rows.engine
     place, tz = [z[:2] for z in wallclock.ZONES if z[1] != wallclock.zone()][0]
     sl.open_page("tz")
