@@ -487,3 +487,24 @@ def test_a_card_whose_buttons_stack_shows_first_at_its_own_height(tmp_path):
     assert ws.cart_error is None
     shown = [c for c in seen if c]
     assert shown and set(shown) == {shown[-1]}, seen
+
+
+def test_a_button_acts_as_the_finger_lifts_on_it(tmp_path):
+    """The shell's press rule (`ui_host.AppHost.point`) on a game's page: a finger that rests on
+    Play, or slides off it, starts nothing."""
+    ws, drv = _open(tmp_path)
+    gt = _gt(ws)
+    x, y, w, h = gt.host.box("play")
+    drv.touch(x + w // 2, y + h // 2)
+    _frames(drv, 6)
+    drv.touch_drag(5, 5)
+    _frames(drv, 2)
+    drv.touch_up()
+    _frames(drv, 3)
+    assert _top(ws) == "title"
+    drv.touch(x + w // 2, y + h // 2)
+    _frames(drv, 6)
+    assert _top(ws) == "title"
+    drv.touch_up()
+    _frames(drv, 3)
+    assert _top(ws) == "pick"
