@@ -888,7 +888,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_glass, mp_obj_new_bool(e->glass));
     put(d, MP_QSTR_wasi, mp_obj_new_bool(e->wasi));
     put(d, MP_QSTR_pictures, json_or(e->pictures, mp_const_none));
-    put(d, MP_QSTR_screen, json_or(e->screen, mp_const_none));
+    put(d, MP_QSTR_min_screen, json_or(e->screen, mp_const_none));
     put(d, MP_QSTR_saver, json_or(e->saver, mp_const_none));
     put(d, MP_QSTR_native, json_or(e->native, mp_const_none));
     put_run(d, e);
@@ -927,7 +927,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
         put(d, MP_QSTR_animates, mp_const_true);
     }
     if (e->front) {
-        put(d, MP_QSTR_front, mp_const_true);
+        put(d, MP_QSTR_start_page, mp_const_true);
     }
     if (e->read_only) {
         put(d, MP_QSTR_read_only, mp_const_true);

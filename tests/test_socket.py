@@ -649,7 +649,6 @@ def test_a_service_s_handler_may_ask_the_console(tmp_path, monkeypatch, serve):
     drv = make_drv(ws)
 
     def talk(c):
-        c.recv()
         c.text("one")
         c.recv()
     srv = serve(talk)
@@ -663,8 +662,7 @@ local function tell(what)
   said = said + 1
 end
 local s = moybyte.socket.open("%s")
-s:on(function() if s:read() then tell("socket") end end)
-s:send("go")
+s:on(function() if s:read() then tell("socket") end end)     -- (its message is here by now)
 local function done(r) tell("http " .. r:body()) end
 moybyte.http.get("%s", 1024, done)
 moybyte.http.get("%s", 1024, done)

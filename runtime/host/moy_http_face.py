@@ -14,13 +14,13 @@ __all__ = (
     "signin_want", "signin_have", "signin_out", "signin_forget", "signin_line", "signin_tick",
     "proof_watch", "proof_of", "proof_dev", "proof_sums", "code_put", "code_newest",
     "code_settle", "code_kind", "code_drop", "signin_reset", "sock_open", "sock_send",
-    "sock_state", "sock_news", "sock_next", "sock_read", "sock_close", "sock_sweep",
-    "sock_count", "sock_source", "sock_run", "sock_present", "sock_reset", "house_as",
-    "house_open", "house_close", "house_state", "house_read", "house_say", "house_pair",
-    "house_takes", "house_met", "house_pairing", "house_pair_stop", "house_forget", "present",
-    "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX", "ETLS",
-    "ECERT", "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY",
-    "SOCK_LONG",
+    "sock_state", "sock_news", "sock_again", "sock_next", "sock_read", "sock_close",
+    "sock_sweep", "sock_count", "sock_source", "sock_run", "sock_present", "sock_reset",
+    "house_as", "house_open", "house_close", "house_state", "house_read", "house_say",
+    "house_pair", "house_takes", "house_met", "house_pairing", "house_pair_stop",
+    "house_forget", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM",
+    "FILLING", "CAP_MAX", "ETLS", "ECERT", "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED",
+    "SOCK_NONE", "SOCK_BINARY", "SOCK_LONG",
 )
 
 QUEUED = 1
@@ -90,6 +90,7 @@ _SIGS = (
     ("moy_sock_send", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_sock_state", [_c.c_uint32, _c.POINTER(_c.c_int), _c.POINTER(_c.c_int)], _c.c_int),
     ("moy_sock_news", [_c.c_uint32], _c.c_int),
+    ("moy_sock_again", [_c.c_uint32], _c.c_int),
     ("moy_sock_next", [_c.c_uint32, _c.POINTER(_c.c_uint32)], _c.c_int),
     ("moy_sock_read", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_sock_close", [_c.c_uint32], _c.c_int),
@@ -339,6 +340,10 @@ def sock_state(h):
 
 def sock_news(h):
     return _lib().moy_sock_news(int(h))
+
+
+def sock_again(h):
+    return _lib().moy_sock_again(int(h))
 
 
 def sock_next(h):

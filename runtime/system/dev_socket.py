@@ -35,6 +35,7 @@ class Socket:
             raise OSError("closed")
         self._off()
         self._on = _moybyte.WAKES.on("socket", lambda *_a: fn() if self.h and _N.sock_news(self.h) > 0 else None)
+        _N.sock_again(self.h)           # what came before it
 
     def _off(self):
         if self._on is not None:

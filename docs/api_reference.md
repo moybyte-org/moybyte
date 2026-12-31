@@ -557,7 +557,7 @@ with `moy_dev_get(s, "next", ...)` and `moy_dev_read`):
 - `state()`: `"opening"`, `"open"` (with a `login`: signed in) or `"closed"`, and closed why and a number: `"network"` (no connection; its errno, 13 for an address that leads to the console itself), `"certificate"`, `"refused"` (the server answered something else; its HTTP status), `"server"` (the server closed it; its close code), `"lost"` (it broke, or stopped answering), `"protocol"` (the server broke the rules; the close code sent), `"memory"`, `"signin"` (the server refused the `secret`). Python answers all three each time
 - `read()`: the oldest message, whole: a text, or Python's `bytes` and Lua's `s, "binary"` for a binary one; `None` for none. One past `cap` is told and gone: Lua's `nil, "long", n`, Python's `OSError` EMSGSIZE. Read until `None`, after a close too: what came before it is kept
 - `send(text)`: one text message, also while it still opens; refused (Lua `nil` and why, Python `OSError` ENOSPC) while 64 KB wait to go, and once it is closed
-- `on(fn)`: `fn()` whenever something arrived on this socket or its state moved, until `close()`. Ask for it as soon as it is open: what came before stays to be read. A compiled program listens to the message `"socket"` (`moy_on("socket", 1)`) and asks each of its sockets, `moy_dev_get(s, "news", ...)`: 1 where something moved since it last asked
+- `on(fn)`: `fn()` whenever something arrived on this socket or its state moved, until `close()`; what came before you asked is told too. A compiled program listens to the message `"socket"` (`moy_on("socket", 1)`) and asks each of its sockets, `moy_dev_get(s, "news", ...)`: 1 where something moved since it last asked
 - `close()`: the end; a program's end closes what it left. The console holds four sockets at once, one still saying goodbye counted: a fifth is refused (ENOSPC)
 
 Nothing is dropped: with 64 KB or 64 messages unread the console stops reading and the server
@@ -698,7 +698,7 @@ console's: no program sees it.
 | `open(speaker=True, screen=True, message=True)` | offers those of the three that are `True` |
 | `state()`† | `"unpaired"`, `"away"` (paired, not connected), `"here"`, `"old"` (paired with a Home Assistant older than 2026.10, which the console can't call), `"closed"` |
 | `read()`† | the next wish, a dict, `None` for none (six wait at most, then the oldest is dropped): `want` is `"play"` (`url`, and `announce` for one over what plays), `"pause"`, `"resume"`, `"stop"`, `"volume"` (`to`), `"mute"` (`on`), `"screen"` (`on`, `level`, one or both) or `"message"` (`title`, `text`). Levels are 0 to 100, and an address is `http://` or `https://`, never the console's own. A title is cut to 63 bytes and a text to 255; a message past 2 KB ends the connection, which comes back. |
-| `on(fn)` | calls `fn()` whenever a wish waits or the state moved, until `close()` |
+| `on(fn)` | calls `fn()` once at the start, and whenever a wish waits or the state moved, until `close()` |
 | `pair()` | asks the person to add the console to their Home Assistant, on a page of the console's own that shows the key to type there; a paired console's says so and can disconnect. `True` where it comes up, `False` where your program isn't in front or has not called `open`. Python and Lua |
 | `set(play=None, volume=None, muted=None, on=None, level=None)` | what is so now: `play` `"idle"`, `"playing"` or `"paused"`, `on` and `level` the screen's; one left out stays as it was |
 | `close()` | says goodbye, and the console is away |

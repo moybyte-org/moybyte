@@ -63,8 +63,9 @@ static int32_t sock_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
     (void)pid;
     uint32_t len;
     int why = 0, number = 0;
-    if (moy_dev_is(what, n, "news")) {
-        int news = moy_sock_news(s_h[slot]);
+    int again = moy_dev_is(what, n, "again");       // (a language's on(), below its message)
+    if (again || moy_dev_is(what, n, "news")) {
+        int news = again ? moy_sock_again(s_h[slot]) : moy_sock_news(s_h[slot]);
         return news < 0 ? errno_(news) : moy_dev_value(v, news);
     }
     int next = moy_dev_is(what, n, "next"), binary = moy_dev_is(what, n, "binary");

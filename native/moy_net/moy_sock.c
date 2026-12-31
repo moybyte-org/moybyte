@@ -791,6 +791,18 @@ int moy_sock_send(uint32_t h, const void *p, uint32_t n) {
     return rc;
 }
 
+int moy_sock_again(uint32_t h) {
+    lock();
+    const sock_t *s = at(h);
+    int n = s != NULL ? s->news : -MOY_SOCK_EBADF;
+    uint32_t owner = s != NULL ? s->owner : 0;
+    unlock();
+    if (n > 0 && moy_evq_tell != NULL) {
+        moy_evq_tell(owner, TAG);
+    }
+    return n;
+}
+
 int moy_sock_news(uint32_t h) {
     lock();
     sock_t *s = at(h);
