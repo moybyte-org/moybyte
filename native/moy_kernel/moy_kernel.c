@@ -1225,9 +1225,8 @@ void moy_gfx_dma_reserve(size_t npix);
 
 static void moy_kernel_reserve(void) {
     // newlib's struct tm for this task, which its gmtime makes at the first
-    // call and keeps while the task lives: mbedTLS's certificate check
-    // (platform_util.c) and Lua's os.date call it on this task, the first of
-    // them mid-session, in the middle of the free run a session's work left.
+    // call and keeps while the task lives: Lua's os.date calls it on this
+    // task mid-session, in the middle of the free run a session's work left.
     time_t epoch = 0;
     (void)gmtime(&epoch);
     if (s_resume == NULL) {
