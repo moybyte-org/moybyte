@@ -321,7 +321,8 @@ renders the owner chose from):
    corner of a screen with no bar while a computer is signed in over SSH),
    the terminal glyph,
    in the bar while either serves and lit while someone is connected, its
-   rows each service's address and state with a Turn off, and Services.
+   rows each service's address and state with a Turn off, and Running
+   in the background, which opens that page of Settings.
 7. **The control center** (`popover.ControlCenter`, the `control`
    popover): `cc_ui`'s page, the console's group (the battery's level where
    the board reads one, Volume, Brightness where there is a panel light,
@@ -2715,7 +2716,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   Power groups, and About's facts and Achievements (Home style goes: the
   kids desk's home is its own). Wi-Fi, Bluetooth,
   the time zone, the name, the USB drive, Updates, the browser console,
-  Access (the password, Services), Developer, App permissions, Licences, the
+  Access (the password, Running in the background), Developer, App permissions, Licences, the
   System log and Set up again are the Grown-up desk's. Its rows are a
   finger's, as a board's tap floor makes them (`AppHost.finger`, moy_ui.h's
   `MOY_UI_TAP_ROW`), the page's alone.
@@ -2758,7 +2759,7 @@ It can lock nobody out:
   crash of the board under that name is a strike against both and two turn
   both off: the app's service stays off until a person turns it on, though it
   may not have been the one. Settings says why under "Start in" and in
-  Services until then (`Autorun.failed`).
+  Running in the background until then (`Autorun.failed`).
 - **Gone, or not permitted yet**: the home, with a line. The pick stands: a
   card put back brings its app back.
 - **An update** confirms itself on the home's frames, as on every console; the

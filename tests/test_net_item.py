@@ -123,7 +123,7 @@ def test_ssh_shows_it_and_a_session_lights_it(ws):
     assert rows() == [("text", "", "SSH", "Waiting"),
                       ("text", "", "moybyte-beef.local:22", ""),
                       ("button", "ssh", "Turn off", ""),
-                      ("button", "services", "Services", "")]
+                      ("button", "services", "Running in the background", "")]
     ws.ssh.session = True
     frames(ws)
     assert item().state == SI.ON and rows()[0] == ("text", "", "SSH", "Connected")
@@ -139,7 +139,7 @@ def test_the_rows_list_each_service_that_serves(ws):
                       ("text", "", "SSH", "Connected"),
                       ("text", "", "moybyte-beef.local:22", ""),
                       ("button", "ssh", "Turn off", ""),
-                      ("button", "services", "Services", "")]
+                      ("button", "services", "Running in the background", "")]
     assert item().state == SI.ON
 
 
@@ -165,7 +165,7 @@ def test_turn_off_stops_its_service_and_the_last_takes_the_item(ws):
     assert item() is None and ITEMS.count() == 0
 
 
-def test_services_opens_settings_on_its_services_page(ws):
+def test_the_last_row_opens_settings_on_running_in_the_background(ws):
     ws.web.turn(True, show=False)
     frames(ws)
     ws.widget_tap("control")
