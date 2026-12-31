@@ -833,32 +833,46 @@ def test_a_crash_the_board_kept_from_before_is_no_checks():
 
 class _Browsers:
     """A console's paired browsers over the REPL: `keys` as it lists them
-    (None: it has not read its file), `dropped` what it was told to forget."""
+    (None: it has not read its file)."""
 
-    def __init__(self, keys):
-        self.keys, self.dropped = keys, []
+    def __init__(self, names):
+        """`names`, or None for a keys file that does not read."""
+        self.keys = names if names is None else [("%016x" % i, 0, 0, n) for i, n in enumerate(names)]
+        self.webhost = self
+
+    def browsers(self):
+        return list(self.keys or ())
+
+    def forget(self, kid):
+        had = len(self.keys)
+        self.keys = [k for k in self.keys if k[0] != kid]
+        return had - len(self.keys)
+
+    def web_keys(self):
+        return self.keys
 
     def pyval(self, expr, timeout=0, strict=False):
-        if "web_key_drop" in expr:
-            self.dropped.append(expr.split("'")[-2])
-            return 1
-        assert "web_keys" in expr
-        return self.keys
+        return eval(expr, {"ws": self, "__import__": lambda name: self})
 
 
 def test_a_check_takes_off_the_browsers_it_paired_and_no_other():
-    """The list empty or unread as the check begins and full of its owner's
-    browsers as it ends: what goes is the ids the check's page kept."""
+    """What a check paired goes before the next pairs and as it ends, by the
+    name only our own browsers have: a list that was empty or unread as the
+    check began makes nobody else's a check's. A list full of its owner's
+    fails the check, and one full with ours makes room."""
     from glass import test_web
-    for before in ([], [("aa" * 8, 0, 0, "x")]):
-        board = _Browsers(before)
-        test_web._room_to_pair(board)
-        board.keys = [("%016x" % i, 0, 0, "owner's") for i in range(9)]
-        test_web._unpair(board, ["bb" * 8])
-        assert board.dropped == ["bb" * 8]
-    for keys in (None, [("%016x" % i, 0, 0, "owner's") for i in range(16)]):
-        with pytest.raises(pytest.skip.Exception):
-            test_web._room_to_pair(_Browsers(keys))
+    owners = ["Chrome on Linux", "Headless Chromecast", "Safari on iOS"]
+    board = _Browsers(owners + ["Headless Chrome on Linux", "zbench"])
+    test_web._room_to_pair(board)
+    assert [k[3] for k in board.keys] == owners
+    board = _Browsers(None)
+    assert test_web._unpair(board) == 0
+    board = _Browsers(owners * 3 + ["Headless Chrome on Linux"])
+    assert test_web._unpair(board) == 1 and [k[3] for k in board.keys] == owners * 3
+    test_web._room_to_pair(_Browsers(["Chrome on Linux"] * 15 + ["zbench"]))
+    for names in (None, ["Chrome on Linux"] * 16):
+        with pytest.raises(pytest.fail.Exception, match="NOT RUN"):
+            test_web._room_to_pair(_Browsers(names))
 
 
 def test_consent_records_a_console_could_not_read_are_never_given_back():
