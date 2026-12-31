@@ -1241,10 +1241,6 @@ class Player(PlayerDiag):
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
         self.front = self._front_want = False   # the last run's, which has ended
-        project.play_sheet = None
-        if cart.get("blocks") and project.sheet is not None:
-            import junior_sign      # a Junior game's button, by the input
-            project.play_sheet = junior_sign.run_sheet(ws, cart, project.sheet)
         self.run.cart_buttons = cart.get("buttons") or 0
         self.follow_buttons()
         ws.say_start_select()
@@ -1285,6 +1281,9 @@ class Player(PlayerDiag):
         # script's path is its file, not a folder.
         project.play_world(True, bool(cart.get("path")) and not self.script,
                            build=_rt not in _C_WORLD)
+        if cart.get("blocks") and project.play_sheet is not None:
+            import junior_sign      # a Junior game's button, by the input
+            junior_sign.sign(ws, cart, project.play_sheet)
         run = 0
         self._run_handle = 0
         make = (getattr(ws, "runtimes", None) or {}).get(_rt)
@@ -2691,6 +2690,7 @@ class Player(PlayerDiag):
         # own table (E-02: the cart's fset stays the run's).
         if self._flag_put is not None:
             self.run.project.flag_edits(self._flag_put)
+        self.run.project.sheet_edits()
         # MICROSECONDS, not ms. These three brackets and the backdrop one
         # above feed DRAWBRK's split, and `chrome` is what is left after
         # subtracting them from the frame -- on a ms clock every one of

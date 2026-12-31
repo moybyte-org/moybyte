@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+import glass
 from glass import chaos, needs
 from on_glass import RESCAN, _ble, _desk_back, mark_pushed, station_up
 from glass.test_sram import MARGIN_KB, _song
@@ -625,4 +626,61 @@ def test_junior_opens_beside_both_radios_and_music(board):
         board.pyexec("__import__('os').remove(%r)" % song, timeout=10)
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+
+
+# A game of the user's own with no block in it: what its first start finds in a sprite it then
+# draws over, and how often it started.
+FOREIGN = "function _init() found = sget(8, 0) sset(8, 0, 5) end\n" \
+          "function _update(dt) end\nfunction _draw() cls(1) end\n"
+FOREIGN_TITLE = "Glass Foreign"
+_FOLDER = ("(lambda d: [(f, __import__('binascii').crc32(open(d + '/' + f, 'rb').read())) "
+           "for f in sorted(__import__('os').listdir(d)) if f[-7:] != '.moybak' and f[0] != '.' "
+           "and '.' in f])(%r)")
+
+
+@needs("console", "lua")
+def test_a_game_started_after_juniors_is_left_as_it_is(board, tmp_path):
+    """Moy's Jump played in Junior, then a game off the shelf: it starts once, its folder keeps
+    every byte, and started again it finds its own sprites (Player.watch, ProjectStore.play_sheet)."""
+    import push_cart
+    local = tmp_path / "glass_foreign.moy"
+    local.mkdir()
+    (local / "main.lua").write_text(FOREIGN, encoding="utf-8")
+    (local / "sprites.moygfx").write_text(("0" * 128 + "\n") * 128, encoding="utf-8")
+    (local / "manifest.json").write_text(
+        '{"format": "moy-1", "title": "%s", "version": 1, "main": "main.lua", "fps": 30}'
+        % FOREIGN_TITLE, encoding="utf-8")
+    push_cart.push_folder(board, glass.BOARD_DIR, str(local), local.name)
+    try:
+        board.pyval(RESCAN, timeout=60)
+        path = board.pyval("[c['path'] for c in ws.carts.all if c.get('title') == %r][0]"
+                           % FOREIGN_TITLE, strict=True)
+        was = board.pyval(_FOLDER % path, timeout=20, strict=True)
+        board.pyexec("ws.open_in_editor(ws.home.starter()); ws.run.project.read_only = True",
+                     timeout=30, strict=True)
+        _until(board, "ws.screen == 'menu' and ws.editor_app.junior", "opened Junior")
+        if not board.pyval("ws.editor_app.playing()", strict=True):
+            board.pyexec("ws.defer(ws.editor_app.junior_play)", strict=True)
+        _until(board, "ws.run.player.watch is not None", "played in Junior")
+        board.drain(1.0)
+        board.pyexec("ws.home.go_home()", timeout=20, strict=True)
+        assert board.pyval("ws.run.player.watch is None and not ws.editor_app.junior", strict=True)
+        starts = board.pyval("ws.run.player._run_seq", strict=True)
+        board.cmd("run %s" % FOREIGN_TITLE, wait_for="REMOTE run", timeout=20)
+        board.drain(4.0)
+        assert not board.state(keys=("cart_error",)).get("cart_error")
+        found = "(ws.run.player._run_seq, ws.run.player.lua.get_global('found'))"
+        assert board.pyval(found, strict=True) == (starts + 1, 0), "started once"
+        assert board.pyval("ws.run.project.sheet.pix[8]", strict=True) == 0, "the Editor's is clean"
+        for n in (2, 3):
+            board.pyexec("ws.restart()", timeout=20, strict=True)
+            board.drain(0.5)
+            assert board.pyval(found, strict=True) == (starts + n, 0), "its own sprites again"
+        board.pyexec("ws.home.go_home()", timeout=20, strict=True)
+        board.drain(1.0)
+        assert board.pyval(_FOLDER % path, timeout=20, strict=True) == was
+    finally:
+        board.pyexec("ws.home.go_home()", timeout=20)
+        push_cart.remove_folders(board, [local.name])
         _desk_back(board)

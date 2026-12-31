@@ -58,6 +58,8 @@
   {"test": "tests/glass/test_junior.py::test_an_edit_holds_no_frame", "board": "tdeck", "target": "glass:tests/glass/test_junior.py::test_an_edit_holds_no_frame"},
   {"test": "tests/glass/test_junior.py::test_an_edit_holds_no_frame", "board": "guition_s3", "target": "glass:tests/glass/test_junior.py::test_an_edit_holds_no_frame"},
   {"test": "tests/glass/test_junior.py::test_a_quick_edit_holds_no_frame_beside_the_save_before_it", "board": "cores3", "target": "glass:tests/glass/test_junior.py::test_a_quick_edit_holds_no_frame_beside_the_save_before_it"},
+  {"test": "tests/glass/test_junior.py::test_a_game_started_after_juniors_is_left_as_it_is", "board": "elecrow_p4", "target": "glass:tests/glass/test_junior.py::test_a_game_started_after_juniors_is_left_as_it_is"},
+  {"test": "tests/glass/test_junior.py::test_a_game_started_after_juniors_is_left_as_it_is", "board": "guition_s3", "target": "glass:tests/glass/test_junior.py::test_a_game_started_after_juniors_is_left_as_it_is"},
   {"test": "tests/glass/test_junior.py::test_junior_opens_beside_both_radios_and_music", "board": "tdeck", "target": "glass:tests/glass/test_junior.py::test_junior_opens_beside_both_radios_and_music"},
   {"test": "tests/glass/test_compiled.py::test_a_big_s3_module_runs_in_place_from_the_code_area", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_a_big_s3_module_runs_in_place_from_the_code_area"},
   {"test": "tests/test_tdeck_on_glass.py::test_pkg_installs_a_cart_from_the_carts_repo", "board": "tdeck", "target": "glass:tests/glass/test_radio.py::test_pkg_installs_a_cart_from_the_carts_repo"},
