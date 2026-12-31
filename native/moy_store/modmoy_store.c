@@ -1962,11 +1962,13 @@ static mp_obj_t mod_save_wait(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_wait_obj, 0, 1, mod_save_wait);
 
 // save_hush(ms): moy_vol.h, THE HUSH.
+#ifdef MOY_SAVE_HUSH_MS
 static mp_obj_t mod_save_hush(mp_obj_t ms) {
     moy_store_hush((uint32_t)mp_obj_get_int(ms));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_save_hush_obj, mod_save_hush);
+#endif
 
 // save_file(path, text) hands a file's whole text (a str or a buffer) to the
 // saver, which publishes it (moy_save.h's moy_save_file) or writes it now;
@@ -2614,7 +2616,9 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pmem_save), MP_ROM_PTR(&mod_pmem_save_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
+    #ifdef MOY_SAVE_HUSH_MS
     { MP_ROM_QSTR(MP_QSTR_save_hush), MP_ROM_PTR(&mod_save_hush_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_save_file), MP_ROM_PTR(&mod_save_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_step), MP_ROM_PTR(&mod_save_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_steps), MP_ROM_PTR(&mod_save_steps_obj) },

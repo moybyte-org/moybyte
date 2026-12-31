@@ -553,3 +553,53 @@ def settings_row(key, enter=True):
         steps.append({"key": "Enter"})
     return steps
 
+
+def settled(cond):
+    """A step that holds until the state `s` makes `cond` (a JS expression)
+    true and the console drew no frame for 300 ms: it has taken the last key
+    and has nothing left to draw, where `shown` waits for frames to come."""
+    return {"waitFor": "(async () => { const a = await window.__moyState(); "
+                       "await new Promise(r => setTimeout(r, 300)); const s = await window.__moyState(); "
+                       "return a.frames === s.frames && (%s); })()" % cond}
+
+
+def page_stop(key, app):
+    """Steps that walk the focus of `app`'s page down to the stop whose key
+    is `key` (the state's `input.stop`, the key the page gives the row), so a
+    row that moves is still found. A js step's value is "STOP <the focused
+    key>"."""
+    walk = ("(function () { %s; return new Promise(function (ok, no) { (function step(k) { "
+            "window.__moyState().then(function (s) { var f = s.input.stop; "
+            "if (f === %s) return ok('STOP ' + f); "
+            "if (k > 60) return no('no stop ' + %s + ', at ' + f); "
+            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (PRESS_JS, json.dumps(key), json.dumps(key)))
+    return [settled("s.stack[s.stack.length - 1] === %s" % json.dumps(app)), {"js": walk}]
+
+
+def name_a_theme(name):
+    """Steps from the desk to a theme of one's own, as a person makes it: in
+    Appearance the next accent, which makes the look `custom`, then "Keep as
+    a theme" with `name` typed as one-shot typed keys, each its own event, and
+    ENTER as one more, the last event before the next draw. They end once the
+    store's far end (the page's OPFS, or the board) holds what the name
+    wrote. The last two js steps' values: the page's status word, and "THEME
+    <the state's theme>"."""
+    typed = "%s.split('').forEach(c => send({type: 'key', code: c.charCodeAt(0)})), 'typed'"
+    return ([settled("s.stack.includes('desk')")] + menu_pick("Settings") + settings_row("appearance")
+            + page_stop("accent", "appearance")
+            + [{"key": "ArrowRight"}, settled("s.theme.name === 'custom'")]
+            + page_stop("name_ask", "appearance")
+            + [{"key": "Enter"}, settled("s.input.stop === 'name'"), {"shot": "name_open"},
+               {"js": typed % json.dumps(name)}, TAKEN,
+               {"js": "window.__moyState().then(s => { window.__n0 = s.sync.acked; return 'acked'; })"},
+               {"js": "send({type: 'key', code: 13}), 'enter'"},
+               settled("s.theme.name === %s" % json.dumps(name)),
+               # a batch taken since ENTER, none on its way, and none for
+               # longer than the sweep's 1 s pump
+               {"waitFor": "(async () => { const a = await window.__moyState(); "
+                           "await new Promise(r => setTimeout(r, 1500)); "
+                           "const s = await window.__moyState(); return a.sync.acked > window.__n0 "
+                           "&& !s.sync.busy && s.sync.acked === a.sync.acked; })()"},
+               {"shot": "named"}, {"js": "document.getElementById('s').textContent"},
+               {"js": "window.__moyState().then(s => 'THEME ' + JSON.stringify(s.theme))"}])

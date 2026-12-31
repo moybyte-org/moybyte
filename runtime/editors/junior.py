@@ -65,7 +65,7 @@ import junior_hints as Hn
 import junior_pics as _pics
 from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import SCENE_EXT
-from moy_fs import _save_hush
+from moy_store import save_hush as _save_hush
 
 _ASK = (0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100)   # Moy's "?"
 

@@ -101,7 +101,7 @@ def test_the_theme_and_badges_a_page_picks_live_on_the_board(tmp_path):
     web_e2e.require("store")
     server, base, top, log = _twin(tmp_path, web_e2e.free_port())
     try:
-        out, js = _play(tmp_path, "appearance_name", base)
+        out, js = _play(tmp_path, "appearance_name", base, web_e2e.name_a_theme("sam"), "?dev=1")
         assert _tagged(js, "THEME")["name"] == "sam", out[-3000:]
         out, js = _play(tmp_path, "persist_open", base)
         opened = _tagged(js, "OPENED")
