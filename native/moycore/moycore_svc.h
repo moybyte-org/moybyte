@@ -213,18 +213,28 @@ bool moycore_svc_pool_stats(size_t *high, uint32_t *misses);
 #define MOYCORE_SVC_FLOOR ((uint32_t)MOYCORE_SVC_FLOOR_KIB * 1024u)
 #endif
 #define MOYCORE_SVC_WHY 96u
-// THE PACE: a state's collector starts its next cycle once its heap has
-// grown this much past what the last one left (lua_gc's LUA_GCINC pause, a
-// percentage; Lua's own is 200). Where a service's state is internal RAM,
-// on a board with no PSRAM, it starts at once, so the state holds about
-// what it uses and one cycle's garbage rather than twice that, and the
-// budget is spent on what the service keeps. Moy Mesh's state on the
-// boards' model (tests/test_code_area.py) holds about half at 100. A step
-// walks about the whole heap, so at 100 every 8 KB made costs a walk: Moy
-// Home's calls take fifteen times as long (2026-12-31, on a PC), and the PC's
-// library goes by the PSRAM boards' 200 (runtime/host/host_native.py).
-#if !defined(MOY_HAS_PSRAM) && !defined(MOYCORE_SVC_GC_PAUSE)
+// THE PACE: how a state's collector runs (lua_gc's LUA_GCINC). It starts its
+// next cycle as the last one ends (a pause of 100; Lua's own is 200).
+//
+// With PSRAM it does a little for each KB made: a step of 2 to the 10 bytes,
+// at Lua's least stepmul, some 128 slots marked or blocks swept. A cycle ends
+// about when the heap has doubled, as at Lua's own pace, which did it in one or
+// two steps: 11 to 17 ms of a callback's 20 on an S3, where a dead block's end
+// is 4 us. tests/test_lua_services.py holds what one call may give back.
+//
+// On a board with no PSRAM a state is internal RAM, so it holds about what it
+// uses and one cycle's garbage rather than twice that, and the budget is spent
+// on what the service keeps. Moy Mesh's state on the boards' model
+// (tests/test_code_area.py) holds about half at 100. Its steps are Lua's own,
+// which walk about the whole heap for every 8 KB made. The PC's library goes by
+// the PSRAM boards' steps (runtime/host/host_native.py).
 #define MOYCORE_SVC_GC_PAUSE 100
+#if defined(MOY_HAS_PSRAM)
+#define MOYCORE_SVC_GC_MUL 1
+#define MOYCORE_SVC_GC_STEP 10
+#elif !defined(MOYCORE_SVC_GC_MUL)
+#define MOYCORE_SVC_GC_MUL 0            // Lua's own
+#define MOYCORE_SVC_GC_STEP 0
 #endif
 
 // A crash's exit status; a kill's is the process table's MOY_PROC_KILLED
