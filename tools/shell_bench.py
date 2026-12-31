@@ -385,12 +385,14 @@ class Run:
         b.drain(1.5)
         self.measure("Paint idle", self.idle(3.0))
         paint_scratch.begin(b)
-        x, y, w, h = self.content()
-        self.measure("Paint stroke",
-                     self.swipe(x + w // 4, y + h // 2, x + w * 3 // 4,
-                                y + h // 2 + h // 6, frames=40))
-        self.home()
-        paint_scratch.end(b)
+        try:
+            x, y, w, h = self.content()
+            self.measure("Paint stroke",
+                         self.swipe(x + w // 4, y + h // 2, x + w * 3 // 4,
+                                    y + h // 2 + h // 6, frames=40))
+        finally:
+            self.home()
+            paint_scratch.end(b)
 
     def paint_more(self):
         """Paint's window drag (windowed), then the collector under 27 s of
@@ -413,16 +415,18 @@ class Run:
                 x0, x1 = x1, x0
             b.swipe(x0, y + h // 4 + dy // 2, x1, y + h // 3 + dy // 2,
                     frames=120)
-        self.bench.start()
-        p = self.perf(strokes, 27.0)
-        row = self._row("Paint strokes, 27 s (the collector's stops)",
-                        self.bench.stop("Paint strokes, 27 s"))
-        row["perf"] = p
-        if p and p.get("gc_n"):
-            row["gc_every_s"] = round(p["secs"] / p["gc_n"], 1)
-        self.save()
-        self.home()
-        paint_scratch.end(b)
+        try:
+            self.bench.start()
+            p = self.perf(strokes, 27.0)
+            row = self._row("Paint strokes, 27 s (the collector's stops)",
+                            self.bench.stop("Paint strokes, 27 s"))
+            row["perf"] = p
+            if p and p.get("gc_n"):
+                row["gc_every_s"] = round(p["secs"] / p["gc_n"], 1)
+            self.save()
+        finally:
+            self.home()
+            paint_scratch.end(b)
 
     def notes(self):
         b = self.b
