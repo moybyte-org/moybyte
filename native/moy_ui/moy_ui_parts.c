@@ -1928,7 +1928,7 @@ int moy_ui_card_badge(const moy_ui_sink_t *s, moy_ui_box_t content, int slot, in
     pd_t d;
     open_pd(s, &d, fs, desk);
     moy_text_target_t *t = &d.t;
-    if (tone == MOY_UI_TONE_DANGER) {
+    if (tone == MOY_UI_TONE_DANGER || tone == MOY_UI_TONE_DIM) {
         // the cover veiled: what the console cannot take stands back
         for (int y = content.y; y < content.y + content.h; y++) {
             int ty = y - t->cam_y;

@@ -138,10 +138,10 @@ def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
     app._build_rows()
     rows = {r["cart"]["name"]: r for r in app.rows}
     zap, jet = rows["Zap"], rows["Jet Pot"]
-    assert app._shown(zap) == "newer" and gc.STATE_WORD["newer"] == "Needs update"
+    assert app._shown(zap) == "newer" and gc.STATE_WORD["newer"] == "Update Moybyte"
     why = ci.newer_why(zap["cart"])
-    assert why == "Needs a newer Moybyte. Update in Settings."
-    assert app._state_line(zap) == (why, "warn", "")
+    assert why == "Update Moybyte first, then get this cart."
+    assert app._state_line(zap) == (why, "", "")
     assert app.blocker(zap) == why
     assert app._shown(jet) == "get" and ci.newer_why(jet["cart"]) is None
     zap["state"] = "update"
@@ -166,8 +166,8 @@ def test_a_cart_this_console_cannot_play_is_listed_with_the_reason_and_no_get(tm
         return {r["cart"]["name"]: r for r in app.rows}["Zap"]
     zap = app.cur = zap_now()
     assert app._shown(zap) == "touch" and app._verbs() == ()
-    why = ci.needs_why(zap["cart"], 1) + "."
-    assert app.blocker(zap) == why and app._state_line(zap) == (why, "warn", "")
+    why = "You need 2 fingers on the screen at once."
+    assert app.blocker(zap) == why and app._state_line(zap) == (why, "", "")
     app._inst.touches = lambda: 5
     zap = app.cur = zap_now()
     assert app._shown(zap) == "get" and app._verbs() == ("GET",)
@@ -328,7 +328,7 @@ def test_the_desk_shows_the_focused_card_in_the_pane(tmp_path):
     win.x, win.y = 112, 52
     ws.wm.resize_window(win, 900, 536)           # the target's window
     _frames(ws)
-    assert app.desk and app.cur is app.rows[0] and app.phase == "list"
+    assert app.desk and app.cur is app.rows[0] and app.phase == "cart"
     _press(ws, app, "right")
     assert app.cur is app.rows[1] and app.phase == "cart"
     assert not app.has_page(), "the pane is the shelf's: no back chevron"
@@ -341,8 +341,8 @@ def test_the_desk_shows_the_focused_card_in_the_pane(tmp_path):
 def test_an_open_lands_on_the_shelf_first_card(tmp_path, desk):
     """The first open after a boot (the check's way) and a later one (the
     shelf held) land alike: the shelf, the keys on its first card, no
-    cart's page and no verbs. The focus landing there is no pick: on the
-    desk the pane shows that card beside the shelf."""
+    cart's page. On the desk the pane shows that card and its Get beside the
+    shelf; an Enter there is only the step to that Get."""
     repo, net = _shelf()
     kw = dict(sys_size=(1024, 600), panel_diagonal_in=7.0, windowed=True) if desk else {}
     ws, app = _ws(tmp_path, net, [repo.url("index.json")], **kw)
@@ -352,15 +352,19 @@ def test_an_open_lands_on_the_shelf_first_card(tmp_path, desk):
     def landed():
         _frames(ws, 4)
         st = app.state()
-        assert app.phase == "list" and not app.has_page()
+        assert app.phase == ("cart" if desk else "list") and not app.has_page()
         assert st.view == ("desk" if desk else "shelf")
         assert _focus(app) == app._card_id(app.rows[0])
-        assert not (st.v_get or st.v_play or st.v_remove), "a verb shows with no card picked"
+        assert st.v_get == desk and not (st.v_play or st.v_remove)
         if desk:
             assert app.cur is app.rows[0] and st.name == app.rows[0]["cart"]["name"]
 
     _open(ws, app)
     landed()
+    _press(ws, app, "a")
+    assert app.phase == "cart" and _focus(app) == "get", "one Enter gets nothing"
+    app.back()
+    _frames(ws)
     _press(ws, app, "right")
     if desk:
         assert app.phase == "cart" and app.cur is app.rows[1]
@@ -646,6 +650,11 @@ def test_the_shelf_leaves_nothing_out_and_says_why(tmp_path):
         c.update(asks.get(c["name"], {}))
     app._inst.runtimes = lambda: ("lua",)
     app._build_rows()
+    app.fill_owed = True
+    _frames(ws)
+    cards = {r["name"]: (r["tone"], r["badge"]) for r in app.models["carts"]}
+    assert cards == {"Elk": ("", ""), "Fox": ("", ""), "Bee": ("value", ""),
+                     "Ant": ("dim", ""), "Cat": ("dim", ""), "Dog": ("dim", "")}, "nothing is broken: no red, no triangle"
     got = []
     for row in app.rows:
         app.cur = row
@@ -655,13 +664,20 @@ def test_the_shelf_leaves_nothing_out_and_says_why(tmp_path):
         ("Elk", None, None, ("GET",)),          # its screensaver
         ("Fox", None, None, ("GET",)),
         ("Ant", "Needs a bigger screen", "Needs a bigger screen.", ()),
-        ("Bee", "Needs update", "Needs a newer Moybyte. Update in Settings.", ()),
-        ("Cat", "Needs 2 fingers", "Needs touch with 2 fingers.", ()),
-        ("Dog", "Can't play", "This console can't play this kind of cart.", ())]
+        ("Bee", "Update Moybyte", "Update Moybyte first, then get this cart.", ()),
+        ("Cat", "Needs 2 fingers", "You need 2 fingers on the screen at once.", ()),
+        ("Dog", "Won't run here", "This cart doesn't run on this console.", ())]
     for c in app.carts:
         c["cover"] = {"url": "x.png", "sha256": c["id"], "size": 1}
     assert len(app._covers_to_fetch(app.carts)) == 6
-    app.cur = app.rows[2]
+    ant = app.cur = app.rows[2]
+    ant["state"] = "update"                     # here already, its new version for a bigger screen
+    assert app._shown(ant) == "installed" and "UPDATE" not in app._verbs()
+    assert app._state_line(ant) == ("Needs a bigger screen.", "", "")
+    bee = app.rows[3]
+    bee["state"] = "update"
+    assert app._shown(bee) == "newer" and app._state_line(bee)[0] == "Update Moybyte first, then update this cart."
+    ant["state"] = "get"
     app._start()
     assert app.phase != "getting", "nothing starts it"
 

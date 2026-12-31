@@ -69,14 +69,15 @@ import os
 
 import cart_index as _ci
 import moy_carts as _store
-from moy_store_base import _sibling_path, cart_path as _cart_path, screen_why as _screen_why
+from moy_store_base import _sibling_path, cart_path as _cart_path, screen_why as _screen_why, \
+    needs_text as _needs_text, needs_touch as _needs_touch
 import moy_store
 import app_keys as _keys
 import app_secrets as _secrets
 import app_perms as _perms
 import code_area as _code
 import lua_code as _lua
-from player_fit import fit_notice as _fit_notice, board_share as _board_share, \
+from player_fit import board_share as _board_share, \
     given_back as _given_back
 
 InstallError = _ci.InstallError
@@ -144,6 +145,16 @@ size_text = _ci.size_text
 
 # -- the checks Get Carts shares ------------------------------------------------------
 
+_NO_RUN = "This cart doesn't run on this console."
+
+
+def _too_big(need, have):
+    need, have = size_text(need), size_text(have)
+    if need == have:
+        return "It needs more memory to run than this console can give it."
+    return "It needs %s of memory to run. This console can give it %s." % (need, have)
+
+
 def fit_why(inst, cart, plan):
     """Why this console could never play `cart` as `plan` installs it, or
     None: a compiled cart with neither a module for this chip nor a
@@ -155,7 +166,7 @@ def fit_why(inst, cart, plan):
     if cart["runtime"] != "wasm":
         return None
     if plan["load_bytes"] is None:
-        return "It isn't made for this console."
+        return _NO_RUN
     if not cart.get("memory"):
         return None
     fit = inst.fit("wasm", cart["memory"], plan["load_bytes"], plan["module"] is None)
@@ -165,11 +176,11 @@ def fit_why(inst, cart, plan):
     back = _given_back()
     have = (have[0] + back, have[1] + back)
     if need[0] > have[0] or need[1] > have[1]:
-        return _fit_notice(cart["name"], need, have)
+        k = 0 if need[0] > have[0] else 1
+        return _too_big(need[k], have[k])
     share = _board_share()
     if share is not None and need[0] > share:
-        return "Too big for this console: it needs %s of memory and can have %s." % (
-            size_text(need[0]), size_text(share))
+        return _too_big(need[0], share)
     return None
 
 
@@ -197,12 +208,14 @@ def cant_run(inst, cart, plan, runs, fit=None):
     newer = _ci.newer_why(cart)
     if newer is not None:
         return "newer", newer
-    for kind, why in (("touch", _ci.needs_why(cart, inst.touches())),
-                      ("screen", _ci.small_why(cart, inst.screen()))):
-        if why is not None:
-            return kind, why + "."
+    why = _ci.needs_why(cart, inst.touches())
+    if why is not None:
+        return "touch", _needs_text(cart, 1) if _needs_touch(cart) > 1 else why + "."
+    why = _ci.small_why(cart, inst.screen())
+    if why is not None:
+        return "screen", why + "."
     if not runs:
-        return "noplay", "This console can't play this kind of cart."
+        return "noplay", _NO_RUN
     if fit:
         return "too_big" if plan["load_bytes"] is not None else "noplay", fit
     return None

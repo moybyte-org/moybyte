@@ -352,9 +352,11 @@ def api_above(level):
     return level if type(level) is int and level > API_LEVEL else None
 
 
-def api_text(_level):
-    """Why a cart above this console's API level waits for a newer firmware."""
-    return "Needs a newer Moybyte. Update in Settings."
+def api_text(update=False):
+    """Why a cart above this console's API level waits for a newer firmware,
+    or, with `update`, the new version of one it has. No word of where: some
+    boards update by cable, not in Settings."""
+    return "Update Moybyte first, then %s this cart." % ("update" if update else "get")
 
 
 def needs_touch(c):
@@ -372,17 +374,15 @@ def needs_why(c, touches):
     n = needs_touch(c)
     if not n or (touches or 0) >= n:
         return None
-    return "Needs touch with %d fingers" % n if n > 1 else "Needs a touch screen"
+    return "Needs %d fingers at once" % n if n > 1 else "Needs a touch screen"
 
 
 def needs_text(c, touches):
-    """The refusal's words under needs_why's title: what the cart needs and
-    what this console has."""
+    """The refusal's words under needs_why's title: what the cart needs."""
     n = needs_touch(c)
     if not touches:
         return "It is played on a touch screen, and this console has none."
-    return ("You need %d fingers on the screen at once. This screen feels only %d."
-            % (n, touches))
+    return "You need %d fingers on the screen at once." % n
 
 
 def least_screen(value):

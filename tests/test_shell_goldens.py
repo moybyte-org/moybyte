@@ -3464,7 +3464,7 @@ def _touchpad_plan(ws, cfg):
                                                        TWO_PADDLES.name))
         ws.carts.rescan()
         assert select_on_home(ws, "Two Paddles") is not None
-        assert ws.launcher._meta(ws.launcher.selected())[-1] == "Needs touch with 2 fingers"
+        assert ws.launcher._meta(ws.launcher.selected())[-1] == "Needs 2 fingers at once"
 
     def pause_only():
         ws.touch_panel = type("Panel", (), {"max": 5})()

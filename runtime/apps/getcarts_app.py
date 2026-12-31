@@ -61,7 +61,7 @@ The screens, in the order a kid meets them:
              under it takes that password before Install goes on (pkg.
              gated); one typed wrong keeps the prompt up, saying so. A
              version its index took back is not installed, and one on the
-             console says so (Taken back), offering only Remove.
+             console says so (Withdrawn), offering only Remove.
   YOUR COPY  a console that can be handed a file (the browser) first asks
              whether it can read that file from anywhere the index names --
              its mirror beside the index, then its archive's hosts; where it
@@ -141,13 +141,16 @@ CHECK_MS = 40
 # Where a card stands, as its sub line and its badge say it; a cart that is
 # only for the getting says its size instead.
 STATE_WORD = {"installed": "On console", "update": "Update ready", "taken": "Name taken",
-              "revoked": "Taken back", "no_room": "No room", "newer": "Needs update",
-              "touch": "Needs touch", "screen": "Needs a bigger screen", "noplay": "Can't play",
-              "too_big": "Too big"}
-# The states a card's sub line and badge say in the danger ink, its cover
-# veiled: the last five are pkg.cant_run's, and those cards come last.
-BLOCKED = ("taken", "revoked", "no_room", "newer", "touch", "screen", "noplay", "too_big")
-BADGE = {"installed": "check", "update": "getcarts"}
+              "revoked": "Withdrawn", "no_room": "No room", "newer": "Update Moybyte",
+              "touch": "Needs touch", "screen": "Needs a bigger screen", "noplay": "Won't run here",
+              "too_big": "Too big to run"}
+# The states with something wrong: a card says so in the danger ink, a badge
+# on its veiled cover.
+WRONG = ("taken", "revoked")
+# The states that only say what this console is not (pkg.cant_run's kinds, and
+# a full one): the cover veiled, the words the size line's.
+QUIET = ("no_room", "touch", "screen", "noplay", "too_big")
+BADGE = {"installed": "check", "update": "getcarts", "taken": "warn", "revoked": "warn"}
 
 # The shelf caption's words when an index lists the browser console for other
 # builds and none for this image's page: an image its release did not publish
@@ -383,8 +386,9 @@ def _fill_shelf(lay):
         sh = lay._shown(r)
         rows.append({"id": c["folder"], "name": c["name"],
                      "sub": state_word(r, sh) or _mb(r["plan"]["store_bytes"]),
-                     "icon": genre_icon(c), "pic": lay.cover_pic(c), "badge": BADGE.get(sh, "warn" if sh in BLOCKED else ""),
-                     "tone": "value" if sh == "update" else "danger" if sh in BLOCKED else ""})
+                     "icon": genre_icon(c), "pic": lay.cover_pic(c), "badge": BADGE.get(sh, ""),
+                     "tone": "value" if sh in ("update", "newer") else "danger" if sh in WRONG
+                             else "dim" if sh in QUIET else ""})
     _set(lay, "carts", rows)
     s.none = not rows
     left, right = lay._caption()
@@ -828,9 +832,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def _land(self):
         """The shelf, the keys on the card `cur` names, else on the first:
-        where an open and a check end. That card is `cur`, so the focus
-        landing on it moves nothing: on the desk the pane shows it beside
-        the shelf, and its page opens only when the player picks a card."""
+        where an open and a check end. On the desk the pane shows that card
+        and its verbs beside the shelf (`_pane_follows`); the keys stay on
+        the card, so an Enter opens it and is never a Get."""
         self._go("list")
         if self.rows:
             if self.cur is None:
@@ -1415,7 +1419,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if st == "installed":
             return rm + (("AGAIN",) if self._again(self.cur) else ()) + (self._go_verb(),)
         if st == "update":
-            return rm + (self._go_verb(), "UPDATE")
+            return rm + (self._go_verb(),) + (() if self.cur.get("cant") else ("UPDATE",))
         if st == "revoked":
             return rm
         return ()
@@ -1999,10 +2003,11 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
     def _shown(self, row):
         """Where a card stands as it says it: for a cart to get, why it is
         nothing for this console (pkg.cant_run) or that there is no room for
-        it now; one to update may wait for a newer Moybyte."""
+        it now. One here whose new version is nothing for this console is
+        On console, but where a newer Moybyte would do."""
         st, cant = row["state"], row.get("cant")
-        if cant and (st == "get" or st == "update" and cant[0] == "newer"):
-            return cant[0]
+        if cant and (st == "get" or st == "update"):
+            return cant[0] if st == "get" or cant[0] == "newer" else "installed"
         return "no_room" if st == "get" and self._no_room(row) else st
 
     def _no_room(self, row, more=0):
@@ -2029,9 +2034,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def _pane_follows(self, folder):
         """On the desk the pane shows the card focus is on, the one in
-        `folder`: whether it moved to another."""
+        `folder`, and its verbs: whether it moved."""
         for row in self.rows:
-            if row["cart"]["folder"] == folder and row is not self.cur:
+            if row["cart"]["folder"] == folder and (row is not self.cur or self.phase == "list"):
                 self.cur = row
                 if self.phase == "list" or self.phase == "done":
                     self.phase = "cart"
@@ -2052,9 +2057,9 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         st = row["state"]
         arrow = " → "
         if st in ("get", "update"):
-            newer = _ci.newer_why(c)
-            if newer is not None:
-                return (newer, "warn", "")
+            cant = row.get("cant")
+            if cant:
+                return (_ci.newer_why(c, st == "update") or cant[1], "", "")
         if st == "update":
             why = self.blocker(row)
             if why:
@@ -2078,7 +2083,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("This cart was withdrawn and won't run. You can remove it.", "warn", "")
         why = self.blocker(row) if st == "get" else None
         if why:
-            return (why + self._room_hint(row, why, "get it"), "warn", "")
+            return (why + self._room_hint(row, why, "get it"), "", "")
         return None
 
     def _info(self, row, desk):

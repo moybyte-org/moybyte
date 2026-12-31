@@ -1170,7 +1170,7 @@ class OfficialCarts:
         if cart is None:
             return self._end(missing)
         if not _ci.runs_on(cart, _ci.RUNTIMES):
-            return self._end("This console can't play this kind of cart.")
+            return self._end("This cart doesn't run on this console.")
         if _ci.newer_why(cart) is not None:
             return self._end(_ci.newer_why(cart))
         glass = self.glass()

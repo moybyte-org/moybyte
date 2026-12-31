@@ -260,4 +260,4 @@ def test_the_pages_touches_are_what_needs_is_held_to(tmp_path, web_boot, touches
     if plays:
         assert p.cart_error is None and p.notice_title is None
     else:
-        assert p.notice_title == "Needs touch with 2 fingers.", p.cart_error
+        assert p.notice_title == "Needs 2 fingers at once.", p.cart_error
