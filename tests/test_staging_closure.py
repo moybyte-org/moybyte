@@ -787,36 +787,32 @@ def test_every_module_the_zero_makes_first_is_on_its_image(board):
     assert not missing, "%s does not stage %s" % (board.name, missing)
 
 
-def _console_only():
-    """The names a native module's table has only on a console: the rows
-    between `#ifdef MOY_CONSOLE` (native/moy_kernel/moy_console.h) and its
-    `#endif`."""
-    out = set()
-    for f in sorted((ROOT / "native").glob("moy_*/mod*.c")):
-        for block in re.findall(r"^\s*#ifdef MOY_CONSOLE\n(.*?)^\s*#endif", f.read_text(), re.M | re.S):
-            out |= set(re.findall(r"^    \{ MP_ROM_QSTR\(MP_QSTR_(\w+)\)", block, re.M))
-    return out
+def _console_only(module):
+    """The names `module`'s table has only on a console: the rows between
+    `#ifdef MOY_CONSOLE` (native/moy_kernel/moy_console.h) and its `#endif`."""
+    text = (ROOT / "native" / module / ("mod%s.c" % module)).read_text()
+    rows = "".join(re.findall(r"^    #ifdef MOY_CONSOLE\n(.*?)^    #endif", text, re.M | re.S))
+    return set(re.findall(r"MP_ROM_QSTR\(MP_QSTR_(\w+)\), MP_ROM_PTR", rows))
 
 
 @pytest.mark.parametrize("board", [ZERO, C3_ZERO], ids=["xiao_zero", "c3_zero"])
 def test_no_module_of_a_zero_asks_for_what_only_a_console_has(board):
     """A name left out of a Zero's image fails where a request first asks for
-    it, on the board alone: the host's build has every name."""
-    names = _console_only()
-    assert {"BackStack", "journal_base", "save_file"} <= names, "the rows are not found"
-    asked = {}
+    it, on the board alone: the host's build has every name. (An import of
+    `moy_ufiles`, left out whole, is the closure test's.)"""
+    only = {m: _console_only(m) for m in ("moy_spine", "moy_store")}
+    assert "BackStack" in only["moy_spine"] and "journal_base" in only["moy_store"]
+    looked, asked = set(), []
     for name in sorted(board_config.staged_modules(board, ROOT)):
-        path = next((ROOT / d / name for d in ("runtime", "device") if (ROOT / d / name).exists()),
-                    None) or next(iter((ROOT / "runtime").glob("*/" + name)), None)
-        if path is None:                # generated
-            continue
-        tree = ast.parse(path.read_text())
-        native = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import)
-                  for a in n.names if a.name in ("moy_spine", "moy_store", "moy_ufiles")}
-        for n in ast.walk(tree):
-            if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
-                    and n.value.id in native | {"_native"} and n.attr in names):
-                asked.setdefault(name, set()).add(n.attr)
+        for path in [p for d in ("runtime", "device") for p in (ROOT / d).rglob(name)]:
+            tree = ast.parse(path.read_text())
+            native = {a.asname or a.name: a.name for n in ast.walk(tree)
+                      if isinstance(n, ast.Import) for a in n.names if a.name in only}
+            looked |= set(native.values())
+            asked += ["%s: %s.%s" % (name, native[n.value.id], n.attr) for n in ast.walk(tree)
+                      if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                      and n.attr in only.get(native.get(n.value.id), ())]
+    assert looked == set(only), "the Zero's modules import neither: the check looks past them"
     assert not asked, "%s asks for what its image leaves out: %s" % (board.name, asked)
 
 
