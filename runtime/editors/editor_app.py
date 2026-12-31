@@ -384,6 +384,7 @@ class EditorApp:
         self.junior_host().junior_shown(True)
         ws.wm.note_content_change()
         self.set_tab("blocks")
+        self.junior_host().junior_view().opened()
         wm = ws.wm
         win = getattr(wm, "windows", {}).get("menu")
         if win is not None and win.saved is None and hasattr(wm, "toggle_max"):
@@ -416,6 +417,12 @@ class EditorApp:
         ws.wm.note_content_change()
         self.zone_gen += 1
         ws.bar_layer.invalidate()
+
+    def leave_project(self):
+        """Another workspace takes the place of the Editor's: Junior was the
+        cart's that was open, and only an opening (`open`) shows it on one."""
+        if self.junior:
+            self._junior_off()
 
     def leave_junior(self, tab="blocks", block=None):
         """The full Editor on the open cart, from Junior: on tab `tab`, or
@@ -1433,8 +1440,9 @@ class EditorApp:
 
     def release(self):
         """The Editor was left with its workspace (`Workstation.release_editor`):
-        it lets go of the project and of its head row's page, which the next
-        visit makes again (`bar_zone`)."""
+        it lets go of the project, of Junior with it, and of its head row's
+        page, which the next visit makes again (`bar_zone`)."""
+        self.leave_project()
         self.project = None
         self._head_zone = None
 

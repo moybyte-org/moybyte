@@ -3041,6 +3041,7 @@ class Workstation:
         _editor_app = self._editor_app
         if _editor_app is not None and _old is not None and _editor_app.project is _old:
             _editor_app.save_current()
+            _editor_app.leave_project()
             _editor_app.tab = None
         # A fresh workspace for the cart being opened: the one going home left
         # (`go_home`'s), where no cart has been opened in it since and the
