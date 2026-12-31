@@ -20,7 +20,7 @@ import warnings
 import pytest
 
 import glass
-from glass import perf
+from glass import heap_pages, perf
 import perf_drift
 import perf_pass
 from glass import needs
@@ -357,6 +357,7 @@ def end_probe(board):
         perf.RUN.conditions["end"] = {k: st.conditions.get(k)
                                       for k in ("wifi_held", "sram_tasks")}
         keep_sites("end", st)
+        name_pages(board, st)
         # the last thing read: it drops the caches everything above drew with
         if glass.has("caches"):
             taken.phase("room dropped", st.room_dropped)
@@ -374,6 +375,20 @@ def end_probe(board):
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     perf.subtract_forced(perf.RUN.metrics, board, SESSION)
     return st.metrics
+
+
+def name_pages(board, st):
+    """What lives in the areas the gc heap grew by, where it holds more than
+    the board's allowance."""
+    v = perf_drift.moves(perf.RUN.start, st.metrics).get("heap gc held")
+    if v is None or not perf_drift.judge(glass.BOARD, {"heap gc held": v})[0]:
+        return
+    try:
+        perf.RUN.pages = heap_pages.read(board, perf.RUN.tests) or ()
+    except Exception as exc:  # noqa: BLE001 -- the drift is the finding, not its reader
+        perf.RUN.pages = ("the heap's pages were not read: %r" % exc,)
+    perf.RUN.conditions["heap pages"] = list(perf.RUN.pages)
+    print("\n".join(perf.RUN.pages))
 
 
 def keep_sites(when, st):
@@ -450,7 +465,9 @@ def drift_holds(end_probe, names):
     worse = perf.gate_drift(names)
     if over or worse:
         pytest.fail("; ".join(t for t in (perf_drift.over_text(glass.BOARD, over),
-                                          perf.worse_text(worse), perf.radio_text()) if t))
+                                          perf.worse_text(worse), perf.radio_text(),
+                                          "\n" + "\n".join(perf.RUN.pages) if "heap gc held" in names else "")
+                              if t))
 
 
 @needs("console")

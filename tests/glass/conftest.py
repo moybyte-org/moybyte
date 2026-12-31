@@ -18,7 +18,7 @@ everything, holding the end to it (tests/glass/perf.py).
 """
 
 import contextlib
-
+import time
 import warnings
 
 import pytest
@@ -89,6 +89,10 @@ def pytest_sessionstart(session):
         held.close()
         pytest.exit(str(exc), returncode=3)
     session.config._glass_sessions = held
+
+
+def pytest_runtest_logstart(nodeid):
+    perf.RUN.tests.append((time.time(), nodeid.rsplit("::", 1)[-1]))
 
 
 def pytest_sessionfinish(session):

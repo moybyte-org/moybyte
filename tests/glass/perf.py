@@ -63,6 +63,8 @@ class Run:
         self.metrics = {}
         self.errors = {}
         self.phases = {}
+        self.tests = []           # [(time.time(), name)]: each test as it began
+        self.pages = ()           # what holds a heap past its allowance (heap_pages.read)
         self.conditions = {}
         self.start = None
         self.turned = None        # the screen the other way up than the board's own (`stage`)
