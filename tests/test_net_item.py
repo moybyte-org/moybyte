@@ -1,7 +1,7 @@
 """SSH's and the browser console's status item (runtime/system/net_item.py):
 in the bar only while one serves, lit while someone is with the console,
 its rows each serving service's address and state with a Turn off, and a
-row to Settings' Services."""
+row to Settings, Running in the background."""
 
 import pytest
 

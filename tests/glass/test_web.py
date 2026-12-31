@@ -3277,8 +3277,8 @@ def _setting(ssh, key):
 
 
 def _switch_on(app_id):
-    """The steps that turn app `app_id`'s service on in the page's Settings >
-    Services, as a hand does (the system menu, the Services row, the arrow
+    """The steps that turn app `app_id`'s service on in the page's Settings,
+    Running in the background, as a hand does (the system menu, its row, the arrow
     keys to its switch, Enter), and wait for the board to take the change.
     The walk turns at either end of the rows, for up to 20 s (a row the
     board's report adds is read in as it lands), and presses Enter only on
@@ -3310,8 +3310,8 @@ RUN_NOW = {"js": "window.__moyState().then(s => 'RUN ' + JSON.stringify((s.syste
 def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_path):
     """A cart imported on the page, a setting changed (over SSH, the store's
     own `settings`) and the imported app's service switched on in the page's
-    Settings > Services (owner, 2026-12-04: the page is the Zero's only
-    screen) are all there after a reset: on the board, and the cart and the
+    Settings, Running in the background (owner, 2026-12-04: the page is the Zero's
+    only screen) are all there after a reset: on the board, and the cart and the
     switch in a page opened after it (/console.json, moy_webhost.StoreSystem)."""
     key, value = SETTING
     archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep", main=KEEP_MAIN,

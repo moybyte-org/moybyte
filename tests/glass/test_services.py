@@ -588,8 +588,8 @@ def _booted_again(board, last=None, timeout=90.0):
 
 def a_service_that_faults_the_board_is_turned_off(board, tmp_path, late=False):
     """What the boot starts by itself, on glass (runtime/shell/crash_guard.py,
-    Autorun): a service turned on in Settings' Services stores to address 0
-    from its callback 25 s after every start. Its first crash is a strike
+    Autorun): a service turned on in Settings, Running in the background, stores to
+    address 0 from its callback 25 s after every start. Its first crash is a strike
     that names it, the second turns its switch off, and the board, which
     nobody touched, stands again with a notice that says where the switch
     is. `late`: it faults in its third start of a boot instead (LATE_SRC),
@@ -631,7 +631,7 @@ def a_service_that_faults_the_board_is_turned_off(board, tmp_path, late=False):
         assert board.pyval(choice, strict=True) is False
         assert board.pyval(row, strict=True) is None
         up = board.pyval("ws.notice_up", strict=True)
-        assert up and up[0] == "Faulty is off after 2 crashes" and "Services" in up[1], up
+        assert up and up[0] == "Faulty is off after 2 crashes" and "Running in the background" in up[1], up
         assert board.pyval("__import__('scheduler').SCHED.find(%r)" % FAULTY, strict=True) is None
         time.sleep(FAULTY_MS / 1000 + 10)       # past where it would fault again
         now = board.pyval("__import__('moy_crash').last()", strict=True)
@@ -717,7 +717,7 @@ def the_console_starts_in_the_app_picked(board, tmp_path):
     d.mkdir()
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": "Glass Page", "id": PAGE, "runtime": "python",
-        "main": "main.py", "moybyte": {"type": "app", "front": True, "permissions": []}}))
+        "main": "main.py", "moybyte": {"type": "app", "start_page": True, "permissions": []}}))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     row = "ws.system.get('autorun_guard')"
     strikes = "(%s or {}).get('front:%s')" % (row, PAGE[:23])
