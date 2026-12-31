@@ -899,7 +899,10 @@ class WindowPaint:
         below[0] = below[1] = below[2] = below[3] = 0
         top = self.windows[self.z_order[-1]] if n else None
         over = self._top_win()            # None from it up: a docked window over it
-        for i in range(n):
+        at = 0
+        while at < len(self.z_order):     # a run that ends in its tick takes its window with it
+            i = at
+            at += 1
             key = self.z_order[i]
             win = self.windows[key]
             focused = (key == self.focus_key)
@@ -959,6 +962,9 @@ class WindowPaint:
                 self._draw_player_window(win, True, focused, dt)
             else:
                 self._draw_app_window(win, focused, dt)
+            if self.windows.get(key) is not win:
+                at = i                    # it ended as it drew: the next one stands in its slot
+                continue
             self._cast_onto(i)
             if self._win_touched and not focused:
                 self._outside_f = self.ws.frame_state.frames_drawn
@@ -1864,6 +1870,8 @@ class WindowPaint:
                 ws.perf_layer.draw(dt)   # game domain: inside the bracket (above)
             if use_view:
                 _view()
+            if self.windows.get("desktop") is not win:
+                return      # its tick ended the run: the window and its canvas are gone
         if gc is not self._fb_for:     # the parent's cached flush_batch probe
             self._fb_for = gc
             self._fb_fn = getattr(gc, "flush_batch", None)

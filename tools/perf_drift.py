@@ -28,7 +28,8 @@ alone reads two sessions of one image half a megabyte apart. The PSRAM
 ledger's caches nobody holds count as free (perf_pass.spared): each is made
 from headroom and given back to the take that needs it
 (native/moy_kernel/memory_budget.md section 2), so the glass's pool and the
-desk's caches a session ends with are no drift. A held cache is memory in use.
+desk's caches a session ends with are no drift. A held cache is memory in use. The
+free and the spare are one LEDGER line's (perf_pass.LEDGER_FREE).
 
 THE CYCLE (`CYCLE`, `cycle_metrics`, `cycle_over`): what one cart's open and
 close leaves behind, per runtime -- every memory read at the idle desk after
@@ -136,7 +137,7 @@ def of_block(block):
     out = {}
     for name in NAMES:
         if name == PSRAM:
-            p, g = block.get("heap psram free"), block.get("heap gc held")
+            p, g = block.get(perf_pass.LEDGER_FREE), block.get("heap gc held")
             out[name] = None if p is None or g is None else perf_pass.spared(
                 p + g, perf_pass.spare_of(block.get))
         else:
@@ -171,7 +172,7 @@ def metrics(start, end, prefix=DRIFT):
     out = {}
     for name, v in moves(start, end).items():
         took = [_value(start, n) for n in
-                (("heap psram free", "heap gc held") if name == PSRAM else (name,))]
+                ((perf_pass.LEDGER_FREE, "heap gc held") if name == PSRAM else (name,))]
         if v is None and None in took:
             continue
         out[prefix + name] = metric(name, v)

@@ -22,6 +22,7 @@ import board                                                    # noqa: E402
 import board_pass                                               # noqa: E402
 import board_session                                            # noqa: E402
 import perf_pass                                                # noqa: E402
+import suite_counts                                             # noqa: E402
 
 DIRS = board.boards()
 CONSOLES = sorted(n for n in DIRS if board.is_console(DIRS[n]))
@@ -147,6 +148,7 @@ class FakeSteps:
         self.perf = {}                  # board -> the record its suite writes
         self.suite_at = {}              # board -> (start, end) of its suite
         self.suite_s = 0.0
+        self.over = {}                  # board -> why its suite ended before its last check
         self.ran = {}                   # board -> the seconds its junit says its suite took
         self.live = {}
         self.peak = {}
@@ -216,9 +218,12 @@ class FakeSteps:
                          '<skipped message="no"/></testcase>')
             cases += ['<testcase classname="t" name="%s"><failure message="x"/>'
                       '</testcase>' % n for n in failing]
+            cases += ['<testcase classname="t" name="test_after"><skipped message="%s"/></testcase>'
+                      % (suite_counts.NOT_RUN + self.over[name])] if name in self.over else []
             with open(xml, "w") as f:
                 f.write('<testsuites><testsuite time="%s">%s</testsuite></testsuites>'
                         % (self.ran.get(name, 1.0), "".join(cases)))
+            return suite_counts.ENDED if name in self.over else 1 if failing else 0
         return 0
 
 
@@ -711,10 +716,10 @@ def test_the_table_says_where_each_boards_time_went_and_the_log_keeps_it(
     run_pass(bench, steps, "tdeck", "p4")
     out = capsys.readouterr().out.splitlines()
     head = next(ln for ln in out if ln.startswith("board  ")).split()
-    assert head[6:12] == ["wait", "build", "flash", "boot", "suite", "total"]
+    assert head[6:13] == ["not-run", "wait", "build", "flash", "boot", "suite", "total"]
     rows = {ln.split()[0]: ln.split() for ln in out
             if ln.split()[:1] in (["tdeck"], ["p4"])}
-    assert rows["tdeck"][8:13] != ["-"] * 5      # build..total all timed
+    assert rows["tdeck"][9:14] != ["-"] * 5      # build..total all timed
     assert out[-1].startswith("board pass: wall ")
     assert "browser console build" in out[-1]
     import timings
@@ -726,6 +731,28 @@ def test_the_table_says_where_each_boards_time_went_and_the_log_keeps_it(
             ("pass", "tdeck/suite", "ok"),
             ("pass", "p4", "fail"),
             ("pass", "p4/wait", "fail")} <= got
+
+
+def test_a_suite_that_ended_is_said_with_its_reason_and_its_board_s_later_stages_are_left_out(
+        bench, capsys):
+    """One failure, the rest not run: never green, and no chaos rows that say it again."""
+    steps = FakeSteps(fail={"p4": ["test_b"]})
+    steps.over = {"p4": "the console did not come back"}
+    assert run_pass(bench, steps, "tdeck", "p4") == 1
+    out = capsys.readouterr().out
+    row = next(ln for ln in out.splitlines() if ln.startswith("p4 "))
+    assert row.split()[4:8] == ["3", "1", "1", "1"] and row.endswith("the console did not come back")
+    assert "tdeck:chaos-drop" in out and "p4:chaos" not in out
+
+
+@pytest.mark.parametrize("rc", [2, 3, 4, -9])
+def test_a_suite_pytest_did_not_finish_is_never_green(tmp_path, rc):
+    """An interrupted run's XML holds only the checks that passed before."""
+    xml = tmp_path / "j.xml"
+    xml.write_text('<testsuites><testsuite><testcase name="a"/></testsuite></testsuites>')
+    row = board_pass.Row("p4")
+    board_pass.count_suite(row, str(xml), rc, "p4.suite.log", False)
+    assert row.passed == 1 and not row.ok and "ended early" in row.note
 
 
 def test_the_flash_column_is_the_write_and_the_boot_column_the_rest(tmp_path):
@@ -840,7 +867,7 @@ def test_each_suite_s_junit_is_kept_by_board_and_a_k_run_is_marked(bench):
     assert len(kept["tdeck"]) == 2 and len(kept["p4"]) == 1, kept
     assert [n.endswith("_k.xml") for n in kept["tdeck"]].count(True) == 1
     xml = bench / "junit" / "p4" / kept["p4"][0]
-    assert board_pass.junit_counts(str(xml))[0] == 3
+    assert suite_counts.junit_counts(str(xml)).passed == 3
 
 
 def test_junit_counts_errors_as_failures(tmp_path):
@@ -849,8 +876,8 @@ def test_junit_counts_errors_as_failures(tmp_path):
                    '<testcase name="b"><error message="setup"/></testcase>'
                    '<testcase name="c"><skipped/></testcase>'
                    '</testsuite></testsuites>')
-    assert board_pass.junit_counts(str(xml)) == (1, 1, 1, ["b"])
-    assert board_pass.junit_counts(str(tmp_path / "missing.xml")) is None
+    assert suite_counts.junit_counts(str(xml))[:4] == (1, 1, 1, ["b"])
+    assert suite_counts.junit_counts(str(tmp_path / "missing.xml")) is None
 
 
 class RaceOnce(FakeSteps):

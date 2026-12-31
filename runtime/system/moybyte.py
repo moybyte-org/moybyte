@@ -560,6 +560,15 @@ class Wakes:
                 n += 1
         return n
 
+    def reading(self):
+        """Whether a wake reads a ring: only the scheduler's own frame looks
+        at one, where a timer's and a message's are the kernel's to call for
+        (moy_evq_rung, the VM's wake). Allocates nothing."""
+        for w in self.list:
+            if w[_HOW] != _TIMER:
+                return True
+        return False
+
     def pending(self, out):
         """The reader wakes whose readers hold records into `out`, a list of
         at least one slot a wake; answers how many. The timers are the

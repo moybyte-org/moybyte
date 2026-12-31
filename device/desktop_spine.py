@@ -336,11 +336,10 @@ def make_service(ws, loop):
     says goodbye, the OTA confirm's pending marker, once, the browser
     console add-on's tidy (web_addon.AddonStep.tidy) from the confirm until
     the add-ons that do not fit this image are off the shelf, the
-    scheduler's
-    `woken` while a service's task wants the VM (MOY_SVC_TASKS, the loop's
-    own bit), and the background scheduler while any wake is registered or a
-    message queued, with the frame's slack. Answers the bits it still
-    wants."""
+    scheduler's `woken` while a service's task wants the VM (MOY_SVC_TASKS,
+    the loop's own bit), and the background scheduler while a wake reads a
+    ring or a message is queued (the loop's own bit where a timer went off),
+    with the frame's slack. Answers the bits it still wants."""
     slack = loop.slack
     wakes = moybyte.WAKES
     sched = scheduler.SCHED
@@ -377,7 +376,7 @@ def make_service(ws, loop):
         if bits & SVC_SCHED or wakes.queued:
             tick(slack())
         # `woken` may have made the first wake: a restart's. And a pause ends by itself.
-        if sched.pausing() or wakes.list or wakes.queued:
+        if sched.pausing() or wakes.queued or wakes.reading():
             keep |= SVC_SCHED
         return keep
     return service

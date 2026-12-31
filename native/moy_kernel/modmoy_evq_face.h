@@ -146,6 +146,11 @@ static mp_obj_t face_moy_evq_woke(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_evq_woke_obj, face_moy_evq_woke);
 
+static mp_obj_t face_moy_evq_rung(void) {
+    return mp_obj_new_bool(moy_evq_rung());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_evq_rung_obj, face_moy_evq_rung);
+
 static mp_obj_t face_moy_evq_termed(void) {
     return mp_obj_new_int_from_uint(moy_evq_termed());
 }
@@ -368,6 +373,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_listening_obj, face_moy_evq_listen
     { MP_ROM_QSTR(MP_QSTR_timer_cancel), MP_ROM_PTR(&face_moy_evq_timer_cancel_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_timer_set), MP_ROM_PTR(&face_moy_evq_timer_set_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_woke), MP_ROM_PTR(&face_moy_evq_woke_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_rung), MP_ROM_PTR(&face_moy_evq_rung_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_termed), MP_ROM_PTR(&face_moy_evq_termed_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_items_hand), MP_ROM_PTR(&face_moy_evq_items_hand_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_items_end), MP_ROM_PTR(&face_moy_evq_items_end_obj) }, \

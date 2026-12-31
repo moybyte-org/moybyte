@@ -347,7 +347,8 @@ def test_a_board_s_loop_brings_what_waited_on_a_paused_service(clock, monkeypatc
         def frames(n):
             called = 0
             for _ in range(n):
-                bits = loop.bits | (d.SVC_TASKS if moy_evq.wants() else 0)
+                bits = loop.bits | (d.SVC_TASKS if moy_evq.wants() else 0) | \
+                    (d.SVC_SCHED if moy_evq.rung() else 0)
                 if bits:
                     called += 1
                     loop.bits = serve(bits)
@@ -362,6 +363,22 @@ def test_a_board_s_loop_brings_what_waited_on_a_paused_service(clock, monkeypatc
         clock.ahead(61)
         frames(5)
         assert got == [1, 2] and frames(5) == 0
+        s.plain_after(60000, lambda: got.append("far"))
+        assert frames(20) <= 1, "a timer that is far off calls the scheduler in no frame but its first"
+        clock.ahead(61)
+        assert frames(20) == 1 and got[-1] == "far", "one call for one timer"
+        s.plain_every(1000, lambda: got.append("tick"))
+        frames(1)
+        n = len(got)
+        for _ in range(3):
+            assert frames(9) == 0
+            clock.ahead(2)
+            assert frames(1) == 1
+        assert got[n:] == ["tick"] * 3
+        _strike_out(pid)
+        clock.ahead(2)
+        frames(5)
+        assert got[n:] == ["tick"] * 4, "a suspended process holds no other one's timer"
     finally:
         s.reset()
         _clear(wakes)

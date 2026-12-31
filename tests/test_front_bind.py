@@ -677,7 +677,7 @@ def test_a_wake_made_as_a_service_s_end_is_taken_keeps_the_scheduler_called(monk
     of this upcall were read."""
     import types
     import desktop_spine as d
-    made = types.SimpleNamespace(list=[], queued=0, added=None)
+    made = types.SimpleNamespace(list=[], queued=0, added=None, reading=lambda: bool(made.list))
     ran = []
     monkeypatch.setattr(d, "moybyte", types.SimpleNamespace(WAKES=made))
     monkeypatch.setattr(d, "scheduler", types.SimpleNamespace(SCHED=types.SimpleNamespace(

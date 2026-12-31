@@ -23,8 +23,8 @@ def at_entry(board):
 
 
 def test_moves_are_end_less_start_and_psram_is_net_of_the_gc_heap():
-    start = probe(heap_sram_free=100.0, heap_psram_free=4000.0, heap_gc_held=1000.0)
-    end = probe(heap_sram_free=90.0, heap_psram_free=3000.0, heap_gc_held=1512.0)
+    start = probe(heap_sram_free=100.0, ledger_psram_free=4000.0, heap_gc_held=1000.0)
+    end = probe(heap_sram_free=90.0, ledger_psram_free=3000.0, heap_gc_held=1512.0)
     d = pd.moves(start, end)
     assert d["heap sram free"] == -10.0
     # 1000 KiB less PSRAM, 512 of it a gc area grown: 488 lost outside the gc heap
@@ -36,28 +36,28 @@ def test_moves_are_end_less_start_and_psram_is_net_of_the_gc_heap():
 def test_the_ledgers_caches_count_as_free_room():
     """A cache is made from headroom and given back to the take that needs
     it: the pool and the desk's caches a session ends with are no drift."""
-    start = probe(heap_psram_free=4000.0, heap_gc_held=1000.0, ledger_caches=5000.0)
-    end = probe(heap_psram_free=2500.0, heap_gc_held=1000.0, ledger_caches=6400.0)
+    start = probe(ledger_psram_free=4000.0, heap_gc_held=1000.0, ledger_caches=5000.0)
+    end = probe(ledger_psram_free=2500.0, heap_gc_held=1000.0, ledger_caches=6400.0)
     assert pd.moves(start, end)[pd.PSRAM] == -100.0
     # an image with no meter for them reads PSRAM as before
-    assert pd.moves(probe(heap_psram_free=4000.0, heap_gc_held=1000.0),
-                    probe(heap_psram_free=3900.0, heap_gc_held=1000.0))[pd.PSRAM] == -100.0
+    assert pd.moves(probe(ledger_psram_free=4000.0, heap_gc_held=1000.0),
+                    probe(ledger_psram_free=3900.0, heap_gc_held=1000.0))[pd.PSRAM] == -100.0
 
 
 def test_a_held_cache_is_no_free_room():
     """The ledger drops a cache nobody holds: one more held is drift."""
-    start = probe(heap_psram_free=4000.0, heap_gc_held=1000.0, ledger_caches=700.0,
+    start = probe(ledger_psram_free=4000.0, heap_gc_held=1000.0, ledger_caches=700.0,
                   ledger_spare=700.0)
-    end = probe(heap_psram_free=3700.0, heap_gc_held=1000.0, ledger_caches=1000.0,
+    end = probe(ledger_psram_free=3700.0, heap_gc_held=1000.0, ledger_caches=1000.0,
                 ledger_spare=700.0)
     assert pd.moves(start, end)[pd.PSRAM] == -300.0
-    end = probe(heap_psram_free=3700.0, heap_gc_held=1000.0, ledger_caches=1000.0,
+    end = probe(ledger_psram_free=3700.0, heap_gc_held=1000.0, ledger_caches=1000.0,
                 ledger_spare=1000.0)
     assert pd.moves(start, end)[pd.PSRAM] == 0.0
 
 
 def test_a_record_s_drift_block_reads_as_the_metrics():
-    d = pd.of_block({"heap psram free": -1148.5, "heap gc held": 512.0,
+    d = pd.of_block({"ledger psram free": -1148.5, "heap gc held": 512.0,
                      "heap sram free": -63.0})
     assert d[pd.PSRAM] == -636.5 and d["heap sram free"] == -63.0
     assert d["heap sram largest"] is None
@@ -152,7 +152,7 @@ def rec(commit, date, drift=None, metrics=None, worse=()):
 
 def history(free):
     return [rec("c%02d" % i, "2026-12-0%dT%02d:00:00" % (1 + i // 24, i % 24),
-                drift={"heap sram free": v, "heap psram free": -651.0,
+                drift={"heap sram free": v, "ledger psram free": -651.0,
                        "heap gc held": 0.0})
             for i, v in enumerate(free)]
 
@@ -291,3 +291,30 @@ def test_the_soak_fails_a_figure_past_its_allowance_of_the_boot():
     read = set(pp.room_metrics(None)) | set(pp.heap_metrics("HEAPCAPS")) \
         | set(pp.code_metrics(None)) | set(pp.owners_metrics(None))
     assert set(pd.SOAK) <= read
+
+
+def test_a_cache_dropped_between_two_lines_is_no_drift():
+    """The home's 150 KiB frame made after the heaps were read and before the
+    ledger was: the free and the spare are the ledger's one line's, so what the
+    other lines saw moves nothing."""
+    kib = 1024
+    lines = {"heapcaps": "HEAPCAPS sram=0/90000/60000/50000 psram=0/%d/9000/9000 gc=1048576/600000/1"
+                         % (5223 * kib),
+             "owners": "OWNERS lua_sram=0 lua_psram=0 lua_svc=0 buffers=0 covers=0 psram_cache=%d" % (541 * kib),
+             "ledger": "LEDGER psram_free=%d caches=9 cache_bytes=%d spare_bytes=%d spare_pages=0"
+                       % (5073 * kib, 691 * kib, 691 * kib)}
+
+    class Board:
+        def pyexec(self, src, **kw):
+            return ""
+
+        def cmd(self, word, **kw):
+            return lines[word]
+
+    st = pp.Stage(Board(), "cores3", "", log=lambda s: None)
+    st.kmem = lambda: None
+    start = st.session_pages()
+    assert start["heap psram free"]["value"] == 5223.0
+    assert pd.moves(start, dict(start))[pd.PSRAM] == 0.0
+    end = dict(start, **probe(ledger_psram_free=4841.0, ledger_spare=923.0))
+    assert pd.moves(start, end)[pd.PSRAM] == 0.0

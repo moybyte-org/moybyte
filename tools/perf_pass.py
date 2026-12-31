@@ -1471,6 +1471,9 @@ def residue_verdict(found, pinned):
 # and the gc's growth stall (tools/patch_gc_meters.py), whose total counts
 # how often the session made the heap grow, half a millisecond at a time.
 # The longest is what a frame can wait for: gate it once ten passes have it.
+# PSRAM's free is there too, for the drift adds the spare to it: a cache made or
+# dropped between two lines would stand in both or in neither.
+LEDGER_FREE = "ledger psram free"
 LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger cache refusals", "cache_refused", "count", True),
                ("ledger drops", "drops", "count", True),
@@ -1480,6 +1483,7 @@ LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger caches", "cache_bytes", "KiB", False),
                ("ledger spare", "spare_bytes", "KiB", False),
                ("ledger spare pages", "spare_pages", "KiB", False),
+               (LEDGER_FREE, "psram_free", "KiB", False),
                ("gc grow stall", "grow_us", "us", False),
                ("gc grow stall longest", "grow_max_us", "us", False))
 
@@ -1789,6 +1793,7 @@ class Stage:
         got = heap_metrics(b.cmd("heapcaps", wait_for="HEAPCAPS", timeout=20.0))
         out = {k: m for k, m in got.items() if not k.startswith("heap sram")}
         out.update(owners_metrics(b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
+        out.update(ledger_metrics(b.cmd("ledger", wait_for="LEDGER", timeout=20.0)))
         read = dict(self.metrics)
         self.kmem()                     # its census; its figures stay the probe's
         self.metrics = read
