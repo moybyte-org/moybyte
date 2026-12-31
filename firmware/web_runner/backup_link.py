@@ -42,7 +42,7 @@ WHY = {
     "changed": "Something was saved on the console meanwhile. Try again.",
     "memory": "There are too many files on this console to back it up from here.",
     "later": ("Something was opened on the console meanwhile. The backup waits there, in Settings, "
-              "About, Backups."),
+              "Storage and backups, Backups."),
     "read": "The console could not read everything it has. Try again.",
     "file": "This file could not be read. Nothing was changed.",
     "gone": "The console did not answer. Try again.",

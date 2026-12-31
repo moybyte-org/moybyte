@@ -24,7 +24,7 @@ import pytest
 from runtime import iconsets
 from ws_helpers import build_desktop_ws, make_drv, quiesce, use_theme
 
-_APPS = ("handbook", "files", "storybook", "artwork", "appearance", "getcarts")
+_APPS = ("handbook", "files", "storybook", "artwork", "getcarts")
 _DRAGGED = "settings"
 SETTLE = 4              # frames each window is focused before the next opens
 

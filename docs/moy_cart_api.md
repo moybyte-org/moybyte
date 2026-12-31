@@ -707,7 +707,7 @@ says the cart is for a screen of at least that many pixels, either way up. The
 release's index carries it, so a console with a smaller screen leaves the cart
 out of Get Carts without fetching it. Come there another way, the install or
 the launch is refused with "Needs a screen of 1024 x 600 or larger", and a
-wallpaper is not in Appearance. A restored backup brings it back and says so.
+wallpaper is not in Theme and wallpaper. A restored backup brings it back and says so.
 The browser console and the simulator go by the size of their own screen; on a
 page a console serves, that console's screen decides too, where it has one. The moving wallpapers are the example
 (`system_carts/moybyte.harbour_town.moy`).
@@ -718,7 +718,7 @@ with that screen lists the cart though it is too small for its desk picture; Use
 screensaver, and Settings' Screen names it. It is a moving picture as the desk's
 (`runtime/system/living.py`): it takes the cart's `living.json` and settings, and none of the cart's
 code runs. The console turns its colours some fifteen times a second and writes the hour, white, in the top
-left quarter, so the picture leaves that calm. Choosing it sets "Saver after" where that was off, and
+left quarter, so the picture leaves that calm. Choosing it sets "Screensaver after" where that was off, and
 "Screen off after" ends it. Where the picture does not read, the covers of the games show
 (`runtime/shell/idle_ladder.py`, `savers`, `Moving`). `system_carts/moybyte.emerald_gorge.moy` is the
 example.

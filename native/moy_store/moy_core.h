@@ -7,10 +7,9 @@
 #define MOY_BUILTIN_NS "moybyte"
 
 // The core carts' ids, the initializer of a const char *const array.
-#define MOY_CORE_COUNT 5
+#define MOY_CORE_COUNT 4
 #define MOY_CORE_IDS \
     "moybyte.achievements", \
-    "moybyte.appearance", \
     "moybyte.files", \
     "moybyte.get_carts", \
     "moybyte.wallpaper",

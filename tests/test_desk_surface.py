@@ -233,6 +233,7 @@ def test_no_frame_shows_an_older_picture(desk):
     frame = ring.frame
     frame(70, 9)
     ws.open_settings()
+    ws.settings_layer.open_page("tz")       # a page that scrolls
     quiesce(ws)
     frame(20, 8)
     if wm._focus_win().full():

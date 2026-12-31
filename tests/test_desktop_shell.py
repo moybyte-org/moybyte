@@ -188,9 +188,8 @@ def test_status_strip_menu_opens_settings_from_home(tmp_path):
 
 
 def test_settings_appearance_row_opens_the_one_picker(tmp_path):
-    """Wallpaper + theme picking is consolidated into the Appearance app; the
-    Settings APPEARANCE action row deep-links there (the Files -> Paint open_app
-    precedent), and a pick made in the app applies + persists."""
+    """Wallpaper and theme are picked on one page, which Settings' Theme and
+    wallpaper row opens; a pick made there applies and persists."""
     from runtime import host_app, moy_carts
     carts_dir = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts_dir)
@@ -204,10 +203,10 @@ def test_settings_appearance_row_opens_the_one_picker(tmp_path):
     drv.frame(1 / 30)
     drv.press("a")                                        # A opens the link
     drv.frame(1 / 30)
-    assert ws.wm.top_kind() == "appearance"
+    assert ws.settings_layer.page == "appearance"
     before = ws.look.wallpaper_id
     drv.frame(1 / 30)          # its first frame: focus opens on the theme in use
-    ws.app("appearance").show_row("Wallpaper")
+    ws.settings_layer.appearance.show_row("Wallpaper")
     drv.frame(1 / 30)
     for key in ("a", "right", "a"):   # WALLPAPER's page, the next card, use it
         drv.press(key)
@@ -274,24 +273,19 @@ def _focus_row(ws, drv, key):
 
 
 def test_settings_shows_volume_brightness_and_name(tmp_path):
-    """Volume and Brightness are sliders and Name a text field, in General
-    after Text size (owner call 2026-10-17: the rows stay on the page), on a
-    glass that offers more than one size (on the T-Deck the row is hidden)."""
+    """Volume and Brightness are sliders on Settings' first page, over the
+    sections; Name is a text field in This console, Text size a row of Home
+    and look on a glass that offers more than one."""
     ws, drv = _settings_page(tmp_path, sys_size=(640, 480))
     sl = ws.settings_layer
-    from ui_said import said
-    with said() as got:
-        ws.mark_dirty()
-        drv.frame(1 / 30)
-    groups = [e[1] for e in got if e[0] == "group"]
-    assert groups.index("General") + 1 == groups.index("Play")
     stops = sl.rows.engine.stop_kinds()             # the page's stops, top to bottom
     keys = list(stops)
-    # General's rows, Play's first after them
-    assert keys.index("font_scale") < keys.index("volume") < keys.index("brightness") \
-        < keys.index("name") < keys.index("steady")
+    assert keys.index("volume") < keys.index("brightness") < keys.index("look/section")
     assert stops["volume"] == stops["brightness"] == "slider"
-    assert stops["name"] == "field"
+    _focus_row(ws, drv, "font_scale")
+    assert sl.page_title() == "Home and look" and sl._focused == "font_scale"
+    _focus_row(ws, drv, "name")
+    assert sl.page_title() == "This console" and sl.rows.engine.stop_kinds()["name"] == "field"
 
 
 def test_the_volume_row_sets_the_console_level(tmp_path):
@@ -444,7 +438,7 @@ def test_back_into_a_cart_stores_the_name_and_hands_back_button_mode(tmp_path):
 def test_an_app_switch_stores_a_name_being_typed(tmp_path):
     ws, drv = _settings_page(tmp_path)
     _type_name(ws, drv, "Kit")
-    assert ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     assert _stored_name(tmp_path, ws) == "Kit"
     drv.frame(1 / 30)
     assert not ws.input.text_mode

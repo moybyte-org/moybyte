@@ -213,7 +213,7 @@ def test_a_zeros_page_shows_the_ram_each_takes_and_what_it_refused(ws, mesh, zer
     REPORT): each row the RAM it holds there and the page what is free; a
     service the Zero refused for memory is listed though the page lacks its
     radio, says "Can't start Moy Mesh: not enough memory", and the person
-    is told once, the notice opening Settings, Services, where they choose
+    is told once, the notice opening Settings, Running in the background, where they choose
     what to turn off (owner, 2026-12-09). The Zero's SSH server has its
     row, its switch crossing to the Zero."""
     import services_ui as V

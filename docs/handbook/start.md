@@ -109,7 +109,7 @@ Try: Play *Star Catcher*. How many stars can you catch before you drop three?
 <!-- id=apps -->
 
 ### What each app does
-[*Paint*](#paint): draw pictures. *My Art*: every picture you've drawn. [*Music*](#jukebox): radio and your own songs. *Storybook*: make stories from pictures. *Files*: your projects, pictures, notes and music. [*Get Carts*](#getcarts): find new carts. *Notes*: write notes and lists. *Calc*: a calculator. *Terminal*: type commands. *Appearance*: change how the whole console looks. *Handbook*: you're reading it.
+[*Paint*](#paint): draw pictures. *My Art*: every picture you've drawn. [*Music*](#jukebox): radio and your own songs. *Storybook*: make stories from pictures. *Files*: your projects, pictures, notes and music. [*Get Carts*](#getcarts): find new carts. *Notes*: write notes and lists. *Calc*: a calculator. *Terminal*: type commands. *Handbook*: you're reading it.
 
 ### Where they are
 <!-- on=handheld -->
@@ -118,7 +118,7 @@ They're on the home's *Apps* tab.
 <!-- on=desk -->
 The icons down the side of the desk open them.
 <!-- /on -->
-*Appearance* also opens from [*Settings*](#settings), and *My Art* from *Paint*'s *Open...*.
+*My Art* also opens from *Paint*'s *Open...*, and [*Settings*](#settings) has *Theme and wallpaper*, which changes how the whole console looks.
 
 ## Paint and My Art
 <!-- id=paint -->
@@ -218,7 +218,7 @@ The kids desk doesn't show *Get Carts*. Ask a grown-up to switch to the *Grown-u
 <!-- id=settings -->
 
 ### Open Settings
-*Settings* is in the menu the *Moy* button opens ([Find your way](#around)). Pick a row to change it.
+*Settings* is in the menu the *Moy* button opens ([Find your way](#around)). Pick a section, then a row to change it.
 
 ### What's there
 [*Wi-Fi*](#wifi) and *Bluetooth* connect the console. *Theme and wallpaper* changes its colours and wallpaper. *Text size*, *Volume* and *Brightness* do just what they say. *Name* is your console's name.

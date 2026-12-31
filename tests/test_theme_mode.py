@@ -42,7 +42,7 @@ def _package(ws):
 
 def test_the_door_opens_a_copy_on_config_and_done_comes_back(tmp_path):
     ws = build_ws(tmp_path)
-    ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     _frames(ws)
     doc = _open(ws)
     assert ws.look.theme_name == "custom" and ws.menu_view == "theme_config"
@@ -52,14 +52,14 @@ def test_the_door_opens_a_copy_on_config_and_done_comes_back(tmp_path):
     assert ws.editor_app.project is None and ws.editor is doc.ed
     ws.editor_app.close_theme()
     assert ws.editor_app.theme is None and ws.editor is None
-    assert ws.wm.top_kind() == "appearance"
+    assert ws.settings_layer.page == "appearance"
 
 
 def test_delete_in_config_takes_the_character_after_the_caret(tmp_path):
     from runtime import host_app
     ws = build_ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
-    ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     drv.frame(1 / 30)
     doc = _open(ws)
     ed = doc.ed
@@ -77,14 +77,14 @@ def test_esc_and_the_bars_back_are_done(tmp_path):
     from runtime import host_app
     ws = build_ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
-    ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     drv.frame(1 / 30)
     _open(ws)
     drv.key_down(27)
     drv.frame(1 / 30)
     drv.key_up(27)
     drv.frame(1 / 30)
-    assert ws.editor_app.theme is None and ws.wm.top_kind() == "appearance"
+    assert ws.editor_app.theme is None and ws.settings_layer.page == "appearance"
     _open(ws)
     drv.frame(1 / 30)
     bl = ws.bar_layer
@@ -161,7 +161,7 @@ def test_the_tdeck_hints_name_its_own_keys(tmp_path):
 def test_the_desk_shows_config_alone(tmp_path):
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, font_scale=1)
     ws.home.open_desk()
-    ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     _frames(ws)
     _open(ws)
     _frames(ws)

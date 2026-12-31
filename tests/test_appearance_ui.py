@@ -1,4 +1,4 @@
-"""The Appearance page (docs/history/look_2026-10.md step 20), a `uitree`
+"""Theme and wallpaper (docs/history/look_2026-10.md step 20), a `uitree`
 page: the theme cards and the rows, every row changed by keys alone and by
 a tap, the wallpapers' page (tabs over cards), NAME's dialog, the tap
 floor, the scroll to the focus, a settled page painting nothing, and the
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from runtime import appearance_app as page, host_app, ui_draw
-from ws_helpers import select_on_home, use_theme, settle_badges  # noqa: E402
+from runtime import appearance_ui as page, host_app, ui_draw
+from ws_helpers import open_theme_page, use_theme, settle_badges  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,14 +58,10 @@ def _frame(ws, n=2):
 
 
 def _open(ws):
-    if select_on_home(ws, "Appearance") is None:
-        # Not on the home: Appearance is one of the WM's HIDDEN_APPS.
-        assert ws.spine.open_app(ws.app("appearance"))
-    else:
-        ws.open()
+    app = open_theme_page(ws)
     _frame(ws, 3)
-    assert ws.wm.top_kind() == "appearance"
-    return ws.app("appearance")
+    assert ws.settings_layer.page == "appearance"
+    return app
 
 
 def _press(ws, app, *keys):
@@ -144,16 +140,6 @@ def _accent(name):
     """The change's value of accent or preset `name`."""
     return [a for a in ui_draw.theme_accents() + ui_draw.theme_presets()
             if a[0] == name][0][1]
-
-
-def test_appearance_cart_is_versioned_system_app():
-    folder = ROOT / "system_carts" / "moybyte.appearance.moy"
-    man = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    assert man["version"] >= 1
-    assert man["moybyte"]["type"] == "app"
-    assert "appearance" in man["moybyte"]["permissions"]
-    compile((folder / "main.py").read_text(encoding="utf-8"),
-            str(folder / "main.py"), "exec")
 
 
 EDIT_THEME = "Edit theme\u2026"           # the door to the Editor's theme mode
@@ -249,7 +235,7 @@ def _words(app, rows):
 def _frame_px(ws):
     """The Appearance window's title strip and the rows over it, as the
     glass shows them: its top-left 160 x 24 and three pixels round it."""
-    win = [w for w in ws.wm.windows.values() if w.kind == "appearance"][0]
+    win = [w for w in ws.wm.windows.values() if w.kind == "settings"][0]
     cv = ws.glass_canvas
     buf = bytes(cv._buf)
     return b"".join(buf[(y * cv.w + win.x - 3) * 2:(y * cv.w + win.x + 160) * 2]
@@ -623,7 +609,7 @@ def test_a_window_close_writes_a_change_still_settling(tmp_path):
     _focus(ws, app, "Accent")
     _press(ws, app, "right")
     assert _custom(tmp_path) is None            # the debounce has not run
-    ws.wm.close_window_kind("appearance")
+    ws.wm.close_window_kind("settings")
     assert _custom(tmp_path) is not None
 
 
@@ -825,14 +811,14 @@ def test_the_first_change_moves_no_window(tmp_path):
     ws = _ws(tmp_path, **DESK)
     _open(ws)
     wm = ws.wm
-    win = [w for w in wm.windows.values() if w.kind == "appearance"][0]
+    win = [w for w in wm.windows.values() if w.kind == "settings"][0]
     wm._move_window(win, 60, 120)
     _frame(ws)
     was = (win.x, win.y, win.w, win.h)
     assert ws.look.change("tint", "grey") == 0
     _frame(ws, 3)
     assert ws.look.theme_name == "custom"
-    win = [w for w in wm.windows.values() if w.kind == "appearance"][0]
+    win = [w for w in wm.windows.values() if w.kind == "settings"][0]
     assert (win.x, win.y, win.w, win.h) == was
 
 
@@ -898,7 +884,7 @@ def test_b_and_cancel_back_out_of_name(tmp_path):
     _to_custom(ws, app)
     _name(ws, app)
     _type(ws, app, "ab")
-    _press(ws, app, "b")
+    _press(ws, app, "b", "b")                    # the typing, then the dialog
     assert not app.naming and not ws.input.text_mode
     assert ws.look.theme_name == "custom"
     _name(ws, app)

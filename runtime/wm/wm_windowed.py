@@ -105,7 +105,8 @@ _BAN_OUT = 40                   # how far a banner's shadow may reach past its c
 # The desk's default OUTER sizes of the apps the 2026-10 look sizes to their
 # content (DESIGN.md "The sizes"; the `*desktop*` targets), in glass pixels
 # at chrome size 1 and font scale 1 (`_desk_size`). Every other window takes `_win_size`'s formulas.
-DESK_SIZES = {"files": (548, 534), "settings": (820, 620), "calc": (344, 488), "getcarts": (900, 536),
+# Settings': its two columns on a sideways desk, one on an upright one (`RowsPage.place`).
+DESK_SIZES = {"files": (548, 534), "settings": (820, 650), "calc": (344, 488), "getcarts": (900, 536),
               "notes": (900, 536), "artwork": (900, 536), "myart": (900, 536),
               "storybook": (900, 536), "jukebox": (820, 490), "terminal": (720, 480),
               "handbook": (900, 536)}
@@ -1039,8 +1040,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         """Default window OUTER size per window slot: on a desk, the apps the
         2026-10 look sizes to their content take that size (`DESK_SIZES`)."""
         th = _layout_base.metric("title", fs)
-        if (_layout_base.metric_class() == _layout_base.DESK and key in DESK_SIZES
-                and (key != "settings" or full.w > full.h)):    # its two columns are a sideways glass's
+        if _layout_base.metric_class() == _layout_base.DESK and key in DESK_SIZES:
             return _desk_size(key, fs)
         if key == "desktop" and self.ws.run.app_window_canvas:
             # a window-bound app cart (Notes): its designed size, by the
@@ -1074,7 +1074,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     self.ws.run.canvas.h * s + 2 + th + e)
         if key in ("menu", "projects"):
             return (full.w - full.w // 8, full.h - full.h // 10)
-        if key in ("artwork", "appearance"):
+        if key == "artwork":
             return (full.w - full.w // 8, full.h - full.h // 10)
         if key == "update":
             return (full.w // 2, full.h // 2 + 20 * fs)

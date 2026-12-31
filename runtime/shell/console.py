@@ -2136,15 +2136,18 @@ class Workstation:
         return True
 
     def open_settings(self):
+        """Settings in front; whether it was not open before."""
         sid = self.settings_layer.id
         if self.wm.bring_forward(sid):
-            return                     # the desk's Settings window, as it was
-        if not self.wm.top_is(sid):    # Stage 6d: ask the stack top
+            return False               # the desk's Settings window, as it was
+        fresh = not self.wm.top_is(sid)
+        if fresh:
             self._settings_return = self.wm.top_kind()  # resume here on exit (cart vs home)
         self.frame_state.dirty = True             # screen change repaints (#44)
         self.settings_layer.reset()    # reset the selection + scroll window (#53)
         self.wm.goto(sid)              # Stage 6e: push Settings onto the back-stack
         self.ach_ui._secret_taps = 0              # fresh secret-door run each visit (#21)
+        return fresh
 
     def setup_if_due(self):
         """A new console's setup (runtime/system/setup_ui.py), from the
@@ -2161,12 +2164,14 @@ class Workstation:
         self.open_settings()
         self.settings_layer.open_page("log", pid)
 
-    def open_appearance(self, return_to_caller=True):
-        """Settings' Theme and wallpaper page (appearance_app.AppearancePage):
-        what Settings' Home and look, Files, the desk's menu and the dev
-        channel open."""
-        self.open_settings()
-        self.settings_layer.open_appearance(return_to_caller)
+    def open_appearance(self):
+        """Settings' Theme and wallpaper page (appearance_ui.AppearancePage)
+        from outside Settings, Back leading where it was opened from."""
+        by = self.wm.top_kind()
+        fresh = self.open_settings()
+        self.settings_layer.open_page("appearance")
+        if fresh:
+            self.settings_layer.back_to = by
 
     def open_tasks(self):
         """The task manager (runtime/system/tasks_ui.py): from the system
@@ -2293,10 +2298,10 @@ class Workstation:
             return
         # Close Settings back to wherever it was opened from: resume the running cart
         # if we came from one (the gear on the in-cart/crash bar), else the launcher home.
-        back = self.settings_layer.wifi_return
-        self.settings_layer.wifi_return = None
+        back = self.settings_layer.back_to
+        self.settings_layer.back_to = None
         if back is not None and back in self._apps_by_id:
-            self.wm.goto(back)         # the app that opened the Wi-Fi page, as it was
+            self.wm.goto(back)         # the app that opened one of its pages, as it was
             self.frame_state.dirty = True
         elif getattr(self, "_settings_return", "launcher") == "desktop" and self.cart is not None:
             # Resume the running cart WITHOUT clobbering the run's caller (the Stage-3
@@ -3983,7 +3988,7 @@ class Workstation:
         # on a glide (`api_moving`): its next frame is due with nothing dirty.
         if pages and self.ui_moving:
             return True
-        # (The Appearance app's monitor shows a COMPUTED still on every tier,
+        # (Theme and wallpaper's monitor shows a COMPUTED still on every tier,
         # so it needs no live-wallpaper redraw exception -- the gate closes
         # like any static UI and the web view idles at ~0 KB/s there.)
         # A firmware install (#53) advances a chunk per frame; "done" runs a short

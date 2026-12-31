@@ -154,12 +154,18 @@ def test_settings_by_pad_alone_its_rows_slider_switch_and_name(handheld):
     low = ws.system.get("volume")
     p.tap("right")
     assert ws.system.get("volume") != low, "left and right change the slider"
+    assert p.until("down", lambda: rows.focused() == "look/section")
+    p.tap("a", n=6)
     assert p.until("down", lambda: rows.focused() == "boot_anim")
     anim = ws.system.get("boot_anim")
     p.tap("a")
     assert ws.system.get("boot_anim") != anim, "A flips the switch"
     p.tap("a")
-    assert p.until("up", lambda: rows.focused() == "name")
+    p.tap("b", n=6)
+    assert rows.focused() == "look/section", "B goes back to the section's row"
+    assert p.until("down", lambda: rows.focused() == "console/section")
+    p.tap("a", n=6)
+    assert rows.focused() == "name"
     p.tap("a", n=6)
     assert ws.osk.shown, "a field opens the on-screen keyboard under a pad"
     was = ws.system.get("name")

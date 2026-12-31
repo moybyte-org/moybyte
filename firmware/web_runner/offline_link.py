@@ -89,8 +89,8 @@ class ConsoleOffline:
         if st.get("asks"):
             ws.confirm.ask_close(
                 "Remove the console's copy?",
-                "This page comes from the internet now. Works offline in Settings "
-                "keeps the copy (%s)." % _mb(st.get("needs") or 0),
+                "This page comes from the internet now. Use it without internet in "
+                "Settings keeps the copy (%s)." % _mb(st.get("needs") or 0),
                 lambda: self._ask({"action": "offline", "on": False}), verb="remove",
                 no=lambda: self._ask({"action": "offline", "later": True}))
 

@@ -1,11 +1,11 @@
 # Map (grep -n a name to jump there):
 #   build                            the rows' page: the theme cards over the rows, NAME
 #   walls                            the wallpapers' page: tabs over cards
-#   fill                             the pages' states from the layer and the choices
-#   AppearanceAppLayer               the app: the choices, the changes, NAME, the pictures put
+#   fill                             the pages' states from the page's object and the choices
+#   AppearancePage                  the page: the choices, the changes, NAME, the pictures put
 #   draw_theme_card                  a theme's card picture: its colours (Set up draws it too)
-#   AppearanceAppLayer._draw_wall    a wallpaper's card picture
-"""The Appearance page (docs/history/look_2026-10.md step 20), a `uitree`
+#   AppearancePage._draw_wall        a wallpaper's card picture
+"""Settings' Theme and wallpaper (docs/history/look_2026-10.md step 20), a `uitree`
 page the C engine lays out and paints.
 
 The themes are cards (`ui.cards`), each picture the theme's own ground,
@@ -138,14 +138,12 @@ s = ui.state(
     armed=False,                # ...its Keep is Replace
     name="",
     name_note="",
-    in_settings=False,          # hosted inside Settings' Home and look
 )
-ui.app("Appearance", icon="palette", min=(310, 230))
 ui.labels("WTABS", {"pictures": "Pictures", "carts": "Carts"})
 
 
 def _lay():
-    """The app's Layer, which a handler's run owes a fill."""
+    """The page's object, which a handler's run owes a fill."""
     lay = uitree_app.env()
     lay.fill_owed = True
     return lay
@@ -253,7 +251,6 @@ ui.action("cancel", "Cancel", cancel)
 
 def build():
     with ui.page("", status="{status}"):
-        ui.label("Theme and wallpaper", face="title", shown="in_settings && @desk && @wide")
         with ui.group("Theme"):
             with ui.cards("themes", cur="card", current="theme", w="{@desk?192:66}",
                           h="{@desk?112:50}", flow=True):
@@ -384,7 +381,6 @@ def fill(lay):
     _set(lay, "wall_on", key)
     _set(lay, "status", lay.status(ch) if lay.desk else "")
     _set(lay, "naming", lay.naming)
-    _set(lay, "in_settings", getattr(lay, "in_settings", False))
     _set(lay, "armed", lay.armed is not None and lay.armed == s.name)
     why = lay.why
     _set(lay, "name_note", ("Replace " + s.name + "?") if s.armed else
@@ -397,46 +393,43 @@ def fill(lay):
         lay.focus_to = None
 
 
-# -- the app --------------------------------------------------------------------------
+# -- the page -------------------------------------------------------------------------
 
-class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)):
-    """The Appearance app: the page's engine handed this layer as what its
-    handlers reach (`uitree_app.env()`), the choices read once per token
+class AppearancePage:
+    """The page on Settings' sub-page host: its engine handed this page as what
+    its handlers reach (`uitree_app.env()`), the choices read once per token
     generation, the changes, NAME, and the cards' pictures."""
 
-    TITLE = "Appearance"
-    # The shell roles this app uses (runtime/shell/app_context.py). `wallpaper` is a
-    # CAPABILITY, not a core role: this app and the two that copy a drawing
-    # into it (Paint, Files) are its only consumers. A pick is a change to
-    # the theme (docs/theme_and_shell_2026-11.md D6), so it lands in `custom`.
+    NEEDS = ("surface", "theme", "damage", "wallpaper")
 
-    def __init__(self, ctx, names=None):
-        super().__init__(ctx, names)
-        self.engine.env = self
-        ctx.ui.column = True        # Settings' rows open it: they stand where its own do
+    def __init__(self, ctx, host, damage, names=None):
+        self.ctx = ctx
+        self._surf = ctx.surface
+        self._theme = ctx.theme
         self._wall = ctx.wallpaper
+        self._damage = damage
+        if names is None:
+            from chrome import NAMES as names
         self.names = names
-        self.shown = {}             # each state as last written (`_set`)
+        self.engine = uitree_app.hosted_page(build, host, damage, gen=True, env=self)
+        self.desk = False
+        self.shown = {}
         self.fill_owed = True
-        self.naming = False         # NAME's dialog is open
-        self.armed = None           # the name Replace is armed for
-        self.why = None             # the refusal shown
-        self.note = None            # the status once a name is kept
-        self.focus_to = None        # the stop focus moves to at the next fill
-        self.name_text_to = None    # the name NAME's field is set to at the next fill
-        self.walls = {}             # a wallpaper card's key -> (value, title, kind)
-        self._pics = {}             # a picture's key -> what it was drawn from
+        self.naming = False
+        self.armed = None
+        self.why = None
+        self.note = None
+        self.focus_to = None
+        self.name_text_to = None
+        self.walls = {}
+        self._pics = {}
         self._ch = None
         self._gen = None
-        # (name, the change's value, its swatch in dark, in light): a
-        # preset is picked by its dark value and shows each mode's.
         by = dict((p[0], (p[0], p[1], p[1], p[2])) for p in theme_presets())
         for a in theme_accents():
             by.setdefault(a[0], (a[0], a[1], a[1], a[1]))
         self.accents = tuple(by[n] for n in OFFERED)
         self.tints = tuple(theme_tints())
-
-    # -- the app protocol (docs/app_api_v1.md) ----------------------------------
 
     def open(self):
         self.naming = False
@@ -444,11 +437,36 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
         self._ch = None
         self.fill_owed = True
         self.focus_to = self.choices()["theme"] + "/use"
-        super().open()
+        self.engine.open()
 
-    def relayout(self, w, h, fs, cs=None):
-        super().relayout(w, h, fs, cs)
-        self.fill_owed = True
+    def close(self):
+        self.engine.close()
+
+    def title(self):
+        return "Wallpaper" if len(self.engine.pages) > 1 else "Theme and wallpaper"
+
+    def keys(self, inp):
+        self._refresh()
+        return self.engine.keys(inp)
+
+    def back(self):
+        if self.naming:
+            self.close_name()
+            return True
+        if len(self.engine.pages) > 1:
+            self.engine.back()
+            self.fill_owed = True
+            return True
+        return False
+
+    def draw(self, cv, th, rect, desk, dt):
+        self.desk = desk
+        self._refresh()
+        if self.fill_owed:
+            self.fill_owed = False
+            self.engine.run(fill, self, action="fill")
+            ui.commit(self.engine)
+        self.engine.paint(dt, cv, th, rect, desk)
 
     def show_row(self, label):
         """Focus row `label` ("Tint") from the next frame on, on the rows' page."""
@@ -463,21 +481,6 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
         self.engine.run(wallpaper, action="console")
         ui.commit(self.engine)
         self._damage.all()
-
-    def handle_input(self, inp):
-        self._refresh()
-        if inp.pressed("b"):
-            self.back()
-            return True
-        return self.engine.keys(inp)
-
-    def draw(self, dt):
-        self._refresh()
-        if self.fill_owed:
-            self.fill_owed = False
-            self.engine.run(fill, self, action="fill")
-            ui.commit(self.engine)
-        super().draw(dt)
 
     # -- what the rows show ----------------------------------------------------
 
@@ -734,111 +737,6 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
             cv.rect(0, 0, w, h, 12)
             cv.rect(0, h * 2 // 3, w, h - h * 2 // 3, n["dark_green"])
             cv.circ(w * 3 // 4, h // 3, max(2, h // 8), n["yellow"])
-
-
-class AppearancePage:
-    """Theme and wallpaper hosted inside Settings (`SettingsLayer`): the same
-    page as AppearanceAppLayer, on Settings' sub-page host, with `in_settings`
-    set so a wide Settings window shows its title at the right beside the
-    sidebar."""
-
-    NEEDS = ("surface", "theme", "damage", "wallpaper")
-    in_settings = True
-
-    def __init__(self, ctx, host, damage, names=None):
-        self.ctx = ctx
-        self._surf = ctx.surface
-        self._theme = ctx.theme
-        self._wall = ctx.wallpaper
-        self._damage = damage
-        if names is None:
-            from chrome import NAMES as names
-        self.names = names
-        self.engine = uitree_app.hosted_page(build, host, damage, gen=True, env=self)
-        self.desk = False
-        self.shown = {}
-        self.fill_owed = True
-        self.naming = False
-        self.armed = None
-        self.why = None
-        self.note = None
-        self.focus_to = None
-        self.name_text_to = None
-        self.walls = {}
-        self._pics = {}
-        self._ch = None
-        self._gen = None
-        by = dict((p[0], (p[0], p[1], p[1], p[2])) for p in theme_presets())
-        for a in theme_accents():
-            by.setdefault(a[0], (a[0], a[1], a[1], a[1]))
-        self.accents = tuple(by[n] for n in OFFERED)
-        self.tints = tuple(theme_tints())
-
-    def open(self):
-        self.naming = False
-        self.armed = self.why = self.note = None
-        self._ch = None
-        self.fill_owed = True
-        self.focus_to = self.choices()["theme"] + "/use"
-        self.engine.open()
-
-    def close(self):
-        self.engine.close()
-
-    def title(self):
-        return "Wallpaper" if len(self.engine.pages) > 1 else "Theme and wallpaper"
-
-    def typing(self):
-        return bool(self.naming)
-
-    def keys(self, inp):
-        self._refresh()
-        return self.engine.keys(inp)
-
-    def back(self):
-        if self.naming:
-            self.close_name()
-            return True
-        if len(self.engine.pages) > 1:
-            self.engine.back()
-            self.fill_owed = True
-            return True
-        return False
-
-    def draw(self, cv, th, rect, desk, dt):
-        self.desk = desk
-        self._refresh()
-        if self.fill_owed:
-            self.fill_owed = False
-            self.engine.run(fill, self, action="fill")
-            ui.commit(self.engine)
-        self.engine.paint(dt, cv, th, rect, desk)
-
-    show_row = AppearanceAppLayer.show_row
-    open_walls = AppearanceAppLayer.open_walls
-    choices = AppearanceAppLayer.choices
-    _refresh = AppearanceAppLayer._refresh
-    themes = AppearanceAppLayer.themes
-    modes_of = AppearanceAppLayer.modes_of
-    status = AppearanceAppLayer.status
-    accents_offered = AppearanceAppLayer.accents_offered
-    own_accent = AppearanceAppLayer.own_accent
-    accent_value = AppearanceAppLayer.accent_value
-    wall_rows = AppearanceAppLayer.wall_rows
-    wall_now = AppearanceAppLayer.wall_now
-    name_text = AppearanceAppLayer.name_text
-    open_name = AppearanceAppLayer.open_name
-    close_name = AppearanceAppLayer.close_name
-    name_commit = AppearanceAppLayer.name_commit
-    acted = AppearanceAppLayer.acted
-    change = AppearanceAppLayer.change
-    _put = AppearanceAppLayer._put
-    _layer = AppearanceAppLayer._layer
-    theme_pic = AppearanceAppLayer.theme_pic
-    wall_pic = AppearanceAppLayer.wall_pic
-    _draw_wall = AppearanceAppLayer._draw_wall
-    _picture = AppearanceAppLayer._picture
-    _cart_scene = AppearanceAppLayer._cart_scene
 
 
 # -- a theme's card picture, which Set up's cards draw too (setup_ui.py) ----------

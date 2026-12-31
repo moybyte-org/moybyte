@@ -949,7 +949,7 @@ class _Net:
             return _Resp(fh.read())
 
 
-APPS = ("appearance", "storybook", "getcarts", "myart")
+APPS = ("storybook", "getcarts", "myart")
 
 
 def apps(loop, info):
@@ -1621,7 +1621,7 @@ def _stage(dest, exe, apps=False, desk=False):
                     dest / "carts" / "moybyte.sakura.moy")
     if apps:
         _stage_shelf(dest)
-        for app in ("appearance", "storybook", "get_carts", "my_art"):
+        for app in ("storybook", "get_carts", "my_art"):
             shutil.copytree(ROOT / "system_carts" / ("moybyte.%s.moy" % app),
                             dest / "carts" / ("moybyte.%s.moy" % app))
         _stage_app_data(dest)
@@ -1950,7 +1950,7 @@ def test_a_desk_code_drag_frame_does_not_rebuild_the_code_layout(tmp_path):
     assert len(rebuilt) <= 1, "the Code layout was rebuilt %d times in a drag" % len(rebuilt)
 
 
-@pytest.mark.parametrize("app", ("appearance", "storybook", "getcarts", "myart"))
+@pytest.mark.parametrize("app", ("storybook", "getcarts", "myart"))
 def test_an_app_idle_allocates_nothing(result, app):
     info, text = result
     assert info[app + "_open"] is True and info[app + "_top"] == app, text[-3000:]

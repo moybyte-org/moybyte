@@ -813,7 +813,7 @@ class _BackdropLayer(Layer):
         return True
 
     def _open_appearance(self):
-        self.ws.open_appearance(True)
+        self.ws.open_appearance()
 
     def focused(self):
         """The key of the tile the keys are on as the last frame drew the

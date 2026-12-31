@@ -237,7 +237,7 @@ def test_settings_offers_the_apps_that_can_be_it(board):
     assert s.has_front and s.has_start_in and not s.front
     assert [r.v for r in s.fronts] == ["", WALLBOARD]
     assert [r.word for r in s.fronts] == ["Desk" if board.desk else "Home", "Wallboard"]
-    ws.settings_layer._host.focus("front")
+    ws.settings_layer.show_row("front")
     ws.drv.frame(DT)
     for down in (True, False):
         ws.drv.hold("right", down)
@@ -271,7 +271,7 @@ def test_the_front_pages_own_service_is_left_off_when_it_is_what_crashes(board, 
     if why == "starts":
         assert ws.front_page.picked() is None and ws.system.get("autorun_guard") is None
         assert ws.notice_up[:2] == (ws.front_page.choices()[0]["title"] + " is off after 2 crashes",
-                                    "See Settings: Services, Start in"), ws.notice_up
+                                    "See Settings: Running in the background, Start in"), ws.notice_up
         assert _why_off(ws) == (True, "It is off: it failed twice at the start.")
         ws = board()                    # the notice is gone, the reason is not
         assert ws.notice_up is None and all(_why_off(ws))

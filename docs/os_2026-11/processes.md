@@ -409,7 +409,7 @@ nothing, so the next launch asks again; and until a yes a way in with
 nobody to ask (a command run with `&`) is refused by
 name (`app_perms.UNASKED`), its unsigned modules with it, and a service
 with no record never autostarts. A wallpaper is asked at its pick in
-Appearance ("Use <title>?"): the desk runs it with nobody launching it, so
+Theme and wallpaper ("Use <title>?"): the desk runs it with nobody launching it, so
 one a theme names shows no wallpaper until the yes, and a start says so and
 asks nothing (`Appearance.wallpaper_waits`). Never asked: a built-in (known by its seed), a
 script (no folder), a cart whose prompt would say nothing, and a cart made
@@ -1048,7 +1048,7 @@ had opened a cart or an app since the boot. A crash in a boot's first minute
 with nothing opened is what the console started by itself, a service or the
 wallpaper, and one in a service's own first minute is that service's, however
 long the console was up. The second one it names is turned off where a person
-turns it on (Settings' Services, Appearance), with a notice that says so; a
+turns it on (Settings' pages for it), with a notice that says so; a
 minute that stands, the boot's or that service's, forgets the first, the third such crash in a row opens the
 recovery console whatever it names, and an update's first boot blames none
 (`crash_guard.Autorun`). The design left to build: an ELF's strikes key by

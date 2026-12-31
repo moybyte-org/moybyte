@@ -316,7 +316,7 @@ class NavServer:
         if app_id == "console":
             return self._go(g, "Wants to open Settings", lambda: ws.open_settings() or True)
         if app_id == "appearance":
-            return self._go(g, "Wants to open Theme and wallpaper", lambda: ws.open_appearance(True) or True)
+            return self._go(g, "Wants to open Theme and wallpaper", lambda: ws.open_appearance() or True)
         app = ws.app(app_id)
         if app is None:
             c = ws.home.installed_cart(app_id)
@@ -659,7 +659,7 @@ class InstallServer:
         top = ws.wm.top_kind()
         ws.open_wifi_panel()
         if not ws.wm.desk_open():
-            ws.settings_layer.wifi_return = top
+            ws.settings_layer.back_to = top
 
     def wifi_open(self, g):
         """True while that page is open: Settings' WIFI panel on screen, or

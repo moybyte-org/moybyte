@@ -670,7 +670,7 @@ class Wallpaper:
                 for _ in range(guard.STRIKES):      # struck out in its own ledger
                     guard.release()
                     guard.arm(wid)
-                auto.left = (cart.get("title") or "Wallpaper", "Appearance")
+                auto.left = (cart.get("title") or "Wallpaper", "Theme and wallpaper")
             auto.backdrop(wid)          # a crash of the console's own frame names it
         armed = guard is None or guard.arm(wid, self._proof(cart))
         if guard is not None:

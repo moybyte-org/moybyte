@@ -130,8 +130,8 @@ _NOTE = "\n".join(["# Plans", ""] + ["Line %d of the note, with words enough to 
 def _open(g, page):
     """Page `page` open and settled; the window kind it shows in."""
     ws = g.ws
-    if page == "settings":
-        ws.open_settings()
+    if page in ("settings", "appearance"):
+        ws.open_settings() if page == "settings" else ws.open_appearance()
         kind = "settings"
     elif page == "notes":
         moy_carts.save_file("docs", "alpha", _NOTE, ws.carts_root)
@@ -388,7 +388,7 @@ def test_a_theme_switch_runs_the_handlers_that_read_the_theme(tmp_path, size):
     nothing."""
     g = Glass(tmp_path, size)
     _open(g, "appearance")
-    app = g.ws.app("appearance")
+    app = g.ws.settings_layer.appearance
     names = app.themes()
     other = [n for n in names if n != g.ws.look.theme_name][0]
     app.focus_to = other + "/use"

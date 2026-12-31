@@ -33,7 +33,6 @@ per-app line anywhere in the shell.
 APPS = [
     {'id': 'artwork', 'entry': 'paint_app:PaintAppLayer', 'order': 10, 'folder': 'moybyte.paint', 'title': 'Paint', 'needs': ('surface', 'theme', 'damage', 'files', 'carts', 'wallpaper', 'prefs', 'notify', 'nav'), 'prefs_ns': 'paint', 'marker': 'artwork', 'service': 'artwork:ArtworkService', 'min_size': (310, 230)},
     {'id': 'myart', 'entry': 'myart_app:MyArtAppLayer', 'order': 15, 'folder': 'moybyte.my_art', 'title': 'My Art', 'needs': ('surface', 'theme', 'damage', 'files', 'nav', 'artwork', 'carts', 'wallpaper')},
-    {'id': 'appearance', 'entry': 'appearance_app:AppearanceAppLayer', 'order': 20, 'folder': 'moybyte.appearance', 'title': 'Appearance', 'needs': ('surface', 'theme', 'damage', 'wallpaper'), 'marker': 'appearance', 'min_size': (310, 230)},
     {'id': 'storybook', 'entry': 'storybook_app:StorybookAppLayer', 'order': 40, 'folder': 'moybyte.storybook', 'title': 'Storybook', 'needs': ('surface', 'theme', 'damage', 'files', 'nav'), 'marker': 'storybook'},
     {'id': 'files', 'entry': 'files_app:FilesAppLayer', 'order': 60, 'folder': 'moybyte.files', 'title': 'Files', 'needs': ('surface', 'theme', 'damage', 'files', 'nav', 'artwork', 'carts', 'wallpaper'), 'marker': 'files'},
     {'id': 'handbook', 'entry': 'handbook_app:HandbookAppLayer', 'order': 75, 'folder': 'moybyte.handbook', 'title': 'Handbook', 'needs': ('surface', 'theme', 'damage', 'clipboard', 'prefs', 'carts', 'nav'), 'min_size': (300, 220)},

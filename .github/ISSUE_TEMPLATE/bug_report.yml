@@ -56,7 +56,7 @@ body:
     id: theme
     attributes:
       label: Theme and screen size
-      description: Settings → Appearance, if the bug is in the look or layout (a theme, its size, a custom theme, the window style).
+      description: Settings → Home and look → Theme and wallpaper, if the bug is in the look or layout (a theme, its size, a custom theme, the window style).
       placeholder: "Big theme, custom theme with a tint"
   - type: input
     id: cart

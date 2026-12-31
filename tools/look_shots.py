@@ -650,8 +650,8 @@ def _tool_cart(g, ws):
 # Config on the copy just made (its caret on line 4, column 24) or on the
 # file once saved.
 def _theme_door(g, ws):
-    ws.spine.open_app(ws.app("appearance"))
-    _app(ws, "appearance").show_row("Edit theme\u2026")
+    ws.open_appearance()
+    ws.settings_layer.appearance.show_row("Edit theme\u2026")
 
 
 def _theme(copied=True):
@@ -659,7 +659,7 @@ def _theme(copied=True):
         desk = getattr(ws.wm, "mode", None) == "desktop"
         if desk:
             ws.home.open_desk()
-        ws.spine.open_app(ws.app("appearance"))
+        ws.open_appearance()
         _settle(g, ws, 2)
         assert ws.look.edit_file()
         doc = ws.editor_app.theme
@@ -1652,16 +1652,16 @@ def _settings(g, ws):
 
 def _appearance(g, ws):
     # The target's focus: Tint.
-    ws.spine.open_app(ws.app("appearance"))
-    _app(ws, "appearance").show_row("Tint")
+    ws.open_appearance()
+    ws.settings_layer.appearance.show_row("Tint")
 
 
 def _desk_appearance(g, ws):
     ws.home.open_desk()
-    ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     _settle(g, ws, 2)
-    _place(ws, "appearance", 226, 65, 680, 510)    # the target's window
-    _app(ws, "appearance").show_row("Tint")
+    _place(ws, "settings", 226, 65, 680, 510)    # the target's window
+    ws.settings_layer.appearance.show_row("Tint")
 
 
 def _editor(g, ws, tab):
@@ -1997,13 +1997,13 @@ def _desk_appearance_at(label):
     """The desk's Appearance window with row `label` focused."""
     def setup(g, ws):
         _desk_appearance(g, ws)
-        app = _app(ws, "appearance")
+        app = ws.settings_layer.appearance
         app.show_row(label)
-        win = ws.wm.windows["appearance"]
+        win = ws.wm.windows["settings"]
 
         def box():
             f = app.engine.focused_id()
-            b = app.page_host().box(f) if f else None
+            b = ws.settings_layer._sub.box(f) if f else None
             if b is None:
                 return None
             cx, cy, _w, _h = win.content_rect()

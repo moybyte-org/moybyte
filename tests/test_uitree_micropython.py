@@ -228,7 +228,7 @@ def pages(loop):
         del ea._desk
     ws.spine.exit()
     _steps(loop, 4)
-    ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     _steps(loop, 4)
     shown["config"] = bool(ws.look.edit_file())
     _steps(loop)

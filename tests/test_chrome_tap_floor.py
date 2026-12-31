@@ -30,6 +30,9 @@ their 19 surfaces hashes differently.
 
 import pytest
 
+from ws_helpers import ThemePage, open_theme_page
+
+from ws_helpers import ThemePage, open_theme_page
 from runtime import host_app  # noqa: F401  (installs the bare-name aliases)
 from runtime import chrome
 from runtime.chrome import CodeLayout, Layout, chrome_scale_floor
@@ -328,9 +331,9 @@ def _frames(ws, n=3):
 
 
 def _appearance(ws):
-    assert ws.spine.open_app(ws.app("appearance"))
+    app = open_theme_page(ws)
     _frames(ws)
-    return ws.app("appearance")
+    return app
 
 
 class _Right:
@@ -345,7 +348,7 @@ class _Right:
 
 def _step_chrome(ws):
     """CHROME SIZE stepped once, as a person does: focused, then right."""
-    app = ws.app("appearance")
+    app = ThemePage(ws)
     app.show_row("Chrome size")
     _frames(ws, 1)
     app.handle_input(_Right())
@@ -422,7 +425,7 @@ def test_a_desk_lays_out_at_its_unit_and_steps_its_size(tmp_path):
 
 def test_switching_chrome_size_matches_booting_at_it(tmp_path):
     """The relayout contract on the browser's desk (1024x600, no declared
-    glass): CHROME SIZE 2x changed from the Appearance window renders
+    glass): CHROME SIZE 2x changed from Theme and wallpaper renders
     exactly what a desk that boots with 2x stored renders. Every badge is
     found first: a banner's shine moves with the clock."""
     from runtime.host_app import ConsoleDriver
@@ -433,13 +436,17 @@ def test_switching_chrome_size_matches_booting_at_it(tmp_path):
             ws.mark_dirty()
             drv.frame(1 / 30)
 
+    def back_to_the_row(ws, drv):
+        for row in ("Mode", "Chrome size"):     # the page scrolled to it alike
+            ThemePage(ws).show_row(row)
+            settle(ws, drv)
+
     _desk(tmp_path / "boot").system.set("chrome_scale", 2)
     ref = no_unlock_banner(_desk(tmp_path / "boot"))
     ref.bar_layer.clock_text = lambda: "10:30"
     drv = ConsoleDriver(ref)
     _appearance(ref)
-    ref.app("appearance").show_row("Chrome size")     # where the live desk's focus is
-    settle(ref, drv)
+    back_to_the_row(ref, drv)
     reference = bytes(ref.sys_canvas._buf)
 
     ws = no_unlock_banner(_desk(tmp_path / "live"))
@@ -448,6 +455,6 @@ def test_switching_chrome_size_matches_booting_at_it(tmp_path):
     _appearance(ws)
     settle(ws, drv)
     _step_chrome(ws)
-    settle(ws, drv)
+    back_to_the_row(ws, drv)
     assert ws.layout.cs == 2
     assert bytes(ws.sys_canvas._buf) == reference

@@ -332,7 +332,7 @@ SCENES = [("handheld", "home", "moy", "dark", ""),
           ("phone", "touchpills", "moy", "dark", _PILLS),
           ("desk", "desk", "moy", "dark", ""),
           ("desk", "editor_config", "moy", "light", _EDITOR),
-          ("desk", "appearance", "moy", "dark", _APP % "appearance"),
+          ("desk", "appearance", "moy", "dark", "_ws.open_appearance()\n"),
           ("desk", "desk", "contrast", "light", ""),
           ("desk", "settings", "blocks", "dark", "_ws.open_settings()\n")]
 SIZES = {"handheld": (320, 240), "phone": (320, 480), "desk": (1024, 600)}

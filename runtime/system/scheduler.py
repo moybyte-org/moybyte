@@ -148,7 +148,7 @@ crash costs a second, and a service that always crashes a start each half
 hour. An hour's run before its end (MOY_RESTART_HEAL_MS) starts the row
 afresh, and so does a start by hand (`forgive`), or the console's own. From
 the second end on the person is told of a crash, once: again only after an
-hour's run between, or a day (MOY_RESTART_TOLD_S); Settings, Services says it
+hour's run between, or a day (MOY_RESTART_TOLD_S); Settings, Running in the background says it
 all along. A clean end under `always` waits alike and is told nowhere. The
 restart is the cart's launch again,
 under its consent as it stands then, as a new process whose start forgets the
@@ -1502,7 +1502,7 @@ def sram_room(row):
 
 def tell_no_room(ws, title):
     """A start refused for memory, told: NO_MEMORY, whose act opens
-    Settings, Services, where the person chooses what to turn off."""
+    Settings, Running in the background, where the person chooses what to turn off."""
     _log(INFO, None, NO_MEMORY % title)
     try:
         from notifications import NOTES
@@ -1588,7 +1588,7 @@ def board_ram(name):
 def tell_refused(ws):
     """Each name the board refused for memory since the page last looked,
     told once: "Can't start <it>: not enough memory", whose act opens
-    Settings, Services, where the person chooses what to turn off (owner,
+    Settings, Running in the background, where the person chooses what to turn off (owner,
     2026-12-09). A name started again may be told again."""
     no = set(BOARD_RAM.get("no") or ()) if BOARD_RAM is not None else set()
     TOLD.intersection_update(no)
@@ -1799,7 +1799,7 @@ def boot(ws):
         if wants and auto is not None and auto.out(SERVICE, service_name(cart)):
             SCHED.set_choice(service_name(cart), False)
             ws.notices.left_off(cart.get("title") or service_name(cart),
-                                "Settings, Services")
+                                "Settings, Running in the background")
             continue
         if wants or cart.get("path") in SCHED.resumed:
             pid = start_cart(ws, cart)

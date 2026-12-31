@@ -42,7 +42,6 @@ FIXTURE_KINDS = (
 LISTED = {
     # The shell presents these as system processes, which use the permission;
     # the cart body is the fallback an older shell runs.
-    "system_carts/moybyte.appearance.moy": (r'^"appearance" is declared and nothing',),
     "system_carts/moybyte.files.moy": (r'^"files" is declared and nothing',),
     "system_carts/moybyte.music.moy": (r'^"media" is declared and nothing',
                                        r'^"media:url" is declared and nothing',

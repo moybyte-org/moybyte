@@ -120,7 +120,7 @@ def test_a_service_is_turned_off_after_the_second_crash_and_the_notice_says_wher
     assert _row(board) is None, "it is off where a person turns it on, and nowhere else"
     assert S.SCHED.choice(LONG) is False
     title, sub = ws.notice_up[:2]
-    assert title.endswith("is off after 2 crashes") and "Settings, Services" in sub
+    assert title.endswith("is off after 2 crashes") and "Settings, Running in the background" in sub
 
     ws = board()
     assert _running() == {"local.well"} and ws.notice_up is None

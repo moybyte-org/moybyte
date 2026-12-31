@@ -64,7 +64,7 @@ def _files_rename(ws):
 
 
 def _appearance_name(ws):
-    a = ws.app("appearance")
+    a = ws.settings_layer.appearance
     a.open_name()
     return lambda: a.name_text if a.naming else "", ""
 
@@ -85,7 +85,7 @@ FIELDS = {"files": _files_rename, "appearance": _appearance_name,
 def test_a_shell_apps_field_types_and_back_gives_it_back(tmp_path, app_id):
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
-    assert ws.spine.open_app(ws.app(app_id))
+    ws.open_appearance() if app_id == "appearance" else ws.spine.open_app(ws.app(app_id))
     _frames(drv)
     assert not ws.input.text_mode, "the app's rows are no text surface"
     read, was = FIELDS[app_id](ws)
@@ -107,7 +107,7 @@ def test_a_paste_from_outside_lands_in_a_shell_apps_field(tmp_path, app_id):
     focused field takes the text."""
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
-    assert ws.spine.open_app(ws.app(app_id))
+    ws.open_appearance() if app_id == "appearance" else ws.spine.open_app(ws.app(app_id))
     _frames(drv)
     read, was = FIELDS[app_id](ws)
     _frames(drv)
@@ -203,7 +203,7 @@ def test_esc_b_and_the_chevron_end_in_one_state(tmp_path, app_id):
         if app_id == "settings":
             ws.open_settings()
         else:
-            assert ws.spine.open_app(ws.app(app_id))
+            ws.open_appearance() if app_id == "appearance" else ws.spine.open_app(ws.app(app_id))
         _frames(drv)
         back(ws, drv)
         ends[how] = _state(ws)
@@ -300,7 +300,7 @@ def _story_edit(ws, drv):
 def _look_change(ws, drv):
     import json
     from runtime import ui_draw
-    ws.spine.open_app(ws.app("appearance"))
+    ws.open_appearance()
     _frames(drv)
     accent = ui_draw.theme_accents()[7][1]
     ws.look.change("accent", accent)
@@ -364,7 +364,7 @@ def _cart_note(ws, drv):
 PENDING = {"settings": ("settings", _settings_name),
            "artwork": ("artwork", _paint_stroke),
            "storybook": ("storybook", _story_edit),
-           "appearance": ("appearance", _look_change),
+           "appearance": ("settings", _look_change),
            "cart_app": ("desktop", _cart_note)}
 PENDING.update(("tab:" + t, ("menu", _tab_edit(t))) for t in COMMIT_TABS)
 
@@ -380,7 +380,7 @@ NO_PENDING = {
 
 
 def test_the_pending_table_covers_every_declared_app():
-    held = {k for k in PENDING if not k.startswith(("tab:", "cart_app", "settings"))}
+    held = {k for k in PENDING if not k.startswith(("tab:", "cart_app", "settings", "appearance"))}
     assert held | set(NO_PENDING) == {d["id"] for d in app_decls.APPS}
     assert not held & set(NO_PENDING)
 

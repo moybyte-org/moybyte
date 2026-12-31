@@ -320,9 +320,7 @@ class _TK:
         # the swatches stop at their ends: seven steps right, seven back
         return n == ('right' if (ws._th_i // 7) % 2 == 0 else 'left')
 ws._th_key = _TK()
-ws._th_app = ws.app("appearance")
-if ws._th_app is not None and not hasattr(ws._th_app, 'show_row'):
-    ws._th_app = None
+ws._th_app = ws.settings_layer if hasattr(ws.settings_layer, 'appearance') else None
 ws._th_acc = [a for _n, a, _d in moy_ui.theme_accents()]
 ws._th_i = 0
 ws._th_on = False
@@ -367,8 +365,8 @@ def edit_thrash(b, bench):
         return
     keys = bool(pyval(b, "ws._th_app is not None"))
     if keys:
-        pyexec(b, "ws.spine.open_app(ws._th_app)\n"
-                  "ws._th_app.show_row('Accent')")
+        pyexec(b, "ws.open_appearance()\n"
+                  "ws.settings_layer.appearance.show_row('Accent')")
         b.drain(2.0)
     print("  edit thrash: %s" % ("the Accent swatches by keys" if keys
                                  else "the verb (no Appearance page)"))
@@ -394,7 +392,7 @@ def edit_thrash(b, bench):
           % (held, after, "PASS" if ok else "FAIL"))
     pyexec(b, "ws.look.set_theme(ws._th_was)")
     if keys:
-        pyexec(b, "if hasattr(ws.wm, 'close_window_kind'): ws.wm.close_window_kind('appearance')\n"
+        pyexec(b, "if hasattr(ws.wm, 'close_window_kind'): ws.wm.close_window_kind('settings')\n"
                   "else: ws.home.go_home()")
     b.drain(2.0)
 
@@ -982,8 +980,7 @@ def bench_all(b, out_path):
     bench.stop("window drag (settings)")
 
     # -- desk apps ----------------------------------------------------------
-    for app in ("files", "artwork", "storybook",
-                "appearance"):
+    for app in ("files", "artwork", "storybook"):
         ok = pyval(b, "ws.spine.open_app(ws.app('%s'))" % app)
         if not ok:
             print("  %-34s (app not available)" % ("app: " + app))

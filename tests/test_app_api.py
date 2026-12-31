@@ -40,7 +40,7 @@ def _select(ws, title):
 def test_builtin_apps_are_registered(tmp_path):
     ws = _ws(tmp_path)
     kinds = [app.id for app in ws.app_layers]
-    assert kinds == ["artwork", "myart", "appearance", "storybook",
+    assert kinds == ["artwork", "myart", "storybook",
                      "files", "handbook", "getcarts", "jukebox", "terminal"]
     for kind in kinds:
         assert ws.layer_of(kind) is None                   # nothing to route to until it is built
@@ -113,7 +113,7 @@ def test_late_app_metadata_reaches_windowed_wm(tmp_path):
 def test_a_ui_tree_apps_min_is_its_window_floor(tmp_path):
     """`ui.app(min=)` is the floor the console registers a ui tree app with."""
     ws = _ws(tmp_path, sys_size=(1024, 600), windowed=True)
-    assert ws.spine.app_min_size("appearance") == (310, 230)
+    assert ws.spine.app_min_size("artwork") == (310, 230)
     assert ws.spine.app_min_size("jukebox") == (300, 220)
 
 
@@ -308,7 +308,7 @@ import hashlib
 
 _DT = 1.0 / 30.0
 _MAX_FRAMES = 10          # Appearance draws a theme card's preview a frame
-_SHIPPED_APPS = ("artwork", "myart", "appearance", "storybook",
+_SHIPPED_APPS = ("artwork", "myart", "storybook",
                  "files", "handbook", "getcarts", "jukebox")
 
 
@@ -496,7 +496,7 @@ def test_the_windowed_tier_still_suppresses_the_app_bar(tmp_path):
 def test_no_app_module_carries_the_bar_ritual():
     """The old road is closed: the strip/tap pair lives in the router, so no
     app module may reach the bar surface at all."""
-    for name in ("handbook_app", "artwork", "appearance_app", "files_app",
+    for name in ("handbook_app", "artwork", "files_app",
                  "storybook_app"):
         src = runtime_file(name + ".py").read_text(encoding="utf-8")
         assert "bar_layer" not in src, name + " still reaches ws.bar_layer"

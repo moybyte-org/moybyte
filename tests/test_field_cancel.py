@@ -129,6 +129,8 @@ def test_esc_cancels_first_then_leaves(tmp_path):
     drv.frame(_DT)
     drv.frame(_DT)
     assert ws.screen == "settings" and ws.system.get("name") == "Ada"
+    ws.input_policy.back()                      # This console's page, then Settings
+    assert ws.screen == "settings" and not sl.rows.over()
     ws.input_policy.back()
     assert ws.screen != "settings"
 

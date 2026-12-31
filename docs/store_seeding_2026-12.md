@@ -71,7 +71,7 @@ editor Notes is a cart over. The Editor is the OS's tool for making carts;
 Junior is one way of using it (§5).
 
 **The core carts**, frozen as today's packed roster cut to `moy_seed.CORE`
-(Achievements, Appearance, Files, Get Carts, the Wallpaper slot; §11 row 6
+(Achievements, Files, Get Carts, the Wallpaper slot; §11 row 6
 gives their packed size). CORE keeps its meaning, the official carts the
 shell opens or names by id and a console never removes, and gains one: **the
 roster the image itself carries**. `tests/test_official_carts.py` already
@@ -329,7 +329,7 @@ nothing beyond the app API's contexts, `docs/app_api_v1.md`). Two crossings
 come first: the shell's media status calls `music_app.follow`
 (`runtime/shell/console.py`), and My Art shares `drawing_pages` with
 Paint. Each is cut into the shell or the shared module before its app
-leaves. Files, Get Carts and Appearance are core and stay.
+leaves. Files and Get Carts are core and stay.
 
 ## 5. The browser console
 

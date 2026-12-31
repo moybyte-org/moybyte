@@ -480,7 +480,7 @@ echo "== packing carts"
 # asks tools/gen_device_carts.py which folders declare a "web" target instead
 # of carrying a hand-written list that nothing compared against system_carts/.
 # (The WALLPAPER carts ride along even though they never appear on the
-# run-grid: they are the Appearance app's CARTS catalog, owner report
+# run-grid: they are Theme and wallpaper's Carts tab, owner report
 # 2026-07-31. Excluded here are the test fixtures, each by `"fixture": true` in
 # its OWN manifest, the official carts no store is seeded with, each by
 # `"seed": false`, and any cart whose `"targets"` line leaves out "web".)

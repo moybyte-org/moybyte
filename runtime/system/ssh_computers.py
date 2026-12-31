@@ -207,12 +207,12 @@ def set_dev(ws, on):
 
 def dev_refusal(ws):
     if not dev_on(ws):
-        return "Developer access is off: Settings, Computers turns it on, at the console"
+        return "Developer access is off: Settings, Computers with SSH access turns it on, at the console"
     if not _ssh.signed_in():
         return "this command is for a computer signed in over SSH"
     fp = _ssh._N.who()
     if not fp:
-        return "signed in with the password: add this computer's key in Settings, Computers"
+        return "signed in with the password: add this computer's key in Settings, Computers with SSH access"
     if not any(k[0] == fp for k in keys(ws)):
-        return "this computer was removed in Settings, Computers"
+        return "this computer was removed in Settings, Computers with SSH access"
     return None

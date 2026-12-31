@@ -69,7 +69,7 @@ def _settle_mtimes(root):
 def _open(ws, root, app):
     import json
     from runtime import cart_index as ci, moy_carts
-    if app in ("settings", "licences", "achievements"):
+    if app in ("settings", "licences", "achievements", "appearance"):
         ws.open_settings()
         if app != "settings":
             ws.settings_layer.open_page(app)
@@ -514,7 +514,7 @@ def _story_turned(ws):
 
 
 def _mode_changed(ws):
-    a = _inst(ws, "AppearanceAppLayer")
+    a = ws.settings_layer.appearance
     a._theme.set_variant("dark" if a.choices()["variant"] != "dark" else "light")
     a.acted()
     _theme_cards_made(a)
@@ -522,7 +522,7 @@ def _mode_changed(ws):
 
 def _theme_to(name):
     def changed(ws):
-        a = _inst(ws, "AppearanceAppLayer")
+        a = ws.settings_layer.appearance
         a._theme.set(name if a.choices()["theme"] != name else "moy")
         a.acted()
         _theme_cards_made(a)
@@ -535,10 +535,10 @@ def _theme_cards_made(a):
     which cards a frame reaches decides which are made first, so the
     desks would otherwise show a picture landing on different frames."""
     import uitree as S
-    from runtime import appearance_app
+    from runtime import appearance_ui
     a._refresh()
     a.fill_owed = False
-    a.engine.run(appearance_app.fill, a, action="fill")
+    a.engine.run(appearance_ui.fill, a, action="fill")
     S.commit(a.engine)
     e = a.engine
     e.pics.budget = 1 << 30
@@ -550,7 +550,7 @@ def _theme_cards_made(a):
 
 
 def _accent_changed(ws):
-    a = _inst(ws, "AppearanceAppLayer")
+    a = ws.settings_layer.appearance
     a.change("accent", a.accents[3][1])
 
 
@@ -582,12 +582,13 @@ class _NoMark:
         pass
 
 
-_CLS = {"files": "FilesAppLayer", "storybook": "StorybookAppLayer",
-        "appearance": "AppearanceAppLayer"}
+def _app(ws, app):
+    return ws.settings_layer.appearance if app == "appearance" else _inst(
+        ws, {"files": "FilesAppLayer", "storybook": "StorybookAppLayer"}[app])
 
 
 def _gen(ws, app):
-    return _inst(ws, _CLS[app]).engine.gens()
+    return _app(ws, app).engine.gens()
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
@@ -607,7 +608,7 @@ def test_a_change_the_page_shows_moves_its_gen(tmp_path, change, bufs):
     p.drag(kind, -ch, steps=3, release=False)
     was = _gen(p.a, app)
     for ws in (p.a, p.b):
-        a = _inst(ws, _CLS[app])
+        a = _app(ws, app)
         d = a._damage
         a._damage = _NoMark(d)
         try:
@@ -793,7 +794,7 @@ def test_the_debt_is_paid_while_the_window_buffer_lags(tmp_path, bufs, refill):
     was never paid. The debt is the last frame's rows, copied, whatever the
     buffer holds; the buffer is refilled after, on a frame with nothing to
     paint, byte-equal to its page on the glass."""
-    p = Pair(tmp_path, "settings", bufs)
+    p = Pair(tmp_path, "achievements", bufs)
     w = p.a.wm
     if not refill:
         w.refill_step = lambda: False

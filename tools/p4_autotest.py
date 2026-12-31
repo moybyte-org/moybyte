@@ -962,8 +962,8 @@ class P4Board:
 
     @staticmethod
     def settings_scrolled(st):
-        """How far the Settings page has scrolled since it opened: how far
-        its focused row (Wi-Fi, which a drag leaves focused) moved up."""
+        """How far Settings' page has scrolled since it opened: how far its
+        focused row (which a drag leaves focused) moved up."""
         s = st.get("settings") or {}
         box = s.get("focus_box")
         return None if box is None else box[1]
@@ -1004,8 +1004,11 @@ def _tour(board):
     check("open settings -> window", "settings" in st.get("order", ()),
           str(st.get("order")))
 
-    # Scroll the page: swipe it up, expect its rows to move up and STAY
+    # Scroll a page of it (the time zones): swipe it up, expect its rows to move up and STAY
     # there after the release (the on-glass "thrown back to the start" bug).
+    board.cmd("py ws.settings_layer.open_page('tz')")
+    board.drain(1.0)
+    st = board.state()
     y0 = board.settings_scrolled(st)
     board.swipe_settings(st)
     st = board.state()
@@ -1020,8 +1023,8 @@ def _tour(board):
     line = board.open("appearance")
     board.drain(0.5)
     st = board.state()
-    check("appearance opens", "appearance" in st.get("order", ()),
-          "%s | cart=%s" % (line, st.get("appearance_cart")))
+    check("appearance opens", "settings" in st.get("order", ()),
+          line)
 
     board.open("projects")
     board.drain(6.0)              # cover pop-in settles

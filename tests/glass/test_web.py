@@ -1064,7 +1064,7 @@ SSH_STATE = ("(lambda z, s: (bool(s.status() and s.status()[0]), z._state['refus
 def _needs_ssh(z):
     """Skips a test of the board's shell (SSH, or the page's Terminal, a
     face of the same server) where its person switched SSH off in the page's
-    Settings, Services, or it was refused for memory beside a service. Its
+    Settings, Running in the background, or it was refused for memory beside a service. Its
     password is set (`_needs_password`)."""
     serving, refused = z.peek(SSH_STATE)
     if not serving:
@@ -3055,7 +3055,7 @@ def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, s
     _rc, ls0, _err = ssh.run("ls %s" % CARTS)
     log = []
     steps = sign_in(zero) + web_e2e.menu_pick("Settings") + web_e2e.settings_row("appearance") + [
-        {"waitFor": "window.__moyState().then(s => s.stack.includes('appearance'))",
+        {"waitFor": "window.__moyState().then(s => (s.input.stop || '').endsWith('/use'))",
          "timeout": 30000}, {"wait": 1000},
         # From the theme cards' first row: their second, Mode, Accent, Tint.
         ] + _appearance_change("TINT", DOWN, DOWN, DOWN, DOWN, RIGHT) + \
@@ -3318,7 +3318,7 @@ def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_p
         assert folder in (_tagged(out, "IMPORTED") or ""), out[-1500:]
         row = _tagged(out, "SVCROW")
         assert row == "app:%s/on" % app_id, \
-            "Settings, Services showed no switch for %s: its walk ended on %r" % (app_id, row)
+            "Settings, Running in the background showed no switch for %s: its walk ended on %r" % (app_id, row)
         run = _setting(ssh, RUN_KEY)
         assert (run or {}).get(app_id) is True, "the board took the switch: %r" % run
         rc, _o, err = ssh.run("settings set %s %s" % (key, json.dumps(value)))
@@ -3464,9 +3464,9 @@ CLICK_SHOTS = os.environ.get("MOYBYTE_CLICK_SHOTS")
 def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_services(
         zero, mirror, tmp_path):
     """With Moy Mesh's service running on the board, SSH switched on in the
-    page's Settings, Services, has no memory to start in: the page's
+    page's Settings, Running in the background, has no memory to start in: the page's
     notification says "Can't start SSH: not enough memory", a click on it
-    opens Settings, Services, whose SSH row says so beside its switch, and
+    opens Settings, Running in the background, whose SSH row says so beside its switch, and
     SSH switched off there leaves Moy Mesh running on the board (owner,
     2026-12-09: the person chooses what to turn off). A run with
     MOYBYTE_CLICK_SHOTS names a folder that keeps each step's page. A board

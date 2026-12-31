@@ -26,7 +26,7 @@ it, the collector's stops summed (`gc`). The groups, in the order they run:
     mem       heapcaps and the python heap on a settled desk
     idle      the home (or desk) idle
     menu      the system menu's open, idle and a move along its rows
-    apps      Calc, Settings, Files, Appearance, Storybook, Get Carts
+    apps      Calc, Settings, Files, Storybook, Get Carts
     paint     Paint's open, idle, stroke and (windowed) window drag
     projects  the PROJECTS window's drag (windowed tiers)
     notes     Notes' editor typed into, one key every 4 frames
@@ -651,7 +651,7 @@ def run_groups(b, out, only):
         r.sysmenu()
     if want("apps"):
         r.apps([("calc", "Calc", "h"), ("settings", "Settings", "v"),
-                ("files", "Files", "v"), ("appearance", "Appearance", "v"),
+                ("files", "Files", "v"),
                 ("storybook", "Storybook", "v"),
                 ("getcarts", "Get Carts", "v")])
     if want("paint"):

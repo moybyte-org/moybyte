@@ -601,7 +601,7 @@ def cmd_pair(b, a):
     host_key = b.pyval(pcs + "host_key(ws)", timeout=20)
     if not host_key:
         raise BoardError("%s has no SSH host key yet. On the console: Settings, Console password, set one; "
-                         "then Settings, Services, turn SSH on. Then pair again" % a.board)
+                         "then Settings, Running in the background, turn SSH on. Then pair again" % a.board)
     host = a.host or b.pyval("__import__('ssh_service').hostname(ws)", timeout=20) + ".local"
     got = b.pyval(pcs + "ask(ws, %r)" % board_net.public_key(), timeout=20)
     if got is None:
@@ -609,16 +609,16 @@ def cmd_pair(b, a):
     board_net.remember(a.board, host, host_key)
     if not a.keep_password:
         b.pyexec(pcs + "set_password_in(ws, False)", timeout=20, strict=True)
-        print("SSH there takes the computers it knows and no password now: Settings, Computers, "
+        print("SSH there takes the computers it knows and no password now: Settings, Computers with SSH access, "
               "Password sign-in")
     if got == "in":
         print("%s lets this PC in already" % a.board)
     else:
-        print("this PC asked. On the console: Settings, Computers, Add")
+        print("this PC asked. On the console: Settings, Computers with SSH access, Add")
     print("its Developer access, on the same page, is what `--net` runs through")
     if b.pyval("__import__('ssh_service')._state['serving']", timeout=20) is False:
         print("its SSH is off now. On the console: Settings, Console password, set one if there is "
-              "none; then Settings, Services, turn SSH on")
+              "none; then Settings, Running in the background, turn SSH on")
     return 0
 
 

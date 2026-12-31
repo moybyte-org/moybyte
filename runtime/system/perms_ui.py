@@ -18,7 +18,7 @@ the one way out of it. Signing out ends the app's use at once, and the home is
 told when it answers; while it has not, the row says so and can be forgotten.
 A home never says whether it ended the sign-in, so both say where to look.
 
-A shipped app the shell runs as its own layer (Files, Paint, Appearance) holds
+A shipped app the shell runs as its own layer (Files, Paint, Music) holds
 no grant to narrow and is not listed. The page is a `uitree` build that
 Settings hosts (`PermsPage`); it reaches the shell through its AppContext
 (`PermsPage.NEEDS`): the carts role for the shelf, the install role for the

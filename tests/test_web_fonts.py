@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from runtime import appearance_app, host_app  # noqa: F401  (import order: the runtime path)
+from runtime import appearance_ui, host_app  # noqa: F401  (import order: the runtime path)
 from runtime import appearance, fontset, layout_base
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

@@ -350,7 +350,7 @@ GOLDEN_EXCLUDE = {}
 # test_every_registered_app_is_covered), so adding a tab or an app without
 # adding its golden is a red test rather than a silent coverage hole.
 TABS = ("cards", "blocks", "code", "paint", "map", "scene", "music")
-APPS = ("artwork", "myart", "appearance", "storybook", "files", "handbook", "getcarts", "jukebox",
+APPS = ("artwork", "myart", "storybook", "files", "handbook", "getcarts", "jukebox",
         "terminal")
 
 # Apps that are CARTS, not registered layers (#181): rendered by RUNNING them,
@@ -1073,6 +1073,11 @@ def _surface_plan(ws, cfg):
     plan.append(("settings_log", syslog))
     plan.append(("settings_permissions",
                  lambda: ws.settings_layer.open_page("permissions")))
+    plan.append(("settings_appearance", ws.open_appearance))
+    if cfg.get("appearance"):
+        plan.append(("settings_appearance_walls", _walls_page(ws)))
+        plan.append(("settings_appearance_name", _after_appearance(ws, _name_page(ws))))
+        about = _after_appearance(ws, about)
     plan.append(("about", about))
     plan.append(("unlock_banner", unlock))
     cart = _cart_by_title(ws, _EDITOR_CART)
@@ -1090,24 +1095,15 @@ def _surface_plan(ws, cfg):
             ws.open_in_editor(cart)
             ws.text.set_menu_view(tab)
         plan.append(("editor_" + tab, enter))
-    pages = False
     for app in APPS:
         if app == "terminal":
             continue                     # last: its session's lines are its own
         enter = (lambda app=app: ws.spine.open_app(ws.app(app)))
         if app == "getcarts":
             enter = _open_get_carts(ws)
-        if pages:
-            enter = _after_appearance(ws, enter)
-            pages = False
         plan.append(("app_" + app, enter))
         if app == "getcarts":
             plan.append(("app_getcarts_consent", _get_carts_consent(ws)))
-        if app == "appearance" and cfg.get("appearance"):
-            plan.append(("app_appearance_walls", _walls_page(ws)))
-            plan.append(("app_appearance_name",
-                         _after_appearance(ws, _name_page(ws))))
-            pages = True
     for surface, title in APP_CARTS:
         # each app cart opens as itself: on a desk the run window the one
         # before stood in goes first, or the next would open in its size
@@ -1566,15 +1562,15 @@ def _walls_page(ws):
     """The Appearance page's wallpapers (docs/history/look_2026-10.md step 20): the
     tabs over the cards, on the tab of the wallpaper in use."""
     def enter():
-        ws.app("appearance").open_walls()
+        ws.settings_layer.appearance.open_walls()
     return enter
 
 
 def _name_page(ws):
-    """The Appearance page on a `custom` made from Moy with one accent, its
+    """Theme and wallpaper on a `custom` made from Moy with one accent, its
     NAME dialog open with a name typed (§9 phase 6 step 8)."""
     def enter():
-        app = ws.app("appearance")
+        app = ws.settings_layer.appearance
         ws.look.change("accent", _ui().theme_accents()[9][1])
         ws.look.tick(0.0)
         assert ws.look.theme_name == "custom"
@@ -1588,7 +1584,7 @@ def _after_appearance(ws, enter):
     no dialog, and a `custom` the page made gone, the page on Moy with the
     theme in use focused, as it opens."""
     def go():
-        app = ws.app("appearance")
+        app = ws.settings_layer.appearance
         if ws.look.theme_name == "custom":
             ws.look.set_theme("moy")
             ws.carts_store.delete({"path": os.path.join(ws.carts_root,
@@ -1902,9 +1898,9 @@ WIDE_PAGES = ("wifi", "tz", "achievements", "licences", "permissions", "password
 
 
 def _wide_plan(ws, cfg):
-    """Settings and Appearance over the whole of a wide glass
+    """Settings and its Theme and wallpaper over the whole of a wide glass
     (moy_ui.h's MOY_UI_COLUMN): the rows at the page's top and at its foot,
-    and Appearance; in one theme the pages the rows open too."""
+    and Theme and wallpaper; in one theme the pages the rows open too."""
     from runtime import host_app
     drv = host_app.ConsoleDriver(ws)
 
@@ -1939,7 +1935,7 @@ def _wide_plan(ws, cfg):
     plan = [("wide_settings", full("settings", ws.open_settings)), ("wide_settings_foot", foot)]
     if cfg.get("theme") == "window":
         plan += [("wide_" + p, page(p)) for p in WIDE_PAGES]
-    return plan + [("wide_appearance", full("appearance", lambda: ws.spine.open_app(ws.app("appearance"))))]
+    return plan + [("wide_appearance", full("settings", ws.open_appearance))]
 
 
 def _pad_plan(ws, cfg):
@@ -2818,7 +2814,7 @@ def _pages_plan(ws, cfg):
         ws.home.go_home()
         if desktop:
             ws.home.open_desk()
-        ws.spine.open_app(ws.app("appearance"))
+        ws.open_appearance()
         assert ws.look.edit_file()
 
     def loading():
@@ -3669,7 +3665,10 @@ def surface_names(config_name):
         names += ["desk", "desk_window_calc", "desk_window_projects"]
     names += ["launcher", "settings"]
     names += ["settings_achievements", "settings_licences", "settings_licence",
-              "settings_log", "settings_permissions", "about", "unlock_banner"]
+              "settings_log", "settings_permissions", "settings_appearance"]
+    if cfg.get("appearance"):
+        names += ["settings_appearance_walls", "settings_appearance_name"]
+    names += ["about", "unlock_banner"]
     names += ["editor_" + t for t in TABS]
     for a in APPS:
         if a == "terminal":
@@ -3677,8 +3676,6 @@ def surface_names(config_name):
         names.append("app_" + a)
         if a == "getcarts":
             names.append("app_getcarts_consent")
-        if a == "appearance" and cfg.get("appearance"):
-            names += ["app_appearance_walls", "app_appearance_name"]
     names += ["script_console"]
     for a, _title in APP_CARTS:
         names.append("app_" + a)

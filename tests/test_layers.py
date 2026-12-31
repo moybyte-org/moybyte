@@ -96,13 +96,11 @@ CROSSINGS = {
     "bar_layer": ("the bar a surface lays its verbs on",
                   ("editor_app", "update_ui")),
     "chrome": ("the console's stateless base: the palette and the responsive layout",
-               ("theme_editor", "cart_api", "web_console", "setup_ui", "code_layer",
+               ("theme_editor", "cart_api", "web_console", "setup_ui", "appearance_ui", "code_layer",
                 "handbook_source", "game_card")),
     "handbook_book": ("the Handbook's verb pages are the verb table's words: completion shows a "
                       "verb's signatures and first line from them, as the Handbook does",
                       ("code_complete",)),
-    "appearance_app": ("Set up's look step draws each theme's card as Appearance's cards do",
-                       ("setup_ui",)),
     "cover_cache": ("a cart's cover as the home decoded it: Set up's last step shows one (`image.cart`), "
                     "and a game's own start stands under its",
                     ("setup_ui", "game_boot")),

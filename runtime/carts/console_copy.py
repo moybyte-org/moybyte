@@ -48,7 +48,7 @@ def why(st):
     left = st.get("leaves") if st else None
     if left is None:
         return ""
-    return "Works offline leaves %s for carts and saves." % (
+    return "The console's copy leaves %s for carts and saves." % (
         _mb(left) if left >= 1000000 else "%d KB" % (left // 1000))
 
 

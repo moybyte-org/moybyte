@@ -180,7 +180,7 @@ def test_moys_appearance_accents_read_in_day_and_night():
     """Every accent Appearance offers on Moy, in Day and Night: every pair
     of theme.pairs reaches theme.contrast, and the focus colour on the
     current plate does, but for the pinned PLATE_UNDER."""
-    from runtime.appearance_app import OFFERED
+    from runtime.appearance_ui import OFFERED
     by_name = {n: a for n, a, _d in TH["accents"] + TH["presets"]}
     assert len(OFFERED) + 1 == 8, "Appearance's swatches are the theme's own and seven"
     under = set()

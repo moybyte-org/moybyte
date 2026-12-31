@@ -13,7 +13,7 @@ from audio_session import console_volume
 _SET_ROW_H = 26
 
 # (The panel colors are the selectable THEME tokens -- chrome.theme_colors,
-# picked in the Appearance app; the default is Moy's Day.)
+# picked in Theme and wallpaper; the default is Moy's Day.)
 
 
 # -- the front page's way back (runtime/shell/front_page.py) ------------------

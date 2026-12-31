@@ -329,11 +329,8 @@ def test_the_bar_draws_the_themes_set(tmp_path):
 
 def test_one_icon_one_meaning_for_the_round_4_pairs():
     """The gear means Settings alone and `dup` Duplicate alone (D-22):
-    Appearance wears the palette and the sprite tab's Copy the clipboard
-    (design review R4-15, R4-16)."""
+    the sprite tab's Copy wears the clipboard (design review R4-16)."""
     from runtime import editor_sprite
-    assert iconsets.slot_of("appearance") == iconsets.SLOT["palette"]
-    assert iconsets.slot_of("appearance") != iconsets.slot_of("settings")
     copy = [slot for oid, _label, slot in editor_sprite.OPS if oid == "copy"]
     assert copy == ["copy"]
 
