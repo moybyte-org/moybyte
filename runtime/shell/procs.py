@@ -77,6 +77,7 @@ import player_fit as _fit
 import iconsets as _iconsets
 import audio_session as _aud
 from player import BAR_TYPES
+from layers import _strip_tap
 import moy_play as _P
 try:
     import moy_loop as _loop
@@ -297,7 +298,7 @@ class Procs:
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
         self.serving = None         # the Proc whose run `ws.run` is, between them
-        self.back = None            # the app a handheld's game ends to (`go_back`), its cart
+        self.back = None            # the app a handheld's game or system app ends to (`go_back`), its cart
         self._scr = [None, -1, -1, None]    # the front Run, the set's size, the stack's gen and
                                             # the front's cart (`screen_moved`)
 
@@ -878,6 +879,7 @@ class Procs:
         _P.promote(pl.pid if pl.pid is not None else 0)
         self._unmute(pl)
         pl.win_state = RUNNING
+        _strip_tap(ws)              # a press under way is the run's it began over (InputRouter._owner)
         pic, ws.run.picture = ws.run.picture, None
         if pic is not None:
             ws.run.canvas.run_put(pic)

@@ -24,7 +24,13 @@ known, and the time of day in the console's time zone.
                     again when its summer time turns)
   set_server(name)  the NTP server the board's next sync asks (None: the
                     kernel's default, pool.ntp.org)
-  ZONES             the zones the Settings picker names: (place, TZ string)
+  sun(t=None)       when the sun rises and sets on `t`'s day, minutes after
+                    the zone's midnight: (0, 1440) where it doesn't set,
+                    both noon where it doesn't rise; None while the clock is
+                    not synced and no `t` is given
+  ZONES             the zones the Settings picker names: (place, TZ string,
+                    latitude, longitude), the last two whole degrees, one
+                    place amid the zone's people, for `sun`
 
 The times here are Unix seconds. `time.time()` counts from its platform's
 epoch: 1970 on the host, the unix port and the browser, 2000 on a board's
@@ -41,53 +47,54 @@ counted), its time local and 02:00 when absent. A summer zone given without
 rules takes the US ones, `M3.2.0,M11.1.0`, as POSIX implementations do.
 """
 
+import math
 import time
 
 UTC = "UTC0"
 SYNCED = 1                  # native/moy_net/moy_net.h's MOY_CLOCK_SYNCED
 
 # The Settings picker's zones, west to east: the place a reader knows each by,
-# and its rules as of 2026.
+# its rules as of 2026, and where its sun is read for.
 ZONES = (
-    ("Honolulu", "HST10"),
-    ("Anchorage", "AKST9AKDT,M3.2.0,M11.1.0"),
-    ("Los Angeles", "PST8PDT,M3.2.0,M11.1.0"),
-    ("Phoenix", "MST7"),
-    ("Denver", "MST7MDT,M3.2.0,M11.1.0"),
-    ("Mexico City", "CST6"),
-    ("Chicago", "CST6CDT,M3.2.0,M11.1.0"),
-    ("New York", "EST5EDT,M3.2.0,M11.1.0"),
-    ("Bogota, Lima", "<-05>5"),
-    ("Halifax", "AST4ADT,M3.2.0,M11.1.0"),
-    ("Santiago", "<-04>4<-03>,M9.1.6/24,M4.1.6/24"),
-    ("Sao Paulo, Buenos Aires", "<-03>3"),
-    ("UTC", UTC),
-    ("London, Dublin", "GMT0BST,M3.5.0/1,M10.5.0"),
-    ("Lisbon", "WET0WEST,M3.5.0/1,M10.5.0"),
-    ("Lagos", "WAT-1"),
-    ("Paris, Berlin, Belgrade", "CET-1CEST,M3.5.0,M10.5.0/3"),
-    ("Johannesburg", "SAST-2"),
-    ("Cairo", "EET-2EEST,M4.5.5/0,M10.5.4/24"),
-    ("Athens, Helsinki, Kyiv", "EET-2EEST,M3.5.0/3,M10.5.0/4"),
-    ("Istanbul", "<+03>-3"),
-    ("Moscow", "MSK-3"),
-    ("Nairobi", "EAT-3"),
-    ("Tehran", "<+0330>-3:30"),
-    ("Dubai", "<+04>-4"),
-    ("Karachi", "PKT-5"),
-    ("Delhi, Mumbai", "IST-5:30"),
-    ("Kathmandu", "<+0545>-5:45"),
-    ("Dhaka", "<+06>-6"),
-    ("Bangkok, Jakarta", "<+07>-7"),
-    ("Singapore", "<+08>-8"),
-    ("Beijing, Shanghai", "CST-8"),
-    ("Perth", "AWST-8"),
-    ("Tokyo", "JST-9"),
-    ("Seoul", "KST-9"),
-    ("Adelaide", "ACST-9:30ACDT,M10.1.0,M4.1.0/3"),
-    ("Brisbane", "AEST-10"),
-    ("Sydney, Melbourne", "AEST-10AEDT,M10.1.0,M4.1.0/3"),
-    ("Auckland", "NZST-12NZDT,M9.5.0,M4.1.0/3"),
+    ("Honolulu", "HST10", 21, -158),
+    ("Anchorage", "AKST9AKDT,M3.2.0,M11.1.0", 61, -150),
+    ("Los Angeles", "PST8PDT,M3.2.0,M11.1.0", 37, -120),
+    ("Phoenix", "MST7", 33, -112),
+    ("Denver", "MST7MDT,M3.2.0,M11.1.0", 40, -106),
+    ("Mexico City", "CST6", 20, -100),
+    ("Chicago", "CST6CDT,M3.2.0,M11.1.0", 38, -91),
+    ("New York", "EST5EDT,M3.2.0,M11.1.0", 40, -78),
+    ("Bogota, Lima", "<-05>5", -4, -76),
+    ("Halifax", "AST4ADT,M3.2.0,M11.1.0", 45, -63),
+    ("Santiago", "<-04>4<-03>,M9.1.6/24,M4.1.6/24", -33, -71),
+    ("Sao Paulo, Buenos Aires", "<-03>3", -29, -52),
+    ("UTC", UTC, 0, 0),
+    ("London, Dublin", "GMT0BST,M3.5.0/1,M10.5.0", 53, -3),
+    ("Lisbon", "WET0WEST,M3.5.0/1,M10.5.0", 39, -9),
+    ("Lagos", "WAT-1", 6, 3),
+    ("Paris, Berlin, Belgrade", "CET-1CEST,M3.5.0,M10.5.0/3", 48, 14),
+    ("Johannesburg", "SAST-2", -28, 28),
+    ("Cairo", "EET-2EEST,M4.5.5/0,M10.5.4/24", 30, 31),
+    ("Athens, Helsinki, Kyiv", "EET-2EEST,M3.5.0/3,M10.5.0/4", 47, 26),
+    ("Istanbul", "<+03>-3", 40, 33),
+    ("Moscow", "MSK-3", 55, 38),
+    ("Nairobi", "EAT-3", -1, 37),
+    ("Tehran", "<+0330>-3:30", 34, 52),
+    ("Dubai", "<+04>-4", 25, 55),
+    ("Karachi", "PKT-5", 29, 69),
+    ("Delhi, Mumbai", "IST-5:30", 23, 77),
+    ("Kathmandu", "<+0545>-5:45", 28, 85),
+    ("Dhaka", "<+06>-6", 24, 90),
+    ("Bangkok, Jakarta", "<+07>-7", 4, 103),
+    ("Singapore", "<+08>-8", 1, 104),
+    ("Beijing, Shanghai", "CST-8", 35, 117),
+    ("Perth", "AWST-8", -32, 116),
+    ("Tokyo", "JST-9", 36, 138),
+    ("Seoul", "KST-9", 37, 127),
+    ("Adelaide", "ACST-9:30ACDT,M10.1.0,M4.1.0/3", -34, 138),
+    ("Brisbane", "AEST-10", -23, 150),
+    ("Sydney, Melbourne", "AEST-10AEDT,M10.1.0,M4.1.0/3", -36, 147),
+    ("Auckland", "NZST-12NZDT,M9.5.0,M4.1.0/3", -39, 175),
 )
 
 _FLOOR_YEAR = 2020          # a machine clock before this was never set
@@ -255,6 +262,8 @@ _zone = [UTC, parse(UTC)]
 # The transitions of the year last asked about, Unix seconds:
 # [first second, past the last, summer starts, summer ends].
 _year = [0, 0, 0, 0]
+# The day `sun` last answered for: [first second asked, past its last, the answer].
+_sun = [0, 0, None]
 
 
 def set_zone(tz):
@@ -264,7 +273,7 @@ def set_zone(tz):
     if not ok:
         tz, z = UTC, parse(UTC)
     _zone[0], _zone[1] = tz, z
-    _year[0] = _year[1] = 0
+    _year[0] = _year[1] = _sun[1] = 0
     return ok
 
 
@@ -275,9 +284,9 @@ def zone():
 def place(tz):
     """The picker's name for `tz`, else its standard name (a TZ string set
     some other way)."""
-    for name, t in ZONES:
-        if t == tz:
-            return name
+    for row in ZONES:
+        if row[1] == tz:
+            return row[0]
     z = parse(tz)
     return z[0] if z is not None else "UTC"
 
@@ -318,6 +327,44 @@ def offset(t):
     start, end = yr[2], yr[3]
     summer = start <= t < end if start < end else not end <= t < start
     return z[3] if summer else std
+
+
+def _daylight(yday, lat, lon, east):
+    """The minutes after midnight the sun rises and sets on the year's day `yday` (from 1) at `lat` and
+    `lon` degrees, `east` seconds east of UTC, to a minute or two (NOAA's short formula)."""
+    a = 2 * math.pi / 365 * (yday - 1)
+    eq = 229.18 * (0.000075 + 0.001868 * math.cos(a) - 0.032077 * math.sin(a)
+                   - 0.014615 * math.cos(2 * a) - 0.040849 * math.sin(2 * a))
+    tilt = (0.006918 - 0.399912 * math.cos(a) + 0.070257 * math.sin(a) - 0.006758 * math.cos(2 * a)
+            + 0.000907 * math.sin(2 * a) - 0.002697 * math.cos(3 * a) + 0.00148 * math.sin(3 * a))
+    lat = math.radians(lat)
+    half = (math.cos(math.radians(90.833)) - math.sin(lat) * math.sin(tilt)) / (math.cos(lat) * math.cos(tilt))
+    if half <= -1:
+        return 0, 1440
+    if half >= 1:
+        return 720, 720
+    noon = 720 - 4 * lon - eq + east / 60
+    half = 4 * math.degrees(math.acos(half))
+    return max(0, int(noon - half + 0.5)), min(1440, int(noon + half + 0.5))
+
+
+def sun(t=None):
+    if t is None:
+        if not synced():
+            return None
+        t = _now()
+    s = _sun
+    if not s[0] <= t < s[1]:
+        day = (t + offset(t)) // 86400
+        std = _zone[1][1]
+        lat, lon = 0, std / 240         # a zone of no row: its offset's meridian, and no season
+        for row in ZONES:
+            if row[1] == _zone[0]:
+                lat, lon = row[2], row[3]
+        east = offset(day * 86400 + 43200 - std)
+        s[2] = _daylight(day - _days(_civil(day)[0], 1, 1) + 1, lat, lon, east)
+        s[0], s[1] = t, (day + 1) * 86400 - east
+    return s[2]
 
 
 SUMMERS = 16                # moy_app.h's MOY_APP_SUMMERS

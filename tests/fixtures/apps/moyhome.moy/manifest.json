@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 7,
+  "version": 8,
   "title": "Moy Home",
   "id": "moyhome",
   "runtime": "lua",
@@ -34,7 +34,7 @@
   "moybyte": {
     "type": "app",
     "front": true,
-    "api": 32,
+    "api": 33,
     "permissions": [
       "http",
       "prefs",

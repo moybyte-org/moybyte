@@ -50,6 +50,7 @@ import ui_draw as _ui_draw
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
+from uitree_app import way_room
 from layout_base import bar_rows, content_of, ground_round, metric_class, window_foot, DESK
 from artwork import colour_name
 from paint_doc import PaintDocument, DESK_W, DESK_H, GAME_W, GAME_H
@@ -144,6 +145,7 @@ s = ui.state(
     up_rows="36 44 1* 207",     # ...the heights of its rows
     up_low="207 1*",            # ...its colours beside the sizes, the colours' side
     up_side=25,
+    lent=False,                 # another app lent it the glass
     up_words=True,              # ...its buttons with their words, else icons alone
     pop_w=162,                  # the colours popover: its width, its cells' columns and side
     pop_cols=8,
@@ -230,6 +232,7 @@ def fill(lay):
     touch = bool(lay.layout.touch)
     _set(lay, "touch", touch)
     _set(lay, "desk", bool(lay.layout.desk))
+    _set(lay, "lent", lay.lent)
     up = lay.layout.up_side
     _set(lay, "upright", up > 0)
     if up:
@@ -473,7 +476,11 @@ def _panel():
 
 
 def _desk_row(words=True, shown=None):
-    with ui.split("row", sizes=(172, 180, "1*", 424 if words else 160), gap=5, pad=0, shown=shown):
+    """`way`: the room at its start for the shell's way back (`App.WAY`)."""
+    with ui.split("row", sizes="{lent?70 142 140 1* %d:172 180 1* %d}" % ((412, 424) if words else (160, 160)), gap=5,
+                  pad=0, shown=shown):
+        with ui.row("row_way", shown="lent"):
+            ui.canvas("way", way_room, h=28, mark=False)
         with ui.row("row_verbs", pad=6, gap=8):
             ui.button("new", alone=True, kind="bar")
             ui.button("open", alone=True, kind="bar")
@@ -729,6 +736,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
     id = "artwork"
     TITLE = "Paint"
     LENDS_BAR = True
+    WAY = "way"
     # The WM's shown protocol (docs/surface_model_v1.md §14.3): `retained`
     # before a window draw, `changed` after it.
     HELD = True
@@ -1419,6 +1427,9 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             self._open("brush")
         self.tool = t
         self._damage.all()
+
+    def way_shown(self):
+        return bool(self.layout.desk) and s.mode == "draw"
 
     def _verb(self, verb):
         art = self._art

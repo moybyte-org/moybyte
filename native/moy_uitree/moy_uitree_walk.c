@@ -148,14 +148,32 @@ static const char *row_key(uit_t *e, int model, int row)
     return model < 0 || row < 0 ? "" : uit_cell(e, model, row, e->slots[model].key);
 }
 
+// `s` put at `at` of the `n` bytes of `out`, as much as fits, and then `sep` and a number: where the
+// next goes. (A page asks for some hundred ids a frame, and the C library's printf is slow.)
+static size_t id_add(char *out, size_t at, size_t n, const char *s)
+{
+    while (*s && at + 1 < n)
+        out[at++] = *s++;
+    out[at] = 0;
+    return at;
+}
+
+static size_t id_int(char *out, size_t at, size_t n, char sep, int v)
+{
+    char t[UIT_INT_MAX], one[2] = {sep, 0};
+    return id_add(out, id_add(out, at, n, one), n, uit_int_text(t, v));
+}
+
 // The id node `k` draws under on row `row`: KEY or ROWKEY/KEY, cut to the
 // toolkit's length.
 static void node_id(uit_t *e, int k, int model, int row, char out[UIT_ID_MAX + 1])
 {
-    if (row < 0)
-        snprintf(out, UIT_ID_MAX + 1, "%s", uit_str(e, NODE(k)->key));
-    else
-        snprintf(out, UIT_ID_MAX + 1, "%s/%s", row_key(e, model, row), uit_str(e, NODE(k)->key));
+    size_t at = 0;
+    if (row >= 0) {
+        at = id_add(out, 0, UIT_ID_MAX + 1, row_key(e, model, row));
+        at = id_add(out, at, UIT_ID_MAX + 1, "/");
+    }
+    id_add(out, at, UIT_ID_MAX + 1, uit_str(e, NODE(k)->key));
 }
 
 // -- the trace's "drew": a text prop's value, compared with the last drawn ----
@@ -2027,7 +2045,7 @@ static UIT_OWN_FRAME void draw_cards(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
                     moy_ui_api_group(c, s, span_of("", 0), NULL);
                 moy_ui_api_group(c, s, sspan(e, a, n), NULL);
                 cap.n = 0;
-                uit_buf_printf(&cap, "%.*s", (int)n, e->scratch.p + a);
+                uit_buf_text(&cap, e->scratch.p + a, n);
                 gid.n = 0;
                 uit_buf_printf(&gid, "%s %.*s", key, (int)n, e->scratch.p + a);
                 moy_ui_api_grid_spread(c, cols, foot, 4, margin, 2);
@@ -3478,11 +3496,13 @@ static void split_id(const uit_t *e, char *out, size_t n, int k, int i, int own)
     int up = NODE(k)->parent;
     while (up > 0 && NODE(up)->kind != UIT_SPLIT)
         up = NODE(up)->parent;
-    int at = snprintf(out, n, "split %s", uit_str(e, NODE(k)->key));
-    if (up > 0 && at > 0 && (size_t)at < n)
-        at += snprintf(out + at, n - (size_t)at, ".%d", k);
-    if (i >= 0 && at > 0 && (size_t)at < n)
-        snprintf(out + at, n - (size_t)at, own ? " %d.%d" : " %d", i, own);
+    size_t at = id_add(out, id_add(out, 0, n, "split "), n, uit_str(e, NODE(k)->key));
+    if (up > 0)
+        at = id_int(out, at, n, '.', k);
+    if (i >= 0)
+        at = id_int(out, at, n, ' ', i);
+    if (i >= 0 && own)
+        id_int(out, at, n, '.', own);
 }
 
 // Where `e` keeps the height the aligned cell of region `sid`, `w` by `h`, was drawn at last: NULL with

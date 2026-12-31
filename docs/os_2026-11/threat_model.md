@@ -241,7 +241,9 @@ Whose sign-in it is hangs on the scripts a process loads
 token is sent for a process alone whose every script is in its app's row, in
 the board's flash. A signed index's hashes are written there by the install,
 before the files land; a cart nobody checked has the hashes of what ran at the
-yes, and counts only while Developer access is on. A changed, added or swapped
+yes and of the service its manifest names, as its folder held it then, and counts
+only while Developer access is on. A service of either has the sign-in only while
+it may work in the background: its `autostart`, or Settings' Services. A changed, added or swapped
 script, on the card or over the web sync, has no sign-in from its next start,
 and a version its index withdrew loses it. A row holds up to three versions of
 an app, about 90 scripts in all, until a start finds the newest alone, so an

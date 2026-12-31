@@ -44,6 +44,10 @@ typedef struct {
 int uit_buf_put(uit_buf_t *b, const char *s, size_t n);         // offset, NUL after; -1 no memory
 int uit_buf_puts(uit_buf_t *b, const char *s);
 int uit_buf_printf(uit_buf_t *b, const char *fmt, ...);         // appended, no NUL counted
+void uit_buf_text(uit_buf_t *b, const char *s, size_t n);       // ...at most `n` bytes of `s` as they are
+void uit_buf_int(uit_buf_t *b, int32_t v);                      // ...a number, what "%ld" says
+#define UIT_INT_MAX 12
+char *uit_int_text(char t[UIT_INT_MAX], int32_t v);             // its text, somewhere in `t`
 void uit_buf_repr(uit_buf_t *b, const char *s, size_t n);       // Python's repr of a text
 void uit_buf_free(uit_buf_t *b);
 

@@ -44,11 +44,10 @@ local WHITE, LIGHTNING = 0xffffff, 0xfdf6d0
 WEATHER = { kinds = KINDS, heavy = HEAVY }
 function WEATHER.of(word) return OF[word or ""] or "clear" end
 
--- In a storm the window and Moy take turns, else the window has one beat in eight. (What drifts and
+-- Moy has every beat; the window every other in a storm, else one in eight. (What drifts and
 -- falls there moves by itself.)
 function WEATHER.clocks(kind, beat)
-    if kind == "storm" then return (beat + 1) // 2, beat // 2 end
-    return beat // 8, beat - beat // 8
+    return kind == "storm" and (beat + 1) // 2 or beat // 8, beat
 end
 
 -- Lightning: one slow swell of light every 22 seconds, half as bright while he sleeps.
@@ -335,7 +334,7 @@ local function open_sky(pen, o, g, big)
     local moon = night and hr > 19 or hr < 5.6
     local t = moon and (hr + 4) % 24 / 9.8 or g.sun
     local sx, sy = x + w * (.1 + .8 * t), y + h * (.62 - (moon and .36 or .44) * sin(clamp(t, 0, 1) * math.pi))
-    if open then
+    if open and (moon or not night) then        -- (nothing in the last of the night: it isn't up yet)
         local r = (moon and 17 or 21) * big
         if not moon then
             pen:c(sx, sy, r * 2.1, 0xfff0c0, .16)

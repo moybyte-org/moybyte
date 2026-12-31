@@ -88,6 +88,13 @@ local function more()
         if src and src.line then src.line:talk() end
     end)
 end
+-- Nothing lets it in, though there is somebody to tell of: the page says that nobody does.
+local function shut_out()
+    local call = prefs.get("calls")
+    if type(call) ~= "table" or #call == 0 or let_in() ~= OUT or moybyte.secret_has("home") == 1 then return false end
+    moybyte.send(ME, "deaf")
+    return true
+end
 local function take()
     let_go()
     idle = false
@@ -161,4 +168,5 @@ function moy_start()
     offer()
     moybyte.every(BEAT, beat)
     beat()
+    if shut_out() and not housed then moybyte.exit() end        -- (last: a long call is cut off)
 end

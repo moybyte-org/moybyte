@@ -37,6 +37,7 @@ local STATE = {
     picks = ui.model { key = "id", id = "", name = "" },
     room_k = "", room = "", song = "", singer = "", playing = false, volume = 0, cover = ui.IMAGE,
     scene = ui.IMAGE,               -- the theme's sky and hills (scene.lua), behind the clock
+    deaf = false,                   -- the service that tells while another app is open isn't let in
     moving = true,                  -- whether it moves, where it can
     behind = "",                    -- a token that still works at the home, told once
     link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", "out", { init = "setup" }),
@@ -181,11 +182,11 @@ function show_scene()
         local sum = #room.lamps > 0 and lights.sum(room.lamps)
         if sum and sum.on + sum.dark > 0 then lit[i] = sum.on > 0 end
     end
-    clear.lit, clear.clock = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6
+    clear.lit, clear.clock, clear.sun = lit, (moybyte.clock(1) or 43200) // 600 % 144 / 6, sun_hour()
     local rooms = ""
     for i = 1, (dark or scene.lamp) and #have.rooms or 0 do rooms = rooms .. (lit[i] == nil and "-" or lit[i] and "1" or "0") end
     PEN.still = not (s.moving and own_surface())
-    local is = table.concat({ tostring(PEN.still), rooms, clear.clock, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
+    local is = table.concat({ tostring(PEN.still), rooms, clear.clock, clear.sun, head_w, head_h, hour, sky_look or "", tostring(dark), tostring(clear.left), tostring(clear.right) }, " ")
     for _, at in ipairs(clear.words or {}) do is = is .. " " .. table.concat(at, ",") end
     if is == scene_is then return end
     scene_is = is
@@ -196,10 +197,25 @@ function show_scene()
     s.scene = ui.image.own("scene")
 end
 
--- The hour in the sky: the clock's, but where the theme shows the other light, its own middle.
+-- The hour by the sun: 7 as it rises and 20 as it sets, whatever the clock says then. The two hours
+-- before it rises are 5 to 7, and from when it sets the evening runs on to half past ten by the clock.
+function sun_hour()
+    local m = (moybyte.clock(1) or 43200) // 600 % 144 * 10     -- the sky moves every ten minutes
+    local rises, sets = moybyte.sun() or 420, moybyte.sun(true) or 1200
+    local at = { { 0, 0 }, { rises - 120, 5 }, { rises, 7 }, { sets, 20 }, { 1350, 22.5 }, { 1440, 24 } }
+    if rises <= 120 then at[1], at[2] = { rises - 121, 0 }, { rises - 120, 5 } end
+    if sets >= 1340 then at[5] = { sets, 22.6 } end
+    local hour = 0
+    for i = 2, #at do
+        local a, b = at[i - 1], at[i]
+        if m >= a[1] and m < b[1] then hour = a[2] + (b[2] - a[2]) * (m - a[1]) / (b[1] - a[1]) end
+    end
+    return hour
+end
+
+-- The hour in the sky: the sun's, but where the theme shows the other light, its own middle.
 function sky_hour()
-    local now = moybyte.clock(1) or 43200
-    local hour = (now // 600 % 144) / 6             -- the sky moves every ten minutes
+    local hour = sun_hour()
     if dark and hour >= 8 and hour < 17.5 then return 23 end
     if not dark and (hour >= 20.5 or hour < 5.5) then return 12 end
     return hour
@@ -1696,6 +1712,7 @@ local function connect()
     local call = {}
     for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
     if JSON.text(call) ~= JSON.text(prefs.get("calls") or {}) then prefs.set("calls", call) end    -- the service's, short to read
+    ui.post("deaf_not")
     if #call > 0 or s.housed then moybyte.service_start() end
     awaits = moybyte.send(ME, "take", callers.known()) > 0
     if awaits then ui.after(1500, "line_free") else src:go() end
@@ -1711,6 +1728,9 @@ ui.hook("line_free", function()
 end)
 -- (One that comes late, from a service the console had paused, is of before this window's own line
 -- opened: what that said since holds, and only where it says nothing is what was told nobody taken.)
+ui.hook("deaf_is", function() s.deaf = true end)
+ui.hook("deaf_not", function() s.deaf = false end)
+moybyte.on("deaf", function() ui.post("deaf_is") end)        -- (the service isn't let in: nobody tells while this page is away)
 moybyte.on("yours", function(_, known, untold)
     if awaits then
         callers.knows(known)
@@ -2128,8 +2148,8 @@ ui.page("found", function()
                  .. "child as well, and this screen doesn't ask first. Look in its Settings, Voice assistants, Expose. For "
                  .. "recipes alone, choose an assistant that has no device control.", { wrap = "word", lines = 7, tone = "dim" })
         said("A console that should open Moy Home whenever it starts: its Settings, Front page, Start in.", { tone = "dim" })
-        ui.button("found_done", { kind = "primary" })
     end)
+    ui.foot(function() ui.button("found_done", { kind = "primary" }) end)
 end, { title = "Your home", shown = "page_shown" })
 
 -- -- locks, doors and alarms -------------------------------------------------------
@@ -2292,6 +2312,7 @@ ui.page("more", function()
     rows = math.min(rows, select(4, content_rect()) // FS - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
+            said("Moy Home can't show you notices while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
@@ -2548,7 +2569,7 @@ local let_is                    -- the word for the link a sign-in has and the s
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     fit.beats = fit.ok() and 0 or fit.beats + 1
-    if fit.beats > (fit.fresh and 0 or 1) then fit_again() end
+    if fit.beats > (fit.fresh and 0 or 1) and not away then fit_again() end
     if tree and over == 1 then cut_moved() end
     dress()
     if ring then ringing() end

@@ -24,8 +24,9 @@ import uitree as S
 import wm_strip_ui
 from shell_layout import SCREENS as _SCREENS
 
-_PAD = wm_strip_ui.PAD
+PAD = wm_strip_ui.PAD
 GAP = wm_strip_ui.GAP
+WAY_W = wm_strip_ui.WAY_W
 
 s = wm_strip_ui.s
 _PAGE = [None]
@@ -72,23 +73,24 @@ def _put(nm, v):
         _DIRTY[0] = True
 
 
-def _states(title, icon, tone, back, unit, inset, full=False):
+def _states(title, icon, tone, back, unit, inset, full=False, way=False):
     page = _page()
     page._bind()
     _put("title", title)
     _put("titled", bool(title))
+    _put("way", way)
     _put("icon", icon)
     _put("tone", tone)
     _put("back_on", back)
     _put("max_icon", "restore" if full else "maximize")
-    scr = _scr(full)
+    scr = _scr(full and not way)
     if _SCR[2] is not scr:
         _SCR[2] = scr
         s._v["scr"] = S._check(s._t["scr"], scr, "s.scr")
         s._ver["scr"] += 1
         _DIRTY[0] = True
     _put("screens_on", bool(scr))
-    _put("pad", max(_PAD, -(-inset // unit)))     # at 1x: the inset's, where that is more
+    _put("pad", max(PAD, -(-inset // unit)))     # at 1x: the inset's, where that is more
     if _DIRTY[0]:
         _DIRTY[0] = False
         pushed = getattr(page, "committed", None)
@@ -264,11 +266,11 @@ def reset():
     _PAGE[0] = None
 
 
-def draw(cv, th, rect, unit, title, icon, tone, back, inset, full=False):
+def draw(cv, th, rect, unit, title, icon, tone, back, inset, full=False, way=False):
     """A frame of the strip page onto `cv` at `rect` (the strip of a frame
     drawn bare, or a full-screen window's row: `full`, its maximise drawn
-    as restore), the toolkit's target the host's frame set given back."""
-    page = _states(title, icon, tone, back, unit, inset, full)
+    as restore; `way`: the way back alone), the toolkit's target the host's frame set given back."""
+    page = _states(title, icon, tone, back, unit, inset, full, way)
     if page._damage is None:
         page._damage = _NoDamage()
     D = _D[0]

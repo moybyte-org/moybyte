@@ -94,6 +94,8 @@ def ws(tmp_path):
     N.vault_reset()
     signin._left.clear()
     signin._wants.clear()
+    signin._said.clear()
+    signin._changed.clear()
     yield w
     w.signin.leave()
     signin.stop()
@@ -123,7 +125,9 @@ def test_the_version_an_index_listed_is_signed_in_and_a_changed_one_is_not(A, T)
     assert N.proof_of(A.pid) == P_CHECKED, "what runs is what was read"
     assert A.again() == P_OTHER
     assert A.ask("state", NAME) == 0 and A.ask("get", A.srv.url + "/api/") == "refused"
-    assert "can't check it" in str(A.ws.notice_up)
+    assert "isn't signed in" in str(A.ws.notice_up) and "Get Carts" in str(A.ws.notice_up)
+    A.ws.notices.withdraw(A.ws.notice_up[0])
+    assert A.again() == P_OTHER and A.ws.notice_up is None, "said once"
     assert signin.lost(ID)
 
 
@@ -301,6 +305,25 @@ def test_a_withdrawn_app_is_signed_out_whatever_its_folder_says(A, T, shelf):  #
     assert A.open() == P_OTHER
 
 
+def test_an_app_a_person_said_yes_to_stays_signed_in_once_an_index_lists_it(A, T):  # noqa: F811
+    """A cart pushed by hand and signed in by a yes: a signed index's version of it over it needs no new
+    sign-in, and no Developer access from then on."""
+    ssh_computers.set_dev(A.ws, True)
+    assert A.open() == P_OTHER
+    assert N.code_put(ID, 1, N.proof_sums(A.pid)) == 0      # (the page's yes: MOY_VAULT_SAID_YES)
+    _signed_in(T)
+    T.go()
+    assert N.proof_of(A.pid) == P_YES and A.ask("state", NAME) in (1, 2)
+    A.edit()                                                # the new version
+    pkg.vouch(str(A.dir), {"folder": "house.moy", "reviewed": True}, A.files())
+    ssh_computers.set_dev(A.ws, False)
+    assert A.again() == P_CHECKED
+    assert [r[3] for r in signin.rows()] == [True] and A.ask("state", NAME) in (1, 2)
+    A.edit()
+    signin.vouch(ID, A.files())                             # and the one after it
+    assert A.again() == P_CHECKED and A.ask("state", NAME) in (1, 2)
+
+
 def test_an_install_vouches_only_for_a_signed_index(A, T):  # noqa: F811
     stage = str(A.dir)
     pkg.vouch(stage, {"folder": "house.moy", "reviewed": True}, A.files())
@@ -341,3 +364,121 @@ def test_text_that_is_no_file_of_the_folder_is_never_known(A, T):  # noqa: F811
 
 def test_the_permission_asks_in_plain_words():
     assert app_perms.row("signin")[app_perms.PROMPT] == "Ask you to sign in to Home Assistant"
+
+
+SERVICE = """
+function moy_start() moybyte.every(1000, function() end) end
+"""
+
+
+def _yes(A, T, monkeypatch):  # noqa: F811
+    """The sign-in page's yes for the app in front (the phone and the home are test_signin_page's)."""
+    page = A.ws.signin
+    signin._left.clear()
+    monkeypatch.setattr(page, "_show", lambda: setattr(page, "step", "phone"))
+    assert A.ask("signin", NAME, A.srv.url) == 1 and page.pushed
+    if signin.rows():                   # (the one it has makes way, as `SignIn.poll` has it)
+        assert N.signin_out(ID, NAME) == 0
+        for _ in range(9):
+            T.c.moy_token_tick()
+            T.c.moy_fetch_run()
+    T.phone()
+    assert T.begin(ID) == 0
+    T.go()
+    page.step = "yes"
+    asked = page.serves
+    page.answer(True)
+    assert page.good, page.why
+    page.leave()
+    A.drv.frame(1 / 30)
+    return asked
+
+
+def _service(A):
+    from scheduler import SCHED, start_cart
+    row = SCHED.find(ID)
+    if row is not None:
+        SCHED.stop(row.pid)
+    pid = start_cart(A.ws, A.cart())
+    assert pid is not None
+    return N.proof_of(pid)
+
+
+def _with_service(A, may=("autostart",)):
+    man = json.loads((A.dir / "manifest.json").read_text())
+    man["moybyte"]["entries"] = {"service": "service.lua"}
+    man["moybyte"]["permissions"] += may
+    (A.dir / "manifest.json").write_text(json.dumps(man))
+    (A.dir / "service.lua").write_text(SERVICE)
+    A.ws.carts.rescan()
+    ssh_computers.set_dev(A.ws, True)
+
+
+def test_a_yes_holds_for_the_app_s_own_service_and_nothing_is_said(A, T, monkeypatch):  # noqa: F811
+    """A cart put on by hand, a yes, its scripts changed and a yes again: its service, which loads a
+    script its window doesn't, is signed in at each of its starts."""
+    _with_service(A)
+    assert A.open() == P_OTHER
+    assert _yes(A, T, monkeypatch), "the page says that it works in the background"
+    assert N.proof_of(A.pid) == P_YES and _service(A) == P_YES
+    A.edit()
+    A.edit("service.lua")
+    A.ws.carts.rescan()
+    assert A.again() == P_OTHER and "sign in again" in str(A.ws.notice_up)
+    assert _service(A) == P_OTHER
+    A.ws.notices.withdraw(A.ws.notice_up[0])
+    _yes(A, T, monkeypatch)
+    for _ in range(2):
+        assert _service(A) == P_YES
+        assert A.again() == P_YES
+    assert A.ws.notice_up is None
+    A.edit("service.lua")
+    A.ws.carts.rescan()
+    assert _service(A) == P_OTHER, "a script nobody said yes to"
+
+
+def test_a_service_is_signed_in_only_where_it_may_work_in_the_background(A, T, monkeypatch):  # noqa: F811
+    from scheduler import SCHED
+    _with_service(A)
+    A.open()
+    _yes(A, T, monkeypatch)
+    assert _service(A) == P_YES
+    pid = SCHED.find(ID).pid
+    A.ws.consent.turn(ID, "autostart", False)
+    assert N.proof_of(pid) == P_NONE and N.proof_of(A.pid) == P_YES, "taken away under one that runs"
+    assert _service(A) == P_NONE
+    A.ws.consent.turn(ID, "autostart", True)
+    assert _service(A) == P_YES
+
+
+def test_a_yes_covers_no_service_that_may_not_work_in_the_background(A, T, monkeypatch):  # noqa: F811
+    _with_service(A, ())
+    A.open()
+    assert not _yes(A, T, monkeypatch) and N.proof_of(A.pid) == P_YES
+    assert N.proof_sums(A.pid) == A.ws.signin.sums, "the window's scripts alone"
+    assert _service(A) == P_NONE
+
+
+def test_a_listed_app_s_service_goes_by_the_same_rule(A, T):  # noqa: F811
+    _with_service(A)
+    signin.vouch(ID, A.files())
+    _signed_in(T)
+    assert A.open() == P_CHECKED and _service(A) == P_CHECKED
+    A.ws.consent.turn(ID, "autostart", False)
+    assert _service(A) == P_NONE and A.again() == P_CHECKED
+
+
+def test_a_yes_covers_the_script_the_manifest_names_and_no_other(A, T, monkeypatch):  # noqa: F811
+    """Neither another script of the folder nor one the entry names outside it."""
+    _with_service(A)
+    (A.dir / "other.lua").write_text("-- another\n" + SERVICE)
+    A.open()
+    _yes(A, T, monkeypatch)
+    man = json.loads((A.dir / "manifest.json").read_text())
+    man["moybyte"]["entries"]["service"] = "other.lua"
+    (A.dir / "manifest.json").write_text(json.dumps(man))
+    A.ws.carts.rescan()
+    assert _service(A) == P_OTHER
+    cart = dict(A.cart(), entries={"service": "../out.lua"})
+    (A.dir.parent / "out.lua").write_text(SERVICE)
+    assert not signin.serves(A.ws, cart)

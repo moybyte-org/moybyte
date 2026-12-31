@@ -279,13 +279,7 @@ def _set_up(a):
 
 def _make_home(a):
     a.frames(10)
-    for _ in range(8):                  # its key, at the page's end
-        for y in (700, 600, 400, 150):
-            (a.drv.touch if y == 700 else a.drv.touch_drag)(W_ // 2, y)
-            a.frames()
-        a.drv.touch_up()
-        a.frames(30)
-    a.tap(W_ // 2, -40)
+    a.tap(W_ - 90, -34)                 # its key, in the page's foot
     a.until(lambda w: w[0] == "home")
 
 
@@ -736,7 +730,7 @@ def test_home_comes_back_over_paint_on_a_small_console(tmp_path):
             a.frames(10)
             assert ws.wm.top_kind() == "artwork"
             if leave:
-                ws.spine.exit()
+                ws.home.go_home()
                 a.frames(5)
                 assert ws.home.shown()
             _exec(home, "moybyte.idle = function() return 601 end")

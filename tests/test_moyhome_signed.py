@@ -58,7 +58,9 @@ def test_a_signed_next_version_gives_the_service_the_sign_in(home, ws, T, keys):
     assert N.code_put(ID, 1, N.proof_sums(pid())) == 0 and N.proof_of(pid()) == P_YES
     T.signed_in(ID)
     before = signin.rows()
-    assert N.proof_of(_serving(home)) not in (P_YES, P_CHECKED), "the yes was for the page's scripts"
+    home.lua("moybyte.service_start()")
+    home.frames(200)
+    assert SCHED.find(ID) is None, "the yes was for the page's scripts: the service ends, let in nowhere"
 
     files = {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
     man = json.loads(files["manifest.json"])

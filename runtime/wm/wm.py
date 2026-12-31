@@ -72,6 +72,8 @@ _COVERS = 64 | 128 | 512 | 1024 | 4096 | 8192 | _KEYS | 32768
 # ...and the overlays that never show the time: the FPS chip, the unlock's
 # banner, the recording mark, the remote mark and the keyboard.
 _CLOCKLESS = 2 | 32 | 4096 | 32768 | _KEYS
+# A notice and a notification: banners that stand still while they are up.
+_BANNERS = 256 | 2048
 
 
 class FullscreenStackWM:

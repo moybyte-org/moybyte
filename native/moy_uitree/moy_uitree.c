@@ -201,9 +201,35 @@ static void buf_raw(uit_buf_t *b, const char *s, size_t n)
 {
     if (buf_need(b, n))
         return;
-    memcpy(b->p + b->n, s, n);
+    if (n)
+        memcpy(b->p + b->n, s, n);
     b->n += (uint32_t)n;
     b->p[b->n] = 0;
+}
+
+void uit_buf_text(uit_buf_t *b, const char *s, size_t n)
+{
+    const char *end = n ? memchr(s, 0, n) : NULL;
+    buf_raw(b, s, end ? (size_t)(end - s) : n);
+}
+
+char *uit_int_text(char t[UIT_INT_MAX], int32_t v)
+{
+    uint32_t u = v < 0 ? 0u - (uint32_t)v : (uint32_t)v;
+    char *p = t + UIT_INT_MAX - 1;
+    *p = 0;
+    do
+        *--p = (char)('0' + u % 10);
+    while (u /= 10);
+    if (v < 0)
+        *--p = '-';
+    return p;
+}
+
+void uit_buf_int(uit_buf_t *b, int32_t v)
+{
+    char t[UIT_INT_MAX], *p = uit_int_text(t, v);
+    buf_raw(b, p, strlen(p));
 }
 
 void uit_buf_repr(uit_buf_t *b, const char *s, size_t n)

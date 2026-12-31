@@ -213,8 +213,8 @@ function Scene(look)
     local turn, faint, last, out = 0, nil, 1, 0
 
     -- `clear`: whether the words leave the left hills' trees and the sky and house on the right
-    -- free, `lit`: whether the light is on in each of Home's rooms that has one, and `clock`: the
-    -- real hour, where the light is another's
+    -- free, `lit`: whether the light is on in each of Home's rooms that has one, `clock`: the
+    -- real hour, and `sun`: the hour by the sun, where the light is another's
     function self:at(w, h, hour, sky, dark, clear, whole)
         local H1 = H0 * (whole or h) / h
         clear = clear or { left = true, right = true }

@@ -6,6 +6,7 @@ import os
 
 import pytest
 
+import ui_checks
 from test_app_page_rest import _install, _painted
 
 PY = '''s = ui.state(n=0)
@@ -105,7 +106,8 @@ def opened(request, tmp_path):
             man["moybyte"]["front"] = True
         with open(path, "w") as f:
             json.dump(man, f)
-        ws = host_app.build_workstation(carts, sys_size=size, windowed=windowed)
+        ws = host_app.build_workstation(carts, sys_size=size, windowed=windowed,
+                                        panel_diagonal_in=10.1 if windowed else None)
         ws.system.set("front_bar_told", True)
         drv = host_app.ConsoleDriver(ws)
         left.append(ws)
@@ -446,6 +448,100 @@ def test_the_bar_over_an_app_opened_from_it_goes_by_itself(opened, monkeypatch):
     _swipe(ws, drv)
     _painted(ws, drv, 6)
     assert not ws.hidden_bar.up and bytes(drv.rgb888()) == before
+
+
+def _way(ws, win):
+    got = ws.wm._strip_buttons(win)
+    assert [n for n, _r in got] == ["back"]
+    return got[0][1]
+
+
+@pytest.mark.parametrize("size", [(800, 1280), (1280, 800)])
+@pytest.mark.parametrize("kind", ["artwork", "myart", "files"])
+@pytest.mark.parametrize("at", [(1, 1), (24, 24)])
+def test_an_app_on_lent_glass_shows_the_way_back(opened, kind, size, at):
+    """One tap on the button at its top left, or in the glass's corner, is back on the front page as it was; Paint keeps its
+    whole page, the button in the room its own row leaves; the others have a row with their name."""
+    ws, drv = _lending(opened, size)
+    first = bytes(drv.rgb888())
+    assert ws.spine.open_app(ws.app(kind))
+    _painted(ws, drv, 20)
+    win = ws.wm.windows[kind]
+    x, y, w, h = _way(ws, win)
+    assert (x, y) == (0, 0) and 48 <= w <= 60 and h >= (48 if kind == "artwork" else win.row) and win.bare
+    assert win.content_rect()[1] == (0 if kind == "artwork" else win.row) and (kind == "artwork") == (not win.row)
+    img, W = bytes(drv.rgb888()), size[0]
+    spot = {img[(j * W + i) * 3:(j * W + i) * 3 + 3] for j in range(y, y + h) for i in range(x, x + w)}
+    assert len(spot) > 1                                    # it is drawn there
+    _painted(ws, drv, 30)
+    assert bytes(drv.rgb888())[:W * 40 * 3] == img[:W * 40 * 3]    # ...and never over itself
+    _tap(ws, drv, *at)
+    _painted(ws, drv, 10)
+    assert ws.wm.top_kind() == "desktop" and kind not in ws.wm.windows and ws.run.whole
+    assert bytes(drv.rgb888())[W * 60 * 3:] == first[W * 60 * 3:]
+
+
+@pytest.mark.parametrize("size", [(320, 240), (480, 320)])
+@pytest.mark.parametrize("kind", ["artwork", "myart"])
+def test_with_no_windows_that_app_keeps_its_bar(opened, kind, size, monkeypatch):
+    """A handheld's screen: the bar stands over the app, its back chevron the way back to the
+    front page as it was, whose button under the finger is not pressed."""
+    ws, drv = opened(size, False)
+    ws.run.player.granted = ("launch",)
+    assert ws.run.whole
+    import moy_app
+    title = ws.run.project.cart["title"]
+    g = ws.app_abi.grant("local.keys", ("nav",), run=True)
+    pid = ws.run.player.pid
+    monkeypatch.setattr(ws.procs, "pid_of", lambda _g: pid)     # the run's own grant
+    assert moy_app.Nav(ws.app_abi, g).open_app(kind)
+    _painted(ws, drv, 20)
+    assert ws.wm.top_kind() == kind and not ws.hidden_bar.covers()
+    _tap(ws, drv, 40, 14)
+    _painted(ws, drv, 20)
+    ws.app_abi.end(g)
+    assert ws.wm.top_kind() == "desktop" and ws.run.whole and ws.run.project.cart["title"] == title
+    _tap(ws, drv, 40, 14)                                   # ...and the next tap is the page's
+    assert ws.run.page_over
+
+
+def test_paints_tools_stay_clear_of_the_way_back(opened):
+    """Undo's change draws Paint's row again under the button, which stays as it was; the button
+    beside it is Paint's own."""
+    ws, drv = _lending(opened)
+    win = _paint(ws, drv)
+    x, y, w, h = _way(ws, win)
+    lay = ws.layer_of("artwork")
+    spot = lambda: [bytes(drv.rgb888())[(j * 800 + x) * 3:(j * 800 + x + w) * 3] for j in range(y, y + h)]
+    was = spot()
+    drv.touch(300, 500)
+    _painted(ws, drv, 2)
+    drv.touch_drag(400, 520)
+    _painted(ws, drv, 2)
+    drv.touch_up()
+    _painted(ws, drv, 4)
+    assert lay.doc.history and spot() == was
+    assert ws.wm._strip_button_hit(win, 47, 47) == "back"
+    boxes = [b for k, _kind, b, _w in ui_checks.stop_boxes(lay.engine) if k != "way"]
+    assert len(boxes) > 8 and not [b for b in boxes if b[0] < w and b[1] < h]
+
+
+def test_the_way_back_goes_where_the_glass_is_the_apps_own(opened):
+    """No button and no room for one with the front page's bar on, nor in a window of its own."""
+    ws, drv = _lending(opened)
+    win = _paint(ws, drv)
+    lay = ws.layer_of("artwork")
+    assert lay.lent and lay.way_rect() is not None
+    ws.toggles.set_front_bar(False)
+    _painted(ws, drv, 6)
+    assert not lay.lent and lay.way_rect() is None
+    assert "close" in [n for n, _r in ws.wm._strip_buttons(win)]
+    ws.toggles.set_front_bar(True)
+    _painted(ws, drv, 6)
+    assert lay.lent
+    ws.wm.toggle_max(win)
+    _painted(ws, drv, 6)
+    assert not lay.lent and lay.way_rect() is None
 
 
 def test_that_app_has_its_bar_where_the_front_page_has_one(opened):

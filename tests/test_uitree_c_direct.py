@@ -219,3 +219,15 @@ def test_the_build_keeps_its_sources_for_the_engine(tmp_path):
     eng._build()
     label = eng.root.kids[0]
     assert label.p == {} and label.src == {"text": "{n|plural tap,taps}", "shown": "b"}
+
+
+@pytest.mark.parametrize("n", [0, 7, -1, 2147483647, -2147483648])
+def test_a_number_in_a_text_is_all_its_digits(tmp_path, n):
+    import ui_draw
+    import uitree as S
+    import uitree_c
+    state = STATE.replace("n=0,", "n=%d," % n).replace('t=""', 't="\u00e4 %s"')
+    mod = _load("digits", state + '        ui.label("{n} and {n|plural tap,taps}, {t}.")\n', tmp_path)
+    eng = uitree_c.CEngine(S.decl_of(mod), mod.build, ui_draw.AppHost(), None, _Damage())
+    eng._ready()
+    assert "%d and %d taps, \u00e4 %%s." % (n, n) in eng.dump()

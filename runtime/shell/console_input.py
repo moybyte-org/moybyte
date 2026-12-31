@@ -23,6 +23,7 @@ from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY a
 from moy_input import KEY_F1 as _KEY_F1
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
+from layers import _strip_tap
 from input_policy import LONG_PRESS_MS
 import ui_draw as _ui_draw
 
@@ -69,6 +70,7 @@ class InputRouter:
     _mx = _my = -1                # where a mouse's pointer was last frame (-1: none yet)
     _hold_ms = -1                 # a finger's press held still: its ms held (-1 none)...
     _hold_x = _hold_y = 0         # ...where it went down
+    _owner = None                 # the Player whose the press under way is (`_press_over`)
     _crows = None                 # the contacts a cart's slots read (_publish_contacts)
 
     def handle_input(self):
@@ -351,7 +353,22 @@ class InputRouter:
         used = sec or (p is not None and (p.click or p.down or ws._ptr_was_down
                                           or p.x != ws._ptr_last_x or p.y != ws._ptr_last_y))
         self._long_press()
+        made = p is not None and not p.click        # (a press the hidden bar gives back begins there)
+        was = None if p is None or made else self._press_over(p)
         self._route_taps()
+        if p is not None and p.click:
+            # A press is the run's it began over, and nobody's where a layer took
+            # it or it ended what lay over a run: the finger still down presses
+            # nothing of the page that shows then.
+            if made:
+                was = self._press_over(p)
+            gp = ws.input.game_pointer
+            self._owner = was if was is ws.run.player and self._fronts() and gp is not None and gp[2] else None
+            if self._owner is None:
+                if gp is ws._gp_row:
+                    gp[2] = gp[3] = False       # (the router's own row: a press on the home allocates none)
+                else:
+                    _strip_tap(ws)
         if used:
             ws.input_policy.sync()
 
@@ -414,6 +431,21 @@ class InputRouter:
         self._hold_ms = -1
         ws.input_policy.context(self._hold_x, self._hold_y)
 
+    def _fronts(self):
+        """Whether the run in front is what a press goes to."""
+        wm = self.ws.wm
+        return self.ws.modal_layer() is None and (wm.player_has_pointer() if wm.has_desk else wm.top_is_player())
+
+    def _press_over(self, p):
+        """The Player a press at `p` begins over, None for another surface's."""
+        ws = self.ws
+        wm = ws.wm
+        if ws.modal_layer() is not None:
+            return None
+        if wm.has_desk and getattr(wm, "mode", None) != "console":
+            return ws.run.player if wm.window_at(p.x, p.y) == "desktop" else None
+        return ws.run.player if wm.top_is_player() else None
+
     def _route_taps(self):
         # Router (docs/history/shell_layers_refactor_v1.md §3): publish the game-space pointer
         # (so a cart's touch() reads the 320x240 viewport, not the panel, #39),
@@ -448,6 +480,7 @@ class InputRouter:
         if tp.on:
             tp.others()
         self._publish_contacts(tp)
+        held = tp.on and tp.grab
         if tp.on and tp.take(px, py, click, p.down):
             ws._ptr_was_down = p.down
             ws._ptr_last_x = px
@@ -455,6 +488,8 @@ class InputRouter:
             if _perf:
                 ws._pf_ptr[0] = _ticks_diff(_ticks_us(), _pt0)
             return
+        if held and not tp.grab:
+            self._owner = ws.run.player         # a finger that left pause is the game's from there
         # A press that began on the glass's top edge, over a page whose bar is hidden.
         if ws.hidden_bar.edge(p):
             ws.input.game_pointer = _NOWHERE
@@ -521,7 +556,7 @@ class InputRouter:
             gp = ws.game_xy(px, py, ws._gp_row)
             _live = wm.player_has_pointer() if windowed else True
             gp[2] = click and _live
-            gp[3] = p.down and _live
+            gp[3] = p.down and _live and (click or self._owner is ws.run.player)
             ws.input.game_pointer = gp
             if click or p.down:
                 ws._gp_idle = None              # a tap/hold: next frame republishes
@@ -887,7 +922,7 @@ class InputRouter:
             _ui_draw.on_bar(bl.focus is not None and ws.modal_layer() is None
                             and not ws.about)
             return took
-        if held:
+        if held and not tp.grab:
             return False
         where = self.bar_where() if (edge or (pressed and i.steps("up"))) else None
         if where is None:

@@ -370,10 +370,7 @@ class Spine:
             return
         if route == ROUTE_APP and self._return_to_app(caller):
             return
-        to = ws.procs.back                      # (the home lets go of it)
         self._go_home_or_back()
-        if to is not None:
-            ws.procs.go_back(to)
 
     def end_run(self):
         """The front run ends by its own door: the pause card's Quit, the
@@ -417,12 +414,18 @@ class Spine:
         Paint or a project in the Editor, neither of which is a run. It survives
         a nested run on purpose, so PLAY from a Files-opened Editor still comes
         home to Files. Going home clears it, so a later unrelated exit can never
-        inherit it."""
+        inherit it. Where no app of the shell's did, a handheld's cart that
+        opened it shows again (`Procs.go_back`)."""
         ws = self.ws
         back = ws.returns.take_back()
+        to = ws.procs.back
         ws.home.go_home()                     # the leaving surface's save + teardown
-        if back is not None and ws.home.shown():
-            self._return_to_app(back)
+        if not ws.home.shown():
+            return
+        if back is not None and self._return_to_app(back):
+            ws.procs.back = to
+        elif to is not None:
+            ws.procs.go_back(to)
 
     def note_app_caller(self):
         """Record the registered APP this navigation is leaving, so whatever it

@@ -52,9 +52,9 @@ def _utc_after():
 # -- the conversion ------------------------------------------------------------------
 
 def test_every_picker_zone_agrees_with_its_iana_rules_hour_by_hour():
-    assert sorted(p for p, _tz in wc.ZONES) == sorted(IANA)
+    assert sorted(z[0] for z in wc.ZONES) == sorted(IANA)
     start = _at(2026, 1, 1)
-    for place, tz in wc.ZONES:
+    for place, tz, _lat, _lon in wc.ZONES:
         assert wc.set_zone(tz), tz
         z = zoneinfo.ZoneInfo(IANA[place])
         for t in range(start, start + 3 * 366 * 86400, 3600 * 7 + 60):
@@ -197,7 +197,7 @@ def test_the_settings_row_opens_the_picker_and_a_pick_sets_the_zone(tmp_path):
     sl.settings_adjust(1, i)
     assert sl.has_page() and sl.page == "tz"
     sl._draw_page()
-    pick = [k for k, (p, _tz) in enumerate(wc.ZONES) if p == "Tokyo"][0]
+    pick = [k for k, z in enumerate(wc.ZONES) if z[0] == "Tokyo"][0]
     # focus on Tokyo's row (a long list lays out the rows in view and the
     # focused one, native/moy_uitree's draw_vrows) and A on its link
     want = wc.ZONES[pick][1] + "/use"
@@ -334,7 +334,7 @@ def test_the_page_s_console_keeps_the_browser_s_time(tmp_path, monkeypatch):
     assert wc.zone() == BELGRADE and bar.clock_text() == "08:37"
 
 
-@pytest.mark.parametrize("place,tz", wc.ZONES)
+@pytest.mark.parametrize("place,tz", [z[:2] for z in wc.ZONES])
 def test_the_zone_left_for_a_time_with_no_vm_agrees_with_offset(place, tz):
     """`summers()`, what C reads a service's local time by with no VM
     (moy_app.h), against `offset` an hour at a time around each change and a
@@ -347,3 +347,79 @@ def test_the_zone_left_for_a_time_with_no_vm_agrees_with_offset(place, tz):
     for t in list(range(now, until, 86400)) + around:
         summer = any(ends[i] <= t < ends[i + 1] for i in range(0, len(ends), 2))
         assert (dst if summer else std) == wc.offset(t), (place, t)
+
+
+# -- the sun ---------------------------------------------------------------------------
+
+def _sun_on(tz, y, m, d, hour=12):
+    assert wc.set_zone(tz)
+    try:
+        t = wc._days(y, m, d) * 86400 + hour * 3600
+        return wc.sun(t - wc.offset(t))
+    finally:
+        wc.set_zone(wc.UTC)
+
+
+@pytest.mark.parametrize("lat, lon, east, month, rises, sets", [
+    (44.8, 20.5, 1, 12, "7:12", "15:59"),           # Belgrade, by an almanac
+    (44.8, 20.5, 2, 6, "4:51", "20:27"),
+    (-33.9, 151.2, 11, 12, "5:41", "20:05"),        # Sydney
+    (-33.9, 151.2, 10, 6, "7:00", "16:54"),
+    (0, 36.8, 3, 12, "6:27", "18:34"),              # the equator, Nairobi's meridian
+    (0, 36.8, 3, 6, "6:31", "18:38"),
+])
+def test_the_sun_rises_and_sets_when_an_almanac_says(lat, lon, east, month, rises, sets):
+    yday = wc._days(2026, month, 21) - wc._days(2026, 1, 1) + 1
+    got = wc._daylight(yday, lat, lon, east * 3600)
+    for v, want in zip(got, (rises, sets)):
+        h, m = want.split(":")
+        assert abs(v - int(h) * 60 - int(m)) <= 3, (divmod(v, 60), want)
+
+
+def test_the_polar_day_and_night_hold():
+    """70 degrees north: weeks with no night and weeks with no day, and no jump out of the day at their edges."""
+    days = [wc._daylight(n, 70, 25, 3600) for n in range(1, 366)]
+    assert days[171] == (0, 1440) and days[354] == (720, 720)
+    assert all(0 <= r <= s <= 1440 for r, s in days)
+    assert 60 <= days.count((0, 1440)) <= 75 and 50 <= days.count((720, 720)) <= 65
+
+
+def test_every_picker_zone_has_its_sun():
+    for place, tz, _lat, _lon in wc.ZONES:
+        for month in (3, 6, 9, 12):
+            rises, sets = _sun_on(tz, 2026, month, 21)
+            assert 3 * 60 < rises < 10.5 * 60 and 15.5 * 60 < sets < 24 * 60, (place, month, rises, sets)
+
+
+def test_the_sun_moves_an_hour_by_the_clock_as_summer_time_turns():
+    tz = "CET-1CEST,M3.5.0,M10.5.0/3"
+    (a, b), (c, d) = _sun_on(tz, 2026, 3, 28), _sun_on(tz, 2026, 3, 29)
+    assert 55 <= c - a <= 60 and 60 <= d - b <= 65
+    assert _sun_on(tz, 2026, 3, 29, hour=1) == (c, d), "one answer the whole day"
+    (a, b), (c, d) = _sun_on(tz, 2026, 10, 24), _sun_on(tz, 2026, 10, 25)
+    assert -60 <= c - a <= -55 and -65 <= d - b <= -60
+
+
+def test_a_zone_of_no_row_has_its_offset_s_noon_and_no_season(monkeypatch):
+    for minutes in (-570, -60, 60, 345, 840):
+        for month in (6, 12):
+            rises, sets = _sun_on(wc.fixed(minutes), 2026, month, 21)
+            assert abs(rises - 360) <= 12 and abs(sets - 1080) <= 12, (minutes, month, rises, sets)
+    monkeypatch.setattr(wc, "synced", lambda: False)
+    assert wc.sun() is None
+
+
+def test_the_sun_is_worked_out_once_a_day(monkeypatch):
+    real, runs = wc._daylight, []
+    monkeypatch.setattr(wc, "_daylight", lambda *a: runs.append(a) or real(*a))
+    assert wc.set_zone("CET-1CEST,M3.5.0,M10.5.0/3")
+    try:
+        start = wc._days(2026, 12, 29) * 86400 - 3600
+        got = {wc.sun(start + k * 600) for k in range(144)}
+        assert len(got) == len(runs) == 1
+        wc.sun(start + 86400)
+        assert len(runs) == 2
+        assert wc.set_zone("JST-9")
+        assert wc.sun(start + 86400) not in got and len(runs) == 3
+    finally:
+        wc.set_zone(wc.UTC)

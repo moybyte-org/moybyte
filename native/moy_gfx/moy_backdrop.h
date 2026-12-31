@@ -29,6 +29,14 @@
  *   `every` tenths of a second, `from` thousandths of a round on; and they are drawn within the
  *   clip alone, where cx1 is not 0. Its paint is unread, and it
  *   is none of MG_DRAWING_SHAPES; a wave and a text among them stand)
+ *   ease n ms cx cy flat turn (a drawing's alone: `turn` 0, the n shapes after it are each followed by the
+ *   shape it becomes in `ms` ms, straight on and evenly: its numbers, its colours and its alpha. One of
+ *   another kind, or with another count of numbers or stops, stands, and is the other when the time is up; so do
+ *   the kinds but circle, ellipse, rrect, pie and poly. What is to jump stands outside an ease. Else the n
+ *   shapes after it go round (cx, cy) by `turn` tenths of a degree in `ms`, clockwise, the circle `flat`
+ *   thousandths as high as it is wide, a box and a circle upright. The time is the drawing's own from when it is first shown;
+ *   when it is up they stay. An ease holds no move and no other ease; its paint is unread, and the second
+ *   shapes are none of MG_DRAWING_SHAPES)
  * mode is a paint's (smooth: one colour per row; steps:N, N flat bands;
  * dither: the 4x4 ordered blend of the two nearest stops; 3, a drawing's: smooth,
  * and what RGB565 drops of a row's colour spread over its pixels by the same
@@ -47,7 +55,7 @@
 
 enum {
     MG_BD_FILL, MG_BD_BAND, MG_BD_CIRCLE, MG_BD_ELLIPSE, MG_BD_RRECT, MG_BD_PIE, MG_BD_WAVE,
-    MG_BD_POLY, MG_BD_TEXT, MG_BD_MOVE, MG_BD_KINDS
+    MG_BD_POLY, MG_BD_TEXT, MG_BD_MOVE, MG_BD_EASE, MG_BD_KINDS
 };
 
 #define MG_BD_SHAPES 16         // a theme's surface
@@ -70,43 +78,54 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
  *   "MSHP", version 1, r, g, b (the ground), then records as above, at most
  *   MG_DRAWING_SHAPES.
  * mg_drawing fills the w x h buffer px (as mg_backdrop's px) within the clip as it
- * stands at `t` ms of its own time, which only its moves read:
+ * stands at `t` ms of its own time, which only its moves read, and its eases, whose time begins at `t0`:
  * the shapes drawn, or -1: the file is malformed and nothing is drawn. */
 int mg_is_drawing(const uint8_t *f, size_t n);
-/* Whether a drawing that mg_drawing drew holds moves. */
+/* Whether a drawing that mg_drawing drew holds moves or eases, and where its first ease is, 0 none. */
 int mg_drawing_moves(const uint8_t *f, size_t n);
-int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap, uint32_t t,
+size_t mg_drawing_eases(const uint8_t *f, size_t n);
+int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap, uint32_t t, uint32_t t0,
                int cx0, int cy0, int cx1, int cy1);
 
-/* Where drawing `b` differs from drawing `a` at w x h, into box (x0, y0, x1,
+/* Where drawing `b` (its eases from `b0` on) differs from drawing `a` at `t`, w x h, into box (x0, y0, x1,
  * y1; empty where they are alike): the shapes that differ, where each was and
  * is, in the two files' order. 0 where the files do not match shape for shape:
  * the whole drawing differs. */
-int mg_drawing_moved(const uint8_t *a, size_t an, const uint8_t *b, size_t bn,
+int mg_drawing_moved(const uint8_t *a, size_t an, uint32_t a0, const uint8_t *b, size_t bn, uint32_t b0,
                      int w, int h, uint32_t t, int box[4]);
 
-/* Where each shape of a drawing stands at one time: its record, its move's way (1/256 pixels) and the
- * pixels it may touch. */
+/* Where each shape of a drawing stands at one time: its record, its move's way (1/256 pixels), how far its
+ * ease has it (`e` of 1024 to the record `to`, or round the ease there) and the pixels it may touch. */
 typedef struct {
     uint32_t k;
     int32_t mx, my;
+    uint32_t to;
+    int32_t e;
     int16_t box[4];
 } mg_placed_t;
 
 /* The first `most` shapes placed at `t`: how many, or -1, the file is malformed. */
-int mg_drawing_place(const uint8_t *f, size_t n, int w, int h, uint32_t t, mg_placed_t *out, int most);
+int mg_drawing_place(const uint8_t *f, size_t n, int w, int h, uint32_t t, uint32_t t0, mg_placed_t *out, int most);
 
 /* The places that differ between two times of the same `np` shapes, at most `most` boxes
  * (x0, y0, x1, y1), which may lie over one another: how many. */
 int mg_drawing_drift(const mg_placed_t *a, const mg_placed_t *b, int np, int (*boxes)[4], int most);
+
+/* `was`, where the `np` shapes of drawing `a` stand, said of drawing `b` as its eases begin, into `out`: one
+ * that looks different has no record there (`k` MG_NO_SHAPE), so that mg_drawing_drift finds it. 0 where the
+ * files do not match shape for shape. */
+#define MG_NO_SHAPE UINT32_MAX
+int mg_drawing_follow(const uint8_t *a, size_t an, const mg_placed_t *was, int np, const uint8_t *b, size_t bn,
+                      int w, int h, mg_placed_t *out);
 
 /* Shapes `from` to `to` of a placed drawing within `box`, its corner at (ox, oy) of px, `stride` words a
  * row: on the ground where `from` is 0, else over what is there. */
 void mg_drawing_at(uint16_t *px, int stride, int ox, int oy, int w, int h, const uint8_t *f, size_t n, int swap,
                    const mg_placed_t *p, int from, int to, const int box[4]);
 
-/* The first shape that moves quickly, np where none does, and into `box` where it and those after it that
- * move may come: what lies under them there is worth keeping as a picture. */
-int mg_drawing_quick(const uint8_t *f, size_t n, int w, int h, int np, int box[4]);
+/* The first shape that moves quickly, or with `eased` the first that eases, np where none does, and into
+ * `box` where it and those after it that do may come: what lies under them there is worth keeping as a
+ * picture. */
+int mg_drawing_quick(const uint8_t *f, size_t n, int w, int h, int np, int eased, int box[4]);
 
 #endif

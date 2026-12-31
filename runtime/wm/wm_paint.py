@@ -28,8 +28,8 @@ no state of its own: the windows, stamps and rings it reads are the WM's,
 made in `WindowedWM.__init__`.
 """
 
-from wm import FullscreenStackWM, bezel
-from wm_parts import _Win, _overlap, _grow, _set_rect, MODE_MARK, _SHOWN
+from wm import FullscreenStackWM, _BANNERS, bezel
+from wm_parts import _Win, _overlap, _bands, _grow, _set_rect, MODE_MARK, _SHOWN
 from wm_chrome import _SHADOW
 from widgets import _Blit, _ticks_ms
 import layout_base as _layout_base
@@ -1197,11 +1197,12 @@ class WindowPaint:
         """Whether, this frame, `win`'s content rect on the root is written by
         that window alone: it is on top (`_top_win`) and focused, nothing under it drew
         into it, and nothing above it draws -- no overlay, popover or scrim
-        (a cursor puts back its own stamp), the chrome quiet (no drag,
-        resize or desk repaint)."""
+        (a cursor puts back its own stamp, and round a banner that rides the
+        page is copied), the chrome quiet (no drag, resize or desk repaint)."""
         if not self.chrome_quiet or self._under_hit:
             return False
-        if (self.cache_sig & ~2) != 0 or self._pop_live() or self.popover_owed():
+        rides = 2 if self._hole is None else 2 | _BANNERS
+        if (self.cache_sig & ~rides) != 0 or self._pop_live() or self.popover_owed():
             return False
         return win is self._top_win() and self.windows.get(self.focus_key) is win
 
@@ -1958,8 +1959,14 @@ class WindowPaint:
         next one is made (`blit_strip_async`): the run waits for it before its
         next frame's first pixel, one the engine paints (`face.rests`) in
         moy_ui_run.c's begin, any other at its tick (`land`). Else copied
-        here."""
+        here, a banner over it left as it stands (`_hole`)."""
         root = self.root_canvas
+        if self._hole is not None:
+            rects = _bands((x, y, w, h), self._hole)
+            if len(rects) != 1 or rects[0] != (x, y, w, h):
+                for r in rects:
+                    root.blit_strip_rect(gc, cx, cy, *r)
+                return
         kick = getattr(root, "blit_strip_async", None) if alone else None
         if kick is not None and kick(gc, cx, cy, x, y, w, h):
             self.flies = True

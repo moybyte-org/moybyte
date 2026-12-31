@@ -774,6 +774,8 @@ class Services:
         this board does not serve."""
         if name == "moybyte.clock":
             return unix_now() if not (args and args[0]) else None
+        if name == "moybyte.sun":
+            return None                 # no zone
         if name in ("moybyte.lit", "moybyte.idle", "moybyte.front", "moybyte.sign_in", "moybyte.signed_in"):
             return 0                    # no screen
         if name == "moybyte.name":

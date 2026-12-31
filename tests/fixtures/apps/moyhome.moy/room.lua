@@ -1,14 +1,15 @@
 -- Moy's room, the picture behind Home's clock in the console's own theme (scene.lua's PICTURES): a
 -- wall the words stand on, a window with the day's weather (weather.lua) and Moy, who does another
 -- thing at every hour (moy.lua). The room and what moves in it are texts of their own, so a step
--- writes the glass or Moy again and nothing else; four steps a second at most.
+-- writes the glass or Moy again and nothing else, four times a second; he is on his way from each pose to
+-- the next all that time (PEN.ease).
 
 local exp, sin, floor = math.exp, math.sin, math.floor
 local mix, clamp = PEN.mix, PEN.clamp
 local C = PEN.colours
 
--- The light by the hour: each colour is given at these hours and runs between them. At 7 and at 20
--- the wall goes over from dark to pale and back, and the words' ink with it.
+-- The light by the hour of the sun: each colour is given at these hours and runs between them. At 7, as
+-- it rises, and at 20, as it sets, the wall goes over from dark to pale and back, and the words' ink with it.
 local HOURS = { 0, 5, 6.2, 6.99, 7, 8.5, 12, 15.5, 17.6, 19.99, 20, 22.4, 22.6, 24 }
 local DAWN, DUSK = 7, 20
 local TONES = {
@@ -128,7 +129,7 @@ local function light_of(P, o)
     end
     g.wall, g.wall2 = under(tone("wall", h), W.wall), under(tone("wall2", h), W.wall, .92)
     g.top, g.low, g.far = sky("top", 1), sky("low", 2), under(tone("far", h), W.far)
-    g.lit = h >= 16.8 and h < 22.5 or W.dim and h >= 6 and h < 22.5
+    g.lit = o.act ~= "sleep" and (h >= 16.8 or night or W.dim)      -- (he puts it out)
     g.dim = W.dim
     g.lamp = not (o.lamp and g.lit) and 0 or (night or W.dim) and 1 or clamp((h - 16.8) / 2.4, .25, 1)
     local tint, lx, ly = under(tone("tint", h), W.tint), P.lamp[1], P.lamp[2] - P.lamp[3] * .82
@@ -221,7 +222,7 @@ local function frame(pen, o, g)
     local c, f, bar = g.L(0xfff6ea, x + w / 2, y + h), 9 * k, y + h * .27
     pen:r(x - f, y - f, w + 2 * f, f, 2 * k, c)
     pen:r(x - f, y, f, h, 0, c)
-    pen:r(x + w, y, f, h, 0, c)
+    pen:r(x + w - 1, y, f + 1, h, 0, c)     -- (over the last of the panes: it may end a pixel short)
     pen:r(x, bar - 3 * k, w, 6 * k, 0, c)
     pen:r(x + w / 2 - 3.5 * k, bar, 7 * k, y + h - bar, 0, c)
     for _, q in ipairs(g.small and {} or { .25, .5, .75 }) do pen:r(x + w * q - 2 * k, y, 4 * k, bar - y, 0, c) end
@@ -489,25 +490,28 @@ local undressed = still(lights, shelf, pictures, bed, desk, rug, lamp, armchair,
 local TEXTS = { { WEATHER.draw, 1 }, { walls }, { beam }, { frame }, { curtains, 1 },
                 { function(pen, o, g) (g.D and dressed or undressed)(pen, o, g) end } }
 
+local BEAT = 250                       -- how long he is on his way to a pose: until the next is due
 function PICTURES.room(look)
     local plain = PICTURES.plain(look)
     local ground = tonumber(look.colors.panel:sub(2), 16)
     local D = DRESS.read(look.dress)
     local self, beat = { lamp = true, up = true }, 0    -- Home's lamps show by day too, its words stand high; his steps go on, whatever is drawn anew
     -- `clear`: `words`, where Home's words stand (plan_for); `lit`, whether the light is on in each
-    -- of Home's rooms that has one: his lamp stays dark where all of them are; `clock`, the real hour.
+    -- of Home's rooms that has one: his lamp stays dark where all of them are; `clock`, the real
+    -- hour, which says what he does; `sun`, the hour by the sun, which says how light it is.
     function self:at(w, h, hour, sky, dark, clear, whole)
         clear = clear or {}
         local P = plan_for(w, h, clear.words or {})
         if not P then return plain:at(w, h, hour, sky, dark, clear, whole) end
         local clock = clear.clock or hour
+        local sun = clear.sun or clock
         local o = { sky = WEATHER.of(sky), D = D, dark = dark }
         o.act = MOY.doing(clock, o.sky)
         -- the hour's light, or where the theme shows the other one, an evening's by the lamp or a late sun's
         -- (a dressing says itself what the words stand on, so its window has the real one)
-        if D then o.hour = clock
-        elseif dark then o.hour = (clock < DAWN or clock >= DUSK) and clock or 21
-        else o.hour = clamp(clock, DAWN, DUSK - .1) end
+        if D then o.hour = sun
+        elseif dark then o.hour = (sun < DAWN or sun >= DUSK) and sun or 21
+        else o.hour = clamp(sun, DAWN, DUSK - .1) end
         local known, on = false, false
         for _, v in pairs(clear.lit or {}) do known, on = true, on or v end
         o.lamp = on or not known
@@ -521,9 +525,13 @@ function PICTURES.room(look)
                 end
             end
         end
-        local function him()
+        local pose                      -- his shapes as he stands, or where he is on his way to
+        local function him(ms)
+            pen.eases = ms and not PEN.still
             MOY.draw(pen, o, g)
-            texts[#TEXTS + 1] = pen:take()
+            local now = pen:list()
+            texts[#TEXTS + 1] = pen.eases and PEN.ease(pose, now, ms) or table.concat(now)
+            pose = now
         end
         local was
         local function bytes()
@@ -541,10 +549,9 @@ function PICTURES.room(look)
             if slow ~= o.slow then
                 o.slow = slow
                 room(1)
-            else
-                o.step = step
-                him()
             end
+            o.step = step
+            him(BEAT)
             return bytes()
         end
     end

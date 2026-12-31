@@ -332,9 +332,15 @@ class NavServer:
         title = ws.spine.app_title(app.id) or app.id
 
         def then():
-            if ws.procs.pid_of(g) != _SHELL:    # a cart's own run waits, as under a game
-                ws.notices.put_aside()
-            return bool(ws.spine.open_app(app, cart))
+            if ws.procs.pid_of(g) == _SHELL:
+                return bool(ws.spine.open_app(app, cart))
+            by = ws.procs.who(ws.procs.pid_of(g))[1]
+            ws.notices.put_aside()              # a cart's own run waits, as under a game
+            if not ws.spine.open_app(app, cart):
+                return False
+            if ws.procs.handheld() and by and by.get("type") == "app":
+                ws.procs.back = by
+            return True
         return self._go(g, "Wants to open " + str(title), then)
 
     def is_system_app(self, g, cart):

@@ -269,7 +269,7 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
 with its `secret`, `moybyte.socket`, `open_app` on an installed game, and the manifest's `pause` (29); an app's sign-in (30);
-`cfg("on_card")` and `cfg("restarted")` (31); a drawing's `move` records (32). A console
+`cfg("on_card")` and `cfg("restarted")` (31); a drawing's `move` records (32) and its `ease` records (33). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -852,6 +852,10 @@ Its `move` records (level 32) carry the shapes after them along, drift, fall or 
 in a Lua app they go on by themselves while the drawing shows, 30 times a
 second at most, drawn in their places alone: not under a finger or while pages
 slide, nor on a dark screen.
+Its `ease` records (level 33) take the shapes after them from where they stand to where they
+are said to go, evenly in a time of their own, colours too, or round a middle by an angle; what is to jump
+stands outside them. They go on as the moves do, from when the drawing first shows, and end there: a
+picture put each time the last one ends goes on without a stop.
 A picture put over one the page shows stands until the new one is decoded, one a
 frame; a page on which nothing else moved then draws that picture's place alone,
 and of a drawing the box where the two differ.
@@ -1476,8 +1480,10 @@ index may use it, and an update keeps it. One the console can't check, its
 scripts changed or the console's flash new under an old card, is offered Get
 again in Get Carts, which keeps what it saved. Any other app, one you made too,
 needs Developer access, and the page then says that nobody checked it; the yes
-holds for exactly the scripts running then, so a changed script asks anew, and
-a service of such an app that does not run yet at the yes has no sign-in. Load
+holds for exactly the scripts running then and your own service's script as it
+stands, so a changed one asks anew. A service has the sign-in while it may work in
+the background (`autostart`, or its switch in Settings' Services); in one that has
+none `signed_in` answers 0, so let it say so to your window and end. Load
 nothing that is not a script of your cart. What it does not stop is
 `docs/os_2026-11/threat_model.md` §6's.
 

@@ -30,6 +30,7 @@ import chrome_ops as _ch_ops
 import layout_base as _layout_base
 import iconsets as _iconsets
 from status_items import ITEMS as _ITEMS
+from wm import _KEYS
 
 _NONE = -2147483648
 # The column's geometry words (moy_ui_api.h's MOY_UI_CELLS_*)
@@ -131,6 +132,7 @@ class _BackdropLayer(Layer):
         self._mark = False            # the column could show its focus mark as it drew
         self._bar_owed = False        # the windows' chips moved since the cache's bar
         self._bar_stop = None         # the desk bar's stop the keys were on as it drew
+        self._keys = 0                # the keyboard's bit (`_KEYS`) as last drawn
         self._bar_icons = None        # its status icons as the cache holds them (`status_stamp`)
         self._popped = False          # the column's last paint showed a popover
         self._pop = array("i", [0] * 4)
@@ -214,6 +216,12 @@ class _BackdropLayer(Layer):
         if st != self._bar_icons:
             self._bar_icons = st
             self._bar_owed = True
+            wm._desk_streak = 0
+        # The on-screen keyboard came or went: the desk it lay on is owed to
+        # every buffer, whether or not a window moved for it.
+        keys = wm.cache_sig & _KEYS
+        if keys != self._keys:
+            self._keys = keys
             wm._desk_streak = 0
         if wm.full_cover() >= 0:
             # A full-screen window covers the desk, its bar and the shadows

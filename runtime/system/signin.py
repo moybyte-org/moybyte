@@ -32,9 +32,11 @@ only while every script it runs is one the console holds for it. The shell has
 an app with the permission watched before it loads (`watch`). An install from a
 signed index vouches for its scripts (`vouch`), and any other app needs
 Developer access and a page that says nobody has checked it, whose yes holds
-the scripts that run right then: changed ones need a new yes, and a service
-its app starts later has none. An app that finds its sign-in off for that says
-so at its start (`started`), in the console's words.
+the scripts that run right then and, where the app may work in the background,
+those of its own service as its folder holds them (`_service_sums`), and the
+page says so: changed ones need a new yes. A service has its app's sign-in,
+listed or said yes to, while it may start by itself (`serves`). An app that finds its sign-in off for that
+is said so at its start (`started`), once, in the console's words.
 
 Until it is over the glass stays lit (`IdleLadder.stay`), as if touched; every
 step but the last has its own time.
@@ -138,6 +140,7 @@ _radio = [None, 0, 0]                   # (the console that holds it, the beats 
 
 _wants = {}                             # (app id, name) -> the processes that use it
 _runs = {}                              # app id -> its processes started here
+_said = set()                           # apps whose lost sign-in was said, until it holds again
 _changed = set()                        # apps from an index that started with scripts it never listed
 _left = {}                              # app id -> when its page went, no answer or a no
 
@@ -169,10 +172,30 @@ def _dev(ws):
 
 def watch(ws, pid, cart):
     """What process `pid` of `cart` loads next is remembered, where its app
-    has the permission."""
-    if _N is not None and pid and PERM in (cart.get("permissions") or ()):
+    has the permission, and a service's where it may work in the background:
+    else it has no sign-in."""
+    if _N is not None and pid and PERM in (cart.get("permissions") or ()) and (
+            cart.get("type") != "service" or serves(ws, cart)):
         _dev(ws)
         _N.proof_watch(pid)
+
+
+def serves(ws, cart):
+    """Whether `cart`'s app has a service that may work in the background: the
+    one its manifest names, by Settings' Services or its `autostart`."""
+    import scheduler
+    return bool(cart) and scheduler.entry_of(cart) is not None and scheduler.wants_autostart(ws, cart)
+
+
+def allowed(ws, app):
+    """App `app`'s permissions were changed: its service that may no longer
+    work in the background runs on with no sign-in."""
+    import scheduler
+    if _N is None:
+        return
+    for p in list(scheduler.SCHED.procs.values()):
+        if p.kind == scheduler.SERVICE and scheduler.SCHED.app_id(p.pid) == app and not serves(ws, p.cart):
+            _N.proof_watch(p.pid)           # (nothing it read is known any more)
 
 
 def started(ws, pid, cart):
@@ -185,14 +208,48 @@ def started(ws, pid, cart):
     kind = _N.proof_of(pid)
     if kind == P_CHECKED:
         _changed.discard(app)
+        _said.discard(app)
         _settle(app)
         return
     if kind != P_YES and _N.code_kind(app) == CODE_CHECKED:
         _changed.add(app)
-    if kind == P_YES and _dev(ws) or not any(r[0] == app and r[3] for r in rows()):
+    if kind == P_YES and _dev(ws):
+        _changed.discard(app)
+        _said.discard(app)
         return
-    ws.notices.notice(cart.get("title") or app, "Not signed in: Developer access is off"
-                      if kind == P_YES else "Not signed in: can't check it", "warn")
+    if app in _said or not any(r[0] == app and r[3] for r in rows()):
+        return
+    _said.add(app)
+    ws.notices.notice("%s isn't signed in" % (cart.get("title") or app),
+                      "In Settings, Computers, turn on Developer access" if kind == P_YES
+                      else "Install it again from Get Carts" if _N.code_kind(app) == CODE_CHECKED else "Open the app and sign in again", "warn")
+
+
+def _service_sums(pid, had):
+    """The sums, but those among `had`, of the scripts the own service of the
+    app that runs as `pid` loads beside its window's: its entry's, by its
+    file and the signed chunk beside it."""
+    import scheduler
+    from binascii import hexlify
+    from hashlib import sha256
+    cart = _of(pid)[2]
+    got = scheduler.entry_of(cart)
+    out = ""
+    for name in (got[0], got[0] + "c") if got is not None and got[1] == "lua" else ():
+        h = sha256()
+        try:
+            with open("%s/%s" % (cart.get("path"), name), "rb") as f:
+                while True:
+                    b = f.read(1024)
+                    if not b:
+                        break
+                    h.update(b)
+        except OSError:
+            continue
+        one = _sums({name: str(hexlify(h.digest()), "utf-8")})
+        if one not in [had[i:i + len(one)] for i in range(0, len(had), len(one))]:
+            out += one
+    return out
 
 
 def _settle(app):
@@ -416,7 +473,7 @@ class SignIn:
         self.app = self.title = self.name = self.typed = self.address = self.note = self.user = ""
         self.why = NOTHING
         self.pushed = self.good = self.shut = False
-        self.pid, self.sums = None, ""
+        self.pid, self.sums, self.serves = None, "", False
         self._beat = None
         self.ui = SignInUI(ws.app_context("signin", SignInUI.NEEDS), self, names)
 
@@ -446,11 +503,14 @@ class SignIn:
     def _start(self):
         self.step, self.why, self.note, self.user, self.good = "look", NOTHING, "", "", False
         self.address = self.typed
-        self.sums = ""
+        self.sums, self.serves = "", False
         if self.pid is not None:
+            self.serves = serves(self.ws, _of(self.pid)[2])
             self.pushed = _N.proof_of(self.pid) != P_CHECKED
             if self.pushed:
                 self.sums = _N.proof_sums(self.pid)
+                if self.sums and self.serves:
+                    self.sums += _service_sums(self.pid, self.sums)
                 if not self.sums or not _dev(self.ws):
                     self._over(_UNKNOWN)
 

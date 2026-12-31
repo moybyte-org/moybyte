@@ -46,6 +46,7 @@ _TITLES = {"menu": "Editor", "projects": "Make",
            "webconsole": "Browser console", "signin": "Sign in", "pairhome": "Home Assistant"}
 # The Editor's title in its theme mode (runtime/editors/theme_editor.py).
 THEME_TITLE = "Theme"
+_WAY_TAP = 48         # the way back's touch place on lent glass, each way
 # The title of an Editor or a playtest, "Editor · Star Catcher": the app, the
 # separator and the cart; the separator is a hyphen in a face without the dot
 # (petme128). A chip under the 2026-10 look shows the app alone.
@@ -235,7 +236,8 @@ class WindowChrome:
         elif name == "close":
             self._close_window(win.kind)
         elif name == "back":
-            self._win_back(win)
+            if not self._win_back(win) and win.bare:
+                self._close_window(win.kind)
         elif name == "max":
             self.toggle_max(win)
         elif name == "min":
@@ -293,7 +295,9 @@ class WindowChrome:
         if not win.row and (win.kind != "desktop" or self._run_of(win).whole) or self._is_game(win):
             return
         # (a page with the bar off: the row takes its ground, the page's own corner's colour)
-        ground = self._run_of(win).canvas.pix(0, 0) if self._barless(win) else None
+        way = win.bare and win.row > 0
+        ground = self.ws.theme_colors["panel"] if way else \
+            self._run_of(win).canvas.pix(0, 0) if self._barless(win) else None
         sig = (win.w, win.h, win.row, self._full_title(win), self._win_btns(win),
                self.ws.look.look_gen, self._fs(), ground)
         if sig != getattr(win, "_chrome_sig", None):
@@ -307,11 +311,35 @@ class WindowChrome:
         win._chrome_streak += 1
         self._chrome_drew = True
         if ground is not None:
-            self.root_canvas.rect(win.x, win.y, win.w, win.row, ground)
+            if way:
+                self._paint_way(win, self.root_canvas, self._way_rect(win))
+            else:
+                self.root_canvas.rect(win.x, win.y, win.w, win.row, ground)
             return
         if win.row:
             self.ws.bar_layer.paint_band(self.root_canvas, (win.x, win.y, win.w, win.row))
         self._paint_row(win, self.root_canvas)
+
+    def _way_rect(self, win):
+        """Where `win`, on glass an app lent it (`bare`), has the way back to
+        that app: its row, else the place its app's own top row leaves for it
+        (`App.way_rect`), None before the app laid that out."""
+        if win.row:
+            return self._row_rect(win)
+        r = self.content_for(win.kind).way_rect()
+        return None if r is None else (win.x + r[0], win.y + r[1], r[2], r[3])
+
+    def _way_title(self, win):
+        """What stands beside the way back: the app's title on a row of the
+        glass, nothing in the app's own."""
+        return self._full_title(win) if win.row else ""
+
+    def _paint_way(self, win, cv, r):
+        """The way back at `r`, on the page's ground."""
+        th = self.ws.theme_colors
+        self.ws.icon_spec()
+        cv.rect(r[0], r[1], r[2], r[3], th["panel"])
+        _strip.draw(cv, th, r, self._strip_unit(self._fs()), self._way_title(win), "app", "", True, 0, True, True)
 
     def _paint_row(self, win, cv, title=None):
         """A full-screen row's head and controls on `cv` (the glass's
@@ -704,7 +732,14 @@ class WindowChrome:
         full = win.saved is not None
         if full:
             if self._barless(win):
-                return []
+                r = self._way_rect(win) if win.bare else None
+                if r is None:
+                    return []
+                # a thumb's place, out to the glass's corner and into the gap round it
+                u = _layout_base.chrome_size(self._fs())
+                w = (_strip.WAY_W + _strip.PAD) * u if win.row else r[2]
+                return [("back", (win.x, win.y, max(r[0] - win.x + w, _WAY_TAP * u),
+                                  r[1] - win.y + r[3] if win.row else _WAY_TAP * u), False)]
             a = self._row_args(win)
         else:
             a = self._strip_args(win)
@@ -762,11 +797,15 @@ class WindowChrome:
         fs = self._fs()
         pad = 6 * fs
         strip = self._row_h() if win.saved is not None else 1 + win.title_h
-        if not (win.y <= py < win.y + strip + pad):
+        way = win.bare and not self.ws.hidden_bar.up
+        if not (win.y <= py < win.y + strip + pad + (_WAY_TAP if way else 0)):
             return None
         btns = self._frame_buttons(win)
         if not btns:
             return None
+        if way:                     # its place alone: the app's own buttons stand beside it
+            r = btns[0][1]
+            return "back" if px < r[0] + r[2] and py < r[1] + max(r[3], strip + pad if win.row else 0) else None
         best = None
         bd = None
         for right in (False, True):

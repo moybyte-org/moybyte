@@ -8,7 +8,8 @@ a `uitree` page over the whole content, by its step.
     left to do is on the phone, and New code starts over for another one.
   * yes: which app, as which account, and that it can then control everything,
     locks and garage doors too: an account that is no administrator can. No
-    stands first and has the focus. An app nobody checked is named as one.
+    stands first and has the focus. An app nobody checked is named as one,
+    and one that works in the background too says that the yes is for that as well.
   * over: connected, or what happened and what to do (signin.py's messages).
 
 Back leaves from every step; what the home gave without a yes is given back.
@@ -27,7 +28,7 @@ s = ui.state(
     app="", address="", user="", note="",
     title="", why="", more="",
     good=False,
-    pushed=False,
+    pushed=False, serves=False,
 )
 
 
@@ -38,7 +39,7 @@ def signin_poll(signin):
     s.app, s.address, s.user = signin.title, signin.address, signin.user
     s.title, s.why, s.more = signin.why
     s.note = signin.note
-    s.good, s.pushed = signin.good, signin.pushed
+    s.good, s.pushed, s.serves = signin.good, signin.pushed, signin.serves
 
 
 def _sign():
@@ -98,6 +99,7 @@ def _claimed(head, say):
 def _ask(head, say):
     ui.label("Let {app} control your home?", wrap="word", **head)
     ui.label("It can control everything in Home Assistant, including locks and garage doors.", wrap="word", **say)
+    ui.label("It can use this sign-in in the background too, while you're in another app.", wrap="word", shown="serves", **say)
     ui.label("Home Assistant account: {user}", tone="dim", wrap="word", **say)
     ui.label("Nobody has checked this version of the app. Go on only if you know who made it.", tone="danger", wrap="word",
              shown="pushed", **say)

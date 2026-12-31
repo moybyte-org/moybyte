@@ -82,11 +82,11 @@ here, with the window table, the modes and the window verbs.
 
 import moy_mem as _mem
 
-from wm import FullscreenStackWM, _COVERS, _CLOCKLESS
+from wm import FullscreenStackWM, _COVERS, _CLOCKLESS, _BANNERS
 from widgets import _err_text
 from desk_surface import DeskSurface
 from wm_desk import _BackdropLayer
-from wm_parts import (_LayoutCtx, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
+from wm_parts import (_LayoutCtx, _grow, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
                       _PlayerWindowLayer, _PopoverUnderLayer, _PopoverOverLayer,
                       MODE_MARK, _SHOWN)
 from wm_chrome import WindowChrome, RZ_L, RZ_R, RZ_T, RZ_B, RZ_CURSOR
@@ -98,6 +98,8 @@ from shell_layout import WIDGETS as _LAYOUT_WIDGETS
 import layout_base as _layout_base
 import ui_draw as _ui_draw
 import wm_strip as _strip
+
+_BAN_OUT = 40                   # how far a banner's shadow may reach past its card
 
 
 # The desk's default OUTER sizes of the apps the 2026-10 look sizes to their
@@ -286,6 +288,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # the frame the last draw_stack routed.
         self._repeat_stack = [_RepeatLayer(self)]
         self._painted_f = -2
+        self._ban_was = 0                 # the banners up on the last painted frame (`cache_sig`)
+        self._ban_rect = [0, 0, 0, 0]
+        self._hole = None                 # ...the rect this frame copies the page round (`_banner_hole`)
         self._moved_f = -2                # the last painted frame the desk moved on
         self._repeats_n = 0
         # A quiet frame still owing a buffer the last change (a full frame
@@ -1275,7 +1280,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         last draw left it, so where the row is as it was and the draw changed
         none of the row's band (`changed`), the row is the buffer's already
         (painted again, its controls would blend over themselves)."""
-        if win.saved is not None and not win.row and not win.bare and win.kind != "desktop":
+        if win.saved is not None and not win.row and win.bare:
+            r = self._way_rect(win)
+            if r is not None:
+                if self._row_note(win, "") and held:
+                    win._row_moved = True
+                elif held and kept and self._row_clear(win):
+                    return
+                self._paint_way(win, cv, r)
+        elif win.saved is not None and not win.row and win.kind != "desktop":
             t = self._full_title(win)
             if not held:
                 # painted over a whole draw: a held frame after it finds the
@@ -1574,16 +1587,26 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         full = self.root_canvas
         win.x, win.y, win.w, win.h = 0, 0, full.w, full.h
         win.bare = win.kind != "desktop" and not self._band_is_row(win.kind) and self.ws.hidden_bar.lent(win)
-        win.row = (0 if win.bare or self._is_game(win) or self._band_is_row(win.kind)
+        win.row = (0 if self._own_way(win) or self._is_game(win) or self._band_is_row(win.kind)
                    or (win.kind == "desktop" and self.ws.hidden_bar.wants(self._run_of(win)))
                    else self._row_h())
+
+    def _own_way(self, win):
+        """Whether `win`, on glass an app lent it, has the way back in its
+        app's own top row (`App.WAY`), which is told to leave the room. One
+        without has a row of the glass for it, over its page."""
+        lay = None if win.kind == "desktop" else self.ws.layer_of(win.kind)
+        if getattr(lay, "WAY", None) is None:
+            return False
+        lay.lent = win.bare
+        return win.bare and lay.way_shown()
 
     def bare_due(self, win):
         """Full-screen app window `win` has its row, or has it no more, as the app that lent it the
         glass has one now (hidden_bar.py): True where that changed, its content laid out again."""
-        was = win.bare
+        was, row = win.bare, win.row
         self._set_full(win)
-        if win.bare == was:
+        if win.bare == was and win.row == row:
             return False
         win._chrome_sig = None
         self._build_content(win)
@@ -1642,6 +1665,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             win.saved = None
             win.row = 0
             win.bare = False
+            self._own_way(win)
             win.x, win.y = x, y
             self.resize_window(win, w, h)
         win.lent = None                  # the person's own pick from here on
@@ -2520,7 +2544,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         win = self._focus_win()
         return win is not None and win.kind == "desktop"
 
-    def desk_moves(self, dt):
+    def desk_moves(self, dt, but=0):
         """Whether the desk's own pixels change this frame with nothing
         marking them: a live wallpaper, the boot logo, the unlock banner, a
         notice or a notification over it. A running game, a music preview or any other
@@ -2530,8 +2554,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         notification (2048) are read off the stack's own signature
         (`cache_sig`), the frame's one read of their deadlines: a banner
         whose time runs out mid-frame is drawn and moves the desk in that
-        frame, or neither."""
-        return bool(self.cache_sig & 2337) or self.ws.wallpaper.is_animating(dt)
+        frame, or neither. `but`: the banners that ride (`_banner_hole`)."""
+        return bool(self.cache_sig & 2337 & ~but) or self.ws.wallpaper.is_animating(dt)
 
     def gesture_live(self):
         """True while a window is dragged, moved or resized, or, on the desk,
@@ -2771,7 +2795,17 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if (self.cache_sig & _COVERS or self._pop_live() or not order
                 or order[-1] != "desktop"):
             self._pv_since = -1           # not the game's glass alone (play_viewport)
-        moved = self.desk_moves(1 / 60)
+        ban = self.cache_sig & _BANNERS
+        if ban != self._ban_was:
+            # A banner came or went: this frame is whole, and what the shown
+            # ring knows of the glass was under it, or was not.
+            self._ban_was = ban
+            for e in self._shown:
+                e[1] = None
+            ws.mark_dirty()
+        self._hole = None
+        ride = self._banner_hole() if ban else None
+        moved = self.desk_moves(1 / 60) if ride is None else self.desk_moves(1 / 60, ban)
         ended = self._moved_f == f - 1 and not moved
         if moved:
             self._moved_f = f
@@ -2817,7 +2851,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # The popover (bit 64) rides the quiet stack too: its rect is the
         # frame's damage, never a reason to repaint the desk.
         pop = self._pop_live()
-        still = self._still() and not ended
+        still = self._still(ban if ride is not None else 0) and not ended
         # A window over the game's casts its shadow on it and must stay over
         # it: the quiet stack repaints the game window alone, so not then.
         # Nor under a popover that found no room to ride (`_pop_reset`): it is
@@ -2836,6 +2870,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             ws.mark_dirty()
             still = quiet = False
         self._pop_game_next = quiet and pop
+        if quiet:
+            self._hole = ride
         if quiet and self._full_debt <= 0:
             if pop:
                 return self._quiet_pop_stack
@@ -2878,7 +2914,34 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self._full_debt = self.retained_n() - 1
         return self._cache_draw
 
-    def _still(self):
+    def _banner_hole(self):
+        """The rect (root) that the banners up, a notice (256) and a
+        notification (2048), take with their shadows, where they ride: they
+        stand as every buffer has them while the page's frames under them
+        are copied onto the glass round it (`_page_onto`), so what moves on
+        the page costs what it does with none. None where they do not: over
+        anything but an app's page at 1:1 on a canvas of its own, or one
+        that slides, the whole desk is drawn under them."""
+        ws = self.ws
+        win = self.windows.get("desktop")
+        p = ws.run.player
+        if (win is None or win.minimized or self.mode != "desktop" or not ws.run.app_window_canvas
+                or ws.run.cart_frame is not None or self._player_view(win)[2] != 1
+                or p.face.pan[0] or ws.screens.slide.over(p)
+                or not hasattr(self.root_canvas, "blit_strip_rect")):
+            return None
+        hole = self._ban_rect
+        hole[0] = hole[1] = hole[2] = hole[3] = 0
+        for bit, r in ((256, ws.notices.notice_rect), (2048, ws.notices.note_rect())):
+            if self.cache_sig & bit:
+                if r is None:
+                    return None
+                _grow(hole, r[0] - _BAN_OUT, r[1] - _BAN_OUT, r[0] + r[2] + _BAN_OUT, r[1] + r[3] + _BAN_OUT)
+        hole[2] -= hole[0]
+        hole[3] -= hole[1]
+        return hole
+
+    def _still(self, ban=0):
         """No input, overlay, gesture or cursor asks this frame to change
         anything but a running game and the popover (the riding pause menu
         one, or a stopped run's riding card). The docked on-screen keyboard
@@ -2888,10 +2951,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         rides = 578 if self._pause_rides() else 66
         if self.cache_sig & 16384 and ws.osk.still() and not self._keys_over_game():
             rides |= 16384
+        rides |= ban
         return (not ws.frame_state.dirty and not ws.clock_due
                 and (self.cache_sig & ~rides) == 0
                 # FPS chip (bit 2), popover (64), the riding pause menu (512),
-                # the still keyboard (16384)
+                # the still keyboard (16384), the banners that ride (`ban`)
                 and (ws.cart_error is None or self._pause_rides())
                 and self._drag is None and self._drag_armed is None
                 and self._resize is None

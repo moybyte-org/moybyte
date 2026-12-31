@@ -179,6 +179,9 @@ def pair_home(*args: Any, **kwargs: Any) -> Any:
 def screen(*args: Any, **kwargs: Any) -> Any:
     """moybyte.screen(on: int, level: int): the row moybyte.screen; needs house"""
 
+def sun(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.sun(sets: int): the row moybyte.sun"""
+
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""
 

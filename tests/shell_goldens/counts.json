@@ -196,23 +196,23 @@
     "wide_settings_foot": [[8, 3], [8, 3]]
   },
   "guition_p4_1280x800_wide_contrast": {
-    "wide_appearance": [[57, 48], [6, 4]],
+    "wide_appearance": [[58, 49], [6, 4]],
     "wide_settings": [[9, 3], [9, 3]],
     "wide_settings_foot": [[8, 3], [8, 3]]
   },
   "guition_p4_1280x800_wide_moy": {
-    "wide_appearance": [[67, 49], [6, 4]],
+    "wide_appearance": [[69, 50], [8, 4]],
     "wide_settings": [[9, 3], [9, 3]],
     "wide_settings_foot": [[8, 3], [8, 3]]
   },
   "guition_p4_1280x800_wide_printed": {
-    "wide_appearance": [[52, 48], [6, 4]],
+    "wide_appearance": [[53, 49], [6, 4]],
     "wide_settings": [[9, 3], [9, 3]],
     "wide_settings_foot": [[8, 3], [8, 3]]
   },
   "guition_p4_1280x800_wide_window": {
     "wide_achievements": [[7, 4], [7, 4]],
-    "wide_appearance": [[55, 48], [4, 4]],
+    "wide_appearance": [[56, 49], [4, 4]],
     "wide_licences": [[60, 75], [60, 75]],
     "wide_password": [[10, 13], [10, 13]],
     "wide_permissions": [[21, 21], [21, 21]],
@@ -223,7 +223,7 @@
   },
   "guition_p4_1280x800_windowed": {
     "about": [[49, 30], [9, 6]],
-    "app_appearance": [[45, 41], [44, 36]],
+    "app_appearance": [[43, 40], [42, 35]],
     "app_artwork": [[563, 105], [2, 0]],
     "app_calc": [[42, 67], [0, 0]],
     "app_files": [[35, 71], [31, 67]],
@@ -240,7 +240,7 @@
     "app_notes": [[20, 32], [0, 0]],
     "app_notes_note": [[24, 39], [0, 0]],
     "app_notes_script": [[24, 30], [0, 0]],
-    "app_storybook": [[51, 43], [7, 7]],
+    "app_storybook": [[49, 42], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[28, 41], [4, 2]],
@@ -269,7 +269,7 @@
   },
   "guition_p4_800x1280_upright": {
     "about": [[49, 28], [9, 6]],
-    "app_appearance": [[46, 46], [45, 41]],
+    "app_appearance": [[47, 47], [46, 42]],
     "app_artwork": [[506, 91], [2, 0]],
     "app_calc": [[42, 67], [0, 0]],
     "app_files": [[35, 71], [31, 67]],
@@ -286,7 +286,7 @@
     "app_notes": [[20, 32], [0, 0]],
     "app_notes_note": [[24, 39], [0, 0]],
     "app_notes_script": [[24, 30], [0, 0]],
-    "app_storybook": [[52, 48], [7, 7]],
+    "app_storybook": [[53, 49], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[30, 43], [4, 2]],
@@ -414,7 +414,7 @@
   },
   "p4_1024x600_cs2_fs1_console": {
     "about": [[49, 30], [9, 6]],
-    "app_appearance": [[27, 28], [26, 23]],
+    "app_appearance": [[21, 28], [17, 23]],
     "app_artwork": [[563, 105], [2, 0]],
     "app_calc": [[41, 64], [0, 0]],
     "app_files": [[34, 68], [30, 64]],
@@ -431,7 +431,7 @@
     "app_notes": [[20, 32], [0, 0]],
     "app_notes_note": [[24, 39], [0, 0]],
     "app_notes_script": [[24, 30], [0, 0]],
-    "app_storybook": [[33, 30], [7, 7]],
+    "app_storybook": [[24, 30], [7, 7]],
     "app_terminal": [[4, 1], [4, 1]],
     "editor_blocks": [[96, 86], [11, 11]],
     "editor_cards": [[64, 24], [7, 5]],
@@ -456,7 +456,7 @@
   },
   "p4_1024x600_cs2_fs1_contrast_light": {
     "about": [[56, 30], [10, 6]],
-    "app_appearance": [[23, 29], [21, 24]],
+    "app_appearance": [[23, 28], [19, 23]],
     "app_artwork": [[566, 104], [2, 0]],
     "app_calc": [[47, 64], [0, 0]],
     "app_files": [[35, 68], [33, 64]],
@@ -473,7 +473,7 @@
     "app_notes": [[34, 32], [0, 0]],
     "app_notes_note": [[31, 39], [0, 0]],
     "app_notes_script": [[31, 30], [0, 0]],
-    "app_storybook": [[28, 31], [7, 7]],
+    "app_storybook": [[26, 30], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[31, 38], [4, 2]],
@@ -512,7 +512,7 @@
   },
   "p4_1024x600_cs2_fs1_gnomebar": {
     "about": [[49, 30], [9, 6]],
-    "app_appearance": [[27, 28], [26, 23]],
+    "app_appearance": [[21, 28], [17, 23]],
     "app_artwork": [[563, 105], [2, 0]],
     "app_calc": [[41, 64], [0, 0]],
     "app_files": [[34, 68], [30, 64]],
@@ -529,7 +529,7 @@
     "app_notes": [[20, 32], [0, 0]],
     "app_notes_note": [[24, 39], [0, 0]],
     "app_notes_script": [[24, 30], [0, 0]],
-    "app_storybook": [[33, 30], [7, 7]],
+    "app_storybook": [[24, 30], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[30, 38], [4, 2]],
@@ -630,7 +630,7 @@
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [[58, 30], [11, 6]],
-    "app_appearance": [[28, 28], [28, 23]],
+    "app_appearance": [[23, 28], [19, 23]],
     "app_artwork": [[566, 105], [2, 0]],
     "app_calc": [[47, 64], [0, 0]],
     "app_files": [[35, 68], [33, 64]],
@@ -647,7 +647,7 @@
     "app_notes": [[34, 32], [0, 0]],
     "app_notes_note": [[31, 39], [0, 0]],
     "app_notes_script": [[31, 30], [0, 0]],
-    "app_storybook": [[35, 30], [7, 7]],
+    "app_storybook": [[26, 30], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[30, 38], [4, 2]],
@@ -682,7 +682,7 @@
   },
   "p4_1024x600_cs2_fs1_moy_night": {
     "about": [[49, 30], [9, 6]],
-    "app_appearance": [[27, 28], [26, 23]],
+    "app_appearance": [[21, 28], [17, 23]],
     "app_artwork": [[563, 105], [2, 0]],
     "app_calc": [[41, 64], [0, 0]],
     "app_files": [[34, 68], [30, 64]],
@@ -699,7 +699,7 @@
     "app_notes": [[20, 32], [0, 0]],
     "app_notes_note": [[24, 39], [0, 0]],
     "app_notes_script": [[24, 30], [0, 0]],
-    "app_storybook": [[33, 30], [7, 7]],
+    "app_storybook": [[24, 30], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[30, 38], [4, 2]],
@@ -768,7 +768,7 @@
     "settings_services": [[8, 35], [8, 11]],
     "settings_tz": [[17, 44], [17, 26]],
     "settings_usb": [[6, 7], [6, 7]],
-    "theme_config": [[57, 237], [3, 2]],
+    "theme_config": [[55, 236], [3, 2]],
     "tip": [[42, 29], [0, 0]],
     "update_cable": [[9, 11], [9, 11]],
     "update_sd": [[46, 28], [11, 10]]
@@ -867,7 +867,7 @@
   },
   "p4_1024x600_cs2_fs1_win95bar": {
     "about": [[49, 30], [9, 6]],
-    "app_appearance": [[27, 28], [26, 23]],
+    "app_appearance": [[21, 28], [17, 23]],
     "app_artwork": [[563, 105], [2, 0]],
     "app_calc": [[41, 64], [0, 0]],
     "app_files": [[34, 68], [30, 64]],
@@ -884,7 +884,7 @@
     "app_notes": [[20, 32], [0, 0]],
     "app_notes_note": [[24, 39], [0, 0]],
     "app_notes_script": [[24, 30], [0, 0]],
-    "app_storybook": [[33, 30], [7, 7]],
+    "app_storybook": [[24, 30], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[30, 38], [4, 2]],
@@ -913,8 +913,8 @@
   },
   "p4_1024x600_cs2_fs1_windowed": {
     "about": [[49, 30], [9, 6]],
-    "app_appearance": [[27, 28], [26, 23]],
-    "app_appearance_name": [[603, 141], [35, 31]],
+    "app_appearance": [[21, 28], [17, 23]],
+    "app_appearance_name": [[594, 141], [26, 31]],
     "app_appearance_walls": [[8, 8], [8, 8]],
     "app_artwork": [[563, 105], [2, 0]],
     "app_calc": [[41, 64], [0, 0]],
@@ -932,7 +932,7 @@
     "app_notes": [[20, 32], [0, 0]],
     "app_notes_note": [[24, 39], [0, 0]],
     "app_notes_script": [[24, 30], [0, 0]],
-    "app_storybook": [[625, 162], [7, 7]],
+    "app_storybook": [[607, 162], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "app_terminal_ansi": [[4, 17], [3, 1]],
     "app_terminal_colours": [[24, 19], [3, 1]],
@@ -1106,23 +1106,23 @@
     "wide_settings_foot": [[9, 3], [9, 3]]
   },
   "p4_1024x600_wide_contrast": {
-    "wide_appearance": [[46, 36], [8, 4]],
+    "wide_appearance": [[44, 35], [8, 4]],
     "wide_settings": [[9, 3], [9, 3]],
     "wide_settings_foot": [[9, 3], [9, 3]]
   },
   "p4_1024x600_wide_moy": {
-    "wide_appearance": [[53, 35], [8, 4]],
+    "wide_appearance": [[51, 34], [8, 4]],
     "wide_settings": [[9, 3], [9, 3]],
     "wide_settings_foot": [[9, 3], [9, 3]]
   },
   "p4_1024x600_wide_printed": {
-    "wide_appearance": [[41, 36], [8, 4]],
+    "wide_appearance": [[39, 35], [8, 4]],
     "wide_settings": [[9, 3], [9, 3]],
     "wide_settings_foot": [[9, 3], [9, 3]]
   },
   "p4_1024x600_wide_window": {
     "wide_achievements": [[7, 4], [7, 4]],
-    "wide_appearance": [[44, 36], [6, 4]],
+    "wide_appearance": [[42, 35], [6, 4]],
     "wide_licences": [[58, 58], [58, 58]],
     "wide_password": [[10, 13], [10, 13]],
     "wide_permissions": [[21, 21], [21, 21]],
@@ -1133,7 +1133,7 @@
   },
   "p4_600x1024_upright": {
     "about": [[48, 26], [9, 6]],
-    "app_appearance": [[46, 44], [45, 39]],
+    "app_appearance": [[46, 42], [45, 37]],
     "app_artwork": [[518, 81], [2, 0]],
     "app_calc": [[42, 76], [0, 0]],
     "app_files": [[35, 71], [31, 67]],
@@ -1150,7 +1150,7 @@
     "app_notes": [[16, 24], [0, 0]],
     "app_notes_note": [[22, 35], [0, 0]],
     "app_notes_script": [[22, 26], [0, 0]],
-    "app_storybook": [[52, 46], [7, 7]],
+    "app_storybook": [[52, 44], [7, 7]],
     "app_terminal": [[4, 23], [4, 1]],
     "desk": [[0, 23], [0, 0]],
     "desk_two_windows": [[30, 43], [4, 2]],
