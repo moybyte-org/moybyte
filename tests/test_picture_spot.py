@@ -442,3 +442,65 @@ def test_a_drawing_that_eases_takes_its_next_pose_with_what_drifts(tmp_path):
             stood.append(_is_whole(ws, drv))
     _run(tmp_path, "lua", each, [("sky", _posed(k)) for k in range(12)])
     assert len(spots) >= 12 and len(set(stood)) > 30, (len(spots), len(set(stood)))
+
+
+def _small(tmp_path, front, steps, bufs, turns):
+    """The app on a full screen whose buffers are presented in turn, as an S3's: every frame painted, and
+    how many pixels each of the last ones painted. `turns` False: each drawn whole."""
+    from runtime import host_app
+    from ws_helpers import open_cart, quiesce
+    carts = str(tmp_path / ("turns" if turns else "whole") / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    title = _install(carts, tmp_path / ("turns" if turns else "whole"), front, steps)
+    ws = host_app.build_workstation(carts, sys_size=(480, 320), font_scale=1, panel_diagonal_in=3.5)
+    ws.bar_layer.clock_text = lambda: "10:30"
+    drv = host_app.ConsoleDriver(ws)
+    open_cart(ws, title)
+    quiesce(ws)
+    ws.pointer.visible = False
+    assert ws.run.canvas is ws.sys_canvas
+    root, face = ws.sys_canvas, ws.run.player.face
+    root.RETAINED_FRAMES = bufs
+    if not turns:
+        face.takes_turns = lambda cv: False
+    held, shots, painted, size = [bytes(root._buf)] * bufs, [], [], len(root._buf)
+    for k in range(12 + 6 * len(steps)):
+        if k % 6 == 5 and k < 6 * len(steps):
+            _step(ws, drv, front)
+        if front == "lua":
+            ws.run.player.lua.exec("NOW = %d; time = function() return NOW end" % (k * 33), "the clock")
+        n, counts = ws.frame_state.frames_drawn, turns and k >= 6 * len(steps) - 12
+        if counts:                              # a colour no picture has, to see what is painted
+            root._buf[:] = b"\x12\x34" * (size // 2)
+        drv.frame(1 / 30)
+        assert ws.run.player.cart_error is None, ws.run.player.cart_error
+        if ws.frame_state.frames_drawn == n:
+            root._buf[:] = held[0]
+            continue
+        if counts:
+            now, was = memoryview(bytes(root._buf)).cast("H"), memoryview(held[0]).cast("H")
+            bare = memoryview(b"\x12\x34").cast("H")[0]
+            painted.append(sum(p != bare for p in now))
+            root._buf[:] = memoryview(bytearray(b"".join(
+                (q if p == bare else p).to_bytes(2, sys.byteorder) for p, q in zip(now, was))))
+        shots.append(bytes(root._buf))
+        held = (held + [shots[-1]])[1:]
+        root._buf[:] = held[0]
+    ws.spine.exit()
+    return shots, painted, size // 2
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("front,lives", [("lua", False), ("lua", True), ("compiled", False)])
+def test_a_full_screens_buffers_in_turn_each_take_what_they_lack(front, lives, bufs, tmp_path):
+    """On a full screen the page is drawn straight into the buffers the glass shows in turn. A picture that
+    moved draws its place and what this buffer missed; every frame is the page drawn whole."""
+    steps = [("sky", _living())] + [("menu", False)] * 7 if lives else SKY
+    got, painted, all_ = _small(tmp_path, front, steps, bufs, True)
+    want = _small(tmp_path, front, steps, bufs, False)[0]
+    assert len(got) == len(want) and len(set(got)) > 5, (len(got), len(want), len(set(got)))
+    assert [i for i, (a, b) in enumerate(zip(got, want)) if a != b] == []
+    if front == "lua":                  # (the sky with its rain is a fifth of the glass)
+        assert painted and max(painted) < all_ // (3 if lives else 5), (painted, all_)
+    elif bufs < 3:                      # its step is a key: that frame draws the page, and so each buffer once
+        assert min(painted) < all_ // 5, (painted, all_)

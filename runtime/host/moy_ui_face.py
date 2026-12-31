@@ -450,6 +450,7 @@ SIGS = (
     ("moy_ui_run_typing", [], c.c_int),
     ("moy_ui_run_due", [], c.c_int),
     ("moy_ui_run_keeps", [c.c_void_p, c.c_int], None),
+    ("moy_ui_run_turns", [c.c_void_p, c.c_int], None),
     ("moy_ui_run_changed", [c.c_void_p], c.c_int),
     ("moy_ui_run_typed", [c.c_void_p], c.c_int),
     ("moy_ui_run_reveal", [c.c_int], None),
@@ -938,6 +939,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_keeps(pf, cost):
         lib.moy_ui_run_keeps((c.c_int32 * 11).from_buffer(pf), int(cost))
     m.api_run_keeps = api_run_keeps
+
+    def api_run_turns(pf, k):
+        lib.moy_ui_run_turns((c.c_int32 * 11).from_buffer(pf), int(k))
+    m.api_run_turns = api_run_turns
     def api_run_changed(out):
         return bool(lib.moy_ui_run_changed((c.c_int32 * 8).from_buffer(out)))
     m.api_run_changed = api_run_changed

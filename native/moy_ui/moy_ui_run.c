@@ -180,6 +180,7 @@ static int s_taken;                        // moy_ui_run_keys_taken's, likewise
 static int32_t s_pad;                      // moy_ui_run_pad's, likewise
 static int32_t s_pf[MOY_UI_PF_LEN];        // moy_ui_run_keeps': the console's frame words,
 static int s_keeps, s_cost;                // ...whether the canvas keeps the page, what a move costs it
+static int s_turns;                        // moy_ui_run_turns' buffers, for the frame begun next
 static const void *s_kept_pix;             // the canvas the frame begun last drew on,
 static uint32_t s_kept_gen;                // ...and the theme's gen it drew under
 static int s_pans;                         // moy_ui_run_pans' word
@@ -246,7 +247,8 @@ static int run_begin(const moy_canvas *c, int32_t *in, moy_ui_box_t surf, int fl
     s_pf[MOY_UI_PF_WIN] = keeps && (hp[MOY_UI_HP_SAME] & 1) ? 2 : 1;
     s_holds = keeps && hp[MOY_UI_HP_SAME] == 3;
     s_pf[MOY_UI_PF_DT] = in[MOY_UI_IN_DT];
-    s_keeps = 0;
+    moy_ui_api_host_takes(s_ctx, c != NULL && !s_own ? s_turns : 0);
+    s_keeps = s_turns = 0;
     int fs = face_fs(run_face());
     moy_ui_api_pans(s_ctx, s_pans);
     if (moy_ui_api_peek(s_ctx)) {
@@ -442,6 +444,11 @@ moy_ui_ctx_t *moy_ui_run_now(void) {
 int moy_ui_run_owes(void) {
     moy_ui_ctx_t *c = moy_ui_run_now();
     return c != NULL && (s_acts || moy_ui_api_owes(c));
+}
+
+void moy_ui_run_turns(const int32_t *pf, int k) {
+    memcpy(s_pf, pf, sizeof s_pf);
+    s_turns = k;
 }
 
 void moy_ui_run_keeps(const int32_t *pf, int cost) {

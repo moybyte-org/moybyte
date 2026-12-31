@@ -499,6 +499,8 @@ class AppFace:
         if self._kept:
             cost = getattr(cv, "SHIFT_COST", None)
             _ui_draw._C.api_run_keeps(_ui_draw._PF, -1 if cost is None else cost)
+        elif self.takes_turns(cv):
+            _ui_draw._C.api_run_turns(_ui_draw._PF, getattr(cv, "RETAINED_FRAMES", 1))
 
     def at_rest(self):
         """`still`, for an app whose page says what it owes (`rests`): its tick runs, its page is not
@@ -598,6 +600,12 @@ class AppFace:
         what the run drew last, whatever frames the console painted since."""
         pl = self.pl
         return cv is pl.run.canvas and cv is not pl.ws.sys_canvas
+
+    def takes_turns(self, cv):
+        """Whether `cv`, the run's canvas, is the glass's own on a full-screen tier, whose buffers
+        are presented in turn and hold this page where it was alone on them (`content_alone`)."""
+        ws = self.pl.ws
+        return cv is self.pl.run.canvas and cv is ws.sys_canvas and ws.wm.CONTENT_RING
 
     def cls(self, c=0):
         """The cart's `cls`: a clear under a floor makes the frame whole

@@ -686,6 +686,10 @@ int uit_pics_late(const uit_t *e);              // whether a drawing that shows 
 // last (`as_was`), what nothing lies over is copied there, into `u` its box (x0, y0, x1, y1): 1 where
 // any was. The rest is the page's to draw (`spot`).
 int uit_pics_drift(uit_t *e, int as_was, int32_t u[4]);
+// `r` (x, y, w, h) of the page copied out of the drawing that lies bare there: 1, or 0, the page to draw it.
+int uit_pics_lay(uit_t *e, const int32_t r[4]);
+// The page drew `r`: which of a living drawing's places there lie bare.
+void uit_pics_learn(uit_t *e, const int32_t r[4]);
 // The frame drew: a picture it drew no place of shows at none (`whole`: it drew the page whole, or
 // moved some of it), or where the frame before had it. `in`: the region whose pixels it moved,
 // NULL none: a picture it drew a piece of there shows in all of it.

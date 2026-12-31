@@ -155,6 +155,10 @@ int moy_ui_run_owes(void);
 // words (MOY_UI_PF_*), `cost` what a move costs it (MOY_UI_HP_COST). A frame
 // not told so draws whole.
 void moy_ui_run_keeps(const int32_t *pf, int cost);
+// The canvas of the frame begun next is one of `k` buffers a full screen presents in turn, `pf`
+// the console's frame words: where its page is alone on them, a frame of which a picture alone
+// moved draws that place and what the buffer lacks (moy_ui_api_host_lacks).
+void moy_ui_run_turns(const int32_t *pf, int k);
 // What the run's last frame changed of its canvas (moy_ui_api_change_box).
 int moy_ui_run_changed(int32_t out[8]);
 // Whether the canvas of the frame begun last holds the page as the frame

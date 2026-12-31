@@ -9663,8 +9663,45 @@ static void clip_to(uit_t *e, const moy_ui_sink_t *s, const int32_t r[4])
 
 // What a frame draws of its page: all of it, the part the clip is cut to, or none, the page under way.
 enum { CUT_WHOLE, CUT_PART, CUT_NONE };
+// A frame on which nothing but pictures moved, drawn into one of the buffers a full screen presents in
+// turn: those places and what this one lacks (moy_ui_api_host_lacks), or the page where it lies further back.
+// `learn` (x, y, w, h): the part whose pictures are looked at once drawn (uit_pics_learn).
+static UIT_OWN_FRAME int turn_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
+                                  int flags, int fs, int input, int32_t learn[4])
+{
+    int32_t lack[4], u[4];
+    const int lacks = moy_ui_api_host_lacks(c, lack);
+    const int same = moy_ui_api_calm(c) && shows_same_page(e, x, y, w, h, flags, fs, input);
+    e->sink = s;
+    const int stands = same && lacks != MOY_UI_LACKS_PAGE;
+    const int behind = stands && lacks == MOY_UI_LACKS_BOX && !uit_pics_lay(e, lack);
+    int any = uit_pics_drift(e, stands && !behind, u);
+    if (!same)
+        return CUT_WHOLE;
+    if (e->spotted)
+        join(u, &any, (const int32_t[4]){e->spot[0], e->spot[1], e->spot[2], e->spot[3]});
+    const int32_t only[4] = {u[0], u[1], u[2] - u[0], u[3] - u[1]};
+    if (stands && !behind && !e->spotted) {     // all that moved, if any did, lay bare and is there
+        moy_ui_api_host_rest(c);
+        if (any)
+            moy_ui_api_host_spot(c, only);
+        return CUT_NONE;
+    }
+    moy_ui_api_host_only(c, only);
+    if (behind)
+        join(u, &any, (const int32_t[4]){lack[0], lack[1], lack[0] + lack[2], lack[1] + lack[3]});
+    for (int i = 0; i < 4; i++)
+        learn[i] = i < 2 ? u[i] : u[i] - u[i - 2];
+    if (!stands)
+        return CUT_WHOLE;
+    clip_to(e, s, learn);
+    moy_ui_api_host_spot(c, learn);
+    moy_ui_api_shift_break(c);
+    return CUT_PART;
+}
+
 static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
-                                   int flags, int fs, int input)
+                                   int flags, int fs, int input, int32_t learn[4])
 {
     moy_ui_box_t b;
     int32_t r[4];
@@ -9676,6 +9713,9 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
         return CUT_NONE;
     }
     int spot = e->spotted || uit_pics_late(e);
+    if (moy_ui_api_host_lacks(c, r) > MOY_UI_LACKS_NONE
+        && (spot || uit_still(e, c, x, y, w, h, flags, fs, input)))
+        return turn_cut(e, c, s, x, y, w, h, flags, fs, input, learn);
     if (spot) {
         spot = c->host.kept && moy_ui_api_calm(c) && shows_same_page(e, x, y, w, h, flags, fs, input);
         e->sink = s;
@@ -9720,13 +9760,16 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
               int flags, int fs, int input)
 {
-    int cut = frame_cut(e, c, s, x, y, w, h, flags, fs, input);
+    int32_t learn[4] = {0, 0, 0, 0};
+    int cut = frame_cut(e, c, s, x, y, w, h, flags, fs, input, learn);
     if (cut == CUT_NONE)
         return (e->nevs - e->evat) | 1 << 16;
     int r = frame(e, c, s, x, y, w, h, flags, fs, input);
     e->as_was = 0;
     if (cut == CUT_PART)
         memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], e->clip_was, sizeof e->clip_was);
+    if (learn[2] > 0)
+        uit_pics_learn(e, learn);
     return kept_all(e, c, r);
 }
 
