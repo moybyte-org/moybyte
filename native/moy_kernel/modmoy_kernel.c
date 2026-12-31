@@ -109,6 +109,7 @@
 #include "freertos/task.h"
 #include "freertos/idf_additions.h"
 
+#include "moy_board.h"
 #include "moy_boot.h"
 #include "moy_screen.h"
 #include "moy_boot_anim.h"
