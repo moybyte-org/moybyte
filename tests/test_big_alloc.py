@@ -139,13 +139,16 @@ def bigs(loop):
         moy_mem.free(got)
     _counted(loop, out, "page", page)
 
-    # a dialog's page, where the ledger refuses: on the gc heap
+    # a dialog's page, where PSRAM has no room: on the gc heap
     class Refusing:
         GC_BIG = moy_mem.GC_BIG
         Buf = moy_mem.Buf
 
         def buf(n):
             raise MemoryError(n)
+
+        def room(total, block):
+            return False
     m = moy_mem.GC_BIG - 1
     small = uitree_aot.pack(bytes(20) + m.to_bytes(4, "little") + bytes(m - 24))
     uitree_aot._mem = Refusing
