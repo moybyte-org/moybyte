@@ -116,11 +116,13 @@ def test_the_phone_s_keyboard_over_the_page_is_the_framed_console_s(tmp_path, mo
     kb = 340
     probe = {"js": "%s.__moyState().then(s => { var w = %s, r = document.querySelector('#stage iframe')"
                    ".getBoundingClientRect(); return 'UP ' + JSON.stringify({osk: s.input.osk, H: w.H, "
-                   "covers: r.bottom - (innerHeight - %d), h: r.height}); })" % (_W, _W, kb)}
+                   "covers: r.bottom - (innerHeight - %d), h: r.height, top: r.top, "
+                   "nav: document.querySelector('nav').getBoundingClientRect().bottom}); })" % (_W, _W, kb)}
     steps = [{"wait": 500}, {"js": "document.getElementById('go').click(), 'go'"},
              {"js": "document.querySelector('#stage iframe').src = 'player/index.html?dev=1&cart=Terminal', 'in'"},
              _in_frame("s.term && s.term_busy === false && w.__moyKeys && w.document.activeElement === w.kbInp"),
-             {"wait": 300}, {"js": "__kb(%d)" % kb},
+             # (Chrome scrolls the page to the field as its keyboard comes)
+             {"wait": 300}, {"js": "scrollTo({top: 0, behavior: 'instant'}), __kb(%d)" % kb},
              _in_frame("s.input.osk && s.input.osk.sys"),
              {"wait": 1200}, probe, {"page": "kb_up"},          # (past KB_MISS_MS)
              {"js": "__kb(0)"}, _in_frame("!s.input.osk && !w.__moyKeys[0]"),
@@ -130,6 +132,7 @@ def test_the_phone_s_keyboard_over_the_page_is_the_framed_console_s(tmp_path, mo
                                boot_ms=1000, init=_VIEWPORT)
         up = _tagged(js, "UP")
         assert up["osk"]["sys"] and up["osk"]["keys"] == [], ("no key of the console's", up)
+        assert abs(up["top"] - up["nav"]) <= 2, ("the frame stands under the page's bar", up)
         want = max(0, up["covers"]) * up["H"] / up["h"]
         assert abs(up["osk"]["rect"][3] - want) <= 2, up
     finally:

@@ -585,7 +585,9 @@ if(q.length&&q[q.length-1].type==="hover")q[q.length-1]={type:"hover",x:p.x,y:p.
 else send({type:"hover",x:p.x,y:p.y});
 return;}
 send({type:"move",x:p.x,y:p.y});e.preventDefault();});
-cv.addEventListener("mousedown",function(e){if(e.button===1)e.preventDefault();});
+cv.addEventListener("mousedown",function(e){
+// (Android's Chrome sends one after a touch, whose default takes the focus from the phone's keyboard)
+if(e.button===1||document.activeElement===kbInp)e.preventDefault();});
 function up(e){if(e&&tHeld[e.pointerId]){delete tHeld[e.pointerId];tSend("tup",e);e.preventDefault();return;}
 if(mid&&e&&(e.button===1||e.type==="pointercancel")){mid=false;var p=xy(e.clientX,e.clientY);
 send({type:"mup",x:p.x,y:p.y});e.preventDefault();return;}
@@ -648,7 +650,9 @@ var pH={};
 var altTap=false;
 // Full screen, prefixed or not (an iPhone's browsers have only webkit's).
 function fsOn(){var d=document;return d.fullscreenElement||d.webkitFullscreenElement||null;}
-function fsCan(){var e=document.documentElement;return !!(e.requestFullscreen||e.webkitRequestFullscreen);}
+// (an app installed to run full screen is so already: asked for once more, Chrome only lays its note over it)
+function fsCan(){var e=document.documentElement;return !!(e.requestFullscreen||e.webkitRequestFullscreen)&&
+(!!fsOn()||!(window.matchMedia&&matchMedia("(display-mode: fullscreen)").matches));}
 var IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 function fsMark(){var on=IOS&&!!fsOn();
 if(document.documentElement.classList.contains("iosfs")!==on){
@@ -900,6 +904,11 @@ if(KB_OUT)bot-=window.frameElement.getBoundingClientRect().top;
 var r=cv.getBoundingClientRect();return Math.max(0,Math.ceil((r.bottom-bot)*H/r.height));}
 function kbSay(){var on=document.activeElement===kbInp,h=on?kbGeom():-1;
 if(KB.closing&&kbGeom()<0){KB.closing=false;glassSoon();}
+// Chrome scrolls the outer page to #kbin as the keyboard comes, the console
+// under the keyboard: for its first second the frame is put back in sight.
+if(KB_OUT&&h>=0){if(KB.up<0)KB.came=Date.now();
+var fe=window.frameElement,off=fe.getBoundingClientRect().top-parseFloat(KB_OUT.getComputedStyle(fe).scrollMarginTop);
+if(Date.now()-KB.came<1000&&Math.abs(off)>2){KB_OUT.scrollBy({top:off,behavior:"instant"});h=kbGeom();}}
 if(h>=0){clearTimeout(KB.due);if(h!==KB.up){KB.up=h;send({type:"page",kb:h});}}
 else if(KB.up>=0){KB.up=-1;send({type:"page",kb:KB.ours?-3:-1});}}
 function kbOpen(tap){KB.ours=true;if(document.activeElement===kbInp)kbInp.blur();KB.ours=false;

@@ -183,7 +183,8 @@ def test_an_iphone_offers_both_full_screens(tmp_path):
     """An iPhone's or an iPad's element full screen keeps the browser's strip
     and Close, so its menu offers Full screen, the quick one, and Add to Home
     Screen, the true one; its home-screen app, full screen already, neither.
-    Android's installed app keeps Full screen."""
+    Android's installed app keeps Full screen where it runs with the phone's
+    bars. A browser that offers to install the page has the row too."""
     ws = build_ws(tmp_path)
     ws.page = page_link.PageLink()
     drv = make_drv(ws)

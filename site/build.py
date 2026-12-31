@@ -1628,7 +1628,7 @@ def page(pal, has_player, cards, channel=None, stills=False, notes=None):
 /* --- the player ------------------------------------------------------------ */
 .stage{margin:12px 0 0;background:#000;border:1px solid var(--line);overflow:hidden;
   position:relative}
-.stage iframe{display:block;width:100%%;height:100%%;border:0}
+.stage iframe{display:block;width:100%%;height:100%%;border:0;scroll-margin-top:52px}
 /* --- expand: the console filling the screen -------------------------------- */
 /* Two mechanisms on purpose. The Fullscreen API is the good one, but Safari on
    iPhone does not implement it for anything but <video> -- and a phone is
