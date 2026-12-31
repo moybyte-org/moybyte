@@ -376,7 +376,7 @@ class Player(PlayerDiag):
         self.crash_file = None        # WHICH of the cart's scripts that line is in
                                       # (SPEC.md 4), or None for main/no crash
         self._app_drawn = False       # the user app's run painted a frame (its heal)
-        self._app_new = False         # ... and may still be owed one (`stood`),
+        self.app_new = False         # ... and may still be owed one (`stood`),
         self._app_since = 0           #     from its arming on
         self._hook = None             # the Python cart hook being called: an error
                                       # its call raises names the line defining it
@@ -691,17 +691,17 @@ class Player(PlayerDiag):
     def stood(self):
         """Each frame of a guarded app's first seconds, a quiet one too (`Workstation.frame`), where a
         resting page has no tick: once the armed run is old enough to count as working
-        (`CrashGuard.due`), it heals if it painted at all. `_app_new` ends with it, and where
+        (`CrashGuard.due`), it heals if it painted at all. `app_new` ends with it, and where
         nothing was armed or its painted frames healed it, by the time."""
         guard = self.ws.app_guard
         if guard.due(self._app_id):
             if self.cart_error is not None:
-                self._app_new = False
+                self.app_new = False
             elif self._app_drawn or self._front_drew(1):
-                self._app_new = False
+                self.app_new = False
                 guard.heal()
         elif _ticks_diff(_ticks_ms(), self._app_since) > 2 * guard.HEAL_MS:
-            self._app_new = False
+            self.app_new = False
 
     def _app_run(self, cart):
         """The run the app ABI's tier bindings serve this launch
@@ -1038,7 +1038,7 @@ class Player(PlayerDiag):
         self._app_wh = None
         self.face.reset()
         # The guard reads the kernel's run, which the run's close ends.
-        self._app_new = False
+        self.app_new = False
         if self._app_id is not None:
             self._app_id = None
             self._heal_front_run()
@@ -1864,7 +1864,7 @@ class Player(PlayerDiag):
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
                                    % ws.app_guard.STRIKES)
-            self._app_new = True
+            self.app_new = True
             self._app_since = _ticks_ms()
             # THE RESPONSIVE OPT-IN. Fixed is the DEFAULT and deliberately so:
             # a kid cart hardcodes coordinates, and the manifest `canvas` (320x240
@@ -2555,7 +2555,7 @@ class Player(PlayerDiag):
         ws = self.ws
         if self._stopping:
             return                     # the VM stops at this frame's end
-        if self._app_new:
+        if self.app_new:
             self.stood()
         if self.front and self._resume_from_front(ws):
             return

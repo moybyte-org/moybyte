@@ -911,7 +911,7 @@ def test_a_python_app_that_stands_still_survives_three_power_cuts(tmp_path, monk
         assert ws.run.player.cart_error is None, ws.run.player.cart_error
         assert drawn < CrashGuard.HEAL_FRAMES, "not a page that rests: the test shows nothing"
         assert ws.app_guard.strikes("Calm") == 0, "boot %d" % boot
-        assert not ws.run.player._app_new or boot, "it asks no more once it healed"
+        assert not ws.run.player.app_new or boot, "it asks no more once it healed"
         assert writes == (boot == 0)
 
 
