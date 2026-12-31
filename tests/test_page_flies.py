@@ -290,6 +290,37 @@ end, { title = "Right", beside = { "home", "" } })
 '''
 
 
+@pytest.mark.parametrize("flung", (True, False))
+@pytest.mark.parametrize("front", FRONTS)
+def test_every_picture_of_a_dragged_window_holds_its_page(tmp_path, front, flung):
+    """The window dragged by its title, its page at rest or in the middle of a fling: its copy is
+    kicked every frame, and a page at rest that has no tick of its own stands."""
+    ticks = []
+
+    def session(d):
+        if flung:
+            d.drag(-300, 6)
+        win = d.ws.wm.windows["desktop"]
+        x, y = win.x + win.w // 3, win.y + win.title_h // 2
+        p, real, n = d.ws.run.player, d.ws.run.player.tick, [0]
+        p.tick = lambda *a, **k: (n.__setitem__(0, n[0] + 1), real(*a, **k))[1]
+        d.drv.touch(x, y)
+        d.frame()
+        for k in range(1, 41):
+            d.drv.touch_drag(x + 3 * k, y + 2 * k)
+            d.frame()
+        assert d.ws.wm._drag is not None
+        ticks.append(n[0])
+        d.drv.touch_up()
+        d.passes(6)
+        d.drag(-200, 6)
+        del p.tick
+    late = both(tmp_path, front, session, False)
+    assert late.kicks > 40
+    if front == "python" and not flung:
+        assert ticks[0] <= 8 and ticks[1] >= 40, ticks
+
+
 @pytest.mark.parametrize("gap", (0, 1, 2))
 @pytest.mark.parametrize("by", ("the list", "a button", "a tap"))
 def test_a_page_that_slides_away_as_its_copy_is_due(tmp_path, by, gap):

@@ -1207,8 +1207,11 @@ class WindowPaint:
         into it, and nothing above it draws -- no overlay, popover or scrim
         (a cursor puts back its own stamp, and round a banner that rides the
         page is copied), the chrome quiet (no drag, resize or desk repaint)."""
-        if not self.chrome_quiet or self._under_hit:
-            return False
+        return self.chrome_quiet and not self._under_hit and self._alone(win)
+
+    def _alone(self, win):
+        """`_shown_ok`, whatever `win`'s own drag draws under and round it:
+        nothing draws over its content."""
         rides = 2 if self._hole is None else 2 | _BANNERS
         if (self.cache_sig & ~rides) != 0 or self._pop_live() or self.popover_owed():
             return False
@@ -1859,7 +1862,8 @@ class WindowPaint:
                 # used; vCW/vCH bound cls() and every draw to the cart surface, so
                 # a cart cannot paint over the desk around it.
                 _view(ox, oy, scale, gc.w, gc.h)
-            self.content_for("desktop").draw(dt)  # Player.tick -> the game canvas
+            if not (self._carried(win) and ws.run.player.ride()):
+                self.content_for("desktop").draw(dt)  # Player.tick -> the game canvas
             if self._fps_chip_on():
                 ws.perf_layer.draw(dt)   # game domain: inside the bracket (above)
             if use_view:
@@ -1899,6 +1903,10 @@ class WindowPaint:
         if full and win.docked is None:
             self._win_chrome(win, focused)
 
+    def _carried(self, win):
+        """Whether the drag in flight moves `win`."""
+        return self._drag is not None and self.windows.get(self._drag[0]) is win
+
     def _player_rows(self, win, gc, ox, oy, scale):
         """A window-bound app's frame through the shown ring: where its run
         says what its draw changed of its canvas (`Player.change`, the
@@ -1915,7 +1923,8 @@ class WindowPaint:
         own = self._own
         ok = self._shown_ok(win)
         cx, cy, _cw, _ch = win.content_rect()
-        fly = ok and not p.face.pan[0]      # a slide this frame begins paints over what is copied here
+        # (a slide this frame begins paints over what is copied here)
+        fly = (ok or self._carried(win) and self._alone(win)) and not p.face.pan[0]
         cw, chh = self.app_window_content()     # what of the canvas the window shows
         root = self.root_canvas
         if (scale != 1 or ox != cx or oy != cy or cw > gc.w or chh > gc.h
