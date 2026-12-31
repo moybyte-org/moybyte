@@ -71,6 +71,7 @@ _SIGS = (
     ("moy_save_steps", [c.c_void_p, _S], _S),
     ("moy_save_busy", [_P], c.c_int),
     ("moy_save_wait", [_P], None),
+    ("moy_store_hush", [c.c_uint32], None),
     ("moy_save_hold", [c.c_int], None),
     ("moy_pmem_get", [c.POINTER(c.c_int32), c.c_int64], c.c_int32),
     ("moy_pmem_set", [c.POINTER(c.c_int32), c.c_int64, c.c_int64], c.c_int),
@@ -115,6 +116,7 @@ _SIGS = (
     ("moy_json_value", [c.c_void_p, c.c_void_p, _U32], c.c_void_p),
     ("moy_json_canon", [c.c_void_p, c.c_void_p, c.c_void_p, _S], _S),
     ("moy_journal_base", [_P, c.POINTER(_P), _S, _S, c.c_int, c.c_int64, _PU32], c.c_int),
+    ("moy_journal_follow", [_P, c.POINTER(_P), _S, c.c_int64], c.c_int),
     ("moy_journal_gen", [], c.c_uint32),
     ("moy_journal_done", [_P], c.c_int),
     ("moy_journal_recover", [_P, _PB], c.c_int),
@@ -511,6 +513,9 @@ def binding():
     def save_wait(path=None):
         _lib().moy_save_wait(None if path is None else _path(path))
 
+    def save_hush(ms):
+        _lib().moy_store_hush(int(ms))
+
     def save_busy(path):
         return bool(_lib().moy_save_busy(_path(path)))
 
@@ -782,6 +787,10 @@ def binding():
         _ok(_lib().moy_journal_base(_path(cart), arr, n, int(sounds), 1 if mark else 0,
                                     int(ts), c.byref(step)))
         return step.value
+
+    def journal_follow(cart, files, ts):
+        arr, n = _names(files)
+        _ok(_lib().moy_journal_follow(_path(cart), arr, n, int(ts)))
 
     def journal_gen():
         return _lib().moy_journal_gen()

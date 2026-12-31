@@ -59,8 +59,10 @@ typedef struct {
     char *jdir, *log, *cur, *sdir;
     jent_t *e;
     size_t n, cap;
+    int64_t top;                // the highest seq there was, a cut entry's too
     cur_t *c;
     size_t nc, capc;
+    int torn;                   // the log ends in a line the power cut
     int cur_there;              // the positions have a file (or may)
     // The entries of one save (moy_journal_save) go to the log in one write, and
     // the positions after it: `hold` till flush().
@@ -143,6 +145,9 @@ static int add_entry(jr_t *j, const jent_t *e) {
     }
     j->e[k] = *e;
     j->n++;
+    if (e->seq > j->top) {
+        j->top = e->seq;
+    }
     return 0;
 }
 
@@ -158,6 +163,7 @@ static int load_entries(jr_t *j) {
     if (t == NULL) {
         return MOY_ENOMEM;
     }
+    j->torn = n != 0 && t[n - 1u] != '\n';
     const char *p = t, *end = t + n;
     while (p < end) {
         const char *nl = memchr(p, '\n', (size_t)(end - p));
@@ -444,6 +450,7 @@ static int rewrite(jr_t *j) {
     }
     int rc = b.failed ? MOY_ENOMEM : moy_fs_publish(j->log, b.p, b.n);
     moy_sb_free(&b);
+    j->torn = rc == 0 ? 0 : j->torn;
     if (rc == 0 && j->hold) {           // the lines held back are in it
         moy_sb_free(&j->tail);
         j->tail = moy_sb_grown(&STORE_MEM);
@@ -1479,10 +1486,17 @@ static int append_to(const char *path, const char *t, size_t n) {
     return rc;
 }
 
+// Lines onto the log, never onto one the power cut.
+static int put_lines(jr_t *j, const char *t, size_t n) {
+    int rc = j->torn ? append_to(j->log, "\n", 1) : 0;
+    j->torn = rc != 0;
+    return rc == 0 ? append_to(j->log, t, n) : rc;
+}
+
 static int put_entry(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) {
     int grad = s->base && strcmp(file, "main.py") == 0 ? graduated(j) : s->grad;
     size_t fn = strlen(file);
-    int64_t seq = j->n ? j->e[j->n - 1u].seq + 1 : 1;
+    int64_t seq = j->top + 1;           // past the ones just cut: the mark's `to` may name one
     char num[24], *snap = NULL;
     int stamped = 0, rc = 0;
     if (s->kind == K_SNAP || s->kind == K_HELD) {
@@ -1555,7 +1569,7 @@ static int put_entry(jr_t *j, const char *file, const state_t *s, moy_jstep_t *s
     }
     rc = 0;
     if (!j->hold) {
-        rc = append_to(j->log, b.p, b.n);
+        rc = put_lines(j, b.p, b.n);
     } else {
         moy_sb_put(&j->tail, b.p, b.n);
         rc = j->tail.failed ? MOY_ENOMEM : 0;
@@ -1663,7 +1677,7 @@ static int load(jr_t *j, const char *cart) {
 
 // What `hold` held back: the lines, then the positions.
 static int flush(jr_t *j) {
-    int rc = j->tail.n ? append_to(j->log, j->tail.p, j->tail.n) : 0;
+    int rc = j->tail.n ? put_lines(j, j->tail.p, j->tail.n) : 0;
     moy_sb_free(&j->tail);
     j->hold = 0;
     return rc == 0 && j->cur_due ? write_cursors(j) : rc;
@@ -1764,24 +1778,46 @@ static uint32_t code_step(jr_t *j, const char *file) {
     return b != NULL && m != NULL && b->step > m->step ? (uint32_t)b->step : 0;
 }
 
+// `file` stands at its state now: at the entry that says it where a position
+// lies behind others (an undo or a redo the power cut), so none of them goes,
+// else at a new one.
+static int follow(jr_t *j, const char *file, int sound, int64_t ts) {
+    moy_jstep_t st = { .ts = ts, .at = -1 };
+    state_t s;
+    moy_buf_t b;
+    int rc = state_now(j, file, sound, &b, &s);
+    if (rc == 0) {
+        size_t fn = strlen(file);
+        cur_t *c = cursor_of(j, file, fn);
+        const jent_t *prev, *next = NULL, *to = NULL;
+        const jent_t *now = c != NULL ? at_cursor(j, c, &prev, &next) : NULL;
+        if (next != NULL && now != NULL && !same_state(j, now, &s)) {
+            for (size_t k = 0; k < j->n && (to == NULL || to->seq < c->seq); k++) {
+                if (of_file(&j->e[k], file, fn) && same_state(j, &j->e[k], &s)) {
+                    to = &j->e[k];
+                }
+            }
+        }
+        if (to != NULL) {
+            c->seq = to->seq;
+            rc = write_cursors(j);
+        } else {
+            s.base = 1;
+            st.step = code_step(j, file);
+            rc = commit(j, file, &s, &st);
+        }
+    }
+    moy_buf_free(&b);
+    return rc == MOY_FS_NONE ? 0 : rc;  // there and not to be read: nothing said of it
+}
+
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
                      size_t sounds, int mark, int64_t ts, uint32_t *step) {
     jr_t j;
     *step = 0;
     int rc = load(&j, cart);
     for (size_t i = 0; i < nfiles && rc == 0; i++) {
-        moy_jstep_t st = { .ts = ts, .at = -1 };
-        state_t s;
-        moy_buf_t b;
-        rc = state_now(&j, files[i], i >= nfiles - sounds, &b, &s);
-        if (rc == 0) {
-            s.base = 1;
-            st.step = code_step(&j, files[i]);
-            rc = commit(&j, files[i], &s, &st);
-        } else if (rc == MOY_FS_NONE) {
-            rc = 0;                     // nothing said of it
-        }
-        moy_buf_free(&b);
+        rc = follow(&j, files[i], i >= nfiles - sounds, ts);
         const cur_t *c = cursor_of(&j, files[i], strlen(files[i]));
         for (size_t k = 0; c != NULL && k < j.n; k++) {
             if (j.e[k].seq == c->seq && (uint32_t)j.e[k].step > *step) {
@@ -1793,6 +1829,45 @@ int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
         char *p = moy_arena_join(&j.a, j.jdir, MARK);
         rc = p == NULL ? MOY_ENOMEM
              : put_mark(&j, files, nfiles, NULL, j.n ? j.e[j.n - 1u].seq : 0, moy_fs_exists(p));
+    }
+    moy_arena_free(&j.a);
+    return rc;
+}
+
+int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles, int64_t ts) {
+    jr_t j;
+    int rc = load(&j, cart), made = -1;
+    char *p = rc == 0 ? moy_arena_join(&j.a, j.jdir, MARK) : NULL;
+    size_t n = p != NULL && !moy_fs_exists(p) ? j.nc : 0;       // marked: recover's to put right
+    for (size_t i = 0; i < n && rc == 0; i++) {
+        const char *f = moy_arena_dup(&j.a, j.c[i].file, j.c[i].file_n);
+        const jent_t *prev, *next, *now = at_cursor(&j, &j.c[i], &prev, &next);
+        if (f == NULL) {
+            rc = MOY_ENOMEM;
+        } else if (now == NULL || of_manifest(f, strlen(f))
+                   || !in_files(f, strlen(f), files, nfiles)) {
+            continue;
+        } else if (now->kind == K_HELD) {
+            char *kept = moy_arena_join(&j.a, j.jdir, now->snap);
+            char *live = moy_arena_join(&j.a, cart, f);
+            if (kept == NULL || live == NULL) {
+                rc = MOY_ENOMEM;
+            } else if (!moy_fs_exists(kept)) {
+                continue;               // its bytes are the cart's file
+            } else {
+                rc = moy_fs_exists(live) ? follow(&j, f, 1, ts) : moy_fs_rename(kept, live);
+            }
+        } else if (strcmp(f, "main.py") == 0
+                   && (made = made < 0 ? graduated(&j) == 0 : made) != 0) {
+            continue;                   // the blocks make it
+        } else {
+            int sound = 0;
+            for (size_t k = 0; k < j.n && !sound; k++) {
+                sound = of_file(&j.e[k], f, strlen(f)) && j.e[k].kind == K_HELD;
+            }
+            rc = follow(&j, f, sound, ts);
+        }
+        moy_store_yield();
     }
     moy_arena_free(&j.a);
     return rc;
@@ -1923,7 +1998,8 @@ int moy_journal_recover(const char *cart, moy_buf_t *out) {
             if (x->to == NULL || !in_mark(b.p, b.p + b.n, c->file, c->file_n, &x->back)) {
                 continue;
             }
-            for (size_t q = 0; x->back >= 0 && q < j.n; q++) {
+            // its position, or where the unfinished save has moved it, the last before that save
+            for (size_t q = 0; x->back >= 0 && c->seq > x->back && q < j.n; q++) {
                 if (of_file(&j.e[q], c->file, c->file_n) && j.e[q].seq <= x->back) {
                     x->to = &j.e[q];
                 }

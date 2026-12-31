@@ -1204,6 +1204,22 @@ static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 5, 5, mod_journal_base);
 
+static mp_obj_t mod_journal_follow(mp_obj_t cart_o, mp_obj_t files_o, mp_obj_t ts_o) {
+    const char *cart = path_arg(cart_o);
+    size_t nf;
+    const char *const *files = file_list(files_o, &nf);
+    int64_t t = mp_obj_get_int(ts_o);
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_journal_follow(cart, files, nf, t);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mod_journal_follow_obj, mod_journal_follow);
+
 static mp_obj_t mod_journal_gen(void) {
     return mp_obj_new_int_from_uint(moy_journal_gen());
 }
@@ -1945,6 +1961,13 @@ static mp_obj_t mod_save_wait(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_wait_obj, 0, 1, mod_save_wait);
 
+// save_hush(ms): moy_vol.h, THE HUSH.
+static mp_obj_t mod_save_hush(mp_obj_t ms) {
+    moy_store_hush((uint32_t)mp_obj_get_int(ms));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_save_hush_obj, mod_save_hush);
+
 // save_file(path, text) hands a file's whole text (a str or a buffer) to the
 // saver, which publishes it (moy_save.h's moy_save_file) or writes it now;
 // save_busy(path) -> whether a save of `path` is queued or being written;
@@ -2591,6 +2614,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pmem_save), MP_ROM_PTR(&mod_pmem_save_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_hush), MP_ROM_PTR(&mod_save_hush_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_file), MP_ROM_PTR(&mod_save_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_step), MP_ROM_PTR(&mod_save_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_steps), MP_ROM_PTR(&mod_save_steps_obj) },
@@ -2639,6 +2663,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_unpack), MP_ROM_PTR(&mod_unpack_obj) },
     { MP_ROM_QSTR(MP_QSTR_adopt), MP_ROM_PTR(&mod_adopt_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_base), MP_ROM_PTR(&mod_journal_base_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_follow), MP_ROM_PTR(&mod_journal_follow_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_gen), MP_ROM_PTR(&mod_journal_gen_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_done), MP_ROM_PTR(&mod_journal_done_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_recover), MP_ROM_PTR(&mod_journal_recover_obj) },

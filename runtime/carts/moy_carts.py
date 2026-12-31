@@ -901,7 +901,7 @@ def save_map(cart, hex_text):
 from moy_journal import (JOURNAL_DIR, JOURNAL_LOG, JOURNAL_CURSOR,
                          JOURNAL_SNAP_DIR, journal_append, journal_undo,
                          journal_redo, journal_can_undo, journal_can_redo,
-                         journal_base, journal_done, journal_recover,
+                         journal_base, journal_done, journal_follow, journal_recover,
                          journal_list, journal_snap, journal_restore)
 
 

@@ -5,6 +5,8 @@ takes; and the same beside both radios and a song."""
 
 import time
 
+import pytest
+
 from glass import chaos, needs
 from on_glass import RESCAN, _ble, _desk_back, mark_pushed, station_up
 from glass.test_sram import MARGIN_KB, _song
@@ -540,6 +542,44 @@ def test_an_edit_holds_no_frame(board):
             seen.append(pic)
         assert max(worst) <= EDIT_MS, worst
         assert max(seen) <= EDIT_SEEN_MS, seen
+    finally:
+        board.pyexec("del ws.frame, ws.router.handle_input", timeout=10)
+        board.pyexec("ws._jr_pass = ws._jr_jump = ws._jr_edit = ws._jr_ms = ws._jr_seen = ws._jr_at = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+        _game_gone(board, had, path)
+
+
+@needs("console", "esp32s3")
+def test_a_quick_edit_holds_no_frame_beside_the_save_before_it(board):
+    """Edits a second or a few apart, each beside the save or the making of the one before: no trip
+    round the console's loop longer than an edit's alone, for the saver begins no flash write till
+    the edit is on the glass (native/moy_store/moy_vol.h, THE HUSH). On a card the edit's own save
+    waits for the file the saver has open there, the picture already shown."""
+    if board.pyval("str(ws.carts_root)", strict=True).startswith("/sd"):
+        pytest.skip("the carts are on the card")
+    p = "ws.run.project"
+    done = "not %s.code_owed() and not %s.saver_busy()" % (p, p)
+    board.pyexec(_PASSES, strict=True)
+    had, path = _carts(board), None
+    try:
+        path = _new_game(board, had)
+        _drawn(board)
+        board.pyexec("ws._jr_jump()", timeout=20, strict=True)
+        board.drain(1.0)
+        _until(board, done, "made the code", 60)
+        board.pyexec("ws._jr_pass()", strict=True)
+        worst, seen = [], []
+        for k, wait in enumerate((2.8, 3.2, 3.4, 3.8, 1.0, 2.3, 2.9, 1.3, 1.7, 2.6, 1.6, 1.8)):
+            board.pyexec("del ws._jr_ms[:]\ndel ws._jr_seen[:]", strict=True)
+            board.pyexec("ws._jr_edit('press:%s')" % "bxy"[k % 3], timeout=20, strict=True)
+            board.drain(wait)
+            worst.append(max(board.pyval("ws._jr_ms", strict=True)))
+            seen += board.pyval("ws._jr_seen", strict=True)
+        print("JUNIOR quick edits: longest trips %r ms, seen after %r ms"
+              % ([round(ms) for ms in worst], [round(ms) for ms in seen]))
+        assert max(worst) <= EDIT_MS, worst
+        _until(board, done, "made the code", 60)
     finally:
         board.pyexec("del ws.frame, ws.router.handle_input", timeout=10)
         board.pyexec("ws._jr_pass = ws._jr_jump = ws._jr_edit = ws._jr_ms = ws._jr_seen = ws._jr_at = None", timeout=10)
