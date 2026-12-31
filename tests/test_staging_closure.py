@@ -568,6 +568,18 @@ def test_every_frozen_module_can_import_on_its_target(target):
         % (target, "\n  ".join(failures)))
 
 
+@pytest.mark.parametrize("target", TARGETS)
+def test_every_frozen_string_is_utf_8(target):
+    """The freezer reads each string of a module as UTF-8, so a literal with
+    half of a surrogate pair stops the whole image."""
+    bad = ["%s:%d" % (path.relative_to(ROOT), n.lineno)
+           for path in frozen_set(target).values() if path is not None
+           for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+           if isinstance(n, ast.Constant) and isinstance(n.value, str)
+           and any(0xD800 <= ord(c) < 0xE000 for c in n.value)]
+    assert not bad, bad
+
+
 def test_no_known_gap_has_quietly_been_fixed():
     """The ratchet that stops KNOWN_GAPS becoming a place to hide things.
 

@@ -614,9 +614,11 @@ EOF
     echo "${FROZEN_SET}" > "${FROZEN_OUT}/.moybyte-frozen-set"
   fi
   echo "${MODSET}" > "${FROZEN_OUT}/.moybyte-modset"
+  # (the freezer says what it refuses on stdout, so a failure shows its end)
   make -C "${PORT_DIR}" VARIANT=moybyte BUILD="${WASM_BUILD}" MOY_WEB_SHELL="${SITE}" \
     USER_C_MODULES="${USERMODS_DIR}" \
-    FROZEN_MANIFEST="${BUILD_DIR}/frozen_manifest.py" -j"$(nproc)" >/dev/null
+    FROZEN_MANIFEST="${BUILD_DIR}/frozen_manifest.py" -j"$(nproc)" > "${BUILD_DIR}/make.log" \
+    || { tail -n 40 "${BUILD_DIR}/make.log" >&2; exit 1; }
   echo "${INDEX_HOOK}" > "${INDEX_STAMP}"
 fi
 

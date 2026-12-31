@@ -201,6 +201,7 @@ def _pid():
 # Bytes in a message's or a prefs row's JSON (moy_json.h, MOY_JSON_BYTES): a
 # string that begins with an escape no text holds, then the bytes.
 _MARK = b'"\\udc00'
+_LONE = chr(0xdc00)                 # ...read (a literal of it is no UTF-8, and no image freezes one)
 
 
 def _has_bytes(v):
@@ -254,7 +255,7 @@ def _unpack(text):
 
 def _own(v, blobs):
     if isinstance(v, str):
-        return blobs[int(v[1:])] if v[:1] == "\udc00" else v
+        return blobs[int(v[1:])] if v[:1] == _LONE else v
     if isinstance(v, list):
         return [_own(x, blobs) for x in v]
     if isinstance(v, dict):
