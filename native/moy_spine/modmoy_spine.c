@@ -1655,6 +1655,10 @@ static mp_obj_t guard_arm(size_t n_args, const mp_obj_t *args) {
         const char *p = str_arg(pj, &pn, MP_ERROR_TEXT("a proof is JSON text"));
         if (moy_ledger_proven_is(slot, n, i, idn, p, pn)) {
             guard_release(args[0]);
+            if (guard_strikes(g, cid) > 0) {   // its heal clears them
+                g->armed = cid;
+                g->proof = proof;
+            }
             return mp_const_true;
         }
     }

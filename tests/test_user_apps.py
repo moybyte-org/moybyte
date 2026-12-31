@@ -819,6 +819,31 @@ def test_a_proven_app_arms_again_when_its_code_changes(tmp_path, monkeypatch):
     assert writes and writes[0][crash_guard.KEY]["open"] == "moybyte.notes"
 
 
+def test_a_healthy_run_of_proven_code_clears_older_strikes(tmp_path, monkeypatch):
+    """Starts cut short (a reset, the power) leave strikes; code proven since
+    opens with no write and no new strike, and its healthy run clears them, so
+    three cut starts far apart never turn a working app off. A run of it that
+    does not heal leaves them as they were."""
+    ws = build_ws(tmp_path)
+    _open(ws, "Notes")
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    ws.home.go_home()
+    cid = "moybyte.notes"
+    for n in (1, 2):
+        assert ws.app_guard.arm(cid, "other code %d" % n)
+        ws.app_guard.release()               # cut short: the strike stands
+    ws.prefs.write_now()
+    writes = _count_writes(monkeypatch)
+    g, proven = ws.app_guard, ws.system.get(crash_guard.KEY)["proven"][cid]
+    assert g.arm(cid, proven) and g.strikes(cid) == 2 and writes == []
+    g.release()
+    assert g.strikes(cid) == 2
+    _open(ws, "Notes")
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert g.strikes(cid) == 0 and g.last_open() is None
+
+
 def test_a_game_is_not_guarded(tmp_path):
     """Two writes per open is not free, and a game that always crashes shows
     the panel and is not a brick. The guard is for content the shell runs on

@@ -92,6 +92,23 @@ def run(round_no):
         print("T", store.dump())
 for k in range(24):
     run(k)
+
+
+def proven_with_strikes():
+    """Proven code opened with strikes standing: a run that ends early, one that heals."""
+    saves = []
+    store = sp.Settings(lambda: saves.append(1) or True)
+    for key in (KEY, WALLPAPER_KEY):
+        g = CrashGuard(store, key=key)
+        for name, args in (("arm", ("a", "p1")), ("heal", ()), ("arm", ("a", "q")), ("release", ()),
+                           ("arm", ("a", "p1")), ("frame", ()), ("release", ()), ("frame", ()),
+                           ("arm", ("a", "p1")), ("frame", ()), ("frame", ()), ("frame", ()),
+                           ("arm", ("a", "p1")), ("heal", ())):
+            r = getattr(g, name)(*args)
+            print("T held", key, name, show(r), g.strikes("a"), show(g.last_open()), len(saves),
+                  len(mirrors), show(mirrors[-1:]))
+            print("T", store.dump())
+proven_with_strikes()
 print("DRIVER_DONE")
 '''
 

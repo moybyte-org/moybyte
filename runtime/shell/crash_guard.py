@@ -108,7 +108,8 @@ code that dies on every run never earns a proof.
 
 `HEAL_FRAMES` is small on purpose (3): the window between "armed" and "healed"
 is the window in which an unrelated power pull charges a false strike, and three
-frames is ~100 ms. A false strike is cleared by the next healthy run anyway.
+frames is ~100 ms. A false strike is cleared by the next healthy run anyway,
+proven code's too: its `arm` still writes nothing, and its heal writes once.
 
 ## Storage
 
@@ -387,7 +388,9 @@ class CrashGuard:
 
         `proof` names exactly what is about to run. When the last heal of
         `cid` recorded the same proof, the run is not bracketed at all: True,
-        no strike, no write (the module docstring's "What it costs").
+        no strike, no write (the module docstring's "What it costs"). One
+        with strikes standing is held with no new one, so its heal clears
+        them.
 
         Re-arming the id this guard is still holding is the SAME attempt, not
         a new one: the process that armed it is alive to ask, so that run did
@@ -405,6 +408,9 @@ class CrashGuard:
             proven = d.get("proven")
             if isinstance(proven, dict) and proven.get(cid) == proof:
                 self.release()
+                if self.strikes(cid):
+                    self._armed = cid
+                    self._proof = proof
                 return True
         d["strikes"][cid] = self.strikes(cid) + 1
         d["open"] = cid
