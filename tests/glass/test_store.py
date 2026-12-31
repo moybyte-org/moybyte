@@ -218,10 +218,12 @@ def test_a_card_transfer_takes_no_memory_of_its_own(board):
 # PSRAM taken to its last KB, then two folders made on the card and a setting
 # written; all of it one step, so nothing draws or asks for memory meanwhile.
 # ws._psf: PSRAM's largest free run then, each folder's ms and entries,
-# whether the setting was kept, and the ms of the same folders with room.
+# whether the setting was kept, the ms of the same folders with room, and for a
+# setting that was not: the text's length, the kernel pool's figures and whether
+# it was kept once there was room.
 PSRAM_FULL = """
 def _psf():
-    import os, time, esp32, moy_mem
+    import os, time, esp32, moy_kernel, moy_mem
     sd = getattr(ws, 'with_sd', None) or (lambda fn: fn())
     dirs = ['/sd/zz_full_%d' % i for i in range(2)]
     def make():
@@ -245,10 +247,12 @@ def _psf():
         full = sd(make)
         ws.system.set('zz_full', 41)
         kept = ws.prefs.write_now()
+        pool = moy_kernel.kpool()
     finally:
         for b in held:
             moy_mem.free(b)
-    ws._psf = (run, full, kept, room)
+    ws._psf = (run, full, kept, room, (len(ws.system.file_view()), pool, ws.prefs.write_now()))
+    ws.system.file_end()
 _psf()
 del _psf
 """
@@ -262,13 +266,15 @@ def test_with_psram_full_a_folder_is_made_and_a_change_is_kept(board):
     folder is cleared a sector at a time, and the text takes the kernel pool's
     room to spare."""
     try:
+        n0 = len(board.lines)
         board.pyexec(PSRAM_FULL, timeout=90, strict=True)
-        run, full, kept, room = board.pyval("ws._psf", timeout=20, strict=True)
+        run, full, kept, room, why = board.pyval("ws._psf", timeout=20, strict=True)
         print("\nNEW FOLDER: %s ms with PSRAM full, %s with room"
               % ([round(ms, 1) for ms, _n in full], [round(ms, 1) for ms, _n in room]))
         assert run < 16384, "PSRAM was not full: a run of %d bytes was free" % run
         assert [n for _ms, n in full + room] == [0] * 4, "a new folder is empty"
-        assert kept is True, "the change was not written"
+        said = [ln for ln in board.lines[n0:] if "save failed" in ln]
+        assert kept is True, ("the change was not written", said, why)
         assert board.pyval("__import__('moy_docs').load_system(ws.carts_root).get('zz_full')",
                            timeout=20, strict=True) == 41
     finally:
