@@ -727,11 +727,20 @@ def _section():
     ui.switch("sec", dict((k, SECTIONS[k][1]) for k in SECS))
 
 
+def _column(rows, desk):
+    """One column of rows: to the glass's edge on a handheld, with room
+    round it in a desk's window (shown while `desk`)."""
+    with ui.group("", shown="!@desk"):
+        rows()
+    with ui.split("row", (1,), align="start", pad=4, shown=desk):
+        with ui.group(""):
+            rows()
+
+
 def rows_page():
     with ui.page(""):
-        with ui.group("", shown="!two"):
-            _first()
-        with ui.split("row", (2, 3), align="start", pad=0, shown="two"):
+        _column(_first, "@desk && !two")
+        with ui.split("row", (2, 3), align="start", pad=4, shown="two"):
             with ui.group(""):
                 _first()
             with ui.group(""):
@@ -745,8 +754,7 @@ def _page_of(key):
 
     def page():
         with ui.page(name):
-            with ui.group(""):
-                rows()
+            _column(rows, "@desk")
     page.__name__ = "section_" + key
     return page
 
@@ -881,10 +889,11 @@ class RowsPage:
         return len(self.engine.pages) > 1
 
     def back(self):
-        """Back from a section's page to the first; False on the first."""
+        """Back from a section's page to its row on the first; False on the first."""
         if not self.over():
             return False
         self.engine.back()
+        self.engine.want_focus = s.sec + "/section"     # a link opened it from anywhere
         self.all()
         return True
 

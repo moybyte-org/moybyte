@@ -8,6 +8,8 @@ capabilities), the page its groups of them.
 import hashlib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 _DT = 1 / 30
 
@@ -409,3 +411,44 @@ def test_a_region_as_wide_as_the_column_scrolls_beside_it_too(tmp_path):
     for _ in range(30):
         drv.frame(_DT)
     assert _band(ws) != top
+
+
+# -- the sections ------------------------------------------------------------------
+
+def _shown(ws, drv, key):
+    ws.settings_layer.show_row(key)
+    for _ in range(4):
+        drv.frame(_DT)
+
+
+def _back(ws, drv):
+    ws.input_policy.back(leave=True)
+    for _ in range(4):
+        drv.frame(_DT)
+
+
+@pytest.mark.parametrize("kw", [{}, {"sys_size": (800, 1280), "windowed": True, "panel_diagonal_in": 10.1}],
+                         ids=["handheld", "upright desk"])
+def test_back_from_a_linked_section_rests_on_its_row(tmp_path, kw):
+    """A link opens the section that has its row, one page over the first
+    however many came before it, and Back rests on that section's row."""
+    ws = _ws(tmp_path, ota=True, **kw)
+    drv = _drv(ws)
+    sl = ws.settings_layer
+    for key, sec in (("services", "access"), ("ota_channel", "updates")):
+        _shown(ws, drv, key)
+        assert sl._focused == key and sl.rows.over()
+    _back(ws, drv)
+    assert not sl.rows.over()
+    assert sl._focused == sec + "/section"
+    _shown(ws, drv, "volume")
+    assert sl._focused == "volume" and not sl.rows.over()
+
+
+def test_a_link_on_a_wide_desk_shows_its_section_beside_the_first_page(tmp_path):
+    ws = _ws(tmp_path, ota=True, sys_size=(1280, 800), windowed=True, panel_diagonal_in=10.1)
+    drv = _drv(ws)
+    _shown(ws, drv, "ota_channel")
+    sl = ws.settings_layer
+    assert sl._focused == "ota_channel" and not sl.rows.over()
+    assert "volume" in sl.rows.kinds()
