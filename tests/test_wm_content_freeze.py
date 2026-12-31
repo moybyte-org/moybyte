@@ -164,6 +164,9 @@ def test_bluetooth_animation_excluded_from_freeze(tmp_path):
     animation-armed frames (nothing marks dirty) -- the freeze must not
     swallow them."""
     ws, drv, _win = _settled_settings(tmp_path)
+    ws.settings_layer.open_page("bt")
+    drv.frame(0.0)
+    _quiesce(ws)
     calls = _count_draws(ws, "settings")
     ws.settings_layer.bluetooth_animating = lambda: True
     drv.frame(0.0)                         # animation-armed, pointer idle
