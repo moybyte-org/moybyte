@@ -487,7 +487,7 @@ class HistoryRouter:
             return (False, False)
         if ws.run.project.saver_busy():
             return (True, False)        # a step on its way: the last one
-        ws.run.project.journal_follow(h, files)
+        ws.run.project.journal_follow(h)
         at = hist.undone() if hist is not None else None
         if at is None:
             at = self.stands(h, files)
@@ -568,7 +568,7 @@ class HistoryRouter:
         files standing at it till then (`stands`); any other is written now."""
         h = self.ws.cart["h"]
         self.ws.run.project.saver_wait()
-        self.ws.run.project.journal_follow(h, files)
+        self.ws.run.project.journal_follow(h)
         if at is None:
             at = self.stands(h, files)
         try:

@@ -1933,7 +1933,7 @@ def test_see_why_shows_the_code_of_a_game_that_opens_in_junior(small, own):
     assert app.junior
 
 
-def test_an_edit_the_power_cut_from_its_entry_is_taken_back_alone(tmp_path):
+def test_an_edit_the_power_cut_from_its_entry_is_taken_back_alone(tmp_path, monkeypatch):
     """The second edit's blocks.json is there and its entry is not, as a reset
     between the two leaves them: Undo takes that edit back, then the first."""
     import json
@@ -1953,10 +1953,18 @@ def test_an_edit_the_power_cut_from_its_entry_is_taken_back_alone(tmp_path):
     _run(drv, 120)
     assert (path / "journal" / "journal.jsonl").read_bytes() != log
     (path / "journal" / "journal.jsonl").write_bytes(log)
-    ws, drv = _open(tmp_path, WIDE)
+    from runtime import moy_journal
+    ran, real = [], moy_journal.journal_follow
+    monkeypatch.setattr(moy_journal, "journal_follow", lambda *a: (ran.append(1), real(*a)))
+    ws = host_app.build_workstation(str(tmp_path / "carts"), first_variant="dark", pad=True)
+    drv = host_app.ConsoleDriver(ws)
+    ws.open_in_editor([c for c in ws.carts.all if c.get("path") == str(path)][0])
+    assert ran == [1]                   # in the opening, before a page is drawn
+    _run(drv, 4)
     j = ws.junior_layer.junior
     for want in (one, was):
         assert j.can_undo() and j.undo()
         _run(drv, 120)
         assert prog(j) == want
     assert not j.can_undo()
+    assert ran == [1]

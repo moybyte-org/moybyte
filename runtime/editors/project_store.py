@@ -908,22 +908,22 @@ class ProjectStore:
         return False
 
     def based(self, h):
-        """The files of the cart `h` its journal is known to stand at, and the
-        sets of them (`journal_follow`)."""
+        """The files of the cart `h` its journal is known to stand at, and None
+        once that is all of them (`journal_follow`)."""
         if self._based is None or self._based[0] != h:
             self._based = (h, set())
         return self._based[1]
 
-    def journal_follow(self, h, files):
-        """Before an undo of `files` is asked for, once a cart opened: what a
-        save the power cut left in them with no entry gets one. Not while a
-        save is on its way, whose entries are still to come."""
+    def journal_follow(self, h):
+        """Once a cart opened, before an undo is asked for: what a save the
+        power cut left with no entry gets one. Not while a save is on its way,
+        whose entries are still to come."""
         known = self.based(h)
-        if files in known or any(o.p is self for o in _OUT):
+        if None in known or any(o.p is self for o in _OUT):
             return
-        known.add(files)
+        known.add(None)
         try:
-            self.ws.with_sd(lambda: moy_catalogue.journal_follow(h, files))
+            self.ws.with_sd(lambda: moy_catalogue.journal_follow(h))
         except Exception as exc:  # noqa: BLE001 -- the undo goes from the entries there are
             print("Moybyte journal failed:", _err_text(exc))
 
