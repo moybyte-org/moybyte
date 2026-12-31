@@ -161,7 +161,7 @@ class Run:
         # pixels. No host strip is drawn on it; the window's title strip is
         # the way out.
         self.app_window_canvas = False
-        self.room = None            # its content rect as last worked out (`BarLayer.content_rect`)
+        self.kept_rect = None       # its content rect as last worked out (`BarLayer.content_rect`)
         self.rooms = None           # ...and the rooms its pages have (`HiddenBar.rooms`)
         # Whether the page its app shows has the console's bar off
         # (`ui.page(bar=False)`): the bar's rows take the page's ground.
@@ -973,7 +973,8 @@ class Procs:
         ws = self.ws
         wm = ws.wm
         if not self.list:
-            if self._front_min is not None or getattr(wm, "windows", None) is not None or self._app_under(wm):
+            if (self._front_min is not None or getattr(wm, "windows", None) is not None
+                    or wm.stack.has(FRONT) and wm.stack.top() != FRONT):
                 self._front_state(wm, dt)
             return
         f = getattr(wm, "focus_key", None)
@@ -1045,23 +1046,24 @@ class Procs:
         pl.tick(dt, render=False)
         p.ups += pl.n_ticks if pl.tick_ms else 1
 
-    def _app_under(self, wm):
-        """The front run is an app with a page of the console's over it on a
-        handheld's back-stack."""
-        return (self.ws.run.player.is_app() and self.handheld() and not wm.top_is(FRONT)
-                and self._front_live())
-
     def _front_state(self, wm, dt):
-        """The front's window minimised or under a full-screen one (the
-        console's frame does not tick it): a game held, an app's update every frame; and its events. The
-        front run is deaf while its desk window does not hold the keys."""
+        """The front hidden: its window minimised, or an app's under a
+        full-screen one or under a page of the console's on a handheld's
+        back-stack (a game behind one plays on, and is heard). The console's
+        frame does not tick it then: a game is held, an app's update runs
+        every frame; and its events. The front run is deaf while its desk
+        window does not hold the keys."""
         ws = self.ws
         pl = ws.run.player
         wins = getattr(wm, "windows", None)
         win = wins.get(FRONT) if wins is not None else None
         pl.set_deaf(win is not None and wm.input_holder() != FRONT)
-        hidden = (self._app_under(wm) if win is None else
-                  (win.minimized or wm.mode == "desktop" and not wm.game_shown(FRONT)) and self._front_live())
+        if win is None:
+            hidden = wins is None and pl.is_app() and wm.stack.top() != FRONT
+        else:
+            hidden = win.minimized or (wm.mode == "desktop" and wm.focus_key != FRONT and pl.is_app()
+                                       and not wm.game_shown(FRONT))
+        hidden = hidden and self._front_live()
         if hidden:
             app = _is_app(ws.cart)
             if self._front_min is not pl:
