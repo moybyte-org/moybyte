@@ -937,8 +937,8 @@ class EditorApp:
                 ws.saves.save_config()
         project = ws.run.project
         if ws.cart is not None and self.tab not in ("code", "blocks", "scene", "cards") \
-                and (restart or owed or project.play_world()):
-            ws.start()              # Restart: from the start, whatever the tab
+                and (restart or owed or ws.run.player.pid is None or project.play_world()):
+            ws.start()              # Restart, or a run that has ended: from the start, whatever the tab
         else:
             project.play_world()     # E-02: the Editor's map and scenes, where edited
         if self.restart_owed:
