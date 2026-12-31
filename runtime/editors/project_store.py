@@ -242,10 +242,7 @@ class _Step:
         return at
 
     def _known(self):
-        known = self.p._based
-        if known is None or known[0] != self.h:
-            known = self.p._based = (self.h, set())
-        return known[1]
+        return self.p.based(self.h)
 
     def save(self, what, files, hist, again):
         """`files`, rows of (name, its text or None to remove it, whether it
@@ -909,6 +906,26 @@ class ProjectStore:
             if o.p is self and not o.walk:
                 return True
         return False
+
+    def based(self, h):
+        """The files of the cart `h` its journal is known to stand at, and the
+        sets of them (`journal_follow`)."""
+        if self._based is None or self._based[0] != h:
+            self._based = (h, set())
+        return self._based[1]
+
+    def journal_follow(self, h, files):
+        """Before an undo of `files` is asked for, once a cart opened: what a
+        save the power cut left in them with no entry gets one. Not while a
+        save is on its way, whose entries are still to come."""
+        known = self.based(h)
+        if files in known or any(o.p is self for o in _OUT):
+            return
+        known.add(files)
+        try:
+            self.ws.with_sd(lambda: moy_catalogue.journal_follow(h, files))
+        except Exception as exc:  # noqa: BLE001 -- the undo goes from the entries there are
+            print("Moybyte journal failed:", _err_text(exc))
 
     def saver_go(self, h, files, at, said):
         """The cart `h`'s `files` as the journal's step `at` left them, by the

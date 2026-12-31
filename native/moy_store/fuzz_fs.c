@@ -556,14 +556,15 @@ static void run_cat(const uint8_t *data, size_t size) {
 #define DEST "/carts/a.moy/.journal/0001.snap"
 #define DEST_HERE "/carts/a.moy/0001.snap"
 
-#define NCASES 30
+#define NCASES 36
 #define SAVE_CASE 28                    // a compiled cart's written file (moy_files.h)
 #define MOVE_CASE 29                    // a folder moved into another
 #define AGAIN(c) ((c) <= 6 || (c) == SAVE_CASE) // writes that may run twice
-#define NAMES(c) ((c) == 2 || (c) >= SAVE_CASE) // two names of one file while it lasts
+#define NAMES(c) ((c) == 2 || (c) == SAVE_CASE || (c) == MOVE_CASE) // two names of one file while it lasts
 #define UF_CASE(c) ((c) >= 12 && (c) <= 15)
 #define PM_CASE(c) ((c) >= 16 && (c) <= 21)
-#define JR_CASE(c) ((c) >= 22 && (c) <= 27)
+#define JR_CASE(c) (((c) >= 22 && (c) <= 27) || (c) >= 34)
+#define ONE_CASE(c) ((c) >= 30 && (c) <= 33)         // a journal of one file
 
 static char v1[3000], v2[3000];
 static size_t n1, n2;
@@ -849,7 +850,7 @@ static void pm_before(void) {
 }
 
 // The state before the sequence: the folders, and v1 published at A and B.
-// -- the journal's steps: cases 22 to 27 -------------------------------------------
+// -- the journal's steps: cases 22 to 27, 34 and 35 -------------------------------------------
 //
 // A cart whose main.py and map.moymap hold v1 and whose scene is not there (a
 // level Junior adds), or whose main.py and recording hold v1: a save writes v2
@@ -869,9 +870,9 @@ static void jr_path(char *p, const char *f) {
 }
 
 static int jr_save(const char *v, size_t n, int64_t ts) {
-    if (scase == 27) {                  // the store's saver's: one call for all
+    if (scase == 27 || scase == 35) {   // the store's saver's: one call for all
         moy_jfile_t f[3];
-        moy_jstep_t s = { .ts = ts, .at = -1 };
+        moy_jstep_t s = { .ts = ts, .at = -1, .set = JR_FILES, .nset = 3 };
         uint32_t opened;
         for (size_t i = 0; i < 3u; i++) {
             f[i] = (moy_jfile_t){ .file = JR_FILES[i], .data = v, .n = n, .step = 1 };
@@ -881,7 +882,7 @@ static int jr_save(const char *v, size_t n, int64_t ts) {
     }
     const char *const *fs = JREC ? JR_SOUND : JR_FILES;
     size_t nf = JREC ? 2u : 3u;
-    moy_jstep_t st = { .ts = ts, .at = -1 };
+    moy_jstep_t st = { .ts = ts, .at = -1, .set = fs, .nset = nf };
     uint32_t was;
     char p[64];
     int rc = scase == 22 ? 0 : moy_journal_base(JCART, fs, nf, JREC ? 1u : 0u, 1, ts, &was);
@@ -899,6 +900,8 @@ static int jr_save(const char *v, size_t n, int64_t ts) {
     return rc != 0 ? rc : moy_journal_done(JCART);
 }
 
+static void jr_walk(int redo);
+
 static void jr_before(void) {
     char p[64];
     moy_jstep_t st = { .ts = 1, .at = -1 };
@@ -914,8 +917,11 @@ static void jr_before(void) {
     CHECK(moy_fs_publish(FILE_A, v1, n1) == 0);
     jr_path(p, JREC ? JR_SOUND[1] : JR_FILES[1]);
     CHECK((JREC ? moy_fs_write_bytes(p, v1, n1) : moy_fs_publish(p, v1, n1)) == 0);
-    if (scase == 23 || scase == 25) {
+    if (scase == 23 || scase == 25 || scase >= 34) {
         CHECK(jr_save(v2, n2, 2) == 0);
+    }
+    if (scase >= 34) {                  // undone: v2 lies ahead
+        jr_walk(0);
     }
 }
 
@@ -994,6 +1000,8 @@ static void jr_verify(void) {
     if (rc == 1) {
         moy_buf_free(&f);
         CHECK(moy_journal_done(JCART) == 0);
+        // an unfinished save is taken back to where the files stood
+        CHECK(scase == 23 || scase == 25 || (jr_version() & 1));
     }
     CHECK(moy_journal_recover(JCART, &f) == 0);
     CHECK(jr_version() != 0);
@@ -1004,6 +1012,101 @@ static void jr_verify(void) {
     }
     CHECK(jr_save(v2, n2, 5) == 0);     // the next save lands, and is taken back
     CHECK(jr_version() & 2);
+}
+
+// -- a history of one file, its saves with no mark: cases 30 to 33 ----------------------
+//
+// main.py's states 0 to 3 are in the journal, and then two saves (30, and 31
+// from state 2, undone to), an undo from state 3 (32) or a redo from state 1
+// (33). Whatever a cut leaves, the undo asked for after it (moy_journal_follow)
+// goes through every state behind the one the file holds, in turn, and the
+// redo through those ahead: the cut costs the state being written alone.
+
+static const char *const ONE[] = { "main.py" };
+
+static size_t one_text(char *t, int k) {
+    size_t n = k & 1 ? n2 : n1;
+    t[0] = (char)('0' + k);
+    memcpy(t + 1, k & 1 ? v2 : v1, n);
+    return n + 1u;
+}
+
+static void one_save(int k, int first) {
+    static char t[sizeof v1 + 1u];
+    size_t n = one_text(t, k);
+    moy_jfile_t f = { .file = ONE[0], .data = t, .n = n, .step = 1 };
+    moy_jstep_t st = { .ts = k + 1, .at = -1 };
+    uint32_t opened;
+    int rc = moy_journal_save(JCART, &f, 1, first ? MOY_JSAVE_BASE : 0, &st, &opened);
+    CHECK(rc == 0 || cut_at >= 0);
+}
+
+static int one_at(void) {
+    moy_buf_t b;
+    CHECK(moy_fs_read(FILE_A, NULL, &b) == 0);
+    int k = b.n ? b.p[0] - '0' : -1;
+    size_t n = k & 1 ? n2 : n1;
+    CHECK(k >= 0 && b.n == n + 1u && memcmp(b.p + 1, k & 1 ? v2 : v1, n) == 0);
+    moy_buf_free(&b);
+    return k;
+}
+
+static int one_walk(int redo) {
+    moy_buf_t f;
+    int rc = moy_journal_walk(JCART, redo, ONE, 1, -1, &f);
+    CHECK(rc == 0 || rc == 1 || cut_at >= 0);
+    if (rc == 1) {
+        moy_buf_free(&f);
+    }
+    return rc == 1;
+}
+
+static void one_before(void) {
+    static char t[sizeof v1 + 1u];
+    CHECK(moy_fs_publish(FILE_A, t, one_text(t, 0)) == 0);
+    for (int k = 1; k < 4; k++) {
+        one_save(k, k == 1);
+    }
+    for (int k = scase == 31 ? 1 : scase == 33 ? 2 : 0; k > 0; k--) {
+        CHECK(one_walk(0));
+    }
+}
+
+static void one_sequence(void) {
+    if (scase >= 32) {
+        one_walk(scase == 33);
+    } else {
+        one_save(4, 1);
+        one_save(5, 0);
+    }
+}
+
+static void one_verify(void) {
+    moy_buf_t f;
+    CHECK(moy_journal_recover(JCART, &f) == 0);
+    CHECK(moy_journal_follow(JCART, ONE, 1, 9) == 0);
+    uint32_t gen = moy_journal_gen();
+    CHECK(moy_journal_follow(JCART, NULL, 0, 9) == 0 && moy_journal_gen() == gen);
+    int k = one_at(), top = k, n = 0;
+    if (scase == 32 && k == 2 && !(moy_journal_can(JCART, 1, ONE, 1, -1))) {
+        CHECK(one_walk(0) && one_at() == 3);    // the undo cut is one more state
+        top = 3;
+    } else {
+        while (one_walk(1)) {                   // to the newest state...
+            CHECK(one_at() == ++top);
+        }
+    }
+    CHECK(top >= (scase == 31 && k > 3 ? 4 : 3) && k >= (scase == 31 ? 2 : scase == 33 ? 1 : 2));
+    top = one_at();
+    while (one_walk(0)) {                       // ...and back through each to the first
+        int was = scase == 31 && top == 4 ? 2 : top - 1;
+        CHECK(one_at() == was);
+        top = was;
+        n++;
+    }
+    CHECK(top == 0 && n >= 2);
+    one_save(7, 1);                             // the next save lands, and is taken back
+    CHECK(one_at() == 7 && one_walk(0) && one_at() == 0);
 }
 
 // -- a cart's written file: case 28 ---------------------------------------------------
@@ -1179,6 +1282,9 @@ static void before(int with_v1) {
     if (JR_CASE(scase)) {
         jr_before();
     }
+    if (ONE_CASE(scase)) {
+        one_before();
+    }
     if (scase == SAVE_CASE) {
         save_write(v1, n1);
     }
@@ -1203,6 +1309,8 @@ static void before(int with_v1) {
 //   22 a save of three files, journaled as one step (jr_sequence)
 //   23 undo over it   24 a save with a recording   25 undo over that   26 a thinning
 //   28 a compiled cart's save over its last  29 a folder moved into another
+//   30 two saves of one file, journaled   31 the two after an undo   32 an undo   33 a redo
+//   34 the save of three files after an undo   35 that by the store's saver
 static void sequence(void) {
     if (scase != 1) {
         moy_fs_root(ROOT);
@@ -1213,6 +1321,10 @@ static void sequence(void) {
     }
     if (JR_CASE(scase)) {
         jr_sequence();
+        return;
+    }
+    if (ONE_CASE(scase)) {
+        one_sequence();
         return;
     }
     if (scase == SAVE_CASE) {
@@ -1295,6 +1407,8 @@ static void verify(int had_v1) {
         pm_verify();
     } else if (JR_CASE(scase)) {
         jr_verify();
+    } else if (ONE_CASE(scase)) {
+        one_verify();
     } else if (UF_CASE(scase)) {
         uf_verify();
     } else if (scase == 11) {
@@ -1866,6 +1980,9 @@ static long matrix(int only) {
                 continue;
             }
             for (size_t s = 0; s < (round >= 2 ? 1u : sizeof sizes / sizeof sizes[0]); s++) {
+                if (scase >= 30 && (s & 1u)) {
+                    continue;           // long ones: two pairs of sizes are enough
+                }
                 n1 = sizes[s][0];
                 n2 = sizes[s][1];
                 fill(v1, n1, 7u + (unsigned)s, 1);

@@ -1931,3 +1931,32 @@ def test_see_why_shows_the_code_of_a_game_that_opens_in_junior(small, own):
     _zone(ws, drv, "to_junior")             # the first tap puts the popover away
     _zone(ws, drv, "to_junior")
     assert app.junior
+
+
+def test_an_edit_the_power_cut_from_its_entry_is_taken_back_alone(tmp_path):
+    """The second edit's blocks.json is there and its entry is not, as a reset
+    between the two leaves them: Undo takes that edit back, then the first."""
+    import json
+    from pathlib import Path
+
+    def prog(j):
+        return json.dumps({k: v for k, v in j.program().items() if k not in ("made", "owed")}, sort_keys=True)
+    ws, drv = _open(tmp_path, WIDE)
+    j = ws.junior_layer.junior
+    was = prog(j)
+    j.edit(R.add_rule, j._page(), "press:b")
+    _run(drv, 120)
+    path = Path(ws.cart["path"])
+    log = (path / "journal" / "journal.jsonl").read_bytes()
+    one = prog(j)
+    j.edit(R.add_rule, j._page(), "press:x")
+    _run(drv, 120)
+    assert (path / "journal" / "journal.jsonl").read_bytes() != log
+    (path / "journal" / "journal.jsonl").write_bytes(log)
+    ws, drv = _open(tmp_path, WIDE)
+    j = ws.junior_layer.junior
+    for want in (one, was):
+        assert j.can_undo() and j.undo()
+        _run(drv, 120)
+        assert prog(j) == want
+    assert not j.can_undo()

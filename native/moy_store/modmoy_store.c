@@ -1204,6 +1204,22 @@ static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 5, 5, mod_journal_base);
 
+static mp_obj_t mod_journal_follow(mp_obj_t cart_o, mp_obj_t files_o, mp_obj_t ts_o) {
+    const char *cart = path_arg(cart_o);
+    size_t nf;
+    const char *const *files = file_list(files_o, &nf);
+    int64_t t = mp_obj_get_int(ts_o);
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_journal_follow(cart, files, nf, t);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mod_journal_follow_obj, mod_journal_follow);
+
 static mp_obj_t mod_journal_gen(void) {
     return mp_obj_new_int_from_uint(moy_journal_gen());
 }
@@ -2647,6 +2663,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_unpack), MP_ROM_PTR(&mod_unpack_obj) },
     { MP_ROM_QSTR(MP_QSTR_adopt), MP_ROM_PTR(&mod_adopt_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_base), MP_ROM_PTR(&mod_journal_base_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_follow), MP_ROM_PTR(&mod_journal_follow_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_gen), MP_ROM_PTR(&mod_journal_gen_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_done), MP_ROM_PTR(&mod_journal_done_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_recover), MP_ROM_PTR(&mod_journal_recover_obj) },
