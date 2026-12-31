@@ -7,7 +7,7 @@ from on_glass import RESCAN
 import board as tool
 
 MANIFEST = ('{"format":"moy-1","id":"local.fronttrial","title":"Front Trial","runtime":"lua","main":"main.lua",'
-            '"extensions":["moybyte.uitree"],"moybyte":{"type":"app","permissions":[],"front":true}}')
+            '"extensions":["moybyte.uitree"],"moybyte":{"type":"app","permissions":[],"start_page":true}}')
 MAIN = '''ui.app("Front Trial", { icon = "home" })
 s = ui.state({ n = 0 })
 ui.action("on", "On", function(i) ui.push("hit") end, { takes = "arg" })
