@@ -116,7 +116,7 @@ class Room:
 
 @pytest.fixture(autouse=True)
 def _its_time_runs(running_clock):
-    """A ring's age is told by the console's clock (bell.lua, LATE)."""
+    """A ring's age is told by the console's clock (warns.lua, LATE)."""
 
 
 @pytest.fixture
@@ -396,7 +396,7 @@ def test_a_take_that_was_cut_off_is_begun_again():
                             if ASKED == 1 then CUT = false coroutine.yield() end return 1 end }
             function RUN(fn) coroutine.wrap(fn)() while #DUE > 0 do coroutine.wrap(table.remove(DUE, 1))() end end""")
         app = os.path.join(os.path.dirname(__file__), "fixtures", "apps", "moyhome.moy")
-        for f in ("warns.lua", "bell.lua", "watch.lua", "house.lua", "service.lua"):
+        for f in ("warns.lua", "watch.lua", "house.lua", "service.lua"):
             with open(os.path.join(app, f)) as src:
                 do(src.read())
         do("""function HomeAssistant() OPENED = OPENED + 1

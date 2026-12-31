@@ -1,4 +1,4 @@
-"""Moy Home rings when somebody is at the door (bell.lua): what counts as a ring by itself, and on
+"""Moy Home rings when somebody is at the door (warns.lua): what counts as a ring by itself, and on
 the glass against a pretend home (tests/fake_home.py)."""
 
 import datetime
@@ -23,7 +23,7 @@ def _iso(ago=0):
 
 @pytest.fixture
 def bells(ask):  # noqa: F811
-    ask((CART / "bell.lua").read_text())
+    ask((CART / "warns.lua").read_text())
     ask("RANG, NOW = 0, 1000000000; B = Bells({ ring = function() RANG = RANG + 1 end, clock = function() return NOW end })")
     return ask
 

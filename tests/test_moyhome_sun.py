@@ -1,4 +1,4 @@
-"""Moy Home by the sun (tests/fixtures/apps/moyhome.moy/main.lua's `sun_hour`): moybyte.sun as a Lua app
+"""Moy Home by the sun (tests/fixtures/apps/moyhome.moy/state.lua's `sun_hour`): moybyte.sun as a Lua app
 hears it, and the hour of the sky it makes of a day of any length."""
 
 import pytest

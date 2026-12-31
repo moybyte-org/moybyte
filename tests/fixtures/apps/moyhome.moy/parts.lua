@@ -14,10 +14,10 @@
 --   build(w, h, have) its nodes, `w` and `h` the pixels at 1x it stands in, inside that margin
 --
 -- A new part is a new entry here, nothing else: a part never asks the source,
--- it reads the states main.lua fills.
+-- it reads the states state.lua fills.
 
 PARTS = {}
-FIGURES = 6                             -- the temperatures main.lua keeps as figures
+FIGURES = 6                             -- the temperatures state.lua keeps as figures
 
 -- The largest display scale, `most` at 1x, at which one line of figures as wide as `text` stands in
 -- w x h, `icon` before it; then how wide and how tall that is.
@@ -90,7 +90,7 @@ PARTS.weather = {
         if beside_it(w, h, have) then            -- its words beside it
             local n, wide = beside_words(w, h, have)
             local function beside()
-            ui.split({ dir = "row", sizes = { wide + 20, "1*" }, gap = 4, pad = 0, align = "center" }, function()
+            ui.split({ dir = "row", sizes = { wide + 20, "1*" }, gap = air(4), pad = 0, align = "center" }, function()
                 ui.group("", { align = "center" }, function()    -- a look with a scene shows the sky itself
                     ui.label("{sky_now}", { face = "display", tone = "{words}", icon = not have.scene and "{sky_icon}" or nil, scale = n })
                 end)
@@ -171,7 +171,7 @@ end
 
 -- A light's key, the look of `st`_is and the word of `st`: a room's or one lamp's.
 function light_key(st, act, arg, label)
-    ui.grid({ cols = 1, rows = 1, gap = 1 }, function()
+    ui.grid({ cols = 1, rows = 1, gap = air(1) }, function()
         ui.switch(st .. "_is", {
             on = function() ui.button(act, { arg = tostring(arg), label = label or "{" .. st .. "}", icon = "bulb", kind = "tonal" }) end,
             off = function() ui.button(act, { arg = tostring(arg), label = label or "{" .. st .. "}", icon = "bulb" }) end,
@@ -183,12 +183,12 @@ end
 -- no room for how bright, and its key says it.
 function light_row(st, act, arg, level, moved, what, w)
     if w < 250 * STEP then
-        return ui.split({ dir = "row", sizes = { "1*", 70 * STEP }, gap = 6, pad = 4, align = "center" }, function()
+        return ui.split({ dir = "row", sizes = { "1*", 70 * STEP }, gap = air(6), pad = air(4), align = "center" }, function()
             ui.group("", { align = "center" }, what)
             light_key(st, act, arg)
         end)
     end
-    ui.split({ dir = "row", sizes = { math.max(86 * STEP, w * 2 // 5), "1*", 70 * STEP }, gap = 6, pad = 4, align = "center" }, function()
+    ui.split({ dir = "row", sizes = { math.max(86 * STEP, w * 2 // 5), "1*", 70 * STEP }, gap = air(6), pad = air(4), align = "center" }, function()
         ui.group("", { align = "center" }, what)
         ui.group("", { align = "center" }, function()
             ui.slider(level, { label = "", look = "seek", lo = 0, hi = 100, on = moved })
@@ -218,7 +218,7 @@ local DOOR = 28
 local function lit_room(i, w, h, r, how)
     local names = (STEP == 2 and 32 or LINE) * how.lines + (h > 110 * STEP and 8 * STEP or 0)
     local high = h - KEY - names - 4                    -- the figure's
-    ui.split({ dir = "col", sizes = r.temp and { names, "1*", KEY } or { "1*", KEY }, gap = 2, pad = 0, align = "center" }, function()
+    ui.split({ dir = "col", sizes = r.temp and { names, "1*", KEY } or { "1*", KEY }, gap = air(2), pad = 0, align = "center" }, function()
         ui.group("", { align = "center", pad = 0 }, function() name_of(i, r, how) end)
         if r.temp then
             ui.split({ dir = "row", sizes = { 8 * STEP, "1*", 52 * STEP, 4 * STEP }, gap = 0, pad = 0, align = "center" }, function()
@@ -229,7 +229,7 @@ local function lit_room(i, w, h, r, how)
                 ui.group("", function() end)
             end)
         end
-        ui.split({ dir = "row", sizes = { "1*", DOOR * STEP }, gap = 4, pad = 0 }, function()
+        ui.split({ dir = "row", sizes = { "1*", DOOR * STEP }, gap = air(4), pad = 0 }, function()
             light_key("l" .. i, "room_light", i)
             ui.button("room_open" .. i, { label = "", icon = "forward" })
         end)
@@ -287,7 +287,7 @@ PARTS.temps = {
         local cols, rows, cw, ch, pad = rooms_grid(w, h, n)
         cw, ch = cw - 2 * pad, ch - 2 * pad
         if ch < 58 then
-            ui.group("", { look = "card", size = "large", pad = PAD // 2 }, function()
+            ui.group("", { look = "card", size = "large", pad = air(PAD // 2) }, function()
                 PARTS.temps.row()
             end)
             return
@@ -295,13 +295,13 @@ PARTS.temps = {
         local how = named(have.rooms, n, cw - 4, ch, have.look)
         local function cell(i)
             local function body(look, note)
-                ui.group("", { look = look, size = "large", pad = pad, align = "center" }, function()
+                ui.group("", { look = look, size = "large", pad = air(pad), align = "center" }, function()
                     room(i, cw, ch, 6, how, note, have.rooms[i])
                 end)
             end
             local r = have.rooms[i]
             if #r.lamps > 0 and ch >= KEY + ROW + 20 * STEP then
-                return ui.group("", { look = "card", size = "large", pad = pad }, function() lit_room(i, cw, ch, r, how) end)
+                return ui.group("", { look = "card", size = "large", pad = air(pad) }, function() lit_room(i, cw, ch, r, how) end)
             end
             ui.switch("t" .. i .. "_at", {
                 here = function()       -- how humid it is, by its drop
@@ -314,7 +314,7 @@ PARTS.temps = {
             })
         end
         local function line(r)
-            ui.split({ dir = "row", sizes = stars(cols), gap = GAP, pad = 0 }, function()
+            ui.split({ dir = "row", sizes = stars(cols), gap = air(GAP), pad = 0 }, function()
                 for c = 1, cols do
                     local i = (r - 1) * cols + c
                     if i <= n then cell(i) else ui.group("", function() end) end
@@ -322,7 +322,7 @@ PARTS.temps = {
             end)
         end
         if rows == 1 then return line(1) end
-        ui.split({ dir = "col", sizes = stars(rows), gap = GAP, pad = 0 }, function()
+        ui.split({ dir = "col", sizes = stars(rows), gap = air(GAP), pad = 0 }, function()
             for r = 1, rows do line(r) end
         end)
     end,
@@ -347,13 +347,13 @@ end
 -- Its three keys, and on a line that is wide enough how loud.
 local function transport(w)
     local function trio()
-        ui.grid({ cols = 3, rows = 1, gap = 6 }, function()
+        ui.grid({ cols = 3, rows = 1, gap = air(6) }, function()
             ui.button("prev", { alone = true })
             ui.button("play", { icon = "{playing?pause:play}", kind = "primary", alone = true })
             ui.button("next", { alone = true })
         end)
     end
-    ui.split({ dir = "row", sizes = { 4, math.min(3 * KEY + 12, w - 16), "1*" }, gap = 6, pad = 0, align = "center" }, function()
+    ui.split({ dir = "row", sizes = { 4, math.min(3 * KEY + 12, w - 16), "1*" }, gap = air(6), pad = 0, align = "center" }, function()
         ui.label("")                    -- the keys under the words
         trio()
         if w < 3 * KEY + 90 then return ui.label("") end
@@ -379,7 +379,7 @@ PARTS.music = {
         local words = h - KEY - 8
         if h >= 200 and w - h < 130 then
             local side = math.min(h - KEY - 80, w)
-            ui.split({ dir = "col", sizes = { side + 4, "1*", KEY }, gap = 8, pad = 0, align = "center" }, function()
+            ui.split({ dir = "col", sizes = { side + 4, "1*", KEY }, gap = air(8), pad = 0, align = "center" }, function()
                 cover(side)
                 ui.group("", { align = "center" }, function() song(lines(3)) end)
                 transport(w)
@@ -387,7 +387,7 @@ PARTS.music = {
         elseif words >= 22 then
             local side = cover_side(w, h)
             local function right()
-                ui.split({ dir = "col", sizes = { "1*", KEY }, gap = words < 20 * STEP and 0 or 8, pad = 0, align = "center" }, function()
+                ui.split({ dir = "col", sizes = { "1*", KEY }, gap = air(words < 20 * STEP and 0 or 8), pad = 0, align = "center" }, function()
                     if have.look.loud and words >= lines(2) and words < lines(3) and w - side >= 200 then      -- the look that writes how loud
                         ui.split({ dir = "col", sizes = { "1*", "1*" }, gap = 0, pad = 0 }, function()
                             ui.split({ dir = "row", sizes = { 10, "1*", 60, 10 }, gap = 0, pad = 0 }, function()
@@ -408,12 +408,12 @@ PARTS.music = {
                 end)
             end
             if side == 0 then return right() end
-            ui.split({ dir = "row", sizes = { side, "1*" }, gap = 14 * STEP, pad = 0, align = "center" }, function()
+            ui.split({ dir = "row", sizes = { side, "1*" }, gap = air(14 * STEP), pad = 0, align = "center" }, function()
                 cover(side)
                 right()
             end)
         else
-            ui.split({ dir = "row", sizes = { "1*", 48 }, gap = 8, pad = 0, align = "center" }, function()
+            ui.split({ dir = "row", sizes = { "1*", 48 }, gap = air(8), pad = 0, align = "center" }, function()
                 ui.group("", { align = "center" }, function() song(h) end)
                 ui.button("play", { icon = "{playing?pause:play}", kind = "primary", alone = true })
             end)
@@ -427,13 +427,13 @@ PARTS.ask = {
     needs = function() return {} end,
     row = function() ui.button("ask") end,
     build = function()
-        ui.grid({ cols = 1, rows = 1, gap = 8 }, function()
+        ui.grid({ cols = 1, rows = 1, gap = air(8) }, function()
             ui.button("ask", { kind = "tonal" })
         end)
     end,
 }
 
--- A key that opens an app or a game: "app:" and its id (APPS, main.lua's).
+-- A key that opens an app or a game: "app:" and its id (APPS, state.lua's).
 setmetatable(PARTS, { __index = function(_, id)
     local app = type(id) == "string" and APPS[id:match("^app:(.+)$")]
     if not app then return nil end
@@ -444,7 +444,7 @@ setmetatable(PARTS, { __index = function(_, id)
         fits = function() return true end,
         needs = function() return {} end,
         build = function()
-            ui.grid({ cols = 1, rows = 1, gap = 8 }, function() ui.button("open_app", about) end)
+            ui.grid({ cols = 1, rows = 1, gap = air(8) }, function() ui.button("open_app", about) end)
         end,
     }
 end })

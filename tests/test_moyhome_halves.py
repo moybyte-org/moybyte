@@ -43,7 +43,7 @@ def lua():
             assert (e := run.exec("__R = JSON.text(%s)" % get, "ask")) is None, e
             return json.loads(run.get_global("__R"))
     do(STUB)
-    for f in ("json.lua", "warns.lua", "bell.lua", "watch.lua"):
+    for f in ("json.lua", "warns.lua", "watch.lua"):
         do((CART / f).read_text())
     yield do
     run.close()

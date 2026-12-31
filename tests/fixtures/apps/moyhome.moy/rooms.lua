@@ -6,7 +6,7 @@
 -- lamp's is the one its name begins with, among those another thing names, or
 -- its own name.
 
-ROOMS = 12                              -- the rooms main.lua keeps lights for
+ROOMS = 12                              -- the rooms things.lua keeps lights for
 LAMPS = 8                               -- the lamps a room's page shows
 
 -- "Kitchen temperature" is the kitchen, "Hall light" the hall.

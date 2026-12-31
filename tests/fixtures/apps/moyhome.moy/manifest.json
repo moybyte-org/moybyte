@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 8,
+  "version": 9,
   "title": "Moy Home",
   "id": "moyhome",
   "runtime": "lua",
@@ -9,7 +9,6 @@
     "json.lua",
     "steps.lua",
     "warns.lua",
-    "bell.lua",
     "watch.lua",
     "house.lua",
     "window.lua",
@@ -23,6 +22,12 @@
     "moy.lua",
     "room.lua",
     "parts.lua",
+    "state.lua",
+    "places.lua",
+    "things.lua",
+    "asking.lua",
+    "arrange.lua",
+    "setup.lua",
     "main.lua"
   ],
   "extensions": [
