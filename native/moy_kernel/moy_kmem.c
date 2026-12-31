@@ -12,6 +12,7 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "heap_memory_layout.h"
+#include "moy_console.h"
 #include "moy_kernel.h"
 #include "moy_kmem_late.h"
 #include "moy_mem.h"
@@ -263,7 +264,7 @@ static void *kalloc(size_t n, unsigned flags) {
     }
     if (flags & MOY_KMEM_INTERNAL) {
         uint32_t caps = MOY_KMEM_SRAM_CAPS | dma;
-        #if defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP)
+        #if defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP) && defined(MOY_CONSOLE)
         if (flags & MOY_KMEM_TOP) {
             p = heap_caps_aligned_alloc_top(4, n, caps);
             return p != NULL && zero ? memset(p, 0, n) : p;

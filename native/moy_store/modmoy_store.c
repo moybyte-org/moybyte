@@ -46,6 +46,7 @@
 #include "extmod/vfs_posix.h"
 #endif
 
+#include "moy_console.h"
 #include "moy_kmem.h"
 
 #include "moy_cat.h"
@@ -1180,6 +1181,7 @@ static const char *const *file_list(mp_obj_t files, size_t *n) {
     return out;
 }
 
+#ifdef MOY_CONSOLE
 // journal_base(cart, files, sounds, mark, ts) -> the newest step the files
 // stand at, 0 for none; the last `sounds` of the files are recordings
 static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
@@ -1237,6 +1239,7 @@ static mp_obj_t mod_journal_done(mp_obj_t cart_o) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_journal_done_obj, mod_journal_done);
+#endif
 
 // A file's text: a str or a Text (`tree_text`).
 static const char *text_arg(mp_obj_t o, size_t *n) {
@@ -1259,6 +1262,7 @@ static moy_jstep_t step_args(const mp_obj_t *a) {
     return st;
 }
 
+#ifdef MOY_CONSOLE
 // journal_append(cart, file, data | None, grad, ts, step, at, set, note, exact)
 // -> seq | None
 static mp_obj_t mod_journal_append(size_t n_args, const mp_obj_t *args) {
@@ -1454,6 +1458,7 @@ static mp_obj_t mod_graduate(mp_obj_t cart_o, mp_obj_t value) {
     return mp_obj_new_bool(done);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_graduate_obj, mod_graduate);
+#endif
 
 // -- a cart as it travels ------------------------------------------------------------------
 
@@ -2666,6 +2671,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pack_paths), MP_ROM_PTR(&mod_pack_paths_obj) },
     { MP_ROM_QSTR(MP_QSTR_unpack), MP_ROM_PTR(&mod_unpack_obj) },
     { MP_ROM_QSTR(MP_QSTR_adopt), MP_ROM_PTR(&mod_adopt_obj) },
+    #ifdef MOY_CONSOLE
     { MP_ROM_QSTR(MP_QSTR_journal_base), MP_ROM_PTR(&mod_journal_base_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_follow), MP_ROM_PTR(&mod_journal_follow_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_gen), MP_ROM_PTR(&mod_journal_gen_obj) },
@@ -2681,6 +2687,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_journal_snap), MP_ROM_PTR(&mod_journal_snap_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_restore), MP_ROM_PTR(&mod_journal_restore_obj) },
     { MP_ROM_QSTR(MP_QSTR_graduate), MP_ROM_PTR(&mod_graduate_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_rmtree), MP_ROM_PTR(&mod_rmtree_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_record), MP_ROM_PTR(&mod_shelf_record_obj) },
     { MP_ROM_QSTR(MP_QSTR_shelf_without), MP_ROM_PTR(&mod_shelf_without_obj) },

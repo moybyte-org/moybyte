@@ -787,6 +787,39 @@ def test_every_module_the_zero_makes_first_is_on_its_image(board):
     assert not missing, "%s does not stage %s" % (board.name, missing)
 
 
+def _console_only():
+    """The names a native module's table has only on a console: the rows
+    between `#ifdef MOY_CONSOLE` (native/moy_kernel/moy_console.h) and its
+    `#endif`."""
+    out = set()
+    for f in sorted((ROOT / "native").glob("moy_*/mod*.c")):
+        for block in re.findall(r"^\s*#ifdef MOY_CONSOLE\n(.*?)^\s*#endif", f.read_text(), re.M | re.S):
+            out |= set(re.findall(r"^    \{ MP_ROM_QSTR\(MP_QSTR_(\w+)\)", block, re.M))
+    return out
+
+
+@pytest.mark.parametrize("board", [ZERO, C3_ZERO], ids=["xiao_zero", "c3_zero"])
+def test_no_module_of_a_zero_asks_for_what_only_a_console_has(board):
+    """A name left out of a Zero's image fails where a request first asks for
+    it, on the board alone: the host's build has every name."""
+    names = _console_only()
+    assert {"BackStack", "journal_base", "save_file"} <= names, "the rows are not found"
+    asked = {}
+    for name in sorted(board_config.staged_modules(board, ROOT)):
+        path = next((ROOT / d / name for d in ("runtime", "device") if (ROOT / d / name).exists()),
+                    None) or next(iter((ROOT / "runtime").glob("*/" + name)), None)
+        if path is None:                # generated
+            continue
+        tree = ast.parse(path.read_text())
+        native = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import)
+                  for a in n.names if a.name in ("moy_spine", "moy_store", "moy_ufiles")}
+        for n in ast.walk(tree):
+            if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                    and n.value.id in native | {"_native"} and n.attr in names):
+                asked.setdefault(name, set()).add(n.attr)
+    assert not asked, "%s asks for what its image leaves out: %s" % (board.name, asked)
+
+
 def _fat_off(board):
     """Whether the board's MicroPython config takes MICROPY_VFS_FAT back from
     the port's compile line."""
