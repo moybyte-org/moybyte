@@ -168,6 +168,9 @@ def test_it_asks_for_the_watched_things_alone(app):
 
 
 def test_the_weather_is_asked_anew_as_it_changes_and_soon_from_a_home_that_starts(app):
+    from runtime.scheduler import SCHED
+    app.lua("moybyte.service_start = function() end")   # (Home's own service asks for the weather too)
+    SCHED.stop(SCHED.find("moyhome").pid)
     sky = app.home.states.pop("weather.home")
     new = ("H = {}; A = HomeAssistant({ address = %r, secret = 'home', all = { 'weather.home' },"
            " heard = function(it) H[it.id] = it end }); A:watch({ 'weather.home' })" % app.home.url)
