@@ -260,8 +260,8 @@ def save_scene(cart, name, text):
     man, cart["scene_names"] = manifest_scene(cart, name, True)
     if man is not None:
         write_text(cart, "manifest.json", man)
-    if cart.get("blocks") is not None and WORLD_EXT in (cart.get("extensions") or ()):
-        follow_blocks(cart, cart.get("src") or "")      # a fuller scene asks more of its world
+    if cart.get("blocks") is not None:
+        follow_blocks(cart)             # a fuller scene asks more of its world
 
 
 # --- sibling stores ----------------------------------------------------------
@@ -1030,19 +1030,30 @@ def _world_actors(cart, src):
     return min(most, _WORLD_MOST)
 
 
-def follow_blocks(cart, src):
-    """`cart`'s manifest made what its code `src`, which the blocks made, needs:
-    the extension `moybyte.world` where it is a cart of the event world
-    (`blocks.in_world`) and none where it is not, as code made before the world
-    was. The world ticks at 30 or 60; a rate it does not know becomes 30, what
-    a game that says none runs at. A scene fuller than a world is by default
-    has the manifest's `world.actors` say so, which is never made less, and a
-    program that gives a thing a gravity its `world.view` "side". Its `input`
-    is what the code reads (`_inputs`). `cart` follows in RAM, and one with no
-    folder is that alone."""
+def follow_blocks(cart, src=None):
+    """`cart`'s manifest made what its code `src`, which the blocks made, needs.
+    `src` None is its main as it stands, read from the folder where it is not
+    in memory (`source_text`); code that cannot be read, or is none, changes
+    nothing. The extension `moybyte.world` is there where it is a cart of the
+    event world (`blocks.in_world`), and not where it is none, as code made
+    before the world was. The world ticks at 30 or 60; a rate it does not know
+    becomes 30, what a game that says none runs at. A scene fuller than a world
+    is by default has the manifest's `world.actors` say so, which is never made
+    less, and a program that gives a thing a gravity its `world.view` "side".
+    Its `input` is what the code reads (`_inputs`). A game whose code is
+    hand-written now keeps its extension and its view, whatever that code says.
+    `cart` follows in RAM, and one with no folder is that alone."""
+    if src is None:
+        try:
+            src = source_text(cart)
+        except OSError:
+            pass
+    if not src:
+        return
     _blocks = _import_blocks()
-    want = _blocks.in_world(src)
     was = list(cart.get("extensions") or ())
+    own = bool(cart.get("graduated")) and WORLD_EXT in was
+    want = own or _blocks.in_world(src)
     exts = was
     if want != (WORLD_EXT in was):
         exts = was + [WORLD_EXT] if want else [e for e in was if e != WORLD_EXT]
@@ -1051,7 +1062,7 @@ def follow_blocks(cart, src):
     path = cart.get("path")
     has = (world_of(path) if path else cart.get("world")) if want else None
     has = has if isinstance(has, dict) else {}
-    view = "side" if want and _blocks.side_view(src) else "top"
+    view = has.get("view", "top") if own else "side" if want and _blocks.side_view(src) else "top"
     reads = _inputs(cart, src)
     if (exts == was and fps == cart.get("fps") and hold <= _WORLD_ACTORS
             and view == has.get("view", "top") and reads == cart.get("input")):

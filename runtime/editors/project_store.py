@@ -441,7 +441,7 @@ class ProjectStore:
         self._refused = {}            # {file: what saves it} the saver could not write (`owe`)
         self._making = None           # main.py on its way: (the program, compile's steps)
         self.owed_ms = 0              # when the blocks it is owed to were saved
-        self.world_owed = False       # a scene was saved since `follow_world`
+        self.world_owed = None        # a scene was saved since `follow_world`; None: none ran yet
         self._made_bad = None         # the program none could be made of...
         self.code_bad = None          # ...and why
         self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
@@ -1011,14 +1011,20 @@ class ProjectStore:
         self.saver_wait()
 
     def follow_world(self):
-        """The manifest's world as large as the scenes saved ask of it."""
+        """The manifest's world as large as the scenes saved ask of it. The
+        workspace's first asks too where the manifest of a game of blocks
+        names no world, so one that lost it has it back before it runs."""
+        cart, store = self.cart, self.ws.carts_store
+        if self.world_owed is None and cart is not None:
+            self.world_owed = (cart.get("blocks") is not None and bool(cart.get("path"))
+                               and "moybyte.world" not in (cart.get("extensions") or ())
+                               and self.ws.can_manage and not self.read_only)
         if self.world_owed:
-            cart, store = self.cart, self.ws.carts_store
             if not self.ws.carts.writable(cart):
                 return
             self.world_owed = False
             self.saver_wait(manifest=True)
-            self.ws.with_sd(lambda: store.follow_blocks(cart, cart.get("src") or ""))
+            self.ws.with_sd(lambda: store.follow_blocks(cart))
 
     def _make_steps(self, prog):
         import blocks as _blocks_mod
@@ -1458,8 +1464,7 @@ class ProjectStore:
         if not self._commit_scene_rows(name, text, self._scene_history(), again or self.owe(
                 self._scene_file(name), lambda: self.commit_scene(name, text))):
             return False
-        self.world_owed = (cart.get("blocks") is not None
-                           and "moybyte.world" in (cart.get("extensions") or ()))
+        self.world_owed = cart.get("blocks") is not None
         return True
 
     def drop_scene(self, name):
