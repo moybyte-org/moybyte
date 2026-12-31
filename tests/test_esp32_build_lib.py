@@ -1163,6 +1163,105 @@ def test_the_map_load_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path):
         assert pml.MARKER not in g.read_text(encoding="utf-8")
 
 
+# -- a lookup finds a name's hash in RAM ------------------------------------------
+
+def _hash_near_tree(tmp_path, hunks):
+    texts = {}
+    for name, stock in hunks:
+        texts.setdefault(name, []).append(stock)
+    for name, parts in texts.items():
+        f = tmp_path / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("// ...\n".join(parts), encoding="utf-8")
+    return sh("moybyte_patch_qstr_hash_near", MPY_DIR=str(tmp_path),
+              REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+
+
+def test_the_hash_near_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path):
+    """Its three hunks land in qstr.h, qstr.c and map.c; a warm tree is left as
+    it is, and a stock tree where a hunk changed shape stops the build with
+    nothing written."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_qstr_hash_near as phn
+    finally:
+        sys.path.pop(0)
+    stock = [(n, s) for n, s, _p in phn.HUNKS]
+    r = _hash_near_tree(tmp_path / "a", stock)
+    assert r.returncode == 0, r.stderr
+    once = {n: (tmp_path / "a" / n).read_text(encoding="utf-8") for n, _s in stock}
+    assert phn.MARKER in once["py/qstr.h"] and "moy_qstr_hash(" in once["py/map.c"]
+    r = sh("moybyte_patch_qstr_hash_near", MPY_DIR=str(tmp_path / "a"),
+           REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+    assert r.returncode == 0
+    assert once == {n: (tmp_path / "a" / n).read_text(encoding="utf-8") for n in once}
+    for i in range(len(stock)):
+        changed = list(stock)
+        changed[i] = (changed[i][0], changed[i][1].replace("qstr_", "qstr__", 1))
+        d = tmp_path / ("b%d" % i)
+        r = _hash_near_tree(d, changed)
+        assert r.returncode != 0 and "did not apply" in r.stderr
+        assert "moy_qstr" not in "".join(p.read_text(encoding="utf-8") for p in d.rglob("*.?"))
+
+
+_HASH_NEAR_HARNESS = r"""
+#include <stdint.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+typedef size_t qstr;
+typedef size_t mp_uint_t;
+#define MICROPY_QSTR_BYTES_IN_HASH (2)
+#define MOY_QSTR_HASHES (64)
+#define MP_STATIC_ASSERT(c) _Static_assert(c, #c)
+static unsigned era, reads;
+%s
+%s
+}
+mp_uint_t qstr_hash(qstr q) { reads++; return (q * 40503u + era * 77u) & 0xffff; }
+int main(void) {
+    for (era = 0; era < 3; era++) {
+        qstr_init();
+        for (int round = 0; round < 3; round++)
+            for (qstr q = 0; q < 70000; q += round == 2 ? 1 : 63)
+                for (int twice = 0; twice < 2; twice++)
+                    if (moy_qstr_hash(q) != ((q * 40503u + era * 77u) & 0xffff) && q) {
+                        printf("%%zu\n", q);
+                        return 1;
+                    }
+    }
+    reads = 0;
+    moy_qstr_hash(5), moy_qstr_hash(6), moy_qstr_hash(5), moy_qstr_hash(6);
+    printf("%%u\n", reads);
+    return 0;
+}
+"""
+
+
+def test_a_name_s_hash_read_near_is_the_pool_s(tmp_path):
+    """Every number a name can have, those past the table's 16 bits and those
+    that share a place included, reads the hash its pool holds, also after a
+    restart gave the numbers to other names; a name asked again reads no
+    pool."""
+    import shutil
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if cc is None:
+        pytest.skip("no C compiler")
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_qstr_hash_near as phn
+    finally:
+        sys.path.pop(0)
+    src = tmp_path / "h.c"
+    src.write_text(_HASH_NEAR_HARNESS % (phn.HUNKS[0][2], phn.HUNKS[1][2]), encoding="utf-8")
+    exe = tmp_path / "h"
+    c = subprocess.run([cc, "-std=c11", "-Wall", "-Werror", "-o", str(exe), str(src)],
+                       capture_output=True, text=True)
+    assert c.returncode == 0, c.stderr
+    r = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "2", r.stdout
+
+
 # -- a world's actor is an immediate object ---------------------------------------
 
 def test_the_actor_value_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path):

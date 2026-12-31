@@ -646,7 +646,7 @@ moybyte_patch_repr_c() {
 # for no RAM at all. Small-int keys fold 8-to-1 in exchange, which is a
 # false-negative hint that falls through to the normal probe, on the rarest
 # key kind. On its own this measured NULL on three boards; it pays together
-# with the 512-slot table each console board's mpconfigboard.h declares.
+# with the larger table each console board's mpconfigboard.h declares.
 #
 # A consequence of REPR_C and REFUSED without it: a REPR_A board (the Zero
 # declines REPR_C) is right at 2 and would be four times WORSE at 4, so this
@@ -846,6 +846,16 @@ moybyte_patch_import_cache() {
 moybyte_patch_qstr_hash_order() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_qstr_hash_order.py" "${MPY_DIR}" || exit 1
+}
+
+# A map lookup finds a name's hash in internal RAM: stock reads it from the
+# pools, in flash for the firmware's names, on every lookup the position cache
+# does not answer. tools/patch_qstr_hash_near.py is the patch and the
+# measurement: all-or-nothing, idempotent. The table is MOY_QSTR_HASHES places
+# of three bytes in internal SRAM, which the board's mpconfigboard.h sets.
+moybyte_patch_qstr_hash_near() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_qstr_hash_near.py" "${MPY_DIR}" || exit 1
 }
 
 # The VM's per-thread state in a `__thread` variable: every MP_STATE_THREAD

@@ -101,6 +101,8 @@ moybyte_patch_import_cache
 # The firmware's qstr pools are sorted by hash and searched by it: every board
 # takes it, and tools/patch_qstr_hash_order.py carries the measurement.
 moybyte_patch_qstr_hash_order
+# DECLINED moybyte_patch_qstr_hash_near -- internal SRAM for a frame loop this
+#    board has not got.
 
 # machine.PWM takes its LEDC channels and timers from the kernel's book,
 # as the compiled programs' PWM handles and the backlight do

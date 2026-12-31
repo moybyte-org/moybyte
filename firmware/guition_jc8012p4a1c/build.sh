@@ -157,7 +157,7 @@ moybyte_patch_makeimg_slot
 # 2e) REPR_C -- FLOAT WIDTH IS PART OF THE LOCKSTEP CONTRACT (the Waveshare's
 #     build.sh carries the measured argument): every board that can hold a
 #     link runs REPR_C. With it, the map-lookup cache index re-aimed for
-#     REPR_C (#77), paired with mpconfigboard.h's 512-slot table.
+#     REPR_C (#77), paired with mpconfigboard.h's 1024-slot table.
 moybyte_patch_repr_c
 moybyte_patch_map_cache_for_repr_c
 # Size-class run hints for gc_alloc (#66): every console board takes it; the
@@ -218,6 +218,9 @@ moybyte_patch_import_cache
 # The firmware's qstr pools are sorted by hash and searched by it: every board
 # takes it, and tools/patch_qstr_hash_order.py carries the measurement.
 moybyte_patch_qstr_hash_order
+# A name's hash is read from internal RAM (MOY_QSTR_HASHES in mpconfigboard.h):
+# tools/patch_qstr_hash_near.py carries the measurement.
+moybyte_patch_qstr_hash_near
 # A hash map grows at three quarters full: every console board takes it, and
 # tools/patch_map_load.py carries the measurement.
 moybyte_patch_map_load

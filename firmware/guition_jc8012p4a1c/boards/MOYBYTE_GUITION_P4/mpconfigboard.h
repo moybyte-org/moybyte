@@ -97,7 +97,15 @@
 // tools/map_cache_probe.py move -- the stock image overflows the reachable
 // slots at 100 distinct names already, which is the 32-slot REPR_C arithmetic
 // showing on glass. Tables in #77.
-#define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)
+//
+// 1024 on a P4: the shell's names outgrew 512 where one game's do not. A page
+// scrolled on the Elecrow's glass, 2026-12-31: 16.38 ms a frame at 512, 16.24
+// at 1024.
+#define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (1024)
+
+// The last names' hashes a map lookup read, three bytes each in internal SRAM
+// (tools/patch_qstr_hash_near.py).
+#define MOY_QSTR_HASHES                     (1024)
 
 // The WebAssembly engine's run thread (native/moy_wasm): its stack size and
 // whether it lives in PSRAM -- the S3 boards' setting, where an internal stack
