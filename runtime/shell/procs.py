@@ -539,10 +539,19 @@ class Procs:
     def make_room(self, cart):
         """`cart`'s load found no room beside the running set, whose apps and
         games hold more than admission counts (a Lua app's state, its pages,
-        its pictures). True when a run was closed for it and it is to be
-        opened again: a handheld's oldest app put aside, which nobody sees and
-        whose edits are written. Else what is left, a game or a desk's window,
-        is asked about (`refuse`), and False."""
+        its pictures). True when room was made and it is to be opened again:
+        the pictures the games put aside come back to go first (each comes
+        back on black), then a handheld's oldest app put aside, which nobody
+        sees and whose edits are written. Else what is left, a game or a
+        desk's window, is asked about (`refuse`), and False."""
+        gone = False
+        for p in self.list:
+            if p.run.picture:
+                p.run.picture.release()
+                p.run.picture = False
+                gone = True
+        if gone:
+            return True
         if self.handheld():
             for p in self.list:
                 if p.app and p.player.flush_editors():
@@ -743,7 +752,7 @@ class Procs:
         ws.screens.slide.leave(pl)          # its pages' pictures: the room is the next run's
         if hand:
             ws.pause.dismiss()              # held as a minimised run, not by its card
-            ws.keep_picture()
+            ws.keep_picture(w.canvas)
         minimised = hand or getattr(pl, "win_state", None) == MINIMISED
         if hand:
             pl.window_event("_minimise")
@@ -876,7 +885,7 @@ class Procs:
         _strip_tap(ws)              # a press under way is the run's it began over (InputRouter._owner)
         pic, ws.run.picture = ws.run.picture, None
         if pic is not None:
-            ws.sys_canvas.run_put(pic)
+            ws.run.canvas.run_put(pic)
         if held:
             _unhold(pl)
         self.gen += 1

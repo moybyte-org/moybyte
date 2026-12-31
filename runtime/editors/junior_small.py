@@ -589,12 +589,14 @@ class Small(PageHost, Layer):
 
     def ahead(self):
         """An edit's work before the frame that paints it, a pass each: the
-        press that made it, and its `_sync`, which draws the strips it moved.
-        Whether this pass was one."""
+        press that made it, a collection the next would meet, and its `_sync`,
+        which draws the strips it moved. Whether this pass was one."""
         if not self._edited():
             return False
         if self._pressed_at != self.junior.edits:
             self._pressed_at = self.junior.edits
+            return True
+        if self.ws.heap_spent():
             return True
         self._sync()
         self._ahead = True

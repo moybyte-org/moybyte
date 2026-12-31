@@ -552,6 +552,18 @@ OWNED = ("try:\n import moy_code\n print('CODE', repr(moy_code.stats()))\n"
          "print('KMEM', repr(%s + (_h,)))\n" % perf_pass.KMEM_READ)
 
 
+# The app services ended as the shell's `service stop` ends one, none switched
+# off: the next boot starts them again. For `zero lua heap idle`, which counts
+# what the services' heap holds once none runs.
+END_SERVICES = ("try:\n import time, zero_host\n _s = zero_host.SERVICES[0]\n"
+                "except (ImportError, AttributeError):\n _s = None\n"
+                "if _s is not None:\n"
+                " for _k in list(_s.running) + list(_s.pending):\n  _s.stop(_k)\n"
+                " for _i in range(50):\n"
+                "  if not _s.running:\n   break\n"
+                "  time.sleep_ms(100)\n  _s.turn()\n")
+
+
 def owned(said):
     """{"code": moy_code.stats() or None, "lua": the services' Lua bytes or
     None, "kmem": (kpool, census rows, PSRAM total, the run kinds' bytes),

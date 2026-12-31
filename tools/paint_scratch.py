@@ -33,6 +33,8 @@ if _was is not None:
                 pass
             __import__('moy_store').forget_bak(_p)
     _art._set_doc_name(_was[0], _was[1])
+    if _was[0] is None:         # no drawing to go back to: a new page nobody marked
+        ws.app('artwork')._first_save = True
     ws._ps_was = ws._ps_doc = None
 """
 

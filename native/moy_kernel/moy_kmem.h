@@ -47,7 +47,9 @@
 //   MOY_KMEM_INTERNAL_OK any byte-addressable heap, internal first;
 //   MOY_KMEM_INTERNAL_IF_NONE the same, only on a board with no PSRAM at all.
 // MOY_KMEM_DMA adds DMA capability to every heap it asks, MOY_KMEM_ZERO zeroes
-// the block. MOY_KMEM_PAGES, which only the PSRAM ledger's takes read
+// the block. MOY_KMEM_TOP, with INTERNAL, cuts the block from the high end of a
+// free block (heap_caps_aligned_alloc_top, where the board's ESP-IDF has it): a
+// brief block out of the way of the lasting ones made beside it. MOY_KMEM_PAGES, which only the PSRAM ledger's takes read
 // (moy_mem.h), makes a block PSRAM pages (native/moy_pages/moy_pages.h) where
 // the board has a window and the block is big enough, one heap block where
 // the window has no room; MOY_KMEM_SPILL makes it one heap block first and
@@ -92,6 +94,7 @@ typedef enum {
 #define MOY_KMEM_ZERO 0x40u
 #define MOY_KMEM_PAGES 0x80u
 #define MOY_KMEM_SPILL 0x100u
+#define MOY_KMEM_TOP 0x200u
 
 // Where THE REGION's rule sends a block: true for the region.
 #define MOY_KMEM_SMALL_MAX 1024u

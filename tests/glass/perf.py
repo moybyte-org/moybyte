@@ -63,12 +63,15 @@ class Run:
         self.metrics = {}
         self.errors = {}
         self.phases = {}
+        self.tests = []           # [(time.time(), name)]: each test as it began
+        self.pages = ()           # what holds a heap past its allowance (heap_pages.read)
         self.conditions = {}
         self.start = None
         self.turned = None        # the screen the other way up than the board's own (`stage`)
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
+        self.covers_owed = False  # a cover was refused, and the cards not looked at since
         self.forced_at = []       # [(boot, {key: n})]: each `forcing` block's, by its boot
         self.sites = {}           # "start", "end": each probe's PSRAM census by function
         self.late = {}            # "start", "end": THE MARK's (lost, rows) at each probe
@@ -319,15 +322,124 @@ def forcing(board):
     inside it is no block of this: the counts start again at a boot."""
     read = "(lambda s: (%s))(__import__('moy_mem').stats())" % ", ".join(
         "s[%d]" % i for i in FORCED.values())
+    refused_by_design(board)
     before = board.pyval(read, strict=True)
     try:
         yield
     finally:
         after = board.pyval(read, strict=True)
+        refused_by_design(board, keep=False)        # (among the block's already)
         made = {key: b - a for key, a, b in zip(FORCED, before, after)}
         RUN.forced_at.append((boot(board), made))
         for key, n in made.items():
             RUN.forced[key] = RUN.forced.get(key, 0) + n
+
+
+# THE REFUSALS BY DESIGN: caches asked for as things to take or do without. The home's kept frame and its
+# band's backdrop (runtime/home/launcher_layer.py) are given back under an app
+# and asked for again on the way home; refused, the home paints live. A bar's
+# strip (runtime/shell/bar_layer.py) refused as a cache is made a layer the
+# bar keeps. A card whose cover is refused (runtime/shell/cover_cache.py) shows
+# its letter, so a check in which one was is held to the glass at its end:
+# every card in view has its picture (`covers_back`). Each is counted on the
+# board where it is asked for, and only a refusal for want of free bytes: one
+# for another reason (no whole piece, no slot) and every other holder's stay
+# the session's. A board with windows counts no strips, its titles being some.
+HOME_KEPT, BAR_STRIP, COVERS = "the home's kept picture", "a bar's strip", "a card's cover"
+_DESIGNED = """
+import launcher_layer as _l
+_l._refused = [0, 0, 0]
+def _w(l=_l, m=__import__('moy_mem'), c=type(ws.sys_canvas)):
+    def count(f, k, order=None):
+        def g(*a):
+            n = m.stats()[%d]
+            r = f(*a)
+            if ((order is None or a[-1] == order) and m.stats()[%d] == n + 1
+                    and "(PSRAM's free bytes)" in m.why()):
+                l._refused[k] += 1
+            return r
+        return g
+    l._remade = count(l._remade, 0)
+    if %d:
+        c.new_cache = count(c.new_cache, 1, m.STRIP)
+    c.cache_bytes = count(c.cache_bytes, 2, m.COVER)
+_w()
+del _l, _w
+"""
+
+
+def refused_by_design(board, keep=True):
+    """The refusals by design since the last call, taken off the board and,
+    with `keep`, out of the session's count as a `forcing` block's are, each
+    kept by name in the record's conditions. The counts live in the VM: one
+    that started since (a stop for a game) is counted from here on, and what
+    it was refused before stays the session's."""
+    if RUN.start is None or not (glass.has("caches") and glass.has("console")):
+        return 0            # (the start probe reads a VM nothing was added to)
+    at = "__import__('launcher_layer')._refused"
+    got = board.pyval("getattr(__import__('launcher_layer'), '_refused', None)", timeout=20)
+    if got is None:
+        k = FORCED["cache_refused"]
+        board.pyexec(_DESIGNED % (k, k, not glass.has("windowed")), timeout=20)
+        return 0
+    n = sum(got)
+    if n:
+        board.pyexec("%s[:] = [0, 0, 0]" % at, timeout=20)
+        if keep:
+            RUN.forced_at.append((boot(board), {"cache_refused": n}))
+            kept = RUN.conditions.setdefault("refused_by_design", {})
+            for name, count in zip((HOME_KEPT, BAR_STRIP, COVERS), got):
+                if count:
+                    kept[name] = kept.get(name, 0) + count
+            RUN.covers_owed = RUN.covers_owed or got[2] > 0
+    return n
+
+
+# Every card in view drawn again, none from its kept face, each noted as it
+# asks its cover: {title: whether it has its picture or is known to carry none}.
+_CARDS = """
+def _c(G=ws.launcher, C=ws.covers, L=ws.launcher_layer):
+    seen = ws._g['_cards'] = {}
+    def ask(it, div):
+        c = C.cover_for(it, div)
+        seen[it.get('title')] = c is not None or C.none_for(it)
+        return c
+    ws._g['_cover_for'] = G.cover_for
+    G.cover_for = ask
+    G.release_faces()
+    C.gen += 1
+    ws.wm.caches_moved()
+_c()
+ws.frame_state.dirty = True
+"""
+_CARDS_END = "ws.launcher.cover_for = ws._g.pop('_cover_for')"
+
+
+def covers_back(board):
+    """Where a cover was refused since the last call and the home is in front
+    with nothing running: every card in view has its picture, and had it on
+    the glass before this asked the home to paint. Another screen in front
+    leaves it owed to the next check's end."""
+    if not RUN.covers_owed:
+        return
+    st = board.state(keys=("stack", "cart", "front"))
+    if st.get("cart") or st.get("front") or st.get("stack") != ["launcher"]:
+        return
+    import board as board_tool
+    band = board.pyval("tuple(ws.launcher.band_rect())", strict=True)
+    was = board_tool.grab(board, rect=band)
+    board.pyexec(_CARDS, strict=True)
+    try:
+        board.drain(2.5)
+        cards = board.pyval("ws._g.pop('_cards')", strict=True)
+    finally:
+        board.pyexec(_CARDS_END, strict=True)
+    now = board_tool.grab(board, rect=band)
+    RUN.covers_owed = False
+    print("%s: covers were refused; the cards in view now: %s" % (glass.BOARD, cards))
+    assert cards and all(cards.values()), "cards without their picture: %s" % sorted(
+        t for t, has in cards.items() if not has)
+    assert was == now, "a card stood without its picture until the home painted again"
 
 
 # THE BOOT a reading belongs to: the host's clock at the board's boot,

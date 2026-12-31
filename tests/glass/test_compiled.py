@@ -34,7 +34,7 @@ from on_glass import (Background, cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_T
                       _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
                       a_vm_free_frame_makes_no_crossing, app_tree_host_page, published_cart,
                       asks_full_access, jet_push, key_named,
-                      known_look, native_opt, perf_diag, remove_carts, rest_holders, snd_plays, wasm_app_push,
+                      known_look, native_opt, perf_diag, push_fixture, remove_carts, rest_holders, snd_plays, wasm_app_push,
                       wasm_build, wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
 
 
@@ -877,6 +877,7 @@ def ordinary_use_leaves_psram_whole(board):
     own rounded figure."""
     from on_glass import psram_whole
     st = perf.stage(board)
+    push_fixture(board, "Bullet Storm")         # which no image carries
     glass.reboot(board)
     try:
         said = ["boot %d/%d" % psram_whole(board)]
@@ -4151,8 +4152,11 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
     src = "ws.input.source('local')"
 
     def press(k):
+        # far under START_HOLD_MS (console_input.py), from which on `start` is
+        # the task manager's: on the board a drain of 0.3 s and the two lines'
+        # way lasted 330 to 442 ms, and longer from a busy PC
         assert board.pyexec("%s.set_button(%r, True)" % (src, k)), board.last_error
-        board.drain(0.3)
+        board.drain(0.1)
         assert board.pyexec("%s.set_button(%r, False)" % (src, k)), board.last_error
 
     try:

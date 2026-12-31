@@ -67,6 +67,9 @@ void moy_c6_reserve(void);              // moy_c6.h
 // stopped when the last lets go. Its state is written by the event task's
 // handlers and read by anyone, a word at a time under the latch.
 static portMUX_TYPE s_latch = portMUX_INITIALIZER_UNLOCKED;
+#if SOC_WIFI_SUPPORTED && !defined(MOY_HAS_PSRAM)
+#include "moy_wifi_keys.h"
+#endif
 static struct {                         // moy_wifi_state_t's, whose ssid is s_join.asked
     uint8_t driver, on, connected, reason;
     uint8_t named;                      // a network was asked for since the station's start
@@ -517,6 +520,9 @@ static void radio_locks(void) {
     #if SOC_WIFI_SUPPORTED
     #ifdef MOY_NETPOOL
     moy_netpool_wifi();
+    #endif
+    #ifndef MOY_HAS_PSRAM
+    wifi_keys_keep(&g_wifi_osi_funcs._wifi_malloc, &g_wifi_osi_funcs._free);
     #endif
     esp_wifi_bt_power_domain_on();
     esp_wifi_bt_power_domain_off();

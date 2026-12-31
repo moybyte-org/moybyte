@@ -554,7 +554,7 @@ def zero(tmp_path_factory):
                                                % Z.INTERNAL_HEAP))
             z.take("zero internal free idle", free / 1024.0)
             z.take("zero internal largest idle", big / 1024.0)
-            Z.take_owned(z, Z.owned(r.run(Z.OWNED)), "idle")
+            Z.take_owned(z, Z.owned(r.run(Z.END_SERVICES + Z.OWNED)), "idle")
             r.clean()
             _take_leftovers(r)
             z.before_tree, z.before_files = _snapshot(r)
@@ -4953,28 +4953,28 @@ def _bench_gone(board):
         "'_zos')]) and None)()" % FLASH_STORE, timeout=60, strict=True)
 
 
-# THE BROWSERS A CHECK PAIRED, and no other, are the ones it takes off: by the
-# id each got as it paired, never as what a list read before the check lacks. A
-# console that has not read its keys file lists none, and every browser of its
-# owner's would be such a difference (a CoreS3's five, 2026-12-26).
-KIDS = {"js": "'KIDS ' + JSON.stringify(Object.values(JSON.parse(localStorage.getItem("
-              "'moybyte.keys') || '{}')).map(function (k) { return k.kid; }))"}
+def _unpair(board):
+    """The browsers a check paired taken off, and no other: by the name a
+    headless Chrome and the bench client give (board_pass.BROWSERS_OFF),
+    never as what a list read before the check lacks."""
+    import board_pass
+    return board.pyval(board_pass.BROWSERS_OFF, timeout=60, strict=True)
 
 
 def _room_to_pair(board):
-    """Skip where a pairing would let one of the console's own browsers go
-    (MOY_WA_KEYS), or its keys file does not read."""
+    """Room for one browser more, what a killed check left behind taken off
+    first. A console whose sixteen (MOY_WA_KEYS) are all its owner's lets none
+    of them go for a check, and one whose keys file does not read says
+    nothing about them: the check fails by that name, since a skip would show
+    a pass as green whose page nobody looked at."""
+    _unpair(board)
     keys = board.pyval("(ws.webhost.browsers(), __import__('moy_net').web_keys())[1]",
                        timeout=30, strict=True)
     if keys is None:
-        pytest.skip("the console's paired browsers do not read now")
+        pytest.fail("NOT RUN: the console's paired browsers do not read")
     if len(keys) >= 16:
-        pytest.skip("16 browsers are paired: one more takes the oldest's place")
-
-
-def _unpair(board, kids):
-    for kid in kids or ():
-        board.pyval("__import__('moy_net').web_key_drop(%r)" % kid, timeout=60, strict=True)
+        pytest.fail("NOT RUN: %d browsers of its owner's are paired, and one more takes the "
+                    "oldest's place: its owner takes one off, in Settings" % len(keys))
 
 
 @needs("console", "http")
@@ -5186,7 +5186,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
     _needs_page(board)
     _room_to_pair(board)
     page_cart, board_cart = TWO_WRITERS
-    page, kids, copy_asks = None, (), _copy_asks(board)
+    page, copy_asks = None, _copy_asks(board)
 
     def edits(cart, tag):
         """The page's Editor asked for `cart`: what it said, and when it was
@@ -5202,7 +5202,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
     try:
         page, load = _paired_page(board, paged, tmp_path)
         load("?dev=1&desktop=1", ())
-        kids = _tagged(page.run([KIDS, {"wait": OPEN_MS + 1000}], quiet=True), "KIDS")
+        page.run([{"wait": OPEN_MS + 1000}], quiet=True)
         mine = edits(page_cart, "PAGE")
         assert mine["edited"].startswith("editing "), mine
         end = time.time() + 30
@@ -5235,7 +5235,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
                 board.pyexec("ws.home.open_desk()")
         finally:
             _web_off(board)
-            _unpair(board, kids)
+            _unpair(board)
             if copy_asks and not _copy_asks(board):
                 _ask_again(board)
             board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
@@ -5350,10 +5350,17 @@ def _paired_page(board, paged, tmp_path):
 
     def load(query=FILES_DESK, then=OPEN_FILES):
         asks = _copy_asks(board)
-        page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
-                              "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
-                 + (not_now if asks else []) + list(then), query=query + (frags.pop() if frags else ""),
-                 boot_ms=180000, strict=True, quiet=True)
+        steps = [{"waitFor": "(function () { var s = document.getElementById('s'); "
+                             "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
+        try:
+            page.run(steps + (not_now if asks else []) + list(then),
+                     query=query + (frags.pop() if frags else ""),
+                     boot_ms=180000, strict=True, quiet=True)
+        except AssertionError:
+            # whether the console paired this browser, whatever the page heard
+            print("PAIRED on the console: %s" % board.pyval(
+                "[k[3] for k in ws.webhost.browsers() if k[3].startswith('Headless Chrome')]", timeout=60))
+            raise
         t0 = time.monotonic()               # the page's answer is on its way
         while asks and _copy_asks(board):
             assert time.monotonic() - t0 < NOT_NOW_S, "Not now did not reach the console"
@@ -5421,12 +5428,12 @@ def test_works_offline_keeps_a_console_s_page_with_no_internet(board, tmp_path):
             text = page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
                                          "return !!(s && s.textContent == 'live'); })()",
                               "timeout": 120000},
-                             KIDS, {"waitFor": BOOTED, "timeout": 120000},
+                             {"waitFor": BOOTED, "timeout": 120000},
                              {"js": "'BOOT ' + JSON.stringify(window.moyBoot || null)"}],
                             query="?handheld=1&dev=1" + frag, boot_ms=180000, strict=True, quiet=True)
         finally:
             page.close()
-        _unpair(board, _tagged(text, "KIDS"))
+            _unpair(board)
         return _tagged(text, "BOOT")["from"]
 
     before = on("__import__('moy_code').stats()['area']")
@@ -5497,12 +5504,11 @@ def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
     _room_to_pair(board)
     on("g['_zaside']()")
     copy_asks = _copy_asks(board)
-    page, kids = None, ()
+    page = None
     try:
         crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
         page, load = _paired_page(board, paged, tmp_path)
         load()
-        kids = _tagged(page.run([KIDS], quiet=True), "KIDS")
         _in_files(page, kind, "Delete")
         page.run(FILES_SENT, quiet=True)
         assert where() == (None, crc), "deleted on the page"
@@ -5533,7 +5539,7 @@ def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
         if page is not None:
             page.close()
             _web_off(board)
-        _unpair(board, kids)
+        _unpair(board)
         if copy_asks and not _copy_asks(board):
             _ask_again(board)
         on("g['_zrm'](%s)" % here)

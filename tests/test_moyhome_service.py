@@ -407,7 +407,7 @@ def test_a_take_that_was_cut_off_is_begun_again():
         run.close()
 
 
-@pytest.mark.parametrize("tells", ["the service", "one lent to the window"])
+@pytest.mark.parametrize("tells", ["the service", "one the open window started"])
 def test_smoke_is_told_where_home_may_not_come_to_the_front(room, tells):
     """`front` switched off: the person is told of the smoke, by the console's own answer to
     moybyte.front(), and the asking to come neither covers it nor comes again."""

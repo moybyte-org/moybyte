@@ -66,7 +66,7 @@ Try: Change every 40 after vx to 80. A ghost in a hurry!
 ## Jump and fall
 <!-- id=jump card=do_jump example_cart=moybyte.moys_jump -->
 
-What goes up must come down. That's gravity, and it takes three lines.
+Let's make your hero jump, and fall back down.
 
 ### Speed that changes
 vy is how fast the hero is going up or down, in dots a second. Every frame, gravity adds a little to vy, and the console moves the hero by it. A jump just sets vy to go up fast. The bricks stop the fall.
@@ -135,10 +135,7 @@ def _draw():
     print('GOT IT!' if got else 'NOT YET', 8, 8, 10 if got else 7)
 ```
 
-<!-- moy=focus -->
-Moy: Four checks, and it never gets it wrong. Most games use this, or something very like it.
-
-Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and nobody says "that wasn't fair!"
+Try: Make the hero's box 6 by 6 instead of 8 by 8. Now a near miss really is a miss.
 
 ### In a real game
 *Brick Siege* checks a door like this, so a new tank never lands on another one.
@@ -146,7 +143,7 @@ Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and 
 ## Hearts and safe time
 <!-- id=damage card=do_damage example_cart=moybyte.harpoon_pop -->
 
-Three hearts. A ghost touches you... and all three vanish at once. Here's the fix.
+A ghost touches you, and all three hearts vanish at once. Here's the fix.
 
 ### A moment to get away
 The ghost touches you every frame it's near, 30 times a second. So a hit takes one heart and starts a countdown. Until it reaches 0, nothing can hurt you. The hero keeps both numbers itself, hero.hearts and hero.safe, because its kind says it has them.
@@ -187,8 +184,8 @@ The hero is drawn only on some frames, so it blinks. Everyone knows what blinkin
 
 Try: Change 45 to 90. Twice as long to run away.
 
-<!-- moy=tip -->
-Moy: Players read the blink without a word of explanation. That's why so many games use it.
+<!-- moy=focus -->
+Moy: Lots of games blink like this. Look for it next time you play.
 
 ### In a real game
 *Harpoon Pop* gives you a blink after every hit.
@@ -196,7 +193,7 @@ Moy: Players read the blink without a word of explanation. That's why so many ga
 ## Sparks
 <!-- id=particles card=do_particles example_cart=moybyte.star_catcher -->
 
-Grabbing a coin feels fine. Grabbing a coin that bursts into sparks feels great.
+Grab a coin and it bursts into sparks. Here's how.
 
 ### A burst of sparks
 A spark is an actor that lives for less than a second: life=0.8 in its kind takes it out by itself. Every one flies off its own way, with a vx and a vy picked at random.
@@ -262,7 +259,7 @@ def _draw():
 ```
 
 <!-- moy=surprised -->
-Moy: Set shake = 8 whenever something big happens. A little shake goes a long way.
+Moy: Set shake = 8 whenever something big happens.
 
 ### Glide into place
 Don't jump straight to where you're going. Move a fifth of the way there every frame. It starts fast and slows down as it arrives.
@@ -307,7 +304,7 @@ Try: Use all three in your first game: shake when the ghost catches you, squash 
 ## Music and sounds
 <!-- id=music card=do_music example_cart=moybyte.letter_blitz -->
 
-A game with no sound feels like a cartoon with the sound off. Let's fix that.
+Let's give your game a song and some sounds.
 
 ### A song and sound effects
 Make your tune in {tab:music} as a song, and your bloops and dings as sounds. music() starts a song and keeps it looping. sfx() plays one sound on top.
@@ -397,7 +394,7 @@ def _draw():
 ```
 
 <!-- moy=tip -->
-Moy: A title screen gives players a moment to get ready. GAME OVER tells them it's time to try again.
+Moy: A title screen gives players a moment to get ready.
 
 Try: Show the score on the GAME OVER screen too.
 
@@ -444,7 +441,7 @@ Try: Change vx=60 to vx=120. Then put a coin on every third brick instead of eve
 ## Remember the best score
 <!-- id=best card=do_best example_cart=moybyte.harpoon_pop -->
 
-Turn the console off and on, and your best score is gone. Unless you keep it.
+Turn the console off, and your best score is gone unless you keep it.
 
 ### pmem keeps numbers
 pmem(0) reads box 0 of your game's memory. pmem(0, score) puts a number in it, and it stays there, even after the console is switched off. You have lots of boxes: 0, 1, 2 and more. The best score belongs to the whole game, not to one actor, so it's a name at the top: global best lets game_over() change that name instead of making a new one of its own.

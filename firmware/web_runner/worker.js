@@ -2012,6 +2012,23 @@ async function sealed(method, path, body, bin) {
 function sealedJson(res) {
     try { return JSON.parse(res.text); } catch (e) { return null; }
 }
+// What the boot asks a board once, before the console exists (does it have
+// pins, an updater, a Wi-Fi to manage...): the answer {status, text}, or null.
+// A board that did not answer (a frame of its own held it past the request's
+// time, a link that broke off) is asked again, PROBE_TRIES times in all,
+// since what one lost answer leaves out is missing from the page until it is
+// loaded again. A board without the route says so with a 404, and a host
+// that is no board is asked once.
+const PROBE_TRIES = 4, PROBE_MS = 250;
+async function probe(method, path, body) {
+    for (let tries = 1; ; tries++) {
+        const r = await sealed(method, path, body).catch(() => null);
+        if (r && r.status > 0 && r.status < 500) return r;
+        if (!(signedIn || openBoard) || tries >= PROBE_TRIES) return r;
+        console.log("[moy] " + path + ": no answer (" + (r ? r.status : "lost") + "), asking again");
+        await new Promise((ok) => setTimeout(ok, PROBE_MS * tries));
+    }
+}
 
 // A fatal error as {t:"error"}. V8's e.stack leads with String(e), JSC's
 // (Safari's) and SpiderMonkey's hold the frames alone -- so on an iPhone the
@@ -2186,7 +2203,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     const updateDoc = await probeUpdate();
     const official = mode === "board" && await probeOfficial();
     const wifiDoc = mode === "board" ? await probeWifi() : null;
-    const backupDoc = mode === "board" ? await backupAsk() : null;
+    const backupDoc = mode === "board" ? await probeBackup() : null;
     mp.runPython("import web_boot\n"
         // BEFORE boot(): the mode is what decides whether the carts watcher
         // sweeps the journal, and boot() is where that watcher is built.
@@ -2395,7 +2412,12 @@ function shipFrame(s) {
 // carries none of them. A board without the socket 404s it.
 async function probeLive() {
     try {
-        const r = await fetch("live");
+        let r = null;
+        for (let tries = 1; !r; tries++) {      // a board that did not answer is asked again, as `probe` does
+            const got = await fetch("live").catch(() => null);
+            if (got && got.status < 500 || tries >= PROBE_TRIES) r = got || { status: 0 };
+            else await new Promise((ok) => setTimeout(ok, PROBE_MS * tries));
+        }
         const d = r.status === 200 ? await r.json() : null;
         if (!d || !d.live) return null;
         const mac = d.link && /^[0-9a-f]{12}$/.test(d.mac || "") ? d.mac : "";
@@ -2411,14 +2433,9 @@ async function probeLive() {
 // Does the serving board manage its Wi-Fi from here (its /wifi)? One
 // GET before the console exists, which then has that board's station or none.
 async function probeWifi() {
-    try {
-        const r = await sealed("GET", "/wifi");
-        if (r.status !== 200) return null;
-        const d = sealedJson(r);
-        return (d && "connected" in d) ? d : null;
-    } catch (e) {
-        return null;
-    }
+    const r = await probe("GET", "/wifi");
+    const d = r && r.status === 200 ? sealedJson(r) : null;
+    return (d && "connected" in d) ? d : null;
 }
 
 // THE HINTS (native/moy_net/moy_live.c): a board whose live socket says when
@@ -2640,9 +2657,15 @@ async function backupAsk(doc, path, bytes) {
             const d = r.clear ? null : sealedJson(r);
             return d && Object.assign(d, { st: r.status });
         }
-        if ((!doc && !path) || tries >= BACKUP_TRIES) return null;
+        if (tries >= BACKUP_TRIES) return null;
         await pause(250);
     }
+}
+
+// Does the console that served this page keep a backup here (it answers /backup)?
+async function probeBackup() {
+    const r = await probe("GET", "/backup");
+    return r && r.status === 200 ? sealedJson(r) : null;
 }
 
 function backupSay(ev) {
@@ -2774,15 +2797,11 @@ async function backupSend(file) {
 }
 
 async function probeGpio() {
-    try {
-        const r = await sealed("POST", "/gpio", JSON.stringify({ v: 1, ops: [] }));
-        if (r.wait >= 0) console.log("[moy] gpio: " + signInWaitSays(r.wait));
-        if (r.status !== 200) return null;
-        const d = sealedJson(r);
-        return (d && d.pins && d.pins.length) ? d.pins : null;
-    } catch (e) {
-        return null;                 // no such host, no such endpoint: fine
-    }
+    const r = await probe("POST", "/gpio", JSON.stringify({ v: 1, ops: [] }));
+    if (r && r.wait >= 0) console.log("[moy] gpio: " + signInWaitSays(r.wait));
+    if (!r || r.status !== 200) return null;    // no such host, no such endpoint: fine
+    const d = sealedJson(r);
+    return (d && d.pins && d.pins.length) ? d.pins : null;
 }
 
 // Does whoever served this page have an UPDATER? One GET, before the console
@@ -2791,15 +2810,11 @@ async function probeGpio() {
 // the reason a static host (moybyte.com, an export) shows nothing rather than a
 // row that fails when tapped.
 async function probeUpdate() {
-    try {
-        const r = await sealed("GET", "/update");
-        if (r.wait >= 0) console.log("[moy] update: " + signInWaitSays(r.wait));
-        if (r.status !== 200) return null;
-        const d = sealedJson(r);
-        return (d && d.running) ? d : null;
-    } catch (e) {
-        return null;                 // no such host, no such endpoint: fine
-    }
+    const r = await probe("GET", "/update");
+    if (r && r.wait >= 0) console.log("[moy] update: " + signInWaitSays(r.wait));
+    if (!r || r.status !== 200) return null;    // no such host, no such endpoint: fine
+    const d = sealedJson(r);
+    return (d && d.running) ? d : null;
 }
 
 // Does the console that served this page install carts when the page asks
@@ -2808,12 +2823,8 @@ async function probeUpdate() {
 // answer, or null; one naming "offline" offers the console's own copy
 // (Settings' Works offline, offline_link.py).
 async function probeOfficial() {
-    try {
-        const r = await sealed("GET", "/official");
-        return r.status === 200 ? sealedJson(r) : null;
-    } catch (e) {
-        return null;
-    }
+    const r = await probe("GET", "/official");
+    return r && r.status === 200 ? sealedJson(r) : null;
 }
 
 function updatePump() {

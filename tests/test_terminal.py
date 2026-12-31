@@ -59,10 +59,10 @@ def test_the_terminal_is_a_system_app_on_its_identity_cart(term):
 
 def test_a_line_is_echoed_and_run_in_the_session(term):
     _ws, app = term
-    run(app, "echo hello; mkdir /made; cd /made; pwd")
-    assert plain(app) == ["$ echo hello; mkdir /made; cd /made; pwd", "hello", "/made"]
-    assert app.face.lines()[0] == ("\x1b[2m$ \x1b[38;2;41;173;255m"
-                                   "echo hello; mkdir /made; cd /made; pwd\x1b[0m")
+    run(app, "echo hello; mkdir /m; cd /m; pwd")
+    assert plain(app) == ["files$ echo hello; mkdir /m; cd /m; pwd", "hello", "/m"]
+    assert app.face.lines()[0] == ("\x1b[2mfiles$ \x1b[38;2;41;173;255m"
+                                   "echo hello; mkdir /m; cd /m; pwd\x1b[0m")
 
 
 def test_output_without_a_final_newline_ends_with_the_mark(term):
@@ -72,7 +72,7 @@ def test_output_without_a_final_newline_ends_with_the_mark(term):
     _ws, app = term
     run(app, "printf no-newline")
     run(app, "echo next")
-    assert plain(app) == ["$ printf no-newline", "no-newline%", "$ echo next", "next"]
+    assert plain(app) == ["files$ printf no-newline", "no-newline%", "files$ echo next", "next"]
     assert "\x1b[7m%" in app.face.lines()[1]
     assert "%" not in "".join(plain(app)[2:])
 
@@ -124,7 +124,7 @@ def test_a_first_run_asks_at_the_prompt_and_the_next_line_answers(tmp_path):
         got = plain(app)
         assert got[-3:] == ["Open it? [y/N] y", "ran one", "after"], got
         assert got.count("before") == 1, "the re-run's output before its answer was shown"
-        assert app.face.prompt() == "$ "
+        assert app.face.prompt() == "files$ "
         assert ws.consent.get("local.greet") == {"perms": ["http"], "off": []}
         run(app, "greet two")
         assert plain(app)[-1] == "ran two"
@@ -132,10 +132,10 @@ def test_a_first_run_asks_at_the_prompt_and_the_next_line_answers(tmp_path):
         run(app, "")                    # Enter alone is a no
         got = plain(app)
         assert got[-1] == "other: needs your OK - open it to say yes", got
-        assert ws.consent.get("local.other") is None and app.face.prompt() == "$ "
+        assert ws.consent.get("local.other") is None and app.face.prompt() == "files$ "
         run(app, "other")
         app.face.key(3)                 # Ctrl-C drops the question
-        assert app.face.prompt() == "$ "
+        assert app.face.prompt() == "files$ "
         run(app, "echo fine")
         assert plain(app)[-1] == "fine"
     finally:
@@ -165,7 +165,7 @@ def test_two_questions_of_one_line_each_take_their_own_answer(tmp_path, line, sa
             run(app, said[1])
         else:
             said = ("n", "n")
-        assert app.face.prompt() == "$ "
+        assert app.face.prompt() == "files$ "
         assert (ws.consent.get("local.greet") is not None) == (said[0] == "y")
         assert (ws.consent.get("local.other") is not None) == (said[1] == "y")
         assert ("ran two" in plain(app)) == (said[1] == "y")
@@ -277,7 +277,7 @@ def test_pkg_asks_the_console_s_password_unseen_and_its_install_question_at_the_
         assert got.index("The console's password:") < got.index("Install? [y/N] y"), got
         assert os.path.exists(ws.carts_root + "/snake.moy/manifest.json")
         f.recall(-1)
-        assert f.line() == "y" and f.prompt() == "$ "
+        assert f.line() == "y" and f.prompt() == "files$ "
     finally:
         app.close_session()
 
@@ -305,10 +305,10 @@ def test_a_no_to_a_line_s_second_cart_installs_only_the_first(tmp_path, line):
         run(app, line)
         for _ in range(6):
             p = app.face.prompt()
-            if p == "$ ":
+            if p == "files$ ":
                 break
             run(app, "hunter22" if "password" in p else said.pop(0))
-        assert app.face.prompt() == "$ " and said == [], plain(app)
+        assert app.face.prompt() == "files$ " and said == [], plain(app)
         assert os.path.exists(ws.carts_root + "/snake.moy/manifest.json"), plain(app)
         assert not os.path.exists(ws.carts_root + "/tune.moy"), plain(app)
     finally:
@@ -353,7 +353,7 @@ def test_a_cart_changed_under_its_question_is_shown_and_asked_again(tmp_path, at
         assert done(pkg.Pkg(ShellInstall(ws), [].append, print).update()) == 0
         run(app, "hunter22" if at == "password" else "y")
         assert not os.path.exists(ws.carts_root + "/snake.moy"), plain(app)
-        assert "internet" in said() and app.face.prompt() != "$ ", plain(app)
+        assert "internet" in said() and app.face.prompt() != "files$ ", plain(app)
         if locked:
             run(app, "hunter22")
         assert app.face.prompt() == "Install? [y/N] " and said().count("internet") == 1
@@ -421,7 +421,7 @@ def test_ctrl_c_at_pkg_s_question_drops_the_build_it_kept(tmp_path):
         run(app, "pkg install snake")
         assert app.face.prompt() == "The console's password: " and len(pkg._KEPT) == 1
         app.face.key(3)
-        assert pkg._KEPT == {} and app.face.prompt() == "$ "
+        assert pkg._KEPT == {} and app.face.prompt() == "files$ "
         run(app, "pkg install snake")
         assert [u.endswith(".zip") for u in ws.cart_net.opened].count(True) == 2
         app.face.key(3)
@@ -484,7 +484,7 @@ def test_ctrl_c_stops_a_running_built_in(term):
     assert time.monotonic() - t0 < 2
     assert "not-after" not in plain(app) and app.face.status() == 130
     app.face.key(3)
-    assert plain(app)[-1] != "$ ^C"
+    assert plain(app)[-1] != "files$ ^C"
 
 
 def test_ctrl_c_ends_a_role_command_waiting_on_its_device(term, monkeypatch):
@@ -593,7 +593,7 @@ def test_a_waiting_role_command_parks_and_its_output_streams(term, monkeypatch):
     settle(app)
     assert not app.face.busy() and ended == [1] and app.face.status() == 0
     assert plain(app)[-4:] == ["step 0", "step 1", "step 2", "after"]
-    assert app.face.prompt() == "$ " and app.face.line() == "echo typed ahead"
+    assert app.face.prompt() == "files$ " and app.face.line() == "echo typed ahead"
 
 
 def test_ctrl_c_stops_a_parked_role_command(term, monkeypatch):
@@ -856,7 +856,7 @@ def test_top_shows_the_process_table_and_quits(term):
     _arrow(app, "down")
     assert plain(app)[3].startswith(" ") and plain(app)[4].startswith(">")
     _keys(app, b"q")
-    assert app.face.app() is None and plain(app)[-1] == "$ top"
+    assert app.face.app() is None and plain(app)[-1] == "files$ top"
 
 
 def test_edit_opens_full_screen_saves_and_gives_the_grid_back(term, tmp_path):
@@ -883,7 +883,7 @@ def test_edit_opens_full_screen_saves_and_gives_the_grid_back(term, tmp_path):
     assert app.face.app() is None
     assert path.read_text() == 'theme = "dusk"\nvolume = 3'
     assert plain(app)[:len(before)] == before
-    assert plain(app)[-1] == "$ edit /sd/moybyte/system/settings"
+    assert plain(app)[-1] == "files$ edit /sd/moybyte/system/settings"
 
 
 def test_vi_s_key_row_leaves_insert_saves_and_quits_on_the_tdeck(term, tmp_path):
@@ -1030,7 +1030,7 @@ def test_python_is_a_line_app_over_the_prompt(term):
     run(app, "print(f(1))")
     assert plain(app)[-1] == "2" and app.face.prompt() == ">>> "
     app.face.key(4)
-    assert app.face.app() is None and app.face.prompt() == "$ "
+    assert app.face.app() is None and app.face.prompt() == "files$ "
     run(app, "echo $?")
     assert plain(app)[-1] == "0"
 
@@ -1113,7 +1113,7 @@ def test_a_line_run_before_the_first_frame_waits_for_the_grid_it_sizes(tmp_path)
         settle(app)
         assert app.face.size() == (44, 13)
         shown = plain(app)
-        assert shown[0] == "$ neofetch", shown
+        assert shown[0] == "files$ neofetch", shown
         board = next(ln for ln in shown if "Board: " in ln)
         assert board.index("Board: ") == 18 and "\u2588" in board[:15], shown
     finally:
@@ -1220,7 +1220,7 @@ def test_a_paste_types_whole_into_the_prompt_and_into_vi(tmp_path):
         drv.paste("echo one\r\necho two\n")
         drv.frame(1 / 30)
         shown = [ln for ln in plain(app) if ln.strip()]
-        assert shown[-4:] == ["$ echo one", "one", "$ echo two", "two"]
+        assert shown[-4:] == ["files$ echo one", "one", "files$ echo two", "two"]
         assert ws.clipboard.text() == "echo one\r\necho two\n"
         path = _vi_open(ws, drv, app, tmp_path / "ws")
         drv.paste(" there\nsecond line")
@@ -1285,7 +1285,7 @@ def test_a_mouse_drag_selects_and_ctrl_c_copies_it(tmp_path):
         ws.pointer.hovers = True                       # a mouse
         cx, cy, _w, _h = ws.wm.windows["terminal"].content_rect()
         at = _cells(app, ui_draw)
-        x0, y0 = at[(r - 1, 2)]
+        x0, y0 = at[(r - 1, len("files$ "))]
         x1, y1 = at[(r, 3)]
         drv.touch(cx + x0, cy + y0)
         drv.frame(1 / 30)
@@ -1293,7 +1293,7 @@ def test_a_mouse_drag_selects_and_ctrl_c_copies_it(tmp_path):
         drv.frame(1 / 30)
         drv.touch_up()
         drv.frame(1 / 30)
-        assert app.face.selection() == (r - 1, 2, r, 3)
+        assert app.face.selection() == (r - 1, len("files$ "), r, 3)
         app.face.set_line("kept")
         drv.key_down(ord("c"), 1)
         drv.frame(1 / 30)
@@ -1307,7 +1307,7 @@ def test_a_mouse_drag_selects_and_ctrl_c_copies_it(tmp_path):
         drv.frame(1 / 30)
         drv.key_up(ord("C"), 0)
         drv.frame(1 / 30)
-        assert ws.clipboard.text() == "$ echo two\ntwo"
+        assert ws.clipboard.text() == "files$ echo two\ntwo"
         drv.key_down(ord("c"), 1)
         drv.frame(1 / 30)
         drv.key_up(ord("c"), 0)
@@ -1386,7 +1386,7 @@ def test_passwd_asks_the_password_twice_unseen_and_the_terminal_never_holds_it(t
     run(app, "moonbeam42")
     assert f.prompt() == "Again: ", plain(app)
     run(app, "moonbeam43")
-    assert f.prompt() == "$ " and not ssh_service.is_set(ws)
+    assert f.prompt() == "files$ " and not ssh_service.is_set(ws)
     assert any("the two differ" in ln for ln in plain(app)), plain(app)
     run(app, "passwd")
     run(app, "moonbeam42")
@@ -1417,6 +1417,6 @@ def test_ctrl_shift_v_pastes_the_consoles_clipboard_and_ctrl_v_is_the_shells(tmp
         drv.key_up(ord("v"), mi.CTRL | mi.SHIFT)
         drv.frame(1 / 30)
         drv.frame(1 / 30)
-        assert [ln for ln in plain(app) if ln.strip()][-2:] == ["$ echo pasted", "pasted"]
+        assert [ln for ln in plain(app) if ln.strip()][-2:] == ["files$ echo pasted", "pasted"]
     finally:
         app.close_session()

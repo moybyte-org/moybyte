@@ -111,6 +111,27 @@ def test_the_row_installs_shows_progress_and_removes(tmp_path, monkeypatch):
     assert (off.word(), off.why()) == ("Not installed", "No answer from the release")
 
 
+def test_the_page_s_question_waits_for_a_board_that_works_on_its_copy(tmp_path, monkeypatch):
+    """A board says "asks" to no page while its add-on step runs: the page
+    looks again until that is over, and then asks."""
+    import offline_link
+    from ws_helpers import build_desktop_ws
+    clock = [0]
+    monkeypatch.setattr(offline_link, "_ticks_ms", lambda: clock[0])
+    ws = build_desktop_ws(tmp_path)
+    board = Board(tmp_path)
+    board.offline = dict(board.offline, busy=True, asks=False)
+    off = ws.console_offline = offline_link.ConsoleOffline(board, ws)
+    for _ in range(4):
+        off.ask()
+    assert not ws.confirm.open
+    board.offline = dict(board.offline, busy=False, asks=True)
+    clock[0] += offline_link.POLL_MS
+    for _ in range(4):
+        off.ask()
+    assert ws.confirm.open and ws.confirm.verb == "remove"
+
+
 @pytest.mark.parametrize("home", ["launcher", "desk"])
 def test_the_page_asks_before_a_console_s_copy_goes(tmp_path, home):
     """A console holding a copy nobody chose says "asks": the page asks once,

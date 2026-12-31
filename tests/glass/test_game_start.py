@@ -351,7 +351,8 @@ def test_what_a_game_kept_is_at_the_console(board, saver, how):
     was = _kept(board)
     got, said = started(board, how, window=how == "fault", title=SAVER_TITLE)
     assert got[0] == (3 if how == "leave" else 2), said
-    now = _whole(board, was, said, how)
+    # a crash comes in the middle of a write where the card is slow
+    now = _whole(board, was, said, how, wrote=how == "leave")
     if how == "leave":
         assert now["cells"][0] == now["big"][0], "a game that ends has its last cells kept"
     _put_away(board)

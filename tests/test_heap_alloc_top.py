@@ -215,7 +215,7 @@ def heap(tmp_path_factory):
             subprocess.run(["patch", "-s", "-p1", "-d", str(tmp)], stdin=f, check=True)
     d = tmp / "components" / "heap"
     (d / "host.c").write_text(HARNESS)
-    cc = ["gcc", "-m32", "-g", "-Wall", "-Iinclude", "-I.", "-Itlsf", "-Itlsf/include",
+    cc = ["gcc", "-m32", "-O2", "-g", "-Wall", "-Iinclude", "-I.", "-Itlsf", "-Itlsf/include",
           "host.c", "multi_heap.c", "tlsf/tlsf.c", "-o", "host"]
     got = subprocess.run(cc, cwd=str(d), capture_output=True, text=True)
     if got.returncode != 0 and "bits/" in got.stderr:

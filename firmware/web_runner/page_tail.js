@@ -134,9 +134,11 @@ function keySave(id,kid,key){var k=keysStored();k[id]={kid:kid,key:key};
 try{localStorage.setItem(KEYS,JSON.stringify(k));}catch(e){/* private window: this visit only */}}
 function keyDrop(id){var k=keysStored();if(!k[id])return;delete k[id];
 try{localStorage.setItem(KEYS,JSON.stringify(k));}catch(e){}}
-// What a browser calls itself in the console's list of paired browsers.
+// What a browser calls itself in the console's list of paired browsers. A
+// headless one says so: no person looks at its page, and the board checks take
+// off the browsers of that name (tools/board_pass.py, BROWSERS_OFF).
 function browserName(){var u=navigator.userAgent||"";
-var b=/Edg\//.test(u)?"Edge":/Firefox\//.test(u)?"Firefox":/Chrome\//.test(u)?"Chrome"
+var b=/HeadlessChrome\//.test(u)?"Headless Chrome":/Edg\//.test(u)?"Edge":/Firefox\//.test(u)?"Firefox":/Chrome\//.test(u)?"Chrome"
 :/Safari\//.test(u)?"Safari":"A browser";
 var o=/iPhone|iPad/.test(u)?"iOS":/Android/.test(u)?"Android":/Mac OS/.test(u)?"macOS"
 :/Windows/.test(u)?"Windows":/Linux|CrOS/.test(u)?"Linux":"";

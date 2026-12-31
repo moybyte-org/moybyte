@@ -11,6 +11,32 @@ static bool s_wd_armed;
 static bool s_wd_start;             // the start's watch: START_S, no frame yet
 static uint32_t s_wd_last_us, s_wd_max_gap_ms, s_wd_frames;
 
+// ESP-IDF makes the watched task's entry on its heap at each subscription, for
+// as long as the VM runs: made where it falls, beside a stream that plays, its
+// 16 bytes halve the largest free block once the stream is gone. Where the boot
+// makes the first (moy_kernel_watch_start), among the blocks that last, its
+// place is held whenever nobody is watched, for the next. A Zero's first is
+// its serving loop's, made late: its place is no better than another.
+#define ENTRY 16u                   // twdt_entry_t (ESP-IDF's task_wdt.c)
+static void *s_wd_place;
+static bool s_wd_from_boot;
+
+static bool watch(void) {
+    moy_kfree(s_wd_place);
+    s_wd_place = NULL;
+    return esp_task_wdt_add(NULL) == ESP_OK;
+}
+
+static bool unwatch(void) {
+    if (esp_task_wdt_delete(NULL) != ESP_OK) {
+        return false;
+    }
+    if (s_wd_from_boot && s_wd_place == NULL) {
+        s_wd_place = moy_kalloc(ENTRY, MOY_LIFE_BOARD, MOY_KMEM_LIBC);
+    }
+    return true;
+}
+
 // The timeout of whoever is watched: the frame's by the board's sdkconfig, the
 // start's wider, since its store work has nothing but the store's own ticks
 // (moy_store_tick) to say it goes on.
@@ -25,11 +51,11 @@ static void timeout_s(uint32_t s) {
 // The VM task watched from before first light until the start proves itself
 // (moy_kernel_boot_ok) or ends (moy_kernel_rest).
 void moy_kernel_watch_start(void) {
-    if (s_wd_armed || esp_task_wdt_add(NULL) != ESP_OK) {
+    if (s_wd_armed || !watch()) {
         return;
     }
     timeout_s(START_S);
-    s_wd_armed = s_wd_start = true;
+    s_wd_armed = s_wd_start = s_wd_from_boot = true;
     s_wd_last_us = (uint32_t)moy_now_us();
 }
 
@@ -46,7 +72,7 @@ void moy_kernel_feed(void) {
         return;
     }
     if (!s_wd_armed) {
-        if (esp_task_wdt_add(NULL) != ESP_OK) {
+        if (!watch()) {
             return;
         }
         moy_str_fmt(moy_k_twdt_what, sizeof(moy_k_twdt_what), MOY_S_RECOVERY_HUNG,
@@ -65,7 +91,7 @@ void moy_kernel_feed(void) {
 // The console's loop ended (a quit, a Ctrl-C): nothing feeds the watchdog now.
 void moy_kernel_rest(void) {
     if (s_wd_armed) {
-        esp_task_wdt_delete(NULL);
+        unwatch();
         s_wd_armed = false;
     }
     if (s_wd_start) {
@@ -81,11 +107,11 @@ void moy_kernel_watch_started(void) {
 }
 
 bool moy_kernel_watch_off(void) {
-    return s_wd_armed && esp_task_wdt_status(NULL) == ESP_OK && esp_task_wdt_delete(NULL) == ESP_OK;
+    return s_wd_armed && esp_task_wdt_status(NULL) == ESP_OK && unwatch();
 }
 
 void moy_kernel_watch_on(void) {
-    esp_task_wdt_add(NULL);
+    watch();
     moy_kernel_feed();
 }
 

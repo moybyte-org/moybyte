@@ -122,8 +122,8 @@ ALLOWANCE = {
                    "heap sram free": -51.05, "heap sram largest": -100.0,
                    PSRAM: -320.09, "heap gc held": 0.0,
                    "sram radio": 6.67, "sram usb": 0.0, "sram audio": 6.21,
-                   "sram vm": -0.13, "sram kernel": 1.02, "sram system": 0.0,
-                   "sram unnamed": 37.16},
+                   "sram display": 0.0, "sram vm": -0.13, "sram kernel": 1.02,
+                   "sram system": 0.0, "sram unnamed": 37.16},
 }
 
 

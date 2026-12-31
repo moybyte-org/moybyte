@@ -999,3 +999,20 @@ def test_a_metric_the_suite_failed_and_one_lost_are_named_on_the_row(bench, caps
     assert row.endswith("perf WORSE: window drag fps, Brick Siege frame"), row
     lost = next(ln for ln in out if ln.lstrip().startswith("Brick Siege frame"))
     assert lost.endswith("<<< LOST: measured nothing")
+
+
+def test_the_browsers_a_check_paired_go_and_a_person_s_stay():
+    """BROWSERS_OFF takes what a headless Chrome (by the name page_tail.js
+    gives it) and the bench client paired, whatever ended the check."""
+    import types
+    kept = [("a1", 1, 1, "Chrome on Linux"), ("b2", 2, 2, "Headless Chrome on Linux"),
+            ("c3", 3, 3, "zbench"), ("d4", 4, 4, "Safari on iOS"), ("e5", 5, 5, "A browser"),
+            ("f6", 6, 6, "Headless Chromecast"), ("a7", 7, 7, "My zbench")]
+    web = types.SimpleNamespace(
+        browsers=lambda: list(kept),
+        forget=lambda kid: [kept.remove(k) for k in list(kept) if k[0] == kid] and 1 or 0)
+    ws = types.SimpleNamespace(webhost=web)
+    assert eval(board_pass.BROWSERS_OFF, {"ws": ws}) == 2
+    assert [k[0] for k in kept] == ["a1", "d4", "e5", "f6", "a7"]
+    with open(os.path.join(ROOT, "firmware/web_runner/page_tail.js"), encoding="utf-8") as f:
+        assert '"Headless Chrome"' in f.read()

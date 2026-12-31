@@ -276,7 +276,7 @@ def play(tmp_path, monkeypatch):
     from runtime import host_app, host_canvas
     made = []
 
-    def start(lang, src, board, pointer=False, front=None, foot=False):
+    def start(lang, src, board, pointer=False, front=None, foot=False, second=None):
         d = tmp_path / str(len(made))
         carts = str(d / "carts")
         host_app.moy_carts.ensure_dirs(carts)
@@ -292,6 +292,8 @@ def play(tmp_path, monkeypatch):
         else:
             kw = {"runtime": "lua", "main": "main.lua"} if lang == "lua" else {}
             host_app.moy_carts.create("Trail", carts, src=src, type="game", **kw)
+        if second is not None:
+            host_app.moy_carts.create("Second", carts, src=second, type="game")
         size = (480, 320) if board == "own" else None
         with monkeypatch.context() as m:
             if board == "two":
@@ -414,6 +416,188 @@ def test_a_game_put_aside_comes_back_to_its_own_picture(play, paused):
         ws.pause.show()
         frames(3)
         ws.sys_canvas.sync_back()
+    assert ws.procs.minimise()
+    for _ in range(4):
+        ws.sys_canvas.sync_back()
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    ws.sys_canvas.sync_back()
+    ws.procs.switch(ws.procs.list[0])
+    _same(frames(5), want[5:])
+    assert ws.run.picture is None
+
+
+def _page(ws, n=4):
+    """`n` frames of the console with no game's picture read of them."""
+    ws.sys_canvas.sync_back()
+    for _ in range(n):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+        ws.sys_canvas.sync_back()
+
+
+@pytest.mark.parametrize("way", ("back", "home", "twice", "other", "asleep"))
+def test_a_game_under_the_task_manager_comes_back_to_its_own_picture(play, way):
+    """The page is painted over the buffers the game draws in, before the
+    game goes on (the page's Back) or is set aside (its Home): its picture is
+    kept as the page opens."""
+    src = _source("py", "once")
+    want = play("py", src, "own")[2](15)
+    ws, comp, frames = play("py", src, "two")
+    _same(frames(5), want)
+    for turn in (1, 2):
+        ws.sys_canvas.sync_back()
+        ws.open_tasks()
+        _page(ws)
+        if way == "twice":
+            ws.open_tasks()             # its key again, over itself
+            _page(ws)
+        if way == "asleep":
+            ws.saver_state(True)        # what a dark screen shows first
+            _page(ws)
+            ws.saver_state(False)
+            _page(ws)
+        assert ws.run.picture
+        if way in ("home", "other"):
+            ws.close_tasks(home=True)
+            _page(ws)
+            first = ws.procs.list[0]
+            if way == "other":
+                assert select_on_home(ws, "Trail") is not None
+                _page(ws)
+                ws.open_tasks()
+                _page(ws)
+                ws.close_tasks(home=True)
+                _page(ws)
+            ws.procs.switch(first)
+        else:
+            ws.close_tasks()
+        _same(frames(5), want[5 * turn:])
+        assert ws.run.picture is None
+
+
+@pytest.mark.parametrize("room", (True, False))
+@pytest.mark.parametrize("board", BOARDS)
+def test_a_game_comes_back_to_its_own_picture_from_behind_another(play, monkeypatch, board, room):
+    """A handheld's games draw on one canvas, the glass's own or one beside
+    it (guition_s3): the next game's pictures are over a game put aside."""
+    src, other = _source("py", "once"), _source("py", "never")
+    want, theirs = (play("py", s, "own")[2](15) for s in (src, other))
+    ws, comp, frames = play("py", src, board, second=other)
+    if not room:
+        monkeypatch.setattr(type(ws.run.canvas), "run_keep", lambda _cv: False)
+    _same(frames(5), want)
+    ws.sys_canvas.sync_back()
+    assert ws.procs.minimise()
+    _page(ws)
+    assert select_on_home(ws, "Second") is not None
+    ws.open()
+    _same(frames(5), theirs)
+    first, second = ws.procs.list[0].run, ws.run
+    assert first is not second and first.canvas is second.canvas
+    for turn, (run, pictures) in enumerate(((first, want), (second, theirs)) * 2):
+        ws.sys_canvas.sync_back()
+        assert ws.procs.screen_go(run) and ws.run is run and run.picture is None
+        if room:
+            _same(frames(3), pictures[5 + 3 * (turn // 2):])
+        else:
+            assert not any(bytes(run.canvas._buf))
+            frames(3)
+
+
+def test_a_clear_begun_for_one_game_is_not_under_the_next(play):
+    """The fold reads a game's canvas where it lies and lends it a scratch
+    with its next frame's background: a game that comes back there would go on
+    in that one (`DeviceCanvas._lend`, `turn`)."""
+    want = play("py", _source("py", "once"), "own")[2](15)
+    ws, comp, frames = play("py", _source("py", "once"), "own", second=_source("py", "ground"))
+    comp.fold_fence = lambda: None
+    _same(frames(5), want)
+    ws.sys_canvas.sync_back()
+    assert ws.procs.minimise()
+    _page(ws)
+    assert select_on_home(ws, "Second") is not None
+    ws.open()
+    frames(5)
+    cv = ws.run.canvas
+    assert cv.ahead >= 0
+    ws.sys_canvas._lend(cv, type(cv._comp)(W, H))
+    assert ws.procs.screen_go(ws.procs.list[0].run)
+    assert cv.lent is None and cv.ahead == cv.laid == -1
+    _same(frames(5), want[5:])
+
+
+def test_the_kept_pictures_go_first_where_a_launch_finds_no_room(play):
+    import moy_mem
+    ws, comp, frames = play("py", _source("py", "once"), "own")
+    frames(5)
+    ws.sys_canvas.sync_back()
+    was = moy_mem.held(moy_mem.GLASS)
+    assert ws.procs.minimise() and ws.procs.list[0].run.picture
+    assert ws.procs.make_room({"title": "Big"})
+    assert moy_mem.held(moy_mem.GLASS) <= was
+    ws.procs.switch(ws.procs.list[0])
+    assert not any(bytes(ws.run.canvas._buf)) and frames(3)
+
+
+def test_a_game_put_aside_and_closed_gives_its_picture_back(play):
+    import moy_mem
+    ws, comp, frames = play("py", _source("py", "once"), "own")
+    frames(5)
+    ws.sys_canvas.sync_back()
+    was = moy_mem.held(moy_mem.GLASS)
+    assert ws.procs.minimise() and moy_mem.held(moy_mem.GLASS) >= was + 2 * W * H
+    ws.procs.close(ws.procs.list[0])
+    assert moy_mem.held(moy_mem.GLASS) <= was
+
+
+@pytest.mark.parametrize("name", ("ground", "cls"))
+def test_a_game_that_paints_it_all_keeps_no_picture_behind_another(play, monkeypatch, name):
+    ws, comp, frames = play("py", _source("py", name), "own")
+    frames(12)
+    ws.pause.show()
+    frames(3)
+    monkeypatch.setattr(type(ws.run.canvas), "run_keep", lambda _cv: pytest.fail("a picture was kept"))
+    assert ws.procs.minimise()
+
+
+def test_a_game_closed_from_the_task_manager_leaves_no_picture(play):
+    import moy_mem
+    ws, comp, frames = play("py", _source("py", "once"), "two")
+    frames(5)
+    ws.sys_canvas.sync_back()
+    layers = moy_mem.held(moy_mem.GLASS)
+    ws.open_tasks()
+    assert ws.run.picture and moy_mem.held(moy_mem.GLASS) >= layers + 2 * W * H
+    _page(ws)
+    ws.tasks_close("desktop")
+    _page(ws)
+    assert not ws.run.picture and not ws.procs.list
+
+
+def test_a_game_that_paints_it_all_keeps_no_picture_under_the_task_manager(play, monkeypatch):
+    """It pays neither the bytes nor the copy."""
+    ws, comp, frames = play("py", _source("py", "cls"), "two")
+    frames(24)
+    ws.sys_canvas.sync_back()
+    monkeypatch.setattr(type(ws.sys_canvas), "run_keep", lambda _cv: pytest.fail("a picture was kept"))
+    ws.open_tasks()
+    _page(ws)
+    ws.close_tasks()
+    frames(3)
+
+
+def test_a_game_put_aside_keeps_its_picture_where_the_ledger_refuses_every_cache(play):
+    """Nothing draws it again, so it is asked for as a layer, which the
+    caches give way for: with music, Moy Mesh and a game open a T-Deck's
+    PSRAM has room for it and none to spare for a cache."""
+    import moy_mem
+    src = _source("py", "once")
+    want = play("py", src, "own")[2](10)
+    ws, comp, frames = play("py", src, "two")
+    _same(frames(5), want)
+    ws.sys_canvas.sync_back()
+    moy_mem.chaos(moy_mem.CHAOS_REFUSE)
     assert ws.procs.minimise()
     for _ in range(4):
         ws.sys_canvas.sync_back()

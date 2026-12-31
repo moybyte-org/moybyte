@@ -54,13 +54,17 @@ def test_a_front_page_has_the_glass_and_the_bar_comes_and_goes(board):
         was = top()
         board.pyexec("ws.wm.glass_void(); ws.run.player.face.owe(); ws.mark_dirty()", strict=True)
         board.drain(1.0)
-        assert was == top(), "the glass's upper rows are another frame's"
+        now = top()
+        apart = [(i % w, i // w) for i in range(len(was)) if was[i] != now[i]]
+        assert not apart, "the glass's upper rows are another frame's: %d pixels, %r" % (len(apart), apart[:12])
 
     def swipe():
         board.swipe(x, 1, x, h // 5, frames=10)
         assert seen() == (False, True, "Wall", None)
 
     try:
+        # the bar's clock holds its minute: one that turned is another picture
+        board.pyexec("ws.bar_layer.clock_text(); ws.bar_layer._clock_hold = 600000", strict=True)
         board.pyexec(PUT, strict=True)
         board.pyval(RESCAN, timeout=60)
         board.pyexec("ws.toggles.set_front_bar(True); ws.system.set('front_bar_told', True)", strict=True)
@@ -97,6 +101,7 @@ def test_a_front_page_has_the_glass_and_the_bar_comes_and_goes(board):
             board.drain(1.0)
             assert board.pyval("(ws.hidden_bar.covers(), ws.hidden_bar.up)", strict=True) == (False, False)
     finally:
+        board.pyexec("ws.bar_layer._clock_hold = 0", strict=True)
         board.leave_cart()
         board.pyexec(TAKE, strict=True)
         board.pyval(RESCAN, timeout=60)

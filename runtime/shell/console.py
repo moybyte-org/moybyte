@@ -3697,18 +3697,24 @@ class Workstation:
         below.keep(sc, b[0], b[1], b[2], b[3])
         self._chip_in = sc._buf
 
-    def keep_picture(self):
+    def keep_picture(self, to=None):
         """The front game leaves the glass it draws on for another screen:
-        its last picture, where its next frame adds to it."""
+        its last picture, where its next frame adds to it. One kept already
+        stays: the page of another screen is on the glass by then. `to`: the
+        canvas the next run draws on, which may be this one's, off the glass."""
         sc = self.sys_canvas
         run = self.run
-        if (run.canvas is sc and getattr(sc, "keeps_ground", False)
-                and run.player.on_ground() and sc.run_adds()):
-            self._run_ground(sc)
-            self._chip_off(sc)
-            if self._keys_in:
-                sc.run_unkey(self.osk.highest)
-            run.picture = sc.run_keep()
+        cv = run.canvas
+        lost = getattr(sc, "keeps_ground", False) if cv is sc else to is cv
+        if lost and run.picture is None and run.player.on_ground() and cv.run_adds():
+            if cv is sc:
+                self._run_ground(sc)
+                self._chip_off(sc)
+                if self._keys_in:
+                    sc.run_unkey(self.osk.highest)
+            run.picture = cv.run_keep()
+        if to is cv and cv is not sc:
+            sc.unlend(cv)
 
     def _over_run(self, player, at, keys=False):
         """The console is about to draw over the front game's own frame: from
@@ -4305,8 +4311,7 @@ class Workstation:
         # frame. The router is called DIRECTLY here (#209 landing E, doc 3b: the
         # frame loop never goes through a forward), once an Editor has built it.
         router = self._history
-        if router is not None:
-            router.idle_tick()
+        spent = router is not None and router.idle_tick()
         # The look's change, applied once a frame, and `custom`'s autosave
         # debounce (theming phase 6 step 5): one attribute read when idle.
         self.look.tick(dt)
@@ -4391,7 +4396,7 @@ class Workstation:
         # paints them.
         try:
             jr = self._junior_layer
-            if jr is not None and not self.deferred and jr.ahead():
+            if spent or jr is not None and not self.deferred and jr.ahead():
                 return
             for app in self.app_layers:
                 if getattr(app, "view_owed", False):
@@ -4452,6 +4457,13 @@ class Workstation:
                         return                  # the store is the saver's
                     if run.project.code_owed():
                         return                  # these frames are main.py's (`idle_tick`)
+                    if router is not None and router.made:
+                        # What the making left is collected before the next
+                        # edit can meet it.
+                        router.made = False
+                        if self._heap_idle():
+                            self.heap_tidy()
+                            return
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and
@@ -4645,6 +4657,9 @@ class Workstation:
                     and not self.play_sheet.open and not procs.front_minimised()
                     and (not self.pause.open or self.pause.opens()))
             if _own:
+                if run.picture is not None:     # back from the screen that was over it
+                    _pic, run.picture = run.picture, None
+                    _sc.run_put(_pic)
                 self._run_ground(_sc)
                 _at = _sc._buf
             else:

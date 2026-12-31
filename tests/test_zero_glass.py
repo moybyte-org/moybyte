@@ -4,6 +4,7 @@ the raw REPL over a fake port, and the numbers' record."""
 
 import os
 import sys
+import time
 
 import pytest
 
@@ -264,3 +265,32 @@ def test_a_board_with_no_code_area_owes_no_figure_of_one():
     Z.take_owned(zero, {"code": None, "lua": 1024}, "idle")
     rec = Z.zero_record("xiao_zero", {}, zero.errors, {}, not_owed=lacks)
     assert not [n for n in (*rec["metrics"], *rec["errors"]) if n.startswith("zero code")]
+
+
+def test_the_idle_lua_heap_is_read_once_no_service_runs(monkeypatch):
+    """A cart that starts with the board (Moy Mesh) held 137 KiB in a figure
+    that says no service runs."""
+    class Services:
+        def __init__(self):
+            self.running, self.pending, self.asked = {"mesh": 1}, {"later": 2}, []
+
+        def stop(self, app_id):
+            self.pending.pop(app_id, None)
+            self.asked.append(app_id)
+
+        def turn(self):
+            assert not self.pending         # a turn starts what is due
+            if len(self.asked) < 4:
+                self.asked.append("a turn")
+            else:
+                self.running.clear()
+
+    got = Services()
+    monkeypatch.setattr(time, "sleep_ms", lambda ms: None, raising=False)
+    for services in (got, None):
+        monkeypatch.setitem(sys.modules, "zero_host",
+                            type("Host", (), {"SERVICES": [services, None]}))
+        exec(Z.END_SERVICES, {})
+    assert got.running == {} and got.asked[:2] == ["mesh", "later"]
+    monkeypatch.setitem(sys.modules, "zero_host", type("Host", (), {}))    # an image without
+    exec(Z.END_SERVICES, {})
