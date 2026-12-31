@@ -2,8 +2,8 @@
 -- reads as nil, an object as a table of its keys, a list as a sequence.
 -- JSON.each(keep) -> feed(piece): a list of objects read as it comes, however
 -- long: `keep` is called with each object, whole, and only one is held.
--- JSON.slowly(text) -> step: the same reading in short calls, a service's: step() answers false until
--- it is through, then true and what JSON.read does.
+-- JSON.slowly(fn, ...) -> step: fn(...), whose reading is cut into short calls, a service's: step()
+-- answers false until it is through, then true and what fn does.
 
 JSON = {}
 
@@ -46,7 +46,7 @@ local function str(s, i)            -- `i` past the opening quote
 end
 
 local value
-local PART = 2048                   -- characters a step of JSON.slowly reads
+local PART = 256                    -- characters a step of JSON.slowly reads
 local mark = math.huge              -- where the next step begins
 
 local function skip(s, i) return s:find("[^ \t\r\n]", i) or #s + 1 end
@@ -105,18 +105,20 @@ function value(s, i, depth)
 end
 
 function JSON.read(s)
+    if mark < math.huge then mark = PART end
     local ok, got, i = pcall(value, s, 1, 0)
     if not ok then return nil, got end
     if skip(s, i) <= #s then return nil, "more after the end" end
     return got
 end
 
-function JSON.slowly(s)
-    local co, at = coroutine.create(JSON.read), PART
+function JSON.slowly(fn, ...)
+    local co, at, args = coroutine.create(fn), PART, table.pack(...)
     return function()
         mark = at
-        local _, got, why = coroutine.resume(co, s)
+        local ok, got, why = coroutine.resume(co, table.unpack(args, 1, args.n))
         at, mark = mark, math.huge
+        if not ok then error(got, 0) end
         if coroutine.status(co) == "dead" then return true, got, why end
         return false
     end

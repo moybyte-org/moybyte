@@ -19,8 +19,8 @@
 --                          home counts wrong ones and shuts the address out)
 --   o.news()               something came to it: time for the next call
 --
--- With o.step a call asks for one thing or reads one message, a thing's own, and o.step() asks for
--- the next call: a service's has to be short. Without it a call does all there is.
+-- With o.step a call asks for one thing or reads one message, a long one in parts, and o.step() asks
+-- for the next call: a service's has to be short. Without it a call does all there is.
 --
 -- `subscribe_entities` and `render_template` are the ones Home Assistant's own
 -- page lives by, and stand in no manual: a home that has them no longer is a
@@ -43,7 +43,7 @@ function Line:open(ids)
     self.over = false
     local url = self.address:gsub("^http", "ws") .. "/api/websocket"
     self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret, "home-assistant")      -- the console signs in
-    self.inside, self.next_id, self.amid = false, nil, false
+    self.inside, self.next_id, self.amid, self.reads = false, nil, false, nil
     self.till, self.n, self.waits, self.raw, self.hears = self.now + WAIT, 0, {}, {}, {}
     if not self.s then return self:down() end
     if self.news then self.s:on(self.news) end
@@ -131,8 +131,7 @@ function Line:signed_in()
     self.step()
 end
 
-function Line:take(text)
-    local got = JSON.read(text)
+function Line:take(got)
     if type(got) ~= "table" then return end
     local w = self.waits[got.id or 0]
     if not w then return end
@@ -155,6 +154,14 @@ function Line:talk()
 end
 
 function Line:read_on()
+    if self.reads then
+        local through, got = self.reads()
+        if through then
+            self.reads = nil
+            self:take(got)
+        end
+        return self.step()
+    end
     local is, why = self.s:state()
     if is == "open" and not self.inside then
         self.inside = true
@@ -169,9 +176,11 @@ function Line:read_on()
     end
     while self.s do
         local text, how = self.s:read()
-        if text then
-            self:take(text)
-            if self.step then return self.step() end
+        if text and self.step then
+            self.reads = JSON.slowly(JSON.read, text)
+            return self:read_on()
+        elseif text then
+            self:take(JSON.read(text))
         elseif how ~= "long" then
             break
         end
@@ -440,6 +449,7 @@ end
 -- The next short call of one with o.step, and whether a request's answer is worth a look before the beat.
 function Src:go_on()
     if self.reads or self.bit then return self:answer() end
+    if self.asks_rooms and self.line and self.line.up then return self:ask_rooms() end
     if self.line then self.line:talk() end
 end
 function Src:busy() return self.r ~= nil or #self.jobs > 0 or self.asks_rooms ~= nil or self.asks_who ~= nil end
@@ -560,7 +570,8 @@ function Src:look(done)
     end })
 end
 
--- What was found, once the line has said which rooms it is in, or can't.
+-- What was found, once the line has said which rooms it is in, some at a time, or can't.
+local SOME = 12
 function Src:ask_rooms()
     local a = self.asks_rooms
     if not (self.line and self.line.up) then
@@ -569,11 +580,14 @@ function Src:ask_rooms()
         return a.done(a.items)
     end
     self.asks_rooms = nil
-    local ids = {}
-    for i, it in ipairs(a.items) do ids[i] = it.id end
+    local from, ids = a.from or 1, {}
+    for i = from, math.min(from + SOME - 1, #a.items) do ids[#ids + 1] = a.items[i].id end
     self.line:rooms(ids, function(rooms)
-        for _, it in ipairs(a.items) do it.room = rooms and rooms[it.id] end
-        a.done(a.items)
+        for i = from, from + #ids - 1 do a.items[i].room = rooms and rooms[a.items[i].id] end
+        a.from = from + SOME
+        if not rooms or a.from > #a.items then return a.done(a.items) end
+        self.asks_rooms = a
+        if self.step then self.step() end
     end)
 end
 
@@ -666,18 +680,19 @@ function Src:tick(ms)
 end
 
 -- A look at the request that runs; one a call where a call has to be short.
-local BITE = 2048
+local BITE = 512
 function Src:answer()
     local j, r = self.job_now, self.r
+    if self.bit and not self.reads then
+        local bit, at = self.bit, self.bit_at
+        self.reads = JSON.slowly(j.list, bit:sub(at, at + BITE - 1))
+        self.bit_at = at + BITE
+        if self.bit_at > #bit then self.bit = nil end
+    end
     if self.reads then
         local through, got, why = self.reads()
-        if through then return self:over(j, got, why) end
-        return self.step()
-    end
-    if self.bit then
-        local bit = self.bit
-        self.bit = #bit > BITE and bit:sub(BITE + 1) or nil
-        j.list(bit:sub(1, BITE))
+        if through then self.reads = nil end
+        if through and not j.list then return self:over(j, got, why) end
         return self.step()
     end
     local status, bad = r:state()          -- nil and an error's name, or nil while it runs
@@ -700,7 +715,7 @@ function Src:answer()
             if not piece and cut then return self:over(j, nil, cut, true) end
             if piece and #piece > 0 then
                 if self.step then
-                    self.bit = piece
+                    self.bit, self.bit_at = piece, 1
                     return self.step()
                 end
                 j.list(piece)
@@ -728,7 +743,7 @@ function Src:answer()
     end
     local body = r:body()
     if self.step then
-        self.reads = JSON.slowly(body)
+        self.reads = JSON.slowly(JSON.read, body)
         return self.step()
     end
     local got, why = JSON.read(body)
@@ -931,14 +946,21 @@ function ask(n, verb, ...)
     soon()
 end
 
--- The next look at what came, one thing a look.
-local looks = false
+-- The next look at what came: one small thing after another, for BRIEF at most and the last one's end. A
+-- call is timed by the clock, and on some consoles the radio's work comes in between.
+local BRIEF = 0.005                     -- seconds
+local looks, asked_on = false, false
 function more()
+    asked_on = true
     if looks then return end
     moybyte.after(1, function()
         looks = false
-        if not src then return end
-        src:go_on()
+        local from = os.clock()
+        repeat
+            if not src then return end
+            asked_on = false
+            src:go_on()
+        until not asked_on or os.clock() - from > BRIEF
         link()
     end)
     looks = true

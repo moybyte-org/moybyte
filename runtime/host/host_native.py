@@ -55,8 +55,8 @@ CFLAGS = native_build.BASE_CFLAGS + [
     # The web host's folders are a developer machine's: a tmp_path under a
     # long TMPDIR runs past a board's 96 bytes.
     "-DMOY_WEB_PATH_MAX=4096",
-    # A service's collector paces as on a board with PSRAM (moycore_svc.h, THE PACE).
-    "-DMOYCORE_SVC_GC_PAUSE=200",
+    # A service's collector steps as on a board with PSRAM (moycore_svc.h, THE PACE).
+    "-DMOYCORE_SVC_GC_MUL=1", "-DMOYCORE_SVC_GC_STEP=10",
     "-Wno-double-promotion", "-Wno-float-conversion",
     # Newer compilers (GCC 14, CI's) refuse an implicit declaration; older
     # ones only warn, so a missing feature macro passed here and failed there.

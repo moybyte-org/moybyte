@@ -847,3 +847,29 @@ def test_a_row_whose_state_is_gone_ends_and_a_start_is_a_new_process(sched, foun
     again = sched.start(_cart(keeper))
     assert again is not None and again != pid
     assert sched.procs[again].native and sched.procs[again].state == S.BACKGROUND
+
+
+GARBAGE = """
+kept = {}
+for i = 1, 3000 do kept[i] = { i, tostring(i) } end
+local n = 0
+moybyte.every(1, function()
+    for i = 1, 60 do local t = { i, tostring(n * 100 + i) .. "x" } end
+    n = n + 1
+end)
+"""
+
+
+def test_no_call_of_a_service_waits_for_a_whole_collection(sched):
+    """THE PACE (moycore_svc.h): a call gives back a little of the garbage, never a cycle's, and the heap
+    stays under twice what the service keeps and one more half."""
+    pid = sched.start(_cart(GARBAGE))
+    p, heaps = sched.procs[pid], []
+    for _ in range(4000):
+        time.sleep(0.0011)
+        moycore.svc_step()
+        heaps.append(moycore.svc_info(p.native)[2])
+    made = heaps[len(heaps) // 4:]              # its first cycle over
+    assert min(made) < max(made), "it never collected"
+    assert max(a - b for a, b in zip(made, made[1:])) < 64 * 1024          # Lua's own pace: 490 KB
+    assert max(made) < min(made) * 2.5

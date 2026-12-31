@@ -414,6 +414,32 @@ def test_the_home_says_which_room_a_thing_is_in(app):
     assert app.value("rooms_of(LIST, {})[1].name") != "nil"
 
 
+def test_the_rooms_of_a_large_house_are_asked_some_at_a_time(app):
+    for i in range(60):
+        app.home._lamp("extra_%d" % i, "Extra lamp %d" % i, 100)
+        app.home.areas["light.extra_%d" % i] = "Room %d" % (i % 7)
+    app.lua("MOST = 0; local rooms = A.line.rooms; A.line.rooms = function(l, ids, done) MOST = math.max(MOST, #ids) return rooms(l, ids, done) end"
+            " LIST = nil; A:look(function(list, why) LIST, BY = list, {}; for _, it in ipairs(list) do BY[it.id] = it end end)")
+    app.tick(until="LIST ~= nil")
+    assert app.value("MOST") == "12"
+    assert [app.value("BY['light.extra_%d'].room" % i) for i in range(60)] == ["Room %d" % (i % 7) for i in range(60)]
+
+
+def test_a_long_message_is_read_in_short_calls(run):
+    """A lamp with hundreds of effects: its state comes whole, and no call reads more than a part of it."""
+    text = json.dumps({"id": 1, "type": "event", "event": {"a": {"light.a": {"s": "on", "a": {"effect_list": ["effect %d" % i for i in range(400)]}}}}})
+    _lua(run, """STEPS, HEARD = 0, nil
+        local box = { %s }
+        moybyte = { socket = { open = function() return { state = function() return "open" end, send = function() return true end,
+            close = function() end, read = function() return table.remove(box, 1) end } end } }
+        L = HomeLine({ address = "http://h", step = function() STEPS = STEPS + 1 end, moved = function() end, heard = function(e) HEARD = e end })
+        L:open({ "light.a" })
+        for i = 1, 40 do L:talk() end
+        __R = STEPS .. " " .. #HEARD.attributes.effect_list .. " " .. tostring(L.up)""" % _quote(text))
+    steps, n, up = run.get_global("__R").split()
+    assert int(steps) >= len(text) // 1100 and (n, up) == ("400", "true")
+
+
 def test_a_message_whose_reading_was_cut_off_is_told_anew(run):
     """The console cuts a service's long call off where it is: the message it had taken is gone, and the
     line looks well."""
@@ -450,8 +476,8 @@ def test_a_picture_comes_in_parts_and_another_drops_the_rest(app):
 def test_a_service_s_reading_is_cut_into_short_calls(run):
     """JSON.slowly: a forecast's length is read in steps, and as it is read at once."""
     text = json.dumps({"rows": [{"n": i, "t": "x" * 50} for i in range(200)]})
-    _lua(run, "local step, n = JSON.slowly(%s), 0 repeat n = n + 1 through, got = step() until through __R = n .. ' ' .. JSON.text(got)" % _quote(text))
+    _lua(run, "local step, n = JSON.slowly(JSON.read, %s), 0 repeat n = n + 1 through, got = step() until through __R = n .. ' ' .. JSON.text(got)" % _quote(text))
     n, back = run.get_global("__R").split(" ", 1)
-    assert int(n) >= len(text) // 3000 and json.loads(back) == json.loads(text)
-    _lua(run, "local step = JSON.slowly('[1,') local through, got, why = step() __R = tostring(through and got == nil and why ~= nil)")
+    assert int(n) >= len(text) // 1100 and json.loads(back) == json.loads(text)
+    _lua(run, "local step = JSON.slowly(JSON.read, '[1,') local through, got, why = step() __R = tostring(through and got == nil and why ~= nil)")
     assert run.get_global("__R") == "true"
