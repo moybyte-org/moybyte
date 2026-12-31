@@ -2789,8 +2789,10 @@ class Workstation:
         self.still_work.append([fn, 0])
 
     def _still_step(self):
-        """The first of `when_still`'s, or the collection it would meet."""
-        if not self.heap_spent():
+        """The first of `when_still`'s, or the collection before it: a save's
+        writes to the flash slow the whole chip, and a collection beside them
+        takes half as long again, so none is made beside an earlier save's."""
+        if self.run.project.saver_busy() or not self.heap_spent(HEAP_STALE):
             self.still_work.pop(0)[0]()
 
     def still_now(self):
@@ -4178,11 +4180,11 @@ class Workstation:
                 self.heap_owed = False
             _collector.collect()
 
-    def heap_spent(self):
-        """The heap collected where it has given out more than HEAP_SPENT since
+    def heap_spent(self, most=HEAP_SPENT):
+        """The heap collected where it has given out more than `most` since
         it last was, and under no playing game: True, and the pass is spent,
         so that no work that allocates much meets a collection in the middle."""
-        if _SINCE is None or _SINCE() <= HEAP_SPENT or self.procs.ticking():
+        if _SINCE is None or _SINCE() <= most or self.procs.ticking():
             return False
         _collector.collect()
         return True
@@ -4445,14 +4447,11 @@ class Workstation:
                     if self.prefs.tick(True) or run.project.saver_busy():
                         return                  # the store is the saver's
                     if run.project.code_owed():
-                        return                  # these frames are main.py's (`idle_tick`)
-                    if router is not None and router.made:
-                        # What the making left is collected before the next
-                        # edit can meet it.
-                        router.made = False
-                        if self._heap_idle():
-                            self.heap_tidy()
-                            return
+                        # These frames are main.py's (`idle_tick`); in the rest
+                        # before them the flash is quiet too.
+                        if router is not None and router.rests():
+                            self.heap_spent(HEAP_STALE)
+                        return
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and

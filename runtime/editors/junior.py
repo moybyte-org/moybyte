@@ -683,6 +683,7 @@ class Junior:
         ws = self.ws
         self.edits += 1
         self.restarted = _ticks_ms() or 1
+        ws.run.project.owed_ms = _ticks_ms()    # main.py's making rests while the edit is shown
         self.hints.rerun()
         app = ws.editor_app
         if app.playing():

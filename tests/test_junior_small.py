@@ -705,48 +705,100 @@ def test_an_edit_waits_for_no_save_before_it(small):
         moy_store._save_hold(0)
 
 
-def test_a_collection_an_edit_meets_has_a_pass_of_its_own(wide, monkeypatch):
-    """The heap full as the edit comes, and what main.py's making leaves collected with it: no pass
-    does a collection beside the edit's press, its strips, its picture, its save or the making."""
+@pytest.fixture
+def passes(wide, monkeypatch):
+    """The console's work, pass by pass (`on`), on a heap that counts what each piece gives out."""
     ws, drv = wide
     L, p = ws.junior_layer, ws.run.project
-    out, passes = [0], []
+    ms = [ticks._ticks_ms()]
+    hold_ticks(monkeypatch, ms)
 
-    class Heap:
-        @staticmethod
-        def collect():
-            out[0] = 0
-            passes[-1].append("collect")
+    class Passes:
+        did, out = [[]], 0
 
-    monkeypatch.setattr(console, "_collector", Heap)
-    monkeypatch.setattr(console, "_SINCE", lambda: out[0])
+        def collect(self):
+            self.out = 0
+            self.did[-1].append("collect")
+
+        def on(self, true, most=400):
+            """The passes until `true()`, those that did something."""
+            for _ in range(most):
+                ms[0] += 33
+                self.did.append([])
+                drv.frame(DT)
+                if true():
+                    break
+            assert true()
+            did, self.did = [d for d in self.did if d], [[]]
+            return did
+
+        def edit(self, key):
+            L.junior.edit(R.add_rule, L.junior._page(), key)
+
+    w = Passes()
+    w.ws, w.owed, w.ms = ws, p.code_owed, ms
+    monkeypatch.setattr(console, "_collector", w)
+    monkeypatch.setattr(console, "_SINCE", lambda: w.out)
 
     def says(on, name, what, spends):
         real = getattr(on, name)
 
         def go(*a, **k):
-            passes[-1].append(what)
-            out[0] += spends
+            w.did[-1].append(what)
+            w.out += spends
             return real(*a, **k)
         monkeypatch.setattr(on, name, go)
 
     says(L, "_sync", "strips", 60 << 10)
     says(L, "draw", "picture", 0)
     says(ws.editor_app, "save_current", "save", 40 << 10)
-    says(p, "make_code", "make", 140 << 10)
-    out[0] = 150 << 10
-    ms = [ticks._ticks_ms()]
-    hold_ticks(monkeypatch, ms)
-    L.junior.edit(R.add_rule, L.junior._page(), "press:b")
-    for _ in range(400):
-        ms[0] += 33
-        passes.append([])
-        drv.frame(DT)
-        if any("make" in did for did in passes) and not p.code_owed() and len(passes[-1]) == 0:
-            break
-    did = [d for d in passes if d]
+    says(p, "make_code", "make", 60 << 10)
+    return w
+
+
+def test_a_collection_an_edit_meets_has_a_pass_of_its_own(passes):
+    """The heap full as the edit comes, and what main.py's making leaves collected with it: no pass
+    does a collection beside the edit's press, its strips, its picture, its save or the making.
+    One comes before the save, whose writes would make it longer."""
+    passes.out = 150 << 10
+    passes.edit("press:b")
+    did = passes.on(passes.owed) + passes.on(lambda: not passes.owed()) + passes.on(lambda: passes.out == 0)
     assert did[0] == ["collect"] and ["make"] in did and all(d == ["collect"] for d in did if "collect" in d), did
-    assert did[-1] == ["collect"] and out[0] == 0, did
+    assert did[did.index(["save"]) - 1] == ["collect"], did
+    last = len(did) - 1 - did[::-1].index(["make"])
+    assert did[last - 1] == ["collect"], did        # ...and before main.py's last piece, which writes too
+
+
+def test_no_collection_comes_beside_a_saves_writes(passes):
+    """While the saver still writes the edit before, an edit is saved with no collection first; the
+    heap is collected once the writes are done, in the rest before the making."""
+    p = passes.ws.run.project
+    moy_store._save_hold(1)
+    try:
+        passes.edit("press:b")
+        passes.on(p.saver_busy)
+        passes.edit("press:x")
+        did = passes.on(lambda: ["save"] in passes.did)
+        passes.on(lambda: len(passes.did) > 9)
+        assert ["collect"] not in did and passes.out and p.saver_busy(), did
+    finally:
+        moy_store._save_hold(0)
+    passes.out = 60 << 10                           # less than the making itself would collect
+    did = passes.on(lambda: ["make"] in passes.did)
+    assert ["collect"] in did[:did.index(["make"])], did
+
+
+def test_an_edit_holds_the_making_of_the_one_before_it(passes):
+    """main.py's making comes no pass after the next edit's press until it has rested again."""
+    passes.edit("press:b")
+    passes.on(passes.owed)
+    owed = passes.ws.run.project
+    passes.ms[0] = owed.owed_ms + 5000              # due at the very next pass
+    passes.edit("press:x")
+    t = passes.ms[0]
+    did = passes.on(lambda: passes.ms[0] - t > 600)
+    assert ["strips"] in did and ["save"] in did and not any("make" in d for d in did), did
+    assert ["make"] in passes.on(lambda: not passes.owed())
 
 
 def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_press(small):
