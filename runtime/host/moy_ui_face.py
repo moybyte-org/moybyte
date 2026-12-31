@@ -939,7 +939,6 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_keeps(pf, cost):
         lib.moy_ui_run_keeps((c.c_int32 * 11).from_buffer(pf), int(cost))
     m.api_run_keeps = api_run_keeps
-
     def api_run_turns(pf, k):
         lib.moy_ui_run_turns((c.c_int32 * 11).from_buffer(pf), int(k))
     m.api_run_turns = api_run_turns
