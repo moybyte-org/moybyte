@@ -223,7 +223,7 @@ def test_a_card_transfer_takes_no_memory_of_its_own(board):
 # it was kept once there was room.
 PSRAM_FULL = """
 def _psf():
-    import os, time, esp32, moy_kernel, moy_mem
+    import os, time, esp32, moy_kernel, moy_mem, moy_store
     sd = getattr(ws, 'with_sd', None) or (lambda fn: fn())
     dirs = ['/sd/zz_full_%d' % i for i in range(2)]
     def make():
@@ -237,6 +237,11 @@ def _psf():
         return out
     room = sd(make)
     held = []
+    old, new, path = b'a' * 900, b'b' * 8000, '/sd/zz_late'
+    def late():
+        sd(lambda: (moy_store.save_file(path, old), moy_store.save_file(path, new)))
+        moy_store.save_wait(path)
+        return sd(lambda: os.stat(path)[6])
     def run_of():
         return max(r[2] for r in esp32.idf_heap_info(0x400))
     try:
@@ -248,10 +253,12 @@ def _psf():
         ws.system.set('zz_full', 41)
         kept = ws.prefs.write_now()
         pool = moy_kernel.kpool()
+        last = [late() for _ in range(5)]
     finally:
         for b in held:
             moy_mem.free(b)
-    ws._psf = (run, full, kept, room, (len(ws.system.file_view()), pool, ws.prefs.write_now()))
+        sd(lambda: os.remove(path))
+    ws._psf = (run, full, kept, room, (len(ws.system.file_view()), pool, ws.prefs.write_now()), last)
     ws.system.file_end()
 _psf()
 del _psf
@@ -264,17 +271,19 @@ def test_with_psram_full_a_folder_is_made_and_a_change_is_kept(board):
     (native/moy_store/moy_card.c), and the settings file's text is made for
     each save (native/moy_spine/modmoy_spine.c): with no memory for either the
     folder is cleared a sector at a time, and the text takes the kernel pool's
-    room to spare."""
+    room to spare. The saver, with no memory for a file's newer text, leaves it
+    to its caller and writes no older one after it (native/moy_store/moy_save.c)."""
     try:
         n0 = len(board.lines)
         board.pyexec(PSRAM_FULL, timeout=90, strict=True)
-        run, full, kept, room, why = board.pyval("ws._psf", timeout=20, strict=True)
+        run, full, kept, room, why, last = board.pyval("ws._psf", timeout=20, strict=True)
         print("\nNEW FOLDER: %s ms with PSRAM full, %s with room"
               % ([round(ms, 1) for ms, _n in full], [round(ms, 1) for ms, _n in room]))
         assert run < 16384, "PSRAM was not full: a run of %d bytes was free" % run
         assert [n for _ms, n in full + room] == [0] * 4, "a new folder is empty"
         said = [ln for ln in board.lines[n0:] if "save failed" in ln]
         assert kept is True, ("the change was not written", said, why)
+        assert last == [8000] * 5, "an older text the saver held was written over the newer one"
         assert board.pyval("__import__('moy_docs').load_system(ws.carts_root).get('zz_full')",
                            timeout=20, strict=True) == 41
     finally:
