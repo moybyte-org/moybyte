@@ -1539,7 +1539,7 @@ again in Get Carts, which keeps what it saved. Any other app, one you made too,
 needs Developer access, and the page then says that nobody checked it; the yes
 holds for exactly the scripts running then and your own service's script as it
 stands, so a changed one asks anew. A service has the sign-in while it may work in
-the background (`autostart`, or its switch in Settings' Services); in one that has
+the background (`autostart`, or its switch in Settings, Running in the background); in one that has
 none `signed_in` answers 0, so let it say so to your window and end. Load
 nothing that is not a script of your cart. What it does not stop is
 `docs/os_2026-11/threat_model.md` §6's.
@@ -1851,7 +1851,7 @@ serves the process again after a minute, then after five, then after every
 thirty, a calm hour in between starting afresh; its app's `service_start()`
 or the task manager ends it at once. Meanwhile its app's `service_running()`
 answers 0, its messages wait, and the person is told once that it was paused,
-with Settings' Services saying why. Python aborts a callback still running after
+with Settings, Running in the background, saying why. Python aborts a callback still running after
 `MOY_BG_ABORT_US` (300 ms) and counts a strike; Lua yields a runaway
 callback with a count hook; a watchdog strikes and kills a compiled wake
 that stops polling. `runtime/system/sched_python.py`'s header is the ladder.

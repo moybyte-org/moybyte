@@ -297,10 +297,9 @@ def test_the_doc_table_lists_exactly_the_rows():
 
 BUDGETS = {
     "artwork": {"surface.canvas": 1, "surface.pointer": 1, "theme.colors": 25},
-    # a uitree page's frame makes one picture its cards owe (the engine's
-    # idle step: a layer drawn, the page owed again) until it holds them all
-    "appearance": {"surface.canvas": 2, "surface.windowed": 1, "surface.chrome_scale": 1,
-                   "surface.font_scale": 1, "damage.all": 1, "theme.colors": 1, "theme.gen": 1},
+    # Settings' page: Settings hands it the canvas and the colours, and its
+    # frame makes one picture its cards owe until it holds them all
+    "appearance": {"surface.canvas": 1, "surface.font_scale": 1, "theme.gen": 1},
     "storybook": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1,
                   "theme.colors": 2, "carts.all": 1},
     "files": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1, "theme.colors": 1},
@@ -308,6 +307,17 @@ BUDGETS = {
                  "theme.colors": 1},
     "getcarts": {"surface.canvas": 2, "surface.windowed": 2, "surface.chrome_scale": 2, "theme.colors": 1},
 }
+
+
+def _open(ws, kind):
+    """What holds `kind`'s context, opened: an app, or Settings' Theme and
+    wallpaper, a page whose context is an app's."""
+    if kind == "appearance":
+        ws.open_appearance()
+        return ws.settings_layer.appearance
+    app = ws.app(kind)
+    assert ws.spine.open_app(app), kind + " has no identity cart"
+    return app
 
 
 def _count_rows(ws, app):
@@ -335,8 +345,7 @@ def _count_rows(ws, app):
 @pytest.mark.parametrize("kind", sorted(BUDGETS))
 def test_each_apps_drawn_frame_keeps_its_role_budget(tmp_path, kind):
     ws = build_ws(tmp_path)
-    app = ws.app(kind)
-    assert ws.spine.open_app(app), kind + " has no identity cart"
+    app = _open(ws, kind)
     for _ in range(3):                       # the open's own settling frames
         ws.mark_dirty()
         ws.frame(1 / 30.0)
@@ -345,8 +354,9 @@ def test_each_apps_drawn_frame_keeps_its_role_budget(tmp_path, kind):
     for _ in range(frames):
         ws.mark_dirty()
         ws.frame(1 / 30.0)
-    assert counts.get("surface.canvas", 0) >= frames, \
-        "no canvas() read counted in %d frames: is the counter on the app?" % frames
+    read = "theme.gen" if kind == "appearance" else "surface.canvas"
+    assert counts.get(read, 0) >= frames, \
+        "no %s read counted in %d frames: is the counter on the app?" % (read, frames)
     per = {k: -(-v // frames) for k, v in counts.items()}
     over = {k: (v, BUDGETS[kind].get(k, 0)) for k, v in per.items()
             if v > BUDGETS[kind].get(k, 0)}
@@ -408,7 +418,7 @@ def test_the_surface_and_theme_rows_follow_the_fullscreen_shell(tmp_path, monkey
     ws = build_ws(tmp_path)
     bad = _checked_rows(monkeypatch, ws)
     for kind in sorted(BUDGETS):
-        assert ws.spine.open_app(ws.app(kind)), kind
+        _open(ws, kind)
         for _ in range(3):
             ws.mark_dirty()
             ws.frame(1 / 30.0)

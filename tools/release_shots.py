@@ -124,18 +124,14 @@ class _Card:
 
 
 def sd_card(carts):
-    """Settings on the handheld, scrolled to General, Use SD card turned off."""
+    """Settings on the handheld, its Storage and backups, Use SD card turned off."""
     ws = _handheld(carts)
     card = _Card(False)
     ws.toggles.card_keep = lambda: card
     ws.spine.load_system()                  # the start's apply reads the kept switch
     ws.open_settings()
     _frames(ws, 3)
-    layer = ws.settings_layer
-    keys = [r[0] for r in layer._settings_rows()]
-    layer.show_row(keys[keys.index("use_card") + 1])      # the line under it shows too
-    _frames(ws, 4)
-    layer.show_row("use_card")
+    ws.settings_layer.show_row("use_card")
     _frames(ws, 10)
     return _image(ws)
 
@@ -212,7 +208,7 @@ class _WebHost:
 
 
 def services(carts):
-    """Settings' Services page on the handheld: SSH (a console password set)
+    """Settings' Running in the background on the handheld: SSH (a console password set)
     and the Browser console beside it, the Browser console turned on."""
     import console_services
     import ssh_service

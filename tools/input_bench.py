@@ -1734,7 +1734,7 @@ def surfaces():
             ("ws.settings_layer.open_page(%r)" % page, 2.0)], "OFF:settings", px=True,
             inputs=("fling", "drag", "key_steps", "key_20", "ball_slow", "ball_fast")))
     s.append(Surface("Settings Name", _app("settings") + [
-        ("ws.settings_layer._want = 'Name'\nws.mark_dirty()", 1.0)],
+        ("ws.settings_layer.show_row('name')", 1.0)],
         inputs=("type", "type_fast"), text={"type": ("Bench Scratch", 10),
                                             "type_fast": (" again", 20)},
         teardown="ws.settings_layer._name = None"))

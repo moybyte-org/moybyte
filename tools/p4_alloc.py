@@ -550,6 +550,7 @@ def main():
 
         if args.surface in ("settings", "both"):
             b.open("settings")
+            b.pyexec("ws.settings_layer.open_page('achievements')")     # its first page does not scroll
             b.drain(3.0)
             w = b.state()["wins"]["settings"]
             cx = w[0] + 1 + w[2] // 2

@@ -1878,11 +1878,11 @@ def _wifi_browse(z, base, steps, out, secrets, strict=False):
     at its first step that differs, not in its last lines. `strict`: every
     wait of `steps` must come true (a walk whose waits may run out, as
     over a row a scan may lose, is not)."""
-    from test_web_zero_wifi_e2e import ENTER, _keys, _panel
+    from test_web_zero_wifi_e2e import _panel
     import web_e2e
     if base is not None:
         steps = (sign_in(z) + [{"wait": 2000}] + web_e2e.menu_pick("Settings")
-                 + [{"wait": 1500}] + _keys(ENTER)
+                 + web_e2e.settings_row("wifi")
                  + [_panel("p.nets.length > 0 && p.focus", 60000)] + steps)
     text = z.browser().run(steps, base=base, query="?handheld=1&dev=1" if base else None,
                            out=out, check=False, timeout=900, quiet=True, strict=strict)
@@ -3046,14 +3046,14 @@ APPEARANCE_SYNCED = [{"waitFor": "(async () => { const a = await window.__moySta
 THEME = "window.__moyState().then(function (s) { return '%s ' + JSON.stringify(s.theme); })"
 
 
-def _appearance_change(tag, *codes):
-    return [ACK0, _presses(*codes)] + APPEARANCE_SYNCED + [{"js": THEME % tag}]
+def _appearance_change(tag, row, code):
+    return web_e2e.page_stop(row) + [ACK0, _presses(code)] + APPEARANCE_SYNCED + [{"js": THEME % tag}]
 
 
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, ssh, tmp_path):
-    """Appearance on the board's page, the changes a person makes in a row
+    """Theme and wallpaper on the board's page, the changes a person makes in a row
     (issue 269's crash): Tint makes the custom theme, then Window style,
     Font and Code font change it, then Keep as a theme renames it. Every
     change reaches the store, no write is refused, the page never says the
@@ -3066,13 +3066,10 @@ def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, s
     steps = sign_in(zero) + web_e2e.menu_pick("Settings") + web_e2e.settings_row("appearance") + [
         {"waitFor": "window.__moyState().then(s => (s.input.stop || '').endsWith('/use'))",
          "timeout": 30000}, {"wait": 1000},
-        # From the theme cards' first row: their second, Mode, Accent, Tint.
-        ] + _appearance_change("TINT", DOWN, DOWN, DOWN, DOWN, RIGHT) + \
-        _appearance_change("FRAME", DOWN, DOWN, RIGHT) + \
-        _appearance_change("FONT", DOWN, RIGHT) + \
-        _appearance_change("CODE", DOWN, LEFT) + [
-        # Chrome size, Pointer, Pointer size, then Keep as a theme.
-        _presses(DOWN, DOWN, DOWN, DOWN), {"key": "Enter"}, {"wait": 1000},
+        ] + _appearance_change("TINT", "tint", RIGHT) + _appearance_change("FRAME", "frame", RIGHT) + \
+        _appearance_change("FONT", "font", RIGHT) + _appearance_change("CODE", "code", LEFT) + \
+        web_e2e.page_stop("name_ask") + [
+        {"key": "Enter"}, {"wait": 1000},
         {"js": "(function(){'zbench'.split('').forEach(function(c){"
                "send({type:'key',code:c.charCodeAt(0)});});return 1;})()"},
         {"wait": 1000}, ACK0,
@@ -3530,6 +3527,8 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
                                         # One scenario from the banner to its click: it goes
                                         # by itself, and this side reads the board's lines
                                         # between two.
+                                        # Out of Services, its section and Settings.
+                                        {"key": "Escape"}, {"wait": 300},
                                         {"key": "Escape"}, {"wait": 300},
                                         {"key": "Escape"}, {"wait": 300},
                                         {"js": NOTE_JS % "LEFT"},

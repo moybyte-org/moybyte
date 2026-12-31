@@ -248,8 +248,8 @@ INSTALL_CONSOLE = ("Installs Moybyte fresh. Erases the board&rsquo;s internal "
 KINDS = {"update": ("Update", "Keeps its carts, saves, Wi-Fi and password."),
          "install": ("Fresh install", "Erases everything on it: carts, saves, Wi-Fi "
                      "and password.")}
-SELF_UPDATE = ("This board updates itself over Wi-Fi: on the board, open Settings "
-               "and pick Update.")
+SELF_UPDATE = ("This board updates itself over Wi-Fi: on the board, open Settings, "
+               "Updates, and pick Check for updates.")
 
 BOARDS = [
     {
@@ -382,7 +382,7 @@ BOARDS = [
         "install": "Installs Moybyte fresh. Erases the board&rsquo;s internal "
                    "storage, with its carts and saves.",
         "self_update": "This board updates itself over Wi-Fi: open its page in a "
-                       "browser and pick Update in its Settings.",
+                       "browser, open Settings, Updates, and pick Check for updates.",
         "cli": "make firmware-flash-zero PORT=/dev/ttyACM0",
     },
     {

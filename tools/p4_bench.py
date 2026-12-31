@@ -531,6 +531,10 @@ ws._hover = _hover
 """ % SPRITE_THEME
 
 
+# Settings' first page does not scroll on a desk; this one does.
+SCROLLS = "ws.settings_layer.open_page('achievements')"
+
+
 def sprite_scenarios(b, bench, tag):
     """The sprite scenarios on the board as it is (its sheet on or off),
     each a row labelled with `tag`."""
@@ -557,6 +561,7 @@ def sprite_scenarios(b, bench, tag):
         x0 = (sx or 0) + (sw or 0) // 2
     if lay:
         y = y0 + 4 * lay
+        pyexec(b, SCROLLS); b.drain(1.0)
         bench.start()
         b.swipe(x0, y, x0, y - 3 * lay, frames=25); b.drain(1.5)
         bench.stop("settings scroll drag %s" % tag)
@@ -968,9 +973,11 @@ def bench_all(b, out_path):
     if o and lay:
         cx = o[0] + sx + sw // 2
         y0 = o[1] + sy + 4 * lay
+        pyexec(b, SCROLLS); b.drain(1.0)
         bench.start()
         b.swipe(cx, y0, cx, y0 - 3 * lay, frames=25); b.drain(1.5)
         bench.stop("settings scroll drag")
+        pyexec(b, "ws.settings_layer.close_page()"); b.drain(1.0)
         bench.start()
         b.tap(cx, o[1] + sy + lay // 2, settle=0.3); b.drain(1.5)
         bench.stop("settings tap row")
@@ -1174,8 +1181,8 @@ def bench_repaint(b, surfaces, seconds, out_path):
     print("\n=== repaint benchmark (painted-frame ms) ===")
     home(b)
     for name in surfaces:
-        if name == "settings":
-            b.open("settings")
+        if name in ("settings", "appearance"):
+            b.open(name)
         elif name.startswith("editor:"):
             # an Editor tab on Star Catcher, as the shell goldens open it
             pyexec(b, "ws.open_in_editor([c for c in ws.carts.all "

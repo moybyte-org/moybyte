@@ -1,3 +1,13 @@
+# Map (grep -n a name to jump there):
+#   pkg_installs_a_cart_from_the_carts_repo  an install over the network
+#   the_clock_syncs_when_the_network_comes_up  the time from the network
+#   radio_memory_back               what a radio at rest gives back
+#   ble_stops_and_starts_again      and ble_budget_reads_as_built_and_the_picker_scans: Bluetooth
+#   wasm_load_unload_under_flush_and_wifi  and wasm_low_water_with_radios_up: compiled carts beside the radios
+#   test_pkg_installs_a_cart_from_the_carts_repo  the tests start here
+#   test_a_requests_radio_rests_and_goes_by_itself  a request's radio, an app's or a service's
+#   test_bluetooth_waits_for_a_games_memory  and test_wifi_waits_for_a_games_memory
+#   test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it  the multiplayer lobby
 """The radio: an install from the carts repo, the clock from the network,
 BLE stopped and started, and the compiled tier's memory with WiFi and BLE
 up."""

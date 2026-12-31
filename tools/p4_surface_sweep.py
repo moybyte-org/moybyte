@@ -88,7 +88,7 @@ from p4_autotest import add_board_args, board_from_args  # noqa: E402
 from p4_alloc import PROBE, CADENCE        # noqa: E402
 
 OPEN = {
-    "settings":  "ws.open_settings()",
+    "settings":  "(ws.open_settings(), ws.settings_layer.open_page('achievements'))",
     "projects":  "ws.home.open_projects()",
     "code":      "ws._g['_edit']('code')",
     "blocks":    "ws._g['_edit']('blocks')",

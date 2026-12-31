@@ -91,6 +91,7 @@ def main():
         b.reset()
         b.pyexec(PROBE)
         b.open("settings")
+        b.pyexec("ws.settings_layer.open_page('achievements')")     # its first page does not scroll
         b.drain(2.0)
         st = b.state()
         w = st["wins"]["settings"]
