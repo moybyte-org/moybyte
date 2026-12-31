@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   session                           one console board, held open for a suite
 #   reboot                            the session's board booted again, its driver kept
+#   ready                             the console at its desk for a check, brought back once
 #   at_the_start                      what a session holds before its first test
 #   take_store                        the store as a session opens, given back as it closes
 #   take_consent                      the consent records, given back and checked as it closes
@@ -34,6 +35,8 @@ from pathlib import Path
 
 import pytest
 
+import glass_over
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))          # p4_autotest.P4Board
 
@@ -54,6 +57,7 @@ def session(port, board_dir):
     """
     from p4_autotest import P4Board
     b = P4Board(port, board_dir=board_dir)
+    b.lost, b.adrift = False, None      # `ready`: gone for good; left somewhere by a start
     try:
         if b.attach_only:
             # A first drain absorbs whatever diag lines are mid-flight before
@@ -83,9 +87,11 @@ def session(port, board_dir):
         try:
             yield b
         finally:
-            give_store_back(b, before, b.store_id)
-            turned = give_consent_back(b, consent)
-            left = files_left(b, files)
+            turned = left = ()
+            if not b.lost:              # else the next session gives its store back
+                give_store_back(b, before, b.store_id)
+                turned = give_consent_back(b, consent)
+                left = files_left(b, files)
         assert not left, (
             "the suite left files of its own on the store: %s (the last test it ran: %s)"
             % (", ".join(left), os.environ.get("PYTEST_CURRENT_TEST", "none").split(" ")[0]))
@@ -110,6 +116,7 @@ def reboot(board, board_dir, by=None, says="KERNEL test ", secs=60.0, window=Fal
     that begins `says`, the desk back within `secs`; the start's lines are
     looked for from there on, so none of a fast start's is read past. `window`:
     the desk may come back with one open, which tells how a game ended."""
+    board.adrift = "a start of the session's own did not end at the desk"
     if by is not None:
         n0 = len(board.lines)
         board._write_line("py " + by)
@@ -140,6 +147,7 @@ def reboot(board, board_dir, by=None, says="KERNEL test ", secs=60.0, window=Fal
         assert now == board.store_id, (
             "the console started on another store (%r, the session's is %r): did the card "
             "miss the start?" % (now, board.store_id))
+    board.adrift = None
 
 
 def _first_frame(board):
@@ -202,20 +210,85 @@ def signing_ready(b, board_dir):
                   % (man["title"], name, "under another key" if had else "missing"))
 
 
+AT_DESK = ("stack", "desk", "order", "front")
+
+
+def away(st, window=False):
+    """What the snapshot `st` (`state`) shows in front of the desk a console
+    boots to, {} where that desk stands alone (`window`: or with one open)."""
+    if (st.get("desk") is not False and not st.get("front")
+            and (window or not (st.get("order") or left_over((), st.get("stack"))))):
+        return {}
+    return {k: st.get(k) for k in AT_DESK if k in st}
+
+
+def _by_hand(board, keys=None):
+    """The console taken to its desk as `tools/board.py BOARD desk` takes it:
+    its state then."""
+    import argparse
+    import board as tool
+    tool.cmd_desk(board, argparse.Namespace(board=board.expect_board))
+    return board.state(keys=keys, timeout=20)
+
+
+def ready(board, restart, keys=AT_DESK):
+    """The console at the desk it boots to, for the check about to run: the
+    fields `keys` of its state there. One found anywhere else, or that does not
+    answer, or that a start left somewhere, is brought back once: to its desk,
+    and where that is not enough by a start (`restart`). Where that fails too
+    the run ends here (glass_over): no check after it says anything of itself."""
+    st, found = None, board.adrift
+    try:
+        st = board.state(keys=keys, timeout=20)
+        found = found or away(st)
+        if not found:
+            return st
+        if not board.adrift:
+            st = _by_hand(board, keys)
+            if not away(st):
+                glass_over.brought(found)
+                return st
+    except Exception as exc:  # noqa: BLE001 -- a start is the way back from any of them
+        found = found or _said(exc)
+    try:
+        restart()
+        st = board.state(keys=keys, timeout=20)
+        left = away(st)
+    except Exception as exc:  # noqa: BLE001 -- said in the run's one failure
+        left = _said(exc)
+    if left:
+        try:
+            gone = board.cmd("state desk", wait_for="STATE ", timeout=5.0) is None
+        except Exception:  # noqa: BLE001 -- its port is gone
+            gone = True
+        if gone:
+            board.lost = True
+            board.close()
+        glass_over.end("the console was not at its desk (%s), and a start did not bring it back (%s): "
+                       "the run ends here" % (found, left))
+    glass_over.brought(found)
+    return st
+
+
+def _said(exc):
+    return "%s: %s" % (type(exc).__name__, (str(exc).splitlines() or [""])[0])
+
+
 def at_the_start(board, window=False):
     """What a session holds before its first test: the `py` probe reaches
     the live console (its frame counter has moved, the loop objects are in
-    its scope), and a windowed board is at its desk with no window open, as
-    it boots (`window`: or with one open)."""
+    its scope), and the console is at its desk with nothing in front, brought
+    there where it started with an app (`window`: or with one window open)."""
     line = board.cmd("py ws.frame_state.frames_drawn", wait_for="PY ")
     assert line is not None and line.startswith("PY "), line
     assert int(line.split("PY ", 1)[1]) > 0, line
     line = board.cmd("py boot.done", wait_for="PY ")
     assert line == "PY True", line
-    st = board.state()
-    assert st.get("desk") is not False and (window or not st.get("order")), \
-        "not at the desk as it boots (tools/board.py BOARD desk): %r" % (
-            {k: st.get(k) for k in ("stack", "desk", "order")},)
+    found = away(board.state(), window)
+    if found:
+        left = away(_by_hand(board))
+        assert not left, "not at the desk as it boots, and not brought there: %r (found %r)" % (left, found)
+        glass_over.brought(found)
     # The dev channel's `web` keeps the browser console's switch on until its
     # test turns it off; a session killed in between leaves a console that
     # serves, and holds the radio, from every later boot, and the radio's

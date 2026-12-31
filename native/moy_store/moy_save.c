@@ -53,6 +53,7 @@ typedef struct {
     uint8_t queued;
     uint8_t writing;
     uint8_t failed;         // the saver's last write of `path` failed
+    volatile uint8_t old;   // the caller writes a newer text of `path` itself
     uint32_t rest, done;    // ms: moy_save_file_rest's, and when the last write ended
 } file_t;
 static file_t *s_file;      // the file's slot, kept with s_slots
@@ -102,12 +103,13 @@ static void stat_save(uint32_t at, int rc, int now) {
 
 // A file's text published under the bus gate and the store's lock (the
 // gate's enter takes both).
-static int publish(const char *path, const char *data, size_t n) {
+// The saver's text (`mine`) is not written where its caller has written a newer one.
+static int publish(const char *path, const char *data, size_t n, bool mine) {
     int gate = moy_vol_gate_enter(path);
     if (gate < 0) {
         return MOY_ENODEV;
     }
-    int rc = moy_fs_publish(path, data, n);
+    int rc = mine && s_file->old ? 0 : moy_fs_publish(path, data, n);
     moy_vol_gate_leave(gate);
     return rc;
 }
@@ -368,6 +370,7 @@ static size_t take_file(uint32_t *at) {
         *at = s_file->rest != 0 ? (uint32_t)moy_now_us() : s_file->at;
         s_file->queued = 0;
         s_file->writing = 1;
+        s_file->old = 0;
     }
     moy_mutex_unlock(&s_mu);
     return n;
@@ -377,7 +380,7 @@ static void write_file(void) {
     uint32_t at;
     size_t n;
     while ((n = take_file(&at)) != 0) {
-        int rc = publish(s_file->path, s_file->cur, n);
+        int rc = publish(s_file->path, s_file->cur, n, true);
         moy_mutex_lock(&s_mu);
         stat_save(at, rc, 0);
         s_file->failed = rc != 0;
@@ -524,7 +527,10 @@ static int queue_file(const char *path, const char *data, size_t n, uint32_t res
     if (n > s_file->next_cap) {
         size_t cap = (n + 1023u) & ~(size_t)1023u;
         char *p = moy_store_keep(cap);
-        if (p == NULL) {
+        if (p == NULL) {                // the caller writes it now: no older text after it
+            s_file->old = 1;
+            s_file->queued = 0;
+            s_file->failed = 0;
             return MOY_ENOMEM;
         }
         text_free(&s_file->next, &s_file->next_cap);
@@ -637,7 +643,7 @@ int moy_save_file_rest(const char *path, const char *data, size_t n, uint32_t re
         return 0;
     }
     uint32_t at = (uint32_t)moy_now_us();
-    int rc = publish(path, data, n);
+    int rc = publish(path, data, n, false);
     moy_mutex_lock(&s_mu);
     stat_save(at, rc, 1);
     moy_mutex_unlock(&s_mu);

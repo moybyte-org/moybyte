@@ -1008,6 +1008,7 @@ class Player(PlayerDiag):
         # The dead run's `view(w, h)` must not outlive it: every fullscreen
         # surface shares viewport(), and a lingering view would crop chrome.
         self.run.view = None
+        self.run.textmode = False
         self.run.backdrop = None
         pic, self.run.picture = getattr(self.run, "picture", None), None
         if pic:
@@ -1788,6 +1789,8 @@ class Player(PlayerDiag):
         # below, WITH the app one: `release_run_canvas` sits between here and
         # there and would drop it.
         self.script = cart is not None and cart.get("type") == SCRIPT_TYPE
+        if not self.script:             # whose console types, run again too
+            self.run.textmode = False
         return cart
 
     def _gate_spec(self, ws, cart):

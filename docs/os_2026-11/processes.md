@@ -480,8 +480,8 @@ never aborted. Python stays trusted under per-app consent (the overview's
 
 **The scheduler** (`runtime/system/scheduler.py`, whose header is the
 authority): every process's wake callbacks (§1) run once a frame after
-the console's frame, in the kernel loop's tail (the service upcall, its
-bit set while any wake is registered) on a board and after the frame on the
+the console's frame, in the kernel loop's tail (the service upcall, made
+while a timer is due, `moy_evq_rung`, or a wake reads a ring) on a board and after the frame on the
 host and in the browser, within the frame's slack and the guaranteed slice
 (§4). Each runs as its process (the OS log's current pid) under a
 **per-callback slice**: a callback over `MOY_BG_CALLBACK_US` (20 ms,

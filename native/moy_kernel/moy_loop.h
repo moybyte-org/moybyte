@@ -165,9 +165,10 @@ typedef struct {
 
 // The services a frame's tail calls up into while they are live: the
 // webhost's Python routes while it serves or says goodbye, the OTA confirm's
-// marker once, the background scheduler while any wake is registered
-// (runtime/system/scheduler.py), and the scheduler's `woken` while a process
-// on a task of its own wants the VM (a board's, moy_evq.h's THE VM'S WAKE).
+// marker once, the background scheduler while a timer that went off waits for
+// it (moy_evq_rung) or a wake reads a ring (runtime/system/scheduler.py), and
+// the scheduler's `woken` while a process on a task of its own wants the VM
+// (a board's, moy_evq.h's THE VM'S WAKE).
 // One upcall a frame carries every bit; none while no bit is set. (The
 // radio link's drain is C, moy_match: no bit.)
 enum {

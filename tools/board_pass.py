@@ -66,6 +66,12 @@ lever at `drop` (every unheld cache dropped at each take) and once at
 (`p4:chaos-drop`), whose failures fail the pass like the suite's; `-k`
 selects within it too. No perf record: chaos frames measure nothing.
 
+A SUITE THAT CAN'T GO ON ENDS WITH ONE FAILURE (tests/glass_over.py), its
+later checks counted as not run and its board's later stages left out; a row
+with a check not run is not ok, nor one whose pytest ended other than by its
+last check. A console a check found away from its desk, and that came back, is
+a line under the table.
+
 THE MIRROR IS THE PASS'S: with an online board in it (board.toml's `[web]
 console`), this tree's
 firmware/web_runner/serve.py serves the mirror on this machine that every
@@ -77,7 +83,7 @@ pack ... unreachable", minutes after the C3's suite ended).
 
 One row a board: the commit its image was built from (`+` when the tree had
 tracked changes on top), the OTA-slot headroom the build printed, the suite's
-passed/skipped/failed counts, where its time went (the build's wait for the
+passed/skipped/failed/not-run counts, where its time went (the build's wait for the
 configure lock, build, flash, boot to the desk, suite, the board's total) and the
 failing tests by name; a suite past its target (SUITE_TARGET_S) has a `!` and
 a line under the table. Under the table, each board's perf block, then the
@@ -184,6 +190,7 @@ from board_flash import in_main_checkout                           # noqa: E402
 import perf_ledger                                                 # noqa: E402
 import perf_pass                                                   # noqa: E402
 import retro_bench                                                 # noqa: E402
+import suite_counts                                                # noqa: E402
 import timings                                                     # noqa: E402
 
 BOARD_PY = os.path.join(HERE, "board.py")
@@ -234,8 +241,10 @@ class Row:
         self.name = name
         self.image = "-"
         self.headroom = "-"
-        self.passed = self.skipped = self.failed = None
+        self.passed = self.skipped = self.failed = self.not_run = None
         self.failing = []
+        # Where the suite found the console away from its desk.
+        self.brought = []
         self.note = ""
         self.logs = []
         # The suite's perf record, or why there is none ("" when it did not run).
@@ -255,9 +264,15 @@ class Row:
         """The log of the step that stopped the row or ran its suite."""
         return self.logs[-1]
 
+    def count(self, got):
+        """A suite's `Counts` into the row."""
+        for k in suite_counts.Counts._fields:
+            setattr(self, k, getattr(got, k))
+
     @property
     def ok(self):
-        return not self.note and self.failed in (0, None) and not self.perf_fails
+        return (not self.note and self.failed in (0, None) and not self.not_run
+                and not self.perf_fails)
 
     def cells(self):
         def n(v):
@@ -270,7 +285,7 @@ class Row:
         over = SUITE_TARGET_S.get(self.name) and self.ran is not None \
             and self.ran > SUITE_TARGET_S[self.name]
         return ([self.name, self.image, self.headroom, n(self.passed),
-                 n(self.skipped), n(self.failed)]
+                 n(self.skipped), n(self.failed), n(self.not_run)]
                 + [t(self.times[k]) + ("!" if k == "suite" and over else "") for k in STEPS]
                 + [why])
 
@@ -429,24 +444,20 @@ def past_target(rows):
     return out
 
 
-def junit_counts(path):
-    """(passed, skipped, failed, [failing test names]) from pytest's junit
-    XML, or None when there is none (the run never got that far)."""
-    try:
-        tree = ET.parse(path)
-    except (OSError, ET.ParseError):
-        return None
-    passed = skipped = 0
-    failing = []
-    for tc in tree.iter("testcase"):
-        tags = {c.tag for c in tc}
-        if tags & {"failure", "error"}:
-            failing.append(tc.get("name") or "?")
-        elif "skipped" in tags:
-            skipped += 1
-        else:
-            passed += 1
-    return passed, skipped, len(failing), failing
+def count_suite(row, xml, rc, path, partial):
+    """A suite's counts into `row`, from its junit XML and pytest's exit code
+    `rc`: a run that ended any other way than by its last check (0, or 1 with
+    failures; 5, none selected, for a `-k` one) is the row's note, for its XML
+    holds only what ran before."""
+    got = suite_counts.junit_counts(xml)
+    if got is None:
+        row.note = row.note or "suite did not run (%s)" % os.path.basename(path)
+        return
+    row.count(got)
+    if rc not in (0, 1, None) and not (rc == 5 and partial):
+        row.note = row.note or "suite ended early (%s): %s" % (
+            os.path.basename(path), got.ended if rc == suite_counts.ENDED and got.ended
+            else ", ".join(got.failing[-1:]) or "pytest's exit %s" % rc)
 
 
 def run_board(name, a, ctx):
@@ -581,17 +592,13 @@ def _run_board(row, a, ctx):
     env = glass_env(name, port)
     if os.path.exists(xml):
         os.remove(xml)
-    suite_perf(row, a, ctx, cmd, path, env)
+    rc = suite_perf(row, a, ctx, cmd, path, env)
     row.times["suite"] = time.monotonic() - t
     keep_junit(name, xml, partial=bool(a.k))
     if not a.k:
         row.ran = junit_seconds(xml)
-    got = junit_counts(xml)
-    if got is None:
-        stop("suite did not run", path)
-    else:
-        row.passed, row.skipped, row.failed, row.failing = got
-    if console and got is not None and "caches" in board_caps.caps(d):
+    count_suite(row, xml, rc, path, bool(a.k))
+    if console and not row.note and "caches" in board_caps.caps(d):
         chaos_stage(row, a, ctx)
     if console and not board.holders(port):
         run(verb("desk"), path)
@@ -622,7 +629,7 @@ def glass_env(name, port, peer=None, peer_port=None):
 def suite_perf(row, a, ctx, cmd, path, env):
     """A board's suite, which writes its perf record where it is told
     (MOYBYTE_PERF_OUT), read back into the row and, under `--record` alone,
-    appended to the board's history."""
+    appended to the board's history. Pytest's exit code."""
     out = os.path.join(ctx["logdir"], "%s.perf.json" % row.name)
     if os.path.exists(out):
         os.remove(out)
@@ -631,18 +638,19 @@ def suite_perf(row, a, ctx, cmd, path, env):
         env["MOYBYTE_PERF_OUT"] = out
         if not a.no_flash and row.image not in ("-", "?"):
             env["MOYBYTE_PERF_IMAGE"] = row.image
-    ctx["run"](cmd, path, env=env)
+    rc = ctx["run"](cmd, path, env=env)
     if a.no_perf or a.k:
-        return
+        return rc
     try:
         with open(out) as f:
             row.perf = json.load(f)
     except (OSError, ValueError):
         row.perf_note = "%s: the suite wrote no perf record (%s)" % (
             row.name, os.path.basename(path))
-        return
+        return rc
     if a.record:
         perf_pass.append(row.perf)
+    return rc
 
 
 def perf_gate(rows):
@@ -679,15 +687,11 @@ def chaos_stage(row, a, ctx):
         env = glass_env(name, port)
         env["MOYBYTE_GLASS_CHAOS"] = mode
         t = time.monotonic()
-        run(suite_cmd(SUITE, xml, a.k), path, env=env)
+        rc = run(suite_cmd(SUITE, xml, a.k), path, env=env)
         run([sys.executable, BOARD_PY, name, "desk", "--port", port], path)
         r.times["suite"] = r.times["total"] = time.monotonic() - t
         keep_junit(r.name, xml, partial=bool(a.k))
-        got = junit_counts(xml)
-        if got is None:
-            r.note = "suite did not run (%s)" % os.path.basename(path)
-        else:
-            r.passed, r.skipped, r.failed, r.failing = got
+        count_suite(r, xml, rc, path, bool(a.k))
 
 
 # The version of the ESP-NOW shim in a C6's slave, None with none.
@@ -717,7 +721,7 @@ def pair_console(rows, ctx):
     lacks = {}
     for n in PAIR_CONSOLES:
         row = rows.get(n)
-        if row is not None and row.passed is not None:
+        if row is not None and row.passed is not None and not row.note:
             why = link_lack(n, ctx)
             if why is None:
                 return n, lacks
@@ -799,10 +803,10 @@ def pair_stage(a, ctx, rows, names):
         xml = stem + ".junit.xml"
         if os.path.exists(xml):
             os.remove(xml)
-        t = time.monotonic()
+        t, rc = time.monotonic(), None
         try:
-            ctx["run"](suite_cmd(PAIR, xml, a.k), path,
-                       env=glass_env(n, ports[n], peer, ports[peer]))
+            rc = ctx["run"](suite_cmd(PAIR, xml, a.k), path,
+                            env=glass_env(n, ports[n], peer, ports[peer]))
             if console:
                 ctx["run"]([sys.executable, BOARD_PY, peer, "desk", "--port",
                             ports[peer]], path)
@@ -810,11 +814,7 @@ def pair_stage(a, ctx, rows, names):
             row.note = "pass error: %s" % (str(exc).splitlines() or [repr(exc)])[0]
         row.times["suite"] = row.times["total"] = time.monotonic() - t
         keep_junit(row.name, xml, partial=bool(a.k))
-        got = junit_counts(xml)
-        if got is None:
-            row.note = row.note or "suite did not run (%s)" % os.path.basename(path)
-        else:
-            row.passed, row.skipped, row.failed, row.failing = got
+        count_suite(row, xml, rc, path, bool(a.k))
     return out
 
 
@@ -881,10 +881,16 @@ def perf_blocks(rows):
     return "\n".join(out)
 
 
+def brought_back(rows):
+    """The lines that say where a suite found its console away from its desk
+    and brought it back: no failure, and never silent."""
+    return ["%s: brought back to its desk, %s" % (r.name, text) for r in rows for text in r.brought]
+
+
 # -- the table ----------------------------------------------------------------
 
 
-HEAD = (["board", "image", "headroom", "passed", "skipped", "failed"]
+HEAD = (["board", "image", "headroom", "passed", "skipped", "failed", "not-run"]
         + list(STEPS) + ["failing / stopped at"])
 
 
@@ -1039,7 +1045,7 @@ def _run(a, names, dirs, run, sessions, t0):
     wall = time.monotonic() - t0
     record(ordered, wall, web, ok)
     print(table(ordered))
-    for line in past_target(ordered):
+    for line in past_target(ordered) + brought_back(ordered):
         print(line)
     for r in ordered:
         if (r.note or r.failed) and r.logs:
