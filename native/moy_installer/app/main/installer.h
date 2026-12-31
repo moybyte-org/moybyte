@@ -104,6 +104,9 @@ static inline void screen_trouble(char *line, size_t cap, const char *why) {
 }
 #endif
 
+// Whether the console keeps its screen the other way up (native/moy_kernel/moy_screen.h).
+bool screen_flipped(void);
+
 // A panel's driver (screen_axs.c, screen_dsi.c): its framebuffer, panel-native,
 // MOY_KERNEL_PANEL_W x _H turned by _ROT.
 int panel_up(uint16_t **fb, const char **what);

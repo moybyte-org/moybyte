@@ -817,6 +817,27 @@ bool moy_kernel_turned(void) {
     return s_turned != 0;
 }
 
+static int16_t s_flip = -2;         // the kept way up, 1 the other
+static int8_t s_flipped = -1;       // this start's, -1 not asked yet
+
+int moy_kernel_flip_kept(void) {
+    if (!moy_board()->flips) {
+        return -1;
+    }
+    return kept_u8(MOY_KERNEL_NVS_FLIP, &s_flip, 1) == 1;
+}
+
+bool moy_kernel_flip_keep(bool on) {
+    return moy_board()->flips && keep_u8(MOY_KERNEL_NVS_FLIP, &s_flip, 1, on ? 1 : 0);
+}
+
+bool moy_kernel_flipped(void) {
+    if (s_flipped < 0) {
+        s_flipped = moy_kernel_flip_kept() == 1;
+    }
+    return s_flipped != 0;
+}
+
 #ifdef MOY_KERNEL_PANEL
 int moy_kernel_screen_w(void) {
     return moy_kernel_turned() ? MOY_KERNEL_PANEL_H : MOY_KERNEL_PANEL_W;

@@ -31,6 +31,7 @@
 // the rest of this file is the silicon's.
 #include "moy_dsi_panel.h"
 #include "../moy_kernel/moy_l2.h"
+#include "../moy_kernel/moy_screen.h"
 #if defined(MOY_DSI_PANEL_EK79007)
 #define MOY_DSI_PANEL_QSTR   MP_QSTR_ek79007
 #else
@@ -71,6 +72,9 @@ static volatile uint32_t s_refreshes;
 static volatile uint32_t s_lost;
 static uint32_t s_frame_us;     // a refresh's time
 static int64_t s_refreshed;     // when the last was done
+
+// The scan direction the panel was last told: both axes mirrored.
+static bool s_mirrored;
 
 // A task asleep until the next refresh (moy_dsi_kshow), woken by it.
 static TaskHandle_t volatile s_show_waiter;
@@ -190,9 +194,11 @@ static esp_err_t moy_dsi_bringup(const char **what) {
     };
     MOY_DSI_TRY(esp_lcd_dpi_panel_register_event_callbacks(s_panel, &cbs, NULL),
                 "refresh callback");
-#if MOY_DSI_MIRROR_XY
-    MOY_DSI_TRY(esp_lcd_panel_mirror(s_panel, true, true), "panel mirror");
-#endif
+    // Said at every start, and either way: a panel no reset line cleared may
+    // still scan as the last start asked.
+    const bool mirror = (MOY_DSI_MIRROR_XY != 0) != moy_kernel_flipped();
+    MOY_DSI_TRY(esp_lcd_panel_mirror(s_panel, mirror, mirror), "panel mirror");
+    s_mirrored = mirror;
     MOY_DSI_TRY(esp_lcd_dpi_panel_get_frame_buffer(s_panel, MOY_DSI_NUM_FBS,
                                                    &s_fbs[0], &s_fbs[1], &s_fbs[2]), "get fbs");
     s_nfbs = MOY_DSI_NUM_FBS;
@@ -373,6 +379,13 @@ static mp_obj_t moy_dsi_fb(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_dsi_fb_obj, 0, 1, moy_dsi_fb);
 
+// mirrored() -> whether the panel was told to scan both axes backwards, which no
+// buffer shows (`shot` reads the same either way up).
+static mp_obj_t moy_dsi_mirrored(void) {
+    return mp_obj_new_bool(s_mirrored);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(moy_dsi_mirrored_obj, moy_dsi_mirrored);
+
 static mp_obj_t moy_dsi_nfbs(void) {
     return MP_OBJ_NEW_SMALL_INT(s_nfbs);
 }
@@ -461,6 +474,7 @@ static const mp_rom_map_elem_t moy_dsi_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&moy_dsi_init_obj) },
     { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&moy_dsi_deinit_obj) },
     { MP_ROM_QSTR(MP_QSTR_fb), MP_ROM_PTR(&moy_dsi_fb_obj) },
+    { MP_ROM_QSTR(MP_QSTR_mirrored), MP_ROM_PTR(&moy_dsi_mirrored_obj) },
     { MP_ROM_QSTR(MP_QSTR_nfbs), MP_ROM_PTR(&moy_dsi_nfbs_obj) },
     { MP_ROM_QSTR(MP_QSTR_underruns), MP_ROM_PTR(&moy_dsi_underruns_obj) },
     { MP_ROM_QSTR(MP_QSTR_lost), MP_ROM_PTR(&moy_dsi_lost_obj) },

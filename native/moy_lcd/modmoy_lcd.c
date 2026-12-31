@@ -196,6 +196,7 @@
 #include "moy_lcd.h"
 #include "moy_lcd_panel.h" // the two panels' facts: the command bytes, the init blocks
 #include "moy_kmem.h"     // the frame buffers; moy_platform.h, the clock
+#include "moy_screen.h"   // moy_kernel_flipped: which way up this start
 #include "moy_board.h"    // the board's pins and write clock, read at the bring-up
 
 // ---- board facts: the spi2 row (header)
@@ -550,6 +551,10 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     MOY_LCD_TRY(esp_lcd_panel_mirror(s_panel, true, false), "mirror");
     #endif
     s_madctl = MOY_LCD_MADCTL;
+    if (moy_kernel_flipped()) {
+        s_madctl ^= MOY_LCD_MADCTL_FLIP;
+        MOY_LCD_TRY(esp_lcd_panel_io_tx_param(s_io, CMD_MADCTL, &s_madctl, 1), "madctl");
+    }
 
     for (size_t i = 0; i < MP_ARRAY_SIZE(MOY_LCD_INIT); i++) {
         const moy_lcd_cmd_t *c = &MOY_LCD_INIT[i];

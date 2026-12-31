@@ -96,4 +96,7 @@ static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
 #define MOY_LCD_MADCTL       0x68
 #endif
 
+// The same screen the other way up: MY and MX, both turned over.
+#define MOY_LCD_MADCTL_FLIP  0xC0
+
 #endif // MOY_LCD_PANEL_H

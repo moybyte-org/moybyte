@@ -41,7 +41,7 @@ def test_the_touch_controller_answers(board):
     size = glass.fact("touch", "size") or list(board.pyval(
         "(ws.sys_canvas.w, ws.sys_canvas.h)", strict=True))
     screen = board.pyval("ws.toggles.screen()", strict=True)
-    if screen is not None and (screen[0] == "portrait") != (size[1] > size[0]):
+    if screen is not None and screen[0].startswith("portrait") != (size[1] > size[0]):
         size = size[::-1]          # turned this start (Settings' Screen)
     assert list(got) == [True, 0] + list(size), got
 
