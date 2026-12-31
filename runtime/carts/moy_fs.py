@@ -152,6 +152,7 @@ _read_strict = _native.read_strict      # for a text that is written back change
 _pmem_read = _native.pmem_read
 _pmem_save = _native.pmem_save
 _save_wait = _native.save_wait
+_save_hush = _native.save_hush
 _save_file = _native.save_file
 _save_failed = _native.save_failed
 _save_busy = _native.save_busy

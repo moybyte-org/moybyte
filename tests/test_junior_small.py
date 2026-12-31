@@ -5,7 +5,7 @@ by the T-Deck's keys, each through the driver's real input."""
 import moy_store
 import pytest
 
-from runtime import console, host_app, moybyte, ticks
+from runtime import console, host_app, junior, moybyte, ticks
 from runtime import junior_rules as R
 from ws_helpers import hold_ticks
 
@@ -786,6 +786,15 @@ def test_no_collection_comes_beside_a_saves_writes(passes):
     passes.out = 60 << 10                           # less than the making itself would collect
     did = passes.on(lambda: ["make"] in passes.did)
     assert ["collect"] in did[:did.index(["make"])], did
+
+
+def test_the_saver_holds_its_writes_from_an_edit_to_its_own_save(passes, monkeypatch):
+    """The hush begins with the press and ends once the edit, on the glass, is saved."""
+    monkeypatch.setattr(junior, "_save_hush", lambda ms: passes.did[-1].append("hush" if ms else "write"))
+    passes.edit("press:b")
+    did = passes.on(lambda: "save" in passes.did[-1])
+    assert did[0][0] == "hush" and did[-1] == ["save", "write"], did
+    assert sum("hush" in d for d in did) == 1 and any("picture" in d for d in did[:-1]), did
 
 
 def test_an_edit_holds_the_making_of_the_one_before_it(passes):

@@ -185,6 +185,16 @@ int moy_store_vm_waits(void);
 // between, and on the internal flash rests after its writes always.
 void moy_store_saver(int on);
 int moy_store_is_saver(void);
+// THE HUSH. The console's word that an edit is on its way to the glass: for
+// `ms` from now (0: it is there), the saver begins no write on the internal
+// flash, each of which stands both cores still (moy_kvfs_raw). The saver takes
+// MOY_SAVE_HUSH_MS of it in all for each save (moy_store_hush_new), and none
+// while the VM waits for a write or the lock. moy_store_hushed is the saver's
+// question, asked once a tick: whether to wait one more.
+#define MOY_SAVE_HUSH_MS 300u
+void moy_store_hush(uint32_t ms);
+void moy_store_hush_new(void);
+bool moy_store_hushed(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
 // The ms since a store was last read or written (moy_store_tick says so by
 // moy_store_used), 0 while another task holds the lock or waits for it. The

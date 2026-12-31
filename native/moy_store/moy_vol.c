@@ -201,6 +201,32 @@ int moy_store_is_saver(void) {
     return __atomic_load_n(&s_saver, __ATOMIC_ACQUIRE) == moy_store_me();
 }
 
+static uint32_t s_hush_from, s_hush_ms;
+static uint32_t s_hush_left, s_hush_at; // the saver's own: the ms it may still wait, and since when it does
+
+void moy_store_hush(uint32_t ms) {
+    __atomic_store_n(&s_hush_from, now_us() / 1000u, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_hush_ms, ms, __ATOMIC_RELEASE);
+}
+
+void moy_store_hush_new(void) {
+    s_hush_left = MOY_SAVE_HUSH_MS;
+    s_hush_at = 0u;
+}
+
+bool moy_store_hushed(void) {
+    uint32_t now = now_us() / 1000u;
+    uint32_t ms = __atomic_load_n(&s_hush_ms, __ATOMIC_ACQUIRE);
+    if (s_hush_at != 0u) {
+        uint32_t took = now - s_hush_at;
+        s_hush_left -= took < s_hush_left ? took : s_hush_left;
+    }
+    bool on = ms != 0u && now - __atomic_load_n(&s_hush_from, __ATOMIC_RELAXED) < ms
+              && s_hush_left != 0u && !moy_store_vm_waits();
+    s_hush_at = on ? (now != 0u ? now : 1u) : 0u;
+    return on;
+}
+
 void moy_store_refill(bool on) {
     #ifdef QUIET
     s_refill = on;

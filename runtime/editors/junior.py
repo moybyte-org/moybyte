@@ -65,6 +65,7 @@ import junior_hints as Hn
 import junior_pics as _pics
 from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import SCENE_EXT
+from moy_fs import _save_hush
 
 _ASK = (0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100)   # Moy's "?"
 
@@ -96,6 +97,7 @@ TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
 HIST_H, HIST_PITCH = 64, 72
 TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
 SOLID_W, SOLID_H = 72, 64        # a thing's solid switch: its picture, then the switch
+HUSH_MS = 300                    # an edit on its way to the glass (moy_vol.h, THE HUSH)
 WORDS_FOOT = 4                   # what a word or a key's cap under a tile reaches below its strip
 HOW_W = 84                       # a counter's look in the game, beside its tile
 COUNTERS = -2                    # a picker's `strip` while it is the counters row's
@@ -688,9 +690,11 @@ class Junior:
         app = ws.editor_app
         if app.playing():
             app.reload()
-        elif not self._save_owed:
-            self._save_owed = True
-            ws.when_still(self._save)
+        else:
+            _save_hush(HUSH_MS)         # till its own save, the one before it writes nothing
+            if not self._save_owed:
+                self._save_owed = True
+                ws.when_still(self._save)
         ws.mark_dirty()
 
     def _save(self):
@@ -700,6 +704,7 @@ class Junior:
         app = self.ws.editor_app
         if app._junior() is self:       # left in the same frame, that saved
             app.save_current(finish=False)
+        _save_hush(0)
 
     def undo(self, redo=False):
         """The step of the cart's journal behind (`redo`: ahead of) where it
