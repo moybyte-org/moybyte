@@ -41,7 +41,11 @@
  * dither: the 4x4 ordered blend of the two nearest stops; 3, a drawing's: smooth,
  * and what RGB565 drops of a row's colour spread over its pixels by the same
  * 4x4 order, so that a long pale or dark gradient shows no bands), its stops spread
- * over the shape's own rows. Edges are anti-aliased at 16 coverage levels and
+ * over the shape's own rows; or a colour run over the shape's box, each of its stops with an alpha of its own
+ * behind its blue: 4, across it, `steps` 256ths of a turn clockwise from left to right; 5, round,
+ * from its middle to its rim and that colour past it, the middle moved by `steps`: its high four bits to the right
+ * and its low four down, each -8 to 7 eighths of half the box. A wave and a text have no run and take its
+ * stops down their rows, or its first. Edges are anti-aliased at 16 coverage levels and
  * a shape's coverage is scaled by its alpha. What a drawing mixes, whatever its
  * paint, is spread by the 4x4 order too, each of its shapes by an order of its own,
  * so that many faint ones on one place add up to their mix.
@@ -59,6 +63,8 @@ enum {
     MG_BD_FILL, MG_BD_BAND, MG_BD_CIRCLE, MG_BD_ELLIPSE, MG_BD_RRECT, MG_BD_PIE, MG_BD_WAVE,
     MG_BD_POLY, MG_BD_TEXT, MG_BD_MOVE, MG_BD_EASE, MG_BD_KINDS
 };
+
+enum { MG_BD_ACROSS = 4, MG_BD_ROUND };  // the modes that are a colour run
 
 #define MG_BD_SHAPES 16         // a theme's surface
 #define MG_DRAWING_SHAPES 256   // a drawing
