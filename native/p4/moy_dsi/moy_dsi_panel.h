@@ -46,6 +46,7 @@ typedef ek79007_vendor_config_t moy_dsi_vendor_config_t;
 // reset GPIO27, DSI PHY on LDO channel 3 @ 2.5V. The factory demo mirrors
 // both axes after init (MADCTL GS|SS) -- a 180-degree image, which is the
 // orientation its LVGL demo ran in and what MOY_DSI_MIRROR_XY reproduces.
+// Settings' Screen the other way up turns either choice over (moy_kernel_flipped).
 // Board README carries the portrait-vs-landscape decision; this file only
 // knows the glass is 800 wide.
 #include "esp_lcd_jd9365.h"

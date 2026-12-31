@@ -457,6 +457,9 @@ bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
         if (moy_kernel_turned()) {
             moy_touch_map_turn(&m);         // the screen this start (moy_screen.h)
         }
+        if (moy_kernel_flipped()) {
+            moy_touch_map_flip(&m);
+        }
         moy_touchdev_init(&s_touch, b->touch.kind, b->touch.addr, &m,
                           b->touch.extrapolate, 0.5f,
                           b->touch.hold_ms != 0 ? b->touch.hold_ms : MOY_TOUCH_HOLD_MS);

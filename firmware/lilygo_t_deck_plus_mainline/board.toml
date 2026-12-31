@@ -51,6 +51,7 @@ window manager here and the windowed desktop tier wrong -- see the
 #     for controls that are no longer on the screen.
 # The 7" P4 was declared the same day; its board.toml has the opposite
 # arithmetic, and chrome.chrome_scale_floor's docstring carries both.
+# Nor `flips`, the screen the other way up: the keyboard is fixed under it.
 
 # ---------------------------------------------------------------------------
 

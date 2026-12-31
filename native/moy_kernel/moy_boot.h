@@ -195,6 +195,8 @@ bool moy_kernel_boot_anim_keep(bool on);
 // console or by the installer, which reads the same key (its card_up).
 #define MOY_KERNEL_NVS "moy_kernel"
 #define MOY_KERNEL_NVS_CARD "card"
+// The screen the other way up (moy_screen.h), read by the installer too.
+#define MOY_KERNEL_NVS_FLIP "flip"
 bool moy_kernel_card_kept(void);
 bool moy_kernel_card_keep(bool on);
 

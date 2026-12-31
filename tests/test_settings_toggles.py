@@ -31,6 +31,8 @@ import ast
 import inspect
 from pathlib import Path
 
+import pytest
+
 from runtime import host_app
 from runtime.settings_model import SETTINGS_TOGGLES
 from ws_helpers import build_ws
@@ -485,35 +487,56 @@ def test_use_card_is_kept_where_the_next_start_reads_it_and_nowhere_else(tmp_pat
 
 
 class _Screen:
-    """The kernel's kept orientation as `moy_kernel.screen` is: no argument
-    reads the next start's, one keeps it."""
+    """The kernel's screen as moy_kernel's screen_ways, screen_now and screen
+    are: this start's way, and the kept one of the next."""
 
-    def __init__(self, name):
-        self.name = name
+    def __init__(self, now, name, ways):
+        self.now, self.name, self.ways = now, name, ways
         self.writes = []
 
-    def __call__(self, *name):
+    def screen_ways(self):
+        return self.ways
+
+    def screen_now(self):
+        return self.now
+
+    def screen_native(self):
+        return "portrait"
+
+    def screen(self, *name):
         if name:
+            assert name[0] in self.ways
             self.writes.append(name[0])
             self.name = name[0]
             return True
         return self.name
 
 
-def test_screen_is_kept_for_the_next_start_which_settings_says_and_offers(tmp_path):
-    """Screen (native/moy_kernel/moy_screen.h's moy_kernel_turned): a row only
-    where the board's screen turns; a pick goes to the kernel, never to
-    system/settings, and while it differs from this start's the page says
-    it takes the next start and offers the restart, which is the system
-    menu's."""
+def test_a_screen_that_stands_one_way_has_no_row(tmp_path):
+    """No panel, or a panel that neither turns nor flips: no fake choice."""
+    ws = build_ws(tmp_path)
+    for kernel in (None, object(), _Screen("landscape", "landscape", ("landscape",))):
+        ws.toggles._screen, ws.toggles._ways = kernel, None
+        ws.settings_layer._rows_cache = None
+        assert ws.toggles.screen_ways() == () and ws.toggles.screen() is None
+        ws.toggles.set_screen("portrait")
+        assert "screen" not in [r[0] for r in ws.settings_layer._settings_rows()]
+
+
+@pytest.mark.parametrize("ways", [("landscape", "landscape_flipped"),
+                                  ("landscape", "landscape_flipped", "portrait", "portrait_flipped"),
+                                  ("portrait", "landscape")])
+def test_screen_is_kept_for_the_next_start_which_settings_says_and_offers(tmp_path, ways):
+    """Screen (native/moy_kernel/moy_screen.h): a row with each way the board's
+    screen stands; a pick goes to the kernel, never to system/settings, and
+    while it differs from this start's the page says it takes the next start
+    and offers the restart, which is the system menu's."""
     from runtime import host_app
     import settings_rows
     ws = build_ws(tmp_path)
-    assert ws.toggles.screen_keep() is None and ws.toggles.screen() is None
-    assert "screen" not in [r[0] for r in ws.settings_layer._settings_rows()]
-    kept = _Screen("landscape" if ws.sys_canvas.h > ws.sys_canvas.w else "portrait")
-    now = "portrait" if kept.name == "landscape" else "landscape"
-    ws.toggles._screen = kept
+    now = ways[0]
+    kept = _Screen(now, ways[1], ways)
+    ws.toggles._screen, ws.toggles._ways = kept, None
     ws.settings_layer._rows_cache = None
     assert "screen" in [r[0] for r in ws.settings_layer._settings_rows()]
     assert ws.toggles.screen() == (now, kept.name)
@@ -522,15 +545,20 @@ def test_screen_is_kept_for_the_next_start_which_settings_says_and_offers(tmp_pa
     drv.frame(1 / 30)
     s = settings_rows.s
     assert s.has_screen and s.screen == kept.name and s.screen_moved
+    assert s.screen_said == settings_rows.NEXT_START
+    assert [r.v for r in s.screens] == list(ways) and all(r.word for r in s.screens)
     ws.toggles.set_screen(now)
     ws.settings_layer.rows.due = True   # a source with no gen: read within the second, here now
     drv.frame(1 / 30)
     assert kept.writes == [now] and ws.system.get("screen") is None
     assert s.screen == now and not s.screen_moved
-    ws.settings_layer.step_row("screen", 1)
+    assert s.screen_said == ("Upright is fastest on this screen" if "portrait" in ways else "")
+    for way in ways[1:] + ways[:2]:             # round them all, and on to the second
+        ws.settings_layer.step_row("screen", 1)
+        assert kept.writes[-1] == way
     ws.settings_layer.rows.due = True
     drv.frame(1 / 30)
-    assert kept.writes == [now, kept.name] and s.screen_moved
+    assert s.screen == ways[1] and s.screen_moved
     resets = []
     ws.reboot_hook = lambda: resets.append(1)
     ws.settings_layer.rows.engine.run(settings_rows.restart, action="restart")

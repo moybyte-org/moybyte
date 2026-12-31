@@ -136,8 +136,10 @@ as a Home Assistant panel.
   **Which way is up is ONE knob**: `MOY_KERNEL_PANEL_ROT` in
   `mpconfigboard.h` (the default 270, or 90, the PPA's counter-clockwise),
   live for a session as `py comp.set_angle(90)` over the dev channel — the
-  panel is driven UNMIRRORED (`MOY_DSI_MIRROR_XY=0`) so that knob is the only
-  one, and upright is `MOY_KERNEL_PANEL_ROT_TURNED`, 0 here
+  board's own way up drives the panel UNMIRRORED (`MOY_DSI_MIRROR_XY=0`), and
+  Settings' Screen the other way up (board.toml's `[panel] flips`) mirrors both
+  axes in the panel (MADCTL), upright and landscape alike, at no cost a frame;
+  `moy_dsi.mirrored()` says which it was told. Upright is `MOY_KERNEL_PANEL_ROT_TURNED`, 0 here
   (`native/moy_kernel/moy_screen.h`). **270 is up on the
   desk** (owner, 2026-09-06: the first build's 90 came up flipped).
 - **The GSL3680 is RAM-LOADED**: it has no flash, so the kernel's driver
@@ -251,7 +253,7 @@ plus the P4 extras `bt`/`union`/`cache`.
   native_sources`), the device allowlist (adds `p4_canvas`), `[flash]`/`[serial]`
   with the USB-Serial/JTAG facts.
 - `boards/MOYBYTE_GUITION_P4/` — `mpconfigboard.cmake` (the C6_WIFI fragments,
-  `MOY_DSI_PANEL_JD9365=1`, `MOY_DSI_MIRROR_XY=1`, the touch firmware as a
+  `MOY_DSI_PANEL_JD9365=1`, `MOY_DSI_MIRROR_XY=0`, the touch firmware as a
   board source), `mpconfigboard.h` (the touch's pins and knobs,
   `MOY_INPUT_TOUCH_*`), `gsl_fw_jc8012.c` (the touch firmware — generated,
   but checked in: it is a panel fact),

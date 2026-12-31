@@ -60,6 +60,9 @@ diagonal_in = 3.5
 # screens, the touch map and the console's layout all follow it. The
 # installer in the factory partition draws the board's own.
 orientations = ["portrait", "landscape"]
+# Not until somebody has seen it on this glass: its MADCTL takes no MV, and
+# nobody has looked at MY and MX (`moy_axs.set_madctl(0xC0)` shows it).
+flips = false
 
 # ---------------------------------------------------------------------------
 
