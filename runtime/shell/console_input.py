@@ -922,7 +922,7 @@ class InputRouter:
             _ui_draw.on_bar(bl.focus is not None and ws.modal_layer() is None
                             and not ws.about)
             return took
-        if held and not tp.grab:
+        if held:
             return False
         where = self.bar_where() if (edge or (pressed and i.steps("up"))) else None
         if where is None:
