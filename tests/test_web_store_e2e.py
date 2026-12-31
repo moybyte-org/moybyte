@@ -545,9 +545,9 @@ def test_a_zero_s_page_asks_the_board_for_an_official_cart(tmp_path):
 _TAG = "firmware-beta"
 
 
-def _site_release(tmp_path, pages, tamper=False):
-    """A release of Bullet Storm, an official cart no store is seeded with,
-    signed with the test key and mirrored on PAGES as os.moybyte.com mirrors
+def _site_release(tmp_path, pages, tamper=False, ids=("moybyte.bullet_storm",)):
+    """A release of `ids` (Bullet Storm), official carts no store is seeded
+    with, signed with the test key and mirrored on PAGES as os.moybyte.com mirrors
     one (tools/pack_store.py): the mirror's index URL, the page's `own`.
     `tamper` changes the mirrored index after it was signed."""
     sys.path.insert(0, str(ROOT / "tools"))
@@ -556,7 +556,8 @@ def _site_release(tmp_path, pages, tamper=False):
     from test_official_carts import SEEDS, _page
     from test_pkg import _sign
     seeds = tmp_path / "seeds"
-    shutil.copytree(SEEDS / "moybyte.bullet_storm.moy", seeds / "moybyte.bullet_storm.moy")
+    for cid in ids:
+        shutil.copytree(SEEDS / (cid + ".moy"), seeds / (cid + ".moy"))
     rel = tmp_path / "release"
     rel.mkdir()
     web_pack.publish_addon(_page(tmp_path), str(rel), "p4", 9, seeds=str(seeds))
@@ -654,6 +655,117 @@ def test_the_site_s_player_lists_nothing_from_a_tampered_release(tmp_path):
         got = json.loads(js[0])
         assert got["carts"]["moybyte.bullet_storm.moy"] is None
         assert not [p for p in pages.asked if p.endswith(".zip")], pages.asked
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+        pages.stop()
+
+
+# A cart folder's whole tree in OPFS, {path: sha256}, and what is left in staging.
+_TREES = """(async () => {
+  const root = await navigator.storage.getDirectory(), out = {carts: {}, staging: []};
+  const walk = async (d, under, into) => {
+    for await (const [n, h] of d.entries()) {
+      if (h.kind === 'directory') { await walk(h, under + n + '/', into); continue; }
+      const s = await crypto.subtle.digest('SHA-256', await (await h.getFile()).arrayBuffer());
+      into[under + n] = Array.from(new Uint8Array(s)).map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+  };
+  const carts = await root.getDirectoryHandle('carts');
+  for await (const [n, h] of carts.entries()) await walk(h, '', out.carts[n] = {});
+  try { for await (const [n] of (await root.getDirectoryHandle('install')).entries()) out.staging.push(n); } catch (e) {}
+  return JSON.stringify(out);
+})()"""
+
+
+def _focus_on(stop):
+    """A step that holds until the page in front has its focus on `stop` (the
+    engine keeps 31 bytes of a stop's name)."""
+    return {"waitFor": "window.__moyState().then(s => s.input.stop === %s)" % json.dumps(stop[:31])}
+
+
+# How many colours a corner of the desk that no window covers shows: the
+# console's own wallpaper has a few, a picture many.
+_DESK_COLOURS = """(() => {
+  const c = document.getElementById('cv'), x = c.width * 0.8 | 0, y = c.height * 0.75 | 0;
+  const d = new Uint32Array(c.getContext('2d').getImageData(x, y, c.width - x, c.height - y).data.buffer);
+  return new Set(d).size;
+})()"""
+
+# Whether the store of record names the theme the pick made (system/settings):
+# the last thing a wallpaper's pick writes, some seconds after it shows.
+_THEME_KEPT = """(async () => {
+  let d = await navigator.storage.getDirectory();
+  try {
+    for (const n of ['system', 'system']) d = await d.getDirectoryHandle(n);
+    return (await (await (await d.getFileHandle('settings')).getFile()).text()).includes('theme = "custom"');
+  } catch (e) { return false; }
+})()"""
+
+_BIG = {"width": 1900, "height": 1260, "dpr": 1, "mobile": False}
+
+
+def test_every_official_cart_installs_whole_and_a_wallpaper_stays_in_use(tmp_path):
+    """Every official cart no store is seeded with, from a release's own index:
+    each lands in OPFS as the release packs it, its subfolders too, on a large
+    desk in the window Get Carts opens in; a moving wallpaper put in use from
+    its page is still the wallpaper after a reload."""
+    web_e2e.require("store", "carts")
+    from test_official_carts import SEEDS
+    ids = [d.name[:-4] for d in sorted(SEEDS.iterdir()) if d.name.endswith(".moy")
+           and json.loads((d / "manifest.json").read_text()).get("moybyte", {}).get("seed") is False]
+    pages = web_e2e.Host(cors=True)
+    own = _site_release(tmp_path, pages, ids=ids)
+    entries = [c for c in json.loads(pages.files[own[len(pages.base):]])["carts"] if c["runtime"] != "web"]
+    want = {c["folder"]: {n: f["sha256"] for n, f in c["assets"][0]["files"].items()} for c in entries}
+    assert sorted(want) == [i + ".moy" for i in ids]
+    assert any("/" in n for files in want.values() for n in files), "no cart with a subfolder"
+    site = _site_console(tmp_path, own, pages)
+    server, base = web_e2e.serve(site, web_e2e.free_port())
+    wall = "moybyte.harbour_town.moy"
+    # The shelf is by name, and two touches at once are not a mouse's.
+    order = [c["folder"] for c in sorted(entries, key=lambda c: c["name"].lower())]
+    gets = [f for f in order if f != "moybyte.two_paddles.moy"]
+    first = _focus_on(order[0] + "/open")
+
+    def opened(folder):
+        """From a page just loaded: down the shelf, three cards a row, then
+        along it to the cart, and in."""
+        steps, at, i = [first], 0, order.index(folder)
+        while at != i:
+            down = at // 3 < i // 3
+            at += 3 if down else 1
+            steps += [{"key": "ArrowDown" if down else "ArrowRight"}, _focus_on(order[at] + "/open")]
+        return steps + [{"key": "Enter"}]
+
+    steps = [first, {"shot": "list"}]
+    for f in gets:
+        steps += opened(f) + [
+            _focus_on("get"), {"key": "Enter"},
+            {"waitFor": "window.__moyInstalled === %s" % json.dumps(f)},
+            {"js": "window.__moyInstalled = null, window.__moyState = async () => ({input: {}}), "
+                   "location.reload(), 'again'"}, web_e2e.DRAWN]
+    steps += opened(wall) + [
+        _focus_on("use"), {"js": _TREES}, {"js": _DESK_COLOURS}, {"key": "Enter"},
+        {"waitFor": _DESK_COLOURS + " > 20"}, {"shot": "used"},
+        {"waitFor": _THEME_KEPT}]
+    try:
+        out, js = web_e2e.run(tmp_path, "every", "?desktop=1&dev=1&cart=moybyte.get_carts.moy", steps,
+                              base, tmp_path / "chrome", device=_BIG)
+        js = js[len(gets):]
+        trees = json.loads(js[0])
+        assert trees["staging"] == []
+        for folder in gets:
+            got = trees["carts"].get(folder) or {}
+            whole = {n: h for n, h in want[folder].items() if ".esp32" not in n}   # a board's modules are not a page's
+            assert {n: got.get(n) for n in whole} == whole, folder
+        assert js[1] < 10, "the desk showed a picture before one was chosen"
+        out, js = web_e2e.run(tmp_path, "again", "?desktop=1&dev=1",
+                              [web_e2e.DRAWN, {"waitFor": _DESK_COLOURS + " > 20"}, {"shot": "desk"},
+                               {"js": _TREES}],
+                              base, tmp_path / "chrome", device=_BIG)
+        now = json.loads(js[0])["carts"]
+        assert {f: now.get(f) for f in trees["carts"]} == trees["carts"]
     finally:
         server.terminate()
         server.wait(timeout=10)

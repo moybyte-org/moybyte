@@ -283,12 +283,11 @@ def saver_picture(value, glass):
 def savers(ws):
     """[(cart, its picture's name)]: the wallpapers with a picture for this
     glass as its screensaver. None on a desk, whose saver is its wallpaper."""
-    cv = ws.sys_canvas
     out = []
     if not getattr(ws.wm, "has_desk", False):
         for cart in ws.carts.all:
             if cart.get("type") == "wallpaper":
-                name = saver_picture(cart.get("saver"), (cv.w, cv.h))
+                name = saver_picture(cart.get("saver"), ws.panel_wh)
                 if name is not None:
                     out.append((cart, name))
     return out

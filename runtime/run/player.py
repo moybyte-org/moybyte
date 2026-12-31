@@ -1180,7 +1180,7 @@ class Player(PlayerDiag):
         if not _perms.plays_here(cart):
             return self._refuse_notice(_ui_draw.s("say.faster_text"), _ui_draw.s("say.faster"),
                                        "its wasm module is the browser's alone")
-        short = needs_notice(cart, touches(ws), (ws.sys_canvas.w, ws.sys_canvas.h))
+        short = needs_notice(cart, touches(ws), ws.panel_wh)
         if short is not None:
             if not playtest:
                 return self._refuse_notice(short[0], short[1])

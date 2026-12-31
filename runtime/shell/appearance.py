@@ -408,9 +408,8 @@ class Appearance:
         launcher grid -- wallpapers are a backdrop category chosen in the Appearance app,
         so they leave the launcher RUN-grid (spec shell_ux_v1.md) but stay discoverable
         here. One for a larger screen than this console's is none of them."""
-        cv = self.ws.sys_canvas
         return [c for c in self.ws.carts.all if c.get("type") == "wallpaper"
-                and screen_why(c, (cv.w, cv.h), True) is None]
+                and screen_why(c, self.ws.panel_wh, True) is None]
 
     def wallpaper_options(self):
         """Every wallpaper cart's id (My Art's is PICTURE). NONE, the
