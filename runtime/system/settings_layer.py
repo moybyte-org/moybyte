@@ -1635,8 +1635,10 @@ class SettingsLayer(Layer):
             return True
         if click:
             ws.ach_ui._secret_taps = 0
+        host = self._input_host()
         down = bool(getattr(ws.pointer, "down", False))
-        if self._input_host().point(px, py, click, down) and not down:
+        lift = not down and (click or host.hold)
+        if host.point(px, py, click, down) and lift:
             ws.mark_dirty()         # a tap acts in the frame that draws it, a game's beside it or not
         return True
 

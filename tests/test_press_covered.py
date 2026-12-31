@@ -177,6 +177,23 @@ def test_a_drag_let_go_over_the_keyboard_ends_on_its_page(tmp_path):
     assert not host.hold and host.tap == 0 and ws.osk.down < 0
 
 
+def test_a_mouse_over_settings_marks_no_whole_frame(tmp_path):
+    """The rows a mouse passes light up in the pointer's own redraw: the desk is not marked, whose
+    every window would paint for it."""
+    ws, drv = _desk(tmp_path)
+    ws.open_settings()
+    _painted(ws, drv, 6)
+    x, y, w, h = ws.wm.windows["settings"].content_rect()
+    drv.hover(x + w // 3, y + 20)
+    _painted(ws, drv, 3)
+    marked, mark = [], ws.mark_dirty
+    ws.mark_dirty = lambda *a: (marked.append(1), mark(*a))[1]
+    for dy in range(30, h - 20, 12):
+        drv.hover(x + w // 3, y + dy)
+        drv.frame(1 / 30)
+    assert not marked, "%d of the moves marked the desk" % len(marked)
+
+
 @pytest.mark.parametrize("app", ["settings", "tasks", "files", "getcarts", "myart", "storybook", "handbook",
                                  "terminal"])
 def test_a_tap_in_a_window_beside_a_running_game_is_drawn(tmp_path, app):
