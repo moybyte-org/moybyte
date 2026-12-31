@@ -656,7 +656,7 @@ nor those docs will warn you about:
   socket itself; a host with no bridge 404s the probe.
 - **THE BROWSER CONSOLE IS A BACKGROUND SERVICE, AS SSH IS** (owner,
   2026-11-10, #256; it replaced 2026-08-25's parked glass): Settings' Browser
-  console switch (and Services' row) serves the page while the glass stays
+  console switch (and its row in Running in the background) serves the page while the glass stays
   live, kept across a reboot and off until turned on (`web_console.SWITCH`;
   SSH's is off until turned on on a console too). Its connection screen is
   how a browser pairs, opened from the row and left back to Settings with
