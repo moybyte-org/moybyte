@@ -1821,7 +1821,7 @@ class SettingsLayer(Layer):
         self._host.begin(ws.sys_canvas, ws.theme_colors, rect, desk, ws.windowed_chrome)
         self.rows.draw(ws.sys_canvas, ws.theme_colors, rect, desk, dt=self._dt, pressed=False)
         self._host.end()
-        sb = self._host.box("quick/open_quick")
+        sb = self._host.box("general/open_general")
         rx = (sb[0] + sb[2] + 4) if sb is not None else (cx + (cw * 38) // 100 + 2)
         self._app_right_x = rx
         rrect = (rx, cy, cx + cw - rx, ch)

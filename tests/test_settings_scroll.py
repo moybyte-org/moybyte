@@ -363,7 +363,7 @@ def test_a_wide_page_stands_in_a_column_and_no_other_does(tmp_path):
         sl = ws.settings_layer
         assert sl.rows.two is is_two, (size, fs, full)
         if is_two:
-            sx, _sy, sw, _sh = sl._host.box("quick/open_quick")
+            sx, _sy, sw, _sh = sl._host.box("general/open_general")
             wx, _wy, ww, _wh = sl._host.box("wifi")
             assert sx + sw < wx and ww > sw, (size, (sx, sw), (wx, ww))
         else:
@@ -458,7 +458,7 @@ def test_a_link_on_a_wide_desk_shows_its_section_beside_the_first_page(tmp_path)
     sl = ws.settings_layer
     assert sl._focused == "ota_channel" and not sl.rows.over()
     kinds = sl.rows.kinds()
-    assert "quick/open_quick" in kinds and "updates/section" in kinds
+    assert "general/open_general" in kinds and "updates/section" in kinds
 
 
 @pytest.mark.parametrize("kw,expect_split", [
