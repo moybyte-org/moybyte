@@ -783,6 +783,14 @@ static void mark_publish(const char *path, size_t plen, uint32_t chars, uint32_t
     if (r == NULL) {
         return;
     }
+    if (r->state == MARK_UNREAD) {      // since the boot: the save it names may be cut, and
+        moy_buf_t b;                    // only a read under that name finishes it
+        load_mark(r);
+        if (r->state == MARK_SET && !(r->mlen == plen && memcmp(r->mpath, path, plen) == 0)
+            && moy_fs_read(r->mpath, NULL, &b) == 0) {
+            moy_buf_free(&b);
+        }
+    }
     size_t mn = r->len + sizeof(PUBLISH);
     char *mark = moy_store_alloc(mn);
     char *line = moy_store_alloc(plen + 32u);

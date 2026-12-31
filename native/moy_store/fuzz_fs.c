@@ -1083,6 +1083,9 @@ static void one_sequence(void) {
 
 static void one_verify(void) {
     moy_buf_t f;
+    if (n1 == n2) {                             // another file saved before this one is read
+        CHECK(moy_fs_publish(JCART "/config.json", "{}", 2) == 0);
+    }
     CHECK(moy_journal_recover(JCART, &f) == 0);
     CHECK(moy_journal_follow(JCART, ONE, 1, 9) == 0);
     uint32_t gen = moy_journal_gen();

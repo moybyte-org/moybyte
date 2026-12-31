@@ -65,6 +65,9 @@
 #                    redo log's value is the FAT torn write, which nothing else
 #                    can see.
 #
+# One marker a root, so the first publish after a boot reads the file it names
+# before it names another: that save may be the one the power cut.
+#
 # The marker is best-effort at the writing end: if it cannot be written the save
 # still goes through, one save without torn-write detection rather than a save
 # refused on a medium that is already failing. With NO root registered
