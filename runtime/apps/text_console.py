@@ -456,7 +456,7 @@ class TextConsole:
         run = self._served()
         cv = run.canvas
         fs = max(1, int(getattr(cv, "font_scale", 1) or 1))
-        rect = run.player.ws.app_content_rect() if run.player is not None else (0, 0, cv.w, cv.h)
+        rect = run.player.face.content_rect() if run.player is not None else (0, 0, cv.w, cv.h)
         self.cols = max(self.MIN_COLS, (rect[2] - 16 * fs) // (_ui_draw.font("mono")[1] * fs))
         moved = self._shown_gen != self._gen
         self._sync()

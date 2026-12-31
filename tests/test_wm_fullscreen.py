@@ -92,7 +92,7 @@ def test_the_strip_control_enters_and_the_corner_restore_leaves(tmp_path):
     assert win.full() and (win.x, win.y, win.w, win.h) == (0, 0, 1024, 600)
     assert ws.wm.full_cover() == ws.wm.z_order.index("files")
     # the row above the content: Files draws no band of its own
-    assert win.row == ws.wm._row_h() == 40
+    assert win.row == ws.wm.row_h() == 40
     assert win.content_rect() == (0, 40, 1024, 560)
     assert (win.buf.w, win.buf.h) == (1024, 560)
     assert win.ctx.layout.w == 1024 and win.ctx.layout.h == 560
@@ -323,7 +323,7 @@ def test_a_window_bound_app_cart_full_screen_is_an_app_window(tmp_path):
     drv = _drv(ws)
     _tap(ws, drv, *_centre(_btn(ws, win, "max")))
     assert win.full() and (win.x, win.y, win.w, win.h) == (0, 0, 1024, 600)
-    assert win.row == wm._row_h() == 40
+    assert win.row == wm.row_h() == 40
     assert win.content_rect() == (0, 40, 1024, 560)
     assert wm.app_window_content() == (1024, 560)       # the content reaches the glass's foot
     assert wm._player_view(win) == (0, 40, 1)
@@ -403,7 +403,7 @@ def test_a_page_whose_strip_is_its_title_starts_under_the_full_screen_row(tmp_pa
     win = ws.wm.windows[kind]
     ws.wm.toggle_max(win)
     _frames(ws, 4)
-    row = ws.wm._row_h()
+    row = ws.wm.row_h()
     layer = ws.settings_layer if kind == "settings" else ws.tasks_layer
     _x, cy, _w, _h = win.content_rect()
     assert win.full() and cy + layer._content()[1] >= row, (win.content_rect(), row)

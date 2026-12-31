@@ -28,7 +28,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(__file__))
 import test_live_dev as D  # noqa: E402
 from runtime import moy_evq  # noqa: E402
-from runtime.moybyte import unpack  # noqa: E402
+from runtime.moybyte import _unpack  # noqa: E402
 import test_live_link as L  # noqa: E402
 import test_moy_tty as T  # noqa: E402
 
@@ -99,7 +99,7 @@ class Window:
         ev, args = D._Ev(), ctypes.create_string_buffer(9000)
         self.lib.moy_evq_step(WIN)
         while self.lib.moy_evq_take(WIN, ctypes.byref(ev), args, 9000) == 0:
-            self.got.append((ev.app.decode(), ev.name.decode(), unpack(moy_evq.take_args(args.raw[:ev.n]))))
+            self.got.append((ev.app.decode(), ev.name.decode(), _unpack(moy_evq._take_args(args.raw[:ev.n]))))
         return self.got
 
 

@@ -1541,7 +1541,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         far down its strip. Returns where it stands, before the desk
         clamps it."""
         _sx, _sy, w, h = win.saved
-        row = self._row_h()
+        row = self.row_h()
         fx = (px - win.x) * w // max(1, win.w)
         fy = (py - win.y) * win.title_h // max(1, row)
         win.saved = None
@@ -1568,7 +1568,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
     # window running a window-bound app cart (Notes) is an app's, under the
     # WM's row (`_is_game`).
 
-    def _row_h(self):
+    def row_h(self):
         """The full-screen row's height: the band's (a window's bar)."""
         return _layout_base.bar_rows(self.root_ctx.layout.cs)
 
@@ -1585,7 +1585,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         win.bare = win.kind != "desktop" and not self._band_is_row(win.kind) and self.ws.hidden_bar.lent(win)
         win.row = (0 if self._own_way(win) or self._is_game(win) or self._band_is_row(win.kind)
                    or (win.kind == "desktop" and self.ws.hidden_bar.wants(self._run_of(win)))
-                   else self._row_h())
+                   else self.row_h())
 
     def _own_way(self, win):
         """Whether `win`, on glass an app lent it, has the way back in its
@@ -1645,7 +1645,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         band is the row, its head -- the icon and title left of the zone
         the band is lent (`band_span`)."""
         if win.saved is None or self._barless(win) \
-                or not (win.y <= py < win.y + self._row_h()):
+                or not (win.y <= py < win.y + self.row_h()):
             return False
         return bool(win.row) or px < self._row_start(win)
 
@@ -1807,7 +1807,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
     def _row_rect(self, win):
         """The band a full-screen row's strip page is drawn on: the row's
         height, the window's width."""
-        return (win.x, win.y, win.w, self._row_h())
+        return (win.x, win.y, win.w, self.row_h())
 
     def _row_end(self, win):
         """Where a full-screen row's band zone ends: short of the corner's
@@ -2461,7 +2461,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return FullscreenStackWM.bar_band(self)
         if self._is_game(win):
             return None
-        return (win.x, win.y, win.w, self._row_h())
+        return (win.x, win.y, win.w, self.row_h())
 
     def screens_moved(self):
         """The screens' indicator moved (`BarLayer.screens_moved`): every

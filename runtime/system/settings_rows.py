@@ -29,9 +29,8 @@ import uitree_app
 from ticks import _ticks_ms, _ticks_diff
 import ssh_service as _ssh
 import wallclock as _wc
-from front_page import BACKS, OVER_APP
 from idle_ladder import ROWS as IDLE_ROWS, STEPS as IDLE_STEPS, DIM, saver_now, savers
-from settings_model import SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
+from settings_model import BACKS, OVER_APP, SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
 from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STABLE_BETA
 
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)

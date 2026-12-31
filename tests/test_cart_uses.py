@@ -29,7 +29,7 @@ def ws(request, tmp_path):
     ws = host_app.build_workstation(str(carts), **(big if request.param == "large" else {}))
     _put(carts, SKY, "Sky")
     _put(carts, LATE, "Late Sky", ("python", "def _draw():\n    cls(3)\n"))
-    _put(carts, "a.huge", "Huge Sky", screen=[4000, 3000])
+    _put(carts, "a.huge", "Huge Sky", min_screen=[4000, 3000])
     ws.carts.rescan()
     for n in (SKY, "a.huge"):
         ws.consent.record(n, [])

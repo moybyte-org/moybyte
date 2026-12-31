@@ -16,6 +16,10 @@ _SET_ROW_H = 26
 # picked in the Appearance app; the default is Moy's Day.)
 
 
+# -- the front page's way back (runtime/shell/front_page.py) ------------------
+BACKS = (60, 180, 600, 0)       # what "Back after" offers, seconds; 0: never
+OVER_APP = 600                  # at least this long over anything but the home
+
 # -- the settings-toggle registry (#209, console_architecture_2026-08.md 7) ---
 #
 # ONE declaration per persisted ON/OFF setting. Adding a toggle used to walk

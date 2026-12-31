@@ -61,7 +61,7 @@ def test_a_page_goes_on_under_a_banner_and_is_whole_once_it_went(home, bufs, whi
             hole = tuple(ws.wm._hole)
             assert hole[2] < root.w and hole[3] < root.h // 6
     assert rode == 9, "the page's frames under it are whole ones"
-    home.lua("LIT = 0")
+    home.lua("LIT = false")
     for _ in range(40):
         shown = frame()
         last = shown or last
@@ -69,14 +69,14 @@ def test_a_page_goes_on_under_a_banner_and_is_whole_once_it_went(home, bufs, whi
     whole = frame()
     assert _outside(root, last, hole) == _outside(root, whole, hole)
     assert last != _outside(root, last, hole), "the banner stands"
-    home.lua("LIT = 1")
+    home.lua("LIT = true")
     for _ in range(12):
         frame()
     if which == "notice":
         ws.notices.withdraw("A notice")
     else:
         notifications.NOTES.dismiss()
-    home.lua("LIT = 0")
+    home.lua("LIT = false")
     for _ in range(40):
         last = frame() or last
     assert ws.wm._hole is None and not ws.wm.cache_sig & (256 | 2048)

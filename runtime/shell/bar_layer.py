@@ -1107,9 +1107,9 @@ class BarLayer:
     def _kept_rect(self, run, x, y, w, h):
         """(x, y, w, h), the tuple `run` was answered last while it holds: a
         run asks every frame."""
-        r = run.room
+        r = run.kept_rect
         if r is None or r[0] != x or r[1] != y or r[2] != w or r[3] != h:
-            r = run.room = (x, y, w, h)
+            r = run.kept_rect = (x, y, w, h)
         return r
 
     def bar_at(self, where, px, py):

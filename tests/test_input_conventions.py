@@ -803,7 +803,7 @@ def test_a_double_click_on_a_title_strip_toggles_full_screen_and_back(tmp_path):
     assert not win.full(), "one click on the strip is a press, not full screen"
     _click_at(drv, x, y)
     assert win.full()
-    hx, hy = win.x + 6, win.y + ws.wm._row_h() // 2
+    hx, hy = win.x + 6, win.y + ws.wm.row_h() // 2
     assert ws.wm._on_row_head(win, hx, hy)
     _click_at(drv, hx, hy)
     _click_at(drv, hx, hy)

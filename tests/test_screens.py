@@ -162,7 +162,7 @@ def test_a_full_screen_row_is_the_desks_bar_in_size(tmp_path):
     on_bar = _ink(ws.wm.root_canvas, (r[0], bar[1][1] + cell[1], r[2], cell[3]))
     ws.screens.go(1)
     _frames(ws, drv)
-    assert ws.wm._row_h() == bar[1][3] and a.row == bar[1][3]
+    assert ws.wm.row_h() == bar[1][3] and a.row == bar[1][3]
     r = dict((n, r) for n, r, _s in ws.wm.frame_buttons(a))["screen3"]
     assert _ink(ws.wm.root_canvas, (r[0], r[1] + cell[1], r[2], cell[3])) == on_bar
     close = dict((n, r) for n, r, _s in ws.wm.frame_buttons(a))["close"]

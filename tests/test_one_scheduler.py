@@ -73,7 +73,7 @@ def _lua_names():
     for r in rows:
         lua = r.get("lua") or ()
         for n in ([lua] if isinstance(lua, str) else lua):
-            if n.startswith("moybyte."):
+            if n.startswith("moybyte.") and n.count(".") == 1:      # (moybyte.house.pair is the house's)
                 table.add(n[len("moybyte."):])
                 if r.get("lua_ret") == "hand":
                     hand.add(n[len("moybyte."):])

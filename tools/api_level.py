@@ -201,8 +201,8 @@ def world_table(text=None):
 # table joins here.
 MSHP = os.path.join(ROOT, "native", "moy_gfx", "moy_backdrop.h")
 WALK = os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_walk.c")
-TOLD = ((os.path.join(ROOT, "runtime", "run", "elf_run.py"), r'told\["(\w+)"\] =|for k in \("(\w+)", "(\w+)"\)'),
-        (os.path.join(ROOT, "runtime", "run", "player.py"), r'config\["(\w+)"\] ='))
+TOLD = ((_module_file("elf_run"), r'told\["(\w+)"\] =|for k in \("(\w+)", "(\w+)"\)'),
+        (_module_file("player"), r'config\["(\w+)"\] ='))
 _MESSAGE = re.compile(r'moy_evq_tell\([^;]*?, (?:"(\w+)"|(\w+))\);')
 
 

@@ -220,7 +220,7 @@ class WindowRoute:
         if key != self.focus_key:
             self.move_focus(key)
             self.ws.mark_dirty()
-        strip = self._row_h() if win.saved is not None else 1 + win.title_h
+        strip = self.row_h() if win.saved is not None else 1 + win.title_h
         if py < win.y + strip and self._frame_buttons(win):
             return self.window_menu(win, (px, py)) or None
         content = self.content_for(win.kind)

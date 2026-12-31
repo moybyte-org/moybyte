@@ -2614,7 +2614,7 @@ def _shut(a, i):
     del a.pages[i], a.openers[i - 1]
     rows = a.page_rows
     a.page_rows = {k if k <= i else k - 1: v for k, v in rows.items() if k != i + 1}
-    a.place = a.place and i > 1
+    a.away = a.away and i > 1
 
 
 def go(build):
@@ -2623,12 +2623,12 @@ def go(build):
     a = _command("go")
     if not callable(build):
         raise UIError("P01", "ui.go(%r) names no page" % (build,), fix="the page function: ui.go(house)")
-    here = a.pages[1:] if a.place else a.pages
+    here = a.pages[1:] if a.away else a.pages
     if len(here) == 1 and here[0] is build:
         return
     root = a.pages[0]
     a.pages[1:] = [] if build is root else [build]
-    a.place = build is not root
+    a.away = build is not root
     a.openers, a.page_rows, a.want_focus = [None] * (len(a.pages) - 1), {}, None
     a.arg_due, a.shown_due, a.root = None, True, None
     _trace("page", "go", "page %r" % getattr(build, "__name__", "page"))
@@ -2640,8 +2640,8 @@ def close(build):
     a = _command("close")
     if build not in a.pages:
         return False
-    i = len(a.pages) - 1 - a.pages[::-1].index(build)
-    if i == 0 or i == 1 and a.place:
+    i = max([i for i, p in enumerate(a.pages) if p is build])
+    if i == 0 or i == 1 and a.away:
         raise UIError("P05", "ui.close(%s) on the place shown" % getattr(build, "__name__", "page"),
                       fix="ui.go shows another place")
     if i == len(a.pages) - 1:
@@ -2657,7 +2657,7 @@ def pages():
     if e is not None:
         raise e
     a = _NOW.app
-    return tuple(a.pages[1:] if a.place else a.pages)
+    return tuple(a.pages[1:] if a.away else a.pages)
 
 
 def pop():
@@ -2667,7 +2667,7 @@ def pop():
     a = _command("pop")
     if len(a.pages) > 1:
         a.pages.pop()
-        a.place = a.place and len(a.pages) > 1
+        a.away = a.away and len(a.pages) > 1
         a.root = None
         a.shown_due = True
         a.arg_due = "back"
@@ -2777,6 +2777,7 @@ class Builder:
         self.s = s
         self.pages = [build]
         self.root = None
+        self.away = False               # the page over the first is the app's place (`go`)
         self.shown_due = False          # a push or a Back: the next build runs its page's shown=
         self.arg_due = None             # "push" or "back": the next build writes its page's arg= (`page_arg`)
         self.page_rows = {}             # a page's depth in the stack -> (the row its push handed, the push's line)

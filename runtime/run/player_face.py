@@ -167,6 +167,11 @@ class AppFace:
             self._owe = 1
         self.pl.ws.request_frame()
 
+    def content_rect(self):
+        """What the console's bars leave of the run's surface: a script's console's page
+        (runtime/apps/text_console.py), whose `ui_room` is the whole canvas."""
+        return self.pl.ws.app_content_rect()
+
     def ui_room(self):
         """The rect the run's `ui` frame lies in: an app's `content_rect()`,
         its surface less the host's bars, so `ui.page` lies below them on
@@ -174,7 +179,7 @@ class AppFace:
         `begin`, the snapshot of a Lua or compiled run, a native or WASI
         app's frame words); None, the whole canvas, for a game."""
         pl = self.pl
-        return pl.ws.app_content_rect() if pl._app_id is not None else None
+        return self.content_rect() if pl._app_id is not None else None
 
     def ui_face(self):
         """How the run's `ui` frame draws, as one word (native/moy_ui/
@@ -264,6 +269,8 @@ class AppFace:
         """Begin a Python app's frame (its UI tree, docs/app_api_v1.md §3) over
         the input its btn() and touch() read, in the run snapshot's shape,
         before its update, so its context's `api_keys_taken` answers there.
+        A pass that draws nothing (`render` False) begins none: the engine
+        keeps the last frame's stops, focus and gesture for the next.
 
         The frame begins through the run's app host (`AppHost.run`), the
         path every shell app's frames take: where the run has an editor
@@ -272,9 +279,16 @@ class AppFace:
         before, or its changed rows drawn alone
         (docs/history/scroll_and_text_2026-10.md §5). Any other run draws whole."""
         pl = self.pl
+        inp = ws.input
+        tree = pl.tree
+        if not render:
+            if tree is not None:
+                tree.input()
+            if self.on_change and self._input_active(inp):
+                self._owe = 2
+            return
         ctx, a, cv = pl.ui
         host = self._uh
-        inp = ws.input
         bm = self._masks
         if bm is not None:
             m = bm(_NET_BUTTONS, None, _UI_MASKS)
@@ -298,8 +312,7 @@ class AppFace:
             a[4] |= _P_MIDDLE
         fed = pl.focus_editor
         deaf = pl.deaf or pl.detached
-        if render:
-            self._note_saw(st, deaf)
+        self._note_saw(st, deaf)
         if deaf:
             a[0] = a[1] = a[5] = a[6] = 0   # the keys are another window's
             a[_UI_IN_REP] = a[_UI_IN_KEYREP] = 0
@@ -312,15 +325,14 @@ class AppFace:
         # an app on the whole surface (a desk's window, or its glass) lays out
         # on the desk's rows there; the fixed raster is the handheld's
         desk = pl.run.app_full_canvas and _layout_base.metric_class() == _layout_base.DESK
-        tree = pl.tree
         if tree is not None:
             tree.input()
-            if render and not self._bg_on:
+            if not self._bg_on:
                 tree.aim(host, self._over)  # the engine plans its page's frame
             else:
                 host.whole()
         else:
-            ed = self._note() if render and not self._bg_on else None
+            ed = self._note() if not self._bg_on else None
             if ed is None or (self._over[2] and ed.meets(self._over)):
                 host.whole()            # nothing vouches for the page's pixels
             else:
@@ -342,7 +354,7 @@ class AppFace:
         finally:
             if own:
                 _ui_draw.window_frame(0)
-        self._pass = render
+        self._pass = True
         self._broke = False
         if self.on_change:
             # A frame that moved anything owes the next, which paints the
