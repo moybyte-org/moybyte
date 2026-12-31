@@ -399,9 +399,9 @@ enum { MOY_MATCH_FROM_ANY = 0, MOY_MATCH_FROM_MATCH = 1 };
 #define MOY_MATCH_BEAM_OFFER_MS 100     // an offer's resend
 #define MOY_MATCH_BEAM_NEED_MS 200      // a sender's SUM, and a NO said again
 #define MOY_MATCH_BEAM_WAIT_MS 60000    // an offer or a receive state nobody answers
-#define MOY_MATCH_BEAM_SILENT_MS 3000   // a bound peer heard from
+#define MOY_MATCH_BEAM_SILENT_MS 5000   // a bound peer heard from
 #define MOY_MATCH_BEAM_TEND_MS 3000     // a beam's console looked at it
-#define MOY_MATCH_BEAM_KEEP_MS 3000     // a receiver answers a finished beam's SUM
+#define MOY_MATCH_BEAM_KEEP_MS 5000     // a receiver answers a finished beam's SUM
 #define MOY_MATCH_BEAM_POWER_MS 1000    // unanswered at one power: the other is tried...
 #define MOY_MATCH_BEAM_POWER_ACKS_MS 400  // ...by a sender
 #define MOY_MATCH_BEAM_HERE_MS 1500     // a free station stays where its beam's peer was heard

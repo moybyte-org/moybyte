@@ -97,11 +97,12 @@ OFFERING, LISTENING, OFFERED, MOVING, DONE, FAILED = 2, 3, 4, 5, 6, 7
 NOBODY, GONE, DECLINED, STOPPED, DAMAGED, MATCH, ROOM = 1, 2, 3, 4, 5, 6, 7
 CART, FILE = 1, 2                 # moy_match.h's MOY_BEAM_CART, _FILE
 WAIT_MS = 60000                   # ...its MOY_MATCH_BEAM_WAIT_MS
-KEEP_MS = 3000                    # ...its MOY_MATCH_BEAM_KEEP_MS
+KEEP_MS = 5000                    # ...its MOY_MATCH_BEAM_KEEP_MS
 PART_MS = 300                     # the radio stays up this long after a beam ends
 BLOCK = 8192                      # one read or write, at a block-aligned offset
 STORE_MS = 24                     # a frame's store op moves bytes for at most this long
 SAY_MS = 1000                     # the progress line, at most this often
+STUCK_MS = 2000                   # no byte across for this long is said
 RESERVE = 65536                   # free space an arrival leaves the store
 IN = "beam-in"                    # an arrival on its way, in the install folder
 MAGIC = b"MOYB"                   # a cart's stream: MAGIC, the head's length (4), its JSON
@@ -346,6 +347,8 @@ class Beam:
         self.into = None            # a lobby's file: its item, where it lands
         self.landed = None          # ...told the item it landed as, or None
         self.names = None           # ...a disc's tracks: the names it takes, each as itself
+        self.last = None            # the bytes across at the last look that saw more...
+        self.moved_at = None        # ...and its tick
         self.said_at = None
         self.line = None            # the progress last said
         self.bps = None             # the measured rate, bytes/s
@@ -735,8 +738,12 @@ class Beam:
 
     def _progress(self, ws, role, short, size, done):
         """Bytes across of the size, and the time left from the rate
-        measured since the bytes began to move, said at most every SAY_MS."""
+        measured since the bytes began to move, said at most every SAY_MS.
+        Two consoles that lose each other hold out for the engine's
+        BEAM_SILENT_MS, and the line says so meanwhile."""
         now = self.link._ticks_ms()
+        if done != self.last:
+            self.last, self.moved_at = done, now
         if self.t0 is None:
             self.t0, self.d0 = now, done
         took = _since(now, self.t0)
@@ -747,12 +754,14 @@ class Beam:
             return
         self.said_at = now
         line = "%s of %s" % (size_text(done), size_text(size))
-        if self.left_ms is not None:
+        if _since(now, self.moved_at) >= STUCK_MS:
+            line += ", still trying"
+        elif self.left_ms is not None:
             line += ", " + about(self.left_ms)
         if line != self.line:
             self.line = line
             _say(ws, ("Sending %s" if role == SEND else "Receiving %s") % short, line,
-                 ms=3 * SAY_MS)
+                 ms=4 * SAY_MS)
 
     def _discard(self, ws):
         """This beam's open file closed and its temporary gone, where it

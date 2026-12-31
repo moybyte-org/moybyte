@@ -568,7 +568,7 @@ def test_a_free_receiver_stays_on_the_channel_it_heard_the_offer_on(tmp_path):
     b.beam_receive(wsb)
     a.beam_send(wsa, cart)
     assert _run(a, b, wsa, wsb, clock, 30000, until=lambda: wsb.confirm.open)
-    _run(a, b, wsa, wsb, clock, 5000)      # longer than BEAM_SILENT_MS
+    _run(a, b, wsa, wsb, clock, 7000)      # longer than BEAM_SILENT_MS
     assert wsb.confirm.open and b.wlan.ch == 6
     wsb.confirm.yes()
     assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b))
@@ -994,7 +994,7 @@ def test_a_sender_that_vanishes_mid_transfer_ends_in_the_give_up(tmp_path):
     wsb.confirm.yes()
     assert _run(a, b, wsa, wsb, clock, 3000, until=lambda: b._m.beam_info()[6] > 0)
     air.deaf = True                    # the sender walked out of range
-    assert _run(a, b, wsa, wsb, clock, 5000, until=lambda: b.beam_role() is None)
+    assert _run(a, b, wsa, wsb, clock, 7000, until=lambda: b.beam_role() is None)
     assert wsb.notices.said[-1][:2] == ("Receive stopped", "Ada stopped answering")
     assert _shelf(wsb) == before and _stage(wsb) == []
     _run(a, b, wsa, wsb, clock, 5000, until=lambda: a.beam_role() is None)
@@ -1374,6 +1374,28 @@ def test_progress_and_time_left_are_said_and_only_grow(tmp_path):
         assert any(re.search(r", about \d+ (s|min)$", ln) for ln in lines)
 
 
+@pytest.mark.parametrize("quiet, whole", [(4500, True), (8000, False)])
+def test_two_that_lose_each_other_say_they_are_still_trying(tmp_path, quiet, whole):
+    """A gap a person walks through ends no beam, a longer one does, and the
+    screen says all the while that the console is at it."""
+    air, clock, a, b, wsa, wsb = _setup(tmp_path)
+    src = _file(wsa, size=600000)
+    b.beam_receive(wsb)
+    a.beam_send_file(wsa, src)
+    _offered(a, b, wsa, wsb, clock)
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 60000,
+                until=lambda: b._m.beam_info()[6] > 100000)
+    air.deaf = True
+    _run(a, b, wsa, wsb, clock, quiet)
+    for ws in (wsa, wsb):
+        assert any(s[1].endswith(", still trying") for s in ws.notices.said)
+    air.deaf = False
+    assert _run(a, b, wsa, wsb, clock, 60000, until=_both_done(a, b))
+    assert (wsa.notices.said[-1][0], wsb.notices.said[-1][0]) == (
+        ("Sent notes.txt", "Got notes.txt") if whole else ("Send stopped", "Receive stopped"))
+
+
 @pytest.mark.parametrize("ms, said", [
     (400, "about 1 s"), (9000, "about 9 s"), (12000, "about 15 s"), (59000, "about 60 s"),
     (61000, "about 1 min"), (125000, "about 2 min"), (3 * 3600 * 1000, "about 3 h"),
@@ -1478,7 +1500,9 @@ def test_every_beam_notice_fits_the_t_decks_notice():
                                                    link_beam.about(89 * 60000))),
             ("Receiving " + s16, "%s of %s, %s" % (link_beam.size_text(99 << 20),
                                                    link_beam.size_text(int(99.9 * (1 << 20))),
-                                                   link_beam.about(89 * 60000)))):
+                                                   link_beam.about(89 * 60000))),
+            ("Receiving " + s16, "%s of %s, still trying" % (
+                link_beam.size_text(99 << 20), link_beam.size_text(int(99.9 * (1 << 20)))))):
         assert len(title) <= TITLE_MAX and len(line) <= LINE_MAX, (title, line)
     # The notice names the menu's row in the menu's own words.
     from runtime import shell_cards
