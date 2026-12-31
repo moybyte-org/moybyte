@@ -111,7 +111,6 @@ ALLOWED = {
     ("moy_usbdisk/moy_usbdisk.c", "mutex"): "a binary semaphore: the task's done signal",
     ("moy_wasm/modmoy_wasm.c", "mutex"): "binary semaphores: a session's hand-offs",
     ("moy_sh/moy_sh_board.c", "join"): "the host's runner, its #else of MOY_ON_BOARD",
-    ("moy_wasm/moy_wasm_tlane.c", "task"): "deletes a pthread's task hung inside a call",
     ("moy_kernel/moy_kernel.c", "task"):
         "mp_task: the esp32 port's own task, pinned as the port starts it",
     ("moy_app/moy_app_wasm.c", "weak"):

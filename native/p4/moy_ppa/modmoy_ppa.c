@@ -1317,17 +1317,31 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_dma_copy_obj, 5, 5, moy_ppa_d
 //
 //   The copy has an engine of its own for the call, installed and removed
 //   around it: the driver builds each transfer's descriptor lists in internal
-//   DMA memory and keeps them until that transaction slot is used again, and
-//   a whole scan buffer's lists are ~40 KB of it, which the idle desk would
-//   otherwise hold for good (the shared engine's slots keep theirs).
-static volatile bool s_copy_busy;
+//   DMA memory and keeps them until that transaction slot is used again. It
+//   goes in pieces, the next queued behind the one on its way, so the lists
+//   stay short: a whole scan buffer's are 9.7 KB in the middle of internal
+//   SRAM, and what another task makes for good beside them (the USB host's
+//   hub, found while the desk draws its first pictures) stood behind them
+//   and parted the largest free block for the session (2026-12-31).
+#define COPY_PIECE (64u * 1024u)
+#define COPY_AHEAD 2                    // pieces with the engine at once
+static volatile int s_copy_busy;        // ...and those that have not landed
 static bool s_copy_dead;
 static uint32_t s_copies, s_copy_refused;
 
 static bool copy_done_cb(async_memcpy_handle_t h, async_memcpy_event_t *e, void *arg) {
     (void)h; (void)e; (void)arg;
-    s_copy_busy = false;
+    __atomic_sub_fetch(&s_copy_busy, 1, __ATOMIC_RELEASE);
     return false;
+}
+
+// The copy's engine and its lists, gone. The last landing's interrupt answers
+// before the driver is idle again, so a removal straight after may be refused
+// once, and a refused one keeps them for good.
+static void copy_uninstall(async_memcpy_handle_t mcp) {
+    for (int i = 0; i < 50 && esp_async_memcpy_uninstall(mcp) != ESP_OK; i++) {
+        esp_rom_delay_us(20);
+    }
 }
 
 static mp_obj_t moy_ppa_copy(size_t n_args, const mp_obj_t *args) {
@@ -1345,39 +1359,45 @@ static mp_obj_t moy_ppa_copy(size_t n_args, const mp_obj_t *args) {
     uint8_t *sp = (uint8_t *)src.buf + soff;
     async_memcpy_handle_t mcp = NULL;
     async_memcpy_config_t cfg = ASYNC_MEMCPY_DEFAULT_CONFIG();
-    cfg.backlog = 1;
+    cfg.backlog = COPY_AHEAD + 1;       // one more: landed, not taken back by the driver yet
     cfg.dma_burst_size = 64;
     if ((((uintptr_t)d | (uintptr_t)sp | (uintptr_t)n) & MOY_CACHE_MASK) != 0 || s_copy_dead
             || esp_async_memcpy_install_gdma_axi(&cfg, &mcp) != ESP_OK) {
         s_copy_refused++;
         return mp_const_false;
     }
-    s_copy_busy = true;
-    if (esp_cache_msync(sp, (size_t)n, ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK
-            || esp_cache_msync(d, (size_t)n,
-                               ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE) != ESP_OK
-            || esp_async_memcpy(mcp, d, sp, (size_t)n, copy_done_cb, NULL) != ESP_OK) {
-        s_copy_busy = false;
-        esp_async_memcpy_uninstall(mcp);
-        s_copy_refused++;
-        return mp_const_false;
-    }
+    bool ok = esp_cache_msync(sp, (size_t)n, ESP_CACHE_MSYNC_FLAG_DIR_C2M) == ESP_OK
+              && esp_cache_msync(d, (size_t)n,
+                                 ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE) == ESP_OK;
     int64_t deadline = esp_timer_get_time() + PPA_FENCE_TIMEOUT_US;
     MP_THREAD_GIL_EXIT();
-    while (s_copy_busy && esp_timer_get_time() < deadline) {
+    for (size_t at = 0; ok && at < (size_t)n; at += COPY_PIECE) {
+        size_t k = (size_t)n - at < COPY_PIECE ? (size_t)n - at : COPY_PIECE;
+        while (s_copy_busy >= COPY_AHEAD && esp_timer_get_time() < deadline) {
+        }
+        __atomic_add_fetch(&s_copy_busy, 1, __ATOMIC_RELAXED);
+        if (esp_async_memcpy(mcp, d + at, sp + at, k, copy_done_cb, NULL) != ESP_OK) {
+            __atomic_sub_fetch(&s_copy_busy, 1, __ATOMIC_RELAXED);
+            ok = false;
+        }
+    }
+    while (s_copy_busy > 0 && esp_timer_get_time() < deadline) {
     }
     MP_THREAD_GIL_ENTER();
-    if (s_copy_busy) {
+    if (s_copy_busy > 0) {
         // It may still land: the engine stays installed for it, and the
         // copy is the CPU's from now on. What it writes late is what the
-        // caller's CPU copy writes.
-        s_copy_busy = false;
+        // caller's CPU copy writes, and s_copy_busy counts it down still.
         s_copy_dead = true;
         s_timeouts++;
         s_copy_refused++;
         return mp_const_false;
     }
-    esp_async_memcpy_uninstall(mcp);
+    copy_uninstall(mcp);
+    if (!ok) {
+        s_copy_refused++;
+        return mp_const_false;
+    }
     if (esp_cache_msync(d, (size_t)n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
         s_copy_refused++;
         return mp_const_false;      // the caller's CPU copy writes the same bytes

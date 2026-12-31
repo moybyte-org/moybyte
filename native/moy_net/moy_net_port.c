@@ -636,6 +636,16 @@ int moy_conn_verifies(void) {
 #define SEEN_KEY "cert_seen"
 #define SEEN_STEP 86400
 
+// mbedTLS takes newlib for a C library without gmtime_r and calls gmtime,
+// which makes each task that checks a certificate a struct tm of its own and
+// keeps it while the task lives: 36 bytes that lay between a handshake's
+// buffers and parted the free run they leave (a P4's largest block 191,700
+// bytes for 203,448, 2026-12-31).
+struct tm *__wrap_mbedtls_platform_gmtime_r(const mbedtls_time_t *tt, struct tm *tm);
+struct tm *__wrap_mbedtls_platform_gmtime_r(const mbedtls_time_t *tt, struct tm *tm) {
+    return gmtime_r(tt, tm);
+}
+
 static mbedtls_time_t (*s_clock)(mbedtls_time_t *);
 static int64_t s_floor, s_seen, s_seen_kept;
 
