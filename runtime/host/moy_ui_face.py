@@ -446,6 +446,7 @@ SIGS = (
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_steps", [c.c_int32, c.c_int32], None),
     ("moy_ui_run_pad", [c.c_int32], None),
+    ("moy_ui_api_text_room", [moy_ui_span_t, c.c_int, c.c_int, c.c_int, c.c_void_p], None),
     ("moy_ui_run_typing", [], c.c_int),
     ("moy_ui_run_due", [], c.c_int),
     ("moy_ui_run_keeps", [c.c_void_p, c.c_int], None),
@@ -922,6 +923,12 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_pad(pressed):
         lib.moy_ui_run_pad(int(pressed))
     m.api_run_pad = api_run_pad
+    def api_text_room(t, role, scale, w):
+        t_t, t_k = span0(t)
+        out_w = (c.c_int32 * 2)()
+        lib.moy_ui_api_text_room(t_t, int(role), int(scale), int(w), out_w)
+        return tuple(out_w)
+    m.api_text_room = api_text_room
     def api_run_typing():
         return bool(lib.moy_ui_run_typing())
     m.api_run_typing = api_run_typing

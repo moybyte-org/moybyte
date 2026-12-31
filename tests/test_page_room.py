@@ -36,6 +36,33 @@ def build():
         ui.button("other")
 '''
 
+SIZES_PY = '''s = ui.state(n=0)
+ui.app("Wall", icon="home")
+MADE = ""
+
+
+def build():
+    global MADE
+    with ui.page("Wall"):
+        for t, face, scale, w in ((%(ask)s)):
+            MADE += "%%dx%%d " %% ui.text_size(t, face=face, scale=scale, w=w)
+        MADE += ";"
+        ui.label("x")
+'''
+SIZES_LUA = '''ui.app("Wall", { icon = "home" })
+s = ui.state({ n = 0 })
+MADE = ""
+ui.page("wall", function()
+  for _, a in ipairs({ %(ask)s }) do
+    MADE = MADE .. ("%%dx%%d "):format(ui.text_size(a[1], { face = a[2], scale = a[3], w = a[4] }))
+  end
+  MADE = MADE .. ";"
+  ui.label("x")
+end, { title = "Wall" })
+'''
+ASK = (("20:48", "display", 4, 0), ("20:48", "display", 8, 0), ("Stir the eggs in slowly", "display", 3, 0),
+       ("Stir the eggs in slowly", "display", 3, 150), ("Kitchen", "caption", 1, 0), ("Kitchen", "ui", 1, 0))
+
 LUA = '''ui.app("Wall", { icon = "home" })
 s = ui.state({ n = 0, m = 0 })
 MADE = ""
@@ -111,3 +138,31 @@ def test_a_state_of_its_reads_builds_it_again_and_no_other_does(opened, size, wi
     ws.run.player.face.back()
     _painted(ws, drv, 6)
     assert _made(ws)[n + 2:] == [_made(ws)[n]]
+
+
+@pytest.mark.parametrize("size,windowed", SIZES)
+def test_a_build_measures_a_text_as_the_label_it_will_be(opened, size, windowed):
+    """Both languages the same; a line's height by its scale, a longer text in more lines, and measured
+    anew in another theme."""
+    ask = {"py": ", ".join(map(repr, ASK)), "lua": ", ".join('{ "%s", "%s", %d, %d }' % a for a in ASK)}
+    ws, drv = opened(size, windowed, py=SIZES_PY % {"ask": ask["py"]}, lua=SIZES_LUA % {"ask": ask["lua"]})
+
+    def made():
+        run = ws.run.player
+        assert run.cart_error is None, run.cart_error
+        text = run.lua.get_global("MADE") if run.lua is not None else run.ns["MADE"]
+        return [[tuple(map(int, s.split("x"))) for s in r.split()] for r in text.split(";")[:-1]]
+
+    got, fs = made(), _text(ws)
+    small, large, line, wrapped, caption, plain = got[-1]
+    from runtime.toolkit import ui_draw
+    for (t, face, scale, w), size_ in zip(ASK, got[-1]):
+        assert size_ == ui_draw.text_room(t, face, scale, w, fs)
+    assert abs(large[0] - 2 * small[0]) <= 2 and abs(large[1] - 2 * small[1]) <= 2
+    assert wrapped[0] <= 150 < line[0] and wrapped[1] > 1.5 * line[1] and 0 < caption[0] <= plain[0]
+    n = len(got)
+    _painted(ws, drv, 4)
+    assert len(made()) == n, "and it asked no more"
+    ws.look.set_theme("blocks", persist=False)
+    _painted(ws, drv, 6)
+    assert len(made()) > n

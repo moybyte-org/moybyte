@@ -6,7 +6,7 @@
 --   STEPS.read(text)     { title =, needs = { ... }, steps = { { text =, secs = }, ... } }, or nil for
 --                        an answer that isn't in steps
 --   STEPS.plain(text)    `text` without Markdown's signs
---   STEPS.tall_at, STEPS.kept, STEPS.span    how its words stand on a page
+--   STEPS.kept, STEPS.span    how its words stand on a page
 
 -- And who answers: Home Assistant's built-in agent knows sentences, any other is a language model.
 --   Examples(talker)     what somebody may tap to ask it, and in which language
@@ -115,18 +115,6 @@ function STEPS.read(text)
     end
     -- a list of facts has steps' numbers too, but none of the form's other signs
     if #out.steps > 1 and (headed == "sharp" or #needs > 0 or waits) then return out end
-end
-
--- How tall `text` stands at display scale `n`, its words wrapped at w pixels: a letter is about 8
--- pixels a scale, a line 20.
-function STEPS.tall_at(text, n, w)
-    local most, rows, at = math.max(1, w // (8 * n)), 1, 0
-    for word in text:gmatch("[^ ]+") do
-        local long = select(2, word:gsub("[^\x80-\xbf]", ""))
-        if at > 0 and at + 1 + long > most then rows, at = rows + 1, 0 end
-        at = at + long + (at > 0 and 1 or 0)
-    end
-    return rows * 20 * n
 end
 
 -- A number stays on its unit's line.

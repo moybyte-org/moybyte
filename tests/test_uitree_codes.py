@@ -75,7 +75,7 @@ def test_a_build_reads_writes_and_misplaces():
 
     def asks():
         with ui.page("P"):
-            ui.text_size("x")
+            ui.pages()
 
     def declares():
         with ui.page("P"):

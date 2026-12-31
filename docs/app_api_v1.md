@@ -462,7 +462,11 @@ reads its room and never assumes it.
 the unit a split's `sizes=` take. It is the room the page will have, the
 console's bar in or away, before the bar has moved. The build runs again before
 the frame its room is another: a window made larger, a turned glass, the bar
-kept. `reads=` names the states a page is built from (`ui.page("Home",
+kept. `ui.text_size("20:48", face="display", scale=4)` (level 34; Lua's
+`ui.text_size("20:48", { face = "display", scale = 4 })`) answers the width and
+height a text takes as a label, in the same unit, with `w=` its words wrapped in
+that: so a page breaks a name or chooses a large line's `scale=` for its room.
+`reads=` names the states a page is built from (`ui.page("Home",
 reads=["layout"])`, Lua's `{ reads = { "layout" } }`): the build may read
 those, and runs again before the frame after one of them moved. Focus and
 scroll stay by their nodes' keys. What a page only shows is a template's.

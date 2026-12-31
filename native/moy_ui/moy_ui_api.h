@@ -2002,6 +2002,11 @@ void moy_ui_api_part(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, 
 // 0 otherwise (the part activated by a key, the pointer off it, no part
 // this frame).
 int moy_ui_api_part_at(const moy_ui_ctx_t *c, int32_t out[2]);
+// The room text `t` takes as a label in type role `role` at text scale
+// `scale`, its words wrapped where `w` is over 0: the width of its widest
+// line and the height at out. No sink: the shell's own fonts, for a page's
+// build (`ui.text_size`).
+void moy_ui_api_text_room(moy_ui_span_t t, int role, int scale, int w, int32_t out[2]);
 // ui.measure(): the box the next call of verb `kind` with `text` and `o`
 // would take where it is called, drawing nothing and placing nothing:
 // x, y, w, h and the stack's step at out (y where the stack stands, or

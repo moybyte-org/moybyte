@@ -97,7 +97,7 @@ def take(pid):
         rc = _lib().moy_evq_take(pid, ctypes.byref(ev), buf, len(buf))
     if rc != OK:
         return None
-    return (ev.from_, ev.app.decode(), ev.name.decode(), take_args(buf.raw[:ev.n]))
+    return (ev.from_, ev.app.decode(), ev.name.decode(), _take_args(buf.raw[:ev.n]))
 
 
 def quote(data, ascii):  # noqa: A002 -- the module's name
@@ -116,7 +116,7 @@ def blob(text, at):
             at + 1 + len(tail[:end].encode("utf-8", "surrogateescape")))
 
 
-def take_args(b):
+def _take_args(b):
     """A message's arguments: a str, or bytes where a string of bytes is in them."""
     return b if b'"\\udc00' in b else b.decode()
 

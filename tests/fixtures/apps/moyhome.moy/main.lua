@@ -42,14 +42,14 @@ local STATE = {
     roam = false,                   -- on one of the three places, nothing over it
     -- asking
     question = "", asked = "", answer = "", waiting = "", said = ui.enum("ask", "wait", "told", { init = "ask" }),
-    dish = "", needs = "", step = "", step_size = 4, needs_size = 3, low = false, step_no = 0, steps = 0,
+    dish = "", needs = "", step = "", step_no = 0, steps = 0,
     step_secs = 0, step_wait = "", timer_step = 0, timer_does = "", timed_apart = false,
     step_at = ui.enum("s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", { init = "s1" }),
     first_step = true, last_step = true,
     -- a timer
     over = ui.enum("no", "yes", { init = "no" }), timing = false, no_zone = false, timer = "", timer_for = "",
     bar_is = ui.enum("dots", "timer", { init = "dots" }), rung_is = ui.enum("left", "up", { init = "up" }),
-    timer_says = "", timer_text = "", rung_size = 4, rung_under = 3,
+    timer_says = "", timer_text = "",
     warners = ui.model { key = "id", id = "", name = "", word = "" }, warned = "", warning = "",
     -- what is asked about first (doors.lua)
     guards = ui.model { key = "id", id = "", name = "", word = "", icon = "" },
@@ -92,7 +92,8 @@ CUTS = 14                               -- the dividers' sizes, a cell or a row 
 for i = 1, CUTS do STATE["cut" .. i] = ui.opt(0) end
 local s = ui.state(STATE)
 have.said = s                       -- what stands on the glass, for a part's `reach`
-ui.derive("needed", { cond = "needs && (!low || !timing)" })    -- a timer takes its room where that is low
+ui.derive("needed", { cond = "needs" })
+ui.derive("needed_low", { cond = "needs && !timing" })          -- a timer takes its room where that is low
 
 -- -- words ----------------------------------------------------------------------
 
@@ -811,7 +812,7 @@ ui.hook("shown", function()
 end)
 -- A page over a place, told its room; `stay` is when Home isn't to come back over it by itself.
 local function sheet(name, build, o)
-    o.shown, o.reads = "shown", { "made" }
+    o.shown, o.reads = "shown", o.reads or { "made" }
     ui.page(name, function() build(room()) end, o)
 end
 ui.action("right", "The place to the right", function() beside(1) end,
@@ -894,9 +895,9 @@ sheet("room", function(w, h)
     for _, id in ipairs(room.lamps) do whites = whites or lights.at[id] and lights.at[id].lo end
     local side = w > h
     local tall = 120 * STEP
-    local high = side and math.min(tall * 3 // 2, h // FS - 3 * GAP) or tall
-    local small = side and w // FS < 400                -- its lamps need more of it than its own light
-    local both = w // FS - 3 * GAP
+    local high = side and math.min(tall * 3 // 2, h - 3 * GAP) or tall
+    local small = side and w < 400                -- its lamps need more of it than its own light
+    local both = w - 3 * GAP
     local wide = not side and both + GAP or small and both * 3 // 5 or both // 2        -- the lamps' column
     local function key() light_key("l" .. the_room, "room_light", the_room, "{l" .. the_room .. "_is=on?All off:On}") end
     local function level()
@@ -909,7 +910,7 @@ sheet("room", function(w, h)
             return ui.group("", { look = "card", size = "large", pad = PAD }, function()
                 ui.split({ dir = "col", sizes = { "1*", "1*", KEY }, gap = 4, pad = 0, align = "center" }, function()
                     ui.group("", { align = "center" }, function()
-                        ui.label("{the_level}", { face = "display", scale = display_scale(90, 40, 40, 6), align = "center" })
+                        ui.label("{the_level}", { face = "display", scale = (figures("100%", w - 2 * PAD, 40, 6)), align = "center" })
                     end)
                     level()
                     key()
@@ -921,7 +922,7 @@ sheet("room", function(w, h)
                 ui.split({ dir = "col", sizes = { "1*", KEY }, gap = 4, pad = 0 }, function()
                     ui.group("", { align = "center" }, function()
                         ui.label("{the_room}", { face = "title" })
-                        ui.label("{the_level}", { face = "display", scale = display_scale(180 * STEP, high - 2 * PAD - KEY - 36 * STEP, 40, 6) })
+                        ui.label("{the_level}", { face = "display", scale = (figures("100%", 180 * STEP, high - 2 * PAD - KEY - 36 * STEP, 6)) })
                     end)
                     level()
                 end)
@@ -966,7 +967,7 @@ sheet("room", function(w, h)
     if not side then table.insert(sizes, 1, tall) end
     local low = BAR + (whites and KEY + GAP or 0) + (side and 0 or tall + GAP) + 3 * GAP
     local function rest()
-        lamps(h // FS - low)
+        lamps(h - low)
         if whites then white() end
         keys(1, function() ui.button("room_shut") end)
     end
@@ -1014,53 +1015,31 @@ ui.action("pick", "Play it", function(row) act("pick", row.name) end, { takes = 
 local recipe = {}
 
 -- The least display scale words are read at: a panel's from the counter, a small console's in the hand.
-local function least_scale()
-    local _, _, w, h = content_rect()
-    return math.min(w, h) >= 500 and 3 or 2
-end
+local function least_scale(w, h) return math.min(w, h) * FS >= 500 and 3 or 2 end
 
--- The largest display scale at which `text` fits w x h pixels.
-local function fitting(text, w, h)
-    local low = least_scale()
-    for n = 8, low, -1 do
-        if STEPS.tall_at(text, n, w) <= h then return n end
-    end
-    return low
-end
+-- How tall `text` stands at display scale `n`, its words wrapped in `w`.
+local function tall_at(text, n, w) return select(2, ui.text_size(text, { face = "display", scale = n, w = w })) end
 
--- A recipe's gaps and its card's own margin, small on a low screen.
-local function airs()
-    local _, _, w, h = content_rect()
-    if h < w then return math.min(GAP, 12 * STEP), math.min(GAP, 12 * STEP) end
-    return GAP, math.min(2 * GAP, 24 * STEP)
+-- A recipe's gaps and its card's own margin, small on a low screen, and its words' room in w x h over
+-- its keys, `heads` of the card's rows apart.
+local function card_room(w, h, heads)
+    local gap, pad = GAP, math.min(2 * GAP, 24 * STEP)
+    if h < w then gap, pad = math.min(GAP, 12 * STEP), math.min(GAP, 12 * STEP) end
+    return gap, pad, w - 2 * (gap + pad + 12 * STEP), h - (KEY + 3 * gap + 2 * pad + heads * STEP)
 end
 
 -- One size for all its steps, at which each has room over what it needs, that smaller, and a timer.
-local function recipe_sizes()
-    local _, _, w, h = content_rect()
-    local gap, pad = airs()
-    s.low = h < w
-    w = w - 2 * (gap + pad + 12 * STEP) * FS
-    h = h - (KEY + 3 * gap + 2 * pad + 86 * STEP) * FS          -- its keys, two headings and the air between
+local function recipe_sizes(w, h, low, least)
     local clock = false
-    for _, step in ipairs(recipe) do clock = clock or not s.low and step.secs > 0 end
-    local function fits(n, needs)
-        local room = h - (clock and 20 * n + 28 * STEP * FS or 0) - (s.needs == "" and 0 or STEPS.tall_at(s.needs, needs, w))
-        for _, step in ipairs(recipe) do
-            if STEPS.tall_at(STEPS.kept(step.text), n, w) > room then return false end
-        end
-        return true
-    end
-    local low = least_scale()
-    s.step_size, s.needs_size = low, low - 1
-    for n = 6, low, -1 do
-        for needs = 3, low - 1, -1 do
-            if fits(n, needs) then
-                s.step_size, s.needs_size = n, needs
-                return
-            end
+    for _, step in ipairs(recipe) do clock = clock or not low and step.secs > 0 end
+    for n = 6, least, -1 do
+        local room, tall = h - (clock and tall_at("0:00", n, w) + 28 * STEP or 0), 0
+        for _, step in ipairs(recipe) do tall = math.max(tall, tall_at(STEPS.kept(step.text), n, w)) end
+        for needs = 3, least - 1, -1 do
+            if tall + (s.needs == "" and 0 or tall_at(s.needs, needs, w)) <= room then return n, needs end
         end
     end
+    return least, least - 1
 end
 
 local timer_key
@@ -1073,23 +1052,18 @@ end
 local asking, waited = 0, 0         -- which question is out, and since when
 local function answered(text)
     if not text then
-        s.step_size = 2 * FS
         s.said, s.answer = "told", "No answer: the connection to your home was lost."
         return
     end
     local got = STEPS.read(text)
     if not got then
-        text = STEPS.plain(text)
-        local _, _, w, h = content_rect()
-        s.step_size = math.min(3 * FS, fitting(text, w - 6 * GAP * FS, h - 200 * FS))
-        s.said, s.answer = "told", text
+        s.said, s.answer = "told", STEPS.plain(text)
         return
     end
     recipe = got.steps
     s.dish = got.title ~= "" and got.title or s.asked
     s.needs, s.steps, s.said = STEPS.kept(table.concat(got.needs, " \u{b7} ")), #recipe, "ask"
     shut()
-    recipe_sizes()
     show_step(1)
     ui.push("recipe")
 end
@@ -1190,24 +1164,29 @@ sheet("ask", function(w, h)
             ui.label("{waiting}", { face = "display", scale = 2 * FS, align = "center", tone = "value" })
         end),
         told = told(function()
-            ui.label("{answer}", { face = "display", scale = "{step_size}", wrap = "word", lines = 8, align = "center" })
+            local n = 3 * FS
+            while n > 2 and tall_at(s.answer, n, w - 6 * GAP) > h - 200 do n = n - 1 end
+            ui.label("{answer}", { face = "display", scale = n, wrap = "word", lines = 8, align = "center" })
         end),
     })
-end, { title = "Ask", stay = "said=wait || question" })
+end, { title = "Ask", stay = "said=wait || question", reads = { "made", "answer" } })
 sheet("recipe", function(w, h)
     local function heading(shown)       -- a title is small on a desk, whose words are seldom read from afar
         return { face = STEP == 2 and "display" or "title", scale = STEP == 2 and 2 or nil, tone = "value", caps = true, shown = shown }
     end
-    local gap, pad = airs()
+    local low, least = h < w, least_scale(w, h)
+    local gap, pad, room_w, room_h = card_room(w, h, 86)
+    local size, needs_size = recipe_sizes(room_w, room_h, low, least)
+    local needed = low and "needed_low" or "needed"
     local function card()
         ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
             ui.label("Step {step_no} of {steps}", heading())
-            ui.label("{step}", { face = "display", scale = "{step_size}", wrap = "word", lines = 8 })
+            ui.label("{step}", { face = "display", scale = size, wrap = "word", lines = 8 })
             ui.label("Timer of step {timer_step}", heading("timed_apart"))
-            ui.label("{timer}", { face = "display", icon = "timer", scale = "{step_size}", tone = "value", shown = "timing" })
-            ui.label("You need", heading("needed"))
-            ui.label("{needs}", { face = "display", scale = "{needs_size}", wrap = "word", lines = 5, tone = "dim",
-                                  shown = "needed" })
+            ui.label("{timer}", { face = "display", icon = "timer", scale = size, tone = "value", shown = "timing" })
+            ui.label("You need", heading(needed))
+            ui.label("{needs}", { face = "display", scale = needs_size, wrap = "word", lines = 5, tone = "dim",
+                                  shown = needed })
         end)
     end
     local each = { _ = card }       -- a step starts at its head, however far down the last one stood
@@ -1222,7 +1201,7 @@ sheet("recipe", function(w, h)
             ui.button("step_next", { icon = plain, kind = "primary" })
         end)
     end)
-end, { title = "{dish}", stay = true })
+end, { title = "{dish}", stay = true, reads = { "made", "needs" } })
 
 -- -- a timer --------------------------------------------------------------------
 
@@ -2322,26 +2301,21 @@ end)
 -- The timer's page, as large as a step: how long there is left, and then that it is up.
 function timer_page(is, says)
     s.rung_is, s.timer_says = is, says
-    local _, _, w, h = content_rect()
-    local gap, pad = airs()
-    w, h = w - 2 * (gap + pad + 12 * STEP) * FS, h - (KEY + 3 * gap + 2 * pad + 40 * STEP) * FS
-    for n = 6, least_scale(), -1 do
-        s.rung_size = n
-        if STEPS.tall_at("Time's up", n, w) + STEPS.tall_at(s.timer_for, n - 1, w) + STEPS.tall_at(s.timer_text, n, w) <= h then break end
-    end
-    s.rung_under = s.rung_size - 1
     if not on("rung") then ui.push("rung") end
 end
 ui.action("timer_open", "The timer", function() timer_page("left", s.timer) end)
 ui.action("rung_ok", "OK", function() shut() end)
 ui.action("rung_shut", "Close", function() shut() end)
-sheet("rung", function()
-    local gap, pad = airs()
+sheet("rung", function(w, h)
+    local n = 6
+    local gap, pad, room_w, room_h = card_room(w, h, 40)
+    while n > least_scale(w, h) and tall_at("Time's up", n, room_w) + tall_at(s.timer_for, n - 1, room_w)
+        + tall_at(s.timer_text, n, room_w) > room_h do n = n - 1 end
     ui.split({ dir = "col", sizes = { "1*", KEY }, gap = gap, pad = gap }, function()
         ui.group("", { look = "card", size = "large", pad = pad, gap = 8, align = "center" }, function()
-            ui.label("{timer_says}", { face = "display", icon = "timer", scale = "{rung_size}", tone = "value" })
-            ui.label("{timer_for}", { face = "display", scale = "{rung_under}", wrap = "word", lines = 3, tone = "dim" })
-            ui.label("{timer_text}", { face = "display", scale = "{rung_size}", wrap = "word", lines = 8 })
+            ui.label("{timer_says}", { face = "display", icon = "timer", scale = n, tone = "value" })
+            ui.label("{timer_for}", { face = "display", scale = n - 1, wrap = "word", lines = 3, tone = "dim" })
+            ui.label("{timer_text}", { face = "display", scale = n, wrap = "word", lines = 8 })
         end)
         ui.switch("rung_is", {
             left = function() keys(2, function()
@@ -2351,7 +2325,7 @@ sheet("rung", function()
             up = function() keys(1, function() ui.button("rung_ok", { kind = "primary" }) end) end,
         })
     end)
-end, { title = "Timer", stay = "!timing" })
+end, { title = "Timer", stay = "!timing", reads = { "made", "timer_for", "timer_text" } })
 
 -- Apps: what is installed here, the apps and then the games (moybyte.installed), each by its
 -- cover. Without the console's leave to see that the place says where they are.

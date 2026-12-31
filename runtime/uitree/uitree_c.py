@@ -738,7 +738,7 @@ class CEngine(Engine):
     def _ready(self):
         """The page built and checked by `uitree.Builder`, lowered into
         the store, and the Python tree let go: `root` is then `LOWERED`."""
-        if self.root is LOWERED and (self.room or self.reads) and self.stale():
+        if self.root is LOWERED and (self.room or self.reads or self.looked) and self.stale():
             at, self.root = self._x.focused(), None
             self._build()
             self._put()
@@ -764,6 +764,9 @@ class CEngine(Engine):
                 self.root = self._ahead[1]
             self._ahead = None
             self._put()
+
+    def look_now(self):
+        return self.look, self.fs
 
     def room_now(self):
         c = self.content

@@ -158,6 +158,19 @@ def text_width(s, scale=1, role=None):
     return _C.text_width(s, scale, _C.font(role)[0])
 
 
+_FACES = {"ui": 0, "title": 1, "mono": 2, "caption": 3, "result": 6, "display": 15}    # moy_ui.h's MOY_UI_FONT_*
+
+
+def text_room(text, face, scale, w, fs):
+    """`(w, h)`: the room `text` takes as a label in `face` at `scale`, its
+    words wrapped in `w` where that is over 0, all in pixels of `fs` each,
+    under which no text is drawn (`ui.text_size` in a page's build)."""
+    if face not in _FACES:
+        raise ValueError("a face is ui, title, mono, caption, result or display")
+    got = _C.api_text_room(str(text), _FACES[face], max(scale, fs), w * fs)
+    return -(-got[0] // fs), -(-got[1] // fs)
+
+
 _HERO = [0]
 
 

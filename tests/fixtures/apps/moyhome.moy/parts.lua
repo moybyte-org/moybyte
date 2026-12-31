@@ -19,12 +19,13 @@
 PARTS = {}
 FIGURES = 6                             -- the temperatures main.lua keeps as figures
 
--- The display scale of a line in w x h pixels at 1x, `wide` pixels wide a
--- scale and at most `most`: a scale is 11 pixels of capitals and half as
--- much round them.
-function display_scale(w, h, wide, most)
-    local n = math.min(h * FS // 16.5, (w * FS - 48) // wide, most * FS // 2)
-    return math.max(FS, math.tointeger(n) or FS)
+-- The largest display scale, `most` at 1x, at which one line of figures as wide as `text` stands in
+-- w x h, `icon` before it; then how wide and how tall that is.
+function figures(text, w, h, most, icon)
+    local tw, th = ui.text_size(text, { face = "display", scale = 8 * FS })
+    if icon then tw = tw + 8 * 21 end               -- as tall as its line, and a quarter of that after it
+    local n = math.max(FS, math.floor(math.min(8 * FS * w / tw, 8 * FS * h / th, most * FS / 2)))
+    return n, math.ceil(tw * n / (8 * FS)), math.ceil(th * n / (8 * FS))
 end
 
 local function letters(text) return #text:gsub("[\x80-\xBF]", "") end
@@ -32,18 +33,20 @@ local function letters(text) return #text:gsub("[\x80-\xBF]", "") end
 -- The date's line under the time, with the air between them: a desk's lines are a step higher.
 local function date_high() return KEY == 40 and 28 or 40 end
 
+local function clock_figures(w, h, have) return figures("20:48", w - 8, h - date_high(), have.scene and 9 or 10) end
+
 PARTS.clock = {
     name = "Clock", icon = "timer", open = true, least = { 150, 74 },
-    deep = function(w, h, have) return display_scale(w, h - date_high(), 40, have.scene and 9 or 10) * 16.5 // FS + date_high() end,
+    deep = function(w, h, have) return select(3, clock_figures(w, h, have)) + date_high() end,
     reach = function(w, h, have)
-        local n = display_scale(w, h - date_high(), 40, have.scene and 9 or 10)
-        return math.max(n * 44 // FS, letters(w < 260 and have.said.date_short or have.said.date) * (KEY == 40 and 8.4 or 9))
+        local _, wide = clock_figures(w, h, have)
+        return math.max(wide, letters(w < 260 and have.said.date_short or have.said.date) * (KEY == 40 and 8.4 or 9))
     end,
     fits = function() return true end,
     needs = function() return {} end,
     build = function(w, h, have)
         local function lines()
-            ui.label("{time}", { face = "display", tone = "{words}", scale = display_scale(w, h - date_high(), 40, have.scene and 9 or 10) })    -- as in deep
+            ui.label("{time}", { face = "display", tone = "{words}", scale = (clock_figures(w, h, have)) })
             ui.label(w < 260 and "{date_short}" or "{date}", { face = "ui", tone = "{words}", caps = true })
         end
         local high = PARTS.clock.deep(w, h, have)
@@ -58,10 +61,14 @@ PARTS.clock = {
 -- Whether the weather's words stand beside its figure: on a scene wherever there is room for them,
 -- so that they stay up in the sky.
 local function beside_it(w, h, have) return w >= 300 and (have.scene or h < 140) end
+-- How large its figure is then: what the words leave it, at most half.
+local function beside_words(w, h, have)
+    local words = ui.text_size("HIGH 20\u{b0}  LOW 20\u{b0}", { face = "title" })
+    return figures("22\u{b0}", math.min(w // 2, w - words - 44), h, have.scene and 6 or 8, not have.scene)
+end
 -- How large its figure is with the words under it: on Moy's wall it leaves him half the width.
 local function over_words(w, h, under, have)
-    local n = display_scale(w, h - under, 40, 9)
-    return have.up and math.max(FS, math.min(n, w * FS // 96)) or n
+    return figures("22\u{b0}", have.up and w // 2 or w, h - under, 9, true)
 end
 PARTS.weather = {
     name = "Weather", icon = "sun_cloud", open = true, high = true, least = { 150, 74 },
@@ -69,21 +76,21 @@ PARTS.weather = {
     deep = function(w, h, have)
         if beside_it(w, h, have) then return KEY == 40 and 50 or 62 end
         local under = h >= 100 and 56 or 30
-        return over_words(w, h, under, have) * 16.5 // FS + under
+        return select(3, over_words(w, h, under, have)) + under
     end,
     reach = function(w, h, have)
         local beside, two = beside_it(w, h, have), h >= 100
         local words = math.max(letters(have.said.sky_look) * 8, (beside or two) and letters(have.said.sky_today) * 7.9 or 0)
-        if beside then return display_scale(w // 2, h, 40, 6) * 20 // FS + 24 + words end
-        return math.max(over_words(w, h, two and 56 or 30, have) * 48 // FS, words)
+        if beside then return select(2, beside_words(w, h, have)) + 24 + words end
+        return math.max(select(2, over_words(w, h, two and 56 or 30, have)), words)
     end,
     fits = function(have) return have.sky ~= nil end,
     needs = function(have) return { have.sky } end,
     build = function(w, h, have)
         if beside_it(w, h, have) then            -- its words beside it
-            local n = display_scale(w // 2, h, 40, have.scene and 6 or 8)
+            local n, wide = beside_words(w, h, have)
             local function beside()
-            ui.split({ dir = "row", sizes = { n * (have.scene and 20 or 44) // FS + 20, "1*" }, gap = 4, pad = 0, align = "center" }, function()
+            ui.split({ dir = "row", sizes = { wide + 20, "1*" }, gap = 4, pad = 0, align = "center" }, function()
                 ui.group("", { align = "center" }, function()    -- a look with a scene shows the sky itself
                     ui.label("{sky_now}", { face = "display", tone = "{words}", icon = not have.scene and "{sky_icon}" or nil, scale = n })
                 end)
@@ -102,24 +109,15 @@ PARTS.weather = {
         end
         local two = h >= 100
         ui.label("{sky_now}", { face = "display", tone = "{words}", icon = "{sky_icon}",
-                                scale = over_words(w, h, two and 56 or 30, have) })
+                                scale = (over_words(w, h, two and 56 or 30, have)) })
         ui.label("{sky_look}", { face = "title", tone = "{words}", caps = true })
         if two then ui.label("{sky_today}", { face = "ui", tone = "{words}", caps = true }) end
     end,
 }
 
--- How wide `text` is as a caption at 1x, in the widest of the themes' faces: a page has to break a
--- name itself. A look that writes its words loud writes them in capitals.
-local WIDE = {}
-for wide, of in pairs({ [4] = "ijl .", [5] = "r", [6] = "ftI-", [7] = "achknsuvxyzFJL\u{a0}", [9] = "ACDGHKNTUVXY",
-                        [10] = "wOQ", [11] = "mM", [12] = "W" }) do
-    for ch in of:gmatch("[^\x80-\xBF][\x80-\xBF]*") do WIDE[ch] = wide end
-end
-local function caption_wide(text, look)
-    local wide = 0
-    for ch in (look.loud and text:upper() or text):gmatch("[^\x80-\xBF][\x80-\xBF]*") do wide = wide + (WIDE[ch] or 8) end
-    return STEP == 2 and wide * 1.25 or wide        -- a desk's caption is a size larger
-end
+-- How wide `text` is as a room's name, a caption on a card: the size a card writes a step up. A look
+-- that writes its words loud writes them in capitals. (A page breaks a name itself.)
+local function name_wide(text, look) return (ui.text_size(look.loud and text:upper() or text, { face = "ui" })) end
 
 -- A name in two lines of `w`, for where one hasn't the room for it: at a space, before the word a
 -- compound ends on ("Kinderbade-", "zimmer"), at the end of a syllable, a vowel's first, else where
@@ -128,7 +126,7 @@ local ENDS = { "zimmer", "raum", "k\u{fc}che", "kammer", "keller", "boden", "gar
                "diele", "flur", "bad", "room" }
 local SOUNDS = { sc = true, ch = true, ck = true, ph = true, th = true, qu = true }
 local function in_two(name, w, look)
-    local function fits(text) return caption_wide(text, look) <= w + STEP end        -- (the table rounds up)
+    local function fits(text) return name_wide(text, look) <= w end
     if fits(name) then return name end
     if name:find(" ", 1, true) then
         local whole = true
@@ -153,7 +151,7 @@ local function in_two(name, w, look)
         end
     end
     if at > 0 and not fits(name:sub(at)) then           -- more than two lines hold: what is left out is said
-        repeat name = name:sub(1, #name:match("^(.*)[^\x80-\xBF]")) until #name <= at or fits(name:sub(at) .. "...")
+        repeat name = name:sub(1, #name:match("^(.*)[^\x80-\xBF]")) until #name <= at or fits(name:sub(at) .. "\u{2026}")
         name = name .. "\u{2026}"
     end
     return at > 0 and name:sub(1, at - 1):gsub(" ", "\u{a0}") .. "- " .. name:sub(at) or name
@@ -165,7 +163,7 @@ local LINE = 18
 local function named(rooms, n, w, h, look)
     local lines, two = 1, {}
     for i = 1, n do
-        if caption_wide(rooms[i].name, look) > w - 16 and h >= 22 + 2 * LINE then lines = 2 end
+        if name_wide(rooms[i].name, look) > w - 16 and h >= 22 + 2 * LINE then lines = 2 end
         two[i] = in_two(rooms[i].name, w - 16, look)
     end
     return { lines = lines, two = two }
@@ -210,7 +208,7 @@ local function room(i, w, h, most, how, note_is, r)
     local note = h >= names + line + 24 * STEP
     name_of(i, r, how)
     ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
-                                  scale = display_scale(w + 4, h - names - (note and line or 0) - 14, 24, most) })
+                                  scale = (figures("22\u{b0}", w, h - names - (note and line or 0) - 14, most)) })
     if note then ui.label("{t" .. i .. "_note}", note_is) end
 end
 
@@ -226,7 +224,7 @@ local function lit_room(i, w, h, r, how)
             ui.split({ dir = "row", sizes = { 8 * STEP, "1*", 52 * STEP, 4 * STEP }, gap = 0, pad = 0, align = "center" }, function()
                 ui.group("", function() end)
                 ui.label("{t" .. i .. "}", { face = "display", tone = "{t" .. i .. "=--?dim:ink}",
-                                              scale = display_scale(2 * w, high, 24, 5 - FS) })
+                                              scale = (figures("22\u{b0}", w - 64 * STEP, high, 5 - FS)) })
                 ui.label("{t" .. i .. "_note}", { face = "caption", tone = "dim", caps = true, align = "end", wrap = "cut" })
                 ui.group("", function() end)
             end)

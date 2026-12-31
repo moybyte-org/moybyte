@@ -2682,8 +2682,15 @@ def pop():
 
 
 # the theme and font, asked of the engine (the checker answers for one look)
-def text_size(t, scale=1):
-    return _q("text_size", t, scale)
+def text_size(t, scale=1, face=None, w=0):
+    """The size of a text. With `face`, and in a page's build, the room it
+    takes as a label in it (`"ui"`), its words wrapped in `w` where that is
+    over 0, in the unit of `room()`: a build that asked runs again in
+    another theme or text size. Else as a canvas's `print` draws it now."""
+    if _NOW.building:
+        _NOW.app.looked = _NOW.app.look_now()
+        return _NOW.app.query("text_room", t, face or "ui", scale, w)
+    return _q("text_room", t, face, scale, w) if face else _q("text_size", t, scale)
 
 
 def colors():
@@ -2732,6 +2739,7 @@ class Builder:
     """Runs a page's build: typed, keyed, every name resolved."""
 
     QUERIES = {"text_size": lambda t, sc=1: (6 * sc * len(t), 8 * sc),
+               "text_room": lambda t, face, sc, w: (6 * sc * len(t), 8 * sc),
                "colors": lambda: _AnyColour(), "fade": lambda r, top: None}
 
     def query(self, name, *a):
@@ -2786,6 +2794,7 @@ class Builder:
 
     reads = {}                  # the states the page is built from, each at its version then
     room = None                 # what ui.room() answered that build
+    looked = None               # the theme and text size it measured a text in (`text_size`)
     place = False               # the second of `pages` is a place ui.go showed, the first under it
     first = True                # that page has the glass where the console's bar goes for its app's first
 
@@ -2793,9 +2802,15 @@ class Builder:
         """The room of the page on top (`room`)."""
         return 320, 240, 1
 
+    def look_now(self):
+        """The theme and text size a text is measured in."""
+        return 0
+
     def stale(self):
-        """Whether what the page was built from moved since: its room, where it asked, or a state
-        of its reads=."""
+        """Whether what the page was built from moved since: its room or the look its texts were
+        measured in, where it asked, or a state of its reads=."""
+        if self.looked is not None and self.looked != self.look_now():
+            return True
         for k, v in self.reads.items():
             if self.s._ver[k] != v:
                 return True
@@ -2805,7 +2820,7 @@ class Builder:
         was = _NOW.app
         _NOW.app = self
         self.stack, self.ctx, self.root = [], Ctx(), None
-        self.reads, self.room = {}, None
+        self.reads, self.room, self.looked = {}, None, None
         _NOW.building = True
         ran = self.runs(RUN_BUILD)
         try:

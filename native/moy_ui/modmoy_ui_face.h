@@ -671,6 +671,15 @@ static mp_obj_t ui_api_run_pad(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_run_pad_obj, ui_api_run_pad);
 
+static mp_obj_t ui_api_text_room(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    int32_t out[2];
+    moy_ui_api_text_room(span0_of(a[0]), num(a[1]), num(a[2]), num(a[3]), out);
+    mp_obj_t t_[2] = {mp_obj_new_int(out[0]), mp_obj_new_int(out[1])};
+    return ret_tuple(2, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_text_room_obj, 4, 4, ui_api_text_room);
+
 static mp_obj_t ui_api_run_typing(void) {
     return mp_obj_new_bool(moy_ui_run_typing());
 }
@@ -1168,6 +1177,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_run_paste), MP_ROM_PTR(&ui_api_run_paste_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_steps), MP_ROM_PTR(&ui_api_run_steps_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_pad), MP_ROM_PTR(&ui_api_run_pad_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_text_room), MP_ROM_PTR(&ui_api_text_room_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_typing), MP_ROM_PTR(&ui_api_run_typing_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_due), MP_ROM_PTR(&ui_api_run_due_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_keeps), MP_ROM_PTR(&ui_api_run_keeps_obj) }, \

@@ -1951,6 +1951,8 @@ end
 
 local ROOMS = __ui_rooms
 __ui_rooms = nil
+local TEXT_SIZE = __ui_text_size
+__ui_text_size = nil
 
 local BUILT = nil               -- the page under build
 
@@ -1977,9 +1979,31 @@ function T.room()
   return w, h, step
 end
 
--- whether what page `p` was built from moved since, for `of` to show: its room, where it asked, or a
--- state of its reads=
+-- the room a text takes as a label, in the unit of ui.room(); a build that asked runs again in another
+-- theme or text size
+local FACES = { ui = true, title = true, mono = true, caption = true, result = true, display = true }
+function T.text_size(text, o)
+  o = o or {}
+  if not BUILT then gate(OP_ASK, "text_size", where()) end
+  for k in pairs(o) do
+    if k ~= "face" and k ~= "scale" and k ~= "w" then
+      fail("T03", where(), "ui.text_size has no " .. show(k) .. "=", "face=, scale=, w=", show(k))
+    end
+  end
+  local face, scale, w = o.face or "ui", o.scale or 1, o.w or 0
+  if type(text) ~= "string" or not FACES[face] or math.type(scale) ~= "integer" or math.type(w) ~= "integer" then
+    fail("T03", where(), "ui.text_size(text, { face =, scale =, w = })", "a text, a face's name and whole numbers",
+         table.concat({ describe(text), show(face), show(scale), show(w) }, ", "))
+  end
+  if BUILT then BUILT.look, BUILT.fs = theme.gen(), SYS.fs end
+  if not TEXT_SIZE then return 6 * scale * #text, 8 * scale end
+  return TEXT_SIZE(text, face, scale, w)
+end
+
+-- whether what page `p` was built from moved since, for `of` to show: its room, where it asked, the
+-- theme or the text size, where it asked for a text's, or a state of its reads=
 local function stale(p, of)
+  if p.look and (p.look ~= theme.gen() or p.fs ~= SYS.fs) then return true end
   if p.w then
     local w, h, step = room_of(of or p)
     if p.w ~= w or p.h ~= h or p.step ~= step then return true end
@@ -1998,7 +2022,7 @@ local function build_page(p)
                                                                              p.def.beside[2] or "" }, "\n") },
                               kids = {}, at = p.def.at }, NodeMT)
   building, BUILT = p.def.name, p
-  p.w, p.vers = nil, {}
+  p.w, p.look, p.vers = nil, nil, {}
   for _, k in ipairs(p.def.reads or {}) do p.vers[k] = VER[k] or 0 end
   local ran = BACK.runs(RUN_BUILD)
   local ok, err = pcall(run_body, root, p.def.fn)

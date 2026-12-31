@@ -187,6 +187,8 @@
       {"py": "send(frm, app, name, args)", "hand": true},
       {"py": "route(name, args)", "c": "moy_evq_route", "span": ["args"], "example": ["tick", "[1]"]},
       {"py": "take(pid)", "hand": true},
+      {"py": "quote(data, ascii)", "hand": true},
+      {"py": "blob(text, at)", "hand": true},
       {"py": "queued(pid)", "c": "moy_evq_queued", "example": [901]},
       {"py": "screen_open(pid, w, h, depth)", "c": "moy_screen_slot_open", "example": [901, 0, 0, 1]},
       {"py": "screen_close(pid)", "c": "moy_screen_slot_close", "example": [901]},

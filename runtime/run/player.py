@@ -770,6 +770,10 @@ class Player(PlayerDiag):
         """The rooms this app's pages have (`HiddenBar.rooms`)."""
         return self.ws.hidden_bar.rooms(self.run)
 
+    def ui_text_size(self, text, face, scale, w):
+        """What `ui.text_size` answers in a Lua page's build."""
+        return _ui_draw.text_room(text, face, scale, w, self.ui_rooms()[5])
+
     def _layout_args(self):
         """`(w, h, fs)` for a responsive app cart's `_layout` (#181).
 
@@ -2006,6 +2010,7 @@ class Player(PlayerDiag):
                                               keep=self._keep_grant, perms=self.granted,
                                               owner=self.pid))
                 ns["__ui_rooms"] = self.ui_rooms
+                ns["__ui_text_size"] = self.ui_text_size
             else:
                 make_run_grant(ws.app_context, cart, keep=self._keep_grant,
                                perms=self.granted, owner=self.pid)

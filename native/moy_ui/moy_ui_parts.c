@@ -5203,6 +5203,15 @@ int moy_ui_role_w(const moy_ui_sink_t *s, int role, moy_ui_span_t t) {
     return tw(&f, t.p, t.n, tscale(s));
 }
 
+void moy_ui_api_text_room(moy_ui_span_t t, int role, int scale, int w, int32_t out[2]) {
+    static moy_canvas_row_t none;       // nothing is drawn: no sink stands behind it
+    moy_ui_sink_t s = {.dst = &none, .fs = scale < 1 ? 1 : scale};
+    moy_ui_box_t b = {0, 0, (int16_t)(w > 0 && w < INT16_MAX ? w : INT16_MAX), 0};
+    int wide = moy_ui_role_w(&s, role, t);
+    out[0] = w > 0 && wide > w ? w : wide;
+    out[1] = moy_ui_text_block(&s, b, t, role, 0, w > 0 ? TEXT_LINES : 1, 0, -1, -1, 1, 0, 0);
+}
+
 size_t moy_ui_role_fit(const moy_ui_sink_t *s, int role, moy_ui_span_t t, int maxw) {
     pd_t d;
     open_pd(s, &d, s->fs, 0);

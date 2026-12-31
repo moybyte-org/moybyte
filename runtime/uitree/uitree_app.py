@@ -17,6 +17,7 @@ the class a manifest names); `Page` is a build a console surface hosts in
 its own frame. Both are made on the C engine."""
 
 import moy_ui as _C
+import ui_draw as _ui_draw
 import ui_font as _ui_font
 from layers import AppLayer
 from layout_base import bar_rows, content_of, ground_round, metric_class, DESK
@@ -53,6 +54,8 @@ class Engine(S.Builder):
         Builder's."""
         if name == "text_size":
             return _ui_font.print_size(*a)
+        if name == "text_room":
+            return _ui_draw.text_room(a[0], a[1], a[2], a[3], 1 if self.desk else self.fs)
         return S.Builder.query(self, name, *a)
 
     def __init__(self, decl, build, host, surface, damage, files=None, gen=False, env=None):

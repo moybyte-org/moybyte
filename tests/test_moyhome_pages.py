@@ -651,7 +651,7 @@ def test_house_on_a_small_console_has_a_finger_s_room_for_all_of_it(tmp_path):
                 a.frames()
             a.drv.touch_up()
             a.frames(4)
-        a.tap(160, -53)
+        a.tap(60, -53)                  # (beside a badge that may stand there)
         a.frames(10)
         assert ws.wm.top_kind() == "artwork"
     finally:

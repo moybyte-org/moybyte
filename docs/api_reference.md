@@ -754,7 +754,7 @@ guide, and says what a template, a condition and a state are.
 | `ui.work(name, step, cond, budget=)` | a step the engine runs once a frame while the condition holds | all | — | 1 | `ui.work("index", lambda: None, "busy", budget=4)` |
 | `ui.sys` | the system values below, `ui.sys.desk`, read in a handler | all | — | 1 | `ui.sys.desk` |
 | `ui.skin(...)` | a game's look for its pages: 9-slice tiles and inks of its own sheet | a game | — | 22 | `ui.skin(panel=32, ink=7)` |
-| `ui.text_size(text, scale=1)` | `(w, h)` of a text in the page's face, in a canvas's draw | Python | — | 1 | — |
+| `ui.text_size(text, scale=1, face="ui", w=0)` | `(w, h)` of a text. In a page's build, and with `face=`: the room it takes as a label, its words wrapped in `w` where given, in the unit of `ui.room()`; a build that asked runs again in another theme or text size. Else, Python alone, as a canvas's `print` draws it | Python, Lua | — | 1; in a build, `face=`, `w=` and Lua 34 | `ui.text_size("20:48", face="display", scale=4)` |
 | `ui.colors()` | the theme's roles, in a canvas's draw | Python | — | 1 | — |
 | `ui.fade(rect, top)` | the console's edge fade over a rect, at its top or its foot, in a canvas's draw | Python | — | 1 | — |
 
