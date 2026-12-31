@@ -25,6 +25,7 @@ import pytest
 
 import board_session   # tools/, on the path on_glass puts it on
 import glass
+import glass_over
 import on_glass
 from glass import perf
 from glass_secrets import pytest_runtest_makereport   # noqa: F401 -- no report holds a password
@@ -51,6 +52,7 @@ def _area(item):
 
 
 def pytest_configure(config):
+    config.pluginmanager.register(glass_over)
     for line in ("needs(*names): the capabilities the check needs (tools/board_caps.py)",
                  "peer_needs(*names): what a pair check needs of the peer board",
                  "crashes_the_console: the check crashes its console on purpose",
@@ -96,7 +98,8 @@ def pytest_runtest_logstart(nodeid):
 
 
 def pytest_sessionfinish(session):
-    perf.write()
+    if not glass_over.RUN.why:          # half a run's figures are no record
+        perf.write()
     held = getattr(session.config, "_glass_sessions", None)
     if held is not None:
         held.close()
@@ -179,6 +182,8 @@ def board():
             warnings.warn("before this suite %s" % old)
         glass.arm(b)
         yield b
+        if b.lost:
+            return
         if glass.CHAOS:
             b.cmd("chaos off", wait_for="CHAOS ")
         if p4 and glass.has("resettable"):
@@ -193,8 +198,7 @@ def board():
 FOUND = ("wifi_held", "stack")
 
 
-def _found(board):
-    st = board.state(keys=FOUND, timeout=20)
+def _found(st):
     return {k: st.get(k) for k in FOUND}
 
 
@@ -205,25 +209,28 @@ def left_as_found(request):
     board, and a check that left the browser console holding the radio
     failed every later check that read it. A request's radio that only rests
     (`on_glass.radio_rest_end`) is let go here. The check that leaked fails at
-    its teardown, naming what it left; the next check is held to what it
-    finds. A console that crashed under a check fails that check, whatever it
-    asserted: the board starts again and answers the next one. The start probe
+    its teardown, naming what it left; the next check finds the console at its
+    desk (`on_glass.ready`) and is held to the radio it finds. A console that
+    crashed under a check fails that check, whatever it asserted: the board
+    starts again and answers the next one. The start probe
     goes without: a state read leaves garbage its heap line would count."""
     if ("board" not in request.fixturenames
             or request.node.name == "test_perf_start_probe"):
         yield
         return
     b = request.getfixturevalue("board")
-    before = _found(b)
+    before = _found(on_glass.ready(b, lambda: glass.reboot(b), ("wifi_held",) + on_glass.AT_DESK))
     crash = (b.pyval("(%s, %s)" % (on_glass.CRASH, glass.vm_since(request.node.name)),
                      timeout=20) or (None,))[0]
     yield
+    if glass_over.RUN.why:
+        return
     perf.refused_by_design(b)
     perf.covers_back(b)
-    after = _found(b)
+    after = _found(b.state(keys=FOUND, timeout=20))
     if glass.has("radio_rests") and on_glass.left_over(before["wifi_held"], after["wifi_held"]):
         on_glass.radio_rest_end(b)
-        after = _found(b)
+        after = _found(b.state(keys=FOUND, timeout=20))
     crashed = on_glass.crash_left(crash, b.pyval(on_glass.CRASH, timeout=20))
     if crashed and not list(request.node.iter_markers("crashes_the_console")):
         pytest.fail("%s: %s" % (request.node.name, crashed), pytrace=False)
