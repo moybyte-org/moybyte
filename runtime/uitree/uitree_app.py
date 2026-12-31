@@ -88,6 +88,7 @@ class Engine(S.Builder):
         self.calls = 0                  # handler runs since the last paint counted them: actions, hooks, timers,
         self.look = None                # the theme it was last drawn in
         self.frame_calls = []           # posts, work steps, a host's feed before the frame; each paint's count (host)
+        self.run_count = 0              # every handler run counted since the page was made (tools/perf_pass.py)
         self.work_run = {}              # work name -> [first frame, frames, steps, ms, over, wrote]
         self.frame_no = 0
         self.drafts = {}                # a commit field's key -> its text until it is written
@@ -133,6 +134,7 @@ class Engine(S.Builder):
         self._bind()
         if action != "setup":
             self.calls += 1
+            self.run_count += 1
         return S.Builder.run(self, fn, *args, action=action)
 
     def offer(self, got):

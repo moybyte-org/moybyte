@@ -206,7 +206,7 @@ fps: frames drawn a second, PERF DIAG off. frame ms: the loop's work behind one 
 
 ## The desk (#58)
 
-The desk at rest (drawn fps, the loop's work a frame, the collector's stops), the heap there, a window dragged on a windowed tier, and the UI tree's pages (#352): Settings' open, its scroll frame and press to glass, and a thousand-row list's scroll frame and the handler runs it made.
+The desk at rest (drawn fps, the loop's work a frame, the collector's stops), the heap there, a window dragged on a windowed tier, and the UI tree's pages (#352): Settings' open, press to glass and its Time zone's scroll frame, the scroll frame and window drag of a page the pass keeps, and a thousand-row list's scroll frame and the handler runs it made.
 
 ### cores3
 

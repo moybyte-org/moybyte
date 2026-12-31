@@ -103,8 +103,11 @@ and a P4's suite runs under the diag):
                     frame that takes it to the end of the frame that first
                     shows that page; Mixed Rows, a settings page's rows in a
                     test app (pushed and removed), dragged and coasting
-                    MIXED_SCROLLS times, the median ms of their painted
-                    frames; Long List's thousand rows scrolled once, their
+                    TREE_SCROLLS times, the median ms of their painted
+                    frames, and where there are windows its window, of
+                    MIXED_WINDOW, dragged as Settings' is; Settings' LONG_PAGE
+                    scrolled as Mixed Rows is, a page as a person has it;
+                    Long List's thousand rows scrolled once, their
                     frames' median ms and the handler runs the scroll made
     modal open      the system menu opened over the idle desk MODAL_OPENS
                     times: the median ms of the frame that first draws it
@@ -344,15 +347,16 @@ _TREE = (
     "    elif ws.wm.top_kind() == 'settings':\n"
     "        ws.settings_layer.leave()\n"
     "def _tp_runs():\n"
-    "    e = ws.run.player.tree.engine\n"
-    "    return sum(e.frame_calls) + e.calls\n")
+    "    return ws.run.player.tree.engine.run_count\n")
 TREE_OPENS = 5              # Settings opened over the idle desk, the median of their first frames
 TREE_SWIPE = 20             # the frames a scroll's drag takes
 LONG_LIST = "Long List"     # the app of a thousand rows the long list's scroll measures, pushed for it
 _APPS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "apps")
 LONG_LIST_DIR = os.path.join(_APPS, "long_list.moy")
 MIXED_ROWS = "Mixed Rows"   # ... and the page of settings rows
-MIXED_SCROLLS = 3           # its scrolls, each put back before the next
+MIXED_WINDOW = (409, 360)   # its window on a desk, whatever size an app opens at there
+LONG_PAGE = "tz"            # Settings' longest list of rows, the same on every console: the image's
+TREE_SCROLLS = 3            # its scrolls, and Settings' longest page's, each put back before the next
 MIXED_ROWS_DIR = os.path.join(_APPS, "mixed_rows.moy")
 
 # A Python cart's frame early and late in one run (`climb`): the loop's work
@@ -2031,6 +2035,19 @@ class Stage:
         if opened:
             b.open("settings")
             b.drain(2.0)
+        try:
+            self._drag("window drag")
+        finally:
+            if opened:
+                # the window this drag opened closes as its title strip's X
+                # would: a second `open settings` brings it forward instead
+                b.pyval("ws.wm.close_window_kind('settings')", timeout=10)
+                b.drain(1.0)
+
+    def _drag(self, name, cart=None):
+        """The top window, `cart`'s where it is an app's, dragged by its title
+        strip: `name` fps and frame."""
+        b = self.b
         self.diag(True)
         try:
             n0 = len(b.lines)
@@ -2041,24 +2058,19 @@ class Stage:
             if b.wait_line("drag done", 90.0) is None:
                 raise RuntimeError("the drag never finished")
             done = len(b.lines)
-            samples = self.perf_samples(None, since=n0, until=done)
-            got = perf_metrics(samples, "window drag")
-            fps = got["window drag fps"]["value"]
+            samples = self.perf_samples(cart, since=n0, until=done)
+            got = perf_metrics(samples, name)
+            fps = got[name + " fps"]["value"]
             if not fps:
                 # Every drag frame moves the window: a drag that drew nothing
                 # measured nothing, and 0 is no rate of it.
                 raise RuntimeError(
                     "the drag drew no frame (drawn fps %s over %d PERF samples)"
-                    % (got["window drag fps"]["samples"], len(samples)))
+                    % (got[name + " fps"]["samples"], len(samples)))
             self.metrics.update(got)
             b.drain(0.5)
         finally:
             self.diag(False)
-            if opened:
-                # the window this drag opened closes as its title strip's X
-                # would: a second `open settings` brings it forward instead
-                b.pyval("ws.wm.close_window_kind('settings')", timeout=10)
-                b.drain(1.0)
 
     def modal_open(self):
         """The system menu opened over the idle desk, MODAL_OPENS times, and
@@ -2087,8 +2099,11 @@ class Stage:
         glass`, from the frame that takes a press on its Time zone row to the
         end of the frame that first shows that page; `mixed rows scroll
         frame`, the median ms of the painted frames of Mixed Rows dragged and
-        coasting MIXED_SCROLLS times, a settings page's rows on a page of the
-        pass's own, so no console page's redesign moves the number; and Long
+        coasting TREE_SCROLLS times, a settings page's rows on a page of the
+        pass's own, so no console page's redesign moves the number, and
+        `mixed rows drag fps` and `frame`, its window of one size dragged;
+        `time zone scroll frame`, the longest list inside Settings scrolled
+        the same way, as a person has it; and Long
         List's thousand rows scrolled the same way once,
         `long list scroll frame` and `long list handler runs`, the engine's
         own count over the scroll (none is owed: its frames are the
@@ -2112,6 +2127,9 @@ class Stage:
             self.metrics["tree page open"] = metric(statistics.median(opens) if opens else None, "ms",
                                                     LOWER, opens)
             self.metrics["press to glass"] = metric(self._press_to_glass(), "ms", LOWER)
+            self._gx("ws.settings_layer.open_page(%r)" % LONG_PAGE, strict=True)
+            b.drain(1.5)
+            self._scrolls("settings", "time zone scroll frame")
         finally:
             self._gx("_tp_off()\n_tp_close()")
             b.drain(1.0)
@@ -2146,6 +2164,18 @@ class Stage:
         self._gx("_tp_off()")
         return [t[0] / 1000.0 for t in got]
 
+    def _scrolls(self, kind, name):
+        """TREE_SCROLLS of them, each put back before the next: `name`, their
+        painted frames' median ms."""
+        b = self.b
+        x, y, w, h = self._gv("_tp_rect(%r)" % kind, strict=True)
+        frames = []
+        for _ in range(TREE_SCROLLS):
+            frames += self._tree_scroll(kind)
+            b.swipe(x + w // 2, y + h * 3 // 10, x + w // 2, y + h * 4 // 5, frames=TREE_SWIPE)
+            b.drain(1.5)
+        self.metrics[name] = metric(statistics.median(frames) if frames else None, "ms", LOWER, frames)
+
     def _press_to_glass(self):
         b = self.b
         self._gx("_tp_close()\nws.open_settings()\nws.settings_layer.show_row('tz')", strict=True)
@@ -2175,16 +2205,13 @@ class Stage:
         return "desktop" if self.windowed else None
 
     def _mixed_rows(self):
-        b = self.b
         kind = self._open_app(MIXED_ROWS)
-        x, y, w, h = self._gv("_tp_rect(%r)" % kind, strict=True)
-        frames = []
-        for _ in range(MIXED_SCROLLS):
-            frames += self._tree_scroll(kind)
-            b.swipe(x + w // 2, y + h * 3 // 10, x + w // 2, y + h * 4 // 5, frames=TREE_SWIPE)
-            b.drain(1.5)
-        self.metrics["mixed rows scroll frame"] = metric(
-            statistics.median(frames) if frames else None, "ms", LOWER, frames)
+        if self.windowed:
+            self._gx("ws.wm.resize_window(ws.wm.windows[%r], %d, %d)" % ((kind,) + MIXED_WINDOW), strict=True)
+            self.b.drain(1.0)
+        self._scrolls(kind, "mixed rows scroll frame")
+        if self.windowed:
+            self._drag("mixed rows drag", MIXED_ROWS)
 
     def _long_list(self):
         kind = self._open_app(LONG_LIST)
