@@ -60,7 +60,9 @@
 //   big(root id, rel, size)
 //                   whether the file there stays in the storage while the
 //                   console runs (moy_sync.local_big)
-//   plain(name)     a name an install may write (cart_index.plain_name)
+//   plain(name)     a cart folder an install may write (cart_index.plain_name)
+//   file(path)      a file it may write in it, in a subfolder too
+//                   (cart_index.plain_path)
 //   record, stage   the names of Get Carts' record and of the folder an
 //                   install is built in, beside the carts store
 //                   (cart_index.RECORD_NAME, STAGE_DIR)
@@ -799,18 +801,19 @@ export async function seed(store, carts) {
 // ---------------------------------------------------------------------------
 
 // `store` is the carts store (openStore(nav, "carts")); `files` is
-// [{name, data: Uint8Array}], the staged folder's whole contents; `record` is
+// [{name, data: Uint8Array}], the staged folder's whole contents, a name being
+// its path in the folder ("images/sky.png"); `record` is
 // the record's new text. Resolves once the install is durable; throws, having
 // changed nothing on the shelf, when it could not be made so.
 export async function commitInstall(store, folder, files, record) {
     if (!rules.plain(folder)) throw new Error("bad folder " + folder);
-    for (const f of files) if (!rules.plain(f.name)) throw new Error("bad file " + f.name);
+    for (const f of files) if (!rules.file(f.name)) throw new Error("bad file " + f.name);
     const stage = await store.dir.getDirectoryHandle(rules.stage, { create: true });
     try { await stage.removeEntry(folder + ".commit"); } catch (e) { /* none */ }
     try { await stage.removeEntry(folder, { recursive: true }); } catch (e) { /* none */ }
     try {
         const into = await stage.getDirectoryHandle(folder, { create: true });
-        for (const f of files) await writeIn(into, f.name, f.data);
+        for (const f of files) await writeUnder(into, f.name.split("/"), f.data);
         await writeIn(stage, folder + ".commit", JSON.stringify({ folder, record }));
     } catch (e) {
         try { await stage.removeEntry(folder + ".commit"); } catch (e2) { /* none */ }
@@ -818,6 +821,20 @@ export async function commitInstall(store, folder, files, record) {
         throw e;
     }
     await rollForward(store, stage, folder);
+}
+
+// `data` at the path `parts` below `dir`, its folders made.
+async function writeUnder(dir, parts, data) {
+    for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
+    await writeIn(dir, parts[parts.length - 1], data);
+}
+
+async function copyTree(from, into) {
+    for await (const [name, h] of from.entries()) {
+        if (h.kind === "file")
+            await writeIn(into, name, new Uint8Array(await (await h.getFile()).arrayBuffer()));
+        else await copyTree(h, await into.getDirectoryHandle(name, { create: true }));
+    }
 }
 
 async function readMarker(stage, folder) {
@@ -838,10 +855,7 @@ async function rollForward(store, stage, folder) {
     if (from) {
         try { await store.carts.removeEntry(folder, { recursive: true }); } catch (e) { }
         const into = await store.carts.getDirectoryHandle(folder, { create: true });
-        for await (const [name, h] of from.entries()) {
-            if (h.kind !== "file") continue;
-            await writeIn(into, name, new Uint8Array(await (await h.getFile()).arrayBuffer()));
-        }
+        await copyTree(from, into);
         await writeIn(store.dir, rules.record, m.record);
     }
     await stage.removeEntry(folder + ".commit");

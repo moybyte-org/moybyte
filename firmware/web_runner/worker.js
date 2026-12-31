@@ -639,7 +639,7 @@ export function installCartEngine(M) {
                 instance = new WebAssembly.Instance(module, imports);
             } catch (e) {
                 instance = null;
-                const msg = String((e && e.message) || e);
+                const msg = whyOf(e);
                 if (e instanceof RangeError) return "out of memory: " + msg;
                 return (e instanceof WebAssembly.CompileError ? "load: " : "instantiate: ") + msg;
             }
@@ -752,7 +752,7 @@ export function installCommandEngine(M) {
             try {
                 module = new WebAssembly.Module(code);
             } catch (e) {
-                return { why: "load: " + String((e && e.message) || e) };
+                return { why: "load: " + whyOf(e) };
             }
             const out = [];
             for (const i of WebAssembly.Module.imports(module))
@@ -811,7 +811,7 @@ export function installCommandEngine(M) {
                 instance = new WebAssembly.Instance(module, imports);
             } catch (e) {
                 instance = null;
-                const msg = String((e && e.message) || e);
+                const msg = whyOf(e);
                 return (e instanceof RangeError ? "out of memory: " : "instantiate: ") + msg;
             }
             if (!(instance.exports.memory instanceof WebAssembly.Memory)) {
@@ -1219,6 +1219,7 @@ function bindStore() {
         song: (rel) => sync.local_song(rel),
         big: (id, rel, size) => sync.local_big(id, rel, size),
         plain: (name) => ci.plain_name(name),
+        file: (path) => ci.plain_path(path),
         record: installRecord,
         stage: ci.STAGE_DIR,
     });
@@ -3738,7 +3739,7 @@ async function cartsGet(j) {
     } catch (e) {
         // CORS and no network look the same from here, and both mean this
         // page cannot read that host: status 0.
-        if (mine()) cartsSay({ id: j.id, status: 0, error: String((e && e.message) || e) });
+        if (mine()) cartsSay({ id: j.id, status: 0, error: whyOf(e) });
         return;
     }
     if (!mine()) return;
@@ -3760,7 +3761,7 @@ async function cartsGet(j) {
         live.stream = null;
         cartsSay({ id: j.id, end: 1 });
     } catch (e) {
-        if (mine()) cartsSay({ id: j.id, error: String((e && e.message) || e) });
+        if (mine()) cartsSay({ id: j.id, error: whyOf(e) });
     }
 }
 
@@ -3776,7 +3777,7 @@ async function cartsOfficial(j) {
         r = j.body == null ? await sealed("GET", "/official")
                            : await sealed("POST", "/official", j.body);
     } catch (e) {
-        if (mine()) cartsSay({ id: j.id, status: 0, error: String((e && e.message) || e) });
+        if (mine()) cartsSay({ id: j.id, status: 0, error: whyOf(e) });
         return;
     }
     if (!mine()) return;
@@ -3904,7 +3905,7 @@ async function mediaGet(j) {
         else await mediaSite(j, mine, put, room, fail);
         if (mine() && !live.failed) end();
     } catch (e) {
-        if (!live.failed) fail(EIO, String((e && e.message) || e));
+        if (!live.failed) fail(EIO, whyOf(e));
     }
 }
 
@@ -3925,7 +3926,7 @@ async function mediaUrl(j, live, mine, put, room, fail) {
         r = await fetch(url, Object.assign({ signal: live.ac.signal, headers: j.send || {} }, how));
     } catch (e) {
         if (!mine()) return;
-        if (!j.probe) { fail(EIO, String((e && e.message) || e)); return; }
+        if (!j.probe) { fail(EIO, whyOf(e)); return; }
         // CORS and no network look the same from here; a no-cors fetch that
         // answers says the station is there and will not let a page read it.
         let there = false;
@@ -3936,7 +3937,7 @@ async function mediaUrl(j, live, mine, put, room, fail) {
         clearTimeout(t);
         ac.abort();
         fail(there ? EACCES : EHOSTUNREACH, there ? "the station does not let a page read it"
-                                                  : String((e && e.message) || e));
+                                                  : whyOf(e));
         return;
     }
     if (!mine()) return;
@@ -3994,6 +3995,14 @@ async function mediaBoard(j, mine, put, room, fail) {
     }
 }
 
+// What went wrong, in words: a browser's error has a message, and the VM's
+// file system throws a plain object with an errno.
+function whyOf(e) {
+    if (e && e.message) return String(e.message);
+    if (e && typeof e === "object") return (e.name || "error") + " " + (e.errno ?? "");
+    return String(e);
+}
+
 // The staged folder the console checked, made durable with its record
 // (moy_store.commitInstall). Twice the cart's bytes must fit what the browser
 // will keep, because the commit writes a staging copy before the shelf's:
@@ -4006,15 +4015,20 @@ async function cartsKeep(j) {
     const answer = (ev) => { cartsLive.delete(j.id); cartsSay(Object.assign({ id: j.id }, ev)); };
     if (!s) { answer({ error: "this browser is not keeping carts" }); return; }
     let files = [], bytes = 0;
-    try {
-        for (const name of mp.FS.readdir(j.stage)) {
+    const read = (under) => {
+        for (const name of mp.FS.readdir(j.stage + "/" + under)) {
             if (name === "." || name === "..") continue;
-            const data = mp.FS.readFile(j.stage + "/" + name);
-            files.push({ name, data });
+            const at = j.stage + "/" + under + name;
+            if (mp.FS.isDir(mp.FS.stat(at).mode)) { read(under + name + "/"); continue; }
+            const data = mp.FS.readFile(at);
+            files.push({ name: under + name, data });
             bytes += data.length;
         }
+    };
+    try {
+        read("");
     } catch (e) {
-        answer({ error: "the build is not there: " + e });
+        answer({ error: "the build is not there: " + whyOf(e) });
         return;
     }
     try {
@@ -4030,7 +4044,7 @@ async function cartsKeep(j) {
         await opfsSerial(() => store.commitInstall(s, j.folder, files, j.record));
     } catch (e) {
         const full = !!(e && (e.name === "QuotaExceededError"));
-        answer({ error: String((e && e.message) || e), full: full ? 1 : 0 });
+        answer({ error: whyOf(e), full: full ? 1 : 0 });
         return;
     }
     files = null;
