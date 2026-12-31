@@ -651,6 +651,12 @@ class AppFace:
         self.pl.ws.defer(lambda: tree.engine.role("menu") and h.press_end(), toast=False)
         return True
 
+    def let_go(self):
+        """The press the page holds ends untapped: something opened over it."""
+        ctx = self.typing_ctx()
+        if ctx is not None:
+            _ui_draw.press_end(ctx)
+
     def pad_roles(self):
         """The running app's band's X and Y as ((words, run), ...)
         (`Layer.pad_roles`): a Python app's page presses them on its engine,

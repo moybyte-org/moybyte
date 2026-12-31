@@ -71,6 +71,8 @@ class InputRouter:
     _hold_ms = -1                 # a finger's press held still: its ms held (-1 none)...
     _hold_x = _hold_y = 0         # ...where it went down
     _owner = None                 # the Player whose the press under way is (`_press_over`)
+    _under = None                 # the layer the press under way began on, to its release (`_route_taps`)...
+    _keys_up = False              # ...with the on-screen keyboard up beside it
     _crows = None                 # the contacts a cart's slots read (_publish_contacts)
 
     def handle_input(self):
@@ -473,6 +475,9 @@ class InputRouter:
             _pf[5] = 0
         self._tick_pointer_dt(p)
         px, py, click = p.x, p.y, p.click
+        if click:
+            self._under = None
+            self._keys_up = ws.osk.shown
         # The touch pad beside a game (touch_pad.py) takes a press on its
         # controls, and that press to its release, before the game or any
         # layer sees it; the other fingers' presses on it come first.
@@ -612,8 +617,17 @@ class InputRouter:
         # first, exactly as when each app hand-wrote this as its first statement.
         # Only a CLICK can reach the bar, so a move/hover frame pays one compare.
         _appbar = ws._apps_by_id if (click and not ws.windowed_chrome) else None
+        # A press is its layer's until the finger lifts: a banner and the
+        # keyboard beside the page take none that began on it, and a card, a
+        # menu or a keyboard that came up over it ends it (`_let_go`).
+        under = self._under
+        if not p.down:
+            self._under = None
         # Memoized, pre-reversed visible stack (Stage 6c) -- no per-frame allocation.
         for layer in ws.wm.visible_stack_rev():
+            if (under is not None and layer is not under
+                    and (layer is ws.note_layer or self._keys_up and layer is ws.osk_layer)):
+                continue
             if _appbar is not None:
                 _app = _appbar.get(layer.id)
                 # An app on the host's "app" strip; one on a strip of its
@@ -626,11 +640,20 @@ class InputRouter:
                             return
                         continue
             if not _perf:
-                if layer.handle_pointer(px, py, click):
+                _claimed = layer.handle_pointer(px, py, click)
+                if click and p.down:
+                    self._under = layer
+                if _claimed:
+                    if under is not None and layer is not under:
+                        self._let_go(under, px, py)
                     return
                 continue
             _tk = _ticks_us()
             _claimed = layer.handle_pointer(px, py, click)
+            if click and p.down:
+                self._under = layer         # (the last it reached, where none claims it)
+            if _claimed and under is not None and layer is not under:
+                self._let_go(under, px, py)
             _lus = _ticks_diff(_ticks_us(), _tk)
             _pf = ws._pf_ptr
             _pf[5] += 1
@@ -642,6 +665,24 @@ class InputRouter:
                 return
         if _perf:
             ws._pf_ptr[0] = _ticks_diff(_ticks_us(), _pt0)
+
+    def _let_go(self, layer, px, py):
+        """The press that began on `layer`, which another now lies over, ends
+        here: the layer hears the finger lift where it is, and the page
+        under it taps nothing (`ui_draw.TAKEN`), nor does a run's, which
+        reads its pointer in its own frame."""
+        ws = self.ws
+        p = ws.pointer
+        self._under = None
+        if self._owner is not None and self._owner is ws.run.player:
+            self._owner.face.let_go()
+        self._owner = None
+        down, taken = p.down, _ui_draw.TAKEN[0]
+        p.down, _ui_draw.TAKEN[0] = False, True
+        try:
+            layer.handle_pointer(px, py, False)
+        finally:
+            p.down, _ui_draw.TAKEN[0] = down, taken
 
     def _tick_pointer_dt(self, p):
         """Charge this frame's loop tick to the pointer SAMPLE, for kinetic
