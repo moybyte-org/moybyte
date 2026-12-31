@@ -569,6 +569,14 @@ int moy_ui_run_typing(void) {
     return s_ctx != NULL && s_live && serial == s_serial ? moy_ui_api_typing(s_ctx) : 0;
 }
 
+void moy_ui_run_press_end(void) {
+    uint32_t tick = 0, serial = 0;
+    (void)moycore_ui_snap(&tick, &serial);
+    if (s_ctx != NULL && s_live && serial == s_serial) {
+        moy_ui_api_press_end(s_ctx);
+    }
+}
+
 int moy_ui_run_typed(int32_t out[2]) {
     uint32_t tick = 0, serial = 0;
     (void)moycore_ui_snap(&tick, &serial);

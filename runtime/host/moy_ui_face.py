@@ -448,6 +448,7 @@ SIGS = (
     ("moy_ui_run_pad", [c.c_int32], None),
     ("moy_ui_api_text_room", [moy_ui_span_t, c.c_int, c.c_int, c.c_int, c.c_void_p], None),
     ("moy_ui_run_typing", [], c.c_int),
+    ("moy_ui_run_press_end", [], None),
     ("moy_ui_run_due", [], c.c_int),
     ("moy_ui_run_keeps", [c.c_void_p, c.c_int], None),
     ("moy_ui_run_turns", [c.c_void_p, c.c_int], None),
@@ -933,6 +934,9 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_typing():
         return bool(lib.moy_ui_run_typing())
     m.api_run_typing = api_run_typing
+    def api_run_press_end():
+        lib.moy_ui_run_press_end()
+    m.api_run_press_end = api_run_press_end
     def api_run_due():
         return bool(lib.moy_ui_run_due())
     m.api_run_due = api_run_due

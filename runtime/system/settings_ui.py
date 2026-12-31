@@ -453,7 +453,8 @@ class SettingsPages:
         if page is None:
             close = self._close
             page = self.pages[name] = uitree_app.hosted_page(
-                self.PAGES[name][0], self._host, self._damage, close=lambda: close(name), env=self.sl.ws)
+                self.PAGES[name][0], self._host, self._damage, close=lambda: close(name), gen=True,
+                env=self.sl.ws)
         return page
 
     def open(self, name):
