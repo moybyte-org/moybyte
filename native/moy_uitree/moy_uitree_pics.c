@@ -854,11 +854,11 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, uint32_t ms, in
     // where some of what stands is another, the pictures of it are painted again in those places alone
     mg_placed_t *was = E->placed ? E->placed + MG_DRAWING_SHAPES : NULL;
     int follows[2] = {0, 0};
-    if ((!holds[0] || !holds[1]) && (E->under[0].px || E->under[1].px) && E->nplaced
-        && mg_drawing_follow(E->file, E->nfile, E->placed, E->nplaced, raw, n, w, h, was))
-        for (int i = 0; i < 2; i++)
-            follows[i] = !holds[i] && under_follows(E, i, raw, n);
-    const int same = holds[0] || holds[1] || follows[0] || follows[1];
+    const int known = (E->under[0].px || E->under[1].px) && E->nplaced
+        && mg_drawing_follow(E->file, E->nfile, E->placed, E->nplaced, raw, n, w, h, was);
+    for (int i = 0; known && i < 2; i++)
+        follows[i] = !holds[i] && under_follows(E, i, raw, n);
+    const int same = holds[0] || holds[1] || follows[0] || follows[1], apart = known && !E->behind;
     int np = same ? mg_drawing_place(raw, n, w, h, E->ms, born, E->placed, MG_DRAWING_SHAPES) : 0;
     if (np < 0 || (!same && mg_drawing(px, w, h, raw, n, swap, E->ms, born, box[0], box[1], box[2], box[3]) < 0)) {
         snprintf(why, wn, "not a drawing of 1 to %d shapes", MG_DRAWING_SHAPES);
@@ -872,15 +872,18 @@ static int decode_shapes(ent_t *E, const uint8_t *raw, size_t n, uint32_t ms, in
     E->form = F_SHAPES, E->pw = (int16_t)w, E->ph = (int16_t)h, E->px = px, E->file = file;
     E->nfile = (uint32_t)n, E->moved = 0, E->born = born, E->ahead = 0, E->behind = 0;
     E->moves = (uint8_t)mg_drawing_moves(raw, n), E->nplaced = (int16_t)np;
+    int places[LOOSE][4];
     for (int i = 0; i < 2; i++) {
-        int places[LOOSE][4];
         const int many = follows[i] ? mg_drawing_drift(was, E->placed, E->under[i].first, places, LOOSE) : 0;
         for (int k = 0; k < many; k++)
             under_at(E, i, E->placed, places[k]);
         if (!holds[i] && !follows[i] && (E->under[i].px || box[2] - box[0] == w || at != old))
             under_go(E, i);
     }
-    if (same)
+    const int many = same && apart ? mg_drawing_drift(was, E->placed, np, places, LOOSE) : 0;
+    for (int k = 0; k < many; k++)
+        paint(E, E->placed, places[k]);
+    if (same && !apart)
         paint(E, E->placed, box);
     if (E->moves && !E->cells)
         cells_new(E);
