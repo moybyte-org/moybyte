@@ -194,3 +194,19 @@ def test_a_test_that_leaves_ssh_serving_fails_by_name_and_the_next_begins_withou
         conftest._ssh_left_off("a_test")
     assert not ssh_service.serving() and ssh_service._N is None
     conftest._ssh_left_off("the_next")
+
+
+def test_the_last_turn_off_closes_the_menu_in_a_whole_frame(ws):
+    """The row is pressed as the menu draws it, and with the item gone the menu closes under that
+    draw: the frame ends without an error (the driver raises one)."""
+    ws.web.turn(True, show=False)
+    frames(ws)
+    ws.widget_tap("control")
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(DT)
+    comp = ws.sysmenu.comp
+    x, y, w, h = comp.host.box("0.2/press")
+    drv.click(x + w // 2, y + h // 2)
+    for _ in range(4):
+        drv.frame(DT)
+    assert not ws.webhost.serving and not ws.sysmenu.open

@@ -1600,10 +1600,13 @@ class SystemMenuUI:
         cv = ws.sys_canvas
         drop = _ui_draw.modal_drop(cv)
         _ui_draw.modal(cv, ws.theme_colors, (x, y, w, h - drop), _desk_class())
-        m.comp.draw(cv, (x, y, w, h - drop))
+        comp = m.comp
+        comp.draw(cv, (x, y, w, h - drop))
+        if m.comp is not comp:
+            return                      # a row it drew closed the popover, or opened another
         strip = self.about._strip()
         if strip is not None:
-            self._draw_strip(cv, strip, m.comp.keys())
+            self._draw_strip(cv, strip, comp.keys())
 
     def _draw_strip(self, cv, rect, keys):
         """The popover's hint strip (`popover_strip_ui.strip`) over the home's
