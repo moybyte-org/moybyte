@@ -20,6 +20,7 @@ import json
 import re
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -925,6 +926,59 @@ def test_a_trial_with_the_store_in_its_own_format_starts(store):
     store.seed._save_store_version(store.root, store.seed.STORE_FORMAT, store.seed.RETIRED_GEN)
     store.seed.sweep_store(store.root)
     assert store.ends == []
+
+
+RETIRED = "moybyte.moy_night.moy"       # a seed that no longer ships
+
+
+def _start(store, phase):
+    """One start of this image: the door, the scan, the seed. The shelf's folders."""
+    from runtime import moy_catalogue
+    store.k.phase = phase
+    store.seed.sweep_store(store.root)
+    shelf = moy_catalogue.seed([], store.root, moy_catalogue.catalogue(store.root))
+    return [e["path"].rsplit("/", 1)[-1] for e in shelf]
+
+
+def _old_seeds(store):
+    """What the image before writes: its seed, and nothing of a newer stamp."""
+    d = Path(store.root) / RETIRED
+    d.mkdir(exist_ok=True)
+    (d / "main.py").write_text("def _draw():\n    cls(0)\n")
+    (d / "manifest.json").write_text('{"title": "Moy Night", "main": "main.py"}')
+
+
+def test_a_retired_seed_s_folder_goes_once_the_version_is_kept(store):
+    """On trial the store is left as the old image seeded it; it goes back,
+    and the next update that is kept takes the folder and the stamp on."""
+    gen = store.seed.RETIRED_GEN - 1
+    store.seed._save_store_version(store.root, store.seed.STORE_FORMAT, gen)
+    _old_seeds(store)
+    assert _start(store, ON) == [RETIRED]
+    assert store.seed.load_store_version(store.root) == (store.seed.STORE_FORMAT, gen)
+    _old_seeds(store)                           # back on the old image
+    assert _start(store, ON) == [RETIRED]       # updated again
+    assert _start(store, KEPT) == []
+    assert not (Path(store.root) / RETIRED).exists()
+    assert store.seed.load_retired_version(store.root) == store.seed.RETIRED_GEN
+    assert store.ends == [], "no trial ended over it"
+
+
+def test_a_folder_an_older_image_seeded_after_the_sweep_goes_too(store):
+    """The old image put back by cable seeds its cart under this stamp."""
+    store.seed._save_store_version(store.root, store.seed.STORE_FORMAT, store.seed.RETIRED_GEN)
+    _old_seeds(store)
+    assert _start(store, KEPT) == []
+    assert not (Path(store.root) / RETIRED).exists()
+
+
+def test_a_start_with_no_retired_folder_asks_nothing_more_of_the_store(store, monkeypatch):
+    store.seed._save_store_version(store.root, store.seed.STORE_FORMAT, store.seed.RETIRED_GEN)
+    def asked(*a):
+        raise AssertionError("a read a warm start does not need")
+    monkeypatch.setattr(store.seed, "load_store_version", asked)
+    monkeypatch.setattr(store.seed, "_on_trial", asked)
+    assert store.seed.drop_retired(store.root, ["moybyte.files.moy", "user.mine.moy"]) == []
 
 
 # ---- what `try` refuses -------------------------------------------------------------------------------

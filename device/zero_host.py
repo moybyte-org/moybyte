@@ -345,9 +345,9 @@ def _read_stamp(path):
 def sweep_carts(root=CARTS_DIR):
     """The store opened as a console opens its own: through the one door
     (moy_seed.sweep_store: a store behind this image's format stepped, the
-    folders of retired seeds -- moy_seed.RETIRED_FOLDERS and the image's
-    roster's bare folders -- taken once per generation, the board stamp
-    checked), then the shelf's record held to the carts folder
+    bare folders of retired seeds and the image's roster taken once per
+    generation, the board stamp checked), the retired seeds' own folders
+    (moy_seed.drop_retired), then the shelf's record held to the carts folder
     (moy_seed.keep_record, which a console's seed runs after its scan): an
     entry whose folder the page's delete took (moy_sync_apply.c's `dc` leaves
     `installed.json` as it was) is dropped. Neither writes a line to
@@ -361,7 +361,10 @@ def sweep_carts(root=CARTS_DIR):
     try:
         import moy_seed
         gone = moy_seed.sweep_store(root, CARTS_Z)
-        moy_seed.keep_record(root, os.listdir(root))
+        names = os.listdir(root)
+        dropped = moy_seed.drop_retired(root, names)
+        moy_seed.keep_record(root, [n for n in names if n not in dropped] if dropped else names)
+        gone += len(dropped)
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO sweep: the store was not swept:", exc)
         return 0

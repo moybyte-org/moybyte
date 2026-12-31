@@ -1291,10 +1291,11 @@ async function initStore(fetched) {
 function isBig(rel, size) { return mp.pyimport("moy_sync").local_big("files", rel, size); }
 function mayPlace(rel) { return mp.pyimport("moy_sync").local_segs("files", rel) > 0; }
 
-// The store's format door (moy_sync.site_door: moy_seed's steps, the backup
-// export first), run once every root is in the VFS and before the console
+// The store's door (moy_sync.site_door: moy_seed's format steps, the backup
+// export first, then the folders of retired seeds removed), run once every root is in the VFS and before the console
 // boots; each file it wrote goes into its root's store of record, in the
-// order written, so a reload part-way steps again from where the store is.
+// order written, so a reload part-way steps again from where the store is, and
+// each folder it removed goes from the carts' store of record.
 // The big files are out of the VFS meanwhile: they never left the storage, so
 // no step touches them and the export need not hold them.
 async function siteDoor() {
@@ -1303,7 +1304,7 @@ async function siteDoor() {
         mp.runPython("import moy_sync, json\n_moy_door = json.dumps(moy_sync.site_door("
                      + JSON.stringify(VFS.carts) + "))\n");
     } finally { if (bigs) bigs.back(away); }
-    const wrote = JSON.parse(mp.globals.get("_moy_door"));
+    const { wrote, gone } = JSON.parse(mp.globals.get("_moy_door"));
     mp.runPython("del _moy_door");
     for (const [id, rel] of wrote) {
         const root = store.rootById(id);
@@ -1322,7 +1323,12 @@ async function siteDoor() {
             return;
         }
     }
-    if (wrote.length) console.log("[moy] store door: " + wrote.length + " file(s)");
+    if (gone.length && opfsStores.carts)
+        await store.applyOps(opfsStores.carts, gone.map((p) => ({ p, dc: 1 })));
+    if (wrote.length || gone.length) {
+        console.log("[moy] store door: " + wrote.length + " file(s), " + gone.length
+                    + " folder(s) removed");
+    }
 }
 
 // The written files OPFS keeps, into the VFS before the console boots, with
