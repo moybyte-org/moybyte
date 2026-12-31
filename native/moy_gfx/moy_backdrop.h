@@ -42,7 +42,9 @@
  * and what RGB565 drops of a row's colour spread over its pixels by the same
  * 4x4 order, so that a long pale or dark gradient shows no bands), its stops spread
  * over the shape's own rows. Edges are anti-aliased at 16 coverage levels and
- * a shape's coverage is scaled by its alpha.
+ * a shape's coverage is scaled by its alpha. What a drawing mixes, whatever its
+ * paint, is spread by the 4x4 order too, each of its shapes by an order of its own,
+ * so that many faint ones on one place add up to their mix.
  *
  * The paint and the coverage are this file's own; the paints and AA shapes
  * of the toolkit (GAPS gaps 5 and 7) are separate kernels. */
