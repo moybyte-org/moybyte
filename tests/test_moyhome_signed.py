@@ -2,6 +2,7 @@
 next version from a signed index: its service has the sign-in, with no new yes."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -59,8 +60,11 @@ def test_a_signed_next_version_gives_the_service_the_sign_in(home, ws, T, keys):
     T.signed_in(ID)
     before = signin.rows()
     home.lua("moybyte.service_start()")
-    home.frames(200)
-    assert SCHED.find(ID) is None, "the yes was for the page's scripts: the service ends, let in nowhere"
+    t = time.time()
+    while home.value("home_now().shown.link") != "out" and time.time() - t < 15:
+        home.frames()
+        time.sleep(0.005)
+    assert home.value("home_now().shown.link") == "out", "the yes was for the page's scripts: the service is let in nowhere"
 
     files = {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
     man = json.loads(files["manifest.json"])

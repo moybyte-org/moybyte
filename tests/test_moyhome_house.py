@@ -159,24 +159,6 @@ def test_a_window_that_comes_later_hears_how_it_stands(room):
     room.until(lambda: room.says() == "Not added yet.", 4)
 
 
-def test_the_house_s_service_listens_again_once_something_calls(room):
-    """It was there for the switch alone, and the window that took the line answers no more."""
-    room.switch()
-    room.until(lambda: room.says() == "Not added yet.")
-    rows = room.ws.app_prefs.rows("moyhome")
-    was = rows.get("calls")
-    rows.set("calls", [])
-    room.ws.notices.open_beside(next(c for c in room.ws.carts.all if c["title"] == "Star Catcher"))
-    room.until(lambda: room.lua("home_now().src") == "nil")
-    room.rest(3)
-    assert room.svc() is not None and room.lines() == 0
-    room.back()                                         # (the window keeps what calls again)
-    room.rest(2)
-    assert rows.get("calls") == was
-    room.lua("(function() moybyte.send = function() return 0 end return 1 end)()")
-    room.until(lambda: room.lines() == 2)
-
-
 def test_messages_without_end_do_not_push_a_ring_off_the_list(running_clock, room, ports):  # noqa: F811
     keys = _kept(room)
     room.pair(ports[0])

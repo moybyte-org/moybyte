@@ -138,7 +138,7 @@ def glass(tmp_path, monkeypatch):
     def staged(*a):                     # with a way into the app's handlers
         dst = Path(stage(*a))
         m = json.loads((dst / "manifest.json").read_text())
-        m["sources"].insert(0, "spy.lua")
+        m["sources"].insert(m["sources"].index("window.lua") + 1, "spy.lua")
         (dst / "manifest.json").write_text(json.dumps(m))
         (dst / "spy.lua").write_text(SPY)
         return str(dst)

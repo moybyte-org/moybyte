@@ -358,7 +358,7 @@ class Family(Hand):
         self.home.states[SMOKE]["state"] = "on"
         for _ in range(600):
             self.frames()
-            if self.value("home_now().shown.warned") != "" and self.where()[1] == 1:
+            if self.where()[1] == 1 and (self.front() or self.how == "window"):
                 break
         # (a window over Home's window leaves it in sight: it stands there)
         assert self.where()[1] == 1 and (self.front() or self.how == "window"), "smoke brought no page to the front"

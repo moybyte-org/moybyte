@@ -67,10 +67,18 @@ def ask(pid):
     ws = _D.console
     if _N is None:
         return None
-    if ws is None or _N.house_state(pid) < 0 or FRONT.on_screen is None or FRONT.on_screen() != pid:
+    offers = pid if _N.house_state(pid) >= 0 else _service_of(pid)
+    if ws is None or offers is None or FRONT.on_screen is None or FRONT.on_screen() != pid:
         return False
-    FRONT.take(pid, "", lambda: ws.pair_home.open(pid))
+    FRONT.take(pid, "", lambda: ws.pair_home.open(offers))
     return True
+
+
+def _service_of(pid):
+    """The service of `pid`'s app where it offers the console, else None."""
+    from scheduler import SCHED
+    p = SCHED.find(SCHED.app_id(pid))
+    return p.pid if p is not None and _N.house_state(p.pid) >= 0 else None
 
 
 def _me():

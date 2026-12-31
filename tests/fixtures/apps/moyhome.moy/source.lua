@@ -7,11 +7,12 @@
 --                          their values: done(items), or done(nil, why)
 --   src:again()            what is watched, asked for anew
 --   src:watch(ids)         the things on the glass now; no other is asked for
+--   src:want(ids)          what the line is to tell of from now on
 --   src:tick(ms)           its work, a step at a time
---   src:act(id, verb, v)   a player's: play, next, prev, volume (0 to 100), pick
+--   src:act(id, verb, v, done)  a player's: play, next, prev, volume (0 to 100), pick
 --                          (one of its picks), join (another player's id), leave;
 --                          a lamp's, or a list of lamps' in one go: on, off,
---                          level (1 to 100), white (in kelvin)
+--                          level (1 to 100), white (in kelvin); done(true), or done(nil, why)
 --   src:guard(id, verb, code, done)   one lock, door or alarm told to move (doors.lua asks first):
 --                          done(true), or done(nil, why); the code goes with it and is kept nowhere
 --   src:say(text, done, lang)  a sentence to `src.talker`, the item the person
@@ -21,11 +22,11 @@
 --                          for somebody to tap, and their language
 --   src:who(done)          whom the home takes this screen for, { name, is_admin, is_owner }: done(it), or
 --                          done() where the home can't say
---   src:picture(id, done)  its picture's bytes
+--   src:picture(id, piece, done)  its picture's bytes: piece(bytes) for each part as it comes, not before
+--                          piece() says that the last was taken; the one asked for before is dropped
 --   src.link               "start", "ok", "lost" or, the console itself on no network, "wifi" (it tries again by itself)
 --                          or "refused" (it does not: the home won't let it in)
 --   src.heard(item)        called with each item that came, whole
---   src.unheard(ids, why)  the lamps of an act that came to nothing
 --
 -- The home tells by its line (line.lua) where it has one, and is asked by
 -- requests where it has none; `o.all` names what the line is to tell of.
@@ -166,10 +167,10 @@ Src.__index = Src
 function HomeAssistant(o)
     local self
     self = setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
-                          unheard = o.unheard or function() end, lamps = 0,
+                          step = o.step, lamps = 0,
                           link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
                           wait = 0 }, Src)
-    self.all, self.held = o.all or {}, o.held
+    self.all = o.all or {}
     if moybyte.socket then
         self.line = HomeLine({ address = o.address, secret = o.secret, step = o.step, news = o.news, heard = function(e)
             local it = item_of(e)
@@ -179,18 +180,12 @@ function HomeAssistant(o)
                 if self.due[it.id] then self.due[it.id] = 0 end
             end
         end, moved = function(is)
-            if is == "refused" then self.link, self.jobs = "refused", {} end
+            if is == "refused" then self:refused() end
             if is == "up" then self.link, self.tries, self.wait = "ok", 0, 0 else self:again() end
         end })
-        if not self.held then self.line:open(self.all) end
+        self.line:open(self.all)
     end
     return self
-end
--- One made with `o.held` asks nothing and has no line before this.
-function Src:go()
-    if not self.held then return end
-    self.held = false
-    if self.line then self.line:open(self.all) end
 end
 -- What it holds open goes; it is asked nothing after that.
 function Src:close()
@@ -212,12 +207,33 @@ function Src:watch(ids)
     self.ids, self.due = known, due
 end
 
+function Src:want(ids)
+    self.all = ids
+    if self.line then self.line:want(ids) end
+end
+
 -- Everything watched is asked for anew.
 function Src:again()
     for id in pairs(self.due) do self.due[id] = 0 end
 end
 
-function Src:job(j) self.jobs[#self.jobs + 1] = j end
+-- The next short call of one with o.step, and whether a request's answer is worth a look before the beat.
+function Src:go_on()
+    if self.reads or self.bit then return self:answer() end
+    if self.line then self.line:talk() end
+end
+function Src:busy() return self.r ~= nil or #self.jobs > 0 or self.asks_rooms ~= nil or self.asks_who ~= nil end
+
+function Src:job(j, first)
+    if self.link == "refused" then return j.done and j.done(nil, "refused") end
+    table.insert(self.jobs, first and 1 or #self.jobs + 1, j)
+end
+-- The home won't let it in: nothing more is asked, and who waits is told.
+function Src:refused()
+    local jobs = self.jobs
+    self.link, self.jobs = "refused", {}
+    for _, j in ipairs(jobs) do if j.done then j.done(nil, "refused") end end
+end
 
 local function post(path, body)
     return { method = "POST", path = path, body = JSON.text(body) }
@@ -225,7 +241,7 @@ end
 
 -- Each lamp of `ids` told the same in one request, its new state asked for once it has moved: what
 -- the home answers with is a lamp still on its way.
-function Src:light(ids, verb, v)
+function Src:light(ids, verb, v, done)
     local how = LAMP[verb]
     if not how or #ids == 0 then return false end
     for _, id in ipairs(ids) do
@@ -234,7 +250,7 @@ function Src:light(ids, verb, v)
     local body = { entity_id = ids }
     if how[2] then body[how[2]] = v end
     local function told(got, why)
-        if not got then self.unheard(ids, why) end
+        done(got and true or nil, why)
         for _, id in ipairs(ids) do
             if self.due[id] then self.due[id] = got and self.now + 1500 or 0 end
         end
@@ -245,22 +261,26 @@ function Src:light(ids, verb, v)
     end
     local j = post("/api/services/light/" .. how[1], body)
     j.once, j.done = true, told
-    table.insert(self.jobs, 1, j)               -- a hand is waiting
+    self:job(j, true)               -- a hand is waiting
     return true
 end
 
-function Src:act(id, verb, v)
-    if type(id) == "table" then return self:light(id, verb, v) end
+function Src:act(id, verb, v, done)
+    done = done or function() end
+    if type(id) == "table" then return self:light(id, verb, v, done) end
     local how = VERBS[verb]
     if not how or KINDS[id:match("^[^.]+")] ~= "player" then return false end
     local body = { entity_id = id }
     if how[2] then body[how[2]] = how[3] and how[3](v) or v end
     if self.line and self.line.up then      -- what it changed comes by itself
-        self.line:ask({ type = "call_service", domain = "media_player", service = how[1], service_data = body })
+        self.line:ask({ type = "call_service", domain = "media_player", service = how[1], service_data = body }, function(got, why)
+            done(got and true or nil, why)
+        end)
         return true
     end
     local j = post("/api/services/media_player/" .. how[1], body)
-    j.once, j.done = true, function(changed)
+    j.once, j.done = true, function(changed, why)
+        done(changed and true or nil, why)
         for _, e in ipairs(changed or {}) do
             local it = item_of(e)
             if it then self.heard(it) end
@@ -288,7 +308,7 @@ function Src:guard(id, verb, code, done)
     end
     local j = post("/api/services/" .. domain .. "/" .. how, body)
     j.once, j.guard, j.done = true, true, told
-    table.insert(self.jobs, 1, j)
+    self:job(j, true)
     return true
 end
 
@@ -299,10 +319,11 @@ end
 -- "What's the weather?" is not among them: Assist sees no weather until the
 -- person exposes it.
 local BUILT_IN = "conversation.home_assistant"
-function Src:examples()
-    if self.talker == BUILT_IN then return { "What time is it?", "What's the date?" }, "en" end
+function Examples(talker)
+    if talker == BUILT_IN then return { "What time is it?", "What's the date?" }, "en" end
     return { "A recipe for pancakes", "A story about a bear", "Why is the sky blue?" }, "en"
 end
+function Src:examples() return Examples(self.talker) end
 
 function Src:say(text, done, lang)
     if not self.talker then return done(nil, "nobody") end
@@ -359,8 +380,10 @@ function Src:ask_who()
     self.line:ask({ type = "auth/current_user" }, function(user) a.done(type(user) == "table" and user or nil) end)
 end
 
-function Src:picture(id, done)
-    self:job({ path = "/api/media_player_proxy/" .. id, raw = true, cap = 256 * 1024, done = done })
+function Src:picture(id, piece, done)
+    for i = #self.jobs, 1, -1 do if self.jobs[i].raw then table.remove(self.jobs, i) end end
+    if self.job_now and self.job_now.raw then self:over(self.job_now, nil, "another") end
+    self:job({ path = "/api/media_player_proxy/" .. id, raw = piece, left = 256 * 1024, once = true, done = done })
 end
 
 function Src:poll(id)
@@ -400,7 +423,7 @@ end
 
 function Src:start(j)
     local http, url, r, why = moybyte.http, self.address .. j.path
-    if j.list then
+    if j.list or j.raw then
         r, why = http.stream(url, 16384, 0, self.secret)
     else
         r, why = http.request(url, j.method or "GET", j.body and "Content-Type: application/json" or "",
@@ -413,7 +436,7 @@ end
 -- What `j` came to: nil where its answer is no use, a `why` with it.
 function Src:over(j, got, why, lost)
     if self.r then self.r:close() end
-    self.r, self.job_now = nil, nil
+    self.r, self.job_now, self.reads, self.bit = nil, nil, nil, nil
     if lost then
         self.tries = math.min(self.tries + 1, #AGAIN)
         self.wait = self.now + AGAIN[self.tries]
@@ -426,17 +449,28 @@ end
 
 function Src:tick(ms)
     self.now = self.now + ms
-    if self.held then return end
     if self.line then self.line:tick(ms) end
     if self.asks_rooms then self:ask_rooms() end
     if self.asks_who then self:ask_who() end
-    if self.r then self:answer() end
+    if self.r and not (self.reads or self.bit) then self:answer() end
     if not self.r then self:next() end      -- the beat that ends one asks the next
 end
 
--- A look at the request that runs.
+-- A look at the request that runs; one a call where a call has to be short.
+local BITE = 2048
 function Src:answer()
     local j, r = self.job_now, self.r
+    if self.reads then
+        local through, got, why = self.reads()
+        if through then return self:over(j, got, why) end
+        return self.step()
+    end
+    if self.bit then
+        local bit = self.bit
+        self.bit = #bit > BITE and bit:sub(BITE + 1) or nil
+        j.list(bit:sub(1, BITE))
+        return self.step()
+    end
     local status, bad = r:state()          -- nil and an error's name, or nil while it runs
     if not status and bad then return self:over(j, nil, bad, true) end
     if not status then
@@ -446,7 +480,7 @@ function Src:answer()
     end
     if status == 401 or status == 403 then
         self:over(j, nil, "refused")
-        if status == 401 and not j.guard then self.link, self.jobs = "refused", {} end
+        if status == 401 and not j.guard then self:refused() end
         return
     end
     if self.tries > 0 then self:again() end
@@ -456,6 +490,10 @@ function Src:answer()
             local piece, cut = r:read()
             if not piece and cut then return self:over(j, nil, cut, true) end
             if piece and #piece > 0 then
+                if self.step then
+                    self.bit = piece
+                    return self.step()
+                end
                 j.list(piece)
             elseif r:ended() then
                 return self:over(j, true)
@@ -466,8 +504,24 @@ function Src:answer()
         return
     end
     if status ~= 200 then return self:over(j, nil, "answered " .. status) end
+    if j.raw then
+        if not j.raw() then return end
+        local piece, cut = r:read()
+        if not piece and cut then return self:over(j, nil, cut, true) end
+        if piece and #piece > 0 then
+            j.left = j.left - #piece
+            if j.left < 0 then return self:over(j, nil, "too large") end
+            j.raw(piece)
+        elseif r:ended() then
+            self:over(j, true)
+        end
+        return
+    end
     local body = r:body()
-    if j.raw then return self:over(j, body) end
+    if self.step then
+        self.reads = JSON.slowly(body)
+        return self.step()
+    end
     local got, why = JSON.read(body)
     return self:over(j, got, why)
 end

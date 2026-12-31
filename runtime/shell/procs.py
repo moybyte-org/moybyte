@@ -964,7 +964,7 @@ class Procs:
         ws = self.ws
         wm = ws.wm
         if not self.list:
-            if self._front_min is not None or getattr(wm, "windows", None) is not None:
+            if self._front_min is not None or getattr(wm, "windows", None) is not None or self._app_under(wm):
                 self._front_state(wm, dt)
             return
         f = getattr(wm, "focus_key", None)
@@ -1036,6 +1036,12 @@ class Procs:
         pl.tick(dt, render=False)
         p.ups += pl.n_ticks if pl.tick_ms else 1
 
+    def _app_under(self, wm):
+        """The front run is an app with a page of the console's over it on a
+        handheld's back-stack."""
+        return (self.ws.run.player.is_app() and self.handheld() and not wm.top_is(FRONT)
+                and self._front_live())
+
     def _front_state(self, wm, dt):
         """The front's window minimised or under a full-screen one (the
         console's frame does not tick it): a game held, an app's update every frame; and its events. The
@@ -1045,8 +1051,8 @@ class Procs:
         wins = getattr(wm, "windows", None)
         win = wins.get(FRONT) if wins is not None else None
         pl.set_deaf(win is not None and wm.input_holder() != FRONT)
-        hidden = (win is not None and (win.minimized or wm.mode == "desktop" and not wm.game_shown(FRONT))
-                  and self._front_live())
+        hidden = (self._app_under(wm) if win is None else
+                  (win.minimized or wm.mode == "desktop" and not wm.game_shown(FRONT)) and self._front_live())
         if hidden:
             app = _is_app(ws.cart)
             if self._front_min is not pl:

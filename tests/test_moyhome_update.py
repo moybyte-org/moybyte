@@ -2,6 +2,7 @@
 version from a signed index (Get Carts' install): the sign-in, the arrangement and what else it keeps stay."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -76,18 +77,16 @@ def test_the_next_version_from_a_signed_index_keeps_the_sign_in_and_the_arrangem
                                  "talker = prefs.get('talker') })")) == kept
 
 
-def test_home_says_that_nobody_warns_while_it_is_away_where_its_service_is_not_let_in(home, ws):
+def test_home_says_that_nothing_lets_its_service_in(home, ws):
     from runtime.scheduler import SCHED
-    assert home.value("#(prefs.get('calls') or {}) > 0") == "true" and home.value("home_now().shown.deaf") == "false"
     svc = SCHED.find(ID)
     if svc is not None:
         SCHED.stop(svc.pid)
         home.frames(5)
     N.vault_reset()
-    home.lua("moybyte.service_start()")
-    for _ in range(300):
+    t = time.time()
+    while home.value("home_now().shown.link") != "out" and time.time() - t < 15:
         home.frames()
-        if home.value("home_now().shown.deaf") == "true":
-            break
-    assert home.value("home_now().shown.deaf") == "true" and SCHED.find(ID) is None, "it ends quietly"
+        time.sleep(0.005)
+    assert home.value("home_now().shown.link") == "out" and SCHED.find(ID) is not None
     assert ws.notice_up is None

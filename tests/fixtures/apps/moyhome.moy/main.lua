@@ -36,7 +36,6 @@ local STATE = {
     room_k = "", room = "", song = "", singer = "", playing = false, volume = 0, cover = ui.IMAGE,
     black = ui.IMAGE,               -- under the night clock, in every theme
     scene = ui.IMAGE,               -- the theme's sky and hills (scene.lua), behind the clock
-    deaf = false,                   -- the service that tells while another app is open isn't let in
     moving = true,                  -- whether it moves, where it can
     behind = "",                    -- a token that still works at the home, told once
     link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", "out", { init = "setup" }),
@@ -225,14 +224,15 @@ local art = ""
 local function show_cover()
     local it = items[s.room_k]
     local want = it and it.picture and (it.id .. (it.title or "")) or ""
-    if want == art or want ~= "" and not src then return end
+    if want == art then return end
     art = want
     if want == "" then
         s.cover = nil
         return
     end
-    src:picture(it.id, function(got)
+    src:picture(it.id, function(got, why)
         if want ~= art then return end
+        if why == "lost" then art = "" end      -- (asked for again as the service is back)
         if got and (got:sub(2, 4) == "PNG" or got:sub(1, 3) == "\xff\xd8\xff") then     -- else its drawn place
             ui.pictures.put("cover", { data = got })
             s.cover = ui.image.own("cover")
@@ -254,8 +254,10 @@ end
 local the_room = nil                    -- whose page is open, its place in have.rooms
 local WHITES = { warm = 2700, mid = 4000, cool = 5500 }
 lights = Lights({
-    now = function() return src and src.now or 0 end,
-    say = function(verb, ids, v) if src then src:act(ids, verb, v) end end,
+    now = function() return time() end,
+    say = function(verb, ids, v)
+        src:act(ids, verb, v, function(ok) if not ok then unheard(ids) end end)
+    end,
     shown = function(id) show_lamp(id) end,
 })
 
@@ -301,23 +303,27 @@ end
 
 local doors, asks_for = nil, nil       -- the locks, doors and alarms; the one whose page is open
 local untold = false                   -- a warning stands that nobody was told of
-local callers = Calls({
+local shows = {}                       -- the rings and warnings whose page is to be told of (watch.lua, "seen")
+local warns = Warns({
     raise = function(told)
         untold = untold or not told
         ui.post("warn")
     end,
     calm = function() ui.post("warn_over") end,
-    ring = function(it)
-        s.rang = names[it.id] or it.name
-        ui.post("bell")
-    end,
 })
-local warns = callers.warns
+local function rang(it)
+    s.rang = names[it.id] or it.name
+    ui.post("bell", not it.told and it.key or "")
+end
 local function heard(it)
     items[it.id] = it
-    callers.heard(it)
     if it.kind == "bell" then return end
     if it.kind == "guard" then doors.heard(it) end
+    if it.kind == "warns" then
+        warns.heard(it)
+    elseif it.of == "alarm" then        -- one that went off
+        warns.heard({ id = it.id, name = it.name, there = it.there, on = it.is == "triggered", of = "Alarm", told = it.told })
+    end
     if it.kind == "warns" or it.kind == "guard" then
         if it.kind == "warns" then s.warners:put({ id = it.id, name = it.name or names[it.id], word = warns.word(it) }) end
         s.warned = #warns.on > 0 and warns.line(warns.on[1]) .. (#warns.on > 1 and (" and %d more"):format(#warns.on - 1) or "") or ""
@@ -469,27 +475,6 @@ local function house_parts()
         end
     end
     return out
-end
-
--- What calls somebody, wherever they are.
-local function calling()
-    local out = table.move(have.bells, 1, #have.bells, #have.warns + 1, { table.unpack(have.warns) })
-    for _, id in ipairs(have.guards) do if calls(id, "guard") then out[#out + 1] = id end end
-    return out
-end
-local function watch()
-    if not src then return end
-    local ids, seen = calling(), {}
-    for _, id in ipairs(ids) do seen[id] = true end
-    for _, part in pairs(PARTS) do
-        for _, id in ipairs(part.needs(have)) do
-            if not seen[id] then
-                seen[id] = true
-                ids[#ids + 1] = id
-            end
-        end
-    end
-    src:watch(ids)
 end
 
 -- Part `id` in its cell, w x h pixels at 1x.
@@ -894,7 +879,7 @@ for k = 1, LAMPS do
     end)
 end
 ui.hook("word_gone", function() s.word = "" end)
-local function unheard(ids)                 -- the home did not do it
+function unheard(ids)                 -- the home did not do it
     lights.undo(ids)
     s.word = "The light didn't answer"
     ui.cancel("word_gone")
@@ -1004,7 +989,7 @@ end, { title = "{the_room}" })
 
 local function act(verb, v)
     touched()
-    if src and s.room_k ~= "" then src:act(s.room_k, verb, v) end
+    if s.room_k ~= "" then src:act(s.room_k, verb, v) end
 end
 ui.action("play", "Play", function() act("play") end, { icon = "play" })
 ui.action("next", "Next", function() act("next") end, { icon = "next" })
@@ -1117,7 +1102,6 @@ function thinking(gone)
 end
 
 local function put_question(q, lang)
-    if not src then return end          -- (the line is on its way back from the service)
     asking, waited = asking + 1, moybyte.clock()
     local mine = asking
     s.asked, s.question, s.waiting, s.said = q, "", thinking(0), "wait"
@@ -1141,8 +1125,7 @@ ui.action("ask_go", "Ask", function()
     if s.question ~= "" then put_question(s.question) end
 end, { icon = "enter", when = "said!=wait", off = "grey" })
 ui.action("ask_try", "Ask this", function(i)
-    if not src then return end
-    local try, lang = src:examples()
+    local try, lang = Examples(prefs.get("talker"))
     put_question(try[i], lang)
 end, { takes = "arg" })
 ui.action("step_next", "Next", function() show_step(s.step_no + 1) end, { icon = "next", when = "!last_step", off = "grey" })
@@ -1184,7 +1167,7 @@ end
 
 sheet("ask", function(w, h)
     local across, tall = w >= 640, h >= 300 and 56 or 40
-    local try = src and src:examples() or { "" }
+    local try = Examples(prefs.get("talker"))
     local n = #try
     local function tries(cols, rows)
         keys(cols, function()
@@ -1533,72 +1516,26 @@ local function keep_things()
     prefs.set("things", out)
 end
 
-local signed = false                    -- the source stands on a sign-in
-local awaits = false                    -- the service's "yours" is waited for
-local function connect()
-    local talker, all = prefs.get("talker"), { table.unpack(have.lamps) }
-    for _, room in ipairs(have.rooms) do
-        all[#all + 1] = room.temp
-        all[#all + 1] = room.damp
-    end
-    for _, id in ipairs(have.players) do all[#all + 1] = id end
-    for _, id in ipairs(have.warns) do all[#all + 1] = id end
-    for _, id in ipairs(have.guards) do all[#all + 1] = id end
-    for _, id in ipairs(have.bells) do all[#all + 1] = id end
-    all[#all + 1] = have.sky
-    if src then src:close() end
-    signed = let_in() ~= OUT
-    src = HomeAssistant({ address = s.address, secret = "home", all = all, heard = heard, unheard = unheard, news = function() ui.post("told") end,
-                          talker = type(talker) == "string" and talker or nil, held = true })
-    watch()
-    -- its line waits for the service to have closed its own (watch.lua)
-    local call = {}
-    for i, id in ipairs(calling()) do call[i] = { id, names[id] or id } end
-    if JSON.text(call) ~= JSON.text(prefs.get("calls") or {}) then prefs.set("calls", call) end    -- the service's, short to read
-    ui.post("deaf_not")
-    if #call > 0 or s.housed then moybyte.service_start() end
-    awaits = moybyte.send(ME, "take", callers.known()) > 0
-    if awaits then ui.after(1500, "line_free") else src:go() end
-end
-local passed_on = {}                    -- the warnings the service told nobody of yet
-ui.hook("line_free", function()
-    ui.cancel("line_free")
-    awaits = false
-    local now = passed_on
-    passed_on = {}
-    for _, it in ipairs(now) do heard(it) end
-    if src then src:go() end
-end)
--- (One that comes late, from a service the console had paused, is of before this window's own line
--- opened: what that said since holds, and only where it says nothing is what was told nobody taken.)
-ui.hook("deaf_is", function() s.deaf = true end)
-ui.hook("deaf_not", function() s.deaf = false end)
-moybyte.on("deaf", function() ui.post("deaf_is") end)        -- (the service isn't let in: nobody tells while this page is away)
-moybyte.on("yours", function(_, known, untold)
-    if awaits then
-        callers.knows(known)
-    elseif src and src.line and src.line.up then
-        return
-    end
-    passed_on = type(untold) == "table" and untold or {}
-    ui.post("line_free")
-end)
-local function hand_over()
-    if src and moybyte.send(ME, "gone", callers.known()) > 0 then
-        src:close()
-        src = nil
-    end
-end
-moybyte.on("who", function()
-    if not away then return src and moybyte.send(ME, "here", callers.known()) end
-    if src then return hand_over() end
-    moybyte.send(ME, "gone", callers.known())       -- (a service that began since, or that never got it)
-end)
+local seeking = false                   -- Setup waits for what is in the home
+-- What the window has of the home is the service's (watch.lua).
+src = Home({
+    heard = function(it) heard(it) end,
+    ring = function(it) rang(it) end,
+    link = function()
+        if s.link == "setup" or seeking or src.link == "start" and s.link == "ok" then return end
+        if s.link ~= src.link and src.link ~= "ok" and src.link ~= "start" then forget() end
+        s.link = src.link
+    end,
+    house = function(is) house_said(is) end,
+    known = function() return warns.known end,
+})
+local function connect() src.take(s.address) end        -- (the address as typed, kept or not)
+function house_said() end                -- (where the console can be a device: below)
+ui.hook("told", function() src.tell() end)
 
-function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, look = LOOK, src = src and src.link } end     -- for the tests
+function home_now() return { rooms = have.rooms, lights = lights, doors = doors, word = s.word, sky = have.sky, shown = s, look = LOOK, src = src.link, away = away } end     -- for the tests
 function setup_now()                                -- for the tests
-    local j = src and src.job_now
-    return ("%s, %s; %s, %s ms; %s"):format(s.link, s.trouble, j and j.path or "no request", j and src.now - src.job_t or 0, s.offer)
+    return ("%s, %s; %s; %s"):format(s.link, s.trouble, src.asking() or "no request", s.offer)
 end
 
 -- What was chosen the last time, by its id, `n` its place.
@@ -1612,12 +1549,12 @@ end
 
 -- What came into the home since: the gear's page says so on Setup's row, which then begins at what
 -- was found. Nothing of it shows before the person says so.
-local news, asked_by = nil, nil         -- the list with something new in it; the source being asked
+local news, asked = nil, false          -- the list with something new in it; whether it is asked for
 local function ask_news()
-    if not src or src.link ~= "ok" or asked_by == src then return end
-    asked_by = src
+    if src.link ~= "ok" or asked then return end
+    asked = true
     src:look(function(list)
-        asked_by = nil
+        asked = false
         if not list then return end
         local kept, fresh = kept_things(), {}
         for _, it in ipairs(list) do        -- (a group of lamps is offered with them, not for itself)
@@ -1629,7 +1566,6 @@ local function ask_news()
 end
 
 local waits, was_let                    -- a sign-in the person was sent to; how it stood
-local renewed = Renewals()
 local let_was                           -- how the sign-in stood when last looked at
 local admin, asked_at = "ask", 0        -- whether a typed token is an administrator's: "ask", "asked", "tell"
 local NOT_SIGNED = "This screen isn't signed in. Sign in again."
@@ -1647,8 +1583,8 @@ local OLD = "The token you typed before still works in Home Assistant. Delete it
 local function turned_away()
     local gone = moybyte.secret_set("home", s.address, "")
     if gone then prefs.set("unasked", false) end
-    if src then src:close() end
-    src, s.link, s.trouble = nil, "setup", ADMIN
+    connect()
+    s.link, s.trouble = "setup", ADMIN
     s.behind = gone and OLD or "This console couldn't forget the token you typed. Delete it in Home Assistant: your "
         .. "profile, then Security."
     offered()
@@ -1672,17 +1608,14 @@ local function let_in_again()
             was_let = is
         end
     end
-    if not signed or not src then return end
-    if renewed(is, src.link) then connect() end
-    return (is == OUT or is == ENDED) and "out" or src.link == "refused" and "lost" or nil
 end
 -- Whose a typed token is, asked once the home's line is up. One typed before anybody asked is told
 -- once and stays; an administrator's that Setup couldn't ask about goes.
 local function admin_said()
-    if not src or away or s.link ~= "ok" or not s.roam or s.offer ~= "typed" and admin ~= "tell" then return end      -- (Setup asks for itself)
+    if away or s.link ~= "ok" or not s.roam or s.offer ~= "typed" and admin ~= "tell" then return end      -- (Setup asks for itself)
     if prefs.get("unasked") then
         local now = moybyte.clock()
-        if not (src and src.line and src.line.up) or now - asked_at < 60 and asked_at > 0 then return end
+        if not src.up or now - asked_at < 60 and asked_at > 0 then return end
         asked_at = now
         src:who(function(user)
             if not user or not prefs.get("unasked") then return end
@@ -1708,7 +1641,7 @@ local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker", warns 
 -- As the console asks at a sign-in: whoever isn't plainly said to be none is one.
 function is_admin(user) return user.is_admin ~= false or user.is_owner == true end
 local function looked(list, why, told)
-    if list and not told and not signed and prefs.get("unasked") then       -- it works; whose is it?
+    if list and not told and let_in() == OUT and prefs.get("unasked") then       -- it works; whose is it?
         return src:who(function(user)
             if user and is_admin(user) then return turned_away() end
             if user then prefs.set("unasked", false) end
@@ -1717,9 +1650,9 @@ local function looked(list, why, told)
     end
     if not list then
         s.link = "setup"
-        s.trouble = why == "refused" and (signed and "Home Assistant didn't take this sign-in. Sign in again."
+        s.trouble = why == "refused" and (let_in() ~= OUT and "Home Assistant didn't take this sign-in. Sign in again."
                                           or "Your home did not take this token.")
-            or why == "DENIED" and (signed and "You signed in at another address. Sign in again for this one."
+            or why == "DENIED" and (let_in() ~= OUT and "You signed in at another address. Sign in again for this one."
                                     or "This token was typed for another address. Type it again.")
             or why == "ABSENT" and "This console has no Wi-Fi. Choose your network in the console's Settings, then come back and connect."
             or "No answer from " .. s.address
@@ -1768,8 +1701,11 @@ local function tidy()
 end
 function find_home()
     connect()
-    s.link = "start"
-    src:look(looked)
+    s.link, seeking = "start", true
+    src:look(function(...)
+        seeking = false
+        looked(...)
+    end)
 end
 local function look_again()
     waits = nil
@@ -1787,7 +1723,7 @@ ui.action("look_again", "Look for my things again", look_again, { icon = "check"
 local function sign_in()
     tidy()
     was_let = let_in()
-    local typed = s.offer == "typed" and not (src and src.link == "refused")
+    local typed = s.offer == "typed" and src.link ~= "refused"
         or s.offer == "typing" and was_let == OUT and moybyte.secret_has("home")
     local up, why = moybyte.sign_in("home", s.address)
     waits = up
@@ -1871,7 +1807,7 @@ ui.action("found_done", "Make my home", function()
     keep_things()
     news, s.news = nil, ""
     begin(FOUND)
-    connect()
+    src.take()
     s.link = "start"
     remake()
     go("home")
@@ -2001,7 +1937,7 @@ doors = Guards({
     end,
     said = function(line) tell(line) end,
     send = function(id, verb, code, done)
-        if not (src and src:guard(id, verb, code, done)) then done(nil, "lost") end
+        src:guard(id, verb, code, done)
     end,
 })
 function show_acts()
@@ -2121,7 +2057,6 @@ sheet("more", function(w, h)
     rows = math.min(rows, h - BAR - 4 * GAP)      -- they scroll in less
     ui.split({ dir = "col", sizes = { rows, BAR, "1*" }, gap = GAP, pad = GAP }, function()
         ui.group("", { look = "card", size = "large", pad = PAD, align = "center" }, function()
-            said("Moy Home can't show you notices while another app is open. Open Setup and sign in again.", { tone = "danger", shown = "deaf" })
             ui.link("arrange", { label = "Arrange Home", icon = "layout" })
             ui.link("night", { label = "Night clock", icon = "sleep" })
             ui.link("again_open", { label = "Setup", icon = "settings", value = "{news}" })
@@ -2139,48 +2074,23 @@ end, { title = "Moy Home" })
 if moybyte.house then
     local WORDS = { unpaired = "Not added yet.", away = "Added. Home Assistant isn't connected right now.", here = "Connected.",
                     old = "This Home Assistant is too old: it takes 2026.10 or newer." }
-    local ours, word = false, nil           -- whether the window has the device, for the console's page; what was said last
+    local word                              -- what was said last
     local function is(w) s.house_is, s.house_new = WORDS[w] or "", w == "unpaired" end
-    ui.hook("house_said", function() is(s.housed and word) end)
-    ui.hook("house_pair", function()
-        ours = moybyte.house.open(moybyte.media ~= nil, moybyte.screen_light() ~= nil, true) and moybyte.house.pair() and 0
-        ui.after(1000, "house_back")
-    end)
-    -- The service has the device again once the home has it (and a moment to look round in it), or this
-    -- page is left without.
-    ui.hook("house_back", function()
-        word = moybyte.house.state()
-        if ours and (word == "unpaired" and on("house_in") and not away or word == "here" and ours < 5) then
-            ours = word == "here" and ours + 1 or 0
-            return ui.after(1000, "house_back")
-        end
-        is(word)
-        ours = false
-        moybyte.house.close()
-        moybyte.service_start()
-        moybyte.send(ME, "device", "on")
-    end)
-    moybyte.on("device", function(_, what)
-        if away then return end
-        if what ~= "lent" then word = what end
-        ui.post(what == "lent" and "house_pair" or "house_said")
-    end)
-    local function pair()
-        if ours then return moybyte.house.pair() end
-        if moybyte.send(ME, "device", "lend") == 0 then ui.post("house_pair") end
+    function house_said(w)
+        word = w
+        is(s.housed and word)
     end
+    local function pair() moybyte.house.pair() end
     ui.action("house_add", "Add to Home Assistant", pair, { icon = "plus", when = "house_new", off = "hide" })
     ui.action("house_end", "Connection", pair, { icon = "settings", when = "house_is && !house_new", off = "hide" })
     ui.action("house_open", "This console in Home Assistant", function()
         ui.close("more")
-        if not ours then moybyte.send(ME, "device", "how") end
         ui.push("house_in")
         if H < 340 * STEP then ui.focus("housed") end      -- it scrolls there: from its top
     end)
     ui.hook("housed_is", function()
         prefs.set("housed", s.housed)
-        if s.housed then moybyte.service_start() end
-        moybyte.send(ME, "device", s.housed and "on" or "off")
+        src.housed()
         is(nil)
     end)
     sheet("house_in", function()
@@ -2239,7 +2149,7 @@ end, { title = "", stay = true, bar = false })      -- (a dark room: nothing shi
 
 -- -- the start ------------------------------------------------------------------
 
-local beats, unseen = 0, 0              -- `unseen`: the beats another app has been in front
+local beats = 0
 -- The scene lives: a beat moves one thing in it at most, of which the console draws the place and no more
 -- (what drifts and falls moves by itself, PEN.move). It stands while a finger is down and a second after, under every other page and where the screen
 -- is dimmed or dark, and where the page has no surface of its own.
@@ -2251,41 +2161,24 @@ local function drift()
     if data then ui.pictures.put("scene", { data = data }) end
 end
 
--- What the home tells by itself is on the page at once.
-ui.hook("told", function() if src and src.line and not away then src.line:talk() end end)
-
--- While the home is asked, its answer is looked for sooner than on the beat: a page of
--- things is there in a moment and not a beat each.
-local SOON, early = 40, 0               -- `early`: what the beat's own look has had of its time
-ui.hook("soon", function()
-    if not src then return end
-    src:tick(SOON)
-    early = early + SOON
-    if src.r then ui.after(SOON, "soon") end
-end)
-
--- Another app or a game is in front: the home is only listened to.
-local guards                            -- whether only the sensors that warn are watched
--- (the line goes to the service meanwhile, where one runs)
+-- Another app or a game is in front, or a window over all of this one.
 function _minimise()
-    away, unseen = true, 0
-    hand_over()
+    away = true
+    src.rest()
 end
 function _restore()
     away = false
-    if not src and s.link ~= "setup" and s.address ~= "" then ui.post("line_back") end
+    src.open()
 end
-ui.hook("line_back", function() if not src then connect() end end)
-moybyte.on("look", function(_, at) if away and moybyte.clock() - at < 3 then moybyte.front() end end)
-moybyte.on("rang", function(_, at) if away and moybyte.clock() - at < 3 then ui.post("chime") end end)
 
--- Somebody is called wherever they are: the screen lights, Home comes to the front, or a notification
--- where what is in front can't be put aside, and sound `n` comes again while page `on` stands, for `secs`.
+-- Somebody is called wherever they are: the screen lights, Home comes to the front, and sound `n` comes
+-- again while page `on` stands, for `secs`. False where Home may not come.
 local AGAIN, ring = 4, nil
-local function call(n, on, secs, title, says)
+local function call(n, on, secs)
     light()
-    if away and not moybyte.front() then moybyte.notify(title, says) end
+    local here = not away or moybyte.front()
     ring = { n = n, on = on, till = moybyte.clock() + secs, at = 0 }
+    return here
 end
 local function ringing()
     local now = moybyte.clock()
@@ -2297,6 +2190,7 @@ local function ringing()
 end
 
 ui.hook("warn", function()
+    if #warns.on == 0 then return end           -- (over by now: the service tells of it)
     local kinds, seen = {}, {}
     for _, it in ipairs(warns.on) do
         if not seen[it.of] then seen[it.of], kinds[#kinds + 1] = true, it.of end
@@ -2306,8 +2200,9 @@ ui.hook("warn", function()
         local it = warns.on[i]
         s["warn" .. i] = it and (#kinds > 1 and warns.line(it) or it.name) or ""
     end
-    if untold then call(1, "warning", 600, s.warning, s.warned) end
+    if untold then call(1, "warning", 600) end
     untold = false
+    for _, it in ipairs(warns.on) do shows[it.id] = "warning" end
     if on("warning") then return end
     ui.close("night")
     ui.push("warning")
@@ -2318,16 +2213,31 @@ local function chime()
     local hour = (moybyte.clock(1) or 43200) // 3600 % 24
     if not (s.hushed and (hour >= 22 or hour < 7)) then sfx(2) end
 end
-ui.hook("chime", chime)
-ui.hook("bell", function()
+ui.hook("bell", function(key)
     light()
     chime()
+    if key == "" then return end
     ui.cancel("bell_over")
     if not away then ui.close("night") end
-    if away or not (s.roam or on("bell")) then return moybyte.notify("Someone is at the door", s.rang) end
+    if away or not (s.roam or on("bell")) then return end        -- (the service tells)
+    shows[key] = "bell"
     ui.after(30000, "bell_over")
     if not on("bell") then ui.push("bell") end
-end)
+end, { takes = "arg" })
+-- The service is told of what a person can see: its page drawn, on a lit screen with nothing over it.
+local seen_at, seen_page = 0, nil
+local function shown()
+    if next(shows) == nil then return end
+    local page = not away and moybyte.lit() ~= false and (on("warning") and "warning" or on("bell") and "bell") or nil
+    if page ~= seen_page then
+        seen_at, seen_page = time(), page
+    elseif page and time() - seen_at >= 200 then
+        local keys = {}
+        for k, p in pairs(shows) do if p == page then keys[#keys + 1] = k end end
+        for _, k in ipairs(keys) do shows[k] = nil end
+        if keys[1] then src.seen(keys) end
+    end
+end
 ui.hook("bell_over", function() ui.close("bell") end)
 ui.action("bell_seen", "OK", function() shut() end)
 ui.hook("hushed_is", function() prefs.set("hushed", s.hushed) end)
@@ -2344,7 +2254,10 @@ end, { title = "Doorbell", stay = true })
 
 ui.hook("warn_over", function() ui.close("warning") end)
 ui.action("warn_seen", "I have seen it", function()
-    warns.seen()
+    local ids = {}
+    for i, it in ipairs(warns.on) do ids[i] = it.id end
+    warns.seen(ids)
+    src.read(ids)
     shut()
 end)
 sheet("warning", function(w, h)
@@ -2359,42 +2272,16 @@ sheet("warning", function(w, h)
 end, { title = "Warning", stay = true })
 
 local TICK = 250
-local let_is                    -- the word for the link a sign-in has and the source can't know
 ui.hook("beat", function()
     ui.after(away and 1000 or TICK, "beat")
     if tree and on("arrange") then cut_moved() end
     if ring then ringing() end
+    shown()
     guard_beat(away and 1000 or TICK)
     beats = beats + 1
-    if beats % (away and 3 or 8) == 0 then let_is = let_in_again() end
+    if beats % (away and 3 or 8) == 0 then let_in_again() end
+    if beats % (away and 1 or 4) == 0 then src.beat() end
     admin_said()
-    if away then
-        unseen = unseen + 1
-        if not src and s.link ~= "setup" and moybyte.service_running() == 0 then connect() end      -- it was stopped
-        local line = src and src.line
-        if src and #calling() > 0 and not (line and line.up) then        -- where nothing tells of them they are asked for
-            if unseen == 1 or not guards then guards = src and (src:watch(calling()) or true) end
-            if src then src:tick(1000) end
-        elseif line then
-            line:tick(1000)             -- it goes on telling
-        end
-        if unseen % 60 == 0 and not (line and line.up) then forget() end    -- what was so then isn't what is now
-    elseif unseen > 0 then
-        unseen, guards = 0, nil
-        watch()
-        if src then src:again() end
-    end
-    if src and not away then
-        src:tick(math.max(0, TICK - early))
-        early = 0
-        ui.cancel("soon")
-        if src.r then ui.after(SOON, "soon") end
-        local is = let_is or src.link
-        if s.link ~= "setup" and s.link ~= is and not (is == "start" and s.link == "ok") then
-            s.link = is
-            if s.link ~= "ok" and s.link ~= "start" then forget() end
-        end
-    end
     local now = moybyte.clock(1)
     if now then
         local z = now // 86400
@@ -2423,7 +2310,7 @@ ui.hook("beat", function()
             s.timing = false
             timer_key()
             timer_page("up", "Time's up")
-            call(0, "rung", 60, "Time's up", s.timer_for)
+            if not call(0, "rung", 60) then moybyte.notify("Time's up", s.timer_for) end
         else
             s.timer = STEPS.span(left)
             if s.rung_is == "left" then s.timer_says = s.timer end
@@ -2507,6 +2394,7 @@ ui.hook("opened", function()
     ui.after(1, "beat")
     prefs.clear("pin")              -- (nothing asks for these: a trial's, and what Settings' "Back after" is now)
     prefs.clear("back")
+    prefs.clear("calls")
     local address, things = prefs.get("address"), prefs.get("things")
     if type(address) == "string" then s.address = address end
     s.fresh = type(address) ~= "string"
@@ -2514,7 +2402,7 @@ ui.hook("opened", function()
     if type(things) == "table" and (s.offer ~= "sign" or let_in() == ENDED) then
         for _, it in ipairs(things) do if it.id then off[it.id] = it.off or nil end end
         begin(things)
-        connect()
+        src.open()
         s.link, s.roam = "start", true
     else
         if type(things) == "table" then s.trouble = "This screen isn't signed in to Home Assistant." end

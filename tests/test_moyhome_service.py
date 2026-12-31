@@ -90,13 +90,13 @@ class Room:
         return [n.summary for n in reversed(notifications.NOTES.list) if n.id not in self.before and "badge" not in n.summary]
 
     def aside(self):
-        """Another app comes in front, and the line is the service's."""
+        """Another app comes in front."""
         self.ws.notices.open_beside(next(c for c in self.ws.carts.all if c["title"] == "Star Catcher"))
-        self.until(lambda: self.lua("home_now().src") == "nil" and self.lines() == 1)
+        self.until(lambda: self.lua("home_now().away") == "true" and self.lines() == 1)
 
     def back(self):
         self.ws.home.launch_named("Moy Home")
-        self.until(lambda: self.ws.run.player is self.window and self.lua("home_now().src") == "ok")
+        self.until(lambda: self.ws.run.player is self.window and self.lua("home_now().away") == "false")
 
     def crash(self):
         """The window ends with no goodbye, its line left as it was."""
@@ -150,7 +150,7 @@ def test_a_ring_behind_a_game_is_told_once_and_the_game_goes_on(room):
 
 def test_a_ring_as_the_line_goes_over_is_told(room):
     room.ws.notices.open_beside(next(c for c in room.ws.carts.all if c["title"] == "Star Catcher"))
-    room.until(lambda: room.lua("home_now().src") == "nil")
+    room.until(lambda: room.lua("home_now().away") == "true")
     room.is_(BELL, _iso())
     room.until(lambda: room.told() == ["Someone is at the door"])
 
@@ -194,11 +194,10 @@ def _seen_alarm(room):
     _seen(room)
 
 
-def test_a_service_that_never_got_the_goodbye_is_told_what_was_seen(room):
-    """Its call was cut off, or it began anew: it asks who is there before it takes the line."""
-    room.lua("(function() local s = moybyte.send moybyte.send = function(a, n, ...) "
-             "if n == 'gone' then moybyte.send = s return 1 end return s(a, n, ...) end return 1 end)()")
+def test_a_service_that_begins_anew_is_told_what_was_seen(room):
     _seen_alarm(room)
+    S.SCHED.stop(room.svc().pid)
+    room.until(lambda: room.svc() is not None and room.lines() == 1)
     room.aside()
     game = room.ws.run.player
     room.rest(2.5)
@@ -238,8 +237,6 @@ def test_after_a_window_that_crashed_it_is_told_once_whatever_the_line_does(room
 
 def test_a_window_that_answers_no_more_is_not_waited_for(room):
     room.lua("(function() moybyte.send = function() return 0 end return 1 end)()")
-    room.is_(ALARM, "armed_away")
-    room.until(lambda: room.lines() == 2)
     room.is_(SMOKE, "on")
     room.until(lambda: room.told() == ["Smoke: Hall"])
 
@@ -257,8 +254,10 @@ def test_nothing_chosen_keeps_no_service(tmp_path):
     a = Room(tmp_path)
     try:
         rows = a.ws.app_prefs.rows("moyhome")
-        rows.set("calls", [])                               # (the window keeps what calls there)
-        a.ws.notices.open_beside(next(c for c in a.ws.carts.all if c["title"] == "Star Catcher"))
+        rows.set("things", [t for t in rows.get("things") if t["kind"] not in ("warns", "bell", "guard")])
+        a.ws.spine.exit_to_caller()
+        S.SCHED.stop(a.svc().pid)
+        a.svc() or S.start_cart(a.ws, next(c for c in a.ws.carts.all if c["title"] == "Moy Home"))
         a.until(lambda: a.svc() is None)
     finally:
         a.close()
@@ -296,7 +295,7 @@ def test_smoke_over_in_the_window_and_back_in_the_gap_is_told(room):
     room.until(lambda: room.lua("home_now().shown.warned") == "")
     room.rest(0.5)
     room.ws.notices.open_beside(next(c for c in room.ws.carts.all if c["title"] == "Star Catcher"))
-    room.until(lambda: room.lua("home_now().src") == "nil")
+    room.until(lambda: room.lua("home_now().away") == "true")
     room.is_(SMOKE, "on")
     room.until(lambda: room.told() == ["Smoke: Hall"] * 2)
 
@@ -346,23 +345,18 @@ def test_forty_one_after_another_end_nothing(tmp_path):
         assert not [r for r in os_log.records(0, 600) if "every timer" in str(r)]
 
 
-def test_an_answer_that_comes_late_ends_no_warning(room):
-    """The service was paused with the window's "take" on its queue: what it knew then is old."""
+def test_a_paused_service_goes_on_as_home_is_opened(room):
     room.aside()
     room.rest(1.2)
-    room.lua("(function() moybyte.service_start = function() return 1 end return 1 end)()")     # (that ends a pause)
     svc = room.svc()
     for _ in range(4):
         moy_evq.charge(svc.pid, 40000, False)
     assert moy_evq.held(svc.pid)
-    room.ws.home.launch_named("Moy Home")
-    room.until(lambda: room.ws.run.player is room.window and room.lua("home_now().src") == "ok")
     room.is_(SMOKE, "on")
+    room.back()
     room.until(lambda: _title() == "Warning")
-    room.rest(1)
-    assert S.SCHED.resume(svc.pid)
-    room.rest(2.5)
-    assert _title() == "Warning" and room.lines() == 1
+    room.rest(2)
+    assert room.told() == [] and room.lines() == 1 and room.svc().pid == svc.pid
 
 
 def test_smoke_among_other_warnings_is_named(tmp_path):
@@ -393,14 +387,14 @@ def test_a_take_that_was_cut_off_is_begun_again():
         assert (e := run.exec(src, "ask")) is None, e
     try:
         do("""DUE, ON, OPENED, CUT = {}, {}, 0, true
-            prefs = { get = function(k) return k == "address" and "http://h" or k == "calls" and { { "event.a", "A" } } or nil end }
+            prefs = { get = function(k) return k == "address" and "http://h" or k == "things" and { { id = "event.a", name = "A", kind = "bell" } } or nil end }
             moybyte = { clock = function() return 1000 end, send = function() return 0 end, at = function() end, signed_in = function() end,
                         after = function(_, fn) DUE[#DUE + 1] = fn end, every = function(_, fn) BEAT = fn end,
                         on = function(name, fn) ON[name] = fn end,
-                        secret_has = function()       -- (the first ask is the start's own)
+                        secret_has = function()
                             ASKED = (ASKED or 0) + 1
-                            if ASKED == 2 then CUT = false coroutine.yield() end return 1 end }
-            function HomeAssistant() OPENED = OPENED + 1 return { link = "ok", watch = function() end, tick = function() end } end
+                            if ASKED == 1 then CUT = false coroutine.yield() end return 1 end }
+            function HomeAssistant() OPENED = OPENED + 1 return { link = "ok", watch = function() end, tick = function() end, close = function() end, busy = function() end } end
             function RUN(fn) coroutine.wrap(fn)() while #DUE > 0 do coroutine.wrap(table.remove(DUE, 1))() end end""")
         app = os.path.join(os.path.dirname(__file__), "fixtures", "apps", "moyhome.moy")
         for f in ("warns.lua", "bell.lua", "watch.lua", "house.lua", "service.lua"):
@@ -412,14 +406,13 @@ def test_a_take_that_was_cut_off_is_begun_again():
         run.close()
 
 
-@pytest.mark.parametrize("tells", ["the service", pytest.param("the window", marks=pytest.mark.xfail(
-    reason="told to nobody as the line goes over"))])
+@pytest.mark.parametrize("tells", ["the service", "one lent to the window"])
 def test_smoke_is_told_where_home_may_not_come_to_the_front(room, tells):
     """`front` switched off: the person is told of the smoke, by the console's own answer to
     moybyte.front(), and the asking to come neither covers it nor comes again."""
     room.window.granted = tuple(p for p in room.window.granted if p != "front")
     room.aside()
-    if tells == "the window":
+    if tells != "the service":
         S.SCHED.set_choice("moyhome", False)
         S.SCHED.stop(room.svc().pid)
         room.until(lambda: room.lua("home_now().src") == "ok")

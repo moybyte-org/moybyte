@@ -2,6 +2,8 @@
 -- reads as nil, an object as a table of its keys, a list as a sequence.
 -- JSON.each(keep) -> feed(piece): a list of objects read as it comes, however
 -- long: `keep` is called with each object, whole, and only one is held.
+-- JSON.slowly(text) -> step: the same reading in short calls, a service's: step() answers false until
+-- it is through, then true and what JSON.read does.
 
 JSON = {}
 
@@ -44,6 +46,8 @@ local function str(s, i)            -- `i` past the opening quote
 end
 
 local value
+local PART = 2048                   -- characters a step of JSON.slowly reads
+local mark = math.huge              -- where the next step begins
 
 local function skip(s, i) return s:find("[^ \t\r\n]", i) or #s + 1 end
 
@@ -83,6 +87,10 @@ end
 
 function value(s, i, depth)
     i = skip(s, i)
+    if i > mark then
+        mark = i + PART
+        coroutine.yield()
+    end
     local c = s:byte(i)
     if depth > 24 then error("too deep", 0) end
     if c == 34 then return str(s, i + 1) end
@@ -101,6 +109,17 @@ function JSON.read(s)
     if not ok then return nil, got end
     if skip(s, i) <= #s then return nil, "more after the end" end
     return got
+end
+
+function JSON.slowly(s)
+    local co, at = coroutine.create(JSON.read), PART
+    return function()
+        mark = at
+        local _, got, why = coroutine.resume(co, s)
+        at, mark = mark, math.huge
+        if coroutine.status(co) == "dead" then return true, got, why end
+        return false
+    end
 end
 
 function JSON.text(v)

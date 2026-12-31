@@ -5,8 +5,9 @@
 --   b.heard(it)   a "bell" item of the source
 --   b.last        how each last was, by its id
 --
--- What a home first says of one is how it stood: only what moves after that rings. An event says
--- when it was, so one that comes late (the line was lost meanwhile) rings no more.
+-- What a home first says of one is how it stood: only what moves after that rings, or an event since
+-- the listening began. An event says when it was, so one that comes late (the line was lost meanwhile)
+-- rings no more.
 
 local LATE = 60                         -- seconds
 local BEFORE = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 }
@@ -25,14 +26,14 @@ function bell_time(text)
 end
 
 function Bells(o)
-    local last = {}
+    local last, began = {}, o.clock()
     local B = { last = last }
     function B.heard(it)
         if not it.there then return end
         local is, was = it.at or it.on, last[it.id]
         last[it.id] = is
-        if was == nil or is == was or is == false then return end
         local at, now = it.at and bell_time(it.at), o.clock()
+        if was == nil and not (at and began and at >= began) or is == was or is == false then return end
         if it.silent or at and now and math.abs(now - at) > LATE then return end
         o.ring(it)
     end

@@ -30,6 +30,8 @@ PLACES = {(800, 545): [(36, 239, 176), (36, 255, 318)], (800, 558): [(36, 440, 3
           (320, 184): [(16, 213, 142)]}
 THEMES = {name: json.loads((Path(ROOT) / "native" / "moy_ui" / "themes" / (name + ".json")).read_text())
           for name in ("moy", "blocks", "contrast")}
+for name in THEMES:
+    THEMES[name]["home"] = json.loads((CART / ("look_" + name + ".json")).read_text())
 # What the words are written in, by day and by night; Blocks has no dark form.
 INKS = {"moy": (0x101418, 0xeeeeee), "blocks": (0x1a1530, None), "contrast": (0x000000, 0xffffff)}
 MOST = 246                              # of a drawing's 256
@@ -44,7 +46,7 @@ def run():
     names = json.loads((CART / "manifest.json").read_text())["sources"]
     for name in ["json.lua"] + names[names.index("pen.lua"):names.index("parts.lua")]:
         assert run.exec((CART / name).read_text(), name) is None
-    assert run.exec("""C = { surface = "#ffffff", panel = "#efeff7", ink = "#101418", ink_dim = "#5a657b", accent = "#4a3cd6" }
+    assert run.exec("""C = { surface = 0xffffff, panel = 0xefeff7, ink = 0x101418, ink_dim = 0x5a657b, accent = 0x4a3cd6 }
         function HEX(d) return (d:gsub(".", function(c) return ("%02x"):format(c:byte()) end)) end""", "ask") is None
     yield run
     run.close()

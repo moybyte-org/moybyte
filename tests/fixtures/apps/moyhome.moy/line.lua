@@ -4,6 +4,7 @@
 -- on wherever there is none.
 --
 --   line:open(ids)         signs in, and hears of `ids` from then on
+--   line:want(ids)         hears of these too from now on, and at its next opening of these alone
 --   line:talk()            reads what came; line:tick(ms), its pauses
 --   line:ask(msg, done)    one command: done(result), or done(nil, why); a fourth argument how long an
 --                          answer may take, in ms
@@ -40,9 +41,15 @@ function Line:open(ids)
     local url = self.address:gsub("^http", "ws") .. "/api/websocket"
     self.s = moybyte.socket and moybyte.socket.open(url, "", 262144, self.secret, "home-assistant")      -- the console signs in
     self.inside, self.next_id, self.amid = false, nil, false
-    self.till, self.n, self.waits, self.raw = self.now + WAIT, 0, {}, {}
+    self.till, self.n, self.waits, self.raw, self.hears = self.now + WAIT, 0, {}, {}, {}
     if not self.s then return self:down() end
     if self.news then self.s:on(self.news) end
+end
+
+function Line:want(ids)
+    self.ids = ids
+    if self.next_id or self.up then self.next_id = 1 end
+    if self.up then self.step() end
 end
 
 function Line:close()
@@ -150,9 +157,10 @@ function Line:read_on()
         self.inside = true
         self:signed_in()
     end
+    while self.next_id and self.hears[self.ids[self.next_id]] do self.next_id = self.next_id + 1 end
     local id = self.next_id and self.ids[self.next_id]
     if id and self.s then
-        self.next_id, self.till = self.next_id + 1, self.now + WAIT
+        self.next_id, self.till, self.hears[id] = self.next_id + 1, self.now + WAIT, true
         self.asks({ id })
         return self.step()
     end

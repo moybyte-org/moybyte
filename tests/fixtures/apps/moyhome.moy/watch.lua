@@ -1,56 +1,240 @@
--- What calls somebody wherever they are, and who listens for it: the window while it is in front,
--- the app's service (service.lua) behind anything else and with no window. One of them holds the
--- home's line at a time, and what it was told goes along when it hands over, so nothing is told
--- twice and what begins in between is told by the next.
+-- The app's two halves. The service (service.lua) holds the home's line, always; the window shows what
+-- the service has and asks it to do things. Both ends of what they say to each other are here.
 --
---   the window sends    "take" and "gone": the line is wanted, is given back; "here", the answer to "who"
---   the service sends   "yours", its answer to "take"; "who", is a window there; "look" and "rang",
---                       what a window behind another app can do that a service can't
---   both send          "house": "on" and "off", the switch behind the gear; "lend", the window wants the
---                       console's device to pair it, and "lent", the service has let go of it; "how", and a
---                       word of h.is() (house.lua), how it stands
+--   the window sends    "tell" with one of these:
+--       "open", new, known      somebody looks at it, everything is wanted; `new` where it has just begun,
+--                               `known` the warnings it knows of
+--       "rest", new, known      something is over it, what calls somebody is enough
+--       "take", address         what the person chose has moved; nil the address kept
+--       "got", n                batch n is read
+--       "do", id, verb, ...     a call of the source
+--       "seen", keys            the page with these stands on a lit screen
+--       "read", keys            a person has read these warnings
+--       "housed"                the switch behind the gear has moved
+--   the service sends   "now", n, rows: a batch of rows, the next one once this is read
 --
--- "take", "gone", "here" and "yours" carry what Calls' `known` answers, and "yours" the warnings
--- the service has told nobody of yet.
+-- A row is an item of the source (source.lua), whose `told` says how far a warning is known, or
+--   { kind = "link", is, up }            the source's link, or "out": no sign-in and no token lets it in
+--   { kind = "house", is }               a word of h.is() (house.lua)
+--   { kind = "ring", id, key, told }     somebody is at the door; `told` where the service says so itself
+--   { kind = "part", n, data }, { kind = "did", n, ok, why }     what "do" n came to
+-- Of a thing only how it stands now is sent. What warns, what rings and an answer go in order, each of them.
 
 ME = "moyhome"
+local FULL = -2                         -- moybyte.send's word for a box with no room
 
 -- Whether a chosen thing calls somebody.
 function calls(id, kind)
     return kind == "warns" or kind == "bell" or kind == "guard" and id:match("^alarm_control_panel%.") ~= nil
 end
 
---   Calls(o)         o.raise(told), a warning stands, told already or not; o.calm(), none is left;
---                    o.ring(it), somebody is at the door
---   c.heard(it)      an item of the source
---   c.known()        what was told of, to hand over, nil from one that has heard of nothing yet;
---                    c.knows(t) takes it: a warning not in it is over
---   c.warns          Warns
-function Calls(o)
-    local C = { warns = Warns(o) }
-    local bells = Bells({ ring = o.ring, clock = moybyte.clock })
-    local sure = false                      -- it has heard how things stand: what it doesn't know is over
-    function C.heard(it)
-        sure = sure or it.there ~= nil and calls(it.id, it.kind)        -- (what a page begins with says nothing)
-        if it.kind == "bell" then
-            bells.heard(it)
-        elseif it.kind == "warns" then
-            C.warns.heard(it)
-        elseif it.kind == "guard" and it.of == "alarm" then     -- one that went off
-            C.warns.heard({ id = it.id, name = it.name, there = it.there, on = it.is == "triggered", of = "Alarm" })
+--   Rows(o)          the service's end: o.row(it), an item before it goes; o.gone(), no window is left
+--   r.put(it)        what stands now, or what happened
+--   r.window         "open", "rest", or nil
+--   r.opens(new), r.rests(), r.got(n)    what a window said
+--   r.idle()         whether everything put was read: time for the next part of something long
+--   r.beat()         once a second
+function Rows(o)
+    local R = { window = nil }
+    local last, order, moved, queue = {}, {}, {}, {}        -- what stands, by its id; ids and events still to go
+    local batch, n, stood, due = nil, 0, 0, false
+    local function send()
+        stood = 0
+        local got = moybyte.send(ME, "now", n, batch)
+        if got ~= 0 then return end
+        R.window, batch, queue, moved = nil, nil, {}, {}
+        o.gone()
+    end
+    local function flush()
+        due = false
+        if not R.window or batch or #queue == 0 then return end
+        batch, n = {}, n + 1
+        while #batch < 16 and queue[1] do
+            local q = table.remove(queue, 1)
+            if type(q) == "string" then
+                moved[q], q = nil, last[q]
+            end
+            batch[#batch + 1] = o.row(q)
+            if q.kind == "part" then break end
+        end
+        send()
+    end
+    local function soon()
+        if due or batch then return end
+        moybyte.after(1, flush)
+        due = true                      -- (last: the console may cut a long call off anywhere before)
+    end
+    local function move(id)
+        if moved[id] then return end
+        moved[id], queue[#queue + 1] = true, id
+    end
+    function R.put(it)
+        local events = it.kind == "ring" or it.kind == "part" or it.kind == "did"
+        if not events then
+            if not last[it.id] then order[#order + 1] = it.id end
+            last[it.id] = it
+        end
+        if events or calls(it.id, it.kind) then
+            if R.window then queue[#queue + 1] = it end
+        elseif R.window == "open" then
+            move(it.id)
+        end
+        soon()
+    end
+    function R.opens(new)
+        if new then batch, queue, moved = nil, {}, {} end
+        R.window = "open"
+        for _, id in ipairs(order) do move(id) end
+        soon()
+    end
+    function R.rests() R.window = "rest" end
+    function R.got(which)
+        if which ~= n then return end
+        batch = nil
+        soon()
+    end
+    function R.idle() return not batch and #queue == 0 end
+    function R.forget() last, order = {}, {} end
+    -- A batch nobody read is sent again (a window reads one once), and an empty one now and then: that is
+    -- how a window that ended is noticed.
+    function R.beat()
+        if not R.window then return end
+        stood = stood + 1
+        if stood < 3 then return end
+        if not batch then batch, n = {}, n + 1 end
+        send()
+    end
+    return R
+end
+
+--   Home(o)          the window's end, which answers a source's calls: o.heard(it), o.ring(row), o.link(),
+--                    o.house(is); o.known(), the warnings it knows of
+--   h.open(), h.rest(), h.take(address), h.seen(keys), h.read(keys), h.housed()    as the messages above
+--   h.link, h.up     the source's, "lost" while no service is there
+--   h.tell()         reads what came, in a handler
+function Home(o)
+    local H, asks, n, came, read, new = { link = "start", up = false }, {}, 0, {}, nil, true
+    local there, looks, down = false, true, 0
+    local function say(...)
+        local got = moybyte.send(ME, "tell", ...)
+        return got > 0 or got == FULL
+    end
+    local function hello()
+        there = say(looks and "open" or "rest", new, o.known())
+        if not there then return end
+        new = false
+        if H.takes and say("take", H.takes ~= true and H.takes or nil) then
+            H.takes = nil
+            for _, a in pairs(asks) do if a.held then say(table.unpack(a.held, 1, a.held.n)) end end
         end
     end
-    function C.known() return sure and { warns = C.warns.known, bells = bells.last } or nil end
-    function C.knows(t)
-        if type(t) ~= "table" then return end
-        sure = true
-        local stand, over = type(t.warns) == "table" and t.warns or {}, {}
-        for id in pairs(C.warns.known) do if not stand[id] then over[#over + 1] = id end end
-        for _, id in ipairs(over) do C.warns.heard({ id = id, there = true }) end       -- it ended meanwhile
-        for id, how in pairs(stand) do C.warns.known[id] = how end
-        for id, is in pairs(type(t.bells) == "table" and t.bells or {}) do bells.last[id] = is end
+    local function lost(why)
+        local all = asks
+        asks = {}
+        for _, a in pairs(all) do a.done(nil, why) end
     end
-    return C
+    local function ask(verb, done, part, ...)
+        n = n + 1
+        local a = { done = done, part = part, verb = verb }
+        if there and say("do", n, verb, ...) then
+            asks[n] = a
+        elseif H.takes then             -- (with what it is asked of, once the service is up)
+            a.held, asks[n] = table.pack("do", n, verb, ...), a
+        else
+            done(nil, "lost")
+        end
+    end
+    function H.open()
+        moybyte.service_start()
+        looks = true
+        hello()
+    end
+    function H.rest()
+        looks = false
+        hello()
+    end
+    function H.take(address)
+        lost("lost")
+        moybyte.service_start()
+        H.link, H.up, H.takes = "start", false, address or true
+        hello()
+    end
+    function H.seen(keys) say("seen", keys) end
+    function H.read(keys) say("read", keys) end
+    function H.housed()
+        moybyte.service_start()
+        say("housed")
+    end
+    function H.act(_, id, verb, v, done) ask("act", done or function() end, nil, id, verb, v) end
+    function H.guard(_, id, verb, code, done) ask("guard", done, nil, id, verb, code) end
+    function H.say(_, text, done, lang) ask("say", done, nil, text, lang) end
+    function H.who(_, done) ask("who", done) end
+    function H.look(_, done)
+        local items = {}
+        ask("look", function(ok, why) done(ok and items, why) end, function(data)
+            for _, it in ipairs(data) do items[#items + 1] = it end
+        end)
+    end
+    function H.picture(_, id, done)
+        for _, a in pairs(asks) do if a.verb == "picture" then a.part = function() end end end
+        local parts = {}
+        ask("picture", function(ok, why) done(ok and table.concat(parts), why) end, function(data) parts[#parts + 1] = data end, id)
+    end
+    function H.asking()                 -- for the tests
+        for _, a in pairs(asks) do return a.verb end
+    end
+    local ROWS = {
+        link = function(it)
+            H.link, H.up = it.is, it.up
+            o.link()
+        end,
+        house = function(it) o.house(it.is) end,
+        ring = o.ring,
+        part = function(it) if asks[it.n] and asks[it.n].part then asks[it.n].part(it.data) end end,
+        did = function(it)
+            local a = asks[it.n]
+            asks[it.n] = nil
+            if a then a.done(it.ok, it.why) end
+        end,
+    }
+    function H.tell()
+        local all = came
+        came = {}
+        for _, b in ipairs(all) do
+            if b[1] ~= read then
+                read = b[1]
+                for _, it in ipairs(b[2]) do (ROWS[it.kind] or o.heard)(it) end
+            end
+            say("got", b[1])
+        end
+        if H.gone then
+            H.gone = nil
+            lost("lost")
+            H.link, H.up = "lost", false
+            o.link()
+        end
+    end
+    -- Once a second: a service that ended, whoever ended it, is asked for again.
+    function H.beat()
+        if there then down = 0 return end
+        down = down + 1
+        if down % 5 == 0 then moybyte.service_start() end
+        if down == 20 then lost("lost") end
+    end
+    moybyte.on("now", function(_, which, rows)
+        came[#came + 1] = { which, rows }
+        ui.post("told")
+    end)
+    moybyte.on("service", function(_, is)
+        if is == "up" then
+            read = nil
+            hello()
+        else
+            there, H.gone = false, true
+            ui.post("told")
+        end
+    end)
+    return H
 end
 
 -- The screen lit for a call, by an alarm (which lights it): one at a time, for a process has 16 timers
@@ -68,23 +252,3 @@ end
 -- is asked how.
 OUT, WORKS, RENEWED, ENDED = 0, 1, 2, 3
 function let_in() return moybyte.signed_in("home") or OUT end       -- (nil where the person forbade it)
-
--- Whether a source on a sign-in is to be made anew: `is` as let_in says, `link` the source's. The
--- console makes a sign-in new that the home's line refused. The home counts what it refused and
--- shuts an address out, so one that isn't new is tried a second time after five minutes.
-function Renewals()
-    local shut_out, tried, renews
-    return function(is, link)
-        if is ~= WORKS then renews, tried = true, false end
-        if link == "ok" then
-            shut_out, tried = nil, false
-        elseif link == "refused" then
-            shut_out = shut_out or moybyte.clock()
-        end
-        if is ~= WORKS then return false end
-        local anew = link ~= "ok" and (renews or shut_out and moybyte.clock() - shut_out >= (tried and 300 or 5))
-        if anew then shut_out, tried = nil, not renews end
-        renews = false
-        return anew
-    end
-end

@@ -593,7 +593,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_page_barless_obj, ui_api_page_barless);
 
 static mp_obj_t ui_api_page_over(mp_obj_t a0) {
     moy_ui_ctx_t *c = ctx_of(a0);
-    return mp_obj_new_bool(moy_ui_api_page_over(c));
+    return mp_obj_new_int(moy_ui_api_page_over(c));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_page_over_obj, ui_api_page_over);
 
@@ -632,7 +632,7 @@ static mp_obj_t ui_api_run_page_barless(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_page_barless_obj, ui_api_run_page_barless);
 
 static mp_obj_t ui_api_run_page_over(void) {
-    return mp_obj_new_bool(moy_ui_run_page_over());
+    return mp_obj_new_int(moy_ui_run_page_over());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_page_over_obj, ui_api_run_page_over);
 

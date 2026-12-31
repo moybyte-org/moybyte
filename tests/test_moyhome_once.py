@@ -11,8 +11,6 @@ from test_moyhome_service import ALARM, BELL, SMOKE, Room, _iso, _its_time_runs 
 GAS, WATER = "binary_sensor.kitchen_gas", "binary_sensor.sink_leak"
 WHAT = {"smoke": (SMOKE, "on"), "gas": (GAS, "on"), "water": (WATER, "on"), "alarm": (ALARM, "triggered"),
         "door": (BELL, None)}
-# The window under Settings is in front and seen by nobody, and answers for the warning.
-COVERED = pytest.mark.xfail(strict=True, reason="a page nobody sees counts as told")
 PAGES = ("Warning", "Doorbell", "Someone is at the door")
 
 
@@ -89,7 +87,7 @@ def _service_restarted_with_the_window_open(a):
 
 
 @pytest.mark.parametrize("what", sorted(WHAT))
-@pytest.mark.parametrize("where", [_open, _app_in_front, pytest.param(_settings_over, marks=COVERED), _closed, _service_restarted,
+@pytest.mark.parametrize("where", [_open, _app_in_front, _settings_over, _closed, _service_restarted,
                                    _service_restarted_with_the_window_open], ids=lambda f: getattr(f, "__name__", "")[1:])
 def test_it_is_told_once(home, where, what):
     where(home)
@@ -124,4 +122,7 @@ def test_one_over_before_the_next_look_is_told_all_the_same(home, what):
     home.rest(0.1)
     if what == "smoke":
         home.is_(SMOKE, "off")
-    home.once()
+        home.rest(3.0)                  # a page that came and went at once was seen by nobody
+        assert home.told() == ["Smoke: Hall"]
+    else:
+        home.once()

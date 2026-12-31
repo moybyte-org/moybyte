@@ -873,3 +873,27 @@ def test_home_is_whole_after_an_app_behind_it_is_closed(tmp_path, size, desk):
     finally:
         a.home.close()
         ws.spine.exit()
+
+
+def test_what_the_versions_before_kept_is_read(tmp_path):
+    """The prefs of versions 6 to 8, and the token kept beside them: no new sign-in, the rooms, the arrangement and
+    the switches as they were."""
+    a = Hand(tmp_path)
+    try:
+        a.lua("prefs.set('tree_side', { 'row', { 2, 1 }, 'clock', 'weather' }) prefs.set('tree_up', { 'col', { 2, 1 }, 'weather', 'clock' }) "
+              "prefs.set('still', true) prefs.set('hushed', true) prefs.set('back', 3) prefs.set('pin', 1) "
+              "prefs.set('calls', { { 'binary_sensor.hall_smoke', 'Hall' } })")
+        things = a.value("JSON.text(prefs.get('things'))")
+        a.ws.spine.exit_to_caller()
+        a.frames(3)
+        a.ws.home.launch_named("Moy Home")
+        a.frames(12)
+        _until(a, lambda: a.value("home_now().shown.link") == "ok")
+        assert a.where()[:2] == ("home", 0) and a.value("home_now().shown.offer") == "typed"
+        assert a.value("JSON.text(prefs.get('things'))") == things and int(a.value("#home_now().rooms")) > 1
+        assert a.value("home_now().shown.moving") == "false" and a.value("home_now().shown.hushed") == "true"
+        assert a.value("prefs.get('tree_side')[3] .. prefs.get('tree_up')[3]") == "clockweather"
+        assert [a.value("prefs.get('%s')" % k) for k in ("back", "pin", "calls")] == ["nil"] * 3
+    finally:
+        a.ws.spine.exit()
+        a.home.close()

@@ -235,11 +235,10 @@ def test_lamps_move_together_in_one_request(app):
 
 
 def test_a_lamp_that_does_not_answer_is_told_and_never_asked_twice(app):
-    app.lua("GONE = nil; A.unheard = function(ids, why) GONE = ids[1] end")
     app.home.token = "another"
-    app.lua("A:act({ 'light.hall_light' }, 'off')")
+    app.lua("GONE = nil; A:act({ 'light.hall_light' }, 'off', nil, function(ok, why) GONE = ok == nil and why end)")
     app.tick(until="GONE ~= nil")
-    assert app.value("GONE") == "light.hall_light"
+    assert app.value("GONE") == "refused"
     assert app.home.states["light.hall_light"]["state"] == "on"
 
 
@@ -411,3 +410,25 @@ def test_a_message_whose_reading_was_cut_off_is_told_anew(run):
         for i = 1, 12 do coroutine.wrap(function() L:tick(1000) end)() end
         __R = OPENED .. " " .. tostring(L.up) .. " " .. table.concat(HEARD, ",")""", "ask")) is None, e
     assert run.get_global("__R") == "2 true on"
+
+
+def test_a_picture_comes_in_parts_and_another_drops_the_rest(app):
+    app.home.picture = b"\x89PNG" + bytes(random.Random(1).randrange(256) for _ in range(60000))
+    app.lua("P, N, ENDS, READY = {}, 0, {}, false\n"
+            "function PIC() A:picture('media_player.living_room', function(p) if p then P[#P + 1] = p N = N + #p end return READY end, "
+            "function(ok, why) ENDS[#ENDS + 1] = why or 'whole' end) end PIC()")
+    app.tick(most=30)
+    assert app.value("N") == "0", "not before the last part was taken"
+    app.lua("PIC() READY = true")
+    app.tick(until="#ENDS == 2")
+    assert app.value("table.concat(ENDS, ' ')") == "another whole" and app.value("N") == str(len(app.home.picture)) and int(app.value("#P")) > 1
+
+
+def test_a_service_s_reading_is_cut_into_short_calls(run):
+    """JSON.slowly: a forecast's length is read in steps, and as it is read at once."""
+    text = json.dumps({"rows": [{"n": i, "t": "x" * 50} for i in range(200)]})
+    _lua(run, "local step, n = JSON.slowly(%s), 0 repeat n = n + 1 through, got = step() until through __R = n .. ' ' .. JSON.text(got)" % _quote(text))
+    n, back = run.get_global("__R").split(" ", 1)
+    assert int(n) >= len(text) // 3000 and json.loads(back) == json.loads(text)
+    _lua(run, "local step = JSON.slowly('[1,') local through, got, why = step() __R = tostring(through and got == nil and why ~= nil)")
+    assert run.get_global("__R") == "true"

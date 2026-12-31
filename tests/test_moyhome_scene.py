@@ -15,7 +15,7 @@ sys.path.insert(0, ROOT)
 from runtime import gfx_binding as g  # noqa: E402
 
 CART = Path(ROOT) / "tests" / "fixtures" / "apps" / "moyhome.moy"
-LOOK = json.loads((Path(ROOT) / "native" / "moy_ui" / "themes" / "window.json").read_text())["home"]
+LOOK = json.loads((Path(ROOT) / "tests" / "fixtures" / "apps" / "moyhome.moy" / "look_window.json").read_text())
 ART_W, ART_H = LOOK["scene"]["size"]
 
 
@@ -176,12 +176,12 @@ def test_layers_come_with_the_hour_and_the_weather_and_frames_move_alone(run):
 
 def test_a_scene_may_be_a_picture_the_app_draws_itself(run):
     src = """PICTURES.room = function(look) return { name = look.colors.panel } end
-    C = { surface = "#102030", panel = "#102030", accent = "#ff8000", ink = "#ffffff" }
+    C = { surface = 0x102030, panel = 0x102030, accent = 0xff8000, ink = 0xffffff }
     __R = tostring(Scene({ scene = "room", colors = C }).name) .. " " .. type(Scene({ scene = "other", colors = C }).at)
         .. " " .. tostring(Scene({ edge = 10, colors = C })) .. " " .. type(Scene({ colors = C }).at)
     PICTURES.room = nil"""
     assert run.exec(src, "ask") is None
-    assert run.get_global("__R") == "#102030 function nil function"
+    assert run.get_global("__R") == "1056816 function nil function"
     # a newer theme's word in an older app: the plain picture, as it stands without one
     assert run.exec("""local A = Scene({ scene = "of tomorrow", colors = C }):at(320, 200, 12, "sunny", false)
     __R = tostring(#A > 200 and A == Scene({ colors = C }):at(320, 200, 12, "sunny", false))""", "ask") is None
@@ -189,15 +189,15 @@ def test_a_scene_may_be_a_picture_the_app_draws_itself(run):
 
 
 @pytest.mark.parametrize("w,h", [(400, 286), (640, 193)])
-@pytest.mark.parametrize("panel,ink,accent", [("#f2efe6", "#1a1a1a", "#d23b2f"), ("#000000", "#ffffff", "#00ffff")])
+@pytest.mark.parametrize("panel,ink,accent", [("0xf2efe6", "0x1a1a1a", "0xd23b2f"), ("0x000000", "0xffffff", "0x00ffff")])
 def test_the_plain_picture_is_a_light_beside_the_words(run, w, h, panel, ink, accent):
     """It goes over the wall with the hour, keeps to its place at the right, and stands still."""
     def draw(hour, sky="sunny", right="true"):
-        err = run.exec("""local P = Scene({ colors = { panel = "%s", ink = "%s", accent = "%s" } })
+        err = run.exec("""local P = Scene({ colors = { panel = %s, ink = %s, accent = %s } })
             local d, step = P:at(%d, %d, %f, "%s", %s, { left = true, right = %s })
             __K, __STEP = P:keeps(%d), tostring(step)
             __R = d:gsub(".", function(c) return ("%%02x"):format(c:byte()) end)"""
-                       % (panel, ink, accent, w, h, hour, sky, str(panel == "#000000").lower(), right, h), "ask")
+                       % (panel, ink, accent, w, h, hour, sky, str(panel == "0x000000").lower(), right, h), "ask")
         assert err is None and run.get_global("__STEP") == "nil", err
         buf = bytearray(w * h * 2)
         assert g.drawing(buf, w, h, bytes.fromhex(run.get_global("__R")), 0, 0, 0, w, h) >= 0

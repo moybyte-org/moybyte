@@ -5,8 +5,8 @@
 --
 --   Warns(o)       o.raise(told), a warning nobody has seen, `told` where somebody was told of it
 --                  before; o.calm(), none is left
---   w.heard(it)    a "warns" item of the source
---   w.seen()       a person read them all
+--   w.heard(it)    a "warns" item of the source, `it.told` how far it is known already
+--   w.seen(ids)    a person read these
 --   w.on           the items that warn, the oldest first
 --   w.known        the ids that warn, each "told" or "seen"
 --   w.line(it)     "Water: Kitchen sink"
@@ -22,16 +22,17 @@ function Warns(o)
             if at then table.remove(W.on, at) end
             if at and next(unseen) == nil then o.calm() end
         elseif it.on and not at then
-            local was = W.known[it.id]
+            local was = it.told or W.known[it.id]
             W.on[#W.on + 1] = it
             if was == "seen" then return end
             unseen[it.id], W.known[it.id] = true, "told"
             o.raise(was == "told")
         end
     end
-    function W.seen()
-        for id in pairs(unseen) do W.known[id] = "seen" end
-        unseen = {}
+    function W.seen(ids)
+        for _, id in ipairs(ids) do
+            if unseen[id] then unseen[id], W.known[id] = nil, "seen" end
+        end
     end
     function W.waits() return next(unseen) ~= nil end
     function W.line(it) return it.of .. ": " .. it.name end

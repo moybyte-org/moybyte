@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from runtime.notifications import NOTES
+
 from test_moyhome_doors import _run, app, ask, glass  # noqa: F401 -- the fixtures
 from test_moyhome_pages import _in_a_game, _until
 
@@ -73,8 +75,9 @@ def rings(monkeypatch):
 
 @pytest.fixture
 def door(rings, glass):  # noqa: F811
-    glass.lua("PLAYED = {}; sfx = function(n) PLAYED[#PLAYED + 1] = n end; NOTED = {}; "
-              "moybyte.notify = function(a, b) NOTED[#NOTED + 1] = a .. ': ' .. b end")
+    glass.lua("PLAYED = {}; sfx = function(n) PLAYED[#PLAYED + 1] = n end")
+    glass.noted = lambda: [n.summary + ": " + n.body for n in NOTES.list if "badge" not in n.summary]
+    assert not glass.noted()
     return glass
 
 
@@ -95,15 +98,15 @@ def test_a_ring_is_a_page_and_one_chime_and_goes_by_a_key(door):
     _press(door)                                        # again: no second page
     _until(door, lambda: door.value("#PLAYED") == "2")
     _run(door, "ACTS.bell_seen()")
-    assert door.where()[:2] == ("home", 0) and door.value("#NOTED") == "0"
+    assert door.where()[:2] == ("home", 0) and not door.noted()
 
 
 def test_a_ring_over_a_page_somebody_is_in_is_a_notification(door):
     _open_ask = "ACTS.ask()"
     _run(door, _open_ask)
     _press(door)
-    _until(door, lambda: door.value("#NOTED") == "1")
-    assert door.value("NOTED[1]") == "Someone is at the door: Front door" and door.where()[1:] == (1, "ask")
+    _until(door, door.noted)
+    assert door.noted() == ["Someone is at the door: Front door"] and door.where()[1:] == (1, "ask")
     assert door.value("#PLAYED") == "1"
 
 
@@ -114,10 +117,12 @@ def test_a_ring_leaves_a_game_in_front(door):
     assert game is not home
     _press(door)
     t = time.time()
-    while time.time() - t < 15 and not (home.lua.exec("__N = #NOTED", "n") is None and home.lua.get_global("__N")):
+    while time.time() - t < 15 and not door.noted():
         door.drv.frame(1 / 30)
         time.sleep(0.01)
-    assert home.lua.get_global("__N") == 1 and door.ws.run.player is game
+    assert len(door.noted()) == 1 and door.ws.run.player is game
+    for _ in range(20):
+        door.drv.frame(1 / 30)
     home.lua.exec("__N = #PLAYED", "n")
     assert home.lua.get_global("__N") == 1
 

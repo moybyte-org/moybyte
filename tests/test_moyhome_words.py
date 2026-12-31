@@ -28,7 +28,8 @@ TAP = c.CFUNCTYPE(None, c.c_void_p, c.c_void_p, c.c_size_t, c.c_int, c.c_int, c.
                   c.POINTER(c.c_int32), c.c_int, c.c_int)
 
 # An action by its name, as a press runs it, and how often a page or a part of one was built.
-SPY = """ACTS, BUILT = {}, 0
+SPY = """moybyte.http, moybyte.socket = nil, nil           -- the service holds the home's line, never the window
+ACTS, BUILT = {}, 0
 local function told(build) return function(...) BUILT = BUILT + 1 return build(...) end end
 local page, switch = ui.page, ui.switch
 ui.page = function(name, build, ...) return page(name, told(build), ...) end
@@ -61,7 +62,7 @@ class Pages(App):
             path = os.path.join(dst, "manifest.json")
             with open(path) as f:
                 m = json.load(f)
-            m["sources"].insert(0, "spy.lua")
+            m["sources"].insert(m["sources"].index("window.lua") + 1, "spy.lua")
             with open(path, "w") as f:
                 json.dump(m, f)
             with open(os.path.join(dst, "spy.lua"), "w") as f:
@@ -340,7 +341,7 @@ def test_every_page_s_words_stand_whole_and_apart(tmp_path, monkeypatch, size, i
         p.run("ACTS.more()")
         p.run("ACTS.night()")
         p.page("night", xs=())
-        p.run("home_now().shown.rang = 'Front door' ui.post('bell')")
+        p.run("home_now().shown.rang = 'Front door' ui.post('bell', 'ring1')")
         p.until("ACTS.bell_seen and home_now().shown.rang ~= ''")
         p.page("doorbell")
         p.run("ACTS.bell_seen()")

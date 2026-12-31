@@ -74,7 +74,7 @@ def test_a_warning_comes_over_a_game_which_waits(hand, line):
 
 def test_a_second_warning_comes_up_over_the_page_the_first_lay_on(hand):
     _until(hand, lambda: hand.value("home_now().shown.link") == "ok")
-    hand.lua("ui.post('bell')"); _until(hand, lambda: _title() == "Doorbell")
+    hand.lua("ui.post('bell', 'ring1')"); _until(hand, lambda: _title() == "Doorbell")
     hand.home.states[SMOKE]["state"] = "on"
     _until(hand, lambda: _title() == "Warning")
     hand.tap(640, FOOT)
@@ -87,7 +87,7 @@ def test_a_second_warning_comes_up_over_the_page_the_first_lay_on(hand):
 
 def test_the_doorbell_s_page_goes_though_a_warning_lay_over_its_end(hand):
     _until(hand, lambda: hand.value("home_now().shown.link") == "ok")
-    hand.lua("local a = ui.after; ui.after = function(ms, n) return a(n == 'bell_over' and 1500 or ms, n) end ui.post('bell')")
+    hand.lua("local a = ui.after; ui.after = function(ms, n) return a(n == 'bell_over' and 1500 or ms, n) end ui.post('bell', 'ring1')")
     _until(hand, lambda: _title() == "Doorbell")
     hand.home.states[SMOKE]["state"] = "on"
     _until(hand, lambda: _title() == "Warning")
