@@ -102,5 +102,7 @@ endif()
 
 # The received packets' references (moy_rxref.c).
 target_link_options(usermod_moy_net INTERFACE "-Wl,--wrap=esp_pbuf_allocate")
+# A certificate's dates (moy_net_port.c).
+target_link_options(usermod_moy_net INTERFACE "-Wl,--wrap=mbedtls_platform_gmtime_r")
 
 target_link_libraries(usermod INTERFACE usermod_moy_net)

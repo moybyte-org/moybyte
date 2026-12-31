@@ -3,6 +3,7 @@
 #   journal_snap      one entry's snapshot
 #   journal_restore   an old snapshot appended as a new commit
 #   journal_base      what a save's files held before it
+#   journal_follow    what a save the power cut left with no entry
 #   journal_append    record what a save made of a file
 #   journal_sound     a recording saved or taken away, with its entry
 #   save_step         a save of several files with its entries, off the frame
@@ -158,6 +159,13 @@ def journal_base(cart_dir, files, sounds=(), mark=False):
     step they stand at, 0 for none."""
     return _native.journal_base(cart_dir, list(files) + list(sounds), len(sounds),
                     mark, _journal_ts())
+
+
+def journal_follow(cart_dir, files=None):
+    """Before an undo is asked for in a cart just opened: a file of `files` the
+    journal has entries of, left by a save the power cut with none for what it
+    holds, gets one."""
+    _native.journal_follow(cart_dir, _files(files), _journal_ts())
 
 
 def journal_done(cart_dir):

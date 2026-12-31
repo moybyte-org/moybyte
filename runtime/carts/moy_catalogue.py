@@ -63,6 +63,7 @@ thing the store holds across them, so its rows are what take handles.
 The cart's undo journal (runtime/carts/moy_journal.py), by handle:
 
   journal_base(h, files, sounds=(), mark=False) -> step    before a save
+  journal_follow(h, files=None)    before its first undo: a cut save's state gets its entry
   journal_append(h, file, data, **step) -> seq | None      after each of its writes
   journal_sound(h, file, pcm, **step) -> seq | None        a recording's write
   journal_done(h)                  the save is whole
@@ -374,6 +375,10 @@ def delete(h):
 def journal_base(h, files, sounds=(), mark=False):
     p = path(h)
     return moy_journal.journal_base(p, files, sounds, mark)
+
+
+def journal_follow(h, files=None):
+    moy_journal.journal_follow(path(h), files)
 
 
 def journal_done(h):

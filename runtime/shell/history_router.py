@@ -133,6 +133,7 @@ def _art_of(files, main):
 CODE_UNDO_MAX = 64              # the code tab's undo steps in RAM
 CODE_REST_MS = 700              # no edit for this long: the blocks' main.py is made...
 CODE_FRAME_MS = 12              # ...this much of it a frame (ProjectStore.make_code)
+HEAP_LAST = 32 * 1024           # ...and a heap that gave out this is collected before its last piece
 RETRY_MAX_MS = 60000                # the longest wait between two tries of a refused commit
 
 
@@ -176,7 +177,6 @@ class HistoryRouter:
         # slow typist -- and a code commit is two SD sessions (#154), so the gap
         # has to outlast the pause inside a thought, not just between words.
         self.edit_debounce_ms = 3000
-        self.made = False               # main.py was just made: its garbage is due (`Workstation.frame`)
         # The DRAWING tabs wait far longer. A kid paints in strokes and pauses
         # between them constantly, and a sprite commit is a whole-sheet to_hex
         # plus an SD write -- on the typing window that is a freeze at every
@@ -487,6 +487,7 @@ class HistoryRouter:
             return (False, False)
         if ws.run.project.saver_busy():
             return (True, False)        # a step on its way: the last one
+        ws.run.project.journal_follow(h)
         at = hist.undone() if hist is not None else None
         if at is None:
             at = self.stands(h, files)
@@ -567,6 +568,7 @@ class HistoryRouter:
         files standing at it till then (`stands`); any other is written now."""
         h = self.ws.cart["h"]
         self.ws.run.project.saver_wait()
+        self.ws.run.project.journal_follow(h)
         if at is None:
             at = self.stands(h, files)
         try:
@@ -658,7 +660,7 @@ class HistoryRouter:
                 or self.ws.run.project.read_only or not self.ws.carts.writable(cart)):
             return
         try:
-            self.store.call(lambda: moy_carts.follow_blocks(cart, cart.get("src") or ""))
+            self.store.call(lambda: moy_carts.follow_blocks(cart))
         except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
             print("Moybyte manifest write failed:", _err_text(exc))
 
@@ -861,13 +863,11 @@ class HistoryRouter:
         p = self.ws.run.project
         p.saver_look()
         if p.code_owed() and not self.pointer_down and not p.saver_busy():
-            t = _ticks_ms()
-            if (_ticks_diff(t, p.owed_ms) >= CODE_REST_MS
-                    and (self.edit_ms is None or _ticks_diff(t, self.edit_ms) >= CODE_REST_MS)):
-                if self.ws.heap_spent():
+            if not self.rests():
+                # collected before its last piece starts the saver's writes
+                if self.ws.heap_spent(HEAP_LAST) if p.writes_next else self.ws.heap_spent():
                     return True
-                self.made = p.make_code(CODE_FRAME_MS)
-                if self.made:
+                if p.make_code(CODE_FRAME_MS):
                     return True
         if p.world_owed and not p.saver_busy():
             p.follow_world()
@@ -902,6 +902,12 @@ class HistoryRouter:
                 self.retry()
         elif not p.saver_busy():
             self.landed()
+
+    def rests(self):
+        """Whether main.py's making waits for the edits to rest."""
+        t = _ticks_ms()
+        return (_ticks_diff(t, self.ws.run.project.owed_ms) < CODE_REST_MS
+                or self.edit_ms is not None and _ticks_diff(t, self.edit_ms) < CODE_REST_MS)
 
     def landed(self):
         """A save is on the store: the wait and the error of those that were not go."""

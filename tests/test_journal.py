@@ -720,3 +720,144 @@ def test_a_program_with_its_keys_in_another_order_is_the_same(tmp_path):
     assert len(j.journal_list(path)) == n
     for other in (d, e, a):
         assert j.journal_append(path, "blocks.json", json.dumps(other))
+
+
+# -- a save the power cut between its file and its entry ------------------------------
+
+def _all_the_way_back(mc, path, file="main.py"):
+    out = [_live(path, file)]
+    while mc.journal_undo(path, (file,)):
+        out.append(_live(path, file))
+    return out[::-1]
+
+
+def test_a_log_torn_at_any_byte_of_its_last_two_entries_costs_those_alone(tmp_path):
+    """The file holds the newest state and the log ends anywhere in the last two
+    lines: undo goes from that state through every one whose line is whole, and
+    the next saves' entries are kept too."""
+    import shutil
+    mc, path = _cart(tmp_path)
+    states = ["state %d\n" % i for i in range(5)]
+    for s in states:
+        _save(path, {"main.py": s})
+    log = Path(path) / "journal" / "journal.jsonl"
+    whole = log.read_bytes()
+    lines = whole.splitlines(True)
+    first = _live(path) and _all_the_way_back(mc, path)[0]
+    while mc.journal_redo(path):
+        pass
+    kept = str(tmp_path / "kept")
+    shutil.copytree(path, kept)
+    for n in range(len(whole) - len(lines[-1]) - len(lines[-2]), len(whole) + 1):
+        shutil.rmtree(path)
+        shutil.copytree(kept, path)
+        log.write_bytes(whole[:n])
+        had = sum(1 for k in range(1, len(lines) + 1)
+                  if n >= len(b"".join(lines[:k])) - 1)     # a line without its newline is whole
+        want = [first] + states[:had - 1]
+        want += [] if want[-1] == states[-1] else states[-1:]
+        mc.journal_follow(path, ("main.py",))
+        for s in ("after 1\n", "after 2\n"):
+            (Path(path) / "main.py").write_text(s)
+            mc.journal_append(path, "main.py", s)
+        assert _all_the_way_back(mc, path) == want + ["after 1\n", "after 2\n"], n
+
+
+def test_an_undo_after_a_cut_save_goes_to_the_state_before_it(tmp_path):
+    mc, path = _cart(tmp_path)
+    for s in ("1", "2"):
+        _save(path, {"main.py": s})
+    (Path(path) / "main.py").write_text("3")        # its entry never came
+    n = len(mc.journal_list(path))
+    mc.journal_follow(path, ("map.moymap",))        # not asked for
+    assert len(mc.journal_list(path)) == n
+    mc.journal_follow(path)
+    mc.journal_follow(path)
+    assert len(mc.journal_list(path)) == n + 1
+    assert mc.journal_undo(path) and _live(path) == "2"
+    assert mc.journal_undo(path) and _live(path) == "1"
+    assert mc.journal_redo(path) and mc.journal_redo(path) and _live(path) == "3"
+
+
+def test_a_cut_redo_or_undo_keeps_every_state_ahead(tmp_path):
+    """The file moved and the position did not: the position follows it."""
+    mc, path = _cart(tmp_path)
+    for s in ("1", "2", "3", "4"):
+        _save(path, {"main.py": s})
+    for _ in range(2):
+        mc.journal_undo(path)
+    for at in ("3", "1"):                           # a redo cut, then an undo cut twice over
+        (Path(path) / "main.py").write_text(at)
+        mc.journal_follow(path)
+        seen = [at]
+        while mc.journal_redo(path):
+            seen.append(_live(path))
+        assert seen == [str(k) for k in range(int(at), 5)]
+        while _live(path) != at:
+            mc.journal_undo(path)
+
+
+def test_a_follow_leaves_alone_what_no_save_of_one_file_writes(tmp_path):
+    """The manifest, a main.py its blocks make, and a cart with a save's mark:
+    `journal_recover` puts that one right."""
+    mc, path = _cart(tmp_path)
+    p = Path(path)
+    (p / "blocks.json").write_text("{}")
+    _save(path, {"blocks.json": '{"a": 1}', "main.py": "made"})
+    from runtime import moy_journal as j
+    j.journal_base(path, ("manifest.json",))
+    n = len(mc.journal_list(path))
+    man = json.loads((p / "manifest.json").read_text())
+    (p / "manifest.json").write_text(json.dumps(dict(man, title="Another")))
+    (p / "main.py").write_text("made by the next firmware")
+    mc.journal_follow(path)
+    assert len(mc.journal_list(path)) == n
+    _save(path, {"blocks.json": '{"a": 2}', "map.moymap": "m"}, done=False)
+    n = len(mc.journal_list(path))
+    (p / "blocks.json").write_text('{"a": 3}')
+    mc.journal_follow(path)
+    assert len(mc.journal_list(path)) == n
+
+
+def test_a_recording_a_cut_left_in_the_journal_comes_back(tmp_path):
+    """Its old bytes moved aside and the new ones never written, or written with
+    no entry."""
+    mc, path = _cart(tmp_path)
+    one, two = bytes(range(256)) * 4, bytes(range(255, -1, -1)) * 4
+    _save(path, {}, {"clip_00.pcm": one})
+    live, kept = Path(path) / "clip_00.pcm", Path(path) / "journal"
+    held = kept / mc.journal_list(path, "clip_00.pcm")[-1]["held"]
+    held.parent.mkdir()
+    live.rename(held)
+    mc.journal_follow(path)
+    assert live.read_bytes() == one and not held.exists()
+    live.rename(held)
+    live.write_bytes(two)
+    mc.journal_follow(path)
+    assert mc.journal_undo(path, ("clip_00.pcm",)) and live.read_bytes() == one
+    assert mc.journal_redo(path, ("clip_00.pcm",)) and live.read_bytes() == two
+
+
+def test_a_save_cut_after_an_undo_opens_where_the_undo_left_it(tmp_path):
+    """Not at the undone state, which the redo still has."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for s in ("1", "2"):
+        _save(path, {"a.txt": s, "b.txt": s})
+    mc.journal_undo(path)
+    j.journal_done(path)
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True)
+    (Path(path) / "a.txt").write_text("3")
+    assert j.journal_recover(path)
+    j.journal_done(path)
+    assert _reads(path, "a.txt", "b.txt") == ["1", "1"]
+    assert mc.journal_redo(path) and _reads(path, "a.txt", "b.txt") == ["2", "2"]
+    # and with the first file's entry in, its number no older one's
+    mc.journal_undo(path)
+    j.journal_done(path)
+    j.journal_base(path, ("a.txt", "b.txt"), mark=True)
+    (Path(path) / "a.txt").write_text("3")
+    mc.journal_append(path, "a.txt", "3", files=("a.txt", "b.txt"))
+    assert j.journal_recover(path)
+    j.journal_done(path)
+    assert _reads(path, "a.txt", "b.txt") == ["1", "1"]

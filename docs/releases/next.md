@@ -13,7 +13,7 @@ lead: Moy Home for the kitchen, and a game editor for kids who can't read yet.
   try on: Guition P4, Waveshare P4
 - **Backups.** Settings, About, Backups. They go to the SD card, or to your computer if you have no card. Wi-Fi and passwords aren't in them.
   try on: CoreS3 with a card, Guition S3 without one
-- **Undo survives a restart.** Restarting from the menu saves your open work first.
+- **Undo survives a restart.** Restarting from the menu saves your open work first. If the power goes while it's saving, you can lose your last change. A game on the SD card doesn't break from that anymore.
   try on: any console
 - **New looks.** Two themes, Window and Printed, and four moving wallpapers for the big consoles. Emerald Gorge is also a screensaver on the T-Deck, CoreS3 and Guition S3.
   try on: Waveshare P4 sideways, Guition P4 upright, T-Deck

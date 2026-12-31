@@ -10,6 +10,11 @@
 // moy_sync.h), and then deletes the thread's task as it stands: a join woken
 // early deleted a compiled run's thread mid-pass with its locks and its pool
 // (the Guition S3, 2026-12-19). With threads, a plain pthread_join.
+//
+// moy_join_hung(t) ends the pthread `t` where it is suspended, inside a call
+// that never returns: that same early wake, given on purpose, has pthread_join
+// take its record and its task away. The block its start came in is what only
+// a thread's own exit frees (esp_pthread_t's last field, ESP-IDF's pthread.c).
 #ifndef MOY_JOIN_H
 #define MOY_JOIN_H
 
@@ -27,5 +32,19 @@ static inline void moy_join(pthread_t t, void *volatile *task) {
 #endif
     pthread_join(t, NULL);
 }
+
+#if defined(MOY_ON_BOARD)
+#include "esp_idf_version.h"
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 6, 0)
+#error "moy_join_hung reads esp_pthread_t as ESP-IDF 5.5 has it: read pthread.c again"
+#endif
+
+static inline void moy_join_hung(pthread_t t) {
+    void *start = ((void **)t)[6];
+    xTaskNotify(xTaskGetCurrentTaskHandle(), 0, eNoAction);
+    pthread_join(t, NULL);
+    free(start);
+}
+#endif
 
 #endif // MOY_JOIN_H

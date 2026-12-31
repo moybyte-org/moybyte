@@ -251,3 +251,75 @@ def test_a_level_past_what_the_game_holds_says_what_to_do(tmp_path):
         ws = host_app.build_workstation(str(Path(path).parent))
         open_cart(ws, "Old")
         assert ws.cart_error.endswith(why), ws.cart_error
+
+
+def jump(tmp_path, **man):
+    """A child's copy of Moy's Jump with its compiled copy beside its code, as
+    a console leaves it: the load holds no source of it."""
+    from tools.mpy_cart import trailer
+    path = tmp_path / "carts" / "user.jump.moy"
+    store.ensure_dirs(str(tmp_path / "carts"))
+    shutil.copytree(ROOT / "system_carts" / "moybyte.moys_jump.moy", path)
+    got = json.loads((path / "manifest.json").read_text())
+    got.update({"title": "Jump", "id": "user.jump"}, **man)
+    got["moybyte"].pop("system", None)
+    (path / "manifest.json").write_text(json.dumps(got))
+    (path / "main.mpy").write_bytes(b"M\x06\x00\x1f" + trailer((path / "main.py").read_bytes()))
+    assert store.load(str(path))["src"] is None
+    return path
+
+
+def plays(ws):
+    ws.start()
+    ws.frame(1 / 30)
+    assert ws.cart_error is None, ws.cart_error
+    assert ws.run.player.world is not None
+
+
+def test_a_saved_scene_leaves_the_world_of_a_game_whose_code_is_not_in_memory(tmp_path):
+    """The code is read for what it needs; an empty text would say no world,
+    and every start after it ends in "name 'world' isn't defined"."""
+    path = jump(tmp_path)
+    ws = edited(str(path))
+    p = ws.run.project
+    p.cart["src"] = None
+    assert p.commit_scene("level1", (path / "scenes" / "level1.moyscene").read_text())
+    p.follow_world()
+    assert made_with(str(path))[0] and WORLD in ws.cart["extensions"]
+    assert store.world_of(str(path))["view"] == "side"
+    plays(ws)
+    cart = store.load(str(path))        # and with no workspace over it
+    store.save_scene(cart, "level1", (path / "scenes" / "level1.moyscene").read_text())
+    assert made_with(str(path))[0] and WORLD in cart["extensions"]
+
+
+def test_code_that_cannot_be_read_changes_nothing_in_the_manifest(tmp_path):
+    path = jump(tmp_path)
+    cart = store.load(str(path))
+    (path / "main.py").unlink()
+    was = (path / "manifest.json").read_text()
+    store.follow_blocks(cart)
+    store.follow_blocks(cart, "")
+    assert (path / "manifest.json").read_text() == was and WORLD in cart["extensions"]
+
+
+def test_a_game_that_lost_its_world_has_it_back_as_it_starts(tmp_path):
+    path = jump(tmp_path)
+    man = json.loads((path / "manifest.json").read_text())
+    del man["extensions"], man["moybyte"]["world"]
+    (path / "manifest.json").write_text(json.dumps(man))
+    ws = edited(str(path))
+    plays(ws)
+    assert made_with(str(path))[0]
+    assert store.world_of(str(path))["view"] == "side"
+
+
+def test_hand_written_code_keeps_its_world_as_a_scene_is_saved(tmp_path):
+    path = jump(tmp_path)
+    cart = store.load(str(path))
+    store.set_graduated(cart, True)
+    (path / "main.py").write_text("def _draw():\n    world.step()\n")
+    was = store.world_of(str(path))
+    store.save_scene(cart, "level1", (path / "scenes" / "level1.moyscene").read_text())
+    assert made_with(str(path))[0] and WORLD in cart["extensions"]
+    assert store.world_of(str(path)) == was

@@ -246,6 +246,9 @@ class EditorApp:
         reported and where the file that caused it is offered."""
         self.project = project
         ws = self.ws
+        h = project.cart.get("h") if project.cart else None
+        if h and ws.history.store.writable() and not project.read_only:
+            project.journal_follow(h)       # here, where the kid waits for the page anyway
         project.open_made_code()
         self._drop_theme()
         ws.wm.activate("menu")   # Stage 6e: spawn/return the Editor on the back-stack

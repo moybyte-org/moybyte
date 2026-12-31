@@ -67,6 +67,7 @@ COMMIT_LOG_MS = 500
 GONE = "It was deleted"          # why nothing is saved into a cart no longer there
 # The wait before main.py is tried again where the heap or the store had no room.
 CODE_AGAIN_MS = 5000
+WRITES = 1                      # `_make_steps`: its next piece hands main.py to the saver
 # What the store's saver has not answered, of every project, oldest first. It is
 # one for all, and so is the numbering.
 _OUT = []
@@ -241,10 +242,7 @@ class _Step:
         return at
 
     def _known(self):
-        known = self.p._based
-        if known is None or known[0] != self.h:
-            known = self.p._based = (self.h, set())
-        return known[1]
+        return self.p.based(self.h)
 
     def save(self, what, files, hist, again):
         """`files`, rows of (name, its text or None to remove it, whether it
@@ -440,8 +438,9 @@ class ProjectStore:
         self.unsaved = {}             # {file: errno} the store refused, not written since
         self._refused = {}            # {file: what saves it} the saver could not write (`owe`)
         self._making = None           # main.py on its way: (the program, compile's steps)
-        self.owed_ms = 0              # when the blocks it is owed to were saved
-        self.world_owed = False       # a scene was saved since `follow_world`
+        self.writes_next = False      # ...its next piece the last, which writes it
+        self.owed_ms = 0              # when the blocks it is owed to were saved, or edited in Junior
+        self.world_owed = None        # a scene was saved since `follow_world`; None: none ran yet
         self._made_bad = None         # the program none could be made of...
         self.code_bad = None          # ...and why
         self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
@@ -908,6 +907,26 @@ class ProjectStore:
                 return True
         return False
 
+    def based(self, h):
+        """The files of the cart `h` its journal is known to stand at, and None
+        once that is all of them (`journal_follow`)."""
+        if self._based is None or self._based[0] != h:
+            self._based = (h, set())
+        return self._based[1]
+
+    def journal_follow(self, h):
+        """Once a cart opened, before an undo is asked for: what a save the
+        power cut left with no entry gets one. Not while a save is on its way,
+        whose entries are still to come."""
+        known = self.based(h)
+        if None in known or any(o.p is self for o in _OUT):
+            return
+        known.add(None)
+        try:
+            self.ws.with_sd(lambda: moy_catalogue.journal_follow(h))
+        except Exception as exc:  # noqa: BLE001 -- the undo goes from the entries there are
+            print("Moybyte journal failed:", _err_text(exc))
+
     def saver_go(self, h, files, at, said):
         """The cart `h`'s `files` as the journal's step `at` left them, by the
         saver: a walk already taken in RAM. `said(rc)` hears of it."""
@@ -980,16 +999,18 @@ class ProjectStore:
             return True
         prog = self.cart["blocks"]
         if self._making is None or self._making[0] is not prog:
+            self.writes_next = False
             self._making = (prog, self._make_steps(prog))
         t0 = _ticks_ms()
         steps = self._making[1]
         try:
             while True:
-                next(steps)
-                if ms is not None and _ticks_diff(_ticks_ms(), t0) >= ms:
+                self.writes_next = next(steps) == WRITES
+                if ms is not None and (self.writes_next or _ticks_diff(_ticks_ms(), t0) >= ms):
                     return False
         except StopIteration:
             self._making = None
+            self.writes_next = False
         except Exception as exc:  # noqa: BLE001 -- BlockError, the store, a short heap
             self._making = None
             self.code_bad = _err_text(exc)
@@ -1011,14 +1032,20 @@ class ProjectStore:
         self.saver_wait()
 
     def follow_world(self):
-        """The manifest's world as large as the scenes saved ask of it."""
+        """The manifest's world as large as the scenes saved ask of it. The
+        workspace's first asks too where the manifest of a game of blocks
+        names no world, so one that lost it has it back before it runs."""
+        cart, store = self.cart, self.ws.carts_store
+        if self.world_owed is None and cart is not None:
+            self.world_owed = (cart.get("blocks") is not None and bool(cart.get("path"))
+                               and "moybyte.world" not in (cart.get("extensions") or ())
+                               and self.ws.can_manage and not self.read_only)
         if self.world_owed:
-            cart, store = self.cart, self.ws.carts_store
             if not self.ws.carts.writable(cart):
                 return
             self.world_owed = False
             self.saver_wait(manifest=True)
-            self.ws.with_sd(lambda: store.follow_blocks(cart, cart.get("src") or ""))
+            self.ws.with_sd(lambda: store.follow_blocks(cart))
 
     def _make_steps(self, prog):
         import blocks as _blocks_mod
@@ -1048,7 +1075,7 @@ class ProjectStore:
         self.saver_wait(manifest=True)
         self.must_write()
         ws.with_sd(lambda: store.follow_blocks(cart, src))
-        yield
+        yield WRITES
         if not ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
         cart["src"], cart["mpy"] = src, None
@@ -1458,8 +1485,7 @@ class ProjectStore:
         if not self._commit_scene_rows(name, text, self._scene_history(), again or self.owe(
                 self._scene_file(name), lambda: self.commit_scene(name, text))):
             return False
-        self.world_owed = (cart.get("blocks") is not None
-                           and "moybyte.world" in (cart.get("extensions") or ()))
+        self.world_owed = cart.get("blocks") is not None
         return True
 
     def drop_scene(self, name):

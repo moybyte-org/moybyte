@@ -86,6 +86,13 @@ typedef struct {
 // `*step` is the newest step they stand at.
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
                      size_t sounds, int mark, int64_t ts, uint32_t *step);
+// Before an undo is asked for in a cart just opened: each of `files` (NULL: every
+// one) the journal has entries of stands at its state now. A save writes its file
+// first and its entry after, so one of a single file (no mark) that the power cut
+// between them leaves a state with no entry, and an undo from there would pass
+// the step before it by. Not the manifest, which no save writes alone, nor a
+// main.py the blocks make; nothing with a mark there.
+int moy_journal_follow(const char *cart, const char *const *files, size_t nfiles, int64_t ts);
 // Moves with every write made here to any cart's journal, whoever asked for it.
 uint32_t moy_journal_gen(void);
 
