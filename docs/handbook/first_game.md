@@ -101,7 +101,7 @@ Try: Swap the map() and spr() lines. Where did your hero go?
 ## Make it move
 <!-- id=move tab=code card=ch3 -->
 
-A hero who stands still is a statue. Let's make yours walk.
+Your hero just stands there. Let's make it walk.
 
 Goal: your hero walks around the room when you press {key:move}.
 
@@ -314,8 +314,8 @@ Pick the {tab:cards} tab, then *Cart info* under *This project*. Type your game'
 
 ### You made a game!
 <!-- moy=cheer -->
-A hero you drew, a room you built, coins, a ghost, a win and a sound. That's a real game, and it's all yours.
+A hero you drew, a room you built, coins, a ghost, a win and a sound. That's a real game, and you made it.
 
-Moy: Every game on this console started like yours: an empty screen and someone saying "what if...". What will you add next? Walls that really stop you? A jump? Sparks when you grab a coin?
+Moy: What will you add next? A jump? Sparks when you grab a coin?
 
 Try: Pick a recipe: [Walls that stop you](#walls), [Jump and fall](#jump) or [Sparks](#particles).

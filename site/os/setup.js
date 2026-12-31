@@ -76,7 +76,7 @@ self.moySetup = (() => {
             const c = moyKept.put(list, { id: where.id, name: got.label || name,
                                           address: where.address, local: where.local || "" });
             delete c.secure;
-            if (!moyKept.write(list)) line(box, "This browser keeps nothing for this site: the console is listed this visit only.", "bad");
+            if (!moyKept.write(list)) line(box, "This browser won't save the list, so the console is gone from it when you close the page.", "bad");
             let secret = null;
             if (where.claim) {
                 secret = { claim: where.claim, password: await choose(box, c.name) };
@@ -114,7 +114,7 @@ self.moySetup = (() => {
         const c = moyKept.put(list, { id: got.id, address: got.address, local: got.local || "" });
         if (!c.name) c.name = info.name || got.address;
         delete c.secure;
-        if (!moyKept.write(list)) line(box, "This browser keeps nothing for this site: the console is listed this visit only.", "bad");
+        if (!moyKept.write(list)) line(box, "This browser won't save the list, so the console is gone from it when you close the page.", "bad");
         return c;
     }
 

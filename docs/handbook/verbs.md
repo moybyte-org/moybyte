@@ -540,7 +540,7 @@ cls(1)
 for i in range(40):
     pix(rnd(W), rnd(H), 7)
 ```
-A random number, from 0 up to (not including) the one you give. Every game needs a little surprise.
+A random number, from 0 up to (not including) the one you give.
 Arg: n -- the top: the answer is below it
 
 ## srand

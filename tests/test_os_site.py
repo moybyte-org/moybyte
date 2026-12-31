@@ -65,10 +65,11 @@ def test_the_service_worker_keeps_every_file_of_the_site_and_changes_with_it(tmp
     assert shell == os_site.SHELL and "@" not in sw
     for name in shell:
         assert (folder / ("index.html" if name == "./" else name)).is_file(), name
-    # Every file the page loads is one the worker keeps.
+    # Every file the page loads is one the worker keeps; the menu's What's new
+    # is another page of the site, not a file of this one.
     page = (folder / "index.html").read_text()
     for ref in re.findall(r'(?:src|href)="([^"#:]+)"', page):
-        assert ref in shell, ref
+        assert ref in shell or ref == "/whats-new/", ref
     path2, _data, _d = _pack(tmp_path, b"q")
     os_site.build(str(tmp_path / "b"), packs=[path2])
     version = re.compile(r'VERSION = "([0-9a-f]+)"')
