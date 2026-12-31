@@ -85,6 +85,48 @@ def test_a_fine_paint_keeps_a_rows_mean_colour_past_rgb565():
         assert abs(sum(seen) / len(seen) - c) < 1.2 and max(seen) - min(seen) <= 255 / ((1 << bits) - 1) + 0.1
 
 
+STEPS = ((11, 5), (5, 6), (0, 5))
+
+
+@pytest.mark.parametrize("layers", (1, 4, 8, 12))
+@pytest.mark.parametrize("alpha", (6, 16, 40))
+@pytest.mark.parametrize("mode", (SMOOTH, FINE))
+def test_faint_shapes_on_one_place_add_up_to_their_mix(layers, alpha, mode):
+    """What a soft shadow or a glow is made of: the mean of each 4x4 stands by the exact mix whatever the
+    number of layers, in each channel alike, and no pixel far from it, so no ring and no tint shows."""
+    rng = random.Random(5)
+    pairs = [((240, 240, 248), (20, 20, 40)), ((200, 200, 200), (0, 0, 0)), ((16, 20, 40), (255, 250, 240))]
+    pairs += [tuple(tuple(rng.randrange(256) for _ in range(3)) for _ in range(2)) for _ in range(40)]
+    tint = [0.0, 0.0, 0.0]
+    for ground, ink in pairs:
+        ink = ink if mode == FINE else tuple((v >> 8 - n) * 255 / ((1 << n) - 1) for v, (_, n) in zip(ink, STEPS))
+        px = memoryview(draw(b"MSHP\1\0\0\0" + shape(FILL, (), ground)
+                             + shape(FILL, (), [round(v) for v in ink], mode=mode, alpha=alpha) * layers)).cast("H")
+        for k, (shift, bits) in enumerate(STEPS):
+            top = (1 << bits) - 1
+            seen = [px[y * W + x] >> shift & top for y in range(4) for x in range(4)]
+            want = ground[k] >> 8 - bits
+            for _ in range(layers):
+                want += (ink[k] * top / 255 - want) * alpha / 255
+            assert abs(sum(seen) / 16 - want) < 0.6 and max(abs(v - want) for v in seen) < 2.6, (ground, ink, k)
+            tint[k] += (sum(seen) / 16 - want) / len(pairs)
+    assert max(abs(v) for v in tint) < 0.12, tint
+
+
+def test_a_moved_glow_redrawn_alone_meets_what_stands_about_it():
+    """The order is the place's and the shape's in its list, not the box's."""
+    def lit(x):
+        return scene(300, *(shape(CIRCLE, (x, 500, 40 + 40 * i), (255, 240, 200), mode=FINE, alpha=20)
+                            for i in range(8)))
+    a, b = lit(350), lit(400)
+    box = g.drawing_moved(a, b, W, H)
+    assert box[2] - box[0] < W and draw(b, box, draw(a)) == draw(b) != draw(a)
+    buf = bytearray(W * H * 2)
+    assert g.drawing(buf, W, H, b, 1, 0, 0, W, H) >= 0
+    buf[0::2], buf[1::2] = buf[1::2], buf[0::2]
+    assert bytes(buf) == draw(b)
+
+
 def words(text, x=500, align=1, size=300, face=SANS_BOLD):
     return shape(TEXT, (x, 600, size, align, face) + tuple(text.encode("latin-1")), (250, 250, 250))
 

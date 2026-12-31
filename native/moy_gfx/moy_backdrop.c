@@ -52,12 +52,14 @@ typedef struct {
     int stride, ox, oy, w, h, swap;
     int x0, y0, x1, y1;                   // the clip, in surface coordinates
     int32_t mx, my;                       // a move's way so far (FX)
+    int layer;                            // which shape of its drawing this is, -1 a theme's
 } dst_t;
 
 typedef struct {
     uint8_t a[3], b[3];
     int f, dither;                        // 1: a and b by f; 2: `four`, a colour a column of 4
     uint8_t four[4][3];
+    uint16_t v[3];                        // ...of 2, the colour itself in 1/256 of a RGB565 step
 } rowp_t;
 
 static int rd16(const uint8_t *p) {
@@ -135,6 +137,9 @@ static int is_shape(int kind) {
 // Row y's colour v (8 bits a channel, 8 more under them) as the 4x4 order's four columns show it.
 static void row_fine(const int32_t *v, int y, rowp_t *rp) {
     rp->dither = 2;
+    for (int k = 0; k < 3; k++) {
+        rp->v[k] = (uint16_t)(v[k] * (k == 1 ? 63 : 31) / 255);
+    }
     for (int x = 0; x < 4; x++) {
         int t = BAYER[(y & 3) * 4 + x];
         for (int k = 0; k < 3; k++) {
@@ -212,6 +217,19 @@ static uint16_t pack(const uint8_t *c) {
     return (uint16_t)((c[0] >> 3) << 11 | (c[1] >> 2) << 5 | c[2] >> 3);
 }
 
+// A drawing's colour `c` (1/256 of a RGB565 step) over what lies there: mixed in 1/65536 of a step, and
+// what the step drops spread by the 4x4 order. A drawing lays many faint shapes on one pixel, so each shape's order stands
+// a golden step from the one before: the pixel then rounds up as often as it should, and its error
+// stays within a step or two whatever their number.
+static uint16_t mix_fine(uint16_t v, const uint16_t c[3], int x, int y, int m, int layer) {
+    const uint32_t a = (uint32_t)(m + (m >> 7)), b = 256 - a;
+    const uint32_t t = (BAYER[(y & 3) * 4 + (x & 3)] * 4096u + 2048u + (uint32_t)layer * 40503u) & 0xffff;
+    const uint32_t r = (c[0] * a + ((uint32_t)(v >> 11) << 8) * b + t) >> 16;
+    const uint32_t g = (c[1] * a + ((uint32_t)((v >> 5) & 63) << 8) * b + t) >> 16;
+    const uint32_t l = (c[2] * a + ((uint32_t)(v & 31) << 8) * b + t) >> 16;
+    return (uint16_t)(r << 11 | g << 5 | l);
+}
+
 // Pixel (x, y) of the surface under coverage m (0..255, its alpha applied).
 static void plot(const dst_t *d, const rowp_t *rp, int x, int y, int m) {
     if (m <= 0) {
@@ -229,6 +247,11 @@ static void plot(const dst_t *d, const rowp_t *rp, int x, int y, int m) {
         return;
     }
     uint16_t v = wire(d, *p);
+    if (d->layer >= 0) {
+        const uint16_t own[3] = {(uint16_t)(c[0] >> 3 << 8), (uint16_t)(c[1] >> 2 << 8), (uint16_t)(c[2] >> 3 << 8)};
+        *p = wire(d, mix_fine(v, rp->dither == 2 ? rp->v : own, x, y, m, d->layer));
+        return;
+    }
     uint8_t o[3];
     o[0] = q5((v >> 11) << 3);
     o[1] = q6(((v >> 5) & 63) << 2);
@@ -947,7 +970,7 @@ int mg_backdrop(uint16_t *px, size_t cap, int stride, int ox, int oy, int w, int
         return -1;
     }
     int rows = (int)(cap / (size_t)stride);
-    dst_t d = {px, stride, ox, oy, w, h, swap, 0, 0, w, h, 0, 0};
+    dst_t d = {px, stride, ox, oy, w, h, swap, 0, 0, w, h, 0, 0, -1};
     d.x0 = cx0 - ox > 0 ? cx0 - ox : 0;
     d.y0 = cy0 - oy > 0 ? cy0 - oy : 0;
     d.x1 = cx1 - ox < w ? cx1 - ox : w;
@@ -1317,7 +1340,7 @@ static int draw_placed(const dst_t *in, const shape_t *s, const mg_placed_t *p) 
 void mg_drawing_at(uint16_t *px, int stride, int ox, int oy, int w, int h, const uint8_t *f, size_t n, int swap,
                    const mg_placed_t *p, int from, int to, const int box[4]) {
     dst_t d = {px, stride, ox, oy, w, h, swap, box[0] < 0 ? 0 : box[0], box[1] < 0 ? 0 : box[1],
-               box[2] > w ? w : box[2], box[3] > h ? h : box[3], 0, 0};
+               box[2] > w ? w : box[2], box[3] > h ? h : box[3], 0, 0, 0};
     if (from == 0) {
         ground(&d, f);
     }
@@ -1327,6 +1350,7 @@ void mg_drawing_at(uint16_t *px, int stride, int ox, int oy, int w, int h, const
             shape_t s;
             bd_read(f + p[i].k, n - p[i].k, &s);
             eased(f, n, &s, p[i].to, p[i].e);
+            d.layer = i;
             draw_placed(&d, &s, &p[i]);
         }
     }
@@ -1423,13 +1447,14 @@ int mg_drawing(uint16_t *px, int w, int h, const uint8_t *f, size_t n, int swap,
         return -1;
     }
     dst_t d = {px, w, 0, 0, w, h, swap, cx0 < 0 ? 0 : cx0, cy0 < 0 ? 0 : cy0,
-               cx1 > w ? w : cx1, cy1 > h ? h : cy1, 0, 0};
+               cx1 > w ? w : cx1, cy1 > h ? h : cy1, 0, 0, 0};
     ground(&d, f);
     int count = 0;
     walk_t v = walk(f, n, w, h, t, t0);
     mg_placed_t p;
     for (shape_t s; next_place(&v, &s, &p);) {
         count += draw_placed(&d, &s, &p);
+        d.layer++;
     }
     return count;
 }
