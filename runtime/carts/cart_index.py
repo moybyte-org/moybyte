@@ -63,6 +63,17 @@ What it does differently, because a console is not a PC:
     the files a compiled cart wrote live beside the store
     (runtime/carts/cart_files.py), so an update never touches them, and REMOVE
     takes them with the cart.
+  * an update the store has no room for beside the copy it replaces, and has
+    once that copy is off, takes the copy off FIRST (`plan`'s `over`, which
+    `make_room` sets and a page says before the player goes on). What can be
+    known before is known before: the copy is the store's own, file by file
+    (one with a person's changes stays, CHANGED), the release answers, and
+    the new manifest, read out of it alone (cart_unpack._Ahead), passes the
+    install prompt. Then the saves and an edited config go to
+    `install/<folder>.kept`, the copy goes, and the download starts. A cut, a
+    refusal or a stop after that leaves no cart, never half of one: its
+    `.kept`, what it wrote, its consent and its settings wait for the next
+    install of that folder, whose landing puts them back.
   * it installs only what a sandbox runs or the loader validates (RUNTIMES):
     a compiled cart, whose native module a board loads only by its
     signature, a Lua cart, a theme package ("runtime": "theme"), data
@@ -126,7 +137,8 @@ having checked os.moybyte.com's certificate.
 An entry's `depends` (a list of cart ids, optional) names the carts it needs
 on the console first; `needs` resolves them over the indexes.
 
-A crash at any point leaves the old cart or the new one, never half of either:
+A crash at any point leaves the old cart or the new one, never half of either
+(none, with its saves kept, where the old one had to go first):
 `recover_steps`, which the app steps when it opens, removes an unfinished build
 and puts back an old copy whose replacement never moved in.
 
@@ -278,6 +290,10 @@ TAIL_SLACK = 256
 
 SAVES = "pmem.bin"            # always carried across an update
 CONFIG = "config.json"        # carried when the kid changed it
+MANIFEST = "manifest.json"
+KEPT = ".kept"                # install/<folder>.kept: the two above, of a copy taken off first
+UNCHANGED_STEP = 65536        # bytes of the copy here hashed a step, before it is taken off
+SPARE = 65536                 # what an update over its old copy leaves of the store
 
 # What the kid reads when an install stops. The detail goes to serial.
 UNREACHABLE = "Can't reach the cart shelf."
@@ -287,6 +303,10 @@ PACKING = "This cart is packed in a way this console can't open."
 FULL = "There's no room left on this console."
 NO_WRITE = "Can't write to the store."
 NO_LICENCE = "Its licence wasn't accepted."
+CHANGED = "The copy here has your own changes, so it stays."
+TOO_BIG_HERE = "Too big for this console's storage."
+OFF_FIRST = "Removes the old version first. Your saves stay."
+OLD_OFF = "The old version is removed. Your saves are still here."
 NO_MEMORY = "Not enough memory free to unpack it."
 NET_MEMORY = "Not enough memory free to download. Restart the console, then try again."
 NO_WIFI = "Wi-Fi isn't connected. Join a network, then try again."
@@ -1059,6 +1079,7 @@ def plan(cart, chip=None, fmt=None, ranges=False, free=None, entry=None):
                       module, or main.wasm when it plays on the interpreter --
                       which the fit check sizes it by; None for other runtimes
       console_only    whether it goes without the browser's wasm
+      over            whether it fits only with the copy here off first (`make_room`)
     """
     files = {}
     module = None
@@ -1107,7 +1128,7 @@ def plan(cart, chip=None, fmt=None, ranges=False, free=None, entry=None):
             main = files.get(stem + ".wasm")
             load = main["size"] if main is not None else None
     return {"files": files, "module": module, "external": ext, "load_bytes": load,
-            "console_only": bool(leave),
+            "console_only": bool(leave), "over": False,
             "slow": cart["runtime"] == "wasm" and bool(chip) and module is None,
             "store_bytes": store, "download_bytes": down}
 
@@ -1150,6 +1171,37 @@ def need_bytes(p, block):
     for meta in p["files"].values():
         n += (meta["size"] + block - 1) // block * block
     return n
+
+
+def held_bytes(path, block, _depth=0):
+    """Store space the files of the folder at `path` take, as `need_bytes`
+    counts them: 0 where there is none."""
+    block = max(1, int(block))
+    n = 0
+    try:
+        for name in os.listdir(path):
+            st = os.stat(path + "/" + name)
+            if st[0] & 0x4000:
+                n += held_bytes(path + "/" + name, block, _depth + 1) if _depth < TREE_DEPTH else 0
+            else:
+                n += (st[6] + block - 1) // block * block
+    except (OSError, ValueError):
+        pass
+    return n
+
+
+def make_room(root, cart, p, free, entry, parts):
+    """Set `p`'s `over` where an update to `cart` fits the store (`free`, as
+    `plan` takes it) only with the copy here off first: one this store
+    installed (`entry`, the record's), over a transport that can read the
+    new manifest alone (`parts`: `reads_parts`). Inside one store session;
+    returns `p`."""
+    if free is None or entry is None or entry.get("id") != cart["id"] or not parts:
+        return p
+    need = need_bytes(p, free[1])
+    if need > free[0]:
+        p["over"] = need + SPARE <= free[0] + held_bytes(cart_path(root, cart["folder"]), free[1])
+    return p
 
 
 # -- the record -------------------------------------------------------------------
@@ -1255,13 +1307,14 @@ def cart_state(cart, p, entry, present, manifest=None):
     return "taken"
 
 
-def listing(c, state=None, had=None):
+def listing(c, state=None, had=None, over=False):
     """Index entry `c` as a page lists it: what its row and page show and
     what its install takes in the store, without the asset urls and digests
     only the board's install reads (its cover's url stays: the page fetches
     the cover of a cart the board does not hold); with `state` (cart_index.cart_state's
-    word, as the board's own store has it) and `had` (the version its record
-    holds). Its `moybyte.api`, `type`, `min_screen` and `saver` stay, so the page says
+    word, as the board's own store has it), `had` (the version its record
+    holds) and `over` (`make_room`'s answer there). Its `moybyte.api`, `type`,
+    `min_screen` and `saver` stay, so the page says
     when it needs a newer firmware or a bigger screen (`pkg.cant_run`)."""
     out = {}
     for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
@@ -1286,6 +1339,8 @@ def listing(c, state=None, had=None):
     if state is not None:
         out["state"] = state
         out["had"] = had
+    if over:
+        out["over"] = True
     return out
 
 
@@ -1294,7 +1349,8 @@ def stage_root(root):
 
 
 def staged(root):
-    """Whether `install/` holds anything for `recover_steps` to finish."""
+    """Whether `install/` holds anything for `recover_steps` to finish (a
+    `.kept` alone may wait there for its cart)."""
     try:
         return bool(os.listdir(stage_root(root)))
     except OSError:
@@ -1305,8 +1361,10 @@ def recover_steps(root):
     """Finish what an interrupted install or removal left in `install/`, a
     store op a resume (`stepped` runs one a frame): an unfinished build goes,
     an old copy goes once its replacement is in place (as a `.gone` first,
-    `discard_steps`) and comes back when it is not, a removed cart goes. A cut
-    anywhere leaves entries the next pass finishes."""
+    `discard_steps`) and comes back when it is not, a removed cart goes, and a
+    `.kept` stays until its cart is here again, by the boot's seed say, and
+    then gives it what it holds. A cut anywhere leaves entries the next pass
+    finishes."""
     base = stage_root(root)
     try:
         names = os.listdir(base)
@@ -1321,6 +1379,14 @@ def recover_steps(root):
                 _log("put back %s" % n[:-4])
             elif _exists(cart_path(root, n[:-4])):
                 yield from discard_steps(p, base + "/" + n[:-4] + ".gone")
+        elif n.endswith(KEPT):
+            at = cart_path(root, n[:-len(KEPT)])
+            if _exists(at):
+                for fn in (CONFIG, SAVES):
+                    if _exists(p + "/" + fn) and (fn == CONFIG or not _exists(at + "/" + fn)):
+                        yield
+                        _copy_bytes(p + "/" + fn, at + "/" + fn)
+                yield from rmtree_steps(p)
         elif _is_dir(p):
             yield from rmtree_steps(p)
         else:
@@ -1380,6 +1446,7 @@ def remove_steps(root, folder, keep=None, taken=False):
         yield from rmtree_steps(gone)
     yield
     yield from rmtree_steps(_shelf.shelf_written(root, folder))
+    yield from rmtree_steps(stage_root(root) + "/" + folder + KEPT)
     erased = getattr(keep, "erased", None)
     if erased is not None:
         erased(_cart_files.cart_id(folder), None)
@@ -1550,7 +1617,16 @@ def _request(net, url, start=0, n=0):
     return net.open(url)
 
 
-def _resumable(net):
+def _part(net, url, start, n):
+    """The response to read `n` bytes of `url` from `start` on: the http
+    worker's stream (which may send more) where the transport has it."""
+    stream = getattr(net, "stream", None)
+    if stream is not None:
+        return _Streamed(stream(url, WINDOW, start), WINDOW)
+    return net.open(url, span=(start, n))
+
+
+def reads_parts(net):
     """Whether `net` can ask for the rest of a file from a byte on: the http
     worker's stream does (a Range), and so does a transport with `ranges`."""
     return getattr(net, "stream", None) is not None or bool(getattr(net, "ranges", False))
@@ -2372,7 +2448,7 @@ class _Fetched:
         at = self.size - self.left
         if at > self.resumed_at:
             self.resumes, self.resumed_at = 0, at
-        if self.url is None or self.resumes >= RESUMES or not _resumable(job.net):
+        if self.url is None or self.resumes >= RESUMES or not reads_parts(job.net):
             self._stopped(why)
         self.resumes += 1
         _log("%s: %s at %d of %d bytes; asking for the rest (%d of %d)"
@@ -2544,7 +2620,13 @@ class Install:
     store of record before it moves into place, and moves only once that store
     has it: `keeping` is True meanwhile, and there is no cancelling -- every
     byte is already checked, and the keeper finishes the job when its answer
-    comes, whether or not anybody is still stepping it."""
+    comes, whether or not anybody is still stepping it.
+
+    With the plan's `over` the copy here goes before the download (the module
+    docstring): `took` is True from the moment it is off, and a job that ends
+    with no `path` then left no cart. `ask(stage, True)` is asked first, of
+    the new manifest alone; the same answer once every file is in is not
+    asked again."""
 
     def __init__(self, cart, p, net, root, session, accepted=(), chunk=None,
                  step_ms=None, archive="ram", supplied=None, keep=None, ask=None,
@@ -2591,6 +2673,14 @@ class Install:
         self._queue = [("asset", a) for a in cart["assets"]] \
             + [("local" if e["path"] in self.supplied else "external", e)
                for e in p["external"]]
+        self.over = bool(p.get("over")) and self.keep is None
+        self.taking = False               # the copy here being taken off, a store op a step
+        self.took = False                 # it is off
+        self._ahead = 0                   # the new manifest is in: 1 to ask about, 2 agreed to
+        self._agreed = None
+        if self.over:
+            self._queue = [("ahead", a) for a in cart["assets"]
+                           if MANIFEST in a["files"]][:1] + self._queue
         self._reader = None
         self._src = None
         self._opening = None
@@ -2642,6 +2732,13 @@ class Install:
                 return not self.finished
             while True:
                 if self._reader is None:
+                    if self._ahead:
+                        if self._ahead == 1 and self._ask_ahead():
+                            return True
+                        self._ahead = 0
+                        self.taking = True
+                        self._steps, self._then = self._take_off(), self._off
+                        return True
                     if self._opening is None and not self._next():
                         self._drop_buffers()
                         if self.cart.get("runtime") == "python" \
@@ -2649,8 +2746,9 @@ class Install:
                             self.in_store(self._imports_check)
                         ask, self.ask = self.ask, None
                         if ask is not None:
-                            self.asking = self.in_store(lambda: ask(self.stage))
-                            if self.asking is not None:
+                            lines = self.in_store(lambda: ask(self.stage))
+                            if lines is not None and lines != self._agreed:
+                                self.asking = lines
                                 return True
                         self._commit()
                         return not self.finished
@@ -2714,17 +2812,19 @@ class Install:
     def cancel(self):
         """Stop, keeping nothing: the build is deleted over the next steps
         (`dropping`). False once the build is landing, or the keeper has it:
-        past that point the cart lands."""
-        if self.keeping or self.landing:
+        past that point the cart lands. False too while the copy here is
+        being taken off, which ends whole."""
+        if self.keeping or self.landing or self.taking:
             return False
         if not self.finished and not self.dropping:
             self._fail(None, "cancelled")
         return True
 
     def finish(self):
-        """A landing begun, done now: what a caller that stops stepping
-        (Ctrl-C, the app closed) calls, so a cart is never left half moved."""
-        while self.landing and not self.finished and self.step():
+        """A landing or a taking off begun, done now: what a caller that stops
+        stepping (Ctrl-C, the app closed) calls, so a cart is never left half
+        moved."""
+        while (self.landing or self.taking) and not self.finished and self.step():
             pass
 
     def rate(self):
@@ -2752,6 +2852,78 @@ class Install:
                 raise InstallError(NO_LICENCE, "%s: %s not accepted"
                                    % (self.folder, e["path"]))
         self._steps = self._fresh()
+        if self.over:
+            self._then, self._steps = self._begun, self._unchanged()
+
+    def _begun(self):
+        self._steps = self._fresh()
+
+    def _unchanged(self):
+        """The copy here is what this store wrote, a piece of a file a step:
+        its files are the record's, but for the saves and the config, which
+        are carried, and the marks a dot hides. Else CHANGED: what somebody
+        made of it is not taken off for a download that may not come."""
+        had = (load_record(self.root).get(self.folder) or {}).get("files") or {}
+        want = dict((fn, sha) for fn, sha in had.items() if fn not in (SAVES, CONFIG))
+        dirs = [""]
+        while dirs:
+            base = dirs.pop()
+            for name in os.listdir(self.target + "/" + base if base else self.target):
+                yield
+                fn = base + name
+                path = self.target + "/" + fn
+                if _is_dir(path):
+                    dirs.append(fn + "/")
+                elif not name.startswith(".") and fn not in (SAVES, CONFIG):
+                    h = hashlib.sha256()
+                    with open(path, "rb") as f:
+                        n, left = f.readinto(self.scratch), UNCHANGED_STEP
+                        while n:
+                            h.update(self.scratch_mv[:n])
+                            left -= n
+                            if left <= 0:
+                                yield
+                                left = UNCHANGED_STEP
+                            n = f.readinto(self.scratch)
+                    if _hex(h.digest()) != want.pop(fn, None):
+                        raise InstallError(CHANGED, "%s: %s is not the store's" % (self.folder, fn))
+        if want:
+            raise InstallError(CHANGED, "%s: %s is gone" % (self.folder, ", ".join(want)))
+
+    def _ask_ahead(self):
+        """The install prompt over the new manifest while the copy here still
+        stands: True when it waits for an answer."""
+        self._ahead = 2
+        if self.ask is not None:
+            self._agreed = self.asking = self.in_store(lambda: self.ask(self.stage, True))
+        return self.asking is not None
+
+    def _take_off(self):
+        """The copy here off the shelf, a store op a step: its saves and an
+        edited config kept in `.kept`, the saves in the op that takes it (so
+        the running cart's last save is there), then its record's entry and
+        its files. A cut before the take leaves the copy where it was, one
+        after it the `.kept`."""
+        kept = self.stage + KEPT
+        prev = load_record(self.root).get(self.folder)
+        yield from rmtree_steps(kept)
+        yield
+        os.mkdir(kept)
+        self._carry_config(prev, kept)
+        yield
+        self._carry_saves(kept)
+        gone = _shelf.shelf_take(self.root, self.folder)
+        self.took = True
+        text = _shelf.shelf_without(self.root, self.folder)
+        if text is not None:
+            yield
+            yield from _record_steps(self.root, text,
+                                     lambda: _shelf.shelf_without(self.root, self.folder))
+        yield
+        yield from rmtree_steps(gone)
+
+    def _off(self):
+        self.taking = False
 
     def _fresh(self):
         """The staging folder made empty, a store op a step: what a stopped
@@ -2768,7 +2940,11 @@ class Install:
         if not self._queue:
             return False
         kind, item = self._queue.pop(0)
-        if kind == "local":
+        if kind == "ahead":
+            self._reader = self._src = _Ahead(
+                self, asset_urls(item, getattr(self.net, "cors", False))[0], self.cart, item)
+            self._ahead = 1
+        elif kind == "local":
             self._reader = _Local(self, self.supplied[item["path"]], item)
         elif kind == "asset":
             urls = asset_urls(item, getattr(self.net, "cors", False))
@@ -2928,7 +3104,10 @@ class Install:
         config carried from the copy it replaces, then its saves in the op
         that sets that copy aside (so the running cart's last save goes too), the
         build moved in by one rename, the record, then the old copy deleted
-        an entry at a time (`recover` finishes what a cut leaves)."""
+        an entry at a time (`recover` finishes what a cut leaves). Where the
+        copy before went first, what `.kept` holds is put in, and the record
+        goes before the build: one here unrecorded would be offered again and
+        have no room beside itself."""
         self._vouch(entry)
         old = _exists(self.target)
         aside = self.stage + ".old"
@@ -2942,18 +3121,31 @@ class Install:
             yield
             self._carry_saves()           # with the move aside: a save between is never left behind
             os.rename(self.target, aside)
-        yield
-        _shelf.adopt(self.stage, self.target)
-        yield
+        kept = self.stage + KEPT
+        back = not old and _exists(kept)
 
         def made():
             rec = load_record(self.root)
             rec[self.folder] = entry
             return record_text(rec)
-        yield from _record_steps(self.root, made(), made)
+        if back:                          # the copy before went first (`_take_off`)
+            for fn in (CONFIG, SAVES):
+                if _exists(kept + "/" + fn):
+                    yield
+                    _copy_bytes(kept + "/" + fn, self.stage + "/" + fn)
+            yield
+            yield from _record_steps(self.root, made(), made)
+        yield
+        _shelf.adopt(self.stage, self.target)
+        if not back:
+            yield
+            yield from _record_steps(self.root, made(), made)
         if old:
             yield
             yield from discard_steps(aside, self.stage + ".gone")
+        if _exists(kept):
+            yield
+            yield from rmtree_steps(kept)
 
     def _swap(self, entry):
         """The keeper's build into the carts folder by one rename (the old
@@ -2973,12 +3165,12 @@ class Install:
         self._carry_saves()
         self._carry_config(old)
 
-    def _carry_saves(self):
+    def _carry_saves(self, to=None):
         prev = self.target + "/" + SAVES
         if _exists(prev):
-            _copy_bytes(prev, self.stage + "/" + SAVES)
+            _copy_bytes(prev, (to or self.stage) + "/" + SAVES)
 
-    def _carry_config(self, old):
+    def _carry_config(self, old, to=None):
         prev = self.target + "/" + CONFIG
         if not _exists(prev):
             return
@@ -2986,7 +3178,7 @@ class Install:
         with open(prev, "rb") as f:
             have = _hex(hashlib.sha256(f.read()).digest())
         if have != wrote:
-            _copy_bytes(prev, self.stage + "/" + CONFIG)
+            _copy_bytes(prev, (to or self.stage) + "/" + CONFIG)
 
     def _fail(self, text, detail):
         self.error = text
@@ -2997,6 +3189,7 @@ class Install:
 
     def _close(self, ok):
         self.finished = True
+        self.taking = False
         self.sink.abort()
         if self._opening is not None:
             self._opening.close()
@@ -3035,4 +3228,4 @@ def _copy_bytes(src, dst):
 # -- the stream readers ---------------------------------------------------------
 # The stream readers (cart_unpack), this module's names too. Imported at the
 # foot because cart_unpack takes this module's words and fetch helpers.
-from cart_unpack import _Sink, _ZipReader, _Ranged, _TarGzReader, _Bare, _Local
+from cart_unpack import _Sink, _Ahead, _ZipReader, _Ranged, _TarGzReader, _Bare, _Local

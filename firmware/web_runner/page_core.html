@@ -585,7 +585,9 @@ if(q.length&&q[q.length-1].type==="hover")q[q.length-1]={type:"hover",x:p.x,y:p.
 else send({type:"hover",x:p.x,y:p.y});
 return;}
 send({type:"move",x:p.x,y:p.y});e.preventDefault();});
-cv.addEventListener("mousedown",function(e){if(e.button===1)e.preventDefault();});
+cv.addEventListener("mousedown",function(e){
+// (Android's Chrome sends one after a touch, whose default takes the focus from the phone's keyboard)
+if(e.button===1||document.activeElement===kbInp)e.preventDefault();});
 function up(e){if(e&&tHeld[e.pointerId]){delete tHeld[e.pointerId];tSend("tup",e);e.preventDefault();return;}
 if(mid&&e&&(e.button===1||e.type==="pointercancel")){mid=false;var p=xy(e.clientX,e.clientY);
 send({type:"mup",x:p.x,y:p.y});e.preventDefault();return;}
@@ -648,7 +650,9 @@ var pH={};
 var altTap=false;
 // Full screen, prefixed or not (an iPhone's browsers have only webkit's).
 function fsOn(){var d=document;return d.fullscreenElement||d.webkitFullscreenElement||null;}
-function fsCan(){var e=document.documentElement;return !!(e.requestFullscreen||e.webkitRequestFullscreen);}
+// (an app installed to run full screen is so already: asked for once more, Chrome only lays its note over it)
+function fsCan(){var e=document.documentElement;return !!(e.requestFullscreen||e.webkitRequestFullscreen)&&
+(!!fsOn()||!(window.matchMedia&&matchMedia("(display-mode: fullscreen)").matches));}
 var IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 function fsMark(){var on=IOS&&!!fsOn();
 if(document.documentElement.classList.contains("iosfs")!==on){
@@ -727,12 +731,18 @@ if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
 navigator.mediaDevices.addEventListener("devicechange",micProbe);
 micProbe();
 var ASKED=null,PICK=document.getElementById("pick"),PICKED=null;
+// Add to Home Screen where the browser can do it itself (Chrome's install):
+// its offer is kept for the console's row, and its own bar over the page is not shown.
+var INST=null;
+window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();INST=e;send({type:"page",inst:1});});
+window.addEventListener("appinstalled",function(){INST=null;send({type:"page",inst:0});});
 function askLive(a){if(IOS&&a.do!=="fullscreen")return false;
 var u=navigator.userActivation;return !u||u.isActive;}
 function asks(list){for(var i=0;i<list.length;i++){var a=list[i];
 if(a.do==="save"){if(WORKER)WORKER.postMessage({t:"export",cart:a.cart});}
 else if(a.do==="pod"){if(WORKER)WORKER.postMessage({t:"pod",cart:a.cart});}
 else if(a.do==="go"){if(/^https?:\/\//.test(a.url||"")){window.__moyWent=a.url;location.assign(a.url);}}
+else if(a.do==="install"){if(INST){INST.prompt().catch(function(){});INST=null;send({type:"page",inst:0});}}
 else if(a.do==="mic"){if(a.on)micOn();else micOff();}
 else if(a.do==="keep")MoyBoot.keep(a.key,a.v);
 else if(a.do==="paste")clipIn();
@@ -884,11 +894,21 @@ kbInp.setAttribute("enterkeyhint",k[2]);
 // a keyboard takes its new kind at a focus
 if(again){KB.ours=true;kbInp.blur();kbInp.focus({preventScroll:true});KB.ours=false;}}
 // What the phone's keyboard covers of the canvas, in its rows; -1 while it is down.
-function kbGeom(){var vv=window.visualViewport;if(!vv)return -1;
-var bot=vv.offsetTop+vv.height;if(window.innerHeight-bot<90)return -1;   // (a browser's own bars are less)
+// In a frame (the project page's, of the same origin) the phone's keyboard
+// shrinks the outer page's visual viewport and never the frame's: that one is
+// read, the frame's place in it taken off.
+var KB_OUT=null;try{if(window.parent!==window&&window.frameElement&&window.parent.visualViewport)KB_OUT=window.parent;}catch(e){}
+function kbGeom(){var o=KB_OUT||window,vv=o.visualViewport;if(!vv)return -1;
+var bot=vv.offsetTop+vv.height;if(o.innerHeight-bot<90)return -1;   // (a browser's own bars are less)
+if(KB_OUT)bot-=window.frameElement.getBoundingClientRect().top;
 var r=cv.getBoundingClientRect();return Math.max(0,Math.ceil((r.bottom-bot)*H/r.height));}
 function kbSay(){var on=document.activeElement===kbInp,h=on?kbGeom():-1;
 if(KB.closing&&kbGeom()<0){KB.closing=false;glassSoon();}
+// Chrome scrolls the outer page to #kbin as the keyboard comes, the console
+// under the keyboard: for its first second the frame is put back in sight.
+if(KB_OUT&&h>=0){if(KB.up<0)KB.came=Date.now();
+var fe=window.frameElement,off=fe.getBoundingClientRect().top-parseFloat(KB_OUT.getComputedStyle(fe).scrollMarginTop);
+if(Date.now()-KB.came<1000&&Math.abs(off)>2){KB_OUT.scrollBy({top:off,behavior:"instant"});h=kbGeom();}}
 if(h>=0){clearTimeout(KB.due);if(h!==KB.up){KB.up=h;send({type:"page",kb:h});}}
 else if(KB.up>=0){KB.up=-1;send({type:"page",kb:KB.ours?-3:-1});}}
 function kbOpen(tap){KB.ours=true;if(document.activeElement===kbInp)kbInp.blur();KB.ours=false;
@@ -928,6 +948,8 @@ if(document.activeElement===kbInp&&(window.scrollX||window.scrollY))window.scrol
 // while it is up, four times a second: Chrome lifts its address bar onto
 // the keyboard after the keyboard's own resize, and says nothing of it.
 window.addEventListener("resize",kbSay);
+if(KB_OUT){KB_OUT.visualViewport.addEventListener("resize",kbSay);
+window.addEventListener("pagehide",function(){KB_OUT.visualViewport.removeEventListener("resize",kbSay);});}
 setInterval(function(){if(document.activeElement===kbInp)kbSay();},250);}
 if(new URLSearchParams(location.search).get("pad")||(TOUCH&&TOUCH.matches))send({type:"page",keys:1});
 cv.addEventListener("keyup",function(e){

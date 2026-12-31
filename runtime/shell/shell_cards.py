@@ -1450,14 +1450,14 @@ class SystemMenuUI:
         rows.append(_row("item", "menu.settings", self.ws.open_settings))
         # The browser page's: full screen where the browser has it (not in an
         # iPhone's home-screen app, which is full screen); the page saved to
-        # the Home Screen, the true full screen, where the browser has none
-        # or is an iPhone's or an iPad's, until it runs so; and the file
+        # the Home Screen, the true full screen, where the browser has none,
+        # is an iPhone's or an iPad's or offers it itself, until it runs so; and the file
         # chooser for carts, PICO-8 carts and songs where the store writes.
         if page is not None:
             if page.can_fullscreen and not (page.ios and page.app):
                 rows.append(_page_row("unfull" if page.fullscreen else "full",
                                       page.toggle_fullscreen))
-            if not page.app and (page.ios or not page.can_fullscreen):
+            if not page.app and (page.ios or page.installs or not page.can_fullscreen):
                 rows.append(_page_row("home", lambda: page.home_screen(ws)))
             if getattr(ws, "can_manage", True):
                 rows.append(_page_row("add", page.add_files))

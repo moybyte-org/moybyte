@@ -1123,10 +1123,12 @@ class OfficialCarts:
         stands in this store: one JSON text, so the index's entries go."""
         root = self.inst.root()
         chip, fmt = self.inst.chip()
-        ranges = bool(getattr(self.inst.net(), "ranges", False))
+        net = self.inst.net()
+        ranges = bool(getattr(net, "ranges", False))
 
         def _scan():
             rec = _ci.load_record(root)
+            room = _room(root, self.reserve)
             out = []
             for c in carts:
                 entry = rec.get(c["folder"])
@@ -1140,8 +1142,11 @@ class OfficialCarts:
                         man = json.loads(_read(folder + "/manifest.json"))
                     except (OSError, ValueError):
                         man = None
-                out.append(json.dumps(_ci.listing(c, _ci.cart_state(c, p, entry, present, man),
-                                              entry.get("version") if entry else None)))
+                state = _ci.cart_state(c, p, entry, present, man)
+                if state == "update":
+                    _ci.make_room(root, c, p, room, entry, _ci.reads_parts(net))
+                out.append(json.dumps(_ci.listing(c, state, entry.get("version") if entry else None,
+                                                  p["over"])))
             return out
         return ", ".join(self.inst.op(_scan))
 
@@ -1193,9 +1198,11 @@ class OfficialCarts:
         ranges = bool(getattr(self.inst.net(), "ranges", False))
         keep, arc = _archive_keep(_ci.plan(cart, chip, fmt, ranges))
         free = (room[0] - (arc if keep == "store" else 0), room[1]) if room is not None else None
-        p = _ci.plan(cart, chip, fmt, ranges, free,
-                     self.inst.op(lambda: _ci.load_record(root)).get(cart["folder"]))
-        if room is not None:
+        entry = self.inst.op(lambda: _ci.load_record(root)).get(cart["folder"])
+        p = _ci.plan(cart, chip, fmt, ranges, free, entry)
+        self.inst.op(lambda: _ci.make_room(root, cart, p, free, entry,
+                                           _ci.reads_parts(self.inst.net())))
+        if room is not None and not p["over"]:
             why = _ci.room_why(_ci.need_bytes(p, room[1]) + (arc if keep == "store" else 0),
                                room[0])
             if why is not None:
@@ -1232,7 +1239,11 @@ class OfficialCarts:
             return False
         self._asked_at = None
         if not job.path:
-            return self._end(None if self._cancelled else (job.error or _ci.STOPPED))
+            why = job.error or _ci.STOPPED
+            if job.took:
+                self.inst.rescan(self.folder)
+                why += " " + _ci.OLD_OFF
+            return self._end(None if self._cancelled else why)
         import moy_seed
         root = self.inst.root()
         folder = self.folder
@@ -1305,7 +1316,7 @@ def _archive_keep(p):
     return ("store" if free < ARCHIVE_RAM_SHARE * arc else "ram"), arc
 
 
-def _manifest_of(stage):
+def _manifest_of(stage, ahead=False):
     """The install's `ask`: the checked build's manifest, which the page's
     install prompt reads (pkg.manifest_check); never None, so the install
     waits for the page."""

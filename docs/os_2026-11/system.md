@@ -779,3 +779,11 @@ no longer its own), the saves are carried in the op that sets the old copy
 aside, and a verb stopped partway (Ctrl-C, the app closed) finishes what it
 started at once (`pkg.through`, `pkg.land_now`: the landing and its consent
 and re-read).
+
+**An update the store cannot hold beside the old copy takes that copy off
+first** (2026-12-31), on every store alike: a CoreS3's internal one has 6.2 MB
+and Retro takes 2.8. `cart_index.make_room` says where that is so (`over`),
+the cart's page says it before Update, and `cart_index.py`'s module docstring
+has the order: what can be checked is checked while the old copy stands, a
+copy with a person's changes stays, and the saves and an edited config wait in
+`install/<folder>.kept` through a cut until the cart is there again.

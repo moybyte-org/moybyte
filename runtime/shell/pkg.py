@@ -231,7 +231,7 @@ def blocker(inst, cart, plan, free, runs, fit=None):
         return cant[1]
     if _ci.is_revoked(cart):
         return _ci.REVOKED
-    if free is not None:
+    if free is not None and not plan["over"]:
         return _ci.room_why(_ci.need_bytes(plan, free[1]), free[0])
     return None
 
@@ -259,7 +259,7 @@ def origin_of(entry):
             "index": entry.get("index") or ""}
 
 
-def install_check(inst, stage, folder, shelf, entry=None):
+def install_check(inst, stage, folder, shelf, entry=None, ahead=False):
     """The install prompt's check for the build at `stage` (cart_index.
     Install's `ask`), `shelf` the scanned carts, `entry` the index entry it
     installs: `(app id, permissions, prompt lines or None, unreviewed)`;
@@ -267,12 +267,14 @@ def install_check(inst, stage, folder, shelf, entry=None):
     installs; `unreviewed` the index url whose unreviewed warning the lines
     carry (or that the record accepted), else None -- what the consent
     record keeps. An InstallError when a permission it requires is one this
-    console lacks, or when it is a command whose name is taken."""
+    console lacks, or when it is a command whose name is taken. `ahead`:
+    `stage` holds the manifest alone (`Install`'s `over`), and the copy it
+    replaces answers for the native modules' signature."""
     try:
         man = json.loads(moy_store.read(stage + "/manifest.json"))
     except (OSError, ValueError):
         man = {}
-    return manifest_check(inst, man, folder, shelf, entry, stage)
+    return manifest_check(inst, man, folder, shelf, entry, None if ahead else stage)
 
 
 def manifest_check(inst, man, folder, shelf, entry=None, stage=None):
@@ -571,6 +573,17 @@ def land_now(inst, job, consented):
     if job.path:
         for _ in landed(inst, job.path, consented):
             pass
+    else:
+        old_off(inst, job)
+
+
+def old_off(inst, job):
+    """Whether `job` ended, or is let go, with the old copy off and no new
+    one there (`Install`'s `over`): the shelf is then re-read there."""
+    if not job.took or job.path:
+        return False
+    inst.rescan(job.folder)
+    return True
 
 
 def landed(inst, path, consented):
@@ -862,7 +875,9 @@ class Pkg:
         inst = self.inst
         root = inst.root()
         chip, fmt = inst.chip()
-        ranges = bool(getattr(inst.net(), "ranges", False))
+        net = inst.net()
+        ranges = bool(getattr(net, "ranges", False))
+        parts = _ci.reads_parts(net)
         free = inst.op(inst.free)
 
         def scan():
@@ -880,7 +895,10 @@ class Pkg:
                         man = json.loads(moy_store.read(folder + "/manifest.json"))
                     except (OSError, ValueError):
                         man = None
-                out.append((c, p, _ci.cart_state(c, p, entry, present, man)))
+                state = _ci.cart_state(c, p, entry, present, man)
+                if state == "update":
+                    _ci.make_room(root, c, p, free, entry, parts)
+                out.append((c, p, state))
             return out
         return inst.op(scan)
 
@@ -1023,7 +1041,9 @@ class Pkg:
                 land_now(self.inst, job, consented[0] if consented else None)
             self.release()
         if not job.path:
-            self.err("%s: %s" % (c["id"], job.error or "Not installed. Nothing changed."))
+            off = old_off(self.inst, job)
+            self.err("%s: %s" % (c["id"], (job.error + (" " + _ci.OLD_OFF if off else "")) if job.error
+                                 else "Not installed. " + (_ci.OLD_OFF if off else "Nothing changed.")))
             return 1
         yield from through(landed(self.inst, job.path, consented[0] if consented else None))
         self.out("%s %d installed: %s\n" % (c["id"], c["version"], job.report()))
@@ -1046,15 +1066,15 @@ class Pkg:
                            and mem[1] < ARCHIVE_RAM_SHARE * arc) else "ram"
         consented = []
 
-        def ask(stage):
-            got = install_check(self.inst, stage, c["folder"], self.inst.carts(), c)
+        def ask(stage, ahead=False):
+            got = install_check(self.inst, stage, c["folder"], self.inst.carts(), c, ahead)
             consented[:] = [(got[0], got[1], got[3])]
             return got[2]
 
         job = _ci.Install(c, p, self.inst.net(), self.inst.root(), self.inst.op,
                           accepted, archive=keep, keep=self.inst.keep(), ask=ask, vouch=vouch)
-        self.out("Getting %s %d (%s)\n" % (c["id"], c["version"],
-                                            size_text(p["download_bytes"])))
+        self.out("Getting %s %d (%s)%s\n" % (c["id"], c["version"], size_text(p["download_bytes"]),
+                                              ". " + _ci.OFF_FIRST if p["over"] else ""))
         return job, consented
 
     def _yes(self, question, c, show, yes, shown=False):

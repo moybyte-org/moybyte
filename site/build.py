@@ -1137,7 +1137,15 @@ function big(on) {
   document.body.classList.toggle("noscroll", on);
   sizeStage();
 }
+// A phone's Full screen is the player's own page in this tab: the console has
+// the whole glass, with no strip for Close and no full-screen note of the
+// browser's over it, and Back returns here.
+var HAND = window.matchMedia("(pointer: coarse)");
 expand.addEventListener("click", function () {
+  if (HAND.matches && Math.min(screen.width, screen.height) < 600) {
+    location.href = "player/index.html" + startQuery();
+    return;
+  }
   big(true);
   var req = stage.requestFullscreen || stage.webkitRequestFullscreen;
   // iOS Safari has no element fullscreen; the overlay above is already the
@@ -1620,7 +1628,7 @@ def page(pal, has_player, cards, channel=None, stills=False, notes=None):
 /* --- the player ------------------------------------------------------------ */
 .stage{margin:12px 0 0;background:#000;border:1px solid var(--line);overflow:hidden;
   position:relative}
-.stage iframe{display:block;width:100%%;height:100%%;border:0}
+.stage iframe{display:block;width:100%%;height:100%%;border:0;scroll-margin-top:52px}
 /* --- expand: the console filling the screen -------------------------------- */
 /* Two mechanisms on purpose. The Fullscreen API is the good one, but Safari on
    iPhone does not implement it for anything but <video> -- and a phone is
