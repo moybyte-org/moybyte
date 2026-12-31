@@ -48,7 +48,7 @@
 //   MOY_KMEM_INTERNAL_IF_NONE the same, only on a board with no PSRAM at all.
 // MOY_KMEM_DMA adds DMA capability to every heap it asks, MOY_KMEM_ZERO zeroes
 // the block. MOY_KMEM_TOP, with INTERNAL, cuts the block from the high end of a
-// free block (heap_caps_aligned_alloc_top, where the board's ESP-IDF has it): a
+// free block (heap_caps_aligned_alloc_top, on a console whose ESP-IDF has it): a
 // brief block out of the way of the lasting ones made beside it. MOY_KMEM_PAGES, which only the PSRAM ledger's takes read
 // (moy_mem.h), makes a block PSRAM pages (native/moy_pages/moy_pages.h) where
 // the board has a window and the block is big enough, one heap block where

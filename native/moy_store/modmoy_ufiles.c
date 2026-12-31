@@ -1,8 +1,8 @@
 // moy_ufiles's MicroPython binding: the user-files layer (moy_ufiles.h) as the
 // module `moy_carts` re-exports its user-files names from, on every console,
-// the browser and the desktop MicroPython. It is built with native/moy_app (its
-// micropython.cmake), whose files and wallpaper rows reach the same layer, so
-// an image that denies moy_app (the Zero) carries neither.
+// the browser and the desktop MicroPython (moy_console.h): a Zero's Python asks
+// for none of it. It is built with native/moy_app (its micropython.cmake), whose
+// files and wallpaper rows reach the same layer.
 //
 // A verb answers what moy_files.py's and moy_file_ops.py's did: a name, a list,
 // None for nothing there; ValueError for a refused argument, OSError for the
@@ -20,7 +20,10 @@
 #include "py/runtime.h"
 #include "py/stream.h"
 
+#include "moy_console.h"
 #include "moy_ufiles.h"
+
+#ifdef MOY_CONSOLE
 
 void moy_store_unwind(void);
 
@@ -749,3 +752,5 @@ const mp_obj_module_t moy_ufiles_module = {
 };
 
 MP_REGISTER_MODULE(MP_QSTR_moy_ufiles, moy_ufiles_module);
+
+#endif
