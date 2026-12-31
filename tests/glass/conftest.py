@@ -39,8 +39,8 @@ LAST = "test_perf_drift_"
 # In front of the memory module, whose soft resets start the VM anew.
 BEFORE_RESETS = "test_perf_kept_by_the_vm"
 # Past the drift checks: the one that reads the session's own boot, then boots
-# again, and the one that boots the screen turned.
-AFTER = ("split", "turned")
+# again, the one that fills the memory, and the one that boots the screen turned.
+AFTER = ("split", "full", "turned")
 
 
 def _area(item):

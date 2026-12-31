@@ -257,10 +257,9 @@ del _psf
 @needs("console", "sd")
 def test_with_psram_full_a_folder_is_made_and_a_change_is_kept(board):
     """A new folder clears its cluster in runs of zeros made for the write
-    (native/moy_store/moy_card.c), and the settings file's text is made for
-    each save (native/moy_spine/modmoy_spine.c): with no memory for either the
-    folder is cleared a sector at a time, and the text takes the kernel pool's
-    room to spare."""
+    (native/moy_store/moy_card.c): with no memory for them it is cleared a
+    sector at a time. The settings file's text has its own block, held to it
+    with the region full too by tests/glass/test_full.py."""
     try:
         board.pyexec(PSRAM_FULL, timeout=90, strict=True)
         run, full, kept, room = board.pyval("ws._psf", timeout=20, strict=True)

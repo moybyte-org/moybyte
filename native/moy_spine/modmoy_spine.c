@@ -801,7 +801,9 @@ typedef struct {
     moy_settings_t *s;
     mp_obj_t save;          // the hook that writes the file, or None
     bool own;               // false: a view of the kernel's rows
-    char *file;             // file_view()'s text until file_end(), or NULL
+    bool keeps;             // the console's rows: their text's block is theirs for the boot (file_room)
+    char *file;             // file_view()'s text until file_end(), or NULL; the block kept, with `keeps`
+    size_t file_cap;        // its bytes, with `keeps`
     mp_obj_t file_view;     // the view over it, emptied when it is replaced
 } settings_obj_t;
 
@@ -821,11 +823,36 @@ static void c_view_end(mp_obj_t view) {
     }
 }
 
-// file_view()'s text let go, its view emptied.
+// A block of `n` bytes for file_view()'s text; false with no memory for it.
+// The console's settings keep theirs from their load on, with a KiB to grow
+// in, so a person's change is saved with PSRAM and the region both full. Any
+// other rows' lives until file_end(), in the region's room where PSRAM has none.
+static bool file_room(settings_obj_t *o, size_t n) {
+    if (!o->keeps) {
+        o->file = moy_kalloc(n, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+        return o->file != NULL || (o->file = spine_alloc(n)) != NULL;
+    }
+    if (n <= o->file_cap) {
+        return true;
+    }
+    size_t cap = (n + 2047u) & ~(size_t)1023u;
+    char *p = spine_alloc(cap);
+    if (p == NULL) {
+        return false;
+    }
+    moy_kfree(o->file);
+    o->file = p;
+    o->file_cap = cap;
+    return true;
+}
+
+// file_view()'s view emptied, its text let go where the rows keep no block.
 static void file_end(settings_obj_t *o) {
     c_view_end(o->file_view);
-    moy_kfree(o->file);
-    o->file = NULL;
+    if (!o->keeps) {
+        moy_kfree(o->file);
+        o->file = NULL;
+    }
 }
 
 // The rows' saver (moy_settings_saver): the object's hook, called with
@@ -878,6 +905,7 @@ static mp_obj_t settings_make_new(const mp_obj_type_t *type, size_t n_args,
     settings_obj_t *o = mp_obj_malloc_with_finaliser(settings_obj_t, type);
     o->save = args[ARG_save].u_obj;
     o->own = true;
+    o->keeps = false;
     o->file = NULL;
     o->file_view = MP_OBJ_NULL;
     o->s = moy_settings_new(&spine_mem);
@@ -957,6 +985,30 @@ static mp_obj_t settings_decode(const char *j, size_t n) {
     return json_call(MP_QSTR_loads, mp_obj_new_str_copy(&mp_type_str, (const byte *)j, n));
 }
 
+// fn(ctx) under the settings lock (moy_settings.h, THE SETTINGS LOCK), let go
+// on a raise too: the kernel's rows are a program's task's as well.
+static mp_obj_t settings_locked(mp_obj_t (*fn)(void *), void *ctx) {
+    moy_settings_lock();
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t r = fn(ctx);
+        nlr_pop();
+        moy_settings_unlock();
+        return r;
+    }
+    moy_settings_unlock();
+    nlr_jump(nlr.ret_val);
+}
+
+// The kept text's block made for the rows as they are; refused, the next save
+// asks again.
+static mp_obj_t file_keep_locked(void *ctx) {
+    settings_obj_t *o = ctx;
+    file_end(o);
+    file_room(o, moy_settings_file(o->s, NULL, 0) + 1u);
+    return mp_const_none;
+}
+
 static mp_obj_t settings_load(mp_obj_t self, mp_obj_t text) {
     size_t n;
     const char *s = str_arg(text, &n, MP_ERROR_TEXT("the settings text is a str"));
@@ -964,6 +1016,10 @@ static mp_obj_t settings_load(mp_obj_t self, mp_obj_t text) {
     int rc = moy_settings_load(settings_of(self), s, n, &rows);
     if (rc != MOY_SETTINGS_OK) {
         raise_settings(rc);
+    }
+    settings_obj_t *o = MP_OBJ_TO_PTR(self);
+    if (o->keeps) {
+        settings_locked(file_keep_locked, o);
     }
     return MP_OBJ_NEW_SMALL_INT(rows);
 }
@@ -984,21 +1040,6 @@ static mp_obj_t settings_adopt(mp_obj_t self, mp_obj_t d) {
     return settings_load(self, json_call(MP_QSTR_dumps, d));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(settings_adopt_obj, settings_adopt);
-
-// fn(ctx) under the settings lock (moy_settings.h, THE SETTINGS LOCK), let go
-// on a raise too: the kernel's rows are a program's task's as well.
-static mp_obj_t settings_locked(mp_obj_t (*fn)(void *), void *ctx) {
-    moy_settings_lock();
-    nlr_buf_t nlr;
-    if (nlr_push(&nlr) == 0) {
-        mp_obj_t r = fn(ctx);
-        nlr_pop();
-        moy_settings_unlock();
-        return r;
-    }
-    moy_settings_unlock();
-    nlr_jump(nlr.ret_val);
-}
 
 typedef struct {
     moy_settings_t *s;
@@ -1084,19 +1125,15 @@ static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_obj, settings_file);
 // own C buffer (spine_alloc's: PSRAM on a board), never the Python heap: what
 // a save hook writes, so a write needs no free run of the file's length in a
 // heap that may have none. The text is the console's until file_end(), which
-// the save hook's end calls and anything else that reads a view calls itself.
-// It is the rows' one view, made at the first call and pointed at the text
-// again at each one after, so a save late in a boot makes no block that lasts
-// (#456's gc walk found the one each save left). With PSRAM full the text is
-// in the region (spine_alloc), whose room to spare no game takes: a person's
-// change is saved whatever runs.
+// the save hook's end calls and anything else that reads a view calls itself
+// (file_room says whose block it is in). It is the rows' one view, made at the
+// first call and pointed at the text again at each one after, so a save late in
+// a boot makes no block that lasts (#456's gc walk found the one each save left).
 static mp_obj_t file_view_locked(void *ctx) {
     settings_obj_t *o = ctx;
     size_t n = moy_settings_file(o->s, NULL, 0);
     file_end(o);
-    o->file = moy_kalloc(n + 1u, MOY_LIFE_BRIEF,
-                         MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
-    if (o->file == NULL && (o->file = spine_alloc(n + 1u)) == NULL) {
+    if (!file_room(o, n + 1u)) {
         no_memory();
     }
     moy_settings_file(o->s, o->file, n);
@@ -1279,6 +1316,7 @@ static mp_obj_t settings_del(mp_obj_t self_in) {
         moy_settings_saver(self->s, NULL, NULL);
     }
     self->s = NULL;
+    self->keeps = false;
     file_end(self);
     self->file_view = MP_OBJ_NULL;
     return mp_const_none;
@@ -1402,6 +1440,7 @@ static mp_obj_t prefs_rows(size_t n_args, const mp_obj_t *args) {
     o->s = rows;
     o->save = mp_const_none;
     o->own = false;
+    o->keeps = false;
     o->file = NULL;
     o->file_view = MP_OBJ_NULL;
     return MP_OBJ_FROM_PTR(o);
@@ -1828,6 +1867,12 @@ static mp_obj_t mod_kernel_settings(mp_obj_t save, mp_obj_t fresh) {
     o->s = k->settings;
     o->save = save;
     o->own = false;
+    #if defined(MOY_ON_BOARD) && !defined(MOY_HAS_PSRAM)
+    o->keeps = false;
+    #else
+    o->keeps = true;
+    #endif
+    o->file_cap = 0;
     o->file = NULL;
     o->file_view = MP_OBJ_NULL;
     moy_settings_saver(o->s, settings_saver, o);
