@@ -6,6 +6,8 @@ import os
 
 import pytest
 
+import ui_draw
+
 import ui_checks
 from test_app_page_rest import _install, _painted
 
@@ -523,6 +525,7 @@ def test_paints_tools_stay_clear_of_the_way_back(opened):
     _painted(ws, drv, 4)
     assert lay.doc.history and spot() == was
     assert ws.wm._strip_button_hit(win, 47, 47) == "back"
+    ui_draw.UI_TARGET[0] = lay.page_host().ctx          # (the app behind has ticked since Paint drew)
     boxes = [b for k, _kind, b, _w in ui_checks.stop_boxes(lay.engine) if k != "way"]
     assert len(boxes) > 8 and not [b for b in boxes if b[0] < w and b[1] < h]
 
