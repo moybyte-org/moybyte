@@ -1601,6 +1601,8 @@ static UIT_OWN_FRAME void draw_text_view(uit_t *e, moy_ui_ctx_t *c, const moy_ui
     int32_t opt[MOY_UI_TXO_LEN] = MOY_UI_TXO_DEFAULTS, out[2];
     opt[MOY_UI_TXO_SYNTAX] = N->btn;
     opt[MOY_UI_TXO_KEYS] = 1;           // a stop where it runs on
+    // its text as the page is drawn now (another theme's face measures it again)
+    opt[MOY_UI_TXO_GEN] = (int32_t)(((uint32_t)e->gen * 65537u + (uint32_t)e->slots[N->slot].ver) * 2u + 1u);
     opt[MOY_UI_TXO_FACE] = (N->lit & TV_PROSE) ? MOY_UI_TXF_UI : MOY_UI_TXF_MONO;
     opt[MOY_UI_TXO_WRAP] = (N->lit & TV_WRAP) != 0;
     opt[MOY_UI_TXO_FOLLOW] = (N->lit & TV_FOLLOW) != 0;
