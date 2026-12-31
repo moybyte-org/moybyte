@@ -1227,8 +1227,6 @@ def achievements(loop, info):
     earned = ws.ach.rows().get(ws.ach.key, None)
     ws.ach.seed({"first_open": 20261012, "first_run": 0, "konami": 0})
     ws.open_settings()
-    # the rows page swiped, its pictures met once: what each frame of a drag
-    # and its coast allocates, and which shifted
     W, H = ws.sys_canvas.w, ws.sys_canvas.h
     for _ in range(60):
         loop.step()
@@ -1249,6 +1247,9 @@ def achievements(loop, info):
     info["settings_idle"] = idle
     info["settings_idle_reads"] = reads
     info["settings_idle_calls"] = sum(rows.engine.frame_calls) + rows.engine.calls - calls
+    ws.settings_layer.open_page("licences")       # the rows' first page hardly scrolls
+    for _ in range(60):
+        loop.step()
     drag = []
     for rep in range(4):
         y0, y1 = (H * 3 // 4, H // 4) if rep % 2 == 0 else (H // 4, H * 3 // 4)
@@ -1264,6 +1265,7 @@ def achievements(loop, info):
                              ws.frame_change == "shift"))
         gc.enable()
     info["settings_drag"] = drag
+    ws.settings_layer.close_page()
     ws.settings_layer.open_page("achievements")
     for _ in range(60):
         loop.step()
@@ -2115,7 +2117,7 @@ def test_an_idle_settings_page_runs_no_handler_and_allocates_nothing(result):
 
 
 def test_a_settings_drag_shifts_and_allocates_nothing(result):
-    """Settings' rows page dragged and coasting: its frames shift, and a
+    """Settings' Licences dragged and coasting: the frames shift, and a
     shift frame allocates no more than the rows' own answers."""
     info, text = result
     drag = info["settings_drag"]

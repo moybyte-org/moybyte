@@ -46,6 +46,7 @@ BUILT_ON_DEVICE = {
     "editor_settings.cards_page", "editor_settings.files_page",
     "handbook_app.book_page", "handbook_app.step_page",
     "settings_rows.rows_page", "settings_rows.section_page",
+    "settings_rows.wide_page",
 }
 
 

@@ -26,6 +26,7 @@ with its note under the group.
 
 import uitree as ui
 import uitree_app
+import layout_base as _lb
 from ticks import _ticks_ms, _ticks_diff
 import ssh_service as _ssh
 import wallclock as _wc
@@ -105,7 +106,6 @@ s = ui.state(
            + [(k, ui.enum(*STEP_WORDS, init=STEP_WORDS[0])) for k, _l in IDLE]))
 
 
-ui.derive("two", cond="@desk && @wide")
 ui.derive("bar_hides", cond="has_front_bar && (has_front || has_start_in)")
 ui.derive("has_sleep", cond="has_idle_dim || has_idle_blank")
 ui.labels("homes", dict(zip(HOMES, _HOME_WORDS)))
@@ -325,16 +325,43 @@ def _nearly_full(free):
     return unit == "KB" or unit == "MB" and float(n) < 256
 
 
+# What the sections' list is made of: it is made again where one of these moves.
+_SECS_READ = ("kids", "free_word", "trial") + tuple("has_" + k for k in (
+    "brightness", "wifi", "screen", "idle_dim", "idle_blank", "savers", "sizes", "crisp_pixels", "pad_top", "webhost",
+    "offline", "usb_drive", "phone_keys", "fast", "kept_carts", "use_card", "backups", "update", "ota_channel",
+    "update_c6", "battery", "crash"))
+
+
 def _sections(sl, page):
-    """The sections with a row here, each with two or three of the rows in
-    it by name, or with what in it asks for a look. A list's first is
-    General, whose rows stand on the first page elsewhere."""
-    got = page.got
-    kids, offered = got["kids"], getattr(sl.ws.built("update_ui"), "offered", None)
-    if offered is not None and page.kept.get("offered") != offered:
-        page.kept["offered"], page.kept["ready"] = offered, "%s ready" % offered
-    ready = page.kept["ready"] if offered is not None else ""
-    free = got["free_word"]
+    got, kept = page.got, page.kept
+    offered = getattr(sl.ws.built("update_ui"), "offered", None)
+    was = kept.get("secs")
+    if was is None:
+        was = kept["secs"] = [None] * (len(_SECS_READ) + 2)
+    moved = was[-1] is not page.two or was[-2] != offered
+    for i in range(len(_SECS_READ)):
+        v = got[_SECS_READ[i]]
+        if was[i] != v:
+            was[i], moved = v, True
+    if moved:
+        was[-1], was[-2] = page.two, offered
+        _model(got, page.last, "secs", _made(got, page.two, "" if offered is None else "%s ready" % offered, sl._about))
+    sec = s.sec
+    if page.two:
+        for r in page.last["secs"]:
+            if r[0][1] == sec:
+                break
+        else:
+            sec = "general"
+    got["sec"], got["sec_name"] = sec, SEC_NAMES[sec]
+    got["sec_at"] = sec if page.two else ""
+
+
+def _made(got, two, ready, about):
+    """The sections with a row here, each with two of the rows in it by
+    name, or with what in it asks for a look. A list beside the open section
+    (`two`) begins with General, whose rows stand on the first page elsewhere."""
+    kids, free = got["kids"], got["free_word"]
     full = "Almost full" if _nearly_full(free) else ""
     rows = []
 
@@ -342,11 +369,12 @@ def _sections(sl, page):
         """Section `key` where it is `shown`; `words` its (row's name, whether it is here) in turn."""
         if shown:
             sub = alert or ", ".join([w for w, here in words if here][:2])
-            rows.append((("id", key), ("name", SEC_NAMES[key]), ("sub", sub[:1].upper() + sub[1:]),
-                         ("short", alert), ("tone", tone if alert else "")))
+            rows.append((("id", key), ("name", SEC_NAMES[key]),
+                         ("sub", sub[:1].upper() + sub[1:]), ("short", alert),
+                         ("tone", tone if alert else "")))
 
     grown = not kids
-    add("general", page.two, ("volume", True), ("brightness", got["has_brightness"]), ("Wi-Fi", got["has_wifi"]))
+    add("general", two, ("volume", True), ("brightness", got["has_brightness"]), ("Wi-Fi", got["has_wifi"]))
     add("display", got["has_screen"] or got["has_idle_dim"] or got["has_idle_blank"],
         ("which way up", got["has_screen"]), ("screensaver", got["has_savers"] and got["has_idle_blank"]),
         ("dimming", True))
@@ -365,13 +393,10 @@ def _sections(sl, page):
     add("updates", grown and (got["has_update"] or got["has_ota_channel"] or got["has_update_c6"] or got["trial"]),
         ("check for updates", got["has_ota_channel"]), ("from SD card", got["has_update"]),
         ("Wi-Fi chip", got["has_update_c6"]), alert="On trial" if got["trial"] else ready, tone="value")
-    add("console", grown or got["has_battery"] or sl._about,
+    add("console", grown or got["has_battery"] or about,
         ("name", grown), ("battery", got["has_battery"]), ("time zone", grown), ("version", True))
     add("dev", grown, ("system log", True), ("last crash", got["has_crash"]), ("performance", True))
-    _model(got, page.last, "secs", tuple(rows))
-    sec = "general" if page.two and not any(r[0][1] == s.sec for r in rows) else s.sec
-    got["sec"], got["sec_name"] = sec, SEC_NAMES[sec]
-    got["sec_at"] = sec if page.two else ""
+    return tuple(rows)
 
 
 def _front(ws, kept, got, last):
@@ -763,52 +788,43 @@ def _open_section(row):
 ui.action("section", "Section", _open_section, takes="row", hint="Open")
 
 
-def _list(sub):
-    with ui.rows("secs", current="sec_at"):
-        if sub:
-            ui.link("section", label="{.name}", sub="{.sub}", tone="{.tone}")
-        else:
-            ui.link("section", "{.short}", label="{.name}", tone="{.tone}")
-
-
-def _first(sub):
-    """General's rows, then the sections."""
-    with ui.group(""):
-        _general()
-    ui.rule()
-    with ui.group(""):
-        _list(sub)
-
-
-def _column(handheld, desk, shown):
-    """One column of rows: `handheld` to the glass's edge, `desk` with room
-    round it, where `shown`."""
-    with ui.group("", shown="!@desk"):
-        handheld()
-    with ui.split("row", (1,), align="start", pad=4, shown=shown):
-        with ui.group(""):
-            desk()
-
-
 def _section():
     ui.switch("sec", dict((k, SECTIONS[k][1]) for k in SECS))
 
 
+def _list():
+    with ui.rows("secs", current="sec_at"):
+        ui.link("section", label="{.name}", sub="{.sub}", tone="{.tone}")
+
+
 def rows_page():
+    """One column: General's rows, then the sections."""
     with ui.page(""):
-        _column(lambda: _first(False), lambda: _first(True), "@desk && !two")
-        with ui.split("row", (38, 62), rule=True, pad=4, shown="two"):
-            with ui.scroll("side"):
-                _list(True)
-            with ui.scroll("detail"):
-                ui.label("{sec_name}", face="title")
-                _section()
+        with ui.group(""):
+            _general()
+        ui.rule()
+        with ui.group("", shown="@desk"):
+            _list()
+        with ui.group("", shown="!@desk"):
+            with ui.rows("secs"):
+                ui.link("section", "{.short}", label="{.name}", tone="{.tone}")
 
 
 def section_page():
-    """The section shown as a page of its own."""
+    """A section as a page over that one."""
     with ui.page(""):
-        _column(_section, _section, "@desk")
+        _section()
+
+
+def wide_page():
+    """The sections beside the one that is open."""
+    with ui.page(""):
+        with ui.split("row", (38, 62), rule=True, pad=4):
+            with ui.scroll("side"):
+                _list()
+            with ui.scroll("detail"):
+                ui.label("{sec_name}", face="title")
+                _section()
 
 
 class RowsPage:
@@ -829,7 +845,10 @@ class RowsPage:
     TICK_MS = 1000              # the read of the sources that keep no gen
 
     def __init__(self, layer, host):
-        self.engine = uitree_app.hosted_page(rows_page, host, self, gen=True, env=layer)
+        glass = layer.ws.sys_canvas
+        # `two`: the sections stand beside the one that is open
+        self.two = _lb.metric_class() == _lb.DESK and glass.w > glass.h
+        self.engine = uitree_app.hosted_page(wide_page if self.two else rows_page, host, self, gen=True, env=layer)
         self.engine.lasting = True      # the layer keeps this page for the board's life
         self._layer = layer
         self._ws = layer.ws
@@ -838,7 +857,6 @@ class RowsPage:
         self.last = {}                  # each model's rows as this page last offered them
         self.kept = {}                  # what rows_read read from a source that has not moved since
         self.due = False                # a value may have moved: the next frame drawn reads them
-        self.two = False                # the first page and a section stand side by side
         self.fresh = False              # a read between frames moved a value: the gate draws one
         self._read_at = 0               # the last read's tick
         self._sys_gen = -1              # the settings rows' gen, the look's and the text size
@@ -901,10 +919,13 @@ class RowsPage:
         # The kids desk's rows are a finger's (owner, 2026-12-04: larger touch
         # targets), as a tap floor's are (moy_ui.h's MOY_UI_TAP_ROW)
         self._host.finger = self._ws.who.kids
-        two = desk and rect[2] * 3 > rect[3] * 4       # (`two`: the page's own words for it)
+        two = desk and rect[2] * 3 > rect[3] * 4
         self._host.column = not two
         if two != self.two:
+            if self.over():
+                self.engine.run(ui.pop, action="back")
             self.two, self.due = two, True
+            self.engine.pages[0], self.engine.root = wide_page if two else rows_page, None
 
     def draw(self, cv, th, rect, desk, dt, pressed=False):
         if self.due or self._gens_moved() or not pressed and self._ticked():

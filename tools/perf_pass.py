@@ -2080,8 +2080,8 @@ class Stage:
     def tree_pages(self):
         """The UI tree's targets (#352): `tree page open`, the median ms of
         the first frame of Settings opened over the idle desk; `tree page
-        scroll frame`, the median ms of the painted frames of its time
-        zones dragged and coasting; `press to glass`, from the frame that takes a
+        scroll frame`, the median ms of the painted frames of its
+        Achievements dragged and coasting; `press to glass`, from the frame that takes a
         press on its Time zone row to the end of the frame that first shows
         that page; and Long List's thousand rows scrolled the same way,
         `long list scroll frame` and `long list handler runs`, the engine's
@@ -2105,7 +2105,7 @@ class Stage:
                     opens.append(got[0][0] / 1000.0)
             self.metrics["tree page open"] = metric(statistics.median(opens) if opens else None, "ms",
                                                     LOWER, opens)
-            self._gx("ws.open_settings()\nws.settings_layer.open_page('tz')", strict=True)
+            self._gx("ws.open_settings()\nws.settings_layer.open_page('achievements')", strict=True)
             b.drain(2.0)
             frames = self._tree_scroll("settings")
             self.metrics["tree page scroll frame"] = metric(

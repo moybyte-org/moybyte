@@ -134,12 +134,9 @@ def test_the_toggle_is_the_registrys_and_never_kept(dev_port):
     assert ws.usb_pad is False                      # no mode: the honest answer
 
 
-def test_the_toggle_sits_in_general_under_the_usb_drive():
+def test_the_toggle_sits_with_the_games():
     from runtime import settings_rows
-    assert settings_rows.GENERAL[0] == "usb_pad"
-    src = Path(settings_rows.__file__).read_text()
-    body = src[src.index('ui.link("usb_drive"'):]
-    assert body.index("in GENERAL") < body.index('with ui.group(NAME_NO_KEYBOARD')
+    assert settings_rows.SEC_OF["usb_pad"] == "games"
 
 
 def test_the_drive_refuses_while_the_gamepad_has_the_port():
