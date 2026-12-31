@@ -1510,6 +1510,27 @@ def test_a_screen_the_other_way_up_is_the_panels_own_scan_and_declared(tmp_path)
         board_config.flips(tmp_path)
 
 
+def test_the_quarter_a_glass_scans_itself_comes_from_its_board_header(tmp_path):
+    """MOY_KERNEL_PANEL_NATIVE_TURNED (native/moy_kernel/moy_screen.h) over each
+    board's own angles: the quarter Settings calls fastest where a screen
+    has two."""
+    from tools import installer_build
+    native = {}
+    for d in ALL_DECLS:
+        ways = board_config.orientations(d.parent)
+        if not ways:
+            continue
+        header, = d.parent.glob("boards/*/mpconfigboard.h")
+        rot = installer_build.header_defines(header, ("MOY_KERNEL_PANEL_ROT", "MOY_KERNEL_PANEL_ROT_TURNED"))
+        src = tmp_path / "n.c"
+        src.write_text('#include "moy_screen.h"\nint main(void) { return MOY_KERNEL_PANEL_NATIVE_TURNED; }\n')
+        subprocess.run(["cc", "-I", str(ROOT / "native" / "moy_kernel"), str(src), "-o", str(tmp_path / "n")]
+                       + ["-D%s=%d" % kv for kv in rot.items()], check=True)
+        native[board_config.load(d.parent)["board"]["ota"]] = ways[subprocess.run([str(tmp_path / "n")]).returncode]
+    assert native == {"guition_p4": "portrait", "guition_s3": "portrait",
+                      "p4": "landscape", "elecrow_p4": "landscape"}
+
+
 def test_a_screen_that_turns_is_declared_in_board_toml_alone(tmp_path):
     """[panel] orientations (Settings' Screen): the board's own first, as its
     glass is, then the one it turns to; the image's profile carries it as

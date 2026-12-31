@@ -500,6 +500,9 @@ class _Screen:
     def screen_now(self):
         return self.now
 
+    def screen_native(self):
+        return "portrait"
+
     def screen(self, *name):
         if name:
             assert name[0] in self.ways
@@ -542,12 +545,14 @@ def test_screen_is_kept_for_the_next_start_which_settings_says_and_offers(tmp_pa
     drv.frame(1 / 30)
     s = settings_rows.s
     assert s.has_screen and s.screen == kept.name and s.screen_moved
+    assert s.screen_said == settings_rows.NEXT_START
     assert [r.v for r in s.screens] == list(ways) and all(r.word for r in s.screens)
     ws.toggles.set_screen(now)
     ws.settings_layer.rows.due = True   # a source with no gen: read within the second, here now
     drv.frame(1 / 30)
     assert kept.writes == [now] and ws.system.get("screen") is None
     assert s.screen == now and not s.screen_moved
+    assert s.screen_said == ("Upright is fastest on this screen" if "portrait" in ways else "")
     for way in ways[1:] + ways[:2]:             # round them all, and on to the second
         ws.settings_layer.step_row("screen", 1)
         assert kept.writes[-1] == way

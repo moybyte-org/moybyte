@@ -51,6 +51,10 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
 FRONT_FAILED = "%s is off: it failed twice at the start."
 SCREENS = {"portrait": "Upright", "portrait_flipped": "Upright, flipped",
            "landscape": "Sideways", "landscape_flipped": "Sideways, flipped"}
+FASTEST = {"portrait": "Upright is fastest on this screen",
+           "landscape": "Sideways is fastest on this screen", None: ""}
+# What Use SD card and Screen say beside them: a change is the next start's.
+NEXT_START = "Takes effect at the next start"
 PICTURES = ("normal", "sharp", "large")
 PICTURE_SAID = {"normal": "The usual size", "sharp": "The usual size, hard edges",
                 "large": "As big as fits, a bit softer"}
@@ -81,7 +85,7 @@ s = ui.state(
     front_off="",               # why the page last picked is off
     has_front=False, has_start_in=False,        # an app that can be the front page; what the console starts in
     screens=ui.model(key="v", v="", word=""),
-    screen=ui.row_of("screens"), screen_moved=False,
+    screen=ui.row_of("screens"), screen_moved=False, screen_said="",    # one line under it
     game_picture=ui.enum(*PICTURES, init="normal"), picture_said="",
     pad_side=ui.enum("beside", "top", init="beside"),
     pad_over=ui.enum("off", "top", init="off"), pad_fills=False,    # where a game fills the glass
@@ -267,6 +271,7 @@ def rows_read(sl, page):
         now, nxt = ws.toggles.screen()
         got["screen"] = nxt
         got["screen_moved"] = nxt != now
+        got["screen_said"] = NEXT_START if nxt != now else FASTEST[ws.toggles.screen_native()]
     gen = ws.system.gen()
     if kept.get("gen", -1) != gen or kept.get("system") is not ws.system:
         kept["gen"], kept["system"] = gen, ws.system      # the settings rows moved: read again
@@ -516,8 +521,6 @@ for _key, _label in IDLE:
 
 # -- the page -------------------------------------------------------------------
 
-# What Use SD card and Screen say beside them: a change is the next start's.
-NEXT_START = "Takes effect at the next start"
 BACK_SAID = "With nobody there. Over another app after %d minutes at least" % (OVER_APP // 60)
 
 
@@ -553,7 +556,7 @@ def rows_page():
                    shown="has_home_style")
             ui.seg("Screen", "screen", text="{.word}", look="cycle", on="screen_set",
                    shown="has_screen")
-            ui.info("", NEXT_START, shown="screen_moved")
+            ui.info("", "{screen_said}", shown="screen_said")
             ui.link("restart", shown="screen_moved")
             ui.slider("Volume", "volume", LEVELS["volume"][0], LEVELS["volume"][1], look="steps",
                       icon="{volume?:mute}", on="volume_set")

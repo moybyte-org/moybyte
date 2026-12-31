@@ -133,6 +133,14 @@ class SettingsToggles:
             return None
         return self._screen.screen_now(), self._screen.screen()
 
+    def screen_native(self):
+        """The quarter the glass scans by itself, "portrait" or "landscape",
+        whose pictures cost no turn; None where the screen has one quarter."""
+        ways = self.screen_ways()
+        if "portrait" in ways and "landscape" in ways:
+            return self._screen.screen_native()
+        return None
+
     def set_screen(self, name):
         """Keep `name`, one of `screen_ways`, for the next start: the screen
         turns at a start alone, which the row says, offering one. The kernel

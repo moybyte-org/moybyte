@@ -387,6 +387,13 @@ static mp_obj_t mod_screen_now(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_screen_now_obj, mod_screen_now);
 
+// screen_native() -> "portrait" or "landscape": the quarter this glass scans
+// by itself, whose pictures need no turn.
+static mp_obj_t mod_screen_native(void) {
+    return screen_name(MOY_KERNEL_PANEL_NATIVE_TURNED, false);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_screen_native_obj, mod_screen_native);
+
 // screen() -> the way the next start's screen stands; screen(name), one of
 // screen_ways(), keeps it (moy_screen.h): whether it wrote.
 static mp_obj_t mod_screen(size_t n_args, const mp_obj_t *args) {
@@ -964,6 +971,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_ways), MP_ROM_PTR(&mod_screen_ways_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_now), MP_ROM_PTR(&mod_screen_now_obj) },
+    { MP_ROM_QSTR(MP_QSTR_screen_native), MP_ROM_PTR(&mod_screen_native_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen_rot), MP_ROM_PTR(&mod_screen_rot_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },

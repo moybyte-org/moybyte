@@ -25,6 +25,10 @@ int moy_kernel_screen_rot(void);
 #ifndef MOY_KERNEL_PANEL_ROT_TURNED
 #define MOY_KERNEL_PANEL_ROT_TURNED MOY_KERNEL_PANEL_ROT
 #endif
+// Whether the glass's own scan is the turned screen's, whose pictures then go
+// out as they are; else it is the board's own (a driver that turns the
+// picture itself has the own one at 0 too).
+#define MOY_KERNEL_PANEL_NATIVE_TURNED (MOY_KERNEL_PANEL_ROT != 0 && MOY_KERNEL_PANEL_ROT_TURNED == 0)
 // Whether the console's screen is the other way up this start: half a turn
 // more, whichever quarter it stands in, on a board whose panel scans either
 // way (board.toml's [panel] flips, moy_board()->flips). The panel does it by
