@@ -278,7 +278,7 @@ static bool gap_take(void) {
 
 int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n) {
     raw_t r = { part, at, n, buf, ESP_FAIL };
-#if CONFIG_SPIRAM
+#if CONFIG_SPIRAM && defined(MOY_SAVE_HUSH_MS)
     while (moy_store_is_saver() && moy_store_hushed()) {    // moy_vol.h, THE HUSH
         moy_kvfs_raw_gap_end();         // the frames meanwhile want the feeder
         vTaskDelay(1);

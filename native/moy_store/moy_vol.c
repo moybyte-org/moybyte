@@ -201,6 +201,7 @@ int moy_store_is_saver(void) {
     return __atomic_load_n(&s_saver, __ATOMIC_ACQUIRE) == moy_store_me();
 }
 
+#ifdef MOY_SAVE_HUSH_MS
 static uint32_t s_hush_from, s_hush_ms;
 static uint32_t s_hush_left, s_hush_at; // the saver's own: the ms it may still wait, and since when it does
 
@@ -226,6 +227,7 @@ bool moy_store_hushed(void) {
     s_hush_at = on ? (now != 0u ? now : 1u) : 0u;
     return on;
 }
+#endif
 
 void moy_store_refill(bool on) {
     #ifdef QUIET

@@ -190,11 +190,14 @@ int moy_store_is_saver(void);
 // flash, each of which stands both cores still (moy_kvfs_raw). The saver takes
 // MOY_SAVE_HUSH_MS of it in all for each save (moy_store_hush_new), and none
 // while the VM waits for a write or the lock. moy_store_hushed is the saver's
-// question, asked once a tick: whether to wait one more.
+// question, asked once a tick: whether to wait one more. Not on a board with no
+// panel (its mpconfigboard.h's MOY_KERNEL_PANEL), where nobody edits.
+#if !defined(MOY_ON_BOARD) || defined(MOY_KERNEL_PANEL)
 #define MOY_SAVE_HUSH_MS 300u
 void moy_store_hush(uint32_t ms);
 void moy_store_hush_new(void);
 bool moy_store_hushed(void);
+#endif
 uintptr_t moy_store_me(void);           // the calling task, never 0
 // The ms since a store was last read or written (moy_store_tick says so by
 // moy_store_used), 0 while another task holds the lock or waits for it. The

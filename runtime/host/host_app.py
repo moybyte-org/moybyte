@@ -238,6 +238,7 @@ def _seed_system_carts(carts_dir):
     names = [n for n, m in mans if not _store_base.unseeded(m)]
     moy_carts.sweep_store(carts_dir, [{"title": m["title"]} for n, m in mans
                                       if n in names])
+    moy_carts.drop_retired(carts_dir, os.listdir(carts_dir))
     _store_base.seeded(carts_dir, names)
     if names:
         had = set(os.listdir(carts_dir))

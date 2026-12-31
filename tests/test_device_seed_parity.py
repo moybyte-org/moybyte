@@ -551,21 +551,20 @@ def test_the_sweep_runs_once_so_a_kids_own_cart_survives(tmp_path):
 
 def test_the_seed_mesh_leaves_a_store_the_installed_mesh_does_not(tmp_path):
     """The seed Mesh (moybyte.mesh.moy) left the seed set for moybyte-org/
-    carts, whose Mesh installs as mesh.moy: a store swept at generation 7 loses
-    the seed's folder at the next and keeps the installed one."""
-    from runtime import moy_carts
+    carts, whose Mesh installs as mesh.moy: a store loses the seed's folder
+    and keeps the installed one."""
+    from runtime import moy_carts, moy_catalogue
 
     root = str(tmp_path / "carts")
     moy_carts.ensure_dirs(root)
     seeded, installed = Path(root) / "moybyte.mesh.moy", Path(root) / "mesh.moy"
     for d in (seeded, installed):
         d.mkdir()
-        (d / "manifest.json").write_text('{"title": "Mesh"}')
-    with open(moy_carts.store_version_path(root), "w") as f:
-        f.write("moystore 1 7\n")
-    assert moy_carts.sweep_store(root) == 1
+        (d / "main.py").write_text("def _draw():\n    cls(0)\n")
+        (d / "manifest.json").write_text('{"title": "Mesh", "main": "main.py"}')
+    shelf = moy_catalogue.seed([], root, moy_catalogue.catalogue(root))
     assert not seeded.exists() and installed.is_dir()
-    assert moy_carts.load_retired_version(root) == moy_carts.RETIRED_GEN
+    assert [e["path"].rsplit("/", 1)[-1] for e in shelf] == ["mesh.moy"]
 
 
 def test_the_legacy_written_folder_leaves_a_store_once(tmp_path):

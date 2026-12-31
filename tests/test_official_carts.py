@@ -189,7 +189,7 @@ def keys(monkeypatch):
 
 
 # The seven carts cut from the seed set (owner, 2026-11-18): a store seeded
-# before that sweeps their folders once, and keeps every fixture's.
+# before that loses their folders and keeps every fixture's.
 CUT = ("hop_quest", "pixel_pet", "sky_run", "tiny_runner", "ocean_desktop",
        "open_machine", "moy_night")
 
@@ -199,24 +199,29 @@ def test_a_store_from_before_the_cut_sweeps_the_cut_carts_and_keeps_the_fixtures
     kept = ["moybyte.%s.moy" % f for f in ("bench", "star_catcher")]
     for name in ["moybyte.%s.moy" % c for c in CUT] + kept:
         os.makedirs(os.path.join(root, name))
-    moy_seed._save_store_version(root, moy_seed.STORE_FORMAT, 8)
-    assert moy_seed.sweep_store(root, export=None, board="b") == len(CUT)
+    assert len(moy_seed.drop_retired(root, os.listdir(root))) == len(CUT)
     assert sorted(n for n in os.listdir(root) if n.endswith(".moy")) == kept
     assert not set(SEEDS.iterdir()) & {SEEDS / ("moybyte.%s.moy" % c) for c in CUT}
 
 
 def test_a_store_from_before_tap_only_red_sweeps_tap_game_and_keeps_bullet_storm(tmp_path):
     """Tap Only Red, rebuilt in blocks, replaced Tap Game (owner, 2026-11-18):
-    a store swept before that sweeps Tap Game's folder once, and keeps Bullet
+    a store that holds Tap Game's folder loses it, and keeps Bullet
     Storm, which left the seed set to be an official cart only."""
     root = str(tmp_path / "carts")
     kept = ["moybyte.%s.moy" % f for f in ("bullet_storm", "tap_only_red")]
     for name in ["moybyte.tap_game.moy"] + kept:
         os.makedirs(os.path.join(root, name))
-    moy_seed._save_store_version(root, moy_seed.STORE_FORMAT, 9)
-    assert moy_seed.sweep_store(root, export=None, board="b") == 1
+    assert moy_seed.drop_retired(root, os.listdir(root)) == ["moybyte.tap_game.moy"]
     assert sorted(n for n in os.listdir(root) if n.endswith(".moy")) == kept
     assert not (SEEDS / "moybyte.tap_game.moy").exists()
+
+
+def test_no_cart_that_ships_is_a_retired_one():
+    """Else every start would delete it and seed it again."""
+    ships = {p.name for p in SEEDS.iterdir()}
+    assert not ships & set(moy_seed.RETIRED_FOLDERS)
+    assert all(moy_seed.removable(n) for n in moy_seed.RETIRED_FOLDERS), "a built-in's, and no core one"
 
 
 def test_the_test_fixtures_are_the_ones_the_owner_named():
