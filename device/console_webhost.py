@@ -486,7 +486,7 @@ def console_official(ws):
             locked=lambda: ssh_service.is_set(ws),
             unlock=lambda pw: ssh_service.is_password(ws, pw),
             offline=getattr(ws, "console_offline", None),
-            held=open_guard.held_here, glass=lambda: (ws.sys_canvas.w, ws.sys_canvas.h))
+            held=open_guard.held_here, glass=lambda: ws.panel_wh)
     except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
         print("official carts unavailable:", exc)
         return None

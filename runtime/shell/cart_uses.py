@@ -25,8 +25,8 @@ def _wallpaper_on(ws, cart):
 def _wallpaper(ws, cart):
     """On the desk as Appearance puts it there, a yes asked first where the
     cart waits for one."""
-    look, cv = ws.look, ws.sys_canvas
-    why = screen_why(cart, (cv.w, cv.h), True)
+    look = ws.look
+    why = screen_why(cart, ws.panel_wh, True)
     if why is None and look.wallpaper_waits(cart) and ws.notices.ask_first(cart, _wallpaper, ws, cart):
         return
     rc = look.select_wallpaper(look.wp_id_for(cart)) if why is None else None
@@ -81,8 +81,7 @@ _SAVER = (_saver_on, _saver)
 def _of(ws, cart):
     """`cart`'s pair of USES, or the saver's for a wallpaper that is one here."""
     if cart["type"] == "wallpaper":
-        cv = ws.sys_canvas
-        glass = (cv.w, cv.h)
+        glass = ws.panel_wh
         if screen_why(cart, glass) is None and screen_why(cart, glass, True) is not None:
             return _SAVER
     return USES[cart["type"]]
