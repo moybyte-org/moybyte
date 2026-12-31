@@ -214,6 +214,13 @@ def _jverb(verb):
 def _jmade():
     p = ws.cart.get('path')
     return None if p is None else (_jsum(p + '/blocks.json'), _jsum(_jjump['path'] + '/blocks.json'))
+def _jwhere():
+    # what stands on the glass, for a step that did not happen
+    app = ws.editor_app
+    j = app and app._junior()
+    return (ws.screen, list(getattr(ws.wm, 'window_kinds', lambda: [])()), ws.pointer.down,
+            'read only' if app is not None and app.project is not None and app.project.read_only else '',
+            j and ('picker', j.pick, 'word shown', j.held, 'rules', [r.when for r in j.strips()]))
 """
 
 # What the walk changed, put back: each its own short command, since a
@@ -242,6 +249,7 @@ class Walk:
 
     def __init__(self, board):
         self.b = board
+        self.tapped = []
         self.taps = 0
         self.keys = 0
 
@@ -255,12 +263,20 @@ class Walk:
             got = self.val(expr)
             if got:
                 return got
-            assert time.time() < end, "%s did not happen in %gs" % (what, timeout)
+            assert time.time() < end, "%s did not happen in %gs: %s" % (
+                what, timeout, self.where())
             self.b.drain(0.2)
+
+    def where(self):
+        """The glass, the last taps sent and the ones the console heard."""
+        heard = [ln[len("REMOTE tap "):] for ln in self.b.lines if ln.startswith("REMOTE tap ")]
+        return "the glass %s, tapped %s, the console heard %s" % (
+            self.b.pyval("ws._g['_jwhere']()", timeout=30), self.tapped[-3:], heard[-3:])
 
     def tap(self, rect, what):
         assert rect, "%s is not on the glass" % what
         x, y, w, h = rect
+        self.tapped.append((what, x + w // 2, y + h // 2))
         self.b.tap(x + w // 2, y + h // 2, settle=0.3)
         self.taps += 1
 
