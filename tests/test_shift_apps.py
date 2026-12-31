@@ -19,7 +19,9 @@ import ctypes
 import pytest
 
 from cart_store_fixtures import MemNet, Repo
-from runtime import host_app, moy_carts, ui_draw
+from runtime import host_app, idle_ladder, moy_carts, ui_draw, usb_drive
+from runtime.host import moy_loop
+from test_settings_layer_pixels import _UsbLever
 from ws_helpers import hold_ticks, no_unlock_banner, quiesce, seed_stories, select_on_home, shelf_cart
 
 _DT = 1 / 30
@@ -146,7 +148,7 @@ def _console(tmp_path, app, ships, desk=False, chip=False, big=False):
         _log_ring(60)                       # the System log, its ring screens of records
         ws.open_settings()
         ws.settings_layer.open_page("log")
-    elif app in ("settings", "licences", "achievements"):
+    elif app in ("settings", "licences", "achievements", "tz"):
         ws.open_settings()
         if app != "settings":
             ws.settings_layer.open_page(app)
@@ -313,7 +315,7 @@ class Pair:
 
 # Get Carts (`getcarts`, set up in Pair above) is an app_layer page, which
 # draws no shift frames yet: it rejoins when the engine gives them one.
-APPS = ("settings", "licences", "achievements", "log", "myart", "files", "storybook",
+APPS = ("settings", "licences", "achievements", "tz", "log", "myart", "files", "storybook",
         "junior")
 
 
@@ -336,6 +338,38 @@ def test_drags_flings_and_key_steps_shift_byte_for_byte(tmp_path, app, bufs):
     p.settle()
     assert p.share() > 0.5, "%s shifted or drew rows on %.2f of its painted frames: %r" % (
         app, p.share(), p.kinds)
+
+
+@pytest.mark.parametrize("desk", (False, True))
+@pytest.mark.parametrize("page", ("saver", "paired", "computers", "bt", "crash", "usb"))
+def test_settings_short_pages_hold_every_frame_to_a_whole_draw(tmp_path, page, desk):
+    """The pages beside Time zone that Settings hosts, dragged, stepped by keys and left at rest:
+    what a frame leaves standing of the last is what a whole draw shows."""
+    p = Pair(tmp_path, "settings", 3, desk=desk)
+    for ws in (p.a, p.b):
+        # what a board has and the host has not
+        ws.idle_ladder = idle_ladder.IdleLadder(ws, moy_loop, 300)
+        ws.usb_drive = usb_drive.UsbDrive(_UsbLever(), lambda: None, lambda: None, lambda: True, dev_channel=True)
+        ws.settings_layer.rows.due = True
+        ws.settings_layer.open_page(page)
+        assert ws.settings_layer.page == page
+    for _ in range(4):
+        p.frame()
+    if desk:
+        x, y, w, h = p.a.wm.windows["settings"].content_rect()
+    else:
+        lay = p.a.layout
+        x, y, w, h = lay.cx, lay.cy, lay.cw, lay.ch
+    for dy in (-h // 2, h // 3):
+        p.drag(x + w // 2, y + h * 2 // 3, dy)
+        for _ in range(12):
+            p.frame()
+    for key in ("down", "a"):
+        if p.a.settings_layer.page is None:
+            break                       # its Back
+        p.both("press", key)
+        for _ in range(6):
+            p.frame()
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
@@ -944,7 +978,7 @@ def test_a_cards_drag_draws_none_of_the_cards_it_moved(tmp_path):
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
-@pytest.mark.parametrize("page", ("achievements", "licences"))
+@pytest.mark.parametrize("page", ("achievements", "licences", "tz"))
 def test_a_page_closed_twice_leaves_the_rows_on_the_glass(tmp_path, page, bufs):
     """Settings in a desk window on a glass of `bufs` buffers presented in
     turn, painted when the console's gate says: a page opened from its rows
