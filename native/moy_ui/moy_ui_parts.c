@@ -2934,7 +2934,7 @@ int moy_ui_row2(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_row2_t *r, 
                   pal(&d, tok(&d, MOY_UI_T_VALUE_INK, MOY_UI_T_PANEL)), ch + 2 * k)
              + 6 * k;
     }
-    text_cut(&d, &fc, r->sub, tx, l1 + lh, ch, right - tx - cw, pal(&d, unread ? ink : dim), sc);
+    text_cut(&d, &fc, r->sub, tx, l1 + lh, ch, right - tx - cw, pal(&d, r->tone ? r->tone - 1 : unread ? ink : dim), sc);
     return MOY_UI_OK;
 }
 

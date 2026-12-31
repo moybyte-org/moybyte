@@ -62,8 +62,7 @@ def page():
             ui.link("same", "", label="2 Players · Same screen",
                     icon="game", tone="{same_tone}", shown="!same_sub")
             ui.link("same_dim", "", label="2 Players · Same screen",
-                    sub="{same_sub}", icon="game", tone="{same_tone}",
-                    shown="same_sub")
+                    sub="{same_sub}", icon="game", shown="same_sub")
         with ui.group("Players", shown="card=host || card=guest"):
             ui.info("{p1_label}", "{p1_val}", icon="smile")
             ui.info("{p2_label}", "{p2_val}", icon="{p2_icon}")
@@ -73,5 +72,4 @@ def page():
                         icon="{.icon}", tone="{.tone}", signal="{.signal}",
                         shown="!.has_sub")
                 ui.link("pick_sub", "{.value}", label="{.label}", sub="{.sub}",
-                        icon="{.icon}", tone="{.tone}", signal="{.signal}",
-                        shown=".has_sub")
+                        icon="{.icon}", shown=".has_sub")

@@ -1322,10 +1322,12 @@ int moy_ui_bubble(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_bubble_t 
 // right on the title's line in the caption face's dim ink; under them `sub`
 // in the caption face and, at its right, `count` as a badge (`value` under
 // `value_ink`, its ends round). A row with a count draws its title in
-// `value` and its sub line in `ink`, else in `ink` and the dim ink.
+// `value` and its sub line in `ink`, else in `ink` and the dim ink; `tone`
+// inks the sub line.
 typedef struct {
     moy_ui_span_t lead, title, tag, mark, value, sub, count;
     int16_t person, pad;
+    int16_t tone;               // 1 more than the sub line's ink; 0: the row's own
 } moy_ui_row2_t;
 int moy_ui_row2(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_row2_t *r, int fs,
                 int desk);
