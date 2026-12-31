@@ -617,7 +617,7 @@ def _desk():
                     ui.label("{name}", face="title")
                     ui.label("{genre}", tone="dim", face="caption", shown="genre")
                     ui.label("{src}", tone="dim", face="caption", shown="src")
-                    ui.label("{state}", icon="{state_icon}", tone="{state_tone}", wrap="word", lines=3,
+                    ui.label("{state}", icon="{state_icon}", tone="{state_tone}", wrap="word", lines=4,
                              shown="state && !busy")
             ui.label("{desc}", wrap="word", lines=3, shown="desc")
             _facts()
@@ -2131,11 +2131,11 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             why = self.blocker(row)
             if why:
                 return (self._room_words(row, why, "update"), "warn", "")
+            if row["plan"]["over"]:
+                return (_ci.OFF_FIRST, "", "value")     # alone, so it shows whole
             ready = "Update ready"
             if row.get("had") and not self.desk:
                 ready += ": %s%s%s" % (row["had"], arrow, c["version"])
-            if row["plan"]["over"]:
-                ready += ". " + _ci.OFF_FIRST
             return (ready, "getcarts", "value")
         if self._again(row):
             why = self.blocker(row)
