@@ -137,7 +137,7 @@ class Repo:
             "external": [],
             "build": {"commit": "0" * 40, "keys": {}, "modules": {}, "pins": {}},
         }
-        said = {k: moybyte[k] for k in ("api", "screen", "saver") if k in moybyte} if moybyte else {}
+        said = {k: moybyte[k] for k in ("api", "min_screen", "saver") if k in moybyte} if moybyte else {}
         if said:
             entry["moybyte"] = said
         if mirror:

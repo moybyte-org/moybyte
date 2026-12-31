@@ -529,7 +529,7 @@ def test_a_page_leaves_out_what_the_console_s_screen_is_too_small_for(page, zero
     makes and on one the console does; a console with no screen (None) leaves
     it to the page, whose own is large enough here."""
     ws, app, worker, proot, _landed = page
-    repo = _shelf(zero, perms={"screen": [200, 300]})
+    repo = _shelf(zero, perms={"min_screen": [200, 300]})
     if read:
         worker.readable[repo.url("index.json")] = zero.net.routes[repo.url("index.json")]
     zero.official.glass = lambda: glass
@@ -542,7 +542,7 @@ def test_a_page_leaves_out_what_the_console_s_screen_is_too_small_for(page, zero
 
 
 def test_a_console_refuses_to_install_what_its_screen_is_too_small_for(zero):
-    repo = _shelf(zero, perms={"screen": [200, 300]})
+    repo = _shelf(zero, perms={"min_screen": [200, 300]})
     zero.official.glass = lambda: (160, 128)
     assert "moymesh.moy" not in [c["folder"] for c in _check(zero)["carts"]]
     doc = _install(zero, repo, "moymesh")

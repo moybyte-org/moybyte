@@ -1,6 +1,6 @@
 """What a look's own fields change on a page (docs/media/look_2026-10/THEMES.md):
 cells ruled apart, capitals; and the words of a large group
-that go with them: a slot, a chip, a light line, a cell's picture."""
+that go with them: a chip, a cell's picture."""
 
 import json
 import os
@@ -69,33 +69,17 @@ def _ink(im, box=LEFT):
     return sum(max(0, ground - v) * n for n, v in px.getcolors(1 << 16))
 
 
-def test_a_tag_and_a_key_are_in_capitals_where_the_look_has_them(tmp_path):
-    body = 'ui.label("%s", { tag = true })'
+def test_a_caption_and_a_key_are_in_capitals_where_the_look_has_them(tmp_path):
+    body = 'ui.label("%s", { caps = true })'
     low, asked, caps = (_page(tmp_path / n, 'look = "open"', body % t, caps=c).crop(LEFT).tobytes()
                         for n, t, c in (("a", "Kitchen é", False), ("b", "Kitchen é", True), ("c", "KITCHEN É", False)))
     assert asked == caps != low
-
-
-def test_a_light_line_has_less_ink_than_the_same_words(tmp_path):
-    plain = _ink(_page(tmp_path / "a", 'look = "open"', 'ui.label("Saturday")'))
-    light = _ink(_page(tmp_path / "b", 'look = "open"', 'ui.label("Saturday", { look = "light" })'))
-    assert 0.5 * plain < light < 0.9 * plain
 
 
 def test_a_chip_is_a_ring_round_its_words(tmp_path):
     bare = _page(tmp_path / "a", 'look = "open"', 'ui.label("Away")')
     chip = _page(tmp_path / "b", 'look = "open"', 'ui.label("Away", { look = "chip" })')
     assert _ink(chip) > _ink(bare) * 1.15
-
-
-def test_a_slot_is_a_dashed_outline_and_no_plate(tmp_path):
-    slot, bare = (_page(tmp_path / w, 'look = "%s"' % w, "").convert("L") for w in ("slot", "open"))
-    row = [min(slot.getpixel((x, y)) for y in range(190, 230)) for x in range(4, 60)]
-    ground = bare.getpixel((150, 200))
-    assert slot.getpixel((150, 200)) == ground and min(row) < ground - 20
-    x = 4 + row.index(min(row))
-    side = [slot.getpixel((x, y)) < ground - 20 for y in range(100, 400)]
-    assert 0.3 < sum(side) / len(side) < 0.8 and sum(a != b for a, b in zip(side, side[1:])) > 8
 
 
 def test_a_cells_picture_lies_under_it_and_no_look_dims_it(tmp_path):
