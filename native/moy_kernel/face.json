@@ -212,6 +212,7 @@
       {"py": "alarm(pid, ms, wakes=True)", "hand": true},
       {"py": "clock(step_ms)", "c": "moy_evq_clock", "absent": ["mp"]},
       {"py": "woke()", "c": "moy_evq_woke", "example": []},
+      {"py": "rung()", "c": "moy_evq_rung", "example": []},
       {"py": "termed()", "c": "moy_evq_termed", "example": []},
       {"py": "items_hand(pid, h, kind, name, rw)", "c": "moy_items_hand", "span": ["kind", "name"], "example": [901, 3, "file", "a.txt", true]},
       {"py": "items_end(pid, h=0)", "c": "moy_items_end", "example": [901]},

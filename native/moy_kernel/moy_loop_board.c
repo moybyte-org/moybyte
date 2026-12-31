@@ -407,9 +407,13 @@ static void *b_alloc(size_t n) {
 }
 
 // The webhost wants its Python half while it joins, serves or says goodbye,
-// and the scheduler its `woken` while a service's task wants the VM.
+// and the scheduler its `woken` while a service's task wants the VM and its
+// tick while a timer that went off waits for it.
 static uint32_t b_services(void) {
     uint32_t bits = moy_evq_wants() != 0u ? MOY_SVC_TASKS : 0u;
+    if (moy_evq_rung()) {
+        bits |= MOY_SVC_SCHED;
+    }
     #if MOY_ON_BOARD && defined(MOY_NET_WIFI) && MOY_NET_WIFI
     moy_wc_state_t wc;
     moy_wc_state(&wc);

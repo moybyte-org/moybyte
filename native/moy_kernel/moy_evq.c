@@ -1172,22 +1172,36 @@ uint32_t moy_evq_timers_run(void) {
     return next;
 }
 
-uint32_t moy_evq_fired(void) {
-    uint32_t id = 0;
-    MOY_SYNC_LOCK(&s_lock);
-    for (uint32_t i = 0; id == 0u && i < MOY_EVQ_PROCS; i++) {
+// The first timer of a VM queue whose process is not suspended that went off, or
+// was due before `now`; NULL for none. Under the lock.
+static evq_timer_t *vm_rung(uint64_t now) {
+    for (uint32_t i = 0; i < MOY_EVQ_PROCS; i++) {
         q_t *q = s_q[i];
         if (q == NULL || !(q->flags & MOY_EVQ_VM) || moy_super_held(s_pid[i])) {
             continue;
         }
         for (uint32_t k = 0; k < MOY_EVQ_TIMERS; k++) {
             evq_timer_t *t = &q->tm[k];
-            if (t->id != 0u && t->fired) {
-                id = timer_taken(t);
-                break;
+            if (t->id != 0u && (t->fired || t->due < now)) {
+                return t;
             }
         }
     }
+    return NULL;
+}
+
+uint32_t moy_evq_fired(void) {
+    MOY_SYNC_LOCK(&s_lock);
+    evq_timer_t *t = vm_rung(0u);
+    uint32_t id = t != NULL ? timer_taken(t) : 0u;
     MOY_SYNC_UNLOCK(&s_lock);
     return id;
+}
+
+bool moy_evq_rung(void) {
+    uint64_t now = timers_ms();
+    MOY_SYNC_LOCK(&s_lock);
+    bool rung = s_woke_n != 0u || (s_timers != 0u && vm_rung(now) != NULL);
+    MOY_SYNC_UNLOCK(&s_lock);
+    return rung;
 }
