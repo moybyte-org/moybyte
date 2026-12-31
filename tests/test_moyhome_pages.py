@@ -144,7 +144,8 @@ def test_a_timer_that_ends_says_so_until_it_is_answered(hand):
     hand.lua("SHIFT = 61")
     hand.until(lambda w: w[1] == 1)
     place = hand.where()[0]
-    assert hand.ws.run.page_stays == (hand.value("home_now().shown.rung_is") == "up")
+    hand.until(lambda _: hand.ws.run.page_stays)        # (told by the frame that draws it)
+    assert hand.value("home_now().shown.rung_is") == "up"
     assert hand.where()[:2] == (place, 1)
 
 

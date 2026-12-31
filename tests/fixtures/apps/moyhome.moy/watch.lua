@@ -115,9 +115,14 @@ end
 function Home(o)
     local H, asks, n, came, read, new = { link = "start", up = false }, {}, 0, {}, nil, true
     local there, looks, down = false, true, 0
+    local full = {}                     -- what the service's box had no room for, in its order
     local function say(...)
-        local got = moybyte.send(ME, "tell", ...)
-        return got > 0 or got == FULL
+        local got = #full > 0 and FULL or moybyte.send(ME, "tell", ...)
+        if got == FULL then full[#full + 1] = table.pack(...) end
+        return got ~= 0
+    end
+    local function again()
+        while full[1] and moybyte.send(ME, "tell", table.unpack(full[1], 1, full[1].n)) ~= FULL do table.remove(full, 1) end
     end
     local function hello()
         there = say(looks and "open" or "rest", new, o.known())
@@ -216,6 +221,7 @@ function Home(o)
     end
     -- Once a second: a service that ended, whoever ended it, is asked for again.
     function H.beat()
+        again()
         if there then down = 0 return end
         down = down + 1
         if down % 5 == 0 then moybyte.service_start() end
@@ -226,6 +232,7 @@ function Home(o)
         ui.post("told")
     end)
     moybyte.on("service", function(_, is)
+        full = {}
         if is == "up" then
             read = nil
             hello()

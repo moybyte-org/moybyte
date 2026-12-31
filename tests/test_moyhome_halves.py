@@ -137,6 +137,13 @@ def test_a_telling_that_was_cut_off_is_taken_up_by_the_beat(service):
     assert service("BEAT() RUN(100)", "NOTED") == ["Smoke: Hall"]
 
 
+def test_what_a_full_box_refused_is_said_again_in_its_order(lua):
+    lua("""H = Home({ heard = function() end, known = function() return {} end, link = function() end })
+        HERE = -2 H.open() H:act("lamp", "on") SENT = {}
+        H.beat() TRIED = #SENT SENT, HERE = {}, 1 H.beat() H.beat()""")
+    assert lua("", "{ TRIED, #SENT, SENT[1][2], SENT[2][2] }") == [1, 2, "open", "do"]
+
+
 def test_a_service_that_ends_leaves_no_request_waiting(lua):
     lua("""H = Home({ heard = function() end, known = function() return {} end, link = function() LINK = H.link end })
         H.open() H:act("lamp", "on", nil, function(ok, why) DID = why end) ON.service("system", "down") H.tell()""")

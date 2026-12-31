@@ -100,7 +100,7 @@ class Room:
 
     def crash(self):
         """The window ends with no goodbye, its line left as it was."""
-        self.window.lua.exec("ui.post('beat') dress = nil _draw = function() error('gone') end", "ask")
+        assert self.window.lua.exec("_update = function() error('gone') end", "ask") is None    # (a page at rest has no _draw)
         self.until(lambda: self.window.cart_error is not None)
 
     def is_(self, id_, state):

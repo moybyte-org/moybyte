@@ -219,8 +219,11 @@ bool moycore_svc_pool_stats(size_t *high, uint32_t *misses);
 // on a board with no PSRAM, it starts at once, so the state holds about
 // what it uses and one cycle's garbage rather than twice that, and the
 // budget is spent on what the service keeps. Moy Mesh's state on the
-// boards' model (tests/test_code_area.py) holds about half at 100.
-#ifndef MOY_HAS_PSRAM
+// boards' model (tests/test_code_area.py) holds about half at 100. A step
+// walks about the whole heap, so at 100 every 8 KB made costs a walk: Moy
+// Home's calls take fifteen times as long (2026-12-31, on a PC), and the PC's
+// library goes by the PSRAM boards' 200 (runtime/host/host_native.py).
+#if !defined(MOY_HAS_PSRAM) && !defined(MOYCORE_SVC_GC_PAUSE)
 #define MOYCORE_SVC_GC_PAUSE 100
 #endif
 
