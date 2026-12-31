@@ -370,7 +370,7 @@ def test_the_index_says_which_screen_the_moving_wallpapers_are_for(tmp_path):
         saver = {"saver": GORGES} if name == "emerald_gorge" else {}
         assert ci.small_why(e, (800, 480)) == FOR_LARGE and ci.small_why(e, (800, 1280)) is None
         assert {ci.small_why(e, g) for g in ((320, 240), (320, 480), (480, 320))} == {None if saver else FOR_LARGE}
-        assert ci.listing(e)["moybyte"] == dict({"api": 34, "min_screen": [1024, 600]}, **saver), "the page's list says so too"
+        assert ci.listing(e)["moybyte"] == dict({"api": 34, "min_screen": [1024, 600], "type": "wallpaper"}, **saver), "the page's list says so too"
 
 
 def test_an_install_from_anywhere_is_refused_in_words(tmp_path):
