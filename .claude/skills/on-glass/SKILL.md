@@ -70,7 +70,7 @@ goes into a file, a commit or a report.
 MANIFEST` takes a pair that is signed already (you never sign, nor ask for a
 key), installs it on trial, and the old version comes back by itself after ten
 minutes; `update keep` runs seven checks and keeps it when all pass; `update
-back` puts the old one back at once; `update status` says where it stands. `--skip CHECK` needs the owner's word, as
+back` puts the old one back at once; `update status` says where it stands and whether a try could go back: ask it first. `--skip CHECK` needs the owner's word, as
 `--asked` does. An image that changes the partition table or the store's format
 goes on by the cable.
 

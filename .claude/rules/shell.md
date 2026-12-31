@@ -86,9 +86,9 @@ to whoever called it.
   2026-12-06). On a board with a desk the Editor is always a window: a Make pick,
   CHANGE or NEW from the console-mode home goes back to the desk first
   (owner, 2026-10-20), and its X comes back (`Workstation.editor_closed`).
-  **Wallpapers are backdrop-only**: on none of the tabs that run, chosen in the **Appearance app**
-  (wallpaper + panel theme — the ONE appearance surface; Settings' APPEARANCE
-  action row deep-links to it, the old WALLPAPER/THEME stepper rows are gone),
+  **Wallpapers are backdrop-only**: on none of the tabs that run, chosen on Settings'
+  **Theme and wallpaper** page (the ONE appearance surface; the desk's
+  right-click menu opens it too),
   still editable on Make.
 - **Lay out in the content rect, never under a bar's rows.** A surface under
   the host's bar takes its geometry from its layout's `cx`/`cy`/`cw`/`ch`
