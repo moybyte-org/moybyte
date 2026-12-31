@@ -1748,6 +1748,8 @@ class Workstation:
         (`fit_glass`: kept and clamped) and the tier (`place_tier`). What
         runs keeps running. False where the size did not move."""
         glass = self.glass
+        picked, self.look.zoom_picked = self.look.zoom_picked, False
+        was = self.wm.mode
         mw, mh = _layout_base.HANDHELD_MIN_WH
         w, h = max(mw, int(w)), max(mh, int(h))
         if glass is None or (glass.w, glass.h) == (w, h):
@@ -1783,6 +1785,11 @@ class Workstation:
             self.place_tier()
         finally:
             self.glass_moving = False
+        if picked and self.wm.mode != was:
+            # a UI size at which the desk gives way to the handheld's home, or comes back:
+            # Settings again on its row, so the next tap can take it back
+            self.open_settings()
+            self.settings_layer.show_row("zoom")
         self.frame_state.dirty = True
         self.mark_dirty()
         return True

@@ -299,6 +299,7 @@ class Appearance:
         # at 1 there, and there is no Text size row. None on a glass of
         # fixed size.
         self.zoom = None
+        self.zoom_picked = False    # a pick the glass has not taken yet (`Workstation.resize_glass`)
         self.zooms = (0, 1)
         offered = self.font_scales()
         self.font_scale = max([f for f in offered if f <= max(1, int(font_scale))] or [1])
@@ -1582,6 +1583,7 @@ class Appearance:
         """Settings' UI size: the choice the page applies (the frame's
         `zoom`) and keeps for this browser, resizing the glass."""
         if self.zoom is not None and zoom in self.zooms:
+            self.zoom_picked = zoom != self.zoom
             self.zoom = zoom
 
     def font_scales(self):

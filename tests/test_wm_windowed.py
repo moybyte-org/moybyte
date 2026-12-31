@@ -5544,6 +5544,52 @@ def test_settings_ui_size_row_is_the_zoomed_glass_s(tmp_path):
     assert hasattr(settings_rows, "zoom_set")
 
 
+def test_a_ui_size_that_changes_the_kind_of_home_opens_settings_on_its_row(tmp_path):
+    """A UI size too large for the desk stands the handheld's home, and one that fits it gives the desk
+    back: either way Settings is up with the row focused and in view, so the next tap takes it back. A
+    size that keeps the desk, and a page that only got smaller, open nothing."""
+    from runtime.dev_channel import _remote_state
+    from runtime.host_app import ConsoleDriver, desk_glass
+    from runtime import layout_base as lb
+    ws = _moy_desk(tmp_path)
+    ws.look.zoom_glass(0, (0, 50, 100, 200))
+    drv = ConsoleDriver(ws)
+
+    def glass(w, h, zoom=None):             # the page's answer to a pick (web_boot.glass)
+        if zoom is not None:
+            ws.look.set_zoom(zoom)          # (settings_rows.zoom_set)
+        ws.look.zoom_glass(ws.look.zoom, ws.look.zooms)
+        ws.resize_glass(w, h, lb.desk_diagonal_in(w, h, desk_glass()) if w >= 1024 else None)
+        for _ in range(4):
+            drv.frame(1 / 30)
+
+    def on_the_row():
+        got = _remote_state(ws)["settings"]
+        y, h = got["focus_box"][1], got["focus_box"][3]
+        tall = got["content"][3] if "content" in got else ws.sys_canvas.h
+        return ws.wm.stack.top() == "settings" and got["focus"] == "zoom" and 0 <= y <= tall - h
+    glass(1920, 1080)
+    assert ws.wm.stack.top() == "desk"
+    ws.open_settings()
+    ws.settings_layer.show_row("zoom")
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert on_the_row()
+    glass(1280, 720, 100)
+    assert ws.wm.mode == "desktop" and on_the_row()
+    for _ in range(2):
+        glass(960, 540, 200)
+        assert ws.wm.mode == "console" and on_the_row()
+        glass(1280, 720, 100)
+        assert ws.wm.mode == "desktop" and ws.wm.focus_key == "settings" and on_the_row()
+    glass(960, 540, 200)
+    ws.home.go_home()
+    glass(1280, 720)                        # the browser's window, not a pick
+    assert ws.wm.mode == "desktop"
+    glass(569, 240)
+    assert ws.wm.mode == "console" and ws.wm.stack.top() == "launcher"
+
+
 def test_every_window_buffer_retains_one_frame(tmp_path):
     """(#113) A window buffer holds its LAST paint, so it advertises
     RETAINED_FRAMES = 1, never the class default 2 the root's ping-pong
