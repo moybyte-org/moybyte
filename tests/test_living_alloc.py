@@ -33,7 +33,7 @@ if sys.argv[1] in SPRITES:
     ns = {"spr": None, "pal": None}
     over.names(ns)
     over.hour = hour
-    moybyte.LIVING[0] = over
+    moybyte.LIVING[0] = over.picture
     exec(open(folder + "main.py").read(), ns)
     over.update, over.draw = ns["_update"], ns["_draw"]
     lv.over = over

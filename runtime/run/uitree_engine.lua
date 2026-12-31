@@ -1113,7 +1113,7 @@ local function live(ahead)              -- `ahead`: how long till the frame that
   local went = now - LIVE.at
   if went + ahead < LIVES or now - LIVE.rest < SOON then return end
   LIVE.at = now
-  if moybyte and moybyte.lit and moybyte.lit() == 0 then return end
+  if moybyte and moybyte.lit and moybyte.lit() == false then return end
   if X:pics_alive(math.min(100, went // 1)) then X:moved() end
 end
 
