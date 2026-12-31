@@ -108,6 +108,8 @@
 # unchanged on host and device. Globals are hoisted with `global` wherever a
 # function assigns one (MicroPython needs this), and never otherwise.
 
+import gc as _gc
+
 try:
     import json
 except ImportError:  # pragma: no cover
@@ -2185,10 +2187,29 @@ def compile_blocks(program):
             return done.value
 
 
+FRESH = 1                       # a step's word: the next one wants a heap just collected
+
+
+def in_one(make):
+    """`make()`, a text in one long piece, on a heap collected a moment ago. Where no run
+    is long enough the heap grows at once: a collection first, as an allocation makes one
+    by itself, would hold the frame for nothing."""
+    on = _gc.isenabled()
+    _gc.disable()
+    try:
+        return make()
+    except MemoryError:         # a heap that cannot grow
+        pass
+    finally:
+        if on:
+            _gc.enable()
+    return make()
+
+
 def compile_steps(program):
     """`compile_blocks` a statement at a time, so a frame can take a few: a
-    generator whose return value is the source. `program` stays as it is
-    until it ends."""
+    generator whose return value is the source, FRESH before the step that
+    makes it one text. `program` stays as it is until it ends."""
     if not isinstance(program, dict):
         raise BlockError("program is not a dict")
     program = _clear_of_world(program)
@@ -2507,7 +2528,8 @@ def compile_steps(program):
             out.append("")
             out.append(text.rstrip("\n"))
     out.append("")
-    return "\n".join(out)
+    yield FRESH
+    return in_one(lambda: "\n".join(out))
 
 
 # ============================================================================
