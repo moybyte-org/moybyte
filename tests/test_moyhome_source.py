@@ -1,4 +1,4 @@
-"""Moy Home's source (tests/fixtures/apps/moyhome.moy/source.lua) and its JSON
+"""Moy Home's source (tests/fixtures/apps/moyhome.moy/service.lua) and its JSON
 reader against the pretend home: what it finds and what it leaves out, what it
 sends, a lost link and a refused token."""
 
@@ -22,8 +22,9 @@ def run():
     if not lua_binding.HostLuaRun.available():
         pytest.skip("no Lua runtime on this host")
     r = lua_binding.HostLuaRun(bytearray(32 * 32 * 2), 32, 32)
-    for name in ("json.lua", "source.lua"):
-        assert r.exec((CART / name).read_text(), name) is None
+    import try_moyhome
+    for src in ((CART / "json.lua").read_text(), try_moyhome.source()):
+        assert (e := r.exec(src, "ask")) is None, e
     yield r
     r.close()
 
@@ -94,9 +95,15 @@ class App:
         self.ws, self.home = try_moyhome.console(size, save_dir=str(tmp_path), **kw)
         self.drv = host_app.ConsoleDriver(self.ws)
         self.frames(12)
+        self.source()
         self.lua("H = {}; A = HomeAssistant({ address = %r, secret = 'home', talker = 'conversation.kitchen_helper',"
                  " heard = function(it) H[it.id] = it end })"
                  % self.home.url)
+
+    def source(self):
+        """What the service has to ask a home with, in the window's state."""
+        import try_moyhome
+        self.lua(try_moyhome.source())
 
     def frames(self, n=1):
         for _ in range(n):
@@ -240,6 +247,20 @@ def test_a_lamp_that_does_not_answer_is_told_and_never_asked_twice(app):
     app.tick(until="GONE ~= nil")
     assert app.value("GONE") == "refused"
     assert app.home.states["light.hall_light"]["state"] == "on"
+
+
+def test_what_waits_as_the_home_refuses_is_told_so_and_so_is_what_comes_after(app):
+    app.home.token = "another"
+    app.lua("""TOLD = {}
+        local function put(what) return function(got, why) TOLD[#TOLD + 1] = what .. (got == nil and " " .. tostring(why) or " got") end end
+        A:act({ 'light.hall_light' }, 'off', nil, put('first')) A:say('pause the music', put('second')) A:look(put('third')) LATER = put('later')""")
+    app.tick(until="#TOLD == 3")
+    assert sorted(app.value("table.concat(TOLD, ',')").split(",")) == ["first refused", "second refused", "third refused"]
+    n = len(app.home.asked)
+    app.lua("A:say('pause the music', LATER)")
+    assert app.value("TOLD[4]") == "later refused"
+    app.tick(ms=1000, most=10)
+    assert not [a for a in app.home.asked[n:] if a[1].startswith("/api/conversation/")]
 
 
 def test_a_lost_link_says_so_and_comes_back_by_itself(app):
@@ -393,7 +414,6 @@ def test_the_home_says_which_room_a_thing_is_in(app):
 def test_a_message_whose_reading_was_cut_off_is_told_anew(run):
     """The console cuts a service's long call off where it is: the message it had taken is gone, and the
     line looks well."""
-    assert run.exec((CART / "line.lua").read_text(), "line.lua") is None
     assert (e := run.exec("""OPENED, HEARD, CUT, BOX = 0, {}, true, {}
         moybyte = { socket = { open = function()
             OPENED = OPENED + 1

@@ -148,6 +148,7 @@ def test_a_home_s_bells_are_offered_and_picked_by_nobody(app):  # noqa: F811
     app.home.put("event.remote", _iso(500), device_class="button", friendly_name="Remote")
     app.home.put("event.garden", _iso(500), device_class="motion", friendly_name="Garden")
     app.home.put("binary_sensor.gate_bell", "off", friendly_name="Gate bell")
+    app.source()
     app.lua("LOOK = {}; C = HomeAssistant({ address = %r, secret = 'home' }); C:look(function(l) for _, it in ipairs(l) do "
             "if it.kind == 'bell' then LOOK[it.id] = it.of end end DONE = true end)" % app.home.url)
     for _ in range(300):

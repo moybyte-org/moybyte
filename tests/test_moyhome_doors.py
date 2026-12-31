@@ -104,6 +104,7 @@ def test_only_what_the_thing_can_do_now_is_asked(ask):
                                        (r"^[a-z]+$", "text"), (None, "nil")])
 def test_a_code_s_form_picks_its_keys(app, form, code):
     app.home.put("lock.front_door", "locked", code_format=form, supported_features=0, friendly_name="Front door")
+    app.source()
     app.lua("H = {}; B = HomeAssistant({ address = %r, secret = 'home', all = { 'lock.front_door' },"
             " heard = function(it) H[it.id] = it end }); B:watch({ 'lock.front_door' })" % app.home.url)
     for _ in range(300):

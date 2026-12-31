@@ -45,6 +45,12 @@ def things(home, guards=True):
     return sorted(out, key=lambda t: t["id"])
 
 
+def source():
+    """The part of its service that asks a home, to run by itself."""
+    with open(os.path.join(CART, "service.lua")) as f:
+        return f.read().split("-- THE SERVICE.")[0]
+
+
 def console(size, theme="moy:light", setup=False, font_scale=2, save_dir=None, desk=False, inches=10.1, guards=True):
     """(the workstation with the app open, the pretend home)."""
     import moy_http

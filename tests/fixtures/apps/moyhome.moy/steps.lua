@@ -8,7 +8,17 @@
 --   STEPS.plain(text)    `text` without Markdown's signs
 --   STEPS.tall_at, STEPS.kept, STEPS.span    how its words stand on a page
 
+-- And who answers: Home Assistant's built-in agent knows sentences, any other is a language model.
+--   Examples(talker)     what somebody may tap to ask it, and in which language
+
 STEPS = {}
+STEPS.BUILT_IN = "conversation.home_assistant"
+-- Those for the built-in agent need nothing of the home. "What's the weather?" is not among them:
+-- Assist sees no weather until the person exposes it.
+function Examples(talker)
+    if talker == STEPS.BUILT_IN then return { "What time is it?", "What's the date?" }, "en" end
+    return { "A recipe for pancakes", "A story about a bear", "Why is the sky blue?" }, "en"
+end
 STEPS.FORM = "\n\n(How to answer. If this asks for a recipe or for instructions, write only this: a first line with # "
     .. "and the title; a line for each thing needed, starting with \"- \"; a line for each step, starting with \"1. \", "
     .. "\"2. \" and so on. Say how long a step has to wait in words, and end that step with the same time as minutes and "

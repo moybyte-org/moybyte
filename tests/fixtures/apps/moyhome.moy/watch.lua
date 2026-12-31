@@ -13,7 +13,7 @@
 --       "housed"                the switch behind the gear has moved
 --   the service sends   "now", n, rows: a batch of rows, the next one once this is read
 --
--- A row is an item of the source (source.lua), whose `told` says how far a warning is known, or
+-- A row is an item of the source (service.lua), whose `told` says how far a warning is known, or
 --   { kind = "link", is, up }            the source's link, or "out": no sign-in and no token lets it in
 --   { kind = "house", is }               a word of h.is() (house.lua)
 --   { kind = "ring", id, key, told }     somebody is at the door; `told` where the service says so itself

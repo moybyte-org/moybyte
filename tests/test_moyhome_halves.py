@@ -2,6 +2,7 @@
 person itself (service.lua): the words alone, with no console and no home."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -59,14 +60,25 @@ def service(lua):
     """The service with its line up; HEAR(it) an item the home says."""
     lua("""THINGS = { { id = "lamp", name = "Lamp", kind = "lamp" }, { id = "smoke", name = "Hall", kind = "warns" }, { id = "bell", name = "Door", kind = "bell" } }
         function Housing() end
-        function HomeAssistant(o) HEAR = o.heard
-          return { link = "ok", line = { up = true }, watch = function() end, want = function() end, tick = function() end, busy = function() end, close = function() end } end""")
+        """)
     lua((CART / "service.lua").read_text())
-    lua("""moy_start() RUN(1)
+    lua("""function HomeAssistant(o) HEAR = o.heard
+          return { link = "ok", line = { up = true }, watch = function() end, want = function() end, tick = function() end, busy = function() end, close = function() end } end
+        moy_start() RUN(1)
         function SMOKE(on) HEAR({ id = "smoke", name = "Hall", kind = "warns", of = "Smoke", there = true, on = on, say = on and "smoke" or "clear" }) end
         function RING(at) HEAR({ id = "bell", name = "Door", kind = "bell", there = true, on = at }) end
         SMOKE(false) RING(false)""")
     return lua
+
+
+def test_only_the_service_can_reach_a_home():
+    """No script the window runs has a word for a connection."""
+    man = json.loads((CART / "manifest.json").read_text())
+    window = [n for n in man["sources"] if n.endswith(".lua")]
+    assert "service.lua" not in window and {p.name for p in CART.glob("*.lua")} == {*window, "service.lua"}
+    for name in window:
+        code = re.sub(r"--.*", "", (CART / name).read_text())
+        assert not re.search(r"\bsocket\b|\bhttp\b(?!s?://)|moybyte\s*\[|HomeAssistant|HomeLine", code), name
 
 
 OPEN = """ON.tell("moyhome", "open", true, {}) RUN(1)

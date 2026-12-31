@@ -1,6 +1,6 @@
 -- Moy Home: three places in a row, Apps <- Home -> House, the one in the
 -- middle the person's own to arrange. parts.lua has the parts, tree.lua where
--- they stand, source.lua what they show.
+-- they stand, service.lua, the other half, where what they show comes from.
 
 PINS = {                            -- the apps the first page has a key for
     { id = "artwork", name = "Paint", icon = "brush" },

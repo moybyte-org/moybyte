@@ -7,9 +7,7 @@
   "main": "window.lua",
   "sources": [
     "json.lua",
-    "line.lua",
     "steps.lua",
-    "source.lua",
     "warns.lua",
     "bell.lua",
     "watch.lua",

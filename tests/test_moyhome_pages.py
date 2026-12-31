@@ -189,6 +189,7 @@ def test_nobody_answers_until_somebody_was_chosen(tmp_path):
         a.ws.procs.switch(a.ws.procs.list[0])
         a.frames(4)
         assert a.where()[1] == 0
+        a.source()
         a.lua("A = HomeAssistant({ address = 'x', secret = 'home' }); A:say('open the garage', function(t, w) WHY = w end)")
         assert a.value("WHY") == "nobody"
         assert not a.home.answered_by
@@ -342,11 +343,12 @@ def test_the_token_is_in_no_log_no_file_and_no_backup(tmp_path, capfd):
 def test_every_example_is_answered_by_the_one_chosen(hand, talker):
     """What somebody taps first does not fail: each talker is offered what it
     can answer, in the language the example is in."""
+    hand.source()
     hand.lua("X = HomeAssistant({ address = %r, secret = 'home', talker = %r }); GOT = {}" % (hand.home.url, talker))
-    count = int(hand.value("#(X:examples())"))
+    count = int(hand.value("#(Examples(X.talker))"))
     assert count >= 2
     for i in range(1, count + 1):
-        hand.lua("local try, lang = X:examples(); X:say(try[%d], function(text, kind) GOT[%d] = kind end, lang)" % (i, i))
+        hand.lua("local try, lang = Examples(X.talker); X:say(try[%d], function(text, kind) GOT[%d] = kind end, lang)" % (i, i))
         for _ in range(200):
             hand.lua("X:tick(200)")
             hand.frames()

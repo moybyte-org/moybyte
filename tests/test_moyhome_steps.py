@@ -108,6 +108,7 @@ def test_a_language_model_is_told_the_form_and_the_person_does_not_see_it(hand):
 
 
 def test_the_built_in_agent_gets_the_words_alone(hand):  # noqa: F811
+    hand.source()
     hand.lua("A = HomeAssistant({ address = '%s', secret = 'home', talker = 'conversation.home_assistant' });" % hand.home.url
              + "A:say('What time is it?', function(t) D = t end)")
     hand.tick(until="D")

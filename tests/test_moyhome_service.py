@@ -394,12 +394,13 @@ def test_a_take_that_was_cut_off_is_begun_again():
                         secret_has = function()
                             ASKED = (ASKED or 0) + 1
                             if ASKED == 1 then CUT = false coroutine.yield() end return 1 end }
-            function HomeAssistant() OPENED = OPENED + 1 return { link = "ok", watch = function() end, tick = function() end, close = function() end, busy = function() end } end
             function RUN(fn) coroutine.wrap(fn)() while #DUE > 0 do coroutine.wrap(table.remove(DUE, 1))() end end""")
         app = os.path.join(os.path.dirname(__file__), "fixtures", "apps", "moyhome.moy")
         for f in ("warns.lua", "bell.lua", "watch.lua", "house.lua", "service.lua"):
             with open(os.path.join(app, f)) as src:
                 do(src.read())
+        do("""function HomeAssistant() OPENED = OPENED + 1
+            return { link = "ok", watch = function() end, tick = function() end, close = function() end, busy = function() end } end""")
         do("RUN(moy_start) __R = tostring(CUT) .. OPENED for i = 1, 5 do RUN(BEAT) end __R = __R .. OPENED")
         assert run.get_global("__R") == "false01"
     finally:
