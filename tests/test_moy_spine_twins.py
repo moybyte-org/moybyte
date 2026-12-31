@@ -642,3 +642,17 @@ def test_a_service_is_forgotten_as_the_reference_forgets_it():
         got = [s.forget_service(name, consent) for s in sets]
         assert got[0] is got[1], (step, name, got)
         assert _canon(sets[0]) == _canon(sets[1]), (step, name)
+
+
+def test_a_board_s_classes_have_the_host_binding_s_names():
+    """The console's host tests run on the binding's classes and a board on the module's: a name
+    only one has fails on the board alone. (CrashGuard's are tests/test_ledger_twin.py's.)"""
+    from runtime import moy_spine as bound
+    src = open(os.path.join(HERE, "..", "native", "moy_spine", "modmoy_spine.c")).read()
+    tables = {"table": "Table", "apps": "AppRegistry", "back": "BackStack", "returns": "Returns",
+              "settings": "Settings", "prefs": "Prefs"}
+    for table, name in tables.items():
+        rows = re.search(r"%s_locals_table\[\] = \{(.*?)\n\};" % table, src, re.S).group(1)
+        board = {n for n in re.findall(r"MP_QSTR_(\w+)\)", rows) if n[0] != "_"}
+        host = {n for n in dir(getattr(bound, name)) if n[0] != "_"}
+        assert board == host, (name, board ^ host)

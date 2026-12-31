@@ -7,7 +7,9 @@ swaps the native class in. It makes thousands of calls over slots of every
 shape the Python ledger tolerates (absent, not an object, a strikes value that is
 not a dict, counts that are strings or floats, members it does not own) and
 logs every answer and the store's whole text after each: the two logs must be
-equal line for line, so the C twin writes the bytes the Python one does.
+equal line for line, so the C twin writes the bytes the Python one does. The
+class's own names are logged first: a board has the C class alone, so a name
+only the Python one has fails there at its first call.
 """
 
 import subprocess
@@ -34,6 +36,11 @@ try:
             lambda role, cid: mirrors.append((role, cid)))})
 except Exception as e:
     print("T hook", e)
+
+for name in dir(CrashGuard):
+    if name[0] != "_":
+        value = getattr(CrashGuard, name)
+        print("N", name, value if isinstance(value, int) else "call")
 
 seed = 12345
 def rnd(n):
@@ -109,6 +116,53 @@ def proven_with_strikes():
                   len(mirrors), show(mirrors[-1:]))
             print("T", store.dump())
 proven_with_strikes()
+
+
+def by_the_clock():
+    """An open comes due HEAL_MS after it, for its own id, as Player.tick asks: a new app and one
+    opened again meanwhile, one that dies as it starts, one proven, one proven with strikes standing."""
+    import time
+    store = sp.Settings(lambda: True)
+    g = CrashGuard(store)
+
+    def say(what):
+        print("T due", what, g.due("a"), g.due("b"), g.strikes("a"), g.disabled("a"), store.dump())
+
+    def wait(part):
+        time.sleep(CrashGuard.HEAL_MS * part / 1000)
+    say("nothing open")
+    g.arm("a", "p1")
+    say("new")
+    wait(0.7)
+    say("new, before")
+    g.arm("a", "p1")
+    wait(0.7)
+    say("opened again, before")
+    wait(0.4)
+    say("opened again, after")
+    for n in range(3):
+        g.release()
+        say("dead %d" % n)
+        print("T due arm", g.arm("a", "p1"))
+    say("off")
+    g.forgive("a")
+    g.arm("a", "p1")
+    wait(1.1)
+    say("new, after")
+    g.heal()
+    say("healed")
+    print("T due arm", g.arm("a", "p1"))
+    wait(1.1)
+    say("proven")
+    g.arm("a", "p2")
+    g.release()
+    print("T due arm", g.arm("a", "p1"))
+    say("proven with a strike")
+    wait(1.1)
+    say("proven with a strike, after")
+    g.heal()
+    say("healed again")
+by_the_clock()
 print("DRIVER_DONE")
 '''
 
@@ -148,6 +202,12 @@ def test_the_native_ledger_writes_what_the_python_one_does(tmp_path):
             "and the same bytes in the settings store, call for call.")
     want = _run(sys.executable, tmp_path, "cpython", TWIN)
     got = _run(exe, tmp_path, "native", NATIVE)
+    names = [sorted(ln for ln in lines if ln.startswith("N ")) for lines in (want, got)]
+    assert names[0] == names[1] and "N due call" in names[0], "a board's CrashGuard has other names"
+    want, got = ([ln for ln in lines if not ln.startswith("N ")] for lines in (want, got))
+    due = [ln[6:].split(" {")[0] for ln in want if ln.startswith("T due") and "True False" in ln]
+    assert due == ["opened again, after True False 1 False", "new, after True False 1 False",
+                   "proven with a strike, after True False 1 False"], due
     assert len(want) == len(got)
     for i, (a, b) in enumerate(zip(want, got)):
         assert a == b, "line %d:\n python %s\n native %s" % (i, a, b)

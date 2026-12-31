@@ -268,6 +268,33 @@ def test_on_the_vm_a_write_and_a_log_call_allocate_nothing(tmp_path):
         assert ("RECS [(6, True, 'root'), (3, True, 'score: lives 0')]") in out, (tag, out)
 
 
+FRAME_SCRIPT = '''
+import moy_log as L, moy_loop as M
+L.init(4096)
+def paint(ws):
+    ws.guard.due("calc")
+def frame(dt):
+    paint(3)
+M.register(lambda: None, lambda: None, frame)
+for _ in range(4):
+    M.step()
+print("RECS", [r[2:] for r in L.read()])
+'''
+
+
+def test_a_frame_that_raises_every_time_is_in_the_log_once(tmp_path):
+    """The glass stands still and the serial port, where each is printed, has no reader."""
+    import subprocess
+    exe = require_unix_mp("moy_log", "moy_loop", why="the loop's report on the VM a board runs")
+    script = tmp_path / "frame.py"
+    script.write_text(FRAME_SCRIPT)
+    done = subprocess.run([str(exe), str(script)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.count("Moybyte frame error:") == 4, done.stdout
+    said = "AttributeError: 'int' object has no attribute 'guard' (%s, paint)" % script
+    assert "RECS [(3, 1, %r)]" % ("frame error: " + said) in done.stdout, done.stdout
+
+
 # -- logging ------------------------------------------------------------------------
 
 def test_logging_maps_its_levels_onto_syslogs_and_starts_at_warning(capsys):

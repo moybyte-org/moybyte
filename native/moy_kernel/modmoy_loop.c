@@ -30,7 +30,8 @@
 //   trace_*            the trace tier (moy_loop_host.c)
 //
 // An upcall that raises is reported where the board reports a frame error
-// (the message, the traceback, a collect) and the loop goes on; a
+// (the message, the traceback, a collect; a frame's in the OS log too, once a
+// minute: `noted`) and the loop goes on; a
 // KeyboardInterrupt ends the loop (INTERRUPT), which is the Ctrl-C -> REPL
 // contract, and a SystemExit ends it too (EXIT), which a board's VM service
 // turns into its soft reset (`kstop`).
@@ -44,7 +45,9 @@
 #include "py/objstr.h"
 #include "py/runtime.h"
 
+#include "moy_console.h"
 #include "moy_devch.h"
+#include "moy_log.h"
 #include "moy_loop.h"
 // The kernel's keeping, weak: the desktop builds link none.
 #if __has_include("moy_boot.h")
@@ -89,7 +92,37 @@ static void need_trace(void) {
 // stages given yet takes them at registration.
 void moy_loop_board_vm_start(void);
 
+#ifdef MOY_CONSOLE
+// A frame that raises does so at every frame, and draws nothing: its error and
+// the function that raised it, in the OS log at most once a minute.
+#define NOTED_MS 60000u
+static void noted(mp_obj_t exc) {
+    static uint32_t s_at;
+    uint32_t now = (uint32_t)mp_hal_ticks_ms();
+    if (s_at != 0u && now - s_at < NOTED_MS) {
+        return;
+    }
+    s_at = now | 1u;
+    vstr_t what;
+    mp_print_t to;
+    vstr_init_print(&what, 80, &to);
+    mp_obj_print_helper(&to, exc, PRINT_EXC);
+    size_t n, *at;
+    mp_obj_exception_get_traceback(exc, &n, &at);
+    if (n >= 3u) {                      // the innermost first
+        mp_printf(&to, " (%q, %q)", (qstr)at[0], (qstr)at[2]);
+    }
+    moy_log_say(MOY_LOG_ERR, MOY_LOG_SHELL, "frame error: %s", vstr_null_terminated_str(&what));
+    vstr_clear(&what);
+}
+#endif
+
 static void report(mp_obj_t exc, int which) {
+    #ifdef MOY_CONSOLE
+    if (which == MOY_UP_FRAME) {
+        noted(exc);
+    }
+    #endif
     mp_printf(&mp_plat_print, "Moybyte %s error: ",
               which == MOY_UP_WORD ? "REMOTE" : which == MOY_UP_SERVICE ? "service" : "frame");
     mp_obj_print_helper(&mp_plat_print, exc, PRINT_STR);
