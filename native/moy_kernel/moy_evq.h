@@ -78,10 +78,11 @@
 // `every` goes off once however many ticks it missed). A queue that is not
 // the VM's is woken, and its take hands the timer as the message
 // MOY_EVQ_TIMER from the system, its one argument the timer's id, the timers
-// one sender of their own IN TURN. The VM's scheduler, which runs every
-// frame while one of its processes holds a wake, takes its queues' with
-// moy_evq_fired, which allocates nothing. They are the
-// kernel's, so they run on through a VM stop, and they go with the queue.
+// one sender of their own IN TURN. The VM's scheduler takes its queues' with
+// moy_evq_fired, which allocates nothing; a board's loop calls it in the
+// frames moy_evq_rung says one waits, so a timer far off costs no upcall.
+// They are the kernel's, so they run on through a VM stop, and they go with
+// the queue.
 // The kernel's frame runs them (moy_evq_timers_run, a loop job while one is
 // set), and so do a service's task before it waits (its deadline the one
 // the run answers, so a service's timer is not quantised to the frame), a
@@ -320,6 +321,9 @@ uint32_t moy_evq_timers_run(void);
 // (moy_super_held), taken: its id (a once timer's row freed by the take), 0
 // for none.
 uint32_t moy_evq_fired(void);
+// Whether a timer of theirs is due or went off and waits, or moy_evq_woke has a pid:
+// a frame's cheap look before it calls the VM.
+bool moy_evq_rung(void);
 // A wake's id from the counter every timer's comes from (EVERY WAKE'S ID).
 uint32_t moy_evq_id(void);
 // The timers' clock: moy_now_ms, or `now_ms` (NULL: moy_now_ms again), which

@@ -9,7 +9,7 @@ import face_ctypes as _f
 __all__ = (
     "close", "has", "app", "listen", "hears", "post", "route", "queued", "screen_open",
     "screen_close", "ready", "step", "held", "pause", "tell", "tell_app", "forget", "serve",
-    "timer_cancel", "timer_set", "clock", "woke", "termed", "items_hand", "items_end",
+    "timer_cancel", "timer_set", "clock", "woke", "rung", "termed", "items_hand", "items_end",
     "items_reset", "notes_id", "notes_waiting", "notes_post", "notes_system", "notes_goal",
     "notes_award", "notes_progress", "notes_end", "notes_reset", "status_add", "status_show",
     "status_remove", "status_sweep", "status_reset", "timers", "fired", "wake_id", "drop",
@@ -95,6 +95,7 @@ _SIGS = (
     ("moy_evq_timer_set", [_c.c_uint32, _c.c_uint32, _c.c_uint32], _c.c_bool),
     ("moy_evq_clock", [_c.c_int64], None),
     ("moy_evq_woke", [], _c.c_uint32),
+    ("moy_evq_rung", [], _c.c_bool),
     ("moy_evq_termed", [], _c.c_uint32),
     ("moy_items_hand", [_c.c_uint32, _c.c_int32, _c.c_char_p, _c.c_size_t, _c.c_char_p, _c.c_size_t, _c.c_bool], _c.c_bool),
     ("moy_items_end", [_c.c_uint32, _c.c_int32], None),
@@ -219,6 +220,10 @@ def clock(step_ms):
 
 def woke():
     return _lib().moy_evq_woke()
+
+
+def rung():
+    return bool(_lib().moy_evq_rung())
 
 
 def termed():
