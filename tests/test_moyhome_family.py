@@ -118,8 +118,8 @@ class Family(Hand):
         return yes if yes and self.value("home_now().shown.over") == "yes" else no
 
     def quiet(self, most=400):
-        """The home answered and is asked nothing more: a cover may come late. Home rights itself on
-        beats of its own, a moment late: what it shows meanwhile is the known faults' below."""
+        """The home answered and is asked nothing more, and the song's cover is there: it comes last.
+        Home rights itself on beats of its own, a moment late: what it shows meanwhile is the known faults' below."""
         asked, since = -1, 0
         for i in range(most):
             self.frames()
@@ -127,7 +127,8 @@ class Family(Hand):
                 asked, since = len(self.home.asked), i
             if i - since < 25:
                 continue
-            if i >= 45 and self.value("home_now().shown.link") == "ok" and self.missing() <= ALL - self.tiles:
+            if i >= 45 and self.value("home_now().shown.link") == "ok" and self.missing() <= ALL - self.tiles \
+                    and ("music" not in self.tiles or self.value("home_now().shown.cover ~= nil") == "true"):
                 break
 
     def missing(self):
