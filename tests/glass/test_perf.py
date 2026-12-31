@@ -447,7 +447,7 @@ def test_perf_drift_rates(end_probe):
     """The idle desk's loop and Star Catcher's fps and frame at the end are
     those of the start."""
     out = drifted(end_probe, RATES)
-    assert not out, out
+    assert not out, "%r, the timers standing by check: %r" % (out, perf.RUN.conditions.get("wakes by check"))
 
 
 def drift_holds(end_probe, names):
@@ -497,6 +497,8 @@ def test_perf_drift_ledger(end_probe):
     name."""
     print("%s refused by design: %s" % (
         glass.BOARD, perf.RUN.conditions.get("refused_by_design") or "none"))
+    print("the check, its drops, its cache refusals:\n" + "\n".join(
+        "  %r" % (row,) for row in perf.RUN.conditions.get("ledger by check") or ()))
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
     assert not worse, perf.worse_text(worse)
 

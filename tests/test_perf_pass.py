@@ -1637,6 +1637,42 @@ def test_the_refusals_by_design_are_counted_by_name(monkeypatch):
         perf.HOME_KEPT: 2, perf.BAR_STRIP: 1, perf.COVERS: 1}
 
 
+def test_the_session_s_drops_and_timers_are_told_by_check(monkeypatch):
+    """The record says which check the ledger's drops and cache refusals fell
+    in, less nothing across a reset, and which wakes each check left standing
+    (perf.spent_by); one that changed neither has no row."""
+    import types
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    monkeypatch.setattr(perf.glass, "has", lambda what: True)
+    mem = types.SimpleNamespace(drops=2, refused=0, stats=lambda: (0,) * 9 + (mem.refused, mem.drops))
+    wakes = types.SimpleNamespace(list=[])
+    monkeypatch.setitem(sys.modules, "moy_mem", mem)
+    monkeypatch.setitem(sys.modules, "moybyte", types.SimpleNamespace(WAKES=wakes))
+
+    class Board(_LedgerBoard):
+        def pyval(self, expr, strict=False, timeout=None):
+            return eval(repr(eval(expr))) if "moy_mem" in expr else super().pyval(expr, strict, timeout)
+    board = Board()
+    monkeypatch.setattr(perf.time, "time", lambda: board.t)
+    perf.spent_by(board, "before the start probe")
+    assert "ledger by check" not in perf.RUN.conditions
+    perf.RUN.start = {}
+    perf.spent_by(board, "first")
+    perf.spent_by(board, "quiet")
+    mem.drops, mem.refused, wakes.list = 18, 1, [[7, 0, 2, 60000, True, len, -1]]
+    board.wait(60)
+    perf.spent_by(board, "doom")
+    board.reboot()
+    mem.drops, mem.refused, wakes.list = 1, 0, []
+    perf.spent_by(board, "boots")
+    assert perf.RUN.conditions["ledger by check"] == [
+        ["first", 2, 0, "boot"], ["doom", 16, 1], ["boots", 1, 0, "boot"]]
+    assert [(n, [w[:2] for w in rows]) for n, rows in perf.RUN.conditions["wakes by check"]] == [
+        ("doom", [[0, 60000]]), ("boots", [])]
+
+
 def test_an_image_s_addresses_are_named_by_its_own_elf_alone(tmp_path, monkeypatch):
     """dist/ can hold an image another tree built, copied here to be flashed:
     this tree's ELF then names every address wrong (2026-12-26, a pass of the

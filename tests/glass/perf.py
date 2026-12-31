@@ -75,6 +75,7 @@ class Run:
         self.forced_at = []       # [(boot, {key: n})]: each `forcing` block's, by its boot
         self.sites = {}           # "start", "end": each probe's PSRAM census by function
         self.late = {}            # "start", "end": THE MARK's (lost, rows) at each probe
+        self.spent = [0, 0, 0.0]  # the ledger's drops, its refusals and the boot at the last look (`spent_by`)
 
 
 RUN = Run()
@@ -302,6 +303,39 @@ def worse_text(worse):
                      if v is not None else
                      ("%s measured nothing against a baseline of %s" % (n, b))
                      for n, v, b, bd in worse)
+
+
+# What each check cost the ledger and which timers stood at its end: the session's
+# figures name no check, and one of either that a run shows and the next does not
+# is found by name alone.
+_SPENT = ("(lambda s, W: (s[10], s[9], [(w[1], w[3], str(w[5]).split(' at ')[0]) for w in W]))"
+          "(__import__('moy_mem').stats(), __import__('moybyte').WAKES.list)")
+
+
+def spent_by(board, name):
+    """The drops and cache refusals the ledger counted since the last look, and
+    the wakes that stand, under check `name` in the record's conditions
+    (`ledger by check`, `wakes by check`: a check that changed neither has
+    no row)."""
+    if RUN.start is None or not (glass.has("caches") and glass.has("console")):
+        return
+    got = board.pyval(_SPENT, timeout=20)
+    if got is None:
+        return
+    drops, refused, wakes = got
+    d0, r0, b0 = RUN.spent
+    now = boot(board)
+    fresh = not same_boot(b0, now)
+    if fresh:
+        d0 = r0 = 0
+    if fresh or drops != d0 or refused != r0:
+        RUN.conditions.setdefault("ledger by check", []).append(
+            [name, drops - d0, refused - r0] + (["boot"] if fresh else []))
+    rows = RUN.conditions.setdefault("wakes by check", [])
+    wakes = sorted([list(w) for w in wakes], key=str)
+    if (rows[-1][1] if rows else []) != wakes:
+        rows.append([name, wakes])
+    RUN.spent = [drops, refused, now]
 
 
 # The ledger's counts a check can make on purpose, by their place in
