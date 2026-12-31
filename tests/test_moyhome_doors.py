@@ -180,8 +180,7 @@ def test_no_and_back_and_somebody_else_s_hand_send_nothing(glass):
     assert glass.where()[:2] == ("house", 0)
     _open(glass, "lock.front_door")
     _run(glass, "ui.pop()")
-    _until(glass, lambda: glass.value(SHOWN + "yes_on") == "false")
-    glass.frames(40)
+    _until(glass, lambda: glass.value("home_now().doors.now()") == "nil")      # (the beat hears of Back)
     assert glass.where()[:2] == ("house", 0)
     _open(glass, "lock.front_door")
     glass.home.states["lock.front_door"]["state"] = "unlocked"
