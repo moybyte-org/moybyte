@@ -1463,9 +1463,10 @@ class EditorApp:
     def reopened(self, project):
         """`project` was read from the store behind a `put_by`: where it is the
         Editor's own cart, and nothing the store refused waits in the one it
-        had, it is the one the Editor goes on with."""
+        had, it is the one the Editor goes on with. A parked Editor goes as
+        that cart runs (`Spine.editor_holds`)."""
         was = self.project
-        if (was is not None and was.cart and not was.unsaved
+        if (was is not None and was.cart and not was.unsaved and not self.ws.wm.is_parked("menu")
                 and was.cart.get("path") == project.cart.get("path")):
             self.project = project
 
