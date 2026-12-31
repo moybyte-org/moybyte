@@ -1132,10 +1132,11 @@ def _remote_state(ws, keys=None):
         if sl is None:                       # a probe builds no Settings
             raise _Skip
         f = sl._focused
-        box = sl._host.box(f) if f else None
+        shown = f if sl.page is None else sl._sub_focused
+        box = sl._input_host().box(shown) if shown else None
         st["settings"] = {
             "sel": sl.set_msel, "rows": len(sl._settings_rows()),
-            # the focused row and where it drew (the page's scroll moves it)
+            # the focused row, and where the shown page's drew (its scroll moves it)
             "focus": f, "focus_box": None if box is None else list(box),
             # the open panel page's focused id (Services: "<row id>/on")
             "sub_focus": sl._sub_focused if sl.page is not None else None,
@@ -1257,23 +1258,8 @@ def _remote_state(ws, keys=None):
     except Exception as exc:  # noqa: BLE001
         st["stages_err"] = str(exc)
     try:
-        if not want("appearance_cart", "app_claims"):
+        if not want("app_claims"):
             raise _Skip
-        app = ws.registered_app("appearance")     # its claim, nothing built
-        cart = None
-        for c in ws.carts.all:
-            if c.get("title") == "Appearance":
-                cart = c
-                break
-        if cart is None:
-            st["appearance_cart"] = None
-        else:
-            st["appearance_cart"] = {
-                "title": cart.get("title"), "version": cart.get("version"),
-                "path": cart.get("path"),
-                "perms": list(cart.get("permissions") or ()),
-                "is_app": bool(app.is_app(cart)) if app is not None else None,
-            }
         claims = {}
         for _app in getattr(ws, "app_layers", ()):
             claims[_app.id] = sum(1 for c in ws.carts.all if _app.is_app(c))
@@ -2510,9 +2496,9 @@ class DevChannel:
             # open_app's claim result -- a False is the silent no-op an on-glass
             # harness needs to SEE; `open wifi` deep-links Settings -> wifi.
             what = parts[1] if len(parts) > 1 else ""
-            if what == "appearance" and ws.app("appearance") is not None:
-                ok = ws.spine.open_app(ws.app("appearance"))
-                print("REMOTE open appearance -> %s" % ok)
+            if what == "appearance":
+                ws.open_appearance()
+                print("REMOTE open appearance -> True")
                 return
             if what == "log" and hasattr(ws, "open_log"):
                 ws.open_log()

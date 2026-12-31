@@ -355,7 +355,7 @@ def settings(loop):
     """Settings' rows page on each engine: what opening it and its first
     frame cost and its frames through a script of keys (each change undone),
     on a host of its own; then in the console, the bytes a drag's frames
-    allocate (the Settings drag pin's protocol), idle frames and a toggle
+    of its Licences allocate (the Settings drag pin's protocol), idle frames and a toggle
     every fourth frame."""
     import gc
     import moy_loop
@@ -380,6 +380,8 @@ def settings(loop):
             r["frames"] = len(frames)
         frames = None
         drag = []
+        sl.open_page("licences")    # the rows' first page hardly scrolls
+        _steps(loop, 20)
         for rep in range(4):
             y0, y1 = (H * 3 // 4, H // 4) if rep % 2 == 0 else (H // 4, H * 3 // 4)
             moy_loop.swipe(W // 2, y0, W // 2, y1, 25)
@@ -398,6 +400,7 @@ def settings(loop):
             if not sl._input_host().moving:
                 break
             loop.step()
+        sl.close_page()
         fps = ws.show_fps
         for name in ("idle", "toggle"):
             _steps(loop, 20)
@@ -581,7 +584,7 @@ def _median(xs):
 
 def test_settings_rows_on_the_c_engine_draw_the_reference_and_shift_cheaper(result):
     """Settings' rows page on the C engine in the booted console: every frame
-    of a script of keys is what the reference engine recorded, its drag shifts, and a shift frame allocates less than the
+    of a script of keys is what the reference engine recorded, a drag of its Licences shifts, and a shift frame allocates less than the
     Settings drag pin allows (test_frame_alloc's SETTINGS_FRAME) and no more
     than the reference's recorded median. Each build's numbers are printed
     for the record (`-s`)."""

@@ -93,7 +93,7 @@ def test_a_paused_service_is_told_once_and_served_again_by_itself(desk, clock):
         assert p.state == S.SUSPENDED and _need(ws) == CS.APP_PAUSED
         if minutes == 1:
             title, sub = ws.notice_up[:2]
-            assert title == "Well was paused: too slow" and sub == "See Settings, Services"
+            assert title == "Well was paused: too slow" and sub == "See Settings, Running in the background"
         else:
             assert ws.notice_up is None, "the same case is told once"
         ws.notice_up = None

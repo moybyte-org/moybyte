@@ -313,7 +313,7 @@ class Pair:
 # Get Carts (`getcarts`, set up in Pair above) is an app_layer page, which
 # draws no shift frames yet: it rejoins when the engine gives them one.
 APPS = ("settings", "licences", "achievements", "log", "myart", "files", "storybook",
-        "appearance", "junior")
+        "junior")
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
@@ -767,7 +767,7 @@ def test_an_editor_tabs_key_steps_draw_rows_byte_for_byte(tmp_path, app, bufs):
 
 
 # Pages whose tabs Q and E step (`InputPolicy.tab_step`), as Pair sets each up.
-TAB_PAGES = ("handbook", "appearance", "jukebox", "settings", "editor cards Coin Quest")
+TAB_PAGES = ("handbook", "jukebox", "settings", "editor cards Coin Quest")
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))

@@ -211,12 +211,12 @@ def test_the_settings_row_opens_the_picker_and_a_pick_sets_the_zone(tmp_path):
     for _ in range(3):
         ws.mark_dirty()
         drv.frame(1 / 30)
-    assert not sl.has_page()
+    assert sl.page is None
     assert wc.zone() == "JST-9" and ws.system.get("tz") == "JST-9"
     assert wc.place(wc.zone()) == "Tokyo"
     sl.open_page("tz")
     sl.back()
-    assert not sl.has_page()
+    assert sl.page is None
 
 
 def test_the_zone_stays_on_its_console_and_the_server_on_its_board():

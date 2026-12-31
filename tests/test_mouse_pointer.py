@@ -457,8 +457,8 @@ def test_a_window_bound_app_lays_out_in_its_window_and_scrolls_to_its_end(tmp_pa
 def test_the_pointer_is_a_hand_on_a_row_a_beam_on_a_field_and_an_arrow_elsewhere(tmp_path):
     """The console draws the pointer's shape from the page under it
     (`Workstation.pointer_shape`, `AppHost.cursor`): down Settings' window
-    on the desk, its rows show the hand, its Name field the text beam, and
-    the ground between the groups the arrow; a pointer the page has not
+    on the desk with This console open, its rows show the hand, its Name field
+    the text beam, and the ground under them the arrow; a pointer the page has not
     seen where it stands is the arrow."""
     from runtime import host_app
     from ws_helpers import build_desktop_ws, quiesce
@@ -466,6 +466,7 @@ def test_the_pointer_is_a_hand_on_a_row_a_beam_on_a_field_and_an_arrow_elsewhere
     d = host_app.ConsoleDriver(ws)
     d.frame(DT)
     ws.open_settings()
+    ws.settings_layer.show_row("name")
     for _ in range(4):
         d.frame(DT)
     quiesce(ws)
@@ -479,7 +480,6 @@ def test_the_pointer_is_a_hand_on_a_row_a_beam_on_a_field_and_an_arrow_elsewhere
         if not seen or seen[-1] != shape:
             seen.append(shape)
     assert "hand" in seen and "text" in seen and None in seen, seen
-    assert seen.count("hand") > 1, "a hand on the rows, an arrow between their groups"
     ws.pointer.x += 1                       # where the page has not seen it
     assert ws.pointer_shape() is None
 

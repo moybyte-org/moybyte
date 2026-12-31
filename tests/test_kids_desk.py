@@ -382,14 +382,23 @@ def test_settings_on_the_kids_desk_shows_its_harmless_rows_and_the_grown_up_desk
     ws, drv = _ws(tmp_path, board)
     ws.open_settings()
     full = _stops(ws, drv)
-    assert "kids_on" in full and "grown_up" not in full and "password" in full
+    assert "access/section" in full and "dev/section" in full and "grown_up" not in full
+    ws.settings_layer.show_row("password")
+    access_stops = _stops(ws, drv)
+    assert "kids_on" in access_stops and "password" in access_stops
+    ws.settings_layer.rows.back()
     ws.toggles.set_kids_desk(True)
     kids = _stops(ws, drv)
-    assert "grown_up" in kids and "appearance" in kids and "volume" in kids
-    for row in ("wifi", "password", "services", "update_online", "permissions", "log",
-                "setup", "kids_on", "tz", "name", "home_style"):
+    assert "grown_up" in kids and "volume" in kids and "look/section" in kids
+    for row in ("wifi", "access/section", "updates/section", "dev/section", "kids_on"):
         assert row not in kids, row
+    ws.settings_layer.show_row("appearance")
+    look_kids = _stops(ws, drv)
+    assert "appearance" in look_kids and "home_style" not in look_kids
+    ws.settings_layer.rows.back()
     ws.toggles.set_kids_desk(False)
+    if ws.settings_layer.rows.two:
+        ws.settings_layer.show_row("volume")
     assert _stops(ws, drv) == full
 
 
@@ -399,6 +408,7 @@ def test_settings_rows_on_the_kids_desk_are_a_fingers(tmp_path, board):
     a board's tap floor gives (moy_ui.h's MOY_UI_TAP_ROW, 36 px)."""
     ws, drv = _ws(tmp_path, board)
     ws.open_settings()
+    ws.settings_layer.show_row("appearance")
     _stops(ws, drv)
     host = ws.settings_layer._host
     before = host.box("appearance")[3]

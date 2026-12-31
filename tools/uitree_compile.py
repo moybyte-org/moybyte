@@ -57,12 +57,12 @@ except ImportError as e:            # the host library is made by a C compiler
 
 # The console's pages the C engine draws: the modules an image's pages are
 # compiled from, where the image stages them.
-SYSTEM = ("settings_rows", "settings_ui", "saver_ui", "wifi_ui", "setup_ui", "update_ui", "log_ui", "perms_ui", "password_ui",
+SYSTEM = ("settings_rows", "settings_ui", "saver_ui", "appearance_ui", "wifi_ui", "setup_ui", "update_ui", "log_ui", "perms_ui", "password_ui",
           "backups_ui",
           "services_ui", "about_ui",
           "web_console_ui", "signin_ui", "pair_home", "secret_page", "tasks_ui", "achievements_ui", "editor_ui", "code_ui", "bar_ui",
           "bar_shape_ui", "wm_strip_ui", "cc_ui", "handbook_app", "getcarts_app", "files_app", "music_app", "music_card",
-          "storybook_app", "myart_app", "drawing_pages", "paint_app", "appearance_app", "month_ui",
+          "storybook_app", "myart_app", "drawing_pages", "paint_app", "month_ui",
           "confirm_ui", "pause_ui", "sysmenu_ui", "editor_settings", "editor_music", "editor_sound",
           "editor_blocks", "editor_sprite", "editor_map", "editor_scene", "editor_part",
           "editor_head", "home_ui", "home_bar_ui", "home_strip_ui", "popover_strip_ui", "banner_ui", "overlay_ui",

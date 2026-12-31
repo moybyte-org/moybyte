@@ -31,7 +31,7 @@ console, but flows 1 and 2 (§2) land before the next release (§11).
 **Owner, 2026-11-26:** the XIAO Zero's console is online too ("The store
 will probably fill up again"): its app slots grew for the apps' services
 (#256), and its 3 MiB store is its carts'. **Its owner may keep the console
-on the board all the same**: "Works offline", a row of the browser
+on the board all the same**: "Use it without internet", a row of the browser
 console's Settings on a board whose console is online, off by default.
 Install fetches the add-on the image fits through the release's signed
 index, as a console's step does (`runtime/carts/web_addon.py`'s
@@ -45,13 +45,13 @@ there), the page's `firmware/web_runner/offline_link.py`; it needs the
 image's release index, so the C3, which has no updater, does not offer it.
 
 **The consoles with a screen are online too** (#256): the store's room is
-their carts', and "Works offline" is a row of the console's own Settings as
+their carts', and "Use it without internet" is a row of the console's own Settings as
 well (`device/console_webhost.py`'s `OwnCopy`). A console whose older
 firmware kept a copy nobody chose keeps it until its owner answers: the page
 asks, "Remove the console's copy?", and nothing else takes it, the
 confirm's tidy included. Not now is kept on the console
 (`system/console_later`, the page it was said of), so no browser asks again
-until an update names another page; Works offline stays the way to remove it. A copy its owner asks for may take the room a console
+until an update names another page; that row stays the way to remove it. A copy its owner asks for may take the room a console
 keeps for its carts, all but the next saves' (`web_addon.CHOSEN_RESERVE`), so
 one with no card can have it; the line over the row says what is left. A console that knows no Wi-Fi network neither asks
 nor removes.

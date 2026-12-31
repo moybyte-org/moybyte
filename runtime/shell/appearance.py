@@ -27,9 +27,8 @@ installing them at the next frame. And NAME… (`name_custom`,
 step 8): custom renamed to a name of the kid's, a package of its own in the
 THEME grid, `custom` free until the next change.
 
-Not to be confused with `appearance_app.py`, which is the PICKER a kid taps --
-that app keeps its name and its place in the app registry, and reaches these
-verbs through `ctx.theme` / `ctx.wallpaper` like any other app.
+Not to be confused with `appearance_ui.py`, the page a kid picks on, which
+reaches these verbs through `ctx.theme` / `ctx.wallpaper` as an app does.
 
 ## The wallpaper is the theme's, shown by a coordinator
 
@@ -300,6 +299,7 @@ class Appearance:
         # at 1 there, and there is no Text size row. None on a glass of
         # fixed size.
         self.zoom = None
+        self.zoom_picked = False    # a pick the glass has not taken yet (`Workstation.resize_glass`)
         self.zooms = (0, 1)
         offered = self.font_scales()
         self.font_scale = max([f for f in offered if f <= max(1, int(font_scale))] or [1])
@@ -405,7 +405,7 @@ class Appearance:
     def wallpaper_carts(self):
         """The wallpaper-type carts available as backdrops (discovery by type, Moybyte's
         equivalent of Picotron's wallpapers folder). Reads the FULL scanned list, not the
-        launcher grid -- wallpapers are a backdrop category chosen in the Appearance app,
+        launcher grid -- wallpapers are a backdrop category chosen in Settings' Theme and wallpaper,
         so they leave the launcher RUN-grid (spec shell_ux_v1.md) but stay discoverable
         here. One for a larger screen than this console's is none of them."""
         return [c for c in self.ws.carts.all if c.get("type") == "wallpaper"
@@ -450,7 +450,7 @@ class Appearance:
         """Why wallpaper `cart` waits, as the notice says it."""
         name = str(cart.get("title") or "It")[:18]
         asks = _perms.asks_first(cart, self.ws.consent.get(_perms.app_id(cart)))
-        return ("%s asks first. Pick it in Appearance." if asks else "%s was withdrawn by its store.") % name
+        return ("%s asks first. Pick it in Theme and wallpaper." if asks else "%s was withdrawn by its store.") % name
 
     def wallpaper_next(self):
         """The wallpaper in force once the next frame has taken the last pick
@@ -480,7 +480,7 @@ class Appearance:
 
     def cycle_wallpaper(self, d):
         """Step the wallpaper by d through the carts and NONE (programmatic
-        verb; the UI pick is the Appearance app): a change, like a pick. A
+        verb; the UI pick is Settings' Theme and wallpaper): a change, like a pick. A
         step that is refused (My Art before Paint has a picture) is passed."""
         opts = self.wallpaper_options() + [None]
         at = opts.index(self.wallpaper_id) if self.wallpaper_id in opts else 0
@@ -637,7 +637,7 @@ class Appearance:
         `custom` it changes it in place, re-derived from its source, never
         from its last result. The look moves at the next frame (`tick`),
         once however many changes came, and the package is written once the
-        changes settle (AUTOSAVE_S) or at an exit (`commit`). A wallpaper that
+        changes settle (AUTOSAVE_S; a wallpaper's at the next frame) or at an exit (`commit`). A wallpaper that
         waits for a yes (`wallpaper_waits`) is asked about here: ASKED, and the
         yes makes the change. 0, else the
         loader's refusal or NO_FILE, the theme as it was."""
@@ -747,7 +747,8 @@ class Appearance:
         c.font_moved = c.font_moved or kind in ("font", "code_font")
         c.wall_moved = c.wall_moved or kind == "wallpaper"
         self._unsaved = True
-        self._idle = 0.0
+        # one press picks a wallpaper: the next frame writes; the rows' steps settle first
+        self._idle = self.AUTOSAVE_S if kind == "wallpaper" else 0.0
         return 0
 
     def custom_look(self):
@@ -1582,6 +1583,7 @@ class Appearance:
         """Settings' UI size: the choice the page applies (the frame's
         `zoom`) and keeps for this browser, resizing the glass."""
         if self.zoom is not None and zoom in self.zooms:
+            self.zoom_picked = zoom != self.zoom
             self.zoom = zoom
 
     def font_scales(self):
@@ -1717,7 +1719,7 @@ class Appearance:
     # -- panel theme -----------------------------------------------------------
 
     def set_theme(self, name, persist=True, variant=None):
-        """Pick the panel THEME (Appearance app -> THEMES): swap the chrome token set
+        """Pick the panel THEME (Theme and wallpaper -> THEMES): swap the chrome token set
         (chrome.theme_colors) the panels/window chrome/selection accents read each draw,
         and persist the choice. An unknown name falls back to the default.
         `variant` picks the theme's dark/light presentation, or CLOCK the one
@@ -2264,12 +2266,12 @@ class Appearance:
 
     def set_theme_variant(self, variant, persist=True):
         """Flip the current theme between its dark and light presentation
-        (Appearance app -> THEMES -> DARK/LIGHT)."""
+        (Theme and wallpaper -> THEMES -> DARK/LIGHT)."""
         self.set_theme(self.theme_name, persist=persist, variant=variant)
 
     def cycle_theme(self, d):
         """Step the panel theme through `theme_names()` (programmatic verb; the UI
-        pick is the Appearance app). Applies + persists."""
+        pick is Settings' Theme and wallpaper). Applies + persists."""
         names = self.theme_names()
         cur = self.theme_name if self.theme_name in names else names[0]
         self.set_theme(names[(names.index(cur) + d) % len(names)], persist=True)

@@ -829,7 +829,7 @@ def test_works_offline_fits_a_console_s_store_with_no_card(tmp_path, monkeypatch
     room[0] += 4096
     copy._st = None
     assert copy.word() == "Install (2.1 MB)"
-    assert copy.why() == "Works offline leaves %d KB for carts and saves." % (
+    assert copy.why() == "The console's copy leaves %d KB for carts and saves." % (
         web_addon.CHOSEN_RESERVE // 1000)
     assert copy.press() and not copy.why()
     _turned(ws)

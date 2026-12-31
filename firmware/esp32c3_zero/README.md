@@ -95,7 +95,7 @@ chip changes.
   COST and THE FLOOR); the SSH server is held to the same floor
   (`device/zero_shell.py`). Moy Mesh fits beside a page, not beside SSH
   too: one that does not fit is refused "not enough memory", which the
-  page's Settings, Services, shows beside the RAM each takes and the
+  page's Settings, Running in the background, shows beside the RAM each takes and the
   switches its person chooses with (owner, 2026-12-09; `device/zero_svc.py`,
   THE REPORT). A service refused, or one whose scripts the Python heap
   cannot read, runs in the page instead. A script with the release's signed chunk beside it (`x.luac`

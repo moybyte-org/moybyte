@@ -4,18 +4,14 @@
 #   SettingsLayer.open_page          a page of its own over the rows (_PAGES)
 #   SettingsLayer.draw               the Settings app
 """The Settings app (#28/#39/#53): the console's AGGREGATOR, a page of rows
-in captioned groups (docs/history/look_2026-10.md step 19), every page of it a
+in sections, every page of it a
 `uitree` page (runtime/system/settings_rows.py, settings_ui.py and the
 modules below): the engine owns focus, navigation, activation and the page's
 scroll; this layer owns what each row shows and does.
 
-The groups: General (Wi-Fi, Bluetooth where a board has it,
-Appearance, Text size, Layout, Volume, Brightness and Name), Play and Developer (the SETTINGS_TOGGLES registry's ON/OFF
-rows), Power (the idle ladder's rungs), Updates (the web console, the OTA
-channel and the update flows), Access (the console password and the
-services) and About (the version and its channel, the
-board, storage, battery, App permissions, Achievements, Licences and the System log); on the kids
-desk, its harmless rows and Grown-up desk alone (`settings_rows.rows_page`). Brightness is the
+The rows stand in sections (`settings_rows.SECTIONS`): a list of them, one
+open beside it where the page is wide; the kids desk keeps its harmless rows
+and Grown-up desk alone. Brightness is the
 panel light's (the idle ladder's top, `IdleLadder.brightness`); Name stores
 a value nothing applies yet. The Wi-Fi panel, the Bluetooth picker, the
 time zones, the paired browsers, the Computers SSH lets in, the last crash record, the USB drive, the Console password
@@ -37,7 +33,7 @@ ws.system.set / the SETTINGS_TOGGLES verbs). The SETTINGS_TOGGLES registry
 DECLARES the ON/OFF settings -- name, label, default, verb, capability
 gate, serial word -- in settings_model.py, with the level rows and About's
 words: what the desk reads without building this screen, which is built
-when Settings first opens (`ws.settings_layer`). Wallpaper + panel-theme picking is the Appearance app's; Settings
+when Settings first opens (`ws.settings_layer`). Wallpaper + panel-theme picking is Theme and wallpaper's (appearance_ui.py); Settings
 deep-links to it. The actions Settings hosts delegate OUT to other layers
 (ws.spine.open_app / ws.update_ui.open_update);
 ws.open_settings / _exit_settings (the lifecycle) stay on ws. The frame the
@@ -57,8 +53,10 @@ from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_
 # What a row's label says on the page (sentence case; the registry and the
 # row tuples keep their keys and words).
 _SAY = {"WIFI": "Wi-Fi", "FONT SIZE": "Text size", "UPDATE FW": "Update from SD card",
-        "DIAG SD LOG": "Diag SD log", "UPGRADE C6 RADIO": "Upgrade C6 radio",
-        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad",
+        "DIAG SD LOG": "Save the log to the SD card", "UPGRADE C6 RADIO": "Update the Wi-Fi chip",
+        "SHOW FPS": "Show frames per second", "STEADY": "Steady speed",
+        "BOOT ANIMATION": "Start animation", "SAVER AFTER": "Screensaver after",
+        "PERF DIAG": "Log performance", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad",
         "USE SD CARD": "Use SD card"}
 
 
@@ -85,7 +83,12 @@ _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
                 "permissions": "App permissions", "password": "Console password",
-                "backups": "Backups", "services": "Services", "computers": "Computers", "setup": "Set up"}
+                "backups": "Backups", "services": "Running in the background",
+                "computers": "Computers with SSH access", "setup": "Set up",
+                "wifi": "Wi-Fi", "bt": "Bluetooth", "tz": "Time zone",
+                "saver": "Screensaver", "paired": "Connected browsers",
+                "crash": "Last crash", "usb": "USB drive",
+                "appearance": "Theme and wallpaper"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -151,7 +154,7 @@ class SettingsLayer(Layer):
         # Wi-Fi station its wifi role hands it. Settings is a system APP (not a cart), so
         # this works while a game keeps running in the one cart slot.
         ("wifi", "WIFI", "wifi-net"),
-        # APPEARANCE: wallpaper + panel theme are the Appearance app's (the
+        # APPEARANCE: wallpaper + panel theme are its page's (the
         # ONE appearance surface); this row deep-links to it.
         ("appearance", "APPEARANCE", "action"),
         ("font_scale", "FONT SIZE", "font"),
@@ -188,7 +191,7 @@ class SettingsLayer(Layer):
         self._about = ()              # About's facts, read at each visit
         # The WIFI panel (#38, spec §10): scan list -> pick -> (password) ->
         # connect/forget over the station its wifi role hands it.
-        self.wifi_return = None       # the app the panel goes back to (`_wifi_back`)
+        self.back_to = None           # the process a page opened from outside goes back to
         self.wifi_nets = []           # [(ssid, signal, locked), ...] last scan
         self.wifi_sel = 0
         self.wifi_pick = None         # ssid being typed for (password mode)
@@ -299,6 +302,9 @@ class SettingsLayer(Layer):
         if key == "services":
             from services_ui import ServicesPage
             return ServicesPage(self, sub, dmg)
+        if key == "appearance":
+            from appearance_ui import AppearancePage as P
+            return P(ws.app_context("appearance", P.NEEDS), sub, dmg)
         if key == "pages":
             from settings_ui import SettingsPages
             return SettingsPages(self, sub, dmg, self._drop)
@@ -330,6 +336,10 @@ class SettingsLayer(Layer):
         return self._page("services")
 
     @property
+    def appearance(self):
+        return self._page("appearance")
+
+    @property
     def pages(self):
         return self._page("pages")
 
@@ -357,6 +367,7 @@ class SettingsLayer(Layer):
         self._focused = None
         self._drop("wifi")
         self._drop("bt")
+        self.back_to = None
         # a computer that has the card keeps the page up (usb_drive.py)
         self._stack = ["usb"] if self._usb_on() else []
         self._name_bar("Settings")
@@ -374,6 +385,20 @@ class SettingsLayer(Layer):
         """The page shown over the rows, None on the rows."""
         st = self._stack
         return st[-1] if st else None
+
+    @property
+    def engine(self):
+        """The uitree Engine of the page shown (rows, or the open subpage),
+        or None before it is built."""
+        view = self.page
+        if view is None:
+            return self._rows.engine if self._rows is not None else None
+        holder = _ENGINES.get(view)
+        if holder is None:
+            pages = self._made.get("pages")
+            return pages.pages.get(view) if pages is not None else None
+        held = self.setup if holder == "setup" else self._made.get(holder)
+        return getattr(held, "engine", None)
 
     def showing(self, page):
         """Whether `page` is open, shown or under another."""
@@ -428,10 +453,14 @@ class SettingsLayer(Layer):
         opened, else the page's."""
         if self.page != "setup" and self.showing("setup"):
             return self.setup.title()
+        if self.page is None and self._rows is not None:
+            return self._rows.title()
         if self.page == "licences":
             return self.licences.title()
         if self.page == "log":
             return self.syslog.title()
+        if self.page == "appearance":
+            return self.appearance.title()
         return _PAGE_TITLES.get(self.page)
 
     def usb_moved(self):
@@ -673,11 +702,11 @@ class SettingsLayer(Layer):
 
     def _wifi_back(self, popover=False):
         """BACK out of the panel: to the Settings rows, or out of the popover
-        that holds it; a panel an app opened (`wifi_return`) goes back to the
+        that holds it; a panel an app opened (`back_to`) goes back to the
         app, out of Settings."""
         if popover:
             self.ws.close_popover()
-        elif self.wifi_return is not None:
+        elif self.back_to is not None:
             self._drop("wifi")
             self.ws.exit_settings()
         else:
@@ -1234,12 +1263,12 @@ class SettingsLayer(Layer):
         return rows
 
     def _activate_settings_action(self, key):
-        """Fire an "action" Settings row by key: APPEARANCE opens the Appearance app
+        """Fire an "action" Settings row by key: APPEARANCE opens Theme and wallpaper
         (wallpaper + theme, and its Edit theme… the Editor's theme mode), UPDATE FW installs a
         local SD image, UPDATE ONLINE checks WiFi for one (#53)."""
         ws = self.ws
         if key == "appearance":
-            ws.spine.open_app(ws.app("appearance"))   # the one appearance surface
+            self.open_page("appearance")
         elif key == "update":
             ws.update_ui.open_update()
         elif key == "update_online":
@@ -1278,10 +1307,13 @@ class SettingsLayer(Layer):
 
     def show_row(self, key):
         """Focus the row `key` next frame, scrolled into view (the battery
-        widget's console-mode page)."""
+        widget's console-mode page, and deep links from notices/apps)."""
         i = self.row_index(key)
         if i is not None:
             self.set_msel = i
+        else:
+            self._want = key
+            self.ws.mark_dirty()
     def settings_adjust(self, d, i=None):
         """Step the selected Settings row (or row `i`) by d. Font applies +
         persists; a level row (VOLUME, BRIGHTNESS) moves within its range
@@ -1377,12 +1409,17 @@ class SettingsLayer(Layer):
 
     @property
     def view_owed(self):
-        """A theme card's picture the setup's page waits for (`uitree_pics`):
-        the console decodes it before the frame paints (`idle_step`)."""
-        return self.page == "setup" and self.setup.engine.view_owed
+        """A theme or wallpaper card's picture the setup or Theme and wallpaper
+        page waits for (`uitree_pics`): the console decodes it before the frame
+        paints (`idle_step`)."""
+        return (self.page == "setup" and self.setup.engine.view_owed
+                or self.page == "appearance" and self.appearance.engine.view_owed)
 
     def idle_step(self):
-        self.setup.engine.idle_step()
+        if self.page == "appearance":
+            self.appearance.engine.idle_step()
+        elif self.setup is not None:
+            self.setup.engine.idle_step()
 
     def _setup_open(self, _pid=None):
         self.setup.open()
@@ -1521,11 +1558,11 @@ class SettingsLayer(Layer):
 
     def typing(self):
         """A field on Settings types: the Name row's open edit, the Wi-Fi
-        password prompt, or a field of the Console password's or the setup's
-        page."""
+        password prompt, or a field of the Console password's, the setup's or
+        Theme and wallpaper's page."""
         if self.page == "wifi":
             return self.wifi_pick is not None
-        if self.page in ("setup", "password"):
+        if self.page in ("setup", "password", "appearance"):
             return Layer.typing(self)
         return (self.page is None and self._focused == "name" and self.ws.text.can_type()
                 and Layer.typing(self))
@@ -1561,6 +1598,9 @@ class SettingsLayer(Layer):
         if view == "setup":
             self.setup.keys(i)
             return True
+        if view == "appearance":
+            self.appearance.keys(i)
+            return True
         if view is None:
             self.rows.keys(i)
         else:
@@ -1571,7 +1611,7 @@ class SettingsLayer(Layer):
         """Whether a page is open over Settings' rows (Wi-Fi, Bluetooth, a
         crash report), which `back` steps out of: a desk
         window shows the back chevron in its title strip then."""
-        return bool(self._stack)
+        return bool(self._stack) or self._rows is not None and self._rows.over()
 
     def back(self):
         """Back one page -- B, Esc and the bar's chevron, after the toolkit's
@@ -1580,7 +1620,7 @@ class SettingsLayer(Layer):
         over)."""
         view = self.page
         if view is None:
-            return False
+            return self.rows.back()
         step = _PAGES[view][5]
         if step is None or not step(self):
             self.close_page()
@@ -1636,31 +1676,36 @@ class SettingsLayer(Layer):
                 self._sub.clear()
             if view is not None:
                 self._sub.reset()
-                self._sub.column = view not in ("log", "licences")   # (a sheet of lines; a list beside its text)
+                self._sub.column = view not in ("log", "licences")
             else:
                 self._host.whole()    # the page drew over the rows' last frame
                 self.rows.due = True  # ...and may have moved what they show
             self._view = view
+        desk = _lb.metric_class() == _lb.DESK
+        rect = self._content()
         host = self._host if view is None else self._sub
         pressed = view is None and self.rows.pressed()     # (before the frame begun takes it)
         want = self._want if view is None else None
+        if view is None:
+            self.rows.place(rect, desk)
         if want is not None:
-            host.focus(want)          # before the frame: its keys act on it
             self._want = None
-        host.begin(ws.sys_canvas, ws.theme_colors, self._content(),
-                   _lb.metric_class() == _lb.DESK, ws.windowed_chrome)
+            self.rows.focus(want)     # its section shown, and a row not drawn yet: from this frame on
+            host.focus(want)          # before the frame: its keys act on it
+        host.begin(ws.sys_canvas, ws.theme_colors, rect, desk, ws.windowed_chrome)
         was = ws.frame_state.dirty
         ws.frame_state.dirty = False             # what the rows' answers change marks it again
         if view is None:
-            if want is not None:
-                self.rows.focus(want)     # a row not drawn yet: from this frame on
-            self.rows.draw(ws.sys_canvas, ws.theme_colors, self._content(),
-                           _lb.metric_class() == _lb.DESK, dt=self._dt, pressed=pressed)
+            self.rows.draw(ws.sys_canvas, ws.theme_colors, rect,
+                           desk, dt=self._dt, pressed=pressed)
             self._focused = self.rows.focused()
+            self._name_bar(self.page_title() or "Settings")
         else:
             self.commit_name()
             _PAGES[view][3](self)
             self._sub_focused = host.focused()
+            if view == "appearance":
+                self._name_bar(self.page_title() or "Settings")
         host.end()                    # the fade where the rows run on below
         if view is None and self.page is not None and not again:
             # a row's answer opened a page: this frame draws it, a frame
@@ -1727,6 +1772,23 @@ class SettingsLayer(Layer):
         if page.busy():
             ws.request_frame()
 
+    def _appearance_open(self, _pid=None):
+        self.appearance.open()
+
+    def _appearance_draw(self):
+        ws = self.ws
+        self.appearance.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                             _lb.metric_class() == _lb.DESK, self._dt)
+
+    def _appearance_step(self):
+        if self.appearance.back():
+            return True
+        if self.back_to is None:
+            return False
+        self._drop("appearance")
+        self.ws.exit_settings()
+        return True
+
 
 # The pages over Settings' rows: name -> (its kind, which one open of replaces;
 # its opening; its closing; its draw; the row the focus goes back to; its own
@@ -1755,12 +1817,14 @@ _PAGES = {
     "services": ("services", _L._svc_open, _L._access_close, _L._svc_draw, "services", None),
     "setup": ("setup", _L._setup_open, _L._setup_leave, _L._setup_draw, "setup",
               lambda sl: sl.setup.back()),
+    "appearance": ("appearance", _L._appearance_open, None, _L._appearance_draw,
+                   "appearance", _L._appearance_step),
 }
 del _L
 # The pages over the rows drawn by a uitree engine: name -> the attribute holding it.
 _ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
             "permissions": "permits", "backups": "backups", "password": "password", "services": "services",
-            "setup": "setup"}
+            "setup": "setup", "appearance": "appearance"}
 
 
 def _idle_word(secs):

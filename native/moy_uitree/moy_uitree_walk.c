@@ -5359,7 +5359,8 @@ static moy_ui_span_t note_of(uit_t *e, int k, int model, int row, uit_buf_t *lin
 
 // A link with sub=: a list's two-line row (moy_ui_api_value2), its icon= the lead ("@NAME" a
 // person's initials), its value at the right of its label, sub= under them, count= a badge at the
-// sub's right, tag= a pill or mark= an icon after the label.
+// sub's right, tag= a pill or mark= an icon after the label, tone= the sub line's ink; the list's
+// current row on the tint.
 static void link_two(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
     const uit_node_t *N = NODE(k);
@@ -5378,6 +5379,15 @@ static void link_two(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     node_id(e, k, model, row, id);
     id_put(e, k, model, row, id);
     moy_ui_over_text(&o, MOY_UI_OV_ID, span_of(id, strlen(id)));
+    int list = row >= 0 ? uit_list_of(e, k) : -1;
+    if (list >= 0 && NODE(list)->current >= 0) {
+        int32_t on = uit_row_current(e, list, model, row);
+        moy_ui_over_put(&o, MOY_UI_OV_CURRENT, &on);
+    }
+    uint32_t nk, ak = prop_text(e, k, "tone", model, row, &nk);
+    int32_t ink = nk ? button_ink(e->scratch.p + ak, nk) : -1;
+    if (ink >= 0)
+        moy_ui_over_put(&o, MOY_UI_OV_INK, &ink);
     moy_ui_row2_t r2;
     memset(&r2, 0, sizeof(r2));
     r2.lead = sspan(e, a[2], n[2]);

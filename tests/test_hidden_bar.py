@@ -377,8 +377,7 @@ def test_settings_has_the_switch_where_an_app_can_be_the_front_page(opened):
     ws.open_settings()
     _painted(ws, drv, 4)
     assert settings_rows.s.has_front and settings_rows.s.front_bar
-    host = ws.settings_layer._host
-    host.focus("front_bar")
+    ws.settings_layer.show_row("front_bar")
     _painted(ws, drv, 2)
     drv.press("a")
     _painted(ws, drv, 4)

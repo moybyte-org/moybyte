@@ -728,7 +728,7 @@ class Home:
 
         WALLPAPERS play in none of the first three: they are a backdrop chosen
         in Settings (Make lists them). THEMES are in none of the four: a theme
-        is data the Appearance app picks (docs/history/theming_2026-09.md §9 phase 6
+        is data Settings picks (docs/history/theming_2026-09.md §9 phase 6
         step 2). An empty Mine holds
         one "+ New" card. No "+ New" on a read-only store (#151: the web
         runner's can_manage=False, where project management is out of scope)."""
@@ -985,7 +985,7 @@ class Home:
         lists games, and of the rest what the kid made.
 
         SYSTEM-APP carts are the one exclusion, and it is TEMPORARY (owner call
-        2026-07-31). Files/Paint/Calc/Appearance are not really
+        2026-07-31). Files/Paint/Calc are not really
         carts: the app is a shell MODULE (runtime/apps/*_app.py, frozen on device),
         and the `.moy` only carries identity, icon art and a few-line fallback
         body for an older shell. Listing them offered a project whose "code" was

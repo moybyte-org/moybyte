@@ -1270,7 +1270,7 @@ P4_BOARDS = ("p4", "guition_p4")
 S3_BOARDS = ("tdeck", "guition_s3")
 
 VERBS = ("Settings", "Achievements", "Licences", "Files", "Get Carts", "Storybook",
-         "My Art", "Calc", "Appearance")
+         "My Art", "Calc")
 FIELDS_SURF = ("Blocks number prompt", "Blocks name prompt", "Cart info", "New script",
                "Settings Name", "Notes new-note name")
 EDITOR_TEXT = ("Code", "Theme Config text")
@@ -1724,8 +1724,7 @@ def surfaces():
                      "ws.projects_grid._region.offset", px=True, axis="h",
                      keys=("right", "left"), where="desk", rect="projects"))
     for app, label in (("settings", "Settings"), ("files", "Files"), ("getcarts", "Get Carts"),
-                       ("storybook", "Storybook"), ("myart", "My Art"),
-                       ("appearance", "Appearance")):
+                       ("storybook", "Storybook"), ("myart", "My Art")):
         s.append(Surface(label, _app(app), "OFF:" + app, px=True))
         s.append(Surface(label + " full screen", _app(app) + _FULL, "OFF:" + app, px=True,
                          inputs=("fling", "drag", "key_steps", "key_20"), where="full",

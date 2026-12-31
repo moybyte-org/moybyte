@@ -7,8 +7,8 @@ import uitree as ui
 import uitree_app
 import idle_ladder as _il
 
-OFF = "Saver after is off: choose one and it comes."
-LATE = "Make Saver after shorter than Screen off after."
+OFF = "Screensaver after is off: choose one and it comes."
+LATE = "Make Screensaver after shorter than Screen off after."
 
 s = ui.state(rows=ui.model(key="id", id="", title=""), now="", sel=ui.row_of("rows"), when="")
 

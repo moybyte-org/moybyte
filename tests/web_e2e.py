@@ -539,16 +539,27 @@ def menu_pick(text, enter=True):
 
 def settings_row(key, enter=True):
     """Steps that walk Settings' focus down to the row whose key is `key`
-    (the state's `settings.focus`: a row's own key, `update_online`), a key
-    a few frames apart, and, with `enter`, choose it. A js step's value is
-    "ROW <the focused key>"."""
-    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
-            "window.__moyState().then(function (s) { var f = (s.settings || {}).focus; "
-            "if (f == %s || k > 40) return ok('ROW ' + JSON.stringify(f)); "
-            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
-            % (PRESS_JS, json.dumps(key)))
+    (the state's `settings.focus`: a row's own key, `update_online`), its
+    section's row chosen on the way, a key a few frames apart, and, with
+    `enter`, choose it. A js step's value is "ROW <the focused key>"."""
+    from runtime.system.settings_rows import SECTIONS, SEC_OF
+    order = list(SECTIONS[SEC_OF[key]][2])
+
+    def walk(to):
+        # beside the list (a wide window) Right goes into the section, then
+        # Up or Down by the rows' order
+        return {"js": "(function () { %s; var to = %s, order = %s; return new Promise(function (ok) { "
+                      "(function step(k) { window.__moyState().then(function (s) { "
+                      "var f = (s.settings || {}).focus || '', i = order.indexOf(f), n = order.indexOf(to); "
+                      "if (f === to || k > 40) return ok('ROW ' + JSON.stringify(f)); "
+                      "press(n < 0 || i >= 0 && i < n || !/section$/.test(f) && i < 0 ? 275 : i > n ? 274 : 273)"
+                      ".then(function () { step(k + 1); }); }); })(0); }); })()"
+                      % (PRESS_JS, json.dumps(to), json.dumps(order))}
     steps = [{"waitFor": "window.__moyState().then(s => s.stack.includes('settings'))",
-              "timeout": 10000}, {"wait": 600}, {"js": walk}, {"wait": 400}]
+              "timeout": 10000}, {"wait": 600}]
+    if SEC_OF[key] != "general":
+        steps += [walk(SEC_OF[key] + "/section"), {"wait": 400}, {"key": "Enter"}, {"wait": 600}]
+    steps += [walk(key), {"wait": 400}]
     if enter:
         steps.append({"key": "Enter"})
     return steps
@@ -563,8 +574,8 @@ def settled(cond):
                        "return a.frames === s.frames && (%s); })()" % cond}
 
 
-def page_stop(key, app):
-    """Steps that walk the focus of `app`'s page down to the stop whose key
+def page_stop(key):
+    """Steps that walk the focus of the page in front down to the stop whose key
     is `key` (the state's `input.stop`, the key the page gives the row), so a
     row that moves is still found. A js step's value is "STOP <the focused
     key>"."""
@@ -574,12 +585,12 @@ def page_stop(key, app):
             "if (k > 60) return no('no stop ' + %s + ', at ' + f); "
             "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
             % (PRESS_JS, json.dumps(key), json.dumps(key)))
-    return [settled("s.stack[s.stack.length - 1] === %s" % json.dumps(app)), {"js": walk}]
+    return [settled("true"), {"js": walk}]
 
 
 def name_a_theme(name):
     """Steps from the desk to a theme of one's own, as a person makes it: in
-    Appearance the next accent, which makes the look `custom`, then "Keep as
+    Theme and wallpaper the next accent, which makes the look `custom`, then "Keep as
     a theme" with `name` typed as one-shot typed keys, each its own event, and
     ENTER as one more, the last event before the next draw. They end once the
     store's far end (the page's OPFS, or the board) holds what the name
@@ -587,9 +598,9 @@ def name_a_theme(name):
     <the state's theme>"."""
     typed = "%s.split('').forEach(c => send({type: 'key', code: c.charCodeAt(0)})), 'typed'"
     return ([settled("s.stack.includes('desk')")] + menu_pick("Settings") + settings_row("appearance")
-            + page_stop("accent", "appearance")
+            + page_stop("accent")
             + [{"key": "ArrowRight"}, settled("s.theme.name === 'custom'")]
-            + page_stop("name_ask", "appearance")
+            + page_stop("name_ask")
             + [{"key": "Enter"}, settled("s.input.stop === 'name'"), {"shot": "name_open"},
                {"js": typed % json.dumps(name)}, TAKEN,
                {"js": "window.__moyState().then(s => { window.__n0 = s.sync.acked; return 'acked'; })"},

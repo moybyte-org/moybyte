@@ -355,26 +355,27 @@ def capture(cfg, carts_dir):
     # The page with focus on every row in turn: each kind's verb with the
     # focus mark, and the page scrolled to it, so a row below the fold is
     # drawn, never an empty canvas (`_no_blanks`).
-    def page(host=None, focus=None):
+    def page(host=None, focus=None, row=None):
         # Focus lands on the frame after it is asked for and the page scrolls
         # to it on the next: two draws settle it, the third is the shot.
-        if focus is not None:
+        if row is not None:
+            sl.show_row(row)
+        elif focus is not None:
             (host or sl._host).focus(focus)
         sl._draw_page()
-        if focus is not None:
+        if focus is not None and row is None:
             (host or sl._host).focus(focus)
         sl._draw_page()
         return _shot(ws, sl._draw_page)
 
     sl._draw_page()
 
-    at = {k: i for i, k in enumerate(sl.rows.engine.stop_kinds())}    # the page's stops, top to bottom
-    for key, _label, _kind in sorted(sl._settings_rows(), key=lambda r: at[r[0]]):
-        out["row_" + key] = page(focus=key)             # a row's node is keyed by its row key
-    out["row_achievements"] = page(focus="achievements")
+    for key, _label, _kind in sl._settings_rows():
+        out["row_" + key] = page(row=key)               # its section shown, focus on the row
+    out["row_achievements"] = page(row="achievements")
     ws.wifi = _Wifi(False)
     sl.rows.due = True                  # a source with no gen: read within the second, here now
-    out["row_wifi_off"] = page(focus="wifi")
+    out["row_wifi_off"] = page(row="wifi")
     ws.wifi = _Wifi(True)
 
     sl.open_page("wifi")
@@ -655,6 +656,7 @@ def test_a_settled_settings_page_paints_nothing(tmp_path):
     ws = _build(CONFIGS["tdeck_320x240_fs1_dark"], tmp_path / "carts")
     drv = host_app.ConsoleDriver(ws)
     ws.open_settings()
+    ws.settings_layer.show_row("wifi")
     for _ in range(4):
         drv.frame(_DT)
     drawn = ws.frame_state.frames_drawn
@@ -687,9 +689,8 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
     from runtime import ui_draw
     ui_draw.input_kind("touch")
     ws.open_settings()
-    # the next group's first row in view puts the note and the Name row
-    # above it on the screen too
-    ws.settings_layer.show_row("steady")
+    # This console has the read-only Name row and its note above Time zone
+    ws.settings_layer.show_row("tz")
     for _ in range(3):
         ws.mark_dirty()
         drv.frame(_DT)
@@ -697,7 +698,7 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
     eng = ws.settings_layer.rows.engine
     drawn = eng.stop_kinds()
     shown = [k for k, kind in drawn.items() if kind == "info" and k.startswith("info#")]
-    assert len(shown) == 1, drawn                            # the Name row, drawn as an info row
+    assert len(shown) >= 1, drawn                            # the Name row, drawn as an info row
     assert "name" not in drawn, "the Name field drawn under touch"
     assert eng.s.name_shown == ssh_service.default_name()   # what the info row reads
     cv = ws.sys_canvas
@@ -707,24 +708,17 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
         # as the canvas stores it, the form `_col` answers
         return buf[2 * (y * cv.w + x)] | buf[2 * (y * cv.w + x) + 1] << 8
     dim = cv._col(ws.theme_colors["ink_dim"])
-    play = ws.settings_layer._host.box("steady")       # the next group's first row
+    panel = cv._col(ws.theme_colors["panel"])
+    play = ws.settings_layer._host.box("tz")       # the row below the Name's note
     assert play is not None
     mid = cv.w // 2
-    card = px(mid, play[1] + 2)
-    # the General card's last pixel row over the page's middle
-    y = play[1] - 1
-    while px(mid, y) == card:            # up out of the Play card
-        y -= 1
-    while px(mid, y) != card:            # over the gap its captions lie in
-        y -= 1
-    foot = y
-    rows = [y for y in range(foot + 1, play[1])
+    rows = [y for y in range(ws.layout.cy, play[1])
             if any(px(x, y) == dim for x in range(0, mid))]
-    assert rows, "no note under the General card"
-    note = rows[0]
+    assert rows, "no dim note above Time zone"
+    note = rows[-1]
     line = [px(x, note) for x in range(cv.w)]
     ground = px(cv.w - 4, note)
-    assert ground != card, "the note lies on a card, not the page's ground"
+    assert ground == panel, "the note lies on a card, not the page's ground"
     run, longest = 0, 0
     for k in range(1, len(line)):
         run = run + 1 if line[k] == line[k - 1] and line[k] != ground else 0

@@ -4,7 +4,7 @@ at a time:
 
 - Hello: Moy, and what the setup is; Skip setup ends it here.
 - Look: the themes as cards, each picture the theme's own colours as
-  Appearance draws its cards (`appearance_app.theme_card`), and Day or
+  Theme and wallpaper draws its cards (`appearance_ui.theme_card`), and Day or
   Night where the theme has both. A card puts its theme on at once.
 - Wi-Fi (where the console has a radio): the connection, and Choose a
   network, which opens Settings' own Wi-Fi page over this one, titled with
@@ -121,7 +121,7 @@ def _go(step):
 
 def _fill_look(sl):
     look = sl.ws.look
-    import appearance_app as _app
+    import appearance_ui as _app
     variant = look.theme_variant
     desk = _lb.metric_class() == _lb.DESK
     fs = 1 if desk else max(1, sl.ws.layout.fs)
@@ -143,7 +143,7 @@ def _fill_look(sl):
 def _pic(sl, name, variant, desk, fs):
     """Theme `name`'s card picture in `variant`, put where what it is drawn
     from moved."""
-    import appearance_app as _app
+    import appearance_ui as _app
     key = "theme:" + name
     made = (variant, desk, fs, sl.ws.look.look_gen)
     if sl.setup.pics.get(key) != made:

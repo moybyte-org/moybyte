@@ -146,7 +146,7 @@ ui.action("forget_all", "Remove all", forget_all, hint="Remove")
 
 def paired_page():
     with ui.page(""):
-        with ui.group("Paired browsers"):
+        with ui.group("Connected browsers"):
             ui.label(NONE_PAIRED, shown="!browsers")
             with ui.rows("browsers"):
                 ui.link("forget", "Seen {.seen}", label="{.name}")
@@ -216,7 +216,7 @@ def computers_page():
                 ui.link("admit", "Add", label="{.name}")
                 ui.label("{.fp}", tone="dim", face="caption", wrap="char")
             ui.button("refuse_all")
-        with ui.group("Computers"):
+        with ui.group("Computers with SSH access"):
             ui.label(NO_COMPUTER, wrap="word", shown="!computers")
             with ui.rows("computers"):
                 ui.link("remove_computer", "Remove", label="{.name}")

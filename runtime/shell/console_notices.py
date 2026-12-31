@@ -319,12 +319,12 @@ class Notices:
     def too_slow(self, title):
         """A service the console paused (runtime/system/scheduler.py's
         `paused`), which it tries again by itself."""
-        self.notice("%s was paused: too slow" % title, "See Settings, Services", "warn", 15000)
+        self.notice("%s was paused: too slow" % title, "See Settings, Running in the background", "warn", 15000)
 
     def went_down(self, title):
         """A service that ended by itself more than once (scheduler.py's
         `_later`), which the console tries again."""
-        self.notice("%s stopped by itself" % title, "See Settings, Services", "warn", 15000)
+        self.notice("%s stopped by itself" % title, "See Settings, Running in the background", "warn", 15000)
 
     def announce_update(self):
         """Put the firmware-update verdict on the desktop (#53).
@@ -377,7 +377,7 @@ class Notices:
         if not left or not self.ws.who.restores:
             return False
         self.ws.front_page.held = True
-        self.notice("A restore stopped midway", "Go on in Settings, Backups.", "warn", 15000)
+        self.notice("A restore stopped midway", "Go on in Settings, Storage and backups, Backups.", "warn", 15000)
         return True
 
     def room(self, which, x, y, w, h):

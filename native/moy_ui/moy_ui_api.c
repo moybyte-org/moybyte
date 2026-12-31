@@ -5616,6 +5616,7 @@ int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     r.label.n = 0;
     moy_ui_row2_t r2 = *two;
     r2.title = label;
+    r2.tone = (int16_t)(col[1] >= 0 ? col[1] + 1 : 0);
     r2.pad = (int16_t)(mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * c->fs);
     int twin = twin_put(c, b, st);
     clip_t k;

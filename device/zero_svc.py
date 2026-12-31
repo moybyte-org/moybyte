@@ -54,7 +54,7 @@ of it ended for memory: THE NEED), and, on a board with THE FLOOR
 once the start's COST (and the first start's FIRST) and the budget's whole
 room are taken from it (`room`). Else it is refused, "not enough memory"
 (NO_MEMORY, the reason in the log), the refusal kept (`refused`) and told
-to the page (THE REPORT), whose Settings, Services, is where its person
+to the page (THE REPORT), whose Settings, Running in the background, is where its person
 chooses what to turn off; the app's service runs in the page while a page
 has it open, as it does on a board that runs none. A refused service that
 wants to run is started again when something gives memory back (`retry`:
@@ -62,7 +62,7 @@ the SSH server switched off, another service's end). A service that ends
 (an error, the budget reached) is no longer served, and the page runs it
 there from its next open.
 
-THE REPORT. What the page's Settings, Services, shows of the board's RAM
+THE REPORT. What the page's Settings, Running in the background, shows of the board's RAM
 (`report`): the internal heap's free KiB, each running service's (its
 state now, its COST), the SSH server's (device/zero_shell.py's `ram`), and
 the services and the server refused for memory, as JSON the store host
@@ -133,7 +133,7 @@ NEVER, ON_CRASH, ALWAYS = "never", "on-crash", "always"
 POLICIES = (NEVER, ON_CRASH, ALWAYS)
 RUN_KEY = "service_run"         # the console's ON AND OFF switches
 CONSENT_KEY = "consent"         # the page's answers (app_perms.KEY)
-UNASKED = "nobody said yes to its service yet: turn it on in Settings, Services"
+UNASKED = "nobody said yes to its service yet: turn it on in Settings, Running in the background"
 NEED_KEY = "service_need"       # THE NEED: {app id: [bytes, stamp]}
 WARNING = 4
 NO_MEMORY = "not enough memory"   # a start THE BUDGET or THE FLOOR refused

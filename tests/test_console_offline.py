@@ -101,7 +101,7 @@ def test_the_row_installs_shows_progress_and_removes(tmp_path, monkeypatch):
     board.refuse = None
     off.said = None
     off.state = dict(off.state, leaves=184320)
-    assert off.why() == "Works offline leaves 184 KB for carts and saves."
+    assert off.why() == "The console's copy leaves 184 KB for carts and saves."
     ws.settings_layer.focus_row("offline")
     for _ in range(3):
         ws.frame(33)
@@ -151,7 +151,7 @@ def test_the_page_asks_before_a_console_s_copy_goes(tmp_path, home):
         for _ in range(4):
             off.ask()
         assert ws.confirm.open and ws.confirm.verb == "remove"
-        assert "3.1 MB" in ws.confirm.line and "Works offline" in ws.confirm.line
+        assert "3.1 MB" in ws.confirm.line and "Use it without internet" in ws.confirm.line
         assert off.word() == "Keep (3.1 MB)"
         answer()
         for _ in range(4):

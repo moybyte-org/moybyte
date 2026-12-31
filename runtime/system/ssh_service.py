@@ -495,7 +495,7 @@ def _set(d, ws, pw):
         return 1
     d.out("password set\n")
     if _N is not None and not switched_on(ws):
-        d.out("ssh is off: Settings, Services turns it on\n")
+        d.out("ssh is off: Settings, Running in the background turns it on\n")
     return 0
 
 
@@ -518,7 +518,7 @@ def passwd(d, a):
             d.out("ssh %s as %s.local, %d session(s), %d refused\n"
                   % ("serving" if st[0] else "off", hostname(ws), st[1], st[3]))
             if not switched_on(ws):
-                d.out("ssh turned off in Settings, Services\n")
+                d.out("ssh turned off in Settings, Running in the background\n")
         fp = fingerprint(ws)
         d.out("host key %s\n" % (fp or "not made yet (the first SSH start makes it)"))
         if web is not None:

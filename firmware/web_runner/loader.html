@@ -266,7 +266,7 @@ document.open(); document.write(html); document.close();
 return;
 }
 fail("This page needs the internet the first time. Connect this phone or computer to it, then reload. "
-+ "To use it with no internet, turn on Works offline in the console's Settings. (The browser console could not be loaded: "
++ "To use it with no internet, turn on Use it without internet in the console's Settings. (The browser console could not be loaded: "
 + why.join("; ") + ")");
 })(@MIRRORS@).catch((e) => {
 const s = document.getElementById("s");

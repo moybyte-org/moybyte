@@ -1278,17 +1278,17 @@ def test_minimize_hides_window_and_chip_restores(tmp_path):
 
 
 def test_a_chip_names_its_window_whole_while_the_bar_has_room(tmp_path):
-    """A taskbar chip carried its title's first eight letters ("Appearan")
+    """A taskbar chip carried its title's first eight letters ("Storyboo")
     with the bar half empty. It carries the whole title, and only a bar out
     of room shortens the longest first, every chip inside the cell."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     ws.home.open_desk()
-    for app in ("files", "appearance", "handbook"):
+    for app in ("files", "storybook", "handbook"):
         ws.spine.open_app(ws.app(app))
         drv.frame(1 / 30)
     labels = {k: lb for k, _r, lb in ws.wm.chip_rects()}
-    assert labels["appearance"] == "Appearance" and labels["files"] == "Files"
+    assert labels["storybook"] == "Storybook" and labels["files"] == "Files"
     (_e, (bx, _by, _bw, _bh), _dy, _c), (_n, (cx, _cy, cw, _ch), _t, _s) = \
         ws.wm._chips_cell()
     ws.wm._win_title = lambda win: "A VERY LONG WINDOW TITLE INDEED " * 2
@@ -4107,7 +4107,7 @@ def test_blocks_tiles_are_each_apps_colour_and_their_icons_the_tile_ink(tmp_path
     ws.frame(1 / 30)
     tiles = dict(ws.look.live.look[2])
     assert _tile_fill(tiles, "artwork") == tiles["paint"]
-    assert _tile_fill(tiles, "appearance") is None
+    assert _tile_fill(tiles, "myart") is None
     word = {k: ui_draw._C.theme_rgb(0x1000000 | int(v, 16))[0] for k, v in (
         ("play", "ff6b4a"), ("artwork", "ffd23f"), ("files", "7cc8ff"), ("calc", "ff9a62"),
         ("getcarts", "9be36b"), ("ink", "1a1530"))}
@@ -4289,7 +4289,7 @@ def test_a_new_window_keeps_clear_of_the_wallpapers_subject(tmp_path):
     assert (win.x, win.y) == plain[:2]
 
 
-@pytest.mark.parametrize("key", ["menu", "files", "calc", "appearance"])
+@pytest.mark.parametrize("key", ["menu", "files", "calc", "settings"])
 def test_a_new_window_opens_clear_of_the_icon_column(tmp_path, key):
     """A new window opens in the work area right of the launchers (macOS and
     GNOME place one in the free area), never over their labels; one wider
@@ -4299,8 +4299,8 @@ def test_a_new_window_opens_clear_of_the_icon_column(tmp_path, key):
     if key == "menu":
         ws.system.set("win_full", {"menu": False})     # restored (E-04 opens it full)
         ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Star Catcher"))
-    elif key == "appearance":
-        ws.spine.open_app(ws.app("appearance"))
+    elif key == "settings":
+        ws.open_settings()
     elif key == "calc":
         _open_calc(ws)                                   # an app cart, in the run's window
     else:
@@ -4338,10 +4338,16 @@ def _settled(tmp_path, kind="settings"):
     ws, drv = _desk(tmp_path)
     drv.frame(1 / 30)
     ws.open_settings()
+    drv.frame(1 / 30)
+    win = ws.wm.windows[kind]
+    # made smaller and moved clear of the desk's edges
+    _resize_by(drv, win.x + win.w - 1, win.y + win.h - 1, -200, -160)
+    _resize_by(drv, win.x + win.w // 2, win.y + win.title_h // 2, 0, 60)
+    ws.wm._strip_press = None       # the next press on the strip is no double click's second
     for _ in range(4):
         drv.frame(1 / 30)
     _quiesce(ws)
-    return ws, drv, ws.wm.windows[kind]
+    return ws, drv, win
 
 
 def _zone_point(ws, win, mask):
@@ -5539,6 +5545,52 @@ def test_settings_ui_size_row_is_the_zoomed_glass_s(tmp_path):
     assert hasattr(settings_rows, "zoom_set")
 
 
+def test_a_ui_size_that_changes_the_kind_of_home_opens_settings_on_its_row(tmp_path):
+    """A UI size too large for the desk stands the handheld's home, and one that fits it gives the desk
+    back: either way Settings is up with the row focused and in view, so the next tap takes it back. A
+    size that keeps the desk, and a page that only got smaller, open nothing."""
+    from runtime.dev_channel import _remote_state
+    from runtime.host_app import ConsoleDriver, desk_glass
+    from runtime import layout_base as lb
+    ws = _moy_desk(tmp_path)
+    ws.look.zoom_glass(0, (0, 50, 100, 200))
+    drv = ConsoleDriver(ws)
+
+    def glass(w, h, zoom=None):             # the page's answer to a pick (web_boot.glass)
+        if zoom is not None:
+            ws.look.set_zoom(zoom)          # (settings_rows.zoom_set)
+        ws.look.zoom_glass(ws.look.zoom, ws.look.zooms)
+        ws.resize_glass(w, h, lb.desk_diagonal_in(w, h, desk_glass()) if w >= 1024 else None)
+        for _ in range(4):
+            drv.frame(1 / 30)
+
+    def on_the_row():
+        got = _remote_state(ws)["settings"]
+        y, h = got["focus_box"][1], got["focus_box"][3]
+        tall = got["content"][3] if "content" in got else ws.sys_canvas.h
+        return ws.wm.stack.top() == "settings" and got["focus"] == "zoom" and 0 <= y <= tall - h
+    glass(1920, 1080)
+    assert ws.wm.stack.top() == "desk"
+    ws.open_settings()
+    ws.settings_layer.show_row("zoom")
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert on_the_row()
+    glass(1280, 720, 100)
+    assert ws.wm.mode == "desktop" and on_the_row()
+    for _ in range(2):
+        glass(960, 540, 200)
+        assert ws.wm.mode == "console" and on_the_row()
+        glass(1280, 720, 100)
+        assert ws.wm.mode == "desktop" and ws.wm.focus_key == "settings" and on_the_row()
+    glass(960, 540, 200)
+    ws.home.go_home()
+    glass(1280, 720)                        # the browser's window, not a pick
+    assert ws.wm.mode == "desktop"
+    glass(569, 240)
+    assert ws.wm.mode == "console" and ws.wm.stack.top() == "launcher"
+
+
 def test_every_window_buffer_retains_one_frame(tmp_path):
     """(#113) A window buffer holds its LAST paint, so it advertises
     RETAINED_FRAMES = 1, never the class default 2 the root's ping-pong
@@ -5575,11 +5627,11 @@ def test_the_wifi_popovers_back_tells_the_wm_and_a_window_tap_lands(tmp_path):
     assert not ws.sysmenu.open and ws.wm._pop_cur is None
     win = ws.wm.windows["settings"]
     cx, cy, _cw, _ch = win.content_rect()
-    b = ws.settings_layer.ui_host().box("tz")
+    b = ws.settings_layer.ui_host().box("wifi")
     drv.click(cx + b[0] + b[2] // 2, cy + b[1] + b[3] // 2)
     for _ in range(3):
         ring.frame(drv)
-    assert ws.settings_layer.page == "tz", ring.stacks
+    assert ws.settings_layer.page == "wifi", ring.stacks
 
 
 def test_a_window_with_no_memory_for_its_buffer_is_refused_not_retried(tmp_path):
@@ -5727,20 +5779,20 @@ def test_a_window_the_glass_does_not_show_keeps_no_frame_going(tmp_path):
     ws = _ws(tmp_path)
     no_unlock_banner(ws)
     drv = _drv(ws)
-    ws.spine.open_app(ws.app("appearance"))
+    ws.spine.open_app(ws.app("files"))
     quiesce(ws)
     for _ in range(3):
         drv.frame(1 / 30)
     wm = ws.wm
-    app = wm.windows["appearance"]
-    lay = ws.layer_of("appearance")
+    app = wm.windows["files"]
+    lay = ws.layer_of("files")
     assert not ws.animating(1 / 30)
     lay.engine.owes = True
-    assert ws.animating(1 / 30) and wm.glass_shows("appearance")
+    assert ws.animating(1 / 30) and wm.glass_shows("files")
     wm.minimize(app, True)
     drv.frame(1 / 30)
     lay.engine.owes = True
-    assert not wm.glass_shows("appearance")
+    assert not wm.glass_shows("files")
     assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)
     wm.minimize(app, False)
     assert ws.animating(1 / 30)
@@ -5751,7 +5803,7 @@ def test_a_window_the_glass_does_not_show_keeps_no_frame_going(tmp_path):
     wm.toggle_max(wm.windows["settings"])
     drv.frame(1 / 30)
     lay.engine.owes = True
-    assert not wm.glass_shows("appearance")
+    assert not wm.glass_shows("files")
     assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)
 
 

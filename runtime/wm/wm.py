@@ -83,9 +83,9 @@ class FullscreenStackWM:
     back-stack `screen` projects onto (`self.stack`, moy_spine.BackStack). One instance
     per Workstation, built in `Workstation.__init__`."""
 
-    # Registered apps the home's Apps tab and the desk leave out: reached
-    # through Settings instead.
-    HIDDEN_APPS = ("appearance", "myart")
+    # Registered apps the home's Apps tab and the desk leave out: Paint opens
+    # My Art.
+    HIDDEN_APPS = ("myart",)
     # A content's own paint ring vouches for what the buffers hold of it
     # (docs/history/scroll_and_text_2026-10.md §3.4): the full-screen stack repaints
     # everything around it, so a frame that moves its pixels shifts out of

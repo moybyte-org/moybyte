@@ -211,7 +211,7 @@ genuinely holds 60, and measure). The console never lowers
 that rate: a cart that counts frames (`x += 1`) plays at the same speed on every
 board. When a board cannot also draw that often it draws every second (or
 third) tick instead, so motion coarsens evenly rather than the game slowing;
-Settings → STEADY decides how long it remembers before changing its mind.
+Settings → Steady speed decides how long it remembers before changing its mind.
 Tools/apps and all console screens tick with the loop. `_update(dt)` gets the
 tick period as `dt`, so movement written as `speed * dt` is right at either
 rate.
@@ -714,7 +714,7 @@ says the cart is for a screen of at least that many pixels, either way up. The
 release's index carries it, so a console with a smaller screen lists the cart
 in Get Carts last in its group, with "Needs a bigger screen" and no Get. Come there another
 way, the install or the launch is refused in the same words, and a
-wallpaper is not in Appearance. A restored backup brings it back and says so.
+wallpaper is not in Theme and wallpaper. A restored backup brings it back and says so.
 The browser console and the simulator go by the size of their own screen; on a
 page a console serves, that console's screen decides too, where it has one. The moving wallpapers are the example
 (`system_carts/moybyte.harbour_town.moy`).
@@ -722,10 +722,10 @@ page a console serves, that console's screen decides too, where it has one. The 
 **A wallpaper as a small screen's screensaver:** `"moybyte": {"saver": {"320x240": "gorge_saver"}}`
 beside `min_screen` names an image of the cart's `images/` for the screen of exactly that size. A console
 with that screen lists the cart though it is too small for its desk picture; Use there makes it the
-screensaver, and Settings' Power names it. It is a moving picture as the desk's
+screensaver, and Settings' Screen names it. It is a moving picture as the desk's
 (`runtime/system/living.py`): it takes the cart's `living.json` and settings, and none of the cart's
 code runs. The console turns its colours some fifteen times a second and writes the hour, white, in the top
-left quarter, so the picture leaves that calm. Choosing it sets "Saver after" where that was off, and
+left quarter, so the picture leaves that calm. Choosing it sets "Screensaver after" where that was off, and
 "Screen off after" ends it. Where the picture does not read, the covers of the games show
 (`runtime/shell/idle_ladder.py`, `savers`, `Moving`). `system_carts/moybyte.emerald_gorge.moy` is the
 example.

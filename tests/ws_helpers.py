@@ -648,3 +648,32 @@ def saved_pmem(folder):
     pm = Pmem()
     moy_carts.load_pmem(str(folder), pm.cells)
     return pm.values()
+
+
+class ThemePage:
+    """Settings' Theme and wallpaper as the console hands it keys and taps:
+    the page itself (`appearance_ui.AppearancePage`) for all it holds."""
+
+    def __init__(self, ws):
+        self.__dict__["_sl"] = ws.settings_layer
+
+    def __getattr__(self, name):
+        return getattr(self._sl.appearance, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._sl.appearance, name, value)
+
+    def handle_input(self, inp):
+        return self._sl.handle_input(inp)
+
+    def handle_pointer(self, x, y, click):
+        return self._sl.handle_pointer(x, y, click)
+
+    def page_host(self):
+        return self._sl._sub
+
+
+def open_theme_page(ws):
+    """Theme and wallpaper opened from outside Settings, as the desk's menu does."""
+    ws.open_appearance()
+    return ThemePage(ws)

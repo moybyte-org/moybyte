@@ -527,7 +527,7 @@ def test_the_gutter_widening_draws_whole(tmp_path, bufs):
 def _config_session(p):
     """theme Config: typing, the caret moving through the JSON, a held key
     scrolling it, Backspace held."""
-    p.run("ws.spine.open_app(ws.app('appearance'))")
+    p.run("ws.open_appearance()")
     p.frame(3)
     p.run("assert ws.look.edit_file()")
     p.frame(4)

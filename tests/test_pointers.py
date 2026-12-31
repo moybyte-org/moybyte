@@ -235,7 +235,7 @@ def test_blocks_fill_takes_the_accent_and_a_dark_one_is_lifted(tmp_path):
 
 
 def test_the_blocks_pointer_follows_the_accent_picked_in_appearance(tmp_path):
-    import test_appearance_app as t
+    import test_appearance_ui as t
     ws = t._ws(tmp_path)
     ws.look.set_theme("blocks", persist=False)
     app = t._open(ws)

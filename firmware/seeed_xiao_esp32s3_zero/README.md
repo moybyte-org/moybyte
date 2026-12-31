@@ -427,7 +427,7 @@ every saved one and resets into setup with none.
 
 ## Its backup, from its page (2026-12-28)
 
-Settings, About, Backups on the page keeps this board's store on the
+Settings, Storage and backups, Backups on the page keeps this board's store on the
 computer: the archive a console writes to its card, made as the browser takes
 it (`device/page_backup.py` through `zero_host.Backup`, both Zeros), so the
 store needs no room for it. Nothing is put back here: a restore is confirmed

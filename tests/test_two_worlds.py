@@ -191,7 +191,6 @@ def test_the_home_splits_games_and_apps_the_same_on_every_tier(tmp_path):
         titles = [c.get("title") for c in ws.launcher.items]
         for app_cart in ("Files", "Paint", "Storybook", "Calc", "Notes"):
             assert app_cart in titles                 # the Apps tab holds them
-        assert "Appearance" not in titles             # one of HIDDEN_APPS
         assert "Star Catcher" not in titles
 
 

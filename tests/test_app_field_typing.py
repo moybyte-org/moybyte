@@ -470,7 +470,7 @@ def _files_rename(ws):
 
 
 def _appearance_name(ws):
-    app = ws.app("appearance")
+    app = ws.settings_layer.appearance
     app.open_name()
     app.name_text = "bubble"
     app._damage.all()
@@ -507,9 +507,10 @@ def test_back_cancels_a_shell_apps_field(tmp_path, app_id):
                         moy_carts.encode_moyimg(8, 8, bytes((14,)) * 64), carts)
     ws = host_app.build_workstation(carts)
     drv = host_app.ConsoleDriver(ws)
-    ws.spine.open_app(ws.app(app_id))
+    ws.open_appearance() if app_id == "appearance" else ws.spine.open_app(ws.app(app_id))
     for _ in range(3):
         drv.frame(DT)
+    kind = ws.wm.top_kind()
     draft = SHELL_FIELDS[app_id](ws)
     for _ in range(3):
         drv.frame(DT)
@@ -519,7 +520,7 @@ def test_back_cancels_a_shell_apps_field(tmp_path, app_id):
     _mic(ws, drv)
     assert draft() == was or not ws.input.text_mode, "the edit is given back"
     assert not ws.sysmenu.open, "a cancel is not the console's key"
-    assert ws.wm.top_kind() == app_id, "and the app stays"
+    assert ws.wm.top_kind() == kind, "and the app stays"
 
 
 # -- a cart app: Notes ------------------------------------------------------------

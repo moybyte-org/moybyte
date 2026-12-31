@@ -232,7 +232,7 @@ def test_settings_says_all_of_it_in_one_group(con):
     frames(ws, 2)
     s = settings_rows.s
     assert s.front == CLOCK and s.front_back == "180"
-    ws.settings_layer._host.focus("front_back")
+    ws.settings_layer.show_row("front_back")
     frames(ws, 2)
     for down in (True, False):
         ws.drv.hold("right", down)

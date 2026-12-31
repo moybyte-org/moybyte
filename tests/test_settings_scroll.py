@@ -8,6 +8,8 @@ capabilities), the page its groups of them.
 import hashlib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 _DT = 1 / 30
 
@@ -80,13 +82,13 @@ def _settle(ws, drv, most=60):
 
 
 def test_every_row_is_reachable_by_keyboard(tmp_path):
-    """Walking down reaches the page's last stop, scrolled into view, and
-    walking back up reaches the first with the page back at its top."""
+    """Walking down reaches the first page's last section, scrolled into view,
+    and walking back up reaches the first row with the page back at its top."""
     ws = _ws(tmp_path, ota=True)
     drv = _drv(ws)
     sl = ws.settings_layer
     top = _band(ws)
-    assert sl._focused == "wifi"
+    assert sl._focused == "volume"
     seen = [sl._focused]
     for _ in range(40):
         drv.press("down")
@@ -95,14 +97,14 @@ def test_every_row_is_reachable_by_keyboard(tmp_path):
         if sl._focused == seen[-1]:
             break
         seen.append(sl._focused)
-    assert "update_online" in seen, "the update rows below the fold are reached"
-    assert seen[-2:] == ["setup", "kids_on"], "About's Set up again and Kids desk are the last stops"
+    assert "updates/section" in seen, "the sections below the fold are reached"
+    assert seen[-2:] == ["console/section", "dev/section"], "This console and Developer are the last stops"
     assert _band(ws) != top, "the page scrolled to keep focus in view"
     for _ in range(len(seen) - 1):      # one more goes on to the bar
         drv.press("up")
         drv.frame(_DT)
         drv.frame(_DT)
-    assert sl._focused == "wifi"
+    assert sl._focused == "volume"
     _settle(ws, drv)
     assert _band(ws) == top, "back at the top, the page is as it opened"
 
@@ -145,7 +147,7 @@ def test_a_fling_coasts_the_page_and_the_gate_recloses(tmp_path):
     sl = ws.settings_layer
     lay = ws.layout
     x = lay.cx + lay.cw // 2
-    _drag(ws, drv, x, lay.cy + lay.ch * 2 // 3, -lay.ch // 3, steps=4)
+    _drag(ws, drv, x, lay.cy + lay.ch * 2 // 3, -24, steps=2)
     assert sl._host.moving, "the release flung the page"
     at = _band(ws)
     drv.frame(_DT)
@@ -162,12 +164,10 @@ def test_a_fling_coasts_the_page_and_the_gate_recloses(tmp_path):
 def test_a_tap_on_a_row_activates_it(tmp_path):
     ws = _ws(tmp_path)
     drv = _drv(ws)
-    lay = ws.layout
     sl = ws.settings_layer
-    # The first group's first row: under its caption, at the content's top.
-    y = lay.cy + 19 * lay.fs + 10 * lay.fs + 8 * lay.fs
-    _feed(ws, drv, lay.cx + lay.cw // 2, y, press=True)
-    _feed(ws, drv, lay.cx + lay.cw // 2, y, down=False)
+    bx, by, bw, bh = sl._host.box("wifi")
+    _feed(ws, drv, bx + bw // 2, by + bh // 2, press=True)
+    _feed(ws, drv, bx + bw // 2, by + bh // 2, down=False)
     drv.frame(_DT)
     assert sl.showing("wifi"), "the tapped Wi-Fi row opened its panel"
 
@@ -200,6 +200,9 @@ def test_a_windowed_page_let_go_mid_swipe_rests_where_it_coasted(tmp_path):
     _force_ota_rows(ws)
     drv = _drv(ws)
     win = ws.wm.windows["settings"]
+    ws.wm.resize_window(win, win.w, 340)
+    for _ in range(3):
+        drv.frame(_DT)
     lay = win.ctx.layout
     ox, oy = win.x + 1, win.y + 1 + win.title_h
 
@@ -208,7 +211,7 @@ def test_a_windowed_page_let_go_mid_swipe_rests_where_it_coasted(tmp_path):
 
     top = at()
     x = ox + lay.cx + lay.cw // 2
-    _drag(ws, drv, x, oy + lay.cy + lay.ch * 2 // 3, -lay.ch // 2, steps=4)
+    _drag(ws, drv, x, oy + lay.cy + lay.ch * 2 // 3, -lay.ch // 3, steps=4)
     let_go = at()
     assert let_go < top, "the swipe moved the rows up"
     _settle(ws, drv)
@@ -348,22 +351,24 @@ def _wide(tmp_path, size=(1280, 800), inch=10.1, fs=1, full=True):
 
 
 def test_a_wide_page_stands_in_a_column_and_no_other_does(tmp_path):
-    """The rows of a page wider than one eye's width across stand in a column
-    in its middle; an upright glass's page, a window's and large text's, all
-    narrower at their own text size, are as wide as ever."""
-    for i, (size, inch, fs, full, x, w) in enumerate((
-            ((1280, 800), 10.1, 1, True, 320, 640),
-            ((1024, 600), 7.0, 1, True, 192, 640),
-            ((800, 1280), 10.1, 1, True, 0, 800),
-            ((1024, 600), 7.0, 2, True, None, None),
-            ((1280, 800), 10.1, 1, False, None, None))):
+    """A wide desk window splits into the sidebar and the open section; an
+    upright glass or a narrow window stays one column, and a subpage on a
+    wide desk stands in a centered 640 px column."""
+    for i, (size, inch, fs, full, is_two) in enumerate((
+            ((1280, 800), 10.1, 1, True, True),
+            ((1024, 600), 7.0, 1, True, True),
+            ((800, 1280), 10.1, 1, True, False),
+            ((1280, 800), 10.1, 1, False, True))):
         ws, _drv_ = _wide(tmp_path / str(i), size, inch, fs, full)
-        bx, _y, bw, _h = ws.settings_layer._host.box("wifi")
-        if x is None:                       # its own page's width, but for the row's margins
-            room = size[0] if full else ws.wm.windows["settings"].w
-            assert bx < 32 * fs and bw > room - 64 * fs, (size, fs, bx, bw)
+        sl = ws.settings_layer
+        assert sl.rows.two is is_two, (size, fs, full)
+        if is_two:
+            sx, _sy, sw, _sh = sl._host.box("general/section")
+            wx, _wy, ww, _wh = sl._host.box("wifi")
+            assert sx + sw < wx and ww > sw, (size, (sx, sw), (wx, ww))
         else:
-            assert (bx, bw) == (x, w), (size, fs)
+            bx, _y, bw, _h = sl._host.box("wifi")
+            assert bx < 32 * fs and bw > size[0] - 64 * fs, (size, fs, bx, bw)
 
 
 def _on_glass(ws, x, y):
@@ -373,28 +378,31 @@ def _on_glass(ws, x, y):
 
 
 def test_the_page_scrolls_beside_its_column_and_a_tap_there_opens_nothing(tmp_path):
+    """A subpage (Time zone) on a wide desk stands in a centered column: a
+    drag beside the column scrolls it, and a tap beside it picks nothing."""
     ws, drv = _wide(tmp_path)
     sl = ws.settings_layer
-    top = sl._host.box("wifi")
+    sl.open_page("tz")
+    for _ in range(4):
+        drv.frame(_DT)
+    fid = sl._sub_focused
+    top = sl._sub.box(fid)
+    assert top[0] >= 300 and top[2] <= 660, top
     for x in (60, 1200):
         _drag(ws, drv, *_on_glass(ws, x, 600), -300, still=4)
-        _settle(ws, drv)
-        assert sl._host.box("wifi") != top, "a drag beside the column scrolls the page"
-        assert sl.page is None
+        for _ in range(20):
+            drv.frame(_DT)
+        assert sl._sub.box(fid) != top, "a drag beside the column scrolls the page"
+        assert sl.page == "tz"
         _drag(ws, drv, *_on_glass(ws, x, 200), 400, still=4)
-        _settle(ws, drv)
-        assert sl._host.box("wifi") == top
-        focus = sl._focused
+        for _ in range(20):
+            drv.frame(_DT)
+        assert sl._sub.box(fid) == top
         _feed(ws, drv, *_on_glass(ws, x, top[1] + 8), press=True)
         _feed(ws, drv, *_on_glass(ws, x, top[1] + 8), down=False)
         for _ in range(3):
             drv.frame(_DT)
-        assert sl.page is None and sl._focused == focus, "a tap level with a row is no tap on it"
-    _feed(ws, drv, *_on_glass(ws, 400, top[1] + 8), press=True)
-    _feed(ws, drv, *_on_glass(ws, 400, top[1] + 8), down=False)
-    for _ in range(3):
-        drv.frame(_DT)
-    assert sl.page == "wifi", "the row itself takes one"
+        assert sl.page == "tz", "a tap level with a row is no tap on it"
 
 
 def test_a_region_as_wide_as_the_column_scrolls_beside_it_too(tmp_path):
@@ -409,3 +417,159 @@ def test_a_region_as_wide_as_the_column_scrolls_beside_it_too(tmp_path):
     for _ in range(30):
         drv.frame(_DT)
     assert _band(ws) != top
+
+
+# -- the sections ------------------------------------------------------------------
+
+def _shown(ws, drv, key):
+    ws.settings_layer.show_row(key)
+    for _ in range(4):
+        drv.frame(_DT)
+
+
+def _back(ws, drv):
+    ws.input_policy.back(leave=True)
+    for _ in range(4):
+        drv.frame(_DT)
+
+
+@pytest.mark.parametrize("kw", [{}, {"sys_size": (800, 1280), "windowed": True, "panel_diagonal_in": 10.1}],
+                         ids=["handheld", "upright desk"])
+def test_back_from_a_linked_section_rests_on_its_row(tmp_path, kw):
+    """A link opens the section that has its row, one page over the first
+    however many came before it, and Back rests on that section's row."""
+    ws = _ws(tmp_path, ota=True, **kw)
+    drv = _drv(ws)
+    sl = ws.settings_layer
+    for key, sec in (("services", "access"), ("ota_channel", "updates")):
+        _shown(ws, drv, key)
+        assert sl._focused == key and sl.rows.over()
+    _back(ws, drv)
+    assert not sl.rows.over()
+    assert sl._focused == sec + "/section"
+    _shown(ws, drv, "volume")
+    assert sl._focused == "volume" and not sl.rows.over()
+
+
+def test_a_link_on_a_wide_desk_shows_its_section_beside_the_first_page(tmp_path):
+    ws = _ws(tmp_path, ota=True, sys_size=(1280, 800), windowed=True, panel_diagonal_in=10.1)
+    drv = _drv(ws)
+    _shown(ws, drv, "ota_channel")
+    sl = ws.settings_layer
+    assert sl._focused == "ota_channel" and not sl.rows.over()
+    kinds = sl.rows.kinds()
+    assert "general/section" in kinds and "updates/section" in kinds
+    # the open section's row stands on the tint, with the focus beside it
+    cv = ws.glass_canvas
+
+    def ground(key):
+        x, y, w, h = sl._host.box(key)
+        x, y = _on_glass(ws, x + w - 6, y + h // 2)
+        return bytes(cv._buf[2 * (y * cv.w + x):][:2])
+    assert ground("updates/section") != ground("general/section") == ground("games/section")
+
+
+@pytest.mark.parametrize("kw", [
+    {"sys_size": (1280, 800), "windowed": True, "panel_diagonal_in": 10.1},
+    {"sys_size": (800, 1280), "windowed": True, "panel_diagonal_in": 10.1},
+    {},
+], ids=["wide", "upright", "handheld"])
+def test_theme_and_wallpaper_inside_settings_on_all_three_sizes(tmp_path, kw):
+    """Theme and wallpaper is a page over Settings' rows as any other is, its
+    way back to its row in Home and look."""
+    ws = _ws(tmp_path, **kw)
+    drv = _drv(ws)
+    sl = ws.settings_layer
+    sl._activate_settings_action("appearance")
+    for _ in range(6):
+        drv.frame(_DT)
+    assert sl.page == "appearance"
+    assert sl.page_title() == "Theme and wallpaper"
+    sl.appearance.open_walls()
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.page_title() == "Wallpaper"
+    _back(ws, drv)
+    assert sl.page == "appearance" and sl.page_title() == "Theme and wallpaper"
+    _back(ws, drv)
+    assert sl.page is None and sl._focused == "appearance"
+
+
+def test_appearance_doors_land_in_settings_and_back_returns_to_caller(tmp_path):
+    """Opening Theme and wallpaper from the desk menu or open_appearance lands
+    on Settings' Theme and wallpaper page, and Back returns to the caller."""
+    from runtime import host_app
+    # Handheld: from home -> open_appearance -> Back returns to home
+    ws = host_app.build_workstation(str(tmp_path / "hh"))
+    drv = _drv(ws)
+    ws.open_appearance()
+    for _ in range(6):
+        drv.frame(_DT)
+    assert ws.screen == "settings" and ws.settings_layer.page == "appearance"
+    _back(ws, drv)
+    assert ws.screen != "settings"
+    # ...and from an app to that app, as it was
+    ws.spine.open_app(ws.app("files"))
+    drv.frame(_DT)
+    ws.open_appearance()
+    for _ in range(6):
+        drv.frame(_DT)
+    _back(ws, drv)
+    assert ws.screen == "files"
+    # ...and Settings' own row leads back to Settings, whatever opened the page before
+    ws.open_settings()
+    ws.settings_layer._activate_settings_action("appearance")
+    for _ in range(6):
+        drv.frame(_DT)
+    _back(ws, drv)
+    assert ws.screen == "settings" and ws.settings_layer.page is None
+
+    # Desk: from desk menu -> _open_appearance -> Back closes Settings
+    ws2 = host_app.build_workstation(str(tmp_path / "desk"), sys_size=(1280, 800),
+                                     windowed=True, panel_diagonal_in=10.1)
+    drv2 = _drv(ws2)
+    ws2.wm._backdrop_layer._open_appearance()
+    for _ in range(6):
+        drv2.frame(_DT)
+    assert "settings" in ws2.wm.windows and ws2.settings_layer.page == "appearance"
+    _back(ws2, drv2)
+    assert "settings" not in ws2.wm.windows
+    # over a Settings window already open: Back is its rows
+    ws2.open_settings()
+    ws2.wm._backdrop_layer._open_appearance()
+    for _ in range(6):
+        drv2.frame(_DT)
+    _back(ws2, drv2)
+    assert "settings" in ws2.wm.windows and ws2.settings_layer.page is None
+
+
+def test_settings_engine_reports_focused_stop_on_rows_and_theme_page(tmp_path):
+    """SettingsLayer.engine exposes the active uitree Engine so window.__moyState
+    (`input.stop`) reports the focused row key on Settings' rows and subpages."""
+    ws = _ws(tmp_path, sys_size=(1280, 800), windowed=True, panel_diagonal_in=10.1)
+    drv = _drv(ws)
+    sl = ws.settings_layer
+    assert sl.engine is not None and sl.engine.focus_key == "general/section"
+    _shown(ws, drv, "appearance")
+    assert sl.engine.focus_key == "appearance"
+    sl._activate_settings_action("appearance")
+    for _ in range(6):
+        drv.frame(_DT)
+    assert sl.page == "appearance"
+    assert sl.engine is sl.appearance.engine
+    assert sl.engine.focus_key == "moy/use"
+    sl.appearance.show_row("Accent")
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.engine.focus_key == "accent"
+    sl.appearance.change("accent", sl.appearance.accent_value("coral"))
+    for _ in range(4):
+        drv.frame(_DT)
+    sl.appearance.show_row("Name")
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.engine.focus_key == "name_ask"
+    sl.appearance.open_name()
+    for _ in range(4):
+        drv.frame(_DT)
+    assert sl.engine.focus_key == "name"

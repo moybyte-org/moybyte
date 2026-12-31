@@ -109,7 +109,7 @@ Try: Play *Star Catcher*. How many stars can you catch before you drop three?
 <!-- id=apps -->
 
 ### What each app does
-[*Paint*](#paint): draw pictures. *My Art*: every picture you've drawn. [*Music*](#jukebox): radio and your own songs. *Storybook*: make stories from pictures. *Files*: your projects, pictures, notes and music. [*Get Carts*](#getcarts): find new carts. *Notes*: write notes and lists. *Calc*: a calculator. *Terminal*: type commands. *Appearance*: change how the whole console looks. *Handbook*: you're reading it.
+[*Paint*](#paint): draw pictures. *My Art*: every picture you've drawn. [*Music*](#jukebox): radio and your own songs. *Storybook*: make stories from pictures. *Files*: your projects, pictures, notes and music. [*Get Carts*](#getcarts): find new carts. *Notes*: write notes and lists. *Calc*: a calculator. *Terminal*: type commands. *Handbook*: you're reading it.
 
 ### Where they are
 <!-- on=handheld -->
@@ -118,7 +118,7 @@ They're on the home's *Apps* tab.
 <!-- on=desk -->
 The icons down the side of the desk open them.
 <!-- /on -->
-*Appearance* also opens from [*Settings*](#settings), and *My Art* from *Paint*'s *Open...*.
+*My Art* also opens from *Paint*'s *Open...*, and [*Settings*](#settings) has *Theme and wallpaper*, which changes how the whole console looks.
 
 ## Paint and My Art
 <!-- id=paint -->
@@ -218,16 +218,16 @@ The kids desk doesn't show *Get Carts*. Ask a grown-up to switch to the *Grown-u
 <!-- id=settings -->
 
 ### Open Settings
-*Settings* is in the menu the *Moy* button opens ([Find your way](#around)). Pick a row to change it.
+*Settings* is in the menu the *Moy* button opens ([Find your way](#around)). Pick a section, then a row to change it.
 
 ### What's there
-[*Wi-Fi*](#wifi) and *Bluetooth* connect the console. *Appearance* changes its colours and wallpaper. *Text size*, *Volume* and *Brightness* do just what they say. *Name* is your console's name.
+[*Wi-Fi*](#wifi) and *Bluetooth* connect the console. *Theme and wallpaper* changes its colours and wallpaper. *Text size*, *Volume* and *Brightness* do just what they say. *Name* is your console's name.
 
 ### Kids desk and grown-up desk
-*Kids desk*, at the end of *Settings*, gives fewer apps and only the settings that can't change anything important. *Grown-up desk*, at the top of the kids desk's *Settings*, switches back. There's no password, so anyone can switch back.
+*Kids desk*, under *Kids and access*, gives fewer apps and only the settings that can't change anything important. *Grown-up desk*, at the top of the kids desk's *Settings*, switches back. There's no password, so anyone can switch back.
 
-### Set up again
-*Set up again* runs the first-start steps once more: the look, Wi-Fi, the console's name, a password and the kids desk.
+### Run setup again
+*Run setup again* runs the first-start steps once more: the look, Wi-Fi, the console's name, a password and the kids desk.
 
 ## Wi-Fi
 <!-- id=wifi -->
@@ -245,13 +245,13 @@ The kids desk keeps Wi-Fi out of *Settings*. Switch to the *Grown-up desk* first
 <!-- id=updates -->
 
 ### The newest Moybyte
-Open *Settings*, and under *Updates* pick *Update online*. It needs [Wi-Fi](#wifi).
+Open *Settings*, and under *Updates* pick *Check for updates*. It needs [Wi-Fi](#wifi).
 
 ### Install it
 When there's a new one, it says *Update available* and how big it is. Pick *Download*, then *Install*. The console restarts on the new one. While it says *Do not power off*, keep it switched on.
 
 ### Stable or beta
-*Channel* picks *Stable*, the tested updates, or *Beta*, the newest ones first.
+*Which updates* picks *Stable*, the tested updates, or *Beta*, the newest ones first.
 <!-- on=sd -->
 *Update from SD card* installs an update copied onto the card.
 <!-- /on -->

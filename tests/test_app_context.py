@@ -202,7 +202,7 @@ def test_an_app_on_the_verbs_gets_a_host_that_reads_its_pointer(tmp_path):
     ws = _ws(tmp_path)
     apps = [ws.spine.built(a) for a in list(ws.app_layers)]
     apps = [a for a in apps if getattr(type(a), "UI", False)]
-    assert len(apps) >= 9
+    assert len(apps) >= 8
     for app in apps:
         host = app.ctx.ui
         assert host.surface is app.ctx.surface, type(app).__name__
@@ -1043,7 +1043,7 @@ def test_every_persisting_app_implements_the_leaving_hook(kind, tmp_path):
 # `runtime/*_app.py runtime/apps/artwork.py`, whose glob also catches editor_app.py
 # and host_app.py -- neither is a system app and neither is in Phase 6's scope,
 # so that condition is unsatisfiable as written.
-MIGRATED = ("appearance_app", "storybook_app", "files_app",
+MIGRATED = ("storybook_app", "files_app",
             "artwork", "picture_copies", "app_shell", "getcarts_app",
             "file_widgets", "web_console_ui", "achievements_ui", "about_ui",
             "handbook_app")

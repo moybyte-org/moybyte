@@ -36,7 +36,7 @@ The password is the board's one (system/password): the one a browser pairs
 with, set by the setup form or `provision.sh --password`, and changed with
 `passwd` over SSH. With none set there is no SSH.
 
-THE SWITCH. The page's Settings, Services, turns the server off and on
+THE SWITCH. The page's Settings, Running in the background, turns the server off and on
 (ssh_service's SWITCH, the settings row `ssh`, which crosses from the page:
 runtime/carts/moy_sync.py's HEADLESS_KEYS); off, a password serves nothing.
 The board reads it from its settings rows (`System`), and a page's batch

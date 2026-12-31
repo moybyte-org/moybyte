@@ -239,7 +239,10 @@ def _settings(tmp_path):
     ws.use_inputs(list(TOUCH))
     drv = _drv(ws)
     lay = ws.layout
-    wifi = (lay.cx + lay.cw // 2, lay.cy + 19 * lay.fs + 10 * lay.fs + 8 * lay.fs)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    _x, y, _w, h = ws.settings_layer._host.box("wifi")
+    wifi = (lay.cx + lay.cw // 2, y + h // 2)
     return ws, drv, wifi, lambda: _band(ws)
 
 

@@ -37,17 +37,13 @@ import test_frame_alloc as FA  # noqa: E402
 # boards' 32-bit layout, its byte fields packed into its padding).
 DESK_MAX = 20 * 1024 - 256
 # The lowered trees and state values of the pages below, kept after each is
-# left (69,334 B, so 298 are left: who adds a row makes room for it first; the rows page is 27,517 B of it, the Use SD card toggle and
-# the line under it 796 B among it, the Screen row, its line and Restart
-# now 1,674 B, the Touch controls row's two forms 1,986 B, and the
-# Computers row, its Password sign-in
-# and a trial's line 1,431 B, the Start in row, its group and its choices
-# 1,132 B, the line under it and the Hide the top bar row 845 B, Back after and its line 703 B, the
-# Screensaver row 381 B; App permissions' sign-ins, with the question
-# that ends one and what to do after it, 2,206 B). Each page's engine
-# also keeps the buffer its band's last words are held in (`band_last`, 12 B a
-# page, the band kept through a focus in passage).
-KEPT_MAX = 68 * 1024
+# left (58,574 B: who adds a row makes room for it first). Settings' first
+# page is 17,460 B of it, its one column alone: a section's page is lowered
+# when it opens and goes with it, and the two columns are a page of their own
+# no handheld opens. Each page's engine also keeps the buffer its band's last
+# words are held in (`band_last`, 12 B a page, the band kept through a focus
+# in passage).
+KEPT_MAX = 58 * 1024
 ROUNDS = 20
 
 DRIVER = r'''

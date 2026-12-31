@@ -468,8 +468,7 @@ class Spine:
         declared service is built now, over the app's context, for the shell
         reaches it before the app runs: Paint's document model is the
         console's `ws.artwork` (the backdrop's My Art, the image door, the
-        Paint cart's identity). The shell addresses an app as `ws.app(id)`
-        (`settings_layer` opens `ws.app("appearance")`).
+        Paint cart's identity). The shell addresses an app as `ws.app(id)`.
 
         Declaration order IS dispatch precedence, which is why `order` lives in
         the manifest rather than being implied by a dict.

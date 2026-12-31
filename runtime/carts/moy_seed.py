@@ -380,7 +380,8 @@ RETIRED = ("Ray Test", "Ray Lua", "Layer Test", "Battle City", "Bubble Trouble",
 # slug; the Wi-Fi tool, deleted 2026-10-13 when Settings' panel became the one
 # Wi-Fi implementation; the seed Mesh, which left for moybyte-org/carts
 # 2026-11-10, whose installed one is the bare mesh.moy; the seven cut from the
-# seed set on 2026-11-18; and Tap Game, which Tap Only Red replaced that day.
+# seed set on 2026-11-18; Tap Game, which Tap Only Red replaced that day; and
+# Appearance, whose page Settings holds (2026-12-31).
 # The test fixtures left every image that day too, and they stay: a store
 # keeps the copy it was seeded, edited or not (tests/fixtures/store_trial's
 # Bench), and a tool that runs one pushes it over that copy. An official cart
@@ -393,7 +394,8 @@ RETIRED_FOLDERS = (
     "moybyte.tap_red.moy", "moybyte.theme_picker.moy", "moybyte.wallpaper_space.moy",
     "moybyte.wifi.moy", "moybyte.mesh.moy", "moybyte.hop_quest.moy", "moybyte.pixel_pet.moy",
     "moybyte.sky_run.moy", "moybyte.tiny_runner.moy", "moybyte.ocean_desktop.moy",
-    "moybyte.open_machine.moy", "moybyte.moy_night.moy", "moybyte.tap_game.moy")
+    "moybyte.open_machine.moy", "moybyte.moy_night.moy", "moybyte.tap_game.moy",
+    "moybyte.appearance.moy")
 RETIRED_SIBLINGS = ("written", "retired.ver")
 RETIRED_GEN = 10
 # -- the store's format and its one door (docs/history/refactor_2026-11.md, phase 13) --
@@ -802,9 +804,8 @@ def stamp_board(root, me):
 # CORE is
 # what a console cannot work without and never offers to remove, by the ids
 # the shell opens or names: Get Carts (the way back to everything else),
-# Files, Appearance (Settings' APPEARANCE row and Files open it by id),
-# Achievements (the kernel's notify rows name it), the Wallpaper slot a
-# drawing is copied into (Files' and Paint's WALL). No wallpaper cart is core:
+# Files, Achievements (the kernel's notify rows name it), the Wallpaper slot
+# a drawing is copied into (Files' and Paint's WALL). No wallpaper cart is core:
 # a theme that names no wallpaper shows its backdrop or its fill
 # (appearance.Appearance.theme_wallpaper). Settings and the update screen are
 # the shell's own and no cart. tests/test_official_carts.py holds each reason to the code.
@@ -828,7 +829,7 @@ def stamp_board(root, me):
 # delete, `pkg remove`, a page's delete -- records the console, so the board
 # never fetches it again (runtime/carts/web_addon.py's AddonStep); installing
 # one drops the line. `recorded` is what a removal writes a line for.
-CORE = ("moybyte.achievements", "moybyte.appearance", "moybyte.files",
+CORE = ("moybyte.achievements", "moybyte.files",
         "moybyte.get_carts", "moybyte.wallpaper")
 REMOVED_NAME = "system/removed"
 ADDON_LINE = "web_console"

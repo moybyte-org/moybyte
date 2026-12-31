@@ -86,10 +86,11 @@ def _app(app):
 # a round: each screen opened, a few keys pressed on it, closed
 ROUND = (
     ("settings", _app("settings")),
-    ("appearance", _app("appearance")),
-    ("mode", _app("appearance") + "\nws.look.set_theme_variant("
+    ("appearance", "_ip_desk()\nws.open_appearance()"),
+    ("mode", "_ip_desk()\nws.open_appearance()"
+             "\nws.look.set_theme_variant("
              "'light' if ws.look.theme_variant == 'dark' else 'dark', persist=False)"),
-    ("walls", _app("appearance") + "\nws.app('appearance').open_walls()"),
+    ("walls", "_ip_desk()\nws.open_appearance()\nws.settings_layer.appearance.open_walls()"),
     ("files", _app("files")),
     ("projects", "_ip_desk()\nws.home.open_projects()"),
     ("editor", "_ip_desk()\nws.open_in_editor(_ip_cart('Star Catcher'))\nws.editor_app.set_tab('code')"),

@@ -543,7 +543,7 @@ def test_no_message_says_where_the_console_is(pc, capsys):
     for words, want in (
             ("ssh: connect to host somewhere.local port 22: No route to host", "No route"),
             ("ssh: connect to host 192.168.7.9 port 22: Connection refused", "refused"),
-            ("moy@somewhere.local: Permission denied (publickey).", "Settings, Computers"),
+            ("moy@somewhere.local: Permission denied (publickey).", "Settings, Computers with SSH access"),
             ("Host key verification failed.", "another host key")):
         pc.env("PEER_FAIL", words)
         assert run("state") == 2
@@ -552,10 +552,10 @@ def test_no_message_says_where_the_console_is(pc, capsys):
 
 
 def test_the_console_s_own_reason_is_what_is_said(pc, capsys):
-    pc.env("PEER_WHY", "Developer access is off: Settings, Computers turns it on, at the console")
+    pc.env("PEER_WHY", "Developer access is off: Settings, Computers with SSH access turns it on, at the console")
     assert run("state") == 2
     err = capsys.readouterr().err
-    assert "guition_p4: Developer access is off: Settings, Computers turns it on" in err, err
+    assert "guition_p4: Developer access is off: Settings, Computers with SSH access turns it on" in err, err
 
 
 def test_a_console_not_paired_says_how(pc, capsys):
@@ -579,7 +579,7 @@ def test_pairing_asks_the_console_and_keeps_its_key(pc, monkeypatch, capsys, ws)
     monkeypatch.setattr(board, "attach", lambda *a, **k: b)
     assert board.main(["guition_p4", "pair", "--host", "elsewhere.local"]) == 0
     out = capsys.readouterr().out
-    assert "Settings, Computers, Add" in out and "elsewhere" not in out
+    assert "Settings, Computers with SSH access, Add" in out and "elsewhere" not in out
     assert len(C.waiting(ws)) == 1 and C.keys(ws) == []
     assert "no password now" in out and C.password_in(ws) is False
     key_file = pc.dir / "cfg" / board_net.KEY

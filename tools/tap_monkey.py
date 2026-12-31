@@ -723,7 +723,7 @@ SCREENS = {
     "settings_licences": _settings("licences"),
     "settings_log": _settings("log"),
     "settings_permissions": _settings("permissions"),
-    "appearance": _app("appearance"),
+    "appearance": _settings("appearance"),
     "files": _app("files"),
     "getcarts": _app("getcarts"),
     "storybook": _app("storybook"),

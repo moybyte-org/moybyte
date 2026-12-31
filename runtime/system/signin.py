@@ -127,7 +127,7 @@ _ENDED = {
 }
 _UNKNOWN = ("This console can't check this app", "It wasn't installed here from Get Carts, or it was changed since.",
             "Open it in Get Carts and choose Get again: what it saved stays. If you made it yourself, turn on "
-            "Developer access in Settings, Computers.")
+            "Developer access in Settings, Kids and access, Computers with SSH access.")
 _NO_WIFI = "No Wi-Fi", "This console isn't in a network yet.", "Connect it in Settings, then try again."
 _NO_START = "That didn't work", "This console can't answer your phone right now.", "Try again."
 
@@ -221,7 +221,7 @@ def started(ws, pid, cart):
         return
     _said.add(app)
     ws.notices.notice("%s isn't signed in" % (cart.get("title") or app),
-                      "In Settings, Computers, turn on Developer access" if kind == P_YES
+                      "In Settings, Kids and access, Computers with SSH access, turn on Developer access" if kind == P_YES
                       else "Install it again from Get Carts" if _N.code_kind(app) == CODE_CHECKED else "Open the app and sign in again", "warn")
 
 

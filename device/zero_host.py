@@ -1688,7 +1688,7 @@ def start():
     # and its switch is on, its sessions' hops served by this loop's
     # `tail()`. Before the services: a system feature the person switched on
     # comes first, and a service it leaves no room for is refused for memory
-    # and told to the page, whose Settings, Services, is where its person
+    # and told to the page, whose Settings, Running in the background, is where its person
     # chooses (owner, 2026-12-09).
     try:
         import zero_shell

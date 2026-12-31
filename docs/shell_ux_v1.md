@@ -268,8 +268,8 @@ door — no setting, no mode:
   (which asks first: a deleted cart is gone for good) are Make's verbs; the tabs
   that play carry none of them but an empty Mine's ＋New.
 - **Wallpapers are backdrop-only:** they are on none of the tabs that run. The backdrop
-  (and the panel theme) is chosen in the **Appearance app** — the ONE appearance
-  surface, reachable from Settings' APPEARANCE row; wallpaper carts stay editable
+  (and the panel theme) is chosen on Settings' **Theme and wallpaper** page,
+  the ONE appearance surface; wallpaper carts stay editable
   on Make.
 - **The PROJECTS window sits on a static backdrop** (the panel field): the
   desk is the kid's decorated wallpaper, a window is software. With no

@@ -27,7 +27,9 @@ def _dump(monkeypatch, size, clear):
 def _said(drv):
     with saying() as got:
         drv.frame(DT)
-    return [e[1] for e in got if e[0] in ("label", "button")]
+    # the page's alone: the bar, whose title the page moved, draws after it
+    bar = next((i for i, e in enumerate(got) if e[:2] == ("icon", "moy")), len(got))
+    return [e[1] for e in got[:bar] if e[0] in ("label", "button")]
 
 
 def _open(tmp_path):

@@ -1062,7 +1062,7 @@ def test_only_settings_and_the_update_screen_say_a_trial_runs(tmp_path):
     ws.open_settings()
     _shown(ws)
     rows = ws.settings_layer._rows
-    assert rows.got["has_updates"]
+    assert ("sub", "On trial") in [r for r in rows.last["secs"] if r[0] == ("id", "updates")][0]
     assert rows.got["trial"] == "New version on trial, back to the old one in 7 minutes"
     for opens in (ws.update_ui.open_update, ws.update_ui.open_update_online, ws.update_ui.open_update_c6):
         opens()

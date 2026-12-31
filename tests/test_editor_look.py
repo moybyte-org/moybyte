@@ -255,7 +255,7 @@ def test_the_sprite_tool_row_keeps_the_mockups_spacing(tmp_path, theme, mode):
 @pytest.mark.parametrize("app_id", ("appearance", "calc"))
 @pytest.mark.parametrize("theme,mode", THEMES)
 def test_under_touch_a_handheld_app_keeps_no_hint_band(tmp_path, app_id, theme, mode):
-    """Touch draws no keycaps, so Appearance and Calc (a cart) on the
+    """Touch draws no keycaps, so Theme and wallpaper and Calc (a cart) on the
     handheld keep no empty band for them: the content's last 20 rows hold
     the page (design review R3-07); a key input brings the hints back."""
     ws = _ws(tmp_path, HANDHELD, theme, mode)
@@ -264,7 +264,7 @@ def test_under_touch_a_handheld_app_keeps_no_hint_band(tmp_path, app_id, theme, 
         open_calc(ws)
         _frame(ws)
     else:
-        ws.spine.open_app(ws.app(app_id))
+        ws.open_appearance()
     _frame(ws)
     lay = ws.layout
     px = _px(ws)

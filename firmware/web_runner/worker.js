@@ -4190,7 +4190,7 @@ function busySaid() {
     self.postMessage({ t: "imported", ok: false,
         s: "The console was too busy for what you saved: " + n
            + (n === 1 ? " file was" : " files were") + " not saved on it. "
-           + "Leave its game or free some memory (Settings, Services), and save again." });
+           + "Leave its game or free some memory (Settings, Running in the background), and save again." });
 }
 
 // WHAT THE CONSOLE REFUSED. A batch the console took is answered 200 with

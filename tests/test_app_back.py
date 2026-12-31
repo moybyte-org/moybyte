@@ -51,8 +51,7 @@ def _tap_back(ws, drv, where):
     drv.click(bx + x + 4, by + y + h // 2)
 
 
-@pytest.mark.parametrize("app_id", ["calc", "appearance", "files", "getcarts",
-                                    "storybook", "artwork"])
+@pytest.mark.parametrize("app_id", ["calc", "files", "getcarts", "storybook", "artwork"])
 def test_every_app_bar_is_moy_back_and_title_with_no_x(tmp_path, app_id):
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
@@ -85,13 +84,13 @@ def test_the_chevron_esc_and_b_leave_calc(tmp_path):
 def test_back_steps_an_apps_own_page_before_leaving_it(tmp_path):
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
-    _open(ws, "appearance")
+    _open(ws, "storybook")
     _frames(drv)
-    app = ws.app("appearance")
-    app.open_walls()
+    app = ws.app("storybook")
+    app.page = "deck"
     _tap_back(ws, drv, "app")
     _frames(drv)
-    assert ws.screen == "appearance" and not app.has_page(), "a page back first"
+    assert ws.screen == "storybook" and not app.has_page(), "a page back first"
     _press(ws, "b")
     _frames(drv)
     assert ws.screen == "launcher", "then out of the app"
@@ -168,9 +167,9 @@ def _strip(ws, win):
 
 @pytest.mark.parametrize("theme", [None, ("night", "dark")], ids=["moy", "night"])
 def test_a_desk_window_shows_its_back_only_on_a_page(tmp_path, theme):
-    ws, drv, app, win = _desk_app(tmp_path, "appearance", theme)
-    assert "back" not in _strip(ws, win), "the rows are the app's first page"
-    app.open_walls()
+    ws, drv, app, win = _desk_app(tmp_path, "storybook", theme)
+    assert "back" not in _strip(ws, win), "the stories are the app's first page"
+    app.page = "deck"
     ws.mark_dirty()
     _frames(drv)
     btns = ws.wm._frame_buttons(win)
@@ -182,14 +181,14 @@ def test_a_desk_window_shows_its_back_only_on_a_page(tmp_path, theme):
     drv.click(bx + bw // 2, by + bh // 2)
     _frames(drv)
     assert not app.has_page(), "the chevron steps out of the page"
-    assert "appearance" in ws.wm.windows, "and never closes the window"
+    assert "storybook" in ws.wm.windows, "and never closes the window"
     assert "back" not in _strip(ws, win)
 
 
 def test_the_window_chrome_repaints_when_its_back_comes_and_goes(tmp_path):
     """The chrome's freeze signature carries the chevron: a quiet window
     whose app opens a page paints its strip again."""
-    ws, drv, app, win = _desk_app(tmp_path, "appearance")
+    ws, drv, app, win = _desk_app(tmp_path, "storybook")
     _frames(drv, 6)
     cv = ws.wm.root_canvas
 
@@ -200,7 +199,7 @@ def test_the_window_chrome_repaints_when_its_back_comes_and_goes(tmp_path):
         return bytes(out)
 
     rest = strip()
-    app.open_walls()
+    app.page = "deck"
     ws.mark_dirty()
     _frames(drv)
     assert strip() != rest, "the chevron drew"
@@ -228,7 +227,7 @@ def test_esc_and_b_in_a_focused_window_are_its_back(tmp_path, key):
 def test_the_settings_window_shows_its_back_on_a_page(tmp_path):
     """Settings answers `has_page` like the apps: its window's strip heads
     with the chevron while a page is open over its rows, and the chevron
-    closes the page, never the window."""
+    closes the page, then its section, never the window."""
     ws = build_desktop_ws(tmp_path)
     drv = make_drv(ws)
     ws.home.open_desk()
@@ -247,7 +246,10 @@ def test_the_settings_window_shows_its_back_on_a_page(tmp_path):
     _frames(drv)
     assert not sl.showing("tz"), "the chevron closes the page"
     assert "settings" in ws.wm.windows, "and never the window"
-    assert "back" not in _strip(ws, win)
+    assert sl.page_title() == "This console" and "back" in _strip(ws, win), "its section is a page too"
+    drv.click(bx + bw // 2, by + bh // 2)
+    _frames(drv)
+    assert "settings" in ws.wm.windows and "back" not in _strip(ws, win)
 
 
 def test_the_hosts_esc_steps_a_desk_windows_page(tmp_path):
@@ -260,7 +262,6 @@ def test_the_hosts_esc_steps_a_desk_windows_page(tmp_path):
 
 
 @pytest.mark.parametrize("app_id,page", [
-    ("appearance", lambda a: a.open_walls()),
     ("files", lambda a: setattr(a, "dialog", "rename")),
     ("getcarts", lambda a: setattr(a, "phase", "cart")),
     ("storybook", lambda a: setattr(a, "page", "view")),

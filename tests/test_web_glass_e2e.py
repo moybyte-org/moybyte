@@ -117,6 +117,24 @@ def test_ui_size_moves_the_glass_and_offers_whole_device_pixels(tmp_path):
         p.terminate()
 
 
+def test_a_ui_size_without_the_desk_leaves_settings_up_on_its_row(tmp_path):
+    """1440p and wider: 300% leaves no room for the desk. Picked in Settings, the handheld's home comes
+    with Settings open on the same row, and the same key's other way brings the desk back."""
+    web_e2e.require("site_shell")
+    p, base = _site(tmp_path)
+    row = web_e2e.settled("s.stack[s.stack.length - 1] === 'settings' && s.settings.focus === 'zoom'")
+    try:
+        steps = ([{"wait": 2500}] + web_e2e.menu_pick("Settings") + web_e2e.settings_row("zoom", enter=False)
+                 + [{"key": "ArrowRight"}, _moved(2732), row, {"key": "ArrowRight"}, _moved(1366), row,
+                    {"key": "ArrowRight"}, _moved(910), row, _glass("HAND"), {"shot": "handheld"},
+                    {"key": "ArrowLeft"}, _moved(1366), row, _glass("DESK"), {"shot": "desk"}])
+        _out, js = _run(tmp_path, "glass_row", base, "?dev=1", steps,
+                        {"width": 2732, "height": 1536, "dpr": 1, "mobile": False})
+        assert _tagged(js, "HAND")["desk"] is False and _tagged(js, "DESK")["desk"] is True, js
+    finally:
+        p.terminate()
+
+
 _P8 = ROOT / "tests" / "fixtures" / "tiny_dash.p8"
 
 

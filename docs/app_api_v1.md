@@ -204,7 +204,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `permissions` | what the app may reach: §6's names | §6 |
 | `required` | permissions it cannot run without: absent, its launch is refused by name | §6 |
 | `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise. In a picture wallpaper that moves: its code draws sprites over the picture | §3; `docs/theme_and_shell_2026-11.md` §3.9 |
-| `start_page` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home, and brings it back when nobody touched the console for a while (Settings, "Back after"): the app counts nothing. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
+| `start_page` | `true`: an app that can be the console's front page: Settings' "Start in" offers it, and a console set to it opens it by itself at full screen, over its own home, and brings it back when nobody touched the console for a while (Settings, "Go back to it after"): the app counts nothing. It is for an app of `type: "app"`, and it promises nothing: the person picks | `docs/theme_and_shell_2026-11.md` §8.14 |
 | `handles` | the MIME types it opens (`"text/markdown"`, `"image/*"`) | §5 |
 | `receives` | the message names another app may send it | §8 |
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
@@ -220,7 +220,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
-| `min_screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one lists it in Get Carts with the reason and no Get (`pkg.cant_run`), its Appearance does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
+| `min_screen` | the least screen the cart is for, `[1024, 600]`, held either way up: a console with a smaller one lists it in Get Carts with the reason and no Get (`pkg.cant_run`), its Theme and wallpaper does not list it, and an install or a launch is refused in words (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
 | `saver` | a wallpaper's pictures as a screensaver, `{"320x240": "gorge_saver"}`: a console whose screen is exactly that size and too small for the desk picture (`min_screen`) is offered the cart all the same, and Use makes it the screensaver (`moy_store_base.screen_why`) | `docs/moy_cart_api.md` |
 | `graduated` | written by the Editor when blocks become code; never by hand | `runtime/editors/blocks.py` |
 | `editor` | `"junior"`: the Editor opens the cart in Editor Junior; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again; a cart that opens read-only opens in the full Editor | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
@@ -436,7 +436,7 @@ place, `ui.close(page)` closes one wherever it lies and answers whether it was
 open, and `ui.pages()` tells what is open, the place first.
 
 **Left alone.** A console whose start page the app is brings it back to its
-first page once nobody touched it for as long as Settings' "Back after" says.
+first page once nobody touched it for as long as Settings' "Go back to it after" says.
 `ui.page(title, stay="timing")` (level 34) holds that while the condition does:
 a page somebody is in the middle of, a timer that runs. `stay=True` always does.
 
@@ -684,8 +684,8 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
 - A link with `sub=` is a list's two-line row (a conversation, a contact):
   its `icon=` leads it (`"@NAME"`: the name's initials on a disc), its value
   sits at the right of its label, `sub=` is the line under them with
-  `count=` a badge at its right, and `tag=` (a pill) or `mark=` (an icon)
-  follows the label; each a template, empty for none.
+  `count=` a badge at its right and `tone=` the ink it takes, and `tag=` (a pill) or
+  `mark=` (an icon) follows the label; each a template, empty for none.
 - A link's `swatch="#RRGGBB"` (a template, empty for none) draws a chip of
   that colour before its value; a swatches row whose label its dots would
   cut moves them into its right pad where that makes it whole, else shrinks
@@ -1873,7 +1873,7 @@ It starts again after a second, then a minute, five, and every half hour
 service because a window opened, for one that owns a radio or a paid
 connection is the app's to start. An app whose window reads everything from
 its service calls it as the window opens, each time. A person who turned the
-service off in Settings, Services meant the time nobody is looking: the call
+service off in Settings, Running in the background meant the time nobody is looking: the call
 still starts it, and it ends with the app's last window. The switch stays off
 meanwhile and its line says that it runs while the app is open
 (`Scheduler.lent`). With no window open the call is refused.

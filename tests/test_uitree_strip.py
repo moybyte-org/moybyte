@@ -42,9 +42,11 @@ def compiled():
 # pushed over another or is a page of a module that pushes one.
 BUILT_ON_DEVICE = {
     "about_ui.card_page", "about_ui.desk_page", "about_ui.list_page", "about_ui.text_page",
-    "appearance_app.build", "appearance_app.walls",
+    "appearance_ui.build", "appearance_ui.walls",
     "editor_settings.cards_page", "editor_settings.files_page",
     "handbook_app.book_page", "handbook_app.step_page",
+    "settings_rows.rows_page", "settings_rows.section_page",
+    "settings_rows.wide_page",
 }
 
 

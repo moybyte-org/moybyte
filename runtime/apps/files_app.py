@@ -32,7 +32,7 @@ of what can't go into it ("Delete for good?").
 A `.moy` cartridge identity on the launcher (`moybyte.files.moy`) backed by
 a SYSTEM process. Projects is a place beside the file kinds but never a store
 kind, because a project is a thing you edit and not a directory you browse;
-Themes are the store's theme packages, whose rows open the Appearance app.
+Themes are the store's theme packages, whose rows open Settings' Theme and wallpaper.
 """
 
 import cart_listing as _cl
@@ -48,7 +48,7 @@ import intents as _intents
 # `moy_carts.FILE_KINDS` name and never passed to the files store: its items
 # are `.moy` FOLDERS, each shown as ONE item and opened as a project.
 PROJECTS = "projects"
-# The store's theme packages: a theme is data the Appearance app picks,
+# The store's theme packages: a theme is data Settings picks,
 # never a project the Editor opens (docs/history/theming_2026-09.md §9 phase 6).
 THEMES = "themes"
 DOCUMENTS = "documents"
@@ -797,9 +797,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         if door == "editor":
             return self._to_editor(subject)
         if door == "appearance":
-            if not self._nav.open_app("appearance"):
-                self.status = "No Appearance app"
-                return None
+            self._nav.open_app("appearance")
             return door
         if door == "code" and cart is not None:
             # The cart-main door, NOT the `code` MODE a standalone `.py` edits

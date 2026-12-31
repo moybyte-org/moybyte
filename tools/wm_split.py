@@ -589,7 +589,7 @@ SCREENS = {
                ("idle", "move", "click", "wheel", "key", "drag"), "_ws_close_all()"),
     "settings": (_app("settings"), (0.5, 0.97),
                  ("idle", "move", "click", "wheel", "key", "drag"), "_ws_close_all()"),
-    "appearance": (_app("appearance"), (0.5, 0.97),
+    "appearance": ("_ws_desk()\nws.open_appearance()", (0.5, 0.97),
                    ("idle", "move", "click", "wheel", "key", "drag"), "_ws_close_all()"),
     "files": (_app("files"), (0.5, 0.97),
               ("idle", "move", "click", "wheel", "key", "drag"), "_ws_close_all()"),
@@ -714,7 +714,7 @@ OPENS = {
     # name: (what stands before, the open that is timed)
     "settings": ("", "ws.open_settings()"),
     "files": ("", "ws.spine.open_app(ws.app('files'))"),
-    "appearance": ("", "ws.spine.open_app(ws.app('appearance'))"),
+    "appearance": ("", "ws.open_appearance()"),
     "projects": ("", "ws.home.open_projects()"),
     "junior": ("", "ws.open_in_editor(_ws_cart(\"Moy's Jump\"))"),
     "editor": ("", "ws.open_in_editor(_ws_cart('Star Catcher'))"),

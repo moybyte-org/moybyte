@@ -1419,3 +1419,16 @@ def test_a_theme_of_one_mode_stands_still_by_the_sun(tmp_path, monkeypatch):
     _hour(monkeypatch, 22)
     look.tick(look.HOUR_S)
     assert look.look_gen == gen
+
+
+def test_a_wallpaper_is_written_at_the_next_frame_and_an_accent_once_it_settles(tmp_path):
+    """A wallpaper is one press, kept whatever closes the console after it;
+    an accent row's steps are written once they settle (AUTOSAVE_S)."""
+    ws = build_ws(tmp_path)
+    ws.look.change("accent", _accent(3))
+    ws.look.tick(1 / 30)
+    assert not (Path(ws.carts_root) / "custom.moy").exists()
+    another = [w for w in ws.look.wallpaper_options() if w and w != ws.look.wallpaper_id][0]
+    ws.look.change("wallpaper", another)
+    ws.look.tick(1 / 30)
+    assert _package(ws)["wallpapers"] == {"desk": another}

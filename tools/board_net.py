@@ -1,7 +1,7 @@
 """A console over the home network, for `tools/board.py BOARD --net VERB`.
 
-The console serves SSH (Settings, Services) and lets this PC in by its key
-(Settings, Computers), with Developer access on there. This side keeps, outside
+The console serves SSH (Settings, Running in the background) and lets this PC in by its key
+(Settings, Computers with SSH access), with Developer access on there. This side keeps, outside
 the repository (`~/.config/moybyte/`, or MOYBYTE_NET_DIR), the PC's own key for
 consoles (`console_key`), their pinned host keys (`console_hosts`) and
 `consoles.json`:
@@ -192,7 +192,7 @@ def said(board, err):
         err = err.replace("moy@" + host, board).replace(host, board)
     err = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "ADDRESS", err)
     if "Permission denied" in err:
-        return "%s does not let this PC in: Settings, Computers on it adds it" % board
+        return "%s does not let this PC in: Settings, Computers with SSH access on it adds it" % board
     if "Host key verification failed" in err or "IDENTIFICATION HAS CHANGED" in err:
         return ("%s answers with another host key than the paired one: pair it again by its cable "
                 "if its card or store was replaced" % board)
