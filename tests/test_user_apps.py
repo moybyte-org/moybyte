@@ -35,7 +35,7 @@ from runtime import app_perms, crash_guard, moy_carts, system_api  # noqa: E402
 import moy_app                                 # noqa: E402
 from runtime.crash_guard import CrashGuard    # noqa: E402
 from runtime.moy_spine import Settings        # noqa: E402
-from ws_helpers import build_desktop_ws, build_ws, select_on_home  # noqa: E402
+from ws_helpers import build_desktop_ws, build_ws, no_unlock_banner, select_on_home  # noqa: E402
 
 DT = 1.0 / 30
 
@@ -850,6 +850,21 @@ ui.page("one", function() ui.label("Hello") end, { title = "Calm" })
 """
 
 
+# The same page in Python: drawn on change, and with no tick at all while it rests.
+CALM_PY = """
+s = ui.state(n=0)
+ui.app("Calm", icon="calc")
+
+def build():
+    with ui.page("Calm"):
+        ui.label("Hello")
+"""
+
+
+def _calm_py(tmp_path):
+    _write_cart(str(tmp_path / "carts"), "Calm", CALM_PY, extensions=["moybyte.uitree"])
+
+
 def _calm(tmp_path, src=CALM_SRC):
     folder = _write_cart(str(tmp_path / "carts"), "Calm", "")
     man = json.loads((folder / "manifest.json").read_text())
@@ -858,12 +873,13 @@ def _calm(tmp_path, src=CALM_SRC):
     (folder / "main.lua").write_text(src)
 
 
-def _boot_and_open_calm(tmp_path, monkeypatch, ms):
+def _boot_and_open_calm(tmp_path, monkeypatch, ms, build=build_desktop_ws):
     """A boot, the app opened, `ms` on the clock with nothing touched, and the power gone: what the
     settings file then holds of it, and how often the run wrote it."""
     clock = [1000]
     monkeypatch.setattr(crash_guard, "_ticks_ms", lambda: clock[0])
-    ws = build_desktop_ws(tmp_path)              # a desk's window: its canvas holds the page, which rests
+    ws = build(tmp_path)              # a desk's window: its canvas holds the page, which rests
+    no_unlock_banner(ws)              # (it draws while it is up, by the wall's seconds)
     _open(ws, "Calm")
     drawn = []
     frame = ws.app_guard.frame
@@ -885,6 +901,18 @@ def test_an_app_that_stands_still_survives_three_power_cuts(tmp_path, monkeypatc
         assert ws.app_guard.strikes("Calm") == 0
         assert writes <= 1, "the heal is the one write, on the first boot alone"
     assert writes == 0
+
+
+@pytest.mark.parametrize("build", [build_desktop_ws, build_ws], ids=["desk", "fullscreen"])
+def test_a_python_app_that_stands_still_survives_three_power_cuts(tmp_path, monkeypatch, build):
+    _calm_py(tmp_path)
+    for boot in range(4):
+        ws, drawn, writes = _boot_and_open_calm(tmp_path, monkeypatch, CrashGuard.HEAL_MS + 500, build)
+        assert ws.run.player.cart_error is None, ws.run.player.cart_error
+        assert drawn < CrashGuard.HEAL_FRAMES, "not a page that rests: the test shows nothing"
+        assert ws.app_guard.strikes("Calm") == 0, "boot %d" % boot
+        assert not ws.run.player._app_new or boot, "it asks no more once it healed"
+        assert writes == (boot == 0)
 
 
 def test_a_resting_app_cut_off_at_once_keeps_its_strike(tmp_path, monkeypatch):

@@ -1709,7 +1709,7 @@ static mp_obj_t guard_frame(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(guard_frame_obj, guard_frame);
 
-// Asked at every tick of a guarded run (Player.tick).
+// Asked at every frame of a guarded run (Player.stood).
 static mp_obj_t guard_due(mp_obj_t self, mp_obj_t cid) {
     guard_obj_t *g = guard_of(self);
     return bool_obj(mp_obj_equal(g->armed, cid)

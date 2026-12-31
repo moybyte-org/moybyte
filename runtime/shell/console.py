@@ -4433,6 +4433,8 @@ class Workstation:
             if (player.face.rests and player.cart_error is None and not self.pause.open
                     and self.wm.stack.has("desktop") and not procs.front_minimised()):
                 player.tick(dt, render=False)   # its messages and timers, whose change asks for a frame
+            elif player._app_new:
+                player.stood()
             if self.still_work:
                 self._still_step()
                 return
