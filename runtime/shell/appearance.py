@@ -638,7 +638,7 @@ class Appearance:
         `custom` it changes it in place, re-derived from its source, never
         from its last result. The look moves at the next frame (`tick`),
         once however many changes came, and the package is written once the
-        changes settle (AUTOSAVE_S) or at an exit (`commit`). A wallpaper that
+        changes settle (AUTOSAVE_S; a wallpaper's at the next frame) or at an exit (`commit`). A wallpaper that
         waits for a yes (`wallpaper_waits`) is asked about here: ASKED, and the
         yes makes the change. 0, else the
         loader's refusal or NO_FILE, the theme as it was."""
@@ -748,7 +748,8 @@ class Appearance:
         c.font_moved = c.font_moved or kind in ("font", "code_font")
         c.wall_moved = c.wall_moved or kind == "wallpaper"
         self._unsaved = True
-        self._idle = 0.0
+        # one press picks a wallpaper: the next frame writes; the rows' steps settle first
+        self._idle = self.AUTOSAVE_S if kind == "wallpaper" else 0.0
         return 0
 
     def custom_look(self):
