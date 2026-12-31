@@ -554,7 +554,7 @@ def zero(tmp_path_factory):
                                                % Z.INTERNAL_HEAP))
             z.take("zero internal free idle", free / 1024.0)
             z.take("zero internal largest idle", big / 1024.0)
-            Z.take_owned(z, Z.owned(r.run(Z.OWNED)), "idle")
+            Z.take_owned(z, Z.owned(r.run(Z.END_SERVICES + Z.OWNED)), "idle")
             r.clean()
             _take_leftovers(r)
             z.before_tree, z.before_files = _snapshot(r)
