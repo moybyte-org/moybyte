@@ -337,6 +337,18 @@ def test_the_phone_s_keyboard_lies_over_the_page_and_the_console_docks_its_room(
     assert _tagged(js, "BACK")[-1] in ("touchend", "pointerup"), ("focused inside the tap", js)
 
 
+def test_the_mousedown_after_a_touch_leaves_the_keyboard_s_field_its_focus(tmp_path, base):
+    """Chrome on Android sends a mousedown after a touch's end, and its
+    default focuses the canvas: the keyboard the tap had just called never
+    came up."""
+    down = ("'%s ' + JSON.stringify(cv.dispatchEvent(new MouseEvent('mousedown', "
+            "{bubbles: true, cancelable: true, button: 0})))")
+    steps = [web_e2e.shown(_PROMPT), _when("window.__moyKeys && document.activeElement === kbInp"),
+             {"js": down % "HELD"}, {"js": "kbInp.blur(), " + down % "FREE"}]
+    js = _run(tmp_path, base, "down", steps, PHONE_P, init=_VIEWPORT)
+    assert _tagged(js, "HELD") is False and _tagged(js, "FREE") is True, js
+
+
 def test_enter_and_a_physical_key_on_the_phone_s_keyboard(tmp_path, base):
     up = [web_e2e.shown(_PROMPT), _when("window.__moyKeys && document.activeElement === kbInp"),
           {"js": "__kb(340)"}, _when(_SYS)]
