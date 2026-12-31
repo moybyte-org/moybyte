@@ -92,7 +92,7 @@ def _names(ws):
 
 
 def test_only_a_world_cart_gets_the_world_s_names(tmp_path):
-    from runtime.moy_store_base import WORLD_NAMES
+    from runtime.gone_names import WORLD_NAMES
     assert WORLD_NAMES == WORLD_VERBS
     ws, _drv = world_ws(tmp_path, "def _draw():\n    cls(0)\n")
     assert ws.run.player.cart_error is None, ws.run.player.cart_error

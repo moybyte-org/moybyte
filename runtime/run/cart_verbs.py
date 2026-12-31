@@ -81,7 +81,7 @@ RESERVED_VERBS = ()
 # A cart that requires the extension `moybyte.world` (docs/moy_cart_api.md,
 # "The event world") gets these beside the verbs above, on the Python and the
 # Lua tier alike, and `load_scene` is then the world's. No other cart has them
-# (moy_store_base.gone_text says so to one that names them).
+# (gone_names.gone_text says so to one that names them).
 WORLD_VERBS = ("on", "spawn", "send", "stage", "world",
                "touching", "move_actor", "remove_actor", "draw_scene")
 WORLD_TABLE = ("kind", "each", "count", "nearest", "within", "cast", "solid", "top", "on_floor",
