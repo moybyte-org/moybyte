@@ -145,7 +145,7 @@ def test_an_update_that_takes_the_old_version_off_first_says_so(tmp_path, monkey
     app._tap_row(i)
     _frames(ws)
     said = app._state_line(app.cur)
-    assert said[0] == ("Update ready" if desk else "Update ready: 1 → 2") + ". " + ci.OFF_FIRST
+    assert said == (ci.OFF_FIRST, "", "value")
     assert app.state().state == said[0] and app.state().get_ok
     app._press("UPDATE")
     for _ in range(400):
@@ -170,6 +170,47 @@ def test_an_update_that_takes_the_old_version_off_first_says_so(tmp_path, monkey
         assert app.toast[0] == "Stopped. " + ci.OLD_OFF
     assert app._inst.find("jet.moy") is None
     assert (tmp_path / "install" / "jet.moy.kept" / "pmem.bin").read_bytes() == b"saves"
+
+
+def _glasses():
+    """Every board's glass and text size, held both ways, on the desk and full
+    screen."""
+    from tools import ui_layout
+    return [pytest.param(size, cfg["font_scale"], cfg["diagonal_in"], windowed,
+                         id="%dx%d_fs%d%s" % (size + (cfg["font_scale"], "_desk" * windowed)))
+            for _name, cfg in ui_layout.matrix() for size in (cfg["glass"], cfg["glass"][::-1])
+            for windowed in ((False, True) if cfg["windowed"] else (False,))]
+
+
+@pytest.mark.parametrize("size,scale,diagonal,windowed", _glasses())
+def test_what_an_update_takes_off_first_is_read_whole_on_every_glass(tmp_path, size, scale,
+                                                                     diagonal, windowed):
+    """Nobody presses Update without having read that the old copy goes: no
+    glass, text size or font cuts the sentence."""
+    from runtime import cart_index as ci
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")], sys_size=size, font_scale=scale,
+                  panel_diagonal_in=diagonal, windowed=windowed)
+    if windowed:
+        ws.home.open_desk()
+    _open(ws, app)
+    row = app.rows[0]
+    row["state"], row["had"], row["plan"]["over"] = "update", 1, True
+    app._tap_row(0)
+    for font in (None, "tiny5", "petme128"):
+        if font:
+            assert ws.look.change("font", ws.look.preset("font", font)) == 0
+        _frames(ws)
+        app.engine._x.fits_on(True)
+        app._damage.all()
+        _frames(ws)
+        drawn = {}
+        for key, _kind, how, _x, y, _w, _h, _clip, _room, text in app.engine.fits():
+            drawn.setdefault(key, {})[y] = (text, how)
+        lines = [v for v in drawn.values() if any(t.startswith("Removes") for t, _how in v.values())]
+        assert len(lines) == 1, (font, drawn)
+        assert " ".join(lines[0][y][0] for y in sorted(lines[0])) == ci.OFF_FIRST, (font, lines)
+        assert not any(how for _text, how in lines[0].values()), (font, lines)
 
 
 def test_no_room_a_restart_makes_says_to_restart(tmp_path):

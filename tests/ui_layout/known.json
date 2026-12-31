@@ -192,6 +192,8 @@
     "small runtime.getcarts_app build button check @p4_1024x600_fs1/default",
     "small runtime.getcarts_app build button get @p4_1024x600_fs1/console",
     "small runtime.getcarts_app build button get @p4_1024x600_fs1/default",
+    "small runtime.getcarts_app build button get @p4_1024x600_fs1/console",
+    "small runtime.getcarts_app build button get @p4_1024x600_fs1/default",
     "small runtime.handbook_app book_page button open_quick/aabb @p4_1024x600_fs1/console",
     "small runtime.handbook_app book_page button open_quick/aabb @p4_1024x600_fs1/default",
     "small runtime.handbook_app book_page button open_quick/cheat.blocks @p4_1024x600_fs1/console",
