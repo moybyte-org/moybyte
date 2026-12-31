@@ -451,17 +451,18 @@ class SettingsLayer(Layer):
         """The open page's title, which the bar and a desk window show: a
         licence's name over its text, the setup's step on a page the setup
         opened, else the page's."""
-        if self.page != "setup" and self.showing("setup"):
+        page = self.page
+        if page is None:
+            return None if self._rows is None else self._rows.title()
+        if page != "setup" and self.showing("setup"):
             return self.setup.title()
-        if self.page is None and self._rows is not None:
-            return self._rows.title()
-        if self.page == "licences":
+        if page == "licences":
             return self.licences.title()
-        if self.page == "log":
+        if page == "log":
             return self.syslog.title()
-        if self.page == "appearance":
+        if page == "appearance":
             return self.appearance.title()
-        return _PAGE_TITLES.get(self.page)
+        return _PAGE_TITLES.get(page)
 
     def usb_moved(self):
         """The USB drive page is up and the drive's state moved since it
@@ -480,8 +481,9 @@ class SettingsLayer(Layer):
         """The Bluetooth picker's scan or pairing moves, a record came to the
         System log page, the USB drive's state moved under its page, or a
         value the rows show moved (`RowsPage.moved`)."""
-        return (self.bluetooth_animating() or self.log_moved() or self.usb_moved()
-                or self.page is None and self._rows is not None and self._rows.moved())
+        if self.page is None:
+            return self._rows is not None and self._rows.moved()
+        return self.bluetooth_animating() or self.log_moved() or self.usb_moved()
 
     def is_app(self, cart):
         """No cart is Settings: it opens from the bar's gear and the menu."""
@@ -1560,12 +1562,12 @@ class SettingsLayer(Layer):
         """A field on Settings types: the Name row's open edit, the Wi-Fi
         password prompt, or a field of the Console password's, the setup's or
         Theme and wallpaper's page."""
-        if self.page == "wifi":
+        page = self.page
+        if page is None:
+            return self._focused == "name" and self.ws.text.can_type() and Layer.typing(self)
+        if page == "wifi":
             return self.wifi_pick is not None
-        if self.page in ("setup", "password", "appearance"):
-            return Layer.typing(self)
-        return (self.page is None and self._focused == "name" and self.ws.text.can_type()
-                and Layer.typing(self))
+        return page in ("setup", "password", "appearance") and Layer.typing(self)
 
     # -- the frame --------------------------------------------------------------------
 

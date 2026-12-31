@@ -1134,9 +1134,7 @@ class WindowPaint:
             # 3: the ring's word too, that this buffer holds the page as the
             # frames RETAINED_FRAMES back left it, but for their changes
             vouched((3 if chain else 2) if self._vouches(win) else 1)
-        self.install_window(win.ctx, win)
-        ws.bound_sys_canvas = root                 # ...but paint on the framebuffer
-        ws.surface_write(cx, cy)
+        self.install_window(win.ctx, win, canvas=root)     # ...but paint on the framebuffer
         root.set_viewport(cx, cy, cw, ch)
         _ui_draw.window_frame(pages)
         self.direct_root = True

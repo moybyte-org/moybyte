@@ -23,8 +23,8 @@ import ui_draw as _ui_draw
 class _LayoutCtx:
     """A snapshot of every layout object the responsive surfaces read, plus the
     system canvas they draw on -- captured once per window (or for the root) and
-    re-installed around each dispatch. Install is a handful of attribute stores
-    (no allocation), so swapping contexts twice per frame costs nothing."""
+    re-installed around each dispatch, four times a painted frame: it allocates
+    nothing."""
 
     @classmethod
     def capture(cls, ws):
@@ -49,23 +49,20 @@ class _LayoutCtx:
         ctx.artwork_layout = ctx.app_layouts.get("artwork")
         return ctx
 
-    def install(self, ws, origin=(0, 0)):
+    def install(self, ws, origin=(0, 0), canvas=None):
         """Swap this context in, and write it into every surface grant's row
         (native/moy_app) with `origin`, where the window's content sits on the
-        glass: an app reads its own row, which is the installing window's."""
-        ws.bound_sys_canvas = self.sys_canvas
+        glass: an app reads its own row, which is the installing window's.
+        `canvas`: what it draws on in place of the window's own."""
+        ws.bound_sys_canvas = self.sys_canvas if canvas is None else canvas
         ws.layout = self.layout
         ws.code_layout = self.code_layout
-        ws.block_ui.block_layout = self.block_layout
-        ws.paint_layer.layout = self.paint_layout
-        ws.map_ui.layout = self.map_layout
-        ws.scene_ui.layout = self.scene_layout
-        ws.music_ui.layout = self.music_layout
-        ws.cards_layer.layout = self.cards_layout
-        for _app in getattr(ws, "app_layers", ()):
-            _lay = self.app_layouts.get(_app.id)
-            if _lay is not None:
-                _app.layout = _lay
+        ws.editor_layouts(self)
+        if self.app_layouts:
+            for _app in getattr(ws, "app_layers", ()):
+                _lay = self.app_layouts.get(_app.id)
+                if _lay is not None:
+                    _app.layout = _lay
         ws.launcher.set_layout(self.layout)
         if ws.projects_grid is not None:
             ws.projects_grid.set_layout(self.layout)

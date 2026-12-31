@@ -1517,7 +1517,7 @@ class Appearance:
         lifted to the theme's text floor."""
         return self.font_scale if self.font_scale > self.text_floor else self.text_floor
 
-    def effective_chrome_scale(self):
+    def effective_chrome_scale(self, fs=0):
         """The scale INTERACTIVE CHROME geometry is laid out at (#203) -- the bar
         and its buttons, the ≡ menu's rows, the Settings rows, the code editor's
         symbol keys. Never below the font scale (text must still fit) and never
@@ -1528,8 +1528,12 @@ class Appearance:
         (`chrome_scale`) can lift it; the FLOOR is not a setting: it comes from
         `ws.chrome_floor`, resolved once from the board's declared glass, so the
         whole point of #203 -- a size a kid's finger can rely on -- is not one a
-        stored choice can lose."""
-        return max(self.effective_font_scale(), self.chrome_size() * _layout_base.unit())
+        stored choice can lose. `fs`: the font scale in force, for a caller
+        that has just asked it."""
+        if not fs:
+            fs = self.effective_font_scale()
+        cs = self.chrome_size() * _layout_base.unit()
+        return cs if cs > fs else fs
 
     def tap_floor(self):
         """Whether the board's tap floor stands over the text (#203): on the

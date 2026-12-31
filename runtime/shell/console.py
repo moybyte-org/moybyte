@@ -1574,6 +1574,23 @@ class Workstation:
         building one."""
         return getattr(self, _SLOTS[attr])
 
+    def editor_layouts(self, ctx):
+        """Layout context `ctx`'s layouts (wm_parts._LayoutCtx) into the
+        editor surfaces, each built where it has not been. Run four times a
+        painted frame of the desk, so it reads the slots, not the properties."""
+        ui = self._block_ui
+        (self.block_ui if ui is None else ui).block_layout = ctx.block_layout
+        ui = self._paint_layer
+        (self.paint_layer if ui is None else ui).layout = ctx.paint_layout
+        ui = self._map_ui
+        (self.map_ui if ui is None else ui).layout = ctx.map_layout
+        ui = self._scene_ui
+        (self.scene_ui if ui is None else ui).layout = ctx.scene_layout
+        ui = self._music_ui
+        (self.music_ui if ui is None else ui).layout = ctx.music_layout
+        ui = self._cards_layer
+        (self.cards_layer if ui is None else ui).layout = ctx.cards_layout
+
     # The router keys whose layers join the table at their first use.
     FIRST_USE_LAYERS = ("paint", "theme_config", "code", "cards", TASKS, SETTINGS)
 
@@ -2016,9 +2033,9 @@ class Workstation:
         look = self.look
         lay = getattr(self, "layout", None)
         content = (0, 0, cv.w, cv.h) if lay is None else lay.content
-        abi.surface_write(cv, cv.w, cv.h, look.effective_font_scale(),
-                          look.effective_chrome_scale(), self.windowed_chrome,
-                          content, ox, oy)
+        fs = look.effective_font_scale()
+        abi.surface_write(cv, cv.w, cv.h, fs, look.effective_chrome_scale(fs),
+                          self.windowed_chrome, content, ox, oy)
 
     def relayout(self):
         """Rebuild the responsive layout from the live system-canvas size + the
