@@ -5350,10 +5350,17 @@ def _paired_page(board, paged, tmp_path):
 
     def load(query=FILES_DESK, then=OPEN_FILES):
         asks = _copy_asks(board)
-        page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
-                              "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
-                 + (not_now if asks else []) + list(then), query=query + (frags.pop() if frags else ""),
-                 boot_ms=180000, strict=True, quiet=True)
+        steps = [{"waitFor": "(function () { var s = document.getElementById('s'); "
+                             "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
+        try:
+            page.run(steps + (not_now if asks else []) + list(then),
+                     query=query + (frags.pop() if frags else ""),
+                     boot_ms=180000, strict=True, quiet=True)
+        except AssertionError:
+            # whether the console paired this browser, whatever the page heard
+            print("PAIRED on the console: %s" % board.pyval(
+                "[k[3] for k in ws.webhost.browsers() if k[3].startswith('Headless Chrome')]", timeout=60))
+            raise
         t0 = time.monotonic()               # the page's answer is on its way
         while asks and _copy_asks(board):
             assert time.monotonic() - t0 < NOT_NOW_S, "Not now did not reach the console"

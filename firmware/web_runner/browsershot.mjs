@@ -308,7 +308,7 @@ async function viewport(d) {
 // has run and the first assets landed, or the crash text when boot stops
 // short of that -- and a page that asks a person something (the pin card:
 // a console's pairing, a claim's password) is waiting on its steps, not
-// booting. boot_ms stays only as the ceiling for a console that never
+// booting; the card's own line, why it asks, is said with it. boot_ms stays only as the ceiling for a console that never
 // answers.
 async function waitLive(timeoutMs) {
     const terminal = new Set(["live", "console crash (see devtools)"]);
@@ -318,7 +318,8 @@ async function waitLive(timeoutMs) {
         try {
             status = (await evaluate(`(function(){var e=document.getElementById("s"),
                 p=document.getElementById("pin"),s=e?e.textContent:"";
-                return p&&getComputedStyle(p).display=="flex"?"asks: "+s:s;})()`)) || "";
+                    w=document.getElementById("pinm");w=w&&w.textContent;
+                return p&&getComputedStyle(p).display=="flex"?"asks: "+s+(w?" ("+w+")":""):s;})()`)) || "";
         } catch (e) { status = ""; }           // mid-navigation: the DOM is not there yet
         if (terminal.has(status) || status.startsWith("asks: ")) return status;
         await sleep(100);
