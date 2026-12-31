@@ -488,8 +488,11 @@ class Player(PlayerDiag):
         self.focus_editor = None     # the handle holding the keyboard, if any
         # A host's reader of this run, called with each tick's dt before the
         # cart's: Junior's, for its hints and the level the game is on
-        # (EditorApp._junior_watch).
+        # (EditorApp._junior_watch). It is the ONE run's it was set for:
+        # `watch_next`, set before a start, is that start's alone, and the
+        # run's end (`release_world`) or any other start leaves none.
         self.watch = None
+        self.watch_next = None
         self._tick_fn = self._tick_cart     # bound once: a tick allocates none
         # Its two parts: the app-cart face and the pacing half with the
         # front hand-off. A frame calls no method through either: those
@@ -990,6 +993,7 @@ class Player(PlayerDiag):
         start's, whichever comes first."""
         self.front = False
         self._front_want = False
+        self.watch = None
         self._drop_cards(True)
         self.menu = None
         self._menu_due = []
@@ -1228,6 +1232,7 @@ class Player(PlayerDiag):
         self.menu = None
         self._menu_due = []
         over, self.config_over = self.config_over, None
+        self.watch, self.watch_next = self.watch_next, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
         # heap-table walks (~150ms on device). (-1, -1) is already the host

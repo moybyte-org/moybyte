@@ -2714,6 +2714,13 @@ class Workstation:
         return self.run.player.start(self.run.project, plan=plan, chooser=chooser,
                                      playtest=playtest)
 
+    def restart(self):
+        """The front run's cart from the top, the same reader on it
+        (`Player.watch`): the cards' Restart, and an undo's run of a playtest."""
+        player = self.run.player
+        player.watch_next = player.watch
+        return self.start()
+
     # -- open-cart workspace forwards (Stage 1, project.py) -------------------
     #
     # The open cart lives on self.run.project; `cart` and `sheet` are read and

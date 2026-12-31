@@ -794,7 +794,7 @@ class HistoryRouter:
         app = self.ws.built("editor_app")
         if app is None or app.playing():
             self.settle()
-            self.ws.start()
+            self.ws.restart()
         elif "code" not in app.start_owed:
             app.start_owed = app.start_owed + ("code",)
 

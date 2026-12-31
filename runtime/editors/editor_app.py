@@ -599,9 +599,7 @@ class EditorApp:
         (docs/junior_learning_2026-12.md §4.1). A tick's and not a draw's,
         for Junior draws only as something on its page changes."""
         j = self._junior()
-        if j is None:
-            self.ws.run.player.watch = None
-        elif self.junior_runs():
+        if j is not None and self.junior_runs():
             j.watched(dt)
             way = self.way()
             if way is not None:
@@ -912,7 +910,7 @@ class EditorApp:
                 if j is not None:       # Junior's game starts on its level (junior.py, "The level")
                     ws.run.player.config_over = {"level": j.start_level()}
                 if self.junior:
-                    ws.run.player.watch = self._junior_watch
+                    ws.run.player.watch_next = self._junior_watch
                 ws.start()
         elif self.tab == "scene":
             # Scenes are consumed ONCE at _init (#85 Variant A) -- a resumed cart
