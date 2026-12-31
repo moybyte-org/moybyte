@@ -369,9 +369,13 @@ for (const sync of [true, false]) {
         return b;
     };
     const OLD = { "manifest.json": enc.encode('{"title":"Jet","v":1}'),
-                  "main.wasm": bin(3000, 7), "pmem.json": enc.encode('{"0": 5}') };
+                  "main.wasm": bin(3000, 7), "pmem.json": enc.encode('{"0": 5}'),
+                  "images/sky.bin": bin(700, 3), "images/old.bin": bin(90, 5),
+                  "src/lib/dropped.lua": enc.encode("gone = 1") };
     const NEW = { "manifest.json": enc.encode('{"title":"Jet","v":2}'),
                   "main.wasm": bin(5000, 11), "game.wad": bin(9000, 13),
+                  "images/sky.bin": bin(800, 17), "scenes/one.json": enc.encode("{}"),
+                  "src/lib/deep.lua": enc.encode("x = 2"),
                   "pmem.json": enc.encode('{"0": 5}') };
     const OLD_REC = '{"version": 1, "carts": {"jet.moy": {"version": 1}}}';
     const NEW_REC = '{"version": 1, "carts": {"jet.moy": {"version": 2}}}';
@@ -460,6 +464,19 @@ for (const sync of [true, false]) {
     try { await store.commitInstall(s1, "../evil", asFiles(NEW), NEW_REC); }
     catch (e) { refused = true; }
     ok("a folder that is not a plain name is refused", refused);
+    const got = [];
+    for (const name of ["../evil", "images/../../evil", "/etc/x", "images//x", "images/", "a/b/c/d",
+                        "images\\x", ".", ".hidden/x", ""]) {
+        try {
+            await store.commitInstall(s1, "jet.moy", [...asFiles(NEW), { name, data: bin(3, 1) }], NEW_REC);
+            got.push(name);
+        } catch (e) { /* refused */ }
+    }
+    ok("a file outside the cart's folder is refused, and nothing changes",
+       !got.length && same(await store.readAll(s1), OLD), got.join(" "));
+    await store.applyOps(s1, [{ p: "jet.moy", dc: 1 }]);
+    ok("a removed cart leaves none of its subfolders",
+       !Object.keys(await store.readAll(s1)).some((k) => k.startsWith("jet.moy")));
     await store.writeRecord(s1, '{"version": 1, "carts": {}}');
     ok("a removal's record is written alone",
        await store.readRecord(s1) === '{"version": 1, "carts": {}}');
