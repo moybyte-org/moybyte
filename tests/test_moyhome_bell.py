@@ -10,7 +10,7 @@ import pytest
 from runtime.notifications import NOTES
 
 from test_moyhome_doors import _run, app, ask, glass  # noqa: F401 -- the fixtures
-from test_moyhome_pages import _in_a_game, _until
+from test_moyhome_pages import _in_a_game, _title, _until
 
 CART = Path(__file__).parent / "fixtures" / "apps" / "moyhome.moy"
 BELL = "event.front_door"
@@ -108,6 +108,14 @@ def test_a_ring_over_a_page_somebody_is_in_is_a_notification(door):
     _until(door, door.noted)
     assert door.noted() == ["Someone is at the door: Front door"] and door.where()[1:] == (1, "ask")
     assert door.value("#PLAYED") == "1"
+
+
+def test_a_ring_over_the_night_clock_is_a_page(door):
+    _run(door, "ACTS.night()")
+    _press(door)
+    _until(door, lambda: _title() == "Doorbell")
+    _run(door, "ACTS.bell_seen()")
+    assert door.where()[1] == 0 and not door.noted()
 
 
 def test_a_ring_leaves_a_game_in_front(door):

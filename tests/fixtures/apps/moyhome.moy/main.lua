@@ -2219,10 +2219,11 @@ ui.hook("bell", function(key)
     if key == "" then return end
     ui.cancel("bell_over")
     if not away then ui.close("night") end
-    if away or not (s.roam or on("bell")) then return end        -- (the service tells)
+    local _, over = at()
+    if away or over and over ~= "bell" then return end          -- (the service tells)
     shows[key] = "bell"
     ui.after(30000, "bell_over")
-    if not on("bell") then ui.push("bell") end
+    if not over then ui.push("bell") end
 end, { takes = "arg" })
 -- The service is told of what a person can see: its page drawn, on a lit screen with nothing over it.
 local seen_at, seen_page = 0, nil
