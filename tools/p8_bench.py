@@ -37,13 +37,23 @@ decides of its logic taken out of the pace's hands. The pass reads `p8bench_tick
 to start measuring once the scene is reached (perf_pass's `_p8_play`), and the
 scenario holds past anything a measurement can take.
 
+THE PICTURE. A cart that draws wrong is timed like one that draws right, so
+the pass looks at each too, once it is measured (perf_pass's `_p8_look`): the
+colours the board's canvas holds against those this checkout's own engine
+draws of the same build at its `play` tick (`picture`), as the share of pixels
+the two have in common by colour (`alike`). Colours and not places: two
+machines reach a tick with their cars elsewhere on the track, and the track is
+the same brown on both. Nothing of a cart is kept.
+
 BENCH is the one table: the cart, its scenario and why it is on the bench.
 """
 
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -61,6 +71,11 @@ BUTTONS = {"left": 0, "right": 1, "up": 2, "down": 3, "o": 4, "x": 5}
 # The slowest rate a p8 cart declares, ticks a second: what the pass allows a
 # scenario to reach its `play` tick in.
 RATE = 30
+
+# The least share of its pixels a board's picture has in common with this
+# checkout's. The bench's own scenes keep 0.8 of theirs minutes apart, and one
+# on another sheet or with no map had 0.15.
+ALIKE = 0.6
 
 # The driver's tick count and the run's error, read on the board between two
 # frames.
@@ -250,12 +265,68 @@ def build(entry, out, corpus=None):
     return out
 
 
+def alike(a, b):
+    """The share of the pixels of `a` and `b` (two lists of RGB565 words) that
+    pair up by colour, 0.0 to 1.0."""
+    from collections import Counter
+    mine, other = Counter(a), Counter(b)
+    return sum(min(n, other[c]) for c, n in mine.items()) / max(len(a), len(b), 1)
+
+
+def picture(folder, tick):
+    """The RGB565 words of the canvas of the built cart in `folder` at logic
+    tick `tick`, on this checkout's engine in a process of its own; None where
+    it has none (no C compiler). RuntimeError with what stopped the cart."""
+    with tempfile.TemporaryDirectory(prefix="moy_p8_picture_") as work:
+        out = os.path.join(work, "frame")
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "--picture",
+                            folder, str(tick), out], capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            raise RuntimeError("no picture of %s here: %s"
+                               % (os.path.basename(folder), (r.stdout + r.stderr)[-400:].strip()))
+        if not os.path.isfile(out):
+            return None
+        with open(out, "rb") as f:
+            raw = f.read()
+    return [raw[i] << 8 | raw[i + 1] for i in range(0, len(raw), 2)]
+
+
+def _picture(folder, tick, out):
+    """`picture`'s process: the cart on the host's Player, a tick a frame."""
+    sys.path.insert(0, os.path.dirname(HERE))
+    from runtime import host_app, lua_binding, moy_carts
+    if not lua_binding.HostLuaRun.available():
+        return 0
+    with tempfile.TemporaryDirectory(prefix="moy_p8_console_") as work:
+        ws = host_app.build_workstation(os.path.join(work, "carts"))
+        there = os.path.join(ws.carts_root, os.path.basename(os.path.normpath(folder)))
+        shutil.copytree(folder, there)
+        drv = host_app.ConsoleDriver(ws)
+        ws.open(moy_carts.load(there))
+        player = ws.run.player
+        for _ in range(4 * tick + 60):
+            if player.cart_error or player.lua is None:
+                break
+            if (player.lua.get_global("p8bench_tick") or 0) >= tick:
+                cv = ws.run.canvas
+                with open(out, "wb") as f:
+                    f.write(bytes(cv._buf)[:cv.w * cv.h * 2])
+                return 0
+            drv.frame(1.0 / RATE)
+        print("stopped short of tick %d: %s" % (tick, player.cart_error))
+        return 1
+
+
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build", metavar="DIR",
                     help="import each present cart, with its driver, into DIR")
+    ap.add_argument("--picture", nargs=3, metavar=("CART", "TICK", "OUT"),
+                    help="a built cart's canvas at a tick, big-endian RGB565, into OUT")
     a = ap.parse_args(argv)
+    if a.picture:
+        return _picture(a.picture[0], int(a.picture[1]), a.picture[2])
     corpus = corpus_dir()
     for e in BENCH:
         where = source(e["lid"], corpus)

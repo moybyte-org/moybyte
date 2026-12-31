@@ -2244,11 +2244,11 @@ class Stage:
         raise RuntimeError("the system menu's frame never drew")
 
     def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None,
-             ready=None, split=False, start=None):
-        self._cart(title, label, samples, tier, ready, split, start)
+             ready=None, split=False, start=None, done=None):
+        self._cart(title, label, samples, tier, ready, split, start, done)
 
     def _cart(self, title, label, n, tier=None, ready=None, split=False,
-              start=None):
+              start=None, done=None):
         import p4_perf
         b = self.b
         label = label or title
@@ -2294,6 +2294,8 @@ class Stage:
                     "the loop spins between drawn frames (%d loop frames a "
                     "second): no frame cost to read off LOOP"
                     % samples[-1]["fps"][1])
+            if done is not None:
+                done()                  # measured, and still running
         finally:
             b.leave_cart()
 
@@ -2495,11 +2497,30 @@ class Stage:
         try:
             b.cmd("uncap 1", wait_for="REMOTE uncap")
             self.cart(p8_bench.title(lid), p8_bench.label(lid), ready=ready,
-                      split=True)
+                      split=True, done=lambda: self._p8_look(entry, local))
         finally:
             b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
             if fresh:
                 push_cart.drop_folders(b, [folder])
+
+    def _p8_look(self, entry, local):
+        """The running cart's canvas beside what this checkout's engine draws
+        of the same build (p8_bench.py, THE PICTURE), kept as the condition
+        `p8_picture`. One that has other colours fails the cart's phase."""
+        import board
+        import p8_bench
+        here = p8_bench.picture(local, entry["play"])
+        if here is None:
+            self.conditions.setdefault("p8_picture", {})[entry["lid"]] = None
+            self.log("%s: no Lua engine here to draw its picture" % entry["lid"])
+            return
+        there, _w, _h = board.grab(self.b, "game")
+        share = round(p8_bench.alike(here, there), 2)
+        self.conditions.setdefault("p8_picture", {})[entry["lid"]] = share
+        if share < p8_bench.ALIKE:
+            raise RuntimeError("the wrong picture: %.0f%% of its pixels have the colours "
+                               "this checkout's engine draws, under %.0f%%"
+                               % (100 * share, 100 * p8_bench.ALIKE))
 
     def _p8_play(self, entry):
         """Waits for the scenario's `play` tick (`p8bench_tick`, the driver's
