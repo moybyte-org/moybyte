@@ -758,6 +758,7 @@ def _processes_reset():
         B.services_end()            # a compiled service's or game's task, before its queue goes
     P = sys.modules.get("runtime.moy_play")
     if P is not None and P._SET[0] is not None:
+        P._SET[0].moy_kernel_arm(0, b"")    # the crash record names no run a test left open
         P.spine_reset()             # the running set's rows (moy_play.h), the shell current
     L = sys.modules.get("runtime.moy_log")
     if L is not None:

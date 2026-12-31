@@ -2007,7 +2007,7 @@ class Workstation:
         cv = self.sys_canvas
         look = self.look
         lay = getattr(self, "layout", None)
-        content = (0, 0, cv.w, cv.h) if lay is None else (lay.cx, lay.cy, lay.cw, lay.ch)
+        content = (0, 0, cv.w, cv.h) if lay is None else lay.content
         abi.surface_write(cv, cv.w, cv.h, look.effective_font_scale(),
                           look.effective_chrome_scale(), self.windowed_chrome,
                           content, ox, oy)

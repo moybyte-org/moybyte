@@ -6,7 +6,7 @@
 # "A new name"). `tools/api_level.py --unreviewed` says what is missing. A name that goes takes its
 # line along.
 #
-# Reviewed: level 24 and below 2026-12-25 (docs/history/api_review_2026-12.md), 25 to 34 2026-12-30.
+# Reviewed: level 24 and below 2026-12-25 (docs/history/api_review_2026-12.md), 25 to 34 2026-12-31.
 call __errno()
 call _exit()
 call accept()
@@ -184,6 +184,7 @@ call moybyte.progress(id, value)
 call moybyte.random(n, data)
 call moybyte.recv(record)
 call moybyte.screen_light(on, level)
+call moybyte.secret_ask(name, address, what, before)
 call moybyte.secret_has(name)
 call moybyte.secret_set(name, address, header)
 call moybyte.send(app, name, args)
@@ -819,9 +820,11 @@ ui page.arg
 ui page.back
 ui page.bar
 ui page.beside
+ui page.reads
 ui page.rect
 ui page.shown
 ui page.status
+ui page.stay
 ui page.title
 ui page.world pause,run
 ui pane
@@ -864,6 +867,8 @@ ui progress.look count
 ui progress.max
 ui queries colors
 ui queries fade
+ui queries pages
+ui queries room
 ui queries text_size
 ui roles back
 ui roles complete
@@ -1013,10 +1018,12 @@ ui verbs action
 ui verbs after
 ui verbs app
 ui verbs cancel
+ui verbs close
 ui verbs derive
 ui verbs doc
 ui verbs enum
 ui verbs focus
+ui verbs go
 ui verbs hook
 ui verbs image
 ui verbs labels

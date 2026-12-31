@@ -421,5 +421,5 @@ class LayoutBase:
         self.cs = max(self.fs, int(chrome_scale)) if chrome_scale else self.fs
         # The content rect under the host's bars, at the chrome scale they
         # take: what every subclass lays its surface out in.
-        self.cx, self.cy, self.cw, self.ch = content_of(
+        self.content = self.cx, self.cy, self.cw, self.ch = content_of(
             self.w, self.h, bar_rows(self.cs))
