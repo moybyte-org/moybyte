@@ -1,7 +1,7 @@
 """A service the console paused for being slow comes back by itself
 (native/moy_kernel/moy_super.h, A PAUSE ENDS BY ITSELF), the person is told
-once, and Settings' Services says why: each tier, the console and a Zero,
-over clocks the test moves."""
+once, and Settings, Running in the background says why: each tier, the console
+and a Zero, over clocks the test moves."""
 import ctypes
 import json
 import os

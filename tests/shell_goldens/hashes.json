@@ -735,13 +735,13 @@
   },
   "p4_1024x600_cs2_fs1_net": {
     "net_desk_lit": "c5131639699bfe3978be05041c7ed1019fa73096750b63eda41c18cdfbfb7251",
-    "net_desk_menu": "4ceff102fe6ad07c758be13da886289dc5f8b781869f2c4a212e4d2e01a497fe",
+    "net_desk_menu": "4f477780a3a188015808c69f3bc081e868383ad7f4c692e2de0a412e5cb72ded",
     "net_desk_waiting": "0a625e3200be621df66a4f42518ca2e6c63fe88795fa8464ef69f4bcbfccabab"
   },
   "p4_1024x600_cs2_fs1_net_console": {
     "net_bar_lit": "c5131639699bfe3978be05041c7ed1019fa73096750b63eda41c18cdfbfb7251",
     "net_bar_waiting": "0a625e3200be621df66a4f42518ca2e6c63fe88795fa8464ef69f4bcbfccabab",
-    "net_panel": "4ceff102fe6ad07c758be13da886289dc5f8b781869f2c4a212e4d2e01a497fe"
+    "net_panel": "4f477780a3a188015808c69f3bc081e868383ad7f4c692e2de0a412e5cb72ded"
   },
   "p4_1024x600_cs2_fs1_osk": {
     "osk_desk_code": "ed126f1a4411d3cce6dca68a98056be3da16d3f6e2974bba5fd4b2dd876f71ea",

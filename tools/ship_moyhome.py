@@ -9,7 +9,7 @@
 The app is written here, in tests/fixtures/apps/moyhome.moy, beside its tests.
 carts/moyhome there is that folder with three files of its own (KEPT). A version
 its beta.json or index.json lists is out: other files need another version.
-The stamp, tests/fixtures/apps/moyhome_shipped.json, is what
+The stamp, tests/fixtures/moyhome_shipped.json, is what
 tests/test_moyhome_shipped.py holds the app to. Nothing is committed, built,
 signed or published."""
 
@@ -22,7 +22,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "tests", "fixtures", "apps", "moyhome.moy")
-STAMP = os.path.join(ROOT, "tests", "fixtures", "apps", "moyhome_shipped.json")
+STAMP = os.path.join(ROOT, "tests", "fixtures", "moyhome_shipped.json")
 KEPT = ("cart.json", "LICENSE.txt", "README.md")
 
 

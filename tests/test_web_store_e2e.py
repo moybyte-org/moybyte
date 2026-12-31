@@ -520,7 +520,7 @@ def test_a_zero_s_page_asks_the_board_for_an_official_cart(tmp_path):
             {"js": "JSON.stringify((window.__moyUpdate || {}).services || null)"},
             {"shot": "list"},
             {"note": "Tap Only Red, after the page's own shelf's Kite: on the release, "
-                     "not on the board", "click": at["cards"][2]},
+                     "not on the board", "click": at["cards"][1]},
             {"wait": 800}, {"shot": "tap_only_red"},
             {"click": at["verb"]},
             {"note": "the board installs it, then the page pulls its copy", "wait": 8000},
@@ -711,6 +711,7 @@ def test_every_official_cart_installs_whole_and_a_wallpaper_stays_in_use(tmp_pat
     desk in the window Get Carts opens in; a moving wallpaper put in use from
     its page is still the wallpaper after a reload."""
     web_e2e.require("store", "carts")
+    from runtime.getcarts_app import GROUPS, group_of
     from test_official_carts import SEEDS
     ids = [d.name[:-4] for d in sorted(SEEDS.iterdir()) if d.name.endswith(".moy")
            and json.loads((d / "manifest.json").read_text()).get("moybyte", {}).get("seed") is False]
@@ -723,19 +724,25 @@ def test_every_official_cart_installs_whole_and_a_wallpaper_stays_in_use(tmp_pat
     site = _site_console(tmp_path, own, pages)
     server, base = web_e2e.serve(site, web_e2e.free_port())
     wall = "moybyte.harbour_town.moy"
-    # The shelf is by name, and two touches at once are not a mouse's.
-    order = [c["folder"] for c in sorted(entries, key=lambda c: c["name"].lower())]
-    gets = [f for f in order if f != "moybyte.two_paddles.moy"]
-    first = _focus_on(order[0] + "/open")
+    # The shelf stands in groups, each by name and from a row of its own, three
+    # cards a row; two touches at once are not a mouse's.
+    rows = []
+    for g in range(len(GROUPS)):
+        got = [c["folder"] for c in sorted(entries, key=lambda c: c["name"].lower()) if group_of(c) == g]
+        rows += [got[i:i + 3] for i in range(0, len(got), 3)]
+    assert {group_of(c) for c in entries} >= {0, 2}, "one group: no heading to walk past"
+    gets = [f for r in rows for f in r if f != "moybyte.two_paddles.moy"]
+    first = _focus_on(rows[0][0] + "/open")
 
     def opened(folder):
-        """From a page just loaded: down the shelf, three cards a row, then
-        along it to the cart, and in."""
-        steps, at, i = [first], 0, order.index(folder)
-        while at != i:
-            down = at // 3 < i // 3
-            at += 3 if down else 1
-            steps += [{"key": "ArrowDown" if down else "ArrowRight"}, _focus_on(order[at] + "/open")]
+        """From a page just loaded: down the shelf's rows by their first
+        cards, then along one to the cart, and in."""
+        row = next(i for i, r in enumerate(rows) if folder in r)
+        steps = [first]
+        for r in rows[1:row + 1]:
+            steps += [{"key": "ArrowDown"}, _focus_on(r[0] + "/open")]
+        for f in rows[row][1:rows[row].index(folder) + 1]:
+            steps += [{"key": "ArrowRight"}, _focus_on(f + "/open")]
         return steps + [{"key": "Enter"}]
 
     steps = [first, {"shot": "list"}]

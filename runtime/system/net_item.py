@@ -6,8 +6,8 @@ icon is lit (the accent, status_items.ON) while someone is with the console
 -- a browser's page (the webhost's `browsing`) or an SSH connection
 (`ssh_service.in_session`) -- and dim (PAUSED) while it waits. Its panel
 lists each service that serves, its address and its state, a Turn off for
-each (the Services page's funnel, `console_services.turn`) and a row that
-opens Settings' Services page.
+each (`console_services.turn`) and a row that opens Settings, Running in
+the background.
 
 `NET.frame()` runs on every console frame (`Workstation.frame`): it folds
 what the services say into one small int and does nothing more while that
@@ -121,7 +121,7 @@ class NetItem:
             out.append("text SSH\t%s" % (CONNECTED if st & SSH_SESSION else WAITING))
             out.append("text %s" % (self._ssh_address(),))
             out.append("button %s Turn off" % (SSH_ROW,))
-        out.append("button %s Services" % (SERVICES,))
+        out.append("button %s Running in the background" % (SERVICES,))
         return "\n".join(out)
 
     def _web_address(self):

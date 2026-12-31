@@ -278,7 +278,8 @@ bool moy_game_screen(uint16_t *fb) {
     s.scratch = g.scratch;
     s.scratch_n = g.scratch_n;
     const uint8_t *a = s_file.part[MOY_GF_ART];
-    quiet_t q = { moy_k_splash_pal(), moy_game_file_str(&s_file, MOY_GF_TITLE), NULL, 0, 0,
+    const uint16_t *pal = moy_k_splash_pal();       // none kept yet: Moy Day's
+    quiet_t q = { pal != NULL ? pal : moy_splash_day, moy_game_file_str(&s_file, MOY_GF_TITLE), NULL, 0, 0,
                   g.h / 20 };
     if (a != NULL) {
         q.aw = a[0] | a[1] << 8;
