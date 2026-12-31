@@ -75,6 +75,23 @@ const moy_htab_mem_t *moy_spine_mem(void) {
 
 // -- errors and arguments --------------------------------------------------------
 
+static MP_NORETURN void no_memory(void) {
+    mp_raise_type(&mp_type_MemoryError);
+}
+
+static const char *str_arg(mp_obj_t o, size_t *len, mp_rom_error_text_t why) {
+    if (!mp_obj_is_str(o)) {
+        mp_raise_TypeError(why);
+    }
+    return mp_obj_str_get_data(o, len);
+}
+
+static mp_obj_t bool_obj(int v) {
+    return mp_obj_new_bool(v != 0);
+}
+
+// The tables of the console's windows, to the end of Returns.
+#ifdef MOY_CONSOLE
 static MP_DEFINE_CONST_OBJ_TYPE(
     stale_type, MP_QSTR_StaleHandle, MP_TYPE_FLAG_NONE,
     make_new, mp_obj_exception_make_new,
@@ -86,10 +103,6 @@ static MP_DEFINE_CONST_OBJ_TYPE(
 static MP_NORETURN void stale(const char *name, uint32_t h) {
     mp_raise_msg_varg(&stale_type, MP_ERROR_TEXT("stale %s handle %d"), name,
                       (int)h);
-}
-
-static MP_NORETURN void no_memory(void) {
-    mp_raise_type(&mp_type_MemoryError);
 }
 
 static MP_NORETURN void no_space(void) {
@@ -130,13 +143,6 @@ static uint32_t handle_arg(mp_obj_t h) {
     return v;
 }
 
-static const char *str_arg(mp_obj_t o, size_t *len, mp_rom_error_text_t why) {
-    if (!mp_obj_is_str(o)) {
-        mp_raise_TypeError(why);
-    }
-    return mp_obj_str_get_data(o, len);
-}
-
 // A kind: a str of 1 .. MOY_ID_MAX bytes.
 static const char *kind_arg(mp_obj_t o, size_t *len) {
     const char *s = str_arg(o, len, MP_ERROR_TEXT("a kind is a str"));
@@ -146,7 +152,6 @@ static const char *kind_arg(mp_obj_t o, size_t *len) {
     return s;
 }
 
-#ifdef MOY_CONSOLE
 // The qstr each kind was last made into: the back-stack is read several times
 // a frame (`top`, `kinds`), and a kind is found in the qstr pools once, not on
 // every read. An entry is checked against the pools before it is used, so one
@@ -183,13 +188,7 @@ static mp_obj_t kind_obj(const moy_kind_t *k) {
 static mp_obj_t kind_or_none(const moy_kind_t *k) {
     return k == NULL ? mp_const_none : kind_obj(k);
 }
-#endif
 
-static mp_obj_t bool_obj(int v) {
-    return mp_obj_new_bool(v != 0);
-}
-
-#ifdef MOY_CONSOLE
 // -- Table -----------------------------------------------------------------------
 
 typedef struct {
@@ -790,7 +789,6 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     make_new, returns_make_new,
     locals_dict, &returns_locals
     );
-
 #endif
 
 // -- Settings ----------------------------------------------------------------------
