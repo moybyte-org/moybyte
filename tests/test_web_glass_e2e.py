@@ -4,7 +4,7 @@ The page sizes the console's canvas from its room (page_core.html's THE
 GLASS): Auto takes the largest whole number of device pixels a canvas pixel
 whose canvas still holds the desk's 1024x600, a smaller window the largest
 whole N whose canvas holds the handheld's 320x240, a touch phone the phone
-rule (240 tall in landscape), and Settings' UI size picks a percent of
+rule (240 tall in landscape, or 480 wide), and Settings' UI size picks a percent of
 the CSS pixel; a resize, a rotation or a new UI size moves the running
 console live (`Workstation.resize_glass`), with no reload.
 
@@ -27,6 +27,7 @@ pytestmark = pytest.mark.skipif(
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LAPTOP = {"width": 1366, "height": 768, "dpr": 1, "mobile": False}
 PHONE_L = {"width": 844, "height": 390, "dpr": 3, "mobile": True}
+PHONE_169 = {"width": 732, "height": 412, "dpr": 2.625, "mobile": True}
 PHONE_P = {"width": 390, "height": 844, "dpr": 3, "mobile": True}
 WIDE = {"width": 3440, "height": 1440, "dpr": 1, "mobile": False}
 
@@ -222,14 +223,16 @@ def _mid(r):
     return [r[0] + r[2] // 2, r[1] + r[3] // 2]
 
 
-@pytest.mark.parametrize("device", [PHONE_L, PHONE_P], ids=["landscape", "portrait"])
+@pytest.mark.parametrize("device", [PHONE_L, PHONE_169, PHONE_P],
+                         ids=["landscape", "landscape-16:9", "portrait"])
 def test_a_phone_plays_on_the_console_s_own_touch_pad(tmp_path, device):
     """On a touch phone the canvas is the phone's shape and covers the
     viewport, and the page draws no control of its own: the console stands
     its touch pad beside the game held sideways and under it held upright,
     as the Guition S3 does. A finger on A holds the game's A, the stick
     held right holds right with it (two fingers), and pause opens the pause
-    card."""
+    card. A 16:9 phone's canvas is 480 wide, or no thumb had room beside the
+    game."""
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
@@ -245,11 +248,11 @@ def test_a_phone_plays_on_the_console_s_own_touch_pad(tmp_path, device):
             assert st["vw"] - (cv[2] - cv[0]) <= 2 and st["vh"] - (cv[3] - cv[1]) <= 2, st
         assert home["tpad"] is None, "the pad stands beside a game alone"
         W, H = game["W"], game["H"]
-        assert (W, H) == ((519, 240) if device is PHONE_L else (320, 693)), game
+        assert (W, H) == {844: (519, 240), 732: (480, 270), 390: (320, 693)}[device["width"]], game
         tp = game["tpad"]
         assert tp["full"] and tp["pills"] == {}, tp
         cx, cy, ring = tp["stick"]
-        if device is PHONE_L:
+        if device is not PHONE_P:
             gx = (W - 320) // 2
             assert cx + ring <= gx and tp["a"][0] >= gx + 320 and tp["b"][0] >= gx + 320, tp
             assert tp["pause"][0] >= gx + 320, tp

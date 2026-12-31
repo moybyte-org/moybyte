@@ -337,6 +337,27 @@ def test_the_phone_s_keyboard_lies_over_the_page_and_the_console_docks_its_room(
     assert _tagged(js, "BACK")[-1] in ("touchend", "pointerup"), ("focused inside the tap", js)
 
 
+def test_once_the_phone_s_keyboard_has_come_the_console_s_keys_never_do(tmp_path, base):
+    """A menu closed, Chrome's install card or the change to full screen asks
+    for the keyboard without a finger, and the browser may refuse: the
+    console's own keys then stood under a closed keyboard (owner,
+    2026-12-31). The field waits for the next tap instead."""
+    again = {"js": "(function (k) { kbKeys([0].concat(k.slice(1))); kbKeys(k); return 'again'; })"
+                   "([1].concat(window.__moyKeys.slice(1)))"}
+    miss = {"wait": 1300}                                   # (past KB_MISS_MS)
+    steps = [web_e2e.shown(_PROMPT), _when("window.__moyKeys && document.activeElement === kbInp"),
+             {"js": "__kb(340)"}, _when(_SYS), {"js": "__kb(0)"}, _when("!s.input.osk"), {"wait": 200},
+             {"tap": [100, 60]}, _when("window.__moyKeys[0] === 1"), miss, _probe("TAPPED"),
+             again, miss, _probe("ASKED"), again, miss, _probe("TWICE"),
+             {"tap": [100, 60]}, _when("document.activeElement === kbInp"),
+             {"js": "__kb(340)"}, _when(_SYS), _probe("BACK")]
+    js = _run(tmp_path, base, "refused", steps, PHONE_P, init=_VIEWPORT)
+    for tag in ("TAPPED", "ASKED", "TWICE"):
+        got = _tagged(js, tag)
+        assert got["keys"][0] == 1 and got["osk"] is None, (tag, got)
+    assert _tagged(js, "BACK")["osk"]["keys"] == [], js
+
+
 def test_the_mousedown_after_a_touch_leaves_the_keyboard_s_field_its_focus(tmp_path, base):
     """Chrome on Android sends a mousedown after a touch's end, and its
     default focuses the canvas: the keyboard the tap had just called never

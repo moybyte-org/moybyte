@@ -270,7 +270,8 @@ var fitSent=-1;
 // not (or ?handheld=1), the handheld: a pointer's window takes the largest N
 // whose canvas still holds 320x240, so it fills the room to under N device
 // pixels; a touch phone the PHONE RULE: the canvas in the room's own shape,
-// 240 tall held sideways and 320 wide held upright, scaled to the room as
+// 240 tall held sideways (on a glass under 2:1, 480 wide: a thumb's room each
+// side of a 320 game) and 320 wide held upright, scaled to the room as
 // fit() always did (fractional, which a phone's devicePixelRatio hides), so
 // a game plays whole at the canvas's scale 1 and the console stands its
 // touch pad beside it or under it and docks its keyboard at the foot
@@ -309,7 +310,8 @@ var z=uiPick(),pl;
 if(z&&byPct[z])pl={n:byPct[z],w:Math.floor(dw/byPct[z]),h:Math.floor(dh/byPct[z])};
 else{z=0;
 if(window.innerWidth<1024||window.innerHeight<600){
-if(phone())pl=r[0]*3>=r[1]*4?{n:0,w:Math.round(240*r[0]/r[1]),h:240}:{n:0,w:320,h:Math.round(320*r[1]/r[0])};
+var pw=Math.max(480,Math.round(240*r[0]/r[1]));
+if(phone())pl=r[0]*3>=r[1]*4?{n:0,w:pw,h:Math.max(240,Math.round(pw*r[1]/r[0]))}:{n:0,w:320,h:Math.round(320*r[1]/r[0])};
 else pl={n:most,w:Math.floor(dw/most),h:Math.floor(dh/most)};}
 else{var best=1;for(var i=0;i<offers.length;i++){var m=byPct[offers[i]];
 if(Math.floor(dw/m)>=1024&&Math.floor(dh/m)>=600&&m>best)best=m;}
@@ -734,7 +736,7 @@ var ASKED=null,PICK=document.getElementById("pick"),PICKED=null;
 // Add to Home Screen where the browser can do it itself (Chrome's install):
 // its offer is kept for the console's row, and its own bar over the page is not shown.
 var INST=null;
-window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();INST=e;send({type:"page",inst:1});});
+window.addEventListener("beforeinstallprompt",function(e){if(IOS)return;e.preventDefault();INST=e;send({type:"page",inst:1});});
 window.addEventListener("appinstalled",function(){INST=null;send({type:"page",inst:0});});
 function askLive(a){if(IOS&&a.do!=="fullscreen")return false;
 var u=navigator.userActivation;return !u||u.isActive;}
@@ -854,7 +856,10 @@ try{navigator.clipboard.writeText(t).then(function(){window.__moyClipped=t;},fun
 //   message. Where that brings nothing (iOS Safari; a page nobody tapped),
 //   the page says so (`kb:-2`) and the console shows its own keys
 //   meanwhile; a tap in the frame's rect, where a tap means typing, then
-//   focuses inside its own handler.
+//   focuses inside its own handler. Once the phone's keyboard has come to a
+//   page whose browser takes a message's focus (not iOS), one refused or late
+//   (a menu closed, a browser's card, full screen) says nothing: the field
+//   stands without keys till the next tap, and the console's never show.
 // - What it covers is read off the visual viewport, the one thing a page
 //   on plain http is told (navigator.virtualKeyboard needs https), and said
 //   in the glass's rows (`kb`) before the console draws anything over it.
@@ -873,7 +878,7 @@ try{navigator.clipboard.writeText(t).then(function(){window.__moyClipped=t;},fun
 // - A key with a `code` is a physical keyboard's: the canvas takes the keys
 //   from it on (kDown), and the console puts both keyboards away.
 var kbInp=document.getElementById("kbin"),KBK=null,KB_MISS_MS=900;
-var KB={v:" ",up:-1,comp:false,ours:false,due:0,async:!IOS,mode:"",closing:false,ent:0};
+var KB={v:" ",up:-1,came:false,at:0,comp:false,ours:false,due:0,async:!IOS,mode:"",closing:false,ent:0};
 var KB_KIND={code:["off","off","false","text"],secret:["off","off","false","text"],
 text:["sentences","on","true","text"],number:["off","off","false","numeric"],url:["off","off","false","url"]};
 function kbAsc(s){try{s=s.normalize("NFD");}catch(e){}var o="";
@@ -906,14 +911,14 @@ function kbSay(){var on=document.activeElement===kbInp,h=on?kbGeom():-1;
 if(KB.closing&&kbGeom()<0){KB.closing=false;glassSoon();}
 // Chrome scrolls the outer page to #kbin as the keyboard comes, the console
 // under the keyboard: for its first second the frame is put back in sight.
-if(KB_OUT&&h>=0){if(KB.up<0)KB.came=Date.now();
+if(KB_OUT&&h>=0){if(KB.up<0)KB.at=Date.now();
 var fe=window.frameElement,off=fe.getBoundingClientRect().top-parseFloat(KB_OUT.getComputedStyle(fe).scrollMarginTop);
-if(Date.now()-KB.came<1000&&Math.abs(off)>2){KB_OUT.scrollBy({top:off,behavior:"instant"});h=kbGeom();}}
-if(h>=0){clearTimeout(KB.due);if(h!==KB.up){KB.up=h;send({type:"page",kb:h});}}
+if(Date.now()-KB.at<1000&&Math.abs(off)>2){KB_OUT.scrollBy({top:off,behavior:"instant"});h=kbGeom();}}
+if(h>=0){clearTimeout(KB.due);if(!IOS)KB.async=KB.came=true;if(h!==KB.up){KB.up=h;send({type:"page",kb:h});}}
 else if(KB.up>=0){KB.up=-1;send({type:"page",kb:KB.ours?-3:-1});}}
 function kbOpen(tap){KB.ours=true;if(document.activeElement===kbInp)kbInp.blur();KB.ours=false;
 kbAttrs();kbReset(false);kbInp.focus({preventScroll:true});clearTimeout(KB.due);
-KB.due=setTimeout(function(){if(KBK&&KBK[0]&&KB.up<0){if(!tap)KB.async=false;send({type:"page",kb:-2});}},KB_MISS_MS);}
+KB.due=setTimeout(function(){if(KBK&&KBK[0]&&KB.up<0&&!KB.came){if(!tap)KB.async=false;send({type:"page",kb:-2});}},KB_MISS_MS);}
 function kbClose(){clearTimeout(KB.due);if(document.activeElement===kbInp){KB.ours=true;kbInp.blur();KB.ours=false;
 cv.focus({preventScroll:true});}if(KB.up>=0){KB.up=-1;send({type:"page",kb:-3});}}
 function kbKeys(k){var was=KBK&&KBK[0];KBK=k;window.__moyKeys=k;

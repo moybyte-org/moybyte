@@ -55,7 +55,8 @@ _PAGE_ROW = {"save": _CARD_ROW["save"],
              "full": ("FULL SCREEN", "maximize", "Full screen"),
              "unfull": ("LEAVE FULL SCREEN", "minimize", "Leave full screen"),
              "add": ("ADD A FILE", "getcarts", "Add a file"),
-             "home": ("ADD TO HOME SCREEN", "maximize", "Add to Home Screen")}
+             "home": ("ADD TO HOME SCREEN", "maximize", "Add to Home Screen"),
+             "install": ("INSTALL", "maximize", "Install")}
 # A handheld's Minimise over an app cart: (kind, the chrome's label, icon,
 # the look's text), its action the running set's (`_sysmenu_items`).
 _HAND_MINIMISE = ("item", "MINIMISE", "minimize", "Minimise")
@@ -1451,14 +1452,15 @@ class SystemMenuUI:
         # The browser page's: full screen where the browser has it (not in an
         # iPhone's home-screen app, which is full screen); the page saved to
         # the Home Screen, the true full screen, where the browser has none,
-        # is an iPhone's or an iPad's or offers it itself, until it runs so; and the file
-        # chooser for carts, PICO-8 carts and songs where the store writes.
+        # is an iPhone's or an iPad's (Install where it offers that itself),
+        # until it runs so; and the file chooser for carts, PICO-8 carts and songs where the store writes.
         if page is not None:
             if page.can_fullscreen and not (page.ios and page.app):
                 rows.append(_page_row("unfull" if page.fullscreen else "full",
                                       page.toggle_fullscreen))
             if not page.app and (page.ios or page.installs or not page.can_fullscreen):
-                rows.append(_page_row("home", lambda: page.home_screen(ws)))
+                rows.append(_page_row("install" if page.installs else "home",
+                                      lambda: page.home_screen(ws)))
             if getattr(ws, "can_manage", True):
                 rows.append(_page_row("add", page.add_files))
         rows.append(_row("item", "menu.about", self._menu_about))
