@@ -524,6 +524,10 @@ int mua_kept_n(const moy_ui_ctx_t *c) {
     return c->more != NULL && c->more->owner == c ? MOY_UI_API_KEPT : MOY_UI_API_KEEP;
 }
 
+int moy_ui_api_robbed(const moy_ui_ctx_t *c) {
+    return c->more_gone != 0;
+}
+
 moy_ui_keep_t *mua_kept(const moy_ui_ctx_t *c, int i) {
     return i < MOY_UI_API_KEEP ? (moy_ui_keep_t *)&c->keep[i] : &c->more->k[i - MOY_UI_API_KEEP];
 }

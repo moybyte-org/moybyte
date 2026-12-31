@@ -2204,6 +2204,8 @@ static UIT_OWN_FRAME void draw_carousel(uit_t *e, moy_ui_ctx_t *c, const moy_ui_
         const uit_slot_t *C = &e->slots[N->cur];
         if (gn != C->sn || memcmp(gk, C->s ? C->s : "", gn))
             uit_cur_moved(e, k, gk, gn, "carousel", got != cur);   // (no move where it showed its cur)
+    } else if (got != cur) {
+        c->owe = 1;                     // its mark is this frame's alone
     }
     id_put(e, k, m, got, key);
     if (out[1] && cd >= 0 && NODE(cd)->act >= 0 && uit_act_can(e, NODE(cd)->act, m, got))
@@ -2392,6 +2394,8 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         const uit_slot_t *C = &e->slots[N->cur];
         if (gn != C->sn || memcmp(gk, C->s ? C->s : "", gn))
             uit_cur_moved(e, k, gk, gn, "cells", sel != cur);
+    } else if (sel != cur) {
+        c->owe = 1;                     // its mark is this frame's alone
     }
     id_put(e, k, m, sel, key);
     if (out[1] && cd >= 0 && NODE(cd)->act >= 0 && uit_act_can(e, NODE(cd)->act, m, sel))
@@ -2534,6 +2538,8 @@ static void draw_desk_shelf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, i
         const uit_slot_t *C = &e->slots[N->cur];
         if (gn != C->sn || memcmp(gk, C->s ? C->s : "", gn))
             uit_cur_moved(e, k, gk, gn, "carousel", sel != cur);
+    } else if (sel != cur) {
+        c->owe = 1;                     // its mark is this frame's alone
     }
     id_put(e, k, m, sel, key);
     if (out[1] && cd >= 0 && NODE(cd)->act >= 0 && uit_act_can(e, NODE(cd)->act, m, sel))
@@ -4120,6 +4126,8 @@ static UIT_OWN_FRAME void draw_table(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         const uit_slot_t *C = &e->slots[N->cur];
         if (gn != C->sn || memcmp(gk, C->s ? C->s : "", gn))
             uit_cur_moved(e, k, gk, gn, "table", got != at);
+    } else if (got != at) {
+        c->owe = 1;                     // its mark is this frame's alone
     }
     id_put(e, k, m, got, key);
     if (out[1] && N->on >= 0)
@@ -9713,6 +9721,9 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
         return CUT_NONE;
     }
     int spot = e->spotted || uit_pics_late(e);
+    const int robbed = moy_ui_api_robbed(c);
+    if (robbed)
+        moy_ui_api_shift_break(c);
     if (moy_ui_api_host_lacks(c, r) > MOY_UI_LACKS_NONE
         && (spot || uit_still(e, c, x, y, w, h, flags, fs, input)))
         return turn_cut(e, c, s, x, y, w, h, flags, fs, input, learn);
@@ -9739,7 +9750,7 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
             return CUT_PART;
         }
     }
-    if (part_of(e, c, x, y, w, h, flags, fs, input, r)) {
+    if (!robbed && part_of(e, c, x, y, w, h, flags, fs, input, r)) {
         moy_ui_api_host_spot(c, r);
         moy_ui_api_shift_break(c);
         clip_to(e, s, r);
@@ -9747,7 +9758,7 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
     }
     if (e->spotted && !moy_ui_api_shift_over(c, e->spot))
         moy_ui_api_shift_break(c);      // where they lie, its regions' rows would not reach
-    e->as_was = moy_ui_api_shifts(c) && shows_same(e, x, y, w, h, flags, fs, input);
+    e->as_was = !robbed && moy_ui_api_shifts(c) && shows_same(e, x, y, w, h, flags, fs, input);
     if (!e->as_was || !moy_ui_api_scrolled(c, &b))
         return CUT_WHOLE;
     // a scroll of a page that shows what it did: what lies round the region it moves stands

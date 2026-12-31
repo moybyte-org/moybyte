@@ -2232,6 +2232,9 @@ int moy_ui_api_lost(moy_ui_ctx_t *c);
 // them, MOY_UI_KEPT_TAKEN where other contexts take this one's block frame after frame.
 enum { MOY_UI_KEPT_NONE = -1, MOY_UI_KEPT_TAKEN = -2 };
 int moy_ui_api_overfull(const moy_ui_ctx_t *c);
+// Whether another context had this one's block when its frame began: states its page was drawn with
+// are gone, so nothing of what it shows stands.
+int moy_ui_api_robbed(const moy_ui_ctx_t *c);
 
 // What the pass drew over the app's own rows (a text view's overlay) into
 // out (x, y, w, h; w 0: none): the popover's card, or the whole surface
