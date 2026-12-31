@@ -8,9 +8,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from ws_helpers import build_desktop_ws, build_ws
+from ws_helpers import build_desktop_ws, build_ws, hold_ticks
 
 from runtime import moy_backup
+
+
+@pytest.fixture(autouse=True)
+def held(monkeypatch):
+    """The console's clock stands: a restore ends itself where its page had no turn for `AWAY_MS`,
+    which a loaded PC's frame can take."""
+    hold_ticks(monkeypatch, [1000])
 
 
 @pytest.fixture
