@@ -57,8 +57,10 @@ from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_
 # What a row's label says on the page (sentence case; the registry and the
 # row tuples keep their keys and words).
 _SAY = {"WIFI": "Wi-Fi", "FONT SIZE": "Text size", "UPDATE FW": "Update from SD card",
-        "DIAG SD LOG": "Diag SD log", "UPGRADE C6 RADIO": "Upgrade C6 radio",
-        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad",
+        "DIAG SD LOG": "Save the log to the SD card", "UPGRADE C6 RADIO": "Upgrade C6 radio",
+        "SHOW FPS": "Show frames per second", "STEADY": "Steady speed",
+        "BOOT ANIMATION": "Start animation", "SAVER AFTER": "Screensaver after",
+        "PERF DIAG": "Log performance", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad",
         "USE SD CARD": "Use SD card"}
 
 
@@ -85,7 +87,8 @@ _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
                 "permissions": "App permissions", "password": "Console password",
-                "backups": "Backups", "services": "Services", "computers": "Computers", "setup": "Set up"}
+                "backups": "Backups", "services": "Running in the background",
+                "computers": "Computers with SSH access", "setup": "Set up"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -428,6 +431,8 @@ class SettingsLayer(Layer):
         opened, else the page's."""
         if self.page != "setup" and self.showing("setup"):
             return self.setup.title()
+        if self.page is None and self._rows is not None:
+            return self._rows.title()
         if self.page == "licences":
             return self.licences.title()
         if self.page == "log":
@@ -1571,7 +1576,7 @@ class SettingsLayer(Layer):
         """Whether a page is open over Settings' rows (Wi-Fi, Bluetooth, a
         crash report), which `back` steps out of: a desk
         window shows the back chevron in its title strip then."""
-        return bool(self._stack)
+        return bool(self._stack) or self._rows is not None and self._rows.over()
 
     def back(self):
         """Back one page -- B, Esc and the bar's chevron, after the toolkit's
@@ -1580,7 +1585,7 @@ class SettingsLayer(Layer):
         over)."""
         view = self.page
         if view is None:
-            return False
+            return self.rows.back()
         step = _PAGES[view][5]
         if step is None or not step(self):
             self.close_page()
@@ -1644,19 +1649,21 @@ class SettingsLayer(Layer):
         host = self._host if view is None else self._sub
         pressed = view is None and self.rows.pressed()     # (before the frame begun takes it)
         want = self._want if view is None else None
+        if view is None:
+            self.rows.place(self._content(), _lb.metric_class() == _lb.DESK)
         if want is not None:
-            host.focus(want)          # before the frame: its keys act on it
             self._want = None
+            self.rows.focus(want)     # its section shown, and a row not drawn yet: from this frame on
+            host.focus(want)          # before the frame: its keys act on it
         host.begin(ws.sys_canvas, ws.theme_colors, self._content(),
                    _lb.metric_class() == _lb.DESK, ws.windowed_chrome)
         was = ws.frame_state.dirty
         ws.frame_state.dirty = False             # what the rows' answers change marks it again
         if view is None:
-            if want is not None:
-                self.rows.focus(want)     # a row not drawn yet: from this frame on
             self.rows.draw(ws.sys_canvas, ws.theme_colors, self._content(),
                            _lb.metric_class() == _lb.DESK, dt=self._dt, pressed=pressed)
             self._focused = self.rows.focused()
+            self._name_bar(self.page_title() or "Settings")
         else:
             self.commit_name()
             _PAGES[view][3](self)
