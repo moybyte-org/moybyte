@@ -3692,19 +3692,22 @@ class Workstation:
         below.keep(sc, b[0], b[1], b[2], b[3])
         self._chip_in = sc._buf
 
-    def keep_picture(self):
+    def keep_picture(self, to=None):
         """The front game leaves the glass it draws on for another screen:
         its last picture, where its next frame adds to it. One kept already
-        stays: the page of another screen is on the glass by then."""
+        stays: the page of another screen is on the glass by then. `to`: the
+        canvas the next run draws on, which may be this one's, off the glass."""
         sc = self.sys_canvas
         run = self.run
-        if (run.picture is None and run.canvas is sc and getattr(sc, "keeps_ground", False)
-                and run.player.on_ground() and sc.run_adds()):
-            self._run_ground(sc)
-            self._chip_off(sc)
-            if self._keys_in:
-                sc.run_unkey(self.osk.highest)
-            run.picture = sc.run_keep()
+        cv = run.canvas
+        lost = getattr(sc, "keeps_ground", False) if cv is sc else to is cv
+        if lost and run.picture is None and run.player.on_ground() and cv.run_adds():
+            if cv is sc:
+                self._run_ground(sc)
+                self._chip_off(sc)
+                if self._keys_in:
+                    sc.run_unkey(self.osk.highest)
+            run.picture = cv.run_keep()
 
     def _over_run(self, player, at, keys=False):
         """The console is about to draw over the front game's own frame: from
