@@ -2413,7 +2413,7 @@ def roles_trace(ws):
     found = i.find(folder)
     say("find", i.find("nope.moy"), folder, found is not None and found.get("title"))
     fr = i.free()
-    say("free", fr is None or len(fr) == 3)
+    say("free", fr is None or len(fr) == 4)
     say("engine", type(i.runtimes()).__name__, i.memory() is None or len(i.memory()) == 2,
         i.fit("wasm", 0, 0, False), len(i.chip()), i.touches())
 

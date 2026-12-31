@@ -68,6 +68,17 @@ def test_a_card_without_the_running_version_needs_it_sent(far, capsys):
     assert [n for n, _ in far.sent] == ["was.bin", "was.json", "try.bin", "try.json"]
 
 
+def test_a_status_says_whether_a_try_could_go_back(far, capsys):
+    for kw, says in ((dict(copy="cur"), "can go back"), (dict(copy="none"), "NO way back"),
+                     (dict(copy="none", trial="on"), "")):
+        far.set(**dict(dict(trial="kept"), **kw))
+        assert run("update", "status") == 0
+        out = capsys.readouterr().out
+        assert says in out and ("way back" in out or "go back" in out) is bool(says), out
+        assert ("--was" in out and hexof(OLD) in out) is ("NO" in says)
+    assert not far.sent
+
+
 @pytest.mark.parametrize("change,why", [
     (dict(board="tdeck"), "is for tdeck"), (dict(sig=""), "not signed"), (dict(size=3), "is not the image")])
 def test_a_pair_that_is_not_one_never_leaves_this_pc(far, capsys, change, why):

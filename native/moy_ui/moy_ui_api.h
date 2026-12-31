@@ -117,6 +117,12 @@ typedef struct {
     int16_t round[4];
     int32_t round1;                     // ...the last of them, its number + 1
     int16_t spot[4];                    // all the frame begun last draws (moy_ui_api_host_spot), w 0 none
+    int16_t only[4];                    // ...and all it changed, `only_on` (moy_ui_api_host_only), w 0 nothing
+    int16_t drew[MOY_UI_HOST_RING][4];  // what a paint changed of the page the one before it left: x, y, w (0
+                                        // nothing, -1 not known), h
+    int16_t lack[4];                    // what the buffer of the frame begun last lacks (moy_ui_api_host_lacks)
+    int8_t lacks;                       // ...MOY_UI_LACKS_*
+    uint8_t takes, only_on;             // the buffers the next frame's canvas presents in turn (moy_ui_api_host_takes)
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
     int16_t dy, mv_dy;
@@ -2410,6 +2416,22 @@ void moy_ui_api_host_kept(moy_ui_ctx_t *c);
 // On such a canvas the frame begun last draws inside `r` (x, y, w, h) alone: what it changed
 // (moy_ui_api_change_box).
 void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]);
+// The canvas of the frame begun next is one of `k` a full screen presents in turn, this page alone
+// on them where MOY_UI_PF_ALONE says so.
+void moy_ui_api_host_takes(moy_ui_ctx_t *c, int k);
+// Whether the buffer the frame begun last draws into holds this page as the frame before left it,
+// as the ring of its paints vouches (host_turns): but for `r` (x, y, w, h), which the paints since
+// that buffer's own changed.
+enum {
+    MOY_UI_LACKS_NONE = 0,              // the canvas takes no turns (moy_ui_api_host_takes)
+    MOY_UI_LACKS_PAGE,                  // it holds another page, or an older one than the ring knows
+    MOY_UI_LACKS_BOX,                   // it lacks `r`
+    MOY_UI_LACKS_NOTHING
+};
+int moy_ui_api_host_lacks(const moy_ui_ctx_t *c, int32_t r[4]);
+// All that the frame begun last changes of the page the one before it left is in `r` (w 0
+// nothing), however much of it it draws.
+void moy_ui_api_host_only(moy_ui_ctx_t *c, const int32_t r[4]);
 // The frame begun last draws in the region it scrolls alone (moy_ui_api_scrolled).
 void moy_ui_api_host_within(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor

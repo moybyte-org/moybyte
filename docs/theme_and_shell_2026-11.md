@@ -2626,7 +2626,8 @@ theme's desktop colour (`wm.bezel`).
 room does not, the handheld: a window with a pointer takes the largest N whose
 canvas still holds 320x240 (a 690x560 window: N 2, a 345x280 glass), so the
 canvas fills the room to under N device pixels; a touch phone takes the phone
-rule: a canvas in the room's own shape, 240 tall held sideways and 320 wide
+rule: a canvas in the room's own shape, 240 tall held sideways (at least 480
+wide, so a 16:9 phone keeps room for the touch pad beside a game) and 320 wide
 upright, scaled to the room (fractional, as the page always did). A pointer's
 glass without the desk's room declares no panel, as the T-Deck declares none
 (`web_boot.glass_in`), so it lays out the T-Deck's class at chrome scale 1;

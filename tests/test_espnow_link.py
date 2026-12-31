@@ -144,13 +144,17 @@ class _FakeWlan:
 
 class _Clock:
     def __init__(self):
-        self.t = 1000
+        self.now = [1000]               # as `ws_helpers.hold_ticks` reads it
+
+    @property
+    def t(self):
+        return self.now[0]
 
     def __call__(self):
         return self.t
 
     def advance(self, ms):
-        self.t += ms
+        self.now[0] += ms
 
 
 class _Input:
@@ -1889,11 +1893,10 @@ def _two_consoles(tmp_path, monkeypatch, title, loss, frames, tamper=None, step=
     Each console keeps its own random stream (two boards share nothing).
     `ready(wss)` runs once both are built, before either opens the cart."""
     import random
-    from ws_helpers import build_ws, open_cart
-    import runtime.player as player_mod
+    from ws_helpers import build_ws, hold_ticks, open_cart
 
     air, clock = _Air(), _Clock()
-    monkeypatch.setattr(player_mod, "_ticks_ms", clock)
+    hold_ticks(monkeypatch, clock.now)
     drops = random.Random(99)
     carry = air.carry
     air.carry = lambda s, d, p: None if drops.random() < loss else carry(s, d, p)
@@ -2202,7 +2205,7 @@ def test_a_tick_the_clock_reaches_after_the_plan_waits_for_a_drawn_frame(
 
     def planned(self, dt):
         out = plan(self, dt)
-        player_mod._ticks_ms.advance(1)
+        self.ws.link._ticks_ms.advance(1)
         return out
     monkeypatch.setattr(player_mod.Player, "frame_plan", planned)
     seen, count = _draw_counter()

@@ -35,7 +35,7 @@ from runtime import app_perms, crash_guard, moy_carts, system_api  # noqa: E402
 import moy_app                                 # noqa: E402
 from runtime.crash_guard import CrashGuard    # noqa: E402
 from runtime.moy_spine import Settings        # noqa: E402
-from ws_helpers import build_ws, select_on_home  # noqa: E402
+from ws_helpers import build_desktop_ws, build_ws, select_on_home  # noqa: E402
 
 DT = 1.0 / 30
 
@@ -842,6 +842,65 @@ def test_a_healthy_run_of_proven_code_clears_older_strikes(tmp_path, monkeypatch
     _frames(ws, CrashGuard.HEAL_FRAMES + 1)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert g.strikes(cid) == 0 and g.last_open() is None
+
+
+CALM_SRC = """
+ui.app("Calm", { icon = "calc" })
+ui.page("one", function() ui.label("Hello") end, { title = "Calm" })
+"""
+
+
+def _calm(tmp_path, src=CALM_SRC):
+    folder = _write_cart(str(tmp_path / "carts"), "Calm", "")
+    man = json.loads((folder / "manifest.json").read_text())
+    man.update(runtime="lua", main="main.lua", extensions=["moybyte.uitree"])
+    (folder / "manifest.json").write_text(json.dumps(man))
+    (folder / "main.lua").write_text(src)
+
+
+def _boot_and_open_calm(tmp_path, monkeypatch, ms):
+    """A boot, the app opened, `ms` on the clock with nothing touched, and the power gone: what the
+    settings file then holds of it, and how often the run wrote it."""
+    clock = [1000]
+    monkeypatch.setattr(crash_guard, "_ticks_ms", lambda: clock[0])
+    ws = build_desktop_ws(tmp_path)              # a desk's window: its canvas holds the page, which rests
+    _open(ws, "Calm")
+    drawn = []
+    frame = ws.app_guard.frame
+    monkeypatch.setattr(ws.app_guard, "frame", lambda: (drawn.append(1), frame())[1])
+    writes = _count_writes(monkeypatch)
+    for _ in range(10):
+        clock[0] += ms // 10
+        _frames(ws, 1)
+    return ws, len(drawn), len(writes)
+
+
+def test_an_app_that_stands_still_survives_three_power_cuts(tmp_path, monkeypatch):
+    """A resting page paints a frame or two, so the guard's count of them never comes; HEAL_MS does."""
+    _calm(tmp_path)
+    for boot in range(4):
+        ws, drawn, writes = _boot_and_open_calm(tmp_path, monkeypatch, CrashGuard.HEAL_MS + 500)
+        assert ws.run.player.cart_error is None, ws.run.player.cart_error
+        assert drawn < CrashGuard.HEAL_FRAMES, "not a page that rests: the test shows nothing"
+        assert ws.app_guard.strikes("Calm") == 0
+        assert writes <= 1, "the heal is the one write, on the first boot alone"
+    assert writes == 0
+
+
+def test_a_resting_app_cut_off_at_once_keeps_its_strike(tmp_path, monkeypatch):
+    _calm(tmp_path)
+    ws, _, _ = _boot_and_open_calm(tmp_path, monkeypatch, CrashGuard.HEAL_MS - 500)
+    assert ws.app_guard.strikes("Calm") == 1
+
+
+def test_a_tree_app_that_dies_as_it_starts_is_still_turned_off(tmp_path, monkeypatch):
+    _calm(tmp_path, CALM_SRC + 'ui.hook("opened", function() error("no") end)\n')
+    for n in range(3):
+        ws, _, _ = _boot_and_open_calm(tmp_path, monkeypatch, CrashGuard.HEAL_MS * 3)
+        assert ws.run.player.cart_error is not None
+        assert ws.app_guard.strikes("Calm") == n + 1
+    ws, _, _ = _boot_and_open_calm(tmp_path, monkeypatch, 100)
+    assert "turned off" in ws.run.player.cart_error, ws.run.player.cart_error
 
 
 def test_a_game_is_not_guarded(tmp_path):

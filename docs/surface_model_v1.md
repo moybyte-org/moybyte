@@ -1169,7 +1169,10 @@ most of the page draw it whole, and a cell the change resized has the frame's
 pass run again, whole (`moy_ui_api_page_again`). A full screen's
 buffers take turns, and a page alone on them has R drawn alone too, once each
 buffer was drawn since anything outside R moved (`moy_ui_api_scrolled` counts
-those frames). Where another page or an overlay was painted between, or the
+those frames). A Lua or a compiled app's page there, on whose frame nothing
+but a picture moved, draws that place and what its buffer lacks: the ring keeps
+what each paint changed, and joins those since the buffer's own
+(`moy_ui_api_host_lacks`; `uit_frame`'s `turn_cut`). Where another page or an overlay was painted between, or the
 stack draws round the page, the rule above stands: what lies outside R is
 drawn on every frame.
 

@@ -40,6 +40,7 @@
 #include "py/objmodule.h"
 #include "py/runtime.h"
 
+#include "moy_console.h"
 #include "moy_kmem.h"
 
 #include "moy_htab.h"
@@ -74,6 +75,23 @@ const moy_htab_mem_t *moy_spine_mem(void) {
 
 // -- errors and arguments --------------------------------------------------------
 
+static MP_NORETURN void no_memory(void) {
+    mp_raise_type(&mp_type_MemoryError);
+}
+
+static const char *str_arg(mp_obj_t o, size_t *len, mp_rom_error_text_t why) {
+    if (!mp_obj_is_str(o)) {
+        mp_raise_TypeError(why);
+    }
+    return mp_obj_str_get_data(o, len);
+}
+
+static mp_obj_t bool_obj(int v) {
+    return mp_obj_new_bool(v != 0);
+}
+
+// The tables of the console's windows, to the end of Returns.
+#ifdef MOY_CONSOLE
 static MP_DEFINE_CONST_OBJ_TYPE(
     stale_type, MP_QSTR_StaleHandle, MP_TYPE_FLAG_NONE,
     make_new, mp_obj_exception_make_new,
@@ -85,10 +103,6 @@ static MP_DEFINE_CONST_OBJ_TYPE(
 static MP_NORETURN void stale(const char *name, uint32_t h) {
     mp_raise_msg_varg(&stale_type, MP_ERROR_TEXT("stale %s handle %d"), name,
                       (int)h);
-}
-
-static MP_NORETURN void no_memory(void) {
-    mp_raise_type(&mp_type_MemoryError);
 }
 
 static MP_NORETURN void no_space(void) {
@@ -127,13 +141,6 @@ static uint32_t handle_arg(mp_obj_t h) {
         mp_raise_TypeError(MP_ERROR_TEXT("a handle is an int"));
     }
     return v;
-}
-
-static const char *str_arg(mp_obj_t o, size_t *len, mp_rom_error_text_t why) {
-    if (!mp_obj_is_str(o)) {
-        mp_raise_TypeError(why);
-    }
-    return mp_obj_str_get_data(o, len);
 }
 
 // A kind: a str of 1 .. MOY_ID_MAX bytes.
@@ -180,10 +187,6 @@ static mp_obj_t kind_obj(const moy_kind_t *k) {
 
 static mp_obj_t kind_or_none(const moy_kind_t *k) {
     return k == NULL ? mp_const_none : kind_obj(k);
-}
-
-static mp_obj_t bool_obj(int v) {
-    return mp_obj_new_bool(v != 0);
 }
 
 // -- Table -----------------------------------------------------------------------
@@ -786,6 +789,7 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     make_new, returns_make_new,
     locals_dict, &returns_locals
     );
+#endif
 
 // -- Settings ----------------------------------------------------------------------
 
@@ -1489,6 +1493,7 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     locals_dict, &prefs_locals
     );
 
+#ifdef MOY_CONSOLE
 // -- CrashGuard: the strike ledger over the settings rows ----------------------------
 
 // runtime/shell/crash_guard.py's CrashGuard, call for call: the slot's text is read
@@ -1788,6 +1793,7 @@ static mp_obj_t mod_kernel(mp_obj_t fresh) {
     return mp_obj_new_tuple(3, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_kernel_obj, mod_kernel);
+#endif
 
 // kernel_settings(save, fresh) -> Settings: a view of the kernel's settings
 // rows (moy_spine_kernel's), which outlive the VM, writing through `save`. Its
@@ -1834,16 +1840,20 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mod_kernel_prefs_obj, mod_kernel_prefs);
 
 static const mp_rom_map_elem_t moy_spine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_spine) },
+    #ifdef MOY_CONSOLE
     { MP_ROM_QSTR(MP_QSTR_Table), MP_ROM_PTR(&table_type) },
     { MP_ROM_QSTR(MP_QSTR_AppRegistry), MP_ROM_PTR(&apps_type) },
     { MP_ROM_QSTR(MP_QSTR_BackStack), MP_ROM_PTR(&back_type) },
     { MP_ROM_QSTR(MP_QSTR_Returns), MP_ROM_PTR(&returns_type) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_Settings), MP_ROM_PTR(&settings_type) },
     { MP_ROM_QSTR(MP_QSTR_Prefs), MP_ROM_PTR(&prefs_type) },
+    #ifdef MOY_CONSOLE
     { MP_ROM_QSTR(MP_QSTR_StaleHandle), MP_ROM_PTR(&stale_type) },
     { MP_ROM_QSTR(MP_QSTR_CrashGuard), MP_ROM_PTR(&guard_type) },
     { MP_ROM_QSTR(MP_QSTR_set_mirror), MP_ROM_PTR(&mod_set_mirror_obj) },
     { MP_ROM_QSTR(MP_QSTR_kernel), MP_ROM_PTR(&mod_kernel_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_kernel_settings), MP_ROM_PTR(&mod_kernel_settings_obj) },
     { MP_ROM_QSTR(MP_QSTR_kernel_prefs), MP_ROM_PTR(&mod_kernel_prefs_obj) },
     { MP_ROM_QSTR(MP_QSTR_SLOT_BITS), MP_ROM_INT(8) },

@@ -1190,6 +1190,42 @@ static void lay_loose(uit_t *e, int32_t u[4])
     P->nloose = 0;
 }
 
+int uit_pics_lay(uit_t *e, const int32_t r[4])
+{
+    pics_t *P = e->pics;
+    int32_t u[4] = {0, 0, 0, 0};
+    for (int i = 0; P && !P->nloose && i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        const int box[4] = {(int)r[0] - E->from[0], (int)r[1] - E->from[1], (int)(r[0] + r[2]) - E->from[0],
+                            (int)(r[1] + r[3]) - E->from[1]};
+        if (!living(E) || E->nat != 1 || r[0] < E->at[0] || r[1] < E->at[1] || r[0] + r[2] > E->at[2]
+            || r[1] + r[3] > E->at[3] || !bare(e, E, box, 0))
+            continue;
+        for (int k = 0; k < 4; k++)
+            P->loose[0][k] = (int16_t)(k < 2 ? r[k] : r[k - 2] + r[k]);
+        P->nloose = 1;
+        lay_loose(e, u);
+        return 1;
+    }
+    return 0;
+}
+
+void uit_pics_learn(uit_t *e, const int32_t r[4])
+{
+    pics_t *P = e->pics;
+    for (int i = 0; P && e->sink && i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        if (!living(E) || E->nat != 1)
+            continue;
+        for (int y = 0; y < r[3]; y += CELL)        // (a covered cell ends a look: each its own)
+            for (int x = 0; x < r[2]; x += CELL) {
+                const int px = (int)r[0] + x - E->from[0], py = (int)r[1] + y - E->from[1];
+                if (px >= 0 && py >= 0 && px < E->pw && py < E->ph)
+                    bare(e, E, (const int[4]){px, py, px + 1, py + 1}, 1);
+            }
+    }
+}
+
 int uit_pics_drift(uit_t *e, int as_was, int32_t u[4])
 {
     pics_t *P = e->pics;

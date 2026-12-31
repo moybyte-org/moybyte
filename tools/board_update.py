@@ -10,7 +10,8 @@ console nobody stands at, tried before it is kept.
 console install it on trial (device/moy_ota_trial.py). The new version runs for
 ten minutes and then goes back to the old one by itself, unless this PC says
 `keep`. `--was` is the signed pair of the version that runs now, for a card
-that has no copy of it.
+that has no copy of it: `status` says whether it has, before anything there is
+turned off for the trial.
 
 `keep` runs every check of CHECKS itself, prints each, and says `keep` to the
 console only when all passed. A check is left out only by its name,
@@ -71,6 +72,18 @@ def status(board):
     if rc != 0:
         raise UpdateError("the console has no trial for updates (`update` ended with %d)" % rc)
     return parse(text)
+
+
+def way_back(st):
+    """Whether a version tried there now could go back, said before anything on the console is
+    changed for it."""
+    if st["trial"] == "on":
+        return ""
+    if st["copy"] == "none":
+        return ("A try has NO way back there yet: its card has no copy of the version that runs "
+                "(%s, ELF %s), so `try` needs that one's signed pair, --was IMAGE MANIFEST."
+                % (st["label"], st["elf"]))
+    return "A try can go back: its card has a copy of the version that runs."
 
 
 def pair(board, image, manifest):
@@ -342,7 +355,7 @@ def keep(board, skip, open_board, say=print, sleep=time.sleep):
 def main(a, open_board):
     if a.what == "status":
         st = status(a.board)
-        print(st["said"])
+        print("\n".join(filter(None, (st["said"], way_back(st)))))
         return 0
     if a.what == "keep":
         if a.files:

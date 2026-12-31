@@ -94,7 +94,7 @@ def test_get_carts_says_use_and_then_in_use(ws):
     app.cur = {"cart": {"folder": SKY + ".moy", "runtime": "lua", "name": "Sky", "assets": [{"size": 1}], "version": "1",
                         "licence": {"spdx": "MIT"}, "author": "me"},
                "state": "installed", "plan": {"store_bytes": 1, "download_bytes": 1, "external": [], "assets": [], "slow": False,
-                                             "console_only": False}, "runs": True}
+                                             "console_only": False}, "runs": True, "group": 2}
     app._go("cart")
     st = app.engine.s
     host = app.page_host()
