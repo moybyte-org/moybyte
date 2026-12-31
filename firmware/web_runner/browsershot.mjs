@@ -21,6 +21,7 @@
 //                  the click is made (a thing that stands for a few seconds);
 //                  one that names none fails the step
 //   {"tap":[x,y]} a finger's tap (touch events: a touch device's pointer),
+//                  its point as a click's,
 //                  held `hold` ms (80); `hold` 0 sends the lift with the
 //                  press, so it reaches the page before anything the console
 //                  answers to the press, however starved the machine
@@ -459,7 +460,9 @@ async function runSteps(steps, env = {}) {
                 await sleep(step.settle ?? 200);
             }
             if (step.tap) {
-                const p = await toPage(step.tap[0], step.tap[1]);
+                const at = typeof step.tap === "string" ? await evaluate(step.tap) : step.tap;
+                if (!Array.isArray(at)) throw new Error("tap: no point at " + step.tap);
+                const p = await toPage(at[0], at[1]);
                 const press = cdp("Input.dispatchTouchEvent", { type: "touchStart",
                                                                 touchPoints: [{ x: p.x, y: p.y }] });
                 if (step.hold !== 0) { await press; await sleep(step.hold ?? 80); }

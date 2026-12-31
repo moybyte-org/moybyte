@@ -355,6 +355,7 @@ class BoardCarts:
         self.link = link
         self.root = root
         self.locked = False             # the board has a password: its last check said
+        self.glass = None               # its screen (w, h), None: it has none, or was not asked yet
         self.room = None                # (bytes, block) free in its store: its last check said
         self._net = WebCartNet(link)
 
@@ -493,6 +494,7 @@ class BoardCheck:
                     return self._end(ask.error)
                 self._shelves = ask.doc
                 self.board.locked = ask.doc.get("locked") is True
+                self.board.glass = tuple(ask.doc.get("glass") or ()) or None
                 self._urls = [u for u in ask.doc.get("shelves") or () if isinstance(u, str)]
             elif ask.error is not None:
                 self._unreached += 1
@@ -553,8 +555,6 @@ class BoardCheck:
         for c in carts:
             entry = rec.get(c["folder"])
             entry = entry if isinstance(entry, dict) else None
-            if entry is None and sh.get("glass") and _ci.small_why(c, sh["glass"]) is not None:
-                continue                # for a larger screen than the console's
             p = _ci.plan(c, sh.get("chip"), sh.get("fmt"), bool(sh.get("ranges")), None, entry)
             folder = _cart_path(self.board.root, c["folder"])
             present = _exists(folder)

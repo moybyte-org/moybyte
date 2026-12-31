@@ -378,7 +378,7 @@ def needs_notice(cart, have, glass=None):
         small = None if glass is None else _screen_why(cart or {}, glass, True)
         if small is None:
             return None
-        return "This console's has %d x %d." % (max(glass), min(glass)), small + "."
+        return "This console's screen is too small for it.", small + "."
     return _needs_text(cart, have), title + "."
 
 

@@ -172,6 +172,15 @@ def test_the_verbs_are_the_current_rows(tmp_path):
     assert app._action_labels() == (), "an empty Trash has no row to restore"
 
 
+def test_a_game_typed_as_an_app_is_called_a_game(tmp_path, monkeypatch):
+    app, _drv = _files(host_app.build_workstation(str(tmp_path / "carts")))
+    carts = [{"title": t, "path": "/x/" + t, "type": "app", **more}
+             for t, more in (("Calc", {}), ("Puzzles", {"genre": "puzzle"}))]
+    monkeypatch.setattr(app, "_nav", type("Nav", (), {"projects": lambda self: carts})())
+    assert [r[:4] for r in app._list(files_app.PROJECTS)] == [
+        ("Calc", files_app.PROJECTS, "App", "app"), ("Puzzles", files_app.PROJECTS, "Game", "game")]
+
+
 # -- Downloads ---------------------------------------------------------------------
 
 def _arrive(carts, name, data):

@@ -72,6 +72,16 @@ def tags(value):
     return out
 
 
+def is_game(kind, named):
+    """Whether a cart of the type `kind` that names the genre `named` is a game
+    to a person: a game (None: a manifest that says no type is one), or an app
+    with a genre, a game that is typed so for the whole glass. For where a
+    cart is listed and what it is called; what a type decides technically
+    asks the type."""
+    kind = kind or "game"
+    return kind == "game" or kind == "app" and genre(named) is not None
+
+
 def genre_word(g):
     """A genre as the launcher says it: title-cased, `rpg` as RPG."""
     if not g:

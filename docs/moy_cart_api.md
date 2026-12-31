@@ -67,6 +67,13 @@ is how the importer records a conversion). The home's metadata line says the
 genre, the desk's details pane the description, and Get Carts both for an index
 entry that has them; `runtime/carts/cart_listing.py` is the one reader.
 
+**What counts as a game.** To a person a cart is a game if its `type` is `game`,
+or if it is an app that names a valid `genre` (`cart_listing.is_game`): a game
+typed `app` to draw on the whole glass. It stands under Games, on the kids desk
+too, and Get Carts, Files and `moybyte.installed()` call it a game. So an app
+that is no game names no `genre`. The console still runs it as an app: its bar,
+its window, its permissions and when it is drawn go by the type.
+
 ```python
 # a tiny cart: move a ball with the D-pad
 x = y = 0
@@ -704,9 +711,9 @@ is the example.
 
 **Declaring the least screen a cart is for:** `"moybyte": {"screen": [1024, 600]}`
 says the cart is for a screen of at least that many pixels, either way up. The
-release's index carries it, so a console with a smaller screen leaves the cart
-out of Get Carts without fetching it. Come there another way, the install or
-the launch is refused with "Needs a screen of 1024 x 600 or larger", and a
+release's index carries it, so a console with a smaller screen lists the cart
+in Get Carts last in its group, with "Needs a bigger screen" and no Get. Come there another
+way, the install or the launch is refused in the same words, and a
 wallpaper is not in Appearance. A restored backup brings it back and says so.
 The browser console and the simulator go by the size of their own screen; on a
 page a console serves, that console's screen decides too, where it has one. The moving wallpapers are the example
@@ -867,14 +874,14 @@ board's own built-in LED; on a P4 it is the free pins its README lists.
 ## Turning a cart into an APP (`#181`)
 
 A cart whose manifest says `"moybyte": {"type": "app"}` is a tool rather
-than a game: the console runs it with its own bar, so it can never trap you,
-draws it on change, and hands it the powers its `permissions` name.
-Everything an app adds to this page (the manifest's `moybyte` fields, the
-`ui` verbs' place, files, prefs, the editor handle, permissions and consent,
-services, messages, the tiers) is `docs/app_api_v1.md`, the app author's
-guide. An app's background service lives in the same cart, named by
-`"moybyte": {"entries": {"service": file}}` beside `main`, and the app starts
-it with `moybyte.service_start()` (its §7).
+than a game, unless it names a `genre` (above): the console runs it with its
+own bar, so it can never trap you, draws it on change, and hands it the powers
+its `permissions` name. Everything an app adds to this page (the manifest's
+`moybyte` fields, the `ui` verbs' place, files, prefs, the editor handle,
+permissions and consent, services, messages, the tiers) is
+`docs/app_api_v1.md`, the app author's guide. An app's background service lives
+in the same cart, named by `"moybyte": {"entries": {"service": file}}` beside
+`main`, and the app starts it with `moybyte.service_start()` (its §7).
 
 ## Scripts — a cart with no folder
 

@@ -99,6 +99,13 @@ def test_a_seeded_built_in_keeps_what_the_list_says(tmp_path):
         "Seeded for a test.", "toy", ["demo"])
 
 
+def test_a_game_to_a_person_is_a_game_or_an_app_with_a_genre():
+    assert cl.is_game("game", None) and cl.is_game(None, None)
+    assert cl.is_game("app", "puzzle")
+    assert not cl.is_game("app", None) and not cl.is_game("app", "calculators")
+    assert not any(cl.is_game(k, "toy") for k in ("tool", "wallpaper", "theme", "service"))
+
+
 def test_the_genre_is_said_title_cased_and_rpg_in_capitals():
     assert [cl.genre_word(g) for g in cl.GENRES] == [
         "Action", "Adventure", "Arcade", "Music", "Platformer", "Puzzle",

@@ -709,8 +709,11 @@ class InstallServer:
     def screen(self, g):
         """This console's screen, (w, h) in pixels as it stands: what the
         least screen a cart is for (`moybyte.min_screen`) is held to. The
-        glass's, whichever window asks: a windowed app's canvas is its own."""
-        return self.__ws.panel_wh
+        glass's, whichever window asks: a windowed app's canvas is its own.
+        On a page a console with a screen serves, that console's: it is where
+        the carts go."""
+        board = self.__ws.cart_board
+        return getattr(board, "glass", None) or self.__ws.panel_wh
 
     def fit(self, g, runtime, pages, module_len, interp):
         """`(need, have)` for a cart of `runtime` declaring `pages` of memory

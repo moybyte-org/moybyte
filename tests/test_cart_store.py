@@ -1653,7 +1653,7 @@ def test_a_cart_too_big_to_run_is_refused_before_its_download(tmp_path):
         pytest.skip("no host wasm runtime")
     _open(ws, app)
     row = next(r for r in app.rows if r["cart"]["id"] == "huge")
-    assert row["fit"] and row["fit"].startswith("Huge Game needs")
+    assert row["fit"].startswith("It needs ") and "of memory to run" in row["fit"]
     small = next(r for r in app.rows if r["cart"]["id"] == "jet")
     assert small["fit"] is None
     app._tap_row(app.rows.index(row))
@@ -1688,7 +1688,7 @@ def test_doom_is_refused_where_the_engine_has_too_little_free(tmp_path):
     _open(ws, app)
     doom = next(r for r in app.rows if r["cart"]["id"] == "doom")
     assert doom["plan"]["module"] == "main.esp32s3.f2.aot"
-    assert doom["fit"] and "Doom needs" in doom["fit"] and "MB" in doom["fit"]
+    assert doom["fit"] == "It needs more memory to run than this console can give it."
     # The index and the covers it names; nothing of Doom's was fetched.
     assert [u for u in net.opened if not u.endswith("/cover.png")] == [INDEX_URL]
 
