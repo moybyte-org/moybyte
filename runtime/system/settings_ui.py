@@ -464,7 +464,7 @@ class SettingsPages:
     def close(self, name):
         page = self.pages.get(name)
         if page is not None:
-            page.close()
+            page.forget()
 
     def draw(self, name, cv, th, rect, desk, dt):
         page, poll = self._page(name), self.PAGES[name][2]

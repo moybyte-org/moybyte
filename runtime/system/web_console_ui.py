@@ -115,9 +115,9 @@ class WebConsoleUI:
         self.host.reset()
 
     def close(self):
-        """The screen is left: the page's visit is over (`Engine.close`)."""
+        """The screen is left: its page is let go (`Engine.forget`)."""
         if self._pg is not None:
-            self._pg.close()
+            self._pg.forget()
 
     # -- input ---------------------------------------------------------------
 

@@ -631,7 +631,7 @@ class BackupsPage:
 
     def close(self):
         self.stop()
-        self.page.close()
+        self.page.forget()
 
     def busy(self):
         """A job is under way: the page wants its next frame."""

@@ -158,7 +158,7 @@ class SendPage:
         return self.page.point(px, py, click)
 
     def close(self):
-        self.page.close()
+        self.page.forget()
 
 
 class GamePage(SendPage):

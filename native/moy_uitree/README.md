@@ -123,8 +123,9 @@ could be read from flash in place; the slots are written by every visit
 (values, versions, the lists' syncs). Reading in place would need a blob in
 the board's own struct layout (padding and a double's alignment differ
 between a 64-bit host, the board model and the boards) and arrays the store
-neither frees nor grows, to save the PSRAM the kept trees hold
-(`tests/test_uitree_c_memory.py` pins it): it is not done.
+neither frees nor grows, to save what the trees of the pages now open hold (a
+page that is left lets its store go; `tests/test_uitree_kept.py` lists the few
+that stay): it is not done.
 
 **A cart's page.** The staging step compiles the page of each cart app on the
 UI tree that the target seeds (`compile_carts`, over the roster its seed step

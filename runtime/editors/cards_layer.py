@@ -135,7 +135,7 @@ class CardsLayer(Layer):
         """Back to the cards page with no dialog (called by ws.open on a
         fresh cart)."""
         if self._opened:
-            self.page.close()
+            self.page.forget()
             self._opened = False
         self._count = (None, 0)
 

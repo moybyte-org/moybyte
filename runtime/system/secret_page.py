@@ -113,7 +113,7 @@ class SecretPage:
 
     def leave(self):
         self._pg.run(_forget, action="leave")
-        self._pg.close()
+        self._pg.forget()
         ws = self.ws
         if ws.screen == KIND:
             kinds = ws.wm.stack.kinds()

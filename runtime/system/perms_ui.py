@@ -159,7 +159,7 @@ class PermsPage:
         self.page.open()
 
     def close(self):
-        self.page.close()
+        self.page.forget()
 
     def title(self):
         return TITLE

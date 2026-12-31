@@ -3,12 +3,12 @@ unix-micropython` builds): every block the engine holds is counted by its
 allocator (`moy_uitree.mem()`, native/moy_uitree/moy_uitree.c), which a board
 points at PSRAM. The desk holds the home's band (`home_ui.band`), its
 tabs' row lent to the bar (`home_bar_ui.head`), its hint strip
-(`home_strip_ui.strip`) and the bar (`bar_ui.bar`), the pages it shows; a page made at boot holds nothing until it opens; a page
-left keeps only its lowered tree and its state's values (`Engine.close`), so
-opening and leaving every page again and again ends where the first round
-ended but for what the values hold (the log's lines grow with the log), and letting
-each go (`forget`) ends at no engine byte. A page opened again draws the
-tree it kept: no build, no lowering.
+(`home_strip_ui.strip`) and the bar (`bar_ui.bar`), the pages it shows; a page made at boot holds nothing until it opens; a page left lets
+its store go (`forget`), but Settings' first page, which keeps its lowered
+tree and its state's values (`Engine.close`): opening and leaving every page
+again and again ends where the first round ended, and letting each go ends at
+no engine byte. Settings opened again draws the tree it kept: no build, no
+lowering.
 """
 
 import sys
@@ -36,14 +36,12 @@ import test_frame_alloc as FA  # noqa: E402
 # CoreS3's twin run, 62 B; and five engines' `struct uit`, 932 B each on the
 # boards' 32-bit layout, its byte fields packed into its padding).
 DESK_MAX = 20 * 1024 - 256
-# The lowered trees and state values of the pages below, kept after each is
-# left (58,574 B: who adds a row makes room for it first). Settings' first
-# page is 17,460 B of it, its one column alone: a section's page is lowered
+# What Settings' first page keeps after it is left, its lowered tree and its
+# state's values (17,460 B, its one column alone: a section's page is lowered
 # when it opens and goes with it, and the two columns are a page of their own
-# no handheld opens. Each page's engine also keeps the buffer its band's last
-# words are held in (`band_last`, 12 B a page, the band kept through a focus
-# in passage).
-KEPT_MAX = 58 * 1024
+# no handheld opens): who adds a row makes room for it first.
+KEPT = "settings_rows"
+KEPT_MAX = 18 * 1024
 ROUNDS = 20
 
 DRIVER = r'''
@@ -150,26 +148,27 @@ def test_the_desk_imports_no_app_module(result):
     assert mods and mods.isdisjoint(result["mods"]), sorted(mods & set(result["mods"]))
 
 
-def test_leaving_a_page_keeps_its_tree_and_nothing_grows(result):
+def test_a_page_left_keeps_nothing_but_settings_rows(result):
     """Each round opens and leaves every page; the engine bytes at every
-    round's end less the state values the stores hold are the same, and
-    they are the lowered trees and values the pages keep."""
+    round's end less the state values the stores hold are the same, and all
+    that is over the desk's is Settings' first page."""
     rounds = result["rounds"]
     held = [b - v for b, v in rounds]
     assert len(set(held)) == 1, rounds
-    assert sum(result["kept"].values()) == rounds[0][0] - result["desk"], result["kept"]
-    assert rounds[0][0] - result["desk"] <= KEPT_MAX, (rounds[0], result["kept"])
+    kept = dict(result["kept"])
+    assert 0 < kept.pop(KEPT) <= KEPT_MAX, result["kept"]
+    assert not any(kept.values()), result["kept"]
 
 
 def test_letting_every_page_go_returns_every_byte(result):
     assert result["forgot"] == 0, result["forgot"]
 
 
-def test_a_page_opened_again_neither_builds_nor_lowers(result):
+def test_settings_opened_again_neither_builds_nor_lowers(result):
     first = [c for c in result["calls"] if c[0] == 0]
-    again = [c for c in result["calls"] if c[0] > 0]
+    again = [c for c in result["calls"] if c[0] > 0 and c[1] == KEPT]
     assert all(c[2] >= 1 and c[3] >= 1 for c in first), first
-    assert all(c[2] == 0 and c[3] == 0 for c in again), [c for c in again if c[2] or c[3]]
+    assert again and all(c[2] == 0 and c[3] == 0 for c in again), [c for c in again if c[2] or c[3]]
 
 
 def test_a_declared_action_holds_on_itself_only_what_its_class_does_not():
