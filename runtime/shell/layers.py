@@ -875,26 +875,23 @@ class _SysMenuLayer(Layer):
             ws.mark_dirty()
         return True
 
+    def _inside(self, px, py):
+        x, y, w, h = self.ws.sysmenu.panel_rect()
+        return x <= px < x + w and y <= py < y + h
+
     def handle_pointer(self, px, py, click):
         ws = self.ws
         m = ws.sysmenu
-        if not click:
-            if m.comp is None:
-                ws.menu_ui.point(px, py, False)   # a finger's drag scrolls the rows
+        if m.comp is None:
+            ws.menu_ui.point(px, py, click)   # a row runs, outside dismisses
+        elif click and not self._inside(px, py):
+            m.close()                 # outside dismisses
+            ws.popover_touch()
+            c = ws.layout.clock_hit()
+            if c[0] <= px < c[0] + c[2] and c[1] <= py < c[1] + c[3]:
+                ws.ach_ui._tap_clock()    # the clock's egg counts the tap that closes it
         else:
-            comp = m.comp
-            if comp is not None:
-                r = m.panel_rect()
-                if px >= r[0] and py >= r[1] and px < r[0] + r[2] and py < r[1] + r[3]:
-                    self._comp(ws.frame_state.dirty, comp.click(px, py, r))
-                else:
-                    m.close()             # outside dismisses
-                    ws.popover_touch()
-                    c = ws.layout.clock_hit()
-                    if c[0] <= px < c[0] + c[2] and c[1] <= py < c[1] + c[3]:
-                        ws.ach_ui._tap_clock()    # the clock's egg counts the tap that closes it
-            else:
-                ws.menu_ui.point(px, py, click)   # a row runs, outside dismisses
+            m.comp.point(px, py, click)
         _strip_tap(ws)
         return True
 

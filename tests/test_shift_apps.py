@@ -14,11 +14,14 @@ direction), and the engine's record audit fails a shift frame whose stops
 moved outside its floor (L8's correctness direction)."""
 
 import os
+import ctypes
 
 import pytest
 
 from cart_store_fixtures import MemNet, Repo
-from runtime import host_app, moy_carts, ui_draw
+from runtime import host_app, idle_ladder, moy_carts, ui_draw, usb_drive
+from runtime.host import moy_loop
+from test_settings_layer_pixels import _UsbLever
 from ws_helpers import hold_ticks, no_unlock_banner, quiesce, seed_stories, select_on_home, shelf_cart
 
 _DT = 1 / 30
@@ -145,7 +148,7 @@ def _console(tmp_path, app, ships, desk=False, chip=False, big=False):
         _log_ring(60)                       # the System log, its ring screens of records
         ws.open_settings()
         ws.settings_layer.open_page("log")
-    elif app in ("settings", "licences", "achievements"):
+    elif app in ("settings", "licences", "achievements", "tz"):
         ws.open_settings()
         if app != "settings":
             ws.settings_layer.open_page(app)
@@ -312,7 +315,7 @@ class Pair:
 
 # Get Carts (`getcarts`, set up in Pair above) is an app_layer page, which
 # draws no shift frames yet: it rejoins when the engine gives them one.
-APPS = ("settings", "licences", "achievements", "log", "myart", "files", "storybook",
+APPS = ("settings", "licences", "achievements", "tz", "log", "myart", "files", "storybook",
         "junior")
 
 
@@ -335,6 +338,119 @@ def test_drags_flings_and_key_steps_shift_byte_for_byte(tmp_path, app, bufs):
     p.settle()
     assert p.share() > 0.5, "%s shifted or drew rows on %.2f of its painted frames: %r" % (
         app, p.share(), p.kinds)
+
+
+@pytest.mark.parametrize("desk", (False, True))
+@pytest.mark.parametrize("page", ("saver", "paired", "computers", "bt", "crash", "usb"))
+def test_settings_short_pages_hold_every_frame_to_a_whole_draw(tmp_path, page, desk):
+    """The pages beside Time zone that Settings hosts, dragged, stepped by keys and left at rest:
+    what a frame leaves standing of the last is what a whole draw shows."""
+    p = Pair(tmp_path, "settings", 3, desk=desk)
+    for ws in (p.a, p.b):
+        # what a board has and the host has not
+        ws.idle_ladder = idle_ladder.IdleLadder(ws, moy_loop, 300)
+        ws.usb_drive = usb_drive.UsbDrive(_UsbLever(), lambda: None, lambda: None, lambda: True, dev_channel=True)
+        ws.settings_layer.rows.due = True
+        ws.settings_layer.open_page(page)
+        assert ws.settings_layer.page == page
+    for _ in range(4):
+        p.frame()
+    if desk:
+        x, y, w, h = p.a.wm.windows["settings"].content_rect()
+    else:
+        lay = p.a.layout
+        x, y, w, h = lay.cx, lay.cy, lay.cw, lay.ch
+    for dy in (-h // 2, h // 3):
+        p.drag(x + w // 2, y + h * 2 // 3, dy)
+        for _ in range(12):
+            p.frame()
+    for key in ("down", "a"):
+        if p.a.settings_layer.page is None:
+            break                       # its Back
+        p.both("press", key)
+        for _ in range(6):
+            p.frame()
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("desk", (False, True))
+def test_a_scrolled_licence_draws_the_lines_that_came_into_view(tmp_path, desk, bufs):
+    """A licence's prose, a page on a handheld and beside the list on a desk:
+    each frame of its drag, its fling and its keys is the page drawn whole,
+    and a frame that moves it draws less than half of it again."""
+    p = Pair(tmp_path, "licences", bufs, desk=desk)
+    for ws in (p.a, p.b):
+        ws.settings_layer.licences.read("MicroPython")
+    for _ in range(20):
+        p.frame()
+    host, parts = p.a.settings_layer._sub, []
+    end, box = host.end, (ctypes.c_int32 * (4 * 24))()
+
+    def ended(*a):
+        r = end(*a)
+        if host.shifting:
+            n = _C.lib.moy_ui_api_floor((ctypes.c_uint8 * len(host.ctx)).from_buffer(host.ctx), box, 24)
+            parts.append(sum(box[4 * i + 2] * box[4 * i + 3] for i in range(n)))
+        return r
+    host.end = ended
+    if desk:
+        x, y, w, h = p.a.wm.windows["settings"].content_rect()
+        x += w * 4 // 5
+    else:
+        lay = p.a.layout
+        x, y, w, h = lay.cx + lay.cw // 2, lay.cy, lay.cw, lay.ch
+    del p.kinds[:]
+    for at, dy, steps in ((h * 3 // 4, -h // 2, 20), (h * 3 // 4, -h // 3, 3), (h // 3, h // 3, 12)):
+        p.drag(x, y + at, dy, steps)
+        for _ in range(30):
+            p.frame()
+    for _ in range(4):
+        p.both("press", "down")
+        for _ in range(8):
+            p.frame()
+    assert p.share() > 0.5, p.kinds
+    whole = w * h * (3 if desk else 5) // 5         # (on the desk its half of the page)
+    small = [n for n in parts if n < whole // 2]
+    assert len(small) > len(parts) * 2 // 3 and len(parts) > 20, (whole, parts)
+
+
+@pytest.mark.parametrize("to", ("blocks", "printed", "window"))
+def test_a_licence_under_another_theme_is_measured_in_its_face(tmp_path, to):
+    """A licence open while the theme changes scrolls to the end it has read
+    under that theme: its height is kept for one face."""
+    ends = []
+    for name in ("before", "after"):
+        ws = _console(tmp_path / name, "licences", True, desk=True)
+        drv = host_app.ConsoleDriver(ws)
+
+        def frames(n):
+            for _ in range(n):
+                _NOW[0] += 33
+                ws.pointer.visible = False
+                ws.mark_dirty()
+                drv.frame(_DT)
+        read = lambda: ws.settings_layer.licences.read("MicroPython")
+        frames(10)
+        if name == "before":
+            read()
+        frames(10)
+        ws.look.set_theme(to, persist=False, variant="light")
+        frames(10)
+        if name == "after":
+            read()
+        frames(10)
+        x, y, w, h = ws.wm.windows["settings"].content_rect()
+        x += w * 4 // 5
+        for _ in range(8):
+            drv.touch(x, y + h * 9 // 10)
+            frames(1)
+            for k in range(1, 5):
+                drv.touch_drag(x, y + h * 9 // 10 - h * k // 5)
+                frames(1)
+            drv.touch_up()
+            frames(40)
+        ends.append(bytes(ws.sys_canvas._buf))
+    assert ends[0] == ends[1]
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
@@ -862,7 +978,7 @@ def test_a_cards_drag_draws_none_of_the_cards_it_moved(tmp_path):
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
-@pytest.mark.parametrize("page", ("achievements", "licences"))
+@pytest.mark.parametrize("page", ("achievements", "licences", "tz"))
 def test_a_page_closed_twice_leaves_the_rows_on_the_glass(tmp_path, page, bufs):
     """Settings in a desk window on a glass of `bufs` buffers presented in
     turn, painted when the console's gate says: a page opened from its rows

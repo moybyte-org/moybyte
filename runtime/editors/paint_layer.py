@@ -302,8 +302,6 @@ class PaintLayer(Layer):
                                            _Damage(self.ws))
             self.page.env = self            # what its handlers reach (`uitree_app.env()`)
             self.page.bare = True           # its ground is the layer's
-            ws = self.ws                    # a canvas holds its press while the pointer is down
-            self.page.pointer_down = lambda: bool(ws.pointer.down)
             self.page.open(hook="none")
             self._sync()
             self.run("home")

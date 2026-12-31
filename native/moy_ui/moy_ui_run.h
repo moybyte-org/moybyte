@@ -81,6 +81,8 @@ enum {
 // Whether the run open now drew a page whose focus is a field
 // (moy_ui_api_typing): 0 where it drew none. Begins no frame.
 int moy_ui_run_typing(void);
+// The press the run's page holds ends untapped (moy_ui_api_press_end).
+void moy_ui_run_press_end(void);
 // The field whose edit is open in the run's frame drawn last
 // (moy_ui_api_typed): 0 where none is or no run is open.
 int moy_ui_run_typed(int32_t out[2]);

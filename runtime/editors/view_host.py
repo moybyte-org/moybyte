@@ -177,8 +177,6 @@ class PageHost:
             pg.env = self                   # what its handlers reach (`uitree_app.env()`)
             pg.bare = not self.OWN_GROUND   # else its ground is the host's
             pg.band = self.BAND
-            ws = self.ws                    # a canvas holds its press while the pointer is down
-            pg.pointer_down = lambda: bool(ws.pointer.down)
             pg.open(hook="none")
             self._sync()
             self.run("home")

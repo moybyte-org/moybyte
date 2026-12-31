@@ -95,6 +95,7 @@
       {"api": "run_pad", "c": "moy_ui_run_pad"},
       {"api": "text_room", "out": {"out": 2}},
       {"api": "run_typing", "c": "moy_ui_run_typing", "ret": "bool"},
+      {"api": "run_press_end", "c": "moy_ui_run_press_end"},
       {"api": "run_due", "c": "moy_ui_run_due", "ret": "bool"},
       {"api": "run_keeps", "c": "moy_ui_run_keeps", "buf": {"pf": 11}},
       {"api": "run_turns", "c": "moy_ui_run_turns", "buf": {"pf": 11}},

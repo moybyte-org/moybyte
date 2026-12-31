@@ -519,7 +519,10 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     // its height: its paragraphs' and the gaps between, kept against the gen
     int32_t gen = opt[MOY_UI_TXO_GEN], content = 0, top_y = -1;
     int32_t top = opt[MOY_UI_TXO_TOP];
-    if (w != NULL && gen != 0 && w->gen == gen && w->cols == tb.w && w->n == L->n && top < 0) {
+    // (`alike`: at the size it was measured in)
+    int same = c->alike && w != NULL && gen != 0 && w->gen == gen && w->cols == tb.w && w->n == L->n
+               && top < 0;
+    if (same) {
         content = w->total;
     } else {
         for (int32_t i = 0; i < L->n; i++) {
@@ -568,10 +571,18 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         view_aim(c, k, k0, &scroll, aim, content, b.h);
     }
     if (mua_armed(c) && c->fl.stage == 1) {
+        int dy = c->sh.in_id == rid ? c->sh.in_dy : 0;
+        rc_t bare = mua_rc_of(b);           // the rows the move uncovered; else the view whole
         if (c->sh.in_id == rid) {
             mua_view_in_floor(c, c->sh.r.y + c->sh.r.h);
         }
-        mua_floor_add(c, mua_rc_of(b), 1);  // a frame that moves it draws it whole
+        if (same && !linked && !well && c->sh.view != rid) {
+            bare.y0 = dy < 0 ? bare.y1 + dy : bare.y0;
+            bare.y1 = dy < 0 ? bare.y1 : bare.y0 + dy;
+        }
+        if (bare.y1 > bare.y0) {
+            mua_floor_add(c, bare, 1);
+        }
     }
     // its links, each a stop where its first line lies (the reveal scrolls the view to one off
     // it): lit while held, or focused where focus draws, activated the view's to answer. Only the

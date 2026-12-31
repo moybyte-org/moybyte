@@ -2252,10 +2252,19 @@ def run_typing():
 # The keys' bits `app_typed` answers (moy_ui_api.h's MOY_UI_TYPED_*).
 TYPED_SECRET, TYPED_NUMBER = 1, 2
 
-# The context the three verbs below take for a Lua or compiled run's own
+# The context the four verbs below take for a Lua or compiled run's own
 # frame, which it draws through the run face (moy_ui_run.c), not a context
 # of the console's.
 RUN_CTX = "run"
+
+
+def press_end(ctx):
+    """The press the page of `ctx` holds ends untapped: its release
+    activates nothing."""
+    if ctx is RUN_CTX:
+        _C.api_run_press_end()
+    else:
+        _C.api_press_end(ctx)
 
 
 def app_typed(ctx):

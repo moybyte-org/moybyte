@@ -2608,6 +2608,18 @@ class Player(PlayerDiag):
                     self.capture_frame_error(ws, exc)
         self._tick_tail(ws, render)
 
+    def ride(self):
+        """A frame that drags the run's window (`AppFace.rides`): whether its
+        page stood, so no tick is owed."""
+        if (self.cart_error is not None or self._stopping or self._left or self.front
+                or self._front_want or self.paused_at or self.watch is not None or self._exit is not None
+                or not self.face.rides()):
+            return False
+        self._ui_unchanged()
+        ws = self.ws
+        ws.pf_upd = ws.pf_cart = ws.pf_audio = ws.pf_bg = 0
+        return True
+
     def _land(self):
         """The backdrop's clear, begun ahead of the update, is done."""
         self._filling = False

@@ -46,6 +46,36 @@ def test_the_touch_controller_answers(board):
     assert list(got) == [True, 0] + list(size), got
 
 
+@needs("console")
+def test_a_menus_row_acts_as_the_finger_lifts_on_it(board):
+    """The shell's press rule (`ui_host.AppHost.point`) in the control center: a finger that
+    slides off its Wi-Fi row opens nothing, one that rests on it opens nothing either, and its
+    lift there does."""
+    shown = "ws.sysmenu.open and ws.sysmenu.widget"
+    board.pyexec("ws.widget_tap('control')", strict=True)
+    try:
+        board.drain(1.0)
+        assert board.pyval(shown, strict=True) == "control"
+        box = board.pyval("ws.sysmenu.comp.host.box('wifi')", strict=True)
+        if box is None:
+            return                          # no radio to list
+        x, y = box[0] + box[2] // 2, box[1] + box[3] // 2
+        board.swipe(x, y, x, y + 4 * box[3], frames=20)
+        board.drain(0.5)
+        assert board.pyval(shown, strict=True) == "control", "a drag pressed the row it began on"
+        box = board.pyval("ws.sysmenu.comp.host.box('wifi')", strict=True)
+        y = box[1] + box[3] // 2
+        board.swipe_async(x, y, x, y, frames=120)
+        board.drain(0.6)
+        held = board.pyval("(%s, ws.pointer.down)" % shown, strict=True)
+        board.wait_line("swipe done", 20.0)
+        board.drain(0.6)
+        assert list(held) == ["control", True], "the row acted under a resting finger: %s" % (held,)
+        assert board.pyval(shown, strict=True) == "wifi"
+    finally:
+        board.pyexec("ws.close_popover()", strict=True)
+
+
 # A cart that keeps every press and lift `touch()` tells it of.
 TAPS = {"manifest.json": '{"title": "Taps", "main": "main.py", "target": {"w": 320, "h": 240}}',
         "config.json": "{}",

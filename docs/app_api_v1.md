@@ -1292,7 +1292,8 @@ lacks of it in `tests/uitree_contract/known.json`.
 every board, and every surface must also work with a gamepad alone and with
 touch alone (#242, #239). The engine gives a UI tree page all three: arrows
 (the T-Deck's WASD and trackball, a pad's d-pad) move focus between stops,
-Enter, A or a tap fires the focused stop's action, a drag scrolls. The app
+Enter, A or a tap fires the focused stop's action, a drag scrolls. A tap
+counts as the finger lifts, in an app and on a game's page alike. The app
 writes no focus code: the engine moves focus into view, keeps it across
 frames and puts it back on the node that pushed a page when the page pops;
 a handler moves it with `ui.focus(key)`. Nothing sets the keyboard's mode
