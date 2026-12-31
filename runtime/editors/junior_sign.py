@@ -32,23 +32,21 @@ def face(letter):
     return bytes(out)
 
 
-def run_sheet(ws, cart, sheet):
-    """The sheet a run of `cart` draws from: a copy of `sheet`, its button
-    drawn for the input in use, or `sheet` itself where it stands so
-    already, the manifest names none or the child painted it."""
+def sign(ws, cart, sheet):
+    """The button in `sheet`, the own one of a run of `cart` (`play_sheet`),
+    drawn for the input in use; left as it is where it stands so already, the
+    manifest names none or the child painted it."""
     if _lb.metric_class() == _lb.DESK:
-        return sheet
+        return
     t = ws.with_sd(lambda: junior_of(cart["path"])).get("button") if cart.get("path") else None
     if type(t) is not int or not 0 <= t < sheet.count:
-        return sheet
+        return
     now = bytes([sheet.tget(t, k % 8, k // 8) for k in range(64)])
     if now not in [face(k) for k in _LETTERS]:
-        return sheet
+        return
     key = _ui.game_key("a").upper()
     want = face(key if key in _LETTERS else "A")
     if now == want:
-        return sheet
-    own = sheet.copy()
+        return
     for k in range(64):
-        own.tset(t, k % 8, k // 8, want[k])
-    return own
+        sheet.tset(t, k % 8, k // 8, want[k])

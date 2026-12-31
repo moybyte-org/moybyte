@@ -488,8 +488,11 @@ class Player(PlayerDiag):
         self.focus_editor = None     # the handle holding the keyboard, if any
         # A host's reader of this run, called with each tick's dt before the
         # cart's: Junior's, for its hints and the level the game is on
-        # (EditorApp._junior_watch).
+        # (EditorApp._junior_watch). It is the ONE run's it was set for:
+        # `watch_next`, set before a start, is that start's alone, and the
+        # run's end (`release_world`) or any other start leaves none.
         self.watch = None
+        self.watch_next = None
         self._tick_fn = self._tick_cart     # bound once: a tick allocates none
         # Its two parts: the app-cart face and the pacing half with the
         # front hand-off. A frame calls no method through either: those
@@ -990,6 +993,7 @@ class Player(PlayerDiag):
         start's, whichever comes first."""
         self.front = False
         self._front_want = False
+        self.watch = None
         self._drop_cards(True)
         self.menu = None
         self._menu_due = []
@@ -1229,6 +1233,7 @@ class Player(PlayerDiag):
         self.menu = None
         self._menu_due = []
         over, self.config_over = self.config_over, None
+        self.watch, self.watch_next = self.watch_next, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
         # heap-table walks (~150ms on device). (-1, -1) is already the host
@@ -1237,10 +1242,6 @@ class Player(PlayerDiag):
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
         self.front = self._front_want = False   # the last run's, which has ended
-        project.play_sheet = None
-        if cart.get("blocks") and project.sheet is not None:
-            import junior_sign      # a Junior game's button, by the input
-            project.play_sheet = junior_sign.run_sheet(ws, cart, project.sheet)
         self.run.cart_buttons = cart.get("buttons") or 0
         self.follow_buttons()
         ws.say_start_select()
@@ -1281,6 +1282,9 @@ class Player(PlayerDiag):
         # script's path is its file, not a folder.
         project.play_world(True, bool(cart.get("path")) and not self.script,
                            build=_rt not in _C_WORLD)
+        if cart.get("blocks") and project.play_sheet is not None:
+            import junior_sign      # a Junior game's button, by the input
+            junior_sign.sign(ws, cart, project.play_sheet)
         run = 0
         self._run_handle = 0
         make = (getattr(ws, "runtimes", None) or {}).get(_rt)
@@ -2701,6 +2705,7 @@ class Player(PlayerDiag):
         # own table (E-02: the cart's fset stays the run's).
         if self._flag_put is not None:
             self.run.project.flag_edits(self._flag_put)
+        self.run.project.sheet_edits()
         # MICROSECONDS, not ms. These three brackets and the backdrop one
         # above feed DRAWBRK's split, and `chrome` is what is left after
         # subtracting them from the frame -- on a ms clock every one of

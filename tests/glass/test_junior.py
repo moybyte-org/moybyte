@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+import glass
 from glass import chaos, needs
 from on_glass import RESCAN, _ble, _desk_back, mark_pushed, station_up
 from glass.test_sram import MARGIN_KB, _song
@@ -633,3 +634,140 @@ def test_junior_opens_beside_both_radios_and_music(board):
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
+
+
+# A game of the user's own with no block in it: what its first start finds in a sprite it then
+# draws over, and how often it started.
+FOREIGN = {
+    "lua": ("main.lua", "function _init() found = sget(8, 0) sset(8, 0, 5) end\n"
+                        "function _update(dt) end\nfunction _draw() cls(1) end\n",
+            "ws.run.player.lua.get_global('found')"),
+    "python": ("main.py", "found = None\ndef _init():\n    global found\n"
+                          "    found = sget(8, 0)\n    sset(8, 0, 5)\n"
+                          "def _update(dt):\n    pass\ndef _draw():\n    cls(1)\n",
+               "ws.run.player.ns['found']"),
+}
+FOREIGN_TITLE = "Glass Foreign"
+# every file of a cart's folder but the compiled copy a run leaves there
+_FOLDER = ("(lambda d: [(f, __import__('binascii').crc32(open(d + '/' + f, 'rb').read())) "
+           "for f in sorted(__import__('os').listdir(d)) if f[-7:] != '.moybak' and f[0] != '.' "
+           "and f[-4:] != '.mpy' "
+           "and '.' in f])(%r)")
+
+
+def _home_back(board):
+    """Wait until the console shows its home again, a launcher or a desk."""
+    _until(board, "set(ws.wm.stack.kinds()) <= {'launcher', 'desk'}", "came home")
+
+
+@needs("console", "lua")
+@pytest.mark.parametrize("over", [False, True], ids=["from_home", "over_junior"])
+@pytest.mark.parametrize("runtime", ["lua", "python"])
+def test_a_game_started_after_juniors_is_left_as_it_is(board, tmp_path, runtime, over):
+    """Moy's Jump played in Junior, then a game off the shelf, from the home or with Junior still
+    open: it starts once, its folder keeps every byte, and started again it finds its own sprites,
+    the Editor's sheet read between (Player.watch, ProjectStore.play_sheet)."""
+    import push_cart
+    main, src, found = FOREIGN[runtime]
+    local = tmp_path / "glass_foreign.moy"
+    local.mkdir()
+    (local / main).write_text(src, encoding="utf-8")
+    (local / "sprites.moygfx").write_text(("0" * 128 + "\n") * 128, encoding="utf-8")
+    (local / "manifest.json").write_text(
+        '{"format": "moy-1", "title": "%s", "version": 1, "main": "%s", "runtime": "%s", "fps": 30}'
+        % (FOREIGN_TITLE, main, runtime), encoding="utf-8")
+    push_cart.push_folder(board, glass.BOARD_DIR, str(local), local.name)
+    try:
+        board.pyval(RESCAN, timeout=60)
+        path = board.pyval("[c['path'] for c in ws.carts.all if c.get('title') == %r][0]"
+                           % FOREIGN_TITLE, strict=True)
+        was = board.pyval(_FOLDER % path, timeout=20, strict=True)
+        board.pyexec("ws.open_in_editor(ws.home.starter()); ws.run.project.read_only = True",
+                     timeout=30, strict=True)
+        _until(board, "ws.editor_app.junior", "opened Junior")
+        if not board.pyval("ws.editor_app.playing()", strict=True):
+            board.pyexec("ws.defer(ws.editor_app.junior_play)", strict=True)
+        _until(board, "ws.run.player.watch is not None", "played in Junior")
+        board.drain(1.0)
+        if not over:
+            board.pyexec("ws.home.go_home()", timeout=20, strict=True)
+            assert board.pyval("ws.run.player.watch is None and not ws.editor_app.junior", strict=True)
+        starts = board.pyval("ws.run.player._run_seq", strict=True)
+        board.cmd("run %s" % FOREIGN_TITLE, wait_for="REMOTE run", timeout=20)
+        board.drain(4.0)
+        assert not board.state(keys=("cart_error",)).get("cart_error")
+        assert board.pyval("ws.run.player.watch is None and not ws.editor_app.junior", strict=True)
+        found = "(ws.run.player._run_seq, %s)" % found
+        now = board.pyval(found, strict=True)
+        # over Junior on a desk the game has a run of its own, whose count begins again
+        assert now[1] == 0 and (now[0] == starts + 1 or over and now[0] == 1), "started once"
+        starts = now[0] - 1
+        assert board.pyval("ws.run.project.sheet.pix[8]", strict=True) == 0, "the Editor's is clean"
+        for n in (2, 3):
+            board.pyexec("ws.restart()", timeout=20, strict=True)
+            board.drain(0.5)
+            assert board.pyval(found, strict=True) == (starts + n, 0), "its own sprites again"
+        board.pyexec("ws.home.go_home()", timeout=20, strict=True)
+        board.drain(1.0)
+        assert board.pyval(_FOLDER % path, timeout=20, strict=True) == was
+    finally:
+        board.pyexec("ws.home.go_home()", timeout=20)
+        push_cart.remove_folders(board, [local.name])
+        _home_back(board)
+
+
+OWN = "# %s\ndef _update(dt):\n    pass\ndef _draw():\n    cls(%d)\n"
+
+
+@needs("console", "windowed")
+def test_the_editor_saves_into_the_cart_it_shows(board, tmp_path):
+    """Two games in windows and the Editor on a third: a game's window takes the focus and the
+    Editor has it back, and what is typed is in the Editor's cart alone (`EditorApp.served`)."""
+    import push_cart
+    names = ["glass_own_a.moy", "glass_own_b.moy", "glass_own_c.moy"]
+    for n, name in enumerate(names):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "main.py").write_text(OWN % (name[:11], n + 1), encoding="utf-8")
+        (d / "manifest.json").write_text(
+            '{"format": "moy-1", "title": "%s", "version": 1, "main": "main.py", '
+            '"runtime": "python", "fps": 30}'
+            % name[:11], encoding="utf-8")
+        push_cart.push_folder(board, glass.BOARD_DIR, str(d), name)
+    code = "open([c['path'] for c in ws.carts.all if c.get('title') == %r][0] + '/main.py').read()"
+    row = "[c for c in ws.carts.all if c.get('title') == %r][0]"
+    title = [n[:11] for n in names]
+    try:
+        board.pyexec(RESCAN, timeout=60)
+        def path(t):
+            return board.pyval("%s['path']" % (row % t), strict=True)
+        was = [board.pyval(_FOLDER % path(t), timeout=20, strict=True) for t in title[1:]]
+        board.pyexec("ws.home.open_desk()", timeout=20, strict=True)
+        for t in title[1:]:
+            board.cmd("run %s" % t, wait_for="REMOTE run", timeout=20)
+            board.drain(1.5)
+            assert not board.state(keys=("cart_error",)).get("cart_error")
+        board.pyexec("ws.open_in_editor(%s)" % (row % title[0]), timeout=30, strict=True)
+        board.drain(1.0)
+        board.pyexec("ws.text.set_menu_view('code')", timeout=20, strict=True)
+        board.drain(1.0)
+        key = board.pyval("[p.key for p in ws.procs.list if p.title() == %r][0]" % title[1],
+                          strict=True)
+        board.pyexec("ws.wm.move_focus(%r)" % key, timeout=20, strict=True)
+        board.drain(1.0)
+        assert board.pyval("ws.cart['title']", strict=True) == title[1]
+        board.pyexec("ws.wm.move_focus('menu')", timeout=20, strict=True)
+        board.drain(1.0)
+        assert board.pyval("(ws.cart['title'], ws.menu_view)", strict=True) == (title[0], "code")
+        board.pyexec("ws.editor.goto_row(0, 0); ws.editor.insert('#kq '); "
+                     "ws.history.edit_ms = __import__('time').ticks_ms()", strict=True)
+        _until(board, "%s[:4] == '#kq '" % (code % title[0]), "saved what was typed")
+        board.pyexec("ws.home.go_home(); ws.carts_store.saves_wait()", timeout=30, strict=True)
+        board.drain(1.0)
+        assert board.pyval(code % title[0], timeout=20, strict=True) == "#kq " + OWN % (title[0], 1)
+        assert [board.pyval(_FOLDER % path(t), timeout=20, strict=True) for t in title[1:]] == was
+    finally:
+        board.pyexec("ws.home.go_home()", timeout=20)
+        board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]", timeout=20)
+        push_cart.remove_folders(board, names)
+        _home_back(board)

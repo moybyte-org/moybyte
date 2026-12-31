@@ -200,3 +200,57 @@ def test_the_bench_is_one_table_of_known_buttons():
         assert e["why"] and e["play"] > 0
         for b, start, n, every in e["hold"]:
             assert b in p8_bench.BUTTONS and start >= 0 and n > 0 and every >= 0
+
+
+# A brown track with a car on it, which moves; what a cart that lost its
+# sheet draws instead is black.
+TRACK = """pico-8 cartridge // http://www.pico-8.com
+version 42
+__lua__
+x = 0
+function _update() x = x + 1 end
+function _draw() cls(4) rectfill(x, 60, x + 8, 66, 8) end
+"""
+
+
+def test_a_boards_picture_is_held_to_this_checkouts_by_its_colours(tmp_path):
+    """THE PICTURE: the same cart further on is alike, a black one is not,
+    and the pass fails on the second and keeps the share of both."""
+    _need_lua()
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "probe-1.p8").write_text(TRACK, encoding="utf-8")
+    entry = dict(ENTRY, steps=[], play=20)
+    local = str(tmp_path / p8_bench.folder("probe-1"))
+    assert p8_bench.build(entry, local, str(corpus)) == local
+    here = p8_bench.picture(local, 20)
+    later = p8_bench.picture(local, 60)
+    assert len(here) == 128 * 128 and here != later
+    assert p8_bench.alike(here, later) > 0.95
+
+    st = perf_pass.Stage.__new__(perf_pass.Stage)
+    st.b, st.conditions, st.log = None, {}, print
+    import board
+    shown = {"px": later}
+    grab, board.grab = board.grab, lambda b, source: (shown["px"], 128, 128)
+    try:
+        st._p8_look(entry, local)
+        assert st.conditions["p8_picture"]["probe-1"] > 0.95
+        shown["px"] = [0] * len(here)
+        with pytest.raises(RuntimeError, match="the wrong picture"):
+            st._p8_look(entry, local)
+        assert st.conditions["p8_picture"]["probe-1"] == 0.0
+    finally:
+        board.grab = grab
+
+
+def test_a_cart_that_stops_has_no_picture(tmp_path):
+    _need_lua()
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "probe-1.p8").write_text(TRACK.replace("x = x + 1", "x = x + nothing"),
+                                       encoding="utf-8")
+    local = str(tmp_path / p8_bench.folder("probe-1"))
+    p8_bench.build(ENTRY, local, str(corpus))
+    with pytest.raises(RuntimeError, match="stopped short of tick 20"):
+        p8_bench.picture(local, 20)

@@ -59,7 +59,7 @@ from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_ID
                             _mirrored, _pack, _svc_look, _tagged, _until, card_up, held, mirror,
                             sign_in, zero)
 from on_glass import ROOT
-from push_cart import MARK
+import push_cart
 
 # Moy Mesh's setup, the prefs both nodes must share to hear each other
 # (mesh.lua's setup: the region, the modem preset, the slot, the hop limit and
@@ -157,9 +157,10 @@ def _on_partner(carts):
             if had is not False:
                 continue
             pushed.append(cart.name)
-            _partner_py("ws._g['_gated'](lambda: (lambda f: (f.write('1'), f.close()))("
-                        "open(str(ws.carts_root).rstrip('/') + %r, 'w'))) and 1"
-                        % ("/%s/%s" % (cart.name, MARK)))
+            files = {n: str(cart / n) for n in push_cart.cart_files(str(cart))}
+            _partner_py("ws._g['_mark'](str(ws.carts_root).rstrip('/') + %r, %r, %r)"
+                        % ("/" + cart.name, push_cart.MARK,
+                           dict(push_cart.said(cart.name), holds=push_cart.holds(files))))
         yield
     finally:
         for args in [("desk",)] + [("remove", "--pushed", f) for f in pushed]:

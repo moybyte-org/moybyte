@@ -10,7 +10,9 @@ first says so.
 
 A console that was away from its desk and came back is no failure; `brought`
 notes it, and the check it was found before carries it as a property of its
-report.
+report. And each folder taken off the console's store, or left there for
+somebody to look at, is a line at the run's end and a property of the run
+(`stored`).
 
 tests/glass/conftest.py registers this module as a plugin."""
 
@@ -19,9 +21,10 @@ import warnings
 from pathlib import Path
 
 import pytest
+from _pytest.junitxml import xml_key
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-from suite_counts import BROUGHT, ENDED, NOT_RUN  # noqa: E402
+from suite_counts import BROUGHT, ENDED, NOT_RUN, STORE  # noqa: E402
 
 
 class RUN:
@@ -29,6 +32,7 @@ class RUN:
     told = False                    # its one failure is in a report
     raised = []                     # (a setup's error, the check it stopped first)
     brought = []                    # what `brought` noted since the last report
+    stored = []                     # what became of the store's folders
 
 
 def end(why):
@@ -40,6 +44,12 @@ def end(why):
 def brought(found):
     """The console was away from its desk (`found`) and is back at it."""
     RUN.brought.append(str(found))
+
+
+def stored(line):
+    """What a session did with the folders on its console's store."""
+    print("the store " + line)
+    RUN.stored.append(line)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -72,6 +82,15 @@ def pytest_runtest_makereport(item, call):
                         % (NOT_RUN, first[0]))
 
 
+@pytest.hookimpl(tryfirst=True)     # the XML is written by pytest's own
 def pytest_sessionfinish(session):
     if RUN.why:
         session.exitstatus = ENDED
+    xml = session.config.stash.get(xml_key, None)
+    for line in RUN.stored if xml else ():
+        xml.add_global_property(STORE, line)
+
+
+def pytest_terminal_summary(terminalreporter):
+    for line in RUN.stored:
+        terminalreporter.write_line("the store " + line)

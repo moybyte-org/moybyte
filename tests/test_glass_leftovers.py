@@ -30,6 +30,12 @@ def test_a_fixture_goes_only_by_a_killed_session_s_list():
     assert gl.sort_out([LUA], (LUA,), since=[]) == ([], []), "an install is the owner's"
 
 
+def test_an_edited_one_stays_under_any_name_and_is_told():
+    names = [LUA, gl.BENCH[0]]
+    assert gl.sort_out(names, (), since=[], edited=names) == ([], sorted(names))
+    assert not [f for f in KNOWN | set(gl.BENCH) if f.startswith("local.")]
+
+
 def test_a_cart_nobody_knows_stays_and_is_not_named():
     assert gl.sort_out(["doom.moy", "local.my_game.moy", "zbench.mine.moy"], (),
                        since=()) == ([], [])
@@ -62,7 +68,7 @@ def test_a_session_takes_the_leftovers_off_before_it_records_the_store(monkeypat
         assert b.store_before == ["doom.moy", LUA, "partypack.moy"]
     assert b.deleted == ["stuck_lua.moy", gl.BENCH[0]]
     said = capsys.readouterr().out
-    assert "taken off the store: " + gl.BENCH[0] in said
+    assert "at the opening, taken off: stuck_lua.moy, " + gl.BENCH[0] in said
     assert "not ours to take off: %s, partypack.moy" % LUA in said
 
 
@@ -116,6 +122,25 @@ def test_a_zero_s_suite_takes_off_what_a_killed_one_left(killed, capsys):
     gone = {web.FOUND, carts + LUA + "/manifest.json", keys + LUA[:-4] + "/k"} if killed else set()
     assert set(r.files) == set(files) - gone, "a mesh cart's node key is nobody's leftover"
     assert LUA in capsys.readouterr().out
+
+
+def test_a_zero_s_suite_leaves_what_a_person_made_or_edited_beside_it():
+    from types import SimpleNamespace
+    from glass import test_web as web
+    carts = web.CARTS + "/"
+    files = {carts + LUA + "/manifest.json": _manifest(LUA), carts + LUA + "/journal/journal.jsonl": b"{}",
+             web.FOUND: json.dumps([web.CARTS]).encode()}
+    r = Store(files)
+    web._take_leftovers(r)
+    assert set(r.files) == set(files) - {web.FOUND}, "a page's edits are in the journal"
+    r.run = lambda _src: ""
+    z = SimpleNamespace(name="zero", kept={}, benched=set(), edited={}, before_files={}, before_services={},
+                        before_tree=r.tree(web.STORE), before_carts={}, made={carts + "local.new_cart.moy"})
+    r.files[web.FOUND] = web._found(z)
+    for f in ("local.new_cart.moy", "local.theirs.moy", "zbench.files.moy"):
+        r.files[carts + f + "/main.py"] = b"x"
+    left = web._give_back(z, r)
+    assert {p for p, _size in left} == {carts + "local.theirs.moy", carts + "local.theirs.moy/main.py"}
 
 
 @pytest.mark.parametrize("version, benched", [(7, True), (8, False)])

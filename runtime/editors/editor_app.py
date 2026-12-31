@@ -154,6 +154,13 @@ class _HeadDamage:
         self.ws.mark_dirty()
 
 
+def _owned(fn):
+    """`fn` on the run of the cart the Editor has open (`EditorApp.served`)."""
+    def call(self, *a, **k):
+        return self.served(fn, self, *a, **k)
+    return call
+
+
 class EditorApp:
     """The authoring app: a project opened across a tab ladder + PLAY. Holds a `ws`
     back-ref (the shared draw toolkit + services seam every surface uses) and the
@@ -187,6 +194,7 @@ class EditorApp:
         # the next Play a fresh start (`start_owed`, its tabs).
         self.restart_owed = False
         self.start_owed = ()
+        self._tab_was = None    # the tab another cart's opening closed (`put_by`)
         # The theme mode (runtime/editors/theme_editor.py): the theme package open in
         # place of a cart (a ThemeDoc, else None), where Done returns to, and
         # the tab the Editor held before it.
@@ -245,6 +253,7 @@ class EditorApp:
         whatever its (unreadable) schema says: that tab is where the break is
         reported and where the file that caused it is offered."""
         self.project = project
+        self._tab_was = None
         ws = self.ws
         h = project.cart.get("h") if project.cart else None
         if h and ws.history.store.writable() and not project.read_only:
@@ -384,6 +393,7 @@ class EditorApp:
         self.junior_host().junior_shown(True)
         ws.wm.note_content_change()
         self.set_tab("blocks")
+        self.junior_host().junior_view().opened()
         wm = ws.wm
         win = getattr(wm, "windows", {}).get("menu")
         if win is not None and win.saved is None and hasattr(wm, "toggle_max"):
@@ -416,6 +426,12 @@ class EditorApp:
         ws.wm.note_content_change()
         self.zone_gen += 1
         ws.bar_layer.invalidate()
+
+    def leave_project(self):
+        """Another workspace takes the place of the Editor's: Junior was the
+        cart's that was open, and only an opening (`open`) shows it on one."""
+        if self.junior:
+            self._junior_off()
 
     def leave_junior(self, tab="blocks", block=None):
         """The full Editor on the open cart, from Junior: on tab `tab`, or
@@ -599,9 +615,7 @@ class EditorApp:
         (docs/junior_learning_2026-12.md §4.1). A tick's and not a draw's,
         for Junior draws only as something on its page changes."""
         j = self._junior()
-        if j is None:
-            self.ws.run.player.watch = None
-        elif self.junior_runs():
+        if j is not None and self.junior_runs():
             j.watched(dt)
             way = self.way()
             if way is not None:
@@ -717,6 +731,8 @@ class EditorApp:
         keyboard between game (raw) and text (ASCII) modes. `EditorApp.tab` is the
         source of truth; ws.menu_view projects onto it."""
         ws = self.ws
+        if not self.come_back():
+            return
         ws.mark_dirty()             # sub-view change always repaints (#44)
         if view in THEME_TABS:
             self.theme_tab(view)
@@ -878,6 +894,7 @@ class EditorApp:
         if self.theme is not None:
             return                   # the theme mode runs nothing
         ws = self.ws
+        self.come_back(end=True)
         ws.mark_dirty()             # back to the desktop repaints (#44)
         if self.tab == "music" and ws.music_ui.music_preview is not None:
             ws.music_ui._stop_music_preview()   # don't let a preview leak into the cart resume
@@ -912,7 +929,7 @@ class EditorApp:
                 if j is not None:       # Junior's game starts on its level (junior.py, "The level")
                     ws.run.player.config_over = {"level": j.start_level()}
                 if self.junior:
-                    ws.run.player.watch = self._junior_watch
+                    ws.run.player.watch_next = self._junior_watch
                 ws.start()
         elif self.tab == "scene":
             # Scenes are consumed ONCE at _init (#85 Variant A) -- a resumed cart
@@ -932,8 +949,8 @@ class EditorApp:
                 ws.saves.save_config()
         project = ws.run.project
         if ws.cart is not None and self.tab not in ("code", "blocks", "scene", "cards") \
-                and (restart or owed or project.play_world()):
-            ws.start()              # Restart: from the start, whatever the tab
+                and (restart or owed or ws.run.player.pid is None or project.play_world()):
+            ws.start()              # Restart, or a run that has ended: from the start, whatever the tab
         else:
             project.play_world()     # E-02: the Editor's map and scenes, where edited
         if self.restart_owed:
@@ -1419,6 +1436,7 @@ class EditorApp:
         else:
             defer(self.flush_pending, toast=False, paints=False)
 
+    @_owned
     def flush_pending(self, wait=True):
         """Pay every commit `commit_later` owes, oldest first. Idempotent and
         cheap when nothing is owed, which is every frame but the one after a
@@ -1433,13 +1451,110 @@ class EditorApp:
         if wrote:
             self.ws.mark_dirty()      # a commit may move what the Editor shows
 
+    def put_by(self):
+        """Another cart opens where the Editor's stood: what its tab holds is
+        written, and the tab kept for `come_back`."""
+        self.save_current()
+        self.leave_project()
+        if self._tab_was is None:
+            self._tab_was = self.tab
+        self.tab = None
+
+    def reopened(self, project):
+        """`project` was read from the store behind a `put_by`: where it is the
+        Editor's own cart, and nothing the store refused waits in the one it
+        had, it is the one the Editor goes on with. A parked Editor goes as
+        that cart runs (`Spine.editor_holds`)."""
+        was = self.project
+        if (was is not None and was.cart and not was.unsaved and not self.ws.wm.is_parked("menu")
+                and was.cart.get("path") == project.cart.get("path")):
+            self.project = project
+
+    def own_run(self):
+        """The run of the cart the Editor has open: the front's, one in the
+        running set, or where that cart has none a run that plays nothing."""
+        ws, p = self.ws, self.project
+        if p is None or ws.run.project is p:
+            return ws.run
+        run = ws.procs.run_of(p)
+        return run if run is not None else ws.procs.idle_run(p)
+
+    def served(self, fn, *a, **k):
+        """`fn` with the Editor's own cart as the open one, whichever run is
+        in front: what the Editor writes, and the journal of it, goes to the
+        cart it shows."""
+        ws = self.ws
+        was, own = ws.run, self.own_run()
+        if own is was:
+            return fn(*a, **k)
+        ws.run = own
+        try:
+            return fn(*a, **k)
+        finally:
+            if ws.run is own:
+                ws.run = was
+
+    def strayed(self):
+        """Whether another cart's run is in front of the one the Editor has open."""
+        p = self.project
+        return (p is not None and p is not self.ws.run.project and self.theme is None
+                and bool(p.cart) and not p.cart.get("gone"))
+
+    def come_back(self, end=False):
+        """The Editor has the keys again: its cart's run is the front one, as
+        a game's is that takes the focus. What another cart's opening closed
+        of its tabs is built again. False, and the person asked to close
+        it, where the front run can't go on beside it; with `end` that run
+        ends, as at a launch."""
+        ws = self.ws
+        if not self.strayed():
+            tab, self._tab_was = self._tab_was, None
+            if tab is not None and self.project is not None and self.project.cart:
+                self._again(tab)
+            return True
+        self.save_current()
+        gone = ws.procs.run_of(self.project) is None
+        if not ws.procs.bring(self.project, end):
+            if "src" in self.project.cart:
+                ws.procs.refuse(self.project.cart, ("desktop",), self._come_anyway)
+            else:
+                ws.notices.notice("Couldn't open %.24s. Try again."
+                                  % (self.project.cart.get("title") or "that cart"), "", "warn")
+            return False
+        self.project = ws.run.project
+        tab, self._tab_was = self._tab_was, None
+        if gone:
+            ws.start(playtest=True)     # as `open_in_editor` does: ready for PLAY
+            if tab is None:
+                ws.music_ui.reset()     # its sounds are the run's
+                if self.tab == "music":
+                    self.build_tab("music")
+        if tab is not None:
+            self._again(tab)
+        ws.mark_dirty()
+        return True
+
+    def _again(self, tab):
+        """The Editor on its project afresh, at `tab`."""
+        self.open(self.project)
+        if not self.junior and tab != self.tab:
+            self.set_tab(tab)
+
+    def _come_anyway(self):
+        """The front game was closed for it."""
+        self.come_back(end=True)
+        self.ws.wm.move_focus("menu")
+
     def release(self):
         """The Editor was left with its workspace (`Workstation.release_editor`):
-        it lets go of the project and of its head row's page, which the next
-        visit makes again (`bar_zone`)."""
+        it lets go of the project, of Junior with it, and of its head row's
+        page, which the next visit makes again (`bar_zone`)."""
+        self.leave_project()
         self.project = None
+        self._tab_was = None
         self._head_zone = None
 
+    @_owned
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the
         theme mode's text, else the open tab, written, and Junior quiet."""
@@ -1448,10 +1563,15 @@ class EditorApp:
             self.ws.look.save_theme()
         else:
             self.save_current()
-            p = self.project
-            if p is not None and p.unsaved:
-                self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
+            self.say_unsaved()
 
+    def say_unsaved(self):
+        """The person told where the store refused what the Editor holds."""
+        p = self.project
+        if p is not None and p.unsaved:
+            self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
+
+    @_owned
     def keep(self):
         """What the Editor holds unsaved, written now, the Editor as it was:
         False when the storage refused it."""
@@ -1468,6 +1588,7 @@ class EditorApp:
         finally:
             p.save_failed = p.save_failed or failed and p.config_owed
 
+    @_owned
     def save_current(self, finish=True):
         """Hard-commit the ACTIVE tab (#111: the autosave-only model's persist verb --
         SAVE was a tap dispatching here; now every exit path calls this directly:
@@ -1510,6 +1631,7 @@ class EditorApp:
         if finish and self.project is not None:
             self.project.finish_code()
 
+    @_owned
     def save_tab(self, tab):
         """Route ONE tab's commit to that tab's own persist verb, skipping a tab
         the clean guard can prove has nothing to write. The body `save_current`

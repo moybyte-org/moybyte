@@ -91,6 +91,14 @@ def test_a_console_found_in_an_app_is_taken_to_its_desk_and_it_is_said(run):
     assert len(got.brought) == 1 and got.brought[0].startswith("before test_b") and "'desktop'" in got.brought[0]
 
 
+def test_the_launcher_a_game_was_left_to_is_no_app(run):
+    said, rc, got = run("LEFT = {'stack': ['launcher'], 'desk': False, 'order': []}\n"
+                        "def test_a(board): board.at = LEFT\n"
+                        "def test_b(board): assert board.at == LEFT and not board.did\n"
+                        "def test_c(board): board.at = DESK\n")
+    assert (rc, got.passed, got.brought) == (0, 3, []), said
+
+
 @pytest.mark.parametrize("lost", ["board.at, board.by_hand = APP, APP", "board.at = None",
                                   "board.adrift = 'a start that ended nowhere'"])
 def test_where_its_desk_is_not_a_tap_away_one_start_brings_it_back(run, lost):

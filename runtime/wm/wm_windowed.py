@@ -2126,6 +2126,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if key == old:
             self._raise(key)
             return
+        ed = self.ws.built("editor_app") if key == "menu" else None
+        if ed is not None and not ed.come_back():
+            return                      # the front game can't go on beside the Editor's
         self.focus_key = key
         self._raise(key)
         p = self.ws.procs.by_key.get(key)

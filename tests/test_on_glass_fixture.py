@@ -47,7 +47,7 @@ class _FakeBoard:
                  expect_board="tdeck", state_reply="STATE {}",
                  reset_is_damage=False, store=("celeste.moy", "doom.moy"),
                  marked=(), at_rest=None, py=None, consent=None,
-                 recorded=(), where=("/sd/moybyte/carts", 1946119, 848138026)):
+                 recorded=(), where=("/sd/moybyte/carts", 1946119, 848138026), kept=None, edited=()):
         self.at_rest = {} if at_rest is None else at_rest
         # the consent records: the store's row, and the console's in RAM
         self.row = {"moybyte.notes": {"perms": ["prefs"], "off": []}} if consent is None \
@@ -58,6 +58,7 @@ class _FakeBoard:
                    "py boot.done": "PY True"} if py is None else py
         self.store = list(store)
         self.marked = set(marked)
+        self.kept, self.edited = dict(kept or {}), edited      # {folder: why it stays}, those with a journal
         self.deleted = []
         self.recorded = list(recorded)
         self.where = where                    # push_cart.STORE_ID's answer
@@ -102,9 +103,10 @@ class _FakeBoard:
 
     def pyval(self, expr, timeout=30.0, strict=False):
         """The store helpers `session()` calls (push_cart.STORE), answered from
-        a list of folders: `_folders` lists them with their marks, `_remove`
-        removes the ones it names that hold the mark it is given (any with
-        none), `_mark` marks one; and push_cart.install's own asks."""
+        a list of folders: `_folders` lists them with the marked judged free
+        to go, `_remove` removes the ones it names that are (any with no
+        marks), `_mark` marks one; and push_cart.install's own asks. The
+        judge itself is the board's code, run in the tests over `_console`."""
         if on_glass.SCREEN in expr:           # no killed check left the screen turned
             return None
         self.calls.append(("pyval", timeout))
@@ -128,20 +130,26 @@ class _FakeBoard:
             return False
         if expr == push_cart.STORE_ID:
             return self.where
+        if expr == "str(ws.carts_root)":
+            return self.where[0]
         if expr.startswith("ws._g['_folders']"):
-            return sorted([f, f in self.marked] for f in self.store)
+            return [[f, self.kept.get(f, "" if f in self.marked else None)] for f in sorted(self.store)]
         arg = ast.literal_eval(re.search(r"\]\((.*)\)$", expr).group(1))
         if expr.startswith("ws._g['_remove']"):
-            named, mark = arg
+            named, marks, _by = arg
             off = [f for f in named if f in self.store and (
-                mark is None or (f in self.marked and f not in self.recorded))]
+                marks is None or (f in self.marked and f not in self.recorded))]
             self.deleted += off
             self.store = [f for f in self.store if f not in off]
             self.marked -= set(off)
-            return 1
+            return off, [[f, "its mark names no folder"] for f in named if f in self.store and f not in off]
         if expr.startswith("ws._g['_mark']"):
-            self.marked.add(arg.rsplit("/", 2)[-2])
+            path, _mark, said = arg
+            assert path.endswith("/" + said["folder"]) and said["by"] == os.environ[push_cart.SUITE]
+            self.marked.add(said["folder"])
             return 1
+        if expr.startswith("ws._g['_ls']"):
+            return ["journal"] if arg.rsplit("/", 1)[-1] in self.edited else ["main.py"]
         raise AssertionError("an expression session() does not send: %r" % expr)
 
     def close(self):
@@ -371,20 +379,25 @@ def test_the_board_itself_refuses_a_folder_no_push_made(tmp_path, monkeypatch):
         (d / "moybyte.star_catcher.moy").mkdir(parents=True)
     for f in ("doom.moy", "partypack.moy", "moymesh.moy"):
         (card / f).mkdir()
+    monkeypatch.setenv(push_cart.SUITE, "this")
+    make = lambda g, at, f: g["_make"](str(at / f), push_cart.MARK, push_cart.said(f))  # noqa: E731
+    marks = (push_cart.MARK,)
     g, gone = _console(internal, monkeypatch)
-    assert g["_make"](str(internal / "doom.moy"), push_cart.MARK) == 1
-    assert g["_make"](str(internal / "doom.moy"), push_cart.MARK) == 0, "made once"
-    assert g["_make"](str(internal / "moybyte.star_catcher.moy"), push_cart.MARK) == 0
+    assert make(g, internal, "doom.moy") == 1
+    assert make(g, internal, "doom.moy") == 0, "made once"
+    assert make(g, internal, "moybyte.star_catcher.moy") == 0
     names = sorted(os.listdir(internal)) + ["partypack.moy", "moymesh.moy"]
 
     g, gone = _console(card, monkeypatch, installed=("partypack.moy",))
-    (card / "partypack.moy" / push_cart.MARK).write_text("1")
+    (card / "partypack.moy" / push_cart.MARK).write_text(json.dumps(push_cart.said("partypack.moy")))
     before = sorted(os.listdir(card))
-    assert g["_remove"](names, push_cart.MARK) == 0
+    off, stay = g["_remove"](names, marks, "this")
+    assert off == [] and dict(stay)["partypack.moy"] == "an install"
+    assert dict(stay)["moymesh.moy"] == "no push of a tool made it"
     assert (sorted(os.listdir(card)), gone) == (before, [])
 
     g, gone = _console(internal, monkeypatch)
-    g["_remove"](names, push_cart.MARK)
+    assert g["_remove"](names, marks, "this")[0] == ["doom.moy"]
     assert gone == ["doom.moy"] and os.listdir(internal) == ["moybyte.star_catcher.moy"]
     g["_remove"](["moybyte.star_catcher.moy"])
     assert os.listdir(internal) == [], "a person named it"
@@ -393,7 +406,7 @@ def test_the_board_itself_refuses_a_folder_no_push_made(tmp_path, monkeypatch):
 def test_a_parent_that_cannot_be_listed_makes_and_marks_nothing(tmp_path, monkeypatch):
     g, _gone = _console(tmp_path, monkeypatch)
     with pytest.raises(OSError):
-        g["_make"](str(tmp_path / "not_there" / "doom.moy"), push_cart.MARK)
+        g["_make"](str(tmp_path / "not_there" / "doom.moy"), push_cart.MARK, push_cart.said("doom.moy"))
 
 
 def test_every_removal_goes_through_the_one_door():
@@ -463,7 +476,7 @@ def test_a_board_that_never_listed_its_store_is_left_alone(monkeypatch):
 def test_a_store_that_cannot_be_given_back_warns_and_does_not_raise(monkeypatch):
     _install(monkeypatch, attach_only=True)
     monkeypatch.setattr(_FakeBoard, "pyval", lambda self, expr, **kw: (
-        sorted([f, f in self.marked] for f in self.store) if "_folders" in expr else 1))
+        [[f, "" if f in self.marked else None] for f in self.store] if "_folders" in expr else 1))
     with pytest.warns(UserWarning, match="left folders on the store"):
         with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
             _push(b, "stuck.moy")
@@ -911,12 +924,12 @@ def test_a_suite_leaves_the_folders_somebody_elses_script_pushed(tmp_path, monke
     store = tmp_path / "carts"
     store.mkdir()
     g, gone = _console(store, monkeypatch)
-    g["_make"](str(store / "trial.moy"), push_cart._own_mark())
-    monkeypatch.setenv(push_cart.SUITE, "1")
-    g["_make"](str(store / "fixture.moy"), push_cart._own_mark())
-    assert g["_folders"](push_cart.MARK) == [["fixture.moy", True], ["trial.moy", False]]
-    g["_remove"](["fixture.moy", "trial.moy"], push_cart._may_take())
+    g["_make"](str(store / "trial.moy"), push_cart._own_mark(), push_cart.said("trial.moy"))
+    monkeypatch.setenv(push_cart.SUITE, "this")
+    g["_make"](str(store / "fixture.moy"), push_cart._own_mark(), push_cart.said("fixture.moy"))
+    assert g["_folders"]((push_cart.MARK,), "this") == [["fixture.moy", ""], ["trial.moy", None]]
+    g["_remove"](["fixture.moy", "trial.moy"], push_cart._may_take(), "this")
     assert gone == ["fixture.moy"] and os.listdir(store) == ["trial.moy"]
     monkeypatch.delenv(push_cart.SUITE)
-    g["_remove"](["trial.moy"], push_cart._may_take())
+    g["_remove"](["trial.moy"], push_cart._may_take(), None)
     assert os.listdir(store) == []

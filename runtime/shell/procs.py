@@ -574,9 +574,9 @@ class Procs:
         else:
             self.ws.open(cart, counted=True)
 
-    def refuse(self, cart, keys):
+    def refuse(self, cart, keys, then=None):
         """The admission's refusal: the confirm dialog naming what to close,
-        whose Close closes it and opens `cart`."""
+        whose Close closes it and opens `cart`, or does `then`."""
         ws = self.ws
         names = []
         for k in keys:
@@ -586,11 +586,11 @@ class Procs:
             str(cart.get("title") or "This cart")[:14],
             "them" if len(names) > 1 else "it")
 
-        def then():
+        def close():
             for k in keys:
                 self.close_key(k)
             ws.open(cart)
-        ws.confirm.ask_close(title, line, then)
+        ws.confirm.ask_close(title, line, then or close)
 
     def title_of(self, key):
         if key == FRONT:
@@ -868,12 +868,60 @@ class Procs:
         ws.close_popover()
         ws.spine.play(ws.launcher_layer)
 
+    def run_of(self, project):
+        """The run that holds `project` itself, or None: another Project of the
+        same cart has a sheet, a map and texts of its own."""
+        if self.ws.run.project is project:
+            return self.ws.run
+        for p in self.list:
+            if p.run.project is project:
+                return p.run
+        return None
+
+    def idle_run(self, project):
+        """A run for `project` that plays nothing, in no window."""
+        w = self._made(self.ws.run.canvas, None)
+        w.project = project
+        return w
+
+    def bring(self, project, end=False):
+        """The run of the Editor's `project` is the front one (`EditorApp.come_back`):
+        True once it is. The front run joins the running set; one that cannot
+        stays, or with `end` ends as a launch ends it."""
+        ws = self.ws
+        run = self.run_of(project)
+        if run is ws.run:
+            return True
+        for p in self.list:
+            if p.run is run:
+                self.promote(p)
+                return True
+        cart = project.cart
+        ws.carts.rehydrate(cart)
+        if "src" not in cart:
+            return False                # its folder or the heap said no
+        if self.front_shown():
+            live = self._front_live()
+            if live and not end and not self._detachable():
+                return False
+            if not (live and self._detachable() and self.detach()):
+                ws.run.player.release_world()
+                if not self.handheld():
+                    ws.wm.remove_kind(FRONT)
+        ws.run.project = project
+        ws.run.fat_cart = cart
+        return True
+
     def promote(self, p):
         """Focus reached Proc `p`'s window: its run becomes the front one.
         A front game in a window takes its place as a Proc; an emptied front
         Run becomes the spare."""
         ws = self.ws
         wm = ws.wm
+        ed = ws.built("editor_app")
+        if ed is not None and ed.project is not None and ed.project is ws.run.project:
+            if not ed.keep():       # it goes on over its own cart, nothing owed
+                ed.say_unsaved()
         live = FRONT in getattr(wm, "windows", {})
         if live:
             self._uncover()
@@ -975,6 +1023,10 @@ class Procs:
             self.account(now)
         ws = self.ws
         wm = ws.wm
+        ed = ws.built("editor_app")
+        if ed is not None and ed.strayed() and wm.input_kind() == "menu":
+            if not ed.come_back(end=self.handheld()):
+                wm.move_focus(FRONT)
         if not self.list:
             if (self._front_min is not None or getattr(wm, "windows", None) is not None
                     or wm.stack.has(FRONT) and wm.stack.top() != FRONT):

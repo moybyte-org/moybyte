@@ -360,6 +360,13 @@ class HistoryRouter:
     # -- the bar pair --------------------------------------------------------
 
     def undo(self):
+        """`_undo` on the cart the Editor has open, where it has the keys."""
+        app = self.ws.built("editor_app")
+        if app is None or self.ws.wm.input_kind() != "menu":
+            return self._undo()
+        return app.served(self._undo)
+
+    def _undo(self):
         """Undo one step for the active Editor tab (#111). A tab with an in-RAM
         op-history (paint/map strokes, code typing bursts, block edits) UNWINDS it
         FIRST (one stroke/gesture/burst/edit/field tweak), and only once that's
@@ -378,6 +385,13 @@ class HistoryRouter:
         return self._journal_walk(False)
 
     def redo(self):
+        """`_redo` on the cart the Editor has open, where it has the keys."""
+        app = self.ws.built("editor_app")
+        if app is None or self.ws.wm.input_kind() != "menu":
+            return self._redo()
+        return app.served(self._redo)
+
+    def _redo(self):
         """Re-apply one step (the inverse of undo): local op-history redo first,
         then the durable journal redo. Returns True iff a step was taken."""
         doc = self._theme()
@@ -794,7 +808,7 @@ class HistoryRouter:
         app = self.ws.built("editor_app")
         if app is None or app.playing():
             self.settle()
-            self.ws.start()
+            self.ws.restart()
         elif "code" not in app.start_owed:
             app.start_owed = app.start_owed + ("code",)
 
@@ -861,19 +875,13 @@ class HistoryRouter:
 
         True where the pass is spent, by a collection or main.py's last piece."""
         p = self.ws.run.project
-        p.saver_look()
-        if p.code_owed() and not self.pointer_down and not p.saver_busy():
-            if not self.rests():
-                # collected before a long text is made, and before the last piece starts the saver's writes
-                if self.ws.heap_spent(HEAP_LAST) if p.fresh_next else self.ws.heap_spent():
-                    return True
-                if p.make_code(CODE_FRAME_MS):
-                    return True
-        if p.world_owed and not p.saver_busy():
-            p.follow_world()
+        if self._owed_step(p):
+            return True
+        app = self.ws.built("editor_app")
+        if app is not None and app.strayed():
+            return self._stray_step(app)
         if self.edit_ms is None:
             return
-        app = self.ws.built("editor_app")
         ro = self.ws.run.project.read_only
         if ro and app is not None and app.edited():
             app.refuse_edit()             # a read-only project: the edit taken back
@@ -894,7 +902,7 @@ class HistoryRouter:
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses
         elif view == "code":
-            self._autosave_code()         # the compile gate is code's alone
+            self.ws.editor_app.served(self._autosave_code)    # the compile gate is code's alone
         else:
             self._autosave_tab()
         if out.save_failed:
@@ -903,10 +911,47 @@ class HistoryRouter:
         elif not p.saver_busy():
             self.landed()
 
-    def rests(self):
-        """Whether main.py's making waits for the edits to rest."""
+    def _owed_step(self, p):
+        """What Project `p`'s saves have still to come: the saver's answers, a
+        piece of main.py, the manifest's world. True where the pass is spent."""
+        p.saver_look()
+        if p.code_owed() and not self.pointer_down and not p.saver_busy():
+            if not self.rests(p):
+                # collected before a long text is made, and before the last piece starts the saver's writes
+                if self.ws.heap_spent(HEAP_LAST) if p.fresh_next else self.ws.heap_spent():
+                    return True
+                if p.make_code(CODE_FRAME_MS):
+                    return True
+        if p.world_owed and not p.saver_busy():
+            p.follow_world()
+
+    def _stray_step(self, app):
+        """Another cart's run is in front of the Editor's: its cart was saved
+        as that came, and only what the store refused then is tried again."""
+        p = app.project
+        if self._owed_step(p):
+            return True
+        if self.edit_ms is None and p.unsaved and not p.saver_busy():
+            self.retry()
+        if (self.edit_ms is None or self.pointer_down
+                or _ticks_diff(_ticks_ms(), self.edit_ms) < self._window(self.edit_debounce_ms)):
+            return
+        self.edit_ms = None
+        if p.unsaved:
+            p.save_failed = False
+            app.save_current(finish=False)
+            if p.save_failed:
+                if self.edit_ms is None:
+                    self.retry()
+            elif not p.saver_busy():
+                self.landed()
+
+    def rests(self, p=None):
+        """Whether the making of `p`'s main.py (None: the front run's) waits
+        for the edits to rest."""
+        p = p or self.ws.run.project
         t = _ticks_ms()
-        return (_ticks_diff(t, self.ws.run.project.owed_ms) < CODE_REST_MS
+        return (_ticks_diff(t, p.owed_ms) < CODE_REST_MS
                 or self.edit_ms is not None and _ticks_diff(t, self.edit_ms) < CODE_REST_MS)
 
     def landed(self):

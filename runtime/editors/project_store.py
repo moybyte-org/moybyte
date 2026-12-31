@@ -424,7 +424,7 @@ class ProjectStore:
         self.config = None
         self._sheet = None            # SpriteSheet for the open cart: `sheet`
         self._sheet_later = False     # built at its first read (`defer_sheet`)
-        self.on_sheet = None          # called with the sheet a deferred read built
+        self.on_sheet = None          # called with the run's sheet a deferred read made
         self._tilemap = None          # TileMap for the open cart (#32): `tilemap`
         self._flags = None            # 512 tile flag bytes (SPEC.md 3.5): `flags`
         self._scenes = None           # Scenes (#85), the placed-actor scenes: `scenes`
@@ -454,7 +454,8 @@ class ProjectStore:
         self.play_flags = None        # the run's own tile flags (`play_world`)
         self._flags_seen = None       # the Editor's flags as the run last took them
         self._play_sheet = None       # the run's own sheet: `play_sheet`
-        self._play_sheet_at = None    # ...and the Editor's `gen` it was copied at
+        self._sheet_seen = None       # the Editor's pixels as the run last took them
+        self._sheet_at = None         # ...and its sheet's `gen` then
         self._run_own = False         # the run's world is its own, not the Editor's copy
         self._run_reads = False       # ...which it reads from the folder in C
         self._made_for = None         # the cart `open_made_code` last checked
@@ -466,29 +467,67 @@ class ProjectStore:
     @property
     def sheet(self):
         """The open cart's SpriteSheet; a deferred one (`defer_sheet`) is built
-        here, at its first read, and handed to `on_sheet`."""
+        here, at its first read. A run in C that draws on a sheet out of
+        this heap takes one here (`on_sheet`, with what it drew), so an edit
+        reaches it (`sheet_edits`)."""
         if self._sheet_later:
             self._sheet_later = False
             self._sheet = self._build_sheet()
             if self.on_sheet is not None:
-                self.on_sheet(self._sheet)
+                self._play_sheet = self._sheet.copy()
+                self.on_sheet(self._play_sheet)
+            self._see_sheet()
         return self._sheet
 
     @sheet.setter
     def sheet(self, value):
         self._sheet = value
         self._sheet_later = False
+        self._sheet_at = None
 
     @property
     def play_sheet(self):
-        """The sheet the run draws from: the Editor's, shared, but where a
-        run has one of its own (junior_sign.py)."""
-        return self.sheet if self._play_sheet is None else self._play_sheet
+        """The run's own sheet, made at its first read after a start
+        (`play_world`): built from the cart where nothing has read the
+        Editor's, which is left unbuilt, else a copy of the Editor's. What the
+        cart `sset`s is the run's, never the Editor's or the next start's."""
+        if self._play_sheet is None:
+            if self._sheet_later:
+                self._play_sheet = self._build_sheet()
+            elif self._sheet is not None:
+                self._play_sheet = self._sheet.copy()
+                self._see_sheet()
+        return self._play_sheet
 
-    @play_sheet.setter
-    def play_sheet(self, value):
-        self._play_sheet = None if value is self._sheet else value
-        self._play_sheet_at = None if value is None else self._sheet.gen
+    def _see_sheet(self):
+        """The Editor's pixels as they stand are what the run has."""
+        sh = self._sheet
+        if self._play_sheet is None or sh is None:
+            return
+        if self._sheet_seen is None or len(self._sheet_seen) != len(sh.pix):
+            self._sheet_seen = _mem.buf(len(sh.pix))
+        self._sheet_seen[:] = sh.pix
+        self._sheet_at = sh.gen
+
+    def sheet_edits(self):
+        """The Editor's sprite edits since the run last took them, in the
+        run's own sheet (EDITOR_LAYOUT.md E-02): the pixels that changed and no
+        other, so what the cart `sset` elsewhere stays. A frame with no edit
+        compares two numbers."""
+        sh, play, seen = self._sheet, self._play_sheet, self._sheet_seen
+        if sh is None or play is None or seen is None or sh.gen == self._sheet_at:
+            return
+        w = sh.w
+        now = memoryview(sh.pix)
+        was = memoryview(seen)
+        put = play.pix
+        for at in range(0, min(len(now), len(was), len(put)), w):
+            if now[at:at + w] != was[at:at + w]:
+                for k in range(at, at + w):
+                    if now[k] != was[k]:
+                        put[k] = now[k]
+        play.gen += 1
+        self._see_sheet()
 
     def defer_sheet(self):
         """The open cart's sheet built at its first read, not now: a run in C
@@ -733,10 +772,10 @@ class ProjectStore:
     def play_world(self, fresh=False, own=False, build=False):
         """The run's own map, scenes and tile flags (EDITOR_LAYOUT.md E-02): a
         running cart reads and writes these, never the Editor's, so a map or
-        scene edit waits for the next Play while sprite and sound edits (the
-        sheet and the bank, shared) reach it at once, and a flag edit at its
-        next frame (`flag_edits`). `fresh` (a run's start) copies all three
-        anew; otherwise (Play, Restart) the map and the scenes take the
+        scene edit waits for the next Play while a sound edit (the bank,
+        shared) reaches it at once, a sprite's and a flag's at its next frame
+        (`sheet_edits`, `flag_edits`). `fresh` (a run's start) copies all three
+        anew, and lets go of the last run's sheet (`play_sheet`); otherwise (Play, Restart) the map and the scenes take the
         Editor's only where they changed since the last copy, in place, so
         a resumed run keeps its own `mset`s over a map nobody edited. True
         where the map's size changed, which a running cart cannot take in
@@ -747,11 +786,9 @@ class ProjectStore:
         (`own_world`), and with `build` (a Python run) its own is built here
         from the folder, the Editor's left unbuilt. A Play after the Editor
         changed its map or scenes answers True, a restart, which then takes
-        the Editor's. So does one after an edit to a sheet the run has a
-        copy of (`play_sheet`)."""
-        if not fresh and self._play_sheet is not None and self._play_sheet_at != self._sheet.gen:
-            return True
+        the Editor's."""
         if fresh:
+            self._play_sheet = None
             self._run_own = bool(own and self._world_later)
             self._run_reads = not build
             if self._run_own:
@@ -943,7 +980,10 @@ class ProjectStore:
         """The saver could not write: said, and tried again at the tab's next
         quiet moment."""
         self.save_failed = True
-        self.ws.cart_error = what + ": " + self.why(rc)
+        if self.ws.run.project is self:
+            self.ws.cart_error = what + ": " + self.why(rc)
+        else:                       # another game is in front: no error of its
+            self.ws.notices.notice("Your last change isn't saved", self.why(rc), "warn")
         print("Moybyte save failed:", what, rc)
         self.ws.history.retry()
         self.ws.mark_dirty()
@@ -1335,6 +1375,7 @@ class ProjectStore:
             # Neither is true of a KEPT write: the code is on disk and still
             # broken, so a stale crash panel is not stale and re-arming the guard
             # would just let the same cart strike out again.
+            self.now_saved((file,))
             if parsed:
                 ws.cart_error = None
                 ws.spine.forgive_app(self.cart)
@@ -1343,6 +1384,9 @@ class ProjectStore:
         except Exception as exc:  # noqa: BLE001
             txt = GONE if self.cart.get("gone") else _err_text(exc)
             self.save_failed = True
+            self.unsaved[file] = getattr(exc, "errno", None) or 12
+            self.owe(file, lambda: file in self.unsaved
+                     and self.commit_code(src, quiet, force, name))()
             ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
             return False
