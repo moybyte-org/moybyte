@@ -4279,7 +4279,10 @@ def two_games_both_show(board, board_dir):
                     assert len(words) == 1, "%s: %s's picture is not one colour: %r" % (
                         what, _TWO_GAMES[i][0], words)
                     seen[i].update(words)
-                board.drain(0.1 + 0.011 * r)       # out of step with the colours
+                # Out of step with the colours: a pause that varies, where
+                # `drain` ends on a whole serial read of 0.2 s and the draws
+                # from look to look can all be a multiple of three.
+                time.sleep(0.1 + 0.02 * r)
             assert not seen[0] & seen[1] and min(map(len, seen)) > 2, (
                 "%s: a game's picture does not move on the glass, or is the other's: %r"
                 % (what, seen))

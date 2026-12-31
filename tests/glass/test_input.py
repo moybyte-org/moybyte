@@ -94,9 +94,14 @@ def test_a_tap_shorter_than_a_frame_is_one_press_and_one_lift(board, tmp_path):
     board.pyval(RESCAN, timeout=60)
     w, h = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h)", strict=True)
     try:
+        # Starts of this cart that a reset or a flash cut short are strikes the
+        # console keeps, and at three it is refused (crash_guard.py).
+        board.pyexec("ws.app_guard.forgive('taps')", strict=True)
         line = board.cmd("run taps", wait_for="REMOTE run")
         assert line is not None and "no cart match" not in line, line
         board.drain(2.0)
+        error = board.pyval("ws.run.player.cart_error", strict=True)
+        assert error is None, "the cart did not run: %s" % error
         board.pyexec("ws._g['_tap_src'] = ws.input.source('ble')", strict=True)
         x, y = w // 2, h // 3
         for _ in range(3):
