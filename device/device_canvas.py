@@ -555,6 +555,10 @@ _GATE_RECT, _GATE_RECTB, _GATE_PRINT, _GATE_PIX = 0, 1, 2, 3
 # it the engine's submit costs more than the CPU's fill (measured).
 _DMA_FILL_MIN = 16384
 
+# A run's cleared frames in a row before it is one that paints it all
+# (native/moy_glass/moy_present.h, MOY_BANDED_BARE).
+_BARE = 8
+
 # Image comes from moy_image now -- ONE definition, shared with the host canvas
 # that used to carry the other copy. Re-exported because device_api and the cart
 # namespace import it from here by name.
@@ -623,6 +627,9 @@ class DeviceCanvas:
     # The clears this canvas took (`cls`): an editor handle's rows read it
     # beside the gate counters, since a clear is no gated verb.
     clears = 0
+    # ...as a run's last frame off the glass ended, and those frames since one
+    # had none (`run_count`).
+    _clears_at = _cleared = 0
 
     def __init__(self, compositor, layer_copy_async=False):
         self._comp = compositor
@@ -932,8 +939,14 @@ class DeviceCanvas:
         self._target(self._comp.back_buffer())
 
     def run_adds(self):
-        """Whether the run's last frames added to their picture."""
-        return self._comp.run_bare
+        """Whether the run's last frames added to their picture; off the
+        glass, whether one of its last few had no `cls`."""
+        return self._comp.run_bare if self.keeps_ground else self._cleared < _BARE
+
+    def run_count(self):
+        """A run's frame off the glass is drawn."""
+        self._cleared = self._cleared + 1 if self.clears != self._clears_at else 0
+        self._clears_at = self.clears
 
     def run_keep(self):
         """The run's picture, its frame just begun, as a layer `run_put`
@@ -950,7 +963,8 @@ class DeviceCanvas:
     def run_put(self, lay):
         """The run is back: its picture under its next frame, black where
         there was no memory for it, not the screen it comes back from."""
-        self.run_shell()
+        if self.keeps_ground:
+            self.run_shell()
         if not lay:
             self._gfx.fill(self._buf, self.w * self.h, 0)
             return
@@ -1678,6 +1692,13 @@ class DeviceCanvas:
         comp._buf, scr._buf = scr._buf, comp._buf
         gc._target(comp._buf)
         gc.laid = scr.laid
+
+    def unlend(self, gc):
+        """Another run draws on `gc` from here: nothing is begun for the
+        next frame of the last one, whose background would be under it."""
+        if gc.lent is not None:
+            self.turn(gc, False)
+        gc.ahead = gc.laid = -1
 
     def blit_game(self, gc, ox, oy, scale, defer=False, src=None):
         """FullscreenStackWM's device composite for a cart-declared small canvas

@@ -776,7 +776,8 @@ beside it, Cancel and Close, whose Close closes what it names and opens the
 game. The Player's own fit check still runs at the load, against what is
 free. An app holds more than that row counts (a Lua app's state, its pages
 and pictures), so a load that finds no room beside the running set asks it for
-room before it is refused (`Procs.make_room`): on a handheld an app put aside,
+room before it is refused (`Procs.make_room`): on a handheld the pictures kept
+of games put aside go first, then an app put aside,
 which nobody sees, ends with its edits written and nothing asked, and the game
 opens; a game put aside, and any window of a desk, is the same dialog's. The
 closed app shows again after the game where it opened the game or is the front

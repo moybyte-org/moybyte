@@ -1481,6 +1481,8 @@ class Player(PlayerDiag):
             return
         if getattr(cv, "keeps_ground", False):
             cv.run_shell()
+        if getattr(cv, "ahead", -1) >= 0:       # (the run before this one's)
+            self.ws.sys_canvas.unlend(cv)
         cv.cls(0)
 
     def on_ground(self):
@@ -2935,6 +2937,9 @@ class Player(PlayerDiag):
         # (a crash disarms the pacing itself, so the panel is never starved).
         if not render:
             return
+        cv = self.run.canvas
+        if not self._tool and cv is not ws.sys_canvas:
+            cv.run_count()              # (whether it adds to its picture: Workstation.keep_picture)
         if self.cart_error is not None or self._tool:
             ws.settle_cart_frame()          # the chrome below draws over the frame
         # The bar auto-hides while a cart PLAYS (Stage 5): the game owns the full
