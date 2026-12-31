@@ -288,6 +288,7 @@ def test_every_seed_cart_but_a_fixture_is_an_official_entry_of_its_release(tmp_p
         src = str(ROOT / "system_carts" / (cid + ".moy"))
         assert c["moybyte"]["api"] == api_level.cart_level(src, mans[cid]) and "fits" not in c["moybyte"]
         assert c["moybyte"]["core"] == (cid in moy_seed.CORE)
+        assert c["moybyte"].get("type") == mans[cid]["moybyte"].get("type"), "its group in Get Carts"
         assert c["version"] == mans[cid]["version"] and c["name"] == mans[cid]["title"]
         assert c["runtime"] == mans[cid].get("runtime", "python")
         asset, = c["assets"]

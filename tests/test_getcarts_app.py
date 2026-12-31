@@ -3,6 +3,7 @@ page, Remove's question, the pages that say why there is no shelf and the
 Wi-Fi page they open, the desk's pane, and a settled page painting nothing.
 The fetching and installing under them are tests/test_cart_store.py's."""
 
+import json
 import pytest
 
 from cart_store_fixtures import MemNet, Repo
@@ -581,6 +582,59 @@ def test_an_app_that_lost_its_sign_in_is_got_again_and_keeps_its_saves(tmp_path)
         moy_http.vault_reset()
 
 
+def _grouped(tmp_path, **kw):
+    """Games a..d and one that can't run (Aaa), Apps e f, Wallpapers g: the
+    types in the index's `moybyte`, a game where it gives none."""
+    repo = Repo("https://mit.example/carts", "Test carts")
+    kinds = {"e": "app", "f": "app", "g": "wallpaper", "a": "game"}
+    for cid in ("g", "e", "d", "c", "aaa", "b", "a", "f"):
+        repo.add(cid, name=cid.capitalize(), runtime="lua", modules=())
+    index = json.loads(repo.index())
+    for c in index["carts"]:
+        if c["id"] in kinds:
+            c["moybyte"] = {"api": 1, "type": kinds[c["id"]]}
+        if c["id"] == "aaa":
+            c["needs"] = {"touch": 5}
+    routes = repo.routes()
+    routes[repo.url("index.json")] = json.dumps(index).encode()
+    ws, app = _ws(tmp_path, MemNet(routes), [repo.url("index.json")], **kw)
+    _open(ws, app)
+    return ws, app
+
+
+def test_the_shelf_stands_in_three_groups(tmp_path):
+    """Games, Apps, Wallpapers: each under its heading, a cart that can't run
+    here at the end of its own group. A cart whose index gives no type counts
+    by its copy here, else as a game."""
+    ws, app = _grouped(tmp_path)
+    assert [(r["name"], r["group"]) for r in app.models["carts"]] == [
+        ("A", "Games"), ("B", "Games"), ("C", "Games"), ("D", "Games"), ("Aaa", "Games"),
+        ("E", "Apps"), ("F", "Apps"), ("G", "Wallpapers")]
+    assert gc.group_of({"runtime": "lua"}) == 0
+    assert gc.group_of({"runtime": "lua"}, "app") == 1
+    assert gc.group_of({"runtime": "lua", "moybyte": {"api": 3}}, "wallpaper") == 2
+    assert gc.group_of({"runtime": "theme"}) == 2
+    assert gc.group_of({"runtime": "lua", "genre": "puzzle", "moybyte": {"type": "app"}}) == 0, "an app that is a game"
+
+
+def test_the_keys_walk_past_the_headings(tmp_path):
+    """Down and Up step from group to group, a short row giving its nearest
+    cart, and every cart is a few steps away."""
+    ws, app = _grouped(tmp_path)
+
+    def walk(keys):
+        out = []
+        for k in keys.split():
+            _press(ws, app, k)
+            out.append(_focus(app).split(".")[0])
+        return out
+    assert _focus(app) == "a.moy/open"
+    assert walk("right right") == ["b", "c"]            # three to a row
+    assert walk("down down down") == ["aaa", "f", "g"]
+    assert walk("up up up") == ["e", "d", "a"]
+    assert walk("down down right up up") == ["d", "e", "f", "aaa", "b"]
+
+
 def test_esc_goes_from_the_pane_back_to_the_card(tmp_path):
     """On the desk the pane is the shelf's own: Esc on one of its verbs is one
     step, back to the card it is about, and Esc there leaves nothing."""
@@ -631,7 +685,7 @@ def test_the_screen_is_the_glass_s_and_not_the_window_s(tmp_path, glass, wide):
 def test_the_shelf_leaves_nothing_out_and_says_why(tmp_path):
     """Every cart an index lists is on the shelf. One that is nothing for this
     console says why on its card and in a sentence on its page, has no Get,
-    and comes after those that run; its cover is fetched like any other's."""
+    and comes after those that run in its group; its cover is fetched like any other's."""
     from runtime import moy_store_base
     repo = Repo("https://mit.example/carts", "Test carts")
     for cid in ("ant", "bee", "cat", "dog", "elk", "fox"):
@@ -661,20 +715,20 @@ def test_the_shelf_leaves_nothing_out_and_says_why(tmp_path):
         st = app._state_line(row)
         got.append((row["cart"]["name"], gc.state_word(row, app._shown(row)), st and st[0], app._verbs()))
     assert got == [
-        ("Elk", None, None, ("GET",)),          # its screensaver
         ("Fox", None, None, ("GET",)),
         ("Ant", "Needs a bigger screen", "Needs a bigger screen.", ()),
         ("Bee", "Update Moybyte", "Update Moybyte first, then get this cart.", ()),
         ("Cat", "Needs 2 fingers", "You need 2 fingers on the screen at once.", ()),
-        ("Dog", "Won't run here", "This cart doesn't run on this console.", ())]
+        ("Dog", "Won't run here", "This cart doesn't run on this console.", ()),
+        ("Elk", None, None, ("GET",))]          # a wallpaper, here its screensaver
     for c in app.carts:
         c["cover"] = {"url": "x.png", "sha256": c["id"], "size": 1}
     assert len(app._covers_to_fetch(app.carts)) == 6
-    ant = app.cur = app.rows[2]
+    ant = app.cur = app.rows[1]
     ant["state"] = "update"                     # here already, its new version for a bigger screen
     assert app._shown(ant) == "installed" and "UPDATE" not in app._verbs()
     assert app._state_line(ant) == ("Needs a bigger screen.", "", "")
-    bee = app.rows[3]
+    bee = app.rows[2]
     bee["state"] = "update"
     assert app._shown(bee) == "newer" and app._state_line(bee)[0] == "Update Moybyte first, then update this cart."
     ant["state"] = "get"

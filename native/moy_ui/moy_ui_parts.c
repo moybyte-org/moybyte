@@ -990,6 +990,33 @@ moy_ui_box_t moy_ui_vrow_icon(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_
                           (int16_t)side};
 }
 
+// A cycle row's two chevrons and the value between them: `back` and `on` the
+// chevrons' left edges, the value at `x`, `w` wide, cut in `room` where it is
+// longer. The label keeps up to half the row.
+typedef struct {
+    int back, on, x, w, room;
+    int label;                      // where the label ends, a gap past it
+} cycle_t;
+
+static void cycle_geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, const vgeo_t *g, cycle_t *y) {
+    pf_t f = font_of(d, MOY_UI_FONT_UI);
+    int sc = tscale(d->s), chev = pm(d, MOY_UI_M_VALUE_ROW_CHEV, 1), gap = pm(d, MOY_UI_M_VALUE_ROW_GAP, 1);
+    int lx = r->label.n || iconed(r) ? b.x + pad_of(d, r) + icon_run(d, r, b.h, gap) : b.x;
+    int lw = r->label.n ? tw(&f, r->label.p, r->label.n, sc) + gap : 0;
+    y->on = g->right - chev;
+    int end = y->on - gap - d->fs, all = end - lx;
+    y->label = lx + (lw < all / 2 ? lw : all / 2);
+    y->room = end - y->label;
+    y->w = tw(&f, r->value.p, r->value.n, sc);
+    if (y->w > y->room) {
+        int ell = 0;
+        size_t k = moy_ui_cut_text(f.id, r->value.p, r->value.n, y->room, sc, &ell);
+        y->w = k > 0 ? tw(&f, r->value.p, k, sc) + (ell ? tw(&f, moy_ui_dots(ell).p, 3, sc) : 0) : 0;
+    }
+    y->x = end - y->w;
+    y->back = y->x - gap - d->fs - chev;
+}
+
 int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const moy_ui_vrow_t *r,
                        int x) {
     if (kind == MOY_UI_V_PICS) {
@@ -1005,6 +1032,17 @@ int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const m
     open_pd(s, &d, r->fs, r->desk);
     vgeo_t g;
     geo(&d, b, r, kind, &g);
+    if (kind == MOY_UI_V_CYCLE) {
+        // its back half reaches out past the chevron, a finger's width at
+        // least, to the label; all the rest is on
+        cycle_t y;
+        cycle_geo(&d, b, r, &g, &y);
+        int mid = (y.back + g.right) / 2, x0 = y.back - b.h / 2;
+        x0 = x0 > mid - b.h ? mid - b.h : x0;
+        x0 = x0 < y.label ? y.label : x0;
+        x0 = x0 > y.back ? y.back : x0;     // (a long value's chevron stands by the label)
+        return x >= x0 && x < mid ? 0 : 1;
+    }
     if (kind == MOY_UI_V_SLIDER && (r->steps == 1 || r->steps == 2)) {
         int pitch, x0 = step_geo(&d, &g, r, &pitch);
         int32_t v = x < x0 ? r->lo : r->lo + 1 + (x - x0) / pitch;
@@ -1203,9 +1241,19 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
     int cy = b.y + (b.h - chevron_h(&d, chev)) / 2;
     uint16_t cink = pal(&d, ink), cdim = pal(&d, dim);
     switch (kind) {
-        case MOY_UI_V_INFO:
-        case MOY_UI_V_LINK:
         case MOY_UI_V_CYCLE: {
+            cycle_t y;
+            cycle_geo(&d, b, r, &g, &y);
+            chevron(&d, y.on, cy, chev, 1, cdim);
+            chevron(&d, y.back, cy, chev, -1, cdim);
+            if (y.w > 0) {
+                text_cut(&d, &fl, r->value, y.x, b.y, b.h, y.room, cink, sc);
+            }
+            right = y.back;
+            break;
+        }
+        case MOY_UI_V_INFO:
+        case MOY_UI_V_LINK: {
             int x = right;
             if (r->check && kind == MOY_UI_V_LINK) {
                 int cs = (d.desk ? 14 : 12) * d.fs;
@@ -1225,9 +1273,9 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             } else if (kind != MOY_UI_V_INFO && !moy_ui_skin_on(s)) {
                 x -= chev;
                 chevron(&d, x, cy, chev, 1, cdim);
-                x -= kind == MOY_UI_V_CYCLE ? gap + d.fs : gap;
+                x -= gap;
             }
-            if (r->tag.n > 0 && kind != MOY_UI_V_CYCLE) {
+            if (r->tag.n > 0) {
                 pf_t fc = font_of(&d, MOY_UI_FONT_CAPTION);
                 x -= pill(&d, &fc, r->tag, x, b.y, b.h, 0, 0,
                           pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_INK_DIM)), cdim, 0)
@@ -1267,7 +1315,7 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 // a third of the row, with the label cut for it
                 int lx = r->label.n || iconed(r) ? b.x + pad + icon_run(&d, r, b.h, gap) : b.x;
                 int sig = 0;
-                if (r->signal > 0 && kind != MOY_UI_V_CYCLE) {
+                if (r->signal > 0) {
                     int sh;
                     moy_ui_signal_size(d.fs, d.desk ? MOY_UI_DESK : 0, &sig, &sh);
                     sig += 4 * d.fs;
@@ -1276,17 +1324,16 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 int lw = r->label.n ? tw(&fl, r->label.p, r->label.n, sc) + gap : 0;
                 int vroom = all - (lw < all / 2 ? lw : all / 2);
                 int vw = tw(&fl, r->value.p, r->value.n, sc);
-                uint16_t vc = kind == MOY_UI_V_CYCLE ? cink : cdim;
                 if (vw <= vroom && (kind != MOY_UI_V_LINK || lw + vw <= all || vw <= all / 3)) {
                     x -= vw;
-                    text(&d, &fl, r->value.p, r->value.n, x, b.y, b.h, vc, sc);
+                    text(&d, &fl, r->value.p, r->value.n, x, b.y, b.h, cdim, sc);
                 } else if (kind != MOY_UI_V_LINK) {
                     int ell = 0;
                     size_t k = moy_ui_cut_text(fl.id, r->value.p, r->value.n, vroom, sc, &ell);
                     if (k > 0) {
                         vw = tw(&fl, r->value.p, k, sc) + (ell ? tw(&fl, moy_ui_dots(ell).p, 3, sc) : 0);
                         x -= vw;
-                        text_cut(&d, &fl, r->value, x, b.y, b.h, vroom, vc, sc);
+                        text_cut(&d, &fl, r->value, x, b.y, b.h, vroom, cdim, sc);
                     }
                 }
             }
@@ -1298,7 +1345,7 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                       swatch(&d, colour_at(r->colours, 0)), d.fs,
                       pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_INK_DIM)));
             }
-            if (r->signal > 0 && kind != MOY_UI_V_CYCLE) {
+            if (r->signal > 0) {
                 // the glyph a gap before the value, its foot a unit over the
                 // value's baseline
                 int sw, sh;
@@ -1306,10 +1353,6 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 x -= 4 * d.fs + sw;
                 int base = b.y + moy_ui_fdiv(b.h - fl.line * sc, 2) + fl.ascent * sc;
                 signal_d(&d, x, base - d.fs, r->signal - 1, rg);
-            }
-            if (kind == MOY_UI_V_CYCLE) {
-                x -= gap + d.fs + chev;
-                chevron(&d, x, cy, chev, -1, cdim);
             }
             right = x;
             break;
