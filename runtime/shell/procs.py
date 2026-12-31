@@ -74,6 +74,7 @@ the confirm dialog naming what to close.
 
 from ticks import _ticks_ms, _ticks_diff
 import player_fit as _fit
+import cart_listing as _cl
 import iconsets as _iconsets
 import audio_session as _aud
 from player import BAR_TYPES
@@ -849,7 +850,9 @@ class Procs:
         if name in _iconsets.SLOT:
             return name
         pl = run.player
-        return "app" if pl is not None and pl.is_app() else "game"
+        if pl is None or not pl.is_app() or _cl.is_game("app", (cart or {}).get("genre")):
+            return "game"
+        return "app"
 
     def switch(self, p):
         """A handheld brings Proc `p` to the front: a front run that plays

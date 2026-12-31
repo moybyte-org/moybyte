@@ -1616,7 +1616,8 @@ routing.
 
 **What is installed** is the `installed` permission ("See what is
 installed"): `moybyte.installed()` answers a row for each app and game the
-home shows but your own, its `id`, its `kind`, `"app"` or `"game"`, and its
+home shows but your own, its `id`, its `kind`, `"app"` or `"game"` (an app that
+names a `genre` is a game, `docs/moy_cart_api.md`), and its
 `name` (a compiled program's: a line each, tabs between them), all apps before any game and what a finger plays before what
 needs buttons; `moybyte.cover(id)` is its cover, for `ui.pictures.put`. `open_app(id)`, the `launch`
 permission's, opens any of them; your app is put aside and kept, as another

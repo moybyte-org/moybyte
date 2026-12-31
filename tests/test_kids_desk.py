@@ -7,6 +7,9 @@ player-style board's kids desk plays, the browser makes), a new make an
 empty game in Junior, and Settings' harmless rows alone (owner, 2026-12-04). Every test
 drives the console's own verbs on the P4's desk and the T-Deck's 320x240."""
 
+import json
+import os
+
 import pytest
 
 from runtime import blocks
@@ -582,3 +585,53 @@ def test_the_kids_desk_turned_on_draws_a_handhelds_bar_at_once(tmp_path, tab):
     now = bar()
     ws.bar_layer.invalidate()
     assert bar() == now
+
+
+def _game_app(ws, **man):
+    """A game typed as an app for the whole glass, put in the store as Get Carts puts one."""
+    folder = os.path.join(str(ws.carts_root), "puzzles.moy")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "manifest.json"), "w") as f:
+        json.dump({"format": "moy-1", "title": "Puzzles", "id": "puzzles", "runtime": "python", "main": "main.py",
+                   "moybyte": {"type": "app", "permissions": []}, **man}, f)
+    with open(os.path.join(folder, "main.py"), "w") as f:
+        f.write("def _draw():\n    cls(3)\n")
+    ws.carts.rescan()
+    return next(c for c in ws.carts.all if c.get("title") == "Puzzles")
+
+
+@pytest.mark.parametrize("board", ["p4", "tdeck"])
+@pytest.mark.parametrize("kids", [False, True])
+def test_an_app_with_a_genre_is_a_game_wherever_a_person_looks(tmp_path, board, kids):
+    ws, drv = _ws(tmp_path, board)
+    ws.toggles.set_kids_desk(kids)
+    cart = _game_app(ws, genre="puzzle")
+    assert {t: "Puzzles" in _titles(ws, t) for t in ("games", "mine", "apps", "make")} == {
+        "games": True, "mine": False, "apps": False, "make": True}
+    assert cart not in ws.home.unclaimed_apps(ws.carts.all), "no icon in the desk's column"
+    assert [kind for _i, kind, c in ws.home.installed() if c is cart] == ["game"]
+    ws.open(cart)
+    drv.frame(DT)
+    assert ws.run.player.cart_error is None and ws.run.player.is_app(), "it runs as the app it is"
+    assert ws.procs.screen_icon(ws.run) == "game"
+
+
+@pytest.mark.parametrize("genre", [None, "calculators"])
+def test_an_app_that_names_no_genre_stays_an_app(tmp_path, genre):
+    ws, drv = _ws(tmp_path, "tdeck")
+    cart = _game_app(ws, **({"genre": genre} if genre else {}))
+    assert "Puzzles" in _titles(ws, "apps") and "Puzzles" not in _titles(ws, "games")
+    assert [kind for _i, kind, c in ws.home.installed() if c is cart] == ["app"]
+    ws.open(cart)
+    drv.frame(DT)
+    assert ws.procs.screen_icon(ws.run) == "app"
+    ws.home.go_home()
+    ws.toggles.set_kids_desk(True)
+    assert not any("Puzzles" in _titles(ws, t) for t in ("games", "mine", "apps", "make"))
+
+
+def test_a_kids_own_copy_of_such_a_game_is_in_mine(tmp_path, monkeypatch):
+    ws, _drv = _ws(tmp_path, "p4")
+    cart = _game_app(ws, genre="puzzle")
+    monkeypatch.setattr(ws.carts, "is_own", lambda c: c is cart)
+    assert "Puzzles" in _titles(ws, "mine") and "Puzzles" not in _titles(ws, "games") + _titles(ws, "apps")

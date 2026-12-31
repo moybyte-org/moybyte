@@ -543,7 +543,7 @@ class _BackdropLayer(Layer):
     #
     # A static v1 column: PLAY (console mode, over the home), MAKE (the
     # home in a window, on its Make tab), then the home's Apps tab: every registered
-    # app (minus HIDDEN_APPS), then the installed app- and tool-typed carts no
+    # app (minus HIDDEN_APPS), then the installed app carts no registered
     # app claims (Notes; a kid's installed app). The kids desk's is PLAY,
     # MAKE and its apps (`Home.shown_apps`). The column is a page of the
     # engine's (`desk_ui.tiles`, `ui.cards(look="column")`), which lays it
