@@ -125,9 +125,10 @@ store and `remove` undoes it (`pkg.removed`: the record, the folder, the files
 the cart wrote, its consent), `shot`/`pmem`/`state`/`mem` change nothing, and `desk` returns a board
 to where it boots (no cart, launcher on top, the desk
 open on a windowed tier). **A tool takes off only what a push made**: a folder a push makes holds the
-mark `.on_glass`, and a session, a perf run or `remove --pushed` removes a
-marked folder and no other; "it was not there when I started" proves nothing,
-since a card that misses one start leaves the console on its internal store
+mark `.on_glass`, which names it, its session and what was pushed, and a session, a perf run or
+`remove --pushed` removes a folder its own mark names and no other; "it was not there when I started" proves
+nothing, since a card that misses one start leaves the console on its internal store, nor does a mark
+that names another folder, since the console's copy of a cart carries it along
 (push_cart.py, WHAT A TOOL MAY TAKE OFF A STORE). A script that makes a cart on
 the console marks it itself (`on_glass.mark_pushed`), and restarts a board
 through `on_glass.reboot`, which refuses to go on when the store is another. **Leave a board the way you found it** — a leftover
@@ -317,7 +318,9 @@ with `MOYBYTE_XIAO_ZERO_PASSWORD` / `MOYBYTE_C3_ZERO_PASSWORD`.
 
 The Waveshare's and the Elecrow's suites reset their boards at the start; the attach-only boards
 are attached to as they are, so their desk must be clean. Every suite gives the
-store back when its session closes: each folder that was not there when it
-opened goes, the way `remove` takes one, and a push marks the folder it makes
-(`.on_glass`) so the next session removes what a killed one left. `.claude/rules/testing.md`
+store back when its session closes: each folder it pushed goes, the way
+`remove` takes one, and the next session removes what a killed one left. A
+folder somebody may have worked on since (a journal, or other files than were
+pushed) stays: the pass's log and table name it with every folder taken off,
+and no push goes over it until `board.py BOARD remove FOLDER`. `.claude/rules/testing.md`
 has the rules that bite when you write one.

@@ -147,6 +147,7 @@ import pytest
 
 import glass
 import glass_leftovers
+import glass_over
 import on_glass
 from glass import needs, check
 import board_page
@@ -208,6 +209,7 @@ class Zero:
         self.before_services = {}
         self.before_carts = {}
         self.kept, self.benched, self.edited = {}, set(), {}
+        self.made = set()               # the carts a check made as a person does (`local.*`)
         self.taken, self.errors = {}, {}
         self.t0 = time.monotonic()
         self.out = None
@@ -477,7 +479,8 @@ def _take_leftovers(r):
     recorded = (json.loads(got).get("carts") or {}) if got else {}
     off, stay = glass_leftovers.sort_out(
         found, recorded,
-        since=None if since is None else [p.rsplit("/", 1)[1] for p in since])
+        since=None if since is None else [p.rsplit("/", 1)[1] for p in since],
+        edited=[f for f in found if CARTS + "/" + f + "/journal" in tree])
     for folder in off:
         r.remove(CARTS + "/" + folder)
         keys = STORE + "/system/keys/" + folder[:-len(".moy")]
@@ -495,7 +498,7 @@ def _take_leftovers(r):
         r.remove(FOUND)
     said = glass_leftovers.say(off, stay)
     if said:
-        print("%s: %s" % (glass.BOARD, said))
+        glass_over.stored("at the opening, " + said)
 
 
 def _give_back(z, r):
@@ -503,8 +506,10 @@ def _give_back(z, r):
     too, and the cart folders a bench copy holds (`_bench_over`), remove
     what is new and the code area's extents of a cart no longer there
     (device/zero_host.py's drop_gone), write back what changed, but a
-    cart the suite updated (`_updated`): what differs after. Only on the
-    store this suite listed, told by the list it left there (FOUND)."""
+    cart the suite updated (`_updated`): what differs after. A cart made as a
+    person makes one (`local.*`) goes only where a check says it made it
+    (`made`). Only on the store this suite listed, told by the list it left
+    there (FOUND)."""
     assert r.read(FOUND) == _found(z), \
         "not the store this suite listed (no %s of its own): nothing given back" % FOUND
     for p, data in sorted(z.edited.items()):
@@ -519,11 +524,17 @@ def _give_back(z, r):
     z.benched.clear()
     now = r.tree(STORE)
     newer = tuple(f + "/" for f in _updated(z, r, now))
+    off = []
     for p in sorted((p for p in now if p not in z.before_tree and p != FOUND), key=len):
         if p.startswith(newer) or any(
                 p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
+        if p.startswith(CARTS + "/local.") and p not in z.made:
+            continue
         r.remove(p)
+        off.append(p[len(STORE) + 1:])
+    if off:
+        glass_over.stored("at the close, taken off: " + ", ".join(off))
     r.run("import zero_host\nzero_host.drop_gone(%r)" % CARTS)
     for p, data in z.before_files.items():
         if r.read(p) != data:
@@ -1043,6 +1054,7 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     after it (Moybyte Island's)."""
     _needs_password(zero)
     made = CARTS + "/local.new_cart.moy"
+    zero.made.add(made)
     steps = sign_in(zero) + [
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
         {"click": [160, 100]}, {"wait": 800},

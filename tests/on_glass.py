@@ -81,7 +81,7 @@ def session(port, board_dir):
         signing_ready(b, board_dir)
         import push_cart
         b.store_id = push_cart.store_id(b)
-        os.environ[push_cart.SUITE] = "1"       # its pushes are a suite's, the tools' it runs too
+        os.environ[push_cart.SUITE] = os.urandom(4).hex()   # its pushes', and those of the tools it runs
         before = b.store_before = take_store(b)
         consent, files = take_consent(b), take_files(b)
         try:
@@ -306,7 +306,10 @@ def at_the_start(board, window=False):
 # the folder, the files it wrote, its consent and keys). A session that never
 # closed (killed, a board that stopped answering) leaves its marks, and the
 # next one removes those folders when it opens, and a cart of a name only a
-# suite gives (glass_leftovers.BENCH). A push only marks a folder it made, so
+# suite gives (glass_leftovers.BENCH); but none that a person may have worked
+# on since, which stays, is named, and takes no push (push_cart.KeptFolder).
+# Every name taken off, by a check or by the session, is said at the run's end
+# (glass_over.stored). A push only marks a folder it made, so
 # one that was there -- the owner's own carts, an installed Doom a test pushes
 # over -- survives a pass, and so does one a script of somebody's own made
 # (push_cart.HAND). A folder with no mark is never taken off, listed at
@@ -319,46 +322,71 @@ def mark_pushed(board, dest):
     the console, so the session removes it if the check does not."""
     import push_cart as pc
     assert pc.install(board, pc.HELPERS + pc.STORE), "could not install the store helpers"
-    board.pyval("ws._g['_mark'](%r)" % (dest.rstrip("/") + "/" + pc.MARK), timeout=30,
-                strict=True)
+    dest = dest.rstrip("/")
+    board.pyval("ws._g['_mark'](%r, %r, %r)" % (dest, pc.MARK, pc.said(dest.rsplit("/", 1)[-1])),
+                timeout=30, strict=True)
+
+
+def _taken(when, stay=None):
+    """What push_cart took off the store since this last asked, and the
+    folders `stay` ({name: why}) it left, said for the run's log."""
+    import push_cart as pc
+    off = list(dict.fromkeys(pc.TAKEN))
+    pc.TAKEN.clear()
+    if off:
+        glass_over.stored("%s, taken off: %s" % (when, ", ".join(off)))
+    if stay:
+        glass_over.stored("%s, left for somebody to look at: %s"
+                          % (when, ", ".join("%s (%s)" % fw for fw in sorted(stay.items()))))
 
 
 def take_store(board):
-    """The carts folder's folders now (a list), after removing the marked and
-    the bench's own ones an earlier session left; None when the board did not
-    list it. Never raises."""
+    """The carts folder's folders now (a list), after removing those an
+    earlier session left that nobody worked on since: the marked, and the
+    bench's own names. None when the board did not list it. Never raises."""
     import glass_leftovers as gl
     import push_cart as pc
+    pc.TAKEN.clear()
     try:
-        now = pc.store_folders(board, pc.MARK)
+        now = pc.store_folders(board, (pc.MARK,))
         if now is None:
             return None
-        marked, bench = [f for f, m in now if m], [f for f, m in now if f in gl.BENCH and not m]
-        left = pc.remove_folders(board, marked) + pc.remove_folders(board, bench, named=True)
+        off = [f for f, why in now if why == ""]
+        stay = {f: why for f, why in now if why}
+        root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/"
+        bench = [f for f, why in now if why is None and f in gl.BENCH]
+        for f in bench:
+            if "journal" in board.pyval("ws._g['_ls'](%r)" % (root + f), timeout=20, strict=True):
+                stay[f] = "edited"
+        bench = [f for f in bench if f not in stay]
+        left = pc.remove_folders(board, off) + pc.remove_folders(board, bench, named=True)
         if left:
             warnings.warn("an earlier session's pushes are still on the store: %r"
                           % (left,))
-        had = [f for f, _m in now if f not in marked + bench]
-        said = gl.say(bench, sorted(set(had) & gl.fixtures()))
-        if said:
-            print("on_glass: " + said)
+        had = [f for f, _why in now if f not in off + bench]
+        _taken("at the opening", stay)
+        known = sorted(set(had) & gl.fixtures() - set(stay))
+        if known:
+            glass_over.stored("at the opening, " + gl.say((), known))
         return had
     except Exception as exc:  # noqa: BLE001
         warnings.warn("could not read the store: %r" % (exc,))
         return None
 
 
-def give_store_back(board, before, store=None):
-    """Remove every folder a push made and marked, and name each other one
-    that `before` lacks, where the console is still on `store`. Never raises
-    (it runs while a failing suite unwinds): what it could not remove is a
-    warning."""
+def give_store_back(board, before, store=None, when="at the close"):
+    """Remove every folder this session made and marked, and name each other
+    one that `before` lacks, where the console is still on `store`. Never
+    raises (it runs while a failing suite unwinds): what it could not remove
+    is a warning."""
     import push_cart as pc
     try:
-        now = pc.store_folders(board, pc.MARK)
+        _taken("by the checks")
+        now = pc.store_folders(board, (pc.MARK,))
         if now is None:
             raise RuntimeError("the board did not list its store")
-        left = pc.remove_folders(board, [f for f, m in now if m])
+        left = pc.remove_folders(board, [f for f, why in now if why == ""])
+        _taken(when, {f: why for f, why in now if why and f not in (before or ())})
         if left is None:
             raise RuntimeError("the board did not list its store")
         if left:
@@ -366,7 +394,7 @@ def give_store_back(board, before, store=None):
         if pc.store_id(board) != store:
             warnings.warn("the console ends on another store than the session began on")
         elif before is not None:
-            new = [f for f, m in now if not m and f not in before]
+            new = [f for f, why in now if why is None and f not in before]
             if new:
                 warnings.warn("on the store since the session began, and not a push's, so they "
                               "stay (tools/board.py BOARD remove): %r" % (new,))
@@ -486,7 +514,7 @@ def store_as_begun(board):
     """The store without what a push made, scanned again, where the session
     knows what it held at its start."""
     if getattr(board, "store_before", None) is not None:
-        give_store_back(board, board.store_before, board.store_id)
+        give_store_back(board, board.store_before, board.store_id, when="for the room")
         board.pyval(RESCAN, timeout=60)
 
 
@@ -1520,6 +1548,7 @@ def wasm_push(board, board_dir):
     pc.make_folder(board, dest)
     for name, local in sorted(mods.items()):
         pc.push_file_raw(board, local, "%s/%s.aot" % (dest, name), link)
+    pc.seal(board, dest, {})
     return {name: "%s/%s.aot" % (dest, name) for name in mods}
 
 
@@ -1619,9 +1648,10 @@ def _push_folder(board, board_dir, local, dest):
     ser = board_config.load(board_dir)["serial"]
     names = pc.cart_files(local)
     link = pc.raw_link(board, ser)
+    files = {n: os.path.join(local, n) for n in names}
     pc.make_folder(board, dest)
-    pc.push_files(board, {n: os.path.join(local, n) for n in names}, names,
-                  dest, link)
+    pc.push_files(board, files, names, dest, link)
+    pc.seal(board, dest, files)
 
 
 def push_tiny_dash(board, board_dir, work, folder):

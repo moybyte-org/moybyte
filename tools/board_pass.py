@@ -245,6 +245,8 @@ class Row:
         self.failing = []
         # Where the suite found the console away from its desk.
         self.brought = []
+        # What it took off its store, and what it left for somebody to look at.
+        self.store = []
         self.note = ""
         self.logs = []
         # The suite's perf record, or why there is none ("" when it did not run).
@@ -881,10 +883,13 @@ def perf_blocks(rows):
     return "\n".join(out)
 
 
-def brought_back(rows):
+def suite_notes(rows):
     """The lines that say where a suite found its console away from its desk
-    and brought it back: no failure, and never silent."""
-    return ["%s: brought back to its desk, %s" % (r.name, text) for r in rows for text in r.brought]
+    and brought it back, and which folders it took off the store or left
+    there: no failure, and never silent."""
+    return [line for r in rows for line in
+            ["%s: brought back to its desk, %s" % (r.name, text) for text in r.brought]
+            + ["%s: the store %s" % (r.name, text) for text in r.store]]
 
 
 # -- the table ----------------------------------------------------------------
@@ -1045,7 +1050,7 @@ def _run(a, names, dirs, run, sessions, t0):
     wall = time.monotonic() - t0
     record(ordered, wall, web, ok)
     print(table(ordered))
-    for line in past_target(ordered) + brought_back(ordered):
+    for line in past_target(ordered) + suite_notes(ordered):
         print(line)
     for r in ordered:
         if (r.note or r.failed) and r.logs:
