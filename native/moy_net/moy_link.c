@@ -73,6 +73,25 @@ static volatile bool s_busy;            // the task holds a frame between next a
 static bool s_rt_off;                   // moy_link_realtime(false)
 static volatile uint32_t s_rt_at;       // the last real-time packet put, ms | 1; 0: none
 
+// The station's power (moy_link_quiet): asked for, and the radio's -- low,
+// and the ceiling it goes back to, 0 where the low one took nothing off it.
+static volatile bool s_quiet;
+static bool s_low;
+static int8_t s_ceiling;
+
+static void power(bool low) {
+    int8_t q = 0;
+    if (low) {
+        bool less = esp_wifi_get_max_tx_power(&q) == ESP_OK && q > MOY_LINK_QUIET
+                    && esp_wifi_set_max_tx_power(MOY_LINK_QUIET) == ESP_OK;
+        s_ceiling = less ? q : 0;
+    } else if (s_ceiling != 0) {
+        (void)esp_wifi_set_max_tx_power(s_ceiling);
+        s_ceiling = 0;
+    }
+    s_low = low;
+}
+
 static uint32_t now_ms(void) {
     return (uint32_t)moy_now_ms();
 }
@@ -92,8 +111,14 @@ static void radio_task(void *arg) {
             lane = moy_radio_next(&s_lb->lanes, now, mac, tx, MOY_LINK_MAX, &n);
             wait = lane != MOY_RADIO_NONE ? 0u : moy_radio_wait_ms(&s_lb->lanes, now);
         }
-        s_busy = lane != MOY_RADIO_NONE;
+        bool turn = lane == MOY_RADIO_NONE && tx != NULL && s_quiet != s_low;
+        s_busy = lane != MOY_RADIO_NONE || turn;
         portEXIT_CRITICAL(&s_latch);
+        if (turn) {
+            power(!s_low);
+            s_busy = false;
+            continue;
+        }
         if (lane != MOY_RADIO_NONE) {
             bool ok = esp_now_send(mac, tx, n) == ESP_OK;
             portENTER_CRITICAL(&s_latch);
@@ -315,6 +340,10 @@ void moy_link_stop(void) {
     while (s_busy) {
         taskYIELD();                    // the task's one send in hand
     }
+    s_quiet = false;
+    if (s_low) {
+        power(false);
+    }
     esp_now_deinit();
     task_end();
     portENTER_CRITICAL(&s_latch);
@@ -350,6 +379,13 @@ int moy_link_rate(int rate) {
         rate = WIFI_PHY_RATE_1M_L;
     }
     return esp_wifi_config_espnow_rate(WIFI_IF_STA, (wifi_phy_rate_t)rate);
+}
+
+void moy_link_quiet(bool on) {
+    if (s_up && s_quiet != on) {
+        s_quiet = on;
+        wake();
+    }
 }
 
 int moy_link_txpower(int set) {

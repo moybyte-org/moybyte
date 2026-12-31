@@ -70,7 +70,19 @@ int moy_link_start(uint32_t rxbuf) {
     return 0;
 }
 
+// The air is told, as "PWR", the station's address and whether it is low.
+void moy_link_quiet(bool on) {
+    static bool quiet;
+    if (s_up && s_fd >= 0 && quiet != on) {
+        uint8_t pwr[10] = {'P', 'W', 'R'};
+        env_mac(pwr + 3);
+        pwr[9] = quiet = on;
+        sendto(s_fd, pwr, sizeof pwr, 0, (struct sockaddr *)&s_air, sizeof s_air);
+    }
+}
+
 void moy_link_stop(void) {
+    moy_link_quiet(false);
     if (s_up && s_fd >= 0) {
         uint8_t bye[9] = {'B', 'Y', 'E'};
         env_mac(bye + 3);

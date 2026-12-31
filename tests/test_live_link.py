@@ -94,6 +94,7 @@ def _page_lib(so, name):
                           ("moy_link_frame_max", [], U32), ("moy_link_send", [B, B, Z], I),
                           ("moy_link_recv", [B, B, U32], I),
                           ("moy_link_last_rssi", [ctypes.POINTER(ctypes.c_int8)], ctypes.c_bool),
+                          ("moy_link_quiet", [ctypes.c_bool], None),
                           ("moy_link_web_will", [B, Z], None),
                           ("moy_link_web_take", [B, Z], Z), ("moy_link_web_give", [B, Z], None),
                           ("moy_link_web_open", [I], None)):
@@ -120,6 +121,7 @@ class Air:
         self.twins = {}
         self.radios = {}
         self.cut = set()
+        self.quiet = {}                 # a twin's station: low (1) or its own power again
         self.deaf = False
         self.ch = None
         self.sent = 0
@@ -143,6 +145,8 @@ class Air:
             elif data[:3] == b"BYE":
                 with self.lock:
                     self.twins.pop(data[3:9], None)
+            elif data[:3] == b"PWR" and len(data) == 10:
+                self.quiet[data[3:9]] = data[9]
             elif len(data) >= 12:
                 self.carry(data[:6], data[6:12], data[12:])
 
@@ -450,6 +454,9 @@ class PageRadio:
             return (None, None)
         return (self.mac6.raw, self.data.raw[:n])
 
+    def quiet(self, on):
+        self.lib.moy_link_quiet(on)
+
     def last_rssi(self):
         r = ctypes.c_int8()
         return r.value if self.lib.moy_link_last_rssi(ctypes.byref(r)) else None
@@ -721,6 +728,38 @@ def test_a_link_held_before_the_socket_opens_brings_the_radio_up_when_it_does(
             time.sleep(0.01)
         assert any("radio=1" in ln for ln in ha.log().splitlines() if ln.startswith("LIVE")), \
             "the board's radio came up when the socket opened"
+    finally:
+        ha.end()
+
+
+@pytest.mark.parametrize("ending", ["beam", "link", "page"])
+def test_a_page_s_beam_turns_its_board_s_station_down_and_every_end_up(
+        twin_exe, page_so, tmp_path, monkeypatch, air, ending):
+    """The page's link has no radio of its own: a beam's power is its Zero's
+    station's, and it is the board's own again when the beam is over, the
+    page's link stops or the page goes."""
+    ha = _twin(twin_exe, tmp_path, monkeypatch, air, MAC_A, sealed=True)
+    try:
+        page = Page(ha, _page_lib(page_so, "a"), True).open()
+        radio = PageRadio(page.lib)
+        radio.active(True)
+        radio.quiet(True)
+
+        def until(want):
+            end = time.monotonic() + 5
+            while air.quiet.get(MAC_A) != want and time.monotonic() < end:
+                if want or ending != "page":
+                    page.pump()
+                time.sleep(0.01)
+            return air.quiet.get(MAC_A) == want
+        assert until(1)
+        if ending == "beam":
+            radio.quiet(False)
+        elif ending == "link":
+            radio.active(False)
+        else:
+            page.drop()
+        assert until(0)
     finally:
         ha.end()
 
