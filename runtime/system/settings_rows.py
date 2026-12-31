@@ -49,8 +49,8 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
         "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen", "computers")
 FRONT_FAILED = "%s is off: it failed twice at the start."
-SCREENS = {"portrait": "Portrait", "portrait_flipped": "Portrait, upside down",
-           "landscape": "Landscape", "landscape_flipped": "Landscape, upside down"}
+SCREENS = {"portrait": "Upright", "portrait_flipped": "Upright, flipped",
+           "landscape": "Sideways", "landscape_flipped": "Sideways, flipped"}
 PICTURES = ("normal", "sharp", "large")
 PICTURE_SAID = {"normal": "The usual size", "sharp": "The usual size, hard edges",
                 "large": "As big as fits, a bit softer"}
