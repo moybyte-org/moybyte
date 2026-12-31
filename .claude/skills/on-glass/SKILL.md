@@ -173,9 +173,12 @@ It is one job, however many boards: run it in the background and take its
 one notice; the table, each board's perf block and the pass's wall time are
 its last lines. One row a
 board: the commit its image was built from (`+`: tracked changes on top), the
-headroom the build printed, passed/skipped/failed, the time each step took
+headroom the build printed, passed/skipped/failed/not run, the time each step took
 (`wait` is the build's wait for the machine's configure lock) and the failing tests by
-name; every step's log is a file under the directory it prints.
+name; every step's log is a file under the directory it prints. A check that
+finds the console away from its desk brings it back once, a line under the
+table; where it does not come back the suite ends with that one failure and
+its later checks count as not run (`tests/glass_over.py`).
 
 **The perf checks** are the suite's (`tests/glass/test_perf.py`; the `perf`
 skill has the gate): the boot animation first, of the boot the pass gave the board, then a start

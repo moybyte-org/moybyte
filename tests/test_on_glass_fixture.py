@@ -23,6 +23,7 @@ import time
 
 import pytest
 
+import glass_over
 import on_glass
 import push_cart
 from on_glass import ROOT
@@ -77,7 +78,7 @@ class _FakeBoard:
             return self.py[text]
         return self._state_reply if text == "state" else "REMOTE"
 
-    def state(self):
+    def state(self, timeout=8.0, keys=None):
         self.calls.append(("state",))
         return dict(self.at_rest)
 
@@ -240,12 +241,26 @@ def test_a_session_starts_only_on_a_live_console_at_its_desk(monkeypatch, kw, sa
     """The `py` probe reaches the live console, whose frames have moved, and
     a windowed board is at its desk with no window open, before any test;
     a board that is not says so and the port is closed."""
+    import board as tool
+    monkeypatch.setattr(tool, "cmd_desk", lambda b, a: b.calls.append(("desk",)))
     made = _install(monkeypatch, attach_only=False, expect_board="p4", **kw)
     with pytest.raises(AssertionError) as exc:
         with on_glass.session("/dev/ttyACM3", board_dir=P4):
             raise RuntimeError("a session began on a console not at its start")
     assert says in str(exc.value)
+    assert made[0].calls.count(("desk",)) == ("at_rest" in kw), "taken to its desk once"
     assert made[0].calls[-1] == ("close",)
+
+
+def test_a_console_that_starts_in_an_app_is_taken_to_its_desk_and_the_session_begins(monkeypatch):
+    """The kitchen's console on 30 December, with a page open at its start."""
+    import board as tool
+    monkeypatch.setattr(glass_over.RUN, "brought", [])
+    monkeypatch.setattr(tool, "cmd_desk", lambda b, a: b.at_rest.update(order=[], stack=["launcher", "desk"]))
+    _install(monkeypatch, attach_only=False, expect_board="p4",
+             at_rest={"stack": ["launcher", "desk", "desktop"], "desk": True, "order": ["desktop"]})
+    with on_glass.session("/dev/ttyACM3", board_dir=P4):
+        assert len(glass_over.RUN.brought) == 1 and "desktop" in glass_over.RUN.brought[0]
 
 
 def test_a_failure_inside_the_suite_still_closes_the_port(monkeypatch):
