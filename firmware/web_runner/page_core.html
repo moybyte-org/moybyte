@@ -270,7 +270,8 @@ var fitSent=-1;
 // not (or ?handheld=1), the handheld: a pointer's window takes the largest N
 // whose canvas still holds 320x240, so it fills the room to under N device
 // pixels; a touch phone the PHONE RULE: the canvas in the room's own shape,
-// 240 tall held sideways and 320 wide held upright, scaled to the room as
+// 240 tall held sideways (on a glass under 2:1, 480 wide: a thumb's room each
+// side of a 320 game) and 320 wide held upright, scaled to the room as
 // fit() always did (fractional, which a phone's devicePixelRatio hides), so
 // a game plays whole at the canvas's scale 1 and the console stands its
 // touch pad beside it or under it and docks its keyboard at the foot
@@ -309,7 +310,8 @@ var z=uiPick(),pl;
 if(z&&byPct[z])pl={n:byPct[z],w:Math.floor(dw/byPct[z]),h:Math.floor(dh/byPct[z])};
 else{z=0;
 if(window.innerWidth<1024||window.innerHeight<600){
-if(phone())pl=r[0]*3>=r[1]*4?{n:0,w:Math.round(240*r[0]/r[1]),h:240}:{n:0,w:320,h:Math.round(320*r[1]/r[0])};
+var pw=Math.max(480,Math.round(240*r[0]/r[1]));
+if(phone())pl=r[0]*3>=r[1]*4?{n:0,w:pw,h:Math.max(240,Math.round(pw*r[1]/r[0]))}:{n:0,w:320,h:Math.round(320*r[1]/r[0])};
 else pl={n:most,w:Math.floor(dw/most),h:Math.floor(dh/most)};}
 else{var best=1;for(var i=0;i<offers.length;i++){var m=byPct[offers[i]];
 if(Math.floor(dw/m)>=1024&&Math.floor(dh/m)>=600&&m>best)best=m;}
