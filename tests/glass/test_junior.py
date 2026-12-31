@@ -641,9 +641,16 @@ FOREIGN = {
                "ws.run.player.ns['found']"),
 }
 FOREIGN_TITLE = "Glass Foreign"
+# every file of a cart's folder but the compiled copy a run leaves there
 _FOLDER = ("(lambda d: [(f, __import__('binascii').crc32(open(d + '/' + f, 'rb').read())) "
            "for f in sorted(__import__('os').listdir(d)) if f[-7:] != '.moybak' and f[0] != '.' "
+           "and f[-4:] != '.mpy' "
            "and '.' in f])(%r)")
+
+
+def _home_back(board):
+    """Wait until the console shows its home again, a launcher or a desk."""
+    _until(board, "set(ws.wm.stack.kinds()) <= {'launcher', 'desk'}", "came home")
 
 
 @needs("console", "lua")
@@ -670,7 +677,7 @@ def test_a_game_started_after_juniors_is_left_as_it_is(board, tmp_path, runtime,
         was = board.pyval(_FOLDER % path, timeout=20, strict=True)
         board.pyexec("ws.open_in_editor(ws.home.starter()); ws.run.project.read_only = True",
                      timeout=30, strict=True)
-        _until(board, "ws.screen == 'menu' and ws.editor_app.junior", "opened Junior")
+        _until(board, "ws.editor_app.junior", "opened Junior")
         if not board.pyval("ws.editor_app.playing()", strict=True):
             board.pyexec("ws.defer(ws.editor_app.junior_play)", strict=True)
         _until(board, "ws.run.player.watch is not None", "played in Junior")
@@ -699,7 +706,7 @@ def test_a_game_started_after_juniors_is_left_as_it_is(board, tmp_path, runtime,
     finally:
         board.pyexec("ws.home.go_home()", timeout=20)
         push_cart.remove_folders(board, [local.name])
-        _desk_back(board)
+        _home_back(board)
 
 
 OWN = "# %s\ndef _update(dt):\n    pass\ndef _draw():\n    cls(%d)\n"
@@ -716,7 +723,8 @@ def test_the_editor_saves_into_the_cart_it_shows(board, tmp_path):
         d.mkdir()
         (d / "main.py").write_text(OWN % (name[:11], n + 1), encoding="utf-8")
         (d / "manifest.json").write_text(
-            '{"format": "moy-1", "title": "%s", "version": 1, "main": "main.py", "fps": 30}'
+            '{"format": "moy-1", "title": "%s", "version": 1, "main": "main.py", '
+            '"runtime": "python", "fps": 30}'
             % name[:11], encoding="utf-8")
         push_cart.push_folder(board, glass.BOARD_DIR, str(d), name)
     code = "open([c['path'] for c in ws.carts.all if c.get('title') == %r][0] + '/main.py').read()"
@@ -724,10 +732,14 @@ def test_the_editor_saves_into_the_cart_it_shows(board, tmp_path):
     title = [n[:11] for n in names]
     try:
         board.pyexec(RESCAN, timeout=60)
+        def path(t):
+            return board.pyval("%s['path']" % (row % t), strict=True)
+        was = [board.pyval(_FOLDER % path(t), timeout=20, strict=True) for t in title[1:]]
         board.pyexec("ws.home.open_desk()", timeout=20, strict=True)
         for t in title[1:]:
             board.cmd("run %s" % t, wait_for="REMOTE run", timeout=20)
             board.drain(1.5)
+            assert not board.state(keys=("cart_error",)).get("cart_error")
         board.pyexec("ws.open_in_editor(%s)" % (row % title[0]), timeout=30, strict=True)
         board.drain(1.0)
         board.pyexec("ws.text.set_menu_view('code')", timeout=20, strict=True)
@@ -743,10 +755,12 @@ def test_the_editor_saves_into_the_cart_it_shows(board, tmp_path):
         board.pyexec("ws.editor.goto_row(0, 0); ws.editor.insert('#kq '); "
                      "ws.history.edit_ms = __import__('time').ticks_ms()", strict=True)
         _until(board, "%s[:4] == '#kq '" % (code % title[0]), "saved what was typed")
-        for n in (1, 2):
-            assert board.pyval(code % title[n], timeout=20, strict=True) == OWN % (title[n], n + 1)
+        board.pyexec("ws.home.go_home(); ws.carts_store.saves_wait()", timeout=30, strict=True)
+        board.drain(1.0)
+        assert board.pyval(code % title[0], timeout=20, strict=True) == "#kq " + OWN % (title[0], 1)
+        assert [board.pyval(_FOLDER % path(t), timeout=20, strict=True) for t in title[1:]] == was
     finally:
         board.pyexec("ws.home.go_home()", timeout=20)
         board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]", timeout=20)
         push_cart.remove_folders(board, names)
-        _desk_back(board)
+        _home_back(board)
