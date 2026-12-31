@@ -155,6 +155,8 @@ int moy_sock_state(uint32_t h, int *why, int *number);
 // 1 where something arrived or the state moved since the last such question,
 // which tells one socket's news from another's at the message "socket"; -EBADF.
 int moy_sock_news(uint32_t h);
+// The message again where there is such news, for a program that listens only now; -EBADF.
+int moy_sock_again(uint32_t h);
 // The oldest message's kind and length, NONE for none.
 int moy_sock_next(uint32_t h, uint32_t *n);
 // It taken into `buf`: its bytes (a LONG one's 0, and it is gone), 0 for none,
@@ -188,6 +190,10 @@ static inline int moy_sock_state(uint32_t h, int *why, int *number) {
     return -MOY_SOCK_EBADF;
 }
 static inline int moy_sock_news(uint32_t h) {
+    (void)h;
+    return -MOY_SOCK_EBADF;
+}
+static inline int moy_sock_again(uint32_t h) {
     (void)h;
     return -MOY_SOCK_EBADF;
 }

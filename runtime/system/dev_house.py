@@ -41,6 +41,7 @@ def on(fn):
     p = _D.need("house")
     _off(p)
     _on[p] = _moybyte.WAKES.on("house", lambda sender, *_a: fn() if sender == "system" else None)
+    _moybyte.after(1, lambda: fn() if p in _on else None)       # what waits from before it
 
 
 def _off(p):

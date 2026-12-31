@@ -224,8 +224,7 @@ def words_table():
             text = _read(os.path.join(folder, n)) if n.endswith(".c") and not n.startswith("fuzz") else ""
             for word, macro in _MESSAGE.findall(text):
                 if macro:
-                    own = os.path.join(folder, n[:-2] + ".h")
-                    text += _read(own) if os.path.isfile(own) else ""
+                    text += "".join(_read(os.path.join(folder, h)) for h in files if h.endswith(".h"))
                     word = re.search(r'#define %s "(\w+)"' % macro, text).group(1)
                 messages.add(word)
     return {"tones": re.findall(r'"(\w+)"', tones), "drawing": kinds[:-1], "cfg": sorted(set(cfg)),

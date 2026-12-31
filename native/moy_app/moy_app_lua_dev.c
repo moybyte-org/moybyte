@@ -1053,7 +1053,12 @@ static int house_heard(lua_State *L) {
 }
 
 static int l_house_on(lua_State *L) {
-    return listen(L, house_heard, handle(L));
+    int32_t h = handle(L), v;
+    int n = listen(L, house_heard, h);
+    if (h >= 0) {
+        number(L, h, "again", &v);
+    }
+    return n;
 }
 
 static int paired(lua_State *L, int status, lua_KContext k) {
@@ -1447,6 +1452,8 @@ static int sock_on(lua_State *L) {
     lua_pushcclosure(L, sock_heard, 2);
     lua_call(L, 2, 1);
     lua_setiuservalue(L, 1, 1);
+    int32_t v;
+    number(L, *sock(L), "again", &v);
     lua_pushboolean(L, 1);
     return 1;
 }

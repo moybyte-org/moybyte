@@ -5,6 +5,7 @@
 
 #include "moy_dev.h"
 #include "moy_dev_kinds.h"
+#include "moy_evq.h"
 #include "moy_house.h"
 
 // What plays, by its name; "-" as it was.
@@ -75,6 +76,12 @@ static int32_t house_read(uint32_t slot, uint32_t pid, uint8_t *out, size_t cap)
 static int32_t house_get(uint32_t slot, uint32_t pid, const char *what, size_t n, int32_t *v) {
     (void)slot;
     int st = moy_house_state(pid);
+    if (moy_dev_is(what, n, "again")) {     // (a language's on(): what waits from before it)
+        if (st >= 0) {
+            moy_evq_tell(pid, MOY_HOUSE_EVENT);
+        }
+        return moy_dev_value(v, st >= 0);
+    }
     return moy_dev_is(what, n, "state") ? moy_dev_value(v, st < 0 ? MOY_HOUSE_OFF : st)
                                         : MOY_DEV_EBAD;
 }
