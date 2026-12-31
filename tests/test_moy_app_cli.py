@@ -592,7 +592,7 @@ def test_the_event_world_s_verbs_want_its_extension(tmp_path, tier):
 @pytest.mark.parametrize("said", ["NameError: name 'spawn' isn't defined",
                                   "cart:3: attempt to call a nil value (global 'draw_scene')"])
 def test_a_run_that_wants_the_world_is_told_so(said):
-    from runtime.moy_store_base import gone_text
+    from runtime.gone_names import gone_text
     assert "moybyte.world" in gone_text(said)
 
 

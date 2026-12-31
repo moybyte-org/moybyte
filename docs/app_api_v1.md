@@ -273,7 +273,7 @@ works until that cart is published again. Every change bumps the level
 (`API_FROZEN` beside it), so an older console refuses a cart that needs a
 newer one, and a cart that says a name that is gone is told what to use
 instead, by the console as it stops and by `moy app check`
-(`moy_store_base.GONE`). Level 1 is the API as it was
+(`gone_names.GONE`). Level 1 is the API as it was
 before the image verbs. What came later and is no name of the reference's: a
 pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 7.3); the manifest's `read_only` (9), its `modules` (12) and their `wasm` (16),

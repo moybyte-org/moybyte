@@ -496,7 +496,7 @@ def _lua_err_text(exc):
     p = t.find("\nstack traceback:")
     if p < 0:
         return t
-    from moy_store_base import gone_text
+    from gone_names import gone_text
     return gone_text(t[:p])
 
 
