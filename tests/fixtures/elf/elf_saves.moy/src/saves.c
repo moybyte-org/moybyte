@@ -5,7 +5,9 @@
 // mixed, is told from a whole one by reading it. The game says `saves found`
 // with what it found as it started (the cell, then each file's count and
 // whether it is whole), and `big kept N` or `side kept N` once write N
-// answered it is written, which cells 8 (big) and 9 (side) say too.
+// answered it is written, which cells 8 (big) and 9 (side) say too. Such a
+// line is one write of its own: the libc's streams have no lock, and the two
+// threads' printfs would mix.
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,7 +60,9 @@ static void keep(file_t *f) {
     }
     if (moy_game_write(path, n, f->words, SIZE) == 0) {
         f->kept = f->count;
-        printf("%s kept %u\n", f->name, (unsigned)f->count);
+        char line[32];
+        int k = snprintf(line, sizeof(line), "%s kept %u\n", f->name, (unsigned)f->count);
+        (void)!write(1, line, (size_t)k);
     }
 }
 
