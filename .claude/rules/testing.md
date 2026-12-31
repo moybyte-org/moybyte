@@ -118,23 +118,19 @@ paths:
   - **A check new to a board that fails there lands as a strict xfail**
     (`@glass.xfail_on("cores3", reason="#N: ...")`), naming its issue: never a
     skip, which would hide the day it starts to pass.
-  - **A gesture test that fails on a board you have been driving is a DIRTY
-    DESK before it is a regression.** The suites assume the launcher they were
-    written against; a leftover menu or a scrolled shelf makes a fling land on
-    a tile, and the failure reads as `['launcher', 'menu'] != launcher` from
-    whichever swipe ran first. The windowed boards have a second shape: closing
-    a cart with `ws.spine.exit()` pops through to the bare launcher and the DESK goes
-    with it (`['launcher', 'desk', 'desktop']` → `['launcher']`, measured
-    2026-09-22), and every test then reads `desk` False — six failures from one
-    leftover on the attach-only Guition P4, where nothing resets the board at
-    open. `P4Board.leave_cart()` reopens the desk it found for that reason, and
-    `tools/board.py X desk` returns a board to where it boots. Check `state`'s
-    stack and reboot before believing a failure: on 2026-09-21 that answer cost
-    two investigations, one per S3 board, both of which went 18/18 and 15/15 on
-    a clean desk. A tool that runs a cart owes the desk back when it is done
-    (`tools/prof_sample.py` does it in a `finally`), and so does anything
-    driven by hand. Give a reboot its whole boot before attaching — a suite
-    started early errors every test with "did not answer `state`".
+  - **Each check finds the console at the desk it boots to**
+    (`on_glass.ready`): one found in an app, or silent, is brought back once
+    and the pass says so; where that fails the suite ends with that one
+    failure, its later checks not run (`tests/glass_over.py`). Outside the
+    suite a dirty desk reads as a regression: a gesture sent by hand meets a
+    leftover menu or a scrolled shelf, and closing a cart with
+    `ws.spine.exit()` on a windowed board pops through to the bare launcher
+    and the DESK goes with it (`['launcher', 'desk', 'desktop']` →
+    `['launcher']`, measured 2026-09-22). `P4Board.leave_cart()` reopens the
+    desk it found for that reason, and `tools/board.py X desk` returns a board
+    to where it boots. A tool that runs a cart owes the desk back when it is
+    done (`tools/prof_sample.py` does it in a `finally`), and so does anything
+    driven by hand. Give a reboot its whole boot before attaching.
   - **A check every board can make is written once, and then EVERY board
     makes it.** Which boards run it is the capability set's, never a roster:
     audited 2026-09-09, the draw gates, the web console, the Lua-tier cart
