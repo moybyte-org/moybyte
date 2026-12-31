@@ -189,6 +189,14 @@ while _m.stats()[0] > %d + 65536:
 """
 
 
+def _shares(board):
+    """Whether the front game draws into the glass's own buffers, which a
+    page is painted over; on a glass of another size (the Guition S3's
+    480x320) the games share a canvas beside it, which only another game
+    paints over."""
+    return board.pyval("ws.run.canvas is ws.sys_canvas", strict=True)
+
+
 @pytest.fixture
 def ground_once(board, tmp_path):
     """The game that paints its ground once and then adds to it, on the
@@ -209,7 +217,7 @@ def ground_once(board, tmp_path):
         _launch(board, ONCE_CART["title"])
         board.drain(SETTLE)
         assert not board.state(keys=("cart_error",)).get("cart_error")
-        assert board.pyval("ws.sys_canvas.run_adds()", strict=True) is True, (
+        assert not _shares(board) or board.pyval("ws.sys_canvas.run_adds()", strict=True) is True, (
             "the game paints its ground again: it shows nothing here")
         yield ground
     finally:
@@ -225,7 +233,8 @@ def _aside(board):
 def test_a_game_comes_back_from_the_task_manager_to_its_own_picture(board, ground_once):
     """The task manager's page is painted over the buffers the game draws in:
     the game's picture is kept as it opens (`WM.on_nav`), and under its next
-    frame by every way back."""
+    frame by every way back. Off the glass it is kept as another game may
+    follow."""
     painted, title = ground_once(), ONCE_CART["title"]
     assert len(painted) == 1 and painted != [0], painted
 
@@ -249,6 +258,8 @@ def test_a_game_comes_back_from_the_task_manager_to_its_own_picture(board, groun
         _launch(board, "Star Catcher")
         board.drain(SETTLE)
         _switch_to(board, title)
+        assert board.pyval("[bool(p.run.picture) for p in ws.procs.list]", strict=True) == [False], (
+            "a game that paints every frame whole kept a picture")
 
     def dark():
         board.pyexec("ws.saver_state(True)", strict=True)
@@ -266,13 +277,13 @@ def test_a_game_comes_back_from_the_task_manager_to_its_own_picture(board, groun
             print("BACK by %s, %d: the ground %s" % (way.__name__, turn, got))
             assert got == painted, "%s: back on another ground" % way.__name__
     held = "__import__('moy_mem').held(__import__('moy_mem').GLASS)"
-    was = board.pyval(held, strict=True)
+    was, shares = board.pyval(held, strict=True), _shares(board)
     _super(board)
     board.drain(0.5)
     kept = board.pyval("bool(ws.run.picture)", strict=True)
     board.pyexec("ws.tasks_close('desktop')", strict=True)
     board.drain(1.0)
-    assert kept and board.pyval("ws.run.picture", strict=True) is None
+    assert kept is shares and board.pyval("ws.run.picture", strict=True) is None
     assert board.pyval(held, strict=True) <= was, "a closed game's picture stays"
 
 
