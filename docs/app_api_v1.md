@@ -1797,7 +1797,7 @@ socket's channel `m` (`native/moy_net/moy_live_svc.c`); the page starts
 no service of an app whose service runs on its board
 (`scheduler.on_board`), so a device the service holds (Moy Mesh's `lora`)
 is held once. The board starts one at boot where its switch in the
-page's Settings ▸ Services is on, or, with none kept, where its app asks
+page's Settings, Running in the background, is on, or, with none kept, where its app asks
 for `autostart` (the console's rule; the switch crosses to the board,
 `moy_sync.HEADLESS_KEYS`, and starts or stops it at once), and only where it fits the RAM the board gives its services
 (board.toml's `[services] ram_kib`, every service's state summed): what
@@ -1806,8 +1806,8 @@ the app needs is its manifest's `service_kib`, else a service's start
 heap free (`[services] floor_kib`, `native/moycore/moycore_svc.h`'s THE
 FLOOR). One that does not fit is refused, "Can't start <app>: not enough
 memory", and runs in the page while a window has it open, as on a board
-that runs none; the page tells the person once, opening Settings ▸
-Services, where each service and the board's SSH server show the RAM they
+that runs none; the page tells the person once, opening Settings,
+Running in the background, where each service and the board's SSH server show the RAM they
 take and the person chooses what to turn off (`scheduler.board_reason`,
 `tell_refused`; owner, 2026-12-09). The app's prefs rows cross between the
 board's store of them and the page's both ways (`native/moy_net/moy_svc_prefs.c`),

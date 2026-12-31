@@ -444,8 +444,8 @@ def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
 
 def get_carts_taps(n=3):
     """Where a tap lands on Get Carts' 320x240 handheld pages, as the browser
-    draws them: `cards` the centres of the shelf's first `n` cards (in the
-    shelf's order, by name), `verb` the cart page's one button (Get) and
+    draws them: `cards` the centres of the first `n` cards of the shelf's
+    first group (the games, by name), `verb` the cart page's one button (Get) and
     `agree` the licence page's I agree, each read off the page the app's
     host draws; the browser draws in the theme's fonts, which a host
     workstation installs into this process first."""

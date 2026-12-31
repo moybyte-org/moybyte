@@ -341,7 +341,7 @@ reads as no password), set with the shell's `passwd` (asked twice, typed
 unseen) or Settings' Console password (`runtime/system/password_ui.py`); the shell's `/etc` is
 `system/`, and `/etc/dropbear` names it too, where ssh-copy-id puts a key
 for a Dropbear server. The server holds the radio (the `ssh` lease) while a
-password is set and Settings' Services has it on (its switch, the settings
+password is set and Settings, Running in the background, has it on (its switch, the settings
 row `ssh`; `runtime/system/ssh_service.py`), off until turned on on a console
 and on until turned off on a Zero (owner, 2026-11-10, #256; the browser
 console's switch beside it is off until turned on too). Every console serves

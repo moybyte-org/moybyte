@@ -635,7 +635,7 @@ returns little PSRAM; the first reader is the first holder outside that heap
 process table holds, per service, its **autostart** state (a permission,
 `autostart`, owner 2026-11-03: a service cart holding it starts at the
 console's first drawn frame, and the user can turn that off in Settings),
-the user's **on or off** from Settings' Services (owner, 2026-12-02;
+the user's **on or off** from Settings, Running in the background (owner, 2026-12-02;
 `runtime/system/console_services.py`, the settings row `service_run`),
 which outranks the manifest: on, it starts at boot; off, it does not and
 its app's own start is refused; a Zero's are set from the page it serves,
@@ -650,7 +650,7 @@ in a row, `MOY_RESTART_WAITS_MS`: a second, then a pause's steps, a minute,
 five, and half an hour for every later one, so a service that always crashes
 costs a start each half hour. From the second end in a row on the person is
 told of a crash, once: again only after an hour's run between or after a day,
-while Settings, Services says it all along. A clean end under `always` waits
+while Settings, Running in the background, says it all along. A clean end under `always` waits
 alike and is told nowhere. A run
 of `MOY_RESTART_HEAL_MS` (an hour) before its end, or a start by hand, starts
 the row afresh. The restart is the cart's launch again under its consent as

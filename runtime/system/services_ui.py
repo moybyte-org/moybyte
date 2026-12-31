@@ -1,4 +1,4 @@
-"""Settings' Services page: the console's services (`console_services`),
+"""Settings, Running in the background: the console's services (`console_services`),
 a switch each under its group's caption, a line saying what it does, and
 what turning it on needs where it needs something. A `uitree` build that
 Settings hosts (`ServicesPage`).
@@ -22,8 +22,8 @@ import scheduler as _sched
 import ssh_service as _ssh
 from ticks import _ticks_ms, _ticks_diff
 
-TITLE = "Services"
-EMPTY = "Nothing on this console runs in the background."
+TITLE = "Nothing here yet"
+EMPTY = ["Apps that keep working after", "you close them show up here."]
 
 s = ui.state(free="", svcs=ui.model(key="id", id="", group="", title="", line="", need="",
                                     ram="", on=False, fixed=False))
@@ -54,7 +54,7 @@ ui.hook("turn", turn, takes="row")
 
 def build():
     with ui.page(""):
-        ui.empty(TITLE, icon="check", lines=[EMPTY], shown="!svcs")
+        ui.empty(TITLE, icon="check", lines=EMPTY, shown="!svcs")
         ui.label("{free}", wrap="word", shown="free")
         with ui.rows("svcs", group="{.group}"):
             ui.toggle("{.title}", ".on", on="turn", hint="{.on?Turn off:Turn on}", shown="!.fixed")
