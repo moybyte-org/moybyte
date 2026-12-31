@@ -1693,6 +1693,13 @@ class DeviceCanvas:
         gc._target(comp._buf)
         gc.laid = scr.laid
 
+    def unlend(self, gc):
+        """Another run draws on `gc` from here: nothing is begun for the
+        next frame of the last one, whose background would be under it."""
+        if gc.lent is not None:
+            self.turn(gc, False)
+        gc.ahead = gc.laid = -1
+
     def blit_game(self, gc, ox, oy, scale, defer=False, src=None):
         """FullscreenStackWM's device composite for a cart-declared small canvas
         (SPEC.md 1/3.1): THIS canvas is the promoted system surface (the glass),

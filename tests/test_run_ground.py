@@ -505,6 +505,28 @@ def test_a_game_comes_back_to_its_own_picture_from_behind_another(play, monkeypa
             frames(3)
 
 
+def test_a_clear_begun_for_one_game_is_not_under_the_next(play):
+    """The fold reads a game's canvas where it lies and lends it a scratch
+    with its next frame's background: a game that comes back there would go on
+    in that one (`DeviceCanvas._lend`, `turn`)."""
+    want = play("py", _source("py", "once"), "own")[2](15)
+    ws, comp, frames = play("py", _source("py", "once"), "own", second=_source("py", "ground"))
+    comp.fold_fence = lambda: None
+    _same(frames(5), want)
+    ws.sys_canvas.sync_back()
+    assert ws.procs.minimise()
+    _page(ws)
+    assert select_on_home(ws, "Second") is not None
+    ws.open()
+    frames(5)
+    cv = ws.run.canvas
+    assert cv.ahead >= 0
+    ws.sys_canvas._lend(cv, type(cv._comp)(W, H))
+    assert ws.procs.screen_go(ws.procs.list[0].run)
+    assert cv.lent is None and cv.ahead == cv.laid == -1
+    _same(frames(5), want[5:])
+
+
 def test_the_kept_pictures_go_first_where_a_launch_finds_no_room(play):
     import moy_mem
     ws, comp, frames = play("py", _source("py", "once"), "own")

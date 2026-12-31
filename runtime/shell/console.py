@@ -3708,6 +3708,8 @@ class Workstation:
                 if self._keys_in:
                     sc.run_unkey(self.osk.highest)
             run.picture = cv.run_keep()
+        if to is cv and cv is not sc:
+            sc.unlend(cv)
 
     def _over_run(self, player, at, keys=False):
         """The console is about to draw over the front game's own frame: from

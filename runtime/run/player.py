@@ -1481,6 +1481,8 @@ class Player(PlayerDiag):
             return
         if getattr(cv, "keeps_ground", False):
             cv.run_shell()
+        if getattr(cv, "ahead", -1) >= 0:       # (the run before this one's)
+            self.ws.sys_canvas.unlend(cv)
         cv.cls(0)
 
     def on_ground(self):
