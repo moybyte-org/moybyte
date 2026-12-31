@@ -212,6 +212,44 @@ def test_a_system_cart_kept_from_an_older_console_is_replaced_and_runs(tmp_path)
         server.wait(timeout=10)
 
 
+def test_a_retired_built_in_leaves_a_returning_browser_and_a_person_s_cart_stays(tmp_path):
+    """The storage holds a built-in that ships no more (moy_seed.RETIRED_FOLDERS)
+    beside a person's own cart: the next visit takes the one out of it, file
+    and folder, and the visit after finds the same."""
+    from runtime import moy_seed
+    old, mine = "moybyte.moy_night.moy", "sam.night.moy"
+    assert old in moy_seed.RETIRED_FOLDERS
+    web_e2e.require("store")
+    port = web_e2e.free_port()
+    profile = tmp_path / "chrome"
+    server, base = _serve(port)
+    man = json.dumps({"format": "moy-1", "title": "Night", "version": 1, "runtime": "python",
+                      "main": "main.py"})
+    held = ("(async () => { %s; return {carts: await opfsNames(['carts']), mine: await opfsNames(['carts', %s]),"
+            " code: await opfsGet(['carts', %s], 'main.py')}; })()" % (_OPFS, json.dumps(mine), json.dumps(mine)))
+    try:
+        put = " ".join("await opfsPut(['carts', %s], 'manifest.json', %s); await opfsPut(['carts', %s], "
+                       "'main.py', 'MINE = 1\\n');" % (json.dumps(f), json.dumps(man), json.dumps(f))
+                       for f in (old, mine))
+        out, js = web_e2e.run(tmp_path, "older", "?dev=1", [
+            web_e2e.settled("s.stack.length > 0"),
+            {"js": "(async () => { %s; %s return opfsNames(['carts']); })()" % (_OPFS, put)}], base, profile)
+        assert {old, mine} <= set(js[-1]), (js[-1], out[-2000:])
+        first = None
+        for visit in ("next", "after"):
+            out, js = web_e2e.run(tmp_path, visit, "?dev=1", [
+                web_e2e.settled("s.stack.length > 0"), {"js": held}], base, profile)
+            got = js[-1]
+            assert old not in got["carts"], (visit, out[-3000:])
+            assert {"main.py", "manifest.json"} <= set(got["mine"]) and got["code"] == "MINE = 1\n", (visit, got)
+            assert "moybyte.files.moy" in got["carts"], got["carts"]
+            assert first in (None, got["carts"]), (first, got["carts"])
+            first = got["carts"]
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
 def test_a_cart_exports_and_imports_as_a_zip(tmp_path):
     """The no-account escape hatch: zip a cart out of the live VFS, feed the
     same bytes back, and it lands under the store's own duplicate name."""
