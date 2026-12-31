@@ -4300,8 +4300,7 @@ class Workstation:
         # frame. The router is called DIRECTLY here (#209 landing E, doc 3b: the
         # frame loop never goes through a forward), once an Editor has built it.
         router = self._history
-        if router is not None:
-            router.idle_tick()
+        spent = router is not None and router.idle_tick()
         # The look's change, applied once a frame, and `custom`'s autosave
         # debounce (theming phase 6 step 5): one attribute read when idle.
         self.look.tick(dt)
@@ -4386,7 +4385,7 @@ class Workstation:
         # paints them.
         try:
             jr = self._junior_layer
-            if jr is not None and not self.deferred and jr.ahead():
+            if spent or jr is not None and not self.deferred and jr.ahead():
                 return
             for app in self.app_layers:
                 if getattr(app, "view_owed", False):
@@ -4447,6 +4446,13 @@ class Workstation:
                         return                  # the store is the saver's
                     if run.project.code_owed():
                         return                  # these frames are main.py's (`idle_tick`)
+                    if router is not None and router.made:
+                        # What the making left is collected before the next
+                        # edit can meet it.
+                        router.made = False
+                        if self._heap_idle():
+                            self.heap_tidy()
+                            return
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and

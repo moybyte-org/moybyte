@@ -176,6 +176,7 @@ class HistoryRouter:
         # slow typist -- and a code commit is two SD sessions (#154), so the gap
         # has to outlast the pause inside a thought, not just between words.
         self.edit_debounce_ms = 3000
+        self.made = False               # main.py was just made: its garbage is due (`Workstation.frame`)
         # The DRAWING tabs wait far longer. A kid paints in strokes and pauses
         # between them constantly, and a sprite commit is a whole-sheet to_hex
         # plus an SD write -- on the typing window that is a freeze at every
@@ -854,15 +855,20 @@ class HistoryRouter:
         The window is the TAB's, not one number: a drawing tab's pause between
         strokes is not the end of the work (see the constants), and a finger still
         on the glass is not a pause at all -- under one the tick stays ARMED, so
-        the commit lands after the release instead of inside the stroke."""
+        the commit lands after the release instead of inside the stroke.
+
+        True where the pass is spent, by a collection or main.py's last piece."""
         p = self.ws.run.project
         p.saver_look()
         if p.code_owed() and not self.pointer_down and not p.saver_busy():
             t = _ticks_ms()
             if (_ticks_diff(t, p.owed_ms) >= CODE_REST_MS
-                    and (self.edit_ms is None or _ticks_diff(t, self.edit_ms) >= CODE_REST_MS)
-                    and not self.ws.heap_spent()):
-                p.make_code(CODE_FRAME_MS)
+                    and (self.edit_ms is None or _ticks_diff(t, self.edit_ms) >= CODE_REST_MS)):
+                if self.ws.heap_spent():
+                    return True
+                self.made = p.make_code(CODE_FRAME_MS)
+                if self.made:
+                    return True
         if p.world_owed and not p.saver_busy():
             p.follow_world()
         if self.edit_ms is None:
