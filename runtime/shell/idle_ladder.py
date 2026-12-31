@@ -26,6 +26,7 @@ from array import array
 
 import moy_mem as _mem
 import ui_draw as _ui_draw
+import cart_listing as _cl
 from chrome import _ticks_ms, _ticks_diff
 from settings_model import level as _settings_level
 
@@ -201,7 +202,7 @@ class Saver:
         if self._next is not None and _ticks_diff(self._next, now) > 0:
             return False
         self._next = now + self.PERIOD_MS
-        carts = [c for c in ws.carts.all if c.get("type") == "game"] or ws.carts.all
+        carts = [c for c in ws.carts.all if _cl.is_game(c.get("type"), c.get("genre"))] or ws.carts.all
         cv = ws.sys_canvas or ws.run.canvas
         cv.cls(0)
         if carts:

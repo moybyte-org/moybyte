@@ -372,3 +372,16 @@ def test_the_house_puts_the_screen_out_and_lights_it(tmp_path, monkeypatch):
     assert moybyte.screen_light(True) == 50
     L.step()
     assert not lad.out() and moybyte.lit() == 1 and moybyte.screen_light() == 50
+
+
+def test_the_saver_shows_a_game_typed_as_an_app(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    shown = []
+    ws.saver_state(True)
+    monkeypatch.setattr(ws.saver, "_cover", lambda cv, cart: shown.append(cart["title"]))
+    ws.carts.all[:] = [{"title": "Calc", "type": "app"}, {"title": "Puzzles", "type": "app", "genre": "puzzle"}]
+    for _ in range(3):
+        ws.saver._next = None
+        ws.saver.frame(1 / 30)
+    assert shown == ["Puzzles"] * 3
+    ws.saver_state(False)
