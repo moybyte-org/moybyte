@@ -542,6 +542,45 @@ def test_a_thing_with_a_long_name_stays_that_thing_when_stamped(child, body):
     assert _level(c) == [(long, 4)]
 
 
+@BODIES
+@pytest.mark.parametrize("name,change", [
+    ("scenes/level1.moyscene", lambda rows: [{"tag": "hero", "tile": 32, "x": None, "y": 96}]),
+    ("scenes/level1.moyscene", lambda rows: [{"tag": "hero", "tile": 32, "x": "left", "y": 96}]),
+    ("scenes/level1.moyscene", lambda rows: [{"tag": "hero", "tile": None, "x": 8, "y": 96}]),
+    ("blocks.json", lambda p: dict(p, objects=None)),
+    ("blocks.json", lambda p: dict(p, scripts=None)),
+    ("blocks.json", lambda p: dict(p, objects=[None, {"tag": "hero", "scripts": None}]))], ids=(
+        "x-null", "x-text", "tile-null", "objects-null", "scripts-null", "object-null"))
+def test_a_game_with_a_broken_file_opens(child, body, name, change):
+    """A file changed by hand: the game opens, its picture there, and takes a rule."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    _by_hand(c, name, change)
+    for tab in ("paint", "map", "rules"):
+        c.take(("tab", tab))
+        c.frames(2)
+    assert c.j.kinds().painted(32)
+    c.do_rule(0, 0, 0)
+    _rest(c)
+    assert c.ws.cart_error is None and R.strips(c.j.program(), "hero")
+
+
+@BODIES
+def test_a_program_that_is_none_opens_in_the_full_editor_with_its_code(child, body):
+    """blocks.json a list: as where there is none, the code is the game's own."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.do_rule(0, 0, 0)
+    _rest(c)
+    was = _main(c)
+    with pytest.raises(Wrong, match="full Editor"):
+        _by_hand(c, "blocks.json", lambda p: [p])
+    c.ws.run.project.finish_code()
+    c.frames(3)
+    _home(c)
+    assert _main(c) == was
+
+
 # -- another game -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("way", ["straight", "window"])

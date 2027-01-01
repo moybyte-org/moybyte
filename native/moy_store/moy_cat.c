@@ -1696,6 +1696,9 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
         c->sounds = json_file(r, "sounds.json");
     }
     c->blocks = json_file(r, "blocks.json");
+    if (c->blocks.p != NULL && *c->blocks.p != '{') {   // no program: as one that does not read
+        c->blocks.p = c->blocks.e = NULL;
+    }
     files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0, 0 };
     files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, r->lean };
     if (why == NULL && (read_assets(&images) != 0 || read_assets(&scenes) != 0)) {

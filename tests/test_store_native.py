@@ -288,7 +288,7 @@ def _folders(root, rng, n):
                            ("flags.moyflags", "01" * 512),
                            ("map.moymap", "2 1\n0102\n"),
                            ("sounds.json", rng.choice(['{"sfx": []}', "nope"])),
-                           ("blocks.json", rng.choice(['{"blocks": [1.5]}', "["])),
+                           ("blocks.json", rng.choice(['{"blocks": [1.5]}', "[", "[7]"])),
                            ("p8.lua", "-- shim\n"), ("perf.lua", "-- after\n")):
             if rng.random() < 0.35:
                 with open(os.path.join(d, name), "w") as f:

@@ -208,6 +208,20 @@ def empty_program():
     }
 
 
+def mended(program):
+    """`program`, an editor's own copy, with each of its parts the list and each
+    thing the dict the editor reads: a file changed by hand may hold others."""
+    for key in ("vars", "scripts", "objects", "procs"):
+        if key in program and not isinstance(program[key], list):
+            program[key] = []
+    if program.get("objects"):
+        program["objects"] = [o for o in program["objects"] if isinstance(o, dict)]
+        for o in program["objects"]:
+            if not isinstance(o.get("scripts"), list):
+                o["scripts"] = []
+    return program
+
+
 LEVEL_HERO = "hero"             # the kind of thing a new Junior game's child plays
 MAP_CELLS = 128                 # a map's most cells a side (SPEC.md 3.3)
 

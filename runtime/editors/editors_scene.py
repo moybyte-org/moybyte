@@ -22,6 +22,7 @@ project commit drain the SAME batch into its journal line, #111)."""
 import json
 
 from op_history import History, OpCodec, OpHistoryMixin, UNDO_BYTES
+from widgets import row_int
 
 
 # A fresh actor's tag: a real word (not "") so the props row never shows an
@@ -32,8 +33,8 @@ DEFAULT_TAG = "actor"
 def parse_rows(text):
     """Parse a .moyscene blob into editable row dicts (the widgets.Scenes parse,
     kept dict-shaped for editing). Missing/malformed -> [] (never raises), and
-    every row is normalized to ints/str so the editor never trips on a
-    hand-edited file."""
+    every row is normalized to ints/str (a place that is no number: 0) so the
+    editor never trips on a hand-edited file."""
     rows = []
     if text:
         try:
@@ -50,9 +51,9 @@ def parse_rows(text):
 def _norm_row(r):
     row = {
         "tag": str(r.get("tag", "")),
-        "tile": int(r.get("tile", 0)),
-        "x": int(r.get("x", 0)),
-        "y": int(r.get("y", 0)),
+        "tile": row_int(r.get("tile", 0)),
+        "x": row_int(r.get("x", 0)),
+        "y": row_int(r.get("y", 0)),
     }
     flip = r.get("flip", 0)
     if flip:
