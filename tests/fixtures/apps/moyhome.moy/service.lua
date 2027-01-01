@@ -1132,24 +1132,21 @@ end
 
 -- A recipe's timer is kept from its start to its end (asking.lua), and a window rings it. One that is still
 -- kept a moment after its time has none to, and is told of here.
-local timing, alarm = false, nil
+local alarm = nil
 local function timer()
-    local kept = prefs.get("timer")
-    local at = type(kept) == "table" and math.tointeger(kept.at) or nil
-    timing = at ~= nil
     if alarm then moybyte.cancel(alarm) end
     alarm = nil
+    local kept = prefs.get("timer")
+    local at = type(kept) == "table" and math.tointeger(kept.at) or nil
     if not at then return end
+    if rows.window then at = at + 3 end
     local late = moybyte.clock() - at
     if late < 0 then
         alarm = moybyte.at(at, timer)
-    elseif rows.window and late < 3 then
-        moybyte.after(LATE, timer)
-    else
-        timing = false
-        prefs.clear("timer")
-        if late < 3600 then moybyte.notify("Time's up", tostring(kept.what or "")) end
+        return
     end
+    prefs.clear("timer")
+    if late < 3600 then moybyte.notify("Time's up", tostring(kept.what or "")) end
 end
 
 -- What the home wants of the console as its device, a thing a call.
@@ -1173,7 +1170,7 @@ local function beat()
         stands = is
         rows.put({ kind = "house", id = "house", is = is })
     end
-    if rows.window or housed or opening or timing or src and #call > 0 then
+    if rows.window or housed or opening or alarm or src and #call > 0 then
         alone = 0
     else                                -- nobody looks and nothing calls anybody: there is nothing to stay for
         alone = alone + 1
