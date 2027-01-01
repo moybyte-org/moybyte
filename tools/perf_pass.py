@@ -466,7 +466,7 @@ FAILS = (WORSE, LOST)
 # beside its baseline, never WORSE or LOST. A number the board does not
 # control, such as a transfer whose time is the air's, is one.
 INFO = "info"
-# A metric judged over its run and the runs before it (`over`, ROOM_DROPPED):
+# A metric judged over its run and the runs before it (`over`, ROOM_OVER):
 # its one reading is past the band and the median of them is not. No failure,
 # and the pass says it under its table (`notes`).
 ONE = "one reading"
@@ -921,9 +921,9 @@ def notes(rec, verdicts):
             out.append("%s %d against %d, one reading; judged over %d: %d" % (
                 said, m["value"], v["baseline"], m["over"], v["value"]))
         elif v["flag"] == WARMING:
-            out.append("%s %s, not judged yet: %d of the %d readings it is judged by, %d of the "
-                       "%d runs its baseline needs" % (said, _num(m["value"], m["unit"]), len(got),
-                                                       m["over"], v["n"], WARM))
+            out.append("%s %s, not judged yet: %s%d of the %d runs its baseline needs" % (
+                said, _num(m["value"], m["unit"]), "" if m["over"] == 1 else
+                "%d of the %d readings it is judged by, " % (len(got), m["over"]), v["n"], WARM))
     return out
 
 
@@ -1199,18 +1199,19 @@ END_INFO = ("heap psram largest", "heap psram room")
 # free ones. THE GROWN AREAS count as room, as they count as free.
 #
 # What a session's last blocks split moves it by hundreds of KiB with as much
-# free, so an S3 is judged by the median of this run and the two before it
-# (ROOM_OVER, `verdict`).
+# free. A board is judged by its one reading, and by the median of its run and
+# the ones before it where that has failed a run by chance (ROOM_OVER,
+# `verdict`): cores3, 1 of 14 (2026-12-28, 4672 KiB with the free as ever).
 #
 # WHAT A GREEN ONE DOES NOT SAY. Of a lasting loss by pieces alone put into
-# each run of the boards' records (2027-01-01), two runs found on cores3 and
-# tdeck: of 384 KiB 6 of 12 and 2 of 13, of 512 KiB 9 of 12 and 6 of 13, of
-# 768 KiB 11 of 12 and 12 of 13; the first run almost none. A loss of bytes is
-# the free's to find, in its first run. A P4 (ROOM_ONE) is judged by its one
-# reading, which finds megabytes of its 32 and no loss of the sizes above.
+# each run of the boards' records (2027-01-01, through `verdict`), found
+# within two runs: of 384 KiB 6 of 12 on cores3 and 9 of 13 on tdeck, of 512
+# KiB 9 of 12 and 10 of 13, of 768 KiB 11 of 12 and all 13; cores3's median
+# finds almost none in the first run. A P4's finds megabytes of its 32 (2 MiB:
+# p4 6 of 15, guition_p4 all 3) and no loss of the sizes above. A loss of
+# bytes is the free's to find, in its first run.
 ROOM_DROPPED = "heap psram room dropped"
-ROOM_OVER = 3
-ROOM_ONE = ("p4", "guition_p4", "elecrow_p4")
+ROOM_OVER = {"cores3": 3}
 # Drops them, one drop a call until the ledger has none it may drop (a fit
 # check for their sum gives up at once where a held one is among them), and
 # answers the bytes left in such caches. New ones are refused from before the
@@ -1895,8 +1896,7 @@ class Stage:
         with caches_dropped(self.b):
             line = self.b.cmd("room", wait_for="ROOM", timeout=20.0)
         m = self.metrics[ROOM_DROPPED] = room_metrics(line)["heap psram room"]
-        if self.name not in ROOM_ONE:
-            m["over"] = ROOM_OVER
+        m["over"] = ROOM_OVER.get(self.name, 1)
 
     def code(self):
         """The CODE line: the code area's figures, None where it has none."""

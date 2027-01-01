@@ -1435,7 +1435,7 @@ class _RoomBoard:
             self.kib * 1024)
 
 
-def _room_end(room, held, commit="new", board="guition_s3", grown=0.0):
+def _room_end(room, held, commit="new", board="cores3", grown=0.0):
     """A record with the end's room, read off a board whose caches hold `held`."""
     b = _RoomBoard(room, held)
     st = pp.Stage(b, board, "firmware/x", log=lambda *a: None)
@@ -1451,10 +1451,10 @@ ROOM = pp.END + pp.ROOM_DROPPED
 
 
 def test_the_room_a_load_finds_is_read_once_the_caches_are_gone():
-    """guition_s3's two long sessions of 2026-12-23: 2,240 and 2,112 KiB as
-    the caches lay, 3,712 and 3,584 with them dropped. More caches at the end
-    fail nothing, nor does an area the gc heap took; blocks that stay between
-    the free ones do, once the median of three runs is past the band."""
+    """Two long sessions of 2026-12-23: 2,240 and 2,112 KiB as the caches
+    lay, 3,712 and 3,584 with them dropped. More caches at the end fail
+    nothing, nor does an area the gc heap took; blocks that stay between the
+    free ones do: at once by one reading, on cores3 by the median of three."""
     olds = [_room_end(2240 - 64 * (i % 3), 1472, "c%07d" % i) for i in range(6)]
     for room, held, grown in ((2112, 1472, 0.0), (544, 3168, 0.0), (2240, 960, 512.0)):
         v = pp.verdict(olds, _room_end(room, held, grown=grown), ROOM)
@@ -1464,9 +1464,9 @@ def test_the_room_a_load_finds_is_read_once_the_caches_are_gone():
     got = pp.verdict(olds, first, ROOM)
     assert got["flag"] == pp.ONE and got["flag"] not in pp.FAILS
     assert pp.verdict(olds + [first], second, ROOM)["flag"] == pp.WORSE
-    # a P4's megabytes are judged by the one reading
-    olds = [_room_end(2240 - 64 * (i % 3), 1472, "c%07d" % i, "p4") for i in range(6)]
-    assert pp.verdict(olds, _room_end(2240, 600, board="p4"), ROOM)["flag"] == pp.WORSE
+    for board in ("tdeck", "guition_s3", "p4"):
+        olds = [_room_end(2240 - 64 * (i % 3), 1472, "c%07d" % i, board) for i in range(6)]
+        assert pp.verdict(olds, _room_end(2240, 600, board=board), ROOM)["flag"] == pp.WORSE
 
 
 def test_a_reading_judged_over_three_runs_is_never_silent():
@@ -1489,6 +1489,9 @@ def test_a_reading_judged_over_three_runs_is_never_silent():
         assert pp.notes(low, v) == [
             "heap psram room dropped 2840, not judged yet: %d of the 3 readings it is judged by, "
             "%d of the 5 runs its baseline needs" % (readings, base)]
+    one = _room_end(2240, 600, board="tdeck")
+    assert pp.notes(one, pp.gate(one, olds[:2], [])) == [
+        "heap psram room dropped 2840, not judged yet: 2 of the 5 runs its baseline needs"]
 
 
 def test_a_drop_that_left_caches_is_no_reading_and_the_lever_goes_back():
