@@ -33,6 +33,12 @@ typedef struct {
 } slot_t;
 
 static slot_t *s_slots;      // MOY_SAVE_SLOTS and the record being written, once the task runs
+// THE ORDER: the store's lock, then s_mu, never the other way. A caller comes
+// with the store's lock already held (modmoy_store.c's GUARD) and then takes
+// s_mu, so a task that waited for the store's lock under s_mu would wait for
+// that caller, and it for the task, for good. Nothing under s_mu makes or
+// gives back a block of moy_store_keep, which takes the store's lock: a text
+// to free is taken out (texts_out) and freed after.
 static moy_mutex_t s_mu = MOY_MUTEX_INIT;
 static moy_save_stats_t s_stats;
 
@@ -302,10 +308,17 @@ static slot_t *take(uint32_t *at) {
     return got;
 }
 
-static void text_free(char **p, size_t *cap) {
-    moy_store_free(*p, *cap);
+// A text's buffer out of the file's slot, for its holder to free or to put in.
+typedef struct {
+    char *p;
+    size_t cap;
+} text_t;
+
+static text_t text_out(char **p, size_t *cap) {
+    text_t t = { *p, *cap };
     *p = NULL;
     *cap = 0;
+    return t;
 }
 
 // THE IDLE END: a saver that has had nothing to write for SAVE_IDLE_MS gives
@@ -318,14 +331,21 @@ static void text_free(char **p, size_t *cap) {
 // finds a slot queued stays for the notification that follows.
 #define SAVE_IDLE_MS 2000
 
-// The file's texts given back. Under s_mu, none queued and none being written.
-static void texts_end(void) {
-    text_free(&s_file->next, &s_file->next_cap);
-    text_free(&s_file->cur, &s_file->cur_cap);
+// The file's texts taken out. Under s_mu, none queued and none being written.
+static void texts_out(text_t t[2]) {
+    t[0] = text_out(&s_file->next, &s_file->next_cap);
+    t[1] = text_out(&s_file->cur, &s_file->cur_cap);
+}
+
+// With s_mu let go (THE ORDER).
+static void texts_free(const text_t t[2]) {
+    moy_store_free(t[0].p, t[0].cap);
+    moy_store_free(t[1].p, t[1].cap);
 }
 
 static bool idle_end(void) {
     bool idle = true;
+    text_t t[2] = { { NULL, 0 }, { NULL, 0 } };
     moy_mutex_lock(&s_mu);
     for (int i = 0; i < MOY_SAVE_SLOTS; i++) {
         if (s_slots[i].queued || s_slots[i].writing) {
@@ -336,7 +356,7 @@ static bool idle_end(void) {
         idle = false;
     }
     if (idle) {
-        texts_end();
+        texts_out(t);
         #ifdef MOY_HAS_PSRAM
         idle = false;
         #else
@@ -345,6 +365,7 @@ static bool idle_end(void) {
         #endif
     }
     moy_mutex_unlock(&s_mu);
+    texts_free(t);
     return idle;
 }
 
@@ -403,11 +424,13 @@ static bool ahead(void) {
     if (moy_loop_spare == NULL || !moy_loop_spare() || moy_kvol_ahead() <= 0) {
         return false;
     }
+    text_t t[2] = { { NULL, 0 }, { NULL, 0 } };
     moy_mutex_lock(&s_mu);
     if (!s_file->queued && !s_file->writing) {
-        texts_end();                    // the erasing outlasts the save: it holds no text
+        texts_out(t);                   // the erasing outlasts the save: it holds no text
     }
     moy_mutex_unlock(&s_mu);
+    texts_free(t);
     return true;
 }
 
@@ -518,24 +541,23 @@ static int queue(const char *path, const int32_t *cells) {
     return 0;
 }
 
-
-// 0: queued; else the caller writes it. Under s_mu, the task started.
-static int queue_file(const char *path, const char *data, size_t n, uint32_t rest) {
+// 0: queued; MOY_ENOMEM: `next` is too short and so is `more`, which takes its
+// place where it is long enough; else the caller writes it. Under s_mu.
+static int queue_file(const char *path, const char *data, size_t n, uint32_t rest, text_t *more) {
+    if (!start()) {
+        return MOY_EBUSY;
+    }
     if (s_file->path[0] != 0 && strcmp(s_file->path, path) != 0) {
         return MOY_EBUSY;               // the slot holds another file
     }
     if (n > s_file->next_cap) {
-        size_t cap = (n + 1023u) & ~(size_t)1023u;
-        char *p = moy_store_keep(cap);
-        if (p == NULL) {                // the caller writes it now: no older text after it
-            s_file->old = 1;
-            s_file->queued = 0;
-            s_file->failed = 0;
+        if (n > more->cap) {
             return MOY_ENOMEM;
         }
-        text_free(&s_file->next, &s_file->next_cap);
-        s_file->next = p;
-        s_file->next_cap = cap;
+        text_t was = text_out(&s_file->next, &s_file->next_cap);
+        s_file->next = more->p;
+        s_file->next_cap = more->cap;
+        *more = was;
     }
     if (s_file->queued) {
         s_stats.replaced++;
@@ -554,9 +576,24 @@ static int queue_text(const char *path, const char *data, size_t n, uint32_t res
     if (n == 0 || !saveable(path, 1)) {
         return MOY_ENODEV;
     }
+    text_t more = { NULL, 0 };
     moy_mutex_lock(&s_mu);
-    int rc = start() ? queue_file(path, data, n, rest) : MOY_EBUSY;
+    int rc = queue_file(path, data, n, rest, &more);
+    if (rc == MOY_ENOMEM) {
+        moy_mutex_unlock(&s_mu);
+        size_t cap = (n + 1023u) & ~(size_t)1023u;
+        more.p = moy_store_keep(cap);
+        more.cap = more.p != NULL ? cap : 0;
+        moy_mutex_lock(&s_mu);
+        rc = queue_file(path, data, n, rest, &more);
+        if (rc == MOY_ENOMEM) {         // the caller writes it now: no older text after it
+            s_file->old = 1;
+            s_file->queued = 0;
+            s_file->failed = 0;
+        }
+    }
     moy_mutex_unlock(&s_mu);
+    moy_store_free(more.p, more.cap);
     if (rc == 0) {
         xTaskNotifyGive(s_task);
     }
