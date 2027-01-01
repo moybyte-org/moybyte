@@ -2190,6 +2190,18 @@ def compile_blocks(program):
 FRESH = 1                       # a step's word: the next one wants a heap just collected
 COLLECTED = 40 * 1024           # ...one that gave out no more than this since (history_router.HEAP_LAST and a pass's start)
 _since = getattr(_gc, "since", None)    # a board's count of it
+try:
+    import moy_mem as _mem
+except ImportError:             # CPython
+    _mem = None
+
+
+def _may_grow():
+    """Whether the heap was collected a moment ago and has the room of a growth's step."""
+    if _since is None or _mem is None or _since() > COLLECTED:
+        return False
+    step = _mem.stats()[20]
+    return _mem.room(step, step)
 
 
 def in_one(make):
@@ -2197,19 +2209,16 @@ def in_one(make):
     since it was collected and no run is long enough, it grows at once: a collection first,
     as an allocation makes one by itself, would hold the frame for nothing. A heap collected
     longer ago is collected as ever, or its garbage would count as full and it would grow by
-    its whole step."""
-    if _since is None or _since() > COLLECTED:
+    its whole step; so is one with no room to grow."""
+    if not _may_grow():
         return make()
     on = _gc.isenabled()
     _gc.disable()
     try:
         return make()
-    except MemoryError:         # a heap that cannot grow
-        pass
     finally:
         if on:
             _gc.enable()
-    return make()
 
 
 def compile_steps(program):
