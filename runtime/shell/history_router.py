@@ -513,9 +513,11 @@ class HistoryRouter:
         g = moy_catalogue.journal_gen()
         new = self._new
         if at is None and new is not None and new[0] == h and new[1] == g:
-            for f in new[2]:
-                if files is None or f in files:
-                    return (True, False)
+            for f in new[2]:            # one of them has the step: which, only the journal says
+                if files is not None and f not in files:
+                    break
+            else:
+                return (True, False)
         if not (jb[0] == h and jb[1] == files and jb[2] == g and jb[3] == at):
             try:
                 got = self.store.call(lambda: moy_catalogue.journal_can_both(h, files, at))

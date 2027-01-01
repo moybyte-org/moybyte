@@ -503,6 +503,20 @@ def test_undo_on_a_card_that_refuses_at_once_breaks_nothing(child, body):
     assert _level(c) == [("hero", 7)] and _hero_pixels(c) == n
 
 
+@BODIES
+def test_undo_is_dark_where_only_the_name_changed(child, body):
+    """The name is the full Editor's to take back: Junior's Undo has no step."""
+    c = child(body)
+    c.take(("tab_full", "cards"))
+    c.frames(3)
+    c.ws.run.project.commit_manifest(title="Cat Game")
+    c.frames(3)
+    c.ws.editor_app.back_to_junior()
+    c.frames(4)
+    assert not c.j.can_undo()
+    assert c.ws.cart["title"] == "Cat Game"
+
+
 # -- another game -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("way", ["straight", "window"])
