@@ -441,6 +441,7 @@ class Junior:
         after)."""
         if note is None:
             return
+        self.kinds().write_new()
         self.hints.edited()
         self.edits += 1
         self.looks += 1
@@ -645,15 +646,6 @@ class Junior:
 
     # -- editing -----------------------------------------------------------------
 
-    def note(self, fn, *args):
-        """What the program keeps for Junior beside its rules, `fn(prog,
-        ...)`: no undo step, and saved with the next edit."""
-        be = self._be()
-        if be is not None:
-            fn(be.program, *args)
-            be.dirty = True
-            be.reflow()
-
     def edit_quietly(self, fn, *args):
         """An edit of the program, unsaved: part of a step another edit
         makes. `fn(prog, ...)`'s answer."""
@@ -673,6 +665,7 @@ class Junior:
         if self._be() is None:
             return None
         got = self.edit_quietly(fn, *args)
+        self.kinds().write_new()
         self.hints.edited(self.page)
         self._note = ("rules", self._page())
         self.changed()
@@ -751,7 +744,11 @@ class Junior:
     def _landed(self, note, redo, old):
         """The place of a step's `note` (`did`) shown; `old` is the program
         the step left."""
-        kind = note[0]
+        kind, at = note[0], None
+        if kind == "kinds":
+            at = note[3 if redo else 2]
+            self.kinds().recall(note[5 if redo else 4])
+        self.kinds().undone(at)
         if kind == "rules":
             self.tab = "rules"
             if note[1] is not None:
@@ -765,10 +762,7 @@ class Junior:
             self._show(i)
         elif kind in ("kinds", "sky"):
             self.tab = note[1]
-            at = (K.SKY, K.BACKDROP)
-            if kind == "kinds":
-                at = note[3 if redo else 2]
-                self.kinds().recall(note[5 if redo else 4])
+            at = at or (K.SKY, K.BACKDROP)
             self._land_kind(at)
             if self.tab == "rules" and isinstance(at[0], str):
                 self.page = at[0]           # a solid switch: its page

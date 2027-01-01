@@ -224,3 +224,70 @@ def test_a_rule_is_kept_whatever_tab_is_open_under_junior(child, body):
     _home(c)
     c.fresh()
     assert _rules(c) == ["press:b"]
+
+
+# -- + new, and Undo ------------------------------------------------------------------------
+
+@BODIES
+@pytest.mark.parametrize("kind", K.DRAWERS)
+def test_an_empty_picture_just_made_costs_no_step(child, body, kind):
+    """+ new, then Undo and Redo: the stroke before it goes and comes back."""
+    c = child(body)
+    c.do_draw(0, 2, 1)
+    c.do_draw(0, 5, 2)
+    was = _hero_pixels(c)
+    c.take(("drawer", kind))
+    c.take(("new", kind))
+    c.take(("undo", False))
+    c.frames(3)
+    assert _hero_pixels(c) < was
+    assert c.j.can_undo(True)
+    c.take(("undo", True))
+    c.frames(3)
+    assert _hero_pixels(c) == was
+
+
+@BODIES
+@pytest.mark.parametrize("looked", ["before", "behind"])
+def test_a_look_at_paint_costs_no_song(child, body, looked):
+    """A game with nobody in it opens Paint on an empty picture: seen before
+    the Undo or behind it, Redo has the song still."""
+    c = child(body)
+    c.take(("tab", "music"))
+    c.take(("beat", 1))
+    c.frames(3)
+    c.ws.still_now()
+    was = _song(c)
+    if looked == "before":
+        c.take(("tab", "paint"))
+    c.take(("undo", False))
+    c.frames(3)
+    assert _song(c) != was and not c.j.can_undo()
+    if looked == "behind":
+        c.take(("tab", "paint"))
+        c.frames(3)
+    c.take(("undo", True))
+    c.frames(3)
+    assert _song(c) == was
+
+
+@BODIES
+def test_a_new_ground_picture_drawn_again_behind_an_undo_is_ground(child, body):
+    """+ new in Ground, a stroke, Undo, another stroke: still Ground, and so
+    over a restart."""
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.take(("drawer", K.GROUND))
+    c.take(("new", K.GROUND))
+    t = c.j.paintview().pic
+    c._stroke(1, 1)
+    assert t in c.j.kinds().drawer(K.GROUND)
+    c.take(("undo", False))
+    c.frames(3)
+    assert c.j.kinds().blank(t)
+    c.take(("pic", t))
+    c._stroke(2, 2)
+    assert t in c.j.kinds().drawer(K.GROUND)
+    _home(c)
+    c.fresh()
+    assert t in c.j.kinds().drawer(K.GROUND)

@@ -2204,13 +2204,14 @@ def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
     _tap(ws, drv, lambda t: t == ("drawer", K.GROUND))
     _tap(ws, drv, lambda t: t == ("new", K.GROUND))
     assert pv.pic == first and pv.sprite() == first and pv.drawer == K.GROUND
-    assert ws.run.project.flags[first] & 1 and ("pic", first) in [t for _r, t in j._targets]
+    assert k.kind_of(first) == K.GROUND and ("pic", first) in [t for _r, t in j._targets]
+    assert not ws.run.project.flags[first] & 1      # an empty picture is no edit
     _tap(ws, drv, lambda t: t == ("swatch", 12))
     drv.touch(*_pixel(ws, 2, 2))
     drv.frame(DT)
     drv.touch_up()
     _frames(ws, drv, 2)
-    assert _sprite_px(ws, first, 2, 2) == 12
+    assert _sprite_px(ws, first, 2, 2) == 12 and ws.run.project.flags[first] & 1
     # a new thing: a kind of its own, its picture the next empty tile; the
     # same one again while it stays empty
     for _ in range(2):

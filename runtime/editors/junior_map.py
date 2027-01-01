@@ -317,7 +317,7 @@ class JuniorMap:
                 se.delete_sel()
                 self._wrote(n)
                 if tag and not self.j.kinds().placed(tag):
-                    self.j.kinds().keep(tag, tile)      # the last of its kind: its picture stays
+                    self.j.kinds().made[tag] = tile     # the last of its kind: its picture stays
                 return ("map", n, cx, cy)
             return self._tile(n, mx, my, cx, cy, -1)
         if i is not None and se.rows[i].get("tag") == what:
