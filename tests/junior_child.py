@@ -44,10 +44,11 @@ def console(carts, body):
 
 
 def _program(prog):
-    """The program as the store keeps it, which leaves an object with nothing in it out."""
+    """The program as the store keeps it, which leaves an object with nothing in it out: no block, and
+    no rule that waits for its action (`row`)."""
     prog = json.loads(json.dumps(moy_carts.program_of(prog)))
     for ob in prog.get("objects") or ():
-        ob["scripts"] = [s for s in ob.get("scripts") or () if s.get("c") or s.get("t") != "on_update"]
+        ob["scripts"] = [s for s in ob.get("scripts") or () if s.get("c") or (s.get("p") or {}).get("row")]
     prog["objects"] = [ob for ob in prog.get("objects") or () if ob["scripts"] or set(ob) - {"tag", "scripts"}]
     return json.dumps({k: v for k, v in prog.items() if k not in ("made", "owed") and (v or k != "objects")},
                       sort_keys=True)
