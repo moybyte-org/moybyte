@@ -126,6 +126,9 @@ class JuniorPaint:
         if self.owes() and self.ws.run.project.commit_image(BACKDROP, self._text):
             self._text = None
 
+    def let_go(self):
+        self._text = self._doc_of = None
+
     # -- the backdrop picture ---------------------------------------------------
 
     def _game_size(self):

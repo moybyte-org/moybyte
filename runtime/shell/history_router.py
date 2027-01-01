@@ -817,6 +817,10 @@ class HistoryRouter:
             ui = ws.built(name) if k in art else None   # one never built is fresh already
             if ui is not None:
                 ui.reset()
+        app = ws.built("editor_app")
+        j = app and app._junior()
+        if files is None and j is not None:
+            j.let_go()
         view = ws.menu_view
         # the Editor holds the keys (a playtest beside it is the stack's top)
         if ws.wm.input_kind() == "menu" and view in ("code", "paint", "map", "scene",

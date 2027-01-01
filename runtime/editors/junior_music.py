@@ -364,6 +364,9 @@ class JuniorMusic(_ClipHost):
         if me is not None and me.dirty:
             self.ws.run.project.commit_sounds(me)
 
+    def let_go(self):
+        self._me = None
+
     # -- sound --------------------------------------------------------------------
 
     def _session(self, bank):

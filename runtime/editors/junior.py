@@ -451,6 +451,13 @@ class Junior:
             return False
         return True
 
+    def let_go(self):
+        """The cart's files were all read again (`HistoryRouter.reload_files`):
+        what its own pages held beside them is no edit of the cart any more."""
+        for v in (self._map, self._paint, self._music):
+            if v is not None:
+                v.let_go()
+
     def step(self):
         """One save of Junior's, one step of Undo whatever files it writes:
         it takes the place of every step undone before it."""

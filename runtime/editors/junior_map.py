@@ -241,6 +241,10 @@ class JuniorMap:
                 p.commit_scene(name, got[0].serialize())
         self._owed = set()
 
+    def let_go(self):
+        self._owed = set()
+        self._se = {}
+
     def snapshot(self, n, x0, y0, side):
         """The `side`-pixel square of level `n` at (`x0`, `y0`) in the level,
         as the game draws it: the sky, the map's cells, the scene's things

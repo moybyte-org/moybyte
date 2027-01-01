@@ -847,6 +847,7 @@ def test_a_game_something_else_wrote_while_junior_had_it_open(child, body, edit,
     if held:
         c.ws.editor_app._whose(mine)
         c.frames(3)
+        assert not c.ws.editor_app.unsaved()    # saved, or let go: no later save brings it back
     c.agree()
     if held and mine:
         doc = {"rule": "blocks", "beat": "sounds"}.get(edit, "scenes")     # the rest is the other writer's
