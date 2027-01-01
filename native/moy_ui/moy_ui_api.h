@@ -722,7 +722,9 @@ typedef struct {
     // The panes the last pass's splits cut (moy_ui_api_split_frame): a pane
     // a later split cut again (`sp_cut`, a bit a pane) is no pane of its own;
     // `sp_cur` the one a split's focus names (-1 none), `sp_held` whether a
-    // divider was held, `sp_was` in the pass before it: it follows its finger and hears it lift. `sf_gen` the gen the last split frame was asked with.
+    // divider was held, `sp_was` whether one was in the pass before it: it
+    // follows its finger and hears it lift. `sf_gen` the gen the last split
+    // frame was asked with.
     moy_ui_box_t sp_pane[MOY_UI_API_PANES];
     uint16_t sp_cut;
     uint8_t sp_pn, sp_held, sp_was;

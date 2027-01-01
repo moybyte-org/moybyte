@@ -76,6 +76,57 @@ def test_a_menus_row_acts_as_the_finger_lifts_on_it(board):
         board.pyexec("ws.close_popover()", strict=True)
 
 
+# An app page of two panes, its divider 100 units in, and the size the divider left.
+PANES = {"manifest.json": '{"title": "Rest Panes", "id": "restpanes", "runtime": "lua", "main": "main.lua", '
+                          '"extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": []}}',
+         "main.lua": """ui.app("Rest Panes", { icon = "calc" })
+local s = ui.state { side = ui.opt(0) }
+ui.page("p", function()
+  ui.panes("row", "ws", function()
+    ui.pane("left", { size = "side", start = 100, title = "Left" }, function() ui.label("left") end)
+    ui.pane("right", { grow = true, title = "Right" }, function() ui.label("right") end)
+  end)
+end)
+function held() return tostring(s.side) end
+"""}
+
+
+@needs("console", "windowed")
+def test_a_divider_follows_the_finger_on_a_page_at_rest(board, tmp_path):
+    """A page that rests draws no frame, and a finger on its divider is no
+    rest: the divider goes along, stays where it was let go, and then the
+    page rests again (moy_ui_api_calm)."""
+    for name, text in PANES.items():
+        path = tmp_path / "restpanes.moy" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(tmp_path / "restpanes.moy"), root + "/restpanes.moy")
+    board.pyval(RESCAN, timeout=60)
+    held = "(ws.run.player.lua.exec('__R = held()', 'ask'), ws.run.player.lua.get_global('__R'))[1]"
+    drawn = "ws.frame_state.frames_drawn"
+    try:
+        board.pyexec("ws.app_guard.forgive('restpanes')", strict=True)
+        line = board.cmd("run restpanes", wait_for="REMOTE run")
+        assert line is not None and "no cart match" not in line, line
+        board.drain(4.0)                        # at rest
+        assert board.pyval("ws.run.player.cart_error", strict=True) is None
+        x, y, w, h = board.pyval("ws.wm.windows['desktop'].content_rect()", strict=True)
+        assert board.pyval(held, strict=True) == "nil"
+        grip, row = x + 106, y + h // 2         # a desk's units are pixels: 100, and half the gap
+        board.swipe(grip, row, grip + 60, row)
+        side = board.pyval(held, strict=True)
+        assert side != "nil" and abs(int(side) - 160) <= 12, "dragged from 100 to 160, it is at %s" % side
+        board.drain(1.0)
+        was = board.pyval(drawn, strict=True)
+        board.drain(4.0)
+        after = board.pyval(drawn, strict=True)
+        assert after - was <= 4, "%d frames drawn in 4 s with no finger down" % (after - was)
+    finally:
+        board.pyexec("ws.wm.close_window_kind('desktop')", strict=True)
+        board.drain(0.5)
+
+
 # A cart that keeps every press and lift `touch()` tells it of.
 TAPS = {"manifest.json": '{"title": "Taps", "main": "main.py", "target": {"w": 320, "h": 240}}',
         "config.json": "{}",
