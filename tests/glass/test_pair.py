@@ -733,6 +733,17 @@ def _beam_cart(zero, tmp_path):
         r.put_folder(str(d), CARTS + "/" + BEAM_CART)
 
 
+def _arrived(z):
+    """The copies of BEAM_CART on Zero `z`'s shelf that it did not open with, `local.*` as a
+    person's cart is: this check's own, so the suite's to take off (`made`)."""
+    with z.repl() as r:
+        for p in r.tree(CARTS):
+            folder, _, name = p.rpartition("/")
+            if (name == "manifest.json" and folder.startswith(CARTS + "/local.") and folder not in z.before_tree
+                    and json.loads(r.read(p)).get("title") == "AAA Beam"):
+                z.made.add(folder)
+
+
 def _beams_to(a, b, tmp_path):
     """`a`'s page sends its first project, which `b`'s page takes: the notice
     each ends on and the seconds it took."""
@@ -772,12 +783,16 @@ def test_a_cart_beams_between_two_zeros_pages(zero, mirror, tmp_path):
     with held(glass.PEER, glass.PEER_PORT, glass.PEER_DIR, tmp_path / "peer") as peer, \
             (_mirrored(peer.url, _pack(peer)[0]) if peer.online else contextlib.nullcontext()):
         _needs_password(peer)
-        for z in (zero, peer):
-            _beam_cart(z, tmp_path)
-        for a, b in ((zero, peer), (peer, zero)):
-            sent, got = _beams_to(a, b, tmp_path)
-            assert _said(sent, "Sent AAA Beam") and _said(got, "Got AAA Beam"), (
-                "%s to %s: sent %s, got %s" % (a.name, b.name, sent, got))
+        try:
+            for z in (zero, peer):
+                _beam_cart(z, tmp_path)
+            for a, b in ((zero, peer), (peer, zero)):
+                sent, got = _beams_to(a, b, tmp_path)
+                assert _said(sent, "Sent AAA Beam") and _said(got, "Got AAA Beam"), (
+                    "%s to %s: sent %s, got %s" % (a.name, b.name, sent, got))
+        finally:
+            for z in (zero, peer):
+                _arrived(z)
 
 
 # Last: it leaves Moy Mesh's service holding the Zero's radio (asked to
