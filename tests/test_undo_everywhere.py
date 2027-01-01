@@ -839,6 +839,29 @@ def test_undo_under_a_held_finger_takes_back_what_it_did(tmp_path, tab):
     assert _doc(ws, tab) == start
 
 
+@pytest.mark.parametrize("tab,edit", EDITS)
+def test_far_back_the_files_hold_what_is_on_the_screen(tmp_path, tab, edit):
+    """Every edit saved, far past the journal's budget, then Undo and a save at
+    each step: the files hold the state on the screen, also where its step was
+    thinned out of the journal."""
+    ws = _open(tmp_path, "blocks", tab)
+    docs, files = [_doc(ws, tab)], [_holds(ws)]
+    for i in range(90):
+        edit(i)(ws)
+        _frames(ws)
+        ws.history._seal_active_local()
+        _save(ws)
+        docs.append(_doc(ws, tab))
+        files.append(_holds(ws))
+    wrong = presses = 0
+    while ws.history.undo() and presses < 200:
+        presses += 1
+        doc = _doc(ws, tab)
+        _save(ws)
+        wrong += _holds(ws) not in [f for d, f in zip(docs, files) if d == doc]
+    assert (wrong, presses < 200) == (0, True) and presses > 12
+
+
 def test_every_tab_holds_its_steps_to_a_budget(tmp_path):
     ws = _open(tmp_path, "blocks", "code")
     for tab in ("code", "paint", "map", "scene", "blocks", "music", "cards"):

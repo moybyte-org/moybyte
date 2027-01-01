@@ -8,8 +8,11 @@ per-commit line append only adds bytes to the log.
 """
 
 import json
+import random
 from tests import journal_files as jf
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 # native/moy_store/moy_journal.h's budget.
@@ -662,6 +665,59 @@ def test_thinning_never_parts_a_steps_files(tmp_path):
         pairs.append((a, b))
         assert (a is None) == (b is None) and (a or "a")[1:] == (b or "b")[1:]
     assert pairs[-1] == (None, None) and len(set(pairs)) > 12
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_a_long_undo_shows_only_what_was(tmp_path, seed):
+    """Saves of one to three files of five, far past the budget: the walk over
+    all of them, as Junior's Undo is, passes only through states the cart was
+    in, the newest two and the first among them, and Redo comes back by the
+    same. Joined steps keep a note of their own."""
+    rnd = random.Random(seed)
+    mc, path = _cart(tmp_path)
+    names = ("config.moyconf", "map.moymap", "scenes/a.moyscene", "scenes/b.moyscene", "sprites.moygfx")
+    was = [_reads(path, *names)]
+    for i in range(160):
+        files = rnd.sample(names, rnd.choice((1, 1, 2, 3)))
+        _save(path, {f: str(i) for f in files}, walk=names, note=["step", i])
+        was.append(_reads(path, *names))
+    assert len(mc.journal_list(path)) <= MAX_ENTRIES
+    seen, notes = [], []
+    while True:
+        got = mc.journal_undo(path, names)
+        if not got:
+            break
+        seen.append(_reads(path, *names))
+        notes.append(got["note"][1])
+    assert [s for s in seen if s not in was] == []
+    assert seen[0] == was[-2] and seen[-1] == was[0] and len(seen) > 12
+    assert notes == sorted(notes, reverse=True)
+    back = []
+    while mc.journal_redo(path, names):
+        back.append(_reads(path, *names))
+    assert back == seen[-2::-1] + [was[-1]]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_no_step_of_a_long_undo_changes_nothing(tmp_path, seed):
+    """Edits there and back (a stamp and the eraser), far past the budget: two
+    that undo each other are no step once they are joined."""
+    rnd = random.Random(seed)
+    mc, path = _cart(tmp_path)
+    names = ("map.moymap", "scenes/a.moyscene", "sprites.moygfx")
+    now, was = dict.fromkeys(names), [[None] * 3]
+    for i in range(200):
+        files = {f: rnd.choice([t for t in ("a", "b", None) if t != now[f]])
+                 for f in rnd.sample(names, rnd.choice((1, 1, 2)))}
+        _save(path, files, walk=names)
+        now.update(files)
+        was.append(_reads(path, *names))
+    for walk, end in ((mc.journal_undo, was[0]), (mc.journal_redo, was[-1]), (mc.journal_undo, was[0])):
+        seen = [_reads(path, *names)]
+        while walk(path, names):
+            seen.append(_reads(path, *names))
+        assert all(a != b for a, b in zip(seen, seen[1:])), seed
+        assert seen[-1] == end and len(seen) > 12 and all(s in was for s in seen)
 
 
 def test_a_walk_goes_from_the_step_the_document_was_undone_to(tmp_path):

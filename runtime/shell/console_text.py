@@ -128,10 +128,11 @@ class Text:
         return cart is None or _carts.is_python(cart)
 
     def cart_has_handwritten_code(self):
-        """True if the current cart's main.py is real, hand-written code that the
-        block editor must not overwrite: there is non-trivial source AND it was NOT
-        emitted by the block compiler (no BLOCK_MARKER) AND it isn't the throwaway
-        new-cart template. A brand-new / template-only cart returns False, so a kid
+        """True if the current cart's main.py is code the block editor must not
+        overwrite: there is non-trivial source AND the cart has no blocks that
+        the block compiler emitted it from (BLOCK_MARKER: with blocks.json lost,
+        main.py is all there is of the game) AND it isn't the throwaway new-cart
+        template. A brand-new / template-only cart returns False, so a kid
         can freely start authoring it with blocks."""
         ws = self.ws
         cart = ws.run.project.cart
@@ -140,7 +141,7 @@ class Text:
         src = _carts.source_text(cart) or ""
         import blocks                            # the block compiler (#29)
         if blocks.is_block_authored_source(src):
-            return False                         # already block-authored main.py
+            return cart.get("blocks") is None    # already block-authored main.py
         # The default new-cart template is fair game to blockify (it's boilerplate,
         # not the kid's own code) -- treat it as no real code.
         tmpl = getattr(ws.carts_store, "NEW_TEMPLATE", None) if ws.carts_store else None

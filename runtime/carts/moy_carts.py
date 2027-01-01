@@ -379,8 +379,9 @@ def load(path, lean=False, into=None):
     shelf's rehydrate makes no second dict to merge, and the entry's own
     fields, already read, are not read again, but for what is written in
     place behind the entry the shelf holds: `graduated` (the journal's grad
-    commits: a graduation, an undo across one), and `fps`, `extensions` and
-    `input` (`follow_blocks`)."""
+    commits: a graduation, an undo across one), `fps`, `extensions` and
+    `input` (`follow_blocks`), and what the Editor writes of the manifest,
+    `title`, `author` and `scene_names`."""
     return _native.load(path, lean, into)
 
 

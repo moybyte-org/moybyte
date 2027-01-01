@@ -346,14 +346,15 @@ class EditorApp:
         return self._editor_field(path, fresh=True) == "junior" and path not in self._full
 
     def _junior_takes(self):
-        """Whether Junior can take the open cart: its blocks are Python and
-        have not graduated, it is the user's to change, and the Editor is on
-        a desk's metrics or on a handheld's whole glass (a small window holds
-        neither Junior)."""
+        """Whether Junior can take the open cart: its blocks are Python, are
+        there where its code is, and have not graduated, it is the user's to
+        change, and the Editor is on a desk's metrics or on a handheld's whole
+        glass (a small window holds neither Junior)."""
         ws = self.ws
         return ((_lb.metric_class() == _lb.DESK or not ws.wm.desk_open())
                 and not ws.run.project.read_only
-                and not ws.cart.get("graduated") and ws.text.takes_blocks())
+                and not ws.cart.get("graduated") and ws.text.takes_blocks()
+                and (ws.cart.get("blocks") is not None or not ws.text.cart_has_handwritten_code()))
 
     def junior_host(self):
         """What shows Editor Junior here: the desk Editor's workspace, else
@@ -558,7 +559,10 @@ class EditorApp:
 
     def junior_play(self):
         """Junior's Play: the game full screen from the level it is on, in
-        a window of its own, the keys its own."""
+        a window of its own, the keys its own. It runs a frame behind its
+        press, and not where home was pressed in that frame."""
+        if not self.junior:
+            return
         self._junior_hush()
         ws = self.ws
         wm = ws.wm
@@ -1673,9 +1677,11 @@ class EditorApp:
             p.save_again()
         j = self._junior()
         if j is not None and not p.read_only:
+            if not self.ws.history.settle(wait=False):
+                return              # the store refused the undone step: no save goes before it
             with j.step():
                 j.commit()              # its other pages' files
-                self._save_tabs(soft)
+                self._save_tabs(soft)   # ...and its rules, whatever tab is open under it
         else:
             self._save_tabs(soft)
         if finish and p is not None:

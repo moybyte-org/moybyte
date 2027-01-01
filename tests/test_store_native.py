@@ -77,6 +77,10 @@ for op in ops:
         print("entry", ser(scrub(moy_carts.entry(arg))))
     elif kind == "load":
         print("load", ser(scrub(moy_carts.load(arg))))
+    elif kind == "into":
+        held = moy_carts.entry(arg)
+        held.update(title="Old", author="Old", scene_names=["old"], graduated=None)
+        print("into", ser(scrub(moy_carts.load(arg, True, held))))
     elif kind == "loads":
         try:
             v = moy_store.loads(arg) if moy_store else json.loads(arg)
@@ -131,6 +135,26 @@ def test_the_two_faces_read_the_same_shelf_over_every_cart(tmp_path):
     for a, b in zip(vm, cp):
         assert a == b
     assert len(vm) == len(cp)
+
+
+def test_the_shelfs_entry_takes_what_the_editor_wrote_behind_it(tmp_path):
+    """`load`'s `into`: a name, an author or a level written into the folder
+    is the entry's again, on both faces."""
+    from runtime import moy_carts
+    root = _store(tmp_path)
+    paths = [c["path"] for c in moy_carts.entries(root)]
+    vm, cp = _both([["into", p] for p in paths], tmp_path)
+    assert vm == cp and len(vm) == len(paths)
+    levels = 0
+    for p in paths:
+        whole = moy_carts.load(p, True)
+        held = moy_carts.entry(p)
+        held.update(title="Old", author="Old", scene_names=["old"])
+        assert moy_carts.load(p, True, held) is held
+        for k in ("title", "author", "scene_names", "graduated"):
+            assert held[k] == whole[k], (p, k)
+        levels += len(held["scene_names"])
+    assert levels > 5
 
 
 # -- generated folders ----------------------------------------------------------------
@@ -264,7 +288,7 @@ def _folders(root, rng, n):
                            ("flags.moyflags", "01" * 512),
                            ("map.moymap", "2 1\n0102\n"),
                            ("sounds.json", rng.choice(['{"sfx": []}', "nope"])),
-                           ("blocks.json", rng.choice(['{"blocks": [1.5]}', "["])),
+                           ("blocks.json", rng.choice(['{"blocks": [1.5]}', "[", "[7]"])),
                            ("p8.lua", "-- shim\n"), ("perf.lua", "-- after\n")):
             if rng.random() < 0.35:
                 with open(os.path.join(d, name), "w") as f:
@@ -744,6 +768,66 @@ def test_the_two_faces_journal_the_same_files(tmp_path):
                 continue
             assert a[k] == b[k], (seed, k)
         assert any(k.endswith("journal.jsonl") for k in a)
+
+
+LONG_DRIVER = r'''
+import sys, os, json
+sys.path.insert(0, @RUNTIME@)
+import moy_carts, moy_journal
+moy_journal._journal_ts = lambda: 1700000000
+root = @DIR@ + "/carts"
+moy_carts.ensure_dirs(root)
+cart = moy_carts.create("Jot", root, src="print(0)\n")["path"]
+os.mkdir(cart + "/scenes")
+state = @SEED@
+def rnd(n):
+    global state
+    state = (state * 1103515245 + 12345) & 0x7fffffff
+    return (state >> 8) % n
+names = ["map.moymap", "sprites.moygfx", "scenes/a.moyscene", "scenes/b.moyscene"]
+def read():
+    return [moy_carts._read(cart + "/" + n) if moy_carts._exists(cart + "/" + n) else None for n in names]
+was = [read()]
+for i in range(140):
+    files = [names[rnd(4)]]
+    if rnd(3) == 0:
+        files.append(names[(names.index(files[0]) + 1 + rnd(3)) % 4])
+    moy_journal.journal_base(cart, files, [], mark=len(files) > 1)
+    step = 0
+    for f in files:
+        moy_carts._write_atomic(cart + "/" + f, "v%d" % i)
+        seq = moy_journal.journal_append(cart, f, "v%d" % i, step=step, files=names, note=["n", i])
+        step = step or seq or 0
+    moy_journal.journal_done(cart)
+    was.append(read())
+print("entries", len(moy_journal.journal_list(cart)) <= 64)
+n = wrong = 0
+while moy_journal.journal_undo(cart, names):
+    n += 1
+    at = read()
+    print(at)
+    wrong += at not in was
+print("steps", n > 12, "never was", wrong, "first", at == was[0])
+'''
+
+
+def test_a_long_undo_shows_only_what_was_on_both_faces(tmp_path):
+    """Saves far past the journal's budget, then Undo to the first, on the VM
+    and on CPython: the same states, and each one the cart was in."""
+    exe = _vm()
+    for seed in (1, 2, 3):
+        outs = []
+        for name, cmd in (("vm", [exe, "-X", "heapsize=64M"]), ("cp", [sys.executable])):
+            d = tmp_path / ("%s%d" % (name, seed))
+            d.mkdir()
+            script = (LONG_DRIVER.replace("@RUNTIME@", repr(runtime_tree()))
+                      .replace("@DIR@", repr(str(d))).replace("@SEED@", str(seed)))
+            out = subprocess.run(cmd + ["-c", script], capture_output=True, text=True, timeout=600)
+            assert out.returncode == 0, (out.stdout + out.stderr)[-3000:]
+            outs.append(out.stdout.splitlines())
+        assert outs[0] == outs[1], seed
+        assert outs[0][0] == "entries True"
+        assert outs[0][-1] == "steps True never was 0 first True", (seed, outs[0][-1])
 
 
 # -- the archive and adopt (slice 7) ----------------------------------------------------------

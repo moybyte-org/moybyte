@@ -226,7 +226,7 @@ class _Step:
         self._hand()
         p.saver_wait()
         if hist is not None and p.ws.editor_app.junior:
-            hist.clear()        # Junior's edits are none of its own
+            hist.afresh()       # Junior's edits are none of its own
         known = self._known()
         mark = self.depth > 1 or self.marked or len(files) + len(sounds) > 1
         opened = hist is not None and not hist.knows()
@@ -255,7 +255,7 @@ class _Step:
         p = self.p
         self._may()
         if hist is not None and p.ws.editor_app.junior:
-            hist.clear()        # Junior's edits are none of its own
+            hist.afresh()       # Junior's edits are none of its own
             hist = None
         if hist is not None and hist.strayed():
             p.saver_wait()      # the step it stands at may still be the saver's to say
@@ -473,7 +473,6 @@ class ProjectStore:
         self._made_base = None        # ...and its main.py, when that is what
                                       # an older compiler made of its blocks
         self.read_only = False        # a shipped app looked inside: no commit writes
-        self.junior = None            # the Editor Junior whose steps are this workspace's
 
     @property
     def sheet(self):

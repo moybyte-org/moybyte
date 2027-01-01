@@ -334,6 +334,9 @@ def _whole(at, ct, lean=False, into=None):
         d["fps"] = _json(ct.e.fps, 30 if ct.e.spec else 0)
         d["extensions"] = _json(ct.e.extensions, [])
         d["input"] = _input(ct.e)
+        made = _entry(at, ct.e)
+        for k in ("title", "author", "scene_names"):
+            d[k] = made[k]
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))
