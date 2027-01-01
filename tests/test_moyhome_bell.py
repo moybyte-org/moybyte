@@ -51,9 +51,20 @@ def test_an_event_rings_once_and_only_when_it_is_new(bells):
     assert _event(bells, -5) == 0, "the line came back"
     assert _event(bells, -1) == _event(bells, -1) == 1
     assert _event(bells, 0, ", silent = true") == 1, "the doorbell saw somebody move"
-    bells("NOW = NOW + 600")
+    bells("B.lost() NOW = NOW + 600")
     assert _event(bells, 1) == 1, "ten minutes ago, while the line was lost"
     assert _event(bells, 600) == 2
+
+
+@pytest.mark.parametrize("apart", [90, -90, 30 * 365 * 86400])
+def test_a_home_whose_clock_is_another_s_rings_all_the_same(bells, apart):
+    """A screen no time server has told the time counts from the year 2000."""
+    assert _event(bells, -500 + apart) == 0, "how it stood"
+    assert _event(bells, apart) == 1
+    bells("B.lost() NOW = NOW + 20")
+    assert _event(bells, apart + 10) == 2, "a line that was away for a moment"
+    bells("B.lost() NOW = NOW + 600")
+    assert _event(bells, apart + 20) == 2, "...and for long"
 
 
 def test_a_sensor_rings_as_it_turns_on(bells):
@@ -158,3 +169,19 @@ def test_a_home_s_bells_are_offered_and_picked_by_nobody(app):  # noqa: F811
             break
     assert [app.value("LOOK['%s']" % k) for k in (BELL, "event.remote", "event.garden", "binary_sensor.gate_bell")] == [
         "Doorbell", "Button", "nil", "Signal"]
+
+
+def test_a_bell_that_rings_without_end_ends_nothing(tmp_path):
+    """A button that bounces: a process has 16 timers."""
+    from runtime.system import os_log
+    from test_moyhome_service import Room
+    a = Room(tmp_path)
+    try:
+        pid = a.svc().pid
+        for _ in range(30):
+            a.is_(BELL, _iso())
+            a.rest(0.04)
+        a.rest(1)
+        assert a.svc().pid == pid and _title() == "Doorbell" and not [r for r in os_log.records(0, 600) if "every timer" in str(r)]
+    finally:
+        a.close()

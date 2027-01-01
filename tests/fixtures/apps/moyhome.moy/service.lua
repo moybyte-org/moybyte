@@ -910,12 +910,18 @@ warns = Warns({
     end,
 })
 bells = Bells({ clock = moybyte.clock, ring = function(it)
-    ring_n = ring_n + 1
-    local key = "ring" .. ring_n
-    rings[key] = it
+    local key
+    for k, r in pairs(rings) do if r.id == it.id then key = k end end
+    local waits = key ~= nil            -- (its last ring still waits to be: a button that bounces has one timer)
+    if not waits then
+        ring_n = ring_n + 1
+        key = "ring" .. ring_n
+        rings[key] = it
+    end
     local looks = rows.window == "open"
     rows.put({ kind = "ring", id = it.id, key = key, name = it.name, told = not looks })
     light()
+    if waits then return end
     moybyte.after(looks and LATE or 1, function()
         if not rings[key] then return end
         rings[key] = nil
@@ -953,6 +959,7 @@ local function link(is)
     local up = src ~= nil and src.line ~= nil and src.line.up
     if said == is .. tostring(up) then return end
     said = is .. tostring(up)
+    if not up then bells.lost() end
     if is ~= "ok" and is ~= "start" then        -- what stood is not known to stand
         rows.forget(function(it) return it.kind == "house" or warns.known[it.id] ~= nil end)
     end
@@ -961,6 +968,7 @@ end
 local function wanted() return rows.window and all or call end
 local function let_go()
     if src then src:close() end
+    bells.lost()
     src, warns.on = nil, {}             -- the next line says again what stands
 end
 local ask
