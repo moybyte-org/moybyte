@@ -54,7 +54,7 @@ import moy_mem as _mem
 import moy_carts
 import moy_catalogue
 import moy_journal
-from moy_store import tree_clone, tree_text
+from moy_store import text_of, tree_clone, tree_text
 import ui_draw as _ui_draw
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
@@ -1072,6 +1072,8 @@ class ProjectStore:
         self.make_code()
         self.follow_world()
         self.saver_wait()
+        if self.cart is not None and self.cart.get("src_text") is not None:
+            moy_carts.source_text(self.cart)
 
     def follow_world(self):
         """The manifest's world as large as the scenes saved ask of it. The
@@ -1092,18 +1094,20 @@ class ProjectStore:
     def _make_steps(self, prog):
         import blocks as _blocks_mod
         ws, cart, store = self.ws, self.cart, self.ws.carts_store
-        src = yield from _blocks_mod.compile_steps(prog)
+        texts = yield from _blocks_mod.compile_steps(prog)
         yield
-        norm = []
-        for part in _blocks_mod.parts(src):
-            ok, msg = store.compile_check(part)
+        made = _blocks_mod.Digest()
+        for piece in _blocks_mod.pieces(texts):
+            ok, msg = store.compile_check(piece)
             if not ok:
                 raise ValueError(msg)
-            norm.append(_blocks_mod.normalize_for_roundtrip(part))
             yield
+            made.add(piece)
+            yield
+        src = text_of(texts, "\n")
         if _blocks_mod.in_world(src) and cart.get("type", "game") != "game":
             raise ValueError("things are for a game")
-        made = _blocks_mod.digest_of(*[n for n in norm if n])
+        made = made.text()
         yield
         out = store.program_of(prog)
         out["made"] = made
@@ -1120,7 +1124,7 @@ class ProjectStore:
         yield _blocks_mod.FRESH         # the last hands them to the saver
         if not ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
-        cart["src"], cart["mpy"] = src, None
+        cart["src"], cart["src_text"], cart["mpy"] = None, src, None
         prog["made"] = made
         prog.pop("owed")
         self._made_base = None

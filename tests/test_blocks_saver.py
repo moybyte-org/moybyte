@@ -4,7 +4,6 @@ FOLLOWS). The saver is held here as a card holds a board's
 (moy_store_binding.py's _save_hold)."""
 import json
 from pathlib import Path
-import types
 
 import pytest
 
@@ -78,29 +77,64 @@ def test_the_code_follows_a_few_statements_a_frame(tmp_path):
     finally:
         history_router.CODE_FRAME_MS = ms
     on_card, code = _disk(ws)
-    assert code == ws.cart["src"] == blocks.compile_blocks(prog) != src
+    assert code == moy_carts.source_text(ws.cart) == blocks.compile_blocks(prog) != src
     assert "owed" not in on_card and on_card["made"] == blocks.made_digest(code)
     assert moy_carts.program_of(on_card) == prog
 
 
-def test_the_long_text_is_made_on_a_heap_just_collected(tmp_path, monkeypatch):
-    """main.py as one text, and the save: each begins a pass, before which the heap is collected where
-    little was given out, and the text collects nothing by itself."""
-    import gc
+def test_the_code_is_no_string_till_it_is_asked_for(tmp_path, monkeypatch):
+    """main.py is made in its pieces and written from a text outside Python's heap (moy_store.text_of): one
+    long string would ask a heap of holes for a run, and collect in the middle of a step. A run, the Code tab
+    and leaving have it as the string it is."""
+    ws = _open(tmp_path, "blocks", "blocks")
+    prog = _saved(ws, "red")
+    did, real = [], ws.heap_spent
+    monkeypatch.setattr(ws, "heap_spent", lambda *a: did.append(a) or real(*a))
+    _rested(ws)
+    from runtime import history_router
+    assert did.count((history_router.HEAP_LAST,)) == 1          # before the last piece starts the saver
+    cart, src = ws.cart, blocks.compile_blocks(prog)
+    assert cart["src"] is None and cart["src_text"] == _disk(ws)[1] == src
+    ws.run.project.world_owed = True
+    ws.run.project.follow_world()
+    assert cart["src"] is None                                  # the manifest reads the text as it is
+    ws.run.project.finish_code()
+    assert cart["src"] == src and "src_text" not in cart
+
+
+def test_no_piece_of_the_code_is_long(tmp_path):
+    """The code comes in texts of a line or a function, and its pieces are whole Python by themselves."""
+    for name in ("moys_jump", "catch_the_stars", "coin_quest"):
+        path = Path(__file__).resolve().parent.parent / "system_carts" / ("moybyte.%s.moy" % name)
+        prog = json.loads((path / "blocks.json").read_text())
+        texts = blocks.whole(blocks.compile_steps(prog))
+        src = blocks.compile_blocks(prog)
+        assert "\n".join(texts) == src and max(len(t) for t in texts) < 1600, name
+        made, out = blocks.Digest(), []
+        for piece in blocks.pieces(texts):
+            compile(piece, name, "exec")
+            made.add(piece)
+            out.append(piece)
+        assert made.text() == blocks.made_digest(src) == blocks.made_digest("\n".join(out)), name
+
+
+def test_a_pass_whose_input_took_long_makes_no_code(tmp_path, monkeypatch):
     from runtime import history_router
     ws = _open(tmp_path, "blocks", "blocks")
     _saved(ws, "red")
-    did, texts = [], []
-    real, one = ws.heap_spent, blocks.in_one
-    monkeypatch.setattr(ws, "heap_spent", lambda *a: did.append(a) or real(*a))
-    monkeypatch.setattr(blocks, "_since", lambda: history_router.HEAP_LAST)     # as such a pass leaves it
-    monkeypatch.setattr(blocks, "_mem", types.SimpleNamespace(stats=lambda: (0,) * 21, room=lambda *a: True))
-    monkeypatch.setattr(blocks, "in_one", lambda make: one(
-        lambda: texts.append((len(did), gc.isenabled())) or make()))
-    _rested(ws)
-    low = [i + 1 for i, a in enumerate(did) if a == (history_router.HEAP_LAST,)]
-    assert len(low) == 2 and texts == [(low[0], False)], (did, texts)
-    assert gc.isenabled()
+    p, now = ws.run.project, [1000]
+    p.owed_ms -= 5000
+    made = []
+    monkeypatch.setattr(p, "make_code", lambda ms=None: made.append(ms) or False)
+    monkeypatch.setattr(ws.history, "rests", lambda p=None: False)
+    monkeypatch.setattr(history_router, "_ticks_ms", lambda: now[0])
+    ws.history.idle_tick()
+    assert len(made) == 1 and ws.router.began == 0
+    for ms, n in ((5, 2), (80, 2), (5, 3)):     # a pass of a collection in between
+        ws.router.began = now[0]
+        now[0] += ms
+        ws.history.idle_tick()
+        assert len(made) == n, ms
 
 
 def test_an_edit_as_the_code_is_made_starts_it_again(tmp_path):
@@ -135,7 +169,7 @@ def test_the_power_gone_before_the_code_keeps_the_edit(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     cart = moy_catalogue.load(_cart(ws)["h"])
     on_card, code = _disk(ws)
-    assert code == cart["src"] == blocks.compile_blocks(prog)
+    assert code == moy_carts.source_text(cart) == blocks.compile_blocks(prog)
     assert "owed" not in on_card and not cart["graduated"]
     ws.open_in_editor(_cart(ws))
     _frames(ws)
@@ -369,6 +403,7 @@ def test_no_code_is_written_past_blocks_the_store_refused(tmp_path, monkeypatch)
     assert p.unsaved == {"blocks.json": 28}
     assert not p.make_code()
     assert _disk(ws) == was
+    p.finish_code()
     assert ws.cart["src"] == blocks.compile_blocks(prog)        # Play plays the edit
     monkeypatch.undo()
     ws.editor_app.save_current()

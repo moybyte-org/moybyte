@@ -133,6 +133,8 @@ def _art_of(files, main):
 CODE_UNDO_MAX = 64              # the code tab's undo steps in RAM
 CODE_REST_MS = 700              # no edit for this long: the blocks' main.py is made...
 CODE_FRAME_MS = 12              # ...this much of it a frame (ProjectStore.make_code)
+CODE_LATE_MS = 20               # ...and none in one whose input took this long
+HEAP_CODE = 96 * 1024           # ...on a heap that gave out no more than this: a full one has some 110 KB after a collection
 HEAP_LAST = 32 * 1024           # ...and one that gave out this is collected before a step that asks (blocks.FRESH)
 RETRY_MAX_MS = 60000                # the longest wait between two tries of a refused commit
 
@@ -883,10 +885,10 @@ class HistoryRouter:
         while True:                     # the front cart's, then the Editor's behind it
             p.saver_look()
             if p.code_owed() and not self.pointer_down and not p.saver_busy():
-                if not self.rests(p):
+                if not self.rests(p) and not self._full():
                     # collected before a long text is made, and before the last piece starts
                     # the saver's writes
-                    if ws.heap_spent(HEAP_LAST) if p.fresh_next else ws.heap_spent():
+                    if ws.heap_spent(HEAP_LAST if p.fresh_next else HEAP_CODE):
                         return True
                     if p.make_code(CODE_FRAME_MS):
                         return True
@@ -951,6 +953,13 @@ class HistoryRouter:
                 self.retry()
         elif not p.saver_busy():
             self.landed()
+
+    def _full(self):
+        """Whether this pass's input took its time already: a press that did much, or met a
+        collection."""
+        r = self.ws.router
+        was, r.began = r.began, 0
+        return bool(was) and _ticks_diff(_ticks_ms(), was) > CODE_LATE_MS
 
     def rests(self, p=None):
         """Whether the making of `p`'s main.py (None: the front run's) waits

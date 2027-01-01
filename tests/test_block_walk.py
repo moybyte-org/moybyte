@@ -109,7 +109,7 @@ def test_uses_sees_a_block_in_every_container():
 
 def test_calls_in_sees_a_call_in_every_root_set():
     program = _program()
-    assert blocks._calls_in(blocks.all_roots(program), {"helper"}) == {"helper"}
+    assert blocks.whole(blocks._calls_in(blocks.all_roots(program), {"helper"})) == {"helper"}
 
 
 def test_rename_var_reaches_every_container():
@@ -164,8 +164,12 @@ def test_recursion_order_is_not_observable(monkeypatch):
         be.rename_proc("helper", "aider")
         return json.dumps(be.program, sort_keys=True)
 
+    def steps(roots, visit):
+        c_first(roots, visit)
+        yield
+
     shipped = renamed()
-    monkeypatch.setattr(blocks, "walk_tree", c_first)
+    monkeypatch.setattr(blocks, "walked", steps)
     assert renamed() == shipped
 
 
@@ -238,12 +242,12 @@ def test_a_compile_walks_the_program_once_for_every_feature_it_asks_of(monkeypat
     program = json.loads((Path(__file__).resolve().parent.parent / "system_carts"
                           / "moybyte.coin_quest.moy" / "blocks.json").read_text())
     walks = []
-    real = blocks.walk_tree
-    monkeypatch.setattr(blocks, "walk_tree", lambda roots, visit: (walks.append(1), real(roots, visit)))
+    real = blocks.walked
+    monkeypatch.setattr(blocks, "walked", lambda roots, visit: (walks.append(1), real(roots, visit))[1])
     blocks.compile_blocks(program)
     assert len(walks) <= 9, len(walks)
     roots = blocks.all_roots(program)
-    used = blocks._types_in(roots)
-    monkeypatch.setattr(blocks, "walk_tree", real)
+    used = blocks.whole(blocks._types_in(roots))
+    monkeypatch.setattr(blocks, "walked", real)
     for t in ("move_steps", "say", "on_tap", "counter", "draw_scene", "nothing_uses_this"):
         assert (t in used) == blocks._uses(roots, t), t

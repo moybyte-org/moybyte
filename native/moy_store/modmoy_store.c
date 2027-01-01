@@ -2055,7 +2055,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_save_steps_obj, mod_save_steps);
 // A program tree (dicts with str keys, lists, scalars) as an edit needs it,
 // within a frame: tree_text(tree) is its json.dumps in a Text, tree_is(tree,
 // text) whether a text is that, and tree_clone(tree) a copy that shares no
-// dict or list with it.
+// dict or list with it. text_of(parts, sep) is sep.join(parts) in one.
 
 // Text: bytes in the kept PSRAM, outside the gc heap, which never holds a whole
 // program's text. Read through the buffer protocol; its last reference gone, the
@@ -2092,6 +2092,26 @@ static mp_obj_t text_unary_op(mp_unary_op_t op, mp_obj_t self_in) {
     return op == MP_UNARY_OP_LEN ? MP_OBJ_NEW_SMALL_INT(t->b.n) : MP_OBJ_NULL;
 }
 
+// `word in text`, a str of it.
+static mp_obj_t text_binary_op(mp_binary_op_t op, mp_obj_t self_in, mp_obj_t word) {
+    if (op != MP_BINARY_OP_CONTAINS || !mp_obj_is_str(word)) {
+        return MP_OBJ_NULL;
+    }
+    text_obj_t *t = MP_OBJ_TO_PTR(self_in);
+    size_t n;
+    const char *w = mp_obj_str_get_data(word, &n), *p = t->b.p, *e = p + t->b.n;
+    if (n == 0) {
+        return mp_const_true;
+    }
+    while ((size_t)(e - p) >= n && (p = memchr(p, w[0], (size_t)(e - p) - n + 1)) != NULL) {
+        if (memcmp(p, w, n) == 0) {
+            return mp_const_true;
+        }
+        p++;
+    }
+    return mp_const_false;
+}
+
 static mp_obj_t text_del(mp_obj_t self_in) {
     moy_sb_free(&((text_obj_t *)MP_OBJ_TO_PTR(self_in))->b);
     return mp_const_none;
@@ -2107,6 +2127,7 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     text_type, MP_QSTR_Text, MP_TYPE_FLAG_NONE,
     buffer, text_get_buffer,
     unary_op, text_unary_op,
+    binary_op, text_binary_op,
     locals_dict, &text_locals
     );
 
@@ -2216,6 +2237,43 @@ static mp_obj_t mod_tree_text(mp_obj_t tree) {
     return MP_OBJ_FROM_PTR(t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_tree_text_obj, mod_tree_text);
+
+static mp_obj_t mod_text_of(mp_obj_t parts, mp_obj_t sep_o) {
+    size_t n, nsep, all = 0;
+    mp_obj_t *items;
+    const char *sep = mp_obj_str_get_data(sep_o, &nsep);
+    mp_obj_get_array(parts, &n, &items);
+    for (size_t i = 0; i < n; i++) {
+        size_t len;
+        mp_obj_str_get_data(items[i], &len);
+        all += len + (i ? nsep : 0);
+    }
+    text_obj_t *t = mp_obj_malloc_with_finaliser(text_obj_t, &text_type);
+    t->b = moy_sb_grown(&TEXT_MEM);
+    char *p = text_alloc(all + 1);
+    if (p == NULL) {
+        gc_collect();           // the texts nothing references give theirs back
+        if ((p = text_alloc(all + 1)) == NULL) {
+            mp_raise_type(&mp_type_MemoryError);
+        }
+    }
+    t->b.p = p;
+    t->b.n = all;
+    t->b.cap = all + 1;
+    for (size_t i = 0; i < n; i++) {
+        size_t len;
+        const char *s = mp_obj_str_get_data(items[i], &len);
+        if (i) {
+            memcpy(p, sep, nsep);
+            p += nsep;
+        }
+        memcpy(p, s, len);
+        p += len;
+    }
+    *p = 0;
+    return MP_OBJ_FROM_PTR(t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_text_of_obj, mod_text_of);
 
 static mp_obj_t mod_tree_is(mp_obj_t tree, mp_obj_t text) {
     size_t n;
@@ -2629,6 +2687,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_save_steps), MP_ROM_PTR(&mod_save_steps_obj) },
     { MP_ROM_QSTR(MP_QSTR_ops), MP_ROM_PTR(&mod_ops_obj) },
     { MP_ROM_QSTR(MP_QSTR_tree_text), MP_ROM_PTR(&mod_tree_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_text_of), MP_ROM_PTR(&mod_text_of_obj) },
     { MP_ROM_QSTR(MP_QSTR_tree_is), MP_ROM_PTR(&mod_tree_is_obj) },
     { MP_ROM_QSTR(MP_QSTR_tree_clone), MP_ROM_PTR(&mod_tree_clone_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },

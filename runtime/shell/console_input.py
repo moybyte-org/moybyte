@@ -74,6 +74,7 @@ class InputRouter:
     _under = None                 # the layer the press under way began on, to its release (`_route_taps`)...
     _keys_up = False              # ...with the on-screen keyboard up beside it
     _crows = None                 # the contacts a cart's slots read (_publish_contacts)
+    began = None                  # when this pass began, where 0 asks for it (`HistoryRouter._full`)
 
     def handle_input(self):
         """Two fingers read first (`TwoFingers.frame`: the wheel and the
@@ -87,6 +88,8 @@ class InputRouter:
         moved, so the key that took a text surface is swallowed by the
         switch."""
         ws = self.ws
+        if self.began == 0:
+            self.began = _ticks_ms()
         if ws.still_work and ws.pressed():
             ws.still_now()
         ws.fingers.frame()

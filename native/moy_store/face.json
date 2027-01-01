@@ -153,6 +153,7 @@
       {"py": "save_step(cart, group, files, how, ts, step, at, set_, note, exact)", "hand": true},
       {"py": "save_steps()", "hand": true},
       {"py": "tree_text(tree)", "hand": true},
+      {"py": "text_of(parts, sep)", "hand": true},
       {"py": "tree_is(tree, text)", "hand": true},
       {"py": "tree_clone(tree)", "hand": true},
       {"py": "ops(reset=False)", "hand": true, "absent": ["host"]},

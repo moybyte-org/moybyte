@@ -490,6 +490,9 @@ def binding():
         import json
         return json.dumps(tree)
 
+    def text_of(parts, sep):
+        return sep.join(parts)
+
     def tree_is(tree, text):
         return tree_text(tree) == text
 

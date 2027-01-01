@@ -108,7 +108,6 @@
 # unchanged on host and device. Globals are hoisted with `global` wherever a
 # function assigns one (MicroPython needs this), and never otherwise.
 
-import gc as _gc
 
 try:
     import json
@@ -879,7 +878,7 @@ def _emit_cblock(d, block, ctx, indent, lines):
         lines.append(pad + "for " + avar + " in world.each(" + tag + "):")
         prev = ctx.actor_var, ctx.frail
         ctx.actor_var = avar
-        ctx.frail = _is_timed(children, ctx.timed)
+        ctx.frail = yield from _timed_in(children, ctx.timed)
         yield from _emit_loop_body(children, ctx, indent + 1, lines, avar)
         ctx.actor_var, ctx.frail = prev
         return
@@ -1457,30 +1456,51 @@ def _uses_any(trees, needles):
     return False
 
 
-def walk_tree(roots, visit):
-    """Call `visit(node)` on every block dict under `roots`, pre-order.
+WALK_STEP = 24                  # blocks a step of a walk
+
+
+def whole(steps):
+    """The value of a generator's steps, taken in one go."""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def walked(roots, visit):
+    """Call `visit(node)` on every block dict under `roots`, pre-order, a few a
+    step: `yield from` it.
 
     THE tree walk -- every schema container lives here and nowhere else, so a new
-    one reaches the compiler's scans and the editor's renamers together. Recurses
+    one reaches the compiler's scans and the editor's renamers together. Goes into
     list-valued params (a call's positional args, #48), expression params ("p") and
     child bodies ("c"). p-before-c is arbitrary: visitors act on the node they are
     given, so the order is not observable (differentially checked, see
     tests/test_block_walk.py)."""
-    def walk(node):
-        if isinstance(node, list):
-            for it in node:
-                walk(it)
-            return
-        if not isinstance(node, dict):
-            return
-        visit(node)
-        for v in (node.get("p", {}) or {}).values():
-            walk(v)
-        for c in node.get("c", []) or []:
-            walk(c)
+    todo = [r for r in roots]
+    todo.reverse()
+    n = 0
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            visit(node)
+            kids = [v for v in (node.get("p", {}) or {}).values() if isinstance(v, (dict, list))]
+            kids += node.get("c", []) or []
+            n += 1
+            if n % WALK_STEP == 0:
+                yield
+        elif isinstance(node, list):
+            kids = [v for v in node]
+        else:
+            continue
+        kids.reverse()
+        todo += kids
 
-    for r in roots:
-        walk(r)
+
+def walk_tree(roots, visit):
+    """`walked` in one go."""
+    whole(walked(roots, visit))
 
 
 def all_roots(program, procs=None, objects=None):
@@ -1509,7 +1529,7 @@ def _uses(trees, needle):
 
 
 def _types_in(trees):
-    """The block type ids `trees` hold, every one, in one walk: what the
+    """`yield from` it: the block type ids `trees` hold, every one, in one walk: what the
     compiler asks of a program feature by feature (`_uses` walks the trees
     for one)."""
     out = set()
@@ -1517,7 +1537,7 @@ def _types_in(trees):
     def visit(node):
         out.add(node.get("t"))
 
-    walk_tree(trees, visit)
+    yield from walked(trees, visit)
     return out
 
 
@@ -1529,7 +1549,7 @@ def _any_in(used, needles):
 
 
 def _counter_starts(trees):
-    """var -> the start of its first counter block in `trees` (a number)."""
+    """`yield from` it: var -> the start of its first counter block in `trees` (a number)."""
     out = {}
 
     def visit(node):
@@ -1539,7 +1559,7 @@ def _counter_starts(trees):
             if isinstance(v, str) and v not in out and _is_number(n):
                 out[v] = n
 
-    walk_tree(trees, visit)
+    yield from walked(trees, visit)
     return out
 
 
@@ -1559,10 +1579,11 @@ def collect_vars(program):
     return out
 
 
-def collect_lists(program):
+def collect_lists(program, known_vars=None):
     """The declared list names (#48), de-duplicated and order-preserving, each a safe
-    Python identifier. A list and a variable can't share a name (both are globals)."""
-    var_set = set(collect_vars(program))
+    Python identifier. A list and a variable can't share a name (both are globals).
+    `known_vars`: `collect_vars`' of it, where the caller has them."""
+    var_set = set(collect_vars(program) if known_vars is None else known_vars)
     out = []
     seen = {}
     for raw in program.get("lists", []) or []:
@@ -1621,7 +1642,7 @@ class _ProcInfo:
         self.reach = reach          # name -> set of transitively-reachable proc names
 
 
-def collect_procs(program):
+def collect_procs(program, known_vars=None, known_lists=None):
     """The declared custom blocks (#48) as a list of proc_def blocks, validated.
 
     Each proc becomes a top-level `def name(params):`, so names/params are held to
@@ -1630,9 +1651,10 @@ def collect_procs(program):
       * name is a safe identifier, not a reserved verb/builtin/helper, unique among
         procs, and doesn't clash with a declared variable or list (all module-level),
       * each parameter is a safe identifier, unique within that proc, and not reserved.
-    Returns [] for a pre-#48 program with no "procs" key (back-compat)."""
-    var_set = set(collect_vars(program))
-    list_set = set(collect_lists(program))
+    Returns [] for a pre-#48 program with no "procs" key (back-compat).
+    `known_vars`, `known_lists`: as `collect_lists` takes them."""
+    var_set = set(collect_vars(program) if known_vars is None else known_vars)
+    list_set = set(collect_lists(program, known_vars) if known_lists is None else known_lists)
     out = []
     seen = {}
     for pd in program.get("procs", []) or []:
@@ -1663,14 +1685,14 @@ def collect_procs(program):
 
 
 def _proc_info(procs):
-    """Build the _ProcInfo (names / params / call-graph reachability) for `procs`."""
+    """`yield from` it: the _ProcInfo (names / params / call-graph reachability) for `procs`."""
     names = set(proc_name(pd) for pd in procs)
     params = {}
     edges = {}
     for pd in procs:
         nm = proc_name(pd)
         params[nm] = proc_params(pd)
-        edges[nm] = _calls_in(pd.get("c", []) or [], names)
+        edges[nm] = yield from _calls_in(pd.get("c", []) or [], names)
     reach = {}
     for nm in names:
         reach[nm] = _reachable_from(nm, edges)
@@ -1737,7 +1759,7 @@ def prune_empty_objects(program):
 
 
 def _calls_in(body, names):
-    """The set of proc names this body (a statement/expr tree) directly calls."""
+    """`yield from` it: the set of proc names this body (a statement/expr tree) directly calls."""
     out = set()
 
     def visit(node):
@@ -1746,7 +1768,7 @@ def _calls_in(body, names):
             if tgt in names:
                 out.add(tgt)
 
-    walk_tree(body, visit)
+    yield from walked(body, visit)
     return out
 
 
@@ -1863,9 +1885,9 @@ def is_literal_value(value):
     return not isinstance(value, dict)
 
 
-def _is_timed(body, timed):
-    """True if statement list `body` lets frames pass: it holds a block of
-    _TIMED or calls a custom block of `timed`."""
+def _timed_in(body, timed):
+    """`yield from` it: True if statement list `body` lets frames pass: it holds a
+    block of _TIMED or calls a custom block of `timed`."""
     found = [False]
 
     def visit(node):
@@ -1873,19 +1895,23 @@ def _is_timed(body, timed):
         if t in _TIMED or (t == CALL and proc_name(node) in timed):
             found[0] = True
 
-    walk_tree(body, visit)
+    yield from walked(body, visit)
     return found[0]
 
 
+def _is_timed(body, timed):
+    return whole(_timed_in(body, timed))
+
+
 def _timed_procs(procs):
-    """The custom blocks that let frames pass, a call of one included."""
+    """`yield from` it: the custom blocks that let frames pass, a call of one included."""
     timed = set()
     more = True
     while more:
         more = False
         for pd in procs:
             nm = proc_name(pd)
-            if nm not in timed and _is_timed(pd.get("c", []) or [], timed):
+            if nm not in timed and (yield from _timed_in(pd.get("c", []) or [], timed)):
                 timed.add(nm)
                 more = True
     return timed
@@ -2078,7 +2104,7 @@ def inputs_of(src):
 
 
 def _things_in(objects, trees):
-    """(tags, whole) of the program's things: the tags it names, each once (its
+    """`yield from` it: (tags, whole) of the program's things: the tags it names, each once (its
     objects', then its blocks'), and whether no block puts a thing between two
     pixels, so "move by" need not round."""
     out = [o["tag"] for o in objects]
@@ -2095,7 +2121,7 @@ def _things_in(objects, trees):
                 if tag not in out:
                     out.append(tag)
 
-    walk_tree(trees, visit)
+    yield from walked(trees, visit)
     return out, not part[0]
 
 
@@ -2179,64 +2205,32 @@ def compile_blocks(program):
     (`_helpers_for`), with `global` hoisting for any variable a function
     assigns. Raises BlockError on a corrupt program (unknown block/variable)
     so the caller leaves the previous good main.py untouched."""
-    steps = compile_steps(program)
-    while True:
-        try:
-            next(steps)
-        except StopIteration as done:
-            return done.value
+    return "\n".join(whole(compile_steps(program)))
 
 
 FRESH = 1                       # a step's word: the next one wants a heap just collected
-COLLECTED = 40 * 1024           # ...one that gave out no more than this since (history_router.HEAP_LAST and a pass's start)
-_since = getattr(_gc, "since", None)    # a board's count of it
-try:
-    import moy_mem as _mem
-except ImportError:             # CPython
-    _mem = None
-
-
-def _may_grow():
-    """Whether the heap was collected a moment ago and has the room of a growth's step."""
-    if _since is None or _mem is None or _since() > COLLECTED:
-        return False
-    step = _mem.stats()[20]
-    return _mem.room(step, step)
-
-
-def in_one(make):
-    """`make()`, a text in one long piece. Where the heap gave out no more than COLLECTED
-    since it was collected and no run is long enough, it grows at once: a collection first,
-    as an allocation makes one by itself, would hold the frame for nothing. A heap collected
-    longer ago is collected as ever, or its garbage would count as full and it would grow by
-    its whole step; so is one with no room to grow."""
-    if not _may_grow():
-        return make()
-    on = _gc.isenabled()
-    _gc.disable()
-    try:
-        return make()
-    finally:
-        if on:
-            _gc.enable()
 
 
 def compile_steps(program):
     """`compile_blocks` a statement at a time, so a frame can take a few: a
-    generator whose return value is the source, FRESH before the step that
-    makes it one text. `program` stays as it is until it ends."""
+    generator whose return value is the source's texts, a line or a function
+    each, a line break between two (`pieces`). The source as one text would ask
+    the heap for a run a long session leaves it none of. `program` stays as it
+    is until it ends."""
     if not isinstance(program, dict):
         raise BlockError("program is not a dict")
     program = _clear_of_world(program)
+    yield
     known_vars = collect_vars(program)
-    known_lists = collect_lists(program)
+    yield
+    known_lists = collect_lists(program, known_vars)
     tl = [0]
     yield
-    procs = collect_procs(program)                 # #48: custom blocks (validated)
+    procs = collect_procs(program, known_vars, known_lists)     # #48: custom blocks (validated)
     yield
-    pinfo = _proc_info(procs)
+    pinfo = yield from _proc_info(procs)
     yield
-    timed = _timed_procs(procs)
+    timed = yield from _timed_procs(procs)
     yield
     objects = collect_objects(program)             # #85/#93: per-object scripts (validated)
     yield
@@ -2244,14 +2238,14 @@ def compile_steps(program):
     # Helper detection + `global` hoisting must see proc and per-object bodies too
     # (a helper may be used only there), so scan every root together.
     use_trees = all_roots(program, procs, objects)
-    used = _types_in(use_trees)
+    used = yield from _types_in(use_trees)
     yield
     taken = _taken_names(known_vars, known_lists, pinfo.names)
     yield
     in_world = _in_world(used, objects)
     solids = _any_in(used, _SOLIDS)
     yield
-    tags, whole = _things_in(objects, use_trees)
+    tags, whole = yield from _things_in(objects, use_trees)
     yield
 
     def ctx_of(**kw):
@@ -2315,7 +2309,7 @@ def compile_steps(program):
     # tag's actors -- but where an object's script holds `stop` or `break out
     # of loop`, which leave the lifecycle function or its actor loop and would
     # leave only the script's function, every script stays in its loop.
-    obj_used = _types_in([h for o in objects for h in o["scripts"]])
+    obj_used = yield from _types_in([h for o in objects for h in o["scripts"]])
     split = "stop" not in obj_used and "break_loop" not in obj_used
     fnames = {}
     for fn in order:
@@ -2518,7 +2512,7 @@ def compile_steps(program):
     helpers = yield from _helpers_for(code)
     kinds = (yield from _kinds(tags, used, helpers + code)) if in_world else []
     yield
-    starts = _counter_starts(use_trees) if known_vars else {}
+    starts = (yield from _counter_starts(use_trees)) if known_vars else {}
     yield
     out = list(_HEADER)
     # `move N steps` needs trig; import it once at the top (portable-subset allowed).
@@ -2543,8 +2537,20 @@ def compile_steps(program):
             out.append("")
             out.append(text.rstrip("\n"))
     out.append("")
-    yield FRESH
-    return in_one(lambda: "\n".join(out))
+    return out
+
+
+def pieces(texts):
+    """Of `compile_steps`' texts the top-level pieces, each whole Python, one by one:
+    what stands between two empty ones, and by itself where that is a single text."""
+    at, n = 0, len(texts)
+    while at < n:
+        end = at
+        while end < n and texts[end]:
+            end += 1
+        if end > at:
+            yield texts[at] if end == at + 1 else "\n".join(texts[at:end])
+        at = end + 1
 
 
 # ============================================================================
@@ -2619,27 +2625,14 @@ def normalize_for_roundtrip(src):
     survives normalization is the program's actual statements, indent included; two
     sources normalize equal iff they are the same program modulo whitespace and
     comments."""
-    out = []
+    return "\n".join(_kept_lines(src))
+
+
+def _kept_lines(src):
     for raw in str(src).split("\n"):
         line = (_strip_inline_comment(raw) if "#" in raw else raw).rstrip()
-        if line == "":
-            continue                     # blank / comment-only line: cosmetic -> drop
-        out.append(line)
-    return "\n".join(out)
-
-
-def parts(src):
-    """Generated code cut between its top-level pieces, each whole Python: what
-    a check of it, or `normalize_for_roundtrip`, can take one by one."""
-    out, at, n = [], 0, len(src)
-    while at < n:
-        cut = src.find("\n\n", at)
-        while cut >= 0 and (cut + 2 >= n or src[cut + 2] in " \n"):
-            cut = src.find("\n\n", cut + 1)
-        end = n if cut < 0 else cut + 1
-        out.append(src[at:end])
-        at = end
-    return out
+        if line != "":                   # blank / comment-only line: cosmetic -> drop
+            yield line
 
 
 def made_digest(src):
@@ -2647,20 +2640,30 @@ def made_digest(src):
     (normalize_for_roundtrip). save_blocks keeps the one of the code it
     made as blocks.json's "made", so the Editor that opens the cart tells
     code an older compiler made from code changed outside the Editor."""
-    return digest_of(normalize_for_roundtrip(src))
+    d = Digest()
+    d.add(src)
+    return d.text()
 
 
-def digest_of(*texts):
-    """`made_digest`'s of the code that `texts` are, line after line,
-    normalized."""
-    import hashlib
-    from binascii import hexlify
-    h = hashlib.sha256()
-    for i, text in enumerate(texts):
-        if i:
-            h.update(b"\n")
-        h.update(text.encode())
-    return hexlify(h.digest()[:8]).decode()
+class Digest:
+    """`made_digest` of code that comes in `pieces`."""
+
+    def __init__(self):
+        import hashlib
+        self._h = hashlib.sha256()
+        self._more = False
+
+    def add(self, src):
+        h = self._h
+        for line in _kept_lines(src):
+            if self._more:
+                h.update(b"\n")
+            self._more = True
+            h.update(line.encode())
+
+    def text(self):
+        from binascii import hexlify
+        return hexlify(self._h.digest()[:8]).decode()
 
 
 def source_roundtrips(program, src):
