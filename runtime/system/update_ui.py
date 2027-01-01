@@ -904,7 +904,7 @@ CABLE_WORDS = {
            "open this address on a computer:",
 }
 STORE_WORDS = {True: "Your games and files will be erased.",
-               False: "Your games and files stay."}
+               False: "Only games on an SD card stay."}
 
 
 class _Damage:

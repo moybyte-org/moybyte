@@ -17,7 +17,7 @@ lead: Moy Home for the kitchen, and a game editor for kids who can't read yet.
   try on: any console
 - **New looks.** Two themes, and four moving wallpapers for the big consoles. Emerald Gorge is a screensaver on the small ones too. Themes and wallpapers are in Settings now, under Home and look.
   try on: Waveshare P4 sideways, Guition P4 upright, T-Deck
-- **Updating from 0.26.** If the console says "This board can't install updates over Wi-Fi", install once by cable from os.moybyte.com. Your games stay. If Moy Mesh is off on a Zero, turn it on in Settings, Kids and access, Running in the background.
+- **Updating from 0.26.** If the console says it can't update over Wi-Fi, install once by cable from os.moybyte.com. Only games on an SD card stay. If Moy Mesh is off on a Zero, turn it on in Settings, Kids and access, Running in the background.
   try on: every board, from the last release
 - **For cart makers.** API level 34. net, on_net and wifi are gone: see the [reference](https://github.com/moybyte-org/moybyte/blob/master/docs/api_reference.md). Buttons on a game's own page act when the finger lifts. If you use a crontab, type "cron reload" once.
 

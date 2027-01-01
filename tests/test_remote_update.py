@@ -463,7 +463,7 @@ def test_the_reboot_is_the_boards_and_the_screen_does_not_pretend(tmp_path):
 
 
 @pytest.mark.parametrize("cable, store", [("fresh", "Your games and files will be erased."),
-                                          ("keep", "Your games and files stay.")])
+                                          ("keep", "Only games on an SD card stay.")])
 def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, cable, store):
     """#354 step 6 (owner, 2026-12-04): a Zero offered an image it cannot take
     over the air -- no OTA slot (the C3), or another partition table -- gets
@@ -697,7 +697,7 @@ def test_a_newer_image_on_a_cable_board_opens_the_install_page(tmp_path, monkeyp
     assert ws.update_ui._upd_phase == "cable"
     cap, lines, go, leave = ws.update_ui._screen()
     assert lines[0] is update_ui.CABLE and lines[1] == "beta 2026-12-01 10:00"
-    assert lines[3] == "os.moybyte.com/dev" and lines[4] == "Your games and files stay."
+    assert lines[3] == "os.moybyte.com/dev" and lines[4] == "Only games on an SD card stay."
     assert (go, leave) == ("Install page", "Back")
     _tap(ws)
     assert ws.page.links == [
