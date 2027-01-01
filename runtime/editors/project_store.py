@@ -1033,12 +1033,13 @@ class ProjectStore:
         out = {}
 
         def stat(f):
+            at = path + "/" + f if f else path      # FAT finds nothing at "folder/"
             try:
-                st = os.stat(path + "/" + f)
+                st = os.stat(at)
             except OSError:
                 return
             if st[0] & 0x4000:
-                for n in os.listdir(path + "/" + f):
+                for n in os.listdir(at):
                     walk(f + "/" + n if f else n)
             else:
                 out[f] = (st[6], getattr(st, "st_mtime_ns", None) or st[8])

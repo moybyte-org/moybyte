@@ -3,7 +3,9 @@ update, the computer that had the card -- under the Editor that holds it
 (`EditorApp.files_moved`): it shows them as they are, no save puts the old
 ones back, and where a change of the person's is in the same file they are
 asked which stays."""
+import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,8 @@ from runtime import host_app
 from tests.test_editor_unsaved import _desk, _quiet
 from tests.test_undo_everywhere import (_block, _cart, _doc, _frames, _fresh, _holds, _idle, _place, _put,
                                         _show, _stroke, _type)
+from unix_mp import require_unix_mp, runtime_tree
+
 PUSHED = "# pushed\ndef _draw():\n    cls(7)\n"
 
 
@@ -37,7 +41,9 @@ def _tab(ws, tab):
 
 def _push(ws, d, **files):
     for name, text in files.items():
-        (d / name.replace("_", ".")).write_text(text)
+        f = d / name.replace("_", ".")
+        f.write_text(text)
+        os.utime(f, (f.stat().st_mtime + 2,) * 2)       # never in the tick of a save before it
     ws.carts.synced()
     _frames(ws, 3)
 
@@ -249,3 +255,53 @@ def test_a_change_in_a_game_that_is_gone_is_said_to_be_lost(tmp_path, desk):
     ws.home.go_home()
     assert ws.said == ["This game was deleted", "Your last change isn't saved"]
     assert not d.exists()
+
+
+# -- the card's own volume -----------------------------------------------------------------
+
+CARD = '''
+import sys, os, vfs
+sys.path[:0] = [@RUNTIME@]
+import moy_store, project_store
+
+
+class Disk:
+    b = bytearray(8192 * 512)
+    def read(self, block, buf, n):
+        buf[:] = memoryview(self.b)[block * 512:(block + n) * 512]
+    def write(self, block, buf, n):
+        memoryview(self.b)[block * 512:(block + n) * 512] = buf
+    def readblocks(self, block, buf):
+        self.read(block, buf, len(buf) // 512)
+    def writeblocks(self, block, buf):
+        self.write(block, buf, len(buf) // 512)
+    def ioctl(self, op, arg):
+        return 8192 if op == 4 else (512 if op == 5 else 0)
+
+
+d = Disk()
+vfs.VfsFat.mkfs(d)
+vfs.mount(moy_store.card(8192, d), "/sd")
+for p in ("/sd/moybyte/a.moy", "/sd/moybyte/a.moy/scenes", "/sd/moybyte/a.moy/journal"):
+    os.mkdir(p)
+for f in ("main.py", "scenes/main.moyscene", "journal/journal.jsonl", "manifest.json"):
+    with open("/sd/moybyte/a.moy/" + f, "w") as h:
+        h.write("12345")
+
+
+class P:
+    cart = {"path": "/sd/moybyte/a.moy"}
+
+
+print("STATS", sorted((f, st[0]) for f, st in project_store.ProjectStore._stats(P()).items()))
+'''
+
+
+def test_every_file_of_a_cart_on_the_card_is_looked_at(tmp_path):
+    """The card's FAT knows no folder by a name with a slash at its end, as
+    every file system of a computer does: there the Editor looked at nothing."""
+    exe = require_unix_mp(board_model=True, why="CPython has no card volume.")
+    script = tmp_path / "card.py"
+    script.write_text(CARD.replace("@RUNTIME@", repr(runtime_tree())))
+    out = subprocess.run([exe, "-X", "heapsize=16m", str(script)], capture_output=True, text=True, timeout=120)
+    assert "STATS [('main.py', 5), ('scenes/main.moyscene', 5)]" in out.stdout, out.stdout + out.stderr
