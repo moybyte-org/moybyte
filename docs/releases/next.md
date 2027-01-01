@@ -3,7 +3,7 @@
 lead: Moy Home for the kitchen, and a game editor for kids who can't read yet.
 
 - **Moy Home.** Put a console in your kitchen and it shows the time, the weather, your lights and your music. Moy, our mascot, waters his plant behind the clock. It's in Get Carts and needs Home Assistant, a smart-home program.
-  ![Moy in his room behind the clock in Moy Home, on a rainy afternoon](media/next/release.webp)
+  ![Moy reads by the window, beside the clock in Moy Home, in the evening](media/next/moyhome.png)
   try on: Guition P4 upright, a small console
 - **Editor Junior on every console.** Draw a cat, put it on some grass, make it walk. It's all pictures, no reading needed.
   try on: T-Deck, CoreS3, Guition S3
