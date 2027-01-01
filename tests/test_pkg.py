@@ -354,6 +354,24 @@ def test_update_caches_list_reads_the_cache_and_install_lands(tmp_path):
     assert inst.rescans == ["dm.moy"], "a removal re-reads the folder it took away"
 
 
+def test_an_upgrade_leaves_a_cart_somebody_changed_and_goes_on(tmp_path):
+    repo = Repo(BASE)
+    repo.add("dm", name="Dungeon")
+    repo.add("hop")
+    inst, p, out, err = _pkg(tmp_path, repo)
+    assert done(p.install(["dm", "hop"], yes=True)) == 0, err
+    mine = tmp_path / "carts" / "dm.moy" / "main.wasm"
+    mine.write_bytes(b"mine")
+    repo.add("dm", version=2, name="Dungeon")
+    repo.add("hop", version=2)
+    inst._net = MemNet(repo.routes())
+    assert done(p.update()) == 0
+    del out[:]
+    assert done(p.upgrade(yes=True)) == 1
+    assert mine.read_bytes() == b"mine" and "hop 2 installed" in out[-1]
+    assert err == ["dm: " + ci.CHANGED]
+
+
 class _WorkerReq:
     """The http worker's request (runtime/system/dev_http.py's Request and
     Stream): no answer for its first polls, then its body, a stream's a few

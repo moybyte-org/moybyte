@@ -297,16 +297,16 @@ class HistoryRouter:
     def _seal_active_local(self):
         """Close any in-progress edit on the active tab BEFORE an undo/redo, so a
         just-made, not-yet-recorded edit is undo's first target: a live code
-        typing burst, an un-sealed block edit. A no-op for tabs without one
-        (paint/map seal their own stroke/batch on release)."""
-        ws = self.ws
-        v = ws.menu_view
+        typing burst, an un-sealed block edit, the stroke, tile or actor a
+        finger still holds as a key asks for the undo."""
+        v = self.ws.menu_view
         if v == "code" or v == "theme_config":
             self.close_code_burst()
-        elif v == "blocks":
-            be = getattr(ws.block_ui, "blocks_ed", None)
-            if be is not None:
-                be._seal_pending()
+            return
+        hist = self.active_history()
+        seal = getattr(hist.doc, "_hist_before", None) if hist is not None else None
+        if seal is not None:
+            seal()
 
     def _active_local_pending(self):
         """True iff the active tab has an in-progress edit not yet on its History
@@ -449,8 +449,11 @@ class HistoryRouter:
         tab with no defined set / outside the Editor. `main` is the cart's actual
         main file (#67: main.lua for a lua cart), matching how commits name it
         (`_journal_code`)."""
+        return self.tab_files(self.ws.menu_view)
+
+    def tab_files(self, v):
+        """`active_tab_files`, of tab `v`."""
         ws = self.ws
-        v = ws.menu_view
         cart = ws.cart or {}
         mainf = cart.get("main", "main.py")
         if v == "code":
@@ -547,6 +550,8 @@ class HistoryRouter:
         app = ws.built("editor_app")
         if app is None or app.project is not ws.run.project:
             app = None
+        if redo and hist is not None and hist.branched():
+            return False
         n = hist.owed() if hist is not None and app is not None else 0
         if n:                       # the newest edits, undone, are Redo's from here on
             for _ in range(n):
@@ -605,6 +610,7 @@ class HistoryRouter:
             print("Moybyte journal walk failed:", _err_text(exc))
             return None
         if moved is not None:
+            self.ws.run.project.look(moved["files"])
             self.reload_files(moved["files"])
         return moved
 
@@ -617,6 +623,15 @@ class HistoryRouter:
             self.settle()
             s = self._stand
         return None if s is None or s[0] != h or s[1] != files else s[2]
+
+    def owed_files(self):
+        """The files of a step taken in RAM and not written yet."""
+        return self._stand[1] or () if self._stand is not None else ()
+
+    def drop_step(self, files):
+        """A step taken in RAM, where it is one of `files`, is not written."""
+        if not files.isdisjoint(self.owed_files()):
+            self._stand = None
 
     def rehandled(self, was, h):
         """The open cart's handle `was` is `h` now (`CartManager._settle`): the
@@ -676,7 +691,8 @@ class HistoryRouter:
                 or self.ws.run.project.read_only or not self.ws.carts.writable(cart)):
             return
         try:
-            self.store.call(lambda: moy_carts.follow_blocks(cart))
+            if self.store.call(lambda: moy_carts.follow_blocks(cart)):
+                self.ws.run.project.look(("manifest.json",))
         except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
             print("Moybyte manifest write failed:", _err_text(exc))
 
@@ -702,7 +718,8 @@ class HistoryRouter:
                     fresh["blocks"] = json.loads(text)
                     fresh["blocks"]["owed"] = 1     # main.py is made of it again
                 elif f == "config.json":
-                    fresh["cfg"] = json.loads(text) if text is not None else {}
+                    fresh["cfg"] = self.store.call(
+                        lambda text=text: moy_carts.read_config(fresh["path"], text))
                 elif f == "sounds.json":
                     fresh["sounds"] = json.loads(text) if text is not None else None
                 elif f == fresh.get("main", "main.py"):
@@ -746,6 +763,10 @@ class HistoryRouter:
                 fresh.pop(k, None)
         if files is None or "config.json" in files or "manifest.json" in files:
             p.config = dict(fresh.get("cfg", {}))
+            if files is None or "config.json" in files:
+                p.config_owed = False
+            if files is None or "manifest.json" in files:
+                p.meta_owed = False
             p.reset_config_history()    # #111 phase 4: fresh baseline post-walk
         if "sprites" in art:
             p.take_sheet(ws.build_sheet())
@@ -757,8 +778,12 @@ class HistoryRouter:
         if "scenes" in art:
             p.scenes = ws.build_scenes()   # a scene undo must reach the live rows (#85)
             for f, text in (texts or {}).items():
-                if f.startswith("scenes/") and text is not None:
-                    p.scenes.put(f[7:f.rindex(".")], text)
+                if f.startswith("scenes/"):
+                    name = f[7:f.rindex(".")]
+                    if text is None:
+                        p.scenes.drop(name)     # back to before its first actor
+                    else:
+                        p.scenes.put(name, text)
             p.scenes.order(ws.cart.get("scene_names") or ())
         if "sounds" in art:
             ws.build_audio()
@@ -844,22 +869,12 @@ class HistoryRouter:
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
         # the "Code Wizard" achievement toast. A failed store write still
         # surfaces via cart_error, as it must.
-        if ws.run.project.commit_code(src, quiet=True):   # persists + journals; clears ed.dirty
+        if ws.run.project.commit_code(src, ws.text.code_file_name(), quiet=True):   # persists + journals; clears ed.dirty
             ws.editor_app.code_committed()
 
-    def _autosave_tab(self):
-        """The idle commit for a tab that is not code: hand it to the Editor's own
-        `save_current`, which runs the clean-tab guard and routes to that tab's
-        persist verb. Nothing is duplicated here -- the ladder has one author."""
-        ws = self.ws
-        app = ws.built("editor_app")
-        if app is None or app.tab != ws.menu_view:
-            return
-        app.save_current(finish=False)
-
     def idle_tick(self, app=None):
-        """Fire the idle autosave-commit once the ACTIVE EDITOR TAB has sat quiet for
-        that tab's window. Called every frame by `Workstation.frame` BEFORE the
+        """Fire the idle autosave-commit, of every tab that holds an edit
+        (`EditorApp.unsaved`), once the ACTIVE one has sat quiet for its window. Called every frame by `Workstation.frame` BEFORE the
         redraw gate so it runs even while a static editor screen is skipping its
         redraw -- the exact idle moment the between-frames store write should land.
         Cheap: one early-out on the common no-pending-edit path.
@@ -881,6 +896,8 @@ class HistoryRouter:
         True where the pass is spent, by a collection or main.py's last piece."""
         ws = self.ws
         p = ws.run.project
+        if app is not None and app.asked is not None:
+            return                        # whose change stays: no save before the answer
         away = app is not None and app.owes and app.strayed()
         while True:                     # the front cart's, then the Editor's behind it
             p.saver_look()
@@ -902,7 +919,7 @@ class HistoryRouter:
         if self.edit_ms is None:
             return
         ro = self.ws.run.project.read_only
-        if ro and app is not None and app.edited():
+        if ro and app is not None and app.project is p and app.unsaved():
             app.refuse_edit()             # a read-only project: the edit taken back
         view = self.ws.menu_view
         quiet = (self.draw_debounce_ms if view in DRAW_TABS
@@ -914,16 +931,18 @@ class HistoryRouter:
         self.edit_ms = None
         self.settle(wait=False)
         if ro or self.ws.wm.input_kind() != "menu":
+            if not ro and app is not None and app.project is p and app.unsaved():
+                self.edit_ms = _ticks_ms()      # a playtest has the keys: asked again, a window on
             return                        # nothing to commit, or no Editor holds the keys
         doc = self._theme()
         out = doc if doc is not None else self.ws.run.project
         out.save_failed = False
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses
-        elif view == "code":
-            self.ws.editor_app.served(self._autosave_code)    # the compile gate is code's alone
         else:
-            self._autosave_tab()
+            app = self.ws.built("editor_app")
+            if app is not None:
+                app.save_current(finish=False, soft=True)
         if out.save_failed:
             if self.edit_ms is None:        # the saver's answer has said so already
                 self.retry()

@@ -1382,3 +1382,30 @@ def test_a_finger_drag_scrolls_the_outline(tmp_path):
     drv.frame(1 / 30)
     assert min(top) > 0, "the outline did not scroll under the finger"
     assert be.cur == 0, "a drag moved the cursor"
+
+
+def test_a_frame_the_heap_refused_leaves_the_page_drawing(tmp_path, monkeypatch):
+    """One allocation refused while the rows are made again costs that frame
+    alone, and the next shows the block that was added."""
+    import blocks as blocks_mod
+    ws, _, _ = _ws_with_block_cart(tmp_path)
+    ws.text.open_blocks()
+    drv = _driver(ws)
+    drv.frame(1 / 30)
+    bu = ws.block_ui
+    was, left = len(bu._rows), [1]
+    real = blocks_mod.block_label
+
+    def label(prog, b):
+        if left[0]:
+            left[0] = 0
+            raise MemoryError("no room")
+        return real(prog, b)
+    monkeypatch.setattr(blocks_mod, "block_label", label)
+    go_to_insert(bu.blocks_ed, 1)
+    bu.blocks_ed.insert_block("cls", {"color": "red"})
+    with pytest.raises(MemoryError):
+        drv.frame(1 / 30)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert len(bu._rows) == len(bu._looks) == len(bu._rails) == len(bu.blocks_ed.rows) > was

@@ -163,6 +163,7 @@ VERB = {"GET": ("Get", "getcarts", "get"), "UPDATE": ("Update", "getcarts", "upd
         "PLAY": ("Play", "play", "play"), "USE": ("Use", "wallpaper", "use"),
         "REMOVE": ("Remove", "trash", "remove"), "I AGREE": ("I agree", "", "agree"),
         "NO": ("No", "", "no"), "CANCEL": ("Cancel", "close", "cancel"), "OK": ("OK", "", "ok"),
+        "KEEP BOTH": ("Keep both", "", "keep_both"),
         "TRY AGAIN": ("Try again", "rotate", "try_again"), "WIFI": ("Wi-Fi", "wifi", "wifi")}
 
 # What the install prompt says over its password field (pkg.gated).
@@ -312,7 +313,7 @@ s = ui.state(
     play_ok=True,               # the cart is on the console
     in_use=False,               # ...and what it is for already: Use says so
     v_get=False, v_update=False, v_again=False, v_play=False, v_use=False, v_remove=False, v_agree=False,
-    v_no=False, v_cancel=False, v_ok=False, v_try_again=False, v_wifi=False,
+    v_no=False, v_cancel=False, v_ok=False, v_keep_both=False, v_try_again=False, v_wifi=False,
     words_icon="getcarts",
     lines=ui.model(**_LINE),    # Your copy's lines
     w0="", w1="", w2="", w3="",  # a words page's paragraphs
@@ -556,6 +557,7 @@ ui.action("agree", "I agree", _verb("I AGREE"))
 ui.action("no", "No", back)
 ui.action("cancel", "Cancel", back)
 ui.action("ok", "OK", _verb("OK"))
+ui.action("keep_both", "Keep both", _verb("KEEP BOTH"))
 ui.action("try_again", "Try again", _verb("TRY AGAIN"))
 ui.action("wifi", "Wi-Fi", _verb("WIFI"))
 ui.action("check", "Check", check, keys=("r",), when="view=shelf || view=desk", off="hide")
@@ -683,7 +685,8 @@ def _words():
         with ui.row("verbs"):
             ui.button("try_again", "{v_wifi?normal:primary}", icon="rotate", shown="v_try_again")
             ui.button("wifi", "primary", icon="wifi", shown="v_wifi")
-            ui.button("ok", "primary", shown="v_ok")
+            ui.button("ok", "{v_keep_both?normal:primary}", shown="v_ok")
+            ui.button("keep_both", "primary", shown="v_keep_both")
 
 
 def build():
@@ -743,6 +746,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._tail = None             # (steps, then, failed): a landing's or a removal's, a frame a step
         self._sweep = None            # what install/ holds going, a store op a frame, no key held
         self.why = ""                 # the CAN'T GET THIS CART page's reason
+        self._copied = False          # the person's copy is a cart of its own by now (`Keep both`)
         self.why_detail = None        # ...and its cause exact, under it
         self.toast = None             # (text, icon, until ms): a passing message
         self.thumbs = {}              # cover sha256 -> True once the engine holds it, False: failed
@@ -1487,14 +1491,23 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             self.open()
         elif ph in _AWAY:
             self._check()
+        elif verb == "KEEP BOTH":
+            try:
+                _pkg.keep_copy(self._inst, self.cur["cart"]["folder"])
+            except Exception as exc:  # noqa: BLE001 -- no copy, and both stay as they were
+                _ci._log("no copy: %r" % (exc,))
+                self._fail(_ci.FULL if _ci.store_full(exc) else _ci.NO_WRITE)
+                return
+            self._start(copied=True)
         elif ph == "failed":
             self._go("cart" if self.cur is not None else "list")
             if self.cur is not None:
                 self._focus_go()
 
-    def _start(self):
+    def _start(self, copied=False):
         if self.blocker(self.cur) is not None:
             return
+        self._copied = copied
         self.job = None
         self.accepted = []
         self.supplied = {}
@@ -1680,7 +1693,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.job = _ci.Install(row["cart"], row["plan"], self._inst.net(),
                                self._inst.root(), self._inst.op, self.accepted,
                                archive=keep, supplied=self.supplied,
-                               keep=self._inst.keep(), ask=self._ask, vouch=_pkg.vouch)
+                               keep=self._inst.keep(), ask=self._ask, vouch=_pkg.vouch,
+                               copied=self._copied)
         self._go("getting")
         self.armed = True
 
@@ -1799,6 +1813,11 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.why = why
         self.why_detail = detail if detail and detail != why else None
         self._go("failed")
+
+    def _keeps(self):
+        """Whether the update ended at a person's changes, which a copy keeps
+        (`Keep both`): not one a console with no screen makes."""
+        return self.why == _ci.CHANGED and self.cur is not None and self._inst.board() is None
 
     def _play(self):
         cart = self._inst.find(self.cur["cart"]["folder"])
@@ -1958,7 +1977,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if ph in _AWAY:
             return ("TRY AGAIN",)
         if ph == "failed":
-            return ("OK",)
+            return ("OK", "KEEP BOTH") if self._keeps() else ("OK",)
         return ()
 
     def handle_input(self, inp):
@@ -2261,6 +2280,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("moy", "Can't reach the shelf", lines)
         if ph == "nomemory":
             return ("moy", "Can't download now", [_ci.NET_MEMORY])
+        if ph == "failed" and self._keeps():
+            return ("moy", "You changed this cart", [
+                "Your copy stays as it is.",
+                "Keep both makes a copy of yours and gets the new one."])
         if ph == "failed":
             lines = [self.why]
             if not self.why.endswith(_ci.OLD_OFF):

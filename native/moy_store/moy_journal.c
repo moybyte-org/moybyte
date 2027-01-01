@@ -1618,8 +1618,24 @@ static int put_entry(jr_t *j, const char *file, const state_t *s, moy_jstep_t *s
 }
 
 // `file`'s new state `s` recorded, unless it is the one it stands at.
+// What lies ahead of `file`, and of `set`, cut: how many entries.
+static size_t cut_ahead(jr_t *j, const char *file, const char *const *set, size_t nset) {
+    size_t cut = 0, fn = strlen(file);
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        const cur_t *ec = cursor_of(j, e->file, e->file_n);
+        if ((ec == NULL || e->seq > ec->seq)
+            && (same_name(e->file, e->file_n, file, fn)
+                || (set != NULL && in_files(e->file, e->file_n, set, nset)))) {
+            e->line = NULL;
+            cut++;
+        }
+    }
+    return cut;
+}
+
 static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) {
-    size_t fn = strlen(file), cut = 0;
+    size_t fn = strlen(file);
     const jent_t *prev, *next, *now = NULL;
     cur_t *c = cursor_of(j, file, fn);
     int moved = 0, rc = 0;
@@ -1643,20 +1659,14 @@ static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) 
         if (moved) {
             apply_grad(j, now);
         }
+        // gone back in a step that made a new state of another file: nothing is ahead of it
+        if (moved && st->step != 0 && cut_ahead(j, file, NULL, 0) && (rc = settle(j)) != 0) {
+            return rc;
+        }
         return moved ? write_cursors(j) : 0;
     }
     // A new state cuts what lies ahead of its file and of the step's set.
-    for (size_t k = 0; k < j->n; k++) {
-        jent_t *e = &j->e[k];
-        const cur_t *ec = cursor_of(j, e->file, e->file_n);
-        if ((ec == NULL || e->seq > ec->seq)
-            && (same_name(e->file, e->file_n, file, fn)
-                || (st->set != NULL && in_files(e->file, e->file_n, st->set, st->nset)))) {
-            e->line = NULL;
-            cut++;
-        }
-    }
-    if (cut && (rc = settle(j)) != 0) {
+    if (cut_ahead(j, file, st->set, st->nset) && (rc = settle(j)) != 0) {
         return rc;
     }
     rc = put_entry(j, file, s, st);
@@ -1812,13 +1822,15 @@ static int follow(jr_t *j, const char *file, int sound, int64_t ts) {
 }
 
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
-                     size_t sounds, int mark, int64_t ts, uint32_t *step) {
+                     size_t sounds, const char *const *set, size_t nset, int mark,
+                     int64_t ts, uint32_t *step) {
     jr_t j;
     *step = 0;
     int rc = load(&j, cart);
-    for (size_t i = 0; i < nfiles && rc == 0; i++) {
-        rc = follow(&j, files[i], i >= nfiles - sounds, ts);
-        const cur_t *c = cursor_of(&j, files[i], strlen(files[i]));
+    for (size_t i = 0; i < nfiles + nset && rc == 0; i++) {
+        const char *f = i < nfiles ? files[i] : set[i - nfiles];
+        rc = i < nfiles ? follow(&j, f, i >= nfiles - sounds, ts) : 0;
+        const cur_t *c = cursor_of(&j, f, strlen(f));
         for (size_t k = 0; c != NULL && k < j.n; k++) {
             if (j.e[k].seq == c->seq && (uint32_t)j.e[k].step > *step) {
                 *step = (uint32_t)j.e[k].step;
@@ -1916,7 +1928,8 @@ int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
                 names[k++] = f[i].file;
             }
         }
-        moy_journal_base(cart, names, k, 0, (how & MOY_JSAVE_MARK) != 0, st->ts, opened);
+        moy_journal_base(cart, names, k, 0, st->set, st->nset, (how & MOY_JSAVE_MARK) != 0,
+                         st->ts, opened);
         moy_store_yield();
     }
     moy_arena_t a = { 0 };

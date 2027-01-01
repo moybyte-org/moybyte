@@ -1147,7 +1147,9 @@ class Workstation:
         self.editor = None            # CodeEditor while menu_view == "code"
         self.code_file = None         # WHICH script that editor holds (SPEC.md 4);
                                       # None = the cart's main file, which is every
-                                      # cart that has one -- see code_sources()
+                                      # cart that has one -- see code_sources().
+                                      # Moved only as `editor` is let go: a save
+                                      # writes that editor's text to this name
         # The document the console has been asked to open, parked for the text
         # cart's namespace build (take_text_request). One slot: it is set and
         # consumed inside a single launch.
@@ -1538,12 +1540,18 @@ class Workstation:
         keeps them (`KEEPS_EDITOR_PARTS`). What a part held of the project
         was written as it was left (`leave_surface`), so the next visit
         builds it again over the store, as a reset part rebuilds its editor.
-        The Editor lets go of the workspace (`EditorApp.release`)."""
+        The Editor lets go of the workspace (`EditorApp.release`), and every
+        page it made gives its drawing context back."""
         if self._editor_app is not None:
             self._editor_app.release()
         if self._history is not None:
             self._history.drop_code_history()       # of an editor no visit opens again
+        hosts = [page._ui for page in self._editor_pages()]
+        hosts.extend(self.kept_hosts[k] for k in self.kept_hosts if k[:7] in ("editor_", "junior_"))
+        hosts = [host for host in hosts if host.keeps_ctx()]
         self.forget_editor_pages()
+        if hosts:       # once the frame that leaves them is painted: they may have drawn the one before
+            self.defer(lambda: [host.give_back() for host in hosts], toast=False, paints=False)
         if self.wm.KEEPS_EDITOR_PARTS:
             for attr in ("map_ui", "scene_ui", "block_ui", "paint_layer"):
                 ui = self.built(attr)
@@ -2935,8 +2943,7 @@ class Workstation:
         # ...read straight off the player: the legacy ws-> player forwards are a
         # set that may only shrink (tests/test_console_facade.py), and this is a
         # new name with two readers.
-        self.code_file = self.run.player.crash_file or None
-        self._open_code()
+        self._open_code(self.run.player.crash_file or None)
         if line is not None:
             # Land the caret on the line that raised (set_menu_view only marks
             # it when it BUILDS the editor -- an editor kept open across the
@@ -2958,13 +2965,12 @@ class Workstation:
             return False
         self.cart_error = None
         self.run.player.crash_line = None
-        self.code_file = None
-        self._open_code()
+        self._open_code(None)
         return True
 
-    def _open_code(self):
+    def _open_code(self, name):
         """The stopped run's world released as a normal exit's is, and the
-        Editor open on its Code tab over `code_file`."""
+        Editor open on its Code tab over script `name` (None: main)."""
         self.run.player.release_world()
         # Windowed desk world (#73/#105): the crashed playtest window closes
         # like a normal exit (never truncating windows stacked above it);
@@ -2977,6 +2983,7 @@ class Workstation:
         if self.editor_app.junior:
             self.editor_app.leave_junior("code")    # the full Editor, its band the way back
         self.editor = None            # rebuild over the file that raised
+        self.code_file = name
         self.text.set_menu_view("code")
         self.frame_state.dirty = True
 
@@ -3080,8 +3087,11 @@ class Workstation:
         if cart is None or cart.get("path") is None:
             cart = next((c for c in self.launcher.items if c.get("path")), cart)
         prev = self.run.fat_cart
-        if prev is not None and prev is not cart:
-            self.carts.reslim(prev)            # at most ~one fat cart stays live (#66)
+        held = _editor_app.project if _editor_app is not None else None
+        if prev is not None and prev is not cart and not (
+                held is not None and held.cart is prev and held.unsaved):
+            self.carts.reslim(prev)            # at most ~one fat cart stays live (#66), and
+                                               # one whose last change the store refused
         self.carts.rehydrate(cart)
         # FAIL CLOSED (#66): a cart whose SOURCE did not come back is not
         # openable, and the refusal belongs here -- everything below assumes

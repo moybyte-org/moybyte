@@ -84,7 +84,7 @@ class Project(ProjectStore):
     def _map_history(self):
         """The op-history of the OPEN MapEditor (#111), or None -- guarded on the live
         tilemap identity like _paint_history."""
-        me = getattr(self.ws.map_ui, "mapedit", None)
+        me = getattr(self.ws.built("map_ui"), "mapedit", None)
         if me is not None and getattr(me, "tilemap", None) is self.tilemap:
             return getattr(me, "_hist", None)
         return None

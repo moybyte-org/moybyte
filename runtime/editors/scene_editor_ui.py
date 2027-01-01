@@ -367,6 +367,8 @@ class SceneEditorUI(ViewHost):
         if se is None:
             return
         if self._mode == "move":
+            if not se.dragging():
+                return              # an undo took the move from under the finger
             x0, y0, scale, vw, vh = self._sv_metrics()
             se.move_sel(se.cam_x + (px - x0) // scale + self._grab[0],
                         se.cam_y + (py - y0) // scale + self._grab[1])

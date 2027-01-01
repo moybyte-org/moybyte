@@ -464,6 +464,9 @@ class PaintEditor(OpHistoryMixin):
 
     # undo/redo/can_* are OpHistoryMixin's over self._hist (#111).
 
+    def _hist_before(self):
+        self.end_stroke()           # the finger's next pixel begins another
+
     # -- bucket fill (#90) ---------------------------------------------------
 
     def fill(self, lx, ly):
@@ -820,6 +823,10 @@ class MapEditor(OpHistoryMixin):
                 finally:
                     moy_mem.free(before)
             self._hist.record(rec)
+
+    def editing(self):
+        """Whether a batch is open (`begin_edit`, until its `end_edit`)."""
+        return self._rec is not None
 
     def abort_edit(self):
         """Discard the open batch without committing it (the cells are reverted by

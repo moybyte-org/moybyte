@@ -749,15 +749,13 @@ class EditorDesk(Layer):
         return pane[min(self._tabs.get(pane, 0), len(pane) - 1)]
 
     def switch(self, key):
-        """Show workspace `key`. The panes left behind that hold an edit owe
-        their commit (`EditorApp.commit_later`); focus lands where it was."""
+        """Show workspace `key`. What the panes left behind hold is owed its
+        commit (`EditorApp.commit_later`); focus lands where it was."""
         if key == self.key or key not in self.keys() or self.key in (P.THEME, P.JUNIOR):
             return False
         app = self.ws.editor_app
-        for pane, _r, _p in self.panes():
-            tab = P.CONTENTS[self.tab_of(pane)][2]
-            if tab is not None and not app._tab_is_clean(tab):
-                app.commit_later(tab)
+        if app.unsaved():
+            app.commit_later()
         if self.key == "sound":
             self.ws.music_ui._stop_music_preview()
         self.key = key

@@ -513,6 +513,43 @@ def test_a_themes_undo_outlives_its_save(tmp_path, when):
     assert ws.editor.text() == was
 
 
+@pytest.mark.parametrize("save", ("before the undo", "by the undo"))
+@pytest.mark.parametrize("tab, base, first, then", [
+    ("cards", "py", lambda ws: ws.cards_layer.commit_meta("Table 3", "you"),
+     lambda ws: ws.cards_layer.set_int("spd", 5)),
+    ("paint", "blocks", lambda ws: (_stroke(3, 9)(ws), _save(ws), _flag(ws)), _stroke(4, 11)),
+], ids=["a name", "a flag"])
+def test_the_day_afters_undo_goes_past_its_own_change_to_the_tabs_other_file(tmp_path, tab, base, first, then, save):
+    """The step before is one of the tab's other file: it is the next to be
+    undone, and a change made instead of it leaves it where it was."""
+    ws = _open(tmp_path, base, tab)
+    start = _holds(ws)
+    first(ws)
+    _save(ws)
+    before = _holds(ws)
+    assert before != start
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    then(ws)
+    if save == "before the undo":
+        _save(ws)
+        made = _holds(ws)
+        assert made != before
+    assert ws.history.undo()
+    assert ws.history.undo(), "the first day's change"
+    _save(ws)
+    assert _holds(ws)["title"] == start["title"] and _holds(ws)["flags"] == start["flags"]
+    assert ws.history.redo()
+    _save(ws)
+    assert (_holds(ws)["title"], _holds(ws)["flags"]) == (before["title"], before["flags"])
+    assert ws.history.redo()
+    _save(ws)
+    if save == "before the undo":
+        assert _holds(ws) == made
+
+
 # -- the steps' budget in RAM --------------------------------------------------
 
 def _doc(ws, tab):
@@ -574,6 +611,232 @@ def test_past_its_budget_undo_goes_on_in_the_journal(tmp_path, tab, edit, seed):
     while ws.history.redo():
         pass
     assert _doc(ws, tab) == states[-1]
+
+
+@pytest.mark.parametrize("tab,edit", EDITS)
+@pytest.mark.parametrize("yesterday", (True, False), ids=("a step before", "none before"))
+def test_a_change_made_after_an_undo_outlives_undo_and_redo(tmp_path, tab, edit, yesterday):
+    """Three changes saved and undone, one new one made; Undo as often as a
+    person presses it and Redo as often: the new change is back, and the ones
+    it was made in place of are not."""
+    ws = _open(tmp_path, "blocks", tab)
+    if yesterday:
+        edit(9)(ws)
+        ws = _then(ws, tmp_path, tab, "restarted")
+    for i in range(3):
+        edit(i)(ws)
+        _frames(ws)
+        ws.history._seal_active_local()
+    _idle(ws)
+    for _ in range(3):
+        assert ws.history.undo()
+    edit(4)(ws)
+    ws.history._seal_active_local()
+    mine = _doc(ws, tab)
+    assert ws.history.can_both() == (True, False)
+    while ws.history.undo():
+        pass
+    _frames(ws)
+    while ws.history.redo():
+        _frames(ws)
+    assert _doc(ws, tab) == mine
+    _idle(ws)
+    assert _doc(ws, tab) == mine and ws.history.can_both() == (True, False)
+
+
+def test_redo_brings_no_undone_title_over_a_setting_changed_after_it(tmp_path):
+    ws = _open(tmp_path, "blocks", "cards")
+    p = ws.run.project
+    assert p.commit_manifest(title="Table 2")
+    assert ws.history.undo() and ws.cart["title"] == "Table"
+    p.record_config("spd", p.config.get("spd"), 9)
+    p.config["spd"] = 9
+    assert ws.history.can_both() == (True, False)
+    assert not ws.history.redo()
+    assert ws.cart["title"] == "Table" and p.config["spd"] == 9
+
+
+def test_undo_past_a_games_first_actor_shows_none(tmp_path):
+    """The scene's file goes with its first actor, and the tab shows what the
+    file says, then and at the next opening."""
+    ws = _open(tmp_path, "py", "scene")
+    _place(80)(ws)
+    _idle(ws)
+    assert ws.history.undo()
+    _idle(ws)
+    _place(160)(ws)
+    _idle(ws)
+    ws = _then(ws, tmp_path, "scene", "restarted")
+    assert len(ws.scene_ui.sceneedit.rows) == 1
+    assert ws.history.undo()
+    assert ws.scene_ui.sceneedit.rows == [] and not ws.run.project.scenes.scene()
+    _idle(ws)
+    assert ws.scene_ui.sceneedit.rows == [] and _holds(ws)["scenes"] == {}
+    assert ws.history.redo() and len(ws.scene_ui.sceneedit.rows) == 1
+
+
+@pytest.mark.parametrize("kind", ("cards", "paint"))
+def test_nothing_is_ahead_of_a_change_saved_after_an_undone_one(tmp_path, kind):
+    """The undone change was to the tab's other file: a Redo, or a restart and a
+    Redo, would put it over what was made in its place."""
+    ws = _open(tmp_path, "blocks", kind)
+    p = ws.run.project
+    if kind == "cards":
+        assert p.commit_manifest(title="Table 2")
+    else:
+        _flag(ws)
+    _idle(ws)
+    assert ws.history.undo()
+    if kind == "cards":
+        p.record_config("spd", p.config.get("spd"), 9)
+        p.config["spd"] = 9
+    else:
+        _stroke(1, 9)(ws)
+    _idle(ws)
+    made = _holds(ws)
+    assert not ws.history.redo() and _holds(ws) == made
+    ws = _then(ws, tmp_path, kind, "restarted")
+    assert ws.history.can_both() == (True, False)
+    assert not ws.history.redo() and _holds(ws) == made
+
+
+def test_an_actor_placed_after_an_undone_first_one_is_in_the_game(tmp_path):
+    """The undo's save took the scene off the game's list: the next actor's puts
+    it on again, or nothing plays it and the next opening takes its file away."""
+    ws = _open(tmp_path, "py", "scene")
+    for x in (80, 120):
+        _place(x)(ws)
+        _idle(ws)
+        assert ws.history.undo()
+        _idle(ws)
+    _place(160)(ws)
+    _idle(ws)
+    d = Path(_cart(ws)["path"])
+    assert json.loads((d / "manifest.json").read_text())["moybyte"]["assets"]["scenes"] == ["main"]
+    ws = _then(ws, tmp_path, "scene", "restarted")
+    assert [r["x"] for r in ws.scene_ui.sceneedit.rows] == [160]
+    assert (d / "scenes" / "main.moyscene").exists()
+
+
+def _with_settings(tmp_path, config=None):
+    """A game whose settings stand in its manifest, as the shipped ones' do."""
+    ws = _fresh(tmp_path, "py")
+    path = Path(_cart(ws)["path"])
+    man = json.loads((path / "manifest.json").read_text())
+    man["moybyte"]["config"] = {"spd": 7, "lives": 4}
+    (path / "manifest.json").write_text(json.dumps(man))
+    if config is None:
+        (path / "config.json").unlink(missing_ok=True)
+    else:
+        (path / "config.json").write_text(json.dumps(config))
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "cards")
+    return ws
+
+
+@pytest.mark.parametrize("config", (None, {"spd": 5}), ids=("no file", "a file of some"))
+def test_undo_in_config_gives_back_the_settings_the_game_came_with(tmp_path, config):
+    ws = _with_settings(tmp_path, config)
+    p = ws.run.project
+    came = dict(p.config)
+    assert came["lives"] == 4
+    p.record_config("spd", p.config["spd"], 9)
+    p.config["spd"] = 9
+    _idle(ws)
+    ws = _then(ws, tmp_path, "cards", "restarted")
+    assert ws.run.project.config == dict(came, spd=9)
+    assert ws.history.undo()
+    assert ws.run.project.config == came and ws.cart["cfg"] == came
+    _idle(ws)
+    assert moy_carts.load(_cart(ws)["path"])["cfg"] == came
+
+
+def test_play_from_config_with_nothing_changed_makes_no_undo_step(tmp_path):
+    ws = _with_settings(tmp_path)
+    files = _holds(ws)
+    ws.editor_app.leave()
+    _frames(ws)
+    assert _holds(ws) == files and ws.history.can_both() == (False, False)
+
+
+def test_undo_and_redo_in_config_walk_the_setting_and_the_title(tmp_path):
+    """A setting in one visit, the title in the next: undone to the start and
+    done again to the end, on the screen and in the files."""
+    ws = _with_settings(tmp_path)
+    p = ws.run.project
+    p.record_config("spd", 7, 9)
+    p.config["spd"] = 9
+    _idle(ws)
+    ws.home.go_home()
+    _frames(ws)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, "cards")
+    p = ws.run.project
+    assert p.commit_manifest(title="Table 2")
+    _idle(ws)
+    for verb in ("undo", "undo", "redo", "redo"):
+        assert getattr(ws.history, verb)(), verb
+        _frames(ws)
+    _idle(ws)
+    assert (ws.cart["title"], p.config["spd"]) == ("Table 2", 9)
+    got = _holds(ws)
+    assert (got["title"], got["cfg"]["spd"]) == ("Table 2", 9)
+
+
+@pytest.mark.parametrize("tab", ("scene", "map", "paint"))
+def test_undo_under_a_held_finger_takes_back_what_it_did(tmp_path, tab):
+    """Ctrl+Z while a finger drags an actor, holds a tile or draws: that is
+    what goes, what it does after it is its own, and Undo to the start is the
+    start."""
+    ws = _open(tmp_path, "py", tab)
+    start = _doc(ws, tab)
+    if tab == "scene":
+        ui = ws.scene_ui
+        se = ui.sceneedit
+        se.place(40, 40)
+        se.place(120, 80)
+        before = _doc(ws, tab)
+        x0, y0, scale, _w, _h = ui._sv_metrics()
+        x, y = x0 + 44 * scale, y0 + 44 * scale
+        ui._press = (x, y)
+        ui.press(x, y)
+        ui.drag(x + 40 * scale, y + 16 * scale)
+        assert _doc(ws, tab) != before
+        assert ws.history.undo() and _doc(ws, tab) == before
+        ui.drag(x + 64 * scale, y + 40 * scale)
+        ui.release(x + 64 * scale, y + 40 * scale)
+        assert _doc(ws, tab) == before and len(se.rows) == 2
+    elif tab == "map":
+        ui = ws.map_ui
+        _put(2, 5)(ws)
+        before = _doc(ws, tab)
+        ax, ay, aw, ah = ui._mv_area()
+        x, y = ax + aw // 2, ay + ah // 2
+        ui._press = (x, y)
+        ui._map_click(x, y)
+        assert _doc(ws, tab) != before
+        assert ws.history.undo() and _doc(ws, tab) == before
+        ui._map_revert_paint()          # the press becomes a pan
+        ui._map_release(x, y)
+        assert _doc(ws, tab) == before
+    else:
+        pe = ws.paint
+        _stroke(0, 7)(ws)
+        before = _doc(ws, tab)
+        pe.begin_stroke()
+        pe.paint(4, 4)
+        assert ws.history.undo() and _doc(ws, tab) == before
+        pe.begin_stroke()               # each pixel of a stroke begins it
+        pe.paint(5, 5)
+        pe.end_stroke()
+        assert _doc(ws, tab) != before and ws.history.undo()
+        assert _doc(ws, tab) == before
+    while ws.history.undo():
+        pass
+    assert _doc(ws, tab) == start
 
 
 def test_every_tab_holds_its_steps_to_a_budget(tmp_path):

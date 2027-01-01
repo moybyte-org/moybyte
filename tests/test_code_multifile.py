@@ -482,3 +482,72 @@ def test_new_script_last_in_the_scripts_menu_opens_make_it_mines_dialog(tmp_path
     drv.key_up(13, 0)
     drv.frame(DT)
     assert ws.editor_app.tab == "cards" and ws.cards_layer.s.asking == "newf"
+
+
+# ---------------------------------------------------------------------------
+# each script keeps its own text, whichever one the tab holds
+# ---------------------------------------------------------------------------
+
+MAIN, LIB = "function _draw() cls(0) end\n", "-- the generated half\nfunction helper() end\n"
+
+
+def _python_multi(tmp_path):
+    return _write_cart(tmp_path / "carts", "multi.moy", "def _draw():\n    cls(0)\n",
+                       extra=[("lib.py", "def helper():\n    pass\n", "before")],
+                       runtime="python", main_name="main.py")
+
+
+def _type(ws, text):
+    ws.history.code_burst_open()
+    for ch in text:
+        ws.editor.insert(ch)
+    ws.editor.dirty = True
+
+
+@pytest.mark.parametrize("runtime", ["lua", "python"])
+def test_a_pause_keeps_a_second_script_s_line_in_that_script(tmp_path, runtime):
+    d = (_multi if runtime == "lua" else _python_multi)(tmp_path)
+    lib, main = ("lib.lua", "main.lua") if runtime == "lua" else ("lib.py", "main.py")
+    was = (d / main).read_text(encoding="utf-8")
+    ws = _ws_with(tmp_path, d)
+    ws.text.open_code_file(lib)
+    _type(ws, "x = 1\n")
+    from runtime.ticks import _ticks_ms
+    ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
+    ws.history.idle_tick(ws.editor_app)
+    assert (d / lib).read_text(encoding="utf-8").startswith("x = 1\n")
+    assert (d / main).read_text(encoding="utf-8") == was
+    assert moy_carts.source_text(ws.cart, main) == was
+
+
+def test_play_from_a_second_script_keeps_main_s_text(tmp_path):
+    d = _multi(tmp_path)
+    ws = _ws_with(tmp_path, d)
+    ws.text.open_code_file("lib.lua")
+    _type(ws, "-- mine\n")
+    ws.text.leave_menu()                                # PLAY
+    assert ws.cart["src"] == MAIN
+    assert moy_carts.source_text(ws.cart, "lib.lua") == "-- mine\n" + LIB
+    ws.spine.exit_to_caller()
+    ws.text.set_menu_view("code")
+    ws.text.open_code_file("main.lua")
+    assert ws.editor.text() == MAIN
+    ws.home.go_home()
+    assert (d / "main.lua").read_text(encoding="utf-8") == MAIN
+    assert (d / "lib.lua").read_text(encoding="utf-8") == "-- mine\n" + LIB
+
+
+def test_a_second_script_shown_and_untouched_writes_nothing(tmp_path):
+    d = _multi(tmp_path)
+    ws = _ws_with(tmp_path, d)
+    ws.text.open_code_file("lib.lua")
+    assert ws.editor_app._tab_is_clean("code")
+    ws.home.go_home()
+    assert not (d / "journal").exists()
+
+
+def test_a_commit_names_its_script(tmp_path):
+    """A commit that forgets which script it writes is an error, not main."""
+    ws = _ws_with(tmp_path, _multi(tmp_path))
+    with pytest.raises(TypeError):
+        ws.run.project.commit_code("-- whose?\n")

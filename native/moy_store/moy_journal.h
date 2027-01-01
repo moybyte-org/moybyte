@@ -83,9 +83,11 @@ typedef struct {
 // Before a save writes `files` (the last `sounds` of them recordings): each
 // one's state now, where the journal does not stand at it (a file with no
 // entry yet, or one changed outside the Editor). `mark` puts THE MARK down.
-// `*step` is the newest step they stand at.
+// `*step` is the newest step they stand at, and the files `set` with them: the
+// editor's document is made of all of those, whichever of them the save writes.
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
-                     size_t sounds, int mark, int64_t ts, uint32_t *step);
+                     size_t sounds, const char *const *set, size_t nset, int mark,
+                     int64_t ts, uint32_t *step);
 // Before an undo is asked for in a cart just opened: each of `files` (NULL: every
 // one) the journal has entries of stands at its state now. A save writes its file
 // first and its entry after, so one of a single file (no mark) that the power cut

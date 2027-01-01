@@ -59,7 +59,8 @@ What it does differently, because a console is not a PC:
     bounded slice per frame.
   * it updates in place: a newer version, or files that differ from what was
     installed (a module for this console's format, say), replaces the folder
-    through the same staging, carrying the kid's saves and an edited config;
+    through the same staging, carrying the kid's saves and an edited config,
+    unless a person changed the cart's other files (CHANGED: that copy stays);
     the files a compiled cart wrote live beside the store
     (runtime/carts/cart_files.py), so an update never touches them, and REMOVE
     takes them with the cart.
@@ -2622,6 +2623,10 @@ class Install:
     byte is already checked, and the keeper finishes the job when its answer
     comes, whether or not anybody is still stepping it.
 
+    An update finds a person's changes in the copy here (`_unchanged`) and
+    ends, CHANGED, with that copy as it was: `copied` says that it is kept as
+    a cart of its own by now, and may go.
+
     With the plan's `over` the copy here goes before the download (the module
     docstring): `took` is True from the moment it is off, and a job that ends
     with no `path` then left no cart. `ask(stage, True)` is asked first, of
@@ -2630,7 +2635,7 @@ class Install:
 
     def __init__(self, cart, p, net, root, session, accepted=(), chunk=None,
                  step_ms=None, archive="ram", supplied=None, keep=None, ask=None,
-                 read=None, vouch=None):
+                 read=None, vouch=None, copied=False):
         self.cart = cart
         self.ask, self.vouch = ask, vouch
         self.asking = None
@@ -2676,6 +2681,8 @@ class Install:
         self.over = bool(p.get("over")) and self.keep is None
         self.taking = False               # the copy here being taken off, a store op a step
         self.took = False                 # it is off
+        self._copied = copied             # the copy here is kept as another cart already
+        self._seen = None                 # where its undo history stood as the copy here was looked at
         self._ahead = 0                   # the new manifest is in: 1 to ask about, 2 agreed to
         self._agreed = None
         if self.over:
@@ -2750,6 +2757,10 @@ class Install:
                             if lines is not None and lines != self._agreed:
                                 self.asking = lines
                                 return True
+                        if self._seen is not None and self._seen != self.in_store(
+                                lambda: _stands(self.target)):
+                            self._steps, self._then = self._unchanged(), self._commit
+                            return True   # an edit saved while it downloaded
                         self._commit()
                         return not self.finished
                     if self._reader is None and not self._open_step():
@@ -2851,20 +2862,44 @@ class Install:
             if e["path"] not in self.accepted:
                 raise InstallError(NO_LICENCE, "%s: %s not accepted"
                                    % (self.folder, e["path"]))
-        self._steps = self._fresh()
-        if self.over:
-            self._then, self._steps = self._begun, self._unchanged()
+        self._steps = self._ready()
 
-    def _begun(self):
-        self._steps = self._fresh()
+    def _ready(self):
+        if self._copied:
+            self._seen = _stands(self.target)
+        elif _exists(self.target):
+            yield from self._unchanged()
+            yield
+        yield from self._fresh()
 
     def _unchanged(self):
-        """The copy here is what this store wrote, a piece of a file a step:
-        its files are the record's, but for the saves and the config, which
-        are carried, and the marks a dot hides. Else CHANGED: what somebody
-        made of it is not taken off for a download that may not come."""
-        had = (load_record(self.root).get(self.folder) or {}).get("files") or {}
+        """The copy here holds nothing a person made, a piece of a file a step:
+        its files are the record's. Else CHANGED, and it stays. Passed over:
+        the saves and the config, which are carried, the undo history and the
+        marks a dot hides. The console writes the manifest and the cover
+        itself too (Junior's field, a first game's cover), a file gone may be
+        a damaged copy's, and the record knows nothing of a seed: there it is
+        a person's change where the undo history has a step of it."""
+        self._seen = _stands(self.target)
+        entry = load_record(self.root).get(self.folder) or {}
+        if is_official(self.cart) and entry:
+            try:
+                here = _version(json.loads(_read_recover(self.target + "/" + MANIFEST)))
+            except (OSError, ValueError):
+                here = None
+            if entry.get("version") != here:
+                entry = {}                # a seed was written over the copy the record knows
+        had = entry.get("files")
+        if had and had == record_entry(self.cart, self.plan)["files"] and not self.over:
+            return                        # the very copy here asked for anew (`pkg.again`)
+        steps = _edited(self.target)
+        if not had:
+            if steps:
+                raise InstallError(CHANGED, "%s: %s changed here"
+                                   % (self.folder, ", ".join(sorted(steps))))
+            return
         want = dict((fn, sha) for fn, sha in had.items() if fn not in (SAVES, CONFIG))
+        buf = self.scratch_mv or memoryview(bytearray(MIN_CHUNK))     # dropped once all is in
         dirs = [""]
         while dirs:
             base = dirs.pop()
@@ -2873,22 +2908,25 @@ class Install:
                 fn = base + name
                 path = self.target + "/" + fn
                 if _is_dir(path):
-                    dirs.append(fn + "/")
+                    if fn != "journal":
+                        dirs.append(fn + "/")
                 elif not name.startswith(".") and fn not in (SAVES, CONFIG):
                     h = hashlib.sha256()
                     with open(path, "rb") as f:
-                        n, left = f.readinto(self.scratch), UNCHANGED_STEP
+                        n, left = f.readinto(buf), UNCHANGED_STEP
                         while n:
-                            h.update(self.scratch_mv[:n])
+                            h.update(buf[:n])
                             left -= n
                             if left <= 0:
                                 yield
                                 left = UNCHANGED_STEP
-                            n = f.readinto(self.scratch)
-                    if _hex(h.digest()) != want.pop(fn, None):
+                            n = f.readinto(buf)
+                    if _hex(h.digest()) != want.pop(fn, None) \
+                            and (fn in steps or fn not in (MANIFEST, "cover.png")):
                         raise InstallError(CHANGED, "%s: %s is not the store's" % (self.folder, fn))
-        if want:
-            raise InstallError(CHANGED, "%s: %s is gone" % (self.folder, ", ".join(want)))
+        gone = [fn for fn in want if fn in steps]
+        if gone:
+            raise InstallError(CHANGED, "%s: %s is gone" % (self.folder, ", ".join(gone)))
 
     def _ask_ahead(self):
         """The install prompt over the new manifest while the copy here still
@@ -2904,6 +2942,9 @@ class Install:
         the running cart's last save is there), then its record's entry and
         its files. A cut before the take leaves the copy where it was, one
         after it the `.kept`."""
+        if self._seen != _stands(self.target):
+            yield from self._unchanged()
+        self._seen = None
         kept = self.stage + KEPT
         prev = load_record(self.root).get(self.folder)
         yield from rmtree_steps(kept)
@@ -3216,6 +3257,32 @@ class Install:
 
     def _dropped(self):
         self.finished = True
+
+
+def _stands(folder):
+    """Where the undo history of the cart at `folder` stands: its log's size and time."""
+    try:
+        st = os.stat(folder + "/journal/journal.jsonl")
+        return st[6], st[8]
+    except OSError:
+        return 0, 0
+
+
+def _edited(folder):
+    """The files the undo history of the cart at `folder` has a step of, its
+    settings apart, read a line at a time: a C3's heap holds no whole one."""
+    out = set()
+    try:
+        with open(folder + "/journal/journal.jsonl") as f:
+            for line in f:
+                try:
+                    out.add(json.loads(line)["file"])
+                except (ValueError, KeyError, TypeError):
+                    pass                  # a line the power cut
+    except OSError:
+        pass
+    out.discard(CONFIG)
+    return out
 
 
 def _copy_bytes(src, dst):

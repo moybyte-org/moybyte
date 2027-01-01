@@ -725,6 +725,13 @@ class Junior:
             app.save_current(finish=False)
         _save_hush(0)
 
+    def reread(self):
+        """The cart's files were read again under it (`EditorApp.files_moved`):
+        its pages are drawn anew."""
+        self.pick = None
+        self.edits += 1
+        self.looks += 1
+
     def undo(self, redo=False):
         """The step of the cart's journal behind (`redo`: ahead of) where it
         stands taken, whatever page or Editor tab made it, however long ago:

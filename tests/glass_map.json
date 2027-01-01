@@ -1331,6 +1331,18 @@
   {"test": "tests/glass/test_switching.py::test_a_game_comes_back_from_the_task_manager_to_its_own_picture", "board": "cores3", "target": "glass:tests/glass/test_switching.py::test_a_game_comes_back_from_the_task_manager_to_its_own_picture"},
   {"test": "tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture", "board": "tdeck", "target": "glass:tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture"},
   {"test": "tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture", "board": "guition_s3", "target": "glass:tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture"},
-  {"test": "tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture", "board": "cores3", "target": "glass:tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture"}
+  {"test": "tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture", "board": "cores3", "target": "glass:tests/glass/test_switching.py::test_a_game_set_aside_short_of_room_comes_back_to_its_picture"},
+  {"test": "tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening", "board": "cores3", "target": "glass:tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening"},
+  {"test": "tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening", "board": "elecrow_p4", "target": "glass:tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening"},
+  {"test": "tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening", "board": "guition_p4", "target": "glass:tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening"},
+  {"test": "tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening", "board": "guition_s3", "target": "glass:tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening"},
+  {"test": "tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening", "board": "p4", "target": "glass:tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening"},
+  {"test": "tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening", "board": "tdeck", "target": "glass:tests/glass/test_editor.py::test_what_is_made_after_an_undo_is_there_at_the_next_opening"},
+  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "cores3", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
+  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "elecrow_p4", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
+  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "guition_p4", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
+  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "guition_s3", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
+  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "p4", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"},
+  {"test": "tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown", "board": "tdeck", "target": "glass:tests/glass/test_editor.py::test_a_script_written_under_the_open_game_is_shown"}
  ]
 }

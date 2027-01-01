@@ -1182,8 +1182,9 @@ static const char *const *file_list(mp_obj_t files, size_t *n) {
 }
 
 #ifdef MOY_CONSOLE
-// journal_base(cart, files, sounds, mark, ts) -> the newest step the files
-// stand at, 0 for none; the last `sounds` of the files are recordings
+// journal_base(cart, files, sounds, mark, ts, set) -> the newest step the files
+// and those of `set` (None: no more) stand at, 0 for none; the last `sounds` of
+// the files are recordings
 static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
     const char *cart = path_arg(a[0]);
     size_t nf;
@@ -1191,20 +1192,22 @@ static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
     size_t sounds = (size_t)mp_obj_get_int(a[2]);
     int mark = mp_obj_is_true(a[3]);
     int64_t t = mp_obj_get_int(a[4]);
+    size_t ns;
+    const char *const *set = file_list(a[5], &ns);
     uint32_t step = 0;
     int rc = 0;
     if (sounds > nf) {
         mp_raise_ValueError(NULL);
     }
     GUARD_BEGIN
-    rc = moy_journal_base(cart, files, nf, sounds, mark, t, &step);
+    rc = moy_journal_base(cart, files, nf, sounds, set, ns, mark, t, &step);
     GUARD_END
     if (rc) {
         raise_rc(rc);
     }
     return mp_obj_new_int_from_uint(step);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 5, 5, mod_journal_base);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 6, 6, mod_journal_base);
 
 static mp_obj_t mod_journal_follow(mp_obj_t cart_o, mp_obj_t files_o, mp_obj_t ts_o) {
     const char *cart = path_arg(cart_o);

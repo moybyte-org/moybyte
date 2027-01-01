@@ -196,6 +196,9 @@ class CartManager:
             if look is not None:
                 look.store_moved()      # the theme packages are carts too
             self._settle(paths is not None and not self._far)
+            ed = ws.built("editor_app")
+            if ed is not None:
+                ed.files_moved()
 
     def rescan(self, paths=None):
         """Re-read the store and rebuild both shelves: the cart folders
@@ -270,7 +273,8 @@ class CartManager:
                 cart["h"] = entry["h"]
                 self.ws.history.rehandled(h, entry["h"])
             elif self._no_folder(path):
-                cart["gone"] = shut = True
+                cart["gone"] = "here" if here else "away"
+                shut = True
         for folder in open_guard.carts():
             path = moy_catalogue.cart_path(self.ws.carts_root, folder)
             if not any(c.get("path") == path for c in self.all) and self._no_folder(path):
@@ -292,7 +296,7 @@ class CartManager:
         self._left.extend((p, had.get(p)) for p in paths)
         shut = [c for c in self._open() if c.get("path") in paths and not c.get("gone")]
         for cart in shut:
-            cart["gone"] = True
+            cart["gone"] = "away"
         if shut:
             self._shut(False)
 
@@ -347,6 +351,18 @@ class CartManager:
             return self.store.call(ask)
         except OSError:
             return False
+
+    def rewritten(self, cart):
+        """The manifest of open `cart` was saved. Its entry on the shelf is
+        another dict where the store was read since it was opened: that one is
+        read again, as an opening reads only what an entry lacks."""
+        for c in self.all:
+            if c is not cart and c.get("path") == cart["path"]:
+                new = self.store.call(lambda: moy_catalogue.entry(c["h"]))
+                if new:
+                    new.pop("icon_rows", None)
+                    c.update(new)
+                    self.titled += 1
 
     def writable(self, cart):
         """Whether open cart `cart` may be written: its folder is the one it

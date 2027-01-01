@@ -192,6 +192,29 @@ def test_the_store_closes_before_the_driver_starts_and_opens_after_it_stops(ws):
     assert not d.on and d.state() == usb_drive.STOPPED and ws.rescans == 1
 
 
+def test_the_computer_gets_the_stroke_on_the_glass_and_its_own_change_stays(ws):
+    """The open tab is written before the card is lent, so nothing of the
+    Editor's is left to go over what the computer saves."""
+    import json
+    from pathlib import Path
+    from tests.test_undo_everywhere import _frames, _stroke
+    cart = next(c for c in ws.carts.all if c["title"] == "Star Catcher")
+    ws.open_in_editor(cart)
+    _frames(ws)
+    ws.text.set_menu_view("paint")
+    _frames(ws)
+    f = Path(cart["path"]) / "sprites.moygfx"
+    was = f.read_text()
+    _stroke(1, 9)(ws)
+    d = _drive(ws, [])
+    assert d.turn_on(ws)
+    assert f.read_text() != was
+    f.write_text(json.dumps("the computer's"))
+    d.turn_off(ws)
+    ws.home.go_home()
+    assert f.read_text() == json.dumps("the computer's")
+
+
 def test_a_driver_that_will_not_start_gives_the_store_back(ws):
     log = []
     d = _drive(ws, log, fail=True)

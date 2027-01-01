@@ -412,6 +412,19 @@ def scan(root=CARTS_DIR):
     return out
 
 
+def read_config(cart_dir, text):
+    """The settings of the cart at `cart_dir` where its config.json holds
+    `text`, or is not there (None): over those its manifest comes with, as
+    `load` reads them."""
+    try:
+        cfg = dict(vendor(json.loads(_read_recover(cart_dir + "/manifest.json"))).get("config") or {})
+    except (OSError, ValueError, TypeError):
+        cfg = {}
+    if text is not None:
+        cfg.update(json.loads(text))
+    return cfg
+
+
 def save_config(cart):
     """Persist a cart's edited config back to its config.json (needs cart['path'])."""
     _write_atomic(cart["path"] + "/config.json", json.dumps(cart["cfg"]))
@@ -1053,7 +1066,7 @@ def follow_blocks(cart, src=None):
     its `world.view` "side". Its `input` is what the code reads (`_inputs`). A
     game whose code is hand-written now keeps its extension and its view,
     whatever that code says. `cart` follows in RAM, and one with no folder is
-    that alone."""
+    that alone. True where it wrote the manifest."""
     if src is None:
         src = cart.get("src")
     if src is None:
@@ -1106,11 +1119,13 @@ def follow_blocks(cart, src=None):
         man[VENDOR_KEY] = dict(vendor(man), world=world)
         if not path:
             cart["world"] = world
-    if path and json.dumps(man) != before:
+    wrote = bool(path) and json.dumps(man) != before
+    if wrote:
         _write_atomic(path + "/manifest.json", json.dumps(man))
     cart["extensions"] = exts
     cart["fps"] = fps
     cart["input"] = reads
+    return wrote
 
 
 def _inputs(cart, src):

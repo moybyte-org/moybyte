@@ -459,10 +459,15 @@ class History(object):
         """The undone edits ahead of it, where the newest of them is in RAM
         alone: a walk out of the History would lose it."""
         top = self._pos + len(self._redo)
-        if (self._left or self._marks and self._marks[-1][0] >= top
+        if (not self._left and self._marks and self._marks[-1][0] >= top
                 or not self._untouched()):
             return 0
         return len(self._redo)
+
+    def branched(self):
+        """Whether the journal's steps ahead are another branch's, which its
+        own newest edits, saved yet or not, have left: no redo goes on there."""
+        return self._left or self.back() and self.between()
 
     def _untouched(self):
         """Nothing changed it past the History since the last undo or redo,

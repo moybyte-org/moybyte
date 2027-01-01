@@ -391,7 +391,7 @@ class BlockEditorUI:
         self._at_shown = None         # the cursor's row and slot `_sync` wrote last
         self._slot_shown = None
         self._rows = []               # the outline's rows, made with `_made`
-        self._looks = []              # each row's look, made at its first draw
+        self._looks = []              # each row's look (`_lines`)
         self._tags = []               # the objects' tabs after the Stage's: their tags
         self._obj_pics = None         # the objects' pictures last put: (key, tile) each, the sheet's gen
         self._scene = [None, ()]      # the cart's scenes and its default scene's rows, read without its editor
@@ -567,16 +567,6 @@ class BlockEditorUI:
         # #93: don't leave a half-started MOVE armed when the kid steps away.
         if self.blocks_ed is not None:
             self.blocks_ed.cancel_move()
-
-    def commit_workspace_scene(self):
-        """Persist the scene pane if it was edited in the combined workspace
-        (#93/#85). Called from EditorApp.save_current when leaving the Blocks tab --
-        the scene has its OWN commit path (save_scene -> Project.commit_scene),
-        separate from save_blocks. No-op unless a scene editor is built AND dirty,
-        so a blocks-only cart / an untouched scene never writes."""
-        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
-        if se is not None and getattr(se, "dirty", False):
-            self.ws.saves.save_scene()
 
     # -- block editor (#29 Part 2) -------------------------------------------
     #
@@ -2026,9 +2016,6 @@ class BlockEditorUI:
                 and g[4] == be.moving() and g[5] is st and g[6] == self.blk_graduated
                 and g[7] is m and g[8] == mode and g[9] is se and g[10] == sg and g[11] == lg
                 and g[12] is lay and g[13] == pg):
-            g[0], g[1], g[2], g[3], g[4] = be, be.rev, be.target, len(be.rows), be.moving()
-            g[5], g[6], g[7], g[8], g[9] = st, self.blk_graduated, m, mode, se
-            g[10], g[11], g[12], g[13] = sg, lg, lay, pg
             status = ""
             if st:
                 status = st[:1].upper() + st[1:].lower()
@@ -2040,11 +2027,15 @@ class BlockEditorUI:
                     min(m["sel"], len(m["items"]) - 1) if m and m["items"] else 0, self.row_h())
             if vals != self._shown:
                 was = self._shown or (None,) * 13
-                self._shown = vals
                 # the models the page holds already left out
                 self.run("sync", tuple(None if i in (3, 5, 10) and vals[i] == was[i] else vals[i]
                                        for i in range(13)))
+                self._shown = vals
                 self._at_shown = None           # the rows made again: the cursor's marked anew
+            # made whole: a frame the heap refused is made again by the next
+            g[0], g[1], g[2], g[3], g[4] = be, be.rev, be.target, len(be.rows), be.moving()
+            g[5], g[6], g[7], g[8], g[9] = st, self.blk_graduated, m, mode, se
+            g[10], g[11], g[12], g[13] = sg, lg, lay, pg
         kind = _ui_draw.input_kind()
         mv = (3 if self.blk_pal is not None else 2 if self.blk_val is not None or self.blk_pick is not None
               else 1 if be.moving() else 0)
@@ -2170,7 +2161,7 @@ class BlockEditorUI:
         last row."""
         rows = []
         n = len(be.rows)
-        rails = self._rails = [None] * n
+        rails = [None] * n
         cols = []                                  # the spine's colour at each depth above
         for i in range(n):
             row = be.rows[i]
@@ -2200,16 +2191,14 @@ class BlockEditorUI:
                 sig = "%s%d|%s" % ("v" if row.drop else "+", d, rl)
             rails[i] = rl
             rows.append(dict(k=str(i), sig=sig, on=0))
-        self._rows = rows
         # every row's look made now, with the rows, so a frame that scrolls a
         # row into view makes nothing
         was = _ui_font.print_face("ui")
         self._add_w = _ui_font.print_size("add block", self.block_layout.fs)[0] + 28 * self.block_layout.fs
         self._looks_lh = _ui_font.print_size("Ag", self.block_layout.fs)[1]
-        self._looks = [None] * n
-        for i in range(n):
-            self._look(i, be.rows[i])
+        looks = [self._look(be.rows[i], rails[i]) for i in range(n)]
         _ui_font.print_font(was)
+        self._rows, self._rails, self._looks = rows, rails, looks   # together, or none of them
         return rows
 
     def _row_x(self, row):
@@ -2288,24 +2277,23 @@ class BlockEditorUI:
             i = j + 1
         return x
 
-    def _look(self, i, row):
-        """Row `i`'s look, made with the rows (`_lines`): [plate width, fill, ink,
+    def _look(self, row, rail):
+        """Row `row`'s look, made with the rows (`_lines`): [plate width, fill, ink,
         hat, label height, picture, the label's x off the plate's left,
         its runs (`_seg_layout`), its stops' count] (None for an insert
         point)."""
-        lk = self._looks[i]
-        if lk is None and row.kind != "insert":
-            b = row.block
-            fs = self.block_layout.fs
-            fill = self._cat_color("control" if row.is_else else self._blk_block_cat(b))
-            hat = not row.is_else and self._is_hat_block(b)
-            segs, tw = self._seg_layout(b, row.is_else)
-            lh = _ui_font.print_size("Ag", fs)[1]
-            tx = self._text_off(hat, self._rails[i][-2])
-            n = 0 if row.is_else else len(self._stops(b))
-            lk = self._looks[i] = [tx + tw + 8 * fs, fill, self._blk_ink(fill) if hat else None,
-                                   hat, lh, "if_else" if row.is_else else str(b.get("t")), tx, segs, n]
-        return lk
+        if row.kind == "insert":
+            return None
+        b = row.block
+        fs = self.block_layout.fs
+        fill = self._cat_color("control" if row.is_else else self._blk_block_cat(b))
+        hat = not row.is_else and self._is_hat_block(b)
+        segs, tw = self._seg_layout(b, row.is_else)
+        lh = _ui_font.print_size("Ag", fs)[1]
+        tx = self._text_off(hat, rail[-2])
+        n = 0 if row.is_else else len(self._stops(b))
+        return [tx + tw + 8 * fs, fill, self._blk_ink(fill) if hat else None,
+                hat, lh, "if_else" if row.is_else else str(b.get("t")), tx, segs, n]
 
     def _text_off(self, hat, chev=False):
         """A block's label's x off its plate's left: the picture's pad
@@ -2373,7 +2361,7 @@ class BlockEditorUI:
             sx = base + row.depth * lay.indent
             cv.rect(sx, y + h // 2, sp, h - h // 2, rl[-3])
         was = _ui_font.print_face("ui")
-        look = self._look(i, row)
+        look = self._looks[i]
         if look is None:
             ph = self._plate_h(h, 0)
             py = y + (h - ph) // 2

@@ -232,11 +232,13 @@ class SceneEditor(OpHistoryMixin):
 
     def _hist_before(self):
         # An in-flight drag can't be half-undone: close it so it becomes the
-        # step's target. (The hand-copied facade closed only on undo; redo
-        # with an open drag is unreachable from the UI -- the pointer can't be
-        # on the bar and the canvas at once.)
+        # step's target.
         if self._pre is not None:
             self.end_edit()
+
+    def dragging(self):
+        """Whether a move is open (`begin_edit`, until its `end_edit`)."""
+        return self._pre is not None
 
     # -- placement / selection ----------------------------------------------
 

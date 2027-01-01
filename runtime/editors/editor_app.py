@@ -70,11 +70,11 @@ JUNIOR_BACK_HINT_MS = 4000
 #
 # SAVE is GONE (#111, owner decision 2026-07-21): autosave is the only model now --
 # an idle-typing debounce commits mid-edit, and every hard exit (PLAY, a
-# window/context-X, a workspace swap, going home) hard-commits whichever tab was
-# showing via save_current() -- the exact verb the SAVE icon used to dispatch, now
+# window/context-X, a workspace swap, going home) hard-commits every tab that
+# holds an edit via save_current() -- the exact verb the SAVE icon used to dispatch, now
 # called automatically instead of from a tap. A TAB SWITCH owes its commit instead
 # of taking it (#154, commit_later): the switch is not a boundary, so the frame
-# that paints the destination pays, and every hard exit pays the debt first. See
+# that paints the destination pays. See
 # set_tab/leave below and the exit-path call sites in console.py/wm_windowed.py.
 #
 _ZONE_UNDO = "\x00undo"          # sentinel: UNDO -> ws.history.undo() (#88)
@@ -120,6 +120,11 @@ _UNREAD = {"wasm": ("scene",), "elf": ("paint", "map", "scene", "music", "mine")
 # user's own copy.
 SHIPPED_TITLE = "This is a Moybyte cart"
 SHIPPED_LINE = "Make your own copy to change it."
+
+# ...and where something else wrote the open game's files (`files_moved`).
+MOVED = "The game changed"
+MOVED_LINE = "The game changed while you were editing it"
+MOVED_ROWS = ("Replace it with mine", "Keep the new one, drop mine")
 
 
 def _tier(cart):
@@ -182,13 +187,6 @@ class EditorApp:
         # below, since the `tab` setter reads it (mirrors Launcher.__init__'s
         # zone_gen-before-sel ordering).
         self.zone_gen = 0
-        # Tabs that OWE a commit (#154): a tab switch marks the outgoing tab
-        # here instead of writing inside the tap, and `flush_pending` pays the
-        # debt behind the frame that already painted the destination. Same
-        # contract `pmem` has had since #66 -- RAM plus a mark, flushed off the
-        # interaction and on every hard exit -- and the same exposure: one
-        # frame, since `ws.defer` drains at that frame's own tail.
-        self._pending = []
         self._code_seen = None          # `_code_is_src`'s last: (editor, edits, source, same)
         # E-02: a map, scene or code edit waits for the next Play (the run
         # reads its own map and scenes, `ProjectStore.play_world`); Restart
@@ -198,6 +196,7 @@ class EditorApp:
         self.restart_owed = False
         self.start_owed = ()
         self._tab_was = None    # the tab another cart's opening closed (`put_by`)
+        self.asked = None       # the files the person is asked about, whose change stays (`files_moved`)
         # The theme mode (runtime/editors/theme_editor.py): the theme package open in
         # place of a cart (a ThemeDoc, else None), where Done returns to, and
         # the tab the Editor held before it.
@@ -255,8 +254,11 @@ class EditorApp:
         else the code editor. A cart whose MANIFEST is broken lands on Config
         whatever its (unreadable) schema says: that tab is where the break is
         reported and where the file that caused it is offered."""
+        if project is not self.project:
+            self.restart_owed, self.start_owed = False, ()      # the game's before it
         self.project = project
-        self._tab_was = None
+        self._tab_was = self.asked = None
+        project.look()
         ws = self.ws
         h = project.cart.get("h") if project.cart else None
         if h and ws.history.store.writable() and not project.read_only:
@@ -765,7 +767,7 @@ class EditorApp:
             # this tap 2.2s on the T-Deck before the new tab appeared, and a
             # switch is not a process boundary -- the data stays in RAM and the
             # project stays open, so nothing needs it on disk within the frame.
-            self.commit_later(self.tab)
+            self.commit_later()
         self.tab = view              # the `tab` setter bumps zone_gen on a real change
                                      # (Stage 4, #46: the lent zone's highlight moved)
         self.build_tab(view)
@@ -908,18 +910,19 @@ class EditorApp:
         # half-applied edit) -- every other tab commits unconditionally, here.
         if self.tab != "cards":
             self.save_current()
+        else:
+            for t in self.unsaved():
+                if t != "cards":
+                    self.save_tab(t)
         owed = self.start_owed
         self.start_owed = ()
-        for t in owed:
-            if t != self.tab:
-                self.save_tab(t)
         # Returning to the desktop from the code editor must run whatever source is
         # in the editor now (the kid may have fixed a crash and kept typing, or just
-        # edited and left). Re-_start() with the editor text so the FIXED cart
+        # edited and left), in the script it is of. Re-_start() so the FIXED cart
         # actually runs -- otherwise a previously-set cart_error would re-paint the
         # stale "crashed" panel and _update/_draw would stay None forever.
         if self.tab == "code" and ws.editor is not None and ws.cart is not None:
-            ws.cart["src"] = ws.editor.text()
+            _carts.set_source(ws.cart, ws.text.code_file_name(), ws.editor.text())
             ws.start()
         elif self.tab == "blocks":
             ws.block_ui.on_leave()
@@ -946,10 +949,10 @@ class EditorApp:
             # PLAY on Config = the old GO (fix B retired that button): re-run the cart
             # with the freshly-tuned config AND persist config.json. Config binds at
             # _start (make_api), so a re-start is what makes card edits take effect;
-            # _save_config commits them (mirrors ws.saves.apply()). Only persist on a clean
+            # save_tab commits what changed. Only persist on a clean
             # start so a crash doesn't overwrite config with a half-applied edit.
             if ws.cart is not None and ws.start():
-                ws.saves.save_config()
+                self.save_tab("cards")
         project = ws.run.project
         if ws.cart is not None and self.tab not in ("code", "blocks", "scene", "cards") \
                 and (restart or owed or ws.run.player.pid is None or project.play_world()):
@@ -1288,9 +1291,10 @@ class EditorApp:
         32-247ms redraw.
 
         Conservative by construction: it returns True only for tabs whose
-        cleanliness is provable, AND whose #111 op-history stands where it was saved.
-        Anything else -- an unknown tab, a missing editor -- falls through to
-        the commit exactly as before, so this can only skip writes that would
+        cleanliness is provable, AND whose #111 op-history stands where it was saved,
+        or whose document nothing has read: what was never in RAM is not built
+        here, and has nothing to lose. An unknown tab falls through to the
+        commit, so this can only skip writes that would
         have been byte-identical no-ops.
 
         Per-tab signal, and why they differ: paint/map/blocks/scene/music carry
@@ -1312,80 +1316,121 @@ class EditorApp:
         def _quiet(hist):
             return hist is None or not (hist.edited() or hist.walked)
 
-        proj = self.project
+        p = ws.run.project
         if tab == "code":
             ed = ws.editor
-            cart = ws.cart
-            if ed is None or not cart:
-                return False
-            return (self._code_is_src(ed, _carts.src_of(cart))
-                    and _quiet(proj._code_history() if proj is not None else None))
+            if ed is None or not p.cart:
+                return True
+            return (self._code_is_src(ed, _carts.source_text(p.cart, ws.text.code_file_name()))
+                    and _quiet(p._code_history()))
         if tab == "paint":
-            sh = ws.sheet
-            return (sh is not None and not getattr(sh, "dirty", True)
-                    and not (proj is not None and proj.flags_dirty)
-                    and _quiet(proj._paint_history() if proj is not None else None))
+            return not p.flags_dirty and (p._sheet is None or not p._sheet.dirty
+                                          and _quiet(p._paint_history()))
         if tab == "map":
-            tm = getattr(ws.run.project, "tilemap", None)
-            return (tm is not None and not getattr(tm, "dirty", True)
-                    and _quiet(proj._map_history() if proj is not None else None))
+            return p._tilemap is None or not p._tilemap.dirty and _quiet(p._map_history())
         if tab == "blocks":
-            # ...and the scene its workspace edits beside it, which its commit saves
             blk = getattr(ws.built("block_ui"), "blocks_ed", None)
-            se = getattr(ws.built("scene_ui"), "sceneedit", None)
-            return (blk is not None and not getattr(blk, "dirty", True)
-                    and not getattr(se, "dirty", False))
+            return blk is None or not blk.dirty
         if tab == "scene":
             se = getattr(ws.built("scene_ui"), "sceneedit", None)
-            return (se is not None and not getattr(se, "dirty", True)
-                    and _quiet(proj._scene_history() if proj is not None else None))
+            return se is None or not se.dirty and _quiet(p._scene_history())
         if tab == "music":
             me = getattr(ws.built("music_ui"), "musicedit", None)
-            return (me is not None and not getattr(me, "dirty", True)
-                    and _quiet(proj._music_history() if proj is not None else None))
+            return me is None or not me.dirty and _quiet(p._music_history())
         if tab == "cards":
             # No editor core: the config IS the document. It's clean when the
             # live values already match what the cart dict carries (what a
             # commit would write) and no field tweak is pending in the history.
-            if proj is None or not proj.cart:
-                return False
-            return (not proj.config_owed and not proj.meta_owed
-                    and dict(proj.config) == dict(proj.cart.get("cfg") or {})
-                    and _quiet(proj.config_hist))
+            if not p.cart:
+                return True
+            return (not p.config_owed and not p.meta_owed
+                    and ("cfg" not in p.cart        # let go behind another cart (`CartManager.reslim`)
+                         or dict(p.config) == dict(p.cart["cfg"] or {}))
+                    and _quiet(p._config_hist))
         return False                 # unknown tab: commit as before
 
-    def edited(self):
-        """Whether the open project changed in RAM since its files were read or
-        written: an editor core's `dirty` (the flag each core sets where it
-        mutates its document, `_tab_is_clean`), a tile flag toggled, or
-        Config's values apart from the cart's. What a read-only project
-        (`ProjectStore.read_only`) asks after each input (`HistoryRouter.idle_tick`)."""
-        ws = self.ws
-        proj = self.project
-        if proj is None or not proj.cart:
-            return False
-        if getattr(ws.editor, "dirty", False) or proj.flags_dirty or proj.meta_owed:
-            return True
-        if proj.config is not None and proj.config != (proj.cart.get("cfg") or {}):
-            return True
-        # the sheet and the map as built, never built here by a read
-        if getattr(proj._sheet, "dirty", False) or getattr(proj._tilemap, "dirty", False):
-            return True
-        for ui, core in (("block_ui", "blocks_ed"), ("scene_ui", "sceneedit"),
-                         ("music_ui", "musicedit")):
-            if getattr(getattr(ws.built(ui), core, None), "dirty", False):
-                return True
-        return False
+    @_owned
+    def unsaved(self):
+        """The open project's tabs that hold what its files do not, in the
+        order they are saved (`_tab_is_clean`): a desk shows several at once,
+        and one the store refused waits behind the tab in front. What every
+        save goes over (`save_current`), and what a read-only project
+        (`ProjectStore.read_only`) asks after each input
+        (`HistoryRouter.idle_tick`)."""
+        if self.theme is not None or not self.ws.run.project.cart:
+            return []
+        return [t for t in COMMIT_TABS if not self._tab_is_clean(t)]
 
     def refuse_edit(self):
-        """A read-only project's edit (`edited`), taken back: the cart's files
+        """A read-only project's edit (`unsaved`), taken back: the cart's files
         adopted again over it (`HistoryRouter.reload_files`), and the card
         saying it is a Moybyte cart, whose Make my own opens the user's own
         copy (`Home.make_own`)."""
-        self._pending = []
         self.ws.history.reload_files()
         self.ws.start()
         self.offer_own()
+
+    @_owned
+    def files_moved(self):
+        """The shelf was read again (`CartManager.apply`): where something else
+        wrote the open cart's files (`ProjectStore.moved`), the tabs show them
+        as they are now. Where one of those files holds a change of the
+        person's that is not saved, they are asked which stays, and no save
+        is made till they answer: one that can't wait (the Editor left, a
+        restart) keeps theirs."""
+        p = self.project
+        if p is None or not p.cart or p.cart.get("gone") or self.theme is not None or self.asked:
+            return
+        moved = p.moved()
+        if not moved:
+            return
+        ws = self.ws
+        held = ws.history.owed_files()
+        if not p.read_only and (moved.intersection(p.unsaved) or moved.intersection(held)
+                                or any(self._under(t, moved) for t in self.unsaved())):
+            self.asked = moved
+            ws.confirm.choose("Which one?", MOVED_LINE, MOVED_ROWS, ("edit", "file"),
+                              lambda i: ws.defer(lambda: self._whose(i != 1), toast=False))
+        elif self._tab_was is None:     # (else `come_back` asks again)
+            self._take_files(moved, False)
+            ws.notices.notice(MOVED, "The Editor shows it as it is now.")
+
+    def _under(self, tab, moved):
+        """Whether one of the `moved` files is tab `tab`'s."""
+        return not moved.isdisjoint(self.ws.history.tab_files(tab) or moved)
+
+    @_owned
+    def _whose(self, mine):
+        """`files_moved`'s question answered."""
+        moved, self.asked = self.asked, None
+        if moved:
+            self._take_files(moved, mine)
+
+    def _take_files(self, moved, mine):
+        """The tabs on the files as they are now: with the person's change
+        over the `moved` ones (`mine`), which the undo history keeps under
+        it, or without it. What is unsaved in another file is saved."""
+        p, history = self.project, self.ws.history
+        p.based_anew()
+        if mine:
+            self.save_current()
+        elif not p.read_only:
+            history.drop_step(moved)
+            p.forget(moved)
+            for t in self.unsaved():
+                if not self._under(t, moved):
+                    self.save_tab(t)
+        p.saver_wait()
+        if self._tab_was is not None:
+            return                      # behind another cart: `come_back` reads them
+        history.reload_files()
+        self.build_tab(self.tab)        # where another window has the keys
+        j = self._junior()
+        if j is not None:
+            j.reread()
+        p.look()
+        history._rerun()
+        self.ws.mark_dirty()
 
     def offer_own(self):
         """The card a read-only project answers an edit with: it is a Moybyte
@@ -1397,7 +1442,7 @@ class EditorApp:
                              verb="make_own")
 
     def _code_is_src(self, ed, src):
-        """Whether the Code tab's lines are `src`, the persisted source: the
+        """Whether the Code tab's lines are `src`, its script as persisted: the
         compare a switch and every commit path ask, kept while the editor's
         lines (its `edits`, which every change to them counts) and the
         source object are the ones it was made for."""
@@ -1408,8 +1453,8 @@ class EditorApp:
         self._code_seen = (ed, ed.edits, src, same)
         return same
 
-    def commit_later(self, tab):
-        """Owe `tab` a commit instead of taking it now (#154).
+    def commit_later(self):
+        """Owe the tab being left its commit instead of taking it now (#154).
 
         A tab switch is the ONE leaving event that is not a boundary: the
         project stays open, every editor core stays live, and the bytes are
@@ -1422,42 +1467,26 @@ class EditorApp:
         PLAY and a cart launch ride it): the frame paints the destination and
         PRESENTS it, then runs the queue at its own tail. So the debt is paid
         in the same frame that showed the switch -- one frame of exposure, not
-        the idle debounce's seconds -- and `save_current` pays anything still
-        owed before every hard exit does its own write, which is what makes
-        the queue's drain a courtesy rather than the guarantee.
-
-        Only the ladder's real tabs are owed (COMMIT_TABS): "theme" and the
-        `None` sentinel `_open_workspace` leaves behind commit nothing, and
-        queuing them would only make flush_pending walk further."""
-        if tab not in COMMIT_TABS:
-            return                     # nothing this one could owe
-        if tab not in self._pending:
-            self._pending.append(tab)
+        the idle debounce's seconds. It is a courtesy: nothing is noted, for
+        every save asks what is `unsaved`."""
         defer = getattr(self.ws, "defer", None)
         if defer is None:              # no frame loop to drain it -- pay now
-            self.flush_pending()
+            self.save_left()
         else:
-            defer(self.flush_pending, toast=False, paints=False)
+            defer(self.save_left, toast=False, paints=False)
 
-    @_owned
-    def flush_pending(self, wait=True):
-        """Pay every commit `commit_later` owes, oldest first. Idempotent and
-        cheap when nothing is owed, which is every frame but the one after a
-        tab switch. Named for the DEFER diag line, which prints it by name.
-        What an undo took back in RAM is written before them, by the time this
-        begins or, not to `wait`, by the saver."""
-        self.ws.history.settle(wait)
-        wrote = False
-        while self._pending:
-            if self.save_tab(self._pending.pop(0)):
-                wrote = True
-        if wrote:
-            self.ws.mark_dirty()      # a commit may move what the Editor shows
+    def save_left(self):
+        """`commit_later`'s commit, named for the DEFER diag line."""
+        self.save_current(finish=False)
 
     def put_by(self):
-        """Another cart opens where the Editor's stood: what its tab holds is
-        written, and the tab kept for `come_back`."""
-        self.save_current()
+        """Another cart opens where the Editor's stood: what its tabs hold is
+        written, and the tab kept for `come_back`. Put by already, it has
+        been given nothing since but what the store refused then, and the
+        cart's files may be newer than what it holds
+        (`Workstation._return_to_project`)."""
+        if self._tab_was is None or self.project.unsaved:
+            self.save_current()
         self.owes = True
         self.leave_project()
         if self._tab_was is None:
@@ -1514,6 +1543,7 @@ class EditorApp:
         if not self.strayed():
             tab, self._tab_was = self._tab_was, None
             if tab is not None and self.project is not None and self.project.cart:
+                self.files_moved()
                 self._again(tab)
             return True
         self.save_current()
@@ -1534,6 +1564,7 @@ class EditorApp:
                 if self.tab == "music":
                     self.build_tab("music")
         if tab is not None:
+            self.files_moved()
             self._again(tab)
         ws.mark_dirty()
         return True
@@ -1554,7 +1585,7 @@ class EditorApp:
         it lets go of the project, and of Junior with it."""
         self.leave_project()
         self.project = None
-        self._tab_was = self._code_seen = None
+        self._tab_was = self._code_seen = self.asked = None
 
     def forget_head(self):
         """Its head row's page is let go (`Workstation.forget_editor_pages`):
@@ -1576,10 +1607,15 @@ class EditorApp:
             self.say_unsaved()
 
     def say_unsaved(self):
-        """The person told where the store refused what the Editor holds."""
+        """The person told where the store refused what the Editor holds, or
+        where a sync or a card took the game's folder from under it."""
         p = self.project
-        if p is not None and p.unsaved:
-            self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
+        if p is not None and (p.unsaved or self._lost()):
+            self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values() or (5,))), "warn")
+
+    def _lost(self):
+        """Whether a change is made in a game whose folder is gone from under it."""
+        return bool(self.project.cart) and self.project.cart.get("gone") == "away" and bool(self.unsaved())
 
     @_owned
     def keep(self):
@@ -1594,23 +1630,22 @@ class EditorApp:
         failed, p.save_failed = p.save_failed, False
         try:
             self.save_current()
-            return not p.save_failed
+            return not (p.save_failed or p.unsaved or self._lost())
         finally:
             p.save_failed = p.save_failed or failed and p.config_owed
 
     @_owned
-    def save_current(self, finish=True):
-        """Hard-commit the ACTIVE tab (#111: the autosave-only model's persist verb --
-        SAVE was a tap dispatching here; now every exit path calls this directly:
+    def save_current(self, finish=True, soft=False):
+        """Everything the Editor holds `unsaved`, written (#111: the
+        autosave-only model's persist verb): what every exit path calls --
         PLAY (leave), a workspace swap (console.py's _open_workspace, reached from
         another project's CHANGE) and going home (console_home's go_home), a
         window/context-X close (wm_windowed.py's close_window_kind), the OTA reboot
-        (update_ui) and the idle debounce (history_router). A TAB SWITCH owes its
-        commit instead -- see commit_later -- and this pays that debt first, so a
-        hard exit persists everything the session touched and not just the tab in
-        front of the kid. Each tab keeps its own persist verb; this just routes to
-        whichever tab is up. Because it is the hard path, the code tab's save is
-        FORCED here: half-typed Python is written rather than lost (#154). Config
+        (update_ui) -- and so do the frame behind a TAB SWITCH (commit_later) and
+        the idle debounce (history_router). Each tab keeps its own persist
+        verb (`save_tab`). Because it is the hard path, the code tab's save is
+        FORCED here: half-typed Python is written rather than lost (#154); `soft`,
+        the idle debounce's, leaves it for the compile gate. Config
         persists via commit_config (no re-run -- PLAY
         runs, handled separately in leave() so a crash can't overwrite good config).
         In the theme mode it is the ThemeDoc's commit.
@@ -1622,32 +1657,40 @@ class EditorApp:
         p = self.project
         if self.theme is None and p is not None and (p.cart or {}).get("gone"):
             self.ws.history.settle()
-            del self._pending[:]
             p.unsaved.clear()
             return
-        self.flush_pending(finish)
+        if self.asked is not None:
+            if finish:
+                self._whose(True)
+            return
+        # what an undo took back in RAM goes first: by the time this goes on,
+        # or not to `finish`, by the saver
+        self.ws.history.settle(finish)
         if self.theme is not None:
             self.theme.commit()
             return
-        if self.project is not None:
-            self.project.save_again()
+        if p is not None:
+            p.save_again()
         j = self._junior()
-        if j is not None and not self.project.read_only:
+        if j is not None and not p.read_only:
             with j.step():
                 j.commit()              # its other pages' files
-                self.save_tab(self.tab)
+                self._save_tabs(soft)
         else:
-            self.save_tab(self.tab)
-        if finish and self.project is not None:
-            self.project.finish_code()
+            self._save_tabs(soft)
+        if finish and p is not None:
+            p.finish_code()
+
+    def _save_tabs(self, soft):
+        for tab in self.unsaved():
+            if self.save_tab(tab, soft) and tab != self.tab:
+                self.ws.mark_dirty()    # a commit may move what the Editor shows
 
     @_owned
-    def save_tab(self, tab):
+    def save_tab(self, tab, soft=False):
         """Route ONE tab's commit to that tab's own persist verb, skipping a tab
-        the clean guard can prove has nothing to write. The body `save_current`
-        has always had, taking the tab as an argument so a debt `commit_later`
-        recorded can still be paid once the ladder has moved on. True when
-        it committed."""
+        the clean guard can prove has nothing to write. `soft` as
+        `save_current` takes it. True when it committed."""
         ws = self.ws
         if tab in THEME_TABS:
             return self.theme is not None and self.theme.save()
@@ -1658,7 +1701,9 @@ class EditorApp:
         # the saver writes what it goes on from before these tabs' saves
         if not ws.history.settle(wait=tab in ("code", "cards")):
             return False             # the store refused it
-        if tab == "code":
+        if tab == "code" and soft:
+            ws.history._autosave_code()
+        elif tab == "code":
             # force: this verb IS the hard-exit path (#154). A kid who goes home or
             # switches tab mid-line keeps the line even though it does not parse
             # yet -- the debounce is where the compile gate still refuses.
@@ -1672,9 +1717,7 @@ class EditorApp:
         elif tab == "music":
             ws.saves.save_sounds()
         elif tab == "blocks":
-            with self.project.step():
-                ws.block_ui.commit_workspace_scene()   # the scene pane beside it (#93/#85)
-                ws.block_ui.save_blocks(finish=False)
+            ws.block_ui.save_blocks(finish=False)
         elif tab == "cards":
             ws.saves.save_config()
         return True

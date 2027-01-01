@@ -590,10 +590,11 @@ class MapEditorUI(ViewHost):
         pan): restore every touched cell's previous byte AND the map's dirty/gen
         counters so a pure pan is side-effect-free (no false '*' dirty flag, no
         spurious cache rebuild in a running cart). The snapshot's cells were
-        validated in-map when _map_stamp_cells built it."""
+        validated in-map when _map_stamp_cells built it. An undo while it was
+        held has taken it back."""
         u = self._map_paint_undo
         tm = self.ws.run.project.tilemap
-        if u is not None and tm is not None:
+        if u is not None and tm is not None and self.mapedit.editing():
             cells, dirty, gen = u
             for cx, cy, prev in cells:
                 tm.cells[cy * tm.w + cx] = prev
