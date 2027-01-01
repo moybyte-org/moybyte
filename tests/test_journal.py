@@ -698,6 +698,28 @@ def test_a_long_undo_shows_only_what_was(tmp_path, seed):
     assert back == seen[-2::-1] + [was[-1]]
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_no_step_of_a_long_undo_changes_nothing(tmp_path, seed):
+    """Edits there and back (a stamp and the eraser), far past the budget: two
+    that undo each other are no step once they are joined."""
+    rnd = random.Random(seed)
+    mc, path = _cart(tmp_path)
+    names = ("map.moymap", "scenes/a.moyscene", "sprites.moygfx")
+    now, was = dict.fromkeys(names), [[None] * 3]
+    for i in range(200):
+        files = {f: rnd.choice([t for t in ("a", "b", None) if t != now[f]])
+                 for f in rnd.sample(names, rnd.choice((1, 1, 2)))}
+        _save(path, files, walk=names)
+        now.update(files)
+        was.append(_reads(path, *names))
+    for walk, end in ((mc.journal_undo, was[0]), (mc.journal_redo, was[-1]), (mc.journal_undo, was[0])):
+        seen = [_reads(path, *names)]
+        while walk(path, names):
+            seen.append(_reads(path, *names))
+        assert all(a != b for a, b in zip(seen, seen[1:])), seed
+        assert seen[-1] == end and len(seen) > 12 and all(s in was for s in seen)
+
+
 def test_a_walk_goes_from_the_step_the_document_was_undone_to(tmp_path):
     """The files stand at the newest step; the document went back in RAM to an
     earlier one, and nothing was saved: undo and redo go from there, and `go`

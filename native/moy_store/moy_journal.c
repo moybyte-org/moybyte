@@ -1238,6 +1238,41 @@ static size_t steps_of(jr_t *j, int64_t *s, size_t *done) {
     return n;
 }
 
+// Whether two entries of one file say the same, by the log alone.
+static int same_entry(const jent_t *a, const jent_t *b) {
+    if (a->kind != b->kind || a->has_grad != b->has_grad || (a->has_grad && a->grad != b->grad)) {
+        return 0;
+    }
+    return a->kind == K_ABSENT
+           || (a->kind == K_SNAP && a->has_len && b->has_len && a->has_crc && b->has_crc
+               && a->len == b->len && a->crc == b->crc)
+           || (a->kind == K_INFO
+               && same_name(a->info, (size_t)(a->info_e - a->info),
+                            b->info, (size_t)(b->info_e - b->info)));
+}
+
+// What step `n` left as it was goes from it: a step of nothing else is none, for
+// an undo of it would change nothing.
+static size_t drop_same(jr_t *j, int64_t n) {
+    size_t gone = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        const jent_t *was = NULL;
+        for (size_t i = 0; e->line != NULL && e->step == n && i < k; i++) {
+            was = of_file(&j->e[i], e->file, e->file_n) ? &j->e[i] : was;
+        }
+        if (was != NULL && same_entry(was, e)) {
+            cur_t *c = cursor_of(j, e->file, e->file_n);
+            if (c != NULL && c->seq == e->seq) {
+                c->seq = was->seq;
+            }
+            e->line = NULL;
+            gone++;
+        }
+    }
+    return gone;
+}
+
 // Step `s` made part of `n`, the one right after it: the state between them goes,
 // and every state left is one the cart was in. No entry says `s` any more, so a
 // document that stood at it knows (has_step).
@@ -1260,7 +1295,7 @@ static size_t join(jr_t *j, int64_t s, int64_t n) {
             e->moved = 1;
         }
     }
-    return gone;
+    return gone + drop_same(j, n);
 }
 
 static size_t live_entries(const jr_t *j) {
