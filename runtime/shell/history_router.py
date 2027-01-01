@@ -855,7 +855,7 @@ class HistoryRouter:
             return
         app.save_current(finish=False)
 
-    def idle_tick(self):
+    def idle_tick(self, app=None):
         """Fire the idle autosave-commit once the ACTIVE EDITOR TAB has sat quiet for
         that tab's window. Called every frame by `Workstation.frame` BEFORE the
         redraw gate so it runs even while a static editor screen is skipping its
@@ -873,10 +873,12 @@ class HistoryRouter:
         on the glass is not a pause at all -- under one the tick stays ARMED, so
         the commit lands after the release instead of inside the stroke.
 
+        `app` is the Editor where one has been built, handed over and not
+        asked for: every frame comes by.
+
         True where the pass is spent, by a collection or main.py's last piece."""
         ws = self.ws
         p = ws.run.project
-        app = ws._editor_app            # read, not asked for: every frame comes by
         away = app is not None and app.owes and app.strayed()
         while True:                     # the front cart's, then the Editor's behind it
             p.saver_look()

@@ -4354,7 +4354,7 @@ class Workstation:
         # frame. The router is called DIRECTLY here (#209 landing E, doc 3b: the
         # frame loop never goes through a forward), once an Editor has built it.
         router = self._history
-        spent = router is not None and router.idle_tick()
+        spent = router is not None and router.idle_tick(self._editor_app)
         # The look's change, applied once a frame, and `custom`'s autosave
         # debounce (theming phase 6 step 5): one attribute read when idle.
         self.look.tick(dt)
