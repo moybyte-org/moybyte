@@ -53,3 +53,16 @@ def test_an_odd_list_of_what_was_chosen_opens(tmp_path, monkeypatch, kept):
 
 def test_a_kept_share_no_page_could_have_is_no_arrangement(tree):  # noqa: F811
     assert tree("tree_ok", ["col", [1e300, 1], "a", "b"], "=known") == [False]
+
+
+def test_an_app_that_was_removed_leaves_the_rest_of_the_arrangement(tmp_path, monkeypatch):
+    a = Glass(tmp_path, monkeypatch)
+    try:
+        a.ws.app_prefs.rows("moyhome").set("tree_side", ["col", [1, 2, 2], "clock", ["row", [1, 1], "music", "lights"],
+                                                         ["row", [1, 1], "doors", "app:local.gone.moy"]])
+        a.do("begin(prefs.get('things'))")
+        assert a.lua("table.concat(tree_ids((home_tree(home_room()))), ' ')") == "clock music lights doors"
+        a.do("APPS['local.gone.moy'] = { name = 'Back again', icon = 'app' }")
+        assert a.lua("table.concat(tree_ids((home_tree(home_room()))), ' ')") == "clock music lights doors app:local.gone.moy"
+    finally:
+        a.close()

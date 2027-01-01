@@ -55,7 +55,7 @@ local function first_tree()
     return tree
 end
 function home_tree(w, h)
-    local tree = tree_map(TREES[way()] or first_tree(), function(id) return PARTS[id].fits(have) and id or nil end)
+    local tree = tree_map(TREES[way()] or first_tree(), function(id) return PARTS[id] and PARTS[id].fits(have) and id or nil end)
     local over = {}
     while tree do
         local ids = tree_ids(tree)

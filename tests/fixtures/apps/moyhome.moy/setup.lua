@@ -30,7 +30,7 @@ function begin(list)
     end
     for side in pairs(FIRST) do
         local kept = prefs.get("tree_" .. side)
-        TREES[side] = tree_ok(kept, function(id) return PARTS[id] ~= nil end) and kept or nil
+        TREES[side] = tree_ok(kept, function() return true end) and kept or nil      -- (a key of an app that is gone waits for it)
     end
 end
 
