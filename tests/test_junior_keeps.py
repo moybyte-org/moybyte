@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from runtime import blocks as B
 from runtime import junior_kinds as K
 from runtime import junior_rules as R
 from junior_child import Child
@@ -61,6 +62,10 @@ def _put(c, key, *cells):
 
 def _song(c):
     return c.j.musicview().song()["chords"]
+
+
+def _drawer(c, kind):
+    return c.j.kinds().drawer(kind)
 
 
 def _hero_pixels(c):
@@ -230,21 +235,29 @@ def test_a_rule_is_kept_whatever_tab_is_open_under_junior(child, body):
 
 @BODIES
 @pytest.mark.parametrize("kind", K.DRAWERS)
-def test_an_empty_picture_just_made_costs_no_step(child, body, kind):
-    """+ new, then Undo and Redo: the stroke before it goes and comes back."""
+def test_a_new_picture_is_one_step(child, body, kind):
+    """+ new, then Undo: the empty picture goes and the stroke before it stays."""
     c = child(body)
     c.do_draw(0, 2, 1)
     c.do_draw(0, 5, 2)
     was = _hero_pixels(c)
     c.take(("drawer", kind))
     c.take(("new", kind))
+    key = c.j.paintview().pic
+    assert key in _drawer(c, kind)
     c.take(("undo", False))
     c.frames(3)
+    assert key not in _drawer(c, kind) and c.j.paintview().pic == "hero"
+    assert _hero_pixels(c) == was and c.j.can_undo(True)
+    c.take(("undo", False))
     assert _hero_pixels(c) < was
-    assert c.j.can_undo(True)
+    c.take(("undo", True))
     c.take(("undo", True))
     c.frames(3)
-    assert _hero_pixels(c) == was
+    assert _hero_pixels(c) == was and key in _drawer(c, kind)
+    _home(c)
+    c.fresh()
+    assert key in _drawer(c, kind)
 
 
 @BODIES
@@ -291,6 +304,114 @@ def test_a_new_ground_picture_drawn_again_behind_an_undo_is_ground(child, body):
     _home(c)
     c.fresh()
     assert t in c.j.kinds().drawer(K.GROUND)
+
+
+# -- a picture that is used nowhere ----------------------------------------------------------
+
+def _nowhere(c, how):
+    """A thing drawn that stands on no level, by each way there: its kind."""
+    c.do_draw(0, 1, 1)
+    c.take(("drawer", K.THINGS))
+    c.take(("new", K.THINGS))
+    tag = c.j.paintview().pic
+    c._stroke(5, 3)
+    if how == "rubbed out":
+        _put(c, tag, (5, 5))
+    if how == "a tile too":
+        _put(c, tag, (5, 5), (7, 5))
+        c.take(("tab", "map"))
+        c.ws.run.project.tilemap.mset(9, 9, c.j.kinds().tile_of(tag))
+    if how in ("rubbed out", "a tile too"):
+        c.take(("stamp", K.ERASE))
+        c._cell(5, 5)
+        c._cell(7, 5)
+    if how == "its rule gone":
+        c.j.edit(R.add_rule, tag, "press:b")
+        c.ws.still_now()
+        c.j.edit(R.remove_rule, tag, 0)
+    c.frames(2)
+    return tag
+
+
+@BODIES
+@pytest.mark.parametrize("how", ["drawn", "rubbed out", "a tile too", "its rule gone"])
+def test_a_thing_that_stands_nowhere_is_a_thing_tomorrow(child, body, how):
+    c = child(body)
+    tag = _nowhere(c, how)
+    assert tag in _drawer(c, K.THINGS)
+    shown = c.shown()
+    _home(c)
+    c.fresh()
+    assert c.shown() == shown
+    _put(c, tag, (3, 3))
+    assert (tag, 3) in _level(c)
+
+
+@BODIES
+@pytest.mark.parametrize("to", [K.GROUND, K.BACKDROP])
+def test_a_move_of_a_thing_that_stands_nowhere_is_one_step(child, body, to):
+    c = child(body)
+    tag = _nowhere(c, "drawn")
+    t = c.j.kinds().tile_of(tag)
+    n = c.j.kinds().painted(t)
+    assert c.j.move_kind(tag, to)
+    c.frames(3)
+    assert t in _drawer(c, to) and tag not in _drawer(c, K.THINGS)
+    c.take(("undo", False))
+    c.frames(3)
+    assert tag in _drawer(c, K.THINGS) and t not in _drawer(c, to)
+    assert c.j.kinds().painted(t) == n
+    c.take(("undo", True))
+    c.frames(3)
+    shown = c.shown()
+    assert t in shown[to]
+    _home(c)
+    c.fresh()
+    assert c.shown() == shown
+
+
+@BODIES
+def test_a_shipped_picture_moved_to_backdrop_is_there_tomorrow(child, body):
+    """One of the sheet's first 32, which no cell has any more: no drawer had
+    it once the game was opened again."""
+    c = child(body, "Moy's Jump")
+    tm = c.ws.run.project.tilemap
+    t = next(t for t in _drawer(c, K.GROUND) if t < 32)
+    for i in range(len(tm.cells)):
+        if tm.cells[i] == t + 1:
+            tm.cells[i] = 0
+    tm.dirty = True
+    tm.gen += 1
+    assert c.j.move_kind(t, K.BACKDROP)
+    c.frames(3)
+    assert t in _drawer(c, K.BACKDROP)
+    _home(c)
+    c.fresh()
+    assert t in _drawer(c, K.BACKDROP)
+
+
+def test_the_program_says_only_the_kinds_nothing_else_shows(child):
+    """blocks.json's `kinds` is there for a picture nothing uses, gone once
+    something does, and nothing to the compiler; a game without it is read by
+    what it uses."""
+    c = child()
+    c.do_draw(0, 1, 1)
+    _put(c, "hero", (2, 12))
+    c.do_rule(0, 0, 0)
+    assert "kinds" not in c.j.program()
+    tag = _nowhere(c, "drawn")
+    t = c.j.kinds().tile_of(tag)
+    prog = c.j.program()
+    assert prog["kinds"] == [[t, K.THINGS]]
+    assert B.compile_blocks(prog) == B.compile_blocks(dict(prog, kinds=[]))
+    _put(c, tag, (5, 5))
+    c.j.edit(R.add_rule, "hero", "press:b")
+    assert "kinds" not in c.j.program()
+    _rest(c)
+    assert "kinds" not in json.loads((Path(c.path) / "blocks.json").read_text())
+    for bad in (None, 7, [3], [[t]], [["33", "things"]], [[t, "other"]], [[True, "things"]]):
+        c.j.program()["kinds"] = bad
+        assert c.j.kinds().said() == {}
 
 
 # -- another game -------------------------------------------------------------------------

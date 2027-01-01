@@ -97,6 +97,8 @@ actors. The kinds name what is there.
 - **A picture's kind is where it is used.** A picture worn by a thing is in
   Things; any other picture is Ground or Backdrop by its flag. A picture
   that is both a thing and map cells shows in Things and in its tile drawer.
+  A picture used nowhere is of the kind it was made or moved to, and the
+  program says so (§8.2).
 - **A drawer move changes the kind, everywhere the picture is used,** as one
   undo step:
   - Ground ↔ Backdrop flips the picture's flag 0, so every cell drawn with it
@@ -870,7 +872,7 @@ them.
 
   The open drawer's stamps follow it, scrolled when there are more than fit.
   Each drawer ends in a dashed "+ new", which makes an empty picture of that
-  kind and opens it in Paint.
+  kind and opens it in Paint, one undo step.
 - **Every stamp wears its kind's look** (§2.1), in the drawers and on the
   page.
 - **Moving a picture to another drawer:** hold its stamp and drag it onto
@@ -1032,7 +1034,8 @@ after a visit to the full Editor.
 
 | what | where it lives |
 |---|---|
-| the kinds | the flags file's bit 0 (Ground, and a solid thing's picture) and the scenes' actors (Things), as today |
+| the kinds | the flags file's bit 0 (Ground, and a solid thing's picture) and the scenes' actors (Things) |
+| the kind of a picture that no cell, actor or rule shows | `kinds` in `blocks.json`, a row `[picture, drawer]` each; the compiler does not read it, and a game with no such picture has no list |
 | the backdrop picture | the image `backdrop.moyimg`, a paint image, drawn with `image("backdrop")` |
 | the sky | the colour of the drawing code's `cls` |
 | a level's width | the cart's setting `screens<n>` (§6.1), read with `setting` |

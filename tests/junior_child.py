@@ -6,6 +6,9 @@ open in Junior, and a `do_*` for each thing a child does there, by the targets
 and presses the glass takes. Each `do_*` has three numbers, which it takes
 modulo what there is to pick. `step` does one and holds the game to its rules
 (test_junior_random.py names them): a broken one raises `Wrong`.
+
+What is known to be wrong is left out of those rules by a name of its own,
+`LONG`, and nothing else is. With `strict` it is held too.
 """
 
 import json
@@ -67,7 +70,10 @@ class Child:
              "goto beat drums inst song ready undo undo undo redo redo away away cut wait mirror backdrop "
              "full full play hear beside").split()
 
-    strict = True                       # what only the open Junior knows is wrong too
+    # Past the journal's 64 entries the steps between show files of different ages: a game
+    # of this many steps is held at both ends only.
+    LONG = 30
+    strict = False                      # those held too
 
     def __init__(self, folder, body="desk", start="new"):
         self.folder = Path(folder)
@@ -156,15 +162,8 @@ class Child:
         holds it."""
         p = self.ws.run.project
         sc = p.scenes
-        k = self.j.kinds()
-        # an empty picture just made is no step yet, nor the object that keeps it
-        bare = lambda t: k.blank(t) and t not in k._on_map()
-        prog = dict(self.j.program())
-        prog["objects"] = [o for o in prog.get("objects") or () if o.get("scripts") or k.placed(o.get("tag"))
-                           or not isinstance(o.get("tile"), int) or not bare(o["tile"])]
-        out = {"blocks": _program(prog), "sprites": bytes(p.sheet.pix),
-               "flags": bytes(0 if bare(t) and not any(a.get("tile") == t for a in k.actors()) else f
-                              for t, f in enumerate(p.flags)),
+        out = {"blocks": _program(self.j.program()), "sprites": bytes(p.sheet.pix),
+               "flags": bytes(p.flags),
                "map": (p.tilemap.w, p.tilemap.h, bytes(p.tilemap.cells)),
                "scenes": {n: _rows(sc.raw(n)) for n in sc.names},
                "config": dict(p.config or {}),
@@ -180,17 +179,22 @@ class Child:
         rules, the levels."""
         j = j or self.j
         k = j.kinds()
-        blank = lambda key: k.picture(key) is None or k.blank(k.picture(key))
-        bare = lambda key: blank(key) and not (isinstance(key, str) and (k.placed(key) or k.has_rules(key)))
-        out = {d: [key for key in k.drawer(d) if key == K.SKY or not bare(key)] for d in K.DRAWERS}
-        out["pics"] = {t: k.tile_of(t) for t in k.tags() if not bare(t)}
+        draft, k.draft = k.draft, None  # someone to draw, in no file till the first edit
+        try:
+            return self._shown(j, k)
+        finally:
+            k.draft = draft
+
+    def _shown(self, j, k):
+        out = {d: k.drawer(d) for d in K.DRAWERS}
+        out["pics"] = {t: k.tile_of(t) for t in k.tags()}
         out["hero"] = j.hero()
         out["sky"] = k.sky()
         out["levels"] = j.mapview().count()
         out["wide"] = [j.mapview().screens(n) for n in range(j.mapview().count())]
         out["rules"] = {key: [(s.when, [R.action_of(j.program(), a) for a in s.acts or ()])
                               for s in R.strips(j.program(), key)]
-                        for key, _t in j.pages() if key == R.LEVEL or not bare(key)}
+                        for key, _t in j.pages()}
         return out
 
     @staticmethod
@@ -297,6 +301,7 @@ class Child:
             return "no room"
         self.take(("drawer", kind))
         self.take(("new", kind))
+        self.edited()
         key = self.j.paintview().pic
         self._stroke(b, c)
         self.edited()
@@ -623,28 +628,18 @@ class Child:
             self.edited()
         return got + (Mu.READY[c % len(Mu.READY)][0],)
 
-    def undo(self, redo, last=False):
-        """The arrow pressed: a step that shows nothing (an empty picture's
-        object, saved by itself) is a press more where `strict` allows one."""
-        raw = lambda: (_program(self.j.program()), bytes(self.ws.run.project.flags),
-                       self.j.kinds()._copy())
-        for _ in range(4):
-            was, r = self.game(), raw()
-            self.take(("undo", redo))
-            if self.game() != was:
-                return
-            if raw() == r:
-                raise Wrong("one step", "%s is lit and a press of it changes nothing" % ("Redo" if redo else "Undo"))
-            if not self.j.can_undo(redo):
-                if last:
-                    return
-                raise Wrong("one step", "a step is gone")
+    def undo(self, redo):
+        """The arrow pressed: it moves the game."""
+        was = self.game()
+        self.take(("undo", redo))
+        if self.game() == was:
+            raise Wrong("one step", "%s is lit and a press of it changes nothing" % ("Redo" if redo else "Undo"))
 
     def do_undo(self, a, b, c):
         n = 0
         for _ in range(1 + a % 3):
             can = self.j.can_undo()
-            if can != (self.at > 0) and len(self.past) < 30 and (self.strict or not can):
+            if can != (self.at > 0) and len(self.past) < self.LONG:
                 raise Wrong("one step", "Undo is %s, %d steps made" % ("lit" if can else "dark", self.at))
             if not can or not self.at:
                 break
@@ -660,7 +655,7 @@ class Child:
         n = 0
         for _ in range(1 + a % 3):
             can = self.j.can_undo(True)
-            if can != (self.at < len(self.past) - 1) and len(self.past) < 30:
+            if can != (self.at < len(self.past) - 1) and len(self.past) < self.LONG:
                 raise Wrong("one step", "Redo is %s, %d steps ahead" % (
                     "lit" if can else "dark", len(self.past) - 1 - self.at))
             if not can:
@@ -806,7 +801,8 @@ class Child:
         elif how == "close":
             ws.wm.close_window_kind("menu")
         elif how == "another":
-            ws.open_in_editor(next(x for x in ws.carts.all if x.get("title") == "Moy's Jump"))
+            ws.open_in_editor(next(x for x in ws.carts.all if x.get("title") in ("Moy's Jump", "Coin Quest")
+                                   and x["path"] != self.path))
         else:
             ws.editor_app.keep()        # the power key: what the Editor holds is written
         self.frames(1 + b % 4)
@@ -876,10 +872,10 @@ class Child:
     def home_again(self):
         """Every step taken back, and the game is as it began."""
         while self.j.can_undo():
-            self.undo(False, True)
+            self.undo(False)
         self.was(self.past[0], "every step undone, the start")
         while self.j.can_undo(True):
-            self.undo(True, True)
+            self.undo(True)
         self.was(self.past[-1], "every step made again, the end")
 
 

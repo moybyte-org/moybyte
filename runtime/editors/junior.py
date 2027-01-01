@@ -339,7 +339,7 @@ class Junior:
         m = self.mapview()
         if m.stamp not in K.STAYS and m.stamp not in self.kinds().drawer(
                 self.kinds().kind_of(m.stamp)):
-            m.drawer, m.first, m.stamp = kind, 0, key
+            m.drawer, m.first, m.stamp = kind, 0, K.SKY if key == K.PICTURE else key
         v = self._drawers()
         v.drawer = kind
         keys = self.kinds().drawer(kind)
@@ -353,10 +353,25 @@ class Junior:
 
     def new_picture(self, kind):
         """A drawer's + new: an empty picture of `kind` (`Kinds.new`), open
-        in Paint and picked on the Map."""
-        key = self.kinds().new(kind)
-        if key is None:
+        in Paint and picked on the Map, one of Junior's steps."""
+        pv, tab = self.paintview(), self.tab
+        was = (pv.pic, pv.drawer) if tab == "paint" else (self.mapview().stamp, self.mapview().drawer)
+        got = self.kinds().new(kind)
+        if got is None:
             return
+        self._draw(got[0], kind)
+        if got[1]:
+            self.did(("kinds", tab, was, (got[0], kind)))
+
+    def _first(self):
+        """Paint in a game with no one in it opens on someone to draw."""
+        if self.tab == "paint" and not self.tags():
+            key = self.kinds().first()
+            if key is not None:
+                self._draw(key, K.THINGS)
+
+    def _draw(self, key, kind):
+        """Stamp `key` of drawer `kind` open in Paint and picked on the Map."""
         m = self.mapview()
         m.drawer, m.stamp = kind, key
         self.pick = None
@@ -437,11 +452,10 @@ class Junior:
         steps, saved and the level restarted, or not `restart`, part of the
         edit that follows it. `note` is what Undo lands on (`_landed`):
         ("map", level, cx, cy), ("paint", picture), ("music",), ("rules",
-        page), ("sky", tab), or a move's ("kinds", tab, from, to, before,
-        after)."""
+        page), ("sky", tab), or a move's ("kinds", tab, from, to)."""
         if note is None:
             return
-        self.kinds().write_new()
+        self.kinds().settle()
         self.hints.edited()
         self.edits += 1
         self.looks += 1
@@ -664,7 +678,7 @@ class Junior:
         if self._be() is None:
             return None
         got = self.edit_quietly(fn, *args)
-        self.kinds().write_new()
+        self.kinds().settle()
         self.hints.edited(self.page)
         self._note = ("rules", self._page())
         self.changed()
@@ -732,6 +746,7 @@ class Junior:
             return False
         self.pick = None
         self._landed(got["note"] or _place_of(got["files"]), redo, old)
+        self._first()
         self.edits += 1
         self.looks += 1
         self.restarted = _ticks_ms() or 1
@@ -746,8 +761,6 @@ class Junior:
         kind, at = note[0], None
         if kind == "kinds":
             at = note[3 if redo else 2]
-            self.kinds().recall(note[5 if redo else 4])
-        self.kinds().undone(at)
         if kind == "rules":
             self.tab = "rules"
             if note[1] is not None:
@@ -799,8 +812,7 @@ class Junior:
                 self._music.quiet()         # Hear's song ends with its page
             self._entered = self.tab != t[1]
             self.tab = t[1]
-            if t[1] == "paint" and not self.tags():
-                self.new_picture(K.THINGS)      # a game with no one in it: draw someone
+            self._first()
             return
         if kind == "tab_full":
             app.leave_junior(tab=t[1])

@@ -2205,13 +2205,13 @@ def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
     _tap(ws, drv, lambda t: t == ("new", K.GROUND))
     assert pv.pic == first and pv.sprite() == first and pv.drawer == K.GROUND
     assert k.kind_of(first) == K.GROUND and ("pic", first) in [t for _r, t in j._targets]
-    assert not ws.run.project.flags[first] & 1      # an empty picture is no edit
+    assert ws.run.project.flags[first] & 1
     _tap(ws, drv, lambda t: t == ("swatch", 12))
     drv.touch(*_pixel(ws, 2, 2))
     drv.frame(DT)
     drv.touch_up()
     _frames(ws, drv, 2)
-    assert _sprite_px(ws, first, 2, 2) == 12 and ws.run.project.flags[first] & 1
+    assert _sprite_px(ws, first, 2, 2) == 12
     # a new thing: a kind of its own, its picture the next empty tile; the
     # same one again while it stays empty
     for _ in range(2):
@@ -2230,6 +2230,11 @@ def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
     _tap(ws, drv, lambda t: t == ("new", K.BACKDROP))
     assert j.tab == "paint" and pv.pic == first + 1 and pv.drawer == K.BACKDROP
     assert first + 1 in k.drawer(K.BACKDROP) and tag not in k.tags()
+    # each of the two is a step, and the stroke before them another
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "map" and tag in k.drawer(K.THINGS) and first + 1 not in k.drawer(K.BACKDROP)
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "paint" and tag not in k.tags() and _sprite_px(ws, first, 2, 2) == 12
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert pv.pic == first and _sprite_px(ws, first, 2, 2) == 0
 
@@ -2244,8 +2249,8 @@ def test_new_pictures_fill_the_sheet_and_then_the_plus_is_dim(jpaint):
     j = _j(ws)
     k = j.kinds()
     for n in range(40):
-        got = k.new(K.GROUND)
-        assert got == 32 + n and k.new(K.GROUND) == got     # empty: the same again
+        got, made = k.new(K.GROUND)
+        assert (got, made) == (32 + n, True) and k.new(K.GROUND) == (got, False)    # empty: the same again
         _fill(ws, got)
     j.paintview().open(40)
     _frames(ws, drv, 2)
@@ -2257,7 +2262,7 @@ def test_new_pictures_fill_the_sheet_and_then_the_plus_is_dim(jpaint):
     assert ("new", K.GROUND) not in [t for _r, t in j._targets]
     _shot(ws, "paint-full")
     j.delete_kind(50)
-    assert k.room() and k.new(K.GROUND) == 50
+    assert k.room() and k.new(K.GROUND) == (50, True)
 
 
 def test_a_picture_nothing_wears_goes_at_once_and_undo_brings_it_back(jpaint):
