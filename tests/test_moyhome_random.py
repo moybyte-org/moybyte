@@ -125,10 +125,10 @@ class Wire:
 class Chance:
     def __init__(self, tmp_path, monkeypatch, seed):
         self.dice, self.did, self.reached, self.gone = random.Random(seed), [], [], {}
-        self.mood, self.other, self.levels, self.hung = None, None, list(range(2, 100)), 0.0
+        self.mood, self.other, self.levels, self.hung = None, None, [], 0.0
         self.left = set()               # not in the home as "Make my home" was pressed: that home has them no more
         self.rings, self.rung, self.deaf = 0, 0, False
-        self.dice.shuffle(self.levels)
+        self.used, self.theirs = set(), set()       # the levels this page set, and those an earlier one did
 
         def home(h):
             self.home, self.wire, self.real = h, Wire(h.server.server_address[1]), h.service
@@ -242,6 +242,12 @@ class Chance:
         self.a.window = self.a.ws.run.player
         assert self.a.window.lua.exec(WATCH, "watch") is None
         self.since = time.time()
+        self.theirs, self.used = self.theirs | self.used, set()
+
+    def level(self):
+        """One no other press of these rounds sets."""
+        self.used.add(self.levels[-1])
+        return self.levels.pop()
 
     def presses(self):
         a, d = self.a, self.dice
@@ -249,19 +255,16 @@ class Chance:
             return None
         what = d.choice(("level", "level", "key", "volume", "play", "two", "door", "ask", "setup", "seen", "twice"))
         room = "home_now().rooms[%d]" % d.randint(1, int(a.lua("#home_now().rooms")))
-        if len(self.levels) < 2:
-            return None
-        v = self.levels.pop()
         if what == "level":
-            a.do("lights.room_level(%s, %d, true)" % (room, v))
+            a.do("lights.room_level(%s, %d, true)" % (room, self.level()))
         elif what in ("key", "twice"):
             a.do(("lights.press(%s) " % room) * (2 if what == "twice" else 1))
         elif what == "volume":
-            a.do("s.volume = %d HOOKS.set_volume()" % v)
+            a.do("s.volume = %d HOOKS.set_volume()" % self.level())
         elif what == "play":
             a.do("ACTS.play()")
         elif what == "two":
-            a.do("s.lev1 = %d HOOKS.lev_moved1() s.lev2 = %d HOOKS.lev_moved2()" % (v, self.levels.pop()))
+            a.do("s.lev1 = %d HOOKS.lev_moved1() s.lev2 = %d HOOKS.lev_moved2()" % (self.level(), self.level()))
         elif what == "door":
             a.do("ACTS.guard_open({ id = '%s', name = '' })" % d.choice((LOCK, GARAGE)))
             a.rest(d.choice((0.1, 1.2, 1.2)))
@@ -403,6 +406,7 @@ class Chance:
         for domain, key, tell in (("light", "brightness_pct", "The light didn't answer"), ("media_player", "volume_level", "The speaker didn't answer")):
             pressed = [(v, at) for id_, verb, v, at in acted if verb == ("level" if domain == "light" else "volume") and v > 0]
             came = [(round(data[key] * (1 if domain == "light" else 100)), t) for t, d, _, data in self.reached if d == domain and key in data and t >= self.since]
+            came = [(v, t) for v, t in came if v not in self.theirs or t > self.since + late]       # (still on its way)
             order = [v for v, _ in came]
             assert order == [v for v, _ in pressed if v in order], ("their order", pressed, came)
             for v, at in pressed:
@@ -421,6 +425,8 @@ class Chance:
 
     def round(self):
         self.did, self.hung, self.deaf, rings, rung = [], 0.0, False, self.rings, self.rung
+        if len(self.levels) < 12:
+            self.levels, self.used, self.theirs = self.dice.sample(range(2, 100), 98), set(), set()
         for _ in range(self.dice.randint(3, 6)):
             act = self.dice.choice((self.moves, self.moves, self.moves, self.wired, self.wired, self.presses, self.presses, self.presses,
                                     self.consoles, self.moody, self.rings_))
