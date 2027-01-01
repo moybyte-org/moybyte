@@ -2404,9 +2404,9 @@ class Junior:
             if on:
                 cv.rrect(x, y, w, h, _ui.corner(12 * u), None, th["value"], 3 * u)
         elif k == "ready":
-            self.musicview().ready_face(cv, th, t[1], r, self.pick["cur"], u)
+            self.musicview().ready_face(cv, th, t[1], r, on, u)
         elif k == "clip":
-            self.musicview().clip_face(cv, th, t[1], r, self.pick["cur"], u)
+            self.musicview().clip_face(cv, th, t[1], r, on, u)
         else:
             fill, edge, ink = self.plate(on)
             cv.rrect(x, y, w, h, _ui.corner(12 * u), fill, edge, 2 * u)

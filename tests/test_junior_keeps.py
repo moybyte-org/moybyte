@@ -9,6 +9,7 @@ import pytest
 
 from runtime import blocks as B
 from runtime import junior_kinds as K
+from runtime import junior_music as Mu
 from runtime import moy_journal, project_store, ticks
 from runtime import junior_rules as R
 from junior_child import Child, Wrong
@@ -461,6 +462,27 @@ def test_a_new_picture_takes_no_rules_away(child, body, kind):
     _rest(c)
     assert c.j.paintview().pic not in (t, tag)
     assert len(R.strips(c.j.program(), tag)) == 1
+
+
+@pytest.mark.parametrize("body", ["hand", "tall"])
+def test_a_sound_picked_before_its_pictures_are_drawn(child, body, monkeypatch):
+    """A board draws a picker's pictures a few a frame: a sound picked while
+    some are owed takes the picker from under them."""
+    from runtime import junior_small
+    c = child(body)
+    c.do_draw(0, 1, 1)
+    c.do_rule(0, 0, 0)
+
+    def one(self):
+        owed = self.page.idle_owed
+        if owed:
+            self.page.idle_step()
+        return bool(owed)
+    monkeypatch.setattr(junior_small.Small, "_pictures", one)
+    for k in range(4):
+        assert c.do_ready(0, 0, k)[-1] == Mu.READY[k][0]
+    c.frames(5)
+    assert c.ws.editor_app.junior and len(R.strips(c.j.program(), "hero")[0].acts) >= 4
 
 
 # -- a full card, a hand at the files -------------------------------------------------------
