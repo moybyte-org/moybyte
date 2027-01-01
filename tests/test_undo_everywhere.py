@@ -675,6 +675,31 @@ def test_undo_past_a_games_first_actor_shows_none(tmp_path):
     assert ws.history.redo() and len(ws.scene_ui.sceneedit.rows) == 1
 
 
+@pytest.mark.parametrize("kind", ("cards", "paint"))
+def test_nothing_is_ahead_of_a_change_saved_after_an_undone_one(tmp_path, kind):
+    """The undone change was to the tab's other file: a Redo, or a restart and a
+    Redo, would put it over what was made in its place."""
+    ws = _open(tmp_path, "blocks", kind)
+    p = ws.run.project
+    if kind == "cards":
+        assert p.commit_manifest(title="Table 2")
+    else:
+        _flag(ws)
+    _idle(ws)
+    assert ws.history.undo()
+    if kind == "cards":
+        p.record_config("spd", p.config.get("spd"), 9)
+        p.config["spd"] = 9
+    else:
+        _stroke(1, 9)(ws)
+    _idle(ws)
+    made = _holds(ws)
+    assert not ws.history.redo() and _holds(ws) == made
+    ws = _then(ws, tmp_path, kind, "restarted")
+    assert ws.history.can_both() == (True, False)
+    assert not ws.history.redo() and _holds(ws) == made
+
+
 def test_an_actor_placed_after_an_undone_first_one_is_in_the_game(tmp_path):
     """The undo's save took the scene off the game's list: the next actor's puts
     it on again, or nothing plays it and the next opening takes its file away."""

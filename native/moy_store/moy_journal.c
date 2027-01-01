@@ -1618,8 +1618,24 @@ static int put_entry(jr_t *j, const char *file, const state_t *s, moy_jstep_t *s
 }
 
 // `file`'s new state `s` recorded, unless it is the one it stands at.
+// What lies ahead of `file`, and of `set`, cut: how many entries.
+static size_t cut_ahead(jr_t *j, const char *file, const char *const *set, size_t nset) {
+    size_t cut = 0, fn = strlen(file);
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        const cur_t *ec = cursor_of(j, e->file, e->file_n);
+        if ((ec == NULL || e->seq > ec->seq)
+            && (same_name(e->file, e->file_n, file, fn)
+                || (set != NULL && in_files(e->file, e->file_n, set, nset)))) {
+            e->line = NULL;
+            cut++;
+        }
+    }
+    return cut;
+}
+
 static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) {
-    size_t fn = strlen(file), cut = 0;
+    size_t fn = strlen(file);
     const jent_t *prev, *next, *now = NULL;
     cur_t *c = cursor_of(j, file, fn);
     int moved = 0, rc = 0;
@@ -1643,20 +1659,14 @@ static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) 
         if (moved) {
             apply_grad(j, now);
         }
+        // gone back in a step that made a new state of another file: nothing is ahead of it
+        if (moved && st->step != 0 && cut_ahead(j, file, NULL, 0) && (rc = settle(j)) != 0) {
+            return rc;
+        }
         return moved ? write_cursors(j) : 0;
     }
     // A new state cuts what lies ahead of its file and of the step's set.
-    for (size_t k = 0; k < j->n; k++) {
-        jent_t *e = &j->e[k];
-        const cur_t *ec = cursor_of(j, e->file, e->file_n);
-        if ((ec == NULL || e->seq > ec->seq)
-            && (same_name(e->file, e->file_n, file, fn)
-                || (st->set != NULL && in_files(e->file, e->file_n, st->set, st->nset)))) {
-            e->line = NULL;
-            cut++;
-        }
-    }
-    if (cut && (rc = settle(j)) != 0) {
+    if (cut_ahead(j, file, st->set, st->nset) && (rc = settle(j)) != 0) {
         return rc;
     }
     rc = put_entry(j, file, s, st);
